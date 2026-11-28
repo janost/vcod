@@ -62,6 +62,10 @@ CoD1 (1.1d, 1.5b, UO):
   logs every `G_CheckHitTriggerDamage` walk: its attacker, start, end,
   damage and means of death, every float as its bits (cod11-combat.md
   14.8.3).
+- `gdb_animsel.py`: a gdb script for the 1.1d server, read only, that logs
+  each pmove's weapon going in, the pickup's `ps.weapon` store and each
+  continuous selection with the weapon conditions it reads
+  (cod11-movers.md 15.8).
 - `gdb_teams.py`: a gdb script for the 1.1d, 1.5b and UO servers, read
   only, that logs the team pick of `Use_Item` and `RespawnItem`
   (cod11-items.md 14.8).
