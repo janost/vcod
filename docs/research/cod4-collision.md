@@ -698,8 +698,9 @@ corners: 260 cases, one per path through its compares (200) and 60 more
 10000 random ones (2536 with two equal corners) the port answered every
 one as the server at 53 bits, and as the server at 64 bits but 22, each
 a capsule over a sliver whose normal cancels below a double's reach. The
-client's test parted from the server's on 90 of the 10000. VERIFIED (the
-vectors, the runs, ours).
+client's test (0x4f1930, run in `x87emu` on the same inputs) parted from
+the server's on 90 of the 10000, every one with two equal corners.
+VERIFIED (the vectors, the runs, ours).
 
 ## 4. Submodels and static models
 
