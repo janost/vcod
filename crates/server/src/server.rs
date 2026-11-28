@@ -332,6 +332,9 @@ struct Round {
     /// Each event the round raised, with its cmd's `serverTime`.
     events: Vec<crate::spectate::AnimEvent>,
     last_cmd: Option<UserCmd>,
+    /// The weapon the last cmd's pmove started with (cod11-movers.md 15.8,
+    /// "The weapon the selection reads").
+    weapon_in: Option<u8>,
 }
 
 /// One candidate of a grenade's walk: a client, or an entity with no client.
