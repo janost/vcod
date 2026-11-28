@@ -2253,10 +2253,18 @@ pub type SeenSnap = (i32, [f32; 3], [i32; 3]);
 /// A cmd's buttons, `wbuttons` and `up`.
 pub type CmdInput = (u8, u8, i8);
 
+/// A cmd's forward and right move.
+pub type CmdMove = (i8, i8);
+
+/// A cmd of [`cmds_sent`]: its `serverTime`, the input an `in=<k>:<buttons>:
+/// <wbuttons>:<up>` set on it and the move a `mv=<k>:<forward>:<right>` set
+/// on it (a probe from 2026-11-28 on logs `mv=`), each carried by the cmds
+/// after it.
+type Sent = (i32, Option<CmdInput>, Option<CmdMove>);
+
 /// Each cmd of a client's `CMDS` lines, those prefixed `who` only, in the
-/// order it went out: its `serverTime` and the input an `in=<k>:<buttons>:
-/// <wbuttons>:<up>` set on it, which the cmds after it went out with too.
-fn cmds_sent(text: &str, who: &str) -> Vec<(i32, Option<CmdInput>)> {
+/// order it went out.
+fn cmds_sent(text: &str, who: &str) -> Vec<Sent> {
     let mut out = Vec::new();
     for l in text.lines() {
         let Some(rest) = l
@@ -2272,6 +2280,7 @@ fn cmds_sent(text: &str, who: &str) -> Vec<(i32, Option<CmdInput>)> {
                 .expect("a CMDS start"),
         ];
         let mut ins = BTreeMap::new();
+        let mut mvs = BTreeMap::new();
         for tok in f {
             if let Some(d) = tok.strip_prefix("d=") {
                 for d in d.split(',').filter(|d| !d.is_empty()) {
@@ -2282,13 +2291,18 @@ fn cmds_sent(text: &str, who: &str) -> Vec<(i32, Option<CmdInput>)> {
                     let v: Vec<i32> = e.split(':').map(|x| x.parse().expect("an input")).collect();
                     ins.insert(v[0] as usize, (v[1] as u8, v[2] as u8, v[3] as i8));
                 }
+            } else if let Some(m) = tok.strip_prefix("mv=") {
+                for e in m.split(',') {
+                    let v: Vec<i32> = e.split(':').map(|x| x.parse().expect("a move")).collect();
+                    mvs.insert(v[0] as usize, (v[1] as i8, v[2] as i8));
+                }
             }
         }
         out.extend(
             times
                 .iter()
                 .enumerate()
-                .map(|(k, &t)| (t, ins.get(&k).copied())),
+                .map(|(k, &t)| (t, ins.get(&k).copied(), mvs.get(&k).copied())),
         );
     }
     out
@@ -2300,7 +2314,7 @@ fn cmds_sent(text: &str, who: &str) -> Vec<(i32, Option<CmdInput>)> {
 /// one, or the same time twice.
 fn cmds_run(text: &str, who: &str) -> Vec<(i32, CmdInput)> {
     let (mut out, mut input, mut newest) = (Vec::new(), (0, 0, 0), i32::MIN);
-    for (t, set) in cmds_sent(text, who) {
+    for (t, set, _) in cmds_sent(text, who) {
         input = set.unwrap_or(input);
         if t > newest {
             newest = t;
@@ -2320,6 +2334,23 @@ pub fn cmds_inputs(text: &str, who: &str) -> Vec<(i32, CmdInput)> {
         if changed && last != Some(input) {
             out.push((t, input));
             last = Some(input);
+        }
+    }
+    out
+}
+
+/// The move changes of a client's `CMDS` lines (`mv=`), keyed by the
+/// `serverTime` of the first cmd the server runs with each. Empty for a
+/// capture from before the probe logged `mv=`.
+pub fn cmds_moves(text: &str, who: &str) -> Vec<(i32, CmdMove)> {
+    let (mut out, mut mv, mut newest) = (Vec::new(), None, i32::MIN);
+    for (t, _, set) in cmds_sent(text, who) {
+        mv = set.or(mv);
+        if t > newest {
+            newest = t;
+            if let Some(m) = mv.filter(|m| out.last().is_none_or(|l: &(i32, CmdMove)| l.1 != *m)) {
+                out.push((t, m));
+            }
         }
     }
     out
@@ -2373,7 +2404,7 @@ pub fn cmds_walls(text: &str, who: &str) -> Vec<(i32, u64)> {
     let walls = sent_walls(text, who);
     let mut newest = i32::MIN;
     let mut out = Vec::new();
-    for ((t, _), w) in cmds_sent(text, who).into_iter().zip(walls) {
+    for ((t, ..), w) in cmds_sent(text, who).into_iter().zip(walls) {
         if t > newest {
             newest = t;
             out.push((t, w));
@@ -2427,7 +2458,7 @@ pub fn cmds_script_ms(text: &str, who: &str) -> Vec<(i32, u64)> {
     let t0 = walls[at.expect("the SPAWNED snapshot in a snap= list")];
     let mut newest = i32::MIN;
     let mut out = Vec::new();
-    for ((t, _), w) in cmds_sent(text, who).into_iter().zip(walls) {
+    for ((t, ..), w) in cmds_sent(text, who).into_iter().zip(walls) {
         if t > newest {
             newest = t;
             out.push((t, w.saturating_sub(t0) / 1000));
