@@ -1439,7 +1439,9 @@ else a spot it remembers or heard, section 4), `Roam`, or `Away(threat)`
   (945, -775, 64) whose nearest node, (1008, -767, 64), stands across
   its east wall; every plan started there and the bot pressed at the
   wall from tick 1572 to the 12 s gate. With the walked start it plans
-  from (912, -719, 64) and is out at tick 1722. A plan begun on a
+  from (912, -719, 64) and is out at tick 1722
+  (`nav::follower::tests::a_plan_stuck_short_of_its_first_node_starts_at_a_walked_node`
+  since 2026-11-28, 3.13). A plan begun on a
   ladder starts at the nearest, by the same score, of the nodes a climb
   of more than a jump leaves from or leads to within two columns
   (`NavGraph::nearest_ladder_end`): the node nearest a body on the rungs
@@ -3314,6 +3316,14 @@ game; no rule of the branch's moves a bot. INFERRED.
   the slot at (945, -775, 64) with a goal at (1008, -767, 64) reaches it by
   tick 100 with the arm and by tick 160 without. VERIFIED (measured). Seed
   1 left the gate's list; no seed in it covers the arm.
+- The arm has a test of its own since 2026-11-28 on
+  fix/bots-standoff-1128:
+  `nav::follower::tests::a_plan_stuck_short_of_its_first_node_starts_at_a_walked_node`,
+  a body 93 short of the nearest node across a pit 78 wide that its
+  capsule's sweep crosses and a walk falls into, and a node 101 off on
+  its own ledge. Stuck there, the plan after the rest starts at the node
+  on its ledge; with `self.fell = true` removed it starts across the pit
+  again. VERIFIED (the test, run with and without the line).
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

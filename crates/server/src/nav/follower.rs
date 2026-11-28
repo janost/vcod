@@ -2826,6 +2826,51 @@ mod tests {
         );
     }
 
+    /// Stuck short of a plan's first node, the nearest to the body but over
+    /// a pit no walk crosses, the plan after the rest starts at a node a
+    /// walk from the body reaches, not at the nearest again (mp_cassino's
+    /// slot at (945, -775, 64), bot-navigation.md section 3).
+    #[test]
+    fn a_plan_stuck_short_of_its_first_node_starts_at_a_walked_node() {
+        // Two ledges 64 up with a pit 78 wide between them: a body's capsule
+        // swept a step up crosses it, a walk falls in.
+        let world = vcod_common::collision::test_world(&[
+            (Vec3::new(-200.0, -200.0, 0.0), Vec3::new(-4.0, 200.0, 64.0)),
+            (Vec3::new(74.0, -200.0, 0.0), Vec3::new(300.0, 200.0, 64.0)),
+        ]);
+        let past = Vec3::new(79.0, 0.0, 64.125);
+        let near = Vec3::new(-78.0, -78.0, 64.125);
+        let g = NavGraph::from_parts(vec![past, near], vec![vec![1], vec![0]]);
+        let goal = crate::bots::Goal::To(past.into());
+        let mut f = Follower::default();
+        let mut budget = 1000;
+        let mut at = |f: &mut Follower| {
+            f.waypoint(
+                &g,
+                Some(&world),
+                goal,
+                [-14.0, 0.0, 64.125],
+                Footing::STANDING,
+                &mut budget,
+                &mut || 0,
+            )
+        };
+        assert_eq!(
+            at(&mut f),
+            Some(past.into()),
+            "the first plan starts nearest"
+        );
+        let after: Vec<_> = (0..STUCK_TICKS + REST_TICKS + 4)
+            .map(|_| at(&mut f))
+            .collect();
+        assert!(after.contains(&None), "never gave the first node up");
+        assert_eq!(
+            after.last().copied().flatten(),
+            Some(near.into()),
+            "planned again from over the pit"
+        );
+    }
+
     /// mp_ship's crow's nest: a bot planned from the top at 1254, walked off
     /// it onto the hatch's rim at 1219 while the search ran, and headed
     /// back for the top's node 35 over its feet with no way up from there;
