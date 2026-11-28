@@ -1925,6 +1925,7 @@ pub fn probe(
                     c.server_time,
                     fall_walk.map(|_| c.angles[1]),
                     (c.buttons, c.wbuttons, c.up),
+                    (c.forward, c.right),
                     client.last_sent_sequence(),
                     client.snapshots(),
                 );
