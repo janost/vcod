@@ -747,20 +747,35 @@ sliver can read solid, and its kept sphere arm moves the point it meets.
 No stock map holds such a triangle: 0 of the 21 zones' 584102. VERIFIED
 (the run, ours).
 
-`pos4::capsule_in_tri_server` is the server's test, its kept values in
-`f64`, and `Cx::position_indexed_r` takes it under
-`TraceFloats::Cod4Server`. `tools/re/cod4_postest_server_vectors.py`
-runs the server's test in `x87emu` at the server's 64-bit precision, then
-again at 53 bits, on generated triangles, a quarter of them with two equal
-corners: 260 cases, one per path through its compares (200) and 60 more
+The crossing's set-up stores `e11 e22` as a double before taking the
+kept `e12^2` off it (0x8115f2a..0x8115f4a); the near ends' keeps the
+product (0x8115b9a..0x8115bb0). VERIFIED (the instructions). At 53 bits
+the two are one value; at 64 they part on a sliver, whose `det` is 0
+one way and a rounding residue the other.
+
+`pos4::capsule_in_tri_server` is the server's test and
+`Cx::position_indexed_r` takes it under `TraceFloats::Cod4Server`. Its
+kept values are `f64`, but for the capsule arm on a triangle with two
+equal corners, which takes them at the server's 64 bits (`x87::F80`
+through `pos4`'s `Kept`). `tools/re/cod4_postest_server_vectors.py` runs
+the server's test in `x87emu` at the server's 64-bit precision, then
+again at 53 bits, on generated triangles, a quarter of them with two
+equal corners: 280 cases, one per path through its compares (200), 60
+more and every case the two precisions answer apart
 (`crates/cod4/tests/fixtures/clip/postest-1.7-server.txt`,
 `pos4::tests::the_servers_position_test_answers_as_cod4_lnxded`). Of
-10000 random ones (2536 with two equal corners) the port answered every
-one as the server at 53 bits, and as the server at 64 bits but 22, each
-a capsule over a sliver whose normal cancels below a double's reach. The
-client's test (0x4f1930, run in `x87emu` on the same inputs) parted from
-the server's on 90 of the 10000, every one with two equal corners.
-VERIFIED (the vectors, the runs, ours).
+10000 random ones (2536 with two equal corners) 22 part at 53 bits, each
+a capsule over a sliver: the arm in `f64` answers each of the 10000 as
+the 53-bit run, in `F80` each as the 64-bit server. 3000 triangles with
+three distinct corners on one line, rounded to floats, part on none.
+VERIFIED (the vectors, the runs, ours). `F80` costs: a position test of
+the player's capsule beside every 4th triangle of mp_crash and
+mp_carentan took 0.44 and 0.47 us in doubles, 8.2 and 6.1 us with the arm
+in `F80` for every triangle (the `test` profile, opt-level 1), hence the
+sliver gate; no stock zone holds a sliver (above), so the stock maps pay
+nothing. The client's test (0x4f1930, run in `x87emu` on the same inputs)
+parted from the server's on 90 of the 10000, every one with two equal
+corners. VERIFIED (the vectors, the runs, ours).
 
 ## 4. Submodels and static models
 
@@ -856,9 +871,21 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   0x889de9c and 0x889deb8). VERIFIED (the disassembly).
 - `CM_TestBoxInBrush`'s strict bounds (section 2).
 - The server's 64-bit stack: vcod's server ports keep its kept values in
-  `f64`, which part from the server where one cancels, 22 of 10000
-  position tests over slivers (section 3.1) and one of 52 edge kernel
-  cases (section 3). VERIFIED (the vectors at both precisions).
+  `f64` but for the position test over a sliver (section 3.1). One of the
+  52 edge kernel cases (0x81150ae, section 3) parts at 53 bits: a
+  vertical edge whose normal's z, 0 by its shape, is a rounding residue
+  a last bit apart. The edge kernel in `F80` answers all 310 server
+  kernel cases as the 64-bit run and moves 2196 of `mesh_pins`' 650000
+  sweeps, all in the normal (2092 of the parted components under 1e-6,
+  109 at or over 1e-3 a last bit or so apart), 2140 of them on edges
+  with two zero components (15 to 24% of the three maps' edges). It made
+  the pins' run 2.3 to 3.8 times as long (1.5 to 1.6 gated on those
+  edges), and every CoD4 gate (`vcod-cod4` and the server's `cod4`
+  tests, `capture_ab` among them) passes with either, so no capture
+  tells them apart and vcod keeps doubles there. A cheaper exact model
+  (doubles, redone at 64 bits only where a stored value lies within the
+  doubles' error of a float's rounding, as `x87::stored` does for 1.1)
+  is open. VERIFIED (the vectors, the pins, the gates; ours).
 - 1.7's sphere position test (section 3.1), the server's and the
   client's, meets the point nearest `2 v0 - p`. `Clip::sweep` reaches the
   position test for a phys body that has not moved while its state is 0

@@ -4,13 +4,17 @@
 //! The client runs at 53-bit precision, so a kept value is an `f64` here
 //! and a stored one goes through `f32` (`st`). The server's test
 //! (`cod4_lnxded` 0x81158fd) runs the same tests but keeps more:
-//! `capsule_in_tri_server`, its kept values at 64 bits approximated by
-//! `f64` (doc 3.1).
+//! `capsule_in_tri_server`, its kept values in `f64`, or at the server's
+//! 64 bits ([`Kept`]) where doubles part from them (doc 3.1).
 
 // A test written `!(a < b)` keeps the branch a NaN takes.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-use glam::{DVec3, Vec3};
+use std::ops::{Add, Div, Mul, Neg, Sub};
+
+use glam::Vec3;
+
+use crate::x87::F80;
 
 /// A value stored to a float.
 fn st(x: f64) -> f32 {
@@ -54,7 +58,9 @@ pub(super) fn capsule_in_tri(start: Vec3, radius: f32, sphere_z: f32, tri: [Vec3
 
 /// [`capsule_in_tri`] as `cod4_lnxded` runs it (0x81158fd): the sphere
 /// arm [`point_dist2_server`] against the kept `r^2`, the capsule arm
-/// [`segment_meets_tri_server`].
+/// [`segment_meets_tri_server`], at the server's 64 bits ([`F80`]) on a
+/// triangle with two equal corners, where doubles answer otherwise, and in
+/// doubles on any other, where the two agree (doc 3.1).
 pub(super) fn capsule_in_tri_server(
     start: Vec3,
     radius: f32,
@@ -65,7 +71,12 @@ pub(super) fn capsule_in_tri_server(
     if sphere_z == 0.0 {
         return r2 > point_dist2_server(start, tri);
     }
-    segment_meets_tri_server(start, sphere_z, st(r2), tri)
+    let [v0, v1, v2] = tri;
+    if v0 == v1 || v1 == v2 || v0 == v2 {
+        segment_meets_tri_server::<F80>(start, sphere_z, st(r2), tri)
+    } else {
+        segment_meets_tri_server::<f64>(start, sphere_z, st(r2), tri)
+    }
 }
 
 /// The server's sphere arm (0x81156c1..0x81158c7): [`point_dist2`] with
@@ -339,38 +350,93 @@ fn segment_meets_tri(top: Vec3, bottom: Vec3, r2: f32, [v0, v1, v2]: [Vec3; 3]) 
         .any(|(from, along)| r2 > segment_dist2(top, axis, from, along))
 }
 
-/// The server's set-up for its inside tests: the stored edges and their
-/// dots, each a stored double (0x8115b28..0x8115bb0).
-struct ServerFace {
-    e1: Vec3,
-    e2: Vec3,
-    e11: f64,
-    e12: f64,
-    e22: f64,
-    det: f64,
+/// A value on the x87 stack as a port keeps it: an `f64` at the client's
+/// 53 bits, an [`F80`] at the server's 64.
+trait Kept:
+    Copy
+    + PartialOrd
+    + Add<Output = Self>
+    + Sub<Output = Self>
+    + Mul<Output = Self>
+    + Div<Output = Self>
+    + Neg<Output = Self>
+{
+    /// A float or a double constant, exactly.
+    fn of(x: f64) -> Self;
+    /// `fstps`.
+    fn st(self) -> f32;
+    /// `fstpl` and its reload.
+    fn dbl(self) -> Self;
 }
 
-impl ServerFace {
+impl Kept for f64 {
+    fn of(x: f64) -> f64 {
+        x
+    }
+    fn st(self) -> f32 {
+        self as f32
+    }
+    fn dbl(self) -> f64 {
+        self
+    }
+}
+
+impl Kept for F80 {
+    fn of(x: f64) -> F80 {
+        F80::from_f64(x)
+    }
+    fn st(self) -> f32 {
+        self.to_f32()
+    }
+    fn dbl(self) -> F80 {
+        F80::from_f64(self.to_f64())
+    }
+}
+
+fn kf<K: Kept>(x: f32) -> K {
+    K::of(f64::from(x))
+}
+
+/// `(a.x b.x + a.y b.y) + a.z b.z`, kept.
+fn dot_k<K: Kept>(a: [K; 3], b: [K; 3]) -> K {
+    (a[0] * b[0] + a[1] * b[1]) + a[2] * b[2]
+}
+
+fn vk<K: Kept>(v: Vec3) -> [K; 3] {
+    v.to_array().map(kf)
+}
+
+/// The server's set-up for its inside tests: the stored edges and their
+/// dots, each a stored double (0x8115b28..0x8115bb0).
+struct ServerFace<K> {
+    e1: [K; 3],
+    e2: [K; 3],
+    e11: K,
+    e12: K,
+    e22: K,
+    det: K,
+}
+
+impl<K: Kept> ServerFace<K> {
     /// Whether the point `v0 - r` lies inside the triangle, `d1` its
     /// offset `r`'s dot with `e1` (the bottom end's partial sums are
     /// stored, the others kept).
-    fn holds(&self, r: DVec3, d1: f64) -> bool {
-        let d2 =
-            (r.x * f64::from(self.e2.x) + r.y * f64::from(self.e2.y)) + r.z * f64::from(self.e2.z);
+    fn holds(&self, r: [K; 3], d1: K) -> bool {
+        let d2 = (r[0] * self.e2[0] + r[1] * self.e2[1]) + r[2] * self.e2[2];
         let s = self.e12 * d2 - self.e22 * d1;
-        if 0.0 > s {
+        if K::of(0.0) > s {
             return false;
         }
         let t = self.e12 * d1 - self.e11 * d2;
-        if !(t >= 0.0) {
+        if !(t >= K::of(0.0)) {
             return false;
         }
         self.det >= s + t
     }
 
     /// `r`'s dot with `e1`, kept.
-    fn d1(&self, r: DVec3) -> f64 {
-        (f64::from(self.e1.x) * r.x + f64::from(self.e1.y) * r.y) + f64::from(self.e1.z) * r.z
+    fn d1(&self, r: [K; 3]) -> K {
+        dot_k(self.e1, r)
     }
 }
 
@@ -380,42 +446,60 @@ impl ServerFace {
 /// point and the inside tests' dots kept, and the edges' dots stored as
 /// doubles. So a triangle with two equal corners keeps a normal off zero
 /// (doc 3.1).
-fn segment_meets_tri_server(start: Vec3, sphere_z: f32, r2: f32, [v0, v1, v2]: [Vec3; 3]) -> bool {
-    let k = f64::from;
+fn segment_meets_tri_server<K: Kept>(
+    start: Vec3,
+    sphere_z: f32,
+    r2: f32,
+    [v0, v1, v2]: [Vec3; 3],
+) -> bool {
+    let k = kf::<K>;
+    let subk = |a: Vec3, b: Vec3| {
+        Vec3::from(std::array::from_fn::<f32, 3, _>(|i| {
+            (k(a[i]) - k(b[i])).st()
+        }))
+    };
     let top_z = k(sphere_z) + k(start.z);
-    let top = Vec3::new(start.x, start.y, st(top_z));
-    let bottom = Vec3::new(start.x, start.y, st(k(start.z) - k(sphere_z)));
-    let (e1, e2) = (sub(v1, v0), sub(v2, v0));
+    let top = Vec3::new(start.x, start.y, top_z.st());
+    let bottom = Vec3::new(start.x, start.y, (k(start.z) - k(sphere_z)).st());
+    let (e1, e2) = (subk(v1, v0), subk(v2, v0));
     let e1x = k(v1.x) - k(v0.x);
     let e2z = k(v2.z) - k(v0.z);
     let nx = e2z * k(e1.y) - k(e1.z) * k(e2.y);
-    let ny = k(st(k(e1.z) * k(e2.x) - k(e2.z) * e1x));
-    let nz = k(st(e1x * k(e2.y) - k(e1.y) * k(e2.x)));
+    let ny = k((k(e1.z) * k(e2.x) - k(e2.z) * e1x).st());
+    let nz = k((e1x * k(e2.y) - k(e1.y) * k(e2.x)).st());
     let plane = (k(v0.x) * nx + ny * k(v0.y)) + k(v0.z) * nz;
     let xy = k(start.x) * nx + ny * k(start.y);
     let d_top = (top_z * nz + xy) - plane;
     let d_bottom = (xy + k(bottom.z) * nz) - plane;
-    let dot = super::trace::dot;
+    let dot = |a: Vec3, b: Vec3| dot_k(vk::<K>(a), vk(b)).dbl();
+    let zero = K::of(0.0);
+    let crosses = zero > d_top * d_bottom;
     let (e11, e12, e22) = (dot(e1, e1), dot(e2, e1), dot(e2, e2));
+    // The crossing's set-up stores `e11 e22` before taking `e12^2` off it
+    // (0x8115f36); the near ends' keeps it (0x8115b9a..0x8115bb0).
+    let det = if crosses {
+        (e11 * e22).dbl() - e12 * e12
+    } else {
+        e11 * e22 - e12 * e12
+    };
     let face = ServerFace {
-        e1,
-        e2,
+        e1: vk(e1),
+        e2: vk(e2),
         e11,
         e12,
         e22,
-        det: e11 * e22 - e12 * e12,
+        det: det.dbl(),
     };
     // `v0 - p` per component, kept.
-    let off = |p: DVec3| DVec3::new(k(v0.x) - p.x, k(v0.y) - p.y, k(v0.z) - p.z);
-    let crosses = 0.0 > d_top * d_bottom;
+    let off = |p: [K; 3]| [k(v0.x) - p[0], k(v0.y) - p[1], k(v0.z) - p[2]];
     if crosses {
-        let f = k(st(d_top / (d_top - d_bottom)));
+        let f = k((d_top / (d_top - d_bottom)).st());
         let along = |a: f32, b: f32| (k(b) - k(a)) * f + k(a);
-        let q = DVec3::new(
+        let q = [
             along(top.x, bottom.x),
             along(top.y, bottom.y),
             along(top.z, bottom.z),
-        );
+        ];
         let r = off(q);
         if face.holds(r, face.d1(r)) {
             return true;
@@ -428,23 +512,23 @@ fn segment_meets_tri_server(start: Vec3, sphere_z: f32, r2: f32, [v0, v1, v2]: [
         return false;
     }
     if top_near {
-        let r = off(top.as_dvec3());
+        let r = off(vk(top));
         if face.holds(r, face.d1(r)) {
             return true;
         }
     }
     if bottom_near {
-        let r = off(bottom.as_dvec3());
-        let part = |e: f32, r: f64| k(st(k(e) * r));
-        let xy = k(st(part(e1.x, r.x) + part(e1.y, r.y)));
-        if face.holds(r, xy + part(e1.z, r.z)) {
+        let r = off(vk(bottom));
+        let part = |e: f32, r: K| k((k(e) * r).st());
+        let xy = k((part(e1.x, r[0]) + part(e1.y, r[1])).st());
+        if face.holds(r, xy + part(e1.z, r[2])) {
             return true;
         }
     }
-    let axis = sub(bottom, top);
-    [(v0, e1), (v0, e2), (v1, sub(v2, v1))]
+    let axis = subk(bottom, top);
+    [(v0, e1), (v0, e2), (v1, subk(v2, v1))]
         .into_iter()
-        .any(|(from, along)| r2 > segment_dist2_server(top, axis, from, along))
+        .any(|(from, along)| r2 > segment_dist2_server::<K>(top, axis, from, along))
 }
 
 /// 0x4f10e0: the squared distance between the segments `b0 + s d0` and
@@ -460,22 +544,28 @@ fn segment_dist2(b0: Vec3, d0: Vec3, b1: Vec3, d1: Vec3) -> f32 {
 
 /// The server's 0x8114c40: [`segment_dist2`] with `b0 - b1` and its dots
 /// kept, the others stored as doubles.
-fn segment_dist2_server(b0: Vec3, d0: Vec3, b1: Vec3, d1: Vec3) -> f32 {
-    let diff = b0.as_dvec3() - b1.as_dvec3();
-    let dot = super::trace::dot;
-    let kept =
-        |a: Vec3| (f64::from(a.x) * diff.x + f64::from(a.y) * diff.y) + f64::from(a.z) * diff.z;
-    let f = (diff.x * diff.x + diff.y * diff.y) + diff.z * diff.z;
-    region_dist2([dot(d0, d0), dot(d0, d1), dot(d1, d1), kept(d0), kept(d1), f])
+fn segment_dist2_server<K: Kept>(b0: Vec3, d0: Vec3, b1: Vec3, d1: Vec3) -> f32 {
+    let diff = [0, 1, 2].map(|i| kf::<K>(b0[i]) - kf(b1[i]));
+    let dot = |a: Vec3, b: Vec3| dot_k(vk::<K>(a), vk(b)).dbl();
+    let f = dot_k(diff, diff);
+    region_dist2([
+        dot(d0, d0),
+        dot(d0, d1),
+        dot(d1, d1),
+        dot_k(vk(d0), diff),
+        dot_k(vk(d1), diff),
+        f,
+    ])
 }
 
 /// The segment distance's regions off its six dots (0x4f11c9..0x4f130e).
-fn region_dist2([a, b, c, d, e, f]: [f64; 6]) -> f32 {
+fn region_dist2<K: Kept>([a, b, c, d, e, f]: [K; 6]) -> f32 {
+    let zero = K::of(0.0);
     let det = c * a - b * b;
     let s = e * b - d * c;
     // t = 0, s free (0x4f12aa).
     let along0 = || {
-        if 0.0 <= d {
+        if zero <= d {
             f
         } else if !(-d >= a) {
             let s = -(d / a);
@@ -495,9 +585,9 @@ fn region_dist2([a, b, c, d, e, f]: [f64; 6]) -> f32 {
             (((a + c) + ((d - e) - b)) + ((d - e) - b)) + f
         }
     };
-    let dist = if 0.0 >= s {
+    let dist = if zero >= s {
         // s = 0, t free.
-        if 0.0 >= e {
+        if zero >= e {
             along0()
         } else if e >= c {
             along1()
@@ -508,7 +598,7 @@ fn region_dist2([a, b, c, d, e, f]: [f64; 6]) -> f32 {
     } else if s >= det {
         // s = 1, t free.
         let k = e + b;
-        if 0.0 >= k {
+        if zero >= k {
             along0()
         } else if k >= c {
             along1()
@@ -518,18 +608,18 @@ fn region_dist2([a, b, c, d, e, f]: [f64; 6]) -> f32 {
         }
     } else {
         let t = e * a - d * b;
-        if 0.0 >= t {
+        if zero >= t {
             along0()
         } else if t >= det {
             along1()
         } else {
-            let inv = 1.0 / det;
+            let inv = K::of(1.0) / det;
             let (s, t) = (inv * s, inv * t);
             let m = d - b * t;
             f + (s * ((a * s) + (m + m)) + t * ((c * t) - (e + e)))
         }
     };
-    st(dist)
+    dist.st()
 }
 
 #[cfg(test)]
