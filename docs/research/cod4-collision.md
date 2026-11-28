@@ -535,9 +535,14 @@ edges take (cod4-gsc.md 3.6.9) tells the edge kernel apart: the sweep
 that catches each of its two shards on a terrain ridge ends on 0x4eff70,
 and with the server's edge kernel (`sweep_edge`) in the client's trace
 both part from retail's, by an ulp of the fraction and the normal's low
-bits. VERIFIED (the run, ours, the swap on a lab build). No take tells
-the other four apart: the phys gates (bit-exact) and the ragdoll gates
-pass with them, and the sweeps takes read retail's with or without them.
+bits. VERIFIED (the run, ours, the swap on a lab build). The bone take
+(cod4-gsc.md 3.6.9) tells the point kernel apart: its one hit, a
+ragdoll's tunnel-test point trace onto a floor triangle, ends on
+0x4efce0, and with the server's point kernel (`point_tri4`) in the
+client's trace it puts the normal's z an ulp off retail's. VERIFIED (the
+run, ours, the swap on a lab build). No take tells the other three
+apart: the phys gates (bit-exact) and the ragdoll gates pass with them,
+and the sweeps takes read retail's with or without them.
 The fall take's contacts are brushes; the roof take's 126 hits are all
 triangles, and there the client's capsule kernel (0x4f05c0) gives
 retail's where the server's parts on 94. VERIFIED (the runs, ours).
@@ -802,8 +807,8 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   the fall take's ragdoll boxes are all cubes. VERIFIED (the port's sweep, the take). No take
   has such a test over a triangle away from its v0, so the
   retail-visible effect is not measured.
-- A take whose sweep ends on the corner, the border or the border sphere,
-  or a point sweep (`Ragdoll_BoneTrace`) on a triangle. A 0.001 box
+- A take whose sweep ends on the corner, the border or the border sphere
+  (the point kernel's is the bone take, section 3). A 0.001 box
   dropped straight over a terrain vertex meets a face at its corner
   (0x4f05c0's edge coordinates read 0 there, so the contact is inside),
   and 4000 port drops of a turned shard over mp_crash's ridges and peaks
