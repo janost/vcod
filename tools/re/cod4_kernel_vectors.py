@@ -10,7 +10,9 @@ outcome), then random contacts (cases that wrote the trace) up to the count.
 
 A line is `<kernel> <inputs> -> <code> <fraction> <normal> <startsolid>
 <walkable>`; the code is the edge kernel's return (0 struck, 1 none, 2 and 3
-past an end), `-` for the others. Each kernel's inputs, floats then ints:
+past an end), `-` for the others; a 64-bit run (the server's) adds ` | ` and
+the trace left at 53 bits where that differs. Each kernel's inputs, floats
+then ints:
 
 - `edge` 0x4eff70: sphere from along sweep radius fraction ; walkable
 - `vert` 0x4f0370: sphere corner sweep sweep_len2 radius fraction ; walk walkable
@@ -159,7 +161,7 @@ def run_edge(e):
     tw = trace_work(e, [0.0] * 3, sw, 0.0, 0.0, r, 0.0)
     tr = trace_t(e, frac, walk)
     ps, pf, pa = e.put_f32s(sphere, "sph"), e.put_f32s(frm, "from"), e.put_f32s(along, "along")
-    code = e.call(0x4EFF70, args=[tw, pa, tr], regs={"ecx": ps, "eax": pf}, hooks=HOOKS)
+    code = CALLS["edge"](e, tw, ps, pf, pa, tr)
     return [sphere, frm, along, sw, [r, frac]], [walk], left(e, tr, "%d" % code)
 
 
@@ -265,9 +267,18 @@ def run_bsph(e):
     frac, walk = fraction(), random.randint(0, 1)
     tw = trace_work(e, start, sw, 0.0, slen2, r, sz)
     tr = trace_t(e, frac, walk)
-    e.call(0x4F19F0, args=[tw, dz], regs={"eax": put_border(e, b), "ecx": tr}, hooks=HOOKS)
+    CALLS["bsph"](e, tw, put_border(e, b), tr, dz)
     return [b, start, sw, [slen2, r, dz, frac]], [walk], left(e, tr)
 
+
+# How each kernel takes its arguments; cod4_kernel_server_vectors.py swaps in
+# the server's.
+CALLS = {
+    "edge": lambda e, tw, ps, pf, pa, tr: e.call(
+        0x4EFF70, args=[tw, pa, tr], regs={"ecx": ps, "eax": pf}, hooks=HOOKS),
+    "bsph": lambda e, tw, pb, tr, dz: e.call(
+        0x4F19F0, args=[tw, dz], regs={"eax": pb, "ecx": tr}, hooks=HOOKS),
+}
 
 KERNELS = (("edge", run_edge), ("vert", run_vert), ("point", run_point), ("border", run_border),
            ("bsph", run_bsph))
@@ -280,25 +291,50 @@ def main():
     print("# run by tools/re/x87emu.py on generated inputs")
     print("# (tools/re/cod4_kernel_vectors.py); a line is the kernel, its inputs")
     print("# and the trace it left, floats as f32 bits")
-    for name, run in KERNELS:
-        seen, extra = set(), 0
+    write(e, KERNELS)
+
+
+def write(e, kernels):
+    """Prints the kept cases of each of `kernels`. At 64 bits each case runs
+    again at 53, and a case that leaves another trace there carries that
+    one too, after a `|`: what a port keeping doubles for the 64-bit stack
+    gives."""
+    for name, run in kernels:
+        seen, extra, parted = set(), 0, 0
         for _ in range(TRIES):
+            state = random.getstate()
             e.reset()
             e.shadow.clear()
             e.labels.clear()
             floats, ints, outs = run(e)
             key = tuple(e.rels)
+            before = e.before
             if any(rel == "?" for _, rel in key):
                 continue
             if key in seen or len(seen) >= KEEP_PATHS:
                 # the extras are contacts: cases that wrote the trace
-                if extra >= EXTRA or outs[1:] == e.before:
+                if extra >= EXTRA or outs[1:] == before:
                     continue
                 extra += 1
             seen.add(key)
             flat = [bits(x) for group in floats for x in group] + ["%d" % i for i in ints]
-            print(name, " ".join(flat), "->", " ".join(outs))
-        print("# %s: %d paths" % (name, len(seen)))
+            line = "%s %s -> %s" % (name, " ".join(flat), " ".join(outs))
+            if Emu.prec == 64:
+                after = random.getstate()
+                random.setstate(state)
+                e.reset()
+                e.shadow.clear()
+                e.labels.clear()
+                Emu.prec = 53
+                again = run(e)
+                Emu.prec = 64
+                random.setstate(after)
+                assert again[:2] == (floats, ints)
+                if again[2] != outs:
+                    line += " | " + " ".join(again[2])
+                    parted += 1
+            print(line)
+        print("# %s: %d paths%s" % (name, len(seen), ", %d part at 53 bits" % parted if Emu.prec == 64 else ""))
 
 
 if __name__ == "__main__":
