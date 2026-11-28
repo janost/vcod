@@ -8,8 +8,8 @@ use super::tests::map;
 /// iw3mp.exe's edge, corner, point, border and border sphere kernels run on
 /// each case by tools/re/x87emu.py (doc 3).
 const VECTORS: &str = include_str!("../../../../cod4/tests/fixtures/clip/kernels-1.7-client.txt");
-/// cod4_lnxded's edge and border sphere kernels run likewise at 64 bits; a
-/// case whose trace differs at 53 bits carries that one too.
+/// cod4_lnxded's edge, border sphere and border kernels run likewise at 64
+/// bits; a case whose trace differs at 53 bits carries that one too.
 const SERVER_VECTORS: &str =
     include_str!("../../../../cod4/tests/fixtures/clip/kernels-1.7-server.txt");
 
@@ -137,7 +137,7 @@ fn run(c: &Case, client: bool) -> Out {
                 }
             }
             "border" if client => cx.capsule_border_client(&border(), tr),
-            "border" => cx.capsule_border(&border(), true, tr),
+            "border" => cx.capsule_border4(&border(), tr),
             "bsph" if client => cx.border_sphere_client(&border(), f[15], tr),
             "bsph" => cx.border_sphere(&border(), f[15], tr),
             _ => unreachable!(),
@@ -171,7 +171,7 @@ fn the_servers_kernels_part_from_iw3mps() {
     assert!(parted.iter().all(|&n| n > 0), "{parted:?}");
 }
 
-/// The server's edge and border sphere kernels leave the trace
+/// The server's edge, border sphere and border kernels leave the trace
 /// cod4_lnxded's leave, to the bit, but where its 64-bit stack gives
 /// another last bit than doubles do: there they leave its trace at 53 bits.
 #[test]
@@ -181,5 +181,5 @@ fn the_server_kernels_answer_as_cod4_lnxded() {
         assert_eq!(run(&c, false), c.want53.unwrap_or(c.want), "{}", c.line);
         runs[c.kernel] += 1;
     }
-    assert!(runs[0] >= 40 && runs[4] >= 40, "{runs:?}");
+    assert!(runs[0] >= 40 && runs[3] >= 40 && runs[4] >= 40, "{runs:?}");
 }
