@@ -165,6 +165,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`NavGraph::by_ladder`), where it walked a bot off mp_ship's crow's
   nest plate. Without it a CoD1 guard pinned a teammate in
   mp_dawnville's stair nook (bot-objectives.md 4.2.6).
+- A guard keeps its post while the teammates dealt before it stand the
+  spread it was dealt at off (`posts::Held::spread`), not the rule's
+  first spread. Tested against the first, a post dealt at a looser one
+  was dropped the next tick, the pick took the other side of a door, and
+  the guard's goal swapped sides every tick (bot-objectives.md 4.2.7).
 - A point goal that moves on parks the plan and plans again
   (`RETARGET`). The new plan keeps the progress of the edge the old one
   was under way on; reset on every replan, a chase never gave up an edge
@@ -1076,10 +1081,10 @@ otherwise.
   triangle, edge, corner, border and cull kernels store values
   `cod4_lnxded`'s keep, and the server's trace put a swept body a z ulp
   off retail's (cod4-collision.md 2, 3).
-- The client's position test of a cube in a triangle meets the point
-  nearest `2 v0 - p`, not `p` (0x4f0b70, cod4-collision.md 3.1). It is
-  retail's arithmetic, kept on purpose; `pos4`'s vectors fail on the
-  textbook closest point.
+- 1.7's position test of a cube in a triangle meets the point nearest
+  `2 v0 - p`, not `p`, on the client (0x4f0b70) and the server (0x81156c1)
+  alike (cod4-collision.md 3.1). It is retail's arithmetic, kept on
+  purpose; `pos4`'s vectors fail on the textbook closest point.
 - Inline: `cod4-player-anims.md` 8 and 9 (aim and lean, the corpse's
   models); `cod4-world.md` 9.4, 9.7, 9.9 (lighteners, reflection probes,
   the cell walk); `cod4-effects.md` 2; `cod4-client-perf.md` 18, 20, 23
