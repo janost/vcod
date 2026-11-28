@@ -343,8 +343,62 @@ The capsule's float model, inlined in the same walk at
 Before it, `cod4_moves_ab`'s walk had its z a bit off on the terrain on
 24 rows and a zero vz's sign on 11, the mantle capture's walk-off z on 7,
 and `placeSpawnPoint`'s drop stopped a bit under retail's; with it all
-of them match retail. VERIFIED (the gates). The border's own corner arm
-(0x811633c on) is still plain `f32`; the position test is section 3.1's.
+of them match retail. VERIFIED (the gates). The position test is
+section 3.1's.
+
+The border sphere (`CM_TraceSphereThroughBorder`, `cod4_lnxded`
+0x811626a; eax the trace work, edx the border, ecx the trace, the
+sphere's offset `dz` on the stack), VERIFIED (the instructions), each
+item:
+
+- The top's near end is `start ny + nx dist` and `dist ny - nx start`,
+  each kept and stored once, and `z_base` (0x811627a..0x811629e). The far
+  end takes the kept `start + length`: x is `nx dist + stored(ny (start +
+  length))`, y `ny dist - (start + length) nx`, z `length slope +
+  z_base`, each kept (0x81162a1..0x81162ce).
+- The edge handed to 0x81150ae is the near end less the far one off the
+  kept values, each component stored once (0x81162d3..0x81162e3); the far
+  end's three are then stored (0x81162ba, 0x811630c, 0x811630f) for its
+  corner. The sphere is the start with `stored(dz + start.z)`
+  (0x81162f1..0x81162f7).
+- Past an end (0x81150ae's 2 or 3, 0x811631a..0x811632b) the corner is
+  inlined, once per end (0x811638f.., 0x811633c..). The offset from the
+  corner, the closing speed, `dist2`, `reach^2 = (0.125 + r)^2` and the
+  gap `dist2 - reach^2` are kept; a gap at most 0 (0x81163f8, 0x811650f)
+  is within reach, else `b^2` and the discriminant `b^2 - gap |sweep|^2`
+  are kept and the graze test is `b^2 0.001 > disc` (0x8116413,
+  0x811652a). The root is the inline `fsqrt`, kept (`sqrtf` only for a
+  NaN, 0x8116423..0x811644d); the fraction `(-root - b) / |sweep|^2` is
+  kept and compared with the trace's (0x811647c, 0x811658f).
+- The contact point `offset + f sweep` is kept; times the kept `1 / (0.125
+  + r)` (1.0 at 0x820a318) it gives `k`. Past the near end, `k.x` is off
+  the point's x stored (0x81164bc); past the far end every component is
+  off the kept point (0x81165cf..0x81165de). The normal is `k.x h`,
+  `stored(k.y) h` and `h stored(k.z)` with `h = (3 - |k|^2) 0.5` off the
+  kept `k` (0x81165f3..0x8116611); `walkable` is cleared (0x8116614) and
+  the fraction stored once.
+- Within reach the normal is the offset times `1 / sqrt(dist2)`, kept,
+  each component stored once, the fraction 0, `walkable` clear and
+  `startsolid` set when the kept `r^2` is over `dist2`
+  (0x811663a..0x81166c4, 0x81166cd..0x8116735).
+
+`Cx::border_sphere` and `border_corner` take this model.
+`tools/re/cod4_kernel_server_vectors.py` runs 0x81150ae and 0x811626a in
+`x87emu` at the server's 64-bit precision (`prec=64`) on the client
+script's generated inputs, then again at 53 bits: 52 edge and 68 border
+sphere cases, one per path through their compares and contacts after
+(`crates/cod4/tests/fixtures/clip/kernels-1.7-server.txt`). One edge
+case leaves a normal's z a last bit apart at 53 bits, its offset from
+the line cancelling to 1e-9 of the reach; the fixture carries both.
+`mesh4::vectors::the_server_kernels_answer_as_cod4_lnxded` reads every
+case back from the server's port to the bit, at 53 bits for that one.
+VERIFIED (the vectors). Under the `f32` ends and corner vcod ran before,
+10908 of `mesh_pins`' 650000 sweeps on mp_crash, mp_backlot and
+mp_carentan read otherwise: 2661 in the normal alone, the rest in the
+fraction too (up to 20322 ulps of one near 0), 115 of them in
+`walkable`; the digests are retaken under this model. The server's
+position test (section 3.1) leaves every pin as it was. VERIFIED (the
+pins under each, ours).
 
 The client's capsule (`iw3mp.exe` 0x4f05c0) runs the same tests in the
 same order but stores nearly every value, at its 53-bit precision.
@@ -579,45 +633,68 @@ VERIFIED (the vectors).
 
 The server's test is inlined in its AABB position walk (`cod4_lnxded`
 0x811546a, per triangle from 0x81158fd), with the client's tests in the
-client's order. VERIFIED (the instructions), each item:
+client's order, keeping much of what the client stores. VERIFIED (the
+instructions), each item:
 
 - Trace work +0x8c is 0 (0x811590d): the sphere arm (0x81156c1). It
-  stores `e1 = v1 - v0` and `e2 = v2 - v0`, then `a` off the stored `e1`
-  and `c` off `e2` with its x and z kept, each in two stores
-  (0x811574c..0x811577b), and keeps `b`, `d = e1 . (p - v0)`, `e`,
-  `det`, `s` and `t` (0x8115781..0x81157fb): it too takes `p - v0` and
-  meets the point nearest `2 v0 - p`. That point's offset from the start,
-  y and z stored (0x8115873, 0x8115895), gives the squared distance,
-  kept; solid when it is under the kept `r^2` (0x81158a1..0x81158d9).
-- Else the capsule arm (0x8115919): the axis from `stored(sphere_z +
-  start.z)` to `stored(start.z - sphere_z)` and `stored(r^2)`
-  (0x8115919..0x8115953), the face's crossing, the near ends, then three
-  calls to 0x8114c40 (0x8115d73, 0x8115d96, 0x8115dec), the edges'
-  segment distance as the client's 0x4f10e0 (INFERRED, their place). One
-  component of its normal takes `v2.z - v0.z` kept, another the same
-  difference stored (0x8115a23..0x8115a64); the client stores both.
+  stores `e1 = v1 - v0` and `e2 = v2 - v0` but keeps `e2`'s x and z on
+  the stack (0x8115713..0x811572f). `a` is `stored(e1.z^2 +
+  stored(e1.x^2 + e1.y^2))`, `c` the same off the kept x and z and the
+  stored y (0x8115732..0x811577b); `b` takes the kept x and z, and `d =
+  e1 . (p - v0)`, `e = (p - v0) . e2` (the stored `e2`), `det`, `s` and
+  `t` are kept (0x8115781..0x81157fb): it too takes `p - v0` and meets
+  the point nearest `2 v0 - p`.
+- Its region search (0x81157fb..0x8116181) keeps every weight, quotient
+  and sum the client stores. The point is `(v0 + s e1) + t e2` off the stored `e2`; its offset from
+  the start keeps x and stores y and z (0x8115843..0x8115895), the
+  squared distance is kept, and it is solid when under the kept `r^2`
+  (0x81158a1..0x81158d9).
+- Else the capsule arm (0x8115919): the top's z `sphere_z + start.z` kept
+  and stored, the bottom's `stored(start.z - sphere_z)`, `stored(r^2)`
+  (0x8115919..0x8115953). `e1` and `e2` are stored but `e1.x` and `e2.z`
+  stay on the stack, and the normal is `n.x = e2.z e1.y - e1.z e2.y` kept,
+  `n.y = stored(e1.z e2.x - e2.z e1.x)` and `n.z = stored(e1.x e2.y -
+  e1.y e2.x)` off them (0x8115988..0x8115a7f).
+- The plane `(v0.x n.x + n.y v0.y) + v0.z n.z`, the start's `start.x n.x
+  + n.y start.y`, and the two distances, `(top_z n.z + that) - plane` off
+  the kept top z and `(that + bottom.z n.z) - plane`, are kept
+  (0x8115a82..0x8115ad8). Their product under 0 is a crossing
+  (0x8115ae4).
+- The crossing's point is `stored(dt / (dt - db))` along the axis, kept,
+  and its offset from `v0` too (0x8115f50..0x8115f9b); the near ends'
+  reach is the kept `|n|^2 r^2` (0x8115aea..0x8115b19). `e11`, `e12`,
+  `e22` and `det` are stored as doubles (0x8115b28..0x8115bb0,
+  0x8115eb8..0x8115f4a).
+- The inside test keeps the offset from `v0` and its dots with `e1` and
+  `e2`, and `s`, `t` (0x8115bbe..0x8115c5e), but for the bottom end, whose
+  dot with `e1` stores each product and the first sum
+  (0x8115c8d..0x8115ccf).
+- The three edges go to 0x8114c40 (0x8115d73, 0x8115d96, 0x8115dec), the
+  client's 0x4f10e0 with the same regions and sums but `b0 - b1` and its
+  dots `d`, `e`, `f` kept and `a`, `b`, `c` stored as doubles
+  (0x8114c4a..0x8114cd5).
 - A hit is fraction 0, `startsolid` and `allsolid` (0x81158c9..0x81158d9);
   the walk stops at the first (0x81158e3).
 
-`tools/re/cod4_postest_server_vectors.py` runs the server's test in
-`x87emu` (which now reads an i386 ELF; at 53 bits where the server's x87
-keeps 64, so the kept values approximate it as vcod's server port does)
-on 200 generated triangles with three distinct corners, one per path
-through its compares (160) and 40 more: `pos4::capsule_in_tri` answers
-each as the server's instructions do
-(`crates/cod4/tests/fixtures/clip/postest-1.7-server.txt`,
-`pos4::tests::the_servers_position_test_answers_as_the_clients`). Of 6000
-random ones it answered every one with distinct corners as the server
-does; the textbook closest point vcod's server took before parted on 268,
-231 of them spheres. VERIFIED (the vectors, the runs, ours). So
-`Cx::position_indexed_r` takes `pos4` for both 1.7 models.
-
 On a triangle with two equal corners the two binaries part: the server's
-kept `v2.z - v0.z` leaves its normal off zero, so an axis across the
-sliver can read solid. 34 of the 6000, all capsules, read solid on the
-server and clear on the client, which vcod follows. VERIFIED (x87emu on
-both binaries). No stock map holds such a triangle: 0 of the 21 zones'
-584102. VERIFIED (the run, ours).
+kept `e1.x` and `e2.z` leave its normal off zero, so an axis across the
+sliver can read solid, and its kept sphere arm moves the point it meets.
+No stock map holds such a triangle: 0 of the 21 zones' 584102. VERIFIED
+(the run, ours).
+
+`pos4::capsule_in_tri_server` is the server's test, its kept values in
+`f64`, and `Cx::position_indexed_r` takes it under
+`TraceFloats::Cod4Server`. `tools/re/cod4_postest_server_vectors.py`
+runs the server's test in `x87emu` at the server's 64-bit precision, then
+again at 53 bits, on generated triangles, a quarter of them with two equal
+corners: 260 cases, one per path through its compares (200) and 60 more
+(`crates/cod4/tests/fixtures/clip/postest-1.7-server.txt`,
+`pos4::tests::the_servers_position_test_answers_as_cod4_lnxded`). Of
+10000 random ones (2536 with two equal corners) the port answered every
+one as the server at 53 bits, and as the server at 64 bits but 22, each
+a capsule over a sliver whose normal cancels below a double's reach. The
+client's test parted from the server's on 90 of the 10000. VERIFIED (the
+vectors, the runs, ours).
 
 ## 4. Submodels and static models
 
@@ -706,18 +783,18 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
 
 - 1.7 addresses for the INFERRED facts above that still carry none
   (`CM_Trace` is 0x811ce5c, section 2).
-- The float model of the border arm (`CM_TraceSphereThroughBorder`,
-  0x811626a: its ends, then its own corner tests, `fsqrt` at 0x8116423,
-  0x811653a, 0x8116640, 0x81166d3) and of the position test's walk
-  (0x811546a) past section 3.1's triangle test. The trace's AABB tree walk is 0x811673a (recursive,
+- The float model of the server's capsule border arm (inlined in the
+  trace's tree walk, 0x81173c4 on; vcod runs CoD2's kernel's stores
+  there) and of the position test's walk (0x811546a) past section 3.1's
+  triangle test. The trace's AABB tree walk is 0x811673a (recursive,
   0x20-byte nodes, `childCount` at +0x1a; the `triIndices` and `verts`
   globals 0x889dea4 and 0x889de9c). VERIFIED (the disassembly). No gate
   shows a difference there yet.
 - `CM_TestBoxInBrush`'s strict bounds (section 2).
-- The server's position test keeps values the client stores (section
-  3.1); vcod's server takes the client's arithmetic, which reads the same
-  on every generated case with three distinct corners. Its capsule arm's
-  stores past the normal are unread.
+- The server's 64-bit stack: vcod's server ports keep its kept values in
+  `f64`, which part from the server where one cancels, 22 of 10000
+  position tests over slivers (section 3.1) and one of 52 edge kernel
+  cases (section 3). VERIFIED (the vectors at both precisions).
 - 1.7's sphere position test (section 3.1), the server's and the
   client's, meets the point nearest `2 v0 - p`. `Clip::sweep` reaches the
   position test for a phys body that has not moved while its state is 0
