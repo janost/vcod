@@ -15,7 +15,9 @@
 //! it. It also counts the bot-ticks 12 s within 150 units, as
 //! `ship_stalls` does, split into `held` (holding still on purpose,
 //! `BotBody::holds`, on any tick of the 12 s) and `stalled` (the rest),
-//! and the edges the followers gave up on, with those by another body
+//! and apart from them `gated`, the same windows by the bot gates' rule
+//! (an engaged or crew-holding tick left out of the window), and the
+//! edges the followers gave up on, with those by another body
 //! (`edges`, `by a body`: `Server::bot_edge_stalls`), and the mean time
 //! from a round's start (the match's, or the last `W;` line) to its first
 //! `A;` line (`to objective`),
@@ -1664,6 +1666,9 @@ struct Match {
     /// 12 s stall ticks with no hold, and those holding on purpose.
     stalled: u32,
     held: u32,
+    /// 12 s stall ticks by the bot gates' rule: a tick engaged or holding
+    /// a hull for crew is left out of the window, not counted as a hold.
+    gated: u32,
     /// Edges the followers gave up on, and those by a body
     /// (`Server::bot_edge_stalls`).
     edges: [u32; 2],
@@ -1786,7 +1791,7 @@ fn main() {
             a
         });
         println!(
-            "{} seed {}: ticks {} ended {} levels {} wins {:?} at {:?} score axis {} allies {} stalled {} held {} edges {} by a body {} {} actions {:?} to objective {}",
+            "{} seed {}: ticks {} ended {} levels {} wins {:?} at {:?} score axis {} allies {} stalled {} held {} gated {} edges {} by a body {} {} actions {:?} to objective {}",
             m.map,
             m.seed,
             m.ticks,
@@ -1798,6 +1803,7 @@ fn main() {
             m.scores[1] + m.banked[1],
             m.stalled,
             m.held,
+            m.gated,
             m.edges[0],
             m.edges[1],
             all.line(),
@@ -1841,6 +1847,7 @@ fn summarize(what: &str, results: &[&Match]) {
     let mut arm_wins: BTreeMap<String, u32> = BTreeMap::new();
     let mut arm_actions: BTreeMap<String, u32> = BTreeMap::new();
     let (mut stalled, mut held, mut ended, mut scores) = (0, 0, 0, [0i64; 2]);
+    let mut gated = 0;
     let mut edges = [0u32; 2];
     let mut to_obj: Vec<usize> = Vec::new();
     let mut obj: BTreeMap<String, ObjSpread> = BTreeMap::new();
@@ -1873,6 +1880,7 @@ fn summarize(what: &str, results: &[&Match]) {
         ended += u32::from(m.ended);
         stalled += m.stalled;
         held += m.held;
+        gated += m.gated;
         edges[0] += m.edges[0];
         edges[1] += m.edges[1];
         to_obj.extend(&m.to_objective);
@@ -1903,7 +1911,7 @@ fn summarize(what: &str, results: &[&Match]) {
     }
     println!("  ended {ended}  wins {wins:?}");
     println!(
-        "  score axis {} allies {}  actions {actions:?}  stalled {stalled} held {held}  edges {} by a body {}  to objective {}",
+        "  score axis {} allies {}  actions {actions:?}  stalled {stalled} held {held} gated {gated}  edges {} by a body {}  to objective {}",
         scores[0],
         scores[1],
         edges[0],
@@ -2001,6 +2009,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     // Each bot's last 12 s: where it stood and whether it held still on
     // purpose there.
     let mut hist: HashMap<usize, VecDeque<([f32; 3], bool)>> = HashMap::new();
+    // The gates' window: the ticks out of a fight alone.
+    let mut gate: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
     let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
     // `STALLS=1`: where each stalled window begins, to stderr.
     let stall_log = crate::knob("STALLS").as_deref() == Ok("1");
@@ -2528,8 +2538,31 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         for slot in sv.bot_slots() {
             let Some(b) = sv.bot_body(slot).filter(|b| b.playing && !b.deployed) else {
                 hist.remove(&slot);
+                gate.remove(&slot);
                 continue;
             };
+            if !(b.engaged || b.crew_wait) {
+                let g = gate.entry(slot).or_default();
+                g.push_back(b.origin);
+                if g.len() > WINDOW {
+                    g.pop_front();
+                }
+                let first = g[0];
+                if g.len() == WINDOW
+                    && g.iter().all(|p| {
+                        (0..3).map(|i| (p[i] - first[i]).powi(2)).sum::<f32>() < RADIUS * RADIUS
+                    })
+                {
+                    m.gated += 1;
+                    if stall_log && m.gated % 20 == 1 {
+                        eprintln!(
+                            "{map} seed {seed} t{tick} bot {slot} gated at {:?} (12 s at {:?})",
+                            b.origin.map(|x| x.round()),
+                            first.map(|x| x.round()),
+                        );
+                    }
+                }
+            }
             let h = hist.entry(slot).or_default();
             h.push_back((b.origin, b.holds()));
             if h.len() > WINDOW {

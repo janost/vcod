@@ -1439,7 +1439,13 @@ else a spot it remembers or heard, section 4), `Roam`, or `Away(threat)`
   (945, -775, 64) whose nearest node, (1008, -767, 64), stands across
   its east wall; every plan started there and the bot pressed at the
   wall from tick 1572 to the 12 s gate. With the walked start it plans
-  from (912, -719, 64) and is out at tick 1722. A plan begun on a
+  from (912, -719, 64) and is out at tick 1722
+  (`nav::follower::tests::a_plan_stuck_short_of_its_first_node_starts_at_a_walked_node`
+  since 2026-11-28, 3.13). So does every plan whose nearest node the
+  body's standing capsule, swept from a step over the feet, does not
+  reach (`nav::probe::straight_sweep`, 3.13.1): the stuck arm sets the
+  walked start for one plan only, and a new goal's plan started across
+  the slot's wall again. A plan begun on a
   ladder starts at the nearest, by the same score, of the nodes a climb
   of more than a jump leaves from or leads to within two columns
   (`NavGraph::nearest_ladder_end`): the node nearest a body on the rungs
@@ -3305,7 +3311,7 @@ game; no rule of the branch's moves a bot. INFERRED.
   line blocked and no sidestep. Twice it stands pressed on the teammate
   at (1153, -873) from (1183, -873) for about a second, its forward key
   down. VERIFIED (the same print, with its follower's path and shuns).
-  Not fixed: no one rule holds it.
+  Not fixed: no one rule holds it. Measured again in 3.13.2.
 - Seed 1 replayed "a plan from across a wall" (section 3, the walked
   start after a stuck first node). It no longer reached that plan: with
   the stuck arm's `self.fell = true` (`Follower::waypoint`) removed, master
@@ -3314,6 +3320,139 @@ game; no rule of the branch's moves a bot. INFERRED.
   the slot at (945, -775, 64) with a goal at (1008, -767, 64) reaches it by
   tick 100 with the arm and by tick 160 without. VERIFIED (measured). Seed
   1 left the gate's list; no seed in it covers the arm.
+- The arm has a test of its own since 2026-11-28 on
+  fix/bots-standoff-1128:
+  `nav::follower::tests::a_plan_stuck_short_of_its_first_node_starts_at_a_walked_node`,
+  a body 93 short of the nearest node across a pit 78 wide that its
+  capsule's sweep crosses and a walk falls into, and a node 101 off on
+  its own ledge. Stuck there, the plan after the rest starts at the node
+  on its ledge; with `self.fell = true` removed it starts across the pit
+  again. VERIFIED (the test, run with and without the line).
+
+### 3.13.1 mp_cassino's slot: a new goal's plan from across its wall, 2026-11-28
+
+The counts here are `bot_match`'s `gated` column (bot-combat.md 1): the
+12 s windows the bot gates count, a tick engaged or holding a hull for
+crew left out of the window. Runs: `bot_match UO=1 MAPS=mp_cassino
+GAMETYPE=tdm TICKS=6000 SET=vc_bot_vehicles=0`, six bots, release;
+`bot_match` seed s plays `uo_tdm_game`'s seed 2s + 1. A control row
+seeds each bot's generator off its seed XOR `0x2545_f491_4f6c_dd1d`
+(a temporary build). Master is 1b157990b.
+
+- VERIFIED (measured, ours): over seeds 0 to 383, master's `gated` windows lie in eight matches;
+  four of them (seeds 18, 108, 138, 178), and the control's one (seed
+  91), start in a slot west of a wall at x about 960, round (877 to
+  945, -677 to -817, 64). The others: seed 0 is 3.13's standoff
+  (3.13.2), seeds 153, 275 and 277 lie at (-75, -1082, 1), (134, -1120,
+  0) and (3037, -1898, 0).
+- Traced on seed 18 with a temporary per-tick print of the bot's goal,
+  waypoint, cmd and follower (first node, `next`, `idle`, `best`,
+  `proved_start`, `fell`, `rest`). VERIFIED (the print): bot 1 spawns
+  at (856, -656, 64) on server frame 2770 and runs into the slot. On frame 2831
+  a new goal's plan starts at the node nearest the body, node 1738 at
+  (1008, -767, 64), past the wall (`proved_start` false). The body
+  presses east at x 945 and slides along the wall between y -760 and
+  -817; the slide closes on the node now and then (`best` 78 to 63), so
+  the stuck arm takes 54 ticks to fire. Its walked start (node 461 at
+  (912, -719, 64), frame 2906) lasts one plan: on frame 2915 the next goal
+  plans from node 1738 again, and the arm fires again on frame 2966. The
+  bot leaves through (1008, -719, 64) on frame 3008. 3.13's walked start
+  is set for the plan after a stuck one only.
+- Over frames 2789 to 2829 of the same window the bot's keys run it
+  south along the wall at x 945 while its waypoint is node 461, to the
+  north-west (cmd forward 122 to 124, right 26 to 35). VERIFIED (the
+  print). Not traced.
+
+The fix (`nav::probe::straight_sweep`, `Follower::plan`): a plan starts
+at the nearest node only where the body's standing capsule, swept from
+a step over the feet, reaches it; otherwise at `walkable_start`'s node,
+as after a stuck plan
+(`nav::follower::tests::a_plan_starts_short_of_a_nearest_node_past_a_wall`).
+With it on from frame 2765 alone, seed 18's plan on frame 2829 starts at
+node 461 and the bot is through (1008, -719, 64) by frame 2861 and in a
+fight on frame 2889. VERIFIED (the print).
+
+| Build | seeds | gated | matches | in the slot | kills |
+|---|---|---|---|---|---|
+| master | 0-383 | 411 | 8 | 4 | 26528 |
+| fix | 0-383 | 278 | 3 | 0 | 26387 |
+| master, draws redrawn | 0-127 | 60 | 1 | 1 | 8935 |
+| fix, draws redrawn | 0-127 | 0 | 0 | 0 | 8792 |
+
+- VERIFIED (the runs): the fix's three are seed 0's standoff (3
+  bot-ticks, the same as master's) and seeds 153 and 275, the same
+  counts as master's (87 and 188): those matches part from master's
+  after their windows. The slot holds none of the 512 matches with the
+  fix, against five of master's 512.
+- VERIFIED (the runs): kills move by 0.5% (141 of 26528); master and
+  its control part by 171 over seeds 0 to 127 alone.
+- At 1.1, `bot_match MAPS=mp_carentan,mp_harbor,mp_depot,mp_brecourt
+  GAMETYPE=tdm TICKS=6000`, seeds 0 to 31 a map: master `gated` 13 in
+  one match (mp_carentan seed 24, from (-799, 2038, -8)), the fix 0;
+  kills 8210 and 8237. VERIFIED (the runs). Whether the sweep is what
+  moved mp_carentan's window is not traced.
+- CoD2's and CoD4's followers take the sweep too. INFERRED (the code).
+  `bot_match GAME=cod2` (mp_toujane `dm`) seeds 1 to 12: `stalled` 0 on
+  both builds, kills 1082 and 1100. VERIFIED (the runs).
+- The sweep runs once per plan whose start is the nearest node, one box
+  trace. INFERRED (the code).
+
+### 3.13.2 The standoff that dropped seed 1, 2026-11-28
+
+3.13's game, `uo_tdm_game(1, false)` (`bot_match` seed 0), on master
+1b157990b. VERIFIED (a temporary per-tick print of each bot's goal,
+enemy, target, waypoint, weapon, `friend_in_line`, sidestep, hunt,
+noise and cmd):
+
+- The three engaged bots: bot 5 (an automatic, weapon 38) at (1153,
+  -873, 136) holds a cover spot on the sights with a teammate 44 ahead
+  and 8 off its line to the enemy, `friend_in_line` set and no
+  sidestep, and fires no round from frame 500 to the window's end. Bot 1
+  (a scoped rifle) at (1161, -917, 136) fires now and then. Bot 0, a UO
+  LMG at (1579, -1996, 21), presses the sights in short spells and fires
+  few rounds. Its deploys refused (`Bot::bipod`'s rest): INFERRED (the
+  spells).
+- Bot 3's goals over the window: a wary hunt for the enemy's lost spot
+  (`hunt::HUNT_TICKS`, 60 to 70 ticks from the loss) planned north-east
+  through (1295, -768) and (1342, -720); then a teammate's shot heard
+  from 50 to 250 units off, its plan back to that teammate; then `Roam`,
+  whose follower keeps the shot's destination node (1152, -910) by the
+  teammate (the follower keeps a point goal's destination when the goal
+  turns to `Roam`); then
+  the enemy in sight past a teammate again, and the next hunt.
+- The window holds three ticks past the gate's 240: `bot_match` reads
+  `gated` 3 for that match.
+
+Tried, not kept: a teammate's shot is no noise to a bot within R of the
+shooter. With it on from server frame 440 alone (R 256), bot 3's last
+pull back comes from just past 256; it then roams north-east out of the
+circle and fights from about (1440, -720, 13) on frame 570. VERIFIED
+(the print). From the start the game parts on frame 124 (a shot bot 3
+no longer hears), and seed 1 passes at R 256 and 400. VERIFIED (the gate's game, run alone).
+Over seeds 0 to 127 (the knobs of 3.13.1), `packed` the share of
+bot-ticks with two or more teammates within 400 (bot-combat.md 1).
+VERIFIED (the runs):
+
+| Build | gated | matches | kills | packed |
+|---|---|---|---|---|
+| master | 39 | 3 | 8764 | 13.5% |
+| master, draws redrawn | 60 | 1 | 8935 | 14.2% |
+| R 256 | 48 | 1 | 8994 | 13.8% |
+| R 400 | 24 | 1 | 8866 | 13.2% |
+| R 400, draws redrawn | 74 | 1 | 8904 | 13.4% |
+
+No column moves past the controls. The same with the window cut to 6 s,
+counted by a scratch copy of `uo_tdm_game` over its odd seeds 1 to 127
+at 6000 ticks: master 67 windows, its control 53; R 256 48 and 46.
+VERIFIED (the runs). Gate windows this rare (one to three in 128
+matches) are too few to measure a rule for them at this size. INFERRED.
+
+Seed 1 stays out of `uo_tdm_games_that_stalled_or_never_sprinted`: with
+3.13.1's fix it fails the same way, on tick 688 with bot 3 at the same
+spot.
+VERIFIED (the gate's game, run alone). Left open: bot 5's hold (a friend
+in the line, no sidestep, a cover spot) and the hunt's cut-off against a
+route longer than its budget.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

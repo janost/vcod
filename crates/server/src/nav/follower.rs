@@ -1102,11 +1102,16 @@ impl Follower {
             self.jump_start = false;
             let start = match world {
                 _ if self.on_rungs => g.nearest_ladder_end(here),
-                // Nor from a node a parked vehicle stands over.
+                // Nor from a node a parked vehicle stands over, nor one the
+                // body's capsule does not sweep straight to: past a wall
+                // every new goal's plan pressed at it (bot-navigation.md
+                // 3.13.1).
                 Some(w)
                     if std::mem::take(&mut self.fell)
                         || g.off_floor(here)
-                        || g.nearest(here.into()).is_some_and(|n| self.blocks(n)) =>
+                        || g.nearest(here.into()).is_some_and(|n| {
+                            self.blocks(n) || !straight_sweep(w, here, g.nodes[n as usize])
+                        }) =>
                 {
                     g.walkable_start(w, here, &|n| self.starts_clear(g, here, n))
                         .map(|(n, jump)| {
@@ -2823,6 +2828,78 @@ mod tests {
             at(&mut f, [32.0, 0.0, 0.0]),
             Some([60.0, 30.0, 0.0]),
             "round the edge it was stuck on"
+        );
+    }
+
+    /// A plan starts at the nearest node only where a body's capsule swept
+    /// from the feet reaches it; past a wall it starts at a node a walk
+    /// reaches. From the nearest, a bot in mp_cassino's slot at (945, -775,
+    /// 64) pressed at the wall on every plan a new goal asked for
+    /// (bot-navigation.md 3.13).
+    #[test]
+    fn a_plan_starts_short_of_a_nearest_node_past_a_wall() {
+        let world = vcod_common::collision::test_world(&[(
+            Vec3::new(16.0, -100.0, 0.0),
+            Vec3::new(24.0, 100.0, 100.0),
+        )]);
+        let past = Vec3::new(36.0, 0.0, 0.125);
+        let near = Vec3::new(-44.0, 0.0, 0.125);
+        let g = NavGraph::from_parts(vec![past, near], vec![vec![1], vec![0]]);
+        let mut f = Follower::default();
+        let w = f.waypoint(
+            &g,
+            Some(&world),
+            crate::bots::Goal::To(past.into()),
+            [0.0, 0.0, 0.125],
+            Footing::STANDING,
+            &mut 1000,
+            &mut || 0,
+        );
+        assert_eq!(w, Some(near.into()));
+    }
+
+    /// Stuck short of a plan's first node, the nearest to the body but over
+    /// a pit no walk crosses, the plan after the rest starts at a node a
+    /// walk from the body reaches, not at the nearest again (mp_cassino's
+    /// slot at (945, -775, 64), bot-navigation.md section 3).
+    #[test]
+    fn a_plan_stuck_short_of_its_first_node_starts_at_a_walked_node() {
+        // Two ledges 64 up with a pit 78 wide between them: a body's capsule
+        // swept a step up crosses it, a walk falls in.
+        let world = vcod_common::collision::test_world(&[
+            (Vec3::new(-200.0, -200.0, 0.0), Vec3::new(-4.0, 200.0, 64.0)),
+            (Vec3::new(74.0, -200.0, 0.0), Vec3::new(300.0, 200.0, 64.0)),
+        ]);
+        let past = Vec3::new(79.0, 0.0, 64.125);
+        let near = Vec3::new(-78.0, -78.0, 64.125);
+        let g = NavGraph::from_parts(vec![past, near], vec![vec![1], vec![0]]);
+        let goal = crate::bots::Goal::To(past.into());
+        let mut f = Follower::default();
+        let mut budget = 1000;
+        let mut at = |f: &mut Follower| {
+            f.waypoint(
+                &g,
+                Some(&world),
+                goal,
+                [-14.0, 0.0, 64.125],
+                Footing::STANDING,
+                &mut budget,
+                &mut || 0,
+            )
+        };
+        assert_eq!(
+            at(&mut f),
+            Some(past.into()),
+            "the first plan starts nearest"
+        );
+        let after: Vec<_> = (0..STUCK_TICKS + REST_TICKS + 4)
+            .map(|_| at(&mut f))
+            .collect();
+        assert!(after.contains(&None), "never gave the first node up");
+        assert_eq!(
+            after.last().copied().flatten(),
+            Some(near.into()),
+            "planned again from over the pit"
         );
     }
 

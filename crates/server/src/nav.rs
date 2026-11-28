@@ -47,7 +47,7 @@ pub use graph::{Edge, NavGraph};
 use memo::WalkMemo;
 pub(crate) use probe::{CreaseCache, CreaseRead, drop_ahead, hazard, wall_ahead};
 pub use probe::{Creases, UNPIN_SPEED, UNPIN_TICKS, lip_ahead, push_off, unpin_yaw};
-use probe::{jump_clear, straight_floor, under_ground};
+use probe::{jump_clear, straight_floor, straight_sweep, under_ground};
 pub use search::{NOISE_CELL, Plan, ROUTE_NOISE, Search};
 pub(crate) use walk::WalkRules;
 use walk::{

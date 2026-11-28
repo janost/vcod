@@ -431,6 +431,15 @@ pub(super) fn jump_clear(
     !ahead.startsolid && ahead.fraction == 1.0
 }
 
+/// Whether a standing body's capsule at `from`, swept a step up, clears the
+/// world to `to`.
+pub(super) fn straight_sweep(world: &CollisionWorld, from: Vec3, to: Vec3) -> bool {
+    let up = Vec3::Z * vcod_common::pmove::STEPSIZE;
+    let ps = body(from, 0.0);
+    let sweep = world.move_trace(from + up, to + up, ps.mins(), ps.maxs(), MASK_PLAYERSOLID);
+    !sweep.startsolid && sweep.fraction == 1.0
+}
+
 /// The room over [`JUMP_HEIGHT`](vcod_common::pmove::JUMP_HEIGHT) that
 /// [`jump_clear`] allows: a jump out of mp_berlin's roof gutter from z
 /// 612.26 lands on its ledge at 652.42, 40.2 up (UO rules, measured).
@@ -441,13 +450,11 @@ const JUMP_SLACK: f32 = 2.0;
 /// [`PULL_PROBE`] units along the line there is ground a body stands on
 /// within a step of the line's height ([`Follower::pull`]).
 pub(super) fn straight_floor(world: &CollisionWorld, from: Vec3, to: Vec3) -> bool {
-    let step = vcod_common::pmove::STEPSIZE;
-    let ps = body(from, 0.0);
-    let up = Vec3::Z * step;
-    let sweep = world.move_trace(from + up, to + up, ps.mins(), ps.maxs(), MASK_PLAYERSOLID);
-    if sweep.startsolid || sweep.fraction < 1.0 {
+    if !straight_sweep(world, from, to) {
         return false;
     }
+    let step = vcod_common::pmove::STEPSIZE;
+    let up = Vec3::Z * step;
     let n = ((to - from).truncate().length() / PULL_PROBE).ceil() as usize;
     (1..n).all(|i| {
         let p = from.lerp(to, i as f32 / n as f32);
