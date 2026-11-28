@@ -1102,11 +1102,16 @@ impl Follower {
             self.jump_start = false;
             let start = match world {
                 _ if self.on_rungs => g.nearest_ladder_end(here),
-                // Nor from a node a parked vehicle stands over.
+                // Nor from a node a parked vehicle stands over, nor one the
+                // body's capsule does not sweep straight to: past a wall
+                // every new goal's plan pressed at it (bot-navigation.md
+                // 3.13.1).
                 Some(w)
                     if std::mem::take(&mut self.fell)
                         || g.off_floor(here)
-                        || g.nearest(here.into()).is_some_and(|n| self.blocks(n)) =>
+                        || g.nearest(here.into()).is_some_and(|n| {
+                            self.blocks(n) || !straight_sweep(w, here, g.nodes[n as usize])
+                        }) =>
                 {
                     g.walkable_start(w, here, &|n| self.starts_clear(g, here, n))
                         .map(|(n, jump)| {
@@ -2824,6 +2829,33 @@ mod tests {
             Some([60.0, 30.0, 0.0]),
             "round the edge it was stuck on"
         );
+    }
+
+    /// A plan starts at the nearest node only where a body's capsule swept
+    /// from the feet reaches it; past a wall it starts at a node a walk
+    /// reaches. From the nearest, a bot in mp_cassino's slot at (945, -775,
+    /// 64) pressed at the wall on every plan a new goal asked for
+    /// (bot-navigation.md 3.13).
+    #[test]
+    fn a_plan_starts_short_of_a_nearest_node_past_a_wall() {
+        let world = vcod_common::collision::test_world(&[(
+            Vec3::new(16.0, -100.0, 0.0),
+            Vec3::new(24.0, 100.0, 100.0),
+        )]);
+        let past = Vec3::new(36.0, 0.0, 0.125);
+        let near = Vec3::new(-44.0, 0.0, 0.125);
+        let g = NavGraph::from_parts(vec![past, near], vec![vec![1], vec![0]]);
+        let mut f = Follower::default();
+        let w = f.waypoint(
+            &g,
+            Some(&world),
+            crate::bots::Goal::To(past.into()),
+            [0.0, 0.0, 0.125],
+            Footing::STANDING,
+            &mut 1000,
+            &mut || 0,
+        );
+        assert_eq!(w, Some(near.into()));
     }
 
     /// Stuck short of a plan's first node, the nearest to the body but over

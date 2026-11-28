@@ -165,6 +165,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`NavGraph::by_ladder`), where it walked a bot off mp_ship's crow's
   nest plate. Without it a CoD1 guard pinned a teammate in
   mp_dawnville's stair nook (bot-objectives.md 4.2.6).
+- A plan starts at the nearest node only where the body's capsule,
+  swept from a step over the feet, reaches it (`straight_sweep`), else at
+  `walkable_start`'s node. The stuck arm's walked start lasts one plan:
+  in mp_cassino's slot at (945, -775, 64) every new goal's plan started
+  past the wall again (bot-navigation.md 3.13.1).
 - A guard keeps its post while the teammates dealt before it stand the
   spread it was dealt at off (`posts::Held::spread`), not the rule's
   first spread. Tested against the first, a post dealt at a looser one
