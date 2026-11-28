@@ -120,8 +120,14 @@ fn ours(
         ..Default::default()
     };
     let driver_in = common::cmds_inputs(capture, "driver");
+    // A capture that logs `mv=` gives the throttle as sent; an older one
+    // takes it off the script clock.
+    let driver_mv = common::cmds_moves(capture, "driver");
     let driver_ms = common::cmds_script_ms(capture, "driver");
-    assert!(!driver_ms.is_empty(), "the capture's driver CMDS lines");
+    assert!(
+        !driver_mv.is_empty() || !driver_ms.is_empty(),
+        "the capture's driver CMDS lines"
+    );
     let ahead = SETTLE_MS + TAP_MS + SEATED_MS;
     let throttle = if bail { BAIL_MS + TAP_MS } else { AHEAD_MS };
     let throttle = ahead..ahead + throttle;
@@ -189,7 +195,10 @@ fn ours(
                 if let Some(&(_, (b, wb, up))) = at.checked_sub(1).map(|k| &ins[k]) {
                     (c.buttons, c.wbuttons, c.up) = (b, wb, up);
                 }
-                if !is_victim {
+                if !is_victim && !driver_mv.is_empty() {
+                    let at = driver_mv.partition_point(|(st, _)| *st <= c.server_time);
+                    (c.forward, c.right) = at.checked_sub(1).map_or((0, 0), |k| driver_mv[k].1);
+                } else if !is_victim {
                     let at = driver_ms.partition_point(|(st, _)| *st <= c.server_time);
                     let ms = at.checked_sub(1).map(|k| driver_ms[k].1);
                     c.forward = if ms.is_some_and(|ms| throttle.contains(&ms)) {
@@ -569,4 +578,22 @@ fn a_driverless_jeep_runs_over_a_prone_player() {
     compare_first_drop(&r, &o);
     compare(&r, &o, 1000);
     compare_impacts(&r, &o);
+}
+
+/// `CMDS` lines with `mv=` give the move changes by the cmd they came at;
+/// a capture without it parses as before and has no moves. The repeated
+/// stamp (cmd 3) never runs, so a change on it lands on the next cmd.
+#[test]
+fn vehicle_cmds_lines_give_their_move_when_logged() {
+    let new = "driver CMDS st=100 d=50,50,0,50 in=0:1:0:0,2:0:4:127 mv=0:0:0,3:127:-64 w=1,1,1,1,1 q=1,1,1,1,1\n";
+    let old = "driver CMDS st=100 d=50,50,0,50 in=0:1:0:0,2:0:4:127 w=1,1,1,1,1 q=1,1,1,1,1\n";
+    assert_eq!(
+        common::cmds_moves(new, "driver"),
+        [(100, (0, 0)), (250, (127, -64))]
+    );
+    assert!(common::cmds_moves(old, "driver").is_empty());
+    assert_eq!(
+        common::cmds_inputs(new, "driver"),
+        common::cmds_inputs(old, "driver")
+    );
 }
