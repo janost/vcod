@@ -29,6 +29,8 @@ const FALL_TRACES: &str = "traces-mp_crash-1.7-fall.txt";
 /// A corpse dropped onto mp_carentan's tiled roof at (1165, 1792): the
 /// 126 hits of its 3180 sweeps over 266 steps (cod4-gsc.md 3.6.9).
 const ROOF_TRACES: &str = "traces-mp_carentan-1.7-roof.txt";
+/// The tunnel test's bone traces of a corpse killed by a wall on mp_crash.
+const BONE_TRACES: &str = "traces-mp_crash-1.7-bone.txt";
 /// The max-life take's corpse, an opfor rifleman's body and head.
 const MAX_LIFE_MODELS: [&str; 2] = ["body_mp_arab_regular_assault", "head_mp_arab_regular_suren"];
 
@@ -312,6 +314,18 @@ fn the_ragdoll_sweeps_trace_as_retails() {
 fn the_roof_sweeps_trace_as_retails() {
     if let Some(counts) = sweeps_as_retails("mp_carentan", &format!("{FIXTURES}/{ROOF_TRACES}")) {
         assert_eq!(counts, (126, 126, 94));
+    }
+}
+
+/// The tunnel test's 19 point traces (`Ragdoll_BoneTrace`) of a corpse
+/// killed by a wall on mp_crash: the one that hits meets a terrain
+/// triangle through the client's point kernel (0x4efce0), retail's to the
+/// bit, where the server's model puts the normal's z an ulp off
+/// (cod4-gsc.md 3.6.9).
+#[test]
+fn the_bone_traces_trace_as_retails() {
+    if let Some(counts) = sweeps_as_retails("mp_crash", &format!("{FIXTURES}/{BONE_TRACES}")) {
+        assert_eq!(counts, (19, 1, 1));
     }
 }
 

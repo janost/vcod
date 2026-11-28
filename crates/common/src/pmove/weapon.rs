@@ -1405,8 +1405,9 @@ fn grenade_hold(
         ps.weapon_delay_ms = ps.weapon_delay_ms.max(1);
         return true;
     }
-    // Released before the pin ran out: the throw waits for it.
-    if ps.weapon_delay_ms > 1 {
+    // Released before the pin ran out: the throw waits for the cmd that takes
+    // the delay to 0, as retail's gate does (combat doc 1.14, "The throw's cmd").
+    if ps.weapon_delay_ms > 0 {
         return true;
     }
     ps.weapon_delay_ms = 0;
@@ -1714,6 +1715,37 @@ mod tests {
         assert_eq!(ps.weapon_delay_ms, 0);
         assert_eq!(ps.weap_anim & 511, WEAP_ATTACK);
         assert_eq!(ps.ammoclip[1], 2);
+    }
+
+    /// A grenade released with its delay counted down to 1 throws on the next
+    /// cmd, which takes it to 0: the both capture's 1 ms cmd at 29600 (combat
+    /// doc 1.14, "The throw's cmd").
+    #[test]
+    fn a_released_grenade_throws_once_its_delay_reads_0() {
+        let (mut ps, w) = armed(&frag());
+        let held = PmInput {
+            weapon: 1,
+            attack: true,
+            ..Default::default()
+        };
+        let released = PmInput {
+            weapon: 1,
+            ..Default::default()
+        };
+        step(&mut ps, &w, &held, 1);
+        assert_eq!(ps.weapon_delay_ms, 600);
+        let mut ev = Vec::new();
+        pm_weapon(&mut ps, &released, &w, 599, &mut ev);
+        assert_eq!(ps.weapon_delay_ms, 1);
+        assert!(ev.is_empty(), "{ev:?}");
+        pm_weapon(&mut ps, &released, &w, 1, &mut ev);
+        assert_eq!(
+            ev,
+            vec![PmEvent {
+                event: EV_FIRE_WEAPON,
+                parm: 4000,
+            }]
+        );
     }
 
     /// The `pin_out` step of `mp_carentan-tdm-grenade.txt`: retail 1.1 MP

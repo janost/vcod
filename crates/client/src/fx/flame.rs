@@ -39,6 +39,7 @@ use vcod_common::net::flags::{EF_FIRING, ET_PLAYER};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::weapon::WeaponDef;
+use vcod_common::x87::angle_vectors_msvc;
 
 /// Nozzle speed, units per second (900 per 1000 half-ms ticks).
 const START_SPEED: f32 = 1800.0;
@@ -215,13 +216,18 @@ struct Residue {
     seq: u64,
 }
 
-/// What a frame's move pass bears, before [`FlameSystem::allocate`] gives
-/// it a [`Chunk::seq`]: a residue flame already in the pool at its index,
-/// or a chunk or residue to add.
-enum Birth {
-    Placed(usize),
-    Chunk(Chunk),
-    Residue(Residue),
+/// A place in retail's pool: a chunk, or a residue (a type 3 chunk there).
+#[derive(Clone, Copy)]
+enum Slot {
+    Chunk(usize),
+    Residue(usize),
+}
+
+/// The move pass's test (0x30027e14..0x30027e3c): a chunk is dead once the
+/// clock is before its birth or past its death, and then neither trails
+/// nor moves; the chain draw drops it.
+fn alive(c: &Chunk, now: f64) -> bool {
+    c.born <= now && now - c.born <= f64::from(c.life)
 }
 
 /// 0x30025da0's bounce: the velocity clipped against the struck face with
@@ -835,27 +841,37 @@ impl FlameSystem {
             keep
         });
 
-        let mut births = self.shed_residue_flames(now, dt_ms, world);
-        let mut struck = Vec::new();
-        for i in 0..self.chunks.len() {
+        // The move pass (0x30027db5..0x300290c9) walks the pool newest
+        // first, so the shared last trace passes from newer chunks to older
+        // ones, and lays each birth in front of the pool (0x3002562f..
+        // 0x30025640), unvisited this frame.
+        for slot in self.pool() {
+            let i = match slot {
+                Slot::Residue(j) => {
+                    self.shed_residue_flames(j, now, world, &streams);
+                    continue;
+                }
+                Slot::Chunk(i) => i,
+            };
             let mut c = self.chunks[i];
+            if !alive(&c, now) {
+                continue;
+            }
             let mut born = Vec::new();
-            if now < c.born + f64::from(c.life) {
-                self.trail(&mut c, now, eye, world, &streams, &mut born);
-            }
-            if let Some(normal) = move_chunk(&mut c, now, world, &streams, &mut self.last_trace) {
-                struck.push((i, normal));
-            }
+            self.trail(&mut c, now, eye, world, &streams, &mut born);
+            let struck = move_chunk(&mut c, now, world, &streams, &mut self.last_trace);
             self.chunks[i] = c;
-            births.extend(born.into_iter().map(|b| (c.seq, Birth::Chunk(b))));
-        }
-        for (i, normal) in struck {
-            let c = self.chunks[i];
-            if let Some(r) = self.leave_residue(&c, normal, now) {
-                births.push((c.seq, Birth::Residue(r)));
+            for b in born {
+                self.lay(b);
+            }
+            // Its residue is laid inside its move (0x3002646b).
+            if let Some(normal) = struck
+                && let Some(r) = self.leave_residue(&c, normal, now)
+            {
+                self.seq += 1;
+                self.residues.push(Residue { seq: self.seq, ..r });
             }
         }
-        self.allocate(births);
         self.residues.retain(|r| now < r.death);
         self.draw_chains(now, eye);
         sounds
@@ -942,22 +958,27 @@ impl FlameSystem {
         c.trail = Some((next, share));
     }
 
-    /// Hands the move pass's `births`, each keyed by its parent's
-    /// [`Chunk::seq`] in the parent's own order, their places in the
-    /// pool. Retail's move pass walks the pool newest first (0x300ab728
-    /// down `+0x0`, 0x30027db5..0x300290c9) and the pool call puts each
-    /// chunk born there in front (0x3002562f..0x30025640): the newest
-    /// parent's births are laid first, and the oldest's end up newest.
-    fn allocate(&mut self, mut births: Vec<(u64, Birth)>) {
-        births.sort_by_key(|&(parent, _)| std::cmp::Reverse(parent));
-        for (_, b) in births {
-            self.seq += 1;
-            match b {
-                Birth::Placed(i) => self.chunks[i].seq = self.seq,
-                Birth::Chunk(c) => self.chunks.push(Chunk { seq: self.seq, ..c }),
-                Birth::Residue(r) => self.residues.push(Residue { seq: self.seq, ..r }),
-            }
-        }
+    /// The pool as the move pass walks it, newest first (0x300ab728 down
+    /// `+0x0`, 0x30027db5, 0x30027e08 and 0x300290c1): every chunk and
+    /// residue by [`Chunk::seq`], the later in its list first on a tie.
+    fn pool(&self) -> Vec<Slot> {
+        let chunks = self.chunks.iter().enumerate();
+        let residues = self.residues.iter().enumerate();
+        let mut slots: Vec<(u64, Slot)> = chunks
+            .map(|(i, c)| (c.seq, Slot::Chunk(i)))
+            .chain(residues.map(|(j, r)| (r.seq, Slot::Residue(j))))
+            .collect();
+        slots.reverse();
+        slots.sort_by_key(|&(seq, _)| std::cmp::Reverse(seq));
+        slots.into_iter().map(|(_, s)| s).collect()
+    }
+
+    /// A chunk born in the move pass, in front of the pool (0x30025600):
+    /// the newest parent's births are laid first, so the oldest's end up
+    /// newest.
+    fn lay(&mut self, c: Chunk) {
+        self.seq += 1;
+        self.chunks.push(Chunk { seq: self.seq, ..c });
     }
 
     /// A trail step's smoke (0x30028c32..0x30028eeb): with a chance of
@@ -1026,102 +1047,104 @@ impl FlameSystem {
         })
     }
 
-    /// Every residue's flames due by `now` (0x30027d10, a type 3 parent's
-    /// type 2 children): each lives [`RESIDUE_FLAME_LIFE_MS`], started up
+    /// Residue `i`'s flames due by `now`, at its visit in the move pass
+    /// (0x30027d10, a type 3 parent's type 2 children; a residue past its
+    /// death sheds none): each lives [`RESIDUE_FLAME_LIFE_MS`], started up
     /// to [`RESIDUE_FLAME_LAG_MS`] into it, at a size of 1.5 times the
     /// residue's held to 60..120 plus up to 25, from half of that. It
     /// drifts along the face at 4 units a second or more, off a wall
     /// as well, and rises ever faster ([`Chunk::a8`]). Such a flame
     /// never trails a smoke (type 2, 0x30028bfb), and a residue whose face
-    /// went dies ([`RESIDUE_FACE_MS`]). The flames go in the pool now, to
-    /// be moved this frame; each [`Birth::Placed`] waits for its `seq`.
+    /// went dies ([`RESIDUE_FACE_MS`]), its steps due this frame still
+    /// shed. Each flame is grown and moved from its step to the clock
+    /// there (0x30028f18, 0x30028f22) and laid in front of the pool.
     fn shed_residue_flames(
         &mut self,
+        i: usize,
         now: f64,
-        dt_ms: f32,
         world: Option<&ChunkWorld>,
-    ) -> Vec<(u64, Birth)> {
-        let mut births = Vec::new();
-        for i in 0..self.residues.len() {
-            while self.residues[i].next_emit < now.min(self.residues[i].death) {
-                // A wall's residue redraws its `+0xa8` each step (|z| of
-                // the normal under 0.2, 0x3007c3c0).
-                if self.residues[i].normal.z.abs() < 0.2 {
-                    self.residues[i].sink = -0.3 - 2.0 * self.rand();
-                }
-                let r = self.residues[i];
-                let lag = self.rand() * RESIDUE_FLAME_LAG_MS;
-                let size_max =
-                    ((r.size * 1.5).clamp(60.0, 120.0) + self.rand() * 25.0).min(MAX_SIZE);
-                // The direction: a random share of `right` off the face's
-                // angles on each axis, plus, off a wall, 0.25..0.7 of the
-                // normal on each axis; normalized (0x3004a000 vectoangles,
-                // 0x3004a200 AngleVectors). A floor's `right` is -y.
-                let n = r.normal;
-                let yaw = if n.x == 0.0 && n.y == 0.0 {
-                    0.0
-                } else {
-                    n.y.atan2(n.x)
-                };
-                let right = Vec3::new(yaw.sin(), -yaw.cos(), 0.0);
-                let mut dir = Vec3::from_array(
-                    [right.x, right.y, right.z].map(|a| (2.0 * self.rand() - 1.0) * a),
-                );
-                let wall = 1.0 - n.z.abs();
-                dir += Vec3::from_array(
-                    [n.x, n.y, n.z].map(|a| wall * (self.rand() * 0.45 + 0.25) * a),
-                );
-                let frac = ((r.next_emit - r.born) / (r.death - r.born)) as f32;
-                // Units per 1000 ticks (500 ms): `(1 - frac) * rand * |+0xa8|
-                // + 2`.
-                let speed = ((1.0 - frac) * self.rand() * r.sink.abs() + 2.0) * 2.0;
-                let roll = self.rand() * 360.0;
-                self.chunks.push(Chunk {
-                    owner: r.owner,
-                    kind: Kind::ResidueFlame,
-                    pos: r.pos,
-                    // Based at the step (0x30028816); its look-ahead goes
-                    // on from the contact the residue was left at.
-                    base: r.pos,
-                    base_at: r.next_emit,
-                    seen: r.pos,
-                    seen_at: r.born,
-                    dir: dir.normalize_or_zero(),
-                    speed,
-                    size: size_max * 0.5,
-                    size_max,
-                    size_rand: 0.0,
-                    born: r.next_emit - f64::from(lag),
-                    life: RESIDUE_FLAME_LIFE_MS,
-                    roll,
-                    moved: now - f64::from(dt_ms),
-                    own: false,
-                    trail: None,
-                    may_residue: false,
-                    // The parent's less 20, less 5 times `1 - normal z`.
-                    a8: (r.sink - 20.0) - (1.0 - n.z) * 5.0,
-                    friction: 0.0,
-                    chain: None,
-                    drawn: false,
-                    // A copy of the residue, a copy of the chunk at the
-                    // contact.
-                    normal: n,
-                    seq: 0,
-                });
-                births.push((r.seq, Birth::Placed(self.chunks.len() - 1)));
-                if let Some(w) = world
-                    && r.death - now >= RESIDUE_FACE_MS
-                {
-                    let (tr, _) = w.trace(r.pos, r.pos - n * RESIDUE_FACE_DEPTH, r.owner);
-                    if !tr.allsolid && tr.fraction == 1.0 {
-                        self.residues[i].death = now;
-                    }
-                }
-                let step = RESIDUE_STEP_MS * (0.5 + self.rand());
-                self.residues[i].next_emit += f64::from(step);
-            }
+        streams: &Streams,
+    ) {
+        if now > self.residues[i].death {
+            return;
         }
-        births
+        while self.residues[i].next_emit < now {
+            // A wall's residue redraws its `+0xa8` each step (|z| of
+            // the normal under 0.2, 0x3007c3c0).
+            if self.residues[i].normal.z.abs() < 0.2 {
+                self.residues[i].sink = -0.3 - 2.0 * self.rand();
+            }
+            let r = self.residues[i];
+            let lag = self.rand() * RESIDUE_FLAME_LAG_MS;
+            let size_max = ((r.size * 1.5).clamp(60.0, 120.0) + self.rand() * 25.0).min(MAX_SIZE);
+            // The direction: a random share of `right` off the face's
+            // angles on each axis, plus, off a wall, 0.25..0.7 of the
+            // normal on each axis; normalized (0x3004a000 vectoangles,
+            // 0x3004a200 AngleVectors). A floor's `right` is -y.
+            let n = r.normal;
+            let yaw = if n.x == 0.0 && n.y == 0.0 {
+                0.0
+            } else {
+                n.y.atan2(n.x)
+            };
+            let right = Vec3::new(yaw.sin(), -yaw.cos(), 0.0);
+            let mut dir = Vec3::from_array(
+                [right.x, right.y, right.z].map(|a| (2.0 * self.rand() - 1.0) * a),
+            );
+            let wall = 1.0 - n.z.abs();
+            dir +=
+                Vec3::from_array([n.x, n.y, n.z].map(|a| wall * (self.rand() * 0.45 + 0.25) * a));
+            let frac = ((r.next_emit - r.born) / (r.death - r.born)) as f32;
+            // Units per 1000 ticks (500 ms): `(1 - frac) * rand * |+0xa8|
+            // + 2`.
+            let speed = ((1.0 - frac) * self.rand() * r.sink.abs() + 2.0) * 2.0;
+            let roll = self.rand() * 360.0;
+            let mut flame = Chunk {
+                owner: r.owner,
+                kind: Kind::ResidueFlame,
+                pos: r.pos,
+                // Based at the step (0x30028816); its look-ahead goes
+                // on from the contact the residue was left at.
+                base: r.pos,
+                base_at: r.next_emit,
+                seen: r.pos,
+                seen_at: r.born,
+                dir: dir.normalize_or_zero(),
+                speed,
+                size: size_max * 0.5,
+                size_max,
+                size_rand: 0.0,
+                born: r.next_emit - f64::from(lag),
+                life: RESIDUE_FLAME_LIFE_MS,
+                roll,
+                // Its growth clock is the step's (0x30027ff7).
+                moved: r.next_emit,
+                own: false,
+                trail: None,
+                may_residue: false,
+                // The parent's less 20, less 5 times `1 - normal z`.
+                a8: (r.sink - 20.0) - (1.0 - n.z) * 5.0,
+                friction: 0.0,
+                chain: None,
+                drawn: false,
+                // A copy of the residue, a copy of the chunk at the
+                // contact.
+                normal: n,
+                seq: 0,
+            };
+            if let Some(w) = world
+                && r.death - now >= RESIDUE_FACE_MS
+            {
+                let (tr, _) = w.trace(r.pos, r.pos - n * RESIDUE_FACE_DEPTH, r.owner);
+                if !tr.allsolid && tr.fraction == 1.0 {
+                    self.residues[i].death = now;
+                }
+            }
+            move_chunk(&mut flame, now, world, streams, &mut self.last_trace);
+            self.lay(flame);
+            let step = RESIDUE_STEP_MS * (0.5 + self.rand());
+            self.residues[i].next_emit += f64::from(step);
+        }
     }
 
     /// The chain draw (0x30027d10's last pass, 0x300272b0 from each chain's
@@ -1142,7 +1165,7 @@ impl FlameSystem {
                 _ => c.drawn = now > c.born,
             }
         }
-        let alive = |c: &Chunk| ((now - c.born) as f32) < c.life;
+        let alive = |c: &Chunk| alive(c, now);
         let mut gone = vec![false; self.chunks.len()];
         for (id, links) in chains {
             let mut links: Vec<usize> = links.into_iter().rev().collect();
@@ -1398,12 +1421,15 @@ impl FlameSystem {
     /// Camera-facing sprites of the chunks the chain draw drew, in its
     /// order ([`Self::walk`]), placed by [`sprite`]: `flamethrowerFire{2..44}`
     /// by the chunk's share of its life (0x300268e0), smoke as
-    /// `flameSmoke{1..6}` ([`colour`]). The roll goes in whole degrees,
+    /// `flameSmoke{1..6}` ([`colour`]). The quad's axes are `AngleVectors`
+    /// of the view forward's angles with the chunk's roll in whole degrees,
     /// `_ftol` (0x3006be3c) truncating it (0x3002699e..0x300269ac,
-    /// 0x30026dc8). `halve` is the cgame's `r_fullscreen` and
-    /// `r_overbrightbits` test.
+    /// 0x30026db1..0x30026de0), so a rolled view's roll goes unused; its
+    /// corners run from `-up - right` to `-up + right` by way of `+up`,
+    /// texture (0, 0), (0, 1), (1, 1), (1, 0) (0x30026e2b..0x30026fc3).
+    /// `halve` is the cgame's `r_fullscreen` and `r_overbrightbits` test.
     pub fn quads(&self, now: f64, view: &SpriteView, halve: bool) -> Vec<FxQuad> {
-        let (cam_right, cam_up) = (view.right, view.up);
+        let aim = super::vectoangles(view.forward);
         let mut near = 0;
         self.walk()
             .into_iter()
@@ -1419,17 +1445,16 @@ impl FlameSystem {
                         format!("flamethrowerFire{frame}")
                     }
                 };
-                let (s, co) = c.roll.trunc().to_radians().sin_cos();
-                let right = (cam_right * co + cam_up * s) * r;
-                let up = (cam_up * co - cam_right * s) * r;
+                let [_, right, up] = angle_vectors_msvc(aim.with_z(c.roll.trunc()));
+                let (right, up) = (right * r, up * r);
                 Some(FxQuad {
                     verts: [
-                        (p - right + up).to_array(),
-                        (p + right + up).to_array(),
-                        (p + right - up).to_array(),
-                        (p - right - up).to_array(),
+                        (p - up - right).to_array(),
+                        (p + up - right).to_array(),
+                        (p + up + right).to_array(),
+                        (p - up + right).to_array(),
                     ],
-                    uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+                    uvs: [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
                     rgba: colour(c.kind, frac, halve),
                     shader: shader.into(),
                 })
@@ -1438,13 +1463,12 @@ impl FlameSystem {
     }
 }
 
-/// The view the flame sprites face: `cg.refdef`'s `vieworg` and axes.
+/// The view the flame sprites face: `cg.refdef`'s `vieworg` and
+/// `viewaxis[0]`.
 #[derive(Clone, Copy, Debug)]
 pub struct SpriteView {
     pub eye: Vec3,
     pub forward: Vec3,
-    pub right: Vec3,
-    pub up: Vec3,
 }
 
 /// Where the sprite add (0x300268e0) centres a chunk's sprite and its
@@ -1957,13 +1981,7 @@ mod tests {
         let x = c.speed * age / 1000.0;
         assert!((c.pos.x - x).abs() < 1e-2, "{} {x}", c.pos.x);
         assert!(c.pos.z < -1.0, "{}", c.pos.z);
-        let view = SpriteView {
-            eye: Vec3::ZERO,
-            forward: Vec3::X,
-            right: Vec3::NEG_Y,
-            up: Vec3::Z,
-        };
-        let q = f.quads(1200.0, &view, false);
+        let q = f.quads(1200.0, &ALONG_X, false);
         assert!(
             q.iter().any(|q| &*q.shader == "flamethrowerFire9"),
             "{:?}",
@@ -2646,8 +2664,6 @@ mod tests {
     const ALONG_X: SpriteView = SpriteView {
         eye: Vec3::ZERO,
         forward: Vec3::X,
-        right: Vec3::NEG_Y,
-        up: Vec3::Z,
     };
 
     /// 0x300290f5..0x30029164 and 0x30026d8e..0x30026dab: the chain draw
@@ -2707,29 +2723,147 @@ mod tests {
         assert_ne!(verts(30.0), verts(31.0));
     }
 
+    /// A floor residue at `x` whose next flame is due at 1004 ms.
+    fn residue_at(x: f32, seq: u64) -> Residue {
+        Residue {
+            owner: 7,
+            pos: Vec3::new(x, 0.0, 0.0),
+            normal: Vec3::Z,
+            size: 100.0,
+            born: 900.0,
+            death: 3000.0,
+            next_emit: 1004.0,
+            sink: RESIDUE_SINK,
+            seq,
+        }
+    }
+
     /// 0x30027db5..0x300290c9 and 0x3002562f..0x30025640: the move pass
     /// walks the pool newest first and lays each birth in front, so the
-    /// oldest parent's births end up newest and draw first; a trail
-    /// step's smoke comes after its flame (0x30027f8a, 0x30028cca).
+    /// oldest parent's births end up newest and draw first.
     #[test]
     fn a_frames_births_take_their_place_from_their_parents_age() {
+        let world = vcod_common::collision::test_world(&[]);
         let mut f = FlameSystem {
+            residues: vec![residue_at(100.0, 5), residue_at(200.0, 9)],
             seq: 10,
             ..FlameSystem::default()
         };
-        let born = |x: f32| fire(4, Vec3::new(x, 0.0, 0.0), 40.0, 0.0, LIFE_MS);
-        f.allocate(vec![
-            (5, Birth::Chunk(born(1.0))),
-            (5, Birth::Chunk(born(2.0))),
-            (9, Birth::Chunk(born(3.0))),
-            (7, Birth::Chunk(born(4.0))),
-        ]);
+        f.step(1016.0, 16.0, &[], Vec3::ZERO, Some(&bare(&world)));
         let walked: Vec<(f32, u64)> = f
             .walk()
             .into_iter()
             .map(|i| (f.chunks[i].pos.x, f.chunks[i].seq))
             .collect();
-        assert_eq!(walked, [(2.0, 14), (1.0, 13), (4.0, 12), (3.0, 11)]);
+        assert_eq!(walked, [(100.0, 12), (200.0, 11)]);
+    }
+
+    /// 0x30027f22..0x30028f22: the trail step that sheds a residue's flame
+    /// grows and moves it from its step to the clock, and the move pass
+    /// does not visit it that frame; it grows by the 12 ms since its step,
+    /// not by the frame's 16.
+    #[test]
+    fn a_residue_flame_grows_from_its_step_in_its_birth_frame() {
+        let world = vcod_common::collision::test_world(&[]);
+        let mut f = FlameSystem {
+            residues: vec![residue_at(100.0, 0)],
+            ..FlameSystem::default()
+        };
+        f.step(1016.0, 16.0, &[], Vec3::ZERO, Some(&bare(&world)));
+        let [c] = f.chunks[..] else {
+            panic!("{} flames", f.chunks.len());
+        };
+        let want = c.size_max * 0.5 + c.size_max / RESIDUE_FLAME_LIFE_MS * 12.0;
+        assert!((c.size - want).abs() < 1e-4, "{} != {want}", c.size);
+        assert_eq!(c.moved, 1016.0);
+    }
+
+    /// 0x30027db5..0x300290c9: the move pass walks the pool newest first.
+    /// Of two chunks side by side the newer traces, and its miss stands for
+    /// the older's look-ahead, which ends within 2 units of it (0x3002605d..
+    /// 0x300260d1). Of two that strike a wall in one frame the newer leaves
+    /// the residue, the older then inside its owner's 100 ms.
+    #[test]
+    fn the_move_pass_walks_the_pool_newest_first() {
+        use vcod_common::collision::synthetic_world;
+        let chunk = |seq: u64, y: f32| Chunk {
+            speed: START_SPEED,
+            may_residue: true,
+            seq,
+            ..fire(7, Vec3::new(0.0, y, 0.0), 16.0, 0.0, LIFE_MS)
+        };
+        let wall_at = |x: f32| {
+            synthetic_world(
+                &[("textures/test/wall", CONTENTS_SOLID, 0)],
+                &[(0, [x, -512.0, -64.0], [x + 16.0, 512.0, 256.0])],
+            )
+        };
+        let open = wall_at(3000.0);
+        let mut f = FlameSystem {
+            chunks: vec![chunk(1, 0.0), chunk(2, 1.0)],
+            ..FlameSystem::default()
+        };
+        f.step(16.0, 16.0, &[], Vec3::ZERO, Some(&bare(&open)));
+        let (older, newer) = (f.chunks[0], f.chunks[1]);
+        assert!(
+            (newer.seen.x - 0.191 * START_SPEED).abs() < 1e-3,
+            "{}",
+            newer.seen
+        );
+        assert_eq!((older.seen, newer.seen.y), (newer.seen, 1.0));
+        assert_eq!(older.seen_at, 16.0 + LOOK_AHEAD_MS);
+
+        let wall = wall_at(100.0);
+        let mut f = FlameSystem {
+            chunks: vec![chunk(1, 0.0), chunk(2, 40.0)],
+            ..FlameSystem::default()
+        };
+        for now in [16.0, 32.0, 48.0, 64.0] {
+            f.step(now, 16.0, &[], Vec3::ZERO, Some(&bare(&wall)));
+        }
+        assert!(f.chunks.iter().all(|c| c.dir.x < 0.0));
+        let [r] = f.residues[..] else {
+            panic!("{} residues", f.residues.len());
+        };
+        assert_eq!(r.pos.y, 40.0);
+    }
+
+    /// 0x30026db1..0x30026fc3, the view pitched and yawed and the chunk
+    /// rolled: the quad's axes are `AngleVectors` (0x3004a200) of the view
+    /// forward's angles with the roll's whole degrees, `right` `cos r *
+    /// right0 - sin r * up0` and `up` `cos r * up0 + sin r * right0` off
+    /// the roll-0 axes; its corners are `-up - right`, `+up - right`,
+    /// `+up + right` and `-up + right` with texture (0, 0), (0, 1), (1, 1)
+    /// and (1, 0).
+    #[test]
+    fn the_sprite_quad_rolls_as_angle_vectors_does() {
+        let (p, y, r) = (20f32.to_radians(), 30f32.to_radians(), 50f32.to_radians());
+        let forward = Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin());
+        let right0 = Vec3::new(y.sin(), -y.cos(), 0.0);
+        let up0 = Vec3::new(p.sin() * y.cos(), p.sin() * y.sin(), p.cos());
+        let right = right0 * r.cos() - up0 * r.sin();
+        let up = up0 * r.cos() + right0 * r.sin();
+        let eye = Vec3::new(10.0, -20.0, 30.0);
+        let pos = eye + forward * 300.0;
+        let f = FlameSystem {
+            chunks: vec![Chunk {
+                roll: 50.7,
+                ..fire(4, pos, 40.0, 0.0, LIFE_MS)
+            }],
+            ..FlameSystem::default()
+        };
+        let q = &f.quads(500.0, &SpriteView { eye, forward }, false)[0];
+        // Radius 20, raised 0.55 * 20 - 8.8.
+        let centre = pos + Vec3::Z * 2.2;
+        for (i, (s, t)) in [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let want = centre + (right * (2.0 * s - 1.0) + up * (2.0 * t - 1.0)) * 20.0;
+            let got = Vec3::from(q.verts[i]);
+            assert!(got.abs_diff_eq(want, 1e-3), "corner {i}: {got} != {want}");
+            assert_eq!(q.uvs[i], [s, t]);
+        }
     }
 
     /// 0x300272b0 on a chain not live: newest first, a chunk takes in the

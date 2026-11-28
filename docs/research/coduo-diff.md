@@ -2101,11 +2101,26 @@ ticks (half ms).
   time, wherever the place has got to by then; a wall that comes up
   inside a missed span is not seen until the span ends; and a contact's
   next frame traces from the face (INFERRED, the order).
+- **The residue's own.** A residue (19.3, "Residue") is a type 3 pool
+  chunk copied whole from the stream chunk (`rep movs` at 0x30027b1d), so
+  it keeps that chunk's `+0x40` 0 and its `+0xc0` and `+0xd0`; its speed is
+  0 for a third argument not above 0 (0x30027b65) and its `+0xa8` that
+  argument (0x30027c18), -0.2 off a bounce (VERIFIED (the instructions)).
+  The gate lets a chunk at any speed through while its `+0xa8` is not 0
+  (0x30025fc7..0x30025fed), and only type 5 skips the trace (0x3002603b),
+  so the move pass's visit of a residue (0x3002909b) traces its climb
+  ahead and leaves its end and fraction in the shared result (VERIFIED
+  (the instructions)). The moves of its flames do too (19.3.6, "A trail
+  step's moves").
 - **vcod.** `move_chunk` runs these steps in ms (175 ahead, rebase past
   10), `Chunk::{base, base_at, seen, seen_at}` the four fields and
-  `FlameSystem`'s last trace the shared result. It no longer bounces off a
-  `SURF_NOIMPACT` face, and a bounce leaves the chunk at the contact, not
-  a unit off it (`a_chunk_meets_only_what_its_look_ahead_traced`).
+  `FlameSystem`'s last trace the shared result, which passes between the
+  chunks in the move pass's order (19.3.6, "The order"). It no longer
+  bounces off a `SURF_NOIMPACT` face, and a bounce leaves the chunk at the
+  contact, not a unit off it
+  (`a_chunk_meets_only_what_its_look_ahead_traced`). A residue does not
+  move in vcod, so its own look-ahead is left out of the shared result
+  ("The residue's own").
 
 #### 19.3.5 The chain draw
 
@@ -2287,16 +2302,71 @@ trap 0x40. Addresses are `uo_cgame_mp_x86.dll`; `cg.refdef.vieworg` is
   age, the newest parent's first, and draw in the reverse: the oldest
   parent's last birth first, a smoke before its flame (INFERRED, the two
   orders).
+  - **The visit.** The pass reads a chunk's next (`mov esi,[ebx]` at
+    0x30027e08, kept at `[esp+0x50]` and taken back at 0x300290a0) before
+    it visits it, so a chunk laid in front during the visit is not
+    reached. A chunk dead by the clock (0x30027e14..0x30027e3c) is marked,
+    freed when above type 1 (0x300290b0..0x300290be), and left with no
+    trail step and no move; a live one runs its trail steps
+    (0x30027f22..0x30029063) and then its own move (0x30029091,
+    0x3002909b) (VERIFIED (the instructions)). So the shared last trace
+    (19.3.4) passes from newer chunks to older ones, and of two chunks of
+    one owner that strike in one frame the newer leaves the residue, the
+    older then inside the owner's 200 ticks (INFERRED, the order and 19.3,
+    "Residue").
+  - **A trail step's moves.** Each trail step grows and moves its type 2
+    copy to the step (0x30027ff7, 0x3002800c) and, past its setup, to the
+    clock (0x30028f18, 0x30028f22), both through 0x30025da0 and so through
+    the shared result. A type 3 parent takes the same path: its branch
+    (0x30028191..0x30028845) joins the rest at 0x300288ab, and its smoke
+    test from 0x30028bed, its chance 0 at speed 0, leaves for the clock
+    move at 0x30028ef0 (VERIFIED (the instructions)). The growth keeps its
+    clock in `+0x68` (`fsub` at 0x30025c7f, `fstp` at 0x30025cbb), and the
+    type 3 branch names no `[ebp+0x68]` (VERIFIED, an operand search of
+    0x3002818a..0x30028845). So a
+    residue's flame grows and moves from its step to the clock in its
+    birth frame, at its residue's place in the pass, and is not visited
+    again until the next frame; a smoke puff only reaches its step
+    (19.3.3) (INFERRED, the paths).
 - **A dead head.** The pool call reads the first head and, when its
   `+0x24` is set, links the new chunk in with a next of 0
   (0x3002560e..0x3002561e, 0x300256c0) (VERIFIED (the instructions)).
   The move pass marks a type 0 or 1 chunk dead and leaves it for the chain
-  draw (0x300290b0..0x300290be), so a chunk laid in the move pass after a
-  stream's last chunk died at the front cuts every older chain off the
-  heads: never drawn again, and the dead chunk never freed (INFERRED, the
-  links). That needs the stream's last chunk at the front, nothing laid
-  in the 1166 ms since, and then a birth off an older chunk in the same
-  pass, such as a residue's flame; vcod leaves it out.
+  draw (0x300290b0..0x300290be) (VERIFIED (the instructions)). Every pool
+  call puts its chunk in front of both lists, so the first head is the
+  newest chunk not yet freed (INFERRED, the links). A chunk laid in the
+  move pass before any other that pass, while that newest chunk is a type
+  0 or 1 that died in it, cuts every older chain off the heads, the dead
+  one with them: never drawn or tested again, their type 0 and 1 chunks
+  never freed, the rest still moved and freed as they die (INFERRED, the
+  links).
+  - **The leak.** The pool is 0x2000 chunks of 0x150 bytes (`cmp
+    ecx,0x2000` at 0x300255d8, `add eax,0x150` at 0x300255c9), zeroed and
+    linked by 0x30025570, whose one call is at 0x300279f8 (VERIFIED (the
+    instructions)). Only that, the pool call and the free store the free
+    list 0x300a85b4 (0x30025592, 0x30025624, 0x300257af) (VERIFIED, an
+    operand search). So a chunk leaked by a cut stays out of the pool until
+    the pool is set up again (INFERRED, the stores).
+  - **Its reach.** The cut needs a birth off a live chunk older than the
+    dead one, with nothing newer still alive. A type 0 or 1 lives at most
+    1166 ms (19.3.2, "The life"), and a burning residue sheds a flame every 225 ticks or less,
+    each living 2200 ticks or more past its step (19.3, "Residue"). So with
+    frames under about 1.1 s apart a residue's latest flame is newer and
+    alive, and an older stream chunk outlives a newer one only by a
+    blocked nozzle's halved life or, across two owners, by one frame's
+    emission order, while the smoke and late trail flames shed since live
+    on (INFERRED, the lives).
+  - **A census.** vcod's model, stepped for 300 s a run at 8 and 16 ms
+    frames, with one own stream or two remote ones firing at a wall in
+    random bursts of 50 to 1550 ms or taps of 10 to 50 ms, the two remote
+    ones apart or released on the same frame, never had a dead stream
+    chunk newest at a pass's first birth. With a 1.3 s frame gap every 10
+    s it had 5 in 30 gaps (INFERRED, vcod's model and not retail's, a
+    scratch run). vcod lays no type 1 head (19.3.2, "What it does"); a
+    tap's head lives as long and changes none of this (INFERRED, the
+    lives).
+  - So the cut is out of reach short of a frame gap past a second, and
+    vcod leaves it out (INFERRED).
 - **The roll.** With the fourth argument 1 the roll is `+0x98` (0x30026994..
   0x3002699e), `_ftol` (0x3006be3c, 0x300269ac) makes it an integer, and
   `fild` stores it back as `angles[2]` for 0x3004a200 (0x30026dc8..
@@ -2304,21 +2374,49 @@ trap 0x40. Addresses are `uo_cgame_mp_x86.dll`; `cg.refdef.vieworg` is
   and takes one off a positive value that rounded up, or adds one to a
   negative value that rounded down (0x3006be45..0x3006be99), so it
   truncates toward zero (VERIFIED (the instructions)).
+  - **The axes.** 0x3004a200 takes the angles in EDX and writes forward
+    to ESI, right to EDI and up to EBX, each when not null, by Q3's
+    formulas, the float at 0x3007bdb0 being -1 (0x3004a203..0x3004a354)
+    (VERIFIED (the instructions) and bytes). The sprite add passes ESI 0,
+    EDI 0x300ab72c and EBX 0x300ab71c (0x30026dcc..0x30026dd6), and its
+    other branch copies `viewaxis[1]`, the left, to 0x300ab72c and
+    `viewaxis[2]` to 0x300ab71c (0x30026de7..0x30026e25) (VERIFIED (the
+    instructions)). The angles are 0x3004a000's of `viewaxis[0]`
+    (0x30026dc3) with the roll in `angles[2]` (VERIFIED (the
+    instructions)). With `right0` and `up0` the axes at roll 0, `right` is
+    `cos r * right0 - sin r * up0` and `up` `cos r * up0 + sin r * right0`
+    (INFERRED, the formulas). The view's own roll does not reach them,
+    0x3004a000 being `vectoangles` (INFERRED, its use).
+  - **The corners.** With `c` the centre, `d` the radius, `U` 0x300ab71c
+    and `R` 0x300ab72c, the four vertices are `c - dU - dR`, `c + dU -
+    dR`, `c + dU + dR` and `c - dU + dR`, with texture (0, 0), (0, 1), (1,
+    1) and (1, 0), 32 bytes apart from `[esp+0x4c]` (0x30026e2b..
+    0x30026fc3; the -2.0 at 0x3007c150) (VERIFIED (the instructions) and
+    bytes). So `s` runs along `right` and `t` along `up`: the art's top
+    row lies on `-up`, a stream chunk at roll 0 shows it upside down and a
+    puff near its 180 upright and mirrored left to right (INFERRED, the
+    algebra). vcod drew the art upright at roll 0 and turned it the other
+    way, the mirror of retail's picture at every roll, and took the view's
+    roll in.
 - **vcod.** `fx::flame::sprite` runs the ceiling drop, the pull, the floor,
   the cull, the count of 51 and the rise; `FlameSystem::quads` lays the
-  quad at its result, the roll truncated
+  quad at its result on "The axes" and "The corners", the roll truncated
   (`the_sprite_add_pulls_the_views_own_chunks_in_and_lowers_one_off_a_ceiling`,
   `the_sprite_add_draws_51_near_chunks_a_frame_in_the_chain_walks_order`,
-  `the_sprite_turns_by_the_rolls_whole_degrees_toward_zero`).
+  `the_sprite_turns_by_the_rolls_whole_degrees_toward_zero`,
+  `the_sprite_quad_rolls_as_angle_vectors_does`).
   `Chunk::normal` is `+0x118`, set at a contact in `move_chunk`.
   `FlameSystem::walk` gives the chain walk's order off `Chunk::seq`, the
   allocation order, and `quads` and `report` go in it. A stream chunk's
-  `seq` is its emission's; `FlameSystem::allocate` hands the move pass's
-  births theirs by their parents' `seq`, newest parent first
-  (`a_frames_births_take_their_place_from_their_parents_age`). A residue
-  carries a `seq` too, and its flames key on it. vcod's move pass still
-  walks the pool oldest first, and its residue flames move in their birth
-  frame. Left out: the dead head's cut.
+  `seq` is its emission's. The move pass walks `FlameSystem::pool`, every
+  chunk and residue newest first, skips the dead, sheds a residue's
+  flames at its place and moves them from their step, and
+  `FlameSystem::lay` gives each birth the next `seq` as it is laid
+  (`the_move_pass_walks_the_pool_newest_first`,
+  `a_frames_births_take_their_place_from_their_parents_age`,
+  `a_residue_flame_grows_from_its_step_in_its_birth_frame`). Left out: a
+  residue's own look-ahead (19.3.4, "The residue's own") and the dead
+  head's cut ("A dead head").
 
 ### 19.4 HUD
 

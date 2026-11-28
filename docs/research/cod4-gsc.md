@@ -2784,7 +2784,9 @@ The shards take:
   logs each `CM_Trace` (0x4f4d30) called at 0x5a6aea, the after-frame
   sweep, or by `Ragdoll_BoneTrace` (0x5be30c, 0x5be33c, 0x5be37c), with
   the `trace_t` it filled. A corpse killed on the ground swept 1140
-  times over 97 steps without a hit and `Ragdoll_BoneTrace` never ran;
+  times over 97 steps without a hit, and the driver logged no
+  `Ragdoll_BoneTrace`: it logged from the first body on, and the tunnel
+  test runs in the build before it (0x5be66c, the bone take below);
   dropped from 1200 up (`RAGDOLL_POS` z 1500), its sweeps met the ground
   29 times on steps 87 to 93, every normal (0, 0, 1). VERIFIED (the
   captures). `ragdoll_ab::the_ragdoll_sweeps_trace_as_retails` replays
@@ -2820,6 +2822,22 @@ The shards take:
   ragdolls' sweeps are small cubes the ODE contacts keep from sinking,
   so their hits are faces; no ragdoll take ends a sweep on an edge, a
   corner or a border.
+- The bone take (`traces-mp_crash-1.7-bone.txt`, 2026-11-28): the same
+  driver, now logging the bone traces from the build, with `RAGDOLL_POS="980
+  -270 182 180"` on mp_crash, a floor 16 units from a wall of clip map
+  triangles at the player's right. The tunnel test (0x5be3a0, called in the
+  build at 0x5be66c) ran 19 point traces; one met a triangle of the floor
+  by the wall at (963.8, -284.5, 123.0), fraction 0x3f20283b, normal z
+  0x3f7a892a, and its reverse (0x5be37c) went clear, so the ragdoll was
+  built. VERIFIED (the capture, the hit point on the triangle, ours).
+  `ragdoll_ab::the_bone_traces_trace_as_retails` replays the 19 through
+  `trace_client`, each retail's to the bit; the server's model puts the
+  hit's normal z an ulp over, and so does the server's point kernel
+  (`point_tri4`) alone in the client's trace, so the take tells the
+  client's point kernel (0x4efce0) apart. VERIFIED (the run, ours, the swap
+  on a lab build). A first try on a 41-degree terrain slope at (-252,
+  -1750), the player facing across it, ran 18 bone traces that met
+  nothing. VERIFIED (the capture).
 - The edges take (`edges-mp_crash-1.7.txt`, 2026-11-28; the README has
   the recipe): the shards take's driver with the two barrel shards put
   flat 90 units over two ridges of mp_crash's terrain, each centre over

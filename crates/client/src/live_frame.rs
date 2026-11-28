@@ -1922,8 +1922,6 @@ impl LiveCx<'_> {
         let view = fx::flame::SpriteView {
             eye: cam.pos,
             forward: cam_forward,
-            right: cam_right,
-            up: cam_up,
         };
         let halve = self.shell.cvar_f32("r_fullscreen") as i32 != 0;
         fx_quads.extend(self.flame.quads(time * 1000.0, &view, halve));

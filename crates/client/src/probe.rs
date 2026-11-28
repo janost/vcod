@@ -432,8 +432,10 @@ pub struct ProbeArgs {
     /// `legs_ab.rs` replays beside the gsc's bone log. Refuses to replace the
     /// fixture without --overwrite-fixture. A `--capture-tag` starting
     /// `torso` fires, reloads and aims on the move instead, beside
-    /// `client-probes/probe_torso`, for `torso_ab.rs`; one starting `stopgo`
-    /// stops and goes inside the legs blends, beside `probe_legs`.
+    /// `client-probes/probe_torso`, for `legs_ab.rs`; one starting `stopgo`
+    /// stops and goes inside the legs blends, beside `probe_legs`; one
+    /// starting `both` throws the frag and fires the colt aimed, standing
+    /// still, beside `client-probes/probe_both`.
     #[arg(long)]
     save_legs: bool,
     /// With `--net-probe` and `--probe-team`: the shellshock capture's
@@ -1320,7 +1322,8 @@ pub fn probe(
     );
     let mut wrote_bump = false;
     // A tag starting `torso` fires and reloads on the move (probe_torso),
-    // one starting `stopgo` stops and goes inside the legs blends.
+    // one starting `stopgo` stops and goes inside the legs blends, one
+    // starting `both` plays the animscript's `both` lines (probe_both).
     let mut legs =
         crate::legs_probe::LegsProbe::new(crate::legs_probe::Walk::of_tag(tag.as_deref()));
     let mut wrote_legs = false;
@@ -1806,6 +1809,7 @@ pub fn probe(
         } else if save_legs && legs.running() && client.state() == NetState::Active {
             // Absolute: `send_frame` takes `delta_angles` off.
             cmd = legs.cmd(now);
+            weapon_switch = legs.weapon_byte(now, ps_weapon, client.configstrings());
         } else if save_shock && shock.running() && client.state() == NetState::Active {
             cmd = shock.cmd(now);
         } else if save_bump && bump.running() {
@@ -1918,6 +1922,7 @@ pub fn probe(
                     c.server_time,
                     fall_walk.map(|_| c.angles[1]),
                     (c.buttons, c.wbuttons, c.up),
+                    (c.forward, c.right),
                     client.last_sent_sequence(),
                     client.snapshots(),
                 );

@@ -327,9 +327,16 @@ python3 -I tools/re/cod4_ragdoll_summary.py tmp/ragdoll.txt [another dump]
   rerun armed them late and added `+set sv_connectTimeout 600`.
 - `RAGDOLL_TRACES=1` also logs each trace the ragdolls and the physics
   sweep run while the dump runs, its arguments and the `trace_t` it
-  filled (`trace` lines). A corpse killed standing on the ground sweeps
+  filled (`trace` lines), and the tunnel test's bone traces from the
+  build on (step 0): before 2026-11-28 the driver logged from the first
+  body, after them. A corpse killed standing on the ground sweeps
   without a hit; `RAGDOLL_POS="207 2291 1500 0"` drops it from 1200 up,
-  and its sweeps meet the ground on steps 87 to 93.
+  and its sweeps meet the ground on steps 87 to 93. Killed facing -x 16
+  units from a wall at +y (`980 -270 182 180`), its build pose reaches
+  the wall's foot and one bone trace hits (the bone take). The build
+  pose's joints lie 4 to 37 units to the player's right, from 16 behind to
+  34 ahead (cod4-gsc.md 3.6.9's slope try): pick the spot with
+  `ClipMap::trace_client` first.
 - A fresh `COD4_WINE_DIR` starts its profile on `dm`: the first run on
   mp_carentan restarted the map as `war` after the connect, and the
   loopback connection timed out in the reload. Put `+set g_gametype war`
@@ -550,10 +557,13 @@ the wire's numbering.
   `times` and `ran`. A placement in the spawn's frame keeps the velocity
   the cmds run at the spawn point left, which the gate hands ours from
   `SPAWNED` (`Server::test_set_client_velocity`, cod11-combat.md 2.1).
-  `--probe-vehicle` times its steps on its wall clock from the spawn, and
-  `in=` logs no forward key: a gate takes a step's keys on the cmds
-  `common::cmds_script_ms` puts in it, never at a `serverTime` offset
-  (coduo-vehicles.md 11.6.1).
+  Each line logs the move too, `mv=<k>:<forward>:<right>` set on cmd `k`
+  and kept by the cmds after it, like `in=`; `common::cmds_moves` reads
+  it, and a gate replays it as logged. A capture from before `mv=` has
+  none: `--probe-vehicle` times its steps on its wall clock from the
+  spawn and `in=` logs no forward key, so a gate takes a step's keys on
+  the cmds `common::cmds_script_ms` puts in it, never at a `serverTime`
+  offset (coduo-vehicles.md 11.6.1).
 
 ### Receive order
 

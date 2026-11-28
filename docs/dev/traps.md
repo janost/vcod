@@ -655,6 +655,11 @@ otherwise.
   `b` heads' boxes differ. A gate that reads head cells pins it
   (`probe_turret`'s `probe_head`, `cod11-turrets.md` 13.6).
 - A `clipOnly` weapon (the frag) has no reserve entry on the wire.
+- A raise out of empty hands leaves the anim conditions on `weapons none`
+  for the rest of its cmd; a raise out of a held weapon moves them at once
+  (cod11-movers.md 15.8, "The weapon the selection reads"). A released frag
+  throws on the cmd that takes `weaponDelay` to 0, not to 1 (combat doc
+  1.14, "The throw's cmd").
 - An item's `count` of 0 means unset. A drop writes -1 for empty.
 - A `trigger_lookat` is never touched; it fires off `ClientEndFrame`'s aim
   trace. A `trigger_use` is never touched either (contents 0x200000); it
@@ -1085,6 +1090,11 @@ otherwise.
   `2 v0 - p`, not `p`, on the client (0x4f0b70) and the server (0x81156c1)
   alike (cod4-collision.md 3.1). It is retail's arithmetic, kept on
   purpose; `pos4`'s vectors fail on the textbook closest point.
+- `tools/re/x87emu.py` defaults to the client's 53 bits: a `cod4_lnxded`
+  kernel run there answers as an `f64` port does, not as the server, and
+  vectors taken so pass a port that parts from the server. Run the server
+  at `prec=64`; its vector scripts keep the 53-bit answer beside it where
+  the two part (cod4-collision.md 3, 3.1).
 - Inline: `cod4-player-anims.md` 8 and 9 (aim and lean, the corpse's
   models); `cod4-world.md` 9.4, 9.7, 9.9 (lighteners, reflection probes,
   the cell walk); `cod4-effects.md` 2; `cod4-client-perf.md` 18, 20, 23

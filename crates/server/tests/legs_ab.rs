@@ -32,6 +32,12 @@
 //! too, the second on the spawn point the first UO walk drew: their spawn
 //! idle is set on a snapshot the capture shows (cod11-movers.md 15.7.7).
 //!
+//! `movers/mp_carentan-dm-both.txt` and `-legs-client-both.txt` are the
+//! torso capture's tags under `client-probes/probe_both.gsc` while the
+//! client throws the frag and fires the colt aimed: the animscript's `both`
+//! lines (cod11-movers.md 15.8). `-legs-client-both-1.5.txt` and
+//! `-both-uo.txt` are its client half on 1.5b and UO, for the selection.
+//!
 //! `-legs-client-torso-1.5.txt` and `-torso-uo.txt` are the torso walk's
 //! client half on 1.5b and UO, compared for the anim selection alone: there
 //! `PM_Footsteps` runs ahead of `PM_Weapon` (player-model-anim-system.md,
@@ -75,6 +81,10 @@ const STOPGO_15: &str = "tests/fixtures/movers/mp_carentan-dm-legs-stopgo-1.5.tx
 const STOPGO_CLIENT_15: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-stopgo-1.5.txt";
 const STOPGO_UO: &str = "tests/fixtures/movers/mp_carentan-dm-legs-stopgo-uo.txt";
 const STOPGO_CLIENT_UO: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-stopgo-uo.txt";
+const BOTH_SERVER: &str = "tests/fixtures/movers/mp_carentan-dm-both.txt";
+const BOTH_CLIENT: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-both.txt";
+const BOTH_CLIENT_15: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-both-1.5.txt";
+const BOTH_CLIENT_UO: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client-both-uo.txt";
 
 /// The player's origin, to `logPrint`'s hundredth.
 const ORIGIN_TOL: f32 = 0.02;
@@ -253,6 +263,8 @@ struct Snap {
     legs: i32,
     dir: i32,
     torso: i32,
+    /// `legsTimer`, which captures from 2026-11-28 log.
+    legs_timer: Option<i32>,
 }
 
 /// The client half: every cmd, and each snapshot.
@@ -302,6 +314,7 @@ fn walk(text: &str) -> Walk {
                 legs: n("legs"),
                 dir: n("movementDir"),
                 torso: n("torso"),
+                legs_timer: kv.get("legsTimer").map(|v| v.parse().unwrap()),
             });
         }
     }
@@ -312,11 +325,12 @@ fn walk(text: &str) -> Walk {
     }
 }
 
-/// Ours' bone log over the same walk, and its `(legsAnim, movementDir,
-/// torsoAnim)` by serverTime.
+/// Ours' bone log over the same walk, its `(legsAnim, movementDir,
+/// torsoAnim)` and its `legsTimer` by serverTime.
 struct Ours {
     log: Vec<String>,
     legs: BTreeMap<i32, (i32, i32, i32)>,
+    legs_timer: BTreeMap<i32, i32>,
 }
 
 fn ours() -> Option<&'static Ours> {
@@ -401,12 +415,34 @@ fn ours_torso() -> Option<&'static Ours> {
         run_ours(
             vcod_common::testing::game_fs_11()?,
             "probe_torso",
-            include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_torso.gsc"),
+            TORSO_GSC,
             TORSO_CLIENT,
             std::env::var("TORSO_IDLE_MS")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(TORSO_IDLE_MS),
+            None,
+        )
+    })
+    .as_ref()
+}
+
+/// The both capture's [`TORSO_IDLE_MS`]: its join is logged, and the first
+/// snapshot carrying the spawn idle is message 5 at 14350.
+const BOTH_IDLE_MS: i32 = 14350;
+
+fn ours_both() -> Option<&'static Ours> {
+    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
+    RUN.get_or_init(|| {
+        run_ours(
+            vcod_common::testing::game_fs_11()?,
+            "probe_both",
+            BOTH_GSC,
+            BOTH_CLIENT,
+            std::env::var("TORSO_IDLE_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(BOTH_IDLE_MS),
             None,
         )
     })
@@ -463,6 +499,7 @@ fn run_ours(
     let p = proto;
     let acked: BTreeMap<i32, i32> = walk.snaps.iter().map(|s| (s.t, s.ct)).collect();
     let mut legs = BTreeMap::new();
+    let mut legs_timer = BTreeMap::new();
     let last = walk.snaps.last().unwrap().t;
     let mut next_cmd = 0;
     let mut last_st = i32::MIN;
@@ -534,11 +571,13 @@ fn run_ours(
                     s.ps.field_i32(p, "torsoAnim"),
                 ),
             );
+            legs_timer.insert(s.server_time.raw(), s.ps.field_i32(p, "legsTimer"));
         }
     }
     Some(Ours {
         log: sv.script_log().to_vec(),
         legs,
+        legs_timer,
     })
 }
 
@@ -956,21 +995,23 @@ fn a_drawn_body_off_the_arrivals_stays_within_a_frame_of_clip() {
 const TORSO_TOL: f32 = 0.05;
 const TORSO_TURN: f32 = 0.2;
 
-/// The torso walk's anim selection on 1.5b or UO, snapshot by snapshot:
-/// the legs, the movement direction and the torso, each without its
-/// toggle bit. Returns how many snapshots ours sent of retail's.
-fn check_torso_selection(fs: vcod_common::pk3::Pk3Fs, client: &str) -> usize {
+const TORSO_GSC: &str =
+    include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_torso.gsc");
+const BOTH_GSC: &str =
+    include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_both.gsc");
+
+/// A torso or both walk's anim selection on 1.5b or UO, snapshot by
+/// snapshot: the legs, the movement direction and the torso, each without
+/// its toggle bit, and `legsTimer` where the capture logs it. Returns how
+/// many snapshots ours sent of retail's.
+fn check_torso_selection(
+    fs: vcod_common::pk3::Pk3Fs,
+    client: &str,
+    (gametype, script): (&str, &str),
+) -> usize {
     let walk = walk(&std::fs::read_to_string(client).unwrap());
     let idle_ms = retail_idle_ms(&walk, SPAWN_MSG);
-    let run = run_ours(
-        fs,
-        "probe_torso",
-        include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_torso.gsc"),
-        client,
-        idle_ms,
-        None,
-    )
-    .unwrap();
+    let run = run_ours(fs, gametype, script, client, idle_ms, None).unwrap();
     let mut bad = Vec::new();
     let mut compared = 0;
     for s in &walk.snaps {
@@ -982,6 +1023,15 @@ fn check_torso_selection(fs: vcod_common::pk3::Pk3Fs, client: &str) -> usize {
         if o.0 & 511 != r.0 & 511 || o.1 != r.1 || o.2 & 511 != r.2 & 511 {
             bad.push(format!(
                 "{} {} legs, dir, torso: retail {r:?} ours {o:?}",
+                s.t, s.step
+            ));
+        }
+        let o = run.legs_timer.get(&s.t);
+        if let Some(r) = s.legs_timer
+            && o.is_some_and(|o| *o != r)
+        {
+            bad.push(format!(
+                "{} {} legsTimer: retail {r} ours {o:?}",
                 s.t, s.step
             ));
         }
@@ -1003,7 +1053,7 @@ fn a_body_firing_on_the_move_selects_retails_anims_on_15() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
         return;
     };
-    assert!(check_torso_selection(fs, TORSO_CLIENT_15) > 500);
+    assert!(check_torso_selection(fs, TORSO_CLIENT_15, ("probe_torso", TORSO_GSC)) > 500);
 }
 
 /// [`a_body_firing_on_the_move_selects_retails_anims_on_15`] on UO
@@ -1013,7 +1063,26 @@ fn a_body_firing_on_the_move_selects_retails_anims_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
         return;
     };
-    assert!(check_torso_selection(fs, TORSO_CLIENT_UO) > 500);
+    assert!(check_torso_selection(fs, TORSO_CLIENT_UO, ("probe_torso", TORSO_GSC)) > 500);
+}
+
+/// The both walk on 1.5b: each `both` line writes the legs and toggles the
+/// torso to no anim, both timers set, as on 1.1 (cod11-movers.md 15.8).
+#[test]
+fn a_body_playing_both_lines_selects_retails_anims_on_15() {
+    let Some(fs) = vcod_common::testing::game_fs_15() else {
+        return;
+    };
+    assert!(check_torso_selection(fs, BOTH_CLIENT_15, ("probe_both", BOTH_GSC)) > 400);
+}
+
+/// [`a_body_playing_both_lines_selects_retails_anims_on_15`] on UO.
+#[test]
+fn a_body_playing_both_lines_selects_retails_anims_on_uo() {
+    let Some(fs) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    assert!(check_torso_selection(fs, BOTH_CLIENT_UO, ("probe_both", BOTH_GSC)) > 400);
 }
 
 /// Fire, reload and aim on the move: the anim selection on every snapshot
@@ -1025,9 +1094,27 @@ fn a_body_firing_and_reloading_on_the_move_is_posed_like_retail() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let retail = torso_frames(std::fs::read_to_string(TORSO_SERVER).unwrap().lines());
+    check_torso_pose(run, TORSO_SERVER, TORSO_CLIENT, 500);
+}
+
+/// The frag's throws and the colt's aimed shots, whose animscript lines are
+/// `both`: retail writes the clip to the legs and toggles the torso to no
+/// anim, so the clip plays under `legs` alone (cod11-movers.md 15.8).
+#[test]
+fn a_body_playing_both_lines_is_posed_like_retail() {
+    let Some(run) = ours_both() else {
+        eprintln!("COD_DIR unset or has no main/: skipping");
+        return;
+    };
+    check_torso_pose(run, BOTH_SERVER, BOTH_CLIENT, 400);
+}
+
+/// The anim selection on every snapshot of `client` and the fourteen tags
+/// of `server` on every frame, at least `frames` of them, against ours' run.
+fn check_torso_pose(run: &Ours, server: &str, client: &str, frames: usize) {
+    let retail = torso_frames(std::fs::read_to_string(server).unwrap().lines());
     let ours = torso_frames(run.log.iter().map(String::as_str));
-    let walk = walk(&std::fs::read_to_string(TORSO_CLIENT).unwrap());
+    let walk = walk(&std::fs::read_to_string(client).unwrap());
     let step: BTreeMap<i32, &str> = walk.snaps.iter().map(|s| (s.t, s.step.as_str())).collect();
     let mut bad = Vec::new();
     for s in &walk.snaps {
@@ -1044,6 +1131,15 @@ fn a_body_firing_and_reloading_on_the_move_is_posed_like_retail() {
         if differs {
             bad.push(format!(
                 "{} {} legs, dir, torso: retail {r:?} ours {o:?}",
+                s.t, s.step
+            ));
+        }
+        let o = run.legs_timer.get(&s.t);
+        if let Some(r) = s.legs_timer
+            && o.is_some_and(|o| *o != r)
+        {
+            bad.push(format!(
+                "{} {} legsTimer: retail {r} ours {o:?}",
                 s.t, s.step
             ));
         }
@@ -1123,7 +1219,7 @@ fn a_body_firing_and_reloading_on_the_move_is_posed_like_retail() {
             println!("{}: worst origin {p:.2}, turn {a:.2}", TORSO_TAGS[k]);
         }
     }
-    assert!(compared > 500, "only {compared} frames compared");
+    assert!(compared > frames, "only {compared} frames compared");
     assert!(
         bad.is_empty(),
         "{} rows differ:\n{}",

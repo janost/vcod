@@ -1259,6 +1259,24 @@ that differs from the sample before it by the toggle alone -- 512 on
 `both pb_stand_grenade_throw`. INFERRED: a `both` clause puts the anim on the
 legs and restarts the torso on no anim at all, which is the same index 0 every
 settled retail pose reads (player-model-anim-system.md, "The weapon channel").
+VERIFIED, live (1.1d, 1.5b and UO, the both capture of cod11-movers.md 15.8,
+"A `both` line poses under `legs` alone"): the crouched throw and the
+colt's aimed shot (`both pb_stand__shoot_ads_pistol`) do the same, with
+`legsTimer` equal to `torsoTimer`.
+
+**The throw's cmd.** VERIFIED (the instructions), `.so` 0x388e6..0x38905:
+the delay step subtracts `pml.msec` from `weaponDelay` and reports it run
+out only when that leaves 0 or less, so a delay left at 1 reads not run out;
+`PM_Weapon` then returns at the gate (0x3925a..0x39273, `weaponDelay` not
+0) before the fire path (0x38d28, called at 0x39344). 1.5b's gate
+(0x3064d..0x30671) and UO's (0x37722..0x3774a) test the same two words.
+INFERRED: a frag released before its pin ran out throws on the cmd that
+takes the delay to 0, not on one that leaves it at 1. VERIFIED, live (the
+both capture, 1.1d): cmds at 29599 and 29600 after a release, and
+`legsTimer` reads 999 at 29617, the 1016 of a throw set at 29600; set at
+29599, as ours once threw (`grenade_hold` let a delay of 1 through), it
+read 998. vcod: `pmove::weapon::grenade_hold`,
+`a_released_grenade_throws_once_its_delay_reads_0`.
 
 **A `both` land clause is not.** VERIFIED, first capture (`c52e9606`): the
 sample after the one where `throw_down`'s frag knocks the thrower off his

@@ -177,9 +177,11 @@ pub(super) struct FallProbe {
     walls: Vec<u64>,
     seqs: Vec<u32>,
     inputs: Vec<String>,
+    moves: Vec<String>,
     snaps: Vec<String>,
     ran: Vec<String>,
     last_input: Option<(u8, u8, i8)>,
+    last_move: Option<(i8, i8)>,
     last_snap: Option<i32>,
     last_msg: Option<u32>,
     pub(super) spawned: bool,
@@ -223,6 +225,7 @@ impl FallProbe {
         server_time: i32,
         yaw: Option<i32>,
         input: (u8, u8, i8),
+        mv: (i8, i8),
         seq: u32,
         ring: &vcod_common::net::snapshot::SnapshotRing,
     ) {
@@ -231,6 +234,10 @@ impl FallProbe {
             self.inputs
                 .push(format!("{k}:{}:{}:{}", input.0, input.1, input.2));
             self.last_input = Some(input);
+        }
+        if self.last_move != Some(mv) {
+            self.moves.push(format!("{k}:{}:{}", mv.0, mv.1));
+            self.last_move = Some(mv);
         }
         if let Some(s) = ring
             .newest()
@@ -287,6 +294,7 @@ impl FallProbe {
         let mut tail = String::new();
         for (key, list) in [
             ("in", &mut self.inputs),
+            ("mv", &mut self.moves),
             ("snap", &mut self.snaps),
             ("ct", &mut self.ran),
         ] {
@@ -880,7 +888,7 @@ mod tests {
         let ring = vcod_common::net::snapshot::SnapshotRing::default();
         let mut fall = FallProbe::default();
         for i in 0..61 {
-            fall.record_cmd(1000 + 8 * i, None, (0, 0, 0), i as u32, &ring);
+            fall.record_cmd(1000 + 8 * i, None, (0, 0, 0), (0, 0), i as u32, &ring);
         }
         let line = fall.take_line().expect("the 61st cmd's line");
         assert!(line.starts_with("CMDS st=1480 d= "), "{line}");
@@ -915,6 +923,7 @@ mod tests {
                 1000 + 16 * k as i32,
                 yaw,
                 input,
+                if k < 2 { (0, 0) } else { (127, -64) },
                 seq0.wrapping_add(k),
                 &ring,
             );
@@ -923,7 +932,7 @@ mod tests {
         let (head, tail) = line.split_once(" w=").unwrap();
         assert_eq!(
             head,
-            "CMDS st=1000 d=16,16,16 yaw=16384 in=0:1:0:0,2:0:4:127 snap=1:1050,3:1150 \
+            "CMDS st=1000 d=16,16,16 yaw=16384 in=0:1:0:0,2:0:4:127 mv=0:0:0,2:127:-64 snap=1:1050,3:1150 \
              ct=1050:1040,1100:1090,1150:1140"
         );
         assert_eq!(tail.split_once(" q=").unwrap().1, "4294967294,1,1,1");

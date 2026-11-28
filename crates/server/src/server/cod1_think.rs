@@ -222,6 +222,10 @@ impl Cod1Module {
                 &tick.weapons,
             );
         }
+        tick.rounds[slot].weapon_in = eng.clients[slot]
+            .as_ref()
+            .and_then(|c| c.sim.as_ref())
+            .map(|s| s.ps.weapon);
         let (raised, raised_movetype) = if frozen {
             (Vec::new(), Vec::new())
         } else {
@@ -623,7 +627,13 @@ impl Cod1Module {
         let Some(sim) = eng.clients[slot].as_mut().and_then(|c| c.sim.as_mut()) else {
             return;
         };
-        let index = sim.ps.weapon as usize;
+        // The pickup half moves the anim conditions to the new weapon unless
+        // the hands were empty: a raise from weapon 0 selects as unarmed for
+        // the rest of its cmd (cod11-movers.md 15.8).
+        let index = match round.weapon_in.take() {
+            Some(0) => 0,
+            _ => sim.ps.weapon as usize,
+        };
         sim.update_anims(
             &crate::spectate::AnimInputs {
                 anims,
