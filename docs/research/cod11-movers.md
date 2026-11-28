@@ -1809,10 +1809,51 @@ the node as their current clip they carry one time: a setter's start is the
 other clock's too, and after the torso's update (which sets the node's rate
 last) the legs clock takes the torso's copy. The pose places each clip under
 the `main` child its anim sits under in the tree, whichever lerp frame set
-it, and a node both carry once (`animclock::body_layers`): a `both` line's
-`pb_*` node blends under `legs`, so the `torso` node holds only `pt_*`
-clips, as 0x080bbea8 walks the one tree. INFERRED from the tree and the
-walk; no capture poses a `both` line against it.
+it, and a node both carry once (`animclock::body_layers`), as 0x080bbea8
+walks the one tree. INFERRED from the tree and the walk.
+
+**A `both` line poses under `legs` alone.** VERIFIED, live (retail 1.1d,
+2026-11-28, `client-probes/probe_both` with a `--save-legs --capture-tag
+both` client; `movers/mp_carentan-dm-both.txt` beside
+`-legs-client-both.txt`, recipe in each header): the frag thrown standing
+and crouched (`both pb_stand_grenade_throw`, `both pb_crouch_grenade_throw`)
+and the colt fired aimed (`both pb_stand__shoot_ads_pistol`, five shots)
+each write the clip to `legsAnim` and flip the torso's toggle on index 0
+(512 or 0), with `legsTimer` and `torsoTimer` equal: 1016 for the 966 ms
+throw, 550 for the 500 ms crouched throw and the 466 ms shot (its record
+raised to 500, 15.7), each the clip plus 50 (`BG_ExecuteCommand` 0x298d5,
+`+0x48` at 0x29910). No `both` line puts one node on the two lerp frames,
+so the shared node above has no stock trigger. VERIFIED, vcod measurement,
+`legs_ab::a_body_playing_both_lines_is_posed_like_retail`: ours replays the
+cmds and matches the selection and `legsTimer` on every snapshot and all
+fourteen tags within 0.01 units and 0.13 degrees on all 438 frames, blends
+in and out of every `both` clip included. VERIFIED, live (retail 1.5b and UO
+1.51b, the same recipe, client halves `-legs-client-both-1.5.txt` and
+`-both-uo.txt`): the same writes and timers; ours selects them on every
+snapshot (`..._selects_retails_anims_on_15`, `_on_uo`). Two more 1.1d
+takes the gate did not keep read 0.22 and 0.19 degrees on two blending
+frames where the third throw's legs give way to a run clip that holds one
+snapshot before the last frag is taken.
+
+**The weapon the selection reads.** VERIFIED, `game.mp.i386.so` 1.1d:
+`PmoveSingle` calls `BG_AnimUpdatePlayerStateConditions` (0x2a2ec) first
+(0x33e0a), which writes the `weapons` bit off `ps.weapon` (`ps+0xb0`) and
+the `weaponclass` off its def (`+0x74`). The pickup half (0x37d84) stores
+the new `ps.weapon` at 0x37e07 and writes both conditions again
+(`BG_UpdateConditionValue`, 0x37f28..0x37f5e), except on the arm for empty
+hands (old weapon 0, `test esi,esi` at 0x37e57), which sets the raise and
+returns at 0x37eac first. 1.5b (pickup 0x2e43d: old weapon tested at
+0x2e5c9, the arm jumps to 0x2e7ef past the writes at 0x2e6f7 and 0x2e731)
+and UO (0x34e09, jump to 0x3505a past 0x34f5f and 0x34f9c) have the same
+shape. VERIFIED, live under gdb (`tools/re/gdb_animsel.py`,
+`movers/mp_carentan-dm-both-gdb.txt`): the frag's raise out of the carbine
+selects by the frag in its own cmd (`legsAnim` 120 on the next), and the
+colt's raise out of empty hands selects by `weapons none` (`legsAnim` 122
+held) until the next cmd. INFERRED: so a raise from weapon 0 changes the
+legs a cmd late, which a snapshot shows when the raise is its last cmd
+(the both capture's 39638). vcod: the server's per-cmd anim update reads the
+weapon after the pmove unless the cmd started with weapon 0
+(`server::cod1_think`, `Round::weapon_in`).
 
 VERIFIED, `cod_lnxded` 0x080bf8ac, whose arguments (DObj, anim, root, weight,
 time, rate) match syscall 0x8a's as the setter passes them (cgame 0x300039e1

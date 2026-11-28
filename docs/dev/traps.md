@@ -645,6 +645,11 @@ otherwise.
   `b` heads' boxes differ. A gate that reads head cells pins it
   (`probe_turret`'s `probe_head`, `cod11-turrets.md` 13.6).
 - A `clipOnly` weapon (the frag) has no reserve entry on the wire.
+- A raise out of empty hands leaves the anim conditions on `weapons none`
+  for the rest of its cmd; a raise out of a held weapon moves them at once
+  (cod11-movers.md 15.8, "The weapon the selection reads"). A released frag
+  throws on the cmd that takes `weaponDelay` to 0, not to 1 (combat doc
+  1.14, "The throw's cmd").
 - An item's `count` of 0 means unset. A drop writes -1 for empty.
 - A `trigger_lookat` is never touched; it fires off `ClientEndFrame`'s aim
   trace. A `trigger_use` is never touched either (contents 0x200000); it

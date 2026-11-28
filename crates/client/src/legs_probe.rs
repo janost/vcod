@@ -8,7 +8,9 @@
 //! reloading and aiming on the move beside `client-probes/probe_torso`, for
 //! `legs_ab.rs`. Under one starting `stopgo` it runs [`STOPGO_SCRIPT`],
 //! whose short stops and swaps take a legs clip back while it still blends
-//! out, beside the same `probe_legs`.
+//! out, beside the same `probe_legs`. Under one starting `both` it runs
+//! [`BOTH_SCRIPT`], whose grenade throws and aimed pistol shots play the
+//! animscript's `both` lines, beside `client-probes/probe_both`.
 
 use std::time::Instant;
 use vcod_common::net;
@@ -33,6 +35,11 @@ struct Step {
     /// One reload tap at the step's start.
     reload: bool,
     ads: bool,
+    /// The trigger held this long from the step's start, then released: a
+    /// grenade throws on the release.
+    press_ms: u128,
+    /// The weapon the step asks for, by its configstring 7 name.
+    weapon: Option<&'static str>,
 }
 
 const fn step(label: &'static str, ms: u128, forward: i8, right: i8, crouch: bool) -> Step {
@@ -45,6 +52,8 @@ const fn step(label: &'static str, ms: u128, forward: i8, right: i8, crouch: boo
         fire: false,
         reload: false,
         ads: false,
+        press_ms: 0,
+        weapon: None,
     }
 }
 
@@ -58,6 +67,17 @@ const fn reload(s: Step) -> Step {
 
 const fn ads(s: Step) -> Step {
     Step { ads: true, ..s }
+}
+
+const fn throw(press_ms: u128, s: Step) -> Step {
+    Step { press_ms, ..s }
+}
+
+const fn switch(weapon: &'static str, s: Step) -> Step {
+    Step {
+        weapon: Some(weapon),
+        ..s
+    }
 }
 
 /// A fire tap is held this long and starts this often: two cmds down at
@@ -142,11 +162,35 @@ const STOPGO_SCRIPT: &[Step] = &[
     step("stop5", 1000, 0, 0, false),
 ];
 
+/// The `both` capture's walk, standing still but for one run: the frag's
+/// throws standing and crouched (`both pb_stand_grenade_throw`, `both
+/// pb_crouch_grenade_throw`), a third that leaves standing or, a cmd late,
+/// on the run after it (a `torso` line), then the colt raised out of empty
+/// hands and its aimed standing shots (`both pb_stand__shoot_ads_pistol`;
+/// cod11-movers.md 15.8). Each throw holds the trigger 300 ms, released
+/// before the 600 ms pin runs out.
+const BOTH_SCRIPT: &[Step] = &[
+    step("settle", 1500, 0, 0, false),
+    switch("fraggrenade_mp", step("to_frag", 2500, 0, 0, false)),
+    throw(300, step("throw", 2500, 0, 0, false)),
+    step("crouch", 800, 0, 0, true),
+    throw(300, step("crouch_throw", 2500, 0, 0, true)),
+    step("stand", 1500, 0, 0, false),
+    throw(300, step("throw_run", 600, 0, 0, false)),
+    step("run_off", 1200, 127, 0, false),
+    step("stop", 1500, 0, 0, false),
+    switch("colt_mp", step("to_colt", 2500, 0, 0, false)),
+    ads(step("ads", 800, 0, 0, false)),
+    ads(fire(step("ads_fire", 1500, 0, 0, false))),
+    step("end", 1500, 0, 0, false),
+];
+
 /// Which walk a `--save-legs` run takes, off its `--capture-tag`.
 pub enum Walk {
     Legs,
     Torso,
     StopGo,
+    Both,
 }
 
 impl Walk {
@@ -154,7 +198,17 @@ impl Walk {
         match tag {
             Some(t) if t.starts_with("torso") => Walk::Torso,
             Some(t) if t.starts_with("stopgo") => Walk::StopGo,
+            Some(t) if t.starts_with("both") => Walk::Both,
             _ => Walk::Legs,
+        }
+    }
+
+    /// The gsc probe the walk runs beside, and its server half's suffix.
+    fn probe(&self) -> (&'static str, &'static str) {
+        match self {
+            Walk::Torso => ("probe_torso", "torso"),
+            Walk::Both => ("probe_both", "both"),
+            Walk::Legs | Walk::StopGo => ("probe_legs", "legs"),
         }
     }
 }
@@ -186,7 +240,11 @@ impl BeforePlacement {
 
 pub struct LegsProbe {
     script: &'static [Step],
-    torso: bool,
+    walk: Walk,
+    /// The weapon index every cmd carries until `ps.weapon` agrees, and the
+    /// step that asked for it.
+    switch: Option<u8>,
+    asked: Option<usize>,
     /// Wall clock and server time of the snapshot that showed the placement.
     placed: Option<(Instant, i32)>,
     before: BeforePlacement,
@@ -202,8 +260,11 @@ impl LegsProbe {
                 Walk::Legs => SCRIPT,
                 Walk::Torso => TORSO_SCRIPT,
                 Walk::StopGo => STOPGO_SCRIPT,
+                Walk::Both => BOTH_SCRIPT,
             },
-            torso: matches!(walk, Walk::Torso),
+            walk,
+            switch: None,
+            asked: None,
             placed: None,
             before: BeforePlacement::default(),
             seen: None,
@@ -260,8 +321,37 @@ impl LegsProbe {
             if s.ads {
                 cmd.buttons |= BUTTON_ADS;
             }
+            if into < s.press_ms {
+                cmd.buttons |= BUTTON_ATTACK;
+            }
         }
         cmd
+    }
+
+    /// The weapon byte while a step's switch is in flight, or `None` to
+    /// follow `ps.weapon`: retail reads a byte that differs from `ps.weapon`
+    /// as the request, so it rides every cmd until the playerstate carries
+    /// it (cod11-combat.md 1.8).
+    pub fn weapon_byte(&mut self, now: Instant, ps_weapon: u8, cs: &[String]) -> Option<u8> {
+        let at = self.step(now).and_then(|s| {
+            let i = self.script.iter().position(|x| std::ptr::eq(x, s))?;
+            Some((i, s.weapon?))
+        });
+        if let Some((i, name)) = at
+            && self.asked != Some(i)
+        {
+            self.asked = Some(i);
+            let list = cs
+                .get(7)
+                .map(|w| crate::entities::split_weapon_list(w))
+                .unwrap_or_default();
+            self.switch = list.iter().position(|w| w == name).map(|i| i as u8 + 1);
+            println!("legs: asking for {name} ({:?})", self.switch);
+        }
+        if self.switch == Some(ps_weapon) {
+            self.switch = None;
+        }
+        self.switch
     }
 
     /// A cmd as it went on the wire, beside the world angles it was built
@@ -317,7 +407,7 @@ impl LegsProbe {
                 None => ("!psnap", "join"),
             };
             self.lines.push(format!(
-                "{head} msg={} t={} ct={} step={label} origin={},{},{} vel={},{},{} legs={} torso={} movementDir={} pm_flags={} view={},{} weaponstate={} weapAnim={} pm_type={} delta={},{}",
+                "{head} msg={} t={} ct={} step={label} origin={},{},{} vel={},{},{} legs={} torso={} movementDir={} pm_flags={} view={},{} weaponstate={} weapAnim={} pm_type={} delta={},{} legsTimer={} torsoTimer={}",
                 s.message_num,
                 s.server_time,
                 s.ps.field_i32(p, "commandTime"),
@@ -338,6 +428,8 @@ impl LegsProbe {
                 s.ps.field_i32(p, "pm_type"),
                 s.ps.field_i32(p, "delta_angles[0]"),
                 s.ps.field_i32(p, "delta_angles[1]"),
+                s.ps.field_i32(p, "legsTimer"),
+                s.ps.field_i32(p, "torsoTimer"),
             ));
         }
         self.lines.extend(pre);
@@ -378,18 +470,15 @@ impl LegsProbe {
             LEGS_SPOT[1],
             LEGS_SPOT[2]
         ));
-        out.push_str(if self.torso {
-            "# client-probes/probe_torso under tools/run_probe.sh puts the player on the spot at\n\
-             # level time 25000 and logs its bones per frame (the server half, -torso.txt).\n\
+        let (probe, half) = self.walk.probe();
+        out.push_str(&format!(
+            "# client-probes/{probe} under tools/run_probe.sh puts the player on the spot at\n\
+             # level time 25000 and logs its bones per frame (the server half, -{half}.txt).\n\
              # Script from the snapshot that showed the placement, world yaw 0 throughout:\n#"
-        } else {
-            "# client-probes/probe_legs under tools/run_probe.sh puts the player on the spot at\n\
-             # level time 25000 and logs its bones per frame (the server half, -legs.txt).\n\
-             # Script from the snapshot that showed the placement, world yaw 0 throughout:\n#"
-        });
+        ));
         for s in self.script {
             out.push_str(&format!(
-                " {} {}ms f{} r{}{}{}{}{};",
+                " {} {}ms f{} r{}{}{}{}{}{}{};",
                 s.label,
                 s.ms,
                 s.forward,
@@ -398,6 +487,12 @@ impl LegsProbe {
                 if s.fire { " fire" } else { "" },
                 if s.reload { " reload" } else { "" },
                 if s.ads { " ads" } else { "" },
+                if s.press_ms > 0 {
+                    format!(" press{}ms", s.press_ms)
+                } else {
+                    String::new()
+                },
+                s.weapon.map_or(String::new(), |w| format!(" weapon {w}")),
             ));
         }
         out.push('\n');

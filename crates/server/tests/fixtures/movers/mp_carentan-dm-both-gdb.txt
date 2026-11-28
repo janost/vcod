@@ -1,0 +1,50 @@
+# Retail CoD 1.1d dedicated server under gdb (tools/re/gdb_animsel.py, read only): what the
+# legs selection reads on the cmd that raises a weapon. The both capture's recipe
+# (mp_carentan-dm-both.txt) with the server run as
+#   GDB_PY=tools/re/gdb_animsel.py GDB_OUT=<file> COD_LNXDED_HOME=<absolute, no '+'> \
+#       PORT=32581 PROBE_SECS=80 tools/run_probe.sh client-probes/probe_both mp_carentan
+# and the client as there (--capture-tag both-h), 2026-11-28. Two stretches of the log:
+# the frag raised out of the carbine (weapon 12 to 8), then the colt raised out of empty
+# hands once the last frag was thrown (0 to 4). Lines: per pmove, `cmd` (the serverTime,
+# ps.weapon and cmd.weapon going in, the legs and torso the last cmd left), `raise` (the
+# pickup's ps.weapon store, 0x37e07) and `select` (BG_AnimScriptAnimation's movetype and the
+# weapons bitset and weaponclass it reads). docs/research/cod11-movers.md 15.8, "The weapon
+# the selection reads".
+GDB select 1 weapons=0000000000001000 class=1
+GDB cmd 27116 ps.weapon=12 cmd.weapon=8 legs=634 torso=0
+GDB select 1 weapons=0000000000001000 class=1
+GDB cmd 27132 ps.weapon=12 cmd.weapon=8 legs=634 torso=0
+GDB select 1 weapons=0000000000001000 class=1
+GDB cmd 27150 ps.weapon=12 cmd.weapon=8 legs=634 torso=0
+GDB select 1 weapons=0000000000001000 class=1
+GDB cmd 27166 ps.weapon=12 cmd.weapon=8 legs=634 torso=0
+GDB select 1 weapons=0000000000001000 class=1
+GDB cmd 27182 ps.weapon=12 cmd.weapon=8 legs=634 torso=0
+GDB raise 8
+GDB select 1 weapons=0000000000000100 class=16
+GDB cmd 27200 ps.weapon=8 cmd.weapon=8 legs=120 torso=0
+GDB select 1 weapons=0000000000000100 class=16
+GDB cmd 27216 ps.weapon=8 cmd.weapon=8 legs=120 torso=0
+GDB select 1 weapons=0000000000000100 class=16
+GDB cmd 27233 ps.weapon=8 cmd.weapon=8 legs=120 torso=0
+# ...
+GDB cmd 39532 ps.weapon=0 cmd.weapon=0 legs=122 torso=512
+GDB select 1 weapons=0000000000000001 class=1
+GDB cmd 39548 ps.weapon=0 cmd.weapon=0 legs=122 torso=512
+GDB select 1 weapons=0000000000000001 class=1
+GDB cmd 39550 ps.weapon=0 cmd.weapon=0 legs=122 torso=512
+GDB select 1 weapons=0000000000000001 class=1
+GDB cmd 39566 ps.weapon=0 cmd.weapon=0 legs=122 torso=512
+GDB select 1 weapons=0000000000000001 class=1
+GDB cmd 39600 ps.weapon=0 cmd.weapon=0 legs=122 torso=512
+GDB select 1 weapons=0000000000000001 class=1
+GDB cmd 39616 ps.weapon=0 cmd.weapon=4 legs=122 torso=512
+GDB raise 4
+GDB select 1 weapons=0000000000000001 class=1
+GDB cmd 39632 ps.weapon=4 cmd.weapon=4 legs=122 torso=512
+GDB select 1 weapons=0000000000000010 class=8
+GDB cmd 39650 ps.weapon=4 cmd.weapon=4 legs=630 torso=512
+GDB select 1 weapons=0000000000000010 class=8
+GDB cmd 39667 ps.weapon=4 cmd.weapon=4 legs=630 torso=512
+GDB select 1 weapons=0000000000000010 class=8
+GDB cmd 39683 ps.weapon=4 cmd.weapon=4 legs=630 torso=512
