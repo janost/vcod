@@ -37,6 +37,9 @@
 //! client throws the frag and fires the colt aimed: the animscript's `both`
 //! lines (cod11-movers.md 15.8). `-legs-client-both-1.5.txt` and
 //! `-both-uo.txt` are its client half on 1.5b and UO, for the selection.
+//! `-both-handoff.txt` and `-both-runthrow.txt` (client halves
+//! `-legs-client-both-*.txt`) are two more 1.1d takes of it whose third
+//! throw ends another way (cod11-movers.md 15.8.1).
 //!
 //! `-legs-client-torso-1.5.txt` and `-torso-uo.txt` are the torso walk's
 //! client half on 1.5b and UO, compared for the anim selection alone: there
@@ -92,15 +95,16 @@ const ORIGIN_TOL: f32 = 0.02;
 /// A bone's origin and its turn, in degrees, off retail's on a body whose
 /// legs clip has played alone for a while: the run, backpedal, strafes,
 /// diagonals, crouch walk and the spawn idle before them, rate and phase
-/// both. Ours reads 0.03 and 0.13 at worst, with the keys rebuilt as the
-/// engine does (xanim-v14-format.md, "Rotation keys as the engine rebuilds
-/// them").
+/// both. Ours reads 0.01 and 0.09 at worst on 1.1, with the keys rebuilt as
+/// the engine does (xanim-v14-format.md, "Rotation keys as the engine
+/// rebuilds them") and the tags built off its records (cod11-movers.md
+/// 15.8.1).
 const STEADY_TOL: f32 = 0.05;
 const STEADY_TURN: f32 = 0.2;
 
 /// The same within [`BLEND_MS`] of a legs change, while the old clip blends
-/// out: ours reads 0.03 and 0.21 at worst, the clips summed as the engine
-/// sums them.
+/// out: ours reads 0.01 and 0.08 at worst on 1.1, the clips summed as the
+/// engine sums them.
 const BLEND_TOL: f32 = 0.05;
 const BLEND_TURN: f32 = 0.3;
 
@@ -991,7 +995,7 @@ fn a_drawn_body_off_the_arrivals_stays_within_a_frame_of_clip() {
 }
 
 /// A bone's origin and turn off retail's, blends and the torso clips'
-/// blend-outs included: ours reads 0.04 and 0.13 at worst.
+/// blend-outs included: ours reads 0.01 and 0.09 at worst.
 const TORSO_TOL: f32 = 0.05;
 const TORSO_TURN: f32 = 0.2;
 
@@ -1107,6 +1111,34 @@ fn a_body_playing_both_lines_is_posed_like_retail() {
         return;
     };
     check_torso_pose(run, BOTH_SERVER, BOTH_CLIENT, 400);
+}
+
+/// A 1.1d take beside `probe_both` whose join is logged: the selection,
+/// `legsTimer` and the fourteen tags on every frame against ours' replay.
+/// `take` names the pair `mp_carentan-dm-<take>.txt` and
+/// `-legs-client-<take>.txt`.
+fn check_probe_both_take(take: &str) {
+    let Some(fs) = vcod_common::testing::game_fs_11() else {
+        eprintln!("COD_DIR unset or has no main/: skipping");
+        return;
+    };
+    let server = format!("tests/fixtures/movers/mp_carentan-dm-{take}.txt");
+    let client = format!("tests/fixtures/movers/mp_carentan-dm-legs-client-{take}.txt");
+    let idle_ms = retail_idle_ms(&walk(&std::fs::read_to_string(&client).unwrap()), SPAWN_MSG);
+    let run = run_ours(fs, "probe_both", BOTH_GSC, &client, idle_ms, None).unwrap();
+    check_torso_pose(&run, &server, &client, 400);
+}
+
+/// Two more takes of the both walk: the third throw's legs give way to the
+/// grenade's run clip for one snapshot and then to the empty hands' (three
+/// nodes at once), or the throw lands on the run as its `torso` line. Two
+/// clips at near-equal weights pose as the engine's sampler sums them,
+/// each clip's keys lerped unnormalized (cod11-movers.md 15.8.1).
+#[test]
+fn a_throw_handing_its_legs_to_a_run_is_posed_like_retail() {
+    for take in ["both-handoff", "both-runthrow"] {
+        check_probe_both_take(take);
+    }
 }
 
 /// The anim selection on every snapshot of `client` and the fourteen tags

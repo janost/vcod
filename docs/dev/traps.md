@@ -480,10 +480,12 @@ otherwise.
   test sets it too. A 1.5 or UO body's bones for a trace or a tag link come
   from the engine's own unnormalized anim records and skeleton build
   (`PoseBuffer::stored_worlds`, combat doc 3.1.2),
-  not the glam pose. The client's world runs `Arith::for_client()` on every
-  protocol: the Windows clients are one MSVC build that stores some of those
-  and keeps the rest (8), so a client replay of a Linux capture corrects in
-  the last bits.
+  not the glam pose. A 1.1 body's come from 1.1d's
+  (`PoseBuffer::kept_worlds`): off the glam pose a tag on two clips at near
+  equal weights read 0.25 degrees off retail's (movers doc 15.8.1). The
+  client's world runs `Arith::for_client()` on every protocol: the Windows
+  clients are one MSVC build that stores some of those and keeps the rest
+  (8), so a client replay of a Linux capture corrects in the last bits.
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in
   retail's BSP leaf order (`leafwalk.rs`). A patch clips only from a leaf on
   the path that lists it: mp_carentan's 69, 109, 283 and 284 are in no list
