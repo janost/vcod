@@ -1834,7 +1834,8 @@ live (retail 1.5b and UO 1.51b, the same recipe, client halves
 `-legs-client-both-1.5.txt` and `-both-uo.txt`): the same writes and timers;
 ours selects them on every snapshot (`..._selects_retails_anims_on_15`,
 `_on_uo`). Other takes, where the third throw's legs give way to a run clip
-that holds one snapshot, are 15.8.1.
+that holds one snapshot, are 15.8.1; the `jump` event's run clauses, also
+`both` lines, are 15.8.2.
 
 **The weapon the selection reads.** VERIFIED, `game.mp.i386.so` 1.1d:
 `PmoveSingle` calls `BG_AnimUpdatePlayerStateConditions` (0x2a2ec) first
@@ -1984,6 +1985,40 @@ vcod: `link::tag_frame` builds a 1.1 player's tag off the engine records
 walk's feet, hand and head to within 0.01 units and 0.09 degrees, blends
 included. 1.5b's and UO's tags already took their engines' records
 (`PoseBuffer::stored_worlds`).
+
+#### 15.8.2 The jump's run clauses
+
+VERIFIED (the instructions), `game.mp.i386.so` 1.1d, `BG_ParseCommands`
+(0x28650): a line's `blendtime` (0x289a3, the string at 0x6e82f) stores
+`strtol` of its value in the line's anim record, `+0x40` (0x28a0b, records
+0x5c apart), the blend the setter takes in place of its own (0x2a6ab, above).
+VERIFIED, the same store in 1.5b (0x17096..0x170a4), UO (0x1af06..0x1af14),
+`cod2_lnxded` 1.3 (0x80d8187..0x80d8195, records 0x60 apart) and
+`cod4_lnxded` 1.7 (0x804e626..0x804e65c). VERIFIED, the stock 1.1
+`mp/playeranim.script`: every `blendtime` is on a `jump` or `jumpbk` line
+(100: the four takeoffs and `pb_chicken_dance_crouch`) or a `land` line (50:
+`pb_runjump_land`, `pb_standjump_land`), one value an anim.
+
+VERIFIED, live (retail 1.1d, 2026-11-28, `client-probes/probe_both` beside a
+`--save-legs --capture-tag jump` client, `movers/mp_carentan-dm-jump.txt`
+beside `-legs-client-jump.txt`, recipe in each header): a jump on the run
+with the frag and with the colt writes legsAnim 98 and with empty hands 102,
+each flipping the torso's toggle on 0: the `both` lines of `weaponclass
+pistol AND grenade, movetype run` (`pb_runjump_takeoff_pistol`) and
+`weapons none, movetype run` (`pb_runjump_takeoff`). A second take (not
+kept) wrote the same. VERIFIED, live under gdb
+(`movers/mp_carentan-dm-jump-gdb.txt`): the frag's takeoff raises node 98
+and clears node 103, the run it leaves, with goal time 0.1 each.
+
+VERIFIED, vcod measurement,
+`legs_ab::a_body_jumping_on_the_run_is_posed_like_retail`: ours selected
+retail's anims and timers on every snapshot already, but blended each
+takeoff over 250 ms (a still clip out of a movement clip) and each landing
+by the setter's own rule, up to 19 units and 102 degrees off retail's tags;
+with the record's blend, all fourteen tags within 0.01 units and 0.09
+degrees on all 426 frames. vcod: `AnimScript::blend_times`,
+`PlayerAnims::load` (`AnimMotion::blend_ms`), which every engine's clock
+reads. The jump is not captured on 1.5b or UO.
 
 ### 15.9 A bone asked for before the anim update
 

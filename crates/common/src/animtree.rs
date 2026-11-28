@@ -334,8 +334,8 @@ pub struct AnimMotion {
     /// `moveSpeed`, whose rate reads the vertical travel alone (0x287f5).
     pub vertical: bool,
     /// `animation_t +0x40`: the blend a change into this anim takes in place
-    /// of the setter's own, 30 for a `FIREWEAPON` anim (0x2888d) and 0 for
-    /// none (the engine's -1).
+    /// of the setter's own: its line's `blendtime` (0x28a0b), else 30 for a
+    /// `FIREWEAPON` anim (0x2888d) and 0 for none (the engine's -1).
     pub blend_ms: i32,
     /// `animation_t +0x50` bit 0x40: a `DEATH` anim (0x288bb), whose
     /// `moveSpeed` the parser zeroes (0x288a9).
@@ -376,6 +376,7 @@ impl PlayerAnims {
             })
         };
         let (deaths, fires) = (event_anims("death"), event_anims("fireweapon"));
+        let blends = script.blend_times();
         let motions = (0..index.len() as i32)
             .map(|wire| {
                 let node = index.node(&tree, wire)?;
@@ -408,7 +409,11 @@ impl PlayerAnims {
                     move_speed,
                     move_speed_f,
                     vertical: move_speed != 0 && movetypes & climb != 0,
-                    blend_ms: if fires.contains(&name) { 30 } else { 0 },
+                    blend_ms: match blends.get(&name) {
+                        Some(&b) => b as i32,
+                        None if fires.contains(&name) => 30,
+                        None => 0,
+                    },
                     death,
                 })
             })

@@ -39,7 +39,9 @@
 //! `-both-uo.txt` are its client half on 1.5b and UO, for the selection.
 //! `-both-handoff.txt` and `-both-runthrow.txt` (client halves
 //! `-legs-client-both-*.txt`) are two more 1.1d takes of it whose third
-//! throw ends another way (cod11-movers.md 15.8.1).
+//! throw ends another way (cod11-movers.md 15.8.1). `-jump.txt` and
+//! `-legs-client-jump.txt` are the same tags while the client jumps on the
+//! run with the frag, the colt and empty hands (15.8.2).
 //!
 //! `-legs-client-torso-1.5.txt` and `-torso-uo.txt` are the torso walk's
 //! client half on 1.5b and UO, compared for the anim selection alone: there
@@ -1139,6 +1141,14 @@ fn a_throw_handing_its_legs_to_a_run_is_posed_like_retail() {
     for take in ["both-handoff", "both-runthrow"] {
         check_probe_both_take(take);
     }
+}
+
+/// A running jump with the frag, the colt and empty hands: the `jump`
+/// event's run `both` clauses, whose takeoffs blend in over their line's
+/// `blendtime` 100 and the landings over 50 (cod11-movers.md 15.8.2).
+#[test]
+fn a_body_jumping_on_the_run_is_posed_like_retail() {
+    check_probe_both_take("jump");
 }
 
 /// The anim selection on every snapshot of `client` and the fourteen tags

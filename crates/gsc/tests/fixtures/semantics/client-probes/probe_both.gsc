@@ -1,14 +1,16 @@
 //	Bones of a player playing the animscript's `both` lines, mp_carentan
 //	only: probe_torso's placement and tags, every server frame for 24 s
 //	while the --save-legs --capture-tag both client throws the frag standing
-//	and crouched, runs off a third throw and fires the colt aimed. No damage
-//	lands, so a grenade's blast raises no pain anim:
+//	and crouched, runs off a third throw and fires the colt aimed, or a
+//	--capture-tag jump client jumps on the run with the frag, the colt and
+//	empty hands. No damage lands, so a grenade's blast raises no pain anim:
 //
 //		PROBE placed <time> <origin>
 //		PROBE o <time> <player origin>
 //		PROBE b <time> <k> <bone origin> <bone angles>	(k indexes the tags below)
 //
-//	Run by tools/run_probe.sh with a --save-legs --capture-tag both client.
+//	Run by tools/run_probe.sh with a --save-legs --capture-tag both or jump
+//	client.
 
 main()
 {

@@ -762,12 +762,14 @@ otherwise.
   (combat doc 16.3, 16.4).
 - A player's clip plays at the rate its ground speed gives, starts at a phase
   off the clip it replaces or the level time, and blends 120-250 ms (30 into
-  a fire anim) (`vcod_common::animclock`, movers doc 15). Its clock runs on
-  level time and the slot number, so a pose A/B replays cmds on retail's
-  level times. The client runs the same clock on render time and measures
-  the rate on the newest snapshot's time and `trBase`. Both pose through
-  `playerpose::pose_player`: the torso and legs clips blend per bone as two
-  tree nodes, weighted 1 and 0.01 under a torso anim.
+  a fire anim, a script line's `blendtime` where it has one: 100 into the
+  stock jump takeoffs, 50 into two landings) (`vcod_common::animclock`,
+  movers doc 15, 15.8.2). Its clock runs on level time and the slot number,
+  so a pose A/B replays cmds on retail's level times. The client runs the
+  same clock on render time and measures the rate on the newest snapshot's
+  time and `trBase`. Both pose through `playerpose::pose_player`: the torso
+  and legs clips blend per bone as two tree nodes, weighted 1 and 0.01 under
+  a torso anim.
 - A 1.5 or UO server samples a clip at the engine's node time, a float
   stepped by 50 ms frames (`Layer::time`, `PoseInputs::node_time`), not its
   seconds (combat doc 3.1.4). A UO seat's leaves each

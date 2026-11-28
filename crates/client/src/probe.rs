@@ -435,7 +435,9 @@ pub struct ProbeArgs {
     /// `client-probes/probe_torso`, for `legs_ab.rs`; one starting `stopgo`
     /// stops and goes inside the legs blends, beside `probe_legs`; one
     /// starting `both` throws the frag and fires the colt aimed, standing
-    /// still, beside `client-probes/probe_both`.
+    /// still, beside `client-probes/probe_both`; one starting `jump` jumps
+    /// on the run with the frag, the colt and empty hands, beside the same
+    /// `probe_both`.
     #[arg(long)]
     save_legs: bool,
     /// With `--net-probe` and `--probe-team`: the shellshock capture's
@@ -1323,7 +1325,8 @@ pub fn probe(
     let mut wrote_bump = false;
     // A tag starting `torso` fires and reloads on the move (probe_torso),
     // one starting `stopgo` stops and goes inside the legs blends, one
-    // starting `both` plays the animscript's `both` lines (probe_both).
+    // starting `both` plays the animscript's `both` lines (probe_both), one
+    // starting `jump` its running jumps (probe_both).
     let mut legs =
         crate::legs_probe::LegsProbe::new(crate::legs_probe::Walk::of_tag(tag.as_deref()));
     let mut wrote_legs = false;
