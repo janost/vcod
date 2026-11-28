@@ -135,8 +135,8 @@ CoD4 1.7:
   `cod4_kernel_vectors.py` over its edge, corner, point, border and
   border sphere kernels (cod4-collision.md 3);
   `cod4_postest_server_vectors.py` over the server's inlined triangle
-  position test (3.1) and `cod4_kernel_server_vectors.py` over its edge
-  and border sphere kernels (3), each at 64 bits and again at 53, the
+  position test (3.1) and `cod4_kernel_server_vectors.py` over its edge,
+  border sphere and inlined border kernels (3), each at 64 bits and again at 53, the
   answer a port in doubles gives where the two part.
 - `cod4_tagread_gdb.py`: a gdb script for `cod4_lnxded` that logs each
   player body's end-frame swings, controller runs and script tag reads,

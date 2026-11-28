@@ -5,7 +5,8 @@ cod4-collision.md 3.1) in tools/re/x87emu.py on generated inputs and writes
 one line per case: `pos v0 v1 v2 start radius sphere_z -> startsolid`,
 every float as its f32 bits in hex, at the server's 64-bit x87 precision
 and again at 53 bits. Cases are kept for each new path through the
-compares, then random ones (`ALL=1` keeps every case). A quarter of the triangles have two equal
+compares, then random ones, and every case the two precisions answer
+apart (`ALL=1` keeps every case). A quarter of the triangles have two equal
 corners, where the server's kept `v2.z - v0.z` and `v1.x - v0.x` leave a
 normal the client's stored ones zero (cod4-collision.md 3.1).
 
@@ -89,11 +90,10 @@ def main():
         e.labels.clear()
         ins, outs = run_pos(e)
         key = tuple(e.rels)
+        keep = True
         if (key in seen or len(seen) >= KEEP_PATHS) and not ALL:
-            if extra >= EXTRA:
-                continue
-            extra += 1
-        seen.add(key)
+            keep = extra < EXTRA
+            extra += int(keep)
         line = "pos %s -> %s" % (" ".join(bits(x) for group in ins for x in group), " ".join(outs))
         after = random.getstate()
         random.setstate(state)
@@ -108,7 +108,10 @@ def main():
         if again[1] != outs:
             line += " | " + " ".join(again[1])
             parted += 1
-        print(line)
+            keep = True
+        if keep:
+            seen.add(key)
+            print(line)
     print("# pos: %d paths, %d part at 53 bits" % (len(seen), parted))
 
 

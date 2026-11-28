@@ -250,7 +250,7 @@ def run_border(e):
     frac, walk = fraction(), random.randint(0, 1)
     tw = trace_work(e, start, sw, slen, slen2, r, sz)
     tr = trace_t(e, frac, walk)
-    e.call(0x4F1AE0, args=[tr], regs={"edi": tw, "esi": put_border(e, b)}, hooks=HOOKS)
+    CALLS["border"](e, tw, put_border(e, b), tr)
     return [b, start, sw, [slen, slen2, r, sz, frac]], [walk], left(e, tr)
 
 
@@ -276,6 +276,8 @@ def run_bsph(e):
 CALLS = {
     "edge": lambda e, tw, ps, pf, pa, tr: e.call(
         0x4EFF70, args=[tw, pa, tr], regs={"ecx": ps, "eax": pf}, hooks=HOOKS),
+    "border": lambda e, tw, pb, tr: e.call(
+        0x4F1AE0, args=[tr], regs={"edi": tw, "esi": pb}, hooks=HOOKS),
     "bsph": lambda e, tw, pb, tr, dz: e.call(
         0x4F19F0, args=[tw, dz], regs={"eax": pb, "ecx": tr}, hooks=HOOKS),
 }
