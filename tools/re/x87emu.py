@@ -5,7 +5,10 @@ i386 ELF, for running a retail leaf function on chosen inputs
 
 The x87 runs at 53-bit precision, as iw3mp.exe's client does
 (cod4-player-anims.md 11): every stack value is a Python float, an m32
-store rounds to f32. Only the integer and x87 instructions the 1.7 clip
+store rounds to f32. `Emu(.., prec=64)` runs it at cod4_lnxded's 64 bits:
+a finite nonzero stack value is then an exact `Fraction` rounded to a
+64-bit significand after each operation, zeros and non-finite values stay
+floats for their signs. Only the integer and x87 instructions the 1.7 clip
 code uses are implemented; anything else raises.
 
     from x87emu import Emu
@@ -17,6 +20,7 @@ import math
 import re
 import struct
 import subprocess
+from fractions import Fraction
 
 REGS = ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")
 SUB = {
@@ -30,8 +34,59 @@ SIZES = {"BYTE": 1, "WORD": 2, "DWORD": 4, "QWORD": 8, "TBYTE": 10}
 RET_SENTINEL = 0xDEAD0000
 
 
+def round_to(q, p, emin):
+    """The nonzero `Fraction` `q` rounded to nearest even at a `p`-bit
+    significand, its exponent at least `emin` (gradual underflow)."""
+    neg = q < 0
+    n, d = abs(q.numerator), q.denominator
+    e = n.bit_length() - d.bit_length()
+    if (n << max(0, -e)) < (d << max(0, e)):
+        e -= 1
+    sh = max(e, emin) - (p - 1)
+    num, den = (n, d << sh) if sh >= 0 else (n << -sh, d)
+    m, rem = divmod(num, den)
+    if 2 * rem > den or (2 * rem == den and m & 1):
+        m += 1
+    if m == 0:
+        return -0.0 if neg else 0.0
+    r = Fraction(m << sh) if sh >= 0 else Fraction(m, 1 << -sh)
+    return -r if neg else r
+
+
+def sqrt_to(q, p):
+    """The root of the positive `Fraction` `q` rounded at `p` bits."""
+    n, d = q.numerator, q.denominator
+    k = p + 4 - (n.bit_length() - d.bit_length()) // 2
+    num, den = (n << 2 * k, d) if k >= 0 else (n, d << -2 * k)
+    whole, rem = divmod(num, den)
+    s = math.isqrt(whole)
+    sticky = int(s * s != whole or rem != 0)
+    r = Fraction(2 * s + sticky, 1 << (k + 1)) if k + 1 >= 0 else Fraction((2 * s + sticky) << -(k + 1))
+    return round_to(r, p, -16382)
+
+
+def ext(v):
+    """A loaded float as the 64-bit mode keeps it."""
+    if Emu.prec == 64 and v == v and v != 0 and not math.isinf(v):
+        return Fraction(v)
+    return v
+
+
+def raw(x):
+    return x.v if isinstance(x, Sym) else x
+
+
+def signbit(x):
+    return x < 0 if isinstance(x, Fraction) else math.copysign(1, x) < 0
+
+
 def f32(x):
     """`x` rounded to the nearest f32, as an m32 store does."""
+    if isinstance(x, Fraction):
+        r = round_to(x, 24, -126)
+        if isinstance(r, Fraction) and abs(r) >= 2 ** 128:
+            return float("-inf") if r < 0 else float("inf")
+        return float(r)
     try:
         return struct.unpack("<f", struct.pack("<f", x))[0]
     except OverflowError:
@@ -45,16 +100,16 @@ class Sym:
     __slots__ = ("v", "e")
 
     def __init__(self, v, e):
-        self.v, self.e = float(v), e
+        self.v, self.e = (v if isinstance(v, Fraction) else float(v)), e
 
     def __float__(self):
-        return self.v
+        return float(self.v)
 
     def __repr__(self):
         return "%s=%r" % (self.e, self.v)
 
     def _bin(self, o, op, rev=False):
-        ov, oe = (o.v, o.e) if isinstance(o, Sym) else (float(o), repr(float(o)))
+        ov, oe = (o.v, o.e) if isinstance(o, Sym) else (o, repr(float(o)))
         a, b = (ov, self.v) if rev else (self.v, ov)
         ae, be = (oe, self.e) if rev else (self.e, oe)
         return Sym(Emu.arith(op, a, b), "(%s %s %s)" % (ae, {"add": "+", "sub": "-", "mul": "*", "div": "/"}[op], be))
@@ -69,17 +124,20 @@ class Sym:
     def __rtruediv__(self, o): return self._bin(o, "div", True)
     def __neg__(self): return Sym(-self.v, "-" + self.e)
     def __abs__(self): return Sym(abs(self.v), "|%s|" % self.e)
-    def __lt__(self, o): return self.v < float(o)
-    def __gt__(self, o): return self.v > float(o)
-    def __le__(self, o): return self.v <= float(o)
-    def __ge__(self, o): return self.v >= float(o)
-    def __eq__(self, o): return self.v == float(o)
-    def __ne__(self, o): return self.v != float(o)
+    def __lt__(self, o): return self.v < raw(o)
+    def __gt__(self, o): return self.v > raw(o)
+    def __le__(self, o): return self.v <= raw(o)
+    def __ge__(self, o): return self.v >= raw(o)
+    def __eq__(self, o): return self.v == raw(o)
+    def __ne__(self, o): return self.v != raw(o)
     __hash__ = None
 
 
 class Emu:
-    def __init__(self, exe, sym=False):
+    prec = 53
+
+    def __init__(self, exe, sym=False, prec=53):
+        Emu.prec = prec
         self.exe = exe
         d = open(exe, "rb").read()
         self.image = []
@@ -172,7 +230,7 @@ class Emu:
         return a
 
     def mem_f(self, a, width):
-        v = self.rf32(a) if width == 4 else self.rf64(a)
+        v = ext(self.rf32(a) if width == 4 else self.rf64(a))
         if not self.sym:
             return v
         sh = self.shadow.get(a)
@@ -182,14 +240,22 @@ class Emu:
 
     def store_f(self, a, x, width):
         if width == 4:
-            self.wf32(a, f32(float(x)))
+            self.wf32(a, f32(raw(x)))
         else:
-            self.write(a, struct.pack("<d", float(x)))
+            v = raw(x)
+            if isinstance(v, Fraction):
+                v = float(round_to(v, 53, -1022))
+            self.write(a, struct.pack("<d", v))
         if self.sym and isinstance(x, Sym):
             if width == 4 and (f32(x.v) != x.v or not re.fullmatch(r"[\w.\[\]]+", x.e)):
                 name = "t%d" % len(self.defs)
                 self.defs.append((name, "r(%s)" % x.e))
                 x = Sym(f32(x.v), name)
+            elif width == 8 and isinstance(x.v, Fraction) and ext(v) != x.v:
+                # an m64 store rounds the 64-bit mode's value to a double
+                name = "t%d" % len(self.defs)
+                self.defs.append((name, "d(%s)" % x.e))
+                x = Sym(ext(v), name)
             self.shadow[a] = (width, x)
 
     # Code.
@@ -305,7 +371,7 @@ class Emu:
             rel = "?" if a != a or b != b else "<" if a < b else "==" if a == b else ">"
             self.path.append("%x: %s %s %s" % (self.pc, a.e, rel, b.e))
             self.rels.append((self.pc, rel))
-        a, b = float(a), float(b)
+        a, b = raw(a), raw(b)
         if a != a or b != b:
             self.c = (1, 1, 1)
         elif a < b:
@@ -427,7 +493,8 @@ class Emu:
         elif mn == "fldz":
             st.insert(0, Sym(0.0, "0") if self.sym else 0.0)
         elif mn == "fld1":
-            st.insert(0, Sym(1.0, "1") if self.sym else 1.0)
+            one = ext(1.0)
+            st.insert(0, Sym(one, "1") if self.sym else one)
         elif mn in ("fst", "fstp"):
             i = self.sti(ops[0])
             if i is not None:
@@ -448,7 +515,11 @@ class Emu:
         elif mn == "fabs":
             st[0] = abs(st[0])
         elif mn == "fsqrt":
-            v = math.sqrt(float(st[0])) if st[0] >= 0 else float("nan")
+            x = raw(st[0])
+            if isinstance(x, Fraction):
+                v = sqrt_to(x, 64) if x > 0 else float("nan")
+            else:
+                v = math.sqrt(x) if x >= 0 else float("nan")
             st[0] = Sym(v, "sqrt(%s)" % st[0].e) if isinstance(st[0], Sym) else v
         elif mn[:4] in ("fadd", "fsub", "fmul", "fdiv"):
             op = mn[1:4]
@@ -496,6 +567,8 @@ class Emu:
 
     @staticmethod
     def arith(op, a, b):
+        if Emu.prec == 64:
+            return Emu.arith64(op, a, b)
         if op == "add":
             return a + b
         if op == "sub":
@@ -507,3 +580,35 @@ class Emu:
                 return float("nan")
             return math.copysign(float("inf"), math.copysign(1, a) * math.copysign(1, b))
         return a / b
+
+    @staticmethod
+    def arith64(op, a, b):
+        """`arith` at a 64-bit significand: exact, then rounded once."""
+        if isinstance(a, Sym) or isinstance(b, Sym):
+            # through Sym's operators, which come back here with the values
+            return {"add": lambda: a + b, "sub": lambda: a - b, "mul": lambda: a * b,
+                    "div": lambda: a / b}[op]()
+        finite = all(isinstance(x, Fraction) or not (x != x or math.isinf(x)) for x in (a, b))
+        if not finite or (op == "div" and b == 0):
+            return Emu.arith53(op, float(a), float(b))
+        qa, qb = Fraction(a), Fraction(b)
+        r = {"add": lambda: qa + qb, "sub": lambda: qa - qb, "mul": lambda: qa * qb,
+             "div": lambda: qa / qb}[op]()
+        if r != 0:
+            return round_to(r, 64, -16382)
+        sa, sb = signbit(a), signbit(b)
+        if op in ("mul", "div"):
+            neg = sa != sb
+        elif qa == 0 and qb == 0:
+            neg = sa and (sb if op == "add" else not sb)
+        else:
+            neg = False
+        return -0.0 if neg else 0.0
+
+    @staticmethod
+    def arith53(op, a, b):
+        prec, Emu.prec = Emu.prec, 53
+        try:
+            return Emu.arith(op, a, b)
+        finally:
+            Emu.prec = prec

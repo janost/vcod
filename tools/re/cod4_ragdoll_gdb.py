@@ -28,7 +28,9 @@
 #   RAGDOLL_TRACES 1: also each trace the ragdolls and the physics sweep run
 #                 while the dump runs (`trace`: CM_Trace 0x4f4d30 called by
 #                 Ragdoll_BoneTrace 0x5be2e0 or the after-frame sweep at
-#                 0x5a6aea), its arguments and the trace_t it filled
+#                 0x5a6aea), its arguments and the trace_t it filled; the
+#                 bone traces from the first, the tunnel test's in the
+#                 build, before the dump's first step (step 0)
 import os
 import struct
 
@@ -249,9 +251,10 @@ def flush_skel():
 def on_trace_call():
     # at the call: [esp] the trace_t, [esp+4] start, [esp+8] end, eax and
     # [esp+0xc] the box's corners (their order unread), [esp+0x14] the mask
-    if st["done"] or not st["started"]:
-        return
     esp, pc = reg("esp"), reg("pc")
+    # the tunnel test's bone traces run in the build, before the first body
+    if st["done"] or not (st["started"] or pc != 0x5A6AEA):
+        return
     st["trace"] = (pc, u32(esp), "%s | %s | %s | %s | %s" % (
         words(u32(esp + 4), 3), words(u32(esp + 8), 3), words(reg("eax"), 3),
         words(u32(esp + 0xC), 3), words(esp + 0x14, 1)))

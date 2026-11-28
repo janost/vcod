@@ -1085,6 +1085,11 @@ otherwise.
   `2 v0 - p`, not `p`, on the client (0x4f0b70) and the server (0x81156c1)
   alike (cod4-collision.md 3.1). It is retail's arithmetic, kept on
   purpose; `pos4`'s vectors fail on the textbook closest point.
+- `tools/re/x87emu.py` defaults to the client's 53 bits: a `cod4_lnxded`
+  kernel run there answers as an `f64` port does, not as the server, and
+  vectors taken so pass a port that parts from the server. Run the server
+  at `prec=64`; its vector scripts keep the 53-bit answer beside it where
+  the two part (cod4-collision.md 3, 3.1).
 - Inline: `cod4-player-anims.md` 8 and 9 (aim and lean, the corpse's
   models); `cod4-world.md` 9.4, 9.7, 9.9 (lighteners, reflection probes,
   the cell walk); `cod4-effects.md` 2; `cod4-client-perf.md` 18, 20, 23

@@ -3,8 +3,8 @@
 //! capsule's position test, with a walkable bit per edge
 //! (`docs/research/cod4-collision.md` 3). The point and capsule sweeps keep
 //! 1.7's float model (what it stores, what stays on the x87 stack), the
-//! server's or the client's (`TraceFloats`); the server's border corner is
-//! plain `f32`, and both position tests are `pos4`.
+//! server's or the client's (`TraceFloats`); both position tests are
+//! `pos4`.
 
 // A test written `!(a < b)` keeps the branch a NaN takes.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -17,28 +17,6 @@ use super::{ClipTrace, CollBorder, CollPartition, IndexedMesh, TraceFloats};
 /// Below this share of `b * b` a corner's discriminant is a graze and
 /// the corner is passed (doc 3).
 const GRAZE: f32 = 0.001;
-
-/// A contact one of the sphere kernels found, for the trace to take.
-struct Contact {
-    fraction: f32,
-    normal: Vec3,
-    /// What `startsolid` becomes; `None` leaves it.
-    startsolid: Option<bool>,
-}
-
-impl Contact {
-    /// Writes the contact into `tr`; `walkable` as for `startsolid`.
-    fn apply(self, tr: &mut ClipTrace, walkable: Option<bool>) {
-        tr.fraction = self.fraction;
-        tr.normal = self.normal;
-        if let Some(s) = self.startsolid {
-            tr.startsolid = s;
-        }
-        if let Some(w) = walkable {
-            tr.walkable = w;
-        }
-    }
-}
 
 /// Where a sphere swept at an edge's line meets it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -815,68 +793,90 @@ impl Cx<'_> {
         tr.fraction = fraction as f32;
     }
 
-    /// The border's corner: the sphere at `sphere`, grown by the clip
-    /// epsilon, swept at the point `v`, as [`Self::vertex4`] but in plain
-    /// `f32` (1.7's border arm at 0x811633c inlines its own, not yet read).
-    /// The nearer root, its normal one Newton step of the reciprocal
-    /// length from unit; a sphere already within reach meets it at
-    /// fraction 0.
-    fn corner_contact(&self, sphere: Vec3, v: Vec3, limit: f32) -> Option<Contact> {
+    /// The border's corner as 1.7's 0x811626a inlines it
+    /// (0x811633c..0x8116735): [`Self::vertex4`]'s tests with the offset
+    /// from the corner, the reach, the root and the contact point kept;
+    /// past the near end the point's x is stored first (`x_stored`, doc 3).
+    /// A contact clears `walkable`.
+    fn border_corner(&self, sphere: Vec3, v: Vec3, x_stored: bool, tr: &mut ClipTrace) {
         let sw = &self.sw;
-        let rel = sphere - v;
-        let closing = sw.sweep.dot(rel);
-        if !(closing < 0.0) {
-            return None;
+        let rel = sphere.as_dvec3() - v.as_dvec3();
+        let sweep = sw.sweep.as_dvec3();
+        let closing = (sweep.x * rel.x + sweep.y * rel.y) + sweep.z * rel.z;
+        if closing >= 0.0 {
+            return;
         }
-        let dist2 = rel.dot(rel);
-        let reach = sw.radius + CLIP_EPS;
+        let dist2 = (rel.x * rel.x + rel.y * rel.y) + rel.z * rel.z;
+        let r = f64::from(sw.radius);
+        let reach = f64::from(CLIP_EPS) + r;
         let gap = dist2 - reach * reach;
-        if !(gap > 0.0) {
-            return Some(Contact {
-                fraction: 0.0,
-                normal: rel * (1.0 / dist2.sqrt()),
-                startsolid: (dist2 < sw.radius * sw.radius).then_some(true),
-            });
+        if 0.0 >= gap {
+            let inv = 1.0 / dist2.sqrt();
+            tr.normal = (rel * inv).as_vec3();
+            tr.walkable = false;
+            tr.fraction = 0.0;
+            if r * r > dist2 {
+                tr.startsolid = true;
+            }
+            return;
         }
-        let a = sw.sweep_len2;
+        let a = f64::from(sw.sweep_len2);
         let b2 = closing * closing;
-        let disc = b2 - a * gap;
-        if !(disc >= b2 * GRAZE) {
-            return None;
+        let disc = b2 - gap * a;
+        if b2 * f64::from(GRAZE) > disc {
+            return;
         }
         let fraction = (-disc.sqrt() - closing) / a;
-        if !(limit > fraction) {
-            return None;
+        if fraction >= f64::from(tr.fraction) {
+            return;
         }
-        let n = (rel + fraction * sw.sweep) * (1.0 / reach);
-        Some(Contact {
-            fraction,
-            normal: n * ((3.0 - n.length_squared()) * 0.5),
-            startsolid: None,
-        })
+        let mut p = rel + sweep * fraction;
+        if x_stored {
+            p.x = stored(p.x);
+        }
+        let k = p * (1.0 / reach);
+        let h = (3.0 - ((k.x * k.x + k.y * k.y) + k.z * k.z)) * 0.5;
+        tr.normal = Vec3::new(
+            (k.x * h) as f32,
+            (stored(k.y) * h) as f32,
+            (h * stored(k.z)) as f32,
+        );
+        tr.walkable = false;
+        tr.fraction = fraction as f32;
     }
 
     /// The capsule's end sphere `dz` off its middle against a border's
     /// top edge, from the border's start to its end, then the end it
-    /// passed (`CM_TraceSphereThroughBorder`, 1.7's 0x811626a, doc 2).
-    /// A corner contact clears `walkable`; an edge one leaves it.
+    /// passed (`CM_TraceSphereThroughBorder`, 1.7's 0x811626a, doc 2). The
+    /// ends' components are each rounded once off kept products, the far
+    /// end's off the kept `start + length`, and the edge between them off
+    /// the unrounded ends (0x811627a..0x81162e3, doc 3).
     pub(super) fn border_sphere(&self, b: &CollBorder, dz: f32, tr: &mut ClipTrace) {
+        let k = f64::from;
         let [nx, ny, dist] = b.dist_eq;
-        // The wall top `s` along the border's line, at height `z`.
-        let top = |s: f32, z: f32| Vec3::new(ny * s + nx * dist, ny * dist - nx * s, z);
-        let ends = [
-            top(b.start, b.z_base),
-            top(b.start + b.length, b.z_base + b.z_slope * b.length),
+        let near = [
+            k(b.start) * k(ny) + k(nx) * k(dist),
+            k(dist) * k(ny) - k(nx) * k(b.start),
         ];
-        let mut sphere = self.sw.start;
-        sphere.z += dz;
-        match self.sweep_edge(sphere, ends[0], ends[0] - ends[1], tr) {
-            EdgeSweep::Struck | EdgeSweep::Clear => {}
-            EdgeSweep::Beyond(end) => {
-                if let Some(hit) = self.corner_contact(sphere, ends[end], tr.fraction) {
-                    hit.apply(tr, Some(false));
-                }
-            }
+        let s1 = k(b.start) + k(b.length);
+        let far = [
+            k(nx) * k(dist) + stored(k(ny) * s1),
+            k(ny) * k(dist) - s1 * k(nx),
+            k(b.length) * k(b.z_slope) + k(b.z_base),
+        ];
+        let ends = [
+            Vec3::new(near[0] as f32, near[1] as f32, b.z_base),
+            Vec3::new(far[0] as f32, far[1] as f32, far[2] as f32),
+        ];
+        let along = Vec3::new(
+            (near[0] - far[0]) as f32,
+            (near[1] - far[1]) as f32,
+            (k(b.z_base) - far[2]) as f32,
+        );
+        let s = self.sw.start;
+        let sphere = Vec3::new(s.x, s.y, (k(dz) + k(s.z)) as f32);
+        if let EdgeSweep::Beyond(end) = self.sweep_edge(sphere, ends[0], along, tr) {
+            self.border_corner(sphere, ends[end], end == 0, tr);
         }
     }
 
@@ -884,9 +884,8 @@ impl Cx<'_> {
     /// the children stopping once one leaves the trace solid (doc 2). A
     /// leaf is solid when the capsule's axis, a point when it has no
     /// length, comes within its radius of a triangle by [`super::pos4`]'s
-    /// tests: the client's (`iw3mp.exe` 0x4f2180), which the server's
-    /// (`cod4_lnxded` 0x811546a) answers as on every triangle with three
-    /// distinct corners (doc 3.1).
+    /// tests: the client's (`iw3mp.exe` 0x4f2180) or the server's
+    /// (`cod4_lnxded` 0x811546a, doc 3.1).
     pub(super) fn position_indexed_r(&mut self, m: &IndexedMesh, tree: usize, tr: &mut ClipTrace) {
         let node = self.map.aabbs[tree];
         if self.cull_box(node.origin, node.half_size) {
@@ -904,14 +903,14 @@ impl Cx<'_> {
             return;
         };
         let first = part.first_tri as usize;
-        let touches = (first..first + usize::from(part.tri_count)).any(|i| {
-            super::pos4::capsule_in_tri(
-                self.sw.start,
-                self.sw.radius,
-                self.sw.sphere_z,
-                corners(m, i),
-            )
-        });
+        let test = if self.sw.floats == TraceFloats::Cod4Client {
+            super::pos4::capsule_in_tri
+        } else {
+            super::pos4::capsule_in_tri_server
+        };
+        let sw = &self.sw;
+        let touches = (first..first + usize::from(part.tri_count))
+            .any(|i| test(sw.start, sw.radius, sw.sphere_z, corners(m, i)));
         if touches {
             tr.fraction = 0.0;
             tr.startsolid = true;
@@ -1246,8 +1245,8 @@ mod tests {
         assert_eq!(
             s,
             (
-                0x3dcc773d,
-                [0x3f52c077, 0xbee2410e, 0x3eb6730e],
+                0x3dcc7739,
+                [0x3f52c077, 0xbee2410e, 0x3eb6730c],
                 false,
                 false
             )

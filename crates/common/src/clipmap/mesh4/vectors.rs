@@ -8,6 +8,10 @@ use super::tests::map;
 /// iw3mp.exe's edge, corner, point, border and border sphere kernels run on
 /// each case by tools/re/x87emu.py (doc 3).
 const VECTORS: &str = include_str!("../../../../cod4/tests/fixtures/clip/kernels-1.7-client.txt");
+/// cod4_lnxded's edge and border sphere kernels run likewise at 64 bits; a
+/// case whose trace differs at 53 bits carries that one too.
+const SERVER_VECTORS: &str =
+    include_str!("../../../../cod4/tests/fixtures/clip/kernels-1.7-server.txt");
 
 const KERNELS: [&str; 5] = ["edge", "vert", "point", "border", "bsph"];
 
@@ -21,9 +25,11 @@ struct Case<'a> {
     f: Vec<f32>,
     ints: Vec<bool>,
     want: Out,
+    /// What the kernel leaves at 53 bits where that differs.
+    want53: Option<Out>,
 }
 
-fn cases() -> Vec<Case<'static>> {
+fn cases(text: &'static str) -> Vec<Case<'static>> {
     let float = |h: &str| f32::from_bits(u32::from_str_radix(h, 16).unwrap());
     let flag = |s: &str| match s {
         "0" => false,
@@ -31,21 +37,29 @@ fn cases() -> Vec<Case<'static>> {
         _ => panic!("flag {s}"),
     };
     let mut out = Vec::new();
-    for line in VECTORS.lines().filter(|l| !l.starts_with('#')) {
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
         let (ins, outs) = line.split_once(" -> ").unwrap();
         let ins: Vec<&str> = ins.split(' ').collect();
         let kernel = KERNELS.iter().position(|&k| k == ins[0]).unwrap();
         let n_ints = if ins[0] == "vert" { 2 } else { 1 };
         let (fs, is) = ins[1..].split_at(ins.len() - 1 - n_ints);
-        let o: Vec<&str> = outs.split(' ').collect();
-        let code = (o[0] != "-").then(|| o[0].parse().unwrap());
-        let b = |i: usize| u32::from_str_radix(o[i], 16).unwrap();
+        let left = |outs: &str| -> Out {
+            let o: Vec<&str> = outs.split(' ').collect();
+            let code = (o[0] != "-").then(|| o[0].parse().unwrap());
+            let b = |i: usize| u32::from_str_radix(o[i], 16).unwrap();
+            (code, b(1), [b(2), b(3), b(4)], flag(o[5]), flag(o[6]))
+        };
+        let (outs, at53) = match outs.split_once(" | ") {
+            Some((o, a)) => (o, Some(left(a))),
+            None => (outs, None),
+        };
         out.push(Case {
             line,
             kernel,
             f: fs.iter().map(|h| float(h)).collect(),
             ints: is.iter().map(|s| flag(s)).collect(),
-            want: (code, b(1), [b(2), b(3), b(4)], flag(o[5]), flag(o[6])),
+            want: left(outs),
+            want53: at53,
         });
     }
     out
@@ -137,7 +151,7 @@ fn run(c: &Case, client: bool) -> Out {
 #[test]
 fn the_client_kernels_answer_as_iw3mps() {
     let mut runs = [0usize; 5];
-    for c in cases() {
+    for c in cases(VECTORS) {
         assert_eq!(run(&c, true), c.want, "{}", c.line);
         runs[c.kernel] += 1;
     }
@@ -149,10 +163,23 @@ fn the_client_kernels_answer_as_iw3mps() {
 #[test]
 fn the_servers_kernels_part_from_iw3mps() {
     let mut parted = [0usize; 5];
-    for c in cases() {
+    for c in cases(VECTORS) {
         if run(&c, false) != c.want {
             parted[c.kernel] += 1;
         }
     }
     assert!(parted.iter().all(|&n| n > 0), "{parted:?}");
+}
+
+/// The server's edge and border sphere kernels leave the trace
+/// cod4_lnxded's leave, to the bit, but where its 64-bit stack gives
+/// another last bit than doubles do: there they leave its trace at 53 bits.
+#[test]
+fn the_server_kernels_answer_as_cod4_lnxded() {
+    let mut runs = [0usize; 5];
+    for c in cases(SERVER_VECTORS) {
+        assert_eq!(run(&c, false), c.want53.unwrap_or(c.want), "{}", c.line);
+        runs[c.kernel] += 1;
+    }
+    assert!(runs[0] >= 40 && runs[4] >= 40, "{runs:?}");
 }

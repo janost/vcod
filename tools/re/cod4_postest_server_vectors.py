@@ -3,13 +3,11 @@
 in the AABB position walk 0x811546a, from 0x81158fd per triangle;
 cod4-collision.md 3.1) in tools/re/x87emu.py on generated inputs and writes
 one line per case: `pos v0 v1 v2 start radius sphere_z -> startsolid`,
-every float as its f32 bits in hex. x87emu runs at 53-bit precision where
-the server's x87 runs at 64, so a case decided within a rounding of the
-radius could read otherwise on the server; the generated ones are not.
-Cases are kept for each new path through the compares, then random ones.
-No triangle has two equal corners: there the server's kept `v2 - v0`
-leaves a normal the client's stored one zeroes, and the two part
-(cod4-collision.md 3.1).
+every float as its f32 bits in hex, at the server's 64-bit x87 precision
+and again at 53 bits. Cases are kept for each new path through the
+compares, then random ones (`ALL=1` keeps every case). A quarter of the triangles have two equal
+corners, where the server's kept `v2.z - v0.z` and `v1.x - v0.x` leave a
+normal the client's stored ones zero (cod4-collision.md 3.1).
 
     python3 -I tools/re/cod4_postest_server_vectors.py <server>/cod4_lnxded \
         > crates/cod4/tests/fixtures/clip/postest-1.7-server.txt
@@ -26,15 +24,21 @@ from x87emu import RET_SENTINEL, Emu, f32  # noqa: E402
 VERTS = 0x889DE9C  # the clip map's vertex array (0x81156c3, 0x8115959)
 LOOP = 0x81158FD  # the per-triangle test's head in 0x811546a's leaf loop
 FRAME = 0x2F000000
-KEEP_PATHS, EXTRA, TRIES = 160, 40, 8000
+KEEP_PATHS, EXTRA, TRIES = 200, 60, 10000
+ALL = os.environ.get("ALL") == "1"
 
 
 def triangle():
-    """The client's generator's triangles, but none with two corners equal."""
+    """The client's generator's triangles with three distinct corners, or
+    one with two equal."""
     while True:
         v = cod4_postest_vectors.triangle()
         if v[0] != v[1] and v[1] != v[2] and v[0] != v[2]:
-            return v
+            break
+    if random.random() < 0.25:
+        i, j = random.choice([(0, 1), (0, 2), (1, 2)])
+        v[j] = list(v[i])
+    return v
 
 
 def run_pos(e):
@@ -71,25 +75,41 @@ def run_pos(e):
 
 
 def main():
-    e = Emu(sys.argv[1], sym=True)
+    e = Emu(sys.argv[1], sym=True, prec=64)
     random.seed(17)
-    print("# cod4_lnxded 1.7's triangle position test run by tools/re/x87emu.py on")
-    print("# generated inputs (tools/re/cod4_postest_server_vectors.py); a line is")
-    print("# the inputs and the startsolid byte, floats as f32 bits")
-    seen, extra = set(), 0
+    print("# cod4_lnxded 1.7's triangle position test run by tools/re/x87emu.py at")
+    print("# 64 bits on generated inputs (tools/re/cod4_postest_server_vectors.py);")
+    print("# a line is the inputs and the startsolid byte, floats as f32 bits, then")
+    print("# after a `|` the byte at 53 bits where that differs")
+    seen, extra, parted = set(), 0, 0
     for _ in range(TRIES):
+        state = random.getstate()
         e.reset()
         e.shadow.clear()
         e.labels.clear()
         ins, outs = run_pos(e)
         key = tuple(e.rels)
-        if key in seen or len(seen) >= KEEP_PATHS:
+        if (key in seen or len(seen) >= KEEP_PATHS) and not ALL:
             if extra >= EXTRA:
                 continue
             extra += 1
         seen.add(key)
-        print("pos", " ".join(bits(x) for group in ins for x in group), "->", " ".join(outs))
-    print("# pos: %d paths" % len(seen))
+        line = "pos %s -> %s" % (" ".join(bits(x) for group in ins for x in group), " ".join(outs))
+        after = random.getstate()
+        random.setstate(state)
+        e.reset()
+        e.shadow.clear()
+        e.labels.clear()
+        Emu.prec = 53
+        again = run_pos(e)
+        Emu.prec = 64
+        random.setstate(after)
+        assert again[0] == ins
+        if again[1] != outs:
+            line += " | " + " ".join(again[1])
+            parted += 1
+        print(line)
+    print("# pos: %d paths, %d part at 53 bits" % (len(seen), parted))
 
 
 if __name__ == "__main__":
