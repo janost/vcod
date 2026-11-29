@@ -9,7 +9,8 @@
 //! from his first placement is compared too (`compare_first_drop`). The
 //! `bail` rows' driver gets out a second into the drive and the jeep rolls
 //! on driverless. A capture's `CMDS` lines replay both clients' cmds on
-//! retail's times.
+//! retail's times, the driver's move as its `mv=` logged it or, on a
+//! capture from before `mv=`, off the probe's script clock.
 //!
 //! `RUNOVER_REPORT=1` prints both sides' lines, `RUNOVER_DUMP=<path>`
 //! writes ours. Needs `COD_DIR` at a UO
@@ -129,8 +130,7 @@ fn ours(
         "the capture's driver CMDS lines"
     );
     let ahead = SETTLE_MS + TAP_MS + SEATED_MS;
-    let throttle = if bail { BAIL_MS + TAP_MS } else { AHEAD_MS };
-    let throttle = ahead..ahead + throttle;
+    let throttle = throttle_ms(bail);
     victim_hold.times = common::cmds_times(capture, "victim");
     victim_hold.ran = common::cmds_ran(capture, "victim");
     // The velocity the victim's placement kept: it shares his spawn's frame,
@@ -196,16 +196,9 @@ fn ours(
                     (c.buttons, c.wbuttons, c.up) = (b, wb, up);
                 }
                 if !is_victim && !driver_mv.is_empty() {
-                    let at = driver_mv.partition_point(|(st, _)| *st <= c.server_time);
-                    (c.forward, c.right) = at.checked_sub(1).map_or((0, 0), |k| driver_mv[k].1);
+                    (c.forward, c.right) = logged_move(&driver_mv, c.server_time);
                 } else if !is_victim {
-                    let at = driver_ms.partition_point(|(st, _)| *st <= c.server_time);
-                    let ms = at.checked_sub(1).map(|k| driver_ms[k].1);
-                    c.forward = if ms.is_some_and(|ms| throttle.contains(&ms)) {
-                        127
-                    } else {
-                        0
-                    };
+                    c.forward = script_forward(&driver_ms, &throttle, c.server_time);
                 }
             }
             cl.send_cmds(&cmds);
@@ -266,6 +259,32 @@ fn ours(
         std::fs::write(path, out.join("\n")).expect("write RUNOVER_DUMP");
     }
     Some(out)
+}
+
+/// The script times `vehicle_probe.rs` holds the throttle over, from the
+/// driver's first `PM_NORMAL` snapshot: `RAM`'s drive step, or `BAIL`'s up
+/// to the exit tap's end.
+fn throttle_ms(bail: bool) -> std::ops::Range<u64> {
+    let ahead = SETTLE_MS + TAP_MS + SEATED_MS;
+    ahead..ahead + if bail { BAIL_MS + TAP_MS } else { AHEAD_MS }
+}
+
+/// The forward and right move a capture's `mv=` logged for the cmd at `st`.
+fn logged_move(mv: &[(i32, common::CmdMove)], st: i32) -> common::CmdMove {
+    let at = mv.partition_point(|(t, _)| *t <= st);
+    at.checked_sub(1).map_or((0, 0), |k| mv[k].1)
+}
+
+/// The forward move the script clock (`common::cmds_script_ms`) puts on the
+/// cmd at `st`: full while its script time lies in `throttle`.
+fn script_forward(ms: &[(i32, u64)], throttle: &std::ops::Range<u64>, st: i32) -> i8 {
+    let at = ms.partition_point(|(t, _)| *t <= st);
+    let ms = at.checked_sub(1).map(|k| ms[k].1);
+    if ms.is_some_and(|ms| throttle.contains(&ms)) {
+        127
+    } else {
+        0
+    }
 }
 
 /// The yaw of the first line opening `head` (`PROBE place <t> <n> <spot>
@@ -536,6 +555,26 @@ fn a_teammate_s_jeep_whose_throttle_opens_on_a_repeated_cmd_time() {
     compare_impacts(&r, &o);
 }
 
+/// A 2026-11-29 run of the same probe whose `CMDS` lines log the driver's
+/// move (`mv=`), replayed as sent.
+#[test]
+fn a_teammate_s_jeep_whose_throttle_is_logged() {
+    let text = read("tests/fixtures/vehicles/mp_kharkov-jeep-runover-prone-team-mv-uo.txt");
+    let r = retail(&text);
+    let Some(o) = ours(
+        "prone",
+        "allies",
+        &[("scr_friendlyfire", "0")],
+        false,
+        &text,
+    ) else {
+        return;
+    };
+    compare_first_drop(&r, &o);
+    compare(&r, &o, 1000);
+    compare_impacts(&r, &o);
+}
+
 /// A driverless jeep (its driver out at full throttle a second into the
 /// drive) rolls on into a standing victim, and its one strike kills him.
 /// `VEH_PlayerDamage` passes the jeep as the attacker too, and the body's
@@ -596,4 +635,35 @@ fn vehicle_cmds_lines_give_their_move_when_logged() {
         common::cmds_inputs(new, "driver"),
         common::cmds_inputs(old, "driver")
     );
+}
+
+/// On the captures that log `mv=`, the forward the driver sent is the one
+/// the script clock infers on every cmd the server ran, so the older
+/// captures' replay off the clock sends what retail's probe sent
+/// (coduo-vehicles.md 11.6.1).
+#[test]
+fn a_logged_throttle_agrees_with_the_script_clock() {
+    for name in ["stand", "prone-team-mv"] {
+        let text = read(&format!(
+            "tests/fixtures/vehicles/mp_kharkov-jeep-runover-{name}-uo.txt"
+        ));
+        let (mv, ms) = (
+            common::cmds_moves(&text, "driver"),
+            common::cmds_script_ms(&text, "driver"),
+        );
+        assert!(!mv.is_empty() && !ms.is_empty(), "{name}: mv= and w=");
+        let throttle = throttle_ms(false);
+        let times = common::cmds_times(&text, "driver");
+        let mut held = 0;
+        for &st in &times {
+            let logged = logged_move(&mv, st);
+            assert_eq!(
+                logged,
+                (script_forward(&ms, &throttle, st), 0),
+                "{name}: the cmd at {st}"
+            );
+            held += usize::from(logged.0 == 127);
+        }
+        assert!(held > 0, "{name}: a throttle cmd");
+    }
 }
