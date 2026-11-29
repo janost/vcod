@@ -345,6 +345,11 @@ otherwise.
   reason.
 - `eFlags` 0x8 flips on every spawn. Leave it pinned and a client smears a
   respawn from the corpse. A respawn clears the event ring.
+- A player's entity has a ring of its own (`ClientSim::body_ring`): the copy
+  skips `EV_STANCE_FORCE_*`, `EV_STEP_VIEW` and `EV_BULLET_HIT_CLIENT_*`, and
+  its count runs on across a spawn (cod11-events-and-fx.md 2.1). Sent the
+  playerstate's ring, a retail client logs `just for client N was sent to
+  other clients`.
 - The damage feedback fields never clear. `damageEvent`'s increment is the
   edge.
 - A configstring range's first slot comes from its indexer: status icon,

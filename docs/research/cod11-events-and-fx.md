@@ -202,6 +202,61 @@ VERIFIED (the two tables): offset 216 is named `_union.scale` in the `cod_lnxded
 `CoDMP.exe`. VERIFIED (section 3): for impact and explosion events it carries a second direction
 byte, not a scale. vcod's parser decodes it under the name `scale`.
 
+### 2.1 A player's body carries its own ring
+
+`BG_PlayerStateToEntityState` copies the playerstate's events onto the
+player's entity one at a time and skips a list; it never copies the ring
+whole. VERIFIED (the instructions), 1.1d `game.mp.i386.so`
+0x2cf1d..0x2cfde: from the mark at ps+0xa8 up to `eventSequence`
+(ps+0x84), each event byte (ps+0x88) is looked up in the -1 terminated
+list `pEventSingleClientList` points at; one not in it goes into the
+entity's slot `es.eventSequence & 3` (es+0xa8), its parm byte (ps+0x98)
+beside it (es+0xb8), and `es.eventSequence` (es+0xa4) counts up. The mark
+then takes `eventSequence`. The same loop sits in
+`BG_PlayerStateToEntityStateExtrapolate` (the second load of the pointer,
+0x2d0fe). VERIFIED (the relocations): `.rel.data` points
+`pEventSingleClientList` (0x7b9d4) at `iSingleClientEvents` (0x6ff8c), and
+the code reads it only at 0x2cf33 and 0x2d0fe.
+
+The list, VERIFIED (the dwords) per build:
+
+| Build | Copy loop | List | Words | Events |
+|---|---|---|---|---|
+| 1.1 `game_mp_x86.dll` | 0x20005acc..0x20005b80 | 0x20055eac (pointer 0x2006cbe4, loaded again at 0x20005c83) | 140, 141, 142, 143, 175, 176 | `EV_STANCE_FORCE_STAND`, `_CROUCH`, `_PRONE`, `EV_STEP_VIEW`, `EV_BULLET_HIT_CLIENT_SMALL`, `_LARGE` |
+| 1.1d `game.mp.i386.so` | 0x2cf1d..0x2cfde | 0x6ff8c (pointer 0x7b9d4) | the same | the same |
+| 1.5b `game.mp.i386.so` | 0x1c891..0x1c998 | 0x74d8c (pointer 0x8070c, GOT 0x89a4c) | the same | the same (section 8: the table did not shift) |
+| UO 1.51b `game.mp.uo.i386.so` | 0x20ef4..0x20ffb | 0x9a7bc (pointer 0xa9870, GOT 0xb4680) | 142, 143, 144, 145, 179, 180 | the same six in UO's numbering (`event_v22_to_v1`) |
+
+1.5b and UO run `G_PlayerEvent(es.number, event)` on every event of the
+loop ahead of the list test (1.5b 0x1c8d4, UO 0x20f37), and UO's offsets
+sit 4 bytes on (mark ps+0xac, `eventSequence` ps+0x88, the entity's ring
+at es+0xa8/0xac/0xbc). VERIFIED (the instructions).
+
+`ClientThink_real` calls it after each cmd (0x40511, or the extrapolating
+one at 0x404f3), `ClientEndFrame` after the cursor hints and ahead of
+`BG_PlayerAnimation` and `turret_think_client` (0x41192, 0x41181),
+`ClientSpawn` last (0x42a98), `TeleportPlayer` (0x51447) and two
+functions with no symbol (0x43543, 0x51fc7). VERIFIED (the relocations,
+each inside its symbol's `nm -S` range). `ClientSpawn`'s `__bzero` of the client
+(0x42804, 0x22c4 bytes) clears the playerstate's ring and the mark; no
+store to the entity's +0xa4 shows in `ClientSpawn`, so the body's count
+runs on across a spawn (INFERRED, from the stores read there).
+
+The six are the events the cgame plays only for the client they belong
+to: it prints `Event %s just for client %i was sent to other clients`
+when an entity carries one with another `clientNum` (the paragraph after
+"Others worth knowing" below; `cod11-demos.md` 9.4).
+
+vcod: `ClientSim::body_ring` is the entity's ring and `body_mark` the
+mark, fed by `write_entity` (each cmd, `SetClientOrigin`, the end frame's
+`commit_pose`) through the 1.1 numbering the wire maps later, so one list
+serves all three builds. A spawn keeps the ring and zeroes the mark.
+Writing the playerstate's ring onto the body made retail 1.1's
+`CoDMP.exe` log the line 48 times over a 40 s demo of three bots
+(VERIFIED, `tools/cod1_retail_demo.sh`); with the copy, a rerun logged
+none (VERIFIED, the same script). Test:
+`spectate::tests::a_body_never_carries_the_playerstate_only_events`.
+
 Per event, source (`game.mp.i386.so`) and consumer (`cgame_mp_x86.dll`):
 
 ### `EV_BULLET_HIT_SMALL` (173) / `EV_BULLET_HIT_LARGE` (174)
@@ -711,18 +766,10 @@ the cgame prints
 `es.clientNum != cg.clientNum`. 140-142 set `cl_stance` to 0, 1 or 2
 (`cod11-mantle.md`, "The forced-stance events").
 
-The game module never puts them on a player's body. Its copy of the
-playerstate's events onto the entity runs from the mark at ps+0xa8 to
-`eventSequence` (ps+0x84), appends each event and parm to the entity's
-own ring (es+0xa8, es+0xb8, sequence es+0xa4) unless the event is in the
--1 terminated list at 0x20055eac, then sets the mark to `eventSequence`
-(VERIFIED, `game_mp_x86.dll` 0x20005acc..0x20005b80, the list read
-through the pointer at 0x2006cbe4, loaded again at 0x20005c83). The list
-is 140, 141, 142, 143, 175, 176: the three `EV_STANCE_FORCE_*`,
-`EV_STEP_VIEW` and the two `EV_BULLET_HIT_CLIENT_*` (VERIFIED, the
-dwords). CoD2 has the same list (`cod2-protocol.md` 16.3). vcod-server's
-CoD1 body carries the playerstate's ring whole, and a retail client logs
-the line for its `EV_STEP_VIEW`s (`cod11-demos.md` 9.4.3).
+The game module never puts 140 to 143 on a player's body: its copy of
+the playerstate's events skips them, with the two
+`EV_BULLET_HIT_CLIENT_*` (2.1). CoD2 has the same list
+(`cod2-protocol.md` 16.3).
 
 ---
 
