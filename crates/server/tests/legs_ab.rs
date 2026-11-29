@@ -42,6 +42,9 @@
 //! throw ends another way (cod11-movers.md 15.8.1). `-jump.txt` and
 //! `-legs-client-jump.txt` are the same tags while the client jumps on the
 //! run with the frag, the colt and empty hands (15.8.2).
+//! `-both-drop.txt` and `-legs-client-both-drop.txt` are the both walk
+//! again with `probe_drop 1`: a `dropItem` start every frame
+//! (cod11-items.md 14.1.1).
 //!
 //! `-legs-client-torso-1.5.txt` and `-torso-uo.txt` are the torso walk's
 //! client half on 1.5b and UO, compared for the anim selection alone: there
@@ -349,6 +352,7 @@ fn ours() -> Option<&'static Ours> {
             CLIENT,
             RETAIL_IDLE_MS,
             None,
+            &[],
         )
     })
     .as_ref()
@@ -384,6 +388,7 @@ fn ours_walk(
         client,
         idle_ms,
         Some(pin),
+        &[],
     )
 }
 
@@ -428,6 +433,7 @@ fn ours_torso() -> Option<&'static Ours> {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(TORSO_IDLE_MS),
             None,
+            &[],
         )
     })
     .as_ref()
@@ -450,12 +456,14 @@ fn ours_both() -> Option<&'static Ours> {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(BOTH_IDLE_MS),
             None,
+            &[],
         )
     })
     .as_ref()
 }
 
-/// Ours under `gametype` replaying the client half at `client`.
+/// Ours under `gametype` with `cvars` set, replaying the client half at
+/// `client`.
 fn run_ours(
     fs: vcod_common::pk3::Pk3Fs,
     gametype: &str,
@@ -463,6 +471,7 @@ fn run_ours(
     client: &str,
     idle_ms: i32,
     spawn: Option<([f32; 3], [f32; 3])>,
+    cvars: &[(&str, &str)],
 ) -> Option<Ours> {
     let proto = vcod_server::server::install_protocol(&fs);
     let mut walk = walk(&std::fs::read_to_string(client).unwrap());
@@ -489,6 +498,7 @@ fn run_ours(
     let (mut sv, mut now) = common::Boot {
         proto: Some(proto),
         script: Some(script),
+        cvars,
         ..common::Boot::new(MAP, gametype)
     }
     .start(fs);
@@ -1017,7 +1027,7 @@ fn check_torso_selection(
 ) -> usize {
     let walk = walk(&std::fs::read_to_string(client).unwrap());
     let idle_ms = retail_idle_ms(&walk, SPAWN_MSG);
-    let run = run_ours(fs, gametype, script, client, idle_ms, None).unwrap();
+    let run = run_ours(fs, gametype, script, client, idle_ms, None, &[]).unwrap();
     let mut bad = Vec::new();
     let mut compared = 0;
     for s in &walk.snaps {
@@ -1120,15 +1130,22 @@ fn a_body_playing_both_lines_is_posed_like_retail() {
 /// `take` names the pair `mp_carentan-dm-<take>.txt` and
 /// `-legs-client-<take>.txt`.
 fn check_probe_both_take(take: &str) {
+    run_probe_both_take(take, &[]);
+}
+
+/// [`check_probe_both_take`] with the take's `cvars` set on ours, returning
+/// ours' run and the server half's path; `None` without the paks.
+fn run_probe_both_take(take: &str, cvars: &[(&str, &str)]) -> Option<(Ours, String)> {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
         eprintln!("COD_DIR unset or has no main/: skipping");
-        return;
+        return None;
     };
     let server = format!("tests/fixtures/movers/mp_carentan-dm-{take}.txt");
     let client = format!("tests/fixtures/movers/mp_carentan-dm-legs-client-{take}.txt");
     let idle_ms = retail_idle_ms(&walk(&std::fs::read_to_string(&client).unwrap()), SPAWN_MSG);
-    let run = run_ours(fs, "probe_both", BOTH_GSC, &client, idle_ms, None).unwrap();
+    let run = run_ours(fs, "probe_both", BOTH_GSC, &client, idle_ms, None, cvars).unwrap();
     check_torso_pose(&run, &server, &client, 400);
+    Some((run, server))
 }
 
 /// Two more takes of the both walk: the third throw's legs give way to the
@@ -1149,6 +1166,74 @@ fn a_throw_handing_its_legs_to_a_run_is_posed_like_retail() {
 #[test]
 fn a_body_jumping_on_the_run_is_posed_like_retail() {
     check_probe_both_take("jump");
+}
+
+/// A drop's start off retail's, each component: ours reads 0.0001 at worst
+/// off the kept records, where off the slerped clips the throws' blends read
+/// up to 0.0037 and other frames 0.0007 (cod11-items.md 14.1.1).
+const DROP_TOL: f32 = 0.0005;
+
+/// Frames a drop may read up to [`DROP_GAP_TOL`] off, each with why.
+const DROP_GAPS: &[(i32, i32, &str)] = &[(
+    26650,
+    26750,
+    "the switch to the frag's torso clip blending in: 0.0055, the tags 0.01 (cod11-items.md 14.1.1)",
+)];
+const DROP_GAP_TOL: f32 = 0.01;
+
+/// `probe_both`'s `PROBE d` lines: each frame's drop start off the player's
+/// origin.
+fn drops<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, [f32; 3]> {
+    lines
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let t: Vec<&str> = l[l.find("PROBE d ")? + 8..].split_whitespace().collect();
+            let v: Vec<f32> = t.get(1..4)?.iter().filter_map(|x| x.parse().ok()).collect();
+            Some((t[0].parse().ok()?, [*v.first()?, *v.get(1)?, *v.get(2)?]))
+        })
+        .collect()
+}
+
+/// The both walk with the garand given and dropped every frame
+/// (`probe_drop 1`): the fourteen tags as the other takes, and every drop's
+/// start at `tag_weapon_right` on retail's, the blends between the throws'
+/// clips included, where two clips at near-equal weights sum short of a
+/// unit rotation (cod11-items.md 14.1.1, cod11-movers.md 15.8.1).
+#[test]
+fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does() {
+    let Some((run, server)) = run_probe_both_take("both-drop", &[("probe_drop", "1")]) else {
+        return;
+    };
+    let retail = drops(std::fs::read_to_string(&server).unwrap().lines());
+    let ours = drops(run.log.iter().map(String::as_str));
+    let mut bad = Vec::new();
+    let (mut compared, mut worst) = (0, 0.0f32);
+    for (t, r) in &retail {
+        let Some(o) = ours.get(t) else {
+            continue;
+        };
+        compared += 1;
+        let d = off(*r, *o);
+        let gap = DROP_GAPS.iter().any(|(a, b, _)| (a..=b).contains(&t));
+        let tol = if gap { DROP_GAP_TOL } else { DROP_TOL };
+        if !gap {
+            worst = worst.max(d);
+        }
+        if d > tol || report() {
+            println!("{t} drop: retail {r:?} ours {o:?} off {d:.4}");
+        }
+        if d > tol {
+            bad.push(format!("{t} drop: retail {r:?} ours {o:?} off {d:.4}"));
+        }
+    }
+    eprintln!("{compared} drops compared, worst {worst:.4} outside DROP_GAPS");
+    assert!(compared > 400, "only {compared} drops compared");
+    assert!(
+        bad.is_empty(),
+        "{} of {compared}:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
 }
 
 /// The anim selection on every snapshot of `client` and the fourteen tags

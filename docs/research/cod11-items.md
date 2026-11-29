@@ -1390,6 +1390,46 @@ classname `item_health`, started 35.00 above the player's origin, `apos`
 type 0 at (0, 0, 0). INFERRED: a non-weapon drop starts at the box's
 mid-height (35 of a standing player's 70) and does not spin.
 
+#### 14.1.1 The tag on a blending body
+
+VERIFIED (the instructions), `G_DObjGetWorldTagMatrix` (0x6746c): the bone
+index (`trap_DObjGetBoneIndex`), `trap_DObjCreateSkelForBone` and, when the
+bone is not ready, the hierarchy bits, `trap_DObjCalcAnim`, the controller
+hook at `ent+0x220` and `trap_DObjCalcSkel` (0x6747b..0x674d3), as
+`G_DObjCalcBone` (cod11-movers.md 15.9); then `AnglesToAxis(ent+0x140)`
+(0x674fb..0x67502) with `ent+0x134..0x13c` copied beside it as the origin
+(0x67507..0x6751f), and `DObjSkel2MatrixMultiply` of the bone's matrix by
+them (0x6752b). INFERRED: the drop's start is the tag as 1.1d's sampler
+sums it (cod11-movers.md 15.8.1), placed at the entity's `r.currentOrigin`
+and `r.currentAngles`, whatever pose its last end frame left.
+
+VERIFIED, live (retail 1.1d, 2026-11-29, `client-probes/probe_both` with
+`+set probe_drop 1` beside a `--save-legs --capture-tag both-drop` client,
+`movers/mp_carentan-dm-both-drop.txt` beside
+`-legs-client-both-drop.txt`, recipe in each header): the both walk, and
+after the tags each frame the garand given, dropped and deleted, its start
+printed against the player's origin as whole floats. The first drop comes
+in the thread that `setOrigin`s the player to the spot: it starts at the
+tag over the new origin. VERIFIED, vcod measurement,
+`legs_ab::a_weapon_dropped_off_a_blending_body_starts_where_retails_does`,
+all 439 drops:
+
+| Tag rule | First drop (after `setOrigin`) | Throws' blends | Other frames |
+|---|---|---|---|
+| the body's last posed origin, the slerped clips | 1872 units off | 0.0012 to 0.0037 off | up to 0.0007, 138 past 0.0001 |
+| the entity's origin, the slerped clips | within 0.0001 | 0.0012 to 0.0037 off | up to 0.0007, 138 past 0.0001 |
+| the entity's origin, 1.1d's sum (`PoseBuffer::kept_worlds`) | within 0.0001 | within 0.0001 | within 0.0001 |
+
+The throws' blends are seven frames at 30100, 37400, 38150 and 38500 to
+38650, where two clips blend; retail prints the start to a ten-thousandth
+there. The torso clip the switch to the frag
+sets (`torsoAnim` 208 on the 26550 snapshot) blending in, 26650 to 26750,
+reads up to 0.0055 off on every rule, and the fourteen tags 0.01 there too:
+open. vcod: `item::tag_start` takes
+`link::kept_tag_origin` on 1.1. 1.5b's and UO's drops still take the slerped
+clips at the body's posed origin; their captures match it (14.1) and the
+same walk with drops was not taken on them.
+
 ### 14.2 The flight and the landing
 
 VERIFIED, `G_RunEntity` (0x502bc, no dynamic symbol; the name is Q3's for
