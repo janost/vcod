@@ -313,6 +313,24 @@ fn client_bone_built(
     Some((b.origin, b.axes))
 }
 
+/// `G_DObjGetWorldTagMatrix` (0x6746c) on a 1.1 client: `tag` off 1.1d's
+/// sum and build ([`client_bone_built`]) placed at the entity's
+/// `r.currentOrigin` and `r.currentAngles` (`ent+0x134`, `+0x140`), its
+/// `origin` and `angles` fields. `None` off 1.1, for a non-client, or where
+/// the pose kept no engine records.
+pub fn kept_tag_origin(host: &mut GameHost, cx: &mut Cx, id: EntId, tag: &str) -> Option<Vec3> {
+    if !cod1(host) || stored_arith(host) {
+        return None;
+    }
+    let slot = client_slot(host, id)?;
+    let (origin, axis) = client_bone_built(host, slot, tag, false)?;
+    Some(
+        Frame { axis, origin }
+            .within(&field_frame(host, cx, id))
+            .origin,
+    )
+}
+
 /// [`client_bone`] in the model's own frame, before the body's turn: what
 /// a link holds in the parent entity's `angles` (`G_CalcTagParentAxis`
 /// multiplies the tag's model-space matrix by the parent's axis).

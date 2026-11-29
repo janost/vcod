@@ -811,7 +811,7 @@ pub fn launch_weapon(
                 }
                 return finish_drop(host, cx, id, d);
             }
-            if let Some(start) = tag_start(host, slot, tag) {
+            if let Some(start) = tag_start(host, cx, player, slot, tag) {
                 let origin = cx.intern_folded("origin");
                 host.set_field(cx, id, origin, Value::Vector(start.into()))?;
                 if let Some(pos) = host
@@ -879,13 +879,27 @@ fn finish_drop(
 
 /// Where a thrown drop starts: `tag` on the dropper's model, posed as its
 /// last end frame left it at its `angles` yaw, swept from the box's centre
-/// with the item's box so it never starts inside a wall. `None` without the
-/// model, the animtree or the paks.
-fn tag_start(host: &mut GameHost, slot: usize, tag: &str) -> Option<Vec3> {
+/// with the item's box so it never starts inside a wall. On 1.1 the tag is
+/// 1.1d's sampler sum at the entity's own origin, which a `setOrigin` in the
+/// same thread has already moved (`link::kept_tag_origin`, items doc
+/// 14.1.1). `None` without the model, the animtree or the paks.
+fn tag_start(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    player: EntId,
+    slot: usize,
+    tag: &str,
+) -> Option<Vec3> {
     let body = host.clients.get(slot).map(|c| &c.dobj)?.clone()?;
     let world = host.world.clone()?;
-    let at = body.origin + crate::game::link::client_bone(host, slot, tag)?.0;
-    let centre = body.origin + (body.mins + body.maxs) * 0.5;
+    let (origin, at) = match crate::game::link::kept_tag_origin(host, cx, player, tag) {
+        Some(at) => (host.vec_field(cx, player, "origin"), at),
+        None => {
+            let at = body.origin + crate::game::link::client_bone(host, slot, tag)?.0;
+            (body.origin, at)
+        }
+    };
+    let centre = origin + (body.mins + body.maxs) * 0.5;
     let (mins, maxs) = bounds(true);
     Some(
         world
