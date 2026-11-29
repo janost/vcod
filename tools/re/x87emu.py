@@ -459,6 +459,9 @@ class Emu:
             res = a << k if mn == "shl" else a >> k
             self.setflags(res, n)
             self.put(ops[0], res, n)
+        elif mn == "not":
+            n = self.width(ops[0])
+            self.put(ops[0], ~self.get(ops[0], n) & ((1 << (8 * n)) - 1), n)
         elif mn == "neg":
             n = self.width(ops[0])
             a = self.get(ops[0], n)
@@ -481,7 +484,8 @@ class Emu:
                 self.r["esp"] += int(ops[0], 0)
             return to
         elif mn == "jmp":
-            return int(ops[0], 16)
+            # an indirect one through a table (BoxOnPlaneSide's sign bits, 0x8118e28)
+            return self.get(ops[0]) if "PTR" in ops[0] else int(ops[0], 16)
         elif mn.startswith("j"):
             return int(ops[0], 16) if self.cond(mn[1:]) else nxt
         elif mn.startswith("set"):

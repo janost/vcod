@@ -10,11 +10,14 @@ apart (`ALL=1` keeps every case). A quarter of the triangles have two equal
 corners, where the server's kept `v2.z - v0.z` and `v1.x - v0.x` leave a
 normal the client's stored ones zero (cod4-collision.md 3.1). `DISTINCT=1`
 takes only triangles with three distinct corners, a fifth of them thin (a
-corner a hair off the line of the other two), and `N` cases (10000).
+corner a hair off the line of the other two), `SPHERE=1` only the sphere
+arm (a capsule with no length), `TIE=1` with it a radius within 2 ulps of
+the distance the 64-bit run measures, and `N` cases (10000).
 
     python3 -I tools/re/cod4_postest_server_vectors.py <server>/cod4_lnxded \
         > crates/cod4/tests/fixtures/clip/postest-1.7-server.txt
 """
+import math
 import os
 import random
 import sys
@@ -31,6 +34,9 @@ KEEP_PATHS, EXTRA = 200, 60
 TRIES = int(os.environ.get("N", "10000"))
 ALL = os.environ.get("ALL") == "1"
 DISTINCT = os.environ.get("DISTINCT") == "1"
+SPHERE = os.environ.get("SPHERE") == "1"
+TIE = os.environ.get("TIE") == "1"
+COMPARE = 0x81158C3  # the sphere arm's `r^2 > dist2` (st0 r^2, st1 dist2)
 
 
 def triangle():
@@ -55,7 +61,26 @@ def run_pos(e):
     edi the indices; the loop returns once the count runs out."""
     v = triangle()
     start, radius = capsule()
-    sz = 0.0 if random.random() < 0.5 else f32(random.uniform(0.5, 20))
+    sz = 0.0 if random.random() < 0.5 or SPHERE else f32(random.uniform(0.5, 20))
+    if TIE and sz == 0.0:
+        k = random.randint(-2, 2)
+        prec, Emu.prec = Emu.prec, 64
+        seen = {}
+        test_pos(e, v, start, radius, sz, seen)
+        Emu.prec = prec
+        e.reset()
+        e.shadow.clear()
+        e.labels.clear()
+        d2 = float(seen.get("d2", 0.0))
+        if 0 < d2 < math.inf:
+            radius = f32(d2 ** 0.5)
+            for _ in range(abs(k)):
+                radius = math.nextafter(radius, math.inf if k > 0 else 0.0)
+            radius = f32(radius)
+    return v + [start, [radius, sz]], test_pos(e, v, start, radius, sz, {})
+
+
+def test_pos(e, v, start, radius, sz, seen):
     tw = e.alloc(0x100)
     for i, c in enumerate(start):
         e.wf32(tw + 4 * i, c)
@@ -76,10 +101,12 @@ def run_pos(e):
         e.steps += 1
         if e.steps > 200000:
             raise RuntimeError("runaway at %#x" % pc)
+        if pc == COMPARE:
+            seen["d2"] = e.st[1]
         mn, ops, nxt = e.insn(pc)
         e.pc = pc
         pc = e.step(pc, mn, ops, nxt)
-    return v + [start, [radius, sz]], ["%d" % e.ru(tr + 0x29, 1)]
+    return ["%d" % e.ru(tr + 0x29, 1)]
 
 
 def main():
@@ -89,6 +116,9 @@ def main():
     print("# 64 bits on generated inputs (tools/re/cod4_postest_server_vectors.py);")
     print("# a line is the inputs and the startsolid byte, floats as f32 bits, then")
     print("# after a `|` the byte at 53 bits where that differs")
+    modes = [m for m in ("DISTINCT", "SPHERE", "TIE") if globals()[m]]
+    if modes:
+        print("# %s=1 N=%d" % ("=1 ".join(modes), TRIES))
     seen, extra, parted = set(), 0, 0
     for _ in range(TRIES):
         state = random.getstate()
