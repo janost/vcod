@@ -1001,6 +1001,72 @@ over a brush top) and the rest solid in another brush, with its contents;
 the grown box, the leaf list and both culls move none. The digests are
 retaken. VERIFIED (the pins under each, ours).
 
+### 3.4 The border take
+
+The server's corner, border and border sphere arms on a live trace. VERIFIED
+(the capture), each item:
+
+- `crates/cod4/tests/fixtures/clip/border-take-mp_crash-1.7.txt`
+  (2026-11-29): `cod4_lnxded` on mp_crash (`war`) ran the 400
+  `playerPhysicsTrace` sweeps of the `border_take` probe
+  (`tests/fixtures/gsc/border_take/probe.gsc`), the player's box
+  (-15,-15,0)..(15,15,70) under 0x820011 through `G_TraceCapsule`
+  (0x80b408a, called at 0x80c1ec6). `tools/re/cod4_trace_gdb.py` kept each
+  `trace_t` and, off a hardware watchpoint on its fraction, the store that
+  wrote it last.
+- That store names the arm:
+
+  | Arm | Last store | Sweeps |
+  |---|---|---|
+  | triangle face | 0x811728e | 33 |
+  | triangle edge (0x81150ae from 0x8116f72, 0x8117458, 0x811755e) | 0x811530e, 0x8115415 | 84 |
+  | triangle corner, swept | 0x811770d | 62 |
+  | triangle corner, within reach | 0x8117a84 | 38 |
+  | border, the straight part | 0x811771e | 91 |
+  | border corner, within reach | 0x811796b, 0x8117af2 | 6 |
+  | border sphere's edge (0x81150ae from 0x8116315) | 0x811530e, 0x8115415 | 34 |
+  | border sphere's corner, swept | 0x8116618 | 43 |
+  | border sphere's corner, within reach | 0x81166ac | 2 |
+  | brush (0x811ab08's leaf arm) | 0x811b37c | 7 |
+
+- The sweeps were aimed with a lab build of the port that tagged each
+  arm's fraction write: 204101 drops over mp_crash's 10220 vertices and
+  sideways sweeps at its 2348 borders' wall tops, each coordinate in eighths
+  so the probe's literals are its floats; the 400 sample every arm. 27 of
+  the 62 swept corners are drops of the player's box over a vertex, where a
+  0.001 box met a face (section 6); the rest of the corners and every
+  border row are sideways sweeps. VERIFIED (the runs, the capture; ours).
+  That the box's larger sphere meets a face's plane outside the faces
+  round a convex vertex is INFERRED (the triangle arm's tests).
+- `border_take_ab::the_border_takes_sweeps_trace_as_retails` replays the
+  400 through `ClipMap::trace`: each fraction, normal, `allsolid`,
+  `startsolid`, `walkable`, contents and surface flags retail's to the bit.
+  VERIFIED (the run, ours).
+- With one kernel swapped on a lab build, the rows that part, by the arm
+  retail ended on (VERIFIED, the runs, ours):
+
+  | In the server's place | Parts |
+  |---|---|
+  | the client's corner (0x4f0370, `vertex_client`) | 32 of 62 swept corners, 3 of 38 within reach, 9 edges, 2 border sphere corners |
+  | CoD2's border kernel (`capsule_border`) | 38 of 91 borders, 2 of 6 border corners, 33 of 34 border sphere edges, 32 of 43 border sphere corners swept and 2 of 2 within reach, 25 on the triangle arms |
+  | the client's border (0x4f1ae0, `capsule_border_client`) | 44 of 91 borders, 21 of 34 border sphere edges, 22 of 43 border sphere corners swept and 2 of 2 within reach, 15 on the triangle arms |
+  | the client's border sphere (0x4f19f0, `border_sphere_client`) | 22 of 34 of its edges, 32 of 43 of its corners swept and 2 of 2 within reach, 9 on the triangle arms |
+  | the edge kernel in doubles (`edge_kernel::<f64>`) | 1 edge |
+  | the border sphere's ends and corner in doubles | none |
+
+  The whole client trace (`trace_client`) parts on 184. The one row the
+  doubles part on is an edge met from inside its cylinder, (478, -146, 502)
+  to (478, -226, 502), fraction 0: the normal's y, a residue of 5.5e-8, reads
+  0x336b2494 at 64 bits and on retail, 0x336b2493 in doubles. So this take
+  tells the server's 64-bit edge kernel (section 3.2) apart, the first
+  capture to.
+- The point the builtin returns is `start + (end - start) f` per
+  component, kept and rounded once (`playerPhysicsTrace` 0x80c1ecb..0x80c1ef8,
+  `physicsTrace` 0x80be813..0x80be840). VERIFIED (the instructions). vcod's
+  builtin took glam's `start (1 - f) + end f` in floats, which parted on 124
+  of the 400 points; `x87::lerp_stored` gives all 400. VERIFIED (the capture,
+  ours).
+
 ## 4. Submodels and static models
 
 - A submodel traces through its `cmodel_t` leaf alone
@@ -1095,10 +1161,12 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
 - The server's 64-bit stack (section 3.2): the edge kernel, the border
   sphere's ends and its corner, and the position test over two equal
   corners answer at 64 bits, the rest stays in doubles where 20000 random
-  cases a kernel found no part. No capture tells the two precisions apart:
-  every CoD4 gate (`vcod-cod4` and the server's `cod4` tests, `capture_ab`
-  among them) passed with the edge kernel in doubles or in `F80`.
-  VERIFIED (the vectors, the gates; ours).
+  cases a kernel found no part. The border take (section 3.4) tells the
+  edge kernel's precision apart on one row; no other capture does: every
+  other CoD4 gate (`vcod-cod4` and the server's `cod4` tests, `capture_ab`
+  among them) passed with the edge kernel in doubles or in `F80`, and no
+  capture reads the border sphere's ends or corner in doubles otherwise.
+  VERIFIED (the vectors, the gates, the take; ours).
 - 1.7's sphere position test (section 3.1), the server's and the
   client's, meets the point nearest `2 v0 - p`. `Clip::sweep` reaches the
   position test for a phys body that has not moved while its state is 0
@@ -1106,15 +1174,16 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   the fall take's ragdoll boxes are all cubes. VERIFIED (the port's sweep, the take). No take
   has such a test over a triangle away from its v0, so the
   retail-visible effect is not measured.
-- A take whose sweep ends on the corner, the border or the border sphere
-  (the point kernel's is the bone take, section 3). A 0.001 box
-  dropped straight over a terrain vertex meets a face at its corner
-  (0x4f05c0's edge coordinates read 0 there, so the contact is inside),
-  and 4000 port drops of a turned shard over mp_crash's ridges and peaks
-  met no corner: the sphere has to pass just outside the faces' outline
-  along the sweep. A cube's capsule has no length, so the border arm
-  never runs for a phys or ragdoll sweep (0x4f2118..0x4f2139). VERIFIED
-  (the runs, ours). `mesh4::vectors` pins those kernels to the binary
-  meanwhile (section 3).
+- The client's corner (0x4f0370), border (0x4f1ae0) and border sphere
+  (0x4f19f0) have no take; the server's have the border take (section 3.4).
+  A 0.001 box dropped straight over a terrain vertex meets a face at its
+  corner (0x4f05c0's edge coordinates read 0 there, so the contact is
+  inside), and 4000 port drops of a turned shard over mp_crash's ridges
+  and peaks met no corner: the sphere has to pass just outside the faces'
+  outline along the sweep. A cube's capsule has no length, so the border
+  arm never runs for a phys or ragdoll sweep (0x4f2118..0x4f2139).
+  VERIFIED (the runs, ours). A client take needs a body larger than the
+  ragdolls' and dynents' boxes; `mesh4::vectors` pins the client's three
+  to the binary meanwhile (section 3).
 - The server's pmove and script traces run over this clip map
   (cod4-pmove.md 15).

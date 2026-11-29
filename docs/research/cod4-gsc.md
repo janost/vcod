@@ -226,8 +226,10 @@ called builtin without a handler; `LEFT_OUT` is empty. VERIFIED (the test).
 - Trace masks (loaded immediates): 0x802011 (`damageConeTrace`, 0x80c5d3a)
   and 0x801 (`sightConeTrace`, 0x80c5d28) into the body at 0x80c5c80;
   0x820011 (`physicsTrace` 0x80be7e0, `playerPhysicsTrace` 0x80c1e98, box
-  (-15, -15, 0)..(15, 15, 70) at 0x820e024, 0x820e030). VERIFIED (the
-  instructions).
+  (-15, -15, 0)..(15, 15, 70) at 0x820e024, 0x820e030). Each returns
+  `start + (end - start) fraction` per component, rounded once
+  (0x80be813..0x80be840, 0x80c1ecb..0x80c1ef8). VERIFIED (the
+  instructions; the border take, cod4-collision.md 3.4).
 - `getEye` (0x80c2eea): `r.currentOrigin` + 40 (0x820ded4) in z, any
   entity or stance. VERIFIED (the instructions). `getTagOrigin` /
   `getTagAngles` place the model's bones composed with no anim (3.2, "The
