@@ -19,7 +19,9 @@ use vcod_common::pmove::{self, PmEvent};
 use vcod_common::weapon::WeaponDef;
 // Event ids: docs/research/cod11-events-and-fx.md.
 use vcod_common::net::event_ids::{
-    EV_DEATH, EV_PAIN, EV_PLAYER_TELEPORT_IN, EV_PLAYER_TELEPORT_OUT,
+    EV_BULLET_HIT_CLIENT_LARGE, EV_BULLET_HIT_CLIENT_SMALL, EV_DEATH, EV_PAIN,
+    EV_PLAYER_TELEPORT_IN, EV_PLAYER_TELEPORT_OUT, EV_STANCE_FORCE_CROUCH, EV_STANCE_FORCE_PRONE,
+    EV_STANCE_FORCE_STAND, EV_STEP_VIEW,
 };
 // `ET_PLAYER`, what another client sees a player as
 // (`crates/client/src/entities.rs` carries the table).
@@ -207,6 +209,19 @@ pub type TurretLegs = (
     Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
 );
 
+/// Events a player's body never carries: the -1 terminated list the event
+/// copy skips (1.1d and 1.5b `iSingleClientEvents`, UO's in its own
+/// numbering), which the cgame plays only for the client they belong to
+/// (cod11-events-and-fx.md 2.1).
+const PS_ONLY_EVENTS: [i32; 6] = [
+    EV_STANCE_FORCE_STAND,
+    EV_STANCE_FORCE_CROUCH,
+    EV_STANCE_FORCE_PRONE,
+    EV_STEP_VIEW,
+    EV_BULLET_HIT_CLIENT_SMALL,
+    EV_BULLET_HIT_CLIENT_LARGE,
+];
+
 /// One client's simulated state. `pm_type` selects the movement path, the way
 /// retail's own `playerState_t` does: a client is a spectator before the menu
 /// and a player after, within one connection.
@@ -217,6 +232,13 @@ pub struct ClientSim {
     /// respawn: retail's own respawn frame reads an empty ring at sequence 0
     /// (`docs/research/cod11-combat.md` 9.2).
     pub ring: EventRing,
+    /// The entity's own `eventSequence`, `events` and `eventParms`, which
+    /// [`Self::write_entity`] fills off `ring`. A spawn keeps it: its memset
+    /// is the client's, not the entity's (cod11-events-and-fx.md 2.1).
+    pub body_ring: EventRing,
+    /// How far `ring` was copied onto `body_ring`: the playerstate word at
+    /// +0xa8, which the spawn's memset clears with the ring.
+    body_mark: i32,
     /// The model configstring index `setViewmodel` left on the client,
     /// mirrored from the script host every frame the way the weapons are.
     pub viewmodel_index: i32,
@@ -653,6 +675,8 @@ impl ClientSim {
             ps,
             pm_type: PmType::Spectator,
             ring: EventRing::default(),
+            body_ring: EventRing::default(),
+            body_mark: 0,
             viewmodel_index: 0,
             shellshock: [0; 3],
             assembly: Default::default(),
@@ -949,6 +973,7 @@ impl ClientSim {
             } else {
                 0
             },
+            body_ring: old.body_ring,
             // Mirrored off the script host every frame or end frame.
             viewmodel_index: old.viewmodel_index,
             shellshock: old.shellshock,
@@ -2318,11 +2343,26 @@ impl ClientSim {
     /// 0x40c91), `SetClientOrigin` (0x44210) and `ClientEndFrame` too
     /// (coduo-vehicles.md 13.7, "The weapon-swap frame").
     pub fn write_entity(&mut self) {
+        self.copy_body_events();
         self.hook_es = crate::game::combat::HookEs {
             seat: self.seat.map(|s| (s.kind, s.pos)),
             weapon: self.ps.weapon.into(),
             eflags: Some(self.entity_eflags()),
         };
+    }
+
+    /// The same function's event copy (1.1d 0x2cf1d..0x2cfde): each event
+    /// past the mark not in [`PS_ONLY_EVENTS`] goes onto the body's ring,
+    /// and the mark comes up to `eventSequence`.
+    fn copy_body_events(&mut self) {
+        let seq = self.ring.seq & 0xff;
+        while self.body_mark != seq {
+            let k = (self.body_mark & 3) as usize;
+            if !PS_ONLY_EVENTS.contains(&self.ring.events[k]) {
+                self.body_ring.add(self.ring.events[k], self.ring.parms[k]);
+            }
+            self.body_mark = (self.body_mark + 1) & 0xff;
+        }
     }
 
     /// `G_PlayerVehiclePositionAndBlend`'s seat tag angles: into the
@@ -2693,8 +2733,8 @@ impl ClientSim {
     /// 3 with a delta and a 50 ms duration, so the receiving client carries
     /// the motion between snapshots instead of stepping to each one.
     ///
-    /// The event ring rides here as well as on the playerstate: it is how
-    /// another client hears this one's shots and footsteps.
+    /// The body's own ring rides here: it is how another client hears this
+    /// one's shots and footsteps.
     pub fn to_entity(&self, p: &Cod1Wire, slot: usize, command_time: i32) -> msg::EntityState {
         let mut e = msg::EntityState::null(p);
         e.number = slot as u32;
@@ -2727,7 +2767,7 @@ impl ClientSim {
             set("otherEntityNum", seat.vehicle as i32);
             set("surfType", seat.pos | seat.kind << 3 | seat.motion << 6);
         }
-        self.ring.write(&mut set);
+        self.body_ring.write(&mut set);
         set("groundEntityNum", self.ps.ground_entity_num() as i32);
         // The lean the other client draws, the same -1..1 the playerstate
         // carries. Without it a leaning player stands straight to everyone
@@ -4700,6 +4740,59 @@ mod tests {
         assert_eq!(base, [-4156.0, 118.0, -80.0]);
     }
 
+    /// The body's ring is its own: the copy skips the six events the cgame
+    /// plays only for their own client, and its count runs on across a
+    /// spawn while the playerstate's starts over (cod11-events-and-fx.md
+    /// 2.1).
+    #[test]
+    fn a_body_never_carries_the_playerstate_only_events() {
+        use vcod_common::net::event_ids::*;
+        let p = &PROTOCOL_V1;
+        let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
+        sim.become_player([0.0; 3], 0.0, [0; 3]);
+        sim.write_entity();
+        let ring = |sim: &ClientSim| {
+            let e = sim.to_entity(p, 3, 0);
+            let f = |name: &str| e.field_i32(p, name);
+            let slots: Vec<(i32, i32)> = (0..4)
+                .map(|i| (f(&format!("events[{i}]")), f(&format!("eventParms[{i}]"))))
+                .collect();
+            (f("eventSequence"), slots)
+        };
+        let (seq, _) = ring(&sim);
+        for (event, parm) in [
+            (EV_STEP_VIEW, 136),
+            (EV_FOOTSTEP_RUN_BASE, 0),
+            (EV_STANCE_FORCE_CROUCH, 0),
+            (EV_BULLET_HIT_CLIENT_SMALL, 3),
+            (EV_STANCE_FORCE_STAND, 0),
+            (EV_STANCE_FORCE_PRONE, 0),
+            (EV_BULLET_HIT_CLIENT_LARGE, 5),
+            (EV_FIRE_WEAPON, 0),
+        ] {
+            sim.ring.add(event, parm);
+            // `ClientThink_real` copies after each cmd, so no slot is lost.
+            sim.write_entity();
+        }
+        sim.write_entity();
+        let (after, slots) = ring(&sim);
+        assert_eq!(after, seq + 2, "only the footstep and the shot");
+        let slot = |k: i32| slots[(k & 3) as usize];
+        assert_eq!(slot(seq), (EV_FOOTSTEP_RUN_BASE, 0));
+        assert_eq!(slot(seq + 1), (EV_FIRE_WEAPON, 0));
+        assert_eq!(
+            sim.to_wire(p, 3, 0).field_i32(p, "eventSequence"),
+            sim.ring.seq
+        );
+
+        sim.become_player([0.0; 3], 0.0, [0; 3]);
+        sim.ring.add(EV_FOOTSTEP_WALK_BASE, 0);
+        sim.write_entity();
+        let (respawned, slots) = ring(&sim);
+        assert_eq!(respawned, after + 1, "the body's count runs on");
+        assert_eq!(slots[(after & 3) as usize], (EV_FOOTSTEP_WALK_BASE, 0));
+    }
+
     /// A refused prone press reaches the wire as `pm_flags` 0x8000, which
     /// the client's "Prone Blocked" notice reads.
     #[test]
@@ -5064,6 +5157,8 @@ mod tests {
             ps,
             pm_type: PmType::Intermission,
             ring,
+            body_ring: EventRing { seq: 53, ..ring },
+            body_mark: 54,
             viewmodel_index: 11,
             shellshock: [1, 2, 3],
             assembly: assembly.clone(),
@@ -5225,6 +5320,8 @@ mod tests {
                 ps,
                 pm_type,
                 ring,
+                body_ring,
+                body_mark,
                 viewmodel_index,
                 shellshock,
                 assembly,
@@ -5341,6 +5438,7 @@ mod tests {
                 ($($f:ident),* $(,)?) => { $(check!(false, $f);)* };
             }
             kept!(
+                body_ring,
                 viewmodel_index,
                 shellshock,
                 assembly,
@@ -5378,6 +5476,7 @@ mod tests {
             check!(true, pose, |p: &crate::game::combat::BodyPose| p.legs);
             cleared!(
                 ring,
+                body_mark,
                 delta_angles,
                 view_angles,
                 was_airborne,
