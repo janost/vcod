@@ -1236,7 +1236,8 @@ that move, alias and snapped origin (`compare_impacts`).
   early on ours (125 at +900 against retail's 131 at +950); not run down.
   `mp_kharkov-jeep-runover-stand-uo.txt` and
   `mp_kharkov-jeep-runover-bail-uo.txt` are now runs 6, compared with no
-  drift, and both `FIRST_DROP_GAPS` entries are gone. Still open:
+  drift, and both `FIRST_DROP_GAPS` entries are gone (the standing row has
+  since moved to a 2026-11-29 take that logs `mv=`, 11.6.1). Still open:
 
   - prone: the fall matches, and a prone body landing on the grade slides
     0.1 to 0.3 units off retail's (two runs), so the 2026-10-17 capture,
@@ -1434,6 +1435,28 @@ the first throttle cmd moves one cmd on inside the same frame (14066 for 14050,
 16266 for 16250) (VERIFIED, the gate). No other gate replays a driver's keys
 off the step table: `vehicle_die_ab` replays only `in=`, `vehicle_ram_ab`'s
 captures log no `CMDS`.
+
+**The logged move.** Since 2026-11-28 the probe client logs each cmd's forward
+and right move on its `CMDS` lines (`mv=`, docs/dev/retail.md), and
+`vehicle_runover_ab` replays a driver's move as logged when a capture has it.
+Two takes of 2026-11-29 on the recipes above (no gdb), a standing run that
+replaced `mp_kharkov-jeep-runover-stand-uo.txt` and a prone-team run added as
+`mp_kharkov-jeep-runover-prone-team-mv-uo.txt`, match retail's lines to the
+hundredth through `mv=`, first drop, damage and ram sounds (VERIFIED, the
+gate).
+
+- On both takes the logged forward is the script clock's on every cmd the
+  server ran (VERIFIED, `a_logged_throttle_agrees_with_the_script_clock`):
+  127 from 13466 to 19434 on the standing run, script times 4160 to 10134 ms,
+  and from 16468 to 22450 on the prone-team run, 4164 to 10142 ms. Each edge
+  is the first cmd at or past its step's boundary; the cmd before each sits
+  at 4144, 10134, 4146 and 10142 ms, and the standing run's release lands on
+  10150 itself, the boundary (VERIFIED, the captures). Right stays 0.
+- Neither take's drive step opens on a repeated stamp, so
+  `mp_kharkov-jeep-runover-prone-team-repeat-uo.txt` stays the only row for
+  that case. Both runs' first throttle cmd lands in frame F (13500, 16500)
+  and `PROBE a`'s first nonzero speed reads F + 50, as on the six older
+  captures (VERIFIED, `ct=` and `PROBE a` lines).
 
 ### 11.7 A rider killed in his seat
 
