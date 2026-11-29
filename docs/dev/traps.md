@@ -170,6 +170,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
   in mp_cassino's slot at (945, -775, 64) every new goal's plan started
   past the wall again (bot-navigation.md 3.13.1).
+- A point goal that moves within `RETARGET` keeps its destination node,
+  which can stand across a wall from the goal's own node. Where the path
+  ends there and the body's capsule does not sweep to that node, the
+  follower plans on to it (`Follower::walled_off`). Walked at, documents
+  dropped behind mp_rocket's stair wall held an attacker against it for
+  22 s (bot-navigation.md 3.13.13).
 - A guard keeps its post while the teammates dealt before it stand the
   spread it was dealt at off (`posts::Held::spread`), not the rule's
   first spread. Tested against the first, a post dealt at a looser one

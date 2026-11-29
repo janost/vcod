@@ -3288,7 +3288,7 @@ knobs above):
   does, 49), and mp_carentan seed 87's
   (1142, 1546, -8); mp_brecourt seed 154 (21), mp_chateau seed 72 (38)
   and mp_pavlov seed 71 (44, 45 on master) stall on master too. Not
-  traced.
+  traced. None stalls on master 1fe7b3b7c (3.13.13).
 
 `uo_tdm_games_that_stalled_or_never_sprinted` seed 1, vehicles off, on
 fix/cod1-fire-anim-draw-order-1128 (master 19641e85c with 1.5 and UO's
@@ -3850,6 +3850,137 @@ seeds 0 to 191, each with its `REDRAW=1` control. VERIFIED (the runs):
   the controls' spread. Kills rise 191 and 155 from master with 3.13.7
   and 3.13.9, as with vehicles off (3.13.11); the hull rule moves them by
   -13 and +82. Kept for the gate's seed 17.
+
+### 3.13.13 A point past a wall from a kept destination, 2026-11-29
+
+3.13's last list of untraced seeds, run again on master 1fe7b3b7c with
+the knobs of 3.13.6 (`bot_match GAMETYPE=re BOTS=10 TICKS=6000
+STALLS=1`, 1.1). VERIFIED (the runs):
+
+| Seed | 3.13's count | master | master, `REDRAW=1` | at UO |
+|---|---|---|---|---|
+| mp_rocket 124 | 110 | 0 | 0 | 0 |
+| mp_rocket 114 | 35 | 0 | 0 | 0 |
+| mp_carentan 87, (1142, 1546, -8) | 23 | 0 | | 0 |
+| mp_brecourt 154 | 21 | 0 | | 0 |
+| mp_chateau 72 | 38 | 0 | | 52, the stair of 3.13.5 |
+| mp_pavlov 71 | 44 | 0 | | 21, at (-9486, 10167, 151) |
+
+- VERIFIED (the runs): none of them stalls on master; 3.13.3 to 3.13.12
+  moved every one. The last column is the same seeds with `UO=1`
+  (`COD_DIR` the stock UO tree).
+- VERIFIED (the runs, 3.13.11's knobs): mp_cassino seed 312 reads `gated`
+  0 on master and on its control; seed 215 reads 3 on master, as in
+  3.13.11's "heal, cover" row, and 0 on the control.
+
+The six maps over seeds 0 to 383 on master, 2304 matches a row:
+`stalled` 1693 in 32 matches (mp_rocket 749 in 10, mp_pavlov 597 in 9,
+mp_dawnville 182 in 2, mp_chateau 130 in 8, mp_carentan 35 in 3,
+mp_brecourt 0), the control 1737 in 28. Of master's 55 stalled windows
+21 begin with the follower holding no path (`wp None` in the `STALLS`
+line). VERIFIED (the runs).
+
+Traced with a temporary per-tick print of the bot's goal, waypoint,
+follower (destination, path, `arrived`) and cmd, and of the graph's
+nodes round the goal. VERIFIED (the print):
+
+- mp_rocket seed 126 (184), bot 2, an attacker: its goal follows the
+  documents' carrier up the stair west of (9107, 5960) and, once the
+  carrier is down, turns to the documents lying at (9024.1, 5952.6,
+  351.2) (`ReObjView::pickup`). Their own node (`NavGraph::goal_node`) is
+  node 4598 at (9024.5, 5954.4, 350.1). The follower keeps the
+  destination it held for the carrier, node 1009 at (9116.0, 5999.9,
+  320.1), 106 off the documents and 30 under them: inside `RETARGET`
+  (128) and a jump's height, so the goal has not moved. The path ends at
+  node 1009 on tick 1980; from there the follower hands out the point
+  itself, and the body presses west against the stair's wall at x
+  9107.1 and slides along it, y 5844 to 6053, through tick 2420. Node
+  1009 reaches node 4598 by the stair's top and a floor at 379, nodes
+  1367, 2688 and 3576.
+- mp_rocket seed 334 (362), bot 8: the same, the documents at (9691.2,
+  5869.5, 161.1), their node 3118 at (9697.3, 5861.1, 160.1), the kept
+  destination node 1321 by (9703, 5808); the body holds at x 9703.1
+  from tick 3140.
+- mp_pavlov seed 188 (465), bot 2: the documents at (-9364.4, 9946.5,
+  9.7), node 8627, the kept destination node 997; the body runs along a
+  wall at y 10007.1 from tick 5040.
+
+The fix (`Follower::walled_off`): where the path ends at a destination
+that is not the point goal's own node, the destination reaches that
+node, and the body's standing capsule swept a step over the feet
+(`nav::probe::straight_sweep`, 3.13.1) does not reach it, the follower
+plans on to the goal's node instead of walking at the point; the same
+on each tick it stands arrived at the point
+(`nav::follower::tests::a_point_past_a_wall_from_its_destination_is_planned_to`,
+which fails without either half). With it on from tick 1975 alone, seed
+126's bot plans to node 4598 on tick 1979, climbs the stair to node
+3576 and is in a fight by tick 1995; seed 334's (from tick 3130)
+plans round by nodes 966, 1671 and 2687 to node 3118, and seed 188's
+(from tick 5030) round by the ramp at (-9504, 10142). Each match stalls
+0. VERIFIED (the print, the runs).
+
+Measured over seeds 0 to 383, the six maps at 1.1, each with its
+`REDRAW=1` control (3.13.11); the attackers are allies but on
+mp_dawnville. The last row is one standard error of a row's total.
+VERIFIED (the runs):
+
+| Build | stalled | captures | pickups | carrier deaths | att W | def W | kills |
+|---|---|---|---|---|---|---|---|
+| master | 1693 | 4873 | 16806 | 7599 | 6018 | 4604 | 82053 |
+| master, redrawn | 1737 | 4900 | 16944 | 7679 | 6032 | 4546 | 81733 |
+| fix | 573 | 5011 | 16823 | 7513 | 6058 | 4533 | 81918 |
+| fix, redrawn | 1351 | 4966 | 17022 | 7741 | 6075 | 4550 | 81710 |
+| one standard error | 228 to 983 | 83 to 85 | 128 to 131 | 95 to 98 | 69 to 70 | 78 to 79 | 380 to 385 |
+
+- VERIFIED (the runs): stalled bot-ticks fall from 1693 to 573 (mp_rocket
+  749 to 90, mp_pavlov 597 to 244, mp_dawnville 182 to 118, mp_chateau
+  130 to 98, mp_carentan 35 to 23) and on the control from 1737 to 1351,
+  whose largest match, mp_pavlov seed 100 (943 on master, 772 with the
+  fix, two bots from (-9015 to -9046, 10007 to 10138, 160)), the fix does
+  not reach. Stalled windows that begin with no path: 21 of 55 on
+  master, 3 of 28 with the fix.
+- VERIFIED (the runs): captures rise 138 and 66, the attackers' rounds
+  40 and 43; kills move -135 and -23, pickups +17 and +78. No column
+  loses past one standard error.
+- UO, `UO=1` on the same six maps, seeds 0 to 95 (576 matches a row):
+  master 2507 and 2541 stalled, the fix 2204 and 2334; captures 1578 and
+  1576 against 1549 and 1615, kills 19107 and 19042 against 19140 and
+  19103 (one standard error of a row's stalled 344 to 445, captures 43 to
+  47, kills 165 to 171). VERIFIED (the runs).
+- UO mp_cassino `tdm` with vehicles off over 3.13.11's 384 matches:
+  master `gated` 3 in one match (seed 215), kills 26931, `blocked`
+  175063 (3.13.11's "heal, cover" row to the count); the fix 14 in two
+  (seed 215's 3, seed 315's 11), 26976 and 176083; the controls 0 and 0,
+  kills 27020 and 26951 (one standard error 139 to 145). VERIFIED (the
+  runs). Kept.
+
+At UO the six maps stall far more than at 1.1, and two spots hold most
+of it. VERIFIED (the runs above): of the 96 mp_chateau matches a row,
+30 hold a window on 3.13.5's stair (x 990 to 1135, y 850 to 1090) on
+master, 43 on its control, 33 and 39 with the fix; of the 96 mp_pavlov
+matches, 22, 22, 19 and 16 hold one on a slope at (-8690 to -8850, 10080
+to 10190, under 0). At 1.1 the stair holds 7 of master's 8 stalled
+mp_chateau matches over 384 seeds.
+
+mp_pavlov's slope, UO seed 1, bot 4, an attacker bound for (-9493,
+10060, 188), traced with the print above. VERIFIED (the print):
+
+- Its plan climbs the slope by nodes 7119 (-8806.5, 10143.9, -82.1),
+  7761 (-8773.2, 10144.0, -62.4) and 8395 (-8740.0, 10144.0, -42.7),
+  plain edges, and leaves the row at y 10144 for the one at y 10112 by
+  jump edges: 8395 to 10284 (-8771.7, 10116.2, -16.2), aimed, and 8395,
+  9010 (-8706.8, 10144.0, -23.0) and 9610 to 10847 (-8743.7, 10111.8,
+  -20.3).
+- On 9010 to 10847 (ticks 3195 to 3201) the body walks south-west on the
+  ground into a dip, from z -25.7 to -35.4, loses the ground there and
+  slides north-west down the slope; its jumps come from the slope's foot
+  at z -44 to -62, crest at -5 to -7 short of the row and fall back.
+  Its follower gives up 8395 to 10284, 8395 to 10847, 9010 to 10847 and
+  9610 to 10847 in turn and plans the slope again from its foot through
+  tick 3400.
+- Not fixed: which of UO's moves the walk that proved those edges made
+  and the bot does not, and why the walk did not slide, is not traced.
+  mp_chateau's stair at UO is not traced past 3.13.5.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
