@@ -3267,7 +3267,7 @@ knobs above):
   INFERRED: the box is wedged between two faces too steep to stand on,
   where every move clips to nothing. Whether retail's pmove wedges a body
   there is not checked. Not fixed. The fix's control moves the match off
-  it (0).
+  it (0). Checked against retail and fixed in 3.13.3.
 - mp_chateau seed 39, 28 on every build: bot 5, bound for its post at
   (643.5, 1024.1, 168.1), climbs a stair on a plan through node 4681
   (1056.0, 967.7, 172.1), 5712 (1027.7, 991.5, 274.1) and 6373 (996.8,
@@ -3453,6 +3453,57 @@ spot.
 VERIFIED (the gate's game, run alone). Left open: bot 5's hold (a friend
 in the line, no sidestep, a cover spot) and the hunt's cut-off against a
 route longer than its budget.
+
+### 3.13.3 mp_rocket's crease, 2026-11-29
+
+3.13's seed 13 hold at (9499.24, 1955.04, 280.29), ticks 5252 to 5639 of
+4.2.6's control. On master b668b4159 neither seed 13 nor its control
+stalls, and no stalled window of 3.13.6's 1 728 matches starts within 100
+of the spot. VERIFIED (the runs).
+
+Retail, `client-probes/probe_rocketwedge` on `cod_lnxded` 1.1d with a
+`--probe-fall` client, 2026-11-29, and the same probe and client against
+vcod-server. VERIFIED (the `PROBE f` lines and the client's `FALL`
+lines):
+
+- Respawned at rest in the crease and left alone, retail holds at
+  (9499.24, 1955.04, 280.29) for 2 s, `groundEntityNum` 1023, velocity 0;
+  ours the same. Respawned 17 above, both come to rest in the air at
+  (9499.24, 1955.15, 280.31). On the node 13.5 north, (9499.3, 1968.6,
+  284.1), retail stands at (9499.27, 1965.12, 281.66), ours at (9499.25,
+  1965.00, 281.64).
+- Forward held from rest in the crease (`--probe-fall-walk`): retail
+  holds 2 s at yaws 0, 45, 90, 140, 180, 225, 270 and 315, and at 135 in
+  two runs of three; in the third it lands after 0.8 s and runs out, and
+  at 130 after 1.85 s. Ours holds at 0, 90, 135, 180, 225, 270 and 315
+  and runs out at 45. The client's cmds come 16 to 82 ms apart (the
+  `FALL` lines' `commandTime`), so each run splits its own way.
+- The crease is retail's: a body at rest there stays, and only some cmd
+  splits let it go. `Bot::wedged`'s kill (section 3, "mp_hurtgen's
+  crease") is off on a one-life level, so an `re` carrier held there had
+  no way out.
+
+Ours, a body held there by 20 idle 50 ms ticks from rest, then 40 ticks
+forward at each of 72 yaws 5 apart. VERIFIED (a temporary test, and
+`nav::walk::tests::a_body_held_in_mp_rockets_crease_runs_free_on_split_cmds`):
+
+- In 50 ms cmds, a bot's, no yaw frees it; forward with jump frees one,
+  with crouch, prone or a strafe none.
+- A 60 Hz client's 16/17 ms splits free none, a 10/20/20 split 10 of 72,
+  `nav::tick_times`' climber split (three to six cmds a tick) 25 of 72,
+  each within 4 ticks.
+
+The fix (`Bot::held`): a bot at rest (under 1 unit/s) off the ground and
+off the rungs, unlinked, for 4 ticks sends its tick as a climber's split
+cmds. Placed in the crease, at yaw 90 a bot holds 90 ticks without it;
+with it, it runs out by tick 26 at yaws 0, 90, 180 and 270 (`tests/bots.rs`
+`a_bot_held_in_mp_rockets_crease_runs_out`). VERIFIED (the gate, with and
+without the split). A first version counted 4 ticks within a unit of one
+spot instead (`wedge_ticks`), which a slow slide on mp_rhinevalley's
+slope at (1690, -2252, 1940) passed: split, the bot ran down the slope off
+its way and never took the panzerschreck
+(`bots::a_bas_bot_taps_mp_rhinevalleys_corridor_launcher`). VERIFIED (the
+gate, both versions).
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

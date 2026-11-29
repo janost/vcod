@@ -533,6 +533,47 @@ fn a_bot_held_in_mp_hurtgens_crease_kills_itself() {
     );
 }
 
+/// mp_rocket's crease at (9499.24, 1955.04, 280.29), where a `re`
+/// carrier held 387 ticks: a body at rest there stays in the air, on
+/// retail as on ours, and no key frees it in 50 ms cmds
+/// (bot-navigation.md 3.13.3). A bot held there sends its ticks split and
+/// runs out before [`Bot::wedged`]'s kill.
+#[test]
+#[ignore = "builds mp_rocket's graph and runs a bot for 10 s of game time; run with --ignored"]
+fn a_bot_held_in_mp_rockets_crease_runs_out() {
+    let Some(fs) = vcod_common::testing::game_fs_11() else {
+        eprintln!("COD_DIR unset or has no main/: skipping");
+        return;
+    };
+    let mut cfg = cfg(1, false, "dm");
+    cfg.map = "mp_rocket".into();
+    let (mut sv, mut now) = common::Boot::on(cfg).start(fs);
+    let slot = (0..400)
+        .find_map(|_| {
+            run(&mut sv, &mut now, 1);
+            sv.bot_slots()
+                .into_iter()
+                .find(|s| sv.bot_body(*s).is_some_and(|b| b.playing))
+        })
+        .expect("the bot plays");
+    let crease = [9499.24, 1955.04, 280.29];
+    for yaw in [0.0, 90.0, 180.0, 270.0] {
+        sv.place_client(slot, crease, yaw);
+        let out = (0..90).find(|_| {
+            run(&mut sv, &mut now, 1);
+            sv.bot_body(slot).is_some_and(|b| {
+                !b.dead && glam::Vec3::from(b.origin).distance(glam::Vec3::from(crease)) > 16.0
+            })
+        });
+        eprintln!("yaw {yaw}: out at tick {out:?}");
+        assert!(
+            out.is_some(),
+            "yaw {yaw}: still held at {:?}",
+            sv.bot_body(slot).map(|b| b.origin)
+        );
+    }
+}
+
 /// mp_ship's boat at (5250, -500, 27): a dish off the graph, walled off
 /// from the deck at 56 beside it, whose way out is a drop over its rim to
 /// the floor at -64. Master cb5f98d0's seed 297 held a bot in it for 143
