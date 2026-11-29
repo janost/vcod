@@ -482,7 +482,10 @@ fn traced(host: &GameHost, a: &[Value], mins: Vec3, maxs: Vec3) -> Result<Value,
     const USAGE: &str = "takes a start and an end";
     let (s, e) = (vector(a.first(), USAGE)?, vector(a.get(1), USAGE)?);
     let f = world_trace(host, s, e, mins, maxs, MASK_PHYSICS).unwrap_or(1.0);
-    Ok(Value::Vector(s.lerp(e, f).to_array()))
+    // `start + (end - start) f`, rounded once (0x80be813.., 0x80c1ecb..).
+    Ok(Value::Vector(
+        vcod_common::x87::lerp_stored(s, e, f).to_array(),
+    ))
 }
 
 /// `physicsTrace(start, end)`: a point trace under 0x820011, the point it

@@ -184,11 +184,12 @@ section 6 says.
   `TraceFloats::Cod4Client` takes it; `ClipMap::trace_client` is the
   client's trace, which the physics worlds' sweep and the ragdolls use
   (cod4-gsc.md 3.6.9).
-- Two other differences, INFERRED: `CM_TestBoxInBrush` culls on strict
-  bounds where CoD2's accepts a touch (unported for the server; matters
-  only for a box exactly touching a brush), and the AABB position walk
-  stops at the first child that starts solid (ported in the indexed arm,
-  section 3).
+- Two other differences: `CM_TestBoxInBrush` culls on strict bounds
+  where CoD2's accepts a touch, on the server (0x811a9b2..0x811aa25) as on
+  the client (below), VERIFIED (the instructions, section 3.3), and the
+  AABB position walk stops at the first child that starts solid
+  (0x8115e4d), VERIFIED (the instructions, section 3.3; ported in the
+  indexed arm, section 3).
 - The client's `CM_TestBoxInBrush` (0x4f3140) culls on strict bounds: a
   brush whose maxs is at or under the box's lower bound, or whose mins is
   at or over its upper bound, is passed (0x4f3140..0x4f31b5). Per side it
@@ -814,6 +815,10 @@ flag trace work +0x84, 0x811698e; vertices, indices and walkable bits
 | capsule triangle arm (0x8116cd1..) | 15 | all walls (`v0`, `v1` one over the other), through the edge kernel |
 | the same aimed past a corner | 18 | the same |
 | position test's capsule arm, three distinct corners (section 3.1) | 0 | |
+| position test's sphere arm 0x81156c1, a quarter with two equal corners | 0 | |
+| the same, three distinct corners, a fifth thin | 0 | |
+| the sphere arm, the radius within 2 ulps of the distance it measures | 4 | all over triangles with two equal corners |
+| the same, three distinct corners | 0 | |
 
 The kernels port so:
 
@@ -834,6 +839,19 @@ The kernels port so:
   doubles: no case parts there but through the edge kernel or the border
   sphere. Of the triangle runs' contacts 1188 and 2259 ended on the
   corner kernel (0x8117354..), none apart. VERIFIED (the runs, ours).
+- The position test's sphere arm (`pos4::sphere_in_tri_server`) runs in
+  `F80` over a triangle with two equal corners, as its capsule arm does,
+  and in doubles over any other. `tools/re/cod4_postest_server_vectors.py`
+  with `SPHERE=1` (and `DISTINCT=1`) ran it on 20000 random cases each,
+  then with `TIE=1` at a radius within 2 ulps of the distance the 64-bit
+  run measures (the table's rows). With the port in `F80` over slivers
+  the 4 that part at the reach answer as the server
+  (`crates/cod4/tests/fixtures/clip/postest-1.7-server-sphere.txt`,
+  `pos4::tests::the_servers_sphere_arm_answers_as_cod4_lnxded_at_the_reach`).
+  Inside a triangle whose `det` is 0 the region search's `1 / det`
+  (0x8115837) makes both weights `0 * inf`, NaN, and the compare passes
+  the triangle; the port returns no distance there, the one division
+  `F80` would meet by zero. VERIFIED (the instructions, the runs, ours).
 
 With these the port answers every random case as the 64-bit run (the
 border arm's 18972 whose capsule has a length, the walk running the arm
@@ -866,6 +884,188 @@ bounds alone 209, 626 and 826; under `release` 194, 576 and 790 against
 point sweep's kept x add nothing past the runs' spread. The edge kernel
 in `F80` for every call took 1030, 2291 and 2124 ms (`release`).
 VERIFIED (the runs, ours).
+
+### 3.3 The server's position walk
+
+`CM_Trace`'s still arm on model 0 (`cod4_lnxded` 0x811d759..0x811d95f),
+the walks it calls and what each stores. VERIFIED (the instructions), each
+item:
+
+- A trace that comes in all solid is left as it is (0x811d761).
+- The grown box is `(start - half) - 1` and `(start + half) + 1` per axis,
+  `start -+ half` kept and each bound stored once (0x811d76b..0x811d7e1,
+  start and half box at trace work +0 and +0x5c). vcod stored `start -
+  half` first.
+- `CM_BoxLeafnums_r` (0x8118dee) lists the leaves from node 0 into 0x400
+  `u16` slots (0x811d7e7..0x811d82c). Its `BoxOnPlaneSide` is inlined and
+  takes every plane, axial ones too, through its sign bits (plane +0x11,
+  the jump table at 0x8222fc4; a byte over 7 would take the bounds on the
+  type's axis, 0x8118ff2): both corners' dots `(n.x c.x + n.y c.y) + n.z
+  c.z` are kept, the box is in front when the far one is over `dist` and
+  behind when `dist` is over the near one (0x8118e59..0x8118e73). vcod's
+  port of CoD2's (0x080aa17e) took a far corner at `dist` as in front and
+  rounded each dot to a float. On an axial plane the two agree but for a
+  box of no width. A leaf whose cluster is not -1 is kept as the list's
+  last (0x8118eb7), which the position test does not read.
+- Per listed leaf until the trace is all solid (0x811d84c, 0x811d86c):
+  when the leaf's brush contents meet the mask and its bounds overlap the
+  swept box (trace work +0x68..+0x7c) strictly, the brush walk 0x811a8ee
+  (0x811d89f..0x811d91f); then, unless that left it all solid, when its
+  terrain contents meet the mask, the AABB roots 0x81161d2
+  (0x811d93a..0x811d95a). A submodel's leaf takes the same arms
+  (0x811d5cb..0x811d69e).
+- The brush walk 0x811a8ee is `CM_TestInLeafBrushNode_r` with
+  `CM_TestBoxInBrush` inlined. A node whose contents miss the mask is
+  passed; a negative count walks the next node first, a positive one is a
+  leaf of that many brushes; a split takes child 0 alone when the box's low
+  bound on its axis is over `dist`, else child 0 when the high bound is at
+  or over `dist`, then child 1 (0x811a8fd..0x811a982). A brush whose
+  contents meet the mask is passed when its maxs is at or under the box's
+  low bound or its mins at or over its high one (0x811a9b2..0x811aa25).
+  Per side the dot `(n.x s.x + n.y s.y) + n.z s.z`, `(dist + r) +
+  stored(|n.z sphere_z|)` and their difference are kept, and the box is out
+  when that is over 0 (0x811aa3f..0x811aac6). A brush with no side out sets
+  `startsolid`, `allsolid`, fraction 0, the brush's contents and surface
+  flags 0 (0x811aad8..0x811aaec), and the walk stops there.
+- The roots 0x81161d2: per root of the leaf (first at +0, count at +2;
+  0x20-byte trees at 0x889dec0) whose material's contents (0x48-byte
+  records at 0x889de5c, contents +0x44) meet the mask, the walk 0x811546a;
+  once the trace is all solid the material's surface flags, contents and
+  record go into it (0x8116250..0x811625e).
+- The walk 0x811546a culls the node (below), then walks its children in
+  order until one sets `startsolid` (0x8115e06..0x8115e53), or, at a leaf,
+  stamps its partition and tests its triangles in order by section 3.1's
+  test until one does (0x8115650..0x81156bc, 0x81158dd..0x81158fa).
+- The partition stamp is the trace count's low word sign-extended against
+  the slot's dword (0x8115663..0x811567f); the trace walk compares the
+  whole count (0x8116956). So a position test passes over a partition a
+  position test stamped a multiple of 65536 traces before, or a sweep
+  stamped at the count the low word extends to. vcod keeps one full count;
+  the effect rides on retail's own count of traces and is not ported.
+
+The cull both AABB walks inline (`CM_CullBox`: the position walk's
+0x811546a..0x8115644, the trace walk's 0x811673a..0x8116937). VERIFIED
+(the instructions), each item:
+
+- `d = mid - origin` and `e = half + half_box` are kept, each `|d|`
+  stored, and an axis culls when that is over the kept `e + |half_sweep|`
+  (0x81154dd..0x8115580, 0x81167ad..0x8116869).
+- Unless trace work +0x85 is set, the cross axes: each of `hd.y d.z - hd.z
+  d.y`, `hd.z d.x - d.z hd.x` and `hd.x d.y - d.x hd.y` is stored as its
+  magnitude and culls when over the kept `e.y ha.z + ha.y e.z`, `e.z ha.x +
+  ha.z e.x` and `e.x ha.y + e.y ha.x` (`hd` the half sweep, `ha` its
+  magnitude). The trace walk takes `d.z` stored (0x8116832) and the third
+  sum's `e.y` stored (0x81167d3); the position walk keeps `d.z` and takes
+  `e.y` stored in the first and third sums (0x81154ff, 0x81155b3,
+  0x811562d).
+- vcod's CoD2 cull rounded `d` and `e` to floats first.
+- A position test sweeps on the server: its sweep (trace work +0x24) is
+  `end + off` kept less the stored `start + off` (section 2), a residue
+  under an ulp of the start where `start + off` is no float, so the cross
+  axes test it too.
+
+`Cx::position_test` takes the grown box (in `F80`, once a test),
+`trace::box_on_plane_side` the leaf list under `TraceFloats::Cod4Server`,
+`Cx::test_brush` the strict bounds and the cleared flags for both 1.7
+models, and `Cx::cull_box_server` the two walks' culls, in doubles.
+
+`tools/re/cod4_postest_walk_vectors.py` runs `CM_Trace` (0x811ce5c) with
+the start at the end on model 0, in `x87emu` at 64 bits and again at 53,
+on generated clip maps round the box: one to seven BSP nodes on planes
+through or near the grown box's corners (axial, in eighths, or unit
+floats), leaves of up to three brushes in a leaf or split brush tree with
+straddlers, bounds on or a few ulps off the swept box's and sides near the
+sphere's reach, and up to two AABB roots of one to three triangles, a
+share of them on the grown box's bound where rounding `start -+ half`
+first moves it. Of 6000 cases it keeps 115 (192 compare outcomes, ties
+among them); none parts at 53 bits
+(`crates/cod4/tests/fixtures/clip/postest-walk-1.7-server.txt`).
+`clipmap::walk_vectors` reads each back through `ClipMap::trace_as` to the
+bit. CoD2's walk parts on 24 of the 115; alone, the old grown box parts on
+6, the old leaf list on 3 and the old brush bounds on 15. VERIFIED (the
+vectors, the runs, ours).
+
+`tools/re/cod4_cull_server_vectors.py` runs each walk's cull on 10000
+nodes on or near its bounds (an axis, or a cross axis), the position
+walk's under a residue sweep: none parts at 53 bits, and vcod's CoD2 cull
+parts on 65 of the trace walk's and 170 of the position walk's
+(`crates/cod4/tests/fixtures/clip/cull-1.7-server.txt`,
+`walk_vectors::the_servers_cull_answers_as_cod4_lnxded`). VERIFIED (the
+vectors, the runs, ours).
+
+`mesh_pins` moves, each change measured alone (its 650000 traces compared
+row by row): the strict brush bounds move 100, 105 and 273 position tests
+on mp_crash, mp_backlot and mp_carentan, 94, 91 and 227 of them from solid
+to clear (a box exactly on a brush's bound, as a 4-unit cube at a whole z
+over a brush top) and the rest solid in another brush, with its contents;
+the grown box, the leaf list and both culls move none. The digests are
+retaken. VERIFIED (the pins under each, ours).
+
+### 3.4 The border take
+
+The server's corner, border and border sphere arms on a live trace. VERIFIED
+(the capture), each item:
+
+- `crates/cod4/tests/fixtures/clip/border-take-mp_crash-1.7.txt`
+  (2026-11-29): `cod4_lnxded` on mp_crash (`war`) ran the 400
+  `playerPhysicsTrace` sweeps of the `border_take` probe
+  (`tests/fixtures/gsc/border_take/probe.gsc`), the player's box
+  (-15,-15,0)..(15,15,70) under 0x820011 through `G_TraceCapsule`
+  (0x80b408a, called at 0x80c1ec6). `tools/re/cod4_trace_gdb.py` kept each
+  `trace_t` and, off a hardware watchpoint on its fraction, the store that
+  wrote it last.
+- That store names the arm:
+
+  | Arm | Last store | Sweeps |
+  |---|---|---|
+  | triangle face | 0x811728e | 33 |
+  | triangle edge (0x81150ae from 0x8116f72, 0x8117458, 0x811755e) | 0x811530e, 0x8115415 | 84 |
+  | triangle corner, swept | 0x811770d | 62 |
+  | triangle corner, within reach | 0x8117a84 | 38 |
+  | border, the straight part | 0x811771e | 91 |
+  | border corner, within reach | 0x811796b, 0x8117af2 | 6 |
+  | border sphere's edge (0x81150ae from 0x8116315) | 0x811530e, 0x8115415 | 34 |
+  | border sphere's corner, swept | 0x8116618 | 43 |
+  | border sphere's corner, within reach | 0x81166ac | 2 |
+  | brush (0x811ab08's leaf arm) | 0x811b37c | 7 |
+
+- The sweeps were aimed with a lab build of the port that tagged each
+  arm's fraction write: 204101 drops over mp_crash's 10220 vertices and
+  sideways sweeps at its 2348 borders' wall tops, each coordinate in eighths
+  so the probe's literals are its floats; the 400 sample every arm. 27 of
+  the 62 swept corners are drops of the player's box over a vertex, where a
+  0.001 box met a face (section 6); the rest of the corners and every
+  border row are sideways sweeps. VERIFIED (the runs, the capture; ours).
+  That the box's larger sphere meets a face's plane outside the faces
+  round a convex vertex is INFERRED (the triangle arm's tests).
+- `border_take_ab::the_border_takes_sweeps_trace_as_retails` replays the
+  400 through `ClipMap::trace`: each fraction, normal, `allsolid`,
+  `startsolid`, `walkable`, contents and surface flags retail's to the bit.
+  VERIFIED (the run, ours).
+- With one kernel swapped on a lab build, the rows that part, by the arm
+  retail ended on (VERIFIED, the runs, ours):
+
+  | In the server's place | Parts |
+  |---|---|
+  | the client's corner (0x4f0370, `vertex_client`) | 32 of 62 swept corners, 3 of 38 within reach, 9 edges, 2 border sphere corners |
+  | CoD2's border kernel (`capsule_border`) | 38 of 91 borders, 2 of 6 border corners, 33 of 34 border sphere edges, 32 of 43 border sphere corners swept and 2 of 2 within reach, 25 on the triangle arms |
+  | the client's border (0x4f1ae0, `capsule_border_client`) | 44 of 91 borders, 21 of 34 border sphere edges, 22 of 43 border sphere corners swept and 2 of 2 within reach, 15 on the triangle arms |
+  | the client's border sphere (0x4f19f0, `border_sphere_client`) | 22 of 34 of its edges, 32 of 43 of its corners swept and 2 of 2 within reach, 9 on the triangle arms |
+  | the edge kernel in doubles (`edge_kernel::<f64>`) | 1 edge |
+  | the border sphere's ends and corner in doubles | none |
+
+  The whole client trace (`trace_client`) parts on 184. The one row the
+  doubles part on is an edge met from inside its cylinder, (478, -146, 502)
+  to (478, -226, 502), fraction 0: the normal's y, a residue of 5.5e-8, reads
+  0x336b2494 at 64 bits and on retail, 0x336b2493 in doubles. So this take
+  tells the server's 64-bit edge kernel (section 3.2) apart, the first
+  capture to.
+- The point the builtin returns is `start + (end - start) f` per
+  component, kept and rounded once (`playerPhysicsTrace` 0x80c1ecb..0x80c1ef8,
+  `physicsTrace` 0x80be813..0x80be840). VERIFIED (the instructions). vcod's
+  builtin took glam's `start (1 - f) + end f` in floats, which parted on 124
+  of the 400 points; `x87::lerp_stored` gives all 400. VERIFIED (the capture,
+  ours).
 
 ## 4. Submodels and static models
 
@@ -954,19 +1154,19 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
 
 - 1.7 addresses for the INFERRED facts above that still carry none
   (`CM_Trace` is 0x811ce5c, section 2).
-- The float model of the position test's walk (0x811546a) past section
-  3.1's triangle test. The trace's AABB tree walk is 0x811673a
-  (recursive, 0x20-byte nodes, `childCount` at +0x1a, the partition at
-  +0x1c; the `triIndices`, `verts` and partition globals 0x889dea4,
-  0x889de9c and 0x889deb8). VERIFIED (the disassembly).
-- `CM_TestBoxInBrush`'s strict bounds (section 2).
+- The client's leaf list: `iw3mp.exe`'s `CM_BoxLeafnums_r` (0x4f2c60)
+  calls a `BoxOnPlaneSide` of its own (0x562300, a jump table on the sign
+  bits filled on first use) whose float model and ties are not read;
+  `ClipMap::box_leafs` and the client's position test keep CoD2's.
 - The server's 64-bit stack (section 3.2): the edge kernel, the border
-  sphere's ends and its corner answer at 64 bits, the rest stays in
-  doubles where 20000 random cases a kernel found no part. The sphere
-  position test (0x81156c1) is not measured at 64 bits, and no capture
-  tells the two precisions apart: every CoD4 gate (`vcod-cod4` and the
-  server's `cod4` tests, `capture_ab` among them) passed with the edge
-  kernel in doubles or in `F80`. VERIFIED (the vectors, the gates; ours).
+  sphere's ends and its corner, and the position test over two equal
+  corners answer at 64 bits, the rest stays in doubles where 20000 random
+  cases a kernel found no part. The border take (section 3.4) tells the
+  edge kernel's precision apart on one row; no other capture does: every
+  other CoD4 gate (`vcod-cod4` and the server's `cod4` tests, `capture_ab`
+  among them) passed with the edge kernel in doubles or in `F80`, and no
+  capture reads the border sphere's ends or corner in doubles otherwise.
+  VERIFIED (the vectors, the gates, the take; ours).
 - 1.7's sphere position test (section 3.1), the server's and the
   client's, meets the point nearest `2 v0 - p`. `Clip::sweep` reaches the
   position test for a phys body that has not moved while its state is 0
@@ -974,15 +1174,16 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   the fall take's ragdoll boxes are all cubes. VERIFIED (the port's sweep, the take). No take
   has such a test over a triangle away from its v0, so the
   retail-visible effect is not measured.
-- A take whose sweep ends on the corner, the border or the border sphere
-  (the point kernel's is the bone take, section 3). A 0.001 box
-  dropped straight over a terrain vertex meets a face at its corner
-  (0x4f05c0's edge coordinates read 0 there, so the contact is inside),
-  and 4000 port drops of a turned shard over mp_crash's ridges and peaks
-  met no corner: the sphere has to pass just outside the faces' outline
-  along the sweep. A cube's capsule has no length, so the border arm
-  never runs for a phys or ragdoll sweep (0x4f2118..0x4f2139). VERIFIED
-  (the runs, ours). `mesh4::vectors` pins those kernels to the binary
-  meanwhile (section 3).
+- The client's corner (0x4f0370), border (0x4f1ae0) and border sphere
+  (0x4f19f0) have no take; the server's have the border take (section 3.4).
+  A 0.001 box dropped straight over a terrain vertex meets a face at its
+  corner (0x4f05c0's edge coordinates read 0 there, so the contact is
+  inside), and 4000 port drops of a turned shard over mp_crash's ridges
+  and peaks met no corner: the sphere has to pass just outside the faces'
+  outline along the sweep. A cube's capsule has no length, so the border
+  arm never runs for a phys or ragdoll sweep (0x4f2118..0x4f2139).
+  VERIFIED (the runs, ours). A client take needs a body larger than the
+  ragdolls' and dynents' boxes; `mesh4::vectors` pins the client's three
+  to the binary meanwhile (section 3).
 - The server's pmove and script traces run over this clip map
   (cod4-pmove.md 15).

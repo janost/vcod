@@ -140,7 +140,9 @@ CoD4 1.7:
   answer a port in doubles gives where the two part.
   `cod4_kernel_server_random.py` runs those and the walk's point and
   capsule triangle arms on random inputs and keeps the cases that part
-  (3.2).
+  (3.2). `cod4_postest_walk_vectors.py` runs the server's whole position
+  test, `CM_Trace` on generated clip maps, and `cod4_cull_server_vectors.py`
+  the `CM_CullBox` its two AABB walks inline (3.3).
 - `cod4_tagread_gdb.py`: a gdb script for `cod4_lnxded` that logs each
   player body's end-frame swings, controller runs and script tag reads,
   and each `srand` (its header has the line format and the run;

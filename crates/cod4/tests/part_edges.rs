@@ -59,8 +59,9 @@ fn spawns(m: &Map) -> Vec<Vec3> {
 
 /// Steps near the spawns: two floors 8 units apart, both level, the
 /// upper 6 to 18 above the lower, with a 72 by 72 by 56 box of room over
-/// the edge. Each is the point over the edge at the upper floor's height
-/// and the level direction up the step; one per 192 units.
+/// the edge that no brush touches. Each is the point over the edge at the
+/// upper floor's height and the level direction up the step; one per 192
+/// units.
 fn steps(m: &Map, clip: &ClipMap) -> Vec<(Vec3, Vec3)> {
     let mut out: Vec<(Vec3, Vec3)> = Vec::new();
     for s in spawns(m) {
@@ -82,7 +83,11 @@ fn steps(m: &Map, clip: &ClipMap) -> Vec<(Vec3, Vec3)> {
                     // Room for a door or a hood tipped over it.
                     let room = Vec3::new(36.0, 36.0, 28.0);
                     let over = at + Vec3::Z * (room.z + 1.0);
-                    if clip.trace(over, over, -room, room, CLIP_MASK).startsolid {
+                    // 1.7's position test passes a brush the box only
+                    // touches (cod4-collision.md 3.3); the slack keeps one
+                    // out of the room.
+                    let reach = room + Vec3::splat(0.125);
+                    if clip.trace(over, over, -reach, reach, CLIP_MASK).startsolid {
                         continue;
                     }
                     if out.iter().all(|(o, _)| o.distance(at) > 192.0) {
