@@ -835,6 +835,14 @@ version (`pmove::weapon::cooking`).
   weapon slots 1..128, then two `stielhandgranate` ammo items and three
   health items (VERIFIED). `MAX_WEAPONS` is 128 and the playerState weapon
   bit arrays doubled (section 4).
+- **A thrown weapon's start.** `Drop_Weapon` (0x552e6) takes
+  `G_DObjGetWorldTagMatrix` (0x791a0): the tag off the engine's skeleton
+  build, placed at the entity's `origin` and `angles` fields (`ent+0x13c`,
+  `+0x148`), as 1.1d and 1.5b do (VERIFIED (the instructions)). VERIFIED,
+  live: vcod-server's drops of the both walk sit within 0.0001 of retail's
+  outside one torso blend; off the slerped clips at the body's posed origin
+  the first, after a `setOrigin`, read 1636 units off (`cod11-items.md`
+  14.1.2).
 
 ## 13. Script API
 
@@ -1171,7 +1179,9 @@ The client side: vcod watches and plays on a UO server.
 - **Data.** `--mod-dir uo` searches `uo/` over the sibling `main/`
   (`pk3::base_dirs`), as section 1's `FS_Startup` order; the stock pak test
   knows `uo/pakuo*`.
-- **Drawn.** Players, corpses, items, script models and movers as on 1.1.
+- **Drawn.** Players, corpses, items, script models and movers as on 1.1;
+  a body off the client's clip sum, which UO's client sums as 1.1's
+  (cod11-movers.md 15.8.3).
   `eType` 9 and 14 draw nothing; 15 is the owner icon (19.4.1). The fog and the spectator header's
   timer read their slots through `Cod1Wire::cs` (13 and 14; the retail
   gamestate's 13 holds the fog's `"0"` and 14 the start time, VERIFIED,

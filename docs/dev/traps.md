@@ -515,10 +515,12 @@ otherwise.
   (`PoseBuffer::stored_worlds`, combat doc 3.1.2),
   not the glam pose. A 1.1 body's come from 1.1d's
   (`PoseBuffer::kept_worlds`): off the glam pose a tag on two clips at near
-  equal weights read 0.25 degrees off retail's (movers doc 15.8.1). A 1.1
-  `dropItem` starts off them too, at the entity's own origin, which a
-  `setOrigin` earlier in the thread has moved (items doc 14.1.1), and the
-  client draws a 1.1 body off them (`PoseBuffer::locals_from_kept`, 15.8.3). The
+  equal weights read 0.25 degrees off retail's (movers doc 15.8.1). A
+  `dropItem` starts off its build's records on all three, at the entity's
+  own origin, which a `setOrigin` earlier in the thread has moved (items doc
+  14.1.1, 14.1.2). The client draws every CoD1 body, 1.5's and UO's too, off
+  its records under the clients' one sampler (`Arith::Msvc`,
+  `PoseBuffer::locals_from_kept`, 15.8.3), never the slerped blend. The
   client's world runs `Arith::for_client()` on every protocol: the Windows
   clients are one MSVC build that stores some of those and keeps the rest
   (8), so a client replay of a Linux capture corrects in the last bits.
@@ -1052,12 +1054,23 @@ otherwise.
 
 - Inline: `cod4-gsc.md` 9 and 9.4 (the use key, the linked player's frame,
   `linkTo` on a tag).
+- Every point 1.7's server rebuilds off a trace (the script traces, a
+  round's leg, the melee, a missile's step and floor snap, the gunner's
+  z, `StopFollowing`) is `start + (end - start) fraction` kept and rounded
+  once: `x87::lerp_stored`. glam's `lerp` rounds `start (1 - f) + end f`
+  in floats and parted from retail on 218 of the bullet take's 400 points
+  (`cod4-collision.md` 3.4.1).
 - 1.7's position test, the server's and the client's, passes a brush the
   box only touches (`cod4-collision.md` 3.3). A test that looks for free
   room with `ClipMap::trace(p, p, ..)` takes a box flush with a wall as
-  room: `part_edges`' step search took a new step on mp_crash that way, and
-  the cylinder props dropped there at 45 degrees came to rest sunk 3 to 7.5
-  units into the world. It grows the box by 0.125.
+  room, and the box is the trace's capsule: its radius is the lesser of
+  the x and z halves, so a 72 by 72 by 56 box tests a 56-unit cube.
+  `part_edges`' step search took mp_crash's doorway threshold that way,
+  and the cylinder props dropped there at 45 degrees came to rest sunk 3
+  to 7.5 units into it. Retail sinks them the same: the cylinder
+  collider gives no contact when the side line falls off the face, and
+  the sweep holds the body (`cod4-gsc.md` 3.6.10). The search grows the
+  box by 0.125.
 - A ragdoll's joints are built in the model's base pose under the
   corpse's entity, before the bodies are placed at the snapshot, so their
   limits are the base pose's; and the build's 15-times friction never

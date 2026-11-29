@@ -608,9 +608,11 @@ bits. VERIFIED (the run, ours, the swap on a lab build). The bone take
 ragdoll's tunnel-test point trace onto a floor triangle, ends on
 0x4efce0, and with the server's point kernel (`point_tri4`) in the
 client's trace it puts the normal's z an ulp off retail's. VERIFIED (the
-run, ours, the swap on a lab build). No take tells the other three
-apart: the phys gates (bit-exact) and the ragdoll gates pass with them,
-and the sweeps takes read retail's with or without them.
+run, ours, the swap on a lab build). The phys gates (bit-exact) and the
+ragdoll gates pass with the other three swapped, and the sweeps takes
+read retail's with or without them; the client's border take (section
+3.6) tells all three apart, and the edge kernel again. VERIFIED (the
+runs, ours).
 The fall take's contacts are brushes; the roof take's 126 hits are all
 triangles, and there the client's capsule kernel (0x4f05c0) gives
 retail's where the server's parts on 94. VERIFIED (the runs, ours).
@@ -1012,8 +1014,9 @@ The server's corner, border and border sphere arms on a live trace. VERIFIED
   (`tests/fixtures/gsc/border_take/probe.gsc`), the player's box
   (-15,-15,0)..(15,15,70) under 0x820011 through `G_TraceCapsule`
   (0x80b408a, called at 0x80c1ec6). `tools/re/cod4_trace_gdb.py` kept each
-  `trace_t` and, off a hardware watchpoint on its fraction, the store that
-  wrote it last.
+  `trace_t` and, off a hardware watchpoint on its fraction, the last store
+  that changed it: gdb reports a write watchpoint only on a change, so a
+  0 stored over a 0 names no arm (section 3.6).
 - That store names the arm:
 
   | Arm | Last store | Sweeps |
@@ -1067,6 +1070,216 @@ The server's corner, border and border sphere arms on a live trace. VERIFIED
   of the 400 points; `x87::lerp_stored` gives all 400. VERIFIED (the capture,
   ours).
 
+### 3.4.1 The bullet take
+
+`bulletTrace`'s array against retail's, a point trace through the clip
+map, the static models and the entities. VERIFIED (the capture), each item
+but where marked:
+
+- `crates/cod4/tests/fixtures/clip/bullet-trace-mp_crash-1.7.txt`
+  (2026-11-29): `cod4_lnxded` on mp_crash (`war`, no client) ran the 400
+  `bulletTrace(start, end, 0, undefined)` calls of the `bullet_trace` probe
+  (`tests/fixtures/gsc/bullet_trace/probe.gsc`): 300 from over the map down
+  onto it, 100 short ones in the open air over its middle, every
+  coordinate in eighths. `tools/re/cod4_trace_gdb.py` kept each `trace_t`
+  `G_LocationalTrace` (0x80b4020, called at 0x80c667e) filled, the store
+  that wrote its fraction last, and the array's position and normal.
+- 293 hit: 143 on the point sweep's crossing (0x81179c8), 121 on a brush
+  (0x811b37c), 27 on a static model (0x81c6195, `XModelTraceLine` called
+  at 0x8118767), 2 on a script model (contents 0x2080; the store at
+  0x817dff5, in a call returning to 0x811e756). 107 missed, their
+  fraction the 1 the trace starts with (0x811df43).
+- The position is `start + (end - start) fraction` per component, kept and
+  rounded once (0x80c66a2..0x80c66cf), VERIFIED (the instructions), and
+  `x87::lerp_stored` gives all 400. glam's `lerp` parted on 218.
+- A miss's normal is each `end - start` stored, times the reciprocal of a
+  length taken off the unrounded differences, both kept, rounded once; a
+  point (length 0) multiplies by 1 (0x80c6749..0x80c679d, VERIFIED (the
+  instructions)). The port gives all 107; glam's `normalize_or_zero`
+  parted on 77.
+- The static model rows took two fixes, after which all 27 read retail's
+  fraction (section 4): with the frame transform and the triangle kernel
+  in floats 16 parted by one or two ulps.
+- The two script model rows end on mp_crash's destructible cars
+  (INFERRED, their contents and where they end). vcod's
+  script traces (`cod4_trace::locational4`) meet the clip map, the static
+  models, brush entities, bodies and helicopters, no script model, so its
+  trace goes through the car: both rows part (`BULLET_TRACE_GAPS`).
+- `cod4_trace::tests::bullet_trace_returns_retails_position_and_normal`
+  replays the 400 through the builtin on a `war` level that ran a frame:
+  every other row's fraction, position and normal retail's to the bit.
+  VERIFIED (the run, ours).
+
+### 3.5 The client's leaf list
+
+`iw3mp.exe`'s `CM_BoxLeafnums_r` (0x4f2c60) and its `BoxOnPlaneSide`
+(0x562300). VERIFIED (the instructions), each item:
+
+- The walk takes no axial shortcut: every node's plane goes to 0x562300
+  with the list's bounds (`leafList_t` +0x10 and +0x1c) (0x4f2c80..0x4f2c8e).
+  1 walks child 0, 2 child 1, anything else child 0 by recursion, then
+  child 1 (0x4f2c96..0x4f2cba).
+- At a leaf, one whose cluster (leaf +0x28) is not -1 goes to the list's
+  +0x28 as its last (0x4f2ccf..0x4f2cd7), before the cap. The leaf is added when
+  the count (+0) is under the cap (+4), else the overflow flag (+8) is set
+  and the leaf dropped (0x4f2cda..0x4f2cf1). The position test sets the cap
+  to 0x400 (0x4f36f9) and walks the listed leaves in order
+  (0x4f3782..0x4f37d0); the physics' world collision does too (0x5a8388,
+  the call at 0x5a842c). Neither reads the overflow flag or the last leaf.
+- 0x562300 fills its eight-entry jump table (0xd8b3128) on its first call
+  (0x562301..0x56235a) and jumps on the plane's sign bits (+0x11,
+  0x562372..0x562381); a byte of 8 or more hits an `int3` (0x562536). Each
+  arm picks the corner the bits name: on an axis whose bit is clear the far
+  corner takes the max, the near the min, the other way when it is set
+  (0x562388..0x562513).
+- Both dots are `(n.x c.x + n.y c.y) + n.z c.z`, kept: no float is stored
+  between the loads and the compares (0x562388..0x562515).
+- The box is in front when the far dot is at or over `dist` (C0 of
+  0x562517 clear) and behind when the near one is under it (C0 of
+  0x56251e set) (0x562517..0x562530). A NaN would read behind and not in
+  front.
+
+The three lists side by side (`dist` the plane's float):
+
+| | Axial plane | Other planes | Far corner at `dist` |
+|---|---|---|---|
+| vcod's CoD2 port (0x080aa17e) | the box's bounds on the axis | each dot rounded to a float | in front |
+| the client (0x562300) | the sign bits | kept | in front |
+| the server (0x8118dee, 3.3) | the sign bits | kept | not in front |
+
+On an axial plane the client parts from CoD2's shortcut where the box's
+high bound is the plane's `dist`: CoD2's walks the back alone, the client
+both. It parts from the server there too, and at a box of no width on the
+plane, which the server sends both ways and the client in front. VERIFIED
+(the instructions, the vectors below).
+
+`trace::box_on_plane_side` takes it under `TraceFloats::Cod4Client`, so
+`Cx::position_test` lists as 0x4f36c0 does for `ClipMap::trace_client`;
+`ClipMap::box_leafs` lists so on a map with indexed triangles, for the
+physics' world collision (`vcod_cod4::collision::pieces`).
+
+`tools/re/cod4_leafs_client_vectors.py` runs 0x4f2c60 from node 0 in
+`x87emu` at 53 bits on 6000 generated trees of one to seven nodes round a
+box (a position test's grown box, or any box, some with no width on an
+axis), on planes through or a few ulps off the box's corners (axial, the
+negated axes, eighths, float unit vectors; `dist` the exact dot rounded to
+a float), and keeps 183: each (sign bits, axial, compare outcomes) pair
+first taken (79), 60 that CoD2's list parts from, 60 the server's, 40 more,
+and three 0x400 caps (chains of 1031 and 1023 nodes, a leaf on either
+side). Every one of the 6000 lists as the model above; no float is stored
+in any. CoD2's list parts on 2193 of them (the axial shortcut alone on 925,
+the rounded dots alone on 1544), the server's on 1144
+(`crates/cod4/tests/fixtures/clip/leafs-1.7-client.txt`,
+`walk_vectors::the_clients_leaf_list_answers_as_iw3mp`). VERIFIED (the
+vectors, the runs, ours).
+
+The moves on the 21 stock maps, the old list against the client's, row by
+row through `ClipMap::trace_client` on a lab build. VERIFIED (the runs,
+ours), each item:
+
+- A sweep never reads the leaf list (the tree walk 0x4f4920, section 2),
+  so only position tests move.
+- `mesh_pins`' rows run through the client: 829 of 365170 position tests
+  list other leaves (1 of them dropping one), and 64 of the 3561839 rows
+  move: 0, 3 and 19 on mp_crash, mp_backlot and mp_carentan.
+- A sampled tie set: the player's box and a 4-unit cube at every other
+  solid brush's centre, flush with each axial face from outside, its own
+  bound or its grown one on the face. 136689 of 2855808 lists move (173
+  not the old list with leaves added, 142 shorter), and 3461 tests.
+- Every moved test is `allsolid` both ways and none changes `startsolid`;
+  the contents (3022 of the 3461, 43 of the 64) or only the surface flags
+  and material move. That another brush or triangle, in a leaf the client
+  lists ahead of the back child's, holds the box first is INFERRED (the
+  lists, front child first).
+- `mesh_pins` traces as the server does (`ClipMap::trace`), so its digests
+  do not move.
+
+### 3.6 The client's border take
+
+The client's triangle and border arms on a live trace, as section 3.4
+took the server's. VERIFIED (the capture), each item but where marked:
+
+- `iw3mp.exe`'s listen server runs the game's scripts in the client.
+  `playerPhysicsTrace` (0x4d1160, the builtin row at 0x725368) calls
+  `G_TraceCapsule` (0x537d70, at 0x4d11ca), which clears the trace
+  (0x537d85..0x537d93), runs the world through the client's `CM_Trace`
+  (0x4f4d30, at 0x537da8) and, with a fraction left, the entities
+  (0x4f7eb0, at 0x537e21). VERIFIED (the instructions). So a probe's
+  trace on the client's own server reads the client's kernels, the
+  player's box with length, and no prediction need be steered. The box
+  is (-15,-15,0)..(15,15,70) (0x6be630, 0x6be63c, read at the call).
+- `tools/cod4_wine/run.sh` with `PROBE_GSC` ran a probe as the listen
+  server's `war.gsc` on mp_crash (`war`) under Wine, and
+  `tools/re/cod4_trace_client_gdb.py` kept each `trace_t`, the point the
+  builtin returned and, off a hardware watchpoint on the fraction, the
+  last store that changed it (docs/dev/retail.md, "A script trace on the
+  client's own server"). Two takes, 2026-11-29, in
+  `crates/cod4/tests/fixtures/clip/`: `border-take-mp_crash-1.7-client.txt`
+  ran the `border_take_client` probe's 400 sweeps, aimed at the client's
+  arms; `border-take-mp_crash-1.7-client-server-sweeps.txt` ran section
+  3.4's 400.
+- The store names the function and, for the edge kernel (0x4eff70) and
+  the corner kernel (0x4f0370) that the triangle arm (0x4f05c0) and the
+  border sphere (0x4f19f0) share, the return address of its last entry
+  (0x4f1a9e, 0x4f1ab5, 0x4f1ad2 the border sphere's):
+
+  | Arm | Last store | Client take | Server sweeps |
+  |---|---|---|---|
+  | triangle face (0x4f05c0) | 0x4f0b21 | 37 | 35 |
+  | triangle edge, swept | 0x4f035b | 33 | 41 |
+  | triangle edge, from inside its cylinder | 0x4f0249 | 40 | 47 |
+  | triangle corner, swept | 0x4f059c | 50 | 61 |
+  | triangle corner, within reach | 0x4f0457 | 64 | 38 |
+  | border (0x4f1ae0), the straight part and a swept corner | 0x4f1fba | 84 | 99 |
+  | border corner, within reach | 0x4f1ca6, 0x4f1e5c | 4 | 6 |
+  | border sphere's edge, swept | 0x4f035b | 33 | 27 |
+  | border sphere's edge, from inside | 0x4f0249 | 2 | 1 |
+  | border sphere's corner, swept | 0x4f059c | 50 | 32 |
+  | border sphere's corner, within reach | 0x4f0457 | 3 | 2 |
+  | brush (0x4f37e0) | 0x4f3ba0 | 0 | 11 |
+
+- gdb reports a write watchpoint only when the value changes, so of
+  sweeps that end within reach at fraction 0 the table names the first
+  arm to write the 0, not a later one that stores it again. With
+  `TRACE_WRITES` on 8 such rows (the normal's x watched too), the last
+  change of the normal lay in a border corner within reach (0x4f1c97,
+  0x4f1e4d) on 6 and the border sphere's corner (0x4f043f from 0x4f1ab5, 0x4f1ad2)
+  on 2, each the arm the port's lab build wrote last.
+- The client take was aimed with a lab build of the port that tagged each
+  fraction write of `trace_client`'s client arms: drops over each of
+  mp_crash's 10220 vertices at eight offsets, sideways sweeps past each
+  at four headings and four offsets, and section 3.4's sideways sweeps at
+  the 2348 borders' wall tops, each coordinate in eighths. 220949 ended
+  on a tagged arm; the probe takes 30 to 50 a tag, seeded. VERIFIED (the
+  runs, ours).
+- `border_take_ab::the_client_border_takes_sweeps_trace_as_iw3mps`
+  replays both takes' 800 sweeps through `ClipMap::trace_client`: each
+  fraction, normal, `allsolid`, `startsolid`, `walkable`, contents,
+  surface flags and point retail's to the bit, with no port change. The
+  server's trace (`ClipMap::trace`) parts on 306 of the client take and
+  185 of the server sweeps. VERIFIED (the run, ours).
+- The point is `start + (end - start) f` per component, kept and rounded
+  once (0x4d11cf..0x4d121a), as the server's builtin; `x87::lerp_stored`
+  gives all 800. VERIFIED (the instructions, the run, ours).
+- The same 400 sweeps on the two binaries: 185 rows read otherwise on
+  `iw3mp.exe` than on `cod4_lnxded` (the fraction, normal, flags,
+  contents or surface flags), 48 points. VERIFIED (the captures).
+- With one kernel swapped on a lab build, the client take's rows that
+  part, by the arm retail ended on (VERIFIED, the runs, ours):
+
+  | In the client's place | Parts |
+  |---|---|
+  | the server's corner (`vertex4`) | 49 of 50 swept corners, 26 of 64 within reach, 50 of 50 border sphere corners swept and 3 of 3 within reach, 21 edges from inside, 4 others |
+  | the server's edge kernel (`sweep_edge`) | 33 of 33 swept edges, 4 of 40 from inside, 33 of 33 border sphere edges swept and 2 of 2 from inside, 11 others |
+  | the server's border (`capsule_border4`, its border sphere with it) | 50 of 84 borders, 35 of 35 border sphere edges, 52 of 53 border sphere corners, 41 on the triangle arms |
+  | the server's border sphere (`border_sphere`) | 35 of 35 border sphere edges, 52 of 53 border sphere corners, 1 border, 39 on the triangle arms |
+
+  So the take tells the client's corner (0x4f0370), border (0x4f1ae0)
+  and border sphere (0x4f19f0) from the server's, the first capture to.
+  None of the 4 border corners within reach parts under any swap. That
+  a border swap parts triangle rows through the fraction the border left
+  for the triangles after it is INFERRED.
+
 ## 4. Submodels and static models
 
 - A submodel traces through its `cmodel_t` leaf alone
@@ -1083,6 +1296,19 @@ The server's corner, border and border sphere arms on a live trace. VERIFIED
   inside `-0.001..1.001`; the normal goes back through the transpose and
   is normalized. An xmodel with `collLod` below 0 clips nothing.
   INFERRED.
+- The frame: each of `start` and `end` less the model's origin (+0x8),
+  times `invScaledAxis` (+0x14, rows of three), all on the stack until each
+  component's store (0x8118699..0x8118745). `XModelTraceLine` (0x81c5f14)
+  stores `end - start` (0x81c5f68..0x81c5f80); per triangle the plane
+  distances of `end` then `start`, `(d_start - 0.125) / (d_start - d_end)`
+  clamped to 0 (0.125 at 0x820e270, `fcmovb` at 0x81c60a7), the point
+  `start + (end - start) d_start / (d_start - d_end)` and its `s` and `t`
+  against -0.001 (0x820de90) and 1.001 (0x8212484) stay on the stack; the
+  fraction is stored once (0x81c6195). VERIFIED (the instructions). vcod
+  (`ClipMap::trace_static_models`, `collision::trace_line`) keeps them as
+  `f64`; in floats 16 of the bullet take's 27 static model fractions
+  parted by an ulp or two, kept all 27 read retail's (3.4.1). VERIFIED
+  (the run, ours).
 - vcod keeps each transposed component on the stack until one store and
   normalizes as `Vec3NormalizeTo` does. INFERRED (the 1.7 function is not
   located). With glam's `f32` normalize the frag's bounce off mp_crash's
@@ -1154,10 +1380,6 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
 
 - 1.7 addresses for the INFERRED facts above that still carry none
   (`CM_Trace` is 0x811ce5c, section 2).
-- The client's leaf list: `iw3mp.exe`'s `CM_BoxLeafnums_r` (0x4f2c60)
-  calls a `BoxOnPlaneSide` of its own (0x562300, a jump table on the sign
-  bits filled on first use) whose float model and ties are not read;
-  `ClipMap::box_leafs` and the client's position test keep CoD2's.
 - The server's 64-bit stack (section 3.2): the edge kernel, the border
   sphere's ends and its corner, and the position test over two equal
   corners answer at 64 bits, the rest stays in doubles where 20000 random
@@ -1175,15 +1397,17 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   has such a test over a triangle away from its v0, so the
   retail-visible effect is not measured.
 - The client's corner (0x4f0370), border (0x4f1ae0) and border sphere
-  (0x4f19f0) have no take; the server's have the border take (section 3.4).
-  A 0.001 box dropped straight over a terrain vertex meets a face at its
-  corner (0x4f05c0's edge coordinates read 0 there, so the contact is
-  inside), and 4000 port drops of a turned shard over mp_crash's ridges
-  and peaks met no corner: the sphere has to pass just outside the faces'
-  outline along the sweep. A cube's capsule has no length, so the border
-  arm never runs for a phys or ragdoll sweep (0x4f2118..0x4f2139).
-  VERIFIED (the runs, ours). A client take needs a body larger than the
-  ragdolls' and dynents' boxes; `mesh4::vectors` pins the client's three
-  to the binary meanwhile (section 3).
+  (0x4f19f0) are taken through the listen server's `playerPhysicsTrace`
+  (section 3.6), not a physics body: a cube's capsule has no length, so
+  the border arm never runs for a phys or ragdoll sweep
+  (0x4f2118..0x4f2139), and 4000 port drops of a turned shard over
+  mp_crash's ridges and peaks met no corner. VERIFIED (the runs, ours).
+  The client's prediction runs the same `CM_Trace` (cod4-client-view.md
+  5.1), INFERRED; no take steers it.
+- No take has the client's border corner swept apart from the straight
+  part: both end on the store at 0x4f1fba (section 3.6).
 - The server's pmove and script traces run over this clip map
   (cod4-pmove.md 15).
+- A client take of a position test whose leaf list moved (section 3.5):
+  each is all solid either way, so only its contents, surface flags and
+  material tell the lists apart.

@@ -269,6 +269,16 @@ Each body is posed off the player animtree by `vcod_cod2::player`'s body
 (the anim script's), the stance's idle when `legsAnim` is 0. INFERRED
 (the code).
 
+`Bullet_Trace` (0x8089f14) ends a leg at `start + (end - start)
+fraction`, each component kept and rounded once (0x8089fc2..0x8089ff2):
+the point the impact, the damage and the next leg read. VERIFIED (the
+instructions). It is the sequence the script's `bulletTrace` runs, whose
+400 points a capture matches (cod4-collision.md 3.4.1); no capture reads
+a round's own point. vcod: `bullet::bullet_trace`, a player's round into
+a helicopter and the helicopter gunner's (`CMD_VEH_FireWeapon` calls
+`Bullet_Fire`, 0x808a700, at 0x809dd74, which calls `Bullet_Trace` at
+0x808a8b4). VERIFIED (the calls).
+
 ### 3.1 Penetration
 
 `game::cod4::bullet`. `cod4_lnxded` 1.7 gives the call shape and
@@ -1581,6 +1591,20 @@ Arithmetic, VERIFIED (the disassembly):
   (0x80930d4) draws `rand() & 0x7f` less 63 and `G_random` (0x80ca2ee,
   `rand() / 2^31`). The walk capture's spin, -296.36 and -102.30 degrees/s,
   is in range and backwards. VERIFIED live.
+- The step's stop is `r.currentOrigin + (goal - r.currentOrigin)
+  fraction`, rounded once (0x809744a..0x809748e). The floor snap traces
+  from the stop's z plus 0.135 (0x8215f7c) to it less 1.5 (0x820962c),
+  x and y copied (0x80980ac..0x80980f0), and on a contact takes that
+  sweep's point rounded once (0x809816c..0x809819c); `trBase` z is the
+  point's unrounded z plus 1.5, less the stop's z, plus `trBase` z, on
+  the stack until its store (0x809819c..0x80981b1), and
+  `r.currentOrigin` z the stored point's plus 1.5 (0x80981cf..0x80981e9).
+- A sticky weapon (`stickiness` +0x5a4 1, or 2 and 3 off a face whose
+  normal z is over 0.7, 0x82096a4) first traces from the stop 0.135 out
+  along the face's normal to 1.5 in (0x8215f80, 0x8097f34..0x8097feb); on
+  a contact `trBase` and `r.currentOrigin` move off that sweep's point,
+  each component kept until its store (0x8098021..0x80980a1). vcod has no
+  such snap.
 - `rand()` is glibc's (PLT slot 0x826a768); `G_InitGame` seeds it with
   `srand` (0x80b56ee). Every caller before the throw is modelled (10.9).
 
@@ -1691,7 +1715,13 @@ upper left, lower right, lower left), read at 0x80a24c0 by the rays and at
 (0x80a2417, 0x80a25a0) and `bulletPriorityMap` (0x80a240f, 0x80a2598) and
 tests surface flag 0x10 (0x80a247b, 0x80a25fc). VERIFIED (the floats and
 the loads). The cross traces join corner 1 to 2 and 3 to 4 and refuse a
-start in solid (0x80a2602). INFERRED (the index arithmetic). M16
+start in solid (0x80a2602). INFERRED (the index arithmetic). Each ray's
+end is `eye + range forward + (width x) right + (height y) up`, kept on
+the stack until each component's store (0x80a24a3..0x80a2503, the cross
+traces' ends 0x80a262f on), and a contact's point `start + (end - start)
+fraction`, rounded once (0x80a243e..0x80a2471, 0x80a25c7..0x80a25fa).
+VERIFIED (the instructions). No capture reads the point (the hit
+event's origin, the damage's point). M16
 `meleeDamage` 135, delay 100, time 660. VERIFIED (`weapon_dump`).
 `the_melee_key_swings_and_hits` runs it in process. VERIFIED (the gate).
 

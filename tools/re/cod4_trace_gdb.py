@@ -1,16 +1,20 @@
-# gdb python for cod4_lnxded 1.7: each script `physicsTrace` (0x80be7e0)
-# and `playerPhysicsTrace` (0x80c1e98) a probe runs, the trace_t its
-# G_TraceCapsule (0x80b408a) filled, the kernel arm that wrote its fraction
-# last and the point the builtin returns, one line a call into $TRACE_OUT
-# (cod4-collision.md 3.4). Every float is its f32 bits in hex:
+# gdb python for cod4_lnxded 1.7: each script `physicsTrace` (0x80be7e0),
+# `playerPhysicsTrace` (0x80c1e98) and `bulletTrace` (0x80c65fa) a probe
+# runs, the trace_t its G_TraceCapsule (0x80b408a) or G_LocationalTrace
+# (0x80b4020) filled, the kernel arm that changed its fraction last and the
+# point the builtin returns, one line a call into $TRACE_OUT
+# (cod4-collision.md 3.4, 3.4.1). Every float is its f32 bits in hex:
 #
 #   <kind> <arm> <start x y z> <end x y z> <fraction> <normal x y z>
-#     <flags> <contents> <surface flags> <point x y z>
+#     <flags> <contents> <surface flags> <point x y z> [<normal x y z>]
 #
-# kind `p` (a point) or `b` (the player's box); flags the word at trace_t
+# kind `p` (a point), `b` (the player's box) or `l` (bulletTrace, which
+# adds the normal its array returns: the trace's on a hit, the segment's
+# direction on a miss); flags the word at trace_t
 # +0x28 (allsolid, startsolid, walkable a byte each, LSB first). The arm
-# comes off a hardware watchpoint on the fraction: the instruction after the
-# last write and, for the edge kernel 0x81150ae, its return address, looked
+# comes off a hardware watchpoint on the fraction, which gdb reports only
+# when a store changes the value: the instruction after the last such write
+# and, for the edge kernel 0x81150ae, its return address, looked
 # up in ARMS; a write the table does not name prints `pc<eip>:<caller>`.
 #
 #   GDB_PY=$PWD/tools/re/cod4_trace_gdb.py TRACE_OUT=$PWD/tmp/traces.txt \
@@ -94,6 +98,27 @@ def at_call(kind):
     return f
 
 
+def at_locational():
+    # G_LocationalTrace(trace, start, end, pass, mask, priority)
+    esp = reg("esp")
+    tr, s, e = (u32(esp + 4 * i) for i in range(3))
+    st.update(kind="l", tr=tr, w=[], s=words(s, 3), e=words(e, 3), n=None)
+    st["wps"] = [W(tr)]
+
+
+def at_bullet_point():
+    st["pt"] = words(reg("ebp") - 0x30, 3)
+
+
+def at_bullet_miss():
+    st["n"] = words(reg("ebp") - 0x3C, 3)
+
+
+def at_bullet_end():
+    n = st["n"] or words(st["tr"] + 4, 3)
+    OUT.write("l %s %s %s %s %s %s\n" % (arm(st["w"]), st["s"], st["e"], st["t"], st["pt"], n))
+
+
 def at_ret():
     for w in st["wps"]:
         w.delete()
@@ -119,4 +144,9 @@ B(0x80BE849, at_point)
 B(0x80C1EC6, at_call("b"))
 B(0x80C1ECB, at_ret)
 B(0x80C1F01, at_point)
+B(0x80C667E, at_locational)
+B(0x80C6683, at_ret)
+B(0x80C66D2, at_bullet_point)  # after the position's three stores
+B(0x80C67A0, at_bullet_miss)  # after the miss normal's
+B(0x80C67C9, at_bullet_end)  # both arms' normal added
 gdb.execute("continue")

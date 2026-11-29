@@ -76,6 +76,11 @@ CoD1 (1.1d, 1.5b, UO):
 - `gdb_fault.py`: a gdb script for the CoD1 servers that writes the pc,
   registers and backtrace of a fatal signal, each frame also as a module
   offset (coduo-vehicles.md 17.4.1).
+- `cod1_sampler_vectors.py`: runs the 1.1, 1.5 and UO Windows clients'
+  clip sampler in `x87emu.py` on generated clips and writes the records
+  they sum, failing where two clients part
+  (`crates/common/tests/fixtures/skel11/client-sampler-vectors.txt`,
+  cod11-movers.md 15.8.3).
 - `annotate_func.py`: one function of a PIC ELF (or an unstripped
   executable, by its full symbol table) with its relocations resolved. Run it first: a plain `objdump` of `game.mp.i386.so` hides every
   call and cvar behind PIC relocations.
@@ -143,6 +148,8 @@ CoD4 1.7:
   (3.2). `cod4_postest_walk_vectors.py` runs the server's whole position
   test, `CM_Trace` on generated clip maps, and `cod4_cull_server_vectors.py`
   the `CM_CullBox` its two AABB walks inline (3.3).
+  `cod4_leafs_client_vectors.py` runs the client's `CM_BoxLeafnums_r` and
+  its `BoxOnPlaneSide` on generated BSP trees (3.5).
 - `cod4_tagread_gdb.py`: a gdb script for `cod4_lnxded` that logs each
   player body's end-frame swings, controller runs and script tag reads,
   and each `srand` (its header has the line format and the run;

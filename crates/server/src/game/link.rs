@@ -313,21 +313,28 @@ fn client_bone_built(
     Some((b.origin, b.axes))
 }
 
-/// `G_DObjGetWorldTagMatrix` (0x6746c) on a 1.1 client: `tag` off 1.1d's
-/// sum and build ([`client_bone_built`]) placed at the entity's
-/// `r.currentOrigin` and `r.currentAngles` (`ent+0x134`, `+0x140`), its
-/// `origin` and `angles` fields. `None` off 1.1, for a non-client, or where
+/// `G_DObjGetWorldTagMatrix` (1.1d 0x6746c, 1.5b 0x6c973, UO 0x791a0) on
+/// a CoD1 client: `tag` off the engine's sum and build
+/// ([`client_bone_built`]) placed at the entity's `r.currentOrigin` and
+/// `r.currentAngles`, its `origin` and `angles` fields. 1.5b's and UO's
+/// `DObjSkel2MatrixMultiply43` rounds each element's sum once
+/// ([`Frame::within_stored`]). `None` off CoD1, for a non-client, or where
 /// the pose kept no engine records.
-pub fn kept_tag_origin(host: &mut GameHost, cx: &mut Cx, id: EntId, tag: &str) -> Option<Vec3> {
-    if !cod1(host) || stored_arith(host) {
+pub fn world_tag_origin(host: &mut GameHost, cx: &mut Cx, id: EntId, tag: &str) -> Option<Vec3> {
+    if !cod1(host) {
         return None;
     }
     let slot = client_slot(host, id)?;
-    let (origin, axis) = client_bone_built(host, slot, tag, false)?;
+    let stored = stored_arith(host);
+    let (origin, axis) = client_bone_built(host, slot, tag, stored)?;
+    let bone = Frame { axis, origin };
+    let entity = field_frame(host, cx, id);
     Some(
-        Frame { axis, origin }
-            .within(&field_frame(host, cx, id))
-            .origin,
+        match stored {
+            true => bone.within_stored(&entity),
+            false => bone.within(&entity),
+        }
+        .origin,
     )
 }
 

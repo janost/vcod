@@ -803,11 +803,11 @@ impl Cod4Level {
         }
         let ps = pmove::PlayerState::from_wire(&p.ps);
         let eye = super::combat::view_origin(&ps, self.level_time);
-        let (pos, angles) =
-            crate::follow::stop_spot_by(eye.to_array(), ps.view_angles, |eye, end| {
-                let Some(clip) = self.clip.as_deref() else {
-                    return end;
-                };
+        let view = ps.view_angles;
+        let end = stop_follow_end(eye, view);
+        // The sweep's point, rounded once (0x80af37b..0x80af3ab).
+        let pos = match self.clip.as_deref() {
+            Some(clip) => {
                 let bodies = Vec::new();
                 let world = Cod4Clip {
                     clip,
@@ -816,8 +816,11 @@ impl Cod4Level {
                 };
                 let r = Vec3::splat(8.0);
                 let tr = pmove::PmWorld::trace(&world, eye, end, -r, r, ENTITYNUM_NONE, 0x81_0011);
-                eye + (end - eye) * tr.fraction
-            });
+                vcod_common::x87::lerp_stored(eye, end, tr.fraction)
+            }
+            None => end,
+        };
+        let (pos, angles) = (pos.to_array(), [view[0] + 15.0, view[1], view[2]]);
         let p = self.players[slot].as_mut().unwrap();
         p.ps.set(ps!("clientNum"), slot as u32);
         let w = |p: &mut Player4, f: usize, clear: u32| {
@@ -2470,9 +2473,40 @@ fn shift_archived(ps: &mut PlayerState, back: i32, now: i32) {
     ps.set(ps!("deltaTime"), delta);
 }
 
+/// Where `StopFollowing` sweeps the follower to from the followed `eye`:
+/// 1.7's `AngleVectors` of `view` (0x80af2b8), `eye - 40 forward + 10 up`
+/// kept on the stack until each component's store (0x80af2e1..0x80af322).
+fn stop_follow_end(eye: Vec3, view: [f32; 3]) -> Vec3 {
+    let [forward, _, up] = vcod_common::x87::angle_vectors_libm(Vec3::from(view));
+    (forward.as_dvec3() * -40.0 + eye.as_dvec3() + up.as_dvec3() * 10.0).as_vec3()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `StopFollowing`'s end as the 64-bit stack forms it
+    /// (0x80af2e1..0x80af322): every input of the grid lands on `F80`'s
+    /// answer, and the float form parts on some.
+    #[test]
+    fn the_stop_follow_end_rounds_once() {
+        use vcod_common::x87::F80;
+        let f = F80::from_f32;
+        let mut parted = false;
+        for i in 0..64 {
+            let k = i as f32;
+            let eye = Vec3::new(k * 37.123 - 900.0, 411.7 - k * 11.77, 40.0 + k * 0.913);
+            let view = [k * 1.7 - 50.0, k * 5.9, 0.0];
+            let end = stop_follow_end(eye, view);
+            let [fwd, _, up] = vcod_common::x87::angle_vectors_libm(Vec3::from(view));
+            for c in 0..3 {
+                let kept = f(-40.0) * f(fwd[c]) + f(eye[c]) + f(10.0) * f(up[c]);
+                assert_eq!(end[c].to_bits(), kept.to_f32().to_bits(), "{i} {c}");
+            }
+            parted |= eye + fwd * -40.0 + up * 10.0 != end;
+        }
+        assert!(parted);
+    }
 
     /// `SetClientViewAngle`'s `delta_angles`: the spot's view less the last
     /// cmd's, wrapped to -180..180 on the turns; the view itself as given.

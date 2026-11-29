@@ -41,14 +41,17 @@ needs, and the soak, perf and off-LAN scripts stop on the first one missing
 | Env | Install | Runs |
 |---|---|---|
 | `COD_DIR` | CoD1 1.1 | the 1.1 tests and gates |
-| `COD_DIR` | CoD1 1.5 (`main/` with stock paks only: `--example stock_tree`, below) | `configstrings_15_ab`, `timeout_15_ab`, `legs_ab`'s 1.5 walks (the stop and go too), `turret_ab`'s 1.5 replay |
+| `COD_DIR` | CoD1 1.5 (`main/` with stock paks only: `--example stock_tree`, below) | `configstrings_15_ab`, `timeout_15_ab`, `legs_ab`'s 1.5 walks (the stop and go too), `turret_ab`'s 1.5 replay, the client's `play::loopback` on the 1.5 wire |
 | `COD_DIR` | UO (`uo/` beside 1.5's `main/`) | the UO tests and what reads only data 1.5 and UO share: `moves_ab`'s UO replays (sprint, mounts, cook), `configstrings_uo_ab`, `playerstate_uo_ab`, `playerstate_combat_ab`'s UO capture, `mount_uo_ab`, `uo_weapons_ab`, `legs_ab`'s UO walks, `turret_ab`'s UO replay |
 | `COD2_DIR` | CoD2 1.3 | the CoD2 tests, the `cod2_map_census` and `cod2_soak` tools |
 | `COD4_DIR` | CoD4 1.7 | the CoD4 tests, `cod4_live_*`, the `cod4_map_sweep` and `cod4_soak` tools |
 
 `cargo run -p vcod-common --example stock_tree -- <install> <out>` links
 the stock-only tree the 1.5 and UO rows want: the paks `--vanilla` keeps,
-under `<out>/main/` and `<out>/uo/`.
+under `<out>/main/` and `<out>/uo/`. A 1.5 tree is that `<out>/main/` alone,
+with no `uo/` beside it. Neither CI nor `tools/gate.sh` runs one, so after a
+change to the 1.5 wire, its builtins or the script host, run `cargo test -p
+vcod --lib` and `-p vcod-server --lib` there by hand.
 
 The helpers in `vcod_common::testing` (and `vcod_cod4::testing`) read
 `COD_DIR`, `COD2_DIR`, `COD4_DIR` and `COD4_LNXDED_DIR`. Both modules,
@@ -70,8 +73,9 @@ builds leave them out:
   (a 1.5 `main/`, a UO install's included), `uo` (`uo/` beside `main/`),
   `cod2`, `cod4`, `cod4_lnxded`. A gate run sets
   the names of the installs it means to test, so a wrong env cannot pass
-  with no pak test run: `cod1,cod11` at 1.1, `cod1,uo` at UO, plus `cod2`
-  and `cod4` when those are set. An unknown name panics.
+  with no pak test run: `cod1,cod11` at 1.1, `cod1,cod15` at 1.5,
+  `cod1,uo` at UO, plus `cod2` and `cod4` when those are set. An unknown
+  name panics.
 
 A test finds its crate's files through `vcod_common::manifest_dir!()`,
 `manifest_path!("/tests/...")` or `manifest_const!` (a `static`), never

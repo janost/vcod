@@ -2091,23 +2091,71 @@ track it finds the two keys around the frame (0x484180), lerps each short,
 (0x4843c1..0x4843db, the two-short arm), times the stored scale, and adds
 it into the bone's record (0x4843df..0x4843e6). No `fsqrt` in the body:
 no clip's rotation is normalized before the sum, as on the server (15.8.1).
-VERIFIED (the instructions), the same prologue and the 1/32767 scale at
-`+0x8` in 1.5's `CoDMP.exe` (0x489810, constant 0x5a85e0) and UO's
-`CoDUOMP.exe` (0x497000, constant 0x5b9b90), each body free of `fsqrt`
-with the fifteen adds into the record that 1.1's has. INFERRED: all three
-clients draw a body off that sum, and their tree walk and skeleton build
-are the servers' too (same engine source); neither was read.
+VERIFIED (the instructions), the scale rounded through `fstp` into
+`esp+0x8` (0x48429a) and the frame, the clip's frame word times the time,
+through `fst` into `esp+0xc` (0x4842a6); the key fraction stays on the
+stack. 1.1d keeps all three (15.8.1, `skeleton::sample_records`).
 
-vcod: a 1.1 body the client draws is posed with its engine records
-(`PoseInputs::arith` `Arith::Kept`) and its locals rebuilt off their build
-(`PoseBuffer::locals_from_kept`), so the drawn bones are 1.1d's sum, not
-the slerped clips' blend. The 1.5 and UO bodies the client draws still take
-the slerped blend (`pose_player_drawn`). VERIFIED, vcod measurement,
+**On 1.5 and UO.** VERIFIED (the instructions), each listing against 1.1's
+with its addresses masked: 1.5's `CoDMP.exe` sampler (0x489810..0x489bf2)
+is 1.1's instruction for instruction, its 1/32767 at 0x5a85e0 the same
+bits (0x38000100) as 1.1's 0x568ed8. UO's `CoDUOMP.exe` (0x497000..0x4973e2,
+the constant at 0x5b9b90) is too but for one stack slot: the four-short
+arm spills the first key's frame where it later stores the frame
+difference (`esp+0x34` before the pop, 0x49721c..0x497225, 1.1's
+`esp+0x28` and `esp+0x20`), which rounds nothing. So are the rest of the
+sampling, by the same compare:
+
+| Part | 1.1 | 1.5 | UO |
+|---|---|---|---|
+| key finders (byte, short frames) | 0x484180, 0x484200 | 0x489710, 0x489790 | 0x496f00, 0x496f80 |
+| sampler, clips of 256 frames or more | 0x484670 | 0x489c00 | 0x4973f0 (UO's slot) |
+| the last key, unlerped | 0x484a60 | 0x489ff0 | 0x4977e0 |
+| dispatcher | 0x484ce0 | 0x48a270 | 0x497a60 |
+
+The dispatcher takes the last key when the time reads 1.0 (0x568e60) or the
+clip has no frames, the short-frame sampler at 256 frames or more
+(`cmp ax,0x100`, 0x484d56), else 0x484280; UO compares the time with
+`fucompp` (0x497a73). A simple bone (the clip's flag bits, `+0x1c`) keys
+`z` and `w` alone, and only its rotation part may be absent, which adds
+the weight to `w` (0x48440c); the four-short arm reads it unchecked
+(0x48441b). No blend slot or clip count is added on either.
+
+VERIFIED (the instructions), the tree walk (1.1 0x486ec0, its node half
+from 0x487090; 1.5 0x48c3a0; UO 0x499d50), the same compare: the same
+calls in the same order and the same float code, but for the node's child
+list at `+0xc` where 1.1's is at `+0x8` (0x486f04), 1.5's buffer `alloca`
+rounded to 8 bytes (0x48c585, 1.1's to 4) and UO's compares as `fucompp`.
+The root keeps `1 / weight` and stores each product (0x487148..0x4873ba);
+a nested node sums `((q3² + q1²) + q0²) + q2²` (0x4873f6..0x487415) and
+keeps the root and `w / sqrt` (0x48742a..0x48742c), where 1.1d stores the
+root and sums `q0²` first. INFERRED: the clients' skeleton build is 1.1d's
+(same engine source); it was not read.
+
+VERIFIED, x87 run: `tools/re/cod1_sampler_vectors.py` runs the three
+dispatchers in `tools/re/x87emu.py` at the CRT's 53 bits on 200 generated
+cases of one to three clips each (370 clips: every arm above, 60 of 256
+frames or more, 37 at time 1.0, 80 simple bones), and the three clients sum
+every case to the same bits
+(`crates/common/tests/fixtures/skel11/client-sampler-vectors.txt`).
+
+vcod: every CoD1 body the client draws, on 1.1, 1.5 and UO, is posed with
+its records under `Arith::Msvc` (`PoseInputs::arith`,
+`Arith::for_client()`): `skeleton::sample_records` stores the frame and the
+scale and keeps the fraction, and the walk takes the clients' nested sum and
+kept root. Its locals are rebuilt off 1.1d's build
+(`PoseBuffer::locals_from_kept`), so the drawn bones are the clients' sum,
+not the slerped clips' blend. VERIFIED, vcod measurement,
+`skeleton::tests::the_clients_sampler_sums_as_the_msvc_records`: all 200
+cases to the bit; 1.1d's kept rule parts on 87 in the last bit, 1.5b's
+stored rule on 95. VERIFIED, vcod measurement,
 `skeleton::tests::a_pose_drawn_off_the_kept_records_is_the_engines_sum`:
 two clips at 0.58 and 0.42, one between keys a third of a turn apart, put
 the drawn local on the lerped sum, where the slerped blend reads 2.3 degrees
-off it. No retail capture of a drawn body's bone exists: the change on
-screen is a pixel check (a body through the blends of 15.8.1), pending.
+off it. INFERRED: the locals pass through glam's compose for the draw, so
+the sum's last bits do not reach the screen. No retail capture of a drawn
+body's bone exists: the change on screen is a pixel check (a body through
+the blends of 15.8.1, on each game), pending.
 
 ### 15.9 A bone asked for before the anim update
 

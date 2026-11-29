@@ -42,8 +42,9 @@ them on vcod.
   it the engine logs a stack trace and runs on. `PROBE_UNTIL`, `PORT` (28975)
   and `SECS` work as for CoD2. `GDB_PY=<absolute path>` runs the server under
   gdb with that script; `tools/re/cod4_trace_gdb.py` logs each
-  `physicsTrace` and `playerPhysicsTrace` with its `trace_t` and the kernel
-  arm that wrote its fraction last (cod4-collision.md 3.4).
+  `physicsTrace`, `playerPhysicsTrace` and `bulletTrace` with its `trace_t`,
+  the kernel arm that wrote its fraction last and what the builtin returns
+  (cod4-collision.md 3.4, 3.4.1).
 - Run the retail CoD2 and CoD4 Linux servers only inside `unshare -rn`.
   A new namespace's loopback is down: run `ip link set lo up` inside it
   before a probe client joins `127.0.0.1`.
@@ -285,6 +286,11 @@ host:
   connected prints `Unknown command "kill"`, so commands go in from gdb.
 - `fixedtime` pins every frame's msec (`Com_ModifyMsec`, 0x4ffce0) but is a
   cheat dvar: set it after `devmap`, which turns `sv_cheats` on.
+- `PROBE_GSC=<probe.gsc>` packs a probe as `maps/mp/gametypes/war.gsc`
+  into `root/mods/vcodprobe`, as `tools/run_probe_cod4_gsc.sh` packs it,
+  and starts the client with `+set fs_game mods/vcodprobe`; the listen
+  server runs it on `+devmap`. Under `fs_game` the console log and
+  `games_mp.log` land in the mod's directory.
 
 ### A ragdoll from spawn to rest
 
@@ -412,6 +418,35 @@ python3 -I tools/re/cod4_phys_summary.py tmp/phys.txt [--trim OUT]
   as tiles, no effect started in the 600 frames past the throw; the
   wood take's mp_backlot floor did (the fixture README).
 - The format and the committed takes: `crates/cod4/tests/fixtures/phys/README.md`.
+
+### A script trace on the client's own server
+
+`iw3mp.exe`'s listen server runs the game's scripts in the client, so a
+probe's `playerPhysicsTrace` runs the client's `CM_Trace` (0x4f4d30,
+cod4-collision.md 3.6). `tools/re/cod4_trace_client_gdb.py` is
+`cod4_trace_gdb.py`'s twin there:
+
+```
+COD4_DIR=<1.7 install> TRACE_OUT=$PWD/tmp/traces.txt TRACE_N=400 \
+    GDB_PY=$PWD/tools/re/cod4_trace_client_gdb.py \
+    PROBE_GSC=crates/cod4/tests/fixtures/gsc/border_take_client/probe.gsc \
+    tools/cod4_wine/run.sh +set sv_timeout 600 +set cl_timeout 600 \
+    +set cl_connectTimeout 600 +set sv_connectTimeout 600 \
+    +set g_gametype war +devmap mp_crash
+```
+
+- The map loads and the probe runs before gdb is attached: the first
+  tries logged nothing while `games_mp.log` read `PROBE done`. The
+  script waits for `cl_ingame`, writes `map_restart` into the command
+  buffer on the 30th frame in the game, and the probe runs again under
+  the watch.
+- Each call is one line, the arm the last store that changed the
+  fraction lies in. gdb reports a write watchpoint only when the value
+  changes, so a 0 stored over a 0 names no arm; `TRACE_WRITES=1` also
+  logs each change of the normal's x, which names the arm that ended a
+  sweep within reach.
+- About 6 minutes for 400 sweeps on a loaded machine, the map load
+  included.
 
 ## Public servers and the master
 
