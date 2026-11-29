@@ -3710,7 +3710,7 @@ ticks with no sidestep are 9% of the blocked ones in the two traced
 matches; the rest walk to a sidestep, which neither try changes.
 INFERRED (the counts). Left open: what holds a bot blocked while it
 walks to a sidestep, and the teammate in the line, in seed 0 a bot
-holding its own spot with nothing in sight.
+holding its own spot with nothing in sight. The walk is traced in 3.13.14.
 
 ### 3.13.9 A cover spot kept over a death, 2026-11-29
 
@@ -3984,6 +3984,141 @@ mp_pavlov's slope, UO seed 1, bot 4, an attacker bound for (-9493,
 - Not fixed: which of UO's moves the walk that proved those edges made
   and the bot does not, and why the walk did not slide, is not traced.
   mp_chateau's stair at UO is not traced past 3.13.5.
+
+### 3.13.14 What holds a bot blocked on its way to a sidestep, 2026-11-29
+
+3.13.8 left open what keeps a bot blocked while it walks to a sidestep.
+Traced on master f22adedff over seeds 0 to 31 of 3.13.11's set with a
+temporary print of every bot-tick a teammate stands in the line of a
+bot with its target in sight: in `Server::bot_friend_in_line` the body,
+its velocity, the target, the held sidestep and why it was let go, the
+spot picked and every teammate's box; after `Bot::think` the cmd's keys
+and which branch of `Bot::engage` set them; and on each tick with the
+target in sight and the line clear, the eye, target and teammates
+again. The 32 matches read `blocked` 13423 in `bot_match`; the print
+counts 13550 blocked ticks with the bipod up, in 2403 runs (a bot's
+consecutive blocked ticks). VERIFIED (the print, the runs).
+
+By the branch that set the tick's keys. VERIFIED (the print):
+
+| Ticks | Share | What the keys did |
+|---|---|---|
+| 6224 | 46% | walked to the sidestep (`Bot::engage`'s step) |
+| 2931 | 22% | none: a sidestep picked, the reaction delay running (`Target::react`), `Bot::engage` returns before any keys |
+| 2737 | 20% | no sidestep (3.13.8) |
+| 1111 | 8% | the step's keys replaced by the retreat's, the path to its cover or still at it (`Bot::retreat_keys`) |
+| 347 | 2.6% | an LMG not yet down deploying where it stands (`Bot::bipod`) |
+| 200 | 1.5% | the rest: a flee from a frag (55), no engage on the tick (58), 87 others |
+
+- The reaction delay sits at a run's start: 927 of its 998 stretches
+  open a run, and 995 last 1 to 7 ticks, skill 1's `reaction_min` 4
+  plus a draw under `reaction_spread` 4. VERIFIED (the print).
+  No key moves a bot that has not reacted yet, so those ticks are
+  `blocked` on any rule. INFERRED.
+- With its bipod down a blocked LMG is not counted in `blocked` at all
+  (`bot_match` skips a deployed body): 1915 more ticks in the 32
+  matches, 1789 of them on `Bot::bipod`. VERIFIED (the print).
+  `bot_match` counts them since in a column of their own, `down`.
+
+How the 2209 runs with a sidestep picked end, by which of the three
+moved between the run's last tick and the next one (the line traced
+again with the body, the teammates or the target of the next tick
+alone, the boxes grown by `FRIEND_MARGIN`). VERIFIED (the print):
+
+| End | Runs | Ticks |
+|---|---|---|
+| the body's own move clears the line | 897 | 4397 |
+| a teammate's move clears it | 373 | 2163 |
+| both | 192 | 966 |
+| the target's move clears it, alone or with another | 124 | 659 |
+| none of the three alone | 147 | 969 |
+| the target out of sight | 476 | 2749 |
+
+The candidates, against the print:
+
+- The spot does not clear the line from where the bot stands: a held
+  spot is checked again each tick from its own eye, and dropped as
+  reached (within `SIDESTEP_REACHED`, the line still blocked) on 123
+  ticks, against 8015 kept. VERIFIED (the print).
+- The teammate moves into the new line: a held spot dropped as no longer
+  clear on 548 ticks; a teammate's move ends 373 runs alone. VERIFIED
+  (the print).
+- The walk is slow: picks lie a median 56 units off the body (2807
+  picks). On the 6224 keyed ticks the body closes on the spot at a
+  median 66 units/s (quartiles 0 and 123). 2066 of them close at under
+  20 units/s, 1436 of those a pick's first tick (the velocity is read
+  before the tick's move, the path's walk still in it) and 438 its
+  second or third; 207 have the teammate within 80 units toward the
+  spot, the walk into his box. VERIFIED (the print). The keys are
+  `cos * 127` and `-sin * 127` of the spot's yaw off the aim, and
+  `PM_CmdScale` scales a move by its largest key over its length
+  (`pmove::walk::cmd_scale`). INFERRED (the code). The 6224 ticks'
+  keys run at 0.905 of full speed on average, down to 0.71 on a step
+  off the diagonal. VERIFIED (the print's keys).
+- Fire held or the old aim kept after the spot: the trigger holds only
+  on a tick whose own line is blocked (`Bot::trigger` reads
+  `BotView::friend_in_line`, traced from the tick's eye), and the aim
+  turns to the target through the walk. INFERRED (the code).
+- A stale target: the enemy is cached for `ENEMY_REFRESH_MS` (100 ms,
+  two ticks). INFERRED (the code). A target's move alone ends 52 runs.
+  VERIFIED (the print).
+
+So what keeps a bot blocked on its way is mostly the way itself, a
+median 56 units to walk, and the reaction delay ahead of it. INFERRED
+(the counts).
+
+The fix (`walk::full_keys`): the sidestep's keys put the larger one at
+127, so the step runs at full speed in any direction
+(`bots::fight::tests::a_sidestep_off_the_diagonal_runs_at_full_speed`,
+which fails without it). VERIFIED (the test).
+
+Tried, not kept: an LMG not yet down steps aside as any gun does before
+it deploys (`Bot::engage` skipping `Bot::bipod` while a sidestep is
+picked, the bipod still up). Rows "LMG" below, on the fix.
+
+`bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm TICKS=6000
+SET=vc_bot_vehicles=0`, seeds 0 to 383, release, each build with its
+`REDRAW=1` control (3.13.11); `down` is the blocked bot-ticks with the
+bipod down. One standard error of a row's kills is 141 to 146, of its
+`blocked` 2857 to 3412. VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|
+| master | 14 | 2 | 14 | 26976 | 217064 | 176083 | 26843 | 1596015 |
+| master, redrawn | 0 | 0 | 0 | 26951 | 221712 | 174271 | 28275 | 1583716 |
+| fix | 0 | 0 | 0 | 27033 | 216607 | 170112 | 26806 | 1610504 |
+| fix, redrawn | 0 | 0 | 0 | 26974 | 221855 | 168473 | 27768 | 1563804 |
+| fix, LMG | 1284 | 2 | 1275 | 26956 | 216697 | 171088 | 20628 | 1610145 |
+| fix, LMG, redrawn | 0 | 0 | 0 | 26835 | 220537 | 169898 | 20578 | 1561052 |
+
+- VERIFIED (the runs): master's row is 3.13.13's fix row to the count.
+  The fix takes `blocked` down 3.4% and 3.3% (5971 and 5798), 1.9
+  standard errors over both rows; kills move +57 and +23, rounds fired
+  -457 and +143. Kept.
+- VERIFIED (the runs): the LMG rule takes `down` from 26806 and 27768 to
+  20628 and 20578 and raises `blocked` by 976 and 1425, the two together
+  2.6% and 2.9% under the fix's; kills move -77 and -139 from the fix's
+  rows, rounds fired +90 and -1318. Not kept: no win on `blocked`, and
+  kills fall on both rows.
+- The LMG row's 1275 stalled bot-ticks are seed 344's bot 3, not
+  engaged and not holding an LMG: from server time 227.35 s it drops
+  from (876, -784, 103) into 3.13.1's slot and stands at (875.6, -783.8,
+  64) to the match's end, forward 110 at its waypoint, node (864.5,
+  -719.5, 64), its velocity 0. VERIFIED (a temporary per-tick print of
+  its goal, waypoint and cmd). Not traced further: the rule reshuffles
+  the match, and no build kept here plays it.
+- At 1.1, `MAPS=mp_carentan,mp_harbor,mp_depot,mp_brecourt GAMETYPE=tdm
+  TICKS=6000`, seeds 0 to 31 a map: master `gated` 2 (mp_carentan seed
+  5), kills 8301, rounds 58753, `blocked` 73602, cover hold 445071; the
+  fix `gated` 2 (mp_carentan seed 16, `stalled` 0), 8207, 58487, 72096
+  (-2.0%), 425129. One standard error of kills 137 to 139, of `blocked`
+  3124 to 3279. VERIFIED (the runs). The kills move under one standard
+  error.
+
+Left open: the reaction delay's and the retreat's blocked ticks, which
+no rule here moves; the rest of the walk, a median 56 units to a spot
+that clears only near its end; `flee`, the recall look and
+`cover_keys`, which key on the same circle of 127; and seed 344's slot.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

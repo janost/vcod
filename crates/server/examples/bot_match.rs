@@ -1675,8 +1675,10 @@ struct Match {
     /// 12 s stall ticks by the bot gates' rule: a tick engaged or holding
     /// a hull for crew is left out of the window, not counted as a hold.
     gated: u32,
-    /// Bot-ticks with a target in sight behind a teammate in the line.
+    /// Bot-ticks with a target in sight behind a teammate in the line, the
+    /// bipod up; `blocked_down` the same with it down.
     blocked: u32,
+    blocked_down: u32,
     /// Edges the followers gave up on, and those by a body
     /// (`Server::bot_edge_stalls`).
     edges: [u32; 2],
@@ -1799,7 +1801,7 @@ fn main() {
             a
         });
         println!(
-            "{} seed {}: ticks {} ended {} levels {} wins {:?} at {:?} score axis {} allies {} stalled {} held {} gated {} blocked {} edges {} by a body {} {} actions {:?} to objective {}",
+            "{} seed {}: ticks {} ended {} levels {} wins {:?} at {:?} score axis {} allies {} stalled {} held {} gated {} blocked {} down {} edges {} by a body {} {} actions {:?} to objective {}",
             m.map,
             m.seed,
             m.ticks,
@@ -1813,6 +1815,7 @@ fn main() {
             m.held,
             m.gated,
             m.blocked,
+            m.blocked_down,
             m.edges[0],
             m.edges[1],
             all.line(),
@@ -1856,7 +1859,7 @@ fn summarize(what: &str, results: &[&Match]) {
     let mut arm_wins: BTreeMap<String, u32> = BTreeMap::new();
     let mut arm_actions: BTreeMap<String, u32> = BTreeMap::new();
     let (mut stalled, mut held, mut ended, mut scores) = (0, 0, 0, [0i64; 2]);
-    let (mut gated, mut blocked) = (0, 0);
+    let (mut gated, mut blocked, mut blocked_down) = (0, 0, 0);
     let mut edges = [0u32; 2];
     let mut to_obj: Vec<usize> = Vec::new();
     let mut obj: BTreeMap<String, ObjSpread> = BTreeMap::new();
@@ -1891,6 +1894,7 @@ fn summarize(what: &str, results: &[&Match]) {
         held += m.held;
         gated += m.gated;
         blocked += m.blocked;
+        blocked_down += m.blocked_down;
         edges[0] += m.edges[0];
         edges[1] += m.edges[1];
         to_obj.extend(&m.to_objective);
@@ -1921,7 +1925,7 @@ fn summarize(what: &str, results: &[&Match]) {
     }
     println!("  ended {ended}  wins {wins:?}");
     println!(
-        "  score axis {} allies {}  actions {actions:?}  stalled {stalled} held {held} gated {gated} blocked {blocked}  edges {} by a body {}  to objective {}",
+        "  score axis {} allies {}  actions {actions:?}  stalled {stalled} held {held} gated {gated} blocked {blocked} down {blocked_down}  edges {} by a body {}  to objective {}",
         scores[0],
         scores[1],
         edges[0],
@@ -2550,6 +2554,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             .collect();
         ObjSpread::feed(&mut m.obj, &samples, &mut trail);
         for slot in sv.bot_slots() {
+            m.blocked_down += u32::from(
+                sv.bot_body(slot)
+                    .is_some_and(|b| b.playing && b.deployed && b.line_blocked),
+            );
             let Some(b) = sv.bot_body(slot).filter(|b| b.playing && !b.deployed) else {
                 hist.remove(&slot);
                 gate.remove(&slot);
