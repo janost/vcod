@@ -1049,9 +1049,14 @@ otherwise.
 - 1.7's position test, the server's and the client's, passes a brush the
   box only touches (`cod4-collision.md` 3.3). A test that looks for free
   room with `ClipMap::trace(p, p, ..)` takes a box flush with a wall as
-  room: `part_edges`' step search took a new step on mp_crash that way, and
-  the cylinder props dropped there at 45 degrees came to rest sunk 3 to 7.5
-  units into the world. It grows the box by 0.125.
+  room, and the box is the trace's capsule: its radius is the lesser of
+  the x and z halves, so a 72 by 72 by 56 box tests a 56-unit cube.
+  `part_edges`' step search took mp_crash's doorway threshold that way,
+  and the cylinder props dropped there at 45 degrees came to rest sunk 3
+  to 7.5 units into it. Retail sinks them the same: the cylinder
+  collider gives no contact when the side line falls off the face, and
+  the sweep holds the body (`cod4-gsc.md` 3.6.10). The search grows the
+  box by 0.125.
 - A ragdoll's joints are built in the model's base pose under the
   corpse's entity, before the bodies are placed at the snapshot, so their
   limits are the base pose's; and the build's 15-times friction never
