@@ -45,7 +45,9 @@
 //! and `-jump-uo.txt` (client halves `-legs-client-jump-*.txt`) are that
 //! walk on 1.5b and UO. `-both-drop.txt` and `-legs-client-both-drop.txt`
 //! are the both walk again with `probe_drop 1`: a `dropItem` start every
-//! frame (cod11-items.md 14.1.1).
+//! frame (cod11-items.md 14.1.1); `-both-drop-1.5.txt` and
+//! `-both-drop-uo.txt` (client halves `-legs-client-both-drop-*.txt`) are
+//! that walk on 1.5b and UO (14.1.2).
 //!
 //! `-legs-client-torso-1.5.txt` and `-torso-uo.txt` are the torso walk's
 //! client half on 1.5b and UO, compared for the anim selection alone: there
@@ -377,19 +379,20 @@ fn ours_walk(
     spawn: [f32; 2],
     spawn_msg: i32,
 ) -> Option<Ours> {
-    ours_placed(fs, client, ("probe_legs", LEGS_GSC), spawn, spawn_msg)
+    ours_placed(fs, client, ("probe_legs", LEGS_GSC), spawn, spawn_msg, &[])
 }
 
 const LEGS_GSC: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_legs.gsc");
 
-/// [`ours_walk`] under the gametype `(name, source)`.
+/// [`ours_walk`] under the gametype `(name, source)` with `cvars` set.
 fn ours_placed(
     fs: vcod_common::pk3::Pk3Fs,
     client: &str,
     (gametype, script): (&str, &str),
     spawn: [f32; 2],
     spawn_msg: i32,
+    cvars: &[(&str, &str)],
 ) -> Option<Ours> {
     let idle_ms = std::env::var("LEGS_IDLE_MS")
         .ok()
@@ -405,7 +408,7 @@ fn ours_placed(
     // retail's spawn stood (cod11-gsc-object-model.md 16.2); from the
     // lump's origin ours' body fell onto it and set its idle late.
     let pin = (placed_spawn(&fs, spawn).unwrap_or(origin), angles);
-    run_ours(fs, gametype, script, client, idle_ms, Some(pin), &[])
+    run_ours(fs, gametype, script, client, idle_ms, Some(pin), cvars)
 }
 
 /// Retail's `placeSpawnpoint` height for the mp_carentan deathmatch point
@@ -1207,18 +1210,38 @@ fn a_body_jumping_on_the_run_is_posed_like_retail_on_uo() {
 /// [`check_probe_both_take`], ours spawned where retail's probe did: those
 /// controllers ease from the spawn's view.
 fn check_placed_both_take(fs: vcod_common::pk3::Pk3Fs, take: &str) {
+    run_placed_both_take(fs, take, &[]);
+}
+
+/// [`check_placed_both_take`] with the take's `cvars` set on ours,
+/// returning ours' run and the server half's path.
+fn run_placed_both_take(
+    fs: vcod_common::pk3::Pk3Fs,
+    take: &str,
+    cvars: &[(&str, &str)],
+) -> (Ours, String) {
     let server = format!("tests/fixtures/movers/mp_carentan-dm-{take}.txt");
     let client = format!("tests/fixtures/movers/mp_carentan-dm-legs-client-{take}.txt");
     let spawn = walk(&std::fs::read_to_string(&client).unwrap())
         .spawned_at
         .expect("the capture logs the join");
-    let run = ours_placed(fs, &client, ("probe_both", BOTH_GSC), spawn, SPAWN_MSG).unwrap();
+    let run = ours_placed(
+        fs,
+        &client,
+        ("probe_both", BOTH_GSC),
+        spawn,
+        SPAWN_MSG,
+        cvars,
+    )
+    .unwrap();
     check_torso_pose(&run, &server, &client, 400);
+    (run, server)
 }
 
 /// A drop's start off retail's, each component: ours reads 0.0001 at worst
-/// off the kept records, where off the slerped clips the throws' blends read
-/// up to 0.0037 and other frames 0.0007 (cod11-items.md 14.1.1).
+/// off the engine's records, where off the slerped clips the throws' blends
+/// read up to 0.0037 on 1.1d and 0.52 on 1.5b (cod11-items.md 14.1.1,
+/// 14.1.2).
 const DROP_TOL: f32 = 0.0005;
 
 /// Frames a drop may read up to [`DROP_GAP_TOL`] off, each with why.
@@ -1228,6 +1251,20 @@ const DROP_GAPS: &[(i32, i32, &str)] = &[(
     "the switch to the frag's torso clip blending in: 0.0055, the tags 0.01 (cod11-items.md 14.1.1)",
 )];
 const DROP_GAP_TOL: f32 = 0.01;
+
+/// [`DROP_GAPS`] on 1.5b: the same three frames.
+const DROP_GAPS_15: &[(i32, i32, &str)] = &[(
+    26650,
+    26750,
+    "the switch to the frag's torso clip blending in: 0.0054, the tags 0.01 (cod11-items.md 14.1.2)",
+)];
+
+/// [`DROP_GAPS`] on UO: the same three frames.
+const DROP_GAPS_UO: &[(i32, i32, &str)] = &[(
+    26650,
+    26750,
+    "the switch to the frag's torso clip blending in: 0.0061, the tags 0.01 (cod11-items.md 14.1.2)",
+)];
 
 /// `probe_both`'s `PROBE d` lines: each frame's drop start off the player's
 /// origin.
@@ -1252,7 +1289,36 @@ fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does() {
     let Some((run, server)) = run_probe_both_take("both-drop", &[("probe_drop", "1")]) else {
         return;
     };
-    let retail = drops(std::fs::read_to_string(&server).unwrap().lines());
+    check_drops(&run, &server, DROP_GAPS);
+}
+
+/// [`a_weapon_dropped_off_a_blending_body_starts_where_retails_does`] on
+/// 1.5b (`-both-drop-1.5.txt`), ours spawned on retail's spawn point: the
+/// tag off 1.5b's stored records (cod11-items.md 14.1.2).
+#[test]
+fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does_on_15() {
+    let Some(fs) = vcod_common::testing::game_fs_15() else {
+        return;
+    };
+    let (run, server) = run_placed_both_take(fs, "both-drop-1.5", &[("probe_drop", "1")]);
+    check_drops(&run, &server, DROP_GAPS_15);
+}
+
+/// [`a_weapon_dropped_off_a_blending_body_starts_where_retails_does_on_15`]
+/// on UO (`-both-drop-uo.txt`).
+#[test]
+fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does_on_uo() {
+    let Some(fs) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    let (run, server) = run_placed_both_take(fs, "both-drop-uo", &[("probe_drop", "1")]);
+    check_drops(&run, &server, DROP_GAPS_UO);
+}
+
+/// Every `PROBE d` start of `server` against ours' run within [`DROP_TOL`],
+/// the frames `gaps` names within [`DROP_GAP_TOL`]; more than 400 compared.
+fn check_drops(run: &Ours, server: &str, gaps: &[(i32, i32, &str)]) {
+    let retail = drops(std::fs::read_to_string(server).unwrap().lines());
     let ours = drops(run.log.iter().map(String::as_str));
     let mut bad = Vec::new();
     let (mut compared, mut worst) = (0, 0.0f32);
@@ -1262,7 +1328,7 @@ fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does() {
         };
         compared += 1;
         let d = off(*r, *o);
-        let gap = DROP_GAPS.iter().any(|(a, b, _)| (a..=b).contains(&t));
+        let gap = gaps.iter().any(|(a, b, _)| (a..=b).contains(&t));
         let tol = if gap { DROP_GAP_TOL } else { DROP_TOL };
         if !gap {
             worst = worst.max(d);
@@ -1274,7 +1340,7 @@ fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does() {
             bad.push(format!("{t} drop: retail {r:?} ours {o:?} off {d:.4}"));
         }
     }
-    eprintln!("{compared} drops compared, worst {worst:.4} outside DROP_GAPS");
+    eprintln!("{compared} drops compared, worst {worst:.4} outside the gaps");
     assert!(compared > 400, "only {compared} drops compared");
     assert!(
         bad.is_empty(),
