@@ -24,6 +24,8 @@
 #   PROBE_UNTIL      ERE: stop once games_mp.log has a matching line (default
 #                    `PROBE [a-z_]*done`); SECS (default 25) bounds the run.
 #                    An error in the probe's own file stops it too
+#   GDB_PY           runs the server under gdb with this script sourced
+#                    (absolute path; the script starts the inferior)
 #
 #   tools/run_probe_cod4_gsc.sh <probe.gsc> [map]
 set -euo pipefail
@@ -61,7 +63,7 @@ python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.wri
   "$HOMES/mods/vcodprobe/z_vcodprobe.iwd" "$STAGE/maps/mp/gametypes/war.gsc"
 export TREE HOMES MAP
 export PORT="${PORT:-28975}" SECS="${SECS:-25}" DEVELOPER="${DEVELOPER:-1}"
-export PRE_MAP_ARGS="${PRE_MAP_ARGS:-}"
+export PRE_MAP_ARGS="${PRE_MAP_ARGS:-}" GDB_PY="${GDB_PY:-}"
 export PROBE_UNTIL="${PROBE_UNTIL:-PROBE [a-z_]*done}"
 CONSOLE="$HOMEP/console.log"
 FATAL_AWK='c > 0 { print; c--; next }
@@ -74,7 +76,9 @@ ip link set lo up
 cd "$TREE"
 # PRE_MAP_ARGS is split on purpose: it is a list of engine arguments
 # shellcheck disable=SC2086
-LD_LIBRARY_PATH=. ./cod4_lnxded +set fs_basepath "$TREE" +set fs_homepath "$HOMES" \
+GDB=()
+[ -n "$GDB_PY" ] && GDB=(gdb -batch -nx -x "$GDB_PY" --args)
+LD_LIBRARY_PATH=. "${GDB[@]}" ./cod4_lnxded +set fs_basepath "$TREE" +set fs_homepath "$HOMES" \
   +set fs_game mods/vcodprobe +set dedicated 1 +set developer "$DEVELOPER" \
   +set logfile 2 +set g_log games_mp.log +set g_logSync 1 +set sv_pure 0 \
   +set net_ip 127.0.0.1 +set net_port "$PORT" +set g_gametype war \
