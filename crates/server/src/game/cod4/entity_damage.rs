@@ -8,10 +8,12 @@ use std::rc::Rc;
 use glam::{Quat, Vec3};
 use vcod_cod4::assets::model::XModelCollSurf;
 use vcod_cod4::pmove::weapon::WeaponDef;
-use vcod_gsc::{EntId, Host, Value};
+use vcod_common::x87::F80;
+use vcod_gsc::{Cx, EntId, Host, Value};
 
 use super::level::Cod4Level;
 use super::missile;
+use crate::game::host::GameHost;
 
 /// One model of an entity's DObj as a round meets it: its collision
 /// surfaces (model space), its bone names and the `partBits` `hidePart`
@@ -58,13 +60,14 @@ pub(crate) struct DamageBox {
 }
 
 impl DamageBox {
+    /// `p` in the entity's frame as `SV_PointTraceToEntity` moves the line
+    /// (`cod4_lnxded` 0x819211a): `p - origin` kept, each dot on the stack,
+    /// stored.
     fn local(&self, p: Vec3) -> Vec3 {
-        let d = p - self.origin;
-        Vec3::new(
-            d.dot(self.axis[0]),
-            d.dot(self.axis[1]),
-            d.dot(self.axis[2]),
-        )
+        let f = F80::from_f32;
+        let d: [F80; 3] = std::array::from_fn(|i| f(p[i]) - f(self.origin[i]));
+        let dot = |r: Vec3| ((d[0] * f(r.x) + d[1] * f(r.y)) + d[2] * f(r.z)).to_f32();
+        Vec3::new(dot(self.axis[0]), dot(self.axis[1]), dot(self.axis[2]))
     }
 
     /// Where `start` to `end` first crosses one of the models' collision
@@ -100,7 +103,8 @@ impl DamageBox {
         let p = &self.parts[k];
         Some(ModelHit {
             fraction: tr.fraction,
-            normal: self.axis[0] * n.x + self.axis[1] * n.y + self.axis[2] * n.z,
+            // Summed on the stack, one store a component (0x817e01b..0x817e075).
+            normal: vcod_common::x87::out_of_frame_x87(n, &self.axis),
             surface_flags: tr.surface_flags,
             model: p.model.clone(),
             tag: p.tag.clone(),
@@ -154,134 +158,149 @@ impl Cod4Level {
     /// meets.
     pub(super) fn damage_boxes(&mut self) -> Vec<DamageBox> {
         let ids: Vec<EntId> = self.rt.host.script_takedamage.iter().copied().collect();
-        self.boxes_of(ids)
+        self.rt.with_host(|h, cx| boxes_of(h, cx, ids))
     }
 
-    /// What a round meets past the world and the bodies: [`Self::damage_boxes`]'
-    /// entities and every linked script model whose contents (0x2080,
-    /// `SP_script_model` 0x809b964; `notSolid` 0) meet the shot's mask,
-    /// open to damage or not (`SV_PointTraceToEntity`: a DObj
-    /// entity flagged 4, 0x809b95d, is traced by its models'
-    /// collision), in entity order.
+    /// [`shot_boxes`] on this level.
     pub(super) fn shot_boxes(&mut self) -> Vec<DamageBox> {
-        use crate::game::entity::LinkKind;
-        let mut ids: std::collections::BTreeSet<EntId> =
-            self.rt.host.script_takedamage.iter().copied().collect();
-        ids.extend(self.rt.host.ents.iter_inuse().filter_map(|(id, e)| {
-            let l = e.link.as_ref()?;
-            (l.kind == LinkKind::ScriptModel
-                && l.contents as u32 & super::combat::MASK_SHOT != 0
-                && !e.unlinked)
-                .then_some(id)
-        }));
-        self.boxes_of(ids.into_iter().collect())
+        self.rt.with_host(shot_boxes)
     }
+}
 
-    fn boxes_of(&mut self, ids: Vec<EntId>) -> Vec<DamageBox> {
-        let mut out = Vec::new();
-        for id in ids {
-            let Some(e) = self.rt.host.ents.get(id) else {
-                continue;
+/// What a round meets past the world and the bodies: the entities open to
+/// damage and [`script_model_boxes`] under the shot's mask, in entity order.
+fn shot_boxes(host: &mut GameHost, cx: &mut Cx) -> Vec<DamageBox> {
+    let mut ids: std::collections::BTreeSet<EntId> =
+        host.script_takedamage.iter().copied().collect();
+    ids.extend(script_models(host, super::combat::MASK_SHOT));
+    boxes_of(host, cx, ids.into_iter().collect())
+}
+
+/// Every linked script model whose contents (0x2080, `SP_script_model`
+/// 0x809b964; `notSolid` 0) meet `mask`, open to damage or not, as a
+/// locational trace meets it: `SV_PointTraceToEntity` traces a DObj entity
+/// flagged 4 (0x809b95d) by its models' collision (0x817de77..0x817dea9),
+/// in entity order.
+pub(crate) fn script_model_boxes(host: &mut GameHost, cx: &mut Cx, mask: u32) -> Vec<DamageBox> {
+    let ids = script_models(host, mask);
+    boxes_of(host, cx, ids)
+}
+
+fn script_models(host: &GameHost, mask: u32) -> Vec<EntId> {
+    use crate::game::entity::LinkKind;
+    host.ents
+        .iter_inuse()
+        .filter_map(|(id, e)| {
+            let l = e.link.as_ref()?;
+            (l.kind == LinkKind::ScriptModel && l.contents as u32 & mask != 0 && !e.unlinked)
+                .then_some(id)
+        })
+        .collect()
+}
+
+fn boxes_of(host: &mut GameHost, cx: &mut Cx, ids: Vec<EntId>) -> Vec<DamageBox> {
+    let mut out = Vec::new();
+    for id in ids {
+        let Some(e) = host.ents.get(id) else {
+            continue;
+        };
+        if e.client.is_some() {
+            continue;
+        }
+        let attachments = e.attachments.clone();
+        let (model, origin, angles, attached) = {
+            let mut f = |n: &str| {
+                let a = cx.intern_folded(n);
+                host.get_field(cx, id, a)
             };
-            if e.client.is_some() {
-                continue;
-            }
-            let attachments = e.attachments.clone();
-            let (model, origin, angles, attached) = self.rt.with_host(|h, cx| {
-                let f = |h: &mut crate::game::host::GameHost, cx: &mut vcod_gsc::Cx, n: &str| {
-                    let a = cx.intern_folded(n);
-                    h.get_field(cx, id, a)
-                };
-                let model = match f(h, cx, "model") {
-                    Value::String(s) => cx.resolve(s).to_ascii_lowercase(),
-                    _ => String::new(),
-                };
-                let v = |v: Value| match v {
-                    Value::Vector(v) => Vec3::from(v),
-                    _ => Vec3::ZERO,
-                };
-                let attached: Vec<(String, String)> = attachments
-                    .iter()
-                    .map(|&(m, t)| (cx.resolve(m).to_string(), cx.resolve(t).to_string()))
-                    .collect();
-                (
-                    model,
-                    v(f(h, cx, "origin")),
-                    v(f(h, cx, "angles")),
-                    attached,
-                )
-            });
-            let c4 = self.rt.host.cod4();
-            let bones = |m: &str| c4.model_bones.get(m).cloned().unwrap_or_default();
-            let mut parts = Vec::new();
-            if let Some(surfs) = c4.model_coll.get(&model).filter(|s| !s.is_empty()) {
-                parts.push(ModelPart {
-                    surfs: surfs.clone(),
-                    bones: bones(&model),
-                    hidden: c4
-                        .part_bits
-                        .get(&id.0)
-                        .filter(|p| p.0 == id)
-                        .map_or([0; 4], |p| p.1),
-                    model: String::new(),
-                    tag: String::new(),
-                    at: Vec3::ZERO,
-                    rot: Quat::IDENTITY,
-                });
-            }
-            for (m, t) in attached {
-                let key = m.to_ascii_lowercase();
-                let Some(surfs) = c4.model_coll.get(&key).filter(|s| !s.is_empty()) else {
-                    continue;
-                };
-                // The attachment's root sits on the base model's tag at its
-                // bind pose (`cod4_model_tag`'s placement); no tag, the root.
-                let pose = if t.is_empty() {
-                    Some((Vec3::ZERO, Quat::IDENTITY))
-                } else {
-                    c4.model_tags.get(&model).and_then(|tags| {
-                        tags.iter()
-                            .find(|(n, _, _)| n.eq_ignore_ascii_case(&t))
-                            .map(|&(_, p, r)| (p, r))
-                    })
-                };
-                let Some((at, rot)) = pose else { continue };
-                parts.push(ModelPart {
-                    surfs: surfs.clone(),
-                    bones: bones(&key),
-                    hidden: [0; 4],
-                    model: m,
-                    tag: t,
-                    at,
-                    rot,
-                });
-            }
-            let key = (
-                model,
-                parts
-                    .iter()
-                    .map(|p| (p.model.clone(), p.tag.clone()))
-                    .collect(),
-            );
-            let bounds = *self
-                .box_bounds
-                .entry(key)
-                .or_insert_with(|| parts_bounds(&parts));
-            let Some((mins, maxs)) = bounds else {
-                continue;
+            let (model, origin, angles) = (f("model"), f("origin"), f("angles"));
+            let model = match model {
+                Value::String(s) => cx.resolve(s).to_ascii_lowercase(),
+                _ => String::new(),
             };
-            out.push(DamageBox {
-                id,
-                origin,
-                axis: vcod_common::x87::angles_to_axis(angles),
-                mins,
-                maxs,
-                parts,
+            let v = |v: Value| match v {
+                Value::Vector(v) => Vec3::from(v),
+                _ => Vec3::ZERO,
+            };
+            let attached: Vec<(String, String)> = attachments
+                .iter()
+                .map(|&(m, t)| (cx.resolve(m).to_string(), cx.resolve(t).to_string()))
+                .collect();
+            (model, v(origin), v(angles), attached)
+        };
+        let c4 = host.cod4();
+        let bones = |m: &str| c4.model_bones.get(m).cloned().unwrap_or_default();
+        let mut parts = Vec::new();
+        if let Some(surfs) = c4.model_coll.get(&model).filter(|s| !s.is_empty()) {
+            parts.push(ModelPart {
+                surfs: surfs.clone(),
+                bones: bones(&model),
+                hidden: c4
+                    .part_bits
+                    .get(&id.0)
+                    .filter(|p| p.0 == id)
+                    .map_or([0; 4], |p| p.1),
+                model: String::new(),
+                tag: String::new(),
+                at: Vec3::ZERO,
+                rot: Quat::IDENTITY,
             });
         }
-        out
+        for (m, t) in attached {
+            let key = m.to_ascii_lowercase();
+            let Some(surfs) = c4.model_coll.get(&key).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            // The attachment's root sits on the base model's tag at its
+            // bind pose (`cod4_model_tag`'s placement); no tag, the root.
+            let pose = if t.is_empty() {
+                Some((Vec3::ZERO, Quat::IDENTITY))
+            } else {
+                c4.model_tags.get(&model).and_then(|tags| {
+                    tags.iter()
+                        .find(|(n, _, _)| n.eq_ignore_ascii_case(&t))
+                        .map(|&(_, p, r)| (p, r))
+                })
+            };
+            let Some((at, rot)) = pose else { continue };
+            parts.push(ModelPart {
+                surfs: surfs.clone(),
+                bones: bones(&key),
+                hidden: [0; 4],
+                model: m,
+                tag: t,
+                at,
+                rot,
+            });
+        }
+        let key = (
+            model,
+            parts
+                .iter()
+                .map(|p| (p.model.clone(), p.tag.clone()))
+                .collect(),
+        );
+        let bounds = *host
+            .cod4_mut()
+            .box_bounds
+            .entry(key)
+            .or_insert_with(|| parts_bounds(&parts));
+        let Some((mins, maxs)) = bounds else {
+            continue;
+        };
+        out.push(DamageBox {
+            id,
+            origin,
+            axis: vcod_common::x87::angles_to_axis(angles),
+            mins,
+            maxs,
+            parts,
+        });
     }
+    out
+}
 
+impl Cod4Level {
     /// Test-facing: the script models a round meets ([`Self::shot_boxes`]),
     /// `(number, origin, open to damage)`.
     #[cfg(any(test, feature = "testing"))]
@@ -445,9 +464,9 @@ impl Cod4Level {
     }
 }
 
-/// [`Cod4Level::shot_boxes`]' bounds of a model and its attachments, by
-/// the base model's name and each attachment's model and tag.
-pub(super) type BoxBounds =
+/// [`shot_boxes`]' bounds of a model and its attachments, by the base
+/// model's name and each attachment's model and tag.
+pub(crate) type BoxBounds =
     std::collections::HashMap<(String, Vec<(String, String)>), Option<(Vec3, Vec3)>>;
 
 /// The bounds a blast reads: the base model's surfaces, else the

@@ -704,6 +704,9 @@ pub struct Cod4HostState {
     /// the script traces cut (`clip::Body4`, `clip::Brush4`).
     pub trace_bodies: Vec<clip::Body4>,
     pub trace_brushes: Vec<clip::Brush4>,
+    /// Each model and attachment set's box (`entity_damage::shot_boxes`):
+    /// its surfaces and tags never change.
+    pub(crate) box_bounds: entity_damage::BoxBounds,
     /// The same frame's playing bodies posed (`combat::PosedBody4`), what
     /// the locational script traces score instead of their boxes.
     pub posed_bodies: Vec<combat::PosedBody4>,
@@ -979,6 +982,7 @@ impl Default for Cod4HostState {
             trace_bodies: Vec::new(),
             posed_bodies: Vec::new(),
             trace_brushes: Vec::new(),
+            box_bounds: Default::default(),
         }
     }
 }
