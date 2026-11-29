@@ -21,8 +21,15 @@ impl Bot {
     /// (bot-navigation.md section 3, "mp_hurtgen's crease"). A player
     /// there has `kill` left, and so does the bot, once per wait.
     /// Or [`BotView::stranded`] for [`STRAND_TICKS`]: the wander keeps off
-    /// the fall, and the graph has no way on.
+    /// the fall, and the graph has no way on. Counts [`Self::held`]'s ticks
+    /// too.
     pub(super) fn wedged(&mut self, view: &BotView) -> bool {
+        let still = glam::Vec3::from(view.velocity).length_squared() < HELD_SPEED * HELD_SPEED;
+        self.held_ticks = if still && !(view.on_ground || view.on_ladder || view.linked) {
+            self.held_ticks + 1
+        } else {
+            0
+        };
         self.strand_ticks = if view.stranded {
             self.strand_ticks + 1
         } else {
@@ -47,6 +54,16 @@ impl Bot {
         }
         self.wedge_ticks = 0;
         true
+    }
+
+    /// At rest in the air for [`HELD_SPLIT_TICKS`]: the tick goes out as
+    /// a climber's cmds (`nav::tick_times`). mp_rocket's crease at (9499.2,
+    /// 1955.0, 280.3) holds a body at rest, retail's too; in 50 ms cmds no
+    /// key frees it, split a third of the headings do (bot-navigation.md
+    /// 3.13.3). A slow slide is no hold: split, one on mp_rhinevalley's
+    /// slope ran down it off its way.
+    pub(crate) fn held(&self) -> bool {
+        self.held_ticks >= HELD_SPLIT_TICKS
     }
 
     /// The bot eases to a walk behind a teammate just ahead
@@ -940,6 +957,10 @@ const RUNG_GRACE: u32 = 10;
 const TOPPING_REACH: f32 = 24.0;
 /// Five seconds held off the ground within a unit of one spot.
 const WEDGE_TICKS: u32 = 100;
+/// A fifth of a second at rest: no jump's top holds that long.
+const HELD_SPLIT_TICKS: u32 = 4;
+/// Units/s under which a body off the ground is at rest.
+const HELD_SPEED: f32 = 1.0;
 /// Ten seconds nearest a node with no way on.
 const STRAND_TICKS: u32 = 200;
 const WEDGE_SLACK: f32 = 1.0;
@@ -2102,6 +2123,32 @@ mod tests {
         // A round's one life is worth more than the crease costs.
         v.one_life = true;
         assert_eq!(ticks(&mut bot, &v), None, "one life a round");
+    }
+
+    /// A body at rest in the air sends its tick split from its
+    /// [`HELD_SPLIT_TICKS`]th tick there, the climber's cmds that free it
+    /// from mp_rocket's crease (bot-navigation.md 3.13.3); sliding, or on
+    /// the ground, one cmd.
+    #[test]
+    fn a_body_held_in_the_air_splits_its_cmds() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        let held_after = |bot: &mut Bot, v: &BotView| {
+            (1..=2 * HELD_SPLIT_TICKS).find(|_| {
+                bot.think(v);
+                bot.held()
+            })
+        };
+        assert_eq!(held_after(&mut bot, &v), None, "on the ground");
+        v.on_ground = false;
+        v.velocity = [0.0, -3.0, -1.0];
+        assert_eq!(held_after(&mut bot, &v), None, "sliding");
+        v.velocity = [0.0; 3];
+        assert_eq!(held_after(&mut bot, &v), Some(HELD_SPLIT_TICKS));
+        v.on_ground = true;
+        bot.think(&v);
+        assert!(!bot.held(), "landed");
     }
 
     /// mp_ship, seed 577: a bot slid off the bow roof into the gutter at

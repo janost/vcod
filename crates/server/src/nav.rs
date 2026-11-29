@@ -28,8 +28,8 @@ mod walk;
 #[cfg(test)]
 use build::ladders;
 use build::{
-    ARRIVE, ASIDE_DROP, COAST_TICKS, LADDER_TICKS, LEVEL, MAX_EXPANSIONS, MISS_EYE, SPACING_MAX,
-    SPACING_MIN, Z_MERGE, max_drop, paced_drop, stands,
+    ARRIVE, ASIDE_DROP, COAST_TICKS, LADDER_TICKS, LEVEL, MISS_EYE, SPACING_MAX, SPACING_MIN,
+    Z_MERGE, max_drop, paced_drop, stands,
 };
 pub use build::{LADDER_PITCH, SIDESTEP_MAX, SIDESTEP_MIN};
 use cache::{CacheKey, Cancelled};

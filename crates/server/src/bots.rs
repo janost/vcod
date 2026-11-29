@@ -457,6 +457,9 @@ pub struct Bot {
     /// and the ticks since (`Bot::wedged`).
     wedge_at: [f32; 3],
     wedge_ticks: u32,
+    /// Ticks in a row off the ground and off the rungs, unlinked, at rest
+    /// (`Bot::held`).
+    held_ticks: u32,
     /// Ticks in a row [`BotView::stranded`].
     strand_ticks: u32,
     /// Ticks with no round left in any gun, launcher or pistol.
@@ -633,6 +636,7 @@ impl Bot {
             unpin: None,
             wedge_at: [f32::INFINITY; 3],
             wedge_ticks: 0,
+            held_ticks: 0,
             strand_ticks: 0,
             dry_ticks: 0,
             kill: false,
