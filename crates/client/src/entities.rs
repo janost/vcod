@@ -22,7 +22,7 @@ use vcod_common::net::trajectory::{TR_INTERPOLATE, TR_LINEAR_STOP, Trajectory};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::playerpose::{
     BG_SWING_SPEED, BodyAngles, BodyInput, BodySeat, BodySlope, Controllers, PoseInputs,
-    SeatWeapon, pose_player, pose_player_drawn, seat_inputs,
+    SeatWeapon, pose_player, seat_inputs,
 };
 use vcod_common::pmove::MoveRules;
 use vcod_common::pmove::movers::SnapshotMovers;
@@ -915,14 +915,13 @@ struct HeldPose {
     turret_left: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
     seat_leaves: Vec<(usize, Vec<(usize, f32)>)>,
     controllers: Option<Controllers>,
-    /// A 1.1 body, drawn off the engine's records: 1.1's sampler sums each
-    /// clip's keys lerped unnormalized (cod11-movers.md 15.8.3).
-    kept: bool,
 }
 
 impl HeldPose {
     /// The server's pose: the legs and torso clocks' clips blended as the
-    /// tree walk blends its nodes, then the controllers.
+    /// tree walk blends its nodes, then the controllers. Drawn off the
+    /// engine's records, as the 1.1, 1.5 and UO clients' one sampler sums
+    /// each clip's keys lerped unnormalized (cod11-movers.md 15.8.3).
     fn pose(
         self,
         anims: &PlayerAnims,
@@ -949,16 +948,10 @@ impl HeldPose {
             controllers: self.controllers,
             leaf_times: Vec::new(),
             node_time: false,
-            arith: match self.kept {
-                true => vcod_common::patch::Arith::Kept,
-                false => vcod_common::patch::Arith::Stored,
-            },
+            arith: vcod_common::patch::Arith::for_client(),
             binds: Some(&self.assembly.binds),
         };
         let skel = &self.assembly.skeleton;
-        if !self.kept {
-            return pose_player_drawn(skel, &inputs, |n| load_clip(clips, fs, n));
-        }
         let mut pose = pose_player(skel, &inputs, |n| load_clip(clips, fs, n));
         pose.locals_from_kept(skel);
         pose
@@ -2748,7 +2741,6 @@ fn step_player_pose(
         turret_left: st.turret.left.clone(),
         seat_leaves: st.seat.next(goal),
         controllers,
-        kept: rules == MoveRules::V1_1,
     };
     // The body the camera is inside is posed only when a
     // tag on it is read (`EntityScene::tag_pose`).
@@ -3391,7 +3383,6 @@ mod tests {
             turret_left: None,
             seat_leaves: Vec::new(),
             controllers: Some(Controllers::default()),
-            kept: true,
         };
         let bi = skel.bone_index("tag_weapon_right").unwrap();
         let want = held()
@@ -3766,7 +3757,7 @@ mod tests {
     /// Each rider in the UO seat captures draws as vcod-server poses him:
     /// the seat tag off the drawn vehicle is the one the server places him
     /// at (its hull-only pose, `vehicle::seat::posed_as`), and the
-    /// controllers and seat blend the draw path hands `pose_player_drawn` are the
+    /// controllers and seat blend the draw path hands `pose_player` are the
     /// server's `BodyPose` ones but for the cgame's steer scale.
     #[test]
     fn a_drawn_rider_is_posed_as_the_server_poses_him() {

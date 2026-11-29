@@ -361,7 +361,8 @@ pub struct PoseBuffer {
     /// and the controllers; `None` once anything else has set a local.
     records: Option<Vec<Record>>,
     /// Whose arithmetic the records' walk follows: 1.1d's kept stack
-    /// (`Arith::Kept`) or 1.5b's and UO's stores.
+    /// (`Arith::Kept`), 1.5b's and UO's stores, or the Windows clients'
+    /// (`Arith::Msvc`).
     arith: Arith,
 }
 
@@ -371,7 +372,8 @@ impl PoseBuffer {
     }
 
     /// [`PoseBuffer::new`] whose records the engine `arith` names walks:
-    /// 1.1d's (`Arith::Kept`) or 1.5b's and UO's (`Arith::Stored`).
+    /// 1.1d's (`Arith::Kept`), 1.5b's and UO's (`Arith::Stored`) or the
+    /// Windows clients' (`Arith::Msvc`).
     pub fn new_in(skel: &Skeleton, arith: Arith) -> PoseBuffer {
         PoseBuffer {
             records: Some(skel.bones.iter().map(Record::bind).collect()),
@@ -685,24 +687,27 @@ fn key_span<T>(frames: &[(u16, T)], frame_pos: f64, kept: bool) -> Option<(usize
 /// One clip summed into `dest` at `weight` (UO 0x80b9b72): each key's
 /// shorts lerped and times `weight / 32767` (stored), each translation key
 /// lerped and times `weight`, every sum stored, the weight added. 1.1d's
-/// (`cod_lnxded` 0x80b8370, `kept`) keeps the frame, the key fraction and
-/// `weight / 32767` on the stack and rounds each sum once.
+/// (`cod_lnxded` 0x80b8370, `Arith::Kept`) keeps the frame, the key
+/// fraction and `weight / 32767` on the stack and rounds each sum once.
+/// The Windows clients' (`Arith::Msvc`, `CoDMP.exe` 1.1 0x484280, 1.5
+/// 0x489810, `CoDUOMP.exe` 0x497000) store the frame and the scale and keep
+/// the fraction (cod11-movers.md 15.8.3).
 fn sample_records(
     dest: &mut [Record],
     anim: &XAnim,
     binding: &AnimBinding,
     frame: f64,
     weight: f32,
-    kept: bool,
+    arith: Arith,
 ) {
     let w = f64::from(weight);
-    let (frame, scale) = if kept {
-        (frame, f64::from(SHORT_SCALE) * w)
-    } else {
-        (
+    let kept = arith != Arith::Stored;
+    let (frame, scale) = match arith {
+        Arith::Kept => (frame, f64::from(SHORT_SCALE) * w),
+        Arith::Stored | Arith::Msvc => (
             f64::from(st(frame)),
             f64::from(st(f64::from(SHORT_SCALE) * w)),
-        )
+        ),
     };
     for (track, slot) in anim.tracks.iter().zip(&binding.0) {
         let Some(bi) = *slot else { continue };
@@ -748,14 +753,17 @@ fn sample_records(
 /// (`cod_lnxded` 0x80bbea8, `kept`) runs the same calls and keeps each
 /// scale on the stack: the root's `1 / w`, a nested node's `w / sqrt` over
 /// the unrounded square sum (only the root stored, 0x80bc3de) and its
-/// offsets' `w / weight`.
-fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: bool, kept: bool) {
+/// offsets' `w / weight`. The Windows clients' (`Arith::Msvc`, `CoDMP.exe`
+/// 1.1 0x486ec0, 1.5 0x48c3a0, `CoDUOMP.exe` 0x499d50) are 1.1d's but for
+/// a nested node's square sum, from `q3`, and its root, kept.
+fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: bool, arith: Arith) {
+    let kept = arith != Arith::Stored;
     let children = match node {
         &Blend::Clip((anim, binding, frame, _)) => {
             if first {
                 dest.fill(Record::ZERO);
             }
-            sample_records(dest, anim, binding, frame, weight, kept);
+            sample_records(dest, anim, binding, frame, weight, arith);
             return;
         }
         Blend::Node(_, c) => c,
@@ -768,7 +776,7 @@ fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: boo
             }
             return;
         }
-        [only] => return walk(only, weight, dest, first, nested, kept),
+        [only] => return walk(only, weight, dest, first, nested, arith),
         _ => {}
     }
     let mut own = if first {
@@ -782,26 +790,29 @@ fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: boo
             None => dest,
         };
         for (i, child) in active.iter().enumerate() {
-            walk(child, child.weight(), buf, i == 0, true, kept);
+            walk(child, child.weight(), buf, i == 0, true, arith);
         }
     }
     let w = f64::from(weight);
     // `((q0² + q1²) + q2²) + q3²` on the x87 stack, stored once (UO
-    // 0x80be0f3..0x80be121, 1.5b 0x80c8d5f..0x80c8d8d).
+    // 0x80be0f3..0x80be121, 1.5b 0x80c8d5f..0x80c8d8d); the Windows
+    // clients' `((q3² + q1²) + q0²) + q2²` kept (`CoDMP.exe` 1.1
+    // 0x4873e3..0x487415).
     let len = |q: &[f32; 4]| {
         let q = q.map(f64::from);
-        let n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
-        if kept { n } else { f64::from(st(n)) }
+        match arith {
+            Arith::Msvc => q[3] * q[3] + q[1] * q[1] + q[0] * q[0] + q[2] * q[2],
+            Arith::Kept => q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3],
+            Arith::Stored => f64::from(st(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])),
+        }
     };
     // `w / sqrt(n)`: 1.1d's `fsqrt` stored and the quotient kept, 1.5b's
-    // and UO's libm root and the quotient stored.
-    let unit = |n: f64| {
-        let root = f64::from(st(n.sqrt()));
-        if kept {
-            w / root
-        } else {
-            f64::from(st(w / root))
-        }
+    // and UO's libm root and the quotient stored, the Windows clients' both
+    // kept (0x48742a..0x48742c).
+    let unit = |n: f64| match arith {
+        Arith::Msvc => w / n.sqrt(),
+        Arith::Kept => w / f64::from(st(n.sqrt())),
+        Arith::Stored => f64::from(st(w / f64::from(st(n.sqrt())))),
     };
     let over = |d: f32| {
         let s = w / f64::from(d);
@@ -875,7 +886,7 @@ fn walk_records(records: &mut [Record], nodes: &[Blend], arith: Arith) {
     }
     let mut keyed = vec![false; records.len()];
     mark(&tree, &mut keyed);
-    walk(&tree, 1.0, records, true, false, arith == Arith::Kept);
+    walk(&tree, 1.0, records, true, false, arith);
     for (i, r) in records.iter_mut().enumerate() {
         if !keyed[i] {
             *r = Record {
@@ -962,10 +973,11 @@ impl PoseBuffer {
     }
 
     /// Every local rebuilt off [`PoseBuffer::kept_worlds`], so the pose's
-    /// worlds are 1.1's sum (each clip's keys lerped unnormalized into it,
-    /// `cod_lnxded` 0x080b8370, CoDMP.exe 0x484280) where the locals held
-    /// each clip slerped; the records stay. A no-op when they are not kept.
-    /// cod11-movers.md 15.8.3.
+    /// worlds are the engine's sum (each clip's keys lerped unnormalized
+    /// into it: `cod_lnxded` 0x080b8370, the clients' `CoDMP.exe` 1.1
+    /// 0x484280, 1.5 0x489810, `CoDUOMP.exe` 0x497000) where the locals
+    /// held each clip slerped; the records stay. A no-op when they are not
+    /// kept. cod11-movers.md 15.8.3.
     pub fn locals_from_kept(&mut self, skel: &Skeleton) {
         let Some(worlds) = self.kept_worlds(skel) else {
             return;
@@ -1185,6 +1197,103 @@ mod tests {
             off > 2.0,
             "the slerped blend sits {off} degrees off the sum"
         );
+    }
+
+    /// A case's clips, each at its frame and weight, and the record's bits.
+    type SamplerCase = (Vec<(XAnim, f64, f32)>, [u32; 8]);
+
+    /// The clients' sampler run on generated clips (`client-sampler-vectors.txt`,
+    /// each case its clips' times, weights and keys and the record they sum
+    /// to on 1.1's, 1.5's and UO's client alike), parsed back into clips.
+    fn client_sampler_cases() -> Vec<SamplerCase> {
+        const VECTORS: &str = include_str!("../tests/fixtures/skel11/client-sampler-vectors.txt");
+        let hex = |t: &str| f32::from_bits(u32::from_str_radix(t, 16).unwrap());
+        let mut cases = Vec::new();
+        let mut lines = VECTORS.lines().filter(|l| !l.starts_with('#')).peekable();
+        while let Some(l) = lines.next() {
+            assert_eq!(l, "case");
+            let mut clips = Vec::new();
+            while lines.peek().is_some_and(|l| l.starts_with("clip")) {
+                let c: Vec<&str> = lines.next().unwrap().split(' ').collect();
+                let n: u16 = c[1].parse().unwrap();
+                let (t, w) = (hex(c[2]), hex(c[3]));
+                let r: Vec<i32> = lines
+                    .next()
+                    .unwrap()
+                    .split(' ')
+                    .skip(2)
+                    .map(|v| v.parse().unwrap())
+                    .collect();
+                let tk: Vec<&str> = lines.next().unwrap().split(' ').skip(2).collect();
+                let rot_raw: Vec<[i16; 4]> = r
+                    .chunks(5)
+                    .map(|k| [1, 2, 3, 4].map(|i| k[i] as i16))
+                    .collect();
+                let track = Track {
+                    bone: "b".into(),
+                    rot_keys: r.chunks(5).map(|k| (k[0] as u16, Quat::IDENTITY)).collect(),
+                    trans_keys: tk
+                        .chunks(4)
+                        .map(|k| {
+                            (
+                                k[0].parse().unwrap(),
+                                Vec3::new(hex(k[1]), hex(k[2]), hex(k[3])),
+                            )
+                        })
+                        .collect(),
+                    rot_raw,
+                };
+                let anim = XAnim {
+                    name: "v".into(),
+                    frame_count: u32::from(n) + 1,
+                    framerate: 30.0,
+                    looping: false,
+                    notes: vec![],
+                    root: None,
+                    tracks: vec![track],
+                };
+                // `fild` the last frame, times the time, stored (0x4842a6).
+                let frame = f64::from((f64::from(n) * f64::from(t)) as f32);
+                clips.push((anim, frame, w));
+            }
+            let want: Vec<u32> = lines
+                .next()
+                .unwrap()
+                .split(' ')
+                .skip(1)
+                .map(|v| u32::from_str_radix(v, 16).unwrap())
+                .collect();
+            cases.push((clips, want.try_into().unwrap()));
+        }
+        cases
+    }
+
+    /// The 1.1, 1.5 and UO clients' sampler, run in `tools/re/x87emu.py`,
+    /// sums every case's clips into the record `Arith::Msvc`'s does, to the
+    /// bit: the frame and the scale stored, the key fraction kept. 1.1d's
+    /// kept rule parts on some in the last bit (cod11-movers.md 15.8.3).
+    #[test]
+    fn the_clients_sampler_sums_as_the_msvc_records() {
+        let skel = Skeleton::build(&[&model(vec![bone("b", -1, Vec3::ZERO, Quat::IDENTITY, &[])])]);
+        let sum = |clips: &[(XAnim, f64, f32)], arith| {
+            let mut dest = [Record::ZERO];
+            for (anim, frame, w) in clips {
+                sample_records(&mut dest, anim, &skel.bind(anim), *frame, *w, arith);
+            }
+            let r = dest[0];
+            [
+                r.q[0], r.q[1], r.q[2], r.q[3], r.weight, r.t[0], r.t[1], r.t[2],
+            ]
+            .map(f32::to_bits)
+        };
+        let cases = client_sampler_cases();
+        assert_eq!(cases.len(), 200);
+        let mut kept_off = 0;
+        for (i, (clips, want)) in cases.iter().enumerate() {
+            assert_eq!(sum(clips, Arith::Msvc), *want, "case {i}");
+            kept_off += usize::from(sum(clips, Arith::Kept) != *want);
+        }
+        assert!(kept_off > 0);
     }
 
     /// hands-like: a > tag_weapon; gun-like: tag_weapon > c.

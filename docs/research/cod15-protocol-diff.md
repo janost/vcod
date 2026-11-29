@@ -939,6 +939,18 @@ command prints nothing over rcon.
   (`game::vote`, `cod11-votes.md`). HTTP download redirects run too (section
   14).
 
+### 13.13 A thrown weapon's start
+
+- 1.5b's `Drop_Weapon` (0x4c0f6) starts a thrown weapon at
+  `G_DObjGetWorldTagMatrix` (0x6c973): the engine's skeleton build of the
+  tag placed at the entity's `origin` and `angles` fields (`ent+0x138`,
+  `+0x144`), as 1.1d's does, so a `setOrigin` earlier in the thread moves it
+  (VERIFIED (the instructions), addresses in `cod11-items.md` 14.1.2).
+- VERIFIED there, live: on vcod-server every drop of the both walk outside
+  one torso blend sits within 0.0001 of retail's, the first one, after a
+  `setOrigin`, too; off the slerped clips at the body's posed origin the
+  first read 2112 units off and a crouched throw's blend 0.52.
+
 ## 14. HTTP downloads
 
 1.5 and United Offensive 1.51 add the www download redirect: a server with

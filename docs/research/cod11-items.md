@@ -1426,9 +1426,64 @@ there. The torso clip the switch to the frag
 sets (`torsoAnim` 208 on the 26550 snapshot) blending in, 26650 to 26750,
 reads up to 0.0055 off on every rule, and the fourteen tags 0.01 there too:
 open. vcod: `item::tag_start` takes
-`link::kept_tag_origin` on 1.1. 1.5b's and UO's drops still take the slerped
-clips at the body's posed origin; their captures match it (14.1) and the
-same walk with drops was not taken on them.
+`link::world_tag_origin` on 1.1. 1.5b and UO: 14.1.2.
+
+#### 14.1.2 The tag on 1.5b and UO
+
+VERIFIED (the instructions), 1.5b `G_DObjGetWorldTagMatrix` (0x6c973): it
+calls `G_DObjGetLocalTagMatrix` (0x6c908: `trap_DObjGetBoneIndex`,
+`G_DObjCalcBone` 0x6c877, `trap_DObjGetMatrixArray` and the bone's 64-byte
+row, 0x6c927..0x6c967) and on a match `AnglesToAxis(ent+0x144)`
+(0x6c9b3..0x6c9bb) with `ent+0x138..0x140` copied beside it as the origin
+(0x6c9c0..0x6c9e1), then `DObjSkel2MatrixMultiply43` (0x6c9f8). UO the same
+at 0x791a0: `G_DObjGetLocalTagMatrix` (0x79135) at 0x791bf,
+`AnglesToAxis(ent+0x148)` (0x791e0..0x791e8), the origin from
+`ent+0x13c..0x144` (0x791ed..0x7920e), the multiply at 0x79225.
+`G_DObjCalcBone` is 1.1d's (cod11-movers.md 15.9): create the skeleton for
+the bone, and when it was not ready the hierarchy bits,
+`trap_DObjCalcAnim`, the controller hook (`ent+0x228` on 1.5b, `+0x230` on
+UO) and `trap_DObjCalcSkel`. VERIFIED, `dump_script_fields.py`: `origin` at
+312 (0x138) and `angles` at 324 (0x144) on 1.5b, 316 (0x13c) and 328
+(0x148) on UO, 308 and 320 on 1.1d. VERIFIED (the instructions),
+`Drop_Weapon` (1.5b 0x4c0f6, UO 0x552e6) calls it (1.5b 0x4c4d6, UO
+0x556e9), starts the trace at those origin fields plus the box's centre
+(1.5b 0x4c570..0x4c59a, UO 0x55783..0x557ad), and `G_SetAngle`s the item
+off the angles fields (1.5b 0x4c674..0x4c6c4, UO 0x55887..0x558d7), as 1.1d
+does (14.1). VERIFIED (the instructions), `DObjSkel2MatrixMultiply43`
+(1.5b 0x34f34, UO 0x3c184): each of the twelve elements is three `fmul`s
+summed on the x87 stack and one `fstp`, the origin's with the translation
+`fadd`ed before the store (1.5b 0x35125..0x351ca). INFERRED: the drop's
+start is the tag as the engine's skeleton build leaves it, placed at the
+entity's `r.currentOrigin` and `r.currentAngles`, each element's sum
+rounded once, on both builds as on 1.1d.
+
+VERIFIED, live (retail 1.5b and UO 1.51b, 2026-11-29, 14.1.1's recipe with
+tags `both-drop-1.5` and `both-drop-uo`,
+`movers/mp_carentan-dm-both-drop-1.5.txt` beside
+`-legs-client-both-drop-1.5.txt` and `-both-drop-uo.txt` beside
+`-legs-client-both-drop-uo.txt`, recipe in each header): 439 frames each,
+every drop defined; the server prints six significant digits. The first
+drop again comes in the thread that `setOrigin`s the player. VERIFIED, vcod
+measurement,
+`legs_ab::a_weapon_dropped_off_a_blending_body_starts_where_retails_does_on_15`
+and `_on_uo`, ours spawned on retail's spawn point, the 435 frames outside
+26650 to 26750 after the first:
+
+| Tag rule | First drop, 1.5b / UO | Others past 0.0001, 1.5b / UO | Worst, 1.5b / UO |
+|---|---|---|---|
+| the body's last posed origin, the slerped clips | 2112 / 1636 units off | 146 / 128 | 0.52 / 0.0016 |
+| the entity's origin, the slerped clips | 0.0002 / 0.0001 | 146 / 128 | 0.52 / 0.0016 |
+| the entity's origin, the engine's stored records (`PoseBuffer::stored_worlds`) | within 0.0001 | 0 / 0 | 0.0000 / 0.0000 |
+
+1.5b's 0.52 is the crouched throw's blend at 33150 (0.055 at 33250); the
+rest past 0.0005 (20 on 1.5b, 17 on UO) fall in the throws, the stand
+after the crouch, and the run off the third throw and its stop, up to
+0.0077. 26650 to 26750, the frag's torso clip blending in, reads up to
+0.0054 on 1.5b on every rule and 0.0064 on UO (0.0061 off the stored
+records), and the fourteen tags 0.01
+there too, as on 1.1d (14.1.1): open. vcod: `item::tag_start` takes
+`link::world_tag_origin` on all three builds, 1.5b's and UO's tag off
+`PoseBuffer::stored_worlds` placed with `Frame::within_stored`.
 
 ### 14.2 The flight and the landing
 
