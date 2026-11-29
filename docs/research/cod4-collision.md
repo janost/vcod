@@ -1067,6 +1067,130 @@ The server's corner, border and border sphere arms on a live trace. VERIFIED
   of the 400 points; `x87::lerp_stored` gives all 400. VERIFIED (the capture,
   ours).
 
+### 3.4.1 The bullet take
+
+`bulletTrace`'s array against retail's, a point trace through the clip
+map, the static models and the entities. VERIFIED (the capture), each item
+but where marked:
+
+- `crates/cod4/tests/fixtures/clip/bullet-trace-mp_crash-1.7.txt`
+  (2026-11-29): `cod4_lnxded` on mp_crash (`war`, no client) ran the 400
+  `bulletTrace(start, end, 0, undefined)` calls of the `bullet_trace` probe
+  (`tests/fixtures/gsc/bullet_trace/probe.gsc`): 300 from over the map down
+  onto it, 100 short ones in the open air over its middle, every
+  coordinate in eighths. `tools/re/cod4_trace_gdb.py` kept each `trace_t`
+  `G_LocationalTrace` (0x80b4020, called at 0x80c667e) filled, the store
+  that wrote its fraction last, and the array's position and normal.
+- 293 hit: 143 on the point sweep's crossing (0x81179c8), 121 on a brush
+  (0x811b37c), 27 on a static model (0x81c6195, `XModelTraceLine` called
+  at 0x8118767), 2 on a script model (contents 0x2080; the store at
+  0x817dff5, in a call returning to 0x811e756). 107 missed, their
+  fraction the 1 the trace starts with (0x811df43).
+- The position is `start + (end - start) fraction` per component, kept and
+  rounded once (0x80c66a2..0x80c66cf), VERIFIED (the instructions), and
+  `x87::lerp_stored` gives all 400. glam's `lerp` parted on 218.
+- A miss's normal is each `end - start` stored, times the reciprocal of a
+  length taken off the unrounded differences, both kept, rounded once; a
+  point (length 0) multiplies by 1 (0x80c6749..0x80c679d, VERIFIED (the
+  instructions)). The port gives all 107; glam's `normalize_or_zero`
+  parted on 77.
+- The static model rows took two fixes, after which all 27 read retail's
+  fraction (section 4): with the frame transform and the triangle kernel
+  in floats 16 parted by one or two ulps.
+- The two script model rows end on mp_crash's destructible cars
+  (INFERRED, their contents and where they end). vcod's
+  script traces (`cod4_trace::locational4`) meet the clip map, the static
+  models, brush entities, bodies and helicopters, no script model, so its
+  trace goes through the car: both rows part (`BULLET_TRACE_GAPS`).
+- `cod4_trace::tests::bullet_trace_returns_retails_position_and_normal`
+  replays the 400 through the builtin on a `war` level that ran a frame:
+  every other row's fraction, position and normal retail's to the bit.
+  VERIFIED (the run, ours).
+
+### 3.5 The client's leaf list
+
+`iw3mp.exe`'s `CM_BoxLeafnums_r` (0x4f2c60) and its `BoxOnPlaneSide`
+(0x562300). VERIFIED (the instructions), each item:
+
+- The walk takes no axial shortcut: every node's plane goes to 0x562300
+  with the list's bounds (`leafList_t` +0x10 and +0x1c) (0x4f2c80..0x4f2c8e).
+  1 walks child 0, 2 child 1, anything else child 0 by recursion, then
+  child 1 (0x4f2c96..0x4f2cba).
+- At a leaf, one whose cluster (leaf +0x28) is not -1 goes to the list's
+  +0x28 as its last (0x4f2ccf..0x4f2cd7), before the cap. The leaf is added when
+  the count (+0) is under the cap (+4), else the overflow flag (+8) is set
+  and the leaf dropped (0x4f2cda..0x4f2cf1). The position test sets the cap
+  to 0x400 (0x4f36f9) and walks the listed leaves in order
+  (0x4f3782..0x4f37d0); the physics' world collision does too (0x5a8388,
+  the call at 0x5a842c). Neither reads the overflow flag or the last leaf.
+- 0x562300 fills its eight-entry jump table (0xd8b3128) on its first call
+  (0x562301..0x56235a) and jumps on the plane's sign bits (+0x11,
+  0x562372..0x562381); a byte of 8 or more hits an `int3` (0x562536). Each
+  arm picks the corner the bits name: on an axis whose bit is clear the far
+  corner takes the max, the near the min, the other way when it is set
+  (0x562388..0x562513).
+- Both dots are `(n.x c.x + n.y c.y) + n.z c.z`, kept: no float is stored
+  between the loads and the compares (0x562388..0x562515).
+- The box is in front when the far dot is at or over `dist` (C0 of
+  0x562517 clear) and behind when the near one is under it (C0 of
+  0x56251e set) (0x562517..0x562530). A NaN would read behind and not in
+  front.
+
+The three lists side by side (`dist` the plane's float):
+
+| | Axial plane | Other planes | Far corner at `dist` |
+|---|---|---|---|
+| vcod's CoD2 port (0x080aa17e) | the box's bounds on the axis | each dot rounded to a float | in front |
+| the client (0x562300) | the sign bits | kept | in front |
+| the server (0x8118dee, 3.3) | the sign bits | kept | not in front |
+
+On an axial plane the client parts from CoD2's shortcut where the box's
+high bound is the plane's `dist`: CoD2's walks the back alone, the client
+both. It parts from the server there too, and at a box of no width on the
+plane, which the server sends both ways and the client in front. VERIFIED
+(the instructions, the vectors below).
+
+`trace::box_on_plane_side` takes it under `TraceFloats::Cod4Client`, so
+`Cx::position_test` lists as 0x4f36c0 does for `ClipMap::trace_client`;
+`ClipMap::box_leafs` lists so on a map with indexed triangles, for the
+physics' world collision (`vcod_cod4::collision::pieces`).
+
+`tools/re/cod4_leafs_client_vectors.py` runs 0x4f2c60 from node 0 in
+`x87emu` at 53 bits on 6000 generated trees of one to seven nodes round a
+box (a position test's grown box, or any box, some with no width on an
+axis), on planes through or a few ulps off the box's corners (axial, the
+negated axes, eighths, float unit vectors; `dist` the exact dot rounded to
+a float), and keeps 183: each (sign bits, axial, compare outcomes) pair
+first taken (79), 60 that CoD2's list parts from, 60 the server's, 40 more,
+and three 0x400 caps (chains of 1031 and 1023 nodes, a leaf on either
+side). Every one of the 6000 lists as the model above; no float is stored
+in any. CoD2's list parts on 2193 of them (the axial shortcut alone on 925,
+the rounded dots alone on 1544), the server's on 1144
+(`crates/cod4/tests/fixtures/clip/leafs-1.7-client.txt`,
+`walk_vectors::the_clients_leaf_list_answers_as_iw3mp`). VERIFIED (the
+vectors, the runs, ours).
+
+The moves on the 21 stock maps, the old list against the client's, row by
+row through `ClipMap::trace_client` on a lab build. VERIFIED (the runs,
+ours), each item:
+
+- A sweep never reads the leaf list (the tree walk 0x4f4920, section 2),
+  so only position tests move.
+- `mesh_pins`' rows run through the client: 829 of 365170 position tests
+  list other leaves (1 of them dropping one), and 64 of the 3561839 rows
+  move: 0, 3 and 19 on mp_crash, mp_backlot and mp_carentan.
+- A sampled tie set: the player's box and a 4-unit cube at every other
+  solid brush's centre, flush with each axial face from outside, its own
+  bound or its grown one on the face. 136689 of 2855808 lists move (173
+  not the old list with leaves added, 142 shorter), and 3461 tests.
+- Every moved test is `allsolid` both ways and none changes `startsolid`;
+  the contents (3022 of the 3461, 43 of the 64) or only the surface flags
+  and material move. That another brush or triangle, in a leaf the client
+  lists ahead of the back child's, holds the box first is INFERRED (the
+  lists, front child first).
+- `mesh_pins` traces as the server does (`ClipMap::trace`), so its digests
+  do not move.
+
 ## 4. Submodels and static models
 
 - A submodel traces through its `cmodel_t` leaf alone
@@ -1083,6 +1207,19 @@ The server's corner, border and border sphere arms on a live trace. VERIFIED
   inside `-0.001..1.001`; the normal goes back through the transpose and
   is normalized. An xmodel with `collLod` below 0 clips nothing.
   INFERRED.
+- The frame: each of `start` and `end` less the model's origin (+0x8),
+  times `invScaledAxis` (+0x14, rows of three), all on the stack until each
+  component's store (0x8118699..0x8118745). `XModelTraceLine` (0x81c5f14)
+  stores `end - start` (0x81c5f68..0x81c5f80); per triangle the plane
+  distances of `end` then `start`, `(d_start - 0.125) / (d_start - d_end)`
+  clamped to 0 (0.125 at 0x820e270, `fcmovb` at 0x81c60a7), the point
+  `start + (end - start) d_start / (d_start - d_end)` and its `s` and `t`
+  against -0.001 (0x820de90) and 1.001 (0x8212484) stay on the stack; the
+  fraction is stored once (0x81c6195). VERIFIED (the instructions). vcod
+  (`ClipMap::trace_static_models`, `collision::trace_line`) keeps them as
+  `f64`; in floats 16 of the bullet take's 27 static model fractions
+  parted by an ulp or two, kept all 27 read retail's (3.4.1). VERIFIED
+  (the run, ours).
 - vcod keeps each transposed component on the stack until one store and
   normalizes as `Vec3NormalizeTo` does. INFERRED (the 1.7 function is not
   located). With glam's `f32` normalize the frag's bounce off mp_crash's
@@ -1154,10 +1291,6 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
 
 - 1.7 addresses for the INFERRED facts above that still carry none
   (`CM_Trace` is 0x811ce5c, section 2).
-- The client's leaf list: `iw3mp.exe`'s `CM_BoxLeafnums_r` (0x4f2c60)
-  calls a `BoxOnPlaneSide` of its own (0x562300, a jump table on the sign
-  bits filled on first use) whose float model and ties are not read;
-  `ClipMap::box_leafs` and the client's position test keep CoD2's.
 - The server's 64-bit stack (section 3.2): the edge kernel, the border
   sphere's ends and its corner, and the position test over two equal
   corners answer at 64 bits, the rest stays in doubles where 20000 random
@@ -1187,3 +1320,6 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   to the binary meanwhile (section 3).
 - The server's pmove and script traces run over this clip map
   (cod4-pmove.md 15).
+- A client take of a position test whose leaf list moved (section 3.5):
+  each is all solid either way, so only its contents, surface flags and
+  material tell the lists apart.

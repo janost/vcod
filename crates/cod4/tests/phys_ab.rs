@@ -225,6 +225,11 @@ fn cases() -> Vec<Case> {
             models: frag.clone(),
         },
         Case {
+            file: "threshold-mp_crash-1.7.txt",
+            map: "mp_crash",
+            models: frag.clone(),
+        },
+        Case {
             file: "car-mp_backlot-1.7.txt",
             map: "mp_backlot",
             models: [
@@ -558,6 +563,19 @@ fn the_edges_takes_sweeps_trace_as_retails() {
     let take = format!("{FIXTURES}/edges-mp_crash-1.7.txt");
     if let Some(counts) = crate::ragdoll_ab::sweeps_as_retails("mp_crash", &take) {
         assert_eq!(counts, (119, 119, 3));
+    }
+}
+
+/// The threshold take's soup can fell straight onto the edge of mp_crash's
+/// doorway threshold at (130, 1984, 236) and its point sweep stopped on
+/// the threshold's top on each of steps 14 to 70 (cod4-gsc.md 3.6.10).
+/// Every one of the take's 172 hits, its 55 among them, is retail's to the
+/// bit; the server's float model parts on 55.
+#[test]
+fn the_threshold_takes_sweeps_trace_as_retails() {
+    let take = format!("{FIXTURES}/threshold-mp_crash-1.7.txt");
+    if let Some(counts) = crate::ragdoll_ab::sweeps_as_retails("mp_crash", &take) {
+        assert_eq!(counts, (172, 172, 55));
     }
 }
 

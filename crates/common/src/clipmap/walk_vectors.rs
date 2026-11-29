@@ -1,6 +1,8 @@
 //! `cod4_lnxded`'s whole position test, `CM_Trace` on model 0 with the
 //! start at the end, run by tools/re/x87emu.py on generated clip maps
-//! (cod4-collision.md 3.3), read back through [`ClipMap::trace_as`].
+//! (cod4-collision.md 3.3), read back through [`ClipMap::trace_as`]; and
+//! `iw3mp.exe`'s leaf list on generated BSP trees (3.5), read back through
+//! [`ClipMap::box_leafs`].
 
 use glam::Vec3;
 
@@ -297,4 +299,150 @@ fn the_servers_cull_answers_as_cod4_lnxded() {
         runs[usize::from(still)][usize::from(want)] += 1;
     }
     assert!(runs.iter().flatten().all(|&n| n >= 20), "{runs:?}");
+}
+
+/// iw3mp.exe's `CM_BoxLeafnums_r` (0x4f2c60) and its `BoxOnPlaneSide`
+/// (0x562300), run likewise on generated BSP trees round a box.
+const LEAFS: &str = include_str!("../../../cod4/tests/fixtures/clip/leafs-1.7-client.txt");
+
+/// A map of `planes` and `nodes` over `leafs` empty leaves, with an
+/// indexed mesh so that [`ClipMap::box_leafs`] lists as the client.
+fn bsp(planes: Vec<CPlane>, nodes: Vec<CNode>, leafs: usize) -> ClipMap {
+    let leaf = CLeaf {
+        first_aabb: 0,
+        aabb_count: 0,
+        brush_contents: 0,
+        terrain_contents: 0,
+        mins: Vec3::ZERO,
+        maxs: Vec3::ZERO,
+        brush_node: 0,
+    };
+    ClipMap {
+        planes,
+        nodes,
+        leafs: vec![leaf; leafs],
+        brush_nodes: Vec::new(),
+        leaf_brush_list: Vec::new(),
+        brushes: Vec::new(),
+        materials: Vec::new(),
+        verts: Vec::new(),
+        edges: Vec::new(),
+        tris: Vec::new(),
+        borders: Vec::new(),
+        partitions: Vec::new(),
+        aabbs: Vec::new(),
+        indexed: Some(IndexedMesh::default()),
+        reach: Default::default(),
+    }
+}
+
+/// A fixture line: the map, the box and the list retail left.
+struct LeafCase {
+    line: &'static str,
+    map: ClipMap,
+    lo: Vec3,
+    hi: Vec3,
+    want: Vec<usize>,
+}
+
+fn leaf_cases() -> Vec<LeafCase> {
+    let mut out = Vec::new();
+    for line in LEAFS.lines().filter(|l| !l.starts_with('#')) {
+        let (ins, outs) = line.split_once(" -> ").unwrap();
+        let mut t = Tokens(ins.split_whitespace());
+        let mut o = Tokens(outs.split_whitespace());
+        let c = match t.next() {
+            "leafs" => {
+                let (lo, hi) = (t.vec(), t.vec());
+                let n = t.section("P");
+                let planes = (0..n).map(|_| plane(t.vec(), t.float())).collect();
+                let n = t.section("N");
+                let nodes = (0..n)
+                    .map(|_| CNode {
+                        plane: t.int(),
+                        children: [t.int(), t.int()],
+                    })
+                    .collect();
+                let leafs = t.section("L");
+                let (count, _overflowed): (usize, u32) = (o.int(), o.int());
+                let want: Vec<usize> = (0..count).map(|_| o.int()).collect();
+                LeafCase {
+                    line,
+                    map: bsp(planes, nodes, leafs),
+                    lo,
+                    hi,
+                    want,
+                }
+            }
+            "cap" => {
+                // A chain of `n` nodes on one plane, each with a leaf on one
+                // side: the list is the first 0x400 the walk reaches.
+                let (n, front): (i32, u8) = (t.int(), t.int());
+                let (lo, hi) = (t.vec(), t.vec());
+                let p = plane(t.vec(), t.float());
+                let nodes = (0..n)
+                    .map(|i| {
+                        let next = if i + 1 < n { i + 1 } else { -1 - n };
+                        let leaf = -1 - i;
+                        CNode {
+                            plane: 0,
+                            children: if front == 1 {
+                                [leaf, next]
+                            } else {
+                                [next, leaf]
+                            },
+                        }
+                    })
+                    .collect();
+                let map = bsp(vec![p], nodes, n as usize + 1);
+                let count: usize = o.int();
+                let _overflowed: u32 = o.int();
+                let (first, last): (usize, usize) = (o.int(), o.int());
+                let want = map.box_leafs(lo, hi);
+                assert_eq!(
+                    (want.len(), want[0], want[want.len() - 1]),
+                    (count, first, last),
+                    "{line}"
+                );
+                LeafCase {
+                    line,
+                    map,
+                    lo,
+                    hi,
+                    want,
+                }
+            }
+            k => panic!("kind {k}"),
+        };
+        out.push(c);
+    }
+    out
+}
+
+/// Every case lists the leaves, in order, that the client's walk lists.
+#[test]
+fn the_clients_leaf_list_answers_as_iw3mp() {
+    let cases = leaf_cases();
+    for c in &cases {
+        assert_eq!(c.map.box_leafs(c.lo, c.hi), c.want, "{}", c.line);
+    }
+    assert!(cases.len() >= 150, "{} cases", cases.len());
+}
+
+/// CoD2's list and the server's in its place part from some: the vectors
+/// tell the three apart.
+#[test]
+fn cod2s_and_the_servers_leaf_lists_part_from_the_clients() {
+    let parted = |floats| {
+        leaf_cases()
+            .iter()
+            .filter(|c| {
+                let mut got = Vec::new();
+                super::trace::box_leafnums(&c.map, c.lo, c.hi, 0, floats, &mut got);
+                got != c.want
+            })
+            .count()
+    };
+    assert!(parted(TraceFloats::Cod2) >= 40);
+    assert!(parted(TraceFloats::Cod4Server) >= 40);
 }

@@ -1097,11 +1097,14 @@ VERIFIED (the instructions):
   `sightTracePassed` (0x80c0198): mask 0x2801803 (0x80c01de),
   `G_SightTrace` (0x80b3ebe), true when its hit number is 0.
 - `bulletTrace`'s array, in order: `fraction`; `position` (`start + (end -
-  start) * fraction`, 0x80c66a2); `entity` (undefined for hit id 1022 or
-  1023, 0x80c66f6); `normal`, `surfacetype`. With `fraction < 1`
-  (0x80c6743) the trace plane and the name of `(surfaceFlags & 0x1f00000)
-  >> 20` (0x80c6806); else `end - start` normalized (0 for a point) and
-  `none`.
+  start) * fraction`, rounded once, 0x80c66a2..0x80c66cf); `entity`
+  (undefined for hit id 1022 or 1023, 0x80c66f6); `normal`, `surfacetype`.
+  With `fraction < 1` (0x80c6743) the trace plane and the name of
+  `(surfaceFlags & 0x1f00000) >> 20` (0x80c6806); else `end - start`
+  normalized, the length kept (0 for a point, 0x80c6749..0x80c679d), and
+  `none`. Retail's 400 calls of the bullet take read ours to the bit but
+  two that end on a script model, which vcod's script traces do not meet
+  (cod4-collision.md 3.4.1). VERIFIED (the capture, the test).
 
 Surface names: `vcod_cod4::sound::SURFACES`;
 `cod4_trace::tests::bullet_trace_fills_its_array_for_a_miss_and_a_hit`
@@ -2706,7 +2709,7 @@ Running (`vcod_cod4::ode`, `fx_phys`, `play::cod4_physics`):
   effect's in the frame its chain fires, the frame through 0x561100 and
   the timed seed's walk (cod4-effects.md 9.1.1.1 to 9.1.1.3).
 - Matched on two more takes (3.6.9), the shards and the shipment frag,
-  step for step.
+  and on the threshold take (3.6.10), step for step.
 
 Not ported, no take reaching them:
 
@@ -2895,6 +2898,70 @@ unit, and the test fails a drop at 1.5. The earlier table's 134 "deeper
 or along a thin geom's middle" came off inset boxes clamped to a thin
 geom's middle plane, so any thin geom sunk past half its thickness read
 as the deepest bucket. INFERRED (that measure's shape; it is gone).
+
+#### 3.6.10 A cylinder on a doorway's threshold, captured
+
+Addresses are `iw3mp.exe`'s (3.6). The take is
+`crates/cod4/tests/fixtures/phys/threshold-mp_crash-1.7.txt` (2026-11-29;
+the README has the recipe).
+
+The step:
+
+- Since the strict brush bounds (`cod4-collision.md` 3.3) `part_edges`'
+  step search takes the edge at (130, 1985, 236.125) on mp_crash: the
+  threshold of a doorway, brush 3158's top at z 236 (y 1984 to 2336) over
+  brush 10844's at 224 (y up to 1984), between door frames at x 96..98
+  and 158..160. The search's room check is the trace's capsule of its 72
+  by 72 by 56 box, a 56-unit cube against bounds, which meets frame 3153
+  at x 158 flush. VERIFIED (the brushes, `ClipMap::trace`, ours).
+- Seven cylinder props dropped there at the 45 degree turn sank 1.57 to
+  7.5 units: two pails and the bucket 5.6, the paint can 4.9, the pot
+  3.25, the pan 1.57, the propane tank 7.5. Each fell straight and slept
+  1152 to 1200 ms in with its centre where it fell; so did the hub caps,
+  plates, pot lid, clock and mangoes, which read under 1.5. VERIFIED (the
+  run, ours).
+
+Why, on the propane tank (radius 7.625, half height 10, its axis (-0.354,
+-0.354, 0.866)), held at (130, 1985, 237.203):
+
+- Of brush 3158's faces 0x5a11f0 gives -FLT_MAX to each the centre and
+  the body lie behind, the -y face at y 1984 among them, the centre a
+  unit inside it; the top is the reference at -11.27. VERIFIED (the run,
+  ours).
+- 0x59fc90's best axis is the normal (code 1), 11.27 deep, with `|a .
+  axis|` 0.866 under 0.9, so 0x5a02b0's side line: its ends `c + r v
+  +- h a` at (121.8, 1976.8, 242.05) and (128.87, 1983.87, 224.73), both
+  off the top face's winding (y from 1984). 0x597f30 cuts it to nothing
+  and the `je` at 0x5a0404 skips both 0x59ee60 contacts. VERIFIED (the
+  run, ours; the instructions 0x5a02b0..0x5a0432). Brush 10844's top
+  reads 0.73, which ends its collide. VERIFIED (the run, ours).
+- So the collide gives no contact, and the after-frame sweep (0x5a6930,
+  a box of 1.08) stops the centre 1.08 and the trace's 0.125 over the
+  top. The next sweep stops under a fraction of 0.001 and zeroes the
+  speeds; after it each step's gravity takes the body 0.23 down and the
+  sweep puts it back, until it sleeps. VERIFIED (the run, ours).
+
+The take:
+
+- The frag take's throw (3.6.2) with its soup can (body 3, radius 2.155,
+  half height 3) put at the 45 degree turn 24 units over (130, 1984.25,
+  236) (`PHYS_PLACE`), where the port holds it. On retail it fell
+  straight and met no contact in its 71 collides; on each step from 19
+  to 70 gravity took it to z 235.96196 and the sweep put it back to
+  236.19316, where it slept on step 71 at (130, 1984.25), its whole
+  radius in the world by `part_edges`' measure. VERIFIED (the capture;
+  the measure ours, at retail's words). That it took the side line's
+  arm, as the tank does, is INFERRED (no contact either way).
+- `phys_ab` steps the take: every body retail's to the bit on all 130
+  steps, each sleep, seed, `msecStep` and impact sound retail's.
+  `the_threshold_takes_sweeps_trace_as_retails` replays its 172 sweep
+  hits, the soup can's 55 on steps 14 to 70 among them, each retail's
+  through `trace_client`. VERIFIED (the runs, ours).
+
+So a cylinder that lands with its centre over a face and its side line
+past the face's edge sinks into it on 1.7, and the port with it.
+INFERRED (one take, the arm above). `part_edges` keeps the threshold out
+of its steps: its search grows the room by 0.125.
 
 ## 4. The load
 
@@ -3331,6 +3398,17 @@ The custom class tests build `custom1` off the stats `cac_getdata` reads
   VERIFIED live. Before the mate spawns it floats with `otherFlags` 8.
   VERIFIED live. The copy is the mate's playerstate as the last frame
   left it, the newest archived frame. INFERRED.
+- `StopFollowing` (0x80af24c) sets the follower down off the followed
+  eye: 1.7's `AngleVectors` of the view (0x805292c, a jump to 0x818ea3a;
+  forward and up), the end `eye - 40 forward + 10 up` on the stack until
+  each component's store (-40 at 0x8219944, 10 at 0x820aac8;
+  0x80af2e1..0x80af322), the 8 box swept there under 0x810011
+  (`G_TraceCapsule`, called at 0x80af376), the spot `eye + (end - eye)
+  fraction` rounded once (0x80af37b..0x80af3ab), and the view pitch plus
+  15 (0x8215e54) stored. VERIFIED (the instructions). vcod
+  (`Cod4Level::stop_following`) ran CoD1's form (`follow::stop_spot`: the
+  fsincos axis, every product and sum a float) until 2026-11-29. No
+  capture reads the spot.
 - `CheckTeamStatus` writes `stats[3]` -1 (63 on the wire) for every client
   not following, each frame: the spawn frame reads 63. VERIFIED live.
 - A playing body's entity (`BG_PlayerStateToEntityState`): origin rounded
@@ -3787,6 +3865,12 @@ label says otherwise.
   60 under it sets z. The barrel yaw is the gun's pose from the frame
   before, so the body trails the barrel a frame (a turn's first frame
   leaves the origin; the frame after a stop still moves it).
+- That trace (`G_TraceCapsule` 0x80b408a, called at 0x80b8601) runs from
+  the placed z plus `viewHeightCurrent` to it less 60, each end stored;
+  with a fraction under 1 the playerstate's z becomes `start + (end -
+  start) fraction`, kept and rounded once (0x80b881d..0x80b8835). VERIFIED (the
+  instructions). vcod took it in floats, three roundings, until 2026-11-29
+  (`Cod4Level::place_gunner`).
 - Retail's gunner stands at -754.049 75.372 258.125 the first frame (the
   mount's z 258.194 picks the rows), -754.039 75.398 after; at yaw -45
   -738.634 99.883, at 45 -752.460 51.005. VERIFIED live. The walk order

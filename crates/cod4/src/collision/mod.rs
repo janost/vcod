@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use vcod_common::clipmap::{
     self, BrushNode, CBrush, CLeaf, CNode, CPlane, ClipTrace, CollAabbTree, CollBorder,
     CollPartition, IndexedMesh, TraceFloats,
@@ -269,17 +269,18 @@ impl ClipMap {
             {
                 continue;
             }
+            let axis = sm.inv_axis.map(|a| a.as_dvec3());
             let local = |p: Vec3| {
-                // `MatrixTransformVector`: the row vector times the matrix.
-                let d = p - sm.origin;
-                sm.inv_axis[0] * d.x + sm.inv_axis[1] * d.y + sm.inv_axis[2] * d.z
+                // The row vector `p - origin` times the matrix, all kept on
+                // the stack until each component's store (0x8118699..0x8118745).
+                let d = p.as_dvec3() - sm.origin.as_dvec3();
+                (axis[0] * d.x + axis[1] * d.y + axis[2] * d.z).as_vec3()
             };
             if trace_line(&sm.surfs, local(start), local(end), mask, tr) {
                 // `MatrixTransposeTransformVector` with each dot kept on
                 // the stack and stored, then `Vec3NormalizeTo`'s rounding
                 // (cod4-collision.md 4).
                 let n = tr.normal.as_dvec3();
-                let axis = sm.inv_axis.map(|a| a.as_dvec3());
                 let world = Vec3::new(
                     n.dot(axis[0]) as f32,
                     n.dot(axis[1]) as f32,
@@ -454,27 +455,33 @@ pub fn trace_line(
 /// Where the segment crosses a collision triangle, as a trace fraction
 /// under `nearest`. A triangle is twelve floats: its plane (normal and
 /// distance), then two planes whose distances are the barycentric `s`
-/// and `t` of a point on it.
+/// and `t` of a point on it. Every distance, the fraction and the point
+/// stay on the stack; only `end - start` and the fraction are stored
+/// (`cod4_lnxded` 0x81c5f68..0x81c5f80, 0x81c6051..0x81c6195).
 fn tri_crossing(tri: &[f32; 12], start: Vec3, end: Vec3, nearest: f32) -> Option<f32> {
-    let side = |p: Vec3, k: usize| p.dot(Vec3::new(tri[k], tri[k + 1], tri[k + 2])) - tri[k + 3];
-    let behind = side(end, 0);
+    let side = |p: DVec3, k: usize| {
+        (f64::from(tri[k]) * p.x + f64::from(tri[k + 1]) * p.y) + f64::from(tri[k + 2]) * p.z
+            - f64::from(tri[k + 3])
+    };
+    let behind = side(end.as_dvec3(), 0);
     if !(behind < 0.0) {
         return None;
     }
-    let front = side(start, 0);
+    let front = side(start.as_dvec3(), 0);
     if !(front > 0.0) {
         return None;
     }
     let span = front - behind;
-    let fraction = ((front - CLIP_EPS) / span).max(0.0);
-    if !(nearest > fraction) {
+    let fraction = ((front - f64::from(CLIP_EPS)) / span).max(0.0);
+    if !(f64::from(nearest) > fraction) {
         return None;
     }
-    let on = start + (end - start) * (front / span);
-    let within = |x: f32| (-EQUAL_EPS..=1.0 + EQUAL_EPS).contains(&x);
+    let on = (end - start).as_dvec3() * (front / span) + start.as_dvec3();
+    let eps = f64::from(-EQUAL_EPS);
+    let top = f64::from(1.0 + EQUAL_EPS);
     let s = side(on, 4);
     let t = side(on, 8);
-    (within(s) && t >= -EQUAL_EPS && s + t <= 1.0 + EQUAL_EPS).then_some(fraction)
+    (s >= eps && s <= top && t >= eps && s + t <= top).then_some(fraction as f32)
 }
 
 fn vec3_at(b: &[u8], o: usize) -> Vec3 {
