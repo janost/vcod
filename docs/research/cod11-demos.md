@@ -521,9 +521,12 @@ when an entity's event is `EV_STANCE_FORCE_*` (140 to 142) or
 0x30064bc0). Retail's game module keeps those events off the body: its
 copy of the playerstate's events onto the entity skips the -1 terminated
 list at `game_mp_x86.dll` 0x20055eac, `140, 141, 142, 143, 175, 176`
-(`cod11-events-and-fx.md` 2). vcod-server writes the playerstate's ring
-onto the body whole. That is a server divergence the demo carries, not
-the writer's: the playback went on.
+(`cod11-events-and-fx.md` 2.1). vcod-server wrote the playerstate's ring
+onto the body whole. That was a server divergence the demo carried, not
+the writer's: the playback went on. The body now carries a ring of its
+own, copied past a mark with the list skipped, and a rerun of the script
+on a fresh recording logged none of the lines (VERIFIED, the run's
+`console_mp.log`, 792 records).
 
 #### 9.4.4 Mesa's extension string
 
