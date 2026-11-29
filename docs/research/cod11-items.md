@@ -1424,9 +1424,10 @@ The throws' blends are seven frames at 30100, 37400, 38150 and 38500 to
 38650, where two clips blend; retail prints the start to a ten-thousandth
 there. The torso clip the switch to the frag
 sets (`torsoAnim` 208 on the 26550 snapshot) blending in, 26650 to 26750,
-reads up to 0.0055 off on every rule, and the fourteen tags 0.01 there too:
-open. vcod: `item::tag_start` takes
-`link::world_tag_origin` on 1.1. 1.5b and UO: 14.1.2.
+read up to 0.0055 off on every rule, and the fourteen tags 0.01 there too,
+while the `torso` node ramped over the whole blend; with 14.1.3's ramp those
+three frames are within 0.0001 and the tags 0.00. vcod: `item::tag_start`
+takes `link::world_tag_origin` on 1.1. 1.5b and UO: 14.1.2.
 
 #### 14.1.2 The tag on 1.5b and UO
 
@@ -1478,12 +1479,48 @@ and `_on_uo`, ours spawned on retail's spawn point, the 435 frames outside
 1.5b's 0.52 is the crouched throw's blend at 33150 (0.055 at 33250); the
 rest past 0.0005 (20 on 1.5b, 17 on UO) fall in the throws, the stand
 after the crouch, and the run off the third throw and its stop, up to
-0.0077. 26650 to 26750, the frag's torso clip blending in, reads up to
+0.0077. 26650 to 26750, the frag's torso clip blending in, read up to
 0.0054 on 1.5b on every rule and 0.0064 on UO (0.0061 off the stored
-records), and the fourteen tags 0.01
-there too, as on 1.1d (14.1.1): open. vcod: `item::tag_start` takes
-`link::world_tag_origin` on all three builds, 1.5b's and UO's tag off
-`PoseBuffer::stored_worlds` placed with `Frame::within_stored`.
+records), and the fourteen tags 0.01 there too, as on 1.1d (14.1.1); with
+14.1.3's ramp the stored records read within 0.0001 there on both. vcod:
+`item::tag_start` takes `link::world_tag_origin` on all three builds, 1.5b's
+and UO's tag off `PoseBuffer::stored_worlds` placed with
+`Frame::within_stored`.
+
+#### 14.1.3 The `torso` node's first raise
+
+VERIFIED (the instructions), 1.1d's anim setter (`game.mp.i386.so`
+0x2a600), its torso arm on a new anim: `trap_XAnimSetCompleteGoalWeight` on
+the `pt_*` leaf at goal 1 over the blend (0x2aa3e), then on the `torso` node
+(`bgs` 0x9b6c4) at 1 (0x2aaa5) and the `legs` node (`bgs` 0x9b6c8) at 0.01
+(0x2ab5b), every call with the blend `lf+0x18 * 0.001` (cod11-movers.md
+15.7.5). VERIFIED (the instructions), `cod_lnxded` 1.1d 0x080bdf64: the goal
+setter 0x080bd674 on the node it is given (0x080bdfbb), then the loop
+0x080bdfd0..0x080be03a up the parents: a parent with no node slot, or whose
+goal weight reads 0 (`fucompp` at 0x080be008), gets the setter at goal 1 and
+the node's time (0x080be030), and the first parent with a goal ends it.
+VERIFIED (the instructions), the same three calls in the same order on 1.5b
+(0x1921f the leaf, 0x19298 `torso` at `bgs` +0x9b6c4, 0x192e8 `legs` at
++0x9b6c8) and UO (0x1d391, 0x1d40a at +0xa7acc, 0x1d45a at +0xa7ad0).
+
+INFERRED: a torso anim set while the `torso` node stands at 0 runs the
+setter on that node twice. The leaf's walk raises it to 0.001 with the whole
+blend as its goal time; the node's own call finds 0.001 and gives it 0.999 of
+the blend. Its weight then runs `0.001 + t / blend`, where one call from 0
+reads `0.001 + 0.999 t / blend`: 0.0005 more at mid-blend. A node still
+fading to 0 carries goal 0 as well, but its weight is not 0, so both calls
+give it the same `(1 - w) * blend`. The `legs` node is no leaf's parent here
+and keeps the one call. INFERRED: 1.5b's and UO's 0x080bdf64 walk the parents
+the same way; the measurement below rests on it.
+
+VERIFIED, vcod measurement, the both-drop takes (14.1.1, 14.1.2), whose frag
+raise at 26550 is the take's only torso anim set from no torso anim: with the
+second call ours reads every drop within 0.0001 of retail's on all three
+builds, 26650 to 26750 included (0.0045, 0.0055 and 0.0018 off on 1.1d with
+the one call), and the fourteen tags within 0.005 there (0.01 before). vcod:
+`ChannelClock::set` runs `goal` on the `torso` node twice when its goal is
+0, on CoD1's flavours only; CoD2's setter times its ramp off the raised
+weight already (`Ramp::cod2`), and CoD4's was not read.
 
 ### 14.2 The flight and the landing
 
