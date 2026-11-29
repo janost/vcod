@@ -137,11 +137,14 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   the main suite drew on it too, and the client test binary died once on
   SIGSEGV, so the lavapipe step is `continue-on-error` until that crash is
   understood.
-- `nightly.yml` rebuilds the rolling `nightly` release on master pushes that
-  touch code (docs, tools and `*.md` are path-ignored). `workflow_dispatch`
-  forces one. It runs `ci.yml` first and publishes only a green tip, fails
-  the Linux build if a strong glibc symbol passes README's floor, and ships
-  `THIRD-PARTY-LICENSES` (`tools/third_party_licenses.py`) and `SHA256SUMS`.
+- `nightly.yml` rebuilds the rolling `nightly` release from master every day
+  at 05:00 UTC (06:00 CET), skipping the build when the `nightly` tag is
+  already at master's tip. `workflow_dispatch` forces one. Its call of
+  `ci.yml` sees the `schedule` event, so `ci.yml` takes a scheduled run
+  under its own name only as the weekly advisory scan. It runs `ci.yml`
+  first and publishes only a green tip, fails the Linux build if a strong
+  glibc symbol passes README's floor, and ships `THIRD-PARTY-LICENSES`
+  (`tools/third_party_licenses.py`) and `SHA256SUMS`.
 - Each crate's integration tests are one binary named after the crate
   (`--test common`, `--test cod2`, `--test cod4`, `--test gsc`, `--test
   server`; `tests/main.rs`). A file's tests filter by its name (`--
