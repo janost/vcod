@@ -148,6 +148,8 @@ CoD4 1.7:
   (3.2). `cod4_postest_walk_vectors.py` runs the server's whole position
   test, `CM_Trace` on generated clip maps, and `cod4_cull_server_vectors.py`
   the `CM_CullBox` its two AABB walks inline (3.3).
+  `cod4_leafs_client_vectors.py` runs the client's `CM_BoxLeafnums_r` and
+  its `BoxOnPlaneSide` on generated BSP trees (3.5).
 - `cod4_tagread_gdb.py`: a gdb script for `cod4_lnxded` that logs each
   player body's end-frame swings, controller runs and script tag reads,
   and each `srand` (its header has the line format and the run;

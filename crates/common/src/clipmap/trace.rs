@@ -14,7 +14,8 @@ use crate::x87::F80;
 const SPLIT_EPS: f32 = 4.768_371_6e-7;
 /// `SURFACE_CLIP_EPSILON` (0x814024c and its copies).
 pub(super) const CLIP_EPS: f32 = 0.125;
-/// `BoxLeafnums`' list (0x08059c4c passes 0x400).
+/// `BoxLeafnums`' list (0x08059c4c passes 0x400, as 1.7's client 0x4f36f9
+/// and its physics 0x5a8388 do).
 const MAX_LEAFS: usize = 0x400;
 
 /// A dot product as the engine's helpers sum it (0x0805d758, 0x080562b2):
@@ -679,7 +680,9 @@ impl<'a> Cx<'a> {
     /// The still arm of `CM_Trace` on model 0 (0x08059c4c): the leaves the
     /// box grown by 1 touches, in `CM_BoxLeafnums` order, until one holds
     /// it. 1.7's server (`cod4_lnxded` 0x811d76b..0x811d7e1) keeps `start
-    /// -+ half` and rounds each bound once (cod4-collision.md 3.3).
+    /// -+ half` and rounds each bound once (cod4-collision.md 3.3); its
+    /// client (0x4f36c0) stores each step, as CoD2's, and lists the leaves
+    /// its own way (3.5).
     pub fn position_test(&mut self, tr: &mut ClipTrace) {
         let (s, h) = (self.sw.start, self.sw.half_box);
         let (lo, hi) = if self.sw.floats == TraceFloats::Cod4Server {
@@ -877,22 +880,12 @@ fn lerp4(p1: [f32; 4], p2: [f32; 4], f: f32) -> [f32; 4] {
     })
 }
 
-/// `BoxOnPlaneSide` (0x080aa17e): 1 in front, 2 behind, 3 across. 1.7's
-/// server (inlined in `cod4_lnxded` 0x8118dee) takes every plane through
-/// its sign bits, keeps both corners' `(x + y) + z` dots and is in front
-/// only when the far one is over `dist` (cod4-collision.md 3.3).
+/// `BoxOnPlaneSide` (0x080aa17e): 1 in front, 2 behind, 3 across. 1.7
+/// takes every plane through its sign bits and keeps both corners' `(x +
+/// y) + z` dots: the client's (`iw3mp.exe` 0x562300) is in front when the
+/// far one is at or over `dist`, the server's (inlined in `cod4_lnxded`
+/// 0x8118dee) only when it is over (cod4-collision.md 3.3, 3.5).
 fn box_on_plane_side(lo: Vec3, hi: Vec3, p: &super::CPlane, floats: TraceFloats) -> u8 {
-    let server = floats == TraceFloats::Cod4Server;
-    if p.kind < 3 && !server {
-        let k = p.kind as usize;
-        return if p.dist <= lo[k] {
-            1
-        } else if hi[k] <= p.dist {
-            2
-        } else {
-            3
-        };
-    }
     let n = p.normal;
     let pick = |bit: u8, k: usize, near: bool| {
         // Sign bit set: the far corner on that axis is the min.
@@ -902,27 +895,46 @@ fn box_on_plane_side(lo: Vec3, hi: Vec3, p: &super::CPlane, floats: TraceFloats)
             lo[k]
         }
     };
-    if server {
-        let corner = |near: bool| {
-            dot(
-                n,
-                Vec3::from_array(std::array::from_fn(|k| pick(k as u8, k, near))),
-            )
-        };
-        let dist = f64::from(p.dist);
-        return u8::from(corner(false) > dist) | if dist > corner(true) { 2 } else { 0 };
-    }
-    let corner = |near: bool| {
-        (f64::from(n.z) * f64::from(pick(2, 2, near))
-            + f64::from(n.y) * f64::from(pick(1, 1, near))
-            + f64::from(n.x) * f64::from(pick(0, 0, near))) as f32
+    let kept = |near: bool| {
+        dot(
+            n,
+            Vec3::from_array(std::array::from_fn(|k| pick(k as u8, k, near))),
+        )
     };
-    let (far, near) = (corner(false), corner(true));
-    u8::from(p.dist <= far) | if near < p.dist { 2 } else { 0 }
+    match floats {
+        TraceFloats::Cod4Server => {
+            let dist = f64::from(p.dist);
+            u8::from(kept(false) > dist) | if dist > kept(true) { 2 } else { 0 }
+        }
+        TraceFloats::Cod4Client => {
+            let dist = f64::from(p.dist);
+            u8::from(kept(false) >= dist) | if !(kept(true) >= dist) { 2 } else { 0 }
+        }
+        TraceFloats::Cod2 if p.kind < 3 => {
+            let k = p.kind as usize;
+            if p.dist <= lo[k] {
+                1
+            } else if hi[k] <= p.dist {
+                2
+            } else {
+                3
+            }
+        }
+        TraceFloats::Cod2 => {
+            let corner = |near: bool| {
+                (f64::from(n.z) * f64::from(pick(2, 2, near))
+                    + f64::from(n.y) * f64::from(pick(1, 1, near))
+                    + f64::from(n.x) * f64::from(pick(0, 0, near))) as f32
+            };
+            let (far, near) = (corner(false), corner(true));
+            u8::from(p.dist <= far) | if near < p.dist { 2 } else { 0 }
+        }
+    }
 }
 
-/// `CM_BoxLeafnums_r` (0x08058cc2): the leaves the box touches, front
-/// child first, at most [`MAX_LEAFS`].
+/// `CM_BoxLeafnums_r` (0x08058cc2; 1.7's client 0x4f2c60, server
+/// 0x8118dee): the leaves the box touches, front child first, at most
+/// [`MAX_LEAFS`].
 pub(super) fn box_leafnums(
     map: &ClipMap,
     lo: Vec3,

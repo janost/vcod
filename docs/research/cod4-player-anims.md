@@ -1182,10 +1182,11 @@ The ragdoll's world steps them (10.7).
   c` stored), the centre, `-a`, `r`, `r^2`, `h + r`, `h`. VERIFIED (the
   stores at 0x59e87a..0x59e92d). `Capsule`, `capsule::Seg`.
 - **The walk** (`ClipMap::world_pieces`). Of each leaf `CM_BoxLeafnums`
-  gives (0x4f2c60, up to 0x400): with its brush contents under the mask
-  (0x2806c91, 0x5a882c), its bounds strictly over the box's (0x5a7bc0)
-  and its brush tree walked by 0x5a7a60, each brush whose contents and
-  bounds meet the box in the order the tree reaches them: a node's
+  gives (0x4f2c60, up to 0x400; its planes, cod4-collision.md 3.5): with
+  its brush contents under the mask (0x2806c91, 0x5a882c), its bounds
+  strictly over the box's (0x5a7bc0) and its brush tree walked by
+  0x5a7a60, each brush whose contents and bounds meet the box in the
+  order the tree reaches them: a node's
   straddlers first, then the side above `dist` (when `dist` is not over
   the box's top), then the one below (when `dist` is not under the box's
   bottom, else the side above alone); then, with its terrain contents
