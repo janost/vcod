@@ -711,6 +711,19 @@ the cgame prints
 `es.clientNum != cg.clientNum`. 140-142 set `cl_stance` to 0, 1 or 2
 (`cod11-mantle.md`, "The forced-stance events").
 
+The game module never puts them on a player's body. Its copy of the
+playerstate's events onto the entity runs from the mark at ps+0xa8 to
+`eventSequence` (ps+0x84), appends each event and parm to the entity's
+own ring (es+0xa8, es+0xb8, sequence es+0xa4) unless the event is in the
+-1 terminated list at 0x20055eac, then sets the mark to `eventSequence`
+(VERIFIED, `game_mp_x86.dll` 0x20005acc..0x20005b80, the list read
+through the pointer at 0x2006cbe4, loaded again at 0x20005c83). The list
+is 140, 141, 142, 143, 175, 176: the three `EV_STANCE_FORCE_*`,
+`EV_STEP_VIEW` and the two `EV_BULLET_HIT_CLIENT_*` (VERIFIED, the
+dwords). CoD2 has the same list (`cod2-protocol.md` 16.3). vcod-server's
+CoD1 body carries the playerstate's ring whole, and a retail client logs
+the line for its `EV_STEP_VIEW`s (`cod11-demos.md` 9.4.3).
+
 ---
 
 ## 3. Direction / normal encoding on impact events
