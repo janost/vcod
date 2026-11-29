@@ -1605,6 +1605,10 @@ each call with the torso's blend `lf+0x18 * 0.001`:
 | set | 1.0 (0x2aaa5) | 0.01 (float at 0x6eee4, loaded 0x2aad1; call 0x2ab5b) |
 | none | 0 (0x2ab26) | 1.0 (0x2ab5b) |
 
+VERIFIED (the instructions): the leaf's own goal weight call (0x2aa3e) comes
+first and raises its parents at goal 0, so a torso anim set while `torso`
+reads 0 times that node's ramp off 0.001 (cod11-items.md 14.1.3).
+
 VERIFIED, `cod_lnxded`: `XAnimCalc` (0x080bcef8) walks the tree once from the
 root with weight 1 (0x080bbea8, arguments fresh 1, top 0) into one per-bone
 buffer of rotation, weight and offset, skipping bones in 0x083179d0 (not asked
