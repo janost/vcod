@@ -3952,7 +3952,10 @@ VERIFIED (the runs):
   175063 (3.13.11's "heal, cover" row to the count); the fix 14 in two
   (seed 215's 3, seed 315's 11), 26976 and 176083; the controls 0 and 0,
   kills 27020 and 26951 (one standard error 139 to 145). VERIFIED (the
-  runs). Kept.
+  runs).
+- CoD2's and CoD4's followers take the rule too. INFERRED (the code).
+  `bot_match GAME=cod2` (mp_toujane `dm`) seeds 1 to 12: `stalled` 0 on
+  both builds, kills 1112 and 1117. VERIFIED (the runs). Kept.
 
 At UO the six maps stall far more than at 1.1, and two spots hold most
 of it. VERIFIED (the runs above): of the 96 mp_chateau matches a row,
