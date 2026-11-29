@@ -481,11 +481,18 @@ impl ClipMap {
     }
 
     /// `CM_BoxLeafnums` on model 0: the leaves the box `lo..hi` touches,
-    /// front child first, at most 0x400.
+    /// front child first, at most 0x400. A map with indexed triangles
+    /// lists them as 1.7's client does (`iw3mp.exe` 0x4f2c60, which its
+    /// physics calls; cod4-collision.md 3.5).
     pub fn box_leafs(&self, lo: Vec3, hi: Vec3) -> Vec<usize> {
+        let floats = if self.indexed.is_some() {
+            TraceFloats::Cod4Client
+        } else {
+            TraceFloats::Cod2
+        };
         let mut out = Vec::new();
         if !self.nodes.is_empty() {
-            trace::box_leafnums(self, lo, hi, 0, TraceFloats::Cod2, &mut out);
+            trace::box_leafnums(self, lo, hi, 0, floats, &mut out);
         }
         out
     }

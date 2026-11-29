@@ -1107,6 +1107,90 @@ but where marked:
   every other row's fraction, position and normal retail's to the bit.
   VERIFIED (the run, ours).
 
+### 3.5 The client's leaf list
+
+`iw3mp.exe`'s `CM_BoxLeafnums_r` (0x4f2c60) and its `BoxOnPlaneSide`
+(0x562300). VERIFIED (the instructions), each item:
+
+- The walk takes no axial shortcut: every node's plane goes to 0x562300
+  with the list's bounds (`leafList_t` +0x10 and +0x1c) (0x4f2c80..0x4f2c8e).
+  1 walks child 0, 2 child 1, anything else child 0 by recursion, then
+  child 1 (0x4f2c96..0x4f2cba).
+- At a leaf, one whose cluster (leaf +0x28) is not -1 goes to the list's
+  +0x28 as its last (0x4f2ccf..0x4f2cd7), before the cap. The leaf is added when
+  the count (+0) is under the cap (+4), else the overflow flag (+8) is set
+  and the leaf dropped (0x4f2cda..0x4f2cf1). The position test sets the cap
+  to 0x400 (0x4f36f9) and walks the listed leaves in order
+  (0x4f3782..0x4f37d0); the physics' world collision does too (0x5a8388,
+  the call at 0x5a842c). Neither reads the overflow flag or the last leaf.
+- 0x562300 fills its eight-entry jump table (0xd8b3128) on its first call
+  (0x562301..0x56235a) and jumps on the plane's sign bits (+0x11,
+  0x562372..0x562381); a byte of 8 or more hits an `int3` (0x562536). Each
+  arm picks the corner the bits name: on an axis whose bit is clear the far
+  corner takes the max, the near the min, the other way when it is set
+  (0x562388..0x562513).
+- Both dots are `(n.x c.x + n.y c.y) + n.z c.z`, kept: no float is stored
+  between the loads and the compares (0x562388..0x562515).
+- The box is in front when the far dot is at or over `dist` (C0 of
+  0x562517 clear) and behind when the near one is under it (C0 of
+  0x56251e set) (0x562517..0x562530). A NaN would read behind and not in
+  front.
+
+The three lists side by side (`dist` the plane's float):
+
+| | Axial plane | Other planes | Far corner at `dist` |
+|---|---|---|---|
+| vcod's CoD2 port (0x080aa17e) | the box's bounds on the axis | each dot rounded to a float | in front |
+| the client (0x562300) | the sign bits | kept | in front |
+| the server (0x8118dee, 3.3) | the sign bits | kept | not in front |
+
+On an axial plane the client parts from CoD2's shortcut where the box's
+high bound is the plane's `dist`: CoD2's walks the back alone, the client
+both. It parts from the server there too, and at a box of no width on the
+plane, which the server sends both ways and the client in front. VERIFIED
+(the instructions, the vectors below).
+
+`trace::box_on_plane_side` takes it under `TraceFloats::Cod4Client`, so
+`Cx::position_test` lists as 0x4f36c0 does for `ClipMap::trace_client`;
+`ClipMap::box_leafs` lists so on a map with indexed triangles, for the
+physics' world collision (`vcod_cod4::collision::pieces`).
+
+`tools/re/cod4_leafs_client_vectors.py` runs 0x4f2c60 from node 0 in
+`x87emu` at 53 bits on 6000 generated trees of one to seven nodes round a
+box (a position test's grown box, or any box, some with no width on an
+axis), on planes through or a few ulps off the box's corners (axial, the
+negated axes, eighths, float unit vectors; `dist` the exact dot rounded to
+a float), and keeps 183: each (sign bits, axial, compare outcomes) pair
+first taken (79), 60 that CoD2's list parts from, 60 the server's, 40 more,
+and three 0x400 caps (chains of 1031 and 1023 nodes, a leaf on either
+side). Every one of the 6000 lists as the model above; no float is stored
+in any. CoD2's list parts on 2193 of them (the axial shortcut alone on 925,
+the rounded dots alone on 1544), the server's on 1144
+(`crates/cod4/tests/fixtures/clip/leafs-1.7-client.txt`,
+`walk_vectors::the_clients_leaf_list_answers_as_iw3mp`). VERIFIED (the
+vectors, the runs, ours).
+
+The moves on the 21 stock maps, the old list against the client's, row by
+row through `ClipMap::trace_client` on a lab build. VERIFIED (the runs,
+ours), each item:
+
+- A sweep never reads the leaf list (the tree walk 0x4f4920, section 2),
+  so only position tests move.
+- `mesh_pins`' rows run through the client: 829 of 365170 position tests
+  list other leaves (1 of them dropping one), and 64 of the 3561839 rows
+  move: 0, 3 and 19 on mp_crash, mp_backlot and mp_carentan.
+- A sampled tie set: the player's box and a 4-unit cube at every other
+  solid brush's centre, flush with each axial face from outside, its own
+  bound or its grown one on the face. 136689 of 2855808 lists move (173
+  not the old list with leaves added, 142 shorter), and 3461 tests.
+- Every moved test is `allsolid` both ways and none changes `startsolid`;
+  the contents (3022 of the 3461, 43 of the 64) or only the surface flags
+  and material move. That another brush or triangle, in a leaf the client
+  lists ahead of the back child's, holds the box first is INFERRED (the
+  lists, front child first).
+- `mesh_pins` traces as the server does (`ClipMap::trace`), so its digests
+  do not move.
+
 ## 4. Submodels and static models
 
 - A submodel traces through its `cmodel_t` leaf alone
@@ -1207,10 +1291,6 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
 
 - 1.7 addresses for the INFERRED facts above that still carry none
   (`CM_Trace` is 0x811ce5c, section 2).
-- The client's leaf list: `iw3mp.exe`'s `CM_BoxLeafnums_r` (0x4f2c60)
-  calls a `BoxOnPlaneSide` of its own (0x562300, a jump table on the sign
-  bits filled on first use) whose float model and ties are not read;
-  `ClipMap::box_leafs` and the client's position test keep CoD2's.
 - The server's 64-bit stack (section 3.2): the edge kernel, the border
   sphere's ends and its corner, and the position test over two equal
   corners answer at 64 bits, the rest stays in doubles where 20000 random
@@ -1240,3 +1320,6 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   to the binary meanwhile (section 3).
 - The server's pmove and script traces run over this clip map
   (cod4-pmove.md 15).
+- A client take of a position test whose leaf list moved (section 3.5):
+  each is all solid either way, so only its contents, surface flags and
+  material tell the lists apart.
