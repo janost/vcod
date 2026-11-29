@@ -222,6 +222,7 @@ The scripts under `tools/` no other section names:
 | `cod4_handshake_probe.py` | Walks retail `cod4_lnxded` through the handshake and logs each datagram (`cod4-handshake.md`) |
 | `udp_relay.py` | The UDP relay `offlan_capture.sh` runs |
 | `reflow_md.py` | Rewraps a doc's prose to 78 columns in place |
+| `cod1_retail_demo.sh` | Records a demo with vcod against vcod-server and plays it in 1.1's `CoDMP.exe` under Wine, or plays `DEMO=<file.dm_1>`; fails without retail's `timedemo` line or on a drop (`cod11-demos.md` 9.4). `COD_DIR=<1.1 install> tools/cod1_retail_demo.sh`, about 80 s; needs Wine and `kwin_wayland` (`docs/dev/retail.md`, "The CoD 1.1 Windows client") |
 
 `cod4_perf.sh` and `cod4_soak.sh` serve the other games too (`GAME=cod1`,
 `uo`, `cod2`), despite the names.

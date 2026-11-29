@@ -448,6 +448,27 @@ COD4_DIR=<1.7 install> TRACE_OUT=$PWD/tmp/traces.txt TRACE_N=400 \
 - About 6 minutes for 400 sweeps on a loaded machine, the map load
   included.
 
+## The CoD 1.1 Windows client
+
+`WINE_GAME=cod1 tools/cod4_wine/run.sh [game args...]` runs 1.1's
+`CoDMP.exe` from `COD_DIR` the same way: `unshare -rnm`, the KWin
+`--virtual` compositor, ALSA's null PCM, GL on llvmpipe. Its state is
+`COD1_WINE_DIR`, default `tmp/cod1_wine`.
+
+- The game root copies the exe and DLLs, `main/`'s module DLLs and
+  `codkey`, and links the stock `pak*.pk3` and `localized_*.pk3`. The
+  install's other pk3s and its `config_mp.cfg` stay out: the run writes a
+  `config_mp.cfg` of its own (windowed, `r_mode 4`).
+- `DEMOS=<file>...` copies demos into `main/demos/`. The console log is
+  `main/console_mp.log`, copied into `run/`.
+- `run.sh` sets `MESA_EXTENSION_MAX_YEAR=2003`: with Mesa's whole extension
+  list the client's log stopped after `GL_VERSION` (`cod11-demos.md` 9.4.4).
+- Offline the client logs `Sys_SendPacket: WSAENETUNREACH` for the
+  auto-update server and `Couldn't resolve address` for the MOTD, then
+  carries on. The main menu comes up in about 30 s.
+- `tools/cod1_retail_demo.sh` plays a vcod-written demo in it
+  (`cod11-demos.md` 9.4).
+
 ## Public servers and the master
 
 - vcod's browser and heartbeat use `master.cod.pm`, whose operator allowed
