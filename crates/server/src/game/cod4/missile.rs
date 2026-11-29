@@ -279,7 +279,9 @@ impl Missile4 {
             origin: start,
             angles: Vec3::ZERO,
             launch_time: now,
-            ground: NONE,
+            // `G_Spawn`'s zeroed entity: only a free step (0x80979d0) or a
+            // hold (0x809490f) sets it, so a first step into a wall leaves 0.
+            ground: 0,
             surf_type: 0,
             surface_normal: Vec3::ZERO,
             e_flags: 0,
@@ -1888,17 +1890,30 @@ impl Lob {
     }
 }
 
-/// A grenade's velocity out of the hand (doc 10.2): `projectileSpeed`
-/// along the view, `projectileSpeedUp` straight up and `level_push` along
-/// the view's flat heading.
+/// A grenade's velocity out of the hand (`Weapon_Throw_Grenade`,
+/// 0x80a2210..0x80a2294, doc 10.2.2): `projectileSpeed` along the view,
+/// `projectileSpeedUp` straight up and `level_push` along the view's flat
+/// heading, that heading scaled by one Newton step of the bit-trick
+/// inverse square root, each product kept on the stack.
 fn toss_velocity(view: Vec3, d: &WeaponDef, level_push: i32) -> Vec3 {
-    let mut v = view * d.projectile_speed as f32;
-    v.z += d.projectile_speed_up as f32;
+    let speed = f64::from(d.projectile_speed);
+    let [fx, fy, fz] = view.to_array().map(f64::from);
+    let (x, y) = (fx * speed, fy * speed);
+    let mut v = Vec3::new(
+        x as f32,
+        y as f32,
+        (fz * speed + f64::from(d.projectile_speed_up)) as f32,
+    );
     // Added only when there is one, so a zero keeps its sign.
     if level_push != 0 {
-        let flat = view.truncate().normalize_or_zero() * level_push as f32;
-        v.x += flat.x;
-        v.y += flat.y;
+        let len_sq = fx * fx + fy * fy;
+        let y0 = f64::from(f32::from_bits(
+            0x5f37_59df_u32.wrapping_sub((len_sq as f32).to_bits() >> 1),
+        ));
+        let inv = y0 * (1.5 - len_sq * 0.5 * y0 * y0);
+        let push = f64::from(level_push);
+        v.x = (x + fx * inv * push) as f32;
+        v.y = (y + fy * inv * push) as f32;
     }
     v
 }

@@ -1302,28 +1302,41 @@ impl Cod4Level {
         }
     }
 
-    /// `G_ClientDoPerFrameNotifies` after the frame's threads:
-    /// `weapon_change` with the weapon's name on each client whose
-    /// `ps.weapon` moved since the last (`_hardpoints::hardpointItemWaiter`
-    /// calls a hardpoint in on it, cod4-hud.md 15). INFERRED; the
-    /// firing, night vision and sprint pairs are not raised.
+    /// `G_ClientDoPerFrameNotifies` after the frame's threads
+    /// (0x80b6596..0x80b664b): `weapon_change` with the weapon's name on
+    /// each client whose `ps.weapon` moved since the last
+    /// (`_hardpoints::hardpointItemWaiter` calls a hardpoint in on it,
+    /// cod4-hud.md 15), then `begin_firing` or `end_firing` where
+    /// `weaponstate` 5 under a `pm_type` up to 6 turned on or off
+    /// (`_battlechatter_mp::claymoreTracking` speaks on it, cod4-combat.md
+    /// 10.2.2). The night vision and sprint pairs are not raised.
     fn per_frame_notifies(&mut self) {
         for slot in 0..self.players.len() {
-            if self.players[slot].is_none() || self.rt.client_entity(slot).is_none() {
+            let Some(p) = self.players[slot].as_ref() else {
+                continue;
+            };
+            if self.rt.client_entity(slot).is_none() {
                 continue;
             }
+            let firing = p.ps.word(ps!("weaponstate")) == pmove::weapon::state::FIRE as u32
+                && p.ps.word(ps!("pm_type")) <= 6;
             let c4 = self.rt.host.cod4_mut();
             let c = &mut c4.clients[slot];
             let w = c.loadout.weapon;
-            if w == c.last_weapon {
-                continue;
+            if w != c.last_weapon {
+                c.last_weapon = w;
+                let name = c4
+                    .table
+                    .get(w)
+                    .map_or_else(|| "none".into(), |d| d.name.clone());
+                self.rt.notify_client(slot, "weapon_change", &[&name]);
             }
-            c.last_weapon = w;
-            let name = c4
-                .table
-                .get(w)
-                .map_or_else(|| "none".into(), |d| d.name.clone());
-            self.rt.notify_client(slot, "weapon_change", &[&name]);
+            let c = &mut self.rt.host.cod4_mut().clients[slot];
+            if firing != c.firing {
+                c.firing = firing;
+                let name = if firing { "begin_firing" } else { "end_firing" };
+                self.rt.notify_client(slot, name, &[]);
+            }
         }
     }
 
