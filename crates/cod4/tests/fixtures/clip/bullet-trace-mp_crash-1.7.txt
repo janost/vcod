@@ -1,8 +1,8 @@
 # Retail cod4_lnxded 1.7 on mp_crash (war), 2026-11-29: the 400 bulletTrace
-# calls of tests/fixtures/gsc/bullet_trace/probe.gsc (hitCharacters 0,
+# calls of tests/fixtures/gsc/bullet_trace/maps/mp/gametypes/war.gsc (hitCharacters 0,
 # ignoreEnt undefined), logged by tools/re/cod4_trace_gdb.py:
 #   GDB_PY=$PWD/tools/re/cod4_trace_gdb.py TRACE_OUT=<this file> \
-#     tools/run_probe_cod4_gsc.sh crates/cod4/tests/fixtures/gsc/bullet_trace/probe.gsc
+#     tools/run_probe_cod4_gsc.sh crates/cod4/tests/fixtures/gsc/bullet_trace/maps/mp/gametypes/war.gsc
 # A line: kind (l, bulletTrace), the store that wrote the fraction last,
 # start, end, fraction, normal, the flags word (allsolid, startsolid,
 # walkable a byte each), contents, surface flags, the array's position and

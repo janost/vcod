@@ -1102,9 +1102,9 @@ VERIFIED (the instructions):
   With `fraction < 1` (0x80c6743) the trace plane and the name of
   `(surfaceFlags & 0x1f00000) >> 20` (0x80c6806); else `end - start`
   normalized, the length kept (0 for a point, 0x80c6749..0x80c679d), and
-  `none`. Retail's 400 calls of the bullet take read ours to the bit but
-  two that end on a script model, which vcod's script traces do not meet
-  (cod4-collision.md 3.4.1). VERIFIED (the capture, the test).
+  `none`. Retail's 400 calls of the bullet take read ours to the bit,
+  two of them on a script model's collision (cod4-collision.md 3.4.1,
+  3.4.1.1). VERIFIED (the capture, the test).
 
 Surface names: `vcod_cod4::sound::SURFACES`;
 `cod4_trace::tests::bullet_trace_fills_its_array_for_a_miss_and_a_hit`
@@ -3961,6 +3961,10 @@ but the bounce's `trDelta` (cod4-combat.md 15). VERIFIED (the gate).
   0x80b53b5: `player_throwbackInnerRadius` 90, `..OuterRadius` 160,
   `player_MGUseRadius` 128. VERIFIED (the immediates). A missile faster
   than `bg_maxGrenadeIndicatorSpeed` is not listed. INFERRED.
+- Only a frag is listed: the walk asks for contents 0x200000, which
+  `G_InitGrenadeEntity` gives `offhandClass` 1 alone, so a C4 near the
+  feet shows no hint (cod4-combat.md 10.2.1). VERIFIED (the instructions,
+  the sticky take).
 - A throw back held past its fuse kills its holder as the thrower's
   `MOD_GRENADE` (3), with no owner `MOD_SUICIDE` (12): the compare of
   `throwBackGrenadeOwner` with 1023 at 0x80a593c picks one of the

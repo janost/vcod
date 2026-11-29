@@ -534,6 +534,19 @@ const ROCKET: Pair = Pair {
     cvars: &[],
 };
 
+const STICKY: Pair = Pair {
+    // Shooter `--class specops_mp,0 --script sticky --weapon 38 --face 90
+    // --pitch 0 --aim-z -60`: Spec Ops' C4 thrown north into a wall, then
+    // at the target's feet onto the floor (cod4-combat.md 10.2.1).
+    name: "sticky",
+    seed: 684_903_687,
+    gsc: None,
+    until: None,
+    probes: TWO,
+    ties: &[],
+    cvars: &[],
+};
+
 const THROWBACK: Pair = Pair {
     // Target `--script throwback`, shooter `--script frag --aim-z -60`
     // (cod4-gsc.md 9.3): the frag lands short of the target, which takes
@@ -589,6 +602,16 @@ const ROCKET_GAPS: &[(&str, &str)] = &[];
 #[test]
 fn cod4_rocket_ab() {
     pair_ab("cod4_rocket_ab", &ROCKET, ROCKET_GAPS);
+}
+
+const STICKY_GAPS: &[(&str, &str)] = &[];
+
+/// Two C4s stick where they land, one on a wall and one on the floor,
+/// each set off the face as `G_RunMissile`'s sticky snap and
+/// `BounceMissile`'s stick put it (cod4-combat.md 10.2.1).
+#[test]
+fn cod4_sticky_ab() {
+    pair_ab("cod4_sticky_ab", &STICKY, STICKY_GAPS);
 }
 
 const THROWBACK_GAPS: &[(&str, &str)] = &[];

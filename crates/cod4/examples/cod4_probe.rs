@@ -6,7 +6,7 @@
 //! and the move messages are `vcod_cod4::net::conn`'s, the client's own.
 //!
 //!     cargo run -p vcod-cod4 --example cod4_probe -- HOST:PORT OUT.txt [--secs 15] [--auth 127.0.0.2]
-//!         [--team allies|axis|spectator] [--class assault_mp,0] [--script walk|idle|follow|shoot|fly|mantle|frag|flash|melee|lunge|auto|saw|swap|throwback|sway|poses|prone|rocket|push]
+//!         [--team allies|axis|spectator] [--class assault_mp,0] [--script walk|idle|follow|shoot|fly|mantle|frag|flash|melee|lunge|auto|saw|swap|throwback|sway|poses|prone|rocket|sticky|push]
 //!         [--name NAME] [--qport N] [--iwds MAIN_DIR] [--no-cp] [--goto "X Y Z"] [--scores] [--weapon N] [--pitch P]
 //!         [--download auto|FILE,FILE...] [--dl-dir DIR] [--cmd "SECS TEXT"]...
 //!
@@ -54,6 +54,10 @@
 //! `--weapon N` from 1.5 s, taps attack at 4.5 s along `--face` and
 //! `--pitch` (-15 without it), then views the nearest other player from
 //! 9 s and taps again at 10 s (the rocket captures, cod4-combat.md 12).
+//! `sticky` selects `--weapon N` from 1.5 s and presses a detonator
+//! grenade's fire key (0x80000, C4's) at 7 s along `--face` and `--pitch`,
+//! then views the nearest other player from 11 s and presses it again at
+//! 12 s (the sticky captures, cod4-combat.md 10.2.1).
 //! `push` faces `--face` level, walks forward 3 to 6 s, strafes right 6
 //! to 7 s, backs off 7 to 8.5 s and walks forward again 8.5 to 10 s: into
 //! a player standing ahead (the touch capture, cod4-pmove.md 15.2).
@@ -142,6 +146,9 @@ enum Script {
     /// `--weapon` up, one round along `--face` and `--pitch`, one at the
     /// nearest player.
     Rocket,
+    /// `--weapon` up, the detonator key's throw along `--face` and
+    /// `--pitch`, then one at the nearest player.
+    Sticky,
     /// Walks along `--face` into what is ahead, strafes, backs off and
     /// walks in again.
     Push,
@@ -228,6 +235,21 @@ fn script_cmd(
             }
             if within(4.5, 4.55) || within(10.0, 10.05) {
                 c.buttons |= buttons::ATTACK;
+            }
+        }
+        Script::Sticky => {
+            if within(1.5, 999.0) {
+                c.weapon = aim.weapon;
+            }
+            // Nothing before the spawn: a spectator's view off 0 turns the
+            // spawn's `delta_angles` (capture_ab's `SPAWN_VIEW`).
+            if within(0.0, 11.0) {
+                [pitch, yaw] = [aim.pitch, face];
+            } else if let Some(t) = target.filter(|_| s.is_some()) {
+                [pitch, yaw] = t;
+            }
+            if within(7.0, 7.1) || within(12.0, 12.1) {
+                c.buttons |= buttons::DETONATE;
             }
         }
         Script::Follow => {
@@ -726,6 +748,7 @@ fn main() -> Result<()> {
         Some("poses") => Script::Poses,
         Some("prone") => Script::Prone,
         Some("rocket") => Script::Rocket,
+        Some("sticky") => Script::Sticky,
         Some("push") => Script::Push,
         Some(s) => bail!("unknown script {s}"),
     };

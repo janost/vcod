@@ -1107,8 +1107,8 @@ otherwise.
   corpse's bit, `suicide`, the end-frame draw), 6.2 and 6.2.1 (1.7 takes a
   dropped weapon in the next frame's touch pass, falling or at rest, within
   36 across and 18 below to 88 above the origin), 7.1 (the last-cmd word),
-  10.2, 10.3, 10.8, 10.10 (missiles, the burst, flash and concussion,
-  `radiusDamage`), 13 and 13.1 (rounds on script entities), 14 (entity
+  10.2, 10.2.1, 10.3, 10.8, 10.10 (missiles, sticky grenades, the burst,
+  flash and concussion, `radiusDamage`), 13 and 13.1 (rounds on script entities), 14 (entity
   numbers).
 
 ### CoD4 script
@@ -1171,3 +1171,9 @@ otherwise.
 
 - The live tests' clock, `run_held` and memory: `docs/dev/testing.md`, "CoD4
   live tests".
+- `tools/run_probe_cod4_gsc.sh` installs the probe as `war.gsc`, so no
+  `_gameobjects` pass runs and every `script_gameobjectname` entity (the
+  S&D bomb objectives among them) stands. A test replaying such a take
+  loads the probe as the gametype (`Cod4Server::set_script_overrides`),
+  not stock `war`, or a trace meets the floor under a deleted model
+  (`cod4-collision.md` 3.4.1).
