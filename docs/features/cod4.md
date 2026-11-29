@@ -150,7 +150,9 @@ The weapon byte is the client's own pick
   them. A grenade's, a rocket's or a script's blast, every round this
   client draws (each leg of a piercing one), a knife's swing and a
   script's `physicsJitter` knock them about on the same physics, with
-  their impact sounds, and they settle again; plates,
+  their impact sounds, and they settle again (a can or pail that lands
+  across a step's edge can settle sunk into it, as on 1.7:
+  [cod4-gsc.md](../research/cod4-gsc.md) 3.6.10); plates,
   televisions, watermelons and paper boxes break, into their effect
   where they have one. Each client runs its own, as on 1.7, and a map
   restart sets them back ([cod4-world.md](../research/cod4-world.md) 13).

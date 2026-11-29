@@ -2706,7 +2706,7 @@ Running (`vcod_cod4::ode`, `fx_phys`, `play::cod4_physics`):
   effect's in the frame its chain fires, the frame through 0x561100 and
   the timed seed's walk (cod4-effects.md 9.1.1.1 to 9.1.1.3).
 - Matched on two more takes (3.6.9), the shards and the shipment frag,
-  step for step.
+  and on the threshold take (3.6.10), step for step.
 
 Not ported, no take reaching them:
 
@@ -2895,6 +2895,70 @@ unit, and the test fails a drop at 1.5. The earlier table's 134 "deeper
 or along a thin geom's middle" came off inset boxes clamped to a thin
 geom's middle plane, so any thin geom sunk past half its thickness read
 as the deepest bucket. INFERRED (that measure's shape; it is gone).
+
+#### 3.6.10 A cylinder on a doorway's threshold, captured
+
+Addresses are `iw3mp.exe`'s (3.6). The take is
+`crates/cod4/tests/fixtures/phys/threshold-mp_crash-1.7.txt` (2026-11-29;
+the README has the recipe).
+
+The step:
+
+- Since the strict brush bounds (`cod4-collision.md` 3.3) `part_edges`'
+  step search takes the edge at (130, 1985, 236.125) on mp_crash: the
+  threshold of a doorway, brush 3158's top at z 236 (y 1984 to 2336) over
+  brush 10844's at 224 (y up to 1984), between door frames at x 96..98
+  and 158..160. The search's room check is the trace's capsule of its 72
+  by 72 by 56 box, a 56-unit cube against bounds, which meets frame 3153
+  at x 158 flush. VERIFIED (the brushes, `ClipMap::trace`, ours).
+- Seven cylinder props dropped there at the 45 degree turn sank 1.57 to
+  7.5 units: two pails and the bucket 5.6, the paint can 4.9, the pot
+  3.25, the pan 1.57, the propane tank 7.5. Each fell straight and slept
+  1152 to 1200 ms in with its centre where it fell; so did the hub caps,
+  plates, pot lid, clock and mangoes, which read under 1.5. VERIFIED (the
+  run, ours).
+
+Why, on the propane tank (radius 7.625, half height 10, its axis (-0.354,
+-0.354, 0.866)), held at (130, 1985, 237.203):
+
+- Of brush 3158's faces 0x5a11f0 gives -FLT_MAX to each the centre and
+  the body lie behind, the -y face at y 1984 among them, the centre a
+  unit inside it; the top is the reference at -11.27. VERIFIED (the run,
+  ours).
+- 0x59fc90's best axis is the normal (code 1), 11.27 deep, with `|a .
+  axis|` 0.866 under 0.9, so 0x5a02b0's side line: its ends `c + r v
+  +- h a` at (121.8, 1976.8, 242.05) and (128.87, 1983.87, 224.73), both
+  off the top face's winding (y from 1984). 0x597f30 cuts it to nothing
+  and the `je` at 0x5a0404 skips both 0x59ee60 contacts. VERIFIED (the
+  run, ours; the instructions 0x5a02b0..0x5a0432). Brush 10844's top
+  reads 0.73, which ends its collide. VERIFIED (the run, ours).
+- So the collide gives no contact, and the after-frame sweep (0x5a6930,
+  a box of 1.08) stops the centre 1.08 and the trace's 0.125 over the
+  top. The next sweep stops under a fraction of 0.001 and zeroes the
+  speeds; after it each step's gravity takes the body 0.23 down and the
+  sweep puts it back, until it sleeps. VERIFIED (the run, ours).
+
+The take:
+
+- The frag take's throw (3.6.2) with its soup can (body 3, radius 2.155,
+  half height 3) put at the 45 degree turn 24 units over (130, 1984.25,
+  236) (`PHYS_PLACE`), where the port holds it. On retail it fell
+  straight and met no contact in its 71 collides; on each step from 19
+  to 70 gravity took it to z 235.96196 and the sweep put it back to
+  236.19316, where it slept on step 71 at (130, 1984.25), its whole
+  radius in the world by `part_edges`' measure. VERIFIED (the capture;
+  the measure ours, at retail's words). That it took the side line's
+  arm, as the tank does, is INFERRED (no contact either way).
+- `phys_ab` steps the take: every body retail's to the bit on all 130
+  steps, each sleep, seed, `msecStep` and impact sound retail's.
+  `the_threshold_takes_sweeps_trace_as_retails` replays its 172 sweep
+  hits, the soup can's 55 on steps 14 to 70 among them, each retail's
+  through `trace_client`. VERIFIED (the runs, ours).
+
+So a cylinder that lands with its centre over a face and its side line
+past the face's edge sinks into it on 1.7, and the port with it.
+INFERRED (one take, the arm above). `part_edges` keeps the threshold out
+of its steps: its search grows the room by 0.125.
 
 ## 4. The load
 
