@@ -487,7 +487,10 @@ otherwise.
   (`PoseBuffer::stored_worlds`, combat doc 3.1.2),
   not the glam pose. A 1.1 body's come from 1.1d's
   (`PoseBuffer::kept_worlds`): off the glam pose a tag on two clips at near
-  equal weights read 0.25 degrees off retail's (movers doc 15.8.1). The
+  equal weights read 0.25 degrees off retail's (movers doc 15.8.1). A 1.1
+  `dropItem` starts off them too, at the entity's own origin, which a
+  `setOrigin` earlier in the thread has moved (items doc 14.1.1), and the
+  client draws a 1.1 body off them (`PoseBuffer::locals_from_kept`, 15.8.3). The
   client's world runs `Arith::for_client()` on every protocol: the Windows
   clients are one MSVC build that stores some of those and keeps the rest
   (8), so a client replay of a Linux capture corrects in the last bits.

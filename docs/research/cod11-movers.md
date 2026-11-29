@@ -2080,6 +2080,35 @@ rewrite (15.8) reaches only the weapon events after it. vcod:
 and UO (`server::cod1_think`); without it the 1.5b gate reads 120 at 27200
 and 38 rows part through the blend that follows.
 
+#### 15.8.3 The drawn body's sum
+
+VERIFIED (the instructions), `CoDMP.exe` 1.1, 0x484280: the client's
+sampler takes the arguments 0x080b8370 does (the clip, its bone list, the
+frame, the weight, the records). It scales the weight by the 1/32767 at
+0x568ed8 and stores it (0x484288..0x48429a). For each clip with a rotation
+track it finds the two keys around the frame (0x484180), lerps each short,
+`(s1 - s0) * frac + s0` with the fraction kept on the stack
+(0x4843c1..0x4843db, the two-short arm), times the stored scale, and adds
+it into the bone's record (0x4843df..0x4843e6). No `fsqrt` in the body:
+no clip's rotation is normalized before the sum, as on the server (15.8.1).
+VERIFIED (the instructions), the same prologue and the 1/32767 scale at
+`+0x8` in 1.5's `CoDMP.exe` (0x489810, constant 0x5a85e0) and UO's
+`CoDUOMP.exe` (0x497000, constant 0x5b9b90), each body free of `fsqrt`
+with the fifteen adds into the record that 1.1's has. INFERRED: all three
+clients draw a body off that sum, and their tree walk and skeleton build
+are the servers' too (same engine source); neither was read.
+
+vcod: a 1.1 body the client draws is posed with its engine records
+(`PoseInputs::arith` `Arith::Kept`) and its locals rebuilt off their build
+(`PoseBuffer::locals_from_kept`), so the drawn bones are 1.1d's sum, not
+the slerped clips' blend. The 1.5 and UO bodies the client draws still take
+the slerped blend (`pose_player_drawn`). VERIFIED, vcod measurement,
+`skeleton::tests::a_pose_drawn_off_the_kept_records_is_the_engines_sum`:
+two clips at 0.58 and 0.42, one between keys a third of a turn apart, put
+the drawn local on the lerped sum, where the slerped blend reads 2.3 degrees
+off it. No retail capture of a drawn body's bone exists: the change on
+screen is a pixel check (a body through the blends of 15.8.1), pending.
+
 ### 15.9 A bone asked for before the anim update
 
 VERIFIED, `game.mp.i386.so`: `G_DObjCalcBone` (0x6737c) calls

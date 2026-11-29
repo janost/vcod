@@ -9,6 +9,12 @@
 //		PROBE o <time> <player origin>
 //		PROBE b <time> <k> <bone origin> <bone angles>	(k indexes the tags below)
 //
+//	With +set probe_drop 1, every frame also gives the player the garand,
+//	drops it through dropItem (its tag_weapon_right start) and deletes the
+//	item, never the held weapon, so the walk's anims stay its own:
+//
+//		PROBE d <time> <item origin - player origin, each component printed whole>
+//
 //	Run by tools/run_probe.sh with a --save-legs --capture-tag both or jump
 //	client.
 
@@ -90,7 +96,23 @@ phases()
 		logPrint("PROBE o " + t + " " + self.origin + "\n");
 		for (j = 0; j < marks.size; j++)
 			logPrint("PROBE b " + t + " " + j + " " + marks[j] getorigin() + " " + marks[j].angles + "\n");
+		if (getcvar("probe_drop") == "1")
+			self drop_garand(t);
 		wait 0.05;
 	}
 	logPrint("PROBE done " + getTime() + "\n");
+}
+
+drop_garand(t)
+{
+	self giveWeapon("m1garand_mp");
+	item = self dropItem("m1garand_mp");
+	if (!isdefined(item))
+	{
+		logPrint("PROBE d " + t + " undefined\n");
+		return;
+	}
+	d = item.origin - self.origin;
+	logPrint("PROBE d " + t + " " + d[0] + " " + d[1] + " " + d[2] + "\n");
+	item delete();
 }
