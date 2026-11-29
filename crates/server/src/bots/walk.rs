@@ -1021,6 +1021,17 @@ pub(crate) fn rekey(forward: i8, right: i8, from: f32, to: f32) -> (i8, i8) {
     )
 }
 
+/// (forward, right) that walk the body `d` radians counter-clockwise off
+/// the view at full speed: the larger key at 127. `PM_CmdScale` scales a
+/// move by its largest key over its length, so keys on a circle of 127 run
+/// a diagonal at as little as 0.71 of the speed.
+pub(crate) fn full_keys(d: f32) -> (i8, i8) {
+    let (f, r) = (d.cos(), -d.sin());
+    let m = f.abs().max(r.abs());
+    let key = |k: f32| (k / m * 127.0).round() as i8;
+    (key(f), key(r))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
