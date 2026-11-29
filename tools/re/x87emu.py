@@ -486,6 +486,9 @@ class Emu:
             return int(ops[0], 16) if self.cond(mn[1:]) else nxt
         elif mn.startswith("set"):
             self.put(ops[0], int(bool(self.cond(mn[3:]))), 1)
+        elif mn.startswith("cmov"):
+            if self.cond(mn[4:]):
+                self.put(ops[0], self.get(ops[1]))
         # x87.
         elif mn == "fld":
             v = self.fval(ops[0])
