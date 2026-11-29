@@ -1335,10 +1335,16 @@ impl Cx<'_> {
     /// leaf is solid when the capsule's axis, a point when it has no
     /// length, comes within its radius of a triangle by [`super::pos4`]'s
     /// tests: the client's (`iw3mp.exe` 0x4f2180) or the server's
-    /// (`cod4_lnxded` 0x811546a, doc 3.1).
+    /// (`cod4_lnxded` 0x811546a, doc 3.1), each node culled by its walk's
+    /// `CM_CullBox` (doc 3.3).
     pub(super) fn position_indexed_r(&mut self, m: &IndexedMesh, tree: usize, tr: &mut ClipTrace) {
         let node = self.map.aabbs[tree];
-        if self.cull_box(node.origin, node.half_size) {
+        let culled = if self.sw.floats == TraceFloats::Cod4Server {
+            self.cull_box_server(node.origin, node.half_size, true)
+        } else {
+            self.cull_box(node.origin, node.half_size)
+        };
+        if culled {
             return;
         }
         if node.child_count > 0 {

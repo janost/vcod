@@ -124,9 +124,13 @@ impl Cx<'_> {
     /// `CM_CullBox` (0x08055404): the sweep's box against the node's,
     /// on the axes and, unless the sweep is short against its box, the
     /// three cross axes of the sweep. The 1.7 client's (`iw3mp.exe`
-    /// 0x4efb10) stores each bound before its compare (cod4-collision.md 3).
+    /// 0x4efb10) stores each bound before its compare (cod4-collision.md 3);
+    /// the server's trace walk keeps more ([`Self::cull_box_server`]).
     pub(super) fn cull_box(&self, origin: Vec3, half: Vec3) -> bool {
         let sw = &self.sw;
+        if sw.floats == super::TraceFloats::Cod4Server {
+            return self.cull_box_server(origin, half, false);
+        }
         let client = sw.floats == super::TraceFloats::Cod4Client;
         let bound = |x: f64| if client { f64::from(x as f32) } else { x };
         let d = sw.mid - origin;
@@ -149,6 +153,40 @@ impl Cx<'_> {
         sum(e.z, ha.y, e.y, ha.z) < f64::from(cross(hd.y, d.z, hd.z, d.y).abs())
             || sum(e.x, ha.z, e.z, ha.x) < f64::from(cross(hd.z, d.x, hd.x, d.z).abs())
             || sum(e.y, ha.x, e.x, ha.y) < f64::from(cross(hd.x, d.y, hd.y, d.x).abs())
+    }
+
+    /// `cod4_lnxded`'s cull, inlined at the head of the AABB trace walk
+    /// (0x811673a..0x8116937) and the position walk (0x811546a..0x8115644,
+    /// `still`): `mid - origin` and `half + half_box` kept, each `|d|` and
+    /// cross product stored before its compare. The trace walk stores `d.z`
+    /// for its cross products and `e.y` for its third sum, the position walk
+    /// `e.y` for its first and third. A position test's sweep is the
+    /// set-up's residue, `end + off` less the stored `start + off`, so its
+    /// cross axes can cull too (cod4-collision.md 2, 3.3).
+    pub(super) fn cull_box_server(&self, origin: Vec3, half: Vec3, still: bool) -> bool {
+        let sw = &self.sw;
+        let k = f64::from;
+        let d: [f64; 3] = std::array::from_fn(|i| k(sw.mid[i]) - k(origin[i]));
+        let e: [f64; 3] = std::array::from_fn(|i| k(half[i]) + k(sw.half_box[i]));
+        let (hd, ha) = (sw.half_sweep, sw.half_sweep_abs);
+        let stored = |x: f64| k((x as f32).abs());
+        for i in 0..3 {
+            if stored(d[i]) > e[i] + k(ha[i]) {
+                return true;
+            }
+        }
+        if sw.cull_by_axes {
+            return false;
+        }
+        let ey = k(e[1] as f32);
+        let (dz, ey1) = if still {
+            (d[2], ey)
+        } else {
+            (k(d[2] as f32), e[1])
+        };
+        stored(k(hd.y) * dz - k(hd.z) * d[1]) > ey1 * k(ha.z) + k(ha.y) * e[2]
+            || stored(k(hd.z) * d[0] - dz * k(hd.x)) > e[2] * k(ha.x) + k(ha.z) * e[0]
+            || stored(k(hd.x) * d[1] - d[0] * k(hd.y)) > e[0] * k(ha.y) + ey * k(ha.x)
     }
 
     /// The point arm (0x0805631a): a one-sided crossing from front to back
