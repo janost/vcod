@@ -1603,10 +1603,95 @@ Arithmetic, VERIFIED (the disassembly):
   normal z is over 0.7, 0x82096a4) first traces from the stop 0.135 out
   along the face's normal to 1.5 in (0x8215f80, 0x8097f34..0x8097feb); on
   a contact `trBase` and `r.currentOrigin` move off that sweep's point,
-  each component kept until its store (0x8098021..0x80980a1). vcod has no
-  such snap.
+  each component kept until its store (0x8098021..0x80980a1). vcod ports
+  the snap and `BounceMissile`'s stick in that float order; a retail take
+  of two C4s, one on a wall and one on a floor, matches word for word
+  (10.2.1).
 - `rand()` is glibc's (PLT slot 0x826a768); `G_InitGame` seeds it with
   `srand` (0x80b56ee). Every caller before the throw is modelled (10.9).
+
+#### 10.2.1 Sticky grenades
+
+Of the common_mp weapons only `c4_mp` (`stickiness` 1) and
+`claymore_mp` (3) are thrown and sticky; `radar_mp`, `airstrike_mp`,
+`helicopter_mp` and the two briefcase bombs read 1 and never fly.
+VERIFIED (the zone, `weapon_dump`). C4 is weapon type 1 with
+`hasDetonator`, so its throw is the 0x80000 key and attack detonates
+(`vcod_cod4::net::clmsg::buttons::DETONATE`); `specops_mp`'s perk 1 is
+`specialty_weapon_c4` (code_post_gfx_mp's `mp/classTable.csv`, stat 215).
+VERIFIED (the zones, the take). `timedDetonation` is false,
+`projectileSpeed` 600. VERIFIED (the zone).
+
+`G_RunMissile`, for a grenade with `eFlags` 0x1000000 (0x80974b0):
+
+- `stickiness` 1 goes to the sticky snap (0x80974c8), 2 and 3 to it when
+  the step's normal z is over 0.7 (0x8097f1c..0x8097f2e), anything else
+  to the floor snap's tests (0x80974da). The sticky snap runs only on a
+  contact: a step of fraction 1 skips both snaps (0x8097f34..0x8097f40).
+  VERIFIED (the instructions).
+- The snap's trace runs from `stop + 0.135 n` to `stop - 1.5 n` (n the
+  step's normal; 0.135 at 0x8215f7c, -1.5 at 0x8215f80), each product
+  kept and its sum stored (0x8097f46..0x8097fa5), through `G_MissileTrace`
+  (0x80b4020) with the step's pass entity and clip mask. A start in solid
+  reads fraction 0 and the normal of `start - end` (0x80985c5..0x80985ff);
+  a miss leaves the step as it was (0x809800d). VERIFIED (the
+  instructions).
+- On a contact the snap's trace takes the step's place (`rep movsl`,
+  0x8098013): `p = start + (end - start) fraction` is kept and stored as
+  the step's point (0x8098021..0x8098053); `trBase` takes `p - end`, kept,
+  added to each component, and `r.currentOrigin` is the stored point plus
+  the same (0x8098056..0x80980a1). A face met at the snap's 0.135 puts the
+  grenade 1.5 off it. VERIFIED (the instructions).
+
+`BounceMissile` (0x80946ba):
+
+- A sticky weapon holds to an entity numbered over 63 only
+  (0x8094beb..0x8094c01), any weapon to nothing of `eType` 4
+  (0x80947e2); what holds becomes the ground on `stickiness` 1 or a
+  normal z over 0.7 (0x80948e3..0x8094924). VERIFIED (the instructions).
+- After the bounce scale, a grenade that holds sticks: `stickiness` 1 on
+  any face, 2 and 3 on a floor, anything else on a floor under 20
+  (0x8209654; 0x8094974..0x80949d0). Anything else is pushed off as in
+  10.2. VERIFIED (the instructions).
+- The stick: `G_SetOrigin` (0x80ca218), then the angles. `stickiness` 0
+  lies down through `MissileLandAngles` (0x8094c60); 3 keeps the tumble's
+  yaw at the contact, lays the pitch with `PitchForYawOnNormal`
+  (0x8195be0) and zeroes the roll (0x8094c8c..0x8094cdb); 1 and 2 take the
+  tumble's forward (`AngleVectors`, 0x818ea3a) less its part along n, the
+  dot kept and each component stored (0x8194824), through `vectoangles`
+  (0x8191a72). The roll is then `atan2(right . n, up . n)` of those
+  angles' axes, each dot kept and passed as a double, times 180 over the
+  double pi (0x8094a6f..0x8094abc). VERIFIED (the instructions).
+- `G_SetAngle` (0x80ca276), the surface normal (+0x1c0) and, for a weapon
+  without `timedDetonation` (+0x5ac), `nextthink` 0 (0x8094aef..0x8094afc):
+  a stuck C4 waits for its detonator. Each client within the weapon's
+  `explosionRadius` (+0x554, squared) then gets a three-argument
+  `Scr_Notify` (0x8094b22..0x8094be6). VERIFIED (the instructions). vcod
+  sends none of those notifies; no `waittill` in common_mp's `maps/mp`
+  scripts waits on a grenade notify but `grenade_fire` and
+  `grenade_pullback`. INFERRED (the dump).
+
+Two facts the take turned up on the throw:
+
+- `G_InitGrenadeMovement` truncates `trDelta` through `cvttss2si` and
+  `fildl` (0x8092fb5..0x8092fdd), so a negative fraction goes out +0,
+  where a float `trunc` keeps -0. VERIFIED (the instructions; the take's
+  first C4, thrown at yaw 90, reads `trDelta[0]` 0).
+- The use list asks `CM_AreaEntities` for contents 0x200000
+  (0x80d2e96) and takes a missile only with it (0x80d3085..0x80d3094);
+  `G_InitGrenadeEntity` sets it on a weapon of `offhandClass` 1 alone
+  (0x809437e..0x8094445). A C4 never shows the throw back's hint.
+  VERIFIED (the instructions, the take).
+
+The take (`play-1.7-sticky-{target,shooter}.txt`, recipe in their
+headers and on `capture_ab`'s `STICKY`): the shooter at 123 2110 throws a
+C4 north at 18750; it strikes metal (surface 13) and rests at 19100 on
+(124, 2302, 255) as the wire rounds it, angles (-15.30, -134.80, -89.99).
+The second, thrown at the target's feet at 23750, rests at 23950 on
+concrete (5) at (158, 2185, 238) on the floor at 236. VERIFIED live.
+`cod4_sticky_ab` matches both clients' every word with `STICKY_GAPS`
+empty; without the snap ours rests the first at (123, 2303) and the second
+at z 236. VERIFIED (the gate).
 
 `the_frag_flies_on_ours_as_on_retail` meets every bounce on retail's
 frame; bounce points, times and events, the spin and its turns (10.9),
@@ -2217,10 +2302,10 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
 
 ## 15. The capture gates
 
-Four retail runs gate a rocket, a throw back, a prone death and a
-`killcamentity` killcam (`cod4::capture_ab`, fixtures
-`play-1.7-{rocket,throwback,prone,kcent}-{target,shooter}.txt`). Each is
-`cod4_lnxded` 1.7 in `cod4-handshake.md` 7's namespace, `+set g_gametype
+Five retail runs gate a rocket, a throw back, a prone death, a
+`killcamentity` killcam and two stuck C4s (`cod4::capture_ab`, fixtures
+`play-1.7-{rocket,throwback,prone,kcent,sticky}-{target,shooter}.txt`).
+Each is `cod4_lnxded` 1.7 in `cod4-handshake.md` 7's namespace, `+set g_gametype
 war +set sv_pure 0 +devmap mp_crash`, and two `cod4_probe`s 35 and 36 s
 after the start: `target` (allies, `--goto "207 2291 296"`) and `shooter`
 (axis, `--goto "123 2110 300"`), the scripts and extra `+set`s on each
@@ -2230,7 +2315,7 @@ on retail's clock, seed and spawn spots, a frame's two packets in the
 order retail received them, and compares every playerstate
 word, health, ammo and every entity by number, both clients, snapshot by
 snapshot from the later spawn. Each gate's `GAPS` is empty: ours matches
-every row of the five runs (the touch run's is cod4-pmove.md 15.3).
+every row of the six runs (the touch run's is cod4-pmove.md 15.3).
 VERIFIED (the gates).
 
 - Rocket: `demolitions_mp,0`'s RPG (weapon 29) from 697 -2038 200, one
@@ -2243,6 +2328,11 @@ VERIFIED (the gates).
   falls to the ground. VERIFIED live. The hint, the pickup, the hold, the
   throw, the strike's event and the fall match word for word; the bounce's
   `trDelta` differs in its third decimal. VERIFIED (the gate).
+- Sticky: `specops_mp,0`'s C4 (weapon 38, `--script sticky`), one onto a
+  wall north of the shooter, one at the target's feet onto the floor
+  (10.2.1); the probes joined 2 and 3 s after the server first answered
+  `getinfo`, not at 35 s. VERIFIED live. Ours matches every row. VERIFIED
+  (the gate).
 - Prone death: under `scr_player_maxhealth 30` the target lies down (`--script
   prone`) and the shooter's second round kills it at 46150: the corpse
   reads `legsAnim` 0x34, `torsoAnim` 0x200 (the death flips the prone

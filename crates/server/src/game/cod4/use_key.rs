@@ -205,12 +205,15 @@ impl Cod4Level {
             .filter(|i| i.resting() && (i.base - eye).abs().cmple(AREA_BOX).all())
             .map(|i| (i.id, i.weapon, i.base))
             .collect();
-        // A missile near the player's feet, or the one already under the
+        // A frag near the player's feet, or the one already under the
         // hint, moving slower than the grenade indicator's speed, within
-        // the throw back's reach of the eye.
+        // the throw back's reach of the eye. Only a frag carries the use
+        // bit the walk asks for (contents 0x200000, cod4-gsc.md 9.3).
         let feet = ps.origin;
         let missiles: Vec<(EntId, u32, i32, Vec3)> = (self.rt.host.cod4().missiles.iter())
-            .filter(|m| m.free_at.is_none() && (m.origin - eye).abs().cmple(AREA_BOX).all())
+            .filter(|m| {
+                m.pickup && m.free_at.is_none() && (m.origin - eye).abs().cmple(AREA_BOX).all()
+            })
             .filter(|m| {
                 let flat = (m.origin - feet).truncate().length_squared();
                 (prev_hint == m.id.0 || inner * inner >= flat)
