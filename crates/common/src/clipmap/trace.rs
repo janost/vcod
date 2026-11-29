@@ -8,6 +8,7 @@ use glam::Vec3;
 
 use super::BrushNode;
 use super::{CBrush, CLeaf, ClipMap, ClipTrace, Stamps, TraceFloats};
+use crate::x87::F80;
 
 /// The parallel split's epsilon (rodata 0x8140254, 0x8140268).
 const SPLIT_EPS: f32 = 4.768_371_6e-7;
@@ -677,18 +678,28 @@ impl<'a> Cx<'a> {
 
     /// The still arm of `CM_Trace` on model 0 (0x08059c4c): the leaves the
     /// box grown by 1 touches, in `CM_BoxLeafnums` order, until one holds
-    /// it.
+    /// it. 1.7's server (`cod4_lnxded` 0x811d76b..0x811d7e1) keeps `start
+    /// -+ half` and rounds each bound once (cod4-collision.md 3.3).
     pub fn position_test(&mut self, tr: &mut ClipTrace) {
-        let grow = Vec3::ONE;
-        let lo = self.sw.start - self.sw.half_box - grow;
-        let hi = self.sw.start + self.sw.half_box + grow;
+        let (s, h) = (self.sw.start, self.sw.half_box);
+        let (lo, hi) = if self.sw.floats == TraceFloats::Cod4Server {
+            let grown = |s: f32, h: f32, one: f32| {
+                (F80::from_f32(s) + F80::from_f32(h) + F80::from_f32(one)).to_f32()
+            };
+            (
+                Vec3::from_array(std::array::from_fn(|k| grown(s[k], -h[k], -1.0))),
+                Vec3::from_array(std::array::from_fn(|k| grown(s[k], h[k], 1.0))),
+            )
+        } else {
+            (s - h - Vec3::ONE, s + h + Vec3::ONE)
+        };
         thread_local! {
             static LEAFS: std::cell::Cell<Vec<usize>> = const { std::cell::Cell::new(Vec::new()) };
         }
         // Taken, not borrowed, so a nested test just starts a list of its own.
         let mut leafs = LEAFS.take();
         leafs.clear();
-        box_leafnums(self.map, lo, hi, 0, &mut leafs);
+        box_leafnums(self.map, lo, hi, 0, self.sw.floats, &mut leafs);
         for &leaf in &leafs {
             if tr.allsolid {
                 break;
@@ -772,16 +783,18 @@ impl<'a> Cx<'a> {
     }
 
     /// `CM_TestBoxInBrush` (0x080594f6): the capsule's box against the
-    /// brush's bounds, its spheres against the other sides. The 1.7
-    /// client's (`iw3mp.exe` 0x4f3140) culls on strict bounds, stores the
-    /// dot and the grown distance, and clears the surface flags
-    /// (cod4-collision.md 2).
+    /// brush's bounds, its spheres against the other sides. 1.7's (the
+    /// client's `iw3mp.exe` 0x4f3140, the server's inlined in
+    /// `cod4_lnxded` 0x811a8ee) culls on strict bounds and clears the
+    /// surface flags; the client stores the dot and the grown distance
+    /// (cod4-collision.md 2, 3.3).
     fn test_brush(&self, b: &CBrush, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let client = sw.floats == TraceFloats::Cod4Client;
+        let cod4 = sw.floats != TraceFloats::Cod2;
         let [lo, hi] = sw.swept_box;
         for k in 0..3 {
-            let apart = if client {
+            let apart = if cod4 {
                 b.maxs[k] <= lo[k] || b.mins[k] >= hi[k]
             } else {
                 !(lo[k] <= b.maxs[k] && b.mins[k] <= hi[k])
@@ -804,7 +817,7 @@ impl<'a> Cx<'a> {
                 return;
             }
         }
-        if client {
+        if cod4 {
             tr.surface_flags = 0;
         }
         tr.allsolid = true;
@@ -864,9 +877,13 @@ fn lerp4(p1: [f32; 4], p2: [f32; 4], f: f32) -> [f32; 4] {
     })
 }
 
-/// `BoxOnPlaneSide` (0x080aa17e): 1 in front, 2 behind, 3 across.
-fn box_on_plane_side(lo: Vec3, hi: Vec3, p: &super::CPlane) -> u8 {
-    if p.kind < 3 {
+/// `BoxOnPlaneSide` (0x080aa17e): 1 in front, 2 behind, 3 across. 1.7's
+/// server (inlined in `cod4_lnxded` 0x8118dee) takes every plane through
+/// its sign bits, keeps both corners' `(x + y) + z` dots and is in front
+/// only when the far one is over `dist` (cod4-collision.md 3.3).
+fn box_on_plane_side(lo: Vec3, hi: Vec3, p: &super::CPlane, floats: TraceFloats) -> u8 {
+    let server = floats == TraceFloats::Cod4Server;
+    if p.kind < 3 && !server {
         let k = p.kind as usize;
         return if p.dist <= lo[k] {
             1
@@ -885,6 +902,16 @@ fn box_on_plane_side(lo: Vec3, hi: Vec3, p: &super::CPlane) -> u8 {
             lo[k]
         }
     };
+    if server {
+        let corner = |near: bool| {
+            dot(
+                n,
+                Vec3::from_array(std::array::from_fn(|k| pick(k as u8, k, near))),
+            )
+        };
+        let dist = f64::from(p.dist);
+        return u8::from(corner(false) > dist) | if dist > corner(true) { 2 } else { 0 };
+    }
     let corner = |near: bool| {
         (f64::from(n.z) * f64::from(pick(2, 2, near))
             + f64::from(n.y) * f64::from(pick(1, 1, near))
@@ -896,14 +923,21 @@ fn box_on_plane_side(lo: Vec3, hi: Vec3, p: &super::CPlane) -> u8 {
 
 /// `CM_BoxLeafnums_r` (0x08058cc2): the leaves the box touches, front
 /// child first, at most [`MAX_LEAFS`].
-pub(super) fn box_leafnums(map: &ClipMap, lo: Vec3, hi: Vec3, mut num: i32, out: &mut Vec<usize>) {
+pub(super) fn box_leafnums(
+    map: &ClipMap,
+    lo: Vec3,
+    hi: Vec3,
+    mut num: i32,
+    floats: TraceFloats,
+    out: &mut Vec<usize>,
+) {
     while num >= 0 {
         let node = map.nodes[num as usize];
-        match box_on_plane_side(lo, hi, &map.planes[node.plane as usize]) {
+        match box_on_plane_side(lo, hi, &map.planes[node.plane as usize], floats) {
             1 => num = node.children[0],
             2 => num = node.children[1],
             _ => {
-                box_leafnums(map, lo, hi, node.children[0], out);
+                box_leafnums(map, lo, hi, node.children[0], floats, out);
                 num = node.children[1];
             }
         }

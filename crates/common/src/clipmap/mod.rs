@@ -485,7 +485,7 @@ impl ClipMap {
     pub fn box_leafs(&self, lo: Vec3, hi: Vec3) -> Vec<usize> {
         let mut out = Vec::new();
         if !self.nodes.is_empty() {
-            trace::box_leafnums(self, lo, hi, 0, &mut out);
+            trace::box_leafnums(self, lo, hi, 0, TraceFloats::Cod2, &mut out);
         }
         out
     }
@@ -576,3 +576,5 @@ thread_local! {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk_vectors;

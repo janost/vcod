@@ -12,7 +12,7 @@
 
 use glam::Vec3;
 
-use super::kept::{Kept, dot_k, kf, vk};
+use super::kept::{Kept, dot_k, kf, stk, vk};
 use crate::x87::F80;
 
 /// A value stored to a float.
@@ -57,121 +57,138 @@ pub(super) fn capsule_in_tri(start: Vec3, radius: f32, sphere_z: f32, tri: [Vec3
 
 /// [`capsule_in_tri`] as `cod4_lnxded` runs it (0x81158fd): the sphere
 /// arm [`point_dist2_server`] against the kept `r^2`, the capsule arm
-/// [`segment_meets_tri_server`], at the server's 64 bits ([`F80`]) on a
-/// triangle with two equal corners, where doubles answer otherwise, and in
-/// doubles on any other, where the two agree (doc 3.1).
+/// [`segment_meets_tri_server`], each at the server's 64 bits ([`F80`]) on
+/// a triangle with two equal corners, where doubles answer otherwise, and
+/// in doubles on any other, where the two agree (doc 3.1, 3.2).
 pub(super) fn capsule_in_tri_server(
     start: Vec3,
     radius: f32,
     sphere_z: f32,
     tri: [Vec3; 3],
 ) -> bool {
-    let r2 = f64::from(radius) * f64::from(radius);
-    if sphere_z == 0.0 {
-        return r2 > point_dist2_server(start, tri);
-    }
     let [v0, v1, v2] = tri;
-    if v0 == v1 || v1 == v2 || v0 == v2 {
-        segment_meets_tri_server::<F80>(start, sphere_z, st(r2), tri)
-    } else {
-        segment_meets_tri_server::<f64>(start, sphere_z, st(r2), tri)
+    let sliver = v0 == v1 || v1 == v2 || v0 == v2;
+    if sphere_z == 0.0 {
+        return if sliver {
+            sphere_in_tri_server::<F80>(start, radius, tri)
+        } else {
+            sphere_in_tri_server::<f64>(start, radius, tri)
+        };
     }
+    let r2 = st(f64::from(radius) * f64::from(radius));
+    if sliver {
+        segment_meets_tri_server::<F80>(start, sphere_z, r2, tri)
+    } else {
+        segment_meets_tri_server::<f64>(start, sphere_z, r2, tri)
+    }
+}
+
+/// The sphere arm's test: solid when the kept `r^2` is over the distance
+/// (0x81158a1..0x81158c7). A distance the FPU makes NaN is no hit.
+fn sphere_in_tri_server<K: Kept>(p: Vec3, radius: f32, tri: [Vec3; 3]) -> bool {
+    let r = kf::<K>(radius);
+    point_dist2_server(p, tri).is_some_and(|d2| r * r > d2)
 }
 
 /// The server's sphere arm (0x81156c1..0x81158c7): [`point_dist2`] with
 /// `v2.x - v0.x` and `v2.z - v0.z` kept in `b` and `c`, `a` and `c` off
 /// stored partial sums, `p - v0`, the region values, the point and the
-/// distance kept, and the offset's y and z stored.
-fn point_dist2_server(p: Vec3, [v0, v1, v2]: [Vec3; 3]) -> f64 {
-    let k = f64::from;
+/// distance kept, and the offset's y and z stored. `None` where the FPU's
+/// is NaN.
+fn point_dist2_server<K: Kept>(p: Vec3, [v0, v1, v2]: [Vec3; 3]) -> Option<K> {
+    let k = kf::<K>;
     let (e1, e2) = (sub(v1, v0), sub(v2, v0));
-    let [ex, ey, ez] = e1.to_array().map(k);
+    let [ex, ey, ez] = vk::<K>(e1);
     let (e2x, e2z) = (k(v2.x) - k(v0.x), k(v2.z) - k(v0.z));
-    let a = k(st(ez * ez + k(st(ex * ex + ey * ey))));
+    let a = stk(ez * ez + stk(ex * ex + ey * ey));
     let b = (ex * e2x + ey * k(e2.y)) + ez * e2z;
-    let c = k(st(e2z * e2z + k(st(e2x * e2x + k(e2.y) * k(e2.y)))));
-    let dp = p.as_dvec3() - v0.as_dvec3();
-    let d = (ex * dp.x + ey * dp.y) + ez * dp.z;
-    let e = (dp.x * k(e2.x) + dp.y * k(e2.y)) + dp.z * k(e2.z);
-    let (s, t) = nearest_server([a, b, c, d, e]);
+    let c = stk(e2z * e2z + stk(e2x * e2x + k(e2.y) * k(e2.y)));
+    let dp = [k(p.x) - k(v0.x), k(p.y) - k(v0.y), k(p.z) - k(v0.z)];
+    let d = (ex * dp[0] + ey * dp[1]) + ez * dp[2];
+    let e = (dp[0] * k(e2.x) + dp[1] * k(e2.y)) + dp[2] * k(e2.z);
+    let (s, t) = nearest_server([a, b, c, d, e])?;
     let x = ((k(v0.x) + ex * s) + k(e2.x) * t) - k(p.x);
-    let y = k(st(((ey * s + k(v0.y)) + k(e2.y) * t) - k(p.y)));
-    let z = k(st(((s * ez + k(v0.z)) + t * k(e2.z)) - k(p.z)));
-    (x * x + y * y) + z * z
+    let y = stk(((ey * s + k(v0.y)) + k(e2.y) * t) - k(p.y));
+    let z = stk(((s * ez + k(v0.z)) + t * k(e2.z)) - k(p.z));
+    Some((x * x + y * y) + z * z)
 }
 
 /// The server's region search (0x81157d3..0x8116181): [`nearest`]'s, each
-/// value kept. Returns the weights of `e1` and `e2`.
-fn nearest_server([a, b, c, d, e]: [f64; 5]) -> (f64, f64) {
+/// value kept. Returns the weights of `e1` and `e2`, `None` inside a
+/// triangle whose `det` is 0, where the FPU's `0 / 0` weights are NaN.
+fn nearest_server<K: Kept>([a, b, c, d, e]: [K; 5]) -> Option<(K, K)> {
+    let (zero, one) = (K::of(0.0), K::of(1.0));
     let det = a * c - b * b;
     let s = b * e - c * d;
     let t = b * d - a * e;
     let edge1 = || {
-        if d >= 0.0 {
-            (0.0, 0.0)
+        if d >= zero {
+            (zero, zero)
         } else if -d >= a {
-            (1.0, 0.0)
+            (one, zero)
         } else {
-            (-d / a, 0.0)
+            (-d / a, zero)
         }
     };
     let edge2 = || {
-        if e >= 0.0 {
-            (0.0, 0.0)
+        if e >= zero {
+            (zero, zero)
         } else if -e >= c {
-            (0.0, 1.0)
+            (zero, one)
         } else {
-            (0.0, -e / c)
+            (zero, -e / c)
         }
     };
     let far = || {
         let num = (e + (c - b)) - d;
-        if 0.0 > num {
-            return (0.0, 1.0);
+        if zero > num {
+            return (zero, one);
         }
-        let den = (b * -2.0 + a) + c;
+        let den = (b * K::of(-2.0) + a) + c;
         if num >= den {
-            return (1.0, 0.0);
+            return (one, zero);
         }
         let s = num / den;
-        (s, 1.0 - s)
+        (s, one - s)
     };
-    if det >= s + t {
-        if 0.0 > s {
-            if !(0.0 > t) {
+    Some(if det >= s + t {
+        if zero > s {
+            if !(zero > t) {
                 edge2()
-            } else if 0.0 > d {
+            } else if zero > d {
                 edge1()
             } else {
                 edge2()
             }
-        } else if 0.0 > t {
+        } else if zero > t {
             edge1()
+        } else if det.partial_cmp(&zero) == Some(std::cmp::Ordering::Equal) {
+            return None;
         } else {
-            let inv = 1.0 / det;
+            let inv = one / det;
             (s * inv, t * inv)
         }
-    } else if 0.0 > s {
+    } else if zero > s {
         let k0 = c + e;
-        if k0 > 0.0 {
+        if k0 > zero {
             edge2()
         } else if k0 > b + d {
             far()
         } else {
-            (0.0, 1.0)
+            (zero, one)
         }
-    } else if !(0.0 > t) {
+    } else if !(zero > t) {
         far()
     } else {
         let k0 = a + d;
-        if k0 > 0.0 {
+        if k0 > zero {
             edge1()
         } else if k0 > b + e {
             far()
         } else {
-            (1.0, 0.0)
+            (one, zero)
         }
-    }
+    })
 }
 
 /// The squared distance from `p` to the point 0x4f0b70 returns (0x4f0f90),
