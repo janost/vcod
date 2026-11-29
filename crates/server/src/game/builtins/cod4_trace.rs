@@ -167,12 +167,12 @@ fn clear(t: &Tr) -> Value {
 }
 
 /// `bulletTrace(start, end, hitCharacters, ignoreEnt)` (0x80c65fa): an
-/// array of `fraction`, `position` (the segment at that fraction),
-/// `entity` (undefined for the world or nothing, 0x80c66f6), `normal`
-/// and `surfacetype`, keyed in that order. A hit (fraction under 1,
-/// 0x80c6743) gives the struck plane and its surface's name off
-/// `surfaceFlags` bits 20..24 (0x80c6806); a miss gives the segment's
-/// direction (0 for a point) and `none`.
+/// array of `fraction`, `position` (`start + (end - start) fraction`,
+/// rounded once, 0x80c66a2..0x80c66cf), `entity` (undefined for the world
+/// or nothing, 0x80c66f6), `normal` and `surfacetype`, keyed in that
+/// order. A hit (fraction under 1, 0x80c6743) gives the struck plane and
+/// its surface's name off `surfaceFlags` bits 20..24 (0x80c6806); a miss
+/// gives [`miss_normal`] and `none`.
 fn bullet_trace(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -189,14 +189,12 @@ fn bullet_trace(
         let name = vcod_cod4::sound::SURFACES.get(index).copied();
         (t.normal, name.unwrap_or("default"))
     } else {
-        ((q.end - q.start).normalize_or_zero(), "none")
+        (miss_normal(q.start, q.end), "none")
     };
+    let position = vcod_common::x87::lerp_stored(q.start, q.end, t.fraction);
     let fields = [
         ("fraction", Value::Float(t.fraction)),
-        (
-            "position",
-            Value::Vector(q.start.lerp(q.end, t.fraction).to_array()),
-        ),
+        ("position", Value::Vector(position.to_array())),
         ("entity", hit_entity.map_or(Value::Undefined, Value::Entity)),
         ("normal", Value::Vector(normal.to_array())),
         ("surfacetype", Value::String(cx.intern_exact(surface))),
@@ -207,6 +205,15 @@ fn bullet_trace(
         cx.set_index(result, key, value);
     }
     Ok(Value::Array(result))
+}
+
+/// `bulletTrace`'s normal on a miss (0x80c6749..0x80c679d): each `end -
+/// start` stored, times the reciprocal of a length taken off the unrounded
+/// differences and kept on the stack (1 for a point), rounded once.
+fn miss_normal(start: Vec3, end: Vec3) -> Vec3 {
+    let len = (end.as_dvec3() - start.as_dvec3()).length();
+    let inv = if len > 0.0 { 1.0 / len } else { 1.0 };
+    ((end - start).as_dvec3() * inv).as_vec3()
 }
 
 /// `bulletTracePassed(start, end, hitCharacters, ignoreEnt)` (0x80bee92):
@@ -353,5 +360,86 @@ mod tests {
             assert!(n.z > 0.5, "{n:?}");
             assert_ne!(surface, "none");
         });
+    }
+
+    /// The rows whose starts these are end on a script model (contents
+    /// 0x2080, a destructible car) on retail; vcod's script traces meet no
+    /// script model's collision, so these part (cod4-collision.md 3.4.1).
+    const BULLET_TRACE_GAPS: [&str; 2] =
+        ["449d7400 c4401800 43d1d000", "42bf8000 c4b79c00 43cc1000"];
+
+    /// Retail's 400 `bulletTrace` calls on mp_crash (cod4-collision.md
+    /// 3.4.1): each array's fraction, position and normal to the bit but
+    /// [`BULLET_TRACE_GAPS`]. glam's `lerp` parted from retail's position on
+    /// 218, `normalize_or_zero` from its miss normal on 77 of the 107 misses.
+    #[test]
+    fn bullet_trace_returns_retails_position_and_normal() {
+        const TAKE: &str =
+            include_str!("../../../../cod4/tests/fixtures/clip/bullet-trace-mp_crash-1.7.txt");
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        // `war` on mp_crash with no client, run a frame past the load as
+        // the probe waits one, so the brush entities clip.
+        let mut sv = crate::cod4::Cod4Server::new(
+            crate::cod4::Cod4Config {
+                map: "mp_crash".into(),
+                gametype: "war".into(),
+                hostname: "vcod".into(),
+                max_clients: 8,
+            },
+            7,
+        );
+        sv.set_cvar("sv_pure", "0");
+        sv.load(Some(&install)).unwrap();
+        let mut level = sv.game.level.take().unwrap();
+        let t = level.level_time();
+        level.run_frame(t + 50);
+        let mut rows = 0;
+        let mut bad = Vec::new();
+        level.rt.with_host(|host, cx| {
+            for line in TAKE.lines().filter(|l| !l.starts_with('#')) {
+                let h: Vec<u32> = line
+                    .split_whitespace()
+                    .skip(2)
+                    .map(|x| u32::from_str_radix(x, 16).unwrap())
+                    .collect();
+                let v = |i: usize| [h[i], h[i + 1], h[i + 2]].map(f32::from_bits);
+                let a = [
+                    Value::Vector(v(0)),
+                    Value::Vector(v(3)),
+                    Value::Int(0),
+                    Value::Undefined,
+                ];
+                let Ok(Value::Array(arr)) = bullet_trace(host, cx, None, &a) else {
+                    panic!("bulletTrace returns an array");
+                };
+                let mut field = |k: &str| {
+                    let key = ArrayKey::Str(cx.intern_exact(k));
+                    cx.get_index(arr, key)
+                };
+                let (Value::Float(f), Value::Vector(p), Value::Vector(n)) =
+                    (field("fraction"), field("position"), field("normal"))
+                else {
+                    panic!("fraction, position and normal");
+                };
+                let bits = |v: [f32; 3]| v.map(f32::to_bits);
+                let ours = (f.to_bits(), bits(p), bits(n));
+                let retail = (h[6], [h[13], h[14], h[15]], [h[16], h[17], h[18]]);
+                rows += 1;
+                let start: Vec<&str> = line.split_whitespace().skip(2).take(3).collect();
+                let gap = BULLET_TRACE_GAPS.contains(&start.join(" ").as_str());
+                if (ours != retail) != gap {
+                    bad.push(format!("{line}\n  ours {ours:08x?}"));
+                }
+            }
+        });
+        assert_eq!(rows, 400);
+        assert!(
+            bad.is_empty(),
+            "{} of {rows} part:\n{}",
+            bad.len(),
+            bad.join("\n")
+        );
     }
 }

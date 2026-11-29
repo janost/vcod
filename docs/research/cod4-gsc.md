@@ -1097,11 +1097,14 @@ VERIFIED (the instructions):
   `sightTracePassed` (0x80c0198): mask 0x2801803 (0x80c01de),
   `G_SightTrace` (0x80b3ebe), true when its hit number is 0.
 - `bulletTrace`'s array, in order: `fraction`; `position` (`start + (end -
-  start) * fraction`, 0x80c66a2); `entity` (undefined for hit id 1022 or
-  1023, 0x80c66f6); `normal`, `surfacetype`. With `fraction < 1`
-  (0x80c6743) the trace plane and the name of `(surfaceFlags & 0x1f00000)
-  >> 20` (0x80c6806); else `end - start` normalized (0 for a point) and
-  `none`.
+  start) * fraction`, rounded once, 0x80c66a2..0x80c66cf); `entity`
+  (undefined for hit id 1022 or 1023, 0x80c66f6); `normal`, `surfacetype`.
+  With `fraction < 1` (0x80c6743) the trace plane and the name of
+  `(surfaceFlags & 0x1f00000) >> 20` (0x80c6806); else `end - start`
+  normalized, the length kept (0 for a point, 0x80c6749..0x80c679d), and
+  `none`. Retail's 400 calls of the bullet take read ours to the bit but
+  two that end on a script model, which vcod's script traces do not meet
+  (cod4-collision.md 3.4.1). VERIFIED (the capture, the test).
 
 Surface names: `vcod_cod4::sound::SURFACES`;
 `cod4_trace::tests::bullet_trace_fills_its_array_for_a_miss_and_a_hit`
