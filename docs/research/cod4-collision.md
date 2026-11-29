@@ -608,9 +608,11 @@ bits. VERIFIED (the run, ours, the swap on a lab build). The bone take
 ragdoll's tunnel-test point trace onto a floor triangle, ends on
 0x4efce0, and with the server's point kernel (`point_tri4`) in the
 client's trace it puts the normal's z an ulp off retail's. VERIFIED (the
-run, ours, the swap on a lab build). No take tells the other three
-apart: the phys gates (bit-exact) and the ragdoll gates pass with them,
-and the sweeps takes read retail's with or without them.
+run, ours, the swap on a lab build). The phys gates (bit-exact) and the
+ragdoll gates pass with the other three swapped, and the sweeps takes
+read retail's with or without them; the client's border take (section
+3.6) tells all three apart, and the edge kernel again. VERIFIED (the
+runs, ours).
 The fall take's contacts are brushes; the roof take's 126 hits are all
 triangles, and there the client's capsule kernel (0x4f05c0) gives
 retail's where the server's parts on 94. VERIFIED (the runs, ours).
@@ -1012,8 +1014,9 @@ The server's corner, border and border sphere arms on a live trace. VERIFIED
   (`tests/fixtures/gsc/border_take/probe.gsc`), the player's box
   (-15,-15,0)..(15,15,70) under 0x820011 through `G_TraceCapsule`
   (0x80b408a, called at 0x80c1ec6). `tools/re/cod4_trace_gdb.py` kept each
-  `trace_t` and, off a hardware watchpoint on its fraction, the store that
-  wrote it last.
+  `trace_t` and, off a hardware watchpoint on its fraction, the last store
+  that changed it: gdb reports a write watchpoint only on a change, so a
+  0 stored over a 0 names no arm (section 3.6).
 - That store names the arm:
 
   | Arm | Last store | Sweeps |
@@ -1191,6 +1194,92 @@ ours), each item:
 - `mesh_pins` traces as the server does (`ClipMap::trace`), so its digests
   do not move.
 
+### 3.6 The client's border take
+
+The client's triangle and border arms on a live trace, as section 3.4
+took the server's. VERIFIED (the capture), each item but where marked:
+
+- `iw3mp.exe`'s listen server runs the game's scripts in the client.
+  `playerPhysicsTrace` (0x4d1160, the builtin row at 0x725368) calls
+  `G_TraceCapsule` (0x537d70, at 0x4d11ca), which clears the trace
+  (0x537d85..0x537d93), runs the world through the client's `CM_Trace`
+  (0x4f4d30, at 0x537da8) and, with a fraction left, the entities
+  (0x4f7eb0, at 0x537e21). VERIFIED (the instructions). So a probe's
+  trace on the client's own server reads the client's kernels, the
+  player's box with length, and no prediction need be steered. The box
+  is (-15,-15,0)..(15,15,70) (0x6be630, 0x6be63c, read at the call).
+- `tools/cod4_wine/run.sh` with `PROBE_GSC` ran a probe as the listen
+  server's `war.gsc` on mp_crash (`war`) under Wine, and
+  `tools/re/cod4_trace_client_gdb.py` kept each `trace_t`, the point the
+  builtin returned and, off a hardware watchpoint on the fraction, the
+  last store that changed it (docs/dev/retail.md, "A script trace on the
+  client's own server"). Two takes, 2026-11-29, in
+  `crates/cod4/tests/fixtures/clip/`: `border-take-mp_crash-1.7-client.txt`
+  ran the `border_take_client` probe's 400 sweeps, aimed at the client's
+  arms; `border-take-mp_crash-1.7-client-server-sweeps.txt` ran section
+  3.4's 400.
+- The store names the function and, for the edge kernel (0x4eff70) and
+  the corner kernel (0x4f0370) that the triangle arm (0x4f05c0) and the
+  border sphere (0x4f19f0) share, the return address of its last entry
+  (0x4f1a9e, 0x4f1ab5, 0x4f1ad2 the border sphere's):
+
+  | Arm | Last store | Client take | Server sweeps |
+  |---|---|---|---|
+  | triangle face (0x4f05c0) | 0x4f0b21 | 37 | 35 |
+  | triangle edge, swept | 0x4f035b | 33 | 41 |
+  | triangle edge, from inside its cylinder | 0x4f0249 | 40 | 47 |
+  | triangle corner, swept | 0x4f059c | 50 | 61 |
+  | triangle corner, within reach | 0x4f0457 | 64 | 38 |
+  | border (0x4f1ae0), the straight part and a swept corner | 0x4f1fba | 84 | 99 |
+  | border corner, within reach | 0x4f1ca6, 0x4f1e5c | 4 | 6 |
+  | border sphere's edge, swept | 0x4f035b | 33 | 27 |
+  | border sphere's edge, from inside | 0x4f0249 | 2 | 1 |
+  | border sphere's corner, swept | 0x4f059c | 50 | 32 |
+  | border sphere's corner, within reach | 0x4f0457 | 3 | 2 |
+  | brush (0x4f37e0) | 0x4f3ba0 | 0 | 11 |
+
+- gdb reports a write watchpoint only when the value changes, so of
+  sweeps that end within reach at fraction 0 the table names the first
+  arm to write the 0, not a later one that stores it again. With
+  `TRACE_WRITES` on 8 such rows (the normal's x watched too), the last
+  change of the normal lay in a border corner within reach (0x4f1c97,
+  0x4f1e4d) on 6 and the border sphere's corner (0x4f043f from 0x4f1ab5, 0x4f1ad2)
+  on 2, each the arm the port's lab build wrote last.
+- The client take was aimed with a lab build of the port that tagged each
+  fraction write of `trace_client`'s client arms: drops over each of
+  mp_crash's 10220 vertices at eight offsets, sideways sweeps past each
+  at four headings and four offsets, and section 3.4's sideways sweeps at
+  the 2348 borders' wall tops, each coordinate in eighths. 220949 ended
+  on a tagged arm; the probe takes 30 to 50 a tag, seeded. VERIFIED (the
+  runs, ours).
+- `border_take_ab::the_client_border_takes_sweeps_trace_as_iw3mps`
+  replays both takes' 800 sweeps through `ClipMap::trace_client`: each
+  fraction, normal, `allsolid`, `startsolid`, `walkable`, contents,
+  surface flags and point retail's to the bit, with no port change. The
+  server's trace (`ClipMap::trace`) parts on 306 of the client take and
+  185 of the server sweeps. VERIFIED (the run, ours).
+- The point is `start + (end - start) f` per component, kept and rounded
+  once (0x4d11cf..0x4d121a), as the server's builtin; `x87::lerp_stored`
+  gives all 800. VERIFIED (the instructions, the run, ours).
+- The same 400 sweeps on the two binaries: 185 rows read otherwise on
+  `iw3mp.exe` than on `cod4_lnxded` (the fraction, normal, flags,
+  contents or surface flags), 48 points. VERIFIED (the captures).
+- With one kernel swapped on a lab build, the client take's rows that
+  part, by the arm retail ended on (VERIFIED, the runs, ours):
+
+  | In the client's place | Parts |
+  |---|---|
+  | the server's corner (`vertex4`) | 49 of 50 swept corners, 26 of 64 within reach, 50 of 50 border sphere corners swept and 3 of 3 within reach, 21 edges from inside, 4 others |
+  | the server's edge kernel (`sweep_edge`) | 33 of 33 swept edges, 4 of 40 from inside, 33 of 33 border sphere edges swept and 2 of 2 from inside, 11 others |
+  | the server's border (`capsule_border4`, its border sphere with it) | 50 of 84 borders, 35 of 35 border sphere edges, 52 of 53 border sphere corners, 41 on the triangle arms |
+  | the server's border sphere (`border_sphere`) | 35 of 35 border sphere edges, 52 of 53 border sphere corners, 1 border, 39 on the triangle arms |
+
+  So the take tells the client's corner (0x4f0370), border (0x4f1ae0)
+  and border sphere (0x4f19f0) from the server's, the first capture to.
+  None of the 4 border corners within reach parts under any swap. That
+  a border swap parts triangle rows through the fraction the border left
+  for the triangles after it is INFERRED.
+
 ## 4. Submodels and static models
 
 - A submodel traces through its `cmodel_t` leaf alone
@@ -1308,16 +1397,15 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   has such a test over a triangle away from its v0, so the
   retail-visible effect is not measured.
 - The client's corner (0x4f0370), border (0x4f1ae0) and border sphere
-  (0x4f19f0) have no take; the server's have the border take (section 3.4).
-  A 0.001 box dropped straight over a terrain vertex meets a face at its
-  corner (0x4f05c0's edge coordinates read 0 there, so the contact is
-  inside), and 4000 port drops of a turned shard over mp_crash's ridges
-  and peaks met no corner: the sphere has to pass just outside the faces'
-  outline along the sweep. A cube's capsule has no length, so the border
-  arm never runs for a phys or ragdoll sweep (0x4f2118..0x4f2139).
-  VERIFIED (the runs, ours). A client take needs a body larger than the
-  ragdolls' and dynents' boxes; `mesh4::vectors` pins the client's three
-  to the binary meanwhile (section 3).
+  (0x4f19f0) are taken through the listen server's `playerPhysicsTrace`
+  (section 3.6), not a physics body: a cube's capsule has no length, so
+  the border arm never runs for a phys or ragdoll sweep
+  (0x4f2118..0x4f2139), and 4000 port drops of a turned shard over
+  mp_crash's ridges and peaks met no corner. VERIFIED (the runs, ours).
+  The client's prediction runs the same `CM_Trace` (cod4-client-view.md
+  5.1), INFERRED; no take steers it.
+- No take has the client's border corner swept apart from the straight
+  part: both end on the store at 0x4f1fba (section 3.6).
 - The server's pmove and script traces run over this clip map
   (cod4-pmove.md 15).
 - A client take of a position test whose leaf list moved (section 3.5):
