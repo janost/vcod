@@ -612,7 +612,7 @@ impl Follower {
                     }
                 } else if self.arrived {
                     let fell = here.z < self.arrived_at.z - ARRIVED_DROP;
-                    if !fell {
+                    if !fell && self.walled_off(g, world, here, p).is_none() {
                         return Some(self.arrival(g, p));
                     }
                     self.reset();
@@ -916,6 +916,14 @@ impl Follower {
             self.drop_path();
             return match goal {
                 Goal::To(p) => {
+                    // A destination kept for a goal that moved within
+                    // `RETARGET` can stand across a wall from the point:
+                    // plan on to the point's own node (bot-navigation.md
+                    // 3.13.13).
+                    if let Some(t) = self.walled_off(g, world, here, p) {
+                        self.dest = Some(t);
+                        return None;
+                    }
                     self.arrived = true;
                     self.arrived_at = here;
                     Some(self.arrival(g, p))
@@ -1897,6 +1905,21 @@ impl Follower {
         self.avoid.push((a, b, until));
     }
 
+    /// The point goal's own node ([`NavGraph::goal_node`]) when the
+    /// destination is another node that reaches it and the body's capsule
+    /// does not sweep straight to it: walked at from here, the point lies
+    /// past a wall.
+    fn walled_off(
+        &self,
+        g: &NavGraph,
+        world: Option<&CollisionWorld>,
+        here: Vec3,
+        p: [f32; 3],
+    ) -> Option<u32> {
+        let (w, d, t) = (world?, self.dest?, g.goal_node(p)?);
+        (t != d && g.reaches(d, t) && !straight_sweep(w, here, g.nodes[t as usize])).then_some(t)
+    }
+
     fn reset(&mut self) {
         self.dest = None;
         self.search = None;
@@ -2829,6 +2852,56 @@ mod tests {
             Some([60.0, 30.0, 0.0]),
             "round the edge it was stuck on"
         );
+    }
+
+    /// A point goal that moves within [`RETARGET`] keeps its destination,
+    /// and from there the point can lie past a wall: the follower plans on
+    /// to the point's own node round the wall's end, whether the path ends
+    /// after the move or had ended before it. Walked at, the point held
+    /// bots against walls on mp_rocket and mp_pavlov (bot-navigation.md
+    /// 3.13.13).
+    #[test]
+    fn a_point_past_a_wall_from_its_destination_is_planned_to() {
+        use crate::bots::Goal;
+        let world = vcod_common::collision::test_world(&[(
+            Vec3::new(16.0, -200.0, 0.0),
+            Vec3::new(24.0, 40.0, 100.0),
+        )]);
+        let [dest, b, c, past, start] = [
+            Vec3::new(-40.0, 0.0, 0.125),
+            Vec3::new(-40.0, 100.0, 0.125),
+            Vec3::new(40.0, 100.0, 0.125),
+            Vec3::new(40.0, 0.0, 0.125),
+            Vec3::new(-40.0, -60.0, 0.125),
+        ];
+        let g = NavGraph::from_parts(
+            vec![dest, b, c, past, start],
+            vec![vec![1, 4], vec![0, 2], vec![1, 3], vec![2], vec![0]],
+        );
+        let round = [Some(b.into()), Some(c.into())];
+        let step = |f: &mut Follower, goal: Goal, at: Vec3| {
+            f.waypoint(
+                &g,
+                Some(&world),
+                goal,
+                at.into(),
+                Footing::STANDING,
+                &mut 1000,
+                &mut || 0,
+            )
+        };
+        // The goal moves while the path is under way, and the path ends.
+        let mut f = Follower::default();
+        assert!(step(&mut f, Goal::To(dest.into()), start).is_some());
+        let w = step(&mut f, Goal::To(past.into()), dest);
+        assert_ne!(w, Some(past.into()), "walked at the point");
+        let w = step(&mut f, Goal::To(past.into()), dest);
+        assert!(round.contains(&w), "{w:?}");
+        // The path had ended at the destination before the goal moved.
+        let mut f = Follower::default();
+        assert_eq!(step(&mut f, Goal::To(dest.into()), dest), Some(dest.into()));
+        let w = step(&mut f, Goal::To(past.into()), dest);
+        assert!(round.contains(&w), "{w:?}");
     }
 
     /// A plan starts at the nearest node only where a body's capsule swept
