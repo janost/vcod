@@ -405,9 +405,9 @@ Front end:
 Client:
 
 - No PunkBuster; PunkBuster servers refuse vcod.
-- No retail client has played a vcod demo; no retail client runs here.
-  vcod plays a retail-recorded demo and writes retail's layout byte for
-  byte ([cod11-demos.md](../research/cod11-demos.md) 9).
+- No 1.5 or UO retail client has played a vcod demo. 1.1's `CoDMP.exe`
+  plays one, and vcod plays a retail-recorded demo
+  ([cod11-demos.md](../research/cod11-demos.md) 9).
 - `deformVertexes text` and `syncNormal` (no stock user) parse and do
   nothing. `portal` draws no portal view. NV/ATI hardware-path stages are
   dropped and three-unit stages give way to the scripts' two-unit ones,
