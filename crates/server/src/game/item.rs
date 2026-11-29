@@ -879,10 +879,10 @@ fn finish_drop(
 
 /// Where a thrown drop starts: `tag` on the dropper's model, posed as its
 /// last end frame left it at its `angles` yaw, swept from the box's centre
-/// with the item's box so it never starts inside a wall. On 1.1 the tag is
-/// 1.1d's sampler sum at the entity's own origin, which a `setOrigin` in the
-/// same thread has already moved (`link::kept_tag_origin`, items doc
-/// 14.1.1). `None` without the model, the animtree or the paks.
+/// with the item's box so it never starts inside a wall. On CoD1 the tag is
+/// the engine's sampler sum at the entity's own origin, which a `setOrigin`
+/// in the same thread has already moved (`link::world_tag_origin`, items doc
+/// 14.1.1, 14.1.2). `None` without the model, the animtree or the paks.
 fn tag_start(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -892,7 +892,7 @@ fn tag_start(
 ) -> Option<Vec3> {
     let body = host.clients.get(slot).map(|c| &c.dobj)?.clone()?;
     let world = host.world.clone()?;
-    let (origin, at) = match crate::game::link::kept_tag_origin(host, cx, player, tag) {
+    let (origin, at) = match crate::game::link::world_tag_origin(host, cx, player, tag) {
         Some(at) => (host.vec_field(cx, player, "origin"), at),
         None => {
             let at = body.origin + crate::game::link::client_bone(host, slot, tag)?.0;
