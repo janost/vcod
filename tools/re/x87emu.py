@@ -9,7 +9,8 @@ store rounds to f32. `Emu(.., prec=64)` runs it at cod4_lnxded's 64 bits:
 a finite nonzero stack value is then an exact `Fraction` rounded to a
 64-bit significand after each operation, zeros and non-finite values stay
 floats for their signs. Only the integer and x87 instructions the 1.7 clip
-code uses are implemented; anything else raises.
+code and the CoD1 clients' clip sampler (tools/re/cod1_sampler_vectors.py)
+use are implemented; anything else raises.
 
     from x87emu import Emu
     e = Emu("<install>/iw3mp.exe")
@@ -467,6 +468,15 @@ class Emu:
             a = self.get(ops[0], n)
             self.setflags(-a, n, cf=int(a != 0))
             self.put(ops[0], -a, n)
+        elif mn in ("inc", "dec"):
+            n = self.width(ops[0])
+            a = self.get(ops[0], n)
+            res = a + (1 if mn == "inc" else -1)
+            cf = self.flags["CF"]  # inc and dec leave CF
+            self.setflags(res, n, cf=cf)
+            self.put(ops[0], res & ((1 << (8 * n)) - 1), n)
+        elif mn == "cdq":
+            self.r["edx"] = 0xFFFFFFFF if self.r["eax"] >> 31 else 0
         elif mn == "imul":
             a = self.get(ops[1]) if len(ops) > 1 else None
             b = self.get(ops[2]) if len(ops) > 2 else self.get(ops[0])
@@ -497,6 +507,24 @@ class Emu:
         elif mn == "fld":
             v = self.fval(ops[0])
             st.insert(0, v)
+        elif mn == "fild":
+            n = self.size(ops[0])
+            v = self.get(ops[0], n)
+            if v >> (8 * n - 1):
+                v -= 1 << (8 * n)
+            v = ext(float(v))
+            st.insert(0, Sym(v, str(int(v))) if self.sym else v)
+        elif mn in ("fiadd", "fisub", "fisubr", "fimul", "fidiv", "fidivr"):
+            # an m32 (or m16) integer operand, exact as a stack value
+            n = self.size(ops[0])
+            v = self.get(ops[0], n)
+            if v >> (8 * n - 1):
+                v -= 1 << (8 * n)
+            b = ext(float(v))
+            a = st[0]
+            if mn.endswith("r"):
+                a, b = b, a
+            st[0] = self.arith(mn[2:5], a, b)
         elif mn == "fldz":
             st.insert(0, Sym(0.0, "0") if self.sym else 0.0)
         elif mn == "fld1":
