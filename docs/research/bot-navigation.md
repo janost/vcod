@@ -3809,6 +3809,48 @@ kills is 128 to 151, of its `blocked` 2800 to 3400. VERIFIED (the runs):
 - Kept: 3.13.7's and 3.13.9's fixes. 3.13.8's two tries are recorded and
   not kept.
 
+### 3.13.12 A burning hull's blast remembered as a goal, 2026-11-29
+
+With 3.13.7's and 3.13.9's fixes `uo_tdm_games_that_stalled_or_never_sprinted`
+failed on seed 17 (vehicles on): bot 4 12 s round (4247, -1409, 144) at
+tick 1285. Master's game passes; the fixes reshuffle it. VERIFIED (the
+gate, and `bot_match` seed 8 at 1800 ticks: `gated` 0 on master and on
+3.13.7's fix alone, 17 with both). Traced with a temporary per-tick print
+of the bot's goal before the hull rule (`Bot::goal_any`), its recall and
+`BotView::wrecks`. VERIFIED (the print):
+
+- From server time 55 s to 64.5 s bot 4's goal reads `Hold` with no
+  waypoint while `goal_any` reads `To` (4013.6, -2464.7, 212.1): its
+  recall, a noise heard there, `seen` false, its ticks running down from
+  179 to 19. A burning hull stands at (4013.6, -2464.7, -7.9), 220 under
+  the noise, and `Bot::goal` turns a point goal inside a hull's reach into
+  a hold (bot-objectives.md 10.10). The body wanders on its unstick spells
+  inside the circle, and the window fills.
+
+The fix (`Bot::remember`): a noise inside a hull's reach is not
+remembered, and a remembered spot inside one is let go, so the bot falls
+through to its other goals; the follower already plans round the hull's
+nodes (`bots::tests::a_noise_at_a_burning_hull_is_not_remembered`, which
+fails without it). The gate passes. VERIFIED (the gate, the test).
+
+`bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm TICKS=6000`, vehicles on,
+seeds 0 to 191, each with its `REDRAW=1` control. VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds |
+|---|---|---|---|---|---|
+| master | 2499 | 47 | 1184 | 8804 | 49389 |
+| master, redrawn | 1496 | 44 | 171 | 8840 | 51847 |
+| heal, cover | 2586 | 49 | 637 | 8995 | 50960 |
+| heal, cover, redrawn | 1338 | 37 | 116 | 8995 | 53787 |
+| heal, cover, hull | 1830 | 37 | 394 | 8982 | 49299 |
+| heal, cover, hull, redrawn | 1634 | 45 | 57 | 9077 | 53221 |
+
+- One standard error of a row's `gated` is 330 to 920 with vehicles on,
+  of its kills 81 to 93. VERIFIED (the runs). No `gated` count moves past
+  the controls' spread. Kills rise 191 and 155 from master with 3.13.7
+  and 3.13.9, as with vehicles off (3.13.11); the hull rule moves them by
+  -13 and +82. Kept for the gate's seed 17.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

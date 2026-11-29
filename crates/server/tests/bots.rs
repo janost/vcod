@@ -997,7 +997,8 @@ fn uo_tdm_games_that_stalled_or_never_sprinted() {
         return;
     }
     // Seed, vehicles: 17 a jump's penalty, then a jump waited on that
-    // lands only from a run and a roof dent off the graph, 13 and 19
+    // lands only from a run and a roof dent off the graph, then a hull's
+    // blast remembered as a goal (bot-navigation.md 3.13.12), 13 and 19
     // pre-aim off the sprint (19's game also lobbed a stick grenade whose
     // bounce back killed its thrower), 43 two exits on one frame (a driver and a gunner leave one tank a frame
     // apart; seed 15's game lost that pair to the grenade rules' draws and

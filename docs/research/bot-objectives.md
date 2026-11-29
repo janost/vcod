@@ -3044,6 +3044,10 @@ the stock script lines, read out of `pakuo01.pk3`.
 - 1.1 and 1.5 have no script vehicles, so no wrecks: their bots read an
   empty `wrecks`. INFERRED (the vehicle pool is filled only by a
   `script_vehicle` spawn with the vehicle files loaded, `game/spawn.rs`).
+- Since 2026-11-29 a noise inside a hull's reach is not remembered and a
+  remembered spot inside one is let go (`Bot::remember`): remembered, the
+  first blast's noise held a bot short of the hull for its whole memory,
+  a 12 s stall (bot-navigation.md 3.13.12).
 
 ### 10.10.1 A wrecked tank's duplicate read as a wreck, 2026-11-26
 

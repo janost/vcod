@@ -184,6 +184,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   life walked straight at it from its spawn, keys off the waypoint into a
   wall, and the server rechecked it as the first spot against the next
   threat whatever its distance (bot-navigation.md 3.13.9).
+- A noise or a remembered spot inside a burning hull's reach is dropped
+  (`Bot::remember`), not held as a goal: the hull's reach turns a point
+  goal inside it into a hold, and a remembered first blast held a bot
+  still for its 9 s of memory (bot-navigation.md 3.13.12).
 - A point goal that moves on parks the plan and plans again
   (`RETARGET`). The new plan keeps the progress of the edge the old one
   was under way on; reset on every replan, a chase never gave up an edge

@@ -1459,6 +1459,26 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 64.0]));
     }
 
+    /// A hull's blast heard from outside its reach is not remembered, and
+    /// a spot remembered before the hull burned is let go: the bot roams
+    /// instead of holding short of the hull for the noise's memory.
+    #[test]
+    fn a_noise_at_a_burning_hull_is_not_remembered() {
+        let (mut bot, mut v) = engaged(3);
+        v.enemy = None;
+        v.noise = Some([1000.0, 0.0, 244.0]);
+        bot.think(&v);
+        v.noise = None;
+        assert_eq!(bot.goal(&v), Goal::To([1000.0, 0.0, 244.0]));
+        v.wrecks = vec![[1000.0, 0.0, 64.0]];
+        bot.think(&v);
+        assert_eq!(bot.goal(&v), Goal::Roam);
+        v.noise = Some([1000.0, 0.0, 244.0]);
+        bot.think(&v);
+        v.noise = None;
+        assert_eq!(bot.goal(&v), Goal::Roam);
+    }
+
     /// Base assault with the bot's one base at home and the other side's
     /// standing 2000 units off down +x, a launcher lying in its bunker and
     /// another near the bot.
