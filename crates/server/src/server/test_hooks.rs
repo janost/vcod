@@ -316,6 +316,14 @@ impl Server {
         self.game.module.bot_admin.seed_rng = bot_admin::seed_stream(seed);
     }
 
+    /// Test-facing: the bots added after it draw their streams off `seed`,
+    /// the process's `rand()` left where [`Self::test_seed_rng`] put it: a
+    /// control match whose bots choose otherwise on the same level.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_seed_bots(&mut self, seed: u64) {
+        self.game.module.bot_admin.seed_rng = bot_admin::seed_stream(seed);
+    }
+
     /// `slot`'s gun-kick spring speeds (pitch, yaw), `None` without a sim.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_gun_kick_speed(&self, slot: usize) -> Option<[f32; 2]> {
@@ -947,6 +955,13 @@ impl Server {
                 .bots
                 .get(&slot)
                 .is_some_and(|b| b.holds_cover()),
+            line_blocked: self
+                .game
+                .module
+                .driver
+                .bots
+                .get(&slot)
+                .is_some_and(|b| b.line_blocked()),
             on_objective: self
                 .game
                 .module
