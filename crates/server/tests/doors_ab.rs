@@ -68,6 +68,18 @@ fn to_done(mut lines: Vec<String>) -> Vec<String> {
 }
 
 fn check(fs: fn() -> Option<Pk3Fs>, proto: &'static Cod1Wire, fixture: &str, tag: &str) {
+    check_probe(fs, proto, "probe_doors", fixture, tag);
+}
+
+/// A door probe's `PROBE` lines up to `PROBE done` and its movers' wire
+/// ([`wire_lines`]) against the capture's; `portals_ab` runs it too.
+pub fn check_probe(
+    fs: fn() -> Option<Pk3Fs>,
+    proto: &'static Cod1Wire,
+    probe: &str,
+    fixture: &str,
+    tag: &str,
+) {
     if fs().is_none() {
         eprintln!("COD_DIR unset or not the capture's install: skipping");
         return;
@@ -79,8 +91,7 @@ fn check(fs: fn() -> Option<Pk3Fs>, proto: &'static Cod1Wire, fixture: &str, tag
             .map(str::to_string)
             .collect(),
     );
-    let (lines, frames) =
-        common::direct_replay_frames(fs, proto, MAP, "probe_doors", "kar98k_mp", &text);
+    let (lines, frames) = common::direct_replay_frames(fs, proto, MAP, probe, "kar98k_mp", &text);
     let ours = to_done(lines);
     diff(fixture, &retail, &ours, "DOORS_REPORT");
     // The wire up to the last frame both ran.

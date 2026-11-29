@@ -596,7 +596,8 @@ fn match_team(host: &mut GameHost, cx: &mut Cx, master: EntId, state: u8, t: i32
 /// `Reached_BinaryMover` (0x55c9c) on a door: a 1-to-2 leg or turn
 /// settles open and arms `ReturnToPos1` or `ReturnToPos1Rotate` `wait` on
 /// (never under a toggle, never at a `wait` of -1000), a 2-to-1 one
-/// settles closed; any other state drops the level.
+/// settles closed and shuts its area portal; any other state drops the
+/// level.
 pub fn reached(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let Some((class, state)) = door(host, id).map(|d| (d.class, d.state)) else {
         return;
@@ -638,6 +639,7 @@ pub fn reached(host: &mut GameHost, cx: &mut Cx, id: EntId) {
             if state == TWO_TO_ONE || player_in_pvs(host, cx, id) {
                 play(host, id, CLOSE_END);
             }
+            area_portal(host, id, false);
         }
         _ => {
             if host.game_error.is_none() {
@@ -702,11 +704,31 @@ fn player_in_pvs(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
     host.world.as_ref().is_none_or(|w| in_pvs(&w.vis, from, to))
 }
 
+/// `trap_AdjustAreaPortalState(ent, open)` where `Use_BinaryMover`,
+/// `Reached_BinaryMover` and `Think_SpawnNewAutoDoorTrigger` call it, under
+/// their `teammaster == ent || !teammaster` test: a door that is no team's
+/// slave opens or closes the portal between its link's two areas
+/// (cod11-movers.md 26.11).
+fn area_portal(host: &GameHost, id: EntId, open: bool) {
+    let slave = host
+        .ents
+        .get(id)
+        .and_then(|e| e.team.master)
+        .is_some_and(|m| m != id.0);
+    let (Some(w), Some(link)) = (host.world.as_ref(), host.area.last_link(id.0)) else {
+        return;
+    };
+    if !slave {
+        let areas = w.vis.link_clusters(link.absmin, link.absmax).areas;
+        w.vis.adjust_area_portal(areas, open);
+    }
+}
+
 /// `SV_inPVS` (cod_lnxded, the game's syscall 45 at 0x80883e0): `p2`'s
 /// cluster through `p1`'s PVS row, then both leafs' areas connected.
 pub fn in_pvs(vis: &vcod_common::mapworld::Visibility, p1: [f32; 3], p2: [f32; 3]) -> bool {
     vis.visible(vis.cluster_at(p1), vis.cluster_at(p2))
-        && vcod_common::mapworld::areas_connected(vis.area_at(p1), vis.area_at(p2))
+        && vis.areas_connected(vis.area_at(p1), vis.area_at(p2))
 }
 
 /// `finishSpawningKeyedMover` (0x57e68): another 100 ms, then a think by
@@ -758,6 +780,7 @@ fn auto_trigger(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     }
     let level = host.level_time_ms;
     set_state(host, cx, id, POS2_ROTATE, level);
+    area_portal(host, id, true);
 }
 
 /// `CONTENTS_TRIGGER`, the door trigger's contents (0x56b5b).
@@ -950,6 +973,7 @@ pub fn use_binary(host: &mut GameHost, cx: &mut Cx, id: EntId, activator: Option
         }
         sound(host, OPENING);
         open_loop(host);
+        area_portal(host, id, true);
         return true;
     }
     match state {
@@ -962,6 +986,7 @@ pub fn use_binary(host: &mut GameHost, cx: &mut Cx, id: EntId, activator: Option
             match_team(host, cx, id, leg, level + 50);
             sound(host, OPENING);
             open_loop(host);
+            area_portal(host, id, true);
         }
         POS2 | POS2_ROTATE => {
             let wait = super::mover_wait(host, cx, id);

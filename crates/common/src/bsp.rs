@@ -7,7 +7,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 pub use crate::mapworld::{
     AabbNode, Brush, BrushSide, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LeafLists,
     LinkClusters, MapWorld, Material, Model, NO_LIGHTMAP, Node, Occluder, Partition, PatchPart,
-    Plane, Portal, Pvs, TerrainPart, TriangleSoup, Visibility, areas_connected,
+    Plane, Portal, Pvs, TerrainPart, TriangleSoup, Visibility,
 };
 
 const LUMP_COUNT: usize = 33;

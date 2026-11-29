@@ -5,6 +5,7 @@
 use crate::asset_source::{Asset, AssetKind, AssetSource};
 use crate::game::Game;
 use anyhow::{Result, anyhow, bail, ensure};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 
 /// A lightmap page's side in texels.
 pub const LIGHTMAP_SIZE: usize = 512;
@@ -199,8 +200,8 @@ pub struct Node {
 pub struct Leaf {
     pub cluster: i32,
     /// -1 in solid leafs, where `cluster` is -1 too on every stock map.
-    /// Areas join only through area portals, which no stock map opens, so
-    /// two leafs connect when they share it ([`areas_connected`]).
+    /// Two areas connect through the portals a door opens
+    /// ([`Visibility::areas_connected`]).
     pub area: i32,
     /// -1 in solid leafs.
     pub cell: i32,
@@ -573,6 +574,7 @@ impl MapWorld {
             leafs: self.leafs.clone(),
             pvs: self.pvs.as_ref().map(Pvs::clone_rows),
             models: self.models.iter().map(Model::clip_bounds).collect(),
+            portals: AreaPortals::new(&self.leafs),
         }
     }
 }
@@ -634,6 +636,97 @@ pub struct Visibility {
     /// Each inline model's clip bounds ([`Model::clip_bounds`]), what a
     /// brush model entity links with.
     models: Vec<([f32; 3], [f32; 3])>,
+    portals: AreaPortals,
+}
+
+/// `cm.numAreas`, `cm.areas` and `cm.areaPortals` (cod_lnxded 0x831b248,
+/// 0x831b24c, 0x831b250): the count of open portals between each pair of
+/// areas and each area's flood. Atomics, since a level's [`Visibility`] is
+/// shared (the bots read it off threads) and a door opens a portal
+/// mid-level; only the game frame writes them. A map restart keeps them, as
+/// it keeps the map (cod11-movers.md 26.11).
+#[derive(Debug, Default)]
+struct AreaPortals {
+    count: usize,
+    open: Vec<AtomicI32>,
+    flood: Vec<AtomicU32>,
+}
+
+impl AreaPortals {
+    /// The leaf load (0x804ad2c, the count at 0x804ae8d..0x804ae96): one
+    /// more area than the highest a leaf carries; then the map load's flood
+    /// (0x804b791) puts each area in its own.
+    fn new(leafs: &[Leaf]) -> Self {
+        let count = leafs.iter().map(|l| l.area + 1).max().unwrap_or(0).max(0) as usize;
+        let p = AreaPortals {
+            count,
+            open: (0..count * count).map(|_| Default::default()).collect(),
+            flood: (0..count).map(|_| Default::default()).collect(),
+        };
+        p.flood_all();
+        p
+    }
+
+    /// `CM_FloodAreaConnections` (0x8053afc): flood numbers from 1 in area
+    /// order, each through every pair with an open count above 0.
+    fn flood_all(&self) {
+        let mut seen = vec![false; self.count];
+        let mut num = 0;
+        for a in 0..self.count {
+            if seen[a] {
+                continue;
+            }
+            num += 1;
+            let mut stack = vec![a];
+            seen[a] = true;
+            while let Some(x) = stack.pop() {
+                self.flood[x].store(num, Relaxed);
+                for y in 0..self.count {
+                    if !seen[y] && self.open[x * self.count + y].load(Relaxed) > 0 {
+                        seen[y] = true;
+                        stack.push(y);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `CM_AdjustAreaPortalState` (0x8053e6c, 1.5b 0x8057b6f, UO
+    /// 0x80579a3): nothing for an area below 0; opening counts both
+    /// directions up, closing counts both down only while `[a2][a1]` is
+    /// above 0, so a close never takes a pair below 0; then a flood. The
+    /// bad-area `Com_Error` is unreachable: a link's areas are its leafs'.
+    fn adjust(&self, a1: i32, a2: i32, open: bool) {
+        let n = self.count;
+        let (Ok(a), Ok(b)) = (usize::try_from(a1), usize::try_from(a2)) else {
+            return;
+        };
+        if a >= n || b >= n {
+            return;
+        }
+        let (ab, ba) = (&self.open[a * n + b], &self.open[b * n + a]);
+        if open {
+            ab.fetch_add(1, Relaxed);
+            ba.fetch_add(1, Relaxed);
+        } else if ba.load(Relaxed) != 0 {
+            ab.fetch_sub(1, Relaxed);
+            ba.fetch_sub(1, Relaxed);
+        }
+        self.flood_all();
+    }
+
+    /// `CM_AreasConnected` (0x8053f44, UO 0x8057abd): no area below 0, else
+    /// the two floods equal. An area past the count (a test's hand-built
+    /// tree) connects only to itself.
+    fn connected(&self, a: i32, b: i32) -> bool {
+        if a < 0 || b < 0 {
+            return false;
+        }
+        match (self.flood.get(a as usize), self.flood.get(b as usize)) {
+            (Some(x), Some(y)) => x.load(Relaxed) == y.load(Relaxed),
+            _ => a == b,
+        }
+    }
 }
 
 impl Visibility {
@@ -647,6 +740,7 @@ impl Visibility {
             leafs: Vec::new(),
             pvs: None,
             models: Vec::new(),
+            portals: AreaPortals::default(),
         }
     }
 
@@ -672,6 +766,7 @@ impl Visibility {
             }],
             pvs: None,
             models: Vec::new(),
+            portals: AreaPortals::default(),
         }
     }
 
@@ -717,6 +812,25 @@ impl Visibility {
     /// as area 0, so a server with no map culls nothing.
     pub fn area_at(&self, p: [f32; 3]) -> i32 {
         self.leaf_at(p).map_or(0, |l| l.area)
+    }
+
+    /// [`AreaPortals::connected`]: whether the floods join `a` and `b`.
+    pub fn areas_connected(&self, a: i32, b: i32) -> bool {
+        self.portals.connected(a, b)
+    }
+
+    /// Whether one of a link's two areas connects to `area`.
+    pub fn link_in_area(&self, link: &LinkClusters, area: i32) -> bool {
+        link.areas.iter().any(|&a| self.areas_connected(area, a))
+    }
+
+    /// `trap_AdjustAreaPortalState` (syscall 48, cod_lnxded 0x8089640):
+    /// with a second area, the portal between an entity's two link areas
+    /// opens or closes one count ([`AreaPortals::adjust`]).
+    pub fn adjust_area_portal(&self, areas: [i32; 2], open: bool) {
+        if areas[1] != -1 {
+            self.portals.adjust(areas[0], areas[1], open);
+        }
     }
 
     /// Whether a viewer in `from` is shown something in `to`. A map with no
@@ -838,26 +952,11 @@ pub struct LinkClusters {
     /// The box reached a leaf at all; the engine unlinks an entity whose box
     /// lists none.
     pub linked: bool,
-    /// `areanum` and `areanum2`: the first two areas the listed leafs carry,
-    /// -1 for none. The snapshot cull sends an entity only when one of them
-    /// connects to the viewer's ([`areas_connected`]).
+    /// `areanum` and `areanum2`: the first area the listed leafs carry and
+    /// the last other one, -1 for none. The snapshot cull sends an entity
+    /// only when one of them connects to the viewer's
+    /// ([`Visibility::link_in_area`]).
     pub areas: [i32; 2],
-}
-
-/// `CM_AreasConnected` (cod_lnxded 0x8053f44, coduo_lnxded 0x8057abd): no
-/// area -1, and both in one flood. Areas flood only through a portal
-/// `trap_AdjustAreaPortalState` opened, which only a binary mover calls
-/// (`Reached_BinaryMover`, game.mp.uo 0x721ae), and no stock MP map has one,
-/// so a flood is one area.
-pub fn areas_connected(a: i32, b: i32) -> bool {
-    a >= 0 && b >= 0 && a == b
-}
-
-impl LinkClusters {
-    /// Whether one of the entity's areas connects to `area`.
-    pub fn in_area(&self, area: i32) -> bool {
-        self.areas.iter().any(|&a| areas_connected(area, a))
-    }
 }
 
 struct LeafWalk {
@@ -1002,6 +1101,7 @@ mod pvs_tests {
                 rows,
             }),
             models: Vec::new(),
+            portals: AreaPortals::default(),
         };
         let link = vis.link_clusters([0.0, -1.0, -1.0], [250.0, 1.0, 1.0]);
         (vis, link)
@@ -1104,21 +1204,57 @@ mod pvs_tests {
             area,
             cell: 0,
         };
+        let leafs = vec![leaf(0, 2), leaf(1, 0), leaf(2, 1), leaf(-1, -1)];
         let vis = Visibility {
             planes: vec![plane(0.0), plane(10.0), plane(20.0)],
             nodes: vec![node(0, [1, -1]), node(1, [2, -2]), node(2, [-4, -3])],
-            leafs: vec![leaf(0, 2), leaf(1, 0), leaf(2, 1), leaf(-1, -1)],
+            portals: AreaPortals::new(&leafs),
+            leafs,
             pvs: None,
             models: Vec::new(),
         };
         let link = vis.link_clusters([-5.0, -1.0, -1.0], [25.0, 1.0, 1.0]);
         assert_eq!(link.areas, [1, 2]);
-        assert!(link.in_area(1) && link.in_area(2));
-        assert!(!link.in_area(0) && !link.in_area(-1));
+        assert!(vis.link_in_area(&link, 1) && vis.link_in_area(&link, 2));
+        assert!(!vis.link_in_area(&link, 0) && !vis.link_in_area(&link, -1));
+        // An open portal between 0 and 1 joins an area-0 viewer to the
+        // link until it closes.
+        vis.adjust_area_portal([0, 1], true);
+        assert!(vis.link_in_area(&link, 0));
+        vis.adjust_area_portal([0, 1], false);
+        assert!(!vis.link_in_area(&link, 0));
         assert_eq!(vis.area_at([-5.0, 0.0, 0.0]), 2);
         assert_eq!(vis.area_at([25.0, 0.0, 0.0]), -1);
         let solid = vis.link_clusters([21.0, -1.0, -1.0], [25.0, 1.0, 1.0]);
         assert_eq!((solid.areas, solid.clusters.len()), ([-1, -1], 0));
+    }
+
+    /// Two doors on one portal hold it open till both close, a close on a
+    /// shut pair counts nothing (0x8053eea), and the flood runs through a
+    /// chain of open pairs.
+    #[test]
+    fn area_portals_count_opens_and_flood_through_chains() {
+        let leaf = |area| Leaf {
+            cluster: 0,
+            area,
+            cell: 0,
+        };
+        let p = AreaPortals::new(&[leaf(0), leaf(-1), leaf(2), leaf(1)]);
+        assert_eq!(p.count, 3);
+        assert!(p.connected(1, 1) && !p.connected(0, 1) && !p.connected(-1, -1));
+        p.adjust(0, 1, false);
+        p.adjust(0, 1, true);
+        assert!(p.connected(0, 1));
+        p.adjust(1, 0, true);
+        p.adjust(0, 1, false);
+        assert!(p.connected(1, 0));
+        p.adjust(1, 2, true);
+        assert!(p.connected(0, 2));
+        p.adjust(0, 1, false);
+        assert!(!p.connected(0, 2) && p.connected(1, 2));
+        p.adjust(0, 1, false);
+        p.adjust(0, 1, true);
+        assert!(p.connected(0, 2));
     }
 
     #[test]
