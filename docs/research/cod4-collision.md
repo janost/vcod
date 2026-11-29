@@ -281,7 +281,9 @@ disassembly):
   reloads one (`e01.x`, `e01.z` in `n.y`, `e02.y`, `e02.z`).
 - The cross product's components are each one stored float (`n`), kept
   on the stack for `proj = delta . n` and `t`.
-- `v0 - start`'s x and y are stored floats.
+- `v0 - start`'s y is a stored float. Its x is stored for the edge
+  coordinates (reloaded at 0x8116b87) but stays on the stack for the
+  depth `(v0 - start) . n` (0x8116b19..0x8116b43).
 - The normal is `Vec3NormalizeTo` (0x8192a64: squared length and root on
   the stack, each component times the reciprocal, one store) of the
   stored `n`.
@@ -290,6 +292,10 @@ disassembly):
 `mesh4::point_tri4` takes those stores. With plain `f32` the walk
 capture's frag landed a last bit off at its terrain bounce; with them it
 lands on retail's. VERIFIED (`the_frag_flies_on_ours_as_on_retail`).
+With the depth off the stored x as well, the port left the fraction 1 to
+3 ulps off the binary's on 152 of 20000 random point sweeps, at either
+precision; with the kept x it answers all 20000 (section 3.2). VERIFIED
+(the vectors, the runs, ours).
 
 The capsule's float model, inlined in the same walk at
 0x8116cd1..0x8117aa6. VERIFIED (the disassembly), each item:
@@ -442,7 +448,8 @@ case leaves a normal's z a last bit apart at 53 bits, its offset from
 the line cancelling to 1e-9 of the reach; the fixture carries both. No
 border case parts at 53 bits.
 `mesh4::vectors::the_server_kernels_answer_as_cod4_lnxded` reads every
-case back from the server's port to the bit, at 53 bits for that one.
+case back from the server's port to the bit, at 64 bits for that one too
+(section 3.2).
 CoD2's kernel in the border arm's place parts on 29 of the 190, 22 in
 `walkable`, the rest in the fraction's last bits. VERIFIED (the
 vectors). Under the `f32` ends and corner vcod ran before,
@@ -775,7 +782,90 @@ in `F80` for every triangle (the `test` profile, opt-level 1), hence the
 sliver gate; no stock zone holds a sliver (above), so the stock maps pay
 nothing. The client's test (0x4f1930, run in `x87emu` on the same inputs)
 parted from the server's on 90 of the 10000, every one with two equal
-corners. VERIFIED (the vectors, the runs, ours).
+corners. VERIFIED (the vectors, the runs, ours). With `DISTINCT=1
+N=20000` the script takes only triangles with three distinct corners, a
+fifth of them thin (the third corner within 1e-3 of the line of the
+other two): none of the 20000 parts at 53 bits, so the arm in doubles
+answers them as the server. VERIFIED (the run, ours).
+
+### 3.2 The server's 64-bit stack
+
+`cod4_lnxded` runs its x87 at 64 bits; the server's ports keep their
+kept values in doubles (53) where that gives the server's floats, and
+fall back to `x87::F80` where it may not. VERIFIED (the vectors and runs
+below, ours).
+
+`tools/re/cod4_kernel_server_random.py` runs the server's kernels in
+`x87emu` on 20000 random inputs each, at 64 bits and again at 53, and
+keeps every case the two answer apart
+(`crates/cod4/tests/fixtures/clip/kernels-1.7-server-random.txt`, read
+back by `mesh4::vectors::the_server_kernels_answer_as_cod4_lnxded_where_doubles_part`).
+The point sweep and the capsule's triangle arm run through the AABB walk
+0x811673a on one leaf whose partition holds the one triangle (point
+flag trace work +0x84, 0x811698e; vertices, indices and walkable bits
+0x889de9c, 0x889dea4, 0x889dea8). VERIFIED (the runs), each kernel:
+
+| Kernel | Part at 53 bits | Where |
+|---|---|---|
+| edge 0x81150ae, half the edges and sweeps axial | 126 | all on edges with two zero components, a normal's residue component |
+| border sphere 0x811626a | 53 | all on axial borders (`nx` or `ny` 1, the other 0 or a residue) |
+| border arm (0x8117073..) | 5 | axial borders, through its border sphere |
+| point (0x81169e3..) | 0 | |
+| capsule triangle arm (0x8116cd1..) | 15 | all walls (`v0`, `v1` one over the other), through the edge kernel |
+| the same aimed past a corner | 18 | the same |
+| position test's capsule arm, three distinct corners (section 3.1) | 0 | |
+
+The kernels port so:
+
+- The edge kernel is `mesh4::edge_kernel`, generic over the kept type.
+  `mesh4::edge_near` runs it in doubles with a bound on each stored or
+  compared value's distance from the 64-bit one, off its terms'
+  magnitudes (`U = 2^-52` per rounding, both precisions within it), and
+  exact where its terms and their sum or product are (two floats'
+  product, a two-sum without error); where a float midpoint or a compare
+  lies within the bound it gives way to `edge_kernel` in `F80`.
+- The border sphere's ends and edge (`mesh4::border_ends`) and its corner
+  (`mesh4::corner_kernel`) run on `kept::Bounded`, a double carrying that
+  bound step by step, and in `F80` where it is unsure (`kept::exact`).
+  They are called a hundredth as often as the edge kernel on
+  `mesh_pins`.
+- The point sweep, the triangle arm's face and corner, the border arm's
+  own values and the position test over three distinct corners stay in
+  doubles: no case parts there but through the edge kernel or the border
+  sphere. Of the triangle runs' contacts 1188 and 2259 ended on the
+  corner kernel (0x8117354..), none apart. VERIFIED (the runs, ours).
+
+With these the port answers every random case as the 64-bit run (the
+border arm's 18972 whose capsule has a length, the walk running the arm
+for no other), and the 310 of section 3. VERIFIED (the vectors, the runs;
+ours).
+`mesh4::vectors`' random tests hold the bounds to `F80`: of 200000 edge
+sweeps (axial edges, whole numbers, spheres at the reach and a few ulps
+off) doubles alone part from `F80` on 1355, `edge_near` gives way on
+10844 and answers the rest as `F80`; of 100000 corners and 100000 border
+ends doubles part on 33320 (axial borders' residues), and the bounds
+answer every case they keep as `F80`. VERIFIED (the tests, ours).
+
+`mesh_pins`' digests move, each change measured alone (the pins' 650000
+sweeps compared row by row, ours): the edge kernel at 64 bits moves
+2196 sweeps, the normal alone (2092 of the parted components under 1e-6,
+109 at or over 1e-3), off 8891 kernel calls that part, 8680 of them on
+edges with two zero components, 199 with one and 12 with none, 1376 from
+inside the cylinder; the point sweep's kept x moves 13, the fraction
+alone, by up to 2 ulps; the border sphere's ends and corner move none.
+Together 2209; the digests are retaken. VERIFIED (the pins under each,
+ours).
+
+The cost on `mesh_pins` (the best of three runs per map, mp_crash,
+mp_backlot and mp_carentan, one sitting; ours): the edge kernel in
+doubles took 189, 560 and 780 ms a pin under the `test` profile, with
+its bounds and `F80` reruns (on about 0.5, 0.6 and 1.1% of the 1.4, 4.8
+and 3.3 million calls a pin) 209, 630 and 851 (1.11, 1.13, 1.09 times), the
+bounds alone 209, 626 and 826; under `release` 194, 576 and 790 against
+209, 631 and 839 (1.07, 1.10, 1.06). The border sphere's bounds and the
+point sweep's kept x add nothing past the runs' spread. The edge kernel
+in `F80` for every call took 1030, 2291 and 2124 ms (`release`).
+VERIFIED (the runs, ours).
 
 ## 4. Submodels and static models
 
@@ -870,22 +960,13 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   +0x1c; the `triIndices`, `verts` and partition globals 0x889dea4,
   0x889de9c and 0x889deb8). VERIFIED (the disassembly).
 - `CM_TestBoxInBrush`'s strict bounds (section 2).
-- The server's 64-bit stack: vcod's server ports keep its kept values in
-  `f64` but for the position test over a sliver (section 3.1). One of the
-  52 edge kernel cases (0x81150ae, section 3) parts at 53 bits: a
-  vertical edge whose normal's z, 0 by its shape, is a rounding residue
-  a last bit apart. The edge kernel in `F80` answers all 310 server
-  kernel cases as the 64-bit run and moves 2196 of `mesh_pins`' 650000
-  sweeps, all in the normal (2092 of the parted components under 1e-6,
-  109 at or over 1e-3 a last bit or so apart), 2140 of them on edges
-  with two zero components (15 to 24% of the three maps' edges). It made
-  the pins' run 2.3 to 3.8 times as long (1.5 to 1.6 gated on those
-  edges), and every CoD4 gate (`vcod-cod4` and the server's `cod4`
-  tests, `capture_ab` among them) passes with either, so no capture
-  tells them apart and vcod keeps doubles there. A cheaper exact model
-  (doubles, redone at 64 bits only where a stored value lies within the
-  doubles' error of a float's rounding, as `x87::stored` does for 1.1)
-  is open. VERIFIED (the vectors, the pins, the gates; ours).
+- The server's 64-bit stack (section 3.2): the edge kernel, the border
+  sphere's ends and its corner answer at 64 bits, the rest stays in
+  doubles where 20000 random cases a kernel found no part. The sphere
+  position test (0x81156c1) is not measured at 64 bits, and no capture
+  tells the two precisions apart: every CoD4 gate (`vcod-cod4` and the
+  server's `cod4` tests, `capture_ab` among them) passed with the edge
+  kernel in doubles or in `F80`. VERIFIED (the vectors, the gates; ours).
 - 1.7's sphere position test (section 3.1), the server's and the
   client's, meets the point nearest `2 v0 - p`. `Clip::sweep` reaches the
   position test for a phys body that has not moved while its state is 0

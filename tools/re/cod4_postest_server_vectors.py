@@ -8,7 +8,9 @@ and again at 53 bits. Cases are kept for each new path through the
 compares, then random ones, and every case the two precisions answer
 apart (`ALL=1` keeps every case). A quarter of the triangles have two equal
 corners, where the server's kept `v2.z - v0.z` and `v1.x - v0.x` leave a
-normal the client's stored ones zero (cod4-collision.md 3.1).
+normal the client's stored ones zero (cod4-collision.md 3.1). `DISTINCT=1`
+takes only triangles with three distinct corners, a fifth of them thin (a
+corner a hair off the line of the other two), and `N` cases (10000).
 
     python3 -I tools/re/cod4_postest_server_vectors.py <server>/cod4_lnxded \
         > crates/cod4/tests/fixtures/clip/postest-1.7-server.txt
@@ -25,8 +27,10 @@ from x87emu import RET_SENTINEL, Emu, f32  # noqa: E402
 VERTS = 0x889DE9C  # the clip map's vertex array (0x81156c3, 0x8115959)
 LOOP = 0x81158FD  # the per-triangle test's head in 0x811546a's leaf loop
 FRAME = 0x2F000000
-KEEP_PATHS, EXTRA, TRIES = 200, 60, 10000
+KEEP_PATHS, EXTRA = 200, 60
+TRIES = int(os.environ.get("N", "10000"))
 ALL = os.environ.get("ALL") == "1"
+DISTINCT = os.environ.get("DISTINCT") == "1"
 
 
 def triangle():
@@ -34,9 +38,12 @@ def triangle():
     one with two equal."""
     while True:
         v = cod4_postest_vectors.triangle()
+        if DISTINCT and random.random() < 0.2:
+            t = random.uniform(-0.5, 1.5)
+            v[2] = [f32(v[0][i] + t * (v[1][i] - v[0][i]) + random.uniform(-1e-3, 1e-3)) for i in range(3)]
         if v[0] != v[1] and v[1] != v[2] and v[0] != v[2]:
             break
-    if random.random() < 0.25:
+    if not DISTINCT and random.random() < 0.25:
         i, j = random.choice([(0, 1), (0, 2), (1, 2)])
         v[j] = list(v[i])
     return v

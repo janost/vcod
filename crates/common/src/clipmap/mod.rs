@@ -11,6 +11,7 @@
 //! extended (`f64` here) and rounds to `f32` where the binary stores a
 //! float variable.
 
+mod kept;
 mod mesh;
 mod mesh4;
 mod pos4;

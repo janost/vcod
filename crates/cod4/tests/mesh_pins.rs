@@ -193,12 +193,14 @@ fn pin(clip: &ClipMap) -> Pin {
 /// brush kernel and the triangle arm's capsule kernels keep what
 /// `cod4_lnxded` keeps on the x87 stack (cod4-collision.md 2, 3), which
 /// the walk replay matches bit for bit (cod4-pmove.md 15.1); the tree
-/// walk splits with the box's radius, and the border arm, the border
-/// sphere and the position test are the server's (2, 3, 3.1).
+/// walk splits with the box's radius, the border arm, the border sphere
+/// and the position test are the server's (2, 3, 3.1), and the edge
+/// kernel, the border sphere's ends and its corner answer at the server's
+/// 64 bits (3.2).
 const PINS: [(&str, u64); 3] = [
-    ("mp_crash", 0xc964_428d_6bb2_cf7f),
-    ("mp_backlot", 0x62ba_ed72_059d_fc40),
-    ("mp_carentan", 0x5548_4e29_3d8c_3e0c),
+    ("mp_crash", 0x9bb0_8ce2_8ed6_2b36),
+    ("mp_backlot", 0xbd09_c6c3_8b89_c737),
+    ("mp_carentan", 0x35ca_5337_4180_adba),
 ];
 
 #[test]
