@@ -3277,7 +3277,7 @@ knobs above):
   avoids 5712 to 6373 and plans again through 5712, 5961 (1024.5, 964.0,
   289.1) and 4885 (984.9, 956.9, 294.1), that edge a jump too. On its
   tick 961 its velocity reads (-152.16, -113.78), the negation of a
-  teammate's climbing the stair 63 under it. Not traced further.
+  teammate's climbing the stair 63 under it. Traced in 3.13.5.
 - mp_brecourt seed 22, 6: bot 2's plans toward (1106, -1118, -1), its
   destination node 674 at (1098.9, -1055.9, -35.9), end in
   `Plan::Failed` with no edge blocked; it rests and plans again from
@@ -3536,6 +3536,89 @@ seeds: without it one search spends 16 624 expansions on 14 400 nodes
 (`nav::search::tests::a_noisy_search_expands_each_node_once_at_most`).
 VERIFIED (the test, with and without). Seed 22 stalls 0 with it, 6
 without. VERIFIED (the runs).
+
+### 3.13.5 mp_chateau's stair, 2026-11-29
+
+3.13's seed 39, 28 stalled on master b668b4159, with temporary per-tick
+prints of each bot's view, waypoint, cmd and give way, and of each
+`StuckInClient` push (game.mp 0x40934, `game::stuck`), and the reproof
+walk replayed tick by tick through a temporary test. VERIFIED (the
+prints):
+
+- The reproof walk (`NavGraph::reprove_jumps`, as a bot) from node 5712
+  at (1027.7, 991.5, 274.1) toward the edge's aim (991.1, 965.4) climbs to
+  297, strikes the wall at x 1018.125 and slides along it toward -y. The
+  slide slows as the aim comes square across the wall (y velocity -53 to
+  -13 over its ticks 4 to 8), the body is pinned two ticks and jumps on
+  tick 9 at (1018.13, 966.74), and lands on the top at 324. Run from bot
+  5's own state on its tick 953, (1029.64, 989.83, 267.12) moving (-34,
+  30), the walk slides to y 963.55 and jumps on its tick 11. Aimed at
+  node 6373 itself it falls off at y 957.
+- Bot 5 slides the same way, at 48 to 84 units/s. On server time 49000,
+  at (1018.13, 965.09, 297.13), two ticks short of the walk's jump,
+  `StuckInClient` sets its velocity to (-152.16, -113.78) with 300 ms of
+  knockback: bot 3, a teammate on the flight below at (1041.00, 984.12,
+  234.13), stands 63 under it and 29.75 across, inside both 70-tall boxes
+  and the 30 of the two radii, where their capsules clear. Bot 5 leaves
+  the stair's open side at y 955.3.
+- The stalled windows come after the fall: bot 5 lands at 143 under the
+  stair, climbs back, stops at (1038.13, 991.5, 234.1) under node 5712,
+  leaves the flight's north side, and presses for 100 ticks at y 1009.13
+  against the stair's flank toward node 4681 at (1056.0, 967.7, 172.1), 29
+  over its feet, until a rest and a plan through (1056, 1089, 143) take it
+  away on its tick 1216. No give way fires near it.
+- Not fixed: the jump cue reads as the walk's, and the push is retail's
+  rule. Left open: a plan from under the stair whose first node lies over
+  the flank. INFERRED: 3.13.1's sweep, a step over the feet, passes over
+  the flank's 29.
+
+### 3.13.6 3.13.3 and 3.13.4 measured, 2026-11-29
+
+`bot_match GAMETYPE=re BOTS=10 TICKS=6000 STALLS=1`, bot-objectives.md
+9.1.1's six maps, seeds 1 to 96, 576 matches a row, release: master
+b668b4159, 3.13.4's closed search, and the closed search with 3.13.3's
+split, each with a control (its start holds drawn off
+`0x2545_f491_4f6c_dd1d`, bot-objectives.md 4.2.7). Wins by side; the
+attackers are allies but on mp_dawnville. The last row is one standard
+error of a row's total, from the spread of the per-match counts. VERIFIED
+(the runs):
+
+| Build | stalled | captures | pickups | carrier deaths | att W | def W | kills |
+|---|---|---|---|---|---|---|---|
+| master | 220 | 1233 | 4156 | 1868 | 1492 | 1170 | 20534 |
+| master, holds redrawn | 313 | 1301 | 4176 | 1806 | 1568 | 1078 | 20310 |
+| closed search | 187 | 1258 | 4231 | 1892 | 1511 | 1130 | 20416 |
+| closed search, holds redrawn | 192 | 1274 | 4197 | 1818 | 1585 | 1089 | 20391 |
+| closed search and split | 212 | 1266 | 4247 | 1902 | 1528 | 1127 | 20446 |
+| closed search and split, holds redrawn | 191 | 1266 | 4207 | 1824 | 1580 | 1100 | 20408 |
+| one standard error | 70 to 122 | 40 to 43 | 63 to 66 | 47 to 49 | 34 to 37 | 38 to 39 | |
+
+Stalled bot-ticks by map, the same rows in order:
+
+| Build | brecourt | carentan | chateau | dawnville | pavlov | rocket |
+|---|---|---|---|---|---|---|
+| master | 13 | 23 | 116 | 12 | 44 | 12 |
+| master, holds redrawn | 16 | 0 | 48 | 0 | 164 | 85 |
+| closed search | 0 | 0 | 40 | 0 | 89 | 58 |
+| closed search, holds redrawn | 0 | 0 | 45 | 33 | 85 | 29 |
+| closed search and split | 0 | 0 | 40 | 0 | 114 | 58 |
+| closed search and split, holds redrawn | 0 | 0 | 45 | 33 | 84 | 29 |
+
+- VERIFIED (the runs): the closed search takes the stall totals from 220
+  and 313 to 187 and 192, and mp_brecourt's and mp_carentan's to 0 on all
+  four of its rows. Captures, pickups and wins move under one standard
+  error. It moves every match.
+- VERIFIED (the runs): the split moves 81 of the closed search's 576
+  matches, 20 of them on mp_dawnville and most of the rest on mp_pavlov.
+  In mp_pavlov seed 19 and mp_dawnville seed 5 bots come to rest in the
+  air on 23 ticks, 22 round (-8745, 10160, -123) and one at (341, -16135,
+  5) (a temporary print of each held tick). The new stall in its row,
+  mp_pavlov seed 19's 46 at (-7812, 10107, -43), lies elsewhere. INFERRED:
+  the moved matches part after such a tick. Its totals stay inside the
+  rows without it.
+- Both are kept: the closed search for its stalls and the cap's failures
+  (3.13.4), the split for the crease no key leaves in 50 ms cmds, whose
+  gate it passes (3.13.3).
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
