@@ -1,7 +1,7 @@
 # gdb python for cod4_lnxded 1.7: each script `physicsTrace` (0x80be7e0),
 # `playerPhysicsTrace` (0x80c1e98) and `bulletTrace` (0x80c65fa) a probe
 # runs, the trace_t its G_TraceCapsule (0x80b408a) or G_LocationalTrace
-# (0x80b4020) filled, the kernel arm that wrote its fraction last and the
+# (0x80b4020) filled, the kernel arm that changed its fraction last and the
 # point the builtin returns, one line a call into $TRACE_OUT
 # (cod4-collision.md 3.4, 3.4.1). Every float is its f32 bits in hex:
 #
@@ -12,8 +12,9 @@
 # adds the normal its array returns: the trace's on a hit, the segment's
 # direction on a miss); flags the word at trace_t
 # +0x28 (allsolid, startsolid, walkable a byte each, LSB first). The arm
-# comes off a hardware watchpoint on the fraction: the instruction after the
-# last write and, for the edge kernel 0x81150ae, its return address, looked
+# comes off a hardware watchpoint on the fraction, which gdb reports only
+# when a store changes the value: the instruction after the last such write
+# and, for the edge kernel 0x81150ae, its return address, looked
 # up in ARMS; a write the table does not name prints `pc<eip>:<caller>`.
 #
 #   GDB_PY=$PWD/tools/re/cod4_trace_gdb.py TRACE_OUT=$PWD/tmp/traces.txt \

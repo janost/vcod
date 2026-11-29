@@ -15,6 +15,9 @@
 #                  the run early
 #   SHOTS          1: screenshot each window just before teardown into run/
 #   PROFILE        the player profile (default vcod)
+#   PROBE_GSC      a probe gsc run as the listen server's war.gsc, packed into
+#                  root/mods/vcodprobe as tools/run_probe_cod4_gsc.sh packs it,
+#                  with `+set fs_game mods/vcodprobe` ahead of the args
 #
 #   tools/cod4_wine/run.sh [game args...]
 #     e.g. SECS=60 tools/cod4_wine/run.sh +devmap mp_crash
@@ -59,6 +62,8 @@ export ALSA_CONFIG_PATH=$HERE/alsa-null.conf
 export WINEDEBUG=${WINEDEBUG:--all}
 
 KPID= WPID= GPID=
+# the game's own writes (its console log among them) go to the mod's dir under fs_game
+LOGDIR=$D/root/main
 teardown() {
 	[[ -n $GPID ]] && kill "$GPID" 2> /dev/null
 	wineserver -k 2> /dev/null
@@ -66,7 +71,7 @@ teardown() {
 	[[ -n $GPID ]] && wait "$GPID" 2> /dev/null
 	[[ -n $KPID ]] && { kill "$KPID" 2> /dev/null; wait "$KPID" 2> /dev/null; }
 	[[ -n ${DBUS_SESSION_BUS_PID:-} ]] && kill "$DBUS_SESSION_BUS_PID" 2> /dev/null
-	cp "$D/root/main/console_mp.log" "$RUN/" 2> /dev/null
+	cp "$LOGDIR/console_mp.log" "$RUN/" 2> /dev/null
 	rm -rf "$XDG_RUNTIME_DIR"
 }
 trap teardown EXIT
@@ -101,11 +106,24 @@ done
 echo -n "$PROFILE" > "$R/players/profiles/active.txt"
 P=$R/players/profiles/$PROFILE/config_mp.cfg
 [[ -f $P ]] || printf 'seta r_fullscreen "0"\nseta r_mode "800x600"\nseta ragdoll_enable "1"\nseta cl_punkbuster "0"\n' > "$P"
+MOD=()
+if [[ -n ${PROBE_GSC:-} ]]; then
+	M=$R/mods/vcodprobe
+	rm -rf "$M"
+	mkdir -p "$M/maps/mp/gametypes"
+	awk '/^main\(\)/ { m = 1 } /_callbacksetup::SetupCallbacks/ { next } m && /^\{/ { print "{ level.script = getDvar(\"mapname\");"; m = 0; next } { print }' \
+		"$PROBE_GSC" > "$M/maps/mp/gametypes/war.gsc" || exit 1
+	(cd "$M" && python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.write(sys.argv[2]); z.close()' \
+		z_vcodprobe.iwd maps/mp/gametypes/war.gsc) || exit 1
+	rm -r "$M/maps"
+	MOD=(+set fs_game mods/vcodprobe)
+	LOGDIR=$M
+fi
 # the marker brings up "Run In Safe Mode?"
-rm -f "$R/__iw3mp" "$R/main/console_mp.log"
+rm -f "$R/__iw3mp" "$LOGDIR/console_mp.log"
 
 cd "$R" || exit 1
-wine iw3mp.exe +set logfile 2 +set r_fullscreen 0 "$@" > "$RUN/wine.out" 2>&1 &
+wine iw3mp.exe +set logfile 2 +set r_fullscreen 0 "${MOD[@]}" "$@" > "$RUN/wine.out" 2>&1 &
 WPID=$! # start.exe, which waits on the game
 # the game itself: Wine starts it detached, so find it by name in this prefix
 game_pid() {
@@ -119,7 +137,7 @@ for _ in $(seq 300); do GAME=$(game_pid) && [[ -n $GAME ]] && break; sleep 0.1; 
 echo "iw3mp.exe pid ${GAME:-none}, DISPLAY=$DISPLAY"
 if [[ -n ${GDB_PY:-} && -n $GAME ]]; then
 	# the exe is mapped once its console log opens
-	for _ in $(seq 300); do [[ -s $R/main/console_mp.log ]] && break; sleep 0.1; done
+	for _ in $(seq 300); do [[ -s $LOGDIR/console_mp.log ]] && break; sleep 0.1; done
 	gdb -batch -nx -iex 'set debuginfod enabled off' -p "$GAME" -x "$GDB_PY" > "$RUN/gdb.log" 2>&1 &
 	GPID=$!
 fi
