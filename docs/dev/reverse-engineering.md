@@ -41,7 +41,7 @@ CoD1 (1.1d, 1.5b, UO):
 - `gdb_gunner_tree.py`: a gdb script for the 1.1d, 1.5b and UO servers
   that logs a player's anim info records and first traced skeleton each
   frame, or both gunners' at the end-frame traces (its header has the
-  recipe; cod11-turrets.md 13.9, 13.10).
+  recipe; cod11-turrets.md 13.9, 13.10; cod11-movers.md 15.8.1).
 - `gdb_radius_damage.py`: a gdb script for the 1.1d server that logs each
   `G_RadiusDamage` candidate, its link box and `CanDamage`'s result, and
   every `G_Damage` (cod11-movers.md 26.9).

@@ -284,11 +284,18 @@ fn chain_pose(
     ))
 }
 
-/// [`client_bone`] in the model's own frame as 1.5b's and UO's skeleton
-/// build leaves it (`PoseBuffer::stored_worlds`): its origin and its
-/// matrix's axes, each bone of the chain from the build that first posed
-/// it. `None` where the pose kept no engine records.
-fn client_bone_stored(host: &mut GameHost, slot: usize, tag: &str) -> Option<(Vec3, [Vec3; 3])> {
+/// [`client_bone`] in the model's own frame as the engine's skeleton build
+/// leaves it off the records its sampler summed: 1.5b's and UO's
+/// (`PoseBuffer::stored_worlds`) when `stored`, else 1.1d's
+/// (`PoseBuffer::kept_worlds`). Its origin and its matrix's axes, each bone
+/// of the chain from the build that first posed it; `None` where the pose
+/// kept no engine records.
+fn client_bone_built(
+    host: &mut GameHost,
+    slot: usize,
+    tag: &str,
+    stored: bool,
+) -> Option<(Vec3, [Vec3; 3])> {
     let body = host.clients.get(slot).map(|c| &c.dobj)?.clone()?;
     let anims = host.anims.clone()?;
     let fs = host.fs.clone()?;
@@ -299,7 +306,10 @@ fn client_bone_stored(host: &mut GameHost, slot: usize, tag: &str) -> Option<(Ve
         chain.push(p);
     }
     let pose = chain_pose(host, slot, &body, &anims, &*fs, &skel, &chain)?;
-    let b = pose.stored_worlds(&skel)?[bone];
+    let b = match stored {
+        true => pose.stored_worlds(&skel)?,
+        false => pose.kept_worlds(&skel)?,
+    }[bone];
     Some((b.origin, b.axes))
 }
 
@@ -474,7 +484,7 @@ fn tag_frame(
         // The four-argument form only looks the bone up (0x6631b); posing it
         // would fix the frame's skeleton early.
         let stored = pose && stored_arith(host);
-        let found = if stored && let Some((o, axis)) = client_bone_stored(host, slot, tag) {
+        let found = if stored && let Some((o, axis)) = client_bone_built(host, slot, tag, true) {
             // `G_CalcTagParentAxis`: the tag's matrix times the parent's
             // stored axis, each element rounded once.
             let angles = vector(host, cx, parent, "angles");
@@ -483,6 +493,13 @@ fn tag_frame(
                 origin: base.origin,
             };
             Some(Frame { axis, origin: o }.within_stored(&base))
+        } else if pose
+            && cod1(host)
+            && let Some((o, axis)) = client_bone_built(host, slot, tag, false)
+        {
+            // 1.1d's sampler lerps each clip's keys unnormalized into the
+            // sum (cod11-movers.md 15.8.1), which a two-clip blend shows.
+            Some(Frame { axis, origin: o }.within(&base))
         } else if pose {
             client_bone_local(host, slot, tag).map(|(o, r)| Frame::from_quat(o, r).within(&base))
         } else {

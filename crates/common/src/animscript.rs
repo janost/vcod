@@ -184,6 +184,21 @@ impl AnimScript {
         out
     }
 
+    /// Each anim's `blendtime`, off any line naming it: `BG_ParseCommands`
+    /// stores the value in the anim's own record (`+0x40`; 1.1d 0x28a0b,
+    /// 1.5b 0x170a4, UO 0x1af14), which replaces the setter's blend. The
+    /// stock script gives each such anim one value.
+    pub fn blend_times(&self) -> HashMap<String, u32> {
+        self.states
+            .values()
+            .flatten()
+            .chain(self.events.values())
+            .flat_map(|b| &b.clauses)
+            .flat_map(|c| c.legs.iter().chain(&c.torso))
+            .filter_map(|a| Some((a.name.clone(), a.blend_ms?)))
+            .collect()
+    }
+
     /// Every anim name an `EVENTS` block names. These are the ones whose own
     /// length matters: an event clause without a `duration` holds its channel
     /// for the clip's length ([`AnimState::event`]).

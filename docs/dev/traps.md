@@ -485,10 +485,12 @@ otherwise.
   test sets it too. A 1.5 or UO body's bones for a trace or a tag link come
   from the engine's own unnormalized anim records and skeleton build
   (`PoseBuffer::stored_worlds`, combat doc 3.1.2),
-  not the glam pose. The client's world runs `Arith::for_client()` on every
-  protocol: the Windows clients are one MSVC build that stores some of those
-  and keeps the rest (8), so a client replay of a Linux capture corrects in
-  the last bits.
+  not the glam pose. A 1.1 body's come from 1.1d's
+  (`PoseBuffer::kept_worlds`): off the glam pose a tag on two clips at near
+  equal weights read 0.25 degrees off retail's (movers doc 15.8.1). The
+  client's world runs `Arith::for_client()` on every protocol: the Windows
+  clients are one MSVC build that stores some of those and keeps the rest
+  (8), so a client replay of a Linux capture corrects in the last bits.
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in
   retail's BSP leaf order (`leafwalk.rs`). A patch clips only from a leaf on
   the path that lists it: mp_carentan's 69, 109, 283 and 284 are in no list
@@ -765,12 +767,14 @@ otherwise.
   (combat doc 16.3, 16.4).
 - A player's clip plays at the rate its ground speed gives, starts at a phase
   off the clip it replaces or the level time, and blends 120-250 ms (30 into
-  a fire anim) (`vcod_common::animclock`, movers doc 15). Its clock runs on
-  level time and the slot number, so a pose A/B replays cmds on retail's
-  level times. The client runs the same clock on render time and measures
-  the rate on the newest snapshot's time and `trBase`. Both pose through
-  `playerpose::pose_player`: the torso and legs clips blend per bone as two
-  tree nodes, weighted 1 and 0.01 under a torso anim.
+  a fire anim, a script line's `blendtime` where it has one: 100 into the
+  stock jump takeoffs, 50 into two landings) (`vcod_common::animclock`,
+  movers doc 15, 15.8.2). Its clock runs on level time and the slot number,
+  so a pose A/B replays cmds on retail's level times. The client runs the
+  same clock on render time and measures the rate on the newest snapshot's
+  time and `trBase`. Both pose through `playerpose::pose_player`: the torso
+  and legs clips blend per bone as two tree nodes, weighted 1 and 0.01 under
+  a torso anim.
 - A 1.5 or UO server samples a clip at the engine's node time, a float
   stepped by 50 ms frames (`Layer::time`, `PoseInputs::node_time`), not its
   seconds (combat doc 3.1.4). A UO seat's leaves each

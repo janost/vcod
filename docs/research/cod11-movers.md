@@ -1584,6 +1584,7 @@ times. VERIFIED, vcod measurement:
 | each clip slerped over the last at its share of the weight | move-to-idle blends up to 0.73 units off on the hand (`pb_combatrun_forward_loop` keys the clavicles' translations, `pb_stand_alert` does not); a stance change 2.1 degrees |
 | no blend | a change up to 24 units off over its first frames |
 | also rate held at 1, every clip from time 0 | strafe 34 units off, run 14, steady state |
+| the first row, the tags built off 1.1d's records (15.8.1) | within 0.01 units, 0.09 degrees, blends included |
 
 Nothing stays open; the spawn idle's phase is the join time ("Where the
 250 ms came from"). A crouched stop picks `idlecr` at 84 u/s with no move key
@@ -1633,7 +1634,8 @@ logged every frame while the body fires standing, running, strafing, crouched
 and aimed, and reloads backing, strafing and crouched. Ours replays the cmds
 (`legs_ab::a_body_firing_and_reloading_on_the_move_is_posed_like_retail`):
 every tag within 0.04 units and 0.13 degrees of retail's on all 559 frames,
-blends included. Beyond the anim selection (player-model-anim-system.md, "Walk
+blends included (0.01 and 0.09 with the tags built off 1.1d's records,
+15.8.1). Beyond the anim selection (player-model-anim-system.md, "Walk
 against run" and "The weapon event's movetype") that took two things:
 
 - Signed sums. VERIFIED, `cod_lnxded` 0x080b7160 (the xanim loader): a
@@ -1826,14 +1828,14 @@ raised to 500, 15.7), each the clip plus 50 (`BG_ExecuteCommand` 0x298d5,
 so the shared node above has no stock trigger. VERIFIED, vcod measurement,
 `legs_ab::a_body_playing_both_lines_is_posed_like_retail`: ours replays the
 cmds and matches the selection and `legsTimer` on every snapshot and all
-fourteen tags within 0.01 units and 0.13 degrees on all 438 frames, blends
-in and out of every `both` clip included. VERIFIED, live (retail 1.5b and UO
-1.51b, the same recipe, client halves `-legs-client-both-1.5.txt` and
-`-both-uo.txt`): the same writes and timers; ours selects them on every
-snapshot (`..._selects_retails_anims_on_15`, `_on_uo`). Two more 1.1d
-takes the gate did not keep read 0.22 and 0.19 degrees on two blending
-frames where the third throw's legs give way to a run clip that holds one
-snapshot before the last frag is taken.
+fourteen tags within 0.01 units and 0.09 degrees on all 438 frames (0.13
+before 15.8.1), blends in and out of every `both` clip included. VERIFIED,
+live (retail 1.5b and UO 1.51b, the same recipe, client halves
+`-legs-client-both-1.5.txt` and `-both-uo.txt`): the same writes and timers;
+ours selects them on every snapshot (`..._selects_retails_anims_on_15`,
+`_on_uo`). Other takes, where the third throw's legs give way to a run clip
+that holds one snapshot, are 15.8.1; the `jump` event's run clauses, also
+`both` lines, are 15.8.2.
 
 **The weapon the selection reads.** VERIFIED, `game.mp.i386.so` 1.1d:
 `PmoveSingle` calls `BG_AnimUpdatePlayerStateConditions` (0x2a2ec) first
@@ -1939,6 +1941,84 @@ different player in the slot finds the lerp frames zeroed. vcod:
 `entities::drop_departed` drops the departed clients' pair when the drawn
 pair's older snapshot moves on; a jump over several snapshots checks only
 the two it lands between.
+
+#### 15.8.1 A tag on a body blending two clips
+
+VERIFIED (the instructions), `cod_lnxded` 1.1d, the sampler 0x080b8370: for
+each clip with a rotation track it finds the two keys around the frame (the
+byte frame list searched at 0x080b8496..0x080b8502), lerps each of the four
+shorts, `s0 + (s1 - s0) * frac` (0x080b8550..0x080b8573), scales it by the
+clip weight over 32767 (0x080db1ec, 0x080b83bd) and adds it into the bone's
+sum. No clip's rotation is slerped or normalized before the sum.
+
+VERIFIED, live (retail 1.1d, 2026-11-28, the both recipe above taken three
+times plain and four times under `tools/re/gdb_gunner_tree.py`): the third
+throw ends one of two ways. In three takes its legs give way to the
+grenade's run clip (legsAnim 103) for one snapshot and to the empty hands'
+(65) on the next, once the frag is gone, so three legs nodes blend at once
+(`movers/mp_carentan-dm-both-handoff.txt` beside
+`-legs-client-both-handoff.txt`); in two the throw lands a cmd into the run
+and plays its `torso` line over it (`-both-runthrow.txt`). VERIFIED, vcod
+measurement, the link posed off vcod's unit pose (each clip slerped between
+its keys): the handoff takes read 0.24 and 0.25 degrees off retail's on a
+foot on one frame each, where the fading throw and the run clip it hands to
+sit near equal weights (0.58 and 0.42 in the gdb take), and the run throws
+0.22, over the gate's 0.2.
+
+VERIFIED, live under gdb (`movers/mp_carentan-dm-both-handoff-gdb.txt`, the
+handoff take's steps from 37900 to 38150): node 63 (the throw) fades from 1
+over 120 ms, node 103 is raised at the spread phase 0.379 and cleared from
+0.41725 over the whole 200 ms of the next set, and node 65 starts at node
+103's time 0.429125, every weight, goal time, node time and rate the same
+as vcod's clocks to the printed digits. INFERRED: the tree matched and the
+pose did not, so the difference is the sum; two clips near equal weight
+whose keys sit far apart sum to a short vector, which the per-clip lerp
+against slerp moves most.
+
+vcod: `link::tag_frame` builds a 1.1 player's tag off the engine records
+(`PoseBuffer::kept_worlds`, 1.1d's sum and build, combat doc 3.1.3), as the
+1.1 bone trace already did, not the unit pose. VERIFIED, vcod measurement,
+`legs_ab`: the seven takes within 0.01 units and 0.09 degrees on every frame
+(`a_throw_handing_its_legs_to_a_run_is_posed_like_retail` keeps the
+`-both-handoff` and `-both-runthrow` pairs); the both gate 0.13 degrees to
+0.09, the torso gate 0.04 units and 0.13 degrees to 0.01 and 0.09, the legs
+walk's feet, hand and head to within 0.01 units and 0.09 degrees, blends
+included. 1.5b's and UO's tags already took their engines' records
+(`PoseBuffer::stored_worlds`).
+
+#### 15.8.2 The jump's run clauses
+
+VERIFIED (the instructions), `game.mp.i386.so` 1.1d, `BG_ParseCommands`
+(0x28650): a line's `blendtime` (0x289a3, the string at 0x6e82f) stores
+`strtol` of its value in the line's anim record, `+0x40` (0x28a0b, records
+0x5c apart), the blend the setter takes in place of its own (0x2a6ab, above).
+VERIFIED, the same store in 1.5b (0x17096..0x170a4), UO (0x1af06..0x1af14),
+`cod2_lnxded` 1.3 (0x80d8187..0x80d8195, records 0x60 apart) and
+`cod4_lnxded` 1.7 (0x804e626..0x804e65c). VERIFIED, the stock 1.1
+`mp/playeranim.script`: every `blendtime` is on a `jump` or `jumpbk` line
+(100: the four takeoffs and `pb_chicken_dance_crouch`) or a `land` line (50:
+`pb_runjump_land`, `pb_standjump_land`), one value an anim.
+
+VERIFIED, live (retail 1.1d, 2026-11-28, `client-probes/probe_both` beside a
+`--save-legs --capture-tag jump` client, `movers/mp_carentan-dm-jump.txt`
+beside `-legs-client-jump.txt`, recipe in each header): a jump on the run
+with the frag and with the colt writes legsAnim 98 and with empty hands 102,
+each flipping the torso's toggle on 0: the `both` lines of `weaponclass
+pistol AND grenade, movetype run` (`pb_runjump_takeoff_pistol`) and
+`weapons none, movetype run` (`pb_runjump_takeoff`). A second take (not
+kept) wrote the same. VERIFIED, live under gdb
+(`movers/mp_carentan-dm-jump-gdb.txt`): the frag's takeoff raises node 98
+and clears node 103, the run it leaves, with goal time 0.1 each.
+
+VERIFIED, vcod measurement,
+`legs_ab::a_body_jumping_on_the_run_is_posed_like_retail`: ours selected
+retail's anims and timers on every snapshot already, but blended each
+takeoff over 250 ms (a still clip out of a movement clip) and each landing
+by the setter's own rule, up to 19 units and 102 degrees off retail's tags;
+with the record's blend, all fourteen tags within 0.01 units and 0.09
+degrees on all 426 frames. vcod: `AnimScript::blend_times`,
+`PlayerAnims::load` (`AnimMotion::blend_ms`), which every engine's clock
+reads. The jump is not captured on 1.5b or UO.
 
 ### 15.9 A bone asked for before the anim update
 
