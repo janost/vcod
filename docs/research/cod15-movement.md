@@ -940,6 +940,11 @@ and keeps the rest, at 53-bit precision. vcod predicts with it
   `CM_BoxTrace` (1.1 0x424530, 1.5 0x426430) match instruction for
   instruction with addresses masked; UO's (brush clip 0x426a80) is another
   MSVC's register allocation with the same stores. VERIFIED.
+- The clip sampler and the anim tree walk: 1.1's, 1.5's and UO's match
+  instruction for instruction with addresses masked, but for a stack slot,
+  a node offset and UO's compares; they store the frame and the scale and
+  keep the rest. VERIFIED (cod11-movers.md 15.8.3, `Arith::Msvc` in
+  `skeleton::sample_records`).
 - `PM_SlideMove`'s gravity: stored before the average, as 1.5b's (1.1
   cgame 0x3000cc1c, 1.5 0x3000d9dd, UO 0x3000e9b1). 1.1d keeps it.
   VERIFIED.
