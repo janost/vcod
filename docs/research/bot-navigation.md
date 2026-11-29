@@ -3281,7 +3281,8 @@ knobs above):
 - mp_brecourt seed 22, 6: bot 2's plans toward (1106, -1118, -1), its
   destination node 674 at (1098.9, -1055.9, -35.9), end in
   `Plan::Failed` with no edge blocked; it rests and plans again from
-  nodes 965, 579, 3297 and 1983 round (-3700, 1550). Not traced further.
+  nodes 965, 579, 3297 and 1983 round (-3700, 1550). Traced and fixed
+  in 3.13.4.
 - On the fix, seeds 49 to 192 add mp_rocket seeds 124 (110) and 114
   (35), which master's own matches do not stall (its control's seed 114
   does, 49), and mp_carentan seed 87's
@@ -3504,6 +3505,37 @@ slope at (1690, -2252, 1940) passed: split, the bot ran down the slope off
 its way and never took the panzerschreck
 (`bots::a_bas_bot_taps_mp_rhinevalleys_corridor_launcher`). VERIFIED (the
 gate, both versions).
+
+### 3.13.4 mp_brecourt's plans past the expansion cap, 2026-11-29
+
+3.13's seed 22 on master b668b4159, with a temporary print at each
+`Plan::Failed` of the search's start, destination, nodes reached and
+expansions, a walk of the graph from the start, the same search without
+noise and with the bot's, and a Dijkstra. VERIFIED (the print):
+
+- 25 plans fail in the match. 21 run from round (-3700, 1550) to nodes
+  674 and 675 at (1098.9, -1055.9, -35.9) and (1055.9, -1008.4, -35.9),
+  and each spends the cap (`MAX_EXPANSIONS`, 40 000; the graph has 15 256
+  nodes) on 1 041 to 1 111 nodes reached. Both destinations are reached
+  from there: the Dijkstra's path is 5 103 to 6 187 long with no risky
+  edge, and the search without noise finds it in 2 393 to 3 384
+  expansions. The other four are a bot at (2065, -912) with three to five
+  edges avoided, which reaches 2 or 3 nodes.
+- `ROUTE_NOISE` costs an edge 0.75 to 1.25 of its length while the
+  heuristic stays the straight line, so a node can be reached cheaper
+  after its expansion and is opened again. INFERRED: the reopenings,
+  compounding through the 1 100 nodes nearest the start, spent the cap.
+- Over 3.13.6's master row (576 matches) the print counts 999 failed
+  plans, 341 of them on the cap, 330 of those with a way the search
+  without noise finds. VERIFIED (the runs).
+
+The fix (`Search::closed`): an expanded node is never opened again, so a
+search expands each node once at most; the cap can no longer be reached
+and is gone. A 120 by 120 grid 32 apart, corner to corner under 32 noise
+seeds: without it one search spends 16 624 expansions on 14 400 nodes
+(`nav::search::tests::a_noisy_search_expands_each_node_once_at_most`).
+VERIFIED (the test, with and without). Seed 22 stalls 0 with it, 6
+without. VERIFIED (the runs).
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
