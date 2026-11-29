@@ -80,10 +80,6 @@ pub(super) const LADDER_TICKS: usize = 300;
 /// saturates. Shared with the bots, which climb the same way.
 pub const LADDER_PITCH: f32 = 45.0;
 
-/// A* gives up past this many expansions, or the graph's node count when
-/// that is more, and reports no path.
-pub(super) const MAX_EXPANSIONS: usize = 40_000;
-
 /// How far a bot steps aside to clear a teammate off its line of fire.
 pub const SIDESTEP_MIN: f32 = 24.0;
 

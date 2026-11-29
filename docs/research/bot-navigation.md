@@ -3267,7 +3267,7 @@ knobs above):
   INFERRED: the box is wedged between two faces too steep to stand on,
   where every move clips to nothing. Whether retail's pmove wedges a body
   there is not checked. Not fixed. The fix's control moves the match off
-  it (0).
+  it (0). Checked against retail and fixed in 3.13.3.
 - mp_chateau seed 39, 28 on every build: bot 5, bound for its post at
   (643.5, 1024.1, 168.1), climbs a stair on a plan through node 4681
   (1056.0, 967.7, 172.1), 5712 (1027.7, 991.5, 274.1) and 6373 (996.8,
@@ -3277,11 +3277,12 @@ knobs above):
   avoids 5712 to 6373 and plans again through 5712, 5961 (1024.5, 964.0,
   289.1) and 4885 (984.9, 956.9, 294.1), that edge a jump too. On its
   tick 961 its velocity reads (-152.16, -113.78), the negation of a
-  teammate's climbing the stair 63 under it. Not traced further.
+  teammate's climbing the stair 63 under it. Traced in 3.13.5.
 - mp_brecourt seed 22, 6: bot 2's plans toward (1106, -1118, -1), its
   destination node 674 at (1098.9, -1055.9, -35.9), end in
   `Plan::Failed` with no edge blocked; it rests and plans again from
-  nodes 965, 579, 3297 and 1983 round (-3700, 1550). Not traced further.
+  nodes 965, 579, 3297 and 1983 round (-3700, 1550). Traced and fixed
+  in 3.13.4.
 - On the fix, seeds 49 to 192 add mp_rocket seeds 124 (110) and 114
   (35), which master's own matches do not stall (its control's seed 114
   does, 49), and mp_carentan seed 87's
@@ -3453,6 +3454,178 @@ spot.
 VERIFIED (the gate's game, run alone). Left open: bot 5's hold (a friend
 in the line, no sidestep, a cover spot) and the hunt's cut-off against a
 route longer than its budget.
+
+### 3.13.3 mp_rocket's crease, 2026-11-29
+
+3.13's seed 13 hold at (9499.24, 1955.04, 280.29), ticks 5252 to 5639 of
+4.2.6's control. On master b668b4159 neither seed 13 nor its control
+stalls, and no stalled window of 3.13.6's 1 728 matches starts within 100
+of the spot. VERIFIED (the runs).
+
+Retail, `client-probes/probe_rocketwedge` on `cod_lnxded` 1.1d with a
+`--probe-fall` client, 2026-11-29, and the same probe and client against
+vcod-server. VERIFIED (the `PROBE f` lines and the client's `FALL`
+lines):
+
+- Respawned at rest in the crease and left alone, retail holds at
+  (9499.24, 1955.04, 280.29) for 2 s, `groundEntityNum` 1023, velocity 0;
+  ours the same. Respawned 17 above, both come to rest in the air at
+  (9499.24, 1955.15, 280.31). On the node 13.5 north, (9499.3, 1968.6,
+  284.1), retail stands at (9499.27, 1965.12, 281.66), ours at (9499.25,
+  1965.00, 281.64).
+- Forward held from rest in the crease (`--probe-fall-walk`): retail
+  holds 2 s at yaws 0, 45, 90, 140, 180, 225, 270 and 315, and at 135 in
+  two runs of three; in the third it lands after 0.8 s and runs out, and
+  at 130 after 1.85 s. Ours holds at 0, 90, 135, 180, 225, 270 and 315
+  and runs out at 45. The client's cmds come 16 to 82 ms apart (the
+  `FALL` lines' `commandTime`), so each run splits its own way.
+- The crease is retail's: a body at rest there stays, and only some cmd
+  splits let it go. `Bot::wedged`'s kill (section 3, "mp_hurtgen's
+  crease") is off on a one-life level, so an `re` carrier held there had
+  no way out.
+
+Ours, a body held there by 20 idle 50 ms ticks from rest, then 40 ticks
+forward at each of 72 yaws 5 apart. VERIFIED (a temporary test, and
+`nav::walk::tests::a_body_held_in_mp_rockets_crease_runs_free_on_split_cmds`):
+
+- In 50 ms cmds, a bot's, no yaw frees it; forward with jump frees one,
+  with crouch, prone or a strafe none.
+- A 60 Hz client's 16/17 ms splits free none, a 10/20/20 split 10 of 72,
+  `nav::tick_times`' climber split (three to six cmds a tick) 25 of 72,
+  each within 4 ticks.
+
+The fix (`Bot::held`): a bot at rest (under 1 unit/s) off the ground and
+off the rungs, unlinked, for 4 ticks sends its tick as a climber's split
+cmds. Placed in the crease, at yaw 90 a bot holds 90 ticks without it;
+with it, it runs out by tick 26 at yaws 0, 90, 180 and 270 (`tests/bots.rs`
+`a_bot_held_in_mp_rockets_crease_runs_out`). VERIFIED (the gate, with and
+without the split). A first version counted 4 ticks within a unit of one
+spot instead (`wedge_ticks`), which a slow slide on mp_rhinevalley's
+slope at (1690, -2252, 1940) passed: split, the bot ran down the slope off
+its way and never took the panzerschreck
+(`bots::a_bas_bot_taps_mp_rhinevalleys_corridor_launcher`). VERIFIED (the
+gate, both versions).
+
+### 3.13.4 mp_brecourt's plans past the expansion cap, 2026-11-29
+
+3.13's seed 22 on master b668b4159, with a temporary print at each
+`Plan::Failed` of the search's start, destination, nodes reached and
+expansions, a walk of the graph from the start, the same search without
+noise and with the bot's, and a Dijkstra. VERIFIED (the print):
+
+- 25 plans fail in the match. 21 run from round (-3700, 1550) to nodes
+  674 and 675 at (1098.9, -1055.9, -35.9) and (1055.9, -1008.4, -35.9),
+  and each spends the cap (`MAX_EXPANSIONS`, 40 000; the graph has 15 256
+  nodes) on 1 041 to 1 111 nodes reached. Both destinations are reached
+  from there: the Dijkstra's path is 5 103 to 6 187 long with no risky
+  edge, and the search without noise finds it in 2 393 to 3 384
+  expansions. The other four are a bot at (2065, -912) with three to five
+  edges avoided, which reaches 2 or 3 nodes.
+- `ROUTE_NOISE` costs an edge 0.75 to 1.25 of its length while the
+  heuristic stays the straight line, so a node can be reached cheaper
+  after its expansion and is opened again. INFERRED: the reopenings,
+  compounding through the 1 100 nodes nearest the start, spent the cap.
+- Over 3.13.6's master row (576 matches) the print counts 999 failed
+  plans, 341 of them on the cap, 330 of those with a way the search
+  without noise finds. VERIFIED (the runs).
+
+The fix (`Search::closed`): an expanded node is never opened again, so a
+search expands each node once at most; the cap can no longer be reached
+and is gone. A 120 by 120 grid 32 apart, corner to corner under 32 noise
+seeds: without it one search spends 16 624 expansions on 14 400 nodes
+(`nav::search::tests::a_noisy_search_expands_each_node_once_at_most`).
+VERIFIED (the test, with and without). Seed 22 stalls 0 with it, 6
+without. VERIFIED (the runs).
+
+### 3.13.5 mp_chateau's stair, 2026-11-29
+
+3.13's seed 39, 28 stalled on master b668b4159, with temporary per-tick
+prints of each bot's view, waypoint, cmd and give way, and of each
+`StuckInClient` push (game.mp 0x40934, `game::stuck`), and the reproof
+walk replayed tick by tick through a temporary test. VERIFIED (the
+prints):
+
+- The reproof walk (`NavGraph::reprove_jumps`, as a bot) from node 5712
+  at (1027.7, 991.5, 274.1) toward the edge's aim (991.1, 965.4) climbs to
+  297, strikes the wall at x 1018.125 and slides along it toward -y. The
+  slide slows as the aim comes square across the wall (y velocity -53 to
+  -13 over its ticks 4 to 8), the body is pinned two ticks and jumps on
+  tick 9 at (1018.13, 966.74), and lands on the top at 324. Run from bot
+  5's own state on its tick 953, (1029.64, 989.83, 267.12) moving (-34,
+  30), the walk slides to y 963.55 and jumps on its tick 11. Aimed at
+  node 6373 itself it falls off at y 957.
+- Bot 5 slides the same way, at 48 to 84 units/s. On server time 49000,
+  at (1018.13, 965.09, 297.13), two ticks short of the walk's jump,
+  `StuckInClient` sets its velocity to (-152.16, -113.78) with 300 ms of
+  knockback: bot 3, a teammate on the flight below at (1041.00, 984.12,
+  234.13), stands 63 under it and 29.75 across, inside both 70-tall boxes
+  and the 30 of the two radii, where their capsules clear. Bot 5 leaves
+  the stair's open side at y 955.3.
+- The stalled windows come after the fall: bot 5 lands at 143 under the
+  stair, climbs back, stops at (1038.13, 991.5, 234.1) under node 5712,
+  leaves the flight's north side, and presses for 100 ticks at y 1009.13
+  against the stair's flank toward node 4681 at (1056.0, 967.7, 172.1), 29
+  over its feet, until a rest and a plan through (1056, 1089, 143) take it
+  away on its tick 1216. No give way fires near it.
+- Not fixed: the jump cue reads as the walk's, and the push is retail's
+  rule. Left open: a plan from under the stair whose first node lies over
+  the flank. INFERRED: 3.13.1's sweep, a step over the feet, passes over
+  the flank's 29.
+
+### 3.13.6 3.13.3 and 3.13.4 measured, 2026-11-29
+
+`bot_match GAMETYPE=re BOTS=10 TICKS=6000 STALLS=1`, bot-objectives.md
+9.1.1's six maps, seeds 1 to 96, 576 matches a row, release: master
+b668b4159, 3.13.4's closed search, and the closed search with 3.13.3's
+split, each with a control (its start holds drawn off
+`0x2545_f491_4f6c_dd1d`, bot-objectives.md 4.2.7). Wins by side; the
+attackers are allies but on mp_dawnville. The last row is one standard
+error of a row's total, from the spread of the per-match counts. VERIFIED
+(the runs):
+
+| Build | stalled | captures | pickups | carrier deaths | att W | def W | kills |
+|---|---|---|---|---|---|---|---|
+| master | 220 | 1233 | 4156 | 1868 | 1492 | 1170 | 20534 |
+| master, holds redrawn | 313 | 1301 | 4176 | 1806 | 1568 | 1078 | 20310 |
+| closed search | 187 | 1258 | 4231 | 1892 | 1511 | 1130 | 20416 |
+| closed search, holds redrawn | 192 | 1274 | 4197 | 1818 | 1585 | 1089 | 20391 |
+| closed search and split | 212 | 1266 | 4247 | 1902 | 1528 | 1127 | 20446 |
+| closed search and split, holds redrawn | 191 | 1266 | 4207 | 1824 | 1580 | 1100 | 20408 |
+| one standard error | 70 to 122 | 40 to 43 | 63 to 66 | 47 to 49 | 34 to 37 | 38 to 39 | |
+
+Stalled bot-ticks by map, the same rows in order:
+
+| Build | brecourt | carentan | chateau | dawnville | pavlov | rocket |
+|---|---|---|---|---|---|---|
+| master | 13 | 23 | 116 | 12 | 44 | 12 |
+| master, holds redrawn | 16 | 0 | 48 | 0 | 164 | 85 |
+| closed search | 0 | 0 | 40 | 0 | 89 | 58 |
+| closed search, holds redrawn | 0 | 0 | 45 | 33 | 85 | 29 |
+| closed search and split | 0 | 0 | 40 | 0 | 114 | 58 |
+| closed search and split, holds redrawn | 0 | 0 | 45 | 33 | 84 | 29 |
+
+- VERIFIED (the runs): the closed search takes the stall totals from 220
+  and 313 to 187 and 192, and mp_brecourt's and mp_carentan's to 0 on all
+  four of its rows. Captures, pickups and wins move under one standard
+  error. It moves every match.
+- VERIFIED (the runs): the split moves 81 of the closed search's 576
+  matches, 20 of them on mp_dawnville and most of the rest on mp_pavlov.
+  In mp_pavlov seed 19 and mp_dawnville seed 5 bots come to rest in the
+  air on 23 ticks, 22 round (-8745, 10160, -123) and one at (341, -16135,
+  5) (a temporary print of each held tick). The new stall in its row,
+  mp_pavlov seed 19's 46 at (-7812, 10107, -43), lies elsewhere. INFERRED:
+  the moved matches part after such a tick. Its totals stay inside the
+  rows without it.
+- VERIFIED (`bot_objectives::a_fallen_uo_ctf_carrier_leaves_the_flag_lying`'s
+  game, two bots on mp_cassino UO `ctf`, seeds 1 to 120, 4000 ticks from
+  the first pickup or until a flag lies): a carrier falls and leaves the
+  flag lying in 41 games on master f678b03fd and 39 with the closed
+  search; a flag is captured in 6 and 35, and the games count 112 and 248
+  kills. The seeds that drop a flag reshuffle; the gate's seeds are now
+  five that drop one on both.
+- Both are kept: the closed search for its stalls and the cap's failures
+  (3.13.4), the split for the crease no key leaves in 50 ms cmds, whose
+  gate it passes (3.13.3).
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

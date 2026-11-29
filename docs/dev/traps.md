@@ -202,6 +202,15 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   walk jumps, so every jump edge was proved that way.
 - A plan round avoided edges takes no risky edge (`nav::Search`). A risky
   drop is taken only by a plan that avoids nothing.
+- A* never opens an expanded node again (`Search::closed`). Route noise
+  costs an edge less than the straight line the heuristic reads; reopened,
+  plans across mp_brecourt spent 40 000 expansions on 1 100 nodes and
+  failed with a way there (bot-navigation.md 3.13.4).
+- A bot at rest in the air for 4 ticks sends its tick as a climber's split
+  cmds (`Bot::held`): mp_rocket's crease holds a body under every key in
+  50 ms cmds, retail's too. Rest is read off the speed, not the origin: a
+  slow slide on mp_rhinevalley's slope, split, ran down it off its way
+  (bot-navigation.md 3.13.3).
 - A following bot runs at the graph's 190 units/s. On the ground its keys are
   cut by the weapon's `moveSpeedScale` (`nav::paced_key`), never on a jump's
   tick, in the air or on the rungs. A probe that runs the bot's own move

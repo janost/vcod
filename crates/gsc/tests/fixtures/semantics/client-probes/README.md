@@ -2441,6 +2441,24 @@ cargo run -p vcod -- --net-probe 127.0.0.1:30411 --probe-team allies --probe-fal
     --probe-fall-walk 200 --probe-secs 22
 ```
 
+## probe_rocketwedge
+
+Whether a body at rest in mp_rocket's crease at (9499.24, 1955.04, 280.29)
+runs free. probe_wedge's shape on mp_rocket: under `probe_teleport 1` it
+respawns each allied player at the crease, 17 above it and on the node at
+(9499.3, 1968.6, 284.1), 3 s apart, and logs `PROBE f <time> <trial>
+<origin>` every frame for 2 s. The 2026-11-29 runs (standing still and at
+eight yaws, against retail and vcod-server) are read in
+`docs/research/bot-navigation.md` 3.13.3.
+
+```
+COD_LNXDED_HOME=<absolute, no '+'> PORT=30411 PROBE_SECS=40 PROBE_UNTIL='PROBE done' \
+    tools/run_probe.sh client-probes/probe_rocketwedge mp_rocket +set probe_teleport 1
+# second shell, about 9 s later:
+cargo run -p vcod -- --net-probe 127.0.0.1:30411 --probe-team allies --probe-fall \
+    [--probe-fall-walk 135] --probe-secs 30
+```
+
 ## probe_restart
 
 When the first snapshot after a `map_restart` reaches a client that was in

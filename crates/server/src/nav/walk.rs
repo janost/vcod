@@ -979,7 +979,8 @@ pub(super) fn paced_key_for(
 /// for good where retail's client, whose frames vary, gets over on the
 /// next try (docs/research/bot-navigation.md, "Ladders"). Shared by the
 /// bots (`Server::step_bots`) and the graph's walks, so a bot climbs the
-/// way the graph proved it.
+/// way the graph proved it. A bot held in the air sends the climber's
+/// cmds too (`Bot::held`, bot-navigation.md 3.13.3); the walks never do.
 pub fn tick_times(start: i32, climbing: bool) -> impl Iterator<Item = i32> {
     let n = if climbing {
         LADDER_SUBSTEPS[(start / FRAME_MS).rem_euclid(LADDER_SUBSTEPS.len() as i32) as usize]
@@ -1867,5 +1868,52 @@ mod tests {
             "{}",
             plain.origin
         );
+    }
+
+    /// mp_rocket's crease at (9499.24, 1955.04, 280.29), where a carrier
+    /// held 387 ticks: a body at rest there stays in the air, as on retail
+    /// (bot-navigation.md 3.13.3). Held, no forward key frees it in 50 ms
+    /// cmds; a climber's split cmds (`tick_times`), which a held bot sends,
+    /// free it at a third of the headings.
+    #[test]
+    fn a_body_held_in_mp_rockets_crease_runs_free_on_split_cmds() {
+        let Some(world) = map_world("mp_rocket") else {
+            return;
+        };
+        let w = &world.collision;
+        let at = Vec3::new(9499.24, 1955.04, 280.29);
+        assert!(held_off_ground(
+            w,
+            PlayerState::spawn(at, 0.0),
+            Sim::default()
+        ));
+        let (mut ps, mut sim) = (PlayerState::spawn(at, 0.0), Sim::default());
+        for _ in 0..20 {
+            sim.tick(w, &mut ps, &NULL_USERCMD);
+        }
+        let mw = MoveWorld::bare(w);
+        let frees = |split: bool, yaw: f32| {
+            let (mut ps, mut sim) = (ps, sim.clone());
+            (0..40).any(|_| {
+                let angles = [0, (yaw * ANGLE2SHORT) as i32 - sim.delta[1], 0];
+                for server_time in tick_times(sim.time, split).collect::<Vec<_>>() {
+                    let cmd = UserCmd {
+                        server_time,
+                        forward: 127,
+                        angles,
+                        ..NULL_USERCMD
+                    };
+                    chop(sim.time, &cmd, |step, dt| {
+                        player_step(&mut ps, &mut sim.delta, &mut sim.ring, step, dt, &mw, &[]);
+                        ps.jump_latched
+                    });
+                    sim.time = server_time;
+                }
+                ps.origin.distance(at) > 1.0
+            })
+        };
+        let yaws = (0..72).map(|i| i as f32 * 5.0);
+        assert_eq!(yaws.clone().filter(|&y| frees(false, y)).count(), 0);
+        assert!(yaws.filter(|&y| frees(true, y)).count() >= 20);
     }
 }

@@ -29,7 +29,7 @@ fn route_noise(seed: u64, a: Vec3, b: Vec3) -> f32 {
 pub enum Plan {
     /// The node list from `from` to `to` inclusive.
     Found(Vec<u32>),
-    /// No way, or past [`MAX_EXPANSIONS`].
+    /// No way.
     Failed,
     /// The budget ran out first; call again.
     Pending,
@@ -56,8 +56,13 @@ pub struct Search {
     risks: bool,
     cost: Vec<f32>,
     came: Vec<u32>,
+    /// Expanded nodes, never opened again, so a search expands each node
+    /// once at most. Under [`ROUTE_NOISE`] an edge costs down to 0.75 of
+    /// the straight line the heuristic reads; reopened, mp_brecourt's plans
+    /// across the map spent 40 000 expansions on 1 100 nodes and failed
+    /// (bot-navigation.md 3.13.4).
+    closed: Vec<bool>,
     open: BinaryHeap<Open>,
-    expanded: usize,
 }
 
 impl Search {
@@ -76,8 +81,8 @@ impl Search {
             risks: false,
             cost: vec![f32::INFINITY; n],
             came: vec![u32::MAX; n],
+            closed: vec![false; n],
             open: BinaryHeap::new(),
-            expanded: 0,
         };
         if (from as usize) < n && (to as usize) < n {
             s.cost[from as usize] = 0.0;
@@ -164,10 +169,7 @@ impl Search {
             }
             self.open.pop();
             *budget -= 1;
-            self.expanded += 1;
-            if self.expanded > MAX_EXPANSIONS.max(g.nodes.len()) {
-                return Plan::Failed;
-            }
+            self.closed[node as usize] = true;
             let here = g.nodes[node as usize];
             for &Edge {
                 to: next,
@@ -176,7 +178,8 @@ impl Search {
                 ..
             } in &g.edges[node as usize]
             {
-                if self.avoid.contains(&(node, next))
+                if self.closed[next as usize]
+                    || self.avoid.contains(&(node, next))
                     || (next != self.to
                         && (self.blocked.binary_search(&next).is_ok()
                             || self.shun.binary_search(&next).is_ok()))
@@ -284,7 +287,7 @@ impl PartialOrd for Open {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nav::graph::tests::two_ways;
+    use crate::nav::graph::tests::{grid_and_island, two_ways};
 
     /// Whether the plan from 0 to 1 goes north.
     fn north(g: &NavGraph, s: Search) -> bool {
@@ -331,5 +334,24 @@ mod tests {
         let plan = |cost| Search::new(&g, 0, 1, Vec::new()).crowded(crowd.clone(), cost);
         assert!(north(&g, plan(CROWD_COST)));
         assert!(!north(&g, plan(FLANK_COST)));
+    }
+
+    /// Under route noise an edge costs less than the straight line the
+    /// heuristic reads, so a node can be reached cheaper after its
+    /// expansion. Reopened, mp_brecourt's plans across the map spent 40 000
+    /// expansions on 1 100 nodes (bot-navigation.md 3.13.4); closed, a
+    /// search expands each node once at most and still finds its way.
+    #[test]
+    fn a_noisy_search_expands_each_node_once_at_most() {
+        let side = 120;
+        let g = grid_and_island(side);
+        let (from, to) = (0, side * side - 1);
+        for seed in (1..=32u64).map(|s| s.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1) {
+            let mut budget = u32::MAX;
+            let mut s = Search::new(&g, from, to, Vec::new()).noisy(seed);
+            assert!(matches!(s.run(&g, &mut budget), Plan::Found(_)));
+            let spent = (u32::MAX - budget) as usize;
+            assert!(spent <= g.nodes.len(), "seed {seed:#x}: {spent} expansions");
+        }
     }
 }

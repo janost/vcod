@@ -500,8 +500,9 @@ pub(crate) trait BotWorld {
     fn begin(&mut self, _slot: usize) {}
     /// The bots' cmds are one packet: stamped once before them.
     fn bot_packet(&mut self);
-    /// The bot's cmd for the tick, `climbing` on the rungs.
-    fn send_cmd(&mut self, slot: usize, cmd: Self::Cmd, climbing: bool);
+    /// The bot's cmd for the tick, `split` into a climber's cmds on the
+    /// rungs or held in the air (`Bot::held`).
+    fn send_cmd(&mut self, slot: usize, cmd: Self::Cmd, split: bool);
     /// The entering cmd of a bot [`Self::read_commands`] returned
     /// [`Joining::Entering`] for.
     fn enter(&mut self, _slot: usize) {}
@@ -1376,13 +1377,14 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
         drop(p);
         drop(probing);
         let _p = crate::tick_profile::phase("bots/think");
-        let Some((cmd, kill, yell, cycle)) = w.driver_mut().bots.get_mut(&slot).map(|bot| {
+        let Some((cmd, kill, yell, cycle, held)) = w.driver_mut().bots.get_mut(&slot).map(|bot| {
             let cmd = bot.think(&view);
             (
                 cmd,
                 bot.take_kill(),
                 bot.take_yell(),
                 bot.take_seat_change(),
+                bot.held(),
             )
         }) else {
             continue;
@@ -1393,7 +1395,7 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
         replies.extend(cycle.map(|c| (slot, c.to_string())));
         yells.extend(yell.map(|y| (slot, y)));
         if let Some(cmd) = w.cmd(slot, cmd, &view) {
-            moves.push((slot, cmd, view.on_ladder && !view.on_ground));
+            moves.push((slot, cmd, (view.on_ladder && !view.on_ground) || held));
         }
     }
 
@@ -1432,8 +1434,8 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
     // (movers doc 15), so the moves pose them under one build.
     let _p = crate::tick_profile::phase("bots/moves");
     w.bot_packet();
-    for (slot, cmd, on_ladder) in moves {
-        w.send_cmd(slot, cmd, on_ladder);
+    for (slot, cmd, split) in moves {
+        w.send_cmd(slot, cmd, split);
     }
     for slot in entering {
         w.enter(slot);

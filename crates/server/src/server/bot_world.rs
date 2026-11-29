@@ -1738,10 +1738,10 @@ impl crate::bots::driver::BotWorld for Server {
         self.game.packet_seq += 1;
     }
 
-    fn send_cmd(&mut self, slot: usize, cmd: UserCmd, on_ladder: bool) {
+    fn send_cmd(&mut self, slot: usize, cmd: UserCmd, split: bool) {
         // Stamped here, not in the brain: the cmd rides the server's own
-        // clock, one 50 ms step per tick, five on a ladder.
-        let cmds = crate::nav::tick_times(self.core.sv_time_ms.wrapping_sub(FRAME_MS), on_ladder)
+        // clock, one 50 ms step per tick, three to six split.
+        let cmds = crate::nav::tick_times(self.core.sv_time_ms.wrapping_sub(FRAME_MS), split)
             .map(|server_time| UserCmd { server_time, ..cmd })
             .collect();
         // Enters the world on the Primed pass, queues on Active.

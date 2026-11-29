@@ -270,7 +270,13 @@ fn uo_bots_take_and_capture_a_flag_on_cassino() {
 #[test]
 fn a_fallen_uo_ctf_carrier_leaves_the_flag_lying() {
     use vcod_server::game::script::UoObjectives;
-    for seed in [14, 16, 18, 20, 22] {
+    // A seed draw: a bot change reshuffles which seeds see a carrier fall
+    // within 4000 ticks of the first pickup. Over seeds 1-120, 41 did on
+    // master f678b03fd and 39 with the closed search (bot-navigation.md
+    // 3.13.4), and with it none of the old seeds 14 to 22 did; these five
+    // did on both.
+    // The first of them to drop a flag passes.
+    for seed in [8, 9, 19, 23, 48] {
         let Some((mut sv, mut now)) = uo_server("mp_cassino", "ctf", true, &[], seed) else {
             return;
         };
