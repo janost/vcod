@@ -1102,6 +1102,24 @@ but where marked:
 - The static model rows took two fixes, after which all 27 read retail's
   fraction (section 4): with the frame transform and the triangle kernel
   in floats 16 parted by one or two ulps.
+- A static model's contact writes the collision surface's contents and
+  surface flags (its +0x24 and +0x28) into the trace, both solid bytes 0
+  (`XModelTraceLine` 0x81c618d..0x81c61a0), then `CM_PointTraceStaticModels`
+  hit type 1 and hit id 0x3fe (0x8118770, 0x8118777); neither touches
+  `walkable` (+0x2a), which keeps the world trace's. VERIFIED (the
+  instructions). All 27 rows read contents 1 and their flags word the
+  world trace's walkable byte. VERIFIED (the capture). `trace4_with` took
+  the fraction, normal and flags and left the world trace's contents, so 13
+  of the 27 parted (0x08000001, 0x080020c0 or 0 where retail has 1); it
+  copies the surface's now. The readers that moved are none: every caller
+  of `cod4_trace::trace4` and `locational4` (`bulletTrace`,
+  `bulletTracePassed`, `sightTracePassed`, `physicsTrace`,
+  `playerPhysicsTrace`, the helicopter turret's sight test) reads the
+  fraction, `startsolid`, the normal, the surface flags or the entity, not
+  the contents. The shot and penetration traces (`bullet.rs`) hand the
+  `ClipTrace` to `trace_static_models`, which writes the surface's
+  contents itself, so glass's bit was already the struck surface's there.
+  VERIFIED (the code, ours).
 - The two script model rows end on entity 79, a destructible sedan
   (`vehicle_80s_sedan1_red_destructible_mp` at (1183.9, -642.6, 68.7),
   angles (359.113, 224.538, -2.55673)), and entity 363, bomb site B's intact
@@ -1112,7 +1130,9 @@ but where marked:
 - `cod4_trace::tests::bullet_trace_returns_retails_position_and_normal`
   replays the 400 through the builtin on a level of the probe's `war`
   that ran a frame: every row's fraction, position, normal and surface
-  type retail's to the bit. VERIFIED (the run, ours). With stock `war`'s
+  type retail's to the bit, and the `trace_t` under it (`locational4`)
+  retail's contents and allsolid, startsolid and walkable bytes. VERIFIED
+  (the run, ours). With stock `war`'s
   script the bomb objective row parts: vcod's trace meets the floor
   beneath it.
 
@@ -1161,8 +1181,8 @@ but where marked:
   entity itself, the entities it owns (`r.ownerNum - 1`,
   0x817dd48..0x817dd56) and those sharing its owner, the owner excepted
   (0x817dd33..0x817dd42, 0x817e15c), are passed. VERIFIED (the
-  instructions). vcod passes the entity alone; a script model with an
-  owner is not seen in the stock scripts. INFERRED.
+  instructions). No 1.7 path gives a script model an owner, so a script
+  model is passed as the pass entity alone (3.4.1.2).
 - `bulletTrace` and `bulletTracePassed` (mask 0x2806831) meet a script
   model. `sightTracePassed` (0x2801803, 0x80c01de), `physicsTrace`
   (0x820011, 0x80be7e0) and `playerPhysicsTrace` (0x820011, 0x80c1e98)
@@ -1179,6 +1199,53 @@ but where marked:
   also read retail's with the frame and the normal in floats, so the
   capture does not tell them apart. VERIFIED (the runs, ours). The sight
   and physics traces skip script models by the mask alone.
+
+#### 3.4.1.2 The pass record and owners
+
+- The pass record 0x817d0ac(`rec`, `pass`) stores `pass` (+0), its
+  `r.ownerNum` less one or -1 (+4; -1 too for `ENTITYNUM_NONE` or an
+  `ownerNum` of 0) and four flags: +8 1, +9 0, +0xa 1, +0xb 1
+  (0x817d0b9..0x817d0f8). `G_LocationalTrace` (0x80b4034), its passed form
+  (0x80b3fc6) and `G_TraceCapsule` (0x80b409e) are its callers. VERIFIED
+  (the instructions).
+- `SV_PointTraceToEntity` (0x817dcca), past the contents test, with a
+  record whose `pass` is not 0x3ff: +8 set, the entity numbered `pass` is
+  out (0x817e090); +9 set, the one numbered `rec+4`, the pass entity's
+  owner (0x817e0a2), so with +9 0 the owner is met; then, for an entity
+  whose `r.ownerNum` (gentity+0x154, 0 for none) is set, +0xa, one sharing
+  the pass entity's owner (0x817dd33..0x817dd42, 0x817e15c), and +0xb, one
+  owned by the pass entity (0x817dd48..0x817dd56), are out. VERIFIED (the
+  instructions).
+- The writers of gentity+0x154 in `cod4_lnxded`, each an
+  `EntHandle::setEnt` (0x808af6e) on its address: 0x8094325 in
+  `G_FireGrenade`'s chain (0x8094268, from 0x80944fc), 0x8096e26 in
+  `G_FireRocket` (0x8096d04), 0x80a6554 in `ClientThink_real` (0x80a5c1a,
+  on an entity it gives contents 0x10000 and `svFlags` 0x21), 0x80b8c26
+  (0x80b8bf6, a turret's to its user), 0x80ce3fa (0x80ce216, the player's
+  in `LinkPlayerToVehicle`), and the clear at 0x80cd91e (0x80cd840).
+  `G_FreeEntity`'s `memset` zeroes it. VERIFIED (the instructions). No
+  16-bit store names the offset (VERIFIED, the disassembly's every
+  `0x154(%reg)` store); the seven 32-bit ones (0x80671aa, 0x80c8cce,
+  0x80c8d1c, 0x812b522, 0x8137b28, 0x819b68a, 0x81fe044) store through
+  other structures' pointers. INFERRED (their bases). 1.7 has no `owner` script field: the string is
+  only part of longer ones (`throwBackGrenadeOwner`,
+  `turretownerchange`). VERIFIED (the strings). So no script model has an
+  owner, the +0xa and +0xb tests never put one out, and a script's
+  `ent.owner` is a script variable the trace never reads. INFERRED (the
+  writers' list).
+- `tests/fixtures/gsc/bullet_trace_pass/maps/mp/gametypes/war.gsc`
+  (2026-11-29): `cod4_lnxded` on mp_crash (`war`, no client) traced
+  straight down through a spawned `com_bomb_objective` script model `a`,
+  with `b` 200 units off: passing nothing, `b`, `b` after `a.owner = b`,
+  `b` after `a linkTo(b)`, and `a` through `b` after `b.owner = a` all met
+  the model at fraction 0.758677; passing `a`, before and after the link,
+  went through (fraction 1). VERIFIED (the run).
+- vcod skips a script model when it is the pass entity
+  (`cod4_trace::locational4`), the same rows.
+  `cod4_trace::tests::bullet_trace_passes_a_script_model_as_retail` runs
+  the probe and reads retail's seven lines. VERIFIED (the run, ours). The
+  owner tests vcod's bodies run (`clip::Cod4Clip`, `Body4::owner`) are
+  outside this take.
 
 ### 3.5 The client's leaf list
 

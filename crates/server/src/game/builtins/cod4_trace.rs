@@ -126,11 +126,15 @@ fn trace4_with(
             .is_some()
             && ct.fraction < t.fraction
         {
+            // `XModelTraceLine`'s contact: the surface's flags and contents,
+            // both solid bytes cleared, `walkable` left (0x81c618d..0x81c61a0).
             t.fraction = ct.fraction;
             t.normal = ct.normal;
             t.surface_flags = ct.surface_flags;
+            t.contents = ct.contents;
             t.entity_num = WORLD;
-            t.startsolid = ct.startsolid;
+            t.startsolid = false;
+            t.allsolid = false;
         }
     }
     if t.fraction >= 1.0 && !t.startsolid {
@@ -387,22 +391,16 @@ mod tests {
     /// The bullet take's probe, `maps/mp/gametypes/war.gsc` under it.
     static PROBE: vcod_common::manifest::ManifestPath =
         vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace");
+    /// The pass probe (cod4-collision.md 3.4.1.2).
+    static PASS_PROBE: vcod_common::manifest::ManifestPath =
+        vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace_pass");
 
-    /// Retail's 400 `bulletTrace` calls on mp_crash (cod4-collision.md
-    /// 3.4.1): each array's fraction, position and normal to the bit and its
-    /// surface type, two of them on a script model's collision (3.4.1.1).
-    /// glam's `lerp` parted from retail's position on 218,
-    /// `normalize_or_zero` from its miss normal on 77 of the 107 misses.
-    #[test]
-    fn bullet_trace_returns_retails_position_and_normal() {
-        const TAKE: &str =
-            include_str!("../../../../cod4/tests/fixtures/clip/bullet-trace-mp_crash-1.7.txt");
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        // The probe as `war` on mp_crash with no client, as retail ran it, so
-        // no `_gameobjects` pass deletes the S&D objectives; a frame past the
-        // load as the probe waits one, so the brush entities clip.
+    /// mp_crash with `probe`'s `war.gsc` as the gametype's script and no
+    /// client, as retail ran it, so no `_gameobjects` pass deletes the S&D
+    /// objectives; a frame past the load as the probes wait one, so the
+    /// brush entities clip. `None` without `COD4_DIR`.
+    fn probe_level(probe: &std::path::Path) -> Option<crate::game::cod4::level::Cod4Level> {
+        let install = vcod_cod4::testing::cod4_install()?;
         let mut sv = crate::cod4::Cod4Server::new(
             crate::cod4::Cod4Config {
                 map: "mp_crash".into(),
@@ -413,11 +411,56 @@ mod tests {
             7,
         );
         sv.set_cvar("sv_pure", "0");
-        sv.set_script_overrides(std::path::PathBuf::from(&*PROBE));
+        sv.set_script_overrides(probe.to_path_buf());
         sv.load(Some(&install)).unwrap();
         let mut level = sv.game.level.take().unwrap();
         let t = level.level_time();
         level.run_frame(t + 50);
+        Some(level)
+    }
+
+    /// The pass probe's rows as retail 1.7 logged them (cod4-collision.md
+    /// 3.4.1.2): a script model is passed as the pass entity alone, never
+    /// by its script `owner` or the entity it is linked to.
+    #[test]
+    fn bullet_trace_passes_a_script_model_as_retail() {
+        const RETAIL: &str = "PROBE pass none 1 0.758677
+PROBE pass self 0 1
+PROBE pass other 1 0.758677
+PROBE pass owner_var 1 0.758677
+PROBE pass linked_parent 1 0.758677
+PROBE pass linked_self 0 1
+PROBE pass owned_var 1 0.758677
+PROBE pass done";
+        let Some(mut level) = probe_level(std::path::Path::new(&*PASS_PROBE)) else {
+            return;
+        };
+        for _ in 0..10 {
+            let t = level.level_time();
+            level.run_frame(t + 50);
+        }
+        let ours: Vec<&str> = level
+            .rt
+            .host
+            .game_log
+            .iter()
+            .filter_map(|(_, l)| l.strip_prefix("PROBE pass").map(|_| l.trim_end()))
+            .collect();
+        assert_eq!(ours.join("\n"), RETAIL);
+    }
+
+    /// Retail's 400 `bulletTrace` calls on mp_crash (cod4-collision.md
+    /// 3.4.1): each array's fraction, position and normal to the bit and its
+    /// surface type, two of them on a script model's collision (3.4.1.1).
+    /// glam's `lerp` parted from retail's position on 218,
+    /// `normalize_or_zero` from its miss normal on 77 of the 107 misses.
+    #[test]
+    fn bullet_trace_returns_retails_position_and_normal() {
+        const TAKE: &str =
+            include_str!("../../../../cod4/tests/fixtures/clip/bullet-trace-mp_crash-1.7.txt");
+        let Some(mut level) = probe_level(std::path::Path::new(&*PROBE)) else {
+            return;
+        };
         let mut rows = 0;
         let mut bad = Vec::new();
         level.rt.with_host(|host, cx| {
@@ -450,13 +493,42 @@ mod tests {
                     panic!("fraction, position, normal and surface type");
                 };
                 let bits = |v: [f32; 3]| v.map(f32::to_bits);
-                let ours = (f.to_bits(), bits(p), bits(n), cx.resolve(s));
+                let s = cx.resolve(s).to_string();
+                // The `trace_t` under the array: its contents and its
+                // allsolid, startsolid and walkable bytes.
+                let tr = locational4(
+                    host,
+                    cx,
+                    v(0).into(),
+                    v(3).into(),
+                    NONE,
+                    MASK_BULLET & !CONTENTS_BODY,
+                )
+                .unwrap();
+                let flags = u32::from(tr.allsolid)
+                    | u32::from(tr.startsolid) << 8
+                    | u32::from(tr.walkable) << 16;
+                let ours = (
+                    f.to_bits(),
+                    bits(p),
+                    bits(n),
+                    s.as_str(),
+                    tr.contents,
+                    flags,
+                );
                 let surface = if f32::from_bits(h[6]) < 1.0 {
                     vcod_cod4::sound::SURFACES[(h[12] >> 20 & 0x1f) as usize]
                 } else {
                     "none"
                 };
-                let retail = (h[6], [h[13], h[14], h[15]], [h[16], h[17], h[18]], surface);
+                let retail = (
+                    h[6],
+                    [h[13], h[14], h[15]],
+                    [h[16], h[17], h[18]],
+                    surface,
+                    h[11],
+                    h[10],
+                );
                 rows += 1;
                 if ours != retail {
                     bad.push(format!("{line}\n  ours {ours:08x?}"));
