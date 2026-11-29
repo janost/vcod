@@ -583,7 +583,9 @@ On by default; `RETREAT=` in `bot_match`.
 - Health items in reach are those within 1200 across and 200 up or down
   (`nearest_pack`); of two or more, the one nearest by the graph's way
   (section 5.3). One the plan reaches no nearer is passed over
-  (bot-objectives.md 14.8).
+  (bot-objectives.md 14.8). The item walked to stays picked out to 2400
+  across (`HEAL_PATH`): picked and dropped at the one reach, an item at
+  its edge swapped with another goal each tick (bot-navigation.md 3.13.7).
 
 ### 5.1 Measured (2026-10-20)
 

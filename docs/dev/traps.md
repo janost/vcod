@@ -175,6 +175,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   first spread. Tested against the first, a post dealt at a looser one
   was dropped the next tick, the pick took the other side of a door, and
   the guard's goal swapped sides every tick (bot-objectives.md 4.2.7).
+- A health item walked to stays picked out to `HEAL_PATH` across
+  (`nearest_pack`'s `held`), past the 1200 a fresh pick takes. Dropped at
+  the same reach, an item on mp_cassino 1200 off, whose way left away from
+  it, went out of reach and back each tick, and the bot paced between it
+  and a noise the other way (bot-navigation.md 3.13.7).
 - A point goal that moves on parks the plan and plans again
   (`RETARGET`). The new plan keeps the progress of the edge the old one
   was under way on; reset on every replan, a chase never gave up an edge
