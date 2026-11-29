@@ -1307,7 +1307,9 @@ impl Cod4Level {
         let Some(victim) = c.client else {
             return;
         };
-        let hit = start + (end - start) * c.fraction;
+        // `Bullet_Fire` (0x808a700, called at 0x809dd74) takes
+        // `Bullet_Trace`'s point (0x8089fc2..0x8089ff2).
+        let hit = vcod_common::x87::lerp_stored(start, end, c.fraction);
         let damage = super::combat::bullet_damage(&d, hit.distance(start));
         let mod_ = if d.rifle_bullet {
             "MOD_RIFLE_BULLET"

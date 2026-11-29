@@ -2326,7 +2326,8 @@ mod tests {
     /// through its walls and two boxes (a player's and a solid's), with
     /// and without Deep Impact. Pinned bit for bit off the build that
     /// first walked them, retaken under 1.7's brush kernel float model
-    /// (cod4-effects.md 12.1, cod4-collision.md 2).
+    /// (cod4-effects.md 12.1, cod4-collision.md 2) and again under the
+    /// server's static model trace, kept on the stack (cod4-collision.md 4).
     #[test]
     fn the_penetration_walk_holds_on_mp_crash() {
         use crate::play::cod4_predict::{Solid, SolidKind};
@@ -2417,7 +2418,7 @@ mod tests {
         }
         assert_eq!(
             (contacts, hash),
-            (301, 0x3608_2852_1786_fd79),
+            (301, 0x841a_1e3f_90e9_fc7f),
             "{contacts} {hash:#x}"
         );
         println!("{entry_legs} penetration legs the dynamic entities see");

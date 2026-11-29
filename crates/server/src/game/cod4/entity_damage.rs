@@ -311,7 +311,7 @@ impl Cod4Level {
                 (fraction, number) = (m.fraction, Some(b.id.0));
             }
         }
-        (start.lerp(end, fraction), number)
+        (vcod_common::x87::lerp_stored(start, end, fraction), number)
     }
 
     /// The script entity numbered `num` when it is open to damage.

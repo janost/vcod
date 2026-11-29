@@ -42,8 +42,9 @@ them on vcod.
   it the engine logs a stack trace and runs on. `PROBE_UNTIL`, `PORT` (28975)
   and `SECS` work as for CoD2. `GDB_PY=<absolute path>` runs the server under
   gdb with that script; `tools/re/cod4_trace_gdb.py` logs each
-  `physicsTrace` and `playerPhysicsTrace` with its `trace_t` and the kernel
-  arm that wrote its fraction last (cod4-collision.md 3.4).
+  `physicsTrace`, `playerPhysicsTrace` and `bulletTrace` with its `trace_t`,
+  the kernel arm that wrote its fraction last and what the builtin returns
+  (cod4-collision.md 3.4, 3.4.1).
 - Run the retail CoD2 and CoD4 Linux servers only inside `unshare -rn`.
   A new namespace's loopback is down: run `ip link set lo up` inside it
   before a probe client joins `127.0.0.1`.

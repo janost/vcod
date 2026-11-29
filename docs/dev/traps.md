@@ -1046,6 +1046,12 @@ otherwise.
 
 - Inline: `cod4-gsc.md` 9 and 9.4 (the use key, the linked player's frame,
   `linkTo` on a tag).
+- Every point 1.7's server rebuilds off a trace (the script traces, a
+  round's leg, the melee, a missile's step and floor snap, the gunner's
+  z, `StopFollowing`) is `start + (end - start) fraction` kept and rounded
+  once: `x87::lerp_stored`. glam's `lerp` rounds `start (1 - f) + end f`
+  in floats and parted from retail on 218 of the bullet take's 400 points
+  (`cod4-collision.md` 3.4.1).
 - 1.7's position test, the server's and the client's, passes a brush the
   box only touches (`cod4-collision.md` 3.3). A test that looks for free
   room with `ClipMap::trace(p, p, ..)` takes a box flush with a wall as

@@ -307,7 +307,8 @@ impl Cod4Level {
         if !found {
             return None;
         }
-        hit.pos = start.lerp(end, fraction);
+        // `start + (end - start) fraction`, rounded once (0x8089fc2..0x8089ff2).
+        hit.pos = vcod_common::x87::lerp_stored(start, end, fraction);
         hit.fraction = fraction;
         hit.depth_surface = if hit.surface_flags & SURF_NOPENETRATE != 0 {
             0
