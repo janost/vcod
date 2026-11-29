@@ -2796,7 +2796,8 @@ That gate over odd seeds, vehicles on and off (2026-10-21). VERIFIED
   traced further.
 - `uo_tdm_games_that_stalled_or_never_sprinted` replays seeds 43, 17, 13, 19,
   25 and 33 with vehicles and 1 and 31 without. Seed 1 left it on
-  2026-11-28 (bot-navigation.md 3.13).
+  2026-11-28 (bot-navigation.md 3.13) and came back on 2026-11-29
+  (bot-navigation.md 3.13.9).
 - Superseded: with `bot-combat.md` 8's sight cone and target choice alone,
   seeds 1 and 19 pinned bot 0 on the roofs below from its spawn (4938, -1317, 256)
   for 12 s; with the grenade rules (`bot-combat.md` 6.5) and the noise
@@ -3043,6 +3044,10 @@ the stock script lines, read out of `pakuo01.pk3`.
 - 1.1 and 1.5 have no script vehicles, so no wrecks: their bots read an
   empty `wrecks`. INFERRED (the vehicle pool is filled only by a
   `script_vehicle` spawn with the vehicle files loaded, `game/spawn.rs`).
+- Since 2026-11-29 a noise inside a hull's reach is not remembered and a
+  remembered spot inside one is let go (`Bot::remember`): remembered, the
+  first blast's noise held a bot short of the hull for its whole memory,
+  a 12 s stall (bot-navigation.md 3.13.12).
 
 ### 10.10.1 A wrecked tank's duplicate read as a wreck, 2026-11-26
 

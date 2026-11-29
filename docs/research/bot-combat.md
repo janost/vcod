@@ -97,6 +97,7 @@ Everything it counts comes off the script's `logPrint` lines (the
 | `re_*` carries | `A;`, `K;`, `W;`, bodies | Added to the actions, by the carrier's team (`bot-objectives.md` 9.2). A carry runs from a `re_pickup` to its capture, the carrier's death or the round's end. `re_late_pickup`: a pickup between a round's `W;` and its restart, which starts no carry. `re_carrier_down`: a carrier killed, with `re_down_0-5s`, `5-15s`, `15-30s`, `30s+` by the time carried and `re_died_near_goal` or `re_died_near_pickup` for a death within 600 units of a goal (`Server::re_goals`) or else of where he took it. `re_carry_at_end`: carries the round's `W;` ended, `re_end_near_goal` those within 600 units of a goal. |
 | stalled, held | bodies | Bot-ticks whose last 12 s lie within 150 units of the first, as `ship_stalls` counts them (playing, bipod up; a bipod down clears the window). `held` is those whose bot held still on purpose on any tick of the 12 s (`BotBody::holds`): engaged, on a held cover spot, retreating or at the retreat's cover, in a vehicle seat or holding the hull for crew, or on its objective (a plant or defuse under way, the script holding the body, or standing at a guard ring, a site, the HQ radio; `BotBody::on_objective`). `stalled` is the rest. A hunt's vantage is no hold: arriving drops the recall and the bot walks on. |
 | gated | bodies | CoD1: bot-ticks whose last 12 s lie within 150 units of the first by the bot gates' rule (`tests/bots.rs`' `uo_tdm_game`): a tick engaged or holding the hull for crew is left out of the window instead of counting as a hold; a bipod down or a body not playing clears it. A stall out of a fight that a few engaged ticks would make `held` (bot-navigation.md 3.13.1). |
+| blocked | bodies | CoD1: bot-ticks with the target in sight and a teammate in the line of fire (`BotView::friend_in_line`): the trigger stays up on them (bot-navigation.md 3.13.8). |
 | ended | `exitLevel` | Matches that reached their end inside `TICKS`. |
 | life | bodies | Mean life: bot-ticks playing over the lives they made up (a life still running at the end is left out). |
 | wounds, dead in 5 s | bodies | A life's first tick under 50 health while `BotBody::engaged`, and the share of those whose bot died within 5 s. |
@@ -582,7 +583,9 @@ On by default; `RETREAT=` in `bot_match`.
 - Health items in reach are those within 1200 across and 200 up or down
   (`nearest_pack`); of two or more, the one nearest by the graph's way
   (section 5.3). One the plan reaches no nearer is passed over
-  (bot-objectives.md 14.8).
+  (bot-objectives.md 14.8). The item walked to stays picked out to 2400
+  across (`HEAL_PATH`): picked and dropped at the one reach, an item at
+  its edge swapped with another goal each tick (bot-navigation.md 3.13.7).
 
 ### 5.1 Measured (2026-10-20)
 

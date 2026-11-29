@@ -538,6 +538,8 @@ pub struct Bot {
     rider: vehicle::Rider,
     /// The last cmd held the trigger.
     fired: bool,
+    /// The last think's target stood behind a teammate in its line of fire.
+    line_blocked: bool,
     /// The target last dropped or replaced: its slot, its aim error then,
     /// and the ticks since ([`Bot::track`]).
     prior: Option<(usize, f32, u32)>,
@@ -665,6 +667,7 @@ impl Bot {
             next_command_seq: 1,
             rider: Default::default(),
             fired: false,
+            line_blocked: false,
             prior: None,
             team: team.to_string(),
             rng: seed | 1,
@@ -846,6 +849,7 @@ impl Bot {
         }
         self.count_futile(view, &cmd);
         self.fired = cmd.buttons & msg::BUTTON_ATTACK != 0;
+        self.line_blocked = view.enemy.is_some() && view.friend_in_line;
         let living = view.playing && !view.dead;
         self.start_hold = if living && view.enemy.is_none() {
             self.start_hold.saturating_sub(1)
@@ -1054,6 +1058,12 @@ impl Bot {
     /// Steered along its waypoint last think ([`BotBody::walking`]).
     pub fn walking(&self) -> bool {
         self.walking
+    }
+
+    /// A teammate stood in its line to the target last think
+    /// ([`BotBody::line_blocked`]).
+    pub fn line_blocked(&self) -> bool {
+        self.line_blocked
     }
 
     /// Stood at its objective last think ([`BotBody::on_objective`]).
@@ -1447,6 +1457,26 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold);
         bot.force_goal(Some([500.0, 0.0, 64.0]));
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 64.0]));
+    }
+
+    /// A hull's blast heard from outside its reach is not remembered, and
+    /// a spot remembered before the hull burned is let go: the bot roams
+    /// instead of holding short of the hull for the noise's memory.
+    #[test]
+    fn a_noise_at_a_burning_hull_is_not_remembered() {
+        let (mut bot, mut v) = engaged(3);
+        v.enemy = None;
+        v.noise = Some([1000.0, 0.0, 244.0]);
+        bot.think(&v);
+        v.noise = None;
+        assert_eq!(bot.goal(&v), Goal::To([1000.0, 0.0, 244.0]));
+        v.wrecks = vec![[1000.0, 0.0, 64.0]];
+        bot.think(&v);
+        assert_eq!(bot.goal(&v), Goal::Roam);
+        v.noise = Some([1000.0, 0.0, 244.0]);
+        bot.think(&v);
+        v.noise = None;
+        assert_eq!(bot.goal(&v), Goal::Roam);
     }
 
     /// Base assault with the bot's one base at home and the other side's

@@ -699,6 +699,9 @@ pub struct BotBody {
     pub walking: bool,
     /// Holding a cover spot ([`cover`]).
     pub holds_cover: bool,
+    /// Its target in sight last think, a teammate in the line of fire
+    /// ([`BotView::friend_in_line`]).
+    pub line_blocked: bool,
     /// Planting, defusing, or standing at its objective's spot (a guard
     /// ring, a site, the HQ radio) last think.
     pub on_objective: bool,

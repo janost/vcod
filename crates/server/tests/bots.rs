@@ -988,24 +988,26 @@ fn a_uo_bot_in_mp_cassinos_roof_dent_jumps_out() {
 
 /// The games of [`uo_bots_fight_and_sprint_in_tdm`] that failed it before
 /// the fixes they name (bot-navigation.md "Jumps", bot-objectives.md 10.3,
-/// 10.4 and 10.7), with vehicles off for one, one thread each.
+/// 10.4 and 10.7, bot-navigation.md 3.13.9), with vehicles off for two,
+/// one thread each.
 #[test]
-#[ignore = "runs seven 90 s mp_cassino UO games, ~8 s on 8 threads; run with --ignored"]
+#[ignore = "runs eight 90 s mp_cassino UO games, ~8 s on 8 threads; run with --ignored"]
 fn uo_tdm_games_that_stalled_or_never_sprinted() {
     if vcod_common::testing::uo_fs().is_none() {
         return;
     }
     // Seed, vehicles: 17 a jump's penalty, then a jump waited on that
-    // lands only from a run and a roof dent off the graph, 13 and 19
+    // lands only from a run and a roof dent off the graph, then a hull's
+    // blast remembered as a goal (bot-navigation.md 3.13.12), 13 and 19
     // pre-aim off the sprint (19's game also lobbed a stick grenade whose
     // bounce back killed its thrower), 43 two exits on one frame (a driver and a gunner leave one tank a frame
     // apart; seed 15's game lost that pair to the grenade rules' draws and
     // stalls a bot on a ledge instead), 25 a tank's headway, 33 sprint
-    // legs; with vehicles off, 31 a stall. Seed 45's rider headway is
-    // fixed, but its game now dithers a tank elsewhere. Seed 1 (vehicles
-    // off, a plan from across a wall) left: it no longer reached that
-    // plan, and the 1.5/UO fire anim draw's move turned its game into an
-    // open stall (bot-navigation.md 3.13).
+    // legs; with vehicles off, 31 a stall, and 1 the standoff of
+    // bot-navigation.md 3.13.2, a bot circling behind teammates on the
+    // sights for 12 s, gone once a cover spot held at a death is let go
+    // (3.13.9). Seed 45's rider headway is fixed, but its game now dithers
+    // a tank elsewhere.
     let games = [
         (43, true),
         (17, true),
@@ -1014,6 +1016,7 @@ fn uo_tdm_games_that_stalled_or_never_sprinted() {
         (25, true),
         (33, true),
         (31, false),
+        (1, false),
     ];
     std::thread::scope(|s| {
         let runs: Vec<_> = games

@@ -262,6 +262,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         Kind::Flag,
         "print stalled bot samples to stderr",
     ),
+    (
+        "REDRAW",
+        "0",
+        Kind::Flag,
+        "CoD1: a control, the bots' streams drawn off another seed",
+    ),
     ("CTF_TRACE", "0", Kind::Flag, "ctf: print each carry's end"),
     (
         "GUNS",
@@ -1669,6 +1675,8 @@ struct Match {
     /// 12 s stall ticks by the bot gates' rule: a tick engaged or holding
     /// a hull for crew is left out of the window, not counted as a hold.
     gated: u32,
+    /// Bot-ticks with a target in sight behind a teammate in the line.
+    blocked: u32,
     /// Edges the followers gave up on, and those by a body
     /// (`Server::bot_edge_stalls`).
     edges: [u32; 2],
@@ -1791,7 +1799,7 @@ fn main() {
             a
         });
         println!(
-            "{} seed {}: ticks {} ended {} levels {} wins {:?} at {:?} score axis {} allies {} stalled {} held {} gated {} edges {} by a body {} {} actions {:?} to objective {}",
+            "{} seed {}: ticks {} ended {} levels {} wins {:?} at {:?} score axis {} allies {} stalled {} held {} gated {} blocked {} edges {} by a body {} {} actions {:?} to objective {}",
             m.map,
             m.seed,
             m.ticks,
@@ -1804,6 +1812,7 @@ fn main() {
             m.stalled,
             m.held,
             m.gated,
+            m.blocked,
             m.edges[0],
             m.edges[1],
             all.line(),
@@ -1847,7 +1856,7 @@ fn summarize(what: &str, results: &[&Match]) {
     let mut arm_wins: BTreeMap<String, u32> = BTreeMap::new();
     let mut arm_actions: BTreeMap<String, u32> = BTreeMap::new();
     let (mut stalled, mut held, mut ended, mut scores) = (0, 0, 0, [0i64; 2]);
-    let mut gated = 0;
+    let (mut gated, mut blocked) = (0, 0);
     let mut edges = [0u32; 2];
     let mut to_obj: Vec<usize> = Vec::new();
     let mut obj: BTreeMap<String, ObjSpread> = BTreeMap::new();
@@ -1881,6 +1890,7 @@ fn summarize(what: &str, results: &[&Match]) {
         stalled += m.stalled;
         held += m.held;
         gated += m.gated;
+        blocked += m.blocked;
         edges[0] += m.edges[0];
         edges[1] += m.edges[1];
         to_obj.extend(&m.to_objective);
@@ -1911,7 +1921,7 @@ fn summarize(what: &str, results: &[&Match]) {
     }
     println!("  ended {ended}  wins {wins:?}");
     println!(
-        "  score axis {} allies {}  actions {actions:?}  stalled {stalled} held {held} gated {gated}  edges {} by a body {}  to objective {}",
+        "  score axis {} allies {}  actions {actions:?}  stalled {stalled} held {held} gated {gated} blocked {blocked}  edges {} by a body {}  to objective {}",
         scores[0],
         scores[1],
         edges[0],
@@ -1957,6 +1967,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     }
     // `test_seed_rng` sets the low bit: 2 and 3 would replay one match.
     sv.test_seed_rng(seed * 2 + 1);
+    // `REDRAW=1`: the control row of bot-navigation.md 3.13.1.
+    if crate::knob("REDRAW").as_deref() == Ok("1") {
+        sv.test_seed_bots((seed * 2 + 1) ^ 0x2545_f491_4f6c_dd1d);
+    }
     for (k, v) in &o.set {
         sv.set_cvar(k, v);
     }
@@ -2541,6 +2555,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 gate.remove(&slot);
                 continue;
             };
+            m.blocked += u32::from(b.line_blocked);
             if !(b.engaged || b.crew_wait) {
                 let g = gate.entry(slot).or_default();
                 g.push_back(b.origin);

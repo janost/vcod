@@ -270,6 +270,9 @@ impl Default for Cover {
 impl Cover {
     /// A new life: no peek to repeat.
     pub(super) fn end_life(&mut self) {
+        // Kept over a death, the spot was walked to in a straight line
+        // from the next spawn (bot-navigation.md 3.13.9).
+        self.hold = None;
         self.last_peek = None;
         self.showing = false;
     }
@@ -623,6 +626,24 @@ mod tests {
         let cmd = bot.think(&v);
         assert_eq!(leans(&cmd), 0);
         assert!(!bot.holds_cover());
+    }
+
+    /// A spot held at a death is let go: the next life neither walks back
+    /// to it nor has it checked again for the next threat.
+    #[test]
+    fn a_spot_held_at_a_death_is_let_go() {
+        let (mut bot, mut v) = at_cover(Peek::Stand);
+        bot.think(&v);
+        assert!(bot.holds_cover());
+        v.dead = true;
+        bot.think(&v);
+        v.dead = false;
+        v.enemy = None;
+        v.cover = None;
+        v.origin = [2000.0, 0.0, 64.0];
+        bot.think(&v);
+        assert!(!bot.holds_cover());
+        assert_eq!(bot.held_spot(), None);
     }
 
     /// A wary bot's peeks alternate between the spot's two ways out, and

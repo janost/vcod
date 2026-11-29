@@ -122,8 +122,11 @@ const HEAL_PATH: f32 = 2.0 * HEAL_REACH;
 
 /// The nearest of `packs` within [`HEAL_REACH`] across and [`HEAL_HEIGHT`]
 /// up or down of a body under [`HEAL_PCT`]; `held`, the item walked to
-/// last tick, while it still lies there within [`HEAL_REACH`] across at
-/// any height. With the graph `g` and two or more in reach, nearest by
+/// last tick, while it still lies there within [`HEAL_PATH`] across at
+/// any height: kept to [`HEAL_REACH`] alone, an item 1200 off on
+/// mp_cassino at (1129, -936, 137), whose way left away from it, dropped
+/// out and back in each tick, and the bot paced between it and a noise
+/// the other way (bot-navigation.md 3.13.7). With the graph `g` and two or more in reach, nearest by
 /// the graph's way ([`HEAL_PATH`]), those it does not reach after the
 /// rest by straight line (bot-combat.md 5.3). Picked afresh each tick, a bot between two items on
 /// mp_ship's hold at (4450, 700, -64), one on the floor and one on the
@@ -144,7 +147,7 @@ pub(crate) fn nearest_pack(
     }
     let o = view.origin;
     let across = |p: &[f32; 3]| (p[0] - o[0]).hypot(p[1] - o[1]);
-    if let Some(h) = held.filter(|h| packs.contains(h) && across(h) < HEAL_REACH) {
+    if let Some(h) = held.filter(|h| packs.contains(h) && across(h) < HEAL_PATH) {
         return Some(h);
     }
     let near: Vec<(f32, [f32; 3])> = packs
@@ -788,6 +791,10 @@ mod tests {
             Some(near),
             "picked up"
         );
+        // Walked away from on its way, past the reach a pick takes.
+        let edge = [HEAL_REACH + 10.0, 0.0, 64.0];
+        assert_eq!(nearest_pack(&v, &[edge], None, None), None);
+        assert_eq!(nearest_pack(&v, &[edge], Some(edge), None), Some(edge));
     }
 
     #[test]

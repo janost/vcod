@@ -410,7 +410,11 @@ impl Bot {
 
     /// Keeps [`Bot::recall`] current: a visible enemy is remembered where it
     /// is headed; out of sight the memory runs down and is dropped on
-    /// arrival; a noise replaces anything but a seen enemy's spot.
+    /// arrival or inside a burning hull's reach; a noise replaces anything
+    /// but a seen enemy's spot, and one inside a hull's reach is not kept.
+    /// Kept, a hull's first blast was a point goal the hull's reach holds
+    /// the bot short of ([`Bot::goal`]) for the noise's whole memory, 9 s
+    /// on mp_cassino at (4377, -1450, 144) (bot-navigation.md 3.13.12).
     pub(super) fn remember(&mut self, view: &BotView) {
         if let Some(e) = view.enemy {
             let lead = |i: usize| e.origin[i] + e.velocity[i] * MEMORY_LEAD_S;
@@ -427,15 +431,18 @@ impl Bot {
         let hunted = self.hunt_arrived(view);
         self.hunts += u32::from(hunted);
         if hunted
-            || self
-                .recall
-                .is_some_and(|r| r.ticks == 0 || arrived(view.origin, r.at))
+            || self.recall.is_some_and(|r| {
+                r.ticks == 0
+                    || arrived(view.origin, r.at)
+                    || wreck_near(&view.wrecks, r.at).is_some()
+            })
         {
             self.recall = None;
         }
         if let Some(at) = view.noise
             && !self.recall.is_some_and(|r| r.seen)
             && !self.passes_over(at)
+            && wreck_near(&view.wrecks, at).is_none()
         {
             self.recall = Some(Recall {
                 at,

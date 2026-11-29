@@ -3627,6 +3627,230 @@ Stalled bot-ticks by map, the same rows in order:
   (3.13.4), the split for the crease no key leaves in 50 ms cmds, whose
   gate it passes (3.13.3).
 
+### 3.13.7 mp_cassino's health item at the reach's edge, 2026-11-29
+
+The runs of 3.13.11 on master bb3d454d0: two of its four `gated`
+matches, seeds 144 (39) and 275 (188), hold a bot round (-75, -1082, 1)
+and (134, -1120, 0), the two spots 3.13.1 left untraced; the control's
+seeds 23 (397) and 41 (11) lie by them at (29, -1199, 1) and (127,
+-1097, 8). VERIFIED (the runs). Traced on seeds 144 and 275 with a
+temporary per-tick print of each bot's goal, waypoint, noise and cmd.
+VERIFIED (the print):
+
+- Seed 144, bot 5, frames 5338 to 5600: its goal swaps every two to four
+  ticks between `To` (1129.5, -936.5, 136.6) and `To` (1310.8, -1064.7,
+  67.5), the waypoint with it between nodes west of the body ((-143,
+  -1009, 1), (-136, -1055, 1)) and east of it ((0, -1158, 1), (47, -1198,
+  1)), and the body paces between them inside 100 units. The first is a
+  health item: from (-58, -1095) it lies 1198 across, inside
+  `nearest_pack`'s 1200 (`HEAL_REACH`), and the tick's step west toward
+  its way takes the body to (-62, -1091), 1202 across, where it drops out
+  and `heal_goal` gives way to the recall below it, a gunshot heard at
+  (1310, -1064). The way back east brings the item inside 1200 again.
+- Seed 275, bot 5, frames 1589 to 2113: the same at (134, -1120), the
+  item at (1325.3, -975.6, 136.7), 1199 across.
+- `nearest_pack` keeps the item walked to last tick (`held`) only within
+  the same 1200 across, so the edge has no margin. INFERRED (the code).
+
+The fix (`nearest_pack`): the item walked to stays picked while it lies
+within `HEAL_PATH` (2400, the way's own search reach) across; a fresh
+pick still takes 1200
+(`bots::retreat::tests::a_hurt_bot_keeps_to_the_health_item_it_walks_to`).
+Seeds 144 and 275 read `gated` 0 with it. VERIFIED (the runs). Over the
+384 matches `gated` goes from 233 to 6 and `stalled` from 227 to 0, its
+control's from 577 to 169 and 550 to 142, the control's seeds 23 and 41
+to 0 (3.13.11). VERIFIED (the runs).
+
+### 3.13.8 A line a teammate blocks, 2026-11-29
+
+3.13.2's bot 5 held a cover spot with a teammate 44 ahead in its line and
+no sidestep. On master bb3d454d0 seed 0's game is another: bot 3, an
+automatic, holds the cover spot (1123, -920, 136) from server time 9.9
+to 12.5 s with bot 5 standing in its line at (1162, -913, 136) and no
+sidestep; bot 5 sees no enemy and holds its own spot, covering the lost
+one, the whole time. VERIFIED (the print of 3.13.7).
+
+`bot_match` counts the bot-ticks a teammate stands in the line of a bot
+with its target in sight (`blocked`, `BotBody::line_blocked`, bot-combat.md
+1). Over 3.13.11's 384 matches master reads 172640 of them, one standard
+error of the total about 3200. VERIFIED (the runs).
+
+Traced on seeds 0 and 144 with a temporary print, at each blocked tick
+with no sidestep, of every graph node 24 to 128 off the body and within
+18 up or down: whether the line from its eye clears the teammates
+(`friend_in_line`) and the world (`shot_trace`). VERIFIED (the print):
+
+- The two matches count 2185 blocked bot-ticks, 188 of them with no
+  sidestep. On 5 of those no node's eye sees the target; on 143 a node
+  clears both, and on 19 of those one lies more across the line than
+  along it (beyond `NavGraph::sidestep`'s two level edges). On the rest
+  the nodes that see out lie along the line.
+- Bot 3 at (1133, -924, 136), server time 7.9 s: 17 of its 18 nodes trace
+  into the wall (fraction 0.02 to 0.25); the one that clears, node 1329 at
+  (1152, -958), lies 38 along the line and 5 across, so the sidestep's
+  rule (more across than along) passes it over. INFERRED (the traces): it
+  sees out of its room through one opening, where the teammate stands.
+
+Tried, not kept, each measured on 3.13.7's fix over 3.13.11's set with
+its control (rows "strafe" and "along"):
+
+- With no sidestep, the bot strafes on its footwork's strafe at full key,
+  off the sights, standing, and takes no cover spot behind the teammate.
+  `blocked` falls 5.7% and 3.7% (174906 to 164933, 169173 to 162899),
+  2.6 standard errors over both rows; rounds fired move 0.2% and kills
+  +269 and -77, under two standard errors of a row (140 to 150).
+  INFERRED (the print above): in a room seen out of through one opening a
+  strafe takes the eye off the target as often as it clears the line.
+- `NavGraph::sidestep` takes a node along the line when none across
+  clears, nearest first (on 3.13.9's fix too). `blocked` falls 1.8% and
+  1%, kills move -24 and +185, rounds fired -407 and +2291.
+
+Neither rule moves the kills or the rounds fired past the controls. The
+ticks with no sidestep are 9% of the blocked ones in the two traced
+matches; the rest walk to a sidestep, which neither try changes.
+INFERRED (the counts). Left open: what holds a bot blocked while it
+walks to a sidestep, and the teammate in the line, in seed 0 a bot
+holding its own spot with nothing in sight.
+
+### 3.13.9 A cover spot kept over a death, 2026-11-29
+
+3.13.1 left untraced the keys that ran seed 18's bot south along the
+slot's wall at x 945 while its waypoint lay north-west (frames 2789 to
+2829, 19 to 59 frames after its spawn). A temporary per-tick print of
+every bot on the ground with no enemy in sight whose velocity ran more
+than 120 degrees off its waypoint for 10 ticks and more, with its unstick
+spell, view owner and cover hold, over seeds 0 to 31 of 3.13.11's set on
+master. VERIFIED (the print):
+
+- 22 such runs of 20 ticks and more outside an unstick spell; 18 of them
+  hold a cover spot (`Bot::covering`), 16 of those 450 to 3700 units
+  off, the view owned past the walk and the keys `cover_keys`' straight
+  walk to the spot. Two are in the slot: at (945, -812, 64), its waypoint
+  node (911, -719, 64) at 110 degrees, the keys run 15 degrees right of
+  a view at -3, toward the spot held at (1534, -1005, 13), and the wall
+  turns the body south.
+- `Cover::end_life` cleared the peek and the pose but not the hold, so a
+  spot held at a death outlived it: with nothing in sight the next life
+  walked straight at it from its spawn for the hold's wait (60 ticks, a
+  wary bot's own draw), and with an enemy in sight the server checked it
+  again first, a wary bot's own spot (`CoverLook::find`, the spot's
+  sight only, not its distance), so it stayed the spot and the bot walked
+  at it under fire. INFERRED (the code), matching the print.
+
+The fix (`Cover::end_life`): a death lets the spot go
+(`bots::cover::tests::a_spot_held_at_a_death_is_let_go`, which fails
+without it). Over seeds 0 to 31 the print finds 3 runs of 20 ticks, none
+with a spot past 30 units. VERIFIED (the print). Over 3.13.11's set
+cover-hold bot-ticks fall 20% (1985065 to 1582611, the control 1897554 to
+1533085), and kills rise 438 and 406 (26493 to 26931, 26614 to 27020),
+2.9 standard errors over both rows. VERIFIED (the runs).
+
+`uo_tdm_game(1, false)` (`bot_match` seed 0) passes with it: `gated` 0
+over its 1800 ticks, against 5 from tick 532 on master and on 3.13.7's
+fix alone. VERIFIED (the runs). Seed 1 is back in
+`uo_tdm_games_that_stalled_or_never_sprinted`.
+
+### 3.13.10 The wary hunt's cut-off, 2026-11-29
+
+3.13.2's bot 3 hunted a lost enemy's spot north-east, its hunt ran out
+after 60 to 70 ticks (`hunt::HUNT_TICKS`) short of the spot, and a
+teammate's shot pulled it back. On master's seed 0, at each hunt's last
+tick with no enemy in sight, the goal turns to `Roam` and the waypoint
+holds: four of four seen (bots 0, 4 and 5, server time 26.7 to 65.5 s)
+walk the hunt's plan on. VERIFIED (the print of 3.13.7). The follower
+keeps a point goal's plan when the goal turns to `Roam`
+(`Follower::waypoint`). INFERRED (the code).
+
+So the cut-off ends no walk. What it ends is the hunt's rank: a seen
+enemy's recall outranks a noise while it is hunted, and once the cut-off
+passes, `recall_goal` hands the tick's noise the goal (`Bot::remember`
+keeps the seen recall, so the noise is not remembered either), and a
+teammate's shot within reach turns the bot back. INFERRED (the code).
+That is 3.13.2's noise rule, measured there and not kept. Not changed.
+
+### 3.13.11 3.13.7 to 3.13.9 measured, 2026-11-29
+
+`bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm TICKS=6000
+SET=vc_bot_vehicles=0`, six bots, seeds 0 to 383, release, on master
+bb3d454d0 and each build on it; each with its control, `REDRAW=1` (each
+bot's own generator seeded off the seed xor `0x2545_f491_4f6c_dd1d`,
+`Server::test_seed_bots`; 3.13.1's control as a knob). Builds add up
+down the table: "heal" is 3.13.7's fix, "strafe" and "along" 3.13.8's
+two tries on "heal" and "cover", "cover" 3.13.9's fix on "heal". Master's
+control was run before `blocked` existed. One standard error of a row's
+kills is 128 to 151, of its `blocked` 2800 to 3400. VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | cover hold |
+|---|---|---|---|---|---|---|---|
+| master | 233 | 4 | 227 | 26425 | 213524 | 172640 | 1957683 |
+| master, redrawn | 577 | 4 | 550 | 26703 | 220248 | | 1912651 |
+| heal | 6 | 2 | 0 | 26493 | 214308 | 174906 | 1985065 |
+| heal, redrawn | 169 | 2 | 142 | 26614 | 219160 | 169173 | 1897554 |
+| heal, strafe | 18 | 3 | 8 | 26762 | 213931 | 164933 | 1924985 |
+| heal, strafe, redrawn | 0 | 0 | 0 | 26537 | 218945 | 162899 | 1874720 |
+| heal, cover | 3 | 1 | 3 | 26931 | 215750 | 175063 | 1582611 |
+| heal, cover, redrawn | 0 | 0 | 0 | 27020 | 221108 | 172429 | 1533085 |
+| heal, cover, along | 0 | 0 | 0 | 26907 | 215343 | 171967 | 1622068 |
+| heal, cover, along, redrawn | 0 | 0 | 0 | 27205 | 223399 | 170725 | 1586909 |
+
+- VERIFIED (the runs): master's four matches are seed 0 (5, the gate's
+  game), seeds 144 and 275 (3.13.7) and seed 312 (1, at (3222, -553,
+  128)); the control's are seeds 23 and 41 (3.13.7), 210 (134, from
+  (1669, -1587, 18)) and 275 (35, from (4893, -1326, 268)). With both
+  fixes the four rows read 3 in one match (seed 215) and 0. The control's
+  210 and 275 left with 3.13.9's fix; whether it or the reshuffle moved
+  them is not traced.
+- The instrumented build (`blocked`, `REDRAW`) reads master's 384
+  matches to the count. VERIFIED (the runs).
+- At 1.1, `bot_match MAPS=mp_carentan,mp_harbor,mp_depot,mp_brecourt
+  GAMETYPE=tdm TICKS=6000`, seeds 0 to 31 a map: master and "heal, cover"
+  both read `gated` and `stalled` 0; kills 8184 and 8263 (one standard
+  error 134 to 136), cover hold 566982 and 415385. VERIFIED (the runs).
+- Kept: 3.13.7's and 3.13.9's fixes. 3.13.8's two tries are recorded and
+  not kept.
+
+### 3.13.12 A burning hull's blast remembered as a goal, 2026-11-29
+
+With 3.13.7's and 3.13.9's fixes `uo_tdm_games_that_stalled_or_never_sprinted`
+failed on seed 17 (vehicles on): bot 4 12 s round (4247, -1409, 144) at
+tick 1285. Master's game passes; the fixes reshuffle it. VERIFIED (the
+gate, and `bot_match` seed 8 at 1800 ticks: `gated` 0 on master and on
+3.13.7's fix alone, 17 with both). Traced with a temporary per-tick print
+of the bot's goal before the hull rule (`Bot::goal_any`), its recall and
+`BotView::wrecks`. VERIFIED (the print):
+
+- From server time 55 s to 64.5 s bot 4's goal reads `Hold` with no
+  waypoint while `goal_any` reads `To` (4013.6, -2464.7, 212.1): its
+  recall, a noise heard there, `seen` false, its ticks running down from
+  179 to 19. A burning hull stands at (4013.6, -2464.7, -7.9), 220 under
+  the noise, and `Bot::goal` turns a point goal inside a hull's reach into
+  a hold (bot-objectives.md 10.10). The body wanders on its unstick spells
+  inside the circle, and the window fills.
+
+The fix (`Bot::remember`): a noise inside a hull's reach is not
+remembered, and a remembered spot inside one is let go, so the bot falls
+through to its other goals; the follower already plans round the hull's
+nodes (`bots::tests::a_noise_at_a_burning_hull_is_not_remembered`, which
+fails without it). The gate passes. VERIFIED (the gate, the test).
+
+`bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm TICKS=6000`, vehicles on,
+seeds 0 to 191, each with its `REDRAW=1` control. VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds |
+|---|---|---|---|---|---|
+| master | 2499 | 47 | 1184 | 8804 | 49389 |
+| master, redrawn | 1496 | 44 | 171 | 8840 | 51847 |
+| heal, cover | 2586 | 49 | 637 | 8995 | 50960 |
+| heal, cover, redrawn | 1338 | 37 | 116 | 8995 | 53787 |
+| heal, cover, hull | 1830 | 37 | 394 | 8982 | 49299 |
+| heal, cover, hull, redrawn | 1634 | 45 | 57 | 9077 | 53221 |
+
+- One standard error of a row's `gated` is 330 to 920 with vehicles on,
+  of its kills 81 to 93. VERIFIED (the runs). No `gated` count moves past
+  the controls' spread. Kills rise 191 and 155 from master with 3.13.7
+  and 3.13.9, as with vehicles off (3.13.11); the hull rule moves them by
+  -13 and +82. Kept for the gate's seed 17.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
