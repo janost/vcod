@@ -1,19 +1,9 @@
 name: Nightly
 
 on:
-  push:
-    branches: [master]
-    # Docs and dev tooling do not change the binaries, so they do not earn a
-    # three-platform build. LICENSE and NOTICE are left off the list on
-    # purpose: the Stage step ships them in the archive. So does README.md,
-    # which a docs-only push therefore leaves one code push behind; run the
-    # workflow by hand to refresh it.
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'tools/**'
-      - '.github/workflows/ci.yml'
-      - '.gitignore'
+  # 05:00 UTC: 06:00 CET, 07:00 CEST (cron has no time zone).
+  schedule:
+    - cron: "0 5 * * *"
   workflow_dispatch:
 
 # Every job reads only; publish widens its own.
@@ -26,9 +16,32 @@ env:
   RUST_TOOLCHAIN: "1.100.0"
 
 jobs:
+  # A scheduled run skips the build when the nightly tag already points at
+  # master's tip; a manual run always builds.
+  changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          built=$(gh api "repos/$GH_REPO/git/ref/tags/nightly" -q .object.sha 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$built" = "$GITHUB_SHA" ]; then
+            echo "nightly is already at $GITHUB_SHA"
+            echo build=false >> "$GITHUB_OUTPUT"
+          else
+            echo build=true >> "$GITHUB_OUTPUT"
+          fi
+
   # The whole CI workflow (fmt, clippy, tests, deny) on this commit. A red
   # run builds and publishes nothing, so the previous nightly stays up.
   ci:
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
     uses: ./.github/workflows/ci.yml
     concurrency:
       group: nightly-ci
@@ -54,7 +67,7 @@ jobs:
     # About ten times a warm build's 5 min. publish has none: a cut publish
     # would leave the release half replaced.
     timeout-minutes: 60
-    # A newer push cancels this build, never a publish in progress.
+    # A newer run cancels this build, never a publish in progress.
     concurrency:
       group: nightly-build-${{ matrix.name }}
       cancel-in-progress: true
