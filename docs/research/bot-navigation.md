@@ -4120,6 +4120,158 @@ no rule here moves; the rest of the walk, a median 56 units to a spot
 that clears only near its end; `flee`, the recall look and
 `cover_keys`, which key on the same circle of 127; and seed 344's slot.
 
+### 3.13.15 mp_chateau's stair and mp_pavlov's slope at UO, 2026-11-29
+
+3.13.5's stair, 3.13.13's slope and 3.13.13's 1.1 control seed 100, on
+master e07bc1b94, with the knobs of 3.13.13 (`bot_match GAMETYPE=re
+BOTS=10 TICKS=6000 STALLS=1`). VERIFIED (the runs):
+
+- At UO, seeds 0 to 95: mp_chateau stalls 1151 bot-ticks in 45 of its 96
+  matches, 44 of them with a window starting on the stair (x 990 to
+  1135, y 850 to 1090); mp_pavlov 959 in 20, 15 of them on the slope (x
+  -8850 to -8690, y 10080 to 10210, under 0).
+- At 1.1, mp_pavlov's `REDRAW=1` control over seeds 0 to 383 stalls 32
+  in five matches (seeds 5, 143, 272, 312 and 379), none over 12; seed
+  100 stalls 0. 3.13.13's 943 there is gone on this master; which merge
+  moved it is not traced.
+
+Traced on mp_chateau seeds 24 (bot 5) and 1 (bot 3) and mp_pavlov seed 14
+(bot 4) with a temporary per-tick print of the bot's origin, velocity,
+waypoint, jump cue, stop, cmd and follower (the edge under way, its jump
+flag, `idle`, the avoided edges), and the graph's walks replayed from the
+traced spots through a temporary test under UO's rules. VERIFIED (the
+print, the walks):
+
+- The stair's first flight: node 4694 at (1056.0, 959.6, 172.1) stands
+  on a landing's lip 29 over the floor at 143, and jump edges reach it
+  from nodes 5222 (1060.3, 928.0), 5533 (1031.8, 928.0), 5378 (1088.0,
+  927.5) and 4693. A jump from the floor strikes the landing's face at y
+  956.87 to 957.87 and is held off it to z 182, the jump's top; the
+  jumps traced that land drift onto the lip between x 1055 and 1061
+  (seed 19, ticks 1406 to 1416, on the "wait" build below), the rest
+  drift west to x 1028 or east to x 1076 and fall back. A walk can take a
+  step at 159 instead: from (1066.50, 926.63, 143.12) at (151, -9) it
+  steps onto (1060.13, 962.54, 159.12) and stands on the lip at
+  (1056.64, 961.08, 172.12) on its sixth tick, with no jump.
+- Seed 24's bot 5 turns onto 5222 to 4694 off a run south-west and jumps
+  12 short of the top at (-89, 71), across the edge; it strikes the face
+  at z 154, drifts west off the lip to x 1028 and falls back (ticks 3539
+  to 3555).
+- Landed under UO's jump penalty (36 ticks), it is held on the edge's
+  foot for its jump (`Follower::jump_wait`) while the follower's stall
+  count (`STUCK_TICKS`, 40 ticks without closing on the waypoint) runs
+  on from the jump: 41 on tick 3586, 31 ticks after the landing, and the
+  edge is avoided before the jump is ready. The next plan takes 5533 to
+  4694 and the same follows (ticks 3592 to 3640). Seed 1's bot 3 the same
+  at 5378, 5222 and 5533 (ticks 4655 to 4856), once held on a step at
+  152 by `jump_wait`'s ledge rule.
+- From where the bot passed node 5378, at (1066.50, 926.63) at (151,
+  -9), the walk on (`Follower::edge_holds`) is the walk above: it
+  arrives up the step without a jump, so the jump is not cued
+  (`walked_jump`). The bot, slower and turning, comes to (1061.70,
+  955.93), strikes the face at (1055.48, 956.87) west of the step and
+  presses it at rest, forward key down and no jump, from tick 3653 to
+  3675, when the plan gives up.
+- 3.13.5's `StuckInClient` push was not traced again: none of the falls
+  above needs one.
+- mp_pavlov seed 14's bot 4 climbs the slope by nodes 7119, 7761 and
+  8395 and jumps for the row at y 10112 by 8395 to 10284, 8395 to 10847
+  and 9010 to 10847; each jump slides back and lands under the penalty,
+  and the wait on the foot is cut as on the stair (8395 to 10847: landed
+  tick 5176, avoided by tick 5198).
+- 9010 to 10847: the bot comes to rest 5.5 short of node 9010 (-8706.8,
+  10144.0, -23.0), at (-8712.32, 10143.42, -26.25), and sets off from
+  there (tick 5212). The walk from that spot at rest falls: it leaves the
+  ground in a dip at (-8735.97, 10117.55, -38.14) on its fifth tick, the
+  slope turns it north-west, and it comes down at (-8766.80, 10136.73,
+  -58.55), within 1.3 units of the bot's own path. From the node, at
+  rest (where `Follower::rest_jump_fails` walks from) or at the graph's
+  running start, the walk slides back the same way, then bobs, jumps from
+  about (-8749, 10124, -38) and arrives at (-8741.9, 10108.7, -18.6).
+- The bot jumps the tick it comes down, at (-8765.75, 10136.03, -57.93),
+  still running (-133, 89) away from the top, and falls to the slope's
+  foot at -120 (tick 5240).
+- Each wait traced on a foot left the body at rest 5.2 to 5.9 units short
+  of the foot's node (six waits, both maps). Why it stops there is not
+  traced.
+
+What the code makes of it. INFERRED (the code), each matching the print:
+
+- `rest_jump_fails` walks the jump from the foot's node, and on the slope
+  its verdict from there does not hold from where the body rests.
+- In the air the bot reads a tick pinned off its pace toward the top
+  (`Bot::think`, under `PINNED`), the walk off the distance moved; the
+  bot counts the slide away as pinned, lands bobbing, and `PinJump`
+  jumps at once.
+
+The fix (`Follower::jump_cued`): a jump edge the walk on ran without its
+jump stays uncued only while the body closes on the top; after 10 ticks
+without (`WALKED_JUMP_IDLE`, the stall count's `idle`) the jump is cued
+again (`nav::follower::tests::a_jump_edge_walked_on_without_its_jump_cues_it_once_the_body_stops`,
+which fails without it). VERIFIED (the test, with and without).
+
+Tried, not kept, each on mp_chateau and mp_pavlov at UO, seeds 0 to 95.
+VERIFIED (the runs):
+
+- "wait": a tick held for a jump edge's jump does not count toward the
+  stall (`STUCK_TICKS`). Stalled 3696 against master's 2110 (mp_chateau
+  2594 in 32 matches, 19 of them on the stair; mp_pavlov 1102 in 26);
+  kills 7197 and 7155, rounds 943 and 939, captures 692 and 705. On seed
+  19 the wait runs out, the bot sets off from rest 5 units off node 5378
+  at (1087.63, 932.66), strikes the face at (1057.12, 957.87, 158.14),
+  falls back, jumps again where it stands and lands on node 4694 on tick
+  1416, inside its 150 circle the whole time; 13 windows lie at a new
+  spot, (150 to 200, 1000 to 1160, 302 to 318), not traced. VERIFIED (the
+  print, the runs).
+- "carried", on the fix: off the ground a tick carried away from the top
+  (pace toward it at -`PINNED` or less) is not pinned. Stalled 1906
+  against the fix's 1570, mp_pavlov 964 against 634 (one standard error
+  of a row 224 to 335); kills 7219 and 7251. No gain on the slope.
+
+Measured over 3.13.13's six maps, each build with its `REDRAW=1`
+control (3.13.11): at UO seeds 0 to 95, 576 matches a row; at 1.1 seeds
+0 to 31, 192 a row. The attackers are allies but on mp_dawnville. The
+last row of each is one standard error of a row's total. VERIFIED (the
+runs):
+
+| Build | stalled | mp_chateau | mp_pavlov | captures | pickups | att W | def W | kills |
+|---|---|---|---|---|---|---|---|---|
+| UO master | 2515 | 1151 | 959 | 1541 | 3964 | 1629 | 873 | 19117 |
+| UO master, redrawn | 2561 | 1144 | 1017 | 1598 | 4052 | 1717 | 818 | 19069 |
+| UO fix | 1975 | 936 | 634 | 1522 | 3988 | 1623 | 889 | 19216 |
+| UO fix, redrawn | 1866 | 764 | 702 | 1596 | 4029 | 1697 | 842 | 19129 |
+| one standard error | 298 to 497 | | | 42 to 45 | 68 to 69 | 33 to 35 | 31 to 33 | 168 to 170 |
+| 1.1 master | 22 | 0 | 22 | 423 | 1395 | 512 | 386 | 6817 |
+| 1.1 master, redrawn | 10 | 0 | 8 | 403 | 1347 | 482 | 404 | 6805 |
+| 1.1 fix | 568 | 0 | 568 | 412 | 1396 | 503 | 391 | 6822 |
+| 1.1 fix, redrawn | 2 | 0 | 0 | 404 | 1355 | 493 | 396 | 6785 |
+| one standard error | 2 to 524 | | | 23 to 24 | 35 to 39 | 19 to 21 | 22 to 23 | 106 to 118 |
+
+- VERIFIED (the runs): at UO the stall totals fall 540 and 695, the
+  stair's and the slope's on both rows; matches with a window starting on
+  the stair go from 44 and 36 to 39 and 30. The other four maps read the
+  same within a draw (mp_rocket 405 and 88, mp_dawnville 0 and 301,
+  mp_carentan 0 and 11).
+- VERIFIED (the runs): rounds (att W plus def W) read 2502 and 2535 on
+  master, 2512 and 2539 with the fix (one standard error 24), and at 1.1
+  898 and 886 against 894 and 889 (15 to 18). Kills move +99, +60, +5 and
+  -20, captures -19, -2, -11 and +1. No column loses past one standard
+  error.
+- VERIFIED (a temporary print of its follower): the 1.1 fix row's 568 is
+  mp_pavlov seed 5 (522) and seed 16 (46), matches the fix reshuffles.
+  Seed 5's bot 0 holds a point goal at (-8621.7, 10091.7, -86.6) with its
+  plan walked out (no path, `arrived`) and presses a face north of it,
+  its body at y 10127.13, from about tick 3000 to 3850. No jump edge is
+  under way there. Not traced further.
+- The committed build, without the temporary prints, reads the measured
+  fix row's lines for mp_chateau seeds 1 and 24 to the count. VERIFIED
+  (the runs). Kept.
+
+Left open: the turn onto a jump edge across it, the wait cut by the
+stall count, `rest_jump_fails` read from the node, and the bot's pinned
+ticks in the air, each traced above; the stair and the slope still hold
+most of the two maps' stalls at UO.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
