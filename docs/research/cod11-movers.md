@@ -3973,12 +3973,11 @@ the three captures to the last `PROBE` line, and matches every mover's
 entry to and exit from the snapshot, its sound events, `loopSound` and
 `constantLight` against the capture pairs, and every bullet impact's
 event and `surfType`, the client spawned on the capture's spawn point.
+`door::area_portal` opens and shuts 26.11's portals; `portals_ab` gates
+them.
 
 Not modelled:
 
-- Area portals (`trap_AdjustAreaPortalState` in `Use_BinaryMover` and
-  `Reached_BinaryMover`): no stock MP map has one, and mp_carentan's lump
-  is one area, so nothing here measures them.
 - A round through a `func_static`, `func_bobbing` or `func_pendulum`,
   also linked at -1 (26.9's rule): ported with the doors, measured only on
   a door.
@@ -4089,3 +4088,70 @@ sent from that frame (`eType` 5, `constantLight` 0). INFERRED, off those
 and `G_CallSpawnEntity` (0x617d4), which calls the classname's spawn
 function as the map load does: the spawn reads no key (`G_ParseSpawnVars`
 cleared them, section 18) and the entity keeps model 0, the world's.
+
+### 26.11 Area portals
+
+A door is what joins two areas: the snapshot cull and `trap_InPVS` (26.8)
+test `CM_AreasConnected` (docs/protocol-1.1.md, "Which entities a client is
+sent"), and only a door's portal joins two areas' floods. No stock MP map has
+a door or a second area a door could join (protocol doc), so this was read on
+a crafted map.
+
+VERIFIED (the instructions), 1.1d game module: `trap_AdjustAreaPortalState`
+(0x63a00) has three callers. `Use_BinaryMover`'s three opening arms (the
+team to state 3 at 0x56247, to 9 at 0x5629a, and the swing away from the
+activator to 9 at 0x561b8) meet at 0x562ac: the use's sound and `loopSound`,
+both skipped in the first 4000 ms, then `trap_AdjustAreaPortalState(ent, 1)`
+when `teammaster` (+0x264) is the door itself or NULL (0x562f3..0x5630b).
+`Reached_BinaryMover`'s 4-to-0 arm (0x55d74..0x55db2) and 10-to-7 arm
+(0x55e9b..0x55f14), after their sounds, call it with 0 under the same test
+(0x55f21..0x55f2f). `Think_SpawnNewAutoDoorTrigger` (0x57da4..0x57dfb), a
+start-open rotating door, calls it with 1 under the test after its
+`SetMoverState(8)`. The reversing uses and the 1-to-2 ends never call it.
+VERIFIED (the instructions), 1.5b (`Use_BinaryMover` 0x57eb3, 0x57fc8,
+0x5809a; `Reached_BinaryMover` 0x5786f, 0x57aa9; the auto trigger's body
+0x58ee9) and UO (0x629f7, 0x62b0c, 0x62bde; 0x623b3, 0x625ed; 0x63a2d): the
+same calls, each arm with its own copy of the test on `teammaster` (+0x26c,
+UO +0x274). INFERRED, off section 25 (only a tramcar master is its own
+`teammaster`): every door but a team slave opens and shuts its portal.
+
+VERIFIED (the instructions), cod_lnxded: syscall 48 (0x8089640) does nothing
+for an entity whose `areanum2` (0x83577dc, `areanum` at 0x83577d8, 0x17c
+per entity) is -1, else calls `CM_AdjustAreaPortalState(areanum, areanum2,
+open)` (0x8053e6c). That returns for an area below 0 and `Com_Error`s on one
+at or past `numAreas`; opening adds 1 to `[a1][a2]` and `[a2][a1]`; closing subtracts 1
+from both only while `[a2][a1]` is non-zero (0x8053eea), so a pair never
+goes below 0; then `CM_FloodAreaConnections` (0x8053afc) numbers the floods
+from 1 in area order, each through every pair whose count is above 0.
+`numAreas` is one past the highest area a leaf carries (0x804ae8d), and the
+map load floods once (0x804b791). VERIFIED (the instructions), 1.5b (the
+`areanum2` test at 0x808d8d3, `CM_AdjustAreaPortalState` 0x8057b6f, its
+flood 0x8057b0a) and UO (0x808e6aa, 0x80579a3, 0x805793e): the same.
+INFERRED, off docs/research/cod11-map-cycle.md 4.7 (`SV_MapRestart_f` calls
+no `CM_LoadMap`): a restart keeps the counts, so a door open at a restart
+holds its portal open into the next round.
+
+The measurement: mp_carentan with the stock blocks of `*4`, `*6`, `*8` and
+`*9` replaced by `crates/server/tests/fixtures/portals/mp_carentan-portals.ent`
+and every open leaf under node 616's front child (x 1024..2048, y past
+2048: 109 leafs) moved to area 1 (`tools/bsp_split_areas.py`; clusters and
+the PVS untouched). `door_p` (`*6`, `wait` 1) and `door_q` (`*4` at (1300,
+2048, 0), `wait` 3) both link to areas 1 and 0; `m1` (`*9` at (1300, 2150,
+40)) links only to area 1, `m0` (`*8` at (1300, 1900, 40)) only to area 0,
+both in the PVS of the two spots below. `client-probes/probe_portals` holds
+one client at (1100, 1700) in area 0, uses `door_p`, then `door_p` and
+`door_q` 500 ms apart, moves him to (1100, 2400) in area 1, uses `door_q`,
+then uses `door_p` and again 200 ms into its opening
+(`crates/server/tests/fixtures/portals/mp_carentan-dm-portals*.txt`, recipes
+in their headers; the wire `net/*-portals-11.bin`, `-15`, `-uo`).
+
+VERIFIED, the wire on all three (1.1d times; 1.5b's run 50 ms early, UO's
+300 ms late): `m1` is not sent from the first snapshot (7000) while both
+doors are; it enters in the snapshot of `door_p`'s use (8600) and leaves in
+the one of its close end (10650). With both used, `door_p`'s close end
+(13650) leaves it sent and `door_q`'s (15650) takes it out: two opens hold
+the portal till both close. Moved to area 1 at 17100, the client gets `m1`
+and loses `m0`; `door_q`'s use (18100) sends `m0` and its close end (21650)
+drops it. `door_p` used twice (23100, reversed at 23300) drops `m0` at its
+close end (23450): the reversal leaves the count alone and the arrival at
+pos1 closes it.
