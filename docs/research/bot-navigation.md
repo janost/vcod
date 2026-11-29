@@ -3616,6 +3616,13 @@ Stalled bot-ticks by map, the same rows in order:
   mp_pavlov seed 19's 46 at (-7812, 10107, -43), lies elsewhere. INFERRED:
   the moved matches part after such a tick. Its totals stay inside the
   rows without it.
+- VERIFIED (`bot_objectives::a_fallen_uo_ctf_carrier_leaves_the_flag_lying`'s
+  game, two bots on mp_cassino UO `ctf`, seeds 1 to 120, 4000 ticks from
+  the first pickup or until a flag lies): a carrier falls and leaves the
+  flag lying in 41 games on master f678b03fd and 39 with the closed
+  search; a flag is captured in 6 and 35, and the games count 112 and 248
+  kills. The seeds that drop a flag reshuffle; the gate's seeds are now
+  five that drop one on both.
 - Both are kept: the closed search for its stalls and the cap's failures
   (3.13.4), the split for the crease no key leaves in 50 ms cmds, whose
   gate it passes (3.13.3).
