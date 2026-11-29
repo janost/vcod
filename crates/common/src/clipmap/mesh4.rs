@@ -68,7 +68,7 @@ impl Cx<'_> {
             if client {
                 self.capsule_border_client(b, tr);
             } else {
-                self.capsule_border(b, true, tr);
+                self.capsule_border4(b, tr);
             }
         }
     }
@@ -542,6 +542,98 @@ impl Cx<'_> {
         tr.fraction = fraction;
     }
 
+    /// The 1.7 server's capsule against a border, inlined in its tree walk
+    /// (`cod4_lnxded` 0x8117073..0x8117b06): CoD2's tests
+    /// ([`Self::capsule_border`]) with every distance, product and fraction
+    /// kept, the reach and the far corner's y stored, and a wall top beside
+    /// the straight part but within a radius of an end sphere's centre met
+    /// by that sphere ([`Self::border_sphere`]). A straight or corner
+    /// contact clears `walkable` (doc 3).
+    fn capsule_border4(&self, b: &CollBorder, tr: &mut ClipTrace) {
+        let sw = &self.sw;
+        let k = f64::from;
+        let (nx, ny, dist) = (k(b.dist_eq[0]), k(b.dist_eq[1]), k(b.dist_eq[2]));
+        let (sx, sy, sz) = (k(sw.sweep.x), k(sw.sweep.y), k(sw.sweep.z));
+        let (px, py, pz) = (k(sw.start.x), k(sw.start.y), k(sw.start.z));
+        let (r, half) = (k(sw.radius), k(sw.sphere_z));
+        // Each test below lets a NaN through, as the binary's flags do.
+        let approach = sx * nx + sy * ny;
+        if approach >= 0.0 {
+            return;
+        }
+        let reach = stored(r + k(CLIP_EPS));
+        let limit = k(tr.fraction);
+        let f = (reach - ((px * nx + py * ny) - dist)) / approach;
+        if f >= limit || -reach > k(sw.sweep_len) * f {
+            return;
+        }
+        let along = ((sx * f + px) * ny - (sy * f + py) * nx) - k(b.start);
+        // The end the sweep passed, its corner's offset from the start
+        // (near: both kept; far: y off the stored corner), and its wall
+        // top's height less the start's.
+        let end = if 0.0 > along {
+            let s = k(b.start);
+            let v = [px - (s * ny + dist * nx), py - (dist * ny - s * nx)];
+            Some((v, 0.0, stored((k(b.z_base) - pz).abs())))
+        } else if along > k(b.length) {
+            let s = k(b.start) + k(b.length);
+            let v = [px - (ny * s + dist * nx), py - stored(dist * ny - s * nx)];
+            let top = k(b.length) * k(b.z_slope) + k(b.z_base);
+            Some((v, k(b.length), stored((pz - top).abs())))
+        } else {
+            None
+        };
+        let (f, along, hit_z) = match end {
+            Some((v, end_along, dz)) => {
+                let bb = sx * v[0] + sy * v[1];
+                if bb >= 0.0 {
+                    return;
+                }
+                let c0 = v[0] * v[0] + v[1] * v[1];
+                let c = c0 - reach * reach;
+                if 0.0 > c {
+                    if dz > half {
+                        return;
+                    }
+                    tr.normal = Vec3::new(b.dist_eq[0], b.dist_eq[1], 0.0);
+                    tr.walkable = false;
+                    tr.fraction = 0.0;
+                    if r * r > c0 {
+                        tr.startsolid = true;
+                    }
+                    return;
+                }
+                let len2 = k(sw.sweep_len2);
+                let disc = bb * bb - c * len2;
+                if 0.0 > disc {
+                    return;
+                }
+                let f = (-bb - disc.sqrt()) / len2;
+                if f >= limit || 0.0 >= f {
+                    return;
+                }
+                (f, end_along, sz * f + pz)
+            }
+            // The hit's z is off the fraction before `fcmovbe` lifts it to
+            // 0 (a NaN stays).
+            None => (if 0.0 > f { 0.0 } else { f }, along, sz * f + pz),
+        };
+        let above = (along * k(b.z_slope) + k(b.z_base)) - hit_z;
+        if above > half {
+            if r + half > above {
+                self.border_sphere(b, sw.sphere_z, tr);
+            }
+        } else if -half > above {
+            if above > -half - r {
+                self.border_sphere(b, -sw.sphere_z, tr);
+            }
+        } else {
+            tr.fraction = f as f32;
+            tr.walkable = false;
+            tr.normal = Vec3::new(b.dist_eq[0], b.dist_eq[1], 0.0);
+        }
+    }
+
     /// The 1.7 client's capsule against a border (`iw3mp.exe` 0x4f1ae0):
     /// [`Self::capsule_border`]'s tests with 1.7's end spheres, but the
     /// distance off the line, `r^2` and the wall top's height over the hit
@@ -851,7 +943,7 @@ impl Cx<'_> {
     /// ends' components are each rounded once off kept products, the far
     /// end's off the kept `start + length`, and the edge between them off
     /// the unrounded ends (0x811627a..0x81162e3, doc 3).
-    pub(super) fn border_sphere(&self, b: &CollBorder, dz: f32, tr: &mut ClipTrace) {
+    fn border_sphere(&self, b: &CollBorder, dz: f32, tr: &mut ClipTrace) {
         let k = f64::from;
         let [nx, ny, dist] = b.dist_eq;
         let near = [
@@ -1210,7 +1302,7 @@ mod tests {
                 if client {
                     cx.capsule_border_client(&b, tr);
                 } else {
-                    cx.capsule_border(&b, true, tr);
+                    cx.capsule_border4(&b, tr);
                 }
             })
         };
@@ -1224,11 +1316,11 @@ mod tests {
         };
         let [(_, s), (_, c)] = border(
             wall,
-            v(-45.986008, -2.0987396, -13.837696),
-            v(33.073074, -33.92118, 1.8213844),
+            v(-55.150715, 13.044403, -5.66142),
+            v(13.309484, 12.869331, -8.762568),
         );
-        assert_eq!(s, (0x3e087564, [0xbf7ec77b, 0xbdc7c499, 0], false, false));
-        assert_eq!(c, (0x3e087563, [0xbf7ec77b, 0xbdc7c499, 0], false, false));
+        assert_eq!(s, (0x3e852890, [0xbf7ec77b, 0xbdc7c499, 0], false, false));
+        assert_eq!(c, (0x3e852891, [0xbf7ec77b, 0xbdc7c499, 0], false, false));
         // the top beside the straight part, met by an end sphere
         let top = CollBorder {
             dist_eq: [0.8676906, -0.49710464, 23.876896],

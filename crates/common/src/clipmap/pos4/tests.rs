@@ -1,6 +1,11 @@
 use glam::Vec3;
 
-use super::{capsule_in_tri, capsule_in_tri_server, point_dist2, segment_dist2, segment_meets_tri};
+use crate::x87::F80;
+
+use super::{
+    capsule_in_tri, capsule_in_tri_server, point_dist2, segment_dist2, segment_meets_tri,
+    segment_meets_tri_server,
+};
 
 /// iw3mp.exe's own kernels run on each case by tools/re/x87emu.py.
 const VECTORS: &str = include_str!("../../../../cod4/tests/fixtures/clip/postest-1.7-client.txt");
@@ -58,30 +63,48 @@ fn the_position_test_kernels_answer_as_iw3mps() {
     assert!(runs.iter().all(|&n| n > 50), "{runs:?}");
 }
 
-/// The server's test answers every case as cod4_lnxded's instructions do,
-/// at 53 bits where its 64-bit stack answers otherwise, and the client's
-/// parts from it on triangles with two equal corners (cod4-collision.md
+/// The server's test answers every case as cod4_lnxded's 64-bit stack does.
+/// Its capsule arm in doubles answers as the 53-bit run, which parts only on
+/// triangles with two equal corners, and at 64 bits as the server; the
+/// client's test parts from it on such triangles too (cod4-collision.md
 /// 3.1).
 #[test]
 fn the_servers_position_test_answers_as_cod4_lnxded() {
-    let (mut cases, mut solid, mut parted) = (0, 0, 0);
+    let (mut cases, mut solid, mut parted, mut client) = (0, 0, 0, 0);
     for line in SERVER_VECTORS.lines().filter(|l| !l.starts_with('#')) {
         let (ins, out) = line.split_once(" -> ").unwrap();
         let f = floats(&ins.split(' ').collect::<Vec<_>>()[1..]);
         let tri = [v(&f[0..]), v(&f[3..]), v(&f[6..])];
-        let want = out.rsplit(' ').next().unwrap() == "1";
+        let want = out.starts_with('1');
+        let want53 = out.rsplit(' ').next().unwrap() == "1";
         let (start, radius, sphere_z) = (v(&f[9..]), f[12], f[13]);
         assert_eq!(
             capsule_in_tri_server(start, radius, sphere_z, tri),
             want,
             "{line}"
         );
+        if sphere_z != 0.0 {
+            let r2 = radius * radius;
+            let at = |ext: bool| {
+                if ext {
+                    segment_meets_tri_server::<F80>(start, sphere_z, r2, tri)
+                } else {
+                    segment_meets_tri_server::<f64>(start, sphere_z, r2, tri)
+                }
+            };
+            assert_eq!((at(false), at(true)), (want53, want), "{line}");
+        }
+        if want53 != want {
+            let [v0, v1, v2] = tri;
+            assert!(v0 == v1 || v1 == v2 || v0 == v2, "{line}");
+            parted += 1;
+        }
         cases += 1;
         solid += usize::from(want);
-        parted += usize::from(capsule_in_tri(start, radius, sphere_z, tri) != want);
+        client += usize::from(capsule_in_tri(start, radius, sphere_z, tri) != want);
     }
     assert!(
-        cases > 200 && solid > 50 && parted > 0,
-        "{cases} cases, {solid} solid, {parted} parted"
+        cases > 200 && solid > 50 && parted >= 20 && client > 0,
+        "{cases} cases, {solid} solid, {parted} parted at 53 bits, {client} parted on the client"
     );
 }

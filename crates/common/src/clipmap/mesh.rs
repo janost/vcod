@@ -105,7 +105,7 @@ impl Cx<'_> {
         if (self.sw.sweep.x != 0.0 || self.sw.sweep.y != 0.0) && self.sw.sphere_z != 0.0 {
             let first = part.first_border as usize;
             for i in first..first + part.border_count as usize {
-                self.capsule_border(&self.map.borders[i], false, tr);
+                self.capsule_border(&self.map.borders[i], tr);
             }
         }
     }
@@ -357,11 +357,10 @@ impl Cx<'_> {
 
     /// `CM_TraceCapsuleThroughBorder` (0x08057046): a sideways capsule
     /// against the vertical wall along a terrain partition's outer edge,
-    /// its two ends rounded. With `spheres` (CoD4 1.7, 0x81173c4), a wall
-    /// top that passes beside the capsule's straight part but within a
-    /// radius of an end sphere's centre is met by that sphere
-    /// ([`Self::border_sphere`]); CoD2's kernel lets it through.
-    pub(super) fn capsule_border(&self, b: &CollBorder, spheres: bool, tr: &mut ClipTrace) {
+    /// its two ends rounded. A wall top that passes beside the capsule's
+    /// straight part is let through; 1.7 meets it with an end sphere
+    /// (`mesh4`, cod4-collision.md 2).
+    pub(super) fn capsule_border(&self, b: &CollBorder, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let ab = [b.dist_eq[0], b.dist_eq[1]];
         let approach = dot2([sw.sweep.x, sw.sweep.y], ab) as f32;
@@ -430,19 +429,6 @@ impl Cx<'_> {
         if ((hit.z - z).abs()) <= sw.sphere_z {
             tr.fraction = f;
             tr.normal = Vec3::new(ab[0], ab[1], 0.0);
-        } else if spheres {
-            // The top passes above or below the straight part: the end
-            // sphere on that side meets it when it is within a radius of
-            // that sphere's centre (cod4-collision.md 2).
-            let above = z - hit.z;
-            if above.abs() < sw.sphere_z + sw.radius {
-                let dz = if above > 0.0 {
-                    sw.sphere_z
-                } else {
-                    -sw.sphere_z
-                };
-                self.border_sphere(b, dz, tr);
-            }
         }
     }
 
