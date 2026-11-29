@@ -916,8 +916,15 @@ impl ChannelClock {
             } else {
                 (1.0, LEGS_UNDER_TORSO)
             };
+            let mut torso_node = self.nodes.torso;
+            if new_index != 0 && torso_node.to == 0.0 && !f.cod2_tree() {
+                // The leaf's complete goal weight raises `torso`, its ancestor
+                // at goal 0, first (0x2aa3e); the node's own call then times the
+                // ramp off that 0.001 (0x2aaa5).
+                torso_node = goal(torso_node, 1.0, now_ms, blend, false);
+            }
             self.nodes = Nodes {
-                torso: goal(self.nodes.torso, torso, now_ms, blend, f.stored()),
+                torso: goal(torso_node, torso, now_ms, blend, f.stored()),
                 legs: goal(self.nodes.legs, legs, now_ms, blend, f.stored()),
             };
         }
@@ -1790,10 +1797,11 @@ mod tests {
         c.update(&anims, false, 0, &seen(0.0, 0), at(1000));
         assert_eq!(c.node_weights(1000), NodeWeights::default());
         c.update(&anims, false, fire, &seen(0.0, 0), at(1000));
-        // The torso node starts from the setter's 0.001.
+        // The leaf's call raises the torso node to 0.001, and the node's own
+        // times its ramp off that: 0.001 + t / blend, not 0.001 + 0.999 t / blend.
         let w = c.node_weights(1015);
         assert!(
-            (w.torso - 0.5005).abs() < 1e-6 && (w.legs - 0.5).abs() < 1e-6,
+            (w.torso - 0.501).abs() < 1e-6 && (w.legs - 0.5).abs() < 1e-6,
             "{w:?}"
         );
         assert_eq!(

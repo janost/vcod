@@ -350,6 +350,11 @@ otherwise.
   reason.
 - `eFlags` 0x8 flips on every spawn. Leave it pinned and a client smears a
   respawn from the corpse. A respawn clears the event ring.
+- A player's entity has a ring of its own (`ClientSim::body_ring`): the copy
+  skips `EV_STANCE_FORCE_*`, `EV_STEP_VIEW` and `EV_BULLET_HIT_CLIENT_*`, and
+  its count runs on across a spawn (cod11-events-and-fx.md 2.1). Sent the
+  playerstate's ring, a retail client logs `just for client N was sent to
+  other clients`.
 - The damage feedback fields never clear. `damageEvent`'s increment is the
   edge.
 - A configstring range's first slot comes from its indexer: status icon,
@@ -1088,6 +1093,12 @@ otherwise.
   the corpse's pose every frame. Fed only until the slot simulated, a
   foot was drawn 27 degrees off retail's once the anim ended
   (`cod4-player-anims.md` 10.7.2).
+- A trace's owner tests read the engine's `r.ownerNum` (missiles,
+  turrets, a player in a vehicle), never a script's `ent.owner`: 1.7 has
+  no such field, and a script model is passed as the pass entity alone.
+  A static model's contact takes its surface's contents, not the world
+  trace's; the bullet take compares them (`cod4-collision.md` 3.4.1,
+  3.4.1.2).
 
 ### CoD4 combat and items
 
@@ -1112,8 +1123,8 @@ otherwise.
   corpse's bit, `suicide`, the end-frame draw), 6.2 and 6.2.1 (1.7 takes a
   dropped weapon in the next frame's touch pass, falling or at rest, within
   36 across and 18 below to 88 above the origin), 7.1 (the last-cmd word),
-  10.2, 10.3, 10.8, 10.10 (missiles, the burst, flash and concussion,
-  `radiusDamage`), 13 and 13.1 (rounds on script entities), 14 (entity
+  10.2, 10.2.1, 10.3, 10.8, 10.10 (missiles, sticky grenades, the burst,
+  flash and concussion, `radiusDamage`), 13 and 13.1 (rounds on script entities), 14 (entity
   numbers).
 
 ### CoD4 script
@@ -1176,3 +1187,9 @@ otherwise.
 
 - The live tests' clock, `run_held` and memory: `docs/dev/testing.md`, "CoD4
   live tests".
+- `tools/run_probe_cod4_gsc.sh` installs the probe as `war.gsc`, so no
+  `_gameobjects` pass runs and every `script_gameobjectname` entity (the
+  S&D bomb objectives among them) stands. A test replaying such a take
+  loads the probe as the gametype (`Cod4Server::set_script_overrides`),
+  not stock `war`, or a trace meets the floor under a deleted model
+  (`cod4-collision.md` 3.4.1).

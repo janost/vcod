@@ -5,7 +5,8 @@
 //! (docs/research/cod4-gsc.md 3.3). The masks are the immediates 1.7's
 //! handlers load (`cod4_lnxded` 0x80c6640, 0x80beed8, 0x80c01de). The
 //! bullet traces pass no priority map, so a player is its capsule there as
-//! in the sight trace, and a helicopter its model's collision.
+//! in the sight trace, and a script model or a helicopter its models'
+//! collision.
 
 use glam::Vec3;
 use vcod_cod4::pmove::{CONTENTS_BODY, PmWorld, Tr};
@@ -51,19 +52,40 @@ pub(crate) fn trace4(
 }
 
 /// `G_LocationalTrace` (0x80b4020) for a point as the script's bullet
-/// traces run it, with no priority map (0x80c6660): [`trace4`], and the
-/// helicopters' model collision under 0x2080. `SV_ClipMoveToEntity` poses
-/// a body (`svFlags` 2) and walks its hit boxes only under a priority map
-/// (0x817de86..0x817de8f), so a player meets the trace as its capsule and
-/// eases no controls (cod4-combat.md 3.3).
+/// traces run it, with no priority map (0x80c6660): [`trace4`], then the
+/// script models' and the helicopters' model collision under 0x2080.
+/// `SV_ClipMoveToEntity` poses a body (`svFlags` 2) and walks its hit boxes
+/// only under a priority map (0x817de86..0x817de8f), so a player meets the
+/// trace as its capsule and eases no controls (cod4-combat.md 3.3).
 pub(crate) fn locational4(
-    host: &GameHost,
+    host: &mut GameHost,
+    cx: &mut Cx,
     start: Vec3,
     end: Vec3,
     pass: u32,
     mask: u32,
 ) -> Option<Tr> {
     let mut t = trace4(host, start, end, Vec3::ZERO, Vec3::ZERO, pass, mask)?;
+    // A nearer contact takes the entity's number and contents
+    // (0x817dfef..0x817e087; cod4-collision.md 3.4.1.1).
+    for b in crate::game::cod4::entity_damage::script_model_boxes(host, cx, mask) {
+        if b.id.0 == pass {
+            continue;
+        }
+        let Some(m) = b
+            .trace_surfs(start, end, t.fraction, mask)
+            .filter(|m| m.fraction < t.fraction)
+        else {
+            continue;
+        };
+        let contents = host.ents.get(b.id).and_then(|e| e.link.as_ref());
+        t.fraction = m.fraction;
+        t.normal = m.normal;
+        t.surface_flags = m.surface_flags;
+        t.contents = contents.map_or(0, |l| l.contents as u32);
+        t.entity_num = b.id.0;
+        t.walkable = m.normal.z >= 0.7;
+    }
     let limit = if t.startsolid { 0.0 } else { t.fraction };
     let skip = (pass < WORLD).then(|| host.ents.handle(pass)).flatten();
     if let Some(h) = crate::game::cod4::vehicle::heli_trace(host, start, end, limit, skip, mask) {
@@ -104,11 +126,15 @@ fn trace4_with(
             .is_some()
             && ct.fraction < t.fraction
         {
+            // `XModelTraceLine`'s contact: the surface's flags and contents,
+            // both solid bytes cleared, `walkable` left (0x81c618d..0x81c61a0).
             t.fraction = ct.fraction;
             t.normal = ct.normal;
             t.surface_flags = ct.surface_flags;
+            t.contents = ct.contents;
             t.entity_num = WORLD;
-            t.startsolid = ct.startsolid;
+            t.startsolid = false;
+            t.allsolid = false;
         }
     }
     if t.fraction >= 1.0 && !t.startsolid {
@@ -156,8 +182,8 @@ impl Query {
     }
 
     /// `G_LocationalTrace` under the bullet mask.
-    fn locational(&self, host: &GameHost) -> Tr {
-        locational4(host, self.start, self.end, self.pass, self.mask).unwrap_or_default()
+    fn locational(&self, host: &mut GameHost, cx: &mut Cx) -> Tr {
+        locational4(host, cx, self.start, self.end, self.pass, self.mask).unwrap_or_default()
     }
 }
 
@@ -180,7 +206,7 @@ fn bullet_trace(
     a: &[Value],
 ) -> Result<Value, ErrorKind> {
     let q = Query::read(a, MASK_BULLET)?;
-    let t = q.locational(host);
+    let t = q.locational(host, cx);
     let hit_entity = (t.entity_num < WORLD)
         .then(|| host.ents.handle(t.entity_num))
         .flatten();
@@ -220,11 +246,11 @@ fn miss_normal(start: Vec3, end: Vec3) -> Vec3 {
 /// the bullet trace met nothing.
 fn bullet_trace_passed(
     host: &mut GameHost,
-    _: &mut Cx,
+    cx: &mut Cx,
     _: Option<Target>,
     a: &[Value],
 ) -> Result<Value, ErrorKind> {
-    Ok(clear(&Query::read(a, MASK_BULLET)?.locational(host)))
+    Ok(clear(&Query::read(a, MASK_BULLET)?.locational(host, cx)))
 }
 
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (0x80c0198):
@@ -362,25 +388,19 @@ mod tests {
         });
     }
 
-    /// The rows whose starts these are end on a script model (contents
-    /// 0x2080, a destructible car) on retail; vcod's script traces meet no
-    /// script model's collision, so these part (cod4-collision.md 3.4.1).
-    const BULLET_TRACE_GAPS: [&str; 2] =
-        ["449d7400 c4401800 43d1d000", "42bf8000 c4b79c00 43cc1000"];
+    /// The bullet take's probe, `maps/mp/gametypes/war.gsc` under it.
+    static PROBE: vcod_common::manifest::ManifestPath =
+        vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace");
+    /// The pass probe (cod4-collision.md 3.4.1.2).
+    static PASS_PROBE: vcod_common::manifest::ManifestPath =
+        vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace_pass");
 
-    /// Retail's 400 `bulletTrace` calls on mp_crash (cod4-collision.md
-    /// 3.4.1): each array's fraction, position and normal to the bit but
-    /// [`BULLET_TRACE_GAPS`]. glam's `lerp` parted from retail's position on
-    /// 218, `normalize_or_zero` from its miss normal on 77 of the 107 misses.
-    #[test]
-    fn bullet_trace_returns_retails_position_and_normal() {
-        const TAKE: &str =
-            include_str!("../../../../cod4/tests/fixtures/clip/bullet-trace-mp_crash-1.7.txt");
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        // `war` on mp_crash with no client, run a frame past the load as
-        // the probe waits one, so the brush entities clip.
+    /// mp_crash with `probe`'s `war.gsc` as the gametype's script and no
+    /// client, as retail ran it, so no `_gameobjects` pass deletes the S&D
+    /// objectives; a frame past the load as the probes wait one, so the
+    /// brush entities clip. `None` without `COD4_DIR`.
+    fn probe_level(probe: &std::path::Path) -> Option<crate::game::cod4::level::Cod4Level> {
+        let install = vcod_cod4::testing::cod4_install()?;
         let mut sv = crate::cod4::Cod4Server::new(
             crate::cod4::Cod4Config {
                 map: "mp_crash".into(),
@@ -391,10 +411,56 @@ mod tests {
             7,
         );
         sv.set_cvar("sv_pure", "0");
+        sv.set_script_overrides(probe.to_path_buf());
         sv.load(Some(&install)).unwrap();
         let mut level = sv.game.level.take().unwrap();
         let t = level.level_time();
         level.run_frame(t + 50);
+        Some(level)
+    }
+
+    /// The pass probe's rows as retail 1.7 logged them (cod4-collision.md
+    /// 3.4.1.2): a script model is passed as the pass entity alone, never
+    /// by its script `owner` or the entity it is linked to.
+    #[test]
+    fn bullet_trace_passes_a_script_model_as_retail() {
+        const RETAIL: &str = "PROBE pass none 1 0.758677
+PROBE pass self 0 1
+PROBE pass other 1 0.758677
+PROBE pass owner_var 1 0.758677
+PROBE pass linked_parent 1 0.758677
+PROBE pass linked_self 0 1
+PROBE pass owned_var 1 0.758677
+PROBE pass done";
+        let Some(mut level) = probe_level(std::path::Path::new(&*PASS_PROBE)) else {
+            return;
+        };
+        for _ in 0..10 {
+            let t = level.level_time();
+            level.run_frame(t + 50);
+        }
+        let ours: Vec<&str> = level
+            .rt
+            .host
+            .game_log
+            .iter()
+            .filter_map(|(_, l)| l.strip_prefix("PROBE pass").map(|_| l.trim_end()))
+            .collect();
+        assert_eq!(ours.join("\n"), RETAIL);
+    }
+
+    /// Retail's 400 `bulletTrace` calls on mp_crash (cod4-collision.md
+    /// 3.4.1): each array's fraction, position and normal to the bit and its
+    /// surface type, two of them on a script model's collision (3.4.1.1).
+    /// glam's `lerp` parted from retail's position on 218,
+    /// `normalize_or_zero` from its miss normal on 77 of the 107 misses.
+    #[test]
+    fn bullet_trace_returns_retails_position_and_normal() {
+        const TAKE: &str =
+            include_str!("../../../../cod4/tests/fixtures/clip/bullet-trace-mp_crash-1.7.txt");
+        let Some(mut level) = probe_level(std::path::Path::new(&*PROBE)) else {
+            return;
+        };
         let mut rows = 0;
         let mut bad = Vec::new();
         level.rt.with_host(|host, cx| {
@@ -418,18 +484,53 @@ mod tests {
                     let key = ArrayKey::Str(cx.intern_exact(k));
                     cx.get_index(arr, key)
                 };
-                let (Value::Float(f), Value::Vector(p), Value::Vector(n)) =
-                    (field("fraction"), field("position"), field("normal"))
-                else {
-                    panic!("fraction, position and normal");
+                let (Value::Float(f), Value::Vector(p), Value::Vector(n), Value::String(s)) = (
+                    field("fraction"),
+                    field("position"),
+                    field("normal"),
+                    field("surfacetype"),
+                ) else {
+                    panic!("fraction, position, normal and surface type");
                 };
                 let bits = |v: [f32; 3]| v.map(f32::to_bits);
-                let ours = (f.to_bits(), bits(p), bits(n));
-                let retail = (h[6], [h[13], h[14], h[15]], [h[16], h[17], h[18]]);
+                let s = cx.resolve(s).to_string();
+                // The `trace_t` under the array: its contents and its
+                // allsolid, startsolid and walkable bytes.
+                let tr = locational4(
+                    host,
+                    cx,
+                    v(0).into(),
+                    v(3).into(),
+                    NONE,
+                    MASK_BULLET & !CONTENTS_BODY,
+                )
+                .unwrap();
+                let flags = u32::from(tr.allsolid)
+                    | u32::from(tr.startsolid) << 8
+                    | u32::from(tr.walkable) << 16;
+                let ours = (
+                    f.to_bits(),
+                    bits(p),
+                    bits(n),
+                    s.as_str(),
+                    tr.contents,
+                    flags,
+                );
+                let surface = if f32::from_bits(h[6]) < 1.0 {
+                    vcod_cod4::sound::SURFACES[(h[12] >> 20 & 0x1f) as usize]
+                } else {
+                    "none"
+                };
+                let retail = (
+                    h[6],
+                    [h[13], h[14], h[15]],
+                    [h[16], h[17], h[18]],
+                    surface,
+                    h[11],
+                    h[10],
+                );
                 rows += 1;
-                let start: Vec<&str> = line.split_whitespace().skip(2).take(3).collect();
-                let gap = BULLET_TRACE_GAPS.contains(&start.join(" ").as_str());
-                if (ours != retail) != gap {
+                if ours != retail {
                     bad.push(format!("{line}\n  ours {ours:08x?}"));
                 }
             }

@@ -302,9 +302,8 @@ the two commands on a 1.5 or UO server.
 
 ## 7. Not done
 
-- No retail client has played a vcod demo: no retail client runs here.
-  Section 9 gates the other direction and vcod's writer against retail's
-  layout.
+- Nothing. 1.1's `CoDMP.exe` plays vcod's demos (9.4); 1.5's and UO's
+  clients have not been run.
 
 ## 8. The `RECORDING` line
 
@@ -463,11 +462,79 @@ INFERRED: the differences stay those of sections 1 and 3: the `.dm_<n>` number, 
 
 ### 9.4 vcod to retail
 
-No retail client runs here: the 1.1, 1.5 and UO clients are Windows
-binaries, and none has been run under Wine. So a retail client has not
-played a vcod demo. That one would is INFERRED from 9.1 and 9.2: vcod
-writes a retail 1.2 recording's opening byte for byte and frames retail's
-messages exactly as retail's writes do.
+1.1's `CoDMP.exe` plays a demo vcod wrote, start to trailer, with no
+error. It ran under Wine with no network (`tools/cod4_wine/run.sh`,
+`WINE_GAME=cod1`; `docs/dev/retail.md`, "The CoD 1.1 Windows client").
+1.5's and UO's clients have not been run; that they read their `.dm_2`
+and `.dm_3` alike is INFERRED from 9.3.
+
+#### 9.4.1 The recipe
+
+`tools/cod1_retail_demo.sh` (`docs/dev/testing.md`, Other tools) runs it:
+
+- Unless `DEMO` names a file, it records one. vcod-server runs
+  mp_carentan `dm` with 3 bots on 127.0.0.1:28971, and `vcod --net-probe
+  --save-demo --probe-slope --probe-team allies` records 40 s. Both run in
+  a net namespace of their own. That `record` is the client's own
+  (`NetClient::start_recording`), from the first snapshot.
+- It copies the file into the client's `main/demos/` and starts
+  `CoDMP.exe +set developer 1 +set timedemo 1 +set nextdemo quit +demo
+  <name>`.
+- It reads the client's `console_mp.log` (`logfile 2`). It passes on
+  `timedemo`'s `%i frames, %3.1f seconds: %3.1f fps` line (section 5),
+  and fails on an `ERROR`, `Demo file was truncated`,
+  `CL_ParseServerMessage` or `demoMsglen` line.
+
+About 80 s, the recording included.
+
+#### 9.4.2 The runs
+
+VERIFIED, `console_mp.log` of `CoDMP.exe` 1.1 under Wine, 2026-11-29:
+
+| Demo | Server | Records | Retail's line |
+|---|---|---|---|
+| `crates/common/tests/fixtures/net/demo.dm_1` (9.2) | retail 1.1d | 591 | `589 frames, 6.5 seconds: 89.9 fps` |
+| recorded by the script | vcod-server | 794 | `792 frames, 9.9 seconds: 80.4 fps` |
+
+Each run logged `handle 2: demos/<name>.dm_1`, `CM_LoadMap(
+maps/mp/mp_carentan.bsp, 1 )`, the timedemo line, then `CL_NextDemo: quit`.
+No line names an error, a drop or a truncated file. `Records` counts
+every record before the trailer, the opening gamestate included. Both runs
+count two frames fewer than records: the gamestate is read before the
+first frame, and section 5 skips one (VERIFIED, the counts). Which other
+record goes uncounted is not traced.
+
+A run with `cl_freezeDemo 1` and no `timedemo` held the first frame on
+screen, the window grab in the run's `shots/`. Whether it draws right is
+the human's check.
+
+#### 9.4.3 The vcod-server demo's event leak
+
+On the vcod-server demo the client logged `Event EV_STEP_VIEW just for
+client N was sent to other clients` for the bots, clients 0 to 2 (48 lines
+in the script's run, 62 in an earlier one), and never on the retail-server
+demo (VERIFIED, the two logs). The cgame prints it from `CG_EntityEvent`
+when an entity's event is `EV_STANCE_FORCE_*` (140 to 142) or
+`EV_STEP_VIEW` (143) and its `clientNum` is not the snapshot's
+(VERIFIED, `cgame_mp_x86.dll` 0x3001debf, 0x3001def9, 0x3001df34 and
+0x3001df84, the `cmp 0x30207208,%ebx` ahead of the push of the string at
+0x30064bc0). Retail's game module keeps those events off the body: its
+copy of the playerstate's events onto the entity skips the -1 terminated
+list at `game_mp_x86.dll` 0x20055eac, `140, 141, 142, 143, 175, 176`
+(`cod11-events-and-fx.md` 2.1). vcod-server wrote the playerstate's ring
+onto the body whole. That was a server divergence the demo carried, not
+the writer's: the playback went on. The body now carries a ring of its
+own, copied past a mark with the list skipped, and a rerun of the script
+on a fresh recording logged none of the lines (VERIFIED, the run's
+`console_mp.log`, 792 records).
+
+#### 9.4.4 Mesa's extension string
+
+Without `MESA_EXTENSION_MAX_YEAR` the client's log stopped after
+`GL_VERSION`, before its `GL_EXTENSIONS` line, and no demo played
+(VERIFIED, two runs). With `MESA_EXTENSION_MAX_YEAR=2003`, which
+`run.sh` sets for `cod1`, the line prints and every run went through.
+That the full list overflows a fixed buffer is INFERRED.
 
 ## 10. Screenshots and `cl_avidemo`
 

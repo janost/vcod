@@ -3,7 +3,8 @@
 //! (`Weapon_Throw_Grenade`, `Weapon_GrenadeLauncher_Fire`, `G_FireGrenade`),
 //! `G_RunMissile`'s gravity arc through the clip map and the bodies' hit
 //! boxes, `MissileImpact` and `BounceMissile`'s bounce and rest by the
-//! weapon's surface factors, the fuse's `G_ExplodeMissile` (its event
+//! weapon's surface factors, a sticky grenade's snap and stick (10.2.1),
+//! the fuse's `G_ExplodeMissile` (its event
 //! entity, `G_RadiusDamage` with its five line-of-sight traces) and an
 //! impact grenade's burst. `cod4::wire_ab`'s frag
 //! rows compare the walk capture's throw.
@@ -18,7 +19,8 @@
 //!
 //! The live grenade's pickup and throw back are `use_key`'s (cod4-gsc.md
 //! 9.3). Left out: water (`missileWaterMaxDepth`, the splash), glass,
-//! Javelin's climb, and the actors' grenade danger.
+//! Javelin's climb, the actors' grenade danger, and the notify a stuck
+//! grenade sends each client near it.
 
 use crate::game::combat::Parties;
 use glam::Vec3;
@@ -26,6 +28,7 @@ use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::pmove::weapon::{WEAPTYPE_GRENADE, WeaponDef};
 use vcod_common::pmove::cmd::EventRing;
 use vcod_common::rng::GlibcRand;
+use vcod_common::x87::F80;
 use vcod_gsc::{EntId, Value};
 
 use super::clip::Cod4Clip;
@@ -602,7 +605,8 @@ impl Cod4Level {
         let facing = vectoangles(vel);
         let mut m = Missile4::fresh(id, weapon, Some(slot), start, now, team);
         m.pos.tr_type = TR_GRAVITY;
-        m.pos.delta = vel.trunc();
+        // `cvttss2si` and back (0x8092fb5..0x8092fdd): -0.5 goes to +0.
+        m.pos.delta = vel.to_array().map(|v| v as i32 as f32).into();
         m.launch_time = now + no_draw_ms(vel.length());
         m.e_flags = BOUNCING;
         m.pickup = d.offhand_class == 1;
@@ -806,8 +810,9 @@ impl Cod4Level {
     /// `G_RunMissile` (0x809727e), one frame of a missile (cod4-combat.md
     /// 10.2): a grenade resting on anything but the world drops once
     /// nothing holds it; the step to this frame's point is traced, a
-    /// bouncing grenade near a floor is set onto it, and the step ends in
-    /// the air, on a no-impact surface (freed) or in `MissileImpact`.
+    /// bouncing grenade that sticks is set off the face it met (10.2.1)
+    /// and any other near a floor onto it, and the step ends in the air,
+    /// on a no-impact surface (freed) or in `MissileImpact`.
     fn run_missile(&mut self, id: EntId) {
         let now = self.level_time();
         let Some(mut m) = self.missile_copy(id) else {
@@ -835,8 +840,17 @@ impl Cod4Level {
         }
         let (mut hit, mut stop) = self.step_trace(&m, goal);
         m.origin = stop;
+        let bouncing = m.e_flags & BOUNCING != 0;
         let settles = hit.fraction == 1.0 || hit.normal.z > 0.7;
-        if m.e_flags & BOUNCING != 0
+        if bouncing && sticks_to(&d, hit.normal) {
+            if hit.fraction < 1.0
+                && let Some((face, ends)) = self.face_under(&m, hit.normal)
+            {
+                let (on, origin, base) = stuck(ends, face.fraction, m.pos.base);
+                (m.origin, m.pos.base) = (origin, base);
+                (hit, stop) = (face, on);
+            }
+        } else if bouncing
             && settles
             && let Some(floor) = self.floor_below(&m)
         {
@@ -907,6 +921,15 @@ impl Cod4Level {
         let (top, bottom) = snap_ends(m.origin);
         let floor = self.missile_trace(top, bottom, m.owner, MASK_GRENADE);
         (floor.fraction != 1.0).then_some(floor)
+    }
+
+    /// The face a sticky grenade is set off: the contact of the trace
+    /// [`sticky_ends`] spans along the step's normal `n`, if any, and the
+    /// trace's ends.
+    fn face_under(&mut self, m: &Missile4, n: Vec3) -> Option<(Hit, (Vec3, Vec3))> {
+        let (out, back) = sticky_ends(m.origin, n);
+        let face = self.missile_trace(out, back, m.owner, MASK_GRENADE);
+        (face.fraction != 1.0).then_some((face, (out, back)))
     }
 
     /// A step that met nothing: a moving missile leaves its ground, and
@@ -1283,18 +1306,20 @@ impl Cod4Level {
 
     /// `BounceMissile` (0x80946ba, cod4-combat.md 10.2): the velocity at
     /// the moment of contact mirrored in the surface; a bouncing grenade's
-    /// scaled by its surface type's bounce factors and laid to rest on a
-    /// floor that holds it once under 20 units a second. Anything still
-    /// moving is pushed a tenth off the surface (never up), its arc and
-    /// tumble restarted there. True when the move changed by over 100, or
-    /// at rest.
+    /// scaled by its surface type's bounce factors and laid to rest where
+    /// it holds: a sticky one on any face (`stickiness` 1) or a floor (2
+    /// and 3), any other on a floor once under 20 units a second
+    /// (10.2.1). Anything still moving is pushed a tenth off the surface
+    /// (never up), its arc and tumble restarted there. True when the move
+    /// changed by over 100, or at rest.
     fn bounce_missile(&mut self, m: &mut Missile4, tr: &Hit, d: &WeaponDef) -> bool {
         let now = self.level_time();
         let at = contact_time(self.previous_time(), now, tr.fraction);
         let before = m.pos.delta_at(at);
         let (mirrored, dot) = mirror(before, tr.normal);
         m.pos.delta = mirrored;
-        // Sticky grenades hold to players only; nothing holds to a missile.
+        // A sticky grenade holds to anything but a player; nothing holds to
+        // a missile.
         let holds = (d.stickiness == 0 || tr.entity >= 64)
             && !self
                 .rt
@@ -1304,25 +1329,36 @@ impl Cod4Level {
                 .iter()
                 .any(|o| o.id.0 == tr.entity);
         let floor = tr.normal.z > 0.7;
-        if holds && (floor || d.stickiness == 3) {
+        if holds && (floor || d.stickiness == STICK_TO_ALL) {
             m.ground = tr.entity;
         }
         if m.e_flags & BOUNCING != 0 {
             if let Some(k) = bounce_factor(d, surface_type(tr.surface_flags), before, dot) {
                 m.pos.delta = (m.pos.delta.as_dvec3() * k).as_vec3();
             }
-            if holds && floor && m.pos.delta.length() < 20.0 {
+            let sticks = match d.stickiness {
+                STICK_TO_ALL => true,
+                2 | STICK_KEEP_YAW => floor,
+                _ => floor && m.pos.delta.length() < 20.0,
+            };
+            if holds && sticks {
                 let still = m.origin;
                 m.set_origin(still);
-                let lying = tumble_on_contact(
-                    &mut m.apos,
-                    at,
-                    tr.normal,
-                    Landing::Rest,
-                    &mut self.rt.host.cod4_mut().rand,
-                );
+                let lying = match d.stickiness {
+                    0 => tumble_on_contact(
+                        &mut m.apos,
+                        at,
+                        tr.normal,
+                        Landing::Rest,
+                        &mut self.rt.host.cod4_mut().rand,
+                    ),
+                    s => stuck_angles(m.apos.at(at), tr.normal, s == STICK_KEEP_YAW),
+                };
                 m.set_angle(lying);
                 m.surface_normal = tr.normal;
+                if !d.timed_detonation {
+                    m.next_think = 0;
+                }
                 return true;
             }
         }
@@ -2147,6 +2183,77 @@ fn snapped(stop: Vec3, fraction: f32, base_z: f32) -> (Vec3, Vec3, f32) {
     let base = z + f64::from(SNAP_DOWN) - f64::from(stop.z) + f64::from(base_z);
     (on, Vec3::new(on.x, on.y, on.z + SNAP_DOWN), base as f32)
 }
+
+/// Whether `G_RunMissile` sets a step that met a face of normal `n` off it
+/// as a sticky grenade (0x80974b9..0x80974d4, 0x8097f1c): `stickiness` 1
+/// on any face, 2 and 3 on one whose normal z is over 0.7.
+fn sticks_to(d: &WeaponDef, n: Vec3) -> bool {
+    match d.stickiness {
+        STICK_TO_ALL => true,
+        2 | STICK_KEEP_YAW => n.z > 0.7,
+        _ => false,
+    }
+}
+
+/// The sticky snap's trace from a step's `stop` on a face of normal `n`:
+/// [`SNAP_UP`] out along it to [`SNAP_DOWN`] in, each product kept and
+/// the sum stored (0x8097f46..0x8097fa5).
+fn sticky_ends(stop: Vec3, n: Vec3) -> (Vec3, Vec3) {
+    let f = F80::from_f32;
+    let along =
+        |k: f32| Vec3::from_array([0, 1, 2].map(|i| (f(n[i]) * f(k) + f(stop[i])).to_f32()));
+    (along(SNAP_UP), along(-SNAP_DOWN))
+}
+
+/// A sticky snap whose trace (`ends`) met the face at `fraction`: the
+/// sweep's point kept and stored, `trBase` moved by the kept point less
+/// the trace's end and `r.currentOrigin` the stored point plus the same,
+/// each component kept until its store (0x8098021..0x80980a1). Returns the
+/// stored point, the origin and `trBase`.
+fn stuck((out, back): (Vec3, Vec3), fraction: f32, base: Vec3) -> (Vec3, Vec3, Vec3) {
+    let f = F80::from_f32;
+    let mut parts = [[0.0f32; 3]; 3];
+    for i in 0..3 {
+        let p = f(out[i]) + (f(back[i]) - f(out[i])) * f(fraction);
+        let off = p - f(back[i]);
+        let on = p.to_f32();
+        parts[0][i] = on;
+        parts[1][i] = (off + f(on)).to_f32();
+        parts[2][i] = (f(base[i]) + off).to_f32();
+    }
+    let [on, origin, base] = parts.map(Vec3::from_array);
+    (on, origin, base)
+}
+
+/// The angles `BounceMissile` sticks a grenade at (0x80949fe..0x8094ac9;
+/// 0x8094c8c..0x8094d3a with `keep_yaw`, `stickiness` 3): off the tumble
+/// at the contact, `tumble`, the pitch and yaw of its forward laid in the
+/// face of normal `n` (0x8194824), or the yaw kept and the pitch laid on
+/// the face; then the roll that turns its up into the face's,
+/// `atan2(right . n, up . n)` in degrees.
+fn stuck_angles(tumble: Vec3, n: Vec3, keep_yaw: bool) -> Vec3 {
+    use vcod_common::x87::angle_vectors_libm;
+    let f = F80::from_f32;
+    let dot = |a: Vec3| f(a.x) * f(n.x) + f(a.y) * f(n.y) + f(a.z) * f(n.z);
+    let mut a = if keep_yaw {
+        Vec3::new(pitch_for_yaw_on_normal(tumble.y, n), tumble.y, 0.0)
+    } else {
+        let [forward, _, _] = angle_vectors_libm(tumble);
+        let back = -dot(forward);
+        let laid = [0, 1, 2].map(|i| (f(forward[i]) + f(n[i]) * back).to_f32());
+        Vec3::from(crate::game::builtins::math::vectoangles_1_7(laid))
+    };
+    let [_, right, up] = angle_vectors_libm(a);
+    let atan = dot(right).to_f64().atan2(dot(up).to_f64());
+    let pi = F80::from_f64(std::f64::consts::PI);
+    a.z = (F80::from_f64(atan) * f(180.0) / pi).to_f32();
+    a
+}
+
+/// `stickiness`: 1 holds on any face, 3 on a floor keeping its yaw (2 on a
+/// floor as 1 does).
+const STICK_TO_ALL: i32 = 1;
+const STICK_KEEP_YAW: i32 = 3;
 
 /// `eFlags` 0x1000000, which `G_InitGrenadeEntity` sets on a grenade that
 /// bounces (cod4-combat.md 10.2).
