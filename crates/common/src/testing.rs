@@ -295,6 +295,30 @@ pub fn bsp_replacing_models(bsp: &[u8], blocks: &str) -> Vec<u8> {
     bsp_with_entities(&out, &(kept + blocks))
 }
 
+/// An IBSP59 map with every open leaf under `node`'s front child in area 1,
+/// as `tools/bsp_split_areas.py` builds it for a retail run.
+pub fn bsp_splitting_areas(bsp: &[u8], node: usize) -> Vec<u8> {
+    let mut out = bsp.to_vec();
+    let word = |b: &[u8], o: usize| i32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+    let (nodes, leafs) = (
+        word(bsp, 8 + 20 * 8 + 4) as usize,
+        word(bsp, 8 + 21 * 8 + 4) as usize,
+    );
+    let mut stack = vec![word(bsp, nodes + node * 36 + 4)];
+    while let Some(c) = stack.pop() {
+        if c >= 0 {
+            let at = nodes + c as usize * 36;
+            stack.extend([word(bsp, at + 4), word(bsp, at + 8)]);
+            continue;
+        }
+        let at = leafs + (-1 - c) as usize * 36 + 4;
+        if word(bsp, at) >= 0 {
+            out[at..at + 4].copy_from_slice(&1i32.to_le_bytes());
+        }
+    }
+    out
+}
+
 /// A committed capture under this crate's `tests/fixtures/`, by relative path.
 pub fn fixture(rel: &str) -> Vec<u8> {
     let path = PathBuf::from(crate::manifest_dir!())

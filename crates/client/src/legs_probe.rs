@@ -10,7 +10,10 @@
 //! whose short stops and swaps take a legs clip back while it still blends
 //! out, beside the same `probe_legs`. Under one starting `both` it runs
 //! [`BOTH_SCRIPT`], whose grenade throws and aimed pistol shots play the
-//! animscript's `both` lines, beside `client-probes/probe_both`.
+//! animscript's `both` lines, beside `client-probes/probe_both`. Under one
+//! starting `jump` it runs [`JUMP_SCRIPT`], whose running jumps with the
+//! frag, the colt and empty hands play the `jump` event's run clauses,
+//! beside the same `probe_both`.
 
 use std::time::Instant;
 use vcod_common::net;
@@ -38,9 +41,16 @@ struct Step {
     /// The trigger held this long from the step's start, then released: a
     /// grenade throws on the release.
     press_ms: u128,
-    /// The weapon the step asks for, by its configstring 7 name.
+    /// The weapon the step asks for, by its configstring 7 name, or
+    /// [`EMPTY_HANDS`].
     weapon: Option<&'static str>,
+    /// Jump held this long from the step's start.
+    jump_ms: u128,
 }
+
+/// A step's `weapon` that asks for no weapon: a cmd byte of 0 lowers the
+/// one held (cod11-combat.md 1.8).
+const EMPTY_HANDS: &str = "none";
 
 const fn step(label: &'static str, ms: u128, forward: i8, right: i8, crouch: bool) -> Step {
     Step {
@@ -54,6 +64,7 @@ const fn step(label: &'static str, ms: u128, forward: i8, right: i8, crouch: boo
         ads: false,
         press_ms: 0,
         weapon: None,
+        jump_ms: 0,
     }
 }
 
@@ -71,6 +82,10 @@ const fn ads(s: Step) -> Step {
 
 const fn throw(press_ms: u128, s: Step) -> Step {
     Step { press_ms, ..s }
+}
+
+const fn jump(jump_ms: u128, s: Step) -> Step {
+    Step { jump_ms, ..s }
 }
 
 const fn switch(weapon: &'static str, s: Step) -> Step {
@@ -185,12 +200,40 @@ const BOTH_SCRIPT: &[Step] = &[
     step("end", 1500, 0, 0, false),
 ];
 
+/// The `jump` capture's walk: a running jump with the frag, the colt and
+/// empty hands, which the `jump` event plays as `both pb_runjump_takeoff_pistol`
+/// (`weaponclass pistol AND grenade, movetype run`) and `both
+/// pb_runjump_takeoff` (`weapons none, movetype run`; cod11-movers.md 15.8.2),
+/// each landed on the run. A backpedal after each takes the body back toward
+/// the mark.
+const JUMP_SCRIPT: &[Step] = &[
+    step("settle", 1500, 0, 0, false),
+    switch("fraggrenade_mp", step("to_frag", 2500, 0, 0, false)),
+    step("run_frag", 600, 127, 0, false),
+    jump(100, step("jump_frag", 600, 127, 0, false)),
+    step("land_frag", 400, 127, 0, false),
+    step("stop_frag", 1000, 0, 0, false),
+    step("back_frag", 1500, -127, 0, false),
+    switch("colt_mp", step("to_colt", 2500, 0, 0, false)),
+    step("run_colt", 600, 127, 0, false),
+    jump(100, step("jump_colt", 600, 127, 0, false)),
+    step("land_colt", 400, 127, 0, false),
+    step("stop_colt", 1000, 0, 0, false),
+    step("back_colt", 1500, -127, 0, false),
+    switch(EMPTY_HANDS, step("to_none", 2500, 0, 0, false)),
+    step("run_none", 600, 127, 0, false),
+    jump(100, step("jump_none", 600, 127, 0, false)),
+    step("land_none", 400, 127, 0, false),
+    step("end", 1500, 0, 0, false),
+];
+
 /// Which walk a `--save-legs` run takes, off its `--capture-tag`.
 pub enum Walk {
     Legs,
     Torso,
     StopGo,
     Both,
+    Jump,
 }
 
 impl Walk {
@@ -199,6 +242,7 @@ impl Walk {
             Some(t) if t.starts_with("torso") => Walk::Torso,
             Some(t) if t.starts_with("stopgo") => Walk::StopGo,
             Some(t) if t.starts_with("both") => Walk::Both,
+            Some(t) if t.starts_with("jump") => Walk::Jump,
             _ => Walk::Legs,
         }
     }
@@ -208,6 +252,7 @@ impl Walk {
         match self {
             Walk::Torso => ("probe_torso", "torso"),
             Walk::Both => ("probe_both", "both"),
+            Walk::Jump => ("probe_both", "jump"),
             Walk::Legs | Walk::StopGo => ("probe_legs", "legs"),
         }
     }
@@ -261,6 +306,7 @@ impl LegsProbe {
                 Walk::Torso => TORSO_SCRIPT,
                 Walk::StopGo => STOPGO_SCRIPT,
                 Walk::Both => BOTH_SCRIPT,
+                Walk::Jump => JUMP_SCRIPT,
             },
             walk,
             switch: None,
@@ -324,6 +370,9 @@ impl LegsProbe {
             if into < s.press_ms {
                 cmd.buttons |= BUTTON_ATTACK;
             }
+            if into < s.jump_ms {
+                cmd.up = 127;
+            }
         }
         cmd
     }
@@ -345,7 +394,10 @@ impl LegsProbe {
                 .get(7)
                 .map(|w| crate::entities::split_weapon_list(w))
                 .unwrap_or_default();
-            self.switch = list.iter().position(|w| w == name).map(|i| i as u8 + 1);
+            self.switch = match name {
+                EMPTY_HANDS => Some(0),
+                _ => list.iter().position(|w| w == name).map(|i| i as u8 + 1),
+            };
             println!("legs: asking for {name} ({:?})", self.switch);
         }
         if self.switch == Some(ps_weapon) {
@@ -478,7 +530,7 @@ impl LegsProbe {
         ));
         for s in self.script {
             out.push_str(&format!(
-                " {} {}ms f{} r{}{}{}{}{}{}{};",
+                " {} {}ms f{} r{}{}{}{}{}{}{}{};",
                 s.label,
                 s.ms,
                 s.forward,
@@ -493,6 +545,11 @@ impl LegsProbe {
                     String::new()
                 },
                 s.weapon.map_or(String::new(), |w| format!(" weapon {w}")),
+                if s.jump_ms > 0 {
+                    format!(" jump{}ms", s.jump_ms)
+                } else {
+                    String::new()
+                },
             ));
         }
         out.push('\n');

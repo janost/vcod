@@ -494,10 +494,15 @@ otherwise.
   test sets it too. A 1.5 or UO body's bones for a trace or a tag link come
   from the engine's own unnormalized anim records and skeleton build
   (`PoseBuffer::stored_worlds`, combat doc 3.1.2),
-  not the glam pose. The client's world runs `Arith::for_client()` on every
-  protocol: the Windows clients are one MSVC build that stores some of those
-  and keeps the rest (8), so a client replay of a Linux capture corrects in
-  the last bits.
+  not the glam pose. A 1.1 body's come from 1.1d's
+  (`PoseBuffer::kept_worlds`): off the glam pose a tag on two clips at near
+  equal weights read 0.25 degrees off retail's (movers doc 15.8.1). A 1.1
+  `dropItem` starts off them too, at the entity's own origin, which a
+  `setOrigin` earlier in the thread has moved (items doc 14.1.1), and the
+  client draws a 1.1 body off them (`PoseBuffer::locals_from_kept`, 15.8.3). The
+  client's world runs `Arith::for_client()` on every protocol: the Windows
+  clients are one MSVC build that stores some of those and keeps the rest
+  (8), so a client replay of a Linux capture corrects in the last bits.
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in
   retail's BSP leaf order (`leafwalk.rs`). A patch clips only from a leaf on
   the path that lists it: mp_carentan's 69, 109, 283 and 284 are in no list
@@ -666,7 +671,9 @@ otherwise.
 - A `clipOnly` weapon (the frag) has no reserve entry on the wire.
 - A raise out of empty hands leaves the anim conditions on `weapons none`
   for the rest of its cmd; a raise out of a held weapon moves them at once
-  (cod11-movers.md 15.8, "The weapon the selection reads"). A released frag
+  (cod11-movers.md 15.8, "The weapon the selection reads"). On 1.5 and UO
+  the legs and torso select ahead of `PM_Weapon`, so by the weapon the cmd
+  started with either way (`AnimInputs::selects_by`, 15.8.2). A released frag
   throws on the cmd that takes `weaponDelay` to 0, not to 1 (combat doc
   1.14, "The throw's cmd").
 - An item's `count` of 0 means unset. A drop writes -1 for empty.
@@ -774,12 +781,15 @@ otherwise.
   (combat doc 16.3, 16.4).
 - A player's clip plays at the rate its ground speed gives, starts at a phase
   off the clip it replaces or the level time, and blends 120-250 ms (30 into
-  a fire anim) (`vcod_common::animclock`, movers doc 15). Its clock runs on
-  level time and the slot number, so a pose A/B replays cmds on retail's
-  level times. The client runs the same clock on render time and measures
-  the rate on the newest snapshot's time and `trBase`. Both pose through
-  `playerpose::pose_player`: the torso and legs clips blend per bone as two
-  tree nodes, weighted 1 and 0.01 under a torso anim.
+  a fire anim, a script line's `blendtime` where it has one: 100 into the
+  stock jump takeoffs, 50 into two landings; one of 0 or less plays as none,
+  and takes a fire anim's 30 away) (`vcod_common::animclock`,
+  movers doc 15, 15.8.2). Its clock runs on level time and the slot number,
+  so a pose A/B replays cmds on retail's level times. The client runs the
+  same clock on render time and measures the rate on the newest snapshot's
+  time and `trBase`. Both pose through `playerpose::pose_player`: the torso
+  and legs clips blend per bone as two tree nodes, weighted 1 and 0.01 under
+  a torso anim.
 - A 1.5 or UO server samples a clip at the engine's node time, a float
   stepped by 50 ms frames (`Layer::time`, `PoseInputs::node_time`), not its
   seconds (combat doc 3.1.4). A UO seat's leaves each

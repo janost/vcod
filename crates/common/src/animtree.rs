@@ -334,8 +334,11 @@ pub struct AnimMotion {
     /// `moveSpeed`, whose rate reads the vertical travel alone (0x287f5).
     pub vertical: bool,
     /// `animation_t +0x40`: the blend a change into this anim takes in place
-    /// of the setter's own, 30 for a `FIREWEAPON` anim (0x2888d) and 0 for
-    /// none (the engine's -1).
+    /// of the setter's own: what the script's lines left there, a
+    /// `blendtime` or 30 for a `FIREWEAPON` anim
+    /// ([`AnimScript::blend_records`](crate::animscript::AnimScript::blend_records)),
+    /// and 0 for none: the engine's -1, or any value not positive, which the
+    /// setter passes over as it does -1 (0x2a6f7).
     pub blend_ms: i32,
     /// `animation_t +0x50` bit 0x40: a `DEATH` anim (0x288bb), whose
     /// `moveSpeed` the parser zeroes (0x288a9).
@@ -364,18 +367,16 @@ impl PlayerAnims {
         let records = script.anim_records();
         let climb = crate::animscript::movetype_bit("climbup")
             | crate::animscript::movetype_bit("climbdown");
-        // `BG_ParseCommands` flags every anim line under these two events
-        // (0x28868..0x288bb), after `moveSpeed` was computed.
-        let event_anims = |event: &str| -> HashSet<String> {
-            script.event(event).map_or_else(HashSet::new, |b| {
-                b.clauses
-                    .iter()
-                    .flat_map(|c| c.legs.iter().chain(&c.torso))
-                    .map(|a| a.name.to_ascii_lowercase())
-                    .collect()
-            })
-        };
-        let (deaths, fires) = (event_anims("death"), event_anims("fireweapon"));
+        // `BG_ParseCommands` flags every anim line under `DEATH`
+        // (0x2889c..0x288bb), after `moveSpeed` was computed.
+        let deaths: HashSet<String> = script.event("death").map_or_else(HashSet::new, |b| {
+            b.clauses
+                .iter()
+                .flat_map(|c| c.legs.iter().chain(&c.torso))
+                .map(|a| a.name.to_ascii_lowercase())
+                .collect()
+        });
+        let blends = script.blend_records();
         let motions = (0..index.len() as i32)
             .map(|wire| {
                 let node = index.node(&tree, wire)?;
@@ -408,7 +409,7 @@ impl PlayerAnims {
                     move_speed,
                     move_speed_f,
                     vertical: move_speed != 0 && movetypes & climb != 0,
-                    blend_ms: if fires.contains(&name) { 30 } else { 0 },
+                    blend_ms: blends.get(&name).copied().filter(|&b| b > 0).unwrap_or(0),
                     death,
                 })
             })

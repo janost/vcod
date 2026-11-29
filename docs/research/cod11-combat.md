@@ -1311,9 +1311,11 @@ snapshot than the frag's `fireTime` takes the weapon away, so a selection
 once per server frame read 122 there, one flip. INFERRED: retail's 634 is
 the same two cmds.
 
-INFERRED, and unmeasured: vcod applies the throw's rule to the rest of the
-event clauses, so it also reaches `fireweapon`'s pistol-ADS clause and
-`jump`'s two run clauses. No capture covers either.
+INFERRED: vcod applies the throw's rule to the rest of the event clauses, so
+it also reaches `fireweapon`'s pistol-ADS clause and `jump`'s two run
+clauses. VERIFIED, live since: the both capture (cod11-movers.md 15.8)
+covers the first and the jump captures (15.8.2) the second, on 1.1d, 1.5b
+and UO.
 
 **As implemented.** `pmove::weapon`'s `pullback`, `grenade_hold`,
 `melee_check` and `melee_finish`, with the two-arm `pickup` and the short

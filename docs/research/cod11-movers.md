@@ -1584,6 +1584,7 @@ times. VERIFIED, vcod measurement:
 | each clip slerped over the last at its share of the weight | move-to-idle blends up to 0.73 units off on the hand (`pb_combatrun_forward_loop` keys the clavicles' translations, `pb_stand_alert` does not); a stance change 2.1 degrees |
 | no blend | a change up to 24 units off over its first frames |
 | also rate held at 1, every clip from time 0 | strafe 34 units off, run 14, steady state |
+| the first row, the tags built off 1.1d's records (15.8.1) | within 0.01 units, 0.09 degrees, blends included |
 
 Nothing stays open; the spawn idle's phase is the join time ("Where the
 250 ms came from"). A crouched stop picks `idlecr` at 84 u/s with no move key
@@ -1633,7 +1634,8 @@ logged every frame while the body fires standing, running, strafing, crouched
 and aimed, and reloads backing, strafing and crouched. Ours replays the cmds
 (`legs_ab::a_body_firing_and_reloading_on_the_move_is_posed_like_retail`):
 every tag within 0.04 units and 0.13 degrees of retail's on all 559 frames,
-blends included. Beyond the anim selection (player-model-anim-system.md, "Walk
+blends included (0.01 and 0.09 with the tags built off 1.1d's records,
+15.8.1). Beyond the anim selection (player-model-anim-system.md, "Walk
 against run" and "The weapon event's movetype") that took two things:
 
 - Signed sums. VERIFIED, `cod_lnxded` 0x080b7160 (the xanim loader): a
@@ -1826,14 +1828,14 @@ raised to 500, 15.7), each the clip plus 50 (`BG_ExecuteCommand` 0x298d5,
 so the shared node above has no stock trigger. VERIFIED, vcod measurement,
 `legs_ab::a_body_playing_both_lines_is_posed_like_retail`: ours replays the
 cmds and matches the selection and `legsTimer` on every snapshot and all
-fourteen tags within 0.01 units and 0.13 degrees on all 438 frames, blends
-in and out of every `both` clip included. VERIFIED, live (retail 1.5b and UO
-1.51b, the same recipe, client halves `-legs-client-both-1.5.txt` and
-`-both-uo.txt`): the same writes and timers; ours selects them on every
-snapshot (`..._selects_retails_anims_on_15`, `_on_uo`). Two more 1.1d
-takes the gate did not keep read 0.22 and 0.19 degrees on two blending
-frames where the third throw's legs give way to a run clip that holds one
-snapshot before the last frag is taken.
+fourteen tags within 0.01 units and 0.09 degrees on all 438 frames (0.13
+before 15.8.1), blends in and out of every `both` clip included. VERIFIED,
+live (retail 1.5b and UO 1.51b, the same recipe, client halves
+`-legs-client-both-1.5.txt` and `-both-uo.txt`): the same writes and timers;
+ours selects them on every snapshot (`..._selects_retails_anims_on_15`,
+`_on_uo`). Other takes, where the third throw's legs give way to a run clip
+that holds one snapshot, are 15.8.1; the `jump` event's run clauses, also
+`both` lines, are 15.8.2.
 
 **The weapon the selection reads.** VERIFIED, `game.mp.i386.so` 1.1d:
 `PmoveSingle` calls `BG_AnimUpdatePlayerStateConditions` (0x2a2ec) first
@@ -1853,7 +1855,8 @@ held) until the next cmd. INFERRED: so a raise from weapon 0 changes the
 legs a cmd late, which a snapshot shows when the raise is its last cmd
 (the both capture's 39638). vcod: the server's per-cmd anim update reads the
 weapon after the pmove unless the cmd started with weapon 0
-(`server::cod1_think`, `Round::weapon_in`).
+(`server::cod1_think`, `Round::weapon_in`). 1.5b and UO select ahead of the
+pickup: 15.8.2.
 
 VERIFIED, `cod_lnxded` 0x080bf8ac, whose arguments (DObj, anim, root, weight,
 time, rate) match syscall 0x8a's as the setter passes them (cgame 0x300039e1
@@ -1939,6 +1942,172 @@ different player in the slot finds the lerp frames zeroed. vcod:
 `entities::drop_departed` drops the departed clients' pair when the drawn
 pair's older snapshot moves on; a jump over several snapshots checks only
 the two it lands between.
+
+#### 15.8.1 A tag on a body blending two clips
+
+VERIFIED (the instructions), `cod_lnxded` 1.1d, the sampler 0x080b8370: for
+each clip with a rotation track it finds the two keys around the frame (the
+byte frame list searched at 0x080b8496..0x080b8502), lerps each of the four
+shorts, `s0 + (s1 - s0) * frac` (0x080b8550..0x080b8573), scales it by the
+clip weight over 32767 (0x080db1ec, 0x080b83bd) and adds it into the bone's
+sum. No clip's rotation is slerped or normalized before the sum.
+
+VERIFIED, live (retail 1.1d, 2026-11-28, the both recipe above taken three
+times plain and four times under `tools/re/gdb_gunner_tree.py`): the third
+throw ends one of two ways. In three takes its legs give way to the
+grenade's run clip (legsAnim 103) for one snapshot and to the empty hands'
+(65) on the next, once the frag is gone, so three legs nodes blend at once
+(`movers/mp_carentan-dm-both-handoff.txt` beside
+`-legs-client-both-handoff.txt`); in two the throw lands a cmd into the run
+and plays its `torso` line over it (`-both-runthrow.txt`). VERIFIED, vcod
+measurement, the link posed off vcod's unit pose (each clip slerped between
+its keys): the handoff takes read 0.24 and 0.25 degrees off retail's on a
+foot on one frame each, where the fading throw and the run clip it hands to
+sit near equal weights (0.58 and 0.42 in the gdb take), and the run throws
+0.22, over the gate's 0.2.
+
+VERIFIED, live under gdb (`movers/mp_carentan-dm-both-handoff-gdb.txt`, the
+handoff take's steps from 37900 to 38150): node 63 (the throw) fades from 1
+over 120 ms, node 103 is raised at the spread phase 0.379 and cleared from
+0.41725 over the whole 200 ms of the next set, and node 65 starts at node
+103's time 0.429125, every weight, goal time, node time and rate the same
+as vcod's clocks to the printed digits. INFERRED: the tree matched and the
+pose did not, so the difference is the sum; two clips near equal weight
+whose keys sit far apart sum to a short vector, which the per-clip lerp
+against slerp moves most.
+
+vcod: `link::tag_frame` builds a 1.1 player's tag off the engine records
+(`PoseBuffer::kept_worlds`, 1.1d's sum and build, combat doc 3.1.3), as the
+1.1 bone trace already did, not the unit pose. VERIFIED, vcod measurement,
+`legs_ab`: the seven takes within 0.01 units and 0.09 degrees on every frame
+(`a_throw_handing_its_legs_to_a_run_is_posed_like_retail` keeps the
+`-both-handoff` and `-both-runthrow` pairs); the both gate 0.13 degrees to
+0.09, the torso gate 0.04 units and 0.13 degrees to 0.01 and 0.09, the legs
+walk's feet, hand and head to within 0.01 units and 0.09 degrees, blends
+included. 1.5b's and UO's tags already took their engines' records
+(`PoseBuffer::stored_worlds`).
+
+#### 15.8.2 The jump's run clauses
+
+VERIFIED (the instructions), `game.mp.i386.so` 1.1d, `BG_ParseCommands`
+(0x28650): a line's `blendtime` (0x289a3, the string at 0x6e82f) stores
+`strtol` of its value in the line's anim record, `+0x40` (0x28a0b, records
+0x5c apart), the blend the setter takes in place of its own (0x2a6ab, above).
+VERIFIED, the same store in 1.5b (0x17096..0x170a4), UO (0x1af06..0x1af14),
+`cod2_lnxded` 1.3 (0x80d8187..0x80d8195, records 0x60 apart) and
+`cod4_lnxded` 1.7 (0x804e626..0x804e65c). VERIFIED, the stock 1.1
+`mp/playeranim.script`: every `blendtime` is on a `jump` or `jumpbk` line
+(100: the four takeoffs and `pb_chicken_dance_crouch`) or a `land` line (50:
+`pb_runjump_land`, `pb_standjump_land`), one value an anim.
+
+VERIFIED, live (retail 1.1d, 2026-11-28, `client-probes/probe_both` beside a
+`--save-legs --capture-tag jump` client, `movers/mp_carentan-dm-jump.txt`
+beside `-legs-client-jump.txt`, recipe in each header): a jump on the run
+with the frag and with the colt writes legsAnim 98 and with empty hands 102,
+each flipping the torso's toggle on 0: the `both` lines of `weaponclass
+pistol AND grenade, movetype run` (`pb_runjump_takeoff_pistol`) and
+`weapons none, movetype run` (`pb_runjump_takeoff`). A second take (not
+kept) wrote the same. VERIFIED, live under gdb
+(`movers/mp_carentan-dm-jump-gdb.txt`): the frag's takeoff raises node 98
+and clears node 103, the run it leaves, with goal time 0.1 each.
+
+VERIFIED, vcod measurement,
+`legs_ab::a_body_jumping_on_the_run_is_posed_like_retail`: ours selected
+retail's anims and timers on every snapshot already, but blended each
+takeoff over 250 ms (a still clip out of a movement clip) and each landing
+by the setter's own rule, up to 19 units and 102 degrees off retail's tags;
+with the record's blend, all fourteen tags within 0.01 units and 0.09
+degrees on all 426 frames. vcod: `AnimScript::blend_records`,
+`PlayerAnims::load` (`AnimMotion::blend_ms`), which every engine's clock
+reads.
+
+**`blendtime 0` and no blendtime.** VERIFIED (the instructions),
+`game.mp.i386.so` 1.1d: `BG_FinalizePlayerAnims` writes -1 into `+0x40` of
+each record that reads 0 (0x27ea3..0x27ea9, 0x27f17..0x27f1d), then calls
+`BG_AnimParseAnimScript` (0x27ff4) with a second argument of 0 (0x27fec),
+which it stores at 0x91028 (0x28c44) and both `+0x40` stores test (0x287ba,
+0x289e4); it is the only caller. The `FIREWEAPON` store of 30 (0x2888d)
+runs as the anim's name is read, ahead of the line's modifiers
+(0x288c0..), and `blendtime` stores `strtol(token, 0, 10)` whatever it
+reads (0x289ed..0x28a0b): 0 for `0` or a word, a negative for a negative.
+So each line overwrites what an earlier one left: a `blendtime` on a fire
+line replaces its 30, a later fire line an earlier `blendtime`. The setter
+keeps the record's value only when positive (`test edx,edx; jg` at
+0x2a6f7..0x2a6f9) and otherwise takes its own rule, never below what it
+held (0x2a84e), so 0 and -1 blend alike: `blendtime 0` plays as no
+blendtime, and on a fire line takes the 30 away. VERIFIED, the same in 1.5b
+(-1 at 0x16409..0x16412 and 0x16468..0x16471, the parse called at
+0x1659f; 30 at 0x16ebf; `atoi` into `+0x40` at 0x1709f..0x170a4 behind the
+flag test at 0x1707a; the setter loads `+0x40` at 0x18df8 and keeps it on
+`cmp 0; jle` at 0x18eb6..0x18eba) and UO (-1 at 0x1a26e..0x1a277 and
+0x1a2cd..0x1a2d6, the parse at 0x1a404, 30 at 0x1ad2f, `atoi` into `+0x40`
+at 0x1af0f..0x1af14 behind 0x1aeea, the setter 0x1cf6a and
+0x1d028..0x1d02c). vcod: `AnimScript::blend_records` keeps each anim's last
+write in file order and `AnimMotion::blend_ms` takes it when positive, else
+0, the setter's own rule
+(`animscript::tests::a_blendtime_and_the_fire_blend_write_the_record_in_file_order`).
+`cod2_lnxded` and `cod4_lnxded`'s default and setter test were not read.
+
+**On 1.5b and UO.** VERIFIED, live (retail 1.5b and UO 1.51b, 2026-11-29,
+the recipe above with tags `jump-1.5` and `jump-uo`,
+`movers/mp_carentan-dm-jump-1.5.txt` beside `-legs-client-jump-1.5.txt` and
+`-jump-uo.txt` beside `-legs-client-jump-uo.txt`): the takeoffs are the same
+`both` lines, the torso toggled on 0: 1.5b writes legsAnim 98 for the frag
+and the colt and 102 for empty hands, as 1.1d; UO, whose index runs its own,
+161 and 165. No landing writes a land anim: each goes to the run.
+INFERRED: 1.5's land anim comes from the crash land's damage arm alone
+(1.5b 0x2144f, vcod's `pmove::frame` `land_anim`). VERIFIED, vcod measurement,
+`legs_ab::a_body_jumping_on_the_run_is_posed_like_retail_on_15` and `_on_uo`,
+ours spawned on retail's spawn point: the selection and `legsTimer` on every
+snapshot and all fourteen tags within 0.01 units and 0.09 degrees on all 426
+frames each; with each line's blend dropped (the fire 30 kept), 8 rows part
+on each.
+
+**A raise selects the legs a cmd late on 1.5b and UO.** VERIFIED, live (the
+1.5b take): the frag's raise out of the carbine lands on the last cmd of
+the 27200 snapshot (commandTime 27182, `weaponstate` 1), which still reads
+the carbine's idle, legsAnim 634; the frag's 120 comes on the next. 1.1d's
+take at the same commandTime reads 120 at once (15.8, "The weapon the
+selection reads"). A first UO take (not kept: its client stalled 400 ms
+later) read the same at 27200, 697 and then 183. VERIFIED (the
+instructions): 1.5b's `PmoveSingle` calls
+`BG_AnimUpdatePlayerStateConditions` first (0x27ed0) and its main arm the
+footsteps (0x24ae8, at 0x28889) ahead of `PM_Weapon` (0x2888e); UO the same
+(0x2d549; 0x2e04e, 0x2e053). INFERRED: the continuous selection inside the
+footsteps reads the conditions the cmd started with, and the pickup's
+rewrite (15.8) reaches only the weapon events after it. vcod:
+`AnimInputs::selects_by`, the weapon the cmd's pmove started with, on 1.5
+and UO (`server::cod1_think`); without it the 1.5b gate reads 120 at 27200
+and 38 rows part through the blend that follows.
+
+#### 15.8.3 The drawn body's sum
+
+VERIFIED (the instructions), `CoDMP.exe` 1.1, 0x484280: the client's
+sampler takes the arguments 0x080b8370 does (the clip, its bone list, the
+frame, the weight, the records). It scales the weight by the 1/32767 at
+0x568ed8 and stores it (0x484288..0x48429a). For each clip with a rotation
+track it finds the two keys around the frame (0x484180), lerps each short,
+`(s1 - s0) * frac + s0` with the fraction kept on the stack
+(0x4843c1..0x4843db, the two-short arm), times the stored scale, and adds
+it into the bone's record (0x4843df..0x4843e6). No `fsqrt` in the body:
+no clip's rotation is normalized before the sum, as on the server (15.8.1).
+VERIFIED (the instructions), the same prologue and the 1/32767 scale at
+`+0x8` in 1.5's `CoDMP.exe` (0x489810, constant 0x5a85e0) and UO's
+`CoDUOMP.exe` (0x497000, constant 0x5b9b90), each body free of `fsqrt`
+with the fifteen adds into the record that 1.1's has. INFERRED: all three
+clients draw a body off that sum, and their tree walk and skeleton build
+are the servers' too (same engine source); neither was read.
+
+vcod: a 1.1 body the client draws is posed with its engine records
+(`PoseInputs::arith` `Arith::Kept`) and its locals rebuilt off their build
+(`PoseBuffer::locals_from_kept`), so the drawn bones are 1.1d's sum, not
+the slerped clips' blend. The 1.5 and UO bodies the client draws still take
+the slerped blend (`pose_player_drawn`). VERIFIED, vcod measurement,
+`skeleton::tests::a_pose_drawn_off_the_kept_records_is_the_engines_sum`:
+two clips at 0.58 and 0.42, one between keys a third of a turn apart, put
+the drawn local on the lerped sum, where the slerped blend reads 2.3 degrees
+off it. No retail capture of a drawn body's bone exists: the change on
+screen is a pixel check (a body through the blends of 15.8.1), pending.
 
 ### 15.9 A bone asked for before the anim update
 
@@ -3804,12 +3973,11 @@ the three captures to the last `PROBE` line, and matches every mover's
 entry to and exit from the snapshot, its sound events, `loopSound` and
 `constantLight` against the capture pairs, and every bullet impact's
 event and `surfType`, the client spawned on the capture's spawn point.
+`door::area_portal` opens and shuts 26.11's portals; `portals_ab` gates
+them.
 
 Not modelled:
 
-- Area portals (`trap_AdjustAreaPortalState` in `Use_BinaryMover` and
-  `Reached_BinaryMover`): no stock MP map has one, and mp_carentan's lump
-  is one area, so nothing here measures them.
 - A round through a `func_static`, `func_bobbing` or `func_pendulum`,
   also linked at -1 (26.9's rule): ported with the doors, measured only on
   a door.
@@ -3920,3 +4088,70 @@ sent from that frame (`eType` 5, `constantLight` 0). INFERRED, off those
 and `G_CallSpawnEntity` (0x617d4), which calls the classname's spawn
 function as the map load does: the spawn reads no key (`G_ParseSpawnVars`
 cleared them, section 18) and the entity keeps model 0, the world's.
+
+### 26.11 Area portals
+
+A door is what joins two areas: the snapshot cull and `trap_InPVS` (26.8)
+test `CM_AreasConnected` (docs/protocol-1.1.md, "Which entities a client is
+sent"), and only a door's portal joins two areas' floods. No stock MP map has
+a door or a second area a door could join (protocol doc), so this was read on
+a crafted map.
+
+VERIFIED (the instructions), 1.1d game module: `trap_AdjustAreaPortalState`
+(0x63a00) has three callers. `Use_BinaryMover`'s three opening arms (the
+team to state 3 at 0x56247, to 9 at 0x5629a, and the swing away from the
+activator to 9 at 0x561b8) meet at 0x562ac: the use's sound and `loopSound`,
+both skipped in the first 4000 ms, then `trap_AdjustAreaPortalState(ent, 1)`
+when `teammaster` (+0x264) is the door itself or NULL (0x562f3..0x5630b).
+`Reached_BinaryMover`'s 4-to-0 arm (0x55d74..0x55db2) and 10-to-7 arm
+(0x55e9b..0x55f14), after their sounds, call it with 0 under the same test
+(0x55f21..0x55f2f). `Think_SpawnNewAutoDoorTrigger` (0x57da4..0x57dfb), a
+start-open rotating door, calls it with 1 under the test after its
+`SetMoverState(8)`. The reversing uses and the 1-to-2 ends never call it.
+VERIFIED (the instructions), 1.5b (`Use_BinaryMover` 0x57eb3, 0x57fc8,
+0x5809a; `Reached_BinaryMover` 0x5786f, 0x57aa9; the auto trigger's body
+0x58ee9) and UO (0x629f7, 0x62b0c, 0x62bde; 0x623b3, 0x625ed; 0x63a2d): the
+same calls, each arm with its own copy of the test on `teammaster` (+0x26c,
+UO +0x274). INFERRED, off section 25 (only a tramcar master is its own
+`teammaster`): every door but a team slave opens and shuts its portal.
+
+VERIFIED (the instructions), cod_lnxded: syscall 48 (0x8089640) does nothing
+for an entity whose `areanum2` (0x83577dc, `areanum` at 0x83577d8, 0x17c
+per entity) is -1, else calls `CM_AdjustAreaPortalState(areanum, areanum2,
+open)` (0x8053e6c). That returns for an area below 0 and `Com_Error`s on one
+at or past `numAreas`; opening adds 1 to `[a1][a2]` and `[a2][a1]`; closing subtracts 1
+from both only while `[a2][a1]` is non-zero (0x8053eea), so a pair never
+goes below 0; then `CM_FloodAreaConnections` (0x8053afc) numbers the floods
+from 1 in area order, each through every pair whose count is above 0.
+`numAreas` is one past the highest area a leaf carries (0x804ae8d), and the
+map load floods once (0x804b791). VERIFIED (the instructions), 1.5b (the
+`areanum2` test at 0x808d8d3, `CM_AdjustAreaPortalState` 0x8057b6f, its
+flood 0x8057b0a) and UO (0x808e6aa, 0x80579a3, 0x805793e): the same.
+INFERRED, off docs/research/cod11-map-cycle.md 4.7 (`SV_MapRestart_f` calls
+no `CM_LoadMap`): a restart keeps the counts, so a door open at a restart
+holds its portal open into the next round.
+
+The measurement: mp_carentan with the stock blocks of `*4`, `*6`, `*8` and
+`*9` replaced by `crates/server/tests/fixtures/portals/mp_carentan-portals.ent`
+and every open leaf under node 616's front child (x 1024..2048, y past
+2048: 109 leafs) moved to area 1 (`tools/bsp_split_areas.py`; clusters and
+the PVS untouched). `door_p` (`*6`, `wait` 1) and `door_q` (`*4` at (1300,
+2048, 0), `wait` 3) both link to areas 1 and 0; `m1` (`*9` at (1300, 2150,
+40)) links only to area 1, `m0` (`*8` at (1300, 1900, 40)) only to area 0,
+both in the PVS of the two spots below. `client-probes/probe_portals` holds
+one client at (1100, 1700) in area 0, uses `door_p`, then `door_p` and
+`door_q` 500 ms apart, moves him to (1100, 2400) in area 1, uses `door_q`,
+then uses `door_p` and again 200 ms into its opening
+(`crates/server/tests/fixtures/portals/mp_carentan-dm-portals*.txt`, recipes
+in their headers; the wire `net/*-portals-11.bin`, `-15`, `-uo`).
+
+VERIFIED, the wire on all three (1.1d times; 1.5b's run 50 ms early, UO's
+300 ms late): `m1` is not sent from the first snapshot (7000) while both
+doors are; it enters in the snapshot of `door_p`'s use (8600) and leaves in
+the one of its close end (10650). With both used, `door_p`'s close end
+(13650) leaves it sent and `door_q`'s (15650) takes it out: two opens hold
+the portal till both close. Moved to area 1 at 17100, the client gets `m1`
+and loses `m0`; `door_q`'s use (18100) sends `m0` and its close end (21650)
+drops it. `door_p` used twice (23100, reversed at 23300) drops `m0` at its
+close end (23450): the reversal leaves the count alone and the arrival at
+pos1 closes it.

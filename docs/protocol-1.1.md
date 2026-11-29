@@ -360,12 +360,12 @@ VERIFIED decompile, the same function and its 1.5b (`0x8095c30`) and UO (`coduo_
 Areas:
 
 - `CM_AreasConnected` (`0x8053f44`) is false for area -1 and otherwise compares the two areas' flood numbers.
-- VERIFIED decompile, UO (`0x805793e`, `0x80579a3`): the floods follow area portals whose counts start at 0 and change only through `trap_AdjustAreaPortalState`, which the game calls from its binary movers (`Reached_BinaryMover`, game.mp.uo `0x721ae`).
+- VERIFIED decompile, UO (`0x805793e`, `0x80579a3`): the floods follow area portals whose counts start at 0 and change only through `trap_AdjustAreaPortalState`, which the game calls from its binary movers (`Reached_BinaryMover`, game.mp.uo `0x621ae`). Which doors call it and when, the counts' rules, and the measurement on a crafted two-area mp_carentan on all three: `docs/research/cod11-movers.md` 26.11.
 - VERIFIED, every stock map's entity lump on 1.1, 1.5 and UO: no MP map has a `func_door` or any other `func_` class, so each area is its own flood.
 - An entity's two areas are the first area its link's leafs carry and the last other one (UO `SV_LinkEntity` `0x8099dee`).
 - Every stock 1.1 MP map's leafs carry area -1 or 0. UO's mp_berlin, mp_ponyri, mp_rhinevalley and mp_uo_stanjel and 1.5's mp_bocage have small leaf groups in areas 1 to 7 (VERIFIED, lump 21). VERIFIED, lumps 21 and 28 of every MP map in the UO install and 1.5's `main/` (`crates/common/tests/area_census.rs`, 2026-11-15): none of those leaf groups shares a cluster with an area-0 leaf, and no PVS row joins one of their clusters to an area-0 cluster in either direction (mp_berlin's area 1 is one leaf in cluster 721, whose row sees only itself). INFERRED, off rule 6 above: on a stock map the area test sends nothing the PVS test does not, since an entity linked only in a small area's leafs is out of every area-0 eye's PVS anyway, and one whose box also reaches an area-0 leaf carries area 0 in its pair; only a broadcast entity (rule 5) skips both. So no stock spot can measure the area test apart from the PVS's.
 
-vcod-server ports both tests (`world::Viewer`, `mapworld::LinkClusters::areas`).
+vcod-server ports both tests (`world::Viewer`, `mapworld::LinkClusters::areas`) and the floods (`Visibility::areas_connected`, `adjust_area_portal`).
 
 #### What links an entity, out of the game module
 

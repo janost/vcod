@@ -41,7 +41,7 @@ CoD1 (1.1d, 1.5b, UO):
 - `gdb_gunner_tree.py`: a gdb script for the 1.1d, 1.5b and UO servers
   that logs a player's anim info records and first traced skeleton each
   frame, or both gunners' at the end-frame traces (its header has the
-  recipe; cod11-turrets.md 13.9, 13.10).
+  recipe; cod11-turrets.md 13.9, 13.10; cod11-movers.md 15.8.1).
 - `gdb_radius_damage.py`: a gdb script for the 1.1d server that logs each
   `G_RadiusDamage` candidate, its link box and `CanDamage`'s result, and
   every `G_Damage` (cod11-movers.md 26.9).
@@ -135,8 +135,8 @@ CoD4 1.7:
   `cod4_kernel_vectors.py` over its edge, corner, point, border and
   border sphere kernels (cod4-collision.md 3);
   `cod4_postest_server_vectors.py` over the server's inlined triangle
-  position test (3.1) and `cod4_kernel_server_vectors.py` over its edge
-  and border sphere kernels (3), each at 64 bits and again at 53, the
+  position test (3.1) and `cod4_kernel_server_vectors.py` over its edge,
+  border sphere and inlined border kernels (3), each at 64 bits and again at 53, the
   answer a port in doubles gives where the two part.
 - `cod4_tagread_gdb.py`: a gdb script for `cod4_lnxded` that logs each
   player body's end-frame swings, controller runs and script tag reads,

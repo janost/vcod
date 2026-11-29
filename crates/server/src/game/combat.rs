@@ -3203,6 +3203,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         b.update_anims(
             &inputs,
@@ -3259,6 +3260,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let mut b = new_for_test([0.0, 0.0, 0.0], 180.0);
         b.assembly = stock_assembly();
@@ -3325,6 +3327,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let mut b = new_for_test([0.0, 0.0, 0.0], 180.0);
         b.assembly = stock_assembly();
@@ -4369,6 +4372,7 @@ mod tests {
                     anims: &anims,
                     weapon: "m1carbine_mp",
                     weapon_class: "rifle",
+                    selects_by: None,
                 };
                 front.update_anims(
                     &inputs,

@@ -102,7 +102,7 @@ pub fn entity_seen(
     fog: Option<f32>,
 ) -> bool {
     let (link, lo, hi) = entity_link(vis, e, time, p);
-    link.in_area(v.area)
+    vis.link_in_area(&link, v.area)
         && vis.link_visible(v.cluster, &link)
         && fog.is_none_or(|d| box_dist_sq(lo, hi, v.eye) <= d)
 }
@@ -116,7 +116,7 @@ pub fn box_seen(
     fog: Option<f32>,
 ) -> bool {
     let link = vis.link_clusters(lo, hi);
-    link.in_area(v.area)
+    vis.link_in_area(&link, v.area)
         && vis.link_visible(v.cluster, &link)
         && fog.is_none_or(|d| box_dist_sq(lo, hi, v.eye) <= d)
 }
@@ -201,7 +201,7 @@ pub fn link_in_view(
     }
     let v = viewer();
     let eye = v.eye;
-    link.in_area(v.area)
+    vis.link_in_area(link, v.area)
         && !link.clusters.is_empty()
         && vis.link_visible(v.cluster, link)
         && fog.is_none_or(|d| box_dist_sq(lo, hi, eye) <= d)

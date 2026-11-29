@@ -219,8 +219,9 @@ section 6 says.
   of an end sphere's centre is met by that sphere, against the top edge
   from the border's start to its end, then the end it passed
   (`CM_TraceSphereThroughBorder`, 0x811626a). INFERRED (the branches and
-  the call's arguments). CoD2's kernel (0x08057046) has no such arm, so
-  `capsule_border` takes it only for CoD4's indexed partitions
+  the call's arguments). CoD2's kernel (0x08057046) has no such arm; the
+  server's border (`Cx::capsule_border4`, section 3) and the client's
+  (`Cx::capsule_border_client`) take it for CoD4's indexed partitions
   (`Cx::border_sphere`).
 - Without that arm a capsule run at mp_carentan's 8-unit curb at (881,
   1880, -48), whose top lies 26 under the capsule's centre, swept through
@@ -383,22 +384,81 @@ item:
   (0x811663a..0x81166c4, 0x81166cd..0x8116735).
 
 `Cx::border_sphere` and `border_corner` take this model.
+
+The server's border arm, inlined in the trace's AABB tree walk
+(`cod4_lnxded` 0x811673a; per border of the partition, `+0x8` its
+`0x1c`-byte records, from 0x8117073 when the sweep moves sideways and
+trace work +0x8c is not 0, 0x8116fb1..0x8117001), runs
+`CM_TraceCapsuleThroughBorder`'s tests with section 2's end spheres and
+keeps nearly every value. VERIFIED (the instructions), each item:
+
+- The approach `sweep.x nx + sweep.y ny` is kept and the arm goes on
+  unless it is at least 0 (0x8117087..0x81170a1); the reach `r + 0.125`
+  is stored (0x81170af). The distance off the line `(start.x nx + start.y
+  ny) - dist`, `reach` less it and the fraction over the approach stay on
+  the stack (0x81170c6..0x81170e7), and so do the tests `f >= fraction`
+  and `-reach > |sweep| f` that pass the border (0x81170f9, 0x8117110).
+- The hit's z `sweep.z f + start.z` and `along = ((sweep.x f + start.x)
+  ny - (sweep.y f + start.y) nx) - start` are kept (0x811711a..0x8117145);
+  `0 > along` is past the near end (0x811714f), `along > length` past the
+  far one (0x8117160); between them the fraction is lifted to 0 by
+  `fcmovbe` after the hit's z took it (0x81173bc..0x81173c2).
+- Past an end, its corner `(s ny + dist nx, dist ny - s nx)` (`s` the
+  start, or the kept `start + length`) less the start is kept, but for
+  the far corner's y, stored (0x81171a2); then `b = sweep . offset`
+  (passed at or over 0), `c0 = |offset|^2` and `c0 - reach^2` are kept
+  (0x8117741..0x8117753, 0x811784f..0x8117867).
+- A corner within reach (`0 > c0 - reach^2`) is passed when the stored
+  `|z_base - start.z|` or `|start.z - (length slope + z_base)|` (that sum
+  kept) is over the half offset; else the normal is `(nx, ny, 0)`, the
+  fraction 0, `walkable` cleared and `startsolid` set when the kept `r^2`
+  is over `c0` (0x8117915..0x811797f, 0x8117aab..0x8117b06).
+- Else the discriminant `b^2 - (c0 - reach^2) |sweep|^2`, its `fsqrt`
+  and the fraction `(-b - root) / |sweep|^2` are kept; the corner is
+  passed at or over the trace's fraction or at or under 0
+  (0x8117767..0x81177db, 0x811787b..0x81178ef), else the hit's z is taken
+  off it and `along` is 0 or the length (0x81177e1..0x81177f6,
+  0x81178f5..0x8117909).
+- The wall top's height over the hit `(along slope + z_base) - hit.z` is
+  kept (0x81173c4..0x81173ca). Over the half offset it is met by the
+  upper sphere when under the kept `r + half` (0x81173e6..0x81173f2),
+  under `-half` by the lower when over the kept `-half - r`
+  (0x811749d..0x81174b1), each through 0x811626a; otherwise the straight
+  part meets it: the fraction rounded once, `walkable` cleared, the
+  normal `(nx, ny, 0)` (0x8117714..0x8117735).
+
+vcod ran CoD2's kernel there, which stores the approach, the distance,
+the fraction, the hit and each corner's values and leaves `walkable` as
+it was. `Cx::capsule_border4` is this arm.
+
 `tools/re/cod4_kernel_server_vectors.py` runs 0x81150ae and 0x811626a in
 `x87emu` at the server's 64-bit precision (`prec=64`) on the client
-script's generated inputs, then again at 53 bits: 52 edge and 68 border
-sphere cases, one per path through their compares and contacts after
+script's generated inputs, then again at 53 bits, and the border arm
+through the walk 0x811673a on one leaf node whose partition holds no
+triangle and the one border: 52 edge, 68 border sphere and 190 border
+cases, one per path through their compares and contacts after
 (`crates/cod4/tests/fixtures/clip/kernels-1.7-server.txt`). One edge
 case leaves a normal's z a last bit apart at 53 bits, its offset from
-the line cancelling to 1e-9 of the reach; the fixture carries both.
+the line cancelling to 1e-9 of the reach; the fixture carries both. No
+border case parts at 53 bits.
 `mesh4::vectors::the_server_kernels_answer_as_cod4_lnxded` reads every
 case back from the server's port to the bit, at 53 bits for that one.
-VERIFIED (the vectors). Under the `f32` ends and corner vcod ran before,
+CoD2's kernel in the border arm's place parts on 29 of the 190, 22 in
+`walkable`, the rest in the fraction's last bits. VERIFIED (the
+vectors). Under the `f32` ends and corner vcod ran before,
 10908 of `mesh_pins`' 650000 sweeps on mp_crash, mp_backlot and
 mp_carentan read otherwise: 2661 in the normal alone, the rest in the
 fraction too (up to 20322 ulps of one near 0), 115 of them in
 `walkable`; the digests are retaken under this model. The server's
 position test (section 3.1) leaves every pin as it was. VERIFIED (the
-pins under each, ours).
+pins under each, ours). Under the border arm the same pins read
+otherwise on 19445 sweeps: the float model alone (`walkable` cleared in
+both) moves 18841, 17398 in the fraction (13497 of them by up to 4 ulps,
+8 by more than 1000: fractions near 0, a corner met first or a sphere
+met where CoD2's kernel let the sweep through), 1426 in the normal alone
+and 38 in `startsolid` or `allsolid`; clearing `walkable` alone, on
+CoD2's floats, moves 800, in `walkable` only. The digests are retaken
+under the arm. VERIFIED (the pins under each, ours).
 
 The client's capsule (`iw3mp.exe` 0x4f05c0) runs the same tests in the
 same order but stores nearly every value, at its 53-bit precision.
@@ -687,20 +747,35 @@ sliver can read solid, and its kept sphere arm moves the point it meets.
 No stock map holds such a triangle: 0 of the 21 zones' 584102. VERIFIED
 (the run, ours).
 
-`pos4::capsule_in_tri_server` is the server's test, its kept values in
-`f64`, and `Cx::position_indexed_r` takes it under
-`TraceFloats::Cod4Server`. `tools/re/cod4_postest_server_vectors.py`
-runs the server's test in `x87emu` at the server's 64-bit precision, then
-again at 53 bits, on generated triangles, a quarter of them with two equal
-corners: 260 cases, one per path through its compares (200) and 60 more
+The crossing's set-up stores `e11 e22` as a double before taking the
+kept `e12^2` off it (0x8115f2a..0x8115f4a); the near ends' keeps the
+product (0x8115b9a..0x8115bb0). VERIFIED (the instructions). At 53 bits
+the two are one value; at 64 they part on a sliver, whose `det` is 0
+one way and a rounding residue the other.
+
+`pos4::capsule_in_tri_server` is the server's test and
+`Cx::position_indexed_r` takes it under `TraceFloats::Cod4Server`. Its
+kept values are `f64`, but for the capsule arm on a triangle with two
+equal corners, which takes them at the server's 64 bits (`x87::F80`
+through `pos4`'s `Kept`). `tools/re/cod4_postest_server_vectors.py` runs
+the server's test in `x87emu` at the server's 64-bit precision, then
+again at 53 bits, on generated triangles, a quarter of them with two
+equal corners: 280 cases, one per path through its compares (200), 60
+more and every case the two precisions answer apart
 (`crates/cod4/tests/fixtures/clip/postest-1.7-server.txt`,
 `pos4::tests::the_servers_position_test_answers_as_cod4_lnxded`). Of
-10000 random ones (2536 with two equal corners) the port answered every
-one as the server at 53 bits, and as the server at 64 bits but 22, each
-a capsule over a sliver whose normal cancels below a double's reach. The
-client's test (0x4f1930, run in `x87emu` on the same inputs) parted from
-the server's on 90 of the 10000, every one with two equal corners.
-VERIFIED (the vectors, the runs, ours).
+10000 random ones (2536 with two equal corners) 22 part at 53 bits, each
+a capsule over a sliver: the arm in `f64` answers each of the 10000 as
+the 53-bit run, in `F80` each as the 64-bit server. 3000 triangles with
+three distinct corners on one line, rounded to floats, part on none.
+VERIFIED (the vectors, the runs, ours). `F80` costs: a position test of
+the player's capsule beside every 4th triangle of mp_crash and
+mp_carentan took 0.44 and 0.47 us in doubles, 8.2 and 6.1 us with the arm
+in `F80` for every triangle (the `test` profile, opt-level 1), hence the
+sliver gate; no stock zone holds a sliver (above), so the stock maps pay
+nothing. The client's test (0x4f1930, run in `x87emu` on the same inputs)
+parted from the server's on 90 of the 10000, every one with two equal
+corners. VERIFIED (the vectors, the runs, ours).
 
 ## 4. Submodels and static models
 
@@ -789,18 +864,28 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
 
 - 1.7 addresses for the INFERRED facts above that still carry none
   (`CM_Trace` is 0x811ce5c, section 2).
-- The float model of the server's capsule border arm (inlined in the
-  trace's tree walk, 0x81173c4 on; vcod runs CoD2's kernel's stores
-  there) and of the position test's walk (0x811546a) past section 3.1's
-  triangle test. The trace's AABB tree walk is 0x811673a (recursive,
-  0x20-byte nodes, `childCount` at +0x1a; the `triIndices` and `verts`
-  globals 0x889dea4 and 0x889de9c). VERIFIED (the disassembly). No gate
-  shows a difference there yet.
+- The float model of the position test's walk (0x811546a) past section
+  3.1's triangle test. The trace's AABB tree walk is 0x811673a
+  (recursive, 0x20-byte nodes, `childCount` at +0x1a, the partition at
+  +0x1c; the `triIndices`, `verts` and partition globals 0x889dea4,
+  0x889de9c and 0x889deb8). VERIFIED (the disassembly).
 - `CM_TestBoxInBrush`'s strict bounds (section 2).
 - The server's 64-bit stack: vcod's server ports keep its kept values in
-  `f64`, which part from the server where one cancels, 22 of 10000
-  position tests over slivers (section 3.1) and one of 52 edge kernel
-  cases (section 3). VERIFIED (the vectors at both precisions).
+  `f64` but for the position test over a sliver (section 3.1). One of the
+  52 edge kernel cases (0x81150ae, section 3) parts at 53 bits: a
+  vertical edge whose normal's z, 0 by its shape, is a rounding residue
+  a last bit apart. The edge kernel in `F80` answers all 310 server
+  kernel cases as the 64-bit run and moves 2196 of `mesh_pins`' 650000
+  sweeps, all in the normal (2092 of the parted components under 1e-6,
+  109 at or over 1e-3 a last bit or so apart), 2140 of them on edges
+  with two zero components (15 to 24% of the three maps' edges). It made
+  the pins' run 2.3 to 3.8 times as long (1.5 to 1.6 gated on those
+  edges), and every CoD4 gate (`vcod-cod4` and the server's `cod4`
+  tests, `capture_ab` among them) passes with either, so no capture
+  tells them apart and vcod keeps doubles there. A cheaper exact model
+  (doubles, redone at 64 bits only where a stored value lies within the
+  doubles' error of a float's rounding, as `x87::stored` does for 1.1)
+  is open. VERIFIED (the vectors, the pins, the gates; ours).
 - 1.7's sphere position test (section 3.1), the server's and the
   client's, meets the point nearest `2 v0 - p`. `Clip::sweep` reaches the
   position test for a phys body that has not moved while its state is 0
