@@ -1855,7 +1855,8 @@ held) until the next cmd. INFERRED: so a raise from weapon 0 changes the
 legs a cmd late, which a snapshot shows when the raise is its last cmd
 (the both capture's 39638). vcod: the server's per-cmd anim update reads the
 weapon after the pmove unless the cmd started with weapon 0
-(`server::cod1_think`, `Round::weapon_in`).
+(`server::cod1_think`, `Round::weapon_in`). 1.5b and UO select ahead of the
+pickup: 15.8.2.
 
 VERIFIED, `cod_lnxded` 0x080bf8ac, whose arguments (DObj, anim, root, weight,
 time, rate) match syscall 0x8a's as the setter passes them (cgame 0x300039e1
@@ -2016,9 +2017,68 @@ retail's anims and timers on every snapshot already, but blended each
 takeoff over 250 ms (a still clip out of a movement clip) and each landing
 by the setter's own rule, up to 19 units and 102 degrees off retail's tags;
 with the record's blend, all fourteen tags within 0.01 units and 0.09
-degrees on all 426 frames. vcod: `AnimScript::blend_times`,
+degrees on all 426 frames. vcod: `AnimScript::blend_records`,
 `PlayerAnims::load` (`AnimMotion::blend_ms`), which every engine's clock
-reads. The jump is not captured on 1.5b or UO.
+reads.
+
+**`blendtime 0` and no blendtime.** VERIFIED (the instructions),
+`game.mp.i386.so` 1.1d: `BG_FinalizePlayerAnims` writes -1 into `+0x40` of
+each record that reads 0 (0x27ea3..0x27ea9, 0x27f17..0x27f1d), then calls
+`BG_AnimParseAnimScript` (0x27ff4) with a second argument of 0 (0x27fec),
+which it stores at 0x91028 (0x28c44) and both `+0x40` stores test (0x287ba,
+0x289e4); it is the only caller. The `FIREWEAPON` store of 30 (0x2888d)
+runs as the anim's name is read, ahead of the line's modifiers
+(0x288c0..), and `blendtime` stores `strtol(token, 0, 10)` whatever it
+reads (0x289ed..0x28a0b): 0 for `0` or a word, a negative for a negative.
+So each line overwrites what an earlier one left: a `blendtime` on a fire
+line replaces its 30, a later fire line an earlier `blendtime`. The setter
+keeps the record's value only when positive (`test edx,edx; jg` at
+0x2a6f7..0x2a6f9) and otherwise takes its own rule, never below what it
+held (0x2a84e), so 0 and -1 blend alike: `blendtime 0` plays as no
+blendtime, and on a fire line takes the 30 away. VERIFIED, the same in 1.5b
+(-1 at 0x16409..0x16412 and 0x16468..0x16471, the parse called at
+0x1659f; 30 at 0x16ebf; `atoi` into `+0x40` at 0x1709f..0x170a4 behind the
+flag test at 0x1707a; the setter loads `+0x40` at 0x18df8 and keeps it on
+`cmp 0; jle` at 0x18eb6..0x18eba) and UO (-1 at 0x1a26e..0x1a277 and
+0x1a2cd..0x1a2d6, the parse at 0x1a404, 30 at 0x1ad2f, `atoi` into `+0x40`
+at 0x1af0f..0x1af14 behind 0x1aeea, the setter 0x1cf6a and
+0x1d028..0x1d02c). vcod: `AnimScript::blend_records` keeps each anim's last
+write in file order and `AnimMotion::blend_ms` takes it when positive, else
+0, the setter's own rule
+(`animscript::tests::a_blendtime_and_the_fire_blend_write_the_record_in_file_order`).
+`cod2_lnxded` and `cod4_lnxded`'s default and setter test were not read.
+
+**On 1.5b and UO.** VERIFIED, live (retail 1.5b and UO 1.51b, 2026-11-29,
+the recipe above with tags `jump-1.5` and `jump-uo`,
+`movers/mp_carentan-dm-jump-1.5.txt` beside `-legs-client-jump-1.5.txt` and
+`-jump-uo.txt` beside `-legs-client-jump-uo.txt`): the takeoffs are the same
+`both` lines, the torso toggled on 0: 1.5b writes legsAnim 98 for the frag
+and the colt and 102 for empty hands, as 1.1d; UO, whose index runs its own,
+161 and 165. No landing writes a land anim: each goes to the run.
+INFERRED: 1.5's land anim comes from the crash land's damage arm alone
+(1.5b 0x2144f, vcod's `pmove::frame` `land_anim`). VERIFIED, vcod measurement,
+`legs_ab::a_body_jumping_on_the_run_is_posed_like_retail_on_15` and `_on_uo`,
+ours spawned on retail's spawn point: the selection and `legsTimer` on every
+snapshot and all fourteen tags within 0.01 units and 0.09 degrees on all 426
+frames each; with each line's blend dropped (the fire 30 kept), 8 rows part
+on each.
+
+**A raise selects the legs a cmd late on 1.5b and UO.** VERIFIED, live (the
+1.5b take): the frag's raise out of the carbine lands on the last cmd of
+the 27200 snapshot (commandTime 27182, `weaponstate` 1), which still reads
+the carbine's idle, legsAnim 634; the frag's 120 comes on the next. 1.1d's
+take at the same commandTime reads 120 at once (15.8, "The weapon the
+selection reads"). A first UO take (not kept: its client stalled 400 ms
+later) read the same at 27200, 697 and then 183. VERIFIED (the
+instructions): 1.5b's `PmoveSingle` calls
+`BG_AnimUpdatePlayerStateConditions` first (0x27ed0) and its main arm the
+footsteps (0x24ae8, at 0x28889) ahead of `PM_Weapon` (0x2888e); UO the same
+(0x2d549; 0x2e04e, 0x2e053). INFERRED: the continuous selection inside the
+footsteps reads the conditions the cmd started with, and the pickup's
+rewrite (15.8) reaches only the weapon events after it. vcod:
+`AnimInputs::selects_by`, the weapon the cmd's pmove started with, on 1.5
+and UO (`server::cod1_think`); without it the 1.5b gate reads 120 at 27200
+and 38 rows part through the blend that follows.
 
 #### 15.8.3 The drawn body's sum
 

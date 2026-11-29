@@ -73,7 +73,9 @@ pub struct Condition {
 pub struct AnimRef {
     pub name: String,
     pub duration_ms: Option<u32>,
-    pub blend_ms: Option<u32>,
+    /// `blendtime`'s value as the servers' `atoi` reads it: any int, junk
+    /// reading 0.
+    pub blend_ms: Option<i32>,
     /// The line's `turretanim` modifier: the anim record's `+0x50 & 4` that
     /// gates the gunner's body placement (turrets doc 7).
     pub turret: bool,
@@ -108,6 +110,8 @@ pub struct Block {
 pub struct AnimScript {
     states: HashMap<String, Vec<Block>>,
     events: HashMap<String, Block>,
+    /// [`AnimScript::blend_records`].
+    blends: HashMap<String, i32>,
 }
 
 /// `set <kind> <alias> = <a> AND <b>`, keyed by the alias, since a value is
@@ -184,19 +188,14 @@ impl AnimScript {
         out
     }
 
-    /// Each anim's `blendtime`, off any line naming it: `BG_ParseCommands`
-    /// stores the value in the anim's own record (`+0x40`; 1.1d 0x28a0b,
-    /// 1.5b 0x170a4, UO 0x1af14), which replaces the setter's blend. The
-    /// stock script gives each such anim one value.
-    pub fn blend_times(&self) -> HashMap<String, u32> {
-        self.states
-            .values()
-            .flatten()
-            .chain(self.events.values())
-            .flat_map(|b| &b.clauses)
-            .flat_map(|c| c.legs.iter().chain(&c.torso))
-            .filter_map(|a| Some((a.name.clone(), a.blend_ms?)))
-            .collect()
+    /// Each anim's record `+0x40` as the parse leaves it, for the anims a
+    /// line wrote: `BG_ParseCommands` stores 30 on naming an anim under
+    /// `FIREWEAPON` (1.1d 0x2888d, 1.5b 0x16ebf, UO 0x1ad2f) and a
+    /// `blendtime`'s value after it (0x28a0b, 0x170a4, 0x1af14), each line in
+    /// file order over the last. The setter takes only a positive one
+    /// (cod11-movers.md 15.8.2), so `blendtime 0` plays as none.
+    pub fn blend_records(&self) -> &HashMap<String, i32> {
+        &self.blends
     }
 
     /// Every anim name an `EVENTS` block names. These are the ones whose own
@@ -222,6 +221,7 @@ impl AnimScript {
         let mut defines = Defines::new();
         let mut states = HashMap::new();
         let mut events = HashMap::new();
+        let mut blends = HashMap::new();
         let mut section = "";
         while let Some(line) = lines.next() {
             match line {
@@ -247,19 +247,24 @@ impl AnimScript {
                 }
                 _ if section == "animations" => {
                     if let Some(name) = line.strip_prefix("STATE ") {
-                        let blocks = parse_state(&mut lines, &defines)?;
+                        let blocks = parse_state(&mut lines, &defines, &mut blends)?;
                         states.insert(fold(name.trim()), blocks);
                     }
                 }
                 _ if section == "events" => {
                     let name = fold(line);
-                    let clauses = parse_block(&mut lines, &defines)?;
+                    let fire = name == "fireweapon";
+                    let clauses = parse_block(&mut lines, &defines, fire, &mut blends)?;
                     events.insert(name.clone(), Block { name, clauses });
                 }
                 _ => {}
             }
         }
-        Ok(AnimScript { states, events })
+        Ok(AnimScript {
+            states,
+            events,
+            blends,
+        })
     }
 }
 
@@ -280,6 +285,7 @@ fn split_and(values: &str) -> Vec<String> {
 fn parse_state<'a>(
     lines: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
     defines: &Defines,
+    blends: &mut HashMap<String, i32>,
 ) -> Result<Vec<Block>> {
     expect_open(lines)?;
     let mut out = Vec::new();
@@ -291,15 +297,18 @@ fn parse_state<'a>(
             return Ok(out);
         }
         let name = fold(line);
-        let clauses = parse_block(lines, defines)?;
+        let clauses = parse_block(lines, defines, false, blends)?;
         out.push(Block { name, clauses });
     }
 }
 
-/// Consumes the `{ ... }` after a block name, one clause per condition list.
+/// Consumes the `{ ... }` after a block name, one clause per condition list,
+/// `fire` set for the `FIREWEAPON` event's.
 fn parse_block<'a>(
     lines: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
     defines: &Defines,
+    fire: bool,
+    blends: &mut HashMap<String, i32>,
 ) -> Result<Vec<Clause>> {
     expect_open(lines)?;
     let mut out = Vec::new();
@@ -322,7 +331,7 @@ fn parse_block<'a>(
             if line == "}" {
                 break;
             }
-            apply_anim_line(line, &mut clause);
+            apply_anim_line(line, &mut clause, fire, blends);
         }
         out.push(clause);
     }
@@ -364,8 +373,9 @@ fn parse_conditions(line: &str, defines: &Defines) -> Vec<Condition> {
 /// this pushes rather than overwrites; United Offensive's script also puts
 /// a legs and a torso anim on one line (`legs c_mp_jeep_passenger_idle
 /// torso pt_stand_ads_pistol`), each its own anim with the modifiers after
-/// it.
-fn apply_anim_line(line: &str, clause: &mut Clause) {
+/// it. Each anim's record `+0x40` goes into `blends` as the line writes it
+/// ([`AnimScript::blend_records`]).
+fn apply_anim_line(line: &str, clause: &mut Clause, fire: bool, blends: &mut HashMap<String, i32>) {
     let mut w = line.split_whitespace().peekable();
     let Some(first) = w.peek() else { return };
     if !matches!(fold(first).as_str(), "both" | "legs" | "torso") {
@@ -384,15 +394,22 @@ fn apply_anim_line(line: &str, clause: &mut Clause) {
             turret: false,
             both: part == "both",
         };
+        if fire {
+            blends.insert(anim.name.clone(), 30);
+        }
         while let Some(key) = w.peek() {
             if matches!(fold(key).as_str(), "both" | "legs" | "torso") {
                 break;
             }
-            let key = w.next().unwrap_or_default();
-            let mut value = || w.next().and_then(|v| v.parse::<u32>().ok());
-            match key {
-                "duration" => anim.duration_ms = value(),
-                "blendtime" => anim.blend_ms = value(),
+            let key = fold(w.next().unwrap_or_default());
+            match key.as_str() {
+                "duration" => anim.duration_ms = w.next().and_then(|v| v.parse::<u32>().ok()),
+                "blendtime" => {
+                    anim.blend_ms = w.next().map(crate::text::atoi);
+                    if let Some(b) = anim.blend_ms {
+                        blends.insert(anim.name.clone(), b);
+                    }
+                }
                 "turretanim" => anim.turret = true,
                 _ => {}
             }
@@ -1086,6 +1103,27 @@ land
             land.clauses[0].torso.is_empty(),
             "`legs` leaves torso alone"
         );
+    }
+
+    /// The record's `+0x40` takes each write in file order: a `FIREWEAPON`
+    /// line's 30, then its `blendtime`, so `blendtime 0` clears the 30 and a
+    /// later fire line takes back an earlier `blendtime` (movers doc 15.8.2).
+    #[test]
+    fn a_blendtime_and_the_fire_blend_write_the_record_in_file_order() {
+        let s = AnimScript::parse(
+            "EVENTS\njump\n{\ndefault\n{\nlegs c_late_fire blendtime 100\n\
+             legs c_zero blendtime 0\nlegs c_minus BLENDTIME -20\nlegs c_none\n}\n}\n\
+             fireweapon\n{\ndefault\n{\ntorso c_fire_zero blendtime 0\ntorso c_fire\n\
+             torso c_late_fire\n}\n}\n",
+        )
+        .unwrap();
+        let b = s.blend_records();
+        assert_eq!(b.get("c_fire_zero"), Some(&0));
+        assert_eq!(b.get("c_fire"), Some(&30));
+        assert_eq!(b.get("c_late_fire"), Some(&30));
+        assert_eq!(b.get("c_zero"), Some(&0));
+        assert_eq!(b.get("c_minus"), Some(&-20));
+        assert_eq!(b.get("c_none"), None);
     }
 
     #[test]
