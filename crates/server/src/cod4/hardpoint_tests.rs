@@ -441,12 +441,17 @@ fn bullet_traces_meet_bodies_and_the_helicopter() {
             let target = level.rt.client_entity(0).unwrap().0;
             if svs == CALL_MS + 1000 {
                 let head = level.hit_box_center(0, 2).unwrap();
-                let host = &level.rt.host;
                 let (a, b) = (
                     head + Vec3::new(60.0, 0.0, 0.0),
                     head - Vec3::new(60.0, 0.0, 0.0),
                 );
-                let t = locational4(host, a, b, 1023, 0x280_6831).unwrap();
+                let bullet = |level: &mut Cod4Level, a, b, pass| {
+                    level
+                        .rt
+                        .with_host(|h, cx| locational4(h, cx, a, b, pass, 0x280_6831))
+                        .unwrap()
+                };
+                let t = bullet(level, a, b, 1023);
                 assert_eq!(t.entity_num, target, "{t:?}");
                 // `getTagOrigin("j_head")` on the posed body sits by the head
                 // box, not at the bind pose's.
@@ -459,8 +464,7 @@ fn bullet_traces_meet_bodies_and_the_helicopter() {
                 .unwrap();
                 assert!(tag.distance(head) < 12.0, "{tag:?} {head:?}");
                 // Passing the target, the same segment misses it.
-                let host = &level.rt.host;
-                let t = locational4(host, a, b, target, 0x280_6831).unwrap();
+                let t = bullet(level, a, b, target);
                 assert_ne!(t.entity_num, target, "{t:?}");
                 // Wide: 14 out at the capsule's straight part, across the
                 // temp box model's capsule (cod4-pmove.md 15).
@@ -469,22 +473,33 @@ fn bullet_traces_meet_bodies_and_the_helicopter() {
                     o + Vec3::new(14.0, -40.0, 20.0),
                     o + Vec3::new(14.0, 40.0, 20.0),
                 );
-                let boxed = trace4(host, a, b, Vec3::ZERO, Vec3::ZERO, 1023, 0x280_6831).unwrap();
+                let boxed = trace4(
+                    &level.rt.host,
+                    a,
+                    b,
+                    Vec3::ZERO,
+                    Vec3::ZERO,
+                    1023,
+                    0x280_6831,
+                )
+                .unwrap();
                 assert_eq!(boxed.entity_num, target, "{boxed:?}");
-                let bullet = locational4(host, a, b, 1023, 0x280_6831).unwrap();
+                let bullet = bullet(level, a, b, 1023);
                 assert_eq!(bullet.entity_num, target, "{bullet:?}");
                 checked.0 = true;
             }
             if !checked.1
                 && let Some((mid, _)) = heli_mid(level)
             {
-                let host = &level.rt.host;
                 let (a, b) = (
                     mid + Vec3::new(0.0, 0.0, 400.0),
                     mid - Vec3::new(0.0, 0.0, 10.0),
                 );
-                let id = host.cod4().helis[0].id.0;
-                let t = locational4(host, a, b, 1023, 0x280_6831).unwrap();
+                let id = level.rt.host.cod4().helis[0].id.0;
+                let t = level
+                    .rt
+                    .with_host(|h, cx| locational4(h, cx, a, b, 1023, 0x280_6831))
+                    .unwrap();
                 assert_eq!(t.entity_num, id, "{t:?}");
                 checked.1 = true;
             }
