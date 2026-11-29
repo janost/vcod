@@ -914,7 +914,8 @@ error of a row's total, from the spread of the per-match counts:
   25 matches (seed 36 57, seeds 92 and 156 94 each; 27 of the 30
   windows begin within 150 of the door, on the 8 floor between it and
   (445, 1690)), and 23 with the fix, one match: seed 87, bot 0 at
-  (1142, 1546, -8), another spot, not traced. Master's control stalls
+  (1142, 1546, -8), another spot, not traced; it stalls 0 on master
+  1fe7b3b7c (bot-navigation.md 3.13.13). Master's control stalls
   342 there in 16 matches, the fix's 0.
 - VERIFIED (the table): the stall totals fall from 1047 and 1036 to 526
   and 501, where each build's two rows read 11 and 25 apart. Captures,
