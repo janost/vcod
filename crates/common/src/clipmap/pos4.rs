@@ -10,10 +10,9 @@
 // A test written `!(a < b)` keeps the branch a NaN takes.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-use std::ops::{Add, Div, Mul, Neg, Sub};
-
 use glam::Vec3;
 
+use super::kept::{Kept, dot_k, kf, vk};
 use crate::x87::F80;
 
 /// A value stored to a float.
@@ -348,62 +347,6 @@ fn segment_meets_tri(top: Vec3, bottom: Vec3, r2: f32, [v0, v1, v2]: [Vec3; 3]) 
     [(v0, e1), (v0, e2), (v1, sub(v2, v1))]
         .into_iter()
         .any(|(from, along)| r2 > segment_dist2(top, axis, from, along))
-}
-
-/// A value on the x87 stack as a port keeps it: an `f64` at the client's
-/// 53 bits, an [`F80`] at the server's 64.
-trait Kept:
-    Copy
-    + PartialOrd
-    + Add<Output = Self>
-    + Sub<Output = Self>
-    + Mul<Output = Self>
-    + Div<Output = Self>
-    + Neg<Output = Self>
-{
-    /// A float or a double constant, exactly.
-    fn of(x: f64) -> Self;
-    /// `fstps`.
-    fn st(self) -> f32;
-    /// `fstpl` and its reload.
-    fn dbl(self) -> Self;
-}
-
-impl Kept for f64 {
-    fn of(x: f64) -> f64 {
-        x
-    }
-    fn st(self) -> f32 {
-        self as f32
-    }
-    fn dbl(self) -> f64 {
-        self
-    }
-}
-
-impl Kept for F80 {
-    fn of(x: f64) -> F80 {
-        F80::from_f64(x)
-    }
-    fn st(self) -> f32 {
-        self.to_f32()
-    }
-    fn dbl(self) -> F80 {
-        F80::from_f64(self.to_f64())
-    }
-}
-
-fn kf<K: Kept>(x: f32) -> K {
-    K::of(f64::from(x))
-}
-
-/// `(a.x b.x + a.y b.y) + a.z b.z`, kept.
-fn dot_k<K: Kept>(a: [K; 3], b: [K; 3]) -> K {
-    (a[0] * b[0] + a[1] * b[1]) + a[2] * b[2]
-}
-
-fn vk<K: Kept>(v: Vec3) -> [K; 3] {
-    v.to_array().map(kf)
 }
 
 /// The server's set-up for its inside tests: the stored edges and their

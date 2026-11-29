@@ -11,8 +11,10 @@
 
 use glam::{DVec3, Vec3};
 
+use super::kept::{self, Bounded, GROW, Kept, U, dot_k, kf, stk, vk};
 use super::trace::{CLIP_EPS, Cx};
 use super::{ClipTrace, CollBorder, CollPartition, IndexedMesh, TraceFloats};
+use crate::x87::F80;
 
 /// Below this share of `b * b` a corner's discriminant is a graze and
 /// the corner is passed (doc 3).
@@ -36,6 +38,479 @@ fn corners(m: &IndexedMesh, i: usize) -> [Vec3; 3] {
 /// A value 1.7 stores to a float and loads back.
 fn stored(x: f64) -> f64 {
     f64::from(x as f32)
+}
+
+/// What 0x81150ae writes into a trace it strikes: the fraction, the
+/// normal and, from inside the cylinder, `startsolid`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EdgeStrike {
+    fraction: f32,
+    normal: Vec3,
+    startsolid: Option<bool>,
+}
+
+/// `CM_TraceSphereThroughEdge` (1.7's 0x81150ae) on a stack that keeps
+/// `K`: the sphere at `sphere`, radius `r` grown by the clip epsilon,
+/// swept by `sweep` at the line `from + s along`, met before `limit`.
+/// Where it enters the cylinder round the line, then whether that point
+/// lies between the ends; a sphere that starts inside the cylinder and
+/// closes on the line meets it at fraction 0, solid when it is within its
+/// own radius. Which values are stored floats is the binary's (doc 3).
+fn edge_kernel<K: Kept>(
+    sphere: Vec3,
+    from: Vec3,
+    along: Vec3,
+    sweep: Vec3,
+    r: f32,
+    limit: f32,
+) -> (EdgeSweep, Option<EdgeStrike>) {
+    let k = kf::<K>;
+    let rel: [K; 3] = std::array::from_fn(|i| stk(k(sphere[i]) - k(from[i])));
+    let al = vk::<K>(along);
+    let sw = vk::<K>(sweep);
+    let across = [
+        al[1] * sw[2] - al[2] * sw[1],
+        al[2] * sw[0] - sw[2] * al[0],
+        sw[1] * al[0] - sw[0] * al[1],
+    ];
+    let off = dot_k(rel, across);
+    let across2 =
+        stk(across[2] * across[2] + stk(across[1] * across[1] + stk(across[0] * across[0])));
+    let reach_k = k(CLIP_EPS) + k(r);
+    let reach = stk(reach_k);
+    let off2 = off * off;
+    let room = reach_k * reach_k * across2 - off2;
+    let zero = K::of(0.0);
+    if zero >= room {
+        return (EdgeSweep::Clear, None);
+    }
+    let len2_k = dot_k(al, al);
+    let len2 = stk(len2_k);
+    let half = stk((room * len2_k).sqrt() / across2);
+    let w = [
+        rel[1] * al[2] - rel[2] * al[1],
+        rel[2] * al[0] - rel[0] * al[2],
+        rel[0] * al[1] - rel[1] * al[0],
+    ];
+    let mid_scaled = (across[1] * w[1] + across[0] * w[0]) + across[2] * w[2];
+    let mid = mid_scaled / across2;
+    if zero > half + mid {
+        return (EdgeSweep::Clear, None);
+    }
+    let enter = mid - half;
+    if enter >= k(limit) {
+        return (EdgeSweep::Clear, None);
+    }
+    if zero > enter {
+        // Inside the cylinder already.
+        let s = -((rel[0] * al[0] + al[1] * rel[1]) + rel[2] * al[2]);
+        if zero >= s {
+            return (EdgeSweep::Beyond(0), None);
+        }
+        if s >= len2 {
+            return (EdgeSweep::Beyond(1), None);
+        }
+        let q = s / len2;
+        let out: [K; 3] = std::array::from_fn(|i| al[i] * q + rel[i]);
+        if dot_k(out, sw) >= zero {
+            return (EdgeSweep::Clear, None);
+        }
+        // `Vec3NormalizeTo` (0x8192a64) of the stored offset.
+        let out = out.map(stk);
+        let len = dot_k(out, out).sqrt();
+        let inv = if len > zero {
+            K::of(1.0) / len
+        } else {
+            K::of(1.0)
+        };
+        let inner = k(r) * k(r) * across2 - stk(off2);
+        let ms = stk(mid_scaled);
+        let strike = EdgeStrike {
+            fraction: 0.0,
+            normal: Vec3::from_array(out.map(|c| (c * inv).st())),
+            startsolid: Some(len2 * inner > ms * ms),
+        };
+        return (EdgeSweep::Struck, Some(strike));
+    }
+    let at: [K; 3] = std::array::from_fn(|i| rel[i] + enter * sw[i]);
+    let s = -dot_k(al, at);
+    if zero >= s {
+        return (EdgeSweep::Beyond(0), None);
+    }
+    if s >= len2 {
+        return (EdgeSweep::Beyond(1), None);
+    }
+    let q = s / len2;
+    let out: [K; 3] = std::array::from_fn(|i| at[i] + al[i] * q);
+    let inv = K::of(1.0) / reach;
+    let strike = EdgeStrike {
+        fraction: enter.st(),
+        normal: Vec3::new(
+            (out[0] * inv).st(),
+            (stk(out[1]) * inv).st(),
+            (inv * stk(out[2])).st(),
+        ),
+        startsolid: None,
+    };
+    (EdgeSweep::Struck, Some(strike))
+}
+
+/// `v` stored, where every value within `e` of it stores the same float.
+#[inline(always)]
+fn st_near(v: f64, e: f64) -> Option<f64> {
+    (e == 0.0 || kept::clear(v, e)).then_some(f64::from(v as f32))
+}
+
+/// Whether `a` within `e` of a value compares with `b` as that value does.
+#[inline(always)]
+fn apart(a: f64, b: f64, e: f64) -> Option<()> {
+    (e == 0.0 || (a - b).abs() > e * GROW).then_some(())
+}
+
+/// `v` stored, where `v` lies within `k U |v|` of the server's value
+/// (under `2 k` of its ulps) and no float midpoint does. A midpoint in
+/// `v`'s binade is a double whose low 29 mantissa bits are 2^28; one past
+/// it lies 2^27 ulps off or more.
+#[inline(always)]
+fn st_rel(v: f64, k: i64) -> Option<f64> {
+    let b = v.to_bits();
+    let exp = (b >> 52 & 0x7ff) as i64;
+    let low = (b & ((1 << 29) - 1)) as i64;
+    let normal = exp > 1023 - 126 && exp < 1023 + 127;
+    (normal && (low - (1 << 28)).abs() > 2 * k + 2).then_some(f64::from(v as f32))
+}
+
+/// [`st_rel`]'s float, or failing that `v`'s where `exact` finds `v`
+/// exact, or a return of `None`.
+macro_rules! st_or {
+    ($v:expr, $k:expr, $exact:expr) => {
+        match st_rel($v, $k) {
+            Some(x) => x,
+            None if $exact => f64::from($v as f32),
+            None => return None,
+        }
+    };
+}
+
+/// Whether `a + b` is exactly `s`, their double sum (Knuth's two-sum).
+#[inline(always)]
+fn exact_add(a: f64, b: f64, s: f64) -> bool {
+    let bb = s - a;
+    (a - (s - bb)) + (b - bb) == 0.0
+}
+
+/// A value and its bound.
+type Near = (f64, f64);
+
+/// `a + b`, exact for exact terms whose double sum is (Knuth's two-sum).
+#[inline(always)]
+fn add_near((a, ea): Near, (b, eb): Near) -> Near {
+    let s = a + b;
+    let exact = ea + eb == 0.0 && exact_add(a, b, s);
+    (s, if exact { 0.0 } else { ea + eb + U * s.abs() })
+}
+
+/// `a b`, exact for two exact floats.
+#[inline(always)]
+fn mul_near((a, ea): Near, (b, eb): Near) -> Near {
+    let v = a * b;
+    let prop = a.abs() * eb + (b.abs() + eb) * ea;
+    let exact = prop == 0.0 && (a.to_bits() | b.to_bits()) & ((1 << 29) - 1) == 0;
+    (v, if exact { 0.0 } else { prop + U * v.abs() })
+}
+
+/// `(a.x b.x + a.y b.y) + a.z b.z` of [`Near`]s.
+#[inline(always)]
+fn dot_near(a: [Near; 3], b: [Near; 3]) -> Near {
+    add_near(
+        add_near(mul_near(a[0], b[0]), mul_near(a[1], b[1])),
+        mul_near(a[2], b[2]),
+    )
+}
+
+/// [`edge_kernel`] in doubles, each stored or compared value's distance
+/// from the server's 64-bit one bounded off its terms' magnitudes, `U`
+/// per rounding: `None` where a store could round otherwise or a compare
+/// go the other way, for [`edge_kernel`] in `F80` to answer (doc 3.2).
+/// Products of two floats are exact.
+fn edge_near(
+    sphere: Vec3,
+    from: Vec3,
+    along: Vec3,
+    sweep: Vec3,
+    r: f32,
+    limit: f32,
+) -> Option<(EdgeSweep, Option<EdgeStrike>)> {
+    let f = f64::from;
+    let (sp, fr) = (sphere.as_dvec3(), from.as_dvec3());
+    let al = along.as_dvec3();
+    let sw = sweep.as_dvec3();
+    // A float less a float rounds only for floats 29 or more bits apart.
+    let d = sp - fr;
+    let rel = DVec3::new(
+        st_or!(d.x, 1, exact_add(sp.x, -fr.x, d.x)),
+        st_or!(d.y, 1, exact_add(sp.y, -fr.y, d.y)),
+        st_or!(d.z, 1, exact_add(sp.z, -fr.z, d.z)),
+    );
+    // Each component within `U` of itself, off two exact products.
+    let pairs = [
+        (al.y * sw.z, al.z * sw.y),
+        (al.z * sw.x, sw.z * al.x),
+        (sw.y * al.x, sw.x * al.y),
+    ];
+    let across = DVec3::new(
+        pairs[0].0 - pairs[0].1,
+        pairs[1].0 - pairs[1].1,
+        pairs[2].0 - pairs[2].1,
+    );
+    let t = rel * across;
+    let off = (t.x + t.y) + t.z;
+    let e_off = 5.0 * U * t.abs().element_sum();
+    // Each square within 3 `U` of itself, each partial sum 4, and exact
+    // off exact differences of 26 bits.
+    let sq = across * across;
+    let exact_sq = |i: usize| {
+        let (a, b) = pairs[i];
+        exact_add(a, -b, across[i]) && across[i].to_bits() & ((1 << 27) - 1) == 0
+    };
+    let a0 = st_or!(sq.x, 3, exact_sq(0));
+    let s1 = sq.y + a0;
+    let a1 = st_or!(s1, 4, exact_sq(1) && exact_add(sq.y, a0, s1));
+    let s2 = sq.z + a1;
+    let across2 = st_or!(s2, 4, exact_sq(2) && exact_add(sq.z, a1, s2));
+    let (eps, rf) = (f(CLIP_EPS), f(r));
+    let reach_k = eps + rf;
+    let reach = st_or!(reach_k, 1, exact_add(eps, rf, reach_k));
+    let off2 = off * off;
+    let e_off2 = (2.0 * off.abs() + e_off) * e_off + U * off2;
+    // `reach_k` within `U` of itself, its square and the product rounded.
+    let aa = reach_k * reach_k * across2;
+    let room = aa - off2;
+    let e_room = 4.0 * U * aa + e_off2 + U * room.abs();
+    apart(room, 0.0, e_room)?;
+    if 0.0 >= room {
+        return Some((EdgeSweep::Clear, None));
+    }
+    let a2 = al * al;
+    let len2_k = (a2.x + a2.y) + a2.z;
+    let e_len2_k = 2.0 * U * len2_k;
+    let s01 = a2.x + a2.y;
+    let len2 = st_or!(
+        len2_k,
+        2,
+        exact_add(a2.x, a2.y, s01) && exact_add(s01, a2.z, len2_k)
+    );
+    let x = room * len2_k;
+    let e_x = room * e_len2_k + len2_k * e_room + U * x;
+    if !(e_x < x) {
+        return None;
+    }
+    let root = x.sqrt();
+    let e_root = e_x / root + U * root;
+    let hq = root / across2;
+    let inv_a2 = 1.0 / across2;
+    let half = st_near(hq, e_root * inv_a2 + U * hq)?;
+    let w = DVec3::new(
+        rel.y * al.z - rel.z * al.y,
+        rel.z * al.x - rel.x * al.z,
+        rel.x * al.y - rel.y * al.x,
+    );
+    let tm = across * w;
+    let mid_scaled = (tm.y + tm.x) + tm.z;
+    let e_ms = 6.0 * U * tm.abs().element_sum();
+    let mid = mid_scaled / across2;
+    let e_mid = e_ms * inv_a2 + U * mid.abs();
+    let hm = half + mid;
+    apart(hm, 0.0, e_mid)?;
+    if 0.0 > hm {
+        return Some((EdgeSweep::Clear, None));
+    }
+    let enter = mid - half;
+    let e_enter = e_mid + U * enter.abs();
+    apart(enter, f(limit), e_enter)?;
+    if enter >= f(limit) {
+        return Some((EdgeSweep::Clear, None));
+    }
+    apart(enter, 0.0, e_enter)?;
+    let alv = [(al.x, 0.0), (al.y, 0.0), (al.z, 0.0)];
+    let relv = [(rel.x, 0.0), (rel.y, 0.0), (rel.z, 0.0)];
+    let swv = [(sw.x, 0.0), (sw.y, 0.0), (sw.z, 0.0)];
+    if 0.0 > enter {
+        let (s, e_s) = dot_near(relv, alv);
+        let s = -s;
+        apart(s, 0.0, e_s)?;
+        if 0.0 >= s {
+            return Some((EdgeSweep::Beyond(0), None));
+        }
+        apart(s, len2, e_s)?;
+        if s >= len2 {
+            return Some((EdgeSweep::Beyond(1), None));
+        }
+        let q = s / len2;
+        let q = (q, e_s / len2 + U * q.abs());
+        let out = [
+            add_near(mul_near(alv[0], q), relv[0]),
+            add_near(mul_near(alv[1], q), relv[1]),
+            add_near(mul_near(alv[2], q), relv[2]),
+        ];
+        let (d, e_d) = dot_near(out, swv);
+        apart(d, 0.0, e_d)?;
+        if d >= 0.0 {
+            return Some((EdgeSweep::Clear, None));
+        }
+        let o = DVec3::new(
+            st_near(out[0].0, out[0].1)?,
+            st_near(out[1].0, out[1].1)?,
+            st_near(out[2].0, out[2].1)?,
+        );
+        let len = ((o.x * o.x + o.y * o.y) + o.z * o.z).sqrt();
+        let (inv, e_inv) = if len > 0.0 {
+            let inv = 1.0 / len;
+            (inv, 6.0 * U * inv)
+        } else {
+            (1.0, 0.0)
+        };
+        let n = o * inv;
+        let e_n = o.abs() * e_inv + U * n.abs();
+        let normal = Vec3::new(
+            st_near(n.x, e_n.x)? as f32,
+            st_near(n.y, e_n.y)? as f32,
+            st_near(n.z, e_n.z)? as f32,
+        );
+        let ri = rf * rf * across2;
+        let inner = ri - st_near(off2, e_off2)?;
+        let e_inner = U * (ri + inner.abs());
+        let ms = st_near(mid_scaled, e_ms)?;
+        let l = len2 * inner;
+        let m2 = ms * ms;
+        apart(l, m2, len2 * e_inner + U * l.abs())?;
+        let strike = EdgeStrike {
+            fraction: 0.0,
+            normal,
+            startsolid: Some(l > m2),
+        };
+        return Some((EdgeSweep::Struck, Some(strike)));
+    }
+    let en = (enter, e_enter);
+    let at = [
+        add_near(relv[0], mul_near(en, swv[0])),
+        add_near(relv[1], mul_near(en, swv[1])),
+        add_near(relv[2], mul_near(en, swv[2])),
+    ];
+    let (s, e_s) = dot_near(alv, at);
+    let s = -s;
+    apart(s, 0.0, e_s)?;
+    if 0.0 >= s {
+        return Some((EdgeSweep::Beyond(0), None));
+    }
+    apart(s, len2, e_s)?;
+    if s >= len2 {
+        return Some((EdgeSweep::Beyond(1), None));
+    }
+    let q = s / len2;
+    let q = (q, e_s / len2 + U * q.abs());
+    let out = [
+        add_near(at[0], mul_near(alv[0], q)),
+        add_near(at[1], mul_near(alv[1], q)),
+        add_near(at[2], mul_near(alv[2], q)),
+    ];
+    let inv = (1.0 / reach, U / reach);
+    let nx = mul_near(out[0], inv);
+    let oy = (st_near(out[1].0, out[1].1)?, 0.0);
+    let ny = mul_near(oy, inv);
+    let oz = (st_near(out[2].0, out[2].1)?, 0.0);
+    let nz = mul_near(inv, oz);
+    let strike = EdgeStrike {
+        fraction: st_near(enter, e_enter)? as f32,
+        normal: Vec3::new(
+            st_near(nx.0, nx.1)? as f32,
+            st_near(ny.0, ny.1)? as f32,
+            st_near(nz.0, nz.1)? as f32,
+        ),
+        startsolid: None,
+    };
+    Some((EdgeSweep::Struck, Some(strike)))
+}
+
+/// The border's corner as 1.7's 0x811626a inlines it
+/// (0x811633c..0x8116735) on a stack keeping `K`: the vertex kernel's
+/// tests with the offset from the corner `v`, the reach, the root and the
+/// contact point kept; past the near end the point's x is stored first
+/// (`x_stored`, doc 3). A contact's fraction, normal and whether it sets
+/// `startsolid`.
+fn corner_kernel<K: Kept>(
+    sphere: Vec3,
+    v: Vec3,
+    x_stored: bool,
+    sweep: Vec3,
+    len2: f32,
+    r: f32,
+    limit: f32,
+) -> Option<(f32, Vec3, bool)> {
+    let k = kf::<K>;
+    let rel: [K; 3] = std::array::from_fn(|i| k(sphere[i]) - k(v[i]));
+    let sw = vk::<K>(sweep);
+    let closing = dot_k(sw, rel);
+    let zero = K::of(0.0);
+    if closing >= zero {
+        return None;
+    }
+    let dist2 = dot_k(rel, rel);
+    let r = k(r);
+    let reach = k(CLIP_EPS) + r;
+    let gap = dist2 - reach * reach;
+    if zero >= gap {
+        let inv = K::of(1.0) / dist2.sqrt();
+        let normal = Vec3::from_array(rel.map(|c| (c * inv).st()));
+        return Some((0.0, normal, r * r > dist2));
+    }
+    let a = k(len2);
+    let b2 = closing * closing;
+    let disc = b2 - gap * a;
+    if b2 * k(GRAZE) > disc {
+        return None;
+    }
+    let fraction = (-disc.sqrt() - closing) / a;
+    if fraction >= k(limit) {
+        return None;
+    }
+    let mut p: [K; 3] = std::array::from_fn(|i| rel[i] + sw[i] * fraction);
+    if x_stored {
+        p[0] = stk(p[0]);
+    }
+    let inv = K::of(1.0) / reach;
+    let q = p.map(|c| c * inv);
+    let h = (K::of(3.0) - dot_k(q, q)) * K::of(0.5);
+    let normal = Vec3::new((q[0] * h).st(), (stk(q[1]) * h).st(), (h * stk(q[2])).st());
+    Some((fraction.st(), normal, false))
+}
+
+/// The top edge `CM_TraceSphereThroughBorder` (1.7's 0x811626a) hands the
+/// edge kernel, on a stack keeping `K`: its two ends, each component
+/// rounded once off kept products and the far end's off the kept `start +
+/// length`, the edge between them off the unrounded ends
+/// (0x811627a..0x81162e3), and the sphere's z, `dz` over `z` (doc 3).
+fn border_ends<K: Kept>(b: &CollBorder, dz: f32, z: f32) -> ([Vec3; 2], Vec3, f32) {
+    let k = kf::<K>;
+    let [nx, ny, dist] = b.dist_eq.map(k);
+    let (start, length) = (k(b.start), k(b.length));
+    let near = [start * ny + nx * dist, dist * ny - nx * start];
+    let s1 = start + length;
+    let far = [
+        nx * dist + stk(ny * s1),
+        ny * dist - s1 * nx,
+        length * k(b.z_slope) + k(b.z_base),
+    ];
+    let ends = [
+        Vec3::new(near[0].st(), near[1].st(), b.z_base),
+        Vec3::new(far[0].st(), far[1].st(), far[2].st()),
+    ];
+    let along = Vec3::new(
+        (near[0] - far[0]).st(),
+        (near[1] - far[1]).st(),
+        (k(b.z_base) - far[2]).st(),
+    );
+    (ends, along, (k(dz) + k(z)).st())
 }
 
 impl Cx<'_> {
@@ -99,9 +574,10 @@ impl Cx<'_> {
         if !(closing < 0.0) {
             return None;
         }
-        let rel = a - self.sw.start.as_dvec3();
-        let rel = DVec3::new(stored(rel.x), stored(rel.y), rel.z);
-        let depth = rel.dot(n);
+        let kept = a - self.sw.start.as_dvec3();
+        let rel = DVec3::new(stored(kept.x), stored(kept.y), kept.z);
+        // The depth takes x off the stack, the moment its store.
+        let depth = (kept.x * n.x + rel.y * n.y) + rel.z * n.z;
         if !(depth <= 0.0 && depth > f64::from(limit) * closing) {
             return None;
         }
@@ -752,88 +1228,21 @@ impl Cx<'_> {
 
     /// `CM_TraceSphereThroughEdge` (1.7's 0x81150ae): the sphere at
     /// `sphere`, grown by the clip epsilon, swept at the line `from + s
-    /// along`. Where it enters the cylinder round the line, then whether
-    /// that point lies between the ends; a sphere that starts inside the
-    /// cylinder and closes on the line meets it at fraction 0, solid when
-    /// it is within its own radius. A strike is written into `tr` (its
-    /// fraction, normal and, from inside, `startsolid`). Which values are
-    /// stored floats is the binary's (doc 3).
+    /// along`, by [`edge_kernel`] at the server's 64 bits: in doubles, run
+    /// again in [`F80`] where a store or compare lies within the doubles'
+    /// error of going otherwise (doc 3.2). A strike is written into `tr`.
     fn sweep_edge(&self, sphere: Vec3, from: Vec3, along: Vec3, tr: &mut ClipTrace) -> EdgeSweep {
-        let sw = &self.sw;
-        let rel = (sphere - from).as_dvec3();
-        let al = along.as_dvec3();
-        let sweep = sw.sweep.as_dvec3();
-        let across = DVec3::new(
-            al.y * sweep.z - al.z * sweep.y,
-            al.z * sweep.x - sweep.z * al.x,
-            sweep.y * al.x - sweep.x * al.y,
-        );
-        let off = (rel.x * across.x + rel.y * across.y) + rel.z * across.z;
-        let across2 =
-            stored(across.z * across.z + stored(across.y * across.y + stored(across.x * across.x)));
-        let reach_k = f64::from(CLIP_EPS) + f64::from(sw.radius);
-        let reach = stored(reach_k);
-        let off2 = off * off;
-        let room = reach_k * reach_k * across2 - off2;
-        if 0.0 >= room {
-            return EdgeSweep::Clear;
-        }
-        let len2_k = (al.x * al.x + al.y * al.y) + al.z * al.z;
-        let len2 = stored(len2_k);
-        let half = stored((room * len2_k).sqrt() / across2);
-        let w = DVec3::new(
-            rel.y * al.z - rel.z * al.y,
-            rel.z * al.x - rel.x * al.z,
-            rel.x * al.y - rel.y * al.x,
-        );
-        let mid_scaled = (across.y * w.y + across.x * w.x) + across.z * w.z;
-        let mid = mid_scaled / across2;
-        if 0.0 > half + mid {
-            return EdgeSweep::Clear;
-        }
-        let enter = mid - half;
-        if enter >= f64::from(tr.fraction) {
-            return EdgeSweep::Clear;
-        }
-        if 0.0 > enter {
-            // Inside the cylinder already.
-            let s = -((rel.x * al.x + al.y * rel.y) + rel.z * al.z);
-            if 0.0 >= s {
-                return EdgeSweep::Beyond(0);
+        let (sweep, r, limit) = (self.sw.sweep, self.sw.radius, tr.fraction);
+        let (code, strike) = edge_near(sphere, from, along, sweep, r, limit)
+            .unwrap_or_else(|| edge_kernel::<F80>(sphere, from, along, sweep, r, limit));
+        if let Some(s) = strike {
+            tr.fraction = s.fraction;
+            tr.normal = s.normal;
+            if let Some(solid) = s.startsolid {
+                tr.startsolid = solid;
             }
-            if s >= len2 {
-                return EdgeSweep::Beyond(1);
-            }
-            let k = s / len2;
-            let out = DVec3::new(al.x * k + rel.x, al.y * k + rel.y, al.z * k + rel.z);
-            if (out.x * sweep.x + out.y * sweep.y) + out.z * sweep.z >= 0.0 {
-                return EdgeSweep::Clear;
-            }
-            tr.normal = crate::x87::normalize_to(out.as_vec3());
-            tr.fraction = 0.0;
-            let inner = f64::from(sw.radius) * f64::from(sw.radius) * across2 - stored(off2);
-            let ms = stored(mid_scaled);
-            tr.startsolid = len2 * inner > ms * ms;
-            return EdgeSweep::Struck;
         }
-        let at = rel + enter * sweep;
-        let s = -((al.x * at.x + al.y * at.y) + al.z * at.z);
-        if 0.0 >= s {
-            return EdgeSweep::Beyond(0);
-        }
-        if s >= len2 {
-            return EdgeSweep::Beyond(1);
-        }
-        let k = s / len2;
-        let out = at + al * k;
-        let inv = 1.0 / reach;
-        tr.normal = Vec3::new(
-            (out.x * inv) as f32,
-            (stored(out.y) * inv) as f32,
-            (inv * stored(out.z)) as f32,
-        );
-        tr.fraction = enter as f32;
-        EdgeSweep::Struck
+        code
     }
 
     /// `CM_TraceSphereThroughVertex` as the triangle arm inlines it
@@ -885,88 +1294,37 @@ impl Cx<'_> {
         tr.fraction = fraction as f32;
     }
 
-    /// The border's corner as 1.7's 0x811626a inlines it
-    /// (0x811633c..0x8116735): [`Self::vertex4`]'s tests with the offset
-    /// from the corner, the reach, the root and the contact point kept;
-    /// past the near end the point's x is stored first (`x_stored`, doc 3).
-    /// A contact clears `walkable`.
+    /// The border's corner as 1.7's 0x811626a inlines it: [`corner_kernel`]
+    /// at the server's 64 bits, in doubles where their bounds say so (doc
+    /// 3.2). A contact clears `walkable`.
     fn border_corner(&self, sphere: Vec3, v: Vec3, x_stored: bool, tr: &mut ClipTrace) {
         let sw = &self.sw;
-        let rel = sphere.as_dvec3() - v.as_dvec3();
-        let sweep = sw.sweep.as_dvec3();
-        let closing = (sweep.x * rel.x + sweep.y * rel.y) + sweep.z * rel.z;
-        if closing >= 0.0 {
-            return;
-        }
-        let dist2 = (rel.x * rel.x + rel.y * rel.y) + rel.z * rel.z;
-        let r = f64::from(sw.radius);
-        let reach = f64::from(CLIP_EPS) + r;
-        let gap = dist2 - reach * reach;
-        if 0.0 >= gap {
-            let inv = 1.0 / dist2.sqrt();
-            tr.normal = (rel * inv).as_vec3();
-            tr.walkable = false;
-            tr.fraction = 0.0;
-            if r * r > dist2 {
-                tr.startsolid = true;
-            }
-            return;
-        }
-        let a = f64::from(sw.sweep_len2);
-        let b2 = closing * closing;
-        let disc = b2 - gap * a;
-        if b2 * f64::from(GRAZE) > disc {
-            return;
-        }
-        let fraction = (-disc.sqrt() - closing) / a;
-        if fraction >= f64::from(tr.fraction) {
-            return;
-        }
-        let mut p = rel + sweep * fraction;
-        if x_stored {
-            p.x = stored(p.x);
-        }
-        let k = p * (1.0 / reach);
-        let h = (3.0 - ((k.x * k.x + k.y * k.y) + k.z * k.z)) * 0.5;
-        tr.normal = Vec3::new(
-            (k.x * h) as f32,
-            (stored(k.y) * h) as f32,
-            (h * stored(k.z)) as f32,
+        let (sweep, len2, r, limit) = (sw.sweep, sw.sweep_len2, sw.radius, tr.fraction);
+        let hit = kept::exact(
+            || corner_kernel::<Bounded>(sphere, v, x_stored, sweep, len2, r, limit),
+            || corner_kernel::<F80>(sphere, v, x_stored, sweep, len2, r, limit),
         );
-        tr.walkable = false;
-        tr.fraction = fraction as f32;
+        if let Some((fraction, normal, solid)) = hit {
+            tr.normal = normal;
+            tr.walkable = false;
+            tr.fraction = fraction;
+            tr.startsolid |= solid;
+        }
     }
 
     /// The capsule's end sphere `dz` off its middle against a border's
     /// top edge, from the border's start to its end, then the end it
-    /// passed (`CM_TraceSphereThroughBorder`, 1.7's 0x811626a, doc 2). The
-    /// ends' components are each rounded once off kept products, the far
-    /// end's off the kept `start + length`, and the edge between them off
-    /// the unrounded ends (0x811627a..0x81162e3, doc 3).
+    /// passed (`CM_TraceSphereThroughBorder`, 1.7's 0x811626a, doc 2): the
+    /// ends and the edge of [`border_ends`] at the server's 64 bits, then
+    /// [`Self::sweep_edge`] and [`Self::border_corner`] (doc 3.2).
     fn border_sphere(&self, b: &CollBorder, dz: f32, tr: &mut ClipTrace) {
-        let k = f64::from;
-        let [nx, ny, dist] = b.dist_eq;
-        let near = [
-            k(b.start) * k(ny) + k(nx) * k(dist),
-            k(dist) * k(ny) - k(nx) * k(b.start),
-        ];
-        let s1 = k(b.start) + k(b.length);
-        let far = [
-            k(nx) * k(dist) + stored(k(ny) * s1),
-            k(ny) * k(dist) - s1 * k(nx),
-            k(b.length) * k(b.z_slope) + k(b.z_base),
-        ];
-        let ends = [
-            Vec3::new(near[0] as f32, near[1] as f32, b.z_base),
-            Vec3::new(far[0] as f32, far[1] as f32, far[2] as f32),
-        ];
-        let along = Vec3::new(
-            (near[0] - far[0]) as f32,
-            (near[1] - far[1]) as f32,
-            (k(b.z_base) - far[2]) as f32,
+        let z = self.sw.start.z;
+        let (ends, along, sphere_z) = kept::exact(
+            || border_ends::<Bounded>(b, dz, z),
+            || border_ends::<F80>(b, dz, z),
         );
         let s = self.sw.start;
-        let sphere = Vec3::new(s.x, s.y, (k(dz) + k(s.z)) as f32);
+        let sphere = Vec3::new(s.x, s.y, sphere_z);
         if let EdgeSweep::Beyond(end) = self.sweep_edge(sphere, ends[0], along, tr) {
             self.border_corner(sphere, ends[end], end == 0, tr);
         }
