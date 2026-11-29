@@ -41,10 +41,11 @@
 //! `-legs-client-both-*.txt`) are two more 1.1d takes of it whose third
 //! throw ends another way (cod11-movers.md 15.8.1). `-jump.txt` and
 //! `-legs-client-jump.txt` are the same tags while the client jumps on the
-//! run with the frag, the colt and empty hands (15.8.2).
-//! `-both-drop.txt` and `-legs-client-both-drop.txt` are the both walk
-//! again with `probe_drop 1`: a `dropItem` start every frame
-//! (cod11-items.md 14.1.1).
+//! run with the frag, the colt and empty hands (15.8.2); `-jump-1.5.txt`
+//! and `-jump-uo.txt` (client halves `-legs-client-jump-*.txt`) are that
+//! walk on 1.5b and UO. `-both-drop.txt` and `-legs-client-both-drop.txt`
+//! are the both walk again with `probe_drop 1`: a `dropItem` start every
+//! frame (cod11-items.md 14.1.1).
 //!
 //! `-legs-client-torso-1.5.txt` and `-torso-uo.txt` are the torso walk's
 //! client half on 1.5b and UO, compared for the anim selection alone: there
@@ -283,12 +284,15 @@ struct Walk {
     /// The level time of the first `!psnap` (a capture that logged the
     /// join) whose legs anim is set: the spawn's idle.
     spawned: Option<i32>,
+    /// That snapshot's origin (x, y), to the unit: the spawn point.
+    spawned_at: Option<[f32; 2]>,
 }
 
 fn walk(text: &str) -> Walk {
     let mut cmds = Vec::new();
     let mut snaps = Vec::new();
     let mut spawned = None;
+    let mut spawned_at = None;
     for line in text.lines() {
         let kv: BTreeMap<&str, &str> = line
             .split_whitespace()
@@ -302,6 +306,11 @@ fn walk(text: &str) -> Walk {
         };
         if line.starts_with("!psnap") && spawned.is_none() && n("legs") != 0 {
             spawned = Some(n("t"));
+            let o: Vec<f32> = kv["origin"]
+                .split(',')
+                .map(|x| x.parse::<f32>().unwrap().round())
+                .collect();
+            spawned_at = Some([o[0], o[1]]);
         } else if line.starts_with("!cmd") {
             let cmd = UserCmd {
                 server_time: n("st"),
@@ -331,6 +340,7 @@ fn walk(text: &str) -> Walk {
         cmds,
         snaps,
         spawned,
+        spawned_at,
     }
 }
 
@@ -348,7 +358,7 @@ fn ours() -> Option<&'static Ours> {
         run_ours(
             vcod_common::testing::game_fs_11()?,
             "probe_legs",
-            include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_legs.gsc"),
+            LEGS_GSC,
             CLIENT,
             RETAIL_IDLE_MS,
             None,
@@ -367,6 +377,20 @@ fn ours_walk(
     spawn: [f32; 2],
     spawn_msg: i32,
 ) -> Option<Ours> {
+    ours_placed(fs, client, ("probe_legs", LEGS_GSC), spawn, spawn_msg)
+}
+
+const LEGS_GSC: &str =
+    include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_legs.gsc");
+
+/// [`ours_walk`] under the gametype `(name, source)`.
+fn ours_placed(
+    fs: vcod_common::pk3::Pk3Fs,
+    client: &str,
+    (gametype, script): (&str, &str),
+    spawn: [f32; 2],
+    spawn_msg: i32,
+) -> Option<Ours> {
     let idle_ms = std::env::var("LEGS_IDLE_MS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -381,15 +405,7 @@ fn ours_walk(
     // retail's spawn stood (cod11-gsc-object-model.md 16.2); from the
     // lump's origin ours' body fell onto it and set its idle late.
     let pin = (placed_spawn(&fs, spawn).unwrap_or(origin), angles);
-    run_ours(
-        fs,
-        "probe_legs",
-        include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_legs.gsc"),
-        client,
-        idle_ms,
-        Some(pin),
-        &[],
-    )
+    run_ours(fs, gametype, script, client, idle_ms, Some(pin), &[])
 }
 
 /// Retail's `placeSpawnpoint` height for the mp_carentan deathmatch point
@@ -1166,6 +1182,38 @@ fn a_throw_handing_its_legs_to_a_run_is_posed_like_retail() {
 #[test]
 fn a_body_jumping_on_the_run_is_posed_like_retail() {
     check_probe_both_take("jump");
+}
+
+/// [`a_body_jumping_on_the_run_is_posed_like_retail`] on 1.5b
+/// (`-jump-1.5.txt`), ours spawned on retail's spawn point.
+#[test]
+fn a_body_jumping_on_the_run_is_posed_like_retail_on_15() {
+    let Some(fs) = vcod_common::testing::game_fs_15() else {
+        return;
+    };
+    check_placed_both_take(fs, "jump-1.5");
+}
+
+/// [`a_body_jumping_on_the_run_is_posed_like_retail_on_15`] on UO.
+#[test]
+fn a_body_jumping_on_the_run_is_posed_like_retail_on_uo() {
+    let Some(fs) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    check_placed_both_take(fs, "jump-uo");
+}
+
+/// A 1.5b or UO take beside `probe_both` whose join is logged, as
+/// [`check_probe_both_take`], ours spawned where retail's probe did: those
+/// controllers ease from the spawn's view.
+fn check_placed_both_take(fs: vcod_common::pk3::Pk3Fs, take: &str) {
+    let server = format!("tests/fixtures/movers/mp_carentan-dm-{take}.txt");
+    let client = format!("tests/fixtures/movers/mp_carentan-dm-legs-client-{take}.txt");
+    let spawn = walk(&std::fs::read_to_string(&client).unwrap())
+        .spawned_at
+        .expect("the capture logs the join");
+    let run = ours_placed(fs, &client, ("probe_both", BOTH_GSC), spawn, SPAWN_MSG).unwrap();
+    check_torso_pose(&run, &server, &client, 400);
 }
 
 /// A drop's start off retail's, each component: ours reads 0.0001 at worst

@@ -142,6 +142,7 @@ fn apply_sim_op(
                 anims,
                 weapon: crate::items::item_name(weapons.list(), index).unwrap_or_default(),
                 weapon_class: weapons.class(index),
+                selects_by: None,
             });
             sim.take_damage(&op, inputs.as_ref(), rng, (now_ms, cmd_ms));
         }

@@ -33,6 +33,7 @@ path says otherwise.
 | `noclass` | 1.1d, 1.5b and UO, `client-probes/probe_noclass` | `noclass_ab` |
 | `ownline` | 1.1d, `client-probes/probe_ownline` | `ownline_ab`, `crates/client/src/entities_gunner_ab.rs` |
 | `playerstate` | 1.1d, 1.5b and UO playerstates along walked routes and probes (`--save-slope`, `--probe-cmd-ms`, `probe_teleport`, `probe_ladder`, `probe_prone`) | `playerstate_ab` and its siblings, `predict_ab`, `combat`, `fall_ab`, `ladder_ab`, `lean_ab`, `vehicle_ab` and about twenty more |
+| `portals` | 1.1d, 1.5b and UO, `client-probes/probe_portals`; `mp_carentan-portals.ent` is spliced into mp_carentan and its leafs split into two areas (`tools/bsp_split_areas.py`) | `portals_ab` |
 | `pronebones` | 1.1d, 1.5b and UO, `client-probes/probe_pronebones` | `pronepose_ab` |
 | `pronecrouch` | 1.1d, 1.5b and UO, `client-probes/probe_pronecrouch` | `pronecrouch_ab` |
 | `scriptmodel` | 1.1d, 1.5b and UO, `client-probes/probe_scriptmodel` and `probe_modelbounds` | `scriptmodel_ab`, `model_bounds_ab` |

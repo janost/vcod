@@ -1,0 +1,31 @@
+{
+"classname" "func_door"
+"targetname" "door_p"
+"model" "*6"
+"angles" "0 -1 0"
+"speed" "200"
+"lip" "16"
+"wait" "1"
+}
+{
+"classname" "func_door"
+"targetname" "door_q"
+"model" "*4"
+"origin" "1300 2048 0"
+"angles" "0 -1 0"
+"speed" "200"
+"lip" "16"
+"wait" "3"
+}
+{
+"classname" "func_door"
+"targetname" "m1"
+"model" "*9"
+"origin" "1300 2150 40"
+}
+{
+"classname" "func_door"
+"targetname" "m0"
+"model" "*8"
+"origin" "1300 1900 40"
+}

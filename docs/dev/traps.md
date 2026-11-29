@@ -662,7 +662,9 @@ otherwise.
 - A `clipOnly` weapon (the frag) has no reserve entry on the wire.
 - A raise out of empty hands leaves the anim conditions on `weapons none`
   for the rest of its cmd; a raise out of a held weapon moves them at once
-  (cod11-movers.md 15.8, "The weapon the selection reads"). A released frag
+  (cod11-movers.md 15.8, "The weapon the selection reads"). On 1.5 and UO
+  the legs and torso select ahead of `PM_Weapon`, so by the weapon the cmd
+  started with either way (`AnimInputs::selects_by`, 15.8.2). A released frag
   throws on the cmd that takes `weaponDelay` to 0, not to 1 (combat doc
   1.14, "The throw's cmd").
 - An item's `count` of 0 means unset. A drop writes -1 for empty.
@@ -771,7 +773,8 @@ otherwise.
 - A player's clip plays at the rate its ground speed gives, starts at a phase
   off the clip it replaces or the level time, and blends 120-250 ms (30 into
   a fire anim, a script line's `blendtime` where it has one: 100 into the
-  stock jump takeoffs, 50 into two landings) (`vcod_common::animclock`,
+  stock jump takeoffs, 50 into two landings; one of 0 or less plays as none,
+  and takes a fire anim's 30 away) (`vcod_common::animclock`,
   movers doc 15, 15.8.2). Its clock runs on level time and the slot number,
   so a pose A/B replays cmds on retail's level times. The client runs the
   same clock on render time and measures the rate on the newest snapshot's

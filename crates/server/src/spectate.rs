@@ -558,20 +558,23 @@ pub struct AnimInputs<'a> {
     pub anims: &'a vcod_common::animtree::PlayerAnims,
     pub weapon: &'a str,
     pub weapon_class: &'a str,
+    /// The weapon and class the continuous selection reads, where not
+    /// `weapon`'s: 1.5's and UO's `PM_Footsteps` selects before `PM_Weapon`'s
+    /// pickup moves the conditions to a new weapon, so by the one the cmd
+    /// started with (cod11-movers.md 15.8.2).
+    pub selects_by: Option<(&'a str, &'a str)>,
 }
 
-impl AnimInputs<'_> {
-    /// The `weapons` condition's name: weapon 0 (no name) is `none`, which
-    /// the file's `weapons none` clauses select. VERIFIED, live (1.1d,
-    /// 1.5b, UO 1.51b): an unarmed prone body plays `pb_prone_aim_pistol`
-    /// and an unarmed crouch `pb_crouch_alert_unarmed`
-    /// (player-model-anim-system.md, "Unarmed").
-    fn condition_weapon(&self) -> String {
-        if self.weapon.is_empty() {
-            "none".to_string()
-        } else {
-            self.weapon.to_ascii_lowercase()
-        }
+/// The `weapons` condition's name: weapon 0 (no name) is `none`, which
+/// the file's `weapons none` clauses select. VERIFIED, live (1.1d,
+/// 1.5b, UO 1.51b): an unarmed prone body plays `pb_prone_aim_pistol`
+/// and an unarmed crouch `pb_crouch_alert_unarmed`
+/// (player-model-anim-system.md, "Unarmed").
+fn condition_weapon(weapon: &str) -> String {
+    if weapon.is_empty() {
+        "none".to_string()
+    } else {
+        weapon.to_ascii_lowercase()
     }
 }
 
@@ -1846,7 +1849,7 @@ impl ClientSim {
         let (seat_mounted, vehicle, vehicle_motion) = seat_conditions(self.seat);
         let conditions = Conditions {
             movetype,
-            weapon: inputs.condition_weapon(),
+            weapon: condition_weapon(inputs.weapon),
             weapon_class: inputs.weapon_class.to_ascii_lowercase(),
             // The gated flag, not the raw bit: retail feeds
             // `BG_UpdateConditionValue` slot 7 `pm_flags & 0x20`
@@ -1951,6 +1954,14 @@ impl ClientSim {
         // mounted arm runs ahead of that early-out (turrets doc, section 10).
         let mut continuous_torso = false;
         if self.footsteps_select() {
+            let conditions = match inputs.selects_by {
+                Some((weapon, class)) => Conditions {
+                    weapon: condition_weapon(weapon),
+                    weapon_class: class.to_ascii_lowercase(),
+                    ..conditions
+                },
+                None => conditions,
+            };
             let mut sel = script.select("combat", &conditions);
             // Retail leaves `torsoAnim` 0 in every settled pose of both
             // captures, although the clauses reached here are `both`. That 0
@@ -2019,8 +2030,8 @@ impl ClientSim {
     /// with a bare toggle flip on the torso.
     ///
     /// The both capture adds the crouched throw and `fireweapon`'s pistol-ADS
-    /// clause (cod11-movers.md 15.8); `jump`'s two run clauses are still
-    /// uncaptured (combat doc 1.14).
+    /// clause (cod11-movers.md 15.8), the jump captures `jump`'s two run
+    /// clauses on 1.1d, 1.5b and UO (15.8.2).
     /// The landing is the one clause measured to break it: its `weaponclass
     /// pistol AND grenade` arm is a `both` one and writes the legs alone,
     /// and its caller clears the torso of the selection before it gets here.
@@ -2058,7 +2069,7 @@ impl ClientSim {
         };
         Conditions {
             movetype,
-            weapon: inputs.condition_weapon(),
+            weapon: condition_weapon(inputs.weapon),
             weapon_class: inputs.weapon_class.to_ascii_lowercase(),
             ads: false,
             strafing: self.strafing,
@@ -3533,6 +3544,7 @@ mod tests {
                 anims: &anims,
                 weapon,
                 weapon_class: class,
+                selects_by: None,
             };
             sim.update_anims(&inputs, &cmd, (1000, 1000), &[], &mut draws());
             assert_eq!(anims.name(sim.anim.legs()), Some(*want), "{label}");
@@ -3552,6 +3564,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
@@ -3587,6 +3600,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
@@ -3636,6 +3650,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
@@ -3661,6 +3676,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
@@ -3700,6 +3716,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let running = UserCmd {
             forward: 127,
@@ -3741,6 +3758,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
@@ -3772,6 +3790,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
@@ -3809,6 +3828,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let back = UserCmd {
             forward: -127,
@@ -3854,6 +3874,7 @@ mod tests {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
+            selects_by: None,
         };
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
