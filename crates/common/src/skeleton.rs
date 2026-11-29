@@ -4,7 +4,7 @@
 use crate::model::Model;
 use crate::patch::Arith;
 use crate::xanim::XAnim;
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
@@ -960,6 +960,30 @@ impl PoseBuffer {
     pub fn kept_worlds(&self, skel: &Skeleton) -> Option<Vec<StoredBone>> {
         Some(build_kept(skel, self.records.as_ref()?))
     }
+
+    /// Every local rebuilt off [`PoseBuffer::kept_worlds`], so the pose's
+    /// worlds are 1.1's sum (each clip's keys lerped unnormalized into it,
+    /// `cod_lnxded` 0x080b8370, CoDMP.exe 0x484280) where the locals held
+    /// each clip slerped; the records stay. A no-op when they are not kept.
+    /// cod11-movers.md 15.8.3.
+    pub fn locals_from_kept(&mut self, skel: &Skeleton) {
+        let Some(worlds) = self.kept_worlds(skel) else {
+            return;
+        };
+        let rot = |b: &StoredBone| {
+            Quat::from_mat3(&Mat3::from_cols(b.axes[0], b.axes[1], b.axes[2])).normalize()
+        };
+        for (i, b) in skel.bones.iter().enumerate() {
+            let (o, r) = (worlds[i].origin, rot(&worlds[i]));
+            self.locals[i] = match usize::try_from(b.parent) {
+                Ok(p) => {
+                    let inv = rot(&worlds[p]).inverse();
+                    (inv * (o - worlds[p].origin), inv * r)
+                }
+                Err(_) => (o, r),
+            };
+        }
+    }
 }
 
 /// [`PoseBuffer::stored_worlds`] over `records`.
@@ -1120,6 +1144,47 @@ mod tests {
 
     fn model(bones: Vec<Bone>) -> Model {
         Model::rig("t", bones)
+    }
+
+    /// Two clips at near-equal weights on one bone, one between keys a
+    /// third of a turn apart: the drawn local is 1.1's sum, each clip's
+    /// shorts lerped and weighted unnormalized (CoDMP.exe 0x484280, the
+    /// server's 0x080b8370), not the slerped clips' blend, which turns 2.3
+    /// degrees off it (cod11-movers.md 15.8.3).
+    #[test]
+    fn a_pose_drawn_off_the_kept_records_is_the_engines_sum() {
+        let mut bb = vec![bone("r", -1, Vec3::ZERO, Quat::IDENTITY, &[])];
+        bb.push(bone("b", 0, Vec3::X, Quat::IDENTITY, &bb));
+        let skel = Skeleton::build(&[&model(bb)]);
+        let turn = |q: Quat| q.to_array().map(|c| (c * 32767.0).round() as i16);
+        let (a0, a1) = (Quat::IDENTITY, Quat::from_rotation_z(120f32.to_radians()));
+        let b0 = Quat::from_rotation_x(30f32.to_radians());
+        let mut a = one_track_anim("b", Vec3::ZERO, a0);
+        a.frame_count = 3;
+        a.tracks[0].rot_keys.push((2, a1));
+        a.tracks[0].trans_keys.clear();
+        let mut b = one_track_anim("b", Vec3::ZERO, b0);
+        b.tracks[0].trans_keys.clear();
+        let (ba, bbind) = (skel.bind(&a), skel.bind(&b));
+        let (wa, wb) = (0.58f32, 0.42f32);
+        let mut pose = PoseBuffer::new_in(&skel, Arith::Kept);
+        pose.blend(&[(&a, &ba, 1.0, wa), (&b, &bbind, 0.0, wb)]);
+        let unit = pose.local(1).1;
+        pose.locals_from_kept(&skel);
+        let ([k0, k1], kb) = ([turn(a0), turn(a1)], turn(b0));
+        let sum: [f32; 4] = std::array::from_fn(|c| {
+            let lerp = f32::from(k0[c]) + (f32::from(k1[c]) - f32::from(k0[c])) * 0.5;
+            wa * lerp + wb * f32::from(kb[c])
+        });
+        let want = Quat::from_array(sum).normalize();
+        let (o, got) = pose.local(1);
+        assert!(got.dot(want).abs() > 1.0 - 1e-6, "{got:?} against {want:?}");
+        assert!((o - Vec3::X).length() < 1e-5, "{o:?}");
+        let off = unit.angle_between(want).to_degrees();
+        assert!(
+            off > 2.0,
+            "the slerped blend sits {off} degrees off the sum"
+        );
     }
 
     /// hands-like: a > tag_weapon; gun-like: tag_weapon > c.
