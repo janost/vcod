@@ -1580,6 +1580,22 @@ chunks against its own box and reports the burn (section 21,
     0x3007bee4) and a trail of 150 shed flames over that life (0x3007c2f0),
     the first at a random point of the first step (VERIFIED (the instructions)). A
     type 3 chunk is never drawn (0x300268e0).
+    - **The copy's fields** (0x30027ad0..0x30027cf8, VERIFIED (the
+      instructions) and bytes): the copy is whole (`rep movs` of 0x54
+      dwords at 0x30027b1d) but for the pool links `+0x0..+0x10`, put
+      back from the fresh slot; `+0x2c` 3 and `+0x128` -1. Its direction
+      takes `(2 * rand / 32768 - 1) * 0.05` on each axis (0x3007bec0,
+      0x3007be6c) and is normalized, its size `+0xe4` is the second
+      argument, its cap `+0x5c` twice that held to 290 (0x3007bebc), its
+      `+0xa8` the third argument and its `+0xbc` 0.08 (`0x3da3d70a` at
+      0x30027c1e). The move pass grows and moves it as any live chunk
+      (0x30029091, 0x3002909b), and 0x30023b70's rate for a type above 1
+      is `cap / life` per tick at `+0xb8` 1 (0x30023b98..0x30023ba4), so a residue
+      grows to twice its size over the first half of its life and its
+      later flames take larger caps (INFERRED, the arithmetic, with the
+      stream chunk's `+0xb8` 1). At speed 0 its direction and friction go
+      unused (INFERRED, 0x30025da9 tests the speed before the friction and
+      0x30025b3e multiplies the direction by it).
   - Each trail step of 0x30027d10 copies it as type 2 with `+0x14` -1 and
     `+0x34` 0x3fe (owner `+0x38` kept), born at the step's time and dying
     2800 ticks later, both moved back by `rand * 600` ticks (0x3007c3b8,
@@ -1591,16 +1607,19 @@ chunks against its own box and reports the burn (section 21,
     residue burns for its own life plus 1.4 s (INFERRED).
   - A residue whose face is gone dies (VERIFIED (the instructions),
     0x300281af..0x300282b2). In each trail step, after the type 2 flame,
-    the check runs when the residue's speed `+0x94` is at most 1.0
-    (0x3007bce0), its `+0x40` is 0, and more than 1300 ticks (650 ms,
+    the check runs when the residue's speed `+0x94` is under 1.0
+    (0x3007bce0; `test ah,0x5` / `jp` at 0x300281bd skips at 1.0 or
+    above), its `+0x40` is 0, and more than 1300 ticks (650 ms,
     0x3007c3d0) are left before its death `+0x50`. It traces a -2..2 box
     (0x300851c4, 0x300851d0) through 0x30025cd0, mask 0x2810011, passing
     `+0x34`. The start is the residue's position at `+0x130 + 1300`
     (0x3007c3c8, through 0x30025990); the end is that less 4 (0x3007be40)
     times the normal `+0x118`. A trace not stuck inside that meets nothing
     (fraction exactly 1.0) sets the death to the clock. The flames already
-    shed live out their time. vcod (`RESIDUE_FACE_MS`) traces from the
-    residue's still position, as it has no rise. A residue can rest on a
+    shed live out their time. The start is 0x30025990's place, so it
+    rises with the residue's climb (19.3.4, "The residue's own") 650 ms
+    ahead of the step (INFERRED, the place's arithmetic). vcod
+    (`RESIDUE_FACE_MS`) traces from that place. A residue can rest on a
     vehicle, mover or script model, and this is what ends it when that
     moves off.
   - No type 5 smoke comes off a residue or its flames (VERIFIED (the
@@ -1619,9 +1638,11 @@ chunks against its own box and reports the burn (section 21,
   trace (`fx::flame::ShotTrace`) is the world and the snapshot's solid
   entities, so a body between the chunk and the victim blocks. The chunks'
   own move clips as 0x30025cd0 does (`fx::flame::ChunkWorld`, "Chunks
-  against bodies" below). Residues are `fx::flame`'s `Residue`: still,
-  shedding flames that drift, rise and grow as below and burn as the
-  stream's. Two differences from retail:
+  against bodies" below). Residues are `fx::flame`'s `Kind::Residue`
+  chunks, left by `FlameSystem::leave_residue` with the fields above,
+  grown, climbing and tracing ahead in the move pass (19.3.4, "The
+  residue's own"), shedding flames that drift, rise and grow as below and
+  burn as the stream's. Two differences from retail:
   - vcod's stream chunks leave out what section 19.3.2 lists;
   - vcod holds an `fdc` back while the flood window is open
     (`NetClient::flood_window_open`), so the report retries at a later check
@@ -1653,6 +1674,14 @@ chunks against its own box and reports the burn (section 21,
     the client (INFERRED (disassembly)). So a chunk bounces off every solid
     body but its owner's, and off the local player (no snapshot entity) as
     its capsule; the local player's own chunks pass it (INFERRED).
+  - The pass entity is the trace's last argument, `+0x34`, and the capsule
+    test compares that argument with `clientNum` (`[esp+0x60]` at
+    0x30025cff..0x30025d0e) (VERIFIED (the instructions)). A residue's
+    flame takes `+0x34` 0x3fe after its step move (0x300281a1, 19.3.6 "A
+    trail step's moves"), so it passes no entity and strikes its owner's
+    body, and the local player's capsule even when that is its owner
+    (INFERRED, the operands). vcod: `Chunk::pass`
+    (`a_residue_flame_strikes_its_owners_body`).
   - A result with byte +0x2f set zeroes the chunk's velocity (+0x88..+0x94)
     (INFERRED (decompile)). That byte is allsolid (INFERRED, its use).
   - Only a struck entity at or past `sv_maxclients` can take a residue, so a
@@ -1664,7 +1693,10 @@ chunks against its own box and reports the burn (section 21,
   parent:
   - a wall's residue (|normal z| under 0.2, 0x3007c3c0) redraws its `+0xa8`
     each step as `-0.3 - 2 * rand` (0x3007bfc4); it starts at -0.2,
-    0x30027ad0's third argument (INFERRED (decompile));
+    0x30027ad0's third argument (INFERRED (decompile)). The redraw runs
+    after the face test, for a residue under speed 1.0 whose `+0xd0` is
+    not 0 (0x300282b5..0x3002831b), so the step's copy moves on the old
+    `+0xa8` and the flame takes the new (VERIFIED (the instructions));
   - the flame's `+0xa8` is the parent's less 20 (0x3007be04), less `(1 -
     normal z) * 5` (0x3007bde0) (INFERRED (decompile));
   - its direction (`+0x88`) is `right` off the normal's angles (0x3004a000
@@ -1824,6 +1856,16 @@ ticks (500 ms), so vcod's units a second are twice them.
     head is the oldest of its chain and flies at 1404, the chunks after
     it at 900 (INFERRED, the arithmetic). So the head's flight changes
     nothing vcod would draw or test, and vcod leaves it out (INFERRED).
+    - **With residues tracing.** The pass visits the head after every
+      chunk laid since its stream began and before every older one, a
+      residue or a residue's flame among them (19.3.6, "The order";
+      19.3.4, "The residue's own"). Its result reaches the next one, and
+      hides from it the result of the one before, only where two
+      look-ahead ends lie within 2 units in one frame and the head's
+      trace missed: a miss some 490 units out of the nozzle on its first
+      frame (2808 units a second for 175 ms), where no residue sits, as
+      a residue's lies on a face (INFERRED, the arithmetic). vcod still
+      leaves it out (INFERRED).
   - vcod lays nothing on a stream's first frame and spaces the next
     frame's chunks from that frame's time (`FlameSystem::step`).
 - **The life.** A call's chunk life is `ftol((+0xb8 + 1) * 0.5 * 1666)`
@@ -2112,15 +2154,36 @@ ticks (half ms).
   ahead and leaves its end and fraction in the shared result (VERIFIED
   (the instructions)). The moves of its flames do too (19.3.6, "A trail
   step's moves").
+  - **Its look-ahead.** The bounce that leaves it set the chunk's base,
+    `+0xc0` and drawn origin to the contact and `+0x80` and `+0xd0` to
+    the clock (0x3002625c..0x300262cc) before the call at 0x3002646b, so
+    the residue's first visit, the frame after, traces from the contact
+    to its place 350 ticks on, and each miss holds it 350 ticks before
+    the next (VERIFIED (the instructions)). The pass reads the residue
+    in its pool place, newest first, after its trail steps (0x30029091
+    after 0x30027f22..0x30029063) (VERIFIED (the instructions)).
+  - **Its climb.** 0x30025990 places a type above 1 at `base - z * dt *
+    age * +0xa8 * +0xb8` with no speed term at speed 0 (0x30025b3a..
+    0x30025c4f), and the gate rebases it past 20 ticks (VERIFIED (the
+    instructions)). Rebased each frame, it rises `-+0xa8 * age^2 / 2`,
+    age in 1000 ticks: a floor residue's -0.2 takes it 0.4 units up in
+    its first second and 1.6 in two; a wall's redraw (19.3, "Residue
+    flames in motion"), -1.3 on average, some 10 units over two seconds
+    (INFERRED, the arithmetic). Its flames are based at its drawn origin
+    (0x300287d1..0x3002880a), so they start higher as it climbs, and on
+    a ceiling its trace strikes the face each visit and holds it there
+    (INFERRED, the place and the contact above).
 - **vcod.** `move_chunk` runs these steps in ms (175 ahead, rebase past
   10), `Chunk::{base, base_at, seen, seen_at}` the four fields and
   `FlameSystem`'s last trace the shared result, which passes between the
   chunks in the move pass's order (19.3.6, "The order"). It no longer
   bounces off a `SURF_NOIMPACT` face, and a bounce leaves the chunk at the
   contact, not a unit off it
-  (`a_chunk_meets_only_what_its_look_ahead_traced`). A residue does not
-  move in vcod, so its own look-ahead is left out of the shared result
-  ("The residue's own").
+  (`a_chunk_meets_only_what_its_look_ahead_traced`). A residue is a
+  `Kind::Residue` chunk in `FlameSystem::chunks`, moved by `move_chunk`
+  at its pool place after its flames, so it grows, climbs and writes the
+  shared result ("The residue's own",
+  `a_residue_traces_its_climb_in_the_pass_order`).
 
 #### 19.3.5 The chain draw
 
@@ -2328,6 +2391,25 @@ trap 0x40. Addresses are `uo_cgame_mp_x86.dll`; `cg.refdef.vieworg` is
     birth frame, at its residue's place in the pass, and is not visited
     again until the next frame; a smoke puff only reaches its step
     (19.3.3) (INFERRED, the paths).
+    - **The residue's copy at its step.** The step move takes the copy
+      before the type 3 branch rewrites it: type 2 (0x30027fcb) but with
+      the residue's speed 0, `+0xa8`, base, `+0x80`, `+0xc0`, `+0xd0` and
+      `+0x34` (the whole copy at 0x30027fc9), so it passes the gate on its
+      `+0xa8`, rebases past 20 ticks since the residue's base, and traces
+      on from the residue's look-ahead with the owner as the pass entity
+      while the step is past the residue's `+0xd0` (19.3.4) (VERIFIED (the
+      instructions)). The branch then writes the flame's base and drawn
+      origin (the residue's `+0xd8`), `+0x80` (the step), direction,
+      speed, `+0xbc` 0, `+0xa8`, sizes, clocks and `+0x34` 0x3fe
+      (0x30028191..0x30028845, 0x300288ab..0x30028906), and none of
+      `+0xc0`, `+0xd0` or `+0x118` (VERIFIED, an operand search of
+      0x30028191..0x30028906). So the flame keeps where the step move's
+      look-ahead got to and when, and the face that move struck: a flame
+      shed inside a residue's missed span traces nothing until the span
+      ends, from the residue's look-ahead end (INFERRED, the fields).
+    - vcod: `FlameSystem::shed_residue_flames` moves the residue's copy
+      to the step through `move_chunk` before it sets the flame up
+      (`a_residue_flame_keeps_the_look_ahead_of_its_step_move`).
 - **A dead head.** The pool call reads the first head and, when its
   `+0x24` is set, links the new chunk in with a next of 0
   (0x3002560e..0x3002561e, 0x300256c0) (VERIFIED (the instructions)).
@@ -2409,14 +2491,15 @@ trap 0x40. Addresses are `uo_cgame_mp_x86.dll`; `cg.refdef.vieworg` is
   `FlameSystem::walk` gives the chain walk's order off `Chunk::seq`, the
   allocation order, and `quads` and `report` go in it. A stream chunk's
   `seq` is its emission's. The move pass walks `FlameSystem::pool`, every
-  chunk and residue newest first, skips the dead, sheds a residue's
-  flames at its place and moves them from their step, and
-  `FlameSystem::lay` gives each birth the next `seq` as it is laid
-  (`the_move_pass_walks_the_pool_newest_first`,
+  chunk, a residue too, newest first, skips the dead, sheds a residue's
+  flames at its place and moves them from their step, then moves the
+  residue itself, and `FlameSystem::lay` gives each birth the next `seq`
+  as it is laid (`the_move_pass_walks_the_pool_newest_first`,
   `a_frames_births_take_their_place_from_their_parents_age`,
-  `a_residue_flame_grows_from_its_step_in_its_birth_frame`). Left out: a
-  residue's own look-ahead (19.3.4, "The residue's own") and the dead
-  head's cut ("A dead head").
+  `a_residue_flame_grows_from_its_step_in_its_birth_frame`). A residue's
+  flame keeps its owner, so the view's own residue flames are pulled in
+  as its stream is ("The pull"). Left out: the dead head's cut ("A dead
+  head").
 
 ### 19.4 HUD
 
@@ -2729,9 +2812,10 @@ wire's, as `event_dump` prints them.
   `fx/*.csv`, the `vehicle` column included.
 - The MG loop (`AudioSystem::step_fire_loops`), the flamethrower
   (`fx::flame`, retail's constants; stream chunks brake, sag and climb as
-  19.3.2 has it, chunks clip bodies and the local player, residue flames
-  drift and rise and trail no smoke, a residue dies off a gone face; no
-  chain merging; trail flames and smoke off the trail steps, 19.3.3),
+  19.3.2 has it, chunks clip bodies and the local player, residues climb
+  and trace ahead, their flames drift and rise and trail no smoke, a
+  residue dies off a gone face; trail flames and smoke off the trail
+  steps, 19.3.3; the chain draw's merge, 19.3.5),
   `CameraShake` and `F`
   (`fx::sim`), UO's earthquake fields
   (`play::quake`).
