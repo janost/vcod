@@ -3961,6 +3961,10 @@ but the bounce's `trDelta` (cod4-combat.md 15). VERIFIED (the gate).
   0x80b53b5: `player_throwbackInnerRadius` 90, `..OuterRadius` 160,
   `player_MGUseRadius` 128. VERIFIED (the immediates). A missile faster
   than `bg_maxGrenadeIndicatorSpeed` is not listed. INFERRED.
+- Only a frag is listed: the walk asks for contents 0x200000, which
+  `G_InitGrenadeEntity` gives `offhandClass` 1 alone, so a C4 near the
+  feet shows no hint (cod4-combat.md 10.2.1). VERIFIED (the instructions,
+  the sticky take).
 - A throw back held past its fuse kills its holder as the thrower's
   `MOD_GRENADE` (3), with no owner `MOD_SUICIDE` (12): the compare of
   `throwBackGrenadeOwner` with 1023 at 0x80a593c picks one of the
