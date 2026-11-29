@@ -180,6 +180,7 @@ impl Cod1Module {
                                     )
                                     .unwrap_or_default(),
                                     weapon_class: self.weapon_table.class(index),
+                                    selects_by: None,
                                 },
                                 &think,
                                 (sv_time_ms, sv_time_ms),

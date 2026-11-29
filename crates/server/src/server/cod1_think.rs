@@ -630,16 +630,27 @@ impl Cod1Module {
         // The pickup half moves the anim conditions to the new weapon unless
         // the hands were empty: a raise from weapon 0 selects as unarmed for
         // the rest of its cmd (cod11-movers.md 15.8).
-        let index = match round.weapon_in.take() {
+        let weapon_in = round.weapon_in.take();
+        let index = match weapon_in {
             Some(0) => 0,
             _ => sim.ps.weapon as usize,
         };
+        let named = |i: usize| {
+            (
+                crate::items::item_name(self.weapon_table.list(), i).unwrap_or_default(),
+                self.weapon_table.class(i),
+            )
+        };
+        let (weapon, weapon_class) = named(index);
+        let selects_by = weapon_in
+            .filter(|_| sim.ps.rules != vcod_common::pmove::MoveRules::V1_1)
+            .map(|w| named(w as usize));
         sim.update_anims(
             &crate::spectate::AnimInputs {
                 anims,
-                weapon: crate::items::item_name(self.weapon_table.list(), index)
-                    .unwrap_or_default(),
-                weapon_class: self.weapon_table.class(index),
+                weapon,
+                weapon_class,
+                selects_by,
             },
             &cmd,
             (eng.sv_time_ms, cmd.server_time),
