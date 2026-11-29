@@ -1067,6 +1067,46 @@ The server's corner, border and border sphere arms on a live trace. VERIFIED
   of the 400 points; `x87::lerp_stored` gives all 400. VERIFIED (the capture,
   ours).
 
+### 3.4.1 The bullet take
+
+`bulletTrace`'s array against retail's, a point trace through the clip
+map, the static models and the entities. VERIFIED (the capture), each item
+but where marked:
+
+- `crates/cod4/tests/fixtures/clip/bullet-trace-mp_crash-1.7.txt`
+  (2026-11-29): `cod4_lnxded` on mp_crash (`war`, no client) ran the 400
+  `bulletTrace(start, end, 0, undefined)` calls of the `bullet_trace` probe
+  (`tests/fixtures/gsc/bullet_trace/probe.gsc`): 300 from over the map down
+  onto it, 100 short ones in the open air over its middle, every
+  coordinate in eighths. `tools/re/cod4_trace_gdb.py` kept each `trace_t`
+  `G_LocationalTrace` (0x80b4020, called at 0x80c667e) filled, the store
+  that wrote its fraction last, and the array's position and normal.
+- 293 hit: 143 on the point sweep's crossing (0x81179c8), 121 on a brush
+  (0x811b37c), 27 on a static model (0x81c6195, `XModelTraceLine` called
+  at 0x8118767), 2 on a script model (contents 0x2080; the store at
+  0x817dff5, in a call returning to 0x811e756). 107 missed, their
+  fraction the 1 the trace starts with (0x811df43).
+- The position is `start + (end - start) fraction` per component, kept and
+  rounded once (0x80c66a2..0x80c66cf), VERIFIED (the instructions), and
+  `x87::lerp_stored` gives all 400. glam's `lerp` parted on 218.
+- A miss's normal is each `end - start` stored, times the reciprocal of a
+  length taken off the unrounded differences, both kept, rounded once; a
+  point (length 0) multiplies by 1 (0x80c6749..0x80c679d, VERIFIED (the
+  instructions)). The port gives all 107; glam's `normalize_or_zero`
+  parted on 77.
+- The static model rows took two fixes, after which all 27 read retail's
+  fraction (section 4): with the frame transform and the triangle kernel
+  in floats 16 parted by one or two ulps.
+- The two script model rows end on mp_crash's destructible cars
+  (INFERRED, their contents and where they end). vcod's
+  script traces (`cod4_trace::locational4`) meet the clip map, the static
+  models, brush entities, bodies and helicopters, no script model, so its
+  trace goes through the car: both rows part (`BULLET_TRACE_GAPS`).
+- `cod4_trace::tests::bullet_trace_returns_retails_position_and_normal`
+  replays the 400 through the builtin on a `war` level that ran a frame:
+  every other row's fraction, position and normal retail's to the bit.
+  VERIFIED (the run, ours).
+
 ### 3.5 The client's leaf list
 
 `iw3mp.exe`'s `CM_BoxLeafnums_r` (0x4f2c60) and its `BoxOnPlaneSide`
@@ -1167,6 +1207,19 @@ ours), each item:
   inside `-0.001..1.001`; the normal goes back through the transpose and
   is normalized. An xmodel with `collLod` below 0 clips nothing.
   INFERRED.
+- The frame: each of `start` and `end` less the model's origin (+0x8),
+  times `invScaledAxis` (+0x14, rows of three), all on the stack until each
+  component's store (0x8118699..0x8118745). `XModelTraceLine` (0x81c5f14)
+  stores `end - start` (0x81c5f68..0x81c5f80); per triangle the plane
+  distances of `end` then `start`, `(d_start - 0.125) / (d_start - d_end)`
+  clamped to 0 (0.125 at 0x820e270, `fcmovb` at 0x81c60a7), the point
+  `start + (end - start) d_start / (d_start - d_end)` and its `s` and `t`
+  against -0.001 (0x820de90) and 1.001 (0x8212484) stay on the stack; the
+  fraction is stored once (0x81c6195). VERIFIED (the instructions). vcod
+  (`ClipMap::trace_static_models`, `collision::trace_line`) keeps them as
+  `f64`; in floats 16 of the bullet take's 27 static model fractions
+  parted by an ulp or two, kept all 27 read retail's (3.4.1). VERIFIED
+  (the run, ours).
 - vcod keeps each transposed component on the stack until one store and
   normalizes as `Vec3NormalizeTo` does. INFERRED (the 1.7 function is not
   located). With glam's `f32` normalize the frag's bounce off mp_crash's

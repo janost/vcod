@@ -390,7 +390,9 @@ off team: lost [0, 0, 0] hits [(1, 0, 5)]
 ";
 
 /// Melee swings from the room: a body ahead, off to the side, behind, the
-/// plate alone in reach, nothing in reach.
+/// plate alone in reach, nothing in reach. The contacts are 1.7's
+/// arithmetic, the ends and the point kept until one store (cod4-combat.md
+/// 10.4); "reach 2322" and "turned" moved an ulp when they took it.
 #[test]
 fn melee_swings_hit_miss_and_pass_behind() {
     let Some(mut t) = Trio::new(&[]) else {
@@ -476,11 +478,11 @@ edge: lost [0, 0, 0] hits [] events [37, 37, 0, 0] parms [0, 0, 0, 0]
 edge near: lost [0, 0, 0] hits [] events [37, 37, 0, 0] parms [0, 0, 0, 0]
 far right: lost [0, 0, 0] hits [] events [37, 37, 0, 0] parms [0, 0, 0, 0]
 far ahead: lost [136, 0, 0] hits [(2, 0, 2)] te 35 parm 1 other 0 weapon 27 at [206.99998, 2311.1252, 296.125] events [37, 37, 37, 0] parms [0, 0, 0, 0]
-reach 2322: lost [138, 0, 0] hits [(2, 0, 2)] te 35 parm 1 other 0 weapon 27 at [206.99998, 2312.5745, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
+reach 2322: lost [138, 0, 0] hits [(2, 0, 2)] te 35 parm 1 other 0 weapon 27 at [206.99998, 2312.5747, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
 reach 2326: lost [0, 0, 0] hits [] events [37, 37, 37, 37] parms [0, 0, 0, 0]
 reach right: lost [0, 0, 0] hits [] events [37, 37, 37, 37] parms [0, 0, 0, 0]
 cross: lost [0, 0, 0] hits [] events [37, 37, 37, 37] parms [0, 0, 0, 0]
-turned: lost [138, 0, 0] hits [(2, 0, 2)] te 35 parm 1 other 0 weapon 27 at [207.0, 2286.1614, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
+turned: lost [138, 0, 0] hits [(2, 0, 2)] te 35 parm 1 other 0 weapon 27 at [206.99998, 2286.1614, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
 behind: lost [0, 0, 0] hits [] te 36 parm 1 other 1022 weapon 27 at [206.99998, 2331.875, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
 plate: lost [0, 0, 0] hits [] te 36 parm 1 other 1022 weapon 27 at [206.99998, 2331.875, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
 nothing: lost [0, 0, 0] hits [] events [37, 37, 37, 37] parms [0, 0, 0, 0]

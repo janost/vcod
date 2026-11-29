@@ -838,10 +838,10 @@ impl Cod4Level {
         let settles = hit.fraction == 1.0 || hit.normal.z > 0.7;
         if m.e_flags & BOUNCING != 0
             && settles
-            && let Some((floor, on)) = self.floor_below(&m)
+            && let Some(floor) = self.floor_below(&m)
         {
-            m.pos.base.z += on.z + SNAP_DOWN - m.origin.z;
-            m.origin = Vec3::new(on.x, on.y, on.z + SNAP_DOWN);
+            let (on, origin, base_z) = snapped(m.origin, floor.fraction, m.pos.base.z);
+            (m.origin, m.pos.base.z) = (origin, base_z);
             (hit, stop) = (floor, on);
         }
         if d.projectile_activate_dist > 0 {
@@ -894,17 +894,19 @@ impl Cod4Level {
                 hit_location: 0,
             };
         }
-        (hit, m.origin.lerp(goal, hit.fraction))
+        // Rounded once (0x809744a..0x809748e).
+        (
+            hit,
+            vcod_common::x87::lerp_stored(m.origin, goal, hit.fraction),
+        )
     }
 
-    /// The floor a bouncing grenade is set onto: a trace from
-    /// [`SNAP_UP`] over it to [`SNAP_DOWN`] under it, its contact and
-    /// where it stopped.
-    fn floor_below(&mut self, m: &Missile4) -> Option<(Hit, Vec3)> {
-        let top = m.origin + Vec3::Z * SNAP_UP;
-        let bottom = m.origin - Vec3::Z * SNAP_DOWN;
+    /// The floor a bouncing grenade is set onto: the contact of the trace
+    /// [`snap_ends`] spans, if any.
+    fn floor_below(&mut self, m: &Missile4) -> Option<Hit> {
+        let (top, bottom) = snap_ends(m.origin);
         let floor = self.missile_trace(top, bottom, m.owner, MASK_GRENADE);
-        (floor.fraction != 1.0).then(|| (floor, top.lerp(bottom, floor.fraction)))
+        (floor.fraction != 1.0).then_some(floor)
     }
 
     /// A step that met nothing: a moving missile leaves its ground, and
@@ -2123,6 +2125,29 @@ fn cone_cos(d: &WeaponDef) -> f32 {
     }
 }
 
+/// The floor snap's trace from a step's `stop`: [`SNAP_UP`] over it to
+/// [`SNAP_DOWN`] under it, x and y copied (0x80980ac..0x80980f0).
+fn snap_ends(stop: Vec3) -> (Vec3, Vec3) {
+    (
+        Vec3::new(stop.x, stop.y, stop.z + SNAP_UP),
+        Vec3::new(stop.x, stop.y, stop.z - SNAP_DOWN),
+    )
+}
+
+/// A floor snap from `stop` whose trace met the floor at `fraction`: the
+/// sweep's point rounded once (0x809816c..0x809819c), `r.currentOrigin`
+/// the point with its stored z plus 1.5 (0x80981cf..0x80981e9), and
+/// `trBase` z the point's unrounded z plus 1.5, less the stop's z, plus
+/// `base_z`, kept until its store (0x809819c..0x80981b1).
+fn snapped(stop: Vec3, fraction: f32, base_z: f32) -> (Vec3, Vec3, f32) {
+    let (top, bottom) = snap_ends(stop);
+    let on = vcod_common::x87::lerp_stored(top, bottom, fraction);
+    let (t, b) = (f64::from(top.z), f64::from(bottom.z));
+    let z = t + (b - t) * f64::from(fraction);
+    let base = z + f64::from(SNAP_DOWN) - f64::from(stop.z) + f64::from(base_z);
+    (on, Vec3::new(on.x, on.y, on.z + SNAP_DOWN), base as f32)
+}
+
 /// `eFlags` 0x1000000, which `G_InitGrenadeEntity` sets on a grenade that
 /// bounces (cod4-combat.md 10.2).
 const BOUNCING: u32 = 0x100_0000;
@@ -2408,6 +2433,31 @@ pub(super) fn normalize180(a: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The floor snap's point, origin and `trBase` z as the 64-bit stack
+    /// forms them (0x809816c..0x80981e9): every input of the grid lands on
+    /// `F80`'s answer, and the float form parts on some.
+    #[test]
+    fn the_floor_snap_rounds_as_1_7_does() {
+        use vcod_common::x87::F80;
+        let f = F80::from_f32;
+        let mut parted = false;
+        for i in 0..64 {
+            let k = i as f32;
+            let stop = Vec3::new(k * 37.123 - 900.0, 411.7 - k * 11.77, 40.0 + k * 0.913);
+            let (fraction, base_z) = (0.03 + k * 0.0137, 61.3 + k * 2.71);
+            let (on, origin, base) = snapped(stop, fraction, base_z);
+            let (top, bottom) = snap_ends(stop);
+            let z = f(top.z) + (f(bottom.z) - f(top.z)) * f(fraction);
+            assert_eq!(on.z.to_bits(), z.to_f32().to_bits(), "{i}");
+            assert_eq!(origin, Vec3::new(on.x, on.y, on.z + SNAP_DOWN));
+            let kept = z + f(SNAP_DOWN) - f(stop.z) + f(base_z);
+            assert_eq!(base.to_bits(), kept.to_f32().to_bits(), "{i}");
+            let on_floats = top.lerp(bottom, fraction);
+            parted |= on_floats != on || base_z + (on_floats.z + SNAP_DOWN - stop.z) != base;
+        }
+        assert!(parted);
+    }
 
     #[test]
     fn the_arc_falls_under_400_t_squared() {

@@ -480,7 +480,8 @@ impl Cod4Level {
             let end = Vec3::new(at.x, at.y, at.z - PLACE_DROP);
             let tr = clip.trace(start, end, Vec3::ZERO, Vec3::ZERO, PLACE_MASK);
             if tr.fraction < 1.0 {
-                at.z = start.z + (end.z - start.z) * tr.fraction;
+                // Rounded once (0x80b881d..0x80b8835).
+                at.z = vcod_common::x87::lerp_stored(start, end, tr.fraction).z;
             }
         }
         if let Some(p) = self.players[slot].as_mut() {
