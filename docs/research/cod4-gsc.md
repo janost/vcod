@@ -3334,6 +3334,17 @@ The custom class tests build `custom1` off the stats `cac_getdata` reads
   VERIFIED live. Before the mate spawns it floats with `otherFlags` 8.
   VERIFIED live. The copy is the mate's playerstate as the last frame
   left it, the newest archived frame. INFERRED.
+- `StopFollowing` (0x80af24c) sets the follower down off the followed
+  eye: 1.7's `AngleVectors` of the view (0x805292c, a jump to 0x818ea3a;
+  forward and up), the end `eye - 40 forward + 10 up` on the stack until
+  each component's store (-40 at 0x8219944, 10 at 0x820aac8;
+  0x80af2e1..0x80af322), the 8 box swept there under 0x810011
+  (`G_TraceCapsule`, called at 0x80af376), the spot `eye + (end - eye)
+  fraction` rounded once (0x80af37b..0x80af3ab), and the view pitch plus
+  15 (0x8215e54) stored. VERIFIED (the instructions). vcod
+  (`Cod4Level::stop_following`) ran CoD1's form (`follow::stop_spot`: the
+  fsincos axis, every product and sum a float) until 2026-11-29. No
+  capture reads the spot.
 - `CheckTeamStatus` writes `stats[3]` -1 (63 on the wire) for every client
   not following, each frame: the spawn frame reads 63. VERIFIED live.
 - A playing body's entity (`BG_PlayerStateToEntityState`): origin rounded
@@ -3790,6 +3801,12 @@ label says otherwise.
   60 under it sets z. The barrel yaw is the gun's pose from the frame
   before, so the body trails the barrel a frame (a turn's first frame
   leaves the origin; the frame after a stop still moves it).
+- That trace (`G_TraceCapsule` 0x80b408a, called at 0x80b8601) runs from
+  the placed z plus `viewHeightCurrent` to it less 60, each end stored;
+  with a fraction under 1 the playerstate's z becomes `start + (end -
+  start) fraction`, kept and rounded once (0x80b881d..0x80b8835). VERIFIED (the
+  instructions). vcod took it in floats, three roundings, until 2026-11-29
+  (`Cod4Level::place_gunner`).
 - Retail's gunner stands at -754.049 75.372 258.125 the first frame (the
   mount's z 258.194 picks the rows), -754.039 75.398 after; at yaw -45
   -738.634 99.883, at 45 -752.460 51.005. VERIFIED live. The walk order

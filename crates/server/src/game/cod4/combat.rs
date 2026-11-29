@@ -67,6 +67,20 @@ const MELEE_OFFSETS: [[f32; 2]; 5] = [
     [1.0, -1.0],
     [-1.0, -1.0],
 ];
+/// Where the melee's rays end, by [`MELEE_OFFSETS`]: the eye plus range
+/// along forward, width times x along right and height times y along up,
+/// kept on the stack until each component's store (`cod4_lnxded`
+/// 0x80a24a3..0x80a2503).
+fn melee_ends(eye: Vec3, [forward, right, up]: [Vec3; 3]) -> [Vec3; 5] {
+    let d = |v: Vec3| v.as_dvec3();
+    let reach = d(forward) * f64::from(MELEE_RANGE) + d(eye);
+    MELEE_OFFSETS.map(|[x, y]| {
+        let w = f64::from(MELEE_WIDTH) * f64::from(x);
+        let h = f64::from(MELEE_HEIGHT) * f64::from(y);
+        (reach + d(right) * w + d(up) * h).as_vec3()
+    })
+}
+
 /// A surface flag the melee's traces swing on through (tested at
 /// 0x80a247b and 0x80a25fc).
 const SURF_MELEE_PASS: u32 = 0x10;
@@ -751,7 +765,8 @@ impl Cod4Level {
             // A helicopter on the way: its collision under the shot mask
             // (`SV_ClipMoveToEntity`'s model trace).
             if let Some(h) = self.heli_trace(start, end, c.fraction, None, MASK_SHOT) {
-                let hit = start + (end - start) * h.fraction;
+                // `Bullet_Trace`'s point (0x8089fc2..0x8089ff2).
+                let hit = vcod_common::x87::lerp_stored(start, end, h.fraction);
                 let damage = bullet_damage(&d, hit.distance(start));
                 let mod_ = if d.rifle_bullet {
                     "MOD_RIFLE_BULLET"
@@ -938,7 +953,8 @@ impl Cod4Level {
     /// then the two edges joining the upper and the lower pair of corners,
     /// which must not start in solid. The first that ends on something
     /// other than a [`SURF_MELEE_PASS`] surface wins: its contact and the
-    /// point it was met at.
+    /// point it was met at, `from + (to - from) fraction` rounded once
+    /// (0x80a243e..0x80a2471, 0x80a25c7..0x80a25fa).
     fn melee_contact(
         &mut self,
         slot: usize,
@@ -946,9 +962,7 @@ impl Cod4Level {
         [forward, right, up]: [Vec3; 3],
         bodies: &HashMap<usize, Vec3>,
     ) -> Option<(Contact, Vec3)> {
-        let reach = eye + forward * MELEE_RANGE;
-        let corners =
-            MELEE_OFFSETS.map(|[x, y]| reach + right * (MELEE_WIDTH * x) + up * (MELEE_HEIGHT * y));
+        let corners = melee_ends(eye, [forward, right, up]);
         let rays = corners.iter().map(|&end| (eye, end, false));
         let edges = [
             (corners[1], corners[2], true),
@@ -959,7 +973,7 @@ impl Cod4Level {
                 self.locational_trace_mask(from, to, slot, &BULLET_PRIORITY, bodies, MASK_MELEE);
             let met = c.fraction != 1.0 && c.surface_flags & SURF_MELEE_PASS == 0;
             if met && !(open_start && c.startsolid) {
-                return Some((c, from.lerp(to, c.fraction)));
+                return Some((c, vcod_common::x87::lerp_stored(from, to, c.fraction)));
             }
         }
         None
@@ -2247,6 +2261,38 @@ pub(super) const CONTENTS_CORPSE_FRESH: u32 = 0x400_4000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The melee's ends as the 64-bit stack forms them (0x80a24a3..0x80a2503):
+    /// every input of the grid lands on `F80`'s answer, and the float form
+    /// parts on some.
+    #[test]
+    fn the_melee_ends_round_once() {
+        use vcod_common::x87::F80;
+        let f = F80::from_f32;
+        let mut parted = false;
+        for i in 0..64 {
+            let k = i as f32;
+            let eye = Vec3::new(k * 37.123 - 900.0, 411.7 - k * 11.77, 40.0 + k * 0.913);
+            let axis =
+                vcod_common::x87::angle_vectors_libm(Vec3::new(k * 1.7 - 50.0, k * 5.9, 0.0));
+            let ends = melee_ends(eye, axis);
+            for (end, [x, y]) in ends.iter().zip(MELEE_OFFSETS) {
+                for c in 0..3 {
+                    let kept = f(MELEE_RANGE) * f(axis[0][c])
+                        + f(eye[c])
+                        + f(MELEE_WIDTH) * f(x) * f(axis[1][c])
+                        + f(MELEE_HEIGHT) * f(y) * f(axis[2][c]);
+                    assert_eq!(end[c].to_bits(), kept.to_f32().to_bits(), "{i} {c}");
+                }
+                let floats = eye
+                    + axis[0] * MELEE_RANGE
+                    + axis[1] * (MELEE_WIDTH * x)
+                    + axis[2] * (MELEE_HEIGHT * y);
+                parted |= floats != *end;
+            }
+        }
+        assert!(parted);
+    }
 
     /// cod4-combat.md 16: 1.1 of max health past 99, else the parm's
     /// share rounded once, as a float, so 25 of 100 deals 25 (1.1d's
