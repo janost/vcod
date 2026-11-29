@@ -180,6 +180,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the same reach, an item on mp_cassino 1200 off, whose way left away from
   it, went out of reach and back each tick, and the bot paced between it
   and a noise the other way (bot-navigation.md 3.13.7).
+- A cover spot is let go at a death (`Cover::end_life`). Kept, the next
+  life walked straight at it from its spawn, keys off the waypoint into a
+  wall, and the server rechecked it as the first spot against the next
+  threat whatever its distance (bot-navigation.md 3.13.9).
 - A point goal that moves on parks the plan and plans again
   (`RETARGET`). The new plan keeps the progress of the edge the old one
   was under way on; reset on every replan, a chase never gave up an edge
