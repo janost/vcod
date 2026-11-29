@@ -212,6 +212,7 @@ The scripts under `tools/` no other section names:
 |---|---|
 | `cod4_perf.py` | Summarizes a `VCOD_FRAME_PROFILE` file or `cod4_perf.sh`'s output (Performance, below) |
 | `bsp_append_entities.py`, `bsp_worldspawn_key.py` | Copy a CoD1 `.bsp` with entities appended or a worldspawn key added, the bytes `vcod_common::testing`'s `bsp_with_*` builds |
+| `bsp_split_areas.py` | Copy a CoD1 `.bsp` with the open leafs under one node's front child moved to area 1, the bytes `vcod_common::testing::bsp_splitting_areas` builds |
 | `efx_chains.py` | A census of the stock `.efx` chaining keys (`efx-grammar.md`) |
 | `pair_sweep.py` | Pairs a `--probe-sweep` run's hits with the labels the server logged |
 | `cod4_handshake_probe.py` | Walks retail `cod4_lnxded` through the handshake and logs each datagram (`cod4-handshake.md`) |

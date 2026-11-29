@@ -71,6 +71,7 @@ mod playerstate_motion_ab;
 mod playerstate_slope_ab;
 mod playerstate_uo_ab;
 mod playsound_broadcast;
+mod portals_ab;
 mod predict_ab;
 mod pronecrouch_ab;
 mod pronepose_ab;
