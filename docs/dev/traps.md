@@ -1088,6 +1088,12 @@ otherwise.
   the corpse's pose every frame. Fed only until the slot simulated, a
   foot was drawn 27 degrees off retail's once the anim ended
   (`cod4-player-anims.md` 10.7.2).
+- A trace's owner tests read the engine's `r.ownerNum` (missiles,
+  turrets, a player in a vehicle), never a script's `ent.owner`: 1.7 has
+  no such field, and a script model is passed as the pass entity alone.
+  A static model's contact takes its surface's contents, not the world
+  trace's; the bullet take compares them (`cod4-collision.md` 3.4.1,
+  3.4.1.2).
 
 ### CoD4 combat and items
 
