@@ -1171,3 +1171,9 @@ otherwise.
 
 - The live tests' clock, `run_held` and memory: `docs/dev/testing.md`, "CoD4
   live tests".
+- `tools/run_probe_cod4_gsc.sh` installs the probe as `war.gsc`, so no
+  `_gameobjects` pass runs and every `script_gameobjectname` entity (the
+  S&D bomb objectives among them) stands. A test replaying such a take
+  loads the probe as the gametype (`Cod4Server::set_script_overrides`),
+  not stock `war`, or a trace meets the floor under a deleted model
+  (`cod4-collision.md` 3.4.1).

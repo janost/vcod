@@ -394,8 +394,7 @@ impl Bot {
                 .atan2(p[0] - view.origin[0])
                 .to_degrees();
             let d = yaw_diff(toward, aim[1]).to_radians();
-            cmd.forward = (d.cos() * 127.0).round() as i8;
-            cmd.right = (-d.sin() * 127.0).round() as i8;
+            (cmd.forward, cmd.right) = super::walk::full_keys(d);
             cmd.buttons &= !msg::BUTTON_ADS;
             cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
             cmd.up = 0;
@@ -1037,6 +1036,29 @@ mod tests {
                 );
                 assert!(cmd.forward.abs() < 20, "forward {}", cmd.forward);
             }
+        }
+    }
+
+    /// A spot off the view's diagonal is walked to at full speed: the
+    /// larger key at 127, the keys still pointing at the spot.
+    #[test]
+    fn a_sidestep_off_the_diagonal_runs_at_full_speed() {
+        let (mut bot, mut v) = engaged(3);
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [900.0, 0.0, 124.0],
+            velocity: [0.0; 3],
+        });
+        v.friend_in_line = true;
+        v.sidestep = Some([40.0, 64.0, 64.0]);
+        for tick in 0..10 {
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.forward.abs().max(cmd.right.abs()), 127, "tick {tick}");
+            let yaw = f32::from(cmd.right)
+                .atan2(f32::from(cmd.forward))
+                .to_degrees();
+            let want = -(64.0f32.atan2(40.0).to_degrees() - v.view[1]);
+            assert!((yaw - want).abs() < 6.0, "tick {tick}: {yaw} vs {want}");
         }
     }
 

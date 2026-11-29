@@ -1102,9 +1102,9 @@ VERIFIED (the instructions):
   With `fraction < 1` (0x80c6743) the trace plane and the name of
   `(surfaceFlags & 0x1f00000) >> 20` (0x80c6806); else `end - start`
   normalized, the length kept (0 for a point, 0x80c6749..0x80c679d), and
-  `none`. Retail's 400 calls of the bullet take read ours to the bit but
-  two that end on a script model, which vcod's script traces do not meet
-  (cod4-collision.md 3.4.1). VERIFIED (the capture, the test).
+  `none`. Retail's 400 calls of the bullet take read ours to the bit,
+  two of them on a script model's collision (cod4-collision.md 3.4.1,
+  3.4.1.1). VERIFIED (the capture, the test).
 
 Surface names: `vcod_cod4::sound::SURFACES`;
 `cod4_trace::tests::bullet_trace_fills_its_array_for_a_miss_and_a_hit`
