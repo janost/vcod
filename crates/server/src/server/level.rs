@@ -259,7 +259,18 @@ impl Server {
         carry: crate::game::script::Carry,
         save_persist: bool,
     ) -> anyhow::Result<()> {
-        let cvars = self.cvars(&*fs);
+        let mut cvars = self.cvars(&*fs);
+        // A restart reloads the level's own gametype and client count: a
+        // `set` of either stays latched for the next spawn (map-cycle doc
+        // 5.5.1).
+        let gametype = match self.game.level_cvars.clone().filter(|_| restart) {
+            Some((gametype, max_clients)) => {
+                cvars.set("g_gametype", &gametype);
+                cvars.set("sv_maxclients", &max_clients);
+                gametype
+            }
+            None => self.game.cfg.gametype.clone(),
+        };
         self.game.level_cvars = Some((
             cvars.get("g_gametype").to_string(),
             cvars.get("sv_maxclients").to_string(),
@@ -326,7 +337,7 @@ impl Server {
             Box::new(source),
             fs,
             &self.game.cfg.map,
-            &self.game.cfg.gametype,
+            &gametype,
             self.core.configstrings.clone(),
             cvars,
             self.game.world.clone(),

@@ -456,6 +456,10 @@ otherwise.
 - `game[]` and `pers[]` survive only `map_restart(1)` / `exitLevel(1)`, and
   entity handles inside `game[]` never survive. `dm` passes 0, `sd`
   passes 1.
+- Under `map_restart(1)` / `exitLevel(1)` a console `set g_gametype` stays
+  latched on 1.1 and is dropped on 1.5 and UO, which write the loaded
+  gametype back. A restart never loads the pending one (map-cycle doc
+  5.5.1).
 - A configstring change goes out as a `d` ahead of the client commands
   that name it: the announcer's `s 4` needs `d 528` first. Retail sends
   `iprintln` as `f` (to all, or to the receiver alone), and the serverinfo

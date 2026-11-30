@@ -109,6 +109,9 @@ impl Server {
         // incoming one's `G_InitGame`, along with the two tables it decides
         // the fate of.
         let (save_persist, carry) = self.lift_persistence();
+        if save_persist && self.v15() {
+            self.drop_pending_gametype();
+        }
         // Step 3: every client whose state is `CS_PRIMED` or above, which is
         // every one that has a gamestate to be told is stale.
         let text = format!("loadingnewmap\n{map}\n{}", self.game.cfg.gametype);
@@ -218,6 +221,19 @@ impl Server {
         (rt.host.save_persist, rt.take_carry())
     }
 
+    /// 1.5's and UO's `Cvar_Set("g_gametype", sv.gametype)` when the outgoing
+    /// level keeps its persistence, in `SV_MapRestart_f` and `SV_SpawnServer`
+    /// alike (map-cycle doc 5.5.1): a `g_gametype` set since the level loaded
+    /// is dropped. 1.1 has no such write and keeps it for the next load.
+    fn drop_pending_gametype(&mut self) {
+        let Some(loaded) = self.game.level_cvars.as_ref().map(|(g, _)| g.clone()) else {
+            return;
+        };
+        if self.pending_cvar("g_gametype", &self.game.cfg.gametype) != loaded {
+            self.set_cvar("g_gametype", &loaded);
+        }
+    }
+
     /// `SV_MapRestart_f` (map-cycle doc, section 4), in the order that
     /// numbered list. The level is re-inited in place: no gamestate, the
     /// netchan and both reliable rings kept, and only a client that was
@@ -225,8 +241,9 @@ impl Server {
     /// promoted later by its own next message (4.4).
     pub fn map_restart(&mut self) -> Result<(), LoadFailure> {
         // Step 1: a second restart in one frame, or one straight after a
-        // spawn, is a no-op.
-        if self.game.last_spawn_tick == Some(self.svs_time_ms()) {
+        // spawn, is a no-op. 1.5 and UO test it after step 3 (doc 5.5.1).
+        let same_frame = self.game.last_spawn_tick == Some(self.svs_time_ms());
+        if same_frame && !self.v15() {
             return Ok(());
         }
         // Step 2.
@@ -247,7 +264,11 @@ impl Server {
             .script
             .as_ref()
             .is_some_and(|rt| rt.host.save_persist);
-        if !save_persist {
+        if save_persist {
+            if self.v15() {
+                self.drop_pending_gametype();
+            }
+        } else {
             let changed = self
                 .game
                 .level_cvars
@@ -269,6 +290,9 @@ impl Server {
                 let map = self.game.cfg.map.clone();
                 return self.spawn_server(&map);
             }
+        }
+        if same_frame {
+            return Ok(());
         }
         let (_, carry) = self.lift_persistence();
         // What every client holds of the table, which the incoming level's
@@ -713,6 +737,92 @@ mod tests {
             "the escalation moved off the map"
         );
         assert_eq!(sv.script_cvar("g_gametype").as_deref(), Some("tdm"));
+    }
+
+    /// Doc 5.5.1: on 1.5 and UO a restart that keeps the level's
+    /// persistence writes the loaded gametype back over a console `set`, so
+    /// the next plain restart stays in place; 1.1 keeps the `set` latched and
+    /// that restart escalates. A map change under `exitLevel(true)` drops it
+    /// the same way on 1.5 and UO. `client-probes/probe_restartgt` live.
+    #[test]
+    fn a_persisting_restart_drops_a_pending_gametype_on_15_and_uo() {
+        let builds = [
+            (
+                vcod_common::testing::game_fs_11(),
+                &PROTOCOL_V1,
+                "mp_carentan",
+                false,
+            ),
+            (
+                vcod_common::testing::game_fs_15(),
+                &PROTOCOL_V6,
+                "mp_carentan",
+                true,
+            ),
+            (
+                vcod_common::testing::uo_fs(),
+                &PROTOCOL_V22,
+                "mp_cassino",
+                true,
+            ),
+        ];
+        for (fs, proto, map, drops) in builds {
+            let Some(fs) = fs else { continue };
+            let build = proto.transport.version;
+            let mut now = Instant::now();
+            let mut sv = Server::new(
+                ServerConfig {
+                    map: map.into(),
+                    ..cfg()
+                },
+                now,
+            );
+            sv.set_protocol(proto);
+            sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+            let keep = |sv: &mut Server| {
+                sv.game.module.script.as_mut().unwrap().host.save_persist = true;
+            };
+
+            keep(&mut sv);
+            let id = sv.game.server_id;
+            sv.push_console("g_gametype tdm");
+            sv.push_console("map_restart");
+            sv.tick(now);
+            assert_eq!(sv.game.server_id, console::next_restart_id(id), "{build}");
+            let pending = if drops { "dm" } else { "tdm" };
+            assert_eq!(sv.game.cfg.gametype, pending, "{build}");
+
+            let id = sv.game.server_id;
+            now += Duration::from_millis(50);
+            sv.push_console("map_restart");
+            sv.tick(now);
+            let want = if drops {
+                console::next_restart_id(id)
+            } else {
+                console::next_map_id(id)
+            };
+            assert_eq!(sv.game.server_id, want, "{build}: the plain restart");
+            assert_eq!(
+                sv.script_cvar("g_gametype").as_deref(),
+                Some(pending),
+                "{build}"
+            );
+
+            let running = pending;
+            let other = if running == "dm" { "tdm" } else { "dm" };
+            keep(&mut sv);
+            now += Duration::from_millis(50);
+            sv.push_console(&format!("g_gametype {other}"));
+            sv.push_console("map mp_harbor");
+            sv.tick(now);
+            assert_eq!(sv.game.cfg.map, "mp_harbor", "{build}");
+            let want = if drops { running } else { other };
+            assert_eq!(
+                sv.script_cvar("g_gametype").as_deref(),
+                Some(want),
+                "{build}: the map change"
+            );
+        }
     }
 
     /// A load that fails after the teardown leaves no level to serve and no
