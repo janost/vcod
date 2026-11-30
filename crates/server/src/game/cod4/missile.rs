@@ -279,7 +279,9 @@ impl Missile4 {
             origin: start,
             angles: Vec3::ZERO,
             launch_time: now,
-            ground: NONE,
+            // `G_Spawn`'s zeroed entity: only a free step (0x80979d0) or a
+            // hold (0x809490f) sets it, so a first step into a wall leaves 0.
+            ground: 0,
             surf_type: 0,
             surface_normal: Vec3::ZERO,
             e_flags: 0,
@@ -516,8 +518,9 @@ impl Cod4Level {
         });
         let accelerates = d.time_to_accelerate > 0.0;
         let guided = d.guided_missile_type != 0;
-        // 0x8096f69: an accelerating rocket leaves from rest. The gun's
-        // velocity is added either way, each component truncated.
+        // An accelerating rocket leaves from rest (0x8096f07). The gun's
+        // velocity is added either way, each component made whole
+        // (0x8096f69).
         let own = if accelerates { Vec3::ZERO } else { dir * speed };
         // A rocket the game steps itself (accelerating, curving, or guided,
         // 0x80970af) flies `TR_INTERPOLATE`; the rest fly straight.
@@ -537,7 +540,7 @@ impl Cod4Level {
                 } else {
                     TR_LINEAR
                 },
-                delta: (own + shot.gun_vel).trunc(),
+                delta: whole(own + shot.gun_vel),
                 ..base.pos
             },
             launch_time: base.launch_time + hidden,
@@ -605,8 +608,7 @@ impl Cod4Level {
         let facing = vectoangles(vel);
         let mut m = Missile4::fresh(id, weapon, Some(slot), start, now, team);
         m.pos.tr_type = TR_GRAVITY;
-        // `cvttss2si` and back (0x8092fb5..0x8092fdd): -0.5 goes to +0.
-        m.pos.delta = vel.to_array().map(|v| v as i32 as f32).into();
+        m.pos.delta = whole(vel);
         m.launch_time = now + no_draw_ms(vel.length());
         m.e_flags = BOUNCING;
         m.pickup = d.offhand_class == 1;
@@ -1848,6 +1850,13 @@ const HELLFIRE_UP_ACCEL: f64 = 1000.0;
 /// a few bits over.
 const TWO_OVER_PI: f32 = f32::from_bits(0x3f22_f98c);
 
+/// Each component truncated through `cvttss2si` and `fildl` (the grenade's
+/// 0x8092fb5..0x8092fdd, the rocket's 0x8096f69..0x8096f91): a negative
+/// fraction goes to +0, where `f32::trunc` keeps -0.
+fn whole(v: Vec3) -> Vec3 {
+    v.to_array().map(|c| c as i32 as f32).into()
+}
+
 /// A dot product kept on the stack.
 fn dot64(a: Vec3, b: Vec3) -> f64 {
     f64::from(a.x) * f64::from(b.x)
@@ -1881,17 +1890,30 @@ impl Lob {
     }
 }
 
-/// A grenade's velocity out of the hand (doc 10.2): `projectileSpeed`
-/// along the view, `projectileSpeedUp` straight up and `level_push` along
-/// the view's flat heading.
+/// A grenade's velocity out of the hand (`Weapon_Throw_Grenade`,
+/// 0x80a2210..0x80a2294, doc 10.2.2): `projectileSpeed` along the view,
+/// `projectileSpeedUp` straight up and `level_push` along the view's flat
+/// heading, that heading scaled by one Newton step of the bit-trick
+/// inverse square root, each product kept on the stack.
 fn toss_velocity(view: Vec3, d: &WeaponDef, level_push: i32) -> Vec3 {
-    let mut v = view * d.projectile_speed as f32;
-    v.z += d.projectile_speed_up as f32;
+    let speed = f64::from(d.projectile_speed);
+    let [fx, fy, fz] = view.to_array().map(f64::from);
+    let (x, y) = (fx * speed, fy * speed);
+    let mut v = Vec3::new(
+        x as f32,
+        y as f32,
+        (fz * speed + f64::from(d.projectile_speed_up)) as f32,
+    );
     // Added only when there is one, so a zero keeps its sign.
     if level_push != 0 {
-        let flat = view.truncate().normalize_or_zero() * level_push as f32;
-        v.x += flat.x;
-        v.y += flat.y;
+        let len_sq = fx * fx + fy * fy;
+        let y0 = f64::from(f32::from_bits(
+            0x5f37_59df_u32.wrapping_sub((len_sq as f32).to_bits() >> 1),
+        ));
+        let inv = y0 * (1.5 - len_sq * 0.5 * y0 * y0);
+        let push = f64::from(level_push);
+        v.x = (x + fx * inv * push) as f32;
+        v.y = (y + fy * inv * push) as f32;
     }
     v
 }
@@ -2250,9 +2272,9 @@ fn stuck_angles(tumble: Vec3, n: Vec3, keep_yaw: bool) -> Vec3 {
     a
 }
 
-/// `stickiness`: 1 holds on any face, 3 on a floor keeping its yaw (2 on a
-/// floor as 1 does).
-const STICK_TO_ALL: i32 = 1;
+/// `stickiness` (`WeaponDef` +0x5a4): 1 holds on any face, 3 on a floor
+/// keeping its yaw (2 on a floor as 1 does).
+pub(super) const STICK_TO_ALL: i32 = 1;
 const STICK_KEEP_YAW: i32 = 3;
 
 /// `eFlags` 0x1000000, which `G_InitGrenadeEntity` sets on a grenade that
@@ -2540,6 +2562,17 @@ pub(super) fn normalize180(a: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A launch's `trDelta` goes out +0 for a component in (-1, 0), as the
+    /// integer round trip leaves it.
+    #[test]
+    fn a_launch_delta_is_made_whole_through_an_integer() {
+        let d = whole(Vec3::new(-0.7, -1.5, 939.9));
+        assert_eq!(
+            d.to_array().map(f32::to_bits),
+            [0, (-1.0f32).to_bits(), 939.0f32.to_bits()]
+        );
+    }
 
     /// The floor snap's point, origin and `trBase` z as the 64-bit stack
     /// forms them (0x809816c..0x80981e9): every input of the grid lands on

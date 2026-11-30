@@ -462,28 +462,32 @@ INFERRED: the differences stay those of sections 1 and 3: the `.dm_<n>` number, 
 
 ### 9.4 vcod to retail
 
-1.1's `CoDMP.exe` plays a demo vcod wrote, start to trailer, with no
-error. It ran under Wine with no network (`tools/cod4_wine/run.sh`,
-`WINE_GAME=cod1`; `docs/dev/retail.md`, "The CoD 1.1 Windows client").
-1.5's and UO's clients have not been run; that they read their `.dm_2`
-and `.dm_3` alike is INFERRED from 9.3.
+1.1's and 1.5's `CoDMP.exe` and UO's `CoDUOMP.exe` each play a demo vcod
+wrote, start to trailer, with no error. They ran under Wine with no
+network (`tools/cod4_wine/run.sh`, `WINE_GAME=cod1|cod15|uo`;
+`docs/dev/retail.md`, "The CoD1 Windows clients"). 9.4.2 holds 1.1's runs,
+9.4.5 1.5's and UO's.
 
 #### 9.4.1 The recipe
 
-`tools/cod1_retail_demo.sh` (`docs/dev/testing.md`, Other tools) runs it:
+`tools/cod1_retail_demo.sh [1.1|1.5|uo]` (`docs/dev/testing.md`, Other
+tools) runs it, 1.1 unless a build is named:
 
 - Unless `DEMO` names a file, it records one. vcod-server runs
-  mp_carentan `dm` with 3 bots on 127.0.0.1:28971, and `vcod --net-probe
-  --save-demo --probe-slope --probe-team allies` records 40 s. Both run in
-  a net namespace of their own. That `record` is the client's own
+  mp_carentan `dm` (UO: mp_cassino, `--mod-dir uo`) with 3 bots on
+  127.0.0.1:28971, and `vcod --net-probe --save-demo --probe-slope
+  --probe-team allies` records 40 s. Both run in a net namespace of their
+  own. That `record` is the client's own
   (`NetClient::start_recording`), from the first snapshot.
-- It copies the file into the client's `main/demos/` and starts
-  `CoDMP.exe +set developer 1 +set timedemo 1 +set nextdemo quit +demo
-  <name>`.
+- It copies the file into the client's `main/demos/` (UO: `uo/demos/`)
+  and starts the client with `+set developer 1 +set timedemo 1 +set
+  nextdemo quit +demo <name>`.
 - It reads the client's `console_mp.log` (`logfile 2`). It passes on
   `timedemo`'s `%i frames, %3.1f seconds: %3.1f fps` line (section 5),
   and fails on an `ERROR`, `Demo file was truncated`,
-  `CL_ParseServerMessage` or `demoMsglen` line.
+  `CL_ParseServerMessage` or `demoMsglen` line. It counts the cgame's
+  `Event ... just for client` lines per event (9.4.3) and the `WARNING`
+  lines.
 
 About 80 s, the recording included.
 
@@ -533,8 +537,40 @@ on a fresh recording logged none of the lines (VERIFIED, the run's
 Without `MESA_EXTENSION_MAX_YEAR` the client's log stopped after
 `GL_VERSION`, before its `GL_EXTENSIONS` line, and no demo played
 (VERIFIED, two runs). With `MESA_EXTENSION_MAX_YEAR=2003`, which
-`run.sh` sets for `cod1`, the line prints and every run went through.
-That the full list overflows a fixed buffer is INFERRED.
+`run.sh` sets for every CoD1 build, the line prints and every run went
+through. That the full list overflows a fixed buffer is INFERRED. The 1.5
+and UO runs (9.4.5) had it set and were not tried without it.
+
+#### 9.4.5 1.5 and UO
+
+VERIFIED, `console_mp.log` of 1.5's `CoDMP.exe` and UO's `CoDUOMP.exe`
+under Wine, 2026-11-30, `COD_DIR` the stock-only paks:
+
+| Build | Demo | Server | Records | Retail's line |
+|---|---|---|---|---|
+| 1.5 | `crates/common/tests/fixtures/net/demo-1.5.dm_2` (9.2) | retail 1.5b | 592 | `590 frames, 10.3 seconds: 57.3 fps` |
+| 1.5 | recorded by the script, mp_carentan | vcod-server, protocol 6 | 792 | `790 frames, 12.9 seconds: 61.1 fps` |
+| UO | `crates/common/tests/fixtures/net/demo-uo.dm_3` (9.2) | retail 1.51b | 584 | `582 frames, 11.8 seconds: 49.2 fps` |
+| UO | recorded by the script, mp_cassino | vcod-server, protocol 22 | 783 | `781 frames, 11.6 seconds: 67.4 fps` |
+
+Each run logged `handle 2: demos/<name>.dm_<n>`, the map's `CM_LoadMap`,
+the timedemo line and `CL_NextDemo: quit`. No line names an error, a drop
+or a truncated file, and no `Event ... just for client` line came on
+either vcod-server demo. The frame count is records less two, as on 1.1
+(9.4.2; VERIFIED, the counts).
+
+The `WARNING` lines are the same on the fixture and the vcod-server run of
+a build (VERIFIED, the logs): 1.5's two (`corona_temp.tga`
+picmip, `railcorethin_mono.tga`), UO's thirteen (six `CM_AddFacetBevels`
+on mp_cassino, shaders, images, `cg_shock_viewKickFadeTime` in
+`scripts/default_mp.shock`). All of them name assets the client loads,
+none a demo's content (INFERRED, from their text).
+
+A run with `cl_freezeDemo 1` and no `timedemo` held each vcod-server
+demo's first frame, the window grab in the run's `shots/`: the recorder
+as a spectator, before its team pick. UO's faces a wall up close, as the
+retail-server fixture's first frame does (VERIFIED, the grabs). Whether they draw right is the
+human's check.
 
 ## 10. Screenshots and `cl_avidemo`
 
