@@ -9,9 +9,10 @@
 //! frag throw replays through them (`cod4_moves_ab`'s `walk` rows, armed).
 //!
 //! The melee charge's swing (`meleeChargeTime`, anim 9) starts here, its
-//! lunge is `super::charge`. Not here: detonation (21), night vision (25,
-//! 26), `ViewModelOverride` and the anim script's events. A state this
-//! module does not run holds until the server's cmds move it on.
+//! lunge is `super::charge`. The night vision press toggles its flag
+//! ([`night_vision`]); 1.7 MP never enters states 25 and 26. Not here:
+//! detonation (21), `ViewModelOverride` and the anim script's events. A
+//! state this module does not run holds until the server's cmds move it on.
 //!
 //! A retail name marked "unverified on 1.7" is the step vcod takes the
 //! function for; no address or doc section backs the name or its body.
@@ -36,8 +37,9 @@ use vcod_common::x87::F80;
 /// `iFireTime` (0x8064b81), 19 after `EV_USE_OFFHAND` (0x8063ce3), 20
 /// next (0x8063a9e), 22 and 23 the sprint's (0x806313f, 0x8063d52), 24
 /// its way out (0x8064d1b). The kill capture's shooter reads 5 firing and
-/// 7 reloading (VERIFIED live). Which of 25 and 26 puts the goggles on is
-/// INFERRED; vcod runs neither.
+/// 7 reloading (VERIFIED live). Nothing in `cod4_lnxded` stores 25 or 26
+/// (VERIFIED, every store to ps+0xec); their slots run out to ready
+/// (0x8063a68). Which puts the goggles on is INFERRED.
 pub mod state {
     pub const READY: i32 = 0;
     pub const RAISE: i32 = 1;
@@ -98,6 +100,8 @@ pub mod ev {
     pub const MELEE_BLOOD: u32 = 37;
     pub const SWITCH_OFFHAND: u32 = 34;
     pub const GRENADE_SUICIDE: u32 = 62;
+    pub const NIGHTVISION_WEAR: u32 = 64;
+    pub const NIGHTVISION_REMOVE: u32 = 65;
     pub const NO_FRAG_GRENADE_HINT: u32 = 67;
     pub const NO_SPECIAL_GRENADE_HINT: u32 = 68;
 }
@@ -116,8 +120,9 @@ pub mod wf {
     pub const USING_OFFHAND: u32 = 2;
     pub const HOLDING_BREATH: u32 = 4;
     pub const NO_ADS: u32 = 0x20;
-    /// Night vision on (`G_ClientDoPerFrameNotifies`' `night_vision_on`,
-    /// 0x80b64c1); vcod's pmove never sets it (states 25, 26).
+    /// Night vision on: the action slot's press toggles it
+    /// ([`super::night_vision`]), `G_ClientDoPerFrameNotifies` notifies
+    /// the edge (0x80b64c1).
     pub const NIGHT_VISION: u32 = 0x40;
     /// `disableWeapons`.
     pub const DISABLED: u32 = 0x80;
@@ -1034,6 +1039,29 @@ fn sprint_request(pm: &mut Pmove) {
     ps.start_weapon_anim(anim);
 }
 
+/// The night vision press (`cmd.buttons` 0x40000 down this cmd and up the
+/// last; the cgame's action slot puts it in one cmd) toggles `weapFlags`
+/// 0x40 with `EV_NIGHTVISION_WEAR` or `EV_NIGHTVISION_REMOVE`, parm 0,
+/// and nothing else: the gun's state, clocks and anim stay. `cod4_lnxded`
+/// inlines it in `PM_Weapon` ahead of the sprint (0x80630c6..0x80630d9,
+/// 0x8063987..0x80639a7, 0x8064492..0x80644a3) and in the gunner arm
+/// (0x805c23a..0x805c26a, 0x805d265); `iw3mp.exe` calls it (0x41a270) from
+/// both. VERIFIED (the instructions). cod4-combat.md 10.2.3.1.
+pub(super) fn night_vision(pm: &mut Pmove) {
+    let pressed = pm.cmd.buttons & !pm.oldcmd.buttons & super::button::NIGHT_VISION != 0;
+    if !pressed {
+        return;
+    }
+    let ps = &mut *pm.ps;
+    let event = if ps.weap_flags & wf::NIGHT_VISION != 0 {
+        ev::NIGHTVISION_REMOVE
+    } else {
+        ev::NIGHTVISION_WEAR
+    };
+    ps.weap_flags ^= wf::NIGHT_VISION;
+    ps.add_event(event, 0);
+}
+
 /// What the cmd's weapon byte asks of the hand this cmd.
 enum Change {
     /// Nothing moves.
@@ -1789,11 +1817,12 @@ fn on_trigger(pm: &mut Pmove, delay_done: bool) {
     }
 }
 
-/// The requests a cmd may make of an idle gun, in 1.7's order: sprint,
-/// offhand, change (the anim script's `DROPWEAPON` for a put-away outside a
+/// The requests a cmd may make of an idle gun, in 1.7's order: night
+/// vision, sprint, offhand, change (the anim script's `DROPWEAPON` for a put-away outside a
 /// mantle), reload (its `RELOAD`), melee, a grenade's cancel. A burst owing
 /// rounds takes none.
 fn take_requests(pm: &mut Pmove, delay_done: bool) {
+    night_vision(pm);
     sprint_request(pm);
     offhand_request(pm);
     let seq = pm.ps.event_sequence;

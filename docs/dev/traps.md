@@ -456,6 +456,10 @@ otherwise.
 - `game[]` and `pers[]` survive only `map_restart(1)` / `exitLevel(1)`, and
   entity handles inside `game[]` never survive. `dm` passes 0, `sd`
   passes 1.
+- Under `map_restart(1)` / `exitLevel(1)` a console `set g_gametype` stays
+  latched on 1.1 and is dropped on 1.5 and UO, which write the loaded
+  gametype back. A restart never loads the pending one (map-cycle doc
+  5.5.1).
 - A configstring change goes out as a `d` ahead of the client commands
   that name it: the announcer's `s 4` needs `d 528` first. Retail sends
   `iprintln` as `f` (to all, or to the receiver alone), and the serverinfo
@@ -1126,7 +1130,10 @@ otherwise.
 - A trace's owner tests read the engine's `r.ownerNum` (missiles,
   turrets, a player in a vehicle), never a script's `ent.owner`: 1.7 has
   no such field, and a script model is passed as the pass entity alone.
-  A static model's contact takes its surface's contents, not the world
+  `bulletTrace` (`SV_Trace`) also passes what shares the pass entity's
+  owner, a thrower's other grenade; `bulletTracePassed` and
+  `sightTracePassed` (`SV_TracePassed`) do not (`cod4-collision.md`
+  3.4.1.3). A static model's contact takes its surface's contents, not the world
   trace's; the bullet take compares them (`cod4-collision.md` 3.4.1,
   3.4.1.2).
 
@@ -1166,6 +1173,11 @@ otherwise.
 
 - `CountPlayers`' shared `level.players` array is under
   [Script host and VM](#script-host-and-vm).
+- `G_ClientDoPerFrameNotifies`' waiters (`weapon_change`, the firing,
+  night vision and sprint pairs) run in the same `G_RunFrame`'s last
+  thread pass, after the entity pass. Left for the next frame's pass, the
+  night vision take's prints read 50 ms past retail's (`cod4-combat.md`
+  10.2.3.1).
 - Inline: `cod4-gsc.md` 3.1, 3.2, 3.4 (`ET_FX` fields, hardpoint models,
   `linkTo`), 8 (brush entities on the running level), 10 (`level.players`
   string keys).

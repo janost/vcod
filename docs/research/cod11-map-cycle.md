@@ -410,7 +410,8 @@ numbered list. INFERRED: the ordering and every branch condition.
    `savePersist` is non-zero both checks are jumped over (`0x8083e35`).
    INFERRED, off that jump: a script that keeps its persistence gets an
    in-place restart even across a gametype or maxclients change; one that
-   does not is escalated to a full spawn.
+   does not is escalated to a full spawn. 1.5b and UO 1.51b order and
+   compare this differently and write the gametype back: 5.5.1.
 4. `0x808b2c8()` zeroes six words at `0x83b67c8`, `0x83b67cc` and
    `0x83b67d8..0x83b67e4` (`0x8083eb0`), then `svs.snapFlagServerBit ^= 4`,
    the byte at `0x83b67a8` (`0x8083eba`).
@@ -1324,6 +1325,123 @@ and after a plain `map_restart`. That run's pak list made the restart's
 `d 1` 1000 bytes or more, which went out as `x`/`z`, and the client died
 on the joined string (handshake doc, "Configstring 1, systeminfo").
 That is not the map command.
+
+### 5.5.1 1.5's and UO's `SV_MapRestart_f`, and the gametype a persisting load writes back
+
+1.5b (`cod_lnxded`). `SV_MapRestart_f` is `0x808773a`, registered as
+`map_restart` (`0x80dde03`) at `0x808888d`. VERIFIED (the instructions),
+in this order:
+
+1. `com_sv_running` (`0x8360560`) `integer` zero: `"Server is not
+   running.\n"` (`0x80dd74f`) and return (`0x8087740..0x8087757`).
+2. A `timescale` (`0x835f4b4`) `value` at or under 0 is set to 1
+   (`0x808775c..0x808777e`, `cod15-protocol-diff.md` 12).
+3. `Cvar_Get("g_gametype", "dm", 0x24)` (`0x8072a7c`; the strings at
+   `0x80dd76a`, `0x80dd767`) at `0x808779a`, its result unused. Its
+   existing-cvar arm takes a non-null `latchedString` (cvar `+0xc`), clears
+   it and calls `Cvar_Set2(name, latched, 1)` (`0x8072bd7..0x8072c13`), so
+   this call moves a console `set` from the latch into `string`.
+4. `savePersist = VM_Call(gvm, 0x12)` at `0x80877af`.
+5. Non-zero: `Cvar_Set("g_gametype", 0x83ccd0c)` at `0x80877cc`, then a
+   `jmp` to `0x808787b`, past both escalation checks. `Cvar_Set`
+   (`0x8073100`) is `Cvar_Set2(name, value, 1)` (`0x807311b`), and
+   `Cvar_Set2`'s forced arm (the `cmpl $0, force` / `jne 0x8073058` at
+   `0x8072ee8`) frees `latchedString` (`0x807305b..0x8073072`) and writes
+   `string` (`0x80730b3..0x80730c6`).
+6. Zero: `strcasecmp(0x83ccd0c, g_gametype->string)` at `0x80877e9` (the
+   cvar pointer at `0x83ccd68`, stored from `Cvar_Get` at `0x80913da`). A
+   difference prints `"g_gametype variable change -- restarting.\n"`
+   (`0x80dd780`) and calls `SV_SpawnServer` (`0x8090d0f`) on `mapname` at
+   `0x8087827`. Else `sv_maxclients` (`0x836b804`) `modified` at `0x8087836`
+   prints `0x80dd7c0` and spawns at `0x8087871`.
+7. At `0x808787b`, 1.1's step 1: `0x835f4bc` equal to `0x836b828` returns.
+8. `0x8090c9a` at `0x808788d`: `Q_strncpyz(0x83ccd0c,
+   Cvar_VariableString("g_gametype"), 0x40)` (`0x8090cc0`), a `tolower` of
+   every byte (`0x8090ccc..0x8090cee`), `Cvar_Set("g_gametype", 0x83ccd0c)`
+   (`0x8090cff`), and `0x80733e6`, which clears flag bit `0x2000` on every
+   cvar (`0x80733f4..0x8073416`). `SV_SpawnServer` calls it too
+   (`0x8090f70`). Then the rest of section 4 from step 4 (the snapshot bit
+   at `0x8087897`, the serverId at `0x808789e..0x80878db`).
+
+VERIFIED: the only references to `0x83ccd0c` in the binary are
+`0x80877bd`, `0x80877e2`, `0x8090cb9..0x8090cf0` and `0x8090d9e`, so
+`0x8090c9a` is its one writer. INFERRED, off that writer and its two
+callers: `0x83ccd0c` is the gametype the running level loaded under, in
+lower case (Q3's `sv.gametype` shape).
+
+VERIFIED (the instructions): `SV_SpawnServer` (`0x8090d0f`) makes the same
+`Cvar_Get("g_gametype", "dm", 0x24)` at `0x8090d57`; when
+`Cvar_VariableValue("sv_running")` (`0x80df7ce`) is non-zero
+(`0x8090d63..0x8090d75`), `savePersist = VM_Call(gvm, 0x12)` at `0x8090d8a`
+and, when that is non-zero, `Cvar_Set("g_gametype", 0x83ccd0c)` at
+`0x8090dad`. The `loadingnewmap` loop then reads `g_gametype->string`
+(`0x8090de4`). VERIFIED: `SV_MapRotate_f`'s `gametype` arm prints `"Setting
+g_gametype: %s."` (`0x80dd999`) at `0x8087bf9` and, when the server runs and
+`strcasecmp(g_gametype->string, token)` at `0x8087c1b` differs, calls
+`VM_Call(gvm, 0x11, 0)` (`0x8087c3c`) ahead of `Cvar_Set("g_gametype",
+token)` (`0x8087c4f`). INFERRED, from 0x11 against the getter's 0x12 (1.1's
+setter and getter are 15 and 16, section 1): a rotation's gametype change
+clears `savePersist` first, so the spawn's write-back leaves it alone.
+
+UO 1.51b (`coduo_lnxded`): the same function at `0x8088325`, registered as
+`map_restart` (`0x80e3d43`) at `0x808968e`. VERIFIED (the instructions):
+not running at `0x808832b..0x8088342` (`0x84897c0`, `0x80e34f5`),
+`timescale` (`0x8488714`) at `0x8088347..0x8088369`, `Cvar_Get("g_gametype",
+"dm", 0x24)` (`0x8073114`; `0x80e34cc`, `0x80e350d`) at `0x8088385`, whose
+latch arm is `0x8073272..0x80732a0`, `VM_Call(gvm, 0x12)` (`gvm` at
+`0x80f5104`) at `0x808839a`, `Cvar_Set("g_gametype", 0x84f6f6c)`
+(`0x8073798`, forced at `0x807379e`) at `0x80883b7`, the `strcasecmp`
+against `g_gametype->string` (pointer `0x84f6fd0`) at `0x80883d4` with its
+spawn (`0x8091b72`) at `0x8088412`, `sv_maxclients` (`0x8494a64`) at
+`0x8088421` and `0x808845c`, the same-frame compare (`0x848871c` against
+`0x8494a88`) at `0x8088466`, and the store at `0x8091afd`, called at
+`0x8088478` and from `SV_SpawnServer` at `0x8091dd3`
+(`Q_strncpyz` at `0x8091b23`, `Cvar_Set` at `0x8091b62`). The references to
+`0x84f6f6c` are `0x80883a8`, `0x80883cd`, `0x8091b1c..0x8091b53` and
+`0x8091c01`. `SV_SpawnServer`'s write-back: `Cvar_Get` at `0x8091bba`,
+`VM_Call(gvm, 0x12)` at `0x8091bed`, `Cvar_Set("g_gametype", 0x84f6f6c)` at
+`0x8091c10`.
+
+1.1d has none of it. VERIFIED (the instructions): `SV_MapRestart_f`
+(`0x8083de4`) jumps from `savePersist` (`VM_Call(gvm, 0x10)` at
+`0x8083e2b`) straight to `0x8083eb0` (`0x8083e37`), and the body from there
+to `0x8084007` calls `Cvar_Set` (`0x806f0b0`) only with `sv_serverid`
+(`0x8083eea`) and `sv_serverRestarting` (`0x8083f1d`, `0x8084002`); its
+gametype test reads `latchedString` against `string` (`0x8083e3f..0x8083e50`)
+with no `Cvar_Get` ahead of it. `SV_SpawnServer` (`0x808a220`) goes from
+its `VM_Call(gvm, 0x10)` (`0x808a27c`) into the `loadingnewmap` loop
+(`0x808a2b5`) with no `Cvar_Set` between. INFERRED, with section 1's
+`G_InitGame` skipping the `gameCvarTable` registration under `savePersist`:
+nothing in a 1.1 persisting restart reads the latch, so it waits for the
+next load that does.
+
+INFERRED, from the three shapes: under `map_restart(1)` or `exitLevel(1)`, a
+console `set g_gametype` made while the level ran is dropped on 1.5 and UO
+and stays latched on 1.1, where the next restart that does not keep
+persistence escalates on it.
+
+Live, 2026-11-30, `client-probes/probe_restartgt` on mp_pavlov (recipe in
+its header; `sv_mapRotation "map mp_harbor"`), an rcon `g_gametype dm`
+during load 1 and again during load 3, `g_gametype` read back over rcon
+after each load. VERIFIED (live capture):
+
+| Read | 1.1d | 1.5b | UO 1.51b |
+|---|---|---|---|
+| after the `set` | `latched: "dm"` | the same | the same |
+| after `map_restart(1)` | `"probe_restartgt"`, `latched: "dm"` | `"probe_restartgt"`, no latch | the same as 1.5b |
+| after `map_restart(0)` | `ShutdownGame:`, `InitGame` with `g_gametype\dm`, `"dm"` | load 3 of the probe, in place | the same as 1.5b |
+| after `exitLevel(1)` onto mp_harbor | not reached | load 4 logs `g_gametype probe_restartgt game 1`, no latch | the same as 1.5b |
+
+As implemented: `Server::map_restart` (`crates/server/src/server/map_cycle.rs`)
+calls `drop_pending_gametype` under `savePersist` on 1.5 and UO, which
+puts the loaded gametype (`level_cvars`) back into `cfg.gametype` and the
+`set` list, and tests step 1's same frame after the escalation there;
+`spawn_server` calls it after lifting the persistence. A restart
+(`load_scripts_with` with `restart`) loads the level's own `g_gametype` and
+`sv_maxclients` on every build, so 1.1's `set` stays pending.
+`a_persisting_restart_drops_a_pending_gametype_on_15_and_uo` runs the
+probe's sequence on each install. Not modelled: step 8's lower case and the
+`0x2000` flag clear.
 
 ---
 
