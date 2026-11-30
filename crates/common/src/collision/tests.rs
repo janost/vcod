@@ -745,6 +745,7 @@ fn brute_trace(world: &CollisionWorld, start: Vec3, end: Vec3, mins: Vec3, maxs:
                         capsule,
                         &world.patches[i as usize],
                         Arith::Kept,
+                        false,
                         *prim,
                     );
                 }

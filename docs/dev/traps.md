@@ -556,7 +556,10 @@ otherwise.
   `PoseBuffer::locals_from_kept`, 15.8.3), never the slerped blend. The
   client's world runs `Arith::for_client()` on every protocol: the Windows
   clients are one MSVC build that stores some of those and keeps the rest
-  (8), so a client replay of a Linux capture corrects in the last bits.
+  (8), so a client replay of a Linux capture corrects in the last bits. It
+  sums each dot product in an order of its own per site and builds its own
+  terrain records (8.4); a UO install's client sets
+  `CollisionWorld::set_uo_client`, whose patch build can part from 1.5's.
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in
   retail's BSP leaf order (`leafwalk.rs`). A patch clips only from a leaf on
   the path that lists it: mp_carentan's 69, 109, 283 and 284 are in no list

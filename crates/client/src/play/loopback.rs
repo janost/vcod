@@ -187,6 +187,7 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
         CollisionWorld::with_statics(&bsp, &vcod_common::props::static_models(&fs, &bsp.entities));
     world.unlink_script_brushes(&bsp.entities, "dm");
     world.set_arith(vcod_common::patch::Arith::for_client());
+    world.set_uo_client(uo);
     let fs = Rc::new(fs);
     let t0 = Instant::now();
     let mut now = t0;

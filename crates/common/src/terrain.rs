@@ -134,6 +134,9 @@ pub(crate) struct TerrainTri {
     /// The same three planes as United Offensive's engine builds them
     /// ([`PointPlanes::v22`]), which its point clip reads.
     v22: PointPlanes,
+    /// The same three planes as the Windows clients build them
+    /// ([`PointPlanes::msvc`]), which their point clip reads.
+    msvc: PointPlanes,
 }
 
 /// A triangle's plane and its two barycentric planes, each a normal and a
@@ -205,6 +208,45 @@ impl PointPlanes {
             let inv = 1.0 / d(len);
             let n: [f32; 3] = std::array::from_fn(|i| r(inv * d(r(-d(dot) * d(b[i]) + d(a[i])))));
             (n, r(dot3(n, p0)))
+        };
+        let (u, ud) = side(e1, e2, len1);
+        let (v, vd) = side(e2, e1, len2);
+        PointPlanes {
+            normal,
+            dist,
+            u,
+            ud,
+            v,
+            vd,
+        }
+    }
+
+    /// The Windows clients' record build (CoDMP15.exe 0x42240d-0x422621,
+    /// CoDMP.exe 1.1 0x42050d, CoDUOMP.exe 0x423ea3): the plane as
+    /// [`Self::v22`]'s, then each step stored but the side normals' sums,
+    /// which take the stored reciprocal of the edge's length, and the edge
+    /// dot and the side distances summed x last (cod15-movement.md 8.4).
+    fn msvc(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3]) -> PointPlanes {
+        let x_last =
+            |a: [f32; 3], b: [f32; 3]| (d(a[2]) * d(b[2]) + d(a[1]) * d(b[1])) + d(a[0]) * d(b[0]);
+        let (e1, e2) = (sub(p1, p0), sub(p2, p0));
+        let mut normal = cross(e2, e1);
+        let mut dist = 0.0;
+        if normalize_v22(&mut normal) != 0.0 {
+            dist = r(dot3(p0, normal));
+        }
+        let (mut e1, mut e2) = (e1, e2);
+        let len1 = normalize_v22(&mut e1);
+        let len2 = normalize_v22(&mut e2);
+        let dot = r(x_last(e2, e1));
+        let k = r(1.0 / (1.0 - d(dot) * d(dot)));
+        let e1 = e1.map(|c| r(d(k) * d(c)));
+        let e2 = e2.map(|c| r(d(k) * d(c)));
+        let side = |a: [f32; 3], b: [f32; 3], len: f32| {
+            let inv = d(r(1.0 / d(len)));
+            let n: [f32; 3] = std::array::from_fn(|i| r((-d(dot) * d(b[i]) + d(a[i])) * inv));
+            let nd = r((d(n[1]) * d(p0[1]) + d(n[2]) * d(p0[2])) + d(n[0]) * d(p0[0]));
+            (n, nd)
         };
         let (u, ud) = side(e1, e2, len1);
         let (v, vd) = side(e2, e1, len2);
@@ -464,6 +506,7 @@ fn plane_record(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3]) -> TerrainTri {
         lo: [0.0; 3],
         hi: [0.0; 3],
         v22: PointPlanes::v22(p0, p1, p2),
+        msvc: PointPlanes::msvc(p0, p1, p2),
     }
 }
 
@@ -1108,6 +1151,65 @@ impl Terrain {
     }
 }
 
+impl Terrain {
+    /// The Windows clients' point trace against one partition's faces
+    /// (CoDMP15.exe 0x422c50, the same code in 1.1's 0x420d50 and UO's
+    /// 0x4247c0), below `fraction`, on their own records
+    /// ([`PointPlanes::msvc`]). Stored: both distances, the fraction, the
+    /// hit point's x and y, its z after the `u` test reads it unrounded,
+    /// and `u`'s distance before `u + v`; every compare reads the stack's
+    /// value. The end's distance sums z last, the rest x last
+    /// (cod15-movement.md 8.4).
+    pub(crate) fn point_clip_msvc(
+        &self,
+        part: &TerrainPart,
+        start: [f32; 3],
+        end: [f32; 3],
+        mut fraction: f32,
+    ) -> Option<(f32, [f32; 3], u32)> {
+        let x_last =
+            |a: [f32; 3], b: [f32; 3]| (d(a[2]) * d(b[2]) + d(a[1]) * d(b[1])) + d(a[0]) * d(b[0]);
+        let delta: [f32; 3] = std::array::from_fn(|i| end[i] - start[i]);
+        let mut best = None;
+        for t in part.first..part.first + part.count {
+            let tri = &self.tris[t as usize];
+            if tri.degenerate {
+                continue;
+            }
+            let pl = &tri.msvc;
+            let d2 = dot3(end, pl.normal) - d(pl.dist);
+            if d2 >= 0.0 {
+                continue;
+            }
+            let d1 = x_last(start, pl.normal) - d(pl.dist);
+            if d1 <= 0.0 {
+                continue;
+            }
+            let (d1, d2) = (d(r(d1)), d(r(d2)));
+            let den = d1 - d2;
+            let f = (d1 - d(POINT_CLIP_PAD)) / den;
+            if f >= d(fraction) {
+                continue;
+            }
+            let k = d1 / den;
+            let x = r(k * d(delta[0]) + d(start[0]));
+            let y = r(k * d(delta[1]) + d(start[1]));
+            let z = k * d(delta[2]) + d(start[2]);
+            let a = ((z * d(pl.u[2]) + d(y) * d(pl.u[1])) + d(x) * d(pl.u[0])) - d(pl.ud);
+            if a < d(BARY_LO) || a > d(BARY_HI) {
+                continue;
+            }
+            let b = x_last([x, y, r(z)], pl.v) - d(pl.vd);
+            if b < d(BARY_LO) || d(r(a)) + b > d(BARY_HI) {
+                continue;
+            }
+            fraction = r(f);
+            best = Some((fraction, pl.normal, t));
+        }
+        best
+    }
+}
+
 enum Sweep {
     Miss,
     /// The sphere starts inside the corner or the edge's cylinder.
@@ -1389,5 +1491,42 @@ mod tests {
             hit.fraction
         );
         assert!(hit.normal[0] > 0.5 && hit.normal[2] > 0.5);
+    }
+
+    /// The Windows clients' triangle record and point clip, against what
+    /// their own code built and returned on every case: a segment through
+    /// one triangle a hair off an edge, a corner or the fraction it must
+    /// beat (cod15-movement.md 8.4).
+    #[test]
+    fn the_point_clip_reads_the_windows_record_as_the_clients() {
+        use crate::patch::tests::{client_vectors, words};
+        let hex = |x: f32| format!("{:08x}", x.to_bits());
+        let mut bad = Vec::new();
+        for (case, want) in client_vectors("terrain") {
+            let mut w = words(&case);
+            let pts = [w.v(), w.v(), w.v()];
+            let (start, end, fraction) = (w.v(), w.v(), w.f());
+            let mut t = Terrain::default();
+            t.add_partition(&pts, &[[0, 1, 2]]);
+            let pl = t.tris[0].msvc;
+            let (f, n) = t
+                .point_clip_msvc(&t.parts[0], start, end, fraction)
+                .map_or((fraction, [0.0; 3]), |(f, n, _)| (f, n));
+            let got: Vec<String> = [
+                pl.normal,
+                [pl.dist, pl.u[0], pl.u[1]],
+                [pl.u[2], pl.ud, pl.v[0]],
+            ]
+            .into_iter()
+            .flatten()
+            .chain([pl.v[1], pl.v[2], pl.vd, f])
+            .chain(n)
+            .map(hex)
+            .collect();
+            if got.join(" ") != want {
+                bad.push(format!("{case}: {}, want {want}", got.join(" ")));
+            }
+        }
+        assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 }

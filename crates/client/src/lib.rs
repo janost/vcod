@@ -391,7 +391,7 @@ struct LivePhase {
 /// configstring 7 (`weapons_cs`) names read off `fs`.
 fn live_phase(fs: &Pk3Fs, bsp: &MapWorld, placed: &props::Placed, weapons_cs: &str) -> Phase {
     Phase::Live(Box::new(LivePhase::new(
-        client_world(bsp, placed),
+        client_world(fs, bsp, placed),
         live_weapons(fs, weapons_cs),
     )))
 }
@@ -399,10 +399,12 @@ fn live_phase(fs: &Pk3Fs, bsp: &MapWorld, placed: &props::Placed, weapons_cs: &s
 /// The client's collision map off `bsp` and its props, what `CM_LoadMap`
 /// (CoDMP.exe 0x419c90) loads for the cgame. `placed` is decoded once for
 /// it and the renderer's props (`Renderer::load_world_placed`).
-fn client_world(bsp: &MapWorld, placed: &props::Placed) -> collision::CollisionWorld {
+fn client_world(fs: &Pk3Fs, bsp: &MapWorld, placed: &props::Placed) -> collision::CollisionWorld {
     let world = collision::CollisionWorld::with_statics(bsp, &placed.static_models());
-    // Predict as the retail Windows client does, not as the server.
+    // Predict as the retail Windows client does, not as the server, and as
+    // the install's own exe (UO's builds some patches otherwise).
     world.set_arith(vcod_common::patch::Arith::for_client());
+    world.set_uo_client(net::protocol::install_protocol(fs).is_uo());
     // A brush model clips only through its snapshot entity
     // (`pmove::movers::SnapshotMovers::place`), as retail's cgame meets it.
     for model in 1..world.model_count() {
@@ -2311,7 +2313,7 @@ fn reread_live_map(
         .context("the server sent no mapname in its serverinfo")?;
     let bsp = read_map(fs, map)?;
     let placed = props::Placed::load(fs, &bsp.entities);
-    let world = client_world(&bsp, &placed);
+    let world = client_world(fs, &bsp, &placed);
     Ok((bsp, world, placed))
 }
 
