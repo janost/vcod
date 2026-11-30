@@ -1280,9 +1280,10 @@ but where marked:
   writes no contents. VERIFIED (the instructions). 0x2100 shares only
   0x2000 with `MASK_SHOT` (0x2806831) and the missile's clip mask
   (0x2806891, 0x8094345), nothing with the sight and physics masks
-  (3.4.1.1) or `MASK_PLAYERSOLID` (0x2810011), so only the bullet and
-  missile traces meet a grenade, by its model's collision (the DObj arm,
-  3.4.1.1). VERIFIED (the immediates).
+  (3.4.1.1) or `MASK_PLAYERSOLID` (0x2810011), so of these only the
+  bullet and missile traces meet a grenade, by its model's collision (the
+  DObj arm, 3.4.1.1; the melee's and `CanDamage`'s too, 3.4.1.4).
+  VERIFIED (the immediates).
 - `crates/cod4/tests/fixtures/clip/owner-pass-mp_crash-1.7.txt`
   (2026-11-30): two `cod4_probe` clients on retail mp_crash (stock `war`,
   `devmap`), the `owner_pass` probe
@@ -1326,10 +1327,92 @@ but where marked:
   (0x80ce216), the use of a handler whose vehicles no 1.7 MP builtin
   spawns (`spawnHelicopter`'s handler 0x17 has no use). INFERRED (the
   handler table at 0x826d250..0x826d290).
-- Rounds (`Bullet_Fire`'s `G_LocationalTrace` under `MASK_SHOT`) and the
-  missile trace meet a grenade the same way on retail; vcod's `bullet.rs`
-  and `missile_trace` fold none. INFERRED (the callers, the mask); no take
-  shoots a C4.
+- Rounds and the missile trace meet a grenade too, the rounds' record
+  with one test fewer (3.4.1.4).
+
+#### 3.4.1.4 Rounds and missiles into a grenade
+
+- `Bullet_Trace` (0x8089f14) traces through 0x80b3fb2 (called at
+  0x8089f7e) under 0x2806831 (0x8089f61), the leg's pass entity
+  (`bp+4`, 0x8089f69) and the priority map: 0x80b3fb2 is
+  `G_LocationalTrace` (0x80b4020) but for one store, `movb $0x0` on the
+  record's +0xb after building it (0x80b3fcb), then `SV_Trace` with
+  zero bounds (0x821aeb0) and the locational flag 1 (0x80b3fde). So a
+  round takes the DObj arm of 3.4.1.1 under the mask `bulletTrace`
+  passes, and its record puts out the pass entity, the pass entity's
+  owner and what shares that owner, but not what the pass entity owns:
+  a shooter's rounds meet his own grenades. VERIFIED (the instructions).
+- `G_RunMissile` traces each step through 0x80b4020 (0x809740c), the
+  pass entity `r.ownerNum - 1` or 0x3ff (0x80973c9..0x80973df), the mask
+  the missile's clip mask (ent+0x190, 0x80973c3; 0x2806891 for a
+  grenade, 0x8094345); its six other traces (0x8097685, 0x8097e53,
+  0x8097feb, 0x8098136, 0x8098403, 0x80984eb) call the same with the
+  same pass. The full record puts out the thrower's own grenades, the
+  moving one among them. VERIFIED (the instructions).
+- `G_InitGrenadeEntity` (0x8094268) writes no `takedamage` (+0x16b).
+  `_weapons.gsc` (common_mp) opens each C4 and claymore to damage:
+  `watchC4` and `watchClaymores` thread `c4Damage`, which calls
+  `setCanDamage(true)`, sets `health` 100000 and on a player's `damage`
+  of 5 or more that `friendlyFireCheck` allows (the owner himself, an
+  enemy, or friendly fire on) waits 0.05 s (or 0.1 to 0.5 when a C4 went
+  off this frame) and calls `detonate(attacker)`. VERIFIED (the rawfile).
+- `MissileImpact` (0x8094e2e) on a struck entity with `takedamage`
+  (0x8094f05, 0x80950df) and a weapon `damage` (+0x34c) not 0 calls
+  `G_Damage` (0x80953c5) with the missile as inflictor, its owner as the
+  attacker, the velocity (`BG_EvaluateTrajectoryDelta`, 0x80952cd) as
+  the direction, `r.currentOrigin` (+0x13c) as the point and the trace's
+  part; a grenade (weapType 1, 0x8095302) only above
+  `g_minGrenadeDamageSpeed` (0x809564c..0x809565a). Then it goes on as
+  off anything else: a weapon without `projImpactExplode` (+0x5a0) to
+  the bounce (0x80953ca..0x80953d8, 0x8095118). VERIFIED (the
+  instructions). `BounceMissile` holds to nothing of `eType` 4
+  (cod4-combat.md 10.2.1), so a grenade never rests on another.
+- `crates/cod4/tests/fixtures/clip/c4-shot-mp_crash-1.7.txt`
+  (2026-11-30): two `cod4_probe` clients on retail mp_crash (stock `war`,
+  `devmap`), the `c4_shot` probe
+  (`tests/fixtures/gsc/c4_shot/maps/mp/mp_crash_fx.gsc`) standing the
+  enemy gunner 60 units off the shooter's resting C4 and the shooter 100
+  past it, the gunner's view crossing the C4 into the floor. VERIFIED
+  (the run), each item:
+  - Rounds (`shoot`, sighted M16 taps): the burst's first two rounds each
+    put a `damage` of 40, `MOD_RIFLE_BULLET`, part `tag_origin`, flags 0
+    on the C4 at (-162.872, 2329.57, 280.478), 63 units from the eye; the
+    C4 went off 50 ms after the first and killed both players
+    (`c4_mp`, `MOD_GRENADE_SPLASH`, the gunner the attacker).
+  - A frag (`frag`, thrown along the view): at 35150 the C4 took 15,
+    `MOD_IMPACT`, part `tag_origin`, from the gunner at the frag's own
+    point (-166.277, 2524.18, 224.071), 3.57 over the C4's origin; the
+    frag went on rising, at a third of its speed along x (-154.605,
+    2522.58, 233.888 at 35200): off the C4's top, not the floor 1.5 under
+    the C4's origin. The C4 went off 50 ms later.
+- vcod: `bullet::bullet_trace` folds `entity_damage::grenade_boxes`
+  under `MASK_SHOT` after the script models, skipping the pass entity and
+  a grenade sharing the pass entity's owner, and the bodies skip that
+  owner (`cod4_trace::owner_num`); a grenade the script opened to damage
+  takes the round through `damage_entity`, naming the struck bone.
+  `missile::run_trace` folds them into each of `G_RunMissile`'s traces
+  under 0x2806891, skipping the moving grenade and those its owner threw.
+  `missile_impact` damages any non-client entity open to damage with the
+  weapon's `damage` before the bounce or the burst.
+  `blast_tests::rounds_meet_a_c4_and_set_it_off` shoots the shooter's own
+  C4 and the target's: each takes 40, `MOD_RIFLE_BULLET`, `tag_origin`,
+  and goes off. `blast_tests::a_frag_meets_another_players_c4_but_not_its_throwers`
+  drops a frag onto each: it falls through the thrower's own to the floor
+  and turns up off the other's top, which takes 15. VERIFIED (the runs,
+  ours). Before, neither the round nor the frag met a C4. No take puts a
+  thrower's grenade onto his own C4 or shoots one's own; those two rest
+  on the instructions above.
+- A grenade with no owner traces with pass 0x3ff, no test, so its own
+  DObj is in the walk; vcod skips it, taking a line out of its own model
+  to meet nothing. INFERRED.
+- Two more locational traces take the DObj arm under a mask holding
+  0x2000, and vcod folds no grenade into either: the melee's
+  (0x80a2439 and 0x80a25c2 into 0x80b4020, 0x2806891 at 0x80a2417) and
+  `CanDamage`'s (0x80b21f9 into 0x80b3f06, `SV_TracePassed` with the
+  locational flag 1 at 0x80b3f1b, the mask its caller's: 0x802011 from
+  `G_RadiusDamage`, 0x80b3187). VERIFIED (the instructions). So on retail a
+  knife meets a C4 and a C4 or frag between a blast and its target may
+  shield it; no take shows either. INFERRED.
 
 ### 3.5 The client's leaf list
 

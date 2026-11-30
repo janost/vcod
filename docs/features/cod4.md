@@ -414,6 +414,9 @@ against a retail kill capture, entity numbers included:
   spin included: the server draws glibc `rand()` as 1.7's one stream
   (10.9). Blasts do radius damage; flashbangs blind and concussions shock
   and slow (10.8). The grenade launcher and the rocket launcher fire.
+  Rounds meet any C4 by its collision, and a flying grenade meets
+  another player's: a round or a grenade's knock sets it off, and the
+  grenade bounces off it (cod4-collision.md 3.4.1.4).
 - Rockets wobble, curve and accelerate as 1.7's do; an RPG bends toward
   the helicopter's attractor; the helicopter's guided rockets steer.
 - Melee swings and hurts; `kill` works under `sv_cheats` (10.4, 10.5).
