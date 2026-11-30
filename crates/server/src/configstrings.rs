@@ -172,6 +172,11 @@ pub fn with_sv_pure(info: &str, pure: bool) -> String {
 const MAX_INFO_CHARS: usize = 1023;
 /// `BIG_INFO_STRING` less the terminator: 1.5's and UO's bound.
 const BIG_INFO_CHARS: usize = 8191;
+/// The longest configstring `SV_SetConfigstring` sends as one `d`. Past it a
+/// mid-level 1.1 systeminfo goes as `x`/`z`, which kills retail's 1.1
+/// client, so vcod trims it here where retail sends it whole: a deviation
+/// (docs/research/cod11-server-handshake.md, "Configstring 1, systeminfo").
+pub const MID_LEVEL_SYSTEMINFO_CHARS: usize = 999;
 
 /// `Cvar_InfoString_Big(CVAR_SYSTEMINFO)`, capture cs 1. The fall bounds are
 /// the cvars' current values, which a client predicts its landings with;
@@ -184,6 +189,44 @@ const BIG_INFO_CHARS: usize = 8191;
 /// Past the bound vcod drops paks off the ends of the lists instead, the
 /// referenced pair first.
 pub fn systeminfo(
+    server_id: u8,
+    fall: FallHeights,
+    cheats: bool,
+    paks: &PakLists,
+    v6: Option<&[(String, String)]>,
+) -> Info {
+    let bound = if v6.is_some() {
+        BIG_INFO_CHARS
+    } else {
+        MAX_INFO_CHARS
+    };
+    systeminfo_within(bound, server_id, fall, cheats, paks, v6)
+}
+
+/// The copy of a 1.1 [`systeminfo`] a client is sent after its gamestate:
+/// trimmed the same way to [`MID_LEVEL_SYSTEMINFO_CHARS`], so it goes as a
+/// `d`. 1.5's and UO's clients join the pieces, so theirs is `None`.
+pub fn mid_level_systeminfo(
+    server_id: u8,
+    fall: FallHeights,
+    cheats: bool,
+    paks: &PakLists,
+    v6: Option<&[(String, String)]>,
+) -> Option<Info> {
+    v6.is_none().then(|| {
+        systeminfo_within(
+            MID_LEVEL_SYSTEMINFO_CHARS,
+            server_id,
+            fall,
+            cheats,
+            paks,
+            None,
+        )
+    })
+}
+
+fn systeminfo_within(
+    bound: usize,
     server_id: u8,
     fall: FallHeights,
     cheats: bool,
@@ -226,11 +269,6 @@ pub fn systeminfo(
         for (k, v) in &pairs {
             i.set(k, v);
         }
-        let bound = if v6.is_some() {
-            BIG_INFO_CHARS
-        } else {
-            MAX_INFO_CHARS
-        };
         if i.to_string().len() <= bound || (paks.referenced.is_empty() && paks.paks.is_empty()) {
             return i;
         }
