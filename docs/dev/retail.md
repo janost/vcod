@@ -271,7 +271,9 @@ host:
   about a minute more on llvmpipe.
 - `GDB_PY=<script>` attaches gdb to the client once its console log opens.
   Wine starts the game detached from `start.exe`, so the script finds it by
-  name and prefix. Inside the user namespace root holds `CAP_SYS_PTRACE` over
+  name and a token it puts in the run's environment, waiting until the
+  launcher exits or `SECS` runs out (30 s was too short on a loaded
+  machine). The pid lands in `run/pid`. Inside the user namespace root holds `CAP_SYS_PTRACE` over
   its own processes, so `ptrace_scope` 1 lets gdb attach to a non-child.
   Wine 11 runs the 32-bit exe in a 64-bit process (new WoW64): gdb sees
   x86-64, breakpoints at the exe's addresses work, `$esp` and the other
@@ -448,12 +450,24 @@ COD4_DIR=<1.7 install> TRACE_OUT=$PWD/tmp/traces.txt TRACE_N=400 \
 - About 6 minutes for 400 sweeps on a loaded machine, the map load
   included.
 
-## The CoD 1.1 Windows client
+## The CoD1 Windows clients
 
 `WINE_GAME=cod1 tools/cod4_wine/run.sh [game args...]` runs 1.1's
 `CoDMP.exe` from `COD_DIR` the same way: `unshare -rnm`, the KWin
 `--virtual` compositor, ALSA's null PCM, GL on llvmpipe. Its state is
-`COD1_WINE_DIR`, default `tmp/cod1_wine`.
+`COD1_WINE_DIR`, default `tmp/cod1_wine`. `WINE_GAME=cod15` runs 1.5's
+`CoDMP.exe` (state `COD15_WINE_DIR`, default `tmp/cod15_wine`) and
+`WINE_GAME=uo` UO's `CoDUOMP.exe` (`CODUO_WINE_DIR`, `tmp/coduo_wine`).
+
+- `COD_DIR` names the paks: 1.5's `main/`, and for `uo` UO's `uo/` beside
+  it, so the stock-only tree the 1.5/UO suites use works. The exe, its
+  DLLs and the module DLLs in `main/` (`uo/`) come from `COD_EXE_DIR`,
+  default `COD_DIR`.
+- A `ddraw.dll` beside the exe stays out of the game root: none of these
+  games ships one, and a third-party one stopped 1.5's client at an
+  `Unsupported game` box.
+- UO writes `uo/`: its config is `uo/uoconfig_mp.cfg`, its log
+  `uo/console_mp.log`, its demos `uo/demos/`.
 
 - The game root copies the exe and DLLs, `main/`'s module DLLs and
   `codkey`, and links the stock `pak*.pk3` and `localized_*.pk3`. The
@@ -466,8 +480,8 @@ COD4_DIR=<1.7 install> TRACE_OUT=$PWD/tmp/traces.txt TRACE_N=400 \
 - Offline the client logs `Sys_SendPacket: WSAENETUNREACH` for the
   auto-update server and `Couldn't resolve address` for the MOTD, then
   carries on. The main menu comes up in about 30 s.
-- `tools/cod1_retail_demo.sh` plays a vcod-written demo in it
-  (`cod11-demos.md` 9.4).
+- `tools/cod1_retail_demo.sh [1.1|1.5|uo]` plays a vcod-written demo in
+  that build's client (`cod11-demos.md` 9.4).
 
 ## Public servers and the master
 

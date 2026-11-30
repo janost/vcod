@@ -257,6 +257,72 @@ Writing the playerstate's ring onto the body made retail 1.1's
 none (VERIFIED, the same script). Test:
 `spectate::tests::a_body_never_carries_the_playerstate_only_events`.
 
+#### 2.1.1 The body's `eventParm`
+
+Ahead of the copy loop the same function sets the entity's one
+`eventParm` (es+0xa0) off a mark of its own at ps+0x3d0. VERIFIED (the
+instructions), 1.1d 0x2cece..0x2cf1d: when `mark - eventSequence`
+(ps+0x84) is not negative (`sub`, `jns`), `eventParm` is 0; otherwise a
+mark more than 4 behind (`cmp 4`, `jle`) comes up to `eventSequence - 4`,
+`eventParm` takes the parm byte at ps+0x98 + (mark & 3) * 4, and the mark
+counts up by one. So each call hands on one event's parm, and 2.1's list
+does not apply: a playerstate-only event's parm lands there too. Both
+compares are on full ints.
+
+| Build | Step | In the extrapolating copy | Mark | Parms | `eventParm` |
+|---|---|---|---|---|---|
+| 1.1 `game_mp_x86.dll` | 0x20005a7f..0x20005acc | from 0x20005c0a | ps+0x3d0 | ps+0x98 | es+0xa0 |
+| 1.1d `game.mp.i386.so` | 0x2cece..0x2cf1d | from 0x2d082 | ps+0x3d0 | ps+0x98 | es+0xa0 |
+| 1.5b `game.mp.i386.so` | 0x1c80d..0x1c891 | from 0x1ca9b | ps+0x3d0 | ps+0x98 | es+0xa0 |
+| UO 1.51b `game.mp.uo.i386.so` | 0x20e70..0x20ef4 | from 0x21101 | ps+0x620 | ps+0x9c | es+0xa4 |
+
+VERIFIED (the instructions), each row. Nothing else touches the mark:
+every `+0x3d0]` operand in the 1.1 DLL, 1.1d and 1.5b, and every
+`+0x620]` in UO, sits in these two functions, but for a PLT `jmp` in
+1.5b and UO (VERIFIED, an `objdump` grep). ps+0x3d0 lies between `fWaistPitch` (972)
+and `weapAnim` (980) and is no netfield (VERIFIED, `fields_v1.rs`); Q3's
+`entityEventSequence` has its shape (INFERRED). `ClientSpawn`'s `__bzero`
+(2.1) clears it with the ring, so the spawn's own call writes 0
+(INFERRED, from the stores).
+
+`ClientThink_real` calls the function after every cmd, so a cmd's event
+has been handed on by the end frame, and a snapshot's `eventParm` is
+non-zero only when the end frame meets an event added since the last cmd:
+`EV_PAIN`'s percent, a script `playSound`'s alias index (INFERRED, from
+the calls in 2.1). The committed captures agree: of a player's
+`eventParm` across the 51 CoD1 snapshot captures in
+`crates/common/tests/fixtures/net`, six are non-zero, each
+the parm of the entity's newest slot (VERIFIED, the captures):
+`snapshots-follow-1.1.bin` entity 0 at 22500 and 24550 (`EV_PAIN` 60 and
+20), `snapshots-sd-far.bin` entity 1 at 30350 and 33400 and entity 0 at
+61150 (`EV_SOUND_ALIAS` 6, 6 and 10), `snapshots-uo-mine.bin` entity 1 at
+17500 (68).
+
+The cgame never shows a player's own `eventParm`. VERIFIED (the
+instructions): 1.1's `CG_CheckEvents` keeps the byte (0x3001eab6), writes
+each replayed slot's parm over it for the dispatch and puts it back
+(0x3001eafc); `CG_CheckPreEvents` does the same (0x3001ebad, 0x3001ebf4),
+as do 1.5's cgame (0x3001fd46, 0x3001fd8c) and UO's (0x3002397c,
+0x300239c9, at es+0xa4). The other reads of entity +0xa0 in the 1.1
+cgame are the event code's, the draws of `eType` 6 (0x3001b987) and 9
+(0x3001ce40) that `CG_AddCEntity`'s switch (0x3001d5f0) sends there, and
+the cgame's own copy of this function; the player (0x30028210) and corpse
+(0x30028400) draws read none (VERIFIED, an `objdump` grep). So on the
+wire it changes only the delta's bytes and what a demo holds (INFERRED,
+from the reads listed).
+
+vcod: `ClientSim::body_parm` and `parm_mark`, stepped by `write_entity`
+ahead of the copy; a spawn clears both. `body_mark`, `parm_mark` and
+`EventRing::count` run past the wire's 8 bits as retail's ints do: a
+script's `playSound` loop on a player can put 256 events on the ring
+inside one frame, between two copies, and 8-bit marks then read the
+ring as caught up. A 40 s `tools/cod1_retail_demo.sh` recording of three
+bots carries five non-zero bot `eventParm`s, each an `EV_PAIN` percent in
+the newest slot, as the captures above do, and retail 1.1 plays it with
+no event-leak line and the same warnings as before (VERIFIED, the
+script). Tests: `spectate::tests::a_body_carries_one_event_parm_per_copy`,
+`spectate::tests::a_body_copies_past_256_events_between_copies`.
+
 Per event, source (`game.mp.i386.so`) and consumer (`cgame_mp_x86.dll`):
 
 ### `EV_BULLET_HIT_SMALL` (173) / `EV_BULLET_HIT_LARGE` (174)

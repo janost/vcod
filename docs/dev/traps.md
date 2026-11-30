@@ -343,6 +343,11 @@ otherwise.
   keep a systeminfo past 1023 bytes. 1.1 lists every pak. A load that stops
   reading a file can drop a pak from the list (`Server::level_paks`,
   handshake doc "The four cvars").
+- A 1.1 systeminfo change of 1000 bytes or more goes as `x`/`z` pieces,
+  from retail's server as from ours. The retail 1.1 client joins them with a
+  stray `"` and dies on a fatal `invalid cvar name string`. Keep the wire
+  shape as retail's. To keep 1.1 clients in, keep the systeminfo under 1000
+  (handshake doc "Configstring 1, systeminfo").
 - `entityState.weapon` is 1-based into configstring 7. The ammo and clip
   index tables also start at 1.
 - `health`, `ammo[]`, `ammoclip[]` sit in the playerstate array blocks. A
@@ -368,7 +373,9 @@ otherwise.
   skips `EV_STANCE_FORCE_*`, `EV_STEP_VIEW` and `EV_BULLET_HIT_CLIENT_*`, and
   its count runs on across a spawn (cod11-events-and-fx.md 2.1). Sent the
   playerstate's ring, a retail client logs `just for client N was sent to
-  other clients`.
+  other clients`. The body's `eventParm` takes one parm per copy off a mark
+  of its own (cod11-events-and-fx.md 2.1.1). Both marks count as full ints (`EventRing::count`): a
+  script's `playSound` loop can wrap the 8-bit sequence between two copies.
 - The damage feedback fields never clear. `damageEvent`'s increment is the
   edge.
 - A configstring range's first slot comes from its indexer: status icon,
@@ -1129,6 +1136,10 @@ otherwise.
   CoD2: call `PlayerBody::script_movetype` ahead of `animate`. Without it
   a strafe's legs swing a frame late and the head reads 0.05 units off
   (cod4-player-anims.md 8.1).
+- An entity no client sees still takes a number: the battlechatter's
+  `playSoundToTeam` on `begin_firing` spawns a temp entity no snapshot
+  carries, and the claymore it speaks for lands one number up
+  (cod4-combat.md 10.2.2).
 - An entity the touch pass or the use key takes goes through `free_next`,
   not `free_entity`: `engine_notifies` reach only live entities, so an item
   freed in the pass drops its own `touch` and `trigger` (cod4-combat.md
@@ -1137,7 +1148,8 @@ otherwise.
   corpse's bit, `suicide`, the end-frame draw), 6.2 and 6.2.1 (1.7 takes a
   dropped weapon in the next frame's touch pass, falling or at rest, within
   36 across and 18 below to 88 above the origin), 7.1 (the last-cmd word),
-  10.2, 10.2.1, 10.3, 10.8, 10.10 (missiles, sticky grenades, the burst,
+  10.2, 10.2.1, 10.2.2, 10.3, 10.8, 10.10 (missiles, sticky grenades and
+  claymores, the burst,
   flash and concussion, `radiusDamage`), 13 and 13.1 (rounds on script entities), 14 (entity
   numbers).
 

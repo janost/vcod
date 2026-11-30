@@ -222,6 +222,7 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
             ]
             .map(int),
             seq: int("eventSequence") & 0xff,
+            laps: 0,
         },
     }
 }

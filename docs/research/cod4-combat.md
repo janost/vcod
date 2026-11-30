@@ -1606,7 +1606,7 @@ Arithmetic, VERIFIED (the disassembly):
   each component kept until its store (0x8098021..0x80980a1). vcod ports
   the snap and `BounceMissile`'s stick in that float order; a retail take
   of two C4s, one on a wall and one on a floor, matches word for word
-  (10.2.1).
+  (10.2.1), and one of two claymores (10.2.2).
 - `rand()` is glibc's (PLT slot 0x826a768); `G_InitGame` seeds it with
   `srand` (0x80b56ee). Every caller before the throw is modelled (10.9).
 
@@ -1704,6 +1704,75 @@ static model's normal rounded the same way (cod4-collision.md 4); the
 burst's x, a unit off, is `G_TempEntity`'s truncation of the resting point
 (-523.58 to -523), hidden by the wire's rounding of the grenade's own -524
 (10.3).
+
+#### 10.2.2 Claymores
+
+`claymore_mp` is weapon type 1 without a detonator, so the attack key
+throws it, with `projectileSpeed` 100, `projectileSpeedUp` -10000,
+`projectileSpeedForward` 4000 and a clip of 2. VERIFIED (the zone,
+`weapon_dump`). None of the five default classes carries one: their first
+perks in code_post_gfx_mp's `mp/classTable.csv` (stats 205, 215, 225,
+235, 245) are none, C4, special grenades, the RPG and special grenades.
+VERIFIED (the zone). The take gives it by script: the `claymore` probe gsc
+hands the player named `shooter` a claymore with two in the clip in action
+slot 3 on each spawn, as `_class.gsc` gives an inventory item. VERIFIED
+(the take).
+
+`Weapon_Throw_Grenade` (0x80a21fa) builds the throw on the stack
+(0x80a2210..0x80a2294): the view times `projectileSpeed`, each product
+kept and stored, z the kept product plus `projectileSpeedUp` (0x80a222d);
+then, for a nonzero `projectileSpeedForward` (0x80a2236), the view's x
+and y times one Newton step of the bit-trick inverse square root of their
+squared length: the length squared stored as a float, its bits shifted
+right one and taken from 0x5f3759df (0x80a2252..0x80a225e), the step
+`y0 (1.5 - 0.5 L y0 y0)` (0.5 at 0x8209628, 1.5 at 0x820962c), and each
+axis' `f y1 F` added to its kept product. VERIFIED (the instructions). A
+level view's step reads 0.998307 for 1, so a claymore thrown north leaves
+at 4093 along y, not 4100. VERIFIED (the take: its wall bounce reads
+`trDelta` (0, -1913.34, -4676.53), the mirror of (0, 4093, -10004) at
+metal's factors; an exact normalize gave -1915.81).
+
+A grenade's `groundEntityNum` is `G_Spawn`'s zeroed 0 until a step: only a
+free step of nonzero length writes `ENTITYNUM_NONE` (0x80979d0) and only a
+hold the struck entity (0x809490f), so a claymore whose first step meets a
+wall goes out with 0. VERIFIED (the instructions; the take's first
+claymore at 18350).
+
+`G_ClientDoPerFrameNotifies` (0x80b6596..0x80b664b) follows
+`weapon_change` with the firing pair: a client is firing when
+`weaponstate` (ps +0xec) is 5 under a `pm_type` (+4) up to 6
+(0x80b65fe, 0x80b66be), and a change from `gclient_s` +0x3174 notifies
+`begin_firing` (the name at 0x82175b5, its id at 0x836f0b2) or
+`end_firing` (0x82175fa, 0x836f0cc) with no argument
+(0x80b660f..0x80b6637, 0x80b648b..0x80b64a3). VERIFIED (the instructions).
+`_battlechatter_mp.gsc` `claymoreTracking` waits on `begin_firing` and,
+the claymore in hand, plays `<team>_inform_plant_claymore` through
+`playSoundToTeam(alias, team, self)`, an `EV_SOUND_ALIAS` temp entity for
+the thrower's team but him. VERIFIED (the rawfile). With no teammate no
+client receives it, yet it takes the entity number below the claymore: a
+`getEntArray` dump at `grenade_fire` lists `tempEntity` 315 and `grenade`
+316, and on the second throw 320 and 321. VERIFIED (a retail run of the
+probe gsc with the dump added).
+
+The take (`play-1.7-claymore-{target,shooter}.txt`, recipe in their headers
+and on `capture_ab`'s `CLAYMORE`): the shooter at (200, 2310) throws north
+at 18300; the claymore strikes the metal wall at y 2331.88 (surface 13) at
+18350, bounces, since `stickiness` 3 holds only on a floor, and rests at
+18400 on concrete (5) at (200, 2329, 238), yaw 90 kept. The second, thrown
+at the target's feet, rests at 23300 on concrete at (202, 2286, 238), yaw
+-85.96. VERIFIED live. `cod4_claymore_ab` matches both clients' every word
+with `CLAYMORE_GAPS` empty. Without `begin_firing` every claymore and its
+effects entity sit one number low; without the inverse square root step
+the wall bounce's `trDelta` is off in y and z; with `ENTITYNUM_NONE` at the
+spawn its first `groundEntityNum` reads 0x3ff. VERIFIED (the gate).
+
+`G_FireRocket` (0x8096d04) truncates `trDelta` the same way once the gun's
+velocity is added (0x8096f4c..0x8096f66): `cvttss2si` and `fildl` per
+component (0x8096f69..0x8096f91), so a component in (-1, 0) goes out +0.
+VERIFIED (the instructions). vcod makes both launches' `trDelta` whole
+through an integer; a float `trunc` keeps -0, which a rocket along yaw 90
+with no spread meets (the view's x is `cos` of 90 degrees, -4.4e-8).
+INFERRED (no take fires one).
 
 ### 10.3 The burst
 

@@ -237,8 +237,15 @@ pub struct ClientSim {
     /// is the client's, not the entity's (cod11-events-and-fx.md 2.1).
     pub body_ring: EventRing,
     /// How far `ring` was copied onto `body_ring`: the playerstate word at
-    /// +0xa8, which the spawn's memset clears with the ring.
+    /// +0xa8, which the spawn's memset clears with the ring. Counts as
+    /// [`EventRing::count`] does, past the wire's eight bits.
     body_mark: i32,
+    /// The entity's `eventParm`, one event's parm off `ring` per
+    /// [`Self::write_entity`] (cod11-events-and-fx.md 2.1.1).
+    body_parm: i32,
+    /// How far that walk got: playerstate +0x3d0 (UO +0x620), cleared at a
+    /// spawn with the ring.
+    parm_mark: i32,
     /// The model configstring index `setViewmodel` left on the client,
     /// mirrored from the script host every frame the way the weapons are.
     pub viewmodel_index: i32,
@@ -677,6 +684,8 @@ impl ClientSim {
             ring: EventRing::default(),
             body_ring: EventRing::default(),
             body_mark: 0,
+            body_parm: 0,
+            parm_mark: 0,
             viewmodel_index: 0,
             shellshock: [0; 3],
             assembly: Default::default(),
@@ -2343,6 +2352,7 @@ impl ClientSim {
     /// 0x40c91), `SetClientOrigin` (0x44210) and `ClientEndFrame` too
     /// (coduo-vehicles.md 13.7, "The weapon-swap frame").
     pub fn write_entity(&mut self) {
+        self.take_body_parm();
         self.copy_body_events();
         self.hook_es = crate::game::combat::HookEs {
             seat: self.seat.map(|s| (s.kind, s.pos)),
@@ -2355,14 +2365,30 @@ impl ClientSim {
     /// past the mark not in [`PS_ONLY_EVENTS`] goes onto the body's ring,
     /// and the mark comes up to `eventSequence`.
     fn copy_body_events(&mut self) {
-        let seq = self.ring.seq & 0xff;
+        let seq = self.ring.count();
         while self.body_mark != seq {
             let k = (self.body_mark & 3) as usize;
             if !PS_ONLY_EVENTS.contains(&self.ring.events[k]) {
                 self.body_ring.add(self.ring.events[k], self.ring.parms[k]);
             }
-            self.body_mark = (self.body_mark + 1) & 0xff;
+            self.body_mark = self.body_mark.wrapping_add(1);
         }
+    }
+
+    /// The parm step ahead of it (1.1d 0x2cece..0x2cf1a): the parm byte of
+    /// the event at its own mark, held at most 4 behind, unfiltered, or 0
+    /// once the mark is caught up.
+    fn take_body_parm(&mut self) {
+        let seq = self.ring.count();
+        if self.parm_mark.wrapping_sub(seq) >= 0 {
+            self.body_parm = 0;
+            return;
+        }
+        if seq.wrapping_sub(self.parm_mark) > 4 {
+            self.parm_mark = seq.wrapping_sub(4);
+        }
+        self.body_parm = self.ring.parms[(self.parm_mark & 3) as usize] & 0xff;
+        self.parm_mark = self.parm_mark.wrapping_add(1);
     }
 
     /// `G_PlayerVehiclePositionAndBlend`'s seat tag angles: into the
@@ -2768,6 +2794,7 @@ impl ClientSim {
             set("surfType", seat.pos | seat.kind << 3 | seat.motion << 6);
         }
         self.body_ring.write(&mut set);
+        set("eventParm", self.body_parm);
         set("groundEntityNum", self.ps.ground_entity_num() as i32);
         // The lean the other client draws, the same -1..1 the playerstate
         // carries. Without it a leaning player stands straight to everyone
@@ -4793,6 +4820,55 @@ mod tests {
         assert_eq!(slots[(after & 3) as usize], (EV_FOOTSTEP_WALK_BASE, 0));
     }
 
+    /// The body's `eventParm` takes one event's parm per copy, from a mark
+    /// of its own held at most 4 behind, the playerstate-only events
+    /// included, and 0 once caught up (cod11-events-and-fx.md 2.1.1).
+    /// Retail's sd-far capture has `EV_PAIN`'s percent there on the frame
+    /// the end frame adds it.
+    #[test]
+    fn a_body_carries_one_event_parm_per_copy() {
+        use vcod_common::net::event_ids::*;
+        let p = &PROTOCOL_V1;
+        let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
+        sim.become_player([0.0; 3], 0.0, [0; 3]);
+        let copy = |sim: &mut ClientSim| {
+            sim.write_entity();
+            sim.to_entity(p, 3, 0).field_i32(p, "eventParm")
+        };
+        sim.ring.add(EV_FOOTSTEP_RUN_BASE, 0);
+        assert_eq!(copy(&mut sim), 0);
+        sim.ring.add(EV_PAIN, 40);
+        assert_eq!(copy(&mut sim), 40, "the end frame's pain");
+        assert_eq!(copy(&mut sim), 0, "caught up");
+        sim.ring.add(EV_BULLET_HIT_CLIENT_SMALL, 3);
+        assert_eq!(copy(&mut sim), 3, "not filtered");
+        for parm in 1..=6 {
+            sim.ring.add(EV_SOUND_ALIAS, parm);
+        }
+        let parms: Vec<i32> = (0..5).map(|_| copy(&mut sim)).collect();
+        assert_eq!(parms, [3, 4, 5, 6, 0], "4 behind at most");
+    }
+
+    /// Both copies count as retail's ints: 256 events between two copies
+    /// (a script's `playSound` loop on a player) wrap the wire's eight bits
+    /// but still copy 256 slot reads, 3 in 4 of them here.
+    #[test]
+    fn a_body_copies_past_256_events_between_copies() {
+        use vcod_common::net::event_ids::*;
+        let p = &PROTOCOL_V1;
+        let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
+        sim.become_player([0.0; 3], 0.0, [0; 3]);
+        sim.write_entity();
+        for _ in 0..255 {
+            sim.ring.add(EV_SOUND_ALIAS, 1);
+        }
+        sim.ring.add(EV_BULLET_HIT_CLIENT_SMALL, 3);
+        sim.write_entity();
+        let e = sim.to_entity(p, 3, 0);
+        assert_eq!(e.field_i32(p, "eventSequence"), 192);
+        assert_eq!(e.field_i32(p, "eventParm"), 1);
+    }
+
     /// A refused prone press reaches the wire as `pm_flags` 0x8000, which
     /// the client's "Prone Blocked" notice reads.
     #[test]
@@ -5159,6 +5235,8 @@ mod tests {
             ring,
             body_ring: EventRing { seq: 53, ..ring },
             body_mark: 54,
+            body_parm: 55,
+            parm_mark: 56,
             viewmodel_index: 11,
             shellshock: [1, 2, 3],
             assembly: assembly.clone(),
@@ -5322,6 +5400,8 @@ mod tests {
                 ring,
                 body_ring,
                 body_mark,
+                body_parm,
+                parm_mark,
                 viewmodel_index,
                 shellshock,
                 assembly,
@@ -5477,6 +5557,8 @@ mod tests {
             cleared!(
                 ring,
                 body_mark,
+                body_parm,
+                parm_mark,
                 delta_angles,
                 view_angles,
                 was_airborne,
