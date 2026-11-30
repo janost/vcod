@@ -43,10 +43,9 @@ pub(crate) const PMF_SIGHT: u32 = 0x10;
 const PMF_SPRINT: u32 = 0x8000;
 /// `weapFlags`: the off hand's weapon is out (`BG_GetViewmodelWeaponIndex`).
 const WF_OFFHAND: u32 = 2;
-/// `weaponstate`s the cgame tests: reloading, the night vision on and off.
+/// `weaponstate` reloading. The cgame's night vision states (25, 26) are
+/// left out: 1.7 MP never enters them (cod4-combat.md 10.2.3.1).
 const WEAPON_RELOADING: u32 = 7;
-const WEAPON_NV_WEAR: u32 = 25;
-const WEAPON_NV_REMOVE: u32 = 26;
 /// `weapAnim`'s restart toggle.
 const ANIM_TOGGLEBIT: u32 = 0x200;
 /// The view tree's main clips under its root (0); the sight's two follow
@@ -239,8 +238,6 @@ pub struct ViewNumbers {
     /// Hip then ads: max angle, lerp speed, pitch, yaw, horizontal and
     /// vertical scale.
     pub sway: [[f32; 6]; 2],
-    /// `nightVisionWearTime`.
-    pub nv_wear_time: i32,
     /// `reloadTime` (+904) and `reloadShowRocketTime` (+908).
     pub reload_time: i32,
     pub reload_show_rocket_time: i32,
@@ -279,7 +276,6 @@ impl ViewNumbers {
             idle_speed: w.idle_speeds(),
             idle_factor: w.idle_factors(),
             sway: w.sways(),
-            nv_wear_time: w.night_vision_wear_time(),
             reload_time,
             reload_show_rocket_time,
             ads_dof: w.ads_dof(),
@@ -811,15 +807,10 @@ fn stance_slot(ps: &ViewPs) -> usize {
 }
 
 impl ViewPs {
-    fn night_vision_moving(&self) -> bool {
-        matches!(self.weaponstate, WEAPON_NV_WEAR | WEAPON_NV_REMOVE)
-    }
-
     /// How far past `min_speed` toward full speed the body runs, 0..1;
-    /// `None` below it, reloading, or putting the night vision on or off.
+    /// `None` below it or reloading.
     fn run_share(&self, min_speed: f32) -> Option<f32> {
-        let busy = self.weaponstate == WEAPON_RELOADING || self.night_vision_moving();
-        (!busy && self.xyspeed > min_speed)
+        (self.weaponstate != WEAPON_RELOADING && self.xyspeed > min_speed)
             .then(|| ((self.xyspeed - min_speed) / (self.speed - min_speed)).clamp(0.0, 1.0))
     }
 }
@@ -915,7 +906,7 @@ impl GunState {
             11 => Some(2),
             _ => None,
         };
-        if let Some(low) = low.filter(|_| !ps.night_vision_moving()) {
+        if let Some(low) = low {
             offset_goal = std::array::from_fn(|k| offset_goal[k] + n.stance_ofs[low][k]);
         }
         let frac = ps.pos_frac;
@@ -1926,9 +1917,10 @@ mod tests {
 
     /// The gun's offset and angles over a scripted run: walking, turning,
     /// the sight up and down, a sprint, the crouch and prone offsets, a
-    /// lean, a landing, a hit, the gun spring, a reload and the night
-    /// vision, on a hip rifle, a sighted rifle and a scoped one. Pinned
-    /// bit for bit off the build that first drew the view weapon.
+    /// lean, a landing, a hit, the gun spring and a reload, on a hip
+    /// rifle, a sighted rifle and a scoped one. Pinned bit for bit off the
+    /// build that first drew the view weapon, repinned when the night
+    /// vision states (frames 350..370) went.
     #[test]
     fn the_gun_place_holds_over_a_scripted_run() {
         let base = ViewNumbers {
@@ -2032,9 +2024,6 @@ mod tests {
                 if (330..350).contains(&i) {
                     ps.weaponstate = WEAPON_RELOADING;
                 }
-                if (350..370).contains(&i) {
-                    ps.weaponstate = WEAPON_NV_WEAR + (i as u32 & 1);
-                }
                 let (o, a) = g.place(&ps, n, ms);
                 dump += &format!("{i} {o:?} {a:?}\n");
                 o.to_array().into_iter().chain(a).for_each(&mut eat);
@@ -2043,6 +2032,6 @@ mod tests {
         if let Some(path) = std::env::var_os("GUN_PIN_DUMP") {
             std::fs::write(path, dump).unwrap();
         }
-        assert_eq!(hash, 0xd6c1_8f53_bc89_5368, "{hash:#x}");
+        assert_eq!(hash, 0xae3b_9249_87aa_11ca, "{hash:#x}");
     }
 }
