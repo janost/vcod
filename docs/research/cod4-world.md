@@ -1777,8 +1777,9 @@ the film tweak and glow of the vision set configstring 824 names
   set's `r_glowBloomIntensity0` and `r_glowRadius0`. INFERRED
   (`CG_VisionSetApplyToRefdef`, `CG_LookingThroughNightVision`). vcod
   reads 825 and draws its set while the drawn playerstate's `weapFlags`
-  has 0x40 (`cod4_look::night_vision`); the wear and remove states and
-  `VisionFadeValue`'s fade are not read.
+  has 0x40 (`cod4_look::night_vision`). The test's addresses and the
+  wear and remove states, which 1.7 MP never enters and which hold the
+  fade at 1 outside them: cod4-hud.md 25.
 
 ### 11.3 The film tweak
 
