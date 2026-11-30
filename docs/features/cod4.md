@@ -353,8 +353,10 @@ has a handler (3.1).
   retail captures word for word), notifies `script_vehicle_collision` when
   it flies into the world, takes hits on its turned gun, and smokes and
   crashes when shot down (3.2).
-- `bulletTrace` scores bodies' posed hit boxes, script models' collision
-  and the helicopter;
+- `bulletTrace` scores bodies' posed hit boxes, script models' and
+  grenades' collision (a C4; a claymore has none) and the helicopter,
+  passing what the pass entity and its owner own as retail does
+  (cod4-collision.md 3.4.1.3);
   `getTagOrigin` reads a player's posed bone (3.3). Bones compose as 1.7's
   skeleton composes them (3.2, "The skeleton").
 - The use key and touch pass reach game object triggers, `trigger_use`

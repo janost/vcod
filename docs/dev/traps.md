@@ -1130,7 +1130,10 @@ otherwise.
 - A trace's owner tests read the engine's `r.ownerNum` (missiles,
   turrets, a player in a vehicle), never a script's `ent.owner`: 1.7 has
   no such field, and a script model is passed as the pass entity alone.
-  A static model's contact takes its surface's contents, not the world
+  `bulletTrace` (`SV_Trace`) also passes what shares the pass entity's
+  owner, a thrower's other grenade; `bulletTracePassed` and
+  `sightTracePassed` (`SV_TracePassed`) do not (`cod4-collision.md`
+  3.4.1.3). A static model's contact takes its surface's contents, not the world
   trace's; the bullet take compares them (`cod4-collision.md` 3.4.1,
   3.4.1.2).
 

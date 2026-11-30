@@ -951,7 +951,9 @@ pub fn bullet_fire_to(
 /// whatever its own owner owns. A seated UO rider's owner is his vehicle
 /// and a driven vehicle's its driver, so a vehicle's round passes its
 /// riders, and a rider's passes the others in his seat's vehicle but not
-/// the vehicle itself (docs/research/coduo-vehicles.md 13).
+/// the vehicle itself (docs/research/coduo-vehicles.md 13). CoD4 1.7's
+/// `SV_Trace` runs the same three tests, its `SV_TracePassed` the first two
+/// (`owner` `None`; cod4-collision.md 3.4.1.3).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pass {
     pub ent: u32,
