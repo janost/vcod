@@ -105,8 +105,9 @@ live.
   capture holds it. `pmove::tests::weapon_pins::hands` pins vcod's hold,
   gasp and recovery, plus the sight's raise and blocks, hip spread,
   offhand throws and melee swings no capture covers.
-- Offhand (15..20) and melee (12..14, with its charge): section 10. Not
-  run: detonation, night vision.
+- Offhand (15..20) and melee (12..14, with its charge): section 10; the
+  night vision press, which enters no state: 10.2.3.1. Not run:
+  detonation.
 - A mantle on a row whose over clip is not the low one puts the weapon
   away as the ladder does (`Mantle_IsWeaponInactive` at both of
   `PM_Weapon`'s calls); the first change after it is quick
@@ -1806,10 +1807,73 @@ starts on `connected` only under `mayProcessChallenges`
 takes run `sv_pure 0`). Neither thread spawns an entity; a completed
 `ch_marathon` goes on to `challengeNotify` and `giveRankXP`, not followed
 here. Nothing waits on the night vision pair. VERIFIED (the rawfiles).
-vcod raises both pairs (`edge_notifies`); its pmove
-runs neither night vision state (25, 26), so `weapFlags` 0x40 never sets
-and the night vision pair never fires. No take sprints or wears the
-goggles (cod4-pmove.md 11).
+vcod raises both pairs (`edge_notifies`). The night vision take is
+10.2.3.1; no take sprints yet (cod4-pmove.md 11).
+
+#### 10.2.3.1 The night vision press
+
+1.7 MP puts the goggles on and takes them off in one cmd. VERIFIED (the
+instructions):
+
+- `PM_Weapon` (`cod4_lnxded` 0x8062df0), after its clocks and past the
+  burst's skip (0x8063082..0x80630c4: a burst weapon whose
+  `weaponShotCount` is inside its burst takes no request), tests the
+  cmd's buttons against the last cmd's for 0x40000 (`pm` +0xa and +0x2a,
+  0x80630cb..0x80630d9). On the press it flips `weapFlags` 0x40
+  (ps +0x10) and adds an event through `PM_AddEvent` (0x80563fe, parm 0):
+  set, `EV_NIGHTVISION_WEAR` (0x40, 0x8064492..0x80644a3); cleared,
+  `EV_NIGHTVISION_REMOVE` (0x41, 0x8063987..0x80639a7). It then goes on
+  to the sprint (0x80630df); the gun's state, clocks and anim stay.
+- The gunner arm (`eFlags` 0x300, 0x805bfd5), where `PM_Weapon` returns at
+  once (0x8062e1c), makes the same test after the walking flag and ahead
+  of the drop timers (0x805c23a..0x805c26a, 0x805d265..0x805d27e), through
+  `BG_AddPredictableEventToPlayerstate` (0x8052562).
+- `iw3mp.exe` holds it as one function (0x41a270, the flip and the two
+  events at 0x41a289..0x41a318) with two callers (0x41483b, 0x41a4f2).
+- Nothing in `cod4_lnxded` stores `weaponstate` 25 or 26: every store to
+  ps +0xec, immediate or from a register, writes another value. The timer
+  switch's slots 25 and 26 (rodata 0x820e524, both 0x8063a68) only go to
+  ready once `weaponTime` is 0. So the server reads neither
+  `nightVisionWearTime` nor `nightVisionRemoveTime`; that the cgame reads
+  them for its view (cod4-world.md 11.2) is INFERRED.
+- The server tests no action slot type: a cmd carrying the bit flips the
+  flag. The cgame's `nightvision` slot puts the bit in one cmd
+  (cod4-client-view.md 9). Every class carries it: `_class.gsc` calls
+  `SetActionSlot( 1, "nightvision" )` for the custom and the default
+  classes alike (`common_mp.ff`'s rawfile). VERIFIED (the rawfile).
+- `G_ClientDoPerFrameNotifies` runs inside `G_RunFrame` (0x80b61fc) after
+  the trigger rounds' `Scr_RunCurrentThreads` (0x816534c, 0x80b6452) and
+  ahead of the entity loop; the frame's last pass (0x8165398, called at
+  0x80b6749) runs the threads due now, the notifies' waiters among them,
+  then steps the VM's frame clock (0x8be4114, plus one, masked to 24
+  bits). So a waiter runs in the frame whose snapshot first carries the
+  flag.
+
+The take (`play-1.7-nvg-wearer.txt`, recipe in its header and on
+`capture_ab`'s `NVG`): one `cod4_probe` (`--script nvg`) under
+`fs_game mods/vcodnv`, the `night_vision` gsc printing each notify with
+`getTime()`. It spawns at 10800, frozen (`pm_flags` 0x800) to 19800. Its
+press at 12834 is lost: the freeze's button filter drops the bit. The
+press at 21834 reads `weapFlags` 0x40 and `EV_NIGHTVISION_WEAR` on the
+21900 snapshot, with `PROBE 21900 night_vision_on` in the same message;
+23334 takes them off at 23400 (`EV_NIGHTVISION_REMOVE`). The M16's burst
+from 25318 swallows the press at 25368 (shot count 1): the next cmd's old
+buttons hold the bit. The press at 26118, in the burst's cooldown (state
+0, `weaponTime` running), puts them on at 26200; the one at 27350, mid
+reload (state 7 from 26900), takes them off at 27400 with the reload's
+clocks running on; 29318 puts them on at 29400. VERIFIED live.
+`cod4_night_vision_ab` replays it: every playerstate word and the five
+prints match, `NVG_GAPS` empty. Before vcod ran the frame's last pass
+each print came a frame late; before the port no flag set. VERIFIED (the
+gate). vcod: `pmove::weapon::night_vision`, called first among
+`PM_Weapon`'s requests and from the gunner arm, and
+`ScriptRuntime::run_woken_threads` after the entity pass
+(`Cod4Level::run_frame`).
+
+vcod's client draws configstring 825's set while the drawn playerstate's
+`weapFlags` holds 0x40 (cod4-world.md 11.2) and lights the slot's icon
+(cod4-hud.md 15.2). It plays no sound for the two events and draws no
+overlay or goggles. INFERRED (vcod's design).
 
 ### 10.3 The burst
 
@@ -2458,6 +2522,9 @@ VERIFIED (the gates).
   empty `GAPS`. VERIFIED (the gates). What closed the killcam's pitch,
   the target's second spawn and the floor run's dropped rifle:
   cod4-server-gaps.md, Closed.
+- Night vision (`play-1.7-nvg-wearer.txt`, one probe, 10.2.3.1):
+  `cod4_night_vision_ab` matches every playerstate word and the notifies'
+  prints, `NVG_GAPS` empty. VERIFIED (the gate).
 
 What the captures fixed on ours:
 

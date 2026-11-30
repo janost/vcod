@@ -667,6 +667,35 @@ fn cod4_killcam_entity_ab() {
     pair_ab("cod4_killcam_entity_ab", &KCENT, KCENT_GAPS);
 }
 
+const NVG: Pair = Pair {
+    // `+set fs_game mods/vcodnv`, the `night_vision` gsc in the mod's iwd
+    // printing each `night_vision_on` and `_off`. One probe, `wearer`
+    // (axis, `--class assault_mp,0 --script nvg --secs 26`), on its spawn:
+    // a press inside the prematch freeze, on, off, a press inside the M16's
+    // burst, on in its cooldown, off mid-reload, on (cod4-combat.md
+    // 10.2.3.1).
+    name: "nvg",
+    // One challenge leaves some 30 seeds in the run's 6 s; no draw reaches
+    // the take, so any reads the same.
+    seed: 0,
+    gsc: Some("night_vision"),
+    until: None,
+    probes: &["wearer"],
+    ties: &[],
+    // The weapon defs off the mod's weapon files, as `TAG_READ`'s.
+    cvars: &[("fs_game", "mods/vcodnv")],
+};
+
+const NVG_GAPS: &[(&str, &str)] = &[];
+
+/// The night vision press flips `weapFlags` 0x40 with its event and leaves
+/// the gun; the frozen and mid-burst presses are lost; the gsc's notifies
+/// print on the presses' frames (cod4-combat.md 10.2.3.1).
+#[test]
+fn cod4_night_vision_ab() {
+    pair_ab("cod4_night_vision_ab", &NVG, NVG_GAPS);
+}
+
 const TOUCH: Pair = Pair {
     // `+set scr_game_spectatetype 2 +set fs_game mods/vcodtouch`, the
     // `touch_pass` gsc in the mod's iwd. Target `--script idle`; `walker`
