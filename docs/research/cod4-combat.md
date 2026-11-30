@@ -1830,7 +1830,10 @@ at the same point. VERIFIED live. Both points are the grenade's
 truncated (`G_TempEntity`'s `SnapVector`, as every temp entity's): the
 resting grenade at x -523.58 goes out as -524 (the field's rounding), its
 burst as -523. VERIFIED (the capture). Ours raises both with those words
-at retail's point. VERIFIED (the gate).
+at retail's point. VERIFIED (the gate). The truncation is `cvttss2si` and
+`fildl` per component (0x80cbdea..0x80cbe05), so a burst at x in (-1, 0)
+goes out +0, as 10.2.2's launches; `f32::trunc` would keep -0, a word the
+entity's baseline lacks. VERIFIED (the instructions).
 
 A claymore or C4 kill needs the `owner` the script gives the grenade on
 `grenade_fire` (`_weapons.gsc` `watchClaymores`, `watchC4`):
