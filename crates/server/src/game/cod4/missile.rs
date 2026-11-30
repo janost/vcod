@@ -1429,7 +1429,7 @@ impl Cod4Level {
     }
 
     /// A fuse's burst: an `ET_GENERAL` event entity on the grenade's
-    /// point truncated (`G_TempEntity`'s `SnapVector`, 10.3), carrying the
+    /// point made whole (`G_TempEntity`'s `SnapVector`, 10.3), carrying the
     /// weapon, the event its `projExplosion` raises at a fuse and what a
     /// 16-unit trace down meets: the surface's normal (straight up with
     /// `projExplosionNormalUp`) and type. A smoke cloud stays 61 s.
@@ -1448,7 +1448,7 @@ impl Cod4Level {
         self.rt.host.cod4_mut().bursts.push(Burst4 {
             id,
             weapon,
-            origin: at.trunc(),
+            origin: whole(at),
             event,
             parm: normal_byte(normal),
             surf_type: surface_type(floor.surface_flags),
@@ -1851,8 +1851,9 @@ const HELLFIRE_UP_ACCEL: f64 = 1000.0;
 const TWO_OVER_PI: f32 = f32::from_bits(0x3f22_f98c);
 
 /// Each component truncated through `cvttss2si` and `fildl` (the grenade's
-/// 0x8092fb5..0x8092fdd, the rocket's 0x8096f69..0x8096f91): a negative
-/// fraction goes to +0, where `f32::trunc` keeps -0.
+/// 0x8092fb5..0x8092fdd, the rocket's 0x8096f69..0x8096f91, `G_TempEntity`'s
+/// 0x80cbdea..0x80cbe05): a negative fraction goes to +0, where
+/// `f32::trunc` keeps -0.
 fn whole(v: Vec3) -> Vec3 {
     v.to_array().map(|c| c as i32 as f32).into()
 }
