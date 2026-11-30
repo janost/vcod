@@ -1950,6 +1950,28 @@ mod tests {
         assert_eq!(bot.take_seat_change(), None);
     }
 
+    /// A gunner 6.5 s in a hull that made no ground gets out when the
+    /// driver's seat empties rather than take a wheel its headway window
+    /// would get it out of past the change's hold (bot-navigation.md
+    /// 3.13.20).
+    #[test]
+    fn a_gunner_with_its_rides_headway_spent_leaves_the_empty_wheel() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        v.seat.as_mut().unwrap().seat = 2;
+        let out = (0..300).find(|&i| {
+            let seat = v.seat.as_mut().unwrap();
+            seat.level_ms = i * 50;
+            if i == 130 {
+                (seat.driven, seat.speed) = (false, 0.0);
+            }
+            let cmd = bot.think(&v);
+            assert_eq!(bot.take_seat_change(), None, "asked on tick {i}");
+            cmd.buttons & msg::BUTTON_USE != 0
+        });
+        assert!(out.is_some_and(|i| i > 130), "{out:?}");
+    }
+
     /// A stall window is judged by the keys it opened under: a tank that
     /// turns in place and then drives off is no stall when the window
     /// closes on its first units of ground (bot-objectives.md 10.13).

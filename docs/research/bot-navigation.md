@@ -4475,9 +4475,12 @@ The fixes:
   is passed over (`Bot::hull_at_recall`), as a walk to one given up is,
   and the next goal drives
   (`bots::tests::a_driver_at_the_end_of_its_route_by_a_lost_enemys_spot_gives_it_up`).
-- A rider takes the empty wheel only with under half its headway
-  window spent (`PROGRESS_TICKS / 2`); past that it gets out as a rider
-  making no headway does.
+- A rider takes the empty wheel only with more than a seat change's
+  wait (`CYCLE_TICKS`, 2 s) of its headway window left; with less it
+  gets out as a rider making no headway does
+  (`bots::tests::a_gunner_with_its_rides_headway_spent_leaves_the_empty_wheel`).
+  Measured below with half the window as the bound; 3.13.21's "final"
+  row has this one.
 
 The setting of `uo_tdm_game` over `bot_match` seeds 0 to 255, two runs
 of 128 a row, each build with its `REDRAW=1` control. "Spot" is the
@@ -4497,7 +4500,7 @@ first two fixes, "wheel" the third on top. One standard error of kills
   4; seeds 8 and 9 read 0 on "wheel". Kills move +26, -35, +14 and -19,
   under one standard error. "Wheel"'s two are seeds 136 (43) and 172
   (4), both on master's list; seed 136's bot stands by mp_cassino's
-  roof dent at (4938, -1410, 303) (the jump-edge items). Not traced.
+  roof dent at (4938, -1410, 303). Not traced.
 - Kept, all three. The gate takes seeds 17 and 19 back in place of 21
   and 23.
 
@@ -4542,6 +4545,18 @@ runs):
   against the change: `stalled` 0 and 0, kills 4179 and 4221, smokes
   392 and 359, guns mounted 41 and 47. VERIFIED (the runs).
 - No caller reads as depending on the slower keys. Kept.
+- "Final" is "rekey" with 3.13.20's wheel bound moved from half the
+  headway window to a change's wait left, so the third of a seat's
+  three asks still goes in a hull that stands
+  (`bots::tests::a_gunner_moves_to_an_empty_drivers_seat`). UO as
+  above. VERIFIED (the runs):
+
+  | Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+  |---|---|---|---|---|---|---|---|---|
+  | UO final | 233 | 3 | 231 | 3088 | 13105 | 4904 | 583 | 85368 |
+  | UO final, redrawn | 6 | 3 | 3 | 3053 | 13429 | 5178 | 690 | 84390 |
+
+  Seeds 122, 136 and 239 hold the plain row's windows, as on "rekey".
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

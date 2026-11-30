@@ -3386,9 +3386,9 @@ the seat change itself, read out of the UO game module.
   only gun. It asks at most every 2 s (`CYCLE_TICKS`, past the change's
   1750 ms), three times a seat (`CYCLE_TRIES`), and while it asks the
   undriven seat's 2 s does not get it out. Not while it leaves, in a
-  wedged hull, with `vc_bot_vehicles 0`, or with half its headway
-  window (10.4) spent: the window carries into the seat
-  (bot-navigation.md 3.13.20). A tank's driver alone keeps
+  wedged hull, with `vc_bot_vehicles 0`, or with no more than
+  `CYCLE_TICKS` of its headway window (10.4) left: the window carries
+  into the seat (bot-navigation.md 3.13.20). A tank's driver alone keeps
   his seat: the gunner's MG has no shell for an enemy hull and no
   wheel (`a_gunner_moves_to_an_empty_drivers_seat`).
 - VERIFIED (measured as 10.13, the same seeds, on top of its two rules):
