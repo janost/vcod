@@ -402,9 +402,10 @@ impl Bot {
         if flat > ARRIVE {
             self.cover.showing = false;
             let d = yaw_diff(to[1].atan2(to[0]).to_degrees(), yaw).to_radians();
-            let key = (flat / SLOW).min(1.0) * 127.0;
-            cmd.forward = (d.cos() * key).round() as i8;
-            cmd.right = (-d.sin() * key).round() as i8;
+            let (f, r) = super::walk::full_keys(d);
+            let slow = (flat / SLOW).min(1.0);
+            cmd.forward = (f32::from(f) * slow).round() as i8;
+            cmd.right = (f32::from(r) * slow).round() as i8;
             if flat > ADS_WALK {
                 cmd.buttons &= !msg::BUTTON_ADS;
             }
