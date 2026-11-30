@@ -682,11 +682,12 @@ pub(super) fn patch_meets(
     capsule: Capsule,
     patch: &WorldPatch,
     arith: Arith,
+    uo: bool,
 ) -> bool {
     if start == end {
         return true;
     }
-    let collide = patch.clip(arith);
+    let collide = patch.clip(arith, uo);
     let (lo, hi) = (collide.mins, collide.maxs);
     let (s, e) = (
         (start + capsule.center).to_array(),
@@ -706,8 +707,9 @@ pub(super) fn patch_meets(
 /// reads `startsolid`. A moving trace reaches the clip only when its bounds
 /// meet the patch's box, the grid's grown by a unit (0x8054c48 at
 /// 0x80556e9). A hit replaces the trace's only when it is strictly closer,
-/// retail's `enterFrac < tw->trace.fraction`. `arith` picks the build of
-/// the patch and of its trace.
+/// retail's `enterFrac < tw->trace.fraction`. `arith` (and `uo`,
+/// [`WorldPatch::clip`]) picks the build of the patch and of its trace.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn clip_patch(
     trace: &mut Trace,
     start: Vec3,
@@ -715,9 +717,10 @@ pub(super) fn clip_patch(
     capsule: Capsule,
     patch: &WorldPatch,
     arith: Arith,
+    uo: bool,
     prim: Prim,
 ) {
-    let collide = patch.clip(arith);
+    let collide = patch.clip(arith, uo);
     let sweep = if capsule.radius == 0.0 {
         Sweep::Point
     } else {
@@ -728,7 +731,7 @@ pub(super) fn clip_patch(
     };
     let (s, e) = (start + capsule.center, end + capsule.center);
     if start == end {
-        if collide.position_test(s.to_array(), sweep) {
+        if collide.position_test(s.to_array(), sweep, arith) {
             trace.startsolid = true;
             trace.allsolid = true;
             trace.fraction = 0.0;
@@ -736,7 +739,7 @@ pub(super) fn clip_patch(
         }
         return;
     }
-    if !patch_meets(start, end, capsule, patch, arith) {
+    if !patch_meets(start, end, capsule, patch, arith, uo) {
         return;
     }
     let (s, e) = (s.to_array(), e.to_array());

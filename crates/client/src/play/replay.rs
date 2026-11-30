@@ -271,6 +271,7 @@ fn replay_own_as(
     let weapons = vcod_common::weapon_table::from_configstring(fs, cs7);
     let world = load_world(fs, map);
     world.set_arith(arith);
+    world.set_uo_client(p.is_uo());
     let mut client = Client::new(p, 0, &weapons, &[]);
     let mut ring = CmdRing::default();
     let mut newest: Option<Snapshot> = None;

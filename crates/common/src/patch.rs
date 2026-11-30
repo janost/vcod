@@ -71,6 +71,36 @@ impl Arith {
             Arith::Kept | Arith::Msvc => x,
         }
     }
+
+    /// `DotProduct` as the build sums it: x first on both gccs, and in the
+    /// order MSVC picked at the site, `msvc` the product it adds last
+    /// (cod15-movement.md 8.4).
+    fn dot(self, a: V3, b: V3, msvc: Last) -> f64 {
+        match self {
+            Arith::Msvc => dot_last(a, b, msvc),
+            Arith::Kept | Arith::Stored => dot(a, b),
+        }
+    }
+}
+
+/// The product a three-term sum adds last; the other two are summed first,
+/// which is one rounding whatever their order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Last {
+    X,
+    Y,
+    Z,
+}
+
+/// `a . b` with the products exact (`f32` times `f32` fits in 53 bits) and
+/// `last` added after the other two.
+pub(crate) fn dot_last(a: V3, b: V3, last: Last) -> f64 {
+    let p = |k: usize| f64::from(a[k]) * f64::from(b[k]);
+    match last {
+        Last::X => (p(2) + p(1)) + p(0),
+        Last::Y => (p(2) + p(0)) + p(1),
+        Last::Z => (p(0) + p(1)) + p(2),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -204,11 +234,11 @@ impl Grid {
             let needs = (0..self.height).any(|j| {
                 let (a, b, c) = (self.at(i, j), self.at(i + 1, j), self.at(i + 2, j));
                 if arith == Arith::Msvc {
-                    // The Windows build keeps all of it (CoDMP15.exe
-                    // 0x41c500, CoDUOMP.exe 0x41db40).
+                    // The Windows build keeps all of it and sums x last
+                    // (CoDMP15.exe 0x41c500, CoDUOMP.exe 0x41db40).
                     let dev = [0, 1, 2]
                         .map(|k| (f64::from(a[k]) + f64::from(c[k])) - 2.0 * f64::from(b[k]));
-                    let len = (dev[0] * dev[0] + dev[1] * dev[1] + dev[2] * dev[2]).sqrt();
+                    let len = ((dev[2] * dev[2] + dev[1] * dev[1]) + dev[0] * dev[0]).sqrt();
                     return tol < len * 0.25;
                 }
                 let dev: V3 = std::array::from_fn(|k| {
@@ -341,7 +371,7 @@ fn chop_winding(w: Winding, n: V3, dist: f32, epsilon: f32, arith: Arith) -> Opt
     let mut sides = Vec::with_capacity(w.len() + 1);
     let mut counts = [0usize; 3];
     for p in &w {
-        let d = arith.var(arith.gcc_var(dot(*p, n)) - f64::from(dist));
+        let d = arith.var(arith.gcc_var(arith.dot(*p, n, Last::Y)) - f64::from(dist));
         dists.push(d as f32);
         let side = if d > eps {
             FRONT
@@ -405,6 +435,12 @@ fn winding_bounds(w: &Winding) -> (V3, V3) {
 /// The per-patch plane pool and facet list `CM_PatchCollideFromGrid` fills.
 struct Builder {
     arith: Arith,
+    /// Under `Msvc`, United Offensive's client: its bevel test sums the
+    /// points in another order (cod15-movement.md 8.4).
+    uo: bool,
+    /// Set when some bevel test the build ran reads otherwise in the other
+    /// Windows client's order.
+    uo_split: bool,
     planes: Vec<Plane>,
     facets: Vec<Facet>,
     overflow: bool,
@@ -461,11 +497,13 @@ impl Builder {
         }
         let d = dot(p1, n) as f32;
         for (i, pl) in self.planes.iter().enumerate() {
-            if dot(n, pl.n) < 0.0 {
+            if self.arith.dot(n, pl.n, Last::X) < 0.0 {
                 continue;
             }
             let on = |p: V3| {
-                let dd = self.arith.gcc_var(dot(p, pl.n) - f64::from(pl.d));
+                let dd = self
+                    .arith
+                    .gcc_var(self.arith.dot(p, pl.n, Last::X) - f64::from(pl.d));
                 (-PLANE_TRI_EPSILON..=PLANE_TRI_EPSILON).contains(&dd)
             };
             if on(p1) && on(p2) && on(p3) {
@@ -520,7 +558,9 @@ impl Builder {
             if b.plane != -1 {
                 let pl = self.plane(b.plane);
                 for p in &points {
-                    let d = self.arith.gcc_var(dot(*p, pl.n) - f64::from(pl.d));
+                    let d = self
+                        .arith
+                        .gcc_var(self.arith.dot(*p, pl.n, Last::X) - f64::from(pl.d));
                     if d > PLANE_TRI_EPSILON {
                         front += 1;
                     } else if d < -PLANE_TRI_EPSILON {
@@ -633,12 +673,19 @@ impl Builder {
                     }
                     // 1.5b's bevel test (0x804e8ab) reads the stored
                     // distance back; 1.1d's keeps it on the stack.
-                    let d_ext = self.arith.var(dot(w[j], n));
+                    let d_ext = self.arith.var(self.arith.dot(w[j], n, Last::X));
                     let d = d_ext as f32;
                     let mut behind = false;
                     let mut front = false;
-                    for p in &w {
-                        let dd = self.arith.var(dot(*p, n) - d_ext);
+                    for (i, p) in w.iter().enumerate() {
+                        let dist = |last| self.arith.var(self.arith.dot(*p, n, last) - d_ext);
+                        let own = bevel_last(i, w.len(), self.uo);
+                        let other = bevel_last(i, w.len(), !self.uo);
+                        let dd = dist(own);
+                        if self.arith == Arith::Msvc && own != other {
+                            let side = |x: f64| (x > 0.1, x < -0.1);
+                            self.uo_split |= side(dd) != side(dist(other));
+                        }
                         if dd > 0.1 {
                             front = true;
                             break;
@@ -813,6 +860,64 @@ impl Builder {
     }
 }
 
+/// The product the Windows bevel test (`CM_AddFacetBevels`, CoDMP15.exe
+/// 0x41dcc1) adds last for point `i` of `n`: y on 1.1 and 1.5; United
+/// Offensive's (CoDUOMP.exe 0x41f300-0x41f45a) runs the points four at a
+/// time, y for the first of each four and x for the other three, and y for
+/// the points left over. gcc's sum ignores it.
+fn bevel_last(i: usize, n: usize, uo: bool) -> Last {
+    if uo && i < n / 4 * 4 && !i.is_multiple_of(4) {
+        Last::X
+    } else {
+        Last::Y
+    }
+}
+
+/// `CM_CheckFacetPlane` for the plane `n . x = d` and the sweep `s` to
+/// `e`, both already pushed out by the capsule: `None` when the sweep stays
+/// in front of the plane, else whether it raised `enter`. 1.5b's (0x805036e)
+/// stores `d1` and `d2` (0x80503b3, 0x80503ec) and each fraction before it
+/// compares one (0x805047a, 0x80504cb), 1.1d's inlined copy keeps them, and
+/// the Windows clients' (CoDMP15.exe 0x41efe0) store `d1` and `d2`, summed
+/// x last, and keep the fractions.
+#[allow(clippy::too_many_arguments)]
+fn check_facet_plane(
+    n: V3,
+    d: f32,
+    s: V3,
+    e: V3,
+    arith: Arith,
+    enter: &mut f32,
+    enter_raw: &mut f32,
+    leave: &mut f32,
+) -> Option<bool> {
+    let d1 = arith.var(arith.dot(s, n, Last::X) - f64::from(d));
+    let d2 = arith.var(arith.dot(e, n, Last::X) - f64::from(d));
+    if d1 > 0.0 && (d2 >= SURFACE_CLIP_EPSILON || d2 >= d1) {
+        return None;
+    }
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return Some(false);
+    }
+    if d1 > d2 {
+        let raw = arith.gcc_var((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2));
+        let f = raw.max(0.0);
+        if f > f64::from(*enter) {
+            *enter = f as f32;
+            *enter_raw = raw as f32;
+            return Some(true);
+        }
+    } else {
+        let f = arith
+            .gcc_var((d1 + SURFACE_CLIP_EPSILON) / (d1 - d2))
+            .min(1.0);
+        if f < f64::from(*leave) {
+            *leave = f as f32;
+        }
+    }
+    Some(false)
+}
+
 /// `CM_SnapVector`, Q3's.
 fn snap_vector(v: &mut V3) {
     for i in 0..3 {
@@ -873,6 +978,37 @@ impl PatchCollide {
         points: &[V3],
         arith: Arith,
     ) -> Option<Self> {
+        Self::generate_in(width, height, tolerance, points, arith, false).map(|(p, _)| p)
+    }
+
+    /// The Windows clients' builds ([`Arith::Msvc`]): 1.1's and 1.5's, and
+    /// United Offensive's where its bevel test's order reads otherwise
+    /// ([`bevel_last`]).
+    pub fn generate_msvc(
+        width: usize,
+        height: usize,
+        tolerance: i32,
+        points: &[V3],
+    ) -> Option<(Self, Option<Self>)> {
+        let (own, split) = Self::generate_in(width, height, tolerance, points, Arith::Msvc, false)?;
+        let uo = split
+            .then(|| Self::generate_in(width, height, tolerance, points, Arith::Msvc, true))
+            .flatten()
+            .map(|(p, _)| p)
+            .filter(|p| !p.same_clip(&own));
+        Some((own, uo))
+    }
+
+    /// The build, and whether one of its bevel tests reads otherwise in the
+    /// other Windows client's order.
+    fn generate_in(
+        width: usize,
+        height: usize,
+        tolerance: i32,
+        points: &[V3],
+        arith: Arith,
+        uo: bool,
+    ) -> Option<(Self, bool)> {
         if width < 3
             || height < 3
             || width.is_multiple_of(2)
@@ -920,6 +1056,8 @@ impl PatchCollide {
         }
         let mut b = Builder {
             arith,
+            uo,
+            uo_split: false,
             planes: Vec::new(),
             facets: Vec::new(),
             overflow: false,
@@ -929,13 +1067,15 @@ impl PatchCollide {
             return None;
         }
         let facet_boxes = b.facets.iter().map(|f| facet_box(&b.planes, f)).collect();
-        Some(PatchCollide {
+        let split = b.uo_split;
+        let p = PatchCollide {
             planes: b.planes,
             facets: b.facets,
             facet_boxes,
             mins: mins.map(|v| v - 1.0),
             maxs: maxs.map(|v| v + 1.0),
-        })
+        };
+        Some((p, split))
     }
 
     pub fn facet_count(&self) -> usize {
@@ -1010,37 +1150,17 @@ impl PatchCollide {
             let mut enter_raw = -1.0f32;
             let mut hitnum: i64 = -1;
             let mut normal = [0.0f32; 3];
-            // 1.5b's `CM_CheckFacetPlane` (0x805036e) stores `d1` and `d2`
-            // (0x80503b3, 0x80503ec) and each fraction before it compares
-            // one (0x805047a, 0x80504cb); 1.1d's inlined copy keeps them.
-            let var = |x| arith.var(x);
             let mut check = |n: V3, d: f32, hit_index: i64| -> bool {
                 let (d, s, e) = Self::capsule_plane(n, d, radius, offset, start, end);
-                let d1 = var(dot(s, n) - f64::from(d));
-                let d2 = var(dot(e, n) - f64::from(d));
-                if d1 > 0.0 && (d2 >= SURFACE_CLIP_EPSILON || d2 >= d1) {
+                let Some(hit) =
+                    check_facet_plane(n, d, s, e, arith, &mut enter, &mut enter_raw, &mut leave)
+                else {
                     return false;
-                }
-                if d1 <= 0.0 && d2 <= 0.0 {
-                    return true;
-                }
-                if d1 > d2 {
-                    let raw = arith.gcc_var((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2));
-                    let f = raw.max(0.0);
-                    if f > f64::from(enter) {
-                        enter = f as f32;
-                        enter_raw = raw as f32;
-                        normal = n;
-                        if hit_index >= 0 {
-                            hitnum = hit_index;
-                        }
-                    }
-                } else {
-                    let f = arith
-                        .gcc_var((d1 + SURFACE_CLIP_EPSILON) / (d1 - d2))
-                        .min(1.0);
-                    if f < f64::from(leave) {
-                        leave = f as f32;
+                };
+                if hit {
+                    normal = n;
+                    if hit_index >= 0 {
+                        hitnum = hit_index;
                     }
                 }
                 true
@@ -1080,13 +1200,21 @@ impl PatchCollide {
         let mut inter = Vec::with_capacity(self.planes.len());
         let var = |x| arith.var(x);
         for p in &self.planes {
-            let d1 = var(dot(start, p.n) - f64::from(p.d));
-            let d2 = arith.gcc_var(dot(end, p.n) - f64::from(p.d));
+            let d1 = var(arith.dot(start, p.n, Last::Z) - f64::from(p.d));
+            let d2 = arith.gcc_var(arith.dot(end, p.n, Last::Y) - f64::from(p.d));
             front.push(d1 > 0.0);
             let mut t = 99999.0f32;
             if d1 != d2 {
-                let f = (d1 / (d1 - d2)) as f32;
-                if f > 0.0 {
+                // The Windows build tests the quotient before it stores it
+                // (CoDMP15.exe 0x41ebb9).
+                let q = d1 / (d1 - d2);
+                let f = q as f32;
+                let ahead = if arith == Arith::Msvc {
+                    q > 0.0
+                } else {
+                    f > 0.0
+                };
+                if ahead {
                     t = f;
                 }
             }
@@ -1114,8 +1242,8 @@ impl PatchCollide {
                 continue;
             }
             let p = self.planes[s];
-            let d1 = arith.gcc_var(dot(start, p.n) - f64::from(p.d));
-            let d2 = arith.gcc_var(dot(end, p.n) - f64::from(p.d));
+            let d1 = arith.gcc_var(arith.dot(start, p.n, Last::X) - f64::from(p.d));
+            let d2 = arith.gcc_var(arith.dot(end, p.n, Last::Z) - f64::from(p.d));
             let raw = ((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2)) as f32;
             fraction = raw.max(0.0);
             best = Some(PatchHit {
@@ -1129,13 +1257,23 @@ impl PatchCollide {
 
     /// `CM_PositionTestInPatchCollide` (0x804f49c): whether a shape resting
     /// at `start` is behind some facet's surface and every one of its
-    /// borders. A point never is.
-    pub fn position_test(&self, start: V3, sweep: Sweep) -> bool {
+    /// borders. A point never is. The Windows build (CoDMP15.exe 0x41fa90)
+    /// keeps the pushed-out distance and the shifted start on the stack,
+    /// where both Linux builds store them, and sums x last.
+    pub fn position_test(&self, start: V3, sweep: Sweep, arith: Arith) -> bool {
         let (radius, offset) = match sweep {
             Sweep::Point => return false,
             Sweep::Capsule { radius, offset } => (radius, offset),
         };
         let behind = |n: V3, d: f32| {
+            if arith == Arith::Msvc {
+                let t = f64::from(n[2]) * f64::from(offset);
+                let shift = f64::from(if t > 0.0 { -offset } else { offset });
+                let s = [start[0], start[1]].map(f64::from);
+                let z = f64::from(n[2]) * (f64::from(start[2]) + shift);
+                let dist = (z + f64::from(n[1]) * s[1]) + f64::from(n[0]) * s[0];
+                return dist - (f64::from(d) + f64::from(radius)) <= 0.0;
+            }
             let (d, s, _) = Self::capsule_plane(n, d, radius, offset, start, start);
             dot(s, n) - f64::from(d) <= 0.0
         };
@@ -1155,7 +1293,7 @@ impl PatchCollide {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A flat 3x3 patch at z 0 over x, y in 0..64: CoD keeps the
@@ -1255,9 +1393,11 @@ mod tests {
             radius: 15.0,
             offset: 20.0,
         };
-        assert!(p.position_test([32.0, 32.0, 30.0], sweep));
-        assert!(!p.position_test([32.0, 32.0, 40.0], sweep));
-        assert!(!p.position_test([32.0, 32.0, 40.0], Sweep::Point));
+        for arith in [Arith::Kept, Arith::Msvc] {
+            assert!(p.position_test([32.0, 32.0, 30.0], sweep, arith));
+            assert!(!p.position_test([32.0, 32.0, 40.0], sweep, arith));
+            assert!(!p.position_test([32.0, 32.0, 40.0], Sweep::Point, arith));
+        }
     }
 
     #[test]
@@ -1372,5 +1512,178 @@ mod tests {
         // Windows stores `d1` and `d2` as well (CoDMP15.exe 0x41f002,
         // 0x41f01d), and they are what moves this one.
         assert_eq!(bits(Arith::Msvc), Some(1056969341));
+    }
+
+    /// One fixture line's words after its kind, read in order.
+    pub(crate) struct Words<'a>(std::str::SplitWhitespace<'a>);
+
+    impl Words<'_> {
+        pub(crate) fn f(&mut self) -> f32 {
+            f32::from_bits(u32::from_str_radix(self.0.next().unwrap(), 16).unwrap())
+        }
+        pub(crate) fn v(&mut self) -> V3 {
+            [self.f(), self.f(), self.f()]
+        }
+        pub(crate) fn n(&mut self) -> usize {
+            self.0.next().unwrap().parse().unwrap()
+        }
+        fn plane(&mut self) -> Plane {
+            Plane {
+                n: self.v(),
+                d: self.f(),
+            }
+        }
+        /// `<n> <n planes> facet <surface> <k> <k x (plane inward)>...`.
+        fn patch(&mut self) -> PatchCollide {
+            let planes: Vec<Plane> = (0..self.n()).map(|_| self.plane()).collect();
+            let mut facets = Vec::new();
+            while self.0.next() == Some("facet") {
+                let surface = self.n() as i32;
+                let borders = (0..self.n())
+                    .map(|_| Border {
+                        plane: self.n() as i32,
+                        inward: self.n() == 1,
+                    })
+                    .collect();
+                facets.push(Facet { surface, borders });
+            }
+            let facet_boxes = facets.iter().map(|f| facet_box(&planes, f)).collect();
+            PatchCollide {
+                planes,
+                facets,
+                facet_boxes,
+                mins: [-MAP_BOUNDS; 3],
+                maxs: [MAP_BOUNDS; 3],
+            }
+        }
+    }
+
+    /// The lines of `client-clip-vectors.txt` of one kind, each split at
+    /// its `->` (tools/re/cod1_client_clip_vectors.py: the three Windows
+    /// clients' own code run on them, cod15-movement.md 8.4).
+    pub(crate) fn client_vectors(kind: &str) -> Vec<(String, String)> {
+        let path = format!(
+            "{}/tests/fixtures/patch/client-clip-vectors.txt",
+            crate::manifest_dir!()
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        let cases: Vec<(String, String)> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix(kind)?.strip_prefix(' '))
+            .map(|l| {
+                let (case, want) = l.split_once(" -> ").unwrap();
+                (case.to_string(), want.to_string())
+            })
+            .collect();
+        assert!(cases.len() >= 100, "{kind}: {} cases", cases.len());
+        cases
+    }
+
+    pub(crate) fn words(s: &str) -> Words<'_> {
+        Words(s.split_whitespace())
+    }
+
+    fn hex(x: f32) -> String {
+        format!("{:08x}", x.to_bits())
+    }
+
+    /// `CM_FindPlane` returns the clients' index on every case, and adds
+    /// their plane: half the pools hold a plane at right angles to the
+    /// triangle's whose facing test only the Windows order passes or fails.
+    #[test]
+    fn find_plane_scans_the_pool_as_the_windows_clients() {
+        let mut bad = Vec::new();
+        for (case, want) in client_vectors("findplane") {
+            let mut w = words(&case);
+            let planes = (0..w.n()).map(|_| w.plane()).collect();
+            let (p1, p2, p3) = (w.v(), w.v(), w.v());
+            let mut b = Builder {
+                arith: Arith::Msvc,
+                uo: false,
+                uo_split: false,
+                planes,
+                facets: Vec::new(),
+                overflow: false,
+            };
+            let n = b.planes.len();
+            let i = b.find_plane(p1, p2, p3);
+            let mut got = i.to_string();
+            if i as usize == n {
+                let p = b.planes[n];
+                for x in p.n.into_iter().chain([p.d]) {
+                    got += &format!(" {}", hex(x));
+                }
+            }
+            if got != want {
+                bad.push(format!("{case}: {got}, want {want}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// The capsule position test reads as the clients' on every case, each
+    /// a capsule within a few float steps of a slanted surface.
+    #[test]
+    fn the_position_test_keeps_the_pushed_plane_as_the_windows_clients() {
+        let mut bad = Vec::new();
+        for (case, want) in client_vectors("postest") {
+            let mut w = words(&case);
+            let (radius, offset, start) = (w.f(), w.f(), w.v());
+            let patch = w.patch();
+            let got = patch.position_test(start, Sweep::Capsule { radius, offset }, Arith::Msvc);
+            if got != (want == "1") {
+                bad.push(format!("{case}: {got}, want {want}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// `CM_CheckFacetPlane` and the point trace read as the clients' on
+    /// every case; half are a point whose x and y products cancel, which
+    /// only the Windows order rounds.
+    #[test]
+    fn the_patch_traces_sum_as_the_windows_clients() {
+        let mut bad = Vec::new();
+        for (case, want) in client_vectors("facetplane") {
+            let mut w = words(&case);
+            let (n, d, s, e) = (w.v(), w.f(), w.v(), w.v());
+            let (mut enter, mut leave) = (w.f(), w.f());
+            let mut raw = enter;
+            let r = check_facet_plane(n, d, s, e, Arith::Msvc, &mut enter, &mut raw, &mut leave);
+            let got = format!(
+                "{} {} {} {}",
+                u8::from(r.is_some()),
+                u8::from(r == Some(true)),
+                hex(enter),
+                hex(leave)
+            );
+            if got != want {
+                bad.push(format!("facetplane {case}: {got}, want {want}"));
+            }
+        }
+        for (case, want) in client_vectors("pointtrace") {
+            let mut w = words(&case);
+            let (start, end, fraction) = (w.v(), w.v(), w.f());
+            let patch = w.patch();
+            let (f, n) = patch
+                .trace(start, end, Sweep::Point, fraction, Arith::Msvc)
+                .map_or((fraction, [0.0; 3]), |h| (h.fraction, h.normal));
+            let got = format!("{} {} {} {}", hex(f), hex(n[0]), hex(n[1]), hex(n[2]));
+            if got != want {
+                bad.push(format!("pointtrace {case}: {got}, want {want}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// United Offensive's bevel test adds x last for three points of each
+    /// four it runs together, y for the rest, as 1.1's and 1.5's for all.
+    #[test]
+    fn uo_bevel_test_sums_three_of_each_four_points_x_last() {
+        let uo: Vec<Last> = (0..10).map(|i| bevel_last(i, 10, true)).collect();
+        use Last::{X, Y};
+        assert_eq!(uo, [Y, X, X, X, Y, X, X, X, Y, Y]);
+        assert!((0..10).all(|i| bevel_last(i, 10, false) == Y));
+        assert!((0..3).all(|i| bevel_last(i, 3, true) == Y));
     }
 }

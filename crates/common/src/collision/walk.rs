@@ -182,7 +182,14 @@ impl CollisionWorld {
                 {
                     let patch = &self.patches[p as usize];
                     if patch.content_flags & sw.mask != 0
-                        && patch_meets(sw.start, sw.end, sw.capsule, patch, self.arith())
+                        && patch_meets(
+                            sw.start,
+                            sw.end,
+                            sw.capsule,
+                            patch,
+                            self.arith(),
+                            self.uo_client(),
+                        )
                     {
                         return true;
                     }
@@ -287,7 +294,14 @@ impl CollisionWorld {
                 {
                     let patch = &self.patches[p as usize];
                     if patch.content_flags & sw.mask != 0
-                        && patch_meets(sw.start, sw.end, sw.capsule, patch, self.arith())
+                        && patch_meets(
+                            sw.start,
+                            sw.end,
+                            sw.capsule,
+                            patch,
+                            self.arith(),
+                            self.uo_client(),
+                        )
                     {
                         walk.patch_met.set(true);
                         return;
@@ -373,7 +387,8 @@ impl CollisionWorld {
                 if patch.content_flags & mask == 0 || !self.model_clips(patch.model, sw) {
                     return;
                 }
-                clip_patch(trace, start, end, capsule, patch, self.arith(), prim);
+                let uo = self.uo_client();
+                clip_patch(trace, start, end, capsule, patch, self.arith(), uo, prim);
             }
             // The static pass clips these (`clip_statics`); the walk never
             // enters their subtree.
@@ -478,10 +493,10 @@ impl CollisionWorld {
                 return;
             }
             let (s, e) = (s.to_array(), e.to_array());
-            let hit = if self.arith() == Arith::Stored {
-                self.terrain.point_clip_stored(&tp, s, e, trace.fraction)
-            } else {
-                self.terrain.point_clip(&tp, s, e, trace.fraction)
+            let hit = match self.arith() {
+                Arith::Kept => self.terrain.point_clip(&tp, s, e, trace.fraction),
+                Arith::Stored => self.terrain.point_clip_stored(&tp, s, e, trace.fraction),
+                Arith::Msvc => self.terrain.point_clip_msvc(&tp, s, e, trace.fraction),
             };
             if let Some((f, normal, t)) = hit {
                 trace.fraction = f;
