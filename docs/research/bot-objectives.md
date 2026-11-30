@@ -2867,7 +2867,8 @@ That gate over odd seeds, vehicles on and off (2026-10-21). VERIFIED
 - `uo_tdm_games_that_stalled_or_never_sprinted` replays seeds 43, 17, 13, 19,
   25 and 33 with vehicles and 1 and 31 without. Seed 1 left it on
   2026-11-28 (bot-navigation.md 3.13) and came back on 2026-11-29
-  (bot-navigation.md 3.13.9).
+  (bot-navigation.md 3.13.9). Seeds 17 and 19 left it and came back on
+  2026-11-30 (bot-navigation.md 3.13.19, 3.13.20).
 - Superseded: with `bot-combat.md` 8's sight cone and target choice alone,
   seeds 1 and 19 pinned bot 0 on the roofs below from its spawn (4938, -1317, 256)
   for 12 s; with the grenade rules (`bot-combat.md` 6.5) and the noise
@@ -3385,7 +3386,9 @@ the seat change itself, read out of the UO game module.
   only gun. It asks at most every 2 s (`CYCLE_TICKS`, past the change's
   1750 ms), three times a seat (`CYCLE_TRIES`), and while it asks the
   undriven seat's 2 s does not get it out. Not while it leaves, in a
-  wedged hull or with `vc_bot_vehicles 0`. A tank's driver alone keeps
+  wedged hull, with `vc_bot_vehicles 0`, or with no more than
+  `CYCLE_TICKS` of its headway window (10.4) left: the window carries
+  into the seat (bot-navigation.md 3.13.20). A tank's driver alone keeps
   his seat: the gunner's MG has no shell for an enemy hull and no
   wheel (`a_gunner_moves_to_an_empty_drivers_seat`).
 - VERIFIED (measured as 10.13, the same seeds, on top of its two rules):
@@ -5686,6 +5689,11 @@ release, UO, `bot_match` `tdm` `mp_foy`, `mp_kursk`, `mp_cassino` 12
 bots 6000 ticks seeds 1 2, 2026-11-21): failed goal plans 80 → 2,
 found ones 516 → 516, every `DIGEST` line unchanged
 (`server::bot_vehicles::tests::a_failed_plan_stands_while_its_inputs_do`).
+
+Such a failed plan ends short when the node the hull stands by is more
+than `PASS` off the goal, and its driver gets out at once; one nearer
+leaves the driver as near as the hull goes, and a remembered or heard
+spot it drove to is passed over (bot-navigation.md 3.13.20).
 
 ### 14.11 The `ctf` carrier home, 2026-11-14
 
