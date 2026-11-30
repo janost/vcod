@@ -89,9 +89,7 @@ impl Bot {
             let away = (view.origin[1] - f[1])
                 .atan2(view.origin[0] - f[0])
                 .to_degrees();
-            let d = yaw_diff(away, yaw).to_radians();
-            cmd.forward = (d.cos() * 127.0).round() as i8;
-            cmd.right = (-d.sin() * 127.0).round() as i8;
+            (cmd.forward, cmd.right) = full_keys(yaw_diff(away, yaw).to_radians());
             cmd.up = 0;
             cmd.wbuttons &= !(msg::WBUTTON_CROUCH
                 | msg::WBUTTON_PRONE
@@ -332,9 +330,7 @@ impl Bot {
             let (tp, ty) = aim_angles(view, r.at);
             let look = self.turn_toward(view, [tp, ty]);
             // The path heading relative to the view, counter-clockwise.
-            let d = yaw_diff(yaw, look[1]).to_radians();
-            forward = (d.cos() * 127.0).round() as i8;
-            cmd.right = (-d.sin() * 127.0).round() as i8;
+            (forward, cmd.right) = full_keys(yaw_diff(yaw, look[1]).to_radians());
             [pitch, yaw] = look;
             recall_look = true;
         }
@@ -353,9 +349,7 @@ impl Bot {
         {
             let (_, ty) = aim_angles(view, at);
             let look = self.turn_toward(view, [0.0, ty]);
-            let d = yaw_diff(yaw, look[1]).to_radians();
-            forward = (d.cos() * 127.0).round() as i8;
-            cmd.right = (-d.sin() * 127.0).round() as i8;
+            (forward, cmd.right) = full_keys(yaw_diff(yaw, look[1]).to_radians());
             [pitch, yaw] = look;
             recall_look = true;
         }
@@ -613,6 +607,23 @@ impl Bot {
                     cmd.buttons &= !msg::BUTTON_ADS;
                 }
                 [pitch, yaw] = aim;
+            } else if let Some(p) = view.sidestep.filter(|_| {
+                view.friend_in_line
+                    && !view.lmg
+                    && !clearing
+                    && !flees
+                    && view
+                        .enemy
+                        .is_some_and(|e| self.target.as_ref().is_some_and(|t| t.slot == e.slot))
+            }) {
+                // Reacting to a target behind a teammate: the step aside
+                // starts on the walk's view, the aim waits on the delay.
+                let toward = (p[1] - view.origin[1])
+                    .atan2(p[0] - view.origin[0])
+                    .to_degrees();
+                (cmd.forward, cmd.right) = full_keys(yaw_diff(toward, yaw).to_radians());
+                cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
+                cmd.up = 0;
             } else if view.lmg && view.deployed && self.lmg_linger > 0 && !clearing {
                 // The bipod stays down a while for the target to show again.
                 cmd.buttons |= msg::BUTTON_ADS;

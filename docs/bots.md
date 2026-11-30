@@ -207,9 +207,9 @@ Each tick a bot does the first of these that applies:
    script respawns it.
 2. Spectating or at intermission: it presses nothing.
 3. In a UO vehicle seat: the vehicle code drives or guns.
-4. Stuck for 10 s where the graph knows no way out, or with nothing to
-   fire for 10 s: it kills itself to respawn, except where a death sits
-   out the round (`sd`, `re`).
+4. Stuck for 10 s where the graph knows no way out (on CoD1 also in a pit
+   no walk or jump leaves), or with nothing to fire for 10 s: it kills
+   itself to respawn, except where a death sits out the round (`sd`, `re`).
 5. In a grenade throw: it switches to the grenade, pulls back, cooks
    where the game has a cook, throws and switches back.
 6. Otherwise it fights an enemy, plays the objective, or roams toward
@@ -222,7 +222,9 @@ Each tick a bot does the first of these that applies:
   it hears draws it from any direction (bot-combat.md section 8).
 - A new target costs a reaction delay. It fires before its aim settles,
   and on CoD1 and CoD2 it aims by where the gun points, pulling sway and
-  recoil back late and in part, as a hand does (section 18).
+  recoil back late and in part, as a hand does (section 18). With a
+  teammate in the line of fire it steps aside, from the first tick it
+  sees the target (bot-navigation.md 3.13.18).
 - Around the shooting it strafes, takes cover behind low walls, retreats when
   hurt, and peeks for or hunts an enemy it lost (sections 4, 5 and 10).
 - It throws frags at an enemy behind cover or one just lost, and runs

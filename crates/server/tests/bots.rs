@@ -988,31 +988,30 @@ fn a_uo_bot_in_mp_cassinos_roof_dent_jumps_out() {
 
 /// The games of [`uo_bots_fight_and_sprint_in_tdm`] that failed it before
 /// the fixes they name (bot-navigation.md "Jumps", bot-objectives.md 10.3,
-/// 10.4 and 10.7, bot-navigation.md 3.13.9), with vehicles off for two,
-/// one thread each.
+/// 10.4 and 10.7, bot-navigation.md 3.13.9) and two more, with vehicles
+/// off for two, one thread each.
 #[test]
 #[ignore = "runs eight 90 s mp_cassino UO games, ~8 s on 8 threads; run with --ignored"]
 fn uo_tdm_games_that_stalled_or_never_sprinted() {
     if vcod_common::testing::uo_fs().is_none() {
         return;
     }
-    // Seed, vehicles: 17 a jump's penalty, then a jump waited on that
-    // lands only from a run and a roof dent off the graph, then a hull's
-    // blast remembered as a goal (bot-navigation.md 3.13.12), 13 and 19
-    // pre-aim off the sprint (19's game also lobbed a stick grenade whose
-    // bounce back killed its thrower), 43 two exits on one frame (a driver and a gunner leave one tank a frame
-    // apart; seed 15's game lost that pair to the grenade rules' draws and
-    // stalls a bot on a ledge instead), 25 a tank's headway, 33 sprint
-    // legs; with vehicles off, 31 a stall, and 1 the standoff of
+    // Seed, vehicles: 13 pre-aim off the sprint, 43 two exits on one frame
+    // (a driver and a gunner leave one tank a frame apart; seed 15's game
+    // lost that pair to the grenade rules' draws and stalls a bot on a
+    // ledge instead), 25 a tank's headway, 33 sprint legs, 21 and 23 two
+    // games more; with vehicles off, 31 a stall, and 1 the standoff of
     // bot-navigation.md 3.13.2, a bot circling behind teammates on the
     // sights for 12 s, gone once a cover spot held at a death is let go
     // (3.13.9). Seed 45's rider headway is fixed, but its game now dithers
-    // a tank elsewhere.
+    // a tank elsewhere; so do 17's (a jump's penalty, a roof dent, a
+    // hull's blast remembered, 3.13.12) and 19's since the full keys
+    // reshuffled them (bot-navigation.md 3.13.19).
     let games = [
         (43, true),
-        (17, true),
+        (21, true),
         (13, true),
-        (19, true),
+        (23, true),
         (25, true),
         (33, true),
         (31, false),

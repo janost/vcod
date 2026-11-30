@@ -224,6 +224,20 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   closes on the top. Held off for good, a bot on mp_chateau's stair at UO
   missed the step that walk took and pressed the riser 29 under the top
   at rest, no jump, until the plan gave up (bot-navigation.md 3.13.15).
+- A bot's move keys built off a heading go through `walk::full_keys`, the
+  larger key at 127. `PM_CmdScale` scales a move by its largest key over its
+  length: on a circle of 127 a diagonal runs at 0.71 of the pace
+  (bot-navigation.md 3.13.14, 3.13.16).
+- A body no walk or bot's jump takes to a node near it reads stranded
+  (`Follower::boxed_in`) and asks for a `kill` after 10 s. The mark holds
+  through the resets of a moving goal: cleared by them, it never lasted the
+  10 s in mp_cassino's pit at (876, -784, 64), and the bot pressed its wall
+  75 s (bot-navigation.md 3.13.17).
+- No pickup side, the middle's either, counts from a floor under a sheet of
+  ground (`pickup_reach`, `nav::under_ground`): an eye there sees the middle
+  from under the terrain. Counted, mp_pavlov's documents in a crack read
+  three sides past the slope's face, and an attacker pressed it 42 s
+  (bot-objectives.md 4.2.9).
 - A plan round avoided edges takes no risky edge (`nav::Search`). A risky
   drop is taken only by a plan that avoids nothing.
 - A* never opens an expanded node again (`Search::closed`). Route noise

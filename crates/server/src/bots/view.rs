@@ -174,7 +174,8 @@ pub struct BotView {
     /// graph stands over the script's brushes, it reaches no node of the
     /// largest component and no spawn cut off the same way leads to it
     /// (`nav::NavGraph::pit`): no way out the graph knows. Or the follower
-    /// found it hemmed in by parked vehicles (`nav::Follower::penned`).
+    /// found it hemmed in by parked vehicles (`nav::Follower::penned`), or
+    /// CoD1's found no walk or jump out to a node (`nav::Follower::boxed_in`).
     pub stranded: bool,
     /// `ps.on_ladder`: the climb looks up, as the graph's walks did.
     pub on_ladder: bool,

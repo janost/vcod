@@ -14,6 +14,9 @@ pub(super) const REACH: f32 = 24.0;
 /// (383, -916, 76) reaches 7 with a tank over its stair, of the 7 676 it
 /// reaches without.
 const PEN_NODES: usize = 64;
+/// How far a body may move off where [`Follower::boxed_in`] found it with
+/// no way out and still be in the same pit.
+const BOXED_REACH: f32 = 32.0;
 
 /// How many grid steps across [`NavGraph::clear_near`] looks: past a
 /// parked tank's reach (`server::bot_vehicles::PARK_REACH`).
@@ -315,6 +318,9 @@ pub struct Follower {
     /// The last plan found the start hemmed in by [`Self::blocked`]
     /// ([`PEN_NODES`]).
     penned: bool,
+    /// Where the last plan started from a body no walk or jump took to a
+    /// node ([`NavGraph::walkable_start`]): a pit off the graph.
+    boxed: Option<Vec3>,
     round: bool,
     /// The threat an [`Goal::Away`](crate::bots::Goal::Away) destination
     /// was picked against.
@@ -1113,6 +1119,7 @@ impl Follower {
         if self.search.is_none() {
             self.proved_start = true;
             self.jump_start = false;
+            let mut boxed = None;
             let start = match world {
                 _ if self.on_rungs => g.nearest_ladder_end(here),
                 // Nor from a node a parked vehicle stands over, nor one the
@@ -1127,8 +1134,9 @@ impl Follower {
                         }) =>
                 {
                     g.walkable_start(w, here, &|n| self.starts_clear(g, here, n))
-                        .map(|(n, jump)| {
-                            self.jump_start = jump;
+                        .map(|(n, out)| {
+                            self.jump_start = out == Some(true);
+                            boxed = (out.is_none() && !self.airborne).then_some(here);
                             n
                         })
                 }
@@ -1137,6 +1145,8 @@ impl Follower {
                     g.nearest(here.into())
                 }
             }?;
+            // Kept through resets: a pit's goals come and go, the pit stays.
+            self.boxed = boxed;
             if self.dest.is_none() {
                 self.dest = match goal {
                     crate::bots::Goal::Roam => g.roam_from(start, here, rand),
@@ -1882,6 +1892,14 @@ impl Follower {
     /// as stranded (`bots::BotView::stranded`).
     pub fn penned(&self) -> bool {
         self.penned
+    }
+
+    /// Whether the body stands within [`BOXED_REACH`] of where the last
+    /// plan found no walk or jump out to any node near: what the bot reads
+    /// as stranded, as for a pit (`bots::BotView::stranded`).
+    pub fn boxed_in(&self, at: [f32; 3]) -> bool {
+        self.boxed
+            .is_some_and(|b| b.distance(Vec3::from(at)) < BOXED_REACH)
     }
 
     /// Whether a parked vehicle stands over node `n` ([`Self::blocked`]).

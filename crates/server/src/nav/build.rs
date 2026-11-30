@@ -1282,4 +1282,27 @@ pub(super) mod tests {
         world.collision.set_model_linked(4, false);
         assert_eq!(climbs(&world.collision), 0);
     }
+
+    /// mp_cassino's pit at (875.6, -783.8, 64), 47 under the ledge at 111 a
+    /// bot fell off: walled close on every side, no walk or bot's jump from
+    /// it arrives at a node, and the start falls back on the nearest
+    /// (bot-navigation.md 3.13.17). Out on the slot's floor a walk arrives.
+    #[test]
+    fn cassinos_pit_has_no_walk_out() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let entry = fs.resolve_map("mp_cassino").unwrap();
+        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+        with_rules(MoveRules::Uo, || {
+            let g = crate::nav::graph_for("mp_cassino", &world);
+            let start = |p: Vec3| {
+                g.walkable_start(&world.collision, p, &|_| true)
+                    .map(|s| s.1)
+            };
+            assert_eq!(start(Vec3::new(875.6, -783.8, 64.125)), Some(None));
+            assert_eq!(start(Vec3::new(912.0, -730.0, 64.125)), Some(Some(false)));
+        });
+    }
 }
