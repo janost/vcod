@@ -514,11 +514,15 @@ impl CollisionWorld {
         if !tp.touches(&sweep) {
             return;
         }
+        let arith = self.arith();
         if start == end {
-            if self
-                .terrain
-                .position_test(&tp, &sweep, self.arith() == Arith::Stored)
-            {
+            let inside = match arith {
+                Arith::Msvc => self.terrain.position_test_msvc(&tp, &sweep),
+                _ => self
+                    .terrain
+                    .position_test(&tp, &sweep, arith == Arith::Stored),
+            };
+            if inside {
                 trace.startsolid = true;
                 trace.allsolid = true;
                 trace.fraction = 0.0;
@@ -528,10 +532,16 @@ impl CollisionWorld {
             }
             return;
         }
-        if let Some(h) =
-            self.terrain
-                .clip_capsule(&tp, &sweep, trace.fraction, self.arith() == Arith::Stored)
-        {
+        let hit = match arith {
+            Arith::Msvc => {
+                self.terrain
+                    .clip_capsule_msvc(&tp, &sweep, trace.fraction, self.uo_client())
+            }
+            _ => self
+                .terrain
+                .clip_capsule(&tp, &sweep, trace.fraction, arith == Arith::Stored),
+        };
+        if let Some(h) = hit {
             trace.fraction = h.fraction;
             trace.enter = h.fraction + crate::terrain::FRACTION_EPS;
             trace.normal = Vec3::from_array(h.normal);
