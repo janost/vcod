@@ -816,11 +816,10 @@ fn cod4_live_airstrike_then_helicopter_in_one_life() {
             seen.heli_pressed = Some(f.level);
         }
         let pressed = seen.heli_pressed?;
-        let weapon =
-            f.s.client()
-                .snapshots
-                .last()
-                .map_or(0, |x| x.ps.get("weapon").unwrap_or(0) as usize);
+        // The drawn playerstate: the server's `weapon_change` waiter takes
+        // the radio in the frame it comes up, so no snapshot carries it
+        // (cod4-combat.md 10.2.3.1); our prediction does.
+        let weapon = f.view.weapon as usize;
         let name =
             f.s.level_defs
                 .as_ref()

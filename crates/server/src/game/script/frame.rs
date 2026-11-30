@@ -117,6 +117,12 @@ impl ScriptRuntime {
         self.host.dobj_time_ms = now_ms;
     }
 
+    /// A thread pass past the frame's own: the threads a notify woke since,
+    /// on the clock as it stands, none due on it.
+    pub fn run_woken_threads(&mut self) {
+        self.vm.run_woken(&mut self.host);
+    }
+
     /// `G_RunFrame`'s trigger queue (0x50540..0x50665), on the clock of the
     /// frame after the touch: retail's plant bar carries the
     /// `scaleStartTime` of the first snapshot it is on
