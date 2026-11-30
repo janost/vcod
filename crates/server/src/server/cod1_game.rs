@@ -97,6 +97,11 @@ pub struct Cod1Game {
     /// [`Self::cvars`] and comparing against `cfg` escalates every restart
     /// for the whole run.
     pub(super) level_cvars: Option<(String, String)>,
+    /// The running table's `g_gametype` as the engine last wrote it or
+    /// latched a console `set` against it. A different value there is the
+    /// level's own `setCvar`, a forced set that clears the latch
+    /// (`Server::adopt_script_gametype`, map-cycle doc 5.5.2).
+    pub(super) gametype_seen: Option<String>,
     /// `svs.time` of the last spawn or restart, for the same-frame guard
     /// (doc section 4 step 1).
     pub(super) last_spawn_tick: Option<i32>,

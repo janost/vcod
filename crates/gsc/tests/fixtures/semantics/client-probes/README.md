@@ -19,6 +19,8 @@ at `developer 0` (`PRE_MAP_ARGS='+set developer 0'`, or `+set developer 0` in th
 CoD2 script) and differ per build, so they cannot be a `retail-captures.txt` section.
 `probe_restartgt` needs no client either, but needs rcon sets between its loads
 and differs per build (`cod11-map-cycle.md` 5.5.1).
+`probe_scriptgt` needs no client and no rcon, but differs per build
+(`cod11-map-cycle.md` 5.5.2); `PROBE_CONSOLE` keeps the console it reads.
 
 ## Running one
 
