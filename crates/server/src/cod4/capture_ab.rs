@@ -547,6 +547,22 @@ const STICKY: Pair = Pair {
     cvars: &[],
 };
 
+const CLAYMORE: Pair = Pair {
+    // `+set fs_game mods/vcodcm`, the `claymore` gsc in the mod's iwd
+    // giving the shooter a claymore. Target `--goto "207 2211 296"`,
+    // shooter `--goto "200 2310 300" --class assault_mp,0 --script plant
+    // --weapon 39 --face 90 --pitch 0 --aim-z -60`: one off the metal wall
+    // north onto the floor, one at the target's feet (cod4-combat.md
+    // 10.2.1).
+    name: "claymore",
+    seed: 696_540_408,
+    gsc: Some("claymore"),
+    until: None,
+    probes: TWO,
+    ties: &[],
+    cvars: &[],
+};
+
 const THROWBACK: Pair = Pair {
     // Target `--script throwback`, shooter `--script frag --aim-z -60`
     // (cod4-gsc.md 9.3): the frag lands short of the target, which takes
@@ -612,6 +628,16 @@ const STICKY_GAPS: &[(&str, &str)] = &[];
 #[test]
 fn cod4_sticky_ab() {
     pair_ab("cod4_sticky_ab", &STICKY, STICKY_GAPS);
+}
+
+const CLAYMORE_GAPS: &[(&str, &str)] = &[];
+
+/// Two claymores (`stickiness` 3): one off a wall, which it does not stick
+/// to, onto the floor, one straight onto the floor, each laid flat keeping
+/// its tumble's yaw (cod4-combat.md 10.2.1).
+#[test]
+fn cod4_claymore_ab() {
+    pair_ab("cod4_claymore_ab", &CLAYMORE, CLAYMORE_GAPS);
 }
 
 const THROWBACK_GAPS: &[(&str, &str)] = &[];

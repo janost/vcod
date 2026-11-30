@@ -268,9 +268,6 @@ const MASK_VEHICLE_MOVE: u32 = 0x2081;
 /// `ENTITYNUM_WORLD` and `ENTITYNUM_NONE`.
 const WORLD: u32 = 1022;
 const NONE: u32 = 1023;
-/// `stickiness` "stick to all" (`WeaponDef` +0x5a4), what the touch pass
-/// carries (0x80a046a).
-const STICK_TO_ALL: i32 = 1;
 
 /// A bone's move off its `baseMat`: the turn and the shift that take a
 /// point of the model's space at the base pose to its posed place.
@@ -1105,7 +1102,7 @@ impl Cod4Level {
                 self.combat
                     .defs
                     .get(m.weapon as usize)
-                    .is_some_and(|d| d.stickiness == STICK_TO_ALL)
+                    .is_some_and(|d| d.stickiness == super::missile::STICK_TO_ALL)
             })
             .collect();
         let missiles = &mut self.rt.host.cod4_mut().missiles;

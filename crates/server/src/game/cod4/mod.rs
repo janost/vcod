@@ -899,6 +899,9 @@ pub struct Cod4ClientState {
     /// `gclient_s.lastWeapon`: the weapon `G_ClientDoPerFrameNotifies`
     /// last announced with `weapon_change`.
     pub last_weapon: usize,
+    /// `gclient_s` +0x3174: whether that pass last saw the weapon firing
+    /// (`begin_firing`, `end_firing`).
+    pub firing: bool,
     /// `gclient_s.lastStand` and `lastStandTime`: Last Stand's down state
     /// and the time before which no damage lands.
     pub last_stand: bool,
