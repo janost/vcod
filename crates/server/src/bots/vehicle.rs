@@ -800,7 +800,10 @@ impl Bot {
         // A rider whose driver's seat stands empty moves to it: a tank's
         // holds the main gun as well as the wheel, and a jeep's gunner
         // with nobody to shoot drives on. `prevvehslot` steps down to the
-        // nearest free seat (bot-objectives.md 10.14).
+        // nearest free seat (bot-objectives.md 10.14). Not with under half
+        // the ride's headway window left: the window carries into the seat,
+        // and a gunner 8 s in a hull that made none took the wheel and got
+        // out after the change's 1.5 s (bot-navigation.md 3.13.20).
         let r = &mut self.rider;
         let wheel = seat.seat > 1
             && !seat.driven
@@ -808,7 +811,8 @@ impl Bot {
             && !wedged
             && !r.leaving
             && (seat.tank || enemy.is_none())
-            && r.cycles < CYCLE_TRIES;
+            && r.cycles < CYCLE_TRIES
+            && r.unmade < PROGRESS_TICKS / 2;
         r.cycle_wait = r.cycle_wait.saturating_sub(1);
         if wheel && r.cycle_wait == 0 {
             r.cycle = true;
