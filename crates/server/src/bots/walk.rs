@@ -607,6 +607,23 @@ impl Bot {
                     cmd.buttons &= !msg::BUTTON_ADS;
                 }
                 [pitch, yaw] = aim;
+            } else if let Some(p) = view.sidestep.filter(|_| {
+                view.friend_in_line
+                    && !view.lmg
+                    && !clearing
+                    && !flees
+                    && view
+                        .enemy
+                        .is_some_and(|e| self.target.as_ref().is_some_and(|t| t.slot == e.slot))
+            }) {
+                // Reacting to a target behind a teammate: the step aside
+                // starts on the walk's view, the aim waits on the delay.
+                let toward = (p[1] - view.origin[1])
+                    .atan2(p[0] - view.origin[0])
+                    .to_degrees();
+                (cmd.forward, cmd.right) = full_keys(yaw_diff(toward, yaw).to_radians());
+                cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
+                cmd.up = 0;
             } else if view.lmg && view.deployed && self.lmg_linger > 0 && !clearing {
                 // The bipod stays down a while for the target to show again.
                 cmd.buttons |= msg::BUTTON_ADS;

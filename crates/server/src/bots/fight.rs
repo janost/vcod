@@ -1062,6 +1062,29 @@ mod tests {
         }
     }
 
+    /// A fresh target behind a teammate: the step aside starts through the
+    /// reaction delay, at full speed, and the trigger still waits on it.
+    #[test]
+    fn a_sidestep_starts_through_the_reaction_delay() {
+        let (_, mut v) = engaged(7);
+        let mut bot = Bot::new("allies", true, 7);
+        v.friend_in_line = true;
+        v.sidestep = Some([40.0, 64.0, 64.0]);
+        let toward = (64.0 - v.origin[1]).atan2(40.0 - v.origin[0]).to_degrees();
+        for tick in 0..bot.skill.reaction_min {
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "fired on tick {tick}");
+            assert_eq!(cmd.forward.abs().max(cmd.right.abs()), 127, "tick {tick}");
+            // The keys' heading off the cmd's own view, counter-clockwise.
+            let view = (cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT;
+            let keys = -f32::from(cmd.right)
+                .atan2(f32::from(cmd.forward))
+                .to_degrees();
+            let off = yaw_diff(view + keys, toward);
+            assert!(off.abs() < 6.0, "tick {tick}: {off} off the spot");
+        }
+    }
+
     /// The old aim: a target running across the line widens the miss by
     /// its speed times `track_lag`; one running along the line adds
     /// nothing. The hand trails a crossing target instead: its yaw sits
