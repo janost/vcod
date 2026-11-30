@@ -1247,9 +1247,10 @@ Label for `cod_lnxded` `0x8083c68`. VERIFIED: registered twice, as `map`
 VERIFIED: it compares `Cmd_Argv(0)` against `"devmap"` at `0x8083d13`, keeps
 the result in a register across the function (`0x8083d1d..0x8083d20`),
 `test`s that register at `0x8083dac` with a `je` to `0x8083dc4`, and has a
-`Cvar_Set("sv_cheats", "1")` (`0x80d3922`) at `0x8083dbd`. INFERRED, off that
-test and its jump: `sv_cheats` is set only when the command word was
-`devmap`.
+`Cvar_Set("sv_cheats", "1")` (`0x80d3922`) at `0x8083dbd`, and on the `je`
+arm a `Cvar_Set("sv_cheats", "0")` (`0x80d392c`) at `0x8083dd1`. INFERRED,
+off that test and its jump: `sv_cheats` takes 1 when the command word was
+`devmap` and 0 for `map`.
 
 VERIFIED: it holds a `Q_strncmp` of the map argument against `mp/`
 (`0x80d38e3`) at `0x8083d2e` and against `mp\` (`0x80d38e7`) at `0x8083d45`,
@@ -1269,6 +1270,60 @@ and 5.2's keyword loop (`rotate`), which CoD2's and CoD4's servers run too.
 `Server::drain_console` runs the `map %s` line the loop queues. `devmap`
 sets `sv_cheats` after the load (handshake doc, "Console commands over
 rcon").
+
+### 5.5 `map` and `devmap` of the running map, per build and live
+
+- 1.1d: the `SV_MapRestart_f` call at `0x8083d96` is followed by a `jmp` to
+  `0x8083dac`, and the `SV_SpawnServer` call at `0x8083da4` falls through to
+  the same `0x8083dac`, the `sv_cheats` test of 5.3. VERIFIED (the
+  instructions). INFERRED, off that shared target: both paths end in the
+  `sv_cheats` write, so `devmap <running map>` is a restart followed by
+  `sv_cheats 1`.
+- 1.5b: `SV_Map_f` is `0x80875e1`, registered as `map` (`0x80dd9b2`) at
+  `0x80888a1` and as `devmap` (`0x80dd730`) at `0x80888dd`. It holds a
+  `cmp com_sv_running->integer, 0` at `0x8087689`, a `strcasecmp` of the map
+  against the `mapname` cvar's string at `0x80876d3` (the cvar pointer at
+  `0x836b7e8`, stored from `Cvar_Get("mapname", ...)` at `0x809145c`), the
+  `SV_MapRestart_f` (`0x808773a`) call at `0x80876dc` with a `jmp` to
+  `0x8087708`, the `SV_SpawnServer` (`0x8090d0f`) call at `0x8087703`, and
+  at `0x8087708` the `devmap` test over `Cvar_Set("sv_cheats", "1")` at
+  `0x808771d` or `"0"` at `0x8087733`. VERIFIED (the instructions). The
+  `timescale` reset between them is `cod15-protocol-diff.md`'s.
+- UO 1.51b: `SV_Map_f` is `0x80880c9`, registered as `map` (`0x80e38f2`) at
+  `0x80896a2` and as `devmap` (`0x80e34b0`) at `0x80896de`. The same pair:
+  `cmp com_sv_running->integer, 0` at `0x8088296`, `strcasecmp` against
+  `mapname` (pointer `0x8494a48`, stored at `0x80922fc`) at `0x80882ae`,
+  `SV_MapRestart_f` (`0x8088325`) at `0x80882b7`, `SV_SpawnServer`
+  (`0x8091b72`) at `0x80882e4`, then `Cvar_Set("sv_cheats", "1")` at
+  `0x8088301` or `"0"` at `0x8088317`. VERIFIED (the instructions). The map's
+  `exec` runs ahead of the choice (`coduo-diff.md` 26.1).
+- INFERRED, off those three shapes: on every CoD1 build a `map` or `devmap`
+  of the running map is `SV_MapRestart_f` (section 4): no `loadingnewmap`,
+  no gamestate, the serverId's low nibble up one.
+
+Live, 2026-11-30: the retail 1.1 client under Wine (`cl_showServerCommands
+1`, `developer 1`) and one server in one network namespace, the stock 1.1
+paks, `sv_pure 1`, mp_harbor dm, spectating; the same five rcon commands
+15 s apart (30 s after the map change), against `tools/run_server.sh`
+(1.1d) and then `vcod-server`. Each VERIFIED (live capture):
+
+| Command | Retail 1.1d | vcod-server |
+|---|---|---|
+| `map_restart` | `d 13`, `d 12`, `d 3`, `n`, `d 1` (`sv_serverid` 17, `sv_cheats` 0), then the script's `f`, `v`, `t`, `v` | the same commands, same order and ids |
+| `map mp_harbor` | the same restart, `sv_serverid` 18 | the same |
+| `devmap mp_harbor` | the same restart, one `d 1` with `sv_cheats` 1 and `sv_serverid` 19 | the same |
+| `devmap mp_carentan` | `loadingnewmap`, then a gamestate whose systeminfo has `sv_cheats` 1 and `sv_serverid` 35 | the same |
+| `map mp_carentan` | the restart, `d 1` with `sv_cheats` 0 and `sv_serverid` 36 | the same |
+
+Neither server sent a gamestate for any of the three restarts. With the
+retail homepath's extra pak entries and the timing lines left out, the two
+client console logs are line for line the same (1108 lines each).
+
+An earlier vcod run did resend a gamestate after `devmap <running map>`
+and after a plain `map_restart`. That run's pak list made the restart's
+`d 1` 1000 bytes or more, which went out as `x`/`z`, and the client died
+on the joined string (handshake doc, "Configstring 1, systeminfo").
+That is not the map command.
 
 ---
 
