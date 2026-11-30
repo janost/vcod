@@ -1788,6 +1788,47 @@ mod tests {
         assert!(out(false).is_some_and(|i| i >= 100), "{:?}", out(false));
     }
 
+    /// A driver whose route ran out by a `dom` zone, short of its stand or
+    /// in the zone, gets out once the hull stops and walks it; out of the
+    /// objective's goal it sits out the idle wait (bot-objectives.md
+    /// 10.17).
+    #[test]
+    fn a_driver_at_the_end_of_its_route_by_the_objective_gets_out() {
+        let out = |at: [f32; 3], dom: bool, speed: f32| {
+            let mut bot = Bot::new("allies", true, 1);
+            let mut v = driving(Crowd::default());
+            v.origin = at;
+            v.waypoint = None;
+            v.seat.as_mut().unwrap().speed = speed;
+            v.uo = dom.then(|| {
+                UoView::Dom(DomView {
+                    flags: vec![DomFlagView {
+                        site: SiteView {
+                            mins: [100.0, -100.0, 0.0],
+                            maxs: [300.0, 100.0, 128.0],
+                            stand: [200.0, 0.0, 0.0],
+                        },
+                        ours: false,
+                        contested: false,
+                    }],
+                    rank: 0,
+                })
+            });
+            (0..200).find(|i| {
+                v.seat.as_mut().unwrap().level_ms = *i * 50;
+                bot.think(&v).buttons & BUTTON_USE != 0
+            })
+        };
+        let short = out([0.0, 0.0, 64.0], true, 0.0);
+        assert!(short.is_some_and(|i| i < 4), "short of the zone: {short:?}");
+        let inside = out([200.0, 0.0, 64.0], true, 0.0);
+        assert!(inside.is_some_and(|i| i < 4), "in the zone: {inside:?}");
+        let rolling = out([0.0, 0.0, 64.0], true, 100.0);
+        assert!(rolling.is_none_or(|i| i >= 100), "rolling: {rolling:?}");
+        let roam = out([0.0, 0.0, 64.0], false, 0.0);
+        assert!(roam.is_some_and(|i| i >= 100), "a roam's end: {roam:?}");
+    }
+
     /// A tank whose route ran out by a lost enemy's spot, out of a body's
     /// arrival there, gives the spot up at once rather than sit idle by it
     /// (bot-navigation.md 3.13.20).
@@ -1970,6 +2011,30 @@ mod tests {
             cmd.buttons & msg::BUTTON_USE != 0
         });
         assert!(out.is_some_and(|i| i > 130), "{out:?}");
+    }
+
+    /// A turn in place is judged from where the hull stopped rolling: a
+    /// tank braking from a drive while its spin comes round, then turning
+    /// freely, is no stall (bot-navigation.md 3.13.23).
+    #[test]
+    fn a_tank_turning_in_place_from_a_drive_is_judged_once_it_stops() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        v.waypoint = Some([0.0, 1000.0, 64.0]);
+        for i in 0..60 {
+            let seat = v.seat.as_mut().unwrap();
+            // 200 units/s down to a stop on tick 15, yawing the wrong way
+            // until 12 and then 1.5 degrees a tick its key's way.
+            seat.speed = (200.0 - 14.0 * i as f32).max(0.0);
+            seat.yaw = if i < 12 {
+                -(i as f32)
+            } else {
+                -12.0 + 1.5 * (i - 12) as f32
+            };
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.right, -127, "tick {i}");
+            assert!(cmd.forward >= 0, "backed off on tick {i}");
+        }
     }
 
     /// A stall window is judged by the keys it opened under: a tank that

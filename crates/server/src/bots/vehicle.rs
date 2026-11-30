@@ -881,6 +881,16 @@ impl Bot {
             }
             if there {
                 self.hull_at_recall(view);
+                // The objective's spot is a body's: a ride there ends where
+                // the hull's route does and the hull stops, not 5 s later
+                // (bot-objectives.md 10.17).
+                let goal = self.goal(view);
+                if seat.speed.abs() < STALL_SPEED
+                    && matches!(goal, Goal::To(_) | Goal::Hold)
+                    && self.objective_goal(view) == Some(goal)
+                {
+                    self.rider.leaving = true;
+                }
             }
             return;
         };
@@ -960,7 +970,12 @@ impl Bot {
         // ground, and one that drove and then pivoted on its turn
         // (bot-objectives.md 10.13).
         let pivot = cmd.forward == 0;
-        if !keyed || r.stall == 0 || pivot != r.stall_pivot {
+        // A turn in place out of contact is judged from where the hull
+        // stopped rolling: braking from a drive or a back-off and spinning
+        // its turn round took most of a window opened at speed, and an open
+        // turn read as blocked (bot-navigation.md 3.13.23).
+        let rolling = pivot && seat.speed.abs() >= STALL_SPEED && seat.contact_ms == 0;
+        if !keyed || r.stall == 0 || pivot != r.stall_pivot || rolling {
             r.stall_from = seat.origin;
             r.stall_yaw = seat.yaw;
             r.stall_pivot = pivot;
