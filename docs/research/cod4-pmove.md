@@ -1050,7 +1050,9 @@ clients, from the last spawn. VERIFIED (the gate):
 script) are cod4-combat.md 1, 2 and 10 and cod4-player-anims.md 7.
 `Mantle_IsWeaponInactive` is called at both of `PM_Weapon`'s places: the
 weapon goes away quick during a mantle and the next change after one is
-quick (cod4-combat.md 2); the `mantle` rows replay armed.
+quick (cod4-combat.md 2); the `mantle` rows replay armed. The night
+vision press flips `weapFlags` 0x40 in `PM_Weapon` and in the gunner arm;
+1.7 MP runs no weapon state 25 or 26 (cod4-combat.md 10.2.3.1).
 
 ## 17. The mantle
 

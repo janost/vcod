@@ -1173,6 +1173,11 @@ otherwise.
 
 - `CountPlayers`' shared `level.players` array is under
   [Script host and VM](#script-host-and-vm).
+- `G_ClientDoPerFrameNotifies`' waiters (`weapon_change`, the firing,
+  night vision and sprint pairs) run in the same `G_RunFrame`'s last
+  thread pass, after the entity pass. Left for the next frame's pass, the
+  night vision take's prints read 50 ms past retail's (`cod4-combat.md`
+  10.2.3.1).
 - Inline: `cod4-gsc.md` 3.1, 3.2, 3.4 (`ET_FX` fields, hardpoint models,
   `linkTo`), 8 (brush entities on the running level), 10 (`level.players`
   string keys).

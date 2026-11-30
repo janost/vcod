@@ -133,6 +133,9 @@ pub mod button {
     pub const STANCE_HELD: u32 = 0x1000;
     pub const FRAG: u32 = 0x4000;
     pub const SMOKE: u32 = 0x8000;
+    /// The night vision action slot's press, one cmd long
+    /// (`weapon::night_vision`).
+    pub const NIGHT_VISION: u32 = 0x4_0000;
     /// The console, a menu or the chat line.
     pub const TALK: u32 = 0x10_0000;
 }
@@ -1073,6 +1076,8 @@ enum Step {
     Footsteps,
     /// `PM_Weapon` with the weapon defs, the breath alone without them.
     Weapon,
+    /// The gunner's night vision press (`PM_Weapon` does not run there).
+    NightVision,
     Noclip,
     Fly,
     Mantle,
@@ -1081,7 +1086,15 @@ enum Step {
 use Step::*;
 
 const LINKED_STEPS: &[Step] = &[Sight, Sprint, SightWalk, Timers, Duck, Footsteps, Weapon];
-const GUNNER_STEPS: &[Step] = &[Sight, Sprint, SightWalk, Timers, Duck, Footsteps];
+const GUNNER_STEPS: &[Step] = &[
+    Sight,
+    Sprint,
+    SightWalk,
+    NightVision,
+    Timers,
+    Duck,
+    Footsteps,
+];
 const NOCLIP_STEPS: &[Step] = &[Sight, Sprint, SightWalk, Timers, Noclip];
 const SPECTATOR_STEPS: &[Step] = &[Sight, Sprint, SightWalk, Duck, Timers, Fly];
 const INTERMISSION_STEPS: &[Step] = &[Sight, Sprint];
@@ -1101,6 +1114,7 @@ fn run_steps(pm: &mut Pmove, pml: &mut Pml, steps: &[Step]) {
             Footsteps => footsteps::footsteps(pm, pml),
             Weapon if pm.defs.is_some() => weapon::pm_weapon(pm, pml),
             Weapon => breath::update(pm, pml),
+            NightVision => weapon::night_vision(pm),
             Noclip => moves::noclip_move(pm, pml),
             Fly => moves::fly_move(pm, pml),
             Mantle => mantle::mantle_move(pm, pml),
