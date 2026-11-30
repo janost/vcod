@@ -1006,6 +1006,10 @@ otherwise.
   (`Server::park_vehicles`, `Follower::blocked`), and a bot hemmed in by them
   reads as stranded. A test that parks a vehicle by hand waits those ticks
   before the bots see it.
+- A hull passes its route's nodes from 110 (`PASS`), out of a body's
+  64-unit `arrived`: a driver is at its goal when the drive route runs
+  out, never by `arrived`. A rider's counters (`Rider`) carry across a
+  seat change (bot-navigation.md 3.13.20).
 
 ## CoD2 1.3
 

@@ -4435,6 +4435,72 @@ The test takes seeds 21 and 23 (`bot_match` 10 and 11, `gated` 0 on
 both builds) in their place. Not fixed: a driver held still where its
 goal has no hull route.
 
+### 3.13.20 The tanks of seeds 17 and 19, 2026-11-30
+
+3.13.19's two games, traced on master e7b5e8b10 with a temporary
+per-tick print of each driver's seat, goal, waypoint and the drive's
+counters (`Rider::idle`, `unmade`, `stalls`, `leaving`), release, `bot_match` seeds 9 and 8
+at 1800 ticks, vehicles on. Ticks are the match's, 50 ms each. VERIFIED
+(the print):
+
+- Seed 9 (the gate's 19), bot 1 driving: at tick 556 its route toward a
+  lost enemy's spot (1831, -1584, 29) runs out with the hull at (1807,
+  -1763), 180 off, and the waypoint goes `None`; at 644 a new spot,
+  (1872, -1732, 6), has none from the first tick, the hull at (1794,
+  -1751), 80 off. Neither route ends short (`DriveRoute::short`), so the
+  driver idles. The spot stays its goal: `arrived`'s 64 units are a
+  body's, and a hull's route passes its nodes from 110 (`PASS`). Idle
+  wait runs to tick 596 and 724, under the 100 ticks (`IDLE_TICKS`)
+  that get a driver out, each ended by a roam's swap, which turns the
+  tank in place and resets the wait before it makes ground. The window
+  is ticks 523 to 763.
+- Seed 8 (the gate's 17), bot 3 in the gunner's seat of bot 1's tank:
+  from tick 622 the tank turns in place toward a spot behind it and
+  holds round yaw 90 against something, backs off at 678, and at 704
+  its driver gets out, 8 s without 300 units (`PROGRESS_TICKS`). Bot 3
+  takes the empty wheel (bot-objectives.md 10.14) with its own headway
+  count at 154 of 160, the window a rider carries into the seat; 8
+  ticks on it is leaving, and it is out of the hull at 769, past the
+  seat change's 1.5 s hold. The window is ticks 536 to 776.
+
+The fixes:
+
+- A drive plan that finds no route ends short when the node the hull
+  stands by is more than `PASS` off the goal (`ends_short`), as a run
+  out route does, and the driver gets out at once (bot-objectives.md
+  14.10). Before, a failed plan was never short
+  (`server::bot_vehicles::tests::a_failed_plan_far_from_its_goal_ends_short`).
+- A driver with no waypoint, not holding and not short is as near the
+  goal as the hull goes. A remembered or heard spot that goal looks at
+  is passed over (`Bot::hull_at_recall`), as a walk to one given up is,
+  and the next goal drives
+  (`bots::tests::a_driver_at_the_end_of_its_route_by_a_lost_enemys_spot_gives_it_up`).
+- A rider takes the empty wheel only with under half its headway
+  window spent (`PROGRESS_TICKS / 2`); past that it gets out as a rider
+  making no headway does.
+
+The setting of `uo_tdm_game` over `bot_match` seeds 0 to 255, two runs
+of 128 a row, each build with its `REDRAW=1` control. "Spot" is the
+first two fixes, "wheel" the third on top. One standard error of kills
+40 to 44, of `blocked` 326 to 610. VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|
+| master | 90 | 11 | 53 | 3049 | 13192 | 5486 | 764 | 85157 |
+| master, redrawn | 166 | 11 | 80 | 3155 | 14789 | 4863 | 691 | 91756 |
+| spot | 54 | 4 | 47 | 3075 | 13029 | 4884 | 592 | 85112 |
+| spot, redrawn | 132 | 9 | 88 | 3120 | 13709 | 4096 | 605 | 83006 |
+| wheel | 47 | 2 | 47 | 3089 | 13180 | 5286 | 564 | 91142 |
+| wheel, redrawn | 89 | 4 | 88 | 3101 | 13439 | 4209 | 479 | 84066 |
+
+- VERIFIED (the runs): gated matches fall 11 to 4 to 2 and 11 to 9 to
+  4; seeds 8 and 9 read 0 on "wheel". Kills move +26, -35, +14 and -19,
+  under one standard error. "Wheel"'s two are seeds 136 (43) and 172
+  (4), both on master's list; seed 136's bot stands by mp_cassino's
+  roof dent at (4938, -1410, 303) (the jump-edge items). Not traced.
+- Kept, all three. The gate takes seeds 17 and 19 back in place of 21
+  and 23.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
