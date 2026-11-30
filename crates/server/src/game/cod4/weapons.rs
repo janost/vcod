@@ -73,6 +73,9 @@ pub struct WeaponDef4 {
     pub alt: usize,
     /// Bit `k`: `gunModel[k]` is set, a camo `giveWeapon` may name.
     pub gun_models: u16,
+    /// `projectileModel` (+1412), lower-cased: the model `G_FireGrenade`
+    /// gives a grenade (0x809460f..0x8094628).
+    pub projectile_model: Option<String>,
 }
 
 impl WeaponDef4 {
@@ -109,6 +112,7 @@ impl WeaponDef4 {
                 .model_lists
                 .get("gunModel")
                 .map_or(0, |l| gun_bits(l.iter().map(Option::is_some))),
+            projectile_model: None,
         }
     }
 
