@@ -642,7 +642,7 @@ impl Server {
                 .driver
                 .paths
                 .get(&slot)
-                .is_some_and(|f| f.penned()),
+                .is_some_and(|f| f.penned() || f.boxed_in(sim.ps.origin.into())),
             on_ladder: sim.ps.on_ladder,
             ladder_normal: sim.ps.ladder_normal.into(),
             tops_out: false,

@@ -764,7 +764,9 @@ impl NavGraph {
         })
     }
 
-    /// [`Self::nearest_walkable`], and whether the walk there takes a jump.
+    /// [`Self::nearest_walkable`], and whether the walk there takes a jump:
+    /// `None` where neither a walk nor a jump arrives and the node is the
+    /// nearest.
     /// Where no walk arrives without one, the first of the nearest few a
     /// bot's walk ([`as_a_bot`]) arrives at with its jump: a dent off the
     /// graph walled higher than a step all round has no other way out, and
@@ -781,7 +783,7 @@ impl NavGraph {
         world: &CollisionWorld,
         p: Vec3,
         keep: &dyn Fn(u32) -> bool,
-    ) -> Option<(u32, bool)> {
+    ) -> Option<(u32, Option<bool>)> {
         use vcod_common::pmove::JUMP_HEIGHT;
         let (cx, cy) = self.column(p);
         let mut near: Vec<(f32, u32)> = (-2..=2)
@@ -834,14 +836,14 @@ impl NavGraph {
             .iter()
             .chain(below.iter().take(WALKABLE_TRIES))
             .find(|&&(_, n)| walks(n))
-            .map(|&(_, n)| (n, false))
+            .map(|&(_, n)| (n, Some(false)))
             .or_else(|| {
                 tried
                     .iter()
                     .find(|&&(_, n)| jumps(n))
-                    .map(|&(_, n)| (n, true))
+                    .map(|&(_, n)| (n, Some(true)))
             })
-            .or(near.first().map(|&(_, n)| (n, false)))
+            .or(near.first().map(|&(_, n)| (n, None)))
     }
 
     /// Where a bot stands in a zone `mins`..`maxs` (a bombzone, a goal
