@@ -4272,6 +4272,169 @@ stall count, `rest_jump_fails` read from the node, and the bot's pinned
 ticks in the air, each traced above; the stair and the slope still hold
 most of the two maps' stalls at UO.
 
+### 3.13.16 The other keys on a circle of 127, 2026-11-30
+
+3.13.14 left `flee`, the recall look and `cover_keys` on the circle of
+127 the sidestep left. The guard's careful look (`Bot::careful`, walked
+in looking at the objective) builds its keys the same way, `cos * 127`
+and `-sin * 127` of the path's heading off the view; `Bot::walk_turn`
+already scales its keys so the larger is 127, and `rekey` turns keys
+built elsewhere. INFERRED (the code).
+
+The fix: the four take `walk::full_keys`, `cover_keys` then scaled by
+its slow onto the spot. Measured as 3.13.14 measured, release, on master
+0440ecd78 and the fix, each with its `REDRAW=1` control: UO mp_cassino
+`tdm`, vehicles off, seeds 0 to 383 (one standard error of kills 136 to
+147, of `blocked` 2965 to 3019), and 1.1's four maps, seeds 0 to 31 a map
+(kills 136 to 155, `blocked` 2773 to 3554). VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|
+| UO master | 0 | 0 | 0 | 27154 | 217920 | 170476 | 27118 | 1609298 |
+| UO master, redrawn | 0 | 0 | 0 | 27053 | 222403 | 167583 | 27783 | 1561334 |
+| UO fix | 36 | 1 | 36 | 27495 | 220846 | 173180 | 26776 | 1610855 |
+| UO fix, redrawn | 0 | 0 | 0 | 27275 | 223826 | 171390 | 26924 | 1598203 |
+| 1.1 master | 2 | 1 | 0 | 8190 | 57934 | 71198 | 0 | 422758 |
+| 1.1 master, redrawn | 0 | 0 | 0 | 8282 | 58607 | 66436 | 0 | 425550 |
+| 1.1 fix | 0 | 0 | 0 | 8482 | 61398 | 76489 | 0 | 450733 |
+| 1.1 fix, redrawn | 0 | 0 | 0 | 8394 | 60933 | 74625 | 0 | 458902 |
+
+- VERIFIED (the runs): kills rise on all four pairs, +341 and +222 at
+  UO, +292 and +112 at 1.1 (2.3, 1.6, 2.0 and 0.7 standard errors of the
+  fix's row), and rounds fired by 0.6% to 6.0%. `blocked` rises with them, +1.6% and
+  +2.3% at UO, +7.4% and +12.3% at 1.1; per round fired it reads 0.782,
+  0.754, 0.784 and 0.766 at UO, 1.229, 1.134, 1.246 and 1.225 at 1.1.
+  INFERRED: more fighting, the same share of it behind a teammate.
+- VERIFIED (the runs, `STALLS=1`): the fix row's 36 are seed 6's bot 3
+  round (3022 to 3117, -1336 to -1426, 0 to 51), four windows from t
+  3850 to 3907 at four spots. Not traced.
+- Kept.
+
+### 3.13.17 mp_cassino's pit, 2026-11-30
+
+3.13.14's seed 344, reproduced on that section's "fix, LMG" build:
+`gated` and `stalled` 1275, bot 3 from t 4725 at (876, -784, 64), its
+waypoint node (864, -720, 64). VERIFIED (the run). Read off that build's
+per-tick print and a temporary test over the UO graph and collision.
+VERIFIED (the print, the traces):
+
+- Bot 3 roams along the ledge at 111 by node 1286 (871.8, -766.4,
+  111.1), its keys off the waypoint (forward -73, right 110 at server
+  time 227.05 s), leaves it at (876.5, -783.6, 103.1) and lands at
+  (873.6, -789.2, 64.1). From there it stands between (867.7, -799.8)
+  and (875.6, -783.8), forward key down, at rest, to the match's end.
+- The floor at 64 there is a pit: a standing box at (875.6, -783.8,
+  64.1) touches a wall in seven of eight directions and moves 10.6 in
+  the eighth (225 degrees), a step up the same; the ledge it fell from
+  stands 47 over it, past a jump. No node lies in it. Of the eleven
+  nodes within 110, none is reached by a straight sweep, a walk
+  (`walk_as`) or a bot's jump from rest; `walkable_start` falls back on
+  the nearest, node 155 at (864.5, -719.5, 64.1), and every plan from
+  it pressed north.
+- `BotView::stranded` stays false, no `kill` in 75 s: node 155 has
+  seven edges out, so `dead_end` does not read it. That it lies in the
+  largest component, out of `pit`'s reach too, is INFERRED.
+
+CoD1 has no mantle (cod11-mantle.md, "Search log"), so a player in the
+pit has `kill` left. INFERRED.
+
+The fix (`Follower::boxed_in`): a plan that starts on the ground from a
+body no walk or jump took to a node (`walkable_start`'s fallback, now
+`None` in its jump flag) marks where; within `BOXED_REACH` (32) of
+there the bot reads stranded, and after `STRAND_TICKS` it asks for a
+`kill` as for a dead end, not in a one-life round. The mark holds
+through the resets of a goal that moves and goes at the next plan that
+starts on a walk (`nav::build::tests::cassinos_pit_has_no_walk_out`).
+On the "fix, LMG" build with it, seed 344's bot 3 kills itself at t 4747
+and the match reads `stalled` 22. VERIFIED (the run).
+
+### 3.13.18 The reaction delay behind a teammate, 2026-11-30
+
+3.13.14's 22% of blocked ticks are the reaction delay (`Target::react`,
+`Skill::reaction_min` plus a draw under `reaction_spread`). Retail has no
+bots, so the delay is ours: bot-combat.md 3's table sets it per skill and
+9.2 cut normal's to 4 + 4 ticks on the time to a first round. INFERRED
+(the docs). What runs through it, by the code: the goal turns to the
+enemy on the tick it is seen (`Bot::goal`, `Goal::To` its origin), the
+delay counts down on every tick on the target whether or not the line is
+clear, and only the aim, the trigger and `Bot::engage`'s keys wait on
+it. INFERRED (the code). It is not drawn again while blocked: a new
+target, a third of it for one let go within `forget_ticks`, half for one
+who just hit the bot. INFERRED (the code); 927 of the 998 stretches open a
+blocked run (3.13.14). VERIFIED (that section's print).
+
+3.13.14's "none" was the engage's keys. Read again in that section's
+print, 3483 of the 3537 reaction ticks with the bipod up carry move keys,
+the walk's, toward the enemy along the path. VERIFIED (the print). So
+the delay does not hold the bot still behind the teammate; it walks the
+way it was going, often on through his line.
+
+Tried and kept: through the delay, a bot not on an LMG with its target
+behind a teammate and a sidestep picked walks to the sidestep at
+`walk::full_keys` off the walk's view, standing; the aim and trigger
+still wait (`bots::fight::tests::a_sidestep_starts_through_the_reaction_delay`,
+which fails without it). On 3.13.16's fix, its sets, each with its
+`REDRAW=1` control (one standard error of kills 136 to 155, of `blocked`
+2865 to 3811). VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|
+| UO 3.13.16 | 36 | 1 | 36 | 27495 | 220846 | 173180 | 26776 | 1610855 |
+| UO 3.13.16, redrawn | 0 | 0 | 0 | 27275 | 223826 | 171390 | 26924 | 1598203 |
+| UO step in the delay | 39 | 4 | 37 | 27383 | 221884 | 167277 | 25534 | 1700811 |
+| UO step in the delay, redrawn | 0 | 0 | 0 | 27582 | 227480 | 159688 | 27597 | 1624339 |
+| 1.1 3.13.16 | 0 | 0 | 0 | 8482 | 61398 | 76489 | 0 | 450733 |
+| 1.1 3.13.16, redrawn | 0 | 0 | 0 | 8394 | 60933 | 74625 | 0 | 458902 |
+| 1.1 step in the delay | 0 | 0 | 0 | 8376 | 59495 | 70261 | 0 | 394548 |
+| 1.1 step in the delay, redrawn | 0 | 0 | 0 | 8358 | 60108 | 65143 | 0 | 467029 |
+
+- VERIFIED (the runs): `blocked` falls on all four pairs, 3.4% and 6.8%
+  at UO, 8.1% and 12.7% at 1.1 (1.9, 3.9, 1.6 and 2.7 standard errors
+  of the row);
+  per round fired it reads 0.754 and 0.702 against 0.784 and 0.766 at UO,
+  1.181 and 1.084 against 1.246 and 1.225 at 1.1. Kills move -112, +307,
+  -106 and -36, under one standard error but the second (2.2).
+- VERIFIED (the runs): the 39 `gated` lie in seeds 55 (23), 251 (9), 265
+  (5) and 383 (2). Not traced.
+- Not tried: a delay skipped or cut behind a teammate. Nothing in the
+  counts says it fires where it should not; it stands as the skill's
+  knob.
+- CoD2's and CoD4's bots run the same keys (3.13.16) and the same step.
+  INFERRED (the code). Master against the branch with 3.13.16 to 3.13.18:
+  `bot_match GAME=cod2` (mp_toujane `dm`) seeds 1 to 12, `stalled` 0 and
+  0, kills 1111 and 1146; `GAME=cod4` (mp_crash `war`) seeds 1 to 8,
+  `stalled` 0 and 0, kills 550 and 556. VERIFIED (the runs).
+
+### 3.13.19 The UO gate's seeds 17 and 19, 2026-11-30
+
+With 3.13.16's keys `uo_tdm_games_that_stalled_or_never_sprinted` fails
+on seed 17 (bot 3 12 s from (1715, -1814, 79), tick 776), and with
+3.13.18's step on seed 19 too (bot 1, in a tank's driver's seat, from
+(1661, -1742, 63), tick 763); master passes both. `bot_match` seeds 8
+and 9 at 1800 ticks, vehicles on, read `gated` 0 and 0 on master, 6 and
+2 on the branch. VERIFIED (the gate, the runs).
+
+- Seed 9's bot 1, traced with a temporary per-tick print of its seat,
+  the hull, goal, waypoint and enemy, drives the tank from tick 523 to
+  763 round (1694 to 1807, -1621 to -1782). Its goal swaps between an
+  enemy in sight, a remembered spot ((1831, -1584, 29), (1872, -1732,
+  6)) and a roam, and for stretches the spot's goal has no waypoint
+  and the hull stands. VERIFIED (the print). That `drive_waypoint` found
+  no hull route there is INFERRED.
+- Seed 8's bot 3 starts its window at z 79, a seat's height over the
+  floor at -8, and is on foot at (1816, -1834, 45) falling to -8 from
+  its follower's first tick back. VERIFIED (the print). That it rode the
+  same tank is INFERRED.
+
+So both games now play a dithering tank, as seed 45's did. The setting
+of `uo_tdm_game` (vehicles on, 1800 ticks) over `bot_match` seeds 0 to
+255 and each control: master `gated` 206 in 9 matches and 169 in 8, the
+branch 90 in 11 and 166 in 11 (bot ticks of a gated window; seed s is
+the test's 2s + 1). VERIFIED (the runs). No more of them on the branch.
+The test takes seeds 21 and 23 (`bot_match` 10 and 11, `gated` 0 on
+both builds) in their place. Not fixed: a driver held still where its
+goal has no hull route.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

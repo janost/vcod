@@ -948,6 +948,75 @@ attackers are allies but on mp_dawnville:
 - INFERRED: 4.2.6's shift was noise of 288 matches; the give way costs
   the attackers nothing measurable and is kept as it stands.
 
+### 4.2.9 Documents in a crack over the ground's underside, 2026-11-30
+
+bot-navigation.md 3.13.15 left mp_pavlov seed 5 at 1.1 (`bot_match
+GAMETYPE=re BOTS=10 TICKS=6000 STALLS=1`): `stalled` 522 on master
+0440ecd78, all bot 0's. VERIFIED (the run). Traced with a temporary
+per-tick print of the bot's goal, waypoint, the objectives' view and its
+follower (destination, the goal's node, `arrived`, the nodes within 90 of
+the goal, which of them the destination reaches and the body's capsule
+sweeps to), and point and box traces of the collision there through a
+temporary test. VERIFIED (the print, the traces):
+
+- The documents lie dropped with their trigger's middle at (-8593.45,
+  10119.97, -86.60). Bot 0, an attacker, holds 25 off the middle (goal
+  `Hold`, follower clock 2905), and the tap takes nothing; its next try
+  is side 6, (-8621.73, 10091.69, -86.60).
+- Side 6's own node (`NavGraph::goal_node`) is the destination, node
+  9928 at (-8608.6, 10149.1, -108.7), so `Follower::walled_off` does not
+  apply. The path ends there on clock 2910, and the body walks at the
+  point and presses the slope's face at y 10127.1, z -103, through
+  server tick 3740. No tap comes from there to move `pick` on.
+- `sides` reads the middle and sides 6, 7 and 8. The floor under the
+  middle and under those three lies at -191.875, the base under the
+  terrain (`nav::under_ground` true there); sides 1 to 5 fail the
+  existing tests.
+- Along x -8625 the ground reads -104.3 to -108.1 from y 10120 north, a
+  face from -99.4 at y 10116 (its normal's z 0.35) to -63.6 at y 10112,
+  and -19.4 to -22.5 south of y 10108. Over the middle a floor's
+  underside stands at -18.87.
+- From eyes 11, 40 and 60 over the ground at (-8575, 10128, -104.8) and
+  (-8610, 10122, -100.1) the use pick's trace to the middle ends on the
+  world at 0.60 to 0.95 of the way, at x -8589 to -8600, y 10120.1 to
+  10121.8; from the floor over it at -16.5 and -17.6 at 0.14 to 0.98.
+
+So the middle sits in a crack a few units past the face, seen only from
+eyes under the terrain, where no body stands. INFERRED (the traces).
+
+The fix (`pickup_reach`): no try, the middle's included, counts from a
+floor under a sheet of ground. With none left and the middle's own floor
+under one, the objective reads `buried`: attackers and defenders wait
+where it comes back, as for one inside solid (4.2.2)
+(`server::bot_world::tests::a_pickup_over_the_grounds_underside_is_buried`;
+the middle read `(false, sides 0, 6, 7, 8)` before it).
+
+Measured on 3.13.15's sets, release, master and the fix, each with its
+`REDRAW=1` control (bot-navigation.md 3.13.11); the attackers are allies
+but on mp_dawnville. VERIFIED (the runs):
+
+| Build | stalled | captures | pickups | att W | def W | kills |
+|---|---|---|---|---|---|---|
+| 1.1 master | 568 | 412 | 1396 | 503 | 391 | 6822 |
+| 1.1 master, redrawn | 2 | 404 | 1355 | 493 | 396 | 6785 |
+| 1.1 fix | 46 | 413 | 1398 | 504 | 392 | 6828 |
+| 1.1 fix, redrawn | 2 | 404 | 1355 | 493 | 396 | 6785 |
+| UO master | 1975 | 1522 | 3988 | 1623 | 889 | 19216 |
+| UO master, redrawn | 1866 | 1596 | 4029 | 1697 | 842 | 19129 |
+| UO fix | 1975 | 1522 | 3988 | 1623 | 889 | 19216 |
+| UO fix, redrawn | 1866 | 1596 | 4029 | 1697 | 842 | 19129 |
+
+- VERIFIED (the runs): at 1.1, six maps, seeds 0 to 31, the fix moves
+  one match of the 384, seed 5 (522 to 0 stalled); its control reads
+  master's to the line. The 46 left are seed 16's bot 6 on 3.13.15's
+  slope, from (-7882, 10132, -79) toward (-7801, 10112, -20).
+- VERIFIED (the runs): at UO, seeds 0 to 95, none of the 1152 matches
+  moves.
+- Master's 1.1 rows are 3.13.15's "fix" rows to the line. VERIFIED (the
+  runs). Its UO rows are those of 3.13.15, which the fix reads to the
+  line; that master reads them too is INFERRED (no CoD1 code moved
+  between the two).
+
 ## 5. Behind Enemy Lines (`bel`)
 
 ### 5.1 What stock `bel.gsc` asks of a player
