@@ -251,6 +251,29 @@ fn a_smoke_grenade_bursts_only_on_the_ground() {
 
 const SMOKE_CLOUD: &str = "(47950, 49, 589856, Some(108950)) [(47450, 0, [1016, 18328, 2049]), (47500, 1023, [976, 18328, 2101]), (47550, 1023, [936, 18328, 2137]), (47600, 1023, [896, 18328, 2157]), (47650, 1023, [856, 18328, 2161]), (47700, 1023, [816, 18328, 2149]), (47750, 1023, [776, 18328, 2121]), (47800, 1023, [736, 18328, 2077]), (47850, 1023, [696, 18328, 2017]), (47900, 1023, [656, 18328, 1941])]";
 
+/// A burst at x -0.5 goes out at x +0: `G_TempEntity` makes its point
+/// whole through an integer (0x80cbdea..0x80cbe05), where `f32::trunc`
+/// keeps -0 and the entity carries a word its baseline does not.
+#[test]
+fn a_burst_point_under_zero_goes_out_at_plus_zero() {
+    let mut origin = None;
+    let ran = run(&mut |level, svs| {
+        if svs == ACT_MS {
+            let ps = level.pm_state(0).unwrap();
+            let at = Vec3::new(-0.5, ps.origin.y, ps.origin.z - 0.75);
+            assert!(level.burst_for_test(1, "smoke_grenade_mp", at));
+            let b = level.rt.host.cod4().bursts.last().unwrap();
+            origin = Some((b.origin, at.trunc()));
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    let (got, want) = origin.unwrap();
+    assert_eq!(got.x.to_bits(), 0, "{got}");
+    assert_eq!((got.y, got.z), (want.y, want.z));
+}
+
 /// The splash a claymore planted at `off` from the target's origin hands
 /// each player when it bursts a frame later, `(victim, damage)`, and the
 /// target's health after. Planted with no move, it faces straight down

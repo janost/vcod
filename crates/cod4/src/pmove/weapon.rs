@@ -116,6 +116,9 @@ pub mod wf {
     pub const USING_OFFHAND: u32 = 2;
     pub const HOLDING_BREATH: u32 = 4;
     pub const NO_ADS: u32 = 0x20;
+    /// Night vision on (`G_ClientDoPerFrameNotifies`' `night_vision_on`,
+    /// 0x80b64c1); vcod's pmove never sets it (states 25, 26).
+    pub const NIGHT_VISION: u32 = 0x40;
     /// `disableWeapons`.
     pub const DISABLED: u32 = 0x80;
     /// A fresh trigger pull on a burst weapon (the capture's 0x100 after a

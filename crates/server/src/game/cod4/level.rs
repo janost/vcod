@@ -1306,10 +1306,8 @@ impl Cod4Level {
     /// (0x80b6596..0x80b664b): `weapon_change` with the weapon's name on
     /// each client whose `ps.weapon` moved since the last
     /// (`_hardpoints::hardpointItemWaiter` calls a hardpoint in on it,
-    /// cod4-hud.md 15), then `begin_firing` or `end_firing` where
-    /// `weaponstate` 5 under a `pm_type` up to 6 turned on or off
-    /// (`_battlechatter_mp::claymoreTracking` speaks on it, cod4-combat.md
-    /// 10.2.2). The night vision and sprint pairs are not raised.
+    /// cod4-hud.md 15), then the firing, night vision and sprint pairs
+    /// ([`edge_notifies`], cod4-combat.md 10.2.2, 10.2.3).
     fn per_frame_notifies(&mut self) {
         for slot in 0..self.players.len() {
             let Some(p) = self.players[slot].as_ref() else {
@@ -1318,8 +1316,6 @@ impl Cod4Level {
             if self.rt.client_entity(slot).is_none() {
                 continue;
             }
-            let firing = p.ps.word(ps!("weaponstate")) == pmove::weapon::state::FIRE as u32
-                && p.ps.word(ps!("pm_type")) <= 6;
             let c4 = self.rt.host.cod4_mut();
             let c = &mut c4.clients[slot];
             let w = c.loadout.weapon;
@@ -1331,10 +1327,8 @@ impl Cod4Level {
                     .map_or_else(|| "none".into(), |d| d.name.clone());
                 self.rt.notify_client(slot, "weapon_change", &[&name]);
             }
-            let c = &mut self.rt.host.cod4_mut().clients[slot];
-            if firing != c.firing {
-                c.firing = firing;
-                let name = if firing { "begin_firing" } else { "end_firing" };
+            let edges = &mut self.rt.host.cod4_mut().clients[slot].edges;
+            for name in edge_notifies(&p.ps, edges).into_iter().flatten() {
                 self.rt.notify_client(slot, name, &[]);
             }
         }
@@ -2490,6 +2484,39 @@ fn stop_follow_end(eye: Vec3, view: [f32; 3]) -> Vec3 {
     (forward.as_dvec3() * -40.0 + eye.as_dvec3() + up.as_dvec3() * 10.0).as_vec3()
 }
 
+/// The three pairs `G_ClientDoPerFrameNotifies` raises after
+/// `weapon_change`, in its order, each where `ps` moved off what `seen`
+/// holds, `seen` moved on (cod4-combat.md 10.2.2, 10.2.3): `begin_firing`
+/// and `end_firing` on `weaponstate` 5 under a `pm_type` up to 6
+/// (0x80b65e9..0x80b6637), `night_vision_on` and `_off` on `weapFlags`
+/// 0x40 (0x80b64b0..0x80b64f9), `sprint_begin` and `sprint_end` on
+/// `PM_IsSprinting` (0x8056026: `lastSprintStart` set and past
+/// `lastSprintEnd`; 0x80b64ff..0x80b655e).
+fn edge_notifies(ps: &PlayerState, seen: &mut super::FrameEdges) -> [Option<&'static str>; 3] {
+    let start = ps.word(ps!("sprintState.lastSprintStart")) as i32;
+    let now = super::FrameEdges {
+        firing: ps.word(ps!("weaponstate")) == pmove::weapon::state::FIRE as u32
+            && ps.word(ps!("pm_type")) <= 6,
+        night_vision: ps.word(ps!("weapFlags")) & pmove::weapon::wf::NIGHT_VISION != 0,
+        sprinting: start != 0 && start > ps.word(ps!("sprintState.lastSprintEnd")) as i32,
+    };
+    let edge = |was: bool, is: bool, on: &'static str, off: &'static str| {
+        (was != is).then_some(if is { on } else { off })
+    };
+    let out = [
+        edge(seen.firing, now.firing, "begin_firing", "end_firing"),
+        edge(
+            seen.night_vision,
+            now.night_vision,
+            "night_vision_on",
+            "night_vision_off",
+        ),
+        edge(seen.sprinting, now.sprinting, "sprint_begin", "sprint_end"),
+    ];
+    *seen = now;
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2515,6 +2542,37 @@ mod tests {
             parted |= eye + fwd * -40.0 + up * 10.0 != end;
         }
         assert!(parted);
+    }
+
+    /// Each pair notifies once on its state's rise and once on its fall,
+    /// in 1.7's order; a sprint is one whose start is set and past its end,
+    /// and a `pm_type` past 6 is not firing.
+    #[test]
+    fn the_per_frame_pairs_notify_on_each_edge_in_order() {
+        let mut seen = super::super::FrameEdges::default();
+        let mut ps = PlayerState::default();
+        let mut step = |ps: &PlayerState| -> Vec<&str> {
+            edge_notifies(ps, &mut seen).into_iter().flatten().collect()
+        };
+        assert!(step(&ps).is_empty());
+        ps.set(ps!("weaponstate"), pmove::weapon::state::FIRE as u32);
+        ps.set(ps!("weapFlags"), pmove::weapon::wf::NIGHT_VISION | 2);
+        ps.set(ps!("sprintState.lastSprintStart"), 9000);
+        ps.set(ps!("sprintState.lastSprintEnd"), 8000);
+        assert_eq!(
+            step(&ps),
+            ["begin_firing", "night_vision_on", "sprint_begin"]
+        );
+        assert!(step(&ps).is_empty());
+        ps.set(ps!("pm_type"), 7);
+        ps.set(ps!("sprintState.lastSprintEnd"), 9000);
+        assert_eq!(step(&ps), ["end_firing", "sprint_end"]);
+        ps.set(ps!("weapFlags"), 2);
+        assert_eq!(step(&ps), ["night_vision_off"]);
+        // A start of 0 is no sprint, whatever the end.
+        ps.set(ps!("sprintState.lastSprintStart"), 0);
+        ps.set(ps!("sprintState.lastSprintEnd"), (-50i32) as u32);
+        assert!(step(&ps).is_empty());
     }
 
     /// `SetClientViewAngle`'s `delta_angles`: the spot's view less the last

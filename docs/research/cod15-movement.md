@@ -1015,12 +1015,9 @@ Windows build adds last-bit corrections (1.5 moves 13 to 46, UO sprint
 114 to 125, 1.1 moves 5 to 8) and none past the predictor's 0.1 miss
 epsilon.
 
-Not read on Windows: the terrain point clip (`Terrain::point_clip_stored`
-is the Linux builds'; the client takes the kept one), the patch position
-test, and the facet walk that answers only whether a facet stops a trace
-(1.5 0x41ee90, stores `d1`). Not modelled: the Windows dot products'
-order, `(z n2 + y n1) + x n0` in `CM_FindPlane` (0x41cf00), where vcod
-sums x first.
+The order of the Windows dot products, the patch position test, the
+terrain point clip with the records it reads, and the facet walk of the
+sight trace are in 8.4.
 
 ### 8.2 The rest of the walk on Linux
 
@@ -1300,6 +1297,137 @@ before:
   already comes from `AngleVectors` as 1.5b computes it
   (`pmove::view_vectors`: the angles to radians as floats, `fsincos`
   stored, the products rounded once, 0x43e18).
+
+### 8.4 The clip's sums, the position test and the terrain point clip
+
+Addresses are 1.5 `CoDMP.exe`'s unless named. 1.1's collision code is
+1.5's instruction for instruction with addresses masked (8.1), at 0x1f00
+under 1.5's for the patch code and the terrain clip (`CM_FindPlane` 1.1
+0x41b000, the terrain point clip 0x420d50). VERIFIED (masked diff).
+
+**The order of a sum.** MSVC sums a three-term dot product in an order of
+its own at each site. Each product of two floats is exact at 53 bits and
+the first two products sum in one rounding whichever comes first, so a
+site is named by the product it adds last. Both Linux builds add z last.
+VERIFIED, disassembly:
+
+| Site | 1.5 | Last |
+|---|---|---|
+| `PlaneFromPoints`'s distance, patch and terrain | 0x41c4d5, 0x432bd5 | z |
+| `VectorNormalize`, `VectorNormalize2` | 0x42fc0f, 0x42fe3f | z |
+| `CM_NeedsSubdivision`'s squared deviation | 0x41c524 | x |
+| `CM_FindPlane`'s facing test `n . q < 0`, each point's distance | 0x41cf40, 0x41cf69, 0x41cf9a, 0x41cfcc | x |
+| `CM_PointOnPlaneSide`, its copies inlined in `CM_SetBorderInward` | 0x41d0c8, 0x41d4ce-0x41d61c | x |
+| `ChopWindingInPlace`, `ChopWinding` | 0x420a37, 0x4205b8 | y |
+| `CM_AddFacetBevels`: the edge bevel's distance, each winding point's | 0x41dc92, 0x41dcc1 | x, y |
+| `CM_CheckFacetPlane`'s `d1`, `d2` | 0x41efeb, 0x41f006 | x |
+| point trace: each plane's `d1`, `d2`; the struck surface's `d1`, `d2` | 0x41eb34, 0x41eb51; 0x41ecaa, 0x41eccb | z, y; x, z |
+| the position test | 0x41fb8b | x |
+| terrain record: the edges' dot, both side planes' distances | 0x422492, 0x422578, 0x422606 | x |
+| terrain point clip: the end's distance, the start's, `u`, `v` | 0x422c62, 0x422c8f, 0x422d09, 0x422d43 | z, x, x, x |
+
+`BaseWindingForPlane`'s dot (0x42025a) takes `vup`, an axis, so one
+product is nonzero and any order gives it. VERIFIED (the instructions).
+UO's `CoDUOMP.exe` is another register allocation of the same sums
+(`CM_FindPlane` 0x41e540 and the position test 0x421510 match 1.5's with
+addresses masked; `CM_CheckFacetPlane` 0x420a70 takes its start on the
+stack; the point trace 0x420390 runs the borders four at a time) but for
+one site: its bevel test runs the winding's points four at a time
+(0x41f300-0x41f45a), y last for the first of each four (0x41f300), x last
+for the other three (0x41f353, 0x41f3a7, 0x41f3fb), and y last for the
+points left over (0x41f470). VERIFIED, disassembly.
+
+vcod: `Arith::dot` names the last product at each site and sums z last
+off `Msvc`; `patch::bevel_last` holds UO's bevel order.
+`PatchCollide::generate_msvc` builds 1.1's and 1.5's patch, and UO's
+where one of its bevel tests reads otherwise in the other order
+(`WorldPatch::msvc_uo`, picked under `CollisionWorld::set_uo_client`,
+which the client sets off the install's protocol). A reordered sum parts
+in its last bit only and moves an outcome only where that bit crosses a
+compare or a float's rounding: every patch of every stock map, 16182 at
+the 1.5 and UO install and 15636 at 1.1's, builds the same with every
+`Arith::dot` sum taken z last, and none needs UO's own build. VERIFIED (measured, 2026-11-30).
+
+**The patch position test** (`CM_PositionTestInPatchCollide`, 1.5
+0x41fa90, 1.1 0x41db90, UO 0x421510). VERIFIED, disassembly: each plane's
+`dist + radius` stays on the stack (`fadd [ecx+0xf8]` at 0x41faf6, never
+stored), so does the start shifted by the sphere offset (0x41fb27-0x41fb5d,
+the shift's sign off `n . offset > 0` at 0x41fb1a), and the test is
+`((n2 s2 + n1 s1) + n0 s0) - (dist + radius) <= 0` (0x41fb8b-0x41fbb2),
+the borders the same (0x41fc11-0x41fccf). Both Linux builds store the
+pushed-out distance and the shifted start (bsp-ibsp59-format.md, "Patch
+collision on 1.5 and UO"). The trace's capsule arm (0x41f110) stores
+both, as theirs (0x41f1b9, 0x41f1f5-0x41f236). vcod:
+`PatchCollide::position_test` under `Arith::Msvc`.
+
+**The point trace's quotient.** The Windows point trace (0x41ead0) tests
+each plane's `d1 / (d1 - d2) > 0` on the stack after storing it
+(`fst` at 0x41ebb9), so a quotient under the float range still counts as
+ahead. VERIFIED, disassembly. vcod: `PatchCollide::trace`'s point arm
+under `Arith::Msvc`.
+
+**The terrain records.** The Windows clients build their own triangle
+records (1.5 0x42240d-0x422621, inside the terrain collide build; 1.1
+0x42050d-0x420721 matches with addresses masked; UO 0x423ea3-0x4240ae, the
+same steps in other stack slots). VERIFIED, disassembly:
+
+- the plane: `PlaneFromPoints` (1.5 0x432b40, UO 0x434530, the same sums)
+  on `(p2 - p0) x (p1 - p0)`, stored as UO's Linux build stores it
+  (`PointPlanes::v22`);
+- both edges normalized through the stored `VectorNormalize` (0x42fc00),
+  their dot summed x last and stored (0x4224ae), `k = 1 / (1 - dot^2)`
+  stored (0x4224c6) and each edge times `k` stored;
+- each side plane: the reciprocal of its edge's length stored (0x422526,
+  0x4225a0), each component `(-dot * other + own) * reciprocal` with the
+  sum kept, stored once (0x42253a-0x422570), its distance summed x last
+  and stored (0x422593, 0x422621). UO's Linux build stores the sum and
+  keeps the reciprocal.
+
+**The terrain point clip** (1.5 0x422c50, 1.1 0x420d50, UO 0x4247c0, one
+instruction sequence with addresses masked). VERIFIED, disassembly: the
+end's distance `d2` and the start's `d1` stored (0x422c7a, 0x422ca6) with
+each compare on the stack's value; `(d1 - 0.125) / (d1 - d2)` off the
+stored ones, stored (0x422ccf) and compared unrounded with the trace's
+fraction; `k = d1 / (d1 - d2)` kept; the hit point's x and y stored
+(0x422cef, 0x422cfb), its z stored (0x422d05) after `u`'s product reads it
+unrounded; `u`'s distance stored (0x422d21) but compared unrounded with
+the bounds; `v`'s off the stored z, kept; `u + v` off the stored `u`
+(0x422d6c). vcod: `Terrain::point_clip_msvc` on `PointPlanes::msvc`,
+which the client's world takes under `Arith::Msvc`; it had taken 1.1d's
+kept clip on 1.1d's records.
+
+**The sight trace's facet walk** (0x41ed60, the point arm of 0x41f610,
+called from 0x426f8f, 0x4275ab and 0x4285ca). VERIFIED, disassembly: each
+plane's `d1` stored (0x41eddc), `d2` kept; at the struck surface `d1`
+stored (0x41ef4d), `d2`, `d1 - d2` and `(d1 - 0.125) / (d1 - d2)` kept,
+the last compared with 1.0 (0x41ef88), and the walk returns 0 on the first
+facet that stops the segment (0x41ef9a). INFERRED, off the return: it is
+the sight trace's patch test, as 1.5b's 0x8050b4f (bsp-ibsp59-format.md,
+"Patch collision on 1.5 and UO"). vcod's client runs no sight trace (the
+server's `CollisionWorld::copy_sight_trace` is the only one), so no
+client outcome reads it and vcod leaves it out.
+
+**Against the clients' own code.** `tools/re/cod1_client_clip_vectors.py`
+runs `CM_FindPlane`, the position test, `CM_CheckFacetPlane`, the point
+trace and the terrain record build and point clip of all three exes in
+`x87emu.py` on 860 generated cases
+(`crates/common/tests/fixtures/patch/client-clip-vectors.txt`): the three
+answer every case alike, and vcod answers them all as they do
+(`patch::tests::find_plane_scans_the_pool_as_the_windows_clients`,
+`the_position_test_keeps_the_pushed_plane_as_the_windows_clients`,
+`the_patch_traces_sum_as_the_windows_clients`,
+`terrain::tests::the_point_clip_reads_the_windows_record_as_the_clients`).
+VERIFIED (measured). With the sums in x-first order and the Linux
+position test, vcod parts from them on 26 of 120 `CM_FindPlane` cases
+(half the pools hold a plane at right angles to the triangle's whose
+facing test reads 0 summed x last), 18 of 200 position tests, 27 of 120
+`CM_CheckFacetPlane` cases and none of 120 point traces; its terrain clip
+on 1.1d's records parts on all 300 records and, on the Windows records,
+in 160 clips. VERIFIED (measured, 2026-11-30).
+
+Not read on Windows: the terrain capsule clip, the terrain position test
+and the partition bounds test ahead of the point clip, which the client
+still runs as 1.1d's on 1.1d's records and edge frames.
 
 ## Unchanged
 

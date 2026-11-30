@@ -377,10 +377,11 @@ impl CollisionWorld {
             };
             let stored = PatchCollide::generate_as(w, h, part.tolerance, &points, Arith::Stored)
                 .filter(|s| !s.same_clip(&collide));
-            let msvc = PatchCollide::generate_as(w, h, part.tolerance, &points, Arith::Msvc)
-                .filter(|s| !s.same_clip(&collide));
+            let (msvc, msvc_uo) = PatchCollide::generate_msvc(w, h, part.tolerance, &points)
+                .map_or((None, None), |(m, uo)| (Some(m), uo));
+            let msvc = msvc.filter(|s| !s.same_clip(&collide));
             let (mut lo, mut hi) = (collide.mins, collide.maxs);
-            for s in stored.iter().chain(&msvc) {
+            for s in stored.iter().chain(&msvc).chain(&msvc_uo) {
                 for k in 0..3 {
                     lo[k] = lo[k].min(s.mins[k]);
                     hi[k] = hi[k].max(s.maxs[k]);
@@ -398,6 +399,7 @@ impl CollisionWorld {
                 collide,
                 stored,
                 msvc,
+                msvc_uo,
                 content_flags: mat.content_flags,
                 surface_flags: mat.surface_flags,
                 index: index as u32,
@@ -559,6 +561,7 @@ impl CollisionWorld {
             instances: RwLock::new(Vec::new()),
             any_instance: AtomicBool::new(false),
             arith: AtomicU8::new(Arith::Kept as u8),
+            uo_client: AtomicBool::new(false),
             world_clip: None,
             source: 0,
         }

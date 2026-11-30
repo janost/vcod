@@ -343,11 +343,13 @@ otherwise.
   keep a systeminfo past 1023 bytes. 1.1 lists every pak. A load that stops
   reading a file can drop a pak from the list (`Server::level_paks`,
   handshake doc "The four cvars").
-- A 1.1 systeminfo change of 1000 bytes or more goes as `x`/`z` pieces,
-  from retail's server as from ours. The retail 1.1 client joins them with a
-  stray `"` and dies on a fatal `invalid cvar name string`. Keep the wire
-  shape as retail's. To keep 1.1 clients in, keep the systeminfo under 1000
-  (handshake doc "Configstring 1, systeminfo").
+- A 1.1 systeminfo change of 1000 bytes or more goes as `x`/`z` pieces
+  from retail's server. The retail 1.1 client joins them with a stray `"`
+  and dies on a fatal `invalid cvar name string`. `configstring_commands`
+  keeps retail's shape; vcod-server sends a client past its gamestate a
+  copy trimmed under 1000 instead, a deliberate deviation on protocol 1
+  only (`configstrings::mid_level_systeminfo`, handshake doc
+  "Configstring 1, systeminfo").
 - `entityState.weapon` is 1-based into configstring 7. The ammo and clip
   index tables also start at 1.
 - `health`, `ammo[]`, `ammoclip[]` sit in the playerstate array blocks. A
@@ -554,7 +556,10 @@ otherwise.
   `PoseBuffer::locals_from_kept`, 15.8.3), never the slerped blend. The
   client's world runs `Arith::for_client()` on every protocol: the Windows
   clients are one MSVC build that stores some of those and keeps the rest
-  (8), so a client replay of a Linux capture corrects in the last bits.
+  (8), so a client replay of a Linux capture corrects in the last bits. It
+  sums each dot product in an order of its own per site and builds its own
+  terrain records (8.4); a UO install's client sets
+  `CollisionWorld::set_uo_client`, whose patch build can part from 1.5's.
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in
   retail's BSP leaf order (`leafwalk.rs`). A patch clips only from a leaf on
   the path that lists it: mp_carentan's 69, 109, 283 and 284 are in no list

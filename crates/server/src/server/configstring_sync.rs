@@ -16,9 +16,15 @@ impl Server {
     /// pulls carrying the whole table instead (3.1).
     ///
     /// A value of 1000 bytes or more goes as `x`, `y`..., `z` chunks of 999
-    /// (cod11-server-handshake.md, "Configstring 1, systeminfo").
+    /// (cod11-server-handshake.md, "Configstring 1, systeminfo"), but for
+    /// 1.1's systeminfo, which goes as its shorter mid-level copy.
     pub(super) fn send_configstring_update(&mut self, slot: usize, index: usize) {
-        for cmd in vcod_common::net::configstring_commands(index, self.configstring(index)) {
+        let text = match &self.game.systeminfo {
+            // Not retail's bytes: retail's own `x` kills its 1.1 client (same section).
+            Some((_, full, Some(mid))) if index == 1 && full == self.configstring(1) => mid,
+            _ => self.configstring(index),
+        };
+        for cmd in vcod_common::net::configstring_commands(index, text) {
             self.send_server_command(slot, &cmd);
         }
     }
@@ -284,6 +290,83 @@ mod tests {
             d < s,
             "the announcer's `s 1` came before its `d 525`: {seen:?}"
         );
+    }
+
+    /// A 1.1 systeminfo of 1000..1023 bytes keeps its length in the
+    /// gamestate but reaches a client past it as one `d` under 1000, paks
+    /// trimmed and `sv_serverid` kept: retail's `x` kills its 1.1 client
+    /// (cod11-server-handshake.md, "Configstring 1, systeminfo").
+    #[test]
+    fn a_1000_to_1023_byte_systeminfo_goes_mid_level_as_one_d() {
+        use vcod_common::pk3::PakInfo;
+        let huff = Huffman::new();
+        let now = Instant::now();
+        let mut sv = Server::new(cfg(), now);
+        install_script(
+            &mut sv,
+            crate::game::script::ScriptRuntime::for_test("main() {}"),
+        );
+        let mut nc = begun(&mut sv, now);
+        // The `d` and a snapshot pass the fragment size: a frame per fragment.
+        let mut drain = |sv: &mut Server| {
+            let mut out = Vec::new();
+            for _ in 0..4 {
+                sv.tick(now);
+                for (_, pkt) in sv.take_outgoing() {
+                    if let Some(msg) = nc.process_in(&pkt, &huff).expect("a netchan packet") {
+                        let mut r = MsgReader::new(&msg[4..], &huff);
+                        while r.read_byte() == msg::SVC_SERVER_COMMAND {
+                            r.read_long();
+                            out.push(r.read_big_string());
+                        }
+                    }
+                }
+            }
+            out
+        };
+        drain(&mut sv);
+        let pak = |name: String, checksum: i32| PakInfo {
+            path: format!("main/{name}.pk3").into(),
+            game: "main".into(),
+            name,
+            localized: false,
+            checksum,
+            crcs: Vec::new(),
+        };
+        let mut paks: Vec<PakInfo> = (0..=6)
+            .rev()
+            .map(|i| pak(format!("pak{i}"), 1_000_000_000 + i))
+            .collect();
+        let len = |paks: &[PakInfo]| {
+            let lists = configstrings::PakLists::new(true, paks);
+            configstrings::systeminfo(0x10, FallHeights::default(), false, &lists, None)
+                .to_string()
+                .len()
+        };
+        while len(&paks) < 1000 {
+            let n = paks.len() as i32;
+            paks.push(pak(format!("pakz_filler_{n:02}"), -1_000_000_000 - n));
+        }
+        sv.game.paks = configstrings::PakLists::new(true, &paks);
+        let sent = drain(&mut sv);
+        let full = sv.configstring(1).to_string();
+        assert!((1000..=1023).contains(&full.len()), "{}", full.len());
+        // Unacked, each message resends the reliable commands before it.
+        let mut slot1: Vec<&String> = sent
+            .iter()
+            .filter(|c| c.get(1..4) == Some(" 1 ") && c.starts_with(['d', 'x', 'y', 'z']))
+            .collect();
+        slot1.dedup();
+        assert_eq!(slot1.len(), 1, "{slot1:?}");
+        let mid = slot1[0].strip_prefix("d 1 ").expect("a `d`");
+        assert!(mid.len() < 1000, "{}", mid.len());
+        for key in ["sv_serverid", "sv_paks", "sv_pakNames"] {
+            assert_eq!(
+                info_value_for_key(mid, key),
+                info_value_for_key(&full, key),
+                "{key}"
+            );
+        }
     }
 
     /// A `CS_CONNECTED` client has no table to patch: its gamestate has not

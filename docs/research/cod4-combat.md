@@ -1774,6 +1774,43 @@ through an integer; a float `trunc` keeps -0, which a rocket along yaw 90
 with no spread meets (the view's x is `cos` of 90 degrees, -4.4e-8).
 INFERRED (no take fires one).
 
+#### 10.2.3 The night vision and sprint pairs
+
+After the firing pair the same pass raises two more, each with no argument
+and each on a change from a byte of `gclient_s` (0x80b64b0..0x80b655e).
+VERIFIED (the instructions):
+
+- Night vision: bit 6 of ps +0x10 (`weapFlags` 0x40, 0x80b64c1..0x80b64c6)
+  against +0x3175 notifies `night_vision_on` (the name at 0x821793a, its id
+  at 0x836f174, set at 0x80a40ee) or `night_vision_off` (0x821794a,
+  0x836f176, set at 0x80a4100).
+- Sprint: the byte 0x8056026 returns for the playerstate, `lastSprintStart`
+  (ps +0x5c0) nonzero and greater, signed, than `lastSprintEnd` (+0x5c4)
+  (0x805602c..0x8056040), against +0x3176 notifies `sprint_begin`
+  (0x8217c27, 0x836f1e4, set at 0x80a44de) or `sprint_end` (0x8217c34,
+  0x836f1e6, set at 0x80a44f0). That 0x8056026 is `PM_IsSprinting` is
+  INFERRED.
+
+`ClientSpawn`'s memset of the whole client (0x80a7cc9, 0x3184 bytes) zeroes
+`lastWeapon` (+0x3170) and the three bytes, keeping only the session
+(+0x2f64, 0x110 bytes, 0x80a7c89 and 0x80a7ce3), +0x158 and +0x3168, so a
+respawn's first pass notifies `weapon_change` for the spawn's weapon and
+no pair falls. VERIFIED (the instructions).
+
+Of the 1.7 rawfiles in `common_mp.ff` only `_missions.gsc` waits on any of
+the four: `monitorSprintDistance` on `sprint_begin`, then
+`monitorSingleSprintDistance` sums `distance` every 0.1 s until
+`sprint_end` and `processChallenge` adds it to `ch_marathon`; the thread
+starts on `connected` only under `mayProcessChallenges`
+(`level.rankedMatch`, which `_globallogic.gsc` takes from `sv_pure`; the
+takes run `sv_pure 0`). Neither thread spawns an entity; a completed
+`ch_marathon` goes on to `challengeNotify` and `giveRankXP`, not followed
+here. Nothing waits on the night vision pair. VERIFIED (the rawfiles).
+vcod raises both pairs (`edge_notifies`); its pmove
+runs neither night vision state (25, 26), so `weapFlags` 0x40 never sets
+and the night vision pair never fires. No take sprints or wears the
+goggles (cod4-pmove.md 11).
+
 ### 10.3 The burst
 
 At its fuse `G_ExplodeMissile`, INFERRED: `explode` with the point; an
@@ -1793,7 +1830,10 @@ at the same point. VERIFIED live. Both points are the grenade's
 truncated (`G_TempEntity`'s `SnapVector`, as every temp entity's): the
 resting grenade at x -523.58 goes out as -524 (the field's rounding), its
 burst as -523. VERIFIED (the capture). Ours raises both with those words
-at retail's point. VERIFIED (the gate).
+at retail's point. VERIFIED (the gate). The truncation is `cvttss2si` and
+`fildl` per component (0x80cbdea..0x80cbe05), so a burst at x in (-1, 0)
+goes out +0, as 10.2.2's launches; `f32::trunc` would keep -0, a word the
+entity's baseline lacks. VERIFIED (the instructions).
 
 A claymore or C4 kill needs the `owner` the script gives the grenade on
 `grenade_fire` (`_weapons.gsc` `watchClaymores`, `watchC4`):

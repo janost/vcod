@@ -899,9 +899,8 @@ pub struct Cod4ClientState {
     /// `gclient_s.lastWeapon`: the weapon `G_ClientDoPerFrameNotifies`
     /// last announced with `weapon_change`.
     pub last_weapon: usize,
-    /// `gclient_s` +0x3174: whether that pass last saw the weapon firing
-    /// (`begin_firing`, `end_firing`).
-    pub firing: bool,
+    /// What that pass last saw of the other three pairs.
+    pub edges: FrameEdges,
     /// `gclient_s.lastStand` and `lastStandTime`: Last Stand's down state
     /// and the time before which no damage lands.
     pub last_stand: bool,
@@ -921,10 +920,23 @@ pub struct Cod4ClientState {
     pub guid: String,
 }
 
+/// `gclient_s` +0x3174..0x3176: whether `G_ClientDoPerFrameNotifies` last
+/// saw the client firing, under night vision and sprinting
+/// (cod4-combat.md 10.2.2, 10.2.3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameEdges {
+    pub firing: bool,
+    pub night_vision: bool,
+    pub sprinting: bool,
+}
+
 impl Cod4ClientState {
-    /// `ClientSpawn`'s memset of the playerstate: the weapons, perks and
-    /// weapon flags go; the session's rank stays.
+    /// `ClientSpawn`'s memset of the client (0x80a7cc9, 0x3184 bytes): the
+    /// weapons, perks, weapon flags and the per-frame notifies' state go;
+    /// the session's rank stays.
     pub fn spawned(&mut self) {
+        self.last_weapon = 0;
+        self.edges = FrameEdges::default();
         self.loadout = weapons::Loadout::default();
         self.perks = 0;
         self.weap_flags = 0;

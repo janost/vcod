@@ -297,6 +297,9 @@ pub struct CollisionWorld {
     /// Terrain point traces and patches take 1.5b's and United
     /// Offensive's arithmetic ([`Self::set_arith`]).
     arith: AtomicU8,
+    /// Under `Arith::Msvc`, patches take United Offensive's client's build
+    /// ([`Self::set_uo_client`]).
+    uo_client: AtomicBool,
     /// The world's own clip, when the game brings one
     /// ([`Self::set_world_clip`]).
     world_clip: Option<Arc<dyn WorldClip>>,
@@ -361,6 +364,7 @@ impl Clone for CollisionWorld {
             ),
             any_instance: AtomicBool::new(self.any_instance.load(Ordering::Acquire)),
             arith: AtomicU8::new(self.arith.load(Ordering::Acquire)),
+            uo_client: AtomicBool::new(self.uo_client.load(Ordering::Acquire)),
             world_clip: self.world_clip.clone(),
             source: self.source,
         }
@@ -378,6 +382,9 @@ pub struct WorldPatch {
     /// The same patch as the Windows clients build it ([`Arith::Msvc`]),
     /// where that differs from `collide`.
     pub msvc: Option<PatchCollide>,
+    /// United Offensive's client's build, where its bevel test's order
+    /// makes it differ from `msvc` (`PatchCollide::generate_msvc`).
+    pub msvc_uo: Option<PatchCollide>,
     pub content_flags: u32,
     pub surface_flags: u32,
     /// Its record's index among lump 24's patches, for `describe`.
@@ -387,12 +394,16 @@ pub struct WorldPatch {
 }
 
 impl WorldPatch {
-    /// The build a trace under `arith` clips.
-    pub fn clip(&self, arith: Arith) -> &PatchCollide {
+    /// The build a trace under `arith` clips; `uo` picks United
+    /// Offensive's client's under `Msvc`.
+    pub fn clip(&self, arith: Arith, uo: bool) -> &PatchCollide {
         let other = match arith {
             Arith::Kept => None,
             Arith::Stored => self.stored.as_ref(),
-            Arith::Msvc => self.msvc.as_ref(),
+            Arith::Msvc => uo
+                .then_some(self.msvc_uo.as_ref())
+                .flatten()
+                .or(self.msvc.as_ref()),
         };
         other.unwrap_or(&self.collide)
     }
@@ -409,6 +420,17 @@ impl CollisionWorld {
     /// UO").
     pub fn set_arith(&self, arith: Arith) {
         self.arith.store(arith as u8, Ordering::Release);
+    }
+
+    /// Whether the Windows client predicting is United Offensive's, whose
+    /// patch build can part from 1.1's and 1.5's (cod15-movement.md 8.4).
+    pub fn set_uo_client(&self, uo: bool) {
+        self.uo_client.store(uo, Ordering::Release);
+    }
+
+    /// [`Self::set_uo_client`]'s flag.
+    pub fn uo_client(&self) -> bool {
+        self.uo_client.load(Ordering::Acquire)
     }
 
     /// The build every trace runs as ([`Self::set_arith`]).

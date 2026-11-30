@@ -257,9 +257,10 @@ Where the cut comes from, and why 1.5 and UO have none:
   and stopped sending (`status`: ping 999). Against a 958-byte systeminfo the
   retail server sent `d 1 <text>` and the client stayed in. VERIFIED (live
   capture). A 1.1 client therefore survives a systeminfo change only under
-  1000 bytes, from either server. vcod matches retail here
-  (`net::configstring_commands`); the shape is pinned by
-  `a_1000_to_1023_byte_systeminfo_goes_as_retail_s_x_and_z`.
+  1000 bytes, from either server. `net::configstring_commands` keeps
+  retail's shape, pinned by
+  `a_1000_to_1023_byte_systeminfo_goes_as_retail_s_x_and_z`; vcod-server
+  keeps a 1.1 systeminfo it sends past the gamestate under 1000 (below).
 - 1.1's mid-level refresh in `SV_Frame` has no 1023 cut:
   `SV_SetConfigstring(1, Cvar_InfoString_Big(8))` (0x808d0c7..0x808d0d1)
   sends the whole string. Only `SV_SpawnServer`'s copy is cut. VERIFIED (the
@@ -271,6 +272,45 @@ bytes or more as `x`/`y`/`z` (`net::configstring_commands`). vcod's client
 joins them; 1.1's retail client fails on them, as above. The UO gate `a_pure_server_s_systeminfo_matches_uo` matches both pure
 captures byte for byte, `sv_serverid` included. It loads the recipe's first
 map, then the captured one, since the captures were a second map load (32).
+
+**Deviation from retail.** On protocol 1 vcod-server never sends a
+systeminfo of 1000 bytes or more past the gamestate. A client that has its
+gamestate (a `map_restart`, a systeminfo cvar set, any per-client `d`) is
+sent a second copy trimmed the same way to 999
+(`configstrings::mid_level_systeminfo`), so it goes as one `d`; the
+gamestate keeps the 1023 copy. Retail sends the whole string as `x`/`z` and
+its own 1.1 client dies, as above. vcod's own. What the shorter copy costs:
+
+- The trim takes the referenced pair's stock entries first, then the
+  referenced pair's last, and `sv_paks` only once the referenced pair is the
+  shorter. A 1000..1023-byte string loses one or two stock referenced
+  entries and keeps `sv_paks` whole (the unit test
+  `a_1000_to_1023_byte_systeminfo_goes_mid_level_as_one_d` pins it), so
+  `FS_PakIsPure` passes the same paks. VERIFIED (code).
+- The referenced pair is read by `FS_ComparePaks`, which skips stock paks,
+  from 0x410345 and 0x410389; the gamestate parse calls
+  `CL_SystemInfoChanged` (0x416247), so the next gamestate restores the
+  whole lists before any download check. VERIFIED (the call sites).
+  That those two callers are the download check after a gamestate is
+  INFERRED.
+- The `cp` check reads the server's loaded paks (`FS_LoadedPakPureChecksums`,
+  "The server's check"), not the string, and the client sends `cp` only
+  after a gamestate or a `vid_restart` ("The client side"). VERIFIED (code).
+- 1.5 and UO keep retail's pieces: their clients join them whole. 1.5's
+  `CL_CGameServerCommand` dispatches on the first letter less `B` through
+  the bytes at 0x401954 and the table at 0x401938; `x` is case 3, 0x4017f8,
+  which tokenizes with limit 3 (`push 3`, `Cmd_TokenizeString` 0x42a700)
+  and formats `d %s %s` (0x5a8310) with no quote; `z` (case 5, 0x40171d)
+  re-tokenizes with limit 3, appends the piece and appends no quote.
+  VERIFIED (the instructions).
+- Live (2026-11-30, the rig above, a 1021-byte gamestate copy, `sv_pure
+  1`). Before the change vcod-server sent `x 1`/`z 1` at a `map_restart`
+  and the client died as above (`status`: ping 999). After it every
+  mid-level change went as a 982-byte `d 1` with `sv_serverid` last: the
+  `sv_cheats` flip after a `devmap` to another map, a `set
+  bg_fallDamageMaxHeight 481` under it, two `map_restart`s. The client
+  stayed in (ping 0 to 3), and after a `devmap` back to the first map its
+  `cp` passed: no drop. VERIFIED (live capture).
 
 ### Identical on both maps, index < 140
 
@@ -2726,8 +2766,9 @@ clients unless named.
   runs 0: `tools/run_server.sh` runs retail at 0 for the captures the
   gates replay, and the tests' clients send no `cp`.
 - A 1.1 systeminfo past `MAX_INFO_STRING` loses paks off the list ends, the
-  referenced pair first, never `sv_serverid`; 1.5 and UO keep
-  `BIG_INFO_STRING` ("Configstring 1, systeminfo").
+  referenced pair first, never `sv_serverid`, and the copy sent past the
+  gamestate stays under 1000; 1.5 and UO keep `BIG_INFO_STRING`
+  ("Configstring 1, systeminfo").
 - Downloads (`crates/server/src/download.rs`) are limited on purpose to
   mounted paks listed in `sv_referencedPakNames`: those are all a retail
   client asks for (`FS_ComparePaks` lists from them), and retail's open path
