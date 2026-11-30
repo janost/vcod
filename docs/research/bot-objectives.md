@@ -1562,8 +1562,11 @@ first everywhere.
   that the clock, less the straight-line run at 190 units/s, leaves no 10.5 s
   for.
 - **bas, the defender.** It keeps the charge room of a breached base of its
-  side's, the only way a plant comes; with none breached it attacks with the
-  rest. With its side's charge ticking on the other side's base it holds that
+  side's, the only way a plant comes; with none breached it guards the base
+  of its side's whose health fell in the last 15 s (`BasBaseView::hit`), else
+  one by rank (10.19). Sent to attack with the rest while none was breached,
+  both sides shelled each other's empty bases from opposite ends of the map.
+  With its side's charge ticking on the other side's base it holds that
   charge's room beside the planter instead (one on one, the defender in its
   own room won most fights and defused), and the same once its side has
   breached the other side's last base, charged or not. Trap: called only by
@@ -3704,8 +3707,89 @@ fix. VERIFIED (the runs):
 `bas` kills stay low. VERIFIED (`bas.gsc` 184-185 and 2356-2402; the
 level restart at tick 305 on seed 0): the first round starts after the
 15 s `scr_bas_startrounddelay` and its `map_restart`. VERIFIED (the
-seed 0 run): 62 `bas_attacked` lines against one kill. Whether bots
-that seldom meet on the way to the bases are a bot fault is open.
+seed 0 run): 62 `bas_attacked` lines against one kill. Why the bots
+seldom met: 10.19.
+
+### 10.19 Where a `bas` round's time went, and defenders at home, 2026-11-30
+
+Retail has no bots; measured on vcod-server only.
+
+Where the time went. VERIFIED (a throwaway per-bot print every 20 ticks
+of the position, seat, enemy in sight, target, goal and objective target,
+release, UO, 10 bots, 3600 ticks, seed 0 on mp_foy, mp_italy, mp_kursk,
+mp_ponyri and mp_rhinevalley, 8950 samples, dead bots among them):
+
+| What the bot was doing | share | an enemy within 2000 units | an enemy in sight |
+|---|---|---|---|
+| walking to a breach stand | 40.0% | 15.9% | 2.1% |
+| fetching a launcher | 26.6% | 10.2% | 0.3% |
+| in a seat | 19.0% | 8.7% | 1.2% |
+| before the round (`scr_bas_startrounddelay`) | 7.8% | 1.1% | 0 |
+| firing at a base | 5.3% | 3.8% | 0.8% |
+| guarding or at a charge | 1.3% | 0 | 0 |
+| all | | 11.0% | 1.2% |
+
+- Every objective was the other side's: 7.2's defender attacked while no
+  base of its side was breached, so all five bots of a side went for the
+  other side's three bases. VERIFIED (each map's base origins off the
+  same print): a side's bases stand in a row across the map, 6000 to
+  11000 units from the other side's. The two sides passed each other on
+  the way out (on mp_foy every sample within 2000 units of an enemy fell
+  in ticks 1200 to 2700) and then shelled bases nobody kept.
+- A bot on foot that saw an enemy tracked it. VERIFIED (the print): of
+  106 samples with an enemy in sight, 20 had no target, all of them tank
+  drivers, whose fight is the seat's (10.4, `Bot::seated_fight`).
+- The gametype asks for defenders. VERIFIED (`bas.gsc` in `pakuo01.pk3`):
+  a kill earns `scr_bas_defend_score` and logs `bas_defend` when the
+  victim was planting, struck a base within 10 s (`lastattacktime`, set at
+  3959-3960 on each `MOD_PROJECTILE*`, `MOD_GRENADE*` or `MOD_ARTILLERY*`
+  hit) or stood within 1000 units of the killer's live base
+  (`close_to_an_enemy_base`, 4236-4252), lines 1474-1489; every player's
+  HUD shows each base's health as a bar (`BaseAssault_base_health`,
+  3815-3840, redrawn every 0.5 s; made at 2767-2797). So a side sees which
+  base takes fire.
+
+The rule: a defender that shoots keeps a breached base's charge room as
+before; with none breached, the base of its side's whose health fell in
+the last 15 s (`BAS_HIT_MS`, `Server::track_bas_hits`), else one by rank.
+(`bots::objective::tests::a_bas_defender_keeps_its_bases_the_one_under_fire_first`.)
+
+Measured, release, UO, 10 bots, the five maps. VERIFIED (the runs). 3600
+ticks, seeds 0 to 5; "before" is master's rule, "by rank" a first form
+that guarded a base by rank only, "far" the same from the ways in
+(`GuardHold::Far`), "after" the rule:
+
+| Map | kills before | by rank | far | after | breached before | after |
+|---|---|---|---|---|---|---|
+| mp_foy | 20 | 49 | 41 | 45 | 4 | 0 |
+| mp_italy | 30 | 32 | 32 | 41 | 2 | 0 |
+| mp_kursk | 49 | 24 | 24 | 32 | 2 | 2 |
+| mp_ponyri | 16 | 35 | 35 | 47 | 8 | 0 |
+| mp_rhinevalley | 15 | 32 | 28 | 35 | 2 | 0 |
+| all | 130 | 172 | 160 | 200 | 18 | 2 |
+
+- One standard error of the 30-match kill total: 14.7 before, 8.2 after. `bas_attacked` fell 1994 to 1278 and `bas_defend` rose 5 to 20.
+- mp_kursk alone lost kills (13, 8, 5, 7, 6, 10 before; 8, 5, 5, 5, 3, 6
+  after): its sides met on the way out more than on the other maps
+  (21.5% of the seed 0 samples within 2000 units, 4.1% to 15.6%
+  elsewhere), and with two of five bots home fewer made the trip.
+
+The rounds, 12000 ticks (10 min), seeds 0 and 1. VERIFIED (the runs):
+
+| Build | kills | ticks played | kills a 1000 ticks | bases destroyed | rounds won |
+|---|---|---|---|---|---|
+| before | 159 | 104660 | 1.52 | 38 | 8 of 10 |
+| after | 297 | 117740 | 2.52 | 28 | 2 of 10 |
+
+- Kept. A base now falls at 0.24 a 1000 ticks against 0.36: a breach is
+  contested. VERIFIED (`bas.gsc` 152-153, 161-162): a round runs 30 min
+  by default and `scr_bas_scorelimit` is 3, so a stock round still has
+  room.
+- The 15 s start delay is the script's (10.18), 7.8% of a 3600-tick match.
+
+Left open: a fetch walks to the nearest launcher lying about, often by its
+own side's bases and away from the target, then crosses the map (26.6% of
+the time above).
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 
