@@ -25,7 +25,9 @@ fn mid((lo, hi): script::Bounds) -> [f32; 3] {
 /// under it (but under the middle, which is tapped from anywhere near),
 /// and the use pick's trace from the eye over that floor reaches the
 /// middle too (`item::activate_ent`'s mask, items doc 2.1;
-/// bot-objectives.md 4.2.2, 4.2.5).
+/// bot-objectives.md 4.2.2, 4.2.5). A floor under a sheet of ground
+/// (`nav::under_ground`) is none: a middle over one with no side left is
+/// buried too (bot-objectives.md 4.2.9).
 fn pickup_reach(w: &vcod_common::collision::CollisionWorld, c: [f32; 3]) -> (bool, u16) {
     use vcod_common::collision::{CONTENTS_GLASS, CONTENTS_SOLID};
     use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND, VIEW_STAND};
@@ -44,15 +46,22 @@ fn pickup_reach(w: &vcod_common::collision::CollisionWorld, c: [f32; 3]) -> (boo
         glam::Vec3::new(HALF_WIDTH, HALF_WIDTH, HEIGHT_STAND),
     );
     let stands = |f: glam::Vec3| !w.box_trace(f, f, lo, hi).startsolid;
+    let floor = |p: glam::Vec3| w.point_trace(p, p - glam::Vec3::Z * 128.0, mask, false);
+    let under = |f: &vcod_common::collision::Trace| {
+        f.fraction < 1.0 && crate::nav::under_ground(w, f.endpos)
+    };
     let sides = (0..crate::bots::PICKUP_SIDES)
         .filter(|&k| {
             let p = glam::Vec3::from(crate::bots::pickup_side(c, k));
-            let floor = w.point_trace(p, p - glam::Vec3::Z * 128.0, mask, false);
+            let floor = floor(p);
             let eye = floor.endpos + glam::Vec3::Z * VIEW_STAND;
-            (k == 0 || clear(mid, p) && stands(floor.endpos)) && clear(p, eye) && clear(eye, mid)
+            (k == 0 || clear(mid, p) && stands(floor.endpos))
+                && !under(&floor)
+                && clear(p, eye)
+                && clear(eye, mid)
         })
         .fold(0, |m, k| m | 1 << k);
-    (false, sides)
+    (sides == 0 && under(&floor(mid)), sides)
 }
 
 /// `slot`'s team in a tick's team list, 0 past its end.
@@ -1796,6 +1805,23 @@ mod tests {
             .collect();
         assert_eq!(seen, [0, 6, 7, 8]);
         assert_eq!(pickup_reach(&world, [216.0, 0.0, 16.0]), (true, 0));
+    }
+
+    /// mp_pavlov's documents dropped into the crack at a slope's foot under
+    /// the overhang by (-8593, 10120): the floor under the middle and under
+    /// its southern sides is the base under the terrain, and every eye on
+    /// the ground ends on the world short of the middle (bot-objectives.md
+    /// 4.2.9).
+    #[test]
+    fn a_pickup_over_the_grounds_underside_is_buried() {
+        let Some(fs) = vcod_common::testing::game_fs() else {
+            return;
+        };
+        let entry = fs.resolve_map("mp_pavlov").unwrap();
+        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+        let c = [-8593.448, 10119.974, -86.597496];
+        assert_eq!(pickup_reach(&world.collision, c), (true, 0));
     }
 
     /// Two bots on 1.1's mp_carentan tdm, spawned.

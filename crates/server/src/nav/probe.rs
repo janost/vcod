@@ -477,7 +477,7 @@ pub(super) fn straight_floor(world: &CollisionWorld, from: Vec3, to: Vec3) -> bo
 /// over the feet, not at the head: mp_carentan's terrain runs 38 units over
 /// the base brush west of its boundary wall, and from the head a flood
 /// seeded there walked under it into the town.
-pub(super) fn under_ground(world: &CollisionWorld, p: Vec3) -> bool {
+pub(crate) fn under_ground(world: &CollisionWorld, p: Vec3) -> bool {
     let start = p + Vec3::Z * vcod_common::pmove::STEPSIZE;
     let up = world.point_trace(start, start + Vec3::Z * 8192.0, MASK_PLAYERSOLID, false);
     if let Some(Prim::Tri(t)) = up.hit {
