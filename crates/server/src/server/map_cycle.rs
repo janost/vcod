@@ -105,6 +105,7 @@ impl Server {
         fs.clear_references();
         let bsp = vcod_common::mapworld::find(&*fs, map).map_err(kept)?;
 
+        self.adopt_script_gametype();
         // Step 2: the flag is read off the outgoing level and handed to the
         // incoming one's `G_InitGame`, along with the two tables it decides
         // the fate of.
@@ -163,7 +164,7 @@ impl Server {
         self.print(&spawn_server_banner(map, &fs));
         self.print(&game_init_head(self.game.proto));
         // Step 19. Past the teardown: a failure here leaves no level.
-        self.load_scripts_with(fs, false, carry, save_persist)
+        self.load_scripts_with(fs, None, carry, save_persist)
             .map_err(LoadFailure::Fatal)?;
         self.print(&game_init_tail(self.team_counts()));
         // Step 20. Every client here is `CS_CONNECTED` and pulls the whole
@@ -230,7 +231,7 @@ impl Server {
             return;
         };
         if self.pending_cvar("g_gametype", &self.game.cfg.gametype) != loaded {
-            self.set_cvar("g_gametype", &loaded);
+            self.force_gametype(&loaded);
         }
     }
 
@@ -240,6 +241,7 @@ impl Server {
     /// already `CS_ACTIVE` re-entered (step 11); a `CS_PRIMED` one is
     /// promoted later by its own next message (4.4).
     pub fn map_restart(&mut self) -> Result<(), LoadFailure> {
+        self.adopt_script_gametype();
         // Step 1: a second restart in one frame, or one straight after a
         // spawn, is a no-op. 1.5 and UO test it after step 3 (doc 5.5.1).
         let same_frame = self.game.last_spawn_tick == Some(self.svs_time_ms());
@@ -256,6 +258,18 @@ impl Server {
                 "no paks are mounted"
             )));
         };
+        self.reset_timescale();
+        // The game's own copy of `g_gametype`, which a persisting restart's
+        // `G_InitGame` loads the gametype's scripts by (doc 5.5.2). Its
+        // per-frame update from the table is not modelled: a `setCvar` in
+        // the restart's own frame reaches it here a frame early.
+        let game_copy = self.live_gametype();
+        let pending = self.pending_cvar("g_gametype", &self.game.cfg.gametype);
+        // 1.5's and UO's `Cvar_Get` takes a console `set` out of the latch
+        // (doc 5.5.1 step 3).
+        if self.v15() && pending != game_copy {
+            self.force_gametype(&pending);
+        }
         // Step 3: the escalation. A level that asked to keep its
         // persistence gets the in-place restart even across one of these.
         let save_persist = self
@@ -269,22 +283,32 @@ impl Server {
                 self.drop_pending_gametype();
             }
         } else {
-            let changed = self
-                .game
-                .level_cvars
-                .as_ref()
-                .and_then(|(gametype, max_clients)| {
-                    if *gametype != self.pending_cvar("g_gametype", &self.game.cfg.gametype) {
-                        Some("g_gametype")
-                    } else if *max_clients
-                        != self
-                            .pending_cvar("sv_maxclients", &self.game.cfg.max_clients.to_string())
-                    {
-                        Some("sv_maxclients")
-                    } else {
-                        None
-                    }
-                });
+            // `strcasecmp` on every build: 1.1d of the latch against the live
+            // value (0x8083e50), 1.5b and UO of the loaded gametype against
+            // the live one after step 3 (0x80877e9, 0x80883d4).
+            let gametype_changed = if self.v15() {
+                self.game
+                    .level_cvars
+                    .as_ref()
+                    .is_some_and(|(loaded, _)| !loaded.eq_ignore_ascii_case(&pending))
+            } else {
+                !pending.eq_ignore_ascii_case(&game_copy)
+            };
+            let changed = if gametype_changed {
+                Some("g_gametype")
+            } else {
+                self.game
+                    .level_cvars
+                    .as_ref()
+                    .filter(|(_, max_clients)| {
+                        *max_clients
+                            != self.pending_cvar(
+                                "sv_maxclients",
+                                &self.game.cfg.max_clients.to_string(),
+                            )
+                    })
+                    .map(|_| "sv_maxclients")
+            };
             if let Some(name) = changed {
                 log::info!("{name} variable change -- restarting.");
                 let map = self.game.cfg.map.clone();
@@ -294,6 +318,30 @@ impl Server {
         if same_frame {
             return Ok(());
         }
+        // The `g_gametype` the incoming level's table starts with. 1.5 and
+        // UO store it lower case and write it back (doc 5.5.1 step 8). 1.1
+        // has no such store, and a restart that re-registers the cvars takes
+        // the latch; a persisting one leaves it waiting.
+        let cvar = if self.v15() {
+            let pending = self.pending_cvar("g_gametype", &self.game.cfg.gametype);
+            let lower = pending.to_ascii_lowercase();
+            if lower != pending {
+                self.force_gametype(&lower);
+            }
+            lower
+        } else if save_persist {
+            game_copy.clone()
+        } else {
+            pending
+        };
+        // `G_InitGame` skips `G_RegisterCvars` only under a persisting
+        // restart (1.5b `game.mp.i386.so` 0x4f17f..0x4f18b); otherwise the
+        // game's copy is the table's.
+        let script = if save_persist {
+            game_copy
+        } else {
+            cvar.clone()
+        };
         let (_, carry) = self.lift_persistence();
         // What every client holds of the table, which the incoming level's
         // writes are measured against below.
@@ -332,8 +380,13 @@ impl Server {
         // outgoing level's script is gone and a failure here leaves none.
         self.print(&restart_game_banner(self.game.proto));
         let p = crate::tick_profile::phase("console/map_restart/load");
-        self.load_scripts_with(fs, true, carry, save_persist)
-            .map_err(LoadFailure::Fatal)?;
+        self.load_scripts_with(
+            fs,
+            Some(super::level::RestartGametype { cvar, script }),
+            carry,
+            save_persist,
+        )
+        .map_err(LoadFailure::Fatal)?;
         drop(p);
         // The bots' read of the old level's vehicles goes with it.
         self.game.module.bot_parked = Default::default();
@@ -822,6 +875,174 @@ mod tests {
                 Some(want),
                 "{build}: the map change"
             );
+        }
+    }
+
+    /// One unloaded server per installed CoD1 build, with its paks.
+    fn each_install() -> Vec<(Server, Rc<vcod_common::pk3::Pk3Fs>)> {
+        [
+            (
+                vcod_common::testing::game_fs_11(),
+                &PROTOCOL_V1,
+                "mp_carentan",
+            ),
+            (
+                vcod_common::testing::game_fs_15(),
+                &PROTOCOL_V6,
+                "mp_carentan",
+            ),
+            (vcod_common::testing::uo_fs(), &PROTOCOL_V22, "mp_cassino"),
+        ]
+        .into_iter()
+        .filter_map(|(fs, proto, map)| {
+            let mut sv = Server::new(
+                ServerConfig {
+                    map: map.into(),
+                    ..cfg()
+                },
+                Instant::now(),
+            );
+            sv.set_protocol(proto);
+            Some((sv, Rc::new(fs?)))
+        })
+        .collect()
+    }
+
+    /// [`each_install`] loaded, with `script` as its dm, and whether the
+    /// build is 1.5 or UO.
+    fn each_build(script: Option<&str>) -> Vec<(Server, bool)> {
+        each_install()
+            .into_iter()
+            .map(|(mut sv, fs)| {
+                if let Some(text) = script {
+                    sv.overlay_script("maps/mp/gametypes/dm", text);
+                }
+                sv.load_scripts(fs).expect("load the scripts");
+                let v15 = sv.v15();
+                (sv, v15)
+            })
+            .collect()
+    }
+
+    /// Doc 5.5.2, `client-probes/probe_scriptgt` live: the level's own
+    /// `setCvar("g_gametype", "tdm")` is a forced set. A plain restart
+    /// reloads tdm in place on 1.1 and escalates to a spawn of it on 1.5
+    /// and UO. A persisting one loads tdm's scripts on every build, while
+    /// 1.5 and UO write dm back to the cvar.
+    #[test]
+    fn a_script_set_gametype_reaches_the_restart() {
+        const DM: &str = "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
+             logPrint(\"dm main\\n\"); \
+             if (getCvar(\"probe_sgt\") == \"\") { setCvar(\"probe_sgt\", \"1\"); \
+             setCvar(\"g_gametype\", \"tdm\"); } }";
+        let ran_dm = |sv: &Server| sv.script_log().iter().any(|l| l.contains("dm main"));
+        for persist in [false, true] {
+            for (mut sv, v15) in each_build(Some(DM)) {
+                let build = sv.protocol().transport.version;
+                assert!(ran_dm(&sv), "{build}");
+                assert_eq!(sv.script_cvar("g_gametype").as_deref(), Some("tdm"));
+                sv.game.module.script.as_mut().unwrap().host.save_persist = persist;
+                let id = sv.game.server_id;
+                sv.push_console("map_restart");
+                sv.tick(Instant::now());
+                let want = if v15 && !persist {
+                    console::next_map_id(id)
+                } else {
+                    console::next_restart_id(id)
+                };
+                assert_eq!(sv.game.server_id, want, "{build} persist {persist}");
+                assert!(!ran_dm(&sv), "{build} persist {persist}: dm ran again");
+                let cvar = if v15 && persist { "dm" } else { "tdm" };
+                assert_eq!(
+                    sv.script_cvar("g_gametype").as_deref(),
+                    Some(cvar),
+                    "{build} persist {persist}"
+                );
+            }
+        }
+    }
+
+    /// Every build compares gametypes with `strcasecmp`, so a console `set`
+    /// that changes only the case is no gametype change. 1.5 and UO store
+    /// the gametype lower case at every load (`SV_SpawnServer`'s and the
+    /// restart's 0x8090c9a); 1.1 keeps what was set (doc 5.5.1, 5.5.2).
+    #[test]
+    fn a_gametype_set_in_another_case_restarts_in_place() {
+        for (mut sv, v15) in each_build(None) {
+            let build = sv.protocol().transport.version;
+            let id = sv.game.server_id;
+            sv.push_console("g_gametype DM");
+            sv.push_console("map_restart");
+            sv.tick(Instant::now());
+            assert_eq!(sv.game.server_id, console::next_restart_id(id), "{build}");
+            let want = if v15 { "dm" } else { "DM" };
+            assert_eq!(
+                sv.script_cvar("g_gametype").as_deref(),
+                Some(want),
+                "{build}"
+            );
+            assert_eq!(sv.game.cfg.gametype, want, "{build}");
+
+            sv.push_console("g_gametype TDM");
+            sv.push_console("map mp_harbor");
+            sv.tick(Instant::now() + Duration::from_millis(50));
+            let want = if v15 { "tdm" } else { "TDM" };
+            assert_eq!(
+                sv.script_cvar("g_gametype").as_deref(),
+                Some(want),
+                "{build}"
+            );
+        }
+    }
+
+    /// cod15-protocol-diff.md 12.2: 1.5's and UO's `map_restart` put a
+    /// `timescale` at or under 0 back to 1; the first load keeps one the
+    /// command line set, and 1.1 has no such write.
+    #[test]
+    fn a_15_restart_resets_a_stopped_timescale() {
+        for (mut sv, fs) in each_install() {
+            let build = sv.protocol().transport.version;
+            sv.set_cvar("timescale", "0");
+            sv.load_scripts(fs).expect("load the scripts");
+            assert_eq!(sv.script_cvar("timescale").as_deref(), Some("0"), "{build}");
+            sv.map_restart().expect("the restart failed");
+            let want = if sv.v15() { "1" } else { "0" };
+            assert_eq!(
+                sv.script_cvar("timescale").as_deref(),
+                Some(want),
+                "{build}"
+            );
+        }
+    }
+
+    /// The rotation's `gametype` token compares against the live
+    /// `g_gametype`, not a console `set` waiting in the latch, and folds
+    /// case (1.1d 0x80841c9, 1.5b 0x8087c1b): only a different gametype
+    /// discards what `exitLevel(true)` kept.
+    #[test]
+    fn a_rotation_gametype_token_clears_persistence_against_the_live_value() {
+        for (mut sv, _) in each_build(None) {
+            let build = sv.protocol().transport.version;
+            let now = Instant::now();
+            let keeps = |sv: &Server| sv.game.module.script.as_ref().unwrap().host.save_persist;
+            // `map_rotate` alone; the `map` it queues is dropped.
+            let rotate_once = |sv: &mut Server, rotation: &str, now: Instant| {
+                sv.set_cvar("sv_mapRotation", rotation);
+                sv.game.rotation.current.clear();
+                if let Some(rt) = sv.game.module.script.as_mut() {
+                    rt.host.cvars.set("sv_mapRotationCurrent", "");
+                }
+                sv.exec_console_line("map_rotate", now);
+                sv.core.console.clear();
+            };
+            sv.game.module.script.as_mut().unwrap().host.save_persist = true;
+            rotate_once(&mut sv, "gametype DM map mp_harbor", now);
+            assert!(keeps(&sv), "{build}: the same gametype in capitals");
+
+            sv.push_console("g_gametype tdm");
+            sv.drain_console(now);
+            rotate_once(&mut sv, "gametype tdm map mp_harbor", now);
+            assert!(!keeps(&sv), "{build}: tdm against a level running dm");
         }
     }
 

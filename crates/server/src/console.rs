@@ -299,7 +299,7 @@ impl Rotation {
     /// [`crate::engine::rotation::rotate`]: returns the map to load, or
     /// `Restart` when the rotation names none. A `gametype` token writes
     /// `gametype` and the caller clears its stashed `savePersist` when the
-    /// value changed.
+    /// token differs from the live value.
     pub fn rotate(
         &mut self,
         full: &str,
