@@ -2352,6 +2352,13 @@ fn route_core<W: BotWorld>(
         if view.fatigue.is_some() {
             view.sprint_room = follower.straight_run(g, at.into());
         }
+        // Off the ground off a jump since the last tick.
+        if ps
+            .as_ref()
+            .is_some_and(|ps| ps.since_jump_ms < crate::server::FRAME_MS as f32 && !ps.on_ladder)
+        {
+            follower.took_off(g);
+        }
         view.jump = follower.jump_cued(g);
         view.leap = follower.leaping(g);
         // A jump edge proved aimed beside its top: steer there.
@@ -2363,8 +2370,12 @@ fn route_core<W: BotWorld>(
             // A jump that fails from rest there is planned round; the body
             // holds still meanwhile.
             let round = collision.is_some_and(|w| follower.rest_jump_fails(g, w, foot));
+            if !round {
+                follower.held_for_jump();
+            }
             view.waypoint = Some(if round { at } else { foot });
             view.stop = true;
+            view.stop_on = true;
             view.jump = false;
         }
         if let Some(p) = rest {

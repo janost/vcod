@@ -260,6 +260,20 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the top's floor, nearer the top than the foot, walks on: sent back to a foot
   level with its top, it walks off the ledge it jumped onto
   (bot-navigation.md 3.16).
+- A bot comes to rest on a jump edge's foot node itself (`BotView::stop_on`),
+  not 6 short as on a leap's foot: from 5 off, a jump up mp_pavlov's slope
+  fell that the node's walk made. It jumps a jump edge once, as the walks
+  that proved it did, and walks on from where the jump left it
+  (`Follower::took_off`): no second cue, no hold on the foot. Held for a
+  second jump, or jumping again off the ledge it fell back onto, a UO bot on
+  mp_chateau's stair never took the step at 159 the proving walk took after
+  its own jump fell back (bot-navigation.md 3.13.22).
+- A plan whose first node only a jump reaches (`walkable_start`'s jump flag)
+  plans again once the body stands more than a step over where that walk
+  set off (`Follower::start_z`). Held there for the jump instead, a UO bot
+  that jumped out of mp_cassino's roof dent onto the roof waited out the
+  penalty, dropped back off and jumped up again, round and round
+  (bot-navigation.md 3.13.22).
 - Every walk's body moves by the rules `nav::with_rules` set on its thread
   (`nav::body`). The build, `par_map`'s workers and every server's bot pass
   set them (CoD2's through its graph's `NavGraph::moving`). A walk that

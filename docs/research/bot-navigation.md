@@ -4558,6 +4558,206 @@ runs):
 
   Seeds 122, 136 and 239 hold the plain row's windows, as on "rekey".
 
+### 3.13.22 The jump edges' leftovers at UO, 2026-11-30
+
+3.13.15's, 3.13.20's and 3.13.21's open items, on master 0c4dd6626,
+release: 3.13.15's sets (`bot_match GAMETYPE=re BOTS=10 TICKS=6000`, its
+six maps, UO seeds 0 to 95, 1.1 seeds 0 to 31) and 3.13.20's (UO
+mp_cassino `tdm`, vehicles on, 1800 ticks, seeds 0 to 255), each with its
+`REDRAW=1` control. Master's mp_cassino rows read 3.13.21's "final" rows
+to the count. Traced with a temporary per-tick print of the bot's origin,
+velocity, waypoint, cues, cmd, goal and follower (the edge under way,
+`idle`, the avoided edges, the jump start) and of each `jump_wait` hold.
+VERIFIED (the runs, the print):
+
+- At UO master stalls 1235 and 2148 bot-ticks: mp_chateau 669 and 1080,
+  mp_pavlov 482 and 997. Of master's 95 and 144 stalled windows, 52
+  and 65 start on 3.13.5's stair (x 990 to 1135, y 850 to 1090), 28 and
+  61 on 3.13.15's slope (x -8850 to -8690, y 10080 to 10210, under 0). mp_cassino's `gated` 233 and 6 are seeds
+  122 (188) and 136 (43), both by the roof dent. At 1.1 mp_pavlov stalls
+  16 and 0; seed 16 (3.13.19's 46) stalls 0.
+
+#### The stop 5.5 short of the foot
+
+A stop's waypoint within a climb of the feet (`Bot::think`'s `foot`) is
+slowed onto at `flat / 48` of the key and let go inside half of
+`LEAP_FOOT`, 6: the last key before the let-go is about 16, a unit a
+tick, and friction stops the body within one more. INFERRED (the code).
+On mp_pavlov seed 14 (bot 4) the waits on a foot ended 5.69, 5.02, 4.92
+and 5.17 off the node. VERIFIED (the print). So 3.13.15's 5.2 to 5.9 and
+its `rest_jump_fails` point share the cause: the walk from the node at
+rest is not where the body rests.
+
+The fix: a `jump_wait` hold sets `BotView::stop_on`; the body closes on
+the node itself, at a key of at least 24, and is let go inside 1
+(`bots::walk::tests::a_bot_held_for_a_jump_closes_on_the_foot`). Waits
+on mp_pavlov seed 14 and mp_chateau seeds 11 and 26 end 0.02 to 0.72 off
+the node, so `rest_jump_fails`' walk from the node is the jump from where
+the body rests. VERIFIED (the print). A
+leap's foot and the other stops keep the 6.
+
+#### mp_cassino's roof dent
+
+Seed 136's bot 4 and seed 122's bot 2. The roof at 303 east of the
+trench at 256 is beams a standing box rests on; a box drops to 280 at
+(4940 to 4950, -1410 to -1425), the dent. VERIFIED (box traces down,
+UO's world in a lib test). Node numbers below are the server's graph.
+VERIFIED (the print):
+
+- Plain edges from 1411 (4938, -1393, 303) and from 1868 (4944, -1433,
+  303) to 2356 (4991, -1440, 303) cross the roof by the dent. A bot that
+  came onto 1411 or 1868 off the jump up crossed toward 2356, lost the
+  ground at about (4954.5, -1406.5, 303.1) and fell into the dent (seed
+  136 ticks 631 to 640, seed 122 ticks 1427 to 1432). 3.13.15's level-edge rule
+  avoids the edge, as it should.
+- From the dent's floor `walkable_start` gives node 973 (4896, -1384,
+  280) with a jump. The bot jumped out onto the roof's rim at (4938.4,
+  -1409.8, 303.1), and `jump_wait` held it there, a jump start's foot
+  being where the body stands, for UO's penalty: 21 to 27 ticks. Then it
+  dropped off the roof to 973, jumped up again by 973 to 1411 or 1868,
+  crossed and fell into the dent again: seed 122's bot fell in five
+  times between ticks 1428 and 1776.
+- Seed 136 adds the 5.25-short rest by node 558 (4896, -1337, 280): set
+  off from (4891.3, -1334.7) the bot ran along the roof's face without a
+  jump into the corner at (4907, -1404, 280), where its goal swapped
+  every tick between a teammate's give way (`give_way`) and its tank,
+  from tick 503 to 547. The body did not move, but its velocity read
+  about 51 units/s on the ticks it pressed toward the tank and 6 on the
+  others, so it read still (`MATE_STILL`, 10) one tick in two. Not
+  fixed.
+
+The fix (`Follower::start_z`): a plan whose first node only a jump
+reaches plans again once the body is on the ground more than a step over
+where `walkable_start`'s walk set off
+(`nav::follower::tests::a_jump_start_made_plans_again`). From the rim
+`walkable_start` gives the node at (4938, -1393, 303) by a walk.
+VERIFIED (a lib test over UO's world). On master with only this, seeds 122 and 136 read `gated` 0
+and 27. VERIFIED (the runs).
+
+Why the crossing loses the ground there is not traced: in the lib test's
+world the walks from the bot's spots at its pace arrive, and that world's
+graph numbers its nodes otherwise, so it is not the server's.
+
+#### The stair: the walk that proves it jumps once
+
+On the build with the stop and the jump start above, mp_chateau seed
+11's bot 9 jumped from 5378
+(1088.0, 927.5, 143.1) for 4694 (1056.0, 959.6, 172.1) at tick 1297,
+struck the landing's face and drifted west to x 1015; the walk on from
+the bot's own state that tick, the server's world, ran the same path to
+the unit (ticks 1298 to 1306), landed on a ledge at 168 at (1015.6,
+956.9), walked back east, came down to 143 at (1048.0, 956.9) and walked
+up the step at 159 onto (1058.2, 961.1, 166.1): arrived, with its jump.
+VERIFIED (the print, a temporary call of `walk_with` in the bot's pass).
+The walk jumps once; one that does not arrive reports where it came to
+(`walk_sliding`'s `armed`). INFERRED (the code). The bot jumped again off
+the ledge (ticks 1312 to 1315), landed under the penalty and was held on
+the foot, its stall count running on from the jump, until the edge was
+avoided at tick 1360; then 5222 and 5533 to 4694 the same, each held
+about 31 ticks (ticks 1379 to 1463). VERIFIED (the print).
+
+The fixes:
+
+- A bot jumps a jump edge once (`Follower::took_off`, off
+  `ps.since_jump_ms` under a frame): after it no jump is cued and
+  `jump_wait` holds nowhere, until the plan or the edge under way changes
+  (`nav::follower::tests::a_jump_edge_is_jumped_once`). With it, the
+  same bot, on 5533 to 4694, jumped from (1050.5, 955.4) at tick 1315,
+  landed on 143 at (1086.7, 964.8), walked west and up the step at
+  (1060.1, 960.2, 159.1) onto 4694 at tick 1334. VERIFIED (the print).
+- A tick held for a jump edge's jump does not count toward the stall
+  (`STUCK_TICKS`) until that many have on the edge
+  (`Follower::held_for_jump`,
+  `nav::follower::tests::a_jump_edge_held_for_its_jump_is_kept_through_the_hold`).
+  3.13.15's "wait" spared every held tick; this spares 40 an edge, and
+  with the jump once a hold comes only before it.
+
+The pinned ticks in the air on mp_pavlov's slope (3.13.15) are second
+jumps on the same edge: with the jump once there are none. The slope
+does not get better for it: the jump edges onto 10847 (-8744, 10112,
+-20) and 10284 (-8766, 10110, -16) fail from the bots' runs, each fall
+now costs the stall count's 40 ticks, and on seed 15 the plan takes the
+plain way by 9610 and 10744 after four of the slope's jump edges were
+given up (ticks 322 to 577). VERIFIED (the print). Not traced further.
+
+#### Measured
+
+Builds add up: "stop" is the foot, "dent" the jump start on it, "once"
+the jump once and the hold on it; "once, no hold" leaves the hold out.
+The 1.1 rows of "once" and "once, no hold" read the same to the count.
+One standard error of a row at UO: `stalled` 150 to 357, captures 45 to
+49, pickups 68 to 73, wins 31 to 35, kills 166 to 176; at 1.1: 18 to 41,
+23 to 25, 36 to 38, 20 to 24, 106 to 117. VERIFIED (the runs):
+
+| Build | stalled | mp_chateau | mp_pavlov | captures | pickups | att W | def W | kills |
+|---|---|---|---|---|---|---|---|---|
+| UO master | 1235 | 669 | 482 | 1691 | 4021 | 1705 | 839 | 19396 |
+| UO master, redrawn | 2148 | 1080 | 997 | 1620 | 4094 | 1707 | 855 | 19498 |
+| UO stop | 1120 | 497 | 470 | 1674 | 4108 | 1728 | 840 | 19409 |
+| UO stop, redrawn | 1847 | 924 | 887 | 1678 | 4092 | 1705 | 827 | 19371 |
+| UO once, no hold | 1035 | 47 | 895 | 1623 | 4088 | 1723 | 819 | 19494 |
+| UO once, no hold, redrawn | 863 | 181 | 658 | 1643 | 4069 | 1688 | 854 | 19341 |
+| UO once | 944 | 104 | 709 | 1624 | 4064 | 1718 | 824 | 19442 |
+| UO once, redrawn | 729 | 180 | 525 | 1655 | 4076 | 1695 | 846 | 19340 |
+| 1.1 master | 38 | 0 | 16 | 440 | 1432 | 540 | 381 | 6981 |
+| 1.1 master, redrawn | 25 | 0 | 0 | 436 | 1431 | 525 | 384 | 6966 |
+| 1.1 stop | 44 | 6 | 16 | 447 | 1434 | 537 | 389 | 7015 |
+| 1.1 stop, redrawn | 69 | 42 | 0 | 428 | 1441 | 534 | 384 | 6985 |
+| 1.1 once | 64 | 0 | 0 | 455 | 1437 | 536 | 374 | 6932 |
+| 1.1 once, redrawn | 32 | 0 | 0 | 456 | 1453 | 524 | 371 | 6904 |
+
+mp_cassino, as 3.13.20 (one standard error of kills 39 to 45, of
+`blocked` 489 to 666). VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|
+| master | 233 | 3 | 231 | 3088 | 13105 | 4904 | 583 | 85368 |
+| master, redrawn | 6 | 3 | 3 | 3053 | 13429 | 5178 | 690 | 84390 |
+| stop | 216 | 8 | 214 | 3074 | 13275 | 5278 | 966 | 86263 |
+| stop, redrawn | 261 | 4 | 260 | 3093 | 13479 | 5014 | 719 | 80484 |
+| dent | 2 | 1 | 0 | 3111 | 13290 | 5644 | 1090 | 83304 |
+| dent, redrawn | 54 | 2 | 53 | 3101 | 13667 | 5166 | 766 | 84535 |
+| once, no hold | 2 | 1 | 0 | 3060 | 13661 | 5345 | 653 | 88943 |
+| once, no hold, redrawn | 37 | 3 | 29 | 3120 | 13637 | 5016 | 673 | 88350 |
+| once | 2 | 1 | 0 | 3066 | 13720 | 5439 | 534 | 89385 |
+| once, redrawn | 46 | 5 | 36 | 3129 | 13655 | 5215 | 829 | 87172 |
+
+- VERIFIED (the runs): at UO "once" stalls 291 and 1419 under master
+  (1.3 and 4.1 standard errors of master's rows), mp_chateau 565 and 900
+  of it; windows starting on the stair go from 52 and 65 to 18 and 17,
+  on the slope from 28 and 61 to 45 and 32.
+  mp_pavlov moves +227 and -472. Captures move -67 and +35, pickups +43
+  and -18, kills +46 and -158, each under 1.5 standard errors.
+- VERIFIED (the runs): the hold on "once, no hold" moves `stalled` -91
+  and -134, mp_pavlov -186 and -133, each under one standard error, the
+  same way on both rows; nothing else past one. Kept.
+- VERIFIED (the runs): "stop" alone puts more bots on mp_cassino's roof
+  and into the dent's round (seeds 201, 43 and 116, and 74, 69 and 77
+  redrawn, each window from the trench at (4938, -1317, 256)); "dent"
+  takes them back. Seeds 122
+  and 136 read 0 from "dent" on.
+- VERIFIED (the runs): at 1.1 the 64 and 32 of "once" are mp_rocket's
+  pit of 3.16 (seeds 26, 4 and 10; 15), where a jump from against the
+  pit's south wall at (9264, 5930, 338) rises to 359 and the edge is
+  given up after it. Under one standard error of the row. Not traced
+  further.
+- CoD2 (`GAME=cod2`, mp_toujane `dm`, seeds 1 to 12) and CoD4
+  (`GAME=cod4`, mp_crash `war`, seeds 1 to 8), master against "once":
+  `stalled` 0 and 0 on both; kills 1152 and 1122, 556 and 581. VERIFIED
+  (the runs).
+- The committed build reads "once"'s lines to the count on mp_cassino
+  seeds 0 to 15 and mp_chateau and mp_pavlov seeds 0 to 7. VERIFIED (the
+  runs). Kept, all four.
+
+Tried, not kept: after the one jump, one more jump from rest on the
+foot (a second `jump_wait` hold an edge). At UO, plain row only, 1289
+against "once"'s 944, mp_chateau 268, mp_pavlov 896. The run's build
+also kept the retry used across plans. VERIFIED (the runs).
+
+Left open: mp_pavlov's slope edges onto 10847 and 10284, the roof
+crossing's fall into the dent, the give way read off a pinned body's
+velocity, and 3.16's pit jump from against its wall at 1.1.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

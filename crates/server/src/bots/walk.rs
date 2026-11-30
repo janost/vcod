@@ -359,20 +359,25 @@ impl Bot {
         // stop into a corner (bot-combat.md 17.1).
         if let Some(w) = foot {
             let flat = (w[0] - view.origin[0]).hypot(w[1] - view.origin[1]);
-            let slow = if flat < crate::nav::LEAP_FOOT * 0.5 {
+            // A jump's foot is closed on to the node at a creep's least key:
+            // let go 6 short, the body came to rest 5 to 6 off it, where a
+            // jump up mp_pavlov's slope fell that the node's walk made
+            // (bot-navigation.md 3.13.22).
+            let (band, least) = if view.stop_on {
+                (FOOT_ON, FOOT_KEY / 127.0)
+            } else {
+                (crate::nav::LEAP_FOOT * 0.5, 0.0)
+            };
+            let slow = if flat < band {
                 0.0
             } else {
-                (flat / LEAP_SLOW).min(1.0)
+                (flat / LEAP_SLOW).clamp(least, 1.0)
             };
             if recall_look {
                 forward = (f32::from(forward) * slow) as i8;
                 cmd.right = (f32::from(cmd.right) * slow) as i8;
             } else {
-                forward = if slow == 0.0 {
-                    0
-                } else {
-                    (flat / LEAP_SLOW * 127.0).min(127.0) as i8
-                };
+                forward = (slow * 127.0) as i8;
             }
         }
         // Engaging overrides all of this: `footwork` owns the move keys and
@@ -981,6 +986,11 @@ const CORNERED: u32 = 3;
 const CORNER: f32 = 96.0;
 /// Inside this of a leap's foot, flat, the run slows in proportion.
 const LEAP_SLOW: f32 = 48.0;
+/// How near a jump's foot, flat, the body is let go to rest on it
+/// ([`BotView::stop_on`]), and the least key it closes on it at: a tick at
+/// that key moves about a unit from rest.
+const FOOT_ON: f32 = 1.0;
+const FOOT_KEY: f32 = 24.0;
 /// Under this pace, units/s, the keys keep the path's own run: no
 /// pre-aim turns them.
 const RECALL_PACE: f32 = 66.0;
@@ -1503,6 +1513,23 @@ mod tests {
         v.waypoint = Some([60.0, -40.0, -76.0]);
         let ups: Vec<i8> = (0..3).map(|_| bot.think(&v).up).collect();
         assert_eq!(ups, [0, 0, 127], "the third cmd against the key jumps");
+    }
+
+    /// On a jump edge's foot held for the jump (`BotView::stop_on`) the body
+    /// closes on the node itself: let go 6 short, as on a leap's foot, it
+    /// came to rest 5 to 6 off it on mp_pavlov's slope, where the jump from
+    /// there fell (bot-navigation.md 3.13.22).
+    #[test]
+    fn a_bot_held_for_a_jump_closes_on_the_foot() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.stop = true;
+        v.waypoint = Some([4.0, 0.0, 64.0]);
+        assert_eq!(bot.think(&v).forward, 0, "a leap's foot");
+        v.stop_on = true;
+        assert_eq!(bot.think(&v).forward, FOOT_KEY as i8);
+        v.waypoint = Some([0.5, 0.0, 64.0]);
+        assert_eq!(bot.think(&v).forward, 0, "on the node");
     }
 
     /// At a leap's foot the run slows and stops on it; the leap itself
