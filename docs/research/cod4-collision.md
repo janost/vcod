@@ -1205,9 +1205,11 @@ but where marked:
 - The pass record 0x817d0ac(`rec`, `pass`) stores `pass` (+0), its
   `r.ownerNum` less one or -1 (+4; -1 too for `ENTITYNUM_NONE` or an
   `ownerNum` of 0) and four flags: +8 1, +9 0, +0xa 1, +0xb 1
-  (0x817d0b9..0x817d0f8). `G_LocationalTrace` (0x80b4034), its passed form
-  (0x80b3fc6) and `G_TraceCapsule` (0x80b409e) are its callers. VERIFIED
-  (the instructions).
+  (0x817d0b9..0x817d0f8). `G_LocationalTrace` (0x80b4034), 0x80b3fb2 (at
+  0x80b3fc6; it then clears +0xb, 0x80b3fcb, so what the pass entity owns
+  is met; its one caller is 0x8089f7e) and `G_TraceCapsule` (0x80b409e)
+  are its callers. The passed form (0x80b3f06) builds none (3.4.1.3).
+  VERIFIED (the instructions).
 - `SV_PointTraceToEntity` (0x817dcca), past the contents test, with a
   record whose `pass` is not 0x3ff: +8 set, the entity numbered `pass` is
   out (0x817e090); +9 set, the one numbered `rec+4`, the pass entity's
@@ -1244,8 +1246,90 @@ but where marked:
   (`cod4_trace::locational4`), the same rows.
   `cod4_trace::tests::bullet_trace_passes_a_script_model_as_retail` runs
   the probe and reads retail's seven lines. VERIFIED (the run, ours). The
-  owner tests vcod's bodies run (`clip::Cod4Clip`, `Body4::owner`) are
-  outside this take.
+  owner tests on entities that have an owner are 3.4.1.3's.
+
+#### 3.4.1.3 Grenades and the pass entity's owner
+
+- `SV_Trace`'s point arm hands the record to `SV_PointTraceToEntity`
+  (clip +0x24, 0x817d3dc), 3.4.1.2's tests. Its box arm copies the record's
+  pass and owner into its clip (+0x48 and +0x4c, 0x817d41d..0x817d428), and
+  the box walk's clip 0x817e258 reads no flag: with a pass not 0x3ff it
+  skips the pass entity, then, for an entity with an `r.ownerNum`, one
+  owned by the pass entity or by its owner (0x817e28e..0x817e2bd). VERIFIED
+  (the instructions).
+- `SV_TracePassed` (0x817d0fe) and `SV_SightTrace` (0x817cf14) walk
+  through 0x811e6c0 into 0x817d6ac, which takes two pass entities (clip
+  +0x18, +0x1c) and skips each and what it owns (0x817d6e5..0x817d737):
+  nothing sharing a pass entity's owner. VERIFIED (the instructions).
+- Who runs which (VERIFIED, the calls and immediates):
+
+  | Caller | Trace | Pass | Owner tests |
+  |---|---|---|---|
+  | `bulletTrace` (0x80c667e) | `G_LocationalTrace` 0x80b4020 | `ignoreEnt` | pass, owned by it, sharing its owner |
+  | `bulletTracePassed` (0x80bef13) | 0x80b3f06, `SV_TracePassed` | `ignoreEnt`, 0x3ff | pass, owned by it |
+  | `sightTracePassed` (0x80c0210) | `G_SightTrace` 0x80b3ebe, `SV_SightTrace` | `ignoreEnt`, 0x3ff (0x80b3ecb) | pass, owned by it |
+  | `physicsTrace`, `playerPhysicsTrace` (0x80be80e, 0x80c1ec6) | `G_TraceCapsule` 0x80b408a | 0x3ff (0x80be7e8, 0x80c1ea0) | none |
+  | pmove (`PM_trace` 0x8055f10, handler table 0x826af40 slot 1) | `G_TraceCapsule` | the client | pass, owned by it, sharing its owner |
+  | `G_RunMissile` (0x809740c) | `G_LocationalTrace` | the missile's `r.ownerNum - 1`, else 0x3ff (0x80973c9..0x80973df) | pass, owned by it, sharing its owner |
+
+- `G_InitGrenadeEntity` (0x8094268) gives a grenade contents 0x2100
+  (0x809429e), 0x200000 more for `offhandClass` 1 (0x8094445), `svFlags` 4
+  (0x8094374) and the thrower as `r.ownerNum` (0x8094325); `G_FireGrenade`
+  sets its model to the weapon's `projectileModel` (weapDef +0x584,
+  0x809460f, into 0x80cae3a at 0x8094628). `G_FireRocket` (0x8096d04)
+  writes no contents. VERIFIED (the instructions). 0x2100 shares only
+  0x2000 with `MASK_SHOT` (0x2806831) and the missile's clip mask
+  (0x2806891, 0x8094345), nothing with the sight and physics masks
+  (3.4.1.1) or `MASK_PLAYERSOLID` (0x2810011), so only the bullet and
+  missile traces meet a grenade, by its model's collision (the DObj arm,
+  3.4.1.1). VERIFIED (the immediates).
+- `crates/cod4/tests/fixtures/clip/owner-pass-mp_crash-1.7.txt`
+  (2026-11-30): two `cod4_probe` clients on retail mp_crash (stock `war`,
+  `devmap`), the `owner_pass` probe
+  (`tests/fixtures/gsc/owner_pass/maps/mp/mp_crash_fx.gsc`) logging, once
+  the shooter's two grenades rest, a `bulletTrace` straight down through
+  each from 40 above to 8 below, passing nothing, itself, the other
+  grenade, the thrower and the other player, the same to a unit above and
+  a `bulletTracePassed` to a unit above, then one onto the thrower passing
+  a grenade. VERIFIED (the run), each row:
+  - C4 (`c4_mp`): passing nothing or the other player, the trace meets the
+    C4 (fraction 0.771381 for `a`, 0.714947 for `b`); passing itself, the
+    other C4 or the thrower it goes through to the floor. `bulletTracePassed`
+    passing the other C4 is blocked by this one (0), passing itself or the
+    thrower clear (1).
+  - Claymores (`claymore_mp`): every trace goes through to the floor
+    (fraction 0.864587, 0.864585) and every `bulletTracePassed` is clear.
+    The model has no collision the trace meets.
+  - Either weapon: the trace onto the thrower passing a grenade meets him
+    (0.426786), so the pass entity's owner is met (record +9 0).
+- vcod: `cod4_trace::locational4` folds `entity_damage::grenade_boxes`
+  (every grenade whose `projectileModel` has collision, at its
+  `r.currentOrigin` and angles) with the script models, skipping what the
+  record skips (`combat::Pass` with the pass entity's owner off
+  `owner_num`: a missile's thrower or launching vehicle, a mantle block's
+  climber); `bulletTracePassed` skips with no owner, as `SV_TracePassed`.
+  `cod4_trace::tests::a_trace_passes_what_shares_the_pass_entitys_owner_as_retail`
+  places the take's grenades and the thrower's body and reads all 22 rows
+  retail's (fractions within 2e-5 of the printed six digits). VERIFIED
+  (the run, ours). Before, the trace met no grenade and 6 rows parted
+  (each C4's `none`, `other` and `player`); with the grenades in and no
+  shared-owner test, `a_other` and `b_other` meet the C4 they pass by; with
+  the shared-owner test in `bulletTracePassed` too, those two read clear.
+  VERIFIED (the runs, ours).
+- `clip::Cod4Clip`'s bodies skip the pass entity and what it owns: a mantle
+  block (contents 0x10000) is the only body with an owner, only pmove's
+  mask holds 0x10000, and pmove's pass is a client, which has no owner in
+  vcod, so the shared-owner test would put none out. VERIFIED (the code,
+  ours). A turret's user owns it (0x80b8c26), but no turret writes contents
+  (0x80b88da, 0x80c0f52), so no trace meets one. VERIFIED (the
+  instructions). Players get an owner only in `LinkPlayerToVehicle`
+  (0x80ce216), the use of a handler whose vehicles no 1.7 MP builtin
+  spawns (`spawnHelicopter`'s handler 0x17 has no use). INFERRED (the
+  handler table at 0x826d250..0x826d290).
+- Rounds (`Bullet_Fire`'s `G_LocationalTrace` under `MASK_SHOT`) and the
+  missile trace meet a grenade the same way on retail; vcod's `bullet.rs`
+  and `missile_trace` fold none. INFERRED (the callers, the mask); no take
+  shoots a C4.
 
 ### 3.5 The client's leaf list
 

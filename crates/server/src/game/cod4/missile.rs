@@ -2149,6 +2149,21 @@ impl Bearing {
 }
 
 impl Missile4 {
+    /// Test-facing: a grenade of `weapon` that `owner` threw, at rest at
+    /// `origin` turned by `angles`.
+    #[cfg(test)]
+    pub(crate) fn resting_for_test(
+        id: EntId,
+        weapon: u32,
+        owner: usize,
+        origin: Vec3,
+        angles: Vec3,
+    ) -> Self {
+        let mut m = Self::fresh(id, weapon, Some(owner), origin, 0, String::new());
+        m.angles = angles;
+        m
+    }
+
     /// The Sidewinder and Hellfire steering (cod4-gsc.md 3.2): both
     /// pushes worked out off the velocity, then added to it.
     fn steer_at(&mut self, d: &WeaponDef, target: Vec3) {

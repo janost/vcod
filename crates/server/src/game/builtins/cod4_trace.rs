@@ -14,6 +14,7 @@ use vcod_gsc::{ArrayKey, Cx, ErrorKind, Target, Value};
 
 use super::Builtin;
 use crate::game::cod4::clip::Cod4Clip;
+use crate::game::combat::Pass;
 use crate::game::host::GameHost;
 
 pub const NAMES: &[(&str, Builtin)] = &[
@@ -53,10 +54,11 @@ pub(crate) fn trace4(
 
 /// `G_LocationalTrace` (0x80b4020) for a point as the script's bullet
 /// traces run it, with no priority map (0x80c6660): [`trace4`], then the
-/// script models' and the helicopters' model collision under 0x2080.
+/// script models', the grenades' and the helicopters' model collision.
 /// `SV_ClipMoveToEntity` poses a body (`svFlags` 2) and walks its hit boxes
 /// only under a priority map (0x817de86..0x817de8f), so a player meets the
-/// trace as its capsule and eases no controls (cod4-combat.md 3.3).
+/// trace as its capsule and eases no controls (cod4-combat.md 3.3). Its pass
+/// record also passes what shares the pass entity's owner.
 pub(crate) fn locational4(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -65,11 +67,46 @@ pub(crate) fn locational4(
     pass: u32,
     mask: u32,
 ) -> Option<Tr> {
-    let mut t = trace4(host, start, end, Vec3::ZERO, Vec3::ZERO, pass, mask)?;
+    let owner = owner_num(host, pass);
+    locational_passing(host, cx, start, end, Pass { ent: pass, owner }, mask)
+}
+
+/// `r.ownerNum` of entity `n` as the pass record reads it (0x817d0c5..0x817d0f8):
+/// a missile's thrower or launching vehicle, a mantle blockage's climber.
+/// Nothing else vcod traces carries one (cod4-collision.md 3.4.1.3).
+fn owner_num(host: &GameHost, n: u32) -> Option<u32> {
+    let c4 = host.cod4();
+    if let Some(m) = c4.missiles.iter().find(|m| m.id.0 == n) {
+        return m.launcher.map(|v| v.0).or(m.owner.map(|s| s as u32));
+    }
+    c4.trace_bodies.iter().find(|b| b.entity == n)?.owner
+}
+
+/// [`locational4`] skipping what `pass` skips: `SV_Trace`'s record
+/// (0x817dd03..0x817dd56) or `SV_TracePassed`'s pass (0x817d6e5..0x817d70b),
+/// which keeps the pass entity's owner out of it.
+fn locational_passing(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    start: Vec3,
+    end: Vec3,
+    pass: Pass,
+    mask: u32,
+) -> Option<Tr> {
+    let mut t = trace4(host, start, end, Vec3::ZERO, Vec3::ZERO, pass.ent, mask)?;
     // A nearer contact takes the entity's number and contents
     // (0x817dfef..0x817e087; cod4-collision.md 3.4.1.1).
-    for b in crate::game::cod4::entity_damage::script_model_boxes(host, cx, mask) {
-        if b.id.0 == pass {
+    let mut models: Vec<_> = crate::game::cod4::entity_damage::script_model_boxes(host, cx, mask)
+        .into_iter()
+        .map(|b| {
+            let link = host.ents.get(b.id).and_then(|e| e.link.as_ref());
+            let contents = link.map_or(0, |l| l.contents as u32);
+            (b, None, contents)
+        })
+        .collect();
+    models.extend(crate::game::cod4::entity_damage::grenade_boxes(host, mask));
+    for (b, owner, contents) in models {
+        if pass.skips(b.id.0, owner) {
             continue;
         }
         let Some(m) = b
@@ -78,16 +115,17 @@ pub(crate) fn locational4(
         else {
             continue;
         };
-        let contents = host.ents.get(b.id).and_then(|e| e.link.as_ref());
         t.fraction = m.fraction;
         t.normal = m.normal;
         t.surface_flags = m.surface_flags;
-        t.contents = contents.map_or(0, |l| l.contents as u32);
+        t.contents = contents;
         t.entity_num = b.id.0;
         t.walkable = m.normal.z >= 0.7;
     }
     let limit = if t.startsolid { 0.0 } else { t.fraction };
-    let skip = (pass < WORLD).then(|| host.ents.handle(pass)).flatten();
+    let skip = (pass.ent < WORLD)
+        .then(|| host.ents.handle(pass.ent))
+        .flatten();
     if let Some(h) = crate::game::cod4::vehicle::heli_trace(host, start, end, limit, skip, mask) {
         t.fraction = h.fraction;
         t.normal = h.normal;
@@ -185,6 +223,16 @@ impl Query {
     fn locational(&self, host: &mut GameHost, cx: &mut Cx) -> Tr {
         locational4(host, cx, self.start, self.end, self.pass, self.mask).unwrap_or_default()
     }
+
+    /// Its passed form (0x80b3f06), through `SV_TracePassed`: the pass
+    /// entity and what it owns are passed, what shares its owner met.
+    fn locational_passed(&self, host: &mut GameHost, cx: &mut Cx) -> Tr {
+        let pass = Pass {
+            ent: self.pass,
+            owner: None,
+        };
+        locational_passing(host, cx, self.start, self.end, pass, self.mask).unwrap_or_default()
+    }
 }
 
 /// Nothing met on the way.
@@ -250,7 +298,9 @@ fn bullet_trace_passed(
     _: Option<Target>,
     a: &[Value],
 ) -> Result<Value, ErrorKind> {
-    Ok(clear(&Query::read(a, MASK_BULLET)?.locational(host, cx)))
+    Ok(clear(
+        &Query::read(a, MASK_BULLET)?.locational_passed(host, cx),
+    ))
 }
 
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (0x80c0198):
@@ -447,6 +497,156 @@ PROBE pass done";
             .filter_map(|(_, l)| l.strip_prefix("PROBE pass").map(|_| l.trim_end()))
             .collect();
         assert_eq!(ours.join("\n"), RETAIL);
+    }
+
+    /// The owner pass take (cod4-collision.md 3.4.1.3): two C4s, then two
+    /// claymores, that one player threw. `bulletTrace` passes a C4 passing
+    /// the other C4, which shares its owner, or the thrower, and meets it
+    /// passing another player; `bulletTracePassed` meets it passing the
+    /// other C4; the thrower is met passing his C4; no trace meets a
+    /// claymore.
+    #[test]
+    fn a_trace_passes_what_shares_the_pass_entitys_owner_as_retail() {
+        const TAKE: &str =
+            include_str!("../../../../cod4/tests/fixtures/clip/owner-pass-mp_crash-1.7.txt");
+        let Some(mut rt) = level() else {
+            return;
+        };
+        // The thrower's and the other player's slots.
+        const SHOOTER: u32 = 1;
+        const PLAYER: u32 = 0;
+        let mut rows = 0;
+        let mut bad = Vec::new();
+        for section in TAKE.split("# weapon ").skip(1) {
+            let (weapon, lines) = section.split_once('\n').unwrap();
+            let words = |key: &str| -> Vec<f32> {
+                let line = lines
+                    .lines()
+                    .find(|l| l.starts_with(&format!("PROBE owner {key} ")))
+                    .unwrap();
+                line.split(' ')
+                    .skip(4)
+                    .map(|w| w.parse().unwrap())
+                    .collect()
+            };
+            let v = |w: &[f32]| Vec3::new(w[0], w[1], w[2]);
+            let (wa, wb, ws) = (words("a"), words("b"), words("shooter"));
+            rt.with_host(|host, cx| {
+                let w = super::super::cod4::register_weapon(host, weapon).unwrap() as u32;
+                let mut grenade = |o: &[f32]| {
+                    let id = host.ents.spawn(cx).unwrap();
+                    let m = crate::game::cod4::missile::Missile4::resting_for_test(
+                        id,
+                        w,
+                        SHOOTER as usize,
+                        v(o),
+                        v(&o[3..]),
+                    );
+                    host.cod4_mut().missiles.push(m);
+                    id.0
+                };
+                let (a, b) = (grenade(&wa), grenade(&wb));
+                let shooter = v(&ws);
+                host.cod4_mut().trace_bodies = vec![Body4 {
+                    entity: SHOOTER,
+                    origin: shooter,
+                    mins: Vec3::new(-15.0, -15.0, 0.0),
+                    maxs: Vec3::new(15.0, 15.0, 70.0),
+                    contents: CONTENTS_BODY,
+                    owner: None,
+                }];
+                let name = |e: u32, over: u32, other: u32| match e {
+                    e if e == over => "self",
+                    e if e == other => "other",
+                    SHOOTER => "shooter",
+                    _ => "none",
+                };
+                let mask = MASK_BULLET & !CONTENTS_BODY;
+                let mut ours = Vec::new();
+                for (key, over, other, at) in [("a", a, b, &wa), ("b", b, a, &wb)] {
+                    let origin = v(at);
+                    let top = origin + Vec3::new(0.0, 0.0, 40.0);
+                    let bottom = origin - Vec3::new(0.0, 0.0, 8.0);
+                    let inside = origin + Vec3::new(0.0, 0.0, 1.0);
+                    let passes = [
+                        ("none", NONE),
+                        ("self", over),
+                        ("other", other),
+                        ("thrower", SHOOTER),
+                        ("player", PLAYER),
+                    ];
+                    for (p, pass) in passes {
+                        let r = locational4(host, cx, top, bottom, pass, mask).unwrap();
+                        let s = locational4(host, cx, top, inside, pass, mask).unwrap();
+                        let q = Query {
+                            start: top,
+                            end: inside,
+                            mask,
+                            pass,
+                        };
+                        let ok = q.locational_passed(host, cx);
+                        let (rn, sn) = (
+                            name(r.entity_num, over, other),
+                            name(s.entity_num, over, other),
+                        );
+                        ours.push((
+                            format!("{key}_{p}"),
+                            rn,
+                            r.fraction,
+                            sn,
+                            s.fraction,
+                            clear(&ok),
+                        ));
+                    }
+                }
+                let start = shooter + Vec3::new(0.0, 0.0, 100.0);
+                let end = shooter + Vec3::new(0.0, 0.0, 30.0);
+                let t = locational4(host, cx, start, end, a, MASK_BULLET).unwrap();
+                let q = Query {
+                    start,
+                    end,
+                    mask: MASK_BULLET,
+                    pass: a,
+                };
+                let p = q.locational_passed(host, cx);
+                let retail = |key: &str| -> Vec<&str> {
+                    let prefix = format!("PROBE owner {key} ");
+                    let row = lines.lines().find_map(|l| l.strip_prefix(&prefix));
+                    row.unwrap().split(' ').collect()
+                };
+                let near = |x: f32, r: &str| (x - r.parse::<f32>().unwrap()).abs() < 2e-5;
+                let passed = |v: &Value, r: &str| *v == Value::Int(r.parse().unwrap());
+                for (key, rn, rf, sn, sf, ok) in ours {
+                    let w = retail(&key);
+                    rows += 1;
+                    if !(w[0] == rn && near(rf, w[1]) && w[2] == sn && near(sf, w[3]))
+                        || !passed(&ok, w[4])
+                    {
+                        bad.push(format!(
+                            "{weapon} {key}: retail {w:?}, ours {rn} {rf} {sn} {sf} {ok:?}"
+                        ));
+                    }
+                }
+                let (w, wp) = (retail("thrower_pass_a"), retail("thrower_passed_a"));
+                rows += 1;
+                let tn = name(t.entity_num, a, b);
+                if !(w[0] == tn && near(t.fraction, w[1]) && passed(&clear(&p), wp[0])) {
+                    bad.push(format!(
+                        "{weapon} thrower: retail {w:?} {wp:?}, ours {tn} {} {:?}",
+                        t.fraction,
+                        clear(&p)
+                    ));
+                }
+                host.cod4_mut().missiles.clear();
+            });
+        }
+        assert_eq!(rows, 22);
+        assert!(
+            bad.is_empty(),
+            "{} of {rows} part:\n{}",
+            bad.len(),
+            bad.join("\n")
+        );
     }
 
     /// Retail's 400 `bulletTrace` calls on mp_crash (cod4-collision.md

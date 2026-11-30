@@ -490,6 +490,8 @@ impl WeaponFile {
         world_models: Vec<Option<String>>,
         projectile: Option<String>,
     ) -> WeaponFile {
+        let mut def = weapons::WeaponDef4::of(w);
+        def.projectile_model = projectile.as_deref().map(str::to_ascii_lowercase);
         let models = world_models
             .iter()
             .flatten()
@@ -506,7 +508,7 @@ impl WeaponFile {
             world_models,
             models,
             alt,
-            def: weapons::WeaponDef4::of(w),
+            def,
             pm: vcod_cod4::pmove::weapon::WeaponDef::of(w),
             use_hint: hint("useHintString"),
             drop_hint: hint("dropHintString"),

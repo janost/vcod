@@ -186,6 +186,67 @@ pub(crate) fn script_model_boxes(host: &mut GameHost, cx: &mut Cx, mask: u32) ->
     boxes_of(host, cx, ids)
 }
 
+/// Every grenade whose contents meet `mask` and whose projectile model has
+/// collision, as a locational trace meets it, with its `r.ownerNum` (the
+/// thrower) and contents: `G_InitGrenadeEntity` gives it contents 0x2100, 0x202100 for
+/// an `offhandClass` 1 weapon (0x809429e, 0x8094445), and `svFlags` 4
+/// (0x8094374), so the trace takes the DObj arm (cod4-collision.md
+/// 3.4.1.3). A rocket's contents are 0, and a burst's carrier is left out.
+pub(crate) fn grenade_boxes(host: &mut GameHost, mask: u32) -> Vec<(DamageBox, Option<u32>, u32)> {
+    let c4 = host.cod4();
+    let mut found = Vec::new();
+    for m in c4
+        .missiles
+        .iter()
+        .filter(|m| !m.rocket && m.free_at.is_none())
+    {
+        let contents = if m.pickup { 0x20_2100 } else { 0x2100 };
+        let def = c4.table.defs.get(m.weapon as usize);
+        let Some(model) = def.and_then(|d| d.projectile_model.clone()) else {
+            continue;
+        };
+        if contents & mask == 0 || host.ents.get(m.id).is_none() {
+            continue;
+        }
+        let Some(surfs) = c4.model_coll.get(&model).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let part = ModelPart {
+            surfs: surfs.clone(),
+            bones: c4.model_bones.get(&model).cloned().unwrap_or_default(),
+            hidden: [0; 4],
+            model: String::new(),
+            tag: String::new(),
+            at: Vec3::ZERO,
+            rot: Quat::IDENTITY,
+        };
+        let owner = m.owner.map(|s| s as u32);
+        found.push((m.id, m.origin, m.angles, model, part, owner, contents));
+    }
+    let mut out = Vec::new();
+    for (id, origin, angles, model, part, owner, contents) in found {
+        let parts = vec![part];
+        let bounds = *host
+            .cod4_mut()
+            .box_bounds
+            .entry((model, Vec::new()))
+            .or_insert_with(|| parts_bounds(&parts));
+        let Some((mins, maxs)) = bounds else {
+            continue;
+        };
+        let b = DamageBox {
+            id,
+            origin,
+            axis: vcod_common::x87::angles_to_axis(angles),
+            mins,
+            maxs,
+            parts,
+        };
+        out.push((b, owner, contents));
+    }
+    out
+}
+
 fn script_models(host: &GameHost, mask: u32) -> Vec<EntId> {
     use crate::game::entity::LinkKind;
     host.ents
