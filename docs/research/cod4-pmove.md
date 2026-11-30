@@ -655,7 +655,49 @@ ended, less the recharge pause in ms stored and truncated (0x80573cb) when
 `sprintDelay` is set. VERIFIED. `BG_GetMaxSprintTime` (0x80526a4) is
 `player_sprintTime` times 1000 stored, times the weapon's
 `sprintDurationScale` (WeaponDef 0x420) and `perk_sprintMultiplier` under
-perk 0x400, truncated, at most 0x3fff ms. VERIFIED. No capture sprints yet.
+perk 0x400, truncated, at most 0x3fff ms. VERIFIED.
+
+### 11.1 The capture
+
+`play-1.7-sprint-sprinter.txt` (its recipe in its header): a probe set
+down by `setviewpos` on mp_crash at (1683, -1298), the body at z 65,
+runs a circle from 6.5 s past its spawn, turning 90 degrees a second, and
+works the sprint key, under the `sprint_notify` gsc, which prints each
+`sprint_begin` and `sprint_end` with `getTime()`. Its class carries perk
+0x4400, Extreme Conditioning's 0x400 among them. Each sprint as the
+playerstate shows it, VERIFIED live:
+
+| key | `lastSprintStart` | `sprintStartMaxLength` | ends | how | notifies |
+|---|---|---|---|---|---|
+| held from 7 s | 53234 | 8000 | 61234 | the time limit: `sprintDelay` 1, `sprintButtonUpRequired` 1 until the key comes up | 53300, 61300 |
+| pressed at 15.8 s | none: 800 to 900 ms left, under `player_sprintMinTime` | | | | |
+| held from 17.5 s | 63750 | 2516 | 64734 | the jump key: `sprintDelay` 0, the latch left at 0 | 63800, 64800 |
+| still held | 64834, in the air (`pm_flags` 0xc000) | 1632 | 65734 | the crouch key | 64900, 65800 |
+| pressed at 20.5 s | 66734 | 1732 | 67551 | a second press: the latch 1 until the key comes up | 66800, 67600 |
+
+- The allowance is section 11's: 8000 is 4000 under the perk's 2; the
+  second sprint's 2516 is the 2516 ms since the first ran out
+  (`player_sprintRechargePause` 0); the third's 1632 the second's 1532
+  unused and 100 ms; the fourth's 1732 the third's 732 and 1000.
+  VERIFIED live.
+- Letting go of the key ends nothing: the third sprint ran past its
+  release at 19 s to the crouch key, the fourth past its at 21 s to the
+  next press. VERIFIED live.
+- A sprint the jump key ended starts again in the air once that key is
+  up, the sprint key still down, 100 ms later here, the latch reading 0
+  between. VERIFIED live. The takeoff clears the latch the jump key's
+  end set (section 10). INFERRED (ours, which clears it there, matches
+  the rows).
+- The two notifies come in the frame whose playerstate first shows the
+  change, as night vision's do (cod4-combat.md 10.2.3.1, the frame's last
+  thread pass). VERIFIED live. `G_RunFrame`'s entity loop also runs
+  0x816534c after an entity's think (0x80b6713). VERIFIED (the call).
+
+`cod4_moves_ab` replays the capture from 47000, armed and with the anim
+script: the sprint words, the weapon's sprint states (22 to 24), the
+speed, `bobCycle` and the legs' sprint anim match retail on every row but
+two (13.2). `cod4_sprint_ab` runs it through vcod-server under the same
+gsc: every print matches retail's line and time. VERIFIED (the gates).
 
 ## 12. Dvars
 
@@ -722,6 +764,7 @@ row's cmds.
 | fly | 438 | 1303 | 438 | 438 | 0.000 units |
 | mantle | 297 | 882 | 297 | 297 | 0.000 units |
 | lunge | 147 | 441 | 23 (first: row 155, the server's events) | 146 | 0.000 units |
+| sprint | 534 | 3169 | 172 (first: row 237, 13.2) | 532 | 0.000 units |
 
 VERIFIED (the gate's output). The walk's free run matches retail bit for
 bit over 42 s of running, strafing into walls, jumping, crouching and the
@@ -765,6 +808,20 @@ server holds the float itself.
   rows and the touch gate's flyer every row. VERIFIED (the gates).
 - The armed walk's frag throw (`grenadeTimeLeft`, the server's fuse) and
   the lunge's server events stay (the reasons in the gate).
+- The sprint capture's `origin[0]`, an ulp off on rows 237 (55650: ours
+  1547.2949, 0x44c16970, retail 0x44c1696f) and 292 (58400: ours
+  0x44c07c4d, retail 0x44c07c4e), both inside the first sprint. Row 237
+  slides along brush 2669's +y face at y -1303.1324 (`origin[1]` held at
+  -1288.0073, `velocity[1]` 0); row 292 runs in the open, at (-167, -213)
+  a second. VERIFIED (`MOVES_TRACE=sprint:resync:237` and `:292`). The
+  wire's velocity is snapped whole, so a velocity a fraction of an ulp
+  off shows only where it tips the origin's rounding. INFERRED. The
+  sprint's factor in `PM_CmdScale_Walk` is `fmuls` on the kept product
+  (0x8059d89..0x8059d8e), as ours multiplies it, and the product is
+  stored across `PM_CmdScaleForStance` (0x8059dad) and the weapon's lookup
+  (0x8059a2c) as ours stores it. VERIFIED (the instructions). Every sprint
+  word matches on both rows; vcod-server's free run holds each error for
+  12 and 32 snapshots (`cod4_sprint_ab`'s gap). Open.
 - Closed: the walk's z one bit off on the terrain (24 rows), the sign of a
   zero vz after it (11), the mantle capture's walk-off z (7) and the frag
   replay's (4) were the triangle arm's capsule kernels; the steep step
@@ -790,8 +847,7 @@ server holds the float itself.
 
 - `PM_StepSlideMove` (0x805e930) and `PM_SlideMove` (0x805e030) are read
   in section 5; the rest of pmove in the kept model is unread.
-- Captures for the sprint, the ladder, a prone body and the sighted
-  walk. The ladder's kept values (section 7's last list) wait on its
+- Captures for the ladder, a prone body and the sighted walk. The ladder's kept values (section 7's last list) wait on its
   capture.
 - The server's open items are section 15's last list.
 

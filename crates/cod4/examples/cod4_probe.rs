@@ -6,7 +6,7 @@
 //! and the move messages are `vcod_cod4::net::conn`'s, the client's own.
 //!
 //!     cargo run -p vcod-cod4 --example cod4_probe -- HOST:PORT OUT.txt [--secs 15] [--auth 127.0.0.2]
-//!         [--team allies|axis|spectator] [--class assault_mp,0] [--script walk|idle|follow|shoot|fly|mantle|frag|flash|melee|lunge|auto|saw|swap|throwback|sway|poses|prone|rocket|sticky|plant|push]
+//!         [--team allies|axis|spectator] [--class assault_mp,0] [--script walk|idle|follow|shoot|fly|mantle|frag|flash|melee|lunge|auto|saw|swap|throwback|sway|poses|prone|rocket|sticky|plant|push|sprint]
 //!         [--name NAME] [--qport N] [--iwds MAIN_DIR] [--no-cp] [--goto "X Y Z"] [--scores] [--weapon N] [--pitch P]
 //!         [--download auto|FILE,FILE...] [--dl-dir DIR] [--cmd "SECS TEXT"]...
 //!
@@ -62,6 +62,12 @@
 //! `push` faces `--face` level, walks forward 3 to 6 s, strafes right 6
 //! to 7 s, backs off 7 to 8.5 s and walks forward again 8.5 to 10 s: into
 //! a player standing ahead (the touch capture, cod4-pmove.md 15.2).
+//! `sprint` runs a circle from 6.5 s, starting along `--face` and turning
+//! 90 degrees a second to the left: the sprint key from 7 s held past its
+//! time limit to 15.6 s, pressed again at 15.8 s (too little left), from
+//! 17.5 s to 19 s with a jump at 18.5 s, the crouch key at 19.5 s, and
+//! from 20.5 s with a second press at 21.3 s; the run stops at 22.5 s (the
+//! sprint capture, cod4-pmove.md 11.1).
 //! `--respawn` restarts the script's clock and `--goto` on every spawn;
 //! `--fire-after SECS` holds attack back until another player has been
 //! within 400 units for SECS; `--aim-z Z` aims Z over the nearest
@@ -155,6 +161,9 @@ enum Script {
     /// Walks along `--face` into what is ahead, strafes, backs off and
     /// walks in again.
     Push,
+    /// Runs a circle, sprinting to the time limit, into the recharge, into
+    /// a jump, a crouch and a second press.
+    Sprint,
 }
 
 /// The aims `saw`, `rocket` and `swap` read: `--face`, the `--weapon`
@@ -436,6 +445,32 @@ fn script_cmd(
             }
             if within(7.0, 8.5) {
                 c.forwardmove = -127;
+            }
+        }
+        Script::Sprint => {
+            pitch = 0.0;
+            yaw = face;
+            if let Some(s) = s.filter(|&s| s >= 6.5) {
+                yaw = (face + 90.0 * (s - 6.5)) % 360.0;
+            }
+            if within(6.5, 22.5) {
+                c.forwardmove = 127;
+            }
+            let held = [
+                (7.0, 15.6),
+                (15.8, 15.9),
+                (17.5, 19.0),
+                (20.5, 21.0),
+                (21.3, 21.5),
+            ];
+            if held.iter().any(|&(a, b)| within(a, b)) {
+                c.buttons |= vcod_cod4::pmove::button::SPRINT;
+            }
+            if within(18.5, 18.6) {
+                c.buttons |= buttons::JUMP;
+            }
+            if within(19.5, 19.9) {
+                c.buttons |= buttons::CROUCH;
             }
         }
         Script::Mantle => {
@@ -757,6 +792,7 @@ fn main() -> Result<()> {
         Some("sticky") => Script::Sticky,
         Some("plant") => Script::Plant,
         Some("push") => Script::Push,
+        Some("sprint") => Script::Sprint,
         Some(s) => bail!("unknown script {s}"),
     };
     let name = opt("--name").map_or("vcodprobe", String::as_str);
