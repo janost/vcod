@@ -239,7 +239,8 @@ Each tick a bot does the first of these that applies:
   ([research/bot-navigation.md](research/bot-navigation.md) section 2).
 - A bot follows its path with the keys a player would press, and takes a
   risky drop only when no other route exists (bot-navigation.md section
-  3). Paths and probes are worked out on up to four threads without
+  3). It jumps a jump link once, as the simulated body did, and walks on
+  from where it lands (section 3.13.22). Paths and probes are worked out on up to four threads without
   changing how any bot moves ([usage.md](usage.md#environment-variables)).
 - It plans round a teammate standing in its way or a parked UO vehicle,
   and on CoD1, 1.5 and UO round any body. Two bots meeting head-on with
