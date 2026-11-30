@@ -228,9 +228,10 @@ The weapon byte is the client's own pick
 - Weapon HUD: the clip as bullets, weapon name, offhand icons and
   counts, a low clip's red pulse, a low reserve in red. The action slots
   (night vision, grenade launcher, earned hardpoints).
-- Low-health overlay and hit direction icons (19), cursor hints with key
-  names (20), grenade indicators (21), mantle, hold breath and invalid
-  command hints, XP and score bars (23).
+- Low-health overlay and hit direction icons (19), the night vision
+  goggles overlay (25), cursor hints with key names (20), grenade
+  indicators (21), mantle, hold breath and invalid command hints, XP and
+  score bars (23).
 - The crosshair with the weapon's spread (Steady Aim's narrower), scope
   overlays, a mounted gun's reticle, `cg_crosshairDynamic`, the team
   colours over a player once `cg_friendlyNameFadeIn` or
@@ -256,8 +257,8 @@ The weapon byte is the client's own pick
 sounds through each alias's falloff curve and, on 2D rows, its speaker
 map's stereo level: footsteps (Dead Silence's quiet ones), landings,
 shots at the shooter's `tag_flash`, reloads, hits, bounces, explodes, the
-knife, the map's ambient, entity loop sounds (a brush model's at its
-middle), `playSound` and `playSoundAsMaster`. `EV_STOPSOUNDS` stops an
+knife, night vision, the map's ambient, entity loop sounds (a brush
+model's at its middle), `playSound` and `playSoundAsMaster`. `EV_STOPSOUNDS` stops an
 entity's voices. A voice started off its entity turns round it.
 
 **Effects** ([cod4-effects.md](../research/cod4-effects.md)), on the
@@ -417,8 +418,9 @@ against a retail kill capture, entity numbers included:
   the helicopter's attractor; the helicopter's guided rockets steer.
 - Melee swings and hurts; `kill` works under `sv_cheats` (10.4, 10.5).
 - Night vision goes on and off on the action slot's press, at once and
-  with its notifies, as 1.7's does; a press inside a burst is lost
-  (10.2.3.1).
+  with its notifies and `item_nightvision_on` / `_off`, as 1.7's does; a
+  press inside a burst is lost, and a respawn takes the goggles off
+  (10.2.3.1, 10.2.3.2).
 - A fall past `bg_fallDamageMinHeight` hurts by 1.7's share of max
   health (16).
 - Retail captures gate a rocket's flight, a grenade's throw back, a
