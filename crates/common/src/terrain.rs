@@ -1946,8 +1946,10 @@ mod tests {
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 
+    /// A NaN prints as x87's default NaN: arm64 makes 0/0 positive.
     fn hex(x: f32) -> String {
-        format!("{:08x}", x.to_bits())
+        let bits = if x.is_nan() { 0xffc0_0000 } else { x.to_bits() };
+        format!("{bits:08x}")
     }
 
     /// `<n> <points> <k> <k x 3 corners>`: a partition built from a
