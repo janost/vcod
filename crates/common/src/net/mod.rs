@@ -3445,6 +3445,23 @@ mod tests {
         assert_eq!(c.events, vec![NetEvent::ConfigstringChanged(1)]);
     }
 
+    /// Retail 1.1d's wire for a 1000..1023-byte systeminfo, captured live:
+    /// `x` with the first 999 bytes and `z` with the rest, bare, spaces kept
+    /// (cod11-server-handshake.md, "Configstring 1, systeminfo").
+    #[test]
+    fn a_1000_to_1023_byte_systeminfo_goes_as_retail_s_x_and_z() {
+        let paks: String = "pak0 ".chars().cycle().take(976).collect();
+        let info = format!("\\sv_pakNames\\{paks}\\sv_serverid\\17\\timescale\\1");
+        assert_eq!(info.len(), 1016);
+        assert_eq!(
+            configstring_commands(1, &info),
+            vec![
+                format!("x 1 {}", &info[..999]),
+                "z 1 id\\17\\timescale\\1".to_string(),
+            ]
+        );
+    }
+
     /// A `y` with no `x` open joins nothing, and a run of them is bounded
     /// at retail's 8192 bytes, then dropped.
     #[test]
