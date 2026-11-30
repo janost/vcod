@@ -1021,15 +1021,21 @@ pub(crate) fn along_face(yaw: f32, from: [f32; 3], m: [f32; 2]) -> i8 {
 }
 
 /// The forward and right keys that move the body the way `forward` and
-/// `right` did under a view at `from` (degrees), with the view at `to`.
+/// `right` did under a view at `from` (degrees), with the view at `to`,
+/// at the same speed: the larger key keeps the larger of the two given
+/// ([`full_keys`]). Turned on their circle, (127, 0) ran a diagonal at
+/// 0.71 of the speed (bot-navigation.md 3.13.21).
 pub(crate) fn rekey(forward: i8, right: i8, from: f32, to: f32) -> (i8, i8) {
     let d = yaw_diff(from, to).to_radians();
     let (f, r) = (forward as f32, right as f32);
-    let key = |k: f32| k.round().clamp(-127.0, 127.0) as i8;
-    (
-        key(f * d.cos() + r * d.sin()),
-        key(r * d.cos() - f * d.sin()),
-    )
+    let (tf, tr) = (f * d.cos() + r * d.sin(), r * d.cos() - f * d.sin());
+    let top = tf.abs().max(tr.abs());
+    if top == 0.0 {
+        return (0, 0);
+    }
+    let s = f.abs().max(r.abs()) / top;
+    let key = |k: f32| (k * s).round().clamp(-127.0, 127.0) as i8;
+    (key(tf), key(tr))
 }
 
 /// (forward, right) that walk the body `d` radians counter-clockwise off
@@ -2283,6 +2289,16 @@ mod tests {
             forward(false, true, false, true),
             forward(true, true, false, true)
         );
+    }
+
+    /// Keys turned under a new view run the same way at the same speed:
+    /// the larger keeps the larger given.
+    #[test]
+    fn rekeyed_keys_keep_their_speed() {
+        assert_eq!(rekey(127, 0, 0.0, 45.0), (127, 127));
+        assert_eq!(rekey(127, 0, 0.0, -30.0), (127, -73));
+        assert_eq!(rekey(64, 0, 10.0, 100.0), (0, 64));
+        assert_eq!(rekey(0, 0, 0.0, 45.0), (0, 0));
     }
 
     /// A live frag near, anyone's: the goal is away from it and the keys

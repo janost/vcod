@@ -4501,6 +4501,48 @@ first two fixes, "wheel" the third on top. One standard error of kills
 - Kept, all three. The gate takes seeds 17 and 19 back in place of 21
   and 23.
 
+### 3.13.21 `rekey` at full speed, 2026-11-30
+
+`rekey` turns keys built under one view onto another on their circle:
+(127, 0) turned 45 degrees came out (90, 90), which `PM_CmdScale` runs
+at 0.71 of the speed (3.13.16). Its callers: the hurt look
+(`Bot::face_hurt`), the engage's keys while clearing a blast or a
+wreck, a bot on foot laying a launcher with its muzzle blocked
+(`Bot::think_armor`), the retreat's walk to cover, and CoD2's smoke
+throw and gun fetch. None drives a vehicle. INFERRED (the code).
+
+The change: the larger key out keeps the larger key in, so a full key
+stays full and a slower one keeps its pace
+(`bots::walk::tests::rekeyed_keys_keep_their_speed`). Measured on
+3.13.20's "wheel" build and the change on it, release, each with its
+`REDRAW=1` control: UO as 3.13.20 (one standard error of kills 39 to
+44, of `blocked` 347 to 684), and 1.1's four maps as 3.13.16, seeds 0
+to 31 a map (kills 140 to 147, `blocked` 2865 to 3811). VERIFIED (the
+runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|
+| UO wheel | 47 | 2 | 47 | 3089 | 13180 | 5286 | 564 | 91142 |
+| UO wheel, redrawn | 89 | 4 | 88 | 3101 | 13439 | 4209 | 479 | 84066 |
+| UO rekey | 233 | 3 | 231 | 3093 | 13077 | 5034 | 474 | 85025 |
+| UO rekey, redrawn | 4 | 2 | 3 | 3041 | 13539 | 5250 | 610 | 83416 |
+| 1.1 wheel | 0 | 0 | 0 | 8376 | 59495 | 70261 | 0 | 394548 |
+| 1.1 wheel, redrawn | 0 | 0 | 0 | 8358 | 60108 | 65143 | 0 | 467029 |
+| 1.1 rekey | 0 | 0 | 0 | 8470 | 59614 | 68930 | 0 | 468363 |
+| 1.1 rekey, redrawn | 0 | 0 | 0 | 8374 | 60758 | 67560 | 0 | 482258 |
+
+- VERIFIED (the runs): kills move +4, -60, +94 and +16, all under 1.5
+  standard errors; `blocked` within one. The 1.1 "wheel" rows read
+  3.13.18's "step in the delay" rows to the count, as a build with no
+  vehicle change should.
+- VERIFIED (the runs, `STALLS=1`): "rekey"'s 188 `gated` are seed 122's
+  bot 2 by mp_cassino's roof dent, (4870 to 4981, -1310 to -1438, 256
+  to 303), the spot of seed 136's 43 on every build here. Not traced.
+- CoD2, `bot_match GAME=cod2` (mp_toujane `dm`) seeds 1 to 44, "wheel"
+  against the change: `stalled` 0 and 0, kills 4179 and 4221, smokes
+  392 and 359, guns mounted 41 and 47. VERIFIED (the runs).
+- No caller reads as depending on the slower keys. Kept.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
