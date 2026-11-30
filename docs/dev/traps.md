@@ -474,6 +474,12 @@ otherwise.
   latched on 1.1 and is dropped on 1.5 and UO, which write the loaded
   gametype back. A restart never loads the pending one (map-cycle doc
   5.5.1).
+- A script's `setCvar("g_gametype", x)` is a forced set: no latch, and every
+  build's next restart runs `x`, a persisting one too. The script writes only
+  its own table; `Server::adopt_script_gametype` carries it to the engine,
+  so code that reads the pending gametype calls it first. Gametype compares
+  fold case, and 1.5 and UO store the gametype lower case (map-cycle doc
+  5.5.2).
 - A configstring change goes out as a `d` ahead of the client commands
   that name it: the announcer's `s 4` needs `d 528` first. Retail sends
   `iprintln` as `f` (to all, or to the receiver alone), and the serverinfo
