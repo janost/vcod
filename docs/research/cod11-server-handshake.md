@@ -220,11 +220,55 @@ Where the cut comes from, and why 1.5 and UO have none:
   rest of the line); `y` appends; `z` appends, closes the quote on 1.1 and
   runs the result as a `d`. The buffer is bounded at 8192 (`0x1fff` check).
   VERIFIED (decompile).
+- 1.1's server sends each piece bare: `Q_strncpyz(buf, text + off, 1000)`
+  (0x8089d63), then `SV_SendServerCommand(cl, 1, "%s %i %s", letter, index,
+  buf)` with the format at 0x80d524a. A piece is `z` once fewer than 1000
+  bytes remain (`cmp ebx,0x3e8` at 0x8089d43). VERIFIED (the instructions).
+- 1.1's client tokenizes a piece two ways. `Cmd_TokenizeString` (CoDMP.exe
+  0x4286d0, the token limit on the stack) splits at bytes up to 0x20
+  (0x4287a5), strips `"` quotes (0x42876f), and stops at `//` (0x42872c).
+  With limit 3 the third argument is the rest of the line, quotes and all
+  (0x4287f2). `CL_CGameServerCommand` tokenizes every command with no limit
+  (`push 0` at 0x4015a0) and switches on its first letter (tables at 0x401808
+  and 0x401824). `x` (0x4016d7) takes `Cmd_Argv(2)` from that tokenize, so
+  the piece is cut at its first space, and formats `d %s "%s` (0x568c00) into
+  the buffer at 0x57c910. `y` (0x401714) and `z` (0x4015dd) re-tokenize with
+  limit 3 and append the whole piece. `z` also appends `"` (0x5682f8) and
+  goes back to the no-limit tokenize. `d` (0x4017a1) re-tokenizes with limit
+  3 and calls `CL_ConfigstringModified` (0x401330), which stores
+  `Cmd_Argv(2)` raw. A joined configstring therefore keeps a leading and a
+  trailing `"` and loses the first piece past its first space. VERIFIED (the
+  instructions).
+- For slot 1, `CL_SystemInfoChanged` (0x415eb0) reads its pairs off that
+  string. The leading `"` shifts every key onto the previous value, so
+  `sv_serverid` and the pak lists read empty. The loop that copies every pair
+  into a cvar (0x415f90..0x416006) calls `Cvar_Set` (0x439650) with `"` as
+  the first name. `Cvar_Set` raises `Com_Error(0, "invalid cvar name string:
+  %s")` (0x4396b4) for a name holding `\`, `"` or `;`, and level 0 is fatal.
+  VERIFIED (the instructions).
+- The same failure, seen live (2026-11-30, the retail 1.1 client under Wine
+  with `developer 1` and `cl_showServerCommands 1`, on a pure install with
+  filler pk3s). vcod-server had a 1021-byte systeminfo and sent `x 1` with
+  999 bytes and `z 1 erverid\17\timescale\1` at a `map_restart`. The retail
+  1.1d server had a 1017-byte systeminfo and sent `x 1` with 999 bytes and
+  `z 1 id\17\timescale\1` at its `map_restart`. The client logged each
+  command as sent, then `cvar set " bg_fallDamageMaxHeight` and
+  `com_errorMessage invalid cvar name string: "`. It then ran `CL_Shutdown`
+  and stopped sending (`status`: ping 999). Against a 958-byte systeminfo the
+  retail server sent `d 1 <text>` and the client stayed in. VERIFIED (live
+  capture). A 1.1 client therefore survives a systeminfo change only under
+  1000 bytes, from either server. vcod matches retail here
+  (`net::configstring_commands`); the shape is pinned by
+  `a_1000_to_1023_byte_systeminfo_goes_as_retail_s_x_and_z`.
+- 1.1's mid-level refresh in `SV_Frame` has no 1023 cut:
+  `SV_SetConfigstring(1, Cvar_InfoString_Big(8))` (0x808d0c7..0x808d0d1)
+  sends the whole string. Only `SV_SpawnServer`'s copy is cut. VERIFIED (the
+  instructions).
 
 vcod-server bounds the systeminfo at 1023 on protocol 1 (trimming paks, never
 `sv_serverid`) and at 8191 on 6 and 22, and sends every configstring of 1000
-bytes or more as `x`/`y`/`z` (`net::configstring_commands`); the client joins
-them. The UO gate `a_pure_server_s_systeminfo_matches_uo` matches both pure
+bytes or more as `x`/`y`/`z` (`net::configstring_commands`). vcod's client
+joins them; 1.1's retail client fails on them, as above. The UO gate `a_pure_server_s_systeminfo_matches_uo` matches both pure
 captures byte for byte, `sv_serverid` included. It loads the recipe's first
 map, then the captured one, since the captures were a second map load (32).
 
