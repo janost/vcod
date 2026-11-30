@@ -161,6 +161,9 @@ pub struct EventRing {
     pub parms: [i32; 4],
     /// `eventSequence`, kept in the wire's eight bits.
     pub seq: i32,
+    /// How often `seq` wrapped: with it, [`Self::count`] is the full int
+    /// retail keeps.
+    pub laps: i32,
 }
 
 impl EventRing {
@@ -170,6 +173,14 @@ impl EventRing {
         self.events[slot] = event;
         self.parms[slot] = parm;
         self.seq = (self.seq + 1) & 0xff;
+        if self.seq == 0 {
+            self.laps = self.laps.wrapping_add(1);
+        }
+    }
+
+    /// `eventSequence` as retail's int, past the wire's eight bits.
+    pub fn count(&self) -> i32 {
+        self.laps.wrapping_mul(256).wrapping_add(self.seq)
     }
 
     pub fn clear(&mut self) {
@@ -518,5 +529,6 @@ mod tests {
         };
         r.add(7, 1);
         assert_eq!((r.seq, r.events[3], r.parms[3]), (0, 7, 1));
+        assert_eq!(r.count(), 256);
     }
 }

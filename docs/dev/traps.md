@@ -354,7 +354,9 @@ otherwise.
   skips `EV_STANCE_FORCE_*`, `EV_STEP_VIEW` and `EV_BULLET_HIT_CLIENT_*`, and
   its count runs on across a spawn (cod11-events-and-fx.md 2.1). Sent the
   playerstate's ring, a retail client logs `just for client N was sent to
-  other clients`.
+  other clients`. The body's `eventParm` takes one parm per copy off a mark
+  of its own (cod11-events-and-fx.md 2.1.1). Both marks count as full ints (`EventRing::count`): a
+  script's `playSound` loop can wrap the 8-bit sequence between two copies.
 - The damage feedback fields never clear. `damageEvent`'s increment is the
   edge.
 - A configstring range's first slot comes from its indexer: status icon,
