@@ -31,6 +31,10 @@ pub(super) const OFF_PATH_STEPS: f32 = 4.0;
 /// it, and the ticks it then leaves the bot to its own unstick.
 const STUCK_TICKS: u32 = 40;
 
+/// Ticks without closing on a jump edge's top after which the bot jumps
+/// though the walk on ran the edge without its jump ([`Follower::jump_cued`]).
+const WALKED_JUMP_IDLE: u32 = 10;
+
 const REST_TICKS: u32 = 20;
 
 /// How far, flat, the last waypoint may be for a body to wait on it while a
@@ -345,7 +349,8 @@ pub struct Follower {
     miss_hurt: Option<((u32, u32), bool)>,
     /// A jump edge whose walk on from where the body passed its first node
     /// arrived without the jump ([`Self::edge_holds`]): the bot runs it
-    /// as that walk did ([`Self::jump_cued`]).
+    /// as that walk did while it keeps closing on the top
+    /// ([`Self::jump_cued`]).
     walked_jump: Option<(u32, u32)>,
     /// The last edge asked about, and whether only a creep proved it
     /// ([`Self::creeps_off`]).
@@ -1602,13 +1607,17 @@ impl Follower {
 
     /// Whether the bot jumps on the way to the current waypoint: a jump
     /// edge, unless its walk on from where the body passed the edge's
-    /// first node ran it without the jump ([`Self::walked_jump`]).
+    /// first node ran it without the jump ([`Self::walked_jump`]) and the
+    /// body still closes on the top ([`WALKED_JUMP_IDLE`]).
     pub fn jump_cued(&self, g: &NavGraph) -> bool {
         let into = self
             .next
             .checked_sub(1)
             .and_then(|i| Some((*self.path.get(i)?, *self.path.get(self.next)?)));
-        self.jumping(g) && (self.walked_jump.is_none() || self.walked_jump != into)
+        self.jumping(g)
+            && (self.walked_jump.is_none()
+                || self.walked_jump != into
+                || self.idle >= WALKED_JUMP_IDLE)
     }
 
     /// On a jump edge proved aimed beside its top ([`super::Edge::aim`]),
@@ -3968,6 +3977,31 @@ mod tests {
         assert!(f.edge_holds(Some(w), a, run, false, &g));
         f.next = 1;
         assert!(f.jump_cued(&g), "from the node at a run");
+    }
+
+    /// A jump edge the walk on ran without its jump, where the body stops
+    /// closing on the top: on mp_chateau's stair at UO, short of the step
+    /// at (1056, 960, 172) that walk stepped up, a bot pressed the riser 29
+    /// under the top at rest with no jump until the plan gave the edge up
+    /// (bot-navigation.md 3.13.15). Cued again after `WALKED_JUMP_IDLE`
+    /// ticks without closing on it.
+    #[test]
+    fn a_jump_edge_walked_on_without_its_jump_cues_it_once_the_body_stops() {
+        let mut g = NavGraph::from_parts(
+            vec![Vec3::ZERO, Vec3::new(0.0, 32.0, 29.0)],
+            vec![vec![1], vec![]],
+        );
+        g.edge_mut(0, 1).unwrap().jump = true;
+        let mut f = Follower {
+            path: vec![0, 1],
+            next: 1,
+            walked_jump: Some((0, 1)),
+            idle: WALKED_JUMP_IDLE - 1,
+            ..Follower::default()
+        };
+        assert!(!f.jump_cued(&g), "still closing");
+        f.idle = WALKED_JUMP_IDLE;
+        assert!(f.jump_cued(&g), "stopped short of the top");
     }
 
     /// mp_cassino's terrace at (383, -916, 76), whose one way down to the
