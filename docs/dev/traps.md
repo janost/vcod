@@ -1045,6 +1045,13 @@ otherwise.
   swings its spin round first, so a stall window opened then reads an
   open turn as a wedge. `Bot::drive` judges it from where the hull
   stops, out of contact (bot-navigation.md 3.13.23).
+- In contact a wedged hull bounces, so its speed never settles: a stall
+  window reopened while it rolls there never closed, and the turns sat to
+  the contact back-off. A turn in place in contact is judged over its own
+  ticks of contact instead, and the contact back-off counts from where
+  the last back-off ended. The hull's clock runs on through a back-off
+  that grinds; read whole, the next back-off came at once, never trying
+  the turn (bot-navigation.md 3.13.24).
 
 ## CoD2 1.3
 
