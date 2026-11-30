@@ -7,7 +7,7 @@
 //! (docs/research/cod11-mantle.md, "Terrain is a swept sphere, a patch is a
 //! facet", and "The terrain clip's arithmetic").
 
-use crate::patch::Arith;
+use crate::patch::{Arith, Last, dot_last};
 
 /// `CM_GenerateTerrainCollide`'s coplanarity factor (rodata 0x80cd2ec).
 const COPLANAR_EPS: f32 = f32::from_bits(0x31db_e6ff);
@@ -137,6 +137,11 @@ pub(crate) struct TerrainTri {
     /// The same three planes as the Windows clients build them
     /// ([`PointPlanes::msvc`]), which their point clip reads.
     msvc: PointPlanes,
+    /// Vertex and edge records of the Windows clients' build
+    /// (`Terrain::verts_msvc`, `Terrain::edges_msvc`), in `verts` and
+    /// `edges`' order.
+    msvc_verts: [u32; 3],
+    msvc_edges: [u32; 3],
 }
 
 /// A triangle's plane and its two barycentric planes, each a normal and a
@@ -303,7 +308,103 @@ pub(crate) struct Terrain {
     /// (0x805403e's edge loop: `VectorNormalize` 0x8066755,
     /// [`perpendicular_v22`]), which its capsule clip reads.
     edges_v22: Vec<TerrainEdge>,
+    /// The vertex and edge records the Windows clients build: their own
+    /// edge list ([`edge_list`]), its frames as United Offensive's engine
+    /// makes them, which the Windows `VectorNormalize` (CoDMP15.exe
+    /// 0x42fc00) and `PerpendicularVector` (0x4308b0) match
+    /// (cod15-movement.md 8.5).
+    verts_msvc: Vec<[f32; 3]>,
+    edges_msvc: Vec<TerrainEdge>,
     pub(crate) parts: Vec<TerrainPart>,
+}
+
+/// `CM_GenerateTerrainCollide`'s edge list: every edge once, with the
+/// corner opposite it in the first triangle that has it. A second triangle
+/// on an edge drops it when the first's far corner is in front of its
+/// plane and its own normal is under the coplanarity bound. `msvc` is the
+/// Windows clients' arithmetic (CoDMP15.exe 0x422092-0x4222bc): each
+/// difference and squared length stored, the dot product and the squared
+/// lengths summed x last.
+fn edge_list(points: &[[f32; 3]], tris: &[[u16; 3]], msvc: bool) -> Vec<([u16; 2], u16)> {
+    let x_last =
+        |a: [f32; 3], b: [f32; 3]| (d(a[2]) * d(b[2]) + d(a[1]) * d(b[1])) + d(a[0]) * d(b[0]);
+    let mut list: Vec<([u16; 2], u16)> = Vec::new();
+    for tri in tris {
+        for k in 0..3 {
+            let (a, b, c) = (tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]);
+            let p = |i: u16| points[i as usize];
+            let found = list
+                .iter()
+                .position(|&([x, y], _)| (x == b && y == a) || (x == a && y == b));
+            let Some(j) = found else {
+                list.push(([a, b], c));
+                continue;
+            };
+            let opp = list[j].1;
+            let d0 = sub(p(a), p(c));
+            let d1 = sub(p(b), p(c));
+            let d2 = sub(p(opp), p(c));
+            let n = cross(d1, d0);
+            let drop = if msvc {
+                let sq = |e: [f32; 3]| r(x_last(e, e));
+                let (m1, m2) = (sq(sub(p(opp), p(a))), sq(sub(p(opp), p(b))));
+                let max = if m1 > m2 { m1 } else { m2 };
+                0.0 < r(x_last(n, d2)) && x_last(n, n) < d(max) * d(COPLANAR_EPS)
+            } else {
+                let dot = (d(n[0]) * d(d2[0]) + d(n[1]) * d(d2[1])) + d(n[2]) * d(d2[2]);
+                let m1 = dist_sq(p(a), p(opp));
+                let m2 = dist_sq(p(b), p(opp));
+                let max = if d(r(m1)) > m2 { m1 } else { m2 };
+                let n_sq = (d(n[0]) * d(n[0]) + d(n[1]) * d(n[1])) + d(n[2]) * d(n[2]);
+                0.0 < dot && max * d(COPLANAR_EPS) > n_sq
+            };
+            if drop {
+                list.swap_remove(j);
+            }
+        }
+    }
+    list
+}
+
+/// The vertex records for the corners `list`'s edges reach, in order,
+/// appended to `verts`: per point, its record (`NONE`: none).
+fn vertex_records(
+    points: &[[f32; 3]],
+    list: &[([u16; 2], u16)],
+    verts: &mut Vec<[f32; 3]>,
+) -> Vec<u32> {
+    let mut rec = vec![NONE; points.len()];
+    for &([a, b], _) in list {
+        for i in [a, b] {
+            if rec[i as usize] == NONE {
+                rec[i as usize] = verts.len() as u32;
+                verts.push(points[i as usize]);
+            }
+        }
+    }
+    rec
+}
+
+/// The record of the edge `x`-`y` in `list`, whose records start at `base`.
+fn edge_record(list: &[([u16; 2], u16)], base: u32, x: u16, y: u16) -> u32 {
+    list.iter()
+        .position(|&([a, b], _)| (a == x && b == y) || (a == y && b == x))
+        .map_or(NONE, |j| base + j as u32)
+}
+
+/// An edge's record with United Offensive's frame: `VectorNormalize`
+/// 0x8066755, [`perpendicular_v22`].
+fn edge_v22(origin: [f32; 3], to: [f32; 3]) -> TerrainEdge {
+    let mut w = sub(to, origin);
+    let len = normalize_v22(&mut w);
+    let u = perpendicular_v22(w);
+    TerrainEdge {
+        origin,
+        u,
+        v: cross(w, u),
+        w,
+        len,
+    }
 }
 
 impl Terrain {
@@ -316,57 +417,14 @@ impl Terrain {
     /// triangles; the records go after every earlier partition's, so a
     /// triangle's index here is its index in the world's `tris`.
     pub(crate) fn add_partition(&mut self, points: &[[f32; 3]], tris: &[[u16; 3]]) -> u32 {
-        // Every edge once, with the corner opposite it in the first
-        // triangle that has it. A second triangle on an edge drops it when
-        // the first's far corner is in front of its plane and its own
-        // normal is under the coplanarity bound.
-        let mut edge_list: Vec<([u16; 2], u16)> = Vec::new();
-        for tri in tris {
-            for k in 0..3 {
-                let (a, b, c) = (tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]);
-                let p = |i: u16| points[i as usize];
-                let found = edge_list
-                    .iter()
-                    .position(|&([x, y], _)| (x == b && y == a) || (x == a && y == b));
-                let Some(j) = found else {
-                    edge_list.push(([a, b], c));
-                    continue;
-                };
-                let opp = edge_list[j].1;
-                let d0 = sub(p(a), p(c));
-                let d1 = sub(p(b), p(c));
-                let d2 = sub(p(opp), p(c));
-                let n = cross(d1, d0);
-                let dot = (d(n[0]) * d(d2[0]) + d(n[1]) * d(d2[1])) + d(n[2]) * d(d2[2]);
-                if 0.0 < dot {
-                    let m1 = dist_sq(p(a), p(opp));
-                    let m2 = dist_sq(p(b), p(opp));
-                    let max = if d(r(m1)) > m2 { m1 } else { m2 };
-                    let n_sq = (d(n[0]) * d(n[0]) + d(n[1]) * d(n[1])) + d(n[2]) * d(n[2]);
-                    if max * d(COPLANAR_EPS) > n_sq {
-                        edge_list.swap_remove(j);
-                    }
-                }
-            }
-        }
-
-        // Vertex records for the corners the kept edges reach, in order.
-        let mut vert_rec = vec![NONE; points.len()];
-        for &([a, b], _) in &edge_list {
-            for i in [a, b] {
-                if vert_rec[i as usize] == NONE {
-                    vert_rec[i as usize] = self.verts.len() as u32;
-                    self.verts.push(points[i as usize]);
-                }
-            }
-        }
+        let list = edge_list(points, tris, false);
+        let msvc_list = edge_list(points, tris, true);
+        let vert_rec = vertex_records(points, &list, &mut self.verts);
+        let msvc_vert = vertex_records(points, &msvc_list, &mut self.verts_msvc);
         let edge_base = self.edges.len() as u32;
-        let edge_of = |x: u16, y: u16| {
-            edge_list
-                .iter()
-                .position(|&([a, b], _)| (a == x && b == y) || (a == y && b == x))
-                .map_or(NONE, |j| edge_base + j as u32)
-        };
+        let msvc_base = self.edges_msvc.len() as u32;
+        let edge_of = |x: u16, y: u16| edge_record(&list, edge_base, x, y);
+        let msvc_of = |x: u16, y: u16| edge_record(&msvc_list, msvc_base, x, y);
 
         let first = self.tris.len() as u32;
         let (mut down, mut up) = (false, false);
@@ -389,15 +447,16 @@ impl Terrain {
                 vert_rec[i2 as usize],
             ];
             rec.edges = [edge_of(i2, i1), edge_of(i0, i2), edge_of(i1, i0)];
+            rec.msvc_verts = [i0, i1, i2].map(|i| msvc_vert[i as usize]);
+            rec.msvc_edges = [msvc_of(i2, i1), msvc_of(i0, i2), msvc_of(i1, i0)];
             rec.lo = std::array::from_fn(|i| p0[i].min(p1[i]).min(p2[i]));
             rec.hi = std::array::from_fn(|i| p0[i].max(p1[i]).max(p2[i]));
             self.tris.push(rec);
         }
 
-        for &([a, b], _) in &edge_list {
+        for &([a, b], _) in &list {
             let origin = points[a as usize];
             let mut w = sub(points[b as usize], origin);
-            let mut w22 = w;
             let len = normalize(&mut w);
             let u = perpendicular(w);
             let v = cross(w, u);
@@ -408,15 +467,11 @@ impl Terrain {
                 w,
                 len,
             });
-            let len = normalize_v22(&mut w22);
-            let u = perpendicular_v22(w22);
-            self.edges_v22.push(TerrainEdge {
-                origin,
-                u,
-                v: cross(w22, u),
-                w: w22,
-                len,
-            });
+            self.edges_v22.push(edge_v22(origin, points[b as usize]));
+        }
+        for &([a, b], _) in &msvc_list {
+            self.edges_msvc
+                .push(edge_v22(points[a as usize], points[b as usize]));
         }
 
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -502,6 +557,8 @@ fn plane_record(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3]) -> TerrainTri {
         vd,
         verts: [NONE; 3],
         edges: [NONE; 3],
+        msvc_verts: [NONE; 3],
+        msvc_edges: [NONE; 3],
         degenerate: degenerate || !finite,
         lo: [0.0; 3],
         hi: [0.0; 3],
@@ -587,7 +644,9 @@ pub(crate) fn capsule_bounds_meet(
 /// spans `|delta|`. An axis separates when its cross term squared is over
 /// its extent sum squared, strictly. 1.1d keeps both sums on the stack (the
 /// cross term's store at 0x8054dde is not read back); 1.5b and UO store
-/// them (docs/research/cod11-player-clip.md 8.12).
+/// them (docs/research/cod11-player-clip.md 8.12). The Windows clients
+/// keep them too, and round the centre offset as their own
+/// (cod15-movement.md 8.5).
 pub(crate) fn segment_bounds_meet(
     lo: [f32; 3],
     hi: [f32; 3],
@@ -600,7 +659,18 @@ pub(crate) fn segment_bounds_meet(
     }
     let sum = |a: f32, b: f32| r(d(a) + d(b));
     let dif = |a: f32, b: f32| r(d(a) - d(b));
-    let c: [f32; 3] = std::array::from_fn(|i| dif(sum(end[i], start[i]), sum(lo[i], hi[i])));
+    let c: [f64; 3] = if arith == Arith::Msvc {
+        // The Windows clients' (CoDMP15.exe 0x424de7-0x424e48) keep x's
+        // two sums, y's box sum and z's difference.
+        let (s, e) = (start.map(d), end.map(d));
+        [
+            d(r((e[0] + s[0]) - (d(lo[0]) + d(hi[0])))),
+            d(r(d(r(e[1] + s[1])) - (d(hi[1]) + d(lo[1])))),
+            d(r(e[2] + s[2])) - d(sum(hi[2], lo[2])),
+        ]
+    } else {
+        std::array::from_fn(|i| d(dif(sum(end[i], start[i]), sum(lo[i], hi[i]))))
+    };
     let h: [f32; 3] = std::array::from_fn(|i| dif(hi[i], lo[i]));
     let (b0, b1) = (
         std::array::from_fn::<f32, 3, _>(|i| start[i].min(end[i])),
@@ -612,7 +682,7 @@ pub(crate) fn segment_bounds_meet(
     let var = |x: f64| if stored { d(r(x)) } else { x };
     // (i, j, k): the axis `delta x e_i` takes components j and k.
     [(1, 2), (2, 0), (0, 1)].into_iter().all(|(j, k)| {
-        let cross = var(d(delta[j]) * d(c[k]) - d(delta[k]) * d(c[j]));
+        let cross = var(d(delta[j]) * c[k] - d(delta[k]) * c[j]);
         let ext = var(d(h[k]) * d(span[j]) + d(h[j]) * d(span[k]));
         cross * cross <= ext * ext
     })
@@ -1210,6 +1280,352 @@ impl Terrain {
     }
 }
 
+impl Terrain {
+    /// The Windows clients' capsule clip (CoDMP15.exe 0x422dc0, the same
+    /// code in 1.1's 0x420ec0 and UO's 0x424930) on their own records
+    /// ([`PointPlanes::msvc`], `verts_msvc`, `edges_msvc`), with
+    /// [`Self::clip_capsule`]'s steps and every value MSVC keeps on the stack
+    /// an `f64` (cod15-movement.md 8.5). `uo` sums the start's distance z
+    /// last, as UO's client does.
+    pub(crate) fn clip_capsule_msvc(
+        &self,
+        part: &TerrainPart,
+        sw: &CapsuleSweep,
+        mut fraction: f32,
+        uo: bool,
+    ) -> Option<TerrainHit> {
+        let st = |x: f64| d(r(x));
+        let hr = d(sw.half_height) - d(sw.radius);
+        let (mut s, mut e) = (sw.start, sw.end);
+        let axis = if part.down {
+            s[2] = r(hr + d(s[2]));
+            e[2] = r(hr + d(e[2]));
+            r(-2.0 * hr)
+        } else {
+            s[2] = r(d(s[2]) - hr);
+            e[2] = r(d(e[2]) - hr);
+            r(hr + hr)
+        };
+        let r_eps = r(d(sw.radius) + d(RADIUS_PAD));
+        let (re, nre) = (d(r_eps), -d(r_eps));
+        let dl = sw.delta.map(d);
+        // `CM_BoxTrace` sums the delta's square x last (0x426542-0x426566).
+        let delta_sq = st((dl[2] * dl[2] + dl[1] * dl[1]) + dl[0] * dl[0]);
+        let solid = |tri: u32, normal: [f32; 3]| TerrainHit {
+            fraction: 0.0,
+            normal,
+            tri,
+            startsolid: true,
+        };
+        let mut hit: Option<TerrainHit> = None;
+        for ti in part.first..part.first + part.count {
+            let t = &self.tris[ti as usize];
+            let pl = t.msvc;
+            let n = pl.normal;
+            let d_e = dot_last(n, e, Last::X) - d(pl.dist);
+            if d_e >= re {
+                continue;
+            }
+            let d_s = dot_last(n, s, if uo { Last::Z } else { Last::X }) - d(pl.dist);
+            let dd = st(d_s - d_e);
+            if dd <= 0.0 {
+                continue;
+            }
+            let d_s = st(d_s);
+            if d_s <= nre {
+                // Deep behind the face: solid where the capsule's axis
+                // crosses the triangle, at the near pad or the far one.
+                let far = d(axis) * d(n[2]) + d_s;
+                if far <= nre {
+                    continue;
+                }
+                let inv = st(1.0 / d(n[2]));
+                let u0 = st(dot_last(pl.u, s, Last::Z) - d(pl.ud));
+                let v0 = st(dot_last(pl.v, s, Last::Z) - d(pl.vd));
+                let uv = |tz: f64| (tz * d(pl.u[2]) + u0, tz * d(pl.v[2]) + v0);
+                // The near pad's test takes an unordered compare as
+                // outside, the far one's as inside.
+                let (un, vn) = uv((nre - d_s) * inv);
+                let tf = if far < re { d(axis) } else { (re - d_s) * inv };
+                let (uf, vf) = uv(tf);
+                if un >= 0.0 && vn >= 0.0 && st(un) + vn <= 1.0
+                    || !(uf < 0.0 || vf < 0.0 || st(uf) + vf > 1.0)
+                {
+                    return Some(solid(ti, n));
+                }
+                continue;
+            }
+
+            let (f, p) = if d_s < re {
+                (0.0, s.map(d))
+            } else {
+                let f = (d_s - re) / dd;
+                if f > d(fraction) {
+                    if fraction < 1.0 {
+                        crate::collision::note_contact(f, d(fraction));
+                    }
+                    continue;
+                }
+                (f, std::array::from_fn(|i| f * dl[i] + d(s[i])))
+            };
+            let u = st(((p[1] * d(pl.u[1]) + p[0] * d(pl.u[0])) + p[2] * d(pl.u[2])) - d(pl.ud));
+            let v = ((p[2] * d(pl.v[2]) + p[1] * d(pl.v[1])) + p[0] * d(pl.v[0])) - d(pl.vd);
+            let bits =
+                u32::from(u + v > 1.0) | (u32::from(u < 0.0) << 1) | (u32::from(v < 0.0) << 2);
+            if bits == 0 {
+                if f <= d(FRACTION_EPS) {
+                    return Some(solid(ti, n));
+                }
+                fraction = r(f - d(FRACTION_EPS));
+                hit = Some(TerrainHit {
+                    fraction,
+                    normal: n,
+                    tri: ti,
+                    startsolid: false,
+                });
+                continue;
+            }
+
+            for i in 0..3 {
+                let swept = if bits & (1 << i) == 0 {
+                    self.sweep_vertex_msvc(t.msvc_verts[i], &s, &dl, delta_sq, r_eps, fraction)
+                } else {
+                    self.sweep_edge_msvc(t.msvc_edges[i], &s, &dl, r_eps, fraction)
+                };
+                match swept {
+                    SweepMsvc::Miss => {}
+                    SweepMsvc::Inside => return Some(solid(ti, n)),
+                    SweepMsvc::Hit(normal, next) => {
+                        // Both write the normal before they test the
+                        // trace's fraction against the epsilon.
+                        if fraction <= FRACTION_EPS {
+                            return Some(solid(ti, normal));
+                        }
+                        fraction = r(next - d(FRACTION_EPS));
+                        hit = Some(TerrainHit {
+                            fraction,
+                            normal,
+                            tri: ti,
+                            startsolid: false,
+                        });
+                    }
+                }
+            }
+        }
+        hit
+    }
+
+    /// A corner swept as a sphere (CoDMP15.exe 0x423422-0x423555): the
+    /// offset and the separation stored, the root kept. The hit's normal,
+    /// and the kept root the trace's fraction comes from.
+    fn sweep_vertex_msvc(
+        &self,
+        rec: u32,
+        s: &[f32; 3],
+        dl: &[f64; 3],
+        delta_sq: f64,
+        r_eps: f32,
+        fraction: f32,
+    ) -> SweepMsvc {
+        let Some(&p) = self.verts_msvc.get(rec as usize) else {
+            return SweepMsvc::Miss;
+        };
+        let st = |x: f64| d(r(x));
+        let q: [f64; 3] = std::array::from_fn(|i| st(d(s[i]) - d(p[i])));
+        // z's square takes the kept difference times the stored one.
+        let qz = d(s[2]) - d(p[2]);
+        let sep = ((qz * q[2] + q[1] * q[1]) + q[0] * q[0]) - d(r_eps) * d(r_eps);
+        if sep <= 0.0 {
+            return SweepMsvc::Inside;
+        }
+        let bq = (q[1] * dl[1] + q[0] * dl[0]) + q[2] * dl[2];
+        if bq >= 0.0 {
+            return SweepMsvc::Miss;
+        }
+        let (sep, bq) = (st(sep), st(bq));
+        let disc = bq * bq - delta_sq * sep;
+        if disc < 0.0 {
+            return SweepMsvc::Miss;
+        }
+        let t = (-disc.sqrt() - bq) / delta_sq;
+        // An unordered root misses too.
+        if t >= d(fraction) || t.is_nan() {
+            if fraction < 1.0 {
+                crate::collision::note_contact(t, d(fraction));
+            }
+            return SweepMsvc::Miss;
+        }
+        let inv = 1.0 / d(r_eps);
+        SweepMsvc::Hit(std::array::from_fn(|i| r((t * dl[i] + q[i]) * inv)), t)
+    }
+
+    /// An edge swept as a cylinder (CoDMP15.exe 0x423186-0x42341d): the
+    /// offset kept, its frame dots stored (`u` and `v` y last, `w` x last),
+    /// the root kept for its compare and stored after it.
+    fn sweep_edge_msvc(
+        &self,
+        rec: u32,
+        s: &[f32; 3],
+        dl: &[f64; 3],
+        r_eps: f32,
+        fraction: f32,
+    ) -> SweepMsvc {
+        let Some(ed) = self.edges_msvc.get(rec as usize) else {
+            return SweepMsvc::Miss;
+        };
+        let st = |x: f64| d(r(x));
+        let q: [f64; 3] = std::array::from_fn(|i| d(s[i]) - d(ed.origin[i]));
+        let y_last = |a: &[f64; 3], b: [f32; 3]| (a[0] * d(b[0]) + a[2] * d(b[2])) + a[1] * d(b[1]);
+        let x_last = |a: &[f64; 3], b: [f32; 3]| (a[2] * d(b[2]) + a[1] * d(b[1])) + a[0] * d(b[0]);
+        let z_last = |a: &[f64; 3], b: [f32; 3]| (a[0] * d(b[0]) + a[1] * d(b[1])) + a[2] * d(b[2]);
+        let (a, b, c) = (
+            st(y_last(&q, ed.u)),
+            st(y_last(&q, ed.v)),
+            st(x_last(&q, ed.w)),
+        );
+        let sep = (b * b + a * a) - d(r_eps) * d(r_eps);
+        if sep <= 0.0 {
+            return if !(c < 0.0 || c > d(ed.len)) {
+                SweepMsvc::Inside
+            } else {
+                SweepMsvc::Miss
+            };
+        }
+        let sep = st(sep);
+        let (du, dv) = (st(z_last(dl, ed.u)), st(z_last(dl, ed.v)));
+        let bq = b * dv + a * du;
+        if bq >= 0.0 {
+            return SweepMsvc::Miss;
+        }
+        let bq = st(bq);
+        let aa = dv * dv + du * du;
+        let disc = bq * bq - aa * sep;
+        if disc <= 0.0 {
+            return SweepMsvc::Miss;
+        }
+        let t = (-disc.sqrt() - bq) / aa;
+        // An unordered root misses too.
+        if t >= d(fraction) || t.is_nan() {
+            if fraction < 1.0 {
+                crate::collision::note_contact(t, d(fraction));
+            }
+            return SweepMsvc::Miss;
+        }
+        let t = st(t);
+        let dw = (d(ed.w[2]) * dl[2] + dl[0] * d(ed.w[0])) + d(ed.w[1]) * dl[1];
+        let cw = dw * t + c;
+        if cw < 0.0 || cw > d(ed.len) {
+            return SweepMsvc::Miss;
+        }
+        let inv = 1.0 / d(r_eps);
+        let k1 = (t * du + a) * inv;
+        let k2 = st((t * dv + b) * inv);
+        let normal = std::array::from_fn(|i| r(k2 * d(ed.v[i]) + d(r(k1 * d(ed.u[i])))));
+        SweepMsvc::Hit(normal, t)
+    }
+
+    /// The Windows clients' position test (CoDMP15.exe 0x4235b0, the same
+    /// code in 1.1's 0x4216b0 and UO's 0x425120) on their own records:
+    /// [`Self::position_test`]'s steps, the start's distance, the deep
+    /// arm's bounds and the foot's x and y stored, the rest kept, and a
+    /// degenerate triangle's record read as it is (cod15-movement.md 8.5).
+    pub(crate) fn position_test_msvc(&self, part: &TerrainPart, sw: &CapsuleSweep) -> bool {
+        let st = |x: f64| d(r(x));
+        let rad = d(sw.radius);
+        let hr = d(sw.half_height) - rad;
+        let mut s = sw.start;
+        let axis = if part.down {
+            s[2] = r(hr + d(s[2]));
+            r(-2.0 * hr)
+        } else {
+            s[2] = r(d(s[2]) - hr);
+            r(hr + hr)
+        };
+        let rad_sq = rad * rad;
+        for ti in part.first..part.first + part.count {
+            let t = &self.tris[ti as usize];
+            let pl = t.msvc;
+            let n = pl.normal;
+            let ds = dot_last(n, s, Last::X) - d(pl.dist);
+            if ds >= rad {
+                continue;
+            }
+            let ds = st(ds);
+            if ds <= -rad {
+                // Deep behind the face: inside where the axis crosses the
+                // triangle within the radius of its plane.
+                let far = d(axis) * d(n[2]) + ds;
+                if far <= -rad {
+                    continue;
+                }
+                let inv = st(1.0 / d(n[2]));
+                let u0 = st(dot_last(pl.u, s, Last::Z) - d(pl.ud));
+                let v0 = st(dot_last(pl.v, s, Last::Z) - d(pl.vd));
+                let (un, vn) = (
+                    (-rad - ds) * inv * d(pl.u[2]) + u0,
+                    (-rad - ds) * inv * d(pl.v[2]) + v0,
+                );
+                if un >= 0.0 && vn >= 0.0 && st(un) + vn <= 1.0 {
+                    return true;
+                }
+                let tf = if far < rad { d(axis) } else { (rad - ds) * inv };
+                let (uf, vf) = (tf * d(pl.u[2]) + u0, tf * d(pl.v[2]) + v0);
+                if !(uf < 0.0 || vf < 0.0 || st(uf) + vf > 1.0) {
+                    return true;
+                }
+                continue;
+            }
+            // Within the radius of the plane: the centre's foot on it.
+            let px = r(-ds * d(n[0]) + d(s[0]));
+            let py = r(-ds * d(n[1]) + d(s[1]));
+            let pz = -ds * d(n[2]) + d(s[2]);
+            let u = ((pz * d(pl.u[2]) + d(py) * d(pl.u[1])) + d(px) * d(pl.u[0])) - d(pl.ud);
+            let v = dot_last(pl.v, [px, py, r(pz)], Last::X) - d(pl.vd);
+            let bits =
+                u32::from(v + u > 1.0) | (u32::from(u < 0.0) << 1) | (u32::from(st(v) < 0.0) << 2);
+            if bits == 0 {
+                return true;
+            }
+            let sd = s.map(d);
+            for i in 0..3 {
+                if bits & (1 << i) == 0 {
+                    let Some(&q) = self.verts_msvc.get(t.msvc_verts[i] as usize) else {
+                        continue;
+                    };
+                    let e: [f64; 3] = std::array::from_fn(|k| sd[k] - d(q[k]));
+                    if (e[2] * e[2] + e[1] * e[1]) + e[0] * e[0] < rad_sq {
+                        return true;
+                    }
+                } else {
+                    let Some(ed) = self.edges_msvc.get(t.msvc_edges[i] as usize) else {
+                        continue;
+                    };
+                    let e: [f32; 3] = std::array::from_fn(|k| r(sd[k] - d(ed.origin[k])));
+                    let ez = sd[2] - d(ed.origin[2]);
+                    let along = (ez * d(ed.w[2]) + d(e[1]) * d(ed.w[1])) + d(e[0]) * d(ed.w[0]);
+                    if along < 0.0 || st(along) > d(ed.len) || along.is_nan() {
+                        continue;
+                    }
+                    let along = st(along);
+                    let q: [f64; 3] = std::array::from_fn(|k| -along * d(ed.w[k]) + d(e[k]));
+                    if (q[2] * q[2] + q[1] * q[1]) + q[0] * q[0] < rad_sq {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+/// What a Windows corner or edge sweep leaves: a hit carries its normal
+/// and the root the trace's fraction is taken off.
+enum SweepMsvc {
+    Miss,
+    Inside,
+    Hit([f32; 3], f64),
+}
+
 enum Sweep {
     Miss,
     /// The sphere starts inside the corner or the edge's cylinder.
@@ -1525,6 +1941,202 @@ mod tests {
             .collect();
             if got.join(" ") != want {
                 bad.push(format!("{case}: {}, want {want}", got.join(" ")));
+            }
+        }
+        assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    fn hex(x: f32) -> String {
+        format!("{:08x}", x.to_bits())
+    }
+
+    /// `<n> <points> <k> <k x 3 corners>`: a partition built from a
+    /// fixture line.
+    fn fixture_partition(w: &mut crate::patch::tests::Words) -> (Terrain, usize) {
+        let pts: Vec<[f32; 3]> = (0..w.n()).map(|_| w.v()).collect();
+        let tris: Vec<[u16; 3]> = (0..w.n())
+            .map(|_| [w.n(), w.n(), w.n()].map(|i| i as u16))
+            .collect();
+        let mut t = Terrain::default();
+        t.add_partition(&pts, &tris);
+        (t, tris.len())
+    }
+
+    fn fixture_sweep(
+        start: [f32; 3],
+        end: [f32; 3],
+        radius: f32,
+        half_height: f32,
+    ) -> CapsuleSweep {
+        CapsuleSweep {
+            delta: sub(end, start),
+            delta_sq: f32::NAN,
+            radius,
+            half_height,
+            ..sweep(start, end)
+        }
+    }
+
+    /// The Windows clients' terrain build, against what their own
+    /// `CM_GenerateTerrainCollide` made of each partition: its facing, each
+    /// triangle's record and the vertex and edge records it names, and
+    /// those records (cod15-movement.md 8.5).
+    #[test]
+    fn the_windows_build_makes_the_clients_records() {
+        use crate::patch::tests::{client_vectors, words};
+        let link = |x: u32| {
+            if x == NONE {
+                "-1".to_string()
+            } else {
+                x.to_string()
+            }
+        };
+        let mut bad = Vec::new();
+        for (case, want) in client_vectors("tbuild") {
+            let (t, n) = fixture_partition(&mut words(&case));
+            let mut got = vec![u8::from(t.parts[0].down).to_string()];
+            for tri in &t.tris[..n] {
+                let pl = tri.msvc;
+                got.extend(
+                    [
+                        pl.normal,
+                        [pl.dist, pl.u[0], pl.u[1]],
+                        [pl.u[2], pl.ud, pl.v[0]],
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .chain([pl.v[1], pl.v[2], pl.vd])
+                    .map(hex),
+                );
+                got.extend(tri.msvc_verts.into_iter().chain(tri.msvc_edges).map(link));
+            }
+            got.push(t.verts_msvc.len().to_string());
+            got.extend(t.verts_msvc.iter().flatten().copied().map(hex));
+            got.push(t.edges_msvc.len().to_string());
+            for e in &t.edges_msvc {
+                got.extend(
+                    [e.origin, e.u, e.v, e.w]
+                        .into_iter()
+                        .flatten()
+                        .chain([e.len])
+                        .map(hex),
+                );
+            }
+            if got.join(" ") != want {
+                bad.push(format!("{case}:\n  {}\n  want {want}", got.join(" ")));
+            }
+        }
+        assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// The Windows clients' terrain capsule clip on their own records,
+    /// against what their own code left in the trace: the near sphere
+    /// falling onto a face by an edge or a corner, sliding along it,
+    /// grazing an edge's cylinder, or starting under the face where the
+    /// deep arm reads the axis. UO's start distance, summed z last, reads
+    /// every case as 1.1's and 1.5's x last (cod15-movement.md 8.5).
+    #[test]
+    fn the_capsule_clip_sweeps_as_the_windows_clients() {
+        use crate::patch::tests::{client_vectors, words};
+        let mut bad = Vec::new();
+        for (case, want) in client_vectors("capsule") {
+            let mut w = words(&case);
+            let (t, _) = fixture_partition(&mut w);
+            let (start, end) = (w.v(), w.v());
+            let (radius, half, fraction) = (w.f(), w.f(), w.f());
+            let sw = fixture_sweep(start, end, radius, half);
+            for uo in [false, true] {
+                let (f, n, solid) = t
+                    .clip_capsule_msvc(&t.parts[0], &sw, fraction, uo)
+                    .map_or((fraction, [0.0; 3], false), |h| {
+                        (h.fraction, h.normal, h.startsolid)
+                    });
+                let got: Vec<String> = std::iter::once(f)
+                    .chain(n)
+                    .map(hex)
+                    .chain([u8::from(solid).to_string()])
+                    .collect();
+                if got.join(" ") != want {
+                    bad.push(format!("{case} (uo {uo}): {}, want {want}", got.join(" ")));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// Slides at the pad where UO's client, summing the start's distance z
+    /// last, leaves another fraction than 1.1's and 1.5's, which sum it x
+    /// last: vcod answers each as its client (cod15-movement.md 8.5).
+    #[test]
+    fn uo_s_capsule_clip_sums_the_start_distance_z_last() {
+        use crate::patch::tests::{client_vectors_min, words};
+        let mut bad = Vec::new();
+        for (case, want) in client_vectors_min("capsuleuo", 10) {
+            let mut w = words(&case);
+            let (t, _) = fixture_partition(&mut w);
+            let (start, end) = (w.v(), w.v());
+            let (radius, half, fraction) = (w.f(), w.f(), w.f());
+            let sw = fixture_sweep(start, end, radius, half);
+            let got: Vec<String> = [false, true]
+                .into_iter()
+                .flat_map(|uo| {
+                    let (f, n, solid) = t
+                        .clip_capsule_msvc(&t.parts[0], &sw, fraction, uo)
+                        .map_or((fraction, [0.0; 3], false), |h| {
+                            (h.fraction, h.normal, h.startsolid)
+                        });
+                    let mut v: Vec<String> = std::iter::once(f)
+                        .chain(n)
+                        .map(hex)
+                        .chain([u8::from(solid).to_string()])
+                        .collect();
+                    if uo {
+                        v.insert(0, "uo".to_string());
+                    }
+                    v
+                })
+                .collect();
+            if got.join(" ") != want {
+                bad.push(format!("{case}: {}, want {want}", got.join(" ")));
+            }
+        }
+        assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// The Windows clients' terrain position test on their own records,
+    /// against what their own code returned: a capsule resting a hair over,
+    /// on or under a face by an edge or a corner, or sunk under it on the
+    /// axis (cod15-movement.md 8.5).
+    #[test]
+    fn the_position_test_reads_the_windows_records_as_the_clients() {
+        use crate::patch::tests::{client_vectors, words};
+        let mut bad = Vec::new();
+        for (case, want) in client_vectors("terrpos") {
+            let mut w = words(&case);
+            let (t, _) = fixture_partition(&mut w);
+            let start = w.v();
+            let sw = fixture_sweep(start, start, w.f(), w.f());
+            let got = u8::from(t.position_test_msvc(&t.parts[0], &sw)).to_string();
+            if got != want {
+                bad.push(format!("{case}: {got}, want {want}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// The leaf walk's bounds test ahead of a point trace's clip, against
+    /// the Windows clients' own: a segment passing a hair off a box's edge
+    /// (cod15-movement.md 8.5).
+    #[test]
+    fn the_point_bounds_round_the_centre_as_the_windows_clients() {
+        use crate::patch::tests::{client_vectors, words};
+        let mut bad = Vec::new();
+        for (case, want) in client_vectors("bounds") {
+            let mut w = words(&case);
+            let (lo, hi, start, end) = (w.v(), w.v(), w.v(), w.v());
+            let got = u8::from(segment_bounds_meet(lo, hi, start, end, Arith::Msvc)).to_string();
+            if got != want {
+                bad.push(format!("{case}: {got}, want {want}"));
             }
         }
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));

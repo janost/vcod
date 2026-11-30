@@ -1562,6 +1562,11 @@ pub(crate) mod tests {
     /// its `->` (tools/re/cod1_client_clip_vectors.py: the three Windows
     /// clients' own code run on them, cod15-movement.md 8.4).
     pub(crate) fn client_vectors(kind: &str) -> Vec<(String, String)> {
+        client_vectors_min(kind, 100)
+    }
+
+    /// [`client_vectors`] for a kind of at least `min` cases.
+    pub(crate) fn client_vectors_min(kind: &str, min: usize) -> Vec<(String, String)> {
         let path = format!(
             "{}/tests/fixtures/patch/client-clip-vectors.txt",
             crate::manifest_dir!()
@@ -1575,7 +1580,7 @@ pub(crate) mod tests {
                 (case.to_string(), want.to_string())
             })
             .collect();
-        assert!(cases.len() >= 100, "{kind}: {} cases", cases.len());
+        assert!(cases.len() >= min, "{kind}: {} cases", cases.len());
         cases
     }
 

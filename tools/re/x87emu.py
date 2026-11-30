@@ -9,7 +9,8 @@ store rounds to f32. `Emu(.., prec=64)` runs it at cod4_lnxded's 64 bits:
 a finite nonzero stack value is then an exact `Fraction` rounded to a
 64-bit significand after each operation, zeros and non-finite values stay
 floats for their signs. Only the integer and x87 instructions the 1.7 clip
-code and the CoD1 clients' clip sampler (tools/re/cod1_sampler_vectors.py)
+code, the CoD1 clients' clip sampler (tools/re/cod1_sampler_vectors.py)
+and their terrain build and clip (tools/re/cod1_client_clip_vectors.py)
 use are implemented; anything else raises.
 
     from x87emu import Emu
@@ -477,6 +478,15 @@ class Emu:
             self.put(ops[0], res & ((1 << (8 * n)) - 1), n)
         elif mn == "cdq":
             self.r["edx"] = 0xFFFFFFFF if self.r["eax"] >> 31 else 0
+        elif mn == "idiv":
+            s = lambda v, n: v - (1 << n) if v >> (n - 1) else v
+            num, den = s((self.r["edx"] << 32) | self.r["eax"], 64), s(self.get(ops[0]), 32)
+            q = abs(num) // abs(den) * (1 if (num < 0) == (den < 0) else -1)
+            self.r["eax"], self.r["edx"] = q & 0xFFFFFFFF, (num - q * den) & 0xFFFFFFFF
+        elif mn == "rep" and ops[0].startswith("stos DWORD"):
+            n, a = self.r["ecx"], self.r["edi"]
+            self.write(a, self.r["eax"].to_bytes(4, "little") * n)
+            self.r["edi"], self.r["ecx"] = (a + 4 * n) & 0xFFFFFFFF, 0
         elif mn == "imul":
             a = self.get(ops[1]) if len(ops) > 1 else None
             b = self.get(ops[2]) if len(ops) > 2 else self.get(ops[0])

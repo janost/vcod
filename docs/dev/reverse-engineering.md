@@ -83,10 +83,12 @@ CoD1 (1.1d, 1.5b, UO):
   cod11-movers.md 15.8.3).
 - `cod1_client_clip_vectors.py`: runs the 1.1, 1.5 and UO Windows clients'
   `CM_FindPlane`, patch position test, `CM_CheckFacetPlane`, patch point
-  trace and terrain record build and point clip in `x87emu.py` on
-  generated cases and writes what they return, failing where two clients
-  part (`crates/common/tests/fixtures/patch/client-clip-vectors.txt`,
-  cod15-movement.md 8.4).
+  trace, terrain record build and point clip, whole terrain build, terrain
+  capsule clip and position test and the leaf walk's bounds test in
+  `x87emu.py` on generated cases and writes what they return, failing where
+  two clients part but for the UO clip cases it searches for
+  (`crates/common/tests/fixtures/patch/client-clip-vectors.txt`,
+  cod15-movement.md 8.4, 8.5).
 - `annotate_func.py`: one function of a PIC ELF (or an unstripped
   executable, by its full symbol table) with its relocations resolved. Run it first: a plain `objdump` of `game.mp.i386.so` hides every
   call and cvar behind PIC relocations.

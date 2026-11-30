@@ -1017,7 +1017,8 @@ epsilon.
 
 The order of the Windows dot products, the patch position test, the
 terrain point clip with the records it reads, and the facet walk of the
-sight trace are in 8.4.
+sight trace are in 8.4; the terrain capsule clip, position test, edge list
+and bounds test in 8.5.
 
 ### 8.2 The rest of the walk on Linux
 
@@ -1318,7 +1319,7 @@ VERIFIED, disassembly:
 | `CM_NeedsSubdivision`'s squared deviation | 0x41c524 | x |
 | `CM_FindPlane`'s facing test `n . q < 0`, each point's distance | 0x41cf40, 0x41cf69, 0x41cf9a, 0x41cfcc | x |
 | `CM_PointOnPlaneSide`, its copies inlined in `CM_SetBorderInward` | 0x41d0c8, 0x41d4ce-0x41d61c | x |
-| `ChopWindingInPlace`, `ChopWinding` | 0x420a37, 0x4205b8 | y |
+| `ChopWindingInPlace`, `ClipWindingEpsilon` (8.5) | 0x420a37, 0x4205b8 | y |
 | `CM_AddFacetBevels`: the edge bevel's distance, each winding point's | 0x41dc92, 0x41dcc1 | x, y |
 | `CM_CheckFacetPlane`'s `d1`, `d2` | 0x41efeb, 0x41f006 | x |
 | point trace: each plane's `d1`, `d2`; the struck surface's `d1`, `d2` | 0x41eb34, 0x41eb51; 0x41ecaa, 0x41eccb | z, y; x, z |
@@ -1425,9 +1426,161 @@ facing test reads 0 summed x last), 18 of 200 position tests, 27 of 120
 on 1.1d's records parts on all 300 records and, on the Windows records,
 in 160 clips. VERIFIED (measured, 2026-11-30).
 
-Not read on Windows: the terrain capsule clip, the terrain position test
-and the partition bounds test ahead of the point clip, which the client
-still runs as 1.1d's on 1.1d's records and edge frames.
+The terrain capsule clip, the terrain position test, the edge list and
+frames they read, and the partition bounds test ahead of the point clip are
+in 8.5.
+
+### 8.5 The terrain capsule clip, the position test and the bounds test
+
+Addresses are 1.5 `CoDMP.exe`'s unless named. 1.1's are 0x1f00 under them
+(the build 0x420030, the capsule clip 0x420ec0, the position test 0x4216b0,
+the bounds test 0x422e60) and match instruction for instruction with
+addresses masked. UO's `CoDUOMP.exe` (the build 0x4239d0, which keeps its
+edge list in globals and takes the points in `ebx`, the clip 0x424930, the
+position test 0x425120, the bounds test 0x426820) stores and sums alike but
+at one site, the clip's start distance. VERIFIED (masked diff,
+disassembly).
+
+**The edge list** (`CM_GenerateTerrainCollide` 0x421f30, the second
+triangle's test 0x422092-0x4222bc; UO 0x423b33-0x423d47). The same walk as
+1.1d's: each edge once with its first triangle's far corner, the same
+records per triangle (vertices at +0x30, edges at +0x3c, the edge opposite
+each corner). The drop test stores the three differences and the cross
+product, sums the far corner's dot x last and stores it before `0 < dot`
+(0x42218b), stores both squared lengths, each summed x last (0x4221dc,
+0x422233), takes the larger stored one, and compares the normal's squared
+length, summed x last and kept, with it times the bound (0x42225c-0x422285).
+1.1d keeps the dot and both lengths and sums x first. VERIFIED,
+disassembly. The partition bounds start from ±262144 (0x4227df-0x4227fc),
+where vcod's start from the float range; no stock point lies past that.
+VERIFIED (the instructions). vcod: `edge_list`'s `msvc` arm, its records
+`Terrain::verts_msvc` and `edges_msvc`.
+
+**The edge frames** (0x422b80-0x422c27, UO 0x4246c0-0x42479e): `w` the
+difference stored, `VectorNormalize` (0x42fc00: the squared length, the
+length and its reciprocal stored, as UO's Linux build's), `PerpendicularVector`
+(0x4308b0: the axis the direction is shortest along, then
+`ProjectPointOnPlane` 0x432c00, which stores the squared length, its
+reciprocal, the scaled dot and the scaled normal, then `VectorNormalize`),
+`v = w x u` rounded once a component. VERIFIED, disassembly. So the frames
+are UO's Linux build's (`edge_v22`), on the Windows edge list.
+
+**The capsule clip** (0x422dc0, reached from 0x423a20 with the trace's
+start and end z saved round it). VERIFIED, disassembly:
+
+- the end's distance `d_e` summed x last and kept; the start's `d_s`
+  summed x last on 1.1 and 1.5 (0x422e78-0x422e8b) and z last on UO
+  (0x4249e8-0x4249fb), stored (0x422e90), and `d_s - d_e` taken off the
+  kept one and stored (0x422e96);
+- the deep arm: the far end `axis * n.z + d_s` kept and compared both ways,
+  `1 / n.z` stored (0x422ee7) and each pad's step `(±r - d_s) * (1 / n.z)`
+  kept; the start's barycentric distances summed z last and stored
+  (0x422f0e, 0x422f2a); at each pad `u` stored for `u + v` and compared
+  kept, `v` kept. The near pad's compares take an unordered value as
+  outside, the far pad's as inside;
+- the front arm: the fraction `(d_s - r) / (d_s - d_e)` and the contact
+  point kept (0x42306e-0x42309f; vcod's 1.1d port rounds the point), `u` summed
+  z last and stored (0x4230b7), `v` summed x last and kept;
+- a corner (0x423422-0x423555): the offset stored, z's square the kept
+  difference times the stored one (0x423457-0x42345b), the separation and
+  `b` (z last) stored after their compares, the delta's square as
+  `CM_BoxTrace` stored it, summed x last (0x426542-0x426566), the root kept
+  for its compare and for the fraction, the normal `(t * delta + q) / r`
+  rounded once a component;
+- an edge (0x423186-0x42341d): the offset kept, its `u` and `v` dots summed
+  y last and its `w` dot x last, each stored; the separation, the delta's
+  `u` and `v` dots (z last) and `b` stored; `a`, the discriminant and the
+  root kept, the root stored after its compare (0x423320); the run `w . d`
+  summed y last and kept; the normal `u * k1` stored and `v * k2` added
+  with `k1` kept and `k2` stored (0x423372-0x4233f0), both times the kept
+  `1 / r`;
+- a corner or edge hit writes its normal before the trace's fraction is
+  tested against the epsilon, so that `startsolid` carries it
+  (0x4233f6-0x423407, 0x423536-0x423547);
+- each corner and edge record carries the trace's check count and is
+  swept once a trace (0x423192-0x42319f); a second sweep of it in the same
+  clip reads the same inputs and at most the first's fraction, so it can
+  only miss, and vcod sweeps it again.
+
+**The position test** (0x4235b0, reached from 0x423ae0). VERIFIED,
+disassembly: the start's distance summed x last, stored (0x42364a) and
+compared kept with the radius; the deep arm as the clip's; the foot's x
+and y stored, its z stored for `v` and kept for `u` (0x423799-0x4237bb),
+`u` summed x last and kept, `v` x last, stored for `v < 0` and kept for
+`u + v`; an edge's offset stored but z kept for the run, the run summed x
+last, compared kept with 0 and stored with the length, the closest point
+kept and its square summed x last; a corner's offset kept, its square
+summed x last. 1.1d's sums x first.
+
+**A triangle of no area.** The Windows build writes every record whatever
+`PlaneFromPoints` returns (0x42240d-0x422621), so a triangle of no area
+has a zero normal and NaN barycentric planes; the clip passes it
+(`d_s - d_e` is 0), and the position test reads its NaN `u` and `v` as
+inside the face. VERIFIED (measured, `tools/re/cod1_client_clip_vectors.py`:
+of the 36 `terrpos` cases on partitions with a corner moved onto its
+neighbour, the clients read 34 inside).
+vcod reads the record as it is. One stock terrain triangle has no area,
+on UO's trainbridge (the census below).
+
+**The bounds test** (0x424d60, called from the leaf walk's 0x424f30 ahead
+of every patch and terrain partition). VERIFIED, disassembly: the box
+against the trace's bounds as 1.1d's; for a point trace the centre offset
+x is `(end + start) - (lo + hi)` with both sums kept and one rounding
+(0x424e30), y the stored segment sum less the kept box sum (0x424e3a), z
+the two stored sums' difference, kept (0x424e44-0x424e48); the extents
+and spans stored, the cross terms and their squares kept. The trace's
+capsule bounds (`CM_BoxTrace` 0x4266f0-0x42675a, UO 0x428197-0x4281dd) are
+`(start - |offset|) - radius` and `(end + |offset|) + radius` at 53 bits,
+which vcod's `f64` already computes. vcod: `segment_bounds_meet`'s
+`Arith::Msvc` arm.
+
+**`ClipWindingEpsilon`.** 0x420580, which 8.4's table named
+`ChopWinding`, checks both windings it writes against "ClipWinding:
+points exceeded estimate" (0x5a4150) and "ClipWinding:
+MAX_POINTS_ON_WINDING" (0x5a412c): it is `ClipWindingEpsilon`. VERIFIED
+(the strings). Its one caller, 0x420d30, passes 0.1 (0x3dcccccd) and frees
+the input and the back winding (INFERRED: `ChopWinding`), and no call,
+jump or stored address in the image reaches 0x420d30; 1.1's 0x41e680 and
+0x41ee30 and UO's 0x421fd0 and 0x4227b0 likewise. VERIFIED
+(`call`/`jmp` targets and 4-byte immediates over every section). So its
+sum order moves no outcome, and vcod builds no copy of it.
+
+**Against the clients' own code.** `tools/re/cod1_client_clip_vectors.py`
+runs each exe's build on 150 generated partitions (grids of one to nine
+quads, bumpy, flat or facing down, slivers at the edge drop's bound, and
+corners moved onto their neighbours) and its clip and position test on
+600 sweeps and 450 resting capsules on them, and the bounds test on 300
+segments passing a hair off a box's edge: the three exes answer every case
+alike, and vcod answers them all as they do
+(`terrain::tests::the_windows_build_makes_the_clients_records`,
+`the_capsule_clip_sweeps_as_the_windows_clients`,
+`the_position_test_reads_the_windows_records_as_the_clients`,
+`the_point_bounds_round_the_centre_as_the_windows_clients`). A search over
+slides at the pad of slightly tilted quads far from the origin keeps 13
+where UO's clip leaves another fraction than 1.1's and 1.5's; vcod answers
+each as its client (`uo_s_capsule_clip_sums_the_start_distance_z_last`).
+VERIFIED (measured, 2026-11-30). On 1.1d's clip, records and frames, vcod
+had parted from them on 268 of the 600 sweeps and 29 of the 450 resting
+capsules, on 1.5b's on 150 and 19, and on 9 of the 300 bounds tests; the
+Windows frames part from 1.1d's on 130 of the 150 partitions. No generated
+partition's edge list parts between the two builds. VERIFIED (measured,
+2026-11-30).
+
+**The census.** Over every stock map's terrain (27123 partitions and
+654805 edges at the 1.1 install, 29027 and 726752 in 1.5's `main/`, 64135
+and 1530780 under UO's `uo/` over `main/`) the Windows edge list is 1.1d's
+on every partition, the Windows frames part from 1.1d's on 416452, 466631
+and 985357 edges, and one triangle, on trainbridge, has no area. VERIFIED
+(measured, 2026-11-30).
+
+**Against the captures.** `play::replay::the_windows_build_draws_no_new_correction`,
+before and after the port: 1.5 moves 44 to 35 last-bit corrections, turns
+14 to 0, UO sprint 126 to 124, 1.1 moves 4 to 6, turns 3 to 46,
+springfield 0 to 4, none past 0.1 in any. Taken out one at a time, the
+capsule clip moves all of 1.1's, the position test and the bounds test
+none. VERIFIED (measured, 2026-11-30). INFERRED: the Windows clip stores
+many of the values 1.5b's and UO's store and 1.1d's keeps, so it comes
+nearer the 1.5 and UO servers and further from 1.1d's.
 
 ## Unchanged
 
