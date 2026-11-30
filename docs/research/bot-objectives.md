@@ -3624,7 +3624,7 @@ Measured, release, the setting above with seeds 0 to 39 (and 40 to 79 for
 `dom`), each with its `REDRAW=1` control. The "before" build is master
 with the fix of bot-navigation.md 3.13.23; "after" adds the rule. `bas` plays on mp_foy
 only (the other two maps end on the first frame) and its kill count
-reads 0 on both builds. One standard error of captures 41 to 54 in
+reads 0 on both builds; 10.18 says why. One standard error of captures 41 to 54 in
 `dom`, 7 in `ctf` and `bas`; of kills 56 to 62. VERIFIED (the runs):
 
 | Set | Build | stalled | captures | kills |
@@ -3656,6 +3656,56 @@ reads 0 on both builds. One standard error of captures 41 to 54 in
 
 Left open: a hull parked over an objective's stand blocks it for the
 bots on foot (the zone above), with or without this rule.
+
+### 10.18 What `bot_match` read in `bas`, 2026-11-30
+
+Both oddities of 10.17's `bas` rows were the measurement's, and the
+stock script's; neither was the server's.
+
+The kills. VERIFIED (`maps/mp/gametypes/bas.gsc` in `pakuo01.pk3`,
+`Callback_PlayerKilled`, lines 1388-1524): `lpselfnum` and `lpselfguid`
+start as the victim's, and for a kill by an enemy before the round ends
+(1458-1495) the script sets them to the attacker's
+(`lpselfnum = attacker getEntityNumber();`, 1471-1472), then logs `K;`
+with them (1524). `lpselfteam` and `lpselfname` stay the victim's. So an
+enemy kill reads `K;<killer guid>;<killer num>;<victim team>;<victim
+name>;<killer guid>;<killer num>;<killer team>;...`, where `bot_match`
+saw a suicide (`anum == vnum`). VERIFIED (a `VERBOSE=1` run, mp_foy seed
+0: `K;0;1;allies;[BOT] Spawn Camper;0;1;axis;[BOT] NadeSpammer;...`).
+VERIFIED (a grep of every gametype in `pakuo01.pk3`): no other UO
+gametype sets `lpselfnum` from the attacker. INFERRED: a retail
+`games_mp.log` carries the same lines, since the script writes them.
+
+`bot_match` now reads a `K;` line whose two numbers match and whose two
+teams differ as a kill, and finds the victim's number by his name among
+the bots. A suicide keeps one team on both sides; a world death logs
+`-1`.
+
+The first frame. VERIFIED (`bas.gsc` `main`, 104-118;
+`_spawnlogic_gmi.gsc` `InitSpawnPoints`, 6-16, in `pakuo01.pk3`;
+`maps/MP/gametypes/_callbacksetup.gsc` `AbortLevel`, 102-115, in
+`main/pak8.pk3`): a map with no `mp_gmi_bas_allies_spawn` or
+`mp_gmi_bas_axis_spawn` runs `AbortLevel`, which sets `g_gametype` to
+`dm` and calls `exitLevel(false)`. VERIFIED (`mp/CoDmaps.arena` in the UO
+paks): the stock maps whose `gametype` lists `bas` are mp_foy, mp_italy,
+mp_kursk, mp_ponyri and mp_rhinevalley; mp_cassino and mp_kharkov are
+not among them. vcod-server does what the script asks. `bot_match` now
+skips such a map with a line on stderr (`g_gametype` read back after the
+load differs from the one asked for) and leaves it out of the totals.
+
+Measured, release, mp_foy, 10 bots, 3600 ticks, seeds 0 to 5, after the
+fix. VERIFIED (the runs):
+
+| Gametype | kills | ended |
+|---|---|---|
+| `bas` | 1, 5, 4, 6, 1, 3 (20) | 0 of 6 |
+| `dom` | 8, 6, 13, 7, 13, 6 (53) | 4 of 6, at 2350 to 2430 ticks |
+
+`bas` kills stay low. VERIFIED (`bas.gsc` 184-185 and 2356-2402; the
+level restart at tick 305 on seed 0): the first round starts after the
+15 s `scr_bas_startrounddelay` and its `map_restart`. VERIFIED (the
+seed 0 run): 62 `bas_attacked` lines against one kill. Whether bots
+that seldom meet on the way to the bases are a bot fault is open.
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 
