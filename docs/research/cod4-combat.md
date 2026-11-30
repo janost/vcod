@@ -1808,7 +1808,8 @@ takes run `sv_pure 0`). Neither thread spawns an entity; a completed
 `ch_marathon` goes on to `challengeNotify` and `giveRankXP`, not followed
 here. Nothing waits on the night vision pair. VERIFIED (the rawfiles).
 vcod raises both pairs (`edge_notifies`). The night vision take is
-10.2.3.1; no take sprints yet (cod4-pmove.md 11).
+10.2.3.1, the sprint take cod4-pmove.md 11.1: its prints match
+retail's times on vcod-server (`cod4_sprint_ab`). VERIFIED (the gate).
 
 #### 10.2.3.1 The night vision press
 

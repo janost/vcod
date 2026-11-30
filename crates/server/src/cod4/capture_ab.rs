@@ -934,3 +934,34 @@ const SWAP_GAPS: &[(&str, &str)] = &[
 fn cod4_use_key_swap_ab() {
     pair_ab("cod4_use_key_swap_ab", &SWAP, SWAP_GAPS);
 }
+
+const SPRINT: Pair = Pair {
+    // `+set fs_game mods/vcodsprint`, the `sprint_notify` gsc in the mod's
+    // iwd. One probe, `sprinter` (allies, `--script sprint --face 90 --goto
+    // "1683 -1298 125.5 90" --qport 4041 --secs 30`): it runs a circle and
+    // sprints to the time limit, into the recharge, into a jump, a crouch
+    // and a second press; the gsc prints each `sprint_begin` and
+    // `sprint_end` with its time (cod4-pmove.md 11.1). Seed off the
+    // challenge at draw 17 (`svs.time` 40600), 4 ms before games_mp.log.
+    name: "sprint",
+    seed: 732_784_739,
+    gsc: Some("sprint_notify"),
+    until: None,
+    probes: &["sprinter"],
+    ties: &[],
+    cvars: &[("fs_game", "mods/vcodsprint")],
+};
+
+const SPRINT_GAPS: &[(&str, &str)] = &[(
+    "sprinter ps origin[0]",
+    "an ulp off twice in the first sprint, each held a while (cod4-pmove.md 13.2)",
+)];
+
+/// `PM_UpdateSprint` through the server's think, and
+/// `G_ClientDoPerFrameNotifies`' `sprint_begin` and `sprint_end` on each
+/// edge, printed by the gsc at retail's times (cod4-pmove.md 11.1,
+/// cod4-combat.md 10.2.3).
+#[test]
+fn cod4_sprint_ab() {
+    pair_ab("cod4_sprint_ab", &SPRINT, SPRINT_GAPS);
+}
