@@ -470,6 +470,10 @@ otherwise.
 - `game[]` and `pers[]` survive only `map_restart(1)` / `exitLevel(1)`, and
   entity handles inside `game[]` never survive. `dm` passes 0, `sd`
   passes 1.
+- Under `map_restart(1)` / `exitLevel(1)` a console `set g_gametype` stays
+  latched on 1.1 and is dropped on 1.5 and UO, which write the loaded
+  gametype back. A restart never loads the pending one (map-cycle doc
+  5.5.1).
 - A configstring change goes out as a `d` ahead of the client commands
   that name it: the announcer's `s 4` needs `d 528` first. Retail sends
   `iprintln` as `f` (to all, or to the receiver alone), and the serverinfo
@@ -572,8 +576,10 @@ otherwise.
   clients are one MSVC build that stores some of those and keeps the rest
   (8), so a client replay of a Linux capture corrects in the last bits. It
   sums each dot product in an order of its own per site and builds its own
-  terrain records (8.4); a UO install's client sets
-  `CollisionWorld::set_uo_client`, whose patch build can part from 1.5's.
+  terrain records, edge list and edge frames (8.4, 8.5); a UO install's
+  client sets `CollisionWorld::set_uo_client`, whose patch build and
+  terrain capsule clip can part from 1.5's. Its terrain position test reads
+  a triangle of no area as inside (8.5).
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in
   retail's BSP leaf order (`leafwalk.rs`). A patch clips only from a leaf on
   the path that lists it: mp_carentan's 69, 109, 283 and 284 are in no list
@@ -1140,7 +1146,10 @@ otherwise.
 - A trace's owner tests read the engine's `r.ownerNum` (missiles,
   turrets, a player in a vehicle), never a script's `ent.owner`: 1.7 has
   no such field, and a script model is passed as the pass entity alone.
-  A static model's contact takes its surface's contents, not the world
+  `bulletTrace` (`SV_Trace`) also passes what shares the pass entity's
+  owner, a thrower's other grenade; `bulletTracePassed` and
+  `sightTracePassed` (`SV_TracePassed`) do not (`cod4-collision.md`
+  3.4.1.3). A static model's contact takes its surface's contents, not the world
   trace's; the bullet take compares them (`cod4-collision.md` 3.4.1,
   3.4.1.2).
 
@@ -1180,6 +1189,11 @@ otherwise.
 
 - `CountPlayers`' shared `level.players` array is under
   [Script host and VM](#script-host-and-vm).
+- `G_ClientDoPerFrameNotifies`' waiters (`weapon_change`, the firing,
+  night vision and sprint pairs) run in the same `G_RunFrame`'s last
+  thread pass, after the entity pass. Left for the next frame's pass, the
+  night vision take's prints read 50 ms past retail's (`cod4-combat.md`
+  10.2.3.1).
 - Inline: `cod4-gsc.md` 3.1, 3.2, 3.4 (`ET_FX` fields, hardpoint models,
   `linkTo`), 8 (brush entities on the running level), 10 (`level.players`
   string keys).

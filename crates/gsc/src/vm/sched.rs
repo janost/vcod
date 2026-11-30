@@ -458,8 +458,8 @@ impl Vm {
     /// `waittillframeend` behind them; a runnable thread counts as due now.
     /// A thread is due on the clock or between it and `level`; one due on
     /// `level` itself waits a frame, and one behind the clock waits for it
-    /// to come round again.
-    fn next_ready(&mut self, now: i32, level: i32) -> Option<(i32, Turn, ThreadId)> {
+    /// to come round again. With no `level` only a runnable thread counts.
+    fn next_ready(&mut self, now: i32, level: Option<i32>) -> Option<(i32, Turn, ThreadId)> {
         let runnable = loop {
             let Some(&(Reverse(seq), id)) = self.ready.runnable.first() else {
                 break None;
@@ -475,6 +475,9 @@ impl Vm {
         };
         let from = (now, Turn::Newest(Reverse(u64::MAX)), ThreadId(0));
         let timed = loop {
+            let Some(level) = level else {
+                break None;
+            };
             let Some(&key) = self.ready.timed.range(from..).next() else {
                 break None;
             };
@@ -746,7 +749,7 @@ impl Vm {
     /// current millisecond's threads run: one due in the gap waits until a
     /// later walk crosses its due time, hours on, as on retail.
     pub fn run_frame(&mut self, host: &mut dyn Host, level_ms: i32) -> Vec<ScriptError> {
-        let errors = self.step_runnable(host, level_ms & CLOCK_MASK);
+        let errors = self.step_runnable(host, Some(level_ms & CLOCK_MASK));
         // `Scr_SetTime` leaves the clock on `level.time` whether or not it
         // walked forward; a pass a cap cut short deferred what it left.
         self.now_ms = level_ms & CLOCK_MASK;
@@ -760,7 +763,14 @@ impl Vm {
     /// threads due on the clock itself and any a notify woke, before the
     /// clock walks.
     pub fn run_current(&mut self, host: &mut dyn Host) -> Vec<ScriptError> {
-        self.step_runnable(host, self.now_ms)
+        self.step_runnable(host, Some(self.now_ms))
+    }
+
+    /// The threads a notify woke since the last pass, and what they wake in
+    /// turn, on the clock as it stands; none due on the clock runs. CoD4's
+    /// last pass of a frame, after its per-frame notifies.
+    pub fn run_woken(&mut self, host: &mut dyn Host) -> Vec<ScriptError> {
+        self.step_runnable(host, None)
     }
 
     /// The pick both passes share, measured against retail by
@@ -781,7 +791,7 @@ impl Vm {
     ///
     /// The threads a capped pass left (`Vm::deferred`) run first, in the
     /// order it would have picked them, on the clock as it stands.
-    fn step_runnable(&mut self, host: &mut dyn Host, level: i32) -> Vec<ScriptError> {
+    fn step_runnable(&mut self, host: &mut dyn Host, level: Option<i32>) -> Vec<ScriptError> {
         let mut errors = Vec::new();
         let mut steps = 0;
         let start = self.spent;
@@ -857,7 +867,7 @@ impl Vm {
     /// Every thread still due this pass, in pick order, behind any an
     /// earlier capped pass left: runnable now, so the clock can move past
     /// their due times without stranding them.
-    fn defer_due(&mut self, level: i32) {
+    fn defer_due(&mut self, level: Option<i32>) {
         let now = self.now_ms;
         let mut queued: std::collections::HashSet<ThreadId, crate::fxhash::FxBuildHasher> =
             self.deferred.iter().map(|&(id, _)| id).collect();

@@ -301,6 +301,11 @@ games. The guide is [bots.md](bots.md).
   client draws.
 - `sv_maxclients` is latched: `rcon set sv_maxclients 32` then `rcon
   map_restart`.
+- `g_gametype` is latched too: `rcon set g_gametype sd` then `rcon
+  map_restart` or `map`. A restart the gametype script asks to keep its
+  persistence for (S&D's round restart) runs the old gametype again and
+  leaves the `set` waiting. On 1.5 and UO that restart, or a map change
+  under the same request, drops the `set`, as retail does.
 
 ## Controls
 

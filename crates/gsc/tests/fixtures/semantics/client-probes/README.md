@@ -17,6 +17,8 @@ research doc the measurement belongs to, or committed as a fixture a test in
 `probe_switch_dev0`, `probe_switch_late` and `probe_switch_scope` need no client: they run
 at `developer 0` (`PRE_MAP_ARGS='+set developer 0'`, or `+set developer 0` in the
 CoD2 script) and differ per build, so they cannot be a `retail-captures.txt` section.
+`probe_restartgt` needs no client either, but needs rcon sets between its loads
+and differs per build (`cod11-map-cycle.md` 5.5.1).
 
 ## Running one
 

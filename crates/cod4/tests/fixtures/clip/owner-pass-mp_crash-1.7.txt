@@ -1,0 +1,48 @@
+# Retail cod4_lnxded 1.7 on mp_crash (stock war, devmap, sv_pure 0), 2026-11-30: the owner
+# pass probe, tests/fixtures/gsc/owner_pass/maps/mp/mp_crash_fx.gsc in an fs_game iwd, its
+# PROBE lines out of games_mp.log (cod4-collision.md 3.4.1.3). In the namespace of
+# cod4-handshake.md 7, two cod4_probe clients, both axis:
+#   cod4_probe 127.0.0.1:PORT out.txt --auth 127.0.0.2 --name target --qport 4021 --secs 25
+#     --team axis --goto "207 2211 296" --script idle
+#   (a second later) cod4_probe 127.0.0.1:PORT out.txt --name shooter --qport 4022 --secs 25
+#     --team axis --goto "200 2310 300" --class CLASS --script SCRIPT --weapon N --face 90
+#     --pitch 0 --aim-z -60
+# The --goto moved neither: the shooter threw from where he spawned (his row).
+# Each section names its weapon: c4_mp (specops_mp,0, sticky, 38), then claymore_mp
+# (assault_mp,0, plant, 39). A row: the entity a bulletTrace from 40 above the grenade to 8
+# below met (self, other, shooter, none) and its fraction, the same to a unit above, then
+# bulletTracePassed to a unit above. Coordinates as the script prints them (6 digits).
+# weapon c4_mp
+PROBE owner a 315 -168 2524.28 220.5 0 269.995 -0
+PROBE owner b 319 -63.625 2254.82 243.702 270.681 270 90
+PROBE owner shooter 1 -168 2272 229.961
+PROBE owner a_none self 0.771381 self 0.949393 0
+PROBE owner a_self none 0.864583 none 1 1
+PROBE owner a_other none 0.864583 none 1 0
+PROBE owner a_thrower none 0.864583 none 1 1
+PROBE owner a_player self 0.771381 self 0.949393 0
+PROBE owner b_none self 0.714947 self 0.879935 0
+PROBE owner b_self none 0.991185 none 1 1
+PROBE owner b_other none 0.991185 none 1 0
+PROBE owner b_thrower none 0.991185 none 1 1
+PROBE owner b_player self 0.714947 self 0.879935 0
+PROBE owner thrower_pass_a shooter 0.426786
+PROBE owner thrower_passed_a 0
+PROBE owner done
+# weapon claymore_mp
+PROBE owner a 316 -247.978 2248.56 232.156 -0.0254706 89.9945 0.830318
+PROBE owner b 321 -223.392 2223.3 231.847 0.54461 358.363 0.135734
+PROBE owner shooter 1 -248 2224 230.772
+PROBE owner a_none none 0.864587 none 1 1
+PROBE owner a_self none 0.864587 none 1 1
+PROBE owner a_other none 0.864587 none 1 1
+PROBE owner a_thrower none 0.864587 none 1 1
+PROBE owner a_player none 0.864587 none 1 1
+PROBE owner b_none none 0.864585 none 1 1
+PROBE owner b_self none 0.864585 none 1 1
+PROBE owner b_other none 0.864585 none 1 1
+PROBE owner b_thrower none 0.864585 none 1 1
+PROBE owner b_player none 0.864585 none 1 1
+PROBE owner thrower_pass_a shooter 0.426786
+PROBE owner thrower_passed_a 0
+PROBE owner done

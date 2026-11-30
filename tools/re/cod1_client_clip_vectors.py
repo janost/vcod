@@ -23,6 +23,20 @@ Lines, one case each, the kind first:
 - `terrain <p0 p1 p2> <start> <end> <fraction> -> <record: n d u ud v vd>
   <fraction> <normal>`: the triangle record `CM_GenerateTerrainCollide`
   builds off three points, then the point trace's clip against it.
+- `bounds <lo> <hi> <start> <end> -> <0|1>`: the leaf walk's bounds test
+  ahead of a point trace's patch or terrain clip.
+- `tbuild <n> <n points> <k> <k x 3 corners> -> <down> <k x (record,
+  3 vertex and 3 edge links)> <vertex count> <points> <edge count>
+  <edges: origin u v w len>`: `CM_GenerateTerrainCollide` on one partition,
+  each link a record's index (-1: none).
+- `capsule <partition> <start> <end> <radius> <half height> <fraction> ->
+  <fraction> <normal> <startsolid>`: the terrain capsule clip on what the
+  client built of the partition (`<partition>` as `tbuild`'s).
+- `terrpos <partition> <start> <radius> <half height> -> <0|1>`: the
+  terrain position test.
+- `capsuleuo <as capsule> -> <1.1's and 1.5's answer> uo <UO's>`: the cases
+  of a search where UO's clip, which sums the start's distance z last,
+  parts from the others'; the only kind whose clients may part.
 """
 import os
 import random
@@ -40,17 +54,24 @@ CLIENTS = {
     "1.1 CoDMP.exe": dict(
         findplane=0x41B000, postest=0x41DB90, facetplane=0x41D0E0, facetplane_args=False,
         pointtrace=0x41CBD0, tri=(0x42050D, 0x420724, 0x44), pointclip=0x420D50,
+        build=0x420030, alloc=0x432170, error=0x435AD0, cookie=0x52E7B9,
+        capsule=0x420EC0, terrpos=0x4216B0, bounds=0x422E60,
     ),
     "1.5 CoDMP.exe": dict(
         findplane=0x41CF00, postest=0x41FA90, facetplane=0x41EFE0, facetplane_args=False,
         pointtrace=0x41EAD0, tri=(0x42240D, 0x422624, 0x44), pointclip=0x422C50,
+        build=0x421F30, alloc=0x434370, error=0x437F70, cookie=0x5681E9,
+        capsule=0x422DC0, terrpos=0x4235B0, bounds=0x424D60,
     ),
     "UO 1.51 CoDUOMP.exe": dict(
         findplane=0x41E540, postest=0x421510, facetplane=0x420A70, facetplane_args=True,
         pointtrace=0x420390, tri=(0x423EA3, 0x4240B1, 0x40), pointclip=0x4247C0,
+        build=0x4239D0, alloc=0x435D70, error=0x43A020, cookie=None,
+        capsule=0x424930, terrpos=0x425120, bounds=0x426820,
     ),
 }
-N = {"findplane": 120, "postest": 200, "facetplane": 120, "pointtrace": 120, "terrain": 300}
+N = {"findplane": 120, "postest": 200, "facetplane": 120, "pointtrace": 120, "terrain": 300, "bounds": 300,
+     "partition": 150, "capsuleuo": 12}
 
 
 def bits(x):
@@ -97,6 +118,12 @@ class Client:
         self.sqrt = imm([op(e, a) for a in range(vn, vn + 0x40) if op(e, a).startswith("call")][0])
         self.chkstk = imm(op(e, c["pointtrace"] + 0x5))
         assert op(e, c["pointtrace"]) == "mov eax,0x800c", self.name
+        # the trace's check count: the edge test's `mov eax,ds:<count>`
+        self.checkcount = [
+            imm(t) for t in (op(e, a) for a in range(c["capsule"], c["terrpos"])) if t.startswith("mov eax,ds:")
+        ][0]
+        assert op(e, c["terrpos"]) == op(e, c["capsule"]).replace("edx", "esi"), self.name
+        assert op(e, c["bounds"]) == "fld DWORD PTR [ecx+0xa4]", self.name
 
     def hooks(self, stop=None):
         def sqrt(e):
@@ -225,6 +252,110 @@ class Client:
         tw = self.put_tw(start, end, fraction)
         self.run(self.c["pointclip"], regs={"edi": part, "edx": tw})
         return record + [bits(e.rf32(tw + 0xC4))] + [bits(e.rf32(tw + 0xD4 + 4 * k)) for k in range(3)]
+
+
+    def build(self, pts, tris):
+        """`CM_GenerateTerrainCollide` on one partition's points and
+        triangles: the partition it returns (a u16 count, the down flag at
+        +2, then 0x48-byte triangle records whose last six words point at
+        vertex and edge records)."""
+        e = self.e
+        e.mem.clear()
+        e.reset()
+        pp = e.put_f32s([x for p in pts for x in p])
+        idx = e.alloc(6 * len(tris))
+        for i, t in enumerate(tris):
+            for k in range(3):
+                e.wu(idx + 6 * i + 2 * k, 2, t[k])
+        bounds = e.alloc(24)
+        h = self.hooks()
+
+        def alloc(em):
+            em.r["eax"] = em.alloc(em.r["ecx"])
+
+        def error(em):
+            raise RuntimeError("%s: Com_Error" % self.name)
+
+        h[self.c["alloc"]] = alloc
+        h[self.c["error"]] = error
+        if self.c["cookie"]:
+            h[self.c["cookie"]] = lambda em: None
+            args, regs = [3 * len(tris), idx, len(pts), pp, bounds], {}
+        else:
+            # UO's takes the points in ebx
+            args, regs = [3 * len(tris), idx, len(pts), bounds], {"ebx": pp}
+        self.part = e.call(self.c["build"], args=args, regs=regs, hooks=h, max_steps=5_000_000)
+        self.traces = 0
+        return self.part
+
+    def records(self, ntris):
+        """The partition `build` made: its down flag, each triangle's record
+        and the vertex and edge records it names, every pointer as the
+        record's index in the order the build allocated them (-1: none)."""
+        e, part = self.e, self.part
+        tris, verts, edges = [], {}, {}
+        for t in range(ntris):
+            r = part + 4 + 0x48 * t
+            links = [e.ru(r + 0x30 + 4 * k, 4) for k in range(6)]
+            for k, a in enumerate(links):
+                if a:
+                    (verts if k < 3 else edges)[a] = None
+            tris.append(([e.rf32(r + 4 * k) for k in range(12)], links))
+        vi = {a: i for i, a in enumerate(sorted(verts))}
+        ei = {a: i for i, a in enumerate(sorted(edges))}
+        out = [str(e.ru(part + 2, 1))]
+        for rec, links in tris:
+            out += [bits(x) for x in rec]
+            out += [str(vi[a] if k < 3 else ei[a]) if a else "-1" for k, a in enumerate(links)]
+        out += [str(len(vi))] + [bits(e.rf32(a + 4 + 4 * k)) for a in sorted(vi) for k in range(3)]
+        out += [str(len(ei))] + [bits(e.rf32(a + 4 + 4 * k)) for a in sorted(ei) for k in range(13)]
+        return out
+
+    def put_capsule(self, start, end, radius, half_height, fraction):
+        """A capsule trace as `CM_BoxTrace` hands it to the terrain clip:
+        the centre-shifted start and end, the delta and its squared length
+        summed x last (CoDMP15.exe 0x426542-0x426566), the radius and the
+        half height."""
+        e = self.e
+        tw = self.put_tw(start, end, fraction)
+        e.wu(tw + 0xC0, 4, 0)
+        d = [f32(end[k] - start[k]) for k in range(3)]
+        e.wf32(tw + 0x24, f32((d[2] * d[2] + d[1] * d[1]) + d[0] * d[0]))
+        e.wu(tw + 0xF4, 4, 1)
+        e.wf32(tw + 0xF8, radius)
+        e.wf32(tw + 0xFC, half_height)
+        # a fresh check count: no record has seen this trace
+        self.traces += 1
+        e.wu(self.checkcount, 4, self.traces)
+        return tw
+
+    def capsule(self, start, end, radius, half_height, fraction):
+        """The terrain capsule clip on the partition `build` made: the
+        fraction, normal and startsolid it leaves."""
+        e = self.e
+        tw = self.put_capsule(start, end, radius, half_height, fraction)
+        self.run(self.c["capsule"], args=[self.part], regs={"edx": tw})
+        return [bits(e.rf32(tw + 0xC4))] + [bits(e.rf32(tw + 0xD4 + 4 * k)) for k in range(3)] + [
+            str(e.ru(tw + 0xF3, 1))
+        ]
+
+    def terrpos(self, start, radius, half_height):
+        """The terrain position test on the partition `build` made."""
+        tw = self.put_capsule(start, start, radius, half_height, 1.0)
+        return [str(self.run(self.c["terrpos"], args=[self.part], regs={"esi": tw}))]
+
+    def bounds(self, lo, hi, start, end):
+        """The leaf walk's bounds test ahead of a point trace's patch or
+        terrain clip: the box `lo..hi` against the segment's bounds and its
+        three cross axes."""
+        e = self.e
+        e.mem.clear()
+        tw = self.put_tw(start, end)
+        for k in range(3):
+            e.wf32(tw + 0xA4 + 4 * k, min(start[k], end[k]))
+            e.wf32(tw + 0xB0 + 4 * k, max(start[k], end[k]))
+        lo_at, hi_at = e.put_f32s(lo), e.put_f32s(hi)
+        return [str(self.run(self.c["bounds"], regs={"ecx": tw, "esi": lo_at, "edx": hi_at}))]
 
 
 def rnd(lo, hi):
@@ -452,6 +583,208 @@ def gen_terrain():
     return [p0, p1, p2], start, end, fraction
 
 
+def gen_partition():
+    """A terrain partition: a bumpy or flat grid of one to three quads a
+    side, split either way per quad, its winding flipped now and then so
+    it faces down; or a quad one of whose triangles is a sliver whose area
+    sits a hair either side of the edge drop's coplanarity bound."""
+    o = [rnd(-3000, 3000), rnd(-3000, 3000), rnd(-500, 500)]
+    if random.random() < 0.15:
+        # the sliver: (b, a, c) with c `w` off the shared edge, where
+        # `|ab| w` squared is the bound times the longer edge to the far
+        # corner squared
+        a, b = o, [f32(o[0] + rnd(20, 200)), f32(o[1] + rnd(-50, 50)), f32(o[2] + rnd(-30, 30))]
+        opp = [f32(o[0] + rnd(-50, 150)), f32(o[1] + rnd(30, 120)), f32(o[2] + rnd(-20, 20))]
+        ab = [b[k] - a[k] for k in range(3)]
+        n_ab = dot(ab, ab) ** 0.5
+        side = norm(cross(ab, [0.0, 0.0, 1.0]))
+        far = max(sum((opp[k] - a[k]) ** 2 for k in range(3)), sum((opp[k] - b[k]) ** 2 for k in range(3)))
+        w = (far * 6.4e-9) ** 0.5 / n_ab * random.uniform(0.98, 1.02) * random.choice([1, -1])
+        t = random.uniform(0.2, 0.8)
+        c = [f32(a[k] + t * ab[k] + w * side[k] + random.uniform(-1, 1) * w * 0.1 * (k == 2)) for k in range(3)]
+        return [a, b, opp, c], [[0, 1, 2], [1, 0, 3]]
+    n = random.choice([1, 1, 2, 2, 3])
+    size = random.choice([32.0, 64.0, rnd(8, 200)])
+    flat = random.random() < 0.2
+    bump = 0.0 if flat else size * random.choice([0.05, 0.3, 0.8])
+    pts = []
+    for y in range(n + 1):
+        for x in range(n + 1):
+            pts.append([f32(o[0] + x * size), f32(o[1] + y * size), f32(o[2] + rnd(-bump, bump))])
+    tris = []
+    for y in range(n):
+        for x in range(n):
+            i = y * (n + 1) + x
+            if random.random() < 0.5:
+                tris += [[i, i + n + 1, i + n + 2], [i, i + n + 2, i + 1]]
+            else:
+                tris += [[i, i + n + 1, i + 1], [i + 1, i + n + 1, i + n + 2]]
+    if random.random() < 0.2:
+        tris = [[a, c, b] for a, b, c in tris]
+    if random.random() < 0.1:
+        # a corner moved onto its neighbour: two triangles of no area,
+        # whose records the build writes all the same
+        pts[1] = list(pts[0])
+    return pts, tris
+
+
+def gen_tilted():
+    """One quad far from the origin, tilted by a hair: its normal's x and y
+    products with a point are many binades under z's, so a three-term sum
+    of them rounds, and in another place for another order."""
+    o = [rnd(-3000, 3000), rnd(-3000, 3000), rnd(-500, 500)]
+    size = rnd(16, 200)
+    tilt = size * random.choice([1e-3, 1e-4, 1e-5])
+    pts = [[f32(o[0] + x * size), f32(o[1] + y * size), f32(o[2] + rnd(-tilt, tilt))]
+           for y in range(2) for x in range(2)]
+    return pts, [[0, 2, 3], [0, 3, 1]]
+
+
+def orders_part(planes, start, end, radius, half):
+    """Whether the start's distance to one of `planes`, summed x last and
+    z last, rounds the stored distance between start and end apart where
+    the start is at or past the pad: a cheap model of the clip's front arm
+    that picks the cases worth running."""
+    hr = half - radius
+    s, e = list(start), list(end)
+    s[2], e[2] = f32(s[2] - hr), f32(e[2] - hr)
+    re = f32(radius + 0.125)
+    for n0, n1, n2, d in planes:
+        de = ((n2 * e[2] + n1 * e[1]) + n0 * e[0]) - d
+        dx = ((n2 * s[2] + n1 * s[1]) + n0 * s[0]) - d
+        dz = ((n1 * s[1] + n0 * s[0]) + n2 * s[2]) - d
+        if f32(dx - de) != f32(dz - de) and f32(dx - de) > 0 and f32(dx) >= re:
+            return True
+    return False
+
+
+def gen_slide(pts, tris):
+    """A capsule sliding along the face at its pad, the start's distance a
+    hair over the padded radius and the end's a hair under: the distance
+    between them is a few float steps of the coordinates, so the order the
+    start's distance is summed in can round it either way."""
+    radius, half = capsule_shape()
+    q, n = near_point(pts, tris)
+    r = radius + 0.125
+    a = [q[k] + n[k] * (r + random.uniform(0, 4e-4)) for k in range(3)]
+    d = norm(cross(n, unit()))
+    length = random.uniform(1, 60)
+    b = [a[k] + d[k] * length - n[k] * random.uniform(0, 4e-4) for k in range(3)]
+    down = n[2] < 0
+    return sphere_to_centre(a, radius, half, down), sphere_to_centre(b, radius, half, down), radius, half, 1.0
+
+
+def tri_normal(p0, p1, p2):
+    e1 = [p1[k] - p0[k] for k in range(3)]
+    e2 = [p2[k] - p0[k] for k in range(3)]
+    return norm(cross(e2, e1))
+
+
+def near_point(pts, tris):
+    """A point on one of the triangles a hair off an edge, a corner or
+    inside, and that triangle's unit normal."""
+    while True:
+        p0, p1, p2 = (pts[i] for i in random.choice(tris))
+        if dot(*[cross([p2[k] - p0[k] for k in range(3)], [p1[k] - p0[k] for k in range(3)])] * 2) > 0:
+            break
+    edge = random.choice(["a0", "b0", "ab1", "corner", "in", "out"])
+    eps = random.choice([1e-2, 1e-4, 1e-6]) * random.uniform(-1, 1)
+    a, b = random.uniform(0, 1), random.uniform(0, 1)
+    if a + b > 1:
+        a, b = 1 - a, 1 - b
+    if edge == "a0":
+        a = eps
+    elif edge == "b0":
+        b = eps
+    elif edge == "ab1":
+        b = 1 - a + eps
+    elif edge == "corner":
+        a, b = random.choice([(eps, eps), (1 + eps, eps), (eps, 1 + eps)])
+    elif edge == "out":
+        a, b = random.uniform(-0.5, 1.5), random.uniform(-0.5, 1.5)
+    q = [p0[k] + a * (p1[k] - p0[k]) + b * (p2[k] - p0[k]) for k in range(3)]
+    return q, tri_normal(p0, p1, p2)
+
+
+def capsule_shape():
+    radius = random.choice([15.0, 15.0, rnd(1, 20)])
+    half = random.choice([35.0, 25.0, 15.0, f32(radius + rnd(0, 30))])
+    return radius, max(half, radius)
+
+
+def sphere_to_centre(q, radius, half, down):
+    """The box centre whose near sphere is at `q`: the lower sphere sits
+    `half - radius` under the centre, the upper one over it."""
+    hr = half - radius
+    return [f32(q[0]), f32(q[1]), f32(q[2] - hr if down else q[2] + hr)]
+
+
+def gen_capsule(pts, tris):
+    """A capsule swept onto the partition: its near sphere from over the
+    face down onto a point by an edge or a corner, along it, or from under
+    the face where the deep arm reads the axis."""
+    radius, half = capsule_shape()
+    q, n = near_point(pts, tris)
+    down = n[2] < 0
+    kind = random.choice(["fall", "fall", "slide", "deep", "graze"])
+    r = radius + 0.125
+    if kind == "deep":
+        a = [q[k] - n[k] * random.uniform(r * 0.9, r + 2 * (half - radius) + 1) for k in range(3)]
+        b = [a[k] + random.uniform(-4, 4) for k in range(3)]
+    elif kind == "slide":
+        a = [q[k] + n[k] * random.uniform(r - 0.05, r + 0.5) for k in range(3)]
+        d = norm(cross(n, unit()))
+        b = [a[k] + d[k] * random.uniform(1, 60) - n[k] * random.uniform(0, 1) for k in range(3)]
+    else:
+        up = random.uniform(r + 0.01, r + 60)
+        down_by = random.uniform(-r, 30)
+        side = norm(cross(n, unit())) if kind == "graze" else [0.0, 0.0, 0.0]
+        off = random.uniform(r - 0.5, r + 0.5) if kind == "graze" else 0.0
+        a = [q[k] + n[k] * up + side[k] * off for k in range(3)]
+        b = [q[k] - n[k] * down_by + side[k] * off for k in range(3)]
+    fraction = random.choice([1.0, 1.0, rnd(0.05, 1)])
+    return (sphere_to_centre(a, radius, half, down), sphere_to_centre(b, radius, half, down), radius, half,
+            fraction)
+
+
+def gen_terrpos(pts, tris):
+    """A capsule resting with its near sphere a hair over, on or under the
+    face near an edge or a corner, or sunk under it on the axis."""
+    radius, half = capsule_shape()
+    q, n = near_point(pts, tris)
+    if random.random() < 0.3:
+        depth = random.uniform(radius * 0.9, radius + 2 * (half - radius) + 1)
+    else:
+        depth = -radius + random.choice([1e-2, 1e-4, 1e-6, 1.0]) * random.uniform(-1, 1)
+    c = [q[k] - n[k] * depth for k in range(3)]
+    return sphere_to_centre(c, radius, half, n[2] < 0), radius, half
+
+
+def gen_bounds():
+    """A box and a segment that passes a hair off one of its edges, so a
+    cross axis nearly separates them, at coordinates whose sums need more
+    than a float's bits."""
+    c = [rnd(-4000, 4000) for _ in range(3)]
+    half = [rnd(0.5, 300) for _ in range(3)]
+    lo = [f32(c[k] - half[k]) for k in range(3)]
+    hi = [f32(c[k] + half[k]) for k in range(3)]
+    ax = random.randrange(3)
+    q = [random.choice([lo[k], hi[k]]) for k in range(3)]
+    q[ax] = random.uniform(lo[ax], hi[ax])
+    d = unit()
+    out = [(1.0 if q[k] == hi[k] else -1.0) * (k != ax) for k in range(3)]
+    eps = random.choice([1e-2, 1e-4, 1e-5]) * random.uniform(-1, 1)
+    t1, t2 = rnd(1, 200), rnd(1, 200)
+    start = [f32(q[k] - t1 * d[k] + eps * out[k]) for k in range(3)]
+    end = [f32(q[k] + t2 * d[k] + eps * out[k]) for k in range(3)]
+    return lo, hi, start, end
+
+
+def fmt_part(pts, tris):
+    return "%d %s %d %s" % (len(pts), fmt([x for p in pts for x in p]), len(tris),
+                            " ".join(str(i) for t in tris for i in t))
+
+
 def fmt(xs):
     return " ".join(bits(x) for x in xs)
 
@@ -497,6 +830,46 @@ def main():
         pts, start, end, fraction = gen_terrain()
         got = [c.terrain(pts, start, end, fraction) for c in clients]
         lines.append(("terrain %s" % fmt(pts[0] + pts[1] + pts[2] + start + end + [fraction]), got))
+    for _ in range(N["bounds"]):
+        lo, hi, start, end = gen_bounds()
+        got = [c.bounds(lo, hi, start, end) for c in clients]
+        lines.append(("bounds %s" % fmt(lo + hi + start + end), got))
+    for _ in range(N["partition"]):
+        pts, tris = gen_partition()
+        for c in clients:
+            c.build(pts, tris)
+        part = fmt_part(pts, tris)
+        lines.append(("tbuild %s" % part, [c.records(len(tris)) for c in clients]))
+        for _ in range(4):
+            start, end, radius, half, fraction = gen_capsule(pts, tris)
+            got = [c.capsule(start, end, radius, half, fraction) for c in clients]
+            lines.append(("capsule %s %s" % (part, fmt(start + end + [radius, half, fraction])), got))
+        for _ in range(3):
+            start, radius, half = gen_terrpos(pts, tris)
+            got = [c.terrpos(start, radius, half) for c in clients]
+            lines.append(("terrpos %s %s" % (part, fmt(start + [radius, half])), got))
+    # UO's client sums the clip's start distance z last, 1.1's and 1.5's
+    # x last: slides at the pad of partitions far from the origin, kept
+    # where UO's answer parts from theirs
+    uo = [i for i, c in enumerate(clients) if c.name.startswith("UO")]
+    found, tries = 0, 0
+    while uo and found < N["capsuleuo"] and tries < 400000:
+        pts, tris = gen_tilted()
+        for c in clients:
+            c.build(pts, tris)
+        e = clients[0].e
+        planes = [[e.rf32(clients[0].part + 4 + 0x48 * t + 4 * k) for k in range(4)] for t in range(len(tris))]
+        for _ in range(2000):
+            tries += 1
+            start, end, radius, half, fraction = gen_slide(pts, tris)
+            if not orders_part(planes, start, end, radius, half):
+                continue
+            got = [c.capsule(start, end, radius, half, fraction) for c in clients]
+            rest = [g for i, g in enumerate(got) if i not in uo]
+            if got[uo[0]] != rest[0] and all(g == rest[0] for g in rest):
+                found += 1
+                case = "capsuleuo %s %s" % (fmt_part(pts, tris), fmt(start + end + [radius, half, fraction]))
+                lines.append((case, [rest[0] + ["uo"] + got[uo[0]]] * len(clients)))
     for case, got in lines:
         for c, g in zip(clients[1:], got[1:]):
             if g != got[0]:

@@ -27,9 +27,10 @@
 //! `play-1.7-kill-shooter.txt` section 10 there, `play-1.7-fly.txt` and
 //! `play-1.7-mantle.txt` (two mantles and the leans, cod4-pmove.md 17)
 //! and `play-1.7-firerate.txt` / `-firerate-rof.txt` (an AK-47 held on
-//! the trigger, cod4-combat.md 2.1) and `play-1.7-lunge.txt` (a melee
-//! charge, cod4-pmove.md 19) carry their own in their headers. The mantle clips come out of
-//! `common_mp` (`pmove::mantle::install`).
+//! the trigger, cod4-combat.md 2.1), `play-1.7-lunge.txt` (a melee
+//! charge, cod4-pmove.md 19) and `play-1.7-sprint-sprinter.txt` (the
+//! sprints, cod4-pmove.md 11.1) carry their own in their headers. The
+//! mantle clips come out of `common_mp` (`pmove::mantle::install`).
 
 use std::collections::BTreeMap;
 
@@ -93,11 +94,20 @@ const CAPTURES: &[(&str, &str, &str, Option<i32>, bool)] = &[
     // From a second before the melee press (52250): the charge pick's
     // lunge (cod4-pmove.md 19).
     ("lunge", "play-1.7-lunge.txt", "mp_crash", Some(51250), true),
+    // From the snapshot after the `setviewpos` landed: the sprints
+    // (cod4-pmove.md 11.1).
+    (
+        "sprint",
+        "play-1.7-sprint-sprinter.txt",
+        "mp_crash",
+        Some(47000),
+        true,
+    ),
 ];
 
 /// The captures replayed with the anim script (`pmove::anim`), whose
 /// [`COMPARED_ANIM`] words are compared too.
-const ANIMATED: &[&str] = &["mantle"];
+const ANIMATED: &[&str] = &["mantle", "sprint"];
 
 /// The fire rate captures' first rows: the snapshot after the probe gsc's
 /// `armed` line (25100 and 30250 in its log) settled.
@@ -111,7 +121,12 @@ const CS_WEAPONS: u16 = 2258;
 /// The rows are exact: a fix that rights one fails the gate until the
 /// entry shrinks. Each reason names its section of
 /// docs/research/cod4-pmove.md.
-const GAPS: &[(&str, &str, usize, &str)] = &[];
+const GAPS: &[(&str, &str, usize, &str)] = &[(
+    "sprint",
+    "origin[0]",
+    2,
+    "an ulp off in the first sprint, the velocity's rounding (13.2)",
+)];
 
 /// The dropped weapons a capture's thinker takes, which its own capture
 /// never shows (the item is freed before any snapshot): (file, the

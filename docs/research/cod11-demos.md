@@ -509,8 +509,9 @@ first frame, and section 5 skips one (VERIFIED, the counts). Which other
 record goes uncounted is not traced.
 
 A run with `cl_freezeDemo 1` and no `timedemo` held the first frame on
-screen, the window grab in the run's `shots/`. Whether it draws right is
-the human's check.
+screen, the window grab in the run's `shots/`. Checked by eye
+(2026-11-29): the spectator HUD on mp_carentan, the camera in the air
+facing trees and a building behind them.
 
 #### 9.4.3 The vcod-server demo's event leak
 
@@ -569,8 +570,9 @@ none a demo's content (INFERRED, from their text).
 A run with `cl_freezeDemo 1` and no `timedemo` held each vcod-server
 demo's first frame, the window grab in the run's `shots/`: the recorder
 as a spectator, before its team pick. UO's faces a wall up close, as the
-retail-server fixture's first frame does (VERIFIED, the grabs). Whether they draw right is the
-human's check.
+retail-server fixture's first frame does (VERIFIED, the grabs: the two
+differ only in the clock's box). Checked by eye (2026-11-30): 1.5's shows
+mp_carentan with the spectator HUD; UO's HUD is right over the wall.
 
 ## 10. Screenshots and `cl_avidemo`
 

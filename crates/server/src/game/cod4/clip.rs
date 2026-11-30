@@ -41,6 +41,9 @@ impl PmWorld for Cod4Clip<'_> {
         if t.fraction == 0.0 {
             return t;
         }
+        // `SV_Trace` also passes a body sharing the pass entity's owner: only a
+        // mantle block has an owner, met by pmove alone, whose client has none
+        // (cod4-collision.md 3.4.1.3).
         let clips =
             |b: &&Body4| b.entity != pass && b.owner != Some(pass) && mask & b.contents != 0;
         for b in self.bodies.iter().filter(clips) {

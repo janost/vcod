@@ -353,8 +353,10 @@ has a handler (3.1).
   retail captures word for word), notifies `script_vehicle_collision` when
   it flies into the world, takes hits on its turned gun, and smokes and
   crashes when shot down (3.2).
-- `bulletTrace` scores bodies' posed hit boxes, script models' collision
-  and the helicopter;
+- `bulletTrace` scores bodies' posed hit boxes, script models' and
+  grenades' collision (a C4; a claymore has none) and the helicopter,
+  passing what the pass entity and its owner own as retail does
+  (cod4-collision.md 3.4.1.3);
   `getTagOrigin` reads a player's posed bone (3.3). Bones compose as 1.7's
   skeleton composes them (3.2, "The skeleton").
 - The use key and touch pass reach game object triggers, `trigger_use`
@@ -372,7 +374,10 @@ has a handler (3.1).
 walker replaying a retail capture moves as on retail bit for bit over
 40 s, on 1.7's float model of the trace kernels (15). Mantles over
 `MANTLE_ON` and `MANTLE_OVER` walls on 1.7's clips and timing, leaving
-1.7's blockage for other players (17). Bodies carry the legs and torso
+1.7's blockage for other players (17). Sprints start, run out, recharge
+and break on the jump, the crouch and a second press as in a retail
+sprint capture, with `sprint_begin` and `sprint_end` on retail's frames
+(11.1). Bodies carry the legs and torso
 anims 1.7's anim script picks, the mantle's included, with view angles,
 lean and prone pitches.
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
@@ -411,6 +416,9 @@ against a retail kill capture, entity numbers included:
 - Rockets wobble, curve and accelerate as 1.7's do; an RPG bends toward
   the helicopter's attractor; the helicopter's guided rockets steer.
 - Melee swings and hurts; `kill` works under `sv_cheats` (10.4, 10.5).
+- Night vision goes on and off on the action slot's press, at once and
+  with its notifies, as 1.7's does; a press inside a burst is lost
+  (10.2.3.1).
 - A fall past `bg_fallDamageMinHeight` hurts by 1.7's share of max
   health (16).
 - Retail captures gate a rocket's flight, a grenade's throw back, a

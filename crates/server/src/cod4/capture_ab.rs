@@ -667,6 +667,35 @@ fn cod4_killcam_entity_ab() {
     pair_ab("cod4_killcam_entity_ab", &KCENT, KCENT_GAPS);
 }
 
+const NVG: Pair = Pair {
+    // `+set fs_game mods/vcodnv`, the `night_vision` gsc in the mod's iwd
+    // printing each `night_vision_on` and `_off`. One probe, `wearer`
+    // (axis, `--class assault_mp,0 --script nvg --secs 26`), on its spawn:
+    // a press inside the prematch freeze, on, off, a press inside the M16's
+    // burst, on in its cooldown, off mid-reload, on (cod4-combat.md
+    // 10.2.3.1).
+    name: "nvg",
+    // One challenge leaves some 30 seeds in the run's 6 s; no draw reaches
+    // the take, so any reads the same.
+    seed: 0,
+    gsc: Some("night_vision"),
+    until: None,
+    probes: &["wearer"],
+    ties: &[],
+    // The weapon defs off the mod's weapon files, as `TAG_READ`'s.
+    cvars: &[("fs_game", "mods/vcodnv")],
+};
+
+const NVG_GAPS: &[(&str, &str)] = &[];
+
+/// The night vision press flips `weapFlags` 0x40 with its event and leaves
+/// the gun; the frozen and mid-burst presses are lost; the gsc's notifies
+/// print on the presses' frames (cod4-combat.md 10.2.3.1).
+#[test]
+fn cod4_night_vision_ab() {
+    pair_ab("cod4_night_vision_ab", &NVG, NVG_GAPS);
+}
+
 const TOUCH: Pair = Pair {
     // `+set scr_game_spectatetype 2 +set fs_game mods/vcodtouch`, the
     // `touch_pass` gsc in the mod's iwd. Target `--script idle`; `walker`
@@ -904,4 +933,35 @@ const SWAP_GAPS: &[(&str, &str)] = &[
 #[test]
 fn cod4_use_key_swap_ab() {
     pair_ab("cod4_use_key_swap_ab", &SWAP, SWAP_GAPS);
+}
+
+const SPRINT: Pair = Pair {
+    // `+set fs_game mods/vcodsprint`, the `sprint_notify` gsc in the mod's
+    // iwd. One probe, `sprinter` (allies, `--script sprint --face 90 --goto
+    // "1683 -1298 125.5 90" --qport 4041 --secs 30`): it runs a circle and
+    // sprints to the time limit, into the recharge, into a jump, a crouch
+    // and a second press; the gsc prints each `sprint_begin` and
+    // `sprint_end` with its time (cod4-pmove.md 11.1). Seed off the
+    // challenge at draw 17 (`svs.time` 40600), 4 ms before games_mp.log.
+    name: "sprint",
+    seed: 732_784_739,
+    gsc: Some("sprint_notify"),
+    until: None,
+    probes: &["sprinter"],
+    ties: &[],
+    cvars: &[("fs_game", "mods/vcodsprint")],
+};
+
+const SPRINT_GAPS: &[(&str, &str)] = &[(
+    "sprinter ps origin[0]",
+    "an ulp off twice in the first sprint, each held a while (cod4-pmove.md 13.2)",
+)];
+
+/// `PM_UpdateSprint` through the server's think, and
+/// `G_ClientDoPerFrameNotifies`' `sprint_begin` and `sprint_end` on each
+/// edge, printed by the gsc at retail's times (cod4-pmove.md 11.1,
+/// cod4-combat.md 10.2.3).
+#[test]
+fn cod4_sprint_ab() {
+    pair_ab("cod4_sprint_ab", &SPRINT, SPRINT_GAPS);
 }

@@ -1207,6 +1207,10 @@ impl Cod4Level {
         self.brushes = self.brush_entities();
         self.run_missiles();
         self.run_vehicles();
+        // `G_RunFrame`'s last thread pass (0x80b6749, the clock's step
+        // after it): the per-frame notifies' waiters run this frame
+        // (cod4-combat.md 10.2.3.1).
+        self.rt.run_woken_threads();
         // What the next frame's script traces cut.
         _p = crate::tick_profile::phase("frame/trace bodies");
         let bodies = self.bodies(usize::MAX);
@@ -1307,7 +1311,8 @@ impl Cod4Level {
     /// each client whose `ps.weapon` moved since the last
     /// (`_hardpoints::hardpointItemWaiter` calls a hardpoint in on it,
     /// cod4-hud.md 15), then the firing, night vision and sprint pairs
-    /// ([`edge_notifies`], cod4-combat.md 10.2.2, 10.2.3).
+    /// ([`edge_notifies`], cod4-combat.md 10.2.2, 10.2.3). Their waiters run
+    /// in the frame's last thread pass, after the entity pass.
     fn per_frame_notifies(&mut self) {
         for slot in 0..self.players.len() {
             let Some(p) = self.players[slot].as_ref() else {

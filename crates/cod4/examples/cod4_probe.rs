@@ -6,7 +6,7 @@
 //! and the move messages are `vcod_cod4::net::conn`'s, the client's own.
 //!
 //!     cargo run -p vcod-cod4 --example cod4_probe -- HOST:PORT OUT.txt [--secs 15] [--auth 127.0.0.2]
-//!         [--team allies|axis|spectator] [--class assault_mp,0] [--script walk|idle|follow|shoot|fly|mantle|frag|flash|melee|lunge|auto|saw|swap|throwback|sway|poses|prone|rocket|sticky|plant|push]
+//!         [--team allies|axis|spectator] [--class assault_mp,0] [--script walk|idle|follow|shoot|fly|mantle|frag|flash|melee|lunge|auto|saw|swap|throwback|sway|poses|prone|rocket|sticky|plant|push|sprint|nvg]
 //!         [--name NAME] [--qport N] [--iwds MAIN_DIR] [--no-cp] [--goto "X Y Z"] [--scores] [--weapon N] [--pitch P]
 //!         [--download auto|FILE,FILE...] [--dl-dir DIR] [--cmd "SECS TEXT"]...
 //!
@@ -62,6 +62,17 @@
 //! `push` faces `--face` level, walks forward 3 to 6 s, strafes right 6
 //! to 7 s, backs off 7 to 8.5 s and walks forward again 8.5 to 10 s: into
 //! a player standing ahead (the touch capture, cod4-pmove.md 15.2).
+//! `sprint` runs a circle from 6.5 s, starting along `--face` and turning
+//! 90 degrees a second to the left: the sprint key from 7 s held past its
+//! time limit to 15.6 s, pressed again at 15.8 s (too little left), from
+//! 17.5 s to 19 s with a jump at 18.5 s, the crouch key at 19.5 s, and
+//! from 20.5 s with a second press at 21.3 s; the run stops at 22.5 s (the
+//! sprint capture, cod4-pmove.md 11.1).
+//! `nvg` presses the night vision action slot (`+actionslot 1`: 0x40000 in
+//! the one cmd at or past each time) at 2 s (inside `war`'s prematch
+//! freeze), 11 and 12.5 s, taps attack at 14.5 and 15 s with presses at
+//! 14.56 (inside the burst) and 15.3, taps reload at 16 s with a press at
+//! 16.5, and presses again at 18.5 s (cod4-combat.md 10.2.3.1).
 //! `--respawn` restarts the script's clock and `--goto` on every spawn;
 //! `--fire-after SECS` holds attack back until another player has been
 //! within 400 units for SECS; `--aim-z Z` aims Z over the nearest
@@ -155,7 +166,18 @@ enum Script {
     /// Walks along `--face` into what is ahead, strafes, backs off and
     /// walks in again.
     Push,
+    /// Runs a circle, sprinting to the time limit, into the recharge, into
+    /// a jump, a crouch and a second press.
+    Sprint,
+    /// Presses night vision at [`NVG_PRESSES`], firing and reloading
+    /// between.
+    Nvg,
 }
+
+/// `nvg`'s night vision presses, seconds past the spawn.
+const NVG_PRESSES: [f32; 8] = [2.0, 11.0, 12.5, 14.56, 15.3, 16.5, 18.5, 99.0];
+/// The night vision action slot's bit, one cmd long (`cg.extraButtons`).
+const NIGHT_VISION: u32 = 0x4_0000;
 
 /// The aims `saw`, `rocket` and `swap` read: `--face`, the `--weapon`
 /// byte (`rocket`'s pick, the one `swap` gives up), `rocket`'s first
@@ -256,6 +278,14 @@ fn script_cmd(
                     Script::Plant => buttons::ATTACK,
                     _ => buttons::DETONATE,
                 };
+            }
+        }
+        Script::Nvg => {
+            if within(14.5, 14.55) || within(15.0, 15.05) {
+                c.buttons |= buttons::ATTACK;
+            }
+            if within(16.0, 16.1) {
+                c.buttons |= RELOAD;
             }
         }
         Script::Follow => {
@@ -436,6 +466,32 @@ fn script_cmd(
             }
             if within(7.0, 8.5) {
                 c.forwardmove = -127;
+            }
+        }
+        Script::Sprint => {
+            pitch = 0.0;
+            yaw = face;
+            if let Some(s) = s.filter(|&s| s >= 6.5) {
+                yaw = (face + 90.0 * (s - 6.5)) % 360.0;
+            }
+            if within(6.5, 22.5) {
+                c.forwardmove = 127;
+            }
+            let held = [
+                (7.0, 15.6),
+                (15.8, 15.9),
+                (17.5, 19.0),
+                (20.5, 21.0),
+                (21.3, 21.5),
+            ];
+            if held.iter().any(|&(a, b)| within(a, b)) {
+                c.buttons |= vcod_cod4::pmove::button::SPRINT;
+            }
+            if within(18.5, 18.6) {
+                c.buttons |= buttons::JUMP;
+            }
+            if within(19.5, 19.9) {
+                c.buttons |= buttons::CROUCH;
             }
         }
         Script::Mantle => {
@@ -757,6 +813,8 @@ fn main() -> Result<()> {
         Some("sticky") => Script::Sticky,
         Some("plant") => Script::Plant,
         Some("push") => Script::Push,
+        Some("sprint") => Script::Sprint,
+        Some("nvg") => Script::Nvg,
         Some(s) => bail!("unknown script {s}"),
     };
     let name = opt("--name").map_or("vcodprobe", String::as_str);
@@ -837,6 +895,7 @@ fn main() -> Result<()> {
     let mut last_events = [0u32; 4];
     let mut last_pm_type = None;
     let mut life = 0u32;
+    let mut nvg_next = 0;
     // `swap`'s weapon from the last `a` server command.
     let mut selected: Option<u8> = None;
     let mut near_since: Option<Instant> = None;
@@ -922,15 +981,8 @@ fn main() -> Result<()> {
                 if t <= last_time && !cmds.is_empty() {
                     continue;
                 }
-                let mut c = script_cmd(
-                    script,
-                    spawn_s.map(|s| s - 0.016 * k as f32),
-                    view,
-                    &ps,
-                    target,
-                    aim,
-                    life,
-                );
+                let cmd_s = spawn_s.map(|s| s - 0.016 * k as f32);
+                let mut c = script_cmd(script, cmd_s, view, &ps, target, aim, life);
                 if fire_after
                     .is_some_and(|f| near_since.is_none_or(|t| t.elapsed().as_secs_f32() < f))
                 {
@@ -938,6 +990,10 @@ fn main() -> Result<()> {
                 }
                 if let Some(w) = selected {
                     c.weapon = w;
+                }
+                if script == Script::Nvg && cmd_s.is_some_and(|s| s >= NVG_PRESSES[nvg_next]) {
+                    c.buttons |= NIGHT_VISION;
+                    nvg_next += 1;
                 }
                 if c.buttons & buttons::MELEE != 0 {
                     (c.melee_charge_yaw, c.melee_charge_dist) =
