@@ -4853,7 +4853,102 @@ Master's 0-255 rows read 3.13.22's "once" rows to the count.
 
 Left open: a driver's roam, drawn again on a replan, can turn the hull
 round in a lane its length does not turn in (seed 444); and a tank that
-turns in place against a wall waits out 2.5 s of contact.
+turns in place against a wall waits out 2.5 s of contact (3.13.24).
+
+### 3.13.24 A tank's turn in place against a wall, 2026-11-30
+
+3.13.23's setting on master f4a1c71e9 (its "out of contact" build),
+release, seeds 0 to 127, traced with a temporary per-tick print of each
+tank driver's hull (origin, yaw, speed, `contact_ms`), keys and stall
+window, and of each back-off with its cause. Ticks are the level's.
+VERIFIED (the print):
+
+- 207 back-offs, 59 of them by contact (`BACK_OFF_CONTACT_MS`), 42 of
+  those in a turn in place.
+- A turn that strikes a wall mid-swing. Seed 5's tank at (1042, -1134):
+  its window opens at tick 980 at yaw -170.9 as the hull stops, the yaw
+  swings 13 degrees free, and the hull strikes at tick 988. From there
+  each strike bounces the yaw back 1 to 3 degrees and the next gains 3 to
+  5. The window closes at tick 1009, 18 degrees on and past `STALL_TURN`,
+  with 1100 ms of contact; the next is 10 degrees on when the contact
+  reaches 2.5 s at tick 1037, and the contact backs it off. Seeds 0,
+  striking at (-26, -155) on tick 984, and 2, at (1890, -1785) on tick
+  1206, go the same way. 14 of the 42 turns began out of contact.
+- A chain: 21 of the 42 come on the first tick after a back-off that
+  ended in contact. The clock runs on through a back-off that grinds:
+  seed 103's tank at (2732, -1273), stalled on its turn at tick 1326,
+  backs 27 units and bounces off what stands behind it every 10 ticks
+  of its back-off. That ends at 2.6 s of contact, so the hull backs off
+  again at tick 1357 without trying its turn, and again, until its riders
+  get out at 5 s.
+
+The fix, two parts:
+
+- In contact, a turn in place is judged over its own 30 ticks of contact
+  too (`Rider::wall_turn`), from the yaw where the contact began: under
+  15 degrees is a stall. The window it opened is still judged, so no
+  stall comes later than before
+  (`bots::tests::a_tank_whose_turn_a_wall_stops_backs_off_before_its_contact_runs_out`).
+- The contact back-off counts the contact since the last back-off ended
+  (`Rider::backed_contact`): one that ends in contact gets its turn tried
+  and judged again
+  (`bots::tests::a_tank_still_in_contact_after_a_back_off_tries_its_turn_again`).
+  The riders still get out at 5 s of the hull's clock.
+
+Traced as above. "Wall" is the first part alone, "chain" the second
+alone, "both" the two, kept. A turning contact is one contact clock's run
+with a turn in place in it. VERIFIED (the print):
+
+| Build | back-offs | by contact | by contact, turning | first back-off of a turning contact, mean ms | turning contacts past 5 s |
+|---|---|---|---|---|---|
+| master | 207 | 59 | 42 | 1720 | 11 |
+| wall | 220 | 61 | 45 | 1468 | 9 |
+| chain | 187 | 35 | 22 | 1725 | 11 |
+| both | 195 | 28 | 14 | 1479 | 8 |
+
+"Wall" alone fed the chain: its back-offs, 1.5 s into a contact, end at
+3 s, and 32 contact back-offs came on the first tick after one (21 on
+master). "Chain" alone backs a blocked turn off no sooner.
+
+Measured as 3.13.23 over seeds 0 to 511, each run with its `REDRAW=1`
+control. One standard error of kills 42 to 45, of `blocked` 421 to 576.
+VERIFIED (the runs):
+
+| Build | seeds | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|---|
+| master | 0-255 | 5 | 1 | 0 | 3146 | 14092 | 5940 | 697 | 96801 |
+| master, redrawn | 0-255 | 45 | 4 | 36 | 3142 | 14101 | 5127 | 983 | 88228 |
+| master | 256-511 | 93 | 5 | 23 | 3070 | 13755 | 4878 | 545 | 93870 |
+| master, redrawn | 256-511 | 116 | 3 | 116 | 3109 | 14120 | 5662 | 914 | 93116 |
+| both | 0-255 | 7 | 2 | 2 | 3112 | 14105 | 5788 | 723 | 96372 |
+| both, redrawn | 0-255 | 44 | 4 | 29 | 3144 | 13782 | 4921 | 669 | 89549 |
+| both | 256-511 | 93 | 5 | 23 | 3033 | 13685 | 4522 | 627 | 92562 |
+| both, redrawn | 256-511 | 116 | 3 | 116 | 3092 | 13678 | 4802 | 919 | 86485 |
+
+Master's rows read 3.13.23's "out of contact" rows to the count.
+`bot_vehicles` as 3.13.23 (one standard error of kills 28 to 30, of
+vehicle kills 24 to 25, of ground driven 24 200 to 26 000). VERIFIED (the
+runs):
+
+| Build | kills | vehicle kills | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|
+| master | 1610 | 661 | 427 831 | 1 301 523 | 5 |
+| both | 1617 | 642 | 430 181 | 1 315 809 | 3 |
+
+- VERIFIED (the runs): against master, gated matches 13 to 14, `stalled`
+  175 to 170, kills -34, +2, -37 and -17, each under one standard error;
+  `blocked` falls in all four rows, the last 1.5 standard errors. Stuck
+  kills 5 to 3: seeds 73 and 100 lose theirs, none gains one. Ground
+  driven +14 300, under one standard error.
+- VERIFIED (the runs, `STALLS=1`): "both"'s 2 new `gated` are seed 124's
+  bot 0 on foot on mp_cassino's roof at (4698 to 4799, -1296 to -1300,
+  256), by 3.13.21's dent. Not a hull.
+- Kept, both parts: the contact back-offs of a turn fall 42 to 14 and a
+  blocked turn backs off 0.25 s sooner on the mean, with fewer back-offs
+  and stuck kills than master.
+
+Left open: a hull wedged front and back (seed 103) neither backs out nor
+turns, and its riders sit to the 5 s of contact that gets them out.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

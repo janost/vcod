@@ -2670,7 +2670,9 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   in place under 15 degrees, backs off for 1.5 s with the steer held one
   way; four back-offs, or 8 s of driving, with no 300 units made get it
   out. A window is judged by the keys it opened under, and a change
-  between turning in place and driving opens a new one (10.13). The
+  between turning in place and driving opens a new one (10.13). A turn
+  in place in contact is judged on its own 30 ticks of contact too
+  (bot-navigation.md 3.13.24). The
   window counts ground made, not speed: a hull wedged on a wall
   bounces, and read off its speed it never stalled. Ground made counts
   from where a hold (a fight, a crew wait) left the hull: from the spot
@@ -2678,7 +2680,8 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   headway and dithered round (2540, -2600) past the 12 s gate.
 - The hull's unbroken contact (`SeatView::contact_ms`, the stuck clock
   coduo-vehicles.md 12 "Self-damage" kills it on at 7 s) backs the
-  driver off at 2.5 s and gets every rider out at 5 s: a tank sliding
+  driver off at 2.5 s past where its last back-off ended
+  (bot-navigation.md 3.13.24) and gets every rider out at 5 s: a tank sliding
   into a wall on a slope keeps the clock running with nobody at the
   keys, and the stuck kill's death walk kills its riders with the tank
   as attacker, which stock `tdm.gsc` 815 cannot score
