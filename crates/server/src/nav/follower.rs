@@ -344,6 +344,13 @@ pub struct Follower {
     /// ([`NavGraph::walkable_start`]): the way to the first node is run as
     /// a jump edge.
     jump_start: bool,
+    /// The height the body stood at when [`Self::jump_start`]'s walk ran.
+    start_z: f32,
+    /// The jump edge under way the body has jumped on ([`Self::took_off`]).
+    jumped: Option<(u32, u32)>,
+    /// The jump edge last held for its jump ([`Self::held_for_jump`]) and
+    /// the ticks it was held.
+    jump_held: Option<((u32, u32), u32)>,
     /// The last jump edge waited on, and whether its jump lands from rest
     /// ([`Self::rest_jump_fails`]).
     rest_jump: Option<((u32, u32), bool)>,
@@ -1061,6 +1068,21 @@ impl Follower {
             self.fell = true;
             return None;
         }
+        // A jump start's jump made, the body on a floor more than a step
+        // over the one its walk set off from: the way on from here is
+        // another. Held there for the jump again, a bot that jumped out of
+        // mp_cassino's roof dent onto the roof waited out UO's penalty to
+        // drop back off it (bot-navigation.md 3.13.22).
+        if self.jump_start
+            && self.next == 0
+            && body.on_ground
+            && !body.on_ladder
+            && here.z - self.start_z > vcod_common::pmove::STEPSIZE
+        {
+            self.reset();
+            self.fell = true;
+            return None;
+        }
         // Progress counts height too: a climb closes on nothing flat.
         let d = flat(w) + (w.z - here.z).abs();
         if d < self.best - 1.0 {
@@ -1136,6 +1158,7 @@ impl Follower {
                     g.walkable_start(w, here, &|n| self.starts_clear(g, here, n))
                         .map(|(n, out)| {
                             self.jump_start = out == Some(true);
+                            self.start_z = here.z;
                             boxed = (out.is_none() && !self.airborne).then_some(here);
                             n
                         })
@@ -1625,6 +1648,7 @@ impl Follower {
             .checked_sub(1)
             .and_then(|i| Some((*self.path.get(i)?, *self.path.get(self.next)?)));
         self.jumping(g)
+            && !self.jump_spent()
             && (self.walked_jump.is_none()
                 || self.walked_jump != into
                 || self.idle >= WALKED_JUMP_IDLE)
@@ -1660,7 +1684,8 @@ impl Follower {
     /// the jump refused and off the crate's edge into the open crate below
     /// (bot-navigation.md section 3).
     pub fn jump_wait(&self, g: &NavGraph, at: [f32; 3], ps: &PlayerState) -> Option<[f32; 3]> {
-        if !self.jumping(g) || !ps.on_ground || ps.on_ladder || jump_ready(ps) {
+        if !self.jumping(g) || !ps.on_ground || ps.on_ladder || jump_ready(ps) || self.jump_spent()
+        {
             return None;
         }
         // A jump start's foot is where the body stands.
@@ -1688,6 +1713,52 @@ impl Follower {
         // into the penalty, and back for good (bot-navigation.md "Jumps").
         let ledge = rise > ARRIVE && top.z - at[2] > vcod_common::pmove::STEPSIZE;
         Some(if ledge { at } else { foot.into() })
+    }
+
+    /// The edge under way, from the last node to the waypoint.
+    fn edge_under_way(&self) -> Option<(u32, u32)> {
+        let i = self.next.checked_sub(1)?;
+        Some((*self.path.get(i)?, *self.path.get(self.next)?))
+    }
+
+    /// The body jumped on the jump edge under way. The walks that proved
+    /// the edge jump once and walk on from wherever the jump left them
+    /// ([`walk_as`]); the bot does the same: no second jump on the edge,
+    /// nor a hold on its foot for one ([`Self::jump_cued`],
+    /// [`Self::jump_wait`]). On mp_chateau's stair the walk's jump falls
+    /// back as the bot's does and it walks on up the step at 159; the bot
+    /// jumped again off the ledge it landed on, or was held on the foot
+    /// for another, and never took the step (bot-navigation.md 3.13.22).
+    pub fn took_off(&mut self, g: &NavGraph) {
+        if self.jumping(g)
+            && let Some(e) = self.edge_under_way()
+        {
+            self.jumped = Some(e);
+        }
+    }
+
+    /// Whether the body has jumped on the jump edge under way.
+    fn jump_spent(&self) -> bool {
+        self.jumped.is_some() && self.jumped == self.edge_under_way()
+    }
+
+    /// A tick [`Self::jump_wait`] held the body on a jump edge's foot: it
+    /// counts toward the stall ([`STUCK_TICKS`]) only past that many such
+    /// ticks on the edge. Counted, a jump that fell back under UO's penalty
+    /// gave its edge up on the foot before the jump was ready again, on
+    /// mp_chateau's stair three edges in a row (bot-navigation.md 3.13.22).
+    pub fn held_for_jump(&mut self) {
+        let Some(edge) = self.edge_under_way() else {
+            return;
+        };
+        let held = match self.jump_held {
+            Some((e, n)) if e == edge => n,
+            _ => 0,
+        };
+        if held < STUCK_TICKS {
+            self.idle = self.idle.saturating_sub(1);
+        }
+        self.jump_held = Some((edge, held + 1));
     }
 
     /// Whether the jump edge [`Self::jump_wait`] holds the body at `spot`
@@ -1957,6 +2028,7 @@ impl Follower {
     /// held waypoint and the walked-out mark.
     fn drop_path(&mut self) {
         self.path.clear();
+        self.jumped = None;
         self.held = None;
         self.pull_base = None;
         self.arrived = false;
@@ -3675,6 +3747,122 @@ mod tests {
         ps.jump_penalty = false;
         assert_eq!(f.jump_wait(&g, at, &ps), None, "ready");
         assert!(ready_to_leap(&ps));
+    }
+
+    /// The walks that prove a jump edge jump once and walk on from where
+    /// the jump left them; on mp_chateau's stair the walk falls back and
+    /// takes the step at 159. Jumped once on the edge, the bot neither
+    /// jumps again nor is held on the foot for the jump; a new plan may
+    /// (bot-navigation.md 3.13.22).
+    #[test]
+    fn a_jump_edge_is_jumped_once() {
+        let (foot, top) = (Vec3::ZERO, Vec3::new(32.0, 0.0, 30.0));
+        let mut g = NavGraph::from_parts(vec![foot, top], vec![vec![1], vec![]]);
+        g.edge_mut(0, 1).unwrap().jump = true;
+        let mut f = Follower {
+            path: vec![0, 1],
+            next: 1,
+            ..Follower::default()
+        };
+        let mut ps = PlayerState::spawn(foot + Vec3::new(8.0, 0.0, 0.0), 0.0);
+        ps.rules = MoveRules::Uo;
+        ps.on_ground = true;
+        ps.jump_penalty = true;
+        let at = ps.origin.into();
+        assert!(f.jump_cued(&g));
+        assert_eq!(f.jump_wait(&g, at, &ps), Some(foot.into()));
+        f.took_off(&g);
+        assert!(!f.jump_cued(&g), "jumped");
+        assert_eq!(f.jump_wait(&g, at, &ps), None, "walks on");
+        f.drop_path();
+        f.path = vec![0, 1];
+        f.next = 1;
+        assert!(f.jump_cued(&g), "a new plan");
+    }
+
+    /// mp_chateau's stair at UO: a jump that falls back lands with the
+    /// stall count run partway and waits out the penalty on the foot. The
+    /// ticks held there for the jump do not count until [`STUCK_TICKS`] of
+    /// them have (bot-navigation.md 3.13.22).
+    #[test]
+    fn a_jump_edge_held_for_its_jump_is_kept_through_the_hold() {
+        use crate::bots::Goal;
+        let (foot, top) = (Vec3::ZERO, Vec3::new(32.0, 0.0, 30.0));
+        let mut g = NavGraph::from_parts(vec![foot, top], vec![vec![1], vec![]]);
+        g.edge_mut(0, 1).unwrap().jump = true;
+        let goal = Goal::To(top.into());
+        // Ticks on the edge before it is given up, at rest on the foot.
+        let kept = |hold: bool| {
+            let mut f = Follower::default();
+            let mut on = 0;
+            for _ in 0..4 * STUCK_TICKS {
+                let w = f.waypoint(
+                    &g,
+                    None,
+                    goal,
+                    foot.into(),
+                    Footing::STANDING,
+                    &mut 100,
+                    &mut || 0,
+                );
+                if !f.jumping(&g) {
+                    assert!(on == 0 || w.is_none());
+                    if on > 0 {
+                        break;
+                    }
+                    continue;
+                }
+                on += 1;
+                if hold {
+                    f.held_for_jump();
+                }
+            }
+            on
+        };
+        assert_eq!(kept(false), STUCK_TICKS + 1);
+        assert_eq!(kept(true), 2 * STUCK_TICKS);
+    }
+
+    /// mp_cassino's roof dent at UO: a plan from the dent's floor at 280
+    /// starts with a jump out; once the body has jumped out onto the roof
+    /// at 303 the way to the start is another, and the plan is made again
+    /// rather than held there for the jump (bot-navigation.md 3.13.22).
+    #[test]
+    fn a_jump_start_made_plans_again() {
+        use crate::bots::Goal;
+        let (a, b) = (Vec3::new(-40.0, 0.0, 0.0), Vec3::new(-40.0, 32.0, 0.0));
+        let g = NavGraph::from_parts(vec![a, b], vec![vec![1], vec![0]]);
+        let start = |start_z: f32| Follower {
+            dest: Some(1),
+            path: vec![0, 1],
+            jump_start: true,
+            start_z,
+            ..Follower::default()
+        };
+        let rim = [-10.0, 0.0, 23.0];
+        let mut f = start(0.0);
+        let w = f.waypoint(
+            &g,
+            None,
+            Goal::To(b.into()),
+            rim,
+            Footing::STANDING,
+            &mut 100,
+            &mut || 0,
+        );
+        assert_eq!(w, None);
+        assert!(f.path.is_empty() && f.fell);
+        let mut f = start(23.0);
+        let w = f.waypoint(
+            &g,
+            None,
+            Goal::To(b.into()),
+            rim,
+            Footing::STANDING,
+            &mut 100,
+            &mut || 0,
+        );
+        assert_eq!(w, Some(a.into()), "still on the floor it set off from");
     }
 
     /// A body that stepped up off a jump edge's foot onto a ledge under the
