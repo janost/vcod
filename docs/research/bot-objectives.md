@@ -2726,7 +2726,8 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
 - A seated bot with an enemy in range reads as engaged
   (`BotBody::engaged`), as a bot holding still to aim on foot does.
 - Out: a route's end, 5 s in a standing vehicle with nobody to shoot (a
-  rider) or with nothing to drive to (a driver), 90 s in the seat (not
+  rider) or with nothing to drive to (a driver), a route's end by the
+  objective once the hull stops (10.17), 90 s in the seat (not
   while shelling a base), 10 s shelling a base with the gun's line never
   on it, four
   stalls or 8 s of driving under 300 units, the same 8 s for a rider
@@ -3583,6 +3584,78 @@ takes the "Left" item of 10.13: no plan read another vehicle.
   shifts a quarter of the routes by about a grid step.
 - Kept at 2 steps. Not excluded: a drop under 5 % (the three new sets
   give 3.9 %, at their spread), which 360 games a row cannot resolve.
+
+### 10.17 A driver at the end of its route to the objective, 2026-11-30
+
+Retail has no bots; measured on vcod-server only.
+
+14.10 left a driver whose route runs out by its goal, not short of it,
+the 5 s idle wait (`IDLE_TICKS`); bot-navigation.md 3.13.20 gave a
+remembered or heard spot its exit (`Bot::hull_at_recall`). The other
+point goals a driver can hold, read in `Bot::goal_any`. INFERRED (the
+code):
+
+- A health item never: `Bot::heal_goal` returns `None` for a bot in a
+  seat.
+- `BotView::post` is CoD4's mounted gun and is never set on UO. An
+  objective's guard post (`Bot::post`, 13) is the objective's goal, as
+  are its lane, stand, zone, flag and the `Hold` of a bot at it.
+- So the objective's goal (`Bot::objective_goal`) is the one left.
+
+VERIFIED (a temporary print of each driver's idle wait with its goal's
+kind, release, UO, mp_kharkov, mp_cassino and mp_foy, 10 bots, 3600
+ticks, seeds 0 to 15; and mp_cassino `tdm` 1800 ticks seeds 0 to 127):
+every wait that ran its 100 ticks out was on the objective's goal, a
+`Hold` in the zone or by the post, or a `To` 53 to 558 units off: 29 in
+`dom`, 4 in `ctf`, 4 in `bas`. `tdm` ran none out.
+
+The objective's spot is a body's: a zone is held, a post guarded and a
+flag taken on foot, and a vehicle is a ride to an objective far off
+(10.2). The rule: a driver with no waypoint, not holding and not short,
+whose goal is the objective's `To` or `Hold`, gets out once the hull
+rolls under 30 units/s (`STALL_SPEED`) and walks on
+(`bots::tests::a_driver_at_the_end_of_its_route_by_the_objective_gets_out`).
+Out at once, the hull rolled on undriven: on mp_foy's zone at (1050,
+-5140) bots on foot then pressed toward a stand the parked hull stood
+over, and `dom`'s `stalled` rose 676 to 1004 over the four rows below.
+VERIFIED (the runs, a temporary per-tick print of bot 3 on seed 39).
+
+Measured, release, the setting above with seeds 0 to 39 (and 40 to 79 for
+`dom`), each with its `REDRAW=1` control. The "before" build is master
+with the fix of bot-navigation.md 3.13.23; "after" adds the rule. `bas` plays on mp_foy
+only (the other two maps end on the first frame) and its kill count
+reads 0 on both builds. One standard error of captures 41 to 54 in
+`dom`, 7 in `ctf` and `bas`; of kills 56 to 62. VERIFIED (the runs):
+
+| Set | Build | stalled | captures | kills |
+|---|---|---|---|---|
+| `dom` 0-39 | before | 267 | 1454 | 1706 |
+| `dom` 0-39 | after | 102 | 1488 | 1682 |
+| `dom` 0-39, redrawn | before | 148 | 1469 | 1613 |
+| `dom` 0-39, redrawn | after | 186 | 1438 | 1616 |
+| `dom` 40-79 | before | 117 | 1560 | 1683 |
+| `dom` 40-79 | after | 67 | 1573 | 1684 |
+| `dom` 40-79, redrawn | before | 144 | 1452 | 1736 |
+| `dom` 40-79, redrawn | after | 144 | 1505 | 1740 |
+| `ctf` 0-39 | before | 1420 | 50 | 2007 |
+| `ctf` 0-39 | after | 1729 | 48 | 2010 |
+| `ctf` 0-39, redrawn | before | 1025 | 47 | 2016 |
+| `ctf` 0-39, redrawn | after | 1025 | 46 | 2020 |
+| `bas` 0-39 | before | 1504 | 36 | |
+| `bas` 0-39 | after | 1491 | 37 | |
+| `bas` 0-39, redrawn | before | 4871 | 39 | |
+| `bas` 0-39, redrawn | after | 4925 | 39 | |
+
+- `dom`'s `stalled` falls 676 to 499 over its four rows; captures move
+  +34, -31, +13 and +53, each under 1.5 standard errors. `ctf`'s plain
+  +309 is 0.4 of its standard error (755), mostly mp_cassino seed 20.
+  VERIFIED (the runs).
+- `tdm` has no objective: mp_cassino seeds 0 to 31 read the same
+  `DIGEST` lines with and without the rule. VERIFIED (the runs).
+- Kept.
+
+Left open: a hull parked over an objective's stand blocks it for the
+bots on foot (the zone above), with or without this rule.
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 
@@ -5693,7 +5766,8 @@ found ones 516 → 516, every `DIGEST` line unchanged
 Such a failed plan ends short when the node the hull stands by is more
 than `PASS` off the goal, and its driver gets out at once; one nearer
 leaves the driver as near as the hull goes, and a remembered or heard
-spot it drove to is passed over (bot-navigation.md 3.13.20).
+spot it drove to is passed over (bot-navigation.md 3.13.20); a driver there on
+the objective's goal gets out once the hull stops (10.17).
 
 ### 14.11 The `ctf` carrier home, 2026-11-14
 

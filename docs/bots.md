@@ -284,14 +284,15 @@ Behaviour differs by game, never by map.
 - UO grenades are cooked; 1.1 has none to cook. A UO bot sprints only on
   a level, straight run.
 - UO vehicles: a bot with nothing nearer to do boards a vehicle near it.
-  Drivers head for the objective or an enemy and wait for a teammate
-  walking up. A tank stops to shell enemies, and in `bas` the other
+  Drivers head for the objective or an enemy, wait for a teammate
+  walking up, and get out where the hull's route to the objective ends.
+  A tank stops to shell enemies, and in `bas` the other
   side's bases. A jeep's driver runs over an enemy on foot in front of
   it. Gunners fire the machine gun and take the driver's seat when it
   empties (in a jeep only with nobody to shoot; in a hull that has made
   no ground for seconds they get out instead), and a bot on foot fires a rocket
   launcher at an enemy-crewed vehicle (bot-objectives.md sections 10,
-  10.12 to 10.14).
+  10.12 to 10.14, 10.17).
 - A bot on foot keeps out of a burning hull's reach until its second
   blast (section 10.10).
 

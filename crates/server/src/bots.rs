@@ -1788,6 +1788,47 @@ mod tests {
         assert!(out(false).is_some_and(|i| i >= 100), "{:?}", out(false));
     }
 
+    /// A driver whose route ran out by a `dom` zone, short of its stand or
+    /// in the zone, gets out once the hull stops and walks it; out of the
+    /// objective's goal it sits out the idle wait (bot-objectives.md
+    /// 10.17).
+    #[test]
+    fn a_driver_at_the_end_of_its_route_by_the_objective_gets_out() {
+        let out = |at: [f32; 3], dom: bool, speed: f32| {
+            let mut bot = Bot::new("allies", true, 1);
+            let mut v = driving(Crowd::default());
+            v.origin = at;
+            v.waypoint = None;
+            v.seat.as_mut().unwrap().speed = speed;
+            v.uo = dom.then(|| {
+                UoView::Dom(DomView {
+                    flags: vec![DomFlagView {
+                        site: SiteView {
+                            mins: [100.0, -100.0, 0.0],
+                            maxs: [300.0, 100.0, 128.0],
+                            stand: [200.0, 0.0, 0.0],
+                        },
+                        ours: false,
+                        contested: false,
+                    }],
+                    rank: 0,
+                })
+            });
+            (0..200).find(|i| {
+                v.seat.as_mut().unwrap().level_ms = *i * 50;
+                bot.think(&v).buttons & BUTTON_USE != 0
+            })
+        };
+        let short = out([0.0, 0.0, 64.0], true, 0.0);
+        assert!(short.is_some_and(|i| i < 4), "short of the zone: {short:?}");
+        let inside = out([200.0, 0.0, 64.0], true, 0.0);
+        assert!(inside.is_some_and(|i| i < 4), "in the zone: {inside:?}");
+        let rolling = out([0.0, 0.0, 64.0], true, 100.0);
+        assert!(rolling.is_none_or(|i| i >= 100), "rolling: {rolling:?}");
+        let roam = out([0.0, 0.0, 64.0], false, 0.0);
+        assert!(roam.is_some_and(|i| i >= 100), "a roam's end: {roam:?}");
+    }
+
     /// A tank whose route ran out by a lost enemy's spot, out of a body's
     /// arrival there, gives the spot up at once rather than sit idle by it
     /// (bot-navigation.md 3.13.20).
