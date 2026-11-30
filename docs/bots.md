@@ -279,8 +279,10 @@ Behaviour differs by game, never by map.
   him; of the defenders, the one nearest the goal holds it, until another
   is well nearer, while the rest go after the carrier. A dropped objective the use key cannot reach is
   waited for where it goes back.
-- In `bas` a bot throws a frag into a charge room where a teammate just
-  died before it goes in, when it finds a lob in.
+- In `bas` the defenders keep their side's bases, the one under fire
+  first, while the rest attack (bot-objectives.md 10.19). A bot throws a
+  frag into a charge room where a teammate just died before it goes in,
+  when it finds a lob in.
 - UO grenades are cooked; 1.1 has none to cook. A UO bot sprints only on
   a level, straight run.
 - UO vehicles: a bot with nothing nearer to do boards a vehicle near it.

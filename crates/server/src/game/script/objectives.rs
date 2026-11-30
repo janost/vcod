@@ -431,6 +431,7 @@ impl ScriptRuntime {
                         bases.push(BasBase {
                             team: team_of(cx, t),
                             at,
+                            health: number(host.get_field(cx, b, health)),
                             breached: number(host.get_field(cx, b, health)) <= 0.0,
                             planted,
                             blows_in: planted.then(|| number(host.get_field(cx, b, countdown))),
@@ -496,6 +497,8 @@ pub struct HqRadio {
 pub struct BasBase {
     pub team: i32,
     pub at: [f32; 3],
+    /// What is left of `scr_bas_basehealth`.
+    pub health: f32,
     /// Its health is gone: a charge can be planted on it.
     pub breached: bool,
     /// A charge ticks on it.
