@@ -800,7 +800,11 @@ impl Bot {
         // A rider whose driver's seat stands empty moves to it: a tank's
         // holds the main gun as well as the wheel, and a jeep's gunner
         // with nobody to shoot drives on. `prevvehslot` steps down to the
-        // nearest free seat (bot-objectives.md 10.14).
+        // nearest free seat (bot-objectives.md 10.14). Not with under a
+        // change's wait of the ride's headway window left: the window
+        // carries into the seat, and a gunner 8 s in a hull that made none
+        // took the wheel and got out after the change's 1.5 s
+        // (bot-navigation.md 3.13.20).
         let r = &mut self.rider;
         let wheel = seat.seat > 1
             && !seat.driven
@@ -808,7 +812,8 @@ impl Bot {
             && !wedged
             && !r.leaving
             && (seat.tank || enemy.is_none())
-            && r.cycles < CYCLE_TRIES;
+            && r.cycles < CYCLE_TRIES
+            && r.unmade + CYCLE_TICKS < PROGRESS_TICKS;
         r.cycle_wait = r.cycle_wait.saturating_sub(1);
         if wheel && r.cycle_wait == 0 {
             r.cycle = true;
@@ -865,6 +870,7 @@ impl Bot {
             if !hold && to.is_none() && seat.short {
                 r.leaving = true;
             }
+            let there = !hold && to.is_none() && !seat.short;
             r.stall = 0;
             r.idle = if hold { 0 } else { r.idle + 1 };
             // Ground made counts from where a hold left the hull: from an
@@ -872,6 +878,9 @@ impl Bot {
             // headway and a tank dithered 12 s round one place (seed 25).
             if hold {
                 r.progress_from = seat.origin;
+            }
+            if there {
+                self.hull_at_recall(view);
             }
             return;
         };

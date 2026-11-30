@@ -4435,6 +4435,129 @@ The test takes seeds 21 and 23 (`bot_match` 10 and 11, `gated` 0 on
 both builds) in their place. Not fixed: a driver held still where its
 goal has no hull route.
 
+### 3.13.20 The tanks of seeds 17 and 19, 2026-11-30
+
+3.13.19's two games, traced on master e7b5e8b10 with a temporary
+per-tick print of each driver's seat, goal, waypoint and the drive's
+counters (`Rider::idle`, `unmade`, `stalls`, `leaving`), release, `bot_match` seeds 9 and 8
+at 1800 ticks, vehicles on. Ticks are the match's, 50 ms each. VERIFIED
+(the print):
+
+- Seed 9 (the gate's 19), bot 1 driving: at tick 556 its route toward a
+  lost enemy's spot (1831, -1584, 29) runs out with the hull at (1807,
+  -1763), 180 off, and the waypoint goes `None`; at 644 a new spot,
+  (1872, -1732, 6), has none from the first tick, the hull at (1794,
+  -1751), 80 off. Neither route ends short (`DriveRoute::short`), so the
+  driver idles. The spot stays its goal: `arrived`'s 64 units are a
+  body's, and a hull's route passes its nodes from 110 (`PASS`). Idle
+  wait runs to tick 596 and 724, under the 100 ticks (`IDLE_TICKS`)
+  that get a driver out, each ended by a roam's swap, which turns the
+  tank in place and resets the wait before it makes ground. The window
+  is ticks 523 to 763.
+- Seed 8 (the gate's 17), bot 3 in the gunner's seat of bot 1's tank:
+  from tick 622 the tank turns in place toward a spot behind it and
+  holds round yaw 90 against something, backs off at 678, and at 704
+  its driver gets out, 8 s without 300 units (`PROGRESS_TICKS`). Bot 3
+  takes the empty wheel (bot-objectives.md 10.14) with its own headway
+  count at 154 of 160, the window a rider carries into the seat; 8
+  ticks on it is leaving, and it is out of the hull at 769, past the
+  seat change's 1.5 s hold. The window is ticks 536 to 776.
+
+The fixes:
+
+- A drive plan that finds no route ends short when the node the hull
+  stands by is more than `PASS` off the goal (`ends_short`), as a run
+  out route does, and the driver gets out at once (bot-objectives.md
+  14.10). Before, a failed plan was never short
+  (`server::bot_vehicles::tests::a_failed_plan_far_from_its_goal_ends_short`).
+- A driver with no waypoint, not holding and not short is as near the
+  goal as the hull goes. A remembered or heard spot that goal looks at
+  is passed over (`Bot::hull_at_recall`), as a walk to one given up is,
+  and the next goal drives
+  (`bots::tests::a_driver_at_the_end_of_its_route_by_a_lost_enemys_spot_gives_it_up`).
+- A rider takes the empty wheel only with more than a seat change's
+  wait (`CYCLE_TICKS`, 2 s) of its headway window left; with less it
+  gets out as a rider making no headway does
+  (`bots::tests::a_gunner_with_its_rides_headway_spent_leaves_the_empty_wheel`).
+  Measured below with half the window as the bound; 3.13.21's "final"
+  row has this one.
+
+The setting of `uo_tdm_game` over `bot_match` seeds 0 to 255, two runs
+of 128 a row, each build with its `REDRAW=1` control. "Spot" is the
+first two fixes, "wheel" the third on top. One standard error of kills
+40 to 44, of `blocked` 326 to 610. VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|
+| master | 90 | 11 | 53 | 3049 | 13192 | 5486 | 764 | 85157 |
+| master, redrawn | 166 | 11 | 80 | 3155 | 14789 | 4863 | 691 | 91756 |
+| spot | 54 | 4 | 47 | 3075 | 13029 | 4884 | 592 | 85112 |
+| spot, redrawn | 132 | 9 | 88 | 3120 | 13709 | 4096 | 605 | 83006 |
+| wheel | 47 | 2 | 47 | 3089 | 13180 | 5286 | 564 | 91142 |
+| wheel, redrawn | 89 | 4 | 88 | 3101 | 13439 | 4209 | 479 | 84066 |
+
+- VERIFIED (the runs): gated matches fall 11 to 4 to 2 and 11 to 9 to
+  4; seeds 8 and 9 read 0 on "wheel". Kills move +26, -35, +14 and -19,
+  under one standard error. "Wheel"'s two are seeds 136 (43) and 172
+  (4), both on master's list; seed 136's bot stands by mp_cassino's
+  roof dent at (4938, -1410, 303). Not traced.
+- Kept, all three. The gate takes seeds 17 and 19 back in place of 21
+  and 23.
+
+### 3.13.21 `rekey` at full speed, 2026-11-30
+
+`rekey` turns keys built under one view onto another on their circle:
+(127, 0) turned 45 degrees came out (90, 90), which `PM_CmdScale` runs
+at 0.71 of the speed (3.13.16). Its callers: the hurt look
+(`Bot::face_hurt`), the engage's keys while clearing a blast or a
+wreck, a bot on foot laying a launcher with its muzzle blocked
+(`Bot::think_armor`), the retreat's walk to cover, and CoD2's smoke
+throw and gun fetch. None drives a vehicle. INFERRED (the code).
+
+The change: the larger key out keeps the larger key in, so a full key
+stays full and a slower one keeps its pace
+(`bots::walk::tests::rekeyed_keys_keep_their_speed`). Measured on
+3.13.20's "wheel" build and the change on it, release, each with its
+`REDRAW=1` control: UO as 3.13.20 (one standard error of kills 39 to
+44, of `blocked` 347 to 684), and 1.1's four maps as 3.13.16, seeds 0
+to 31 a map (kills 140 to 147, `blocked` 2865 to 3811). VERIFIED (the
+runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|
+| UO wheel | 47 | 2 | 47 | 3089 | 13180 | 5286 | 564 | 91142 |
+| UO wheel, redrawn | 89 | 4 | 88 | 3101 | 13439 | 4209 | 479 | 84066 |
+| UO rekey | 233 | 3 | 231 | 3093 | 13077 | 5034 | 474 | 85025 |
+| UO rekey, redrawn | 4 | 2 | 3 | 3041 | 13539 | 5250 | 610 | 83416 |
+| 1.1 wheel | 0 | 0 | 0 | 8376 | 59495 | 70261 | 0 | 394548 |
+| 1.1 wheel, redrawn | 0 | 0 | 0 | 8358 | 60108 | 65143 | 0 | 467029 |
+| 1.1 rekey | 0 | 0 | 0 | 8470 | 59614 | 68930 | 0 | 468363 |
+| 1.1 rekey, redrawn | 0 | 0 | 0 | 8374 | 60758 | 67560 | 0 | 482258 |
+
+- VERIFIED (the runs): kills move +4, -60, +94 and +16, all under 1.5
+  standard errors; `blocked` within one. The 1.1 "wheel" rows read
+  3.13.18's "step in the delay" rows to the count, as a build with no
+  vehicle change should.
+- VERIFIED (the runs, `STALLS=1`): "rekey"'s 188 `gated` are seed 122's
+  bot 2 by mp_cassino's roof dent, (4870 to 4981, -1310 to -1438, 256
+  to 303), the spot of seed 136's 43 on every build here. Not traced.
+- CoD2, `bot_match GAME=cod2` (mp_toujane `dm`) seeds 1 to 44, "wheel"
+  against the change: `stalled` 0 and 0, kills 4179 and 4221, smokes
+  392 and 359, guns mounted 41 and 47. VERIFIED (the runs).
+- No caller reads as depending on the slower keys. Kept.
+- "Final" is "rekey" with 3.13.20's wheel bound moved from half the
+  headway window to a change's wait left, so the third of a seat's
+  three asks still goes in a hull that stands
+  (`bots::tests::a_gunner_moves_to_an_empty_drivers_seat`). UO as
+  above. VERIFIED (the runs):
+
+  | Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+  |---|---|---|---|---|---|---|---|---|
+  | UO final | 233 | 3 | 231 | 3088 | 13105 | 4904 | 583 | 85368 |
+  | UO final, redrawn | 6 | 3 | 3 | 3053 | 13429 | 5178 | 690 | 84390 |
+
+  Seeds 122, 136 and 239 hold the plain row's windows, as on "rekey".
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

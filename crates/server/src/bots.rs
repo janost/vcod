@@ -1788,6 +1788,27 @@ mod tests {
         assert!(out(false).is_some_and(|i| i >= 100), "{:?}", out(false));
     }
 
+    /// A tank whose route ran out by a lost enemy's spot, out of a body's
+    /// arrival there, gives the spot up at once rather than sit idle by it
+    /// (bot-navigation.md 3.13.20).
+    #[test]
+    fn a_driver_at_the_end_of_its_route_by_a_lost_enemys_spot_gives_it_up() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = driving(Crowd::default());
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [150.0, 0.0, 64.0],
+            velocity: [0.0; 3],
+        });
+        bot.think(&v);
+        v.enemy = None;
+        v.waypoint = None;
+        v.seat.as_mut().unwrap().speed = 0.0;
+        assert_eq!(bot.goal(&v), Goal::To([150.0, 0.0, 64.0]));
+        bot.think(&v);
+        assert_eq!(bot.goal(&v), Goal::Roam, "the hull sat by the spot");
+    }
+
     /// A hull wedged on something bounces off it, so its speed never
     /// reads stalled: its unbroken contact backs it off, and gets the
     /// driver out before the seven seconds that destroy it (seed 9).
@@ -1927,6 +1948,28 @@ mod tests {
         v.enemy = engaged(1).1.enemy;
         bot.think(&v);
         assert_eq!(bot.take_seat_change(), None);
+    }
+
+    /// A gunner 6.5 s in a hull that made no ground gets out when the
+    /// driver's seat empties rather than take a wheel its headway window
+    /// would get it out of past the change's hold (bot-navigation.md
+    /// 3.13.20).
+    #[test]
+    fn a_gunner_with_its_rides_headway_spent_leaves_the_empty_wheel() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        v.seat.as_mut().unwrap().seat = 2;
+        let out = (0..300).find(|&i| {
+            let seat = v.seat.as_mut().unwrap();
+            seat.level_ms = i * 50;
+            if i == 130 {
+                (seat.driven, seat.speed) = (false, 0.0);
+            }
+            let cmd = bot.think(&v);
+            assert_eq!(bot.take_seat_change(), None, "asked on tick {i}");
+            cmd.buttons & msg::BUTTON_USE != 0
+        });
+        assert!(out.is_some_and(|i| i > 130), "{out:?}");
     }
 
     /// A stall window is judged by the keys it opened under: a tank that

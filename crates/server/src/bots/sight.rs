@@ -408,6 +408,22 @@ impl Bot {
         }
     }
 
+    /// A driver whose route ran out on its goal, or found none from a node
+    /// on it, is as near as the hull goes: a remembered or heard spot that
+    /// goal looks at counts as looked at, and is passed over as one the
+    /// walk gave up on ([`Bot::track_recall`]). Kept, the hull sat idle
+    /// 80 to 180 units off it, out of [`arrived`]'s reach, until a roam's
+    /// swap reset the idle wait (bot-navigation.md 3.13.20).
+    pub(super) fn hull_at_recall(&mut self, view: &BotView) {
+        if let Goal::To(p) = self.goal(view)
+            && self.recall_goal(view) == Some(p)
+        {
+            self.shunned.push((p, super::SHUN_TICKS));
+            self.recall = None;
+            self.recall_short = None;
+        }
+    }
+
     /// Keeps [`Bot::recall`] current: a visible enemy is remembered where it
     /// is headed; out of sight the memory runs down and is dropped on
     /// arrival or inside a burning hull's reach; a noise replaces anything
