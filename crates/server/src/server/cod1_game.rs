@@ -69,7 +69,9 @@ pub struct Cod1Game {
     pub(super) paks: configstrings::PakLists,
     /// The last systeminfo `refresh_fall_heights` built and what it was
     /// built from: the same inputs build the same string, pak trim and all.
-    pub(super) systeminfo: Option<(SystemInfoKey, String)>,
+    /// Last, 1.1's shorter copy for a client past its gamestate
+    /// (`configstrings::mid_level_systeminfo`).
+    pub(super) systeminfo: Option<(SystemInfoKey, String, Option<String>)>,
     /// The pure checksums a `cp` is checked against, keyed with this
     /// level's `checksumFeed`; `None` until a level loads.
     pub(super) pure_check: Option<PureCheck>,

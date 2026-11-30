@@ -3447,7 +3447,8 @@ mod tests {
 
     /// Retail 1.1d's wire for a 1000..1023-byte systeminfo, captured live:
     /// `x` with the first 999 bytes and `z` with the rest, bare, spaces kept
-    /// (cod11-server-handshake.md, "Configstring 1, systeminfo").
+    /// (cod11-server-handshake.md, "Configstring 1, systeminfo"). vcod-server
+    /// sends a 1.1 client past its gamestate a copy under 1000 instead.
     #[test]
     fn a_1000_to_1023_byte_systeminfo_goes_as_retail_s_x_and_z() {
         let paks: String = "pak0 ".chars().cycle().take(976).collect();

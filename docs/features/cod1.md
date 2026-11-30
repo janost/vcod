@@ -491,6 +491,12 @@ Server:
   to zero. I'm calling that a bug in retail.
 - vcod-server serves only the paks it lists. Retail serves any file under
   its directories, `..` included. I'm not copying that one.
+- A 1.1 systeminfo change of 1000 bytes or more mid-level (a `map_restart`,
+  a systeminfo cvar set) goes out trimmed under 1000, a stock pak or two off
+  `sv_referencedPakNames`. Retail sends it whole, in pieces its own 1.1
+  client dies on
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md),
+  "Configstring 1, systeminfo").
 - Bots (above). Retail has none.
 - The F3 overlay: frame, draw, vis, shader, fog, audio, camera, clock,
   prediction, net and snapshot counters ([usage.md](../usage.md)).
