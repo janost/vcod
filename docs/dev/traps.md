@@ -1035,6 +1035,10 @@ otherwise.
   64-unit `arrived`: a driver is at its goal when the drive route runs
   out, never by `arrived`. A rider's counters (`Rider`) carry across a
   seat change (bot-navigation.md 3.13.20).
+- A tank's yaw rate ramps: a turn in place keyed at speed brakes and
+  swings its spin round first, so a stall window opened then reads an
+  open turn as a wedge. `Bot::drive` judges it from where the hull
+  stops, out of contact (bot-navigation.md 3.13.23).
 
 ## CoD2 1.3
 

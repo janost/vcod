@@ -1972,6 +1972,30 @@ mod tests {
         assert!(out.is_some_and(|i| i > 130), "{out:?}");
     }
 
+    /// A turn in place is judged from where the hull stopped rolling: a
+    /// tank braking from a drive while its spin comes round, then turning
+    /// freely, is no stall (bot-navigation.md 3.13.23).
+    #[test]
+    fn a_tank_turning_in_place_from_a_drive_is_judged_once_it_stops() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        v.waypoint = Some([0.0, 1000.0, 64.0]);
+        for i in 0..60 {
+            let seat = v.seat.as_mut().unwrap();
+            // 200 units/s down to a stop on tick 15, yawing the wrong way
+            // until 12 and then 1.5 degrees a tick its key's way.
+            seat.speed = (200.0 - 14.0 * i as f32).max(0.0);
+            seat.yaw = if i < 12 {
+                -(i as f32)
+            } else {
+                -12.0 + 1.5 * (i - 12) as f32
+            };
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.right, -127, "tick {i}");
+            assert!(cmd.forward >= 0, "backed off on tick {i}");
+        }
+    }
+
     /// A stall window is judged by the keys it opened under: a tank that
     /// turns in place and then drives off is no stall when the window
     /// closes on its first units of ground (bot-objectives.md 10.13).

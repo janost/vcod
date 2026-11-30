@@ -4758,6 +4758,103 @@ Left open: mp_pavlov's slope edges onto 10847 and 10284, the roof
 crossing's fall into the dent, the give way read off a pinned body's
 velocity, and 3.16's pit jump from against its wall at 1.1.
 
+### 3.13.23 A tank's turn in place judged while it still rolls, 2026-11-30
+
+3.13.20's seed 8 (the gate's 17) on master cfc1fa3f4, release, the
+3.13.20 setting, traced with a temporary per-tick print of each driver's
+seat, goal, waypoint, keys and `Rider` counters, a print of each drive
+plan's nodes and one of each back-off. Ticks below are the level's
+(`level.time / 50`). VERIFIED (the print):
+
+- Seed 8 reads `gated` 0. Its tank (bot 1) holds no turn near (1637,
+  -1780): from tick 528 it turns in place at (1805, -1879) from yaw -46
+  to 81 unhindered, toward a roam's first node behind it, and from 602
+  back to 5 toward a remembered spot. 3.13.20's game is not this one
+  since 3.13.20's own fixes and 3.13.22's.
+- The same tank shows the back-off at (1982, -2173). At tick 794 its key
+  goes from driving to a turn in place (`forward` 0, `rightmove` 127,
+  the waypoint 79 degrees right) with the hull at 189 units/s and its
+  yaw still swinging left off the drive's last steer. The yaw runs on
+  up from 164 to 173 while the hull brakes to 1 unit/s at tick 811, then
+  turns right at up to 2.5 degrees a tick. At tick 824 the window's 30
+  ticks (`STALL_TICKS`) close 12.4 degrees off where they opened, under
+  `STALL_TURN`'s 15, with `contact_ms` 0 throughout: a stall, and the
+  tank backs off 1.5 s with `rightmove` held.
+- Seed 31's tank (bot 2) at (3605, -2558) does it three times in a row,
+  each window opening at speed (204 units/s braking from a drive, then
+  -93 off the back-off before), each 1 to 9 degrees net, contact 0
+  throughout; the third leaves `unmade` at 160 and the driver gets out.
+
+So the turn is not blocked. A window opened at speed spends about half
+its 30 ticks braking and swinging the spin round to the key's way (the
+tank's yaw rate steps by its `rot_accel` toward `rot_rate`,
+`physics::targets`), and the net turn reads as a wedge's shrug. The
+back-off ends at speed with its own spin, so the next window opens the
+same way. INFERRED (the code, `Bot::drive`, `physics::targets`).
+Over seeds 0 to 127, a tank's turn in place backed off 182 times, 78 of
+them with `contact_ms` 0. VERIFIED (the print).
+
+The fix (`Bot::drive`'s `rolling`): out of contact, a turn-in-place
+window opens again on every tick the hull rolls at `STALL_SPEED` or
+more, so it is judged from where the hull stopped
+(`bots::tests::a_tank_turning_in_place_from_a_drive_is_judged_once_it_stops`).
+A hull in contact keeps the window it opened, as before. On the first
+cut, which reopened in contact too, the turn-in-place back-offs over
+seeds 0 to 127 went 182 to 57, 14 of them in no contact, and those
+under 2.5 s of contact (`BACK_OFF_CONTACT_MS`) 41 to 73. VERIFIED (the
+print).
+
+Measured as 3.13.20 over seeds 0 to 511 in four runs of 128 a build,
+each with its `REDRAW=1` control. "Open turn" is the first cut, "out of
+contact" the one kept. One standard error of kills 41 to 46, of
+`blocked` 431 to 758. VERIFIED (the runs):
+
+| Build | seeds | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|---|
+| master | 0-255 | 2 | 1 | 0 | 3066 | 13720 | 5439 | 534 | 89385 |
+| master, redrawn | 0-255 | 46 | 5 | 36 | 3129 | 13655 | 5215 | 829 | 87172 |
+| master | 256-511 | 40 | 5 | 23 | 3080 | 13955 | 4553 | 549 | 95884 |
+| master, redrawn | 256-511 | 119 | 4 | 119 | 3071 | 13878 | 5025 | 1271 | 87215 |
+| open turn | 0-255 | 435 | 2 | 428 | 3095 | 14098 | 5965 | 733 | 92660 |
+| open turn, redrawn | 0-255 | 38 | 3 | 29 | 3102 | 14094 | 5102 | 989 | 86463 |
+| open turn | 256-511 | 83 | 5 | 29 | 3092 | 14400 | 4794 | 686 | 94378 |
+| open turn, redrawn | 256-511 | 479 | 6 | 431 | 3085 | 13724 | 5130 | 953 | 87547 |
+| out of contact | 0-255 | 5 | 1 | 0 | 3146 | 14092 | 5940 | 697 | 96801 |
+| out of contact, redrawn | 0-255 | 45 | 4 | 36 | 3142 | 14101 | 5127 | 983 | 88228 |
+| out of contact | 256-511 | 93 | 5 | 23 | 3070 | 13755 | 4878 | 545 | 93870 |
+| out of contact, redrawn | 256-511 | 116 | 3 | 116 | 3109 | 14120 | 5662 | 914 | 93116 |
+
+Master's 0-255 rows read 3.13.22's "once" rows to the count.
+`bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+127; one standard error of kills 27 to 28, of ground driven about
+24 300). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|
+| master | 1576 | 647 | 431 909 | 1 319 417 | 3 |
+| open turn | 1612 | 655 | 427 745 | 1 306 217 | 6 |
+| out of contact | 1610 | 661 | 427 831 | 1 301 523 | 5 |
+
+- VERIFIED (the runs, `STALLS=1`): "open turn"'s plain 428 is seed 204's
+  bot 4 on foot on mp_cassino's roof by the dent (3.13.22), and the
+  redrawn 315 seed 325's bot 5 on foot by a tank wedged with contact at
+  (1800, -940). Not kept: the more contact back-offs, and the stuck
+  kills 3 to 6 (1.5 standard errors).
+- VERIFIED (the runs): "out of contact" against master: gated matches
+  15 to 13, `stalled` 178 to 175, kills +80, +13, -10 and +38 (the first
+  1.8 standard errors up, the rest under one). `gated` 207 to 259: the
+  52 are seed 444's tank (bot 1) in the lane round (1025 to 1160, -1400
+  to -1500), in contact with its walls while its roam's waypoint swaps
+  ends (ticks 564 to 570). On master the same tank's false stall at
+  (933, -1403), tick 539, contact 0, sends it another way; the fix takes
+  that stall out. VERIFIED (the print).
+- Kept, "out of contact": the stall it takes out was traced and the
+  outcomes hold; ground driven does not rise.
+
+Left open: a driver's roam, drawn again on a replan, can turn the hull
+round in a lane its length does not turn in (seed 444); and a tank that
+turns in place against a wall waits out 2.5 s of contact.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

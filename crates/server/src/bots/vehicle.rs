@@ -960,7 +960,12 @@ impl Bot {
         // ground, and one that drove and then pivoted on its turn
         // (bot-objectives.md 10.13).
         let pivot = cmd.forward == 0;
-        if !keyed || r.stall == 0 || pivot != r.stall_pivot {
+        // A turn in place out of contact is judged from where the hull
+        // stopped rolling: braking from a drive or a back-off and spinning
+        // its turn round took most of a window opened at speed, and an open
+        // turn read as blocked (bot-navigation.md 3.13.23).
+        let rolling = pivot && seat.speed.abs() >= STALL_SPEED && seat.contact_ms == 0;
+        if !keyed || r.stall == 0 || pivot != r.stall_pivot || rolling {
             r.stall_from = seat.origin;
             r.stall_yaw = seat.yaw;
             r.stall_pivot = pivot;
