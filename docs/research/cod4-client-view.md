@@ -428,8 +428,13 @@ offsets match vcod's netfield table: `weapon` +232 at 0x79455c,
   No 1.7 MP path sets it: info +8 is written only by the rebuild, every
   caller passes 0 (0x45497e) or the value already there (0x4549dd,
   0x454a49), and the registration zeroes the info (0x454372). VERIFIED
-  (the stores). So the MP view weapon draws no goggles; the night vision
-  wear and remove play on the gun alone. INFERRED. vcod draws none.
+  (the stores). So the MP view weapon draws no goggles. INFERRED. Every
+  `common_mp` weapon also leaves `nightVisionWearAnim` and
+  `nightVisionRemoveAnim` empty (VERIFIED, the zone), and the server never
+  enters their states (cod4-combat.md 10.2.3.1), so the gun plays no
+  night vision clip either; the press sounds `item_nightvision_on` or
+  `_off` (cod4-sound.md 4.3). vcod draws no goggles, and its view weapon
+  reads no night vision state.
 - **Perk rates.** A view node starts at 0x453a40. Its rate is the clip's
   length over the node's `g_animRateOffsets` time (0x4539d0), divided by
   `perk_weapReloadMultiplier` (dvar 0x736ba0) when `weaponstate` is

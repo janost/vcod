@@ -1835,8 +1835,10 @@ instructions):
   ps +0xec, immediate or from a register, writes another value. The timer
   switch's slots 25 and 26 (rodata 0x820e524, both 0x8063a68) only go to
   ready once `weaponTime` is 0. So the server reads neither
-  `nightVisionWearTime` nor `nightVisionRemoveTime`; that the cgame reads
-  them for its view (cod4-world.md 11.2) is INFERRED.
+  `nightVisionWearTime` nor `nightVisionRemoveTime`. `iw3mp.exe` stores
+  no immediate 25 or 26 to a playerstate's +0xec either. VERIFIED (the
+  instructions). Its `CG_LookingThroughNightVision` and fade read both
+  states (cod4-hud.md 25), so on MP they read the bit alone.
 - The server tests no action slot type: a cmd carrying the bit flips the
   flag. The cgame's `nightvision` slot puts the bit in one cmd
   (cod4-client-view.md 9). Every class carries it: `_class.gsc` calls
@@ -1872,9 +1874,25 @@ gate). vcod: `pmove::weapon::night_vision`, called first among
 (`Cod4Level::run_frame`).
 
 vcod's client draws configstring 825's set while the drawn playerstate's
-`weapFlags` holds 0x40 (cod4-world.md 11.2) and lights the slot's icon
-(cod4-hud.md 15.2). It plays no sound for the two events and draws no
-overlay or goggles. INFERRED (vcod's design).
+`weapFlags` holds 0x40 (cod4-world.md 11.2), lights the slot's icon
+(cod4-hud.md 15.2), draws the goggles overlay (cod4-hud.md 25) and plays
+the two events' sounds (cod4-sound.md 4.3). No goggles model: 1.7 MP
+draws none (cod4-client-view.md 4.7).
+
+#### 10.2.3.2 Across a respawn
+
+`ClientSpawn` (`cod4_lnxded` 0x80a7b60) memsets the whole client from
+the playerstate's start (0x80a7cb6..0x80a7cc9, 0x3184 bytes) and puts
+back only the session, +0x158 (stepped), +0x3168 and `eFlags` 0x100002
+(0x80a7c5d..0x80a7d19); nothing after it writes `weapFlags` (ps +0x10)
+up to its return (0x80a7ead). So a respawn takes the goggles off, and
+the next press puts them on with `EV_NIGHTVISION_WEAR`. VERIFIED (the
+instructions). `StopFollowing` clears 0x40 too (`and` at 0x80af3e9), and
+no other instruction in `cod4_lnxded` clears the bit by an immediate.
+VERIFIED (the instructions). vcod's `spawn_playerstate` builds the
+playerstate fresh, `weapFlags` 0, and `stop_following` clears the bit;
+`a_spawn_keeps_only_the_eflags_bits_and_the_spawn_count` holds the
+spawn's. VERIFIED (ours).
 
 ### 10.3 The burst
 
