@@ -219,6 +219,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   test, the ramp wait) stays out of the flood's walks: in them it reshapes
   the graph. A jump edge is run forward whatever its drop: only the forward
   walk jumps, so every jump edge was proved that way.
+- A jump edge whose walk on from where the body passed its first node
+  arrives without the jump cues none (`walked_jump`) only while the body
+  closes on the top. Held off for good, a bot on mp_chateau's stair at UO
+  missed the step that walk took and pressed the riser 29 under the top
+  at rest, no jump, until the plan gave up (bot-navigation.md 3.13.15).
 - A plan round avoided edges takes no risky edge (`nav::Search`). A risky
   drop is taken only by a plan that avoids nothing.
 - A* never opens an expanded node again (`Search::closed`). Route noise
@@ -1090,6 +1095,12 @@ otherwise.
   the corpse's pose every frame. Fed only until the slot simulated, a
   foot was drawn 27 degrees off retail's once the anim ended
   (`cod4-player-anims.md` 10.7.2).
+- A trace's owner tests read the engine's `r.ownerNum` (missiles,
+  turrets, a player in a vehicle), never a script's `ent.owner`: 1.7 has
+  no such field, and a script model is passed as the pass entity alone.
+  A static model's contact takes its surface's contents, not the world
+  trace's; the bullet take compares them (`cod4-collision.md` 3.4.1,
+  3.4.1.2).
 
 ### CoD4 combat and items
 
