@@ -820,9 +820,7 @@ impl Server {
             if let Some(b) = self.game.module.driver.bots.get_mut(&slot) {
                 b.rng = rng;
             }
-            let short = want
-                .zip(path.as_ref().and_then(|p| p.last()))
-                .is_some_and(|(p, &n)| g.nodes[n as usize].distance(glam::Vec3::from(p)) > PASS);
+            let short = want.is_some_and(|p| ends_short(&g, path.as_deref(), at, p));
             let links = self.game.module.bot_drives.fits.links;
             let failed = want.and_then(|p| PlanInputs::of(&g, half, at, p, links));
             self.game
@@ -1118,6 +1116,22 @@ fn plan_route(
     }
     path.reverse();
     (path.len() > 1).then_some(path)
+}
+
+/// Whether a route (`None` none found) leaves the hull at `at` more than
+/// [`PASS`] short of `want`: run out at its last node, or, found none, at
+/// the node it stands by. A failed plan read as never short held a driver
+/// idle where no node a hull fits on comes nearer (bot-navigation.md
+/// 3.13.20).
+fn ends_short(
+    g: &crate::nav::NavGraph,
+    path: Option<&[u32]>,
+    at: glam::Vec3,
+    want: [f32; 3],
+) -> bool {
+    path.and_then(|p| p.last().copied())
+        .or_else(|| g.nearest(at.into()))
+        .is_some_and(|n| g.nodes[n as usize].distance(glam::Vec3::from(want)) > PASS)
 }
 
 /// An f32 cost as a heap key; costs are finite and non-negative.
@@ -1456,6 +1470,22 @@ mod tests {
             assert!(g.linked(w[0], w[1]), "{w:?} is no edge");
         }
         path
+    }
+
+    /// A route, or the node a hull stands by when none was found, ends
+    /// short of a goal more than `PASS` off it.
+    #[test]
+    fn a_failed_plan_far_from_its_goal_ends_short() {
+        let g = grid(5, 1, 48.0);
+        let at = Vec3::new(2.0, 0.0, 0.0);
+        let far = [192.0, 0.0, 0.0];
+        assert!(ends_short(&g, None, at, far), "no route, 192 off");
+        assert!(
+            !ends_short(&g, None, at, [48.0, 0.0, 0.0]),
+            "no route, 48 off"
+        );
+        assert!(!ends_short(&g, Some(&[0, 1, 2]), at, far), "ends 96 off");
+        assert!(ends_short(&g, Some(&[0, 1]), at, far), "ends 144 off");
     }
 
     /// A goal no route reaches is planned for again only when the plan's

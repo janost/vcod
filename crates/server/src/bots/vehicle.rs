@@ -865,6 +865,7 @@ impl Bot {
             if !hold && to.is_none() && seat.short {
                 r.leaving = true;
             }
+            let there = !hold && to.is_none() && !seat.short;
             r.stall = 0;
             r.idle = if hold { 0 } else { r.idle + 1 };
             // Ground made counts from where a hold left the hull: from an
@@ -872,6 +873,9 @@ impl Bot {
             // headway and a tank dithered 12 s round one place (seed 25).
             if hold {
                 r.progress_from = seat.origin;
+            }
+            if there {
+                self.hull_at_recall(view);
             }
             return;
         };

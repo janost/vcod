@@ -1788,6 +1788,27 @@ mod tests {
         assert!(out(false).is_some_and(|i| i >= 100), "{:?}", out(false));
     }
 
+    /// A tank whose route ran out by a lost enemy's spot, out of a body's
+    /// arrival there, gives the spot up at once rather than sit idle by it
+    /// (bot-navigation.md 3.13.20).
+    #[test]
+    fn a_driver_at_the_end_of_its_route_by_a_lost_enemys_spot_gives_it_up() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = driving(Crowd::default());
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [150.0, 0.0, 64.0],
+            velocity: [0.0; 3],
+        });
+        bot.think(&v);
+        v.enemy = None;
+        v.waypoint = None;
+        v.seat.as_mut().unwrap().speed = 0.0;
+        assert_eq!(bot.goal(&v), Goal::To([150.0, 0.0, 64.0]));
+        bot.think(&v);
+        assert_eq!(bot.goal(&v), Goal::Roam, "the hull sat by the spot");
+    }
+
     /// A hull wedged on something bounces off it, so its speed never
     /// reads stalled: its unbroken contact backs it off, and gets the
     /// driver out before the seven seconds that destroy it (seed 9).
