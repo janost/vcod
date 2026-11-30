@@ -139,6 +139,22 @@ fn a_held_sprint_forces_the_stand_on_every_cmd() {
 
 /// 1.7 refuses a sprint to a sighted body (`PM_UpdateSprint` 0x80571b0
 /// tests 0x10 among the refusing flags) and leaves the sight alone.
+/// A gunner runs no `PM_Weapon`; his arm takes the night vision press
+/// itself, once per press.
+#[test]
+fn a_gunner_flips_night_vision_on_the_press() {
+    let mut ps = standing();
+    ps.e_flags |= ef::TURRET;
+    run(&mut ps, 2, button::NIGHT_VISION, 0, RIFLE);
+    assert_eq!(ps.weap_flags, weapon::wf::NIGHT_VISION);
+    assert_eq!(ps.event_sequence, 1);
+    assert_eq!(ps.events[0], weapon::ev::NIGHTVISION_WEAR);
+    run(&mut ps, 1, 0, 0, RIFLE);
+    run(&mut ps, 1, button::NIGHT_VISION, 0, RIFLE);
+    assert_eq!(ps.weap_flags, 0);
+    assert_eq!(ps.events[1], weapon::ev::NIGHTVISION_REMOVE);
+}
+
 #[test]
 fn a_sighted_body_does_not_start_a_sprint() {
     let mut ps = standing();
@@ -736,6 +752,27 @@ mod weapon_pins {
         assert_eq!(got, SPRINT, "{got}");
     }
 
+    /// The night vision press flips `weapFlags` 0x40 with its event and
+    /// leaves the gun's state, clocks and anim: the key held flips nothing
+    /// more, a press inside a burst is lost, one after it lands.
+    #[test]
+    fn the_night_vision_press_flips_its_flag_and_leaves_the_gun_alone() {
+        const NV: u32 = button::NIGHT_VISION;
+        let mut ps = armed(5, 10);
+        let got = trace(
+            &defs_with(def(3)),
+            &mut ps,
+            &[
+                (30, NV, 2),
+                (30, A, 1),
+                (30, A | NV, 1),
+                (30, A, 5),
+                (30, NV, 1),
+            ],
+        );
+        assert_eq!(got, NIGHT_VISION, "{got}");
+    }
+
     #[test]
     fn the_ladder_and_disabled_weapons_put_the_gun_away() {
         let defs = vec![WeaponDef::default(), def(1), second()];
@@ -1205,6 +1242,18 @@ mod weapon_pins {
         "--\n",
         "w1 m6 o2 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
         "w1 m6 o2 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
+    );
+    const NIGHT_VISION: &str = concat!(
+        "s0 t0 d0 n0 a0 f40 c5 r10 p0 k0 g0 [64:0]\n",
+        "s0 t0 d0 n0 a0 f40 c5 r10 p0 k0 g0 []\n",
+        "s5 t80 d0 n1 a202 f40 c4 r10 p0 k160 g0 [26:0]\n",
+        "s5 t50 d0 n1 a202 f40 c4 r10 p0 k130 g0 []\n",
+        "s5 t20 d0 n1 a202 f40 c4 r10 p0 k100 g0 []\n",
+        "s5 t80 d0 n2 a2 f40 c3 r10 p0 k70 g0 [26:0]\n",
+        "s5 t50 d0 n2 a2 f40 c3 r10 p0 k40 g0 []\n",
+        "s5 t20 d0 n2 a2 f40 c3 r10 p0 k10 g0 []\n",
+        "s5 t80 d0 n3 a202 f40 c2 r10 p0 k0 g0 [26:0]\n",
+        "s5 t50 d0 n3 a202 f0 c2 r10 p0 k0 g0 [65:0]\n",
     );
     const SPRINT: &str = concat!(
         "s22 t100 d0 n0 a217 f0 c5 r10 p0 k0 g0 []\n",
