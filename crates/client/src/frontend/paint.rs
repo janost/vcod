@@ -22,10 +22,10 @@ use super::{
     UI_STARTMAPCINEMATIC, Ui, UiEffect, cod2, listbox,
 };
 use crate::console::shell::Shell;
-use crate::voice_meter::UI_RECORDLEVEL;
 use crate::hud::font::{Slot, TextStyle, UiFonts};
 use crate::hud::hudelem::{Virtual, full_width};
 use crate::hud::{HudQuad, font};
+use crate::voice_meter::UI_RECORDLEVEL;
 
 impl Ui {
     /// `Item_SetTextExtents` (0x40013bb0) and `ToWindowCoords`
