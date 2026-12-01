@@ -1271,6 +1271,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         });
         let mut nc = begun(&mut sv, now);
@@ -1347,6 +1348,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         });
         let mut nc = begun(&mut sv, now);
@@ -1412,6 +1414,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         });
         let mut nc = begun(&mut sv, now);
@@ -1490,6 +1493,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         });
         let mut nc = begun(&mut sv, now);
@@ -1585,6 +1589,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         });
         let mut nc = begun(&mut sv, now);
@@ -1678,6 +1683,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         });
         let mut nc = begun(&mut sv, now);
@@ -1733,6 +1739,7 @@ mod tests {
                 hazards: Vec::new(),
                 rubble: Vec::new(),
                 nav_cover: Vec::new(),
+                nav_goals: Vec::new(),
                 prop_areas: None,
             });
             let mut nc = begun(&mut sv, now);
@@ -1784,6 +1791,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         });
         let mut nc = begun(&mut sv, now);
@@ -1869,6 +1877,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         });
         let mut nc = begun(&mut sv, now);

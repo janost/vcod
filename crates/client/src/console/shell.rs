@@ -112,6 +112,9 @@ pub struct Cvar {
     pub rom: bool,
     pub init: bool,
     pub latched: Option<String>,
+    /// `Shell::cvar_f32`'s parse of `value`, stamped with the table's write
+    /// count: any cvar write makes it stale.
+    parsed: std::cell::Cell<Option<(u64, f32)>>,
 }
 
 /// Retail's cvar flag bits (docs/research/cod11-console.md, section 5).
@@ -916,6 +919,7 @@ impl Shell {
                 rom: flags & ROM != 0,
                 init: flags & INIT != 0,
                 latched: None,
+                parsed: Default::default(),
             },
         );
     }
@@ -966,6 +970,7 @@ impl Shell {
             rom: false,
             init: false,
             latched: None,
+            parsed: Default::default(),
         });
         c.latched = None;
         if c.value == value {
@@ -1045,9 +1050,17 @@ impl Shell {
 
     /// Q3's `atof`: a non-number reads 0.
     pub fn cvar_f32(&self, name: &str) -> f32 {
-        self.cvar(name)
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0.0)
+        let Some(c) = with_ascii_lowercase(name, |n| self.cvars.get(n)) else {
+            return 0.0;
+        };
+        match c.parsed.get() {
+            Some((stamp, v)) if stamp == self.cvars.writes => v,
+            _ => {
+                let v = c.value.trim().parse().unwrap_or(0.0);
+                c.parsed.set(Some((self.cvars.writes, v)));
+                v
+            }
+        }
     }
 
     #[cfg(test)]
@@ -1743,6 +1756,7 @@ impl Shell {
             rom: false,
             init: false,
             latched: None,
+            parsed: Default::default(),
         });
         if c.rom {
             out.push(Effect::Print(format!("{} is read only.", c.name)));
@@ -2068,6 +2082,21 @@ mod tests {
         assert_eq!(s.cvar(&long.to_ascii_lowercase()), Some("1"));
         assert_eq!(s.cvar(&long), Some("1"));
         assert_eq!(s.cvar("CG_DRAWGUN"), s.cvar("cg_drawgun"));
+    }
+
+    #[test]
+    fn cvar_f32_follows_every_kind_of_write() {
+        let mut s = Shell::new();
+        s.force("vc_bloom", "1.5");
+        assert_eq!(s.cvar_f32("vc_bloom"), 1.5);
+        assert_eq!(s.cvar_f32("VC_Bloom"), 1.5);
+        s.force_set("vc_bloom", " 2 ");
+        assert_eq!(s.cvar_f32("vc_bloom"), 2.0);
+        s.set_rom("vc_bloom", "junk");
+        assert_eq!(s.cvar_f32("vc_bloom"), 0.0);
+        s.execute("set vc_bloom 3");
+        assert_eq!(s.cvar_f32("vc_bloom"), 3.0);
+        assert_eq!(s.cvar_f32("no_such_cvar"), 0.0);
     }
 
     #[test]

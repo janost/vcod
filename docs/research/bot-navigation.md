@@ -5564,6 +5564,211 @@ Left open: a tank whose route scrapes a bend on forward keys (seed 412
 above); a hull still turning in place in contact (seeds 375 and 328
 redrawn).
 
+### 3.13.31 CoD4's jump cost, a ladder's ends and mp_bloc's radio room, 2026-12-01
+
+Retail has no bots; measured on vcod-server only.
+
+bot-objectives.md 12.19 left the CoD4 jump cost (`BotWorld::JUMP_COST`)
+at 0 over a ladder plan on mp_crash, and mp_bloc's `koth` radio room
+without a node; 12.18 put most `dom` and `koth` stalls on runs of jump
+edges rising 31 to 38 a step. Rechecked on master 9747fbbdd.
+
+**The ladder's ends.** `NavGraph::nearest_ladder_end`, where a plan made
+on the rungs starts, took every node an edge climbs more than a jump from
+or to. On mp_crash's graph, from the rungs at (-91, -884, 220), it
+returned (-31, -868, 272): the foot of a mantle edge up 47 to (-63, -867,
+319), off the ladder's top. Its rivals included (-102, -955, 151), the top
+of a jump edge rising 42 from (-128, -923, 109). VERIFIED (the graph,
+printed per node with its edges). That is 12.19's plan, which held the
+bot climbing and sliding on the rungs. INFERRED (12.19's trace and this
+start). `war` mp_crash seed 4 with the cost on no longer reaches that
+ladder (0 stalled, `ladder 0`), so the bug was found in the code, not
+the match. VERIFIED (the run). The rule now: only an edge that is
+neither jump nor mantle marks a ladder's end
+(`nav::graph::tests::a_mantle_or_a_jump_is_no_ladder_end`); from the
+same spot the start is the ladder's foot at (-92, -885, 122). VERIFIED
+(the graph). The 1.1 `tdm` digests (`DIGEST=1`, 12 stock maps, seeds 1
+to 4) read the same before and after, 48 of 48. VERIFIED (the runs).
+
+**mp_bloc's radio room.** The `radiotrigger` `*19` at (-1977, -4462,
+116) spans x -2085..-1869, y -4647..-4277, z 51..181 (the submodel's
+bounds about the origin). VERIFIED (the clip map). A standing body
+dropped on a 12-unit grid over the room settles on its floor at 52
+(desks at 86) and finds the walls at x -2100..-2076, x -1872..-1860, y
+-4272..-4260 and y -4668..-4656, open in the east wall only at y -4344
+and -4332. VERIFIED (`settle` per point). The graph's columns run at 48:
+the lines at y -4320 and -4368 both meet the east wall, the room's
+columns x -2064 to -1920 were never walked into, and no node stood in the
+trigger. VERIFIED (`nav_build NEAR=`, the walks from (-2112, -4470, 52)
+and (-1823, -4464, 52) to the next column, both blocked).
+`link_pockets` runs only out of nodes cut off from the graph, and the
+room had none. INFERRED (the code).
+
+The rule: a CoD4 world carries its stock objective triggers' boxes
+(`World::nav_goals`, `bots::cod4::goal_zones`: `radiotrigger`,
+`flag_primary`, `bombzone`, `sab_bomb_axis`, `sab_bomb_allies`,
+`sab_bomb_pickup_trig`; a brush trigger's submodel bounds about its
+origin, a `trigger_radius` its cylinder). After the spawns' flood and its
+mantles, `NavGraph::flood_goals` floods on from the middle of each box no
+node stands in (`zone_stand`'s test), mantles are probed off what it
+found, `link_pockets` joins it, and `walk_into` walks each one-way edge
+out of it back in. On mp_bloc the room gains its nodes, joined both ways
+((-1822, -4368, 52) to (-1920, -4322, 52) in; out from that node and
+one more to (-1822, -4368, 52), (-1822, -4320, 52) and (-1824, -4277,
+52)), 6049 to 6104 nodes; the other 20 stock maps build the same
+digests. VERIFIED (`nav_build GAME=cod4`, the 21 maps). The
+stand is inside the trigger and a spawn walks there and back
+(`bots::cod4::tests::a_radio_room_off_the_lattice_holds_its_stand`).
+A first cut seeded from every trigger's origin, whatever its box held:
+mp_convoy's radio `*7` (z -209..-15 about (80, -320, -112)) already
+holds nodes, and its origin settled at z -127 on a floor no path from a
+spawn reaches or leaves, an island of 121 nodes. With the box test its
+graph keeps its digest, and its 60 matches below read the same lines
+either way. VERIFIED (the builds, the runs).
+
+`koth` mp_bloc, seeds 1 to 12: master 21 stalled bot-ticks, 45
+captures; the room's nodes alone 73 and 52 (the stalls at (2258, -6651),
+not by the room); with the jump cost too 8 and 53. VERIFIED (the runs).
+
+**The jump cost.** Set to 64 on CoD4. The census: `bot_match GAME=cod4`,
+6 bots, `TICKS=6000`, 21 stock maps, `war`, `sd`, `koth`, `sab` and
+`dom`, seeds 1 to 12 (1260 matches an arm), `STALLS=1`, release, master
+9747fbbdd against the branch (the three changes). VERIFIED (the runs):
+
+| gametype | kills master → branch | stalled bot-ticks |
+|---|---|---|
+| `war` | 16220 → 16308 | 187 → 50 |
+| `sd` | 5535 → 5547 | 470 → 22 |
+| `koth` | 12863 → 13035 | 466 → 31 |
+| `sab` | 9815 → 9590 | 24 → 142 |
+| `dom` | 14245 → 14299 | 413 → 21 |
+| all | 58678 → 58779 | 1560 → 266 |
+
+- Of 12.18's runs of jump edges only mp_broadcast's crates at (-1190,
+  357, 208) still stall on master, 4 bot-ticks over 12 `dom` seeds: the
+  jump-once and shaky-jump changes (3.13.22, 3.13.26) took the rest.
+  Master's largest pairs are elsewhere: `koth` mp_creek seed 4, 433, an
+  axis bot at rest at (-3324, 5612, 64); `dom` mp_overgrown seeds 5 and
+  1, 195 and 186, bots mid-mantle at (410..420, -4500..-4420, -205).
+  VERIFIED (the stall lines). On the branch neither recurs. VERIFIED
+  (the runs). That the cost removed them, and not only moved the
+  matches' trajectories, is not shown: one match moves the census by
+  hundreds (12.18). INFERRED.
+- Stalls fall 83% and kills hold (+0.2%; the per-seed kill difference's
+  mean 8, standard deviation 95); 8 of 12 seeds stall less. VERIFIED
+  (the runs).
+- `sab` alone loses kills, 225 over 14 of 21 maps, while its bombs
+  explode 200 → 238 times and are defused 417 → 380. Its stalls are one
+  match, mp_carentan seed 8, 130: an allies bot at (1038..1058,
+  144..180) rising from -8 to 68 and falling back, `PMF_JUMPING`
+  (0x4000) set; master's run of that match stalls 0. VERIFIED (the
+  stall lines, the action counts). That it is 12.9's kind, a jump
+  CoD1's walks proved and a CoD4 body does not make, is INFERRED.
+- `war` on master with the cost alone, before the other two changes:
+  187 → 124 stalled, 16220 → 16281 kills. VERIFIED (the runs).
+- Kept. Left: jump edges a CoD4 body does not make from rest where no
+  way round is within 64 (mp_carentan above, mp_broadcast's crates).
+
+### 3.13.32 mp_ship rechecked: a plan begun in the air beside the rungs, 2026-12-01
+
+Retail has no bots; measured on vcod-server only, release, 1.1.
+
+3.12's `ship_stalls` set on master 9747fbbdd (`dm`, 6 bots, 4000 ticks,
+shoot off, `VCOD_BOT_THREADS=1`, seeds 1-1535 odd): 15 / 4 / 1, 3 569
+edges given up (312 by a body), 71 104 bot-ticks held up by a body.
+VERIFIED (the run). 3.12 read 178 / 2 / 1 and 2 142 on c65001bfe.
+
+- Seed 113's hull crease at (2189, -289, -48) and the death at the hold
+  ladder's foot (4317, -148, 56) are gone: seed 113 reads 0 / 0 / 0, and
+  the one death is seed 1431's at (3955, 246, 304), not traced. VERIFIED
+  (the run).
+- The 15 are seed 1409's bot 5 at the stairwell's jump edge (5402, 321,
+  344) -> (5404, 354, 204) (3.3, 3.7). From the deck at 352 it came onto
+  the top step at about 190 units/s and went on east off it down the
+  stair to the step at 280 (t3761 to t3769), climbed back up toward the
+  top's x and y, jumped against the rail at 328 (t3779), came down on
+  the deck at (5394, 333, 352) and pressed the rail with its jump spent
+  (`Follower::took_off`), until the edge was given up. VERIFIED (the
+  detector's `TRACE`). The edge drops 140, so `edge_holds` read it in
+  the branch for drops deeper than a jump and took it as backed down,
+  whatever the pace. Walked on as a jump edge instead, from where the bot
+  passed the node at its pace, it lands at (5397, 350, 204) without the
+  jump, and with that change seed 1409 played the same 15. VERIFIED (a
+  temporary test, the seed rerun). Not kept.
+- The falls: seed 59 (3813, 66, 515) to 363, 135 (3289, 543, 56) to
+  -64, 311 (5398, 331, 352) to (5520, 319, 204), the same stairwell, and
+  363 (5785, -387, 204) to 56. VERIFIED (the run). Not traced.
+
+3.10's ladder run on master 9747fbbdd (`bot_match` `tdm` `mp_ship` 10
+bots 12 000 ticks, seeds 1 to 72, `STALLS=1`): 175 stalled bot-ticks,
+236 gated, 12 943 kills; 3.10's own two changes read 1 384 stalled. No
+stall at the ladder at x 3354 on seeds 10 and 44, nor at the shelf ladder
+on 3.10's seeds. Seed 46 stalls 71 at the x 3354 ladder, 55 61 at (3469,
+335, 413), 32 22 at the mirror ladder's head (3370, 508, 56); 71, 49, 42
+and 54 under 10. VERIFIED (the run).
+
+Seed 46, bot 4, traced (a temporary per-tick print of its waypoints,
+keys and plan starts). VERIFIED (the traces):
+
+- Bound for the drop (3399, -380, 320) -> (3429, -417, 137), it ran off
+  the deck's 32-unit step at (3374, -386, 352) and came down on the
+  ledge at 320 at x 3431, 31 past the node on the ledge's west lip. It
+  ran back west past the node and off the lip (t3617) into the ladder
+  shaft at x 3354.
+- In the air at (3376, -386, 220) it planned again, starting at the
+  crate at (3425, -448, 134), which a walk from there reached
+  (`walkable_start`). The next tick it was on the rungs at 200. With the
+  crate as the waypoint it climbed to about 140, let go of the rungs
+  toward the crate 60 off them, fell back onto them, and climbed again,
+  for 90 ticks (t3628 to t3717), until the follower gave up.
+- At the ladder's foot it stood at (3369, -367, 56), in the corner of
+  the rungs and the wall north of them, keys pressing away from each
+  waypoint, for 60 more ticks. Not traced further.
+
+The rule: a plan begun off the rungs whose first node is still ahead,
+the body since caught on a ladder, is planned again from the rungs to
+the same destination in the same tick, unless that first node is an end
+of a climb there (`NavGraph::ladder_ends`; the plan from the rungs starts
+at the nearest such end, `nearest_ladder_end`).
+`nav::follower::tests::a_plan_begun_off_the_rungs_plans_again_once_on_them`
+fails without it. VERIFIED (the test, run both ways).
+
+- A first cut replanned unless the first node was the nearest end, and
+  dropped the plan for a tick. On seed 46 the bot then climbed to the
+  deck at 352 by t3692. VERIFIED (the trace). Its seed 5 stalled 25 at
+  the hold ladder's foot (3280, 567, -58); traced, the rule never fired
+  on that bot, so the stall is reseeding's. VERIFIED (the trace and a
+  temporary print where the rule fires). Kept as above instead: a plan
+  from the floor under a ladder can start at the ladder's head, which
+  is an end of the climb but not the nearest, and a plan made at once
+  leaves no tick without a waypoint. INFERRED (the code).
+
+Measured, the runs above. VERIFIED (the runs):
+
+| Set | master 9747fbbdd | the rule |
+|---|---|---|
+| `bot_match` 1-72: stalled / gated / kills | 175 / 236 / 12 943 | 174 / 310 / 12 963 |
+| the first cut | | 157 / 336 / 12 950 |
+| `ship_stalls` 1-1535 odd: stalled / falls / deaths / given up | 15 / 4 / 1 / 3 569 | 15 / 4 / 1 / 3 559 |
+| the first cut | | 15 / 4 / 1 / 3 555 |
+
+- `bot_match`: seed 46 reads 0 stalled (71 on master), 55 0 (61). New:
+  seed 5 62 (bot 0 on the mirror ledge at (3445, 511, 320), its
+  waypoint the lip node (3417, 511, 320) before the drop to (3423, 547,
+  129), and bot 4 on the mirror ladder's rungs at (3369, 510, 271)), 64
+  29 (the ladder at (3469, 341)), 41 25 (the hold ladder at (3280, 566)),
+  42 18 (the deck at (3322..3377, 452..464, 352)). VERIFIED (the runs).
+  INFERRED: within what reseeding moves on this set, where 28 of the 72
+  matches play otherwise; the rule is kept for the traced fault.
+- `ship_stalls`: 11 of the 768 seeds play otherwise, with the same
+  stalls, falls and deaths. VERIFIED (the runs).
+
+Left open: the ledges at 320 whose lip nodes, (3399, -380, 320) and
+(3417, 511, 320), are a drop's foot that a bot coming back onto them
+from the east at a run passes and runs off (seed 46) or paces (seed 5);
+the corner at the x 3354 ladder's foot (seed 46); the stairwell's jump
+edge (seed 1409, above).
+
 ### 3.13.33 3.13.29's mp_foy and mp_cassino rows again, 2026-12-01
 
 Retail has no bots; measured on vcod-server only.

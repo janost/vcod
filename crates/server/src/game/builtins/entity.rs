@@ -1256,6 +1256,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         host.level_time_ms = 1_000;
@@ -1320,6 +1321,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         vm.with_cx(|cx| {
@@ -1358,6 +1360,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         vm.with_cx(|cx| {
@@ -1391,6 +1394,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }
     }
