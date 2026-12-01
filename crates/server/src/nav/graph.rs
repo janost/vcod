@@ -725,6 +725,19 @@ impl NavGraph {
     /// the ladder's top, and slid on the rungs (bot-navigation.md
     /// 3.13.31). `nearest` when there is none.
     pub fn nearest_ladder_end(&self, p: Vec3) -> Option<u32> {
+        let score = |n: u32| {
+            let d = self.nodes[n as usize] - p;
+            d.truncate().length() + 4.0 * d.z.abs()
+        };
+        self.ladder_ends(p)
+            .into_iter()
+            .min_by(|&a, &b| score(a).total_cmp(&score(b)).then(a.cmp(&b)))
+            .or_else(|| self.nearest(p.into()))
+    }
+
+    /// The ends of the climbs around `p` ([`Self::nearest_ladder_end`]'s
+    /// candidates), within two columns of it.
+    pub fn ladder_ends(&self, p: Vec3) -> Vec<u32> {
         use vcod_common::pmove::JUMP_HEIGHT;
         let (cx, cy) = self.column(p);
         let near: Vec<u32> = (-2..=2)
@@ -742,14 +755,7 @@ impl NavGraph {
                 }
             }
         }
-        let score = |n: u32| {
-            let d = self.nodes[n as usize] - p;
-            d.truncate().length() + 4.0 * d.z.abs()
-        };
-        ends.into_iter()
-            .filter(|n| near.contains(n))
-            .min_by(|&a, &b| score(a).total_cmp(&score(b)).then(a.cmp(&b)))
-            .or_else(|| self.nearest(p.into()))
+        ends.into_iter().filter(|n| near.contains(n)).collect()
     }
 
     /// [`Self::nearest`], or of its nearest few by the same score the first
