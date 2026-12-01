@@ -2083,17 +2083,42 @@ mod tests {
         v.waypoint = Some([0.0, 1000.0, 64.0]);
         v.seat.as_mut().unwrap().speed = 0.0;
         // A turn that a wall holds from its first tick: backed off at 1.5 s
-        // of contact, it ends the back-off at 3 s still in contact.
+        // of contact, it ends the back-off 90 units back at 3 s still in
+        // contact.
         let keys: Vec<i8> = (0..91)
             .map(|i| {
-                v.seat.as_mut().unwrap().contact_ms = 50 * (i + 1);
-                bot.think(&v).forward
+                let seat = v.seat.as_mut().unwrap();
+                seat.contact_ms = 50 * (i + 1);
+                let forward = bot.think(&v).forward;
+                if forward < 0 {
+                    v.seat.as_mut().unwrap().origin[0] -= 3.0;
+                }
+                forward
             })
             .collect();
         assert!(keys[..30].iter().all(|&f| f == 0), "{keys:?}");
         assert!(keys[30..60].iter().all(|&f| f < 0), "{keys:?}");
         assert!(keys[60..90].iter().all(|&f| f == 0), "{keys:?}");
         assert!(keys[90] < 0, "{keys:?}");
+    }
+
+    /// A tank whose turn a wall holds, and whose back-off made no ground in
+    /// contact all along, is wedged front and back: its driver gets out on
+    /// the next blocked turn, short of the 5 s of contact that gets every
+    /// rider out (bot-navigation.md 3.13.30).
+    #[test]
+    fn a_tank_wedged_front_and_back_gets_out_on_its_next_blocked_turn() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        v.waypoint = Some([0.0, 1000.0, 64.0]);
+        v.seat.as_mut().unwrap().speed = 0.0;
+        let out = (0..120).find(|&i| {
+            let seat = v.seat.as_mut().unwrap();
+            (seat.contact_ms, seat.level_ms) = (50 * (i + 1), 50 * i);
+            bot.think(&v).buttons & msg::BUTTON_USE != 0
+        });
+        // Judged on tick 89, out on its frame, a second before the 5 s.
+        assert_eq!(out, Some(92));
     }
 
     /// A stall window is judged by the keys it opened under: a tank that

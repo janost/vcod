@@ -499,6 +499,9 @@ pub struct CtfView {
     /// looking at the carrier's way out ([`Bot::ctf_watch`],
     /// bot-objectives.md 14.13).
     pub watch: Option<GuardPost>,
+    /// No other player on the bot's side: nobody else brings its flag
+    /// back (bot-objectives.md 14.15).
+    pub alone: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
