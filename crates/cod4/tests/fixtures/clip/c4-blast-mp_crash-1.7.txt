@@ -1,0 +1,65 @@
+# Retail cod4_lnxded 1.7 on mp_crash (stock war, devmap, sv_pure 0), 2026-11-30: the C4 blast
+# probe, tests/fixtures/gsc/c4_blast/maps/mp/mp_crash_fx.gsc in an fs_game iwd, its PROBE lines
+# out of games_mp.log with the log's kill lines (cod4-collision.md 3.4.1.5). In the namespace of
+# cod4-handshake.md 7 (+set g_gametype war +set sv_pure 0 +set vcod_c4blast MODE
+# +set fs_game mods/<mod> +devmap mp_crash):
+#   cod4_probe 127.0.0.1:PORT out.txt --auth 127.0.0.2 --name shooter --qport 4022 --secs 24
+#     --team axis --class specops_mp,0 --script sticky --weapon 38 --face 90 --pitch 0
+#   (3 s later) cod4_probe 127.0.0.1:PORT out.txt --name gunner --qport 4023 --secs 22
+#     --team allies GUNNER
+# `damage` lines: time, target, amount, attacker, means, point, direction, part, iDFlags.
+# run frag (GUNNER --class assault_mp,0 --script frag --aim-z -40; frag_at cut once it rests)
+PROBE c4blast fire 33400 c4_mp 315 mode frag
+PROBE c4blast rest 33900 -216 2525.29 220.5 0 269.995 0
+PROBE c4blast placed 33900 yaw 0 gunner -256 2585.29 219 shooter -16 2585.29 222.474
+PROBE c4blast gfire 35150 frag_grenade_mp 319
+PROBE c4blast frag_at 35150 -256 2585.29 280
+PROBE c4blast frag_at 35200 -212.45 2585.24 267.4
+PROBE c4blast frag_at 35250 -168.9 2585.19 252.8
+PROBE c4blast frag_at 35300 -125.35 2585.14 236.2
+PROBE c4blast frag_at 35350 -85.078 2585.1 220.5
+PROBE c4blast frag_at 35400 -64.7038 2585.07 227.809
+PROBE c4blast frag_at 35450 -44.3295 2585.05 233.118
+PROBE c4blast frag_at 35500 -23.9553 2585.03 236.426
+PROBE c4blast frag_at 35550 -10.1259 2585.02 237.285
+PROBE c4blast frag_at 35600 -13.2479 2585.6 233.726
+PROBE c4blast frag_at 35650 -16.3699 2586.19 228.166
+PROBE c4blast frag_at 35700 -18.8204 2586.65 223.752
+PROBE c4blast frag_at 35750 -20.0457 2586.82 224.572
+PROBE c4blast frag_at 35800 -21.271 2586.99 223.558
+K;97c8407fc937bc7c1eddecf36de89e75;0;;shooter;97c8407fc937bc7c1eddecf36de89e75;1;;gunner;frag_grenade_mp;295;MOD_GRENADE_SPLASH;none
+PROBE c4blast death 38500 frag 319
+PROBE c4blast damage 38500 c4 120 gunner MOD_GRENADE_SPLASH -21 2586 223 dir -195 -60.7085 21.5 part  flags 5
+PROBE c4blast explode 38500 frag -21 2586 223
+K;97c8407fc937bc7c1eddecf36de89e75;1;;gunner;97c8407fc937bc7c1eddecf36de89e75;-1;;gunner;c4_mp;157;MOD_GRENADE_SPLASH;none
+PROBE c4blast death 38550 c4 315
+PROBE c4blast explode 38550 c4 -216 2525 220
+PROBE c4blast done
+# run knife (GUNNER --class assault_mp,0 --script melee --aim-z -600)
+PROBE c4blast fire 33200 c4_mp 315 mode knife
+PROBE c4blast rest 33700 -256 2525.96 220.5 0 269.995 -0
+PROBE c4blast placed 33700 yaw 0 gunner -274 2525.96 219 shooter -67.3913 2525.96 219 reach 58.2045
+PROBE c4blast damage 34200 c4 139 gunner MOD_MELEE -256.265 2525.88 223.472 dir 0.299351 -0.00137756 -0.954142 part tag_origin flags 0
+K;97c8407fc937bc7c1eddecf36de89e75;1;;gunner;97c8407fc937bc7c1eddecf36de89e75;-1;;gunner;c4_mp;189;MOD_GRENADE_SPLASH;none
+PROBE c4blast death 34250 c4 315
+PROBE c4blast explode 34250 c4 -256 2525 220
+PROBE c4blast done
+# run shield (GUNNER --class specops_mp,0 --script sticky --weapon 38 --face 90 --pitch 0;
+# the probe moves the gunner's C4, c4b, 40 off the shooter's and detonates it)
+PROBE c4blast fire 33450 c4_mp 315 mode shield
+PROBE c4blast rest 33750 -208 2324.72 280.329 0 269.995 0
+PROBE c4blast gfire 36500 c4_mp 319
+PROBE c4blast rest2 36950 1304 -1663.75 65.5 0 270 -0
+PROBE c4blast moved 37050 yaw 0 -248 2324.72 280.329 line 0.557018
+PROBE c4blast targets 37050 321 -188 2324.72 280.329 323 -208 2344.72 280.329
+PROBE c4blast detonate 37150
+K;97c8407fc937bc7c1eddecf36de89e75;0;;shooter;97c8407fc937bc7c1eddecf36de89e75;1;;gunner;c4_mp;108;MOD_GRENADE_SPLASH;none
+PROBE c4blast death 37150 c4b 319
+PROBE c4blast damage 37150 aside 173 gunner MOD_GRENADE_SPLASH -248 2324 280 dir 40 20.7188 24.3286 part  flags 5
+PROBE c4blast damage 37150 c4 176 gunner MOD_GRENADE_SPLASH -248 2324 280 dir 40 0.71875 24.3286 part  flags 5
+PROBE c4blast explode 37150 c4b -248 2324 280
+PROBE c4blast death 37200 c4 315
+PROBE c4blast damage 37200 aside 187 gunner MOD_GRENADE_SPLASH -208 2324 280 dir 0 20.7188 24.3286 part  flags 5
+PROBE c4blast damage 37200 onLine 188 gunner MOD_GRENADE_SPLASH -208 2324 280 dir 20 0.71875 24.3286 part  flags 5
+PROBE c4blast explode 37200 c4 -208 2324 280
+PROBE c4blast done

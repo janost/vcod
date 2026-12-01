@@ -3,7 +3,8 @@
 //! as off flesh, a smoke grenade whose fuse runs out in the air, a
 //! claymore's damage cone, a flashbang's shares, and a frag's blast on
 //! mp_backlot's destructible sedans (`CanDamage` on an entity), rounds
-//! and a frag meeting a C4 (cod4-collision.md 3.4.1.4). The kill pair's
+//! and a frag meeting a C4 (cod4-collision.md 3.4.1.4), and a blast, a
+//! knife and a blast's line meeting one (3.4.1.5). The kill pair's
 //! join
 //! (`test_harness::ours_hooked`) with the shooter held still; needs
 //! `COD4_DIR` (docs/research/cod4-combat.md 10.2, 10.3, 13).
@@ -327,7 +328,7 @@ fn a_claymore_blasts_only_inside_its_cone() {
     assert_eq!(format!("{got:?}"), CLAYMORE);
 }
 
-const CLAYMORE: &str = "[[(0, 129), (1, 42)], [], [], [(0, 127)], [(0, 125), (1, 53)], [(0, 125)], [(0, 125), (1, 46)], [(0, 158)], [(0, 161)], []]";
+const CLAYMORE: &str = "[[(0, 129), (1, 42)], [], [], [(0, 127)], [(0, 125), (1, 53)], [(0, 125)], [(0, 125), (1, 46)], [(0, 159)], [(0, 161)], []]";
 
 /// The `flashbang` notifies a flashbang bursting at each offset from the
 /// target's origin raises, `(player entity, distance share, view share,
@@ -370,7 +371,7 @@ fn a_flashbang_shares_out_by_distance_and_view() {
     assert_eq!(format!("{got:?}"), FLASH);
 }
 
-const FLASH: &str = "[(0, 0, \"1\", \"0.5\", \"e1\"), (0, 1, \"1\", \"0.4560393\", \"e1\"), (1, 0, \"0.7440777\", \"0.5\", \"e1\"), (2, 0, \"0.32779318\", \"0.5166574\", \"e1\"), (3, 0, \"1\", \"0.49990538\", \"e1\"), (3, 1, \"1\", \"0.89727086\", \"e1\")]";
+const FLASH: &str = "[(0, 0, \"1\", \"0.5\", \"e1\"), (0, 1, \"1\", \"0.45604098\", \"e1\"), (1, 0, \"0.7441071\", \"0.5\", \"e1\"), (2, 0, \"0.3278138\", \"0.5166574\", \"e1\"), (3, 0, \"1\", \"0.4999054\", \"e1\"), (3, 1, \"1\", \"0.8971817\", \"e1\")]";
 
 /// mp_backlot's sedans: (entity, origin).
 fn sedans(level: &mut Cod4Level) -> Vec<(EntId, Vec3)> {
@@ -623,8 +624,12 @@ fn a_frag_meets_another_players_c4_but_not_its_throwers() {
                 {
                     bounce[k] = Some(m.origin.z - at.z);
                 }
-                // The last read before a struck C4 goes off.
-                if let v @ Value::Int(_) = health_of(level, id) {
+                // The last read before a struck C4 goes off, and before the
+                // next frag's: the target's C4 going off reaches the
+                // shooter's 60 units away (3.4.1.5).
+                if svs < ACT_MS + 800 + 600 * k as i32
+                    && let v @ Value::Int(_) = health_of(level, id)
+                {
                     health[k] = v;
                 }
             }
@@ -640,4 +645,204 @@ fn a_frag_meets_another_players_c4_but_not_its_throwers() {
         panic!("{bounce:?}");
     };
     assert!(own < 2.0 && other > 2.5, "{bounce:?}");
+}
+
+/// The `damage` notifies queued on `id` since `queued`: (damage, means of
+/// death, point, iDFlags).
+fn damage_notifies(
+    level: &mut Cod4Level,
+    id: EntId,
+    queued: usize,
+) -> Vec<(i32, String, Vec3, i32)> {
+    level.rt.with_host(|host, cx| {
+        host.engine_notifies[queued..]
+            .iter()
+            .filter(|(e, name, _)| *e == id && *name == "damage")
+            .map(|(_, _, a)| {
+                let int = |v: &Value| match v {
+                    Value::Int(n) => *n,
+                    _ => i32::MIN,
+                };
+                let means = match &a[4] {
+                    Value::String(s) => cx.resolve(*s).to_string(),
+                    _ => String::new(),
+                };
+                let point = match a[3] {
+                    Value::Vector(v) => Vec3::from(v),
+                    _ => Vec3::NAN,
+                };
+                (int(&a[0]), means, point, int(&a[8]))
+            })
+            .collect()
+    })
+}
+
+/// Whether grenade `id` is still about.
+fn live(level: &Cod4Level, id: EntId) -> bool {
+    level.rt.host.cod4().missiles.iter().any(|m| m.id == id)
+}
+
+/// A burst's damage on an entity `dist` from it, whole (`G_RadiusDamage`
+/// 0x80b3250..0x80b3286).
+fn splash(inner: i32, outer: i32, dist: f32) -> i32 {
+    ((inner - outer) as f32 * (1.0 - dist / 256.0) + outer as f32) as i32
+}
+
+/// A frag bursting 150 off another player's C4 sets it off as the retail
+/// take's did (`c4-blast-mp_crash-1.7.txt`, run frag: 120 at 204 units,
+/// `MOD_GRENADE_SPLASH`, flags 5): the blast reaches the C4 by its link
+/// box, at the frag's point made whole, and `c4Damage` detonates it
+/// (cod4-collision.md 3.4.1.5).
+#[test]
+fn a_frag_beside_a_c4_sets_it_off() {
+    let mut c4 = None;
+    let mut hits = Vec::new();
+    let mut gone = None;
+    let ran = run(&mut |level, svs| {
+        let floor = level.pm_state(0).map(|ps| ps.origin);
+        if svs == ACT_MS {
+            let at = floor.unwrap() + Vec3::new(0.0, -60.0, 1.5);
+            c4 = Some((level.rest_grenade_for_test(0, "c4_mp", at, 0).unwrap(), at));
+        }
+        let Some((id, at)) = c4 else { return };
+        if svs == ACT_MS + 200 {
+            let queued = level.rt.host.engine_notifies.len();
+            let frag = at + Vec3::new(0.7, -150.6, 1.1);
+            assert!(level.burst_for_test(1, "frag_grenade_mp", frag));
+            let point = Vec3::from(frag.to_array().map(|v| v as i32 as f32));
+            hits = damage_notifies(level, id, queued);
+            let want = (
+                splash(300, 75, at.distance(point)),
+                "MOD_GRENADE_SPLASH".to_string(),
+                point,
+                5,
+            );
+            assert_eq!(hits, vec![want]);
+        }
+        if svs == ACT_MS + 600 {
+            gone = Some(!live(level, id));
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    assert_eq!(hits.len(), 1);
+    assert_eq!(gone, Some(true));
+}
+
+/// A C4 between a C4's blast and a script model shields the model as the
+/// retail take's did (`c4-blast-mp_crash-1.7.txt`, run shield): the blast
+/// 40 off the shooter's C4 damages that C4 and a model-less script model
+/// 20 to its side, not the one 20 past it on the line, which takes the
+/// shielding C4's own blast once `c4Damage` sets it off (cod4-collision.md
+/// 3.4.1.5).
+#[test]
+fn a_c4_between_a_blast_and_its_target_shields_it() {
+    let mut set = None;
+    let mut at_blast = Vec::new();
+    let mut later = Vec::new();
+    let ran = run(&mut |level, svs| {
+        if svs == ACT_MS {
+            let b_at = level.pm_state(0).unwrap().origin + Vec3::new(0.0, -60.0, 1.5);
+            let a_at = b_at + Vec3::new(0.0, -40.0, 0.0);
+            let b = level.rest_grenade_for_test(0, "c4_mp", b_at, 0).unwrap();
+            let a = level.rest_grenade_for_test(1, "c4_mp", a_at, 0).unwrap();
+            let targets = [Vec3::new(0.0, 20.0, 0.0), Vec3::new(20.0, 0.0, 0.0)].map(|off| {
+                level.rt.with_host(|h, cx| {
+                    let name = Value::String(cx.intern_exact("script_model"));
+                    let at = Value::Vector((b_at + off).to_array());
+                    let Ok(Value::Entity(id)) =
+                        crate::game::builtins::entity::spawn(h, cx, None, &[name, at])
+                    else {
+                        panic!("no script model");
+                    };
+                    h.script_takedamage.insert(id);
+                    let health = cx.intern_folded("health");
+                    vcod_gsc::Host::set_field(h, cx, id, health, Value::Int(100_000)).unwrap();
+                    (id, b_at + off)
+                })
+            });
+            set = Some((a, a_at, b, b_at, targets));
+        }
+        let Some((a, a_at, b, b_at, [on_line, aside])) = set else {
+            return;
+        };
+        let left = |level: &mut Cod4Level, id| match health_of(level, id) {
+            Value::Int(n) => 100_000 - n,
+            v => panic!("{v:?}"),
+        };
+        if svs == ACT_MS + 200 {
+            assert!(level.explode_for_test(a));
+            let point = Vec3::from(a_at.to_array().map(|v| v as i32 as f32));
+            at_blast = vec![left(level, on_line.0), left(level, aside.0), left(level, b)];
+            let want = [on_line.1, aside.1, b_at].map(|t| splash(200, 50, t.distance(point)));
+            assert_eq!(at_blast, vec![0, want[1], want[2]]);
+        }
+        if svs == ACT_MS + 600 {
+            later = vec![left(level, on_line.0), i32::from(live(level, b))];
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    assert_eq!(at_blast.len(), 3);
+    // The shielding C4 went off and its blast reached the model behind it.
+    assert_eq!(later.len(), 2);
+    assert!(later[0] > 0 && later[1] == 0, "{later:?}");
+}
+
+/// A knife swing meets another player's C4 by its model's collision and
+/// sets it off as the retail take's did (`c4-blast-mp_crash-1.7.txt`, run
+/// knife: 139, `MOD_MELEE`, flags 0), the miss event naming the C4; the
+/// swinger's own C4 in the same place is passed (cod4-collision.md
+/// 3.4.1.5).
+#[test]
+fn a_knife_sets_off_another_players_c4_but_passes_its_own() {
+    let mut c4s = Vec::new();
+    let mut hits = Vec::new();
+    let mut others = Vec::new();
+    let mut gone = Vec::new();
+    let ran = run(&mut |level, svs| {
+        let ps = level.pm_state(1).unwrap();
+        let eye = crate::game::cod4::combat::view_origin(&ps, svs);
+        let [forward, _, _] = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles));
+        let spot = eye + forward * 40.0 - Vec3::Z;
+        // The swinger's own C4, then the target's in the same place.
+        for (k, owner) in [1usize, 0].into_iter().enumerate() {
+            let t = ACT_MS + 1_000 * k as i32;
+            if svs == t {
+                c4s.push(
+                    level
+                        .rest_grenade_for_test(owner, "c4_mp", spot, 0)
+                        .unwrap(),
+                );
+            }
+            if svs == t + 200 {
+                let id = c4s[k];
+                let queued = level.rt.host.engine_notifies.len();
+                level.fire_melee_for_test(1);
+                hits.push(damage_notifies(level, id, queued));
+                others.push(
+                    level
+                        .rt
+                        .temp_entities()
+                        .any(|(_, te)| te.other == id.0 && te.event == 36),
+                );
+            }
+            if svs == t + 600 {
+                gone.push(!live(level, c4s[k]));
+            }
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    assert_eq!(hits[0], vec![]);
+    let [(damage, means, _, flags)] = hits[1].as_slice() else {
+        panic!("{hits:?}");
+    };
+    assert!((135..140).contains(damage), "{damage}");
+    assert_eq!((means.as_str(), *flags), ("MOD_MELEE", 0));
+    assert_eq!(others, vec![false, true]);
+    assert_eq!(gone, vec![false, true]);
 }

@@ -154,8 +154,8 @@ impl Cod4Level {
     }
 
     /// Every entity open to damage that is not a client, with a model
-    /// whose collision LOD has surfaces, in entity order: what a blast
-    /// meets.
+    /// whose collision LOD has surfaces, in entity order: the script
+    /// models a blast meets by their model's bounds.
     pub(super) fn damage_boxes(&mut self) -> Vec<DamageBox> {
         let ids: Vec<EntId> = self.rt.host.script_takedamage.iter().copied().collect();
         self.rt.with_host(|h, cx| boxes_of(h, cx, ids))
@@ -457,15 +457,21 @@ impl Cod4Level {
         }
     }
 
-    /// `G_RadiusDamage` over the damageable entities: one whose origin
+    /// `G_RadiusDamage` (0x80b2f8c) over the entities open to damage but
+    /// `ignore` and the inflictor (the bursting grenade, which
+    /// `G_ExplodeMissile` passes as both, 0x8093cb3): one whose origin
     /// lies inside the radius takes the inner damage falling to the outer
-    /// at the edge (`G_RadiusDamage` 0x80b2f8c), whole when one of
-    /// `CanDamage`'s five traces from the blast to its bounds' middle and
-    /// four corners across it gets through, radius flags (5), toward its
-    /// origin 24 up.
+    /// at the edge, whole when one of `CanDamage`'s five lines from the
+    /// blast to its box's middle and four corners across it gets through
+    /// ([`Self::entity_can_damage`]), radius flags (5), toward its origin
+    /// 24 up, the blast's centre as the point. Entity order here, where
+    /// retail walks its area list.
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn radius_damage_entities(
         &mut self,
         origin: Vec3,
+        inflictor: Option<EntId>,
+        ignore: Option<u32>,
         attacker: usize,
         d: &WeaponDef,
         cone: f32,
@@ -473,12 +479,16 @@ impl Cod4Level {
         mod_: &'static str,
     ) {
         let radius = (d.explosion_radius as f32).max(1.0);
-        for b in self.damage_boxes() {
+        for b in self.blast_boxes(inflictor) {
+            if Some(b.id.0) == ignore {
+                continue;
+            }
             let dist = b.origin.distance(origin);
             if dist >= radius {
                 continue;
             }
-            let scale = self.entity_can_damage(&b, origin, cone, cone_dir);
+            let pass = [Some(b.id.0), inflictor.map(|i| i.0)];
+            let scale = self.entity_can_damage(&b, origin, cone, cone_dir, pass);
             if scale <= 0.0 {
                 continue;
             }
@@ -501,17 +511,68 @@ impl Cod4Level {
         }
     }
 
+    /// Every entity open to damage but the clients and `inflictor`, in
+    /// entity order, with the box `CanDamage` reads (0x80b2659): a script
+    /// model with a model its collision's bounds at its origin, unturned
+    /// (`DObjPhysicsGetBounds`, 0x80b2e58); anything else `r.absmin` and
+    /// `r.absmax`, `SV_LinkEntity`'s `origin + mins - 1` and
+    /// `origin + maxs + 1` (0x817e60e..0x817e6ca): a grenade's `mins` and `maxs` are 1.5
+    /// each way, 1 for an `offhandClass` 1 weapon (0x80942b1..0x8094443), a
+    /// script model's without a model 0 (cod4-collision.md 3.4.1.5).
+    fn blast_boxes(&mut self, inflictor: Option<EntId>) -> Vec<BlastBox> {
+        let models = self.damage_boxes();
+        let ids: Vec<EntId> = self.rt.host.script_takedamage.iter().copied().collect();
+        let mut out = Vec::new();
+        for id in ids.into_iter().filter(|&id| Some(id) != inflictor) {
+            let grenade = self
+                .rt
+                .host
+                .cod4()
+                .missiles
+                .iter()
+                .find(|m| m.id == id && !m.rocket && m.free_at.is_none())
+                .map(|m| (m.origin, if m.pickup { 1.0 } else { 1.5 }));
+            if let Some((origin, half)) = grenade {
+                out.push(BlastBox::linked(
+                    id,
+                    origin,
+                    Vec3::splat(-half),
+                    Vec3::splat(half),
+                ));
+            } else if let Some(b) = models.iter().find(|b| b.id == id) {
+                let (lo, hi) = (b.origin + b.mins, b.origin + b.maxs);
+                out.push(BlastBox {
+                    id,
+                    origin: b.origin,
+                    lo,
+                    hi,
+                });
+            } else if let Some(b) = self.rt.with_host(|h, cx| linked_box(h, cx, id)) {
+                out.push(b);
+            }
+        }
+        out
+    }
+
     /// `CanDamage` on an entity (cod4-combat.md 13): whole when a line
-    /// from `center` under 0x802011 reaches the middle of its bounds at
-    /// its origin, unturned (`DObjPhysicsGetBounds`), or one of the four
-    /// points that middle pushed across the line from the blast, sideways
-    /// and up, by as far as the bounds reach along each; else nothing.
-    fn entity_can_damage(&mut self, b: &DamageBox, center: Vec3, cone: f32, cone_dir: Vec3) -> f32 {
-        let mid = b.origin + (b.mins + b.maxs) * 0.5;
+    /// from `center` under 0x802011 reaches the middle of its box or one
+    /// of the four points that middle pushed across the line from the
+    /// blast, sideways and up, by as far as the box reaches along each;
+    /// else nothing. `pass` is `blast_share`'s.
+    fn entity_can_damage(
+        &mut self,
+        b: &BlastBox,
+        center: Vec3,
+        cone: f32,
+        cone_dir: Vec3,
+        pass: [Option<u32>; 2],
+    ) -> f32 {
+        // The sum kept, halved and stored once (0x80b26ae..0x80b26d5).
+        let mid = ((b.lo.as_dvec3() + b.hi.as_dvec3()) * 0.5).as_vec3();
         let toward = (center - mid).normalize_or_zero();
         let side = Vec3::new(-toward.y, toward.x, 0.0).normalize_or_zero();
         let up = toward.cross(side);
-        let half = (b.maxs - b.mins) * 0.5;
+        let half = b.hi - mid;
         let reach = |axis: Vec3| axis * half.dot(axis.abs());
         let points = missile::aim_points(mid, reach(side), reach(up), missile::BOX_CORNERS);
         self.blast_share(
@@ -521,8 +582,53 @@ impl Cod4Level {
             cone_dir,
             missile::MASK_RADIUS_LOS,
             missile::LineScore::FirstClear,
+            pass,
         )
     }
+}
+
+/// An entity a blast reaches past the clients: its number,
+/// `r.currentOrigin` (what the radius is measured to) and the box
+/// `CanDamage` aims at, in the world.
+struct BlastBox {
+    id: EntId,
+    origin: Vec3,
+    lo: Vec3,
+    hi: Vec3,
+}
+
+impl BlastBox {
+    /// A non-brush entity's `r.absmin` and `r.absmax` off its `mins` and
+    /// `maxs`: each sum stored, then 1 off or on and stored
+    /// (0x817e626..0x817e6ca).
+    fn linked(id: EntId, origin: Vec3, mins: Vec3, maxs: Vec3) -> Self {
+        BlastBox {
+            id,
+            origin,
+            lo: (origin + mins) - Vec3::ONE,
+            hi: (origin + maxs) + Vec3::ONE,
+        }
+    }
+}
+
+/// [`BlastBox::linked`] of a linked script model, the box a model-less one
+/// is met by.
+fn linked_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<BlastBox> {
+    use crate::game::entity::LinkKind;
+    let e = host.ents.get(id)?;
+    let link = e
+        .link
+        .as_ref()
+        .filter(|l| l.kind == LinkKind::ScriptModel)?;
+    if e.unlinked || e.client.is_some() {
+        return None;
+    }
+    let (mins, maxs) = (Vec3::from(link.mins), Vec3::from(link.maxs));
+    let at = cx.intern_folded("origin");
+    let Value::Vector(origin) = host.get_field(cx, id, at) else {
+        return None;
+    };
+    Some(BlastBox::linked(id, Vec3::from(origin), mins, maxs))
 }
 
 /// [`shot_boxes`]' bounds of a model and its attachments, by the base

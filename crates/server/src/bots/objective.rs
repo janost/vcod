@@ -2218,7 +2218,23 @@ mod tests {
             unreachable!()
         };
         b.bases[0].breached = true;
+        b.launchers.retain(|l| l[0] != 300.0);
         assert_eq!(bot.goal(&v), Goal::To([-1900.0, 0.0, 8.0]));
+    }
+
+    /// The launcher fetched is the one the walk to the breach stand bends
+    /// least for, not the nearest behind the bot.
+    #[test]
+    fn a_bas_attacker_fetches_the_launcher_on_its_way() {
+        let bot = Bot::new("allies", false, 1);
+        let mut v = bas_view();
+        v.origin = [-1200.0, 0.0, 64.0];
+        their_base(&mut v).stands = vec![[1400.0, 0.0, 0.0]];
+        let Some(UoView::Bas(b)) = v.uo.as_mut() else {
+            unreachable!()
+        };
+        b.launchers = vec![[-1600.0, 300.0, 8.0], [600.0, 500.0, 8.0]];
+        assert_eq!(bot.goal(&v), Goal::To([600.0, 500.0, 8.0]));
     }
 
     /// Each life lost sends the attacker at the next of the other side's

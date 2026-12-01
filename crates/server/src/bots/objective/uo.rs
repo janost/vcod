@@ -258,30 +258,36 @@ impl Bot {
                         ticks: BAS_PLANT_TICKS,
                     },
                     _ if t.breached => guard(t.at),
-                    // Standing: rockets breach it. Without one, the nearest
-                    // launcher lying about first.
+                    // Standing: rockets breach it from a stand.
                     _ if view.rocket.is_some() => ObjTarget::Breach {
                         base: t.at,
                         stand: self.breach_stand(&mine, t),
                         aim: t.shot,
                     },
-                    // Those in a standing base, ours or theirs, lie behind
-                    // its walls.
-                    _ => match b
-                        .launchers
-                        .iter()
-                        .filter(|l| {
-                            b.bases
-                                .iter()
-                                .all(|x| x.breached || dist_sq(**l, x.at) > BAS_BUNKER * BAS_BUNKER)
-                        })
-                        .filter(|l| !self.shunned.iter().any(|s| arrived(s.0, **l)))
-                        .min_by(|x, y| {
-                            dist_sq(view.origin, **x).total_cmp(&dist_sq(view.origin, **y))
-                        }) {
-                        Some(&l) => ObjTarget::Pickup { aim: l, from: l },
-                        None => guard(t.at),
-                    },
+                    // Without one, a launcher lying about first: the one
+                    // the walk to the stand bends least for, not the
+                    // nearest, often by the bot's own bases
+                    // (bot-objectives.md 10.21). Those in a standing base,
+                    // ours or theirs, lie behind its walls.
+                    _ => {
+                        let to = self.breach_stand(&mine, t).unwrap_or(t.at);
+                        let way =
+                            |l: [f32; 3]| dist_sq(view.origin, l).sqrt() + dist_sq(l, to).sqrt();
+                        match b
+                            .launchers
+                            .iter()
+                            .filter(|l| {
+                                b.bases.iter().all(|x| {
+                                    x.breached || dist_sq(**l, x.at) > BAS_BUNKER * BAS_BUNKER
+                                })
+                            })
+                            .filter(|l| !self.shunned.iter().any(|s| arrived(s.0, **l)))
+                            .min_by(|x, y| way(**x).total_cmp(&way(**y)))
+                        {
+                            Some(&l) => ObjTarget::Pickup { aim: l, from: l },
+                            None => guard(t.at),
+                        }
+                    }
                 })
             }
         }
