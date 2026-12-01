@@ -305,6 +305,14 @@ bas maps, `BOTS_SEED=` another seed. Each `#[ignore]` reason there quotes the te
 own dev-profile wall, run alone under `tmp/mg/heavy.sh` (2026-11-21): the
 `bas` rounds take 2 to 3 min each, the rest under 45 s.
 
+A bot test that asserts an outcome stands on no one seed's draw. Where a
+draw decides it, the test pins the draw (`a_bot_fires_rockets_at_an_enemy_tank`
+pins its rockets' spread) or passes on the first of a seed set that gets
+there (the UO `ctf` tests). The three mp_ship tests in `bots.rs` and the
+single-seed tests in `bot_objectives.rs` passed on each of seeds 1 to 16
+at both installs (2026-12-01); sweep a new single-seed test the same way
+before it lands.
+
 Measurements and by-hand tools, not gates. Each prints what it measured;
 its doc comment says what it reads and which env vars drive it.
 
