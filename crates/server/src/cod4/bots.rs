@@ -212,6 +212,10 @@ impl BotWorld for Cod4Server {
     /// at mp_bog's `sab` zone over its wall and round mp_bloc's `koth`
     /// radio stand outside its room (bot-objectives.md 12.19).
     const GIVES_UP_GOALS: bool = true;
+    /// 64: a plan goes round the runs of jump edges where `dom` and `koth`
+    /// bots stalled jumping from rest at the foot (bot-objectives.md 12.18,
+    /// 12.19; bot-navigation.md 3.13.30).
+    const JUMP_COST: f32 = 64.0;
     /// The bots' world is the clip map and the brush entities standing on
     /// the level's first frame (`Cod4Bots::nav_tick`).
     const STILL_WORLD: bool = true;
