@@ -340,8 +340,8 @@ Ranked by how much a player notices, worst first.
    public address holds at most `vc_maxClientsPerIP` slots (4). It does not send the
    master the status retail sends every 10 minutes. The client reads no
    CD key from the registry; set `VCOD_CDKEY` or enter it in the CD key
-   menu, which keeps it until vcod quits ([usage.md](../usage.md), "CD
-   keys").
+   menu, which saves it in vcod's config directory ([usage.md](../usage.md),
+   "CD keys").
 2. **Download names.** vcod-server refuses a `download` name with a `..`
    part and never reads from the filesystem root; retail serves both
    (cod2-protocol.md 17.5). A stock client never asks for either.

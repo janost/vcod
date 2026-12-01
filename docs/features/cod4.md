@@ -540,8 +540,8 @@ Ranked by how much a player notices. The research-side lists are
    does not play) does nothing; `voice.wav` and the record level meter work
    as 1.7's, the file in the base directory
    ([cod4-voice.md](../research/cod4-voice.md) 4.1). The
-   CD key menu keeps a verified key until vcod quits, where 1.7 writes
-   the registry.
+   CD key menu saves a verified key in vcod's config directory, where 1.7
+   writes the registry ([usage.md](../usage.md), "CD keys").
 6. **Server-side differences.** vcod-server never asks the authorize
    server, so it answers an off-LAN challenge at once where 1.7 waits on
    the authorize server (cod4-handshake.md 15); in its place one public
