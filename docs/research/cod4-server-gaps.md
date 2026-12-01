@@ -22,6 +22,10 @@ By how much a player notices.
 - `cod4_mounted_saw_ab`'s `GAPS`: the barrel's angles and the gunner's
   origin a few ulps off, and the watcher's spawn off a spectator view of
   94 (cod4-gsc.md 9.2.1).
+- A blast walks its victims in entity order where retail walks its area
+  list's world sector tree: the `damage` notifies and the callbacks come
+  in another order (cod4-collision.md 3.4.1.5). A script trace meets no
+  model-less script model's link box (cod4-combat.md 10.10.1).
 
 ## 2. Not gaps
 
@@ -209,7 +213,8 @@ and `bravo` (a spectator); the console commands went over rcon, then
   `solid` write a script model's contents; glass needs only
   `Bullet_FireExtended`'s contents bit (cod4-combat.md 13.1, 13.2). The
   stock destructible cars and barrels break under rounds and blasts
-  (13, `game::cod4::entity_damage`).
+  (13, `game::cod4::entity_damage`); a script's `radiusDamage` runs the
+  missiles' walk (10.10.1, `game::cod4::radius`).
 - Rounds and a missile's step meet grenades by their projectile model's
   collision, the shooter's own included, and a missile's knock damages an
   entity open to damage, so a C4 goes off under fire
