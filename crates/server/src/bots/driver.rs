@@ -263,7 +263,7 @@ pub(crate) struct Body {
 /// Where a bot's body has stood since it last moved more than
 /// [`REST_REACH`] off, and for how many ticks: stillness read off the
 /// origin, which a body pressed into a corner holds while its velocity
-/// swings (bot-navigation.md 3.13.24).
+/// swings (bot-navigation.md 3.13.25).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Rest {
     at: Vec3,
@@ -2809,7 +2809,7 @@ mod tests {
     /// A body rests once it has stood within `REST_REACH` of one spot for
     /// `REST_TICKS`, whatever its velocity: pressed into mp_cassino's
     /// corner by the roof dent it read 51 and 6 units/s by turns, and its
-    /// give way swapped each tick (bot-navigation.md 3.13.24). A walk
+    /// give way swapped each tick (bot-navigation.md 3.13.25). A walk
     /// starts the window over.
     #[test]
     fn a_body_rests_by_where_it_stands_over_the_window() {

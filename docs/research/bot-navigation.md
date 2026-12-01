@@ -4624,7 +4624,7 @@ VERIFIED (the print):
   from tick 503 to 547. The body did not move, but its velocity read
   about 51 units/s on the ticks it pressed toward the tank and 6 on the
   others, so it read still (`MATE_STILL`, 10) one tick in two. Not
-  fixed here; 3.13.24 reads the give way's stillness off the origin.
+  fixed here; 3.13.25 reads the give way's stillness off the origin.
 
 The fix (`Follower::start_z`): a plan whose first node only a jump
 reaches plans again once the body is on the ground more than a step over
@@ -4950,7 +4950,7 @@ runs):
 Left open: a hull wedged front and back (seed 103) neither backs out nor
 turns, and its riders sit to the 5 s of contact that gets them out.
 
-### 3.13.24 The give way's stillness read off the origin, 2026-11-30
+### 3.13.25 The give way's stillness read off the origin, 2026-11-30
 
 3.13.22 left the give way read off a pinned body's velocity: `give_way`
 took a bot as still under `MATE_STILL` (10 units/s) of `ps.velocity`,
