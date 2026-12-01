@@ -74,10 +74,17 @@ fn twin(lines: &[Line]) -> Twin {
     let mut s = Session::new();
     let (mut newest, mut first) = (0, None);
     let mut commands: BTreeMap<i32, (i32, &'static str)> = BTreeMap::new();
+    // Each move's last cmd yaw, by the newest snapshot read when it went.
+    let mut yaws: Vec<(i32, u16)> = Vec::new();
     for l in lines.iter().filter(|l| l.dir != "auth") {
         match s.feed(l) {
             Ok(Some(Item::Client { msg, .. })) => {
                 for op in &msg.ops {
+                    if let ClOp::Move { cmds, .. } = op
+                        && let Some((c, _)) = cmds.last()
+                    {
+                        yaws.push((newest, c.angles[1]));
+                    }
                     if let ClOp::Command { sequence, text } = op
                         && !text.starts_with(b"cp ")
                     {
@@ -121,8 +128,24 @@ fn twin(lines: &[Line]) -> Twin {
     let v = |n: &str| [0, 1, 2].map(|k| spawn.ps.get_f32(&format!("{n}[{k}]")).unwrap_or(0.0));
     // The spot's yaw is a whole degree; the wire's half-short rounding
     // (`angle16_sent`) reads the rocket run's -90 as -89.99451, and
-    // `delta_angles` off that goes out a short off retail's.
-    let yaw = v("viewangles")[1].round();
+    // `delta_angles` off that goes out a short off retail's. It is the
+    // spawn's `delta_angles` plus the yaw of the cmd the server held then
+    // (`SetClientViewAngle`, cod4-gsc.md 9.2.1): the snapshot's view is
+    // that of a cmd the client sent after it, and a spectator's off 0
+    // reads another (the SAW run's watcher: view 94, spot 0).
+    let spot_yaw = |f: &Snapshot| {
+        let held = yaws
+            .iter()
+            .rev()
+            .find(|&&(seen, _)| seen < f.server_time.raw())
+            .map_or(0, |&(_, y)| y);
+        let view = f.ps.get_f32("viewangles[1]").unwrap_or(0.0);
+        let delta = f.ps.get_f32("delta_angles[1]").unwrap_or(0.0);
+        let spot = f64::from(delta) + f64::from(held) * (360.0 / 65536.0);
+        let off = (spot - f64::from(view) + 180.0).rem_euclid(360.0) - 180.0;
+        (f64::from(view) + off).round() as f32
+    };
+    let yaw = spot_yaw(spawn);
     // Each later spawn: an own snapshot back at `pm_type` 0 from a dead one
     // (a killcam's frames carry the followed client's number).
     let mut pins = vec![(pm_type == 0).then(|| (v("origin"), [0.0, yaw, 0.0]))];
@@ -134,8 +157,7 @@ fn twin(lines: &[Line]) -> Twin {
         let t = f.ps.get("pm_type").unwrap_or(0);
         if t == 0 && last != 0 {
             let at = [0, 1, 2].map(|k| f.ps.get_f32(&format!("origin[{k}]")).unwrap_or(0.0));
-            let yaw = f.ps.get_f32("viewangles[1]").unwrap_or(0.0).round();
-            pins.push(Some((at, [0.0, yaw, 0.0])));
+            pins.push(Some((at, [0.0, spot_yaw(f), 0.0])));
         }
         last = t;
     }
@@ -875,22 +897,12 @@ const SAW: Pair = Pair {
     cvars: &[("sv_clientSideBullets", "0")],
 };
 
-/// The barrel's angles a few float ulps off retail's where the view is
-/// still or walking home (`turret_clientaim`'s x87 `AngleDelta` and the
-/// unmanned gun's walk, not matched to the ulp; cod4-gsc.md 9.2.1).
-const BARREL_ULPS: &str = "the barrel's angles a few ulps off";
-/// The watcher's spawn off a spectator view of 94: retail's spawn frame
-/// keeps the view and turns `delta_angles` by the spot's yaw alone, ours
-/// takes the spawn snapshot's view for the spot's yaw (cod4-gsc.md 9.2.1).
-const SPAWN_VIEW: &str = "the spawn off a spectator view not 0";
+/// The gunner's placement off the barrel an ulp off retail's in y
+/// (`G_PlayerTurretPositionAndBlend`'s arithmetic, not read to the ulp;
+/// cod4-gsc.md 9.2.1). The barrel itself matches.
+const PLACED_ULPS: &str = "the gunner's placed y an ulp off";
 
-const SAW_GAPS: &[(&str, &str)] = &[
-    ("* entity 393:11 lerp.u.anonymous.data[", BARREL_ULPS),
-    // The body hangs off the barrel's last frame.
-    ("gunner ps origin[1]", BARREL_ULPS),
-    ("watcher ps delta_angles[1]", SPAWN_VIEW),
-    ("gunner entity 1:1 lerp.apos.trBase[1]", SPAWN_VIEW),
-];
+const SAW_GAPS: &[(&str, &str)] = &[("gunner ps origin[1]", PLACED_ULPS)];
 
 /// A mounted SAW: the hint, the mount's view clamp and crouch, the barrel
 /// clamped to the arcs, the gunner placed off the legs' `turretanim`, the
@@ -952,16 +964,33 @@ const SPRINT: Pair = Pair {
     cvars: &[("fs_game", "mods/vcodsprint")],
 };
 
-const SPRINT_GAPS: &[(&str, &str)] = &[(
-    "sprinter ps origin[0]",
-    "an ulp off twice in the first sprint, each held a while (cod4-pmove.md 13.2)",
-)];
-
 /// `PM_UpdateSprint` through the server's think, and
 /// `G_ClientDoPerFrameNotifies`' `sprint_begin` and `sprint_end` on each
 /// edge, printed by the gsc at retail's times (cod4-pmove.md 11.1,
 /// cod4-combat.md 10.2.3).
 #[test]
 fn cod4_sprint_ab() {
-    pair_ab("cod4_sprint_ab", &SPRINT, SPRINT_GAPS);
+    pair_ab("cod4_sprint_ab", &SPRINT, &[]);
+}
+
+const SPRINT_END: Pair = Pair {
+    // `sprint`'s run, its gsc and probe line but `--script sprintend --secs
+    // 19`: the sight key in a sprint, the melee and the frag keys in the
+    // air and on the ground with the sprint key let go and pressed again
+    // in their weapon states (cod4-pmove.md 11.2). Seed off the challenge
+    // at draw 17 (`svs.time` 40200), 3 ms before games_mp.log.
+    name: "sprintend",
+    seed: 841_990_415,
+    gsc: Some("sprint_notify"),
+    until: None,
+    probes: &["sprinter"],
+    ties: &[],
+    cvars: &[("fs_game", "mods/vcodsprint")],
+};
+
+/// The sprint's other ends through the server: every print at retail's
+/// time (cod4-pmove.md 11.2).
+#[test]
+fn cod4_sprint_end_ab() {
+    pair_ab("cod4_sprint_end_ab", &SPRINT_END, &[]);
 }
