@@ -690,6 +690,24 @@ impl Follower {
             self.pull_base = None;
             self.fell = true;
         }
+        // A plan begun off the rungs, the body since caught on a ladder short
+        // of the plan's first node, plans again from the rungs to the same
+        // destination, unless that node is an end of a climb there. Begun in
+        // the air beside mp_ship's ladder at x 3354, a plan started at the
+        // crate at (3425, -448, 134), 60 off the rungs, and the bot climbed
+        // and let go of them for it for 90 ticks (bot-navigation.md 3.13.30).
+        if body.on_ladder
+            && !body.on_ground
+            && !self.on_rungs
+            && self.next == 0
+            && self
+                .path
+                .first()
+                .is_some_and(|n| !g.ladder_ends(here).contains(n))
+        {
+            self.search = None;
+            self.drop_path();
+        }
         if self.path.is_empty() {
             if self.climbing {
                 return None;
@@ -4580,6 +4598,38 @@ mod tests {
         }
     }
 
+    /// mp_ship's ladder at x 3354, seed 46: a plan begun in the air beside
+    /// the rungs started at the crate at (3425, -448, 134), 60 off them;
+    /// caught on the rungs, the bot climbed and let go of them for it for
+    /// 90 ticks. Caught on the rungs short of such a first node, it plans
+    /// again from the rungs, to the same destination, in the same tick.
+    #[test]
+    fn a_plan_begun_off_the_rungs_plans_again_once_on_them() {
+        let (foot, head, crate_top) = (
+            Vec3::new(3370.0, -380.0, 56.125),
+            Vec3::new(3359.0, -384.0, 352.125),
+            Vec3::new(3425.0, -448.0, 134.125),
+        );
+        let g = NavGraph::from_parts(vec![foot, head, crate_top], vec![vec![1], vec![0], vec![0]]);
+        let mut f = Follower {
+            path: vec![2, 0, 1],
+            dest: Some(1),
+            ..Follower::default()
+        };
+        let body = Footing {
+            still: false,
+            on_ground: false,
+            on_ladder: true,
+            velocity: Vec3::ZERO,
+        };
+        let at = [3369.1, -385.7, 160.1];
+        let goal = crate::bots::Goal::To(head.into());
+        let mut budget = 100;
+        let wp = f.waypoint(&g, None, goal, at, body, &mut budget, &mut || 0);
+        assert_eq!(wp, Some(head.into()), "up the rungs it is on");
+        assert_eq!(f.dest, Some(1));
+    }
+
     /// The fall a body lives through shrinks with its health: whole, only
     /// past `bg_fallDamageMaxHeight` (the 110 percent); at 20 of 100, past
     /// 21 percent of the way (20 percent's share truncates to 19).
@@ -4608,6 +4658,7 @@ mod tests {
         let g = NavGraph::from_parts(vec![head, exit], vec![vec![1], vec![0]]);
         let mut f = Follower {
             path: vec![0, 1],
+            on_rungs: true,
             ..Follower::default()
         };
         let rungs = Footing {
