@@ -5034,6 +5034,115 @@ Left open: the quick flips the teammate's side makes (`HELD_UP_SPEED`
 read off his velocity, the shun and the nearest node), and `mates_in_way`'s
 still teammates, read off `MATE_STILL` of their velocity too.
 
+### 3.13.27 The give way's teammate side read off the origin, 2026-12-01
+
+3.13.25 left the quick give-way flips the teammate's side of
+`give_way_among` makes. Traced on master eb1cdd0ec, release, with a
+temporary print of the give way's inputs on every tick it was set or had
+been the tick before (the bot's origin, speed, rest window and nearest
+node; per teammate within 160 his origin, distance, speed, `mate_block`,
+shun and ladder), on 3.13.20's mp_cassino seeds 39, 36 and 9 and 1.1
+mp_rocket `re` seeds 1 to 3 (`BOTS=10 TICKS=6000`). Times are the
+server's. VERIFIED (the print):
+
+- The teammate's held up, read off `HELD_UP_SPEED` (60) of his
+  `velocity`: on mp_cassino seed 39 bot 2 presses into bot 0 at (2447,
+  -2479, 17) from 30 to 39 units off, shunning its node, and from 71.0
+  to 72.25 s reads 52, 69, 12, 45, 63, 44, 90 and 25 by turns; bot 0's
+  give way is set and dropped with each. Seeds 36 and 9 do the same, and
+  mp_rocket seed 3's bot 7 behind bot 1 (15, 82, 5 and 60, 235.45 to
+  235.6 s).
+- The give way undoing itself: mp_rocket seed 2's bot 1 at (9900, 5860,
+  160) gives way the tick its rest fills, its first step takes it past
+  `REST_REACH`, the give way drops, it walks back to its post and rests
+  again: 11 times from 202.9 to 208.1 s, 7 units in all, bot 7 behind it
+  shunning its node throughout. Each is a quick flip of one tick; most
+  of the print's 1.1 `re` flips are these.
+- No flip followed the nearest node or `mate_block`: the bot's node moved
+  only after its rest was lost.
+
+The fix (`driver::Rest::held`): `Rest` keeps a second window, the spot
+the origin has stayed within `HELD_REACH` (30, `HELD_UP_SPEED` over
+`REST_TICKS`) of, and a teammate shunning the bot's node holds it up once
+that window reaches `REST_TICKS`, whatever his velocity reads
+(`bots::driver::tests::a_still_bot_gives_way_to_a_teammate_shunning_its_node`,
+`a_body_rests_by_where_it_stands_over_the_window`). His shun comes after
+`BODY_TICKS` (4) under `BODY_HELD_SPEED` (60), so a give way may start up
+to 6 ticks later than before. INFERRED (the code).
+
+"Latch", a temporary build on top of it: a bot that gave way last tick
+stays at rest for the give way, so its first step no longer ends it.
+
+Measured on master eb1cdd0ec, the fix ("held") and the latch, release,
+with 3.13.25's count. The sets are 3.13.25's. Master's 1.1 rows and its
+`re` rows read 3.13.25's "rest" rows to the count; its UO rows moved with
+the merges since. One standard error of kills 45 to 46 at UO, 135 to 153
+at 1.1; of `blocked` 410 to 532 and 2660 to 3143. VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold | quick | gives |
+|---|---|---|---|---|---|---|---|---|---|---|
+| UO master | 5 | 1 | 0 | 3113 | 14285 | 5469 | 842 | 94544 | 85 | 954 |
+| UO master, redrawn | 50 | 5 | 36 | 3106 | 13870 | 4692 | 677 | 88575 | 102 | 1006 |
+| UO held | 5 | 1 | 0 | 3111 | 14206 | 5568 | 797 | 94951 | 51 | 816 |
+| UO held, redrawn | 35 | 2 | 29 | 3132 | 14005 | 4802 | 656 | 89344 | 60 | 921 |
+| UO latch | 5 | 1 | 0 | 3112 | 14152 | 5342 | 794 | 94076 | 24 | 1125 |
+| UO latch, redrawn | 35 | 2 | 29 | 3123 | 13781 | 4786 | 592 | 89318 | 36 | 973 |
+| 1.1 master | 0 | 0 | 0 | 8221 | 59223 | 67190 | 0 | 451172 | 483 | 8019 |
+| 1.1 master, redrawn | 3 | 1 | 3 | 8414 | 61887 | 64638 | 0 | 457525 | 485 | 8484 |
+| 1.1 held | 0 | 0 | 0 | 8264 | 59219 | 65620 | 0 | 423526 | 168 | 7652 |
+| 1.1 held, redrawn | 0 | 0 | 0 | 8468 | 61729 | 66167 | 0 | 453544 | 183 | 8888 |
+| 1.1 latch | 0 | 0 | 0 | 8352 | 59717 | 67338 | 0 | 422101 | 102 | 8914 |
+| 1.1 latch, redrawn | 0 | 0 | 0 | 8400 | 60608 | 63358 | 0 | 438168 | 84 | 8540 |
+
+`re` as 3.13.25. One standard error of kills 43 to 138, of `stalled` 0
+to 122. VERIFIED (the runs):
+
+| Build | stalled | captures | pickups | att W | def W | kills | quick | gives |
+|---|---|---|---|---|---|---|---|---|
+| 1.1 master | 64 | 648 | 2174 | 781 | 569 | 10443 | 1467 | 6143 |
+| 1.1 held | 73 | 670 | 2167 | 781 | 584 | 10467 | 734 | 5652 |
+| 1.1 latch | 82 | 669 | 2174 | 793 | 567 | 10443 | 345 | 7850 |
+| UO master | 284 | 548 | 1380 | 583 | 266 | 6543 | 925 | 4003 |
+| UO held | 270 | 544 | 1337 | 571 | 276 | 6521 | 623 | 4330 |
+| UO latch | 323 | 575 | 1366 | 578 | 269 | 6540 | 249 | 6224 |
+| 1.1 mp_dawnville master | 0 | 296 | 1213 | 220 | 490 | 5513 | 919 | 3773 |
+| 1.1 mp_dawnville held | 20 | 305 | 1208 | 213 | 497 | 5548 | 612 | 3290 |
+| 1.1 mp_dawnville latch | 95 | 307 | 1199 | 225 | 490 | 5543 | 306 | 4365 |
+
+- VERIFIED (the runs): "held" cuts the quick flips by 33 to 65% on every
+  row, the latch by 65 to 83%. Kills move -22 to +54 on "held", each
+  under one standard error.
+- VERIFIED (the runs, `STALLS=1`): "held"'s stalls are each under one
+  12 s window and none in 4.2.6's nook: 1.1 `re`'s 73 are mp_rocket's pit
+  of 3.16 (seeds 5, 34 and 41: 18, 10, 23) and mp_pavlov seed 16 (22) at
+  (-9542, 10231, 145), where master's 15 on mp_dawnville seed 4 are gone;
+  UO `re`'s are mp_pavlov (241, against master's 284), mp_dawnville seed
+  25 (26) at (92, -15873, 19) and mp_chateau seed 28 (3) on 3.13.15's
+  stair; mp_dawnville's 20 are seed 130 at (-2465, -19080, 0).
+- VERIFIED (the runs, a print of the latch's build on seeds 102 and 32):
+  the latch stalls in 4.2.6's nook, 1.1 mp_dawnville seed 102 (95, bot 0
+  at (335, -16068, 19)) and `re` seed 32 (27, bot 0 at (343, -16088,
+  5)). On seed 32 the guard, bot 8, gives way to bot 0 pinned in the nook
+  and the latched walk takes it up the stair to 85 to 95 units off him,
+  away from bot 0 but along bot 0's way out. Bot 0 stands where it is (its rest
+  window runs on to 95 ticks), and bot 8 is back at the stair's foot
+  1.15 to 3.25 s later (14.05 to 15.2 s, 15.6 to 18.85 s, 19.2 to 20.4 s)
+  and gives way again. INFERRED: bot 0's shun of bot 8's node outlasts
+  his walk. UO `re`'s other new stall, mp_dawnville seed 14 (50) at (209,
+  -16971, 40), is not the nook; not traced.
+- CoD2 (`GAME=cod2 GAMETYPE=tdm`, mp_toujane, seeds 1 to 16) and CoD4
+  (`GAME=cod4`, mp_crash `war`, seeds 1 to 8) read the same on master
+  and "held" to the count, `stalled` 0, kills 1493 and 573: neither game
+  shuns bodies (`SHUNS_BODIES`), and the window touches only the shun's
+  give way. INFERRED (the code) for why.
+- Kept: "held". The latch is not: it puts stalls back into the nook the
+  give way was made for.
+
+Left open: the give way's way, straight away from the teammate, can run
+along his own way out (the latch's nook); `mates_in_way`'s still
+teammates, still read off `MATE_STILL` of their velocity; and the 1.1
+`re` flips of the give way undoing itself, which the latch alone cut.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
