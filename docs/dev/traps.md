@@ -223,6 +223,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   test, the ramp wait) stays out of the flood's walks: in them it reshapes
   the graph. A jump edge is run forward whatever its drop: only the forward
   walk jumps, so every jump edge was proved that way.
+- A jump edge whose bot's jump falls from 2 units either side of its foot
+  or 4 short of it is dropped where walked edges reach its top in three
+  (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
+  jumps up mp_pavlov's slope at UO landed only from their node, and bots
+  slid back down the face from theirs, one jump edge after another
+  (bot-navigation.md 3.13.26).
 - A jump edge whose walk on from where the body passed its first node
   arrives without the jump cues none (`walked_jump`) only while the body
   closes on the top. Held off for good, a bot on mp_chateau's stair at UO
