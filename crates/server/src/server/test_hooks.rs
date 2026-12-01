@@ -307,8 +307,9 @@ impl Server {
     /// Test-facing: `srand(seed)` on the process's `rand()`, the stream the
     /// spread, the melee rolls and the level's draws take, so a gate that
     /// needs a shot to land where it did once can have it again; each later
-    /// level's `srand` takes the seed in too. The bots added after it draw
-    /// their own streams off `seed` too.
+    /// level's `srand` and script seed (`holdrand`, its spawn picks) take the
+    /// seed in too. The bots added after it draw their own streams off
+    /// `seed` too.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_seed_rng(&mut self, seed: u64) {
         self.core.rng.srand(seed);
