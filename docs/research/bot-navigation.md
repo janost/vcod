@@ -5769,6 +5769,53 @@ from the east at a run passes and runs off (seed 46) or paces (seed 5);
 the corner at the x 3354 ladder's foot (seed 46); the stairwell's jump
 edge (seed 1409, above).
 
+### 3.13.33 3.13.29's mp_foy and mp_cassino rows again, 2026-12-01
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.29's set (release, UO, `ctf`, 10 bots, 3600 ticks, seeds 0 to 39,
+`STALLS=1`) on mp_foy and mp_cassino, by master merge. VERIFIED (the
+runs):
+
+| Build | mp_foy stalled | mp_cassino stalled |
+|---|---|---|
+| 8e190af1e | 826 (seeds 5, 27, 32, 36: 49, 417, 11, 349) | 390 (seeds 18, 20, 26, 27, 32: 68, 47, 19, 250, 6) |
+| 6eaa2800b | 427 (4, 36, 37: 60, 349, 18) | 343 (18, 26, 27, 32: 68, 19, 250, 6) |
+| daeffff73 | | 1432 (18, 22, 27, 30: 68, 47, 4, 1313) |
+| 81fdb693b | 276 (4, 21, 36: 60, 23, 193) | 214 (0, 7, 18, 22, 27: 63, 32, 68, 47, 4) |
+
+- mp_foy's slope by the spawn at (3270, -4140). On 8e190af1e seeds 5,
+  27 and 32 stall there: seed 27's bot 2 at (3328, -4148, -30), its
+  waypoint (3311, -4128, -18). From 6eaa2800b, the merge that drops jump
+  edges landing only from their foot node (3.13.26), no seed stalls in
+  (3217..3373, -4196..-4128). VERIFIED (the runs). INFERRED (3.13.26's
+  rule): the walks that climbed to within 10 of the nodes and slid back
+  were those jump edges' bots.
+- mp_foy seed 36's `Far` guard post was a health item on a ledge the
+  graph does not reach: bot-objectives.md 14.16.
+- mp_cassino's ledge round (5776..5815, -1959..-1903, 82). Seed 27 leaves
+  it at daeffff73 (250 to 4) and seed 30 takes it (1313), and from
+  81fdb693b no seed stands there: the spot is not gone, the draws moved
+  off it. VERIFIED (the runs). Traced on daeffff73 seed 30, bot 1 (a
+  temporary per-tick print of the body's state, its cmd and box traces at
+  the origin). VERIFIED (the trace):
+  - Standing, under a move, the body goes from (5791.86, -1937.66,
+    82.02) to (5790.69, -1936.86, 82.02) in one tick, and there the
+    body's box 70, 50 or 30 tall (`MASK_PLAYERSOLID`, 1 over the feet)
+    starts solid in patch 371. The same box 1 unit along +x, or 28 wide
+    instead of 30, does not.
+  - The bot holds the sight button for a fight with its UO LMG
+    (`Bot::bipod`), and the deploy puts the body prone (`pmove::uo`). The
+    button let go, `PM_CheckDuck`'s rise wants a standing or crouched box
+    that fits (`pmove::stance`), so the body stays prone and crawls a few
+    units a second where it moves at all. The follower gives up each edge
+    it creeps along (`avoid`), and the body stays round (5776..5791,
+    -1959..-1922, 82): 1313 stalled bot-ticks.
+  - INFERRED (the trace): the sweep that took the standing box there and
+    the stationary test the rise runs disagree on patch 371 by under a
+    unit. Retail's verdict on that spot is not measured, so neither the
+    collision nor the bot is changed here. Left open.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

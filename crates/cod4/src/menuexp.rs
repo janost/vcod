@@ -7,7 +7,7 @@
 //! comes from an [`Env`].
 
 use crate::assets::ui::ExpEntry;
-pub use vcod_common::text::atof;
+pub use vcod_common::text::{atof, atoi};
 
 /// An operand: `expDataType` 0 int, 1 float, 2 string.
 #[derive(Clone, Debug, PartialEq)]
@@ -852,21 +852,6 @@ fn float_binary(op: i32, lhs: &Value, rhs: &Value) -> Value {
     }
 }
 
-/// C's `atoi`: leading space, a sign, digits; 0 for none.
-pub fn atoi(s: &str) -> i32 {
-    let t = s.trim_start();
-    let (neg, digits) = match t.as_bytes().first() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
-        _ => (false, t),
-    };
-    let mut v: i64 = 0;
-    for c in digits.bytes().take_while(u8::is_ascii_digit) {
-        v = (v * 10 + i64::from(c - b'0')).min(i64::from(u32::MAX));
-    }
-    (if neg { -v } else { v }) as i32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1282,6 +1267,8 @@ mod tests {
     fn c_number_parsing() {
         assert_eq!(atoi("  -12ab"), -12);
         assert_eq!(atoi("x"), 0);
+        // retail reads strtol, which saturates
+        assert_eq!(atoi("99999999999"), i32::MAX);
         assert_eq!(atof("1.5e2x"), 150.0);
         assert_eq!(atof(".5"), 0.5);
         assert_eq!(number_of("2"), Value::Int(2));
