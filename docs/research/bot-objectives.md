@@ -6497,3 +6497,17 @@ VERIFIED (measured, the test profile, a scratch test running that set):
   the wait, the near return and the hunters are as before. VERIFIED
   (the code). `bot_match`'s `ctf` sets (14.11 to 14.13) run 10 bots and
   never meet the rule.
+- The test seed reaches `holdrand` since 2026-12-01: `Server::test_seed_rng`
+  xors it into each later load's script seed as into its `srand`
+  (`Cod1Module::test_rand_seed`, `Server::load_scripts_with`), and a server
+  not under test keeps 0 there. VERIFIED (the code;
+  `a_test_seed_reaches_the_scripts_draws`: seeds 1 and 2 draw the script's
+  first `randomInt`s apart). Every seeded bot gate passed the reshuffle at
+  both installs with no seed re-picked. VERIFIED (measured: `--ignored
+  bots:: bot_vehicles::` and the non-ignored seeded tests, 1.1 and UO).
+  Run one seed at a time, seeds 1 to 16 of
+  `uo_bots_take_and_capture_a_flag_on_cassino` captured on 10 (not on 6,
+  8, 9, 11, 14 or 15). VERIFIED (measured, a scratch override of the
+  test's seeds). `bot_match`, `ship_stalls`, `obj_watch` and the
+  `bot_vehicles` example seed through it too, so a seed table measured on
+  an earlier build does not replay on a later one.

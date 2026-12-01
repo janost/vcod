@@ -352,7 +352,7 @@ impl Server {
             scripts: carry.scripts.filter(|_| restart),
             models: carry.models.filter(|_| restart),
             gametype: carry.gametype,
-            seed: Some(self.game.module.level_seed),
+            seed: Some(self.game.module.level_seed ^ self.game.module.test_rand_seed),
             rand: Some((
                 self.core.rng.share(),
                 self.game.module.level_seed ^ self.game.module.test_rand_seed,
@@ -883,6 +883,41 @@ mod tests {
         assert_eq!(sv.script_cvar("vc_trail").as_deref(), Some("b"));
         sv.spawn_server("mp_carentan").expect("the map load failed");
         assert_eq!(sv.script_cvar("vc_trail").as_deref(), Some("bx"));
+    }
+
+    /// `Server::test_seed_rng` reaches the script's `holdrand`, so each seed
+    /// of a test draws its own spawns; seeded with `glibc rand()` alone,
+    /// every seed drew alike (bot-objectives.md 14.15).
+    #[test]
+    fn a_test_seed_reaches_the_scripts_draws() {
+        let Some(fs) = vcod_common::testing::game_fs_11() else {
+            eprintln!("COD_DIR unset or has no main/: skipping");
+            return;
+        };
+        let fs = Rc::new(fs);
+        let draws = |seed: u64| {
+            let mut sv = Server::new(
+                ServerConfig {
+                    gametype: "draws".into(),
+                    ..cfg()
+                },
+                Instant::now(),
+            );
+            sv.overlay_script(
+                "maps/mp/gametypes/draws",
+                "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
+                 logPrint(\"DRAWS \" + randomInt(30000) + \" \" + randomInt(30000) + \"\\n\"); }",
+            );
+            sv.test_seed_rng(seed);
+            sv.load_scripts(fs.clone()).expect("load the scripts");
+            sv.script_log()
+                .iter()
+                .find(|l| l.contains("DRAWS "))
+                .cloned()
+                .expect("the draws line")
+        };
+        assert_eq!(draws(1), draws(1));
+        assert_ne!(draws(1), draws(2));
     }
 
     /// `sv_hostname` is a cvar like any other: the config's goes in at the

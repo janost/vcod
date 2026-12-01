@@ -120,6 +120,8 @@ each: `part_edges`' cylinder drop, `mapworld_census`, `map_census`,
 through `Server::with_seed`. Tests that depend on spawn picks rely on that.
 Each load still steps a fresh script seed, as retail's `G_InitGame` does
 (`cod11-map-cycle.md` 4.8), so a later level never repeats the first's draws.
+`Server::test_seed_rng` before the load xors its seed into that script seed
+and the level's `srand`, so each seed of a test draws its own spawns.
 A gate that compares a later level's spawn with retail's replays retail's
 picks through `Server::pin_spawns`, as `gametypes_ab` does.
 

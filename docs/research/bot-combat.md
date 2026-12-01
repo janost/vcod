@@ -24,7 +24,10 @@ once; the nav graph is built once and shared. It is the one bot measuring
 tool (`team_tally`, `cover_ab` and `bot_fights` are folded in); a new
 measure goes in it. A match is deterministic in its seed. The example
 passes `2 * seed + 1` to `Server::test_seed_rng`, which sets the low bit
-itself, so neighbouring seeds don't replay one match.
+itself, so neighbouring seeds don't replay one match. From 2026-11-13 to
+2026-12-01 the seed missed the script's `holdrand`, so tables measured
+then drew each map's first spawns alike under every seed
+(bot-objectives.md 14.15).
 
 Knobs:
 
