@@ -4950,6 +4950,122 @@ runs):
 Left open: a hull wedged front and back (seed 103) neither backs out nor
 turns, and its riders sit to the 5 s of contact that gets them out.
 
+### 3.13.26 mp_pavlov's slope: jump edges that land only from their node, 2026-12-01
+
+3.13.22's slope, on master 28ffb43ef, release, 3.13.15's set
+(`bot_match GAMETYPE=re BOTS=10 TICKS=6000`, UO seeds 0 to 95, each with
+its `REDRAW=1` control). Master's mp_pavlov rows read 3.13.22's "once"
+rows to the count: 709 and 525 stalled bot-ticks, 44 and 32 of master's
+57 and 42 windows starting on the slope (x -8850 to -8690, y 10080 to
+10210, under 0). Node numbers below are the server's graph. VERIFIED (the
+runs).
+
+The graph round the slope, dumped from the server's own (a temporary
+hook in `bot_match` printing every edge in the box). VERIFIED (the dump):
+
+- The slope climbs north from its foot at about -120 to a row at y 10080
+  to 10116, z -16 to -22. Bots take it by the jump edges 6477 and 5836
+  to 7119 (-8806.5, 10143.9, -82.1), then plain 7119 to 7761 (-8773.2,
+  10144.0, -62.4) to 8395 (-8740.0, 10144.0, -42.7), climbing east.
+- From 8395 four jump edges go up the face under the row: 8395 to 10284
+  (-8771.7, 10116.2, -16.2) and to 10847 (-8743.7, 10111.8, -20.3), and
+  9010 (-8706.8, 10144.0, -23.0) and 9610 (-8704.9, 10115.6, -21.8) to
+  10847 across a gully at x -8735.
+- Walked edges reach the row too: 8395 to 9010 and to 9610, then 9610 to
+  10744 (-8732.2, 10080.9, -17.8) and 10182, and 10744 to 10847 and to
+  10284. Three edges from 8395 to either top.
+
+Each of the four jump edges, walked again as `reprove_jumps` walks it
+(`as_a_bot`, aimed where a bot steers) from its node with the graph's
+running start, arrives. From 2 units either side of the node or 4 short
+of it, back from the top, each falls at least once: 8395 to 10284 from
+one side and from back, 8395 to 10847 from back, 9010 to 10847 from one
+side, 9610 to 10847 from back. The four jump edges up from the slope's
+foot (6477 and 5836 to 6478 and to 7119) arrive from all three spots and
+from rest. VERIFIED (a temporary walk over the server's graph).
+
+Seed 15's bot 6, traced with a temporary per-tick print of origin,
+velocity, waypoint, jump cue and follower (the edge under way, the nodes
+ahead, `idle`, the avoided edges). Ticks are the match's. VERIFIED (the
+print):
+
+- From the foot's east end it plans west along the foot, up by 6477 to
+  7119, back east by 7761 and 8395, then 8395 to 10284 (ticks 279 to
+  319). It turns onto the jump edge at (-8756.9, 10139.8, -52.7) climbing
+  at (169, -33, 98), runs up the face off the ground to (-8749.6,
+  10120.1, -30.3) on tick 322, slides back to -55, jumps on the bob's cue
+  still moving away from the top at (-107, 63), and falls to the slope at
+  -95 (tick 346). The edge is avoided.
+- The next plan takes 8395 to 10847: on tick 364 the body is off the
+  ground at (-8736.9, 10110.6, -22.7), 7 units flat and 2.4 under the top,
+  slides back down the face to -43, jumps away from the top at (-59, 57)
+  and falls back; the stall count gives the edge up on tick 405. The next
+  plan walks 8395 to 9010 and takes 9010 to 10847: it strikes the gully's
+  face at (-8731.5, 10114.5, -32.1) on tick 432, slides to -58 and jumps
+  away from the top again (tick 440). The window opened at the foot
+  (tick 523) reads 12 s within 150 units of it.
+
+`edge_holds` walks each of these on from the body when it passes the
+foot, and every walk arrived. Run from the bot's own state on ticks 319,
+360 and 427 the walk turns faster than the bot and stops under the face
+before it jumps; with the body's vertical velocity kept in place of
+`walk_sliding`'s `pace.truncate().extend(0.0)`, the walk runs the bot's
+next ticks to a tenth of a unit, and from tick 360 it falls as the bot
+did. VERIFIED (a temporary call of the walk in the bot's pass). On the
+slope the edge's walk from the node, the bot's state and the walk on
+from that state part within a tick or two; the face decides on the last
+units. The paced walks' vertical velocity is not changed here.
+
+The fix (`NavGraph::drop_shaky_jumps`, a build pass after
+`reprove_jumps`): every jump edge but a leap or a crouched jump is walked
+again as a bot's jump from `ASIDE_DROP` (2) either side of its foot and
+from 4 units short of it (`SHAKY_BACK`); one that falls from any of the
+three is dropped where walked edges (no jump, leap, crouched jump or
+mantle) reach its top from its foot in three or fewer (`ROUND_HOPS`). An
+edge with no way round is kept, so no node is cut off. On mp_pavlov at UO
+it drops 98 of the 1503 jump edges neither leaps nor crouched, the
+slope's four among them, and keeps 126
+that fall from aside or back with no way round
+(`nav::build::tests::the_shaky_jumps_up_pavlovs_slope_are_dropped`, which
+fails without the pass). VERIFIED (the dump, the test).
+
+Measured over 3.13.15's six maps, each build with its `REDRAW=1`
+control. "Master" is 28ffb43ef: its UO row re-run reads 3.13.22's "once"
+row to the count, its redrawn UO row is 3.13.22's with mp_pavlov re-run
+(525, to the count), and its 1.1 rows are 3.13.22's, not re-run. One
+standard error as 3.13.22. VERIFIED (the runs):
+
+| Build | stalled | mp_chateau | mp_pavlov | captures | pickups | att W | def W | kills |
+|---|---|---|---|---|---|---|---|---|
+| UO master | 944 | 104 | 709 | 1624 | 4064 | 1718 | 824 | 19442 |
+| UO master, redrawn | 729 | 180 | 525 | 1655 | 4076 | 1695 | 846 | 19340 |
+| UO fix | 336 | 110 | 181 | 1756 | 4095 | 1764 | 790 | 19429 |
+| UO fix, redrawn | 363 | 266 | 11 | 1731 | 4173 | 1726 | 848 | 19500 |
+| 1.1 master | 64 | 0 | 0 | 455 | 1437 | 536 | 374 | 6932 |
+| 1.1 master, redrawn | 32 | 0 | 0 | 456 | 1453 | 524 | 371 | 6904 |
+| 1.1 fix | 21 | 0 | 0 | 462 | 1459 | 530 | 378 | 6904 |
+| 1.1 fix, redrawn | 5 | 0 | 0 | 425 | 1465 | 503 | 405 | 7022 |
+
+- VERIFIED (the runs): at UO mp_pavlov falls 709 to 181 and 525 to 11, and
+  no window starts on the slope (44 and 32 on master). The UO totals fall
+  608 and 366. mp_chateau moves +6 and +86, under one standard error of a
+  row; mp_rocket's plain row 130 to 45.
+- VERIFIED (the runs): captures rise 132 and 76 at UO (2.7 and 1.6
+  standard errors), 59 and 44 of them on mp_pavlov, where the attackers
+  win 431 and 417 rounds against master's 388 and 393. Kills move -13 and
+  +160, pickups +31 and +97, all under one. At 1.1 every column moves
+  under 1.5 standard errors.
+- VERIFIED (the runs, `STALLS=1`): the fix's mp_pavlov 181 is 165 of seed
+  90's bot 0 at its point goal by (-7200, 10169, -104), east of the slope,
+  moving round the point at up to about 200 units/s with no edge under way
+  (the print), and 16 in four other matches; the redrawn 11 three windows
+  at x -7303 to -7195. Master's seed 90 stalls 0: a match the fix reshuffles. Not
+  traced further.
+- Kept.
+
+Left open: the paced walks' vertical velocity, and the 126 shaky jump
+edges on mp_pavlov the pass keeps for want of a way round.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
