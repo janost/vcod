@@ -1046,7 +1046,7 @@ otherwise.
   reach) is neither dealt nor kept (`posts::assign`'s `covered`). Dealt
   one under a hull, the follower walked to the clear node nearest it and
   at the post from there into the hull, up to the 20 s a post goes
-  unreached (bot-objectives.md 10.18).
+  unreached (bot-objectives.md 10.20).
 - A hull passes its route's nodes from 110 (`PASS`), out of a body's
   64-unit `arrived`: a driver is at its goal when the drive route runs
   out, never by `arrived`. A rider's counters (`Rider`) carry across a

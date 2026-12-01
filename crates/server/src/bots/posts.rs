@@ -796,7 +796,7 @@ pub fn draw(slot: usize, round: u32, turn: u32) -> u64 {
 /// at least [`SPREAD`] from the others' and off its last. With more guards
 /// than posts that far apart, the rest share, and keep the shared post.
 /// A post `covered` names for a guard (one his follower keeps off) is
-/// neither dealt to nor kept by him (bot-objectives.md 10.18).
+/// neither dealt to nor kept by him (bot-objectives.md 10.20).
 pub fn assign(
     survey: &Survey,
     key: Key,

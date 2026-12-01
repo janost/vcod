@@ -715,7 +715,7 @@ fn deal_posts<W: BotWorld>(
         })
         .collect();
     // A post on a node a guard's follower keeps off (under a parked hull,
-    // in a burning one's reach) is passed over (bot-objectives.md 10.18).
+    // in a burning one's reach) is passed over (bot-objectives.md 10.20).
     let blocked: Vec<(usize, Arc<[u32]>)> = (wants.iter())
         .filter(|x| x.posted)
         .map(|x| (x.slot, w.blocked_nodes(x.slot)))
