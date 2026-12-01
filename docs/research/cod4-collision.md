@@ -1406,13 +1406,106 @@ but where marked:
   DObj is in the walk; vcod skips it, taking a line out of its own model
   to meet nothing. INFERRED.
 - Two more locational traces take the DObj arm under a mask holding
-  0x2000, and vcod folds no grenade into either: the melee's
-  (0x80a2439 and 0x80a25c2 into 0x80b4020, 0x2806891 at 0x80a2417) and
-  `CanDamage`'s (0x80b21f9 into 0x80b3f06, `SV_TracePassed` with the
-  locational flag 1 at 0x80b3f1b, the mask its caller's: 0x802011 from
-  `G_RadiusDamage`, 0x80b3187). VERIFIED (the instructions). So on retail a
-  knife meets a C4 and a C4 or frag between a blast and its target may
-  shield it; no take shows either. INFERRED.
+  0x2000: the melee's (0x80a2439 and 0x80a25c2 into 0x80b4020, 0x2806891
+  at 0x80a2417) and `CanDamage`'s (0x80b21f9 into 0x80b3f06,
+  `SV_TracePassed` with the locational flag 1 at 0x80b3f1b, the mask its
+  caller's: 0x802011 from `G_RadiusDamage`, 0x80b3187). VERIFIED (the
+  instructions). A take of each, and of a blast on a grenade, is 3.4.1.5.
+
+#### 3.4.1.5 Blasts and knives into a grenade
+
+- `G_RadiusDamage` (0x80b2f8c) walks the area list of its box with
+  contents -1 (0x80b300b, 0x811f386) and skips the `ignore` entity
+  (0x80b3070) and one without `takedamage` (+0x16b, 0x80b3079); a client
+  is also skipped while the global at 0x83724a0 is set (0x80b3086..0x80b3097).
+  The radius is measured to `r.absmin`..`r.absmax` for a brush model
+  (`r.bmodel` +0xf5, 0x80b309d..0x80b3315), else to `r.currentOrigin`
+  (0x80b313e). Inside it, `CanDamage(ent, inflictor, origin, cone,
+  coneDir, 0x802011)` (0x80b3187..0x80b31ab) above 0 gives `G_Damage`
+  (0x80b32aa) `(inner - outer) (1 - dist / radius) + outer` times the
+  share, truncated (`cvttss2si`, 0x80b3286), flags 5, toward `r.currentOrigin
+  - origin` with 24 on z (0x8219adc), the blast's origin as the point.
+  VERIFIED (the instructions). `G_ExplodeMissile` (0x8093a54) passes the
+  grenade as both inflictor and `ignore` (0x8093cb3, 0x8093cee), so a
+  bursting grenade never reaches itself. VERIFIED (the instructions).
+- `G_ExplodeMissile` moves the grenade to its trajectory's point at
+  `level.time` truncated per component (`cvttss2si`, `fildl`,
+  0x8093a9f..0x8093ac7) through `G_SetOrigin` (0x80ca218, which writes
+  `s.pos.trBase` and `r.currentOrigin`) before the blast, and the blast's
+  origin is that `r.currentOrigin` (0x8093ad6). VERIFIED (the
+  instructions); the take's `explode` points and `damage` points are whole.
+- `CanDamage` (0x80b1f60) passes `SV_TracePassed` the target's number and
+  the inflictor's, or 0x3ff (0x80b1f6f..0x80b1f7f, 0x80b21dc..0x80b21ef),
+  so each line skips both and what each threw (3.4.1.3). VERIFIED (the
+  instructions). A non-client's box (0x80b2659): a `script_model`
+  (classname 0x836f110, the string at 0x82176d5) with a model (+0x168,
+  0x80b2e58) takes its DObj's physics bounds (0x81ac14e) plus
+  `r.currentOrigin`; anything else, a grenade (classname 0x836f0de,
+  "grenade" at 0x821c5d2, written at 0x80944de) or a model-less script
+  model, `r.absmin` and `r.absmax` (0x80b266e..0x80b26ab). VERIFIED (the
+  instructions, the strings). `SV_LinkEntity` (0x817e3f0) makes those, for
+  a non-brush entity, `currentOrigin + mins` and `+ maxs`, each stored, then
+  1 off and on (0x817e424, 0x817e60e..0x817e6ca). VERIFIED (the
+  instructions). `G_InitGrenadeEntity` gives a grenade `mins` -1.5 and
+  `maxs` 1.5 (0x80942b1..0x8094306), -1 and 1 for an `offhandClass` 1
+  weapon (0x809441d..0x8094443). VERIFIED (the instructions). So a C4 or
+  claymore is aimed at as a 5-unit cube about its origin, a frag a 4-unit
+  one, whatever its model.
+- The melee's contact (0x80a2794): for an entity met that is not a client,
+  `EV_MELEE_MISS` (36) with `otherEntityNum` the entity's number
+  (0x80a2960, 0x80a2873..0x80a2875); then, unless it is the world (0x3fe)
+  or takes no damage, `G_rand() % 5` plus `meleeDamage` (weapDef +0x354)
+  through `G_Damage` (0x80a28cd..0x80a2956): the attacker as inflictor and
+  attacker, the view's forward, the contact point, flags 0, means 7
+  (`MOD_MELEE`), the trace's model, tag and part names. VERIFIED (the
+  instructions).
+- `crates/cod4/tests/fixtures/clip/c4-blast-mp_crash-1.7.txt`
+  (2026-11-30): two `cod4_probe` clients on retail mp_crash (stock `war`,
+  `devmap`), the `c4_blast` probe
+  (`tests/fixtures/gsc/c4_blast/maps/mp/mp_crash_fx.gsc`) with the shooter's
+  C4 at rest. VERIFIED (the run), each item:
+  - frag: the gunner's frag came to rest 204 units off the C4 and burst at
+    38500 at (-21, 2586, 223), its point (-21.271, 2586.99, 223.558)
+    truncated. The C4 took 120 `MOD_GRENADE_SPLASH` from the gunner at
+    that point, direction (-195, -60.7085, 21.5), flags 5, no part: the
+    falloff of the frag's 300 to 75 over 256 at 204.25, whole. It went off
+    50 ms later.
+  - knife: the gunner 18 units off the C4, his view 76 degrees down at it,
+    swung once; the C4 took 139 `MOD_MELEE` (`meleeDamage` 135 plus 4)
+    at (-256.265, 2525.88, 223.472), 3 over its origin, along the view,
+    part `tag_origin`, flags 0, and went off 50 ms later.
+  - shield: the probe moved the gunner's C4 to 40 units off the shooter's,
+    spawned two model-less script models open to damage 20 units past the
+    shooter's C4 on that line (`onLine`) and 20 to its side (`aside`), and
+    detonated the gunner's. At 37150, from (-248, 2324, 280), `aside` took
+    173 and the shooter's C4 176 (the C4's 200 to 50 at 45.05 and 40.01,
+    whole), `onLine` nothing; at 37200 the shooter's C4 went off and
+    `onLine` took 188, `aside` 187. The `bulletTrace` along the line met the
+    shooter's C4 at fraction 0.557. So the C4 between them stopped all five
+    lines to `onLine`'s 2-unit box.
+- vcod: `entity_damage::radius_damage_entities` walks every entity open to
+  damage but the clients, `ignore` and the inflictor, in entity order: a
+  grenade by the link box above (`BlastBox::linked`), a script model with
+  model collision by its surfaces' bounds, a model-less one by its link
+  box. `missile::blast_share` folds `entity_damage::grenade_boxes` under
+  the caller's mask into each line, skipping the target, the inflictor and
+  what each threw. `combat::melee_contact` folds them under the melee's
+  mask, skipping what the swinger threw, and `fire_melee` names the
+  grenade in the miss event and damages one open to damage.
+  `explode_missile` truncates the point. `blast_tests::a_frag_beside_a_c4_sets_it_off`,
+  `a_c4_between_a_blast_and_its_target_shields_it` and
+  `a_knife_sets_off_another_players_c4_but_passes_its_own` replay the
+  three runs' shapes. VERIFIED (the runs, ours). Before, no blast or knife
+  reached a C4 and no grenade stopped a blast's line.
+- Order: retail walks the area list, so the take's `aside` (entity 323)
+  took its damage before the C4 (315); vcod walks the clients, the
+  helicopters, then the entities by number. VERIFIED (the take, the code,
+  ours).
+- Not taken: a claymore's chain, by the same box and arm. INFERRED. A
+  thrower's own grenade lying in his blast's line to himself is passed
+  (the pass above). VERIFIED (the instructions). A script model with a
+  model in a blast's line shares 0x2000 with 0x802011 and so should stop
+  it too; vcod's lines meet none. INFERRED.
 
 ### 3.5 The client's leaf list
 

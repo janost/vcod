@@ -1896,7 +1896,9 @@ spawn's. VERIFIED (ours).
 
 ### 10.3 The burst
 
-At its fuse `G_ExplodeMissile`, INFERRED: `explode` with the point; an
+At its fuse `G_ExplodeMissile` moves the grenade to its point with each
+component truncated, the blast's centre too. VERIFIED (cod4-collision.md
+3.4.1.5). Then, INFERRED: `explode` with that point; an
 event entity (`ET_GENERAL`, `eFlags` 0x20, the weapon) with
 `EV_GRENADE_EXPLODE` (45) and the normal and surface type a trace 16 down
 meets, freed 300 ms on (a smoke cloud's lives 61 s with `eFlags`
@@ -1997,8 +1999,9 @@ end is `eye + range forward + (width x) right + (height y) up`, kept on
 the stack until each component's store (0x80a24a3..0x80a2503, the cross
 traces' ends 0x80a262f on), and a contact's point `start + (end - start)
 fraction`, rounded once (0x80a243e..0x80a2471, 0x80a25c7..0x80a25fa).
-VERIFIED (the instructions). No capture reads the point (the hit
-event's origin, the damage's point). M16
+VERIFIED (the instructions). No capture reads a body's point (the hit
+event's origin, the damage's point). A swing meets a grenade too and
+damages one open to damage, a C4 going off (cod4-collision.md 3.4.1.5). M16
 `meleeDamage` 135, delay 100, time 660. VERIFIED (`weapon_dump`).
 `the_melee_key_swings_and_hits` runs it in process. VERIFIED (the gate).
 
@@ -2326,8 +2329,10 @@ the `damage` notify alone, counting their own health per part.
 - `G_RadiusDamage` takes every entity with `takedamage` in its box:
   distance to the origin (a brush model's to its bounds), `CanDamage`'s
   five traces to a script model's physics bounds at its origin, unturned
-  (middle and four corners across the line), the falloff and flags 5 as on
-  a player. INFERRED (`G_RadiusDamage`, `CanDamage`).
+  (middle and four corners across the line), or to anything else's link
+  box (a grenade's, a model-less script model's), the falloff and flags 5
+  as on a player. VERIFIED (the instructions and a take,
+  cod4-collision.md 3.4.1.5).
 - `CanDamage` (0x80b1f60, called from `G_RadiusDamage` 0x80b2f8c at
   0x80b31ab) scores the two kinds apart. A client (+0x15c set) takes a
   third per trace that gets through, all from three on
@@ -2338,9 +2343,12 @@ the `damage` notify alone, counting their own health per part.
   `missile::LineScore` holds both. Trap: scored as a client, a sedan or
   barrel next to a frag takes only a third a line.
 - vcod: a frag's or rocket's blast meets such an entity by its model's
-  collision surfaces' bounds (`Cod4HostState::model_coll`), unturned, and
-  takes the arm above with empty names (`game::cod4::entity_damage`); a
-  round meets its collision triangles (13.1).
+  collision surfaces' bounds (`Cod4HostState::model_coll`), unturned, a
+  grenade or a model-less script model by its link box, and takes the arm
+  above with empty names (`game::cod4::entity_damage`); a round meets its
+  collision triangles (13.1). A blast sets off a C4 or claymore that
+  `_weapons.gsc` opened to damage, and a C4 lying in a blast's line stops
+  it (cod4-collision.md 3.4.1.5).
   `rounds_shoot_a_backlot_sedan_until_it_blows` holds a player's fire on
   an mp_backlot sedan until it burns and blows. VERIFIED (the test).
 - The car's explosion is the script's `self radiusDamage(origin, range,
