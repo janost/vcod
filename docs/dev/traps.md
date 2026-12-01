@@ -1031,6 +1031,12 @@ otherwise.
   (`Server::park_vehicles`, `Follower::blocked`), and a bot hemmed in by them
   reads as stranded. A test that parks a vehicle by hand waits those ticks
   before the bots see it.
+- A guard post on a node the guard's follower keeps off
+  (`BotWorld::blocked_nodes`: under a parked hull, or in a burning one's
+  reach) is neither dealt nor kept (`posts::assign`'s `covered`). Dealt
+  one under a hull, the follower walked to the clear node nearest it and
+  at the post from there into the hull, up to the 20 s a post goes
+  unreached (bot-objectives.md 10.18).
 - A hull passes its route's nodes from 110 (`PASS`), out of a body's
   64-unit `arrived`: a driver is at its goal when the drive route runs
   out, never by `arrived`. A rider's counters (`Rider`) carry across a

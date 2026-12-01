@@ -795,6 +795,8 @@ pub fn draw(slot: usize, round: u32, turn: u32) -> u64 {
 /// one nearer it than the spread it was dealt at, then the best free post
 /// at least [`SPREAD`] from the others' and off its last. With more guards
 /// than posts that far apart, the rest share, and keep the shared post.
+/// A post `covered` names for a guard (one his follower keeps off) is
+/// neither dealt to nor kept by him (bot-objectives.md 10.18).
 pub fn assign(
     survey: &Survey,
     key: Key,
@@ -802,8 +804,18 @@ pub fn assign(
     held: &mut BTreeMap<usize, Held>,
     now: i32,
     round: u32,
+    covered: &dyn Fn(usize, Vec3) -> bool,
 ) -> Vec<(usize, Post)> {
-    assign_by(&survey.posts, &INNER, key, guards, held, now, round)
+    assign_by(
+        &survey.posts,
+        &INNER,
+        key,
+        guards,
+        held,
+        now,
+        round,
+        covered,
+    )
 }
 
 /// [`assign`] over `posts` by `rules`.
@@ -815,6 +827,7 @@ pub fn assign_by(
     held: &mut BTreeMap<usize, Held>,
     now: i32,
     round: u32,
+    covered: &dyn Fn(usize, Vec3) -> bool,
 ) -> Vec<(usize, Post)> {
     let mut taken: Vec<Post> = Vec::new();
     let mut out = Vec::new();
@@ -825,6 +838,7 @@ pub fn assign_by(
         (feet - p).truncate().length() < ARRIVE && (feet.z - p.z).abs() < super::ARRIVE_HEIGHT
     };
     for &(slot, feet) in guards {
+        let open = |p: Vec3| !covered(slot, p);
         let prior = held.get(&slot).copied().filter(|h| h.key == key);
         let burnt = held
             .get(&slot)
@@ -833,7 +847,10 @@ pub fn assign_by(
         let keep = prior.filter(|h| {
             let done = h.reached.is_some_and(|t| now.wrapping_sub(t) >= h.hold);
             let late = h.reached.is_none() && now.wrapping_sub(h.since) >= rules.walk_ms;
-            !done && !late && taken.iter().all(|t| t.at.distance(h.post.at) >= h.spread)
+            !done
+                && !late
+                && open(h.post.at)
+                && taken.iter().all(|t| t.at.distance(h.post.at) >= h.spread)
         });
         let h = match keep {
             Some(mut h) => {
@@ -863,6 +880,7 @@ pub fn assign_by(
                 let fresh = |p: &Post| {
                     last.is_none_or(|l| l.distance(p.at) >= SPREAD * 0.5)
                         && burnt.is_none_or(|(b, _)| b.distance(p.at) >= BURN_NEAR)
+                        && open(p.at)
                 };
                 let pick = |spread: f32| {
                     posts
@@ -879,7 +897,7 @@ pub fn assign_by(
                     .spread
                     .iter()
                     .find_map(|s| pick(*s).map(|p| (p, *s)))
-                    .or(prior.map(|h| (h.post, 0.0)))
+                    .or(prior.filter(|h| open(h.post.at)).map(|h| (h.post, 0.0)))
                 else {
                     continue;
                 };
@@ -1107,6 +1125,11 @@ pub fn outer_key(key: Key) -> Key {
 mod tests {
     use super::*;
 
+    /// No post covered.
+    fn open(_: usize, _: Vec3) -> bool {
+        false
+    }
+
     /// Posts in a row 40 apart, every fourth one hidden better.
     fn row() -> Survey {
         let mut posts: Vec<Post> = (0..12)
@@ -1133,14 +1156,14 @@ mod tests {
         let s = row();
         let guards = [(1, Vec3::ZERO), (2, Vec3::ZERO), (3, Vec3::ZERO)];
         let mut held = BTreeMap::new();
-        let a = assign(&s, Key::default(), &guards, &mut held, 0, 1);
+        let a = assign(&s, Key::default(), &guards, &mut held, 0, 1, &open);
         assert_eq!(a.len(), 3);
         for (i, x) in a.iter().enumerate() {
             for y in &a[i + 1..] {
                 assert!(x.1.at.distance(y.1.at) >= SPREAD, "{x:?} {y:?}");
             }
         }
-        let b = assign(&s, Key::default(), &guards, &mut held, 50, 1);
+        let b = assign(&s, Key::default(), &guards, &mut held, 50, 1, &open);
         assert_eq!(a, b, "kept");
     }
 
@@ -1151,9 +1174,9 @@ mod tests {
         let s = row();
         let guards = [1, 2, 3, 4].map(|s| (s, Vec3::ZERO));
         let mut held = BTreeMap::new();
-        let a = assign(&s, Key::default(), &guards, &mut held, 0, 1);
+        let a = assign(&s, Key::default(), &guards, &mut held, 0, 1, &open);
         assert_eq!(held[&4].spread, 0.0, "the fourth shares");
-        let b = assign(&s, Key::default(), &guards, &mut held, 50, 1);
+        let b = assign(&s, Key::default(), &guards, &mut held, 50, 1, &open);
         assert_eq!(a, b, "kept");
         assert_eq!(held[&4].turn, 0);
     }
@@ -1165,16 +1188,42 @@ mod tests {
         let s = row();
         let mut held = BTreeMap::new();
         let far = [(1, Vec3::new(0.0, 3000.0, 0.0))];
-        let first = assign(&s, Key::default(), &far, &mut held, 0, 1)[0].1;
+        let first = assign(&s, Key::default(), &far, &mut held, 0, 1, &open)[0].1;
         let on = [(1, first.at)];
-        assign(&s, Key::default(), &on, &mut held, 50, 1);
+        assign(&s, Key::default(), &on, &mut held, 50, 1, &open);
         assert_eq!(held[&1].reached, Some(50));
         let hold = held[&1].hold;
         assert!((HOLD_MS..HOLD_MS + HOLD_SPREAD_MS).contains(&hold));
-        let before = assign(&s, Key::default(), &on, &mut held, 50 + hold - 50, 1)[0].1;
+        let before = assign(&s, Key::default(), &on, &mut held, 50 + hold - 50, 1, &open)[0].1;
         assert_eq!(before, first);
-        let after = assign(&s, Key::default(), &on, &mut held, 50 + hold, 1)[0].1;
+        let after = assign(&s, Key::default(), &on, &mut held, 50 + hold, 1, &open)[0].1;
         assert!(after.at.distance(first.at) >= SPREAD * 0.5, "moved on");
+    }
+
+    /// A post a parked vehicle covers is neither dealt nor kept: the guard
+    /// on one when the vehicle parks takes another at once, and with every
+    /// post covered he gets none.
+    #[test]
+    fn a_covered_post_is_neither_dealt_nor_kept() {
+        let s = row();
+        let guards = [(1, Vec3::ZERO)];
+        let mut held = BTreeMap::new();
+        let first = assign(&s, Key::default(), &guards, &mut held, 0, 1, &open)[0].1;
+        let under = |_: usize, p: Vec3| p == first.at;
+        let next = assign(&s, Key::default(), &guards, &mut held, 50, 1, &under)[0].1;
+        assert_ne!(next.at, first.at, "let go at once");
+        let fresh = assign(
+            &s,
+            Key::default(),
+            &guards,
+            &mut BTreeMap::new(),
+            0,
+            1,
+            &under,
+        );
+        assert_ne!(fresh[0].1.at, first.at, "never dealt");
+        let all = |_: usize, _: Vec3| true;
+        assert!(assign(&s, Key::default(), &guards, &mut held, 100, 1, &all).is_empty());
     }
 
     /// The grid cells `keep` takes, 32 apart, each linked both ways to
@@ -1299,6 +1348,7 @@ mod tests {
             &mut held,
             0,
             1,
+            &open,
         );
         assert_eq!(dealt.len(), 3);
         let lanes: std::collections::BTreeSet<u8> = dealt.iter().map(|p| p.1.lane).collect();
@@ -1316,11 +1366,11 @@ mod tests {
         let s = row();
         let mut held = BTreeMap::new();
         let guards = [(1, Vec3::ZERO)];
-        let first = assign(&s, Key::default(), &guards, &mut held, 0, 1)[0].1;
+        let first = assign(&s, Key::default(), &guards, &mut held, 0, 1, &open)[0].1;
         let h = held.get_mut(&1).unwrap();
         h.burnt = Some((first.at, BURN_MS));
         h.reached = Some(-h.hold);
-        let next = assign(&s, Key::default(), &guards, &mut held, 50, 1)[0].1;
+        let next = assign(&s, Key::default(), &guards, &mut held, 50, 1, &open)[0].1;
         assert!(
             next.at.distance(first.at) >= BURN_NEAR,
             "{first:?} {next:?}"

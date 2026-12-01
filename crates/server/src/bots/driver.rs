@@ -675,6 +675,20 @@ fn deal_posts<W: BotWorld>(
             })
         })
         .collect();
+    // A post on a node a guard's follower keeps off (under a parked hull,
+    // in a burning one's reach) is passed over (bot-objectives.md 10.18).
+    let blocked: Vec<(usize, Arc<[u32]>)> = (wants.iter())
+        .filter(|x| x.posted)
+        .map(|x| (x.slot, w.blocked_nodes(x.slot)))
+        .filter(|(_, b)| !b.is_empty())
+        .collect();
+    let covered = |slot: usize, p: Vec3| {
+        blocked.iter().any(|(s, b)| {
+            *s == slot
+                && g.nearest(p.into())
+                    .is_some_and(|n| b.binary_search(&n).is_ok())
+        })
+    };
     let graph = w.driver().graph;
     let mut kept = std::mem::take(&mut w.driver_mut().posts);
     let Some(world) = w.world() else {
@@ -797,12 +811,15 @@ fn deal_posts<W: BotWorld>(
                     guards,
                     survey,
                     &outer,
+                    &covered,
                     &mut posted,
                 );
             }
             None => {
                 let careful = (want.hold == super::GuardHold::Back).then_some(centre);
-                for (slot, p) in posts::assign(survey, *key, guards, &mut kept.held, now, round) {
+                let dealt =
+                    posts::assign(survey, *key, guards, &mut kept.held, now, round, &covered);
+                for (slot, p) in dealt {
                     posted.push((slot, p, careful));
                 }
             }
@@ -932,6 +949,7 @@ fn deal_far(
     guards: &[(usize, Vec3)],
     survey: &super::posts::Survey,
     outer: &super::posts::Outer,
+    covered: &dyn Fn(usize, Vec3) -> bool,
     out: &mut Vec<(usize, super::posts::Post, Option<[f32; 3]>)>,
 ) {
     use super::posts;
@@ -1029,7 +1047,7 @@ fn deal_far(
             h.reached = Some(now.wrapping_sub(h.hold));
         }
     }
-    for (slot, p) in posts::assign(survey, key, &inner, &mut kept.held, now, round) {
+    for (slot, p) in posts::assign(survey, key, &inner, &mut kept.held, now, round, covered) {
         let careful = back(kept, slot).then_some(centre);
         out.push((slot, p, careful));
     }
@@ -1041,6 +1059,7 @@ fn deal_far(
         &mut kept.held,
         now,
         round,
+        covered,
     ) {
         out.push((slot, p, None));
     }
