@@ -1370,6 +1370,27 @@ The entity line:
   reaches gains its object). On `base` the `script_model`s and triggers
   are 2 each (1 and `_load.gsc`'s read of `script_exploder`), a minefield
   trigger 7 (with its `waittill`).
+- VERIFIED (the instructions), 1.1d `game.mp.i386.so`, the `misc_mg42`'s
+  object: `G_SpawnTurret` calls `G_DObjUpdate(ent)` at 0x52f70.
+  `G_DObjUpdate` (0x66054) returns at once for a client (`ent+0x158`
+  non-zero, 0x66060), and for an entity whose model index byte (`ent+0x175`)
+  is 0 frees the DObj and returns (0x6607c..0x66092). Otherwise it calls
+  `Scr_GetEntityId(ent->s.number, 0)` (0x660a2), which makes the object.
+- VERIFIED (the relocations), the other `G_DObjUpdate` calls: `G_SpawnItem`
+  at 0x4e7a0 after `G_SetModel` of the item's world model (0x4e6a0),
+  `LaunchItem` at 0x4dcc5 after its `G_SetModel` (0x4dcbc), `SP_script_model`
+  at 0x61002, the `setModel` builtin at 0x5db0d after its `G_SetModel`
+  (0x5db01), and `G_EntAttach`, `G_EntDetach` and `G_EntDetachAll`
+  (0x662bc, 0x67fb0, 0x68022). `G_SetModel` (0x67020) writes the byte, 0 for
+  `""`; the spawn's field parser writes `G_ModelIndex` of a model key that
+  does not start with `*` (0x614f8..0x6150a). `Drop_Weapon` (0x4deb4) and
+  `Drop_Item` (0x4ee0f) call `LaunchItem`.
+- VERIFIED, a census of the `classname`s in every `maps/mp/*.bsp` of the
+  1.1 paks: no map places an item (`item_*`, `weapon_*`, `ammo_*`).
+- INFERRED, off those: every map item, every drop and a map
+  `script_model` with a model has an object with no script near it. With
+  no items placed and `_load.gsc` reaching the `script_model`s, the
+  turret is the only one `probe_usage_ents` sees.
 - vcod (`Vm::objects_usage`, `GameHost`'s `read_route` and `store_script`):
   a read of an unset script field leaves an undefined field
   (`Cx::touch_field`), a write of `undefined` removes the field, a field
@@ -1379,9 +1400,10 @@ The entity line:
   or HUD element once the VM was handed it (`Heap::reach`: a builtin's
   return, an entity field's read, a thread's `self` or argument and a
   notify's argument from the host, an entity the host stores in a struct
-  or array) or a named radiant key was stored on it, and a map's
-  `misc_mg42`/`misc_turret` from its spawn, the measured rule whose call
-  is unread (INFERRED for `misc_turret`, which takes the same `SP_turret`).
+  or array) or a named radiant key was stored on it, and from the spawn a
+  map's `misc_mg42`/`misc_turret` (`misc_turret` takes the same
+  `SP_turret`), a map item and a `script_model` whose `model` key names no
+  brush model, and every launched item (`item::launch`).
   `script_usage_entities_as_retail` matches count and var usage under
   every `probe_mode` above and `probe_usage_keys`.
 
