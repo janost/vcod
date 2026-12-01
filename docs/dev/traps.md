@@ -190,6 +190,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the same reach, an item on mp_cassino 1200 off, whose way left away from
   it, went out of reach and back each tick, and the bot paced between it
   and a noise the other way (bot-navigation.md 3.13.7).
+- A health item whose goal node the body's nearest node does not reach
+  is neither picked nor held (`nearest_pack`). Picked, the plan to one on
+  a mp_foy ledge ended a jump below it, the walk at it off the plan's end
+  fell back every 3.5 s, and `track_heal`, which counts only walked-out
+  ticks, never gave it up (bot-objectives.md 14.16).
 - A cover spot is let go at a death (`Cover::end_life`). Kept, the next
   life walked straight at it from its spawn, keys off the waypoint into a
   wall, and the server rechecked it as the first spot against the next

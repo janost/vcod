@@ -6495,3 +6495,52 @@ VERIFIED (measured, the test profile, a scratch test running that set):
   the wait, the near return and the hunters are as before. VERIFIED
   (the code). `bot_match`'s `ctf` sets (14.11 to 14.13) run 10 bots and
   never meet the rule.
+
+### 14.16 A health item on a floor the graph does not reach, 2026-12-01
+
+Retail has no bots; this section is measured on vcod-server only.
+
+bot-navigation.md 3.13.29's row for UO `ctf` mp_foy seed 36 (349 stalled
+bot-ticks, then 193 on 81fdb693b) read as a `Far` guard post at (180.4,
+481.0, 176.9). Traced per tick on 81fdb693b (temporary prints of bot 9's
+goal and its source, the follower's plan, and the graph's reach from the
+body's node; release, `bot_match 36 MAPS=mp_foy GAMETYPE=ctf UO=1
+BOTS=10`):
+
+- VERIFIED (the trace): the goal is `Bot::heal_goal`'s, a health item at
+  (180.4, 481.0, 176.9); the guard post dealt then was (192, 2.8, 0.1).
+- VERIFIED (the trace): the item's goal node 3110 at (192.0, 480.5,
+  176.1) is the only node within 24 of it, and no node the body stood
+  nearest (6091, 6089, 4927, 3881) reaches it (`NavGraph::reaches`). The
+  plan ends at the reached node nearest it, 6089 at (136, 384, 144), up a
+  jump edge from (96, 390, 86) (`NavGraph::nearest_reached`).
+- VERIFIED (the trace): from 6089 the follower walks at the item
+  (`Follower::walked_out`), the body runs off the ledge and lands at z
+  17 to 20 round (130..153, 503..509), and it plans again: a cycle of
+  about 70 ticks from tick 1990 to 2340.
+- INFERRED (the code): 14.8's `Bot::track_heal` never gives the item up.
+  Its count runs only on ticks the plan is walked out, about 10 a cycle,
+  and starts over on every tick it is not.
+- The rule (`retreat::nearest_pack`): with the graph, an item whose goal
+  node (`NavGraph::goal_node`) the body's nearest node does not reach is
+  neither picked nor held
+  (`bots::retreat::tests::a_health_item_the_graph_does_not_reach_is_not_picked`).
+  14.8's rule stays for an item whose node is reached but whose spot no
+  body fits. CoD2 and CoD4 bots walk to no health items. VERIFIED (the
+  code).
+
+Measured, release, UO, 10 bots, 3600 ticks, seeds 0 to 39, `ctf` on
+mp_foy, mp_cassino and mp_kharkov (bot-navigation.md 3.13.29's set),
+master ac91ddb57 then the rule. VERIFIED (the runs):
+
+| Map | stalled | held | captures | kills |
+|---|---|---|---|---|
+| mp_foy | 276 → 83 | 76036 → 76423 | 43 → 42 | 671 → 673 |
+| mp_cassino | 214 → 214 | 249776 → 249837 | 9 → 9 | 873 → 873 |
+| mp_kharkov | 9 → 9 | 384553 → 384553 | 0 → 0 | 409 → 409 |
+
+- 4 of 120 matches read another line: mp_foy seed 36 (stalled 193 → 0,
+  allies' captures 1 → 0, kills 14 → 15), seeds 3 and 31 (edge stalls and
+  kills only) and mp_cassino seed 39 (held only). VERIFIED (the runs).
+- Kept. The mp_foy stalls left are seeds 4 (60) and 21 (23), round
+  (4070..4232, -3024..-2803, 6..10): not traced.
