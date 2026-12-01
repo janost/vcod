@@ -3,6 +3,7 @@
 //! `cod4_lnxded`'s.
 
 use glam::Vec3;
+use vcod_common::x87::F80;
 
 use super::fpu::{self, d};
 use super::{
@@ -658,17 +659,18 @@ fn clamp_angles(pm: &mut Pmove) {
     let ps = &mut *pm.ps;
     for i in 0..3 {
         let short = f64::from(pm.cmd.angles[i]) * fpu::DEG_PER_SHORT;
-        let mut t = fpu::angle_normalize180_kept(d(ps.delta_angles[i]) + short);
+        let sum = F80::from_f64(short) + F80::from_f32(ps.delta_angles[i]);
+        let mut t = fpu::angle_normalize180_x87(sum);
         if i == 0 {
-            if t > down {
+            if (t - F80::from_f64(down)).to_f64() > 0.0 {
                 ps.delta_angles[0] = (down - short) as f32;
-                t = down;
-            } else if t < -up {
+                t = F80::from_f64(down);
+            } else if (t + F80::from_f64(up)).to_f64() < 0.0 {
                 ps.delta_angles[0] = (-up - short) as f32;
-                t = -up;
+                t = F80::from_f64(-up);
             }
         }
-        ps.view_angles[i] = fpu::angle_normalize180_kept(t) as f32;
+        ps.view_angles[i] = fpu::angle_normalize180_x87(t).to_f32();
     }
 }
 
@@ -708,14 +710,18 @@ fn gunner_arcs(ps: &mut PlayerState, old_yaw: f32) {
         if range >= 180.0 {
             continue;
         }
+        // `AngleDelta` (0x8190590) returns on the stack; the yaw's first is
+        // stored across the second call (0x805774e).
         let off = if axis == 1 {
-            d(fpu::angle_delta(base, old_yaw)) + d(fpu::angle_delta(old_yaw, ps.view_angles[1]))
+            d(fpu::angle_delta_kept(base, old_yaw) as f32)
+                + fpu::angle_delta_kept(old_yaw, ps.view_angles[1])
         } else {
-            d(fpu::angle_delta(base, ps.view_angles[0]))
+            fpu::angle_delta_kept(base, ps.view_angles[0])
         };
         if let Some(excess) = overshoot(off, d(range)) {
             ps.delta_angles[axis] = (d(ps.delta_angles[axis]) + excess) as f32;
-            ps.view_angles[axis] = fpu::angle_normalize360(arc_edge(base, range, excess));
+            let edge = arc_edge(base, range, excess);
+            ps.view_angles[axis] = fpu::angle_normalize360_kept(edge) as f32;
         }
     }
 }

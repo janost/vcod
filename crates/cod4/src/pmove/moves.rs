@@ -56,7 +56,7 @@ pub(crate) fn friction(ps: &mut PlayerState, pml: &Pml, rules: &super::Rules) {
         v.z = 0.0;
     }
     // The inlined `sqrtf` roots the kept sum and keeps the root (0x8056fa0).
-    let speed = fpu::dot(v, v).sqrt();
+    let mut speed = fpu::dot(v, v).sqrt();
     if speed < 1.0 {
         ps.velocity = Vec3::ZERO;
         return;
@@ -73,7 +73,10 @@ pub(crate) fn friction(ps: &mut PlayerState, pml: &Pml, rules: &super::Rules) {
         if ps.pm_flags & pmf::TIME_LAND != 0 {
             control *= d(LAND_FRICTION_SCALE);
         } else if ps.pm_flags & pmf::JUMPING != 0 {
-            control *= penalty_friction(ps, rules);
+            // The speed and the control are stored across the call
+            // (0x8057096..0x80570a6).
+            speed = d(speed as f32);
+            control = d(control as f32) * penalty_friction(ps, rules);
         }
         drop += control * d(rules.friction) * d(pml.frametime);
     }

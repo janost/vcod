@@ -3943,18 +3943,42 @@ matches every playerstate word and every entity but its `GAPS`. VERIFIED
   gun's angle from the view on the x87 stack, stores only the floor and
   clamps the unstored fraction. VERIFIED (the instructions). vcod's
   doubles cut the barrel's rows from 104 to 76. VERIFIED (the gate).
-- Still differing, the gate's `GAPS`: the barrel's angles 1 to 5 ulps off
-  where the view is still near 0 or walking home, and the unmanned gun's
-  roll residuals (4.8e-8) where ours reads 0, with the gunner's origin an
-  ulp off where the body hangs off them; and the watcher's spawn. The
-  gunner's yaw after the let go went out as the smallest float (ours -0,
-  retail +0) until the body's snap read as 1.7's (9.1.1). The last: the watcher's spectator view read 94
-  and its spot's yaw is 0 (mp_backlot's `mp_tdm_spawn` at -670 -2176 88,
-  angles 0 2.5e-6 0, VERIFIED, the zone's entity string). Retail's spawn
-  frame shows `viewangles` 94, `delta_angles` 94 and the body's yaw 0 for
-  two frames (VERIFIED live), so the snapshot's view is not the spot's,
-  and the harness's spawn pin (off the snapshot's view) puts ours at 94.
-  How the spawn frame keeps 94 is unread. INFERRED.
+- The unmanned walk home is `turret_think` (0x80b8eaa..0x80b9105, found
+  by a write watchpoint on the barrel's words): CoD1's two caps, every
+  sum, delta and cap on the x87 stack. The first cap is `0.05 * 200`
+  unrounded (0x80b8f81..0x80b8f8f), the second the stored float 10; the
+  roll word (+0x5c) holds the pitch the first cap reached (0x80b9050),
+  then what the second cap left of it, `f32(pitch) - kept` (0x80b90bf,
+  0x80b90f8): 4.8e-8 and 1.2e-15 on the SAW's last two frames, where
+  CoD1's float walk reads 0. The yaw's leftover from 3.07 walks
+  -7.4e-8, 1.8e-15 and on to 0, the turns' 1/360 being the float
+  0x3b360b61. VERIFIED (gdb, a gunner run of the recipe:
+  299 walk frames). `game::cod4::turret::slew_home_x87` ports it on
+  `x87::F80` and matches every logged frame;
+  `the_unmanned_saw_walks_home_to_the_bit_as_1_7_does` pins eight.
+- `turret_clientaim`'s clamp (0x80b7ad0..0x80b7b59) tests the low edge
+  first on the kept `AngleDelta`: below it the low edge, else the lesser
+  of the delta and the high edge, stored once. VERIFIED (the
+  instructions; 130 logged aims replay exact on `F80`).
+- The barrel then matched but where the gunner's view was 1.3e-7 off the
+  gun: the view's fold was ours's 53-bit one, and the turns' 1/360 a
+  double over the float (cod4-pmove.md 8). With both at 1.7's the gate's
+  barrel rows all match. VERIFIED (the gate).
+- The watcher's spawn, its view off a spectator's: its spot's yaw is 0
+  (mp_backlot's `mp_tdm_spawn` at -670 -2176 88, angles 0 2.5e-6 0,
+  VERIFIED, the zone's entity string), and it sent yaw 48424 (266) until
+  it read its spawn snapshot. `SetClientViewAngle` puts `delta_angles` at
+  the spot less the held cmd, 94, and the cmd 0 it sent after the spawn
+  turns the view to 94: retail's spawn snapshot reads `viewangles` 94,
+  `delta_angles` 94 and the body's yaw 0 for two frames. VERIFIED live.
+  The harness took the spot's yaw off the snapshot's view, 94; it now
+  takes `delta_angles` plus the yaw of the last cmd sent before the spawn
+  snapshot arrived, and the watcher's rows match. VERIFIED (the gate).
+- Still differing, the gate's `GAPS`: the gunner's `origin[1]` an ulp off
+  on 9 placed frames, the barrel matching. `G_PlayerTurretPositionAndBlend`'s
+  arithmetic is not read to the ulp. INFERRED. The gunner's yaw after the
+  let go went out as the smallest float (ours -0, retail +0) until the
+  body's snap read as 1.7's (9.1.1).
 
 ### 9.3 The live grenade's throw back
 

@@ -245,7 +245,14 @@ make the input by passing the velocity as both. VERIFIED.
   `Vec3NormalizeTo`'s (0x8192a64) return, stored at 0x8059bcd: the squares
   summed and rooted on the stack (`fsqrt` at 0x8192a94; `sqrtf` only for
   a NaN), so the length is rounded once, not the sum first. VERIFIED; so
-  does `Vec3Normalize` (0x81915d8, `fsqrt` at 0x81915f7). With that
+  does `Vec2Normalize` (0x81915d8, `fsqrt` at 0x81915f7), which lays the
+  walk's forward and right flat (0x8059b76, 0x8059b86) and the ladder's
+  right (section 7): the squares' sum, its root and the reciprocal stay on
+  the stack and only each component is stored. VERIFIED (the
+  instructions). vcod rooted a float there (CoD2's form) until the
+  sprint ends take's gdb log (11.2) showed the forward an ulp long, the
+  wish length 127.00001 and the wish speed an ulp high; `x87::normalize2_f80`
+  keeps it. VERIFIED (the log, 815 walk cmds). With that
   length the stored scale replays the walk's resynced row 121 exactly,
   where the stored sum had left it one bit off in `origin[0]` and an
   unrounded scale had hidden it. VERIFIED (`cod4_moves_ab`: 760 exact
@@ -513,7 +520,22 @@ surface, as on CoD2 (bot-objectives.md 12.15). INFERRED.
   overshoot added to `delta_angles` in one rounding. The yaw's offset is
   `AngleDelta(base, old yaw)` stored plus `AngleDelta(old yaw, view)` kept
   (0x8057739..0x8057769), so it reads past the wrap. VERIFIED (the
-  disassembly); the order is INFERRED. `stance::tests` pins it.
+  disassembly); the order is INFERRED. `stance::tests` pins it. Both
+  `AngleDelta`s (0x8190590) and the edge's `AngleNormalize360`
+  (0x8190540) return on the stack, the first delta stored at 0x805774e,
+  the edge stored once by the caller (0x80574dd, 0x8057f5e): the yaw
+  edge 405 reads 45.00001, not 45. VERIFIED (the instructions); vcod
+  took their stored forms until 2026-12-01.
+- The cmd's angle plus `delta_angles` folds through an inline
+  `AngleNormalize180` at the x87's 64 bits (0x8057441..0x8057486, the
+  view's second fold 0x8057543..0x8057582). Near a whole turn the result
+  is the turns' rounding: the SAW gunner's view of 1.3e-7 off cmd 64808
+  and `delta_angles` 3.99901 came out 4 ulps off retail's on a 53-bit
+  fold, and the barrel with it; `fpu::angle_normalize180_x87` keeps the
+  fold on `x87::F80`. The float 1/360 is 0x3b360b61 (0x8209630); the
+  decimal 0.002777777845039964 vcod had for it reads a double an ulp
+  over it, which shows in the same leftover. VERIFIED (the
+  `cod4_mounted_saw_ab` rows, cod4-gsc.md 9.2.1).
 - The ladder arm of `PM_UpdateViewAngles`: with `eFlags & 0x300` clear
   (no turret, 0x8057691), `pm_flags` 4 runs `Mantle_CapView` (0x8050dc6) instead, else `pm_flags`
   8 with `groundEntityNum` 0x3ff (0x8057796..0x80577a9) jumps to
@@ -633,6 +655,8 @@ is not under `jumpOriginZ + 18` (kept); a timer past 1800 clears the jump
 with the 0.65 cut; a running penalty cuts nothing; the cut scales the
 three components, each stored, only with `jump_slowdownEnable`. The
 friction curve (0x80509e6) clears the jump past 1800 whatever the dvar,
+`PM_Friction` (0x8056f5e) stores its speed and control to floats across
+the call (0x8057096..0x80570a6) and divides by the stored speed,
 and returns 2.5 from 1700 on (`pm_time > 0x6a3`). The takeoff's aim
 spread is stored, then compared with 255 unrounded. VERIFIED.
 On the ladder `EV_JUMP` (0x4c) goes out with parm 21 (0x8050b84..0x8050b9d)
@@ -695,9 +719,52 @@ playerstate shows it, VERIFIED live:
 
 `cod4_moves_ab` replays the capture from 47000, armed and with the anim
 script: the sprint words, the weapon's sprint states (22 to 24), the
-speed, `bobCycle` and the legs' sprint anim match retail on every row but
-two (13.2). `cod4_sprint_ab` runs it through vcod-server under the same
-gsc: every print matches retail's line and time. VERIFIED (the gates).
+speed, `bobCycle` and the legs' sprint anim match retail on every row,
+free and resynced (13.2). `cod4_sprint_ab` runs it through vcod-server
+under the same gsc: every print and every playerstate word matches
+retail's. VERIFIED (the gates).
+
+### 11.2 The ends capture
+
+`play-1.7-sprintend-sprinter.txt` (its recipe in its header) runs 11.1's
+circle into the sight, melee and frag keys, the server under gdb: a log
+of `PM_WalkMove`'s floats (the velocity after `PM_Friction`, the wish
+direction, speed and length at the `PM_Accelerate` call 0x8059c56, the
+velocity after it and after `PM_StepSlideMove`) and a write watchpoint on
+the sprinter's `weaponDelay` (ps+0x40). Each sprint as the playerstate
+shows it, VERIFIED live:
+
+| key | `lastSprintStart` | ends | how | latch after |
+|---|---|---|---|---|
+| held from 7 s | 52900 | 55900 | the jump key; the sight key at 8 s ended nothing | 0 |
+| still held | 56000, in the air | 56150 | the melee key | 1 until the key comes up (56200) |
+| pressed at 10.35 s, in the air | 56184, weapon state 12 | 56200 | the swing's state, the next cmd | 1, held until the key comes up at 12.9 s |
+| pressed at 13.1 s under the sight key | 59450, once the sight is down | 59900 | the jump key | 0 |
+| still held | 60000, in the air | 60100 | the frag key | 1 until the key comes up (60200) |
+| pressed at 14.35 s, in the air | 60168, weapon state 15 | 60184 | the throw's state, the next cmd | 1 |
+
+- The sight key does not end a running sprint: no sight flag comes up
+  while it runs. The sight refuses a start, 0x1001c at 0x80571b0, until
+  the flag is down. VERIFIED live.
+- A start in weapon states 12..20 goes through in the air, where the
+  takeoff left `pm_time` 0 (section 10), and the next cmd ends it on the
+  state; that end and the melee and frag keys' set
+  `sprintButtonUpRequired`, so the key held on the ground after the swing
+  starts nothing until it comes up. VERIFIED live.
+- A sprint started and ended within one frame raises neither notify: the
+  gsc printed nothing at 56184 or 60168. VERIFIED live.
+- The swing's `weaponDelay` is 130 (gdb at 0x8065043, the plain swing's
+  store of `meleeDelay`), a ms over the zone's 129: under an `fs_game`
+  the server parses the weapon files (cod4-fastfile.md 13), and
+  `cod4_moves_ab` gives its `fs_game` captures the files' defs. VERIFIED
+  (gdb, the gate).
+
+`cod4_moves_ab` replays it from 48000 armed and animated, 285 rows exact
+free and resynced, and every walk cmd's logged floats match ours bit for
+bit but three slide residues in a corner (13.2). `cod4_sprint_end_ab`
+runs it through vcod-server (seed 841990415 off the challenge at draw 17):
+every print and every compared word matches retail's. VERIFIED (the
+gates).
 
 ## 12. Dvars
 
@@ -763,8 +830,9 @@ row's cmds.
 | walk | 787 | 1223 | 787 | 787 | 0.000 units |
 | fly | 438 | 1303 | 438 | 438 | 0.000 units |
 | mantle | 297 | 882 | 297 | 297 | 0.000 units |
-| lunge | 147 | 441 | 23 (first: row 155, the server's events) | 146 | 0.000 units |
-| sprint | 534 | 3169 | 172 (first: row 237, 13.2) | 532 | 0.000 units |
+| lunge | 147 | 441 | 147 | 147 | 0.000 units |
+| sprint | 534 | 3169 | 534 | 534 | 0.000 units |
+| sprintend | 285 | 1685 | 285 | 285 | 0.000 units |
 
 VERIFIED (the gate's output). The walk's free run matches retail bit for
 bit over 42 s of running, strafing into walls, jumping, crouching and the
@@ -808,20 +876,24 @@ server holds the float itself.
   rows and the touch gate's flyer every row. VERIFIED (the gates).
 - The armed walk's frag throw (`grenadeTimeLeft`, the server's fuse) and
   the lunge's server events stay (the reasons in the gate).
-- The sprint capture's `origin[0]`, an ulp off on rows 237 (55650: ours
-  1547.2949, 0x44c16970, retail 0x44c1696f) and 292 (58400: ours
-  0x44c07c4d, retail 0x44c07c4e), both inside the first sprint. Row 237
-  slides along brush 2669's +y face at y -1303.1324 (`origin[1]` held at
-  -1288.0073, `velocity[1]` 0); row 292 runs in the open, at (-167, -213)
-  a second. VERIFIED (`MOVES_TRACE=sprint:resync:237` and `:292`). The
-  wire's velocity is snapped whole, so a velocity a fraction of an ulp
-  off shows only where it tips the origin's rounding. INFERRED. The
-  sprint's factor in `PM_CmdScale_Walk` is `fmuls` on the kept product
-  (0x8059d89..0x8059d8e), as ours multiplies it, and the product is
-  stored across `PM_CmdScaleForStance` (0x8059dad) and the weapon's lookup
-  (0x8059a2c) as ours stores it. VERIFIED (the instructions). Every sprint
-  word matches on both rows; vcod-server's free run holds each error for
-  12 and 32 snapshots (`cod4_sprint_ab`'s gap). Open.
+- Closed: the sprint capture's `origin[0]`, an ulp off on rows 237
+  (55650: ours 1547.2949, 0x44c16970, retail 0x44c1696f) and 292 (58400:
+  ours 0x44c07c4d, retail 0x44c07c4e), inside the first sprint. VERIFIED
+  (`MOVES_TRACE=sprint:resync:237` and `:292`). The sprint's factor was
+  never the cause: `Vec2Normalize` rooted a float where 1.7 keeps the
+  root (section 6), so the flat forward and right came out an ulp long
+  and the wish speed an ulp high, which tips the origin's rounding only
+  where the accelerate's step is cut to the wish (a sprint's speed).
+  VERIFIED (11.2's gdb log, every walk cmd). The same log found
+  `PM_Friction`'s stores across the jump's friction call (section 10),
+  the velocity after friction an ulp off on a landing walker. Both
+  sprint captures now replay every row; vcod-server's `cod4_sprint_ab`
+  lost its gap. VERIFIED (the gates).
+- The ends take's gdb log leaves three walk cmds (54134, 54168, 54250)
+  where the slide's leftover velocity, about 0.01 a second in a corner
+  (1419.125, -1240.875), reads an ulp off in z after `PM_StepSlideMove`;
+  the snap takes it to 0 and every row matches. VERIFIED (the log). The
+  slide's corner arithmetic there is unread.
 - Closed: the walk's z one bit off on the terrain (24 rows), the sign of a
   zero vz after it (11), the mantle capture's walk-off z (7) and the frag
   replay's (4) were the triangle arm's capsule kernels; the steep step

@@ -376,9 +376,9 @@ walker replaying a retail capture moves as on retail bit for bit over
 40 s, on 1.7's float model of the trace kernels (15). Mantles over
 `MANTLE_ON` and `MANTLE_OVER` walls on 1.7's clips and timing, leaving
 1.7's blockage for other players (17). Sprints start, run out, recharge
-and break on the jump, the crouch and a second press as in a retail
-sprint capture, with `sprint_begin` and `sprint_end` on retail's frames
-(11.1). Bodies carry the legs and torso
+and break on the jump, the crouch, the melee and frag keys, a busy weapon
+and a second press as in two retail sprint captures, with `sprint_begin`
+and `sprint_end` on retail's frames (11.1, 11.2). Bodies carry the legs and torso
 anims 1.7's anim script picks, the mantle's included, with view angles,
 lean and prone pitches.
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
