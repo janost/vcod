@@ -1348,7 +1348,8 @@ impl Cod4Level {
             let cone = cone_cos(d);
             self.radius_damage(endpos, id, owner, d, cone, dir, player, load.splash);
             self.radius_damage_helis(endpos, owner, d, heli, load.splash);
-            self.radius_damage_entities(endpos, owner, d, cone, dir, load.splash);
+            let struck = Some(tr.entity);
+            self.radius_damage_entities(endpos, Some(id), struck, owner, d, cone, dir, load.splash);
             if let Some(thrower) = self.rt.client_entity(owner) {
                 let args = self.rt.with_host(|_, cx| {
                     vec![
@@ -1456,8 +1457,9 @@ impl Cod4Level {
     /// `G_ExplodeMissile`, a grenade's fuse running out (cod4-combat.md
     /// 10.3). A smoke grenade still in the air puts it off a frame at a
     /// time and is dropped unburst once a minute old. Anything else
-    /// stops on its arc, `explode` goes to its script entity with the
-    /// point, the burst's event entity goes up there, the splash runs when
+    /// stops on its arc's point made whole, `explode` goes to its script
+    /// entity with that point, the burst's event entity goes up there, the
+    /// splash runs from it when
     /// the weapon has inner damage and a thrower (players, helicopters,
     /// script entities, `MOD_GRENADE_SPLASH`, inside the cone the grenade
     /// faces), a flashbang blinds, and the grenade is freed.
@@ -1478,7 +1480,8 @@ impl Cod4Level {
             }
             return;
         }
-        m.set_origin(m.pos.at(now));
+        // Each component truncated, the blast's centre too (0x8093a9f..0x8093ad1).
+        m.set_origin(whole(m.pos.at(now)));
         m.e_flags |= HIDDEN;
         let (at, weapon, owner, facing) = (m.origin, m.weapon, m.owner, m.angles);
         let team = m.team.clone();
@@ -1491,7 +1494,7 @@ impl Cod4Level {
             let (cone, splash) = (cone_cos(&d), "MOD_GRENADE_SPLASH");
             self.radius_damage(at, id, owner, &d, cone, ahead, None, splash);
             self.radius_damage_helis(at, owner, &d, None, splash);
-            self.radius_damage_entities(at, owner, &d, cone, ahead, splash);
+            self.radius_damage_entities(at, Some(id), None, owner, &d, cone, ahead, splash);
         }
         if d.proj_explosion == PROJEXP_FLASHBANG {
             self.flashbang_blast(at, &d, owner, &team);
@@ -1551,7 +1554,9 @@ impl Cod4Level {
                 continue;
             };
             let dist = (ps.origin - at).length();
-            if dist > reach || self.body_share(&ps, at, NO_CONE, Vec3::ZERO, MASK_FLASH_LOS) <= 0.0
+            let pass = [Some(slot as u32), None];
+            if dist > reach
+                || self.body_share(&ps, at, NO_CONE, Vec3::ZERO, MASK_FLASH_LOS, pass) <= 0.0
             {
                 continue;
             }
@@ -1605,7 +1610,8 @@ impl Cod4Level {
             if dist2 >= radius * radius {
                 continue;
             }
-            let share = self.body_share(&ps, origin, cone, cone_dir, MASK_RADIUS_LOS);
+            let pass = [Some(slot as u32), Some(inflictor.0)];
+            let share = self.body_share(&ps, origin, cone, cone_dir, MASK_RADIUS_LOS, pass);
             if share <= 0.0 {
                 continue;
             }
@@ -1693,7 +1699,7 @@ impl Cod4Level {
     /// under `mask` that reach the middle of his body (half way from the
     /// feet to the eye) and the four points 15 to either side of it across
     /// the line from the blast, raised and lowered by half the eye's
-    /// height.
+    /// height. `pass` is [`Self::blast_share`]'s.
     pub(super) fn body_share(
         &mut self,
         ps: &vcod_cod4::pmove::PlayerState,
@@ -1701,6 +1707,7 @@ impl Cod4Level {
         cone: f32,
         cone_dir: Vec3,
         mask: u32,
+        pass: [Option<u32>; 2],
     ) -> f32 {
         let feet = ps.origin;
         let eye = super::combat::view_origin(ps, self.level_time());
@@ -1708,13 +1715,25 @@ impl Cod4Level {
         let side = Vec3::new(-toward.y, toward.x, 0.0) * BODY_SIDE;
         let lift = Vec3::Z * ((eye.z - feet.z) * 0.5);
         let points = aim_points((eye + feet) * 0.5, side, lift, BODY_CORNERS);
-        self.blast_share(center, points, cone, cone_dir, mask, LineScore::Thirds)
+        self.blast_share(
+            center,
+            points,
+            cone,
+            cone_dir,
+            mask,
+            LineScore::Thirds,
+            pass,
+        )
     }
 
     /// `CanDamage` (0x80b1f60) over five points: the lines from `center`
     /// under `mask` that reach them unblocked, a point outside the cone
     /// (cosine `cone` about `cone_dir`; [`NO_CONE`] for none) left
-    /// untried, scored by `score`.
+    /// untried, scored by `score`. Each line is `SV_TracePassed` with the
+    /// locational flag (0x80b21f9 into 0x80b3f06), so it meets the
+    /// grenades by their model's collision too, all but the two `pass`
+    /// entities (the target and the inflictor, 0x80b21dc..0x80b21ef) and
+    /// what each threw (cod4-collision.md 3.4.1.5).
     pub(super) fn blast_share(
         &mut self,
         center: Vec3,
@@ -1723,13 +1742,22 @@ impl Cod4Level {
         cone_dir: Vec3,
         mask: u32,
         score: LineScore,
+        pass: [Option<u32>; 2],
     ) -> f32 {
         let in_cone =
             |p: Vec3| cone == NO_CONE || (p - center).normalize_or_zero().dot(cone_dir) >= cone;
-        let clear = points
+        let passed = |n: u32| pass.contains(&Some(n));
+        let grenades: Vec<_> = super::entity_damage::grenade_boxes(&mut self.rt.host, mask)
             .into_iter()
-            .filter(|&p| in_cone(p))
-            .map(|p| self.missile_trace(center, p, None, mask).fraction == 1.0);
+            .filter(|(b, owner, _)| !passed(b.id.0) && !owner.is_some_and(passed))
+            .map(|(b, _, _)| b)
+            .collect();
+        let clear = points.into_iter().filter(|&p| in_cone(p)).map(|p| {
+            self.missile_trace(center, p, None, mask).fraction == 1.0
+                && grenades
+                    .iter()
+                    .all(|b| b.trace_surfs(center, p, 1.0, mask).is_none())
+        });
         score.of(clear)
     }
 

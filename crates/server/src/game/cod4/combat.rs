@@ -582,6 +582,10 @@ pub fn view_origin(ps: &vcod_cod4::pmove::PlayerState, time: i32) -> Vec3 {
     vcod_cod4::pmove::aim::view_origin(ps, time)
 }
 
+/// The melee's contact, the point it was met at and the grenade met, if
+/// any, with its struck bone.
+type MeleeContact = (Contact, Vec3, Option<(u32, String)>);
+
 /// A trace's contact.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Contact {
@@ -879,8 +883,10 @@ impl Cod4Level {
     /// on a turret. The swing's contact ([`Self::melee_contact`]) on a
     /// body bleeds the attacker (`EV_MELEE_BLOOD`), raises `EV_MELEE_HIT`
     /// and deals `meleeDamage` plus `G_rand() % 5` as `MOD_MELEE` along
-    /// the view at the shot's time; on anything else `EV_MELEE_MISS`. The
-    /// event's parm is the knife bit.
+    /// the view at the shot's time; on anything else `EV_MELEE_MISS`, its
+    /// `otherEntityNum` the entity met, which takes the same damage when
+    /// it is open to it (a C4, 0x80a28b4..0x80a2956; cod4-collision.md
+    /// 3.4.1.5). The event's parm is the knife bit.
     pub(super) fn fire_melee(&mut self, slot: usize, game_time: i32) {
         let Some(ps) = self.pm_state(slot) else {
             return;
@@ -894,10 +900,11 @@ impl Cod4Level {
         let eye = view_origin(&ps, self.level_time());
         let view = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles));
         let bodies = self.rewound(game_time);
-        let Some((contact, at)) = self.melee_contact(slot, eye, view, &bodies) else {
+        let Some((contact, at, grenade)) = self.melee_contact(slot, eye, view, &bodies) else {
             return;
         };
         let victim = contact.client;
+        let met = grenade.as_ref().map(|(n, _)| *n);
         if victim.is_some()
             && let Some(p) = self.players[slot].as_mut()
         {
@@ -913,7 +920,10 @@ impl Cod4Level {
             },
             parm: i32::from(d.knife_model),
             surf_type: 0,
-            other: victim.map_or(vcod_cod4::pmove::ENTITYNUM_WORLD as u32, |v| v as u32),
+            other: victim
+                .map(|v| v as u32)
+                .or(met)
+                .unwrap_or(vcod_cod4::pmove::ENTITYNUM_WORLD as u32),
             attacker: 0,
             weapon: ps.weapon as i32,
             client_num: 0,
@@ -924,6 +934,22 @@ impl Cod4Level {
             origin2: None,
         };
         self.rt.with_host(|h, cx| h.add_temp_entity(cx, event));
+        if let Some((n, part)) = grenade
+            && let Some(ent) = self.takedamage_entity(n)
+        {
+            // `G_rand` is drawn only for a victim open to damage (0x80a28df).
+            let damage = d.melee_damage + self.rt.host.cod4_mut().rand() % 5;
+            self.damage_entity(
+                ent,
+                Some(slot),
+                damage,
+                0,
+                "MOD_MELEE",
+                view[0],
+                at,
+                ["", "", &part],
+            );
+        }
         let Some(victim) = victim else {
             return;
         };
@@ -952,16 +978,25 @@ impl Cod4Level {
     /// rays out to the [`MELEE_OFFSETS`] points at `player_meleeRange`,
     /// then the two edges joining the upper and the lower pair of corners,
     /// which must not start in solid. The first that ends on something
-    /// other than a [`SURF_MELEE_PASS`] surface wins: its contact and the
+    /// other than a [`SURF_MELEE_PASS`] surface wins: its contact, the
     /// point it was met at, `from + (to - from) fraction` rounded once
-    /// (0x80a243e..0x80a2471, 0x80a25c7..0x80a25fa).
+    /// (0x80a243e..0x80a2471, 0x80a25c7..0x80a25fa), and the grenade met,
+    /// if any, with the struck bone. `G_LocationalTrace` (0x80b4020) meets
+    /// the grenades by their model's collision under the melee's mask, all
+    /// but those `slot` threw (the pass record's owned-by test,
+    /// cod4-collision.md 3.4.1.5).
     fn melee_contact(
         &mut self,
         slot: usize,
         eye: Vec3,
         [forward, right, up]: [Vec3; 3],
         bodies: &HashMap<usize, Vec3>,
-    ) -> Option<(Contact, Vec3)> {
+    ) -> Option<MeleeContact> {
+        let grenades: Vec<_> = super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_MELEE)
+            .into_iter()
+            .filter(|(_, owner, _)| *owner != Some(slot as u32))
+            .map(|(b, _, _)| b)
+            .collect();
         let corners = melee_ends(eye, [forward, right, up]);
         let rays = corners.iter().map(|&end| (eye, end, false));
         let edges = [
@@ -969,11 +1004,28 @@ impl Cod4Level {
             (corners[3], corners[4], true),
         ];
         for (from, to, open_start) in rays.chain(edges) {
-            let c =
+            let mut c =
                 self.locational_trace_mask(from, to, slot, &BULLET_PRIORITY, bodies, MASK_MELEE);
+            let mut grenade = None;
+            for b in &grenades {
+                if let Some(h) = b
+                    .trace_surfs(from, to, c.fraction, MASK_MELEE)
+                    .filter(|h| h.fraction < c.fraction)
+                {
+                    c = Contact {
+                        fraction: h.fraction,
+                        client: None,
+                        hit_location: 0,
+                        surface_flags: h.surface_flags,
+                        startsolid: false,
+                    };
+                    grenade = Some((b.id.0, h.part));
+                }
+            }
             let met = c.fraction != 1.0 && c.surface_flags & SURF_MELEE_PASS == 0;
             if met && !(open_start && c.startsolid) {
-                return Some((c, vcod_common::x87::lerp_stored(from, to, c.fraction)));
+                let at = vcod_common::x87::lerp_stored(from, to, c.fraction);
+                return Some((c, at, grenade));
             }
         }
         None
