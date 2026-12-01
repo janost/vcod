@@ -15,13 +15,13 @@ ones are kept at the end for the causes they name.
 
 By how much a player notices.
 
-- `cod4_use_key_swap_ab`'s `GAPS`: from 46600 the target's killcam
-  carries the shooter's `delta_angles` and yaw coded once where ours
-  codes the archive twice, a short nearer zero (cod4-gsc.md 9.1.1). Unread:
-  what makes 1.7's archive read once there.
 - `cod4_mounted_saw_ab`'s `GAPS`: the barrel's angles and the gunner's
   origin a few ulps off, and the watcher's spawn off a spectator view of
   94 (cod4-gsc.md 9.2.1).
+- A blast walks its victims in entity order where retail walks its area
+  list's world sector tree: the `damage` notifies and the callbacks come
+  in another order (cod4-collision.md 3.4.1.5). A script trace meets no
+  model-less script model's link box (cod4-combat.md 10.10.1).
 
 ## 2. Not gaps
 
@@ -129,6 +129,11 @@ and `bravo` (a spectator); the console commands went over rcon, then
 
 ## 6. Closed
 
+- `cod4_use_key_swap_ab`'s killcam read the shooter's `delta_angles` and
+  yaw coded twice where retail's read them once: 1.7's archive caches a
+  keyframe raw every `sv_fps + 1` frames and codes the frames between
+  against it (cod4-combat.md 7.2). The gate holds no `GAPS`.
+
 - The use key's weapon swap is 1.7's `Touch_Item` arm: the gun in hand
   set at rest where the taken one lay with its angles and ground,
   `EV_ITEM_PICKUP` with the new weapon, `weapon` 0 on the pickup frame
@@ -209,7 +214,8 @@ and `bravo` (a spectator); the console commands went over rcon, then
   `solid` write a script model's contents; glass needs only
   `Bullet_FireExtended`'s contents bit (cod4-combat.md 13.1, 13.2). The
   stock destructible cars and barrels break under rounds and blasts
-  (13, `game::cod4::entity_damage`).
+  (13, `game::cod4::entity_damage`); a script's `radiusDamage` runs the
+  missiles' walk (10.10.1, `game::cod4::radius`).
 - Rounds and a missile's step meet grenades by their projectile model's
   collision, the shooter's own included, and a missile's knock damages an
   entity open to damage, so a C4 goes off under fire

@@ -1483,29 +1483,62 @@ but where marked:
     `onLine` took 188, `aside` 187. The `bulletTrace` along the line met the
     shooter's C4 at fraction 0.557. So the C4 between them stopped all five
     lines to `onLine`'s 2-unit box.
-- vcod: `entity_damage::radius_damage_entities` walks every entity open to
-  damage but the clients, `ignore` and the inflictor, in entity order: a
-  grenade by the link box above (`BlastBox::linked`), a script model with
+- vcod: `radius::victims` walks every entity open to damage but `ignore`
+  and the inflictor: a grenade by the link box above
+  (`entity_damage::blast_box`, `BlastBox::linked`), a script model with
   model collision by its surfaces' bounds, a model-less one by its link
-  box. `missile::blast_share` folds `entity_damage::grenade_boxes` under
-  the caller's mask into each line, skipping the target, the inflictor and
-  what each threw. `combat::melee_contact` folds them under the melee's
-  mask, skipping what the swinger threw, and `fire_melee` names the
-  grenade in the miss event and damages one open to damage.
-  `explode_missile` truncates the point. `blast_tests::a_frag_beside_a_c4_sets_it_off`,
+  box. `radius::blast_share` folds the script models
+  (`entity_damage::script_model_boxes`), the grenades
+  (`entity_damage::grenade_boxes`) and the helicopters (`heli_trace`,
+  contents 0x2080, cod4-gsc.md 3.2) under the caller's mask into each line,
+  skipping the target, the inflictor and what each threw.
+  `combat::melee_contact` folds the script models and the entities open to
+  damage (`entity_damage::entity_boxes`), the grenades, skipping what the
+  swinger threw, and the brush entities under the melee's mask, and
+  `fire_melee` names the entity in the miss event and damages one open to
+  damage with the struck surface's names. `explode_missile` truncates the
+  point. `blast_tests::a_frag_beside_a_c4_sets_it_off`,
   `a_c4_between_a_blast_and_its_target_shields_it` and
   `a_knife_sets_off_another_players_c4_but_passes_its_own` replay the
   three runs' shapes. VERIFIED (the runs, ours). Before, no blast or knife
   reached a C4 and no grenade stopped a blast's line.
+- A script model in a blast's line stops it: the `radius_damage` take's
+  sedan, not open to damage, stopped all five lines to a target past it
+  (cod4-combat.md 10.10.1). VERIFIED (the take). Its contents 0x2080 share
+  0x2000 with 0x802011. VERIFIED (the immediates). `radius::tests` reads
+  the take's rows. VERIFIED (the run, ours). Before, vcod's lines met no
+  script model and the target took 80.
+- The knife meets a script model as it meets a C4: `G_LocationalTrace`
+  under 0x2806891 shares 0x2080 with its contents. VERIFIED (the
+  immediates). The damage a sedan open to damage takes, and its names, are
+  the C4 knife's arm. INFERRED (no knife take on a script model).
+  `blast_tests::a_knife_meets_a_sedan_and_damages_it_once_open`.
 - Order: retail walks the area list, so the take's `aside` (entity 323)
-  took its damage before the C4 (315); vcod walks the clients, the
-  helicopters, then the entities by number. VERIFIED (the take, the code,
-  ours).
+  took its damage before the C4 (315); vcod walks the clients by slot, then
+  the helicopters and the entities by number. VERIFIED (the take, the
+  code, ours). `radius_damage`'s `order` rows (cod4-combat.md 10.10.1)
+  show the list follows the place, not the spawn or the last link.
+  VERIFIED (the take).
+- `CM_AreaEntities` (0x811f386) packs its query (mins, maxs, list, count,
+  cap, contents) and walks the world sector tree from node 1 through
+  0x811f21e. VERIFIED (the instructions), each item:
+  - The nodes are 28 bytes from 0x889e23c, a free list head at 0x889e238.
+    A node whose contents word (+4) shares no bit with the query's is
+    skipped (0x811f23c..0x811f242).
+  - Its own entities come first: the list from +0xc, each next at the
+    entity's sector link +2, each kept when its `r.contents` meets the
+    query and its `absmin`..`absmax` touches the box, appended in list
+    order (0x811f248..0x811f30d); a full list is a `Com_Error`
+    (0x811f36a).
+  - Then the split on axis +0x14 at +0x10: a box reaching past it walks
+    child +0x18, and child +0x1a as well when it also reaches below, +0x18
+    first; a box wholly below walks +0x1a alone (0x811f313..0x811f365).
+  - The link side (0x811e860..0x811f21e) builds and prunes those nodes;
+    vcod keeps no such tree for CoD4 and orders by number. INFERRED (the
+    callers of the pool).
 - Not taken: a claymore's chain, by the same box and arm. INFERRED. A
   thrower's own grenade lying in his blast's line to himself is passed
-  (the pass above). VERIFIED (the instructions). A script model with a
-  model in a blast's line shares 0x2000 with 0x802011 and so should stop
-  it too; vcod's lines meet none. INFERRED.
+  (the pass above). VERIFIED (the instructions).
 
 ### 3.5 The client's leaf list
 

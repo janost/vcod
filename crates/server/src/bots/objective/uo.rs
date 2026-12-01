@@ -43,9 +43,20 @@ impl Bot {
                     // too. Else wait on a post near the goal, in cover
                     // from its ways in, while the rest bring it back.
                     if let Some(d) = c.ours.dropped
-                        && dist_sq(view.origin, d.stand) < CTF_RETURN_NEAR * CTF_RETURN_NEAR
+                        && (c.alone
+                            || dist_sq(view.origin, d.stand) < CTF_RETURN_NEAR * CTF_RETURN_NEAR)
                     {
                         return Some(ObjTarget::Deliver(d.stand));
+                    }
+                    // Alone there is no rest: after their carrier where
+                    // he was seen, else between his goal and ours, where
+                    // a lone one hunting us comes (bot-objectives.md 14.15).
+                    if c.alone {
+                        return Some(match c.hunt {
+                            Some(at) => ObjTarget::Chase(at),
+                            None if self.obj.ctf_back => ObjTarget::Sweep(c.theirs.goal.stand),
+                            None => ObjTarget::Sweep(c.ours.goal.stand),
+                        });
                     }
                     return Some(guard(c.theirs.goal.stand));
                 }

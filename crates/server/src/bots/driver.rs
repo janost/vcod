@@ -1130,7 +1130,8 @@ fn deal_far(
 /// A `ctf` side's bots sent after the enemy carrying its flag
 /// (bot-objectives.md 14): while one of them saw him within
 /// [`CARRIER_MS`], the [`HUNTERS`] nearest that sighting, with
-/// `Bot::cues` on, chase it ([`super::CtfView::hunt`]).
+/// `Bot::cues` on, chase it ([`super::CtfView::hunt`]): those not carrying
+/// the other flag, or a side's lone carrier ([`super::CtfView::alone`]).
 fn deal_hunt(
     kept: &mut super::posts::Posts,
     views: &mut [(usize, BotView)],
@@ -1169,7 +1170,9 @@ fn deal_hunt(
         let mut hunters: Vec<(f32, usize)> = views
             .iter()
             .filter(|(s, v)| mine(*s) && v.playing && !v.dead && cues(*s))
-            .filter(|(_, v)| matches!(v.uo.as_ref(), Some(UoView::Ctf(c)) if !c.carrying))
+            .filter(
+                |(_, v)| matches!(v.uo.as_ref(), Some(UoView::Ctf(c)) if !c.carrying || c.alone),
+            )
             .map(|(s, v)| (super::dist_sq(v.origin, at), *s))
             .collect();
         hunters.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));

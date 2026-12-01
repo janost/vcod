@@ -1528,7 +1528,8 @@ first everywhere.
 
 - **ctf.** The carrier makes for the carried flag's goal, and while his own
   flag is away returns it from near or waits on a post round the goal
-  (14.11). His own flag lying out is returned by a touch: a
+  (14.11); alone on his side he returns it from anywhere and goes after
+  its carrier (14.15). His own flag lying out is returned by a touch: a
   defender goes for it, and so does an attacker within 1000 units or one whose
   team's carrier is out. A defender stands by his flag at home, or by the goal
   its carrier needs while it is carried. An attacker takes the other flag, at
@@ -1947,8 +1948,9 @@ bots, shoot off; `four_uo_bots_end_a_bas_round_without_shooting`;
   2 to 160: 80 took a flag and 10 captured, on c6d7e1bd9 and with 10.8's
   changes alike (seed 146 captured on the second only, seed 54 on the
   first). The test's comment had 54 before the jump cue and 47 on
-  2026-10-21. VERIFIED (measured, 2026-11-14). Not traced; the gate's
-  five seeds still capture on seed 16.
+  2026-10-21. VERIFIED (measured, 2026-11-14). Traced in 14.15: every
+  seed has drawn the same spawns since 777a5d9c3, and a lone carrier
+  waited at home for good.
 - Current numbers (2026-10-20, master a5c81855 against the weapon rules above,
   the four-bot shooting gate, all five maps, seeds 1 to 11 odd), VERIFIED
   (measured): all 60 runs end on their bases. After: mp_foy 10359 to 14239,
@@ -6435,3 +6437,61 @@ mp_carentan seeds 1-4 score 196-266 → 201-279, kills 464 → 483, stalled 0
 both; 1.1 mp_carentan seeds 1-4 205-314 → 223-306, kills 519 → 529,
 stalled 0 both. The gate passes at seed 1 again, and the ignored `bots::`
 set at 1.1 and UO.
+
+### 14.15 A lone `ctf` carrier, 2026-12-01
+
+Retail has no bots; this section is measured on vcod-server only.
+
+The 80-seed tally of 7.2 (`uo_bots_take_and_capture_a_flag_on_cassino`'s
+set: two shooting bots on mp_cassino, a pickup within 3000 ticks and a
+capture within 4000 more, the even seeds 2 to 160), rerun by build.
+VERIFIED (measured, the test profile, a scratch test running that set):
+
+| Build | taken | captured | distinct pickup ticks |
+|---|---|---|---|
+| a76984bc2 (2026-10-22) | 80 | 38 | 71 |
+| e361d074a (2026-11-13) | 80 | 46 | 61 |
+| 777a5d9c3 (2026-11-13) | 80 | 9 | 43 |
+| c6d7e1bd9 (the 7.2 tally) | 80 | 10 | 43 |
+| 704bb7638 (2026-11-14) | 80 | 72 | 42 |
+| fdbe1e34f (14.11) | 80 | 10 | 42 |
+| master 9747fbbdd | 80 | 39 | 71 |
+| master, `ctf_carry` off | 80 | 64 | |
+| this rule | 80 | 60 | |
+
+- The fall to 10 that 7.2 recorded is 777a5d9c3, which moved the
+  script's draws onto `holdrand` (cod11-map-cycle.md 4.8). VERIFIED
+  (measured, a first-parent bisect of the tally from a76984bc2 to
+  c6d7e1bd9). `holdrand` is seeded from the level seed alone, which
+  `Server::test_seed_rng` does not reach, so every seed of the set draws
+  the same spawns. VERIFIED (measured, a per-40-tick print of the bots,
+  master): at tick 120 seeds 2, 4, 6, 8, 136, 144, 150 and 156 all stand
+  the axis bot at (-145, 774, 52) and the allied one at (5815, -1921,
+  52). Since then the set measures one spawn layout under 80 bot draws,
+  not 80 layouts, and a bot change moves it by as much as 62 of 80
+  (704bb7638 to fdbe1e34f). Left as it is here; the 1.1 tests that
+  stood on the old picks pin theirs (cod11-map-cycle.md 4.8).
+- What held captures down on master. VERIFIED (the print, seed 40):
+  each bot takes the other's flag, the two pass each other on the way
+  home with no kill, and each then waits on a post round his own goal
+  for his flag (14.11), the axis one round (-150, 0) and the allied one
+  round (4950, -2000), from tick 2900 to the window's end. Nobody else is
+  on either side to bring a flag back, so neither capture can come.
+  INFERRED (`Bot::uo_target`, `deal_hunt`): the wait leaves the return
+  to teammates, and the hunt that sends them takes no carrier.
+- The rule. A side's only player (`CtfView::alone`: no other slot on its
+  team, humans counted) carrying the other flag returns his own lying out
+  from any distance, not only within `CTF_RETURN_NEAR`; with it carried,
+  he is one of `deal_hunt`'s hunters, and with no fresh sighting he walks
+  out to the goal their carrier captures at and back to his own, turning
+  at each end (`ObjTarget::Sweep`, `Objective::ctf_back`;
+  `a_lone_ctf_carrier_goes_for_his_own_flag`). VERIFIED (the code).
+  Sent only to their goal, the two lone carriers of seed 40 swapped
+  bases and waited there instead (39 of 80, the same as without). VERIFIED
+  (measured, the print). Walking back and forth, they meet: seed 144's two
+  passed each other on different ways three times before the kill at
+  tick 4613. VERIFIED (the print).
+- With a teammate on the side nothing changes: `alone` is false, and
+  the wait, the near return and the hunters are as before. VERIFIED
+  (the code). `bot_match`'s `ctf` sets (14.11 to 14.13) run 10 bots and
+  never meet the rule.

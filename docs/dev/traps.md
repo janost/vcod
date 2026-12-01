@@ -322,6 +322,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   library keeps none until `nav::set_disk_cache` names a directory, which
   only `main.rs` does. A change to the build needs no version bump: a new
   binary misses every file an old one wrote.
+- A `ctf` carrier waits round his goal for teammates to bring his flag
+  back, but not when he is his side's only player (`CtfView::alone`): he
+  returns it from anywhere and hunts its carrier. Waiting, two lone
+  carriers each held the other's flag at home for good, and sent to the
+  other's goal they swapped bases (bot-objectives.md 14.15).
+- `Server::test_seed_rng` does not reach the script's `holdrand`: every
+  seed of a test draws the first level's spawns alike. An 80-seed bot
+  tally on one map measures one spawn layout (bot-objectives.md 14.15).
 
 ## CoD1 1.1 and 1.5
 
@@ -1212,6 +1220,10 @@ otherwise.
   (`cod4::capture_ab`); a fixed order read as damage applied a frame late
   (cod4-combat.md 15). Two probes' sends can tie to the ms: the pair's
   `ties` names retail's order off its snapshots (cod4-gsc.md 9.1.1).
+- A killcam's archived playerstate is coded against a raw keyframe, one
+  every `sv_fps + 1` frames counted from the first `SV_Frame`: the spawn
+  frames archive nothing. Coding every frame once, or counting the spawn
+  frames, reads a negative angle a short nearer zero (cod4-combat.md 7.2).
 - 1.7 snaps with `(int)` casts, which give +0 where Rust's `trunc` gives
   -0, and a -100 angle field sends -0 as the smallest float: snap with
   `as i32 as f32` (cod4-gsc.md 9.1.1).
