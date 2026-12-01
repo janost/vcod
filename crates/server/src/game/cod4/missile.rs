@@ -34,6 +34,7 @@ use vcod_gsc::{EntId, Value};
 use super::clip::Cod4Clip;
 use super::combat::{BULLET_PRIORITY, WEAPTYPE_PROJECTILE};
 use super::level::{Cod4Level, PsExt, ps};
+use super::radius::{self, Blast4, MASK_RADIUS_LOS, NO_CONE, RADIUS_DFLAGS, Victim};
 
 /// `trType`: still, straight (the spin) and the arc.
 pub const TR_STATIONARY: u32 = 0;
@@ -45,10 +46,9 @@ const NONE: u32 = 1023;
 const WORLD: u32 = 1022;
 /// The grenade's clip mask (`G_InitGrenadeEntity`, MP).
 const MASK_GRENADE: u32 = 0x280_6891;
-/// `CanDamage`'s mask and the explode's ground trace's.
-pub(super) const MASK_RADIUS_LOS: u32 = 0x80_2011;
 /// The flashbang's `CanDamage` mask (the flashbang blast).
 const MASK_FLASH_LOS: u32 = 0x801;
+/// The explode's ground trace's mask.
 const MASK_EXPLODE_DOWN: u32 = 0x811;
 /// A missile meeting the sky bit (0x4) is freed without a burst.
 use vcod_common::clipmap::SURF_SKY;
@@ -1345,11 +1345,8 @@ impl Cod4Level {
         if d.explosion_inner_damage != 0
             && let Some(owner) = owner
         {
-            let cone = cone_cos(d);
-            self.radius_damage(endpos, id, owner, d, cone, dir, player, load.splash);
-            self.radius_damage_helis(endpos, owner, d, heli, load.splash);
-            let struck = Some(tr.entity);
-            self.radius_damage_entities(endpos, Some(id), struck, owner, d, cone, dir, load.splash);
+            let blast = Blast4::of(d, endpos, id, cone_cos(d), dir);
+            self.radius_damage(&blast, Some(tr.entity), owner, d, load.splash);
             if let Some(thrower) = self.rt.client_entity(owner) {
                 let args = self.rt.with_host(|_, cx| {
                     vec![
@@ -1491,10 +1488,8 @@ impl Cod4Level {
         self.raise_burst(at, weapon, &d, now);
         if let Some(owner) = owner.filter(|_| d.explosion_inner_damage != 0) {
             let [ahead, _, _] = vcod_common::x87::angle_vectors_libm(facing);
-            let (cone, splash) = (cone_cos(&d), "MOD_GRENADE_SPLASH");
-            self.radius_damage(at, id, owner, &d, cone, ahead, None, splash);
-            self.radius_damage_helis(at, owner, &d, None, splash);
-            self.radius_damage_entities(at, Some(id), None, owner, &d, cone, ahead, splash);
+            let blast = Blast4::of(&d, at, id, cone_cos(&d), ahead);
+            self.radius_damage(&blast, Some(id.0), owner, &d, "MOD_GRENADE_SPLASH");
         }
         if d.proj_explosion == PROJEXP_FLASHBANG {
             self.flashbang_blast(at, &d, owner, &team);
@@ -1555,9 +1550,16 @@ impl Cod4Level {
             };
             let dist = (ps.origin - at).length();
             let pass = [Some(slot as u32), None];
-            if dist > reach
-                || self.body_share(&ps, at, NO_CONE, Vec3::ZERO, MASK_FLASH_LOS, pass) <= 0.0
-            {
+            let blast = Blast4 {
+                origin: at,
+                inflictor: None,
+                inner: 0.0,
+                outer: 0.0,
+                radius: reach,
+                cone: NO_CONE,
+                cone_dir: Vec3::ZERO,
+            };
+            if dist > reach || self.body_share(&ps, &blast, MASK_FLASH_LOS, pass) <= 0.0 {
                 continue;
             }
             let nearness = if dist <= full {
@@ -1579,186 +1581,86 @@ impl Cod4Level {
         }
     }
 
-    /// `G_RadiusDamage` on the players (10.3): each one playing, open to
-    /// damage and not `ignore`, whose origin lies inside the blast's
-    /// radius takes the falloff at his distance times his `CanDamage`
-    /// share, radius flags (5), pushed from the blast toward a point 24
-    /// over his feet. Slot order here, where retail walks its area list.
-    #[expect(clippy::too_many_arguments)]
+    /// `G_RadiusDamage` (0x80b2f8c, 10.3): the burst `blast` of weapon `d`
+    /// thrown by `attacker` walks [`radius::victims`] but `ignore` (the
+    /// entity it struck, or the bursting grenade): each client, helicopter
+    /// and entity open to damage it reaches takes its share, radius flags
+    /// (5), pushed from the blast toward it.
     pub(super) fn radius_damage(
         &mut self,
-        origin: Vec3,
-        inflictor: EntId,
+        blast: &Blast4,
+        ignore: Option<u32>,
         attacker: usize,
         d: &WeaponDef,
-        cone: f32,
-        cone_dir: Vec3,
-        ignore: Option<usize>,
         mod_: &'static str,
     ) {
-        let radius = blast_radius(d);
-        for slot in (0..self.players.len()).filter(|&s| Some(s) != ignore) {
-            if !self.rt.client_vitals(slot).takedamage {
-                continue;
+        let victims = radius::victims(&self.rt.host, ignore, blast.inflictor);
+        for v in victims {
+            match v {
+                Victim::Client(slot) => {
+                    let Some(ps) = self.pm_state(slot) else {
+                        continue;
+                    };
+                    let now = self.level_time();
+                    let brushes = &self.brushes;
+                    let Some((damage, push)) = self.rt.with_host(|h, cx| {
+                        radius::client_reach(h, cx, brushes, blast, slot, &ps, now, MASK_RADIUS_LOS)
+                    }) else {
+                        continue;
+                    };
+                    self.combat.splashes.push((slot, damage));
+                    let who = Parties {
+                        victim: slot,
+                        attacker,
+                    };
+                    let (inflictor, at) = (blast.inflictor, blast.origin);
+                    self.damage_from(who, inflictor, d, damage, RADIUS_DFLAGS, mod_, push, at, 0);
+                }
+                Victim::Heli(id) => {
+                    let Some((damage, push)) =
+                        radius::heli_reach(&self.rt.host, &self.brushes, blast, id)
+                    else {
+                        continue;
+                    };
+                    let at = blast.origin;
+                    self.damage_heli(id, Some(attacker), d, damage, RADIUS_DFLAGS, mod_, push, at);
+                }
+                Victim::Entity(id) => {
+                    let brushes = &self.brushes;
+                    let Some((damage, push)) = self
+                        .rt
+                        .with_host(|h, cx| radius::entity_reach(h, cx, brushes, blast, id))
+                    else {
+                        continue;
+                    };
+                    let (at, names) = (blast.origin, ["", "", ""]);
+                    self.damage_entity(
+                        id,
+                        Some(attacker),
+                        damage,
+                        RADIUS_DFLAGS,
+                        mod_,
+                        push,
+                        at,
+                        names,
+                    );
+                }
             }
-            let spectating = vcod_cod4::pmove::pm_type::SPECTATOR;
-            let Some(ps) = self.pm_state(slot).filter(|ps| ps.pm_type < spectating) else {
-                continue;
-            };
-            let off = ps.origin - origin;
-            let dist2 = off.length_squared();
-            if dist2 >= radius * radius {
-                continue;
-            }
-            let pass = [Some(slot as u32), Some(inflictor.0)];
-            let share = self.body_share(&ps, origin, cone, cone_dir, MASK_RADIUS_LOS, pass);
-            if share <= 0.0 {
-                continue;
-            }
-            let damage = (falloff(d, dist2.sqrt(), radius) * share) as i32;
-            self.combat.splashes.push((slot, damage));
-            let push = off + Vec3::Z * 24.0;
-            self.damage_from(
-                Parties {
-                    victim: slot,
-                    attacker,
-                },
-                Some(inflictor),
-                d,
-                damage,
-                RADIUS_DFLAGS,
-                mod_,
-                push,
-                origin,
-                0,
-            );
         }
     }
 
-    /// `G_RadiusDamage` over the helicopters but `ignore` (the one a
-    /// rocket struck): one inside the radius of the blast, measured to its
-    /// box (its collision surfaces' bounds at its origin, unturned), takes
-    /// the inner damage falling to the outer at the edge when a trace
-    /// from the blast to the box's middle (0x802011, the helicopter not in
-    /// it) is clear, radius flags (5), toward the middle. INFERRED:
-    /// `CanDamage`'s corner traces and the turned box are left
-    /// out.
-    fn radius_damage_helis(
-        &mut self,
-        origin: Vec3,
-        attacker: usize,
-        d: &WeaponDef,
-        ignore: Option<EntId>,
-        mod_: &'static str,
-    ) {
-        let radius = (d.explosion_radius as f32).max(1.0);
-        let c4 = self.rt.host.cod4();
-        let boxes: Vec<(EntId, Vec3, Vec3)> = c4
-            .helis
-            .iter()
-            .filter(|h| Some(h.id) != ignore)
-            .filter_map(|h| {
-                let surfs = c4.model_coll.get(&h.model.to_ascii_lowercase())?;
-                let (lo, hi) = surfs.iter().fold(
-                    (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
-                    |(lo, hi), s| (lo.min(Vec3::from(s.mins)), hi.max(Vec3::from(s.maxs))),
-                );
-                Some((h.id, h.origin + lo, h.origin + hi))
-            })
-            .collect();
-        for (id, lo, hi) in boxes {
-            let dist = (origin.clamp(lo, hi) - origin).length();
-            if dist >= radius {
-                continue;
-            }
-            let mid = (lo + hi) * 0.5;
-            if self
-                .missile_trace(origin, mid, None, MASK_RADIUS_LOS)
-                .fraction
-                < 1.0
-            {
-                continue;
-            }
-            let damage = (d.explosion_inner_damage - d.explosion_outer_damage) as f32
-                * (1.0 - dist / radius)
-                + d.explosion_outer_damage as f32;
-            self.damage_heli(
-                id,
-                Some(attacker),
-                d,
-                damage as i32,
-                5,
-                mod_,
-                mid - origin,
-                origin,
-            );
-        }
-    }
-
-    /// `CanDamage` on a client (10.3): the share of lines from `center`
-    /// under `mask` that reach the middle of his body (half way from the
-    /// feet to the eye) and the four points 15 to either side of it across
-    /// the line from the blast, raised and lowered by half the eye's
-    /// height. `pass` is [`Self::blast_share`]'s.
+    /// [`radius::body_share`] on this level's brush entities.
     pub(super) fn body_share(
         &mut self,
         ps: &vcod_cod4::pmove::PlayerState,
-        center: Vec3,
-        cone: f32,
-        cone_dir: Vec3,
+        blast: &Blast4,
         mask: u32,
         pass: [Option<u32>; 2],
     ) -> f32 {
-        let feet = ps.origin;
-        let eye = super::combat::view_origin(ps, self.level_time());
-        let toward = (center - feet).with_z(0.0).normalize_or_zero();
-        let side = Vec3::new(-toward.y, toward.x, 0.0) * BODY_SIDE;
-        let lift = Vec3::Z * ((eye.z - feet.z) * 0.5);
-        let points = aim_points((eye + feet) * 0.5, side, lift, BODY_CORNERS);
-        self.blast_share(
-            center,
-            points,
-            cone,
-            cone_dir,
-            mask,
-            LineScore::Thirds,
-            pass,
-        )
-    }
-
-    /// `CanDamage` (0x80b1f60) over five points: the lines from `center`
-    /// under `mask` that reach them unblocked, a point outside the cone
-    /// (cosine `cone` about `cone_dir`; [`NO_CONE`] for none) left
-    /// untried, scored by `score`. Each line is `SV_TracePassed` with the
-    /// locational flag (0x80b21f9 into 0x80b3f06), so it meets the
-    /// grenades by their model's collision too, all but the two `pass`
-    /// entities (the target and the inflictor, 0x80b21dc..0x80b21ef) and
-    /// what each threw (cod4-collision.md 3.4.1.5).
-    pub(super) fn blast_share(
-        &mut self,
-        center: Vec3,
-        points: [Vec3; 5],
-        cone: f32,
-        cone_dir: Vec3,
-        mask: u32,
-        score: LineScore,
-        pass: [Option<u32>; 2],
-    ) -> f32 {
-        let in_cone =
-            |p: Vec3| cone == NO_CONE || (p - center).normalize_or_zero().dot(cone_dir) >= cone;
-        let passed = |n: u32| pass.contains(&Some(n));
-        let grenades: Vec<_> = super::entity_damage::grenade_boxes(&mut self.rt.host, mask)
-            .into_iter()
-            .filter(|(b, owner, _)| !passed(b.id.0) && !owner.is_some_and(passed))
-            .map(|(b, _, _)| b)
-            .collect();
-        let clear = points.into_iter().filter(|&p| in_cone(p)).map(|p| {
-            self.missile_trace(center, p, None, mask).fraction == 1.0
-                && grenades
-                    .iter()
-                    .all(|b| b.trace_surfs(center, p, 1.0, mask).is_none())
-        });
-        score.of(clear)
+        let now = self.level_time();
+        let brushes = &self.brushes;
+        self.rt
+            .with_host(|h, cx| radius::body_share(h, cx, brushes, ps, now, blast, mask, pass))
     }
 
     /// The missiles and the bursts as 1.7 sends them: a grenade's `ET_MISSILE`
@@ -2515,61 +2417,6 @@ const SMOKE_CLOUD: u32 = 0x9_0000;
 const SMOKE_CLOUD_MS: i32 = 61_000;
 /// How long a smoke grenade may stay in the air past its fuse.
 const SMOKE_AIR_LIMIT_MS: i32 = 60_000;
-/// A blast's damage flags, the radius flags 5 (10.3).
-const RADIUS_DFLAGS: i32 = 5;
-/// The cone cosine of a blast that reaches all round.
-const NO_CONE: f32 = -1.0;
-/// How far to either side of a body's middle `CanDamage` aims.
-const BODY_SIDE: f32 = 15.0;
-/// The order `CanDamage` takes its four corners in, as (side, height)
-/// signs: a body's flips the height first, an entity's box the side.
-const BODY_CORNERS: [(f32, f32); 4] = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)];
-pub(super) const BOX_CORNERS: [(f32, f32); 4] =
-    [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)];
-
-/// How `CanDamage` scores its lines. A client takes a third a clear
-/// line, all from three on (0x80b23a4..0x80b23c4); any other entity all
-/// on its first clear line and nothing without one (0x80b2f46, the five
-/// tries from 0x80b2bfa).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum LineScore {
-    Thirds,
-    FirstClear,
-}
-
-impl LineScore {
-    /// The scale for the lines' outcomes in order, `true` for a clear one;
-    /// `FirstClear` stops at the first.
-    pub(super) fn of(self, mut clear: impl Iterator<Item = bool>) -> f32 {
-        match self {
-            Self::Thirds => clear.filter(|&c| c).count().min(3) as f32 / 3.0,
-            Self::FirstClear => f32::from(u8::from(clear.any(|c| c))),
-        }
-    }
-}
-
-/// `CanDamage`'s five points: `mid`, then `mid` pushed by `side` and
-/// `up` with each pair of `corners`' signs.
-pub(super) fn aim_points(mid: Vec3, side: Vec3, up: Vec3, corners: [(f32, f32); 4]) -> [Vec3; 5] {
-    let mut points = [mid; 5];
-    for (p, (s, u)) in points[1..].iter_mut().zip(corners) {
-        *p = mid + side * s + up * u;
-    }
-    points
-}
-
-/// A blast's reach: `explosionRadius`, at least 1.
-pub(super) fn blast_radius(d: &WeaponDef) -> f32 {
-    (d.explosion_radius as f32).max(1.0)
-}
-
-/// A blast's damage at `dist` of its `radius`: the inner damage falling
-/// linearly to the outer at the edge.
-pub(super) fn falloff(d: &WeaponDef, dist: f32, radius: f32) -> f32 {
-    (d.explosion_inner_damage - d.explosion_outer_damage) as f32 * (1.0 - dist / radius)
-        + d.explosion_outer_damage as f32
-}
-
 /// The contact's time inside the frame: the frame's ms times the
 /// fraction, stored as a float and truncated (0x80946ba, 0x80930e3).
 fn contact_time(prev: i32, now: i32, fraction: f32) -> i32 {
@@ -2838,16 +2685,6 @@ mod tests {
         assert_eq!(cos(0.0), 1.0);
         assert_eq!(cos(60.0), 0.5);
         assert_eq!(cos(100.0).to_bits(), 3_190_935_763);
-    }
-
-    #[test]
-    fn a_client_takes_thirds_and_an_entity_its_first_clear_line() {
-        let lines = [false, true, false, false, false];
-        assert_eq!(LineScore::Thirds.of(lines.into_iter()), 1.0 / 3.0);
-        assert_eq!(LineScore::FirstClear.of(lines.into_iter()), 1.0);
-        assert_eq!(LineScore::Thirds.of([true; 5].into_iter()), 1.0);
-        assert_eq!(LineScore::FirstClear.of([false; 5].into_iter()), 0.0);
-        assert_eq!(LineScore::Thirds.of([false; 5].into_iter()), 0.0);
     }
 
     /// A repulsor above the line pushes as one on it: its offset off the

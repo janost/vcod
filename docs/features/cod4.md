@@ -417,8 +417,12 @@ against a retail kill capture, entity numbers included:
   Rounds meet any C4 by its collision, and a flying grenade meets
   another player's: a round or a grenade's knock sets it off, and the
   grenade bounces off it (cod4-collision.md 3.4.1.4). A blast or another
-  player's knife sets off a C4 or claymore, and a C4 lying in a blast's
-  line stops it (3.4.1.5).
+  player's knife sets off a C4 or claymore, and a C4 or a car lying in a
+  blast's line stops it; a knife meets a car and damages one open to
+  damage (3.4.1.5). A script's `radiusDamage` (a bomb's, a car's
+  explosion) runs 1.7's walk with its attacker, means of death and
+  weapon; its victims come in entity order where retail's come in its
+  area list's (cod4-combat.md 10.10.1).
 - Rockets wobble, curve and accelerate as 1.7's do; an RPG bends toward
   the helicopter's attractor; the helicopter's guided rockets steer.
 - Melee swings and hurts; `kill` works under `sv_cheats` (10.4, 10.5).

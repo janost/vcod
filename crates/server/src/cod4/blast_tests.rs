@@ -846,3 +846,86 @@ fn a_knife_sets_off_another_players_c4_but_passes_its_own() {
     assert_eq!(others, vec![false, true]);
     assert_eq!(gone, vec![false, true]);
 }
+
+/// A knife swing meets a script model by its model's collision
+/// (`G_LocationalTrace` under 0x2806891 meets contents 0x2080): a sedan
+/// before the swinger stops it, the miss event naming the car, and once
+/// open to damage the car takes `meleeDamage` plus `G_rand() % 5`,
+/// `MOD_MELEE`, flags 0, the struck surface's bone the part
+/// (cod4-collision.md 3.4.1.5).
+#[test]
+fn a_knife_meets_a_sedan_and_damages_it_once_open() {
+    let mut car = None;
+    let mut swings = Vec::new();
+    let ran = run(&mut |level, svs| {
+        if svs == ACT_MS {
+            let ps = level.pm_state(1).unwrap();
+            let eye = crate::game::cod4::combat::view_origin(&ps, svs);
+            let yaw = ps.view_angles[1];
+            let [forward, _, _] = vcod_common::x87::angle_vectors_libm(Vec3::new(0.0, yaw, 0.0));
+            let at = eye + forward * 70.0 - Vec3::Z * 30.0;
+            car = Some(level.rt.with_host(|h, cx| {
+                let name = Value::String(cx.intern_exact("script_model"));
+                let Ok(Value::Entity(id)) = crate::game::builtins::entity::spawn(
+                    h,
+                    cx,
+                    None,
+                    &[name, Value::Vector(at.to_array())],
+                ) else {
+                    panic!("no script model");
+                };
+                let angles = cx.intern_folded("angles");
+                let turned = Value::Vector([0.0, yaw + 90.0, 0.0]);
+                vcod_gsc::Host::set_field(h, cx, id, angles, turned).unwrap();
+                let model =
+                    Value::String(cx.intern_exact("vehicle_80s_sedan1_red_destructible_mp"));
+                let target = Some(vcod_gsc::Target::Entity(id));
+                crate::game::builtins::entity::set_model(h, cx, target, &[model]).unwrap();
+                id
+            }));
+        }
+        let Some(id) = car else {
+            return;
+        };
+        if svs == ACT_MS + 400 {
+            level.rt.with_host(|h, cx| {
+                h.script_takedamage.insert(id);
+                let health = cx.intern_folded("health");
+                vcod_gsc::Host::set_field(h, cx, id, health, Value::Int(100_000)).unwrap();
+            });
+        }
+        if svs == ACT_MS + 200 || svs == ACT_MS + 600 {
+            let queued = level.rt.host.engine_notifies.len();
+            level.fire_melee_for_test(1);
+            let named = level
+                .rt
+                .temp_entities()
+                .any(|(_, te)| te.other == id.0 && te.event == 36);
+            let parts: Vec<String> = level.rt.with_host(|h, cx| {
+                h.engine_notifies[queued..]
+                    .iter()
+                    .filter(|(e, name, _)| *e == id && *name == "damage")
+                    .map(|(_, _, a)| match &a[7] {
+                        Value::String(s) => cx.resolve(*s).to_string(),
+                        _ => String::new(),
+                    })
+                    .collect()
+            });
+            swings.push((named, damage_notifies(level, id, queued), parts));
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    let [(shut, shut_hits, _), (open, hits, parts)] = swings.as_slice() else {
+        panic!("{swings:?}");
+    };
+    assert!(*shut && shut_hits.is_empty(), "{swings:?}");
+    assert!(*open, "{swings:?}");
+    let [(damage, means, _, flags)] = hits.as_slice() else {
+        panic!("{swings:?}");
+    };
+    assert!((135..140).contains(damage), "{damage}");
+    assert_eq!((means.as_str(), *flags), ("MOD_MELEE", 0));
+    assert!(parts.iter().all(|p| !p.is_empty()), "{parts:?}");
+}
