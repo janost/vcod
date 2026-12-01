@@ -260,26 +260,28 @@ pub(crate) struct Body {
     pub(crate) on_ladder: bool,
 }
 
-/// Where a bot's body has stood since it last moved more than
-/// [`REST_REACH`] off, and for how many ticks: stillness read off the
-/// origin, which a body pressed into a corner holds while its velocity
-/// swings (bot-navigation.md 3.13.25).
+/// Where a bot's body has stood of late, read off its origin, which a body
+/// pressed into a corner or a teammate holds while its velocity swings
+/// (bot-navigation.md 3.13.25, 3.13.27): within [`REST_REACH`] of one spot
+/// it rests, within [`HELD_REACH`] it is held up.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Rest {
+    still: Window,
+    held: Window,
+}
+
+/// A spot the body has stayed within a reach of since it last moved
+/// farther, and for how many ticks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Window {
     at: Vec3,
     ticks: u32,
 }
 
-/// Ticks within [`REST_REACH`] of one spot for a body to rest, and that
-/// reach: [`MATE_STILL`]'s pace over the window.
-const REST_TICKS: u32 = 10;
-const REST_REACH: f32 = MATE_STILL * (REST_TICKS as i32 * crate::server::FRAME_MS) as f32 / 1000.0;
-
-impl Rest {
-    /// The window after a tick with the body at `origin`.
-    fn step(&mut self, origin: Vec3) {
-        if self.ticks == 0 || origin.distance(self.at) > REST_REACH {
-            *self = Rest {
+impl Window {
+    fn step(&mut self, origin: Vec3, reach: f32) {
+        if self.ticks == 0 || origin.distance(self.at) > reach {
+            *self = Window {
                 at: origin,
                 ticks: 1,
             };
@@ -287,11 +289,32 @@ impl Rest {
             self.ticks += 1;
         }
     }
+}
+
+/// Ticks within a reach of one spot that a [`Rest`] judges by, and its
+/// two reaches: [`MATE_STILL`]'s and [`HELD_UP_SPEED`]'s pace over them.
+const REST_TICKS: u32 = 10;
+const REST_SECS: f32 = (REST_TICKS as i32 * crate::server::FRAME_MS) as f32 / 1000.0;
+const REST_REACH: f32 = MATE_STILL * REST_SECS;
+const HELD_REACH: f32 = HELD_UP_SPEED * REST_SECS;
+
+impl Rest {
+    /// The windows after a tick with the body at `origin`.
+    fn step(&mut self, origin: Vec3) {
+        self.still.step(origin, REST_REACH);
+        self.held.step(origin, HELD_REACH);
+    }
 
     /// Whether the body has stood within [`REST_REACH`] of one spot for
     /// [`REST_TICKS`].
     fn still(&self) -> bool {
-        self.ticks >= REST_TICKS
+        self.still.ticks >= REST_TICKS
+    }
+
+    /// Whether the body has kept within [`HELD_REACH`] of one spot for
+    /// [`REST_TICKS`]: slower than [`HELD_UP_SPEED`] over the window.
+    fn held(&self) -> bool {
+        self.held.ticks >= REST_TICKS
     }
 }
 
@@ -2009,28 +2032,27 @@ const GIVE_WAY_STEP: f32 = 64.0;
 /// keeps off ladders ([`NavGraph::by_ladder`]).
 fn give_way<W: BotWorld>(w: &W, slot: usize, teams: &[i32]) -> Option<[f32; 3]> {
     let d = w.driver();
-    let still = d.rests.get(&slot).is_some_and(Rest::still);
     give_way_among(
         &|s| w.body(s),
         d.nav.as_deref(),
         &d.paths,
+        &d.rests,
         slot,
-        still,
         teams,
     )
 }
 
-/// [`give_way`] over the bodies `body` reads and the followers `paths`,
-/// the bot's body at rest when `still` ([`Rest`]).
+/// [`give_way`] over the bodies `body` reads, the followers `paths` and
+/// the bodies' windows `rests`: the bot's at rest, the teammate's held up.
 fn give_way_among(
     body: &dyn Fn(usize) -> Option<Body>,
     g: Option<&NavGraph>,
     paths: &BTreeMap<usize, Follower>,
+    rests: &BTreeMap<usize, Rest>,
     slot: usize,
-    still: bool,
     teams: &[i32],
 ) -> Option<[f32; 3]> {
-    let me = body(slot).filter(|b| b.playing && still)?;
+    let me = body(slot).filter(|b| b.playing && rests.get(&slot).is_some_and(Rest::still))?;
     let team = teams.get(slot).copied()?;
     let g = g?;
     let mine = g.nearest(me.origin.to_array())?;
@@ -2044,7 +2066,7 @@ fn give_way_among(
             // guard on mp_ship's crow's nest plate stepped off it into the
             // hatch.
             let shuns = f.shuns(mine)
-                && b.velocity.truncate().length() < HELD_UP_SPEED
+                && rests.get(s).is_some_and(Rest::held)
                 && !g.by_ladder(me.origin)
                 && !g.by_ladder(b.origin);
             (parts || shuns).then_some(b.origin)
@@ -2684,8 +2706,8 @@ fn plan_one<W: BotWorld>(
     });
     if W::PARTS_MATES || W::SHUNS_BODIES {
         let body = |s: usize| cx.bodies.get(s).copied().flatten();
-        let still = cx.rests.get(&slot).is_some_and(Rest::still);
-        view.give_way = give_way_among(&body, Some(cx.g), cx.paths, slot, still, cx.shared.teams);
+        view.give_way =
+            give_way_among(&body, Some(cx.g), cx.paths, cx.rests, slot, cx.shared.teams);
     }
     let goal = bot.goal(&view);
     if view.seat.is_none() {
@@ -2753,7 +2775,10 @@ mod tests {
     /// A still bot on a corridor's node 2 gives way to a teammate held up
     /// behind it whose plan keeps off that node (CoD1's shun,
     /// bot-objectives.md 4.2.6): it steps on, away from him. Not while it
-    /// is not at rest, nor to one running, nor to an enemy.
+    /// is not at rest, nor to one walking up, nor to an enemy. Held up is
+    /// read off his origin over the window, not his velocity: pressed
+    /// into a bot on mp_cassino his read 12 to 90 by turns, and the give
+    /// way came and went with it (bot-navigation.md 3.13.27).
     #[test]
     fn a_still_bot_gives_way_to_a_teammate_shunning_its_node() {
         let nodes: Vec<Vec3> = (0..5)
@@ -2795,22 +2820,36 @@ mod tests {
             on_ground: true,
             on_ladder: false,
         };
-        let gives = |still: bool, speed: f32, teams: &[i32]| {
+        // The guard at rest or just stopped; the teammate's last
+        // `REST_TICKS` origins `pace` apart, up to where he stands, and
+        // the velocity he reads there.
+        let gives = |still: bool, pace: f32, speed: f32, teams: &[i32]| {
+            let mut rests = BTreeMap::from([(0, Rest::default()), (1, Rest::default())]);
+            for t in 0..REST_TICKS {
+                if still || t == 0 {
+                    rests.get_mut(&0).unwrap().step(guard);
+                }
+                let back = (REST_TICKS - 1 - t) as f32 * pace;
+                rests.get_mut(&1).unwrap().step(mate - Vec3::X * back);
+            }
             let body = |s: usize| [Some(at(guard, 0.0)), Some(at(mate, speed))][s];
-            give_way_among(&body, Some(&g), &paths, 0, still, teams)
+            give_way_among(&body, Some(&g), &paths, &rests, 0, teams)
         };
         let team = [TEAM_AXIS, TEAM_AXIS];
-        assert_eq!(gives(true, 0.0, &team), Some([160.0, 0.0, 0.0]));
-        assert_eq!(gives(false, 0.0, &team), None);
-        assert_eq!(gives(true, 100.0, &team), None);
-        assert_eq!(gives(true, 0.0, &[TEAM_AXIS, TEAM_ALLIES]), None);
+        assert_eq!(gives(true, 0.0, 0.0, &team), Some([160.0, 0.0, 0.0]));
+        assert_eq!(gives(true, 0.0, 90.0, &team), Some([160.0, 0.0, 0.0]));
+        assert_eq!(gives(true, 2.5, 50.0, &team), Some([160.0, 0.0, 0.0]));
+        assert_eq!(gives(false, 0.0, 0.0, &team), None);
+        assert_eq!(gives(true, 5.0, 100.0, &team), None);
+        assert_eq!(gives(true, 0.0, 0.0, &[TEAM_AXIS, TEAM_ALLIES]), None);
     }
 
     /// A body rests once it has stood within `REST_REACH` of one spot for
     /// `REST_TICKS`, whatever its velocity: pressed into mp_cassino's
     /// corner by the roof dent it read 51 and 6 units/s by turns, and its
     /// give way swapped each tick (bot-navigation.md 3.13.25). A walk
-    /// starts the window over.
+    /// starts the window over. Held up is the same over `HELD_REACH`
+    /// (3.13.27).
     #[test]
     fn a_body_rests_by_where_it_stands_over_the_window() {
         let mut r = Rest::default();
@@ -2823,12 +2862,19 @@ mod tests {
         assert!(r.still());
         r.step(at + Vec3::X * (REST_REACH + 1.0));
         assert!(!r.still());
-        // A walk at the graph's pace never rests.
+        // A walk at the graph's pace is never at rest nor held up; one
+        // under `HELD_UP_SPEED` is held up once its window fills.
         let mut r = Rest::default();
         for t in 0..4 * REST_TICKS {
             r.step(at + Vec3::X * 9.5 * t as f32);
-            assert!(!r.still(), "tick {t}");
+            assert!(!r.still() && !r.held(), "tick {t}");
         }
+        let mut r = Rest::default();
+        for t in 0..REST_TICKS {
+            assert!(!r.held(), "tick {t}");
+            r.step(at + Vec3::X * 2.5 * t as f32);
+        }
+        assert!(r.held() && !r.still());
     }
 
     /// Six `re` attackers with `Bot::squad` on get S&D's parts, two
