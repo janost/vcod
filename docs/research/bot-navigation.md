@@ -4624,7 +4624,7 @@ VERIFIED (the print):
   from tick 503 to 547. The body did not move, but its velocity read
   about 51 units/s on the ticks it pressed toward the tank and 6 on the
   others, so it read still (`MATE_STILL`, 10) one tick in two. Not
-  fixed.
+  fixed here; 3.13.25 reads the give way's stillness off the origin.
 
 The fix (`Follower::start_z`): a plan whose first node only a jump
 reaches plans again once the body is on the ground more than a step over
@@ -4853,7 +4853,186 @@ Master's 0-255 rows read 3.13.22's "once" rows to the count.
 
 Left open: a driver's roam, drawn again on a replan, can turn the hull
 round in a lane its length does not turn in (seed 444); and a tank that
-turns in place against a wall waits out 2.5 s of contact.
+turns in place against a wall waits out 2.5 s of contact (3.13.24).
+
+### 3.13.24 A tank's turn in place against a wall, 2026-11-30
+
+3.13.23's setting on master f4a1c71e9 (its "out of contact" build),
+release, seeds 0 to 127, traced with a temporary per-tick print of each
+tank driver's hull (origin, yaw, speed, `contact_ms`), keys and stall
+window, and of each back-off with its cause. Ticks are the level's.
+VERIFIED (the print):
+
+- 207 back-offs, 59 of them by contact (`BACK_OFF_CONTACT_MS`), 42 of
+  those in a turn in place.
+- A turn that strikes a wall mid-swing. Seed 5's tank at (1042, -1134):
+  its window opens at tick 980 at yaw -170.9 as the hull stops, the yaw
+  swings 13 degrees free, and the hull strikes at tick 988. From there
+  each strike bounces the yaw back 1 to 3 degrees and the next gains 3 to
+  5. The window closes at tick 1009, 18 degrees on and past `STALL_TURN`,
+  with 1100 ms of contact; the next is 10 degrees on when the contact
+  reaches 2.5 s at tick 1037, and the contact backs it off. Seeds 0,
+  striking at (-26, -155) on tick 984, and 2, at (1890, -1785) on tick
+  1206, go the same way. 14 of the 42 turns began out of contact.
+- A chain: 21 of the 42 come on the first tick after a back-off that
+  ended in contact. The clock runs on through a back-off that grinds:
+  seed 103's tank at (2732, -1273), stalled on its turn at tick 1326,
+  backs 27 units and bounces off what stands behind it every 10 ticks
+  of its back-off. That ends at 2.6 s of contact, so the hull backs off
+  again at tick 1357 without trying its turn, and again, until its riders
+  get out at 5 s.
+
+The fix, two parts:
+
+- In contact, a turn in place is judged over its own 30 ticks of contact
+  too (`Rider::wall_turn`), from the yaw where the contact began: under
+  15 degrees is a stall. The window it opened is still judged, so no
+  stall comes later than before
+  (`bots::tests::a_tank_whose_turn_a_wall_stops_backs_off_before_its_contact_runs_out`).
+- The contact back-off counts the contact since the last back-off ended
+  (`Rider::backed_contact`): one that ends in contact gets its turn tried
+  and judged again
+  (`bots::tests::a_tank_still_in_contact_after_a_back_off_tries_its_turn_again`).
+  The riders still get out at 5 s of the hull's clock.
+
+Traced as above. "Wall" is the first part alone, "chain" the second
+alone, "both" the two, kept. A turning contact is one contact clock's run
+with a turn in place in it. VERIFIED (the print):
+
+| Build | back-offs | by contact | by contact, turning | first back-off of a turning contact, mean ms | turning contacts past 5 s |
+|---|---|---|---|---|---|
+| master | 207 | 59 | 42 | 1720 | 11 |
+| wall | 220 | 61 | 45 | 1468 | 9 |
+| chain | 187 | 35 | 22 | 1725 | 11 |
+| both | 195 | 28 | 14 | 1479 | 8 |
+
+"Wall" alone fed the chain: its back-offs, 1.5 s into a contact, end at
+3 s, and 32 contact back-offs came on the first tick after one (21 on
+master). "Chain" alone backs a blocked turn off no sooner.
+
+Measured as 3.13.23 over seeds 0 to 511, each run with its `REDRAW=1`
+control. One standard error of kills 42 to 45, of `blocked` 421 to 576.
+VERIFIED (the runs):
+
+| Build | seeds | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|---|
+| master | 0-255 | 5 | 1 | 0 | 3146 | 14092 | 5940 | 697 | 96801 |
+| master, redrawn | 0-255 | 45 | 4 | 36 | 3142 | 14101 | 5127 | 983 | 88228 |
+| master | 256-511 | 93 | 5 | 23 | 3070 | 13755 | 4878 | 545 | 93870 |
+| master, redrawn | 256-511 | 116 | 3 | 116 | 3109 | 14120 | 5662 | 914 | 93116 |
+| both | 0-255 | 7 | 2 | 2 | 3112 | 14105 | 5788 | 723 | 96372 |
+| both, redrawn | 0-255 | 44 | 4 | 29 | 3144 | 13782 | 4921 | 669 | 89549 |
+| both | 256-511 | 93 | 5 | 23 | 3033 | 13685 | 4522 | 627 | 92562 |
+| both, redrawn | 256-511 | 116 | 3 | 116 | 3092 | 13678 | 4802 | 919 | 86485 |
+
+Master's rows read 3.13.23's "out of contact" rows to the count.
+`bot_vehicles` as 3.13.23 (one standard error of kills 28 to 30, of
+vehicle kills 24 to 25, of ground driven 24 200 to 26 000). VERIFIED (the
+runs):
+
+| Build | kills | vehicle kills | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|
+| master | 1610 | 661 | 427 831 | 1 301 523 | 5 |
+| both | 1617 | 642 | 430 181 | 1 315 809 | 3 |
+
+- VERIFIED (the runs): against master, gated matches 13 to 14, `stalled`
+  175 to 170, kills -34, +2, -37 and -17, each under one standard error;
+  `blocked` falls in all four rows, the last 1.5 standard errors. Stuck
+  kills 5 to 3: seeds 73 and 100 lose theirs, none gains one. Ground
+  driven +14 300, under one standard error.
+- VERIFIED (the runs, `STALLS=1`): "both"'s 2 new `gated` are seed 124's
+  bot 0 on foot on mp_cassino's roof at (4698 to 4799, -1296 to -1300,
+  256), by 3.13.21's dent. Not a hull.
+- Kept, both parts: the contact back-offs of a turn fall 42 to 14 and a
+  blocked turn backs off 0.25 s sooner on the mean, with fewer back-offs
+  and stuck kills than master.
+
+Left open: a hull wedged front and back (seed 103) neither backs out nor
+turns, and its riders sit to the 5 s of contact that gets them out.
+
+### 3.13.25 The give way's stillness read off the origin, 2026-11-30
+
+3.13.22 left the give way read off a pinned body's velocity: `give_way`
+took a bot as still under `MATE_STILL` (10 units/s) of `ps.velocity`,
+and seed 136's bot pressed into the corner by mp_cassino's roof dent read
+about 51 and 6 by turns while its origin held, so its goal swapped every
+tick between the give way and its tank. That window is gone on master
+since 3.13.22's jump start fix (seed 136 `gated` 0). VERIFIED (3.13.22's
+runs).
+
+Counted on master f4a1c71e9, release, with a temporary count of each
+bot's give way at the driver's serial call, a tick at a time: a flip is
+a tick whose give way (`BotView::give_way` set or not) differs from the
+last, a quick flip one that ends a state held two ticks or less. On
+3.13.20's mp_cassino set, seeds 0 to 255, the bots give way on 1175
+bot-ticks with 550 flips, 249 of them quick; on the 1.1 `re` set below,
+7201 bot-ticks, 6442 flips, 3483 quick. VERIFIED (the count). So most
+give ways at 1.1 last a tick or two, as seed 136's did.
+
+The fix (`driver::Rest`): the driver keeps, per playing bot, the spot its
+origin has stayed within `REST_REACH` (5 units, `MATE_STILL` over the
+window) of and for how many ticks; the give way takes the bot as still
+once that reaches `REST_TICKS` (10, 0.5 s)
+(`bots::driver::tests::a_body_rests_by_where_it_stands_over_the_window`).
+A rest lost takes 10 ticks to come back, so a give way set one tick and
+dropped the next comes only from the rest of `give_way_among`'s tests:
+the teammate's speed under `HELD_UP_SPEED`, his follower's shun or block
+and the node nearest the bot. INFERRED (the code).
+
+Measured on master and the fix, release, the same binaries with the
+count in. UO mp_cassino as 3.13.20 (seeds 0 to 255, each with its
+`REDRAW=1` control; one standard error of kills 43 to 44, of `blocked`
+433 to 574) and 1.1's four maps as 3.13.16 (`tdm`, seeds 0 to 31 a map;
+kills 135 to 153, `blocked` 2854 to 3277). "Quick" is the quick flips,
+"gives" the give-way bot-ticks. VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold | quick | gives |
+|---|---|---|---|---|---|---|---|---|---|---|
+| UO master | 5 | 1 | 0 | 3146 | 14092 | 5940 | 697 | 96801 | 249 | 1175 |
+| UO master, redrawn | 45 | 4 | 36 | 3142 | 14101 | 5127 | 983 | 88228 | 227 | 1026 |
+| UO rest | 5 | 1 | 0 | 3150 | 14336 | 5667 | 744 | 95413 | 83 | 898 |
+| UO rest, redrawn | 50 | 4 | 43 | 3120 | 14096 | 4927 | 937 | 88260 | 112 | 791 |
+| 1.1 master | 0 | 0 | 0 | 8300 | 59016 | 66872 | 0 | 443351 | 1034 | 9134 |
+| 1.1 master, redrawn | 0 | 0 | 0 | 8557 | 60998 | 67860 | 0 | 456776 | 1101 | 10035 |
+| 1.1 rest | 0 | 0 | 0 | 8221 | 59223 | 67190 | 0 | 451172 | 483 | 8019 |
+| 1.1 rest, redrawn | 3 | 1 | 3 | 8414 | 61887 | 64638 | 0 | 457525 | 485 | 8484 |
+
+The UO master rows read 3.13.23's "out of contact" rows to the count.
+`re` (`bot_match GAMETYPE=re BOTS=10 TICKS=6000 STALLS=1`, 3.13.15's six
+maps), 1.1 seeds 1 to 48 and UO seeds 0 to 31, and 1.1 mp_dawnville
+alone, seeds 49 to 192, bot-objectives.md 4.2.6's nook. Wins by side,
+the attackers allies but on mp_dawnville. One standard error of kills
+43 to 134, of `stalled` 0 to 166. VERIFIED (the runs):
+
+| Build | stalled | captures | pickups | att W | def W | kills | quick | gives |
+|---|---|---|---|---|---|---|---|---|
+| 1.1 master | 64 | 659 | 2171 | 783 | 577 | 10426 | 3483 | 7201 |
+| 1.1 rest | 64 | 648 | 2174 | 781 | 569 | 10443 | 1467 | 6143 |
+| UO master | 498 | 560 | 1369 | 597 | 256 | 6539 | 2521 | 5688 |
+| UO rest | 284 | 548 | 1380 | 583 | 266 | 6543 | 925 | 4003 |
+| 1.1 mp_dawnville master | 0 | 317 | 1220 | 211 | 503 | 5522 | 2014 | 4361 |
+| 1.1 mp_dawnville rest | 0 | 296 | 1213 | 220 | 490 | 5513 | 919 | 3773 |
+
+- VERIFIED (the runs): quick flips fall by 51 to 67% on every row, the
+  give-way bot-ticks by 12 to 30%. Kills move +4, -22, -79, -143, +17,
+  +4 and -9, each one standard error or under.
+- VERIFIED (the runs, `STALLS=1`): mp_cassino's redrawn rows part on one
+  match each, seed 1 (7) on master, seed 104 (7) on the fix; seeds 9,
+  177 and 191 read the same on both. 1.1's 3 are mp_depot seed 4, under
+  one 12 s window. 1.1 `re`'s 64 are mp_rocket's pit of 3.16 on master;
+  on the fix 33 there, 16 on 3.13.15's mp_pavlov slope at (-8712, 10111,
+  -22) and 15 on mp_dawnville seed 4, bot 2 at (406, -16063, 10), 60 east
+  of the nook. UO `re`'s pavlov reads 353 and 284, chateau 60 and 0,
+  rocket 85 and 0.
+- CoD2 (`GAME=cod2 GAMETYPE=tdm`, mp_toujane, seeds 1 to 16) and CoD4
+  (`GAME=cod4`, mp_crash `war`, seeds 1 to 8): `stalled` 0 and 0 on
+  both; kills 1456 and 1493, 581 and 573. VERIFIED (the runs).
+- Kept: no stall count rises past one 12 s window, the give way's flips
+  halve, and the mp_dawnville nook stalls 0 on both.
+
+Left open: the quick flips the teammate's side makes (`HELD_UP_SPEED`
+read off his velocity, the shun and the nearest node), and `mates_in_way`'s
+still teammates, read off `MATE_STILL` of their velocity too.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

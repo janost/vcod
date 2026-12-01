@@ -155,7 +155,8 @@ impl Cod4Level {
 
     /// `Bullet_Trace`: the clip map and the static models under the shot
     /// mask, then every playing body's hit boxes but the passed one's
-    /// before the world; a body reads flesh. `last` fills a surface of
+    /// before the world, the corpses, script models, grenades and brush
+    /// entities; a body reads flesh. `last` fills a surface of
     /// type 0. `ease` steps the bodies' controls (the round's first leg).
     fn bullet_trace(
         &mut self,
@@ -192,8 +193,18 @@ impl Cod4Level {
             ..Default::default()
         };
         let mut found = fraction < 1.0 || t.startsolid;
+        // The pass entity's owner: its record puts that entity out and
+        // whatever shares it (a struck grenade's thrower and his other
+        // grenades); 0x80b3fb2 clears the owned-by test, so a shooter's
+        // rounds meet his own grenades (cod4-collision.md 3.4.1.4).
+        let pass_owner = bp
+            .ignore
+            .and_then(|n| crate::game::builtins::cod4_trace::owner_num(&self.rt.host, n));
         for slot in 0..self.players.len() {
-            if Some(slot as u32) == bp.ignore || !self.playing(slot) {
+            if Some(slot as u32) == bp.ignore
+                || Some(slot as u32) == pass_owner
+                || !self.playing(slot)
+            {
                 continue;
             }
             let Some(ps) = self.pm_state(slot) else {
@@ -264,6 +275,31 @@ impl Cod4Level {
                     surface_flags: m.surface_flags,
                     // The bit of a script model's 0x2080 the shot mask meets
                     // (cod4-combat.md 13.1).
+                    contents: 0x2000,
+                    entity: self.takedamage_entity(b.id.0),
+                    number: Some(b.id.0),
+                    names: [m.model, m.tag, m.part],
+                    ..Default::default()
+                };
+                found = true;
+            }
+        }
+        // The grenades, by their projectile model's collision as the
+        // script trace meets them (`entity_damage::grenade_boxes`); a C4
+        // `_weapons.gsc` opened to damage takes the round.
+        let grenades = super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_SHOT);
+        for (b, owner, _) in grenades {
+            if Some(b.id.0) == bp.ignore || owner.is_some_and(|o| Some(o) == pass_owner) {
+                continue;
+            }
+            if let Some(m) = b.trace_surfs(start, end, fraction, MASK_SHOT)
+                && m.fraction < fraction
+            {
+                fraction = m.fraction;
+                hit = Hit {
+                    normal: m.normal,
+                    surface_flags: m.surface_flags,
+                    // The bit of a grenade's 0x2100 the shot mask meets.
                     contents: 0x2000,
                     entity: self.takedamage_entity(b.id.0),
                     number: Some(b.id.0),

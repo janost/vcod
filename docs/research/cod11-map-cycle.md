@@ -1436,12 +1436,105 @@ As implemented: `Server::map_restart` (`crates/server/src/server/map_cycle.rs`)
 calls `drop_pending_gametype` under `savePersist` on 1.5 and UO, which
 puts the loaded gametype (`level_cvars`) back into `cfg.gametype` and the
 `set` list, and tests step 1's same frame after the escalation there;
-`spawn_server` calls it after lifting the persistence. A restart
-(`load_scripts_with` with `restart`) loads the level's own `g_gametype` and
-`sv_maxclients` on every build, so 1.1's `set` stays pending.
+`spawn_server` calls it after lifting the persistence. A restart keeps the
+level's own `sv_maxclients`, so a `set` of it stays pending; which
+`g_gametype` it loads is 5.5.2's.
 `a_persisting_restart_drops_a_pending_gametype_on_15_and_uo` runs the
-probe's sequence on each install. Not modelled: step 8's lower case and the
-`0x2000` flag clear.
+probe's sequence on each install.
+
+### 5.5.2 A script's `g_gametype`, the case of a gametype, and the game's copy
+
+**The script's write.** 1.1d's `setCvar` (`game.mp.i386.so` `0x599f8`,
+`dump_builtins.py` row 16) calls `trap_Cvar_Register(NULL, name, value,
+0x1000)` (`0x59aa8`) and then `trap_Cvar_Set(name, value)` (`0x59ab8`).
+`trap_Cvar_Set` is syscall 6 (`0x63585`), and the engine's jump table at
+`0x80d4eac` sends 6 to `0x8087e65`, a call of `Cvar_Set` (`0x806f0b0`),
+which is `Cvar_Set2(name, value, 1)` (`0x806f0bf..0x806f0c3`). 1.5b's
+`setCvar` (`0x5c3ef`, row 18) makes the same two calls (`0x5c57c`,
+`0x5c594`). VERIFIED (the instructions). INFERRED, with 5.5.1 step 3's
+`Cvar_Get` latch arm and step 5's forced `Cvar_Set2`: a script's
+`setCvar("g_gametype", x)` makes `x` live at once and leaves no latch, on
+every build.
+
+**The game's copy.** 1.5b's `G_InitGame` (`0x4f10a`) calls
+`G_RegisterCvars` at `0x4f18b` unless `restart` (`+0x10`) and `savePersist`
+(`+0x14`) are both non-zero (`0x4f17f..0x4f189`). `GScr_LoadGameTypeScript`
+(`0x5b587`, reached from `GScr_LoadScripts` at `0x4f351`) formats
+`"maps/mp/gametypes/%s"` (`0x7bbe9`) over the game's `g_gametype` vmCvar
+string (`g_gametype` `0x18be60` through the GOT slot `0x898e0`, `+0x10`) at
+`0x5b5bf`. `G_RunFrame` calls `G_UpdateCvars` at `0x506a2`, ahead of
+`Scr_RunCurrentThreads` at `0x50821`, and `G_UpdateCvars` calls
+`trap_Cvar_Update` per table row (`0x4eb8a`). VERIFIED (the instructions).
+INFERRED, off those: the gametype a restart's scripts load is the game's
+copy, which follows the engine cvar one frame late, and a persisting
+restart does not refresh it.
+
+Live, 2026-11-30, `client-probes/probe_scriptgt` on mp_pavlov (UO
+mp_cassino), stock paks, each mode one run per build (recipe in its
+header). The probe's load 1 calls `setCvar("g_gametype", x)`, waits 1 s,
+then restarts. VERIFIED (live capture; `games_mp.log` and the console):
+
+| Mode | 1.1d | 1.5b | UO 1.51b |
+|---|---|---|---|
+| `x` = `dm`, `map_restart(0)` | `RestartGame:`, `InitGame` with `g_gametype\dm`, no probe line | `g_gametype variable change -- restarting.`, a second `Server Initialization`, `InitGame` with `g_gametype\dm` | the same as 1.5b |
+| `x` = `dm`, `map_restart(1)` | `RestartGame:`, `InitGame` with `g_gametype\dm`, no probe line | `RestartGame:`, `InitGame` with `g_gametype\probe_scriptgt`, no probe line | the same as 1.5b |
+| `x` = `PROBE_SCRIPTGT`, `map_restart(0)` | `RestartGame:`, load 2 logs `g_gametype PROBE_SCRIPTGT sv_serverid 17` | `RestartGame:`, load 2 logs `g_gametype probe_scriptgt sv_serverid 17` | the same as 1.5b |
+| `x` = `probe_nosuch`, `map_restart(1)` | `Could not find script 'maps/mp/gametypes/probe_nosuch'` | the same | the same |
+
+So a persisting restart on 1.5 and UO writes the loaded gametype back to
+the cvar (5.5.1 step 5) and still runs `x`'s scripts; the last row shows the
+load reading `x` on all three. The setCvar also prints `Warning: cvar
+"g_gametype" given initial values: "dm" and "probe_nosuch"` on every build,
+the register call meeting the cvar's reset string.
+
+**Case.** Every build's gametype compares fold case: the restart's
+escalation (1.1d `strcasecmp` of `latchedString` against `string` at
+`0x8083e50`; 1.5b `0x80877e9`, UO `0x80883d4`) and the rotation's
+`gametype` arm (1.1d `0x80841c9`, 1.5b `0x8087c1b`), which compares the
+token against the live `string`, never the latch. VERIFIED (the
+instructions). Both rotation arms then call `Cvar_Set("g_gametype", token)`
+whatever the compare said (1.1d `0x80841f3`, 1.5b `0x8087c4f`). VERIFIED
+(the instructions). 1.1d has no lower-case store: its two `"g_gametype"`
+strings are pushed once each, by the rotation's `Cvar_Set` (`0x80d3b92`,
+`0x80841ee`) and by `Cvar_Get("g_gametype", "dm", 0x24)` (`0x80d55e8`,
+`0x808a961`), whose result is the only write of the cvar pointer
+`0x83b6778` (`0x808a96b`); the pointer is read at `0x8083e39`,
+`0x80841c0`, `0x808a2cb` and `0x808c2b8`. VERIFIED (the instructions); the
+table's third row shows the case kept live.
+
+**The `0x2000` flag.** 1.5b's `setCvar` takes an optional third argument:
+with more than two parameters and `Scr_GetBool(2)` true it registers with
+`0x3000` instead of `0x1000` (`0x5c508..0x5c557`). VERIFIED (the
+instructions). Step 8's `0x80733e6` clears `0x2000` on every cvar at each
+load. A search of `cod_lnxded`'s disassembly for the immediate finds no
+`and` or `test` of it against a cvar's flags (`+0x10`): its five `and`s read
+other structures (`+0x404`, `+0xf0`, `+0xf4`, a format's flag argument) and
+the other hits are buffer sizes. VERIFIED (the search). INFERRED, from the
+clear at every load: a per-level mark whose reader, if any, is not in the
+dedicated server. Not modelled: vcod's `setCvar` ignores a third argument,
+and no cvar carries the bit.
+
+As implemented:
+
+- `Server::adopt_script_gametype` (`server/level.rs`) runs at the head of
+  `exec_console_line`, `map_restart` and `spawn_server`: when the running
+  table's `g_gametype` differs from `gametype_seen`, the value the engine
+  last stamped or latched against, a script set it, and it replaces the
+  pending value, clearing a console `set`.
+- `map_restart` compares with `eq_ignore_ascii_case`: 1.1 the pending value
+  against the live one, 1.5 and UO the loaded one against the pending one
+  after applying the latch. In place, 1.5 and UO load the pending value lower
+  case and 1.1 the pending value (the latch the re-registration takes), or
+  the live one under `savePersist`. The scripts are the live value's under
+  `savePersist` (`RestartGametype`), the game's copy unmodelled: a `setCvar`
+  in the restart's own frame reaches it a frame before retail's would.
+- A spawn on 1.5 and UO lower-cases the gametype ahead of the load
+  (`load_scripts_with`), after `loadingnewmap` named it as set.
+- The rotation's `gametype` token clears `savePersist` against
+  `live_gametype` with case folded and always force-sets the token.
+- Tests: `a_script_set_gametype_reaches_the_restart`,
+  `a_gametype_set_in_another_case_restarts_in_place`,
+  `a_rotation_gametype_token_clears_persistence_against_the_live_value`.
 
 ---
 

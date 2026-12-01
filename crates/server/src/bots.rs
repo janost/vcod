@@ -2038,6 +2038,64 @@ mod tests {
         }
     }
 
+    /// A turn in place that strikes a wall is judged on its ticks in
+    /// contact: the free swing before it does not carry the window, and the
+    /// tank backs off 1.5 s into the contact, not at 2.5 s
+    /// (bot-navigation.md 3.13.24).
+    #[test]
+    fn a_tank_whose_turn_a_wall_stops_backs_off_before_its_contact_runs_out() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        v.waypoint = Some([0.0, 1000.0, 64.0]);
+        let backs = (0..60).find(|&i| {
+            let seat = v.seat.as_mut().unwrap();
+            seat.speed = 0.0;
+            // 2.5 degrees a tick until the wall on tick 8, then a creep.
+            seat.yaw = if i < 8 {
+                2.5 * i as f32
+            } else {
+                17.5 + 0.1 * (i - 7) as f32
+            };
+            seat.contact_ms = 50 * (i - 7).max(0);
+            bot.think(&v).forward < 0
+        });
+        // Judged on tick 37, backing on the next.
+        assert_eq!(backs, Some(38));
+        // Grinding round along the wall at 18 degrees a window, it turns on
+        // to the contact's 2.5 s.
+        let mut bot = Bot::new("allies", false, 1);
+        let backs = (0..60).find(|&i| {
+            let seat = v.seat.as_mut().unwrap();
+            seat.yaw = 0.6 * i as f32;
+            seat.contact_ms = 50 * (i + 1);
+            bot.think(&v).forward < 0
+        });
+        assert_eq!(backs, Some(50));
+    }
+
+    /// A back-off that ends with the hull still in contact is followed by
+    /// its turn, not by another back-off at once: the contact back-off
+    /// counts from where the last one ended (bot-navigation.md 3.13.24).
+    #[test]
+    fn a_tank_still_in_contact_after_a_back_off_tries_its_turn_again() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        v.waypoint = Some([0.0, 1000.0, 64.0]);
+        v.seat.as_mut().unwrap().speed = 0.0;
+        // A turn that a wall holds from its first tick: backed off at 1.5 s
+        // of contact, it ends the back-off at 3 s still in contact.
+        let keys: Vec<i8> = (0..91)
+            .map(|i| {
+                v.seat.as_mut().unwrap().contact_ms = 50 * (i + 1);
+                bot.think(&v).forward
+            })
+            .collect();
+        assert!(keys[..30].iter().all(|&f| f == 0), "{keys:?}");
+        assert!(keys[30..60].iter().all(|&f| f < 0), "{keys:?}");
+        assert!(keys[60..90].iter().all(|&f| f == 0), "{keys:?}");
+        assert!(keys[90] < 0, "{keys:?}");
+    }
+
     /// A stall window is judged by the keys it opened under: a tank that
     /// turns in place and then drives off is no stall when the window
     /// closes on its first units of ground (bot-objectives.md 10.13).

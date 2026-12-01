@@ -384,15 +384,18 @@ fn no_draw_ms(speed: f32) -> i32 {
 }
 
 /// A missile trace's contact.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Hit {
     pub(super) fraction: f32,
     normal: Vec3,
     surface_flags: u32,
-    /// The entity met: a client's slot, a brush entity or the world.
+    /// The entity met: a client's slot, a brush entity, a grenade or the
+    /// world.
     entity: u32,
     startsolid: bool,
     hit_location: u8,
+    /// A struck grenade's bone (the trace's part name), empty elsewhere.
+    part: String,
 }
 
 impl Cod4Level {
@@ -711,6 +714,7 @@ impl Cod4Level {
                     },
                     startsolid: t.startsolid,
                     hit_location: 0,
+                    part: String::new(),
                 }
             }
             None => Hit {
@@ -720,6 +724,7 @@ impl Cod4Level {
                 entity: NONE,
                 startsolid: false,
                 hit_location: 0,
+                part: String::new(),
             },
         };
         if mask & vcod_cod4::pmove::CONTENTS_BODY != 0 {
@@ -734,6 +739,7 @@ impl Cod4Level {
                     entity: slot as u32,
                     startsolid: h.start_solid,
                     hit_location: h.hit_location,
+                    part: String::new(),
                 };
             }
         }
@@ -807,6 +813,39 @@ impl Cod4Level {
 
     fn missile_index(&self, id: EntId) -> Option<usize> {
         self.rt.host.cod4().missiles.iter().position(|m| m.id == id)
+    }
+
+    /// `G_RunMissile`'s trace of missile `m` (0x80b4020, each call
+    /// 0x809740c..0x80984eb): [`Self::missile_trace`] under its clip mask
+    /// passing its `r.ownerNum`, then the other grenades by their
+    /// projectile model's collision (`entity_damage::grenade_boxes`), all
+    /// but those its owner threw (the record's owned-by test,
+    /// cod4-collision.md 3.4.1.4).
+    fn run_trace(&mut self, m: &Missile4, start: Vec3, end: Vec3) -> Hit {
+        let mut hit = self.missile_trace(start, end, m.owner, MASK_GRENADE);
+        let pass = crate::game::builtins::cod4_trace::owner_num(&self.rt.host, m.id.0);
+        let grenades = super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_GRENADE);
+        // A start in solid already reads fraction 0 (`missile_trace`).
+        for (b, owner, _) in grenades {
+            if b.id == m.id || pass.is_some_and(|p| b.id.0 == p || owner == Some(p)) {
+                continue;
+            }
+            if let Some(h) = b
+                .trace_surfs(start, end, hit.fraction, MASK_GRENADE)
+                .filter(|h| h.fraction < hit.fraction)
+            {
+                hit = Hit {
+                    fraction: h.fraction,
+                    normal: h.normal,
+                    surface_flags: h.surface_flags,
+                    entity: b.id.0,
+                    startsolid: false,
+                    hit_location: 0,
+                    part: h.part,
+                };
+            }
+        }
+        hit
     }
 
     /// `G_RunMissile` (0x809727e), one frame of a missile (cod4-combat.md
@@ -887,9 +926,7 @@ impl Cod4Level {
     /// collision included (a grenade riding one, `vehicle::carry_riders`).
     fn lost_ground(&mut self, m: &Missile4) -> bool {
         let below = m.origin - m.surface_normal * GROUND_PROBE;
-        self.missile_trace(m.origin, below, m.owner, MASK_GRENADE)
-            .fraction
-            == 1.0
+        self.run_trace(m, m.origin, below).fraction == 1.0
             && self
                 .heli_trace(m.origin, below, 1.0, None, MASK_GRENADE)
                 .is_none()
@@ -899,7 +936,7 @@ impl Cod4Level {
     /// helicopter's when it is nearer than the world's and the bodies')
     /// and where the step stops.
     fn step_trace(&mut self, m: &Missile4, goal: Vec3) -> (Hit, Vec3) {
-        let mut hit = self.missile_trace(m.origin, goal, m.owner, MASK_GRENADE);
+        let mut hit = self.run_trace(m, m.origin, goal);
         if let Some(h) = self.heli_trace(m.origin, goal, hit.fraction, m.launcher, MASK_GRENADE) {
             hit = Hit {
                 fraction: h.fraction,
@@ -908,20 +945,19 @@ impl Cod4Level {
                 entity: h.id.0,
                 startsolid: false,
                 hit_location: 0,
+                part: String::new(),
             };
         }
         // Rounded once (0x809744a..0x809748e).
-        (
-            hit,
-            vcod_common::x87::lerp_stored(m.origin, goal, hit.fraction),
-        )
+        let stop = vcod_common::x87::lerp_stored(m.origin, goal, hit.fraction);
+        (hit, stop)
     }
 
     /// The floor a bouncing grenade is set onto: the contact of the trace
     /// [`snap_ends`] spans, if any.
     fn floor_below(&mut self, m: &Missile4) -> Option<Hit> {
         let (top, bottom) = snap_ends(m.origin);
-        let floor = self.missile_trace(top, bottom, m.owner, MASK_GRENADE);
+        let floor = self.run_trace(m, top, bottom);
         (floor.fraction != 1.0).then_some(floor)
     }
 
@@ -930,7 +966,7 @@ impl Cod4Level {
     /// trace's ends.
     fn face_under(&mut self, m: &Missile4, n: Vec3) -> Option<(Hit, (Vec3, Vec3))> {
         let (out, back) = sticky_ends(m.origin, n);
-        let face = self.missile_trace(out, back, m.owner, MASK_GRENADE);
+        let face = self.run_trace(m, out, back);
         (face.fraction != 1.0).then_some((face, (out, back)))
     }
 
@@ -1120,9 +1156,10 @@ impl Cod4Level {
     /// `MissileImpact` (0x8094e2e, called at 0x80977e7; cod4-combat.md
     /// 10.2). An unarmed bouncing grenade off anything that takes no
     /// damage bounces, and a dud that comes to rest goes as
-    /// `EV_CHANGE_TO_DUD`. A player who takes damage is hit for the
-    /// weapon's `damage` (a grenade only above `g_minGrenadeDamageSpeed`),
-    /// then an unarmed missile bounces off him as off flesh. Anything else
+    /// `EV_CHANGE_TO_DUD`. A player or another entity that takes damage
+    /// is hit for the weapon's `damage` (a grenade only above
+    /// `g_minGrenadeDamageSpeed`), then an unarmed missile bounces off a
+    /// player as off flesh, off anything else as off it. Anything else
     /// bursts where it struck. An impact grenade short of its
     /// `projectileActivateDist` is a dud for good.
     fn missile_impact(&mut self, id: EntId, tr: &Hit, dir: Vec3, endpos: Vec3, d: &WeaponDef) {
@@ -1136,6 +1173,17 @@ impl Cod4Level {
         m.surf_type = surface_type(tr.surface_flags);
         let player = (tr.entity < 64).then_some(tr.entity as usize);
         let victim = player.filter(|&slot| self.rt.client_vitals(slot).takedamage);
+        // Any other entity open to damage (a C4 `_weapons.gsc` opened) takes
+        // the weapon's `damage` too (0x80950f2..0x80953c5), then the
+        // missile goes on as off anything else.
+        if player.is_none()
+            && let Some(ent) = self.takedamage_entity(tr.entity)
+        {
+            let Some(back) = self.impact_damage_entity(m, ent, tr, d, load.mod_) else {
+                return;
+            };
+            m = back;
+        }
         match victim {
             Some(slot) => {
                 let Some(back) = self.impact_damage(m, slot, tr, d, load.mod_) else {
@@ -1149,7 +1197,7 @@ impl Cod4Level {
                         } else {
                             tr.surface_flags
                         },
-                        ..*tr
+                        ..tr.clone()
                     };
                     self.bounce_off(&mut m, &flesh, d);
                     return self.store_missile(m);
@@ -1205,6 +1253,29 @@ impl Cod4Level {
                 at,
                 location,
             );
+        })
+    }
+
+    /// [`Self::impact_damage`] on an entity open to damage that is not a
+    /// client: the weapon's `damage` as long as a grenade is fast enough,
+    /// at the missile's point, naming the struck part; the attacker is the
+    /// thrower, if any (`G_Damage` at 0x80953c5).
+    fn impact_damage_entity(
+        &mut self,
+        m: Missile4,
+        ent: EntId,
+        tr: &Hit,
+        d: &WeaponDef,
+        mod_: &'static str,
+    ) -> Option<Missile4> {
+        let v = m.pos.delta_at(self.level_time());
+        let fast = d.weap_type != WEAPTYPE_GRENADE || MIN_GRENADE_DAMAGE_SPEED < v.length();
+        if d.damage == 0 || !fast {
+            return Some(m);
+        }
+        let (owner, at) = (m.owner, m.origin);
+        self.through_callbacks(m, |lvl| {
+            lvl.damage_entity(ent, owner, d.damage, 0, mod_, v, at, ["", "", &tr.part]);
         })
     }
 

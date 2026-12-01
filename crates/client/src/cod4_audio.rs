@@ -74,6 +74,10 @@ pub struct WeaponAv {
     /// push reaches this far (`iw3mp.exe` 0x436b2e, cod4-player-anims.md
     /// 10.1).
     pub explosion_radius: f32,
+    /// `nightVisionWearAnim` and `nightVisionRemoveAnim` are named: the
+    /// view's own night vision events leave the item sound to their
+    /// notetracks (cod4-sound.md 4.3).
+    pub night_vision_anims: [bool; 2],
 }
 
 impl WeaponAv {
@@ -93,6 +97,10 @@ const EXPLOSION_RADIUS: usize = 1364;
 
 /// `WeaponDef.penetrateType`'s offset (`weapon_file`'s field table).
 const PENETRATE_TYPE: usize = 308;
+
+/// `nightVisionWearAnim` (+184) and `nightVisionRemoveAnim` (+188) in
+/// `Weapon::xanims`, which starts at +80.
+const NIGHT_VISION_ANIMS: [usize; 2] = [26, 27];
 
 /// `BG_ParsePenetrationDepthTable` over `info/bullet_penetration_mp`'s
 /// `BULLET_PEN_TABLE\small_bark\20\...`: a row per `penetrateType` (none,
@@ -161,6 +169,12 @@ pub fn weapons_from(zones: &[&Assets]) -> HashMap<String, WeaponAv> {
                         .raw
                         .get(EXPLOSION_RADIUS..EXPLOSION_RADIUS + 4)
                         .map_or(0.0, |b| i32::from_le_bytes(b.try_into().unwrap()) as f32),
+                    night_vision_anims: NIGHT_VISION_ANIMS.map(|k| {
+                        w.xanims
+                            .get(k)
+                            .and_then(Option::as_deref)
+                            .is_some_and(|a| !a.is_empty())
+                    }),
                 },
             );
         }
@@ -732,6 +746,22 @@ pub fn event_cues(
             out.extend(pick("emptyFireSound", "emptyFireSoundPlayer").map(on_ent))
         }
         "EV_DETONATE" => out.extend(pick("detonateSound", "detonateSoundPlayer").map(on_ent)),
+        // The goggles (`iw3mp.exe` 0x436963, 0x4369b9, cod4-sound.md 4.3):
+        // the view plays `item_nightvision_on` / `_off` unless the weapon
+        // names the anim whose notetrack would, then the weapon's own.
+        "EV_NIGHTVISION_WEAR" | "EV_NIGHTVISION_REMOVE" => {
+            let wear = f.name == "EV_NIGHTVISION_WEAR";
+            let anim = weapon.is_some_and(|w| w.night_vision_anims[usize::from(!wear)]);
+            if plr && !anim {
+                let item = if wear { "on" } else { "off" };
+                out.push(on_ent(format!("item_nightvision_{item}")));
+            }
+            let (npc, player) = match wear {
+                true => ("nightVisionWearSound", "nightVisionWearSoundPlayer"),
+                false => ("nightVisionRemoveSound", "nightVisionRemoveSoundPlayer"),
+            };
+            out.extend(pick(npc, player).map(on_ent));
+        }
         "EV_ITEM_PICKUP" | "EV_AMMO_PICKUP" => {
             let item = crate::play::cod4::weapon_name(weapons, f.parm).and_then(|w| defs.get(w));
             let (npc, player) = if f.name == "EV_ITEM_PICKUP" {
@@ -1175,6 +1205,90 @@ mod tests {
         ] {
             assert!(sounds.has(a), "{a}");
         }
+    }
+
+    /// The goggles' arms (cod4-sound.md 4.3): our view plays the item
+    /// sound unless the weapon names the anim, then the weapon's `Player`
+    /// field; another player only the weapon's plain field.
+    #[test]
+    fn night_vision_events_pick_the_item_or_the_weapons_sound() {
+        let w = WeaponAv {
+            sounds: HashMap::from([
+                ("nightVisionWearSound", "wear_npc".to_string()),
+                ("nightVisionWearSoundPlayer", "wear_plr".to_string()),
+            ]),
+            night_vision_anims: [true, false],
+            ..Default::default()
+        };
+        let defs = HashMap::from([("goggles_mp".to_string(), w)]);
+        let weapons = ["goggles_mp".to_string()];
+        let wear = Fired {
+            id: 0x40,
+            name: "EV_NIGHTVISION_WEAR",
+            entity: None,
+            server_time: 0,
+            parm: 0,
+            origin: Vec3::ZERO,
+            state: None,
+            weapon: 1,
+            perks: 0,
+            aim: None,
+        };
+        let remove = Fired {
+            id: 0x41,
+            name: "EV_NIGHTVISION_REMOVE",
+            ..wear.clone()
+        };
+        let names = |f: &Fired| -> Vec<String> {
+            event_cues(f, &weapons, &defs, &|_| String::new())
+                .into_iter()
+                .map(|c| c.alias)
+                .collect()
+        };
+        assert_eq!(names(&wear), ["wear_plr"]);
+        assert_eq!(names(&remove), ["item_nightvision_off"]);
+        let other = |f: &Fired| Fired {
+            entity: Some(5),
+            ..f.clone()
+        };
+        assert_eq!(names(&other(&wear)), ["wear_npc"]);
+        assert!(names(&other(&remove)).is_empty());
+    }
+
+    /// The night vision capture through the session as `cod4_client` runs
+    /// it: each press that took plays `item_nightvision_on` or `_off` off
+    /// our own ring, and the stock M16 adds nothing (`COD4_DIR`).
+    #[test]
+    fn night_vision_presses_play_the_item_sounds() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let path =
+            vcod_common::manifest_path!("/../cod4/tests/fixtures/net/play-1.7-nvg-wearer.txt");
+        let mut s =
+            crate::play::cod4::Cod4Session::open_capture(&std::fs::read_to_string(path).unwrap())
+                .unwrap();
+        let map = s.map_name().unwrap();
+        let ((mut sounds, _), _) = crate::cod4_fly::load_av(install.root(), &map).unwrap();
+        let mut heard = Vec::new();
+        let mut ms = 0.0;
+        while !s.finished() {
+            ms += 1000.0 / 60.0;
+            s.step(ms).unwrap();
+            let fired = s.take_fired();
+            let Some(gs) = s.gamestate() else { continue };
+            let weapons = crate::play::cod4::weapon_list(gs);
+            let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
+            for f in fired
+                .iter()
+                .filter(|f| f.name.starts_with("EV_NIGHTVISION"))
+            {
+                assert_eq!(f.entity, None, "{f:?}");
+                heard.extend(sounds.cues(f, &weapons, &cs).into_iter().map(|c| c.alias));
+            }
+        }
+        let (on, off) = ("item_nightvision_on", "item_nightvision_off");
+        assert_eq!(heard, [on, off, on, off, on]);
     }
 
     /// `CG_AddEntityLoopSound` and `CG_AddClientSideSounds`: an entity's

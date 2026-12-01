@@ -146,11 +146,6 @@ impl Weapon {
         [1196, 1224].map(|o| std::array::from_fn(|k| self.f32_at(o + 4 * k)))
     }
 
-    /// `nightVisionWearTime` (+980), ms.
-    pub fn night_vision_wear_time(&self) -> i32 {
-        self.i32_at(980)
-    }
-
     /// `reloadTime` (+904) and `reloadShowRocketTime` (+908), ms.
     pub fn reload_times(&self) -> (i32, i32) {
         (self.i32_at(904), self.i32_at(908))

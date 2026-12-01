@@ -1,0 +1,44 @@
+# Retail cod4_lnxded 1.7 on mp_crash (stock war, devmap, sv_pure 0), 2026-11-30: the C4 shot
+# probe, tests/fixtures/gsc/c4_shot/maps/mp/mp_crash_fx.gsc in an fs_game iwd, its PROBE lines
+# out of games_mp.log, then the log's kill lines (cod4-collision.md 3.4.1.4). In the namespace of
+# cod4-handshake.md 7 (+set g_gametype war +set sv_pure 0 +set fs_game mods/<mod> +devmap mp_crash):
+#   cod4_probe 127.0.0.1:PORT out.txt --auth 127.0.0.2 --name shooter --qport 4022 --secs 22
+#     --team axis --class specops_mp,0 --script sticky --weapon 38 --face 90 --pitch 0
+#   (3 s later) cod4_probe 127.0.0.1:PORT out.txt --name gunner --qport 4023 --secs 20
+#     --team allies --class assault_mp,0 --script SCRIPT --aim-z AIMZ --fire-after 0.3
+# The shooter's C4 rests where it stuck; the probe stands the gunner 60 units off it and the
+# shooter 100 past it on one line (yaw), so the gunner's view at AIMZ under the shooter's
+# origin crosses the C4. `line` is a bulletTrace along that view passing the gunner.
+# run shoot (SCRIPT shoot, AIMZ -93: sighted M16 taps)
+PROBE c4shot fire 33450 c4_mp 315
+PROBE c4shot rest 33750 -160 2329.96 278.429 0 269.995 0
+PROBE c4shot placed 33750 yaw 180 gunner -100 2329.96 279.929 shooter -260 2329.96 279.129
+PROBE c4shot damage 34250 40 gunner MOD_RIFLE_BULLET -162.872 2329.57 280.478 part tag_origin flags 0
+PROBE c4shot fired 34250 m16_gl_mp
+PROBE c4shot line 34250 c4 0.392864 gunner 280.929 shooter 280.129
+PROBE c4shot damage 34300 40 gunner MOD_RIFLE_BULLET -162.871 2329.57 280.478 part tag_origin flags 0
+PROBE c4shot fired 34300 m16_gl_mp
+K;97c8407fc937bc7c1eddecf36de89e75;0;;shooter;97c8407fc937bc7c1eddecf36de89e75;1;;gunner;c4_mp;141;MOD_GRENADE_SPLASH;none
+K;97c8407fc937bc7c1eddecf36de89e75;1;;gunner;97c8407fc937bc7c1eddecf36de89e75;-1;;gunner;c4_mp;164;MOD_GRENADE_SPLASH;none
+PROBE c4shot death 34300 315
+PROBE c4shot done
+# run frag (SCRIPT frag, AIMZ -109: one frag thrown along the view; frag_at its origin each frame, cut at 35400)
+PROBE c4shot fire 33250 c4_mp 315
+PROBE c4shot rest 33750 -168 2524.28 220.5 0 89.9945 0
+PROBE c4shot placed 33750 yaw 0 gunner -228 2524.28 219 shooter -68 2524.28 219
+PROBE c4shot line 34250 c4 0.36945 gunner 220 shooter 220
+PROBE c4shot line 34750 c4 0.36945 gunner 220 shooter 220
+PROBE c4shot frag 35050 frag_grenade_mp 319
+PROBE c4shot frag_at 35050 -228 2524.28 280
+PROBE c4shot frag_at 35100 -195.7 2524.23 250.9
+PROBE c4shot damage 35150 15 gunner MOD_IMPACT -166.277 2524.19 224.071 part tag_origin flags 0
+PROBE c4shot frag_at 35150 -166.277 2524.18 224.071
+PROBE c4shot frag_at 35200 -154.605 2522.58 233.888
+K;97c8407fc937bc7c1eddecf36de89e75;1;;gunner;97c8407fc937bc7c1eddecf36de89e75;-1;;gunner;c4_mp;164;MOD_GRENADE_SPLASH;none
+K;97c8407fc937bc7c1eddecf36de89e75;0;;shooter;97c8407fc937bc7c1eddecf36de89e75;1;;gunner;c4_mp;141;MOD_GRENADE_SPLASH;none
+PROBE c4shot death 35200 315
+PROBE c4shot frag_at 35250 -142.933 2520.98 241.706
+PROBE c4shot frag_at 35300 -131.261 2519.38 247.523
+PROBE c4shot frag_at 35350 -119.589 2517.79 251.341
+PROBE c4shot frag_at 35400 -107.917 2516.19 253.159
+PROBE c4shot done

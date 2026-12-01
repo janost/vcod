@@ -86,6 +86,8 @@ pub(crate) struct BotDriver {
     pub(crate) hunts: BTreeMap<usize, ([f32; 3], Option<[f32; 3]>)>,
     /// Per bot, its walk along `nav`; a new graph drops them too.
     pub(crate) paths: BTreeMap<usize, Follower>,
+    /// Per playing bot, where its body has rested of late ([`Rest`]).
+    pub(crate) rests: BTreeMap<usize, Rest>,
 
     // For the level.
     /// The shots and blasts since the bots last listened, in sim order;
@@ -122,6 +124,7 @@ impl BotDriver {
             covers,
             hunts,
             paths,
+            rests,
             yells,
             posts,
             nav_background: _,
@@ -149,6 +152,7 @@ impl BotDriver {
         covers.remove(&slot);
         hunts.remove(&slot);
         paths.remove(&slot);
+        rests.remove(&slot);
         yells.forget(slot);
         posts.forget(slot);
     }
@@ -254,6 +258,41 @@ pub(crate) struct Body {
     pub(crate) playing: bool,
     pub(crate) on_ground: bool,
     pub(crate) on_ladder: bool,
+}
+
+/// Where a bot's body has stood since it last moved more than
+/// [`REST_REACH`] off, and for how many ticks: stillness read off the
+/// origin, which a body pressed into a corner holds while its velocity
+/// swings (bot-navigation.md 3.13.25).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Rest {
+    at: Vec3,
+    ticks: u32,
+}
+
+/// Ticks within [`REST_REACH`] of one spot for a body to rest, and that
+/// reach: [`MATE_STILL`]'s pace over the window.
+const REST_TICKS: u32 = 10;
+const REST_REACH: f32 = MATE_STILL * (REST_TICKS as i32 * crate::server::FRAME_MS) as f32 / 1000.0;
+
+impl Rest {
+    /// The window after a tick with the body at `origin`.
+    fn step(&mut self, origin: Vec3) {
+        if self.ticks == 0 || origin.distance(self.at) > REST_REACH {
+            *self = Rest {
+                at: origin,
+                ticks: 1,
+            };
+        } else {
+            self.ticks += 1;
+        }
+    }
+
+    /// Whether the body has stood within [`REST_REACH`] of one spot for
+    /// [`REST_TICKS`].
+    fn still(&self) -> bool {
+        self.ticks >= REST_TICKS
+    }
 }
 
 /// What [`cover::find`] needs of the bot and its threat that only the game
@@ -1258,6 +1297,17 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
     let mut yells: Vec<(usize, super::yell::Yell)> = Vec::new();
     let mut budget = PLAN_BUDGET;
     let p = crate::tick_profile::phase("bots/bodies and paths");
+    let resting: Vec<(usize, Option<Vec3>)> = slots
+        .iter()
+        .map(|&s| (s, w.body(s).filter(|b| b.playing).map(|b| b.origin)))
+        .collect();
+    let rests = &mut w.driver_mut().rests;
+    for (slot, at) in resting {
+        match at {
+            Some(o) => rests.entry(slot).or_default().step(o),
+            None => _ = rests.remove(&slot),
+        }
+    }
     // Every player on a ladder, and off one, for the bots that wait for
     // one.
     let bodies = |on_ladder: bool| -> Vec<(usize, Vec3, Vec3)> {
@@ -1959,18 +2009,28 @@ const GIVE_WAY_STEP: f32 = 64.0;
 /// keeps off ladders ([`NavGraph::by_ladder`]).
 fn give_way<W: BotWorld>(w: &W, slot: usize, teams: &[i32]) -> Option<[f32; 3]> {
     let d = w.driver();
-    give_way_among(&|s| w.body(s), d.nav.as_deref(), &d.paths, slot, teams)
+    let still = d.rests.get(&slot).is_some_and(Rest::still);
+    give_way_among(
+        &|s| w.body(s),
+        d.nav.as_deref(),
+        &d.paths,
+        slot,
+        still,
+        teams,
+    )
 }
 
-/// [`give_way`] over the bodies `body` reads and the followers `paths`.
+/// [`give_way`] over the bodies `body` reads and the followers `paths`,
+/// the bot's body at rest when `still` ([`Rest`]).
 fn give_way_among(
     body: &dyn Fn(usize) -> Option<Body>,
     g: Option<&NavGraph>,
     paths: &BTreeMap<usize, Follower>,
     slot: usize,
+    still: bool,
     teams: &[i32],
 ) -> Option<[f32; 3]> {
-    let me = body(slot).filter(|b| b.playing && b.velocity.length() < MATE_STILL)?;
+    let me = body(slot).filter(|b| b.playing && still)?;
     let team = teams.get(slot).copied()?;
     let g = g?;
     let mine = g.nearest(me.origin.to_array())?;
@@ -2501,6 +2561,7 @@ struct PlanCx<'a> {
     defs: &'a [Option<vcod_common::weapon::WeaponDef>],
     bots: &'a BTreeMap<usize, Bot>,
     paths: &'a BTreeMap<usize, Follower>,
+    rests: &'a BTreeMap<usize, Rest>,
     hunts: &'a BTreeMap<usize, ([f32; 3], Option<[f32; 3]>)>,
     creases: &'a Creases,
     probes: &'a Probes,
@@ -2571,6 +2632,7 @@ fn plan<W: BotWorld>(
         defs: w.weapon_defs(),
         bots: &d.bots,
         paths: &d.paths,
+        rests: &d.rests,
         hunts: &d.hunts,
         creases: &creases,
         probes: &probes,
@@ -2622,7 +2684,8 @@ fn plan_one<W: BotWorld>(
     });
     if W::PARTS_MATES || W::SHUNS_BODIES {
         let body = |s: usize| cx.bodies.get(s).copied().flatten();
-        view.give_way = give_way_among(&body, Some(cx.g), cx.paths, slot, cx.shared.teams);
+        let still = cx.rests.get(&slot).is_some_and(Rest::still);
+        view.give_way = give_way_among(&body, Some(cx.g), cx.paths, slot, still, cx.shared.teams);
     }
     let goal = bot.goal(&view);
     if view.seat.is_none() {
@@ -2689,8 +2752,8 @@ mod tests {
 
     /// A still bot on a corridor's node 2 gives way to a teammate held up
     /// behind it whose plan keeps off that node (CoD1's shun,
-    /// bot-objectives.md 4.2.6): it steps on, away from him. Not to one
-    /// running, nor to an enemy.
+    /// bot-objectives.md 4.2.6): it steps on, away from him. Not while it
+    /// is not at rest, nor to one running, nor to an enemy.
     #[test]
     fn a_still_bot_gives_way_to_a_teammate_shunning_its_node() {
         let nodes: Vec<Vec3> = (0..5)
@@ -2732,13 +2795,40 @@ mod tests {
             on_ground: true,
             on_ladder: false,
         };
-        let gives = |speed: f32, teams: &[i32]| {
+        let gives = |still: bool, speed: f32, teams: &[i32]| {
             let body = |s: usize| [Some(at(guard, 0.0)), Some(at(mate, speed))][s];
-            give_way_among(&body, Some(&g), &paths, 0, teams)
+            give_way_among(&body, Some(&g), &paths, 0, still, teams)
         };
-        assert_eq!(gives(0.0, &[TEAM_AXIS, TEAM_AXIS]), Some([160.0, 0.0, 0.0]));
-        assert_eq!(gives(100.0, &[TEAM_AXIS, TEAM_AXIS]), None);
-        assert_eq!(gives(0.0, &[TEAM_AXIS, TEAM_ALLIES]), None);
+        let team = [TEAM_AXIS, TEAM_AXIS];
+        assert_eq!(gives(true, 0.0, &team), Some([160.0, 0.0, 0.0]));
+        assert_eq!(gives(false, 0.0, &team), None);
+        assert_eq!(gives(true, 100.0, &team), None);
+        assert_eq!(gives(true, 0.0, &[TEAM_AXIS, TEAM_ALLIES]), None);
+    }
+
+    /// A body rests once it has stood within `REST_REACH` of one spot for
+    /// `REST_TICKS`, whatever its velocity: pressed into mp_cassino's
+    /// corner by the roof dent it read 51 and 6 units/s by turns, and its
+    /// give way swapped each tick (bot-navigation.md 3.13.25). A walk
+    /// starts the window over.
+    #[test]
+    fn a_body_rests_by_where_it_stands_over_the_window() {
+        let mut r = Rest::default();
+        let at = Vec3::new(4907.0, -1404.0, 280.0);
+        for t in 1..REST_TICKS {
+            r.step(at + Vec3::X * ((t + 1) % 2) as f32);
+            assert!(!r.still(), "tick {t}");
+        }
+        r.step(at);
+        assert!(r.still());
+        r.step(at + Vec3::X * (REST_REACH + 1.0));
+        assert!(!r.still());
+        // A walk at the graph's pace never rests.
+        let mut r = Rest::default();
+        for t in 0..4 * REST_TICKS {
+            r.step(at + Vec3::X * 9.5 * t as f32);
+            assert!(!r.still(), "tick {t}");
+        }
     }
 
     /// Six `re` attackers with `Bot::squad` on get S&D's parts, two

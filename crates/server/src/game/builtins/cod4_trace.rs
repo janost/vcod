@@ -74,7 +74,7 @@ pub(crate) fn locational4(
 /// `r.ownerNum` of entity `n` as the pass record reads it (0x817d0c5..0x817d0f8):
 /// a missile's thrower or launching vehicle, a mantle blockage's climber.
 /// Nothing else vcod traces carries one (cod4-collision.md 3.4.1.3).
-fn owner_num(host: &GameHost, n: u32) -> Option<u32> {
+pub(crate) fn owner_num(host: &GameHost, n: u32) -> Option<u32> {
     let c4 = host.cod4();
     if let Some(m) = c4.missiles.iter().find(|m| m.id.0 == n) {
         return m.launcher.map(|v| v.0).or(m.owner.map(|s| s as u32));

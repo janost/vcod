@@ -164,7 +164,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   teammate's follower shuns it (`Follower::shuns`), but not by a ladder
   (`NavGraph::by_ladder`), where it walked a bot off mp_ship's crow's
   nest plate. Without it a CoD1 guard pinned a teammate in
-  mp_dawnville's stair nook (bot-objectives.md 4.2.6).
+  mp_dawnville's stair nook (bot-objectives.md 4.2.6). Still is read off
+  the origin over half a second (`driver::Rest`), not the velocity: a
+  body pressed into a corner reads 51 and 6 units/s by turns where it
+  stands, and its give way came and went every tick (bot-navigation.md
+  3.13.25).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
@@ -474,6 +478,12 @@ otherwise.
   latched on 1.1 and is dropped on 1.5 and UO, which write the loaded
   gametype back. A restart never loads the pending one (map-cycle doc
   5.5.1).
+- A script's `setCvar("g_gametype", x)` is a forced set: no latch, and every
+  build's next restart runs `x`, a persisting one too. The script writes only
+  its own table; `Server::adopt_script_gametype` carries it to the engine,
+  so code that reads the pending gametype calls it first. Gametype compares
+  fold case, and 1.5 and UO store the gametype lower case (map-cycle doc
+  5.5.2).
 - A configstring change goes out as a `d` ahead of the client commands
   that name it: the announcer's `s 4` needs `d 528` first. Retail sends
   `iprintln` as `f` (to all, or to the receiver alone), and the serverinfo
@@ -1039,6 +1049,13 @@ otherwise.
   swings its spin round first, so a stall window opened then reads an
   open turn as a wedge. `Bot::drive` judges it from where the hull
   stops, out of contact (bot-navigation.md 3.13.23).
+- In contact a wedged hull bounces, so its speed never settles: a stall
+  window reopened while it rolls there never closed, and the turns sat to
+  the contact back-off. A turn in place in contact is judged over its own
+  ticks of contact instead, and the contact back-off counts from where
+  the last back-off ended. The hull's clock runs on through a back-off
+  that grinds; read whole, the next back-off came at once, never trying
+  the turn (bot-navigation.md 3.13.24).
 
 ## CoD2 1.3
 

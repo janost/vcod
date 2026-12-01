@@ -2603,11 +2603,12 @@ mod tests {
 
     /// A spawn keeps of the old playerstate only `eFlags` 0x100002 (0x2
     /// flipped) and the spawn count, stepped; the rest is the fresh
-    /// player's (cod4-gsc.md 7).
+    /// player's, the goggles off (cod4-gsc.md 7, cod4-combat.md 10.2.3.2).
     #[test]
     fn a_spawn_keeps_only_the_eflags_bits_and_the_spawn_count() {
         let mut old = PlayerState::default();
         old.set(ps!("eFlags"), 0x10_0006);
+        old.set(ps!("weapFlags"), 0x40);
         old.set(ps!("commandTime"), 5000);
         old.stats[4] = 3;
         let ps = spawn_playerstate(&old, 7, 100, SpawnMode::Player);
@@ -2619,6 +2620,7 @@ mod tests {
         assert_eq!(ps.word(ps!("viewlocked_entNum")), ENTITYNUM_NONE);
         assert_eq!(f32::from_bits(ps.word(ps!("viewHeightCurrent"))), 60.0);
         assert_eq!((ps.stats[2], ps.stats[4]), (100, 4));
+        assert_eq!(ps.word(ps!("weapFlags")), 0);
         old.set(ps!("eFlags"), 0x4);
         let ps = spawn_playerstate(&old, 7, 100, SpawnMode::Spectator);
         assert_eq!(ps.word(ps!("eFlags")), 0x2);
