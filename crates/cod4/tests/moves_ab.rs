@@ -103,11 +103,24 @@ const CAPTURES: &[(&str, &str, &str, Option<i32>, bool)] = &[
         Some(47000),
         true,
     ),
+    (
+        "sprintend",
+        "play-1.7-sprintend-sprinter.txt",
+        "mp_crash",
+        Some(48000),
+        true,
+    ),
 ];
 
 /// The captures replayed with the anim script (`pmove::anim`), whose
 /// [`COMPARED_ANIM`] words are compared too.
-const ANIMATED: &[&str] = &["mantle", "sprint"];
+const ANIMATED: &[&str] = &["mantle", "sprint", "sprintend"];
+
+/// The captures retail ran under an `fs_game` (their probe gsc's mod),
+/// whose weapons are the `weapons/mp/` files `BG_LoadWeaponDef` parses,
+/// not the zones' structs: a swing's `meleeDelay` of 0.13 s reads 130 ms
+/// there where the zone's struct holds 129 (cod4-fastfile.md 13).
+const FS_GAME: &[&str] = &["autofire", "doubletap", "sprint", "sprintend"];
 
 /// The fire rate captures' first rows: the snapshot after the probe gsc's
 /// `armed` line (25100 and 30250 in its log) settled.
@@ -121,12 +134,7 @@ const CS_WEAPONS: u16 = 2258;
 /// The rows are exact: a fix that rights one fails the gate until the
 /// entry shrinks. Each reason names its section of
 /// docs/research/cod4-pmove.md.
-const GAPS: &[(&str, &str, usize, &str)] = &[(
-    "sprint",
-    "origin[0]",
-    2,
-    "an ulp off in the first sprint, the velocity's rounding (13.2)",
-)];
+const GAPS: &[(&str, &str, usize, &str)] = &[];
 
 /// The dropped weapons a capture's thinker takes, which its own capture
 /// never shows (the item is freed before any snapshot): (file, the
@@ -742,6 +750,7 @@ fn weapon_defs(
     install: &vcod_cod4::install::Install,
     map: &str,
     names: &[String],
+    fs_game: bool,
 ) -> Vec<WeaponDef> {
     let mut found: BTreeMap<String, (WeaponDef, String, String)> = BTreeMap::new();
     for zone in [map, "common_mp"] {
@@ -756,6 +765,17 @@ fn weapon_defs(
                     s("ammoName"),
                     s("clipName"),
                 ));
+            }
+        }
+    }
+    if fs_game {
+        let fs =
+            vcod_common::pk3::Pk3Fs::open_iwd_layers(&install.root().join("main"), &[]).unwrap();
+        for (name, t) in vcod_cod4::weapon_file::load_overlay(&fs, &fs, found.keys().cloned()) {
+            let w = &t.weapon;
+            if let Some(def) = WeaponDef::of(w) {
+                let s = |k: &str| w.strings.get(k).cloned().unwrap_or_default();
+                found.insert(name, (def, s("ammoName"), s("clipName")));
             }
         }
     }
@@ -845,7 +865,7 @@ fn cod4_moves_ab() {
         let (_, walked) = Map::load(&install, "english", map).unwrap();
         let world = ClipMap::from_assets(&walked.assets).unwrap();
         let weapons = weapon_moves(&install, map, &cap.weapons);
-        let defs = armed.then(|| weapon_defs(&install, map, &cap.weapons));
+        let defs = armed.then(|| weapon_defs(&install, map, &cap.weapons, FS_GAME.contains(&name)));
         let r = Replay {
             cap: &cap,
             world: &world,
@@ -898,7 +918,7 @@ fn the_trigger_fires_nothing_through_a_mantle() {
     let (_, walked) = Map::load(&install, "english", "mp_crash").unwrap();
     let world = ClipMap::from_assets(&walked.assets).unwrap();
     let weapons = weapon_moves(&install, "mp_crash", &cap.weapons);
-    let defs = weapon_defs(&install, "mp_crash", &cap.weapons);
+    let defs = weapon_defs(&install, "mp_crash", &cap.weapons, false);
     let r = Replay {
         cap: &cap,
         world: &world,
@@ -978,7 +998,7 @@ fn cod4_fire_rate_ab() {
     ] {
         let cap = read(file);
         let weapons = weapon_moves(&install, "mp_crash", &cap.weapons);
-        let defs = weapon_defs(&install, "mp_crash", &cap.weapons);
+        let defs = weapon_defs(&install, "mp_crash", &cap.weapons, true);
         let r = Replay {
             cap: &cap,
             world: &world,
