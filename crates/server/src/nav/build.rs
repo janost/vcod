@@ -63,6 +63,14 @@ pub(super) const MISS_EYE: f32 = 48.0;
 /// ([`Follower::edge_holds`]).
 pub(super) const ASIDE_DROP: f32 = 2.0;
 
+/// How far short of a jump edge's foot, back from its top, the bot's jump
+/// has to land from too ([`NavGraph::drop_shaky_jumps`]).
+const SHAKY_BACK: f32 = 4.0;
+
+/// The most walked edges a way round a shaky jump edge may take
+/// ([`NavGraph::drop_shaky_jumps`]): mp_pavlov's slope's is three.
+const ROUND_HOPS: usize = 3;
+
 /// An edge whose ends differ by less than this in height is level, and a
 /// walk one way stands in for the walk back.
 pub(super) const LEVEL: f32 = 1.0;
@@ -240,6 +248,7 @@ impl NavGraph {
             g.edges.iter_mut().flatten().for_each(|e| e.leap = false);
         }
         g.reprove_jumps(world);
+        g.drop_shaky_jumps(world);
         if !lip {
             g.drop_out_of_reach();
         }
@@ -708,6 +717,69 @@ impl NavGraph {
                 None => self.edges[a as usize].retain(|e| e.to != b),
             }
         }
+    }
+
+    /// Drops every jump edge [`Self::reprove_jumps`] kept whose bot's jump
+    /// from [`ASIDE_DROP`] either side of its foot, or [`SHAKY_BACK`] short
+    /// of it, falls, where walked edges reach its top from its foot in
+    /// [`ROUND_HOPS`] or fewer. A bot comes onto the edge off the line and
+    /// off a turn: on mp_pavlov's slope at UO the jumps up to the row at
+    /// (-8744, 10112, -20) land only from the node, the bots slid back down
+    /// the face from theirs, and the next plan took another jump up the
+    /// same face (bot-navigation.md 3.13.26). An edge with no way round is
+    /// kept.
+    pub(super) fn drop_shaky_jumps(&mut self, world: &CollisionWorld) {
+        let mut jobs: Vec<(u32, u32)> = self
+            .edges_where(|e| e.jump && !e.leap && !e.crouched)
+            .collect();
+        jobs.sort_unstable();
+        let shaky = par_map(&jobs, |&(a, b)| {
+            let (from, to) = (self.nodes[a as usize], self.nodes[b as usize]);
+            let aim = self.aim(a, b);
+            let dir = (aim - from.truncate()).normalize_or_zero();
+            let across = dir.perp().extend(0.0) * ASIDE_DROP;
+            let back = dir.extend(0.0) * SHAKY_BACK;
+            [from + across, from - across, from - back]
+                .into_iter()
+                .any(|p| {
+                    let w = as_a_bot(|| walk_as(world, p, aim, Some(to.z), Gait::Forward));
+                    !matches!(w, Walked::Arrived(..))
+                })
+        });
+        let drop: Vec<(u32, u32)> = jobs
+            .iter()
+            .zip(shaky)
+            .filter(|&(&(a, b), shaky)| shaky && self.walks_round(a, b))
+            .map(|(&e, _)| e)
+            .collect();
+        for (a, b) in drop {
+            self.edges[a as usize].retain(|e| e.to != b);
+        }
+    }
+
+    /// Whether `b` is reached from `a` along [`ROUND_HOPS`] or fewer walked
+    /// edges: no jump, leap, crouched jump or mantle.
+    fn walks_round(&self, a: u32, b: u32) -> bool {
+        let mut seen = HashSet::from([a]);
+        let mut layer = vec![a];
+        for _ in 0..ROUND_HOPS {
+            let mut next = Vec::new();
+            for n in layer {
+                for e in &self.edges[n as usize] {
+                    if e.jump || e.leap || e.crouched || e.mantle {
+                        continue;
+                    }
+                    if e.to == b {
+                        return true;
+                    }
+                    if seen.insert(e.to) {
+                        next.push(e.to);
+                    }
+                }
+            }
+            layer = next;
+        }
+        false
     }
 
     /// Drops every edge but a mantle whose top lies more than
@@ -1303,6 +1375,48 @@ pub(super) mod tests {
             };
             assert_eq!(start(Vec3::new(875.6, -783.8, 64.125)), Some(None));
             assert_eq!(start(Vec3::new(912.0, -730.0, 64.125)), Some(Some(false)));
+        });
+    }
+
+    /// mp_pavlov's slope under UO's rules: the jumps from the slope at
+    /// (-8740, 10144, -43) up the face to the row at y 10080 to 10116 land
+    /// only from their foot node, and walked edges reach the row by its east
+    /// end, so the graph keeps none of them and the row is still planned
+    /// to (bot-navigation.md 3.13.26).
+    #[test]
+    fn the_shaky_jumps_up_pavlovs_slope_are_dropped() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let entry = fs.resolve_map("mp_pavlov").unwrap();
+        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+        world.collision.unlink_script_brushes(&bsp.entities, "re");
+        with_rules(MoveRules::Uo, || {
+            let g = crate::nav::graph_for("mp_pavlov", &world);
+            let slope = |p: Vec3| {
+                (-8800.0..-8690.0).contains(&p.x)
+                    && (10130.0..10160.0).contains(&p.y)
+                    && p.z < -30.0
+            };
+            let row = |p: Vec3| {
+                (-8800.0..-8690.0).contains(&p.x)
+                    && (10075.0..10120.0).contains(&p.y)
+                    && p.z > -25.0
+            };
+            let up_the_face = g
+                .edges_where(|e| e.jump)
+                .filter(|&(a, b)| slope(g.nodes[a as usize]) && row(g.nodes[b as usize]))
+                .collect::<Vec<_>>();
+            assert!(up_the_face.is_empty(), "{up_the_face:?}");
+            let on = |p: [f32; 3], ok: &dyn Fn(Vec3) -> bool| {
+                g.nearest(p)
+                    .filter(|&n| ok(g.nodes[n as usize]))
+                    .unwrap_or_else(|| panic!("no node at {p:?}"))
+            };
+            let foot = on([-8740.0, 10144.0, -42.7], &slope);
+            let top = on([-8740.0, 10108.0, -20.0], &row);
+            assert!(g.path(foot, top).is_some());
         });
     }
 }
