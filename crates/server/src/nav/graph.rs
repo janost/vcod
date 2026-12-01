@@ -723,7 +723,7 @@ impl NavGraph {
     /// a jump's ends are no ladder's: on mp_crash a climber at (-91, -884,
     /// 220) planned from the foot of the mantle at (-31, -868, 272), off
     /// the ladder's top, and slid on the rungs (bot-navigation.md
-    /// 3.13.30). `nearest` when there is none.
+    /// 3.13.31). `nearest` when there is none.
     pub fn nearest_ladder_end(&self, p: Vec3) -> Option<u32> {
         use vcod_common::pmove::JUMP_HEIGHT;
         let (cx, cy) = self.column(p);
@@ -1498,7 +1498,7 @@ pub(super) mod tests {
     /// A body on the rungs 30 under a ladder's head, beside a mantle and a
     /// jump up off ledges level with it: its plan starts at the head, not
     /// at either one's foot (mp_crash's ladder at (-91, -884),
-    /// bot-navigation.md 3.13.30).
+    /// bot-navigation.md 3.13.31).
     #[test]
     fn a_mantle_or_a_jump_is_no_ladder_end() {
         let mut g = NavGraph::from_parts(

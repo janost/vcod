@@ -539,7 +539,7 @@ impl NavGraph {
     /// only door lies off every lattice line is never entered: mp_bloc's
     /// `koth` radio room at (-1977, -4462, 52) opens east by a door at y
     /// -4338, between the lines at -4320 and -4368, and held no node
-    /// (bot-navigation.md 3.13.30). Its nodes join the graph through
+    /// (bot-navigation.md 3.13.31). Its nodes join the graph through
     /// [`Self::link_pockets`] and [`Self::walk_into`].
     fn flood_goals(
         &mut self,

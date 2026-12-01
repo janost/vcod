@@ -212,7 +212,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   nor mantle climbs more than a jump from or to. Counted, a CoD4 climber
   on mp_crash's ladder at (-91, -884, 220) planned from a mantle's foot
   at (-31, -868, 272), off the ladder's top, and slid on the rungs
-  (bot-navigation.md 3.13.30).
+  (bot-navigation.md 3.13.31).
 - On the rungs a strafe held under a full-rate climb never turns the sideways
   pace the grab carried in. Only a released key bleeds it, so bots let the
   key go while the body slides away from the rungs' middle.
@@ -1321,10 +1321,10 @@ otherwise.
   node (`World::nav_goals`, `NavGraph::flood_goals`); `link_pockets`
   joins that floor and `walk_into` walks its way out back in. mp_bloc's
   radio room opens only by a door off every lattice line, and without it
-  the stand fell outside the room's wall (bot-navigation.md 3.13.30).
+  the stand fell outside the room's wall (bot-navigation.md 3.13.31).
 - A jump edge adds 64 to a plan (`BotWorld::JUMP_COST`): at 0, `dom` and
   `koth` bots stalled on runs of jump edges they jumped from rest and
-  fell back from (bot-objectives.md 12.18, bot-navigation.md 3.13.30).
+  fell back from (bot-objectives.md 12.18, bot-navigation.md 3.13.31).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 

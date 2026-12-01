@@ -5368,7 +5368,7 @@ the third column the give-up with every jump edge 64 longer in A*
   body held in the air at (1174, -141, 45)), `koth` mp_crash_snow seed
   12 155. Not traced.
 - 2026-12-01: the ladder plan is fixed, the jump cost is 64 and the
-  radio room holds nodes (bot-navigation.md 3.13.30).
+  radio room holds nodes (bot-navigation.md 3.13.31).
 
 ### 12.20 A mantle onto a body on the ledge, 2026-11-21
 

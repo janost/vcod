@@ -1399,7 +1399,7 @@ pub fn spawn_points(entities: &[Vec<(String, String)>]) -> Vec<[f32; 3]> {
 /// The stock gametypes' objective triggers' boxes: `koth`'s radios,
 /// `dom`'s flags, `sd`'s and `sab`'s bomb zones and `sab`'s bomb. The
 /// graph floods on into each its spawns' flood left without a node
-/// (`World::nav_goals`, bot-navigation.md 3.13.30).
+/// (`World::nav_goals`, bot-navigation.md 3.13.31).
 pub fn goal_zones(clip: &ClipMap, entities: &[Vec<(String, String)>]) -> Vec<([f32; 3], [f32; 3])> {
     const GOALS: [&str; 6] = [
         "radiotrigger",
@@ -2108,7 +2108,7 @@ mod tests {
     /// lattice line, and its spawns' flood never entered it: the stand
     /// fell 27 units west of the trigger, outside the room's wall. The
     /// graph floods on from the radio's trigger, so the stand is inside
-    /// it and a spawn walks there and back (bot-navigation.md 3.13.30).
+    /// it and a spawn walks there and back (bot-navigation.md 3.13.31).
     #[test]
     fn a_radio_room_off_the_lattice_holds_its_stand() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
