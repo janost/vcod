@@ -856,7 +856,7 @@ impl ScriptMenus {
 
     /// `UI_StartServerRefresh`, the refresh date first.
     fn refresh(&mut self, src: Source, full: bool) {
-        let now = jiff::Zoned::now();
+        let now = jiff::ZonedDateTime::now();
         let month = self.localized(MONTHS[(now.month() - 1) as usize]);
         let date = format!(
             "{month} {}, {}   {}:{:02}",

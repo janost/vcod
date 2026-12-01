@@ -353,12 +353,18 @@ impl StatsMsg {
     /// (0x10f5eb..0x10f81a): the key the connection's challenge four
     /// times, the IV [`STATS_IV`]'s words, each little-endian, no padding.
     pub fn mode2(block: &[u8; STATS_LEN], challenge: i32) -> StatsMsg {
-        use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::NoPadding};
-        let key: Vec<u8> = (0..4).flat_map(|_| challenge.to_le_bytes()).collect();
-        let iv: Vec<u8> = STATS_IV.iter().flat_map(|w| w.to_le_bytes()).collect();
+        use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::NoPadding};
+        let mut key = [0u8; 16];
+        for k in key.as_chunks_mut::<4>().0 {
+            *k = challenge.to_le_bytes();
+        }
+        let mut iv = [0u8; 16];
+        for (b, w) in iv.as_chunks_mut::<4>().0.iter_mut().zip(STATS_IV) {
+            *b = w.to_le_bytes();
+        }
         let mut buf = block.to_vec();
-        cbc::Encryptor::<aes::Aes128>::new(key[..].into(), iv[..].into())
-            .encrypt_padded_mut::<NoPadding>(&mut buf, STATS_LEN)
+        cbc::Encryptor::<aes::Aes128>::new(&key.into(), &iv.into())
+            .encrypt_padded::<NoPadding>(&mut buf, STATS_LEN)
             .expect("a whole number of blocks");
         StatsMsg {
             mode: 2,

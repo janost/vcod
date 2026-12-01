@@ -249,25 +249,25 @@ impl Speex {
         // SAFETY: every symbol is looked up by its libspeex 1.2 name and
         // typed after `speex.h`; the library stays loaded in `_lib`.
         unsafe {
-            fn sym<T: Copy>(lib: &libloading::Library, n: &[u8]) -> Option<T> {
+            fn sym<T: Copy>(lib: &libloading::Library, n: &std::ffi::CStr) -> Option<T> {
                 // SAFETY: the caller types `T` after the symbol.
                 unsafe { lib.get::<T>(n).ok().map(|s| *s) }
             }
             // Every symbol first, so a missing one leaks no codec state.
-            let mode: ModeFn = sym(&lib, b"speex_lib_get_mode")?;
-            let enc_init: InitFn = sym(&lib, b"speex_encoder_init")?;
-            let dec_init: InitFn = sym(&lib, b"speex_decoder_init")?;
-            let ctl_enc: CtlFn = sym(&lib, b"speex_encoder_ctl")?;
-            let ctl_dec: CtlFn = sym(&lib, b"speex_decoder_ctl")?;
-            let bits_init: BitsFn = sym(&lib, b"speex_bits_init")?;
-            let encode: EncodeFn = sym(&lib, b"speex_encode_int")?;
-            let write: WriteFn = sym(&lib, b"speex_bits_write")?;
-            let reset: BitsFn = sym(&lib, b"speex_bits_reset")?;
-            let read: ReadFn = sym(&lib, b"speex_bits_read_from")?;
-            let decode: DecodeFn = sym(&lib, b"speex_decode_int")?;
-            let free_enc: FreeFn = sym(&lib, b"speex_encoder_destroy")?;
-            let free_dec: FreeFn = sym(&lib, b"speex_decoder_destroy")?;
-            let free_bits: BitsFn = sym(&lib, b"speex_bits_destroy")?;
+            let mode: ModeFn = sym(&lib, c"speex_lib_get_mode")?;
+            let enc_init: InitFn = sym(&lib, c"speex_encoder_init")?;
+            let dec_init: InitFn = sym(&lib, c"speex_decoder_init")?;
+            let ctl_enc: CtlFn = sym(&lib, c"speex_encoder_ctl")?;
+            let ctl_dec: CtlFn = sym(&lib, c"speex_decoder_ctl")?;
+            let bits_init: BitsFn = sym(&lib, c"speex_bits_init")?;
+            let encode: EncodeFn = sym(&lib, c"speex_encode_int")?;
+            let write: WriteFn = sym(&lib, c"speex_bits_write")?;
+            let reset: BitsFn = sym(&lib, c"speex_bits_reset")?;
+            let read: ReadFn = sym(&lib, c"speex_bits_read_from")?;
+            let decode: DecodeFn = sym(&lib, c"speex_decode_int")?;
+            let free_enc: FreeFn = sym(&lib, c"speex_encoder_destroy")?;
+            let free_dec: FreeFn = sym(&lib, c"speex_decoder_destroy")?;
+            let free_bits: BitsFn = sym(&lib, c"speex_bits_destroy")?;
             let nb = mode(SPEEX_MODEID_NB);
             if nb.is_null() {
                 return None;
