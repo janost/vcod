@@ -164,11 +164,13 @@ fn a_capsule_on_a_slopes_triangles() {
         radius: r,
         half_len: 8.0,
     };
+    let (lo, hi) = cap.bounds();
     let mut out = Vec::new();
     tris(
         &mut out,
         MAX_CONTACTS,
         &capsule::Seg::new(cap.centre, cap.axis, r, 8.0),
+        cull::radius(lo, hi, cap.centre),
         &t,
         7,
     );
@@ -417,6 +419,35 @@ fn a_cylinder_on_a_floor_meets_it_with_its_cap_or_its_side() {
 }
 
 /// A contact at `pos` with normal `normal` and surface flags `surface`.
+/// 0x59c300's cull (0x596c70): a triangle on `x + y + z = 40`, 23 units
+/// off a cube brush geom's centre and facing away from it, has a corner
+/// behind each face's plane, so no brush face nor its own plane parts
+/// them (0x59bd00). Past the cull's sphere (the walk box's half diagonal,
+/// 13.7) retail never collides it; collided, it gave four contacts 25
+/// deep.
+#[test]
+fn a_brush_geom_never_meets_a_triangle_past_the_cull() {
+    use super::brushgeom::{BrushGeom, NARROW_MAX_LENGTH, tris};
+    let faces = cuboid([-4.0; 3], [4.0; 3]);
+    let brush = crate::assets::model::PhysBrush {
+        mins: [-4.0; 3],
+        maxs: [4.0; 3],
+        adjacent: faces.adjacent,
+        ..Default::default()
+    };
+    let g = BrushGeom::new(&brush, [0.0; 3], [0.0; 3], &IDENTITY, NARROW_MAX_LENGTH);
+    let wall = [
+        Vec3::new(100.0, -30.0, -30.0),
+        Vec3::new(-30.0, -30.0, 100.0),
+        Vec3::new(-30.0, 100.0, -30.0),
+    ];
+    let (lo, hi) = g.bounds();
+    assert!((cull::radius(lo, hi, [0.0; 3]) - 13.73).abs() < 0.01);
+    let mut out = Vec::new();
+    tris(&mut out, MAX_CONTACTS, &g, &[wall], 0);
+    assert!(out.is_empty(), "{out:?}");
+}
+
 fn contact(pos: V3, normal: V3, surface: u32) -> ContactGeom {
     ContactGeom {
         pos,
