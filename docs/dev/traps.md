@@ -164,7 +164,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   teammate's follower shuns it (`Follower::shuns`), but not by a ladder
   (`NavGraph::by_ladder`), where it walked a bot off mp_ship's crow's
   nest plate. Without it a CoD1 guard pinned a teammate in
-  mp_dawnville's stair nook (bot-objectives.md 4.2.6).
+  mp_dawnville's stair nook (bot-objectives.md 4.2.6). Still is read off
+  the origin over half a second (`driver::Rest`), not the velocity: a
+  body pressed into a corner reads 51 and 6 units/s by turns where it
+  stands, and its give way came and went every tick (bot-navigation.md
+  3.13.24).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
