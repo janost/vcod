@@ -729,9 +729,11 @@ mod tests {
             )
             .unwrap();
         let yellow = |q: &HudQuad| q.rgba == [1.0, 1.0, 0.0, 1.0];
+        // A hang guard, not a budget: the line waits on the loader thread's
+        // font load, 3 s alone and past 20 s under a loaded merge gate.
         let t0 = Instant::now();
         let quads = loop {
-            assert!(t0.elapsed() < Duration::from_secs(20), "no yellow line");
+            assert!(t0.elapsed() < Duration::from_secs(120), "no yellow line");
             let q = l.quads((1280.0, 960.0), t0.elapsed().as_millis() as i32);
             if q.iter().any(yellow) {
                 break q;
@@ -754,7 +756,7 @@ mod tests {
         server.send_to(b"\xff\xff\xff\xffneedcdkey", from).unwrap();
         let t0 = Instant::now();
         while l.progress.status().message != "EXE_AWAITINGCDKEYAUTH" {
-            assert!(t0.elapsed() < Duration::from_secs(20), "no key wait line");
+            assert!(t0.elapsed() < Duration::from_secs(120), "no key wait line");
             std::thread::sleep(Duration::from_millis(5));
         }
         l.cancel();

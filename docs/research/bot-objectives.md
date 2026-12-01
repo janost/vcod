@@ -1612,8 +1612,9 @@ The breach:
 
 - An attacker with no loaded rocket launcher (`BotView::rocket`: `weaponClass
   rocketlauncher`, clip or reserve, the one in hand first, else any) walks to
-  the nearest launcher lying about with a round left (`BasView::launchers`,
-  off `ScriptRuntime::weapon_items`) and taps use on it, the retrieval
+  the launcher lying about with a round left (`BasView::launchers`, off
+  `ScriptRuntime::weapon_items`) that bends its way to the breach stand
+  least (10.21) and taps use on it, the retrieval
   pickup's tap (section 4.2): walking over a weapon it does not carry takes
   nothing (`cod11-items.md` 1). It passes over one within 300 units of a
   standing base of the other side's (inside that bunker's walls).
@@ -3661,7 +3662,8 @@ reads 0 on both builds; 10.18 says why. One standard error of captures 41 to 54 
 - Kept.
 
 Left open: a hull parked over an objective's stand blocks it for the
-bots on foot (the zone above), with or without this rule.
+bots on foot (the zone above), with or without this rule. 10.20 found
+the guard post under it.
 
 ### 10.18 What `bot_match` read in `bas`, 2026-11-30
 
@@ -3793,6 +3795,159 @@ The rounds, 12000 ticks (10 min), seeds 0 and 1. VERIFIED (the runs):
 Left open: a fetch walks to the nearest launcher lying about, often by its
 own side's bases and away from the target, then crosses the map (26.6% of
 the time above).
+
+### 10.20 A guard post under a parked hull, 2026-12-01
+
+Retail has no bots; measured on vcod-server only.
+
+What pressed the hull on mp_foy's zone (807..1225, -5192..-4752) was
+a guard post, not the stand. VERIFIED (a temporary per-tick print of
+bot 8's goal, post and body, release, UO, mp_foy `dom`, 10 bots, seed
+35, ticks 2840 to 3300): the bot's objective was the zone (`Occupy`),
+and with tactics on its goal was the post 13.2 dealt it at (1055.9,
+-5139.9, 17.4), inside the zone 16 in. A hull parked over the zone's
+built stand, (1007.4, -4992.0), covered the post's node too
+(`blocked_near`, bot-navigation.md 3.5). The follower's plan ended at the clear node
+nearest the post, (1152, -5140), and from there the body walked at the
+post's point with no waypoint (`Follower::clear_near`'s point goal),
+into the hull: from tick 2884 it went back and forth between (1080,
+-5272) and (1247, -5133), taking the unstick heading again and again,
+and `bot_match` counted it stalled three times. At tick 3229 it was
+dealt the next post, (1152.0, -5083.6), and held it at once. INFERRED
+(the post's walk time): the 20 s an unreached post is kept
+(`posts::WALK_MS`) ran out there.
+
+The stand alone blocks nothing. A zone is held from anywhere 8 in from
+its sides (`inside_site`), and a bot walking at a covered stand enters
+the zone on the way. INFERRED (the code). VERIFIED (the setting below,
+`dom` seeds 0 to 39, a temporary print per bot and tick while a zone's
+stand node was blocked): of 131 205 such bot-ticks of the side that did
+not hold the zone, 2.2% stood within 160 of its stand and 3.5% inside
+the zone. Moving a covered stand to the clear node in the zone nearest
+its middle was tried first: captures 1526 to 1525, kills 1675 to 1675,
+`stalled` 183 to 246 over the `dom` 0-39 set below. The trace above is
+of that build: the guards' posts still lay under the hull. VERIFIED
+(the runs). Dropped.
+
+The rule: a post on a node the guard's own follower keeps off
+(`BotWorld::blocked_nodes`: a parked hull's nodes, and a burning hull's
+reach, 10.10) is neither dealt to him nor kept by him, whatever its
+hold or walk time left (`posts::assign`'s `covered`), inner posts and
+outposts alike (`deal_far`). With every post covered he gets none and
+makes for the objective itself. Off UO no node is ever blocked, so
+1.1, 1.5, CoD2 and CoD4 deal as before. INFERRED (the code).
+`posts::tests::a_covered_post_is_neither_dealt_nor_kept`.
+
+Measured, release, the setting of 10.17 (UO, 10 bots, 3600 ticks;
+`dom` and `ctf` on mp_kharkov, mp_cassino and mp_foy, `bas` on mp_foy),
+paired per match, `dom` 0-39 also with its `REDRAW=1` control (10.17).
+"Before" is the same binary with the rule switched
+off, whose matches read the same lines as the build without it.
+"Covered" counts the guard-ticks whose dealt post a parked or burning
+hull covered. Standard errors are of the paired sums. VERIFIED (the
+runs):
+
+| Set | Build | stalled | captures | kills | covered |
+|---|---|---|---|---|---|
+| `dom` 0-39 | before | 183 | 1526 | 1675 | 30 840 |
+| `dom` 0-39 | after | 20 | 1517 | 1686 | 0 |
+| `dom` 40-79 | before | 63 | 1595 | 1659 | 29 762 |
+| `dom` 40-79 | after | 6 | 1598 | 1642 | 0 |
+| `dom` 0-39, redrawn | before | 198 | 1462 | 1617 | 26 850 |
+| `dom` 0-39, redrawn | after | 117 | 1446 | 1613 | 0 |
+| `ctf` 0-39 | before | 2218 | 51 | 2012 | 7143 |
+| `ctf` 0-39 | after | 1808 | 51 | 2001 | 0 |
+| `bas` 0-39 | before | 1789 | 7 | 0 | 0 |
+| `bas` 0-39 | after | 1789 | 7 | 0 | 0 |
+
+- `dom`'s mp_foy `stalled` goes 163 to 0, 57 to 0 and 84 to 3;
+  mp_cassino's 20, 6 and 114 stand, mp_kharkov reads 0 throughout.
+  `ctf`'s fall is mp_cassino, 441 to 31; mp_kharkov's 951 and mp_foy's
+  826 stand. The paired standard errors, in the table's order:
+  `stalled` 100, 57, 68 and 352; captures 12.3, 14.4, 16.4 and 1.4;
+  kills 8.0, 14.0, 10.2 and 11.0. Captures move -9, +3, -16 and 0,
+  kills +11, -17, -4 and -11, each within 1.5 of them. mp_foy alone
+  carries the capture moves, -16, -1 and -20 (standard errors 9.9, 14.0
+  and 15.8): -37 of 1848 over the three `dom` sets, 1.6 standard errors
+  of the sum.
+- `bas` deals no covered post on mp_foy and reads the same lines.
+- Kept.
+
+### 10.21 A `bas` launcher fetched on the way, 2026-12-01
+
+Retail has no bots; measured on vcod-server only.
+
+10.19 left a fetch that walked to the nearest launcher lying about. The
+rule: an attacker with no rocket takes, of the launchers 7.2 lets it
+fetch, the one with the least straight-line distance from the bot to
+the launcher plus from the launcher to its breach stand (`Bot::breach_stand`,
+the base itself with no stand). The stand is where the bot walks once
+armed, so this is the launcher the walk bends least for.
+(`bots::objective::tests::a_bas_attacker_fetches_the_launcher_on_its_way`.)
+INFERRED (the code): only the pick changes; the 300-unit bunker filter, the
+shunned launchers (`FETCH_STALL_TICKS`, `LAUNCHER_TAPS`) and the dry and
+unarmed fetches (`DRY_FETCH`, `ARMS_FETCH`, still nearest) stay as they were.
+
+The other half of the question, a tank in place of the fetch, is already
+the rule: a bot fetching a launcher boards a tank within 900 units (7.2,
+"Tanks"; `Bot::think_boarding`). INFERRED (the code). Not changed here.
+
+Measured, release, UO, 10 bots, the five stock `bas` maps, on the branch of
+10.19 before and after the rule. The "before" rows read 10.19's "after"
+numbers to the unit (200 kills, 1278 `bas_attacked`, 2 breached; 297 kills
+in 117740 ticks, 28 destroyed, 2 rounds won). VERIFIED (the runs).
+
+3600 ticks, seeds 0 to 5. VERIFIED (the runs):
+
+| Map | kills before | after | `bas_attacked` before | after | breached before | after |
+|---|---|---|---|---|---|---|
+| mp_foy | 45 | 50 | 81 | 124 | 0 | 0 |
+| mp_italy | 41 | 48 | 217 | 291 | 0 | 2 |
+| mp_kursk | 32 | 37 | 244 | 205 | 2 | 1 |
+| mp_ponyri | 47 | 57 | 427 | 330 | 0 | 0 |
+| mp_rhinevalley | 35 | 46 | 309 | 383 | 0 | 1 |
+| all | 200 | 238 | 1278 | 1333 | 2 | 4 |
+
+- One standard error of the 30-match kill total: 8.3 before, 8.5 after;
+  of the per-match difference summed, 6.4, so the +38 is about six.
+  `bas_defend` rose 20 to 29. VERIFIED (the runs).
+
+12000 ticks (10 min), seeds 0 to 3. VERIFIED (the runs):
+
+| Map | kills before | after | `bas_attacked` before | after | breached before | after | destroyed before | after | rounds won before | after |
+|---|---|---|---|---|---|---|---|---|---|---|
+| mp_foy | 130 | 136 | 476 | 522 | 11 | 11 | 3 | 5 | 0 | 0 |
+| mp_italy | 104 | 105 | 751 | 780 | 20 | 20 | 15 | 13 | 2 | 1 |
+| mp_kursk | 105 | 85 | 529 | 604 | 18 | 20 | 10 | 12 | 0 | 1 |
+| mp_ponyri | 127 | 119 | 689 | 651 | 17 | 19 | 15 | 13 | 1 | 1 |
+| mp_rhinevalley | 102 | 116 | 659 | 652 | 19 | 18 | 14 | 14 | 1 | 2 |
+| all | 568 | 561 | 3104 | 3209 | 85 | 88 | 57 | 57 | 4 | 5 |
+
+- Ticks played 236900 before, 236340 after: 2.40 and 2.37 kills a 1000
+  ticks. One standard error of the summed per-match kill difference is
+  37: the long rounds read even. Seeds 0 and 1 alone read 297 to 285
+  kills, 28 to 25 destroyed and 2 to 1 rounds won; seeds 2 and 3, 271 to
+  276, 29 to 32 and 2 to 4. VERIFIED (the runs).
+
+Where the time went. VERIFIED (a throwaway count of each live bot-tick on
+foot at the objective step by its target, release, the 3600-tick set
+above, totals read at the last multiple of 20000):
+
+| Target | before | after |
+|---|---|---|
+| fetching a launcher (`ObjTarget::Pickup`) | 149318 (19.1%) | 248124 (33.5%) |
+| to or at a breach stand (`ObjTarget::Breach`) | 291070 (37.3%) | 169655 (22.9%) |
+| anything else (guard, defuse, plant, before the round) | 339612 (43.5%) | 322221 (43.5%) |
+| all | 780000 | 740000 |
+
+- The fetch and the walk to the stand together fell 440388 to 417779
+  bot-ticks, 5.1%. The fetch takes longer, since the launcher now lies
+  toward the other side, and the walk on from it is short. VERIFIED (the
+  count). INFERRED: more of the trip runs through the middle where the
+  sides meet, which is where the 3600-tick kills come from.
+- Kept: the short matches gain kills on every map and breaches overall
+  (2 to 4), and the long rounds lose none of their breaches or destroyed
+  bases.
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 

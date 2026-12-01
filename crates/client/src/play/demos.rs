@@ -347,7 +347,9 @@ pub fn auto_command(
 
 /// Trap 0xf4's string, `yyyyMMdd-HHmmss` in local time.
 pub fn stamp_now() -> String {
-    jiff::Zoned::now().strftime("%Y%m%d-%H%M%S").to_string()
+    jiff::ZonedDateTime::now()
+        .strftime("%Y%m%d-%H%M%S")
+        .to_string()
 }
 
 #[cfg(test)]
