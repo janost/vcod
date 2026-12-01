@@ -315,9 +315,10 @@ pub struct Follower {
     pub blocked: Arc<[u32]>,
     /// The path runs through [`Self::blocked`]: no plan went round.
     through: bool,
-    /// The last plan found the start hemmed in by [`Self::blocked`]
-    /// ([`PEN_NODES`]).
-    penned: bool,
+    /// The last failed plan found the start hemmed in by
+    /// [`Self::blocked`] ([`PEN_NODES`]), until the body gets out
+    /// ([`Pen`]).
+    pen: Option<Pen>,
     /// Where the last plan started from a body no walk or jump took to a
     /// node ([`NavGraph::walkable_start`]): a pit off the graph.
     boxed: Option<Vec3>,
@@ -457,6 +458,23 @@ pub struct Follower {
     aside_rest: u32,
 }
 
+/// Where a failed plan found the body hemmed in by parked vehicles
+/// ([`Follower::penned`]): the nodes its search reached and the
+/// [`Follower::blocked`] it ran under. A found plan that starts inside it
+/// keeps it, so a way out over an expired dead edge does not reset the
+/// stranded bot's wait for its `kill` (bot-navigation.md 3.13.29).
+#[derive(Clone)]
+struct Pen {
+    nodes: Vec<u32>,
+    blocked: Arc<[u32]>,
+}
+
+impl Pen {
+    fn holds(&self, n: u32) -> bool {
+        self.nodes.binary_search(&n).is_ok()
+    }
+}
+
 /// A [`Follower`] plan set aside when its point goal moved off, and the
 /// tick it was.
 #[derive(Clone)]
@@ -550,6 +568,13 @@ impl Follower {
         let clock = self.clock;
         self.avoid.retain(|e| e.2 > clock);
         self.dead.retain(|e| e.2 > clock);
+        if self
+            .pen
+            .as_ref()
+            .is_some_and(|p| *p.blocked != *self.blocked)
+        {
+            self.pen = None;
+        }
         if clock >= self.shun_until && !self.shun.is_empty() {
             self.shun = Arc::default();
             self.shun_through = false;
@@ -570,6 +595,7 @@ impl Follower {
         match goal {
             Goal::Hold => {
                 self.reset();
+                self.pen = None;
                 return None;
             }
             Goal::Roam => {}
@@ -916,6 +942,13 @@ impl Follower {
                 break;
             }
             if level && (reached || past) {
+                if self
+                    .pen
+                    .as_ref()
+                    .is_some_and(|p| !p.holds(self.path[self.next]))
+                {
+                    self.pen = None;
+                }
                 self.held = None;
                 self.pull_base = None;
                 self.next += 1;
@@ -1223,7 +1256,13 @@ impl Follower {
                 self.through = s.blocked.is_empty() && !self.blocked.is_empty();
                 self.shun_through = !self.shun.is_empty()
                     && (s.shun.is_empty() || self.meets_shunned(g, here, &path));
-                self.penned = false;
+                if self
+                    .pen
+                    .as_ref()
+                    .is_none_or(|p| path.first().is_none_or(|&n| !p.holds(n)))
+                {
+                    self.pen = None;
+                }
                 Some(path)
             }
             Plan::Failed if self.search.as_ref().is_some_and(|s| !s.shun.is_empty()) => {
@@ -1257,7 +1296,10 @@ impl Follower {
                     // onto mp_cassino's terrace at (383, -916, 76), the
                     // tank parked over the terrace's one stair, wedged on
                     // its hull (seeds 23 and 1).
-                    self.penned = true;
+                    self.pen = Some(Pen {
+                        nodes: s.reached_nodes(),
+                        blocked: self.blocked.clone(),
+                    });
                     self.reset();
                     self.rest = REST_TICKS;
                     return None;
@@ -1962,7 +2004,7 @@ impl Follower {
     /// ([`Self::blocked`]) with no way out round them: what the bot reads
     /// as stranded (`bots::BotView::stranded`).
     pub fn penned(&self) -> bool {
-        self.penned
+        self.pen.is_some()
     }
 
     /// Whether the body stands within [`BOXED_REACH`] of where the last
@@ -2089,6 +2131,54 @@ mod tests {
         f.blocked = Arc::default();
         let w = (0..REST_TICKS + 2).find_map(|_| step(&mut f, goal));
         assert_eq!(w, Some([32.0, 0.0, 0.0]));
+        assert!(!f.penned());
+    }
+
+    /// Node 0 of [`tiny`] hemmed in: a vehicle over node 1, and the edge
+    /// to node 3 one the body got stuck on twice (a dead edge). Penned
+    /// still once that edge's wait runs out and a plan out over it starts
+    /// at node 0; let go once the body passes node 3, outside the pen, and
+    /// when the vehicle moves off.
+    #[test]
+    fn a_pen_holds_through_a_plan_out_over_a_dead_edge() {
+        use crate::bots::Goal;
+        let g = tiny();
+        let goal = Goal::To([64.0, 0.0, 0.0]);
+        let mut budget = 1000;
+        let mut step = |f: &mut Follower, at: [f32; 3]| {
+            f.waypoint(
+                &g,
+                None,
+                goal,
+                at,
+                Footing::STANDING,
+                &mut budget,
+                &mut || 0,
+            )
+        };
+        let penned = || {
+            let mut f = Follower {
+                blocked: Arc::new([1]),
+                ..Follower::default()
+            };
+            f.avoid.push((0, 3, 10));
+            f.dead.push((0, 3, 10));
+            f
+        };
+        let mut f = penned();
+        let inside = [-16.0, 16.0, 0.0];
+        assert_eq!((0..5).find_map(|_| step(&mut f, inside)), None);
+        assert!(f.penned());
+        let w = (0..40).find_map(|_| step(&mut f, inside));
+        assert_eq!(w, Some([32.0, 64.0, 0.0]));
+        assert_eq!(f.path, [0, 3, 2]);
+        assert!(f.penned(), "a plan out over the dead edge let the pen go");
+        step(&mut f, [32.0, 64.0, 0.0]);
+        assert!(!f.penned());
+        let mut f = penned();
+        assert_eq!((0..5).find_map(|_| step(&mut f, inside)), None);
+        f.blocked = Arc::default();
+        step(&mut f, inside);
         assert!(!f.penned());
     }
 

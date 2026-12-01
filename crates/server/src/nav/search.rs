@@ -117,6 +117,14 @@ impl Search {
         self.cost.iter().filter(|c| c.is_finite()).count()
     }
 
+    /// The nodes [`Self::reached`] counts, sorted.
+    pub(super) fn reached_nodes(&self) -> Vec<u32> {
+        (self.cost.iter().enumerate())
+            .filter(|(_, c)| c.is_finite())
+            .map(|(n, _)| n as u32)
+            .collect()
+    }
+
     /// The search with every jump edge `cost` longer than it is.
     pub fn jumps_costing(mut self, cost: f32) -> Search {
         self.jump_cost = cost;
