@@ -183,7 +183,7 @@ impl Cod2Client {
             quality,
             cx.shell,
             cx.audio,
-            None,
+            cx.fs.dirs().first().map(std::path::PathBuf::as_path),
         );
         s.transmit_voice();
         self.hud.voice = cod2_hud::VoiceShown {
