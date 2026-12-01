@@ -916,16 +916,7 @@ const SWAP: Pair = Pair {
     cvars: &[],
 };
 
-/// The target's killcam from 46600 (the shooter's 43400 on): the shooter's
-/// `delta_angles` and yaw as its own snapshots coded them once, where ours
-/// codes the archive twice (a short nearer zero); retail's earlier killcam
-/// frames read twice-coded as ours (cod4-gsc.md 9.1.1).
-const KILLCAM_CODED: &str = "the killcam's archived angles coded once";
-
-const SWAP_GAPS: &[(&str, &str)] = &[
-    ("target ps delta_angles", KILLCAM_CODED),
-    ("target ps viewangles[1]", KILLCAM_CODED),
-];
+const SWAP_GAPS: &[(&str, &str)] = &[];
 
 /// The use key's swap: the dead target's gun dropped as an item, its hint
 /// under the shooter, the pickup's `EV_ITEM_PICKUP`, the M16 left where
