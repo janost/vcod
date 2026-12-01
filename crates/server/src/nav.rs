@@ -35,6 +35,7 @@ pub use build::{LADDER_PITCH, SIDESTEP_MAX, SIDESTEP_MIN};
 use cache::{CacheKey, Cancelled};
 pub use cache::{MantleProbe, NavJob, clear_cache, graph_for};
 pub(crate) use follower::PLAN_SLICE;
+pub(crate) use follower::seg_dist_flat;
 use follower::{
     CLEAR_STEPS, CLEAR_STEPS_FAR, JUMP_PASS, OFF_PATH_STEPS, PULL_PROBE, REACH, RETARGET,
     RISK_ASIDE, RISK_COST, ROAM_MIN, WALKABLE_TRIES, deadly_fall,

@@ -264,7 +264,7 @@ impl Footing {
 }
 
 /// How far `p` stands across from the segment `a` to `b`, all flat.
-fn seg_dist_flat(a: Vec3, b: Vec3, p: Vec3) -> f32 {
+pub(crate) fn seg_dist_flat(a: Vec3, b: Vec3, p: Vec3) -> f32 {
     let (a, b, p) = (a.truncate(), b.truncate(), p.truncate());
     let ab = b - a;
     let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
