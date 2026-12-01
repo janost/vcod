@@ -1105,6 +1105,7 @@ impl Cod4Level {
         self.rt.host.cod4_mut().pm_flags[slot] = ps.pm_flags;
         self.rt.host.cod4_mut().view_angles[slot] = ps.view_angles;
         self.rt.host.cod4_mut().velocity[slot] = ps.velocity.to_array();
+        self.rt.host.cod4_mut().states[slot] = Some(ps.clone());
         // `PWF_USING_OFFHAND` (2): the held grenade is the offhand.
         self.rt.host.cod4_mut().clients[slot].held_grenade =
             (ps.grenade_time_left != 0).then(|| {
@@ -1185,6 +1186,18 @@ impl Cod4Level {
             .collect()
     }
 
+    /// Every slot's playerstate onto the host, what a script's
+    /// `radiusDamage` measures (`radius::step`).
+    fn publish_states(&mut self) {
+        let states: Vec<_> = (0..self.players.len()).map(|s| self.pm_state(s)).collect();
+        let c4 = self.rt.host.cod4_mut();
+        for (slot, ps) in states.into_iter().enumerate() {
+            if let Some(cell) = c4.states.get_mut(slot) {
+                *cell = ps;
+            }
+        }
+    }
+
     /// `G_RunFrame`: the script's threads and entity pass, the spawns they
     /// made, every client's `ClientEndFrame`, `CheckTeamStatus`, and the
     /// playerstates archived for the next frame's followers.
@@ -1195,6 +1208,7 @@ impl Cod4Level {
         crate::tick_trace::step!("G_TouchTriggers");
         self.touch_triggers(now_ms);
         _p = crate::tick_profile::phase("frame/scripts");
+        self.publish_states();
         crate::tick_trace::step!("Scr_RunThreads");
         self.rt.run_frame(now_ms);
         _p = crate::tick_profile::phase("frame/script ops");
@@ -2557,6 +2571,32 @@ fn edge_notifies(ps: &PlayerState, seen: &mut super::FrameEdges) -> [Option<&'st
     ];
     *seen = now;
     out
+}
+
+/// mp_crash with `probe`'s `war.gsc` as the gametype's script and no
+/// client, as `tools/run_probe_cod4_gsc.sh` runs it on retail, so no
+/// `_gameobjects` pass deletes the S&D objectives; a frame past the load as
+/// the probes wait one, so the brush entities clip. `None` without
+/// `COD4_DIR`.
+#[cfg(test)]
+pub(crate) fn probe_level(probe: &std::path::Path) -> Option<Cod4Level> {
+    let install = vcod_cod4::testing::cod4_install()?;
+    let mut sv = crate::cod4::Cod4Server::new(
+        crate::cod4::Cod4Config {
+            map: "mp_crash".into(),
+            gametype: "war".into(),
+            hostname: "vcod".into(),
+            max_clients: 8,
+        },
+        7,
+    );
+    sv.set_cvar("sv_pure", "0");
+    sv.set_script_overrides(probe.to_path_buf());
+    sv.load(Some(&install)).unwrap();
+    let mut level = sv.game.level.take().unwrap();
+    let t = level.level_time();
+    level.run_frame(t + 50);
+    Some(level)
 }
 
 #[cfg(test)]

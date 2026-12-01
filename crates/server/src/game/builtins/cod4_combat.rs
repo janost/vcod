@@ -34,6 +34,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("ismantling", is_mantling),
     ("getplayerangles", get_player_angles),
     ("getxuid", super::client::get_guid),
+    ("radiusdamage", crate::game::cod4::radius::radius_damage),
 ];
 
 /// `self getPlayerAngles()`: the view as the last cmd left it.

@@ -3,7 +3,9 @@
 # (.github/workflows/ci.yml).
 
 [advisories]
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, reached only through winit's sctk-adwaita" },
+]
 
 [licenses]
 # Every licence must be compatible with vcod's GPL-3.0-or-later.
