@@ -92,6 +92,10 @@ them on vcod.
 - `tools/capture_cvars.py <port> <rconPassword>` prints a running retail
   server's cvar registry as the rows of
   `crates/server/src/cvars/registry.rs`.
+- `tools/oob_poll.py <port> <secs> <packet>...` polls a running server with
+  connectionless packets (`getstatus`, `rcon <pw> cvarlist <prefix>`) and
+  prints each reply when it changes, for watching serverinfo or a cvar
+  across a probe's loads (`probe_infocvar`).
 
 ## vcod's server for the same run
 

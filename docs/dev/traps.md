@@ -516,6 +516,9 @@ otherwise.
   so code that reads the pending gametype calls it first. Gametype compares
   fold case, and 1.5 and UO store the gametype lower case (map-cycle doc
   5.5.2).
+- 1.5's and UO's serverinfo is every cvar with `0x4` or `0x2000`, the bit
+  `setCvar(name, value, true)` sets and each load clears. Read it through
+  `flag::ANY_SERVERINFO`, never `SERVERINFO` alone (map-cycle doc 5.5.2).
 - A configstring change goes out as a `d` ahead of the client commands
   that name it: the announcer's `s 4` needs `d 528` first. Retail sends
   `iprintln` as `f` (to all, or to the receiver alone), and the serverinfo
