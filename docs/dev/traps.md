@@ -1047,6 +1047,13 @@ otherwise.
   one under a hull, the follower walked to the clear node nearest it and
   at the post from there into the hull, up to the 20 s a post goes
   unreached (bot-objectives.md 10.20).
+- A pen (`Follower::penned`) holds through a found plan that starts
+  inside it, until the body passes a node outside it, a plan starts
+  outside it, the blocked set changes or the goal holds (`Follower`'s
+  `Pen`). Cleared by any found plan, it lasted only until an exit's dead
+  edge ran out, short of the 10 s a stranded bot waits for its `kill`,
+  and a rider let out in front of a parked tank's nose on mp_kharkov
+  pressed the hull 51 s (bot-navigation.md 3.13.29).
 - A hull passes its route's nodes from 110 (`PASS`), out of a body's
   64-unit `arrived`: a driver is at its goal when the drive route runs
   out, never by `arrived`. A rider's counters (`Rider`) carry across a

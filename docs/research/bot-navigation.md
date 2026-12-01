@@ -5034,6 +5034,81 @@ Left open: the quick flips the teammate's side makes (`HELD_UP_SPEED`
 read off his velocity, the shun and the nearest node), and `mates_in_way`'s
 still teammates, read off `MATE_STILL` of their velocity too.
 
+### 3.13.29 A pen held through a plan out over a dead edge, 2026-12-01
+
+Retail has no bots; measured on vcod-server only.
+
+bot-objectives.md 10.20 left the UO `ctf` set's mp_kharkov and mp_foy
+stalls untraced. Re-measured on master 2a2ea4122 (release, UO, 10 bots,
+3600 ticks, seeds 0 to 39, `STALLS=1`): mp_kharkov 951, mp_foy 826,
+mp_cassino 390 (10.20 read 31 there; not bisected). VERIFIED (the
+runs). Where they stood, read off a temporary per-tick print of the
+stalled bot (goal, waypoint, follower, seat, vehicles within 500 units).
+VERIFIED (the traces) for the rows traced:
+
+| Map | Seeds | stalled | Where | What |
+|---|---|---|---|---|
+| mp_kharkov | 6 | 907 | (-525..-446, 6083..6146, -92..-73) | penned in front of a parked tank's nose, below |
+| mp_foy | 27, 5, 32 | 417, 49, 11 | (3217..3373, -4196..-4128, -45..-15) | by a spawn: walks at the nodes (3264, -4129, -15) and (3311, -4128, -18) climb to within 10 of them and slide back, for up to 30 s |
+| mp_foy | 36 | 349 | (89..167, 334..507, 18..144) | a `Far` guard post at (180.4, 481.0, 176.9): the plan ends at (96, 390, 86), and the walk at the point climbs to z 140 and falls back to 20, every 70 ticks |
+| mp_cassino | 27, 20 | 250, 47 | (5776..5815, -1941..-1903, 82) | the origin holds to the unit under every key and the unstick heading; no vehicle within 500 |
+| mp_cassino | 18, 26, 32 | 68, 19, 6 | | not traced |
+| mp_kharkov | 13 | 44 | (576, 5519, -14) | not traced |
+
+mp_kharkov seed 6. VERIFIED (the trace): bot 1 rode tank 252 in seat 2
+from tick 551 and was out by tick 715 at (-508, 6092, -60); the tank
+held at (-399, 6230, -66), yaw -129, its nose toward the pocket the
+body landed in, round the nodes at (-480, 6098, -87) and (-525, 6144,
+-84). Its ways out run past the nose's corners, to (-429, 6045, -94)
+and (-581, 6186, -82), and the body pressed the hull at (-446, 6083,
+-87) on the one and at (-525, 6144, -73) on the other. VERIFIED (the
+trace). INFERRED (the code, 3.5): the follower avoided each edge it
+stuck on and took it for dead when it stuck on it again
+(`AVOID_TICKS`, 200); with both dead the start reached fewer than 64
+nodes round the parked hulls (`PEN_NODES`), so it read penned and
+stranded. INFERRED (the plans through them): no blocked node covers
+either edge, since a standing body fits at both ends
+(`NavGraph::blocked_near`). VERIFIED (the trace): penned held 178 to
+180 ticks at a time; then a plan out over an edge was found, `penned`
+cleared, and with it `Bot::wedged`'s count toward the 200-tick `kill`.
+Five times from tick 821 to 1838: 51 s, 907 stalled.
+
+The rule: the pen (`Follower`'s `Pen`) keeps the failed search's
+reached nodes and the blocked set it ran under. A found plan that starts
+inside it keeps it; it is let go once the body passes a node outside
+it, a plan starts outside it, the blocked set changes, or on a hold
+(`nav::follower::tests::a_pen_holds_through_a_plan_out_over_a_dead_edge`).
+Off UO no node is blocked and no pen is found, so 1.1, 1.5, CoD2 and
+CoD4 walk as before. INFERRED (the code). VERIFIED (the trace of the
+fix): the pen found at tick 821 was let go at 851, when another hull
+parked and the blocked set grew from 87 nodes to 96; found again at
+865, it held 200 ticks and the bot asked for its `kill` at 1064
+(`MOD_SUICIDE`).
+
+Measured, release, UO, 10 bots, 3600 ticks, seeds 0 to 39; `ctf` and
+`dom` on mp_kharkov, mp_cassino and mp_foy, `bas` on mp_foy (10.20's
+set). VERIFIED (the runs):
+
+| Set | Build | stalled | captures | kills |
+|---|---|---|---|---|
+| `ctf` | master | 2167 | 46 | 1987 |
+| `ctf` | pen | 1372 | 46 | 1988 |
+| `dom` | master | 0 | 1534 | 1681 |
+| `dom` | pen | 0 | 1534 | 1681 |
+| `bas` | master | 1914 | | 313 |
+| `bas` | pen | 1914 | | 313 |
+
+- One match reads another line: `ctf` mp_kharkov seed 6, stalled 907
+  to 112, kills 9 to 10 and the one suicide. The other 119 `ctf`
+  matches and every `dom` and `bas` match read the same lines.
+  VERIFIED (the runs).
+- `ctf` per map: mp_kharkov 951 to 156, mp_foy 826 and mp_cassino 390
+  stand. VERIFIED (the runs).
+- Kept.
+
+Left open: the other rows above, and a rider let out where its own
+parked hull pens it; the `kill` is its only way out.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
