@@ -999,6 +999,37 @@ mod tests {
         }
     }
 
+    /// Doc 5.5.2, "The 0x2000 flag", `probe_infocvar` live: on 1.5 and UO
+    /// `setCvar(name, value, true)` puts the cvar in the serverinfo until the
+    /// next load, a restart too; 1.1 ignores the argument.
+    #[test]
+    fn a_script_serverinfo_cvar_lasts_until_the_next_load() {
+        const DM: &str = "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
+             if (getCvar(\"probe_si_flag\") == \"\") { setCvar(\"probe_si_flag\", \"on\", true); \
+             setCvar(\"probe_si_plain\", \"on\"); setCvar(\"probe_si_false\", \"on\", false); } }";
+        for (mut sv, v15) in each_build(Some(DM)) {
+            let build = sv.protocol().transport.version;
+            let info = sv.serverinfo().to_string();
+            assert_eq!(info.contains("\\probe_si_flag\\on"), v15, "{build}: {info}");
+            assert!(!info.contains("probe_si_plain"), "{build}");
+            assert!(!info.contains("probe_si_false"), "{build}");
+            let list = sv
+                .game
+                .module
+                .script
+                .as_ref()
+                .unwrap()
+                .cvars()
+                .list(Some("probe_si_flag"));
+            assert_eq!(list.starts_with('S'), v15, "{build}: {list}");
+            sv.game.module.script.as_mut().unwrap().host.save_persist = true;
+            sv.map_restart().expect("the restart failed");
+            let info = sv.serverinfo().to_string();
+            assert!(!info.contains("probe_si_flag"), "{build}: {info}");
+            assert_eq!(sv.script_cvar("probe_si_flag").as_deref(), Some("on"));
+        }
+    }
+
     /// Every build compares gametypes with `strcasecmp`, so a console `set`
     /// that changes only the case is no gametype change. 1.5 and UO store
     /// the gametype lower case at every load (`SV_SpawnServer`'s and the

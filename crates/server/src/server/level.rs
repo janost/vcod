@@ -76,8 +76,10 @@ impl Server {
                 cvars
             }
         };
-        // A level load is where a latched value goes live.
+        // A level load is where a latched value goes live, and where 1.5 and
+        // UO drop a script's serverinfo mark (0x80733e6; 1.1 never sets it).
         cvars.apply_latched();
+        cvars.clear_flags(crate::cvars::flag::SCRIPT_SERVERINFO);
         cvars.set("g_gametype", &self.game.cfg.gametype);
         // `SV_SpawnServer`'s `Cvar_Set("mapname", ...)` (map-cycle doc,
         // section 3 step 15), which a script's `getCvar("mapname")` reads.
@@ -411,7 +413,7 @@ impl Server {
             rt.cvars().get("fs_game").to_string()
         };
         let mut info = Info::new();
-        for (k, v) in rt.cvars().info_pairs(crate::cvars::flag::SERVERINFO) {
+        for (k, v) in rt.cvars().info_pairs(crate::cvars::flag::ANY_SERVERINFO) {
             info.set(k, v);
         }
         info.set("sv_pure", u8::from(self.game.paks.pure));
@@ -634,7 +636,7 @@ impl Server {
         let mut i = match self.game.module.script.as_ref() {
             Some(rt) => {
                 let mut i = Info::new();
-                for (k, v) in rt.cvars().info_pairs(crate::cvars::flag::SERVERINFO) {
+                for (k, v) in rt.cvars().info_pairs(crate::cvars::flag::ANY_SERVERINFO) {
                     i.set(k, v);
                 }
                 i

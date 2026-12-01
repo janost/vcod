@@ -1546,15 +1546,47 @@ table's third row shows the case kept live.
 
 **The `0x2000` flag.** 1.5b's `setCvar` takes an optional third argument:
 with more than two parameters and `Scr_GetBool(2)` true it registers with
-`0x3000` instead of `0x1000` (`0x5c508..0x5c557`). VERIFIED (the
-instructions). Step 8's `0x80733e6` clears `0x2000` on every cvar at each
-load. A search of `cod_lnxded`'s disassembly for the immediate finds no
-`and` or `test` of it against a cvar's flags (`+0x10`): its five `and`s read
-other structures (`+0x404`, `+0xf0`, `+0xf4`, a format's flag argument) and
-the other hits are buffer sizes. VERIFIED (the search). INFERRED, from the
-clear at every load: a per-level mark whose reader, if any, is not in the
-dedicated server. Not modelled: vcod's `setCvar` ignores a third argument,
-and no cvar carries the bit.
+`0x3000` instead of `0x1000` (`0x5c508..0x5c557`). UO's does the same
+(`game.mp.uo.i386.so` `0x67404..0x67449`); 1.1d's pushes `0x1000` alone
+(`0x59a99`). VERIFIED (the instructions). 5.5.1 step 8's `0x80733e6`
+clears `0x2000` on every cvar at each load, a restart's and a spawn's (UO
+`0x8073a7e`, called from the store at `0x8091b67`). `Cvar_Get`'s
+existing-cvar arm ORs the new flags into the cvar (`0x8072b5d..0x8072b63`)
+and into `cvar_modifiedFlags` (`0x8072b51`). VERIFIED (the instructions).
+
+The bit's readers take it inside a `0x2004` mask, `CVAR_SERVERINFO` with
+it, which is why a search for a lone `0x2000` test found none. 1.5b:
+`Cvar_List_f` prints `S` (`0x80d9d2c`) for `flags & 0x2004` at `0x8073c11`;
+`Cvar_InfoString(0x2004)` is pushed by the `serverinfo` command (`0x8088556`,
+`"Server info settings:\n"` `0x80ddcba`), `SV_GetServerinfo` (`0x808d9a9`,
+its error string `0x80defa0`), `SV_SpawnServer`'s configstring 0
+(`0x80912f7`, then `cvar_modifiedFlags &= ~0x2004` at `0x8091313`) and two
+functions that push `sv_keywords` (`0x80dfe37`, at `0x8092481` and
+`0x8092851`); `SV_Frame` tests `cvar_modifiedFlags & 0x2004` at `0x8094623`
+and sets configstring 0 from `Cvar_InfoString(0x2004)` at
+`0x809462c..0x8094648`. UO has the same sites in the same order
+(`0x80742a9`, `0x8089357`, `0x808e780`, `0x8092155` and `0x8092171`,
+`0x8093329`, `0x809370b`, `0x809558b..0x80955b0`). 1.1d's `cod_lnxded`
+holds no `0x2004` immediate. VERIFIED (the instructions).
+INFERRED, off the two `sv_keywords` pushers: they are the `getstatus`
+replies.
+
+Live, 2026-12-01, `client-probes/probe_infocvar` (recipe in its header;
+UO on mp_cassino), one run per build and `probe_infocvar_persist` value,
+`getstatus` and rcon `cvarlist probe_si` polled every 250 ms by
+`tools/oob_poll.py`. Load 1 sets `probe_si_flag` with `true`,
+`probe_si_plain` with no third argument and `probe_si_false` with `false`.
+VERIFIED (live capture):
+
+| Read | 1.1d | 1.5b | UO 1.51b |
+|---|---|---|---|
+| `getstatus` during load 1 | no `probe_si_*` key | `probe_si_flag\on`, sorted in among the engine keys | the same as 1.5b |
+| `cvarlist` during load 1 | no `S` on any | `S` on `probe_si_flag` alone | the same as 1.5b |
+| after `map_restart(0)` | unchanged | no key, no `S`, the value kept | the same as 1.5b |
+| after `map_restart(1)` | unchanged | the same as `map_restart(0)` | the same as 1.5b |
+
+UO's load 2 on mp_cassino then dies on a tank script's
+`level.ceasefire`, after the reads.
 
 As implemented:
 
@@ -1577,8 +1609,13 @@ As implemented:
   (`load_scripts_with`), after `loadingnewmap` named it as set.
 - The rotation's `gametype` token clears `savePersist` against
   `live_gametype` with case folded and always force-sets the token.
+- `setCvar`'s third argument sets `flag::SCRIPT_SERVERINFO` on 1.5 and UO
+  (`HostProfile::setcvar_serverinfo`). The serverinfo, the games_mp.log
+  `InitGame` line and `cvarlist`'s `S` read `flag::ANY_SERVERINFO`, and
+  `Server::cvars` clears the bit at every load.
 - Tests: `a_script_set_gametype_reaches_the_restart`,
   `a_persisting_restart_loads_the_games_copy_of_the_gametype`,
+  `a_script_serverinfo_cvar_lasts_until_the_next_load`,
   `a_gametype_set_in_another_case_restarts_in_place`,
   `a_rotation_gametype_token_clears_persistence_against_the_live_value`.
 

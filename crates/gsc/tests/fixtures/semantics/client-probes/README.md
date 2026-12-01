@@ -21,6 +21,9 @@ CoD2 script) and differ per build, so they cannot be a `retail-captures.txt` sec
 and differs per build (`cod11-map-cycle.md` 5.5.1).
 `probe_scriptgt` needs no client and no rcon, but differs per build
 (`cod11-map-cycle.md` 5.5.2); `PROBE_CONSOLE` keeps the console it reads.
+`probe_infocvar` needs no client, but is read over `getstatus` and rcon
+while it runs (`tools/oob_poll.py`) and differs per build
+(`cod11-map-cycle.md` 5.5.2).
 
 ## Running one
 
