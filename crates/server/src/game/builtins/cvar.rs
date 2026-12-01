@@ -85,6 +85,8 @@ pub fn get_cvar_float(
 /// `setcvar("g_TeamName_Allies", &"MPSCRIPT_AMERICAN")` reaches the
 /// gamestate as `MPSCRIPT_AMERICAN\x15`
 /// (`tests/fixtures/configstrings/mp_carentan-sd.txt`, slots 223 and 224).
+/// On 1.5 and UO a true third argument also marks the cvar serverinfo
+/// until the next level load ([`crate::cvars::flag::SCRIPT_SERVERINFO`]).
 pub fn set_cvar(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -117,7 +119,15 @@ pub fn set_cvar(
     } else {
         rendered
     };
+    let info = match args.get(2) {
+        Some(v) if host.profile.setcvar_serverinfo => v.as_bool()?,
+        _ => false,
+    };
     host.cvars.set(&name, &rendered);
+    if info {
+        host.cvars
+            .add_flags(&name, crate::cvars::flag::SCRIPT_SERVERINFO);
+    }
     Ok(Value::Undefined)
 }
 

@@ -124,6 +124,9 @@ pub struct HostProfile {
     /// `G_RunFrame` ends in `CheckMatchTimeout` (cod15-protocol-diff.md
     /// 12). Only CoD1's frame reads it.
     pub match_timeout: bool,
+    /// `setCvar`'s optional third argument marks the cvar serverinfo
+    /// (1.5b game.mp 0x5c508..0x5c557, UO 0x67404..0x67449).
+    pub setcvar_serverinfo: bool,
     /// `G_InitGame` opens with `G_ParseScrVehicleInfo` (UO's 0x586cf):
     /// the level has vehicles.
     pub vehicles: bool,
@@ -394,6 +397,7 @@ const fn cod1(
         threads_on_last_dobjs: !v1,
         stored_movers: !v1,
         match_timeout: !v1,
+        setcvar_serverinfo: !v1,
         vehicles: uo,
         readonly_vehicletype: uo,
         head_icon_spectator: uo,
@@ -497,6 +501,7 @@ pub static COD2: HostProfile = HostProfile {
     threads_on_last_dobjs: false,
     stored_movers: false,
     match_timeout: false,
+    setcvar_serverinfo: false,
     vehicles: false,
     readonly_vehicletype: false,
     head_icon_spectator: false,
@@ -599,6 +604,7 @@ pub static COD4: HostProfile = HostProfile {
     threads_on_last_dobjs: true,
     stored_movers: true,
     match_timeout: false,
+    setcvar_serverinfo: false,
     vehicles: false,
     readonly_vehicletype: false,
     head_icon_spectator: false,
