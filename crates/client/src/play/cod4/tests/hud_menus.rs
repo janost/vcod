@@ -327,3 +327,81 @@ fn cod4_live_hud_places_by_the_window_under_window_aspect() {
     let narrow = at(1920.0, true, true);
     assert!(close(frag(3840.0, wide), frag(1920.0, narrow)), "{wide:?}");
 }
+
+/// `xpbar`'s fill (`scorebar_fadein`, drawn as `line_horizontal_fadein`) is `854 * (xp - min) / (max - min)`
+/// of the 854-unit backing under `wideScreen`, which spans the window. `vc_windowAspect 1` widens
+/// the strip to the window and the fill with it, so its share of the
+/// backing stays the stats' at every screen (cod4-front-end.md 10.2). A
+/// fresh profile draws the bar empty, so the stats are seeded.
+#[test]
+fn cod4_live_xp_fill_keeps_its_share_under_window_aspect() {
+    /// The screens' (w, h, `vc_windowAspect`), all fullscreen under `auto`.
+    const SHOTS: [(f32, f32, bool); 4] = [
+        (3840.0, 1600.0, true),
+        (3840.0, 1600.0, false),
+        (1920.0, 1080.0, true),
+        (1920.0, 1080.0, false),
+    ];
+    let sets = [
+        ("scr_game_playerwaittime", "1"),
+        ("scr_game_matchstarttime", "1"),
+    ];
+    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
+        spawned.as_ref()?;
+        let install = vcod_cod4::testing::cod4_install()?;
+        let mut hud = Cod4Hud::default();
+        hud.load(&install.root().join("main"), "mp_crash");
+        let shell = Shell::new();
+        let now = run(s, &mut hud, t0, 2500);
+        hud.set_scores(false, now);
+        let view = Some((glam::Vec3::ZERO, 0.0));
+        // (xp, screen, backing width, fill width); the rank spans 1000..2000
+        let mut out = Vec::new();
+        for xp in [1000, 1250, 1750, 2000] {
+            let mut stats = s.menus.stats().cloned().expect("profile stats");
+            for (i, v) in [(2301, xp), (2351, 1000), (2352, 2000)] {
+                stats.set(i, v);
+            }
+            s.menus.set_stats(stats);
+            for (w, h, wa) in SHOTS {
+                let sc = crate::camera::Cod4Screen::of("auto", w, h, true, wa);
+                crate::hud::cod2elem::set_cod4_screen(&sc);
+                let quads = hud.build(s, (w, h), now, view, &shell);
+                let width = |tex: &str| {
+                    let q = quads.iter().find(|q| q.texture == tex);
+                    q.map(|q| q.verts[2][0] - q.verts[0][0])
+                };
+                let backing = quads
+                    .iter()
+                    .find(|q| q.texture == "white" && q.verts[2][1] == h)
+                    .map(|q| q.verts[2][0] - q.verts[0][0]);
+                out.push((
+                    xp,
+                    (w, wa),
+                    backing,
+                    width("images/line_horizontal_fadein.iwi"),
+                ));
+            }
+        }
+        crate::hud::cod2elem::set_cod4_screen(&crate::camera::Cod4Screen::of(
+            "auto", 640.0, 480.0, false, false,
+        ));
+        Some(out)
+    }) else {
+        return;
+    };
+    for (xp, screen, backing, fill) in r.expect("never spawned") {
+        let share = (xp - 1000) as f32 / 1000.0;
+        let backing = backing.expect("xpbar backing");
+        // the strip spans the window, so a fill of that share is that wide
+        assert!(backing >= screen.0, "{xp} at {screen:?}: backing {backing}");
+        match fill {
+            // an empty bar draws no fill
+            None => assert!(share == 0.0, "{xp} at {screen:?}: no fill"),
+            Some(f) => assert!(
+                (f / backing - share).abs() < 0.001,
+                "{xp} at {screen:?}: fill {f} of {backing}, want {share}"
+            ),
+        }
+    }
+}

@@ -99,6 +99,78 @@ impl CdKey {
 
 static INSTALL: OnceLock<PathBuf> = OnceLock::new();
 
+/// vcod's own config directory, where [`store`] saves the keys the retail
+/// clients keep in the registry. Unset (tests) saves nothing.
+static CONFIG: OnceLock<PathBuf> = OnceLock::new();
+
+/// The file in the config directory: one `<game> <key><check>` line each.
+const SAVED_FILE: &str = "cdkeys";
+
+impl KeyGame {
+    fn id(self) -> &'static str {
+        match self {
+            KeyGame::Cod1 => "cod1",
+            KeyGame::Uo => "uo",
+            KeyGame::Cod2 => "cod2",
+            KeyGame::Cod4 => "cod4",
+        }
+    }
+}
+
+/// `$XDG_CONFIG_HOME/vcod`, else `~/.config/vcod`, else `%APPDATA%\vcod`.
+pub fn user_config_dir() -> Option<PathBuf> {
+    let var = |k| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = var("XDG_CONFIG_HOME")
+        .or_else(|| var("HOME").map(|h| h.join(".config")))
+        .or_else(|| var("APPDATA"))?;
+    Some(base.join("vcod"))
+}
+
+/// Sets the directory [`store`] saves to and [`lookup`] reads back from.
+pub fn set_config_dir(dir: PathBuf) {
+    let _ = CONFIG.set(dir);
+}
+
+/// `game`'s saved `<key><check>` text in `dir`.
+fn read_saved(dir: &Path, game: KeyGame) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(SAVED_FILE)).ok()?;
+    text.lines()
+        .find_map(|l| l.strip_prefix(game.id())?.strip_prefix(' '))
+        .map(str::to_string)
+}
+
+/// Replaces `game`'s line in `dir`'s key file, keeping the other games'.
+fn write_saved(dir: &Path, game: KeyGame, key: &str, check_text: &str) -> std::io::Result<()> {
+    let path = dir.join(SAVED_FILE);
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut out: String = old
+        .lines()
+        .filter(|l| {
+            !l.strip_prefix(game.id())
+                .is_some_and(|r| r.starts_with(' '))
+        })
+        .map(|l| format!("{l}\n"))
+        .collect();
+    out.push_str(&format!(
+        "{} {}{}\n",
+        game.id(),
+        key.to_ascii_uppercase(),
+        check_text.to_ascii_uppercase()
+    ));
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(&path, out)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
 /// The key a CD key menu verified this session (`CL_SetCDKey`'s
 /// `cl_cdkey`), with its game and check; [`lookup`] takes it first.
 static SESSION: Mutex<Option<(KeyGame, String, String)>> = Mutex::new(None);
@@ -141,12 +213,13 @@ pub fn menu_key(game: KeyGame) -> (String, String) {
     }
     let text = match std::env::var(ENV) {
         Ok(v) if !v.trim().is_empty() => v,
-        _ if game == KeyGame::Cod1 => INSTALL
-            .get()
+        _ => (game == KeyGame::Cod1)
+            .then(|| INSTALL.get())
+            .flatten()
             .and_then(|i| std::fs::read(i.join("main").join("codkey")).ok())
             .map(|b| String::from_utf8_lossy(b.get(..20).unwrap_or(&b)).into_owned())
+            .or_else(|| read_saved(CONFIG.get()?, game))
             .unwrap_or_default(),
-        _ => String::new(),
     };
     let chars: String = text
         .chars()
@@ -163,7 +236,8 @@ pub fn menu_key(game: KeyGame) -> (String, String) {
 /// `CL_SetCDKey` after a menu's `verifyCDKey` found the key valid: the
 /// key serves this session's authorizations from now on. 1.1 (`write_file`)
 /// also writes `main/codkey` (`Com_WriteCDKey`, `CoDMP.exe` 0x436bc0); the
-/// other clients keep theirs in the registry, which vcod leaves alone.
+/// other clients keep theirs in the registry, which vcod does not touch:
+/// their key goes to vcod's config directory instead, for the next run.
 pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) {
     if !valid(key, check_text) {
         return;
@@ -176,6 +250,15 @@ pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) {
         if std::fs::write(&path, codkey_file(key, check_text)).is_err() {
             log::warn!("Couldn't write {}.", path.display());
         }
+    }
+    if !write_file && let Some(dir) = CONFIG.get() {
+        save_in(dir, game, key, check_text);
+    }
+}
+
+fn save_in(dir: &Path, game: KeyGame, key: &str, check_text: &str) {
+    if write_saved(dir, game, key, check_text).is_err() {
+        log::warn!("Couldn't save the CD key under {}.", dir.display());
     }
 }
 
@@ -217,9 +300,9 @@ fn read_codkey(install: &Path) -> Option<String> {
 }
 
 /// The key for `game`: a menu's verified key this session, else
-/// `VCOD_CDKEY`, else on CoD 1 the install's
-/// `main/codkey`. The other clients read only the registry, which vcod
-/// does not. One under 16 characters is not used.
+/// `VCOD_CDKEY`, else on CoD 1 the install's `main/codkey`, else the key a
+/// menu saved in vcod's config directory (the retail clients' registry
+/// slot, which vcod does not read). One under 16 characters is not used.
 pub fn lookup(game: KeyGame) -> Option<CdKey> {
     if let Some((g, key, _)) = SESSION.lock().ok().and_then(|s| s.clone())
         && g == game
@@ -228,8 +311,12 @@ pub fn lookup(game: KeyGame) -> Option<CdKey> {
     }
     let (text, from) = match std::env::var(ENV) {
         Ok(v) if !v.trim().is_empty() => (v, ENV),
-        _ if game == KeyGame::Cod1 => (read_codkey(INSTALL.get()?)?, "main/codkey"),
-        _ => return None,
+        _ => (game == KeyGame::Cod1)
+            .then(|| INSTALL.get())
+            .flatten()
+            .and_then(|i| read_codkey(i))
+            .map(|t| (t, "main/codkey"))
+            .or_else(|| Some((read_saved(CONFIG.get()?, game)?, "the saved key")))?,
     };
     let key = CdKey::parse(&text);
     if key.is_none() {
@@ -439,6 +526,28 @@ mod tests {
         std::fs::write(dir.path().join("main/codkey"), file).unwrap();
         let text = read_codkey(dir.path()).unwrap();
         assert_eq!(CdKey::parse(&text), CdKey::parse("ABCD2345EFGH6789"));
+    }
+
+    #[test]
+    fn a_saved_key_reads_back_per_game() {
+        let dir = tempfile::tempdir().unwrap();
+        for (game, key) in [
+            (KeyGame::Cod2, "abcd2345efgh6789"),
+            (KeyGame::Cod4, "AAAAAAAAAAAAAAAA"),
+        ] {
+            let check_text = check(&key.to_ascii_uppercase()).unwrap();
+            assert_eq!(read_saved(dir.path(), game), None);
+            write_saved(dir.path(), game, key, &check_text).unwrap();
+            let text = read_saved(dir.path(), game).unwrap();
+            assert_eq!(CdKey::parse(&text), CdKey::parse(key));
+            assert!(valid(&text[..16], &text[16..]));
+        }
+        // a rewrite replaces the game's line and leaves the other game's
+        write_saved(dir.path(), KeyGame::Cod2, "AAAAAAAAAAAAAAAA", "7d1d").unwrap();
+        let text = read_saved(dir.path(), KeyGame::Cod2).unwrap();
+        assert_eq!(text, "AAAAAAAAAAAAAAAA7D1D");
+        assert_eq!(read_saved(dir.path(), KeyGame::Cod4).unwrap().len(), 20);
+        assert_eq!(read_saved(dir.path(), KeyGame::Cod1), None);
     }
 
     #[test]

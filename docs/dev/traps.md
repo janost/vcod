@@ -343,9 +343,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   returns it from anywhere and hunts its carrier. Waiting, two lone
   carriers each held the other's flag at home for good, and sent to the
   other's goal they swapped bases (bot-objectives.md 14.15).
-- `Server::test_seed_rng` does not reach the script's `holdrand`: every
-  seed of a test draws the first level's spawns alike. An 80-seed bot
-  tally on one map measures one spawn layout (bot-objectives.md 14.15).
+- `Server::test_seed_rng` xors its seed into each later load's script seed
+  (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
+  bot tally draws its own spawns. A call after the load reseeds `rand()`
+  only. From 2026-11-13 to 2026-12-01 the seed missed `holdrand`, and every
+  seed of a tally played one spawn layout (bot-objectives.md 14.15).
 
 ## CoD1 1.1 and 1.5
 

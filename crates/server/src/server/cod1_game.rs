@@ -172,7 +172,8 @@ pub struct Cod1Module {
     /// load, from `RNG_SEED` under [`Server::new`].
     pub(super) level_seed: u64,
     /// [`Server::test_seed_rng`]'s seed, xored into each level's `srand`
-    /// so a seeded test's `rand()` draws follow its seed; 0 otherwise.
+    /// and script seed so a seeded test's draws follow its seed; 0
+    /// otherwise.
     pub(super) test_rand_seed: u64,
     /// [`Server::pin_spawns`]'s queues, handed to every level's script.
     pub(super) spawn_pins: Option<crate::game::host::SpawnPins>,
