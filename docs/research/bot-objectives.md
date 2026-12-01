@@ -2649,7 +2649,9 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   of reach routes to the node nearest it. Entering a node with no room for
   a box of the full half width costs two grid steps more, one with room
   for that but not for the hull's half length one more (10.13). The
-  waypoint is the first route node 220 or more across from the hull; nodes within 110 are passed. A
+  waypoint is the first route node 220 or more across from the hull; nodes within 110 are passed,
+  and so are those before the route node nearest the hull within 220
+  along the route (bot-navigation.md 3.13.28). A
   route goes again when its goal moves 300, after 5 s without closing on
   its next node, and every 15 s.
 - A node's fit is a box position test (about 3.5 us on mp_foy), tested
@@ -2663,7 +2665,8 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   `dguo*` and `it_bot_vehicles_uo` match the base recording
   (cod11-map-cycle.md 4.9).
 - The goal is the brain's own (`Bot::goal`): an enemy, the objective or a
-  roam, which picks a node a hull fits on at least 1200 away. A jeep's
+  roam, which picks a node a hull fits on at least 1200 away, ahead of the
+  hull on its first 12 of 16 draws (bot-navigation.md 3.13.28). A jeep's
   driver leaves the route for an enemy on foot near ahead (10.12).
 - `rightmove` steers both kinds toward the waypoint's bearing past 6
   degrees (positive lowers the yaw: `physics::targets`, the port of
