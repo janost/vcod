@@ -15,10 +15,6 @@ ones are kept at the end for the causes they name.
 
 By how much a player notices.
 
-- `cod4_use_key_swap_ab`'s `GAPS`: from 46600 the target's killcam
-  carries the shooter's `delta_angles` and yaw coded once where ours
-  codes the archive twice, a short nearer zero (cod4-gsc.md 9.1.1). Unread:
-  what makes 1.7's archive read once there.
 - `cod4_mounted_saw_ab`'s `GAPS`: the barrel's angles and the gunner's
   origin a few ulps off, and the watcher's spawn off a spectator view of
   94 (cod4-gsc.md 9.2.1).
@@ -132,6 +128,11 @@ and `bravo` (a spectator); the console commands went over rcon, then
   clients' cmds only, so its bots, like retail's, are never timed.
 
 ## 6. Closed
+
+- `cod4_use_key_swap_ab`'s killcam read the shooter's `delta_angles` and
+  yaw coded twice where retail's read them once: 1.7's archive caches a
+  keyframe raw every `sv_fps + 1` frames and codes the frames between
+  against it (cod4-combat.md 7.2). The gate holds no `GAPS`.
 
 - The use key's weapon swap is 1.7's `Touch_Item` arm: the gun in hand
   set at rest where the taken one lay with its angles and ground,

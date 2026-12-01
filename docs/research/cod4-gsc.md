@@ -3687,7 +3687,7 @@ the hint is up. VERIFIED live, in the frame of the pickup (44400):
 - the hint then names it: weapon 27 plus 4 (31) on entity 321.
 
 `cod4::capture_ab::cod4_use_key_swap_ab` replays the pair and matches
-every playerstate word and entity but its `GAPS`. VERIFIED (the gate).
+every playerstate word and entity, with no `GAPS`. VERIFIED (the gate).
 Before 9.1.2's port it failed on about 6000 rows. What else it took:
 
 - The two probes' sends of the frame ending at 43700 tie to the ms on
@@ -3708,13 +3708,15 @@ Before 9.1.2's port it failed on about 6000 rows. What else it took:
   -90. With the spawn pinned at -90 the body's first two frames
   went out a degree off retail's; the pin takes the spot's own angles on
   CoD4 (`pinned_spot`).
-- Left in `GAPS`: the target's killcam from 46600 (the shooter's 43400
-  on, `deltaTime` 3200). Retail's frames there carry the shooter's
-  `delta_angles` and, from 47650, its yaw as its own snapshots coded them
-  once (`delta_angles[1]` 0xc1ed8640, yaw 0xc2b3fd30); ours codes the
-  archive twice, a short nearer zero (0xc1ed7b00, 0xc2b3fa60), as retail's
-  own killcam frames 45700..46550 read. VERIFIED (the capture). What makes
-  retail's archive read once there is unread (cod4-server-gaps.md 1).
+- The target's killcam from 46600 (the shooter's 43400 on, `deltaTime`
+  3200) carries the shooter's `delta_angles` and, from 47650, its yaw as
+  its own snapshots coded them once (`delta_angles[1]` 0xc1ed8640, yaw
+  0xc2b3fd30), where its frames 45700..46550 read them coded twice, a
+  short nearer zero (0xc1ed7b00, 0xc2b3fa60). VERIFIED (the capture). The
+  shooter's 43400 and 44450 are archive keyframes, cached raw, and a
+  delta frame keeps a keyframe's word it did not change (cod4-combat.md
+  7.2). Ours had coded every archived frame once, and counted the three
+  spawn frames as archived, which put its keyframes three frames early.
 
 #### 9.1.2 `Touch_Item`'s use-key arm
 
@@ -3779,10 +3781,34 @@ VERIFIED (the instructions) where no label says otherwise:
   pickup frame on, where ours had kept the freed item's number. VERIFIED
   live.
 
-vcod leaves out the drop's alt slot (an item carries one clip and
-stock), the tag link, the `offhandClass` 2 and 3 test on `ps+0xe4`
-(0x8052526) and the select's offhand exception: no use-key item reaches
-them.
+- `Drop_Weapon` (0x809171b..0x8091825) fills the item's second slot for
+  the def's `altWeapon` (+0x540), held or not: the weapon at +0x1c8, the
+  reserve past what its ammo slot keeps without it at +0x1c0, the clip
+  at +0x1c4. `PlayerCmd_dropItem` (0x80aaf2a) goes through it too
+  (0x80aafbf), and the stock `dropWeaponForDeath` then empties the alt
+  slots (`itemRemoveAmmoFromAltModes`, `_weapons.gsc`). A swap's drop
+  keeps them: a launcher rifle given up carries its grenades. VERIFIED
+  (the instructions, the stock script).
+- `itemWeaponSetAmmo(clip, stock [, alt])` (0x80c4c96) refuses a negative
+  count (`Ammo count must not be negative`, 0x821edcc) and an `alt` past
+  1 (`Value out of range.  Allowed values: 0 to 2`, 0x821edec, its bound
+  1 at 0x80c4d9c); a slot with no weapon is left alone, else its reserve
+  set and its clip held to the weapon's `clipSize` (+0x338). VERIFIED
+  (the instructions).
+- The touch pass's ammo take (0x8091d44, called at 0x8092234) runs both
+  slots: each slot's weapon takes its reserve, plus its clip when the
+  item's weapon is held, through `Add_Ammo` (0x8091af0), which takes
+  nothing unless that weapon is held or shares its ammo slot
+  (0x8091b1a, 0x8060dd4). One `EV_ITEM_PICKUP` with the item's weapon for
+  either. VERIFIED (the instructions).
+- Touch_Item's grab test is `BG_CanItemBeGrabbed` (0x805301e):
+  `weapFlags` 0x80, the dropper, `pm_flags` 0x100000, then the weapon or
+  its alt through 0x8052ecc, whose smoke (`offhandClass` 2) needs
+  `offhandSecondary` (`ps+0xe4`) 0 and flash (3) needs 1. VERIFIED (the
+  instructions). vcod runs it again at the take
+  (`Cod4Level::item_grabbable`).
+
+vcod leaves out the tag link: no stock script links an item.
 
 ### 9.2 Mounted SAWs
 

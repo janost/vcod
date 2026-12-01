@@ -881,6 +881,23 @@ impl PlayerState {
             }
         }
     }
+
+    /// Every angle field as an archived delta frame against `key` reads
+    /// back: one [`values_equal`] to the key's keeps the key's word, any
+    /// other goes out ([`angle16_sent`]). The archive flag sends the view
+    /// angles whenever they differ (cod4-combat.md 7.2).
+    pub fn archived_angles(&mut self, key: &PlayerState) {
+        for f in fields::PLAYER_STATE {
+            if matches!(f.bits, -100 | -87) {
+                let (k, w) = (key.words[f.word()], self.words[f.word()]);
+                self.words[f.word()] = if values_equal(f.bits, k, w) {
+                    k
+                } else {
+                    angle_field_sent(f.bits, w)
+                };
+            }
+        }
+    }
 }
 
 /// `MSG_ReadEntityIndex`: +1 in a bit, else (for 10-bit numbers) a 4-bit
@@ -1437,6 +1454,29 @@ pub fn write_delta_playerstate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An archived delta frame keeps the keyframe's raw angle where it
+    /// quantizes the same and sends the rest: the swap capture's
+    /// `delta_angles` read once-coded from the keyframe on.
+    #[test]
+    fn an_archived_angle_equal_to_its_keyframe_stays_raw() {
+        let (delta, yaw) = (
+            crate::ps_word!("delta_angles[1]"),
+            crate::ps_word!("viewangles[1]"),
+        );
+        let mut key = PlayerState::default();
+        key.words[delta] = (-29.6913f32).to_bits();
+        key.words[yaw] = (-89.9913f32).to_bits();
+        let mut ps = key.clone();
+        ps.words[yaw] = (-60.3f32).to_bits();
+        ps.archived_angles(&key);
+        assert_eq!(ps.words[delta], key.words[delta]);
+        assert_eq!(ps.words[yaw], angle16_sent((-60.3f32).to_bits()));
+        assert_ne!(
+            angle16_sent(angle16_sent(key.words[delta])),
+            angle16_sent(key.words[delta])
+        );
+    }
 
     /// An entity or client sent unchanged against the zero state still
     /// carries its own number (BUG-096).
