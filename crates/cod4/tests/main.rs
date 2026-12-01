@@ -28,6 +28,7 @@ mod phys_brush_ab;
 mod phys_create;
 mod phys_cylinder_ab;
 mod phys_fixtures;
+mod phys_tri_vectors;
 mod ragdoll_ab;
 mod render_pins;
 mod skel_ab;

@@ -2116,9 +2116,9 @@ Against a partition's triangles (0x59c300):
   the model's frame (0x59c050: `R^T (v - pos)`, each stored) and
   collided there (0x59bd00); each contact it made turns back
   (`R n`, `pos + R p`, stored; the stride hard 0x30). VERIFIED (the
-  calls and the instructions). The cull is not ported; on the car take
-  the gate below met 360 partitions and matches without it. VERIFIED
-  (the run).
+  calls and the instructions). On the car take the gate below met 360
+  partitions and matched before the cull was ported. VERIFIED (the run).
+  The cull: 3.6.11.
 - 0x59bd00: each brush face (the brush's own planes) against the
   triangle through 0x59ae80, which gives `-FLT_MAX` (0x70af5c) when the
   triangle's edges off `t0` and their cross `e2 x e1` are each over 0.01
@@ -2390,8 +2390,7 @@ VERIFIED (0x5a17c0..0x5a18bc, 0x596c70..0x5971fa). The operands' order
 sets the sign of a zero part: the port's first `(t2 - t0) x (t1 - t0)`
 gave four of the frag's collides a -0.0 in a normal where retail has
 0.0. VERIFIED (the run, ours). The cull, a sphere of the context's +0x30
-round the centre against the triangle's bounds, plane and edges, is not
-ported; no captured collide needs it. VERIFIED (the run).
+round the centre against the triangle's bounds, plane and edges: 3.6.11.
 
 The polygon test (0x5a0f70; the face's plane `(n, d)`, its winding):
 
@@ -2491,7 +2490,7 @@ What the port matches:
   103 times, the cap 107, the axis 44 and the rim once; no edge or
   corner arm ran, and the narrow pass ran on 8 brushes (the bottle and
   the can). VERIFIED (a counting run, ours). The edge and corner arms
-  and 0x560050 rest on the instructions alone.
+  and 0x560050 are matched on generated inputs (3.6.11).
 - `a_cylinder_on_a_floor_meets_it_with_its_cap_or_its_side`: a flat
   cylinder half a unit into a floor brush gives its eight rim points
   0.5 deep, one on its side the side line's two ends.
@@ -2521,8 +2520,9 @@ The space:
   calls the space's `dirty` only on a geom whose bit 0 is clear
   (0x5a66a0..0x5a66b7); and only `cleanGeoms` (0x5aa010, from the space's
   collide 0x5aa070) clears it, which `Phys_RunFrame` calls when
-  `phys_collUseEntities` (0xcc78150) is set and not otherwise
-  (0x5a65b8..0x5a65d8). VERIFIED (the instructions). So every step walks
+  `phys_interBodyCollision` (0xcc78150, registered at 0x5a380a) is set
+  and not otherwise (0x5a656e, 0x5a65b8..0x5a65d8). VERIFIED (the
+  instructions). So every step walks
   the geoms as made, newest first; every take's collide lines read bodies
   N down to 1 on every step. VERIFIED (the captures). 3.6.1's walk order
   after a body's first step (first made first) does not hold under the
@@ -2711,13 +2711,14 @@ Running (`vcod_cod4::ode`, `fx_phys`, `play::cod4_physics`):
 - Matched on two more takes (3.6.9), the shards and the shipment frag,
   and on the threshold take (3.6.10), step for step.
 
-Not ported, no take reaching them:
+Ported since and matched on generated inputs run through the binary
+(3.6.11): the triangle sphere cull 0x596c70 and the cylinder's edge and
+corner arms.
 
-- The triangle sphere cull 0x596c70 (3.6.4, 3.6.6); the car take matches
-  without it.
-- The cylinder's edge and corner arms (3.6.6, on the instructions alone).
+Not ported, no take reaching them (3.6.11):
+
 - Class 11 (brush dynamic entities are left out) and body against body
-  (`phys_collUseEntities`, `phys_interBodyCollision`, 0 by default).
+  (`phys_interBodyCollision`, `phys_collUseEntities`, 0 by default).
 - A moving effect's current frame for its 0x80 bodies; no stock
   physics effect moves with 0x80 elements (cod4-effects.md 9.1.1.5).
 
@@ -2962,6 +2963,100 @@ So a cylinder that lands with its centre over a face and its side line
 past the face's edge sinks into it on 1.7, and the port with it.
 INFERRED (one take, the arm above). `part_edges` keeps the threshold out
 of its steps: its search grows the room by 0.125.
+
+#### 3.6.11 The triangle cull, the cylinder's edge and corner arms, and what stays out
+
+Addresses are `iw3mp.exe`'s (3.6), read with `objdump` and run in
+`tools/re/x87emu.py` at the client's 53 bits by
+`tools/re/cod4_ode_tri_vectors.py` (`fixtures/clip/ode-tris-1.7-client.txt`).
+
+The cull's radius, the context's +0x30 (0x5a8806..0x5a88df), for every
+kind: the walk's box grown by 1 (0x5a8370) less the centre, `hi - c` in
+`eax` and `lo - c` on the stack, each stored, into 0x5616f0: per axis
+the larger absolute (`|hi - c|` unless it is under `|lo - c|`, 0x56173d),
+each stored, then `(m0^2 + m1^2) + m2^2` stored; 0x401050's root of it,
+stored. VERIFIED (0x5a8806..0x5a88df, 0x5616f0..0x561787).
+`ode::collide::cull::radius`. A cylinder's sphere is then
+`sqrt(3) (sqrt(2) max(r, h) + 1)`, a brush geom's `sqrt(3) (sqrt(3) m +
+1)` for `m` its largest bound. INFERRED (the boxes, 3.6.1, 3.6.6).
+
+The cull, 0x596c70 (`edi` the triangle `t0 t1 t2`, the stack the
+centre, the radius `r` and the plane's room): VERIFIED (0x596c70..
+0x5971fa).
+
+- The triangle's bounds: per axis, with `d = t0 - t1` stored, the least
+  is `t0` when `d` is under 0 else `t1`, then `t2` when `t2` less that,
+  stored, is under 0; the greatest `t1` or `t0` the same way, then `t2`
+  when that less `t2`, stored, is under 0. Each of `lo - c` and `c - hi`
+  stored, the greatest of the six by the same rule (`c - hi`'s x, y, z
+  first, then `lo - c`'s, then the two); none when `r` is not over it.
+- The plane, `(t0 - t1) x (t2 - t0)` (the products as `e1.z d.y -
+  e1.y d.z` and on), each part stored and normalized by 0x4076d0; none
+  when `r` is not over `|n . (c - t0)|` stored (0x401000).
+- Each edge's normal in the plane, `n x e` normalized (0x4076d0; the
+  third through 0x40e0e0): `e` is `t0 - t1` and `t2 - t0` off `t0`,
+  `t1 - t2` off `t1`; none when `m . (c - t)` stored is at most `-r`.
+- Else the plane's distance `n . t0` (0x5a18c0) and 1. A NaN compare
+  passes each test.
+
+Its three callers, the brush geom's (0x59c3e7, the triangle in world
+space against the geom's position), the capsule's (0x59edfc) and the
+cylinder's (0x5a1881), each hand it the context's centre (+0x38) and
++0x30, and skip a triangle it refuses. VERIFIED (the calls). The capsule
+and cylinder colliders take its plane; the brush geom builds its own in
+the model's frame (0x596bc0, 3.6.4). VERIFIED (the arguments). No other
+call reaches 0x596c70. VERIFIED (a grep of the listing).
+
+The vectors: 100 radii, 360 culls (60 down each of the six exits) and
+207 cylinder collides of one to three triangles (44 sets of arms and
+cull exits), every float the binary's to the bit in `phys_tri_vectors`:
+the radius, whether the cull passes and its plane, and every contact
+0x5a17c0 leaves, edge and corner arms among them. VERIFIED (the run,
+ours).
+
+- With the cull off, the cylinder's collides still match: no generated
+  triangle the cull refused met the cylinder's separating axes. A brush
+  geom has no edge axes (3.6.4): a triangle on `x + y + z = 40` facing
+  away from a cube brush geom of half side 4 at the origin, 23 units
+  off with a corner behind each of its faces, gave four contacts 25 deep
+  without the cull and none with it (radius 13.7). VERIFIED
+  (`a_brush_geom_never_meets_a_triangle_past_the_cull`, ours).
+- The capsule's plane is now the cull's. The port's former
+  `(t2 - t0) x (t1 - t0)` is the same vector but for the sign of a zero
+  part (3.6.6). INFERRED (the algebra).
+
+The cylinder's edge arm (code `3 + k`, 0x5a10c9..0x5a113e): the edge
+`e = p_{k+1} - p_k`, each part stored, into 0x5a0ef0 with the axis
+column (stack), `p_k` (stack), the best axis and depth; it calls
+0x560050 with `eax` the axis, `ecx` `p_k`, the centre on the stack and
+`esi` the edge. 0x560050 takes `w = c - p_k` stored and solves the
+nearest points of `c + s a` and `p_k + u e`: `a . a`, `e . e`, `b = -(a .
+e)`, `a . w`, the determinant `(e . e)(a . a) - b^2` stored, parallel when
+`1e-4 |b (a . a)|` stored is at least its square (the double), then `u =
+0`; else `u = (b (a . w) - (-(e . w))(a . a)) / det`, the reciprocal
+stored. The contact is `p_k + u e`, each part stored, along the best
+axis, as deep as its overlap. VERIFIED (0x5a0ef0..0x5a0f65,
+0x560050..0x5601c6). The corner arm (code `3 + n + k`, 0x5a1149..
+0x5a1180) adds `p_k` itself, along the best axis, its overlap deep.
+VERIFIED (the instructions). The vectors run both: the port's arms equal
+the binary's on every collide that took them. VERIFIED (the run, ours).
+
+Kept out, with no take and no stock data reaching them:
+
+- Class 11. 0x5a8d50, its geom, has one call, 0x5a4bcb, 0x5a4ab0's
+  type 2 arm; 0x5a53a0, which builds a type 2 block, has one call,
+  0x490275, taken for a dynamic entity whose def names a brush model
+  (+0x26) and whose xmodel has no `physGeoms`. VERIFIED (the calls,
+  0x490240..0x49027a). No stock zone's def names a brush model
+  (cod4-world.md 13.1). VERIFIED (the census). vcod leaves brush dynamic
+  entities out (3.6.3).
+- Body against body. `phys_interBodyCollision` (0xcc78150, registered
+  at 0x5a37b2..0x5a380a) gates the space's collide of the bodies with
+  each other (0x5a656e, 0x5a65b8), `phys_collUseEntities` (0xcc5444c,
+  0x5a3816..0x5a3878) the entities' brush models added to a world
+  collide (0x5a8948, 0x5a7ef0). Both register 0 with flags 0.
+  VERIFIED (the registrations). With flags 0 a player can set either at
+  the console. INFERRED (the dvar flags).
 
 ## 4. The load
 
@@ -3943,18 +4038,42 @@ matches every playerstate word and every entity but its `GAPS`. VERIFIED
   gun's angle from the view on the x87 stack, stores only the floor and
   clamps the unstored fraction. VERIFIED (the instructions). vcod's
   doubles cut the barrel's rows from 104 to 76. VERIFIED (the gate).
-- Still differing, the gate's `GAPS`: the barrel's angles 1 to 5 ulps off
-  where the view is still near 0 or walking home, and the unmanned gun's
-  roll residuals (4.8e-8) where ours reads 0, with the gunner's origin an
-  ulp off where the body hangs off them; and the watcher's spawn. The
-  gunner's yaw after the let go went out as the smallest float (ours -0,
-  retail +0) until the body's snap read as 1.7's (9.1.1). The last: the watcher's spectator view read 94
-  and its spot's yaw is 0 (mp_backlot's `mp_tdm_spawn` at -670 -2176 88,
-  angles 0 2.5e-6 0, VERIFIED, the zone's entity string). Retail's spawn
-  frame shows `viewangles` 94, `delta_angles` 94 and the body's yaw 0 for
-  two frames (VERIFIED live), so the snapshot's view is not the spot's,
-  and the harness's spawn pin (off the snapshot's view) puts ours at 94.
-  How the spawn frame keeps 94 is unread. INFERRED.
+- The unmanned walk home is `turret_think` (0x80b8eaa..0x80b9105, found
+  by a write watchpoint on the barrel's words): CoD1's two caps, every
+  sum, delta and cap on the x87 stack. The first cap is `0.05 * 200`
+  unrounded (0x80b8f81..0x80b8f8f), the second the stored float 10; the
+  roll word (+0x5c) holds the pitch the first cap reached (0x80b9050),
+  then what the second cap left of it, `f32(pitch) - kept` (0x80b90bf,
+  0x80b90f8): 4.8e-8 and 1.2e-15 on the SAW's last two frames, where
+  CoD1's float walk reads 0. The yaw's leftover from 3.07 walks
+  -7.4e-8, 1.8e-15 and on to 0, the turns' 1/360 being the float
+  0x3b360b61. VERIFIED (gdb, a gunner run of the recipe:
+  299 walk frames). `game::cod4::turret::slew_home_x87` ports it on
+  `x87::F80` and matches every logged frame;
+  `the_unmanned_saw_walks_home_to_the_bit_as_1_7_does` pins eight.
+- `turret_clientaim`'s clamp (0x80b7ad0..0x80b7b59) tests the low edge
+  first on the kept `AngleDelta`: below it the low edge, else the lesser
+  of the delta and the high edge, stored once. VERIFIED (the
+  instructions; 130 logged aims replay exact on `F80`).
+- The barrel then matched but where the gunner's view was 1.3e-7 off the
+  gun: the view's fold was ours's 53-bit one, and the turns' 1/360 a
+  double over the float (cod4-pmove.md 8). With both at 1.7's the gate's
+  barrel rows all match. VERIFIED (the gate).
+- The watcher's spawn, its view off a spectator's: its spot's yaw is 0
+  (mp_backlot's `mp_tdm_spawn` at -670 -2176 88, angles 0 2.5e-6 0,
+  VERIFIED, the zone's entity string), and it sent yaw 48424 (266) until
+  it read its spawn snapshot. `SetClientViewAngle` puts `delta_angles` at
+  the spot less the held cmd, 94, and the cmd 0 it sent after the spawn
+  turns the view to 94: retail's spawn snapshot reads `viewangles` 94,
+  `delta_angles` 94 and the body's yaw 0 for two frames. VERIFIED live.
+  The harness took the spot's yaw off the snapshot's view, 94; it now
+  takes `delta_angles` plus the yaw of the last cmd sent before the spawn
+  snapshot arrived, and the watcher's rows match. VERIFIED (the gate).
+- Still differing, the gate's `GAPS`: the gunner's `origin[1]` an ulp off
+  on 9 placed frames, the barrel matching. `G_PlayerTurretPositionAndBlend`'s
+  arithmetic is not read to the ulp. INFERRED. The gunner's yaw after the
+  let go went out as the smallest float (ours -0, retail +0) until the
+  body's snap read as 1.7's (9.1.1).
 
 ### 9.3 The live grenade's throw back
 

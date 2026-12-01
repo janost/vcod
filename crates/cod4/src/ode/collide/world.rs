@@ -8,7 +8,7 @@ use glam::Vec3;
 use super::ContactGeom;
 use super::capsule::{self, Local, Seg, Tri};
 use crate::collision::{BrushFaces, ClipMap, Piece};
-use crate::ode::math::{V3, cross, dot, neg, sub};
+use crate::ode::math::{V3, dot, neg};
 
 #[inline]
 fn w(x: f32) -> f64 {
@@ -132,16 +132,6 @@ pub fn brush(out: &mut Vec<ContactGeom>, max: usize, s: &Seg, f: &BrushFaces) {
     capsule::process(&locals, out, max);
 }
 
-/// 0x596c70's plane of a partition triangle `t`: `(t2 - t0) x (t1 - t0)`
-/// normalized (0x4076d0, a zero vector left zero) and its distance at
-/// `t0` (0x5a18c0). Its cull, a sphere of the box's half diagonal round
-/// the centre against the triangle, drops no triangle a capsule inside
-/// that sphere can touch, so it is not ported.
-fn tri_plane(t: &[V3; 3]) -> ([f32; 3], f32) {
-    let n = normalize(cross(sub(t[2], t[0]), sub(t[1], t[0])));
-    (n, dot(t[0], n))
-}
-
 /// 0x4076d0: divides by the stored length, 1 when it is not over 0.
 pub(super) fn normalize(v: V3) -> V3 {
     let l2 = ((w(v[0]) * w(v[0]) + w(v[1]) * w(v[1])) + w(v[2]) * w(v[2])) as f32;
@@ -153,17 +143,28 @@ pub(super) fn normalize(v: V3) -> V3 {
     v.map(|x| (w(x) * w(inv)) as f32)
 }
 
-/// 0x59ed10: nothing when `out` is full; else each triangle the capsule
-/// touches the plane of (0x59e790) goes to 0x59dd90 as `(t0, t2, t1)`,
-/// their contacts through one 0x59c710.
-pub fn tris(out: &mut Vec<ContactGeom>, max: usize, s: &Seg, tris: &[[Vec3; 3]], surface: u32) {
+/// 0x59ed10: nothing when `out` is full; else each triangle that 0x596c70
+/// passes against a sphere of `cull` (the context's +0x30) round the
+/// centre and whose plane, out of that cull, the capsule touches
+/// (0x59e790) goes to 0x59dd90 as `(t0, t2, t1)`, their contacts through
+/// one 0x59c710.
+pub fn tris(
+    out: &mut Vec<ContactGeom>,
+    max: usize,
+    s: &Seg,
+    cull: f32,
+    tris: &[[Vec3; 3]],
+    surface: u32,
+) {
     if out.len() >= max {
         return;
     }
     let mut locals: Vec<Local> = Vec::new();
     for t in tris {
         let t = t.map(|v| v.to_array());
-        let plane = tri_plane(&t);
+        let Some(plane) = super::cull::tri(&t, s.c, cull) else {
+            continue;
+        };
         if touches(plane, s) {
             capsule::triangle(Tri::All, &mut locals, s, plane, [t[0], t[2], t[1]], surface);
         }
@@ -198,6 +199,7 @@ impl Pieces for ClipMap {
 pub fn collide_world(world: &dyn Pieces, cap: &Capsule, mask: u32, max: usize) -> Vec<ContactGeom> {
     let s = cap.seg();
     let (lo, hi) = cap.bounds();
+    let cull = super::cull::radius(lo, hi, cap.centre);
     let mut out = Vec::new();
     for piece in world.pieces(Vec3::from(cap.centre), lo, hi, mask) {
         match piece {
@@ -206,7 +208,7 @@ pub fn collide_world(world: &dyn Pieces, cap: &Capsule, mask: u32, max: usize) -
                     brush(&mut out, max, &s, &world.brush(b));
                 }
             }
-            Piece::Tris { tris: t, surface } => tris(&mut out, max, &s, &t, surface),
+            Piece::Tris { tris: t, surface } => tris(&mut out, max, &s, cull, &t, surface),
         }
     }
     for c in &mut out {

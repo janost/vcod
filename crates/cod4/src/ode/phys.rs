@@ -374,8 +374,8 @@ impl PhysWorld {
     /// (0x5aa100 into the near callback 0x5a5f20: [`collide::collide_geom`],
     /// [`collide::near_contacts`] with the world's jitter, then 0x5a5de0's
     /// [`collide::impact`] off the object's sound row), the world's step.
-    /// `phys_collUseEntities` (body against body, 0x5a65b8) is off by
-    /// default and not ported.
+    /// `phys_interBodyCollision` (body against body, 0x5a65b8) is off by
+    /// default and not ported (cod4-gsc.md 3.6.11).
     fn run_frame(
         &mut self,
         dt: f32,

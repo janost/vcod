@@ -2,7 +2,7 @@
 //! wrap, the message windows, the centre print, the say line, the vote and
 //! the killcam's text.
 
-use vcod_cod4::hud::{self as h, MessageWindow};
+use vcod_cod4::hud::MessageWindow;
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
 
@@ -221,7 +221,7 @@ impl Cod4Hud {
             return;
         };
         let loc = |k: &str| l.localized.get(k).unwrap_or(k).to_string();
-        let count = |i: u16| h::atoi(&self.configstring(s, i));
+        let count = |i: u16| vcod_common::text::atoi(&self.configstring(s, i));
         let what = self.message(&self.configstring(s, CS_VOTE_STRING));
         let secs = ((end - now) / 1000).max(0);
         let first = format!("{}({secs}):{what}", loc("CGAME_VOTE"));
@@ -260,10 +260,10 @@ impl Cod4Hud {
     /// one of this server's (`sv_serverid` in the system info).
     fn vote_end(&self, s: &Cod4Session) -> Option<i32> {
         let cs = self.configstring(s, CS_VOTE_TIME);
-        let mut w = cs.split_whitespace().map(h::atoi);
+        let mut w = cs.split_whitespace().map(vcod_common::text::atoi);
         let (end, id) = (w.next()?, w.next()?);
         let ours = crate::play::cod4::info_value(self.configstring(s, 1).as_bytes(), "sv_serverid")
-            .map_or(0, |v| h::atoi(&v));
+            .map_or(0, |v| vcod_common::text::atoi(&v));
         (end != 0 && id == ours).then_some(end)
     }
 
@@ -459,8 +459,10 @@ mod tests {
         hud.cs.insert(16, "0".into());
         let with = hud.build(&s, size, last, None, &shell).len();
         assert!(with > without + 20, "{without} quads, {with} with the vote");
-        hud.cs
-            .insert(13, format!("{} {}", last + 20_000, h::atoi(&id) + 1));
+        hud.cs.insert(
+            13,
+            format!("{} {}", last + 20_000, vcod_common::text::atoi(&id) + 1),
+        );
         assert_eq!(hud.build(&s, size, last, None, &shell).len(), without);
     }
 
@@ -536,7 +538,10 @@ mod tests {
             if in_killcam(snap) {
                 frames += 1;
                 hud.draw_killcam(l, &sp, &mut q);
-                for e in h::hud_elems(&snap.ps).iter().filter(|e| e.kind == 9) {
+                for e in vcod_cod4::hud::hud_elems(&snap.ps)
+                    .iter()
+                    .filter(|e| e.kind == 9)
+                {
                     timers.extend(hud.elem_text(s, e, now, &shell));
                 }
             }

@@ -2919,7 +2919,11 @@ impl GameHost {
             sound_indices(rec, &self.configstrings, self.allocators.layout());
         let (loop_sound, stop) = loop_tick(rec, loop_index, self.frozen);
         rec.firing = false;
-        slew_home(rec);
+        if self.profile.game == vcod_common::game::Game::Cod4 {
+            crate::game::cod4::slew_home_x87(rec);
+        } else {
+            slew_home(rec);
+        }
         if let Some(ent) = self.ents.get_mut_quiet(id) {
             ent.loop_sound = loop_sound;
             if stop {

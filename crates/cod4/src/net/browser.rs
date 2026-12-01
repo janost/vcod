@@ -8,6 +8,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 
 use vcod_common::net::connectionless::{info_pairs, info_value_for_key};
 use vcod_common::net::server_cache::{self, Layout};
+use vcod_common::text::atoi;
 
 /// The protocol 1.7 speaks and asks the master for (`globalservers 0 6
 /// full empty`, iw3mp.exe 0x54ac77).
@@ -66,23 +67,6 @@ pub struct ServerInfo {
     /// [`Status::is_cod4x`]). Not a `serverInfo_t` field, so the cache
     /// does not keep it; a cached row learns it again from its next ping.
     pub cod4x: bool,
-}
-
-/// C's `atoi`: leading blanks, a sign, digits; 0 for anything else.
-fn atoi(s: &str) -> i32 {
-    let s = s.trim_start();
-    let (neg, digits) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        _ => (false, s),
-    };
-    let n = digits
-        .bytes()
-        .take_while(u8::is_ascii_digit)
-        .fold(0i64, |n, d| {
-            (n * 10 + i64::from(d - b'0')).min(i64::from(i32::MAX))
-        });
-    (if neg { -n } else { n }) as i32
 }
 
 /// `Q_strncpyz` into a field of `len` bytes: at most `len - 1`. The text

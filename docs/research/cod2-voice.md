@@ -359,7 +359,13 @@ vcod-server.
   `the_mic_level_and_scaler_scale_each_sample`). `winvoice_mic_mute`
   stays a registered no-op: it mutes the microphone's playback line,
   and vcod never plays the microphone back.
-- Not done: `winvoice_save_voice` (each heard packet's last decoded
-  frame appended to a headerless `voice.wav` in the working directory,
-  section 4), `options_voice.menu`'s level meter (`UI_RECORDLEVEL`, 265),
-  the shadowed text style of the talker names, and `cl_talking`.
+- `winvoice_save_voice` appends each heard packet's last decoded frame
+  to a headerless `voice.wav` in the first search directory
+  (`voice::append_voice`, as CoD4's, cod4-voice.md 4.1). The options
+  page's level meter (`UI_RECORDLEVEL`, 265, the same number in 1.3's
+  `menudefinition.h`) draws through the front end's owner draws
+  (`frontend/paint.rs`, `voice_meter`), at 8192 Hz through the same
+  level and scaler; the test
+  `the_record_level_owner_draw_draws_the_meter_frame_on_cod2`. How the
+  meter looks and moves is not checked by eye.
+- Not done: the shadowed text style of the talker names and `cl_talking`.

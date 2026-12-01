@@ -8,6 +8,7 @@ use std::ops::Range;
 use glam::Vec3;
 
 use super::ContactGeom;
+use super::cull;
 use super::poly::clip;
 use super::world::{Pieces, normalize};
 use crate::assets::model::PhysBrush;
@@ -494,10 +495,11 @@ fn local_tri(out: &mut Vec<ContactGeom>, max: usize, f: &BrushFaces, t: &[V3; 3]
     contacts(out, max, &pts[runs[k].clone()], t, neg(tp.0), tp, surface);
 }
 
-/// 0x59c300: each triangle of a partition while `out` has room, taken
-/// into the model's frame (0x59c050), collided there (0x59bd00) and its
-/// contacts' normals and points turned back. 0x596c70's cull of the
-/// triangle against a sphere round the geom is not ported.
+/// 0x59c300: each triangle of a partition while `out` has room that
+/// 0x596c70 passes against the sphere round the geom (the context's +0x30,
+/// [`cull::radius`] of the walk's box), taken into the model's frame
+/// (0x59c050), collided there (0x59bd00) and its contacts' normals and
+/// points turned back.
 pub fn tris(
     out: &mut Vec<ContactGeom>,
     max: usize,
@@ -505,9 +507,14 @@ pub fn tris(
     tris: &[[Vec3; 3]],
     surface: u32,
 ) {
+    let (lo, hi) = g.bounds();
+    let r = cull::radius(lo, hi, g.pos);
     for t in tris {
         if out.len() >= max {
             return;
+        }
+        if cull::tri(&t.map(|v| v.to_array()), g.pos, r).is_none() {
+            continue;
         }
         let local = t.map(|v| g.to_local(v.to_array()));
         let start = out.len();
