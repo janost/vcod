@@ -95,6 +95,59 @@ fn a_bot_beside_a_tank_boards_it() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
+/// A bot that has picked a tank to board keeps it once its walk takes it
+/// past the 900 units the pick reaches: dropped there, its goal swung back
+/// toward another spot, the pick came back in reach, and the goal swapped
+/// every second or two (bot-objectives.md 10.22).
+#[test]
+#[ignore = "builds mp_cassino's UO graph, ~4 s; run with --ignored"]
+fn a_bot_walking_to_a_tank_keeps_it_past_the_pick_s_reach() {
+    let Some((mut sv, mut now)) = uo_server(1, false) else {
+        eprintln!("COD_DIR has no uo/: skipping");
+        return;
+    };
+    warm_up(&mut sv, &mut now);
+    let slot = sv.bot_slots()[0];
+    let tank = sv.test_vehicles()[0];
+    // Ground the same way off the tank at 800 and 1150 units from its
+    // origin: the pick reaches the box from the first, and the second is
+    // more than a few ticks' walk past its reach.
+    let ground = |sv: &vcod_server::Server, yaw: f32, d: f32| {
+        let (s, c) = yaw.to_radians().sin_cos();
+        let at = [
+            tank.origin[0] + c * d,
+            tank.origin[1] + s * d,
+            tank.origin[2] + 64.0,
+        ];
+        sv.test_ground_under(at)
+            .filter(|g| (g[2] - tank.origin[2]).abs() < 32.0)
+    };
+    let (near, far) = (0..24)
+        .find_map(|i| {
+            let yaw = i as f32 * 15.0;
+            Some((ground(&sv, yaw, 800.0)?, ground(&sv, yaw, 1150.0)?))
+        })
+        .expect("level ground 800 and 1150 off the tank");
+    assert!(
+        tank.gap(far) > 1000.0,
+        "the far spot is near the pick's reach"
+    );
+    sv.place_client(slot, [near[0], near[1], near[2] + 0.125], 0.0);
+    run(&mut sv, &mut now, 2);
+    assert_eq!(
+        sv.test_vehicle_target(slot),
+        Some(tank.num),
+        "no pick from 800 off"
+    );
+    sv.place_client(slot, [far[0], far[1], far[2] + 0.125], 0.0);
+    run(&mut sv, &mut now, 3);
+    assert_eq!(
+        sv.test_vehicle_target(slot),
+        Some(tank.num),
+        "the tank was dropped past the pick's reach"
+    );
+}
+
 /// Once in, the bot drives the tank off along the graph toward its roam,
 /// and backs off and gets out when it is stuck or the ride is long.
 #[test]

@@ -317,6 +317,10 @@ pub(crate) struct Rider {
     wall_yaw: f32,
     /// The hull's contact clock as its last back-off ended, ms.
     backed_contact: i32,
+    /// Where the back-off under way set off from, and whether the last
+    /// one ended in contact short of [`STALL_DIST`] from there.
+    reverse_from: [f32; 3],
+    backed_nowhere: bool,
     /// Ticks a driver has been held by a teammate in its way.
     blocked: u32,
     reverse: u32,
@@ -615,14 +619,23 @@ impl Bot {
         // The pick is refreshed off this tick's list: a vehicle somebody
         // else took, or one driven off, drops out of it.
         let near = |s: &VehicleSpot| s.gap(view.origin) < reach_of(s);
-        let target = match self.rider.target {
-            Some(t) => view.vehicles.iter().find(|s| s.num == t.num).copied(),
-            None if self.rider.rest == 0 => view
-                .vehicles
+        let nearest = || {
+            view.vehicles
                 .iter()
                 .filter(|s| near(s))
                 .min_by(|a, b| a.gap(view.origin).total_cmp(&b.gap(view.origin)))
-                .copied(),
+                .copied()
+        };
+        let target = match self.rider.target {
+            // One walked to past the pick's reach is listed still
+            // (bot-objectives.md 10.22), until one comes within it.
+            Some(t) => view
+                .vehicles
+                .iter()
+                .find(|s| s.num == t.num)
+                .copied()
+                .map(|s| if near(&s) { s } else { nearest().unwrap_or(s) }),
+            None if self.rider.rest == 0 => nearest(),
             None => None,
         };
         let Some(t) = target else {
@@ -631,6 +644,9 @@ impl Bot {
             self.rider.press_ticks = 0;
             return None;
         };
+        if self.rider.target.is_some_and(|o| o.num != t.num) {
+            (self.rider.seek_ticks, self.rider.press_ticks) = (0, 0);
+        }
         self.rider.target = Some(t);
         self.rider.seek_ticks += 1;
         let gap = t.gap(view.origin);
@@ -918,9 +934,16 @@ impl Bot {
         if r.unmade > PROGRESS_TICKS {
             r.leaving = true;
         }
+        if seat.contact_ms == 0 {
+            r.backed_nowhere = false;
+        }
         if r.reverse > 0 {
             r.reverse -= 1;
             r.backed_contact = seat.contact_ms;
+            if r.reverse == 0 {
+                r.backed_nowhere = seat.contact_ms > 0
+                    && super::dist_sq(seat.origin, r.reverse_from) < STALL_DIST * STALL_DIST;
+            }
             // Nobody is run over: the back-off waits on him.
             let clear = if r.reverse_forward < 0 {
                 !seat.crowd.behind
@@ -970,6 +993,7 @@ impl Bot {
             if let Some(way) = way.filter(|_| r.blocked >= BLOCKED_TICKS) {
                 r.blocked = 0;
                 r.reverse = REVERSE_TICKS;
+                r.reverse_from = seat.origin;
                 r.reverse_right = 0;
                 r.reverse_forward = way;
             }
@@ -1022,11 +1046,19 @@ impl Bot {
         // again, where it backed off again at once (bot-navigation.md
         // 3.13.24).
         let pressed = seat.contact_ms - r.backed_contact >= BACK_OFF_CONTACT_MS;
+        // A turn blocked again after a back-off that made no ground, in
+        // contact all along: the hull is wedged front and back, and its
+        // riders sat on to the 5 s of contact that gets them out
+        // (bot-navigation.md 3.13.30).
+        if (wedged || stalled && pivot) && r.backed_nowhere {
+            r.leaving = true;
+        }
         if stalled || wedged || pressed {
             r.stall = 0;
             r.wall_turn = 0;
             r.stalls += 1;
             r.reverse = REVERSE_TICKS;
+            r.reverse_from = seat.origin;
             r.reverse_forward = -127;
             // Backing out steers the other way round the obstacle.
             r.reverse_right = if cmd.right == 0 { 127 } else { cmd.right };
@@ -1095,6 +1127,32 @@ mod tests {
         let _ = bot.think_vehicle(&crate::bots::tests::view(), UserCmd::default());
         assert_eq!(bot.rider.seated, 0);
         assert_eq!(bot.rockets_at_armor(), 3);
+    }
+
+    /// A vehicle walked to past the pick's reach is kept, until another
+    /// comes within the reach (bot-objectives.md 10.22).
+    #[test]
+    fn a_vehicle_in_reach_wins_over_one_walked_to_past_it() {
+        let spot = |num, x| VehicleSpot {
+            num,
+            origin: [x, 0.0, 0.0],
+            yaw: 0.0,
+            mins: [-100.0, -60.0, 0.0],
+            maxs: [100.0, 60.0, 80.0],
+            tank: true,
+        };
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = crate::bots::tests::view();
+        v.origin = [0.0; 3];
+        let mut target = |vehicles| {
+            v.vehicles = vehicles;
+            let _ = bot.think_vehicle(&v, UserCmd::default());
+            bot.vehicle_target()
+        };
+        assert_eq!(target(vec![spot(7, 800.0)]), Some(7));
+        assert_eq!(target(vec![spot(7, 1500.0)]), Some(7));
+        assert_eq!(target(vec![spot(7, 1500.0), spot(8, 600.0)]), Some(8));
+        assert_eq!(target(vec![spot(7, 700.0), spot(8, 600.0)]), Some(8));
     }
 
     /// A seat gun's new target waits out the reaction delay, then the miss

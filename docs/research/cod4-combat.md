@@ -943,7 +943,9 @@ of the body's box along its yaw at `g_dropForwardSpeed` (10) and up at
 `g_dropUpSpeedBase` (10) (VERIFIED, the defaults), falling under gravity. INFERRED (`Drop_Item`, `LaunchItem`). The three
 `crandom` spreads are drawn and added (10.9). The start at the hand's tag
 and `G_RunItem`'s fall and rest are 6.1.
-`itemWeaponSetAmmo(clip, stock)` keeps the counts. A living player the
+`dropItem` fills the item's two ammo slots off the dropper and
+`itemWeaponSetAmmo(clip, stock [, alt])` sets one (cod4-gsc.md 9.1.2).
+A living player the
 item touches (6.2), falling or at rest, who holds the same weapon takes
 clip and stock into the reserve up to `maxAmmo` (+820) and the item goes
 (`Touch_Item`, `WeaponPickup_Touch`, `Add_Ammo`). INFERRED. The touch's
@@ -1348,10 +1350,10 @@ reads the field into the killcam frame
   client+0x108) read the shooter's live pitch -1.0382 (cmd -189 shorts)
   and the killcam follower's copy -1.03271, -188 shorts. VERIFIED live.
   So a view of -354 shorts archives as -353 and goes out as -352, which
-  the plate capture's killcam reads. VERIFIED live. That the archive is
-  `SV_ArchiveSnapshot`'s `MSG_WriteDeltaPlayerstate` read back is
-  INFERRED (the quantization's shape). Ours sends the archive's angles
-  once (`PlayerState::sent_angles`) as it records it.
+  the plate capture's killcam reads. VERIFIED live. The archive is
+  `SV_ArchiveSnapshot`'s `MSG_WriteDeltaPlayerstate` read back against a
+  raw keyframe, so an angle still equal to the keyframe's reads back
+  uncoded (7.2). VERIFIED (the instructions).
 - The follower gets the entities of the snapshot round `archivetime`
   back (each round's kept 200 frames, the playerstates' look-back; 7.1):
   retail's killcam frames carry the victim's living body (entity 0,
@@ -1439,6 +1441,56 @@ stores its cmd's buttons there. INFERRED, unconfirmed on 1.7. vcod reads
 the CoD4 words for all three (`builtins::cod4_script`); the live gate's
 press ends the killcam a frame later. Trap: CoD1's last-cmd word, which a
 follower's cmds never reach, never skips.
+
+### 7.2 The archive's keyframes
+
+`SV_ArchiveSnapshot` is `cod4_lnxded` 0x816b6a8, called once a server
+frame through 0x817afee (0x817b6ba; callers 0x8177330, 0x8177378).
+VERIFIED (the instructions) where no label says otherwise:
+
+- It looks through the newest 512 cached frames (0x816b6b8..0x816b722)
+  for the newest one of its own (+0x18 clear) no more than `sv_fps`
+  frames back (0x13f181dc, the `sv_fps` dvar's value, set at 0x817899b)
+  whose cached entities and clients are still held (0x816bbf2..0x816bc18).
+- With one found it writes a delta frame: a set bit, that frame's number,
+  then each client's `clientState` and playerstate against the found
+  frame's (0x816bc1e..0x816c177); a client the found frame lacks, or
+  holds without a playerstate, goes against nothing. Nothing is cached.
+- With none it writes a keyframe: a clear bit and every client against
+  nothing (0x816b724..0x816b9b9), and caches the frame with each client's
+  playerstate as the game left it, the current hudelems up to the first
+  empty one cleared (memcpy at 0x816b8af, memset at 0x816b8d4). A
+  keyframe therefore lands every `sv_fps + 1` frames.
+- The snapshot info's byte +0xd is set (0x816b6b4), which sends the
+  `-87` view angles whenever they differ (0x813fa4d) and skips the
+  predicted origin's echo test (0x813f5ab).
+- `SV_GetArchivedClientInfo` (0x81795e2) takes the frame through
+  0x8178d0e: a cached frame as it is, else read out of the buffer and
+  cached. A delta frame reads its base frame first (the recursive call
+  at 0x8179158) and each playerstate against the base's
+  (0x8179436), so a field the writer left out keeps the keyframe's raw
+  word.
+- `SV_SpawnServer` clears the archive (0x8174be9) ahead of its three
+  frames at 100 ms (0x8174d0a..0x8174d29), and the map restart the same
+  (0x816c455, 0x816c4bb..0x816c4da); those frames run `G_RunFrame`
+  through 0x817562c, which archives nothing. The first keyframe is the
+  first `SV_Frame`'s.
+- At archive time 0 or under (`archivetime + psoffsettime` for a
+  follower) `SV_GetArchivedClientInfo` copies the live playerstate
+  instead (0x80a493a: a memcpy, the current hudelems cleared).
+
+So a killcam frame's angle reads as the client sent it once where it
+still equals the keyframe's by `MSG_ValuesAreEqual`, and twice-coded (a
+short nearer zero for a negative angle) where it changed since. The swap
+capture's target reads the shooter's `delta_angles` twice-coded from the
+teleport at 43100 to 43350 and once-coded from the keyframe at 43400 on,
+the yaw once-coded from the keyframe at 44450. VERIFIED live
+(`play-1.7-swap-target.txt`). vcod: `Cod4Level`'s `archive_key`,
+`PlayerState::archived_angles`, `Cod4Level::restart_archive` after the
+spawn frames; `cod4_use_key_swap_ab` matches every row. VERIFIED (the
+gate). A keyframe evicted from the cache (16384 entities, 4096 clients,
+512 frames) reads back coded once; vcod keeps every keyframe raw.
+INFERRED (no capture fills the cache).
 
 ## 8. `cod4_combat_ab`
 

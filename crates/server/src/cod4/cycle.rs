@@ -199,6 +199,7 @@ impl Cod4Server {
             level.rt.set_network_time(self.core.sv_time_ms);
             level.run_frame(self.core.sv_time_ms);
         }
+        level.restart_archive();
         for e in level.rt.aborts() {
             log::warn!("cod4 script: {e}");
         }

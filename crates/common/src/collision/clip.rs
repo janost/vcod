@@ -753,6 +753,38 @@ pub(super) fn clip_patch(
     trace.hit = Some(prim);
 }
 
+/// One patch against a point sight trace (`trap_SightTraceToEntity`'s leaf,
+/// 1.1d 0x8057240): the leaf walk's bounds test (0x8054c48), then the
+/// sight arm, [`PatchCollide::sight_point`](crate::patch::PatchCollide::sight_point),
+/// whose 0.125 reaches past the end (cod11-combat.md 14.8.4).
+pub(super) fn sight_patch(
+    trace: &mut Trace,
+    start: Vec3,
+    end: Vec3,
+    patch: &WorldPatch,
+    arith: Arith,
+    uo: bool,
+    prim: Prim,
+) {
+    if !patch_meets(
+        start,
+        end,
+        Capsule::of(Vec3::ZERO, Vec3::ZERO),
+        patch,
+        arith,
+        uo,
+    ) {
+        return;
+    }
+    let collide = patch.clip(arith, uo);
+    if let Some(f) = collide.sight_point(start.to_array(), end.to_array(), arith)
+        && f < trace.fraction
+    {
+        trace.fraction = f;
+        trace.hit = Some(prim);
+    }
+}
+
 /// The sweep `CM_BoxTrace` (`cod_lnxded` 0x8056310) hands the terrain
 /// clip: start and end moved to the box centre, the delta between them, and
 /// the capsule's radius (the smaller of the half width and the half height)
