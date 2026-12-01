@@ -164,11 +164,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   teammate's follower shuns it (`Follower::shuns`), but not by a ladder
   (`NavGraph::by_ladder`), where it walked a bot off mp_ship's crow's
   nest plate. Without it a CoD1 guard pinned a teammate in
-  mp_dawnville's stair nook (bot-objectives.md 4.2.6). Still is read off
-  the origin over half a second (`driver::Rest`), not the velocity: a
-  body pressed into a corner reads 51 and 6 units/s by turns where it
-  stands, and its give way came and went every tick (bot-navigation.md
-  3.13.25).
+  mp_dawnville's stair nook (bot-objectives.md 4.2.6). Still, and the
+  teammate's held up, are read off the origin over half a second
+  (`driver::Rest`), not the velocity: a body pressed into a corner or a
+  teammate reads 51 and 6 units/s by turns where it stands, and the give
+  way came and went every tick (bot-navigation.md 3.13.25, 3.13.27).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
@@ -223,6 +223,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   test, the ramp wait) stays out of the flood's walks: in them it reshapes
   the graph. A jump edge is run forward whatever its drop: only the forward
   walk jumps, so every jump edge was proved that way.
+- A jump edge whose bot's jump falls from 2 units either side of its foot
+  or 4 short of it is dropped where walked edges reach its top in three
+  (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
+  jumps up mp_pavlov's slope at UO landed only from their node, and bots
+  slid back down the face from theirs, one jump edge after another
+  (bot-navigation.md 3.13.26).
 - A jump edge whose walk on from where the body passed its first node
   arrives without the jump cues none (`walked_jump`) only while the body
   closes on the top. Held off for good, a bot on mp_chateau's stair at UO
