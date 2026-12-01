@@ -4624,7 +4624,7 @@ VERIFIED (the print):
   from tick 503 to 547. The body did not move, but its velocity read
   about 51 units/s on the ticks it pressed toward the tank and 6 on the
   others, so it read still (`MATE_STILL`, 10) one tick in two. Not
-  fixed.
+  fixed here; 3.13.25 reads the give way's stillness off the origin.
 
 The fix (`Follower::start_z`): a plan whose first node only a jump
 reaches plans again once the body is on the ground more than a step over
@@ -4949,6 +4949,90 @@ runs):
 
 Left open: a hull wedged front and back (seed 103) neither backs out nor
 turns, and its riders sit to the 5 s of contact that gets them out.
+
+### 3.13.25 The give way's stillness read off the origin, 2026-11-30
+
+3.13.22 left the give way read off a pinned body's velocity: `give_way`
+took a bot as still under `MATE_STILL` (10 units/s) of `ps.velocity`,
+and seed 136's bot pressed into the corner by mp_cassino's roof dent read
+about 51 and 6 by turns while its origin held, so its goal swapped every
+tick between the give way and its tank. That window is gone on master
+since 3.13.22's jump start fix (seed 136 `gated` 0). VERIFIED (3.13.22's
+runs).
+
+Counted on master f4a1c71e9, release, with a temporary count of each
+bot's give way at the driver's serial call, a tick at a time: a flip is
+a tick whose give way (`BotView::give_way` set or not) differs from the
+last, a quick flip one that ends a state held two ticks or less. On
+3.13.20's mp_cassino set, seeds 0 to 255, the bots give way on 1175
+bot-ticks with 550 flips, 249 of them quick; on the 1.1 `re` set below,
+7201 bot-ticks, 6442 flips, 3483 quick. VERIFIED (the count). So most
+give ways at 1.1 last a tick or two, as seed 136's did.
+
+The fix (`driver::Rest`): the driver keeps, per playing bot, the spot its
+origin has stayed within `REST_REACH` (5 units, `MATE_STILL` over the
+window) of and for how many ticks; the give way takes the bot as still
+once that reaches `REST_TICKS` (10, 0.5 s)
+(`bots::driver::tests::a_body_rests_by_where_it_stands_over_the_window`).
+A rest lost takes 10 ticks to come back, so a give way set one tick and
+dropped the next comes only from the rest of `give_way_among`'s tests:
+the teammate's speed under `HELD_UP_SPEED`, his follower's shun or block
+and the node nearest the bot. INFERRED (the code).
+
+Measured on master and the fix, release, the same binaries with the
+count in. UO mp_cassino as 3.13.20 (seeds 0 to 255, each with its
+`REDRAW=1` control; one standard error of kills 43 to 44, of `blocked`
+433 to 574) and 1.1's four maps as 3.13.16 (`tdm`, seeds 0 to 31 a map;
+kills 135 to 153, `blocked` 2854 to 3277). "Quick" is the quick flips,
+"gives" the give-way bot-ticks. VERIFIED (the runs):
+
+| Build | gated | matches | stalled | kills | rounds | blocked | down | cover hold | quick | gives |
+|---|---|---|---|---|---|---|---|---|---|---|
+| UO master | 5 | 1 | 0 | 3146 | 14092 | 5940 | 697 | 96801 | 249 | 1175 |
+| UO master, redrawn | 45 | 4 | 36 | 3142 | 14101 | 5127 | 983 | 88228 | 227 | 1026 |
+| UO rest | 5 | 1 | 0 | 3150 | 14336 | 5667 | 744 | 95413 | 83 | 898 |
+| UO rest, redrawn | 50 | 4 | 43 | 3120 | 14096 | 4927 | 937 | 88260 | 112 | 791 |
+| 1.1 master | 0 | 0 | 0 | 8300 | 59016 | 66872 | 0 | 443351 | 1034 | 9134 |
+| 1.1 master, redrawn | 0 | 0 | 0 | 8557 | 60998 | 67860 | 0 | 456776 | 1101 | 10035 |
+| 1.1 rest | 0 | 0 | 0 | 8221 | 59223 | 67190 | 0 | 451172 | 483 | 8019 |
+| 1.1 rest, redrawn | 3 | 1 | 3 | 8414 | 61887 | 64638 | 0 | 457525 | 485 | 8484 |
+
+The UO master rows read 3.13.23's "out of contact" rows to the count.
+`re` (`bot_match GAMETYPE=re BOTS=10 TICKS=6000 STALLS=1`, 3.13.15's six
+maps), 1.1 seeds 1 to 48 and UO seeds 0 to 31, and 1.1 mp_dawnville
+alone, seeds 49 to 192, bot-objectives.md 4.2.6's nook. Wins by side,
+the attackers allies but on mp_dawnville. One standard error of kills
+43 to 134, of `stalled` 0 to 166. VERIFIED (the runs):
+
+| Build | stalled | captures | pickups | att W | def W | kills | quick | gives |
+|---|---|---|---|---|---|---|---|---|
+| 1.1 master | 64 | 659 | 2171 | 783 | 577 | 10426 | 3483 | 7201 |
+| 1.1 rest | 64 | 648 | 2174 | 781 | 569 | 10443 | 1467 | 6143 |
+| UO master | 498 | 560 | 1369 | 597 | 256 | 6539 | 2521 | 5688 |
+| UO rest | 284 | 548 | 1380 | 583 | 266 | 6543 | 925 | 4003 |
+| 1.1 mp_dawnville master | 0 | 317 | 1220 | 211 | 503 | 5522 | 2014 | 4361 |
+| 1.1 mp_dawnville rest | 0 | 296 | 1213 | 220 | 490 | 5513 | 919 | 3773 |
+
+- VERIFIED (the runs): quick flips fall by 51 to 67% on every row, the
+  give-way bot-ticks by 12 to 30%. Kills move +4, -22, -79, -143, +17,
+  +4 and -9, each one standard error or under.
+- VERIFIED (the runs, `STALLS=1`): mp_cassino's redrawn rows part on one
+  match each, seed 1 (7) on master, seed 104 (7) on the fix; seeds 9,
+  177 and 191 read the same on both. 1.1's 3 are mp_depot seed 4, under
+  one 12 s window. 1.1 `re`'s 64 are mp_rocket's pit of 3.16 on master;
+  on the fix 33 there, 16 on 3.13.15's mp_pavlov slope at (-8712, 10111,
+  -22) and 15 on mp_dawnville seed 4, bot 2 at (406, -16063, 10), 60 east
+  of the nook. UO `re`'s pavlov reads 353 and 284, chateau 60 and 0,
+  rocket 85 and 0.
+- CoD2 (`GAME=cod2 GAMETYPE=tdm`, mp_toujane, seeds 1 to 16) and CoD4
+  (`GAME=cod4`, mp_crash `war`, seeds 1 to 8): `stalled` 0 and 0 on
+  both; kills 1456 and 1493, 581 and 573. VERIFIED (the runs).
+- Kept: no stall count rises past one 12 s window, the give way's flips
+  halve, and the mp_dawnville nook stalls 0 on both.
+
+Left open: the quick flips the teammate's side makes (`HELD_UP_SPEED`
+read off his velocity, the shun and the nearest node), and `mates_in_way`'s
+still teammates, read off `MATE_STILL` of their velocity too.
 
 ### 3.13.26 mp_pavlov's slope: jump edges that land only from their node, 2026-12-01
 
