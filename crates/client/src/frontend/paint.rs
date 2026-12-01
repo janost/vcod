@@ -25,6 +25,7 @@ use crate::console::shell::Shell;
 use crate::hud::font::{Slot, TextStyle, UiFonts};
 use crate::hud::hudelem::{Virtual, full_width};
 use crate::hud::{HudQuad, font};
+use crate::voice_meter::UI_RECORDLEVEL;
 
 impl Ui {
     /// `Item_SetTextExtents` (0x40013bb0) and `ToWindowCoords`
@@ -176,6 +177,16 @@ impl Ui {
                     let [x, y, w, h] = item.rect;
                     let r = [x + item.text_align_x, y + item.text_align_y, w, h];
                     gl_info(&p, r, item, color, &mut out);
+                    continue;
+                }
+                if item.ownerdraw == UI_RECORDLEVEL && self.cod2.is_some() {
+                    let [x, y, w, h] = item.rect;
+                    let r = [x + item.text_align_x, y + item.text_align_y, w, h];
+                    let gain = crate::voice::shell_mic_gain(shell);
+                    let level = crate::voice_meter::level(vcod_cod2::net::voice::SAMPLE_RATE, gain);
+                    for r in crate::voice_meter::rects(level, r) {
+                        p.quad(r, [1.0; 4], "white", &mut out);
+                    }
                     continue;
                 }
                 if item.ownerdraw == UI_STARTMAPCINEMATIC {
@@ -1396,6 +1407,24 @@ mod tests {
         assert_eq!(lines[3].0.chars().count(), 36);
         assert_eq!(lines[4].1, 12.0 + 545.0 / 3.0);
         assert_eq!(lines.last().unwrap().2, 465.0);
+    }
+
+    /// CoD2's voice page draws `UI_RECORDLEVEL` as the meter: with no input
+    /// level, the four frame lines.
+    #[test]
+    fn the_record_level_owner_draw_draws_the_meter_frame_on_cod2() {
+        let body = r#"{ menuDef { name "main" rect 0 0 640 480 visible 1
+            itemDef { ownerdraw 265 rect 180 47 100 10 visible 1 } } }"#;
+        let shell = Shell::new();
+        let quads = |cod2: bool| {
+            let mut ui = ui_with_menu(body);
+            if cod2 {
+                ui.cod2 = Some(Default::default());
+            }
+            ui.open_main(&shell, &mut Vec::new());
+            ui.build(640.0, 480.0, &Localized::default(), &shell).len()
+        };
+        assert_eq!(quads(true), quads(false) + 4);
     }
 
     #[test]
