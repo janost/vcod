@@ -178,7 +178,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   ladder short of its first node, unless that node is an end of a climb
   there (`NavGraph::ladder_ends`). Planned in the air by mp_ship's
   ladder at x 3354 to a crate 60 off the rungs, a bot climbed and let go
-  of them for it for 90 ticks (bot-navigation.md 3.13.30).
+  of them for it for 90 ticks (bot-navigation.md 3.13.32).
 - A point goal that moves within `RETARGET` keeps its destination node,
   which can stand across a wall from the goal's own node. Where the path
   ends there and the body's capsule does not sweep to that node, the
@@ -212,6 +212,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   ladder's top, and whether the step-up clears the lip depends on the frame
   length. A walk that steps a ladder some other way proves edges no bot can
   follow.
+- A plan made on the rungs starts at a ladder's end
+  (`NavGraph::nearest_ladder_end`): a node an edge that is neither jump
+  nor mantle climbs more than a jump from or to. Counted, a CoD4 climber
+  on mp_crash's ladder at (-91, -884, 220) planned from a mantle's foot
+  at (-31, -868, 272), off the ladder's top, and slid on the rungs
+  (bot-navigation.md 3.13.31).
 - On the rungs a strafe held under a full-rate climb never turns the sideways
   pace the grab carried in. Only a released key bleeds it, so bots let the
   key go while the body slides away from the rungs' middle.
@@ -327,6 +333,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   library keeps none until `nav::set_disk_cache` names a directory, which
   only `main.rs` does. A change to the build needs no version bump: a new
   binary misses every file an old one wrote.
+- A `ctf` carrier waits round his goal for teammates to bring his flag
+  back, but not when he is his side's only player (`CtfView::alone`): he
+  returns it from anywhere and hunts its carrier. Waiting, two lone
+  carriers each held the other's flag at home for good, and sent to the
+  other's goal they swapped bases (bot-objectives.md 14.15).
+- `Server::test_seed_rng` does not reach the script's `holdrand`: every
+  seed of a test draws the first level's spawns alike. An 80-seed bot
+  tally on one map measures one spawn layout (bot-objectives.md 14.15).
 
 ## CoD1 1.1 and 1.5
 
@@ -678,8 +692,9 @@ otherwise.
   transparent (combat doc 2.7.2).
 - `trap_SightTraceToEntity` (the `trigger_damage` walks) clips a brush
   with no `SURFACE_CLIP_EPSILON`: a round's end 1/16 short of a face
-  misses. Test it with `collision::sight_meets_brush`, never a trace
-  (combat doc 14.8.1).
+  misses. A patch is the other way round: an end up to 0.125 short of its
+  face meets it. Test them with `collision::sight_meets_brush` and
+  `PatchCollide::sight_point`, never a trace (combat doc 14.8.1, 14.8.4).
 - 1.1 MP has no grenade cook; "cooking" in the code means held.
   `grenadeTimeLeft` is `fuseTime` at the pullback and 0 at the throw, and the
   fuse always runs in full from release. UO has a cook (see its section).
@@ -1065,6 +1080,15 @@ otherwise.
   edge ran out, short of the 10 s a stranded bot waits for its `kill`,
   and a rider let out in front of a parked tank's nose on mp_kharkov
   pressed the hull 51 s (bot-navigation.md 3.13.29).
+- The vehicle a bot walks to board stays in its `BotView::vehicles`
+  past the 900 a pick reaches (`Server::bot_vehicle_views`), until
+  another comes within the reach. Dropped at 900, a walk that set off
+  away from it swapped the bot's goal with another spot every second
+  (bot-objectives.md 10.22).
+- A roam's node takes the box of the hull's half length (`roam_node`,
+  `HullSize::long`): one with the hard fit only ended routes in pockets
+  and by the map's edge, where the next roam turned the hull round
+  against the walls (bot-navigation.md 3.13.30).
 - A hull passes its route's nodes from 110 (`PASS`), out of a body's
   64-unit `arrived`: a driver is at its goal when the drive route runs
   out, never by `arrived`. A rider's counters (`Rider`) carry across a
@@ -1079,7 +1103,9 @@ otherwise.
   ticks of contact instead, and the contact back-off counts from where
   the last back-off ended. The hull's clock runs on through a back-off
   that grinds; read whole, the next back-off came at once, never trying
-  the turn (bot-navigation.md 3.13.24).
+  the turn (bot-navigation.md 3.13.24). A turn blocked again after a
+  back-off that made no ground in contact gets the driver out: backed
+  off again, the riders sat to the 5 s of contact (3.13.30).
 
 ## CoD2 1.3
 
@@ -1114,6 +1140,9 @@ otherwise.
 - A weapon file key takes its first value: appending `\key\value` to a
   stock file whose key is already there, empty, changes nothing
   (`weapon::parse`).
+- A script model clips a surface at a time under its stored bounds, as on
+  CoD1: a clip of every triangle at once stops a round short of retail
+  (`cod2-combat.md` 2.4.2).
 - Inline: `cod2-combat.md` 6.3 (the client ignores `a`), 9.1 to 9.5 (the
   weapon replay's numbering, damage directions, a blow on a dead body, the
   gunner's angles in `f32`, round starts, the stumble blend, a resting
@@ -1206,6 +1235,10 @@ otherwise.
   (`cod4::capture_ab`); a fixed order read as damage applied a frame late
   (cod4-combat.md 15). Two probes' sends can tie to the ms: the pair's
   `ties` names retail's order off its snapshots (cod4-gsc.md 9.1.1).
+- A killcam's archived playerstate is coded against a raw keyframe, one
+  every `sv_fps + 1` frames counted from the first `SV_Frame`: the spawn
+  frames archive nothing. Coding every frame once, or counting the spawn
+  frames, reads a negative angle a short nearer zero (cod4-combat.md 7.2).
 - 1.7 snaps with `(int)` casts, which give +0 where Rust's `trunc` gives
   -0, and a -100 angle field sends -0 as the smallest float: snap with
   `as i32 as f32` (cod4-gsc.md 9.1.1).
@@ -1288,6 +1321,15 @@ otherwise.
   level on the same map keeps the world and graph only while that set reads
   the same after its first frame: another gametype rebuilds them. A test's
   `bot_world(.., Vec::new())` and `nav_build` clip the clip map alone.
+- The graph floods on into each stock objective trigger (`koth` radio,
+  `dom` flag, bomb zones, `sab` bomb) its spawns' flood left without a
+  node (`World::nav_goals`, `NavGraph::flood_goals`); `link_pockets`
+  joins that floor and `walk_into` walks its way out back in. mp_bloc's
+  radio room opens only by a door off every lattice line, and without it
+  the stand fell outside the room's wall (bot-navigation.md 3.13.31).
+- A jump edge adds 64 to a plan (`BotWorld::JUMP_COST`): at 0, `dom` and
+  `koth` bots stalled on runs of jump edges they jumped from rest and
+  fell back from (bot-objectives.md 12.18, bot-navigation.md 3.13.31).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 

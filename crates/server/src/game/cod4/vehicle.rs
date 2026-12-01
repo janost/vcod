@@ -261,7 +261,7 @@ pub struct HeliHit {
 }
 
 /// `PROJEXP_HEAVY`: a heavy explosion reads `heavyExplosiveDamage`.
-const PROJEXP_HEAVY: i32 = 6;
+pub(super) const PROJEXP_HEAVY: i32 = 6;
 
 /// The move trace's mask (`cod4_lnxded` 0x80a055f).
 const MASK_VEHICLE_MOVE: u32 = 0x2081;
@@ -409,7 +409,7 @@ fn heli_aim_from(c4: &Cod4HostState, h: &Heli4) -> Option<(Vec3, Vec3)> {
     Some((place, super::item::axis_to_angles(world[0], world[1])))
 }
 
-/// The first helicopter but `skip` whose model collision the segment
+/// The first helicopter but those in `skip` whose model collision the segment
 /// meets before `limit`: `SV_ClipMoveToEntity`'s `svFlags & 4` arm,
 /// `DObjGeomTraceline` over the model's `collSurfs` under `mask`
 /// (`r.contents` 0x2080, `VEH_InitEntity`, INFERRED). A surface whose bone
@@ -422,11 +422,11 @@ pub(crate) fn heli_trace(
     start: Vec3,
     end: Vec3,
     limit: f32,
-    skip: Option<EntId>,
+    skip: &[EntId],
     mask: u32,
 ) -> Option<HeliHit> {
     let c4 = host.cod4();
-    let mut order: Vec<&Heli4> = c4.helis.iter().filter(|h| Some(h.id) != skip).collect();
+    let mut order: Vec<&Heli4> = c4.helis.iter().filter(|h| !skip.contains(&h.id)).collect();
     order.sort_by_key(|h| h.id.0);
     let mut best: Option<HeliHit> = None;
     let mut tr = vcod_common::clipmap::ClipTrace::clear();
@@ -467,6 +467,60 @@ pub(crate) fn heli_trace(
         }
     }
     best
+}
+
+/// `G_Damage` on a helicopter: unless the vehicle file makes it immune to
+/// the means of death (`G_VehImmuneToDamage`; `heavy` a heavy explosion's
+/// weapon), at least 1 off its `health`, then `damage` with (damage,
+/// attacker, direction, point, means of death, model, tag, part, damage
+/// flags), the last three empty strings, and `death` once health is gone:
+/// the notifies, in order. No hit location multiplier applies to an
+/// entity. `Helicopter_Pain`'s jolt scales by the file's `maxBodyPitch` and
+/// `maxBodyRoll`, 0 on `cobra_mp`, so it moves nothing and is left out.
+#[expect(clippy::too_many_arguments)]
+pub(crate) fn heli_damage(
+    host: &mut crate::game::host::GameHost,
+    cx: &mut vcod_gsc::Cx,
+    id: EntId,
+    who: Value,
+    damage: i32,
+    dflags: i32,
+    mod_: &str,
+    heavy: bool,
+    dir: Vec3,
+    point: Vec3,
+) -> Vec<(&'static str, Vec<Value>)> {
+    let Some(h) = host.cod4_mut().helis.iter_mut().find(|h| h.id == id) else {
+        return Vec::new();
+    };
+    if h.info.immune(mod_, dflags, heavy) {
+        return Vec::new();
+    }
+    let damage = damage.max(1);
+    h.health -= damage;
+    let dead = h.health <= 0;
+    if dead {
+        h.health = h.health.max(-999);
+    }
+    let empty = Value::String(cx.intern_exact(""));
+    let mut out = vec![(
+        "damage",
+        vec![
+            Value::Int(damage),
+            who,
+            Value::Vector(dir.normalize_or_zero().to_array()),
+            Value::Vector(point.to_array()),
+            Value::String(cx.intern_exact(mod_)),
+            empty,
+            empty,
+            empty,
+            Value::Int(dflags),
+        ],
+    )];
+    if dead {
+        out.push(("death", vec![who]));
+    }
+    out
 }
 
 /// `XModelTraceLine` over `surfs` posed by `pose` ([`bone_moves`]), the
@@ -1132,17 +1186,12 @@ impl Cod4Level {
         skip: Option<EntId>,
         mask: u32,
     ) -> Option<HeliHit> {
-        heli_trace(&self.rt.host, start, end, limit, skip, mask)
+        let skip: Vec<EntId> = skip.into_iter().collect();
+        heli_trace(&self.rt.host, start, end, limit, &skip, mask)
     }
 
-    /// `G_Damage` on a helicopter: unless the vehicle file makes
-    /// it immune to the means of death (`G_VehImmuneToDamage`), at least 1
-    /// off its `health`, then `damage` notified with (damage, attacker,
-    /// direction, point, means of death, model, tag, part, damage flags),
-    /// the last three empty strings; `death` once health is gone. No hit
-    /// location multiplier applies to an entity. `Helicopter_Pain`'s jolt
-    /// scales by the file's `maxBodyPitch` and `maxBodyRoll`, 0 on
-    /// `cobra_mp`, so it moves nothing and is left out.
+    /// [`heli_damage`] with `attacker`'s client as the attacker and `d`
+    /// the weapon, its notifies raised with the frame's.
     #[expect(clippy::too_many_arguments)]
     pub(super) fn damage_heli(
         &mut self,
@@ -1155,46 +1204,15 @@ impl Cod4Level {
         dir: Vec3,
         point: Vec3,
     ) {
-        let attacker_ent = attacker.and_then(|a| self.rt.client_entity(a));
-        let Some(h) = self
-            .rt
-            .host
-            .cod4_mut()
-            .helis
-            .iter_mut()
-            .find(|h| h.id == id)
-        else {
-            return;
-        };
-        if h.info
-            .immune(mod_, dflags, d.proj_explosion == PROJEXP_HEAVY)
-        {
-            return;
-        }
-        let damage = damage.max(1);
-        h.health -= damage;
-        let dead = h.health <= 0;
-        if dead {
-            h.health = h.health.max(-999);
-        }
-        let who = attacker_ent.map_or(Value::Undefined, Value::Entity);
-        let args = self.rt.with_host(|_, cx| {
-            let empty = Value::String(cx.intern_exact(""));
-            vec![
-                Value::Int(damage),
-                who,
-                Value::Vector(dir.normalize_or_zero().to_array()),
-                Value::Vector(point.to_array()),
-                Value::String(cx.intern_exact(mod_)),
-                empty,
-                empty,
-                empty,
-                Value::Int(dflags),
-            ]
+        let who = attacker
+            .and_then(|a| self.rt.client_entity(a))
+            .map_or(Value::Undefined, Value::Entity);
+        let heavy = d.proj_explosion == PROJEXP_HEAVY;
+        let out = self.rt.with_host(|h, cx| {
+            heli_damage(h, cx, id, who, damage, dflags, mod_, heavy, dir, point)
         });
-        self.rt.host.engine_notifies.push((id, "damage", args));
-        if dead {
-            self.rt.host.engine_notifies.push((id, "death", vec![who]));
+        for (event, args) in out {
+            self.rt.host.engine_notifies.push((id, event, args));
         }
     }
 

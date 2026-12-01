@@ -126,7 +126,9 @@ fn locational_passing(
     let skip = (pass.ent < WORLD)
         .then(|| host.ents.handle(pass.ent))
         .flatten();
-    if let Some(h) = crate::game::cod4::vehicle::heli_trace(host, start, end, limit, skip, mask) {
+    if let Some(h) =
+        crate::game::cod4::vehicle::heli_trace(host, start, end, limit, skip.as_slice(), mask)
+    {
         t.fraction = h.fraction;
         t.normal = h.normal;
         t.surface_flags = h.surface_flags;
@@ -445,29 +447,7 @@ mod tests {
     static PASS_PROBE: vcod_common::manifest::ManifestPath =
         vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace_pass");
 
-    /// mp_crash with `probe`'s `war.gsc` as the gametype's script and no
-    /// client, as retail ran it, so no `_gameobjects` pass deletes the S&D
-    /// objectives; a frame past the load as the probes wait one, so the
-    /// brush entities clip. `None` without `COD4_DIR`.
-    fn probe_level(probe: &std::path::Path) -> Option<crate::game::cod4::level::Cod4Level> {
-        let install = vcod_cod4::testing::cod4_install()?;
-        let mut sv = crate::cod4::Cod4Server::new(
-            crate::cod4::Cod4Config {
-                map: "mp_crash".into(),
-                gametype: "war".into(),
-                hostname: "vcod".into(),
-                max_clients: 8,
-            },
-            7,
-        );
-        sv.set_cvar("sv_pure", "0");
-        sv.set_script_overrides(probe.to_path_buf());
-        sv.load(Some(&install)).unwrap();
-        let mut level = sv.game.level.take().unwrap();
-        let t = level.level_time();
-        level.run_frame(t + 50);
-        Some(level)
-    }
+    use crate::game::cod4::level::probe_level;
 
     /// The pass probe's rows as retail 1.7 logged them (cod4-collision.md
     /// 3.4.1.2): a script model is passed as the pass entity alone, never

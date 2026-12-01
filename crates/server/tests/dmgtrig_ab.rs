@@ -681,6 +681,60 @@ fn a_round_on_a_world_copys_wall_matches_retail_uo() {
     assert_eq!(wall_run(fs), RETAIL_SPAWNED_WALL);
 }
 
+/// `probe_fine 3` on retail 1.1d, 1.5b and UO, 2026-12-01, all three logging
+/// these lines: the round strikes mp_carentan's
+/// flat floor patch 355 from above, its end 0.125 over the face, and the
+/// copy's patch is moved up and down by sixteenths. A copy whose face
+/// stands a sixteenth under the end fires, where neither a trace's patch
+/// clip nor a brush's sight arm would: the sight trace's patch arm takes
+/// an end up to 0.125 short of the face (cod11-combat.md 14.8.4).
+const RETAIL_SPAWNED_PATCH: &[&str] = &[
+    "PROBE site (-264.00, 776.00, -7.88) (-104.00, 776.00, 0.13)",
+    "PROBE phase up1_16 (0.00, 0.00, 0.06)",
+    "PROBE trigger player",
+    "PROBE damage 120 player -",
+    "PROBE phase up1_8 (0.00, 0.00, 0.12)",
+    "PROBE trigger player",
+    "PROBE damage 120 player -",
+    "PROBE phase up3_16 (0.00, 0.00, 0.19)",
+    "PROBE trigger player",
+    "PROBE damage 120 player -",
+    "PROBE phase up1_4 (0.00, 0.00, 0.25)",
+    "PROBE trigger player",
+    "PROBE damage 120 player -",
+    "PROBE phase down1_16 (0.00, 0.00, -0.06)",
+    "PROBE done",
+];
+
+/// Ours' `probe_dmgspawnshot` lines with `probe_fine 3` on `fs`.
+fn patch_run(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
+    let proto = vcod_server::server::install_protocol(&fs);
+    let fine = [("probe_fine", "3")];
+    direct_run_on(fs, proto, "mp_carentan", "probe_dmgspawnshot", None, &fine)
+}
+
+/// Needs `COD_DIR` at a 1.1 or 1.5 install; a UO one returns early.
+#[test]
+fn a_round_on_a_world_copys_patch_matches_retail() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let proto = vcod_server::server::install_protocol(&fs);
+    if proto.transport.version == vcod_common::net::protocol::PROTOCOL_V22.transport.version {
+        return;
+    }
+    assert_eq!(patch_run(fs), RETAIL_SPAWNED_PATCH);
+}
+
+/// Needs `COD_DIR` at a UO install.
+#[test]
+fn a_round_on_a_world_copys_patch_matches_retail_uo() {
+    let Some(fs) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    assert_eq!(patch_run(fs), RETAIL_SPAWNED_PATCH);
+}
+
 /// `client-probes/probe_dmguse.gsc` on retail 1.1d, 1.5b and UO, no client,
 /// mp_carentan with three submodels made `trigger_damage`s by
 /// `fixtures/triggers/mp_carentan-dmguse.ent`. `useBy` activates with

@@ -180,6 +180,18 @@ pub struct Item4 {
     /// `itemWeaponSetAmmo`'s clip and stock: what a taker gets.
     pub clip: i32,
     pub stock: i32,
+    /// The item's second ammo slot (+0x1c0..0x1c8).
+    pub alt: AltAmmo,
+}
+
+/// An item's second ammo slot: the alt mode `Drop_Weapon` fills off the
+/// dropper, `itemWeaponSetAmmo`'s alt index 1, what `Touch_Item` hands the
+/// taker for the alt (cod4-gsc.md 9.1.2). Weapon 0 for none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AltAmmo {
+    pub weapon: u32,
+    pub clip: i32,
+    pub stock: i32,
 }
 
 impl Item4 {
@@ -582,9 +594,10 @@ pub fn view_origin(ps: &vcod_cod4::pmove::PlayerState, time: i32) -> Vec3 {
     vcod_cod4::pmove::aim::view_origin(ps, time)
 }
 
-/// The melee's contact, the point it was met at and the grenade met, if
-/// any, with its struck bone.
-type MeleeContact = (Contact, Vec3, Option<(u32, String)>);
+/// The melee's contact, the point it was met at and the entity met past
+/// the world and the bodies, if any, with `G_Damage`'s model, tag and part
+/// names.
+type MeleeContact = (Contact, Vec3, Option<(u32, [String; 3])>);
 
 /// A trace's contact.
 #[derive(Clone, Copy, Debug)]
@@ -885,8 +898,8 @@ impl Cod4Level {
     /// and deals `meleeDamage` plus `G_rand() % 5` as `MOD_MELEE` along
     /// the view at the shot's time; on anything else `EV_MELEE_MISS`, its
     /// `otherEntityNum` the entity met, which takes the same damage when
-    /// it is open to it (a C4, 0x80a28b4..0x80a2956; cod4-collision.md
-    /// 3.4.1.5). The event's parm is the knife bit.
+    /// it is open to it (a C4, a destructible car, 0x80a28b4..0x80a2956;
+    /// cod4-collision.md 3.4.1.5). The event's parm is the knife bit.
     pub(super) fn fire_melee(&mut self, slot: usize, game_time: i32) {
         let Some(ps) = self.pm_state(slot) else {
             return;
@@ -900,11 +913,11 @@ impl Cod4Level {
         let eye = view_origin(&ps, self.level_time());
         let view = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles));
         let bodies = self.rewound(game_time);
-        let Some((contact, at, grenade)) = self.melee_contact(slot, eye, view, &bodies) else {
+        let Some((contact, at, entity)) = self.melee_contact(slot, eye, view, &bodies) else {
             return;
         };
         let victim = contact.client;
-        let met = grenade.as_ref().map(|(n, _)| *n);
+        let met = entity.as_ref().map(|(n, _)| *n);
         if victim.is_some()
             && let Some(p) = self.players[slot].as_mut()
         {
@@ -934,7 +947,7 @@ impl Cod4Level {
             origin2: None,
         };
         self.rt.with_host(|h, cx| h.add_temp_entity(cx, event));
-        if let Some((n, part)) = grenade
+        if let Some((n, [model, tag, part])) = entity
             && let Some(ent) = self.takedamage_entity(n)
         {
             // `G_rand` is drawn only for a victim open to damage (0x80a28df).
@@ -947,7 +960,7 @@ impl Cod4Level {
                 "MOD_MELEE",
                 view[0],
                 at,
-                ["", "", &part],
+                [&model, &tag, &part],
             );
         }
         let Some(victim) = victim else {
@@ -980,11 +993,13 @@ impl Cod4Level {
     /// which must not start in solid. The first that ends on something
     /// other than a [`SURF_MELEE_PASS`] surface wins: its contact, the
     /// point it was met at, `from + (to - from) fraction` rounded once
-    /// (0x80a243e..0x80a2471, 0x80a25c7..0x80a25fa), and the grenade met,
-    /// if any, with the struck bone. `G_LocationalTrace` (0x80b4020) meets
-    /// the grenades by their model's collision under the melee's mask, all
-    /// but those `slot` threw (the pass record's owned-by test,
-    /// cod4-collision.md 3.4.1.5).
+    /// (0x80a243e..0x80a2471, 0x80a25c7..0x80a25fa), and the entity met,
+    /// if any, with the notify's model, tag and part names.
+    /// `G_LocationalTrace` (0x80b4020) under the melee's mask meets the
+    /// script models (contents 0x2080) and the grenades (0x2100) by their
+    /// models' collision, all but the grenades `slot` threw (the pass
+    /// record's owned-by test), and the brush entities (cod4-collision.md
+    /// 3.4.1.5).
     fn melee_contact(
         &mut self,
         slot: usize,
@@ -992,11 +1007,15 @@ impl Cod4Level {
         [forward, right, up]: [Vec3; 3],
         bodies: &HashMap<usize, Vec3>,
     ) -> Option<MeleeContact> {
-        let grenades: Vec<_> = super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_MELEE)
-            .into_iter()
-            .filter(|(_, owner, _)| *owner != Some(slot as u32))
-            .map(|(b, _, _)| b)
-            .collect();
+        let mut models = self
+            .rt
+            .with_host(|h, cx| super::entity_damage::entity_boxes(h, cx, MASK_MELEE));
+        models.extend(
+            super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_MELEE)
+                .into_iter()
+                .filter(|(_, owner, _)| *owner != Some(slot as u32))
+                .map(|(b, _, _)| b),
+        );
         let corners = melee_ends(eye, [forward, right, up]);
         let rays = corners.iter().map(|&end| (eye, end, false));
         let edges = [
@@ -1006,8 +1025,8 @@ impl Cod4Level {
         for (from, to, open_start) in rays.chain(edges) {
             let mut c =
                 self.locational_trace_mask(from, to, slot, &BULLET_PRIORITY, bodies, MASK_MELEE);
-            let mut grenade = None;
-            for b in &grenades {
+            let mut met = None;
+            for b in &models {
                 if let Some(h) = b
                     .trace_surfs(from, to, c.fraction, MASK_MELEE)
                     .filter(|h| h.fraction < c.fraction)
@@ -1019,16 +1038,61 @@ impl Cod4Level {
                         surface_flags: h.surface_flags,
                         startsolid: false,
                     };
-                    grenade = Some((b.id.0, h.part));
+                    met = Some((b.id.0, [h.model, h.tag, h.part]));
                 }
             }
-            let met = c.fraction != 1.0 && c.surface_flags & SURF_MELEE_PASS == 0;
-            if met && !(open_start && c.startsolid) {
+            if let Some((n, t)) = self.brush_trace(from, to, c.fraction, MASK_MELEE) {
+                c = Contact {
+                    fraction: t.fraction,
+                    client: None,
+                    hit_location: 0,
+                    surface_flags: t.surface_flags,
+                    startsolid: t.startsolid,
+                };
+                met = Some((n, Default::default()));
+            }
+            let hit = c.fraction != 1.0 && c.surface_flags & SURF_MELEE_PASS == 0;
+            if hit && !(open_start && c.startsolid) {
                 let at = vcod_common::x87::lerp_stored(from, to, c.fraction);
-                return Some((c, at, grenade));
+                return Some((c, at, met));
             }
         }
         None
+    }
+
+    /// The nearest brush entity `start` to `end` meets under `mask` before
+    /// `limit` (`CM_TransformedBoxTrace` on its inline model), and its
+    /// number.
+    fn brush_trace(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        limit: f32,
+        mask: u32,
+    ) -> Option<(u32, vcod_common::clipmap::ClipTrace)> {
+        let c = self.clip.as_ref()?;
+        let mut best: Option<(u32, vcod_common::clipmap::ClipTrace)> = None;
+        for b in &self.brushes {
+            if b.model == 0 || b.model >= c.submodels.len() {
+                continue;
+            }
+            let q = vcod_common::turretpose::angles_quat(b.angles.to_array());
+            let local = |p: Vec3| q.inverse() * (p - b.origin);
+            let mut t = c.trace_model(
+                b.model,
+                local(start),
+                local(end),
+                Vec3::ZERO,
+                Vec3::ZERO,
+                mask,
+            );
+            let nearest = best.as_ref().map_or(limit, |(_, t)| t.fraction);
+            if t.fraction < nearest {
+                t.normal = q * t.normal;
+                best = Some((b.entity, t));
+            }
+        }
+        best
     }
 
     /// A bare notify on the player off its event: `reload_start` on
@@ -1698,7 +1762,8 @@ impl Cod4Level {
     /// client, then on the client with the item, then `Touch_Item`. With
     /// health, an item `BG_CanItemBeGrabbed` leaves it (not its dropper's)
     /// gives its rounds to a weapon on the same ammo slot
-    /// ([`vcod_cod4::pmove::weapon::take_ammo`]), and on any taken the item
+    /// ([`vcod_cod4::pmove::weapon::add_reserve`]), its second slot to its alt
+    /// the same way, and on any taken the item
     /// is notified `"trigger"` with the client and no drop. A held weapon's
     /// item gives stock and clip and goes; another's gives its stock and
     /// stays with the rest. Picking up a weapon not held is the use key's
@@ -1745,13 +1810,32 @@ impl Cod4Level {
             if !held && !shared {
                 continue;
             }
-            let rounds = it.stock.max(0) + if held { it.clip.max(0) } else { 0 };
-            let took = vcod_cod4::pmove::weapon::take_ammo(&mut ps, def, it.weapon, rounds);
-            if took == 0 {
+            let rounds = |stock: i32, clip: i32| stock.max(0) + if held { clip.max(0) } else { 0 };
+            let took =
+                vcod_cod4::pmove::weapon::add_reserve(&mut ps, def, rounds(it.stock, it.clip));
+            // The second slot's alt, held or sharing an ammo slot (0x8091df0,
+            // `Add_Ammo` 0x8091b1a), under the same event.
+            let alt = it.alt;
+            let alt_def = self.combat.defs.get(alt.weapon as usize).filter(|a| {
+                alt.weapon != 0
+                    && (ps.has_weapon(alt.weapon)
+                        || (1..self.combat.defs.len() as u32).any(|w| {
+                            ps.has_weapon(w)
+                                && self.combat.defs[w as usize].ammo_index == a.ammo_index
+                        }))
+            });
+            let alt_took = alt_def.map_or(0, |a| {
+                vcod_cod4::pmove::weapon::add_reserve(&mut ps, a, rounds(alt.stock, alt.clip))
+            });
+            if took == 0 && alt_took == 0 {
                 continue;
             }
+            ps.add_event(EV_ITEM_PICKUP, it.weapon);
             let l = &mut self.rt.host.cod4_mut().clients[slot].loadout;
             l.ammo[def.ammo_index] = ps.ammo[def.ammo_index];
+            if let Some(a) = alt_def {
+                l.ammo[a.ammo_index] = ps.ammo[a.ammo_index];
+            }
             self.rt.host.engine_notifies.push((
                 it.id,
                 "trigger",
@@ -1760,7 +1844,7 @@ impl Cod4Level {
             if held {
                 taken.push(it.id);
             } else {
-                left.push((it.id, it.stock - took));
+                left.push((it.id, it.stock - took, alt.stock - alt_took));
             }
         }
         if taken.is_empty() && left.is_empty() {
@@ -1769,9 +1853,10 @@ impl Cod4Level {
         let p = self.players[slot].as_mut().unwrap();
         ps.write_wire(&mut p.ps);
         let c4 = self.rt.host.cod4_mut();
-        for (id, stock) in left {
+        for (id, stock, alt_stock) in left {
             if let Some(it) = c4.items.iter_mut().find(|i| i.id == id) {
                 it.stock = stock;
+                it.alt.stock = alt_stock;
             }
         }
         // Out of the world now, freed once the frame's notifies reached it.

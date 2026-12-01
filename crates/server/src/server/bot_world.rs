@@ -835,6 +835,7 @@ impl Server {
                     hunt: None,
                     lead: None,
                     watch: None,
+                    alone: false,
                 }))
             }
             script::UoObjectives::Dom(flags) => UoView::Dom(DomView {
@@ -1608,6 +1609,9 @@ impl crate::bots::driver::BotWorld for Server {
                     models: &breach_models,
                 };
                 view.uo = Some(self.bot_uo_view(uo, *slot, mine, rank, &breach));
+                if let Some(crate::bots::UoView::Ctf(c)) = view.uo.as_mut() {
+                    c.alone = teams.iter().filter(|t| **t == mine).count() == 1;
+                }
             }
         }
         drop(p);

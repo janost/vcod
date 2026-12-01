@@ -478,7 +478,7 @@ fn notify_death(cx: &mut Cx, victim: Option<Target>, attacker: Value) {
 pub fn radius_damage(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    _recv: Option<Target>,
     args: &[Value],
 ) -> Result<Value, ErrorKind> {
     // Retail reads its four arguments by index (`Scr_GetVector(0)` and
@@ -502,23 +502,13 @@ pub fn radius_damage(
     // United Offensive's builtin (0x6c229) takes an attacker and an
     // inflictor after the four, by count (`Scr_GetNumParam`): the attacker
     // the world when absent, the inflictor NULL (coduo-vehicles.md 11.2).
-    // CoD4 1.7's (0x80bdab0) takes the attacker fifth and makes the method
-    // form's entity the inflictor (cod4-combat.md 10.10).
+    // CoD4's is `game::cod4::radius::radius_damage`.
     let uo = host.profile.combat.radius_damage_attacker_args;
-    let cod4 = matches!(host.ext, crate::game::host::HostExt::Cod4(_));
     let entity = |v: Option<&Value>| match v {
-        Some(Value::Entity(e)) if uo || cod4 => Some(*e),
+        Some(Value::Entity(e)) if uo => Some(*e),
         _ => None,
     };
-    let (attacker, inflictor) = if cod4 {
-        let recv = match recv {
-            Some(Target::Entity(e)) => Some(e),
-            _ => None,
-        };
-        (entity(args.get(4)), recv)
-    } else {
-        (entity(args.get(4)), entity(args.get(5)))
-    };
+    let (attacker, inflictor) = (entity(args.get(4)), entity(args.get(5)));
     let candidates = blast_candidates(host, cx, &blast);
     let by = attacker.and_then(|e| ClientSlot::of_entity(&host.ents, e));
     host.blast_noises.push((*origin, by.map(ClientSlot::index)));
@@ -1500,6 +1490,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         for (slot, name) in [(0, "victim"), (1, "blocker")] {
@@ -1583,6 +1574,7 @@ mod tests {
                 hazards: Vec::new(),
                 rubble: Vec::new(),
                 nav_cover: Vec::new(),
+                nav_goals: Vec::new(),
                 prop_areas: None,
             }));
             for (slot, name) in [(0, "a"), (1, "b")] {
@@ -1702,6 +1694,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         for (slot, name) in [(0, "a"), (1, "b")] {
@@ -1792,6 +1785,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         for slot in 0..4 {
@@ -1900,6 +1894,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         rt.place_turret([0.0, 0.0, 8.0]);
@@ -2022,6 +2017,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         vm.with_cx(|cx| {

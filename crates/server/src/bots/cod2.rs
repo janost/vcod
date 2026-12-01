@@ -890,6 +890,7 @@ impl Cod2Bots {
                         hunt: None,
                         lead: None,
                         watch: None,
+                        alone: teams.iter().filter(|t| **t == mine).count() == 1,
                     })))
                 }
                 UoObjectives::Hq { radios, next } => Some(UoView::Hq(HqView {

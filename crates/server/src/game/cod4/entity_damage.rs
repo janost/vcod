@@ -7,12 +7,10 @@ use std::rc::Rc;
 
 use glam::{Quat, Vec3};
 use vcod_cod4::assets::model::XModelCollSurf;
-use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_common::x87::F80;
 use vcod_gsc::{Cx, EntId, Host, Value};
 
 use super::level::Cod4Level;
-use super::missile;
 use crate::game::host::GameHost;
 
 /// One model of an entity's DObj as a round meets it: its collision
@@ -153,26 +151,24 @@ impl Cod4Level {
         self.shot_boxes()
     }
 
-    /// Every entity open to damage that is not a client, with a model
-    /// whose collision LOD has surfaces, in entity order: the script
-    /// models a blast meets by their model's bounds.
-    pub(super) fn damage_boxes(&mut self) -> Vec<DamageBox> {
-        let ids: Vec<EntId> = self.rt.host.script_takedamage.iter().copied().collect();
-        self.rt.with_host(|h, cx| boxes_of(h, cx, ids))
-    }
-
     /// [`shot_boxes`] on this level.
     pub(super) fn shot_boxes(&mut self) -> Vec<DamageBox> {
         self.rt.with_host(shot_boxes)
     }
 }
 
-/// What a round meets past the world and the bodies: the entities open to
-/// damage and [`script_model_boxes`] under the shot's mask, in entity order.
+/// What a round meets past the world and the bodies: [`entity_boxes`]
+/// under the shot's mask.
 fn shot_boxes(host: &mut GameHost, cx: &mut Cx) -> Vec<DamageBox> {
+    entity_boxes(host, cx, super::combat::MASK_SHOT)
+}
+
+/// The entities open to damage and [`script_model_boxes`] under `mask`,
+/// by their models' collision, in entity order.
+pub(crate) fn entity_boxes(host: &mut GameHost, cx: &mut Cx, mask: u32) -> Vec<DamageBox> {
     let mut ids: std::collections::BTreeSet<EntId> =
         host.script_takedamage.iter().copied().collect();
-    ids.extend(script_models(host, super::combat::MASK_SHOT));
+    ids.extend(script_models(host, mask));
     boxes_of(host, cx, ids.into_iter().collect())
 }
 
@@ -404,11 +400,8 @@ impl Cod4Level {
             .find(|id| id.0 == num)
     }
 
-    /// `G_Damage`'s entity arm (`cod4_lnxded` 0x80b18be..0x80b1a66): at
-    /// least 1 off `health` (ent+0x1a0), then `damage` notified with
-    /// (damage, attacker, direction, point, means of death, model, tag,
-    /// part, damage flags), `names` the last three; once health is gone it
-    /// is held at -999 at worst and `death` notified with the attacker.
+    /// [`entity_damage`] with `attacker`'s client as the attacker, its
+    /// notifies raised with the frame's.
     #[expect(clippy::too_many_arguments)]
     pub(super) fn damage_entity(
         &mut self,
@@ -424,186 +417,110 @@ impl Cod4Level {
         let who = attacker
             .and_then(|a| self.rt.client_entity(a))
             .map_or(Value::Undefined, Value::Entity);
-        let damage = damage.max(1);
-        let dead = self.rt.with_host(|h, cx| {
-            let a = cx.intern_folded("health");
-            let health = match h.get_field(cx, id, a) {
-                Value::Int(n) => n,
-                Value::Float(f) => f as i32,
-                _ => 0,
-            };
-            let left = health - damage;
-            let dead = left <= 0;
-            let _ = h.set_field(cx, id, a, Value::Int(left.max(-999)));
-            dead
+        let out = self.rt.with_host(|h, cx| {
+            entity_damage(h, cx, id, who, damage, dflags, mod_, dir, point, names)
         });
-        let args = self.rt.with_host(|_, cx| {
-            let [model, tag, part] = names.map(|n| Value::String(cx.intern_exact(n)));
-            vec![
-                Value::Int(damage),
-                who,
-                Value::Vector(dir.to_array()),
-                Value::Vector(point.to_array()),
-                Value::String(cx.intern_exact(mod_)),
-                model,
-                tag,
-                part,
-                Value::Int(dflags),
-            ]
-        });
-        self.rt.host.engine_notifies.push((id, "damage", args));
-        if dead {
-            self.rt.host.engine_notifies.push((id, "death", vec![who]));
+        for (event, args) in out {
+            self.rt.host.engine_notifies.push((id, event, args));
         }
-    }
-
-    /// `G_RadiusDamage` (0x80b2f8c) over the entities open to damage but
-    /// `ignore` and the inflictor (the bursting grenade, which
-    /// `G_ExplodeMissile` passes as both, 0x8093cb3): one whose origin
-    /// lies inside the radius takes the inner damage falling to the outer
-    /// at the edge, whole when one of `CanDamage`'s five lines from the
-    /// blast to its box's middle and four corners across it gets through
-    /// ([`Self::entity_can_damage`]), radius flags (5), toward its origin
-    /// 24 up, the blast's centre as the point. Entity order here, where
-    /// retail walks its area list.
-    #[expect(clippy::too_many_arguments)]
-    pub(super) fn radius_damage_entities(
-        &mut self,
-        origin: Vec3,
-        inflictor: Option<EntId>,
-        ignore: Option<u32>,
-        attacker: usize,
-        d: &WeaponDef,
-        cone: f32,
-        cone_dir: Vec3,
-        mod_: &'static str,
-    ) {
-        let radius = (d.explosion_radius as f32).max(1.0);
-        for b in self.blast_boxes(inflictor) {
-            if Some(b.id.0) == ignore {
-                continue;
-            }
-            let dist = b.origin.distance(origin);
-            if dist >= radius {
-                continue;
-            }
-            let pass = [Some(b.id.0), inflictor.map(|i| i.0)];
-            let scale = self.entity_can_damage(&b, origin, cone, cone_dir, pass);
-            if scale <= 0.0 {
-                continue;
-            }
-            let mut dir = b.origin - origin;
-            dir.z += 24.0;
-            let damage = ((d.explosion_inner_damage - d.explosion_outer_damage) as f32
-                * (1.0 - dist / radius)
-                + d.explosion_outer_damage as f32)
-                * scale;
-            self.damage_entity(
-                b.id,
-                Some(attacker),
-                damage as i32,
-                5,
-                mod_,
-                dir,
-                origin,
-                ["", "", ""],
-            );
-        }
-    }
-
-    /// Every entity open to damage but the clients and `inflictor`, in
-    /// entity order, with the box `CanDamage` reads (0x80b2659): a script
-    /// model with a model its collision's bounds at its origin, unturned
-    /// (`DObjPhysicsGetBounds`, 0x80b2e58); anything else `r.absmin` and
-    /// `r.absmax`, `SV_LinkEntity`'s `origin + mins - 1` and
-    /// `origin + maxs + 1` (0x817e60e..0x817e6ca): a grenade's `mins` and `maxs` are 1.5
-    /// each way, 1 for an `offhandClass` 1 weapon (0x80942b1..0x8094443), a
-    /// script model's without a model 0 (cod4-collision.md 3.4.1.5).
-    fn blast_boxes(&mut self, inflictor: Option<EntId>) -> Vec<BlastBox> {
-        let models = self.damage_boxes();
-        let ids: Vec<EntId> = self.rt.host.script_takedamage.iter().copied().collect();
-        let mut out = Vec::new();
-        for id in ids.into_iter().filter(|&id| Some(id) != inflictor) {
-            let grenade = self
-                .rt
-                .host
-                .cod4()
-                .missiles
-                .iter()
-                .find(|m| m.id == id && !m.rocket && m.free_at.is_none())
-                .map(|m| (m.origin, if m.pickup { 1.0 } else { 1.5 }));
-            if let Some((origin, half)) = grenade {
-                out.push(BlastBox::linked(
-                    id,
-                    origin,
-                    Vec3::splat(-half),
-                    Vec3::splat(half),
-                ));
-            } else if let Some(b) = models.iter().find(|b| b.id == id) {
-                let (lo, hi) = (b.origin + b.mins, b.origin + b.maxs);
-                out.push(BlastBox {
-                    id,
-                    origin: b.origin,
-                    lo,
-                    hi,
-                });
-            } else if let Some(b) = self.rt.with_host(|h, cx| linked_box(h, cx, id)) {
-                out.push(b);
-            }
-        }
-        out
-    }
-
-    /// `CanDamage` on an entity (cod4-combat.md 13): whole when a line
-    /// from `center` under 0x802011 reaches the middle of its box or one
-    /// of the four points that middle pushed across the line from the
-    /// blast, sideways and up, by as far as the box reaches along each;
-    /// else nothing. `pass` is `blast_share`'s.
-    fn entity_can_damage(
-        &mut self,
-        b: &BlastBox,
-        center: Vec3,
-        cone: f32,
-        cone_dir: Vec3,
-        pass: [Option<u32>; 2],
-    ) -> f32 {
-        // The sum kept, halved and stored once (0x80b26ae..0x80b26d5).
-        let mid = ((b.lo.as_dvec3() + b.hi.as_dvec3()) * 0.5).as_vec3();
-        let toward = (center - mid).normalize_or_zero();
-        let side = Vec3::new(-toward.y, toward.x, 0.0).normalize_or_zero();
-        let up = toward.cross(side);
-        let half = b.hi - mid;
-        let reach = |axis: Vec3| axis * half.dot(axis.abs());
-        let points = missile::aim_points(mid, reach(side), reach(up), missile::BOX_CORNERS);
-        self.blast_share(
-            center,
-            points,
-            cone,
-            cone_dir,
-            missile::MASK_RADIUS_LOS,
-            missile::LineScore::FirstClear,
-            pass,
-        )
     }
 }
 
-/// An entity a blast reaches past the clients: its number,
-/// `r.currentOrigin` (what the radius is measured to) and the box
-/// `CanDamage` aims at, in the world.
-struct BlastBox {
+/// `G_Damage`'s entity arm (`cod4_lnxded` 0x80b18be..0x80b1a66): at least 1
+/// off `health` (ent+0x1a0), then `damage` with (damage, attacker,
+/// direction, point, means of death, model, tag, part, damage flags),
+/// `names` the last three; once health is gone it is held at -999 at worst
+/// and `death` follows with the attacker. The notifies, in order.
+#[expect(clippy::too_many_arguments)]
+pub(crate) fn entity_damage(
+    host: &mut GameHost,
+    cx: &mut Cx,
     id: EntId,
-    origin: Vec3,
-    lo: Vec3,
-    hi: Vec3,
+    who: Value,
+    damage: i32,
+    dflags: i32,
+    mod_: &str,
+    dir: Vec3,
+    point: Vec3,
+    names: [&str; 3],
+) -> Vec<(&'static str, Vec<Value>)> {
+    let damage = damage.max(1);
+    let a = cx.intern_folded("health");
+    let health = match host.get_field(cx, id, a) {
+        Value::Int(n) => n,
+        Value::Float(f) => f as i32,
+        _ => 0,
+    };
+    let left = health - damage;
+    let _ = host.set_field(cx, id, a, Value::Int(left.max(-999)));
+    let [model, tag, part] = names.map(|n| Value::String(cx.intern_exact(n)));
+    let mut out = vec![(
+        "damage",
+        vec![
+            Value::Int(damage),
+            who,
+            Value::Vector(dir.to_array()),
+            Value::Vector(point.to_array()),
+            Value::String(cx.intern_exact(mod_)),
+            model,
+            tag,
+            part,
+            Value::Int(dflags),
+        ],
+    )];
+    if left <= 0 {
+        out.push(("death", vec![who]));
+    }
+    out
+}
+
+/// The box `CanDamage` aims at on an entity open to damage that is not a
+/// client (0x80b2659): a script model with a model its collision's bounds
+/// at its origin, unturned (`DObjPhysicsGetBounds`, 0x80b2e58); anything
+/// else `r.absmin` and `r.absmax`, `SV_LinkEntity`'s `origin + mins - 1`
+/// and `origin + maxs + 1` (0x817e60e..0x817e6ca): a grenade's `mins` and
+/// `maxs` are 1.5 each way, 1 for an `offhandClass` 1 weapon
+/// (0x80942b1..0x8094443), a script model's without a model 0
+/// (cod4-collision.md 3.4.1.5).
+pub(crate) fn blast_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<BlastBox> {
+    let grenade = host
+        .cod4()
+        .missiles
+        .iter()
+        .find(|m| m.id == id && !m.rocket && m.free_at.is_none())
+        .map(|m| (m.origin, if m.pickup { 1.0 } else { 1.5 }));
+    if let Some((origin, half)) = grenade {
+        return Some(BlastBox::linked(
+            origin,
+            Vec3::splat(-half),
+            Vec3::splat(half),
+        ));
+    }
+    if let Some(b) = boxes_of(host, cx, vec![id]).into_iter().next() {
+        return Some(BlastBox {
+            origin: b.origin,
+            lo: b.origin + b.mins,
+            hi: b.origin + b.maxs,
+        });
+    }
+    linked_box(host, cx, id)
+}
+
+/// An entity a blast reaches past the clients: its `r.currentOrigin`
+/// (what the radius is measured to) and the box `CanDamage` aims at, in
+/// the world.
+pub(crate) struct BlastBox {
+    pub origin: Vec3,
+    pub lo: Vec3,
+    pub hi: Vec3,
 }
 
 impl BlastBox {
     /// A non-brush entity's `r.absmin` and `r.absmax` off its `mins` and
     /// `maxs`: each sum stored, then 1 off or on and stored
     /// (0x817e626..0x817e6ca).
-    fn linked(id: EntId, origin: Vec3, mins: Vec3, maxs: Vec3) -> Self {
+    fn linked(origin: Vec3, mins: Vec3, maxs: Vec3) -> Self {
         BlastBox {
-            id,
             origin,
             lo: (origin + mins) - Vec3::ONE,
             hi: (origin + maxs) + Vec3::ONE,
@@ -628,7 +545,7 @@ fn linked_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<BlastBox> {
     let Value::Vector(origin) = host.get_field(cx, id, at) else {
         return None;
     };
-    Some(BlastBox::linked(id, Vec3::from(origin), mins, maxs))
+    Some(BlastBox::linked(Vec3::from(origin), mins, maxs))
 }
 
 /// [`shot_boxes`]' bounds of a model and its attachments, by the base

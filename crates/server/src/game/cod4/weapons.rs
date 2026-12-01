@@ -38,8 +38,9 @@ pub const WEAPCLASS_ITEM: i32 = 9;
 #[derive(Clone, Debug, Default)]
 pub struct WeaponDef4 {
     pub name: String,
-    /// `weaponClass` (+304), `inventoryType` (+316), `offhandClass` (+324:
-    /// 1 frag, 2 smoke, 3 flash).
+    /// `weapType` (+300, 1 a grenade), `weaponClass` (+304), `inventoryType`
+    /// (+316), `offhandClass` (+324: 1 frag, 2 smoke, 3 flash).
+    pub weap_type: i32,
     pub weap_class: i32,
     pub inventory_type: i32,
     pub offhand_class: i32,
@@ -89,6 +90,7 @@ impl WeaponDef4 {
         let shared = s("sharedAmmoCapName");
         WeaponDef4 {
             name: w.name.to_ascii_lowercase(),
+            weap_type: int(300),
             weap_class: int(304),
             inventory_type: int(316),
             offhand_class: int(324),

@@ -100,6 +100,15 @@ pub(super) fn seed_bounds(seeds: &[[f32; 3]]) -> (glam::Vec2, glam::Vec2) {
     )
 }
 
+/// Whether a node at `n` stands in a zone `mins`..`maxs`: 16 units inside
+/// its bounds across, a standing body's height overlapping it
+/// ([`NavGraph::zone_stand`]).
+pub(super) fn in_zone(n: Vec3, mins: [f32; 3], maxs: [f32; 3]) -> bool {
+    (0..2).all(|i| n[i] >= mins[i] + 16.0 && n[i] <= maxs[i] - 16.0)
+        && n.z <= maxs[2]
+        && n.z + 70.0 >= mins[2]
+}
+
 impl NavGraph {
     /// The spawn points in the strongly connected component holding the most
     /// of them: the census bot-navigation.md's tables report. Each spawn is
@@ -706,11 +715,15 @@ impl NavGraph {
     }
 
     /// For a body on a ladder, [`Self::nearest`] among the ends of the
-    /// climbs around it: nodes an edge climbs more than a jump from or to.
-    /// The nearest node to a body on the rungs is often a floor behind its
-    /// back, which a ladder move does not reach (mp_ship's ladder at
-    /// x 3354, where a plan from the floor at (3427, 546, 128) held a
-    /// climber on the rungs for 100 ticks). `nearest` when there is none.
+    /// climbs around it: nodes an edge neither jump nor mantle climbs more
+    /// than a jump from or to. The nearest node to a body on the rungs is
+    /// often a floor behind its back, which a ladder move does not reach
+    /// (mp_ship's ladder at x 3354, where a plan from the floor at (3427,
+    /// 546, 128) held a climber on the rungs for 100 ticks). A mantle's or
+    /// a jump's ends are no ladder's: on mp_crash a climber at (-91, -884,
+    /// 220) planned from the foot of the mantle at (-31, -868, 272), off
+    /// the ladder's top, and slid on the rungs (bot-navigation.md
+    /// 3.13.31). `nearest` when there is none.
     pub fn nearest_ladder_end(&self, p: Vec3) -> Option<u32> {
         let score = |n: u32| {
             let d = self.nodes[n as usize] - p;
@@ -736,9 +749,9 @@ impl NavGraph {
         let z = |n: u32| self.nodes[n as usize].z;
         let mut ends: HashSet<u32> = HashSet::new();
         for &n in &near {
-            for b in self.next(n) {
-                if z(b) > z(n) + JUMP_HEIGHT {
-                    ends.extend([n, b]);
+            for e in &self.edges[n as usize] {
+                if !e.mantle && !e.jump && z(e.to) > z(n) + JUMP_HEIGHT {
+                    ends.extend([n, e.to]);
                 }
             }
         }
@@ -863,12 +876,7 @@ impl NavGraph {
             (mins[1] + maxs[1]) * 0.5,
             mins[2],
         );
-        let inside = |n: &Vec3| {
-            (0..2).all(|i| n[i] >= mins[i] + 16.0 && n[i] <= maxs[i] - 16.0)
-                && n.z <= maxs[2]
-                && n.z + 70.0 >= mins[2]
-        };
-        self.stand_where(mid, inside)
+        self.stand_where(mid, |n: &Vec3| in_zone(*n, mins, maxs))
     }
 
     /// Where a bot stands to take a headquarters radio at `at`: as
@@ -1491,6 +1499,29 @@ pub(super) mod tests {
             near(g.nearest_ladder_end(high), [3358.6, -384.2, 352.125]),
             "a head"
         );
+    }
+
+    /// A body on the rungs 30 under a ladder's head, beside a mantle and a
+    /// jump up off ledges level with it: its plan starts at the head, not
+    /// at either one's foot (mp_crash's ladder at (-91, -884),
+    /// bot-navigation.md 3.13.31).
+    #[test]
+    fn a_mantle_or_a_jump_is_no_ladder_end() {
+        let mut g = NavGraph::from_parts(
+            vec![
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(0.0, 0.0, 150.0),
+                Vec3::new(40.0, 0.0, 110.0),
+                Vec3::new(40.0, 0.0, 160.0),
+                Vec3::new(-40.0, 0.0, 110.0),
+                Vec3::new(-40.0, 0.0, 152.0),
+            ],
+            vec![vec![1], vec![0], vec![3], vec![2], vec![5], vec![4]],
+        );
+        g.edge_mut(2, 3).unwrap().mantle = true;
+        g.edge_mut(3, 2).unwrap().mantle = true;
+        g.edge_mut(4, 5).unwrap().jump = true;
+        assert_eq!(g.nearest_ladder_end(Vec3::new(0.0, 0.0, 120.0)), Some(1));
     }
 
     /// A plan takes a risky drop only where there is no other way.

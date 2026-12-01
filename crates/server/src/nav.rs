@@ -42,8 +42,8 @@ use follower::{
 pub use follower::{
     CROWD_COST, DANGER_COST, FLANK_COST, Follower, Footing, LEAP_FOOT, fall_that_kills,
 };
-use graph::seed_bounds;
 pub use graph::{Edge, NavGraph};
+use graph::{in_zone, seed_bounds};
 use memo::WalkMemo;
 pub(crate) use probe::under_ground;
 pub(crate) use probe::{CreaseCache, CreaseRead, drop_ahead, hazard, wall_ahead};

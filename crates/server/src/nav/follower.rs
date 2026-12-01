@@ -695,7 +695,7 @@ impl Follower {
         // destination, unless that node is an end of a climb there. Begun in
         // the air beside mp_ship's ladder at x 3354, a plan started at the
         // crate at (3425, -448, 134), 60 off the rungs, and the bot climbed
-        // and let go of them for it for 90 ticks (bot-navigation.md 3.13.30).
+        // and let go of them for it for 90 ticks (bot-navigation.md 3.13.32).
         if body.on_ladder
             && !body.on_ground
             && !self.on_rungs
