@@ -478,6 +478,12 @@ otherwise.
   latched on 1.1 and is dropped on 1.5 and UO, which write the loaded
   gametype back. A restart never loads the pending one (map-cycle doc
   5.5.1).
+- A script's `setCvar("g_gametype", x)` is a forced set: no latch, and every
+  build's next restart runs `x`, a persisting one too. The script writes only
+  its own table; `Server::adopt_script_gametype` carries it to the engine,
+  so code that reads the pending gametype calls it first. Gametype compares
+  fold case, and 1.5 and UO store the gametype lower case (map-cycle doc
+  5.5.2).
 - A configstring change goes out as a `d` ahead of the client commands
   that name it: the announcer's `s 4` needs `d 528` first. Retail sends
   `iprintln` as `f` (to all, or to the receiver alone), and the serverinfo
@@ -1043,6 +1049,13 @@ otherwise.
   swings its spin round first, so a stall window opened then reads an
   open turn as a wedge. `Bot::drive` judges it from where the hull
   stops, out of contact (bot-navigation.md 3.13.23).
+- In contact a wedged hull bounces, so its speed never settles: a stall
+  window reopened while it rolls there never closed, and the turns sat to
+  the contact back-off. A turn in place in contact is judged over its own
+  ticks of contact instead, and the contact back-off counts from where
+  the last back-off ended. The hull's clock runs on through a back-off
+  that grinds; read whole, the next back-off came at once, never trying
+  the turn (bot-navigation.md 3.13.24).
 
 ## CoD2 1.3
 

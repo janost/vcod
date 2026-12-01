@@ -439,6 +439,45 @@ replay gate resolves each it meets).
 - How Miles pans a 3D voice over five or seven speakers is inside
   `mss32.dll`, not `iw3mp.exe`. INFERRED (no such code in the exe).
 
+### 4.3 Night vision
+
+- `CG_EntityEvent`'s switch takes the event less one through the table
+  at 0x43740c (0x435f4c..0x435f58): `EV_NIGHTVISION_WEAR` (0x40) runs
+  0x436963, `EV_NIGHTVISION_REMOVE` (0x41) 0x4369b9. VERIFIED (the
+  instructions and the table's words).
+- The player's own view (the flag at `[esp+0x14]`, set at
+  0x435d42..0x435d50 when the entity is the drawn playerstate's client)
+  plays the item sound when the drawn playerstate's `eFlags` has 0x300
+  (on a gun) or the weapon's `nightVisionWearAnim` (+0xb8) is an empty
+  string (0x43696a..0x436983), then the weapon's
+  `nightVisionWearSoundPlayer` (+0x1dc) on the entity (0x43698f). Another
+  entity plays the weapon's `nightVisionWearSound` (+0x1d8, 0x4369a4)
+  alone. The remove arm is the same over `nightVisionRemoveAnim`
+  (+0xbc), `nightVisionRemoveSoundPlayer` (+0x1e4) and
+  `nightVisionRemoveSound` (+0x1e0). VERIFIED (the instructions).
+- The item sounds are `item_nightvision_on` (the handle at 0x84db78) and
+  `item_nightvision_off` (0x84db7c), registered from the strings at
+  0x6cbae4 and 0x6cbaf8 (0x43e601..0x43e633). VERIFIED (the strings and
+  the stores). 0x43f2e0 plays them on the drawn playerstate's client at
+  its origin, 0x43f360 a weapon field on the event's entity, and both
+  play nothing for an empty alias (0x43f2f2..0x43f2f9,
+  0x43f361..0x43f36c). VERIFIED (the instructions); that the two places
+  are the playerstate's `clientNum` and `origin` and the entity's drawn
+  origin is INFERRED.
+- A weapon that names the anims leaves the item sound to the view clip's
+  `NVG_on_powerup` and `NVG_off_powerdown` notetracks (the notetrack
+  step above, 0x454b3a..0x454b76). 1.7 MP never plays those clips: the server enters
+  neither wear nor remove state (cod4-combat.md 10.2.3.1). INFERRED.
+- Every weapon in `common_mp.ff` leaves both anims and the four sound
+  fields empty, and `localized_common_mp.ff` holds both item aliases.
+  VERIFIED (the zones). So a stock press sounds `item_nightvision_on` or
+  `_off` on our own view and nothing on another player.
+- vcod: `cod4_audio::event_cues`' night vision arm. It reads the weapon's
+  anims, not the gun bit; a gunner's weapon is the gun's, which names
+  none. Gates `night_vision_events_pick_the_item_or_the_weapons_sound`
+  and `night_vision_presses_play_the_item_sounds` (the night vision
+  capture through the session: on, off, on, off, on). VERIFIED (ours).
+
 ## 5. What vcod does not do yet
 
 - A multichannel output. vcod mixes through kira, whose mixer is

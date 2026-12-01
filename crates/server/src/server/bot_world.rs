@@ -737,6 +737,26 @@ impl Server {
         ))
     }
 
+    /// Notes the frame each `bas` base's health fell, for
+    /// [`crate::bots::BasBaseView::hit`]. A base's health only falls in a
+    /// round; `map_restart` refills it.
+    fn track_bas_hits(&mut self, bases: &[script::BasBase]) {
+        let now = self.core.sv_time_ms;
+        let hits = &mut self.game.module.bot_bas_hits;
+        hits.retain(|h| bases.iter().any(|b| b.at == h.0));
+        for b in bases {
+            match hits.iter_mut().find(|h| h.0 == b.at) {
+                Some(h) => {
+                    if b.health < h.1 {
+                        h.2 = now;
+                    }
+                    h.1 = b.health;
+                }
+                None => hits.push((b.at, b.health, now.wrapping_sub(crate::bots::BAS_HIT_MS))),
+            }
+        }
+    }
+
     /// United Offensive's `ctf`, `dom`, `hq` and `bas` state for this
     /// frame's bot views, on such a level only. Test-facing too.
     pub fn bot_uo(&mut self) -> Option<script::UoObjectives> {
@@ -857,6 +877,11 @@ impl Server {
                             at: b.at,
                             ours: b.team == team,
                             breached: b.breached,
+                            hit: self.game.module.bot_bas_hits.iter().any(|h| {
+                                h.0 == b.at
+                                    && self.core.sv_time_ms.wrapping_sub(h.2)
+                                        < crate::bots::BAS_HIT_MS
+                            }),
                             planted: b.planted,
                             blows_in: b.blows_in,
                             charge: b.charge.map(|(bounds, model)| BombView {
@@ -1356,6 +1381,9 @@ impl crate::bots::driver::BotWorld for Server {
         let re = self.bot_re();
         let bel = self.bot_bel();
         let uo = self.bot_uo();
+        if let Some(script::UoObjectives::Bas(bases)) = uo.as_ref() {
+            self.track_bas_hits(bases);
+        }
         let (launchers, guns) = self.bot_launchers(uo.as_ref());
         Cod1Frame {
             sd,

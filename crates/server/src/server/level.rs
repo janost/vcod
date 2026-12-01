@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// What a restart loads under (map-cycle doc 5.5.2): `cvar` is the
+/// `g_gametype` the level's table starts with, `script` the gametype whose
+/// scripts load. The two differ when a persisting restart skips
+/// `G_RegisterCvars` and the game's own copy still holds a script's
+/// `setCvar`.
+#[derive(Clone, Debug)]
+pub struct RestartGametype {
+    pub cvar: String,
+    pub script: String,
+}
+
 impl Server {
     /// Builds the bots' navigation graph off the tick thread: the server
     /// keeps real time through the build and the bots wander until it lands.
@@ -20,6 +31,7 @@ impl Server {
         self.game.module.nav_relink = None;
         self.game.module.nav_rebuild = None;
         self.game.module.bot_breach_stands.clear();
+        self.game.module.bot_bas_hits.clear();
         self.game.module.bot_parked = Default::default();
         self.game.module.bot_drives = Default::default();
     }
@@ -91,14 +103,25 @@ impl Server {
         }
         if self.v15() {
             cvars.set_ui_cvars();
-            // 1.5b's `map` and `map_restart` (0x80876aa, 0x8087777) put a
-            // `timescale` at or under 0 back to 1, which is what ends a
-            // match timeout a level boundary cut short.
-            if crate::game::builtins::cvar::atof(cvars.get("timescale")) <= 0.0 {
-                cvars.set("timescale", "1");
-            }
         }
         cvars
+    }
+
+    /// 1.5b's and UO's `map` of a running server and `map_restart` put a
+    /// `timescale` at or under 0 back to 1 (`Cvar_SetValue`, 1.5b
+    /// 0x80876aa and 0x8087777), which ends a match timeout a level boundary
+    /// cut short. 1.1d has no such write, and neither has the first load
+    /// (cod15-protocol-diff.md 12.2).
+    pub(super) fn reset_timescale(&mut self) {
+        if !self.v15() {
+            return;
+        }
+        let Some(rt) = self.game.module.script.as_mut() else {
+            return;
+        };
+        if crate::game::builtins::cvar::atof(rt.host.cvars.get("timescale")) <= 0.0 {
+            rt.host.cvars.set("timescale", "1");
+        }
     }
 
     /// The movement rules this server's players and bots move by.
@@ -197,7 +220,7 @@ impl Server {
         self.game.fs = Some(fs.clone());
         let map = self.game.cfg.map.clone();
         self.exec_map_cfg(&map);
-        self.load_scripts_with(fs, false, crate::game::script::Carry::default(), false)?;
+        self.load_scripts_with(fs, None, crate::game::script::Carry::default(), false)?;
         // Configstring 0 from the cvar table the scripts now own, as the
         // first frame's flush would write it.
         self.flush_serverinfo();
@@ -247,34 +270,52 @@ impl Server {
     /// here when the outgoing level did not ask for them (section 1, and
     /// the three `probe_persist_*` captures).
     ///
-    /// `restart` skips re-reading what a restart cannot have changed: the
-    /// paks are the same and so is the map, so the animtree, the weapon
-    /// files and the hit-location table stay as they are. That is the whole
-    /// of the difference between the two paths here; retail's is the game
-    /// module it keeps loaded (section 4.1).
+    /// `restart` names the gametype a restart loads under (`None` for a map
+    /// load, which takes `cfg.gametype`) and skips re-reading what a
+    /// restart cannot have changed: the paks are the same and so is the
+    /// map, so the animtree, the weapon files and the hit-location table
+    /// stay as they are. Retail's difference is the game module it keeps
+    /// loaded (section 4.1).
     pub fn load_scripts_with(
         &mut self,
         fs: Rc<vcod_common::pk3::Pk3Fs>,
-        restart: bool,
+        restart: Option<RestartGametype>,
         carry: crate::game::script::Carry,
         save_persist: bool,
     ) -> anyhow::Result<()> {
         let mut cvars = self.cvars(&*fs);
-        // A restart reloads the level's own gametype and client count: a
-        // `set` of either stays latched for the next spawn (map-cycle doc
-        // 5.5.1).
-        let gametype = match self.game.level_cvars.clone().filter(|_| restart) {
-            Some((gametype, max_clients)) => {
-                cvars.set("g_gametype", &gametype);
-                cvars.set("sv_maxclients", &max_clients);
-                gametype
+        // A restart keeps the level's client count: a `set` of it stays
+        // latched for the next spawn (map-cycle doc 5.5.1). Its gametype is
+        // the caller's.
+        let gametype = match restart.clone() {
+            Some(gt) => {
+                cvars.set("g_gametype", &gt.cvar);
+                if let Some((_, max_clients)) = &self.game.level_cvars {
+                    cvars.set("sv_maxclients", max_clients);
+                }
+                gt.script
             }
-            None => self.game.cfg.gametype.clone(),
+            None => {
+                // 1.5's and UO's `SV_SpawnServer` store the gametype lower
+                // case and write it back (0x8090c9a, map-cycle doc 5.5.1
+                // step 8); 1.1 keeps the case.
+                if self.v15() {
+                    let lower = self.game.cfg.gametype.to_ascii_lowercase();
+                    if lower != self.game.cfg.gametype {
+                        self.set_cvar("g_gametype", &lower);
+                    }
+                    cvars.set("g_gametype", &lower);
+                }
+                self.game.cfg.gametype.clone()
+            }
         };
+        let restart = restart.is_some();
         self.game.level_cvars = Some((
             cvars.get("g_gametype").to_string(),
             cvars.get("sv_maxclients").to_string(),
         ));
+        // Stamped ahead of the level's `main`, so a `setCvar` there is one.
+        self.game.gametype_seen = Some(cvars.get("g_gametype").to_string());
         self.game.fs = Some(fs.clone());
         // `sv_pure`: retail's default 1, a `--set` over it, kept across levels.
         let pure = cvars.get("sv_pure").trim().parse::<i32>().unwrap_or(0) != 0;
@@ -524,8 +565,33 @@ impl Server {
         // and takes this one at once only while no level has loaded.
         if name == "g_gametype" {
             self.game.cfg.gametype = value.to_string();
+            // A console `set` latches against what the level's table holds now.
+            self.game.gametype_seen = self.level_cvar("g_gametype");
             self.refresh_serverinfo();
         }
+    }
+
+    /// A script's `setCvar("g_gametype", x)` is `trap_Cvar_Register` then a
+    /// forced `Cvar_Set` on every build: `x` goes live and a console `set`
+    /// waiting in the latch is gone (map-cycle doc 5.5.2). The script writes
+    /// its own table alone, so the engine's pending value takes it from
+    /// there before anything reads the latch.
+    pub(super) fn adopt_script_gametype(&mut self) {
+        let Some(live) = self.level_cvar("g_gametype") else {
+            return;
+        };
+        if self.game.gametype_seen.as_deref() != Some(live.as_str()) {
+            self.set_cvar("g_gametype", &live);
+        }
+    }
+
+    /// The engine's own forced `Cvar_Set("g_gametype", value)`: the live
+    /// value and the pending one both, with no latch left.
+    pub(super) fn force_gametype(&mut self, value: &str) {
+        if let Some(rt) = self.game.module.script.as_mut() {
+            rt.host.cvars.set("g_gametype", value);
+        }
+        self.set_cvar("g_gametype", value);
     }
 
     /// The engine cvars `Server` keeps in its own fields. Names fold case.

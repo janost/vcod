@@ -38,7 +38,9 @@
 //! it does is in [`KNOBS`], the one list: a `KEY=VALUE` argument wins over
 //! the environment, an unknown key or a bad value stops the run with the
 //! table, and the first line of output names every knob given. Seeds
-//! default to 1..=8 (1..=4 on CoD2 and CoD4).
+//! default to 1..=8 (1..=4 on CoD2 and CoD4). A CoD1 map without the
+//! gametype's spawns, whose script aborts the level, is skipped with a line
+//! on stderr.
 //!
 //! `AXIS_SKILL=` / `ALLIES_SKILL=` add the bots per side at those
 //! `vc_bot_skill` levels, half each (dm: `SKILLS=a,b,...`, one bot per
@@ -1774,8 +1776,9 @@ fn main() {
                     };
                     let m = run(&opts, &map, seed);
                     vcod_server::tick_trace::finish().expect("VCOD_TICK_TRACE");
+                    // No game fs, or a level the gametype script aborted.
                     let Some(m) = m else {
-                        return;
+                        continue;
                     };
                     eprintln!(
                         "{map} seed {seed} done ({:.0} s)",
@@ -1788,7 +1791,7 @@ fn main() {
     });
     let mut results = results.into_inner().unwrap();
     if results.is_empty() {
-        eprintln!("no game fs (set COD_DIR)");
+        eprintln!("no match ran (set COD_DIR, or pick a map that plays the gametype)");
         return;
     }
     results.sort_by(|a, b| (&a.map, a.seed).cmp(&(&b.map, b.seed)));
@@ -1843,7 +1846,9 @@ fn main() {
     if opts.maps.len() > 1 {
         for map in &opts.maps {
             let of: Vec<&Match> = results.iter().filter(|m| &m.map == map).collect();
-            summarize(map, &of);
+            if !of.is_empty() {
+                summarize(map, &of);
+            }
         }
     }
     summarize("total", &results.iter().collect::<Vec<_>>());
@@ -1980,6 +1985,17 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     }
     sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
     sv.load_scripts(fs.clone()).expect("load the scripts");
+    // A map without the gametype's spawns: its `main` ran `AbortLevel`,
+    // which sets `g_gametype` to `dm` and exits the level
+    // (bot-objectives.md 10.18).
+    let gametype = sv.script_cvar("g_gametype").unwrap_or_default();
+    if gametype != o.gametype {
+        eprintln!(
+            "{map} seed {seed}: skipped, the {} script aborted the level (g_gametype now {gametype})",
+            o.gametype
+        );
+        return None;
+    }
     for line in &o.console {
         sv.push_console(line);
     }
@@ -2267,6 +2283,13 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     let g = usize::from(f.len() >= 13);
                     let (vnum, vteam) = (f[1 + g], f[2 + g]);
                     let (anum, ateam) = (f[4 + 2 * g], f[5 + 2 * g]);
+                    // Stock UO `bas.gsc` logs an enemy kill with the killer's
+                    // number in the victim's place, the victim's team and
+                    // name kept (bot-objectives.md 10.18).
+                    let named = (vnum == anum && vteam != ateam)
+                        .then(|| bot_named(&sv, f[3 + g]))
+                        .flatten();
+                    let vnum = named.as_deref().unwrap_or(vnum);
                     if let Some(c) = ctf.as_mut() {
                         c.killed(vnum, anum);
                     }
@@ -2680,6 +2703,14 @@ fn team_name(sv: &mut vcod_server::Server, slot: usize, dm: bool) -> &'static st
         2 => "allies",
         _ => "none",
     }
+}
+
+/// The client number of the bot that joined as `name`.
+fn bot_named(sv: &vcod_server::Server, name: &str) -> Option<String> {
+    sv.bot_slots()
+        .into_iter()
+        .find(|&s| sv.bot_name(s) == Some(name))
+        .map(|s| s.to_string())
 }
 
 /// How a retreat ends, as [`Life::step`] counts it: by

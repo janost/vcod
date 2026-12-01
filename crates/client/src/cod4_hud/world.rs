@@ -13,6 +13,9 @@ use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::play::cod4::{Cod4Session, client_name};
 
+/// `cgMedia`'s night vision overlay (registered at `iw3mp.exe` 0x43fdb5).
+const NIGHT_VISION_OVERLAY: &str = "nightvision_overlay_goggles";
+
 impl Cod4Hud {
     /// Weapon `weapon`'s `enemyCrosshairRange` off the zones' defs; 0
     /// before they load or for no weapon.
@@ -150,6 +153,31 @@ impl Cod4Hud {
             quads(n, &look, eye, dv, &mut out);
         }
         out
+    }
+
+    /// `CG_DrawNightVisionOverlay` (`iw3mp.exe` 0x4303a0): while the drawn
+    /// playerstate `ps` looks through the goggles, `nightvision_overlay_goggles`
+    /// in white over the whole window; not in the spectator or intermission
+    /// arm of the 2D draw (cod4-hud.md 25).
+    pub(crate) fn night_vision_overlay(
+        &self,
+        ps: &crate::cod4_viewmodel::ViewPs,
+        size: (f32, f32),
+    ) -> Option<HudQuad> {
+        let Some(Some(l)) = &self.loaded else {
+            return None;
+        };
+        if matches!(ps.pm_type, PM_SPECTATOR | h::PM_INTERMISSION)
+            || !crate::cod4_look::night_vision(ps.weap_flags)
+        {
+            return None;
+        }
+        let tex = image_of(l, NIGHT_VISION_OVERLAY)?;
+        let sp = ScreenPlacement::cod4(size.0, size.1);
+        // 640 by 480 at `HORIZONTAL_ALIGN_FULLSCREEN`, `VERTICAL_ALIGN_FULLSCREEN`.
+        let (x, w) = sp.axis(0, 0.0, 640.0, 4);
+        let (y, h) = sp.axis(1, 0.0, 480.0, 4);
+        Some(quad(x, y, w, h, [1.0; 4], tex, false))
     }
 
     /// The `low health` menu's owner draw 112: its background material
@@ -347,5 +375,57 @@ impl Cod4Hud {
             crate::cod4_waypoints::quads(eye, at, rgba, &tex, pointer.as_deref(), &mut out);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The night vision capture through the session: the goggles overlay
+    /// covers the window in white exactly while the drawn view has
+    /// `weapFlags` 0x40, and is gone for a spectator (`COD4_DIR`).
+    #[test]
+    fn the_goggles_overlay_covers_the_window_while_worn() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let path =
+            vcod_common::manifest_path!("/../cod4/tests/fixtures/net/play-1.7-nvg-wearer.txt");
+        let mut s = Cod4Session::open_capture(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut hud = Cod4Hud::default();
+        hud.load(&install.root().join("main"), "mp_crash");
+        let tex = hud
+            .texture_of(NIGHT_VISION_OVERLAY)
+            .expect("the overlay's image");
+        let size = (1280.0, 720.0);
+        let (mut worn, mut bare) = (0, 0);
+        let mut ms = 0.0;
+        while !s.finished() {
+            ms += 1000.0 / 60.0;
+            s.step(ms).unwrap();
+            let Some(scene) = s.scene() else { continue };
+            let ps = scene.view;
+            let q = hud.night_vision_overlay(&ps, size);
+            if ps.weap_flags & 0x40 == 0 {
+                assert!(q.is_none());
+                bare += 1;
+                continue;
+            }
+            let q = q.expect("worn: the overlay draws");
+            assert_eq!(q.texture, tex);
+            assert_eq!(q.rgba, [1.0; 4]);
+            assert_eq!(
+                q.verts,
+                [[0.0, 0.0], [1280.0, 0.0], [1280.0, 720.0], [0.0, 720.0]]
+            );
+            let spectator = crate::cod4_viewmodel::ViewPs {
+                pm_type: PM_SPECTATOR,
+                ..ps
+            };
+            assert!(hud.night_vision_overlay(&spectator, size).is_none());
+            worn += 1;
+        }
+        assert!(worn > 0 && bare > 0, "{worn} worn, {bare} bare frames");
     }
 }

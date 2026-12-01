@@ -196,12 +196,15 @@ impl Bot {
                 {
                     return Some(ObjTarget::Pickup { aim: w, from: w });
                 }
-                // A defender keeps the charge room of a breached base of
-                // ours, the one way a plant comes; with none breached there
-                // is nothing to defend and it attacks with the rest. One
-                // that does not shoot stops no plant there, and defused
-                // each charge the moment it was down for good: it attacks
-                // too, and defuses what it passes near.
+                // A defender that shoots keeps its side's bases: the charge
+                // room of a breached one, the one way a plant comes, else
+                // the one under fire, else one by rank. Sent to attack while
+                // none was breached, both sides shelled each other's empty
+                // bases from opposite ends of the map and seldom met
+                // (bot-objectives.md 10.19). One that does not shoot stops
+                // no plant there, and defused each charge the moment it was
+                // down for good: it attacks too, and defuses what it passes
+                // near.
                 let open: Vec<&&BasBaseView> = mine.iter().filter(|x| x.breached).collect();
                 // A charge of ours ticking: a defender that shoots joins
                 // its planter in holding its room. One on one, the
@@ -215,15 +218,19 @@ impl Bot {
                     .or_else(|| theirs.first().filter(|x| theirs.len() == 1 && x.breached))
                     .filter(|_| self.shoot);
                 if theirs.is_empty()
-                    || (defends && self.shoot && !open.is_empty() && backing.is_none())
+                    || (defends && self.shoot && !mine.is_empty() && backing.is_none())
                 {
-                    let n = open.len();
-                    return if n > 0 {
-                        let x = open[(rank / 2) % n];
-                        Some(guard(x.charge.map_or(x.at, |c| c.origin)))
+                    if !open.is_empty() {
+                        let x = open[(rank / 2) % open.len()];
+                        return Some(guard(x.charge.map_or(x.at, |c| c.origin)));
+                    }
+                    let hit: Vec<&&BasBaseView> = mine.iter().filter(|x| x.hit).collect();
+                    let keep = if hit.is_empty() {
+                        mine.iter().collect()
                     } else {
-                        (!mine.is_empty()).then(|| guard(mine[(rank / 2) % mine.len()].at))
+                        hit
                     };
+                    return (!keep.is_empty()).then(|| guard(keep[(rank / 2) % keep.len()].at));
                 }
                 // Without shooting, a side's two bots split over the other
                 // side's bases: on one, its lone defender ran back and

@@ -97,6 +97,11 @@ pub struct Cod1Game {
     /// [`Self::cvars`] and comparing against `cfg` escalates every restart
     /// for the whole run.
     pub(super) level_cvars: Option<(String, String)>,
+    /// The running table's `g_gametype` as the engine last wrote it or
+    /// latched a console `set` against it. A different value there is the
+    /// level's own `setCvar`, a forced set that clears the latch
+    /// (`Server::adopt_script_gametype`, map-cycle doc 5.5.2).
+    pub(super) gametype_seen: Option<String>,
     /// `svs.time` of the last spawn or restart, for the same-frame guard
     /// (doc section 4 step 1).
     pub(super) last_spawn_tick: Option<i32>,
@@ -220,6 +225,9 @@ pub struct Cod1Module {
     /// Each `bas` base's origin and the graph's spots a rocket fired from
     /// bursts at it (`breach_stands`), for the life of the nav graph.
     pub(super) bot_breach_stands: Vec<([f32; 3], Vec<[f32; 3]>)>,
+    /// Each `bas` base's origin, its health last frame and the server time
+    /// it last fell (`crate::bots::BasBaseView::hit`).
+    pub(super) bot_bas_hits: Vec<([f32; 3], f32, i32)>,
     /// Each dropped `re` objective's start and the level time it was first
     /// seen lying away from it (`crate::bots::ReObjView::returns`).
     pub(super) bot_re_drops: Vec<([f32; 3], i32)>,
@@ -255,6 +263,7 @@ impl Cod1Module {
             bot_drives: Default::default(),
             bot_parked: Default::default(),
             bot_breach_stands: Vec::new(),
+            bot_bas_hits: Vec::new(),
             bot_re_drops: Vec::new(),
             test_sim_ops: Vec::new(),
         }

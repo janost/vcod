@@ -36,6 +36,7 @@
 #   PROBE_UNTIL      ERE: stop the server as soon as games_mp.log has a line
 #                    matching it (e.g. 'PROBE div_by_zero'), instead of waiting
 #                    out SECS. SECS stays the upper bound.
+#   PROBE_CONSOLE    file the server's console output is copied to once it stops
 #
 #   tools/run_probe.sh <probe-name> [map] [+set cvar value ...]
 #     probe-name may carry a subdirectory (client-probes/probe_trigger); the
@@ -107,6 +108,7 @@ if [ -n "${PROBE_UNTIL:-}" ]; then
     done
 fi
 wait "$SERVER" || true
+[ -z "${PROBE_CONSOLE:-}" ] || cp "$CONSOLE" "$PROBE_CONSOLE"
 
 # The engine stamps each log line with an elapsed "m:ss ".
 sed -n 's/^[[:space:]]*[0-9]*:[0-9]* \(PROBE .*\)$/\1/p' "$LOG" 2>/dev/null || true

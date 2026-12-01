@@ -2193,6 +2193,10 @@ impl Cod4Client {
             size,
         };
         let mut q = self.hud.world_quads(&self.session, &view, self.render_time);
+        // The goggles, `CG_Draw2D`'s first draw, under the names over heads.
+        if let (Some(ps), false) = (&self.view_ps, self.free) {
+            q.extend(self.hud.night_vision_overlay(ps, size));
+        }
         // The offscreen-capable waypoints, 2D, under the rest of the HUD:
         // the eye's axes, and its fov read back off the projection.
         if let Some((origin, _)) = self.view.filter(|_| !self.free) {

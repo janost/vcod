@@ -225,6 +225,9 @@ const BAS_DEFUSE_NEAR: f32 = 2000.0;
 /// The graph's run, units a second: a bot this far from a charge in
 /// straight line needs at least that long to reach it.
 const BAS_RUN_SPEED: f32 = 190.0;
+/// A base whose health fell this recently reads as under attack
+/// ([`BasBaseView::hit`]).
+pub(crate) const BAS_HIT_MS: i32 = 15_000;
 /// A rocket's burst counts at a base this near its origin: the base links
 /// as a point with the turret's box round it (`GameHost::blast_entities`),
 /// and the rocket's 256-unit splash falls off from 100 to 10.
@@ -2327,25 +2330,34 @@ mod tests {
         assert!(bot.take_kill());
     }
 
-    /// A defender attacks while none of its side's bases is breached, and
-    /// keeps the charge room of one that is; one that does not shoot
+    /// A defender keeps a standing base of its side's, the one under fire
+    /// first, and the charge room of one breached; one that does not shoot
     /// attacks still.
     #[test]
-    fn a_bas_defender_attacks_until_a_base_of_its_own_is_breached() {
+    fn a_bas_defender_keeps_its_bases_the_one_under_fire_first() {
         let bot = Bot::new("allies", true, 1);
         let mut v = bas_view();
         let Some(UoView::Bas(b)) = v.uo.as_mut() else {
             unreachable!()
         };
         b.rank = 1;
+        assert_eq!(bot.goal(&v), Goal::To([-2000.0, 0.0, 0.0]), "its base");
+        let Some(UoView::Bas(b)) = v.uo.as_mut() else {
+            unreachable!()
+        };
+        let mut hit = b.bases[0].clone();
+        hit.at = [-2000.0, 3000.0, 0.0];
+        hit.hit = true;
+        b.bases.push(hit);
         assert_eq!(
             bot.goal(&v),
-            Goal::To([300.0, 200.0, 8.0]),
-            "fetches a launcher"
+            Goal::To([-2000.0, 3000.0, 0.0]),
+            "the base under fire"
         );
         let Some(UoView::Bas(b)) = v.uo.as_mut() else {
             unreachable!()
         };
+        b.bases.pop();
         b.bases[0].breached = true;
         b.bases[0].charge = Some(BombView {
             origin: [-2000.0, 0.0, -176.0],

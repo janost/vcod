@@ -51,8 +51,9 @@ const STALL_DIST: f32 = 45.0;
 /// degrees: wedged between walls, its hull shrugs a few degrees each way.
 const STALL_TURN: f32 = 15.0;
 /// The hull's unbroken contact (`SeatView::contact_ms`) past which the
-/// driver backs off, and past which every rider gets out: seven seconds of
-/// it destroy the vehicle, and its riders with it.
+/// driver backs off, counted from where its last back-off ended, and past
+/// which every rider gets out: seven seconds of it destroy the vehicle, and
+/// its riders with it.
 const BACK_OFF_CONTACT_MS: i32 = 2500;
 const LEAVE_CONTACT_MS: i32 = 5000;
 const REVERSE_TICKS: u32 = 30;
@@ -310,6 +311,12 @@ pub(crate) struct Rider {
     stall_yaw: f32,
     /// The window opened turning in place (no throttle).
     stall_pivot: bool,
+    /// Ticks a turn in place has kept the hull in contact, and its yaw as
+    /// the contact began.
+    wall_turn: u32,
+    wall_yaw: f32,
+    /// The hull's contact clock as its last back-off ended, ms.
+    backed_contact: i32,
     /// Ticks a driver has been held by a teammate in its way.
     blocked: u32,
     reverse: u32,
@@ -855,6 +862,10 @@ impl Bot {
     /// (coduo-vehicles.md 2, 12).
     fn drive(&mut self, view: &BotView, seat: SeatView, cmd: &mut UserCmd) {
         let r = &mut self.rider;
+        // A new contact's clock starts under the last back-off's.
+        if seat.contact_ms < r.backed_contact {
+            r.backed_contact = 0;
+        }
         let to = run_over(view, seat)
             .or(view.waypoint)
             .filter(|w| (w[0] - seat.origin[0]).hypot(w[1] - seat.origin[1]) > PASSED);
@@ -872,6 +883,7 @@ impl Bot {
             }
             let there = !hold && to.is_none() && !seat.short;
             r.stall = 0;
+            r.wall_turn = 0;
             r.idle = if hold { 0 } else { r.idle + 1 };
             // Ground made counts from where a hold left the hull: from an
             // older spot, the way back across it after a fight read as
@@ -908,6 +920,7 @@ impl Bot {
         }
         if r.reverse > 0 {
             r.reverse -= 1;
+            r.backed_contact = seat.contact_ms;
             // Nobody is run over: the back-off waits on him.
             let clear = if r.reverse_forward < 0 {
                 !seat.crowd.behind
@@ -943,6 +956,7 @@ impl Bot {
             cmd.forward = 0;
             cmd.right = 0;
             r.stall = 0;
+            r.wall_turn = 0;
             r.blocked += 1;
             // Backed off straight, or rolled on when somebody stands behind
             // too: a turn in place held by a teammate at its back corner.
@@ -990,8 +1004,27 @@ impl Bot {
                 yaw_diff(seat.yaw, r.stall_yaw).abs() < STALL_TURN
             }
         };
-        if stalled || seat.contact_ms >= BACK_OFF_CONTACT_MS {
+        // A turn in place in contact is judged on its contact ticks too: the
+        // window it opened in counts the free swing before the hull struck,
+        // and a turn wedged against a wall waited out 2.5 s of contact
+        // (bot-navigation.md 3.13.24).
+        let walled = pivot && keyed && seat.contact_ms > 0;
+        if r.wall_turn == 0 {
+            r.wall_yaw = seat.yaw;
+        }
+        r.wall_turn = if walled { r.wall_turn + 1 } else { 0 };
+        let wedged = r.wall_turn >= STALL_TICKS && {
+            r.wall_turn = 0;
+            yaw_diff(seat.yaw, r.wall_yaw).abs() < STALL_TURN
+        };
+        // The contact back-off counts the contact since the last back-off
+        // ended: one that ends still grinding gets its turn tried and judged
+        // again, where it backed off again at once (bot-navigation.md
+        // 3.13.24).
+        let pressed = seat.contact_ms - r.backed_contact >= BACK_OFF_CONTACT_MS;
+        if stalled || wedged || pressed {
             r.stall = 0;
+            r.wall_turn = 0;
             r.stalls += 1;
             r.reverse = REVERSE_TICKS;
             r.reverse_forward = -127;
