@@ -353,7 +353,7 @@ mod tests {
     /// them). The walk on from the body at its whole pace, 31 up the
     /// slope, flies off as the bot did; with the pace flattened it landed,
     /// and only its runs two units across flew off (bot-navigation.md
-    /// 3.13.32). Either way the edge does not hold from there. From the
+    /// 3.13.34). Either way the edge does not hold from there. From the
     /// node it does, and so does a walk whose runs aside miss without
     /// falling.
     #[test]

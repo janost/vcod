@@ -1970,7 +1970,7 @@ const MATE_HOLD_TICKS: u32 = 200;
 /// are read off the bots' windows `rests`, and a player no bot drives off
 /// his velocity: a body pressed into another reads 51 and 6 units/s by
 /// turns where it stands, and the count to the block started over
-/// (bot-navigation.md 3.13.32).
+/// (bot-navigation.md 3.13.34).
 #[expect(clippy::too_many_arguments)]
 fn mates_in_way(
     follower: &mut crate::nav::Follower,
@@ -2044,6 +2044,7 @@ fn mates_in_way(
         nodes.dedup();
         follower.mate_ticks = 0;
         follower.mate_block = (MATE_HOLD_TICKS, nodes.into());
+        follower.held_way = follower.ahead().map(|e| e.1).collect();
     }
     let (left, nodes) = &mut follower.mate_block;
     if *left == 0 {
@@ -2069,7 +2070,7 @@ const GIVE_WAY_TICKS: u32 = 80;
 /// It holds until he is [`GIVE_WAY_REACH`] from where the bot stood, or
 /// for [`GIVE_WAY_TICKS`]. Ended by the bot's own first step off its rest,
 /// it walked back to its post: on 1.1's mp_rocket a bot gave way 11 times
-/// in 5 s and moved 7 units (bot-navigation.md 3.13.32).
+/// in 5 s and moved 7 units (bot-navigation.md 3.13.34).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Giving {
     spot: Vec3,
@@ -2145,10 +2146,12 @@ fn give_way_among(
         .filter(|q| q.1.distance(me.origin) < GIVE_WAY_REACH)
         .min_by(|a, b| a.1.distance(me.origin).total_cmp(&b.1.distance(me.origin)))?;
     let (mate, at, f) = queued;
-    // His way on, near: the nodes ahead of him, or through the bot.
+    // His way on once the bot is gone, near: the path he was held up on,
+    // not the one round the bot, or through the bot.
     let mut way: Vec<Vec3> = f
-        .ahead()
-        .map(|(_, n)| g.nodes[n as usize])
+        .held_way
+        .iter()
+        .map(|&n| g.nodes[n as usize])
         .take_while(|p| p.distance(at) < 2.0 * GIVE_WAY_REACH)
         .collect();
     if way.is_empty() {
@@ -2168,7 +2171,7 @@ fn give_way_among(
 /// two half-widths clear of him and of every leg, else [`GIVE_WAY_STEP`]
 /// on from him, away. Stepped straight away, a guard at mp_dawnville's
 /// stair foot walked up the stair, the pinned teammate's way out
-/// (bot-navigation.md 3.13.32).
+/// (bot-navigation.md 3.13.34).
 fn give_way_spot(g: &NavGraph, at: Vec3, mate: Vec3, way: &[Vec3]) -> Vec3 {
     use crate::nav::seg_dist_flat;
     use vcod_common::pmove::HALF_WIDTH;
@@ -2903,7 +2906,7 @@ mod tests {
     /// A still bot on a corridor's node 2 gives way to a teammate held up
     /// behind it whose plan keeps off that node (CoD1's shun,
     /// bot-objectives.md 4.2.6): it steps off his way, to node 5 beside
-    /// it, not on along the corridor (bot-navigation.md 3.13.32). Not while
+    /// it, not on along the corridor (bot-navigation.md 3.13.34). Not while
     /// it is not at rest, nor to one walking up, nor to an enemy. Held up
     /// is read off his origin over the window, not his velocity: pressed
     /// into a bot on mp_cassino his read 12 to 90 by turns, and the give
@@ -2986,7 +2989,7 @@ mod tests {
 
     /// A give way holds its spot once the bot has stepped off its rest:
     /// ended by the first step, a bot on 1.1's mp_rocket gave way 11 times
-    /// in 5 s (bot-navigation.md 3.13.32). It ends once the teammate is
+    /// in 5 s (bot-navigation.md 3.13.34). It ends once the teammate is
     /// `GIVE_WAY_REACH` from where the bot stood, or after
     /// `GIVE_WAY_TICKS`, and the bot needs its rest again for the next.
     #[test]
@@ -3024,7 +3027,7 @@ mod tests {
     /// `mates_in_way` reads a bot's still and held up off its window, not
     /// its velocity: pressed into a teammate a body reads 51 and 61 units/s
     /// where it stands, and the count to the block never filled
-    /// (bot-navigation.md 3.13.32). A player no bot drives is read off
+    /// (bot-navigation.md 3.13.34). A player no bot drives is read off
     /// his velocity.
     #[test]
     fn mates_in_way_reads_the_bots_windows() {

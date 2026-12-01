@@ -245,7 +245,8 @@ impl Footing {
     /// The pace a walk from this body sets off at: the whole velocity on
     /// the ground, where a slope carries part of the run in z; flat off it.
     /// Flattened, the walk up mp_pavlov's slope at UO turned faster than
-    /// the bot and arrived where it fell (bot-navigation.md 3.13.32).
+    /// the bot and arrived where it fell (bot-navigation.md 3.13.26,
+    /// 3.13.34).
     pub fn pace(&self) -> Vec3 {
         if self.on_ground && !self.on_ladder {
             self.velocity
@@ -410,6 +411,10 @@ pub struct Follower {
     /// (`bots::driver`'s `mates_in_way`).
     pub mate_ticks: u32,
     pub mate_block: (u32, Arc<[u32]>),
+    /// The path ahead when bodies in its way last held the body up
+    /// ([`Self::bodies_in_way`], `mates_in_way`): the way it takes once
+    /// they move, which a teammate giving way keeps off (`give_way`).
+    pub held_way: Arc<[u32]>,
     /// Ticks pressed on another body, and the spot and ticks of a give way
     /// ([`Self::pressed_yield`]).
     pressed_ticks: u32,

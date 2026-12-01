@@ -166,9 +166,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   nest plate. Without it a CoD1 guard pinned a teammate in
   mp_dawnville's stair nook (bot-objectives.md 4.2.6). Still, and the
   teammate's held up, are read off the origin over half a second
-  (`driver::Rest`), not the velocity: a body pressed into a corner or a
-  teammate reads 51 and 6 units/s by turns where it stands, and the give
-  way came and went every tick (bot-navigation.md 3.13.25, 3.13.27).
+  (`driver::Rest`), not the velocity, and so are `mates_in_way`'s still
+  teammate and held up bot: a body pressed into a corner or a teammate
+  reads 51 and 6 units/s by turns where it stands, and the give way came
+  and went every tick (bot-navigation.md 3.13.25, 3.13.27, 3.13.34).
+- A give way holds its spot past the bot's first step off its rest
+  (`driver::Giving`), and the spot is a node off the teammate's way on
+  (`give_way_spot`), not straight away from him. Ended by the first
+  step, a bot walked back to its post every other tick; latched with the
+  step straight away, a guard at mp_dawnville's stair foot walked up the
+  pinned teammate's way out and back (bot-navigation.md 3.13.27,
+  3.13.34).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
@@ -259,6 +267,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   50 ms cmds, retail's too. Rest is read off the speed, not the origin: a
   slow slide on mp_rhinevalley's slope, split, ran down it off its way
   (bot-navigation.md 3.13.3).
+- A walk that re-proves an edge from the bot's body sets off at its whole
+  velocity on the ground (`Footing::pace`), z too: up a slope part of the
+  run is in it. Flattened, the walk up mp_pavlov's slope at UO arrived
+  where the bot fell, and mp_ship's dome crest walk landed where the bot
+  flew off (bot-navigation.md 3.13.26, 3.13.34).
 - A following bot runs at the graph's 190 units/s. On the ground its keys are
   cut by the weapon's `moveSpeedScale` (`nav::paced_key`), never on a jump's
   tick, in the air or on the rungs. A probe that runs the bot's own move

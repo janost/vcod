@@ -309,6 +309,7 @@ impl Follower {
         }
         nodes.sort_unstable();
         nodes.dedup();
+        self.held_way = self.path[self.next..].into();
         self.shun = nodes.into();
         self.shun_still = others
             .iter()
