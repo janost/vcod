@@ -102,6 +102,11 @@ pub struct Cod1Game {
     /// level's own `setCvar`, a forced set that clears the latch
     /// (`Server::adopt_script_gametype`, map-cycle doc 5.5.2).
     pub(super) gametype_seen: Option<String>,
+    /// The game module's own `g_gametype` vmCvar: the table's value as of the
+    /// top of the last game frame (`G_UpdateCvars`), or the one the level
+    /// loaded under. A persisting restart loads this one's scripts
+    /// (map-cycle doc 5.5.2, "The game's copy").
+    pub(super) gametype_copy: Option<String>,
     /// `svs.time` of the last spawn or restart, for the same-frame guard
     /// (doc section 4 step 1).
     pub(super) last_spawn_tick: Option<i32>,

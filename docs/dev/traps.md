@@ -509,7 +509,9 @@ otherwise.
   gametype back. A restart never loads the pending one (map-cycle doc
   5.5.1).
 - A script's `setCvar("g_gametype", x)` is a forced set: no latch, and every
-  build's next restart runs `x`, a persisting one too. The script writes only
+  build's next restart runs `x`. A persisting one loads by the game's copy,
+  which takes `x` only at the next game frame's top
+  (`Server::update_game_cvars`). The script writes only
   its own table; `Server::adopt_script_gametype` carries it to the engine,
   so code that reads the pending gametype calls it first. Gametype compares
   fold case, and 1.5 and UO store the gametype lower case (map-cycle doc

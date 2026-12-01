@@ -1465,9 +1465,51 @@ string (`g_gametype` `0x18be60` through the GOT slot `0x898e0`, `+0x10`) at
 `0x5b5bf`. `G_RunFrame` calls `G_UpdateCvars` at `0x506a2`, ahead of
 `Scr_RunCurrentThreads` at `0x50821`, and `G_UpdateCvars` calls
 `trap_Cvar_Update` per table row (`0x4eb8a`). VERIFIED (the instructions).
-INFERRED, off those: the gametype a restart's scripts load is the game's
-copy, which follows the engine cvar one frame late, and a persisting
-restart does not refresh it.
+1.1d's `G_RunFrame` (`0x50478`) runs the same `gameCvarTable` loop inline,
+`trap_Cvar_Update` at `0x504dd` inside `0x504b8..0x50529`, ahead of
+`Scr_RunCurrentThreads` (`0x50653`, `0x506d0`). 1.1d's `G_InitGame` skips
+its inline registration on `savePersist` alone (section 1, `0x4fb87`), and
+its `GScr_LoadGameTypeScript` (`0x59158`) formats the path over the vmCvar
+string, `g_gametype` `+0x10` (`0x59160`). VERIFIED (the instructions,
+relocations resolved). 1.5b's
+`vmMain` (`0x4d888`) sends index 11 to `G_UpdateCvars` (`0x4d982`) and 12
+to `G_RunFrame` (`0x4d992`), off its jump table, and the engine's game-frame
+helper `0x8094069` calls `VM_Call(gvm, 11)` at `0x809407f` ahead of
+`VM_Call(gvm, 12, svs.time)` at `0x80940bc`; `SV_Frame` calls the helper
+once per owed frame (`0x8094704`), as do the restart's settle frames
+(`0x8087946`) and `SV_SpawnServer` (`0x8091114`). UO's `vmMain` calls
+`G_UpdateCvars` at `0x56bba`, and its `G_RunFrame` (`0x59c21`) calls it
+again at `0x59cce`. VERIFIED (the instructions). INFERRED, off those: the
+gametype a restart's scripts load is the game's copy, refreshed at the top
+of every game frame, and a persisting restart does not refresh it.
+
+Live, 2026-12-01, `client-probes/probe_scriptgt` mode `samestep` (the
+`setCvar` of `probe_nosuch` and `map_restart(true)` in one thread step),
+eight runs per build, the three builds at once on one host. A run that
+loads the old gametype logs load 2 and `PROBE done`; one that loads `x`
+dies on `Could not find script 'maps/mp/gametypes/probe_nosuch'`. VERIFIED
+(live capture):
+
+| Build | old gametype | `probe_nosuch` |
+|---|---|---|
+| 1.1d | 8 | 0 |
+| 1.5b | 2 | 6 |
+| UO 1.51b | 2 | 6 |
+
+Under `tools/re/gdb_restart_order.py`, which logs the game module's
+exported entry points from the `setCvar` to the next
+`GScr_LoadGameTypeScript`, three runs each on 1.1d and 1.5b: every run that
+loaded the old gametype entered `G_ShutdownGame` straight after
+`trap_SendConsoleCommand("map_restart\n")` (1.1d two runs, 1.5b one); every
+run that loaded `x` ran `G_UpdateCvars` and `G_RunFrame` in between (1.1d
+two frames, 1.5b two and eight), each frame 0 ms after the last. 1.5b
+enters `G_UpdateCvars` twice per frame, once through `vmMain` 11 and once
+from `G_RunFrame`. VERIFIED (live capture). INFERRED, with the Q3 shape of
+`Com_Frame` (`Cbuf_Execute` once ahead of `SV_Frame`): an idle server runs
+its owed game frames in a burst inside one `SV_Frame`, the appended
+`map_restart` waits for the next `Com_Frame`, and the frames left in the
+burst refresh the copy first. Which gametype loads rides the host's timing;
+a step in a burst's last frame reloads the old one on every build.
 
 Live, 2026-11-30, `client-probes/probe_scriptgt` on mp_pavlov (UO
 mp_cassino), stock paks, each mode one run per build (recipe in its
@@ -1525,14 +1567,18 @@ As implemented:
   against the live one, 1.5 and UO the loaded one against the pending one
   after applying the latch. In place, 1.5 and UO load the pending value lower
   case and 1.1 the pending value (the latch the re-registration takes), or
-  the live one under `savePersist`. The scripts are the live value's under
-  `savePersist` (`RestartGametype`), the game's copy unmodelled: a `setCvar`
-  in the restart's own frame reaches it a frame before retail's would.
+  the live one under `savePersist`. Under `savePersist` the scripts are the
+  game's copy's (`RestartGametype`): `Server::update_game_cvars` takes it
+  from the table at the top of every game frame and settle frame, and a load
+  sets it to the gametype it loaded. A `setCvar` and a `map_restart(true)`
+  in one step reload the old gametype unless another frame of the same tick
+  runs before the next tick's console drain, as on retail.
 - A spawn on 1.5 and UO lower-cases the gametype ahead of the load
   (`load_scripts_with`), after `loadingnewmap` named it as set.
 - The rotation's `gametype` token clears `savePersist` against
   `live_gametype` with case folded and always force-sets the token.
 - Tests: `a_script_set_gametype_reaches_the_restart`,
+  `a_persisting_restart_loads_the_games_copy_of_the_gametype`,
   `a_gametype_set_in_another_case_restarts_in_place`,
   `a_rotation_gametype_token_clears_persistence_against_the_live_value`.
 

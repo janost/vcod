@@ -309,6 +309,9 @@ impl Server {
                 self.game.cfg.gametype.clone()
             }
         };
+        // `G_RegisterCvars` fills the game's copy at a load; a persisting
+        // restart skips it and loads by the copy, so both end up here.
+        self.game.gametype_copy = Some(gametype.clone());
         let restart = restart.is_some();
         self.game.level_cvars = Some((
             cvars.get("g_gametype").to_string(),
@@ -582,6 +585,16 @@ impl Server {
         };
         if self.game.gametype_seen.as_deref() != Some(live.as_str()) {
             self.set_cvar("g_gametype", &live);
+        }
+    }
+
+    /// `G_UpdateCvars` at the top of `G_RunFrame` (1.1d `game.mp.i386.so`
+    /// 0x504b8..0x50529; 1.5b's engine calls it as `vmMain` 11 ahead of each
+    /// frame, 0x809407f): the game's copy of `g_gametype` catches up with
+    /// the table.
+    pub(super) fn update_game_cvars(&mut self) {
+        if let Some(live) = self.level_cvar("g_gametype") {
+            self.game.gametype_copy = Some(live);
         }
     }
 
