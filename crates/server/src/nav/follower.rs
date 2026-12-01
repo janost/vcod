@@ -242,6 +242,18 @@ pub struct Footing {
 }
 
 impl Footing {
+    /// The pace a walk from this body sets off at: the whole velocity on
+    /// the ground, where a slope carries part of the run in z; flat off it.
+    /// Flattened, the walk up mp_pavlov's slope at UO turned faster than
+    /// the bot and arrived where it fell (bot-navigation.md 3.13.32).
+    pub fn pace(&self) -> Vec3 {
+        if self.on_ground && !self.on_ladder {
+            self.velocity
+        } else {
+            self.velocity.truncate().extend(0.0)
+        }
+    }
+
     #[cfg(test)]
     pub(crate) const STANDING: Footing = Footing {
         still: true,
@@ -907,7 +919,7 @@ impl Follower {
                 && (reached || past)
                 && (!foot || held)
                 && !planned_round
-                && !self.edge_holds(world, here, body.velocity, body.on_ladder, g)
+                && !self.edge_holds(world, here, body.pace(), body.on_ladder, g)
             {
                 // The walk on was proved from the node, and fails from here:
                 // close in on the node first, and from on it, round the edge.
@@ -936,7 +948,7 @@ impl Follower {
                 && (reached || past)
                 && planned_round
                 && !held
-                && !self.edge_holds(world, here, body.velocity, body.on_ladder, g)
+                && !self.edge_holds(world, here, body.pace(), body.on_ladder, g)
             {
                 self.held = Some((self.path[self.next], self.path[self.next + 1]));
                 break;
@@ -1073,7 +1085,7 @@ impl Follower {
                     walk_with(
                         world,
                         here,
-                        Some(body.velocity),
+                        Some(body.pace()),
                         w.truncate(),
                         Some(w.z),
                         Gait::Forward
@@ -1933,7 +1945,7 @@ impl Follower {
                 walk_sliding(
                     world,
                     here,
-                    Some(body.velocity),
+                    Some(body.pace()),
                     self.move_scale,
                     to.truncate(),
                     Some(to.z),
