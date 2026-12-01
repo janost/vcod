@@ -6,7 +6,7 @@
 //! and the move messages are `vcod_cod4::net::conn`'s, the client's own.
 //!
 //!     cargo run -p vcod-cod4 --example cod4_probe -- HOST:PORT OUT.txt [--secs 15] [--auth 127.0.0.2]
-//!         [--team allies|axis|spectator] [--class assault_mp,0] [--script walk|idle|follow|shoot|fly|mantle|frag|flash|melee|lunge|auto|saw|swap|throwback|sway|poses|prone|rocket|sticky|plant|push|sprint|nvg]
+//!         [--team allies|axis|spectator] [--class assault_mp,0] [--script walk|idle|follow|shoot|fly|mantle|frag|flash|melee|lunge|auto|saw|swap|throwback|sway|poses|prone|rocket|sticky|plant|push|sprint|sprintend|nvg]
 //!         [--name NAME] [--qport N] [--iwds MAIN_DIR] [--no-cp] [--goto "X Y Z"] [--scores] [--weapon N] [--pitch P]
 //!         [--download auto|FILE,FILE...] [--dl-dir DIR] [--cmd "SECS TEXT"]...
 //!
@@ -68,6 +68,13 @@
 //! 17.5 s to 19 s with a jump at 18.5 s, the crouch key at 19.5 s, and
 //! from 20.5 s with a second press at 21.3 s; the run stops at 22.5 s (the
 //! sprint capture, cod4-pmove.md 11.1).
+//! `sprintend` runs the same circle with the sprint key held from 7 s to
+//! 15 s, the sight key from 8 to 8.6 s, a jump at 10 s with a melee tap
+//! in the air at 10.25 s and the sprint key let go 10.3 to 10.35 s, a
+//! melee tap on the ground at 12 s, the sprint key let go 12.9 to 13.1 s
+//! under the sight key from 13 to 13.4 s, and a jump at 14 s with a frag
+//! tap in the air at 14.2 s and the key let go 14.3 to 14.35 s; the run
+//! stops at 15.5 s (the sprint ends capture, cod4-pmove.md 11.2).
 //! `nvg` presses the night vision action slot (`+actionslot 1`: 0x40000 in
 //! the one cmd at or past each time) at 2 s (inside `war`'s prematch
 //! freeze), 11 and 12.5 s, taps attack at 14.5 and 15 s with presses at
@@ -169,6 +176,8 @@ enum Script {
     /// Runs a circle, sprinting to the time limit, into the recharge, into
     /// a jump, a crouch and a second press.
     Sprint,
+    /// `sprint`'s circle into the sight, the melee and the frag.
+    SprintEnd,
     /// Presses night vision at [`NVG_PRESSES`], firing and reloading
     /// between.
     Nvg,
@@ -267,7 +276,7 @@ fn script_cmd(
                 c.weapon = aim.weapon;
             }
             // Nothing before the spawn: a spectator's view off 0 turns the
-            // spawn's `delta_angles` (capture_ab's `SPAWN_VIEW`).
+            // spawn's `delta_angles` (cod4-gsc.md 9.2.1).
             if within(0.0, 11.0) {
                 [pitch, yaw] = [aim.pitch, face];
             } else if let Some(t) = target.filter(|_| s.is_some()) {
@@ -466,6 +475,34 @@ fn script_cmd(
             }
             if within(7.0, 8.5) {
                 c.forwardmove = -127;
+            }
+        }
+        Script::SprintEnd => {
+            pitch = 0.0;
+            yaw = face;
+            if let Some(s) = s.filter(|&s| s >= 6.5) {
+                yaw = (face + 90.0 * (s - 6.5)) % 360.0;
+            }
+            if within(6.5, 15.5) {
+                c.forwardmove = 127;
+            }
+            // Let go and pressed again in the air after each melee and
+            // frag, before the press at 13.1 and with the sight up.
+            let up = [(10.3, 10.35), (12.9, 13.1), (14.3, 14.35)];
+            if within(7.0, 15.0) && !up.iter().any(|&(a, b)| within(a, b)) {
+                c.buttons |= vcod_cod4::pmove::button::SPRINT;
+            }
+            if within(8.0, 8.6) || within(13.0, 13.4) {
+                c.buttons |= buttons::ADS;
+            }
+            if within(10.0, 10.1) || within(14.0, 14.1) {
+                c.buttons |= buttons::JUMP;
+            }
+            if within(10.25, 10.3) || within(12.0, 12.05) {
+                c.buttons |= buttons::MELEE;
+            }
+            if within(14.2, 14.3) {
+                c.buttons |= buttons::FRAG;
             }
         }
         Script::Sprint => {
@@ -814,6 +851,7 @@ fn main() -> Result<()> {
         Some("plant") => Script::Plant,
         Some("push") => Script::Push,
         Some("sprint") => Script::Sprint,
+        Some("sprintend") => Script::SprintEnd,
         Some("nvg") => Script::Nvg,
         Some(s) => bail!("unknown script {s}"),
     };

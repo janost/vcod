@@ -376,9 +376,9 @@ walker replaying a retail capture moves as on retail bit for bit over
 40 s, on 1.7's float model of the trace kernels (15). Mantles over
 `MANTLE_ON` and `MANTLE_OVER` walls on 1.7's clips and timing, leaving
 1.7's blockage for other players (17). Sprints start, run out, recharge
-and break on the jump, the crouch and a second press as in a retail
-sprint capture, with `sprint_begin` and `sprint_end` on retail's frames
-(11.1). Bodies carry the legs and torso
+and break on the jump, the crouch, the melee and frag keys, a busy weapon
+and a second press as in two retail sprint captures, with `sprint_begin`
+and `sprint_end` on retail's frames (11.1, 11.2). Bodies carry the legs and torso
 anims 1.7's anim script picks, the mantle's included, with view angles,
 lean and prone pitches.
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
@@ -540,8 +540,8 @@ Ranked by how much a player notices. The research-side lists are
    does not play) does nothing; `voice.wav` and the record level meter work
    as 1.7's, the file in the base directory
    ([cod4-voice.md](../research/cod4-voice.md) 4.1). The
-   CD key menu keeps a verified key until vcod quits, where 1.7 writes
-   the registry.
+   CD key menu saves a verified key in vcod's config directory, where 1.7
+   writes the registry ([usage.md](../usage.md), "CD keys").
 6. **Server-side differences.** vcod-server never asks the authorize
    server, so it answers an off-LAN challenge at once where 1.7 waits on
    the authorize server (cod4-handshake.md 15); in its place one public

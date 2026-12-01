@@ -483,6 +483,9 @@ class Emu:
             num, den = s((self.r["edx"] << 32) | self.r["eax"], 64), s(self.get(ops[0]), 32)
             q = abs(num) // abs(den) * (1 if (num < 0) == (den < 0) else -1)
             self.r["eax"], self.r["edx"] = q & 0xFFFFFFFF, (num - q * den) & 0xFFFFFFFF
+        elif mn == "div":
+            num, den = (self.r["edx"] << 32) | self.r["eax"], self.get(ops[0])
+            self.r["eax"], self.r["edx"] = (num // den) & 0xFFFFFFFF, num % den
         elif mn == "rep" and ops[0].startswith("stos DWORD"):
             n, a = self.r["ecx"], self.r["edi"]
             self.write(a, self.r["eax"].to_bytes(4, "little") * n)

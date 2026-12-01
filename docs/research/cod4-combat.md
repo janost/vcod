@@ -1587,7 +1587,16 @@ replay's `Replay::think` after each cmd's `EV_USE_OFFHAND`.
 INFERRED, each step: `G_UseOffHand` and `Weapon_Throw_Grenade` throw from
 the eye along the view at `projectileSpeed` (940) plus
 `projectileSpeedUp` (120) up and the thrower's speed along the throw,
-`G_FireGrenade` truncating the speed whole. `G_InitGrenadeEntity` makes an
+`G_FireGrenade` truncating the speed whole. The thrower's part is added
+after `G_FireGrenade` returns, on the x87 stack (the hand's
+0x80a22e5..0x80a235d, the launcher's 0x80a2fa8..0x80a301d): the toss's
+length and its reciprocal kept, the direction stored but kept on the
+stack, the dot with `ps.velocity` kept; x adds the kept direction times
+the dot, y and z the stored direction's. VERIFIED (the instructions).
+vcod took it in floats until the sprint ends take's frag, thrown in the
+air, read `trDelta[2]` an ulp off retail's (cod4-pmove.md 11.2);
+`missile::thrower_push` keeps it. VERIFIED (`cod4_sprint_end_ab`).
+`G_InitGrenadeEntity` makes an
 `ET_MISSILE` (4), `eFlags` 0x1000000, `clientNum` 64, `index` the weapon
 (a frag is a pickup item); `G_InitGrenadeMovement` the spin (pitch less
 120, two random rates); the no-draw time hides it 20..50 ms by speed;

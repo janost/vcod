@@ -85,6 +85,9 @@ impl LadderPm for Pmove<'_> {
     fn normalize(v: Vec3) -> (Vec3, f32) {
         fpu::normalize(v)
     }
+    fn normalize2(x: f32, y: f32) -> (f32, f32) {
+        fpu::normalize2(x, y)
+    }
     fn normalize_to(v: Vec3) -> (Vec3, f32) {
         fpu::normalize_to(v)
     }

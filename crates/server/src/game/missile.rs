@@ -455,6 +455,20 @@ fn bounce_kept(v: Vec3, n: Vec3, soft: bool) -> Vec3 {
     ((r + nd * dot) * friction - nd * restitution).as_vec3()
 }
 
+/// A fresh entity with the classname a script's `getEntArray` looks for.
+/// `crate::game::wire` puts nothing on the wire for it, which is what
+/// keeps the entity from being sent twice.
+fn spawn_classed(ents: &mut ObjectTable, cx: &mut Cx, classname: &str) -> Result<EntId, ErrorKind> {
+    let id = ents.spawn(cx)?;
+    if let crate::game::fields::Route::Engine { slot, .. } =
+        crate::game::fields::route_entity("classname")
+        && let Some(e) = ents.get_mut(id)
+    {
+        e.engine[slot] = Value::String(cx.intern_exact(classname));
+    }
+    Ok(id)
+}
+
 impl Missile {
     /// The fields every spawn path starts from: no owner, model, events,
     /// shell or flags, the trajectories at rest at the origin; each path
@@ -1380,16 +1394,7 @@ impl Missiles {
         fuse_left_ms: i32,
         now_ms: i32,
     ) -> Result<EntId, ErrorKind> {
-        let id = ents.spawn(cx)?;
-        // The classname a script's `getEntArray` looks for. `crate::game::wire`
-        // puts nothing on the wire for it, which is what keeps the entity
-        // from being sent twice.
-        if let crate::game::fields::Route::Engine { slot, .. } =
-            crate::game::fields::route_entity("classname")
-            && let Some(e) = ents.get_mut(id)
-        {
-            e.engine[slot] = Value::String(cx.intern_exact("grenade"));
-        }
+        let id = spawn_classed(ents, cx, "grenade")?;
         set_script_origin(ents, id, origin);
         let mut angles = vectoangles(velocity);
         angles.x = vcod_common::pmove::aim::angle_normalize_360(angles.x - LAUNCH_PITCH_LEAD);
@@ -1426,7 +1431,6 @@ impl Missiles {
             explode_at_ms: now_ms + fuse,
             origin,
             last_run_ms: now_ms,
-            ground: ENTITYNUM_NONE as i32,
             uo: self.uo,
             falls: self.falls,
             ..Missile::blank()
@@ -1459,16 +1463,8 @@ impl Missiles {
                 base: origin,
                 delta: self.carry(velocity, carried),
             },
-            apos: Trajectory {
-                tr_type: TR_STATIONARY,
-                tr_time: 0,
-                tr_duration: 0,
-                base: Vec3::ZERO,
-                delta: Vec3::ZERO,
-            },
             explode_at_ms: fuse_ms,
             origin,
-            ground: ENTITYNUM_NONE as i32,
             uo: self.uo,
             falls: self.falls,
             ..Missile::blank()
@@ -1582,13 +1578,7 @@ impl Missiles {
         explosion_type: i32,
         now_ms: i32,
     ) -> Result<EntId, ErrorKind> {
-        let id = ents.spawn(cx)?;
-        if let crate::game::fields::Route::Engine { slot, .. } =
-            crate::game::fields::route_entity("classname")
-            && let Some(e) = ents.get_mut(id)
-        {
-            e.engine[slot] = Value::String(cx.intern_exact("rocket"));
-        }
+        let id = spawn_classed(ents, cx, "rocket")?;
         let origin = at + Vec3::Z * SHELL_LIFT;
         set_script_origin(ents, id, origin);
         let stationary = |base| Trajectory {
@@ -1647,13 +1637,7 @@ impl Missiles {
         arc: bool,
         now_ms: i32,
     ) -> Result<EntId, ErrorKind> {
-        let id = ents.spawn(cx)?;
-        if let crate::game::fields::Route::Engine { slot, .. } =
-            crate::game::fields::route_entity("classname")
-            && let Some(e) = ents.get_mut(id)
-        {
-            e.engine[slot] = Value::String(cx.intern_exact("rocket"));
-        }
+        let id = spawn_classed(ents, cx, "rocket")?;
         set_script_origin(ents, id, start);
         let dir = rocket_launch_dir(dir, self.falls);
         let delta = self
@@ -1690,7 +1674,6 @@ impl Missiles {
             explode_at_ms: now_ms + life_ms,
             origin: start,
             last_run_ms: now_ms,
-            ground: ENTITYNUM_NONE as i32,
             uo: self.uo,
             falls: self.falls,
             explosion_type,

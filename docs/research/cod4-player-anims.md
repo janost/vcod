@@ -1239,14 +1239,15 @@ The ragdoll's world steps them (10.7).
   face as two ears and the triangles between, open on their inner edges.
   VERIFIED (the instructions); that it is a slip is INFERRED.
 - **Against triangles** (0x59ed10). Each triangle `t` of the partition:
-  its plane `(t2 - t0) x (t1 - t0)` normalized by 0x4076d0 and its
+  its plane `(t0 - t1) x (t2 - t0)` normalized by 0x4076d0 and its
   distance at `t0` (0x5a18c0), out of 0x596c70, which also culls it
   against a sphere of the context's +0x30 round the centre; with the
   capsule touching the plane (0x59e790) it goes to 0x59dd90 as
   `(t0, t2, t1)`; the partition's contacts go through one 0x59c710.
-  VERIFIED (the calls and pushes at 0x59edfc..0x59ee35). The cull is not
-  ported: its sphere holds the whole capsule, so it drops nothing that
-  can touch. INFERRED (its radius, the box's half diagonal, 0x5a88cf).
+  VERIFIED (the calls and pushes at 0x59edfc..0x59ee35). The cull and
+  its plane are ported (`cod4-gsc.md` 3.6.11); its sphere holds the
+  whole capsule, so it drops nothing a capsule can touch. INFERRED (its
+  radius, the walk box's half diagonal, 0x5a88cf).
 - **The triangle test.** 0x59cd70 tests ODE's 19 axes in IW's order: 11,
   then 2 to 7, 10, 9, 8, 12 to 19 and the face's normal negated (1, not
   flipped) last; 0x59d4a0 (a fan's end) the normal first, then 3, 4, 6, 7,

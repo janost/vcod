@@ -145,6 +145,8 @@ CoD4 1.7:
   which lays out a kernel's regions and float model. Only the
   instructions the clip code uses are in it. `cod4_postest_vectors.py`
   drives it over the client's position test (cod4-collision.md 3.1),
+  `cod4_ode_tri_vectors.py` over the ODE triangle cull, its radius and
+  the cylinder against triangles (cod4-gsc.md 3.6.11),
   `cod4_kernel_vectors.py` over its edge, corner, point, border and
   border sphere kernels (cod4-collision.md 3);
   `cod4_postest_server_vectors.py` over the server's inlined triangle
