@@ -83,12 +83,15 @@ Give vcod the key one of three ways:
   whichever game the install is.
 - CoD 1.1 and 1.5 only: the retail file `main/codkey`, which the 1.1
   installer writes. 1.5, UO, CoD2 and CoD4 keep the key in the Windows
-  registry, which vcod does not read; use the variable there.
+  registry, which vcod does not read; use the variable or the menu there.
 - The game's own CD key menu: Verify checks the key against the check
-  characters as retail does, and a valid key serves until vcod quits,
-  ahead of the other two.
-  On CoD 1.1 Verify also writes `main/codkey`, as retail does; the other
-  games' menus write the registry, which vcod leaves alone.
+  characters as retail does, and a valid key serves at once, ahead of the
+  other two.
+  On CoD 1.1 Verify also writes `main/codkey`, as retail does. The other
+  games' menus write where retail writes the registry; vcod saves the key
+  in its own config directory instead (`$XDG_CONFIG_HOME/vcod/cdkeys`,
+  else `~/.config/vcod/cdkeys`, else `%APPDATA%\vcod\cdkeys`) and reads it
+  back on the next run, after `VCOD_CDKEY` and `main/codkey`.
 
 With a key set, before each challenge to a server off the LAN, vcod sends
 what the retail client sends to the game's authorize host:
@@ -101,7 +104,7 @@ what the retail client sends to the game's authorize host:
 | CoD4 | `cod4master.activision.com:20800` | the key and its MD5 |
 
 Without a key nothing is sent. vcod never logs or prints the key, and
-stores it only where 1.1's own menu does.
+stores it only where 1.1's own menu does and in that config file.
 A server that checks no keys (LAN, vcod-server, most local retail
 servers) joins without one. vcod-server checks no keys.
 

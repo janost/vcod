@@ -874,6 +874,10 @@ fn run() -> Result<()> {
     }
     // Where 1.1's `main/codkey` sits (`net::cdkey`).
     net::cdkey::set_install(&args.game_dir);
+    // Where the CD key menus save the key the registry would hold.
+    if let Some(dir) = net::cdkey::user_config_dir() {
+        net::cdkey::set_config_dir(dir);
+    }
     // Where a CoD4 join reads and writes its profile's stats.
     play::cod4_profile::set_context(&args.game_dir, "");
     // `vcod <map>` on CoD2 flies over it: no walk, server, probe or list.
