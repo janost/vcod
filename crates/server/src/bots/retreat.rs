@@ -639,6 +639,7 @@ mod tests {
                 hunt: None,
                 lead: None,
                 watch: None,
+                alone: false,
             })));
             v.waypoint = Some(if ahead {
                 [64.0, 0.0, 0.0]

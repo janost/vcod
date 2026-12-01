@@ -44,6 +44,9 @@ pub(super) struct Objective {
     /// An objective's point given up on and the ticks left: the objective
     /// there reads as a guard round it ([`Bot::objective_target`]).
     shy: Option<([f32; 3], u32)>,
+    /// A lone `ctf` carrier's search walks back to his own goal, not out
+    /// to theirs; it turns at each end.
+    ctf_back: bool,
 }
 
 /// Where a guard's posts stand (bot-objectives.md 14).
@@ -108,7 +111,8 @@ pub(super) enum ObjTarget {
     /// a point that moves, so no post.
     Escort([f32; 3]),
     /// Walk the carrier's likely way backwards, from the goal side to where
-    /// the objective was taken, once per carry.
+    /// the objective was taken, once per carry; a lone `ctf` carrier's walk
+    /// between the two goals.
     Sweep([f32; 3]),
     /// Fire rockets at a `bas` base: walk toward it, and from where a shot
     /// bursts at it (`aim`) stand and fire (bot-objectives.md 7.2).
@@ -912,6 +916,13 @@ impl Bot {
             self.obj.zone = d.flags.iter().position(|f| f.site.stand == site.stand);
         }
         self.sweep_contested(view);
+        match (view.uo.as_ref(), t) {
+            (Some(UoView::Ctf(_)), Some(ObjTarget::Sweep(_))) if at => {
+                self.obj.ctf_back = !self.obj.ctf_back;
+            }
+            (_, Some(ObjTarget::Sweep(_))) => {}
+            _ => self.obj.ctf_back = false,
+        }
         let ready = self.obj.rest == 0 && (at || (view.linked && self.obj.held > 0));
         self.fetching(view, t);
         let cur = [yaw_diff(view.view[0], 0.0), view.view[1]];
@@ -2047,6 +2058,7 @@ mod tests {
             hunt: None,
             lead: None,
             watch: None,
+            alone: false,
         })));
         assert_eq!(bot.goal(&v), Goal::To([3000.0, 0.0, 0.0]), "holds his goal");
         if let Some(UoView::Ctf(c)) = v.uo.as_mut() {
@@ -2089,6 +2101,7 @@ mod tests {
             hunt: None,
             lead: None,
             watch: None,
+            alone: false,
         })));
         assert_eq!(bot.goal(&v), Goal::To([600.0, 0.0, 0.0]), "returns it");
         if let Some(UoView::Ctf(c)) = v.uo.as_mut() {
@@ -2131,6 +2144,68 @@ mod tests {
             Some(ObjTarget::Occupy(_))
         ));
         assert!(!bot.carrying(&v));
+    }
+
+    /// A `ctf` carrier alone on his side has nobody to bring his flag
+    /// back: he goes after it himself, from any distance, and after their
+    /// carrier, seen, else between the two goals (bot-objectives.md 14.15).
+    #[test]
+    fn a_lone_ctf_carrier_goes_for_his_own_flag() {
+        let mut bot = Bot::new("axis", true, 1);
+        let mut v = view();
+        let site = |x: f32| SiteView {
+            mins: [x - 50.0, -50.0, 0.0],
+            maxs: [x + 50.0, 50.0, 100.0],
+            stand: [x, 0.0, 0.0],
+        };
+        let ctf = |dropped: Option<SiteView>, alone: bool| {
+            Some(UoView::Ctf(Box::new(CtfView {
+                ours: CtfFlagView {
+                    home: None,
+                    dropped,
+                    goal: site(3000.0),
+                    carried: dropped.is_none(),
+                    carrier: dropped.is_none().then_some(7),
+                },
+                theirs: CtfFlagView {
+                    home: None,
+                    dropped: None,
+                    goal: site(0.0),
+                    carried: true,
+                    carrier: Some(0),
+                },
+                carrying: true,
+                escort: None,
+                rank: 0,
+                hunt: None,
+                lead: None,
+                watch: None,
+                alone,
+            })))
+        };
+        // Lying 2000 off, past the near return.
+        v.uo = ctf(Some(site(2000.0)), false);
+        assert!(matches!(
+            bot.objective_target(&v),
+            Some(ObjTarget::Guard { at: [0.0, 0.0, 0.0], .. })
+        ));
+        v.uo = ctf(Some(site(2000.0)), true);
+        assert_eq!(bot.goal(&v), Goal::To([2000.0, 0.0, 0.0]), "returns it");
+        // Carried off: their carrier makes for our flag's goal.
+        v.uo = ctf(None, false);
+        assert!(matches!(
+            bot.objective_target(&v),
+            Some(ObjTarget::Guard { at: [0.0, 0.0, 0.0], .. })
+        ));
+        v.uo = ctf(None, true);
+        assert_eq!(bot.goal(&v), Goal::To([3000.0, 0.0, 0.0]), "out to theirs");
+        v.origin = [3000.0, 0.0, 0.0];
+        bot.think_objective(&v, UserCmd::default());
+        assert_eq!(bot.goal(&v), Goal::To([0.0, 0.0, 0.0]), "back to ours");
+        if let Some(UoView::Ctf(c)) = v.uo.as_mut() {
+            c.hunt = Some([1500.0, 200.0, 0.0]);
+        }
+        assert_eq!(bot.goal(&v), Goal::To([1500.0, 200.0, 0.0]));
     }
 
     /// Without a rocket the attacker fetches a launcher, the near one, not
