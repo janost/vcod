@@ -1195,7 +1195,9 @@ impl PatchCollide {
         best
     }
 
-    fn trace_point(&self, start: V3, end: V3, mut fraction: f32, arith: Arith) -> Option<PatchHit> {
+    /// Both point arms' first pass: each plane's side of `start` and the
+    /// unpushed crossing `d1 / (d1 - d2)`, 99999 where there is none ahead.
+    fn point_crossings(&self, start: V3, end: V3, arith: Arith) -> (Vec<bool>, Vec<f32>) {
         let mut front = Vec::with_capacity(self.planes.len());
         let mut inter = Vec::with_capacity(self.planes.len());
         let var = |x| arith.var(x);
@@ -1220,28 +1222,37 @@ impl PatchCollide {
             }
             inter.push(t);
         }
+        (front, inter)
+    }
+
+    /// Where the point segment crosses `facet`'s surface from in front,
+    /// unpushed, when that crossing lies inside every border.
+    fn point_crosses(facet: &Facet, front: &[bool], inter: &[f32]) -> Option<f32> {
+        let s = facet.surface as usize;
+        let hit = inter[s];
+        if !front[s] || hit < 0.0 {
+            return None;
+        }
+        let blocked = facet.borders.iter().any(|b| {
+            let k = b.plane as usize;
+            if front[k] == b.inward {
+                inter[k] < hit
+            } else {
+                hit < inter[k]
+            }
+        });
+        (!blocked).then_some(hit)
+    }
+
+    fn trace_point(&self, start: V3, end: V3, mut fraction: f32, arith: Arith) -> Option<PatchHit> {
+        let (front, inter) = self.point_crossings(start, end, arith);
         let mut best = None;
         for facet in &self.facets {
-            let s = facet.surface as usize;
-            if !front[s] {
-                continue;
+            match Self::point_crosses(facet, &front, &inter) {
+                Some(hit) if hit <= fraction => {}
+                _ => continue,
             }
-            let hit = inter[s];
-            if hit < 0.0 || hit > fraction {
-                continue;
-            }
-            let blocked = facet.borders.iter().any(|b| {
-                let k = b.plane as usize;
-                if front[k] == b.inward {
-                    inter[k] < hit
-                } else {
-                    hit < inter[k]
-                }
-            });
-            if blocked {
-                continue;
-            }
-            let p = self.planes[s];
+            let p = self.planes[facet.surface as usize];
             let d1 = arith.gcc_var(arith.dot(start, p.n, Last::X) - f64::from(p.d));
             let d2 = arith.gcc_var(arith.dot(end, p.n, Last::Z) - f64::from(p.d));
             let raw = ((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2)) as f32;
@@ -1253,6 +1264,24 @@ impl PatchCollide {
             });
         }
         best
+    }
+
+    /// The sight trace's point arm (1.1d 0x804e640, 1.5b 0x804feab, UO
+    /// 0x804fd53): the first facet whose crossing passes the borders stops
+    /// the segment when `(d1 - 0.125) / (d1 - d2) < 1`, so an end up to
+    /// 0.125 in front of the surface meets it, where the trace's arm needs
+    /// the unpushed crossing within the fraction (cod11-combat.md 14.8.4).
+    /// The pushed fraction, at least 0.
+    pub fn sight_point(&self, start: V3, end: V3, arith: Arith) -> Option<f32> {
+        let (front, inter) = self.point_crossings(start, end, arith);
+        self.facets.iter().find_map(|facet| {
+            Self::point_crosses(facet, &front, &inter)?;
+            let p = self.planes[facet.surface as usize];
+            let d1 = arith.gcc_var(arith.dot(start, p.n, Last::X) - f64::from(p.d));
+            let d2 = arith.gcc_var(arith.dot(end, p.n, Last::Z) - f64::from(p.d));
+            let q = (d1 - SURFACE_CLIP_EPSILON) / (d1 - d2);
+            (d1 - d2 > 0.0 && q < 1.0).then(|| (q as f32).max(0.0))
+        })
     }
 
     /// `CM_PositionTestInPatchCollide` (0x804f49c): whether a shape resting
@@ -1309,6 +1338,27 @@ pub(crate) mod tests {
     #[test]
     fn a_flat_patch_keeps_its_middle_points() {
         assert_eq!(flat().facet_count(), 4);
+    }
+
+    /// A point segment down onto the flat patch's face (+z): the sight arm
+    /// meets an end up to 0.125 over it, the trace's only an end on or under
+    /// it.
+    #[test]
+    fn the_sight_arm_meets_an_end_short_of_the_face() {
+        let p = flat();
+        for arith in [Arith::Kept, Arith::Stored] {
+            for (z, sight, trace) in [
+                (0.1875, false, false),
+                (0.0625, true, false),
+                (0.0, true, true),
+                (-0.0625, true, true),
+            ] {
+                let (s, e) = ([20.0, 40.0, 30.0], [20.0, 40.0, z]);
+                assert_eq!(p.sight_point(s, e, arith).is_some(), sight, "{arith:?} {z}");
+                let hit = p.trace(s, e, Sweep::Point, 1.0, arith);
+                assert_eq!(hit.is_some(), trace, "{arith:?} {z}");
+            }
+        }
     }
 
     /// A negative tolerance splits every column until the grid is full, and
