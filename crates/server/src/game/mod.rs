@@ -33,6 +33,8 @@ mod cod2_ladder;
 pub mod cod2_objectives;
 #[cfg(test)]
 mod cod2_pickup_ab;
+#[cfg(test)]
+mod cod2_scriptmodel_ab;
 pub mod cod2_turret;
 #[cfg(test)]
 mod cod2_turret_ab;

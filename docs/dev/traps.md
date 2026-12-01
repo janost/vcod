@@ -1110,6 +1110,9 @@ otherwise.
 - A weapon file key takes its first value: appending `\key\value` to a
   stock file whose key is already there, empty, changes nothing
   (`weapon::parse`).
+- A script model clips a surface at a time under its stored bounds, as on
+  CoD1: a clip of every triangle at once stops a round short of retail
+  (`cod2-combat.md` 2.4.2).
 - Inline: `cod2-combat.md` 6.3 (the client ignores `a`), 9.1 to 9.5 (the
   weapon replay's numbering, damage directions, a blow on a dead body, the
   gunner's angles in `f32`, round starts, the stumble blend, a resting

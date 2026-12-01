@@ -621,6 +621,55 @@ entity takes the same gate (`Cod2Level::impact_entity`). Tests
 `a_round_fires_a_damage_trigger`, `a_script_model_stops_a_round`
 (`game::cod2_gaps`).
 
+### 2.4.2 A script model's surfaces
+
+**The walk.** VERIFIED, the Mac decompile: a locational trace reaches an
+entity through `SV_PointTraceToEntity` (Mac 0x1bf0e8), which for an entity
+with a server DObj and `svFlags & 4` tests `DObjHasContents` against the
+mask, culls on the DObj's bounds about `r.currentOrigin` (`CM_TraceBox`),
+turns both ends into the entity's frame (`AnglesToAxis`, then
+`MatrixTransposeTransformVector43`) and calls `DObjGeomTraceline` (Mac
+0x74306; Linux 0x80bbb32). That calls `XModelTraceLine` (Mac 0x45bc4) per
+model of the DObj, which walks the model's collision surfaces (0x2c-byte
+records: triangles, count, `mins` at +8, `maxs` at +0x14, bone at +0x20,
+contents at +0x24, surface flags at +0x28). It skips a surface whose
+contents miss the mask, moves the segment into its bone's frame (the
+bone's quaternion and translation), and tries the surface's triangles only
+when `CM_TraceBox` finds the segment entering the stored bounds short of
+the best fraction so far. A triangle takes a segment that starts in front
+of its plane and ends behind it, at `(d1 - 0.125) / (d1 - d2)` clamped at
+0, below the trace's fraction, with the crossing's barycentric
+coordinates in [-0.001, 1.001]. VERIFIED (the instructions), Linux
+`cod2_lnxded`: `DObjGeomTraceline` calls 0x80c59da (0x80bbbe6), which
+calls `CM_TraceBox` 0x805d8e0 at 0x80c5b0f and loads 0.125, -0.001 and
+1.001 from 0x81505c4, 0x81505c8 and 0x81505cc. INFERRED: 0x80c59da is
+`XModelTraceLine`. So CoD2 clips a script model a surface at a time under
+its stored bounds, as CoD1 does (cod11-combat.md 2.7.1): a triangle on a
+surface walked later loses to an earlier surface's hit when the segment
+enters the later surface's bounds past it.
+
+**Measured.** VERIFIED, live (retail `cod2_lnxded` 1.3, 2026-12-01,
+`crates/cod2/tests/fixtures/scriptmodel/probe_scriptmodel.gsc` on
+mp_toujane, fixture `scriptmodel/sherman.txt`, recipe in its header): a
+`vehicle_american_sherman` (24 collision surfaces) spawned as a
+`script_model` 300 units over a tdm spawn, at yaw 0 and then 90, and 10
+`bulletTrace`s in the model's frame. On all 8 segments picked to cross a
+later surface's bounds past an earlier hit, retail stops where vcod's
+surface-by-surface clip stops (yaw 0, segment 6: 0.0342324, normal
+(-0.556, 0, 0.831); a clip of every triangle at once: 0.0243744, normal
+(0, 1, 0)), to the last bits of the fraction. The two controls straight
+through the hull, and every segment with the model deleted (the world
+alone, fraction 1), agree.
+
+vcod: `props::bind_collision_surfs` binds a CoD2 xmodel's surfaces as it
+does a CoD1 one's (the v20 loader keeps the stored bounds grown 0.001,
+`crates/cod2/src/model.rs`), and `PlacedModel::clip` runs
+`collision::clip_model_surfs` for `bulletTrace` and rounds
+(`builtins::combat::bullet_hit`). `cod2_scriptmodel_ab::a_script_model_clips_surface_by_surface_like_retail`
+replays the probe on ours: fractions within 2e-6, normals within 1e-4,
+positions within 0.002. VERIFIED, vcod measurement: the same replay with
+every triangle clipped at once fails it, from yaw 0's segment 2 on.
+
 ### 2.5 Hit locations
 
 `G_LocationalTrace` scores a client on its DObj's per-bone boxes
