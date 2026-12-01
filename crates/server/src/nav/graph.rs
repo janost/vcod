@@ -100,6 +100,15 @@ pub(super) fn seed_bounds(seeds: &[[f32; 3]]) -> (glam::Vec2, glam::Vec2) {
     )
 }
 
+/// Whether a node at `n` stands in a zone `mins`..`maxs`: 16 units inside
+/// its bounds across, a standing body's height overlapping it
+/// ([`NavGraph::zone_stand`]).
+pub(super) fn in_zone(n: Vec3, mins: [f32; 3], maxs: [f32; 3]) -> bool {
+    (0..2).all(|i| n[i] >= mins[i] + 16.0 && n[i] <= maxs[i] - 16.0)
+        && n.z <= maxs[2]
+        && n.z + 70.0 >= mins[2]
+}
+
 impl NavGraph {
     /// The spawn points in the strongly connected component holding the most
     /// of them: the census bot-navigation.md's tables report. Each spawn is
@@ -861,12 +870,7 @@ impl NavGraph {
             (mins[1] + maxs[1]) * 0.5,
             mins[2],
         );
-        let inside = |n: &Vec3| {
-            (0..2).all(|i| n[i] >= mins[i] + 16.0 && n[i] <= maxs[i] - 16.0)
-                && n.z <= maxs[2]
-                && n.z + 70.0 >= mins[2]
-        };
-        self.stand_where(mid, inside)
+        self.stand_where(mid, |n: &Vec3| in_zone(*n, mins, maxs))
     }
 
     /// Where a bot stands to take a headquarters radio at `at`: as

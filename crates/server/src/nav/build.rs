@@ -134,7 +134,7 @@ impl NavGraph {
         mantle: Option<&MantleProbe>,
         step: Option<Arc<dyn WalkStep>>,
     ) -> NavGraph {
-        Self::build_opts(world, seeds, cover, hazards, rules, mantle, step, true)
+        Self::build_opts(world, seeds, cover, &[], hazards, rules, mantle, step, true)
     }
 
     /// [`Self::build_with`] for bots that read a leap's lip (`lip`) or
@@ -148,10 +148,12 @@ impl NavGraph {
     /// the edges past the follower's reach
     /// ([`Self::drop_out_of_reach`]) and probes for mantles again off the
     /// floors the last mantles' tops led to.
+    #[expect(clippy::too_many_arguments)]
     pub fn build_opts(
         world: &CollisionWorld,
         seeds: &[[f32; 3]],
         cover: &[[f32; 3]],
+        goals: &[([f32; 3], [f32; 3])],
         hazards: &[BrushHull],
         rules: MoveRules,
         mantle: Option<&MantleProbe>,
@@ -160,7 +162,7 @@ impl NavGraph {
     ) -> NavGraph {
         with_rules(rules, || {
             with_step(step, || {
-                Self::build_here(world, seeds, cover, hazards, mantle, lip)
+                Self::build_here(world, seeds, cover, goals, hazards, mantle, lip)
             })
         })
     }
@@ -169,6 +171,7 @@ impl NavGraph {
         world: &CollisionWorld,
         seeds: &[[f32; 3]],
         cover: &[[f32; 3]],
+        goals: &[([f32; 3], [f32; 3])],
         hazards: &[BrushHull],
         mantle: Option<&MantleProbe>,
         lip: bool,
@@ -226,22 +229,14 @@ impl NavGraph {
         let ends = g.link_ladders(world, hazards);
         g.flood(world, hazards, &inside, ends);
         if let Some(probe) = mantle {
-            // A graph with `lip` off (CoD2's, CoD4's) probes again from
-            // the nodes each flood off the tops found, until one finds
-            // none: mp_bloc's
-            // pool is reached only down off a mantle's top, and its way
-            // out is a mantle (bot-objectives.md 12.16).
-            let mut probed = 0;
-            loop {
-                let before = g.nodes.len();
-                let tops = g.link_mantles(world, hazards, &inside, probe, probed);
-                g.flood(world, hazards, &inside, tops);
-                probed = before;
-                if lip || g.nodes.len() == probed {
-                    break;
-                }
-            }
+            g.mantle_rounds(world, hazards, &inside, probe, 0, lip);
         }
+        let reached = g.nodes.len();
+        g.flood_goals(world, hazards, &inside, goals);
+        if let Some(probe) = mantle.filter(|_| g.nodes.len() > reached) {
+            g.mantle_rounds(world, hazards, &inside, probe, reached, lip);
+        }
+        let goal_nodes = reached as u32..g.nodes.len() as u32;
         g.link_back(world);
         g.link_leaps(world);
         if !lip {
@@ -253,6 +248,7 @@ impl NavGraph {
             g.drop_out_of_reach();
         }
         g.link_pockets(world, hazards, &inside);
+        g.walk_into(world, goal_nodes);
         g.mark_risky(world);
         g.mark_perches(world);
         g.index_components();
@@ -510,6 +506,84 @@ impl NavGraph {
             }
             frontier = next;
         }
+    }
+
+    /// Probes for mantles off every node from `from` on and floods off the
+    /// tops they find; a graph with `lip` off (CoD2's, CoD4's) probes again
+    /// from the nodes each flood found, until one finds none: mp_bloc's pool
+    /// is reached only down off a mantle's top, and its way out is a mantle
+    /// (bot-objectives.md 12.16).
+    fn mantle_rounds(
+        &mut self,
+        world: &CollisionWorld,
+        hazards: &[BrushHull],
+        inside: &dyn Fn(Vec3) -> bool,
+        probe: &MantleProbe,
+        mut from: usize,
+        lip: bool,
+    ) {
+        loop {
+            let before = self.nodes.len();
+            let tops = self.link_mantles(world, hazards, inside, probe, from);
+            self.flood(world, hazards, inside, tops);
+            from = before;
+            if lip || self.nodes.len() == from {
+                break;
+            }
+        }
+    }
+
+    /// Floods on from the middle of each of `goals`
+    /// ([`crate::world::World::nav_goals`]) that holds no node
+    /// ([`in_zone`]). The flood aims at column centres, so a room whose
+    /// only door lies off every lattice line is never entered: mp_bloc's
+    /// `koth` radio room at (-1977, -4462, 52) opens east by a door at y
+    /// -4338, between the lines at -4320 and -4368, and held no node
+    /// (bot-navigation.md 3.13.30). Its nodes join the graph through
+    /// [`Self::link_pockets`] and [`Self::walk_into`].
+    fn flood_goals(
+        &mut self,
+        world: &CollisionWorld,
+        hazards: &[BrushHull],
+        inside: &dyn Fn(Vec3) -> bool,
+        goals: &[([f32; 3], [f32; 3])],
+    ) {
+        let mut fresh = Vec::new();
+        for &(lo, hi) in goals {
+            if self.nodes.iter().any(|&n| in_zone(n, lo, hi)) {
+                continue;
+            }
+            let mid = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
+            let Some(p) = settle(world, mid, 0.0).filter(|&p| {
+                in_zone(p, lo, hi) && stands(world, p) && inside(p) && !hazard(hazards, p)
+            }) else {
+                continue;
+            };
+            let c = self.column(p);
+            let p = walk(world, &self.ladder_boxes, p, self.center(c)).map_or(p, |(p, _)| p);
+            if self.find(c, p.z).is_none() && self.nodes.len() < MAX_NODES {
+                fresh.push(self.add(c, p));
+            }
+        }
+        self.flood(world, hazards, inside, fresh);
+    }
+
+    /// Walks each one-way edge on one floor out of `nodes` back, node to
+    /// node, as [`Self::link_back`] does: [`Self::link_pockets`] links a
+    /// pocket's way out only, and a goal's room ([`Self::flood_goals`])
+    /// has to be walked into as well.
+    fn walk_into(&mut self, world: &CollisionWorld, nodes: std::ops::Range<u32>) {
+        let mut jobs = Vec::new();
+        for a in nodes {
+            let p = self.nodes[a as usize];
+            for &Edge { to: b, .. } in &self.edges[a as usize] {
+                let q = self.nodes[b as usize];
+                if (q.z - p.z).abs() < Z_MERGE && !self.linked(b, a) {
+                    jobs.push((b, a));
+                }
+            }
+        }
+        self.walk_jobs(world, &jobs, true);
     }
 
     /// The flood aims at column centres, so a way out through a gap off

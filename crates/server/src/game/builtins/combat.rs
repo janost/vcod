@@ -1500,6 +1500,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         for (slot, name) in [(0, "victim"), (1, "blocker")] {
@@ -1583,6 +1584,7 @@ mod tests {
                 hazards: Vec::new(),
                 rubble: Vec::new(),
                 nav_cover: Vec::new(),
+                nav_goals: Vec::new(),
                 prop_areas: None,
             }));
             for (slot, name) in [(0, "a"), (1, "b")] {
@@ -1702,6 +1704,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         for (slot, name) in [(0, "a"), (1, "b")] {
@@ -1792,6 +1795,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         for slot in 0..4 {
@@ -1900,6 +1904,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         rt.place_turret([0.0, 0.0, 8.0]);
@@ -2022,6 +2027,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         vm.with_cx(|cx| {

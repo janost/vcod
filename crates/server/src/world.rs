@@ -32,6 +32,10 @@ pub struct World {
     /// launchers. mp_italy's western axis bunker lay past the box's margin,
     /// its charge room off the graph (bot-objectives.md 7.2).
     pub nav_cover: Vec<[f32; 3]>,
+    /// Objective zones (mins, maxs) the graph floods on into where the
+    /// spawns' flood left them without a node (`NavGraph::flood_goals`):
+    /// CoD4's stock gametype triggers. Empty on CoD1 and CoD2.
+    pub nav_goals: Vec<([f32; 3], [f32; 3])>,
     /// The collidable props' area-tree boxes, read off the same model load
     /// as the collision's, for the script host's tree; `None` without paks.
     pub prop_areas: Option<PropAreas>,
@@ -317,6 +321,7 @@ impl World {
                 })
                 .filter_map(|e| bsp::parse_vec3(e.get("origin")?))
                 .collect(),
+            nav_goals: Vec::new(),
             prop_areas,
         }
     }

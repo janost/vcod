@@ -16,6 +16,7 @@ pub(super) type CacheKey = (
     usize,
     Vec<[u32; 3]>,
     Vec<[u32; 3]>,
+    Vec<[u32; 3]>,
     Vec<bool>,
     Vec<u32>,
 );
@@ -79,6 +80,11 @@ fn cache_key(
             .nav_cover
             .iter()
             .map(|p| p.map(f32::to_bits))
+            .collect(),
+        world
+            .nav_goals
+            .iter()
+            .flat_map(|(lo, hi)| [lo.map(f32::to_bits), hi.map(f32::to_bits)])
             .collect(),
         (0..c.model_count()).map(|m| c.model_linked(m)).collect(),
         c.placements(),
@@ -293,6 +299,7 @@ impl NavJob {
         let falls = falls();
         let seeds = world.spawn_points.clone();
         let cover = world.nav_cover.clone();
+        let goals = world.nav_goals.clone();
         let hazards = world.hazards.clone();
         let cancelled = cancel.clone();
         let build = move || {
@@ -315,6 +322,7 @@ impl NavJob {
                         &collision,
                         &seeds,
                         &cover,
+                        &goals,
                         &hazards,
                         rules,
                         mantle.as_ref(),
@@ -366,6 +374,7 @@ mod tests {
             0,
             0,
             0,
+            v(),
             v(),
             v(),
             Vec::new(),
