@@ -29,6 +29,7 @@ pub mod entity_damage;
 pub mod item;
 pub mod level;
 pub mod missile;
+pub mod radius;
 mod turret;
 mod use_key;
 pub mod vehicle;
@@ -652,6 +653,12 @@ pub struct Cod4HostState {
     pub pm_flags: Vec<u32>,
     /// Each slot's view after its last cmd (`getPlayerAngles`).
     pub view_angles: Vec<[f32; 3]>,
+    /// Each slot's playerstate after its last cmd, what a script's
+    /// `radiusDamage` measures him by (`radius::step`).
+    pub states: Vec<Option<vcod_cod4::pmove::PlayerState>>,
+    /// The script's `radiusDamage` walks, innermost last
+    /// (`radius::ScriptBlast4`).
+    pub script_blasts: Vec<radius::ScriptBlast4>,
     /// The map's clip map ([`Cod4Zones::clip`]).
     pub clip: Option<Arc<vcod_cod4::collision::ClipMap>>,
     /// The process's glibc `rand()`, seeded by `G_InitGame`'s `srand`
@@ -977,6 +984,8 @@ impl Default for Cod4HostState {
             death_anims: vec![Vec::new(); MAX_CLIENTS],
             pm_flags: vec![0; MAX_CLIENTS],
             view_angles: vec![[0.0; 3]; MAX_CLIENTS],
+            states: vec![None; MAX_CLIENTS],
+            script_blasts: Vec::new(),
             clip: None,
             rand: vcod_common::rng::GlibcRand::new(GAME_SEED),
             fx: HashMap::new(),

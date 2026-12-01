@@ -19,6 +19,7 @@ use crate::game::trigger::TriggerKind;
 const USE_BUTTONS: u32 = crate::game::use_list::USE_BUTTONS as u32;
 use crate::game::trigger::CONTENTS_USE;
 use crate::game::use_list::{ANGLE_WEIGHT, AREA_BOX, PENALTY, REACH, SIGHT_MASK};
+use vcod_cod4::pmove::weapon::WEAPTYPE_GRENADE;
 use vcod_cod4::pmove::{PLAYER_MAXS, PLAYER_MINS};
 /// The use list's weight off a missile and a turret (rodata 0x8211e70's
 /// 512 and half the angle weight, `cod4_lnxded` 0x80d3655..0x80d36c4).
@@ -90,10 +91,6 @@ fn dvar(level: &Cod4Level, name: &str, default: f32) -> f32 {
         .trim()
         .parse()
         .unwrap_or(default)
-}
-
-fn l_has(level: &Cod4Level, slot: usize, w: usize) -> bool {
-    level.rt.host.cod4().clients[slot].loadout.has(w)
 }
 
 /// Weapon states 15..20 (the offhand's) refuse the press.
@@ -266,11 +263,11 @@ impl Cod4Level {
         list
     }
 
-    /// `BG_CanItemBeGrabbed` on a use (`touched` 0): not with
+    /// `BG_CanItemBeGrabbed` (0x805301e) on a use (`touched` 0): not with
     /// weapons disabled (`weapFlags` 0x80), not the player's own drop
-    /// (the item's `clientNum`), and a weapon (or its alt) the player does
-    /// not hold, a flash or smoke grenade only where the secondary offhand
-    /// takes it (`BG_PlayerCanPickUpWeaponType`).
+    /// (the item's `clientNum`), not under `pm_flags` 0x100000, and a
+    /// weapon (or its alt) the player does not hold, a flash or smoke
+    /// grenade only where the secondary offhand takes it (0x8052ecc).
     fn item_grabbable(
         &self,
         slot: usize,
@@ -278,8 +275,11 @@ impl Cod4Level {
         id: EntId,
         weapon: u32,
     ) -> bool {
+        /// `pm_flags` bit the grab test refuses on (0x8053051).
+        const PMF_NO_GRAB: u32 = 0x10_0000;
         let c4 = self.rt.host.cod4();
         if ps.weap_flags & 0x80 != 0
+            || ps.pm_flags & PMF_NO_GRAB != 0
             || c4
                 .items
                 .iter()
@@ -629,7 +629,9 @@ impl Cod4Level {
             .find(|i| i.id == id)
             .cloned()?;
         let w = it.weapon as usize;
-        if l_has(self, slot, w) {
+        // The grab test (0x8092079) again at the take.
+        let ps = self.pm_state(slot)?;
+        if !self.item_grabbable(slot, &ps, id, it.weapon) {
             return None;
         }
         // `Weapon;<guid>;<num>;<name>;<weapon>` (0x8215e35, 0x8092183): the
@@ -678,18 +680,37 @@ impl Cod4Level {
                 l.ammoclip[d.clip_slot] = it.clip;
             }
             l.add_ammo(&table, w, it.stock, it.clip == -1);
+            // The second slot the same way (0x80924fb..0x80925be).
+            let alt = it.alt;
+            if let Some(a) = table.get(alt.weapon as usize).filter(|_| alt.weapon != 0) {
+                if alt.clip >= 0 {
+                    l.ammoclip[a.clip_slot] = alt.clip;
+                }
+                l.add_ammo(&table, alt.weapon as usize, alt.stock, alt.clip == -1);
+            }
         }
-        // `Add_Ammo` of the given-up gun's stock (0x80925eb): only a held
-        // weapon on its ammo slot takes any.
+        // `Add_Ammo` of the given-up gun's two slots' stock (0x80925eb,
+        // 0x8091d44): only a held weapon on its ammo slot takes any.
         if let Some(d) = dropped
             && let Some(drop) = c4.items.iter_mut().find(|i| i.id == d)
-            && let Some(dd) = table.get(drop.weapon as usize)
-            && l.held()
-                .any(|h| table.get(h).is_some_and(|o| o.ammo_slot == dd.ammo_slot))
         {
-            let before = l.ammo[dd.ammo_slot] + l.ammoclip[dd.clip_slot];
-            l.add_ammo(&table, drop.weapon as usize, drop.stock, false);
-            drop.stock -= l.ammo[dd.ammo_slot] + l.ammoclip[dd.clip_slot] - before;
+            for (gun, stock) in [
+                (drop.weapon, &mut drop.stock),
+                (drop.alt.weapon, &mut drop.alt.stock),
+            ] {
+                let Some(dd) = table.get(gun as usize).filter(|_| gun != 0) else {
+                    continue;
+                };
+                if !l
+                    .held()
+                    .any(|h| table.get(h).is_some_and(|o| o.ammo_slot == dd.ammo_slot))
+                {
+                    continue;
+                }
+                let before = l.ammo[dd.ammo_slot] + l.ammoclip[dd.clip_slot];
+                l.add_ammo(&table, gun as usize, *stock, false);
+                *stock -= l.ammo[dd.ammo_slot] + l.ammoclip[dd.clip_slot] - before;
+            }
         }
         c4.table = table;
         c4.items.retain(|i| i.id != id);
@@ -700,26 +721,26 @@ impl Cod4Level {
             pm.add_event(EV_ITEM_PICKUP, w as u32);
             pm.write_wire(&mut p.ps);
         }
-        self.rt.host.command_to(slot, format!("a {w}"));
+        // No select for an offhand grenade (`weapType` 1 with an
+        // `offhandClass`, 0x8092627..0x809263e).
+        let offhand_grenade = self
+            .rt
+            .host
+            .cod4()
+            .table
+            .get(w)
+            .is_some_and(|d| d.weap_type == WEAPTYPE_GRENADE && d.offhand_class != 0);
+        if !offhand_grenade {
+            self.rt.host.command_to(slot, format!("a {w}"));
+        }
         Some(dropped)
     }
 
     /// `Drop_Weapon(ent, held, weaponmodels[held], 0)` (0x8091642) for a
     /// swap: the held gun's item launched as `LaunchItem` launches one (its
-    /// three `crandom`s drawn), its clip and the stock its ammo slot cannot
-    /// keep without it put in the item, the gun taken; then
-    /// [`Self::place_swapped`] on `taken`'s spot.
+    /// three `crandom`s drawn, its two ammo slots off the taker's), the gun
+    /// taken; then [`Self::place_swapped`] on `taken`'s spot.
     fn drop_for_swap(&mut self, slot: usize, held: usize, taken: &Item4) -> Option<EntId> {
-        let (clip, stock) = {
-            let c4 = self.rt.host.cod4();
-            let l = &c4.clients[slot].loadout;
-            c4.table.get(held).map_or((0, 0), |d| {
-                (
-                    l.ammoclip[d.clip_slot],
-                    (l.ammo[d.ammo_slot] - l.kept_without(&c4.table, held)).max(0),
-                )
-            })
-        };
         let launched = self.rt.with_host(|host, cx| {
             crate::game::builtins::cod4_combat::launch_weapon(
                 host,
@@ -745,8 +766,6 @@ impl Cod4Level {
             .items
             .iter_mut()
             .find(|i| i.id == d)?;
-        i.clip = clip;
-        i.stock = stock;
         // `G_SetOrigin`, `G_SetAngle` (0x80ca218, 0x80ca276): at rest.
         i.tr_type = TR_STATIONARY;
         i.start_ms = 0;

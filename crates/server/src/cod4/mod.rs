@@ -707,6 +707,7 @@ impl Cod4Server {
             self.core.sv_time_ms += SPAWN_FRAME_MS;
             level.run_frame(self.core.sv_time_ms);
         }
+        level.restart_archive();
         level.rt.host.configstrings.take_writes();
         level.rt.take_client_commands_stamped();
         // `SV_CreateBaseline`.

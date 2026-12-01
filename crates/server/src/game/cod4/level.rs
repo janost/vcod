@@ -20,7 +20,7 @@ use vcod_cod4::pmove::{self, Cmd, Rules, pm_type};
 
 use vcod_cod4::install::Install;
 use vcod_cod4::net::clmsg::UserCmd;
-use vcod_cod4::net::delta::{ClientState, ENTITYNUM_NONE, EntityState, PlayerState};
+use vcod_cod4::net::delta::{ClientState, ENTITYNUM_NONE, EntityState, PlayerState, ZERO_PS};
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::stats::Stats;
 use vcod_cod4::pmove::wire::{body_height, player_entity};
@@ -275,13 +275,19 @@ pub struct Cod4Level {
     pub rt: ScriptRuntime,
     pub players: Vec<Option<Player4>>,
     /// Each client's playerstate as the last frame left it: what a
-    /// follower copies (`SV_GetArchivedClientInfo` at archive time 0, the
-    /// newest archived frame).
+    /// follower copies (`SV_GetArchivedClientInfo` at archive time 0 reads
+    /// the live one, 0x80a493a).
     archive: Vec<Option<Rc<PlayerState>>>,
-    /// Every frame's playerstates, newest first, for the killcam's look
-    /// back (`SV_GetArchivedClientInfo` at an `archivetime`). A row shares
-    /// its states with that frame's `archive`.
+    /// Every frame's archived playerstates, newest first, for the
+    /// killcam's look back (`SV_GetArchivedClientInfo` at an
+    /// `archivetime`). A keyframe's row shares its states with that
+    /// frame's `archive`.
     history: std::collections::VecDeque<(i32, Vec<Option<Rc<PlayerState>>>)>,
+    /// Frames archived since the level began (`svs.nextArchivedSnapshotFrames`).
+    archive_frames: u64,
+    /// The last keyframe's number and raw playerstates: the base of each
+    /// archived delta frame for `sv_fps` frames after it (cod4-combat.md 7.2).
+    archive_key: Option<(u64, Vec<Option<Rc<PlayerState>>>)>,
     level_time: i32,
     /// `level.previousTime`: the last frame's `level.time` (`G_RunFrame`,
     /// 0x80b6212).
@@ -398,6 +404,8 @@ impl Cod4Level {
             players: (0..n).map(|_| None).collect(),
             archive: vec![None; n],
             history: std::collections::VecDeque::new(),
+            archive_frames: 0,
+            archive_key: None,
             level_time: now_ms,
             // A frame back, so the first frame's `frametime` reads one.
             previous_time: now_ms - 1000 / sv_fps,
@@ -449,6 +457,14 @@ impl Cod4Level {
     pub fn set_sv_fps(&mut self, fps: i32) {
         self.sv_fps = fps.clamp(1, 1000);
         self.rt.set_frame_ms(self.frame_ms());
+    }
+
+    /// `SV_SpawnServer` clears the archive (0x8174be9) ahead of its three
+    /// frames (0x8174d0a..0x8174d29), which archive nothing: the first
+    /// keyframe is the first `SV_Frame`'s. Called after those frames.
+    pub fn restart_archive(&mut self) {
+        self.archive_frames = 0;
+        self.archive_key = None;
     }
 
     /// How many frames [`KILLCAM_HISTORY_MS`] holds at this `sv_fps`.
@@ -1089,6 +1105,7 @@ impl Cod4Level {
         self.rt.host.cod4_mut().pm_flags[slot] = ps.pm_flags;
         self.rt.host.cod4_mut().view_angles[slot] = ps.view_angles;
         self.rt.host.cod4_mut().velocity[slot] = ps.velocity.to_array();
+        self.rt.host.cod4_mut().states[slot] = Some(ps.clone());
         // `PWF_USING_OFFHAND` (2): the held grenade is the offhand.
         self.rt.host.cod4_mut().clients[slot].held_grenade =
             (ps.grenade_time_left != 0).then(|| {
@@ -1169,6 +1186,18 @@ impl Cod4Level {
             .collect()
     }
 
+    /// Every slot's playerstate onto the host, what a script's
+    /// `radiusDamage` measures (`radius::step`).
+    fn publish_states(&mut self) {
+        let states: Vec<_> = (0..self.players.len()).map(|s| self.pm_state(s)).collect();
+        let c4 = self.rt.host.cod4_mut();
+        for (slot, ps) in states.into_iter().enumerate() {
+            if let Some(cell) = c4.states.get_mut(slot) {
+                *cell = ps;
+            }
+        }
+    }
+
     /// `G_RunFrame`: the script's threads and entity pass, the spawns they
     /// made, every client's `ClientEndFrame`, `CheckTeamStatus`, and the
     /// playerstates archived for the next frame's followers.
@@ -1179,6 +1208,7 @@ impl Cod4Level {
         crate::tick_trace::step!("G_TouchTriggers");
         self.touch_triggers(now_ms);
         _p = crate::tick_profile::phase("frame/scripts");
+        self.publish_states();
         crate::tick_trace::step!("Scr_RunThreads");
         self.rt.run_frame(now_ms);
         _p = crate::tick_profile::phase("frame/script ops");
@@ -1253,19 +1283,40 @@ impl Cod4Level {
         crate::tick_trace::step!("CheckVote");
         self.rt.check_vote(now_ms);
         self.sync_voted();
-        // `SV_ArchiveSnapshot` writes each playerstate through the delta
-        // codec and the follow and killcam copies read it back, so an
-        // angle there has been sent once already: a view of -354 shorts
-        // archives as -353 and goes out as -352 (gdb at 0x80a68b8,
-        // cod4-combat.md 7).
+        // A follower at archive time 0 copies the live playerstate
+        // (0x80a493a, cod4-combat.md 7.2).
         for (a, p) in self.archive.iter_mut().zip(&self.players) {
-            *a = p.as_ref().map(|p| {
-                let mut ps = p.ps.clone();
-                ps.sent_angles();
-                Rc::new(ps)
-            });
+            *a = p.as_ref().map(|p| Rc::new(p.ps.clone()));
         }
-        self.history.push_front((now_ms, self.archive.clone()));
+        // `SV_ArchiveSnapshot` (0x816b6a8) caches a keyframe raw and codes
+        // each frame after it against it, so a killcam's angle reads back
+        // sent once unless it still equals the keyframe's: a view of -354
+        // shorts archives as -353 and goes out as -352 (gdb at 0x80a68b8,
+        // cod4-combat.md 7 and 7.2).
+        let frame = self.archive_frames;
+        self.archive_frames += 1;
+        let fps = self.sv_fps as u64;
+        let row = match &self.archive_key {
+            Some((key, base)) if frame - key <= fps => (self.players.iter().enumerate())
+                .map(|(i, p)| {
+                    let key = base
+                        .get(i)
+                        .and_then(Option::as_deref)
+                        .filter(|k| k.word(ps!("otherFlags")) & POF_PLAYER != 0)
+                        .unwrap_or(&ZERO_PS);
+                    p.as_ref().map(|p| {
+                        let mut ps = p.ps.clone();
+                        ps.archived_angles(key);
+                        Rc::new(ps)
+                    })
+                })
+                .collect(),
+            _ => {
+                self.archive_key = Some((frame, self.archive.clone()));
+                self.archive.clone()
+            }
+        };
+        self.history.push_front((now_ms, row));
         self.history.truncate(self.history_frames());
         // What the shared builtins queue for CoD1's engine: the playerstate
         // here is the level's own, and its bots read the level, not the
@@ -2520,6 +2571,32 @@ fn edge_notifies(ps: &PlayerState, seen: &mut super::FrameEdges) -> [Option<&'st
     ];
     *seen = now;
     out
+}
+
+/// mp_crash with `probe`'s `war.gsc` as the gametype's script and no
+/// client, as `tools/run_probe_cod4_gsc.sh` runs it on retail, so no
+/// `_gameobjects` pass deletes the S&D objectives; a frame past the load as
+/// the probes wait one, so the brush entities clip. `None` without
+/// `COD4_DIR`.
+#[cfg(test)]
+pub(crate) fn probe_level(probe: &std::path::Path) -> Option<Cod4Level> {
+    let install = vcod_cod4::testing::cod4_install()?;
+    let mut sv = crate::cod4::Cod4Server::new(
+        crate::cod4::Cod4Config {
+            map: "mp_crash".into(),
+            gametype: "war".into(),
+            hostname: "vcod".into(),
+            max_clients: 8,
+        },
+        7,
+    );
+    sv.set_cvar("sv_pure", "0");
+    sv.set_script_overrides(probe.to_path_buf());
+    sv.load(Some(&install)).unwrap();
+    let mut level = sv.game.level.take().unwrap();
+    let t = level.level_time();
+    level.run_frame(t + 50);
+    Some(level)
 }
 
 #[cfg(test)]

@@ -225,7 +225,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     turrets, killcam archive, gametypes.
   - `game/cod4/`: loads CoD4 1.7's zones and runs its level: the gametype's
     scripts, the clients' playerstates and their pmove over the map's clip
-    map, combat (`combat.rs`, `bullet.rs`), missiles, entity damage,
+    map, combat (`combat.rs`, `bullet.rs`), missiles, blasts (`radius.rs`,
+    the missiles' and the script's `radiusDamage`), entity damage,
     corpses, turrets, vehicles, the use key, weapons.
   - What CoD2's and CoD4's levels share: `game/use_list.rs` (the use
     list's constants, score, sort and cuts), `game/mantle_block.rs` (the

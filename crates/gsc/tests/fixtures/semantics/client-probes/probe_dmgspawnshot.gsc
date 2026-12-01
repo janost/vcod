@@ -12,7 +12,11 @@
 //	`probe_fine 1` moves it by sixteenths of a unit instead; `probe_fine 2`
 //	aims square at the first flat axial wall about the spot (`PROBE wall
 //	<normal>`) and
-//	moves the copy's wall by sixteenths along its normal.
+//	moves the copy's wall by sixteenths along its normal; `probe_fine 3`
+//	stands him at (-264, 776) on mp_carentan and aims at flat floor patch
+//	355 160 units east, its face at z 0 with nothing under it for 8 units,
+//	off its facets' seams, and moves the copy's patch by sixteenths as
+//	`probe_fine 1` moves its ground.
 //
 //	PROBE phase <name> <trigger origin>
 //	PROBE damage <dmg> <attacker> <mod>
@@ -109,6 +113,11 @@ run()
 			target = g;
 	}
 	wall = undefined;
+	if (getcvarint("probe_fine") == 3)
+	{
+		spot = ground_at((-264, 776, 0));
+		target = ground_at((-104, 776, 0));
+	}
 	if (getcvarint("probe_fine") == 2)
 	{
 		// The first wall straight ahead along an axis of a tdm spawn

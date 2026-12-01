@@ -3178,12 +3178,15 @@ impl Host for GameHost {
         self.ents.get(ent).is_some()
     }
 
-    /// A `spawn_then` is either a `radiusDamage` victim's
-    /// `CodeCallback_PlayerDamage`, whose walk goes on to the next victim, or
-    /// a `CodeCallback_PlayerKilled` whose token is the victim's slot.
+    /// A `spawn_then` is a `radiusDamage` victim's
+    /// `CodeCallback_PlayerDamage` (CoD1's walk or CoD4's), whose walk goes on
+    /// to the next victim, a vehicle's death, or a
+    /// `CodeCallback_PlayerKilled` whose token is the victim's slot.
     fn spawn_returned(&mut self, cx: &mut Cx, token: u32) {
         if token == crate::game::builtins::combat::BLAST_TOKEN {
             crate::game::builtins::combat::blast_step(self, cx);
+        } else if token == crate::game::cod4::radius::BLAST4_TOKEN {
+            crate::game::cod4::radius::step(self, cx);
         } else if token == crate::game::vehicle::die::DIE_TOKEN {
             crate::game::vehicle::die_next(self, cx);
         } else {

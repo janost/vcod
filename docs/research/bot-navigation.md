@@ -4949,7 +4949,8 @@ runs):
   and stuck kills than master.
 
 Left open: a hull wedged front and back (seed 103) neither backs out nor
-turns, and its riders sit to the 5 s of contact that gets them out.
+turns, and its riders sit to the 5 s of contact that gets them out
+(3.13.30).
 
 ### 3.13.25 The give way's stillness read off the origin, 2026-11-30
 
@@ -5372,8 +5373,9 @@ driven 25 600). VERIFIED (the runs):
   is gone, and kills and vehicle kills rise on every row.
 
 Left open: a roam whose route ends in a pocket or by the map's edge, where
-every way on turns the hull round (seeds 229 and 204 above); seed 377's
-goal swapping between a tank to board and another spot.
+every way on turns the hull round (seeds 229 and 204 above; 3.13.30);
+seed 377's goal swapping between a tank to board and another spot
+(bot-objectives.md 10.22).
 
 ### 3.13.29 A pen held through a plan out over a dead edge, 2026-12-01
 
@@ -5450,7 +5452,119 @@ set). VERIFIED (the runs):
 Left open: the other rows above, and a rider let out where its own
 parked hull pens it; the `kill` is its only way out.
 
-### 3.13.30 CoD4's jump cost, a ladder's ends and mp_bloc's radio room, 2026-12-01
+### 3.13.30 A roam's end with no room to turn, and a hull wedged front and back, 2026-12-01
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.28 left a roam whose route ends in a pocket or by the map's edge,
+and 3.13.24 a hull wedged front and back. Traced on master 9747fbbdd,
+release, 3.13.23's setting (`bot_match UO=1 MAPS=mp_cassino
+GAMETYPE=tdm TICKS=1800`), with a temporary per-tick print of each
+driver's hull, keys, waypoint, goal and `Rider` counters, of each drive
+plan's nodes, of each back-off in contact and of each contact clock that
+reached 5 s. Ticks are the level's. VERIFIED (the print):
+
+- Seed 229 (`gated` 32): bot 1's tank drives a roam up to its end at
+  (2350, -521) from the south, in contact from tick 790. At tick 823, at
+  (2252, -539) and yaw 58, the next roam's route runs back south
+  ((2208, -572), (2160, -619) on). The tank turns in place from 52 to -35
+  free, strikes there, grinds to -67, drives into the wall and stalls,
+  backs off to (2208, -432) at tick 940 and turns again in contact to
+  tick 990: 170 ticks round one pocket, its gunner (bot 3) gated.
+- Seed 204 redrawn (`gated` 22): the roam planned at tick 1052 ends at
+  (4847, -2154) by the map's east edge. At tick 1185 the next roam's
+  plan finds no node, and the next tick's runs back west. Turning from
+  yaw 0 toward (4556, -2069), the hull is in contact at once and stops
+  at yaw 23; after a back-off its second turn, at (4641, -2088), grinds
+  from yaw 1 to -38, and the driver gets out on its 8 s headway at tick
+  1335.
+- Seed 121 (seed 103's wedge of 3.13.24 does not come on master since
+  the game diverged): bot 1's tank faces up the lane from (3024, -719)
+  to (2784, -478), yaw 142. A replan at tick 792 runs its route back down
+  the lane. The turn holds in contact from tick 801;
+  the back-off at 831 swings the hull 85 units down the lane, and its
+  next turn holds again until the contact reaches 5 s at tick 882. The
+  back-off before (ticks 771 to 800) had ended in contact 19 units from
+  where it set off, so "out" below gets the driver out at tick 830.
+
+A roam's node (`roam_node`) needed only the hard fit, 0.75 of the half
+width: ahead of the hull or not, its route could end where the hull's
+length does not turn, and the next roam turned it round there. INFERRED
+(the code).
+
+The fixes:
+
+- "Room": a roam's node is one the box of the hull's half length fits
+  on (`HullSize::long`, the box `plan_route` already reads a node's room
+  by), so the route ends where the hull turns round
+  (`server::bot_vehicles::tests::a_roam_ends_where_the_hull_has_room_to_turn`).
+- "Out": a turn in place judged blocked (its window or its contact
+  ticks, 3.13.24) after a back-off that ended in contact less than
+  `STALL_DIST` (45) from where it set off gets the driver out
+  (`Rider::backed_nowhere`;
+  `bots::tests::a_tank_wedged_front_and_back_gets_out_on_its_next_blocked_turn`).
+  It backed off again before, and its riders sat to the 5 s of contact.
+- "Keep" is bot-objectives.md 10.22's.
+
+Tried and not kept, over seeds 0 to 127 or 0 to 255 as 3.13.23: a tank
+back-off steered with its back on a waypoint behind it raised the
+turning contacts past 5 s 7 to 16 (0 to 127). On seed 121 it backed the
+hull down the lane, but the lane had no room for the next turn either,
+and an arc back-off swings the hull part of the way round where a
+straight one does not. Backing 200 units along the route before each new
+turn read 15 against 12 on top of "room" and "keep" (0 to 255). VERIFIED
+(the runs).
+
+Measured as 3.13.23, seeds 0 to 511, each with its `REDRAW=1` control;
+"fix" is the three together. "Turning 5 s" counts the contact clocks that
+reached 5 s with a turn in place in them (3.13.24's last column), "outs"
+the blocked turns after a back-off that made no ground (on master they
+backed off again). One standard error of kills 39 to 42, of `blocked`
+359 to 535. VERIFIED (the runs and the print):
+
+| Build | seeds | gated | matches | stalled | kills | blocked | down | turning 5 s | outs |
+|---|---|---|---|---|---|---|---|---|---|
+| master | 0-255 | 102 | 3 | 31 | 3235 | 4738 | 1161 | 18 | 7 |
+| master, redrawn | 0-255 | 44 | 3 | 17 | 3179 | 4820 | 612 | 10 | 3 |
+| master | 256-511 | 251 | 3 | 251 | 3225 | 4961 | 531 | 15 | 5 |
+| master, redrawn | 256-511 | 13 | 1 | 13 | 3200 | 4422 | 867 | 17 | 4 |
+| fix | 0-255 | 17 | 2 | 17 | 3195 | 4923 | 968 | 9 | 6 |
+| fix, redrawn | 0-255 | 0 | 0 | 0 | 3173 | 4712 | 818 | 9 | 4 |
+| fix | 256-511 | 129 | 5 | 5 | 3214 | 4747 | 585 | 13 | 8 |
+| fix, redrawn | 256-511 | 68 | 3 | 7 | 3177 | 4675 | 660 | 11 | 5 |
+
+`bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+127; one standard error of kills 30, of vehicle kills 28, of ground
+driven 28 500). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1657 | 696 | 807 | 428 773 | 1 325 958 | 1 |
+| fix | 1604 | 717 | 816 | 453 771 | 1 410 805 | 3 |
+
+- VERIFIED (the runs): the tickets' seeds. Seed 229's 32 and seed 204
+  redrawn's 22 read 0; seed 92's 31 (10.22) reads 0; seed 377 reads 0 on
+  both. Over the four rows turning contacts past 5 s fall 60 to 42 and
+  `stalled` 312 to 29; `gated` 410 to 214.
+- VERIFIED (the runs, `STALLS=1`, the print): of "fix"'s windows, seed
+  412 (86) is a tank driving its roam into the wall at (1840 to 1930,
+  -2250 to -2320) on forward keys, a route through a bend its hull
+  scrapes, not a turn; seed 375 redrawn (35) and 328 redrawn (26) are
+  tanks turning in place in contact at (2568, -1127) and (-297, -635).
+  Not traced further.
+- Kills fall in every row: -40, -6, -11 and -23 in `bot_match` (each
+  under one standard error) and -53 in
+  `bot_vehicles` (1.8). Vehicle kills +21, seated bot-ticks +25 000 and
+  ground driven +84 800 (3 standard errors): riders ride longer, and
+  fight less on foot. INFERRED (the counts).
+- Kept, all three: the windows traced are gone, `stalled` falls in
+  every row and the turning contacts over the four.
+
+Left open: a tank whose route scrapes a bend on forward keys (seed 412
+above); a hull still turning in place in contact (seeds 375 and 328
+redrawn).
+
+### 3.13.31 CoD4's jump cost, a ladder's ends and mp_bloc's radio room, 2026-12-01
 
 Retail has no bots; measured on vcod-server only.
 

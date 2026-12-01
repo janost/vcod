@@ -943,7 +943,9 @@ of the body's box along its yaw at `g_dropForwardSpeed` (10) and up at
 `g_dropUpSpeedBase` (10) (VERIFIED, the defaults), falling under gravity. INFERRED (`Drop_Item`, `LaunchItem`). The three
 `crandom` spreads are drawn and added (10.9). The start at the hand's tag
 and `G_RunItem`'s fall and rest are 6.1.
-`itemWeaponSetAmmo(clip, stock)` keeps the counts. A living player the
+`dropItem` fills the item's two ammo slots off the dropper and
+`itemWeaponSetAmmo(clip, stock [, alt])` sets one (cod4-gsc.md 9.1.2).
+A living player the
 item touches (6.2), falling or at rest, who holds the same weapon takes
 clip and stock into the reserve up to `maxAmmo` (+820) and the item goes
 (`Touch_Item`, `WeaponPickup_Touch`, `Add_Ammo`). INFERRED. The touch's
@@ -1348,10 +1350,10 @@ reads the field into the killcam frame
   client+0x108) read the shooter's live pitch -1.0382 (cmd -189 shorts)
   and the killcam follower's copy -1.03271, -188 shorts. VERIFIED live.
   So a view of -354 shorts archives as -353 and goes out as -352, which
-  the plate capture's killcam reads. VERIFIED live. That the archive is
-  `SV_ArchiveSnapshot`'s `MSG_WriteDeltaPlayerstate` read back is
-  INFERRED (the quantization's shape). Ours sends the archive's angles
-  once (`PlayerState::sent_angles`) as it records it.
+  the plate capture's killcam reads. VERIFIED live. The archive is
+  `SV_ArchiveSnapshot`'s `MSG_WriteDeltaPlayerstate` read back against a
+  raw keyframe, so an angle still equal to the keyframe's reads back
+  uncoded (7.2). VERIFIED (the instructions).
 - The follower gets the entities of the snapshot round `archivetime`
   back (each round's kept 200 frames, the playerstates' look-back; 7.1):
   retail's killcam frames carry the victim's living body (entity 0,
@@ -1439,6 +1441,56 @@ stores its cmd's buttons there. INFERRED, unconfirmed on 1.7. vcod reads
 the CoD4 words for all three (`builtins::cod4_script`); the live gate's
 press ends the killcam a frame later. Trap: CoD1's last-cmd word, which a
 follower's cmds never reach, never skips.
+
+### 7.2 The archive's keyframes
+
+`SV_ArchiveSnapshot` is `cod4_lnxded` 0x816b6a8, called once a server
+frame through 0x817afee (0x817b6ba; callers 0x8177330, 0x8177378).
+VERIFIED (the instructions) where no label says otherwise:
+
+- It looks through the newest 512 cached frames (0x816b6b8..0x816b722)
+  for the newest one of its own (+0x18 clear) no more than `sv_fps`
+  frames back (0x13f181dc, the `sv_fps` dvar's value, set at 0x817899b)
+  whose cached entities and clients are still held (0x816bbf2..0x816bc18).
+- With one found it writes a delta frame: a set bit, that frame's number,
+  then each client's `clientState` and playerstate against the found
+  frame's (0x816bc1e..0x816c177); a client the found frame lacks, or
+  holds without a playerstate, goes against nothing. Nothing is cached.
+- With none it writes a keyframe: a clear bit and every client against
+  nothing (0x816b724..0x816b9b9), and caches the frame with each client's
+  playerstate as the game left it, the current hudelems up to the first
+  empty one cleared (memcpy at 0x816b8af, memset at 0x816b8d4). A
+  keyframe therefore lands every `sv_fps + 1` frames.
+- The snapshot info's byte +0xd is set (0x816b6b4), which sends the
+  `-87` view angles whenever they differ (0x813fa4d) and skips the
+  predicted origin's echo test (0x813f5ab).
+- `SV_GetArchivedClientInfo` (0x81795e2) takes the frame through
+  0x8178d0e: a cached frame as it is, else read out of the buffer and
+  cached. A delta frame reads its base frame first (the recursive call
+  at 0x8179158) and each playerstate against the base's
+  (0x8179436), so a field the writer left out keeps the keyframe's raw
+  word.
+- `SV_SpawnServer` clears the archive (0x8174be9) ahead of its three
+  frames at 100 ms (0x8174d0a..0x8174d29), and the map restart the same
+  (0x816c455, 0x816c4bb..0x816c4da); those frames run `G_RunFrame`
+  through 0x817562c, which archives nothing. The first keyframe is the
+  first `SV_Frame`'s.
+- At archive time 0 or under (`archivetime + psoffsettime` for a
+  follower) `SV_GetArchivedClientInfo` copies the live playerstate
+  instead (0x80a493a: a memcpy, the current hudelems cleared).
+
+So a killcam frame's angle reads as the client sent it once where it
+still equals the keyframe's by `MSG_ValuesAreEqual`, and twice-coded (a
+short nearer zero for a negative angle) where it changed since. The swap
+capture's target reads the shooter's `delta_angles` twice-coded from the
+teleport at 43100 to 43350 and once-coded from the keyframe at 43400 on,
+the yaw once-coded from the keyframe at 44450. VERIFIED live
+(`play-1.7-swap-target.txt`). vcod: `Cod4Level`'s `archive_key`,
+`PlayerState::archived_angles`, `Cod4Level::restart_archive` after the
+spawn frames; `cod4_use_key_swap_ab` matches every row. VERIFIED (the
+gate). A keyframe evicted from the cache (16384 entities, 4096 clients,
+512 frames) reads back coded once; vcod keeps every keyframe raw.
+INFERRED (no capture fills the cache).
 
 ## 8. `cod4_combat_ab`
 
@@ -2267,10 +2319,13 @@ bounce's spin reads it to the bit. VERIFIED (the disassembly, the gate).
   (`Scr_GetVector(0)`, `Scr_GetFloat(1..3)`); the attacker from argument 4
   when `Scr_GetNumParam() > 4` and it is defined, else the world entity
   (0x84bbd78); means of death from argument 5, else 14 (`MOD_EXPLOSIVE`);
-  weapon from argument 6, else -1. VERIFIED (the disassembly). vcod's CoD4
-  level takes the attacker and the method's inflictor and ignores the
-  means of death and weapon (no stock call passes them). VERIFIED
-  (`cod4::gametype_tests::a_bomb_blast_credits_its_attacker`). Trap:
+  weapon from argument 6, else -1. VERIFIED (the disassembly). It copies
+  the word `setPlayerIgnoreRadiusDamage` sets (0x83724a4) into the one
+  `G_RadiusDamage` reads (0x83724a0), calls `G_RadiusDamage` (0x80b2f8c)
+  with the inflictor also as `ignore`, cone cosine 1.0 and no cone
+  direction, and zeroes the word after (0x80bdb2f..0x80bdb82). VERIFIED
+  (the instructions). vcod: `game::cod4::radius::radius_damage`, the
+  walk a missile's burst runs (10.10.1). Trap:
   CoD1's builtin drops every argument past the fourth, so the `sd` and
   `sab` bombs (`visuals[0] radiusDamage(..., player)`) and a destructible
   car's blast (`self.damageOwner`) kill as the world, and the stock
@@ -2281,6 +2336,89 @@ bounce's spin reads it to the bit. VERIFIED (the disassembly, the gate).
   name of `weapClass` (offset 0x130). VERIFIED (the disassembly). So
   `checkHit("none")`, which a blast's `Callback_PlayerDamage` runs, reads
   `"none"` (trap: not "unknown weapon"). VERIFIED (the same test).
+
+#### 10.10.1 The script blast
+
+`G_RadiusDamage` (0x80b2f8c), as a script's call reaches it. VERIFIED (the
+instructions), each item:
+
+- Arguments: origin +8, inflictor +0xc, attacker +0x10, inner +0x14,
+  outer +0x18, radius +0x1c, cone cosine +0x20, cone direction +0x24,
+  `ignore` +0x28, means of death +0x2c, weapon +0x30 (the pushes at
+  0x80bdb3e..0x80bdb7a, the reads at 0x80b2f98..0x80b32a3).
+- No attacker returns at once (0x80b2f9b..0x80b2fa0); a radius under 1 is
+  1 (0x80b2fa6..0x80b2fb1, 0x80b333c).
+- The area list is taken over the origin less and plus the radius times
+  √2 (0x3fb504f3 at 0x8219ad8; 0x80b2fc4..0x80b3008), contents -1, up to
+  0x400 entities (0x80b300b..0x80b3032).
+- A client's distance is to `r.currentOrigin`, as any non-brush entity's:
+  each difference stored, the squares summed on the stack and held under
+  the stored square of the radius (`jb`, 0x80b310e..0x80b311a), the root
+  stored (0x80b316d..0x80b3171).
+- The damage is `(inner - outer)` times `1 - dist / radius` (the quotient
+  stored, 0x80b325f) plus `outer`, times `CanDamage`'s share, stored and
+  truncated (0x80b3250..0x80b3286); the push is `r.currentOrigin - origin`
+  with 24 added on z, each stored once (0x80b31e7..0x80b3217); `G_Damage`
+  gets flags 5, the means of death, the weapon and hit location 0
+  (0x80b321a..0x80b32aa).
+- `CanDamage` (0x80b1f60) tests the cone only with a cone direction set
+  (0x80b2123..0x80b2151): the script's call has none.
+- `G_Damage` (0x80b16c0) hands a client to `G_DamageClient` (0x80b14f8)
+  with its arguments as they are; on an entity open to damage a NULL
+  inflictor or attacker becomes the world entity (0x84bbd78,
+  0x80b1738..0x80b1754).
+- `G_DamageClient` with weapon -1 takes the inflictor's, else the
+  attacker's: a client's held weapon (its offhand under `weapFlags`
+  0x300 or a flag at ps+0xe, 0x80b1639..0x80b164b), any other entity's
+  `s.weapon` (+0xc4), else 0 (0x80b1625..0x80b16b8). A weapon whose def
+  (0x805f31a) has `weapType` 0 and `weapClass` not 7 scales the damage by
+  its own location table, any other by `mp_lochit_dmgtable`
+  (0x836f620), truncated and at least 1 (0x80b1587..0x80b15af);
+  `MOD_MELEE` skips the scale (0x80b1581).
+
+`crates/cod4/tests/fixtures/gsc/radius_damage/maps/mp/gametypes/war.gsc`
+(2026-12-01): `cod4_lnxded` on mp_crash (`war`, no client, through
+`tools/run_probe_cod4_gsc.sh`), a red sedan script model `car` at
+(429, 126, 1500), not open to damage, and model-less script models open to
+damage; each phase sets off one `radiusDamage(blast, 300, 200, 50)` from
+(429, 6, 1530) and logs every `damage` notify. VERIFIED (the run), each
+item:
+
+- `line`: `aside`, 240 off on the open side, took 80 (`worldspawn`,
+  `MOD_EXPLOSIVE`, point the blast's centre, direction (0, -240, 24)
+  unnormalized, model, tag and part empty, flags 5); `behind`, 240 off past
+  the car, nothing. The car stopped all five of `CanDamage`'s lines.
+- `car`: with the car open to damage it took 138 (123.69 off, its
+  physics bounds' box), direction (0, 120, -6); `behind` still nothing.
+- `method`: `car radiusDamage(...)`: the car took nothing (`ignore`) and
+  `behind` took 80: the inflictor is passed in each line.
+- `args`: `radiusDamage(..., aside, "MOD_GRENADE_SPLASH",
+  "frag_grenade_mp")`: each `damage` named `aside` (a `script_model`) and
+  `MOD_GRENADE_SPLASH`; `aside`, the attacker, took 80 too.
+- `order`: targets spawned `o1` (x + 100), `o2` (x - 100), `o3` (y + 100)
+  about (429, 126, 1500), a blast at that point: `o2`, `o3`, `o1`, 150
+  each. With `o1` moved to y - 100: `o2`, `o1`, `o3`. The area list's order
+  follows the place, not the spawn or the last link (cod4-collision.md
+  3.4.1.5).
+- `trace`: `bulletTracePassed` from the blast to `aside`'s origin read 0:
+  the line ends inside the model-less target's link box, which the trace
+  meets. INFERRED (the box); vcod's script traces meet no model-less
+  script model and read 1.
+
+vcod: `game::cod4::radius` holds `G_RadiusDamage` and `CanDamage` over
+the host, which a missile's burst (`Cod4Level::radius_damage`) and the
+builtin (`radius_damage`) share: one walk of the clients by slot, then
+the helicopters and the entities open to damage by number, each measured
+at its turn (`victims`). The builtin's client runs
+`CodeCallback_PlayerDamage` as a `spawn_then` before the next victim is
+measured, its playerstate the level's after his last cmd
+(`Cod4HostState::states`) at a `setOrigin`'s point; an entity's notifies
+wake their waiters once the call returns. The weapon is the held one,
+the offhand arm left out. `radius::tests::script_radius_damage_reaches_what_retails_reaches`
+runs the probe and reads every phase's `damage` lines retail's, sorted
+within a phase; the `trace` row is left out. VERIFIED (the run, ours).
+Before, the CoD4 host ran CoD1's walk: a two-argument `damage` notify, on
+which the probe's handler stopped.
 
 ## 11. The anim script
 
@@ -2340,21 +2478,24 @@ the `damage` notify alone, counting their own health per part.
   first clear trace inside the cone and stops there, nothing when none is
   clear (the five tries from 0x80b2bfa, each clear one jumping to
   0x80b2f46, which returns 1). VERIFIED (the disassembly).
-  `missile::LineScore` holds both. Trap: scored as a client, a sedan or
+  `radius::LineScore` holds both. Trap: scored as a client, a sedan or
   barrel next to a frag takes only a third a line.
-- vcod: a frag's or rocket's blast meets such an entity by its model's
-  collision surfaces' bounds (`Cod4HostState::model_coll`), unturned, a
-  grenade or a model-less script model by its link box, and takes the arm
-  above with empty names (`game::cod4::entity_damage`); a round meets its
-  collision triangles (13.1). A blast sets off a C4 or claymore that
-  `_weapons.gsc` opened to damage, and a C4 lying in a blast's line stops
-  it (cod4-collision.md 3.4.1.5).
+- vcod: a frag's, a rocket's or a script's blast meets such an entity by
+  its model's collision surfaces' bounds (`Cod4HostState::model_coll`),
+  unturned, a grenade or a model-less script model by its link box, and
+  takes the arm above with empty names (`game::cod4::radius`,
+  `entity_damage::blast_box`); a round meets its collision triangles
+  (13.1). A blast sets off a C4 or claymore that `_weapons.gsc` opened to
+  damage, and a C4 or a script model lying in a blast's line stops it
+  (10.10.1; cod4-collision.md 3.4.1.5).
   `rounds_shoot_a_backlot_sedan_until_it_blows` holds a player's fire on
   an mp_backlot sedan until it burns and blows. VERIFIED (the test).
 - The car's explosion is the script's `self radiusDamage(origin, range,
   max, min, self.damageOwner)` (`_destructible.gsc`
   `destructible_explode`), attacker and inflictor as in 10.10; its walk
   damages nearby cars through the same entity arm. VERIFIED (the script).
+  The car is the inflictor and `ignore`, so it takes none of its own blast
+  and stops none of its lines (10.10.1). VERIFIED (the take).
 - With rounds stopping at the cars, six-bot `bot_match` (`dm` and `war`,
   mp_backlot and mp_carentan, 6 000 ticks, seeds 1-12 summed) killed 1 982
   against 2 266 and hit 7 687 rounds against 8 596, mp_backlot `dm` most

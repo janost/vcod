@@ -511,7 +511,7 @@ fn player_physics_trace(
 
 /// `CanDamage` from `origin` to `ent`: a client's five points (the middle
 /// of the body and four 15 to the sides, half the eye's height up and
-/// down; `Cod4Level::body_share`'s), any other entity's origin; the
+/// down; `radius::body_share`'s), any other entity's origin; the
 /// share of them in clear sight, 0 / 1/3 / 2/3 / 1.
 fn cone_trace(
     host: &mut GameHost,
