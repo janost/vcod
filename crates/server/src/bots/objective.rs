@@ -2187,7 +2187,10 @@ mod tests {
         v.uo = ctf(Some(site(2000.0)), false);
         assert!(matches!(
             bot.objective_target(&v),
-            Some(ObjTarget::Guard { at: [0.0, 0.0, 0.0], .. })
+            Some(ObjTarget::Guard {
+                at: [0.0, 0.0, 0.0],
+                ..
+            })
         ));
         v.uo = ctf(Some(site(2000.0)), true);
         assert_eq!(bot.goal(&v), Goal::To([2000.0, 0.0, 0.0]), "returns it");
@@ -2195,7 +2198,10 @@ mod tests {
         v.uo = ctf(None, false);
         assert!(matches!(
             bot.objective_target(&v),
-            Some(ObjTarget::Guard { at: [0.0, 0.0, 0.0], .. })
+            Some(ObjTarget::Guard {
+                at: [0.0, 0.0, 0.0],
+                ..
+            })
         ));
         v.uo = ctf(None, true);
         assert_eq!(bot.goal(&v), Goal::To([3000.0, 0.0, 0.0]), "out to theirs");
