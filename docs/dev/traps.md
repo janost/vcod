@@ -1060,6 +1060,15 @@ otherwise.
   edge ran out, short of the 10 s a stranded bot waits for its `kill`,
   and a rider let out in front of a parked tank's nose on mp_kharkov
   pressed the hull 51 s (bot-navigation.md 3.13.29).
+- The vehicle a bot walks to board stays in its `BotView::vehicles`
+  past the 900 a pick reaches (`Server::bot_vehicle_views`), until
+  another comes within the reach. Dropped at 900, a walk that set off
+  away from it swapped the bot's goal with another spot every second
+  (bot-objectives.md 10.22).
+- A roam's node takes the box of the hull's half length (`roam_node`,
+  `HullSize::long`): one with the hard fit only ended routes in pockets
+  and by the map's edge, where the next roam turned the hull round
+  against the walls (bot-navigation.md 3.13.30).
 - A hull passes its route's nodes from 110 (`PASS`), out of a body's
   64-unit `arrived`: a driver is at its goal when the drive route runs
   out, never by `arrived`. A rider's counters (`Rider`) carry across a
@@ -1074,7 +1083,9 @@ otherwise.
   ticks of contact instead, and the contact back-off counts from where
   the last back-off ended. The hull's clock runs on through a back-off
   that grinds; read whole, the next back-off came at once, never trying
-  the turn (bot-navigation.md 3.13.24).
+  the turn (bot-navigation.md 3.13.24). A turn blocked again after a
+  back-off that made no ground in contact gets the driver out: backed
+  off again, the riders sat to the 5 s of contact (3.13.30).
 
 ## CoD2 1.3
 

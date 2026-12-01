@@ -2597,9 +2597,10 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
 ### 10.1 What the server tells the brain
 
 - `BotView::vehicles`: each linked vehicle whose box stands within 900
-  units across of the bot and that `seat::usable` passes for its slot
-  (`G_IsVehicleUsable`: a free seat, under 100 units/s, alive, no grenade
-  in hand, every rider a teammate), in pool order. Only for a bot on foot.
+  units across of the bot, or that the bot walks to board (10.22), and
+  that `seat::usable` passes for its slot (`G_IsVehicleUsable`: a free
+  seat, under 100 units/s, alive, no grenade in hand, every rider a
+  teammate), in pool order. Only for a bot on foot.
 - `BotView::seat`: the seat, the hull's origin, yaw and forward speed,
   whether anyone drives, whether another bot walks up to board it, and the
   world yaw of the seat's gun: a tank's turret off the hull
@@ -2666,8 +2667,9 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   `dguo*` and `it_bot_vehicles_uo` match the base recording
   (cod11-map-cycle.md 4.9).
 - The goal is the brain's own (`Bot::goal`): an enemy, the objective or a
-  roam, which picks a node a hull fits on at least 1200 away, ahead of the
-  hull on its first 12 of 16 draws (bot-navigation.md 3.13.28). A jeep's
+  roam, which picks a node at least 1200 away with room for the box of
+  the hull's half length, where it turns round, ahead of the hull on its
+  first 12 of 16 draws (bot-navigation.md 3.13.28, 3.13.30). A jeep's
   driver leaves the route for an enemy on foot near ahead (10.12).
 - `rightmove` steers both kinds toward the waypoint's bearing past 6
   degrees (positive lowers the yaw: `physics::targets`, the port of
@@ -2676,7 +2678,9 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   took the hull under 45 units in 1.5 s (30 units/s), or turned a tank
   in place under 15 degrees, backs off for 1.5 s with the steer held one
   way; four back-offs, or 8 s of driving, with no 300 units made get it
-  out. A window is judged by the keys it opened under, and a change
+  out, and so does a turn in place judged blocked after a back-off that
+  ended in contact under 45 units from where it set off
+  (bot-navigation.md 3.13.30). A window is judged by the keys it opened under, and a change
   between turning in place and driving opens a new one (10.13). A turn
   in place in contact is judged on its own 30 ticks of contact too
   (bot-navigation.md 3.13.24). The
@@ -2740,7 +2744,8 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   objective once the hull stops (10.17), 90 s in the seat (not
   while shelling a base), 10 s shelling a base with the gun's line never
   on it, four
-  stalls or 8 s of driving under 300 units, the same 8 s for a rider
+  stalls or 8 s of driving under 300 units, a blocked turn after a
+  back-off that made no ground in contact (10.3), the same 8 s for a rider
   with nobody to shoot, 2 s idle in a vehicle nobody drives once the
   tries at its driver's seat are spent (10.14), 5 s of
   the hull's unbroken contact (10.3), or `vc_bot_vehicles` set to 0. Seed 45's gunner, without the
@@ -3951,6 +3956,56 @@ above, totals read at the last multiple of 20000):
 - Kept: the short matches gain kills on every map and breaches overall
   (2 to 4), and the long rounds lose none of their breaches or destroyed
   bases.
+
+### 10.22 A vehicle walked to past the pick's reach, 2026-12-01
+
+Retail has no bots; measured on vcod-server only.
+
+bot-navigation.md 3.13.28 saw seed 377's bot on foot swap its goal every
+20 to 40 ticks between a tank to board and another spot, on a build since
+changed; master 9747fbbdd reads seed 377 `gated` 0. Traced on master with
+a temporary print of each pick and drop of `Rider::target` and each tick
+of the bots near a vehicle, `bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm
+TICKS=1800`, release. VERIFIED (the print):
+
+- Seed 92 (`gated` 31): bot 0 at (4093, -2030) picks the tank at (3138,
+  -2296) at a gap of 898 to 900 from its box. The walk's waypoint to it is
+  (4130, -2063), east, away from it; six ticks on the gap is 905 and
+  the tank drops out of `BotView::vehicles`, which lists only boxes
+  within 900 across. The goal falls back to a remembered spot, the
+  waypoint to (4031, -2064), west, and the gap comes back under 900: the
+  tank is picked again. Seven picks and drops over ticks 626 to 706,
+  each walk 4 to 9 ticks long.
+- Over seeds 0 to 127, 426 drops of a walked-to vehicle: 400 within 900
+  (taken, driven off or no longer usable) and 26 at 900 or more, the
+  list's cut.
+
+A drop resets the walk's counters, so its 20 s give-up (`SEEK_TICKS`)
+never ran out. INFERRED (the code, `Bot::think_boarding`).
+
+The fix: the server lists the vehicle a bot walks to board whatever its
+gap, while `seat::usable` passes (`Server::bot_vehicle_views`); the walk
+gives it up at 20 s as before
+(`bot_vehicles::a_bot_walking_to_a_tank_keeps_it_past_the_pick_s_reach`,
+UO). A new pick still reaches 900, and one past it gives way to the
+nearest vehicle within it (`Bot::think_boarding`;
+`bots::vehicle::tests::a_vehicle_in_reach_wins_over_one_walked_to_past_it`):
+kept over it, `tank_bots_lay_their_guns_on_an_enemy`'s second crewman,
+set down beside the crewed tank, walked on to the other one. VERIFIED
+(the gate).
+
+Measured with bot-navigation.md 3.13.30's fixes, in its tables. Drops at
+a gap of 900 or more over seeds 0 to 511 (some still come: a vehicle
+taken or driven off while far). VERIFIED (the print):
+
+| Build | plain | redrawn |
+|---|---|---|
+| master | 113 | 133 |
+| fix | 30 | 14 |
+
+- Seed 92's 31 reads 0. Over seeds 0 to 255, the listing alone (before
+  the in-reach rule): `gated` 102 to 75, `stalled` 31 to 4, kills 3235 to
+  3239. VERIFIED (the runs).
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 
