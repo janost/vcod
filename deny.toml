@@ -3,12 +3,7 @@
 # (.github/workflows/ci.yml).
 
 [advisories]
-ignore = [
-    # Unmaintained, no successor release. Reached only through winit's
-    # Wayland client-side decorations (sctk-adwaita -> ab_glyph ->
-    # owned_ttf_parser), which draw title bars on GNOME Wayland.
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, no fix; winit CSD title bars only" },
-]
+ignore = []
 
 [licenses]
 # Every licence must be compatible with vcod's GPL-3.0-or-later.

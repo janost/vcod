@@ -386,7 +386,7 @@ impl Browser {
     /// before it asks anyone, on a full and a quick refresh alike.
     fn stamp(&mut self) {
         self.stamps
-            .push((self.source, jiff::Zoned::now().datetime()));
+            .push((self.source, jiff::ZonedDateTime::now().datetime()));
     }
 
     fn reset_pings(&mut self) {
