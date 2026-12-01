@@ -379,6 +379,7 @@ impl Follower {
                 self.aside_rest = ASIDE_REST;
                 self.shun = Arc::default();
                 self.shun_through = false;
+                self.shunned.clear();
                 self.drop_path();
                 self.search = None;
                 self.fell = true;
@@ -762,13 +763,17 @@ mod tests {
         );
         assert_eq!(step(&mut f), Some([32.0, 0.0, 0.0]));
         assert_eq!(f.path, [0, 1, 2, 3, 4, 5]);
+        // The shun's bodies went with it: their leaving drops no plan.
+        assert!(!f.bodies_in_way(&g, at.into(), Footing::STANDING, &past));
+        assert_eq!(f.path, [0, 1, 2, 3, 4, 5]);
     }
 
     /// A corridor two nodes wide along +x, a guard standing still over node
     /// 2 and the bot pressed against him nearer node 2 than any other: the
     /// plan round him starts at node 1 behind the bot, not at the node
     /// under him or at node 6 past his side, and never takes node 2
-    /// (mp_rocket `re` seed 33, bot-objectives.md 4.2.3).
+    /// (mp_rocket `re` seed 33, bot-objectives.md 4.2.3). Once he has left,
+    /// the plan takes node 2 again.
     #[test]
     fn a_plan_round_a_body_does_not_start_under_him() {
         use crate::bots::Goal;
