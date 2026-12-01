@@ -673,8 +673,9 @@ otherwise.
   transparent (combat doc 2.7.2).
 - `trap_SightTraceToEntity` (the `trigger_damage` walks) clips a brush
   with no `SURFACE_CLIP_EPSILON`: a round's end 1/16 short of a face
-  misses. Test it with `collision::sight_meets_brush`, never a trace
-  (combat doc 14.8.1).
+  misses. A patch is the other way round: an end up to 0.125 short of its
+  face meets it. Test them with `collision::sight_meets_brush` and
+  `PatchCollide::sight_point`, never a trace (combat doc 14.8.1, 14.8.4).
 - 1.1 MP has no grenade cook; "cooking" in the code means held.
   `grenadeTimeLeft` is `fuseTime` at the pullback and 0 at the throw, and the
   fuse always runs in full from release. UO has a cook (see its section).

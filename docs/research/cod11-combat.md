@@ -9153,7 +9153,8 @@ go through the same brush arm as the copy's. vcod:
 `collision::sight_meets_brush` (an end on or ahead of any face misses) for
 a map trigger's hulls and, through `TraceInput::sight`, for the copy's
 brushes; the copy's terrain keeps its trace arm, whose bare segment
-already reads the ground rows. Before this the copy's brushes took the
+already reads the ground rows, and its patches take the sight trace's own
+patch arm (14.8.4). Before this the copy's brushes took the
 trace's brush clip and fired the 1/16 and 1/8 wall rows.
 
 #### 14.8.2 The `use` arm's count
@@ -9223,6 +9224,85 @@ replay read attacker 0, damage 700, `MOD_PROJECTILE` and the contact
 within 2 ulps (0x43f69fad, 0xc4b2d1d1, 0x43d15de6); the gate holds every
 `PROBE` line. The same print on `vehicle_shell_ab`'s replay read the
 kharkov walk's attacker, damage, mod and contact to 2e-6.
+
+#### 14.8.4 The sight trace's patch arm reaches 0.125 past the end
+
+The sight trace is a walk of its own, not a trace read for a fraction.
+VERIFIED (the instructions, Ghidra's decompile of `cod_lnxded` 1.1d
+checked against `objdump`):
+
+- `trap_SightTraceToEntity` is syscall 0x26, which calls 0x8091d00
+  (`SV_SightTraceToEntity`): the entity's contents against the mask, its
+  link box grown a unit against the segment's box, then 0x80585c8, the
+  transformed sight trace, on the entity's clip model at its origin and
+  angles. INFERRED, the names.
+- 0x8058050 sets up the walk's trace record (fraction 1.0) and sends model
+  0 to the tree walk 0x8057d34, a submodel to the leaf function 0x8057240
+  with its own leaf. The tree walk splits at each node with the extent
+  plus a unit and recurses into both sides, near first, until a leaf
+  answers; it keeps no fraction.
+- The leaf function 0x8057240 tries the leaf's brushes (0x8056d6c, the
+  brush arm 14.8.1 reads) and then, unless `cm_noCurves` (0x831b180) is
+  set, its partitions, each once by the check count (0x831b260), under the
+  mask and the bounds test 0x8054c48 the trace's leaf uses. A terrain
+  partition goes to 0x80537a0, which runs the trace's own terrain arms
+  (0x8052894 for a point, 0x8052a58 for a capsule) on a scratch trace and
+  answers whether its fraction stayed at 1. A patch goes to 0x804ef34,
+  which hands a point (`tw+0xc0`) to 0x804e640 and walks a capsule's facets
+  itself.
+- 0x804e640, the point arm, builds the table the trace's point arm
+  0x804e334 builds (each plane's side and unpushed crossing `d1 / (d1 -
+  d2)`, 99999 where there is none, the float at 0x80cceb0) and walks the
+  facets with the same border test. It drops the trace arm's `crossing <=
+  fraction` gate (0x804e4df, `fcoms 0xc4(%edi)`). At a facet whose
+  crossing passes the borders it returns 0, a hit, when `d1 - d2 > 0`
+  (0x804e8ef) and `(d1 - 0.125) / (d1 - d2) < 1.0` (0x804e8fa..0x804e90b,
+  the 0.125 the float at 0x80cceb4, both kept on the stack).
+
+So a point segment ending up to 0.125 in front of a patch facet meets it,
+where a trace's patch clip needs the end on or behind the face (the
+unpushed crossing within fraction 1) and the brush arm needs it strictly
+behind (14.8.1). INFERRED: the 0.125 is the trace's `SURFACE_CLIP_EPSILON`
+left in a test that compares the pushed fraction with 1.
+
+VERIFIED (the instructions), 1.5b's `cod_lnxded`: the point arm is
+0x804feab, between the trace's 0x804f9b3 and `CM_CheckFacetPlane`
+0x805036e. It stores each table distance (0x804ffb8, 0x804fffd) and, at the
+struck facet, `d1` (0x80502ac) and `d2` (0x80502f1), tests `d1 - d2 > 0`
+unrounded (0x8050303) and `(d1 - 0.125) / (d1 - d2) < 1.0` on the stack
+(0x8050310..0x8050333, the 0.125 at 0x80d6cf8). VERIFIED, UO 1.51b's
+`coduo_lnxded` 0x804fd53 matches it instruction for instruction (319
+lines, absolute addresses masked), its 0.125 at 0x80dc4f8.
+
+VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, 2026-12-01, all three
+logging the same lines): `client-probes/probe_dmgspawnshot.gsc` with
+`probe_fine 3` on mp_carentan, the kar98k client standing at (-264, 776)
+and firing at floor patch 355 (lump-24 record 359, a flat 3x3 patch facing
++z at z 0, 8 units of air under it) 160 units east, off its facets' seams.
+The round ends 0.125 over the face; the spawned trigger's world copy is
+moved up and down by sixteenths:
+
+| copy's patch against the world's | the end over the copy's face | fires |
+|---|---|---|
+| 1/16 up | 1/16 | yes |
+| 1/8, 3/16, 1/4 up | on it, 1/16 and 1/8 under | yes |
+| 1/16 down | 3/16 | no |
+
+The 1/16 row is the patch arm's reach: a brush or terrain face 1/16 under
+the end fires nothing (14.8.1). A first site at the patch's middle,
+(-112, 768), read the same on 1.1d, but the 1.5b and UO `bulletTrace` that
+picks the target there falls through the seam where the four facets meet
+to the terrain at z -8 (the stored build's cracks, bsp-ibsp59-format.md,
+"Patch collision on 1.5 and UO"), hence the move off it.
+
+vcod: `PatchCollide::sight_point` is 0x804e640's test on the trace arm's
+table, and `collision::sight_patch` runs it, behind the bounds test, for
+every patch a `TraceInput::sight` walk reaches (`CollisionWorld::copy_sight_trace`).
+`dmgtrig_ab::a_round_on_a_world_copys_patch_matches_retail{,_uo}` hold the
+lines; before, ours took the trace's patch clip and fired nothing at 1/16
+up. vcod's sight walk is the trace's, kept to a yes or no: every prim it
+skips lies past a hit it already has. The capsule arm of 0x804ef34 is not
+ported: no caller sight-traces a box.
 
 ---
 
