@@ -580,6 +580,9 @@ pub struct BasBaseView {
     pub ours: bool,
     /// Its health is gone: the other side can plant a charge on it.
     pub breached: bool,
+    /// Its health fell within the last [`crate::bots::BAS_HIT_MS`]: the other side
+    /// shoots at it, as each side's HUD shows of its bases.
+    pub hit: bool,
     /// A charge ticks on it.
     pub planted: bool,
     /// While planted, whole seconds before the charge blows.

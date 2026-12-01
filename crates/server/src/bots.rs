@@ -52,14 +52,14 @@ pub(crate) use grenade::{
 use grenade::{GRENADE_MIN, GRENADE_RANGE, Stage, ThrowFor};
 use menus::WEAPON_MENUS;
 pub(crate) use menus::{WEAPON_MENUS_UO, WeaponMenu, menu_weapons};
+pub(crate) use objective::{
+    BAS_HIT_MS, GuardHold, PICKUP_SIDES, RADIO_HEIGHT, RADIO_HEIGHT_COD2, RADIO_MARGIN,
+    inside_site, pickup_side,
+};
 pub use objective::{BREACH_CLEAR, BREACH_MIN, BREACH_NEAR, BREACH_RANGE};
 use objective::{
     CAREFUL_CROUCH, DRY_TICKS, ObjTarget, Objective, PLAYER_HEIGHT, SHORT_GAIN, SHORT_TICKS,
     SHUN_TICKS, SITE_MARGIN,
-};
-pub(crate) use objective::{
-    GuardHold, PICKUP_SIDES, RADIO_HEIGHT, RADIO_HEIGHT_COD2, RADIO_MARGIN, inside_site,
-    pickup_side,
 };
 use sight::Recall;
 pub(crate) use sight::{
@@ -1488,6 +1488,7 @@ mod tests {
             at,
             ours,
             breached: false,
+            hit: false,
             planted: false,
             blows_in: None,
             charge: None,

@@ -517,7 +517,7 @@ The engine (`cod_lnxded` 1.5b; virtual addresses):
   1.1d skips the scale at 0, so a 1.1 `timescale 0` runs at full speed
   (disassembly of 0x80716b2 against 1.1d's 0x806e32c, VERIFIED).
 - `map` and `map_restart` set a `timescale` at or under 0 to 1 (0x80876aa,
-  0x8087777, VERIFIED). A restart in a timeout leaves 1628 and 1629 standing,
+  0x8087777, VERIFIED; 12.2). A restart in a timeout leaves 1628 and 1629 standing,
   since the table survives a restart and `G_InitGame` writes neither
   (INFERRED).
 
@@ -550,6 +550,39 @@ vcod:
   and the timein a second apart) and holds ours to its command stream and its
   142 snapshots at one `serverTime` (ours 140; the capture's commands left on
   the probe's wall clock).
+
+### 12.2 The `timescale` reset at a level boundary
+
+- 1.5b: `SV_Map_f` (`0x80875e1`) tests `com_sv_running` (`0x8360560`)
+  `integer` at `0x8087689` and, when it is set and `timescale`
+  (`0x835f4b4`) `value` is at or under 0 (`fldz`/`fucompp`/`jae` at
+  `0x8087694..0x808769e`), calls `Cvar_SetValue("timescale", 1.0)`
+  (`0x807317f`, the name at `0x80dd737`) at `0x80876b1`. That is after the
+  `FS_ReadFile` of the bsp (`0x8087635`), whose failure returns at
+  `0x8087652`, and before the restart-or-spawn choice. `SV_MapRestart_f`
+  (`0x808773a`) makes the same test and call at `0x808775c..0x808777e`,
+  after its own running check and ahead of the `Cvar_Get` of `g_gametype`.
+  `Cvar_SetValue` writes an integral value through `"%i"` (`0x80731b9..`).
+  VERIFIED (the instructions).
+- UO 1.51b: `SV_Map_f` (`0x80880c9`) at `0x8088190..0x80881bd`
+  (`com_sv_running` `0x84897c0`, `timescale` `0x8488714`, `Cvar_SetValue`
+  `0x8073817`), `SV_MapRestart_f` at `0x8088347..0x8088369`. VERIFIED (the
+  instructions).
+- 1.1d: neither has it. Past the bsp read (`0x8083ce3`), `SV_Map_f`'s only
+  cvar writes are the two `sv_cheats` `Cvar_Set`s (`0x8083dbd`,
+  `0x8083dd1`), and `SV_MapRestart_f` (`0x8083de4`) calls nothing but
+  `Com_Printf` between its same-frame and running tests and
+  `VM_Call(gvm, 16)` (`0x8083e2b`). VERIFIED (the instructions).
+
+INFERRED, off those branches: the first map of a run (`com_sv_running` still
+0) keeps a `timescale` the command line set, a `map` naming a map the paks
+lack keeps it too, and a `map_restart` that returns on the same-frame test
+(map-cycle doc 5.5.1 step 7) has reset it already.
+
+vcod: `Server::reset_timescale`, called from the `map` command of a running
+server ahead of the choice and from `Server::map_restart` after its running
+check, on 1.5 and UO only. `a_15_restart_resets_a_stopped_timescale` holds
+the first load and the restart on all three builds.
 
 ## 13. Server side
 

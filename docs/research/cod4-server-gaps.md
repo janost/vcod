@@ -210,6 +210,10 @@ and `bravo` (a spectator); the console commands went over rcon, then
   `Bullet_FireExtended`'s contents bit (cod4-combat.md 13.1, 13.2). The
   stock destructible cars and barrels break under rounds and blasts
   (13, `game::cod4::entity_damage`).
+- Rounds and a missile's step meet grenades by their projectile model's
+  collision, the shooter's own included, and a missile's knock damages an
+  entity open to damage, so a C4 goes off under fire
+  (cod4-collision.md 3.4.1.4).
 - `setPlayerAngles` sets the view and `delta_angles`.
 - A hit's playerstate half lands when the `finishPlayerDamage` call
   returns, the push on what the killed callback's `clonePlayer` reads, so

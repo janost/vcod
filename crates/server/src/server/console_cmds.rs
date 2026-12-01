@@ -58,6 +58,8 @@ impl Server {
     /// gametype scripts) has no level left to fall back to, so it ends the
     /// process through [`Self::take_fatal`].
     pub(super) fn exec_console_line(&mut self, line: &str, now: Instant) -> bool {
+        // Whatever the line reads of the `g_gametype` latch.
+        self.adopt_script_gametype();
         self.game.argv1 = crate::game::say::tokenize(line)
             .into_iter()
             .nth(1)
@@ -81,6 +83,9 @@ impl Server {
                 if !noautoexec {
                     self.exec_map_cfg(&map);
                 }
+                // A running server's `SV_Map_f` resets `timescale` ahead of
+                // the choice (cod15-protocol-diff.md 12.2).
+                self.reset_timescale();
                 // `map <the map already serving>` is a restart, not a
                 // spawn (doc section 4.2).
                 let r = if map.eq_ignore_ascii_case(&self.game.cfg.map)
@@ -117,14 +122,13 @@ impl Server {
                     self.game.rotation.current =
                         rt.host.cvars.get("sv_mapRotationCurrent").to_string();
                 }
-                let before = self.game.cfg.gametype.clone();
-                let mut gametype = before.clone();
+                let mut token = String::new();
                 let keywords = if self.game.proto.is_uo() {
                     crate::engine::rotation::Keywords::Uo
                 } else {
                     crate::engine::rotation::Keywords::Base
                 };
-                let next = self.game.rotation.rotate(&full, &mut gametype, keywords);
+                let next = self.game.rotation.rotate(&full, &mut token, keywords);
                 if let Some(rt) = self.game.module.script.as_mut() {
                     rt.host
                         .cvars
@@ -133,23 +137,21 @@ impl Server {
                 for w in self.game.rotation.warnings.drain(..) {
                     log::warn!("{w}");
                 }
-                if gametype != before {
-                    // Retail's plain `Cvar_Set` (doc section 5.2), so
-                    // through `set_cvar`: writing `cfg.gametype` alone
-                    // picks the new gametype's script while `cvars`
-                    // replays an earlier `--set g_gametype` over the
-                    // table that script then reads.
-                    self.set_cvar("g_gametype", &gametype);
-                    // `Cvar_Set` forces past the latch, so the running
-                    // table reads it at once (coduo-diff.md 26).
-                    if let Some(rt) = self.game.module.script.as_mut() {
-                        rt.host.cvars.set("g_gametype", &gametype);
-                    }
-                    // A gametype change discards what exitLevel(true)
-                    // asked to keep (doc section 5.2).
-                    if let Some(rt) = self.game.module.script.as_mut() {
+                if !token.is_empty() {
+                    // A gametype the running level is not on discards what
+                    // exitLevel(true) asked to keep: `strcasecmp` against
+                    // the live value, not the latch (1.1d 0x80841c9, 1.5b
+                    // 0x8087c1b; doc section 5.2).
+                    if !token.eq_ignore_ascii_case(&self.live_gametype())
+                        && let Some(rt) = self.game.module.script.as_mut()
+                    {
                         rt.host.save_persist = false;
                     }
+                    // Then a forced `Cvar_Set` whether or not it differed
+                    // (0x80841f3, 0x8087c4f), so the running table reads it
+                    // at once (coduo-diff.md 26) and `cvars` replays no
+                    // earlier `--set g_gametype` over it.
+                    self.force_gametype(&token);
                 }
                 self.run_uo_rotation_words(now);
                 match next {

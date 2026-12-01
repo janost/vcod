@@ -2,8 +2,9 @@
 //! dud coming to rest (`EV_CHANGE_TO_DUD`), a frag bouncing off a body
 //! as off flesh, a smoke grenade whose fuse runs out in the air, a
 //! claymore's damage cone, a flashbang's shares, and a frag's blast on
-//! mp_backlot's destructible sedans (`CanDamage` on an entity). The kill
-//! pair's join
+//! mp_backlot's destructible sedans (`CanDamage` on an entity), rounds
+//! and a frag meeting a C4 (cod4-collision.md 3.4.1.4). The kill pair's
+//! join
 //! (`test_harness::ours_hooked`) with the shooter held still; needs
 //! `COD4_DIR` (docs/research/cod4-combat.md 10.2, 10.3, 13).
 
@@ -511,4 +512,132 @@ fn a_cod4_frame_keeps_no_blast_noise_or_weapon_op() {
         return;
     }
     assert_eq!(most, (0, 0));
+}
+
+/// The `damage` notifies queued on `id` since `queued`: (damage, means of
+/// death, part).
+fn c4_damage(level: &mut Cod4Level, id: EntId, queued: usize) -> Vec<(i32, String, String)> {
+    level.rt.with_host(|host, cx| {
+        host.engine_notifies[queued..]
+            .iter()
+            .filter(|(e, name, _)| *e == id && *name == "damage")
+            .map(|(_, _, a)| {
+                let s = |v: &Value| match v {
+                    Value::String(s) => cx.resolve(*s).to_string(),
+                    _ => String::new(),
+                };
+                let n = match a[0] {
+                    Value::Int(n) => n,
+                    _ => 0,
+                };
+                (n, s(&a[4]), s(&a[7]))
+            })
+            .collect()
+    })
+}
+
+/// Entity `id`'s script `health`.
+fn health_of(level: &mut Cod4Level, id: EntId) -> Value {
+    level.rt.with_host(|host, cx| {
+        let f = cx.intern_folded("health");
+        vcod_gsc::Host::get_field(host, cx, id, f)
+    })
+}
+
+/// Rounds meet a C4 by its model's collision as the retail take's did
+/// (`c4-shot-mp_crash-1.7.txt`: 40, `MOD_RIFLE_BULLET`, `tag_origin`),
+/// the shooter's own as well as the target's, and `_weapons.gsc`'s
+/// `c4Damage` sets each off (cod4-collision.md 3.4.1.4).
+#[test]
+fn rounds_meet_a_c4_and_set_it_off() {
+    let mut c4s = Vec::new();
+    let mut hits = Vec::new();
+    let mut gone = Vec::new();
+    let ran = run(&mut |level, svs| {
+        let floor = level.pm_state(0).map(|ps| ps.origin);
+        if svs == ACT_MS {
+            let at = floor.unwrap();
+            for (owner, off) in [(1, -60.0), (0, -120.0)] {
+                let id =
+                    level.rest_grenade_for_test(owner, "c4_mp", at + Vec3::new(0.0, off, 0.0), 0);
+                c4s.push((id.unwrap(), at + Vec3::new(0.0, off, 0.0)));
+            }
+        }
+        for (k, &(id, at)) in c4s.iter().enumerate() {
+            if svs == ACT_MS + 200 + 100 * k as i32 {
+                let queued = level.rt.host.engine_notifies.len();
+                let top = at + Vec3::new(0.0, 0.0, 50.0);
+                level.fire_round_for_test(1, "m16_mp", top, at - Vec3::new(0.0, 0.0, 30.0));
+                hits.push(c4_damage(level, id, queued));
+            }
+        }
+        if svs == ACT_MS + 1_000 {
+            gone = c4s
+                .iter()
+                .map(|(id, _)| !level.rt.host.cod4().missiles.iter().any(|m| m.id == *id))
+                .collect();
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    let one = vec![(40, "MOD_RIFLE_BULLET".to_string(), "tag_origin".to_string())];
+    assert_eq!(hits, vec![one.clone(), one]);
+    assert_eq!(gone, vec![true, true]);
+}
+
+/// A flying grenade passes through its own thrower's C4 to the floor (the
+/// record's owned-by test) and meets another player's, bouncing off it,
+/// the C4 taking the frag's `damage` (the take's 15, `MOD_IMPACT`;
+/// cod4-collision.md 3.4.1.4).
+#[test]
+fn a_frag_meets_another_players_c4_but_not_its_throwers() {
+    let mut c4s = Vec::new();
+    let mut frags = Vec::new();
+    // Where each frag first turned back up, over the C4's origin.
+    let mut bounce = [None; 2];
+    let mut health = vec![Value::Undefined, Value::Undefined];
+    let ran = run(&mut |level, svs| {
+        if svs == ACT_MS {
+            let at = level.pm_state(0).unwrap().origin;
+            // The shooter's own C4, then the target's.
+            for (owner, off) in [(1, -120.0), (0, -60.0)] {
+                let p = at + Vec3::new(0.0, off, 0.0);
+                c4s.push((
+                    level.rest_grenade_for_test(owner, "c4_mp", p, 0).unwrap(),
+                    p,
+                ));
+            }
+        }
+        for (k, &(id, at)) in c4s.iter().enumerate() {
+            if svs == ACT_MS + 200 + 600 * k as i32 {
+                let start = at + Vec3::new(0.0, 0.0, 40.0);
+                let vel = Vec3::new(0.0, 0.0, -500.0);
+                let frag = level.fire_grenade_for_test(1, "frag_grenade_mp", start, vel, 3_000);
+                frags.push(frag.unwrap());
+            }
+            if let Some(&frag) = frags.get(k) {
+                if let Some(m) = level.rt.host.cod4().missiles.iter().find(|m| m.id == frag)
+                    && m.pos.delta.z > 0.0
+                    && bounce[k].is_none()
+                {
+                    bounce[k] = Some(m.origin.z - at.z);
+                }
+                // The last read before a struck C4 goes off.
+                if let v @ Value::Int(_) = health_of(level, id) {
+                    health[k] = v;
+                }
+            }
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    // `c4Damage` gives each 100000.
+    assert_eq!(health, vec![Value::Int(100_000), Value::Int(100_000 - 15)]);
+    // Through the thrower's C4 to the floor; off the other's top, 3 over it.
+    let [Some(own), Some(other)] = bounce else {
+        panic!("{bounce:?}");
+    };
+    assert!(own < 2.0 && other > 2.5, "{bounce:?}");
 }

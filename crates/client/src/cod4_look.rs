@@ -139,8 +139,8 @@ impl Cod4Look {
 }
 
 /// `CG_LookingThroughNightVision` on the drawn playerstate: its
-/// `weapFlags` night vision bit (0x40). The goggles' wear and remove
-/// states (25, 26), on past their weapon's power-up time, are not read.
+/// `weapFlags` night vision bit (0x40). Its wear and remove states (25,
+/// 26) are left out: 1.7 MP never enters them (cod4-hud.md 25).
 pub fn night_vision(weap_flags: u32) -> bool {
     weap_flags & 0x40 != 0
 }

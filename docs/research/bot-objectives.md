@@ -1562,8 +1562,11 @@ first everywhere.
   that the clock, less the straight-line run at 190 units/s, leaves no 10.5 s
   for.
 - **bas, the defender.** It keeps the charge room of a breached base of its
-  side's, the only way a plant comes; with none breached it attacks with the
-  rest. With its side's charge ticking on the other side's base it holds that
+  side's, the only way a plant comes; with none breached it guards the base
+  of its side's whose health fell in the last 15 s (`BasBaseView::hit`), else
+  one by rank (10.19). Sent to attack with the rest while none was breached,
+  both sides shelled each other's empty bases from opposite ends of the map.
+  With its side's charge ticking on the other side's base it holds that
   charge's room beside the planter instead (one on one, the defender in its
   own room won most fights and defused), and the same once its side has
   breached the other side's last base, charged or not. Trap: called only by
@@ -3627,7 +3630,7 @@ Measured, release, the setting above with seeds 0 to 39 (and 40 to 79 for
 `dom`), each with its `REDRAW=1` control. The "before" build is master
 with the fix of bot-navigation.md 3.13.23; "after" adds the rule. `bas` plays on mp_foy
 only (the other two maps end on the first frame) and its kill count
-reads 0 on both builds. One standard error of captures 41 to 54 in
+reads 0 on both builds; 10.18 says why. One standard error of captures 41 to 54 in
 `dom`, 7 in `ctf` and `bas`; of kills 56 to 62. VERIFIED (the runs):
 
 | Set | Build | stalled | captures | kills |
@@ -3737,6 +3740,137 @@ runs):
   of the sum.
 - `bas` deals no covered post on mp_foy and reads the same lines.
 - Kept.
+
+### 10.18 What `bot_match` read in `bas`, 2026-11-30
+
+Both oddities of 10.17's `bas` rows were the measurement's, and the
+stock script's; neither was the server's.
+
+The kills. VERIFIED (`maps/mp/gametypes/bas.gsc` in `pakuo01.pk3`,
+`Callback_PlayerKilled`, lines 1388-1524): `lpselfnum` and `lpselfguid`
+start as the victim's, and for a kill by an enemy before the round ends
+(1458-1495) the script sets them to the attacker's
+(`lpselfnum = attacker getEntityNumber();`, 1471-1472), then logs `K;`
+with them (1524). `lpselfteam` and `lpselfname` stay the victim's. So an
+enemy kill reads `K;<killer guid>;<killer num>;<victim team>;<victim
+name>;<killer guid>;<killer num>;<killer team>;...`, where `bot_match`
+saw a suicide (`anum == vnum`). VERIFIED (a `VERBOSE=1` run, mp_foy seed
+0: `K;0;1;allies;[BOT] Spawn Camper;0;1;axis;[BOT] NadeSpammer;...`).
+VERIFIED (a grep of every gametype in `pakuo01.pk3`): no other UO
+gametype sets `lpselfnum` from the attacker. INFERRED: a retail
+`games_mp.log` carries the same lines, since the script writes them.
+
+`bot_match` now reads a `K;` line whose two numbers match and whose two
+teams differ as a kill, and finds the victim's number by his name among
+the bots. A suicide keeps one team on both sides; a world death logs
+`-1`.
+
+The first frame. VERIFIED (`bas.gsc` `main`, 104-118;
+`_spawnlogic_gmi.gsc` `InitSpawnPoints`, 6-16, in `pakuo01.pk3`;
+`maps/MP/gametypes/_callbacksetup.gsc` `AbortLevel`, 102-115, in
+`main/pak8.pk3`): a map with no `mp_gmi_bas_allies_spawn` or
+`mp_gmi_bas_axis_spawn` runs `AbortLevel`, which sets `g_gametype` to
+`dm` and calls `exitLevel(false)`. VERIFIED (`mp/CoDmaps.arena` in the UO
+paks): the stock maps whose `gametype` lists `bas` are mp_foy, mp_italy,
+mp_kursk, mp_ponyri and mp_rhinevalley; mp_cassino and mp_kharkov are
+not among them. vcod-server does what the script asks. `bot_match` now
+skips such a map with a line on stderr (`g_gametype` read back after the
+load differs from the one asked for) and leaves it out of the totals.
+
+Measured, release, mp_foy, 10 bots, 3600 ticks, seeds 0 to 5, after the
+fix. VERIFIED (the runs):
+
+| Gametype | kills | ended |
+|---|---|---|
+| `bas` | 1, 5, 4, 6, 1, 3 (20) | 0 of 6 |
+| `dom` | 8, 6, 13, 7, 13, 6 (53) | 4 of 6, at 2350 to 2430 ticks |
+
+`bas` kills stay low. VERIFIED (`bas.gsc` 184-185 and 2356-2402; the
+level restart at tick 305 on seed 0): the first round starts after the
+15 s `scr_bas_startrounddelay` and its `map_restart`. VERIFIED (the
+seed 0 run): 62 `bas_attacked` lines against one kill. Why the bots
+seldom met: 10.19.
+
+### 10.19 Where a `bas` round's time went, and defenders at home, 2026-11-30
+
+Retail has no bots; measured on vcod-server only.
+
+Where the time went. VERIFIED (a throwaway per-bot print every 20 ticks
+of the position, seat, enemy in sight, target, goal and objective target,
+release, UO, 10 bots, 3600 ticks, seed 0 on mp_foy, mp_italy, mp_kursk,
+mp_ponyri and mp_rhinevalley, 8950 samples, dead bots among them):
+
+| What the bot was doing | share | an enemy within 2000 units | an enemy in sight |
+|---|---|---|---|
+| walking to a breach stand | 40.0% | 15.9% | 2.1% |
+| fetching a launcher | 26.6% | 10.2% | 0.3% |
+| in a seat | 19.0% | 8.7% | 1.2% |
+| before the round (`scr_bas_startrounddelay`) | 7.8% | 1.1% | 0 |
+| firing at a base | 5.3% | 3.8% | 0.8% |
+| guarding or at a charge | 1.3% | 0 | 0 |
+| all | | 11.0% | 1.2% |
+
+- Every objective was the other side's: 7.2's defender attacked while no
+  base of its side was breached, so all five bots of a side went for the
+  other side's three bases. VERIFIED (each map's base origins off the
+  same print): a side's bases stand in a row across the map, 6000 to
+  11000 units from the other side's. The two sides passed each other on
+  the way out (on mp_foy every sample within 2000 units of an enemy fell
+  in ticks 1200 to 2700) and then shelled bases nobody kept.
+- A bot on foot that saw an enemy tracked it. VERIFIED (the print): of
+  106 samples with an enemy in sight, 20 had no target, all of them tank
+  drivers, whose fight is the seat's (10.4, `Bot::seated_fight`).
+- The gametype asks for defenders. VERIFIED (`bas.gsc` in `pakuo01.pk3`):
+  a kill earns `scr_bas_defend_score` and logs `bas_defend` when the
+  victim was planting, struck a base within 10 s (`lastattacktime`, set at
+  3959-3960 on each `MOD_PROJECTILE*`, `MOD_GRENADE*` or `MOD_ARTILLERY*`
+  hit) or stood within 1000 units of the killer's live base
+  (`close_to_an_enemy_base`, 4236-4252), lines 1474-1489; every player's
+  HUD shows each base's health as a bar (`BaseAssault_base_health`,
+  3815-3840, redrawn every 0.5 s; made at 2767-2797). So a side sees which
+  base takes fire.
+
+The rule: a defender that shoots keeps a breached base's charge room as
+before; with none breached, the base of its side's whose health fell in
+the last 15 s (`BAS_HIT_MS`, `Server::track_bas_hits`), else one by rank.
+(`bots::objective::tests::a_bas_defender_keeps_its_bases_the_one_under_fire_first`.)
+
+Measured, release, UO, 10 bots, the five maps. VERIFIED (the runs). 3600
+ticks, seeds 0 to 5; "before" is master's rule, "by rank" a first form
+that guarded a base by rank only, "far" the same from the ways in
+(`GuardHold::Far`), "after" the rule:
+
+| Map | kills before | by rank | far | after | breached before | after |
+|---|---|---|---|---|---|---|
+| mp_foy | 20 | 49 | 41 | 45 | 4 | 0 |
+| mp_italy | 30 | 32 | 32 | 41 | 2 | 0 |
+| mp_kursk | 49 | 24 | 24 | 32 | 2 | 2 |
+| mp_ponyri | 16 | 35 | 35 | 47 | 8 | 0 |
+| mp_rhinevalley | 15 | 32 | 28 | 35 | 2 | 0 |
+| all | 130 | 172 | 160 | 200 | 18 | 2 |
+
+- One standard error of the 30-match kill total: 14.7 before, 8.2 after. `bas_attacked` fell 1994 to 1278 and `bas_defend` rose 5 to 20.
+- mp_kursk alone lost kills (13, 8, 5, 7, 6, 10 before; 8, 5, 5, 5, 3, 6
+  after): its sides met on the way out more than on the other maps
+  (21.5% of the seed 0 samples within 2000 units, 4.1% to 15.6%
+  elsewhere), and with two of five bots home fewer made the trip.
+
+The rounds, 12000 ticks (10 min), seeds 0 and 1. VERIFIED (the runs):
+
+| Build | kills | ticks played | kills a 1000 ticks | bases destroyed | rounds won |
+|---|---|---|---|---|---|
+| before | 159 | 104660 | 1.52 | 38 | 8 of 10 |
+| after | 297 | 117740 | 2.52 | 28 | 2 of 10 |
+
+- Kept. A base now falls at 0.24 a 1000 ticks against 0.36: a breach is
+  contested. VERIFIED (`bas.gsc` 152-153, 161-162): a round runs 30 min
+  by default and `scr_bas_scorelimit` is 3, so a stock round still has
+  room.
+- The 15 s start delay is the script's (10.18), 7.8% of a 3600-tick match.
+
+Left open: a fetch walks to the nearest launcher lying about, often by its
+own side's bases and away from the target, then crosses the map (26.6% of
+the time above).
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 
