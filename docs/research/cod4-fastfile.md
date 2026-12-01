@@ -675,7 +675,10 @@ The 85 stock zones pass unchanged.
   +0x36c). VERIFIED (gdb). So the zone's compiler kept the product
   unstored. INFERRED. vcod read the files CoD1's way, 64, until
   `cod4_tag_read_ab`'s burst fire put every `weaponTime` a ms under
-  retail's. VERIFIED (the gate).
+  retail's. VERIFIED (the gate). The sprint ends take's swing stored
+  `weaponDelay` 130 under its mod (gdb at 0x8065043), the zone's
+  `meleeDelay` 129; `cod4_moves_ab` gives its `fs_game` captures the
+  files' defs (cod4-pmove.md 11.2). VERIFIED (gdb, the gate).
   `vcod_cod4::weapon_file` is the reader.
 - Usermaps. `FS_Startup` adds `usermaps/<map>/` between `main/` and the
   `fs_game` directory, each over the last, only when `fs_game` is set;
