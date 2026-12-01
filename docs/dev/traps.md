@@ -322,6 +322,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   library keeps none until `nav::set_disk_cache` names a directory, which
   only `main.rs` does. A change to the build needs no version bump: a new
   binary misses every file an old one wrote.
+- A `ctf` carrier waits round his goal for teammates to bring his flag
+  back, but not when he is his side's only player (`CtfView::alone`): he
+  returns it from anywhere and hunts its carrier. Waiting, two lone
+  carriers each held the other's flag at home for good, and sent to the
+  other's goal they swapped bases (bot-objectives.md 14.15).
+- `Server::test_seed_rng` does not reach the script's `holdrand`: every
+  seed of a test draws the first level's spawns alike. An 80-seed bot
+  tally on one map measures one spawn layout (bot-objectives.md 14.15).
 
 ## CoD1 1.1 and 1.5
 
