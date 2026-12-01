@@ -549,8 +549,11 @@ const PASS: f32 = 110.0;
 const RETARGET: f32 = 300.0;
 const HEADWAY_MS: i32 = 5000;
 const REPLAN_MS: i32 = 15_000;
-/// A roam drives to a node at least this far off.
+/// A roam drives to a node at least this far off, found in this many
+/// draws, the first `ROAM_AHEAD_DRAWS` of them ahead of the hull.
 const ROAM_MIN: f32 = 1200.0;
+const ROAM_DRAWS: usize = 16;
+const ROAM_AHEAD_DRAWS: usize = 12;
 /// The node expansions one plan may take.
 const PLAN_EXPANSIONS: usize = 30_000;
 /// Fit tests, about 3.5 us each on mp_foy, and cache lookups the warm
@@ -816,7 +819,7 @@ impl Server {
         if stale {
             self.game.module.bot_drives.routes.remove(&slot);
             let mut rng = self.game.module.driver.bots.get(&slot).map_or(1, |b| b.rng);
-            let path = self.plan_drive(slot, &g, hull, at, want, &mut rng);
+            let path = self.plan_drive(slot, &g, hull, at, seat.yaw, want, &mut rng);
             if let Some(b) = self.game.module.driver.bots.get_mut(&slot) {
                 b.rng = rng;
             }
@@ -829,6 +832,21 @@ impl Server {
                 .keep(slot, path, want, short, failed, now);
         }
         let r = self.game.module.bot_drives.routes.get_mut(&slot)?;
+        let on = gone_past(
+            &r.path,
+            r.next,
+            |n| flat(g.nodes[n as usize]),
+            |a, b| {
+                (g.nodes[a as usize] - g.nodes[b as usize])
+                    .truncate()
+                    .length()
+            },
+        );
+        if on != r.next {
+            r.next = on;
+            r.best = f32::INFINITY;
+            r.best_ms = now;
+        }
         while r.next < r.path.len() && flat(g.nodes[r.path[r.next] as usize]) < PASS {
             r.next += 1;
             r.best = f32::INFINITY;
@@ -939,6 +957,7 @@ impl Server {
         g: &crate::nav::NavGraph,
         hull: HullSize,
         at: glam::Vec3,
+        yaw: f32,
         want: Option<[f32; 3]>,
         rng: &mut u64,
     ) -> Option<Vec<u32>> {
@@ -959,6 +978,7 @@ impl Server {
             &mut fits.fit,
             hull,
             at,
+            yaw,
             want,
             &others,
             rng,
@@ -989,8 +1009,9 @@ impl Server {
 /// The fit cache: whether a hull fits, by node point bits and fit radius.
 type FitCache = HashMap<([u32; 3], u32), bool>;
 
-/// A* from the node nearest `at` to the node nearest `want` (a random far
-/// node for a roam) over the nodes `hull` fits on, through `fit`, a node
+/// A* from the node nearest `at` to the node nearest `want` (for a roam a
+/// random far node, [`roam_node`] off the hull's `yaw`) over the nodes
+/// `hull` fits on, through `fit`, a node
 /// with no room for the full width or the length, or within reach of one
 /// of `others` (an origin and its reach across), costing more to enter.
 /// A goal out of reach routes to the reached node nearest it.
@@ -1001,6 +1022,7 @@ fn plan_route(
     fit: &mut FitCache,
     hull: HullSize,
     at: glam::Vec3,
+    yaw: f32,
     want: Option<[f32; 3]>,
     others: &[(glam::Vec3, f32)],
     rng: &mut u64,
@@ -1022,14 +1044,7 @@ fn plan_route(
     let from = g.nearest(at.into())?;
     let to = match want {
         Some(p) => g.goal_node(p).or_else(|| g.nearest(p))?,
-        None => {
-            // A few draws for a far node a hull fits on.
-            (0..16).find_map(|_| {
-                let n = (rand_from(rng) as usize % g.nodes.len()) as u32;
-                let p = g.nodes[n as usize];
-                ((p - at).truncate().length() > ROAM_MIN && test(n, r)).then_some(n)
-            })?
-        }
+        None => roam_node(g, at, yaw, rng, |n| test(n, r))?,
     };
     let goal = g.nodes[to as usize];
     let h = |n: u32| g.nodes[n as usize].distance(goal);
@@ -1132,6 +1147,57 @@ fn ends_short(
     path.and_then(|p| p.last().copied())
         .or_else(|| g.nearest(at.into()))
         .is_some_and(|n| g.nodes[n as usize].distance(glam::Vec3::from(want)) > PASS)
+}
+
+/// A roam's goal: a node at least [`ROAM_MIN`] off `at` that `fits`, drawn
+/// at random, on the first [`ROAM_AHEAD_DRAWS`] draws only ahead of a hull
+/// facing `yaw` (degrees). Drawn anywhere, a roam redrawn where the last
+/// one ended turned a tank round in a lane it had no room to turn in
+/// (bot-navigation.md 3.13.28).
+fn roam_node(
+    g: &crate::nav::NavGraph,
+    at: glam::Vec3,
+    yaw: f32,
+    rng: &mut u64,
+    mut fits: impl FnMut(u32) -> bool,
+) -> Option<u32> {
+    let facing = glam::Vec2::from_angle(yaw.to_radians());
+    (0..ROAM_DRAWS).find_map(|i| {
+        let n = (rand_from(rng) as usize % g.nodes.len()) as u32;
+        let off = (g.nodes[n as usize] - at).truncate();
+        let ahead = i >= ROAM_AHEAD_DRAWS || off.dot(facing) > 0.0;
+        (ahead && off.length() > ROAM_MIN && fits(n)).then_some(n)
+    })
+}
+
+/// The route node from `next` on that the hull is to steer by: the one
+/// nearest it (`away`) within a look-ahead's run along the route (`step`
+/// between two nodes). A hull off its route nearer a later node than the
+/// next has gone past those between, wider than [`PASS`]: kept, the
+/// look-ahead took one of them behind it as the waypoint once it was
+/// [`LOOK_AHEAD`] off, and a tank turned round in a lane too short for it
+/// (bot-navigation.md 3.13.28).
+fn gone_past(
+    path: &[u32],
+    next: usize,
+    away: impl Fn(u32) -> f32,
+    step: impl Fn(u32, u32) -> f32,
+) -> usize {
+    let Some(&first) = path.get(next) else {
+        return next;
+    };
+    let (mut on, mut near, mut run) = (next, away(first), 0.0);
+    for i in next + 1..path.len() {
+        run += step(path[i - 1], path[i]);
+        if run > LOOK_AHEAD {
+            break;
+        }
+        let d = away(path[i]);
+        if d < near {
+            (on, near) = (i, d);
+        }
+    }
+    on
 }
 
 /// An f32 cost as a heap key; costs are finite and non-negative.
@@ -1459,6 +1525,7 @@ mod tests {
             &mut FitCache::new(),
             hull,
             at,
+            0.0,
             Some(goal),
             others,
             &mut 1,
@@ -1474,6 +1541,62 @@ mod tests {
 
     /// A route, or the node a hull stands by when none was found, ends
     /// short of a goal more than `PASS` off it.
+    #[test]
+    fn a_hull_beside_its_route_steers_by_the_node_it_has_come_level_with() {
+        // Seed 444's route along y -1292 to -1348, the hull driven east
+        // 100 to 160 south of it, by the nodes the look-ahead would
+        // otherwise turn it back to.
+        let nodes: [[f32; 2]; 6] = [
+            [960.0, -1292.0],
+            [1008.0, -1292.0],
+            [1056.0, -1344.0],
+            [1103.0, -1348.0],
+            [1199.0, -1392.0],
+            [1343.0, -1393.0],
+        ];
+        let path: Vec<u32> = (0..nodes.len() as u32).collect();
+        let at: [f32; 2] = [1127.0, -1445.0];
+        let away = |n: u32| {
+            let p = nodes[n as usize];
+            (p[0] - at[0]).hypot(p[1] - at[1])
+        };
+        let step = |a: u32, b: u32| {
+            let (p, q) = (nodes[a as usize], nodes[b as usize]);
+            (p[0] - q[0]).hypot(p[1] - q[1])
+        };
+        assert_eq!(gone_past(&path, 0, away, step), 3);
+        // Short of the route the next node is the nearest: nothing goes.
+        let away = |n: u32| {
+            let p = nodes[n as usize];
+            (p[0] - 900.0_f32).hypot(p[1] + 1292.0)
+        };
+        assert_eq!(gone_past(&path, 0, away, step), 0);
+        // Only a look-ahead's run along the route is read: a route that
+        // comes back by the hull further on is not cut short.
+        let away = |n: u32| if n == 5 { 0.0 } else { 300.0 };
+        assert_eq!(gone_past(&path, 0, away, step), 0);
+    }
+
+    #[test]
+    fn a_roam_is_drawn_ahead_of_the_hull() {
+        // A row 19200 long, the hull in its middle: every far node is
+        // straight ahead or straight behind.
+        let g = grid(401, 1, 48.0);
+        let at = Vec3::new(9600.0, 0.0, 0.0);
+        for seed in 1..100 {
+            let mut rng = seed;
+            let east = roam_node(&g, at, 0.0, &mut rng, |_| true).unwrap();
+            assert!(g.nodes[east as usize].x > at.x, "seed {seed}");
+            let west = roam_node(&g, at, 180.0, &mut rng, |_| true).unwrap();
+            assert!(g.nodes[west as usize].x < at.x, "seed {seed}");
+        }
+        // With nothing ahead fitting, the later draws take one behind.
+        let behind = (1..100)
+            .filter_map(|seed| roam_node(&g, at, 0.0, &mut { seed }, |n| n < 150))
+            .count();
+        assert!(behind > 0);
+    }
+
     #[test]
     fn a_failed_plan_far_from_its_goal_ends_short() {
         let g = grid(5, 1, 48.0);

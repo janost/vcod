@@ -4852,8 +4852,9 @@ Master's 0-255 rows read 3.13.22's "once" rows to the count.
   outcomes hold; ground driven does not rise.
 
 Left open: a driver's roam, drawn again on a replan, can turn the hull
-round in a lane its length does not turn in (seed 444); and a tank that
-turns in place against a wall waits out 2.5 s of contact (3.13.24).
+round in a lane its length does not turn in (seed 444, 3.13.28); and a
+tank that turns in place against a wall waits out 2.5 s of contact
+(3.13.24).
 
 ### 3.13.24 A tank's turn in place against a wall, 2026-11-30
 
@@ -5270,6 +5271,109 @@ Left open: the give way's way, straight away from the teammate, can run
 along his own way out (the latch's nook); `mates_in_way`'s still
 teammates, still read off `MATE_STILL` of their velocity; and the 1.1
 `re` flips of the give way undoing itself, which the latch alone cut.
+
+### 3.13.28 A tank turned round behind a route it drove beside, 2026-12-01
+
+3.13.23's seed 444 (bot 1's tank in the lane round (1025 to 1160, -1400
+to -1500)), on 3.13.24 and 3.13.25 together (branch base e33b2436d),
+release, 1800 ticks, vehicles on: `gated` 54, windows closing at ticks
+668 to 710. 3.13.24 did not take it out. Traced with a temporary
+per-tick print of each driver's hull, keys, waypoint, goal and `Rider`
+counters, and of each drive plan's nodes. Ticks are the level's.
+VERIFIED (the print):
+
+- The roam planned at tick 408 from (787, -1336) runs east along y -1292
+  to -1348: (960, -1292), (1008, -1292), (1056, -1344), (1103, -1348),
+  then (1199, -1392) on. A back-off at tick 500 left the hull at (933,
+  -1403), and it drove east along y -1445 to -1450, 100 to 160 units
+  south of those nodes. None came within `PASS` (110), so the route's
+  next node stayed (960, -1292).
+- The look-ahead takes the first node from the next one on that is 220
+  (`LOOK_AHEAD`) or more off. While the hull was short of that, it skipped
+  the nodes it had driven past and steered at (1343, -1393). At tick
+  568, at (1127, -1445), (960, -1292) came 226 off: the waypoint swapped
+  ends, and the tank, at yaw 14, turned in place toward a node at a
+  bearing of about 140. It struck the lane's walls from tick 584 with the
+  turn at yaw 48 to 57: the window's 54 bot-ticks.
+- The route's headway ran out on the same node, and at tick 611 a new
+  roam was drawn: (0, -93), behind the hull again. At tick 712 another
+  went east.
+
+The first fix ("pass", `gone_past`): a route node is passed too when the
+hull is nearer a later node within a look-ahead's run (220) along the
+route than the next one; the next node becomes the nearest of them
+(`server::bot_vehicles::tests::a_hull_beside_its_route_steers_by_the_node_it_has_come_level_with`).
+Seed 444 reads `gated` 0 on it. VERIFIED (the run).
+
+On "pass" over 3.13.24's seeds, seed 402 (20) shows the case 3.13.23
+left open. Bot 5's roam ran out at about (2544, -94) and was drawn again
+behind the hull at tick 822: at (2594, -252), yaw 113, the waypoint went
+to (2736, -429). The tank turned in place from yaw 94 to -6 and drove
+into a wall at (2583, -223). VERIFIED (the print). A roam's draw took any
+node 1200 off, ahead or behind. INFERRED (the code).
+
+The second fix ("ahead", `roam_node`): the first 12 of a roam's 16 draws
+(`ROAM_AHEAD_DRAWS`, `ROAM_DRAWS`) take only a node ahead of the hull,
+its offset from the hull at a positive dot with the hull's facing; the
+last four take any
+(`server::bot_vehicles::tests::a_roam_is_drawn_ahead_of_the_hull`).
+
+Measured as 3.13.23: `bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm
+TICKS=1800`, seeds 0 to 511, each with its `REDRAW=1` control; "base" is
+the branch base, "ahead" both fixes. One standard error of kills 40 to
+46, of `blocked` 306 to 532. VERIFIED (the runs):
+
+| Build | seeds | gated | matches | stalled | kills | rounds | blocked | down | cover hold |
+|---|---|---|---|---|---|---|---|---|---|
+| base | 0-255 | 5 | 1 | 0 | 3113 | 14285 | 5469 | 842 | 94544 |
+| base, redrawn | 0-255 | 50 | 5 | 36 | 3106 | 13870 | 4692 | 677 | 88575 |
+| base | 256-511 | 93 | 5 | 23 | 3063 | 13243 | 4238 | 487 | 89154 |
+| base, redrawn | 256-511 | 4 | 1 | 4 | 3092 | 13222 | 4668 | 1051 | 81060 |
+| pass | 0-255 | 5 | 1 | 0 | 3151 | 14306 | 5274 | 839 | 93925 |
+| pass, redrawn | 0-255 | 50 | 5 | 36 | 3097 | 13835 | 4877 | 701 | 88639 |
+| pass | 256-511 | 213 | 6 | 177 | 3058 | 13252 | 4378 | 564 | 89527 |
+| pass, redrawn | 256-511 | 4 | 1 | 4 | 3085 | 13224 | 4753 | 968 | 84381 |
+| ahead | 0-255 | 43 | 2 | 31 | 3247 | 13735 | 4918 | 1033 | 90246 |
+| ahead, redrawn | 0-255 | 67 | 3 | 45 | 3167 | 13818 | 4216 | 555 | 94235 |
+| ahead | 256-511 | 55 | 4 | 55 | 3187 | 14539 | 5319 | 524 | 95955 |
+| ahead, redrawn | 256-511 | 4 | 1 | 4 | 3211 | 12601 | 3677 | 512 | 82045 |
+
+`bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+127; one standard error of kills 30, of vehicle kills 26, of ground
+driven 25 600). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|
+| base | 1623 | 643 | 429 435 | 1 315 412 | 3 |
+| pass | 1635 | 659 | 430 640 | 1 313 644 | 4 |
+| ahead | 1664 | 702 | 433 652 | 1 347 654 | 3 |
+
+- VERIFIED (the runs, `STALLS=1`): seed 444's 54 read 0 on both builds.
+  "Pass"'s plain 256-511 adds seed 377's 154, a bot on foot at (120, 30,
+  0) whose goal swaps every 20 to 40 ticks between a tank to board at
+  (-257, -886) and a spot at (1349 to 1408, -960), no hull near, and seed
+  402's 20 above; "ahead" reads 0 on both.
+- VERIFIED (the runs, `STALLS=1`, the print): of "ahead"'s windows, two
+  are hulls. Seed 229 (12): a roam's route ended at (2350, -521), a
+  pocket whose only way out is back; the next roam's node, (4847, -2154),
+  drew as ahead at a dot near 0 and its route turned the hull round
+  there. Seed 204 redrawn (22): a roam ended at (4847, -2154), by the
+  map's east edge; no draw ahead passed (the plan at tick 1185 found no
+  node), the next tick's took one behind, and the turn ground on a wall
+  at (4782, -2093). The rest are on foot: mp_cassino's roof dent (3.13.22;
+  seeds 92, 379, 391, 405, 451, 191, 488, 119 bot-ticks against base's
+  63) and seed 188's bot at (77, -151, 17). Seed 444's 54 and seed 214's 5,
+  a hull in the same lane (not traced), read 0.
+- VERIFIED (the runs): "ahead" against base, gated matches 12 to 10,
+  `gated` 152 to 169, the roof dent's +56 the most of it. Kills +134,
+  +61, +124 and +119 (1.4 to 2.9 standard errors, all four up); vehicle
+  kills +59 (2.3), ground driven +32 200 (1.3); stuck kills 3 and 3.
+- Kept, both: the window traced is gone, the redraw case the trace found
+  is gone, and kills and vehicle kills rise on every row.
+
+Left open: a roam whose route ends in a pocket or by the map's edge, where
+every way on turns the hull round (seeds 229 and 204 above); seed 377's
+goal swapping between a tank to board and another spot.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
