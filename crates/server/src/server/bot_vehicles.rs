@@ -91,7 +91,12 @@ impl Server {
                     };
                     let info = host.vehicles.info_of(v);
                     let spot = spot_of(id, v, info);
-                    if spot.gap(view.origin) < reach
+                    // The one the bot walks to stays listed past the reach:
+                    // a walk that set off away from it dropped it at 900,
+                    // the goal swung back, and it was picked again
+                    // (bot-objectives.md 10.22).
+                    let walked_to = targets.contains(&(*slot, id.0));
+                    if (walked_to || spot.gap(view.origin) < reach)
                         && crate::game::vehicle::seat::usable(host, cx, id, *slot)
                     {
                         view.vehicles.push(spot);
@@ -312,6 +317,12 @@ impl Server {
     /// Test-facing: where the bots read a burning hull, by entity number.
     pub fn test_wrecks(&self) -> Vec<[f32; 3]> {
         self.game.module.bot_parked.wrecks()
+    }
+
+    /// Test-facing: the vehicle the bot in `slot` walks to board.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_vehicle_target(&self, slot: usize) -> Option<u32> {
+        self.game.module.driver.bots.get(&slot)?.vehicle_target()
     }
 
     /// Test-facing: each live vehicle in pool order, as a bot would see it.
@@ -1010,7 +1021,8 @@ impl Server {
 type FitCache = HashMap<([u32; 3], u32), bool>;
 
 /// A* from the node nearest `at` to the node nearest `want` (for a roam a
-/// random far node, [`roam_node`] off the hull's `yaw`) over the nodes
+/// random far node with room to turn the hull, [`roam_node`] off the
+/// hull's `yaw`) over the nodes
 /// `hull` fits on, through `fit`, a node
 /// with no room for the full width or the length, or within reach of one
 /// of `others` (an origin and its reach across), costing more to enter.
@@ -1044,7 +1056,10 @@ fn plan_route(
     let from = g.nearest(at.into())?;
     let to = match want {
         Some(p) => g.goal_node(p).or_else(|| g.nearest(p))?,
-        None => roam_node(g, at, yaw, rng, |n| test(n, r))?,
+        // Ended where the hull's length did not turn, in a pocket or by the
+        // map's edge, the next roam turned it round against the walls
+        // (bot-navigation.md 3.13.30).
+        None => roam_node(g, at, yaw, rng, |n| test(n, long))?,
     };
     let goal = g.nodes[to as usize];
     let h = |n: u32| g.nodes[n as usize].distance(goal);
@@ -1595,6 +1610,49 @@ mod tests {
             .filter_map(|seed| roam_node(&g, at, 0.0, &mut { seed }, |n| n < 150))
             .count();
         assert!(behind > 0);
+    }
+
+    /// A roam ends on a node with room to turn the hull round, the box of
+    /// its half length: ended in a lane or a pocket, the next roam turned
+    /// the hull round against its walls (bot-navigation.md 3.13.30).
+    #[test]
+    fn a_roam_ends_where_the_hull_has_room_to_turn() {
+        // A row 2832 long; past x 1500 a lane 120 wide, room for the hull's
+        // width (40) but not its length (136).
+        let g = grid(60, 1, 48.0);
+        let walls = [
+            (Vec3::new(1500.0, 60.0, 0.0), Vec3::new(3000.0, 96.0, 200.0)),
+            (
+                Vec3::new(1500.0, -96.0, 0.0),
+                Vec3::new(3000.0, -60.0, 200.0),
+            ),
+        ];
+        let world = test_world(&walls);
+        let hull = HullSize {
+            half: 40.0,
+            long: 136.0,
+        };
+        let ends: Vec<f32> = (1..60)
+            .filter_map(|seed| {
+                let path = plan_route(
+                    &g,
+                    &world,
+                    &mut FitCache::new(),
+                    hull,
+                    Vec3::ZERO,
+                    0.0,
+                    None,
+                    &[],
+                    &mut { seed },
+                )?;
+                Some(g.nodes[*path.last()? as usize].x)
+            })
+            .collect();
+        assert!(!ends.is_empty());
+        assert!(
+            ends.iter().all(|&x| x > 1200.0 && x + 136.0 < 1500.0),
+            "{ends:?}"
+        );
     }
 
     #[test]
