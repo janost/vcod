@@ -2987,6 +2987,72 @@ mod tests {
         );
     }
 
+    /// A teammate shunning the bot's node plans round it, through nodes 6
+    /// and 7; the give way keeps off the way he was held up on, the corridor
+    /// on past the bot, and steps to node 5 beside it. Read off his plan
+    /// round, the spot was node 3, on along that corridor
+    /// (bot-navigation.md 3.13.34).
+    #[test]
+    fn a_give_way_keeps_off_the_way_the_teammate_was_held_up_on() {
+        let mut nodes: Vec<Vec3> = (0..5)
+            .map(|i| Vec3::new(i as f32 * 48.0, 0.0, 0.0))
+            .collect();
+        nodes.push(Vec3::new(96.0, -40.0, 0.0));
+        nodes.push(Vec3::new(96.0, 48.0, 0.0));
+        nodes.push(Vec3::new(144.0, 48.0, 0.0));
+        let mut edges: Vec<Vec<u32>> = vec![Vec::new(); 8];
+        let mut link = |a: u32, b: u32| {
+            edges[a as usize].push(b);
+            edges[b as usize].push(a);
+        };
+        for i in 0..4 {
+            link(i, i + 1);
+        }
+        for (a, b) in [(2, 5), (1, 6), (6, 7), (7, 4)] {
+            link(a, b);
+        }
+        let g = NavGraph::from_parts(nodes, edges);
+        let w = vcod_common::collision::test_world(&[]);
+        let (guard, mate) = (Vec3::new(96.0, 0.0, 0.0), Vec3::new(66.0, 0.0, 0.0));
+        let mut f = Follower::default();
+        let plan = |f: &mut Follower| {
+            f.waypoint(
+                &g,
+                Some(&w),
+                Goal::To([192.0, 0.0, 0.0]),
+                mate.into(),
+                Footing::STANDING,
+                &mut 100,
+                &mut || 0,
+            )
+        };
+        assert!(plan(&mut f).is_some());
+        let others = [(guard, Vec3::ZERO)];
+        assert!((0..8).any(|_| f.bodies_in_way(&g, mate, Footing::STANDING, &others)));
+        assert!((0..3).find_map(|_| plan(&mut f)).is_some());
+        assert!(
+            f.ahead().any(|e| e.1 == 6),
+            "{:?}",
+            f.ahead().collect::<Vec<_>>()
+        );
+        let paths = BTreeMap::from([(1, f)]);
+        let mut rests = BTreeMap::from([(0, Rest::default()), (1, Rest::default())]);
+        for _ in 0..REST_TICKS {
+            rests.get_mut(&0).unwrap().step(guard);
+            rests.get_mut(&1).unwrap().step(mate);
+        }
+        let at = |o: Vec3| Body {
+            origin: o,
+            velocity: Vec3::ZERO,
+            playing: true,
+            on_ground: true,
+            on_ladder: false,
+        };
+        let body = |s: usize| [Some(at(guard)), Some(at(mate))][s];
+        let k = give_way_among(&body, Some(&g), &paths, &rests, None, 0, &[TEAM_AXIS; 2]);
+        assert_eq!(k.map(|k| k.spot), Some(Vec3::new(96.0, -40.0, 0.0)));
+    }
+
     /// A give way holds its spot once the bot has stepped off its rest:
     /// ended by the first step, a bot on 1.1's mp_rocket gave way 11 times
     /// in 5 s (bot-navigation.md 3.13.34). It ends once the teammate is
@@ -3025,10 +3091,10 @@ mod tests {
     }
 
     /// `mates_in_way` reads a bot's still and held up off its window, not
-    /// its velocity: pressed into a teammate a body reads 51 and 61 units/s
-    /// where it stands, and the count to the block never filled
-    /// (bot-navigation.md 3.13.34). A player no bot drives is read off
-    /// his velocity.
+    /// its velocity: pressed into a teammate a body reads 51 and 6 units/s
+    /// by turns where it stands, and the count to the block started over
+    /// (bot-navigation.md 3.13.34). Here both read past the speeds while
+    /// standing; a player no bot drives is read off his velocity.
     #[test]
     fn mates_in_way_reads_the_bots_windows() {
         let nodes: Vec<Vec3> = (0..4)
