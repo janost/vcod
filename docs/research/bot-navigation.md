@@ -5113,6 +5113,14 @@ that fall from aside or back with no way round
 (`nav::build::tests::the_shaky_jumps_up_pavlovs_slope_are_dropped`, which
 fails without the pass). VERIFIED (the dump, the test).
 
+`nav_build` over every stock graph, the pass on and off: it drops 4
+(mp_harbor) to 99 (mp_pavlov) edges a map at 1.1 and 4 to 320
+(mp_kharkov) at UO; node counts, spawns on the graph, the main component
+and the spawns that reach it read the same on every map. Alternated three
+times on mp_pavlov, mp_ship and mp_harbor at 1.1 the build takes 6524
+against 5997 ms, 11601 against 11486 and 1850 against 2054 on the mean.
+VERIFIED (the runs).
+
 Measured over 3.13.15's six maps, each build with its `REDRAW=1`
 control. "Master" is 28ffb43ef: its UO row re-run reads 3.13.22's "once"
 row to the count, its redrawn UO row is 3.13.22's with mp_pavlov re-run
@@ -5145,6 +5153,10 @@ standard error as 3.13.22. VERIFIED (the runs):
   (the print), and 16 in four other matches; the redrawn 11 three windows
   at x -7303 to -7195. Master's seed 90 stalls 0: a match the fix reshuffles. Not
   traced further.
+- VERIFIED (the runs): CoD2 (`GAME=cod2`, mp_toujane `dm`, seeds 1 to 12)
+  and CoD4 (`GAME=cod4`, mp_crash `war`, seeds 1 to 8), whose builds run
+  the pass too, off against on: `stalled` 0 and 0 on both; kills 1113 and
+  1120, 581 and 542.
 - Kept.
 
 Left open: the paced walks' vertical velocity, and the 126 shaky jump
