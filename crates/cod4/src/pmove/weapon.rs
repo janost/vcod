@@ -524,15 +524,21 @@ impl super::PlayerState {
 /// into the reserve up to `maxAmmo`, and `EV_ITEM_PICKUP` with the weapon
 /// when any went in (cod4-combat.md 6.2.1). The rounds that went in.
 pub fn take_ammo(ps: &mut super::PlayerState, d: &WeaponDef, weapon: u32, rounds: i32) -> i32 {
+    let took = add_reserve(ps, d, rounds);
+    if took != 0 {
+        ps.add_event(ev::ITEM_PICKUP, weapon);
+    }
+    took
+}
+
+/// [`take_ammo`]'s reserve half, with no event: an item's second slot
+/// goes in this way under the first slot's event.
+pub fn add_reserve(ps: &mut super::PlayerState, d: &WeaponDef, rounds: i32) -> i32 {
     let Some(&have) = ps.ammo.get(d.ammo_index) else {
         return 0;
     };
     let after = (have + rounds.max(0)).min(d.max_ammo.max(have));
-    if after == have {
-        return 0;
-    }
     ps.ammo[d.ammo_index] = after;
-    ps.add_event(ev::ITEM_PICKUP, weapon);
     after - have
 }
 

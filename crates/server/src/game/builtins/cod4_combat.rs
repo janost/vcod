@@ -14,7 +14,7 @@ use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
 use super::Builtin;
 use super::client::client_receiver;
 use super::cod4_client::{weapon_arg, with_loadout};
-use crate::game::cod4::combat::{Damage4, HITLOC_NAMES, Item4, ev};
+use crate::game::cod4::combat::{AltAmmo, Damage4, HITLOC_NAMES, Item4, ev};
 use crate::game::host::GameHost;
 use crate::game::temp_entity::{Scope, TempEntity};
 
@@ -777,7 +777,7 @@ fn drop_item(
 }
 
 /// `Drop_Item`'s launch of `weapon` out of the client in `slot`: the item,
-/// its counts 0 until `itemWeaponSetAmmo`, its camo the client's
+/// its two ammo slots off the client's ([`dropped_ammo`]), its camo the client's
 /// `weaponmodels[weapon]` (both callers read it, `cod4_lnxded` 0x8092752,
 /// 0x80aafac); the client's weapons are left alone. `LaunchItem`
 /// (0x80910ec) puts it at the body's x, y and `z + (maxs.z - mins.z) / 2`
@@ -864,6 +864,7 @@ pub(crate) fn launch_weapon(
     }
     let now = host.level_time_ms;
     let model = host.cod4().clients[slot].loadout.weapon_models[weapon];
+    let ((clip, stock), alt) = dropped_ammo(host, slot, weapon);
     host.cod4_mut().items.push(Item4 {
         id,
         weapon: weapon as u32,
@@ -878,10 +879,38 @@ pub(crate) fn launch_weapon(
         origin: base,
         angles: glam::Vec3::new(0.0, yaw, 0.0),
         ground: 0,
-        clip: 0,
-        stock: 0,
+        clip,
+        stock,
+        alt,
     });
     Ok(Some(id))
+}
+
+/// `Drop_Weapon`'s counts for `weapon` off the client in `slot`
+/// (`cod4_lnxded` 0x809171b..0x8091825): the clip and the reserve less what
+/// its ammo slot keeps without it (0x805f538), floored at 0; then the same
+/// for the def's `altWeapon` (+0x540) in the second slot, held or not.
+fn dropped_ammo(host: &GameHost, slot: usize, weapon: usize) -> ((i32, i32), AltAmmo) {
+    let c4 = host.cod4();
+    let (l, t) = (&c4.clients[slot].loadout, &c4.table);
+    let counts = |w: usize| {
+        t.get(w).map_or((0, 0), |d| {
+            let stock = (l.ammo[d.ammo_slot] - l.kept_without(t, w)).max(0);
+            (l.ammoclip[d.clip_slot], stock)
+        })
+    };
+    let alt = match t.get(weapon).map_or(0, |d| d.alt) {
+        0 => AltAmmo::default(),
+        a => {
+            let (clip, stock) = counts(a);
+            AltAmmo {
+                weapon: a as u32,
+                clip,
+                stock,
+            }
+        }
+    };
+    (counts(weapon), alt)
 }
 
 /// `LaunchItem`'s hold on the new item `id` (`cod4_lnxded` 0x8091174..
@@ -962,8 +991,10 @@ fn hold_dropped(host: &mut GameHost, cx: &mut Cx, id: EntId, taking: Option<EntI
     host.cod4_mut().dropped_weapons[slot] = Some(id);
 }
 
-/// `item itemWeaponSetAmmo(clip, stock [, alt])`: the counts the item
-/// hands its taker (the alt's are not kept).
+/// `item itemWeaponSetAmmo(clip, stock [, alt])` (`cod4_lnxded`
+/// 0x80c4c96): the counts ammo slot `alt` (0 or 1) hands its taker, the
+/// clip held to the slot weapon's `clipSize` (+0x338); a slot with no
+/// weapon is left alone.
 fn item_weapon_set_ammo(
     host: &mut GameHost,
     _: &mut Cx,
@@ -973,16 +1004,35 @@ fn item_weapon_set_ammo(
     let Some(Target::Entity(id)) = recv else {
         return Ok(Value::Undefined);
     };
-    if args.len() != 2 {
-        return Ok(Value::Undefined);
-    }
     let (clip, stock) = (
         int(args.first(), "expected a number")?,
         int(args.get(1), "expected a number")?,
     );
-    if let Some(it) = host.cod4_mut().items.iter_mut().find(|i| i.id == id) {
-        it.clip = clip;
-        it.stock = stock;
+    if clip < 0 || stock < 0 {
+        return Err(ErrorKind::Custom("Ammo count must not be negative".into()));
+    }
+    let alt = match args.get(2) {
+        None => 0,
+        Some(v) => int(Some(v), "expected a number")?,
+    };
+    if !(0..=1).contains(&alt) {
+        // The bound tested is 1; the line names the slot count (0x80c4da1).
+        return Err(ErrorKind::Custom(
+            "Value out of range.  Allowed values: 0 to 2".into(),
+        ));
+    }
+    let c4 = host.cod4_mut();
+    let Some(it) = c4.items.iter_mut().find(|i| i.id == id) else {
+        return Ok(Value::Undefined);
+    };
+    let (weapon, slot_clip, slot_stock) = if alt == 0 {
+        (it.weapon, &mut it.clip, &mut it.stock)
+    } else {
+        (it.alt.weapon, &mut it.alt.clip, &mut it.alt.stock)
+    };
+    if let Some(d) = c4.table.get(weapon as usize).filter(|_| weapon != 0) {
+        *slot_stock = stock;
+        *slot_clip = clip.min(d.clip_size);
     }
     Ok(Value::Undefined)
 }
@@ -1086,8 +1136,78 @@ mod tests {
             ground: 0,
             clip: 0,
             stock: 0,
+            alt: Default::default(),
         });
         id
+    }
+
+    /// An m16 (clip 30) with a launcher alt (clip 1) on the host's table.
+    fn m16_with_alt(host: &mut GameHost) -> (usize, usize) {
+        use crate::game::cod4::weapons::WeaponDef4;
+        let def = |name: &str, clip| WeaponDef4 {
+            name: name.into(),
+            ammo_name: name.into(),
+            clip_name: name.into(),
+            max_ammo: 90,
+            clip_size: clip,
+            ..Default::default()
+        };
+        let t = &mut host.cod4_mut().table;
+        let m16 = t.register(WeaponDef4 {
+            alt_name: Some("gl_m16".into()),
+            ..def("m16", 30)
+        });
+        (m16, t.register(def("gl_m16", 1)))
+    }
+
+    /// `itemWeaponSetAmmo`'s alt index fills the item's second slot and
+    /// the clip stops at the slot weapon's `clipSize`; index 2 and a
+    /// negative count are script errors (`cod4_lnxded` 0x80c4c96).
+    #[test]
+    fn item_weapon_set_ammo_fills_the_alt_slot() {
+        let mut vm = vcod_gsc::Vm::new();
+        let mut host = GameHost::new(&crate::game::profile::COD4, vec![String::new(); 2048]);
+        vm.with_cx(|cx| {
+            let (m16, gl) = m16_with_alt(&mut host);
+            let id = item(&mut host, cx, 0.0);
+            let it = host.cod4_mut().items.last_mut().unwrap();
+            it.weapon = m16 as u32;
+            it.alt.weapon = gl as u32;
+            let me = Some(Target::Entity(id));
+            let set = |host: &mut GameHost, cx: &mut Cx, a: &[i32]| {
+                let args: Vec<Value> = a.iter().map(|&v| Value::Int(v)).collect();
+                item_weapon_set_ammo(host, cx, me, &args)
+            };
+            assert!(set(&mut host, cx, &[40, 60]).is_ok());
+            assert!(set(&mut host, cx, &[3, 2, 1]).is_ok());
+            assert!(set(&mut host, cx, &[1, 1, 2]).is_err());
+            assert!(set(&mut host, cx, &[-1, 0]).is_err());
+            let it = host.cod4().items.last().unwrap();
+            assert_eq!((it.clip, it.stock), (30, 60));
+            assert_eq!((it.alt.clip, it.alt.stock), (1, 2));
+        });
+    }
+
+    /// `Drop_Weapon` fills both slots off the dropper: the clip and the
+    /// reserve, the alt's in the second (`cod4_lnxded` 0x809171b..0x8091825).
+    #[test]
+    fn a_drop_carries_the_alt_modes_rounds() {
+        let mut host = GameHost::new(&crate::game::profile::COD4, vec![String::new(); 2048]);
+        let (m16, gl) = m16_with_alt(&mut host);
+        let c4 = host.cod4_mut();
+        let table = std::mem::take(&mut c4.table);
+        let l = &mut c4.clients[0].loadout;
+        l.give(&table, m16, 0);
+        let (d, a) = (&table.defs[m16], &table.defs[gl]);
+        (l.ammoclip[d.clip_slot], l.ammo[d.ammo_slot]) = (12, 60);
+        (l.ammoclip[a.clip_slot], l.ammo[a.ammo_slot]) = (1, 2);
+        c4.table = table;
+        let alt = AltAmmo {
+            weapon: gl as u32,
+            clip: 1,
+            stock: 2,
+        };
+        assert_eq!(dropped_ammo(&host, 0, m16), ((12, 60), alt));
     }
 
     /// `g_maxDroppedWeapons`' cap (cod4-combat.md 6.1): a new item takes

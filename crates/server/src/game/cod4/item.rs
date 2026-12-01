@@ -282,6 +282,7 @@ mod tests {
             ground: NONE,
             clip: 0,
             stock: 0,
+            alt: Default::default(),
         }
     }
 
