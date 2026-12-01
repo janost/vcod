@@ -182,6 +182,43 @@ pub(crate) fn script_model_boxes(host: &mut GameHost, cx: &mut Cx, mask: u32) ->
     boxes_of(host, cx, ids)
 }
 
+/// A model-less script model a trace meets: no DObj, so both clips take
+/// the temp box arm (0x817dd6a, 0x817d744), a box of its `mins` and `maxs`,
+/// both 0, at its origin (cod4-collision.md 3.4.1.6).
+pub(crate) struct BarePoint {
+    pub id: EntId,
+    pub origin: Vec3,
+    pub contents: u32,
+}
+
+/// Every linked script model with no model or attachment whose contents
+/// meet `mask`, in entity order.
+pub(crate) fn bare_script_models(host: &mut GameHost, cx: &mut Cx, mask: u32) -> Vec<BarePoint> {
+    let (model, origin) = (cx.intern_folded("model"), cx.intern_folded("origin"));
+    let mut out = Vec::new();
+    for id in script_models(host, mask) {
+        let Some(e) = host.ents.get(id) else {
+            continue;
+        };
+        if e.client.is_some() || !e.attachments.is_empty() {
+            continue;
+        }
+        let contents = e.link.as_ref().map_or(0, |l| l.contents as u32);
+        let bare = match host.get_field(cx, id, model) {
+            Value::String(s) => cx.resolve(s).is_empty(),
+            _ => true,
+        };
+        if let (true, Value::Vector(o)) = (bare, host.get_field(cx, id, origin)) {
+            out.push(BarePoint {
+                id,
+                origin: Vec3::from(o),
+                contents,
+            });
+        }
+    }
+    out
+}
+
 /// Every grenade whose contents meet `mask` and whose projectile model has
 /// collision, as a locational trace meets it, with its `r.ownerNum` (the
 /// thrower) and contents: `G_InitGrenadeEntity` gives it contents 0x2100, 0x202100 for

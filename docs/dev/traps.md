@@ -1233,7 +1233,10 @@ otherwise.
   `bulletTrace` (`SV_Trace`) also passes what shares the pass entity's
   owner, a thrower's other grenade; `bulletTracePassed` and
   `sightTracePassed` (`SV_TracePassed`) do not (`cod4-collision.md`
-  3.4.1.3). A static model's contact takes its surface's contents, not the world
+  3.4.1.3). A model-less script model is a point, not its ±1 link box,
+  and the passed traces' sight kernel stops every line aimed at it within
+  1, short of it or past: its backoff is a length, the trace's a fraction
+  (`cod4-collision.md` 3.4.1.6). A static model's contact takes its surface's contents, not the world
   trace's; the bullet take compares them (`cod4-collision.md` 3.4.1,
   3.4.1.2).
 
