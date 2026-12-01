@@ -5564,6 +5564,111 @@ Left open: a tank whose route scrapes a bend on forward keys (seed 412
 above); a hull still turning in place in contact (seeds 375 and 328
 redrawn).
 
+### 3.13.31 CoD4's jump cost, a ladder's ends and mp_bloc's radio room, 2026-12-01
+
+Retail has no bots; measured on vcod-server only.
+
+bot-objectives.md 12.19 left the CoD4 jump cost (`BotWorld::JUMP_COST`)
+at 0 over a ladder plan on mp_crash, and mp_bloc's `koth` radio room
+without a node; 12.18 put most `dom` and `koth` stalls on runs of jump
+edges rising 31 to 38 a step. Rechecked on master 9747fbbdd.
+
+**The ladder's ends.** `NavGraph::nearest_ladder_end`, where a plan made
+on the rungs starts, took every node an edge climbs more than a jump from
+or to. On mp_crash's graph, from the rungs at (-91, -884, 220), it
+returned (-31, -868, 272): the foot of a mantle edge up 47 to (-63, -867,
+319), off the ladder's top. Its rivals included (-102, -955, 151), the top
+of a jump edge rising 42 from (-128, -923, 109). VERIFIED (the graph,
+printed per node with its edges). That is 12.19's plan, which held the
+bot climbing and sliding on the rungs. INFERRED (12.19's trace and this
+start). `war` mp_crash seed 4 with the cost on no longer reaches that
+ladder (0 stalled, `ladder 0`), so the bug was found in the code, not
+the match. VERIFIED (the run). The rule now: only an edge that is
+neither jump nor mantle marks a ladder's end
+(`nav::graph::tests::a_mantle_or_a_jump_is_no_ladder_end`); from the
+same spot the start is the ladder's foot at (-92, -885, 122). VERIFIED
+(the graph). The 1.1 `tdm` digests (`DIGEST=1`, 12 stock maps, seeds 1
+to 4) read the same before and after, 48 of 48. VERIFIED (the runs).
+
+**mp_bloc's radio room.** The `radiotrigger` `*19` at (-1977, -4462,
+116) spans x -2085..-1869, y -4647..-4277, z 51..181 (the submodel's
+bounds about the origin). VERIFIED (the clip map). A standing body
+dropped on a 12-unit grid over the room settles on its floor at 52
+(desks at 86) and finds the walls at x -2100..-2076, x -1872..-1860, y
+-4272..-4260 and y -4668..-4656, open in the east wall only at y -4344
+and -4332. VERIFIED (`settle` per point). The graph's columns run at 48:
+the lines at y -4320 and -4368 both meet the east wall, the room's
+columns x -2064 to -1920 were never walked into, and no node stood in the
+trigger. VERIFIED (`nav_build NEAR=`, the walks from (-2112, -4470, 52)
+and (-1823, -4464, 52) to the next column, both blocked).
+`link_pockets` runs only out of nodes cut off from the graph, and the
+room had none. INFERRED (the code).
+
+The rule: a CoD4 world carries its stock objective triggers' boxes
+(`World::nav_goals`, `bots::cod4::goal_zones`: `radiotrigger`,
+`flag_primary`, `bombzone`, `sab_bomb_axis`, `sab_bomb_allies`,
+`sab_bomb_pickup_trig`; a brush trigger's submodel bounds about its
+origin, a `trigger_radius` its cylinder). After the spawns' flood and its
+mantles, `NavGraph::flood_goals` floods on from the middle of each box no
+node stands in (`zone_stand`'s test), mantles are probed off what it
+found, `link_pockets` joins it, and `walk_into` walks each one-way edge
+out of it back in. On mp_bloc the room gains its nodes, joined both ways
+((-1822, -4368, 52) to (-1920, -4322, 52) in; out from that node and
+one more to (-1822, -4368, 52), (-1822, -4320, 52) and (-1824, -4277,
+52)), 6049 to 6104 nodes; the other 20 stock maps build the same
+digests. VERIFIED (`nav_build GAME=cod4`, the 21 maps). The
+stand is inside the trigger and a spawn walks there and back
+(`bots::cod4::tests::a_radio_room_off_the_lattice_holds_its_stand`).
+A first cut seeded from every trigger's origin, whatever its box held:
+mp_convoy's radio `*7` (z -209..-15 about (80, -320, -112)) already
+holds nodes, and its origin settled at z -127 on a floor no path from a
+spawn reaches or leaves, an island of 121 nodes. With the box test its
+graph keeps its digest, and its 60 matches below read the same lines
+either way. VERIFIED (the builds, the runs).
+
+`koth` mp_bloc, seeds 1 to 12: master 21 stalled bot-ticks, 45
+captures; the room's nodes alone 73 and 52 (the stalls at (2258, -6651),
+not by the room); with the jump cost too 8 and 53. VERIFIED (the runs).
+
+**The jump cost.** Set to 64 on CoD4. The census: `bot_match GAME=cod4`,
+6 bots, `TICKS=6000`, 21 stock maps, `war`, `sd`, `koth`, `sab` and
+`dom`, seeds 1 to 12 (1260 matches an arm), `STALLS=1`, release, master
+9747fbbdd against the branch (the three changes). VERIFIED (the runs):
+
+| gametype | kills master → branch | stalled bot-ticks |
+|---|---|---|
+| `war` | 16220 → 16308 | 187 → 50 |
+| `sd` | 5535 → 5547 | 470 → 22 |
+| `koth` | 12863 → 13035 | 466 → 31 |
+| `sab` | 9815 → 9590 | 24 → 142 |
+| `dom` | 14245 → 14299 | 413 → 21 |
+| all | 58678 → 58779 | 1560 → 266 |
+
+- Of 12.18's runs of jump edges only mp_broadcast's crates at (-1190,
+  357, 208) still stall on master, 4 bot-ticks over 12 `dom` seeds: the
+  jump-once and shaky-jump changes (3.13.22, 3.13.26) took the rest.
+  Master's largest pairs are elsewhere: `koth` mp_creek seed 4, 433, an
+  axis bot at rest at (-3324, 5612, 64); `dom` mp_overgrown seeds 5 and
+  1, 195 and 186, bots mid-mantle at (410..420, -4500..-4420, -205).
+  VERIFIED (the stall lines). On the branch neither recurs. VERIFIED
+  (the runs). That the cost removed them, and not only moved the
+  matches' trajectories, is not shown: one match moves the census by
+  hundreds (12.18). INFERRED.
+- Stalls fall 83% and kills hold (+0.2%; the per-seed kill difference's
+  mean 8, standard deviation 95); 8 of 12 seeds stall less. VERIFIED
+  (the runs).
+- `sab` alone loses kills, 225 over 14 of 21 maps, while its bombs
+  explode 200 → 238 times and are defused 417 → 380. Its stalls are one
+  match, mp_carentan seed 8, 130: an allies bot at (1038..1058,
+  144..180) rising from -8 to 68 and falling back, `PMF_JUMPING`
+  (0x4000) set; master's run of that match stalls 0. VERIFIED (the
+  stall lines, the action counts). That it is 12.9's kind, a jump
+  CoD1's walks proved and a CoD4 body does not make, is INFERRED.
+- `war` on master with the cost alone, before the other two changes:
+  187 → 124 stalled, 16220 → 16281 kills. VERIFIED (the runs).
+- Kept. Left: jump edges a CoD4 body does not make from rest where no
+  way round is within 64 (mp_carentan above, mp_broadcast's crates).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

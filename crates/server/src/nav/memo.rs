@@ -388,6 +388,7 @@ mod tests {
                 c,
                 &world.spawn_points,
                 &world.nav_cover,
+                &[],
                 &world.hazards,
                 MoveRules::Uo,
                 None,
