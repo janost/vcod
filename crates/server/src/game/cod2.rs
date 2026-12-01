@@ -130,6 +130,7 @@ pub fn level_world(
         hazards: Vec::new(),
         rubble: Vec::new(),
         nav_cover: Vec::new(),
+        nav_goals: Vec::new(),
         prop_areas: None,
     }
 }

@@ -1049,8 +1049,8 @@ and UO), `vehicle_ab`'s jeep driver (28), `vehicle_blast_ab`'s jeep rocket
 (`srand(3)`), `clearveh_uo_ab`'s near toss (`srand(5)`), `dmgtrig_ab`'s
 shell (`srand(1)`); `missile_edge_ab`'s two sky rockets fly retail's
 `trDelta` off one frame's step. `Server::test_seed_rng` reseeds the stream
-and is xored into each later level's `srand`, so a seeded bot gate's draws
-still follow its seed.
+and is xored into each later level's `srand` and `holdrand` seed, so a
+seeded bot gate's draws, its spawns among them, still follow its seed.
 
 ### 4.9 What a restart costs
 

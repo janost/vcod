@@ -1460,9 +1460,31 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   shader went into a sheet draws the sheet with its own unremapped
   texture coordinates; which shaders take 0x800 (`r_optimizeTextures`,
   0x16c3854, default `"2"`, read at 0x4f0d46) is not traced.
+- VERIFIED, who closes and brackets the registration: the exe copies the
+  refexport table to 0x1432860 (0x411920), so slot 0xca26e4 is called
+  through 0x143287c and 0xca26e8 through 0x1432880. The cgame syscall
+  switch sends trap 0x2e to the first (0x402b32) and 0x2f to the second
+  (0x402b41). `cgame_mp_x86.dll` calls trap 0x2e once, at 0x300233c0 near
+  the end of 0x30022f90, after its `LOADING... %s` steps (that this is
+  `CG_Init` is INFERRED). Its trap 0x2e and 0x2f thunks (0x30030900,
+  0x30030910) have no call and no pointer to them. The exe's own bracket is the effect scheduler's
+  `fx/error.efx` for an effect id out of range (0x4938a1..0x4938cc).
+- VERIFIED, `RE_RegisterModel` (0x503400, slot 0xca26d4, cgame trap 0x2d)
+  returns a model already in the table (0x16c5818) before it reaches
+  0x502bf0, so only a name new since the init drops. The cgame's model
+  registration (0x30030920) runs from its configstring handler
+  (0x3002c6b0, indices 0x10c..0x20b, the 256 `CS_MODELS`) and from the
+  player model build (0x30004eb0: the body and up to six attached models,
+  by name).
+- INFERRED, off those: a 1.1 client drops with `model '%s' not precached`
+  when a model configstring changes to a name the gamestate did not carry,
+  or a player's model strings name one. A retail server cannot send either:
+  `G_ModelIndex` allocates only while `level.initializing`
+  (`cod11-gsc-language.md` 9.5).
 - vcod builds no texture sheets (the `0x80` sheet path is not ported), so
-  no shader carries 0x1000 and the remap has nothing to act on; the
-  `not precached` error is not ported either.
+  no shader carries 0x1000 and the remap has nothing to act on. vcod has
+  no registration window either: a model a configstring names after the
+  gamestate loads when first drawn, where retail drops.
 
 - VERIFIED, census of every `xmodel*` file in the 1.1, 1.5 and UO stock
   paks (5536 on 1.1, 10348 on 1.5 with UO) against every shader block

@@ -134,7 +134,9 @@ const HEAL_PATH: f32 = 2.0 * HEAL_REACH;
 /// between their ways for 10 s; and one whose way to an item climbed a
 /// stair more than [`HEAL_HEIGHT`] over it dropped the item at the top,
 /// took the drop back down for its other goal and climbed again
-/// (bot-navigation.md, "The ship's leftovers").
+/// (bot-navigation.md, "The ship's leftovers"). With the graph, an item
+/// whose goal node the body's nearest node does not reach is never
+/// picked nor held (bot-objectives.md 14.16).
 pub(crate) fn nearest_pack(
     view: &BotView,
     packs: &[[f32; 3]],
@@ -147,13 +149,18 @@ pub(crate) fn nearest_pack(
     }
     let o = view.origin;
     let across = |p: &[f32; 3]| (p[0] - o[0]).hypot(p[1] - o[1]);
-    if let Some(h) = held.filter(|h| packs.contains(h) && across(h) < HEAL_PATH) {
+    let start = g.and_then(|g| g.nearest(o));
+    let reached = |p: &[f32; 3]| match (g, start) {
+        (Some(g), Some(s)) => g.goal_node(*p).is_none_or(|n| g.reaches(s, n)),
+        _ => true,
+    };
+    if let Some(h) = held.filter(|h| packs.contains(h) && across(h) < HEAL_PATH && reached(h)) {
         return Some(h);
     }
     let near: Vec<(f32, [f32; 3])> = packs
         .iter()
         .map(|p| (across(p), *p))
-        .filter(|(d, p)| *d < HEAL_REACH && (p[2] - o[2]).abs() < HEAL_HEIGHT)
+        .filter(|(d, p)| *d < HEAL_REACH && (p[2] - o[2]).abs() < HEAL_HEIGHT && reached(p))
         .collect();
     let by_line = || {
         near.iter()
@@ -842,6 +849,33 @@ mod tests {
         );
         assert_eq!(nearest_pack(&v, &[walled, open], None, None), Some(walled));
         assert_eq!(nearest_pack(&v, &[walled], None, Some(&g)), Some(walled));
+    }
+
+    /// An item on a floor the body's node does not reach, picked or held,
+    /// is no goal: the plan ends short of it, and on mp_foy the walk at an
+    /// item on a ledge off the plan's end fell back, again and again.
+    #[test]
+    fn a_health_item_the_graph_does_not_reach_is_not_picked() {
+        let (_, mut v) = hurt(1);
+        v.origin = [0.0, 0.0, 0.0];
+        // 0 <-> 1 on the floor; 2 on a ledge over 1 that drops to it.
+        let nodes = vec![
+            Vec3::ZERO,
+            Vec3::new(200.0, 0.0, 0.0),
+            Vec3::new(200.0, 100.0, 120.0),
+        ];
+        let g = NavGraph::from_parts(nodes, vec![vec![1], vec![0], vec![1]]);
+        let (ledge, floor) = ([200.0, 110.0, 120.0], [200.0, 10.0, 0.0]);
+        assert_eq!(nearest_pack(&v, &[ledge], None, Some(&g)), None);
+        assert_eq!(nearest_pack(&v, &[ledge], Some(ledge), Some(&g)), None);
+        assert_eq!(
+            nearest_pack(&v, &[ledge, floor], None, Some(&g)),
+            Some(floor)
+        );
+        assert_eq!(nearest_pack(&v, &[ledge], None, None), Some(ledge));
+        // From the ledge it drops to the floor: both are reached.
+        v.origin = [200.0, 100.0, 120.0];
+        assert_eq!(nearest_pack(&v, &[floor], None, Some(&g)), Some(floor));
     }
 
     /// A pack dropped where no body fits: the plan to it walked out, the

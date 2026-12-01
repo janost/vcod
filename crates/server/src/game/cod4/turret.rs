@@ -4,8 +4,8 @@
 //! gunner's frame in `ClientEndFrame` (`turret_think_client`: aim, fire,
 //! release) and the release (`G_ClientStopUsingTurret`). The record each
 //! gun keeps is the shared [`TurretRecord`] `G_SpawnTurret` built; an
-//! unmanned gun's walk home is the shared entity pass's
-//! (`GameHost::run_turret_think`). Names and order are
+//! unmanned gun's walk home runs in the shared entity pass
+//! (`GameHost::run_turret_think`) as 1.7's x87 walk, [`slew_home_x87`]. Names and order are
 //! INFERRED; the values the capture shows are VERIFIED
 //! live there.
 
@@ -19,6 +19,7 @@ use vcod_gsc::{EntId, Value};
 use super::level::{Cod4Level, PsExt, ps};
 use crate::game::turret::{TurretRecord, TurretStance};
 use vcod_common::pmove::Stance;
+use vcod_common::x87::F80;
 
 /// One server frame off the fire and loop timers (`turret_track`'s
 /// `fireTime -= 50`).
@@ -37,8 +38,11 @@ const VIEWLOCK_FULL: u32 = 1;
 const VIEWLOCK_JITTER: u32 = 2;
 /// `WEAPON_FIRETYPE_SINGLESHOT`.
 const FIRETYPE_SINGLESHOT: i32 = 1;
-/// 1 / 360 as the double 1.7's angle helpers multiply by.
-const INV_360: f64 = 0.002777777845039964;
+/// The float 1/360 (rodata 0x8209630) the x87 multiplies by.
+const INV_360_F32: f32 = f32::from_bits(0x3b36_0b61);
+/// [`INV_360_F32`] widened: the literal 0.002777777845039964 reads an
+/// ulp of a double over it.
+const INV_360: f64 = INV_360_F32 as f64;
 
 /// A gun as the use key and the bots read it.
 #[derive(Clone, Copy, Debug)]
@@ -54,14 +58,48 @@ fn angle_delta_kept(a: f32, b: f32) -> f64 {
     (t - (t + 0.5).floor()) * 360.0
 }
 
-/// `turret_clientaim`'s inlined `AngleDelta` (`cod4_lnxded`
-/// 0x80b7aed..0x80b7b3c): the view less the gun's angle, its turns and
-/// their fraction all on the x87 stack, only the floor stored; the clamp
-/// reads the unstored result.
-fn angle_delta(a: f32, b: f32) -> f64 {
-    let t = (f64::from(a) - f64::from(b)) * INV_360;
-    let fl = (t + 0.5).floor() as f32;
-    (t - f64::from(fl)) * 360.0
+/// `AngleDelta(a, b)` as 1.7's turret code keeps it on the x87 stack
+/// (`turret_clientaim` 0x80b7a6e..0x80b7b3c, the walk home): the
+/// difference times the float 1/360, less `floor(x + 0.5)` (stored),
+/// times 360; the clamp reads the unstored result.
+fn angle_delta_x87(a: F80, b: F80) -> F80 {
+    let x = (a - b) * F80::from_f32(INV_360_F32);
+    let fl = (x + F80::from_f32(0.5)).floor();
+    (x - fl) * F80::from_f32(360.0)
+}
+
+/// `d` pinned to `-cap..=cap` as the walk's `fucomi`/`fcmovbe` pair does:
+/// past the cap reads the cap.
+fn cap_x87(d: F80, cap: F80) -> F80 {
+    if (d - cap).to_f64() > 0.0 {
+        cap
+    } else if (d + cap).to_f64() >= 0.0 {
+        d
+    } else {
+        -cap
+    }
+}
+
+/// 1.7's unmanned walk home (`turret_think`, `cod4_lnxded`
+/// 0x80b8eaa..0x80b9105; cod4-gsc.md 9.2.1): CoD1's two caps of
+/// [`crate::game::turret::slew_home`] with every sum, delta and cap on the
+/// x87 stack and only the barrel's three words stored. The first cap is
+/// `0.05 * 200` unrounded, the second the float 10; the roll word carries
+/// what the second refused, an ulp's residue where CoD1's reads 0.
+pub(crate) fn slew_home_x87(rec: &mut TurretRecord) {
+    let f = F80::from_f32;
+    let [a0, a1, a2] = rec.angles2;
+    let entry = f(a0);
+    let start = entry + f(a2);
+    let step = f(0.05) * f(200.0);
+    let pitch = start + cap_x87(angle_delta_x87(f(rec.rest_pitch), start), step);
+    let yaw = f(a1) + cap_x87(angle_delta_x87(f(0.0), f(a1)), step);
+    let kept = entry + cap_x87(angle_delta_x87(pitch, entry), f(10.0));
+    rec.angles2 = [
+        kept.to_f32(),
+        yaw.to_f32(),
+        (f(pitch.to_f32()) - kept).to_f32(),
+    ];
 }
 
 /// `turret_use`'s `AngleNormalize360` of the clamp's base: the turns'
@@ -87,13 +125,17 @@ impl Arc {
     }
 
     /// The barrel's offset for a view at `look` on a gun facing `rest`: the
-    /// view's stored delta pinned to the arc, the high edge tested first
-    /// (the capture's yaw 45 for a view 70 past, cod4-gsc.md 9.2).
+    /// view's kept delta pinned to the arc, the low edge tested first
+    /// (0x80b7ad0..0x80b7ae6; the capture's yaw 45 for a view 70 past,
+    /// cod4-gsc.md 9.2).
     fn pin(self, look: f32, rest: f32) -> f32 {
-        match angle_delta(look, rest) {
-            off if off >= f64::from(self.high) => self.high.max(self.low),
-            off if off <= f64::from(self.low) => self.low,
-            off => off as f32,
+        let off = angle_delta_x87(F80::from_f32(look), F80::from_f32(rest));
+        if (F80::from_f32(self.low) - off).to_f64() >= 0.0 {
+            self.low
+        } else if (off - F80::from_f32(self.high)).to_f64() >= 0.0 {
+            self.high
+        } else {
+            off.to_f32()
         }
     }
 
@@ -742,5 +784,30 @@ mod tests {
         assert!(!round_due(&mut timer, &mut latched, false, true));
         assert!(!latched);
         assert!(round_due(&mut timer, &mut latched, true, true));
+    }
+
+    /// The crouch SAW let go at yaw 3.07 walks home as retail's did under
+    /// gdb (the stores into the gun's `lerp.u.turret` words, 0x80b8ff8,
+    /// 0x80b904e, 0x80b90fe): the yaw's ulp residues shrinking to 0, the
+    /// pitch down 10 a frame to -51, then the roll word's two residues.
+    #[test]
+    fn the_unmanned_saw_walks_home_to_the_bit_as_1_7_does() {
+        let def = crate::game::turret::TurretDef::parse("WEAPONFILE\\weaponClass\\turret").unwrap();
+        let mut rec = TurretRecord::new("saw_bipod_crouch_mp", def, Default::default(), -51.0);
+        rec.angles2 = [0.0, f32::from_bits(0x4044_2c25), 0.0];
+        let frames: [[u32; 3]; 8] = [
+            [0xc120_0000, 0xb39f_63de, 0],
+            [0xc1a0_0000, 0x2701_8124, 0],
+            [0xc1f0_0000, 0x9a52_71da, 0],
+            [0xc220_0000, 0x0daa_fc81, 0],
+            [0xc248_0000, 0x810a_ed29, 0],
+            [0xc24c_0000, 0, 0x3350_0000],
+            [0xc24c_0000, 0, 0x26a9_0000],
+            [0xc24c_0000, 0, 0],
+        ];
+        for want in frames {
+            slew_home_x87(&mut rec);
+            assert_eq!(rec.angles2.map(f32::to_bits), want);
+        }
     }
 }

@@ -94,6 +94,20 @@ pub fn normalize2_kept(x: f32, y: f32) -> (f32, f32) {
     ((x64 * inv) as f32, (y64 * inv) as f32)
 }
 
+/// 1.7's `Vec2Normalize` (`cod4_lnxded` 0x81915d8) on x and y: the
+/// squares' sum, its `fsqrt` and the reciprocal at the x87's 64 bits
+/// ([`F80`]), each component times it stored (cod4-pmove.md 6). A zero
+/// vector is left alone.
+pub fn normalize2_f80(x: f32, y: f32) -> (f32, f32) {
+    let (fx, fy) = (F80::from_f32(x), F80::from_f32(y));
+    let len = (fx * fx + fy * fy).sqrt();
+    if len == F80::from_f32(0.0) {
+        return (x, y);
+    }
+    let inv = F80::from_f32(1.0) / len;
+    ((fx * inv).to_f32(), (fy * inv).to_f32())
+}
+
 // The CoD2 and CoD4 pmove's own forms: `_stored` rounds as CoD2 1.3 does,
 // `_kept` as CoD4 1.7 (cod4-pmove.md 1); the angle folds differ in method.
 
@@ -120,8 +134,8 @@ pub fn vec3_normalize_to_stored(v: Vec3) -> (Vec3, f32) {
     }
 }
 
-/// CoD4 1.7's `Vec3Normalize` (`cod4_lnxded` 0x81915d8): the squares'
-/// sum, the length and its reciprocal kept on the stack, each component
+/// CoD4 1.7's `Vec3Normalize`, kept as its `Vec2Normalize` (0x81915d8)
+/// keeps: the squares' sum, the length and its reciprocal on the stack, each component
 /// times it stored; a zero vector is left alone. Returns the normalized
 /// vector and the length as a float.
 pub fn vec3_normalize_kept(v: Vec3) -> (Vec3, f32) {
@@ -238,8 +252,9 @@ pub fn angle_subtract(a: f32, b: f32) -> f32 {
 }
 
 /// 1 / 360 as CoD4 1.7's angle helpers multiply by: the float at
-/// `cod4_lnxded` rodata 0x8209630 (0x3b360b61), widened.
-pub const INV_360: f64 = 0.002777777845039964;
+/// `cod4_lnxded` rodata 0x8209630 (0x3b360b61), widened (the literal
+/// 0.002777777845039964 reads a double's ulp over it).
+pub const INV_360: f64 = f32::from_bits(0x3b36_0b61) as f64;
 
 /// CoD4 1.7's `AngleNormalize360`: the turns' fraction off `floor`, 360
 /// taken away once more when the product rounds to a whole turn.

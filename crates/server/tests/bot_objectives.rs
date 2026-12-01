@@ -241,10 +241,11 @@ fn uo_bots_take_and_capture_a_flag_on_cassino() {
     // A seed draw: any bot change reshuffles which seeds take a flag
     // in 150 s and capture one in 200 s more. Over the even seeds 2-160,
     // 79 took one and 54 captured before the jump cue (24cff5ab), 77 and 47
-    // after (2026-10-21); since 2026-11-13 every seed plays the script's one
+    // after (2026-10-21); from 2026-11-13 every seed played the script's one
     // spawn draw, and 80 took one and 60 captured once a lone carrier no
-    // longer waited at home for good (bot-objectives.md 14.15). The first
-    // of these to capture passes.
+    // longer waited at home for good. Each seed draws its own spawns again
+    // since the test seed reaches `holdrand`: of seeds 1-16, 10 captured
+    // (bot-objectives.md 14.15). The first of these to capture passes.
     let mut runs = Vec::new();
     for seed in [14, 16, 18, 20, 22] {
         let Some((mut sv, mut now)) = uo_server("mp_cassino", "ctf", true, &[], seed) else {

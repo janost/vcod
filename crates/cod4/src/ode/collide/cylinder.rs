@@ -10,6 +10,7 @@
 use glam::Vec3;
 
 use super::ContactGeom;
+use super::cull;
 use super::poly::clip;
 use super::world::Pieces;
 use crate::collision::{BrushFaces, Piece};
@@ -602,8 +603,8 @@ fn axis_arm(cy: &Cylinder, (n, _): Plane, poly: &[V3], surface: u32, out: &mut O
 }
 
 /// 0x560050: the parameters of the nearest points of the lines
-/// `p1 + s1 d1` and `p2 + s2 d2`; along `d1` alone when they run parallel
-/// (`|a b| 1e-4` at least the determinant squared).
+/// `p2 + s1 d1` and `p1 + s2 d2` (`ecx` is `p1`, the stack `p2`); `s2` 0
+/// when they run parallel (`|a b| 1e-4` at least the determinant squared).
 fn nearest(d1: V3, p1: V3, d2: V3, p2: V3) -> (f32, f32) {
     let wv = sub(p2, p1);
     let a = dot(d1, d1);
@@ -796,16 +797,10 @@ pub fn brush(out: &mut Vec<ContactGeom>, max: usize, cy: &Cylinder, f: &BrushFac
     }
 }
 
-/// 0x596c70's plane of a partition triangle `t`: `(t0 - t1) x (t2 - t0)`
-/// normalized (0x4076d0) and its distance at `t0` (0x5a18c0). The operand
-/// order sets the sign of a zero part.
-fn tri_plane(t: &[V3; 3]) -> Plane {
-    let (n, _) = normalize(cross(sub(t[0], t[1]), sub(t[2], t[0])));
-    (n, dot(t[0], n))
-}
-
-/// 0x5a17c0: each triangle of the partition, `(t0, t1, t2)` with its
-/// plane, through 0x5a0f70.
+/// 0x5a17c0: each triangle of the partition, `(t0, t1, t2)`, that
+/// 0x596c70 passes against the sphere round the centre (the context's
+/// +0x30, [`cull::radius`] of the walk's box), with that cull's plane,
+/// through 0x5a0f70.
 pub fn tris(
     out: &mut Vec<ContactGeom>,
     max: usize,
@@ -814,9 +809,13 @@ pub fn tris(
     surface: u32,
 ) {
     let out = &mut Out { v: out, max };
+    let (lo, hi) = cy.bounds();
+    let r = cull::radius(lo, hi, cy.centre);
     for t in tris {
         let t = t.map(|v| v.to_array());
-        polygon(cy, tri_plane(&t), &t, surface, out);
+        if let Some(plane) = cull::tri(&t, cy.centre, r) {
+            polygon(cy, plane, &t, surface, out);
+        }
     }
 }
 

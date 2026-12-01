@@ -18,6 +18,7 @@ use crate::weapon_file::TextWeapon;
 use crate::zone::Zone;
 use anyhow::{Context, Result};
 use std::collections::HashMap;
+use vcod_common::text::atoi;
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each
 /// value `CS_CODINFO_VALUE - CS_CODINFO` slots on. The scoreboard's dvars
@@ -185,23 +186,6 @@ impl Scores {
             rows,
         }
     }
-}
-
-/// C's `atoi`: an optional sign and the leading digits, else 0.
-pub fn atoi(s: &str) -> i32 {
-    let s = s.trim_start();
-    let (neg, digits) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        _ => (false, s),
-    };
-    let v = digits
-        .bytes()
-        .take_while(u8::is_ascii_digit)
-        .fold(0i64, |v, d| {
-            (v * 10 + i64::from(d - b'0')).min(i64::from(i32::MAX))
-        });
-    (if neg { -v } else { v }) as i32
 }
 
 /// A server command the 2D layer reads, by `CG_DeployServerCommand`'s

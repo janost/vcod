@@ -444,8 +444,7 @@ impl Cod4Level {
         if by == Lob::Launcher {
             m.flags |= FL_STEADY;
         }
-        let along = toss.normalize_or_zero();
-        m.pos.delta += along * ps.velocity.dot(along);
+        m.pos.delta = thrower_push(m.pos.delta, toss, ps.velocity);
         self.rt.host.cod4_mut().missiles.push(m);
     }
 
@@ -1918,6 +1917,30 @@ fn toss_velocity(view: Vec3, d: &WeaponDef, level_push: i32) -> Vec3 {
         v.y = (y + fy * inv * push) as f32;
     }
     v
+}
+
+/// The thrower's velocity along the toss added to the grenade's move, as
+/// the hand's throw (0x80a22e5..0x80a235d) and the launcher's
+/// (0x80a2fa8..0x80a301d) both do on the x87 stack: the toss's length,
+/// its reciprocal, the direction and the dot kept; x takes the kept
+/// direction, y and z the direction's stored floats.
+fn thrower_push(delta: Vec3, toss: Vec3, velocity: Vec3) -> Vec3 {
+    let f = F80::from_f32;
+    let [tx, ty, tz] = toss.to_array().map(f);
+    let len = (tx * tx + ty * ty + tz * tz).sqrt();
+    let inv = if len.to_f64() > 0.0 {
+        f(1.0) / len
+    } else {
+        f(1.0)
+    };
+    let (dx, dy, dz) = (tx * inv, ty * inv, tz * inv);
+    let [vx, vy, vz] = velocity.to_array().map(f);
+    let dot = vx * dx + vy * dy + dz * vz;
+    Vec3::new(
+        (f(delta.x) + dx * dot).to_f32(),
+        (f(delta.y) + f(dy.to_f32()) * dot).to_f32(),
+        (f(delta.z) + f(dz.to_f32()) * dot).to_f32(),
+    )
 }
 
 /// `G_InitGrenadeMovement`'s tumble (0x8093012, doc 10.2): the pitch

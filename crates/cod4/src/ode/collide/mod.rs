@@ -10,6 +10,7 @@
 pub mod boxes;
 pub mod brushgeom;
 pub mod capsule;
+pub mod cull;
 pub mod cylinder;
 pub mod poly;
 pub mod selfcol;

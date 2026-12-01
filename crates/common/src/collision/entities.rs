@@ -378,8 +378,9 @@ impl CollisionWorld {
 
     /// Whether the point segment meets world copy `entity` under `mask` as
     /// `trap_SightTraceToEntity` does: its brushes through
-    /// [`sight_meets_brush`](super::sight_meets_brush), its terrain and
-    /// patches as a trace clips them (cod11-combat.md 14.8.1).
+    /// [`sight_meets_brush`](super::sight_meets_brush), its patches through
+    /// the sight arm (`sight_patch`) and its terrain as a trace
+    /// clips it (cod11-combat.md 14.8.1, 14.8.4).
     pub fn copy_sight_trace(&self, entity: u32, start: Vec3, end: Vec3, mask: u32) -> bool {
         let copy = self
             .copies

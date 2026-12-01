@@ -1361,6 +1361,7 @@ pub fn bot_world(
     let map = vcod_common::mapworld::MapWorld::default();
     let mut collision = vcod_common::collision::CollisionWorld::build(&map, &[]);
     collision.set_source(clip.checksum);
+    let nav_goals = goal_zones(&clip, entities);
     if brushes.is_empty() {
         collision.set_world_clip(clip);
     } else {
@@ -1374,6 +1375,7 @@ pub fn bot_world(
         hazards: Vec::new(),
         rubble: Vec::new(),
         nav_cover: Vec::new(),
+        nav_goals,
         prop_areas: None,
     })
 }
@@ -1390,6 +1392,45 @@ pub fn spawn_points(entities: &[Vec<(String, String)>]) -> Vec<[f32; 3]> {
         .filter_map(|e| {
             let (_, o) = e.iter().find(|(k, _)| k == "origin")?;
             vcod_common::bsp::parse_vec3(o)
+        })
+        .collect()
+}
+
+/// The stock gametypes' objective triggers' boxes: `koth`'s radios,
+/// `dom`'s flags, `sd`'s and `sab`'s bomb zones and `sab`'s bomb. The
+/// graph floods on into each its spawns' flood left without a node
+/// (`World::nav_goals`, bot-navigation.md 3.13.31).
+pub fn goal_zones(clip: &ClipMap, entities: &[Vec<(String, String)>]) -> Vec<([f32; 3], [f32; 3])> {
+    const GOALS: [&str; 6] = [
+        "radiotrigger",
+        "flag_primary",
+        "bombzone",
+        "sab_bomb_axis",
+        "sab_bomb_allies",
+        "sab_bomb_pickup_trig",
+    ];
+    fn get<'a>(e: &'a [(String, String)], k: &str) -> Option<&'a str> {
+        e.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
+    }
+    entities
+        .iter()
+        .filter(|e| get(e, "targetname").is_some_and(|t| GOALS.contains(&t)))
+        .filter_map(|e| {
+            let o = Vec3::from(vcod_common::bsp::parse_vec3(get(e, "origin")?)?);
+            // A brush trigger's bounds are about its origin; a
+            // `trigger_radius` stands a cylinder up from it.
+            let (lo, hi) = match get(e, "model").and_then(|m| m.strip_prefix('*')) {
+                Some(m) => {
+                    let m = clip.submodels.get(m.parse::<usize>().ok()?)?;
+                    (o + m.mins, o + m.maxs)
+                }
+                None => {
+                    let r: f32 = get(e, "radius")?.parse().ok()?;
+                    let h: f32 = get(e, "height")?.parse().ok()?;
+                    (o - Vec3::new(r, r, 0.0), o + Vec3::new(r, r, h))
+                }
+            };
+            Some((lo.into(), hi.into()))
         })
         .collect()
 }
@@ -2061,6 +2102,42 @@ mod tests {
             (0..2).all(|i| stand[i] > lo[i] && stand[i] < hi[i]),
             "{stand:?}"
         );
+    }
+
+    /// mp_bloc's `koth` radio room opens east by one door off every
+    /// lattice line, and its spawns' flood never entered it: the stand
+    /// fell 27 units west of the trigger, outside the room's wall. The
+    /// graph floods on from the radio's trigger, so the stand is inside
+    /// it and a spawn walks there and back (bot-navigation.md 3.13.31).
+    #[test]
+    fn a_radio_room_off_the_lattice_holds_its_stand() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_bloc").unwrap();
+        let clip = zones.clip.clone().unwrap();
+        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
+        let probe = mantle_probe(clip, vcod_cod4::pmove::Rules::default());
+        let mut job = moving(|| {
+            crate::nav::NavJob::start_opts(
+                "cod4 mp_bloc",
+                &world,
+                GRAPH_RULES,
+                Some(probe),
+                None,
+                LIP,
+            )
+        });
+        let g = job.poll(true).expect("the graph");
+        let (lo, hi) = ([-2085.0, -4647.0, 52.0], [-1869.0, -4277.0, 180.0]);
+        let stand = g.zone_stand(lo, hi).expect("a stand");
+        assert!(
+            (0..2).all(|i| stand[i] > lo[i] && stand[i] < hi[i]),
+            "{stand:?}"
+        );
+        let spawn = g.nearest(world.spawn_points[0]).expect("a spawn node");
+        let at = g.nearest(stand).expect("the stand's node");
+        assert!(g.path(spawn, at).is_some() && g.path(at, spawn).is_some());
     }
 
     /// mp_carentan's curb at (881, 1880): a terrain partition's border 8.3

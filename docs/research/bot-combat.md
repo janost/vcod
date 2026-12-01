@@ -24,7 +24,10 @@ once; the nav graph is built once and shared. It is the one bot measuring
 tool (`team_tally`, `cover_ab` and `bot_fights` are folded in); a new
 measure goes in it. A match is deterministic in its seed. The example
 passes `2 * seed + 1` to `Server::test_seed_rng`, which sets the low bit
-itself, so neighbouring seeds don't replay one match.
+itself, so neighbouring seeds don't replay one match. From 2026-11-13 to
+2026-12-01 the seed missed the script's `holdrand`, so tables measured
+then drew each map's first spawns alike under every seed
+(bot-objectives.md 14.15).
 
 Knobs:
 
@@ -1462,7 +1465,14 @@ at (4795.093, -1984.070, 51.197), 2.6 off; the tank lived. VERIFIED,
 `weapons/mp/bazooka_mp` (`pakuo04.pk3`): `adsSpread` 4, `hipSpread*Min`
 5 to 7, `hipSpreadMax` 12. Reseeded with `Server::test_seed_rng` as he is
 set down, seeds 2 and 5 of 1 to 5 strike inside the cone and the tank
-blows up 214 ticks on; the test pins 2 (`ROCKET_SEED`).
+blows up 214 ticks on; the test pinned 2 (`ROCKET_SEED`).
+
+Since 2026-12-01 the test pins the draw itself: four `(0, 0)` pairs
+through `Server::pin_spread_draws`, so the rockets fly on the aim and no
+`rand()` reshuffle moves the strike. VERIFIED (measured, a temporary log
+in `vehicle::damage_scale`): he fires at tick 90, the rocket strikes at
+(4795.077, -1980.723, 52.476), 0.98 degrees off the back axis, and the
+tank blows up 214 ticks on.
 
 ### 11.4 The hand-back
 

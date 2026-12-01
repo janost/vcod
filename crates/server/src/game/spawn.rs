@@ -199,6 +199,9 @@ pub fn spawn_entities_from_string(
             match item.row {
                 Some(row) => {
                     crate::game::item::attach(host, id, row);
+                    // `G_SpawnItem`'s `G_DObjUpdate` (1.1d 0x4e7a0) makes the
+                    // item's object (cod11-server-handshake.md, "The entity line").
+                    cx.reach(Value::Entity(id));
                     if host.profile.game == vcod_common::game::Game::Cod1 {
                         // `G_SpawnItem` during the load links nothing and
                         // leaves the rest to the think (0x4e7c3..0x4e7f6).
@@ -220,8 +223,8 @@ pub fn spawn_entities_from_string(
                 None => {
                     let _p = crate::tick_profile::phase("spawn/turret");
                     spawn_turret(host, cx, id, &item.name, &turret_keys(&pairs))?;
-                    // A map's turret has an object with no script near it
-                    // (1.1d `probe_usage_ents`; the call making it unread).
+                    // `G_SpawnTurret`'s `G_DObjUpdate` (1.1d 0x52f70) makes
+                    // the turret's object.
                     cx.reach(Value::Entity(id));
                 }
             }
@@ -306,7 +309,14 @@ pub fn link_script_entity(
                 host.link_shaped(cx, id, shape);
             }
         }
-        "script_model" => link_script_model(host, cx, id),
+        "script_model" => {
+            // `SP_script_model`'s `G_DObjUpdate` (0x61002) makes the object
+            // of one whose `model` key took a model index.
+            if field_value(block, "model").is_some_and(|m| !m.is_empty() && !m.starts_with('*')) {
+                cx.reach(Value::Entity(id));
+            }
+            link_script_model(host, cx, id);
+        }
         _ => {}
     }
 }
@@ -1324,6 +1334,27 @@ mod tests {
         });
     }
 
+    /// `G_DObjUpdate` gives a map item and a `script_model` with a model an
+    /// object at the spawn; a `script_model` with none gets none.
+    #[test]
+    fn a_map_item_and_a_modelled_script_model_have_objects_from_the_spawn() {
+        let (mut vm, mut host) = fixture();
+        let ids = vm.with_cx(|cx| {
+            super::spawn_entities_from_string(
+                &mut host,
+                cx,
+                "{\n\"classname\" \"worldspawn\"\n}\n\
+                 {\n\"classname\" \"script_model\"\n\"model\" \"xmodel/probe_crate\"\n}\n\
+                 {\n\"classname\" \"script_model\"\n}\n\
+                 {\n\"classname\" \"item_health\"\n}\n",
+            )
+            .unwrap();
+            host.ents.iter_inuse().map(|(id, _)| id).collect::<Vec<_>>()
+        });
+        let reached: Vec<bool> = ids.iter().map(|&id| vm.heap().reached(id)).collect();
+        assert_eq!(reached, [true, false, true]);
+    }
+
     /// A key that is neither an engine field nor a radiant key is dropped at
     /// load and script never sees it, which is `G_ParseField`'s third case.
     #[test]
@@ -1453,6 +1484,7 @@ mod tests {
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
             prop_areas: None,
         }));
         vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, lump))

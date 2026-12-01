@@ -72,7 +72,20 @@ fn key_in(dir: &Path, key: &CacheKey, source: u64) -> Option<DiskKey> {
     w.u32(FORMAT);
     w.u64(exe_hash()?);
     w.u64(source);
-    let (map, rules, step, brushes, tris, model_tris, hazards, spawns, cover, linked, placed) = key;
+    let (
+        map,
+        rules,
+        step,
+        brushes,
+        tris,
+        model_tris,
+        hazards,
+        spawns,
+        cover,
+        goals,
+        linked,
+        placed,
+    ) = key;
     w.str(map);
     w.u32(rules_id(*rules));
     match step {
@@ -85,7 +98,7 @@ fn key_in(dir: &Path, key: &CacheKey, source: u64) -> Option<DiskKey> {
     for n in [brushes, tris, model_tris, hazards] {
         w.u64(*n as u64);
     }
-    for points in [spawns, cover] {
+    for points in [spawns, cover, goals] {
         w.len(points.len());
         points.iter().flatten().for_each(|&c| w.u32(c));
     }
@@ -456,6 +469,7 @@ mod tests {
             3,
             4,
             spawns,
+            Vec::new(),
             Vec::new(),
             vec![true],
             vec![7],

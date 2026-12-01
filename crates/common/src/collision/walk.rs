@@ -6,7 +6,7 @@
 use super::clip::NEAR_TIE;
 use super::clip::{
     Capsule, TIE_WINDOW, capsule_sweep, clip_brush_box, clip_brush_capsule, clip_patch,
-    patch_meets, sight_meets_brush,
+    patch_meets, sight_meets_brush, sight_patch,
 };
 use super::{CollisionWorld, Prim, Trace};
 use crate::leafwalk::{Item, LeafWalk, Listing};
@@ -388,7 +388,11 @@ impl CollisionWorld {
                     return;
                 }
                 let uo = self.uo_client();
-                clip_patch(trace, start, end, capsule, patch, self.arith(), uo, prim);
+                if sight {
+                    sight_patch(trace, start, end, patch, self.arith(), uo, prim);
+                } else {
+                    clip_patch(trace, start, end, capsule, patch, self.arith(), uo, prim);
+                }
             }
             // The static pass clips these (`clip_statics`); the walk never
             // enters their subtree.
@@ -600,7 +604,7 @@ pub(super) struct TraceInput {
     /// upright offset, as retail's do.
     pub(super) sphere: Vec3,
     /// A point sight trace: brushes take [`sight_meets_brush`] in place of
-    /// the box clip.
+    /// the box clip, patches [`sight_patch`].
     pub(super) sight: bool,
 }
 

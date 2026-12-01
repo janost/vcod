@@ -120,6 +120,8 @@ each: `part_edges`' cylinder drop, `mapworld_census`, `map_census`,
 through `Server::with_seed`. Tests that depend on spawn picks rely on that.
 Each load still steps a fresh script seed, as retail's `G_InitGame` does
 (`cod11-map-cycle.md` 4.8), so a later level never repeats the first's draws.
+`Server::test_seed_rng` before the load xors its seed into that script seed
+and the level's `srand`, so each seed of a test draws its own spawns.
 A gate that compares a later level's spawn with retail's replays retail's
 picks through `Server::pin_spawns`, as `gametypes_ab` does.
 
@@ -302,6 +304,14 @@ the UO ones return at once at a 1.1 install. In the `bas` rounds
 bas maps, `BOTS_SEED=` another seed. Each `#[ignore]` reason there quotes the test's
 own dev-profile wall, run alone under `tmp/mg/heavy.sh` (2026-11-21): the
 `bas` rounds take 2 to 3 min each, the rest under 45 s.
+
+A bot test that asserts an outcome stands on no one seed's draw. Where a
+draw decides it, the test pins the draw (`a_bot_fires_rockets_at_an_enemy_tank`
+pins its rockets' spread) or passes on the first of a seed set that gets
+there (the UO `ctf` tests). The three mp_ship tests in `bots.rs` and the
+single-seed tests in `bot_objectives.rs` passed on each of seeds 1 to 16
+at both installs (2026-12-01); sweep a new single-seed test the same way
+before it lands.
 
 Measurements and by-hand tools, not gates. Each prints what it measured;
 its doc comment says what it reads and which env vars drive it.

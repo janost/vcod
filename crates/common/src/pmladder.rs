@@ -118,8 +118,10 @@ pub trait LadderPm {
     /// (0x805a4ca..0x805a4f8).
     fn rung_event(&mut self, surf: u32);
 
-    /// `Vec3Normalize`: CoD2's stored (0x80a4424), 1.7's kept (0x81915d8).
+    /// `Vec3Normalize`: CoD2's stored (0x80a4424), 1.7's kept.
     fn normalize(v: Vec3) -> (Vec3, f32);
+    /// `Vec2Normalize`: CoD2's (0x80a44c2), 1.7's at 64 bits (0x81915d8).
+    fn normalize2(x: f32, y: f32) -> (f32, f32);
     /// `Vec3NormalizeTo`: CoD2's stored (0x80a45fc), 1.7's kept (0x8192a64).
     fn normalize_to(v: Vec3) -> (Vec3, f32);
     /// `vectoyaw`: CoD2's stored (0x80a4d5a), 1.7's kept (0x8191c22).
@@ -265,7 +267,7 @@ pub fn ladder_move<P: LadderPm>(pm: &mut P, pml: &mut Pml<P::Tr>) {
         }
     }
     if rm == 0 {
-        let (sx, sy) = crate::x87::normalize2_kept(pml.right.x, pml.right.y);
+        let (sx, sy) = P::normalize2(pml.right.x, pml.right.y);
         let side = Vec3::new(sx, sy, 0.0);
         let along = dot2(side, v) as f32;
         if along != 0.0 {
