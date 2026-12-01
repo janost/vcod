@@ -207,6 +207,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   ladder's top, and whether the step-up clears the lip depends on the frame
   length. A walk that steps a ladder some other way proves edges no bot can
   follow.
+- A plan made on the rungs starts at a ladder's end
+  (`NavGraph::nearest_ladder_end`): a node an edge that is neither jump
+  nor mantle climbs more than a jump from or to. Counted, a CoD4 climber
+  on mp_crash's ladder at (-91, -884, 220) planned from a mantle's foot
+  at (-31, -868, 272), off the ladder's top, and slid on the rungs
+  (bot-navigation.md 3.13.30).
 - On the rungs a strafe held under a full-rate climb never turns the sideways
   pace the grab carried in. Only a released key bleeds it, so bots let the
   key go while the body slides away from the rungs' middle.
@@ -1283,6 +1289,15 @@ otherwise.
   level on the same map keeps the world and graph only while that set reads
   the same after its first frame: another gametype rebuilds them. A test's
   `bot_world(.., Vec::new())` and `nav_build` clip the clip map alone.
+- The graph floods on into each stock objective trigger (`koth` radio,
+  `dom` flag, bomb zones, `sab` bomb) its spawns' flood left without a
+  node (`World::nav_goals`, `NavGraph::flood_goals`); `link_pockets`
+  joins that floor and `walk_into` walks its way out back in. mp_bloc's
+  radio room opens only by a door off every lattice line, and without it
+  the stand fell outside the room's wall (bot-navigation.md 3.13.30).
+- A jump edge adds 64 to a plan (`BotWorld::JUMP_COST`): at 0, `dom` and
+  `koth` bots stalled on runs of jump edges they jumped from rest and
+  fell back from (bot-objectives.md 12.18, bot-navigation.md 3.13.30).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 

@@ -337,8 +337,11 @@ Cannot:
   bots (bot-objectives.md section 8.1).
 - Objectives: the bomb in `sd` and `sab`, the flags in `dom`, the radio
   in `koth` (bot-objectives.md section 12).
-- Movement: the graph floods the clip map under 1.5's movement rules and
-  adds the mantles 1.7's own pmove climbs. It keeps no leap.
+- Movement: the graph floods the clip map under 1.5's movement rules,
+  adds the mantles 1.7's own pmove climbs and floods into every objective
+  the spawns' flood missed. It keeps no leap, and a plan takes a jump
+  only where the way round runs 64 units longer (bot-navigation.md
+  section 3.13.30).
 - It throws frags, and throws live ones back.
 - It mans mounted SAWs in `war` and `dm`, and a destructible car blocks
   its sight where it would stop a round (bot-combat.md section 23).
