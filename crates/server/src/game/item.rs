@@ -637,6 +637,8 @@ pub(crate) fn launch(
         let atom = cx.intern_folded(field);
         host.set_field(cx, id, atom, value)?;
     }
+    // `LaunchItem`'s `G_DObjUpdate` (1.1d 0x4dcc5) makes the drop's object.
+    cx.reach(Value::Entity(id));
     let now = host.level_time_ms;
     if let Some(e) = host.ents.get_mut(id) {
         e.item = Some(ItemState {
@@ -1267,6 +1269,18 @@ mod tests {
         let r = vm.with_cx(|cx| launch(&mut host, cx, index, Vec3::ZERO, Vec3::ZERO, None));
         assert!(r.is_err());
         assert_eq!(host.ents.iter_inuse().count(), before);
+    }
+
+    /// `LaunchItem`'s `G_DObjUpdate` gives a drop an object though no script
+    /// was handed it.
+    #[test]
+    fn a_launched_item_has_an_object() {
+        let (mut vm, mut host) = fixture();
+        let index = crate::items::classname_index(host.defs, "item_health").unwrap();
+        let id = vm
+            .with_cx(|cx| launch(&mut host, cx, index, Vec3::ZERO, Vec3::ZERO, None))
+            .unwrap();
+        assert!(vm.heap().reached(id));
     }
 
     /// A map's `wait` past i32 milliseconds neither overflows nor comes
