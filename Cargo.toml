@@ -23,27 +23,26 @@ needless_range_loop = "allow"
 manual_midpoint = "allow"
 
 # A feature named here that only the client's stack needs (bytemuck's two,
-# glam's `mint`, libc's `extra_traits`, log's `std`) is what the workspace
+# glam's `mint-05`, libc's `extra_traits`, log's `std`) is what the workspace
 # build resolves anyway: naming it gives `-p vcod-common` and the other
 # selections the same units (crates/workspace-hack/Cargo.toml).
 [workspace.dependencies]
 anyhow = "1"
-jiff = "0.2"
+jiff = "1"
 bytemuck = { version = "1", features = ["derive", "aarch64_simd", "min_const_generics"] }
 clap = { version = "4", features = ["derive"] }
 ctrlc = { version = "3", features = ["termination"] }
 # No `regex`: RUST_LOG takes plain targets and levels here.
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
-glam = { version = "0.33", features = ["mint"] }
+glam = { version = "0.34", features = ["mint-05"] }
 image = { version = "0.25", default-features = false, features = ["tga", "jpeg"] }
-# kira 0.12.6 moved to glam 0.34, a second glam beside the workspace's 0.33.
-kira = { version = "=0.12.5", default-features = false, features = ["cpal", "mp3", "wav", "pcm"] }
+kira = { version = "0.12.6", default-features = false, features = ["cpal", "mp3", "wav", "pcm"] }
 libc = { version = "0.2", features = ["extra_traits"] }
 log = { version = "0.4", features = ["std"] }
 # CoD4 voice chat: the microphone (kira already builds cpal) and libspeex,
 # opened at run time (client cod4_voice.rs).
 cpal = { version = "0.18", default-features = false }
-libloading = "0.8"
+libloading = "0.9"
 # kira's own decoder, opened directly so a stream can be resampled (client audio/stream.rs).
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "wav", "pcm"] }
 pollster = "1"
