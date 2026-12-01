@@ -5450,6 +5450,106 @@ set). VERIFIED (the runs):
 Left open: the other rows above, and a rider let out where its own
 parked hull pens it; the `kill` is its only way out.
 
+### 3.13.30 mp_ship rechecked: a plan begun in the air beside the rungs, 2026-12-01
+
+Retail has no bots; measured on vcod-server only, release, 1.1.
+
+3.12's `ship_stalls` set on master 9747fbbdd (`dm`, 6 bots, 4000 ticks,
+shoot off, `VCOD_BOT_THREADS=1`, seeds 1-1535 odd): 15 / 4 / 1, 3 569
+edges given up (312 by a body), 71 104 bot-ticks held up by a body.
+VERIFIED (the run). 3.12 read 178 / 2 / 1 and 2 142 on c65001bfe.
+
+- Seed 113's hull crease at (2189, -289, -48) and the death at the hold
+  ladder's foot (4317, -148, 56) are gone: seed 113 reads 0 / 0 / 0, and
+  the one death is seed 1431's at (3955, 246, 304), not traced. VERIFIED
+  (the run).
+- The 15 are seed 1409's bot 5 at the stairwell's jump edge (5402, 321,
+  344) -> (5404, 354, 204) (3.3, 3.7). From the deck at 352 it came onto
+  the top step at about 190 units/s and went on east off it down the
+  stair to the step at 280 (t3761 to t3769), climbed back up toward the
+  top's x and y, jumped against the rail at 328 (t3779), came down on
+  the deck at (5394, 333, 352) and pressed the rail with its jump spent
+  (`Follower::took_off`), until the edge was given up. VERIFIED (the
+  detector's `TRACE`). The edge drops 140, so `edge_holds` read it in
+  the branch for drops deeper than a jump and took it as backed down,
+  whatever the pace. Walked on as a jump edge instead, from where the bot
+  passed the node at its pace, it lands at (5397, 350, 204) without the
+  jump, and with that change seed 1409 played the same 15. VERIFIED (a
+  temporary test, the seed rerun). Not kept.
+- The falls: seed 59 (3813, 66, 515) to 363, 135 (3289, 543, 56) to
+  -64, 311 (5398, 331, 352) to (5520, 319, 204), the same stairwell, and
+  363 (5785, -387, 204) to 56. VERIFIED (the run). Not traced.
+
+3.10's ladder run on master 9747fbbdd (`bot_match` `tdm` `mp_ship` 10
+bots 12 000 ticks, seeds 1 to 72, `STALLS=1`): 175 stalled bot-ticks,
+236 gated, 12 943 kills; 3.10's own two changes read 1 384 stalled. No
+stall at the ladder at x 3354 on seeds 10 and 44, nor at the shelf ladder
+on 3.10's seeds. Seed 46 stalls 71 at the x 3354 ladder, 55 61 at (3469,
+335, 413), 32 22 at the mirror ladder's head (3370, 508, 56); 71, 49, 42
+and 54 under 10. VERIFIED (the run).
+
+Seed 46, bot 4, traced (a temporary per-tick print of its waypoints,
+keys and plan starts). VERIFIED (the traces):
+
+- Bound for the drop (3399, -380, 320) -> (3429, -417, 137), it ran off
+  the deck's 32-unit step at (3374, -386, 352) and came down on the
+  ledge at 320 at x 3431, 31 past the node on the ledge's west lip. It
+  ran back west past the node and off the lip (t3617) into the ladder
+  shaft at x 3354.
+- In the air at (3376, -386, 220) it planned again, starting at the
+  crate at (3425, -448, 134), which a walk from there reached
+  (`walkable_start`). The next tick it was on the rungs at 200. With the
+  crate as the waypoint it climbed to about 140, let go of the rungs
+  toward the crate 60 off them, fell back onto them, and climbed again,
+  for 90 ticks (t3628 to t3717), until the follower gave up.
+- At the ladder's foot it stood at (3369, -367, 56), in the corner of
+  the rungs and the wall north of them, keys pressing away from each
+  waypoint, for 60 more ticks. Not traced further.
+
+The rule: a plan begun off the rungs whose first node is still ahead,
+the body since caught on a ladder, is planned again from the rungs to
+the same destination in the same tick, unless that first node is an end
+of a climb there (`NavGraph::ladder_ends`; the plan from the rungs starts
+at the nearest such end, `nearest_ladder_end`).
+`nav::follower::tests::a_plan_begun_off_the_rungs_plans_again_once_on_them`
+fails without it. VERIFIED (the test, run both ways).
+
+- A first cut replanned unless the first node was the nearest end, and
+  dropped the plan for a tick. On seed 46 the bot then climbed to the
+  deck at 352 by t3692. VERIFIED (the trace). Its seed 5 stalled 25 at
+  the hold ladder's foot (3280, 567, -58); traced, the rule never fired
+  on that bot, so the stall is reseeding's. VERIFIED (the trace and a
+  temporary print where the rule fires). Kept as above instead: a plan
+  from the floor under a ladder can start at the ladder's head, which
+  is an end of the climb but not the nearest, and a plan made at once
+  leaves no tick without a waypoint. INFERRED (the code).
+
+Measured, the runs above. VERIFIED (the runs):
+
+| Set | master 9747fbbdd | the rule |
+|---|---|---|
+| `bot_match` 1-72: stalled / gated / kills | 175 / 236 / 12 943 | 174 / 310 / 12 963 |
+| the first cut | | 157 / 336 / 12 950 |
+| `ship_stalls` 1-1535 odd: stalled / falls / deaths / given up | 15 / 4 / 1 / 3 569 | 15 / 4 / 1 / 3 559 |
+| the first cut | | 15 / 4 / 1 / 3 555 |
+
+- `bot_match`: seed 46 reads 0 stalled (71 on master), 55 0 (61). New:
+  seed 5 62 (bot 0 on the mirror ledge at (3445, 511, 320), its
+  waypoint the lip node (3417, 511, 320) before the drop to (3423, 547,
+  129), and bot 4 on the mirror ladder's rungs at (3369, 510, 271)), 64
+  29 (the ladder at (3469, 341)), 41 25 (the hold ladder at (3280, 566)),
+  42 18 (the deck at (3322..3377, 452..464, 352)). VERIFIED (the runs).
+  INFERRED: within what reseeding moves on this set, where 28 of the 72
+  matches play otherwise; the rule is kept for the traced fault.
+- `ship_stalls`: 11 of the 768 seeds play otherwise, with the same
+  stalls, falls and deaths. VERIFIED (the runs).
+
+Left open: the ledges at 320 whose lip nodes, (3399, -380, 320) and
+(3417, 511, 320), are a drop's foot that a bot coming back onto them
+from the east at a run passes and runs off (seed 46) or paces (seed 5);
+the corner at the x 3354 ladder's foot (seed 46); the stairwell's jump
+edge (seed 1409, above).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

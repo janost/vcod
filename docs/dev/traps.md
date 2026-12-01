@@ -174,6 +174,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
   in mp_cassino's slot at (945, -775, 64) every new goal's plan started
   past the wall again (bot-navigation.md 3.13.1).
+- A plan begun off the rungs plans again once the body is caught on a
+  ladder short of its first node, unless that node is an end of a climb
+  there (`NavGraph::ladder_ends`). Planned in the air by mp_ship's
+  ladder at x 3354 to a crate 60 off the rungs, a bot climbed and let go
+  of them for it for 90 ticks (bot-navigation.md 3.13.30).
 - A point goal that moves within `RETARGET` keeps its destination node,
   which can stand across a wall from the goal's own node. Where the path
   ends there and the body's capsule does not sweep to that node, the
