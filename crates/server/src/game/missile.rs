@@ -415,13 +415,11 @@ pub(crate) fn rocket_launch_dir(dir: Vec3, stored: bool) -> Vec3 {
 /// build (`.so` 0x2c964), whose `ms * 0.001` stays on the stack; 1.5b and
 /// UO store it as a float first (1.5b 0x1c01d, UO alike).
 fn delta_at(traj: &Trajectory, at_ms: i32, kept: bool) -> Vec3 {
+    use vcod_common::net::trajectory::{secs_kept, secs_stored};
     match traj.tr_type {
         TR_GRAVITY => {
-            let dt = if kept {
-                f64::from(at_ms - traj.tr_time) * f64::from(0.001f32)
-            } else {
-                f64::from((at_ms - traj.tr_time) as f32 * 0.001)
-            };
+            let ms = at_ms.wrapping_sub(traj.tr_time);
+            let dt = if kept { secs_kept(ms) } else { secs_stored(ms) };
             let z = f64::from(traj.delta.z) - dt * f64::from(DEFAULT_GRAVITY);
             traj.delta.with_z(z as f32)
         }
@@ -1014,6 +1012,29 @@ impl Missile {
         !self.falls && !self.uo
     }
 
+    /// The downward trace `G_ExplodeMissile` and `G_ExplodeSmokeGrenade`
+    /// both take from `org`: it sets the surface type (water's inside water)
+    /// and hands back the normal the event packs, zero off nothing, and
+    /// whether `org` is in water.
+    fn floor_below(&mut self, world: Option<&CollisionWorld>, org: Vec3) -> (Vec3, bool) {
+        self.surf_type = 0;
+        let Some(world) = world else {
+            return (Vec3::ZERO, false);
+        };
+        let down = world.point_trace(
+            org,
+            org - Vec3::Z * EXPLODE_TRACE_DOWN,
+            vcod_common::collision::MASK_MISSILE,
+            false,
+        );
+        self.surf_type = sound_material(down.surface_flags);
+        let wet = world.point_contents(org) & CONTENTS_WATER != 0;
+        if wet {
+            self.surf_type = WATER_SURF_TYPE;
+        }
+        (down.normal, wet)
+    }
+
     /// `G_ExplodeMissile` (13.2): the origin truncated, `eType` 0, the event
     /// with the downward trace's normal packed into its parm, and the
     /// entity kept on the wire until [`EVENT_VALID_MS`] has passed.
@@ -1032,35 +1053,23 @@ impl Missile {
         // takes 0 rather than whatever the last bounce left. A trace that
         // hits nothing reports a zero normal, which is the `eventParm` 0
         // retail packs for exactly that case.
-        let mut normal = Vec3::ZERO;
-        self.surf_type = 0;
-        if let Some(world) = world {
-            // `trap_Trace` on a zero box: no static models, so a frag resting
-            // on a crate's mesh packs a zero normal, as retail's does.
-            let down = world.point_trace(
-                org,
+        // `trap_Trace` on a zero box: no static models, so a frag resting
+        // on a crate's mesh packs a zero normal, as retail's does.
+        let (normal, wet) = self.floor_below(world, org);
+        if let Some(world) = world
+            && self.uo
+            && wet
+        {
+            // UO's water branch (0x5e2b5) puts the explode on the surface: a
+            // water-only trace from 500 above to the downward trace's end.
+            let (from, to) = (
+                org + Vec3::Z * UO_WATER_TRACE_UP,
                 org - Vec3::Z * EXPLODE_TRACE_DOWN,
-                vcod_common::collision::MASK_MISSILE,
-                false,
             );
-            normal = down.normal;
-            self.surf_type = sound_material(down.surface_flags);
-            if world.point_contents(org) & CONTENTS_WATER != 0 {
-                self.surf_type = WATER_SURF_TYPE;
-                // UO's water branch (0x5e2b5) puts the explode on the
-                // surface: a water-only trace from 500 above to the
-                // downward trace's end.
-                let (from, to) = (
-                    org + Vec3::Z * UO_WATER_TRACE_UP,
-                    org - Vec3::Z * EXPLODE_TRACE_DOWN,
-                );
-                if self.uo
-                    && let Some(f) = world.water_trace(from, to)
-                {
-                    let surface = from + (to - from) * f;
-                    self.origin = surface;
-                    self.traj.base = surface;
-                }
+            if let Some(f) = world.water_trace(from, to) {
+                let surface = from + (to - from) * f;
+                self.origin = surface;
+                self.traj.base = surface;
             }
         }
         self.events
@@ -1120,22 +1129,7 @@ impl Missile {
     /// normal and type 1, no blast, `eType` and the flight left alone, and
     /// the free [`SMOKE_LIFE_MS`] on.
     fn pop_smoke(&mut self, world: Option<&CollisionWorld>, now_ms: i32) {
-        let org = self.origin;
-        let mut normal = Vec3::ZERO;
-        self.surf_type = 0;
-        if let Some(world) = world {
-            let down = world.point_trace(
-                org,
-                org - Vec3::Z * EXPLODE_TRACE_DOWN,
-                vcod_common::collision::MASK_MISSILE,
-                false,
-            );
-            normal = down.normal;
-            self.surf_type = sound_material(down.surface_flags);
-            if world.point_contents(org) & CONTENTS_WATER != 0 {
-                self.surf_type = WATER_SURF_TYPE;
-            }
-        }
+        let (normal, _) = self.floor_below(world, self.origin);
         self.events
             .add(EV_GRENADE_EXPLODE, dir_to_byte(normal.into()));
         self.exploded_ms = Some(now_ms);
@@ -1148,12 +1142,11 @@ impl Missile {
     /// combat doc 13.1) raises 179 (180 off a player) and blasts at the
     /// contact itself.
     fn impact(&mut self, world: Option<&CollisionWorld>, c: Contact, now_ms: i32) -> Explosion {
-        // `BG_EvaluateTrajectoryDelta` at the contact, ahead of the stop.
-        let mut flight = self.traj.delta;
-        if self.traj.tr_type == vcod_common::net::trajectory::TR_GRAVITY {
-            flight.z -= vcod_common::net::trajectory::DEFAULT_GRAVITY
-                * (now_ms - self.traj.tr_time) as f32
-                * 0.001;
+        // `BG_EvaluateTrajectoryDelta` at the contact, ahead of the stop
+        // (UO 0x5de33, 1.5b 0x54364), a zero one turned straight up.
+        let mut flight = delta_at(&self.traj, now_ms, self.kept());
+        if flight.length() == 0.0 {
+            flight.z = 1.0;
         }
         let base = self.traj.base;
         let org = Vec3::from_array([0, 1, 2].map(|i| snap_towards(c.at[i], base[i])));
@@ -2205,6 +2198,41 @@ mod tests {
         assert_eq!(ms.missiles()[0].owner, Some(0), "another entity's free");
         ms.free_vehicle_refs(tank);
         assert_eq!(ms.missiles()[0].owner, None);
+    }
+
+    /// `G_MissileImpact`'s flight is `BG_EvaluateTrajectoryDelta` (combat doc
+    /// 12.5): 5 ms of fall from rest is -4 with 1.1d's `dt` on the stack and
+    /// a bit more with UO's stored, where the float product `800 * 5 *
+    /// 0.001` reads -4 on both. A flight of zero turns straight up.
+    #[test]
+    fn a_shells_impact_flight_is_the_trajectory_delta() {
+        let contact = Contact {
+            at: Vec3::ZERO,
+            normal: Vec3::Z,
+            material: 0,
+            player: None,
+            entity: ENTITYNUM_WORLD,
+            model: false,
+        };
+        let fall = Trajectory {
+            tr_type: TR_GRAVITY,
+            ..Missile::blank().traj
+        };
+        let flight = |uo: bool, traj: Trajectory| {
+            let mut m = Missile {
+                traj,
+                uo,
+                ..Missile::blank()
+            };
+            m.impact(None, contact, 5).flight
+        };
+        assert_eq!(flight(false, fall), Vec3::new(0.0, 0.0, -4.0));
+        assert_eq!(flight(true, fall), Vec3::new(0.0, 0.0, -4.000_000_5));
+        let still = Trajectory {
+            tr_type: TR_LINEAR,
+            ..fall
+        };
+        assert_eq!(flight(true, still), Vec3::Z);
     }
 
     /// Section 13 and the capture: the explode flips `eType` to 0, adds 178

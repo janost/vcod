@@ -37,6 +37,9 @@ Lines, one case each, the kind first:
 - `capsuleuo <as capsule> -> <1.1's and 1.5's answer> uo <UO's>`: the cases
   of a search where UO's clip, which sums the start's distance z last,
   parts from the others'; the only kind whose clients may part.
+- `tdrop <as tbuild>`: the cases of a search where the edge drop, as the
+  clients store and sum it, parts from 1.1d's, which keeps the dot and
+  both squared lengths and sums them x first.
 """
 import os
 import random
@@ -71,7 +74,7 @@ CLIENTS = {
     ),
 }
 N = {"findplane": 120, "postest": 200, "facetplane": 120, "pointtrace": 120, "terrain": 300, "bounds": 300,
-     "partition": 150, "capsuleuo": 12}
+     "partition": 150, "capsuleuo": 12, "tdrop": 8}
 
 
 def bits(x):
@@ -640,6 +643,62 @@ def gen_tilted():
     return pts, [[0, 2, 3], [0, 3, 1]]
 
 
+COPLANAR_EPS = f32(6.4e-9)
+
+
+def edge_drops(pts):
+    """Whether the second triangle of `[a, b, opp, c]`'s quad `(0 1 2)
+    (1 0 3)` drops the shared edge, the clients' way and 1.1d's, with the
+    sums in doubles: the differences and the normal stored; the clients'
+    dot and both squared lengths summed x last and stored, 1.1d's summed x
+    first and kept; 1.1d takes the larger length off the stored first."""
+    pa, pb, po, pc = pts[1], pts[0], pts[2], pts[3]
+    sub = lambda p, q: [f32(p[k] - q[k]) for k in range(3)]
+    x_last = lambda u, v: (u[2] * v[2] + u[1] * v[1]) + u[0] * v[0]
+    x_first = lambda u, v: (u[0] * v[0] + u[1] * v[1]) + u[2] * v[2]
+    d0, d1, d2 = sub(pa, pc), sub(pb, pc), sub(po, pc)
+    n = [f32(x) for x in cross(d1, d0)]
+    m1, m2 = (f32(x_last(e, e)) for e in (sub(po, pa), sub(po, pb)))
+    clients = 0 < f32(x_last(n, d2)) and x_last(n, n) < max(m1, m2) * COPLANAR_EPS
+    e1, e2 = ([po[k] - p[k] for k in range(3)] for p in (pa, pb))
+    m1, m2 = x_first(e1, e1), x_first(e2, e2)
+    m = m1 if f32(m1) > m2 else m2
+    linux = 0 < x_first(n, d2) and m * COPLANAR_EPS > x_first(n, n)
+    return clients, linux
+
+
+def gen_drop(rng):
+    """A sliver quad whose edge drop the clients and 1.1d decide apart, or
+    None: the far corner put where the coplanarity bound meets the sliver's
+    normal, then stepped a float step at a time across it, where the
+    clients' stored squared length rounds the bound to the other side."""
+    o = [f32(rng.uniform(-60, 60)) for _ in range(3)]
+    length = rng.uniform(40, 200)
+    a = o
+    b = [f32(o[0] + length), f32(o[1] + rng.uniform(-20, 20)), f32(o[2] + rng.uniform(-10, 10))]
+    t = rng.uniform(0.2, 0.8)
+    w = rng.uniform(1e-4, 1e-3) * rng.choice([1, -1])
+    c = [f32(a[k] + t * (b[k] - a[k]) + (w if k == 1 else 0.0)) for k in range(3)]
+    n = [f32(x) for x in cross([f32(a[k] - c[k]) for k in range(3)], [f32(b[k] - c[k]) for k in range(3)])]
+    n_sq = dot(n, n)
+    if n_sq == 0:
+        return None
+    for side in (1, -1):
+        y = a[1] + side * (n_sq / COPLANAR_EPS) ** 0.5
+        opp = [f32(a[0] + t * (b[0] - a[0]) + rng.uniform(-0.3, 0.3) * length), f32(y), f32(o[2] + rng.uniform(-5, 5))]
+        for _ in range(4):
+            far = max(sum((opp[k] - p[k]) ** 2 for k in range(3)) for p in (a, b))
+            opp[1] = f32(a[1] + (opp[1] - a[1]) * (n_sq / (COPLANAR_EPS * far)) ** 0.5)
+        y = struct.unpack("<i", struct.pack("<f", opp[1]))[0]
+        for k in range(-300, 301):
+            q = [opp[0], struct.unpack("<f", struct.pack("<i", y + k))[0], opp[2]]
+            pts = [a, b, q, c]
+            clients, linux = edge_drops(pts)
+            if clients != linux:
+                return pts
+    return None
+
+
 def orders_part(planes, start, end, radius, half):
     """Whether the start's distance to one of `planes`, summed x last and
     z last, rounds the stored distance between start and end apart where
@@ -870,6 +929,19 @@ def main():
                 found += 1
                 case = "capsuleuo %s %s" % (fmt_part(pts, tris), fmt(start + end + [radius, half, fraction]))
                 lines.append((case, [rest[0] + ["uo"] + got[uo[0]]] * len(clients)))
+    # the edge drop where the clients' stores part from 1.1d's sums, half
+    # of each way
+    rng = random.Random(1202)
+    want = {True: N["tdrop"] // 2, False: N["tdrop"] // 2}
+    while any(want.values()):
+        pts = gen_drop(rng)
+        if pts is None or not want[edge_drops(pts)[0]]:
+            continue
+        want[edge_drops(pts)[0]] -= 1
+        tris = [[0, 1, 2], [1, 0, 3]]
+        for c in clients:
+            c.build(pts, tris)
+        lines.append(("tdrop %s" % fmt_part(pts, tris), [c.records(len(tris)) for c in clients]))
     for case, got in lines:
         for c, g in zip(clients[1:], got[1:]):
             if g != got[0]:
