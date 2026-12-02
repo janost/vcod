@@ -6803,7 +6803,9 @@ named stores round to a float.
   stack.
 
 vcod: `Trajectory::evaluate_kept`, `missile::delta_at` and
-`missile::bounce_kept` port these in `f64`. VERIFIED: `BG_EvaluateTrajectory`'s
+`missile::bounce_kept` port these in `f64`; `delta_at`'s stored arm
+takes `dt` as `secs_stored` does, the ms never a float first. VERIFIED:
+`BG_EvaluateTrajectory`'s
 `TR_LINEAR` arm (0x2c640) keeps `dt` and each `base + delta * dt` on the
 stack the same way, so `evaluate_kept` covers a line too (a rocket's
 `pos`, a grenade's `apos`). They run under 1.1's rules
@@ -7139,6 +7141,16 @@ The explode block, reached from all three arms:
   turrets, UO vehicles, `setTakeDamage` entities, linked damageable
   `func_static`s).
 - `trap_LinkEntity(ent)` closes it.
+
+**The direct hit's velocity on 1.5 and UO.** VERIFIED (the instructions):
+1.5b's `G_MissileImpact` (0x54364) and UO's (0x5de33) call the same
+`BG_EvaluateTrajectoryDelta`, UO's with the time read at `+0x1ec` of the
+pointer in `.got` 0xb4640, then store the root of the squared length
+(summed x first on the stack) and, when it equals the float 0.0 (UO
+`.rodata` 0xa17bc, compared 0x5de56..0x5de6f), write 1.0 into
+`velocity[2]`. INFERRED: that time is `level.time`. vcod:
+`Missile::impact` takes its flight from `delta_at` under the missile's
+own arithmetic (12.5) and turns a zero one straight up.
 
 ### 13.2 `G_ExplodeMissile`, the fuse
 

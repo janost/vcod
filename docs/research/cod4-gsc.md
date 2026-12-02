@@ -3801,8 +3801,11 @@ Before 9.1.2's port it failed on about 6000 rows. What else it took:
 - The shooter's spawn point (-850 2204 254.125) has angles 0 270 0
   (VERIFIED, its fields on ours' loaded level); the capture's view reads
   -90. With the spawn pinned at -90 the body's first two frames
-  went out a degree off retail's; the pin takes the spot's own angles on
-  CoD4 (`pinned_spot`).
+  went out a degree off retail's; the pin takes the spot's own angles
+  (`pinned_spot`) on every game. VERIFIED (the gates, 2026-12-02): it
+  changes 10 of CoD2's `wire_ab` pins (yaw -90 to the spot's 270 and
+  alike) and 5 of UO's (2.5e-6 to 0), none at 1.1, and those gates and
+  the CoD1 pin gates stay green.
 - The target's killcam from 46600 (the shooter's 43400 on, `deltaTime`
   3200) carries the shooter's `delta_angles` and, from 47650, its yaw as
   its own snapshots coded them once (`delta_angles[1]` 0xc1ed8640, yaw

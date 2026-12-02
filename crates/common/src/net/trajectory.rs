@@ -38,14 +38,14 @@ pub const DEFAULT_GRAVITY: f32 = 800.0;
 
 /// A server build's `dt`: the ms times the float 0.001, left on the x87
 /// stack (1.1d).
-fn secs_kept(ms: i32) -> f64 {
+pub fn secs_kept(ms: i32) -> f64 {
     f64::from(ms) * f64::from(0.001_f32)
 }
 
 /// [`secs_kept`] stored to a float (1.5b 0x1b8f5 on a line, 0x1ba87 on an
 /// arc). The `f64` product is exact below 2^29 ms, so this is the `fstp`'s
 /// one rounding.
-fn secs_stored(ms: i32) -> f64 {
+pub fn secs_stored(ms: i32) -> f64 {
     f64::from(secs_kept(ms) as f32)
 }
 

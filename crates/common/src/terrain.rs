@@ -1982,10 +1982,11 @@ mod tests {
     /// The Windows clients' terrain build, against what their own
     /// `CM_GenerateTerrainCollide` made of each partition: its facing, each
     /// triangle's record and the vertex and edge records it names, and
-    /// those records (cod15-movement.md 8.5).
+    /// those records (cod15-movement.md 8.5). The `tdrop` cases are slivers
+    /// whose edge drop the clients decide apart from 1.1d.
     #[test]
     fn the_windows_build_makes_the_clients_records() {
-        use crate::patch::tests::{client_vectors, words};
+        use crate::patch::tests::{client_vectors, client_vectors_min, words};
         let link = |x: u32| {
             if x == NONE {
                 "-1".to_string()
@@ -1994,7 +1995,10 @@ mod tests {
             }
         };
         let mut bad = Vec::new();
-        for (case, want) in client_vectors("tbuild") {
+        let cases = client_vectors("tbuild")
+            .into_iter()
+            .chain(client_vectors_min("tdrop", 8));
+        for (case, want) in cases {
             let (t, n) = fixture_partition(&mut words(&case));
             let mut got = vec![u8::from(t.parts[0].down).to_string()];
             for tri in &t.tris[..n] {
@@ -2029,6 +2033,26 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// The `tdrop` slivers keep the shared edge under one arithmetic and
+    /// drop it under the other, half of them each way, so the records test
+    /// above reads the Windows arm where it parts from 1.1d's.
+    #[test]
+    fn the_windows_edge_drop_parts_from_1_1d_s_on_the_drop_cases() {
+        use crate::patch::tests::{client_vectors_min, words};
+        let mut kept_by_windows = 0;
+        for (case, _) in client_vectors_min("tdrop", 8) {
+            let mut w = words(&case);
+            let pts: Vec<[f32; 3]> = (0..w.n()).map(|_| w.v()).collect();
+            let tris: Vec<[u16; 3]> = (0..w.n())
+                .map(|_| [w.n(), w.n(), w.n()].map(|i| i as u16))
+                .collect();
+            let (linux, msvc) = (edge_list(&pts, &tris, false), edge_list(&pts, &tris, true));
+            assert_ne!(linux.len(), msvc.len(), "{case}");
+            kept_by_windows += usize::from(msvc.len() > linux.len());
+        }
+        assert_eq!(kept_by_windows, 4);
     }
 
     /// The Windows clients' terrain capsule clip on their own records,
