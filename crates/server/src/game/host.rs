@@ -1536,12 +1536,21 @@ impl GameHost {
             }
         }
         let Some(shape) = shape else {
-            self.area.unlink(id.0);
+            // A CoD4 grenade's `origin` write (`Scr_SetOrigin`) files it as
+            // its own move does.
+            match crate::game::cod4::missile::grenade_link(self, cx, id, origin) {
+                Some(link) => self.area.link(id.0, &link),
+                None => self.area.unlink(id.0),
+            }
             return;
         };
         let link = match shape.kind {
             LinkKind::Brush | LinkKind::ScriptBrush | LinkKind::Vehicle => {
-                crate::area::Link::brush(origin, angles, shape.mins, shape.maxs, shape.contents)
+                let brush = match self.as_cod4() {
+                    Some(_) => crate::area::Link::brush_cod4,
+                    None => crate::area::Link::brush,
+                };
+                brush(origin, angles, shape.mins, shape.maxs, shape.contents)
             }
             LinkKind::ScriptModel => {
                 let boxed =
@@ -1551,12 +1560,17 @@ impl GameHost {
                     Value::String(s) => cx.resolve(s).to_string(),
                     _ => String::new(),
                 };
-                match self.model_bounds_of(&name) {
-                    Some((lo, hi)) => boxed.filed_under(
-                        [origin[0] + lo[0], origin[1] + lo[1]],
-                        [origin[0] + hi[0], origin[1] + hi[1]],
-                    ),
-                    None => boxed,
+                if self.as_cod4().is_some() {
+                    let r = crate::game::cod4::dobj_radius(self, cx, id, &name);
+                    boxed.filed_about(origin, r)
+                } else {
+                    match self.model_bounds_of(&name) {
+                        Some((lo, hi)) => boxed.filed_under(
+                            [origin[0] + lo[0], origin[1] + lo[1]],
+                            [origin[0] + hi[0], origin[1] + hi[1]],
+                        ),
+                        None => boxed,
+                    }
                 }
             }
             LinkKind::Item | LinkKind::Turret => {

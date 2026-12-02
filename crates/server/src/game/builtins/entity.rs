@@ -752,7 +752,9 @@ pub fn not_solid(
 /// so `.model` reads back what was set, then drops the links of children on
 /// a tag the new model lacks (`G_DObjUpdate`, `link::model_changed`), and
 /// links the entity (0x5db16): a `script_model` is filed under its new
-/// model's bounds from here (combat doc 14.7).
+/// model's bounds from here (combat doc 14.7). 1.7's (0x80c3c6c) links
+/// nothing: the entity keeps its place until its next link
+/// (cod4-collision.md 3.4.1.5.1).
 pub fn set_model(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -781,6 +783,9 @@ pub fn set_model(
     super::super::link::model_changed(host, cx, id);
     crate::game::spawn::turret_model_changed(host, cx, id);
     crate::game::vehicle::model_changed(host, cx, id);
+    if host.as_cod4().is_some() {
+        return Ok(Value::Undefined);
+    }
     if id.0 < crate::server::MAX_CLIENTS as u32 {
         if let Some(link) = host.area.last_link(id.0) {
             host.area.link(id.0, &link);

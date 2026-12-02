@@ -2408,7 +2408,8 @@ item:
   about (429, 126, 1500), a blast at that point: `o2`, `o3`, `o1`, 150
   each. With `o1` moved to y - 100: `o2`, `o1`, `o3`. The area list's order
   follows the place, not the spawn or the last link (cod4-collision.md
-  3.4.1.5).
+  3.4.1.5). The log runs newest notify first, against the walk
+  (cod4-collision.md 3.4.1.5.1).
 - `trace`: `bulletTracePassed` from the blast to `aside`'s origin read 0.
   `SV_TracePassed` meets a model-less script model as a box of no size
   through the sight kernel, which stops any line aimed at it that reaches
@@ -2420,16 +2421,16 @@ item:
 
 vcod: `game::cod4::radius` holds `G_RadiusDamage` and `CanDamage` over
 the host, which a missile's burst (`Cod4Level::radius_damage`) and the
-builtin (`radius_damage`) share: one walk of the clients by slot, then
-the helicopters and the entities open to damage by number, each measured
-at its turn (`victims`). The builtin's client runs
+builtin (`radius_damage`) share: one walk of the world sector tree over
+the blast's box, the helicopters after it by number, each measured at its
+turn (`victims`, cod4-collision.md 3.4.1.5.1). The builtin's client runs
 `CodeCallback_PlayerDamage` as a `spawn_then` before the next victim is
 measured, its playerstate the level's after his last cmd
 (`Cod4HostState::states`) at a `setOrigin`'s point; an entity's notifies
 wake their waiters once the call returns. The weapon is the held one,
 the offhand arm left out. `radius::tests::script_radius_damage_reaches_what_retails_reaches`
-runs the probe and reads every phase's `damage` lines retail's, sorted
-within a phase, and the `trace` and `pass` rows. VERIFIED (the run, ours).
+runs the probe and reads every phase's `damage` lines retail's, in
+retail's order, and the `trace` and `pass` rows. VERIFIED (the run, ours).
 Before, the CoD4 host ran CoD1's walk: a two-argument `damage` notify, on
 which the probe's handler stopped.
 
