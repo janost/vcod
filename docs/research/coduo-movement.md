@@ -876,12 +876,13 @@ crouch held from the start through the burst (`--probe-uoturret 229
 
 vcod's predictor, rebuilt from each mounted snapshot and run on the
 cmds to the next, agrees on the ducked flag and lands on retail's eye
-within `moves_ab`'s 0.01 on both (`predict_ab`'s
-`predictor_stands_a_crouched_gunner_up_as_retail`). On 1.5b one step is
-a float's last bit off: the curve's 62 percent reads 54.079998 on retail
-and 54.08 on vcod (VERIFIED, the replay), a rounding of the curve's
-interpolation vcod does not take. The UO capture's climb lands on other
-percents and replays bit for bit. Both captures also
+bit for bit on both (`predict_ab`'s
+`predictor_stands_a_crouched_gunner_up_as_retail`). The 1.5b climb's 62
+percent reads 54.079998, not 54.08: 1.5b and UO store the curve's
+fraction as a float (0x22499, UO 0x26feb), where 1.1d keeps it
+(VERIFIED, the instructions; `cod15-movement.md` 7). Retail's Windows
+client keeps it and so predicts 54.08 there (INFERRED, its lookup at
+1.5 cgame 0x30009ed0; `cod15-movement.md` 7). Both captures also
 replay in `predictor_replays_retail_slope_runs_1_5` and `_uo` (0 off
 retail) and the 1.5 and UO server-step round trips (0 mismatches, 450
 mounted snapshots each).
