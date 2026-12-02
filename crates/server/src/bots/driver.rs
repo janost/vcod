@@ -1379,6 +1379,14 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
             Some((*slot, teams.get(*slot).copied()?, f.ahead().collect()))
         })
         .collect();
+    // Where each bot's plan keeps off the bodies in its way, as the pass
+    // starts (`Follower::bodies_in_way`'s `rounding`).
+    let rounding: Vec<(usize, Vec3)> = w
+        .driver()
+        .paths
+        .iter()
+        .flat_map(|(s, f)| f.shunned().iter().map(move |&p| (*s, p)))
+        .collect();
     // Whose paths a flanker plans round.
     let main: Vec<usize> = views
         .iter()
@@ -1394,6 +1402,7 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
         main: &main,
         climbers: &climbers,
         standing: &standing,
+        rounding: &rounding,
         rests: &rested,
         danger: &danger,
     };
@@ -2242,6 +2251,9 @@ struct Shared<'a> {
     main: &'a [usize],
     climbers: &'a [(usize, Vec3, Vec3)],
     standing: &'a [(usize, Vec3, Vec3)],
+    /// Where each bot's plan keeps off the bodies in its way, as the pass
+    /// starts.
+    rounding: &'a [(usize, Vec3)],
     /// The bots' rest windows as the pass starts ([`Rest`]).
     rests: &'a BTreeMap<usize, Rest>,
     /// Per side, the edges a `ctf` carrier of it plans round
@@ -2533,7 +2545,13 @@ fn route_core<W: BotWorld>(
     let (others, aground) = (others(climbers), others(standing));
     let collision = world.map(|w| &w.collision);
     if W::SHUNS_BODIES && view.enemy.is_none() {
-        view.detour = follower.bodies_in_way(g, at.into(), body, &aground);
+        let rounding: Vec<Vec3> = cx
+            .rounding
+            .iter()
+            .filter(|r| r.0 != slot)
+            .map(|r| r.1)
+            .collect();
+        view.detour = follower.bodies_in_way(g, at.into(), body, &aground, &rounding);
     }
     let aside = (W::SHUNS_BODIES && view.enemy.is_none())
         .then(|| follower.stand_aside(g, at.into(), body, oncoming))
@@ -2959,7 +2977,7 @@ mod tests {
             .is_some()
         );
         let others = [(guard, Vec3::ZERO)];
-        assert!((0..8).any(|_| f.bodies_in_way(&g, mate, Footing::STANDING, &others)));
+        assert!((0..8).any(|_| f.bodies_in_way(&g, mate, Footing::STANDING, &others, &[])));
         assert!(f.shuns(2));
         let paths = BTreeMap::from([(1, f)]);
         let at = |o: Vec3, v: f32| Body {
@@ -3054,7 +3072,7 @@ mod tests {
         };
         assert!(plan(&mut f).is_some());
         let others = [(guard, Vec3::ZERO)];
-        assert!((0..8).any(|_| f.bodies_in_way(&g, mate, Footing::STANDING, &others)));
+        assert!((0..8).any(|_| f.bodies_in_way(&g, mate, Footing::STANDING, &others, &[])));
         assert!((0..3).find_map(|_| plan(&mut f)).is_some());
         assert!(
             f.ahead().any(|e| e.1 == 6),

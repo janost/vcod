@@ -185,7 +185,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   off have left their spots (`Follower::bodies_in_way`); `stand_aside`'s
   end clears them with the shun. Kept for `SHUN_TICKS`, the pinned bot in
   mp_dawnville's nook stood out a guard who had given way
-  (bot-navigation.md 3.13.34).
+  (bot-navigation.md 3.13.34). Not while another bot's plan keeps off
+  where this one stood when it was held up (`rounding`): two bots met
+  head-on each walked round the other, let go together and met again all
+  match (3.13.38).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
