@@ -88,7 +88,7 @@ fn rigs_of_one_body_share_its_meshes() {
     assert_eq!(mp44.models.len(), gun + 1);
     for (i, ((a, ma), (b, mb))) in kar.models.iter().zip(&mp44.models).enumerate() {
         // The gun is the last part; the body and the rest are one model each.
-        assert_eq!(std::rc::Rc::ptr_eq(ma, mb), i != gun, "{a} / {b}");
+        assert_eq!(std::sync::Arc::ptr_eq(ma, mb), i != gun, "{a} / {b}");
     }
 }
 
@@ -101,7 +101,7 @@ fn the_wire_anims_run_and_idle_pose_to_finite_bones() {
         return;
     };
     vcod_cod2::model::register();
-    let mut set = PlayerAnimSet::load(&fs).unwrap();
+    let set = PlayerAnimSet::load(&fs).unwrap();
     assert_eq!(set.anims.name(127), Some("pb_combatrun_forward_loop"));
     assert_eq!(set.anims.name(153), Some("pb_stand_alert"));
     assert_eq!(set.anims.name(665), Some("pb_stand_alert"));
@@ -126,7 +126,7 @@ fn the_wire_anims_run_and_idle_pose_to_finite_bones() {
                 snapshot_ms: now,
             };
             body.advance(&set.anims, &f, at, 50, BG_SWING_SPEED);
-            let pose = body.pose(&rig, &mut set, &fs, &f, now, None);
+            let pose = body.pose(&rig, &set, &fs, &f, now, None);
             let p = posed(&rig, &pose, &f);
             assert_eq!(p.models.len(), rig.models.len());
             for (name, skins) in &p.models {

@@ -13,7 +13,7 @@ use crate::turretpose::TurretRow;
 use crate::x87::F80;
 use crate::xanim::XAnim;
 use glam::{Quat, Vec3};
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Axis {
@@ -1540,7 +1540,7 @@ pub struct PoseInputs<'a> {
 pub fn pose_player(
     skel: &Skeleton,
     inputs: &PoseInputs,
-    clip: impl FnMut(&str) -> Option<Rc<XAnim>>,
+    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
 ) -> PoseBuffer {
     pose_player_onto(PoseBuffer::new_in(skel, inputs.arith), skel, inputs, clip)
 }
@@ -1551,7 +1551,7 @@ pub fn pose_player(
 pub fn pose_player_drawn(
     skel: &Skeleton,
     inputs: &PoseInputs,
-    clip: impl FnMut(&str) -> Option<Rc<XAnim>>,
+    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
 ) -> PoseBuffer {
     pose_player_onto(PoseBuffer::drawn(skel), skel, inputs, clip)
 }
@@ -1560,12 +1560,12 @@ fn pose_player_onto(
     mut pose: PoseBuffer,
     skel: &Skeleton,
     inputs: &PoseInputs,
-    mut clip: impl FnMut(&str) -> Option<Rc<XAnim>>,
+    mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
 ) -> PoseBuffer {
     let tree = &inputs.anims.tree;
     // The legs clips, or a gunner's placement rows as nodes of their own
     // under the turret group.
-    let mut legs: Vec<(Rc<XAnim>, f64, f32)> = Vec::new();
+    let mut legs: Vec<(Arc<XAnim>, f64, f32)> = Vec::new();
     let mut shape: Vec<LegsShape> = Vec::new();
     let groups = [inputs.turret_leaves, inputs.turret_left];
     // Off the gun, a group left behind counts while its layer fades.
@@ -1626,12 +1626,12 @@ fn pose_player_onto(
         }
     }
     let torso = layer_clips(inputs, &inputs.torso_layers, &mut clip);
-    let bind = |clips: &[(Rc<XAnim>, f64, f32)]| -> Vec<_> {
+    let bind = |clips: &[(Arc<XAnim>, f64, f32)]| -> Vec<_> {
         clips
             .iter()
             .map(|(a, ..)| match inputs.binds {
                 Some(kept) => kept.bind(skel, a),
-                None => Rc::new(skel.bind(a)),
+                None => Arc::new(skel.bind(a)),
             })
             .collect()
     };
@@ -1677,7 +1677,7 @@ pub struct Leaf {
 /// for a gunner's or a rider's legs, whose rows this does not carry.
 pub fn player_leaves(
     inputs: &PoseInputs,
-    mut clip: impl FnMut(&str) -> Option<Rc<XAnim>>,
+    mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
 ) -> Option<[(f32, Vec<Leaf>); 2]> {
     if inputs.turret_leaves.is_some() || !inputs.seat_leaves.is_empty() {
         return None;
@@ -1719,8 +1719,8 @@ enum LegsShape {
 }
 
 fn clips_at<'a>(
-    clips: &'a [(Rc<XAnim>, f64, f32)],
-    binds: &'a [Rc<AnimBinding>],
+    clips: &'a [(Arc<XAnim>, f64, f32)],
+    binds: &'a [Arc<AnimBinding>],
 ) -> Vec<crate::skeleton::ClipAt<'a>> {
     clips
         .iter()
@@ -1733,8 +1733,8 @@ fn clips_at<'a>(
 fn layer_clips(
     inputs: &PoseInputs,
     layers: &[crate::animclock::Layer],
-    clip: &mut impl FnMut(&str) -> Option<Rc<XAnim>>,
-) -> Vec<(Rc<XAnim>, f64, f32)> {
+    clip: &mut impl FnMut(&str) -> Option<Arc<XAnim>>,
+) -> Vec<(Arc<XAnim>, f64, f32)> {
     let mut out = Vec::new();
     // The walk visits a node's children in anim index order (`cod_lnxded`
     // 0x80bbea8, UO 0x80bd899), which sets the order its sums round in

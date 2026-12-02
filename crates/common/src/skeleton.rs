@@ -6,7 +6,7 @@ use crate::patch::Arith;
 use crate::xanim::XAnim;
 use glam::{Mat3, Mat4, Quat, Vec3};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Graft warnings already printed, keyed `<kind>:<lod>:<bone>`, so a shared
 /// attachment warns once per process instead of once per assembly.
@@ -62,20 +62,26 @@ impl AnimBinding {
 
 /// One skeleton's [`Skeleton::bind`]s, made once per clip: a body poses
 /// every frame off the same few clips. Kept beside the skeleton it binds
-/// for; each clip is held, so its address stays its own.
+/// for; each clip is held, so its address stays its own. Shared across
+/// threads: the server poses its bodies on the bots' workers.
 #[derive(Default)]
-pub struct BindCache(std::cell::RefCell<HashMap<usize, KeptBinding>>);
+pub struct BindCache(std::sync::RwLock<HashMap<usize, KeptBinding>>);
 
-type KeptBinding = (std::rc::Rc<XAnim>, std::rc::Rc<AnimBinding>);
+type KeptBinding = (Arc<XAnim>, Arc<AnimBinding>);
 
 impl BindCache {
     /// `skel.bind(anim)`, from the cache once made.
-    pub fn bind(&self, skel: &Skeleton, anim: &std::rc::Rc<XAnim>) -> std::rc::Rc<AnimBinding> {
-        let key = std::rc::Rc::as_ptr(anim) as usize;
+    pub fn bind(&self, skel: &Skeleton, anim: &Arc<XAnim>) -> Arc<AnimBinding> {
+        let key = Arc::as_ptr(anim) as usize;
+        // A poisoned map still holds whole entries.
+        if let Some((_, b)) = self.0.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return b.clone();
+        }
         self.0
-            .borrow_mut()
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
             .entry(key)
-            .or_insert_with(|| (anim.clone(), std::rc::Rc::new(skel.bind(anim))))
+            .or_insert_with(|| (anim.clone(), Arc::new(skel.bind(anim))))
             .1
             .clone()
     }

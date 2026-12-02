@@ -1394,7 +1394,11 @@ mod tests {
             let place = |from: Vec3| {
                 let at = vcod_common::turretpose::place_gunner(
                     &anims,
-                    |n| vcod_common::xanim::load(&fs, n).ok().map(std::rc::Rc::new),
+                    |n| {
+                        vcod_common::xanim::load(&fs, n)
+                            .ok()
+                            .map(std::sync::Arc::new)
+                    },
                     legs,
                     tag_weapon_local(&tags, a2),
                     turret,
@@ -1473,7 +1477,11 @@ mod tests {
             let want = Vec3::from_slice(&field(l, "origin="));
             let Some(placed) = vcod_common::turretpose::place_gunner(
                 &anims,
-                |n| vcod_common::xanim::load(&fs, n).ok().map(std::rc::Rc::new),
+                |n| {
+                    vcod_common::xanim::load(&fs, n)
+                        .ok()
+                        .map(std::sync::Arc::new)
+                },
                 legs,
                 tag_weapon_local(&tags, angles2),
                 turret,

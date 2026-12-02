@@ -5,7 +5,7 @@
 //! Needs `COD2_DIR`.
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use vcod_cod2::player::dobj::{self, Mat, Tree};
 use vcod_common::pk3::Pk3Fs;
@@ -186,7 +186,7 @@ fn off(rig: &Rig, i: usize, ours: &Mat, retail: &[f32; 8], out: &mut Vec<String>
 struct Clips<'a> {
     fs: &'a Pk3Fs,
     skel: &'a Skeleton,
-    held: HashMap<String, (Rc<XAnim>, Vec<Option<usize>>)>,
+    held: HashMap<String, (Arc<XAnim>, Vec<Option<usize>>)>,
 }
 
 impl Clips<'_> {
@@ -198,7 +198,7 @@ impl Clips<'_> {
                 .iter()
                 .map(|t| self.skel.bone_index(&t.bone))
                 .collect();
-            self.held.insert(name.into(), (Rc::new(a), remap));
+            self.held.insert(name.into(), (Arc::new(a), remap));
         }
     }
 

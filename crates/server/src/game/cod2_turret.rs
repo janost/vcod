@@ -7,7 +7,7 @@
 //! home stays the shared entity pass's (`GameHost::run_turret_think`).
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_cod2::pmove::{PlayerState, ef, ev, pmf};
@@ -86,7 +86,7 @@ pub(super) struct GunKeys {
 #[derive(Default)]
 pub struct Turrets {
     keys: HashMap<EntId, GunKeys>,
-    clips: HashMap<String, Option<Rc<XAnim>>>,
+    clips: HashMap<String, Option<Arc<XAnim>>>,
 }
 
 /// `G_GetHintStringIndex` (lnxded 0x8112432): the slot of the 32
@@ -405,7 +405,7 @@ impl Cod2Level {
             |n| {
                 clips
                     .entry(n.to_string())
-                    .or_insert_with(|| vcod_common::xanim::load(&*fs, n).ok().map(Rc::new))
+                    .or_insert_with(|| vcod_common::xanim::load(&*fs, n).ok().map(Arc::new))
                     .clone()
             },
             legs,

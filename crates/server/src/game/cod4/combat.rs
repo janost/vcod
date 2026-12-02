@@ -16,6 +16,7 @@
 use crate::game::combat::Parties;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_cod2::player::{BodyFrame, Character, PlayerAnimSet, PlayerBody, PlayerRig};
@@ -207,7 +208,7 @@ impl Item4 {
 pub struct PosedBody4 {
     pub entity: u32,
     pub origin: Vec3,
-    pub rig: Rc<PlayerRig>,
+    pub rig: Arc<PlayerRig>,
     pub pose: Rc<Pose4>,
     pub placed: glam::Mat4,
     /// The yaw the body is placed at (`r.currentAngles`).
@@ -286,9 +287,20 @@ fn trace_pose(
     Some(h)
 }
 
+/// A playing body's inputs to [`Cod4Level::posed_bodies`]'s pose: its
+/// body a step on, as the next frame reads it.
+struct PoseIn {
+    slot: usize,
+    entity: u32,
+    origin: Vec3,
+    f: BodyFrame,
+    rig: Arc<PlayerRig>,
+    next: PlayerBody,
+}
+
 /// A live body posed for this frame ([`Cod4Level::posed`]).
 struct Posed4 {
-    rig: Rc<PlayerRig>,
+    rig: Arc<PlayerRig>,
     pose: Pose4,
     controls: Controllers,
     yaw: f32,
@@ -308,7 +320,7 @@ pub struct Pose4 {
 fn pose4(
     b: &PlayerBody,
     rig: &PlayerRig,
-    set: &mut PlayerAnimSet,
+    set: &PlayerAnimSet,
     src: &BodySource,
     f: &BodyFrame,
     now: i32,
@@ -324,7 +336,7 @@ fn pose4(
 fn sample4(
     b: &PlayerBody,
     rig: &PlayerRig,
-    set: &mut PlayerAnimSet,
+    set: &PlayerAnimSet,
     src: &BodySource,
     f: &BodyFrame,
     now: i32,
@@ -454,9 +466,9 @@ impl<T> Tail<T> {
 /// the weapon defs pmove reads and the antilag's positions.
 #[derive(Default)]
 pub struct Combat4 {
-    pub src: Option<Rc<BodySource>>,
+    pub src: Option<Arc<BodySource>>,
     anims: Option<Option<PlayerAnimSet>>,
-    rigs: HashMap<Character, Option<Rc<PlayerRig>>>,
+    rigs: HashMap<Character, Option<Arc<PlayerRig>>>,
     bodies: Vec<PlayerBody>,
     /// Each body queue corpse's anims by entity number ([`CorpseBody4`]).
     corpses: HashMap<u32, CorpseBody4>,
@@ -539,7 +551,7 @@ impl Combat4 {
         self.hit_dir[slot] = None;
     }
 
-    pub fn new(src: Option<Rc<BodySource>>, slots: usize) -> Combat4 {
+    pub fn new(src: Option<Arc<BodySource>>, slots: usize) -> Combat4 {
         Combat4 {
             src,
             bodies: vec![cod4_body(); slots],
@@ -570,7 +582,7 @@ impl Combat4 {
             .as_mut()
     }
 
-    fn rig(&mut self, c: &Character) -> Option<Rc<PlayerRig>> {
+    fn rig(&mut self, c: &Character) -> Option<Arc<PlayerRig>> {
         let src = self.src.clone()?;
         self.rigs
             .entry(c.clone())
@@ -578,7 +590,7 @@ impl Combat4 {
                 PlayerRig::assemble(&*src, c)
                     .inspect_err(|e| log::warn!("cod4 hit pose {}: {e:#}", c.body))
                     .ok()
-                    .map(Rc::new)
+                    .map(Arc::new)
             })
             .clone()
     }
@@ -1498,7 +1510,7 @@ impl Cod4Level {
         self.take_script_poses();
         let now = self.level_time();
         let dt = self.frame_time();
-        let mut out = Vec::new();
+        let mut ins = Vec::new();
         for slot in 0..self.players.len() {
             if !self.playing(slot) {
                 continue;
@@ -1518,40 +1530,59 @@ impl Cod4Level {
             let Some(rig) = self.combat.rig(&character) else {
                 continue;
             };
-            let Some(src) = self.combat.src.clone() else {
+            if self.combat.src.is_none() || self.combat.anim_set().is_none() {
                 continue;
-            };
-            let Combat4 {
-                anims,
-                bodies,
-                end_frame,
-                ..
-            } = &mut self.combat;
-            let Some(Some(set)) = anims.as_mut() else {
-                continue;
-            };
+            }
             // The next frame's reads find each goal weight a step on
             // from where this end frame set it, the node times where they
             // stand (cod4-player-anims.md 3); a cmd's trace before that
             // frame reads the weights unstepped (`body_trace_eased`).
-            let mut next = bodies[slot].clone();
+            let mut next = self.combat.bodies[slot].clone();
             next.set_weight_lead(dt);
-            let pose = pose4(&next, &rig, set, &src, &f, now);
-            next.ease_controls(&set.anims, &controller_frame(&f, end_frame[slot]), dt);
-            let placed = placed_at(ps.origin, f.angles[1]);
-            out.push(PosedBody4 {
+            ins.push(PoseIn {
+                slot,
                 entity: entity.0,
                 origin: ps.origin,
+                f,
                 rig,
-                pose: Rc::new(pose),
-                placed,
-                yaw: f.angles[1],
-                controls: *bodies[slot].controls(),
-                eased_controls: *next.controls(),
-                built_at: None,
+                next,
             });
         }
-        out
+        let (Some(src), Some(set)) = (self.combat.src.as_deref(), self.combat.anim_set()) else {
+            return Vec::new();
+        };
+        // Each body's pose reads only its own inputs and the shared clips,
+        // so the bots' workers take them, the results in slot order.
+        let poses =
+            crate::bots::driver::par::map(&ins, |b| pose4(&b.next, &b.rig, set, src, &b.f, now));
+        crate::bots::driver::par::rest();
+        let Combat4 {
+            bodies, end_frame, ..
+        } = &self.combat;
+        ins.into_iter()
+            .zip(poses)
+            .map(|(mut b, pose)| {
+                let controls = *bodies[b.slot].controls();
+                b.next
+                    .ease_controls(&set.anims, &controller_frame(&b.f, end_frame[b.slot]), dt);
+                PosedBody4 {
+                    entity: b.entity,
+                    origin: b.origin,
+                    placed: placed_at(b.origin, b.f.angles[1]),
+                    yaw: b.f.angles[1],
+                    rig: b.rig,
+                    pose: Rc::new(pose),
+                    controls,
+                    eased_controls: *b.next.controls(),
+                    built_at: None,
+                }
+            })
+            .collect()
+    }
+
+    /// The bodies the last end frame posed ([`Self::posed_bodies`]).
+    pub fn end_frame_poses(&self) -> &[PosedBody4] {
+        &self.rt.host.cod4().posed_bodies
     }
 
     /// The bodies a script's tag read posed since the level last looked

@@ -192,7 +192,7 @@ fn a_body_under_two_weapons_shares_its_meshes() {
     for (i, ((a, ma), (b, mb))) in ak.models.iter().zip(&m16.models).enumerate() {
         // The gun is the first attachment; the body and the rest are
         // one model each.
-        assert_eq!(std::rc::Rc::ptr_eq(ma, mb), i != 1, "{a} / {b}");
+        assert_eq!(std::sync::Arc::ptr_eq(ma, mb), i != 1, "{a} / {b}");
     }
 }
 

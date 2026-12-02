@@ -6,7 +6,7 @@
 use crate::animtree::PlayerAnims;
 use crate::xanim::XAnim;
 use glam::{EulerRot, Quat, Vec3};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// Wire angles (pitch, yaw, roll, degrees) as the rotation `AnglesToAxis`
 /// builds: its forward, left and up are this rotation's X, Y and Z.
@@ -435,7 +435,7 @@ impl GunnerTree {
 /// the gun picks the pitch row.
 pub fn place_gunner(
     anims: &PlayerAnims,
-    clip: impl FnMut(&str) -> Option<Rc<XAnim>>,
+    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
     legs_anim: i32,
     tag_weapon: (Vec3, Quat),
     turret: (Vec3, Quat),
@@ -471,7 +471,7 @@ pub enum GunnerRule {
 pub fn place_gunner_by(
     rule: GunnerRule,
     anims: &PlayerAnims,
-    clip: impl FnMut(&str) -> Option<Rc<XAnim>>,
+    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
     legs_anim: i32,
     tag_weapon: (Vec3, Quat),
     turret: (Vec3, Quat),
@@ -498,7 +498,7 @@ pub fn place_gunner_by(
 pub fn place_gunner_at(
     rule: GunnerRule,
     anims: &PlayerAnims,
-    mut clip: impl FnMut(&str) -> Option<Rc<XAnim>>,
+    mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
     legs_anim: i32,
     tag_weapon: (Vec3, Quat),
     turret: (Vec3, Quat),
@@ -766,7 +766,7 @@ mod tests {
             let tag_weapon = tag_weapon_local(aim, weapon, [a2[0], a2[1], 0.0]);
             let at = place_gunner(
                 &anims,
-                |n| crate::xanim::load(&fs, n).ok().map(Rc::new),
+                |n| crate::xanim::load(&fs, n).ok().map(Arc::new),
                 legs,
                 tag_weapon,
                 turret,
@@ -797,7 +797,7 @@ mod tests {
         for inc in [0.0, -15.0, f32::NAN] {
             let placed = place_gunner(
                 &anims,
-                |n| crate::xanim::load(&fs, n).ok().map(Rc::new),
+                |n| crate::xanim::load(&fs, n).ok().map(Arc::new),
                 legs,
                 tag_weapon,
                 turret,
@@ -835,7 +835,7 @@ mod tests {
             let tag_weapon = tag_weapon_local(tag("tag_aim"), tag("tag_weapon"), [40.0, yaw, 0.0]);
             let g = place_gunner(
                 &anims,
-                |n| crate::xanim::load(&fs, n).ok().map(Rc::new),
+                |n| crate::xanim::load(&fs, n).ok().map(Arc::new),
                 legs,
                 tag_weapon,
                 turret,

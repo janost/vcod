@@ -1,7 +1,8 @@
 //! The bots' pass on worker threads moves every bot as the ticking thread
 //! alone does (docs/dev/server-tick.md, "The bots' threads"): one seeded
 //! match run serial and on four threads gives the same cmds and bodies
-//! every tick, on CoD1 (1.1, or UO at a UO install), CoD2 and CoD4. Each
+//! every tick, on CoD1 (1.1, or UO at a UO install), CoD2 and CoD4 (and
+//! CoD4's end-frame poses, also taken on the workers). Each
 //! needs its install and returns early without it.
 
 use crate::common;
@@ -252,6 +253,20 @@ fn cod4_match(install: &vcod_cod4::install::Install, gametype: &str) -> Vec<u64>
                     h.bytes(&[c.weapon, c.forward_move as u8, c.right_move as u8]);
                     h.f32s(&ps.origin.to_array());
                     h.f32s(&ps.velocity.to_array());
+                }
+                // The end frame's poses, taken on the workers.
+                for b in level.end_frame_poses() {
+                    h.bytes(&b.entity.to_le_bytes());
+                    for i in 0..b.rig.skeleton.bones().len() {
+                        let (pos, rot) = b.pose.buf.local(i);
+                        h.f32s(&pos.to_array());
+                        h.f32s(&rot.to_array());
+                    }
+                    for m in b.pose.sampled.iter().flatten() {
+                        h.f32s(&m.quat);
+                        h.f32s(&m.trans);
+                    }
+                    h.f32s(&b.eased_controls.head);
                 }
                 h.0
             })

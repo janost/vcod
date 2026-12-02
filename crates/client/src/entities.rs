@@ -8,6 +8,7 @@ use crate::turret::{self, ET_TURRET, GunAnim, MsvcRand, TurretEye};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 use vcod_common::animclock::{ChannelClock, Flavour, Seen, Times};
 use vcod_common::animtree::PlayerAnims;
 use vcod_common::asset_source::AssetSource;
@@ -479,7 +480,7 @@ pub struct EntityScene {
     anims: Option<Option<PlayerAnims>>,
     /// Player clips by tree-node name. `None` is a failed load (mods can name
     /// anims their pk3s lack).
-    clips: HashMap<String, Option<Rc<XAnim>>>,
+    clips: HashMap<String, Option<Arc<XAnim>>>,
     states: HashMap<u32, EntityAnim>,
     /// The last `cg.snap` the pass drew from: its message number and the
     /// clients it listed ([`drop_departed`]).
@@ -925,7 +926,7 @@ impl HeldPose {
     fn pose(
         self,
         anims: &PlayerAnims,
-        clips: &mut HashMap<String, Option<Rc<XAnim>>>,
+        clips: &mut HashMap<String, Option<Arc<XAnim>>>,
         fs: &dyn AssetSource,
     ) -> PoseBuffer {
         let inputs = PoseInputs {
@@ -1353,10 +1354,10 @@ fn resolve_weapon_flash<'a>(
 
 /// A player anim clip, cached by name.
 fn load_clip(
-    cache: &mut HashMap<String, Option<Rc<XAnim>>>,
+    cache: &mut HashMap<String, Option<Arc<XAnim>>>,
     fs: &dyn AssetSource,
     name: &str,
-) -> Option<Rc<XAnim>> {
+) -> Option<Arc<XAnim>> {
     xanim::load_cached(cache, fs, name, "player anim")
 }
 
@@ -1661,7 +1662,7 @@ fn place_body(
     guns: &HashMap<u32, GunFrame>,
     pos: Vec3,
     seconds: impl FnOnce() -> f32,
-    clips: &mut HashMap<String, Option<Rc<XAnim>>>,
+    clips: &mut HashMap<String, Option<Arc<XAnim>>>,
     fs: &dyn AssetSource,
 ) -> Option<(GunnerPlacement, f32)> {
     if ent.field_i32(p, "eFlags") & turret::EF_MOUNTED == 0 {
@@ -1894,7 +1895,7 @@ struct Caches<'a> {
     model_cache: &'a mut HashMap<String, Option<ModelHandle>>,
     weapon_cache: &'a mut HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
     warned_items: &'a mut HashSet<String>,
-    clips: &'a mut HashMap<String, Option<Rc<XAnim>>>,
+    clips: &'a mut HashMap<String, Option<Arc<XAnim>>>,
     states: &'a mut HashMap<u32, EntityAnim>,
     turret_rigs: &'a mut HashMap<String, Option<TurretRig>>,
     turret_anims: &'a mut HashMap<u32, TurretAnim>,
@@ -2612,7 +2613,7 @@ fn step_player_pose(
     anims: &PlayerAnims,
     e: &EntDraw,
     st: &mut EntityAnim,
-    clips: &mut HashMap<String, Option<Rc<XAnim>>>,
+    clips: &mut HashMap<String, Option<Arc<XAnim>>>,
     assembly: &Rc<Assembly>,
     (legs_wire, torso_wire): (i32, i32),
     placed: Option<GunnerPlacement>,
