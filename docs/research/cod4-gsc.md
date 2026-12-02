@@ -4006,9 +4006,9 @@ label says otherwise.
 - 1.7's `BG_PlayerStateToEntityState` copies `viewlocked_entNum`
   (ps+0x59c) into the body's `otherEntityNum` (es+0x74) when `eFlags &
   0x300` (`cod4_lnxded` 0x8052ab9). VERIFIED (the instructions). The vcod
-  client places a watched gunner off it as the server does
-  (`play::cod4_players::GunInfo`, the gun's `animHorRotateInc` at
-  `WeaponDef` +2004), keeping the wire's height. The first-person eye on a
+  client places a watched gunner off it in the client's own arithmetic
+  (9.2.3; `play::cod4_players::GunInfo`, the gun's `animHorRotateInc` at
+  `WeaponDef` +2004). The first-person eye on a
   gun is `tag_player` (`cod4_client::turret_eye`).
 
 #### 9.2.1 The A/B
@@ -4132,6 +4132,103 @@ log). `cod4_mounted_saw_ab` then matches every gunner row.
 VERIFIED (the gate). `turret_tests`'
 `the_gunner_is_placed_to_the_bit_as_1_7_places_him` pins two frames,
 one of them a frame the float placement put an ulp off.
+
+#### 9.2.3 The client's placement
+
+`iw3mp.exe` 1.7's `CG_PlayerTurretPositionAndBlend` is 0x444c70..0x445365,
+the client's only reader of `animHorRotateInc` (`fdiv` of `WeaponDef`
++0x7d4 at 0x444f2c). VERIFIED (the instructions). The name is INFERRED.
+Its chain is not the server's (9.2.2), and it runs at the client's 53 bits
+(cod4-player-anims.md 11).
+
+- It runs for a body whose `otherEntityNum` is 64 up and not 1023, with
+  valid client info, a legs anim whose anim flags have 4 and the gun's
+  entity valid (0x444c7a..0x444d4e). VERIFIED (the instructions).
+- `tag_weapon` comes in as a world orientation from 0x434070: the tag's
+  bone matrix turned into an axis, its translation plus the vector at
+  0x797648, which 0x452016..0x452093 sets to the view origin. VERIFIED
+  (the instructions). The gun's
+  skeleton is therefore built about the camera: 0x4468b0 loads that
+  vector beside the entity's origin and `AnglesToAxis` of its angles.
+  INFERRED (the loads at 0x44693d..0x446a57, not read through). vcod poses
+  the tag off the gun model's bind (`turretpose::tag_weapon_local`) and
+  takes it to the world by the gun's angles and origin, in floats.
+- The column's yaw is `vectoyaw` (0x55fb00) of the tag's first axis:
+  `atan2` stored, times the double 180 and over the float pi (0x70b080)
+  kept, stored. It then goes through `AngleDelta` (0x561690) against the
+  gun's yaw: the difference, its turns at the float 1/360 (0x70b4b8), the
+  turns plus 0.5 floored (0x401020) and the rest times 360, each stored.
+  VERIFIED (the instructions).
+- The height (0x444e0c..0x444eac) uses `AnglesToAxis` of the gun's angles
+  (0x5635c0: each angle's radians at the float pi/180, 0x70b2d0, stored,
+  `fsincos`, the products kept, each element stored). Each `player - gun`
+  is stored, and `h = (a2y dy + a2x dx) + a2z dz` is kept, then stored.
+  The target `h - (tag.z - gun.z)` is kept, then stored. The server
+  stores the first product and subtracts the tag's model-space z instead.
+  VERIFIED (the instructions).
+- The rows (0x444ee1..0x445047) run from the engine's last, as on the
+  server. Each row's column `yaw / inc + n * 0.5` is stored before the
+  clamp to 0 and `n - 1` (the server keeps it), then truncated (`_ftol2`
+  0x68b360), with the rest stored. A row's two columns go through
+  `Vec3Lerp` (0x432700): `(b - a) f + a` kept, stored. VERIFIED (the
+  instructions).
+- The weights go to the gunner's own tree through
+  `XAnimClearTreeGoalWeights` (0x584540) and `XAnimSetGoalWeight`
+  (0x584fd0) at goal time 0. That sets the weight at once (0x584ae4) and
+  drops a goal under the float 0.001 (0x70b278) to 0. The columns take
+  `1 - frac` (stored) and `frac`. The rows take `w = (target - below) /
+  (z - below)`, both differences kept (0x4450e8..0x445105; the server
+  stores the first), and `1 - w` stored. VERIFIED (the instructions).
+- `XAnimCalcAbsDelta` (0x583e90) walks the tree (0x5835c0) with its own
+  stores:
+  - A leaf (0x581720) stores each `w t` before the add (the server keeps
+    it), and adds the root quat's words times `w` times the float 1/32767
+    (0x70b2a0). VERIFIED (the instructions).
+  - A child node with more than one weighted child normalizes its words to
+    `w` (the `0x5f3759df` inverse root, one Newton step,
+    0x583871..0x5838c9) and scales the translation by `w / sum`, stored.
+    VERIFIED (the instructions).
+  - The top call scales by `1 / sum`, stored (the server keeps both
+    quotients). VERIFIED (the instructions).
+  - No words read (0, 1) (0x583f1a). A leaf with no root rotation hands
+    (0, 32767) (0x58a313, the float at 0x70ae40). VERIFIED (the
+    instructions).
+  - The children walk in anim order, as the server's gdb log showed for
+    its own (9.2.2). INFERRED.
+  - The search's deltas are read at time 0 (0x584020) and the walk's at
+    each leaf's time. vcod reads both at 0, as the server's port does.
+    INFERRED.
+- The turn (0x560f40) is by the tag's world yaw, not the relative one:
+  the radians stored, `fsincos`, `x c - s y` and `c y + s x` kept, each
+  stored. The origin (0x445228..0x445263) is the tag's world x and y plus
+  the turned delta, and z is the gun's plus `h`, each stored. VERIFIED
+  (the instructions).
+- The body's yaw is the delta quat's yaw (0x5613f0: `z z`, the norm,
+  `2 / norm`, the double angle's sine and cosine and `atan2` times the
+  float 180/pi at 0x70b4c0, each stored) plus the tag's, stored
+  (0x44526f). 0x561b00 and 0x561b50 then turn it to an axis and back to
+  the body's angles. VERIFIED (the instructions). vcod does not port that
+  round trip.
+- A point trace (0x45a230, mask 0x2810011) runs from the origin at the
+  gun's height to the origin. A fraction under 1 sets z by `Vec3Lerp`
+  (0x44533c). VERIFIED (the instructions). vcod traces the world alone (`ClipMap::trace_client`).
+  `CG_Trace`'s entity pass is not read. INFERRED.
+
+`vcod_cod4::gunner_place::place_client` ports the chain.
+`tools/re/cod4_gunner_place_client.py` runs 0x444c70 itself in
+`x87emu.py` at 53 bits on eight cases over the SAW's rows
+(`crates/cod4/tests/fixtures/gunner_place/client-vectors.txt`), with
+these hooked: the tag's matrix, the leaves' deltas, the goal weights, the
+info lookup, the body's angles, the trace, and the CRT's `atan2`,
+`_ftol2` and `floorf`. `fsincos` is the 53-bit sine and cosine. The
+cases are the two frames of 9.2.2, the barrel at either arc, the rows'
+three branches, a column rest under the weight floor and a turned gun.
+`gunner_place`'s `a_watched_gunner_is_placed_to_the_bit_as_iw3mp_places_him`
+matches every origin, yaw, trace start and weight to the bit. VERIFIED
+(the emulated run). On the second frame of 9.2.2 the client puts `y` an
+ulp from the server (0x42c70670 against 0x42c7066f). VERIFIED (the
+emulated run). `turret_tests` checks that the vectors' rows are the
+zone's. VERIFIED (the zone).
 
 ### 9.3 The live grenade's throw back
 
