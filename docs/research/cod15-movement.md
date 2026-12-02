@@ -872,8 +872,8 @@ it in. A spawn clears it with the rest of the aim state.
 1.5b's and UO's modules store every float variable where 1.1d's keep the
 x87 stack, so a fall's last bits differ between the builds. Addresses:
 1.5b `game.mp.i386.so` and `cod_lnxded`, UO `game.mp.uo.i386.so` and
-`coduo_lnxded`. Four stores reach a player's origin and velocity, each
-VERIFIED at the addresses in its row:
+`coduo_lnxded`. Four stores reach a player's origin and velocity and a
+fifth the eye, each VERIFIED at the addresses in its row:
 
 | Store | 1.5b | UO | 1.1d |
 |---|---|---|---|
@@ -881,6 +881,7 @@ VERIFIED at the addresses in its row:
 | default arm's tail: the displacement's three components (0x288b3, 0x288cc, 0x288e5), the rate `\|d\|^2 / frametime^2` (0x28912) and the squared speed (0x28967) stored; the speed times 0.25 (rodata 0x75ae0) compared with the stored rate; each new component `(1.0 / frametime) * d` on the stack (0x28993-0x289e3) | 0x288ad-0x289e3 | 0x2e072 on | keeps x on the stack, never stores the rate or speed (`cod11-mantle.md`, "The tail of the default arm") |
 | terrain edge frame: the edge normalized by the stored `VectorNormalize`, its `u` from a `PerpendicularVector` whose projection stores each step | | 0x805403e's edge loop | keeps them on the stack |
 | `CM_BoxTrace`'s end point: the shifted end stored (0x805acdd, UO 0x805ab11) before the delta is taken from it; the end point still `start + fraction * delta` rounded once (0x805b2xx) | 0x805aba1 | 0x805a9d5 | keeps it on the stack (0x8056310) |
+| `PM_ViewHeightAdjust`'s curve lookup (1.5b 0x223f5, UO 0x26f47, called for every leg): the leg's fraction `(pct - p0) / (p1 - p0)` stored as a float, then `h0 + (h1 - h0) * frac` on the stack and stored once | store 0x22499, height 0x224d7 | store 0x26feb, height 0x27029 | inlined once per curve in 0x309d8 (up to standing 0x30fb7-0x3100e), the fraction kept, one store to ps+0xd0 (0x31060) |
 
 A capsule swept onto a terrain edge reads the frame, so a long drop onto
 one ends a few fraction units off 1.1d's (section 4, "The think on a
@@ -895,8 +896,16 @@ under the spot takes the move (3.0888) and one from 4 over it ends at
 the 1.5 moves capture's one `velocity` miss, a frame past a jump's apex,
 goes once its replay world runs `Arith::Stored`.
 
-vcod: `pmove::clamp_velocity_to_move` and `slide_move`'s gravity take the
-stores under `MoveRules::v15()`; `collision::cm_endpos` takes the stored
+VERIFIED, every slope capture: each eye value off the stored fraction
+(54.079998 at 62 percent up to standing, 48.079998, 17.039999) is on a
+1.5b or UO capture, and each one off the kept fraction (54.08, 15.72,
+14.48) on a 1.1d capture. With one rounding each way swapped, `moves_ab`
+misses the eye on both. A double fraction lands on the 64-bit x87's float
+at every point of the five curves (INFERRED, an exact model of both).
+
+vcod: `pmove::clamp_velocity_to_move`, `slide_move`'s gravity and the
+eye curve (`stance::view_curve_height`) take the stores under
+`MoveRules::v15()`; `collision::cm_endpos` takes the stored
 end under `Arith::Stored`, which the server sets on protocols 6 and 22
 (`Arith::for_protocol`). The client's world, `play::replay` and
 `play::loopback` run `Arith::for_client()` instead, the Windows client's
