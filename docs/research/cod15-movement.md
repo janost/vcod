@@ -903,9 +903,30 @@ VERIFIED, every slope capture: each eye value off the stored fraction
 misses the eye on both. A double fraction lands on the 64-bit x87's float
 at every point of the five curves (INFERRED, an exact model of both).
 
+The Windows clients keep the fraction on every patch. VERIFIED (the
+instructions): the lookup is one function with the same instructions in
+1.1's `cgame_mp_x86.dll` (0x30009670), 1.5's (0x30009ed0) and UO's
+`uo_cgame_mp_x86.dll` (0x3000a8e0), the table in `edi` and the percent
+in `eax`. It takes `fild (pct - p0)`, `fidiv (p1 - p0)` and keeps the
+quotient on the stack through the offset word's store to `[ebx]`, then
+returns `(h1 - h0) * frac + h0` on the stack. The caller stores that once
+to the eye (1.1 0x300099f8, 1.5 0x3000a214, UO 0x3000ac24 into ps+0xf8).
+VERIFIED, the tables the callers pass: 1.1's five at .data
+0x30076108-0x30076290, 1.5's four at 0x30078140-0x300782c8, UO's four at
+0x300840f8-0x30084280, each record 1.1d's; 1.5 and UO have no dive
+table. At the client's 53 bits (section 8.1) an `f64` fraction is that
+arithmetic exactly. So 1.1's client predicts 1.1d's eye, and 1.5's and
+UO's clients each part from their own server by one float bit at 13
+percent points (INFERRED, the four tables computed both ways): 56, 63,
+72, 79 down to crouch; 46, 53, 62, 69 up to standing; 40 into prone; 13,
+18, 21, 59 up to crouch. At 62 up to standing the client predicts 54.08
+where the server sends 54.079998.
+
 vcod: `pmove::clamp_velocity_to_move`, `slide_move`'s gravity and the
 eye curve (`stance::view_curve_height`) take the stores under
-`MoveRules::v15()`; `collision::cm_endpos` takes the stored
+`MoveRules::v15()`, on the client's predictor as on the server, so the
+predictor's eye is the server's and not the Windows client's (one float
+bit apart at the points above). `collision::cm_endpos` takes the stored
 end under `Arith::Stored`, which the server sets on protocols 6 and 22
 (`Arith::for_protocol`). The client's world, `play::replay` and
 `play::loopback` run `Arith::for_client()` instead, the Windows client's
@@ -957,6 +978,9 @@ and keeps the rest, at 53-bit precision. vcod predicts with it
 - `PM_SlideMove`'s gravity: stored before the average, as 1.5b's (1.1
   cgame 0x3000cc1c, 1.5 0x3000d9dd, UO 0x3000e9b1). 1.1d keeps it.
   VERIFIED.
+- The eye curve's fraction: kept on every patch (1.1 cgame 0x30009670, 1.5
+  0x30009ed0, UO 0x3000a8e0), as 1.1d keeps it and 1.5b and UO store it.
+  VERIFIED (the instructions; section 7).
 - `PM_Friction` (1.1 cgame 0x30007430, 1.5 0x30007b40, UO 0x30008470).
   VERIFIED, disassembly:
   - the speed sums `(vz^2 + vy^2) + vx^2`, kept on 1.1's stack, stored on
