@@ -329,9 +329,9 @@ impl Bot {
         {
             let (tp, ty) = aim_angles(view, r.at);
             let look = self.turn_toward(view, [tp, ty]);
-            // The path heading relative to the view, counter-clockwise.
-            (forward, cmd.right) = full_keys(yaw_diff(yaw, look[1]).to_radians());
-            [pitch, yaw] = look;
+            let (f, r, y) = heading_keys(yaw, look[1], view.whole_keys);
+            (forward, cmd.right) = (f, r);
+            [pitch, yaw] = [look[0], y];
             recall_look = true;
         }
         // Pulled back to its objective, a guard walks the last stretch in
@@ -349,8 +349,9 @@ impl Bot {
         {
             let (_, ty) = aim_angles(view, at);
             let look = self.turn_toward(view, [0.0, ty]);
-            (forward, cmd.right) = full_keys(yaw_diff(yaw, look[1]).to_radians());
-            [pitch, yaw] = look;
+            let (f, r, y) = heading_keys(yaw, look[1], view.whole_keys);
+            (forward, cmd.right) = (f, r);
+            [pitch, yaw] = [look[0], y];
             recall_look = true;
         }
         // Slowing onto a leap's foot, then standing on it. Under a recall
@@ -818,7 +819,10 @@ impl Bot {
     /// The walking view one tick on toward the path's heading `want`, at
     /// most [`Skill::walk_turn_deg`], and the (forward, right) keys that run
     /// the body along `want` from it ([`rekey`]'s turn), scaled so the
-    /// larger is 127: `PM_CmdScale` then gives the run's full speed.
+    /// larger is 127: `PM_CmdScale` then gives the run's full speed. Under
+    /// [`BotView::whole_keys`] the view goes to the nearest of
+    /// [`heading_keys`]'s views that is nearer `want` than the last, so
+    /// it still comes round.
     fn walk_turn(&self, view: &BotView, want: f32) -> (i8, i8, f32) {
         let cur = view.view[1];
         let d = yaw_diff(want, cur);
@@ -827,6 +831,13 @@ impl Bot {
             return (127, 0, want);
         }
         let look = cur + d.clamp(-most, most);
+        if view.whole_keys {
+            let mut k = (yaw_diff(want, look) / 45.0).round();
+            if (k * 45.0).abs() >= d.abs() {
+                k -= k.signum();
+            }
+            return heading_keys(want, want - k * 45.0, true);
+        }
         let off = yaw_diff(want, look).to_radians();
         let (f, r) = (off.cos(), -off.sin());
         let m = f.abs().max(r.abs());
@@ -1048,6 +1059,23 @@ pub(crate) fn rekey(forward: i8, right: i8, from: f32, to: f32) -> (i8, i8) {
     (key(tf), key(tr))
 }
 
+/// The (forward, right) keys that run the body at `heading` under a view
+/// at `look` (degrees, [`full_keys`]), and the view they run it from.
+/// Under [`BotView::whole_keys`] the keys go whole and the view moves to
+/// the multiple of 45 degrees off `heading` nearest `look`: sent as their
+/// signs, a CoD4 bot's (127, -30) ran 45 degrees off its view, 32 off its
+/// path, and slid off mp_overgrown's slope (bot-navigation.md 3.13.44).
+pub(crate) fn heading_keys(heading: f32, look: f32, whole: bool) -> (i8, i8, f32) {
+    let d = yaw_diff(heading, look);
+    if !whole {
+        let (f, r) = full_keys(d.to_radians());
+        return (f, r, look);
+    }
+    let k = (d / 45.0).round() * 45.0;
+    let (f, r) = full_keys(k.to_radians());
+    (f, r, heading - k)
+}
+
 /// (forward, right) that walk the body `d` radians counter-clockwise off
 /// the view at full speed: the larger key at 127. `PM_CmdScale` scales a
 /// move by its largest key over its length, so keys on a circle of 127 run
@@ -1181,6 +1209,71 @@ mod tests {
             assert!(ticks < 10);
         }
         assert_eq!(ticks, (90.0 / most).ceil() as i32);
+    }
+
+    /// Under whole keys (CoD4) the walking view and a recall look keep the
+    /// path's heading exactly: each key is 0 or 127 and the view sits a
+    /// multiple of 45 degrees off the path. A recall look 13 degrees off
+    /// the path keyed (127, -30), which went out as (127, -127) and ran a
+    /// bot 32 degrees off its path, off mp_overgrown's slope
+    /// (bot-navigation.md 3.13.44).
+    #[test]
+    fn whole_keys_run_the_path_under_a_turned_view() {
+        let whole = |k: i8| matches!(k, 0 | 127 | -127);
+        let way = |c: &UserCmd| {
+            let yaw = f32::from(c.angles[1] as i16) / ANGLE2SHORT;
+            yaw + f32::from(-c.right).atan2(f32::from(c.forward)).to_degrees()
+        };
+        let mut v = view();
+        v.whole_keys = true;
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        for at in [
+            [30.0, 300.0, 64.0],
+            [300.0, -300.0, 64.0],
+            [-200.0, 150.0, 64.0],
+        ] {
+            let mut bot = Bot::new("allies", true, 1);
+            bot.recall = Some(Recall {
+                at,
+                ticks: 100,
+                seen: true,
+            });
+            let cmd = bot.think(&v);
+            assert!(
+                whole(cmd.forward) && whole(cmd.right),
+                "{at:?}: ({}, {})",
+                cmd.forward,
+                cmd.right
+            );
+            assert!(
+                yaw_diff(way(&cmd), 90.0).abs() < 0.5,
+                "{at:?}: runs at {}",
+                way(&cmd)
+            );
+        }
+        // The walking view comes round from east to the path's north.
+        let mut bot = Bot::new("allies", false, 1);
+        v.view[1] = 0.0;
+        for tick in 0.. {
+            assert!(tick < 10, "the view never came round");
+            let cmd = bot.think(&v);
+            assert!(
+                whole(cmd.forward) && whole(cmd.right),
+                "({}, {})",
+                cmd.forward,
+                cmd.right
+            );
+            assert!(
+                yaw_diff(way(&cmd), 90.0).abs() < 0.5,
+                "runs at {}",
+                way(&cmd)
+            );
+            v.view[1] = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
+            if yaw_diff(v.view[1], 90.0).abs() < 0.01 {
+                break;
+            }
+        }
     }
 
     /// A view a fight owned is handed back to the walk at once: the first
