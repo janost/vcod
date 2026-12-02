@@ -1026,7 +1026,9 @@ type FitCache = HashMap<([u32; 3], u32), bool>;
 /// `hull` fits on, through `fit`, a node
 /// with no room for the full width or the length, or within reach of one
 /// of `others` (an origin and its reach across), costing more to enter.
-/// A goal out of reach routes to the reached node nearest it.
+/// A goal out of reach routes to the reached node nearest it. A hull with
+/// no room to turn round where it stands sets off ahead when a route that
+/// does reaches the goal.
 #[allow(clippy::too_many_arguments)]
 fn plan_route(
     g: &crate::nav::NavGraph,
@@ -1039,19 +1041,11 @@ fn plan_route(
     others: &[(glam::Vec3, f32)],
     rng: &mut u64,
 ) -> Option<Vec<u32>> {
-    let [r, wide, long] = hull.radii();
+    let long = hull.long;
     let mut test = |n: u32, r: f32| {
         let node = g.nodes[n as usize];
         *fit.entry((node.to_array().map(f32::to_bits), r as u32))
             .or_insert_with(|| test_fit(collision, node, r))
-    };
-    let tight = TIGHT_STEPS * g.spacing;
-    let narrow = NARROW_STEPS * g.spacing;
-    let crowded = |n: u32| {
-        let p = g.nodes[n as usize];
-        others.iter().any(|&(o, reach)| {
-            (p - o).truncate().length() < reach && (p.z - o.z).abs() < OTHER_HULL_RISE
-        })
     };
     let from = g.nearest(at.into())?;
     let to = match want {
@@ -1060,6 +1054,42 @@ fn plan_route(
         // map's edge, the next roam turned it round against the walls
         // (bot-navigation.md 3.13.30).
         None => roam_node(g, at, yaw, rng, |n| test(n, long))?,
+    };
+    // Where the hull's length has no room, the route leaves ahead of it if
+    // any does: one that set off behind turned the hull in place against
+    // the walls (bot-navigation.md 3.13.36).
+    let facing = glam::Vec2::from_angle(yaw.to_radians());
+    let behind = |q: glam::Vec3| {
+        let off = (q - at).truncate();
+        off.length() < LOOK_AHEAD && off.dot(facing) < 0.0
+    };
+    if !test_fit(collision, at, long)
+        && let Some(path) = search(g, from, to, &mut test, hull, others, &behind)
+            .filter(|p| p.last() == Some(&to))
+    {
+        return Some(path);
+    }
+    search(g, from, to, &mut test, hull, others, |_| false)
+}
+
+/// [`plan_route`]'s A* from `from` to `to` through no node `shun` names.
+fn search(
+    g: &crate::nav::NavGraph,
+    from: u32,
+    to: u32,
+    test: &mut impl FnMut(u32, f32) -> bool,
+    hull: HullSize,
+    others: &[(glam::Vec3, f32)],
+    shun: impl Fn(glam::Vec3) -> bool,
+) -> Option<Vec<u32>> {
+    let [r, wide, long] = hull.radii();
+    let tight = TIGHT_STEPS * g.spacing;
+    let narrow = NARROW_STEPS * g.spacing;
+    let crowded = |n: u32| {
+        let p = g.nodes[n as usize];
+        others.iter().any(|&(o, reach)| {
+            (p - o).truncate().length() < reach && (p.z - o.z).abs() < OTHER_HULL_RISE
+        })
     };
     let goal = g.nodes[to as usize];
     let h = |n: u32| g.nodes[n as usize].distance(goal);
@@ -1123,7 +1153,7 @@ fn plan_route(
         for m in g.next(n) {
             let q = g.nodes[m as usize];
             let plain = !g.has(n, m, |k| k.jump) && !g.has(n, m, |k| k.leap);
-            if !plain || (q.z - p.z).abs() > vcod_common::pmove::STEPSIZE {
+            if !plain || (q.z - p.z).abs() > vcod_common::pmove::STEPSIZE || shun(q) {
                 continue;
             }
             let c = here + p.distance(q) + extra[m as usize].unwrap_or(0.0);
@@ -1590,6 +1620,47 @@ mod tests {
         // comes back by the hull further on is not cut short.
         let away = |n: u32| if n == 5 { 0.0 } else { 300.0 };
         assert_eq!(gone_past(&path, 0, away, step), 0);
+    }
+
+    /// A hull in a lane its length does not turn in leaves ahead, round a
+    /// ring, for a goal behind it; with room it turns back for it
+    /// (bot-navigation.md 3.13.36).
+    #[test]
+    fn a_hull_with_no_room_to_turn_sets_off_ahead() {
+        // A ring of lanes one node wide round a block, the grid's rim.
+        let g = grid(21, 7, 48.0);
+        let wall = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            (Vec3::new(x0, y0, 0.0), Vec3::new(x1, y1, 200.0))
+        };
+        let ring = test_world(&[
+            wall(24.0, 24.0, 936.0, 264.0),
+            wall(-200.0, -200.0, 1160.0, -30.0),
+            wall(-200.0, 318.0, 1160.0, 500.0),
+            wall(-200.0, -30.0, -30.0, 318.0),
+            wall(990.0, -30.0, 1160.0, 318.0),
+        ]);
+        let hull = HullSize {
+            half: 20.0,
+            long: 100.0,
+        };
+        let route = |world: &vcod_common::collision::CollisionWorld| {
+            let path = plan_route(
+                &g,
+                world,
+                &mut FitCache::new(),
+                hull,
+                Vec3::new(480.0, 0.0, 0.0),
+                0.0,
+                Some([240.0, 0.0, 0.0]),
+                &[],
+                &mut 1,
+            )
+            .expect("no route");
+            assert_eq!(path.last().map(|&n| g.nodes[n as usize].x), Some(240.0));
+            path.iter().map(|&n| g.nodes[n as usize]).collect::<Vec<_>>()
+        };
+        assert!(route(&ring)[1].x > 480.0, "{:?}", route(&ring));
+        assert!(route(&test_world(&[]))[1].x < 480.0);
     }
 
     #[test]
