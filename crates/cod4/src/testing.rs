@@ -44,3 +44,30 @@ pub fn stock_maps(install: &Install) -> Vec<String> {
     }
     maps
 }
+
+/// The passed-trace body probe's rows (cod4-collision.md 3.4.1.7), each
+/// `row( "name", ( x, y, z ), ( x, y, z ) );` line of its `war.gsc`: the
+/// name and the start and end off the body's origin.
+pub fn body_passed_rows(gsc: &str) -> Vec<(&str, glam::Vec3, glam::Vec3)> {
+    gsc.lines()
+        .filter_map(|l| l.trim().strip_prefix("row( \"")?.split_once('"'))
+        .map(|(name, rest)| {
+            let n: Vec<f32> = rest
+                .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+                .filter(|w| !w.is_empty())
+                .map(|w| w.parse().unwrap())
+                .collect();
+            let v = |i: usize| glam::Vec3::new(n[i], n[i + 1], n[i + 2]);
+            (name, v(0), v(3))
+        })
+        .collect()
+}
+
+/// The capture's words for `name` (`PROBE body <name> <words>`), split.
+pub fn body_passed_take<'a>(take: &'a str, name: &str) -> Vec<&'a str> {
+    let prefix = format!("PROBE body {name} ");
+    let line = take.lines().find_map(|l| l.strip_prefix(&prefix));
+    line.unwrap_or_else(|| panic!("no row {name}"))
+        .split(' ')
+        .collect()
+}

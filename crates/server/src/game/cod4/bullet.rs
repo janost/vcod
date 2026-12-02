@@ -155,8 +155,8 @@ impl Cod4Level {
 
     /// `Bullet_Trace`: the clip map and the static models under the shot
     /// mask, then every playing body's hit boxes but the passed one's
-    /// before the world, the corpses, script models, grenades and brush
-    /// entities; a body reads flesh. `last` fills a surface of
+    /// before the world, the corpses, script models (a model-less one a
+    /// point), grenades and brush entities; a body reads flesh. `last` fills a surface of
     /// type 0. `ease` steps the bodies' controls (the round's first leg).
     fn bullet_trace(
         &mut self,
@@ -279,6 +279,24 @@ impl Cod4Level {
                     entity: self.takedamage_entity(b.id.0),
                     number: Some(b.id.0),
                     names: [m.model, m.tag, m.part],
+                    ..Default::default()
+                };
+                found = true;
+            }
+        }
+        // A model-less script model, the box arm's point: met only on a
+        // line through its origin (cod4-collision.md 3.4.1.6).
+        let bare = self
+            .rt
+            .with_host(|h, cx| super::entity_damage::bare_script_models(h, cx, MASK_SHOT));
+        for p in bare.iter().filter(|p| Some(p.id.0) != bp.ignore) {
+            if let Some(c) = p.trace(start, end, fraction) {
+                fraction = c.fraction;
+                hit = Hit {
+                    normal: c.normal,
+                    contents: p.contents,
+                    entity: self.takedamage_entity(p.id.0),
+                    number: Some(p.id.0),
                     ..Default::default()
                 };
                 found = true;
@@ -781,5 +799,43 @@ mod tests {
         assert!(advance(&mut bp, &h, 0.135));
         assert!((bp.start.x - 10.135).abs() < 1e-4);
         assert_eq!(bp.ignore, None);
+    }
+
+    /// A round meets a model-less script model as `SV_PointTraceToEntity`'s
+    /// box arm does (0x817dd6a): a point at its origin, met on a line
+    /// through it, backed off 0.125, and passed 0.5 aside
+    /// (cod4-collision.md 3.4.1.6).
+    #[test]
+    fn a_round_meets_a_bare_script_model_only_through_its_origin() {
+        // Open air over the map's middle, clear of the probe's models.
+        let start = Vec3::new(429.0, 326.0, 1540.0);
+        let end = start + Vec3::new(200.0, 0.0, 0.0);
+        for (aside, met) in [(0.0, true), (0.5, false)] {
+            let at = start + Vec3::new(100.0, aside, 0.0);
+            let Some((mut level, id)) =
+                crate::game::cod4::entity_damage::bare_point_level_for_test(at)
+            else {
+                return;
+            };
+            let bp = Params {
+                ignore: None,
+                orig_start: start,
+                start,
+                end,
+                dir: Vec3::X,
+                mult: 1.0,
+                shooter: 0,
+            };
+            let hit = level.bullet_trace(&bp, &WeaponDef::default(), 0, &HashMap::new(), false);
+            assert_eq!(
+                hit.as_ref().and_then(|h| h.number),
+                met.then_some(id.0),
+                "{aside}"
+            );
+            if let Some(h) = hit {
+                assert_eq!(h.fraction, (100.0 - 0.125) / 200.0);
+                assert_eq!(h.entity, Some(id));
+            }
+        }
     }
 }
