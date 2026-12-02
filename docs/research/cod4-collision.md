@@ -1513,12 +1513,12 @@ but where marked:
   immediates). The damage a sedan open to damage takes, and its names, are
   the C4 knife's arm. INFERRED (no knife take on a script model).
   `blast_tests::a_knife_meets_a_sedan_and_damages_it_once_open`.
-- Order: retail walks the area list, so the take's `aside` (entity 323)
-  took its damage before the C4 (315); vcod walks the clients by slot, then
-  the helicopters and the entities by number. VERIFIED (the take, the
-  code, ours). `radius_damage`'s `order` rows (cod4-combat.md 10.10.1)
-  show the list follows the place, not the spawn or the last link.
-  VERIFIED (the take).
+- Order: retail walks the area list, and the take logs the shield run's
+  `aside` (entity 323) ahead of the C4 (315). The log is the probe's
+  `waittill` threads resuming newest first; the walk met 315 first
+  (3.4.1.5.1). VERIFIED (the take, the spot run). `radius_damage`'s
+  `order` rows (cod4-combat.md 10.10.1) show the list follows the place,
+  not the spawn or the last link. VERIFIED (the take).
 - `CM_AreaEntities` (0x811f386) packs its query (mins, maxs, list, count,
   cap, contents) and walks the world sector tree from node 1 through
   0x811f21e. VERIFIED (the instructions), each item:
@@ -1533,14 +1533,90 @@ but where marked:
   - Then the split on axis +0x14 at +0x10: a box reaching past it walks
     child +0x18, and child +0x1a as well when it also reaches below, +0x18
     first; a box wholly below walks +0x1a alone (0x811f313..0x811f365).
-  - The link side (0x811e860..0x811f21e) builds and prunes those nodes;
-    vcod keeps no such tree for CoD4 and orders by number. INFERRED (the
-    callers of the pool).
+  - The link side (0x811e860..0x8120132) builds those nodes and files
+    the entities: 3.4.1.5.1. VERIFIED (the instructions).
 - Not taken: a claymore's chain, by the same box and arm. INFERRED. A
   thrower's own grenade lying in his blast's line to himself is passed
   (the pass above). VERIFIED (the instructions).
 - A model-less script model stops a blast's line aimed at its origin:
   3.4.1.6.
+
+##### 3.4.1.5.1 The world sector tree
+
+`cod4_lnxded` files every linked entity and every static model with
+contents in one 2D tree, which `CM_AreaEntities` walks (3.4.1.5). It is
+CoD1's area tree (`crates/server/src/area.rs`) with two changes: a list
+ascends by number, and a push-down goes on past an entry it cannot move.
+
+- The nodes are 28-byte records from 0x889e23c, 1024 of them, a free list
+  head at 0x889e238 and the world's bounds at 0x889e220. VERIFIED (the
+  instructions).
+- The load (0x811faec): the root covers the clip map's model 0 as the zone
+  holds it, split on the longer axis, y on a tie, the extents compared
+  unstored (0x811fb5a..0x811fb6c), at the midpoint. Record 0 goes unused
+  and record 1 is the root, so 1022 stay free (0x811fb2d..0x811fb5a). Then
+  each static model whose xmodel has contents links, in clip map order.
+  VERIFIED (the instructions).
+- A child is cut lazily, on the region its parent hands down: the free
+  list is tested before the size, and a region of 512 or less on its
+  longer axis is not split (512 at 0x8211e70; 0x811f607..0x811f665 and
+  three copies from 0x811f706, 0x811f7ce and 0x811f888). VERIFIED (the
+  instructions).
+- A list ascends by entity number (0x8120082..0x81200e4) and by static
+  model number (0x811fc4e..0x811fcb8). CoD1 prepends. VERIFIED (the
+  instructions).
+- The link (0x811fd06) descends to the deepest node the filing box does
+  not straddle. An entity already in that node keeps its place. The
+  dropped-bit test reads the model's leaf contents (svEntity +0x164), one
+  word per model, so a relink into the same node never moves the entry.
+  VERIFIED (the instructions).
+- After a link, the push-down (0x811f572) moves each entry that fits a
+  child into it. When the child cannot be made, that entry stays and the
+  pass goes on to the next (0x811f607..0x811f642). CoD1 ends the pass
+  there. VERIFIED (the instructions).
+- `SV_LinkEntity` (0x817e3f0) files by `svFlags` (+0xf6). With bit 2 (a
+  client), `origin.xy` less and plus 64 (0x826e41c..0x826e42c,
+  0x817e733..0x817e79c). With bit 4 and a DObj (0x8125e12), `origin.xy`
+  less and plus the DObj's radius, each side stored (0x81ab890,
+  0x817eacb..0x817eaf4). Else its world box. VERIFIED (the instructions).
+- The DObj's radius sums its models' xmodel radii (+0xa8), base model
+  then attachments (0x81ac948..0x81ac978). VERIFIED (the instructions).
+- A brush model's world box (0x817e5c0..0x817e60c, 0x817e87c..0x817e918,
+  0x817ea31..0x817eaa5): its bounds at `origin` while unrotated. Turned on
+  yaw alone, a square of the xy bounds' radius (0x81945ba) with its own z.
+  Else a cube of the bounds' radius (0x81947ac). The radius stays
+  unstored, each side is stored, then grown a unit. VERIFIED (the
+  instructions).
+- A grenade links from `G_RunMissile` (0x8097500, 0x80977b9) with contents
+  0x2100, 0x200000 more for `offhandClass` 1 (0x809429e, 0x8094445), and
+  `svFlags` 4 (0x8094374). A move under 0.001 runs the think and links
+  nothing (0x809738a). `setModel` (0x80c3c6c) links nothing either.
+  VERIFIED (the instructions).
+- The spot run (2026-12-02, `tools/run_probe_cod4_gsc.sh` on mp_crash,
+  `war`, no client): three model-less script models open to damage, `c4`
+  (380) at (-208, 2324.72, 280.329), `onLine` (381) 20 along x and `aside`
+  (382) 20 along y. All three sit in one node, a 572 by 328 cell whose
+  children are under 512. A `radiusDamage(.., 256, 200, 50)` from
+  (-248, 2324, 280) logged `aside` 173, `onLine` 164, `c4` 176; from
+  (-208, 2324, 280), 187, 188, 199 in that order. VERIFIED (the run).
+  The list ascends, so the log runs against the walk: threads due in one
+  frame resume the last queued first, as vcod's scheduler does
+  (`crates/gsc/src/vm/sched.rs`). VERIFIED (the run, the instructions
+  above). vcod's run logs the same lines. VERIFIED (the run, ours).
+
+vcod: `AreaTree::cod4` builds the tree under `Rules::Cod4` from the clip
+map's model 0 and its static models. A player, a script model (its DObj
+radius from `game::cod4::dobj_radius`), a grenade
+(`missile::grenade_link`) and a brush model (`Link::brush_cod4`) file as
+above. `radius::victims` walks `entities_in_box` over the blast's box and
+appends the helicopters, which vcod files in no tree, by number.
+`radius::tests::script_radius_damage_reaches_what_retails_reaches` reads
+each phase's `damage` lines in retail's order, and
+`blast_tests::the_c4_shield_blast_meets_its_victims_in_retails_order`
+meets 315 before 323. VERIFIED (the run, ours). Before, vcod walked the
+clients by slot, then the entities by number, and the probe test sorted
+each phase. Whether retail's tree outlives a `map_restart` is not
+measured. INFERRED.
 
 #### 3.4.1.6 Model-less script models
 

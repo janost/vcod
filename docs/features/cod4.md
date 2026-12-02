@@ -421,8 +421,8 @@ against a retail kill capture, entity numbers included:
   blast's line stops it; a knife meets a car and damages one open to
   damage (3.4.1.5). A script's `radiusDamage` (a bomb's, a car's
   explosion) runs 1.7's walk with its attacker, means of death and
-  weapon; its victims come in entity order where retail's come in its
-  area list's (cod4-combat.md 10.10.1).
+  weapon; its victims come in the order of retail's area list
+  (cod4-collision.md 3.4.1.5.1).
 - Rockets wobble, curve and accelerate as 1.7's do; an RPG bends toward
   the helicopter's attractor; the helicopter's guided rockets steer.
 - Melee swings and hurts; `kill` works under `sv_cheats` (10.4, 10.5).
