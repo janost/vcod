@@ -309,6 +309,10 @@ cargo run -p vcod -- --net-probe 127.0.0.1:28970 --game-dir <UO install> --mod-d
     --probe-uoturret 229 --probe-cmd-ms 8 --capture-tag uoturret-uo --probe-secs 60
 ```
 
+`--probe-uoturret-crouch` holds crouch through the mount and the burst
+(tag `uoturret-crouch-uo`); with `COD_VERSION=1.5`, the same `COD_DIR`, no
+`--mod-dir` and tag `uoturret-crouch-15` it is the 1.5b capture.
+
 `probe_pose 1` is the pose measurement of `docs/research/cod11-combat.md`
 16.2: every hit logs `PROBE hit <time> <clientnum> <sHitLoc> <iDamage>
 <point>` and none lands. The target flips its own view pitch and logs the

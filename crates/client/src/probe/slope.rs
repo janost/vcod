@@ -475,9 +475,10 @@ pub(super) fn write_slope_fixture(
         ));
     } else if walk == SlopeWalk::UoTurret {
         out.push_str(&format!(
-            "# Captured with COD_VERSION=uo tools/run_probe.sh client-probes/probe_turret {map}\n\
+            "# Captured with COD_VERSION=1.5|uo tools/run_probe.sh client-probes/probe_turret {map}\n\
              # +set probe_teleport 1 and --net-probe --save-slope --slope-every-state --probe-team allies\n\
-             # --probe-uoturret <gun yaw> --probe-cmd-ms {cmd_ms}: uoturret_script() from the\n\
+             # --probe-uoturret <gun yaw> [--probe-uoturret-crouch] --probe-cmd-ms {cmd_ms}:\n\
+             # uoturret_script() from the\n\
              # placement 40 units behind the gun. !cmd is a\n"
         ));
     } else if walk == SlopeWalk::UoFoot {

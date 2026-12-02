@@ -761,7 +761,7 @@ pub struct ProbeArgs {
     /// replays it under UO's rules.
     #[arg(long, allow_negative_numbers = true)]
     probe_uofoot: Option<f32>,
-    /// With --save-slope, on a United Offensive server: the mounted MG
+    /// With --save-slope, on a 1.5 or United Offensive server: the mounted MG
     /// script from a `client-probes/probe_turret` placement on mp_carentan
     /// (`+set probe_teleport 1`, 40 units behind the gun at (1712 1830)):
     /// the use tap onto the gun, the view swept past both arcs, a burst,
@@ -771,6 +771,11 @@ pub struct ProbeArgs {
     /// rules.
     #[arg(long, allow_negative_numbers = true)]
     probe_uoturret: Option<f32>,
+    /// With --probe-uoturret: crouch held from the start through the burst,
+    /// so the mount and the fire are crouched (tag `uoturret-crouch-15` or
+    /// `uoturret-crouch-uo`).
+    #[arg(long, requires = "probe_uoturret")]
+    probe_uoturret_crouch: bool,
     /// With --save-slope, on a United Offensive server: a run at the wall
     /// under a window too low for a standing body, a jump and crouch held
     /// in the air, from a placement of `client-probes/probe_crouchjump`
@@ -1066,6 +1071,7 @@ pub fn probe(
         probe_pronemove,
         probe_uofoot,
         probe_uoturret,
+        probe_uoturret_crouch: uoturret_crouch,
         probe_crouchjump,
         probe_crouchjump_stand: crouchjump_stand,
         probe_patchwalk,
@@ -1146,7 +1152,7 @@ pub fn probe(
     } else if let Some(yaw) = probe_uofoot {
         InputScript::switching(yaw, uofoot_script(), UOFOOT_SWITCHES)
     } else if let Some(yaw) = probe_uoturret {
-        InputScript::new(yaw, uoturret_script())
+        InputScript::new(yaw, uoturret_script(uoturret_crouch))
     } else if let Some(yaw) = probe_crouchjump {
         InputScript::new(yaw, crouchjump_script(!crouchjump_stand))
     } else if let Some(yaw) = probe_patchwalk {

@@ -861,6 +861,31 @@ gun, each VERIFIED off the capture:
 - The release brings `EV_STANCE_FORCE_STAND` and puts the body at the
   mount origin raised one unit, from where it falls.
 
+The crouched mount (2026-12-02): the same placement and script with
+crouch held from the start through the burst (`--probe-uoturret 229
+--probe-uoturret-crouch`), on 1.5b
+(`mp_carentan-dm-slope-8ms-uoturret-crouch-15.txt`) and UO 1.51b
+(`-crouch-uo.txt`). The same on both, each VERIFIED off the capture:
+
+- Crouched before the tap: `eFlags` 0x38 (`EF_CROUCH` with 0x18),
+  `pm_flags` ducked, eye 40.
+- The snapshot after the tap carries `EF_MOUNTED_STAND` (0xc018) with no
+  `EF_CROUCH`, `pm_flags` no longer ducked and the eye's target 60: the
+  standing gun stands the body up. The eye climbs 42, 48.08, 54.08,
+  57.63, 60 over the next snapshots under the held crouch key.
+
+vcod's predictor, rebuilt from each mounted snapshot and run on the
+cmds to the next, agrees on the ducked flag and lands on retail's eye
+within `moves_ab`'s 0.01 on both (`predict_ab`'s
+`predictor_stands_a_crouched_gunner_up_as_retail`). On 1.5b one step is
+a float's last bit off: the curve's 62 percent reads 54.079998 on retail
+and 54.08 on vcod (VERIFIED, the replay), a rounding of the curve's
+interpolation vcod does not take. The UO capture's climb lands on other
+percents and replays bit for bit. Both captures also
+replay in `predictor_replays_retail_slope_runs_1_5` and `_uo` (0 off
+retail) and the 1.5 and UO server-step round trips (0 mismatches, 450
+mounted snapshots each).
+
 ## 16. The lean's footstep cadence
 
 `PM_Footsteps` (0x297e4; 1.5's 0x24ae8) on the ground picks the walk's

@@ -882,8 +882,9 @@ pub(super) fn uofoot_script() -> Vec<InputStep> {
 /// along it (the yaw the steps turn from): the use tap onto the gun, the
 /// view swept past the yaw and pitch arcs, a burst, the move, jump and
 /// stance keys held against the mount, the use tap off it and a walk back
-/// (cod11-turrets.md 14, coduo-diff.md 19).
-pub(super) fn uoturret_script() -> Vec<InputStep> {
+/// (cod11-turrets.md 14, coduo-diff.md 19). `crouch` holds crouch from the
+/// start through the burst, so the body mounts and fires crouched.
+pub(super) fn uoturret_script(crouch: bool) -> Vec<InputStep> {
     use net::msg::{BUTTON_ATTACK, BUTTON_USE, WBUTTON_CROUCH, WBUTTON_PRONE};
     const U: u8 = BUTTON_USE;
     const A: u8 = BUTTON_ATTACK;
@@ -897,7 +898,7 @@ pub(super) fn uoturret_script() -> Vec<InputStep> {
         yaw,
         pitch,
     };
-    vec![
+    let mut steps = vec![
         step(0, 0, 0, 0, 0, 0, 0.0, 0.0),
         // The mount: a tap, then the view round past both yaw arcs.
         step(1000, U, 0, 0, 0, 0, 0.0, 0.0),
@@ -932,7 +933,13 @@ pub(super) fn uoturret_script() -> Vec<InputStep> {
         step(24500, 0, 0, -127, 0, 0, 30.0, 0.0),
         step(25500, 0, 0, 0, 0, 0, 30.0, 0.0),
         step(27000, 0, 0, 0, 0, 0, 30.0, 0.0),
-    ]
+    ];
+    if crouch {
+        for s in steps.iter_mut().take_while(|s| s.at_ms < 18000) {
+            s.wbuttons |= WBUTTON_CROUCH;
+        }
+    }
+    steps
 }
 
 /// [`uofoot_script`]'s weapon changes, by name off configstring 7.

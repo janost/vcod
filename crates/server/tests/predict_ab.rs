@@ -755,7 +755,7 @@ fn step_side_by_side(ring: bool) {
 /// UO's slope captures and their maps (`moves_ab.rs`): the seats, the sprint
 /// to exhaustion and the bipod, automatic fire, the mounts and the cook, and
 /// a death, a spectator spell and a link (`follow_state`), and a mounted MG
-/// (`follow_turret`).
+/// standing and from a crouch (`follow_turret`).
 const UO_RUNS: &[(&str, &str)] = &[
     ("mp_cassino-tdm-slope-8ms-tank-seats-uo.txt", "mp_cassino"),
     ("mp_cassino-tdm-slope-8ms-tank-drive-uo.txt", "mp_cassino"),
@@ -771,6 +771,10 @@ const UO_RUNS: &[(&str, &str)] = &[
     ("mp_carentan-dm-slope-8ms-uostates-uo.txt", "mp_carentan"),
     ("mp_carentan-dm-slope-8ms-deadlink-uo.txt", "mp_carentan"),
     ("mp_carentan-dm-slope-8ms-uoturret-uo.txt", "mp_carentan"),
+    (
+        "mp_carentan-dm-slope-8ms-uoturret-crouch-uo.txt",
+        "mp_carentan",
+    ),
     ("mp_carentan-dm-slope-8ms-speedgrav-uo.txt", "mp_carentan"),
 ];
 
@@ -845,7 +849,8 @@ fn follow_seat(
 /// retail's origin while on the gun, as `follow_seat` does a seat's (ours'
 /// `place_gunner` lands on UO's within 0.066:
 /// `turret::tests::every_captured_uo_gunner_origin_replays`). The
-/// capture mounts standing, and its release carries 1.1's
+/// `-crouch` captures mount from a crouch onto the same standing gun, which
+/// stands the body up (`EF_MOUNTED_STAND`); each release carries 1.1's
 /// `EV_STANCE_FORCE_STAND` in the ring. Whether the snapshot's body was on a
 /// gun.
 fn follow_turret(sim: &mut ClientSim, p: &Cod1Wire, w: &msg::PlayerState) -> bool {
@@ -1100,9 +1105,9 @@ fn predictor_matches_the_1_1_server_step() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// 1.5's jump penalty, stepped eye and prone turns through the protocol 6
-/// round trip. Needs `COD_DIR` at a 1.5 install, or a UO one (its `main/` is
-/// 1.5's).
+/// 1.5's jump penalty, stepped eye, prone turns and a mount from a crouch
+/// through the protocol 6 round trip. Needs `COD_DIR` at a 1.5 install, or a
+/// UO one (its `main/` is 1.5's).
 #[test]
 fn predictor_matches_the_1_5_server_step() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -1114,6 +1119,7 @@ fn predictor_matches_the_1_5_server_step() {
         "mp_carentan-dm-slope-8ms-speedgrav-1.5.txt",
         "mp_carentan-dm-slope-8ms-states-1.5.txt",
         "mp_carentan-dm-slope-8ms-deadlink-1.5.txt",
+        "mp_carentan-dm-slope-8ms-uoturret-crouch-15.txt",
     ]
     .iter()
     .filter_map(|file| capture_side_by_side(&PROTOCOL_V6, &fs, file, "mp_carentan").err())
@@ -1250,6 +1256,96 @@ fn retail_state_rows(
         bad.len(),
         bad.join("\n")
     );
+}
+
+/// Each pair of mounted snapshots of a retail capture through the
+/// predictor, rebuilt through `from_wire` and run on the cmds up to the
+/// next, the eye within `moves_ab`'s 0.01 and the ducked flag against
+/// retail's (the origin is the server's gunner placement). How many pairs
+/// the eye moved in.
+fn mounted_eye_rows(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, file: &str) -> usize {
+    use vcod_common::net::flags::{EF_MOUNTED, PMF_DUCKED};
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/fixtures/playerstate/{file}",
+        vcod_common::manifest_dir!()
+    ))
+    .unwrap();
+    let cs7 = text.lines().find_map(|l| l.strip_prefix("# cs7 "));
+    let weapons = vcod_common::weapon_table::from_configstring(fs, cs7.unwrap_or(retail_cs7()));
+    let (world, entities) = load_world(fs, "mp_carentan");
+    world.unlink_script_brushes(&entities, "dm");
+    world.set_arith(vcod_common::patch::Arith::for_protocol(p));
+    let mw = MoveWorld::bare(&world);
+    let lines = parse_capture(p, &text);
+    let cmds: Vec<UserCmd> = lines
+        .iter()
+        .filter_map(|l| match l {
+            CaptureLine::Cmd(c) => Some(*c),
+            CaptureLine::Snap(..) => None,
+        })
+        .collect();
+    let snaps: Vec<&msg::PlayerState> = lines
+        .iter()
+        .filter_map(|l| match l {
+            CaptureLine::Snap(w, _) => Some(&**w),
+            CaptureLine::Cmd(_) => None,
+        })
+        .collect();
+    let ct = |w: &msg::PlayerState| w.field_i32(p, "commandTime");
+    let eye = |w: &msg::PlayerState| w.field_f32(p, "viewHeightCurrent");
+    let ducked = |w: &msg::PlayerState| w.field_i32(p, "pm_flags") & PMF_DUCKED != 0;
+    let mounted = |w: &msg::PlayerState| w.field_i32(p, "eFlags") & EF_MOUNTED != 0;
+    let (mut compared, mut climbed, mut inexact, mut bad) = (0, 0, 0, Vec::new());
+    for pair in snaps.windows(2) {
+        let (s, n) = (pair[0], pair[1]);
+        if !mounted(s) || !mounted(n) || ct(n) <= ct(s) {
+            continue;
+        }
+        let last = cmds.iter().find(|c| c.server_time == ct(s));
+        let mut pred = predict::from_wire(p, s, last);
+        for c in cmds
+            .iter()
+            .filter(|c| c.server_time > ct(s) && c.server_time <= ct(n))
+        {
+            predict::run_cmd(&mut pred, c, &mw, &weapons);
+        }
+        compared += 1;
+        climbed += usize::from(eye(n) != eye(s));
+        inexact += usize::from(pred.ps.view_height() != eye(n));
+        if (pred.ps.view_height() - eye(n)).abs() > 0.01 || pred.ps.ducked != ducked(n) {
+            bad.push(format!(
+                "ct {}: eye {} ducked {}, retail {} {}",
+                ct(n),
+                pred.ps.view_height(),
+                pred.ps.ducked,
+                eye(n),
+                ducked(n)
+            ));
+        }
+    }
+    println!(
+        "{file}: {compared} mounted pairs, the eye moved in {climbed}, off in its last bits in {inexact}"
+    );
+    assert!(compared > 300, "{file}: only {compared} mounted pairs");
+    assert!(bad.is_empty(), "{file}:\n{}", bad.join("\n"));
+    climbed
+}
+
+/// A gunner who mounts the standing MG42 from a crouch on 1.5b and UO
+/// stands up to the gun: retail's eye climbs from 42 to 60 over the four
+/// snapshots after the mount (coduo-movement.md 15), and the predictor's
+/// climbs with it, 1.5b's 62 percent a float's last bit high. Needs `COD_DIR` at a UO install for both, or a 1.5 one
+/// for 1.5's.
+#[test]
+fn predictor_stands_a_crouched_gunner_up_as_retail() {
+    if let Some(fs) = vcod_common::testing::game_fs_15() {
+        let file = "mp_carentan-dm-slope-8ms-uoturret-crouch-15.txt";
+        assert!(mounted_eye_rows(&PROTOCOL_V6, &fs, file) >= 4);
+    }
+    if let Some(fs) = vcod_common::testing::uo_fs() {
+        let file = "mp_carentan-dm-slope-8ms-uoturret-crouch-uo.txt";
+        assert!(mounted_eye_rows(&PROTOCOL_V22, &fs, file) >= 4);
+    }
 }
 
 /// The spectator spell of retail UO's `probe_uostates` capture: 1.5's and
