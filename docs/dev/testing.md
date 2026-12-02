@@ -296,6 +296,7 @@ ignored_tests_named` fails on one that is not.
 | CoD4x downloads (`net::download`'s `XDownloadMsg`, `XAsk`, `Downloads::on_side`) | the same with `--exact play::cod4::tests::cod4x::cod4x_live_download_fetches_the_mods_files` (a mod under `fs_game mods/vcodx`, www, side channel and op 7) | ~55 s past the build |
 | a CoD4x download refusal (`sv_allowDownload 0`) | the same with `--exact play::cod4::tests::cod4x::cod4x_live_download_refused_ends_the_join` | ~10 s past the build |
 | CoD4x `sv_wwwDlDisconnected` (the reconnects on one qport) | the same with `--exact play::cod4::tests::cod4x::cod4x_live_www_disconnected_reconnects` | ~20 s past the build |
+| the CoD4 voice relay against retail (`voice::VoiceLink`, `net::voice`'s `v` packets) | `COD4_LNXDED_DIR=<the 1.7 dedicated server's directory> cargo test -p vcod --lib -- --ignored --exact play::cod4::tests::voice::cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit` (`COD4_DIR`; `COD4X_OUT=<dir>` keeps the capture; cod4-voice.md 2.1) | ~15 s past the build |
 
 `nav_census` builds every stock nav graph (at UO, the 19-map UO census).
 `server/tests/bots.rs` and `bot_vehicles.rs` hold one map scenario a test,

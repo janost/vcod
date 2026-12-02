@@ -236,32 +236,44 @@ fn join_inside(addr: SocketAddr) {
 }
 
 /// Runs `tools/cod4x_capture.sh` on the CoD4x release (`$COD4X_DEDRUN`,
-/// `sv_noauth 1` and `sets`, mp_crash, the 1.7 data `$COD4_DIR`'s) with
-/// this binary's test `test` run again inside as the client, its
+/// `sv_noauth 1` and `sets`) with this module's test `test` as the client
+/// ([`run_bin_in_capture`]).
+fn run_in_capture(test: &str, sets: &str, prepare: impl FnOnce(&std::path::Path)) -> String {
+    let bin =
+        std::env::var("COD4X_DEDRUN").expect("set COD4X_DEDRUN to the release's cod4x18_dedrun");
+    let name = format!("{}::{test}", module_path!());
+    let name = name.split_once("::").unwrap().1;
+    run_bin_in_capture(&bin, name, &format!("+set sv_noauth 1 {sets}"), prepare)
+}
+
+/// Runs `tools/cod4x_capture.sh` on the server `bin` (`sets` before the
+/// map, mp_crash, the 1.7 data `$COD4_DIR`'s) with this binary's test
+/// `test` (its path past the crate) run again inside as the client, its
 /// `COD4X_INNER_OUT` the capture's directory, which `prepare` gets first;
 /// returns the server's log once the inside run passed. `$COD4X_OUT` keeps
 /// the capture (`lo.txt`, `server.log`, `client.log`), else a temporary
 /// directory does.
-fn run_in_capture(test: &str, sets: &str, prepare: impl FnOnce(&std::path::Path)) -> String {
-    let bin =
-        std::env::var("COD4X_DEDRUN").expect("set COD4X_DEDRUN to the release's cod4x18_dedrun");
+pub(super) fn run_bin_in_capture(
+    bin: &str,
+    test: &str,
+    sets: &str,
+    prepare: impl FnOnce(&std::path::Path),
+) -> String {
     assert!(vcod_cod4::testing::cod4_install().is_some(), "set COD4_DIR");
     let tmp = tempfile::tempdir().unwrap();
     let out = std::env::var("COD4X_OUT").map_or_else(|_| tmp.path().to_path_buf(), Into::into);
     let script = vcod_common::manifest_path!("/../../tools/cod4x_capture.sh");
-    let name = format!("{}::{test}", module_path!());
-    let name = name.split_once("::").unwrap().1;
     let exe = std::env::current_exe().unwrap();
     prepare(&out);
     let inner = format!(
-        "COD4X_INNER_ADDR=$ADDR COD4X_INNER_OUT='{}' '{}' --exact {name} --ignored --nocapture \
+        "COD4X_INNER_ADDR=$ADDR COD4X_INNER_OUT='{}' '{}' --exact {test} --ignored --nocapture \
          --test-threads 1",
         out.display(),
         exe.display()
     );
     let st = std::process::Command::new("bash")
-        .args([script, &bin, out.to_str().unwrap(), &inner])
-        .env("SERVER_SETS", format!("+set sv_noauth 1 {sets}"))
+        .args([script, bin, out.to_str().unwrap(), &inner])
+        .env("SERVER_SETS", sets)
         .status()
         .unwrap();
     assert!(st.success(), "{st}");

@@ -171,3 +171,187 @@ fn cod4_live_voice_reaches_the_team_and_voice_global_the_enemy() {
         assert!(rms > 1000.0, "the tone decoded to rms {rms}");
     }
 }
+
+/// Retail 1.7's `cod4_lnxded` (`$COD4_LNXDED_DIR`, `sv_voice 1`) under
+/// `tools/cod4x_capture.sh`, this test run again inside
+/// ([`talk_inside`]). Every `v` the server sent round-trips through
+/// vcod's reader and writer byte for byte, and each follows a snapshot
+/// to the same client (cod4-voice.md 2.1).
+#[test]
+#[ignore = "live: retail cod4_lnxded under tools/cod4x_capture.sh; set COD4_LNXDED_DIR and COD4_DIR, ~40 s"]
+fn cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit() {
+    use vcod_common::net::voice as wire;
+    if let Ok(addr) = std::env::var("COD4X_INNER_ADDR") {
+        talk_inside(addr.parse().unwrap());
+        return;
+    }
+    let dir = std::env::var("COD4_LNXDED_DIR").expect("set COD4_LNXDED_DIR");
+    let bin = format!("{dir}/cod4_lnxded");
+    let mut lo = std::path::PathBuf::new();
+    let test =
+        "play::cod4::tests::voice::cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit";
+    super::cod4x::run_bin_in_capture(&bin, test, "+set sv_voice 1", |out| {
+        lo = out.join("lo.txt");
+    });
+    let log = std::fs::read_to_string(&lo).unwrap();
+    // (ms, direction, peer, bytes)
+    let lines: Vec<(f64, &str, &str, Vec<u8>)> = log
+        .lines()
+        .filter_map(|l| {
+            let mut w = l.split(' ');
+            let ms = w.next()?.parse().ok()?;
+            let dir = w.next()?;
+            let peer = w.next()?;
+            let hex = w.next()?;
+            let bytes = (0..hex.len() / 2)
+                .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+                .collect();
+            Some((ms, dir, peer, bytes))
+        })
+        .collect();
+    let is_v = |d: &[u8]| d.starts_with(&[0xff, 0xff, 0xff, 0xff, b'v']);
+    let mut down = 0;
+    let mut up = 0;
+    for (i, (ms, dir, peer, d)) in lines.iter().enumerate() {
+        if !is_v(d) {
+            continue;
+        }
+        if *dir == "c2s" {
+            let (qport, frames) = wire::parse_client(&d[6..]).unwrap();
+            assert_eq!(d[5], 0, "the client's v has its NUL");
+            assert_eq!(&wire::client_packet(qport, &frames), d);
+            up += 1;
+            continue;
+        }
+        assert_eq!(*dir, "s2c");
+        let talked = wire::parse_server(&d[6..]);
+        assert_eq!(
+            &wire::server_packet(&talked),
+            d,
+            "a retail v vcod writes otherwise"
+        );
+        let before = lines[..i]
+            .iter()
+            .rev()
+            .find(|(_, dir, p, d)| *dir == "s2c" && p == peer && !d.starts_with(&[0xff; 4]))
+            .expect("a v before any message");
+        println!(
+            "voice: s2c v to {peer} at {ms:.1}, {} frames, {:.2} ms past its message",
+            talked.len(),
+            ms - before.0
+        );
+        assert!(ms - before.0 < 5.0, "a v away from its message");
+        down += 1;
+    }
+    println!("voice: {up} client v, {down} server v");
+    assert!(up > 0 && down > 0);
+}
+
+/// The inside run: a talker and a mate on allies. The talker holds
+/// `+talk` for 1.5 s and sends a numbered 20-byte frame each 20 ms. The
+/// mate hears every frame in order with the talker's client number, reads
+/// him talking while frames come and 300 ms past the last, and the
+/// talker's entity carries the same `eFlags` talking as quiet.
+fn talk_inside(addr: std::net::SocketAddr) {
+    use crate::play::input::Action;
+    use std::collections::BTreeSet;
+    use std::time::Instant;
+    let join = |team: &str| MenuJoin {
+        team: Some(team.into()),
+        class: Some("assault_mp,0".into()),
+    };
+    let mut t = Cod4Session::connect(addr, "talker", Cp::Bare, join("allies")).unwrap();
+    let mut m = Cod4Session::connect(addr, "mate", Cp::Bare, join("allies")).unwrap();
+    let t0 = Instant::now();
+    let now = || t0.elapsed().as_secs_f64() * 1000.0;
+    let step = |c: &mut Cod4Session, ms: f64| {
+        c.step(ms).unwrap();
+        c.take_commands();
+        c.take_fired();
+    };
+    while t.spawn().is_none() || m.spawn().is_none() {
+        assert!(t0.elapsed() < Duration::from_secs(60), "no spawn");
+        let ms = now();
+        step(&mut t, ms);
+        step(&mut m, ms);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let talker = t.own_client().unwrap();
+    println!(
+        "voice: talker is client {talker}, mate {:?}",
+        m.own_client()
+    );
+    let start = now() + 1000.0;
+    let stop = start + 1500.0;
+    let end = stop + 1500.0;
+    let mut next = start;
+    let mut n = 0u8;
+    let mut heard: Vec<(f64, u8, Vec<u8>)> = Vec::new();
+    let mut flips: Vec<(f64, bool)> = Vec::new();
+    let (mut quiet_flags, mut talk_flags) = (BTreeSet::new(), BTreeSet::new());
+    loop {
+        let ms = now();
+        if ms > end {
+            break;
+        }
+        let talking = (start..stop).contains(&ms);
+        t.input.key(Action::Talk, talking);
+        while talking && next <= ms {
+            t.voice.queue(vec![n; 20]);
+            n += 1;
+            next += 20.0;
+        }
+        step(&mut t, ms);
+        step(&mut m, ms);
+        for (who, f) in m.voice.take_heard() {
+            heard.push((ms, who, f));
+        }
+        assert!(t.voice.take_heard().is_empty(), "the talker heard himself");
+        let on = m.is_talking(talker);
+        if flips.last().map(|f| f.1) != Some(on) {
+            flips.push((ms, on));
+        }
+        if let Some(e) = m
+            .client()
+            .snapshots
+            .last()
+            .and_then(|s| s.entities.iter().find(|e| e.number() == talker))
+        {
+            let flags = crate::play::cod4::ent_u32(e, "lerp.eFlags");
+            if heard.is_empty() {
+                quiet_flags.insert(flags);
+            } else if on {
+                talk_flags.insert(flags);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    t.disconnect();
+    m.disconnect();
+    let mut at = None;
+    for (ms, who, f) in &heard {
+        if at != Some(*ms) {
+            println!(
+                "voice: mate heard at {ms:.0} from {who}, first frame {}",
+                f[0]
+            );
+            at = Some(*ms);
+        }
+    }
+    println!("voice: talking flips {flips:?}");
+    println!("voice: talker eFlags quiet {quiet_flags:x?}, talking {talk_flags:x?}");
+    assert_eq!(heard.len(), usize::from(n), "frames lost");
+    for (i, (_, who, f)) in heard.iter().enumerate() {
+        assert_eq!(u32::from(*who), talker);
+        assert_eq!(f, &vec![i as u8; 20]);
+    }
+    let last = heard.last().unwrap().0;
+    let off = flips.iter().rev().find(|f| !f.1).unwrap().0;
+    assert!(flips.iter().any(|f| f.1));
+    assert!(
+        (off - last - 300.0).abs() < 20.0,
+        "off {off}, last frame {last}"
+    );
+    assert!(!talk_flags.is_empty());
+    assert_eq!(quiet_flags, talk_flags, "a talking bit in eFlags");
+}
