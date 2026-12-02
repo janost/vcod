@@ -1566,6 +1566,18 @@ Windows frames part from 1.1d's on 130 of the 150 partitions. No generated
 partition's edge list parts between the two builds. VERIFIED (measured,
 2026-11-30).
 
+**Where the edge drops part.** The two arithmetics decide a second
+triangle's drop apart only at the coplanarity bound: the clients compare
+the normal's squared length with the larger squared length stored as a
+float, 1.1d with it kept. The tool's `tdrop` search puts a sliver's far
+corner where the bound meets the sliver's normal and steps it a float
+step at a time across, keeping the slivers whose drop the two decide
+apart; the eight it keeps (four the clients keep and 1.1d drops, four the
+other way) the three exes build alike, and vcod's `msvc` arm builds as
+they do (`the_windows_build_makes_the_clients_records`,
+`the_windows_edge_drop_parts_from_1_1d_s_on_the_drop_cases`). VERIFIED
+(measured, 2026-12-02).
+
 **The census.** Over every stock map's terrain (27123 partitions and
 654805 edges at the 1.1 install, 29027 and 726752 in 1.5's `main/`, 64135
 and 1530780 under UO's `uo/` over `main/`) the Windows edge list is 1.1d's
