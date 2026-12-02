@@ -1132,12 +1132,60 @@ At 32 bots on mp_crossfire the tick's mean is the follower's walks
 (`bots/route`, 2.4 ms), CoD4's pmove for the bots' cmds (`bots/moves`,
 2.8 ms) and the frame (2.4 ms). Sharing a walk between bots or a probe
 between nearby feet changes what they read; threading the per-bot pass
-needs the follower and brain off `&mut` world state first. Not done: a
+needs the follower and brain off `&mut` world state first (since done
+for the plans, 11.4). Not done: a
 brush met twice in one sweep (from two leaves) is tested twice, but the
 second test can write `contents` over a brush between, so skipping it
 is not safe; of the brush tests past the new axial check, about half
 repeat one the same sweep already made. VERIFIED (counters in a
 32-bot mp_crossfire run).
+
+### 11.4 The bots' plans on threads
+
+Since 11.3 each bot's plan runs on the bots' worker threads
+(`bots::driver::par`, docs/dev/server-tick.md "The bots' threads"): the
+route and the follower's walks, the cover look, and the drop and wall
+probes. Measured on master `d45fcba0b` as 11.1 measured: `bot_match
+TICKSTATS=1 DIGEST=1`, mp_crossfire `war`, 32 bots, seed 1, 2400 ticks,
+`JOBS=1`, release, `VCOD_BOT_THREADS=1` against the default (the cores up
+to 4). Both runs print the digest `19fff9cc5c5cd711`. VERIFIED (the runs'
+logs).
+
+| threads | tick p50 / p90 / p99 / max | `head/bots` | `bots/route` | `plans/map` | `bots/moves` | `frame` |
+|---|---|---|---|---|---|---|
+| 1 | 6.09 / 8.23 / 10.98 / 15.5 | 3.32 | 0.83 | - | 0.98 | 2.62 |
+| 4 | 4.95 / 7.54 / 11.94 / 15.5 | 2.53 | 0.09 | 0.73 | 1.01 | 2.59 |
+
+ms; the phases are means a tick. The p50 is under half of 11.1's after
+(11.1 ms at 32 bots); other branches landed between the two as well. The
+max is tick 60, the level's first scripted frame (`frame/scripts` 7.4 ms,
+`bots/moves` 6.3 ms).
+
+What stays on the ticking thread, split by phases added for one serial
+run and taken out again (VERIFIED, that run's log):
+
+- Pmove for the bots' cmds (`ClientThink_real`'s step, `from_wire` to
+  `write_wire`): 0.46 ms mean, about 14 µs a bot. Each bot's step clips
+  the bodies the earlier bots' cmds relinked this frame, and an anim
+  event draws its `rand()` off the generator the level shares, so a step
+  run ahead on a worker holds only where nothing it read changed: a
+  speculative pass checked bot by bot, for at most about 0.35 ms.
+  INFERRED (the step's inputs, `Level::think`).
+- The rest of `bots/moves`, 0.37 ms mean and 2.7 ms p99: `ClientEvents`
+  and `ClientImpacts`, the shots and the script callbacks they raise, on
+  the gsc VM.
+- `frame/end frames`, 0.96 ms: nearly all of it `posed_bodies`, each
+  playing body's next-frame pose for the script's locational traces; the
+  players' own end frames take 0.08 ms. The pose is per body, but the
+  anim set loads its clips on first use behind `&mut`, and the rig, the
+  clip source and the pose sit behind `Rc` (the anim set's type is CoD2's
+  too). Threading it needs them `Sync` and the clips loaded up front.
+  INFERRED (the types, `Level::posed_bodies`).
+- `threads/triggers`, 1.0 ms: the frame's first `Scr_RunCurrentThreads`,
+  the gametype script's threads.
+
+Next to the 50 ms frame what is left is small. The brush tested twice in
+one sweep (11.3) stays.
 
 ## 12. Off the LAN: the snapshot rate and the unacked back-off
 
