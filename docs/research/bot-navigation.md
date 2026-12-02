@@ -6759,6 +6759,157 @@ rows read 3.13.39's fix rows to the count. VERIFIED (the runs):
 Kept: the stall lines at (4245, 225) are gone but one 5-tick line, and
 the stalled sum of the three `tdm` draws falls by 62% with kills level.
 
+### 3.13.42 A jump held on its foot, mp_ship's stair step, and the hold ladder's crowd, 2026-12-02
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+292c2632e. 3.13.39 left two spots traced but not fixed: the stair jump
+of `ship_stalls` seed 157 and the hold ladder's foot. Traced with a
+temporary per-tick print of the bot's origin, velocity, keys, view yaw,
+waypoint, goal and the follower's state (plan index, edge under way, idle
+count, `jumped`, `walked_jump`, the jump hold, the yield counters), with
+the slots and origins of the bodies within 160, and a temporary test that
+printed the floor a point ray down meets on a 4-unit grid over the stair.
+Ticks are `ship_stalls`' and `bot_match`'s.
+
+**The stair step.** The rays read the floor at 480 east of x 2808, a
+rail 4 to 8 units thick at x 2800..2804 topped at 520, nothing down to
+440 west of it (the stairwell), and two blocks at 504 on the x 2808
+samples against the rail's east face, y 4..24 and 108..128. VERIFIED
+(the grid). The nodes (2820, 0, 504) and (2820, 32, 504) stand on the
+south block's corner, (2816, 63, 520) on the rail top by a few units of
+the body's box; the edges (2848, -39, 480) -> (2820, 0, 504), (2820, 64,
+480) -> (2820, 32, 504) and (2820, 32, 504) -> (2816, 63, 520) are jump
+edges (`nav_build` `NEAR=2820,40,40 EDGES=1`). VERIFIED (the dump).
+INFERRED: a hop over the rail into the stairwell, on footholds a few
+units wide.
+
+Seed 157, bot 2, master. VERIFIED (the prints):
+
+- t3219 it jumps onto the south block and passes (2820, 32, 504) at
+  (2823.1, 15.6, 504) at 147 units/s. The walk on to (2816, 63, 520)
+  from there arrives without the jump, so `walked_jump` holds the cue
+  off. `jump_wait` then holds the body on the foot 7 ticks, the 500 ms
+  `PM_CheckJump` keeps after the jump onto the block, and from rest at
+  (2820.3, 32.3, 504), still uncued, it walks north off the block at y
+  39 to the floor at 480. At (2819, 63, 480), 40 under the top and 3
+  flat from it, it presses the rail's face until `WALKED_JUMP_IDLE`
+  cues the jump, which goes straight up and falls back.
+- The loop the ticket names follows. The edge is given up; the plan made
+  in the air at (2830, 29, 500) starts at (2820, 32, 504), and the body
+  lands 24 under that node and presses the block's face from the floor.
+  INFERRED (the code): the start came from `walkable_start`, so
+  `proved_start` is set and the landing more than a step under the
+  first node plans nothing again. VERIFIED (the prints): two chained
+  unstick spells run it north to (2819, 93) and then south. On that run south the follower
+  passes (2820, 64, 480), the foot of the jump edge to (2820, 32, 504),
+  19 short of it, and when the spell ends at (2854, -23) the bot runs at
+  the top from the south with the jump cued: it jumps at (2825.1, 24.4),
+  8 short of the top, heading north, away from the edge's foot, flies to
+  (2819, 93, 504) and falls back to 480. 68 stalled bot-ticks.
+
+The fix: a tick `jump_wait` holds the body on a jump edge's foot clears
+that edge's `walked_jump` (`Follower::held_for_jump`). The walk on ran
+without the jump from where the body passed the foot at its pace; the
+hold leaves it at rest on the foot, where the graph proved the jump.
+Seed 157's bot jumps from rest at (2820.3, 32.3, 504) onto the rail top
+at (2818.9, 42.4, 520) and walks on north along it
+(`nav::follower::tests::a_jump_edge_walked_on_is_cued_once_the_body_is_held_for_its_jump`,
+which fails without the rule). VERIFIED (the test, run both ways; the
+print).
+
+Tried and not kept: no hold at all while `walked_jump` keeps the cue off,
+the body running on at its pace as the walk on did. The bot ran off the
+block's end north at 169 units/s and fell under the top as on master;
+the walk on's arrival is not the bot's run there. Seed 157 read 0
+stalled by another chain. VERIFIED (the print).
+
+Measured, master against the fix over the same draws,
+`VCOD_BOT_THREADS=1`. `ship_stalls` is 3.12's set (seeds 1-1535 odd):
+stalled / falls / deaths, edges given up (by a body). `tdm` is
+`bot_match` mp_ship 10 bots 12 000 ticks `STALLS=1`: stalled, gated,
+kills, edges given up (by a body). The master rows read 3.13.39's fix
+rows to the count. VERIFIED (the runs):
+
+| Set | master | fix |
+|---|---|---|
+| `ship_stalls` | 230 / 2 / 0, 3 183 (274) | 162 / 2 / 0, 3 065 (271) |
+| `tdm` 1-72 | 48, 76, 12 876, 27 119 (5 768) | 94, 121, 12 908, 27 241 (5 831) |
+| `tdm` 73-144 | 72, 133, 12 715, 26 467 (6 044) | 62, 101, 12 694, 26 463 (6 038) |
+| `tdm` 1-72 redrawn | 255, 310, 12 657, 27 066 (5 841) | 283, 340, 12 682, 27 326 (5 976) |
+| `tdm` 145-216 | 320, 729, 12 681, 27 753 (5 877) | 341, 747, 12 687, 27 915 (6 105) |
+| `tdm` 217-288 | 388, 457, 12 623, 26 556 (5 837) | 79, 147, 12 599, 26 580 (5 618) |
+
+- VERIFIED (the runs): `ship_stalls` moves only on seed 157 (68 to 0);
+  108 of the 768 seeds play otherwise. The falls are seeds 9 and 183 on
+  both builds.
+- VERIFIED (the runs, a temporary print where the rule fires): of the
+  360 `tdm` matches 13 stall otherwise. On the eight of them run with the
+  print (seeds 26, 46, 55, 61, 68, 222, 239, 275) the rule fired 18
+  times, every one on (2820, 32, 504) -> (2816, 63, 520) with the body
+  at (2820..2824, 8..25, 504). The stalls those matches add or lose
+  later stand elsewhere: the hull crease at (2190..2314, ±(290..520),
+  -64..-32), the hold ladder's foot, the ladders at (4245, 225) and
+  (3469, 340), the deck at (3803, -207, 352), the upper deck at (5307,
+  160, 448). Neither build
+  has a stall line by the stair.
+- INFERRED (the runs): over the first three draws the `tdm` stalls read
+  375 on master and 439 with the fix, over all five 1 083 and 859, the
+  difference made by the few matches the step sends otherwise; the set
+  that has the traced stall falls by its 68.
+
+Measured again on master aadb9ede9, which holds 3.13.41's fix, against
+the fix merged onto it, the same columns. VERIFIED (the runs):
+
+| Set | master | fix |
+|---|---|---|
+| `ship_stalls` | 230 / 2 / 0, 3 183 (274) | 162 / 2 / 0, 3 065 (271) |
+| `tdm` 1-72 | 2, 103, 12 832, 28 208 (6 296) | 2, 60, 12 834, 28 109 (6 262) |
+| `tdm` 73-144 | 27, 192, 12 775, 26 737 (5 913) | 23, 204, 12 825, 26 849 (5 920) |
+| `tdm` 1-72 redrawn | 114, 174, 12 660, 27 338 (6 353) | 124, 199, 12 688, 27 543 (6 414) |
+
+- VERIFIED (the runs): four `tdm` matches stall otherwise: seed 118
+  (5 to 0, on the ladder at (4245, 233)), seed 75 (0 to 1, at (3510,
+  540, 56)), redrawn seed 35 (0 to 6, on the ladder at (5240, 424)) and
+  redrawn seed 66 (0 to 4, at (2267, 535, -48)). None stands by the
+  stair. `ship_stalls` reads as on 292c2632e, and the falls are the same
+  two seeds.
+- VERIFIED (the runs): the four sets sum to 373 stalled on master and
+  311 with the fix, the three `tdm` draws to 143 and 149.
+
+Kept.
+
+Left open, traced above: a plan begun in the air whose start no walk
+reached keeps `proved_start`, so a body that lands more than a step
+under that node presses toward it; and the follower passes the nodes
+of its plan while an unstick spell runs the body, so the spell can
+leave it on a jump edge's far side with the jump cued. Neither shows on
+these draws with the fix.
+
+**The hold ladder's foot.** `tdm` seed 121 stalls 0 on master 292c2632e
+(3.13.39's fix moved it). Seed 44, bot 5, stalls 30 on both builds, the
+window from t8088 at (3249, 489, -64). VERIFIED (the runs, the prints):
+
+- t8083 to t8167: bot 7 is on the rungs at (3280, 566), 0 then -19, 45
+  over the foot floor, keys 0 with its goal, a seen or heard spot, moving
+  every tick: fighting on the ladder. Bot 5 closes on the foot node
+  (3279, 568, -64), bumps bot 7's body, and waits at the yield spot (3264,
+  640, -64) for 59 ticks (`ladder_yield`, 32 of them with the climber
+  still), until bot 7 drops off.
+- t8167 to t8213: bot 7's goal is a hold, and it stands on the foot at
+  (3280, 576, -64). Bot 5's goal moves between a spot by the foot at
+  (3246, 512, -24), a roam and points in the hold east at 96, and each
+  move plans again from the foot's floor; it climbs to -8 on one plan
+  and drops back off for the next.
+- t8236 to t8344: bots 1, 3 and 7 climb in turn. Bot 7 holds on the
+  rungs at -61, stopped with keys 0 under bot 3 at 28, and bot 5 waits
+  for it again, 22 ticks, then 5 more for its climb. INFERRED (the
+  code): bot 7's stop is `under_hold`.
+
+No single cause: a crowd of five at one ladder, a climber fighting on
+the rungs, a goal that moves under a plan from the floor, and the holds
+chained behind each other. Not fixed. On the fix's `tdm` 145-288 the
+foot still holds stall lines (seeds 182, 207, 216, 232).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
