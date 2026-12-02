@@ -139,10 +139,11 @@ impl Cod4Look {
 }
 
 /// `CG_LookingThroughNightVision` on the drawn playerstate: its
-/// `weapFlags` night vision bit (0x40). Its wear and remove states (25,
+/// `weapFlags` night vision bit (0x40), false while `disable_effects`
+/// (`nightVisionDisableEffects`) is set. Its wear and remove states (25,
 /// 26) are left out: 1.7 MP never enters them (cod4-hud.md 25).
-pub fn night_vision(weap_flags: u32) -> bool {
-    weap_flags & 0x40 != 0
+pub fn night_vision(weap_flags: u32, disable_effects: bool) -> bool {
+    weap_flags & 0x40 != 0 && !disable_effects
 }
 
 #[cfg(test)]
@@ -251,7 +252,8 @@ mod tests {
         // the first set named on the channel snaps
         assert!((n.film.unwrap().bias[0] - 0.25).abs() < 1e-6);
         assert!(l.at(100, false).glow.is_some());
-        assert!(night_vision(0x40) && !night_vision(0x4));
+        assert!(night_vision(0x40, false) && !night_vision(0x4, false));
+        assert!(!night_vision(0x40, true));
     }
 
     /// The retail prematch capture (cod4-hud.md 13) through the session:

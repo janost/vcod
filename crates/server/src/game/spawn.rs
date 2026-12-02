@@ -798,6 +798,19 @@ fn settle_turret_pitch(
     sweep_rest_pitch(&world.collision, origin, angles, aim, butt)
 }
 
+/// A turret's `model` as a model name. The key is the pak path;
+/// `model::load_bones` wants the name. UO's mp_foy spells it
+/// `xmodel\mg42_bipod`; Q3's `FS_HashFileName` folds `\` into `/`, so
+/// retail finds it (INFERRED).
+fn turret_model(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<String> {
+    let model_at = cx.intern_folded("model");
+    let Value::String(model) = host.get_field(cx, id, model_at) else {
+        return None;
+    };
+    let model = cx.resolve(model).replace('\\', "/");
+    Some(model.trim_start_matches("xmodel/").to_string())
+}
+
 /// The bones of a turret's `model`, `None` with no paks or a model that does
 /// not load. A CoD4 model is the zones' (its bind-pose tags,
 /// `Cod4HostState::model_tags`), never a pak's.
@@ -806,15 +819,7 @@ fn turret_bones(
     cx: &mut Cx,
     id: EntId,
 ) -> Option<Vec<vcod_common::model::Bone>> {
-    let model_at = cx.intern_folded("model");
-    let Value::String(model) = host.get_field(cx, id, model_at) else {
-        return None;
-    };
-    // The `model` key is the pak path; `model::load_bones` wants the name.
-    // UO's mp_foy spells it `xmodel\mg42_bipod`; Q3's `FS_HashFileName`
-    // folds `\` into `/`, so retail finds it (INFERRED).
-    let model = cx.resolve(model).replace('\\', "/");
-    let model = model.trim_start_matches("xmodel/").to_string();
+    let model = turret_model(host, cx, id)?;
     if let crate::game::host::HostExt::Cod4(c4) = &host.ext {
         let tags = c4.model_tags.get(&model.to_ascii_lowercase());
         if tags.is_none() {
@@ -1212,6 +1217,9 @@ pub(crate) fn spawn_turret(
     rec.gun = bones
         .as_deref()
         .and_then(crate::game::turret::GunRig::from_bones);
+    rec.model = turret_model(host, cx, id)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     host.turrets.insert(id, rec);
     host.link_turret(cx, id);
     let health = cx.intern_folded("health");
@@ -1242,9 +1250,13 @@ pub(crate) fn turret_model_changed(host: &mut GameHost, cx: &mut Cx, id: EntId) 
     let gun = bones
         .as_deref()
         .and_then(crate::game::turret::GunRig::from_bones);
+    let model = turret_model(host, cx, id)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     if let Some(rec) = host.turrets.get_mut(&id) {
         rec.tags = tags;
         rec.gun = gun;
+        rec.model = model;
         if let Some(rest) = rest {
             rec.rest_pitch = rest;
         }

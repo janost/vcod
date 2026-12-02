@@ -479,6 +479,7 @@ impl Cod4Session {
                                 from: p.event_aims[k],
                                 ..crate::cod4_fx::Aim::own(&p.ps, d, last_scale, p.event_times[k])
                             }),
+                        ps_eflags: new.ps.word(vcod_cod4::ps_word!("eFlags")),
                     });
                 }
             }

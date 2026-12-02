@@ -410,15 +410,22 @@ impl Map {
     /// the walk is returned too, for its images.
     pub fn load(install: &Install, language: &str, name: &str) -> Result<(Map, Walked)> {
         let path = install.zone_path(language, name)?;
-        let zone = Zone::open_path(&path).with_context(|| path.display().to_string())?;
+        let walked = Map::walk_zone(&path, name)?;
+        let map = Map::from_assets(&walked.assets).with_context(|| name.to_string())?;
+        Ok((map, walked))
+    }
+
+    /// [`Map::load`]'s walk of map `name`'s zone at `path`, which leaves no
+    /// offset unresolved.
+    pub fn walk_zone(path: &std::path::Path, name: &str) -> Result<Walked> {
+        let zone = Zone::open_path(path).with_context(|| path.display().to_string())?;
         let walked = walk(zone, WalkOptions { keep_bulk: true })?;
         ensure!(
             walked.stats.unresolved.is_empty(),
             "{name}: unresolved offsets {:?}",
             walked.stats.unresolved
         );
-        let map = Map::from_assets(&walked.assets).with_context(|| name.to_string())?;
-        Ok((map, walked))
+        Ok(walked)
     }
 
     /// The map in a walked zone: its one gfx world and one clip map, walked

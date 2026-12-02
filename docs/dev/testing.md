@@ -243,6 +243,7 @@ example runs them by name: `cargo run -p vcod --features testing
 |---|---|---|---|
 | `cod4_map_sweep` | `COD4_DIR` | every stock map under every gametype (CoD4 map sweep, below) | `tools/cod4_sweep.rs` |
 | `cod4_soak`, `cod2_soak` | `COD4_DIR`, `COD2_DIR` | the soaks; `tools/cod4_soak.sh` runs them a map a process (Soaks, below) | `tools/cod4_sweep.rs`, `tools/cod2_soak.rs` |
+| `cod4_load_profile` | `COD4_DIR`, `VCOD_PROFILE_MAPS` | a CoD4 map change's zone load, each map loaded twice, with the heap and resident set between loads (Performance, below) | `tools/cod4_load.rs` |
 | `cod2_map_census` | `COD2_DIR` | every stock CoD2 map (CoD2 map census, below) | `tools/cod2_census.rs` |
 | `cod2_cull_profile`, `cod2_cell_walks_draw_alike`, `cod2_load_profile` | `COD2_DIR`, `VCOD_PROFILE_MAPS`, a Vulkan adapter (lavapipe will do) | the CoD2 cell walk's cost and holes, and the map load's stages (Performance, below) | `renderer/cod2_profile.rs` |
 
@@ -572,6 +573,11 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
   prints a digest of every texture uploaded and the paks the load marked. A
   load made faster keeps both, unless it stops uploading an image nothing
   binds: then the paks hold and the frames stay byte for byte.
+- `client_tools cod4_load_profile` (`tools/cod4_load.rs`, in release, no
+  adapter) loads each of `VCOD_PROFILE_MAPS` (`mp_crash mp_crossfire`)
+  as a map change does, the list twice, and prints each load's time and
+  the heap and resident set once it is dropped; the stage lines log at
+  info.
 
 ## Bots
 

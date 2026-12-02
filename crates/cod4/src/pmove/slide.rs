@@ -30,10 +30,11 @@ const STEPSIZE: f32 = 18.0;
 const STEPSIZE_PRONE: f32 = 10.0;
 const MAX_CLIP_PLANES: usize = 8;
 
-/// `PM_ClipVelocity`: `in - normal * (dot - |dot| * 0.001)`.
+/// `PM_ClipVelocity` (0x8055fa4): `in - normal * (dot - |dot| * 0.001)`,
+/// the dot kept and `|dot|` stored as a float (0x8055fcf).
 pub fn clip_velocity(v: Vec3, normal: Vec3) -> Vec3 {
     let dot = fpu::dot(v, normal);
-    let back = -(dot - dot.abs() * d(OVERCLIP));
+    let back = -(dot - d(dot.abs() as f32) * d(OVERCLIP));
     fpu::ma_kept(v, back, normal)
 }
 

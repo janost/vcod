@@ -2823,6 +2823,7 @@ mod tests {
             weapon: 0,
             perks: 0,
             aim: None,
+            ps_eflags: 0,
         };
         let z = |v: f32| v.to_bits();
         let bodies = [
