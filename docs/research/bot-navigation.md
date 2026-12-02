@@ -6507,6 +6507,102 @@ master rows read 3.13.34's to the count. VERIFIED (the runs):
   bot-objectives.md 4.2.6's nook, each under one 12 s window. Not traced.
 - Kept.
 
+### 3.13.39 A plan from the rungs started at a ledge beside the ladder, 2026-12-02
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+39d3fed2f. 3.13.37 left the ladder at (3469, 340) leading the stalled
+column of each `tdm` draw. Traced with a temporary per-tick print of the
+bot's origin, velocity, keys, goal, waypoint and the follower's state
+(plan index, hold, yield, shun, give way, idle count), and a dump of the
+graph and the ladder boxes there (`nav_build` `NEAR=`, `EDGES=1`).
+VERIFIED (the prints):
+
+- The ladder's box is (3453..3454, 328..352, 358..480), climbed on its
+  east side at x 3469. Its foot node is (3470, 340, 352), its heads
+  (3412, 340, 480) and (3419, 352, 480). A ledge node at (3491, 288, 424)
+  has a plain edge up to (3461, 292, 480), 56 up and 40 south of the
+  ladder's box, so `ladder_ends` counted both as a climb's ends.
+- `tdm` `REDRAW=1` seed 68, bot 0: climbing at 424 (182 650 ms level
+  time), its goal, a heard spot, moved. The plan made on the rungs
+  started at `nearest_ladder_end`'s pick, the ledge: its score (flat
+  distance plus four times the height apart) reads 52 from the nodes,
+  the head's 281 and the foot's 293. The bot pressed for the ledge on
+  the rungs between 416 and 432, keys forward -127 and right -64 by turns
+  with a climb, and never left the rungs. Each goal move made a new plan
+  from the same ledge and reset the idle count, so the edge was given up
+  only at 199 200 ms, 16.5 s on. `tdm` seed 8, bot 2 is the same from
+  151 900 ms; its stall line's head waypoint is a plan between two goal
+  moves.
+
+The fix: `NavGraph::ladder_ends` keeps only the ends of the climbs whose
+foot the body stands over, within a column across and with the body
+between the two ends' heights, when there are any; else every end round
+it, as before. `nearest_ladder_end`, the replan of a plan begun off the
+rungs and the far end rule (3.13.37) all read it
+(`nav::graph::tests::a_plan_from_the_rungs_starts_on_the_climb_it_is_on`,
+which fails without the rule). VERIFIED (the test, run both ways).
+
+Measured, master against the fix over the same draws, `VCOD_BOT_THREADS=1`.
+`tdm` is `bot_match` mp_ship 10 bots 12 000 ticks `STALLS=1`: stalled,
+gated, kills, edges given up (by a body). `ship_stalls` is 3.12's set
+(seeds 1-1535 odd): stalled / falls / deaths, edges given up (by a body).
+The master rows read 3.13.37's kept rows to the count. VERIFIED (the
+runs):
+
+| Set | master | fix |
+|---|---|---|
+| `tdm` 1-72 | 81, 115, 12 831, 26 854 (5 951) | 48, 76, 12 876, 27 119 (5 768) |
+| `tdm` 1-72 redrawn | 605, 653, 12 620, 26 466 (5 520) | 255, 310, 12 657, 27 066 (5 841) |
+| `tdm` 73-144 | 231, 299, 12 653, 27 008 (5 798) | 72, 133, 12 715, 26 467 (6 044) |
+| `tdm`, the three | 917, 1 067, 38 104 | 375, 519, 38 248 |
+| `ship_stalls` | 149 / 2 / 0, 3 195 (273) | 230 / 2 / 0, 3 183 (274) |
+
+- VERIFIED (the runs, `STALLS=1`): master's stall lines at the ladder,
+  (3440..3510, 280..450, 352..480), number 10 over the three draws
+  (seed 8 of 1-72; 8, 40, 52, 58 and 68 redrawn; 78 of 73-144); the
+  fix's none. The falls are the same two on both builds, seeds 9 and
+  183.
+- VERIFIED (the run, the print): `ship_stalls`' rise is seed 699 (81,
+  0 on master). Its bot 3 runs tick for tick as on master to 79 850 ms,
+  in the air at the foot of the x 3354 ladder at (3369, -367, 79), its
+  plan's first node (3392, -391, 56). That node is a foot of the same
+  ladder 33 across, 1 past the fix's reach of a column, so the plan begun
+  off the rungs plans again from the rungs where master kept it. Both
+  builds then bounce at the foot as below; on the fix bot 5 waits for
+  bot 3 to come off the rungs, and both stall.
+
+Traced, not fixed. VERIFIED (the prints):
+
+- The x 3354 ladder's foot at (3369, -367..-380, 60..84), seed 699 bot 3
+  on master and the fix alike: on the rungs 4 to 28 over the floor at 56
+  with its waypoint on the floor east, (3392, -391, 56) or (3420, -385,
+  56), the bot backs down (forward -127, right -64), jumps off the rungs
+  (up 127) and in the air holds forward 127 facing the rungs, and
+  grabs them again, from 77 000 to 88 000 ms, the idle count giving the
+  edge up twice. 3.13.32's corner stand is this.
+- The hold ladder's foot, `tdm` seed 44 bot 5 at (3249..3286, 489..640,
+  -64) and seed 121 bot 5 at (3280, -440..-495): a crowd at the foot.
+  The bot waits for a climber (`ladder_yield`, 2.4 s twice in 12 s), its
+  goal moves between points in the hold and a roam, and seed 121's,
+  on a flight, leaves the rungs and walks at the head 120 over it
+  from 41 beside the ladder. No one cause.
+- The ladder at (4245, 225), `tdm` redrawn seed 35 bot 0 (52 on both
+  builds): the goal is `Bot::recall_goal`'s heard spot, which flips every
+  1.5 to 4 s between two spots heard, (3660, -240, 392) up the ladder and
+  (4500, -640, -24) down it. Each flip turns the climb round on the
+  rungs. The follower does what each plan asks; the flip is the brain's.
+- `ship_stalls` seed 157 bot 2, under the stair at (2820, 41, 480): the
+  jump edge (2820, 64, 480) -> (2820, 32, 504) is taken from its foot's
+  north side, the body runs south past the step's node to (2849, -19,
+  480), turns, jumps at (2825, 40) heading north, overshoots to (2819,
+  86, 505) and comes down on the floor at 480 again. Not traced
+  further.
+
+Kept: the stall lines at (3469, 340) are gone from all three draws and
+the stalled sum falls by 59%. INFERRED (the runs, the print):
+`ship_stalls`' rise is one seed's bounce at the x 3354 ladder's foot,
+which master reaches on the same seed and leaves by another chain.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
