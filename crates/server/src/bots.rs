@@ -1963,21 +1963,6 @@ mod tests {
         assert_eq!(backs, None);
     }
 
-    /// A tank at speed lets the throttle go into a bend and drives on once
-    /// it has slowed (bot-navigation.md 3.13.36).
-    #[test]
-    fn a_tank_at_speed_brakes_into_a_bend() {
-        let mut v = driving(Crowd::default());
-        // 30 degrees left of the nose.
-        v.waypoint = Some([866.0, 500.0, 64.0]);
-        v.seat.as_mut().unwrap().speed = 200.0;
-        let mut bot = Bot::new("allies", false, 1);
-        let cmd = bot.think(&v);
-        assert_eq!((cmd.forward, cmd.right), (0, -127));
-        v.seat.as_mut().unwrap().speed = 100.0;
-        assert_eq!(bot.think(&v).forward, 127);
-    }
-
     /// A gunner whose driver's seat stands empty asks for it with
     /// `prevvehslot`, every 2 s for three tries, and gets out only once
     /// they are spent; a jeep's gunner with an enemy to shoot stays on the

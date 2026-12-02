@@ -68,10 +68,6 @@ const PASSED: f32 = 48.0;
 /// place past `TURN_IN_PLACE` before it drives on.
 const STEER_SLACK: f32 = 6.0;
 const TURN_IN_PLACE: f32 = 50.0;
-/// A tank faster than this, units/s, lets the throttle go while its
-/// waypoint is more than `BRAKE_OFF` degrees off its nose.
-const BRAKE_SPEED: f32 = 120.0;
-const BRAKE_OFF: f32 = 20.0;
 /// A driver waits this long at most for a teammate walking up to board.
 const CREW_WAIT_TICKS: u32 = 200;
 /// A seat's gun fires once laid this near the enemy in yaw, within range.
@@ -972,11 +968,7 @@ impl Bot {
         } else {
             0
         };
-        // At speed a tank turns wide: at 210 units/s and 50 degrees/s its
-        // turn's radius is 240, and a bend's outside ran it onto ground the
-        // route kept off (bot-navigation.md 3.13.36).
-        let braking = off.abs() > BRAKE_OFF && seat.speed > BRAKE_SPEED;
-        cmd.forward = if seat.tank && (off.abs() > TURN_IN_PLACE || braking) {
+        cmd.forward = if seat.tank && off.abs() > TURN_IN_PLACE {
             0
         } else {
             127
