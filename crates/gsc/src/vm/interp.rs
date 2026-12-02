@@ -821,6 +821,13 @@ impl Vm {
                     let Some(caller) = frames.last_mut() else {
                         return Ok(Step::Returned(v));
                     };
+                    // A return into a frame whose `self` was freed ends the
+                    // thread (`probe_self_free_hud`).
+                    if let Some(Target::Entity(e)) = caller.recv
+                        && !host.is_live(e)
+                    {
+                        return Ok(Step::Returned(Value::Undefined));
+                    }
                     caller.push(v);
                     #[cfg(test)]
                     {

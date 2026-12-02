@@ -459,7 +459,7 @@ fn probe_not_string_matches_retail() {
 /// through `call_now` first, since that is the path that returns an error
 /// the probe dies on before its first `wait`, and is rerun fresh through
 /// `start_thread` if it suspends. Returns the log and whether a thread died.
-fn run_stale_probe(name: &str) -> (Vec<String>, bool) {
+fn run_stale_probe(name: &str, frames: i32) -> (Vec<String>, bool) {
     let run = |threaded: bool| {
         let (mut vm, main) = install(name);
         let mut host = GameHost::new(
@@ -482,7 +482,7 @@ fn run_stale_probe(name: &str) -> (Vec<String>, bool) {
         }
         let mut died = None;
         vm.start_thread(&mut host, callback, None, Vec::new());
-        for frame in 1..=12 {
+        for frame in 1..=frames {
             let now_ms = frame * 50;
             host.level_time_ms = now_ms;
             if let Some(e) = vm.run_frame(&mut host, now_ms).into_iter().next() {
@@ -532,10 +532,21 @@ fn probe_stale_handles_match_retail() {
         "probe_stale_self",
         "probe_stale_self_hud",
     ] {
-        let (ours, died) = run_stale_probe(name);
+        let (ours, died) = run_stale_probe(name, 12);
         assert_eq!(ours, retail_probe_lines(name), "{name}");
         assert_eq!(died, retail_probe_died(name), "{name}: died");
     }
+}
+
+/// A thread never resumes in a frame whose `self` was freed: one whose own
+/// call frees it runs on to its next return or wait into such a frame, and
+/// one asleep in a frame on a live object wakes (cod11-gsc-language.md 9).
+#[test]
+fn a_thread_ends_resuming_into_a_freed_self_as_on_retail() {
+    let name = "probe_self_free_hud";
+    let (ours, died) = run_stale_probe(name, 40);
+    assert_eq!(ours, retail_probe_lines(name));
+    assert!(!died);
 }
 
 /// The pak-backed source with one probe overlaid on its gametype path, so
