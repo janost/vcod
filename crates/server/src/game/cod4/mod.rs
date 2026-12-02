@@ -1138,15 +1138,18 @@ pub fn load_with(
             m.entity_string.clone(),
             zones.clip.as_deref(),
         ))),
-        area: Some(match zones.clip.as_deref() {
-            Some(clip) if !clip.submodels.is_empty() => crate::area::AreaTree::cod4(
+        // A `fast_restart` hands on the last level's tree; only
+        // `SV_SpawnServer` builds one (0x8174ca6).
+        area: Some(match (carried.area, zones.clip.as_deref()) {
+            (Some(area), _) => area,
+            (None, Some(clip)) if !clip.submodels.is_empty() => crate::area::AreaTree::cod4(
                 clip.submodels[0].mins.to_array(),
                 clip.submodels[0].maxs.to_array(),
                 clip.static_models
                     .iter()
                     .map(|s| (s.contents, s.absmin.to_array(), s.absmax.to_array())),
             ),
-            _ => crate::area::AreaTree::cod4(m.mins, m.maxs, []),
+            (None, _) => crate::area::AreaTree::cod4(m.mins, m.maxs, []),
         }),
         ..carried
     };

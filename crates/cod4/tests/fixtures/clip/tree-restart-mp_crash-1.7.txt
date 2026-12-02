@@ -1,0 +1,88 @@
+# Retail cod4_lnxded 1.7 on mp_crash (stock war, map, sv_pure 0, no client), 2026-12-02: the
+# world sector tree restart probe, tests/fixtures/gsc/tree_restart/maps/mp/gametypes/war.gsc, run
+# by tools/run_probe_cod4_gsc.sh (PORT=28970 PROBE_UNTIL='PROBE tree done'), its PROBE lines out
+# of games_mp.log (cod4-collision.md 3.4.1.5.1.1). Round 1, the script's map_restart( true ),
+# round 2. Each damage line: round, cluster, target, entity number, amount, in the order the
+# `damage` notifies resumed (the walk's order reversed).
+PROBE tree 1 0 k3 383 176
+PROBE tree 1 0 k2 382 176
+PROBE tree 1 0 k1 381 129
+PROBE tree 1 0 k0 380 82
+PROBE tree 1 0 k5 385 82
+PROBE tree 1 0 k4 384 129
+PROBE tree 1 1 k0 386 82
+PROBE tree 1 1 k1 387 129
+PROBE tree 1 1 k2 388 176
+PROBE tree 1 1 k1 411 56
+PROBE tree 1 1 k0 410 57
+PROBE tree 1 1 k5 391 82
+PROBE tree 1 1 k4 390 129
+PROBE tree 1 1 k3 389 176
+PROBE tree 1 2 k1 393 129
+PROBE tree 1 2 k0 392 82
+PROBE tree 1 2 k2 394 176
+PROBE tree 1 2 k4 396 129
+PROBE tree 1 2 k3 395 176
+PROBE tree 1 2 k5 397 82
+PROBE tree 1 3 k0 398 82
+PROBE tree 1 3 k1 399 129
+PROBE tree 1 3 k4 402 129
+PROBE tree 1 3 k3 401 176
+PROBE tree 1 3 k2 400 176
+PROBE tree 1 3 k5 403 82
+PROBE tree 1 4 k2 406 176
+PROBE tree 1 4 k1 405 129
+PROBE tree 1 4 k0 404 82
+PROBE tree 1 4 k3 407 176
+PROBE tree 1 4 k4 408 129
+PROBE tree 1 4 k5 409 82
+PROBE tree 1 5 k1 411 129
+PROBE tree 1 5 k0 410 82
+PROBE tree 1 5 k2 412 176
+PROBE tree 1 5 k5 391 57
+PROBE tree 1 5 k4 390 56
+PROBE tree 1 5 k3 413 176
+PROBE tree 1 5 k5 415 82
+PROBE tree 1 5 k4 414 129
+PROBE tree 1 restart
+PROBE tree 2 0 k2 382 176
+PROBE tree 2 0 k1 381 129
+PROBE tree 2 0 k0 380 82
+PROBE tree 2 0 k3 383 176
+PROBE tree 2 0 k5 385 82
+PROBE tree 2 0 k4 384 129
+PROBE tree 2 1 k0 386 82
+PROBE tree 2 1 k1 387 129
+PROBE tree 2 1 k2 388 176
+PROBE tree 2 1 k1 411 56
+PROBE tree 2 1 k0 410 57
+PROBE tree 2 1 k4 390 129
+PROBE tree 2 1 k3 389 176
+PROBE tree 2 1 k5 391 82
+PROBE tree 2 2 k0 392 82
+PROBE tree 2 2 k1 393 129
+PROBE tree 2 2 k2 394 176
+PROBE tree 2 2 k4 396 129
+PROBE tree 2 2 k3 395 176
+PROBE tree 2 2 k5 397 82
+PROBE tree 2 3 k0 398 82
+PROBE tree 2 3 k1 399 129
+PROBE tree 2 3 k4 402 129
+PROBE tree 2 3 k3 401 176
+PROBE tree 2 3 k2 400 176
+PROBE tree 2 3 k5 403 82
+PROBE tree 2 4 k0 404 82
+PROBE tree 2 4 k2 406 176
+PROBE tree 2 4 k1 405 129
+PROBE tree 2 4 k3 407 176
+PROBE tree 2 4 k4 408 129
+PROBE tree 2 4 k5 409 82
+PROBE tree 2 5 k1 411 129
+PROBE tree 2 5 k0 410 82
+PROBE tree 2 5 k2 412 176
+PROBE tree 2 5 k4 390 56
+PROBE tree 2 5 k5 391 57
+PROBE tree 2 5 k3 413 176
+PROBE tree 2 5 k5 415 82
+PROBE tree 2 5 k4 414 129
+PROBE tree done
