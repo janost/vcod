@@ -1138,6 +1138,14 @@ otherwise.
   the turn (bot-navigation.md 3.13.24). A turn blocked again after a
   back-off that made no ground in contact gets the driver out: backed
   off again, the riders sat to the 5 s of contact (3.13.30).
+- A hull with no room for the box of its half length where it stands
+  plans first with the nodes behind it within `LOOK_AHEAD` shut out
+  (`plan_route`'s `behind`). Set off behind, it turned in place in
+  mp_cassino's lane and on its raised road against the walls to the 5 s
+  of contact (bot-navigation.md 3.13.36). Backing to a waypoint behind,
+  steered by the back, a look-ahead cut short at a bend, and braking into
+  bends at speed were measured and not kept; the braking moved the UO
+  bots gate's seed 17 into 3.13.22's roof dent fall (3.13.36).
 
 ## CoD2 1.3
 
