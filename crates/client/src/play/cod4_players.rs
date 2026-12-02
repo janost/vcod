@@ -480,10 +480,11 @@ impl Cod4Players {
             );
             // `CG_PlayerTurretPositionAndBlend`: a gunner stands where his
             // gun's placement puts him, turned with it, the group's leaves
-            // weighted as the server's; the height stays the server's
-            // trace (cod4-gsc.md 9.2).
+            // weighted as the server's (cod4-gsc.md 9.2); origin and yaw
+            // in 1.7's client arithmetic (9.2.3).
             let mut frame = v.frame;
-            let placed = guns.get(i).and_then(Option::as_ref).and_then(|g| {
+            let gun = guns.get(i).and_then(Option::as_ref);
+            let placed = gun.and_then(|g| {
                 vcod_cod2::player::gunner_placement(
                     vcod_common::turretpose::GunnerRule::Iw3,
                     set,
@@ -494,7 +495,21 @@ impl Cod4Players {
                     g.rotate_inc,
                 )
             });
+            let at = placed
+                .as_ref()
+                .and(gun)
+                .and_then(|g| client_place(set, src, &v.frame, g));
             let turret = crate::cod2_players::place_gunner(&mut frame, placed.as_ref());
+            if let Some(at) = at {
+                let fraction = self.ragdoll.as_ref().map_or(1.0, |w| {
+                    let (start, end) = at.trace;
+                    w.clip
+                        .trace_client(start, end, Vec3::ZERO, Vec3::ZERO, PLACE_MASK)
+                        .fraction
+                });
+                frame.origin = at.traced(fraction);
+                frame.angles = [0.0, at.yaw, 0.0];
+            }
             let (pose, sampled) =
                 drawn_locals(&body.body, &rig, set, src, &frame, render_time, turret);
             // `iw3mp.exe`'s `DObjCalcSkel` (0x57fbd0): the control bones
@@ -544,6 +559,38 @@ impl Cod4Players {
         }
         out
     }
+}
+
+/// The point trace's mask under a placed gunner (`iw3mp.exe` 0x4452a9).
+const PLACE_MASK: u32 = 0x281_0011;
+
+/// `CG_PlayerTurretPositionAndBlend` in the client's arithmetic
+/// ([`vcod_cod4::gunner_place::place_client`]) for a body on gun `g`:
+/// `tag_weapon` posed off its bind and taken to the world by the gun's
+/// angles and origin, the gun's `animHorRotateInc` and the legs' turret
+/// rows. `None` when the legs anim is no turret group.
+fn client_place(
+    set: &mut vcod_cod2::player::PlayerAnimSet,
+    src: &BodySource,
+    f: &vcod_cod2::player::BodyFrame,
+    g: &GunInfo,
+) -> Option<vcod_cod4::gunner_place::ClientPlaced> {
+    use vcod_common::turretpose::{angles_quat, tag_weapon_local};
+    let anims = set.anims.clone();
+    let rows = vcod_cod4::gunner_place::turret_rows(&anims, |n| set.clip(src, n), f.legs_anim)?;
+    let (local, local_rot) = tag_weapon_local(g.tags.0, g.tags.1, g.frame.barrel);
+    let turn = angles_quat(g.frame.angles);
+    let tag = g.frame.origin + turn * local;
+    let axis0 = (turn * local_rot) * Vec3::X;
+    vcod_cod4::gunner_place::place_client(
+        tag,
+        [axis0.x, axis0.y],
+        g.frame.origin,
+        g.frame.angles,
+        f.origin,
+        &rows,
+        g.rotate_inc,
+    )
 }
 
 /// What [`Cod4Players::body_pose`] hands a test: the rig, the shared

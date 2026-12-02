@@ -9,9 +9,11 @@ store rounds to f32. `Emu(.., prec=64)` runs it at cod4_lnxded's 64 bits:
 a finite nonzero stack value is then an exact `Fraction` rounded to a
 64-bit significand after each operation, zeros and non-finite values stay
 floats for their signs. Only the integer and x87 instructions the 1.7 clip
-code, the CoD1 clients' clip sampler (tools/re/cod1_sampler_vectors.py)
-and their terrain build and clip (tools/re/cod1_client_clip_vectors.py)
-use are implemented; anything else raises.
+code, the CoD1 clients' clip sampler (tools/re/cod1_sampler_vectors.py),
+their terrain build and clip (tools/re/cod1_client_clip_vectors.py)
+and the CoD4 client's gunner placement (tools/re/cod4_gunner_place_client.py,
+whose `fsincos` is the 53-bit sine and cosine) use are implemented;
+anything else raises.
 
     from x87emu import Emu
     e = Emu("<install>/iw3mp.exe")
@@ -569,6 +571,14 @@ class Emu:
             else:
                 v = math.sqrt(x) if x >= 0 else float("nan")
             st[0] = Sym(v, "sqrt(%s)" % st[0].e) if isinstance(st[0], Sym) else v
+        elif mn == "fsincos":
+            # the 53-bit sine and cosine stand in for the x87's (both
+            # rounded to the client's precision); st(0) the cosine
+            if Emu.prec != 53 or self.sym:
+                raise NotImplementedError("fsincos at %#x" % pc)
+            x = st[0]
+            st[0] = math.sin(x)
+            st.insert(0, math.cos(x))
         elif mn[:4] in ("fadd", "fsub", "fmul", "fdiv"):
             op = mn[1:4]
             rev = mn[4:5] == "r"

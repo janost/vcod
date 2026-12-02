@@ -164,6 +164,11 @@ CoD4 1.7:
   the `CM_CullBox` its two AABB walks inline (3.3).
   `cod4_leafs_client_vectors.py` runs the client's `CM_BoxLeafnums_r` and
   its `BoxOnPlaneSide` on generated BSP trees (3.5).
+  `cod4_gunner_place_client.py` runs the client's whole
+  `CG_PlayerTurretPositionAndBlend` with its calls hooked, `fsincos` as
+  the 53-bit sine and cosine, and rewrites the `out` lines of
+  `crates/cod4/tests/fixtures/gunner_place/client-vectors.txt`
+  (cod4-gsc.md 9.2.3).
 - `cod4_tagread_gdb.py`: a gdb script for `cod4_lnxded` that logs each
   player body's end-frame swings, controller runs and script tag reads,
   and each `srand` (its header has the line format and the run;
