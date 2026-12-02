@@ -40,6 +40,9 @@ pub struct Fired {
     /// A bullet shot's seed and spread (`cod4_fx::client_bullets`), set
     /// where the session knows them.
     pub aim: Option<crate::cod4_fx::Aim>,
+    /// The `eFlags` of the playerstate of the snapshot that fired it
+    /// (`cg.snap`'s, not the predicted one), as `CG_EntityEvent` reads them.
+    pub ps_eflags: u32,
 }
 
 /// `CG_EntityEvent`'s `EV_STANCE_FORCE_*` off our playerstate's ring
@@ -225,6 +228,7 @@ fn walk_snapshot(
                             }),
                         ),
                         aim: None,
+                        ps_eflags: s.ps.word(vcod_cod4::ps_word!("eFlags")),
                     });
                 }
             }
@@ -275,6 +279,7 @@ fn walk_snapshot(
                     weapon: ent_u32(e, "weapon"),
                     perks: client_perks(s, ent_u32(e, "clientNum")),
                     aim: None,
+                    ps_eflags: s.ps.word(vcod_cod4::ps_word!("eFlags")),
                 });
             }
             if id == EV_OBITUARY {
