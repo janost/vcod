@@ -15,8 +15,6 @@ ones are kept at the end for the causes they name.
 
 By how much a player notices.
 
-- `cod4_mounted_saw_ab`'s `GAPS`: the gunner's placed `origin[1]` an ulp
-  off on 9 frames (cod4-gsc.md 9.2.1).
 - A blast walks its victims in entity order where retail walks its area
   list's world sector tree: the `damage` notifies and the callbacks come
   in another order (cod4-collision.md 3.4.1.5). A script trace meets no
@@ -134,6 +132,9 @@ and `bravo` (a spectator); the console commands went over rcon, then
   (cod4-gsc.md 9.2.1). Before it the barrel read 1 to 70 ulps off retail's
   on 92 frames. The watcher's spawn view off a spectator's matched once
   the gate pinned the spot's yaw off `delta_angles` and the held cmd.
+  The gunner's placed origin is 1.7's too: `tag_weapon` off the zone
+  skeleton and the rows' blend on the x87 stack (cod4-gsc.md 9.2.2), where
+  `origin[1]` read an ulp off on 9 frames. The gate holds no `GAPS`.
 - `cod4_use_key_swap_ab`'s killcam read the shooter's `delta_angles` and
   yaw coded twice where retail's read them once: 1.7's archive caches a
   keyframe raw every `sv_fps + 1` frames and codes the frames between
