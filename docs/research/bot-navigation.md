@@ -6340,6 +6340,90 @@ node, on seed 861, where the walk lands at (5398, 351): it comes to rest
 3.4 off the node at (5399.5, 323.5) before the jump, the pass taking a
 body at rest within `LEAP_FOOT`. Not measured further.
 
+### 3.13.38 Two bots met head-on let go of each other together, 2026-12-02
+
+Retail has no bots; measured on vcod-server only, release, 1.1.
+3.13.34's merge moved `ship_stalls` (`dm`, 6 bots, 4000 ticks, seeds 1
+to 1535 odd) from 81 stalled bot-ticks to 11 151, 32 seeds, most of it a
+pair of bots 30 apart: seed 761 (2760) in the corridor at (6081..6111,
+-447, 56), 1391 (3582), 545, 1331 on the mast deck. VERIFIED (the runs).
+
+Traced on seed 761 (a temporary print in `Follower::bodies_in_way`):
+bot 4 at (6075, -447) shuns bot 1 after 4 ticks held up (its follower's
+clock 94), bot 1 at (6106, -449) shuns bot 4 a tick later; each plans
+round the other and backs off along the corridor. Six ticks on each
+stands 30 from where the other shunned it, so both lets go of 3.13.34
+fire on the same tick: both
+plans go through the other again, they meet at 30 apart and shun again,
+a 17-tick loop for the rest of the match. VERIFIED (the print and
+`ship_stalls` `TRACE=1,4`). The let go read only whether the shunned body
+had left its spot; here it had left because it was walking its own plan
+round this bot, and comes back once it lets go too. INFERRED (the trace).
+
+The fix: a shun is not let go while another bot's plan keeps off where
+this one stood when it was held up (`Follower::shun_from` against the
+others' `shunned` spots, read as the pass starts: `Shared::rounding`).
+A head-on pair keeps its shuns for `SHUN_TICKS`, as before 3.13.34; a
+body that left for any other reason, a guard giving way or a teammate
+walking on, is let go as 3.13.34 made it
+(`a_body_met_head_on_is_not_let_go_while_it_walks_round_this_one`).
+VERIFIED (the test). The digest of `bot_match` mp_ship `tdm` seed 26,
+3000 ticks, reads the same serial and threaded. VERIFIED (the run).
+
+Three other rules were measured and not kept. VERIFIED (the runs):
+
+- Keep the shun while any body stands on the way held up on
+  (`Follower::held_way`, to 192 on): `ship_stalls` 88, but a body on a
+  crowded ladder's foot kept it for its whole ticks, and the `tdm` set
+  read 487 and, redrawn, 377.
+- Let go only while the bot still stands within a half-width of where it
+  was held up: `ship_stalls` 82, the nook set redrawn 237, 225 of them
+  seed 92's, the case 3.13.34 had fixed, and a bot on seed 180 kept a
+  shun after walking round and stopping behind another body.
+- Either of the two: `tdm` 333, 689 and 466.
+
+`ship_stalls`, the full seed set. VERIFIED (the runs):
+
+| Build | stalled | falls | deaths | edges given up | by a body | held by a body |
+|---|---|---|---|---|---|---|
+| master 9a4937df2 (before 3.13.34) | 81 | 5 | 1 | 3618 | 320 | 67 232 |
+| master 4e4c05eab | 11 151 | 3 | 0 | 3348 | 192 | 81 166 |
+| fix | 112 | 2 | 0 | 3576 | 290 | 69 728 |
+
+The fix's stalls are seeds 1303 (62) and 629 (19), a bot alone on the
+upper deck at (3550..3581, -129..97, 352) with no waypoint, and 527 and
+571 at the x 3354 ladder and the stairwell's jump edge (5402, 321, 344)
+of 3.13.32's open rows; none with another bot within 30. VERIFIED (the
+stall lines).
+
+3.13.34's sets on master 4e4c05eab and the fix: 3.10's mp_ship `tdm` run
+(10 bots, 12 000 ticks, seeds 1 to 72, its `REDRAW=1` control, and seeds
+73 to 144) and the nook set (1.1 mp_dawnville `re`, seeds 49 to 192, and
+redrawn), with 3.13.25's count of give-way bot-ticks and quick flips. The
+master rows read 3.13.34's to the count. VERIFIED (the runs):
+
+| Set | Build | stalled | gated | kills | gives | quick |
+|---|---|---|---|---|---|---|
+| `tdm` 1-72 | master | 123 | 488 | 12 829 | 47 288 | 526 |
+| `tdm` 1-72 | fix | 298 | 519 | 12 821 | 42 203 | 486 |
+| `tdm` 1-72 redrawn | master | 181 | 218 | 12 726 | 43 299 | 464 |
+| `tdm` 1-72 redrawn | fix | 220 | 402 | 12 764 | 47 753 | 517 |
+| `tdm` 73-144 | master | 511 | 653 | 12 793 | 47 893 | 516 |
+| `tdm` 73-144 | fix | 214 | 597 | 12 811 | 46 090 | 510 |
+| nook | master | 0 | | 5472 | 18 013 | 43 |
+| nook | fix | 13 | | 5439 | 18 721 | 33 |
+| nook redrawn | master | 0 | | 5379 | 18 741 | 46 |
+| nook redrawn | fix | 9 | | 5425 | 17 965 | 41 |
+
+- VERIFIED (the runs): the `tdm` stalls sum 815 on master and 732 on the
+  fix over the three draws, each draw led by one to three seeds of 80 to
+  150 (master's 128 and 114, the fix's 26 and 70). Quick flips stay at
+  3.13.34's level.
+- VERIFIED (the runs, `STALLS=1`): the nook set's 13 and 9 are seeds 111
+  and 147, bot 9 at (-1632..-1624, -18257..-18221, 40..67), not
+  bot-objectives.md 4.2.6's nook, each under one 12 s window. Not traced.
+- Kept.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
