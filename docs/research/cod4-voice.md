@@ -17,9 +17,9 @@ CoD2 1.3's voice, which 1.7 inherits, is cod2-voice.md.
   1.7 address is not yet confirmed on 1.7.
 - `iw3mp.exe` 1.7 (image base 0x400000), the same way.
 - Dvar defaults off `tools/re/cod4_dvars.py` over `cod4_lnxded`.
-- One live run against vcod-server (section 5). There is no retail voice
-  capture: the retail Linux server has no talking client, and no retail
-  client was run.
+- One live run against vcod-server (section 5), and one capture of the
+  retail Linux server relaying vcod's talking client to a second vcod
+  client (2.1). No retail client was run.
 
 ## 2. The wire
 
@@ -70,6 +70,46 @@ Both directions ride out of band (`FF FF FF FF`), never the netchan.
   packet - talker was %i`, 0x6d2f44), and drops a frame of a talker in the
   mute table (0xe11518) or with `cl_voice` (dvar 0xc5f8c0) off before
   `Voice_IncomingVoiceData` (0x57af60). INFERRED (0x4768b1..0x4768df).
+- Nothing in a snapshot marks a talker: the `v` packets are the only
+  signal. `+talk` is the kbutton at 0x8f175c (`IN_TalkDown` 0x462fd0
+  passes it, registered for the string 0x6cf914), and its active byte
+  0x8f176c is read only by `Voice_SendVoiceData` (0x46c8b1),
+  `CL_IsPlayerTalking` (0x4769a6), the capture queue (0x4ed1aa) and the
+  UI (0x5445f7); no other instruction names the kbutton. VERIFIED (a
+  search of `.text` for the addresses). So `+talk` puts no bit in a
+  usercmd, and no `eFlags` bit follows it. VERIFIED live (2.1).
+
+### 2.1 A retail capture with a talker
+
+`cod4_lnxded` with `sv_voice 1` under `tools/cod4x_capture.sh` (port
+28970, mp_crash, war), two vcod clients on allies, 2026-12-02: the talker
+(client 0) holds `+talk` for 1.5 s and queues a numbered 20-byte frame
+every 20 ms, the mate (client 1) records. The ignored test
+`play::cod4::tests::voice::cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit`
+reruns it (`docs/dev/testing.md`).
+
+- vcod's talker sent 8 `v` datagrams (its `CL_VoiceTransmit` batches of
+  10 frames, the first of 5): `FF FF FF FF 76 00`, the qport, the count
+  and length-prefixed frames. The server sent the mate 8 `v` datagrams of
+  the same counts: `FF FF FF FF 76 00`, the count, then per frame the
+  talker's client number (0), the length (0x14) and the bytes. Each
+  round-trips through vcod's `parse_server` and `server_packet` byte for
+  byte. VERIFIED live.
+- Each server `v` went out in the same millisecond as a message to the
+  mate, after it, as `SV_SendClientMessages` calls
+  `SV_SendClientVoiceData` after the slot's message (section 2). VERIFIED
+  live. The `v`s came 148 to 252 ms apart. VERIFIED live. That is the
+  talker's 200 ms batches held to the mate's 50 ms snapshot frames.
+  INFERRED.
+- The mate got all 75 frames, in order, each from client 0; the talker
+  got none (`voice_localEcho` 0). VERIFIED live.
+- The talker's entity carried `eFlags` 0 in the mate's snapshots before
+  and while he talked. VERIFIED live.
+- vcod's mate (`VoiceLink::talking`, section 4's `CL_IsPlayerTalking`)
+  read him talking from the first `v` to 303 ms past the last, the test
+  polling every 5 ms or so. VERIFIED live.
+- vcod-server, run the same way on 28971 (the test's inside run against
+  it), gives the mate the same frames, order and `eFlags` (section 5).
 
 ## 3. The server's relay
 
@@ -159,10 +199,17 @@ At the default 180 the angle test always passes, so Eavesdrop is a
   `cl_talking`, the talk key, or frames waiting. INFERRED. Frames are
   encoded only while the talk key is held
   (`Record_QueueAudioDataForEncoding`). INFERRED.
-- `Voice_IncomingVoiceData` stamps the talker's time; a talker is talking
-  while his last frame is under 300 ms old (0x476984, `cmp eax,0x12c`).
-  INFERRED. The local client is talking while the talk key is held with
-  `sv_voice` or `cl_voice` on (`CL_IsPlayerTalking`). INFERRED.
+- `Voice_IncomingVoiceData` stamps the talker's slot of 0xcc1b5d0 with
+  `timeGetTime` (the import at 0x69136c) less a base taken on the first
+  call, before it decodes (0x57afb1..0x57afc0); `CL_IsPlayerTalking`
+  (0x476930) reads another client as talking while that stamp is under
+  300 ms old (0x476972..0x476989, `cmp eax,0x12c`). VERIFIED (the
+  instructions). The clock is the wall clock, not `cg.time`. For the local
+  client, connected (state above 7), it returns the `+talk` byte when
+  `sv_voice` (0xcaa3a08) or `cl_voice` (0xc5f8c0) is on, else falls to the
+  stamp (0x476940..0x4769ab). VERIFIED (the instructions). vcod stamps on
+  the session's clock and reads the local client as not talking with both
+  off; with both off no frame reaches the stamp. INFERRED.
 - The talker list is the `talkers` menu (rect 0 120 24 24), four items of
   24 by 24 at y 120, 144, 168 and 192, owner draws 193..196 (`menu_dump`
   of `common_mp`). VERIFIED. `CG_DrawTalkerNum` (0x443de4) takes the
@@ -297,6 +344,9 @@ Each dvar's pointer is the register call's return (0x56c350), stored by
   sets `winvoice_mic_reclevel`, and the capture applies the level and the
   scaler as CoD2's does (section 4, `voice::mic_gain`).
 - The compass pings a talking friendly (`cod4_radar`, cod4-hud.md 15.9).
+- Against vcod-server, the retail capture's inside run (2.1) passes the
+  same way: every frame in order from the talker, `eFlags` 0 talking and
+  quiet, talking until 300 ms past the last frame. VERIFIED live.
 - `winvoice_mic_mute` stays registered and unread: it drives the mixer's
   speaker monitor of the microphone (4.1) and vcod plays none.
 - `winvoice_save_voice` appends each heard, unmuted packet's decoded frame
