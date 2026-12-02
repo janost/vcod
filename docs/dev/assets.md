@@ -34,6 +34,16 @@ Exceptions that keep `&Pk3Fs`:
 - The client's CoD2 window load (`load_cod2_map`) reads the bytes itself for
   `Com_LoadBsp`'s error and the parse's panic guard.
 
+A CoD4 level load walks its zones through the client's zone cache
+(`cod4_zones::ZONES`): `common_mp`, the sound zones, the map's zone and
+`mod.ff`, each kept as the `Arc<Assets>` of its walk under its path,
+length, modification time and bulk flag. A load takes what the cache holds
+and walks the rest; once its zones are in hand the cache keeps those alone,
+so between loads it holds one level's zones, about 220 MB of heap on a
+stock map. The level's `Cod4Source` shares the same `Arc`s. The `_load`
+zone and the front end's sound zones are walked each time. The cache is
+off in the client's unit tests (cod4-client-perf.md 34.7).
+
 A CoD2 `.d3dbsp` is parsed once (`MapFile`) into the `MapWorld` and the
 `ClipMap`, built side by side (`LoadedMap`). `ClipMap::build` reads
 `ClipLumps`, never the `D3dBsp`. The server's collision and combat and the

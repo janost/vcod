@@ -52,7 +52,7 @@ impl Cod4Hud {
         g.intermission = snap.ps.word(vcod_cod4::ps_word!("pm_type")) == h::PM_INTERMISSION;
         g.following = u("otherFlags") & 2 != 0;
         g.selecting_location = u("locationSelectionInfo") != 0;
-        g.night_vision = crate::cod4_look::night_vision(u("weapFlags"));
+        g.night_vision = crate::cod4_look::night_vision(u("weapFlags"), s.night_vision_off);
         // `CG_GetPlayerClipAmmoCount`: the held weapon's clip slot.
         if let (Some(l), Some(gs)) = (self.loaded.as_ref().and_then(|l| l.as_ref()), s.gamestate())
         {
@@ -240,7 +240,7 @@ pub(super) fn action_slot(s: &Cod4Session, snap: &Snapshot, k: usize) -> ActionS
         }
         slot_kind::NIGHT_VISION => ActionSlot {
             usable: true,
-            active: crate::cod4_look::night_vision(u("weapFlags")),
+            active: crate::cod4_look::night_vision(u("weapFlags"), s.night_vision_off),
             weapon: 0,
             night_vision: true,
         },

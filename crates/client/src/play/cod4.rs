@@ -319,6 +319,9 @@ pub struct Cod4Session {
     pub crt_rand: vcod_common::rng::MsvcRand,
     /// The third-person dvars the next [`Self::scene`] reads.
     pub third_person: cod4_third_person::Dvars,
+    /// `nightVisionDisableEffects`: no night vision look, overlay or
+    /// worn state for the HUD ([`crate::cod4_look::night_vision`]).
+    pub night_vision_off: bool,
 }
 
 /// What `CG_OutOfAmmoChange` reads of the predicted playerstate.
@@ -437,6 +440,7 @@ impl Cod4Session {
             dynents: None,
             crt_rand: Default::default(),
             third_person: Default::default(),
+            night_vision_off: false,
         }
     }
 

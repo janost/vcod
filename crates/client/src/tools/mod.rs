@@ -4,6 +4,7 @@
 
 pub mod cod2_census;
 pub mod cod2_soak;
+pub mod cod4_load;
 pub mod cod4_sweep;
 
 pub use crate::renderer::cod2_profile::{

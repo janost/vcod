@@ -472,11 +472,18 @@ replay gate resolves each it meets).
   fields empty, and `localized_common_mp.ff` holds both item aliases.
   VERIFIED (the zones). So a stock press sounds `item_nightvision_on` or
   `_off` on our own view and nothing on another player.
-- vcod: `cod4_audio::event_cues`' night vision arm. It reads the weapon's
-  anims, not the gun bit; a gunner's weapon is the gun's, which names
-  none. Gates `night_vision_events_pick_the_item_or_the_weapons_sound`
-  and `night_vision_presses_play_the_item_sounds` (the night vision
-  capture through the session: on, off, on, off, on). VERIFIED (ours).
+- The playerstate the gun bit is read from is the snapshot's: `[esp+0x2c]`
+  is `cg.snap` (0x74e35c) plus 0xc (0x435d19..0x435d38), and `eFlags`
+  sits at +0xb0 of it. VERIFIED (the instructions). That +0xc is the
+  snapshot's `ps` is INFERRED (the same pointer's +0xdc compared with the
+  entity's number at 0x435d45 as its `clientNum`).
+- vcod: `cod4_audio::event_cues`' night vision arm, the gun bit off
+  `Fired::ps_eflags` (the `eFlags` of the playerstate in the snapshot
+  that fired the event, for a predicted event the newest snapshot's).
+  Gates `night_vision_events_pick_the_item_or_the_weapons_sound` (the
+  anims, both gun bits, another player) and
+  `night_vision_presses_play_the_item_sounds` (the night vision capture
+  through the session: on, off, on, off, on). VERIFIED (ours).
 
 ## 5. What vcod does not do yet
 

@@ -450,7 +450,7 @@ const WINVOICE_DVARS: [(&str, &str, u32); 4] = [
 
 /// [`Shell::register_cod4_options`]'s dvars: name, default, flags
 /// (`Dvar_RegisterNew` 0x56c350 calls, cod4-front-end.md 9).
-const COD4_OPTION_DVARS: [(&str, &str, u32); 57] = [
+const COD4_OPTION_DVARS: [(&str, &str, u32); 58] = [
     // the crosshair names' wait and fade, ints, cheat-protected
     // (`iw3mp.exe` 0x43d801..0x43d916, flags 0x80; cod4-hud.md 17)
     ("cg_friendlyNameFadeIn", "0", CHEAT),
@@ -528,6 +528,8 @@ const COD4_OPTION_DVARS: [(&str, &str, u32); 57] = [
     ("cg_ScoresPing_BgColor", "0.25 0.25 0.25 0.5", ARCHIVE),
     // a bool, false, flags 0 (0x465b95..0x465bd0, cod4-netfields.md 14.2)
     ("cl_nodelta", "0", 0),
+    // a bool, false, flags 0x1000 (0x452d96..0x452dcb, cod4-hud.md 25)
+    ("nightVisionDisableEffects", "0", 0),
 ];
 
 /// `r_aspectRatio`'s names (iw3mp.exe 0x71c5f0), its enum's order.
