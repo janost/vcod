@@ -1332,7 +1332,8 @@ cache), and the upload and material slot orders are unchanged.
 Not done: the window and renderer (350-620 ms) and the CoD4 world's GPU
 state (800-1000 ms) are mostly lavapipe's pipeline compiles, which a real
 driver caches on disk. A second load of the same map re-walks its zones
-(a kept `Walked` holds the whole zone and doubles the resident set). CoD2's
+(a kept `Walked` holds the whole zone and doubles the resident set; taken
+up in 34.7). CoD2's
 first frame (500-650 ms) is lavapipe's first draw of every pipeline.
 CoD4's handshake (3.2 s) is the gamestate's fragments 350 ms apart at
 `sv_maxRate` 5000 as 1.7 paces them (cod4-handshake.md 3), not a client
@@ -1382,7 +1383,8 @@ draw paths, then the frames compared on a card, below):
 - The client drops the parsed `MapWorld` once the renderer has loaded it.
   A renderer rebuild (`vid_restart` with a changed `vc_hdr`, sample count
   or image setting, CoD4's `r_applyPicmip`) reads the map again: CoD1's
-  `.bsp`, CoD2's `.d3dbsp`, CoD4's zone walked again (`cod4_fly::load`).
+  `.bsp`, CoD2's `.d3dbsp`, CoD4's zone walked again (`cod4_fly::load`;
+  since 34.7 the zone cache's walk).
 - Pipelines kept across loads beside the lit ones: the four `floatZ`
   writers, water's shader and pipelines, the CoD4 world fx pass
   (`WorldFxKeep`), and the `r_vc_normalMaps` 0 variants.
@@ -1534,6 +1536,51 @@ favours the trim. `VCOD_HEAP_TRIM=0` turns it off so the kit can run
 the same build both ways. Pending, on a card: kit pack 5's `perf-mem`
 trim A/B (`GAMES=cod4`, the build with and without `VCOD_HEAP_TRIM=0`),
 whose `change: map load (log)` row should part by the rise above.
+
+### 34.7 The zone cache: a map loaded again, and the stock zones
+
+Before, every CoD4 level load walked `common_mp`, the three sound zones
+and the map's zone afresh (the `map and stock zones` lap), the map's on
+the loading thread beside the stock ones on another. A scratch timer
+(release, this box, three runs) put the stock walk at 200-260 ms and
+150 MB of heap, mp_crash's walk and `Map::from_assets` at 140-190 ms and
+90 MB, mp_crossfire's at 145-160 ms and 100 MB, `from_assets` alone at
+8-14 ms and the `_load` zone under 1 ms. VERIFIED (scratch timer, ours).
+
+What changed: `cod4_zones::ZoneCache` keeps the `Arc<Assets>` of each
+walk under the file's path, length, modification time and bulk flag.
+`walk_level` takes the map's zone, the stock zones and `mod.ff` through
+it and then keeps those alone, so between loads it holds one level's
+zones; the join's stock walk fills it during the handshake. The level's
+`Cod4Source` shares the same `Arc`s, and `Map::from_assets` runs each load
+as before (the load mutates its `Map`). The `_load` zone is walked each
+time. Gate `a_map_loaded_again_reuses_its_walks_and_builds_the_same_level`:
+mp_crash loaded twice through one cache digests the same world, materials,
+spawn, sound files and ambient as a load through none, its second load
+walks neither its zone nor `common_mp`, and an mp_crossfire load drops
+mp_crash's zone and keeps `common_mp`. VERIFIED (ours).
+
+`client_tools cod4_load_profile` (release, this box loaded by other jobs,
+`VCOD_PROFILE_MAPS="mp_crash mp_crash mp_crossfire mp_crossfire"`, the
+list twice, three runs a side alternated, medians of the loads past the
+process's first, ms). VERIFIED (the tool's lines, ours):
+
+| | before | after |
+|---|---|---|
+| the same map again, whole zone load | 580 | 212 |
+| its `map and stock zones` lap | 350 | 9 |
+| a change to the other map, whole zone load | 636 | 350 |
+| its `map and stock zones` lap | 383 | 128 |
+| live heap between loads, mp_crash / mp_crossfire | 0 / 0 MB | 213 / 221 MB |
+
+The first load of a process is unchanged (550-840 ms both sides). The
+resident set between loads read the same on both sides in the tool (glibc
+kept the freed pages without a trim); in the client the 34.5 trim hands
+back what the cache does not hold, so the cache costs about the 213-221 MB
+of live heap on these maps. The cache is off in the client's unit tests
+(the live tests' memory cap, testing.md "CoD4 live tests", and a connect
+screen gate that times a cold load). Not taken: the change on a card, kit
+`perf-mem`'s `change: map load (log)` row.
 
 ## 35. `floatZ` written in the depth prepass, no split and copy (P22)
 
