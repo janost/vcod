@@ -5816,6 +5816,145 @@ runs):
     unit. Retail's verdict on that spot is not measured, so neither the
     collision nor the bot is changed here. Left open.
 
+### 3.13.34 The give way latched off the teammate's way, the shun let go, and the paced walks' z, 2026-12-01
+
+Retail has no bots; measured on vcod-server only, release. Four left-open
+rows of 3.13.25 to 3.13.27 and their fixes.
+
+**The paced walks' z.** 3.13.26 ran the walk from the bot's own state on
+mp_pavlov's slope at UO (seed 15 bot 6, ticks 319, 360 and 427): with the
+body's vertical velocity kept, the walk ran the bot's next ticks to a
+tenth of a unit and from tick 360 fell as the bot did; flattened, it
+turned faster, stopped under the face and arrived. VERIFIED (3.13.26's
+temporary call). The fix: `Footing::pace` is the whole velocity on the
+ground and the flat one in the air or on the rungs, and `walk_sliding`
+sets off at it; `edge_holds`, `flings`, `backs_short`, the drop check and
+the pull's walk read it. mp_ship's dome crest walk of
+`reprove::tests::a_run_on_that_leaves_the_ground_over_a_fall_lands_from_either_side`
+(pace (-122, -124, 31), the bot's) flies off at the whole pace as the bot
+did and lands flattened. VERIFIED (the test). `memo::Key::walk` keys on
+all three of the pace's components, so a walk with z is never answered
+from one without. VERIFIED (the code). On master 81fdb693b alone it moved 1.1 `re` 33 to 17 stalled,
+the nook set below 12 to 0 and UO `re` 133 to 262, 146 of them UO
+mp_brecourt seed 5's bot 4 late in the match with no waypoint at (-3313,
+1721, 39); not traced. VERIFIED (the runs).
+
+**The latch.** 3.13.27's latch kept a bot at rest while it gave way, and
+stepped straight away from the teammate, which in mp_dawnville's stair
+nook ran up the pinned teammate's way out. The fix (`driver::Giving`):
+the give way holds its spot past the bot's first step off its rest,
+until the teammate is `GIVE_WAY_REACH` (96) from where the bot stood or
+for `GIVE_WAY_TICKS` (80). The spot (`give_way_spot`) is the nearest node
+a level step or two off (`NavGraph::sidestep`) across the leg of his way
+nearest the bot, two half-widths clear of him and of every leg, else
+`GIVE_WAY_STEP` on from him as before. His way is the path he was held up
+on (`Follower::held_way`, set when `bodies_in_way` shuns or
+`mates_in_way` blocks), not his plan round the bot: read off the plan
+round, the spot of
+`bots::driver::tests::a_give_way_keeps_off_the_way_the_teammate_was_held_up_on`
+is node 3, on along the corridor past the bot. VERIFIED (the test). On
+master 81fdb693b with 3.13.27's sets, the spot off his plan round stalled
+the nook set 146 (master 12); off `held_way`, 32, all seed 133. VERIFIED
+(the runs).
+
+**The shun let go.** On that build, 1.1 mp_dawnville `re` seed 133 (32
+stalled): bot 4 at (384, -16032, 5) shuns node 1045 under the guard,
+bot 0, from 113.45 to 116.45 s and stands there through the guard's give
+way, its plan on to 1055 not walked. VERIFIED (a temporary per-tick
+print of the give way, the follower's next nodes and shun). The fix
+(`Follower::bodies_in_way`): the shun and its plan are dropped once no
+body stands within two half-widths of where each shunned body stood. The
+nook set then read 0. VERIFIED (the run). `stand_aside`'s end clears the
+shunned bodies with the shun; kept, their leaving later dropped the plan
+made after the stand aside
+(`a_body_met_head_on_in_a_corridor_is_stood_aside_for`). INFERRED (the
+code), VERIFIED (the test).
+
+**The latch in a crowd.** Measured on the current base (e67c6a040, where
+the seed reaches the script's `holdrand`) the latch moved mp_rocket's
+stalls onto its upper floor round (9000 to 9250, 5900 to 6250, 338 to
+380): 14 and 12 stall windows there at 1.1 and UO `re` against 1 and 2.
+Traced on 1.1 seed 21 (a temporary print of each bot within 250 of the
+floor: origin, speed, both rest windows, give way, next nodes, shun). At
+133.0 s bot 2 gives way to bot 4 and bot 4 to bot 2: bot 4's began while
+bot 2, already giving way, still stood with its shun. On seed 28, with the first fix below, bot 0 gives way three
+times in a row for the whole 80 ticks, to bots 4, 6 and 8 (27.45 to
+31.45 s, 34.25 to 38.25 s, 39.85 to 43.45 s), each held up in the same
+crowd and none passing. VERIFIED (the print). Two fixes:
+
+- A teammate giving way is not given way to (`give_way_among` skips the
+  bots in `BotDriver::giving`).
+- A latch that has run two rest windows ends once the bot is at rest and
+  the teammate still held up (`Rest::held`): standing aside freed
+  nothing (`a_give_way_holds_its_spot_off_the_bots_rest`).
+
+On the mp_rocket sets alone (1.1 seeds 1 to 48, UO 0 to 31) and the nook
+set, upper-floor windows and stalled bot-ticks. VERIFIED (the runs):
+
+| Build | 1.1 windows | 1.1 stalled | UO windows | UO stalled | nook stalled |
+|---|---|---|---|---|---|
+| master e67c6a040 | 1 | 91 | 2 | 43 | 18 |
+| latch, no crowd fix | 14 | 217 | 12 | 167 | 19 |
+| and no give way to a giver | 10 | 375 | | | |
+| and `GIVE_WAY_TICKS` 40 | 8 | 175 | 4 | 216 | 0 |
+| the latch ends when it freed nothing (kept) | 4 | 53 | 4 | 101 | 0 |
+| kept, `GIVE_WAY_TICKS` 40 | 5 | 53 | 7 | 191 | 0 |
+| kept, and no give way while itself shunning | 11 | 151 | 7 | 159 | 0 |
+
+Still open there: on the kept build UO mp_carentan seed 20 stalls 123 at
+(1150 to 1300, 1550 to 1650, -16): bots 0, 2, 4, 6 and 8, all shunning,
+give way along a chain (0 to 4, 2 to 8, 4 to 2, 6 to 0 at 34.0 s).
+VERIFIED (the print). Not giving way while itself shunning cuts that
+case and stalled more on mp_rocket; not kept.
+
+**`mates_in_way`'s windows.** It took a teammate as still under
+`MATE_STILL` (10) of his velocity and the bot as held up under
+`HELD_UP_SPEED` (60) of its own; pressed into a body a velocity reads 51
+and 6 by turns (3.13.25), and `mate_ticks` started over on each. The fix
+reads a bot's `Rest::still` and `Rest::held` (the pass's copy of
+`BotDriver::rests`), and a player no bot drives off his velocity
+(`mates_in_way_reads_the_bots_windows`, velocities 61 and 51 over both
+speeds). VERIFIED (the test). CoD1 does not part mates
+(`PARTS_MATES`), so only the CoD2 and CoD4 rows read it.
+
+Measured on master e67c6a040 and the branch, release, with 3.13.25's
+count of quick give-way flips and give-way bot-ticks, 3.13.27's sets.
+VERIFIED (the runs):
+
+| Build | stalled | captures | pickups | allies W | axis W | kills | quick | gives |
+|---|---|---|---|---|---|---|---|---|
+| 1.1 `re` master | 103 | 659 | 2146 | 891 | 458 | 10353 | 817 | 5896 |
+| 1.1 `re` master, redrawn | 130 | 605 | 2154 | 873 | 497 | 10494 | 881 | 6559 |
+| 1.1 `re` fix | 112 | 665 | 2173 | 892 | 446 | 10327 | 102 | 30893 |
+| 1.1 `re` fix, redrawn | 92 | 671 | 2172 | 875 | 463 | 10321 | 109 | 31514 |
+| UO `re` master | 252 | 583 | 1347 | 613 | 252 | 6484 | 564 | 4861 |
+| UO `re` master, redrawn | 186 | 541 | 1367 | 621 | 251 | 6634 | 534 | 3916 |
+| UO `re` fix | 383 | 584 | 1387 | 622 | 232 | 6489 | 94 | 22690 |
+| UO `re` fix, redrawn | 217 | 551 | 1363 | 614 | 242 | 6565 | 91 | 22626 |
+| 1.1 mp_dawnville master | 18 | 364 | 1190 | 478 | 217 | 5513 | 637 | 2775 |
+| 1.1 mp_dawnville master, redrawn | 225 | 344 | 1217 | 470 | 231 | 5463 | 557 | 2573 |
+| 1.1 mp_dawnville fix | 0 | 325 | 1161 | 468 | 218 | 5472 | 43 | 18013 |
+| 1.1 mp_dawnville fix, redrawn | 0 | 324 | 1161 | 478 | 200 | 5379 | 46 | 18741 |
+
+- VERIFIED (the runs): the quick flips fall 83 to 93% on every row. The
+  nook set's stalls go to 0 on both draws; master's redrawn 225 are seed
+  92's. Give-way bot-ticks rise five- to sevenfold: the latch holds.
+- VERIFIED (the runs, `STALLS=1`): 1.1 `re` moves +9 and -38. UO `re`
+  moves +131 and +31: mp_carentan seed 20's chain above (123), and
+  mp_rocket's upper floor, 4 and 6 windows against 2 and 0.
+- VERIFIED (the runs): CoD2 (`GAME=cod2`, mp_toujane `tdm`, seeds 1 to
+  16) reads 8 stalled on master (seed 14) and 0, kills 1467 and 1466, the
+  mate block firing 18 and 24 times; CoD4 (`GAME=cod4`, mp_crash `war`,
+  seeds 1 to 8) 0 and 17 (seed 7, bot 0 at (659, -1189, 116) mid-mantle,
+  not traced), kills 563 and 552, the block 21 and 20.
+- VERIFIED (the runs): 3.10's mp_ship run (`tdm`, 10 bots, 12 000 ticks,
+  seeds 1 to 72) reads 406 stalled on master and 123, gated 465 and 488,
+  kills 12910 and 12829.
+- Kept.
+
+Left open: a give way among teammates all held up in one crowd
+(mp_carentan seed 20 at UO, mp_rocket's upper floor).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

@@ -176,7 +176,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   step, a bot walked back to its post every other tick; latched with the
   step straight away, a guard at mp_dawnville's stair foot walked up the
   pinned teammate's way out and back (bot-navigation.md 3.13.27,
-  3.13.34).
+  3.13.34). The way is the one he was held up on (`Follower::held_way`),
+  not his plan round the bot. The latch ends once the bot has rested
+  aside and he is still held up, and a teammate giving way is not given
+  way to: held to its ticks, bots on mp_rocket's upper floor gave way to
+  each other and to a crowd for 4 s at a time.
+- A shun is let go, and the plan made again, once the bodies it keeps
+  off have left their spots (`Follower::bodies_in_way`); `stand_aside`'s
+  end clears them with the shun. Kept for `SHUN_TICKS`, the pinned bot in
+  mp_dawnville's nook stood out a guard who had given way
+  (bot-navigation.md 3.13.34).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:

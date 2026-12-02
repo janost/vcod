@@ -2067,10 +2067,13 @@ const GIVE_WAY_TICKS: u32 = 80;
 
 /// A give way under way: the spot the bot steps to, the teammate it makes
 /// room for, where the bot stood when it began, and the ticks it has left.
-/// It holds until he is [`GIVE_WAY_REACH`] from where the bot stood, or
-/// for [`GIVE_WAY_TICKS`]. Ended by the bot's own first step off its rest,
-/// it walked back to its post: on 1.1's mp_rocket a bot gave way 11 times
-/// in 5 s and moved 7 units (bot-navigation.md 3.13.34).
+/// It holds until he is [`GIVE_WAY_REACH`] from where the bot stood, for
+/// [`GIVE_WAY_TICKS`], or, two rest windows on, until the bot rests and he
+/// is still held up. Ended by the bot's own first step off its rest, it
+/// walked back to its post: on 1.1's mp_rocket a bot gave way 11 times in
+/// 5 s and moved 7 units (bot-navigation.md 3.13.27). Held to its ticks in
+/// a crowd, a bot stood out three in a row on mp_rocket's upper floor
+/// (3.13.34).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Giving {
     spot: Vec3,
@@ -2120,6 +2123,13 @@ fn give_way_among(
     if let Some(k) = giving.get(&slot).filter(|k| k.left > 0)
         && body(k.mate).is_some_and(|m| m.playing && m.origin.distance(k.from) < GIVE_WAY_REACH)
     {
+        // At rest aside and he is held up all the same: it freed nothing.
+        if GIVE_WAY_TICKS - k.left >= 2 * REST_TICKS
+            && rests.get(&slot).is_some_and(Rest::still)
+            && rests.get(&k.mate).is_some_and(Rest::held)
+        {
+            return None;
+        }
         return Some(Giving {
             left: k.left - 1,
             ..*k
@@ -3074,7 +3084,10 @@ mod tests {
     /// ended by the first step, a bot on 1.1's mp_rocket gave way 11 times
     /// in 5 s (bot-navigation.md 3.13.34). It ends once the teammate is
     /// `GIVE_WAY_REACH` from where the bot stood, or after
-    /// `GIVE_WAY_TICKS`, and the bot needs its rest again for the next.
+    /// `GIVE_WAY_TICKS`, and the bot needs its rest again for the next; or
+    /// once the bot has rested aside and he is held up all the same: on
+    /// mp_rocket's upper floor a bot stood out three latches in a row for
+    /// teammates jostling in a crowd (3.13.34).
     #[test]
     fn a_give_way_holds_its_spot_off_the_bots_rest() {
         let g = NavGraph::from_parts(vec![Vec3::ZERO], vec![Vec::new()]);
@@ -3095,17 +3108,35 @@ mod tests {
             from,
             left: GIVE_WAY_TICKS,
         };
-        let step = |mate: Vec3, k: &Giving| {
+        let step_among = |mate: Vec3, k: &Giving, rests: &BTreeMap<usize, Rest>| {
             let body = |s: usize| [Some(at(from + Vec3::Y * 12.0)), Some(at(mate))][s];
             let giving = BTreeMap::from([(0, *k)]);
-            give_way_among(&body, Some(&g), &paths, &rests, &giving, 0, &[TEAM_AXIS; 2])
+            give_way_among(&body, Some(&g), &paths, rests, &giving, 0, &[TEAM_AXIS; 2])
         };
+        let step = |mate: Vec3, k: &Giving| step_among(mate, k, &rests);
         let pinned = Vec3::new(66.0, 0.0, 0.0);
         let next = step(pinned, &k).expect("held off its rest");
         assert_eq!((next.spot, next.left), (spot, GIVE_WAY_TICKS - 1));
         assert_eq!(step(from + Vec3::Y * GIVE_WAY_REACH, &k), None);
         let last = Giving { left: 0, ..k };
         assert_eq!(step(pinned, &last), None);
+        // At rest aside, he held up where he stands: kept for a window
+        // after the bot's own, then let go.
+        let mut aside = BTreeMap::from([(0, Rest::default()), (1, Rest::default())]);
+        for _ in 0..REST_TICKS {
+            aside.get_mut(&0).unwrap().step(spot);
+            aside.get_mut(&1).unwrap().step(pinned);
+        }
+        let early = Giving {
+            left: GIVE_WAY_TICKS - 2 * REST_TICKS + 1,
+            ..k
+        };
+        assert!(step_among(pinned, &early, &aside).is_some());
+        let late = Giving {
+            left: GIVE_WAY_TICKS - 2 * REST_TICKS,
+            ..k
+        };
+        assert_eq!(step_among(pinned, &late, &aside), None);
     }
 
     /// `mates_in_way` reads a bot's still and held up off its window, not
