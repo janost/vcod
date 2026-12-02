@@ -1324,6 +1324,11 @@ otherwise.
   a probe that logs each victim from its own `waittill` thread prints them
   newest notify first. Read a take's `damage` lines in reverse before
   pinning a walk order (cod4-collision.md 3.4.1.5.1).
+- A `fast_restart` (every script `map_restart`) keeps 1.7's sector tree,
+  its static models where the last round's push-downs left them; only
+  `SV_SpawnServer` builds a fresh one. `Cod4Level::take_carry(true)` hands
+  it on, and round 2's blast order depends on it (cod4-collision.md
+  3.4.1.5.1.1).
 - Inline: `cod4-combat.md` 3.2 (the eye and gun angle bytes), 5 (the
   corpse's bit, `suicide`, the end-frame draw), 6.2 and 6.2.1 (1.7 takes a
   dropped weapon in the next frame's touch pass, falling or at rest, within
