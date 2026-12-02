@@ -1365,6 +1365,10 @@ otherwise.
 - A jump edge adds 64 to a plan (`BotWorld::JUMP_COST`): at 0, `dom` and
   `koth` bots stalled on runs of jump edges they jumped from rest and
   fell back from (bot-objectives.md 12.18, bot-navigation.md 3.13.31).
+- Jump edges stay as CoD1's walks prove them. Walked again under 1.7's
+  pmove and dropped where it missed, the spawns stayed joined, but bots
+  stalled by the dropped edges: 276 to 920 stalled bot-ticks over the
+  census (bot-navigation.md 3.13.35).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 
