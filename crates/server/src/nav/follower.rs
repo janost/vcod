@@ -825,7 +825,7 @@ impl Follower {
             let foot = leap
                 || held
                 || (fast && world.is_some_and(|world| self.creep_top(world, g)))
-                || (fast && world.is_some_and(|world| self.rest_top(world, g, body)));
+                || (fast && world.is_some_and(|world| self.rest_top(world, g, here, body)));
             let w = wp;
             // From under it, only from its floor: a ladder's head is passed
             // standing at its lip, not from the rungs a storey down.
@@ -1460,12 +1460,23 @@ impl Follower {
     /// drop to (3429, -417, 137), and ran off the lip a unit past the node
     /// into the ladder shaft at x 3354; passed within reach and found not
     /// to hold from there, the node was closed on too late to stop
-    /// (bot-navigation.md 3.13.37).
-    fn rest_top(&mut self, world: &CollisionWorld, g: &NavGraph, body: Footing) -> bool {
+    /// (bot-navigation.md 3.13.37). Only on the node's floor: held from a
+    /// step under it, bots stood still under mp_dawnville's (-1631,
+    /// -18295, 92) and never went up.
+    fn rest_top(
+        &mut self,
+        world: &CollisionWorld,
+        g: &NavGraph,
+        here: Vec3,
+        body: Footing,
+    ) -> bool {
         let (Some(&a), Some(&b)) = (self.path.get(self.next), self.path.get(self.next + 1)) else {
             return false;
         };
         let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
+        if here.z <= from.z - vcod_common::pmove::STEPSIZE {
+            return false;
+        }
         let turned = body.velocity.truncate().dot((to - from).truncate()) < 0.0;
         if !self.jumps_down(world, g) && !(turned && self.lip_rests(world, g)) {
             return false;
@@ -4921,6 +4932,50 @@ mod tests {
             Some(g.nodes[crate_top as usize].into()),
             "taken from rest"
         );
+    }
+
+    /// mp_dawnville's drop (-1631, -18295, 92) -> (-1631, -18240, 44): a
+    /// bot running away from it 31 under the node, on the floor it climbs
+    /// from, is not held there for a rest it can only make on the node
+    /// (it stood still under it for 12 s).
+    #[test]
+    fn a_drops_top_is_not_held_from_under_its_floor() {
+        let Some(world) = map_world("mp_dawnville") else {
+            return;
+        };
+        let g = graph_for("mp_dawnville", &world);
+        let node = |p: [f32; 3]| g.nearest(p).unwrap();
+        let (lip, foot) = (
+            node([-1631.3, -18294.5, 92.4]),
+            node([-1631.0, -18240.0, 44.1]),
+        );
+        assert!(g.has(lip, foot, |k| !k.jump));
+        let mut f = Follower {
+            path: vec![lip, foot],
+            dest: Some(foot),
+            proved_start: true,
+            ..Follower::default()
+        };
+        let goal = crate::bots::Goal::To(g.nodes[foot as usize].into());
+        let mut budget = 100;
+        let run = Footing {
+            still: false,
+            on_ground: true,
+            on_ladder: false,
+            velocity: Vec3::new(-10.0, -150.0, 0.0),
+        };
+        let at = [-1634.8, -18345.1, 60.1];
+        let wp = f.waypoint(
+            &g,
+            Some(&world.collision),
+            goal,
+            at,
+            run,
+            &mut budget,
+            &mut || 0,
+        );
+        assert_eq!(wp, Some(g.nodes[lip as usize].into()));
+        assert!(!f.holding(&g), "not held from under its floor");
     }
 
     /// The fall a body lives through shrinks with its health: whole, only

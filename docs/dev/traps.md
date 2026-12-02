@@ -324,7 +324,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   edge from rest. Found not to hold only once in reach, the node was
   closed on too late: bots slid off mp_ship's stair top past its jump
   over the rail, and ran off the 320 ledge's lip into the ladder shaft
-  (bot-navigation.md 3.13.37).
+  (bot-navigation.md 3.13.37). Only on the node's floor: held from a
+  step under it, bots stood still under mp_dawnville's drop at (-1631,
+  -18295, 92).
 - A bot comes to rest on a jump edge's foot node itself (`BotView::stop_on`),
   not 6 short as on a leap's foot: from 5 off, a jump up mp_pavlov's slope
   fell that the node's walk made. It jumps a jump edge once, as the walks
