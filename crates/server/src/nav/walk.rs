@@ -610,9 +610,11 @@ pub(super) fn walk_sliding(
     // spin-up from a standstill was a third of every walk.
     let mut ps = body(from, 0.0);
     let dir = (target - from.truncate()) / dist;
-    // A leap starts standing: a bot comes to rest at its foot first.
+    // A leap starts standing: a bot comes to rest at its foot first. A
+    // pace keeps its z: up or down a slope part of the run is in it
+    // (`Footing::pace`).
     if let Some(v) = pace {
-        ps.velocity = v.truncate().extend(0.0);
+        ps.velocity = v;
     } else if gait != Gait::Leap {
         ps.velocity = (dir * vcod_common::pmove::SPEED_RUN).extend(0.0);
     }

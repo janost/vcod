@@ -1511,6 +1511,12 @@ its owed game frames in a burst inside one `SV_Frame`, the appended
 burst refresh the copy first. Which gametype loads rides the host's timing;
 a step in a burst's last frame reloads the old one on every build.
 
+vcod splits by version, off the table above. 1.1 loads the game's copy (the
+old gametype, 1.1d's 8 of 8). 1.5 and UO load the table's value, the new
+gametype, which retail did in 6 of 8 runs: their burst frames refresh the
+copy before the restart in the usual timing, and the other 2 are a
+host-timing outcome vcod does not model.
+
 Live, 2026-11-30, `client-probes/probe_scriptgt` on mp_pavlov (UO
 mp_cassino), stock paks, each mode one run per build (recipe in its
 header). The probe's load 1 calls `setCvar("g_gametype", x)`, waits 1 s,
@@ -1599,12 +1605,13 @@ As implemented:
   against the live one, 1.5 and UO the loaded one against the pending one
   after applying the latch. In place, 1.5 and UO load the pending value lower
   case and 1.1 the pending value (the latch the re-registration takes), or
-  the live one under `savePersist`. Under `savePersist` the scripts are the
-  game's copy's (`RestartGametype`): `Server::update_game_cvars` takes it
+  the live one under `savePersist`. Under `savePersist` on 1.1 the scripts are
+  the game's copy's (`RestartGametype`): `Server::update_game_cvars` takes it
   from the table at the top of every game frame and settle frame, and a load
   sets it to the gametype it loaded. A `setCvar` and a `map_restart(true)`
   in one step reload the old gametype unless another frame of the same tick
-  runs before the next tick's console drain, as on retail.
+  runs before the next tick's console drain, as on 1.1d. 1.5 and UO load the
+  table's value there, as retail usually does.
 - A spawn on 1.5 and UO lower-cases the gametype ahead of the load
   (`load_scripts_with`), after `loadingnewmap` named it as set.
 - The rotation's `gametype` token clears `savePersist` against

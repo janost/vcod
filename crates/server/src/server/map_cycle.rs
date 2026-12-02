@@ -330,11 +330,11 @@ impl Server {
         } else {
             pending
         };
-        // `G_InitGame` skips `G_RegisterCvars` only under a persisting
-        // restart (1.5b `game.mp.i386.so` 0x4f17f..0x4f18b) and loads by the
-        // game's copy, which a `setCvar` since the last game frame has not
-        // reached (doc 5.5.2); otherwise the copy is the table's.
-        let script = if save_persist {
+        // `G_InitGame` skips `G_RegisterCvars` under a persisting restart
+        // and loads by the game's copy, which a `setCvar` since the last game
+        // frame has not reached. Only 1.1 models that: 1.5 and UO usually
+        // have a frame in between and load the table's value (doc 5.5.2).
+        let script = if save_persist && !self.v15() {
             self.game.gametype_copy.clone().unwrap_or(live)
         } else {
             cvar.clone()
@@ -965,6 +965,7 @@ mod tests {
     /// refreshes at the top of each game frame. A `setCvar` and a
     /// `map_restart(true)` in one step with no game frame before the command
     /// runs reload the old gametype; a frame between them loads the new one.
+    /// 1.5 and UO load the new one either way, as retail usually does.
     #[test]
     fn a_persisting_restart_loads_the_games_copy_of_the_gametype() {
         let script = |between: &str| {
@@ -976,8 +977,9 @@ mod tests {
                  go() {{ wait 1; setCvar(\"g_gametype\", \"tdm\"); {between} map_restart(true); }}"
             )
         };
-        for (between, reloads_dm) in [("", true), ("wait 0.05;", false)] {
-            for (mut sv, _) in each_build(Some(&script(between))) {
+        for (between, late_copy) in [("", true), ("wait 0.05;", false)] {
+            for (mut sv, v15) in each_build(Some(&script(between))) {
+                let reloads_dm = late_copy && !v15;
                 let build = sv.protocol().transport.version;
                 let id = sv.game.server_id;
                 let mut now = Instant::now();

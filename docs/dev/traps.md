@@ -166,9 +166,29 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   nest plate. Without it a CoD1 guard pinned a teammate in
   mp_dawnville's stair nook (bot-objectives.md 4.2.6). Still, and the
   teammate's held up, are read off the origin over half a second
-  (`driver::Rest`), not the velocity: a body pressed into a corner or a
-  teammate reads 51 and 6 units/s by turns where it stands, and the give
-  way came and went every tick (bot-navigation.md 3.13.25, 3.13.27).
+  (`driver::Rest`), not the velocity, and so are `mates_in_way`'s still
+  teammate and held up bot: a body pressed into a corner or a teammate
+  reads 51 and 6 units/s by turns where it stands, and the give way came
+  and went every tick (bot-navigation.md 3.13.25, 3.13.27, 3.13.34).
+- A give way holds its spot past the bot's first step off its rest
+  (`driver::Giving`), and the spot is a node off the teammate's way on
+  (`give_way_spot`), not straight away from him. Ended by the first
+  step, a bot walked back to its post every other tick; latched with the
+  step straight away, a guard at mp_dawnville's stair foot walked up the
+  pinned teammate's way out and back (bot-navigation.md 3.13.27,
+  3.13.34). The way is the one he was held up on (`Follower::held_way`),
+  not his plan round the bot. The latch ends once the bot has rested
+  aside and he is still held up, and a teammate giving way is not given
+  way to: held to its ticks, bots on mp_rocket's upper floor gave way to
+  each other and to a crowd for 4 s at a time.
+- A shun is let go, and the plan made again, once the bodies it keeps
+  off have left their spots (`Follower::bodies_in_way`); `stand_aside`'s
+  end clears them with the shun. Kept for `SHUN_TICKS`, the pinned bot in
+  mp_dawnville's nook stood out a guard who had given way
+  (bot-navigation.md 3.13.34). Not while another bot's plan keeps off
+  where this one stood when it was held up (`rounding`): two bots met
+  head-on each walked round the other, let go together and met again all
+  match (3.13.38).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
@@ -222,7 +242,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   nor mantle climbs more than a jump from or to. Counted, a CoD4 climber
   on mp_crash's ladder at (-91, -884, 220) planned from a mantle's foot
   at (-31, -868, 272), off the ladder's top, and slid on the rungs
-  (bot-navigation.md 3.13.31).
+  (bot-navigation.md 3.13.31). When the plan climbs from there, or from
+  another of the ends around the body, the ladder the body is on, the
+  bot heads for the far end: from mp_ship's foot at (3370, 508, 56) a
+  plan stepped to the foot beside it and up, and the bot climbed down,
+  off and up again (bot-navigation.md 3.13.37).
 - On the rungs a strafe held under a full-rate climb never turns the sideways
   pace the grab carried in. Only a released key bleeds it, so bots let the
   key go while the body slides away from the rungs' middle.
@@ -237,8 +261,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the re-proof (bot-navigation.md, "Other rules"). A change to the bot's
   jump goes in `PinJump` or `as_a_bot`, or the bot and the graph part. What a bot's jump adds (no room
   test, the ramp wait) stays out of the flood's walks: in them it reshapes
-  the graph. A jump edge is run forward whatever its drop: only the forward
-  walk jumps, so every jump edge was proved that way.
+  the graph. A jump edge is run forward whatever its drop, its jump spent
+  too (`Follower::running_off`): only the forward walk jumps, so every
+  jump edge was proved that way. Backed once the jump was made, bots
+  fell short of mp_ship's stairwell drop into a crease beside the stair
+  (bot-navigation.md 3.13.37).
 - A jump edge whose bot's jump falls from 2 units either side of its foot
   or 4 short of it is dropped where walked edges reach its top in three
   (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
@@ -275,6 +302,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   50 ms cmds, retail's too. Rest is read off the speed, not the origin: a
   slow slide on mp_rhinevalley's slope, split, ran down it off its way
   (bot-navigation.md 3.13.3).
+- A walk that re-proves an edge from the bot's body sets off at its whole
+  velocity on the ground (`Footing::pace`), z too: up a slope part of the
+  run is in it. Flattened, the walk up mp_pavlov's slope at UO arrived
+  where the bot fell, and mp_ship's dome crest walk landed where the bot
+  flew off (bot-navigation.md 3.13.26, 3.13.34).
 - A following bot runs at the graph's 190 units/s. On the ground its keys are
   cut by the weapon's `moveSpeedScale` (`nav::paced_key`), never on a jump's
   tick, in the air or on the rungs. A probe that runs the bot's own move
@@ -286,6 +318,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the top's floor, nearer the top than the foot, walks on: sent back to a foot
   level with its top, it walks off the ledge it jumped onto
   (bot-navigation.md 3.16).
+- A bot that comes onto a jump down more than a jump deep, or onto a
+  deeper drop's top from the drop's own side, faster than
+  `CREEP_TOP_PACE` holds the node (`Follower::rest_top`) and takes the
+  edge from rest. Found not to hold only once in reach, the node was
+  closed on too late: bots slid off mp_ship's stair top past its jump
+  over the rail, and ran off the 320 ledge's lip into the ladder shaft
+  (bot-navigation.md 3.13.37). Only on the node's floor: held from a
+  step under it, bots stood still under mp_dawnville's drop at (-1631,
+  -18295, 92). Not on the head of a ladder whose fall kills: held on
+  mp_ship's crow's nest plate, a bot walked off the nest's rim.
 - A bot comes to rest on a jump edge's foot node itself (`BotView::stop_on`),
   not 6 short as on a leap's foot: from 5 off, a jump up mp_pavlov's slope
   fell that the node's walk made. It jumps a jump edge once, as the walks
@@ -511,9 +553,10 @@ otherwise.
   gametype back. A restart never loads the pending one (map-cycle doc
   5.5.1).
 - A script's `setCvar("g_gametype", x)` is a forced set: no latch, and every
-  build's next restart runs `x`. A persisting one loads by the game's copy,
-  which takes `x` only at the next game frame's top
-  (`Server::update_game_cvars`). The script writes only
+  build's next restart runs `x`. On 1.1 a persisting one loads by the game's
+  copy, which takes `x` only at the next game frame's top
+  (`Server::update_game_cvars`); 1.5 and UO load `x` (map-cycle doc 5.5.2).
+  The script writes only
   its own table; `Server::adopt_script_gametype` carries it to the engine,
   so code that reads the pending gametype calls it first. Gametype compares
   fold case, and 1.5 and UO store the gametype lower case (map-cycle doc
@@ -1118,6 +1161,14 @@ otherwise.
   the turn (bot-navigation.md 3.13.24). A turn blocked again after a
   back-off that made no ground in contact gets the driver out: backed
   off again, the riders sat to the 5 s of contact (3.13.30).
+- A hull with no room for the box of its half length where it stands
+  plans first with the nodes behind it within `LOOK_AHEAD` shut out
+  (`plan_route`'s `behind`). Set off behind, it turned in place in
+  mp_cassino's lane and on its raised road against the walls to the 5 s
+  of contact (bot-navigation.md 3.13.36). Backing to a waypoint behind,
+  steered by the back, a look-ahead cut short at a bend, and braking into
+  bends at speed were measured and not kept; the braking moved the UO
+  bots gate's seed 17 into 3.13.22's roof dent fall (3.13.36).
 
 ## CoD2 1.3
 
@@ -1235,7 +1286,10 @@ otherwise.
   `bulletTrace` (`SV_Trace`) also passes what shares the pass entity's
   owner, a thrower's other grenade; `bulletTracePassed` and
   `sightTracePassed` (`SV_TracePassed`) do not (`cod4-collision.md`
-  3.4.1.3). A static model's contact takes its surface's contents, not the world
+  3.4.1.3). A model-less script model is a point, not its ±1 link box,
+  and the passed traces' sight kernel stops every line aimed at it within
+  1, short of it or past: its backoff is a length, the trace's a fraction
+  (`cod4-collision.md` 3.4.1.6). A static model's contact takes its surface's contents, not the world
   trace's; the bullet take compares them (`cod4-collision.md` 3.4.1,
   3.4.1.2).
 
@@ -1342,6 +1396,10 @@ otherwise.
 - A jump edge adds 64 to a plan (`BotWorld::JUMP_COST`): at 0, `dom` and
   `koth` bots stalled on runs of jump edges they jumped from rest and
   fell back from (bot-objectives.md 12.18, bot-navigation.md 3.13.31).
+- Jump edges stay as CoD1's walks prove them. Walked again under 1.7's
+  pmove and dropped where it missed, the spawns stayed joined, but bots
+  stalled by the dropped edges: 276 to 920 stalled bot-ticks over the
+  census (bot-navigation.md 3.13.35).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 
