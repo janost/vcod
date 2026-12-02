@@ -242,7 +242,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   nor mantle climbs more than a jump from or to. Counted, a CoD4 climber
   on mp_crash's ladder at (-91, -884, 220) planned from a mantle's foot
   at (-31, -868, 272), off the ladder's top, and slid on the rungs
-  (bot-navigation.md 3.13.31). When the plan climbs from there, or from
+  (bot-navigation.md 3.13.31). Only the ends of the climbs whose foot the
+  body stands over count, where there are any (`NavGraph::ladder_ends`):
+  all counted, a climber at 424 on mp_ship's ladder at (3454, 340) planned
+  from a ledge beside it at the foot of a 56-unit rise, and pressed for
+  it on the rungs while its goal moved (bot-navigation.md 3.13.39). When the plan climbs from there, or from
   another of the ends around the body, the ladder the body is on, the
   bot heads for the far end: from mp_ship's foot at (3370, 508, 56) a
   plan stepped to the foot beside it and up, and the bot climbed down,
