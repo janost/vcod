@@ -68,7 +68,7 @@ pub(crate) fn locational4(
     mask: u32,
 ) -> Option<Tr> {
     let owner = owner_num(host, pass);
-    locational_passing(host, cx, start, end, Pass { ent: pass, owner }, mask)
+    locational_passing(host, cx, start, end, Pass { ent: pass, owner }, mask, false)
 }
 
 /// `r.ownerNum` of entity `n` as the pass record reads it (0x817d0c5..0x817d0f8):
@@ -83,8 +83,12 @@ pub(crate) fn owner_num(host: &GameHost, n: u32) -> Option<u32> {
 }
 
 /// [`locational4`] skipping what `pass` skips: `SV_Trace`'s record
-/// (0x817dd03..0x817dd56) or `SV_TracePassed`'s pass (0x817d6e5..0x817d70b),
-/// which keeps the pass entity's owner out of it.
+/// (0x817dd03..0x817dd56) or, with `sight`, `SV_TracePassed`'s pass
+/// (0x817d6e5..0x817d70b), which keeps the pass entity's owner out of it.
+/// A model-less script model is a box of no size: `SV_Trace` sweeps it as
+/// `CM_Trace`'s temp box capsule, `SV_TracePassed` through the sight test
+/// ([`vcod_cod4::collision::sight_meets_point`]), which stops it as a hit
+/// at fraction 0 (cod4-collision.md 3.4.1.6).
 fn locational_passing(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -92,6 +96,7 @@ fn locational_passing(
     end: Vec3,
     pass: Pass,
     mask: u32,
+    sight: bool,
 ) -> Option<Tr> {
     let mut t = trace4(host, start, end, Vec3::ZERO, Vec3::ZERO, pass.ent, mask)?;
     // A nearer contact takes the entity's number and contents
@@ -121,6 +126,22 @@ fn locational_passing(
         t.contents = contents;
         t.entity_num = b.id.0;
         t.walkable = m.normal.z >= 0.7;
+    }
+    let bare = crate::game::cod4::entity_damage::bare_script_models(host, cx, mask);
+    for b in bare.iter().filter(|b| !pass.skips(b.id.0, None)) {
+        if !sight {
+            let body = vcod_common::movetrace::Body {
+                entity: b.id.0,
+                origin: b.origin,
+                mins: Vec3::ZERO,
+                maxs: Vec3::ZERO,
+                contents: b.contents,
+            };
+            t.fold_capsule(start, end, Vec3::ZERO, Vec3::ZERO, &body);
+        } else if vcod_cod4::collision::sight_meets_point(start, end, b.origin) {
+            t.fraction = 0.0;
+            t.entity_num = b.id.0;
+        }
     }
     let limit = if t.startsolid { 0.0 } else { t.fraction };
     let skip = (pass.ent < WORLD)
@@ -233,7 +254,8 @@ impl Query {
             ent: self.pass,
             owner: None,
         };
-        locational_passing(host, cx, self.start, self.end, pass, self.mask).unwrap_or_default()
+        locational_passing(host, cx, self.start, self.end, pass, self.mask, true)
+            .unwrap_or_default()
     }
 }
 

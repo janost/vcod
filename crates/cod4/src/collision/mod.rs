@@ -411,6 +411,85 @@ fn box_misses(start: Vec3, end: Vec3, lo: Vec3, hi: Vec3, fraction: f32) -> bool
     false
 }
 
+/// Whether `SV_TracePassed`'s temp box arm (0x817d744 into
+/// `CM_TransformedBoxSightTrace` 0x811dfe6 and 0x811c4ee) stops a point
+/// sweep on a box of no size at `at`, a model-less script model's
+/// (cod4-collision.md 3.4.1.6). The sweep's bounds must reach the box grown
+/// by 1 (0x811c914..0x811c9a0). Then the capsule's arms, each of them the
+/// point: a start above or below tries the sphere first and goes on to the
+/// cylinder only while moving toward it (0x811cabe..0x811cad4,
+/// 0x811cd4f..0x811ce2e); the cylinder (0x811cada..0x811cd3a); the sphere
+/// again for a sweep that ends above or below it from level or beyond
+/// (0x811cb69..0x811cc3f). With no radius only a line through the point
+/// meets it, as the rounding of each discriminant decides; the contact's
+/// backoff, `0.125 b / |d|` (0x811ba72..0x811ba80, 0x811cc88..0x811cc94), is
+/// a length where the trace's is a fraction, so a line aimed at the point
+/// stops even when it ends short of it.
+pub fn sight_meets_point(start: Vec3, end: Vec3, at: Vec3) -> bool {
+    let (s, e) = (start - at, end - at);
+    for i in 0..3 {
+        if s[i].min(e[i]) > 1.0 || s[i].max(e[i]) < -1.0 {
+            return false;
+        }
+    }
+    let d = e - s;
+    if s.z != 0.0 {
+        if sight_sphere(s, d) {
+            return true;
+        }
+        if !(s.z > 0.0 && d.z < 0.0 || s.z < 0.0 && d.z > 0.0) {
+            return false;
+        }
+    }
+    let (s64, d64) = (s.as_dvec3(), d.as_dvec3());
+    let c = s64.x * s64.x + s64.y * s64.y;
+    if c <= 0.0 {
+        // On the axis: inside unless off the point's height (0x811ce33).
+        if s.z == 0.0 {
+            return true;
+        }
+    } else {
+        // The squared length and the discriminant kept on the stack, `b`,
+        // the discriminant and the length stored (0x811cc44..0x811ccdc).
+        let b = s64.x * d64.x + s64.y * d64.y;
+        let a = d64.x * d64.x + d64.y * d64.y;
+        let disc = b * b - a * c;
+        if b < 0.0 && disc >= 0.0 {
+            let b = f64::from(b as f32);
+            let f0 = (-b - f64::from(disc as f32).sqrt()) / f64::from(a as f32);
+            let len = f64::from(s64.length() as f32);
+            let f = f0 + f64::from(CLIP_EPS) * b / len;
+            if f < 1.0 && (s64.z + f0 * d64.z) as f32 == 0.0 {
+                return true;
+            }
+        }
+    }
+    if e.z > 0.0 {
+        return s.z <= 0.0 && sight_sphere(s, d);
+    }
+    e.z < 0.0 && s.z >= 0.0 && sight_sphere(s, d)
+}
+
+/// The sight trace's sphere test (0x811b99e) of no radius about the
+/// origin, `s` the start and `d` the sweep: whether it blocks. The sweep's
+/// squared length comes off the trace work as a float.
+fn sight_sphere(s: Vec3, d: Vec3) -> bool {
+    let (s, d) = (s.as_dvec3(), d.as_dvec3());
+    let c = s.length_squared();
+    if c <= 0.0 {
+        return true;
+    }
+    let b = s.dot(d);
+    let a = f64::from(d.length_squared() as f32);
+    let disc = b * b - a * c;
+    if b >= 0.0 || disc < 0.0 {
+        return false;
+    }
+    let b = f64::from(b as f32);
+    let f0 = (-b - f64::from(disc as f32).sqrt()) / a;
+    f0 + f64::from(CLIP_EPS) * b / f64::from(c.sqrt() as f32) < 1.0
+}
+
 /// `XModelTraceLine` (cod4_lnxded 0x81c5f14, iw3mp.exe 0x58c5a0): a
 /// point sweep against an xmodel's collision surfaces, `start` and `end`
 /// in the model's frame at its bind pose. Each surface whose contents
@@ -879,6 +958,49 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `radius_damage` take's `pass` rows (cod4-collision.md 3.4.1.6):
+    /// `bulletTracePassed` by a model-less script model on retail mp_crash,
+    /// a sweep's start and end off its origin and whether it passed.
+    #[test]
+    fn a_sight_sweep_aimed_at_a_bare_point_stops_short_of_it() {
+        let at = Vec3::new(429.0, 126.0, 1540.0);
+        let v = Vec3::new;
+        let y = |dx: f32, dz: f32| (v(dx, -150.0, dz), v(dx, 150.0, dz));
+        let from = v(0.0, -150.0, 0.0);
+        let rows = [
+            (y(0.0, 0.0), false),
+            (y(0.01, 0.0), true),
+            (y(0.1, 0.0), true),
+            (y(0.5, 0.0), true),
+            (y(0.99, 0.0), true),
+            (y(1.5, 0.0), true),
+            (y(0.0, 0.5), true),
+            (y(0.0, -0.5), true),
+            (y(-0.5, 0.0), true),
+            ((from, Vec3::ZERO), false),
+            ((from, v(0.0, -0.1, 0.0)), false),
+            ((from, v(0.0, -0.2, 0.0)), false),
+            ((from, v(0.0, -0.5, 0.0)), false),
+            ((from, v(0.5, 0.0, 0.0)), true),
+            ((from, v(0.0, -0.9, 0.0)), false),
+            ((from, v(0.0, -0.99, 0.0)), false),
+            ((from, v(0.0, -1.01, 0.0)), true),
+            ((from, v(0.0, -1.5, 0.0)), true),
+            ((from, v(0.01, -0.5, 0.0)), true),
+            ((v(-150.0, 0.0, 0.0), v(-0.5, 0.0, 0.0)), false),
+            ((v(0.0, 0.0, -150.0), v(0.0, 0.0, -0.5)), false),
+            ((v(0.0, 0.0, 150.0), v(0.0, 0.0, 0.5)), false),
+            ((Vec3::splat(-100.0), Vec3::splat(100.0)), false),
+            ((Vec3::splat(-100.0), Vec3::splat(-0.3)), false),
+            ((v(0.0, 0.5, 0.0), v(0.0, 150.0, 0.0)), true),
+            ((v(0.0, -0.5, 0.0), v(0.0, 150.0, 0.0)), false),
+        ];
+        for ((s, e), passed) in rows {
+            let met = sight_meets_point(at + s, at + e, at);
+            assert_eq!(!met, passed, "{s} to {e}");
+        }
+    }
 
     fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
         words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {

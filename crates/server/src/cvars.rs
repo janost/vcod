@@ -80,6 +80,12 @@ pub mod flag {
     pub const LATCH: u16 = 0x20;
     pub const ROM: u16 = 0x40;
     pub const CHEAT: u16 = 0x200;
+    /// 1.5's and UO's `setCvar(name, value, true)`: serverinfo until the next
+    /// level load clears it (cod11-map-cycle.md 5.5.2, "The 0x2000 flag").
+    pub const SCRIPT_SERVERINFO: u16 = 0x2000;
+    /// What `Cvar_InfoString` of the serverinfo takes, and `cvarlist`'s `S`
+    /// (1.5b 0x8094623, 0x8073c11).
+    pub const ANY_SERVERINFO: u16 = SERVERINFO | SCRIPT_SERVERINFO;
     /// Bit and letter, in the order `cvarlist` prints them.
     pub const COLUMNS: [(u16, char); 7] = [
         (SERVERINFO, 'S'),
@@ -395,6 +401,11 @@ impl Cvars {
                 continue;
             }
             for (bit, letter) in flag::COLUMNS {
+                let bit = if bit == flag::SERVERINFO {
+                    flag::ANY_SERVERINFO
+                } else {
+                    bit
+                };
                 out.push(if c.flags & bit != 0 { letter } else { ' ' });
             }
             out.push_str(&format!(" {} \"{}\"\n", c.name, c.value));

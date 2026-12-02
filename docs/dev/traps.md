@@ -538,6 +538,9 @@ otherwise.
   so code that reads the pending gametype calls it first. Gametype compares
   fold case, and 1.5 and UO store the gametype lower case (map-cycle doc
   5.5.2).
+- 1.5's and UO's serverinfo is every cvar with `0x4` or `0x2000`, the bit
+  `setCvar(name, value, true)` sets and each load clears. Read it through
+  `flag::ANY_SERVERINFO`, never `SERVERINFO` alone (map-cycle doc 5.5.2).
 - A configstring change goes out as a `d` ahead of the client commands
   that name it: the announcer's `s 4` needs `d 528` first. Retail sends
   `iprintln` as `f` (to all, or to the receiver alone), and the serverinfo
@@ -1252,7 +1255,10 @@ otherwise.
   `bulletTrace` (`SV_Trace`) also passes what shares the pass entity's
   owner, a thrower's other grenade; `bulletTracePassed` and
   `sightTracePassed` (`SV_TracePassed`) do not (`cod4-collision.md`
-  3.4.1.3). A static model's contact takes its surface's contents, not the world
+  3.4.1.3). A model-less script model is a point, not its ±1 link box,
+  and the passed traces' sight kernel stops every line aimed at it within
+  1, short of it or past: its backoff is a length, the trace's a fraction
+  (`cod4-collision.md` 3.4.1.6). A static model's contact takes its surface's contents, not the world
   trace's; the bullet take compares them (`cod4-collision.md` 3.4.1,
   3.4.1.2).
 
