@@ -17,8 +17,7 @@ By how much a player notices.
 
 - A blast walks its victims in entity order where retail walks its area
   list's world sector tree: the `damage` notifies and the callbacks come
-  in another order (cod4-collision.md 3.4.1.5). A script trace meets no
-  model-less script model's link box (cod4-combat.md 10.10.1).
+  in another order (cod4-collision.md 3.4.1.5).
 
 ## 2. Not gaps
 

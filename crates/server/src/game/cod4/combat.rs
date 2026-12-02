@@ -1010,8 +1010,8 @@ impl Cod4Level {
     /// `G_LocationalTrace` (0x80b4020) under the melee's mask meets the
     /// script models (contents 0x2080) and the grenades (0x2100) by their
     /// models' collision, all but the grenades `slot` threw (the pass
-    /// record's owned-by test), and the brush entities (cod4-collision.md
-    /// 3.4.1.5).
+    /// record's owned-by test), a model-less script model as a point
+    /// (3.4.1.6), and the brush entities (cod4-collision.md 3.4.1.5).
     fn melee_contact(
         &mut self,
         slot: usize,
@@ -1028,6 +1028,9 @@ impl Cod4Level {
                 .filter(|(_, owner, _)| *owner != Some(slot as u32))
                 .map(|(b, _, _)| b),
         );
+        let bare = self
+            .rt
+            .with_host(|h, cx| super::entity_damage::bare_script_models(h, cx, MASK_MELEE));
         let corners = melee_ends(eye, [forward, right, up]);
         let rays = corners.iter().map(|&end| (eye, end, false));
         let edges = [
@@ -1051,6 +1054,18 @@ impl Cod4Level {
                         startsolid: false,
                     };
                     met = Some((b.id.0, [h.model, h.tag, h.part]));
+                }
+            }
+            for p in &bare {
+                if let Some(t) = p.trace(from, to, c.fraction) {
+                    c = Contact {
+                        fraction: t.fraction,
+                        client: None,
+                        hit_location: 0,
+                        surface_flags: 0,
+                        startsolid: t.startsolid,
+                    };
+                    met = Some((p.id.0, Default::default()));
                 }
             }
             if let Some((n, t)) = self.brush_trace(from, to, c.fraction, MASK_MELEE) {
@@ -2429,6 +2444,26 @@ pub(super) const CONTENTS_CORPSE_FRESH: u32 = 0x400_4000;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The knife meets a model-less script model as `SV_PointTraceToEntity`'s
+    /// box arm does (0x817dd6a): a point at its origin, met by the middle ray
+    /// through it and by none 0.5 aside (cod4-collision.md 3.4.1.6).
+    #[test]
+    fn a_knife_meets_a_bare_script_model_only_through_its_origin() {
+        // Open air over the map's middle, clear of the probe's models.
+        let eye = Vec3::new(429.0, 326.0, 1540.0);
+        for (aside, met) in [(0.0, true), (0.5, false)] {
+            let at = eye + Vec3::new(30.0, aside, 0.0);
+            let Some((mut level, id)) = super::super::entity_damage::bare_point_level_for_test(at)
+            else {
+                return;
+            };
+            let axes = [Vec3::X, Vec3::NEG_Y, Vec3::Z];
+            let contact = level.melee_contact(0, eye, axes, &HashMap::new());
+            let number = contact.and_then(|(_, _, m)| m).map(|(n, _)| n);
+            assert_eq!(number, met.then_some(id.0), "{aside}");
+        }
+    }
 
     /// The melee's ends as the 64-bit stack forms them (0x80a24a3..0x80a2503):
     /// every input of the grid lands on `F80`'s answer, and the float form
