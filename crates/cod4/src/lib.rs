@@ -11,6 +11,7 @@ pub mod drawsurf;
 pub mod dynent;
 pub mod fx;
 pub mod fx_phys;
+pub mod gunner_place;
 pub mod hud;
 pub mod image;
 pub mod install;

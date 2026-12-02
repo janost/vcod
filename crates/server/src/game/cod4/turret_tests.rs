@@ -472,6 +472,7 @@ fn a_mounted_guns_impacts_name_the_gun() {
 /// gunner's origin going in, the placed origin before the trace down.
 /// vcod's float placement put the first an ulp off in x (`tag_weapon`'s
 /// quat) and the second in y (the rows' blend).
+/// The client's placement vectors (9.2.3) run on the same rows.
 #[test]
 fn the_gunner_is_placed_to_the_bit_as_1_7_places_him() {
     use super::turret_place as tp;
@@ -492,6 +493,23 @@ fn the_gunner_is_placed_to_the_bit_as_1_7_places_him() {
     let anims = set.anims.clone();
     let rows = tp::turret_rows(&anims, |n| set.clip(&*src, n), LEGS).unwrap();
     let v = |b: [u32; 3]| Vec3::from_array(b.map(f32::from_bits));
+    // The client's vectors (cod4-gsc.md 9.2.3) run on these rows.
+    let vectors = include_str!("../../../../cod4/tests/fixtures/gunner_place/client-vectors.txt");
+    let full = vcod_cod4::gunner_place::turret_rows(&anims, |n| set.clip(&*src, n), LEGS).unwrap();
+    let leaves: Vec<String> = full
+        .iter()
+        .enumerate()
+        .flat_map(|(r, row)| {
+            row.iter().enumerate().map(move |(c, l)| {
+                let w = [l.trans.x, l.trans.y, l.trans.z, l.rot[0], l.rot[1]];
+                let w: Vec<String> = w.iter().map(|x| format!("{:08x}", x.to_bits())).collect();
+                format!("leaf {r} {c} {}", w.join(" "))
+            })
+        })
+        .collect();
+    let fixture: Vec<&str> = vectors.lines().filter(|l| l.starts_with("leaf ")).collect();
+    assert_eq!(leaves, fixture);
+    assert!(vectors.contains(&format!("inc {:08x}", inc.to_bits())));
     let gun = Vec3::new(-720.0, 68.0, 290.0);
     let axis = tp::angles_to_axis([0.0; 3]);
     for (yaw, from, to) in [
