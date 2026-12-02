@@ -5867,8 +5867,8 @@ body stands within two half-widths of where each shunned body stood. The
 nook set then read 0. VERIFIED (the run). `stand_aside`'s end clears the
 shunned bodies with the shun; kept, their leaving later dropped the plan
 made after the stand aside
-(`a_body_met_head_on_in_a_corridor_is_stood_aside_for`). INFERRED (the
-code), VERIFIED (the test).
+(`a_body_met_head_on_in_a_corridor_is_stood_aside_for`). VERIFIED (the
+test).
 
 **The latch in a crowd.** Measured on the current base (e67c6a040, where
 the seed reaches the script's `holdrand`) the latch moved mp_rocket's
