@@ -276,6 +276,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   jumps up mp_pavlov's slope at UO landed only from their node, and bots
   slid back down the face from theirs, one jump edge after another
   (bot-navigation.md 3.13.26).
+- A walked edge on one floor whose walk from its foot, 4 units either side
+  of it or 4 short of it drops into a pocket it leaves only by a jump is
+  dropped where walked edges reach its top in three
+  (`NavGraph::drop_shaky_walks`); one with no way round stays. Kept, the
+  edges by mp_cassino's roof dent at UO, a unit off its corner, dropped
+  bots that passed the node a few units off into it, fall after fall
+  (bot-navigation.md 3.13.43).
 - A jump edge whose walk on from where the body passed its first node
   arrives without the jump cues none (`walked_jump`) only while the body
   closes on the top. Held off for good, a bot on mp_chateau's stair at UO
