@@ -1125,6 +1125,9 @@ checks keys and both arms. VERIFIED (the test).
   centre meets that sphere alone, though it crosses the cylinder's band
   first. VERIFIED (the instructions 0x811d484..0x811d49c,
   0x811db38..0x811dce4; the gate below).
+- `bulletTracePassed` and `sightTracePassed` meet that capsule through
+  the sight kernel instead, which blocks a line aimed at it ending within
+  1 of its box (cod4-collision.md 3.4.1.7). VERIFIED (the take there).
 - A player's capsule stands where its last cmd linked it
   (`SV_LinkEntity` in the think), not where the last frame did: the
   gate's normals read a frame late without it. VERIFIED (the gate).

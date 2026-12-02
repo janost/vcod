@@ -414,80 +414,115 @@ fn box_misses(start: Vec3, end: Vec3, lo: Vec3, hi: Vec3, fraction: f32) -> bool
 /// Whether `SV_TracePassed`'s temp box arm (0x817d744 into
 /// `CM_TransformedBoxSightTrace` 0x811dfe6 and 0x811c4ee) stops a point
 /// sweep on a box of no size at `at`, a model-less script model's
-/// (cod4-collision.md 3.4.1.6). The sweep's bounds must reach the box grown
-/// by 1 (0x811c914..0x811c9a0). Then the capsule's arms, each of them the
-/// point: a start above or below tries the sphere first and goes on to the
-/// cylinder only while moving toward it (0x811cabe..0x811cad4,
-/// 0x811cd4f..0x811ce2e); the cylinder (0x811cada..0x811cd3a); the sphere
-/// again for a sweep that ends above or below it from level or beyond
-/// (0x811cb69..0x811cc3f). With no radius only a line through the point
-/// meets it, as the rounding of each discriminant decides; the contact's
-/// backoff, `0.125 b / |d|` (0x811ba72..0x811ba80, 0x811cc88..0x811cc94), is
-/// a length where the trace's is a fraction, so a line aimed at the point
-/// stops even when it ends short of it.
+/// (cod4-collision.md 3.4.1.6): [`sight_meets_capsule`] with no box.
 pub fn sight_meets_point(start: Vec3, end: Vec3, at: Vec3) -> bool {
-    let (s, e) = (start - at, end - at);
+    sight_meets_capsule(start, end, at, Vec3::ZERO, Vec3::ZERO)
+}
+
+/// Whether `SV_TracePassed`'s temp box arm (0x817d998 into
+/// `CM_TransformedBoxSightTrace` 0x811dfe6 and 0x811c4ee) stops a point
+/// sweep on the temp box `mins..maxs` at `origin`, unturned: a client's body,
+/// a model-less script model (cod4-collision.md 3.4.1.6, 3.4.1.7). The
+/// sweep's bounds must reach the box grown by 1 (0x811c914..0x811c9a0).
+/// Then the box as a capsule, its radius the lesser of the x and z halves
+/// (0x811ca80): a start above the top sphere or below the bottom one tries
+/// that sphere first and goes on to the cylinder only while moving toward
+/// it (0x811cabe..0x811cad4, 0x811cd4f..0x811ce2e); the cylinder
+/// (0x811cada..0x811cd3a); the sphere again for a sweep that ends above or
+/// below it from level or beyond (0x811cb69..0x811cc3f). The contact's
+/// backoff, `0.125 b / |d|` (0x811ba72..0x811ba80, 0x811cc88..0x811cc94), is
+/// a length where the trace's is a fraction, so a line aimed at the capsule
+/// stops even when it ends short of it, inside the grown bounds.
+pub fn sight_meets_capsule(start: Vec3, end: Vec3, origin: Vec3, mins: Vec3, maxs: Vec3) -> bool {
+    // Into the model's frame, each coordinate stored (0x811e06e..0x811e093).
+    let (s, e) = (start - origin, end - origin);
     for i in 0..3 {
-        if s[i].min(e[i]) > 1.0 || s[i].max(e[i]) < -1.0 {
+        let (lo, hi) = (f64::from(s[i].min(e[i])), f64::from(s[i].max(e[i])));
+        if lo > f64::from(maxs[i]) + 1.0 || hi < f64::from(mins[i]) - 1.0 {
             return false;
         }
     }
     let d = e - s;
-    if s.z != 0.0 {
-        if sight_sphere(s, d) {
+    // The capsule, its halves kept on the stack (0x811ca0a..0x811cab9).
+    let centre = (mins.as_dvec3() + maxs.as_dvec3()) * 0.5;
+    let half = maxs.as_dvec3() - centre;
+    let r = (if half.x > half.z { half.z } else { half.x }) as f32;
+    let h64 = half.z - f64::from(r);
+    let h = h64 as f32;
+    let c = centre.as_vec3();
+    let top = Vec3::new(c.x, c.y, (centre.z + h64) as f32);
+    let bottom = Vec3::new(c.x, c.y, (centre.z - h64) as f32);
+    if s.z > top.z {
+        if sight_sphere(s, d, top, r) {
             return true;
         }
-        if !(s.z > 0.0 && d.z < 0.0 || s.z < 0.0 && d.z > 0.0) {
+        if d.z >= 0.0 {
+            return false;
+        }
+    } else if bottom.z > s.z {
+        if sight_sphere(s, d, bottom, r) {
+            return true;
+        }
+        if d.z <= 0.0 {
             return false;
         }
     }
     let (s64, d64) = (s.as_dvec3(), d.as_dvec3());
-    let c = s64.x * s64.x + s64.y * s64.y;
-    if c <= 0.0 {
-        // On the axis: inside unless off the point's height (0x811ce33).
-        if s.z == 0.0 {
+    let (rx, ry, rz) = (s64.x - centre.x, s64.y - centre.y, s64.z - centre.z);
+    let rr = f64::from(r);
+    let cc = rx * rx + ry * ry - rr * rr;
+    if cc <= 0.0 {
+        // Inside the radius: blocks unless off the height (0x811ce33).
+        if rz.abs() as f32 <= h {
             return true;
         }
     } else {
-        // The squared length and the discriminant kept on the stack, `b`,
-        // the discriminant and the length stored (0x811cc44..0x811ccdc).
-        let b = s64.x * d64.x + s64.y * d64.y;
+        // `b` and the discriminant kept on the stack, `b`, `a`, the
+        // discriminant and the xy length stored (0x811cb35..0x811ccdc).
+        let b = rx * d64.x + ry * d64.y;
         let a = d64.x * d64.x + d64.y * d64.y;
-        let disc = b * b - a * c;
+        let disc = b * b - a * cc;
         if b < 0.0 && disc >= 0.0 {
+            let (sx, sy) = (f64::from(rx as f32), f64::from(ry as f32));
+            let len = f64::from((sx * sx + sy * sy).sqrt() as f32);
             let b = f64::from(b as f32);
-            let f0 = (-b - f64::from(disc as f32).sqrt()) / f64::from(a as f32);
-            let len = f64::from(s64.length() as f32);
-            let f = f0 + f64::from(CLIP_EPS) * b / len;
-            if f < 1.0 && (s64.z + f0 * d64.z) as f32 == 0.0 {
-                return true;
+            let back = b * f64::from(CLIP_EPS) / len;
+            let f = (-b - f64::from(disc as f32).sqrt()) / f64::from(a as f32) + back;
+            if f < 1.0 {
+                let z = (f64::from(s.z) + (f - back) * d64.z - f64::from(c.z)).abs();
+                if z as f32 <= h {
+                    return true;
+                }
             }
         }
     }
-    if e.z > 0.0 {
-        return s.z <= 0.0 && sight_sphere(s, d);
+    if e.z > top.z {
+        return s.z <= top.z && sight_sphere(s, d, top, r);
     }
-    e.z < 0.0 && s.z >= 0.0 && sight_sphere(s, d)
+    bottom.z > e.z && s.z >= bottom.z && sight_sphere(s, d, bottom, r)
 }
 
-/// The sight trace's sphere test (0x811b99e) of no radius about the
-/// origin, `s` the start and `d` the sweep: whether it blocks. The sweep's
-/// squared length comes off the trace work as a float.
-fn sight_sphere(s: Vec3, d: Vec3) -> bool {
-    let (s, d) = (s.as_dvec3(), d.as_dvec3());
-    let c = s.length_squared();
+/// The sight trace's sphere test (0x811b99e) of radius `r` about `centre`,
+/// `s` the start and `d` the sweep: whether it blocks. The sweep's squared
+/// length comes off the trace work as a float.
+fn sight_sphere(s: Vec3, d: Vec3, centre: Vec3, r: f32) -> bool {
+    let rel = s.as_dvec3() - centre.as_dvec3();
+    let d = d.as_dvec3();
+    let rr = f64::from(r);
+    let c = rel.length_squared() - rr * rr;
     if c <= 0.0 {
         return true;
     }
-    let b = s.dot(d);
+    let b = rel.dot(d);
     let a = f64::from(d.length_squared() as f32);
     let disc = b * b - a * c;
     if b >= 0.0 || disc < 0.0 {
         return false;
     }
+    let len = f64::from(rel.as_vec3().as_dvec3().length() as f32);
     let b = f64::from(b as f32);
     let f0 = (-b - f64::from(disc as f32).sqrt()) / a;
-    f0 + f64::from(CLIP_EPS) * b / f64::from(c.sqrt() as f32) < 1.0
+    f0 + f64::from(CLIP_EPS) * b / len < 1.0
 }
 
 /// `XModelTraceLine` (cod4_lnxded 0x81c5f14, iw3mp.exe 0x58c5a0): a
@@ -999,6 +1034,26 @@ mod tests {
         for ((s, e), passed) in rows {
             let met = sight_meets_point(at + s, at + e, at);
             assert_eq!(!met, passed, "{s} to {e}");
+        }
+    }
+
+    /// The passed-trace body take (cod4-collision.md 3.4.1.7): each row's
+    /// `bulletTracePassed` by a standing test client's capsule on retail
+    /// mp_crash. A line aimed at it blocks when it ends within the box grown
+    /// by 1, short of the capsule or not.
+    #[test]
+    fn a_sight_sweep_aimed_at_a_body_stops_within_its_grown_box() {
+        const GSC: &str =
+            include_str!("../../tests/fixtures/gsc/body_passed/maps/mp/gametypes/war.gsc");
+        const TAKE: &str = include_str!("../../tests/fixtures/clip/body-passed-mp_crash-1.7.txt");
+        let o = Vec3::new(429.0, 126.0, 134.642);
+        let rows = crate::testing::body_passed_rows(GSC);
+        assert_eq!(rows.len(), 21);
+        for (name, s, e) in rows {
+            let passed = crate::testing::body_passed_take(TAKE, name)[0] == "1";
+            let (mins, maxs) = (crate::pmove::PLAYER_MINS, crate::pmove::PLAYER_MAXS);
+            let met = sight_meets_capsule(o + s, o + e, o, mins, maxs);
+            assert_eq!(!met, passed, "{name}");
         }
     }
 
