@@ -6761,10 +6761,29 @@ rows to the count. VERIFIED (the runs):
   (3469, 340), the deck at (3803, -207, 352), the upper deck at (5307,
   160, 448). Neither build
   has a stall line by the stair.
-- INFERRED (the runs): over the three draws the brief named the `tdm`
-  stalls read 375 on master and 439 with the fix, over all five 1 083
-  and 859, the difference made by the few matches the step sends
-  otherwise; the set that has the traced stall falls by its 68.
+- INFERRED (the runs): over the first three draws the `tdm` stalls read
+  375 on master and 439 with the fix, over all five 1 083 and 859, the
+  difference made by the few matches the step sends otherwise; the set
+  that has the traced stall falls by its 68.
+
+Measured again on master aadb9ede9, which holds 3.13.41's fix, against
+the fix merged onto it, the same columns. VERIFIED (the runs):
+
+| Set | master | fix |
+|---|---|---|
+| `ship_stalls` | 230 / 2 / 0, 3 183 (274) | 162 / 2 / 0, 3 065 (271) |
+| `tdm` 1-72 | 2, 103, 12 832, 28 208 (6 296) | 2, 60, 12 834, 28 109 (6 262) |
+| `tdm` 73-144 | 27, 192, 12 775, 26 737 (5 913) | 23, 204, 12 825, 26 849 (5 920) |
+| `tdm` 1-72 redrawn | 114, 174, 12 660, 27 338 (6 353) | 124, 199, 12 688, 27 543 (6 414) |
+
+- VERIFIED (the runs): four `tdm` matches stall otherwise: seed 118
+  (5 to 0, on the ladder at (4245, 233)), seed 75 (0 to 1, at (3510,
+  540, 56)), redrawn seed 35 (0 to 6, on the ladder at (5240, 424)) and
+  redrawn seed 66 (0 to 4, at (2267, 535, -48)). None stands by the
+  stair. `ship_stalls` reads as on 292c2632e, and the falls are the same
+  two seeds.
+- VERIFIED (the runs): the four sets sum to 373 stalled on master and
+  311 with the fix, the three `tdm` draws to 143 and 149.
 
 Kept.
 
