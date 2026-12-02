@@ -1725,9 +1725,9 @@ fresh tree, and round 2 logged round 1's order.
     blocks unless off the height (0x811ce33, 0x811cd0e..0x811cd34); a start
     moving away in xy skips it; else the xy discriminant, with the squared
     length kept on the stack, and the fraction `(-b - √disc) / a + 0.125 b
-    / |d|` (`b` and `a` the stored floats, `|d|` the 3D length,
-    0x811cc88..0x811ccdc) under 1 with the height at the unbacked root
-    inside the cylinder's blocks.
+    / |d|` (`b` and `a` the stored floats, `|d|` the start's offset from
+    the axis in xy, 3.4.1.7; 0x811cc88..0x811ccdc) under 1 with the height
+    at the unbacked root inside the cylinder's blocks.
   - Then a sweep that ends above the top and starts at or below it tries
     the top sphere, one that ends below the bottom and starts at or above
     it the bottom; any other passes (0x811cb69..0x811cc3f).
@@ -1776,6 +1776,101 @@ fresh tree, and round 2 logged round 1's order.
   every row and `collision::tests::a_sight_sweep_aimed_at_a_bare_point_stops_short_of_it`
   the sight rows. VERIFIED (the runs, ours). Before, vcod's script
   traces and blast lines met no model-less script model.
+- Rounds (`Bullet_Trace` through 0x80b3fb2, 3.4.1.4) and the melee
+  (0x80b4020) reach the same box arm through `SV_Trace`. VERIFIED (the
+  instructions above). vcod: `bullet::bullet_trace` and
+  `combat::melee_contact` fold each point as `CM_Trace`'s capsule of no
+  size (`entity_damage::BarePoint::trace`), its contents and number into
+  the hit. `bullet::tests::a_round_meets_a_bare_script_model_only_through_its_origin`
+  meets it at `(100 - 0.125) / 200` along a line through it and passes it
+  0.5 aside; `combat::tests::a_knife_meets_a_bare_script_model_only_through_its_origin`
+  meets it on the middle ray. VERIFIED (the runs, ours). Before, neither met
+  it. No take shoots or knifes one. INFERRED (the same arm).
+
+#### 3.4.1.7 Bodies in the passed traces
+
+A client's body meets `bulletTracePassed` and `sightTracePassed` as the
+sight kernel's capsule (3.4.1.6), not the trace kernel's: a line aimed at
+it blocks once it ends within its box grown by 1, short of it or not.
+
+- `SV_TracePassed`'s clip (0x817d6ac), past the contents test and the two
+  pass tests: a record whose locational flag (+0x24) is 0 takes the temp
+  box arm (0x817d739..0x817d744); with it set, an entity whose `svFlags`
+  (+0xf6) hold neither 2 nor 4 does (0x817d7c4..0x817d7cd), and one with 2
+  does when the record's priority map (+0x28) is null (0x817d7d3..0x817d7dc).
+  VERIFIED (the instructions).
+- 0x80b3f06 passes `SV_TracePassed` the locational flag 1 (0x80b3f1b) and
+  its sixth argument as the priority map (0x80b3f14); `bulletTracePassed`
+  passes 0 there (0x80beef4), `CanDamage` 0 (0x80b21cd). `G_SightTrace`
+  (0x80b3ebe) calls `SV_SightTrace` (0x817cf14, at 0x80b3efe), which walks a
+  point trace's entities through 0x811e6c0 (0x817cfd1), the clip above,
+  with the record's locational flag 0 (0x817cfc4). VERIFIED (the
+  instructions). So all three take a client's temp box arm.
+- The arm for a non-brush entity (`r.bmodel` +0xf5 0): `CM_TempBoxModel`
+  of `r.mins`, `r.maxs` and `r.contents` (0x817d998..0x817d9b5) into
+  `CM_TransformedBoxSightTrace` at `r.currentOrigin` with zero angles
+  (0x817d757..0x817d7a7); a nonzero return blocks. That call stores start
+  and end less the origin (0x811e06e..0x811e093). VERIFIED (the
+  instructions).
+- A client's `r.contents` is 0x2000000 or, on its state's +0x2f64 being 1,
+  0 (0x80a4774..0x80a4785, 0x80a6fc7..0x80a6fdb); a corpse's 0x4000000
+  (0x80a863d, 0x80b1ce1). VERIFIED (the immediates). `CanDamage`'s mask
+  0x802011 shares no bit with either, so a blast's lines pass every client
+  and corpse; `bulletTracePassed` (0x2806831) and `sightTracePassed`
+  (0x2801803) with `hitCharacters` meet a living client. VERIFIED (the
+  immediates).
+- The kernel's capsule (0x811ca0a..0x811cab9): the box's centre and halves
+  kept on the stack, the radius the lesser of the x and z halves
+  (`fcmovnbe`, 0x811ca82), the cylinder's half height the z half less it,
+  the sphere centres the centre's z plus and less that, each stored. The
+  cylinder's backoff divides by the start's offset from the axis in xy:
+  the offset is stored with z 0 (0x811cc6a) and its length taken by
+  `Vec3NormalizeTo` (0x8192a64, called at 0x811cc83), not the 3D length.
+  VERIFIED (the instructions). With no radius the two part
+  only on a line meeting the cylinder from a start off the point's height,
+  which no row of either take reaches. INFERRED. The standing box
+  (-15,-15,0)..(15,15,70) is a capsule of radius 15, its spheres 15 and 55
+  over the origin.
+- `crates/cod4/tests/fixtures/clip/body-passed-mp_crash-1.7.txt`
+  (2026-12-02): retail mp_crash with the `body_passed` probe
+  (`tests/fixtures/gsc/body_passed/maps/mp/gametypes/war.gsc`) as `war`'s
+  script, one test client spawned standing on the ground under (429, 126),
+  at (429, 126, 134.642). The first `addTestClient()` after the load was
+  refused (`reconnect rejected : too soon`); the probe retries once a
+  second. Each row is a line by the capsule, off the origin. VERIFIED (the
+  run), each item:
+  - Along x at 35 up from 150 off: ending on the cylinder (x -15), both
+    passed traces 0 and `bulletTrace` 0.999074 (`1 - 0.125 / 135`); ending
+    0.125, 0.5, 0.875 or 1 short, both 0 and `bulletTrace` clear; 1.125,
+    1.5 or 3 short, all clear.
+  - Through the axis: 0, 0, 0.449583; 14.5 aside: 0, 0, 0.486779; 15.5
+    aside, through or ending at x -15.5: all clear. From 0.5 short moving
+    away: clear.
+  - From (-150, -150, 35) toward the axis, ending 0.5 short of the
+    cylinder: both 0, `bulletTrace` clear.
+  - Down the axis from 200 up, ending 0.5 over the top: both 0,
+    `bulletTrace` clear; 1.5 over: all clear.
+  - Along x at 60 up, in the top sphere's band, ending 0.5 or 1.5 short of
+    the sphere: both 0; 2.5 short, past the grown box: clear.
+  - Along x at 70.5 up, over the top, through or ending over the axis:
+    clear.
+  - `sightTracePassed` reads `bulletTracePassed`'s on every row, and with
+    `hitCharacters` 0 every row is clear.
+- vcod: `vcod_cod4::collision::sight_meets_capsule` is the kernel's temp
+  box arm for a point sweep, `sight_meets_point` it with no box.
+  `cod4_trace::sight_body` stops `bulletTracePassed` and `sightTracePassed`
+  on a body through it. VERIFIED (the run, ours). Before, both clipped a
+  body through the trace kernel (`Cod4Clip`, `movetrace::clip_body_kept`)
+  and parted on 7 of the 21 rows: side 0.5, 0.875 and 1, the diagonal,
+  top 0.5, and the sphere's 0.5 and 1.5.
+  `cod4_trace::tests::passed_traces_meet_a_body_as_retail` reads every
+  row through the three builtins on a body at the ground point the
+  bullet trace finds, and
+  `collision::tests::a_sight_sweep_aimed_at_a_body_stops_within_its_grown_box`
+  the passed rows through the kernel. VERIFIED (the runs, ours). A blast's
+  lines (`radius::blast_share`) fold no body, as their mask says.
+- Not taken: a crouched or prone body, a corpse, and a line by the bottom
+  sphere. INFERRED (the same arm).
 
 ### 3.5 The client's leaf list
 
