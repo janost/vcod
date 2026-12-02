@@ -892,7 +892,8 @@ fn drawn_feet(draw_ms: i32) -> Option<(usize, f32)> {
     let body = vcod_common::model::load(&fs, "playerbody_american_airborne").unwrap();
     let skel = vcod_common::skeleton::Skeleton::build(&[&body]);
     let feet = ["bip01 l foot", "bip01 r foot"].map(|n| skel.bone_index(n).expect(n));
-    let mut clips: BTreeMap<String, Option<Rc<vcod_common::xanim::XAnim>>> = BTreeMap::new();
+    let mut clips: BTreeMap<String, Option<std::sync::Arc<vcod_common::xanim::XAnim>>> =
+        BTreeMap::new();
     let mut feet_of = |legs: &ChannelClock, torso: &ChannelClock, now: i32| {
         let (legs_layers, torso_layers) =
             vcod_common::animclock::body_layers(legs, torso, &anims, now);
@@ -916,7 +917,11 @@ fn drawn_feet(draw_ms: i32) -> Option<(usize, f32)> {
         let pose = pose_player(&skel, &inputs, |n| {
             clips
                 .entry(n.to_string())
-                .or_insert_with(|| vcod_common::xanim::load(&fs, n).ok().map(Rc::new))
+                .or_insert_with(|| {
+                    vcod_common::xanim::load(&fs, n)
+                        .ok()
+                        .map(std::sync::Arc::new)
+                })
                 .clone()
         });
         feet.map(|b| pose.bone_world(&skel, b).0)

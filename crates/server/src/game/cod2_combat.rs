@@ -327,7 +327,7 @@ impl Combat {
         &mut self,
         fs: &dyn AssetSource,
         wire: i32,
-    ) -> Option<Rc<vcod_common::xanim::XAnim>> {
+    ) -> Option<std::sync::Arc<vcod_common::xanim::XAnim>> {
         let set = self.anims.as_mut()?;
         let name = set.anims.name(wire)?.to_string();
         set.clip(fs, &name)

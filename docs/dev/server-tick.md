@@ -169,6 +169,13 @@ tick. What stays on the ticking thread: the commands, the enemy sight
 (the games' levels are not `Sync`), the objective deal, the hooks, the
 lob probe, `think` and the cmds (`bots/moves`).
 
+CoD4's end frame poses every playing body on the same workers
+(`Cod4Level::posed_bodies`, for the next frame's script traces): each
+pose reads its own body and the shared clips, the ticking thread gathers
+the inputs and takes the poses back in slot order, and `bot_threads::`
+hashes them too. The frame wakes the workers at its trace bodies, ahead of
+the end frames (cod4-server-frame.md 11.5).
+
 The workers are a pool per ticking thread (`driver::par`), woken after
 the nav tick so they are on a core by the plans, spinning until the plans
 are in, parked between ticks. `VCOD_BOT_THREADS=<n>` sets the threads, the

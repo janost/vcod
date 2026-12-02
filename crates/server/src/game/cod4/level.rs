@@ -1245,6 +1245,8 @@ impl Cod4Level {
         self.rt.run_woken_threads();
         // What the next frame's script traces cut.
         _p = crate::tick_profile::phase("frame/trace bodies");
+        // On a core by the end frame's poses (`posed_bodies`).
+        crate::bots::driver::par::wake();
         let bodies = self.bodies(usize::MAX);
         let c4 = self.rt.host.cod4_mut();
         c4.trace_bodies = bodies;
@@ -1268,7 +1270,9 @@ impl Cod4Level {
         // The next frame's scripts read the bodies with the clips these end
         // frames set, at this frame's node time: a spawned body's idle is
         // there a frame after its spawn, as retail's (cod4-player-anims.md 3).
+        let poses = crate::tick_profile::phase("end frames/poses");
         let posed = self.posed_bodies();
+        drop(poses);
         self.rt.host.cod4_mut().posed_bodies = posed;
         self.record_positions();
         // `CheckTeamStatus`'s `TeamplayInfoMessage`: `stats[3]`

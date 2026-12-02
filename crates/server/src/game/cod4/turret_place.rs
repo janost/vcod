@@ -2,7 +2,7 @@
 //! it (0x80b7c59..0x80b855e), every kept value on the x87 stack at 64 bits
 //! ([`F80`]) and every store rounded where 1.7 stores (cod4-gsc.md 9.2.2).
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_cod4::skel::{AnimMat, PosedLocal, SkelModel, angles_to_quat, calc_posed};
@@ -112,7 +112,7 @@ pub(super) fn angles_to_axis(angles: [f32; 3]) -> [Vec3; 3] {
 /// ([`vcod_cod4::gunner_place::turret_rows`]), engine child order.
 pub(super) fn turret_rows(
     anims: &PlayerAnims,
-    clip: impl FnMut(&str) -> Option<Rc<XAnim>>,
+    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
     legs_anim: i32,
 ) -> Option<Vec<Vec<Vec3>>> {
     let rows = vcod_cod4::gunner_place::turret_rows(anims, clip, legs_anim)?;

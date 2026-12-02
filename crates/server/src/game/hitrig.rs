@@ -106,7 +106,7 @@ pub fn model_name(raw: &str) -> String {
 #[derive(Default)]
 pub struct HitRigs {
     rigs: HashMap<String, Option<Rc<Skeleton>>>,
-    clips: HashMap<String, Option<Rc<XAnim>>>,
+    clips: HashMap<String, Option<std::sync::Arc<XAnim>>>,
     roots: HashMap<String, Option<String>>,
 }
 
@@ -174,12 +174,12 @@ impl HitRigs {
     }
 
     /// One anim clip, cached by name. `None` for a clip the paks lack.
-    pub fn clip(&mut self, fs: &dyn AssetSource, name: &str) -> Option<Rc<XAnim>> {
+    pub fn clip(&mut self, fs: &dyn AssetSource, name: &str) -> Option<std::sync::Arc<XAnim>> {
         if let Some(hit) = self.clips.get(name) {
             return hit.clone();
         }
         let loaded = match xanim::load(fs, name) {
-            Ok(a) => Some(Rc::new(a)),
+            Ok(a) => Some(std::sync::Arc::new(a)),
             Err(e) => {
                 log::warn!("hit rig clip '{name}': {e:#}");
                 None

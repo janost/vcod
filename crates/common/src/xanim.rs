@@ -6,7 +6,7 @@ use crate::xmodel::Reader;
 use anyhow::{Result, anyhow, ensure};
 use glam::{Quat, Vec3};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct XAnim {
@@ -446,16 +446,16 @@ impl Track {
 /// [`load`] through a cache by name that keeps hits and failures; a
 /// failure is warned once, as `<what> '<name>': <error>`.
 pub fn load_cached(
-    cache: &mut HashMap<String, Option<Rc<XAnim>>>,
+    cache: &mut HashMap<String, Option<Arc<XAnim>>>,
     fs: &dyn AssetSource,
     name: &str,
     what: &str,
-) -> Option<Rc<XAnim>> {
+) -> Option<Arc<XAnim>> {
     if let Some(c) = cache.get(name) {
         return c.clone();
     }
     let clip = match load(fs, name) {
-        Ok(a) => Some(Rc::new(a)),
+        Ok(a) => Some(Arc::new(a)),
         Err(e) => {
             log::warn!("{what} '{name}': {e:#}, skipping that clip");
             None

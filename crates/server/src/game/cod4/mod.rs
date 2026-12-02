@@ -227,7 +227,7 @@ pub struct Cod4Zones {
     /// The player animtree, its clips and every xmodel's skeleton and hit
     /// boxes, what the shots pose bodies with (`combat`); `None` when the
     /// tree does not load.
-    pub bodies: Option<Rc<vcod_cod4::anim::BodySource>>,
+    pub bodies: Option<std::sync::Arc<vcod_cod4::anim::BodySource>>,
     /// `main/`'s iwds for the scripts' file reads, opened by the level's
     /// first [`load_with`] and kept for its `fast_restart`s: a reopen
     /// indexes every file again, 60 ms of each round's restart
@@ -370,7 +370,7 @@ impl Cod4Zones {
             .inspect(|b| log::info!("cod4: {} player clips for the hit poses", b.clip_count()))
             .inspect_err(|e| log::warn!("cod4: player anims: {e:#}, shots meet no body"))
             .ok()
-            .map(Rc::new);
+            .map(std::sync::Arc::new);
         // The first zone to name an asset keeps it: the mod's ahead.
         let has_mod = mod_zone.is_some();
         let mut mod_assets = None;

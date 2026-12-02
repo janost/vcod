@@ -13,7 +13,7 @@ use crate::world::World;
 use super::{Bot, BotView, EnemyView, Goal, Noise, SeatView};
 
 mod ctf;
-mod par;
+pub(crate) mod par;
 pub use par::with_threads;
 
 /// A* nodes a tick may expand across all bots; a plan left unfinished

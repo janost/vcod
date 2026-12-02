@@ -6,7 +6,6 @@
 //! teleport (12.3); [`Cod2Draw`] is what the CoD2 session runs each frame.
 
 use std::collections::HashMap;
-use std::rc::Rc;
 use vcod_common::asset_source::AssetSource;
 
 use glam::{Mat4, Vec3};
@@ -284,7 +283,7 @@ pub struct Cod2Scene {
     models: HashMap<String, Option<ModelHandle>>,
     weapons: HashMap<String, Option<WeaponDef>>,
     gun_rigs: HashMap<String, Option<GunRig>>,
-    clips: HashMap<String, Option<Rc<XAnim>>>,
+    clips: HashMap<String, Option<std::sync::Arc<XAnim>>>,
     guns: HashMap<u32, GunClock<GunAnim>>,
 }
 
@@ -369,7 +368,7 @@ impl Cod2Scene {
                     vcod_common::xanim::load(fs, name)
                         .inspect_err(|e| log::warn!("CoD2 turret anim '{name}': {e:#}"))
                         .ok()
-                        .map(Rc::new)
+                        .map(std::sync::Arc::new)
                 })
                 .clone();
             let Some(clip) = clip else { continue };

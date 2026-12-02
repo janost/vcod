@@ -1179,13 +1179,58 @@ run and taken out again (VERIFIED, that run's log):
   players' own end frames take 0.08 ms. The pose is per body, but the
   anim set loads its clips on first use behind `&mut`, and the rig, the
   clip source and the pose sit behind `Rc` (the anim set's type is CoD2's
-  too). Threading it needs them `Sync` and the clips loaded up front.
+  too). Threading it needs them `Sync` and the clips loaded up front
+  (since done behind a lock, 11.5).
   INFERRED (the types, `Level::posed_bodies`).
 - `threads/triggers`, 1.0 ms: the frame's first `Scr_RunCurrentThreads`,
   the gametype script's threads.
 
 Next to the 50 ms frame what is left is small. The brush tested twice in
 one sweep (11.3) stays.
+
+### 11.5 The end frame's poses on threads
+
+Since 11.4 `posed_bodies` (`Cod4Level::posed_bodies`, every playing
+body's pose for the next frame's script traces) runs on the bots'
+workers (docs/dev/server-tick.md "The bots' threads"). The ticking thread
+gathers each body's inputs in slot order, `par::map` poses them, and the
+controls' ease runs after, on the ticking thread again. The types it took:
+
+- the clips (`XAnim`), their bindings, the rig's models, the anim tree
+  and CoD4's body source are `Arc` where they were `Rc`, CoD2's and the
+  client's uses too;
+- the anim set's clip cache and the rig's bind cache (`BindCache`) sit
+  behind `RwLock`s, so CoD2, CoD4 and the client still load a clip on its
+  first use, and a pose takes `&PlayerAnimSet`.
+
+The frame wakes the workers at `frame/trace bodies` (`par::wake`), as
+the bots' pass wakes them ahead of the plans. Woken by the poses' own map
+they join late: on a loaded machine (load 32
+on 30 cores) `end frames/poses` took 1.0 ms on 4 threads without the early
+wake and 0.53 ms with it, against 1.1 to 1.2 ms on one. VERIFIED (those
+runs' logs).
+
+Measured as 11.4 measured, master `39d3fed2f` against the branch
+(`end frames/poses` is the branch's own phase), the four runs back to
+back, three rounds; the table is the last round, the round before within
+0.06 ms on every column (the first ran under load 17 to 28 and reads
+higher). All runs print 11.4's digest `19fff9cc5c5cd711`. VERIFIED (the
+runs' logs).
+
+| build | threads | tick p50 / p90 / p99 / max | `head/bots` | `plans/map` | `frame` | `frame/end frames` | `end frames/poses` |
+|---|---|---|---|---|---|---|---|
+| master | 1 | 4.71 / 6.20 / 8.05 / 14.0 | 2.74 | - | 1.86 | 0.72 | - |
+| master | 4 | 3.93 / 5.23 / 6.87 / 14.7 | 2.02 | 0.57 | 1.88 | 0.72 | - |
+| branch | 1 | 4.47 / 5.96 / 7.78 / 14.7 | 2.56 | - | 1.84 | 0.70 | 0.62 |
+| branch | 4 | 3.34 / 4.53 / 6.23 / 14.5 | 1.86 | 0.48 | 1.46 | 0.30 | 0.21 |
+
+ms; the phases are means a tick. The machine was quieter than for 11.4,
+so every row reads lower than 11.4's. On 4 threads the end frames fall
+from 0.72 to 0.30 ms, the poses a third of their serial time; the tick's
+p50 falls 0.6 ms, of which `head/bots`, which the change leaves alone,
+is 0.16 ms (INFERRED: run to run noise). On one thread the poses' locks
+cost nothing measurable. What stays serial in the end frames is about
+0.09 ms: the players' own end frames, the gather and the ease.
 
 ## 12. Off the LAN: the snapshot rate and the unacked back-off
 

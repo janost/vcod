@@ -5,7 +5,7 @@
 //! rounded to `f32` where the client stores. The server's chain is
 //! `cod4_lnxded`'s own (9.2.2).
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_common::animtree::PlayerAnims;
@@ -25,7 +25,7 @@ pub struct TurretLeaf {
 /// group or a clip does not load.
 pub fn turret_rows(
     anims: &PlayerAnims,
-    mut clip: impl FnMut(&str) -> Option<Rc<XAnim>>,
+    mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
     legs_anim: i32,
 ) -> Option<Vec<Vec<TurretLeaf>>> {
     let tree = &anims.tree;

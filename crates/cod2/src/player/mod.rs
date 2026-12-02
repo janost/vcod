@@ -11,7 +11,7 @@ use crate::net::EntityState2;
 use anyhow::Result;
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::{Arc, RwLock};
 use vcod_common::animclock::{ChannelClock, Flavour, Seen, Times, update_body};
 use vcod_common::animtree::PlayerAnims;
 use vcod_common::asset_source::AssetSource;
@@ -142,12 +142,22 @@ impl BodyFrame {
 }
 
 /// The player animtree and script (`animtrees/multiplayer.atr`,
-/// `mp/playeranim.script`) and the clips loaded so far. A clone shares the
-/// tree and script.
-#[derive(Clone)]
+/// `mp/playeranim.script`) and the clips loaded so far, which a pose on any
+/// thread loads into. A clone shares the tree and script.
 pub struct PlayerAnimSet {
-    pub anims: Rc<PlayerAnims>,
-    clips: HashMap<String, Option<Rc<XAnim>>>,
+    pub anims: Arc<PlayerAnims>,
+    clips: RwLock<Clips>,
+}
+
+type Clips = HashMap<String, Option<Arc<XAnim>>>;
+
+impl Clone for PlayerAnimSet {
+    fn clone(&self) -> PlayerAnimSet {
+        PlayerAnimSet {
+            anims: self.anims.clone(),
+            clips: RwLock::new(self.clips.read().unwrap_or_else(|e| e.into_inner()).clone()),
+        }
+    }
 }
 
 /// The gun a gunner's body rides, as [`gunner_placement`] reads it.
@@ -173,7 +183,7 @@ pub struct GunFrame {
 /// `rule` is the game's walk of the group (CoD4 shares the rest).
 pub fn gunner_placement(
     rule: vcod_common::turretpose::GunnerRule,
-    set: &mut PlayerAnimSet,
+    set: &PlayerAnimSet,
     fs: &dyn AssetSource,
     f: &BodyFrame,
     gun: &GunFrame,
@@ -183,11 +193,10 @@ pub fn gunner_placement(
     if f.eflags & eflags::MOUNTED == 0 {
         return None;
     }
-    let PlayerAnimSet { anims, clips } = set;
     vcod_common::turretpose::place_gunner_by(
         rule,
-        anims,
-        |n| load_clip(clips, fs, n),
+        &set.anims,
+        |n| set.clip(fs, n),
         f.legs_anim,
         vcod_common::turretpose::tag_weapon_local(tags.0, tags.1, gun.barrel),
         (gun.origin, vcod_common::turretpose::angles_quat(gun.angles)),
@@ -201,30 +210,33 @@ impl PlayerAnimSet {
     /// (cod2-player-anims.md 3).
     pub fn load(fs: &dyn AssetSource) -> Result<PlayerAnimSet> {
         Ok(PlayerAnimSet {
-            anims: Rc::new(PlayerAnims::load(fs)?),
-            clips: HashMap::new(),
+            anims: Arc::new(PlayerAnims::load(fs)?),
+            clips: Default::default(),
         })
     }
 
     /// `xanim/<name>`, loaded once; `None` (warned once) where the paks
     /// carry no such clip.
-    pub fn clip(&mut self, fs: &dyn AssetSource, name: &str) -> Option<Rc<XAnim>> {
-        load_clip(&mut self.clips, fs, name)
+    pub fn clip(&self, fs: &dyn AssetSource, name: &str) -> Option<Arc<XAnim>> {
+        // A poisoned map still holds whole entries.
+        let held = self.clips.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = held.get(name) {
+            return c.clone();
+        }
+        drop(held);
+        let mut clips = self.clips.write().unwrap_or_else(|e| e.into_inner());
+        load_clip(&mut clips, fs, name)
     }
 }
 
 /// A player anim clip, cached by name.
-fn load_clip(
-    cache: &mut HashMap<String, Option<Rc<XAnim>>>,
-    fs: &dyn AssetSource,
-    name: &str,
-) -> Option<Rc<XAnim>> {
+fn load_clip(cache: &mut Clips, fs: &dyn AssetSource, name: &str) -> Option<Arc<XAnim>> {
     xanim::load_cached(cache, fs, name, "cod2 player anim")
 }
 
 /// The parts [`PlayerRig::assemble_with`] has loaded, by model name and
 /// whether its hit boxes were dropped (`ignoreCollision`).
-pub type RigParts = HashMap<(String, bool), Rc<Model>>;
+pub type RigParts = HashMap<(String, bool), Arc<Model>>;
 
 /// A character's models and the skeleton they graft into: the body, then
 /// each attachment on its tag or, untagged, its root bone's namesake
@@ -232,7 +244,7 @@ pub type RigParts = HashMap<(String, bool), Rc<Model>>;
 pub struct PlayerRig {
     /// Parallel to the skeleton's models: index 0 the body. An attachment
     /// that failed to load is left out.
-    pub models: Vec<(String, Rc<Model>)>,
+    pub models: Vec<(String, Arc<Model>)>,
     pub skeleton: Skeleton,
     /// The skeleton's clip bindings, kept from pose to pose.
     pub binds: vcod_common::skeleton::BindCache,
@@ -282,7 +294,7 @@ impl PlayerRig {
         parts: &mut RigParts,
         bones_only: bool,
     ) -> Result<PlayerRig> {
-        let mut part = |name: &str, no_hits: bool| -> Result<Rc<Model>> {
+        let mut part = |name: &str, no_hits: bool| -> Result<Arc<Model>> {
             if let Some(m) = parts.get(&(name.to_string(), no_hits)) {
                 return Ok(m.clone());
             }
@@ -302,7 +314,7 @@ impl PlayerRig {
                     b.hit_maxs = glam::Vec3::ZERO;
                 }
             }
-            let m = Rc::new(m);
+            let m = Arc::new(m);
             parts.insert((name.to_string(), no_hits), m.clone());
             Ok(m)
         };
@@ -347,7 +359,7 @@ impl PlayerRig {
 /// read (a decoded one) gives its bones' unit bind quats.
 fn base_quats(
     fs: &dyn AssetSource,
-    models: &[(String, Rc<Model>)],
+    models: &[(String, Arc<Model>)],
     skel: &Skeleton,
 ) -> Vec<Option<[f32; 4]>> {
     let mut base: Vec<Option<Option<[f32; 4]>>> = vec![None; skel.bones().len()];
@@ -524,7 +536,7 @@ impl PlayerBody {
     pub fn pose(
         &self,
         rig: &PlayerRig,
-        set: &mut PlayerAnimSet,
+        set: &PlayerAnimSet,
         fs: &dyn AssetSource,
         f: &BodyFrame,
         now_ms: i32,
@@ -539,7 +551,7 @@ impl PlayerBody {
     pub fn pose_in(
         &self,
         rig: &PlayerRig,
-        set: &mut PlayerAnimSet,
+        set: &PlayerAnimSet,
         fs: &dyn AssetSource,
         f: &BodyFrame,
         now_ms: i32,
@@ -555,15 +567,14 @@ impl PlayerBody {
     /// seconds (a drawn body's, stepped by the frame).
     pub fn leaves(
         &self,
-        set: &mut PlayerAnimSet,
+        set: &PlayerAnimSet,
         fs: &dyn AssetSource,
         f: &BodyFrame,
         now_ms: i32,
         node_time: bool,
     ) -> Option<[(f32, Vec<playerpose::Leaf>); 2]> {
-        let PlayerAnimSet { anims, clips } = set;
         let inputs = PoseInputs {
-            anims,
+            anims: &set.anims,
             legs: f.legs_anim,
             torso: f.torso_anim,
             legs_layers: self.legs.layers(now_ms),
@@ -579,7 +590,7 @@ impl PlayerBody {
             arith: vcod_common::patch::Arith::Stored,
             binds: None,
         };
-        playerpose::player_leaves(&inputs, |name| load_clip(clips, fs, name))
+        playerpose::player_leaves(&inputs, |name| set.clip(fs, name))
     }
 
     /// The body's bones at `now_ms` as `cod2_lnxded` builds them for its
@@ -592,7 +603,7 @@ impl PlayerBody {
     pub fn dobj_mats(
         &self,
         rig: &PlayerRig,
-        set: &mut PlayerAnimSet,
+        set: &PlayerAnimSet,
         fs: &dyn AssetSource,
         f: &BodyFrame,
         now_ms: i32,
@@ -604,7 +615,7 @@ impl PlayerBody {
         let mut held = Vec::new();
         for (_, leaves) in &channels {
             for l in leaves {
-                let clip = load_clip(&mut set.clips, fs, &l.clip)?;
+                let clip = set.clip(fs, &l.clip)?;
                 let remap = rig.binds.bind(skel, &clip);
                 held.push((clip, remap));
             }
@@ -671,7 +682,7 @@ impl PlayerBody {
     fn pose_with(
         &self,
         rig: &PlayerRig,
-        set: &mut PlayerAnimSet,
+        set: &PlayerAnimSet,
         fs: &dyn AssetSource,
         f: &BodyFrame,
         now_ms: i32,
@@ -679,9 +690,8 @@ impl PlayerBody {
         turret: Option<(usize, &[vcod_common::turretpose::TurretRow])>,
         drawn: bool,
     ) -> PoseBuffer {
-        let PlayerAnimSet { anims, clips } = set;
         let inputs = PoseInputs {
-            anims,
+            anims: &set.anims,
             legs: f.legs_anim,
             torso: f.torso_anim,
             legs_layers: self.legs.layers(now_ms),
@@ -699,7 +709,7 @@ impl PlayerBody {
             arith: vcod_common::patch::Arith::Stored,
             binds: Some(&rig.binds),
         };
-        let mut load = |name: &str| load_clip(clips, fs, name);
+        let mut load = |name: &str| set.clip(fs, name);
         match drawn {
             true => playerpose::pose_player_drawn(&rig.skeleton, &inputs, &mut load),
             false => playerpose::pose_player(&rig.skeleton, &inputs, &mut load),

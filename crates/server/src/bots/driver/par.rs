@@ -1,6 +1,6 @@
 //! The bots' pass on worker threads (docs/dev/server-tick.md, "The bots'
 //! threads"): how many, and a map over per-bot work run on them under the
-//! ticking thread's walk rules.
+//! ticking thread's walk rules. CoD4's end-frame poses run on them too.
 
 #![allow(unsafe_code)]
 
