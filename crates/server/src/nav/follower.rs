@@ -465,9 +465,11 @@ pub struct Follower {
     shun_until: u32,
     shun_through: bool,
     /// Where the bodies [`Self::shun`] keeps off stood, and whether all of
-    /// them stood still ([`Self::starts_clear`]).
+    /// them stood still ([`Self::starts_clear`]); where the body stood when
+    /// it began to keep off them.
     shunned: Vec<Vec3>,
     shun_still: bool,
+    shun_from: Vec3,
     /// A give way to an oncoming body ([`Self::stand_aside`]): the spot, the
     /// way the other came from, the ticks left; and the ticks before the
     /// next.
@@ -2261,7 +2263,7 @@ mod tests {
     fn a_body_in_the_way_is_planned_round() {
         use crate::bots::Goal;
         let held = |f: &mut Follower, g: &NavGraph, at: [f32; 3], others: &[(Vec3, Vec3)]| {
-            f.bodies_in_way(g, at.into(), Footing::STANDING, others)
+            f.bodies_in_way(g, at.into(), Footing::STANDING, others, &[])
         };
         let g = tiny();
         let mut f = Follower::default();
