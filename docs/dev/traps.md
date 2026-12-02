@@ -242,7 +242,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   nor mantle climbs more than a jump from or to. Counted, a CoD4 climber
   on mp_crash's ladder at (-91, -884, 220) planned from a mantle's foot
   at (-31, -868, 272), off the ladder's top, and slid on the rungs
-  (bot-navigation.md 3.13.31).
+  (bot-navigation.md 3.13.31). When the plan climbs from there, or from
+  another of the ends around the body, the ladder the body is on, the
+  bot heads for the far end: from mp_ship's foot at (3370, 508, 56) a
+  plan stepped to the foot beside it and up, and the bot climbed down,
+  off and up again (bot-navigation.md 3.13.37).
 - On the rungs a strafe held under a full-rate climb never turns the sideways
   pace the grab carried in. Only a released key bleeds it, so bots let the
   key go while the body slides away from the rungs' middle.
@@ -257,8 +261,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the re-proof (bot-navigation.md, "Other rules"). A change to the bot's
   jump goes in `PinJump` or `as_a_bot`, or the bot and the graph part. What a bot's jump adds (no room
   test, the ramp wait) stays out of the flood's walks: in them it reshapes
-  the graph. A jump edge is run forward whatever its drop: only the forward
-  walk jumps, so every jump edge was proved that way.
+  the graph. A jump edge is run forward whatever its drop, its jump spent
+  too (`Follower::running_off`): only the forward walk jumps, so every
+  jump edge was proved that way. Backed once the jump was made, bots
+  fell short of mp_ship's stairwell drop into a crease beside the stair
+  (bot-navigation.md 3.13.37).
 - A jump edge whose bot's jump falls from 2 units either side of its foot
   or 4 short of it is dropped where walked edges reach its top in three
   (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
@@ -311,6 +318,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the top's floor, nearer the top than the foot, walks on: sent back to a foot
   level with its top, it walks off the ledge it jumped onto
   (bot-navigation.md 3.16).
+- A bot that comes onto a jump down more than a jump deep, or onto a
+  deeper drop's top from the drop's own side, faster than
+  `CREEP_TOP_PACE` holds the node (`Follower::rest_top`) and takes the
+  edge from rest. Found not to hold only once in reach, the node was
+  closed on too late: bots slid off mp_ship's stair top past its jump
+  over the rail, and ran off the 320 ledge's lip into the ladder shaft
+  (bot-navigation.md 3.13.37). Only on the node's floor: held from a
+  step under it, bots stood still under mp_dawnville's drop at (-1631,
+  -18295, 92). Not on the head of a ladder whose fall kills: held on
+  mp_ship's crow's nest plate, a bot walked off the nest's rim.
 - A bot comes to rest on a jump edge's foot node itself (`BotView::stop_on`),
   not 6 short as on a leap's foot: from 5 off, a jump up mp_pavlov's slope
   fell that the node's walk made. It jumps a jump edge once, as the walks

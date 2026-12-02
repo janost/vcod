@@ -209,7 +209,8 @@ pub struct BotView {
     /// [`Self::waypoint`] is a leap's foot: come to rest on it.
     pub stop: bool,
     /// The stop is a jump edge's foot held for the jump
-    /// (`nav::Follower::jump_wait`): come to rest on the node itself, where
+    /// (`nav::Follower::jump_wait`) or for a jump down
+    /// (`nav::Follower::stops_on`): come to rest on the node itself, where
     /// the edge's walks set off from.
     pub stop_on: bool,
     /// A teammate walks the same way just ahead ([`team::mate_ahead`]),
@@ -220,7 +221,8 @@ pub struct BotView {
     /// set by the driver after the game's deal); `Main` elsewhere.
     pub squad: team::Squad,
     /// [`Self::waypoint`] lies more than [`BACK_DOWN_HEIGHT`] down a drop
-    /// a run off arrives at (`nav::Follower::running_off`): run, don't back.
+    /// a run off arrives at, or a jump edge (`nav::Follower::running_off`):
+    /// run, don't back.
     pub run_off: bool,
     /// [`Self::waypoint`] lies more than a jump down a drop a run off
     /// misses (`nav::Follower::backs_off`): the graph backed down it.
