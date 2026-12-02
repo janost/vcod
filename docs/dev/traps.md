@@ -1046,6 +1046,12 @@ otherwise.
 - An LMG's sight flag is its bipod (`PlayerState::deployed`). Nothing else
   sets 0x20 on one, and the deploy writes the stance itself
   (`coduo-movement.md` 7).
+- A bipod weapon (`lmg`, `spotter`) has no sight layer in the view weapon.
+  `weapAnim` 0 with `pm_flags` 0x20 is its deployed rest
+  (`lmgDeployedAnim`), and 19 and 20 its deploy and breakdown, stretched
+  over `adsTransInTime` and `adsTransOutTime`. Read as plain idle, the gun
+  sat at the hip between bursts with the button held
+  (`coduo-movement.md` 7.1).
 - A crouched `trigger_mount` reaches the client as hint 7 with value 0 (the
   server's own contents found it), so the predictor deploys it standing for a
   snapshot, as retail's would (11). The server's pmove point contents meet
