@@ -242,6 +242,19 @@ pub struct Footing {
 }
 
 impl Footing {
+    /// The pace a walk from this body sets off at: the whole velocity on
+    /// the ground, where a slope carries part of the run in z; flat off it.
+    /// Flattened, the walk up mp_pavlov's slope at UO turned faster than
+    /// the bot and arrived where it fell (bot-navigation.md 3.13.26,
+    /// 3.13.34).
+    pub fn pace(&self) -> Vec3 {
+        if self.on_ground && !self.on_ladder {
+            self.velocity
+        } else {
+            self.velocity.truncate().extend(0.0)
+        }
+    }
+
     #[cfg(test)]
     pub(crate) const STANDING: Footing = Footing {
         still: true,
@@ -252,7 +265,7 @@ impl Footing {
 }
 
 /// How far `p` stands across from the segment `a` to `b`, all flat.
-fn seg_dist_flat(a: Vec3, b: Vec3, p: Vec3) -> f32 {
+pub(crate) fn seg_dist_flat(a: Vec3, b: Vec3, p: Vec3) -> f32 {
     let (a, b, p) = (a.truncate(), b.truncate(), p.truncate());
     let ab = b - a;
     let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
@@ -404,6 +417,10 @@ pub struct Follower {
     /// (`bots::driver`'s `mates_in_way`).
     pub mate_ticks: u32,
     pub mate_block: (u32, Arc<[u32]>),
+    /// The path ahead when bodies in its way last held the body up
+    /// ([`Self::bodies_in_way`], `mates_in_way`): the way it takes once
+    /// they move, which a teammate giving way keeps off (`give_way`).
+    pub held_way: Arc<[u32]>,
     /// Ticks pressed on another body, and the spot and ticks of a give way
     /// ([`Self::pressed_yield`]).
     pressed_ticks: u32,
@@ -942,7 +959,7 @@ impl Follower {
                 && (reached || past)
                 && (!foot || held)
                 && !planned_round
-                && !self.edge_holds(world, here, body.velocity, body.on_ladder, g)
+                && !self.edge_holds(world, here, body.pace(), body.on_ladder, g)
             {
                 // The walk on was proved from the node, and fails from here:
                 // close in on the node first, and from on it, round the edge.
@@ -971,7 +988,7 @@ impl Follower {
                 && (reached || past)
                 && planned_round
                 && !held
-                && !self.edge_holds(world, here, body.velocity, body.on_ladder, g)
+                && !self.edge_holds(world, here, body.pace(), body.on_ladder, g)
             {
                 self.held = Some((self.path[self.next], self.path[self.next + 1]));
                 break;
@@ -1108,7 +1125,7 @@ impl Follower {
                     walk_with(
                         world,
                         here,
-                        Some(body.velocity),
+                        Some(body.pace()),
                         w.truncate(),
                         Some(w.z),
                         Gait::Forward
@@ -2055,7 +2072,7 @@ impl Follower {
                 walk_sliding(
                     world,
                     here,
-                    Some(body.velocity),
+                    Some(body.pace()),
                     self.move_scale,
                     to.truncate(),
                     Some(to.z),

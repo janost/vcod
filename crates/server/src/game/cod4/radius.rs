@@ -316,7 +316,8 @@ fn entity_share(
 /// script models (contents 0x2080), the grenades (0x2100) and the
 /// helicopters (0x2080) the mask meets, all but the two `pass` entities
 /// (the target and the inflictor, 0x80b21dc..0x80b21ef) and what each
-/// threw (cod4-collision.md 3.4.1.5).
+/// threw (cod4-collision.md 3.4.1.5); a model-less script model through
+/// the sight test, which stops a line aimed at its origin (3.4.1.6).
 pub(crate) fn blast_share(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -342,6 +343,11 @@ pub(crate) fn blast_share(
             .filter(|(b, owner, _)| !passed(b.id.0) && !owner.is_some_and(passed))
             .map(|(b, _, _)| b),
     );
+    let bare: Vec<Vec3> = entity_damage::bare_script_models(host, cx, mask)
+        .into_iter()
+        .filter(|b| !passed(b.id.0))
+        .map(|b| b.origin)
+        .collect();
     let skip: Vec<EntId> = pass
         .iter()
         .flatten()
@@ -353,6 +359,9 @@ pub(crate) fn blast_share(
             && models
                 .iter()
                 .all(|b| b.trace_surfs(center, p, 1.0, mask).is_none())
+            && !bare
+                .iter()
+                .any(|&at| vcod_cod4::collision::sight_meets_point(center, p, at))
             && super::vehicle::heli_trace(host, center, p, 1.0, &skip, mask).is_none()
     });
     score.of(clear)
@@ -689,6 +698,35 @@ PROBE radius phase moved
 PROBE radius damage moved o2 150 worldspawn MOD_EXPLOSIVE 429 126 1500 dir -100 0 24 names || flags 5
 PROBE radius damage moved o1 150 worldspawn MOD_EXPLOSIVE 429 126 1500 dir 0 -100 24 names || flags 5
 PROBE radius damage moved o3 150 worldspawn MOD_EXPLOSIVE 429 126 1500 dir 0 100 24 names || flags 5
+PROBE radius phase pass
+PROBE radius pass past 0 0 0 0 0.499583 1
+PROBE radius pass past 0.01 0 0 1 1 0
+PROBE radius pass past 0.1 0 0 1 1 0
+PROBE radius pass past 0.5 0 0 1 1 0
+PROBE radius pass past 0.99 0 0 1 1 0
+PROBE radius pass past 1.5 0 0 1 1 0
+PROBE radius pass past 0 0 0.5 1 1 0
+PROBE radius pass past 0 0 -0.5 1 1 0
+PROBE radius pass past -0.5 0 0 1 1 0
+PROBE radius pass end 0 0 0 0 0.999167 1
+PROBE radius pass end 0 -0.1 0 0 0.999833 1
+PROBE radius pass end 0 -0.2 0 0 1 0
+PROBE radius pass end 0 -0.5 0 0 1 0
+PROBE radius pass end 0.5 0 0 1 1 0
+PROBE radius pass end 0 -0.9 0 0 1 0
+PROBE radius pass end 0 -0.99 0 0 1 0
+PROBE radius pass end 0 -1.01 0 1 1 0
+PROBE radius pass end 0 -1.5 0 1 1 0
+PROBE radius pass end 0.01 -0.5 0 1 1 0
+PROBE radius pass x -0.5 0 1 0
+PROBE radius pass z -0.5 0 1 0
+PROBE radius pass z+ 0.5 0 1 0
+PROBE radius pass diag 0 0.499639 1
+PROBE radius pass diag -0.3 0 1 0
+PROBE radius pass start 0.5 1 1 0
+PROBE radius pass start -0.5 0 0.00249169 1
+PROBE radius phase shield
+PROBE radius damage shield far 87 worldspawn MOD_EXPLOSIVE 429 -24 1540 dir 0 300 24 names || flags 5
 PROBE radius done";
 
     /// Each phase's lines with its `damage` lines sorted: retail's come in
@@ -712,14 +750,16 @@ PROBE radius done";
     /// blast by its physics bounds once open to damage; the method's entity
     /// is passed and not damaged; the world, `MOD_EXPLOSIVE` and the
     /// radius flags unless the call names others; `G_Damage`'s nine
-    /// notify arguments with the push unnormalized.
+    /// notify arguments with the push unnormalized; the script traces meet a
+    /// model-less script model as a point, `bulletTracePassed` along any
+    /// line aimed at it (cod4-collision.md 3.4.1.6).
     #[test]
     fn script_radius_damage_reaches_what_retails_reaches() {
         let Some(mut level) = crate::game::cod4::level::probe_level(std::path::Path::new(&*PROBE))
         else {
             return;
         };
-        for _ in 0..24 {
+        for _ in 0..32 {
             let t = level.level_time();
             level.run_frame(t + 50);
         }
@@ -731,14 +771,7 @@ PROBE radius done";
             .filter(|(_, l)| l.starts_with("PROBE radius"))
             .map(|(_, l)| l.trim_end())
             .collect();
-        // The trace row's `bulletTracePassed` ends inside a model-less
-        // target's link box, which retail's meets and vcod's script traces
-        // do not (cod4-combat.md 10.10.1).
-        let ours: Vec<&str> = ours
-            .into_iter()
-            .filter(|l| !l.contains(" trace "))
-            .collect();
-        let retail: Vec<&str> = RETAIL.lines().filter(|l| !l.contains(" trace ")).collect();
+        let retail: Vec<&str> = RETAIL.lines().collect();
         assert_eq!(by_phase(&ours), by_phase(&retail), "{}", ours.join("\n"));
     }
 
