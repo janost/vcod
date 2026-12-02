@@ -2679,8 +2679,7 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
 - `rightmove` steers both kinds toward the waypoint's bearing past 6
   degrees (positive lowers the yaw: `physics::targets`, the port of
   0x7d709, raises it for `rightmove < 0`);
-  a tank more than 50 degrees off turns in place, and one faster than 120
-  units/s more than 20 degrees off lets the throttle go (10.23). A driver whose keys
+  a tank more than 50 degrees off turns in place. A driver whose keys
   took the hull under 45 units in 1.5 s (30 units/s), or turned a tank
   in place under 15 degrees, backs off for 1.5 s with the steer held one
   way; four back-offs, or 8 s of driving, with no 300 units made get it
@@ -4013,25 +4012,27 @@ taken or driven off while far). VERIFIED (the print):
   the in-reach rule): `gated` 102 to 75, `stalled` 31 to 4, kills 3235 to
   3239. VERIFIED (the runs).
 
-### 10.23 A tank's bends at speed and its turns round, 2026-12-02
+### 10.23 A hull with no room to turn sets off ahead, 2026-12-02
 
 Retail has no bots; measured on vcod-server only. bot-navigation.md
 3.13.36 traces the cases and holds the `bot_match` tables.
 
-- A tank faster than 120 units/s whose waypoint stands more than 20
-  degrees off its nose lets the throttle go and turns until it has
-  slowed. At its 210 units/s and 50 degrees/s a Panzer IV turns on a
-  radius of about 240, and the outside of a bend took it up onto
-  mp_cassino's raised ground beside the route, where hulls stood dead to
-  the 5 s of contact. INFERRED (the numbers; 3.13.36's print).
 - A hull with no room for the box of its half length where it stands sets
   off ahead: its plan first shuts out the nodes behind it within the
   look-ahead's 220, and keeps that route when it reaches the goal. A new
   route behind such a hull began 17 of the 40 contact clocks that reached
   5 s with a turn in place in them. VERIFIED (3.13.36's print).
 - `bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
-  127): kills 1749 to 1739, vehicle kills 697 to 705, ground driven
-  1 309 767 to 1 250 231, stuck kills 2 to 0. VERIFIED (the runs).
+  127, on master be591124c): kills 1781 to 1793, vehicle kills 685 to
+  733, ground driven 1 304 322 to 1 336 350, stuck kills 3 and 3.
+  VERIFIED (the runs).
+- Measured and not kept: a tank faster than 120 units/s lets the throttle
+  go while its waypoint is more than 20 degrees off its nose. A Panzer IV
+  at 210 units/s and 50 degrees/s turns on a radius of about 240 and ran
+  wide off bends onto mp_cassino's raised ground. INFERRED (the numbers).
+  The rule cut those contact clocks 23 to 9, but it moves the UO bots
+  gate's seed 17 into 3.13.22's roof dent fall. VERIFIED (3.13.36's runs
+  and gate).
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 

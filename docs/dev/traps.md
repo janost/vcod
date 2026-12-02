@@ -1142,11 +1142,10 @@ otherwise.
   plans first with the nodes behind it within `LOOK_AHEAD` shut out
   (`plan_route`'s `behind`). Set off behind, it turned in place in
   mp_cassino's lane and on its raised road against the walls to the 5 s
-  of contact. A tank past `BRAKE_SPEED` lets the throttle go while its
-  waypoint is `BRAKE_OFF` off its nose: at full speed it ran wide off
-  bends onto raised ground where its hull stood dead (bot-navigation.md
-  3.13.36). Backing to a waypoint behind, steered by the back, and a
-  look-ahead cut short at a bend were measured and not kept (3.13.36).
+  of contact (bot-navigation.md 3.13.36). Backing to a waypoint behind,
+  steered by the back, a look-ahead cut short at a bend, and braking into
+  bends at speed were measured and not kept; the braking moved the UO
+  bots gate's seed 17 into 3.13.22's roof dent fall (3.13.36).
 
 ## CoD2 1.3
 
