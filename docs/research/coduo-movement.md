@@ -880,7 +880,9 @@ bit for bit on both (`predict_ab`'s
 `predictor_stands_a_crouched_gunner_up_as_retail`). The 1.5b climb's 62
 percent reads 54.079998, not 54.08: 1.5b and UO store the curve's
 fraction as a float (0x22499, UO 0x26feb), where 1.1d keeps it
-(VERIFIED, the instructions; `cod15-movement.md` 7). Both captures also
+(VERIFIED, the instructions; `cod15-movement.md` 7). Retail's Windows
+client keeps it and so predicts 54.08 there (INFERRED, its lookup at
+1.5 cgame 0x30009ed0; `cod15-movement.md` 7). Both captures also
 replay in `predictor_replays_retail_slope_runs_1_5` and `_uo` (0 off
 retail) and the 1.5 and UO server-step round trips (0 mismatches, 450
 mounted snapshots each).
