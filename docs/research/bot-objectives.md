@@ -2652,7 +2652,10 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   out jump and leap edges and any edge rising more than a step; a goal out
   of reach routes to the node nearest it. Entering a node with no room for
   a box of the full half width costs two grid steps more, one with room
-  for that but not for the hull's half length one more (10.13). The
+  for that but not for the hull's half length one more (10.13). A hull
+  with no room for the box of its half length where it stands sets off
+  ahead when a route that shuts out the nodes behind it within 220
+  reaches the goal (10.23). The
   waypoint is the first route node 220 or more across from the hull; nodes within 110 are passed,
   and so are those before the route node nearest the hull within 220
   along the route (bot-navigation.md 3.13.28). A
@@ -2676,7 +2679,8 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
 - `rightmove` steers both kinds toward the waypoint's bearing past 6
   degrees (positive lowers the yaw: `physics::targets`, the port of
   0x7d709, raises it for `rightmove < 0`);
-  a tank more than 50 degrees off turns in place. A driver whose keys
+  a tank more than 50 degrees off turns in place, and one faster than 120
+  units/s more than 20 degrees off lets the throttle go (10.23). A driver whose keys
   took the hull under 45 units in 1.5 s (30 units/s), or turned a tank
   in place under 15 degrees, backs off for 1.5 s with the steer held one
   way; four back-offs, or 8 s of driving, with no 300 units made get it
@@ -4008,6 +4012,26 @@ taken or driven off while far). VERIFIED (the print):
 - Seed 92's 31 reads 0. Over seeds 0 to 255, the listing alone (before
   the in-reach rule): `gated` 102 to 75, `stalled` 31 to 4, kills 3235 to
   3239. VERIFIED (the runs).
+
+### 10.23 A tank's bends at speed and its turns round, 2026-12-02
+
+Retail has no bots; measured on vcod-server only. bot-navigation.md
+3.13.36 traces the cases and holds the `bot_match` tables.
+
+- A tank faster than 120 units/s whose waypoint stands more than 20
+  degrees off its nose lets the throttle go and turns until it has
+  slowed. At its 210 units/s and 50 degrees/s a Panzer IV turns on a
+  radius of about 240, and the outside of a bend took it up onto
+  mp_cassino's raised ground beside the route, where hulls stood dead to
+  the 5 s of contact. INFERRED (the numbers; 3.13.36's print).
+- A hull with no room for the box of its half length where it stands sets
+  off ahead: its plan first shuts out the nodes behind it within the
+  look-ahead's 220, and keeps that route when it reaches the goal. A new
+  route behind such a hull began 17 of the 40 contact clocks that reached
+  5 s with a turn in place in them. VERIFIED (3.13.36's print).
+- `bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+  127): kills 1749 to 1739, vehicle kills 697 to 705, ground driven
+  1 309 767 to 1 250 231, stuck kills 2 to 0. VERIFIED (the runs).
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 

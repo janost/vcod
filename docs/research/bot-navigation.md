@@ -5816,6 +5816,145 @@ runs):
     unit. Retail's verdict on that spot is not measured, so neither the
     collision nor the bot is changed here. Left open.
 
+### 3.13.36 A tank wide on a bend at speed, and a route that sets off behind a hull with no room, 2026-12-02
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.30 left two cases: seed 412's tank scraping a bend on forward keys,
+and seeds 375 and 328 redrawn turning in place in contact. Since the test
+seed reaches the script's `holdrand` (e67c6a040) none of the three plays
+that game again. Found again on master 9a4937df2, release, 3.13.23's
+setting (`bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm TICKS=1800`), seeds
+0 to 511 each with its `REDRAW=1` control, with a temporary print of each
+tank driver's contact clock reaching 5 s (`LEAVE_CONTACT_MS`) and whether
+a turn in place or forward keys came in it, of each back-off and its
+cause, and for the 52 matches with such a clock a per-tick print of the
+driver's hull, keys, waypoint and route plans. Ticks are the level's.
+VERIFIED (the print):
+
+- 62 contact clocks reached 5 s: 40 with a turn in place in them, 8 with
+  forward keys only, and 14 with neither, run up before the driver took
+  the seat or under a hold.
+- 23 of the 62 stand round mp_cassino's raised ground at (1280..1560,
+  -1060..-880, z 35..50), beside the route that runs diagonally from
+  (1344, -1150) to (1584, -913) at z 8..24; 8 in 3.13.30's lane (2750..3060,
+  -740..-480); 5 on the raised road along x 2352 from y -1900 to -2290.
+- Seed 51 redrawn, bot 5: the tank runs west along y -920 at 186 to 219
+  units/s. The route turns south-west at (1584, -913); keyed left from tick
+  870, the yaw comes round from 180 to -150 by tick 900 while the hull runs
+  on to (1469, -948, 42), 75 north of the route and up on the raised
+  ground, in contact from tick 904 to its 5 s at tick 1003.
+- Seed 361 redrawn, bot 3, and seed 130 redrawn, bot 5: the hull's yaw
+  still swings left off the last route's steer when a roam's look-ahead
+  keys it right, and at 175 to 195 units/s it climbs onto the raised ground
+  at (1353, -1002, 39) and (1348, -1030, 39). Seed 130's hull then stands
+  dead from tick 390: speed 0 and yaw 65.4 for 96 ticks under the drive's
+  keys and a back-off's alike, to its 5 s at tick 486.
+- A tank's top speed in the print is 210 to 218 units/s. The Panzer IV
+  turns at 50 degrees/s (`rotRate` 50, `vehicles/panzerIV_mp` in
+  `pakuo03.pk3` and `pakuo07.pk3`). VERIFIED (the asset). Its turn's
+  radius at full speed is about 240, and a 45-degree bend's outside takes
+  it well off the route. INFERRED (the numbers).
+- Of the 40 clocks with a turn in place, 17 begin with a turn of 100 to 180
+  degrees off the nose on the tick a new route starts behind the hull,
+  8 of them a roam's. Seed 180, bot 1, faces up the lane at yaw 134 when
+  a new goal at tick 700 routes it back down; turning at (2853, -555) it
+  is in contact from tick 711, backs off 85 units down the lane at 747,
+  and turns in contact again to its 5 s at 810. Seed 193, bot 4, on the
+  raised road at (2344, -2153), yaw 87: a roam at tick 1519 runs south,
+  the turn is in contact by 1527, and the clock reaches 5 s at 1626 after
+  two back-offs.
+- On a later build's print (seed 383) the box of the hull's half length
+  (`HullSize::long`) fits nowhere on the raised road from (2311, -1578) to
+  (2368, -2036). VERIFIED (the print).
+
+The fixes:
+
+- "Brake": a tank faster than 120 units/s (`BRAKE_SPEED`) with its
+  waypoint more than 20 degrees (`BRAKE_OFF`) off the nose lets the
+  throttle go and turns until it has slowed (`Bot::drive`;
+  `bots::tests::a_tank_at_speed_brakes_into_a_bend`).
+- "Ahead": where the box of the hull's half length does not fit at the
+  hull, `plan_route` first searches with every node behind the hull within
+  `LOOK_AHEAD` (220) shut out, and takes that route if it reaches the
+  goal; else it plans as before
+  (`server::bot_vehicles::tests::a_hull_with_no_room_to_turn_sets_off_ahead`).
+
+Tried and not kept, each measured over the same seeds:
+
+- "Line": the look-ahead takes the farthest node out to the first one 220
+  off whose straight line from the hull a box of the hull's half width
+  sweeps clear at the fit's height (`FIT_LIFT` to `FIT_HEIGHT` over the
+  ground). Seeds 51, 55, 130 and 361 reach the same contacts on the same
+  ticks. VERIFIED (the print). The raised ground rises from the route by a
+  slope, and a box 18 over the ground does not meet it. INFERRED (the
+  print's z).
+- "Back": a tank with no room for its half length backs to a waypoint
+  more than 90 degrees off its nose, steering by its back, on top of
+  "line". The turning clocks fell 37 to 24, but forward ones rose 8 to 34
+  and `gated` 129 to 258; three of the forward ones stand in the lane.
+  VERIFIED (the runs and the print).
+- "Corridor": the look-ahead takes the farthest node whose straight line
+  from the hull passes within half a grid step of every route node short
+  of it, on top of "brake" and "ahead". It cut no clocks (38 against 37)
+  and kills fell in every row, 87 to 184 (1.7 to 3.7 standard errors).
+  VERIFIED (the runs and the print).
+
+Totals over the four runs (seeds 0 to 255 and 256 to 511, each plain and
+redrawn); "turning", "forward" and "other" split the contact clocks that
+reached 5 s as above. One standard error of a run's kills is 46 to 53.
+VERIFIED (the runs and the print):
+
+| Build | gated | matches | stalled | kills | blocked | down | turning | forward | other | back-offs |
+|---|---|---|---|---|---|---|---|---|---|---|
+| master | 132 | 9 | 124 | 13637 | 27264 | 3882 | 40 | 8 | 14 | 1222 |
+| line | 129 | 8 | 124 | 13664 | 27764 | 3974 | 37 | 8 | 14 | 1235 |
+| line, back | 258 | 16 | 124 | 13621 | 26562 | 4661 | 24 | 34 | 18 | 982 |
+| line, brake | 199 | 13 | 107 | 13488 | 25281 | 3702 | 27 | 7 | 12 | 1097 |
+| line, brake, ahead | 151 | 11 | 107 | 13500 | 25730 | 3527 | 20 | 13 | 10 | 1015 |
+| brake, ahead | 126 | 12 | 107 | 13522 | 26687 | 3167 | 15 | 10 | 12 | 991 |
+| brake, ahead, corridor | 139 | 10 | 129 | 13101 | 25077 | 3337 | 24 | 8 | 6 | 733 |
+
+The kept build's runs against master. VERIFIED (the runs and the print):
+
+| Build | seeds | gated | matches | stalled | kills | blocked | down | turning 5 s | forward 5 s |
+|---|---|---|---|---|---|---|---|---|---|
+| master | 0-255 | 65 | 4 | 62 | 3458 | 6435 | 1089 | 14 | 2 |
+| master, redrawn | 0-255 | 51 | 2 | 51 | 3380 | 7860 | 902 | 7 | 3 |
+| master | 256-511 | 16 | 3 | 11 | 3393 | 6925 | 1224 | 6 | 1 |
+| master, redrawn | 256-511 | 0 | 0 | 0 | 3406 | 6044 | 667 | 13 | 2 |
+| brake, ahead | 0-255 | 47 | 3 | 45 | 3392 | 6416 | 868 | 5 | 1 |
+| brake, ahead, redrawn | 0-255 | 52 | 3 | 51 | 3348 | 6884 | 551 | 6 | 3 |
+| brake, ahead | 256-511 | 16 | 3 | 11 | 3452 | 7500 | 782 | 3 | 4 |
+| brake, ahead, redrawn | 256-511 | 11 | 3 | 0 | 3330 | 5887 | 966 | 1 | 2 |
+
+`bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+127; one standard error of kills 32 to 37, of vehicle kills 29 to 30, of
+ground driven 29 000 to 30 600). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1749 | 697 | 806 | 409 463 | 1 309 767 | 2 |
+| brake, ahead | 1739 | 705 | 802 | 404 277 | 1 250 231 | 0 |
+
+- VERIFIED (the runs, the print): the contact clocks reaching 5 s fall 62
+  to 37, those with a turn in place 40 to 15; by place, the raised ground
+  23 to 9 and the lane 8 to 4, while the raised road's rise 5 to 9.
+  Back-offs fall 1222 to 991, `stalled` 124 to 107, `down` 3882 to 3167;
+  the stuck kills 2 to 0.
+- VERIFIED (the runs): kills -66, +59, -32 and -76 in `bot_match`, each
+  under 1.5 standard errors, -10 in `bot_vehicles`; vehicle kills +8.
+  Ground driven falls 59 500 (2 standard errors): the hull slows into
+  each bend.
+- Kept, "brake" and "ahead".
+
+Left open: the raised road's south bend, (2352, -2210) to (2256, -2312),
+where a hull steering at the look-ahead's node past the bend strikes the
+road's side on forward keys (seeds 383, 486 and 509 traced on "line,
+brake, ahead"; the kept build's 9 there not traced); and a hull that
+drives onto mp_cassino's raised ground and stands dead there under every
+key (seed 130 redrawn), whose probes' hit is not traced.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

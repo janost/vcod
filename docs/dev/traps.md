@@ -1116,6 +1116,15 @@ otherwise.
   the turn (bot-navigation.md 3.13.24). A turn blocked again after a
   back-off that made no ground in contact gets the driver out: backed
   off again, the riders sat to the 5 s of contact (3.13.30).
+- A hull with no room for the box of its half length where it stands
+  plans first with the nodes behind it within `LOOK_AHEAD` shut out
+  (`plan_route`'s `behind`). Set off behind, it turned in place in
+  mp_cassino's lane and on its raised road against the walls to the 5 s
+  of contact. A tank past `BRAKE_SPEED` lets the throttle go while its
+  waypoint is `BRAKE_OFF` off its nose: at full speed it ran wide off
+  bends onto raised ground where its hull stood dead (bot-navigation.md
+  3.13.36). Backing to a waypoint behind, steered by the back, and a
+  look-ahead cut short at a bend were measured and not kept (3.13.36).
 
 ## CoD2 1.3
 
