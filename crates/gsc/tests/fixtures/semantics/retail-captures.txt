@@ -673,6 +673,16 @@ PROBE_ERROR script compile error
 PROBE at self_bracket_read
 PROBE_FATAL struct is not an array
 
+# probe_self_free_hud
+PROBE self_free_direct_same_step 0
+PROBE self_free_direct_callee
+PROBE self_free_inner_inner 0
+PROBE self_free_plain_inner 0
+PROBE self_free_plain_caller
+PROBE self_free_level_callee 0
+PROBE self_free_level_frame_woke
+PROBE self_free_done
+
 # probe_size
 PROBE size_array 3
 PROBE size_empty_array 0

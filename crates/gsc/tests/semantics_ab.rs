@@ -269,6 +269,7 @@ const RUN_IN_SERVER_CRATE: &[&str] = &[
     "probe_precache_wait_shader",
     "probe_precache_wait_shellshock",
     "probe_precache_wait_string",
+    "probe_self_free_hud",
     "probe_stale_ent_method",
     "probe_stale_ent_read",
     "probe_stale_ent_write",

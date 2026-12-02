@@ -255,16 +255,16 @@ impl Vm {
         id
     }
 
-    /// Kills every thread whose `self` is `target`, for a host freeing that
-    /// entity: a retail free ends them (`probe_stale_self`,
-    /// cod11-gsc-language.md). A thread asleep over any other free is
-    /// dropped when it is next picked (`step_runnable`). A thread's `self` is its first frame's receiver; a
-    /// frame above it may have called a method on another entity, which
-    /// changes nothing about whose thread it is.
+    /// Kills every thread suspended in a frame whose `self` is `target`, for
+    /// a host freeing that entity: retail never resumes them
+    /// (`probe_stale_self`, `probe_self_free_hud`, cod11-gsc-language.md 9).
+    /// A thread asleep over any other free is dropped when it is next picked
+    /// (`step_runnable`). One suspended in a frame on another object runs on
+    /// and ends when it returns into a frame on `target` (`step_ops`).
     pub fn kill_threads_of(&mut self, target: impl Into<Target>) {
         let target = target.into();
         self.threads
-            .retain(|t| t.frames.first().and_then(|f| f.recv) != Some(target));
+            .retain(|t| t.frames.last().and_then(|f| f.recv) != Some(target));
     }
 
     /// Kills every thread endon-registered against `(target, event)`, then
@@ -826,10 +826,10 @@ impl Vm {
             let Some(idx) = self.thread_index(tid) else {
                 continue;
             };
-            // Freeing an entity or a hudelem ends every thread whose `self`
-            // it is (`probe_stale_self`, `probe_stale_self_hud`); one asleep
-            // over the free is dropped here, before it runs a step.
-            if let Some(Target::Entity(e)) = self.threads[idx].frames.first().and_then(|f| f.recv)
+            // A thread never resumes in a frame whose `self` was freed
+            // (`probe_stale_self`, `probe_self_free_hud`); one asleep in such
+            // a frame over the free is dropped here, before it runs a step.
+            if let Some(Target::Entity(e)) = self.threads[idx].frames.last().and_then(|f| f.recv)
                 && !host.is_live(e)
             {
                 self.threads.remove(idx);
