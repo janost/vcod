@@ -31,6 +31,7 @@ pub mod level;
 pub mod missile;
 pub mod radius;
 mod turret;
+mod turret_place;
 pub(crate) use turret::slew_home_x87;
 mod use_key;
 pub mod vehicle;

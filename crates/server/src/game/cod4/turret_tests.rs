@@ -466,3 +466,48 @@ fn a_mounted_guns_impacts_name_the_gun() {
     assert!(!shooters.is_empty());
     assert!(shooters.iter().all(|&s| s == GUN), "{shooters:?}");
 }
+
+/// Two manned frames of a gdb log of `G_PlayerTurretPositionAndBlend` on
+/// retail (cod4-gsc.md 9.2.2): the barrel the frame before left, the
+/// gunner's origin going in, the placed origin before the trace down.
+/// vcod's float placement put the first an ulp off in x (`tag_weapon`'s
+/// quat) and the second in y (the rows' blend).
+#[test]
+fn the_gunner_is_placed_to_the_bit_as_1_7_places_him() {
+    use super::turret_place as tp;
+    /// `crouchSAWgunner_aim`'s legs anim.
+    const LEGS: i32 = 0x35;
+    let Some(mut run) = Run::backlot(1) else {
+        return;
+    };
+    let id = run.gun();
+    let level = run.level();
+    let rec = level.rt.host.turrets.get(&id).unwrap();
+    let (model, inc) = (rec.model.clone(), rec.def.anim_hor_rotate_inc);
+    let c4 = level.rt.host.cod4();
+    let skel = c4.model_rigs[&model].skel.clone().unwrap();
+    let names = c4.model_bones[&model].clone();
+    let src = level.combat.src.clone().unwrap();
+    let set = level.combat.anims().unwrap();
+    let anims = set.anims.clone();
+    let rows = tp::turret_rows(&anims, |n| set.clip(&*src, n), LEGS).unwrap();
+    let v = |b: [u32; 3]| Vec3::from_array(b.map(f32::from_bits));
+    let gun = Vec3::new(-720.0, 68.0, 290.0);
+    let axis = tp::angles_to_axis([0.0; 3]);
+    for (yaw, from, to) in [
+        (
+            0xc043_7801,
+            [0xc43c_7590, 0x4297_9f3b, 0x4381_1000],
+            [0xc43c_484b, 0x429a_4c49, 0x4381_1000],
+        ),
+        (
+            0xc228_0bfc,
+            [0xc438_b4e7, 0x42c7_62b1, 0x4381_1000],
+            [0xc438_c172, 0x42c7_066f, 0x4381_1000],
+        ),
+    ] {
+        let tag = tp::tag_weapon(&skel, &names, [0.0, f32::from_bits(yaw), 0.0]).unwrap();
+        let at = tp::place(&axis, gun, &tag, v(from), &rows, inc).unwrap();
+        assert_eq!(at.to_array().map(f32::to_bits), to, "barrel yaw {yaw:#x}");
+    }
+}

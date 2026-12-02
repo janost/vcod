@@ -460,14 +460,15 @@ impl Cod4Level {
 
     /// `G_PlayerTurretPositionAndBlend`: the legs' `turretanim` group
     /// blended by the barrel's yaw over the gun's `animHorRotateInc` and by
-    /// the body's height over its rows, hung off `tag_weapon`
-    /// (`turretpose::place_gunner`, the rule CoD1 and CoD2 share), then a
-    /// point trace from the eye's height to 60 under the spot sets the
-    /// body's height. The gun's `tag_weapon` is posed with `barrel`, the
-    /// angles its last frame left, so the body trails the barrel a frame
-    /// (cod4-gsc.md 9.2). Skipped with no tags, no anims or a legs anim
-    /// that is not a turret group, as retail's anim flag test skips it.
+    /// the body's height over its rows, hung off `tag_weapon`, all at 1.7's
+    /// precision ([`super::turret_place`]), then a point trace from the
+    /// eye's height to 60 under the spot sets the body's height. The gun's
+    /// `tag_weapon` is posed with `barrel`, the angles its last frame left,
+    /// so the body trails the barrel a frame (cod4-gsc.md 9.2). Skipped with
+    /// no tags, no anims or a legs anim that is not a turret group, as
+    /// retail's anim flag test skips it.
     fn place_gunner(&mut self, slot: usize, id: EntId, g: Gun4, barrel: [f32; 3]) {
+        use super::turret_place as tp;
         /// `end[2] -= 60` under the placed spot.
         const PLACE_DROP: f32 = 60.0;
         /// `G_TraceCapsule`'s mask there (`MASK_PLAYERSOLID`).
@@ -475,7 +476,22 @@ impl Cod4Level {
         let Some(rec) = self.rt.host.turrets.get(&id) else {
             return;
         };
-        let (Some(tags), inc) = (rec.tags, rec.def.anim_hor_rotate_inc) else {
+        if rec.tags.is_none() {
+            return;
+        }
+        let inc = rec.def.anim_hor_rotate_inc;
+        let c4 = self.rt.host.cod4();
+        let (Some(rig), Some(names)) = (
+            c4.model_rigs.get(&rec.model),
+            c4.model_bones.get(&rec.model),
+        ) else {
+            return;
+        };
+        let Some(tag) = rig
+            .skel
+            .as_ref()
+            .and_then(|skel| tp::tag_weapon(skel, names, barrel))
+        else {
             return;
         };
         let Some(p) = self.players[slot].as_ref() else {
@@ -491,32 +507,15 @@ impl Cod4Level {
         let Some(set) = self.combat.anims() else {
             return;
         };
-        let f = vcod_cod2::player::BodyFrame {
-            origin,
-            legs_anim: legs,
-            eflags: vcod_cod2::player::eflags::MOUNTED,
-            ..Default::default()
-        };
-        let gun = vcod_cod2::player::GunFrame {
-            model: String::new(),
-            weapon: String::new(),
-            origin: g.origin,
-            angles: g.angles,
-            barrel,
-        };
-        let placed = vcod_cod2::player::gunner_placement(
-            vcod_common::turretpose::GunnerRule::Iw3,
-            set,
-            &*src,
-            &f,
-            &gun,
-            (tags.aim, tags.weapon),
-            inc,
-        );
-        let Some(placed) = placed else {
+        let anims = set.anims.clone();
+        let Some(rows) = tp::turret_rows(&anims, |n| set.clip(&*src, n), legs) else {
             return;
         };
-        let mut at = placed.origin;
+        let axis = tp::angles_to_axis(g.angles);
+        let Some(placed) = tp::place(&axis, g.origin, &tag, origin, &rows, inc) else {
+            return;
+        };
+        let mut at = placed;
         if let Some(clip) = self.clip.as_deref() {
             let start = Vec3::new(at.x, at.y, at.z + eye);
             let end = Vec3::new(at.x, at.y, at.z - PLACE_DROP);
