@@ -1952,10 +1952,18 @@ impl Follower {
     /// ticks on the edge. Counted, a jump that fell back under UO's penalty
     /// gave its edge up on the foot before the jump was ready again, on
     /// mp_chateau's stair three edges in a row (bot-navigation.md 3.13.22).
+    /// Held there, the body sets off from rest on the foot, where the graph
+    /// proved the jump, not at the pace [`Self::walked_jump`]'s walk on ran
+    /// without it: so it jumps. Still uncued after the hold, a bot on
+    /// mp_ship's stair at (2820, 32, 504) walked off the step it stood on
+    /// and stalled under the top (bot-navigation.md 3.13.42).
     pub fn held_for_jump(&mut self) {
         let Some(edge) = self.edge_under_way() else {
             return;
         };
+        if self.walked_jump == Some(edge) {
+            self.walked_jump = None;
+        }
         let held = match self.jump_held {
             Some((e, n)) if e == edge => n,
             _ => 0,
@@ -4461,6 +4469,29 @@ mod tests {
         assert!(!f.jump_cued(&g), "still closing");
         f.idle = WALKED_JUMP_IDLE;
         assert!(f.jump_cued(&g), "stopped short of the top");
+    }
+
+    /// A jump edge the walk on from where the body passed its foot ran
+    /// without its jump, the body then held on the foot for the jump to
+    /// come ready: from rest there it jumps, as the graph proved the edge.
+    /// Uncued, a bot on mp_ship's stair at (2820, 32, 504) walked off the
+    /// step north and stalled under the top (bot-navigation.md 3.13.42).
+    #[test]
+    fn a_jump_edge_walked_on_is_cued_once_the_body_is_held_for_its_jump() {
+        let mut g = NavGraph::from_parts(
+            vec![Vec3::ZERO, Vec3::new(0.0, 32.0, 16.0)],
+            vec![vec![1], vec![]],
+        );
+        g.edge_mut(0, 1).unwrap().jump = true;
+        let mut f = Follower {
+            path: vec![0, 1],
+            next: 1,
+            walked_jump: Some((0, 1)),
+            ..Follower::default()
+        };
+        assert!(!f.jump_cued(&g), "passed at a run");
+        f.held_for_jump();
+        assert!(f.jump_cued(&g), "held on the foot");
     }
 
     /// mp_cassino's terrace at (383, -916, 76), whose one way down to the

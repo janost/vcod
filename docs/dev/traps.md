@@ -281,6 +281,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   closes on the top. Held off for good, a bot on mp_chateau's stair at UO
   missed the step that walk took and pressed the riser 29 under the top
   at rest, no jump, until the plan gave up (bot-navigation.md 3.13.15).
+  Nor once `jump_wait` has held the body on the foot
+  (`Follower::held_for_jump`): the walk on ran at the pace the hold took
+  away. Uncued from rest, a bot on mp_ship's stair at (2820, 32, 504)
+  walked off the step and stalled under the top (bot-navigation.md
+  3.13.42).
 - A bot's move keys built off a heading go through `walk::full_keys`, the
   larger key at 127. `PM_CmdScale` scales a move by its largest key over its
   length: on a circle of 127 a diagonal runs at 0.71 of the pace
