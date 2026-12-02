@@ -410,10 +410,10 @@ fn client_spawn(
 /// A spawn pin's origin is a capture's `%g` print of a placed spawnpoint,
 /// six digits of a float whose last bits steer the spawn think (a fall from
 /// rest ties `PmoveSingle`'s velocity clamp, cod15-movement.md 4): the
-/// entity it names lends its own origin. On CoD4 it lends its angles too
-/// where the pin's yaw is theirs rounded, as the stock script passes
-/// `spawnPoint.angles`: a spot's yaw of 270 that the capture's view reads
-/// as -90 sends the body's first frames otherwise (cod4-gsc.md 9.1.1).
+/// entity it names lends its own origin. It lends its angles too where the
+/// pin's yaw is theirs rounded, as the stock scripts pass
+/// `spawnPoint.angles`: a CoD4 spot's yaw of 270 that the capture's view
+/// reads as -90 sends the body's first frames otherwise (cod4-gsc.md 9.1.1).
 fn pinned_spot(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -442,11 +442,7 @@ fn pinned_spot(
     };
     let turn = |a: f32| (f64::from(a) - f64::from(yaw[1]) + 0.5).rem_euclid(360.0);
     match host.get_field(cx, id, angles) {
-        Value::Vector(a)
-            if host.as_cod4().is_some() && turn(a[1]) < 1.0 && a[0] == yaw[0] && a[2] == yaw[2] =>
-        {
-            (o, a)
-        }
+        Value::Vector(a) if turn(a[1]) < 1.0 && a[0] == yaw[0] && a[2] == yaw[2] => (o, a),
         _ => (o, yaw),
     }
 }
