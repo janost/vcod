@@ -259,15 +259,11 @@ impl Server {
             )));
         };
         self.reset_timescale();
-        // The game's own copy of `g_gametype`, which a persisting restart's
-        // `G_InitGame` loads the gametype's scripts by (doc 5.5.2). Its
-        // per-frame update from the table is not modelled: a `setCvar` in
-        // the restart's own frame reaches it here a frame early.
-        let game_copy = self.live_gametype();
+        let live = self.live_gametype();
         let pending = self.pending_cvar("g_gametype", &self.game.cfg.gametype);
         // 1.5's and UO's `Cvar_Get` takes a console `set` out of the latch
         // (doc 5.5.1 step 3).
-        if self.v15() && pending != game_copy {
+        if self.v15() && pending != live {
             self.force_gametype(&pending);
         }
         // Step 3: the escalation. A level that asked to keep its
@@ -292,7 +288,7 @@ impl Server {
                     .as_ref()
                     .is_some_and(|(loaded, _)| !loaded.eq_ignore_ascii_case(&pending))
             } else {
-                !pending.eq_ignore_ascii_case(&game_copy)
+                !pending.eq_ignore_ascii_case(&live)
             };
             let changed = if gametype_changed {
                 Some("g_gametype")
@@ -330,17 +326,19 @@ impl Server {
             }
             lower
         } else if save_persist {
-            game_copy.clone()
+            live.clone()
         } else {
             pending
         };
-        // `G_InitGame` skips `G_RegisterCvars` only under a persisting
-        // restart (1.5b `game.mp.i386.so` 0x4f17f..0x4f18b); otherwise the
-        // game's copy is the table's.
-        let script = if save_persist {
-            game_copy
-        } else {
-            cvar.clone()
+        // `G_InitGame` skips `G_RegisterCvars` under a persisting restart
+        // and loads by the game's copy, which a `setCvar` since the last game
+        // frame has not reached. Only 1.1 models that: 1.5 and UO usually
+        // have a frame in between and load the live value, taken before the
+        // write-back above (doc 5.5.2).
+        let script = match (save_persist, self.v15()) {
+            (false, _) => cvar.clone(),
+            (true, true) => live,
+            (true, false) => self.game.gametype_copy.clone().unwrap_or(live),
         };
         let (_, carry) = self.lift_persistence();
         // What every client holds of the table, which the incoming level's
@@ -512,6 +510,7 @@ impl Server {
     pub(super) fn settle_frames(&mut self) {
         for _ in 0..3 {
             self.core.sv_time_ms = self.core.sv_time_ms.wrapping_add(100);
+            self.update_game_cvars();
             if let Some(rt) = self.game.module.script.as_mut() {
                 rt.run_frame(self.core.sv_time_ms);
                 // The vehicles' first think (`Scr_Vehicle_Init`, spawn + 50)
@@ -958,6 +957,47 @@ mod tests {
                     Some(cvar),
                     "{build} persist {persist}"
                 );
+            }
+        }
+    }
+
+    /// Doc 5.5.2, `probe_scriptgt` mode `samestep` under gdb: a persisting
+    /// restart loads by the game's copy of `g_gametype`, which `G_UpdateCvars`
+    /// refreshes at the top of each game frame. A `setCvar` and a
+    /// `map_restart(true)` in one step with no game frame before the command
+    /// runs reload the old gametype; a frame between them loads the new one.
+    /// 1.5 and UO load the new one either way, as retail usually does.
+    #[test]
+    fn a_persisting_restart_loads_the_games_copy_of_the_gametype() {
+        let script = |between: &str| {
+            format!(
+                "main() {{ maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
+                 logPrint(\"dm main\\n\"); \
+                 if (getCvar(\"probe_sgt\") == \"\") {{ setCvar(\"probe_sgt\", \"1\"); \
+                 thread go(); }} }} \
+                 go() {{ wait 1; setCvar(\"g_gametype\", \"tdm\"); {between} map_restart(true); }}"
+            )
+        };
+        for (between, late_copy) in [("", true), ("wait 0.05;", false)] {
+            for (mut sv, v15) in each_build(Some(&script(between))) {
+                let reloads_dm = late_copy && !v15;
+                let build = sv.protocol().transport.version;
+                let id = sv.game.server_id;
+                let mut now = Instant::now();
+                for _ in 0..40 {
+                    if sv.game.server_id != id {
+                        break;
+                    }
+                    now += Duration::from_millis(50);
+                    sv.tick(now);
+                }
+                assert_eq!(
+                    sv.game.server_id,
+                    console::next_restart_id(id),
+                    "{build} {between:?}"
+                );
+                let ran_dm = sv.script_log().iter().any(|l| l.contains("dm main"));
+                assert_eq!(ran_dm, reloads_dm, "{build} {between:?}");
             }
         }
     }

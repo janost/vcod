@@ -162,6 +162,7 @@ impl Server {
     /// it): the script frame and the entity pass, and what they queued for
     /// the wire. False when a `G_Error` dropped the level mid-frame.
     pub(super) fn game_frame(&mut self, moved: &[MoveSummary]) -> bool {
+        self.update_game_cvars();
         let svs_ms = self.svs_time_ms();
         // `G_RunFrame`, the script threads through every `ClientEndFrame`.
         let (game, eng) = self.split(svs_ms);
