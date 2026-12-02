@@ -188,7 +188,8 @@ fn cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit() {
     let dir = std::env::var("COD4_LNXDED_DIR").expect("set COD4_LNXDED_DIR");
     let bin = format!("{dir}/cod4_lnxded");
     let mut lo = std::path::PathBuf::new();
-    let test = "play::cod4::tests::voice::cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit";
+    let test =
+        "play::cod4::tests::voice::cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit";
     super::cod4x::run_bin_in_capture(&bin, test, "+set sv_voice 1", |out| {
         lo = out.join("lo.txt");
     });
@@ -276,7 +277,10 @@ fn talk_inside(addr: std::net::SocketAddr) {
         std::thread::sleep(Duration::from_millis(10));
     }
     let talker = t.own_client().unwrap();
-    println!("voice: talker is client {talker}, mate {:?}", m.own_client());
+    println!(
+        "voice: talker is client {talker}, mate {:?}",
+        m.own_client()
+    );
     let start = now() + 1000.0;
     let stop = start + 1500.0;
     let end = stop + 1500.0;
@@ -327,7 +331,10 @@ fn talk_inside(addr: std::net::SocketAddr) {
     let mut at = None;
     for (ms, who, f) in &heard {
         if at != Some(*ms) {
-            println!("voice: mate heard at {ms:.0} from {who}, first frame {}", f[0]);
+            println!(
+                "voice: mate heard at {ms:.0} from {who}, first frame {}",
+                f[0]
+            );
             at = Some(*ms);
         }
     }
@@ -341,7 +348,10 @@ fn talk_inside(addr: std::net::SocketAddr) {
     let last = heard.last().unwrap().0;
     let off = flips.iter().rev().find(|f| !f.1).unwrap().0;
     assert!(flips.iter().any(|f| f.1));
-    assert!((off - last - 300.0).abs() < 20.0, "off {off}, last frame {last}");
+    assert!(
+        (off - last - 300.0).abs() < 20.0,
+        "off {off}, last frame {last}"
+    );
     assert!(!talk_flags.is_empty());
     assert_eq!(quiet_flags, talk_flags, "a talking bit in eFlags");
 }
