@@ -6604,6 +6604,97 @@ the stalled sum falls by 59%. INFERRED (the runs, the print):
 `ship_stalls`' rise is one seed's bounce at the x 3354 ladder's foot,
 which master reaches on the same seed and leaves by another chain.
 
+### 3.13.40 A push-off at the x 3354 ladder's foot run into a body, not kept, 2026-12-02
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+292c2632e. 3.13.39's bounce at the x 3354 ladder's foot, `ship_stalls`
+seed 699 bot 3, traced with a temporary per-tick print of the branch of
+`Bot::think` and `Bot::steer` that set the keys, the keys, the push-off,
+the brake and the other bodies in the box round the foot. VERIFIED (the
+prints):
+
+- From t1534 to t1719 (`ship_stalls` ticks) the bot hangs on the rungs at
+  (3369, -367..-384, 58..62), 2 to 6 over the floor at 56, with its
+  waypoint on the floor east, (3420, -385, 56) or (3392, -391, 56), 23 to
+  51 out from the face. `nav::push_off` returns the yaw 180, facing the
+  rungs (ladder normal (1, 0, 0)), so the bot jumps (up 127), the jump
+  leaves the rungs at 128 units/s east, and the brake (`pushed_off`)
+  holds forward 127 facing the rungs until the body lands.
+- Each of the 16 flights stops at x 3374 to 3387, 21 to 27 (the larger of
+  the x and y gaps) from bot 5's origin, under the 30 two half-widths
+  keep apart: bot 5 stands at (3385..3415, -387..-398, 56) on the floor
+  east of the rungs. With its pace east spent against him and the key
+  still facing the rungs, the body drifts back west, grabs the rungs 7
+  ticks after the jump, backs down for 5 more (forward -127, right -64,
+  the `on_ladder` back down) and pushes off again: a 12-tick cycle.
+- Bot 5's waypoint turns between the ladder's head (3354, -391, 352) and
+  (3420, -385, 56), at rest (`stop`), each few ticks: it waits for the
+  climber (`ladder_yield`). INFERRED (the waypoints and the stop flag; its
+  follower was not printed). It leaves for the rungs at y -398 at t1725,
+  and bot 3 backs down onto the floor at t1732.
+
+`push_off` proves the flight on a copy of the body in a world without
+bodies (`MoveWorld::bare`). INFERRED (the code). Two fixes were measured.
+VERIFIED (the runs):
+
+- **The bodies clipped**: `push_off`'s flight clips the other players
+  as standing boxes. Seed 699's bot backs down onto the floor at t1536,
+  walks east, and bot 5 steps aside; the seed stalls 0.
+- **The push-off spent**: a flight that grabs the rungs again before it
+  lands makes no other push-off until the body stands on the ground; the
+  bot backs down the rungs instead. Seed 699 stalls 0, the latch holding
+  one tick.
+
+Each has a test that fails without it. VERIFIED (the tests, run both
+ways).
+
+`ship_stalls` is 3.12's set (`dm`, 6 bots, 4000 ticks, seeds 1-1535 odd):
+stalled / falls / deaths, edges given up (by a body). `tdm` is `bot_match`
+mp_ship 10 bots 12 000 ticks `STALLS=1`: stalled, gated, kills, edges
+given up (by a body). Both `VCOD_BOT_THREADS=1`. The master rows read
+3.13.39's fix rows to the count. VERIFIED (the runs):
+
+| Set | master 292c2632e | bodies clipped | push-off spent |
+|---|---|---|---|
+| `ship_stalls` | 230 / 2 / 0, 3 183 (274) | 149 / 2 / 0, 3 182 (269) | 149 / 2 / 0, 3 180 (270) |
+| `tdm` 1-72 | 48, 76, 12 876, 27 119 (5 768) | 21, 48, 12 839, 27 331 (5 689) | 30, 55, 12 892, 27 788 (5 973) |
+| `tdm` 1-72 redrawn | 255, 310, 12 657, 27 066 (5 841) | 241, 296, 12 665, 26 931 (5 806) | 335, 394, 12 652, 26 801 (5 764) |
+| `tdm` 73-144 | 72, 133, 12 715, 26 467 (6 044) | 322, 480, 12 625, 26 510 (5 963) | 80, 109, 12 723, 26 565 (5 871) |
+| `tdm`, the three | 375, 519, 38 248 | 584, 824, 38 129 | 445, 558, 38 267 |
+| `tdm` 145-216 | 320, 729, 12 681, 27 753 (5 877) | 304, 766, 12 643, 27 791 (5 858) | 318, 790, 12 747, 28 062 (6 077) |
+| `tdm` 217-288 | 388, 457, 12 623, 26 556 (5 837) | 536, 881, 12 617, 26 581 (5 976) | 388, 457, 12 554, 26 738 (5 916) |
+| `tdm`, the five | 1 083, 1 705 | 1 424, 2 471 | 1 151, 1 805 |
+
+- VERIFIED (the runs): on `ship_stalls` both fixes change seed 699 alone
+  (81 to 0), with the same two falls as master, seeds 9 and 183. On `tdm`
+  25 to 30 of the first three draws' 72 matches each play otherwise with
+  the bodies clipped, 18 to 28 of each draw's with the push-off spent.
+- VERIFIED (the runs): the bodies clipped add stalls at the hold ladder's
+  foot (3257..3290, ±(370..680), -64..32): seeds 92 (119), 113 (82), 133
+  (43) and 119 (16) of 73-144, 165 and 239 later. A temporary print where
+  the clip turned a push-off down, over seeds 92, 113, 119 and 133,
+  printed 22 bot-ticks: the hold ladder's foot (3279, 570, -60) toward
+  (3264, 544, -63), the x 3354 ladders' feet, (4245, 231, 66) and (5239,
+  424, 93). Not traced further.
+- VERIFIED (the runs): the push-off spent leaves 217-288 at master's
+  stalls and gated; its rise on the redrawn draw is seed 55 (83, 10 on
+  master), bot 4 off the rungs (`lad 0`) at (2237..2385, 476..650,
+  -64..-57), its waypoints on the hull floor's steps at -64 to -32. A temporary print on each tick the latch turned a push-off
+  down read 173, 351 and 333 bot-ticks over the three draws, at the hold
+  ladder's foot (3280, ±(440..600), -80..-40), both x 3354 ladders' feet
+  (3370, -400 and 520, 40..80), (3470, -200, 360), (4240, 240, 80) and
+  (3810, 80, 320). INFERRED (the counts): push-off flights come back onto
+  the rungs at most of mp_ship's ladders, not only where a body stands in
+  the way.
+- Neither kept: the `tdm` stalls rise over master on the three draws
+  (375 to 584 and 445) and on the five. INFERRED (the runs): the spent
+  push-off's rise is reseeding's, but the rule here keeps a change only
+  where the stalls fall.
+
+Left open: seed 699's bounce; the push-off flights that come back onto the
+rungs with no body in the way, which the latch's count finds at the hold
+ladder's foot most of all. Not traced.
+
 ### 3.13.41 Two fights heard in turns from the rungs, 2026-12-02
 
 Retail has no bots; measured on vcod-server only, release, 1.1, master
