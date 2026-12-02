@@ -333,11 +333,12 @@ impl Server {
         // `G_InitGame` skips `G_RegisterCvars` under a persisting restart
         // and loads by the game's copy, which a `setCvar` since the last game
         // frame has not reached. Only 1.1 models that: 1.5 and UO usually
-        // have a frame in between and load the table's value (doc 5.5.2).
-        let script = if save_persist && !self.v15() {
-            self.game.gametype_copy.clone().unwrap_or(live)
-        } else {
-            cvar.clone()
+        // have a frame in between and load the live value, taken before the
+        // write-back above (doc 5.5.2).
+        let script = match (save_persist, self.v15()) {
+            (false, _) => cvar.clone(),
+            (true, true) => live,
+            (true, false) => self.game.gametype_copy.clone().unwrap_or(live),
         };
         let (_, carry) = self.lift_persistence();
         // What every client holds of the table, which the incoming level's
