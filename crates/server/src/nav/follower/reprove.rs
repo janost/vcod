@@ -216,7 +216,7 @@ impl Follower {
         run && body.on_ground
             && (fast || (body.still && self.move_scale > 1.0))
             && matches!(
-                self.walk_paced(world, at, body.velocity, g.nodes[b as usize], Gait::Forward),
+                self.walk_paced(world, at, body.pace(), g.nodes[b as usize], Gait::Forward),
                 Walked::Fell
             )
     }
@@ -261,7 +261,7 @@ impl Follower {
             && !g.has(a, b, |k| k.jump)
             && !self.runs_off(world, (a, b), from, to)
             && !matches!(
-                self.walk_paced(world, at, body.velocity, to, Gait::Creep),
+                self.walk_paced(world, at, body.pace(), to, Gait::Creep),
                 Walked::Arrived(..)
             )
     }
@@ -350,9 +350,12 @@ mod tests {
     /// (3615, -345, 635) at `REACH`, turned for (3584, -349, 640), left
     /// the ground over the crest and flew off the south face to the hold
     /// at 56 (seed 4231 on 1080e30d; body and pace as the follower read
-    /// them). The walk on from the body lands; two units across it flies
-    /// off, so the edge does not hold from there. From the node it does,
-    /// and so does a walk whose runs aside miss without falling.
+    /// them). The walk on from the body at its whole pace, 31 up the
+    /// slope, flies off as the bot did; with the pace flattened it landed,
+    /// and only its runs two units across flew off (bot-navigation.md
+    /// 3.13.34). Either way the edge does not hold from there. From the
+    /// node it does, and so does a walk whose runs aside miss without
+    /// falling.
     #[test]
     fn a_run_on_that_leaves_the_ground_over_a_fall_lands_from_either_side() {
         let Some(world) = map_world("mp_ship") else {
@@ -368,18 +371,23 @@ mod tests {
         };
         let at = Vec3::new(3636.6252, -336.76816, 628.8017);
         let pace = Vec3::new(-122.0, -124.0, 31.0);
-        let mut trail = Trail::default();
-        let on = walk_sliding(
-            w,
-            at,
-            Some(pace),
-            1.0,
-            b.truncate(),
-            Some(b.z),
-            Gait::Forward,
-            &mut trail,
-        );
-        assert!(matches!(on, Walked::Arrived(_, false)) && trail.dip > 0.0);
+        let on = |pace: Vec3| {
+            let mut trail = Trail::default();
+            let w = walk_sliding(
+                w,
+                at,
+                Some(pace),
+                1.0,
+                b.truncate(),
+                Some(b.z),
+                Gait::Forward,
+                &mut trail,
+            );
+            (w, trail.dip)
+        };
+        assert!(matches!(on(pace), (Walked::Fell, _)));
+        let flat = on(pace.truncate().extend(0.0));
+        assert!(matches!(flat, (Walked::Arrived(_, false), dip) if dip > 0.0));
         assert!(a_miss_hurts(w, b));
         assert!(
             !f.edge_holds(Some(w), at, pace, false, &g),

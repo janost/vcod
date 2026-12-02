@@ -246,7 +246,11 @@ impl Follower {
     /// Before, the follower took one edge out of its plans after
     /// [`STUCK_TICKS`] without closing, and the next plan took the edge
     /// beside it past the same body (bot-navigation.md section 3.8, "Bodies
-    /// in the way"). Returns whether the plan was dropped.
+    /// in the way"). The nodes are let go, and the plan made again, once
+    /// no body stands within two half-widths of where each of them stood:
+    /// kept for their ticks, a bot pinned in mp_dawnville's nook stood out a
+    /// guard that had given way (bot-navigation.md 3.13.34). Returns whether
+    /// the plan was dropped.
     pub fn bodies_in_way(
         &mut self,
         g: &NavGraph,
@@ -255,6 +259,23 @@ impl Follower {
         others: &[(Vec3, Vec3)],
     ) -> bool {
         use vcod_common::pmove::{HALF_WIDTH, STEPSIZE};
+        let gone = |s: &Vec3| {
+            !others.iter().any(|o| {
+                (o.0 - *s).truncate().length() < 2.0 * HALF_WIDTH && (o.0.z - s.z).abs() < STEPSIZE
+            })
+        };
+        if self.aside.is_none() && !self.shunned.is_empty() && self.shunned.iter().all(gone) {
+            self.shun = Arc::default();
+            self.shun_through = false;
+            self.shunned.clear();
+            self.body_ticks = 0;
+            self.path.clear();
+            self.search = None;
+            self.held = None;
+            self.pull_base = None;
+            self.fell = true;
+            return true;
+        }
         let Some(&n) = self.path.get(self.next) else {
             self.body_ticks = 0;
             return false;
@@ -309,6 +330,7 @@ impl Follower {
         }
         nodes.sort_unstable();
         nodes.dedup();
+        self.held_way = self.path[self.next..].into();
         self.shun = nodes.into();
         self.shun_still = others
             .iter()
@@ -357,6 +379,7 @@ impl Follower {
                 self.aside_rest = ASIDE_REST;
                 self.shun = Arc::default();
                 self.shun_through = false;
+                self.shunned.clear();
                 self.drop_path();
                 self.search = None;
                 self.fell = true;
@@ -740,13 +763,17 @@ mod tests {
         );
         assert_eq!(step(&mut f), Some([32.0, 0.0, 0.0]));
         assert_eq!(f.path, [0, 1, 2, 3, 4, 5]);
+        // The shun's bodies went with it: their leaving drops no plan.
+        assert!(!f.bodies_in_way(&g, at.into(), Footing::STANDING, &past));
+        assert_eq!(f.path, [0, 1, 2, 3, 4, 5]);
     }
 
     /// A corridor two nodes wide along +x, a guard standing still over node
     /// 2 and the bot pressed against him nearer node 2 than any other: the
     /// plan round him starts at node 1 behind the bot, not at the node
     /// under him or at node 6 past his side, and never takes node 2
-    /// (mp_rocket `re` seed 33, bot-objectives.md 4.2.3).
+    /// (mp_rocket `re` seed 33, bot-objectives.md 4.2.3). Once he has left,
+    /// the plan takes node 2 again.
     #[test]
     fn a_plan_round_a_body_does_not_start_under_him() {
         use crate::bots::Goal;
@@ -791,6 +818,15 @@ mod tests {
         assert_eq!(f.path.first(), Some(&1), "{:?}", f.path);
         assert!(!f.path.contains(&2), "{:?}", f.path);
         assert!(!f.shun_through);
+        // Kept while he stands; let go once he has left, and the plan
+        // takes node 2 again (bot-navigation.md 3.13.34).
+        assert!(!f.bodies_in_way(&g, at.into(), Footing::STANDING, &guard));
+        assert!(f.shuns(2));
+        let gone = [(Vec3::new(102.0, 96.0, 0.0), Vec3::ZERO)];
+        assert!(f.bodies_in_way(&g, at.into(), Footing::STANDING, &gone));
+        assert!(!f.shuns(2));
+        assert!((0..3).find_map(|_| step(&mut f)).is_some());
+        assert_eq!(f.path, [2, 3]);
     }
 
     /// Two climbers abreast on the rungs, 30 apart: exactly one gives way,
