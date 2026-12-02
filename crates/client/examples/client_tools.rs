@@ -8,6 +8,7 @@ use vcod::tools;
 const TOOLS: &[(&str, fn())] = &[
     ("cod4_map_sweep", tools::cod4_sweep::cod4_map_sweep),
     ("cod4_soak", tools::cod4_sweep::cod4_soak),
+    ("cod4_load_profile", tools::cod4_load::cod4_load_profile),
     ("cod2_soak", tools::cod2_soak::cod2_soak),
     ("cod2_map_census", tools::cod2_census::cod2_map_census),
     ("cod2_cull_profile", tools::cod2_cull_profile),

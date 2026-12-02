@@ -897,12 +897,7 @@ const SAW: Pair = Pair {
     cvars: &[("sv_clientSideBullets", "0")],
 };
 
-/// The gunner's placement off the barrel an ulp off retail's in y
-/// (`G_PlayerTurretPositionAndBlend`'s arithmetic, not read to the ulp;
-/// cod4-gsc.md 9.2.1). The barrel itself matches.
-const PLACED_ULPS: &str = "the gunner's placed y an ulp off";
-
-const SAW_GAPS: &[(&str, &str)] = &[("gunner ps origin[1]", PLACED_ULPS)];
+const SAW_GAPS: &[(&str, &str)] = &[];
 
 /// A mounted SAW: the hint, the mount's view clamp and crouch, the barrel
 /// clamped to the arcs, the gunner placed off the legs' `turretanim`, the

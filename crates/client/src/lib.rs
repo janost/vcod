@@ -37,6 +37,7 @@ mod cod4_sunshadow;
 mod cod4_vehicles;
 mod cod4_viewmodel;
 mod cod4_waypoints;
+mod cod4_zones;
 mod console;
 mod corona;
 mod dlight;

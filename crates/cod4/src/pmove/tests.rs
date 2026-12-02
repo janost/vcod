@@ -3148,3 +3148,20 @@ fn hostile_mantle_caps_and_yaws_step() {
         }
     }
 }
+
+/// The sprint ends take's corner (cod4-pmove.md 13.2): the snap's clip of
+/// a nudged velocity off a near-flat floor, retail's bits off its gdb log.
+/// `|dot|` taken unstored lands z an ulp low (0x3a8d2adf).
+#[test]
+fn the_clip_stores_the_dots_magnitude_as_1_7_does() {
+    let v =
+        |x: u32, y: u32, z: u32| Vec3::new(f32::from_bits(x), f32::from_bits(y), f32::from_bits(z));
+    let out = clip_velocity(
+        v(0x3b09_b3b8, 0xbb4c_c0c6, 0x3f80_0188),
+        v(0xbbff_9114, 0xb832_c1cd, 0x3f7f_fe02),
+    );
+    assert_eq!(
+        out.to_array().map(f32::to_bits),
+        [0x3c22_14c2, 0xbb49_f676, 0x3a8d_2ae0]
+    );
+}

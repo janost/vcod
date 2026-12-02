@@ -129,41 +129,41 @@ pub(crate) enum Victim {
     Entity(EntId),
 }
 
-/// The entities a blast walks: the clients by slot, then the helicopters
-/// and the entities open to damage by number, all but `ignore` and the
-/// inflictor. Each is measured when its turn comes. Retail walks one
-/// `CM_AreaEntities` list (0x811f386) in its world sector tree's order,
-/// which vcod does not keep (cod4-collision.md 3.4.1.5).
-pub(crate) fn victims(
-    host: &GameHost,
-    ignore: Option<u32>,
-    inflictor: Option<EntId>,
-) -> Vec<Victim> {
+/// The entities a blast walks, in `CM_AreaEntities`' order (0x811f386):
+/// the world sector tree's walk over the blast's centre less and plus the
+/// radius times √2, contents -1 (0x80b2fc4..0x80b3032), all but `ignore`
+/// and the inflictor; a client is one playing, any other entity one open
+/// to damage. Each is measured when its turn comes. The helicopters, which
+/// vcod files in no tree, follow by number (cod4-collision.md 3.4.1.5.1).
+pub(crate) fn victims(host: &GameHost, blast: &Blast4, ignore: Option<u32>) -> Vec<Victim> {
+    let inflictor = blast.inflictor;
     let out_of_walk = |n: u32| Some(n) == ignore || inflictor.is_some_and(|i| i.0 == n);
-    let mut out: Vec<Victim> = (0..host.clients.len())
-        .filter(|&s| !out_of_walk(s as u32))
-        .filter(|&s| {
-            let id = host.ents.handle(s as u32);
-            id.and_then(|id| host.ents.get(id))
-                .is_some_and(|e| e.client.is_some())
+    // `radius * √2` stays unstored; each side is stored (0x80b2fc4..0x80b3008).
+    let reach = f64::from(blast.radius) * f64::from(std::f32::consts::SQRT_2);
+    let o = blast.origin.to_array();
+    let mins = o.map(|v| (f64::from(v) - reach) as f32);
+    let maxs = o.map(|v| (f64::from(v) + reach) as f32);
+    let helis: Vec<EntId> = host.cod4().helis.iter().map(|h| h.id).collect();
+    let mut out: Vec<Victim> = host
+        .area
+        .entities_in_box(mins, maxs, -1)
+        .into_iter()
+        .filter(|&n| !out_of_walk(n))
+        .filter_map(|n| {
+            let id = host.ents.handle(n)?;
+            let e = host.ents.get(id)?;
+            if e.client.is_some() {
+                Some(Victim::Client(n as usize))
+            } else if host.script_takedamage.contains(&id) && !helis.contains(&id) {
+                Some(Victim::Entity(id))
+            } else {
+                None
+            }
         })
-        .map(Victim::Client)
         .collect();
-    let mut others: Vec<(u32, Victim)> = host
-        .cod4()
-        .helis
-        .iter()
-        .map(|h| (h.id.0, Victim::Heli(h.id)))
-        .collect();
-    others.extend(
-        host.script_takedamage
-            .iter()
-            .filter(|id| host.ents.get(**id).is_some_and(|e| e.client.is_none()))
-            .map(|&id| (id.0, Victim::Entity(id))),
-    );
-    others.retain(|(n, _)| !out_of_walk(*n));
-    others.sort_by_key(|(n, _)| *n);
-    out.extend(others.into_iter().map(|(_, v)| v));
+    let mut rest: Vec<EntId> = helis.into_iter().filter(|h| !out_of_walk(h.0)).collect();
+    rest.sort_by_key(|h| h.0);
+    out.extend(rest.into_iter().map(Victim::Heli));
     out
 }
 
@@ -469,7 +469,7 @@ pub(crate) fn radius_damage(
     host.blast_noises
         .push((*origin, by.map(crate::game::slot::ClientSlot::index)));
     host.radius_ignore_active = host.ignore_radius_damage;
-    let victims = victims(host, inflictor.map(|i| i.0), inflictor);
+    let victims = victims(host, &blast, inflictor.map(|i| i.0));
     host.cod4_mut().script_blasts.push(ScriptBlast4 {
         blast,
         victims,
@@ -729,8 +729,8 @@ PROBE radius phase shield
 PROBE radius damage shield far 87 worldspawn MOD_EXPLOSIVE 429 -24 1540 dir 0 300 24 names || flags 5
 PROBE radius done";
 
-    /// Each phase's lines with its `damage` lines sorted: retail's come in
-    /// its area list's order, which vcod does not keep.
+    /// Each phase's lines as the probe's threads print them: the area
+    /// list's walk, the last notified resumed first.
     fn by_phase(lines: &[&str]) -> Vec<Vec<String>> {
         let mut out: Vec<Vec<String>> = vec![Vec::new()];
         for l in lines {
@@ -738,9 +738,6 @@ PROBE radius done";
                 out.push(Vec::new());
             }
             out.last_mut().unwrap().push(l.to_string());
-        }
-        for p in &mut out {
-            p.sort();
         }
         out
     }

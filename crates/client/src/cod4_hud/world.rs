@@ -163,12 +163,13 @@ impl Cod4Hud {
         &self,
         ps: &crate::cod4_viewmodel::ViewPs,
         size: (f32, f32),
+        disable_effects: bool,
     ) -> Option<HudQuad> {
         let Some(Some(l)) = &self.loaded else {
             return None;
         };
         if matches!(ps.pm_type, PM_SPECTATOR | h::PM_INTERMISSION)
-            || !crate::cod4_look::night_vision(ps.weap_flags)
+            || !crate::cod4_look::night_vision(ps.weap_flags, disable_effects)
         {
             return None;
         }
@@ -406,7 +407,7 @@ mod tests {
             s.step(ms).unwrap();
             let Some(scene) = s.scene() else { continue };
             let ps = scene.view;
-            let q = hud.night_vision_overlay(&ps, size);
+            let q = hud.night_vision_overlay(&ps, size, false);
             if ps.weap_flags & 0x40 == 0 {
                 assert!(q.is_none());
                 bare += 1;
@@ -423,7 +424,9 @@ mod tests {
                 pm_type: PM_SPECTATOR,
                 ..ps
             };
-            assert!(hud.night_vision_overlay(&spectator, size).is_none());
+            assert!(hud.night_vision_overlay(&spectator, size, false).is_none());
+            // `nightVisionDisableEffects` 1 turns the test off.
+            assert!(hud.night_vision_overlay(&ps, size, true).is_none());
             worn += 1;
         }
         assert!(worn > 0 && bare > 0, "{worn} worn, {bare} bare frames");

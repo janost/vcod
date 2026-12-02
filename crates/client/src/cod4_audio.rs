@@ -747,12 +747,14 @@ pub fn event_cues(
         }
         "EV_DETONATE" => out.extend(pick("detonateSound", "detonateSoundPlayer").map(on_ent)),
         // The goggles (`iw3mp.exe` 0x436963, 0x4369b9, cod4-sound.md 4.3):
-        // the view plays `item_nightvision_on` / `_off` unless the weapon
-        // names the anim whose notetrack would, then the weapon's own.
+        // the view plays `item_nightvision_on` / `_off` on a gun or unless
+        // the weapon names the anim whose notetrack would, then the
+        // weapon's own.
         "EV_NIGHTVISION_WEAR" | "EV_NIGHTVISION_REMOVE" => {
             let wear = f.name == "EV_NIGHTVISION_WEAR";
             let anim = weapon.is_some_and(|w| w.night_vision_anims[usize::from(!wear)]);
-            if plr && !anim {
+            let on_gun = f.ps_eflags & vcod_cod4::net::flags::EF_TURRET != 0;
+            if plr && (on_gun || !anim) {
                 let item = if wear { "on" } else { "off" };
                 out.push(on_ent(format!("item_nightvision_{item}")));
             }
@@ -1024,6 +1026,7 @@ mod tests {
             weapon: 0,
             perks: 0,
             aim: None,
+            ps_eflags: 0,
         };
         let flash = |e: Option<u32>| Some(Vec3::splat(e.map_or(1.0, |n| n as f32)));
         let at = Placement {
@@ -1115,6 +1118,7 @@ mod tests {
             weapon: 0,
             perks: 0,
             aim: None,
+            ps_eflags: 0,
         };
         let cues = event_cues(&f, &[], &HashMap::new(), &|_| String::new());
         let names: Vec<&str> = cues.iter().map(|c| c.alias.as_str()).collect();
@@ -1174,6 +1178,7 @@ mod tests {
             weapon: 0,
             perks: 0,
             aim: None,
+            ps_eflags: 0,
         };
         let cues = event_cues(&f, &[], &HashMap::new(), &|_| String::new());
         assert_eq!(cues.len(), 1);
@@ -1208,8 +1213,9 @@ mod tests {
     }
 
     /// The goggles' arms (cod4-sound.md 4.3): our view plays the item
-    /// sound unless the weapon names the anim, then the weapon's `Player`
-    /// field; another player only the weapon's plain field.
+    /// sound on a gun or unless the weapon names the anim, then the
+    /// weapon's `Player` field; another player only the weapon's plain
+    /// field.
     #[test]
     fn night_vision_events_pick_the_item_or_the_weapons_sound() {
         let w = WeaponAv {
@@ -1233,6 +1239,7 @@ mod tests {
             weapon: 1,
             perks: 0,
             aim: None,
+            ps_eflags: 0,
         };
         let remove = Fired {
             id: 0x41,
@@ -1247,8 +1254,17 @@ mod tests {
         };
         assert_eq!(names(&wear), ["wear_plr"]);
         assert_eq!(names(&remove), ["item_nightvision_off"]);
+        // Either gunner bit (`eFlags` 0x300) plays the item sound over the anim.
+        for bits in [0x100, 0x200] {
+            let gunner = Fired {
+                ps_eflags: bits,
+                ..wear.clone()
+            };
+            assert_eq!(names(&gunner), ["item_nightvision_on", "wear_plr"]);
+        }
         let other = |f: &Fired| Fired {
             entity: Some(5),
+            ps_eflags: 0x300,
             ..f.clone()
         };
         assert_eq!(names(&other(&wear)), ["wear_npc"]);
@@ -1336,6 +1352,7 @@ mod tests {
             weapon: 0,
             perks: 0,
             aim: None,
+            ps_eflags: 0,
         };
         let cues = event_cues(&f, &[], &HashMap::new(), &cs);
         assert_eq!(cues.len(), 1);

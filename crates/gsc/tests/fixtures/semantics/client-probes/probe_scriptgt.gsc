@@ -5,6 +5,7 @@
 //	  persist    setCvar("g_gametype", "dm"), then map_restart(true)
 //	  case       setCvar("g_gametype", "PROBE_SCRIPTGT"), then map_restart(false)
 //	  missing    setCvar("g_gametype", "probe_nosuch"), then map_restart(true)
+//	  samestep   missing's pair in one thread step, no wait between them
 //	Each load logs the counter, g_gametype and sv_serverid (a restart moves
 //	its low nibble, a spawn its high one). A load of dm logs nothing; the
 //	console's "g_gametype variable change -- restarting." and games_mp.log's
@@ -43,10 +44,17 @@ set_and_restart(mode)
 		value = "probe_nosuch";
 	else
 		value = "dm";
+	persist = mode == "persist" || mode == "missing" || mode == "samestep";
+	if (mode == "samestep")
+	{
+		setCvar("g_gametype", "probe_nosuch");
+		logPrint("PROBE restart " + persist + "\n");
+		map_restart(persist);
+		return;
+	}
 	setCvar("g_gametype", value);
 	logPrint("PROBE set g_gametype " + getCvar("g_gametype") + "\n");
 	wait 1;
-	persist = mode == "persist" || mode == "missing";
 	logPrint("PROBE restart " + persist + "\n");
 	map_restart(persist);
 }

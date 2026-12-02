@@ -10,6 +10,11 @@
 //! Every entity link goes through [`AreaTree::link`]; the order an entity
 //! sits in a list is the history of those calls. Which entities vcod routes
 //! here, and which it does not, is in the doc section.
+//!
+//! CoD4 1.7's world sector tree (`cod4_lnxded` 0x811e860..0x8120132,
+//! `docs/research/cod4-collision.md` 3.4.1.5.1) is the same tree under
+//! [`Rules::Cod4`]: a list is kept in entity number order, and a push-down
+//! that cannot make a child leaves that entry and goes on.
 
 /// The node pool past the root (`0x831b2fc`, 0x400 entries).
 const POOL: usize = 0x400;
@@ -21,6 +26,22 @@ const MIN_SPLIT: f32 = 512.0;
 
 type NodeId = u16;
 const ROOT: NodeId = 0;
+
+/// Which engine's tree: they part on a list's order and a push-down's end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rules {
+    /// `cod_lnxded`: a link prepends; a child that cannot be made ends the
+    /// push-down.
+    Cod1,
+    /// `cod4_lnxded`: a list ascends by entity (or static model) number
+    /// (0x8120082..0x81200e4, 0x811fc4e..0x811fcb8); a push-down skips an
+    /// entry whose child cannot be made (0x811f607..0x811f642).
+    Cod4,
+}
+
+/// 1.7's nodes past its root: 1024 records, the first unused
+/// (0x811fb2d..0x811fb5a).
+const POOL_COD4: usize = 1022;
 
 #[derive(Clone, Copy, Default, Debug)]
 struct Node {
@@ -125,6 +146,40 @@ impl Link {
         Self::boxed(origin, [-r; 3], [r; 3], contents)
     }
 
+    /// 1.7's brush model link (0x817e5c0..0x817e60c, 0x817e87c..0x817e918,
+    /// 0x817ea31..0x817eaa5): its box at `origin` while unrotated; turned
+    /// on yaw alone, a square of the xy bounds' radius (0x81945ba) with
+    /// its own z; else a cube of the bounds' radius (0x81947ac). The
+    /// radius stays unstored, each side is stored, then grown a unit.
+    pub fn brush_cod4(
+        origin: [f32; 3],
+        angles: [f32; 3],
+        mins: [f32; 3],
+        maxs: [f32; 3],
+        contents: i32,
+    ) -> Self {
+        if angles == [0.0; 3] {
+            return Self::boxed(origin, mins, maxs, contents);
+        }
+        let reach = |i: usize| f64::from(mins[i].abs().max(maxs[i].abs()));
+        let flat = angles[0] == 0.0 && angles[2] == 0.0;
+        let axes = if flat { 2 } else { 3 };
+        let r = (0..axes).map(|i| reach(i) * reach(i)).sum::<f64>().sqrt();
+        let side = |i: usize, s: f64| (f64::from(origin[i]) + s * r) as f32;
+        let mut lo = [side(0, -1.0), side(1, -1.0), side(2, -1.0)];
+        let mut hi = [side(0, 1.0), side(1, 1.0), side(2, 1.0)];
+        if flat {
+            lo[2] = origin[2] + mins[2];
+            hi[2] = origin[2] + maxs[2];
+        }
+        Link {
+            absmin: lo.map(|v| v - 1.0),
+            absmax: hi.map(|v| v + 1.0),
+            contents,
+            tree: None,
+        }
+    }
+
     /// The same link filed in the tree under `mins`..`maxs` (x and y): a
     /// `script_model`'s model bounds about its origin (`svFlags & 4`,
     /// `0x80c4f6c`), where its world box stays the origin's.
@@ -132,6 +187,20 @@ impl Link {
         Link {
             tree: Some((mins, maxs)),
             ..self
+        }
+    }
+
+    /// 1.7's link of an entity with a DObj and `svFlags` 4 (a script model,
+    /// a grenade): filed under `origin.xy` less and plus the DObj's radius,
+    /// each stored (0x817eacb..0x817eaf4); `None`, no DObj, files it under
+    /// its world box.
+    pub fn filed_about(self, origin: [f32; 3], radius: Option<f32>) -> Self {
+        match radius {
+            Some(r) => self.filed_under(
+                [origin[0] - r, origin[1] - r],
+                [origin[0] + r, origin[1] + r],
+            ),
+            None => self,
         }
     }
 
@@ -153,6 +222,7 @@ impl Link {
 
 #[derive(Clone)]
 pub struct AreaTree {
+    rules: Rules,
     nodes: Vec<Node>,
     /// Popped from the back, freed nodes pushed back on: the pool's LIFO.
     free: Vec<NodeId>,
@@ -181,6 +251,7 @@ impl AreaTree {
         nodes.push(root);
         nodes.resize(POOL + 1, Node::default());
         AreaTree {
+            rules: Rules::Cod1,
             nodes,
             free: (1..=POOL as NodeId).rev().collect(),
             world,
@@ -224,6 +295,35 @@ impl AreaTree {
         let mut t = Self::new(mins, maxs, MAX_ENTITIES);
         for (lo, hi) in props {
             t.link_static(lo.to_array(), hi.to_array());
+        }
+        t
+    }
+
+    /// 1.7's tree at a map load (0x811faec): the root over the clip map's
+    /// model 0 as the zone holds it, split on the longer axis (y on a tie)
+    /// at the midpoint, then every static model whose xmodel has contents,
+    /// in clip map order (`statics`, each with its contents and box).
+    pub fn cod4(
+        world_mins: [f32; 3],
+        world_maxs: [f32; 3],
+        statics: impl IntoIterator<Item = (u32, [f32; 3], [f32; 3])>,
+    ) -> Self {
+        let mut t = Self::new(world_mins, world_maxs, MAX_ENTITIES);
+        t.rules = Rules::Cod4;
+        t.world = Bounds2 {
+            mins: [world_mins[0], world_mins[1]],
+            maxs: [world_maxs[0], world_maxs[1]],
+        };
+        // The extents are compared unstored (0x811fb5a..0x811fb6c).
+        let ext = |i: usize| f64::from(world_maxs[i]) - f64::from(world_mins[i]);
+        let axis = usize::from(ext(0) <= ext(1));
+        t.nodes[ROOT as usize].axis = axis;
+        t.nodes[ROOT as usize].dist = (t.world.maxs[axis] + t.world.mins[axis]) * 0.5;
+        t.free.truncate(POOL_COD4);
+        for (contents, lo, hi) in statics {
+            if contents != 0 {
+                t.link_static(lo, hi);
+            }
         }
         t
     }
@@ -300,17 +400,20 @@ impl AreaTree {
         let id = self.statics.len() as u32;
         self.statics.push(StaticLink {
             node,
-            next: self.nodes[node as usize].statics,
+            next: None,
             bounds: b,
         });
-        self.nodes[node as usize].statics = Some(id);
+        self.file_static(node, id);
         self.push_down(node, region);
     }
 
     /// `SV_LinkEntity`'s tail (`0x8059344`), or the unlink it takes for
     /// contents 0. An entity that lands in the node it already sits in with
     /// no contents bit dropped keeps its place in the list; anything else is
-    /// unlinked and prepended to the node it lands in.
+    /// unlinked and filed in the node it lands in. 1.7 (0x811fd06) tests
+    /// the model's leaf contents (svEntity +0x164) for the dropped bit,
+    /// one word per model, so there a relink into the same node keeps its
+    /// place.
     pub fn link(&mut self, ent: u32, link: &Link) {
         let e = ent as usize;
         if e >= self.ents.len() {
@@ -327,8 +430,10 @@ impl AreaTree {
         loop {
             let old = self.ents[e];
             let mut region = self.world;
-            let keeps =
-                |node: NodeId| old.node == Some(node) && old.stored_contents & !link.contents == 0;
+            let cod4 = self.rules == Rules::Cod4;
+            let keeps = |node: NodeId| {
+                old.node == Some(node) && (cod4 || old.stored_contents & !link.contents == 0)
+            };
             let (node, straddles) = self.descend_ent(&b, &mut region, link.contents);
             if straddles && keeps(node) {
                 self.ents[e].stored_contents = link.contents;
@@ -336,9 +441,7 @@ impl AreaTree {
                 return;
             }
             if old.node.is_none() {
-                self.ents[e].node = Some(node);
-                self.ents[e].next = self.nodes[node as usize].ents;
-                self.nodes[node as usize].ents = Some(ent);
+                self.file_ent(node, ent);
             } else if !keeps(node) {
                 self.unlink(ent);
                 continue;
@@ -538,12 +641,49 @@ impl AreaTree {
         }
     }
 
+    /// Files entity `ent` in `n`'s list: at the head, or by number on 1.7.
+    fn file_ent(&mut self, n: NodeId, ent: u32) {
+        self.ents[ent as usize].node = Some(n);
+        let mut prev = None;
+        let mut at = self.nodes[n as usize].ents;
+        if self.rules == Rules::Cod4 {
+            while let Some(i) = at.filter(|&i| i < ent) {
+                prev = Some(i);
+                at = self.ents[i as usize].next;
+            }
+        }
+        self.ents[ent as usize].next = at;
+        match prev {
+            None => self.nodes[n as usize].ents = Some(ent),
+            Some(p) => self.ents[p as usize].next = Some(ent),
+        }
+    }
+
+    /// [`Self::file_ent`] for static model `id`.
+    fn file_static(&mut self, n: NodeId, id: u32) {
+        self.statics[id as usize].node = n;
+        let mut prev = None;
+        let mut at = self.nodes[n as usize].statics;
+        if self.rules == Rules::Cod4 {
+            while let Some(i) = at.filter(|&i| i < id) {
+                prev = Some(i);
+                at = self.statics[i as usize].next;
+            }
+        }
+        self.statics[id as usize].next = at;
+        match prev {
+            None => self.nodes[n as usize].statics = Some(id),
+            Some(p) => self.statics[p as usize].next = Some(id),
+        }
+    }
+
     /// `0x8058f80`: one pass over `n`'s entity list, then its static list,
     /// moving every entry that lies wholly on one side of the split into
-    /// that child, prepended, and creating the child when it is missing.
-    /// The child is cut on `region`, `n`'s own region, not the child's half
-    /// of it. A child that cannot be made (the region is 512 or less, or
-    /// the pool is empty) ends the whole pass.
+    /// that child ([`Self::file_ent`]), and creating the child when it is
+    /// missing. The child is cut on `region`, `n`'s own region, not the
+    /// child's half of it. A child that cannot be made (the region is 512
+    /// or less, or the pool is empty) ends the whole pass; on 1.7
+    /// (0x811f572) it leaves that entry where it is and the pass goes on.
     fn push_down(&mut self, n: NodeId, region: Bounds2) {
         let (axis, dist) = (self.nodes[n as usize].axis, self.nodes[n as usize].dist);
         let mut prev: Option<u32> = None;
@@ -557,12 +697,15 @@ impl AreaTree {
                 continue;
             }
             let Some(child) = self.child(n, above, &region) else {
-                return;
+                if self.rules == Rules::Cod1 {
+                    return;
+                }
+                prev = Some(i);
+                at = e.next;
+                continue;
             };
             at = e.next;
-            self.ents[i as usize].node = Some(child);
-            self.ents[i as usize].next = self.nodes[child as usize].ents;
-            self.nodes[child as usize].ents = Some(i);
+            self.file_ent(child, i);
             self.nodes[child as usize].mask |= e.contents;
             match prev {
                 None => self.nodes[n as usize].ents = at,
@@ -580,12 +723,15 @@ impl AreaTree {
                 continue;
             }
             let Some(child) = self.child(n, above, &region) else {
-                return;
+                if self.rules == Rules::Cod1 {
+                    return;
+                }
+                prev = Some(i);
+                at = s.next;
+                continue;
             };
             at = s.next;
-            self.statics[i as usize].node = child;
-            self.statics[i as usize].next = self.nodes[child as usize].statics;
-            self.nodes[child as usize].statics = Some(i);
+            self.file_static(child, i);
             match prev {
                 None => self.nodes[n as usize].statics = at,
                 Some(p) => self.statics[p as usize].next = at,
@@ -627,6 +773,12 @@ impl AreaTree {
 impl AreaTree {
     fn nodes_in_use(&self) -> usize {
         POOL + 1 - self.free.len()
+    }
+
+    /// The same tree with only `n` nodes left in its pool.
+    fn with_pool(mut self, n: usize) -> Self {
+        self.free.truncate(n);
+        self
     }
 }
 
@@ -750,6 +902,38 @@ mod tests {
             t.link(n, &player(-200.0 + n as f32, 0.0));
         }
         assert!(t.nodes_in_use() <= 2);
+    }
+
+    #[test]
+    fn a_cod4_list_runs_by_number_and_a_relink_in_place_keeps_its_slot() {
+        let mut t = AreaTree::cod4([-2048.0, -2048.0, -64.0], [2048.0, 2048.0, 64.0], []);
+        // All three straddle the root's y = 0 split.
+        for (n, x) in [(2, 300.0), (0, -300.0), (1, 0.0)] {
+            t.link(n, &player(x, 10.0));
+        }
+        assert_eq!(everything(&t), [0, 1, 2]);
+        // An unlink and a link, a dropped contents bit: the number decides.
+        t.unlink(0);
+        t.link(0, &player(-280.0, -20.0));
+        t.link(1, &player(0.0, 10.0).with_contents(CORPSE));
+        assert_eq!(everything(&t), [0, 1, 2]);
+    }
+
+    /// 1.7's push-down (0x811f572) goes on past an entry whose child the
+    /// pool cannot give, where `cod_lnxded`'s ends.
+    #[test]
+    fn a_cod4_push_down_out_of_nodes_goes_on_to_the_next_entry() {
+        // 800 by 500: the root splits x at 0; its 400 by 500 halves are too
+        // small to cut, the whole region is not.
+        let mut t = AreaTree::cod4([-400.0, -250.0, -64.0], [400.0, 250.0, 64.0], []).with_pool(1);
+        for (n, x) in [(0, 200.0), (1, -200.0), (2, 250.0)] {
+            t.link(n, &player(x, 0.0));
+        }
+        assert_eq!(everything(&t), [0, 1, 2]);
+        // A link across the split pushes down on the whole region: 0 takes
+        // the one node above, 1 finds none below, 2 goes after 0.
+        t.link(3, &player(0.0, 0.0));
+        assert_eq!(everything(&t), [1, 3, 0, 2]);
     }
 
     /// `probe_blastorder` on retail (combat doc 14.7): four players set down

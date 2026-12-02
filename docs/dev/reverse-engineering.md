@@ -73,6 +73,10 @@ CoD1 (1.1d, 1.5b, UO):
   every vehicle record's physics state, sway and jolt at each think's track
   clock, and its velocity and committed copy at the think's entry, every
   float as its bits (coduo-vehicles.md 17.5).
+- `gdb_restart_order.py`: a gdb script for the 1.1d, 1.5b and UO servers,
+  read only, that logs the game module's entry points from a script's
+  `setCvar("g_gametype", x)` to the next gametype script load
+  (cod11-map-cycle.md 5.5.2).
 - `gdb_fault.py`: a gdb script for the CoD1 servers that writes the pc,
   registers and backtrace of a fatal signal, each frame also as a module
   offset (coduo-vehicles.md 17.4.1).

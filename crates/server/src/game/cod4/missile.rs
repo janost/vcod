@@ -875,8 +875,9 @@ impl Cod4Level {
         } else {
             m.pos.at(now)
         };
+        // A move under 0.001 runs the think and links nothing (0x809738a).
         if (goal - start).length() < 0.001 {
-            return self.store_missile(m);
+            return self.keep_missile(m);
         }
         let (mut hit, mut stop) = self.step_trace(&m, goal);
         m.origin = stop;
@@ -1130,8 +1131,16 @@ impl Cod4Level {
 
     /// The missile back in the list, its script entity's `origin` on
     /// `r.currentOrigin` (what a callback reads off an inflictor:
-    /// `_weapons.gsc`'s `onWeaponDamage` scales the concussion by it).
+    /// `_weapons.gsc`'s `onWeaponDamage` scales the concussion by it),
+    /// then linked ([`Self::link_grenade`]).
     fn store_missile(&mut self, m: Missile4) {
+        let id = m.id;
+        self.keep_missile(m);
+        self.link_grenade(id);
+    }
+
+    /// [`Self::store_missile`] with no link.
+    fn keep_missile(&mut self, m: Missile4) {
         let Some(i) = self.missile_index(m.id) else {
             return;
         };
@@ -1139,7 +1148,23 @@ impl Cod4Level {
         self.rt.host.cod4_mut().missiles[i] = m;
         self.rt.with_host(|h, cx| {
             let field = cx.intern_folded("origin");
-            let _ = vcod_gsc::Host::set_field(h, cx, id, field, Value::Vector(origin.to_array()));
+            let _ = h.write_field(cx, id, field, Value::Vector(origin.to_array()));
+        });
+    }
+
+    /// `G_RunMissile`'s `SV_LinkEntity` (0x8097500, 0x80977b9) of a
+    /// grenade ([`grenade_link`]).
+    fn link_grenade(&mut self, id: EntId) {
+        self.rt.with_host(|h, cx| {
+            let origin = h
+                .cod4()
+                .missiles
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| m.origin);
+            if let Some(link) = origin.and_then(|o| grenade_link(h, cx, id, o.to_array())) {
+                h.area.link(id.0, &link);
+            }
         });
     }
 
@@ -1593,7 +1618,7 @@ impl Cod4Level {
         d: &WeaponDef,
         mod_: &'static str,
     ) {
-        let victims = radius::victims(&self.rt.host, ignore, blast.inflictor);
+        let victims = radius::victims(&self.rt.host, blast, ignore);
         for v in victims {
             match v {
                 Victim::Client(slot) => {
@@ -1831,8 +1856,39 @@ impl Cod4Level {
         m.ground = WORLD;
         m.pos.tr_type = TR_STATIONARY;
         m.set_origin(at);
-        Some(m.id)
+        // Filed where it lies, as its last move would have left it.
+        let id = m.id;
+        self.link_grenade(id);
+        Some(id)
     }
+}
+
+/// What a link of grenade `id` at `origin` hands the tree, `None` for a
+/// rocket or no missile: contents 0x2100, 0x200000 more for `offhandClass` 1
+/// (0x809429e, 0x8094445), its 1.5 (1) box grown a unit, filed under its
+/// projectile model's DObj radius (`svFlags` 4, 0x8094374). A rocket writes
+/// no contents and stays out (cod4-collision.md 3.4.1.5.1).
+pub(crate) fn grenade_link(
+    host: &crate::game::host::GameHost,
+    cx: &vcod_gsc::Cx,
+    id: EntId,
+    origin: [f32; 3],
+) -> Option<crate::area::Link> {
+    let c4 = host.as_cod4()?;
+    let m = c4.missiles.iter().find(|m| m.id == id && !m.rocket)?;
+    let (contents, half) = if m.pickup {
+        (0x20_2100, 1.0)
+    } else {
+        (0x2100, 1.5)
+    };
+    let model = c4
+        .table
+        .defs
+        .get(m.weapon as usize)
+        .and_then(|d| d.projectile_model.as_deref())
+        .unwrap_or_default();
+    let r = super::dobj_radius(host, cx, id, model);
+    Some(crate::area::Link::boxed(origin, [-half; 3], [half; 3], contents).filed_about(origin, r))
 }
 
 /// A frame in seconds, the float 0.05 widened.

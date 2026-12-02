@@ -666,6 +666,7 @@ impl Cod4Client {
         prof.next(Stage::Scene);
         self.session.third_person =
             crate::play::cod4_third_person::Dvars::read(|n| cx.shell.cvar(n).map(str::to_string));
+        self.session.night_vision_off = cx.shell.cvar_f32("nightVisionDisableEffects") != 0.0;
         self.share_body_pool();
         let scene = self.session.scene();
         let Some(scene) = scene else {
@@ -677,7 +678,9 @@ impl Cod4Client {
         };
         self.time = scene.server_time;
         self.render_time = scene.render_time;
-        self.look_frame(cx, crate::cod4_look::night_vision(scene.view.weap_flags));
+        let night = scene.view.weap_flags;
+        let night = crate::cod4_look::night_vision(night, self.session.night_vision_off);
+        self.look_frame(cx, night);
         // `UpdateScores`: a `score` every 2 s while the board draws.
         if let Some(snap) = self.session.client().snapshots.last()
             && self.hud.scoreboard_fade(snap, self.render_time).is_some()
@@ -2195,7 +2198,8 @@ impl Cod4Client {
         let mut q = self.hud.world_quads(&self.session, &view, self.render_time);
         // The goggles, `CG_Draw2D`'s first draw, under the names over heads.
         if let (Some(ps), false) = (&self.view_ps, self.free) {
-            q.extend(self.hud.night_vision_overlay(ps, size));
+            let off = self.session.night_vision_off;
+            q.extend(self.hud.night_vision_overlay(ps, size, off));
         }
         // The offscreen-capable waypoints, 2D, under the rest of the HUD:
         // the eye's axes, and its fov read back off the projection.
