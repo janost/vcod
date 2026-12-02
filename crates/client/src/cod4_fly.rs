@@ -455,7 +455,7 @@ fn level_assets(
             .into_iter()
             .zip(zones.sound.iter().map(|z| &**z)),
     );
-    let mod_assets = zones.mod_zone.as_ref().map(|z| &**z);
+    let mod_assets = zones.mod_zone.as_deref();
     let mut hud = hud_assets(stock, &zones.map, mod_assets);
     laps.lap("hud assets");
     let (models, weapons, parts) = entity_models(m, &by_priority, ents);
