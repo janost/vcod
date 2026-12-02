@@ -5955,6 +5955,87 @@ VERIFIED (the runs):
 Left open: a give way among teammates all held up in one crowd
 (mp_carentan seed 20 at UO, mp_rocket's upper floor).
 
+### 3.13.35 CoD4's jump edges walked again under 1.7's pmove, not kept, 2026-12-02
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.31 left the jump edges a CoD4 body does not make from rest where no
+way round is within the jump cost: `sab` mp_carentan seed 8, 130 stalled
+bot-ticks, and mp_broadcast's crates. Measured on master 9a4937df2. Since
+e67c6a040 the test seed reaches the script's `holdrand` (traps.md, Bots),
+so 3.13.31's matches do not replay.
+
+**mp_carentan's step.** At (1022..1056, 92..162) the floor at -8 rises to
+a step at 27 and a top at 68 to 70. Only jump edges up 35 reach the step
+from the floor, (1024, 161, -8) to (1055, 162, 27) and (1055, 92, -8) to
+(1056, 134, 27) among them, and only mantle edges off the step reach the
+top. VERIFIED (`nav_build GAME=cod4 NEAR=`, the edges per node).
+3.13.31's stall lines put the bot at (1056, 180, -8) with a mantle's
+state left over (`trans_index` 3), then at (1038, 171, 1) rising at 89
+units/s mid-mantle (`trans_index` 4), at (1056, 168, 65), and back on
+the floor. VERIFIED (the stall lines of 3.13.31's run). That its jump at
+the step's riser became a mantle, as 12.11's at mp_cargoship's rail did,
+is INFERRED. Under 1.7's pmove (`Cod4Walk`, jumping as a bot does,
+`nav::as_a_bot`) both edges land from their node and miss from one of
+the three starts `NavGraph::drop_shaky_jumps` tries (2 units either side,
+4 back). VERIFIED (the walks). On the current seed the match does not
+recur: `sab` mp_carentan, seeds 1 to 12, 0 stalled bot-ticks. VERIFIED
+(the runs).
+
+**The walk.** An experiment added a pass after `drop_shaky_jumps`: every
+jump edge walked again from its node, aimed where the bot steers, the
+body moving by 1.7's pmove over the clip map and the level's standing
+brushes, the build memo off for it, and each edge that walk missed
+dropped. VERIFIED (the experiment's code, not committed). Over the 21 stock maps 2739
+of 26245 jump edges miss: 1616 down more than a step, 50 level, 1073 up
+(1028 of them up 36 or more). mp_cargoship misses 707 of 1261,
+mp_killhouse none of 454. Only 83 have a walked way round in three edges
+(`walks_round`). With all of them dropped, every map's spawns stay in one
+component. VERIFIED (`nav_build GAME=cod4`, the 21 maps). A second arm
+also dropped the 2210 jump edges 1.7's walk lands from the node and
+misses from one of `drop_shaky_jumps`'s three starts, the two step edges
+above among them; the spawns again stay in one component. VERIFIED (the
+builds).
+
+The census: 6 bots, `TICKS=6000`, 21 stock maps, seeds 1 to 12 (252
+matches a gametype), `STALLS=1`, release, master against each arm.
+VERIFIED (the runs):
+
+| gametype | kills master → missed → missed or shaky | stalled bot-ticks |
+|---|---|---|
+| `war` | 16672 → 16603 → 16537 | 161 → 125 → 47 |
+| `sd` | 5556 → 5491 → 5510 | 12 → 217 → 51 |
+| `koth` | 13151 → 13152 → 13136 | 44 → 239 → 859 |
+| `sab` | 9769 → 9819 → 9622 | 1 → 106 → 2334 |
+| `dom` | 14404 → 14437 → 14145 | 58 → 233 → 353 |
+| all | 59552 → 59502 → 58950 | 276 → 920 → 3644 |
+
+- Master's stalls are not on jump edges. Of its 13 stall samples one
+  stands within 40 units across and 48 in height of a jump edge 1.7's
+  walk misses (`dom` mp_broadcast seed 5) and one of a jump edge it lands
+  (`koth` mp_overgrown seed 2 at (791, -1706)). mp_overgrown holds 186 of
+  the 276; its other samples stand at (340..445, -4465..-4335) and
+  (920..1005, -2310..-2280), where no node within 50 carries a jump or a
+  mantle edge. VERIFIED (the stall lines against the graph).
+- The dropped edges open stalls beside them. `sd` mp_crossfire seed 10
+  under the first arm: 205, a bot at rest at (5549, -4249, -121) by the
+  node at (5542, -4254, -117), the top of a dropped jump edge up 43 from
+  (5534, -4286, -160); why it held still is not traced. `koth`
+  mp_carentan seeds 2, 10 and 3 under the first arm (97, 42, 13), on the
+  step above, by the
+  dropped jump edge down from (1056, 89, 68) to (1022, 126, 27).
+  `sab` mp_citystreets seed 10 under the first arm (97) and seed 2
+  under the second (1281): a bot at rest off the ground at (4735, 613,
+  -4) by the node at (4735, 608, -1), whose jump edge up 20 to (4733,
+  646, 20) both arms dropped. VERIFIED (the stall lines, the graphs).
+- The second arm's `koth` is mp_convoy seed 7's 730: two allies bots
+  pressed together round the radio at (80, -320), where neither arm
+  dropped an edge. VERIFIED (the stall lines, the dropped edges). One
+  match moves a gametype by hundreds (bot-objectives.md 12.18), more than
+  master's few jump-edge stalls could give back. INFERRED.
+- Not kept: both arms stall more and kill less. The graph and the walks
+  are master's.
+
 ### 3.13.36 A tank wide on a bend at speed, and a route that sets off behind a hull with no room, 2026-12-02
 
 Retail has no bots; measured on vcod-server only.
