@@ -6591,6 +6591,7 @@ Traced, not fixed. VERIFIED (the prints):
   1.5 to 4 s between two spots heard, (3660, -240, 392) up the ladder and
   (4500, -640, -24) down it. Each flip turns the climb round on the
   rungs. The follower does what each plan asks; the flip is the brain's.
+  Fixed in 3.13.41.
 - `ship_stalls` seed 157 bot 2, under the stair at (2820, 41, 480): the
   jump edge (2820, 64, 480) -> (2820, 32, 504) is taken from its foot's
   north side, the body runs south past the step's node to (2849, -19,
@@ -6602,6 +6603,161 @@ Kept: the stall lines at (3469, 340) are gone from all three draws and
 the stalled sum falls by 59%. INFERRED (the runs, the print):
 `ship_stalls`' rise is one seed's bounce at the x 3354 ladder's foot,
 which master reaches on the same seed and leaves by another chain.
+
+### 3.13.40 A push-off at the x 3354 ladder's foot run into a body, not kept, 2026-12-02
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+292c2632e. 3.13.39's bounce at the x 3354 ladder's foot, `ship_stalls`
+seed 699 bot 3, traced with a temporary per-tick print of the branch of
+`Bot::think` and `Bot::steer` that set the keys, the keys, the push-off,
+the brake and the other bodies in the box round the foot. VERIFIED (the
+prints):
+
+- From t1534 to t1719 (`ship_stalls` ticks) the bot hangs on the rungs at
+  (3369, -367..-384, 58..62), 2 to 6 over the floor at 56, with its
+  waypoint on the floor east, (3420, -385, 56) or (3392, -391, 56), 23 to
+  51 out from the face. `nav::push_off` returns the yaw 180, facing the
+  rungs (ladder normal (1, 0, 0)), so the bot jumps (up 127), the jump
+  leaves the rungs at 128 units/s east, and the brake (`pushed_off`)
+  holds forward 127 facing the rungs until the body lands.
+- Each of the 16 flights stops at x 3374 to 3387, 21 to 27 (the larger of
+  the x and y gaps) from bot 5's origin, under the 30 two half-widths
+  keep apart: bot 5 stands at (3385..3415, -387..-398, 56) on the floor
+  east of the rungs. With its pace east spent against him and the key
+  still facing the rungs, the body drifts back west, grabs the rungs 7
+  ticks after the jump, backs down for 5 more (forward -127, right -64,
+  the `on_ladder` back down) and pushes off again: a 12-tick cycle.
+- Bot 5's waypoint turns between the ladder's head (3354, -391, 352) and
+  (3420, -385, 56), at rest (`stop`), each few ticks: it waits for the
+  climber (`ladder_yield`). INFERRED (the waypoints and the stop flag; its
+  follower was not printed). It leaves for the rungs at y -398 at t1725,
+  and bot 3 backs down onto the floor at t1732.
+
+`push_off` proves the flight on a copy of the body in a world without
+bodies (`MoveWorld::bare`). INFERRED (the code). Two fixes were measured.
+VERIFIED (the runs):
+
+- **The bodies clipped**: `push_off`'s flight clips the other players
+  as standing boxes. Seed 699's bot backs down onto the floor at t1536,
+  walks east, and bot 5 steps aside; the seed stalls 0.
+- **The push-off spent**: a flight that grabs the rungs again before it
+  lands makes no other push-off until the body stands on the ground; the
+  bot backs down the rungs instead. Seed 699 stalls 0, the latch holding
+  one tick.
+
+Each has a test that fails without it. VERIFIED (the tests, run both
+ways).
+
+`ship_stalls` is 3.12's set (`dm`, 6 bots, 4000 ticks, seeds 1-1535 odd):
+stalled / falls / deaths, edges given up (by a body). `tdm` is `bot_match`
+mp_ship 10 bots 12 000 ticks `STALLS=1`: stalled, gated, kills, edges
+given up (by a body). Both `VCOD_BOT_THREADS=1`. The master rows read
+3.13.39's fix rows to the count. VERIFIED (the runs):
+
+| Set | master 292c2632e | bodies clipped | push-off spent |
+|---|---|---|---|
+| `ship_stalls` | 230 / 2 / 0, 3 183 (274) | 149 / 2 / 0, 3 182 (269) | 149 / 2 / 0, 3 180 (270) |
+| `tdm` 1-72 | 48, 76, 12 876, 27 119 (5 768) | 21, 48, 12 839, 27 331 (5 689) | 30, 55, 12 892, 27 788 (5 973) |
+| `tdm` 1-72 redrawn | 255, 310, 12 657, 27 066 (5 841) | 241, 296, 12 665, 26 931 (5 806) | 335, 394, 12 652, 26 801 (5 764) |
+| `tdm` 73-144 | 72, 133, 12 715, 26 467 (6 044) | 322, 480, 12 625, 26 510 (5 963) | 80, 109, 12 723, 26 565 (5 871) |
+| `tdm`, the three | 375, 519, 38 248 | 584, 824, 38 129 | 445, 558, 38 267 |
+| `tdm` 145-216 | 320, 729, 12 681, 27 753 (5 877) | 304, 766, 12 643, 27 791 (5 858) | 318, 790, 12 747, 28 062 (6 077) |
+| `tdm` 217-288 | 388, 457, 12 623, 26 556 (5 837) | 536, 881, 12 617, 26 581 (5 976) | 388, 457, 12 554, 26 738 (5 916) |
+| `tdm`, the five | 1 083, 1 705 | 1 424, 2 471 | 1 151, 1 805 |
+
+- VERIFIED (the runs): on `ship_stalls` both fixes change seed 699 alone
+  (81 to 0), with the same two falls as master, seeds 9 and 183. On `tdm`
+  25 to 30 of the first three draws' 72 matches each play otherwise with
+  the bodies clipped, 18 to 28 of each draw's with the push-off spent.
+- VERIFIED (the runs): the bodies clipped add stalls at the hold ladder's
+  foot (3257..3290, ±(370..680), -64..32): seeds 92 (119), 113 (82), 133
+  (43) and 119 (16) of 73-144, 165 and 239 later. A temporary print where
+  the clip turned a push-off down, over seeds 92, 113, 119 and 133,
+  printed 22 bot-ticks: the hold ladder's foot (3279, 570, -60) toward
+  (3264, 544, -63), the x 3354 ladders' feet, (4245, 231, 66) and (5239,
+  424, 93). Not traced further.
+- VERIFIED (the runs): the push-off spent leaves 217-288 at master's
+  stalls and gated; its rise on the redrawn draw is seed 55 (83, 10 on
+  master), bot 4 off the rungs (`lad 0`) at (2237..2385, 476..650,
+  -64..-57), its waypoints on the hull floor's steps at -64 to -32. A temporary print on each tick the latch turned a push-off
+  down read 173, 351 and 333 bot-ticks over the three draws, at the hold
+  ladder's foot (3280, ±(440..600), -80..-40), both x 3354 ladders' feet
+  (3370, -400 and 520, 40..80), (3470, -200, 360), (4240, 240, 80) and
+  (3810, 80, 320). INFERRED (the counts): push-off flights come back onto
+  the rungs at most of mp_ship's ladders, not only where a body stands in
+  the way.
+- Neither kept: the `tdm` stalls rise over master on the three draws
+  (375 to 584 and 445) and on the five. INFERRED (the runs): the spent
+  push-off's rise is reseeding's, but the rule here keeps a change only
+  where the stalls fall.
+
+Left open: seed 699's bounce; the push-off flights that come back onto the
+rungs with no body in the way, which the latch's count finds at the hold
+ladder's foot most of all. Not traced.
+
+### 3.13.41 Two fights heard in turns from the rungs, 2026-12-02
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+292c2632e. 3.13.39 left the ladder at (4245, 225) to `Bot::recall_goal`'s
+heard spot. Traced with a temporary per-tick print of every noise the
+server recorded that tick (spot, shooter, range, whether `team::answers`
+let the bot hear it), the one `bots::loudest` handed the bot, its `Recall`
+and its goal. VERIFIED (the prints):
+
+- `tdm` redrawn seed 35, bot 0, 23 600 to 41 300 ms level time: two
+  fights shot in turns, one on the deck at 392 round (3590..3720,
+  -220..-270), slots 1, 3, 5, 7 and 9, and one on the floor at -24 round
+  (4330..4570, -590..-860), slots 4, 6 and 8, 740 to 820 and 870 to 1 120
+  units from the climber. A bot hears one noise a tick, the loudest of
+  that tick's, and `Bot::remember` let any noise replace a heard spot, so
+  the spot went to whichever fight fired last: 21 swaps between the two
+  in 18 s, 50 ms to 2.6 s apart, each a plan from the rungs up or down.
+- Redrawn seed 50, bot 3, 515 900 to 529 600 ms: three fights in turns,
+  at (4090..4310, -100..-160, 344..367), (3660..3930, -200..-250, 392)
+  and (4980..5090, -340..-370, 96). Redrawn seed 58, bot 5, 392 900 to
+  402 300 ms: (3880..3940, -200..-215, 391), (4030..4200, -360..-450, 96)
+  and (5230..5270, -365, 96), the spot flipping every 50 to 150 ms from
+  401 150 ms.
+
+The fix: on the rungs a heard spot keeps against a noise unless the
+noise is from its own fight (within `SAME_FIGHT`, 400, of the spot, which
+it moves), nearer the bot, or the spot has gone `QUIET_TICKS` (40, 2 s)
+unheard (`Bot::retunes`). Off the rungs any noise replaces it, as before
+(`bots::sight::tests::on_the_rungs_a_heard_fight_holds_against_a_farther_ones_shots`,
+which fails without the rule). VERIFIED (the test, run both ways).
+
+Measured, master against the fix and against the same rule off the rungs
+too ("everywhere"), over the same draws, `VCOD_BOT_THREADS=1`. The rows
+read as in 3.13.39; `carentan` and `arnhem` are `bot_match` `tdm` 10 bots
+6 000 ticks seeds 1-32 on mp_carentan (1.1) and mp_arnhem (UO). The master
+rows read 3.13.39's fix rows to the count. VERIFIED (the runs):
+
+| Set | master | fix | everywhere |
+|---|---|---|---|
+| `tdm` 1-72 | 48, 76, 12 876, 27 119 (5 768) | 2, 103, 12 832, 28 208 (6 296) | 33, 183, 12 663, 28 348 (6 533) |
+| `tdm` 1-72 redrawn | 255, 310, 12 657, 27 066 (5 841) | 114, 174, 12 660, 27 338 (6 353) | 288, 505, 12 524, 28 722 (6 360) |
+| `tdm` 73-144 | 72, 133, 12 715, 26 467 (6 044) | 27, 192, 12 775, 26 737 (5 913) | 48, 120, 12 623, 28 109 (6 203) |
+| `tdm`, the three | 375, 519, 38 248 | 143, 469, 38 267 | 369, 808, 37 810 |
+| `ship_stalls` | 230 / 2 / 0, 3 183 (274) | the same | 230 / 2 / 0, 3 183 (274) |
+| `carentan` | 3, 55, 4 134, 7 969 (2 157) | the same | 113, 113, 4 136, 8 397 (2 391) |
+| `arnhem` | 99, 101, 2 959, 7 609 (1 807) | the same | 68, 68, 2 966, 8 204 (2 019) |
+
+- VERIFIED (the runs, `STALLS=1`): master's stall lines at the ladder,
+  (4200..4310, 200..240), are redrawn seeds 35 (52), 50 (4) and 58 (21);
+  the fix's one is seed 118 bot 4 (5). In its trace the heard spot does
+  not swap back and forth: at 480 100 ms, the kept one 2 s unheard, it
+  went to (3459, 380, 392), whose plan led down the ladder from 162, and
+  the bot climbed down and up again.
+- VERIFIED (the runs): `ship_stalls` plays with fire off, so no bot hears
+  anything and every build reads the same. `carentan` and `arnhem` read
+  the same on master and the fix to every count.
+- Everywhere, the stalled sum is flat and the kills fall in all three
+  draws, 438 together; `carentan` seed 20 stalls 113 on mp_carentan's
+  (818..890, 377..489, 112..144) against none. Not kept. INFERRED (the
+  runs): off the rungs the newest noise is mostly the live fight.
+
+Kept: the stall lines at (4245, 225) are gone but one 5-tick line, and
+the stalled sum of the three `tdm` draws falls by 62% with kills level.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
@@ -6834,7 +6990,9 @@ Two goals sit between a visible enemy and `Roam`, both kept by the brain
   means an enemy near him.
 - A heard noise is a goal for `Skill::noise_ticks` (200, 10 s, about 2200
   units at run speed) and is replaced by any newer one, but never replaces the
-  spot of a seen enemy.
+  spot of a seen enemy. On the rungs a newer one from another fight, 400 or
+  more off the spot and no nearer the bot, replaces it only once the spot
+  has gone 2 s unheard (`Bot::retunes`, 3.13.41).
 
 - Answering. On a side, with team play on, a bot hears only the noises
   fewer than `team::ANSWERS` (2) teammates stand nearer, the noise's own
