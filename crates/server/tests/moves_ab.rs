@@ -100,7 +100,7 @@ fn compare(pred: &Predicted, truth: &Predicted) -> Vec<Field> {
         let dv = a.velocity - b.velocity;
         f("velocity", dv.length(), 0.0, 1.5);
     }
-    f("viewHeightCurrent", a.view_height(), b.view_height(), 0.01);
+    f("viewHeightCurrent", a.view_height(), b.view_height(), 0.0);
     f("fJumpPeak", a.jump_origin_z, b.jump_origin_z, 0.01);
     f(
         "aimSpreadScale",

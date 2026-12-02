@@ -1260,9 +1260,9 @@ fn retail_state_rows(
 
 /// Each pair of mounted snapshots of a retail capture through the
 /// predictor, rebuilt through `from_wire` and run on the cmds up to the
-/// next, the eye within `moves_ab`'s 0.01 and the ducked flag against
-/// retail's (the origin is the server's gunner placement). How many pairs
-/// the eye moved in.
+/// next, the eye and the ducked flag against retail's, bit for bit (the
+/// origin is the server's gunner placement). How many pairs the eye moved
+/// in.
 fn mounted_eye_rows(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, file: &str) -> usize {
     use vcod_common::net::flags::{EF_MOUNTED, PMF_DUCKED};
     let text = std::fs::read_to_string(format!(
@@ -1295,7 +1295,7 @@ fn mounted_eye_rows(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, file: &str) -> u
     let eye = |w: &msg::PlayerState| w.field_f32(p, "viewHeightCurrent");
     let ducked = |w: &msg::PlayerState| w.field_i32(p, "pm_flags") & PMF_DUCKED != 0;
     let mounted = |w: &msg::PlayerState| w.field_i32(p, "eFlags") & EF_MOUNTED != 0;
-    let (mut compared, mut climbed, mut inexact, mut bad) = (0, 0, 0, Vec::new());
+    let (mut compared, mut climbed, mut bad) = (0, 0, Vec::new());
     for pair in snaps.windows(2) {
         let (s, n) = (pair[0], pair[1]);
         if !mounted(s) || !mounted(n) || ct(n) <= ct(s) {
@@ -1311,8 +1311,7 @@ fn mounted_eye_rows(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, file: &str) -> u
         }
         compared += 1;
         climbed += usize::from(eye(n) != eye(s));
-        inexact += usize::from(pred.ps.view_height() != eye(n));
-        if (pred.ps.view_height() - eye(n)).abs() > 0.01 || pred.ps.ducked != ducked(n) {
+        if pred.ps.view_height().to_bits() != eye(n).to_bits() || pred.ps.ducked != ducked(n) {
             bad.push(format!(
                 "ct {}: eye {} ducked {}, retail {} {}",
                 ct(n),
@@ -1323,9 +1322,7 @@ fn mounted_eye_rows(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, file: &str) -> u
             ));
         }
     }
-    println!(
-        "{file}: {compared} mounted pairs, the eye moved in {climbed}, off in its last bits in {inexact}"
-    );
+    println!("{file}: {compared} mounted pairs, the eye moved in {climbed}");
     assert!(compared > 300, "{file}: only {compared} mounted pairs");
     assert!(bad.is_empty(), "{file}:\n{}", bad.join("\n"));
     climbed
@@ -1334,8 +1331,9 @@ fn mounted_eye_rows(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, file: &str) -> u
 /// A gunner who mounts the standing MG42 from a crouch on 1.5b and UO
 /// stands up to the gun: retail's eye climbs from 42 to 60 over the four
 /// snapshots after the mount (coduo-movement.md 15), and the predictor's
-/// climbs with it, 1.5b's 62 percent a float's last bit high. Needs `COD_DIR` at a UO install for both, or a 1.5 one
-/// for 1.5's.
+/// climbs with it bit for bit, 1.5b's 62 percent through the stored
+/// fraction. Needs `COD_DIR` at a UO install for both, or a 1.5 one for
+/// 1.5's.
 #[test]
 fn predictor_stands_a_crouched_gunner_up_as_retail() {
     if let Some(fs) = vcod_common::testing::game_fs_15() {

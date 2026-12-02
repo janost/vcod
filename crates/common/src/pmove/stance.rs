@@ -268,7 +268,7 @@ pub(super) fn view_height_adjust_v15(ps: &mut PlayerState, msec: i32) {
             ps.view_height_cur = ps.view_lerp_target;
             ps.view_lerp_ms = None;
         } else {
-            ps.view_height_cur = view_curve_height(view_curve(ps), pct);
+            ps.view_height_cur = view_curve_height(view_curve(ps), pct, true);
         }
         return;
     }
@@ -298,7 +298,7 @@ fn view_height_adjust(ps: &mut PlayerState, msec: i32) {
             ps.view_height_cur = ps.view_lerp_target;
             ps.view_lerp_ms = None;
         } else {
-            ps.view_height_cur = view_curve_height(view_curve(ps), pct);
+            ps.view_height_cur = view_curve_height(view_curve(ps), pct, false);
         }
     }
     if ps.view_lerp_ms.is_some() {
@@ -395,7 +395,9 @@ fn view_curve(ps: &PlayerState) -> &'static [(i32, f32)] {
 }
 
 /// The eye at `pct` of a leg: linear between the waypoints either side.
-fn view_curve_height(curve: &[(i32, f32)], pct: i32) -> f32 {
+/// 1.5b and UO store the fraction as a float (`stored_frac`), 1.1d keeps it
+/// on the x87 stack (cod15-movement.md 7).
+fn view_curve_height(curve: &[(i32, f32)], pct: i32, stored_frac: bool) -> f32 {
     let Some(i) = curve.iter().position(|&(p, _)| p >= pct) else {
         return curve[0].1;
     };
@@ -404,7 +406,11 @@ fn view_curve_height(curve: &[(i32, f32)], pct: i32) -> f32 {
         return h1;
     }
     let (p0, h0) = curve[i - 1];
-    let t = f64::from(pct - p0) / f64::from(p1 - p0);
+    let mut t = f64::from(pct - p0) / f64::from(p1 - p0);
+    if stored_frac {
+        t = f64::from(t as f32);
+    }
+    // f64 rounds every curve point as the x87's 64 bits do.
     (f64::from(h0) + t * f64::from(h1 - h0)) as f32
 }
 
