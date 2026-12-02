@@ -1723,7 +1723,12 @@ impl Follower {
     /// Whether the way to the current waypoint, a drop of more than
     /// `deep`, is taken at a run rather than backed onto: whether the
     /// graph's walk proved it running off ([`Self::runs_off`]). The pass
-    /// onto it re-proved the run at the body's pace (`edge_holds`).
+    /// onto it re-proved the run at the body's pace (`edge_holds`). A jump
+    /// edge is run too, its jump spent as well: only a forward walk jumps,
+    /// and it holds its key at the top through the air. Backed once the
+    /// jump was made, bots that jumped from mp_ship's stair top at (5402,
+    /// 321, 344) over the rail fell short of (5404, 354, 204) into the
+    /// crease at (5451, 354, 240) (bot-navigation.md 3.13.37).
     pub fn running_off(
         &mut self,
         g: &NavGraph,
@@ -1738,7 +1743,7 @@ impl Follower {
             return false;
         };
         let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
-        to.z < at.z - deep && self.runs_off(world, (a, b), from, to)
+        to.z < at.z - deep && (g.has(a, b, |k| k.jump) || self.runs_off(world, (a, b), from, to))
     }
 
     /// Whether the way to the current waypoint is a drop more than a jump
@@ -4840,6 +4845,31 @@ mod tests {
         let wp = f.waypoint(&g, Some(w), goal, near, rest, &mut budget, &mut || 0);
         assert_eq!(wp, Some(g.nodes[top as usize].into()));
         assert!(f.jump_cued(&g));
+    }
+
+    /// mp_ship's stairwell: the jump over the rail from the stair top
+    /// (5402, 321, 344) to (5404, 354, 204), 140 down, is run, not backed,
+    /// before and after its jump. Backed once the jump was made, bots fell
+    /// short over the rail into the crease at (5451, 354, 240).
+    #[test]
+    fn a_jump_edge_is_run_after_its_jump() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let w = &world.collision;
+        let g = graph_for("mp_ship", &world);
+        let foot = g.nearest([5401.7, 321.2, 344.1]).unwrap();
+        let top = g.nearest([5404.0, 354.2, 204.1]).unwrap();
+        let mut f = Follower {
+            path: vec![foot, top],
+            next: 1,
+            ..Follower::default()
+        };
+        f.took_off(&g);
+        assert!(!f.jump_cued(&g), "the jump is spent");
+        let at = Vec3::new(5402.7, 332.9, 355.6);
+        assert!(f.running_off(&g, Some(w), at, crate::bots::BACK_DOWN_HEIGHT));
+        assert!(!f.backs_off(&g, Some(w), at));
     }
 
     /// mp_ship's ledge at 320 by the ladder at x 3354, seed 1: a bot that

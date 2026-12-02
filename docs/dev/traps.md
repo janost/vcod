@@ -258,8 +258,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the re-proof (bot-navigation.md, "Other rules"). A change to the bot's
   jump goes in `PinJump` or `as_a_bot`, or the bot and the graph part. What a bot's jump adds (no room
   test, the ramp wait) stays out of the flood's walks: in them it reshapes
-  the graph. A jump edge is run forward whatever its drop: only the forward
-  walk jumps, so every jump edge was proved that way.
+  the graph. A jump edge is run forward whatever its drop, its jump spent
+  too (`Follower::running_off`): only the forward walk jumps, so every
+  jump edge was proved that way. Backed once the jump was made, bots
+  fell short of mp_ship's stairwell drop into a crease beside the stair
+  (bot-navigation.md 3.13.37).
 - A jump edge whose bot's jump falls from 2 units either side of its foot
   or 4 short of it is dropped where walked edges reach its top in three
   (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
