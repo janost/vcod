@@ -272,6 +272,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ),
     ("CTF_TRACE", "0", Kind::Flag, "ctf: print each carry's end"),
     (
+        "TRACE",
+        "",
+        Kind::Text,
+        "CoD4: seed:slot:from:to, a bot's state each tick",
+    ),
+    (
         "GUNS",
         "1",
         Kind::Flag,
@@ -4682,6 +4688,16 @@ mod cod4 {
         let mut last_obj = None;
         // `STALLS=1`: every 20th tick of a stalled sample to stderr.
         let stall_log = crate::knob("STALLS").as_deref() == Ok("1");
+        // `TRACE=seed:slot:from:to`: that bot's state each tick to stderr.
+        let trace: Option<(u64, usize, usize, usize)> = crate::knob("TRACE").ok().and_then(|t| {
+            let v: Vec<&str> = t.split(':').collect();
+            Some((
+                v.first()?.parse().ok()?,
+                v.get(1)?.parse().ok()?,
+                v.get(2)?.parse().ok()?,
+                v.get(3)?.parse().ok()?,
+            ))
+        });
         let mut m = Cod4Match {
             map: map.to_string(),
             seed,
@@ -4879,6 +4895,21 @@ mod cod4 {
             {
                 lv.4.get_or_insert(tick);
             }
+            // Each bot's waypoint and the next, as points (`STALLS`, `TRACE`).
+            let wps: HashMap<usize, [Option<glam::Vec3>; 2]> = sv
+                .bots_mut()
+                .map(|b| {
+                    let g = b.graph().cloned();
+                    let at = |n: Option<u32>| Some(g.as_ref()?.nodes[n? as usize]);
+                    b.bots()
+                        .keys()
+                        .map(|&s| {
+                            let (w, n) = b.waypoints(s);
+                            (s, [at(w), at(n)])
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             let level = sv.level()?;
             if tick % 20 == 19 || tick + 1 == ticks {
                 let errs = level.rt.aborts();
@@ -4919,6 +4950,19 @@ mod cod4 {
                     && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
                     && !level.rt.client_vitals(slot).dead;
                 let at: [f32; 3] = ps.origin.into();
+                if trace.is_some_and(|(s, b, from, to)| {
+                    s == seed && b == slot && (from..to).contains(&tick)
+                }) {
+                    eprintln!(
+                        "TRACE t{tick} slot {slot} at {:.1?} vel {:.0?} pmf {:#x} gnd {} mantle {:?} wp {:.0?}",
+                        ps.origin,
+                        ps.velocity,
+                        ps.pm_flags,
+                        ps.ground_entity_num,
+                        ps.mantle,
+                        wps.get(&slot)
+                    );
+                }
                 let clip = clip_of(level, slot);
                 if let (Some((was, w, c)), Some((w2, c2, bullet))) = (last.get(&slot), clip)
                     && playing
@@ -4988,14 +5032,15 @@ mod cod4 {
                                     })
                                     .min_by(|a, b| a.1.total_cmp(&b.1));
                                 eprintln!(
-                                    "STALL {map} seed {seed} tick {tick} slot {slot} team {} at {:.0?} pmf {:#x} gnd {} vel {:.0?} mantle {:?} mate {:.0?}",
+                                    "STALL {map} seed {seed} tick {tick} slot {slot} team {} at {:.0?} pmf {:#x} gnd {} vel {:.0?} mantle {:?} mate {:.0?} wp {:.0?}",
                                     team.as_deref().unwrap_or("?"),
                                     at,
                                     ps.pm_flags,
                                     ps.ground_entity_num,
                                     ps.velocity,
                                     ps.mantle,
-                                    mate
+                                    mate,
+                                    wps.get(&slot)
                                 );
                             }
                         }
