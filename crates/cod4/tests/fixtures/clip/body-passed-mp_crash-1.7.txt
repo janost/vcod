@@ -1,0 +1,30 @@
+# Retail cod4_lnxded 1.7 on mp_crash (the probe as war's script, sv_pure 0, developer 1), 2026-12-02:
+# the passed-trace body probe, tests/fixtures/gsc/body_passed/maps/mp/gametypes/war.gsc, run by
+# tools/run_probe_cod4_gsc.sh (PORT=28970 PROBE_UNTIL='PROBE body done'), its PROBE lines out of
+# games_mp.log (cod4-collision.md 3.4.1.7). A test client stands at `origin`; each row: name,
+# bulletTracePassed and sightTracePassed with hitCharacters 1, bulletTrace's fraction, then
+# bulletTracePassed with hitCharacters 0.
+PROBE body ground 429 126 134.642 -0.0199871 -0.0341226 0.999218
+PROBE body origin 429 126 134.642
+PROBE body side_0 0 0 0.999074 1
+PROBE body side_0.125 0 0 1 1
+PROBE body side_0.5 0 0 1 1
+PROBE body side_0.875 0 0 1 1
+PROBE body side_1 0 0 1 1
+PROBE body side_1.125 1 1 1 1
+PROBE body side_1.5 1 1 1 1
+PROBE body side_3 1 1 1 1
+PROBE body through 0 0 0.449583 1
+PROBE body aside_14.5 0 0 0.486779 1
+PROBE body aside_15.5 1 1 1 1
+PROBE body aside_short 1 1 1 1
+PROBE body away 1 1 1 1
+PROBE body diag_0.5 0 0 1 1
+PROBE body top_0.5 0 0 1 1
+PROBE body top_1.5 1 1 1 1
+PROBE body sphere_0.5 0 0 1 1
+PROBE body sphere_1.5 0 0 1 1
+PROBE body sphere_2.5 1 1 1 1
+PROBE body over_0.5 1 1 1 1
+PROBE body over_short 1 1 1 1
+PROBE body done

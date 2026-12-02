@@ -88,7 +88,8 @@ pub(crate) fn owner_num(host: &GameHost, n: u32) -> Option<u32> {
 /// A model-less script model is a box of no size: `SV_Trace` sweeps it as
 /// `CM_Trace`'s temp box capsule, `SV_TracePassed` through the sight test
 /// ([`vcod_cod4::collision::sight_meets_point`]), which stops it as a hit
-/// at fraction 0 (cod4-collision.md 3.4.1.6).
+/// at fraction 0 (cod4-collision.md 3.4.1.6). `SV_TracePassed` meets a body
+/// through the same test ([`sight_body`]).
 fn locational_passing(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -98,7 +99,25 @@ fn locational_passing(
     mask: u32,
     sight: bool,
 ) -> Option<Tr> {
-    let mut t = trace4(host, start, end, Vec3::ZERO, Vec3::ZERO, pass.ent, mask)?;
+    let mut t = if sight {
+        let mut t = trace4_with(
+            host,
+            start,
+            end,
+            Vec3::ZERO,
+            Vec3::ZERO,
+            pass.ent,
+            mask,
+            &[],
+        )?;
+        if let Some(n) = sight_body(host, start, end, pass, mask) {
+            t.fraction = 0.0;
+            t.entity_num = n;
+        }
+        t
+    } else {
+        trace4(host, start, end, Vec3::ZERO, Vec3::ZERO, pass.ent, mask)?
+    };
     // A nearer contact takes the entity's number and contents
     // (0x817dfef..0x817e087; cod4-collision.md 3.4.1.1).
     let mut models: Vec<_> = crate::game::cod4::entity_damage::script_model_boxes(host, cx, mask)
@@ -158,6 +177,22 @@ fn locational_passing(
         t.startsolid = false;
     }
     Some(t)
+}
+
+/// The first body `SV_TracePassed`'s clip (0x817d6ac) stops the point
+/// sweep on, but what `pass` skips. A client's `svFlags` 2 with no priority
+/// map (`bulletTracePassed`, `CanDamage`, 0x80b3f06) or no locational flag
+/// (`sightTracePassed` through `SV_SightTrace` 0x817cf14) sends it to the
+/// temp box arm (0x817d7c4..0x817d7dc), its capsule through the sight kernel
+/// ([`vcod_cod4::collision::sight_meets_capsule`], cod4-collision.md 3.4.1.7).
+fn sight_body(host: &GameHost, start: Vec3, end: Vec3, pass: Pass, mask: u32) -> Option<u32> {
+    let bodies = &host.cod4().trace_bodies;
+    let meets = |b: &&crate::game::cod4::clip::Body4| {
+        mask & b.contents != 0
+            && !pass.skips(b.entity, b.owner)
+            && vcod_cod4::collision::sight_meets_capsule(start, end, b.origin, b.mins, b.maxs)
+    };
+    bodies.iter().find(meets).map(|b| b.entity)
 }
 
 /// [`trace4`] over `bodies`.
@@ -328,7 +363,8 @@ fn bullet_trace_passed(
 }
 
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (0x80c0198):
-/// `G_SightTrace` under the sight mask met nothing; a body is its box.
+/// `G_SightTrace` under the sight mask met nothing; a body is its capsule
+/// through the sight kernel ([`sight_body`]).
 fn sight_trace_passed(
     host: &mut GameHost,
     _: &mut Cx,
@@ -336,8 +372,25 @@ fn sight_trace_passed(
     a: &[Value],
 ) -> Result<Value, ErrorKind> {
     let q = Query::read(a, MASK_SIGHT)?;
-    let t = trace4(host, q.start, q.end, Vec3::ZERO, Vec3::ZERO, q.pass, q.mask);
-    Ok(clear(&t.unwrap_or_default()))
+    let t = trace4_with(
+        host,
+        q.start,
+        q.end,
+        Vec3::ZERO,
+        Vec3::ZERO,
+        q.pass,
+        q.mask,
+        &[],
+    );
+    let mut t = t.unwrap_or_default();
+    let pass = Pass {
+        ent: q.pass,
+        owner: None,
+    };
+    if sight_body(host, q.start, q.end, pass, q.mask).is_some() {
+        t.fraction = 0.0;
+    }
+    Ok(clear(&t))
 }
 
 #[cfg(test)]
@@ -744,5 +797,69 @@ PROBE pass done";
             bad.len(),
             bad.join("\n")
         );
+    }
+
+    /// The passed-trace body take (cod4-collision.md 3.4.1.7): a standing
+    /// test client on retail mp_crash and lines by its capsule. Both passed
+    /// traces meet it through the sight kernel, blocked along any line aimed
+    /// at it that ends within its box grown by 1; `bulletTrace` meets it
+    /// through the trace kernel, only where the line reaches it.
+    #[test]
+    fn passed_traces_meet_a_body_as_retail() {
+        const GSC: &str = include_str!(
+            "../../../../cod4/tests/fixtures/gsc/body_passed/maps/mp/gametypes/war.gsc"
+        );
+        const TAKE: &str =
+            include_str!("../../../../cod4/tests/fixtures/clip/body-passed-mp_crash-1.7.txt");
+        let Some(mut rt) = level() else {
+            return;
+        };
+        rt.with_host(|host, cx| {
+            // The ground under the map's middle, where the take's client stood.
+            let top = Vec3::new(429.0, 126.0, 1540.0);
+            let down = top - Vec3::new(0.0, 0.0, 4000.0);
+            let g = locational4(host, cx, top, down, NONE, MASK_BULLET).unwrap();
+            let o = vcod_common::x87::lerp_stored(top, down, g.fraction);
+            assert!((o.z - 134.642).abs() < 1e-3, "{o}");
+            host.cod4_mut().trace_bodies = vec![Body4 {
+                entity: 0,
+                origin: o,
+                mins: vcod_cod4::pmove::PLAYER_MINS,
+                maxs: vcod_cod4::pmove::PLAYER_MAXS,
+                contents: CONTENTS_BODY,
+                owner: None,
+            }];
+            let mut bad = Vec::new();
+            for (name, s, e) in vcod_cod4::testing::body_passed_rows(GSC) {
+                let a = |hit: i32| {
+                    [
+                        Value::Vector((o + s).to_array()),
+                        Value::Vector((o + e).to_array()),
+                        Value::Int(hit),
+                        Value::Undefined,
+                    ]
+                };
+                let word = |v: Value| match v {
+                    Value::Int(i) => i.to_string(),
+                    v => panic!("{v:?}"),
+                };
+                let passed = word(bullet_trace_passed(host, cx, None, &a(1)).unwrap());
+                let sight = word(sight_trace_passed(host, cx, None, &a(1)).unwrap());
+                let Ok(Value::Array(arr)) = bullet_trace(host, cx, None, &a(1)) else {
+                    panic!("bulletTrace returns an array");
+                };
+                let key = ArrayKey::Str(cx.intern_exact("fraction"));
+                let Value::Float(fraction) = cx.get_index(arr, key) else {
+                    panic!("a fraction");
+                };
+                let off = word(bullet_trace_passed(host, cx, None, &a(0)).unwrap());
+                let w = vcod_cod4::testing::body_passed_take(TAKE, name);
+                let near = (fraction - w[2].parse::<f32>().unwrap()).abs() < 1e-6;
+                if [passed.as_str(), sight.as_str(), off.as_str()] != [w[0], w[1], w[3]] || !near {
+                    bad.push(format!("{name}: {passed} {sight} {fraction} {off}"));
+                }
+            }
+            assert!(bad.is_empty(), "{}", bad.join("\n"));
+        });
     }
 }
