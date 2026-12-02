@@ -229,7 +229,9 @@ impl ViewWeapon {
     /// `1 - frac`, so the hip is `AdsDown`'s last frame, not the bind pose
     /// (docs/research/xanim-v14-format.md, "The sight layer"). A main clip
     /// of `AdsUp` or `AdsDown` (`--walk`'s sight states) plays idle, as the
-    /// wire's `weapAnim` 0 does. A clip not loaded plays idle.
+    /// wire's `weapAnim` 0 does. A clip not loaded plays idle. A UO bipod
+    /// weapon has no sight layer: its deploy clips carry the gun to the
+    /// sight (UO cgame 0x30042d30, coduo-movement.md 7.1).
     pub fn pose(&mut self, frac: f32, raising: bool, main: weapon::WeaponAnim, main_pos: f32) {
         use weapon::WeaponAnim;
         let (which, t) = if raising {
@@ -238,10 +240,14 @@ impl ViewWeapon {
             (WeaponAnim::AdsDown, 1.0 - frac)
         };
         let anims = self.anims.clone();
-        let sight = anims.get(&which).map(|(clip, binding)| {
-            let t = t.clamp(0.0, 1.0) * clip.duration();
-            (&**clip, binding, f64::from(clip.frame_pos(t, false)), 1.0)
-        });
+        let layered = !self.def.deploys();
+        let sight = layered
+            .then(|| anims.get(&which))
+            .flatten()
+            .map(|(clip, binding)| {
+                let t = t.clamp(0.0, 1.0) * clip.duration();
+                (&**clip, binding, f64::from(clip.frame_pos(t, false)), 1.0)
+            });
         let (main, main_pos) = match main {
             WeaponAnim::AdsUp | WeaponAnim::AdsDown => (WeaponAnim::Idle, 0.0),
             m => (m, main_pos),
@@ -364,6 +370,19 @@ mod tests {
                 "{name} sight {sight}"
             );
         }
+    }
+
+    /// The dp28 names its deploy clip as `adsUpAnim` too, but a bipod weapon
+    /// has no sight layer: a raised fraction leaves the main clip's pose.
+    #[test]
+    fn a_uo_bipod_weapon_takes_no_sight_layer() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let (_, rig) = load_view_weapon(&fs, "dp28_mp", None).expect("viewmodel");
+        let mut w = rig.expect("anim rig");
+        assert!(w.anims.contains_key(&weapon::WeaponAnim::AdsUp));
+        assert_eq!(rest_flash(&mut w, 1.0), rest_flash(&mut w, 0.0));
     }
 
     /// Every stock weapon file at rest (sight layer down, idle on top) holds
