@@ -328,7 +328,9 @@ fn a_claymore_blasts_only_inside_its_cone() {
     assert_eq!(format!("{got:?}"), CLAYMORE);
 }
 
-const CLAYMORE: &str = "[[(0, 129), (1, 42)], [], [], [(0, 127)], [(0, 125), (1, 53)], [(0, 125)], [(0, 125), (1, 46)], [(0, 159)], [(0, 161)], []]";
+/// Each burst's splashes in the world sector tree's walk, which files the
+/// thrower (slot 1) ahead of the target here.
+const CLAYMORE: &str = "[[(1, 42), (0, 129)], [], [], [(0, 127)], [(1, 53), (0, 125)], [(0, 125)], [(1, 46), (0, 125)], [(0, 159)], [(0, 161)], []]";
 
 /// The `flashbang` notifies a flashbang bursting at each offset from the
 /// target's origin raises, `(player entity, distance share, view share,
@@ -789,6 +791,68 @@ fn a_c4_between_a_blast_and_its_target_shields_it() {
     // The shielding C4 went off and its blast reached the model behind it.
     assert_eq!(later.len(), 2);
     assert!(later[0] > 0 && later[1] == 0, "{later:?}");
+}
+
+/// The shield run of the retail take (`c4-blast-mp_crash-1.7.txt`) at its
+/// own points, the shielding C4 and the targets spawned in its order: all
+/// three share one node of 1.7's world sector tree, so the blast's walk
+/// meets the C4 (315) before `aside` (323). The take prints them the other
+/// way round, its `waittill` threads resuming newest first
+/// (cod4-collision.md 3.4.1.5.1).
+#[test]
+fn the_c4_shield_blast_meets_its_victims_in_retails_order() {
+    let mut set = None;
+    let mut met = Vec::new();
+    let ran = run(&mut |level, svs| {
+        let at = |x: f32, y: f32| Vec3::new(x, y, 280.329);
+        if svs == ACT_MS {
+            let shield = level.rest_grenade_for_test(0, "c4_mp", at(-208.0, 2324.72), 0);
+            let blast = level.rest_grenade_for_test(1, "c4_mp", at(-248.0, 2324.72), 0);
+            let targets = [at(-188.0, 2324.72), at(-208.0, 2344.72)].map(|p| {
+                level.rt.with_host(|h, cx| {
+                    let name = Value::String(cx.intern_exact("script_model"));
+                    let Ok(Value::Entity(id)) = crate::game::builtins::entity::spawn(
+                        h,
+                        cx,
+                        None,
+                        &[name, Value::Vector(p.to_array())],
+                    ) else {
+                        panic!("no script model");
+                    };
+                    h.script_takedamage.insert(id);
+                    let health = cx.intern_folded("health");
+                    vcod_gsc::Host::set_field(h, cx, id, health, Value::Int(100_000)).unwrap();
+                    id
+                })
+            });
+            set = Some((shield.unwrap(), blast.unwrap(), targets));
+        }
+        let Some((shield, blast, [on_line, aside])) = set else {
+            return;
+        };
+        if svs == ACT_MS + 200 {
+            let queued = level.rt.host.engine_notifies.len();
+            assert!(level.explode_for_test(blast));
+            let name = |id| match id {
+                id if id == shield => "c4",
+                id if id == on_line => "onLine",
+                id if id == aside => "aside",
+                _ => "",
+            };
+            met = level.rt.host.engine_notifies[queued..]
+                .iter()
+                .filter(|(e, n, _)| *n == "damage" && !name(*e).is_empty())
+                .map(|(e, _, a)| (name(*e), a[0]))
+                .collect();
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    assert_eq!(
+        met,
+        vec![("c4", Value::Int(176)), ("aside", Value::Int(173))]
+    );
 }
 
 /// A knife swing meets another player's C4 by its model's collision and
