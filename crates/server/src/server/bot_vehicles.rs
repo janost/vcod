@@ -1064,8 +1064,8 @@ fn plan_route(
         off.length() < LOOK_AHEAD && off.dot(facing) < 0.0
     };
     if !test_fit(collision, at, long)
-        && let Some(path) = search(g, from, to, &mut test, hull, others, &behind)
-            .filter(|p| p.last() == Some(&to))
+        && let Some(path) =
+            search(g, from, to, &mut test, hull, others, behind).filter(|p| p.last() == Some(&to))
     {
         return Some(path);
     }
@@ -1629,9 +1629,8 @@ mod tests {
     fn a_hull_with_no_room_to_turn_sets_off_ahead() {
         // A ring of lanes one node wide round a block, the grid's rim.
         let g = grid(21, 7, 48.0);
-        let wall = |x0: f32, y0: f32, x1: f32, y1: f32| {
-            (Vec3::new(x0, y0, 0.0), Vec3::new(x1, y1, 200.0))
-        };
+        let wall =
+            |x0: f32, y0: f32, x1: f32, y1: f32| (Vec3::new(x0, y0, 0.0), Vec3::new(x1, y1, 200.0));
         let ring = test_world(&[
             wall(24.0, 24.0, 936.0, 264.0),
             wall(-200.0, -200.0, 1160.0, -30.0),
@@ -1657,7 +1656,9 @@ mod tests {
             )
             .expect("no route");
             assert_eq!(path.last().map(|&n| g.nodes[n as usize].x), Some(240.0));
-            path.iter().map(|&n| g.nodes[n as usize]).collect::<Vec<_>>()
+            path.iter()
+                .map(|&n| g.nodes[n as usize])
+                .collect::<Vec<_>>()
         };
         assert!(route(&ring)[1].x > 480.0, "{:?}", route(&ring));
         assert!(route(&test_world(&[]))[1].x < 480.0);
