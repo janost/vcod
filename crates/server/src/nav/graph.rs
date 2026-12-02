@@ -736,7 +736,13 @@ impl NavGraph {
     }
 
     /// The ends of the climbs around `p` ([`Self::nearest_ladder_end`]'s
-    /// candidates), within two columns of it.
+    /// candidates), within two columns of it: only those of the climbs whose
+    /// foot `p` stands over, within a column across and between the ends'
+    /// heights, where there are any. On mp_ship's ladder at (3454, 340), 352
+    /// to 480, a body on the rungs at 424 scored a ledge at (3491, 288, 424)
+    /// beside it nearest, the foot of a 56-unit rise to 480 that counts as a
+    /// climb, which no ladder move reaches, and pressed for it on the rungs
+    /// while its goal moved (bot-navigation.md 3.13.39).
     pub fn ladder_ends(&self, p: Vec3) -> Vec<u32> {
         use vcod_common::pmove::JUMP_HEIGHT;
         let (cx, cy) = self.column(p);
@@ -748,13 +754,21 @@ impl NavGraph {
             .collect();
         let z = |n: u32| self.nodes[n as usize].z;
         let mut ends: HashSet<u32> = HashSet::new();
+        let mut on: HashSet<u32> = HashSet::new();
         for &n in &near {
+            let low = self.nodes[n as usize];
             for e in &self.edges[n as usize] {
-                if !e.mantle && !e.jump && z(e.to) > z(n) + JUMP_HEIGHT {
+                if !e.mantle && !e.jump && z(e.to) > low.z + JUMP_HEIGHT {
                     ends.extend([n, e.to]);
+                    if (low - p).truncate().length() < self.spacing
+                        && (low.z..z(e.to)).contains(&p.z)
+                    {
+                        on.extend([n, e.to]);
+                    }
                 }
             }
         }
+        let ends = if on.is_empty() { ends } else { on };
         ends.into_iter().filter(|n| near.contains(n)).collect()
     }
 
@@ -1522,6 +1536,27 @@ pub(super) mod tests {
         g.edge_mut(3, 2).unwrap().mantle = true;
         g.edge_mut(4, 5).unwrap().jump = true;
         assert_eq!(g.nearest_ladder_end(Vec3::new(0.0, 0.0, 120.0)), Some(1));
+    }
+
+    /// mp_ship's ladder at (3454, 340), from the deck at 352 to 480, climbed
+    /// on its east side, and a ledge at 424 beside it whose rise to 480 is
+    /// a climb too: a body on the rungs level with the ledge starts its
+    /// plan at the ladder's head, not at the ledge it cannot step onto
+    /// (bot-navigation.md 3.13.39).
+    #[test]
+    fn a_plan_from_the_rungs_starts_on_the_climb_it_is_on() {
+        let g = NavGraph::from_parts(
+            vec![
+                Vec3::new(3470.0, 340.0, 352.125),
+                Vec3::new(3412.0, 340.0, 480.125),
+                Vec3::new(3491.0, 288.0, 424.125),
+                Vec3::new(3461.0, 292.0, 480.125),
+            ],
+            vec![vec![1], vec![0], vec![3], vec![2]],
+        );
+        let at = Vec3::new(3469.0, 335.0, 424.0);
+        assert_eq!(g.nearest_ladder_end(at), Some(1));
+        assert!(!g.ladder_ends(at).contains(&2));
     }
 
     /// A plan takes a risky drop only where there is no other way.
