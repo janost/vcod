@@ -191,6 +191,31 @@ pub(crate) struct BarePoint {
     pub contents: u32,
 }
 
+impl BarePoint {
+    /// `SV_PointTraceToEntity`'s box arm (0x817dd6a) on the point:
+    /// `CM_TransformedBoxTrace` at its origin into `CM_Trace`'s temp box
+    /// capsule of no size, met only on a line through it
+    /// (cod4-collision.md 3.4.1.6). The contact, if nearer than `limit`.
+    pub fn trace(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        limit: f32,
+    ) -> Option<vcod_common::collision::Trace> {
+        let body = vcod_common::movetrace::Body {
+            entity: self.id.0,
+            origin: self.origin,
+            mins: Vec3::ZERO,
+            maxs: Vec3::ZERO,
+            contents: self.contents,
+        };
+        let mut c = vcod_common::collision::Trace::clear(end);
+        c.fraction = limit;
+        vcod_common::movetrace::clip_body_kept(&mut c, start, end, Vec3::ZERO, Vec3::ZERO, &body);
+        (c.fraction < limit).then_some(c)
+    }
+}
+
 /// Every linked script model with no model or attachment whose contents
 /// meet `mask`, in entity order.
 pub(crate) fn bare_script_models(host: &mut GameHost, cx: &mut Cx, mask: u32) -> Vec<BarePoint> {
@@ -614,6 +639,27 @@ fn parts_bounds(parts: &[ModelPart]) -> Option<(Vec3, Vec3)> {
             .iter()
             .fold((first, first), |(lo, hi), &c| (lo.min(c), hi.max(c))),
     )
+}
+
+/// mp_crash under the bullet pass probe, its two script models at z 1500
+/// on y 126, and a model-less script model spawned at `at`, open to
+/// damage; for the rounds' and the melee's tests. `None` without
+/// `COD4_DIR`.
+#[cfg(test)]
+pub(crate) fn bare_point_level_for_test(at: Vec3) -> Option<(Cod4Level, EntId)> {
+    static PROBE: vcod_common::manifest::ManifestPath =
+        vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace_pass");
+    let mut level = super::level::probe_level(std::path::Path::new(&*PROBE))?;
+    let id = level.rt.with_host(|h, cx| {
+        let name = Value::String(cx.intern_exact("script_model"));
+        let args = [name, Value::Vector(at.to_array())];
+        let Ok(Value::Entity(id)) = crate::game::builtins::entity::spawn(h, cx, None, &args) else {
+            panic!("no script model");
+        };
+        h.script_takedamage.insert(id);
+        id
+    });
+    Some((level, id))
 }
 
 #[cfg(test)]
