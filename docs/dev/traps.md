@@ -326,7 +326,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   over the rail, and ran off the 320 ledge's lip into the ladder shaft
   (bot-navigation.md 3.13.37). Only on the node's floor: held from a
   step under it, bots stood still under mp_dawnville's drop at (-1631,
-  -18295, 92).
+  -18295, 92). Not on the head of a ladder whose fall kills: held on
+  mp_ship's crow's nest plate, a bot walked off the nest's rim.
 - A bot comes to rest on a jump edge's foot node itself (`BotView::stop_on`),
   not 6 short as on a leap's foot: from 5 off, a jump up mp_pavlov's slope
   fell that the node's walk made. It jumps a jump edge once, as the walks

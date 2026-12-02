@@ -1487,17 +1487,23 @@ impl Follower {
 
     /// Whether the way on from the current waypoint is a drop more than a
     /// jump deep, neither jump nor leap, that holds from rest on the node
-    /// ([`Self::edge_holds`]). Walked once per edge.
+    /// ([`Self::edge_holds`]). Walked once per edge. Not the back down a
+    /// ladder whose fall kills, which [`Self::back_face`] takes: held on
+    /// mp_ship's crow's nest head, a bot stood on the plate, left it and
+    /// fell off the nest's rim (bot-navigation.md 3.13.37).
     fn lip_rests(&mut self, world: &CollisionWorld, g: &NavGraph) -> bool {
         let (Some(&a), Some(&b)) = (self.path.get(self.next), self.path.get(self.next + 1)) else {
             return false;
         };
+        let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
+        if to.z <= from.z - self.deadly_fall() && g.has(b, a, |k| !k.jump && !k.mantle) {
+            return false;
+        }
         if let Some((e, rests)) = self.lip_rest
             && e == (a, b)
         {
             return rests;
         }
-        let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
         let rests = !g.has(a, b, |k| k.jump || k.leap || k.mantle)
             && to.z < from.z - vcod_common::pmove::JUMP_HEIGHT
             && self.edge_holds(Some(world), from, Vec3::ZERO, false, g);
@@ -4976,6 +4982,25 @@ mod tests {
         );
         assert_eq!(wp, Some(g.nodes[lip as usize].into()));
         assert!(!f.holding(&g), "not held from under its floor");
+    }
+
+    /// mp_ship's crow's nest head (4963.9, 64, 1219) is the top of a back
+    /// down its ladder to the deck at 692, a fall that kills, not a drop's
+    /// lip: held there, a bot left the plate and fell off the nest's rim.
+    #[test]
+    fn a_deadly_ladders_head_is_no_drops_top() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let g = graph_for("mp_ship", &world);
+        let node = |p: [f32; 3]| g.nearest(p).unwrap();
+        let (head, foot) = (node([4963.9, 64.0, 1219.2]), node([4959.0, 64.0, 692.2]));
+        assert!(g.has(head, foot, |k| !k.jump) && g.has(foot, head, |k| !k.jump));
+        let mut f = Follower {
+            path: vec![head, foot],
+            ..Follower::default()
+        };
+        assert!(!f.lip_rests(&world.collision, &g));
     }
 
     /// The fall a body lives through shrinks with its health: whole, only
