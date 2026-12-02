@@ -805,6 +805,31 @@ impl Compass {
     }
 }
 
+/// The radius of entity `id`'s DObj with base model `model` (+0x4c,
+/// 0x81ab890): its models' xmodel radii (+0xa8) summed, base then
+/// attachments (0x81ac948..0x81ac978). `None` with no model, which makes
+/// no DObj (cod4-collision.md 3.4.1.5.1).
+pub fn dobj_radius(
+    host: &crate::game::host::GameHost,
+    cx: &vcod_gsc::Cx,
+    id: vcod_gsc::EntId,
+    model: &str,
+) -> Option<f32> {
+    if model.is_empty() {
+        return None;
+    }
+    let rigs = &host.cod4().model_rigs;
+    let radius = |m: &str| {
+        rigs.get(&m.to_ascii_lowercase())
+            .map_or(0.0, |r| f64::from(r.radius))
+    };
+    let attached = host.ents.get(id).map_or(&[][..], |e| &e.attachments[..]);
+    let sum = attached
+        .iter()
+        .fold(radius(model), |r, &(m, _)| r + radius(cx.resolve(m)));
+    Some(sum as f32)
+}
+
 /// `G_LogPrintf` (0x80b43c4) from the game: `text` queued with
 /// `level.time` for `games_mp.log` (`engine::gamelog`).
 pub fn log_printf(host: &mut crate::game::host::GameHost, text: String) {
@@ -1112,11 +1137,16 @@ pub fn load_with(
             m.entity_string.clone(),
             zones.clip.as_deref(),
         ))),
-        area: Some(crate::area::AreaTree::new(
-            m.mins,
-            m.maxs,
-            crate::game::entity::MAX_GENTITIES as usize,
-        )),
+        area: Some(match zones.clip.as_deref() {
+            Some(clip) if !clip.submodels.is_empty() => crate::area::AreaTree::cod4(
+                clip.submodels[0].mins.to_array(),
+                clip.submodels[0].maxs.to_array(),
+                clip.static_models
+                    .iter()
+                    .map(|s| (s.contents, s.absmin.to_array(), s.absmax.to_array())),
+            ),
+            _ => crate::area::AreaTree::cod4(m.mins, m.maxs, []),
+        }),
         ..carried
     };
     drop(brushes);
