@@ -416,12 +416,22 @@ event path.
 - VERIFIED, `crates/common/src/net/events.rs` (`EventTracker`, the
   playerstate arm, `ps_slot_plays`): vcod takes that compare, so the replay
   plays no `EV_NONE` at the switch and a switch onto a lower sequence
-  replays none of the new player's old events. INFERRED, from the 8-bit wire
-  field (`fields_v1.rs`) and the raw compare: the frame that wraps the
-  playerstate ring from 255 to 0 plays nothing, on retail and on vcod
-  (`the_playerstate_ring_plays_nothing_across_the_wire_wrap`). No run has
-  measured that. The own predicted ring is `PredictedEvents`
-  (`crates/client/src/play/events.rs`), which compares across the wrap.
+  replays none of the new player's old events.
+- VERIFIED, the capture: the playerstate `eventSequence` wraps on the wire.
+  `mp_carentan-dm-slope-8ms-sprint-uo.txt` (UO 1.51b, six events a
+  snapshot) reads 246, 252, then 2 and 8 at msg 334 and again at msg 596;
+  the field is 8 bits wide on every CoD1 wire (`fields_v1.rs`,
+  `fields_v22.rs`). VERIFIED (the instructions), the compare above on those
+  values: the frame across the wrap plays none of its four slots (2 is
+  neither `>= 252` nor `> 248`), and the next frame plays four again.
+  vcod's tracker does the same on that capture
+  (`a_followed_ring_plays_nothing_across_retails_wire_wrap` in
+  `crates/client/src/play/replay.rs`;
+  `the_playerstate_ring_plays_nothing_across_the_wire_wrap`). No 1.1d
+  capture reaches 256 events, and no retail client's sound or flash at a
+  wrap has been recorded; the outcome rests on the compare. The own
+  predicted ring is `PredictedEvents` (`crates/client/src/play/events.rs`),
+  which compares across the wrap.
 
 ### 11.2 The client: the spectator's lines
 

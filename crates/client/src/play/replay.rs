@@ -689,6 +689,47 @@ fn a_1_1_follow_capture_plays_each_shot_once() {
     }
 }
 
+/// The UO sprint capture's playerstate ring, six events a snapshot, wraps
+/// on the 8-bit wire twice (252 to 2). Drained as a follower drains it, each
+/// of the 91 frames that brought four or more plays a full ring of four,
+/// and the two across the wrap play none: retail's raw compare (cod11-spectator-follow.md 11.1).
+#[test]
+fn a_followed_ring_plays_nothing_across_retails_wire_wrap() {
+    let p = &PROTOCOL_V22;
+    let text = std::fs::read_to_string(format!(
+        "{SLOPE_DIR}/mp_carentan-dm-slope-8ms-sprint-uo.txt"
+    ))
+    .unwrap();
+    let mut tracker = EventTracker::new();
+    let (mut prev, mut wraps, mut full) = (None, Vec::new(), 0);
+    for line in parse_slope(p, &text) {
+        let SlopeLine::Snap(s) = line else { continue };
+        let seq = s.ps.field_i32(p, "eventSequence");
+        let snap = Snapshot {
+            server_time: Msec::from_raw(s.server_time),
+            message_num: s.message_num,
+            delta_num: -1,
+            snap_flags: 0,
+            ps: s.ps,
+            entities: BTreeMap::new(),
+            clients: BTreeMap::new(),
+            valid: true,
+        };
+        let played = tracker.drain_seq(&snap, p).len();
+        match prev {
+            Some(prev) if seq < prev => wraps.push((prev, seq, played)),
+            Some(prev) if seq >= prev + 4 => {
+                assert_eq!(played, 4, "{prev} to {seq}");
+                full += 1;
+            }
+            _ => {}
+        }
+        prev = Some(seq);
+    }
+    assert_eq!(wraps, [(252, 2, 0), (252, 2, 0)]);
+    assert_eq!(full, 91, "frames that brought four or more");
+}
+
 /// Every grenade or rocket explode a capture's entity rings carry, once per
 /// missile, against what the client's frame played and how many effects
 /// those plays spawned.
