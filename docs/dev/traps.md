@@ -1152,6 +1152,14 @@ otherwise.
   the turn (bot-navigation.md 3.13.24). A turn blocked again after a
   back-off that made no ground in contact gets the driver out: backed
   off again, the riders sat to the 5 s of contact (3.13.30).
+- A hull with no room for the box of its half length where it stands
+  plans first with the nodes behind it within `LOOK_AHEAD` shut out
+  (`plan_route`'s `behind`). Set off behind, it turned in place in
+  mp_cassino's lane and on its raised road against the walls to the 5 s
+  of contact (bot-navigation.md 3.13.36). Backing to a waypoint behind,
+  steered by the back, a look-ahead cut short at a bend, and braking into
+  bends at speed were measured and not kept; the braking moved the UO
+  bots gate's seed 17 into 3.13.22's roof dent fall (3.13.36).
 
 ## CoD2 1.3
 
@@ -1379,6 +1387,10 @@ otherwise.
 - A jump edge adds 64 to a plan (`BotWorld::JUMP_COST`): at 0, `dom` and
   `koth` bots stalled on runs of jump edges they jumped from rest and
   fell back from (bot-objectives.md 12.18, bot-navigation.md 3.13.31).
+- Jump edges stay as CoD1's walks prove them. Walked again under 1.7's
+  pmove and dropped where it missed, the spawns stayed joined, but bots
+  stalled by the dropped edges: 276 to 920 stalled bot-ticks over the
+  census (bot-navigation.md 3.13.35).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 

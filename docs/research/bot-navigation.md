@@ -5955,6 +5955,251 @@ VERIFIED (the runs):
 Left open: a give way among teammates all held up in one crowd
 (mp_carentan seed 20 at UO, mp_rocket's upper floor).
 
+### 3.13.35 CoD4's jump edges walked again under 1.7's pmove, not kept, 2026-12-02
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.31 left the jump edges a CoD4 body does not make from rest where no
+way round is within the jump cost: `sab` mp_carentan seed 8, 130 stalled
+bot-ticks, and mp_broadcast's crates. Measured on master 9a4937df2. Since
+e67c6a040 the test seed reaches the script's `holdrand` (traps.md, Bots),
+so 3.13.31's matches do not replay.
+
+**mp_carentan's step.** At (1022..1056, 92..162) the floor at -8 rises to
+a step at 27 and a top at 68 to 70. Only jump edges up 35 reach the step
+from the floor, (1024, 161, -8) to (1055, 162, 27) and (1055, 92, -8) to
+(1056, 134, 27) among them, and only mantle edges off the step reach the
+top. VERIFIED (`nav_build GAME=cod4 NEAR=`, the edges per node).
+3.13.31's stall lines put the bot at (1056, 180, -8) with a mantle's
+state left over (`trans_index` 3), then at (1038, 171, 1) rising at 89
+units/s mid-mantle (`trans_index` 4), at (1056, 168, 65), and back on
+the floor. VERIFIED (the stall lines of 3.13.31's run). That its jump at
+the step's riser became a mantle, as 12.11's at mp_cargoship's rail did,
+is INFERRED. Under 1.7's pmove (`Cod4Walk`, jumping as a bot does,
+`nav::as_a_bot`) both edges land from their node and miss from one of
+the three starts `NavGraph::drop_shaky_jumps` tries (2 units either side,
+4 back). VERIFIED (the walks). On the current seed the match does not
+recur: `sab` mp_carentan, seeds 1 to 12, 0 stalled bot-ticks. VERIFIED
+(the runs).
+
+**The walk.** An experiment added a pass after `drop_shaky_jumps`: every
+jump edge walked again from its node, aimed where the bot steers, the
+body moving by 1.7's pmove over the clip map and the level's standing
+brushes, the build memo off for it, and each edge that walk missed
+dropped. VERIFIED (the experiment's code, not committed). Over the 21 stock maps 2739
+of 26245 jump edges miss: 1616 down more than a step, 50 level, 1073 up
+(1028 of them up 36 or more). mp_cargoship misses 707 of 1261,
+mp_killhouse none of 454. Only 83 have a walked way round in three edges
+(`walks_round`). With all of them dropped, every map's spawns stay in one
+component. VERIFIED (`nav_build GAME=cod4`, the 21 maps). A second arm
+also dropped the 2210 jump edges 1.7's walk lands from the node and
+misses from one of `drop_shaky_jumps`'s three starts, the two step edges
+above among them; the spawns again stay in one component. VERIFIED (the
+builds).
+
+The census: 6 bots, `TICKS=6000`, 21 stock maps, seeds 1 to 12 (252
+matches a gametype), `STALLS=1`, release, master against each arm.
+VERIFIED (the runs):
+
+| gametype | kills master → missed → missed or shaky | stalled bot-ticks |
+|---|---|---|
+| `war` | 16672 → 16603 → 16537 | 161 → 125 → 47 |
+| `sd` | 5556 → 5491 → 5510 | 12 → 217 → 51 |
+| `koth` | 13151 → 13152 → 13136 | 44 → 239 → 859 |
+| `sab` | 9769 → 9819 → 9622 | 1 → 106 → 2334 |
+| `dom` | 14404 → 14437 → 14145 | 58 → 233 → 353 |
+| all | 59552 → 59502 → 58950 | 276 → 920 → 3644 |
+
+- Master's stalls are not on jump edges. Of its 13 stall samples one
+  stands within 40 units across and 48 in height of a jump edge 1.7's
+  walk misses (`dom` mp_broadcast seed 5) and one of a jump edge it lands
+  (`koth` mp_overgrown seed 2 at (791, -1706)). mp_overgrown holds 186 of
+  the 276; its other samples stand at (340..445, -4465..-4335) and
+  (920..1005, -2310..-2280), where no node within 50 carries a jump or a
+  mantle edge. VERIFIED (the stall lines against the graph).
+- The dropped edges open stalls beside them. `sd` mp_crossfire seed 10
+  under the first arm: 205, a bot at rest at (5549, -4249, -121) by the
+  node at (5542, -4254, -117), the top of a dropped jump edge up 43 from
+  (5534, -4286, -160); why it held still is not traced. `koth`
+  mp_carentan seeds 2, 10 and 3 under the first arm (97, 42, 13), on the
+  step above, by the
+  dropped jump edge down from (1056, 89, 68) to (1022, 126, 27).
+  `sab` mp_citystreets seed 10 under the first arm (97) and seed 2
+  under the second (1281): a bot at rest off the ground at (4735, 613,
+  -4) by the node at (4735, 608, -1), whose jump edge up 20 to (4733,
+  646, 20) both arms dropped. VERIFIED (the stall lines, the graphs).
+- The second arm's `koth` is mp_convoy seed 7's 730: two allies bots
+  pressed together round the radio at (80, -320), where neither arm
+  dropped an edge. VERIFIED (the stall lines, the dropped edges). One
+  match moves a gametype by hundreds (bot-objectives.md 12.18), more than
+  master's few jump-edge stalls could give back. INFERRED.
+- Not kept: both arms stall more and kill less. The graph and the walks
+  are master's.
+
+### 3.13.36 A route that sets off behind a hull with no room to turn, and a tank wide on a bend at speed, 2026-12-02
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.30 left two cases: seed 412's tank scraping a bend on forward keys,
+and seeds 375 and 328 redrawn turning in place in contact. Since the test
+seed reaches the script's `holdrand` (e67c6a040) none of the three plays
+that game again. Found again on master 9a4937df2, release, 3.13.23's
+setting (`bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm TICKS=1800`), seeds
+0 to 511 each with its `REDRAW=1` control, with a temporary print of each
+tank driver's contact clock reaching 5 s (`LEAVE_CONTACT_MS`) and whether
+a turn in place or forward keys came in it, of each back-off and its
+cause, and for the 52 matches with such a clock a per-tick print of the
+driver's hull, keys, waypoint and route plans. Ticks are the level's.
+VERIFIED (the print):
+
+- 62 contact clocks reached 5 s: 40 with a turn in place in them, 8 with
+  forward keys only, and 14 with neither, run up before the driver took
+  the seat or under a hold.
+- 23 of the 62 stand round mp_cassino's raised ground at (1280..1560,
+  -1060..-880, z 35..50), beside the route that runs diagonally from
+  (1344, -1150) to (1584, -913) at z 8..24; 8 in 3.13.30's lane (2750..3060,
+  -740..-480); 5 on the raised road along x 2352 from y -1900 to -2290.
+- Seed 51 redrawn, bot 5: the tank runs west along y -920 at 186 to 219
+  units/s. The route turns south-west at (1584, -913); keyed left from tick
+  870, the yaw comes round from 180 to -150 by tick 900 while the hull runs
+  on to (1469, -948, 42), 75 north of the route and up on the raised
+  ground, in contact from tick 904 to its 5 s at tick 1003.
+- Seed 361 redrawn, bot 3, and seed 130 redrawn, bot 5: the hull's yaw
+  still swings left off the last route's steer when a roam's look-ahead
+  keys it right, and at 175 to 195 units/s it climbs onto the raised ground
+  at (1353, -1002, 39) and (1348, -1030, 39). Seed 130's hull then stands
+  dead from tick 390: speed 0 and yaw 65.4 for 96 ticks under the drive's
+  keys and a back-off's alike, to its 5 s at tick 486.
+- A tank's top speed in the print is 210 to 218 units/s. The Panzer IV
+  turns at 50 degrees/s (`rotRate` 50, `vehicles/panzerIV_mp` in
+  `pakuo03.pk3` and `pakuo07.pk3`). VERIFIED (the asset). Its turn's
+  radius at full speed is about 240, and a 45-degree bend's outside takes
+  it well off the route. INFERRED (the numbers).
+- Of the 40 clocks with a turn in place, 17 begin with a turn of 100 to 180
+  degrees off the nose on the tick a new route starts behind the hull,
+  8 of them a roam's. Seed 180, bot 1, faces up the lane at yaw 134 when
+  a new goal at tick 700 routes it back down; turning at (2853, -555) it
+  is in contact from tick 711, backs off 85 units down the lane at 747,
+  and turns in contact again to its 5 s at 810. Seed 193, bot 4, on the
+  raised road at (2344, -2153), yaw 87: a roam at tick 1519 runs south,
+  the turn is in contact by 1527, and the clock reaches 5 s at 1626 after
+  two back-offs.
+- On a later build's print (seed 383) the box of the hull's half length
+  (`HullSize::long`) fits nowhere on the raised road from (2311, -1578) to
+  (2368, -2036). VERIFIED (the print).
+
+The fix, "ahead": where the box of the hull's half length does not fit at
+the hull, `plan_route` first searches with every node behind the hull
+within `LOOK_AHEAD` (220) shut out, and takes that route if it reaches the
+goal; else it plans as before
+(`server::bot_vehicles::tests::a_hull_with_no_room_to_turn_sets_off_ahead`).
+
+Measured and not kept, "brake": a tank faster than 120 units/s with its
+waypoint more than 20 degrees off the nose lets the throttle go and turns
+until it has slowed. With "ahead" it cut the contact clocks the most of
+any build below (62 to 37, the raised ground's 23 to 9). It moves the UO
+bots gate's game, `bots::uo_tdm_games_that_stalled_or_never_sprinted`
+seed 17 with vehicles: tank 191, driving near (-222, -968), stands 2 units
+off master's at tick 212, and bot 1, on foot to the parked tank 186,
+fails the 12 s window at tick 502 at (4904.7, -1328.0, 256.1). It loops
+from about tick 262 between the trench at (4886, -1332, 256), the step at
+(4920..4931, -1355, 280) and 3.13.22's dent, crossing from (4937, -1401,
+303) toward (4991, -1440, 303) and falling in at (4952, -1414, 280) on
+tick 492. On master the same bot runs the same loop from tick 264 to 408
+and gets out by another plan. With "brake" alone the gate fails, with
+"ahead" alone it passes. VERIFIED (the gate, a temporary per-tick print
+in it). The fall into the dent is 3.13.22's, left untraced there; it
+holds "brake" back until it is fixed.
+
+Tried and not kept, each measured over the same seeds:
+
+- "Line": the look-ahead takes the farthest node out to the first one 220
+  off whose straight line from the hull a box of the hull's half width
+  sweeps clear at the fit's height (`FIT_LIFT` to `FIT_HEIGHT` over the
+  ground). Seeds 51, 55, 130 and 361 reach the same contacts on the same
+  ticks. VERIFIED (the print). The raised ground rises from the route by a
+  slope, and a box 18 over the ground does not meet it. INFERRED (the
+  print's z).
+- "Back": a tank with no room for its half length backs to a waypoint
+  more than 90 degrees off its nose, steering by its back, on top of
+  "line". The turning clocks fell 37 to 24, but forward ones rose 8 to 34
+  and `gated` 129 to 258; three of the forward ones stand in the lane.
+  VERIFIED (the runs and the print).
+- "Corridor": the look-ahead takes the farthest node whose straight line
+  from the hull passes within half a grid step of every route node short
+  of it, on top of "brake" and "ahead". It cut no clocks (38 against 37)
+  and kills fell in every row, 87 to 184 (1.7 to 3.7 standard errors).
+  VERIFIED (the runs and the print).
+
+Totals over the four runs (seeds 0 to 255 and 256 to 511, each plain and
+redrawn) on master 9a4937df2 and builds on it, every one with "brake" or
+"line" or both; "turning", "forward" and "other" split the contact clocks
+that reached 5 s as above. One standard error of a run's kills is 46 to
+53. VERIFIED (the runs and the print):
+
+| Build | gated | matches | stalled | kills | blocked | down | turning | forward | other | back-offs |
+|---|---|---|---|---|---|---|---|---|---|---|
+| master | 132 | 9 | 124 | 13637 | 27264 | 3882 | 40 | 8 | 14 | 1222 |
+| line | 129 | 8 | 124 | 13664 | 27764 | 3974 | 37 | 8 | 14 | 1235 |
+| line, back | 258 | 16 | 124 | 13621 | 26562 | 4661 | 24 | 34 | 18 | 982 |
+| line, brake | 199 | 13 | 107 | 13488 | 25281 | 3702 | 27 | 7 | 12 | 1097 |
+| line, brake, ahead | 151 | 11 | 107 | 13500 | 25730 | 3527 | 20 | 13 | 10 | 1015 |
+| brake, ahead | 126 | 12 | 107 | 13522 | 26687 | 3167 | 15 | 10 | 12 | 991 |
+| brake, ahead, corridor | 139 | 10 | 129 | 13101 | 25077 | 3337 | 24 | 8 | 6 | 733 |
+
+`bot_vehicles` on the same base (`ON_ONLY=1`, mp_cassino `tdm`, 1800
+ticks, seeds 0 to 127; one standard error of kills 32 to 37, of vehicle
+kills 29 to 30, of ground driven 29 000 to 30 600). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1749 | 697 | 806 | 409 463 | 1 309 767 | 2 |
+| brake, ahead | 1739 | 705 | 802 | 404 277 | 1 250 231 | 0 |
+
+"Ahead" alone, measured the same way on master be591124c, whose on-foot
+follower changes since 9a4937df2 (3.13.34) move every game. One standard
+error of a run's kills 47 to 51. VERIFIED (the runs and the print):
+
+| Build | seeds | gated | matches | stalled | kills | blocked | down | turning 5 s | forward 5 s | other 5 s | back-offs |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| master | 0-255 | 29 | 3 | 29 | 3441 | 7232 | 538 | 11 | 3 | 2 | 285 |
+| master, redrawn | 0-255 | 101 | 6 | 101 | 3356 | 8404 | 831 | 5 | 4 | 5 | 307 |
+| master | 256-511 | 102 | 3 | 102 | 3398 | 7135 | 987 | 7 | 1 | 3 | 311 |
+| master, redrawn | 256-511 | 158 | 4 | 150 | 3393 | 5922 | 440 | 14 | 2 | 3 | 313 |
+| ahead | 0-255 | 29 | 3 | 29 | 3413 | 7462 | 672 | 11 | 6 | 4 | 272 |
+| ahead, redrawn | 0-255 | 81 | 6 | 79 | 3374 | 6675 | 794 | 6 | 5 | 5 | 288 |
+| ahead | 256-511 | 102 | 3 | 102 | 3427 | 7508 | 900 | 5 | 3 | 2 | 264 |
+| ahead, redrawn | 256-511 | 150 | 3 | 150 | 3382 | 5737 | 504 | 10 | 4 | 1 | 266 |
+
+`bot_vehicles` as above on be591124c (one standard error of kills 37 to
+39, of vehicle kills 27 to 28, of ground driven 28 400 to 29 800).
+VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1781 | 685 | 810 | 405 826 | 1 304 322 | 3 |
+| ahead | 1793 | 733 | 807 | 409 673 | 1 336 350 | 3 |
+
+- VERIFIED (the runs, the print): with "ahead" alone the turning clocks
+  fall 37 to 32 and the lane's 10 to 8, but the forward ones rise 10 to
+  18, and the raised road's 5 to 13: a hull on the road leaves ahead into
+  its south bend, where it strikes the road's side (below). All clocks 60
+  to 62. Back-offs fall 1216 to 1090, `gated` 390 to 362.
+- VERIFIED (the runs): kills -28, +29, +18 and -11 in `bot_match`, each
+  under one standard error, +12 in `bot_vehicles`; vehicle kills +48 (1.7
+  standard errors), ground driven +32 000 (1.1).
+- Kept, "ahead": the turns round it was written for fall, and the UO bots
+  gate passes with it. Its gain alone is small; most of the traced cases
+  need "brake" too.
+
+Left open: the raised road's south bend, (2352, -2210) to (2256, -2312),
+where a hull steering at the look-ahead's node past the bend strikes the
+road's side on forward keys (seeds 383, 486 and 509 traced on "line,
+brake, ahead"); a hull running wide off a bend at speed onto
+mp_cassino's raised ground, where it stands dead under every key (seed
+130 redrawn; its probes' hit not traced), which "brake" cuts once
+3.13.22's dent no longer catches the gate's seed 17.
+
 ### 3.13.37 mp_ship's 320 ledges, the x 3354 ladder and the stairwell's jump, 2026-12-02
 
 Retail has no bots; measured on vcod-server only, release, 1.1. 3.13.32's

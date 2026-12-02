@@ -2652,7 +2652,10 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   out jump and leap edges and any edge rising more than a step; a goal out
   of reach routes to the node nearest it. Entering a node with no room for
   a box of the full half width costs two grid steps more, one with room
-  for that but not for the hull's half length one more (10.13). The
+  for that but not for the hull's half length one more (10.13). A hull
+  with no room for the box of its half length where it stands sets off
+  ahead when a route that shuts out the nodes behind it within 220
+  reaches the goal (10.23). The
   waypoint is the first route node 220 or more across from the hull; nodes within 110 are passed,
   and so are those before the route node nearest the hull within 220
   along the route (bot-navigation.md 3.13.28). A
@@ -4008,6 +4011,28 @@ taken or driven off while far). VERIFIED (the print):
 - Seed 92's 31 reads 0. Over seeds 0 to 255, the listing alone (before
   the in-reach rule): `gated` 102 to 75, `stalled` 31 to 4, kills 3235 to
   3239. VERIFIED (the runs).
+
+### 10.23 A hull with no room to turn sets off ahead, 2026-12-02
+
+Retail has no bots; measured on vcod-server only. bot-navigation.md
+3.13.36 traces the cases and holds the `bot_match` tables.
+
+- A hull with no room for the box of its half length where it stands sets
+  off ahead: its plan first shuts out the nodes behind it within the
+  look-ahead's 220, and keeps that route when it reaches the goal. A new
+  route behind such a hull began 17 of the 40 contact clocks that reached
+  5 s with a turn in place in them. VERIFIED (3.13.36's print).
+- `bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+  127, on master be591124c): kills 1781 to 1793, vehicle kills 685 to
+  733, ground driven 1 304 322 to 1 336 350, stuck kills 3 and 3.
+  VERIFIED (the runs).
+- Measured and not kept: a tank faster than 120 units/s lets the throttle
+  go while its waypoint is more than 20 degrees off its nose. A Panzer IV
+  at 210 units/s and 50 degrees/s turns on a radius of about 240 and ran
+  wide off bends onto mp_cassino's raised ground. INFERRED (the numbers).
+  The rule cut those contact clocks 23 to 9, but it moves the UO bots
+  gate's seed 17 into 3.13.22's roof dent fall. VERIFIED (3.13.36's runs
+  and gate).
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 
