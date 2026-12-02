@@ -2028,6 +2028,8 @@ mod stat_tests;
 #[cfg(test)]
 mod test_harness;
 #[cfg(test)]
+mod tree_restart_tests;
+#[cfg(test)]
 mod vote_tests;
 #[cfg(test)]
 mod wire_ab;
