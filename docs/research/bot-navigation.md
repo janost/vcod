@@ -5955,6 +5955,146 @@ VERIFIED (the runs):
 Left open: a give way among teammates all held up in one crowd
 (mp_carentan seed 20 at UO, mp_rocket's upper floor).
 
+### 3.13.37 mp_ship's 320 ledges, the x 3354 ladder and the stairwell's jump, 2026-12-02
+
+Retail has no bots; measured on vcod-server only, release, 1.1. 3.13.32's
+three open spots. Since e67c6a040 the test seed reaches the script's
+`holdrand`, so its seeds 5, 46 and 1409 play otherwise; each spot was
+found again on other seeds and traced there (a temporary per-tick print
+of the bot's view, keys, plan nodes and goal). VERIFIED (the traces).
+
+**The 320 ledge's lip.** `ship_stalls` seed 1, bot 1, master 9a4937df2:
+bound for the drop (3399, -380, 320) -> (3429, -417, 137), the bot ran
+off the deck's step at (3401, -383, 343) at 198 units/s, came down on
+the ledge at (3428.5, -378.2, 320) (t671), 29 east of the lip node, ran
+back west for it, at 180 units/s 3 units off it (t676), and left the
+ground a unit past it (t677) into the ladder shaft at x 3354. The node
+stands at the ledge's west lip. Within `REACH` the walk on from the body
+missed and the follower closed in on the node (`edge_holds`, the pass
+loop), but the stop came a tick before the lip. Over seeds 1-799 odd
+bots left the ground westward over that lip, x 3382 to 3391 at 316, in 330 of the 400
+seeds (627 seed and bot pairs), and over the north ledge's (3417, 511,
+320) in 3. VERIFIED (a `ship_stalls` `TRACE` scan of all six bots on the
+two 320 ledges, master).
+
+**The x 3354 ladder.** `bot_match` `tdm` 10 bots, master 9a4937df2: seed
+40 bot 7 (70 stalled bot-ticks, the south ladder) and seed 2 bot 9 (28,
+the north one). Seed 2 at 182 000 ms level time: on the rungs at (3369, 508,
+126) the bot's goal, a point in the hold at 96, moved, and the plan made
+on the rungs started at the nearer end, the foot (3370, 508, 56), went on
+to the foot beside it, (3392, 519, 56), and up the same ladder to the head
+(3359, 512, 352). The bot climbed down, jumped off the rungs, walked to
+(3392, 519) and climbed again. The goal flipped between hold points the
+plan reaches up the ladder and over the ledge's drop and points it
+reaches east along the floor at 56 (x 3600-3900 against 4000-4600), so
+the bot went up and down between 56 and about 190 for 12 s and more; seed
+40 is the same at y -380. 3.13.32's corner stand (forward -127 on the
+rungs at the foot) is the climb down to the foot in this cycle; a 60-tick
+stand there did not come back on 1-72. bot-combat.md 17.2 headed for the
+far end only when the plan's first edge was the ladder.
+
+**The stairwell's jump.** `ship_stalls` seed 861, bot 3 (a fall, t150):
+the jump edge (5402, 321, 344) -> (5404, 354, 204), 140 down over the
+rail, was walked by the graph with a running start straight at its top.
+The bot came off the deck at 352 heading east at 186 units/s and passed
+the node at (5402.7, 324.2) at 127 units/s, across the jump's line
+(4 950 ms level time).
+It slid on east down the stair to 280, climbed back, jumped against the
+rail from (5408, 333, 328) (5 850 ms), came down on the deck at (5394, 333,
+352), backed into the rail with the jump spent (keys forward -14) and
+fell down the stair on its unstick spell. Walked again in a temporary
+test: from the node at rest, at 1 or at the weapon's 0.906, the jump
+lands at (5398, 351, 204); from where the bot passed it, at 1 it lands,
+at 0.906 it falls; from (5393.7, 328.3) at 186 units/s it is blocked.
+VERIFIED (the test). `edge_holds` takes a drop deeper than a jump that
+the forward walk misses as backed, so the bot passed this one at any
+pace.
+
+The rules (`nav::Follower`):
+
+- A plan made on the rungs heads for the far end of the climb it takes
+  from the ends around the body, not only when the climb is its first
+  edge.
+  `nav::follower::tests::a_plan_from_the_rungs_up_the_same_ladder_heads_up`.
+- A node the body comes onto on the ground faster than `CREEP_TOP_PACE`
+  is held (`held`, `Follower::rest_top`) and passed only at rest on it
+  when the way on is a jump edge more than a jump down whose jump, as the
+  bot jumps (`as_a_bot`), lands from rest on the node (`jumps_down`; the
+  body closes on the node itself, `stops_on` and `BotView::stop_on`), or
+  a drop more than a jump deep the body runs at from the drop's own side
+  (velocity against the drop's flat heading) that holds from rest on the
+  node (`lip_rests`). Seed 1's bot slows from 136 units/s at 17 east of
+  the lip, passes at (3405.5, -380, 320) at 29 units/s and runs off the
+  drop's south side onto the crates. Seed 861's comes to rest by the
+  stair top and jumps from there.
+  `nav::follower::tests::a_jump_down_is_taken_from_rest_on_its_foot`,
+  `a_drops_top_run_at_from_its_own_side_is_taken_from_rest`.
+- A jump edge reads as a run off (`running_off`, `BotView::run_off`) at
+  any depth, its jump spent too: `Bot::steer` backed every waypoint more
+  than 64 under the feet once `took_off` had cleared the jump cue, so in
+  the air off the stair top the bot held forward -15 facing away from
+  the top where the walk holds its key at it, and fell short into the
+  crease at (5451, 354, 240) beside the stair. Unstick spells from that
+  crease gave up the edge 521 times over 1-1535 odd with the two rules
+  above and this one off, 125 on master 3adeddcab, 2 with it.
+  `nav::follower::tests::a_jump_edge_is_run_after_its_jump`.
+
+Each test fails with its rule off. VERIFIED (the tests, run both ways).
+
+Measured. `ship_stalls` is 3.12's set (`dm`, 6 bots, 4000 ticks, shoot
+off, `VCOD_BOT_THREADS=1`, seeds 1-1535 odd): stalled / falls / deaths,
+edges given up (by a body). `bot_match` is `tdm` `mp_ship` 10 bots 12 000
+ticks, seeds 1-72, `STALLS=1`: stalled, gated, kills, edges given up (by
+a body). VERIFIED (the runs):
+
+| Base | Build | `ship_stalls` | `bot_match` |
+|---|---|---|---|
+| 9a4937df2 | master | 81 / 5 / 1, 3 618 (320) | 406, 465, 12 910, 27 999 (5 887) |
+| | the first two rules | 85 / 1 / 0, 4 120 (310) | 38, 189, 12 739, 27 017 (5 245) |
+| | all three | 81 / 1 / 0, 3 421 (304) | 26, 127, 12 766, 27 395 (5 354) |
+| 3adeddcab | master | 11 151 / 3 / 0, 3 348 (192) | 123, 488, 12 829, 27 603 (6 032) |
+| | the first two rules | 21 143 / 2 / 0, 3 778 (212) | 433, 919, 12 836, 28 473 (6 397) |
+| | all three | 13 110 / 2 / 0, 3 111 (214) | 580, 949, 12 802, 28 293 (6 407) |
+
+- On 9a4937df2 master's falls are seeds 861 and 889 off the stair top
+  to 276 and 204, 1253, 1405 and 1491 elsewhere, and its death seed
+  1431's at (3955, 246, 304). With all three rules the one fall is seed
+  1405's from (2689, -315, 56), and the 81 stalled bot-ticks are seeds
+  629 and 1303's bots with no waypoint at the start, as on master. On
+  3adeddcab master falls at the stair top on seeds 861, 889 and 1303;
+  the branch's two are seed 9 (2758, 230, 415) and 1145 (6694, -318,
+  -8). Those three not traced. `bot_match` seeds 2 and 40 stall 0 with
+  the rules on either base. VERIFIED (the runs).
+- 3adeddcab, the give-way merge (3.13.34), moved `ship_stalls` from 81 to
+  11 151 stalled bot-ticks on master: a few seeds hold two bots facing
+  each other 30 apart for most of the run (1391, 761, 545, the hold
+  corridor at y 544). The branch's large rows are such pairs on other
+  seeds: seed 1111 (4 648), two bots at the x 3354 ladder's head on the
+  deck at 352 swapping ways every 90 ticks from t1472. One of them holds
+  the head (3315, -380, 352) by `lip_rests` (its back down to (3370,
+  -380, 56)); with drops onto a climb's end left out of that rule the
+  loop ran the same, tick for tick (traced both ways; not kept). VERIFIED (the runs, the trace).
+  `bot_match` on that base stalls at the hold ladder's foot (3280, 570
+  to 640, -64; seeds 19, 31, 59), the hull crease at (2290, -430, -64)
+  (8, 11, 16), the ladder at (3469, 340) (33, 44) and on the deck at 352
+  by the north 320 ledge (seed 15: traced, the bot's goal and give way
+  turned it about on the deck, and it took the lip's drop after the
+  hold; 15),
+  seeds 44 and 49 by the x 3354 ladder (30 and 2, not traced). VERIFIED
+  (the runs, the trace). INFERRED: the stalled column on that base
+  measures where those pairs and turns form, not these rules; the edges
+  given up and the falls do.
+- On 3adeddcab the first two rules gave up 430 more edges than master,
+  396 of them from the crease above. VERIFIED (a temporary print of each
+  edge given up, with the body's spot and the waypoint). INFERRED: the
+  502 more on 9a4937df2 are the same crease.
+
+Left open: the give-way pairs (their own ticket); the bot's jump down
+from the stair top lands at (5516, 360, 204), 110 east of the top's
+node, on seed 861, where the walk lands at (5398, 351): it comes to rest
+3.4 off the node at (5399.5, 323.5) before the jump, the pass taking a
+body at rest within `LEAP_FOOT`. Not measured further.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
