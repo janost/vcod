@@ -1615,8 +1615,81 @@ each phase's `damage` lines in retail's order, and
 `blast_tests::the_c4_shield_blast_meets_its_victims_in_retails_order`
 meets 315 before 323. VERIFIED (the run, ours). Before, vcod walked the
 clients by slot, then the entities by number, and the probe test sorted
-each phase. Whether retail's tree outlives a `map_restart` is not
-measured. INFERRED.
+each phase. A `fast_restart` keeps the tree: 3.4.1.5.1.1.
+
+###### 3.4.1.5.1.1 Across a restart
+
+`fast_restart`, and with it every round change through the script's
+`map_restart`, keeps the tree: the entities leave it, the static models
+stay where the last round's push-downs left them, and the nodes they hold
+stay with them. `map_restart` from the console builds a fresh one.
+
+- The load (0x811faec) clears the block, 0x701c bytes from 0x889e220
+  (0x811faf5..0x811fb0c), before it makes the root. Its one caller is
+  `SV_SpawnServer` (0x81748da, the "------ Server Initialization ------"
+  string at 0x82321a0) at 0x8174ca6. No instruction outside the tree's own
+  functions (0x811e3c2..0x81202a0) names an address in the block.
+  VERIFIED (the instructions).
+- `SV_MapRestart` (0x816c306) is `map_restart` with fast 0 (0x816c5dc) and
+  `fast_restart` with fast 1 (0x816c5ce), both registered at
+  0x816d7b1..0x816d80c. It calls `SV_SpawnServer` (0x816c3af) when fast is
+  0 (0x816c3d8), and on two dvar tests before that: a modified flag
+  (0x816c36a..0x816c373) and a string compare (0x816c3bc..0x816c3d6).
+  VERIFIED (the instructions). The flag is `sv_maxclients`: the same dvar's
+  value bounds the client loops below (0x816c3ed..0x816c44e). INFERRED.
+- Otherwise it runs `SV_RestartGameProgs` (0x817bf5a, called at 0x816c4b6):
+  `G_ShutdownGame(0)` (0x80b5ce8, its "==== ShutdownGame (%d) ====" string
+  at 0x821a34d) at 0x817bf6c, then `G_InitGame` (0x80b563a, "------- Game
+  Initialization -------" at 0x821adfc) at 0x817bfcd. Nothing on that path
+  reaches 0x811faec. VERIFIED (the instructions, the strings).
+- The script's `map_restart( persist )` (0x80bb6d2) stores the argument
+  (0x8370c00) and queues `fast_restart` (the string at 0x821bfff,
+  0x80bb728..0x80bb737), whatever the argument. VERIFIED (the
+  instructions, the string).
+- `G_ShutdownGame` frees each entity in use (+0x100) from 0 below
+  `level.num_entities` (0x836f6cc), in number order (0x80b5d26..0x80b5d69).
+  `G_FreeEntity` (0x80cc040) always unlinks (0x80cc073): `SV_UnlinkEntity`
+  (0x817ceb0) clears `r.linked` (+0xf4) and jumps to the tree's unlink
+  (0x811f040). VERIFIED (the instructions).
+- The unlink frees a node whose entity list (+0xc), static model list
+  (+0xe, the load files there at 0x811fc72..0x811fcb1) and children
+  (+0x18, +0x1a) are all empty, then tries its parent (0x811f0b8..0x811f12e).
+  The freed node goes on the free list's head through +0x16
+  (0x811f0f4..0x811f0fd). Its only callers are `SV_UnlinkEntity` and
+  `SV_LinkEntity` (0x817e9fa, 0x817eac1); no static model is ever
+  unlinked. VERIFIED (the instructions).
+- A walk's order reads only the nodes' shape and their lists, never a
+  node's number, so the free list's new order changes nothing. What a
+  restart carries over is where the static models sit: a link that lands
+  in a static model's leaf pushes it down with the entities (3.4.1.5.1),
+  and in the next round entities land deeper along its path. VERIFIED (the
+  instructions above, the run below).
+- The run (2026-12-02, `tools/run_probe_cod4_gsc.sh` on mp_crash, `war`, no
+  client; `crates/cod4/tests/fixtures/clip/tree-restart-mp_crash-1.7.txt`):
+  the `tree_restart` probe spawns six model-less script models open to
+  damage on a diagonal at each of six spots beside a static model, their
+  numbers rising with x and y, sets off one `radiusDamage` per spot, then
+  `map_restart( true )`, and round 2 spawns and blasts the same. Five of
+  the six spots log another order in round 2, with the same entity
+  numbers and amounts. At the first, round 1's walk met 384, 385, 380, 381,
+  382, 383 and round 2's 384, 385, 383, 380, 381, 382. VERIFIED (the run).
+  380 to 383 in number order is one list's; 383, furthest up the diagonal,
+  ahead of the other three is a split between them, the side above walked
+  first. INFERRED (the walk, 3.4.1.5).
+- A grid of 77 such spots over the spawn points' box, four targets each,
+  logged the same order in both rounds. VERIFIED (the run). Most of
+  mp_crash's tree is already as deep as it goes where its static models
+  are thick. INFERRED.
+
+vcod: `Cod4Level::take_carry` hands the tree on through a `fast_restart`
+and the level load takes it instead of building one; the script
+runtime's load then unlinks every entity in number order
+(`AreaTree::unlink_all`), as `G_ShutdownGame` does. `map_restart` and a map change still build a fresh
+tree. `tree_restart_tests::the_tree_restart_probe_logs_retails_two_rounds`
+replays the run's 82 lines, and
+`area::tests::a_cod4_restart_keeps_the_static_models_where_the_round_left_them`
+pins the shape. VERIFIED (the run, ours). Before, a `fast_restart` built a
+fresh tree, and round 2 logged round 1's order.
 
 #### 3.4.1.6 Model-less script models
 

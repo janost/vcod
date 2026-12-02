@@ -108,32 +108,19 @@ pub(super) fn angles_to_axis(angles: [f32; 3]) -> [Vec3; 3] {
     ]
 }
 
-/// The turret group's rows, each its column leaves' root translations at
-/// time 0, rows and columns in engine child order; `None` when the legs
-/// anim is no turret group or a clip does not load.
+/// The turret group's rows' root translations at time 0
+/// ([`vcod_cod4::gunner_place::turret_rows`]), engine child order.
 pub(super) fn turret_rows(
     anims: &PlayerAnims,
-    mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
+    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
     legs_anim: i32,
 ) -> Option<Vec<Vec<Vec3>>> {
-    let tree = &anims.tree;
-    let node = anims.index.node_id(legs_anim)?;
-    if !anims.script.is_turret_anim(&tree.nodes[node].name) {
-        return None;
-    }
-    let children = |n: usize| tree.nodes[n].children.iter().rev().copied();
-    children(node)
-        .map(|row| {
-            children(row)
-                .map(|leaf| {
-                    let anim = clip(&tree.nodes[leaf].name)?;
-                    let at = anim.frame_pos(0.0, anim.looping);
-                    let t = anim.root.as_ref().and_then(|r| r.sample(at).0);
-                    Some(t.unwrap_or(Vec3::ZERO))
-                })
-                .collect()
-        })
-        .collect()
+    let rows = vcod_cod4::gunner_place::turret_rows(anims, clip, legs_anim)?;
+    Some(
+        rows.into_iter()
+            .map(|r| r.into_iter().map(|l| l.trans).collect())
+            .collect(),
+    )
 }
 
 /// One row's column pick (0x80b7e9a..0x80b7eef): `n / 2 + yaw / inc`

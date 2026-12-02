@@ -919,6 +919,32 @@ mod tests {
         assert_eq!(everything(&t), [0, 1, 2]);
     }
 
+    /// A `fast_restart` frees every entity and keeps the tree
+    /// (cod4-collision.md 3.4.1.5.1.1): the leaf round 1 left a static model
+    /// in stays, so round 2's links land a level deeper than round 1's.
+    #[test]
+    fn a_cod4_restart_keeps_the_static_models_where_the_round_left_them() {
+        let world = ([-2048.0, -2048.0, -64.0], [2048.0, 2048.0, 64.0]);
+        let s = (1, [-1504.0, -1504.0, 0.0], [-1496.0, -1496.0, 8.0]);
+        let round = |t: &mut AreaTree| {
+            for (n, at) in [(0, -1575.0), (1, -1425.0)] {
+                t.link(n, &Link::boxed([at, at, 0.0], [0.0; 3], [0.0; 3], 1));
+            }
+            everything(t)
+        };
+        // The load files the static model in the node split at x = 0. 0's
+        // push-down moves it into one split at y = -1024, and 1's into a
+        // leaf with both entities, split at x = -1024.
+        let mut t = AreaTree::cod4(world.0, world.1, [s]);
+        assert_eq!(round(&mut t), [0, 1]);
+        t.unlink_all();
+        // That leaf stays. 0 lands in it and its push-down moves 0 and the
+        // static model into a node split at y = -1536; 1 lands there, and
+        // its push-down parts them, 1 above the split, walked first.
+        assert_eq!(round(&mut t), [1, 0]);
+        assert_eq!(round(&mut AreaTree::cod4(world.0, world.1, [s])), [0, 1]);
+    }
+
     /// 1.7's push-down (0x811f572) goes on past an entry whose child the
     /// pool cannot give, where `cod_lnxded`'s ends.
     #[test]

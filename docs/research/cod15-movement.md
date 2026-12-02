@@ -872,8 +872,8 @@ it in. A spawn clears it with the rest of the aim state.
 1.5b's and UO's modules store every float variable where 1.1d's keep the
 x87 stack, so a fall's last bits differ between the builds. Addresses:
 1.5b `game.mp.i386.so` and `cod_lnxded`, UO `game.mp.uo.i386.so` and
-`coduo_lnxded`. Four stores reach a player's origin and velocity, each
-VERIFIED at the addresses in its row:
+`coduo_lnxded`. Four stores reach a player's origin and velocity and a
+fifth the eye, each VERIFIED at the addresses in its row:
 
 | Store | 1.5b | UO | 1.1d |
 |---|---|---|---|
@@ -881,6 +881,7 @@ VERIFIED at the addresses in its row:
 | default arm's tail: the displacement's three components (0x288b3, 0x288cc, 0x288e5), the rate `\|d\|^2 / frametime^2` (0x28912) and the squared speed (0x28967) stored; the speed times 0.25 (rodata 0x75ae0) compared with the stored rate; each new component `(1.0 / frametime) * d` on the stack (0x28993-0x289e3) | 0x288ad-0x289e3 | 0x2e072 on | keeps x on the stack, never stores the rate or speed (`cod11-mantle.md`, "The tail of the default arm") |
 | terrain edge frame: the edge normalized by the stored `VectorNormalize`, its `u` from a `PerpendicularVector` whose projection stores each step | | 0x805403e's edge loop | keeps them on the stack |
 | `CM_BoxTrace`'s end point: the shifted end stored (0x805acdd, UO 0x805ab11) before the delta is taken from it; the end point still `start + fraction * delta` rounded once (0x805b2xx) | 0x805aba1 | 0x805a9d5 | keeps it on the stack (0x8056310) |
+| `PM_ViewHeightAdjust`'s curve lookup (1.5b 0x223f5, UO 0x26f47, called for every leg): the leg's fraction `(pct - p0) / (p1 - p0)` stored as a float, then `h0 + (h1 - h0) * frac` on the stack and stored once | store 0x22499, height 0x224d7 | store 0x26feb, height 0x27029 | inlined once per curve in 0x309d8 (up to standing 0x30fb7-0x3100e), the fraction kept, one store to ps+0xd0 (0x31060) |
 
 A capsule swept onto a terrain edge reads the frame, so a long drop onto
 one ends a few fraction units off 1.1d's (section 4, "The think on a
@@ -895,8 +896,37 @@ under the spot takes the move (3.0888) and one from 4 over it ends at
 the 1.5 moves capture's one `velocity` miss, a frame past a jump's apex,
 goes once its replay world runs `Arith::Stored`.
 
-vcod: `pmove::clamp_velocity_to_move` and `slide_move`'s gravity take the
-stores under `MoveRules::v15()`; `collision::cm_endpos` takes the stored
+VERIFIED, every slope capture: each eye value off the stored fraction
+(54.079998 at 62 percent up to standing, 48.079998, 17.039999) is on a
+1.5b or UO capture, and each one off the kept fraction (54.08, 15.72,
+14.48) on a 1.1d capture. With one rounding each way swapped, `moves_ab`
+misses the eye on both. A double fraction lands on the 64-bit x87's float
+at every point of the five curves (INFERRED, an exact model of both).
+
+The Windows clients keep the fraction on every patch. VERIFIED (the
+instructions): the lookup is one function with the same instructions in
+1.1's `cgame_mp_x86.dll` (0x30009670), 1.5's (0x30009ed0) and UO's
+`uo_cgame_mp_x86.dll` (0x3000a8e0), the table in `edi` and the percent
+in `eax`. It takes `fild (pct - p0)`, `fidiv (p1 - p0)` and keeps the
+quotient on the stack through the offset word's store to `[ebx]`, then
+returns `(h1 - h0) * frac + h0` on the stack. The caller stores that once
+to the eye (1.1 0x300099f8, 1.5 0x3000a214, UO 0x3000ac24 into ps+0xf8).
+VERIFIED, the tables the callers pass: 1.1's five at .data
+0x30076108-0x30076290, 1.5's four at 0x30078140-0x300782c8, UO's four at
+0x300840f8-0x30084280, each record 1.1d's; 1.5 and UO have no dive
+table. At the client's 53 bits (section 8.1) an `f64` fraction is that
+arithmetic exactly. So 1.1's client predicts 1.1d's eye, and 1.5's and
+UO's clients each part from their own server by one float bit at 13
+percent points (INFERRED, the four tables computed both ways): 56, 63,
+72, 79 down to crouch; 46, 53, 62, 69 up to standing; 40 into prone; 13,
+18, 21, 59 up to crouch. At 62 up to standing the client predicts 54.08
+where the server sends 54.079998.
+
+vcod: `pmove::clamp_velocity_to_move`, `slide_move`'s gravity and the
+eye curve (`stance::view_curve_height`) take the stores under
+`MoveRules::v15()`, on the client's predictor as on the server, so the
+predictor's eye is the server's and not the Windows client's (one float
+bit apart at the points above). `collision::cm_endpos` takes the stored
 end under `Arith::Stored`, which the server sets on protocols 6 and 22
 (`Arith::for_protocol`). The client's world, `play::replay` and
 `play::loopback` run `Arith::for_client()` instead, the Windows client's
@@ -948,6 +978,9 @@ and keeps the rest, at 53-bit precision. vcod predicts with it
 - `PM_SlideMove`'s gravity: stored before the average, as 1.5b's (1.1
   cgame 0x3000cc1c, 1.5 0x3000d9dd, UO 0x3000e9b1). 1.1d keeps it.
   VERIFIED.
+- The eye curve's fraction: kept on every patch (1.1 cgame 0x30009670, 1.5
+  0x30009ed0, UO 0x3000a8e0), as 1.1d keeps it and 1.5b and UO store it.
+  VERIFIED (the instructions; section 7).
 - `PM_Friction` (1.1 cgame 0x30007430, 1.5 0x30007b40, UO 0x30008470).
   VERIFIED, disassembly:
   - the speed sums `(vz^2 + vy^2) + vx^2`, kept on 1.1's stack, stored on
