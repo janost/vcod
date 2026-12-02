@@ -6268,12 +6268,14 @@ The rules (`nav::Follower`):
   body closes on the node itself, `stops_on` and `BotView::stop_on`), or
   a drop more than a jump deep the body runs at from the drop's own side
   (velocity against the drop's flat heading) that holds from rest on the
-  node (`lip_rests`). Seed 1's bot slows from 136 units/s at 17 east of
+  node (`lip_rests`). Only on the node's floor, the body less than
+  `STEPSIZE` under it. Seed 1's bot slows from 136 units/s at 17 east of
   the lip, passes at (3405.5, -380, 320) at 29 units/s and runs off the
   drop's south side onto the crates. Seed 861's comes to rest by the
   stair top and jumps from there.
   `nav::follower::tests::a_jump_down_is_taken_from_rest_on_its_foot`,
-  `a_drops_top_run_at_from_its_own_side_is_taken_from_rest`.
+  `a_drops_top_run_at_from_its_own_side_is_taken_from_rest`,
+  `a_drops_top_is_not_held_from_under_its_floor`.
 - A jump edge reads as a run off (`running_off`, `BotView::run_off`) at
   any depth, its jump spent too: `Bot::steer` backed every waypoint more
   than 64 under the feet once `took_off` had cleared the jump cue, so in
@@ -6334,7 +6336,69 @@ a body). VERIFIED (the runs):
   edge given up, with the body's spot and the waypoint). INFERRED: the
   502 more on 9a4937df2 are the same crease.
 
-Left open: the give-way pairs (their own ticket); the bot's jump down
+On 9cfb2c128, 3.13.38's fix, the same sets and 3.13.38's: `bot_match`
+`tdm` 1-72, its `REDRAW=1` control and 73-144, two more draws (145-216,
+217-288), and the nook set (1.1 mp_dawnville `re`, 10 bots, 6000 ticks,
+`STALLS=1`, seeds 49-192, redrawn, and 193-336). The master rows read
+3.13.38's fix rows to the count. "Unfloored" is the three rules as first
+merged, the lip hold taken from any height under the node. VERIFIED (the
+runs):
+
+| Build | `ship_stalls` |
+|---|---|
+| master | 112 / 2 / 0, 3 576 (290) |
+| unfloored | 81 / 3 / 0, 3 412 (263) |
+| no lip hold | 81 / 0 / 0, 3 000 (290) |
+| lip hold only past 64 down | 81 / 1 / 0, 2 998 (282) |
+| kept | 149 / 2 / 0, 3 206 (276) |
+
+| Set | master | unfloored | no lip hold | past 64 | kept |
+|---|---|---|---|---|---|
+| `tdm` 1-72 | 298, 519 | 200, 259 | 416, 485 | 173, 367 | 79, 105 |
+| `tdm` 1-72 redrawn | 220, 402 | 299, 342 | 247, 460 | 884, 1149 | 611, 663 |
+| `tdm` 73-144 | 214, 597 | 242, 371 | 264, 685 | 502, 581 | 233, 305 |
+| `tdm` 145-216 | 402, 619 | 208, 755 | 232, 440 | 190, 228 | 182, 303 |
+| `tdm` 217-288 | 258, 300 | 263, 394 | 750, 1071 | 361, 462 | 169, 452 |
+| `tdm`, the five | 1 392, 2 437 | 1 212, 2 121 | 1 909, 3 141 | 2 110, 2 787 | 1 274, 1 828 |
+| nook 49-192 | 13 | 5 | 13 | 13 | 13 |
+| nook redrawn | 9 | 292 | 9 | 9 | 9 |
+| nook 193-336 | 48 | 94 | 48 | 48 | 48 |
+
+`tdm` cells are stalled, gated; nook cells stalled. Kills move by less
+than 2% from master's on every `tdm` draw (12 568 to 12 955), and by
+about 1% at most on the nook draws (5 383 to 5 450).
+
+- VERIFIED (the runs): each `tdm` draw is led by one to three seeds of 80
+  to 600 stalled bot-ticks, in every build. Over the five draws the
+  stall lines at the rules' spots, the x 3354 ladder with its 320 lips
+  and the stairwell, read 13 on master, 2 unfloored and 3 kept. The
+  kept build's large seeds stall at the ladder at (3469, 340) (redrawn
+  68: 168, 8: 82), as master's 26, 22 and 106 do; seed 223 at 217-288
+  (111) and redrawn 25 at (6057, -291, 56) are not traced. Its
+  `ship_stalls` rise over master is seed 157 (68), bot 2 under a stair
+  at (2820, 41, 480) with its waypoint at (2820, 32, 504), no drop on its
+  way; not traced. Its two falls are seeds 9 and 183, at (2758, 230, 415)
+  and (6695, -319, -8), 63 and 56 down, as unfloored. Master's two are
+  the stair top's (861, 889).
+- The unfloored hold is the one rule that moves the nook sets: with the
+  ladder rule, the jump-down hold or the run-off rule off alone the
+  redrawn nook set reads 292 as with all three. Every stall it adds is at
+  mp_dawnville's drop (-1631, -18295, 92) -> (-1631, -18240, 44), 48 deep.
+  Traced on 193-336's seed 315 (a temporary print in the pass loop): the
+  node was held with the body on the floor at 61, 31 under it, and
+  the bot stood still there, 40 flat from the node, for 12 s, jumping in
+  place. Taken only from the node's floor, the nook sets read master's to
+  the count. VERIFIED (the runs, the print).
+- Not kept, VERIFIED (the runs): the lip hold dropped, or kept only for
+  drops more than 64 deep. Both leave the nook sets at master's, and both
+  stall more than master on the five `tdm` draws.
+- INFERRED (the runs): kept over master on the five draws, the stalls
+  fall by 8% and the gated by 25%, the nook sets are master's, and
+  `ship_stalls` gives up 370 fewer edges. On the three draws 3.13.38 used
+  the stalls read 923 against master's 732, the redrawn draw's seed 68 at
+  the (3469, 340) ladder alone 168.
+
+Left open: the give-way pairs (3.13.38); the bot's jump down
 from the stair top lands at (5516, 360, 204), 110 east of the top's
 node, on seed 861, where the walk lands at (5398, 351): it comes to rest
 3.4 off the node at (5399.5, 323.5) before the jump, the pass taking a
