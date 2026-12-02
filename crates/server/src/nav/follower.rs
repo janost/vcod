@@ -369,6 +369,12 @@ pub struct Follower {
     /// The last edge asked about, and whether only a creep proved it
     /// ([`Self::creeps_off`]).
     creep_off: Option<((u32, u32), bool)>,
+    /// The last edge asked about, and whether it is a jump down taken from
+    /// rest on its first node ([`Self::jumps_down`]).
+    jump_down: Option<((u32, u32), bool)>,
+    /// The last edge asked about, and whether it is a drop that holds from
+    /// rest on its first node ([`Self::lip_rests`]).
+    lip_rest: Option<((u32, u32), bool)>,
     /// The creep whose top the body comes to rest on before it heads on
     /// ([`Self::creep_top`]).
     stop_at: Option<(u32, u32)>,
@@ -737,18 +743,28 @@ impl Follower {
         // body is already on it: head for the other end. Heading for the
         // start first, a bot halfway up mp_ship's hold ladder at (3370,
         // -380) whose goal flipped between two plans went down for one and
-        // up for the other, over and over (bot-combat.md 17.2).
-        if body.on_ladder
-            && self.next == 0
-            && let (Some(&a), Some(&b)) = (self.path.first(), self.path.get(1))
-        {
-            let (a, b) = (g.nodes[a as usize], g.nodes[b as usize]);
-            let (low, high) = if a.z < b.z { (a, b) } else { (b, a) };
-            if high.z - low.z > vcod_common::pmove::JUMP_HEIGHT
-                && (low.z..high.z).contains(&here.z)
-                && flat(low) < g.spacing
-            {
-                self.next = 1;
+        // up for the other, over and over (bot-combat.md 17.2). So too when
+        // the plan steps from that end to another of the ladder's and climbs
+        // from there: from the foot (3370, 508, 56) of mp_ship's ladder at x
+        // 3354 a plan went on to the foot beside it at (3392, 519, 56) and up
+        // to the head, and the bot climbed down, off and up again
+        // (bot-navigation.md 3.13.37).
+        if body.on_ladder && self.next == 0 {
+            let ends = g.ladder_ends(here);
+            let climb = self
+                .path
+                .windows(2)
+                .enumerate()
+                .take_while(|(i, e)| *i == 0 || ends.contains(&e[0]))
+                .position(|(_, e)| {
+                    let (a, b) = (g.nodes[e[0] as usize], g.nodes[e[1] as usize]);
+                    let (low, high) = if a.z < b.z { (a, b) } else { (b, a) };
+                    high.z - low.z > vcod_common::pmove::JUMP_HEIGHT
+                        && (low.z..high.z).contains(&here.z)
+                        && flat(low) < g.spacing
+                });
+            if let Some(i) = climb {
+                self.next = i + 1;
                 self.best = f32::INFINITY;
                 self.idle = 0;
             }
@@ -784,12 +800,13 @@ impl Follower {
                 .path
                 .get(self.next + 1)
                 .is_some_and(|&b| self.held == Some((w, b)));
+            let fast = body.on_ground
+                && !body.on_ladder
+                && body.velocity.truncate().length() > CREEP_TOP_PACE;
             let foot = leap
                 || held
-                || (body.on_ground
-                    && !body.on_ladder
-                    && body.velocity.truncate().length() > CREEP_TOP_PACE
-                    && world.is_some_and(|world| self.creep_top(world, g)));
+                || (fast && world.is_some_and(|world| self.creep_top(world, g)))
+                || (fast && world.is_some_and(|world| self.rest_top(world, g, body)));
             let w = wp;
             // From under it, only from its floor: a ladder's head is passed
             // standing at its lip, not from the rungs a storey down.
@@ -1412,6 +1429,93 @@ impl Follower {
         }
         self.stop_at = Some((self.path[self.next], self.path[self.next + 1]));
         true
+    }
+
+    /// Whether the current waypoint, which the body comes onto too fast, is
+    /// held ([`Self::held`]) until the body comes to rest on it: the foot of
+    /// a jump down ([`Self::jumps_down`]), or the top of a drop more than a
+    /// jump deep that the body runs at from the drop's side and that holds
+    /// from rest on the node ([`Self::lip_rests`]). Overshooting mp_ship's
+    /// ledge at 320 off the deck's step, a bot ran back west for the lip
+    /// node (3399, -380, 320) at 180 units/s, bound back east down the
+    /// drop to (3429, -417, 137), and ran off the lip a unit past the node
+    /// into the ladder shaft at x 3354; passed within reach and found not
+    /// to hold from there, the node was closed on too late to stop
+    /// (bot-navigation.md 3.13.37).
+    fn rest_top(&mut self, world: &CollisionWorld, g: &NavGraph, body: Footing) -> bool {
+        let (Some(&a), Some(&b)) = (self.path.get(self.next), self.path.get(self.next + 1)) else {
+            return false;
+        };
+        let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
+        let turned = body.velocity.truncate().dot((to - from).truncate()) < 0.0;
+        if !self.jumps_down(world, g) && !(turned && self.lip_rests(world, g)) {
+            return false;
+        }
+        self.held = Some((a, b));
+        true
+    }
+
+    /// Whether the way on from the current waypoint is a drop more than a
+    /// jump deep, neither jump nor leap, that holds from rest on the node
+    /// ([`Self::edge_holds`]). Walked once per edge.
+    fn lip_rests(&mut self, world: &CollisionWorld, g: &NavGraph) -> bool {
+        let (Some(&a), Some(&b)) = (self.path.get(self.next), self.path.get(self.next + 1)) else {
+            return false;
+        };
+        if let Some((e, rests)) = self.lip_rest
+            && e == (a, b)
+        {
+            return rests;
+        }
+        let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
+        let rests = !g.has(a, b, |k| k.jump || k.leap || k.mantle)
+            && to.z < from.z - vcod_common::pmove::JUMP_HEIGHT
+            && self.edge_holds(Some(world), from, Vec3::ZERO, false, g);
+        self.lip_rest = Some(((a, b), rests));
+        rests
+    }
+
+    /// Whether the way on from the current waypoint is a jump edge down
+    /// more than a jump whose jump, as the bot jumps, lands from rest on the
+    /// node. The graph proved it with a running start straight at its top;
+    /// a bot that came onto mp_ship's stair top (5402, 321, 344) off the
+    /// deck at 190 units/s, across the jump over the rail to (5404, 354,
+    /// 204), slid on down the stair, jumped against the rail at 328 and
+    /// pressed it with its jump spent (bot-navigation.md 3.13.37). Walked
+    /// once per edge.
+    fn jumps_down(&mut self, world: &CollisionWorld, g: &NavGraph) -> bool {
+        let (Some(&a), Some(&b)) = (self.path.get(self.next), self.path.get(self.next + 1)) else {
+            return false;
+        };
+        if let Some((e, down)) = self.jump_down
+            && e == (a, b)
+        {
+            return down;
+        }
+        let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
+        let down = g.has(a, b, |k| k.jump && !k.leap)
+            && to.z < from.z - vcod_common::pmove::JUMP_HEIGHT
+            && matches!(
+                as_a_bot(|| walk_with(
+                    world,
+                    from,
+                    Some(Vec3::ZERO),
+                    g.aim(a, b),
+                    Some(to.z),
+                    Gait::Forward
+                )),
+                Walked::Arrived(..)
+            );
+        self.jump_down = Some(((a, b), down));
+        down
+    }
+
+    /// Whether the node held for the body is a jump down's foot
+    /// ([`Self::rest_top`]): the body closes on the node itself, where
+    /// [`Self::jumps_down`] walked the jump from rest, as on a jump's foot
+    /// held for the jump (`BotView::stop_on`).
+    pub fn stops_on(&self, g: &NavGraph) -> bool {
+        self.holding(g) && self.held.is_some_and(|e| self.jump_down == Some((e, true)))
     }
 
     /// Whether the way on from the current waypoint is a drop more than a
@@ -4628,6 +4732,146 @@ mod tests {
         let wp = f.waypoint(&g, None, goal, at, body, &mut budget, &mut || 0);
         assert_eq!(wp, Some(head.into()), "up the rungs it is on");
         assert_eq!(f.dest, Some(1));
+    }
+
+    /// mp_ship's ladder at x 3354, the north one, seed 2: a plan made on
+    /// the rungs 70 over the foot started at the foot (3370, 508, 56) and
+    /// went on to the foot beside it, (3392, 519, 56), and up to the head.
+    /// The bot climbed down, stepped off and climbed again. It heads up the
+    /// rungs it is on.
+    #[test]
+    fn a_plan_from_the_rungs_up_the_same_ladder_heads_up() {
+        let (foot, beside, head) = (
+            Vec3::new(3370.0, 508.0, 56.125),
+            Vec3::new(3392.0, 519.0, 56.125),
+            Vec3::new(3359.0, 512.0, 352.125),
+        );
+        let g = NavGraph::from_parts(vec![foot, beside, head], vec![vec![1], vec![0, 2], vec![0]]);
+        let mut f = Follower {
+            path: vec![0, 1, 2],
+            dest: Some(2),
+            on_rungs: true,
+            ..Follower::default()
+        };
+        let body = Footing {
+            still: false,
+            on_ground: false,
+            on_ladder: true,
+            velocity: Vec3::new(0.0, 0.0, -95.0),
+        };
+        let at = [3369.1, 508.1, 126.1];
+        let goal = crate::bots::Goal::To(head.into());
+        let mut budget = 100;
+        let wp = f.waypoint(&g, None, goal, at, body, &mut budget, &mut || 0);
+        assert_eq!(wp, Some(head.into()), "up the rungs it is on");
+    }
+
+    /// mp_ship's stairwell, seed 861: the jump over the rail from the stair
+    /// top (5402, 321, 344) down to (5404, 354, 204) was proved with a
+    /// running start straight at its top. A bot came onto the top off the
+    /// deck at 186 units/s, across the jump, slid on down the stair and
+    /// pressed the rail with its jump spent. Its foot is held until the
+    /// body rests on it, and the jump from there lands.
+    #[test]
+    fn a_jump_down_is_taken_from_rest_on_its_foot() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let w = &world.collision;
+        let g = graph_for("mp_ship", &world);
+        let node = |p: [f32; 3]| g.nearest(p).unwrap();
+        let (deck, foot, top) = (
+            node([5373.6, 326.1, 352.1]),
+            node([5401.7, 321.2, 344.1]),
+            node([5404.0, 354.2, 204.1]),
+        );
+        assert!(g.has(foot, top, |k| k.jump));
+        let mut f = Follower {
+            path: vec![deck, foot, top],
+            next: 1,
+            dest: Some(top),
+            ..Follower::default()
+        };
+        let goal = crate::bots::Goal::To(g.nodes[top as usize].into());
+        let mut budget = 100;
+        let run = Footing {
+            still: false,
+            on_ground: true,
+            on_ladder: false,
+            velocity: Vec3::new(182.0, -35.0, 0.0),
+        };
+        let at = [5384.4, 331.1, 352.125];
+        let wp = f.waypoint(&g, Some(w), goal, at, run, &mut budget, &mut || 0);
+        assert_eq!(wp, Some(g.nodes[foot as usize].into()));
+        assert!(f.holding(&g) && f.stops_on(&g), "held for the stop");
+        let near = [5400.0, 322.0, 344.125];
+        let slow = Footing {
+            velocity: Vec3::new(40.0, -8.0, 0.0),
+            ..run
+        };
+        let wp = f.waypoint(&g, Some(w), goal, near, slow, &mut budget, &mut || 0);
+        assert_eq!(
+            wp,
+            Some(g.nodes[foot as usize].into()),
+            "held until at rest"
+        );
+        let rest = Footing {
+            still: true,
+            velocity: Vec3::ZERO,
+            ..run
+        };
+        let wp = f.waypoint(&g, Some(w), goal, near, rest, &mut budget, &mut || 0);
+        assert_eq!(wp, Some(g.nodes[top as usize].into()));
+        assert!(f.jump_cued(&g));
+    }
+
+    /// mp_ship's ledge at 320 by the ladder at x 3354, seed 1: a bot that
+    /// flew off the deck's step landed 29 east of the lip node (3399, -380,
+    /// 320), ran back west for it at 180 units/s, bound back east down the
+    /// drop to (3429, -417, 137), and ran off the lip a unit past the node
+    /// into the ladder shaft. Run at from the drop's side, the node is held
+    /// until the body rests on it, short of it, and from there the drop is
+    /// taken.
+    #[test]
+    fn a_drops_top_run_at_from_its_own_side_is_taken_from_rest() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let w = &world.collision;
+        let g = graph_for("mp_ship", &world);
+        let node = |p: [f32; 3]| g.nearest(p).unwrap();
+        let (lip, crate_top) = (node([3399.0, -380.0, 320.1]), node([3429.0, -417.0, 137.1]));
+        assert!(g.has(lip, crate_top, |k| !k.jump));
+        let mut f = Follower {
+            path: vec![lip, crate_top],
+            dest: Some(crate_top),
+            proved_start: true,
+            ..Follower::default()
+        };
+        let goal = crate::bots::Goal::To(g.nodes[crate_top as usize].into());
+        let mut budget = 100;
+        let run = Footing {
+            still: false,
+            on_ground: true,
+            on_ladder: false,
+            velocity: Vec3::new(-180.0, -12.0, 0.0),
+        };
+        let at = [3417.7, -378.8, 320.125];
+        let wp = f.waypoint(&g, Some(w), goal, at, run, &mut budget, &mut || 0);
+        assert_eq!(wp, Some(g.nodes[lip as usize].into()));
+        assert!(f.holding(&g) && !f.stops_on(&g), "held for the stop");
+        let rest = Footing {
+            still: true,
+            velocity: Vec3::ZERO,
+            ..run
+        };
+        let short = [3405.0, -380.0, 320.125];
+        let wp = f.waypoint(&g, Some(w), goal, short, rest, &mut budget, &mut || 0);
+        assert_eq!(
+            wp,
+            Some(g.nodes[crate_top as usize].into()),
+            "taken from rest"
+        );
     }
 
     /// The fall a body lives through shrinks with its health: whole, only
