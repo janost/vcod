@@ -134,6 +134,9 @@ pub struct TurretRecord {
     /// The gun's DObj skeleton, which 1.5b's and UO's muzzle reads
     /// (turrets doc 13.8); `None` where `tags` is.
     pub gun: Option<GunRig>,
+    /// The gun's model, lowercased, no `xmodel/`: CoD4 poses its zone
+    /// skeleton by name.
+    pub model: String,
     /// The `level.time` of `turret_think_init`, while it is still to run:
     /// a map gun spawns with its barrel at 0 and starts its walk home only
     /// on the frames after that think (protocol doc, "A turret's
@@ -286,6 +289,7 @@ impl TurretRecord {
             firing: false,
             tags: None,
             gun: None,
+            model: String::new(),
             init_at: None,
             angle_set: false,
             heat: 0.0,

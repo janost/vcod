@@ -48,7 +48,7 @@ which the seed followed. The A/B moved these to the kept model, each change
 taking rows from wrong to exact (section 13): friction's speed, drop and
 scale; the accelerate's add and step and the inertia clamp;
 `Vec3Normalize`'s and `Vec3NormalizeTo`'s sum, length and reciprocal;
-`PM_ClipVelocity`'s dot; `PM_CmdScale` and `PM_MoveScale` returned
+`PM_ClipVelocity`'s dot (its magnitude stored, 13.2); `PM_CmdScale` and `PM_MoveScale` returned
 unrounded (`PM_CmdScale_Walk`'s stores are section 6);
 `PM_ProjectVelocity`'s new z and
 length scale; the view clamp's turns; the eye curve's fraction. VERIFIED
@@ -889,11 +889,19 @@ server holds the float itself.
   the velocity after friction an ulp off on a landing walker. Both
   sprint captures now replay every row; vcod-server's `cod4_sprint_ab`
   lost its gap. VERIFIED (the gates).
-- The ends take's gdb log leaves three walk cmds (54134, 54168, 54250)
-  where the slide's leftover velocity, about 0.01 a second in a corner
-  (1419.125, -1240.875), reads an ulp off in z after `PM_StepSlideMove`;
-  the snap takes it to 0 and every row matches. VERIFIED (the log). The
-  slide's corner arithmetic there is unread.
+- Closed: the ends take's gdb log left three walk cmds (54134, 54168,
+  54250) where the slide's leftover velocity, about 0.01 a second in a
+  corner (1419.125, -1240.875), read an ulp off in z after
+  `PM_StepSlideMove`; the snap took it to 0 and every row matched.
+  VERIFIED (the log). The leftover is the ground snap's clip after the
+  step falls back to the plain slide. `PM_ClipVelocity` (0x8055fa4)
+  keeps the dot but stores its magnitude: `fabs` at 0x8055fcd, `fstp
+  DWORD [ebp-4]` at 0x8055fcf, then `fld` it back, `fmul` -0.001
+  (0x820de90, float), `faddp` onto the dot and `fchs`. VERIFIED (the
+  instructions). Ours kept `|dot|` unrounded; with it stored the 470
+  walk cmds of the log all match, the three included. VERIFIED (the log
+  replayed on `pmove::slide::clip_velocity`);
+  `the_clip_stores_the_dots_magnitude_as_1_7_does` pins one of the clips.
 - Closed: the walk's z one bit off on the terrain (24 rows), the sign of a
   zero vz after it (11), the mantle capture's walk-off z (7) and the frag
   replay's (4) were the triangle arm's capsule kernels; the steep step

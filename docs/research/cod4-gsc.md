@@ -4072,11 +4072,66 @@ matches every playerstate word and every entity but its `GAPS`. VERIFIED
   The harness took the spot's yaw off the snapshot's view, 94; it now
   takes `delta_angles` plus the yaw of the last cmd sent before the spawn
   snapshot arrived, and the watcher's rows match. VERIFIED (the gate).
-- Still differing, the gate's `GAPS`: the gunner's `origin[1]` an ulp off
-  on 9 placed frames, the barrel matching. `G_PlayerTurretPositionAndBlend`'s
-  arithmetic is not read to the ulp. INFERRED. The gunner's yaw after the
+- The gunner's `origin[1]` read an ulp off on 9 placed frames, the barrel
+  matching, until the placement took 1.7's arithmetic (9.2.2); the gate
+  has no `GAPS` now. VERIFIED (the gate). The gunner's yaw after the
   let go went out as the smallest float (ours -0, retail +0) until the
   body's snap read as 1.7's (9.1.1).
+
+#### 9.2.2 The placement at 1.7's precision
+
+Read off a gdb run of the second run's recipe on `cod4_lnxded` (under
+`unshare -rn`), breakpoints in `G_PlayerTurretPositionAndBlend` at
+0x80b7cda (`tag_weapon`'s matrix, the gun's origin, angles and barrel),
+0x80b7d9c (the tag's yaw), 0x80b7e3f (height and target), 0x80b84e0
+(the blended translation), 0x80b84f5 (turned), 0x80b852a (the local
+point), 0x80b855e (the world matrix) and 0x80b8606 (the trace): 129
+placed frames, each stage's stored words in hex. VERIFIED (gdb). The 9
+frames had three causes, each found by replaying the log's inputs on one
+stage at a time.
+
+- `tag_weapon`'s matrix comes from the gun's DObj (`G_DObjGetLocalTagMatrix`
+  0x80ca7dc, called at 0x80b7c67): the zone skeleton
+  (`weapon_saw_mg_setup`) posed with `turret_controller` (0x80b742c)
+  setting `tag_aim` and `tag_aim_animated` to the barrel's pitch and yaw
+  and `tag_flash` to the roll word as its pitch. VERIFIED (gdb: the
+  barrel words at +0x54..+0x5c the frame before give all 129 logged
+  matrices through `vcod_cod4::skel::calc_posed`). vcod built the tag off
+  a float Euler compose, which does not give the logged words.
+- The tag's yaw (0x80b7cda..0x80b7d96) is the matrix's first axis built
+  off the quaternion inline, `y y` and `z w` stored, the other products
+  kept, the axis stored; then 0x8191bce: 0 for a zero flat axis, else
+  `atan2` in doubles times the float 180 (0x8209668) over the double pi
+  (0x820d8a0), stored. VERIFIED (the instructions, gdb). The height over
+  the gun (0x80b7df0..0x80b7e39) stores the first product and keeps the
+  sum into `target`, which subtracts the tag's z and is stored. VERIFIED
+  (the instructions).
+- The rows' search (0x80b7f9f..0x80b84db) picks each row's column at `0.5
+  n + yaw / animHorRotateInc` kept (0x80b7e9a..0x80b7eef), the index
+  truncated off the stored float and the rest stored, and blends a row's
+  two columns as `a + (b - a) frac` kept (0x80b8275..0x80b82ab). The
+  rows' weight is `(target - below)`, stored, over the kept span. The
+  weights go to `XAnimCalcAbsDelta` (0x81b7ba0; the walk is 0x81b72d8, called at
+  0x81b7c60 with weight 1):
+  a leaf adds `w t` kept to each stored word; a node with one weighted
+  child hands it its own weight; a node with more walks them, the top
+  call dividing by the weights' sum (its reciprocal kept), a child call
+  scaling to `w / sum` and adding that into its parent's words. VERIFIED
+  (the instructions, gdb). vcod blended in floats, two roundings a
+  product, and normalized once at the top.
+- The turn is 0x819558e: the radians (the double pi/180 at 0x820a288
+  times the yaw) stored, glibc's `sinf` and `cosf`, both outputs off the
+  unturned point, each stored. The local point adds the tag's x and y and
+  takes the stored height; `AnglesToAxis` (0x818e910) gives the gun's
+  axis, and `MatrixMultiply43` (0x818f29e) sums the three products kept
+  before the gun's origin. VERIFIED (the instructions, gdb).
+
+`game::cod4::turret_place` ports the chain on `x87::F80` and reproduces
+every stage of the 129 logged frames from their inputs. VERIFIED (the
+log). `cod4_mounted_saw_ab` then matches every gunner row.
+VERIFIED (the gate). `turret_tests`'
+`the_gunner_is_placed_to_the_bit_as_1_7_places_him` pins two frames,
+one of them a frame the float placement put an ulp off.
 
 ### 9.3 The live grenade's throw back
 
