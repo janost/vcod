@@ -1539,6 +1539,94 @@ but where marked:
 - Not taken: a claymore's chain, by the same box and arm. INFERRED. A
   thrower's own grenade lying in his blast's line to himself is passed
   (the pass above). VERIFIED (the instructions).
+- A model-less script model stops a blast's line aimed at its origin:
+  3.4.1.6.
+
+#### 3.4.1.6 Model-less script models
+
+- `SV_PointTraceToEntity` (0x817dcca) leaves the locational arm for the
+  box arm (0x817dd6a) when the entity's `svFlags` (+0xf6) hold neither 2
+  nor 4 or it has no server DObj (0x8125e12 returns 0,
+  0x817de77..0x817dea3). The box arm tests the svEntity's contents
+  (+0x164, written at 0x81200ed) against the mask, culls on `r.absmin` and
+  `r.absmax` (0x811a5a2, 0x817dda2), and for a non-brush entity takes
+  `CM_TempBoxModel` (0x811c442, model 0xfff) of `r.mins`, `r.maxs` and
+  `r.contents` (0x817e0bf..0x817e0e3) into `CM_TransformedBoxTrace`
+  (0x811e3c2) at `r.currentOrigin`, no angles. A nearer result writes the
+  entity's number, hit type 1 and `r.contents` (0x817de26..0x817de65).
+  VERIFIED (the instructions). `SV_TracePassed`'s clip (0x817d6ac) takes
+  the same arm (0x817d744, 0x817d998) into
+  `CM_TransformedBoxSightTrace` (0x811dfe6) with no `absmin` cull; a
+  nonzero return blocks (0x817d7a7..0x817d7b3). VERIFIED (the
+  instructions). A script model with no model has no DObj and `mins` and
+  `maxs` of 0 (3.4.1.5), so both traces meet it as a box of no size.
+  INFERRED (no DObj without a model); the take below agrees.
+- The sight kernel (0x811c4ee) sends model 0xfff to the box's leaf
+  (0x811cbcd): the mask against the box's contents, then the sweep's
+  bounds against the box grown by 1 on each side, out when they do not
+  touch (`fld1`, 0x811c914..0x811c9a0). VERIFIED (the instructions). Then
+  the box as a capsule (radius the lesser of two halves, `fcmovnbe` at
+  0x811ca82; the x and z halves as `CM_Trace`'s is INFERRED), each arm a
+  sight test that blocks or not. VERIFIED (the instructions), each item:
+  - A start above the top sphere or below the bottom one tries that sphere
+    (0x811cabe..0x811cad4); not blocked, it goes on only while moving
+    toward the capsule (`d.z` against 0, 0x811cd9f..0x811cdab,
+    0x811ce18..0x811ce26), else passes.
+  - The cylinder (0x811cada..0x811cd3a): a start inside the radius in xy
+    blocks unless off the height (0x811ce33, 0x811cd0e..0x811cd34); a start
+    moving away in xy skips it; else the xy discriminant, with the squared
+    length kept on the stack, and the fraction `(-b - √disc) / a + 0.125 b
+    / |d|` (`b` and `a` the stored floats, `|d|` the 3D length,
+    0x811cc88..0x811ccdc) under 1 with the height at the unbacked root
+    inside the cylinder's blocks.
+  - Then a sweep that ends above the top and starts at or below it tries
+    the top sphere, one that ends below the bottom and starts at or above
+    it the bottom; any other passes (0x811cb69..0x811cc3f).
+  - The sphere test (0x811b99e), `d` the start less the centre and
+    `delta` the unnormalized sweep (trace work +0x24, its squared length a
+    float at +0x34, 0x811c582, 0x811c67c): `|d|² - r²` at or under 0
+    blocks; `d · delta` at or over 0 passes; a negative discriminant
+    passes; else the fraction `(-b - √disc) / |delta|² + 0.125 b / |d|`
+    (0x820e270, 0x811ba6c..0x811ba80) blocks under the limit 1 (`setae`,
+    0x811ba8f).
+- The trace's backoff is `0.125 |d| / b`, a fraction
+  (`movetrace::backed_off_root`); the sight's is a length, so with no
+  radius any line aimed at the point within the grown bounds blocks, past
+  or short of it. VERIFIED (the instructions, the take below). With no
+  radius the discriminant is minus a cross product squared, nonzero for a
+  line off the point, but the sphere's float squared length rounds it: the
+  take's diagonal ending at (-0.3, -0.3, -0.3) is 0.00005 off the line and
+  blocks. VERIFIED (the take, ours: the exact discriminant is -0.00006,
+  with the float length +11).
+- `crates/cod4/tests/fixtures/gsc/radius_damage` (2026-12-01), its `pass`
+  and `shield` phases: a model-less script model `pt` at (429, 126, 1540),
+  not open to damage, on retail mp_crash. VERIFIED (the run), each item:
+  - Sweeps along y from 150 before to 150 past it: through the origin,
+    `bulletTracePassed` 0 and `bulletTrace` 0.499583 with `pt` as entity
+    (`(150 - 0.125) / 300`); 0.01, 0.1, 0.5, 0.99 or 1.5 aside in x, or
+    0.5 in z, both clear.
+  - From 150 before to the origin: 0, 0.999167, `pt`; to 0.1 short: 0,
+    0.999833, `pt`; to 0.2, 0.5, 0.9 or 0.99 short: `bulletTracePassed` 0,
+    `bulletTrace` clear; to 1.01 or 1.5 short: both clear; to 0.5 aside
+    or 0.01 aside and 0.5 short: both clear.
+  - From x or z (either way) to 0.5 short: `bulletTracePassed` 0,
+    `bulletTrace` clear. The diagonal (-100, -100, -100) to (100, 100,
+    100): 0 and 0.499639 (`0.5 - 0.125 / 346.41`, the backoff along the
+    line), to (-0.3, -0.3, -0.3): 0 and clear. From 0.5 past it moving
+    away: both clear; from 0.5 before it through: 0 and 0.00249169.
+  - `shield`: a blast 150 before `pt` and a target open to damage 150
+    past it took 87, the falloff whole: `pt` stopped the middle line
+    only.
+- vcod: `entity_damage::bare_script_models` lists them;
+  `cod4_trace::locational_passing` folds each into `bulletTrace` as
+  `movetrace::clip_body_kept`'s capsule of no size (`CM_Trace`'s temp box
+  arm, cod4-pmove.md 15), and blocks `bulletTracePassed` and
+  `radius::blast_share`'s lines through
+  `vcod_cod4::collision::sight_meets_point`.
+  `radius::tests::script_radius_damage_reaches_what_retails_reaches` reads
+  every row and `collision::tests::a_sight_sweep_aimed_at_a_bare_point_stops_short_of_it`
+  the sight rows. VERIFIED (the runs, ours). Before, vcod's script
+  traces and blast lines met no model-less script model.
 
 ### 3.5 The client's leaf list
 

@@ -2409,10 +2409,14 @@ item:
   each. With `o1` moved to y - 100: `o2`, `o1`, `o3`. The area list's order
   follows the place, not the spawn or the last link (cod4-collision.md
   3.4.1.5).
-- `trace`: `bulletTracePassed` from the blast to `aside`'s origin read 0:
-  the line ends inside the model-less target's link box, which the trace
-  meets. INFERRED (the box); vcod's script traces meet no model-less
-  script model and read 1.
+- `trace`: `bulletTracePassed` from the blast to `aside`'s origin read 0.
+  `SV_TracePassed` meets a model-less script model as a box of no size
+  through the sight kernel, which stops any line aimed at it that reaches
+  within 1 of it, short of it or past (cod4-collision.md 3.4.1.6).
+  VERIFIED (the instructions at 0x817d744, 0x811c914 and 0x811b99e, the
+  `pass` rows).
+- `pass` and `shield`: the sweeps by a model-less script model and a blast
+  across one, cod4-collision.md 3.4.1.6.
 
 vcod: `game::cod4::radius` holds `G_RadiusDamage` and `CanDamage` over
 the host, which a missile's burst (`Cod4Level::radius_damage`) and the
@@ -2425,7 +2429,7 @@ measured, its playerstate the level's after his last cmd
 wake their waiters once the call returns. The weapon is the held one,
 the offhand arm left out. `radius::tests::script_radius_damage_reaches_what_retails_reaches`
 runs the probe and reads every phase's `damage` lines retail's, sorted
-within a phase; the `trace` row is left out. VERIFIED (the run, ours).
+within a phase, and the `trace` and `pass` rows. VERIFIED (the run, ours).
 Before, the CoD4 host ran CoD1's walk: a two-argument `damage` notify, on
 which the probe's handler stopped.
 
