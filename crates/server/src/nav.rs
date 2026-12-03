@@ -29,7 +29,7 @@ mod walk;
 use build::ladders;
 use build::{
     ARRIVE, ASIDE_DROP, COAST_TICKS, LADDER_TICKS, LEVEL, MISS_EYE, SPACING_MAX, SPACING_MIN,
-    Z_MERGE, max_drop, paced_drop, stands,
+    STEP_ASIDE, Z_MERGE, max_drop, paced_drop, stands,
 };
 pub use build::{LADDER_PITCH, SIDESTEP_MAX, SIDESTEP_MIN};
 use cache::{CacheKey, Cancelled};
@@ -56,7 +56,7 @@ use walk::{
     CANCEL, CREEP_TOP_PACE, FALLS, Gait, LADDER_NEAR, RULES, SIDESTEP, SPARE_CORE, Sim, Trail,
     Walked, a_miss_hurts, as_a_bot, beside_a_fall_that_hurts, body, box_flat, coasts_off,
     creep_takes_a_turn, drains, ladder_near, own_step, paced_key_for, par_map, settle, walk,
-    walk_as, walk_sliding, walk_to, walk_with,
+    walk_as, walk_forward, walk_sliding, walk_to, walk_with,
 };
 pub use walk::{
     CREEP, Creep, PINNED, PinJump, PinTick, WalkCarry, WalkStep, back_move, climb_yaw, falls,
