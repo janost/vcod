@@ -599,8 +599,8 @@ impl Cod2Level {
             cvars.set("mapname", map);
             // `G_InitGame`'s registrations: a command-line value off the
             // domain is clamped into it.
-            for &(name, default, lo, hi) in crate::game::builtins::cvar::COD2_INT_DVARS {
-                cvars.register_int(name, default, lo, hi);
+            for &(name, default, domain) in crate::game::builtins::cvar::COD2_DVARS {
+                cvars.register_domain(name, default, domain);
             }
             let configstrings = init
                 .configstrings
