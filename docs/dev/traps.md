@@ -276,6 +276,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   jumps up mp_pavlov's slope at UO landed only from their node, and bots
   slid back down the face from theirs, one jump edge after another
   (bot-navigation.md 3.13.26).
+- A walked edge on one floor whose walk from its foot, 4 units either side
+  of it or 4 short of it falls no more than a step into a pocket it leaves
+  only by a jump is dropped where walked edges reach its top in three
+  (`NavGraph::drop_shaky_walks`); one with no way round stays. Kept, the
+  edges by mp_cassino's roof dent at UO, a unit off its corner, dropped
+  bots that passed the node a few units off into it, fall after fall.
+  Dropping the edges whose walk falls further, off a ledge, raised 1.1
+  mp_ship's `tdm` stalls (bot-navigation.md 3.13.43).
 - A jump edge whose walk on from where the body passed its first node
   arrives without the jump cues none (`walked_jump`) only while the body
   closes on the top. Held off for good, a bot on mp_chateau's stair at UO
@@ -854,6 +862,13 @@ otherwise.
   throws on the cmd that takes `weaponDelay` to 0, not to 1 (combat doc
   1.14, "The throw's cmd").
 - An item's `count` of 0 means unset. A drop writes -1 for empty.
+- The drop ring is 1.1d's 32 slots evicting slot 0, but 1.5's and UO's
+  `g_maxDroppedWeapons` slots evicting the drop farthest from the playing
+  clients. 1.1's rule there frees the newest drop at the next one anywhere
+  (`DropRing::claim`, coduo-diff.md 12.1).
+- A swap's drop is a `Drop_Weapon` launch (one `rand()`) and then a
+  placement. UO puts it on the item's spot only off a dropped item; off a
+  placed one it goes on the floor under the player (`DropAt::Swap`).
 - A `trigger_lookat` is never touched; it fires off `ClientEndFrame`'s aim
   trace. A `trigger_use` is never touched either (contents 0x200000); it
   fires off the use key's aim pick. A trigger-woken thread runs on the next
@@ -1048,6 +1063,9 @@ otherwise.
 
 - UO's sprint button is `buttons` 0x8 (`msg::BUTTON_SPRINT_V22`), sent to a
   UO server only.
+- UO's `satchel` and `binocular` are slots 6 and 7 of their own. A weapon
+  of slot 3..7 swaps only what sits in its slot, never the primary
+  (`pickup::empty_slot_for`, coduo-diff.md 12.1).
 - An LMG's sight flag is its bipod (`PlayerState::deployed`). Nothing else
   sets 0x20 on one, and the deploy writes the stance itself
   (`coduo-movement.md` 7).

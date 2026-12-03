@@ -82,6 +82,7 @@ mod restart_first_snapshot;
 mod ride_ab;
 mod rise_ab;
 mod roundrestart_ab;
+mod satchelpick_uo_ab;
 mod script_configstrings;
 mod scriptmodel_ab;
 mod sd_plant_ab;

@@ -86,9 +86,13 @@ impl Default for DropRing {
 }
 
 impl DropRing {
-    /// Puts `new` in the first slot whose item is gone; with all 32 live,
-    /// in slot 0, returning the entity it evicts. Slot 0 every time: the
-    /// distance score counts only intermission clients (section 8).
+    /// Puts `new` in the first of the ring's first `cap` slots whose item is
+    /// gone; with all of them live, in the slot whose holder `far` scores
+    /// highest (the first on a tie), returning the entity it evicts. 1.1d's
+    /// ring is 32 slots whose score counts only intermission clients, so it
+    /// evicts slot 0 every time (section 8); 1.5b's and UO's is
+    /// `g_maxDroppedWeapons` slots scored by the squared distance to the
+    /// nearest playing client (coduo-diff.md 12.1).
     ///
     /// `by_number` is 1.1d's ring, which holds entity numbers and tests only
     /// `inuse`: a number another entity took since still holds its slot,
@@ -100,6 +104,8 @@ impl DropRing {
         ents: &crate::game::entity::ObjectTable,
         by_number: bool,
         new: EntId,
+        cap: usize,
+        far: &dyn Fn(EntId) -> f32,
     ) -> Option<EntId> {
         let holder = |id: EntId| {
             if by_number {
@@ -108,16 +114,34 @@ impl DropRing {
                 ents.get(id).map(|_| id)
             }
         };
-        if let Some(s) = self
-            .slots
+        let ring = &mut self.slots[..cap.clamp(1, DROP_RING)];
+        if let Some(s) = ring
             .iter_mut()
             .find(|s| s.is_none_or(|id| holder(id).is_none()))
         {
             *s = Some(new);
             return None;
         }
-        self.slots[0].replace(new).and_then(holder)
+        let mut pick = (0, -1.0f32);
+        for (i, held) in ring.iter().enumerate() {
+            let score = held.and_then(holder).map_or(0.0, far);
+            if score > pick.1 {
+                pick = (i, score);
+            }
+        }
+        ring[pick.0].replace(new).and_then(holder)
     }
+}
+
+/// 1.5b's and UO's eviction score for a drop at `at`: the squared distance
+/// to the nearest connected, playing client, from 9.99998e11 with none
+/// (UO 0x54e04..0x54e9b, 1.5b 0x4bc4f).
+fn nearest_player_sq(host: &mut GameHost, cx: &mut Cx, players: &[Vec3], id: EntId) -> f32 {
+    let at = host.vec_field(cx, id, "origin");
+    players
+        .iter()
+        .map(|p| p.distance_squared(at))
+        .fold(f32::from_bits(0x5368_d487), f32::min)
 }
 
 /// `r.contents` of an item lying in the world: `G_SpawnItem` (0x4e778) and
@@ -590,10 +614,20 @@ pub fn write_back(host: &mut GameHost, slot: usize, before: &Inventory, after: &
 pub enum DropAt {
     /// `dropItem`'s: launched off the dropper, from `tag` on its model.
     Thrown { tag: String },
-    /// A swap's drop: exactly where the item it was swapped for lay, at
-    /// rest, which `Pickup_Weapon`'s `G_SetOrigin` makes it.
-    Exactly { origin: [f32; 3], angles: [f32; 3] },
+    /// A swap's drop: `Drop_Weapon` with no tag, launched off the player,
+    /// then put at rest where the item it was swapped for lay, which
+    /// `Pickup_Weapon`'s `G_SetOrigin` makes it. UO does that only for a
+    /// dropped item (`from_drop`); off a placed one it puts the drop on the
+    /// floor under its launch, or leaves it flying (coduo-diff.md 12.1).
+    Swap {
+        origin: [f32; 3],
+        angles: [f32; 3],
+        from_drop: bool,
+    },
 }
+
+/// How far below its launch UO's swap looks for a floor (0xa02d8).
+const SWAP_FLOOR_DROP: f32 = 256.0;
 
 /// `LaunchItem` (0x4db98): a new item of row `index` at `origin`, flying at
 /// `velocity` under gravity from this frame, locked to `owner` for
@@ -664,10 +698,54 @@ pub(crate) fn launch(
     host.ents
         .schedule(id, ThinkFn::ClearOwner, now + OWNER_LOCKOUT_MS);
     let by_number = host.profile.items.drop_ring_by_number;
-    if let Some(old) = host.drop_ring.claim(&host.ents, by_number, id) {
+    let old = if host.profile.items.drop_ring_farthest {
+        let cap = host
+            .cvars
+            .get("g_maxDroppedWeapons")
+            .trim()
+            .parse::<i32>()
+            .unwrap_or(0)
+            .clamp(1, DROP_RING as i32) as usize;
+        let players = playing_origins(host, cx);
+        let mut scores = std::collections::HashMap::new();
+        let held: Vec<EntId> = host.drop_ring.slots.iter().flatten().copied().collect();
+        for e in held {
+            let score = nearest_player_sq(host, cx, &players, e);
+            scores.insert(e, score);
+        }
+        let far = |e: EntId| scores.get(&e).copied().unwrap_or(0.0);
+        host.drop_ring.claim(&host.ents, by_number, id, cap, &far)
+    } else {
+        host.drop_ring
+            .claim(&host.ents, by_number, id, DROP_RING, &|_| 0.0)
+    };
+    if let Some(old) = old {
         host.ents.schedule(old, ThinkFn::Free, now + 1);
     }
     Ok(id)
+}
+
+/// `r.currentOrigin` of every client the ring's score counts: connected
+/// (`client+0x4520`, 1.5b `+0x20e8`, is 2) and `sessionstate` playing.
+fn playing_origins(host: &mut GameHost, cx: &mut Cx) -> Vec<Vec3> {
+    let atom = cx.intern_folded("sessionstate");
+    let mut out = Vec::new();
+    for slot in 0..host.clients.len() {
+        if !host.clients[slot].roster.is_some_and(|r| r.active) {
+            continue;
+        }
+        let Some(player) = host.ents.handle(slot as u32) else {
+            continue;
+        };
+        let playing = match host.get_field(cx, player, atom) {
+            Value::String(s) => cx.resolve(s) == "playing",
+            _ => false,
+        };
+        if playing {
+            out.push(Vec3::from(host.clients[slot].link_origin));
+        }
+    }
+    out
 }
 
 /// `Drop_Weapon`'s and `Drop_Item`'s launch off player `slot` (section 8):
@@ -842,26 +920,46 @@ pub fn launch_weapon(
             }
             id
         }
-        DropAt::Exactly { origin, angles } => {
-            let id = launch(
-                host,
-                cx,
-                d.weapon as usize,
-                Vec3::from(*origin),
-                Vec3::ZERO,
-                Some(slot as u8),
-            )?;
-            for (field, v) in [("origin", *origin), ("angles", *angles)] {
-                let atom = cx.intern_folded(field);
-                host.set_field(cx, id, atom, Value::Vector(v))?;
-            }
-            if let Some(i) = host.ents.get_mut(id).and_then(|e| e.item.as_mut()) {
-                i.pos = None;
+        DropAt::Swap {
+            origin,
+            angles,
+            from_drop,
+        } => {
+            let id = launch_off(host, cx, slot, d.weapon as usize)?;
+            let rest = if *from_drop || !host.defs.proto.is_uo() {
+                Some((*origin, Some(*angles)))
+            } else {
+                swap_floor(host, cx, id).map(|o| (o, None))
+            };
+            if let Some((origin, angles)) = rest {
+                let atom = cx.intern_folded("origin");
+                host.set_field(cx, id, atom, Value::Vector(origin))?;
+                if let Some(angles) = angles {
+                    let atom = cx.intern_folded("angles");
+                    host.set_field(cx, id, atom, Value::Vector(angles))?;
+                }
+                if let Some(i) = host.ents.get_mut(id).and_then(|e| e.item.as_mut()) {
+                    i.pos = None;
+                }
             }
             id
         }
     };
     finish_drop(host, cx, id, d)
+}
+
+/// UO's floor for a swap off a placed item (0x53f7c..0x54030): a box trace
+/// [`SWAP_FLOOR_DROP`] down from the drop's launch under its `clipmask`;
+/// the end when it meets something, else `None` and the drop flies on.
+fn swap_floor(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<[f32; 3]> {
+    let world = host.world.clone()?;
+    let start = host.vec_field(cx, id, "origin");
+    let (mins, maxs) = bounds(true);
+    let end = start - Vec3::Z * SWAP_FLOOR_DROP;
+    let tr = world
+        .collision
+        .box_sweep(start, end, mins, maxs, LAUNCH_CLIPMASK, None);
+    (tr.fraction < 1.0).then(|| tr.endpos.to_array())
 }
 
 /// A dropped weapon's rounds: the reserve in `count`, the clip beside it.
@@ -1144,7 +1242,12 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     let angles_atom = cx.intern_folded("angles");
     let angles = host.vec_field_at(cx, id, angles_atom).to_array();
     let swapped = out.drop.and_then(|d| {
-        launch_weapon(host, cx, slot, d, DropAt::Exactly { origin, angles })
+        let at = DropAt::Swap {
+            origin,
+            angles,
+            from_drop: state.dropped,
+        };
+        launch_weapon(host, cx, slot, d, at)
             .inspect_err(|e| {
                 log::warn!(
                     "client {slot}: swap drop of weapon {} failed, the weapon is lost: {e:?}",
@@ -1312,12 +1415,15 @@ mod tests {
             .map(|_| vm.with_cx(|cx| ents.spawn(cx).unwrap()))
             .collect();
         for id in &ids[..32] {
-            assert_eq!(ring.claim(&ents, false, *id), None);
+            assert_eq!(ring.claim(&ents, false, *id, DROP_RING, &|_| 0.0), None);
         }
-        assert_eq!(ring.claim(&ents, false, ids[32]), Some(ids[0]));
+        assert_eq!(
+            ring.claim(&ents, false, ids[32], DROP_RING, &|_| 0.0),
+            Some(ids[0])
+        );
         ents.free(ids[5]);
         let next = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, false, next), None);
+        assert_eq!(ring.claim(&ents, false, next, DROP_RING, &|_| 0.0), None);
     }
 
     /// 1.5b and UO: a full ring whose slot-0 drop the script deleted. The
@@ -1331,18 +1437,50 @@ mod tests {
         let mut ents = crate::game::entity::ObjectTable::new();
         let mut ring = DropRing::default();
         let first = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, false, first), None);
+        assert_eq!(ring.claim(&ents, false, first, DROP_RING, &|_| 0.0), None);
         for _ in 0..31 {
             let id = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-            assert_eq!(ring.claim(&ents, false, id), None);
+            assert_eq!(ring.claim(&ents, false, id, DROP_RING, &|_| 0.0), None);
         }
         ents.free(first);
         let reuse = vm.with_cx(|cx| ents.spawn(cx).unwrap());
         assert_eq!(reuse.0, first.0);
         let a = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, false, a), None);
+        assert_eq!(ring.claim(&ents, false, a, DROP_RING, &|_| 0.0), None);
         let b = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, false, b), Some(a));
+        assert_eq!(ring.claim(&ents, false, b, DROP_RING, &|_| 0.0), Some(a));
+    }
+
+    /// UO and 1.5b: a full ring of `g_maxDroppedWeapons` evicts the drop
+    /// farthest from the playing client, never the one at his feet, which
+    /// 1.1's slot-0 rule freed on the next drop anywhere (coduo-diff.md
+    /// 12.1).
+    #[test]
+    fn a_full_uo_ring_evicts_the_drop_farthest_from_the_players() {
+        let mut vm = vcod_gsc::Vm::new();
+        let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);
+        host.cvars.set("g_maxDroppedWeapons", "3");
+        let index = crate::items::classname_index(host.defs, "item_health").unwrap();
+        host.clients[0].roster = Some(crate::game::scoreboard::RosterSlot {
+            active: true,
+            ..Default::default()
+        });
+        host.clients[0].link_origin = [0.0, 0.0, 0.0];
+        let ids = vm.with_cx(|cx| {
+            let player = host.ents.spawn_client(cx, 0, None).unwrap();
+            let state = Value::String(cx.intern_exact("playing"));
+            let atom = cx.intern_folded("sessionstate");
+            host.set_field(cx, player, atom, state).unwrap();
+            [[0.0, 10.0], [2000.0, 0.0], [1000.0, 0.0], [500.0, 0.0]].map(|[x, y]| {
+                launch(&mut host, cx, index, Vec3::new(x, y, 0.0), Vec3::ZERO, None).unwrap()
+            })
+        });
+        let freeing =
+            |host: &GameHost, id: EntId| host.ents.get(id).unwrap().think == Some(ThinkFn::Free);
+        assert!(freeing(&host, ids[1]), "the drop 2000 off is evicted");
+        for id in [ids[0], ids[2], ids[3]] {
+            assert!(!freeing(&host, id));
+        }
     }
 
     /// 1.1d: the ring holds numbers and `GetFreeCueSpot` tests only `inuse`
@@ -1354,16 +1492,16 @@ mod tests {
         let mut ents = crate::game::entity::ObjectTable::new();
         let mut ring = DropRing::default();
         let first = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, true, first), None);
+        assert_eq!(ring.claim(&ents, true, first, DROP_RING, &|_| 0.0), None);
         for _ in 0..31 {
             let id = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-            assert_eq!(ring.claim(&ents, true, id), None);
+            assert_eq!(ring.claim(&ents, true, id, DROP_RING, &|_| 0.0), None);
         }
         ents.free(first);
         let reuse = vm.with_cx(|cx| ents.spawn(cx).unwrap());
         assert_eq!(reuse.0, first.0);
         let a = vm.with_cx(|cx| ents.spawn(cx).unwrap());
-        assert_eq!(ring.claim(&ents, true, a), Some(reuse));
+        assert_eq!(ring.claim(&ents, true, a, DROP_RING, &|_| 0.0), Some(reuse));
     }
 
     /// A placed fg42 carries its item index, on the wire as `index` with
@@ -1414,9 +1552,10 @@ mod tests {
                 .unwrap();
             let tag = "tag_weapon_right".to_string();
             let id = launch_weapon(&mut host, cx, 3, d, DropAt::Thrown { tag }).unwrap();
-            let at = DropAt::Exactly {
+            let at = DropAt::Swap {
                 origin: [826.0, 2274.0, -22.8],
                 angles: [0.0, 270.0, 90.0],
+                from_drop: false,
             };
             (id, launch_weapon(&mut host, cx, 3, d, at).unwrap())
         });

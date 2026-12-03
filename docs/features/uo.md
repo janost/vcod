@@ -96,6 +96,11 @@ Vehicles:
   (`getTurretHeat`, frame by frame) match retail captures,
   and so does a satchel shot off or set off by another's blast
   (coduo-diff.md 21).
+- Pickups fill UO's slots: a satchel or binoculars go in their own slot
+  and keep the primary, a held satchel takes ammo, and the binoculars are
+  never dropped. A swap's dropped weapon stays on the ground; past
+  `g_maxDroppedWeapons` drops, the one farthest from the players is freed,
+  as on 1.5 (coduo-diff.md 12.1).
 - The bazooka and panzerschreck fire rockets like the panzerfaust's. A
   missile at the sky flies on through it on UO. UO frees a smoke grenade
   dropped in water; a grenade that goes off under water goes off on the
