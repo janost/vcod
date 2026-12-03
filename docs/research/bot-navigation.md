@@ -7192,6 +7192,111 @@ walking into them; 3.13.40 clipped the standing ones in `push_off`, and
 that raised the stalls too. The crowd at the hold ladder's foot (3.13.42)
 is still where most `tdm` stalls stand.
 
+### 3.13.49 A climber fighting on the hold ladder's rungs, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+2c797d847, `VCOD_BOT_THREADS=1`. On this master 3.13.42's seed 44 stalls
+0, and so do the foot's seeds 182, 207, 216 and 232; the hold ladder's
+biggest sample is 3.13.43's `tdm` seed 77, 139 stalled bot-ticks at
+(3264, 635, -64). VERIFIED (the runs). Traced with a temporary per-tick
+print of each bot's origin, velocity, keys, view, waypoint, goal, enemy,
+cover spot held, the follower's plan and its yield and hold counters, and
+the bodies within 160, and a temporary `nav_build` print of the ladder
+boxes near (3280, 590).
+
+The ladder: its rungs are the box (3295..3296, 556..580, -52..56), facing
+-x, and a climber's origin stands at x 3279.9. The foot (3279, 568, -64)
+climbs to (3337, 568, 56); the floor node (3264, 602, -64) climbs to the
+head (3297, 576, 56) as well. VERIFIED (the box print, `nav_build`
+`NEAR=3280,590,50 EDGES=1`, the climbers' origins). A body pressing
+south-east comes to rest at (3288.9, 596.1, -64), 16 north of the box.
+VERIFIED (the prints); INFERRED, a corner of the hull's wall and the
+ladder's block.
+
+Seed 77, bots 3, 5, 7 and 9. VERIFIED (the prints):
+
+- t7672: bot 3 climbs from the foot. At t7686, 2 over 0, it sees bot 0 at
+  (3755, 515, 83); the fight takes the keys (forward 0) and picks a cover
+  spot. The body stops at (3280, 564, 26), 90 over the foot's floor and 30
+  under the head, and stays to t7766, the spot held throughout; from
+  t7720 nothing is in sight and `cover_unseen` keeps it.
+- t7698: bot 9 grabs the rungs under it at -60 and holds there
+  (`Follower::under_hold`) its 60 ticks. From t7758 it climbs; at t7764 it
+  moves north along the face at 189 units/s, leaves the rungs by (3289,
+  600, -14) and lands in the corner. Why it moved north is not traced.
+  It comes to rest in the corner three times (from t7782, t7866 and
+  t7956), up to 13 ticks each, forward 115 at a waypoint on the head; the
+  third ends with the edge given up at t7974.
+- t7860: bot 5, climbing, sees bot 0 at 21 and hangs at (3280, 563, 27)
+  from t7864 to t7903, the footwork's strafe held (forward 0, right
+  127), no cover spot. Bot 7 grabs under it at -61 and holds
+  (`under_hold`); bot 9 waits at the yield spot (3264, 640, -64)
+  (`Follower::ladder_yield`) from t7875 to t7905. Its 12 s window there
+  stalls from t7897.
+
+The rungs hold the hands empty: `ps.weapon` reads 0 for as long as the
+body is on them (bot-combat.md 17.2, CoD1 and UO, VERIFIED there), and
+CoD2's ladder puts the gun away (cod2-combat.md, the ladder arm of
+`PM_Weapon`, VERIFIED there). INFERRED (the code): the fight's footwork
+and the cover's keys there only hold the climb; neither can fire.
+
+The fix: on the rungs off the ground (`view.on_ladder && !view.on_ground`,
+`Bot::think_wander`) no fight, cover or look round (`think_armor`,
+`engage`, the sidestep, `face_hurt`, `cover_unseen`) takes the climb's
+keys or view, and a cover spot held is let go (`Cover::let_go`).
+`Bot::track` still runs. Off the rungs the fight takes over again.
+`bots::walk::tests::a_fight_seen_from_the_rungs_leaves_the_climb_its_keys`
+(an enemy 600 off, a cover spot at hand, ten ticks on the rungs) fails
+without the rule: forward 0, the view on the enemy. VERIFIED (the test,
+run both ways).
+
+Measured, master against the fix over the same draws, `STALLS=1`. `tdm`
+is `bot_match` mp_ship 10 bots 12 000 ticks: stalled, gated, kills,
+deaths, suicides, edges given up (by a body). `ship_stalls` is 3.12's set
+(seeds 1-1535 odd): stalled / falls / deaths, edges given up (by a body).
+`carentan` and `arnhem` are `bot_match` `tdm` 10 bots 6 000 ticks seeds
+1-32 on mp_carentan (1.1) and mp_arnhem (UO). The master rows read
+3.13.43's to the count where it ran them. VERIFIED (the runs):
+
+| Set | master 2c797d847 | fix |
+|---|---|---|
+| `tdm` 1-72 | 2, 67, 12 799, 12 811, 12, 27 975 (6 177) | 128, 295, 12 744, 12 765, 21, 26 088 (5 335) |
+| `tdm` 73-144 | 214, 383, 12 763, 12 777, 14, 26 686 (5 783) | 177, 248, 12 714, 12 723, 9, 26 209 (5 641) |
+| `tdm` 145-216 | 172, 276, 12 659, 12 681, 22, 27 146 (5 915) | 76, 140, 12 672, 12 685, 13, 26 691 (5 859) |
+| `tdm` 1-72 redrawn | 124, 185, 12 685, 12 700, 15, 27 710 (6 470) | 119, 219, 12 804, 12 816, 12, 26 309 (5 429) |
+| `tdm` 217-288 | 321, 416, 12 789, 12 812, 23, 27 323 (5 914) | 57, 365, 12 796, 12 814, 18, 26 289 (5 589) |
+| `tdm` 73-144 redrawn | 154, 360, 12 752, 12 779, 27, 27 166 (5 889) | 195, 284, 12 730, 12 755, 25, 25 732 (5 640) |
+| `ship_stalls` | 162 / 2 / 0, 3 063 (274) | the same |
+| `carentan` | 3, 55, 4 158, 4 158, 0, 8 186 (2 314) | the same |
+| `arnhem` | 0, 0, 2 937, 2 947, 0, 7 726 (1 811) | the same |
+
+- VERIFIED (the runs): every `tdm` match plays otherwise, all 72 of each
+  draw. The first four draws sum to 512 stalled on master and 500 with
+  the fix, all six to 987 and 752. The suicides, falls among them, read
+  113 and 98 over the six, the deaths 76 560 and 76 558.
+- VERIFIED (the runs, `STALLS=1`): the stalls at the hold ladders' feet
+  and on their rungs (x 3230..3320, y ±(400..700), under z 60) read 419
+  on master over the six draws and 20 with the fix. The 20 are seed 58's
+  bot 6, whose goal moved between spots over the head and the floor
+  under it: it climbed, came down and climbed again, no hang (the print).
+  The other stalls stand where 3.13.42 and 3.13.45 left them: the hull
+  crease at (2190..2330, ±(290..600), -64..-32), the x 3808 and (4245,
+  230) ladders, the crates at (6170..6290, -240..420, 56..124).
+- VERIFIED (the runs): `ship_stalls` plays with fire off and reads the
+  same; `carentan` and `arnhem` read the same to every count.
+- INFERRED (the code): a push-off from the rungs is now jumped on its own
+  view: 3.13.45's four flights the aim turned along the face took the
+  fight's view on the jump tick, on the rungs. The brake, in the air,
+  stays the fight's, and the flights a body sends back are untouched.
+
+Kept: the stalls at the hold ladders fall from 419 to 20, the sums drop on
+the four draws asked and on all six, and the suicides and deaths do not
+rise.
+
+Left open: the corner at (3288.9, 596.1, -64) beside the ladder's block,
+where a body that left the rungs presses at the head off the line the
+climb from (3264, 602, -64) runs, not traced past the three rests above.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
