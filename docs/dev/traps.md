@@ -854,6 +854,13 @@ otherwise.
   throws on the cmd that takes `weaponDelay` to 0, not to 1 (combat doc
   1.14, "The throw's cmd").
 - An item's `count` of 0 means unset. A drop writes -1 for empty.
+- The drop ring is 1.1d's 32 slots evicting slot 0, but 1.5's and UO's
+  `g_maxDroppedWeapons` slots evicting the drop farthest from the playing
+  clients. 1.1's rule there frees the newest drop at the next one anywhere
+  (`DropRing::claim`, coduo-diff.md 12.1).
+- A swap's drop is a `Drop_Weapon` launch (one `rand()`) and then a
+  placement. UO puts it on the item's spot only off a dropped item; off a
+  placed one it goes on the floor under the player (`DropAt::Swap`).
 - A `trigger_lookat` is never touched; it fires off `ClientEndFrame`'s aim
   trace. A `trigger_use` is never touched either (contents 0x200000); it
   fires off the use key's aim pick. A trigger-woken thread runs on the next
@@ -1048,6 +1055,9 @@ otherwise.
 
 - UO's sprint button is `buttons` 0x8 (`msg::BUTTON_SPRINT_V22`), sent to a
   UO server only.
+- UO's `satchel` and `binocular` are slots 6 and 7 of their own. A weapon
+  of slot 3..7 swaps only what sits in its slot, never the primary
+  (`pickup::empty_slot_for`, coduo-diff.md 12.1).
 - An LMG's sight flag is its bipod (`PlayerState::deployed`). Nothing else
   sets 0x20 on one, and the deploy writes the stance itself
   (`coduo-movement.md` 7).

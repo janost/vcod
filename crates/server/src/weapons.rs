@@ -162,6 +162,12 @@ impl WeaponTable {
         }
     }
 
+    /// The table read as another weapon list's, for a test's hand-built defs.
+    #[cfg(test)]
+    pub fn with_list(self, list: &'static crate::defs::Defs) -> WeaponTable {
+        WeaponTable { list, ..self }
+    }
+
     /// A CoD2 level's table: index 0 empty, then `defs` in the order the
     /// level named each weapon (`builtins::cod2::register_weapon`), indexed
     /// and alt-linked as [`WeaponTable::load`] does.

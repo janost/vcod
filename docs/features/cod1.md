@@ -325,7 +325,9 @@ Game:
   retail's. A missile at the sky is freed; one dropping fast into water
   splashes. Melee works.
 - Corpses in the eight-slot body queue, dropped weapons, pickups by touch
-  or use key, items on retail's arc and respawn timer.
+  or use key, items on retail's arc and respawn timer. On 1.5
+  `g_maxDroppedWeapons` caps the drops and frees the one farthest from the
+  players (coduo-diff.md 12.1).
 - Mounted MG42s: mount, aim inside the arc (1.1's 15-degree step and view
   snap, 1.5's plain clamp), fire, dismount. A round passes the gun, not
   the gunner. Two gunners firing at each other trade rounds in retail's

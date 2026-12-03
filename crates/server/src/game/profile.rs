@@ -244,6 +244,10 @@ pub struct ItemRules {
     pub tag_drops: bool,
     /// The drop ring holds entity numbers (1.1d's, `DropRing::claim`).
     pub drop_ring_by_number: bool,
+    /// The drop ring is `g_maxDroppedWeapons` slots and evicts the drop
+    /// farthest from the playing clients (1.5b's and UO's
+    /// `GetFreeCueSpot`, coduo-diff.md 12.1).
+    pub drop_ring_farthest: bool,
 }
 
 /// [`SpawnRules::weapon_pickup`]'s registration.
@@ -355,6 +359,7 @@ const fn cod1(
             cvar_launch: false,
             tag_drops: false,
             drop_ring_by_number: v1,
+            drop_ring_farthest: !v1,
         },
         votes: if v1 {
             VoteRules::COD1
@@ -474,6 +479,7 @@ pub static COD2: HostProfile = HostProfile {
         cvar_launch: true,
         tag_drops: true,
         drop_ring_by_number: true,
+        drop_ring_farthest: false,
     },
     votes: VoteRules::COD2,
     print: PrintRules {
@@ -574,6 +580,7 @@ pub static COD4: HostProfile = HostProfile {
         cvar_launch: true,
         tag_drops: true,
         drop_ring_by_number: true,
+        drop_ring_farthest: false,
     },
     votes: VoteRules::COD4,
     print: PrintRules {

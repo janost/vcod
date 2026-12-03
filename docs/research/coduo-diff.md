@@ -844,6 +844,95 @@ version (`pmove::weapon::cooking`).
   the first, after a `setOrigin`, read 1636 units off (`cod11-items.md`
   14.1.2).
 
+### 12.1 Pickups into UO's own slots, the swap's drop and the drop ring
+
+Addresses are `game.mp.uo.i386.so` file addresses (the decompile's are
+0x10000 higher) unless marked 1.5b (`game.mp.i386.so` 1.5b).
+
+- **Satchel and binocular slots.** `BG_GetEmptySlotForWeapon` (0x32286)
+  reads `weaponSlot` (`def+0x84`): 1 and 2 take `primary` (`ps+0x545`)
+  else `primaryb` (`+0x546`); anything up to 7 takes its own byte
+  `ps+0x544+slot` when empty (`cmp 7` at 0x322be) (VERIFIED (the
+  instructions)). `BG_IsPlayerWeaponInSlot` (0x3217b) has the same bound
+  (`cmp 7` at 0x321e0, VERIFIED). So `satchel` (6) and `binocular` (7) are
+  slots of their own, never `primary`.
+- **`Pickup_Weapon`'s swap** (0x538e7) is 1.1's (`cod11-items.md` 5) with
+  case 3 widened: when the new weapon has no empty or stack slot and the
+  held weapon's slot is not its own, a new weapon of slot 3..7 drops what
+  sits in its slot (the compares at 0x53da7..0x53dd7, `Drop_Weapon` at
+  0x53e12) (VERIFIED (the instructions)). When `Drop_Weapon` returns no
+  entity (0x53f05), UO asks `BG_GetEmptySlotForWeapon` again (0x5404a) and
+  gives the new weapon if that finds a slot (`jne` at 0x54051 to the
+  `BG_GivePlayerWeapon` at 0x54075), where 1.1d and 1.5b return 0
+  (VERIFIED (the instructions)). An empty panzerfaust swapped out is
+  taken and the new weapon given in the same press.
+- **Where the swap's drop goes.** `Drop_Weapon(player, weapon, NULL)`
+  launches the old weapon off the player as any drop (`Drop_Item`
+  0x5518c, one `rand()` for the climb), and then (0x53f0f..0x54030):
+  when the picked-up item has `flags & 0x10` (a drop), `G_SetOrigin` to
+  its `currentOrigin` and `G_SetAngle` to its `currentAngles`, as 1.1d and
+  1.5b do for every item (1.5b 0x4ae25..0x4ae7e); for a placed item, a
+  `trap_Trace` with the drop's box and `clipmask` from its launch point
+  256 down (`.rodata` 0xa02d8) and, when it meets something
+  (fraction under 1.0 at 0xa02d0), `G_SetOrigin` to the end; else the drop
+  flies on (VERIFIED (the instructions)). 1.1d draws the climb's `rand()`
+  in the swap too (`Drop_Weapon` 0x4de4d, ahead of the tag test at
+  0x4e0a2, VERIFIED (the instructions)).
+- **`doNotDrop`** (`def+0x34c`, the key's string at 0x9c601) is tested
+  at 0x5538f in `Drop_Weapon`: set, it returns 0 with nothing taken
+  (VERIFIED (the instructions)). The binoculars set it
+  (`binoculars_mp`, `binoculars_artillery_mp`), so a death's
+  `dropItem(getCurrentWeapon())` with them in hand drops nothing (VERIFIED,
+  the files).
+- **Who drops a satchel.** Every stock gametype's killed callback runs
+  `self dropItem(self getcurrentweapon())` (`dm.gsc:613`, `tdm.gsc:836`,
+  `sd.gsc:967` and the six others; VERIFIED, the scripts), so a player
+  killed with the satchel in hand drops a `satchelcharge_mp` item off his
+  hand's tag, `count` -1, the clip his 1.
+- **The drop ring.** `GetFreeCueSpot` (UO 0x54d84, 1.5b 0x4bb94) bounds
+  the ring at `g_maxDroppedWeapons` clamped to 1..32 (UO 0x54da4..0x54dc5,
+  the cvar's GOT entry 0xb4734), not 1.1d's 32, and takes the first empty
+  slot. With all held, each slot scores the squared distance from its item
+  to the nearest client whose `+0x4520` is 2 (connected) and `+0x4504` is
+  0 (playing) (1.5b `+0x20e8`, `+0x20cc`), from 9.99998e11 with none
+  (0x54e04); the highest score strictly above the last, from -1.0, is
+  evicted with a `G_FreeEntity` think at `level.time + 1` (0x54ea8..0x54f01)
+  (VERIFIED (the instructions)). The cvar's default is 16 (VERIFIED, the
+  1.5b and UO cvar captures, `cvars/registry.rs`). With players about, the
+  evicted drop is the one farthest from all of them, never one at a
+  player's feet; 1.1d evicts slot 0 every time (`cod11-items.md` 8).
+- **No timer.** `G_RunItem`'s one `G_FreeEntity` (0x56a5e) follows its
+  `trap_PointContents` (0x56a4a) on a contact, as 1.1d's (VERIFIED (the
+  instructions)). A dropped weapon lives until it is taken, deleted, lands
+  in `CONTENTS_NODROP` or is evicted (INFERRED, from the absence of any
+  other free).
+
+VERIFIED live, `client-probes/probe_satchelpick` on UO mp_carentan
+(`crates/server/tests/fixtures/items/mp_carentan-dm-satchelpick-uo.txt`),
+one client with an mp44 in `primary` pressing the use key:
+
+- standing a second on an unowned satchel takes nothing; the use key puts
+  it in `satchel` with its clip of 1, the mp44 kept, the `"trigger"`
+  notify's drop undefined;
+- with the satchel full a second satchel is refused; with its clip at 0 the
+  press takes the round;
+- binoculars go in `binocular`, nothing dropped;
+- a placed kar98k 40 units ahead with both primaries full drops the mp44 at
+  (838, 2222, -22.87), the floor under the player, not the kar98k's spot;
+  taking that mp44 back drops the kar98k exactly where the mp44 lay. Each
+  drop is still there 5 s on, unmoved.
+
+vcod: `pickup::empty_slot_for` and the swap take slots 3..7, UO's
+`doNotDrop` keeps the weapon, `item::DropAt::Swap` launches and places the
+drop, and `DropRing::claim` takes the cap and the score on 1.5 and UO
+(`ItemRules::drop_ring_farthest`). Before, a satchel taken with no slot
+for it dropped the primary and was held in none, and the 1.1 ring freed
+the newest drop at the next drop anywhere once 32 were down. That ring is
+the only path that frees a resting drop nobody touched, so it is what took
+the playtest's mp44 a second after the swap, in a bot match with the ring
+full (INFERRED: the playtest was not captured). `satchelpick_uo_ab`
+replays the probe.
+
 ## 13. Script API
 
 - Builtin tables (`game.mp.uo.i386.so`, bounds from each lookup loop,

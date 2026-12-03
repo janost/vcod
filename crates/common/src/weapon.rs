@@ -598,6 +598,10 @@ pub struct WeaponDef {
     /// carries `clip=6:3` with no `ammo` entry for index 6
     /// (docs/research/cod11-combat.md, section 9.2).
     pub clip_only: bool,
+    /// United Offensive's `doNotDrop` (`def+0x34c`): `Drop_Weapon` neither
+    /// drops nor takes it (UO 0x552e6; the binoculars set it,
+    /// docs/research/coduo-diff.md 12.1).
+    pub do_not_drop: bool,
     /// Rounds one loop segment of a segmented reload loads; 0 fills the clip.
     pub reload_ammo_add: u32,
     /// Rounds the start segment loads; 0 loads none (combat doc, 1.7).
@@ -1049,6 +1053,7 @@ impl WeaponDef {
             proj_impact_explode: parse_bool(map, "projImpactExplode", false),
             max_ammo: parse_num(map, "maxAmmo", 0),
             clip_only: parse_bool(map, "clipOnly", false),
+            do_not_drop: parse_bool(map, "doNotDrop", false),
             reload_ammo_add: parse_num(map, "reloadAmmoAdd", 0),
             reload_start_add: parse_num(map, "reloadStartAdd", 0),
             drop_time: parse_num(map, "dropTime", 0.0),

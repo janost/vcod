@@ -1,0 +1,28 @@
+# Retail United Offensive 1.51b Linux dedicated server, 2026-12-03, one client:
+#   COD_DIR=<stock 1.5 main/ + uo/> COD_VERSION=uo PORT=34171 SECS=70 PROBE_UNTIL='PROBE (done|unsupported)' \
+#       tools/run_probe.sh client-probes/probe_satchelpick mp_carentan
+#   and, 6 s on, vcod --net-probe 127.0.0.1:34171 --game-dir <install> --mod-dir uo --probe-team allies
+#       --probe-weapon m1carbine_mp --probe-uo-weapon direct --probe-secs 60
+# probe: crates/gsc/tests/fixtures/semantics/client-probes/probe_satchelpick.gsc
+# PROBE lines: games_mp.log. crates/server/tests/satchelpick_uo_ab.rs replays it;
+# coduo-diff.md 12.1 reads it.
+PROBE start 9300
+PROBE slots 10300 start mp44_mp none colt_mp fraggrenade_mp smokegrenade_mp satchelcharge_mp none mp44_mp 1
+PROBE drop 10300 170 (845.71, 2226.28, 22.41)
+PROBE slots 10300 dropped mp44_mp none colt_mp fraggrenade_mp smokegrenade_mp none none mp44_mp 0
+PROBE slots 13300 walked mp44_mp none colt_mp fraggrenade_mp smokegrenade_mp none none mp44_mp 0
+PROBE trigger 13350 satchel none
+PROBE slots 13500 satchel mp44_mp none colt_mp fraggrenade_mp smokegrenade_mp satchelcharge_mp none mp44_mp 1
+PROBE trigger 21000 full refused
+PROBE slots 21000 full mp44_mp none colt_mp fraggrenade_mp smokegrenade_mp satchelcharge_mp none satchelcharge_mp 1
+PROBE trigger 22050 empty none
+PROBE slots 22200 empty mp44_mp none colt_mp fraggrenade_mp smokegrenade_mp satchelcharge_mp none satchelcharge_mp 1
+PROBE trigger 23750 binocular none
+PROBE slots 23900 binocular mp44_mp none colt_mp fraggrenade_mp smokegrenade_mp satchelcharge_mp binoculars_mp satchelcharge_mp 1
+PROBE trigger 25950 kar98k 174 mpweapon_mp44 (838.00, 2222.00, -22.87)
+PROBE slots 26100 kar98k kar98k_mp m1garand_mp colt_mp fraggrenade_mp smokegrenade_mp satchelcharge_mp binoculars_mp binoculars_mp 1
+PROBE kept 31100 kar98k (838.00, 2222.00, -22.87)
+PROBE trigger 32150 mp44 175 mpweapon_kar98k (838.00, 2222.00, -22.87)
+PROBE slots 32300 mp44 mp44_mp m1garand_mp colt_mp fraggrenade_mp smokegrenade_mp satchelcharge_mp binoculars_mp mp44_mp 1
+PROBE kept 37300 mp44 (838.00, 2222.00, -22.87)
+PROBE done 37800
