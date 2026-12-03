@@ -254,6 +254,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - On the rungs a strafe held under a full-rate climb never turns the sideways
   pace the grab carried in. Only a released key bleeds it, so bots let the
   key go while the body slides away from the rungs' middle.
+- On the rungs off the ground no fight, cover or look round takes the
+  climb's keys or view (`Bot::think_wander`): the hands are empty there.
+  Fighting, climbers hung 90 up mp_ship's hold ladder and held the bots
+  under them and at its foot (bot-navigation.md 3.13.49).
 - A bot backs down a drop the way `Gait::Creep` walks (`Bot::steer`), not
   `Gait::Backward`. Re-prove a backed drop with the creep.
 - A bot on a jump edge jumps by the walk's own rule (`nav::PinJump`: two
