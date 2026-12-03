@@ -1415,6 +1415,11 @@ otherwise.
   `SV_SpawnServer` builds a fresh one. `Cod4Level::take_carry(true)` hands
   it on, and round 2's blast order depends on it (cod4-collision.md
   3.4.1.5.1.1).
+- A dead player's end frame still runs `BG_PlayerAnimation` with his
+  death anim, so the next spawn starts the idle at 0. A clone's copied
+  clips miss the step of its first frame (its DObj is built after the
+  step pass): hold them a frame. Either slip moves a fresh corpse's hit
+  boxes by up to a unit in its first frames (cod4-collision.md 3.4.1.8.2).
 - Inline: `cod4-combat.md` 3.2 (the eye and gun angle bytes), 5 (the
   corpse's bit, `suicide`, the end-frame draw), 6.2 and 6.2.1 (1.7 takes a
   dropped weapon in the next frame's touch pass, falling or at rest, within

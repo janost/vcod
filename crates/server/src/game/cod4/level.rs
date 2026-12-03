@@ -1668,8 +1668,11 @@ impl Cod4Level {
         };
         // `ClientEndFrame` runs the hint pass dead or alive; a dead player's
         // only clears `cursorHint` (cod4-hud.md 20).
+        // A dead player's lerp frames take his death anim too: the next
+        // spawn's idle then starts at 0 (cod4-collision.md 3.4.1.8.2).
         if state == SessionState::Dead {
             self.update_cursor_hints(slot);
+            self.animate_body(slot);
         }
         if state == SessionState::Playing {
             self.rt.host.cod4_mut().corpse_source[slot] = Some(source);

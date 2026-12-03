@@ -35,6 +35,24 @@
 #   call (0x80ba12e). `level.time` is 0x836f8ac; the clone's anims are
 #   `entityState_t` +0xcc and +0xd0 (`PlayerCmd_ClonePlayer`'s copies,
 #   0x80ad1b6..0x80ad1c8).
+# - With CLONE_TREE set too, each clone's XAnim tree as `tree <where> <level.time>
+#   <entity>` and one `info` line per node, depth first in child order: `info
+#   <depth> <index> <animIndex> <name|-> <time> <oldTime> <loops> <blend left>
+#   <goal weight> <weight> <rate> <instant>`, the floats as bit patterns
+#   (`XAnimInfo`, 0x38 bytes from 0x140df040: +0xa next sibling, +0xc first
+#   child, +0x10 the anim index, +0x14 the leaf's parts, whose +0 is the clip's
+#   name; +0x18..+0x34 the state; the tree's +4 its root info). `where` is
+#   `live` and `clone` at `PlayerCmd_ClonePlayer` (0x80ad113, past
+#   `XAnimCloneAnimTree` 0x81c0ffc copying the client's server DObj tree into
+#   the corpse slot's), `pre` and `post` around `G_RunCorpse`'s
+#   `BG_PlayerAnimation` (0x80ba1e5, 0x80ba1ea; the corpse slot's `clientInfo_t`
+#   in ebx, its tree at +0x4a8) for the clone's first 300 ms, and `round` at a
+#   round's hit on a clone (0x8089fbf; the entity's server DObj, `SV_` 0x8125e12's
+#   table: 0x88e7780 by entity, 100-byte DObjs from 0x88e7fa0, the tree at +0).
+#   `ClientEndFrame`'s `BG_PlayerAnimation` call (0x80a6f52) writes `end <level.time>
+#   <entity> <legsAnim> <torsoAnim>` for a client whose anims changed or whose last
+#   call was not the frame before, and dumps its tree as `end` then and on the
+#   next two calls.
 # - `SV_TracePassed`'s temp box arm (the `CM_TempBoxModel` call at 0x817d9b5)
 #   writes `box <entity> <mins x y z> <maxs x y z> <contents> <svFlags>
 #   <origin x y z>` to $BOX_OUT when an entity's box or origin
@@ -53,6 +71,9 @@ inf = None
 st = {"stance": None, "boxes": {}, "press": {}, "anims": {}}
 CLONE_ANIMS = bool(os.environ.get("CLONE_ANIMS"))
 LEVEL_TIME = 0x836F8AC
+CLONE_TREE = CLONE_ANIMS and bool(os.environ.get("CLONE_TREE"))
+STEP_WATCH = CLONE_TREE and bool(os.environ.get("STEP_WATCH"))
+INFOS = 0x140DF040
 
 
 def f32(a):
@@ -158,6 +179,135 @@ def bits(a):
     return " ".join("%08x" % w for w in struct.unpack("<3I", mem(a, 12)))
 
 
+def u16(a):
+    return struct.unpack("<H", mem(a, 2))[0]
+
+
+def name_at(pp):
+    """The string a pointer at `pp` names, or `-`."""
+    try:
+        return mem(u32(pp), 64).split(b"\0")[0].decode("latin-1") or "-"
+    except gdb.MemoryError:
+        return "-"
+
+
+def info_lines(i, depth):
+    a = INFOS + 0x38 * i
+    leaf = u16(a + 0xC) == 0 and u32(a + 0x14) > 0x10000
+    name = name_at(u32(a + 0x14)) if leaf else "-"
+    t, ot = u32(a + 0x18), u32(a + 0x1C)
+    loops = struct.unpack("<HH", mem(a + 0x20, 4))
+    rest = struct.unpack("<5I", mem(a + 0x24, 20))
+    OUT.write("info %d %d %d %s %08x %08x %d/%d %s\n" % (
+        depth, i, u16(a + 0x10), name, t, ot, loops[0], loops[1],
+        " ".join("%08x" % w for w in rest)))
+    child = u16(a + 0xC)
+    while child:
+        info_lines(child, depth + 1)
+        child = u16(INFOS + 0x38 * child + 0xA)
+
+
+def tree(where, num, t):
+    if not t:
+        OUT.write("tree %s %d %d none\n" % (where, u32(LEVEL_TIME), num))
+        return
+    OUT.write("tree %s %d %d\n" % (where, u32(LEVEL_TIME), num))
+    root = u16(t + 4)
+    if root:
+        info_lines(root, 0)
+
+
+def dobj_tree(num):
+    k = struct.unpack("<h", mem(0x88E7780 + 2 * num, 2))[0]
+    return u32(0x88E7FA0 + 100 * k) if k else 0
+
+
+def fresh(num):
+    born = st.get("born", {}).get(num)
+    return born is not None and u32(LEVEL_TIME) - born <= 300
+
+
+def at_corpse_tree(where):
+    num = u32(reg("esi"))
+    if fresh(num):
+        t = u32(reg("ebx") + 0x4A8)
+        tree(where, num, t)
+        if where == "post":
+            watch_leaf("corpse%d" % num, t, "pb_stand_alert")
+
+
+def at_end_frame():
+    ent = reg("esi")
+    num, now = u32(ent), u32(LEVEL_TIME)
+    anims = (u32(ent + 0xCC), u32(ent + 0xD0))
+    last = st.setdefault("end", {}).get(num)
+    left = 0
+    if last is None or last[0] != anims or now - last[1] != 50:
+        OUT.write("end %d %d %d %d\n" % (now, num, anims[0], anims[1]))
+        left = 3
+    elif last[2]:
+        left = last[2]
+    if left:
+        tree("end", num, dobj_tree(num))
+    st["end"][num] = (anims, now, max(left - 1, 0))
+    if num == 1 and last is not None and last[0][0] == 0 and anims[0] & 0x1FF == 185:
+        st["idle_at"] = now
+    if num == 1 and st.get("idle_at") and now - st["idle_at"] == 50:
+        watch_leaf("live%d" % st["idle_at"], dobj_tree(num), "pb_stand_alert")
+
+
+class W(gdb.Breakpoint):
+    """A write watch on an info's time (+0x18) logging the writer's pc and
+    the return addresses up the frame chain, `left` times."""
+
+    def __init__(self, tag, addr, left):
+        super().__init__("*(unsigned int *)0x%x" % addr, gdb.BP_WATCHPOINT, gdb.WP_WRITE,
+                         internal=True)
+        self.tag, self.addr, self.left = tag, addr, left
+
+    def stop(self):
+        ebp, rets = reg("ebp"), []
+        for _ in range(6):
+            try:
+                rets.append("%x" % u32(ebp + 4))
+                ebp = u32(ebp)
+            except gdb.MemoryError:
+                break
+        OUT.write("step %s %d pc %x time %08x up %s\n" % (
+            self.tag, u32(LEVEL_TIME), reg("eip"), u32(self.addr), " ".join(rets)))
+        self.left -= 1
+        if self.left <= 0:
+            self.enabled = False
+        return False
+
+
+def watch_leaf(tag, t, name):
+    if not STEP_WATCH or not t or tag in st.setdefault("watched", set()):
+        return
+    def walk(i):
+        a = INFOS + 0x38 * i
+        child = u16(a + 0xC)
+        if not child and u32(a + 0x14) > 0x10000 and name_at(u32(a + 0x14)) == name:
+            return a
+        while child:
+            found = walk(child)
+            if found:
+                return found
+            child = u16(INFOS + 0x38 * child + 0xA)
+        return None
+    a = walk(u16(t + 4)) if u16(t + 4) else None
+    if a:
+        st["watched"].add(tag)
+        W(tag, a + 0x18, 6)
+
+
+def at_cloned_tree():
+    num = u32(reg("edi"))
+    st.setdefault("born", {})[num] = u32(LEVEL_TIME)
+    tree("live", num, u32(reg("ebp") - 0x14))
+    tree("clone", num, u32(reg("esi") + 0x4B4))
+
+
 def at_round_ent():
     ent = reg("edx")
     num = u32(ent) if ent else 1022
@@ -170,6 +320,8 @@ def at_round_ent():
         OUT.write("round ent %d clone %d %d %x %s %s\n" % (
             num, u32(ent + 0xCC), u32(ent + 0xD0), u32(ent + 8), bits(ent + 0x13C),
             vec(ent + 60)))
+        if CLONE_TREE:
+            tree("round", num, dobj_tree(num))
 
 
 def at_cloned():
@@ -218,4 +370,9 @@ if CLONE_ANIMS:
     B(0x80AD1E5, at_cloned)
     B(0x80BA12E, lambda: corpse_move("pre"))
     B(0x80BA133, lambda: corpse_move("post"))
+if CLONE_TREE:
+    B(0x80AD113, at_cloned_tree)
+    B(0x80BA1E5, lambda: at_corpse_tree("pre"))
+    B(0x80BA1EA, lambda: at_corpse_tree("post"))
+    B(0x80A6F52, at_end_frame)
 gdb.execute("continue")

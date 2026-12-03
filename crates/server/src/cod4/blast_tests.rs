@@ -1058,6 +1058,9 @@ struct Round {
     legs: Vec<Leg>,
     clone: Option<(Vec3, Vec3)>,
     third: Option<Vec3>,
+    /// The clone's leaves at the round, where the take dumped its tree:
+    /// each clip's name, node time and weight bits.
+    leaves: Option<Vec<(String, u32, u32)>>,
 }
 
 /// One take's round row (`clone-rounds-mp_crash-1.7.txt`): the kill's
@@ -1075,6 +1078,7 @@ struct CloneTake {
 fn clone_takes(text: &str) -> Vec<CloneTake> {
     let mut takes: Vec<CloneTake> = Vec::new();
     let mut in_row = false;
+    let mut tree = false;
     for l in text.lines().filter(|l| !l.starts_with('#')) {
         let w: Vec<&str> = l.split(' ').collect();
         let f = |i: usize| w[i].parse::<f32>().unwrap();
@@ -1089,8 +1093,21 @@ fn clone_takes(text: &str) -> Vec<CloneTake> {
             in_row = false;
             continue;
         }
+        if w[0] != "info" {
+            tree = false;
+        }
         let t = takes.last_mut().unwrap();
+        let hex = |s: &str| u32::from_str_radix(s, 16).unwrap();
         match w.as_slice() {
+            ["tree", where_, ..] => tree = *where_ == "round" && in_row,
+            ["info", _, _, _, name, time, _, _, _, _, weight, ..] if tree && *name != "-" => {
+                let round = t.rounds.last_mut().unwrap();
+                let leaves = round.leaves.get_or_insert_default();
+                // A round's later legs dump the same tree again.
+                if !leaves.iter().any(|l| l.0 == *name) {
+                    leaves.push((name.to_string(), hex(time), hex(weight)));
+                }
+            }
             ["log", at, "PROBE", "clone", "killed", "victim", _, d] => {
                 t.killed_at = at.parse().unwrap();
                 t.duration = d.parse().unwrap();
@@ -1152,15 +1169,16 @@ fn stand_at(level: &mut Cod4Level, slot: usize, origin: Vec3) {
     level.set_view_pos(slot, [origin.x, origin.y, z], [0.0, 180.0, 0.0]);
 }
 
-/// The clone take's round rows on ours (cod4-collision.md 3.4.1.8.1): the
-/// victim dies on retail's ground point with the death anim its clone
-/// played, the third client stands where retail's stood, and each round's
-/// legs are traced on the same frames past the kill. The clone lands where
-/// retail's did, every leg meets what retail's met, from the second round
-/// on (150 ms past the kill) the clone's entry and exit lie within 0.15 of
-/// retail's along the leg and the third client takes retail's damage. The
-/// first round, two frames into the death anim, parts by up to 1.2 units
-/// and its damage by up to 2.
+/// The clone take's round rows on ours (cod4-collision.md 3.4.1.8.1,
+/// 3.4.1.8.2): the victim dies once, respawns 500 ms before the kill as the
+/// probe's does, and dies on retail's ground point with the death anim its
+/// clone played; the third client stands where retail's stood, and each
+/// round's legs are traced on the same frames past the kill. The clone
+/// lands where retail's did, its tree holds the leaves take 4 dumped at
+/// each round bit for bit, every leg meets what retail's met, the clone's
+/// entry and exit lie within 0.01 of retail's along the leg and the third
+/// client takes retail's damage, from the first round (50 ms past the
+/// kill) on.
 #[test]
 fn rounds_through_a_fresh_clone_meet_it_as_retails() {
     const TAKE: &str =
@@ -1170,10 +1188,11 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
     let ground = Vec3::new(429.0, 126.0, f32::from_bits(0x4306_a455));
     let p = &crate::game::cod4::COD4_HOST_PROTO;
     let takes = clone_takes(TAKE);
-    assert_eq!(takes.len(), 3);
+    assert_eq!(takes.len(), 4);
     for (k, take) in takes.iter().enumerate() {
         assert_eq!(take.rounds.len(), 3);
-        let kill_ms = ACT_MS + 500;
+        let spawn_ms = ACT_MS + 500;
+        let kill_ms = spawn_ms + 500;
         let mut killed = None;
         let mut bad = Vec::new();
         let mut damage = Vec::new();
@@ -1191,6 +1210,30 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 }
                 stand_at(level, 0, ground);
                 stand_at(level, 1, take.rounds[0].third.unwrap());
+                // The probe's victim dies once and respawns 500 ms before
+                // the kill, so its idle starts then.
+                assert_eq!(level.kill_command(0), None);
+            }
+            if svs == spawn_ms {
+                let id = level.rt.client_entity(0).unwrap();
+                level.rt.with_host(|h, cx| {
+                    let state = cx.intern_folded("sessionstate");
+                    let playing = Value::String(cx.intern_exact("playing"));
+                    h.write_field(cx, id, state, playing).unwrap();
+                    let args = [
+                        Value::Vector(ground.to_array()),
+                        Value::Vector([0.0, 180.0, 0.0]),
+                    ];
+                    crate::game::builtins::entity::spawn(
+                        h,
+                        cx,
+                        Some(vcod_gsc::Target::Entity(id)),
+                        &args,
+                    )
+                    .unwrap();
+                    let health = cx.intern_folded("health");
+                    h.write_field(cx, id, health, Value::Int(100)).unwrap();
+                });
             }
             if svs == kill_ms {
                 for s in 0..2 {
@@ -1233,14 +1276,38 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
             let origin = b.cod2.unwrap().origin.to_array().map(f32::to_bits);
             let angles = crate::game::corpse::field_vec(&b.state, p, "apos.trBase");
             let (want, turned) = round.clone.unwrap();
-            if origin != want.to_array().map(f32::to_bits) || !angles.abs_diff_eq(turned, 1e-4) {
+            // Take 4's clone, dragged by anim 39's root, lands up to 2 ulps
+            // off retail's (cod4-collision.md 3.4.1.8.2); the others on its bits.
+            let ulps = origin
+                .iter()
+                .zip(want.to_array().map(f32::to_bits))
+                .map(|(&a, b)| (a as i32).wrapping_sub(b as i32).unsigned_abs())
+                .max()
+                .unwrap();
+            if ulps > if k == 3 { 2 } else { 0 } || !angles.abs_diff_eq(turned, 1e-4) {
                 bad.push(format!(
                     "take {} round {r}: clone at {origin:x?} {angles}",
                     k + 1
                 ));
             }
-            if let Some(o) = round.third {
-                stand_at(level, 1, o);
+            // A round no retail leg met the third on finds it off the line
+            // here too: the knockback the earlier rounds gave it took
+            // retail's aside.
+            let third = take.rounds[0].third.unwrap() + Vec3::new(0.0, 0.0, 200.0);
+            stand_at(level, 1, round.third.unwrap_or(third));
+            if let Some(want) = &round.leaves {
+                let [(legs, ours), (torso, none)] = level.corpse_leaves_for_test(corpse).unwrap();
+                assert_eq!((legs, torso, none.len()), (1.0, 0.0, 0));
+                let ours: Vec<_> = ours
+                    .iter()
+                    .map(|l| (l.clip.clone(), l.time.to_bits(), l.weight.to_bits()))
+                    .collect();
+                if &ours != want {
+                    bad.push(format!(
+                        "take {} round {r}: {ours:x?}, retail {want:x?}",
+                        k + 1
+                    ));
+                }
             }
             let ours = |n: u32| match n {
                 1022 => None,
@@ -1265,7 +1332,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 let off = got.map_or(0.0, |g| (g.0 - leg.fraction) * leg.end.distance(leg.start));
                 let tolerance = match leg.met {
                     Some(1022) => 0.01,
-                    Some(n) if n >= 64 && r > 0 => 0.15,
+                    Some(n) if n >= 64 => 0.01,
                     _ => f32::INFINITY,
                 };
                 if got.map(|g| g.1) != want || off.abs() > tolerance {
@@ -1299,8 +1366,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
             .collect();
         println!("take {}: retail {retail:?}, ours {damage:?}", k + 1);
         assert_eq!(damage.len(), 3);
-        assert!((damage[0] - retail[0]).abs() <= 2, "{retail:?} {damage:?}");
-        assert_eq!(damage[1..], retail[1..]);
+        assert_eq!(damage, retail);
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 }
