@@ -14,6 +14,23 @@ pub(super) const REACH: f32 = 24.0;
 /// (383, -916, 76) reaches 7 with a tank over its stair, of the 7 676 it
 /// reaches without.
 const PEN_NODES: usize = 64;
+
+/// How far under a point goal its floor is looked for ([`goal_floor`]):
+/// a noise is heard chest high, a muzzle's up to the eye.
+const GOAL_FLOOR: f32 = vcod_common::pmove::VIEW_STAND;
+
+/// Where a point goal is mapped to a node from: the floor under `p`, else
+/// `p`. A point is feet or chest high ([`crate::bots::Goal::To`]), and
+/// [`NavGraph::goal_node`] weighs height four times: a gunshot heard chest
+/// high over UO mp_arnhem's floor at (-1874, 488, 54) mapped to a top 113
+/// across and 42 up, level with the chest, a dead end a bot jumped onto,
+/// walked off and planned back to (bot-navigation.md 3.13.57).
+fn goal_floor(world: Option<&CollisionWorld>, p: [f32; 3]) -> [f32; 3] {
+    world
+        .and_then(|w| floor_under(w, Vec3::from(p), GOAL_FLOOR))
+        .map_or(p, Into::into)
+}
+
 /// How far a body may move off where [`Follower::boxed_in`] found it with
 /// no way out and still be in the same pit.
 const BOXED_REACH: f32 = 32.0;
@@ -651,7 +668,8 @@ impl Follower {
                 // farther off the graph than `RETARGET` moves only with the
                 // node it maps to (bot-navigation.md, "A goal far off the
                 // graph, the ladders again, 2026-11-14").
-                let target = g.goal_node(p).map(|t| g.nodes[t as usize]);
+                let q = goal_floor(world, p);
+                let target = g.goal_node(q).map(|t| g.nodes[t as usize]);
                 let off = |d: u32| {
                     let n = g.nodes[d as usize];
                     (n.distance(Vec3::from(p)) > RETARGET
@@ -690,15 +708,15 @@ impl Follower {
                             self.best = k.best;
                             self.idle = k.idle;
                         }
-                        None => self.dest = g.goal_node(p),
+                        None => self.dest = g.goal_node(q),
                     }
                 } else if self.arrived {
                     let fell = here.z < self.arrived_at.z - ARRIVED_DROP;
                     if !fell && self.walled_off(g, world, here, p).is_none() {
-                        return Some(self.arrival(g, p));
+                        return Some(self.arrival(g, world, p));
                     }
                     self.reset();
-                    self.dest = g.goal_node(p);
+                    self.dest = g.goal_node(q);
                 }
             }
         }
@@ -1067,7 +1085,7 @@ impl Follower {
                     }
                     self.arrived = true;
                     self.arrived_at = here;
-                    Some(self.arrival(g, p))
+                    Some(self.arrival(g, world, p))
                 }
                 _ => {
                     self.dest = None;
@@ -2195,8 +2213,8 @@ impl Follower {
     /// Where a walked-out point goal is headed: the point, or the
     /// destination node when [`NavGraph::goal_node`] kept it off a perch
     /// the point stands on.
-    fn arrival(&self, g: &NavGraph, p: [f32; 3]) -> [f32; 3] {
-        match (self.dest, g.nearest(p)) {
+    fn arrival(&self, g: &NavGraph, world: Option<&CollisionWorld>, p: [f32; 3]) -> [f32; 3] {
+        match (self.dest, g.nearest(goal_floor(world, p))) {
             (Some(d), Some(n)) if d != n && g.perches.contains(&n) => g.nodes[d as usize].into(),
             _ => p,
         }
@@ -2294,7 +2312,7 @@ impl Follower {
         here: Vec3,
         p: [f32; 3],
     ) -> Option<u32> {
-        let (w, d, t) = (world?, self.dest?, g.goal_node(p)?);
+        let (w, d, t) = (world?, self.dest?, g.goal_node(goal_floor(world, p))?);
         (t != d && g.reaches(d, t) && !straight_sweep(w, here, g.nodes[t as usize])).then_some(t)
     }
 
@@ -3401,6 +3419,35 @@ mod tests {
         );
     }
 
+    /// A point goal heard chest high over a floor node maps to that node,
+    /// not to a top beside it level with the chest (UO mp_arnhem's dead
+    /// end at (-1968, 425, 96), bot-navigation.md 3.13.57).
+    #[test]
+    fn a_chest_high_point_goal_maps_to_the_node_on_the_floor_under_it() {
+        use crate::bots::Goal;
+        // A block 42 high, its top's node 60 across from the point.
+        let world = vcod_common::collision::test_world(&[(
+            Vec3::new(44.0, -64.0, 0.0),
+            Vec3::new(108.0, 64.0, 42.0),
+        )]);
+        let body = Vec3::new(-96.0, 0.0, 0.125);
+        let under = Vec3::new(0.0, 0.0, 0.125);
+        let top = Vec3::new(60.0, 0.0, 42.125);
+        let g = NavGraph::from_parts(vec![body, under, top], vec![vec![1, 2], vec![0], vec![0]]);
+        let chest = under + Vec3::Z * 40.0;
+        let mut f = Follower::default();
+        f.waypoint(
+            &g,
+            Some(&world),
+            Goal::To(chest.into()),
+            body.into(),
+            Footing::STANDING,
+            &mut 1000,
+            &mut || 0,
+        );
+        assert_eq!(f.dest, Some(1));
+    }
+
     /// Stuck short of a plan's first node, the nearest to the body but over
     /// a pit no walk crosses, the plan after the rest starts at a node a
     /// walk from the body reaches, not at the nearest again (mp_cassino's
@@ -3965,8 +4012,8 @@ mod tests {
             dest: g.goal_node([64.0, 0.0, 0.0]),
             ..Follower::default()
         };
-        assert_eq!(f.arrival(&g, [64.0, 0.0, 0.0]), [32.0, 0.0, 0.0]);
-        assert_eq!(f.arrival(&g, [0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
+        assert_eq!(f.arrival(&g, None, [64.0, 0.0, 0.0]), [32.0, 0.0, 0.0]);
+        assert_eq!(f.arrival(&g, None, [0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
         let Some(world) = map_world("mp_ship") else {
             return;
         };

@@ -189,7 +189,8 @@ pub enum Goal {
     Hold,
     /// Anywhere far: the server picks a spot and keeps it until reached.
     Roam,
-    /// A point, feet or chest high.
+    /// A point, feet or chest high; the follower maps it to a node from the
+    /// floor under it.
     To([f32; 3]),
     /// Anywhere far from a threat: the server picks a spot away from it and
     /// keeps it until reached or the threat moves.
