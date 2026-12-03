@@ -46,7 +46,10 @@ them on vcod.
   the kernel arm that wrote its fraction last and what the builtin returns
   (cod4-collision.md 3.4, 3.4.1). 1.7 has no stance builtin:
   `tools/re/cod4_body_stance_gdb.py` holds a test client crouched or prone
-  on a `PROBE body stance` log line (cod4-collision.md 3.4.1.7).
+  on a `PROBE body stance` log line (cod4-collision.md 3.4.1.7), and presses
+  its melee or attack key on a `PROBE body press` line (3.4.1.8). Without
+  it a test client's cmd is random: it turns, walks and may fire
+  (`sv_botsPressAttackBtn`).
 - Run the retail CoD2 and CoD4 Linux servers only inside `unshare -rn`.
   A new namespace's loopback is down: run `ip link set lo up` inside it
   before a probe client joins `127.0.0.1`.

@@ -90,13 +90,13 @@ impl DropRing {
     /// gone; with all of them live, in the slot whose holder `far` scores
     /// highest (the first on a tie), returning the entity it evicts. 1.1d's
     /// ring is 32 slots whose score counts only intermission clients, so it
-    /// evicts slot 0 every time (section 8); 1.5b's and UO's is
+    /// evicts slot 0 every time (section 8); 1.5b's, UO's and CoD2's is
     /// `g_maxDroppedWeapons` slots scored by the squared distance to the
-    /// nearest playing client (coduo-diff.md 12.1).
+    /// nearest playing client (coduo-diff.md 12.1, cod2-combat.md 6.3).
     ///
     /// `by_number` is 1.1d's ring, which holds entity numbers and tests only
     /// `inuse`: a number another entity took since still holds its slot,
-    /// and the eviction frees that entity. 1.5b's and UO's
+    /// and the eviction frees that entity. 1.5b's, UO's and CoD2's
     /// `G_FreeEntityRefs` clears a slot when its entity is freed, so there a
     /// reused number is never held (items doc 8).
     pub fn claim(
@@ -133,9 +133,9 @@ impl DropRing {
     }
 }
 
-/// 1.5b's and UO's eviction score for a drop at `at`: the squared distance
-/// to the nearest connected, playing client, from 9.99998e11 with none
-/// (UO 0x54e04..0x54e9b, 1.5b 0x4bc4f).
+/// 1.5b's, UO's and CoD2's eviction score for a drop at `at`: the squared
+/// distance to the nearest connected, playing client, from 9.99998e11 with
+/// none (UO 0x54e04..0x54e9b, 1.5b 0x4bc4f, `cod2_lnxded` 0x810604c).
 fn nearest_player_sq(host: &mut GameHost, cx: &mut Cx, players: &[Vec3], id: EntId) -> f32 {
     let at = host.vec_field(cx, id, "origin");
     players
@@ -697,15 +697,21 @@ pub(crate) fn launch(
     link(host, cx, id, CONTENTS_ITEM);
     host.ents
         .schedule(id, ThinkFn::ClearOwner, now + OWNER_LOCKOUT_MS);
-    let by_number = host.profile.items.drop_ring_by_number;
-    let old = if host.profile.items.drop_ring_farthest {
-        let cap = host
-            .cvars
-            .get("g_maxDroppedWeapons")
-            .trim()
-            .parse::<i32>()
-            .unwrap_or(0)
-            .clamp(1, DROP_RING as i32) as usize;
+    hold_drop(host, cx, id);
+    Ok(id)
+}
+
+/// The new drop `id`'s slot in the drop ring, freeing the drop it evicts:
+/// at the next frame's think on 1.1d, 1.5b and UO, at once on CoD2
+/// (`ItemRules::drop_ring_free_now`).
+fn hold_drop(host: &mut GameHost, cx: &mut Cx, id: EntId) {
+    let rules = &host.profile.items;
+    let old = if rules.drop_ring_farthest {
+        let cap = match host.cvars.get("g_maxDroppedWeapons").trim() {
+            "" => 16,
+            v => v.parse::<i32>().unwrap_or(0),
+        }
+        .clamp(1, DROP_RING as i32) as usize;
         let players = playing_origins(host, cx);
         let mut scores = std::collections::HashMap::new();
         let held: Vec<EntId> = host.drop_ring.slots.iter().flatten().copied().collect();
@@ -714,19 +720,30 @@ pub(crate) fn launch(
             scores.insert(e, score);
         }
         let far = |e: EntId| scores.get(&e).copied().unwrap_or(0.0);
-        host.drop_ring.claim(&host.ents, by_number, id, cap, &far)
-    } else {
         host.drop_ring
-            .claim(&host.ents, by_number, id, DROP_RING, &|_| 0.0)
+            .claim(&host.ents, rules.drop_ring_by_number, id, cap, &far)
+    } else {
+        host.drop_ring.claim(
+            &host.ents,
+            rules.drop_ring_by_number,
+            id,
+            DROP_RING,
+            &|_| 0.0,
+        )
     };
-    if let Some(old) = old {
-        host.ents.schedule(old, ThinkFn::Free, now + 1);
+    match old {
+        Some(old) if rules.drop_ring_free_now => host.free_entity(old),
+        Some(old) => host
+            .ents
+            .schedule(old, ThinkFn::Free, host.level_time_ms + 1),
+        None => {}
     }
-    Ok(id)
 }
 
 /// `r.currentOrigin` of every client the ring's score counts: connected
-/// (`client+0x4520`, 1.5b `+0x20e8`, is 2) and `sessionstate` playing.
+/// (`client+0x4520`, 1.5b `+0x20e8`, CoD2 `+0x26c4`, is 2) and
+/// `sessionstate` playing. CoD2's is the origin its last think stored;
+/// CoD1's the one at its last link.
 fn playing_origins(host: &mut GameHost, cx: &mut Cx) -> Vec<Vec3> {
     let atom = cx.intern_folded("sessionstate");
     let mut out = Vec::new();
@@ -741,7 +758,12 @@ fn playing_origins(host: &mut GameHost, cx: &mut Cx) -> Vec<Vec3> {
             Value::String(s) => cx.resolve(s) == "playing",
             _ => false,
         };
-        if playing {
+        if !playing {
+            continue;
+        }
+        if host.as_cod2().is_some() {
+            out.push(host.vec_field(cx, player, "origin"));
+        } else {
             out.push(Vec3::from(host.clients[slot].link_origin));
         }
     }
@@ -1480,6 +1502,45 @@ mod tests {
         assert!(freeing(&host, ids[1]), "the drop 2000 off is evicted");
         for id in [ids[0], ids[2], ids[3]] {
             assert!(!freeing(&host, id));
+        }
+    }
+
+    /// CoD2: the ring is `g_maxDroppedWeapons` (16 unset) drops, and the
+    /// seventeenth frees the one farthest from where the playing client's
+    /// think left him at once, not at the next frame (cod2-combat.md 6.3).
+    #[test]
+    fn a_full_cod2_ring_frees_the_drop_farthest_from_the_players_at_once() {
+        let mut vm = vcod_gsc::Vm::new();
+        let mut host = GameHost::new(&crate::game::profile::COD2, vec![String::new(); 2048]);
+        host.clients[0].roster = Some(crate::game::scoreboard::RosterSlot {
+            active: true,
+            ..Default::default()
+        });
+        let ids = vm.with_cx(|cx| {
+            let origin = cx.intern_folded("origin");
+            let player = host.ents.spawn_client(cx, 0, None).unwrap();
+            let state = Value::String(cx.intern_exact("playing"));
+            let atom = cx.intern_folded("sessionstate");
+            host.set_field(cx, player, atom, state).unwrap();
+            host.set_field(cx, player, origin, Value::Vector([5000.0, 0.0, 0.0]))
+                .unwrap();
+            (0..17)
+                .map(|i| {
+                    let id = host.ents.spawn(cx).unwrap();
+                    let x = if i == 7 {
+                        0.0
+                    } else {
+                        5000.0 + 10.0 * i as f32
+                    };
+                    host.set_field(cx, id, origin, Value::Vector([x, 0.0, 0.0]))
+                        .unwrap();
+                    hold_drop(&mut host, cx, id);
+                    id
+                })
+                .collect::<Vec<_>>()
+        });
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(host.ents.get(*id).is_none(), i == 7, "drop {i}");
         }
     }
 

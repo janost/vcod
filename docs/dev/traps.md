@@ -254,6 +254,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - On the rungs a strafe held under a full-rate climb never turns the sideways
   pace the grab carried in. Only a released key bleeds it, so bots let the
   key go while the body slides away from the rungs' middle.
+- On the rungs off the ground no fight, cover or look round takes the
+  climb's keys or view (`Bot::think_wander`): the hands are empty there.
+  Fighting, climbers hung 90 up mp_ship's hold ladder and held the bots
+  under them and at its foot (bot-navigation.md 3.13.49).
 - A bot backs down a drop the way `Gait::Creep` walks (`Bot::steer`), not
   `Gait::Backward`. Re-prove a backed drop with the creep.
 - A bot on a jump edge jumps by the walk's own rule (`nav::PinJump`: two
@@ -284,6 +288,19 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   bots that passed the node a few units off into it, fall after fall.
   Dropping the edges whose walk falls further, off a ledge, raised 1.1
   mp_ship's `tdm` stalls (bot-navigation.md 3.13.43).
+- A node is not passed early while a walled-in pocket lies within 2 units
+  of the run on from the body and none lies beside the run from the node
+  itself (`Follower::pocket_ahead`): the body closes on the node first. A body that passes a unit off a
+  pocket's tail arrives or falls in by turns, so no walk from it decides.
+  Passed 18 to 21 off, bots turned over mp_cassino's roof dent at UO and
+  fell in. Without the wall test, every dip beside a run counted: the
+  check fired at mp_ship's ladder heads and stairs and raised its `tdm`
+  stalls (bot-navigation.md 3.13.48).
+- A jump edge's top is held for the next edge (`creep_top`, `rest_top`)
+  only once the jump is made (`Follower::jump_made`). Held from the
+  foot's side, bots crept across mp_cassino's roof dent at UO, fell in
+  short of the top and jumped straight up with no key, again and again
+  (bot-navigation.md 3.13.48).
 - A jump edge whose walk on from where the body passed its first node
   arrives without the jump cues none (`walked_jump`) only while the body
   closes on the top. Held off for good, a bot on mp_chateau's stair at UO
@@ -1142,6 +1159,11 @@ otherwise.
 - A sound blend entity (`eType` 9) is never drawn, so `step`'s entity
   positions never move its voice. `AudioSystem::set_sound_blends` places it
   on its vehicle every frame (coduo-diff.md 16).
+- A stock lmg has no `fireSound`: its shots sound only through the fire
+  loop, which arms on a player body's event alone. The own shots come off
+  the prediction, so `play::events::game_event` must build them as
+  `ET_PLAYER` with the mount and seat bits; with `eType` 0 the own MG was
+  silent (coduo-diff.md 19.1, "MG fire loop").
 
 ### UO bots
 
@@ -1201,7 +1223,15 @@ otherwise.
   of contact (bot-navigation.md 3.13.36). Backing to a waypoint behind,
   steered by the back, a look-ahead cut short at a bend, and braking into
   bends at speed were measured and not kept; the braking moved the UO
-  bots gate's seed 17 into 3.13.22's roof dent fall (3.13.36).
+  bots gate's seed 17 into 3.13.22's roof dent fall (3.13.36). Measured
+  again later, the braking, a brake on tight nodes ahead and a shut-out
+  widened to 50 degrees off the nose cut no contact clocks (3.13.46).
+- A hull whose probe strikes an underside (normal straight down) stands
+  dead under every key: `collide` puts back the committed pose and
+  velocity and pushes along the normal only. The fit's box (18 to 66
+  over a node) does not reach what a pitched hull's probes reach, so
+  mp_cassino's hill under a building's overhang holds tanks that leave
+  their route for it (bot-navigation.md 3.13.46).
 
 ## CoD2 1.3
 

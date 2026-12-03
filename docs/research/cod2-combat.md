@@ -1084,9 +1084,7 @@ has only one with a goal weight). Test `a_corpse_falls_and_rests`
   owner the dropper. It launches from the player's origin raised half its
   box's height, along its yaw at `g_dropForwardSpeed` (10) and up at
   `g_dropUpSpeedBase + crandom() * g_dropUpSpeedRand` (10, 5),
-  `TR_GRAVITY`, a think at +1000. It is kept in a ring of
-  `g_maxDroppedWeapons` (16, 1..32) that evicts the slot farthest from
-  every playing client.
+  `TR_GRAVITY`, a think at +1000. It is kept in the drop ring (6.3.1).
 - On `cod2_lnxded` the launch is at 0x81063d4. INFERRED (carried over
   from vcod's port, `game::cod2_items::launch_off`, not re-read).
 - `crandom` is `2 * rand() / 2^31 - 1` (Mac 0x2cf1a). VERIFIED.
@@ -1166,8 +1164,58 @@ vcod:
   `weapAnim`, `weapons`, `weaponslots`, the events, the `a` and the
   kar98k's spot match each snapshot. Test
   `a_dead_players_weapon_drops_and_is_swapped_up` (`game::cod2_gaps`).
-- Open: `g_maxDroppedWeapons`' ring (1.1's 32, `item::DROP_RING`, is
-  kept), the no-slot rule above, the clear of contents 0x200000.
+- `item::hold_drop` keeps a drop in the ring of 6.3.1
+  (`ItemRules::drop_ring_farthest` and `drop_ring_free_now`). Test
+  `a_full_cod2_ring_frees_the_drop_farthest_from_the_players_at_once`
+  (`game::item`).
+- Open: the no-slot rule above, the clear of contents 0x200000.
+
+#### 6.3.1 The drop ring
+
+Addresses are `cod2_lnxded`'s unless marked Mac.
+
+- **The cvar.** `g_maxDroppedWeapons` is a `Dvar_RegisterInt` of default
+  16, min 1, max 32, flags 0x1000 (0x8108740..0x810875f, the name at
+  0x815a63f, the dvar pointer stored at 0x87a2438). VERIFIED (the
+  instructions). The code clamps nothing: the dvar's domain is the bound.
+  vcod clamps the value it reads to 1..32. INFERRED, that retail refuses a
+  value outside the domain (not read).
+- **The slot pick** (0x8105ffa..0x810612e, one function; the Mac build
+  inlines it in `Drop_Item`, Mac 0x1b1128). Its one caller, 0x81061cc
+  (the item's spawn, box, contents and think: `LaunchItem` by its shape,
+  INFERRED), calls it (0x8106201) after `G_Spawn` (0x81061f9), so the new
+  item never takes the evicted one's number. VERIFIED (the instructions):
+  - it walks the ring (`level+0x1d58`, 0x864e0d8, 32 entity pointers) up
+    to the dvar's integer (`+8` of the dvar, 0x810600f) and returns the
+    first null slot (0x810603b);
+  - each held slot scores the squared distance (`Vec3DistanceSq`,
+    0x80a4116, the result stored as a float at 0x81060b8) from the item's
+    `r.currentOrigin` (`+0x138`) to each client's entity's
+    `r.currentOrigin` (0x8716538, `g_entities + 0x138`) over
+    `level.maxclients` (0x864c564), keeping the smallest (`ja` at 0x81060c6,
+    strict), counting only clients whose `pers.connected` (`+0x26c4`) is 2
+    and `sessionState` (`+0x26a8`) is 0 (playing), from 9.99998e11
+    (0x5368d487, 0x810604c) with none;
+  - the highest score strictly above the last wins, from -1.0 (0xbf800000,
+    0x8106007), the first slot on a tie (`ja` at 0x81060e4);
+  - with every slot up to the cap held, the winner is freed then and there
+    (`G_FreeEntity`, 0x8106111) and its slot nulled (0x8106119); no think
+    is scheduled.
+- **The ring holds pointers that a free clears.** `G_FreeEntity`
+  (0x811ee50) calls 0x811eb3e (0x811eebf; `G_FreeEntityRefs` by its shape,
+  INFERRED), whose last loop (0x811ec91..0x811ecbb, `cmpl $0x1f`) nulls
+  each of the 32 ring slots holding the freed entity (the store at
+  0x811ecab). VERIFIED (the instructions). So a slot whose drop was taken
+  or deleted is empty, and a reused entity number is never held, unlike
+  1.1d's ring of numbers (`cod11-items.md` 8).
+- **Against 1.5b and UO** (`coduo-diff.md` 12.1): the same cap, clients,
+  score, start values and tie rule; the difference is the free, which
+  1.5b and UO defer to a `G_FreeEntity` think at `level.time + 1`. The
+  evicted drop is gone from the snapshot of the frame that dropped the
+  new one. INFERRED, from the free's order (no capture).
+- **No timer.** A drop lives until it is taken, deleted, freed by
+  `G_RunItem` (6.3) or evicted here. INFERRED, from the absence of any
+  other free of an item.
 
 ## 7. Missiles and blasts
 
@@ -1285,7 +1333,7 @@ from the start.
 Done: the binoculars (1.8), the breath hold (`pmove::weapon::
 update_hold_breath`, cod2-movement.md 18), `G_CheckHitTriggerDamage` and
 rounds on entities (2.4.1), the corpse's fall, its root motion and
-`BodyEnd` (6.2), the dropped weapon and its pickup (6.3), the
+`BodyEnd` (6.2), the dropped weapon, its pickup and its ring (6.3), the
 `radiusDamage` builtin (7), the shot's angles and the bobbed muzzle,
 glibc's `rand()` and `holdrand` once a test pins their seed (9.6, 9.7),
 and `setWeaponSlotWeapon`'s and `giveMaxAmmo`'s rounds through CoD2's
@@ -1297,7 +1345,7 @@ Open:
 - the weapon slots' alt-weapon bookkeeping (`ps+0x555`, header of
   `pmove/weapon.rs`);
 - the corpse's startsolid re-trace (6.2);
-- `g_maxDroppedWeapons`, the no-slot touch, the contents clear (6.3);
+- the no-slot touch, the contents clear (6.3);
 - `radiusDamage`'s callback order (7). Its `CanDamage` probes past the
   static models and script models closed in 372324ec3 (7, `cod2_blast::passed`);
 - the look-at trace's smoke test (9.2);

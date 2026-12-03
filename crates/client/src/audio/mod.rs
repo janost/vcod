@@ -871,25 +871,12 @@ impl AudioSystem {
         }
     }
 
-    /// `CG_FireWeapon` arms a body's fire loop for `fireTime` + 51 ms when
-    /// its weapon has a `loopFireSound` (uo cgame 0x30047d20); only a player
-    /// body off a turret and out of a vehicle runs it (0x30045ca0).
+    /// `CG_FireWeapon` arms a body's fire loop for `fireTime` + 51 ms
+    /// ([`cues::fire_loop`]).
     fn start_fire_loop(&mut self, ev: &GameEvent) {
-        if !self.profile.uo
-            || !cues::fires_weapon(ev.event)
-            || ev.e_type != vcod_common::net::flags::ET_PLAYER
-            || ev.eflags & (crate::turret::EF_MOUNTED | vcod_common::net::flags::EF_IN_VEHICLE_V22)
-                != 0
-        {
-            return;
-        }
-        let weapon = crate::fx::registry::fire_weapon(ev);
-        let Some(w) = self.weapon_sounds.get(&weapon).and_then(Option::as_ref) else {
+        let Some((weapon, w)) = cues::fire_loop(ev, self.profile.uo, &self.weapon_sounds) else {
             return;
         };
-        if w.loop_fire.is_none() {
-            return;
-        }
         let ent = match ev.entity_num {
             u32::MAX => self.ps_entity,
             n => n,
