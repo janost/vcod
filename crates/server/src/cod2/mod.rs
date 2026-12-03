@@ -494,7 +494,7 @@ impl Cod2Server {
     }
 
     /// Why the live table refuses `name value`: the level's once one is
-    /// loaded, where the game registered its int dvars.
+    /// loaded, where the game registered its dvars' domains.
     fn cvar_refusal(&self, name: &str, value: &str) -> Option<String> {
         match self.game.level.as_ref() {
             Some(level) => level.rt.host.cvars.refusal(name, value),
@@ -507,10 +507,15 @@ impl Cod2Server {
         if self.cvar_refusal(name, value).is_some() {
             return;
         }
-        self.game.cvars.set(name, value);
-        // Retail has one dvar table; the level reads its own copy.
-        if let Some(level) = self.game.level.as_mut() {
-            level.rt.host.cvars.set(name, value);
+        // Retail has one dvar table; the level reads its own copy, which
+        // renders a value the way the dvar's domain stores it.
+        match self.game.level.as_mut() {
+            Some(level) => {
+                level.rt.host.cvars.set(name, value);
+                let stored = level.rt.host.cvars.get(name).to_string();
+                self.game.cvars.set(name, &stored);
+            }
+            None => self.game.cvars.set(name, value),
         }
         if name.eq_ignore_ascii_case("sv_hostname") {
             self.game.cfg.hostname = value.to_string();
