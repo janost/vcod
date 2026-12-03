@@ -2118,7 +2118,9 @@ fn give_way<W: BotWorld>(w: &W, slot: usize, teams: &[i32]) -> Option<Giving> {
 /// and the bots' give ways under way, `giving`. A teammate giving way is
 /// not given way to: two bots each shunning the other's node gave way to
 /// each other on 1.1's mp_rocket and stood out both latches
-/// (bot-navigation.md 3.13.34).
+/// (bot-navigation.md 3.13.34). Nor does a bot give way while a teammate
+/// gives way to it: a crowd on UO mp_carentan gave way along a chain, each
+/// stepping aside for the next, none walking on (3.13.52).
 fn give_way_among(
     body: &dyn Fn(usize) -> Option<Body>,
     g: Option<&NavGraph>,
@@ -2144,7 +2146,7 @@ fn give_way_among(
             ..*k
         });
     }
-    if !rests.get(&slot).is_some_and(Rest::still) {
+    if !rests.get(&slot).is_some_and(Rest::still) || giving.values().any(|k| k.mate == slot) {
         return None;
     }
     let team = teams.get(slot).copied()?;
@@ -2942,7 +2944,8 @@ mod tests {
     /// it is not at rest, nor to one walking up, nor to an enemy. Held up
     /// is read off his origin over the window, not his velocity: pressed
     /// into a bot on mp_cassino his read 12 to 90 by turns, and the give
-    /// way came and went with it (3.13.27). Nor to one giving way himself.
+    /// way came and went with it (3.13.27). Nor to one giving way himself,
+    /// nor while another teammate gives way to the bot (3.13.52).
     #[test]
     fn a_still_bot_gives_way_to_a_teammate_shunning_its_node() {
         let mut nodes: Vec<Vec3> = (0..5)
@@ -2997,23 +3000,22 @@ mod tests {
             from: mate,
             left: GIVE_WAY_TICKS,
         };
-        let gives_with = |still: bool, pace: f32, speed: f32, teams: &[i32], his: bool| {
-            let mut rests = BTreeMap::from([(0, Rest::default()), (1, Rest::default())]);
-            for t in 0..REST_TICKS {
-                if still || t == 0 {
-                    rests.get_mut(&0).unwrap().step(guard);
+        let gives_with =
+            |still: bool, pace: f32, speed: f32, teams: &[i32], giving: &[(usize, Giving)]| {
+                let mut rests = BTreeMap::from([(0, Rest::default()), (1, Rest::default())]);
+                for t in 0..REST_TICKS {
+                    if still || t == 0 {
+                        rests.get_mut(&0).unwrap().step(guard);
+                    }
+                    let back = (REST_TICKS - 1 - t) as f32 * pace;
+                    rests.get_mut(&1).unwrap().step(mate - Vec3::X * back);
                 }
-                let back = (REST_TICKS - 1 - t) as f32 * pace;
-                rests.get_mut(&1).unwrap().step(mate - Vec3::X * back);
-            }
-            let body = |s: usize| [Some(at(guard, 0.0)), Some(at(mate, speed))][s];
-            let giving: BTreeMap<usize, Giving> =
-                his.then_some((1, giving_mate)).into_iter().collect();
-            give_way_among(&body, Some(&g), &paths, &rests, &giving, 0, teams)
-                .map(|k| k.spot.to_array())
-        };
-        let gives =
-            |still, pace, speed, teams: &[i32]| gives_with(still, pace, speed, teams, false);
+                let body = |s: usize| [Some(at(guard, 0.0)), Some(at(mate, speed))][s];
+                let giving = BTreeMap::from_iter(giving.iter().copied());
+                give_way_among(&body, Some(&g), &paths, &rests, &giving, 0, teams)
+                    .map(|k| k.spot.to_array())
+            };
+        let gives = |still, pace, speed, teams: &[i32]| gives_with(still, pace, speed, teams, &[]);
         let team = [TEAM_AXIS, TEAM_AXIS];
         let aside = Some([96.0, 48.0, 0.0]);
         assert_eq!(gives(true, 0.0, 0.0, &team), aside);
@@ -3024,7 +3026,14 @@ mod tests {
         assert_eq!(gives(true, 0.0, 0.0, &[TEAM_AXIS, TEAM_ALLIES]), None);
         // Nor to one giving way himself: two on mp_rocket gave way to each
         // other (bot-navigation.md 3.13.34).
-        assert_eq!(gives_with(true, 0.0, 0.0, &team, true), None);
+        assert_eq!(gives_with(true, 0.0, 0.0, &team, &[(1, giving_mate)]), None);
+        // Nor while a third gives way to the guard: on UO mp_carentan a
+        // crowd gave way along a chain, none walking on (3.13.52).
+        let to_guard = Giving {
+            mate: 0,
+            ..giving_mate
+        };
+        assert_eq!(gives_with(true, 0.0, 0.0, &team, &[(2, to_guard)]), None);
         // With no node off his way, on along the corridor, away from him.
         assert_eq!(
             give_way_spot(&corridor, guard, mate, &[guard]),
