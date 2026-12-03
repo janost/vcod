@@ -49,6 +49,8 @@ struct Tally {
     flashes: usize,
     fire_sounds: usize,
     kicks: usize,
+    /// Fire events that armed UO's fire loop (`cues::fire_loop`).
+    fire_loops: usize,
     /// Fire events that flashed more than once or sounded more than once a
     /// barrel.
     doubled: usize,
@@ -221,6 +223,7 @@ fn dispatch(t: &mut Tally, ev: &GameEvent, ctx: &ResolveCtx, cue_ctx: &CueCtx) {
         .count();
     let calls = super::recoil::fire_calls(ev.event).max(1);
     t.fires += 1;
+    t.fire_loops += usize::from(cues::fire_loop(ev, cue_ctx.uo, cue_ctx.weapon_sounds).is_some());
     t.flashes += flashes;
     t.fire_sounds += sounds;
     t.doubled += usize::from(flashes > 1 || sounds > calls);
@@ -345,6 +348,29 @@ fn a_uo_autofire_capture_plays_each_shot_once() {
         "mp_carentan",
     );
     assert_each_shot_once("autofire-uo", &t, &brought, 29);
+}
+
+/// UO's own mg30cal deployed and fired (coduo-movement.md 7.1): it has no
+/// `fireSound`, so each predicted shot is heard only through the fire loop
+/// it arms. Predicted events that read as no player body armed none.
+#[test]
+fn a_uo_bipod_capture_arms_the_fire_loop_on_each_own_shot() {
+    let Some(fs) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    let (t, brought) = replay_own(
+        &PROTOCOL_V22,
+        "mp_carentan-dm-slope-8ms-sprint-uo.txt",
+        &fs,
+        "mp_carentan",
+    );
+    let shots: usize = brought
+        .iter()
+        .filter(|(e, _)| cues::fires_weapon(**e))
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!((shots, t.fires), (5, 5), "{t:?}");
+    assert_eq!(t.fire_loops, 5, "{t:?}");
 }
 
 /// 1.1's movement script (moves_ab's `moves-1.1`): jumps, landings, stance

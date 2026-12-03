@@ -291,6 +291,19 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   bots that passed the node a few units off into it, fall after fall.
   Dropping the edges whose walk falls further, off a ledge, raised 1.1
   mp_ship's `tdm` stalls (bot-navigation.md 3.13.43).
+- A node is not passed early while a walled-in pocket lies within 2 units
+  of the run on from the body and none lies beside the run from the node
+  itself (`Follower::pocket_ahead`): the body closes on the node first. A body that passes a unit off a
+  pocket's tail arrives or falls in by turns, so no walk from it decides.
+  Passed 18 to 21 off, bots turned over mp_cassino's roof dent at UO and
+  fell in. Without the wall test, every dip beside a run counted: the
+  check fired at mp_ship's ladder heads and stairs and raised its `tdm`
+  stalls (bot-navigation.md 3.13.48).
+- A jump edge's top is held for the next edge (`creep_top`, `rest_top`)
+  only once the jump is made (`Follower::jump_made`). Held from the
+  foot's side, bots crept across mp_cassino's roof dent at UO, fell in
+  short of the top and jumped straight up with no key, again and again
+  (bot-navigation.md 3.13.48).
 - A jump edge whose walk on from where the body passed its first node
   arrives without the jump cues none (`walked_jump`) only while the body
   closes on the top. Held off for good, a bot on mp_chateau's stair at UO
@@ -1149,6 +1162,11 @@ otherwise.
 - A sound blend entity (`eType` 9) is never drawn, so `step`'s entity
   positions never move its voice. `AudioSystem::set_sound_blends` places it
   on its vehicle every frame (coduo-diff.md 16).
+- A stock lmg has no `fireSound`: its shots sound only through the fire
+  loop, which arms on a player body's event alone. The own shots come off
+  the prediction, so `play::events::game_event` must build them as
+  `ET_PLAYER` with the mount and seat bits; with `eType` 0 the own MG was
+  silent (coduo-diff.md 19.1, "MG fire loop").
 
 ### UO bots
 

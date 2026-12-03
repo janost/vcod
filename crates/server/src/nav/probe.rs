@@ -463,6 +463,72 @@ pub(super) fn straight_floor(world: &CollisionWorld, from: Vec3, to: Vec3) -> bo
     })
 }
 
+/// Whether a standing box at `from`'s height finds a pocket within `aside`
+/// of the straight run from `from` to `to`, probed every `every` units
+/// along it and either side: no ground a step under the box, ground no
+/// more than a jump under it, walls over a step high round that floor
+/// within `span` every way ([`walled_in`]), and from there no straight walk
+/// on one floor to `to` ([`straight_floor`]). A lower floor open on one
+/// side is a ledge, and one that runs on to `to` a drop's own: no pocket;
+/// nor is a fall deeper than a jump.
+pub(super) fn pocket_beside(
+    world: &CollisionWorld,
+    from: Vec3,
+    to: Vec3,
+    aside: f32,
+    every: f32,
+    span: f32,
+) -> bool {
+    use vcod_common::pmove::{JUMP_HEIGHT, STEPSIZE};
+    let ps = body(from, 0.0);
+    let (mins, maxs) = (ps.mins(), ps.maxs());
+    let down = |p: Vec3, depth: f32| {
+        world.move_trace(
+            p + Vec3::Z,
+            p - Vec3::Z * (depth + 1.0),
+            mins,
+            maxs,
+            MASK_PLAYERSOLID,
+        )
+    };
+    let end = to.truncate().extend(from.z);
+    let across = (end - from)
+        .truncate()
+        .normalize_or_zero()
+        .perp()
+        .extend(0.0)
+        * aside;
+    let n = ((end - from).truncate().length() / every).ceil().max(1.0) as usize;
+    [Vec3::ZERO, across, -across].into_iter().any(|off| {
+        (0..=n).any(|i| {
+            let p = from.lerp(end, i as f32 / n as f32) + off;
+            let near = down(p, STEPSIZE);
+            if near.startsolid || near.fraction < 1.0 {
+                return false;
+            }
+            let floor = down(p, JUMP_HEIGHT);
+            floor.fraction < 1.0
+                && walled_in(world, floor.endpos, span)
+                && !straight_floor(world, floor.endpos, to)
+        })
+    })
+}
+
+/// Whether a standing box on the floor at `at`, raised a step, meets a wall
+/// within `span` along each of the eight compass and diagonal headings: a
+/// body that came down there leaves only by a jump.
+fn walled_in(world: &CollisionWorld, at: Vec3, span: f32) -> bool {
+    let ps = body(at, 0.0);
+    let (mins, maxs) = (ps.mins(), ps.maxs());
+    let start = at + Vec3::Z * (vcod_common::pmove::STEPSIZE + 1.0);
+    (0..8).all(|i| {
+        let yaw = i as f32 * std::f32::consts::FRAC_PI_4;
+        let dir = Vec3::new(yaw.cos(), yaw.sin(), 0.0);
+        let t = world.move_trace(start, start + dir * span, mins, maxs, MASK_PLAYERSOLID);
+        !t.startsolid && t.fraction < 1.0
+    })
+}
+
 /// Whether `p` lies beneath a sheet of ground. Terrain and patches are
 /// surfaces, not solids, so a run that finds a gap at a sheet's edge can
 /// walk the map's floor under them (mp_hurtgen's, 48 units below its river
