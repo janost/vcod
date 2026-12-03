@@ -1269,12 +1269,20 @@ header. VERIFIED, the captures:
 - The snapshot at the third drop's time (9800, `pos.trTime` 0x2648 on the
   new item) carries the new item (74) and the evicted one's removal
   (`e- 73`) together; the fourth's (11300) likewise (75 in, 72 out).
+- Each drop launches from where `setOrigin` moved the client in the
+  statement before it: the second item's `pos.trBase[1]` is 0x449aa000
+  (1237), the client's new y. So `setOrigin` moves `r.currentOrigin` at
+  once, and the ring scores from it too.
 - `toujane-cmd0.txt`, `toujane-cmd33.txt` and `toujane-set0.txt` are
   6.3.1.1's command-line 0, command-line 33 and script 0 runs.
 
 vcod: gate `game::cod2_dropring_ab` runs the same gametype over each
 capture's cmds and `+set`s, and matches the `PROBE cvar` reads, each drop's
-survivors and the drops each drop's frame holds.
+survivors and the drops each drop's frame holds. It caught the launch:
+`cod2_items::launch_off` reads the client's `BlastBody`, which only the
+next think moved after a `setOrigin`, so the drop left from the old spot
+and the ring evicted the wrong one. `builtins::client::set_player_origin`
+now moves that body with the client.
 
 ## 7. Missiles and blasts
 
