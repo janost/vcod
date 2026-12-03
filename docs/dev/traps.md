@@ -1241,7 +1241,12 @@ otherwise.
   velocity and pushes along the normal only. The fit's box (18 to 66
   over a node) does not reach what a pitched hull's probes reach, so
   mp_cassino's hill under a building's overhang holds tanks that leave
-  their route for it (bot-navigation.md 3.13.46).
+  their route for it (bot-navigation.md 3.13.46). The suspension's wheel
+  ray starts 100 over the wheel: a wheel under an overhang lower than
+  that reads its top as ground, and the tilt it eases toward lifts that
+  side's probes into the underside every think. Routes that refuse the
+  edges where a tilted hull's probes strike from above cut no clocks:
+  the hulls reached the hill off their route (3.13.53).
 
 ## CoD2 1.3
 
