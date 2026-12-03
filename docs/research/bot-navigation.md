@@ -6603,6 +6603,132 @@ the stalled sum falls by 59%. INFERRED (the runs, the print):
 `ship_stalls`' rise is one seed's bounce at the x 3354 ladder's foot,
 which master reaches on the same seed and leaves by another chain.
 
+### 3.13.44 mp_overgrown's slope: whole keys off a turned view, 2026-12-02
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, master 65eac1b03.
+
+3.13.35 left mp_overgrown with 186 of the census's 276 stalled
+bot-ticks, at (340..445, -4465..-4335) and (920..1005, -2310..-2280),
+no jump or mantle edge near. On 65eac1b03, mp_overgrown's five
+gametypes over seeds 1 to 12 (6 bots, 6000 ticks, `STALLS=1`) stall
+142: `war` seed 6 105 and seed 7 1, `dom` seed 5 11 and seed 9 25,
+`koth`, `sd` and `sab` none. `war` seed 6's and `dom` seed 9's samples
+stand on one slope, (350..440, -4470..-4330, -250..-180); none at
+(920..1005, -2310..-2280). VERIFIED (the runs).
+
+**The slope.** Down a 10-unit grid over x 380..450, y -4440..-4360, the
+floor rises east about one unit a unit across (z -234 at x 380 to -175
+at x 450 on y -4440) and gently north, and its planes read normal z
+0.70 to 0.79, a few 0.55 west of x 390. VERIFIED (`point_trace` down
+per point over the clip map). Graph nodes run up it, among them
+(382, -4413, -221), (427, -4419, -181), (427, -4373, -172) and (428,
+-4326, -165), joined by plain edges. VERIFIED (`nav_build GAME=cod4
+NEAR=400,-4400,70 EDGES=1`). Both CoD1's proving walk under 1.5's rules
+and 1.7's pmove (`Cod4Walk`) walk (427, -4419, -181) to (427, -4373)
+from rest and arrive on the ground. VERIFIED (`walk_sliding`, both
+steps).
+
+**The trace.** `war` seed 6, slot 0, with `bot_match`'s `TRACE=6:0:4300:5200`
+(origin, velocity, `pm_flags`, ground entity, mantle state and the
+follower's waypoints each tick) and a temporary print of the brain's
+cmd against the one sent. VERIFIED (the prints):
+
+- From tick 4460 the bot runs up the slope, slides back below (343,
+  -4367, -256), replans and climbs again, over and over until tick 4990.
+  The mantle state in every line is the same leftover (`timer` 1433,
+  `trans_index` 1) with no `PMF_MANTLE` (0x4) in `pm_flags`: no mantle
+  runs. The stall lines' `trans_index` 1 to 4 are such leftovers.
+- Tick 4561: on the ground at (427.9, -4416.3, -180.3), the waypoint
+  (427, -4373, -172), view yaw 91.2. Tick 4562 at (427.9, -4410.1,
+  -179.0), velocity (0, 123, 25): the brain's recall look turns the view
+  to 78.1 and keys (127, -30), which run the body along the path's 91.3
+  from that view. `to_cmd4` sends each key's sign, (127, -127): the body
+  runs at 78.1 + 45 = 123.1, 32 degrees west of the path, down the
+  slope's fall line side. By tick 4565 it is off the ground at (421.3,
+  -4389.9, -180.0); by 4578 it lands at (319.9, -4298.3, -271.4), 90
+  below.
+- 1.7's pmove (`Cod4Walk`'s step, the clip map) from tick 4562's state
+  for 12 ticks: the keys sent, (127, -127) at 78.1, leave the ground on
+  the third tick and come down at (349, -4312, -245); (127, 0) at 91.3,
+  (127, -127) at 46.3 and (127, 127) at 136.3, all running 91.3, keep
+  the ground every tick on one track, to (427, -4298, -162). VERIFIED
+  (the steps).
+
+The cause: the shared brain holds a heading off its view with keys
+mixed in any ratio (`full_keys`, `walk_turn`), CoD1's and CoD2's wires
+carry them, and 1.7's carries only each key's sign (`move_mask`,
+`cod4_lnxded` 0x8139601). A key mix off the view runs 45 degrees from
+it whatever the mix. INFERRED (the code and the trace). On flat ground
+the miss is a swerve; on a slope at the walkable limit with steeper
+ground below, it is a slide off the graph's way.
+
+**The fix.** `BotView::whole_keys`, set by CoD4's view only. Under it
+the walk's turning view (`Bot::walk_turn`), its recall look and its
+careful look put the view a multiple of 45 degrees off the path's
+heading, nearest the look each wanted, and send the whole keys that run
+the heading from it (`walk::heading_keys`). The turning view takes the
+nearest such view that is nearer the heading than the last, so it still
+comes round. The fight's, the retreat's and the sidestep's mixes are
+left as they were. CoD1, UO and CoD2 take the old keys unchanged
+(`whole_keys` false). `bots::walk::tests::whole_keys_run_the_path_under_a_turned_view`
+fails without the rule (whole keys off the recall look) and passes with
+it. VERIFIED (the test, run both ways).
+
+Measured, master 65eac1b03 against the fix, 6 bots, `TICKS=6000`,
+`STALLS=1`. The census is 21 stock maps by `war`, `sd`, `koth`, `sab`
+and `dom` by seeds 1 to 12, 1260 matches an arm; mp_overgrown 13-36 is
+its five gametypes again over seeds 13 to 36, 120 matches an arm. Slope
+samples are stall samples within (300..460, -4530..-4290). VERIFIED (the
+runs):
+
+| Set | kills | suicides | stalled bot-ticks | matches stalled | slope samples |
+|---|---|---|---|---|---|
+| census, master | 58 960 | 426 | 440 | 14 | 6 |
+| census, fix | 59 324 | 399 | 1 105 | 13 | 1 |
+| mp_overgrown 13-36, master | 3 975 | 14 | 468 | 11 | 19 |
+| mp_overgrown 13-36, fix | 4 122 | 17 | 165 | 4 | 5 |
+
+Per gametype over the census, master → fix: `war` kills 16 573 →
+16 994, stalled 271 → 820; `sd` 5 478 → 5 591, 63 → 11; `koth` 12 928 →
+13 169, 40 → 151; `sab` 9 780 → 9 744, 0 → 0; `dom` 14 201 → 13 826,
+66 → 123. VERIFIED (the runs).
+
+- mp_overgrown in the census: master 142 (`war` 6 105, `dom` 9 25,
+  `dom` 5 11, `war` 7 1), the fix 768 (`war` 8 730, `dom` 9 38).
+  VERIFIED (the runs).
+- The fix's `war` mp_overgrown seed 8 is not the slope. Traced (`TRACE`
+  and the cmd print): at tick 1505 a bot at rest at (921, -2356, -160)
+  after a fight starts an unstick spell (`Bot::pick_heading`, 15 ticks,
+  keys (127, 0), view 76 the whole spell), runs north out from under the
+  floor at -32 and up a switchback stair, (910..960, -2310..-2240) from -160 to a
+  landing at -112, then (970..1010, -2230..-2310) up to -32. VERIFIED
+  (the prints, `point_trace` down per point). The floor at -32 spans
+  (910..1010, -2420..-2320) and east at least to x 1372 on the bot's
+  track; the graph holds no
+  node on it, the stairs or the landing, the nearest (962, -2352, -160)
+  and (1009, -2352, -160) under it. VERIFIED (`nav_build NEAR=`). The bot
+  wanders over its waypoints 128 below until tick 6000. CoD1's walk from
+  the stair's foot (935, -2310, -160) to the landing and from the landing
+  down the upper flight arrives; from the node (962, -2304) it is
+  blocked. VERIFIED (`walk_sliding`). This is the ticket's second spot,
+  (920..1005, -2310..-2280, -160), the stair's foot. Why the flood never
+  reaches the stair is not traced.
+- The fix's `koth` mp_carentan seed 8, 115: the step at (1056, 180) with
+  `PMF_JUMPING` set, 3.13.35's. VERIFIED (the stall lines).
+- The slope's leftover, `dom` seed 9 on the fix, 38: traced, the keys
+  are (127, 0) on the path's heading every tick. The bot comes up from
+  (343, -4318, -257) at 150 units/s, leaves the ground at the crest by
+  (365, -4350, -235), overshoots the node (380, -4375, -217) south to
+  (369, -4406, -237) and turns back; at tick 2443 it hangs off the
+  ground at rest at (371, -4392, -232) for five ticks, a crease, before
+  it slides down. VERIFIED (the prints). Not fixed.
+- Kept. The slope's samples fall from 25 to 6 over the two sets, kills
+  rise 0.6% over the census and 3.7% over mp_overgrown 13-36. The
+  census's stall sum is two matches, one a floor the graph does not
+  hold and one a jump edge, as 3.13.31 found one match moving a gametype
+  by hundreds. INFERRED (the runs, the traces).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
