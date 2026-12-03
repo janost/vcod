@@ -7484,6 +7484,213 @@ with no other killer, falls among them). VERIFIED (the runs, `bot_match` 10 bots
 Left open: the window's cascade (the nook's 13 and 9). UO mp_arnhem seed
 23's spot on master is not traced.
 
+### 3.13.48 mp_cassino's roof dent from a jump's top and off its node, 2026-12-03
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.43 left three of the dent's ways in open. Measured again on master
+4735e83ac, release, `VCOD_BOT_THREADS=1`, `bot_match UO=1
+MAPS=mp_cassino GAMETYPE=tdm TICKS=1800 STALLS=1`, seeds 1 to 400 with
+a `REDRAW=1` control. "Dent" counts the windows that start or stand
+within (4850..5010, -1470..-1280), as in 3.13.43. VERIFIED (the runs):
+
+- Plain: stalled 51, gated 67, all 51 `stalled` windows by the dent, in
+  seeds 61, 136 and 201. Redrawn: stalled 311, gated 420, all 311 by the
+  dent, in seeds 6, 13, 42, 67, 70, 99, 169, 202 and 220. Both match
+  3.13.43's kept rows.
+
+Traced on seeds 61 and 136, and 13, 202 and 220 redrawn, with a
+temporary per-tick print of the follower (origin, velocity, ground,
+waypoint, the edge under way, the holds). Node numbers are the server
+graph's: 973 (4896, -1384, 280), 1411 (4938, -1393, 303), 1868 (4944,
+-1433, 303), 2356 (4991, -1440, 303) and 968 (4989, -1392, 256). 973 to
+1868 and 1411 to 1868 are jump edges, 1868 to 968 a jump down, 1868 to
+973 a walked drop of 23. VERIFIED (the runs, the print):
+
+- Off the jump (seeds 61 and 136): the bot jumps from 973 onto 1868,
+  passes 1868 within `REACH` 17.8 off it to the north-west (seed 61 at
+  (4929.9, -1422.2), at (111, -89) units/s) and turns for 2356. The run
+  takes it a unit off the dent's tail; it leaves the ground at (4943.3,
+  -1428.1) and comes down in the dent.
+- Across the dent (seed 136): on the jump edge 1411 to 1868, whose walk
+  drops into the dent and jumps out, the next edge is the jump down to
+  968. `rest_top` held 1868 for it while the body was still on 1411's
+  side: the bot slowed to a creep toward the top from across the gap,
+  dropped into the dent short of it, and jumped straight up with no
+  forward key, again and again, until the window closed.
+- Back from 2356 (seeds 13, 202 and 220 redrawn): the bot passes 1868 21
+  off it to the east (seed 202 at (4965.2, -1436.0), at (-136, 18)) and
+  turns for the drop to 973. The run crosses the dent's tail, and the
+  bot falls in.
+- Seed 13 redrawn has one window of another kind: back on the rim after
+  a jump out, the replan tick leaves it no waypoint, and the body's own
+  speed carries it back into the dent.
+
+Under UO's rules in a lib test over UO's world (`tdm` brushes unlinked),
+VERIFIED (the traces, the walks):
+
+- A standing box traced a step down over the roof at z 303 finds no
+  ground at x 4939 to 4951, y -1406 to -1427. The south-east corner narrows to
+  a tail one or two units across at (4943 to 4944, -1426 to -1427), the
+  ground the two passing runs cross.
+- On the dent's floor at 280, a standing box raised a step meets a wall
+  within 18 units along each of the eight headings: a body leaves only by
+  a jump.
+- The follower's walk on (`edge_holds`) from seed 61's pass point
+  arrives, and so do walks from 2 and 4 units either side, with and
+  without UO's jump penalty carried into the walk. Between weapon scales
+  the same walk arrives or falls in: a body that passes a unit off the
+  tail lands on either side of it by turns. No walk from the body can
+  judge it.
+
+The fix, in the follower only (`crates/server/src/nav/follower.rs`, the
+graph unchanged):
+
+- A jump edge's top is held for the next edge (`creep_top`, `rest_top`)
+  only once the jump is made (`Follower::jump_made`: the body on the
+  top's floor within a step and nearer the top than the foot; the test
+  `jump_wait` already made). On the foot's side the body keeps its pace
+  and the jump's cue
+  (`nav::follower::tests::a_jump_edges_top_is_held_only_once_the_jump_is_made`).
+- A node is passed early (`REACH`, or nearer the next node) only where
+  no pocket lies beside the run on (`Follower::pocket_ahead`). The check
+  covers a walked edge on, level or down no more than a jump, and probes
+  the straight run from the body to the edge's end every 2 units, on the
+  line and 2 units either side (`probe::pocket_beside`). A pocket is a
+  spot with no ground a step under a standing box, ground no more than a
+  jump under it, walls over a step high within 32 units every way of
+  that floor (`walled_in`), and no straight walk from there to the
+  edge's end (`straight_floor`). A pocket also beside the run from the
+  edge's own foot does not count: the build proved that run. Short of
+  such a node, the body closes on it until within `ARRIVE` and no longer
+  closing on it
+  (`nav::follower::tests::a_node_with_a_pocket_beside_the_run_on_is_come_onto_first`:
+  seed 61's and seed 202's pass points keep 1868 as the waypoint; 18 off
+  it to the south, with nothing beside the run, the bot passes it).
+
+Both tests fail with the two checks taken out. The pocket test reads the
+waypoint (4991, -1440, 303) off the jump, where (4944, -1433, 303) is
+expected; with that assertion skipped, (4896, -1384, 280) back for the
+drop. The jump test fails at its first assertion: the top is held from
+the foot's side. VERIFIED (the tests).
+
+Two versions of the pocket check came before. VERIFIED (the runs, a
+temporary print):
+
+- A gap 4 units either side of the run with no straight walk on to the
+  edge's end, without the wall test, took the dent's windows to 7 and 0.
+  On 1.1 mp_ship 1-72 it read 140 stalled against master's 2, and 326
+  against 124 redrawn.
+- The same at 2 units, with a gap beside the edge's own run not
+  counted, fired on 36 130 ticks of mp_ship 1-72, at 883 waypoint and
+  edge pairs: the ladder heads by (3359, -384, 352) and (3359, 512,
+  352), the hold ladder's foot, stair runs. Ship 1-72 read 290 stalled.
+  With the jump-top check off it read 302; with the pocket check off, 41.
+- With the wall test, the check fires on 183 ticks of mp_ship 1-72, at
+  19 pairs: 14 on the deck plates at x 5630 to 6120, none at the ladder
+  heads or the hold ladder's foot.
+
+`nav_build` digests are master's (mp_cassino UO `tdm`
+`4b0fd228a5b3ab63`, mp_ship `b34462d6278da981`, mp_carentan
+`2a9b22eed3a3a229`): no edge dropped or added. VERIFIED (the runs).
+
+Master 4735e83ac against the fix on the same base, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`. 1.1: `bot_match MAPS=mp_ship
+GAMETYPE=tdm BOTS=10 TICKS=12000`, `MAPS=mp_carentan GAMETYPE=tdm
+TICKS=6000` (6 bots, and `BOTS=10`) seeds 1 to 32, and `ship_stalls` on
+the odd seeds 1 to 1535. VERIFIED (the runs):
+
+| Run | master: stalled, gated, kills, deaths, suicides | fix: the same |
+|---|---|---|
+| mp_cassino (UO) 1-400 | 51, 67, 5427, 5469, 16 | 0, 16, 5349, 5396, 17 |
+| mp_cassino (UO) 1-400, redrawn | 311, 420, 5326, 5368, 10 | 2, 99, 5360, 5404, 11 |
+| mp_ship 1-72 | 2, 67, 12799, 12811, 12 | 55, 93, 12898, 12914, 16 |
+| mp_ship 73-144 | 214, 383, 12763, 12777, 14 | 225, 388, 12733, 12747, 14 |
+| mp_ship 145-216 | 172, 276, 12659, 12681, 22 | 289, 463, 12671, 12691, 20 |
+| mp_ship 1-72, redrawn | 124, 185, 12685, 12700, 15 | 129, 177, 12764, 12779, 15 |
+| mp_carentan 1-32 | 0, 0, 2499, 2500, 1 | 0, 0, 2494, 2494, 0 |
+| mp_carentan 1-32, 10 bots | 3, 55, 4158, 4158, 0 | 6, 58, 4144, 4144, 0 |
+
+`ship_stalls` reads stalled 162, falls 2, deaths 0, edges given up 3063
+(by a body 274) on master, and 162, 2, 0, 3077 (280) with the fix.
+
+- mp_cassino's dent windows: 51 to 0, and 311 to 2 redrawn. The 2 are
+  seed 28's one window from the trench at (4920, -1327, 256) to the
+  roof's east end at (4984, -1444, 303), out of the dent. The other
+  `gated` windows (16 and 97) are holds by the stall count's rule in
+  games the change moved, seeds 205, 395, 8, 104, 230, 251 and 381.
+  VERIFIED (the runs).
+- UO's suicides, master's and the fix's, are tank blasts and crushes
+  (`panzeriv_turret_mp` and `sherman_turret_mp` `MOD_EXPLOSIVE`,
+  `MOD_CRUSH_TANK`, one `mp44_mp` `MOD_EXPLOSIVE` of 10000), none a
+  fall. VERIFIED (`VERBOSE=1` over the seeds with a suicide).
+- mp_ship 1-72's suicides with `VERBOSE=1`: 11 falls and one other on
+  master, 15 falls and one `MOD_SUICIDE` with the fix. Seven of the falls
+  are the same in both (seed and tick); the new ones are in seeds 15, 31,
+  41, 45, 46, 47 and 53, in games the change moved. mp_carentan's 10-bot
+  rise is the same two windows as master's, seeds 2 and 21. VERIFIED
+  (the runs).
+- mp_ship's rise is three seeds: 40 (53 of 1-72's 55) at the hold
+  ladder's foot (3246..3270, 615..704, -64), 123 (51) at (3267, 564,
+  -64) by the same foot, and 186 (120) on and under the ladder at (3359,
+  -384..-420). Seed 77 (139 on both) is 3.13.42's hold-ladder crowd,
+  the same on master and the fix. The pocket check fires at none of
+  these spots (above). VERIFIED (the runs) for where; INFERRED that the
+  jump-top check moved the routes there, as alone it read 41 on 1-72,
+  seed 58 on the stair at (4512, -584, -24).
+
+Measured again once master had moved to 859aeba52 (3.13.49's climb
+keys on the rungs among it): master against the branch merged with it
+(78bcedc17), same runs, with the falls (`MOD_FALLING` with `VERBOSE=1`
+over the seeds with a suicide). VERIFIED (the runs):
+
+| Run | master: stalled, gated, suicides, falls | fix: the same |
+|---|---|---|
+| mp_cassino (UO) 1-400 | 51, 67, 16, 0 | 0, 16, 17, 0 |
+| mp_cassino (UO) 1-400, redrawn | 311, 420, 10, 0 | 2, 99, 11, 0 |
+| mp_ship 1-72 | 128, 295, 21, 20 | 108, 264, 19, 18 |
+| mp_ship 73-144 | 177, 248, 9, 9 | 118, 217, 11, 11 |
+| mp_ship 145-216 | 76, 140, 13, 11 | 33, 72, 14, 13 |
+| mp_ship 1-72, redrawn | 119, 219, 12, 12 | 59, 191, 18, 18 |
+| mp_carentan 1-32 | 0, 0, 1, - | 0, 0, 0, - |
+| mp_carentan 1-32, 10 bots | 3, 55, 0, - | 6, 58, 0, - |
+
+`ship_stalls` reads 162, 2, 0, 3063 (274) on master and 162, 2, 0, 3077
+(280) with the fix, as on the first base. The UO rows are the first
+base's to the count.
+
+- mp_ship's stalls fall in all four draws, 500 to 318; on the first
+  base they rose 512 to 698. Seeds 40, 123 and 186, behind that rise,
+  and seed 77 stall 0 on master and the fix here: the crowds sat where
+  3.13.49 changed the climb.
+- mp_ship's falls rise 52 to 60, 6 of them in the redrawn draw. A
+  temporary print of each fall's landing over that draw: of master's 12
+  and the fix's 18, 6 and 7 fall from full health (fall percent 100) and
+  the rest are wounded bots on drops of 16 to 92 percent, from x 2631
+  to 5078. Seven of the fix's land where master's do. None lands within
+  450 units of a node pair the pocket check fired at on 1-72. VERIFIED
+  (the runs, the print); INFERRED that they are games the change moved,
+  not a fall either check makes.
+- A version of the jump-top check that took a jump up as made on the
+  top's floor alone, the foot more than a step under the top, read the
+  same stalls and falls in every mp_ship draw (108, 118, 33, 59; 18, 11,
+  13, 18) and the same UO rows.
+
+Kept: the dent's windows fall from 362 to 2 over UO's two draws, and on
+master 859aeba52 mp_ship's stalls fall in every draw. Against that,
+mp_ship's falls rise by 8 of 52 there, and by 4 of 11 on the first
+base's 1-72, scattered and in games the change moved, while
+`ship_stalls`' falls and deaths stay at 2 and 0. Left open: seed 13
+redrawn's window on master, where the replan tick on the rim left no
+waypoint (the fix's game of that seed no longer meets it), and seed 28
+redrawn's trench-to-roof window.
+
+3.13.36's "brake" was held back for the UO bots gate's seed 17, whose
+bot fell into the dent crossing from (4937, -1401) toward (4991, -1440).
+That edge left the graph in 3.13.43, and this fix closes the other ways
+in traced here, so a new measurement of the brake would no longer meet
+that fall. INFERRED (the graph and the runs above); not measured here.
+
 ### 3.13.49 A climber fighting on the hold ladder's rungs, 2026-12-03
 
 Retail has no bots; measured on vcod-server only, release, 1.1, master
@@ -7721,6 +7928,105 @@ Left open:
   rides a route.
 - Runs of empty roam draws, two to 26 ticks (seed 95 redrawn at (2139,
   -2243), 26), each a tick the driver has no waypoint.
+
+### 3.13.51 A plan begun in the air, and a jump's foot passed on an unstick spell, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+8d2ef2b23, `VCOD_BOT_THREADS=1`. 3.13.42 left two paths into `ship_stalls`
+seed 157's loop open, both INFERRED from its trace: a plan begun in the
+air keeps `proved_start` when `walkable_start` falls back to the nearest
+node (`(node, None)`), so a body that lands more than a step under that
+node walks at it; and the follower passes the nodes of its plan while an
+unstick spell runs the body, so the spell can leave it on a jump edge's
+far side with the jump cued. Counted with a temporary print where each
+happens, over the sets of the table below; the print build reads master's
+rows to the count. VERIFIED (the runs):
+
+- **In the air.** A plan whose start `walkable_start` fell back to with
+  the body in the air, and the body then on the ground more than a step
+  under that start with the plan's first node still ahead: 1, 5, 7, 3, 7
+  and 5 landings over the six `tdm` draws, none on `ship_stalls`,
+  `carentan` or `arnhem`. The start stood 33 to 496 over the floor the
+  body landed on: mp_ship's mast nodes (3930..3935, 68..96, 800) over the
+  floor at 304 four times, the stair's nodes at (2720, -63..158, 396)
+  over the floor at 352, (2752, -318, 398) over the hold floor at -64.
+  11 of the 28 walked at the start until the follower gave the plan up
+  (`STUCK_TICKS`, 40 ticks) and rested its 20 (`REST_TICKS`); the other
+  plans ended sooner. No 12 s stall window holds one.
+- **The spell.** A jump edge's foot passed while an unstick spell ran, and
+  then the jump on that edge: 190, 190, 185, 195, 191 and 209 over the six
+  `tdm` draws, 108 over `ship_stalls`, 26 on `carentan`, 28 on `arnhem`,
+  one in 8 CoD4 `war` matches on mp_crash. Of the 760 over the first four
+  draws, 88 jumped 48 units or more off the foot, 68 of them farther
+  from it than the top is. Three stall windows hold one: `tdm` 1-72 seed
+  44 bot 2 in the hull crease 3.13.42 names, which passed the foot (2209,
+  445, -48) at (2217, 460) on a spell and was by (2259, 528) on its jump
+  for the top (2212, 479, -32), its window begun 190 ticks before the
+  pass; and `carentan` seeds 2 and 21, 2 and 1 stalled bot-ticks.
+
+`ship_stalls` seed 157 itself stalls 0 on this master. Neither path
+starts a stall window on these draws; the first costs the 11 walks at a
+start the body cannot reach, up to 60 ticks each.
+
+The fix kept: a start `walkable_start` falls back to with the body in the
+air counts as unproved (`Follower::plan`), and the rule for a first node
+more than a step over the feet plans again from a node the body walks to
+once it lands. On the ground the fallback is a pit's (`Follower::boxed`)
+and stays proved: planned again, it would fall back to the same node every
+tick.
+`nav::follower::tests::a_plan_begun_in_the_air_from_an_unwalked_start_plans_again_on_landing`
+(a block 96 high, its top the only node in reach of the body in the air,
+a floor node in reach of where it lands) fails without the rule: the
+landed body heads for the top. VERIFIED (the test, run both ways).
+
+Tried and not kept: no jump edge's foot passed while a spell runs, the
+waypoint held on the foot until the spell ends. Its column below: the
+`tdm` stalls fall, but the suicides rise from 98 to 110 over the six
+draws (all but two of them deaths with no attacker, 96 on master), and
+`carentan` stalls 41 and `arnhem` 133. VERIFIED (the runs). `arnhem`
+seed 13 bot 2's 60 stand by the top (-1968, 378, 84) of three jump edges
+from the floor at 48: the bot jumps for it from a few units under it,
+two jumps fall back to 48, the third lands and the bot walks back off
+the top, and the plans over it are given up and made again; the hold kept
+one of those plans' waypoint on its foot (-2016, 376, 48) for a spell's
+12 ticks. VERIFIED (a per-tick print of the follower's state). INFERRED:
+the jump from under the top, not the hold, holds the bot there.
+
+Measured, master against each, over the same draws. `tdm` is `bot_match`
+mp_ship 10 bots 12 000 ticks `STALLS=1`: stalled, gated, kills, deaths,
+suicides, edges given up (by a body). `ship_stalls` is 3.12's set (seeds
+1-1535 odd): stalled / falls / deaths, edges given up (by a body).
+`carentan` and `arnhem` are `bot_match` `tdm` 10 bots 6 000 ticks seeds
+1-32 on mp_carentan (1.1) and mp_arnhem (UO). The master rows read
+3.13.49's fix rows to the count. VERIFIED (the runs):
+
+| Set | master 8d2ef2b23 | fix | spell hold, not kept |
+|---|---|---|---|
+| `tdm` 1-72 | 128, 295, 12 744, 12 765, 21, 26 088 (5 335) | the same | 134, 154, 12 841, 12 856, 15, 27 138 (5 939) |
+| `tdm` 73-144 | 177, 248, 12 714, 12 723, 9, 26 209 (5 641) | 177, 248, 12 696, 12 705, 9, 26 359 (5 702) | 65, 84, 12 732, 12 745, 13, 26 343 (5 690) |
+| `tdm` 145-216 | 76, 140, 12 672, 12 685, 13, 26 691 (5 859) | 68, 132, 12 683, 12 695, 12, 26 496 (5 821) | 131, 352, 12 729, 12 745, 16, 26 555 (5 912) |
+| `tdm` 1-72 redrawn | 119, 219, 12 804, 12 816, 12, 26 309 (5 429) | 119, 219, 12 812, 12 825, 13, 26 416 (5 467) | 4, 75, 12 771, 12 794, 23, 27 124 (5 918) |
+| `tdm` 217-288 | 57, 365, 12 796, 12 814, 18, 26 289 (5 589) | 57, 365, 12 802, 12 820, 18, 26 302 (5 506) | 39, 47, 12 692, 12 712, 20, 25 674 (5 539) |
+| `tdm` 73-144 redrawn | 195, 284, 12 730, 12 755, 25, 25 732 (5 640) | 195, 284, 12 703, 12 728, 25, 25 667 (5 579) | 84, 119, 12 724, 12 747, 23, 27 082 (5 764) |
+| `ship_stalls` | 162 / 2 / 0, 3 063 (274) | the same | 143 / 2 / 0, 3 061 (271) |
+| `carentan` | 3, 55, 4 158, 4 158, 0, 8 186 (2 314) | the same | 41, 41, 4 044, 4 044, 0, 7 859 (2 039) |
+| `arnhem` | 0, 0, 2 937, 2 947, 0, 7 726 (1 811) | the same | 133, 133, 2 965, 2 974, 1, 7 848 (2 008) |
+
+- VERIFIED (the runs): the fix plays otherwise 22 of the 28 `tdm`
+  matches with a landing under an in-air start and no other; every other
+  match, `ship_stalls`, `carentan`, `arnhem` and 8 CoD4 `war` matches on
+  mp_crash read master's to the line. The six draws sum to 744 stalled with the
+  fix and 752 on master, the suicides to 98 on both, the deaths to 76 538
+  and 76 558. The one stall it moves, `tdm` seed 147's 8 at the x 3808
+  ladder, stands 1 100 ticks after that match's landing.
+- VERIFIED (the runs): the spell hold's six draws sum to 457 stalled and
+  110 suicides, and with `carentan` and `arnhem` 631 against master's 755.
+
+Kept: the walks at a start no walk reached are gone (11 to 0, the fix's
+print over the same draws), the stall sums fall by 8, a stall the changed
+match plays elsewhere, and the suicides and deaths do not rise. The
+spell's pass is left as it is: it costs no stall of its own on these
+draws, and holding the foot raised the falls.
 
 ### 3.13.52 A crowd giving way along a chain, 2026-12-03
 

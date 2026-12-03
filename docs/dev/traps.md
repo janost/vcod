@@ -153,7 +153,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   underground. Minefields and `trigger_hurt` brushes are excluded.
 - A* is resumable under a shared per-tick expansion budget, so a plan can
   take several ticks, and the body may have left the start's floor when it
-  lands (`Follower::proved_start`).
+  lands (`Follower::proved_start`). A start `walkable_start` falls back to
+  in the air is not proved: counted as proved, bots that fell beside
+  mp_ship's mast walked at a node 496 over them until the plan gave up
+  (bot-navigation.md 3.13.51).
 - A plan round still bodies starts off them (`Follower::starts_clear`),
   but not by a ladder: at mp_ship's crow's nest head the plan through the
   climber just off the rungs is what makes the bot give way to him
@@ -288,6 +291,19 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   bots that passed the node a few units off into it, fall after fall.
   Dropping the edges whose walk falls further, off a ledge, raised 1.1
   mp_ship's `tdm` stalls (bot-navigation.md 3.13.43).
+- A node is not passed early while a walled-in pocket lies within 2 units
+  of the run on from the body and none lies beside the run from the node
+  itself (`Follower::pocket_ahead`): the body closes on the node first. A body that passes a unit off a
+  pocket's tail arrives or falls in by turns, so no walk from it decides.
+  Passed 18 to 21 off, bots turned over mp_cassino's roof dent at UO and
+  fell in. Without the wall test, every dip beside a run counted: the
+  check fired at mp_ship's ladder heads and stairs and raised its `tdm`
+  stalls (bot-navigation.md 3.13.48).
+- A jump edge's top is held for the next edge (`creep_top`, `rest_top`)
+  only once the jump is made (`Follower::jump_made`). Held from the
+  foot's side, bots crept across mp_cassino's roof dent at UO, fell in
+  short of the top and jumped straight up with no key, again and again
+  (bot-navigation.md 3.13.48).
 - A jump edge whose walk on from where the body passed its first node
   arrives without the jump cues none (`walked_jump`) only while the body
   closes on the top. Held off for good, a bot on mp_chateau's stair at UO
