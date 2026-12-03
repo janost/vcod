@@ -153,7 +153,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   underground. Minefields and `trigger_hurt` brushes are excluded.
 - A* is resumable under a shared per-tick expansion budget, so a plan can
   take several ticks, and the body may have left the start's floor when it
-  lands (`Follower::proved_start`).
+  lands (`Follower::proved_start`). A start `walkable_start` falls back to
+  in the air is not proved: counted as proved, bots that fell beside
+  mp_ship's mast walked at a node 496 over them until the plan gave up
+  (bot-navigation.md 3.13.51).
 - A plan round still bodies starts off them (`Follower::starts_clear`),
   but not by a ladder: at mp_ship's crow's nest head the plan through the
   climber just off the rungs is what makes the bot give way to him
@@ -1231,7 +1234,12 @@ otherwise.
   velocity and pushes along the normal only. The fit's box (18 to 66
   over a node) does not reach what a pitched hull's probes reach, so
   mp_cassino's hill under a building's overhang holds tanks that leave
-  their route for it (bot-navigation.md 3.13.46).
+  their route for it (bot-navigation.md 3.13.46). The suspension's wheel
+  ray starts 100 over the wheel: a wheel under an overhang lower than
+  that reads its top as ground, and the tilt it eases toward lifts that
+  side's probes into the underside every think. Routes that refuse the
+  edges where a tilted hull's probes strike from above cut no clocks:
+  the hulls reached the hill off their route (3.13.53).
 
 ## CoD2 1.3
 

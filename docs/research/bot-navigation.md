@@ -8149,6 +8149,377 @@ Left open:
 - Runs of empty roam draws, two to 26 ticks (seed 95 redrawn at (2139,
   -2243), 26), each a tick the driver has no waypoint.
 
+### 3.13.51 A plan begun in the air, and a jump's foot passed on an unstick spell, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+8d2ef2b23, `VCOD_BOT_THREADS=1`. 3.13.42 left two paths into `ship_stalls`
+seed 157's loop open, both INFERRED from its trace: a plan begun in the
+air keeps `proved_start` when `walkable_start` falls back to the nearest
+node (`(node, None)`), so a body that lands more than a step under that
+node walks at it; and the follower passes the nodes of its plan while an
+unstick spell runs the body, so the spell can leave it on a jump edge's
+far side with the jump cued. Counted with a temporary print where each
+happens, over the sets of the table below; the print build reads master's
+rows to the count. VERIFIED (the runs):
+
+- **In the air.** A plan whose start `walkable_start` fell back to with
+  the body in the air, and the body then on the ground more than a step
+  under that start with the plan's first node still ahead: 1, 5, 7, 3, 7
+  and 5 landings over the six `tdm` draws, none on `ship_stalls`,
+  `carentan` or `arnhem`. The start stood 33 to 496 over the floor the
+  body landed on: mp_ship's mast nodes (3930..3935, 68..96, 800) over the
+  floor at 304 four times, the stair's nodes at (2720, -63..158, 396)
+  over the floor at 352, (2752, -318, 398) over the hold floor at -64.
+  11 of the 28 walked at the start until the follower gave the plan up
+  (`STUCK_TICKS`, 40 ticks) and rested its 20 (`REST_TICKS`); the other
+  plans ended sooner. No 12 s stall window holds one.
+- **The spell.** A jump edge's foot passed while an unstick spell ran, and
+  then the jump on that edge: 190, 190, 185, 195, 191 and 209 over the six
+  `tdm` draws, 108 over `ship_stalls`, 26 on `carentan`, 28 on `arnhem`,
+  one in 8 CoD4 `war` matches on mp_crash. Of the 760 over the first four
+  draws, 88 jumped 48 units or more off the foot, 68 of them farther
+  from it than the top is. Three stall windows hold one: `tdm` 1-72 seed
+  44 bot 2 in the hull crease 3.13.42 names, which passed the foot (2209,
+  445, -48) at (2217, 460) on a spell and was by (2259, 528) on its jump
+  for the top (2212, 479, -32), its window begun 190 ticks before the
+  pass; and `carentan` seeds 2 and 21, 2 and 1 stalled bot-ticks.
+
+`ship_stalls` seed 157 itself stalls 0 on this master. Neither path
+starts a stall window on these draws; the first costs the 11 walks at a
+start the body cannot reach, up to 60 ticks each.
+
+The fix kept: a start `walkable_start` falls back to with the body in the
+air counts as unproved (`Follower::plan`), and the rule for a first node
+more than a step over the feet plans again from a node the body walks to
+once it lands. On the ground the fallback is a pit's (`Follower::boxed`)
+and stays proved: planned again, it would fall back to the same node every
+tick.
+`nav::follower::tests::a_plan_begun_in_the_air_from_an_unwalked_start_plans_again_on_landing`
+(a block 96 high, its top the only node in reach of the body in the air,
+a floor node in reach of where it lands) fails without the rule: the
+landed body heads for the top. VERIFIED (the test, run both ways).
+
+Tried and not kept: no jump edge's foot passed while a spell runs, the
+waypoint held on the foot until the spell ends. Its column below: the
+`tdm` stalls fall, but the suicides rise from 98 to 110 over the six
+draws (all but two of them deaths with no attacker, 96 on master), and
+`carentan` stalls 41 and `arnhem` 133. VERIFIED (the runs). `arnhem`
+seed 13 bot 2's 60 stand by the top (-1968, 378, 84) of three jump edges
+from the floor at 48: the bot jumps for it from a few units under it,
+two jumps fall back to 48, the third lands and the bot walks back off
+the top, and the plans over it are given up and made again; the hold kept
+one of those plans' waypoint on its foot (-2016, 376, 48) for a spell's
+12 ticks. VERIFIED (a per-tick print of the follower's state). INFERRED:
+the jump from under the top, not the hold, holds the bot there.
+
+Measured, master against each, over the same draws. `tdm` is `bot_match`
+mp_ship 10 bots 12 000 ticks `STALLS=1`: stalled, gated, kills, deaths,
+suicides, edges given up (by a body). `ship_stalls` is 3.12's set (seeds
+1-1535 odd): stalled / falls / deaths, edges given up (by a body).
+`carentan` and `arnhem` are `bot_match` `tdm` 10 bots 6 000 ticks seeds
+1-32 on mp_carentan (1.1) and mp_arnhem (UO). The master rows read
+3.13.49's fix rows to the count. VERIFIED (the runs):
+
+| Set | master 8d2ef2b23 | fix | spell hold, not kept |
+|---|---|---|---|
+| `tdm` 1-72 | 128, 295, 12 744, 12 765, 21, 26 088 (5 335) | the same | 134, 154, 12 841, 12 856, 15, 27 138 (5 939) |
+| `tdm` 73-144 | 177, 248, 12 714, 12 723, 9, 26 209 (5 641) | 177, 248, 12 696, 12 705, 9, 26 359 (5 702) | 65, 84, 12 732, 12 745, 13, 26 343 (5 690) |
+| `tdm` 145-216 | 76, 140, 12 672, 12 685, 13, 26 691 (5 859) | 68, 132, 12 683, 12 695, 12, 26 496 (5 821) | 131, 352, 12 729, 12 745, 16, 26 555 (5 912) |
+| `tdm` 1-72 redrawn | 119, 219, 12 804, 12 816, 12, 26 309 (5 429) | 119, 219, 12 812, 12 825, 13, 26 416 (5 467) | 4, 75, 12 771, 12 794, 23, 27 124 (5 918) |
+| `tdm` 217-288 | 57, 365, 12 796, 12 814, 18, 26 289 (5 589) | 57, 365, 12 802, 12 820, 18, 26 302 (5 506) | 39, 47, 12 692, 12 712, 20, 25 674 (5 539) |
+| `tdm` 73-144 redrawn | 195, 284, 12 730, 12 755, 25, 25 732 (5 640) | 195, 284, 12 703, 12 728, 25, 25 667 (5 579) | 84, 119, 12 724, 12 747, 23, 27 082 (5 764) |
+| `ship_stalls` | 162 / 2 / 0, 3 063 (274) | the same | 143 / 2 / 0, 3 061 (271) |
+| `carentan` | 3, 55, 4 158, 4 158, 0, 8 186 (2 314) | the same | 41, 41, 4 044, 4 044, 0, 7 859 (2 039) |
+| `arnhem` | 0, 0, 2 937, 2 947, 0, 7 726 (1 811) | the same | 133, 133, 2 965, 2 974, 1, 7 848 (2 008) |
+
+- VERIFIED (the runs): the fix plays otherwise 22 of the 28 `tdm`
+  matches with a landing under an in-air start and no other; every other
+  match, `ship_stalls`, `carentan`, `arnhem` and 8 CoD4 `war` matches on
+  mp_crash read master's to the line. The six draws sum to 744 stalled with the
+  fix and 752 on master, the suicides to 98 on both, the deaths to 76 538
+  and 76 558. The one stall it moves, `tdm` seed 147's 8 at the x 3808
+  ladder, stands 1 100 ticks after that match's landing.
+- VERIFIED (the runs): the spell hold's six draws sum to 457 stalled and
+  110 suicides, and with `carentan` and `arnhem` 631 against master's 755.
+
+Kept: the walks at a start no walk reached are gone (11 to 0, the fix's
+print over the same draws), the stall sums fall by 8, a stall the changed
+match plays elsewhere, and the suicides and deaths do not rise. The
+spell's pass is left as it is: it costs no stall of its own on these
+draws, and holding the foot raised the falls.
+
+### 3.13.52 A crowd giving way along a chain, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`. 3.13.34 left a crowd of held-up
+teammates giving way to each other along a chain: UO mp_carentan `re`
+seed 20 stalled 123 there, and mp_rocket's upper floor (9000..9250,
+5900..6250) read 4 to 6 stall windows on the `re` sets.
+
+**Re-measured on master f722d9075.** mp_rocket `re` (`BOTS=10
+TICKS=6000`, 1.1 seeds 1 to 48, UO 0 to 31) stalls 175 and 165, the nook
+set (1.1 mp_dawnville `re`, seeds 49 to 192) 13 (seed 111) and, redrawn,
+9 (seed 147), UO mp_carentan `re` seeds 1 to 32 1 (seed 20). VERIFIED (the
+runs). With a temporary print of each give way's start and end (both
+bots' origins, shuns, rest windows, who gives way to whom) and of each
+link, a bot giving way to a teammate who gives way himself, over the
+stalled mp_rocket seeds and UO's seed 29, UO mp_carentan 1 to 32, the nook set and three
+mp_ship `tdm` seeds: 965 starts, 35 of them by a bot a teammate was
+giving way to, and 626 link bot-ticks. 14 of the 19 mp_rocket stall
+windows have no link in their 12 s, and six of those no give way of the
+stalled bot either (1.1 seed 26, UO seeds 1 and 3, two windows each).
+Four of the 14, 1.1 seed 17's two among them, stall on the waypoint
+(9168, 5905, 371) with the next node (9168, 5852, 260). VERIFIED (the
+print).
+
+**Seed 20's crowd**, UO mp_carentan `re`, 26.0 to 38.6 s: bots 0, 2, 4, 6
+and 8 round (1191..1313, 1535..1660, -24..-16). Bots 2 and 4 stand 30
+apart at (1191.1, 1596.8, -15.8) and (1191.1, 1566.7, -15.8), each
+shunning the other. In those 12.6 s 16 give ways start, nine of them by a
+bot a teammate is giving way to, and the links run 162 bot-ticks.
+VERIFIED (the print):
+
+- 26.35 s: 4 gives way to 2. 27.50 s: 2, given way to by 4, gives way to
+  6. 27.85 s: 6, given way to by 2, gives way to 4.
+- 28.60 to 33.40 s: 2 gives way to 4 five times in a row, each ended 21
+  ticks on by the latch's "freed nothing" (3.13.34); 2 stays within 6
+  units of where it stood. Its spot four of those times is (1241.1,
+  1599.4, -23.8), where bot 6 stands (at 28.55 s 6 reads (1242.8,
+  1600.6, -23.8)).
+- 30.80 s: 6, given way to by 4, gives way to 0; 31.05 s: 0, given way
+  to by 6, gives way to 2. The last two latches, 4 to 0 and 8 to 4,
+  end at 37.65 and 38.55 s with each teammate 96 on from where the
+  giver stood.
+
+The seed now stalls 1: the crowd parts inside the 12 s window. VERIFIED
+(the run).
+
+**Not kept: the spot kept clear of other bodies.** `give_way_spot`'s
+`clear` also took every other playing body and every other give way's
+spot as taken (two half-widths flat, a step in z). Seed 20 then stalls
+12: 2's spots are now nodes two edges off a step up ((1119.9, 1598.3,
+-7.8), (1144.8, 1535.5, -7.8)), and 2 still does not move. VERIFIED (the
+print). INFERRED: the second is reached only past 4, the first past the
+wall 2 stands against at x 1176. 1.1 mp_rocket read 281, UO 224, UO
+mp_carentan 12, the nook set 33. VERIFIED (the runs).
+
+**The fix.** A bot does not start a give way while a teammate gives way
+to it (`give_way_among`: a `giving` entry whose mate is the bot). The
+teammate makes room for it to walk on; given way itself, it stepped
+aside for the next and the room went unused.
+`bots::driver::tests::a_still_bot_gives_way_to_a_teammate_shunning_its_node`
+(a third bot giving way to the guard) fails without the rule: the guard
+steps to (96, 48, 0). VERIFIED (the test, run both ways). With the rule no link
+starts: the traced runs (the ten mp_ship seeds below, UO mp_rocket seed
+29, CoD4's eight) read none. VERIFIED (the print). 3.13.34's broader
+rule, no give way while the bot itself shuns, cut 156 of the 965 starts
+above; this one cuts the 35. The digest of `bot_match` mp_ship `tdm` seed 26, 3000 ticks,
+reads the same serial and threaded. VERIFIED (the run).
+
+Measured, master f722d9075 against the fix, the same draws: stalled,
+gated, kills, deaths, suicides. `ship` is `bot_match` mp_ship `tdm` 10
+bots 12 000 ticks; `carentan` and `arnhem` `tdm` 10 bots 6 000 ticks
+seeds 1 to 32 on mp_carentan (1.1) and mp_arnhem (UO). The master `ship`,
+`carentan` and `arnhem` rows read 3.13.49's fix rows to the count.
+VERIFIED (the runs):
+
+| Set | master | fix |
+|---|---|---|
+| 1.1 mp_rocket `re` 1-48 | 175, 305 358, 1103, 1103, 0 | 154, 314 088, 1103, 1103, 0 |
+| UO mp_rocket `re` 0-31 | 165, 173 374, 790, 795, 1 | 164, 174 227, 780, 784, 0 |
+| nook 49-192 | 13, 361 498, 5438, 5438, 0 | 0, 361 833, 5456, 5456, 0 |
+| nook 49-192 redrawn | 9, 373 277, 5426, 5427, 1 | 0, 371 552, 5426, 5427, 1 |
+| UO mp_carentan `re` 1-32 | 1, 14 927, 1247, 1252, 0 | 0, 14 501, 1248, 1254, 0 |
+| `ship` 1-72 | 128, 295, 12 744, 12 765, 21 | 162, 237, 12 789, 12 810, 21 |
+| `ship` 73-144 | 177, 248, 12 714, 12 723, 9 | 265, 371, 12 695, 12 702, 7 |
+| `ship` 145-216 | 76, 140, 12 672, 12 685, 13 | 49, 120, 12 716, 12 727, 11 |
+| `ship` 1-72 redrawn | 119, 219, 12 804, 12 816, 12 | 53, 133, 12 797, 12 811, 14 |
+| `ship` 217-288 | 57, 365, 12 796, 12 814, 18 | 79, 314, 12 743, 12 761, 18 |
+| `ship` 73-144 redrawn | 195, 284, 12 730, 12 755, 25 | 19, 63, 12 793, 12 818, 25 |
+| `carentan` | 3, 55, 4158, 4158, 0 | 3, 3, 4111, 4111, 0 |
+| `arnhem` | 0, 0, 2937, 2947, 0 | 0, 0, 2951, 2960, 0 |
+
+- VERIFIED (the runs): the `re` sets sum 363 stalled on master and 318
+  with the fix. Every `re` window with a link goes: 1.1 mp_rocket seed 44
+  (21), UO mp_rocket seeds 6 (17) and 26 (16), the nook's 111 (13) and,
+  redrawn, 147 (9), mp_carentan's 20 (1). The new one, UO mp_rocket seed
+  29 (31, bot 2 at (9034, 6096, 342)), has no link in its match; the
+  bot's one give way in the window, to bot 8 from 186.15 s, ran its 80
+  ticks and walked it 79 units off.
+- VERIFIED (the runs): the first two `ship` draws, the ones 3.13.34 and
+  3.13.49 lead with, rise 305 to 427; all six fall 752 to 627. Of the
+  fix's new or grown windows on the first two (seeds 8, 17, 32, 65, 86,
+  99, 100, 115, 116 and 127, 22 windows), none has a link and 17 no give
+  way of the stalled bot in their 12 s (the print); seeds 100 and 116
+  stand at (2212..2334, 445..632, -64..-48), 3.13.49's hull crease.
+- VERIFIED (the runs): suicides, falls among them, read 98 and 96 over
+  the six `ship` draws and 32 and 29 over the sets asked (the `re` sets,
+  the first two `ship` draws, `carentan`, `arnhem`); deaths 46 608 and
+  46 607 there, and over all six `ship` draws 76 558 and 76 629 with
+  kills 76 460 and 76 533.
+- VERIFIED (the runs): CoD4 (`GAME=cod4`, mp_crash `war`, seeds 1 to 8)
+  stalls 0 on both, kills 531 and 520, links 147 and 0; the 17 3.13.34
+  saw on seed 7 do not come back on master. CoD2 (`GAME=cod2`, mp_toujane
+  `tdm`, seeds 1 to 16) plays the same matches on both, 0 stalled, kills
+  1446.
+- Kept: the chain's windows go and the stall sum over every set falls
+  (1118 to 948); on the sets asked alone it rises 671 to 748, all of it
+  the first two `ship` draws.
+
+Left open: mp_rocket's upper floor stalls with no link (1.1 seeds 5,
+124 of the 175, 10, 17 and 26; UO seeds 1, 3, 11 and 16), not traced
+past the print; seed 20's head-on pair, which parts only when a third
+body moves.
+
+### 3.13.53 A tank's wheel on an overhang's top, and routes that refuse what tilted probes strike, not kept, 2026-12-03
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.46 left mp_cassino's hill under a building's overhang, where a tilted
+hull's probes reach an underside the fit box misses. Measured on master
+51df3b84a, release, `bot_match UO=1 GAMETYPE=tdm TICKS=1800 STALLS=1`,
+`VCOD_BOT_THREADS=1`, one process a seed, seeds 1 to 400 on mp_cassino
+plain and redrawn and on mp_kharkov plain, and `bot_vehicles`
+(`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to 127), with a
+temporary print of each driver's contact clock reaching 5 s
+(`LEAVE_CONTACT_MS`) with its keys, of each back-off, and, for the traced
+seeds, of each drive plan's nodes and each probe strike in
+`Physics::collide`. "Clocks" count a driver's clock once, on the tick it
+reaches 5 s. Seeds are `bot_match`'s, times the level's in ms.
+
+**The samples.** VERIFIED (the print):
+
+- 32 clocks on mp_cassino (14 plain, 18 redrawn) and 21 on mp_kharkov.
+  Four stand on the hill: seeds 203 and 361 plain, 252 and 300 redrawn.
+- Seed 252 redrawn: the route that brings the hull, planned at 43750 from
+  (1087, -1362), runs past the hill's south-east foot: (1297, -1194),
+  (1344, -1150), (1390, -1101), (1438, -1053), (1487, -1005). The hull
+  climbs the slope beside it. Probe 2 strikes a sloped underside, normal
+  (0.71, 0, -0.71), at 50450 from (1338, -1102), and from 51150 at (1352,
+  -1038, 40), pitch -14.3 and roll 10.6, the underside (0, 0, -1), the
+  box's end at z 118. The clock reaches 5 s at 55400 at (1358, -980, 46),
+  pitch -12.1, roll 8.9.
+- Seed 203 plain: the route planned at 72000 runs west along y -866 and
+  turns south-west at (1632, -866) through (1584, -913), (1534, -960),
+  (1487, -1005) and (1438, -1053). At 75450 the hull stands at (1440,
+  -960, 42) on the hill's top, 65 north-west of that line. From 76900 its
+  back right probe (5) strikes a face at y -862 and an underside whose
+  bottom stands about 65 over the hull's origin, the hull almost level
+  (pitch -1 to 0.1, roll -7.3 to -7.5), to the clock at 81850 at (1424, -987, 39) under
+  backing keys.
+- Seed 361 plain: the hull stands at (1313, -1059, 30) west of the hill
+  from 68000; probe 5 strikes a sloped underside, normal (0.71, 0, -0.71),
+  at pitch 11.6. The clock reaches 5 s at 76750 at (1330, -1027, 38)
+  under a fight's hold.
+
+**Why no key clears it.**
+
+- The suspension (0x81331) traces a ray under each wheel from 100 over
+  the wheel's point to 256 under it: `fld` of 100.0 (rodata 0xa6b1c) at
+  0x814bc added to the start's z, of 256.0 (0xa6b20) at 0x814d0
+  subtracted from the end's, `trap_Trace` at 0x81561, in
+  `game.mp.uo.i386.so` (UO 1.51b). VERIFIED (the instructions).
+  `Physics::suspension` does the same.
+- At seed 252's clock pose the front left wheel's point, (1327, -896),
+  stands under the overhang: its ray stops on the overhang's top at z 136,
+  where one from 30 over it stops on the ground at 50. The other three
+  wheels read 30 to 47. The plane through the four tilts the hull to
+  pitch -19.8 and roll 23.4, past the -12.3 and 8.9 it holds. So do seed
+  252's pose at 51150 (the front left wheel) and seed 361's (the back
+  left), each ray on z 136. VERIFIED (a dump: `mp_vehicle_panzeriv`'s
+  wheel tags, point traces under mask 0x10211).
+- Each think the suspension eases pitch and roll toward that plane, so
+  the probes on that wheel's side rise into the underside; `collide`
+  puts back the committed pose, and the next think does the same. Seed
+  203's is the other kind: a near level hull whose back probe reaches
+  under a low underside. INFERRED (the port, the dump).
+- That retail's hull stands the same way is INFERRED: the ray's
+  constants are retail's, the rest is the port of 0x81331 and 0x827ab;
+  no retail capture on this spot.
+
+**The builds, measured and not kept.**
+
+- "Refuse": a drive plan takes no edge where the hull, at rest at either
+  end, heading along it and tilted to the plane its four corner wheels'
+  rays find there, has a probe striking a face turned down (`normal.z`
+  under 0, not a sweep begun in solid), over the static world under the
+  vehicle's clipmask. An end whose plain edges all run within 2 degrees
+  of level is not posed, a tilt within 4 degrees not swept, and the
+  plan's start node's own edges are let through. The sweeps are a world
+  only copy of `collide`'s, sharing its probe arithmetic; the results are
+  cached and warmed beside the fits.
+- From the logged poses the copy strikes with the probe `collide` struck
+  with at all five poses tried: seed 252 at 51150 and at its clock, seed
+  203, and 3.13.46's seeds 140 and 272.
+  For a Panzer IV it refuses 1181 of mp_cassino's 51 506 plain edges, 289
+  of them between nodes the hard fit passes, the hill's from (1299, -958)
+  to (1488, -1144) among them, and 14 246 of mp_kharkov's 282 564 (4274).
+  VERIFIED (the dump).
+- "Cost": "refuse", and entering a node with a refused edge off it costs
+  two grid steps more (as `TIGHT_STEPS`).
+- Its test, dropped with it:
+  `server::bot_vehicles::tests::a_route_keeps_off_a_slope_whose_tilted_probes_meet_an_overhang`,
+  a ramp of 6-unit steps up to a flat top with an overhang 68 over the
+  top past it. Master's plan climbs straight up under the overhang; with
+  the Panzer IV's probes and wheels the route climbs where the overhang
+  ends, and with no overhang straight up. VERIFIED (the test run).
+
+The runs. "Clocks" split by the keys on that tick and by spot (3.13.46's
+boxes; the hill's takes in one hull at z 1 at its south edge, seed 8
+redrawn on both builds). VERIFIED (the runs and the print):
+
+| Build | run | kills | suicides | stalled | gated | clocks | turning | forward | other | road | hill | ditch | back-offs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| master | plain | 5427 | 16 | 51 | 67 | 14 | 6 | 6 | 2 | 1 | 2 | 0 | 400 |
+| master | redrawn | 5326 | 10 | 311 | 420 | 18 | 3 | 9 | 6 | 4 | 2 | 2 | 422 |
+| refuse | plain | 5406 | 17 | 51 | 67 | 13 | 4 | 6 | 3 | 1 | 2 | 0 | 405 |
+| refuse | redrawn | 5339 | 10 | 311 | 386 | 20 | 7 | 8 | 5 | 4 | 3 | 2 | 424 |
+| cost | plain | 5413 | 18 | 51 | 97 | 17 | 11 | 3 | 3 | 1 | 1 | 0 | 373 |
+| cost | redrawn | 5354 | 10 | 232 | 286 | 21 | 6 | 11 | 4 | 2 | 2 | 1 | 418 |
+
+The same on mp_kharkov, seeds 1 to 400 plain. VERIFIED (the runs and the
+print):
+
+| Build | kills | suicides | stalled | gated | clocks | turning | forward | other | back-offs |
+|---|---|---|---|---|---|---|---|---|---|
+| master | 1247 | 6 | 304 | 304 | 21 | 1 | 19 | 1 | 1405 |
+| refuse | 1243 | 6 | 304 | 304 | 22 | 1 | 20 | 1 | 1394 |
+| cost | 1237 | 5 | 346 | 426 | 21 | 1 | 17 | 3 | 1396 |
+
+`bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+127, one process a seed). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1778 | 700 | 802 | 398 499 | 1 328 693 | 3 |
+| refuse | 1757 | 690 | 803 | 397 148 | 1 313 832 | 2 |
+| cost | 1771 | 684 | 808 | 400 122 | 1 331 623 | 4 |
+
+- VERIFIED (the runs): "refuse" moves 145 of the 1200 games, "cost" 722.
+  Under "refuse" seeds 203 and 361 plain and 252 redrawn print master's
+  summary line and reach their hill clock on master's tick: no route in
+  those games took a refused edge. Seed 300 redrawn moves and reaches
+  none; seed 321 redrawn gains one at (1446, -966, 40).
+- VERIFIED (the runs): the clocks read 32, 33 and 38 on mp_cassino and
+  21, 22 and 21 on mp_kharkov. "Refuse" moves kills -21, +13 and -4 and
+  `bot_vehicles`' 1778 to 1757; "cost" raises mp_kharkov's `gated` 304 to
+  426 and cuts `bot_vehicles`' vehicle kills 700 to 684.
+- The hulls reach the hill off their route: wide of a bend (seed 203, 65
+  off), up the slope beside a route along its foot (seed 252), or held by
+  a fight where a back-off left them (seed 361). A route that refuses the
+  hill's edges changes nothing there, and one kept a node clear of them
+  moves the games but not the count. INFERRED (the runs, the print).
+- None kept.
+
+Left open:
+
+- A driver that keeps its hull off a spot where its rest pose strikes
+  from above: the same pose and sweeps run on the point the hull steers
+  through, braking or steering back to the route before a wheel passes
+  under an overhang.
+- Seed 203's spot at (1478, -885): an underside about 65 over the
+  hull's origin, which a level hull's back probe reaches with 7 degrees of roll.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
