@@ -1,6 +1,6 @@
 //! What CoD2 bots read off the stock `sd` and `ctf` scripts each frame
 //! (`maps/mp/gametypes/*.gsc`, iw_15.iwd; docs/research/bot-objectives.md
-//! section 11). CoD2's `hq` keeps United Offensive's radio fields
+//! 11.2). CoD2's `hq` keeps United Offensive's radio fields
 //! (`level.radio`, `.hidden`, `.team`, `.radius`), so it is read by
 //! [`ScriptRuntime::uo_objectives`].
 

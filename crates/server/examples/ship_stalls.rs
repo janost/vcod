@@ -10,7 +10,7 @@
 //! `seated` counts the stalled bot-ticks in a UO vehicle's seat, which
 //! the driver's route owns, not the walk's follower.
 //! The detector behind the tables in docs/research/bot-navigation.md
-//! section 3.
+//! 3, "Current numbers".
 //! Run: COD_DIR=<install> cargo run --release -p vcod-server --example ship_stalls [seed...]
 //! `MAP=` picks the map (mp_ship), `GAMETYPE=` the gametype (dm), `BOTS=`
 //! how many (6), `TICKS=` the length, and `TRACE=<slot,...>:<from>:<to>` prints

@@ -335,6 +335,18 @@ pub fn set_player_origin(
     host.link_client(slot, origin, host.client_box(slot), contents, playing);
     host.clients[slot].link_origin = origin;
     host.move_client_body(slot, Some(origin));
+    // CoD2's `r.currentOrigin` moves now: a `dropItem` in the same statement
+    // launches from the new spot (cod2-combat.md 6.3.1.2).
+    if let Some(body) = host
+        .as_cod2_mut()
+        .and_then(|c| c.clients.get_mut(slot))
+        .and_then(|c| c.body.as_mut())
+    {
+        let delta = glam::Vec3::from(origin) - body.origin;
+        body.origin += delta;
+        body.ps_origin += delta;
+        body.eye += delta;
+    }
     host.client_sim_ops
         .push((slot, SimOp::SetOrigin { origin }));
     Ok(Value::Undefined)

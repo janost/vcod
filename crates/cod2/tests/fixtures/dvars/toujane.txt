@@ -1,0 +1,39 @@
+# map mp_toujane
+# made by: SRV='+set g_dropForwardSpeed 2000 +set g_dropUpSpeedRand 7.50 +set g_voteAbstainWeight -1 +set g_playerCollisionEjectSpeed 40000 +set g_useholdtime -5 +set g_gravity 0' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_dvars.gsc (retail cod2_lnxded 1.3, pure, defaults, 2026-12-03)
+PROBE cmd g_dropForwardSpeed 1000
+PROBE cmd g_dropUpSpeedRand 7.5
+PROBE cmd g_voteAbstainWeight 0
+PROBE cmd g_playerCollisionEjectSpeed 32000
+PROBE cmd g_useholdtime 0
+PROBE cmd g_gravity 800
+PROBE cmd g_maxDroppedWeapons 16
+PROBE set g_dropForwardSpeed 5000 1000
+PROBE set g_dropUpSpeedBase -0.5 10
+PROBE set g_friendlyfireDist 15001 256
+PROBE set player_meleeRange 64.5 64.5
+PROBE set g_gravity 0.5 800
+PROBE set g_clonePlayerMaxVelocity -1 80
+PROBE set g_voteAbstainWeight 0.25 0.25
+PROBE set g_useholdtime -1 0
+PROBE set g_mantleBlockTimeBuffer 60001 500
+PROBE set g_mantleBlockTimeBuffer 07 7
+PROBE set g_voiceChatTalkingDuration 10001 500
+PROBE set g_playerCollisionEjectSpeed 2.9 2
+PROBE done
+# console: the refusals the sets printed, in order
+> '5000' is not a valid value for dvar 'g_dropForwardSpeed'
+>   Domain is any number from 0 to 1000
+> '-0.5' is not a valid value for dvar 'g_dropUpSpeedBase'
+>   Domain is any number from 0 to 1000
+> '15001' is not a valid value for dvar 'g_friendlyfireDist'
+>   Domain is any number from 0 to 15000
+> '0.5' is not a valid value for dvar 'g_gravity'
+>   Domain is any number 1 or bigger
+> '-1' is not a valid value for dvar 'g_clonePlayerMaxVelocity'
+>   Domain is any number 0 or bigger
+> '-1' is not a valid value for dvar 'g_useholdtime'
+>   Domain is any integer 0 or bigger
+> '60001' is not a valid value for dvar 'g_mantleBlockTimeBuffer'
+>   Domain is any integer from 0 to 60000
+> '10001' is not a valid value for dvar 'g_voiceChatTalkingDuration'
+>   Domain is any integer from 0 to 10000

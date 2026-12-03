@@ -92,7 +92,7 @@ impl Follower {
     /// lets a body through only between y 58 and 72; two bots that climbed
     /// it abreast at y 46 and 76, 30 apart, each pressed at the lane the
     /// other's capsule stood in and neither moved again (bot-navigation.md
-    /// section 3). The one that gives way climbs down until the other is
+    /// 3, "2026-10-12i"). The one that gives way climbs down until the other is
     /// off the rungs. `climbers` as in [`Self::ladder_yield`].
     pub fn abreast_yield(
         &self,
@@ -118,7 +118,7 @@ impl Follower {
     /// under the body: the head to climb back to. A body backing down
     /// onto a climber's head stands on it and slides off; down mp_ship's
     /// crow's nest ladder that is a fall to the deck at 400 (bot-navigation.md
-    /// section 3). At the head the bot waits aside ([`Self::ladder_yield`]).
+    /// 3, "2026-10-13d"). At the head the bot waits aside ([`Self::ladder_yield`]).
     /// `climbers` as in [`Self::ladder_yield`].
     pub fn head_on_yield(
         &self,
@@ -159,7 +159,7 @@ impl Follower {
     /// back; the climber rising under it stood it on his head and the two
     /// boxes pushed apart (`game::stuck::stuck_in_client`): up mp_ship's
     /// crow's nest the climber was pushed off the rungs at (4964, 86, 1141)
-    /// and fell to 568 (bot-navigation.md section 3). At most
+    /// and fell to 568 (bot-navigation.md 3, "master 1080e30d"). At most
     /// [`RISING_TICKS`]: a body that stands still over the rungs holds no
     /// one for good. `others` are every other player, on the rungs or off.
     pub fn under_hold(
@@ -197,7 +197,7 @@ impl Follower {
     /// (`game::stuck::stuck_in_client`, cod11-player-clip.md 6): a bot
     /// that stepped toward mp_ship's crow's nest rim over a climber coming
     /// up the hatch was thrown 190 units/s west off the top's far side
-    /// (seed 1307, bot-navigation.md section 3). At most [`RISING_TICKS`],
+    /// (seed 1307, bot-navigation.md 3, "master 1080e30d"). At most [`RISING_TICKS`],
     /// and not toward a waypoint more than a jump down: a body bound down
     /// the climber's own ladder is [`Self::ladder_yield`]'s, and held at
     /// mp_ship's x 3793 head it stood in the climber's way off (seed 3223).
@@ -501,7 +501,7 @@ impl Follower {
     /// otherwise: `unpin_yaw` traces the world only. Two bots off mp_ship's
     /// ladder at x 3792 onto the plate at x 3800, at y 45 and y 79, each
     /// held the other out of the hatch's lane at y 58-72 for 180 ticks
-    /// (seed 3223, bot-navigation.md section 3). `off_rungs` as in
+    /// (seed 3223, bot-navigation.md 3, "master 1080e30d"). `off_rungs` as in
     /// [`Self::ladder_yield`].
     pub fn pressed_yield(
         &mut self,
@@ -583,7 +583,7 @@ impl Follower {
         // onto a climber coming up from [`HEAD_ON`] under it: from 70 to
         // 100 under mp_ship's crow's nest plate, the back down met the
         // climber's head and slid off the rungs down the hatch
-        // (bot-navigation.md section 3).
+        // (bot-navigation.md 3, "2026-10-13d").
         let deadly_head = end.z - far.z > self.deadly_fall();
         let close = if deadly_head { HEAD_ON } else { CLIMBER_CLOSE };
         let floor = |m: &u32| (g.nodes[*m as usize].z - end.z).abs() < STEPSIZE;
@@ -631,7 +631,7 @@ impl Follower {
         // stands, or bobs, between the spot and the rungs: let go when the
         // climber stepped off, mp_ship's waiting bots walked back onto the
         // crow's nest's exit and shoved it off the plate down the hatch
-        // (bot-navigation.md section 3).
+        // (bot-navigation.md 3, "2026-10-13f").
         // Not one pressed against the waiter where a fall off is no death:
         // it stepped off and is on its way out through the spot. At mp_ship's
         // x 3793 head the climber pressed on the bot waiting at
@@ -654,7 +654,7 @@ impl Follower {
         // the lip) steps back onto the head first: headed straight for the
         // spot, a bot on mp_ship's hatch at (3806, 60, 623) slid along the
         // hatch's side and fell through it to the deck at 304
-        // (bot-navigation.md section 3).
+        // (bot-navigation.md 3, "master 7256c89c").
         // Not from beside the head: a bot that came to rest 5 units past
         // mp_ship's (3337, -440, 56) toward its rungs went on asking for
         // the head and stood in the climber's way off it (seed 3769).

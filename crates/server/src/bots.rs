@@ -120,7 +120,7 @@ pub struct Skill {
     /// Seconds the aim trails a target moving across the line: its speed
     /// across times this adds to the miss, in units.
     pub track_lag: f32,
-    /// A flick's landing spread, a share of its angle (bot-combat.md 18).
+    /// A flick's landing spread, a share of its angle (bot-combat.md 18.2).
     pub flick_spread: f32,
     /// The share of the gun's sway and recoil the view takes back, and
     /// how many ticks late.
@@ -213,7 +213,7 @@ pub struct Bot {
     pub squad: bool,
     /// With [`Self::team_play`], plays its objective by posts: guards of
     /// one objective spread over posts with cover round it and move between
-    /// them ([`posts`], bot-objectives.md 13); off, it guards from the
+    /// them ([`posts`], bot-objectives.md 13.2); off, it guards from the
     /// first spot in reach as before (a `bot_match` measuring arm).
     pub tactics: bool,
     /// With [`Self::team_play`], an S&D defender goes to the site an enemy
@@ -226,7 +226,7 @@ pub struct Bot {
     pub lanes: bool,
     /// With [`Self::tactics`], guards an objective from the ways in, with
     /// at most one teammate near it, and leaves a post it was seen or shot
-    /// on ([`GuardHold::Far`], bot-objectives.md 14); off, round the
+    /// on ([`GuardHold::Far`], bot-objectives.md 14.1); off, round the
     /// objective as section 13 (a `bot_match` measuring arm).
     pub far: bool,
     /// With [`Self::far`], a share of the guards walks back to the
@@ -234,10 +234,10 @@ pub struct Bot {
     /// teammate killed there, an enemy on it), S&D defenders make for a
     /// planted bomb with care, and on `ctf` the nearest teammates go for
     /// the enemy carrying their flag when one of them sees him
-    /// (bot-objectives.md 14); off, they hold (a `bot_match` arm).
+    /// (bot-objectives.md 14.1); off, they hold (a `bot_match` arm).
     pub cues: bool,
     /// With [`Self::squad`], walks farther behind a teammate ahead and
-    /// takes a way in from nearer its objective (bot-objectives.md 14);
+    /// takes a way in from nearer its objective (bot-objectives.md 14.1);
     /// off, as section 9.1 (a `bot_match` arm).
     pub travel: bool,
     /// A `ctf` carrier keeps for its goal through a fight, and while its
@@ -295,7 +295,7 @@ pub struct Bot {
     /// vantage over it ([`cover`], [`hunt`]); off, it peeks the one way
     /// and walks onto the spot, as before (a `bot_match` measuring arm).
     pub wary: bool,
-    /// Aims as a hand does ([`aim`], bot-combat.md 18); off, the old aim:
+    /// Aims as a hand does ([`aim`], bot-combat.md 18.1); off, the old aim:
     /// straight turns, a jittered error, every sway and kick taken back at
     /// once (a `bot_match` measuring arm).
     pub human_aim: bool,
@@ -1020,7 +1020,7 @@ impl Bot {
         }
         // A throw under way runs from a live frag too: one that came back
         // off a wall rolled to a bot standing through the switch back to
-        // its rifle (bot-objectives.md 6).
+        // its rifle (bot-objectives.md 6, "What still killed the thrower").
         let mut staged = match self.stage {
             Stage::ToGrenade => self.think_grenade(view, cmd),
             Stage::Cook { left, spoon } => self.think_cook(view, cmd, left, spoon),

@@ -1,5 +1,5 @@
 //! Guard posts: where a team's bots stand round an objective they guard,
-//! hold or wait at (docs/research/bot-objectives.md 13). The driver
+//! hold or wait at (docs/research/bot-objectives.md 13.2). The driver
 //! surveys an objective once per graph ([`survey`]): the graph nodes round
 //! it with a line to it, each scored by how many of the ways in
 //! ([`Survey::approaches`]) a crouched body there hides from. Once a tick,
@@ -412,7 +412,7 @@ pub fn survey(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> S
     }
 }
 
-/// Outposts (bot-objectives.md 14): posts out on the ways in, from
+/// Outposts (bot-objectives.md 14.1): posts out on the ways in, from
 /// [`OUT_NEAR`] along the graph to a far edge that grows with how far the
 /// graph runs from the objective ([`OUT_REACH_SHARE`] of it, between
 /// [`OUT_FAR_MIN`] and [`OUT_FAR_MAX`]).
@@ -630,7 +630,7 @@ pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band:
 /// A lane is dealt to a bot this far or more from its objective, and only
 /// one whose way in it reaches in no more than [`LANE_DETOUR`] times the
 /// straight line (by straight lines); from [`TRAVEL_LANE_FAR`] with
-/// `Bot::travel` on (bot-objectives.md 14).
+/// `Bot::travel` on (bot-objectives.md 14.1).
 pub const LANE_FAR: f32 = 1200.0;
 pub const TRAVEL_LANE_FAR: f32 = 700.0;
 pub const LANE_DETOUR: f32 = 1.3;
@@ -741,7 +741,7 @@ pub const INNER: Rules = Rules {
     lane_taken: 0.0,
 };
 
-/// The outposts on the ways in (bot-objectives.md 14): teammates several
+/// The outposts on the ways in (bot-objectives.md 14.1): teammates several
 /// hundred units apart on different lanes, held longer, the next one a
 /// short hop from the last.
 pub const OUTER: Rules = Rules {
@@ -931,7 +931,7 @@ pub struct Collapse {
 }
 
 /// What pulls a side's guards of one objective back to it
-/// (bot-objectives.md 14).
+/// (bot-objectives.md 14.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cue {
     /// A bot of the side sees an enemy within [`CUE_SEEN`] of it.

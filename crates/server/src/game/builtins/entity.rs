@@ -1867,7 +1867,7 @@ mod tests {
     /// not the submodel's box: mp_hurtgen's minefield `*2` is an L of
     /// brushes, and `_minefields.gsc`'s re-check half a second after the
     /// click killed bots that had walked out of the brush but not out of its
-    /// box (bot-navigation.md section 3, 2026-10-12h).
+    /// box (bot-navigation.md 3, "2026-10-12h").
     #[test]
     fn is_touching_a_brush_trigger_tests_its_brushes() {
         use crate::game::trigger::BrushHull;
