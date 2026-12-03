@@ -7588,6 +7588,105 @@ Left open: the corner at (3288.9, 596.1, -64) beside the ladder's block,
 where a body that left the rungs presses at the head off the line the
 climb from (3264, 602, -64) runs, not traced past the three rests above.
 
+### 3.13.51 A plan begun in the air, and a jump's foot passed on an unstick spell, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+8d2ef2b23, `VCOD_BOT_THREADS=1`. 3.13.42 left two paths into `ship_stalls`
+seed 157's loop open, both INFERRED from its trace: a plan begun in the
+air keeps `proved_start` when `walkable_start` falls back to the nearest
+node (`(node, None)`), so a body that lands more than a step under that
+node walks at it; and the follower passes the nodes of its plan while an
+unstick spell runs the body, so the spell can leave it on a jump edge's
+far side with the jump cued. Counted with a temporary print where each
+happens, over the sets of the table below; the print build reads master's
+rows to the count. VERIFIED (the runs):
+
+- **In the air.** A plan whose start `walkable_start` fell back to with
+  the body in the air, and the body then on the ground more than a step
+  under that start with the plan's first node still ahead: 1, 5, 7, 3, 7
+  and 5 landings over the six `tdm` draws, none on `ship_stalls`,
+  `carentan` or `arnhem`. The start stood 33 to 496 over the floor the
+  body landed on: mp_ship's mast nodes (3930..3935, 68..96, 800) over the
+  floor at 304 four times, the stair's nodes at (2720, -63..158, 396)
+  over the floor at 352, (2752, -318, 398) over the hold floor at -64.
+  11 of the 28 walked at the start until the follower gave the plan up
+  (`STUCK_TICKS`, 40 ticks) and rested its 20 (`REST_TICKS`); the other
+  plans ended sooner. No 12 s stall window holds one.
+- **The spell.** A jump edge's foot passed while an unstick spell ran, and
+  then the jump on that edge: 190, 190, 185, 195, 191 and 209 over the six
+  `tdm` draws, 108 over `ship_stalls`, 26 on `carentan`, 28 on `arnhem`,
+  one in 8 CoD4 `war` matches on mp_crash. Of the 760 over the first four
+  draws, 88 jumped 48 units or more off the foot, 68 of them farther
+  from it than the top is. Three stall windows hold one: `tdm` 1-72 seed
+  44 bot 2 in the hull crease 3.13.42 names, which passed the foot (2209,
+  445, -48) at (2217, 460) on a spell and was by (2259, 528) on its jump
+  for the top (2212, 479, -32), its window begun 190 ticks before the
+  pass; and `carentan` seeds 2 and 21, 2 and 1 stalled bot-ticks.
+
+Seed 157 itself stalls 0 on this master. Neither path costs a stall on
+these draws; the first costs the 11 walks at a start the body cannot
+reach, up to 60 ticks each.
+
+The fix kept: a start `walkable_start` falls back to with the body in the
+air counts as unproved (`Follower::plan`), and the rule for a first node
+more than a step over the feet plans again from a node the body walks to
+once it lands. On the ground the fallback is a pit's (`Follower::boxed`)
+and stays proved: planned again, it would fall back to the same node every
+tick.
+`nav::follower::tests::a_plan_begun_in_the_air_from_an_unwalked_start_plans_again_on_landing`
+(a block 96 high, its top the only node in reach of the body in the air,
+a floor node in reach of where it lands) fails without the rule: the
+landed body heads for the top. VERIFIED (the test, run both ways).
+
+Tried and not kept: no jump edge's foot passed while a spell runs, the
+waypoint held on the foot until the spell ends. Its column below: the
+`tdm` stalls fall, but the suicides rise from 98 to 110 over the six
+draws (all but two of them deaths with no attacker, 96 on master), and
+`carentan` stalls 41 and `arnhem` 133. VERIFIED (the runs). `arnhem`
+seed 13 bot 2's 60 stand by the top (-1968, 378, 84) of three jump edges
+from the floor at 48: the bot jumps for it from a few units under it,
+two jumps fall back to 48, the third lands and the bot walks back off
+the top, and the plans over it are given up and made again; the hold kept
+one of those plans' waypoint on its foot (-2016, 376, 48) for a spell's
+12 ticks. VERIFIED (a per-tick print of the follower's state). INFERRED:
+the jump from under the top, not the hold, holds the bot there.
+
+Measured, master against each, over the same draws. `tdm` is `bot_match`
+mp_ship 10 bots 12 000 ticks `STALLS=1`: stalled, gated, kills, deaths,
+suicides, edges given up (by a body). `ship_stalls` is 3.12's set (seeds
+1-1535 odd): stalled / falls / deaths, edges given up (by a body).
+`carentan` and `arnhem` are `bot_match` `tdm` 10 bots 6 000 ticks seeds
+1-32 on mp_carentan (1.1) and mp_arnhem (UO). The master rows read
+3.13.49's fix rows to the count. VERIFIED (the runs):
+
+| Set | master 8d2ef2b23 | fix | spell hold, not kept |
+|---|---|---|---|
+| `tdm` 1-72 | 128, 295, 12 744, 12 765, 21, 26 088 (5 335) | the same | 134, 154, 12 841, 12 856, 15, 27 138 (5 939) |
+| `tdm` 73-144 | 177, 248, 12 714, 12 723, 9, 26 209 (5 641) | 177, 248, 12 696, 12 705, 9, 26 359 (5 702) | 65, 84, 12 732, 12 745, 13, 26 343 (5 690) |
+| `tdm` 145-216 | 76, 140, 12 672, 12 685, 13, 26 691 (5 859) | 68, 132, 12 683, 12 695, 12, 26 496 (5 821) | 131, 352, 12 729, 12 745, 16, 26 555 (5 912) |
+| `tdm` 1-72 redrawn | 119, 219, 12 804, 12 816, 12, 26 309 (5 429) | 119, 219, 12 812, 12 825, 13, 26 416 (5 467) | 4, 75, 12 771, 12 794, 23, 27 124 (5 918) |
+| `tdm` 217-288 | 57, 365, 12 796, 12 814, 18, 26 289 (5 589) | 57, 365, 12 802, 12 820, 18, 26 302 (5 506) | 39, 47, 12 692, 12 712, 20, 25 674 (5 539) |
+| `tdm` 73-144 redrawn | 195, 284, 12 730, 12 755, 25, 25 732 (5 640) | 195, 284, 12 703, 12 728, 25, 25 667 (5 579) | 84, 119, 12 724, 12 747, 23, 27 082 (5 764) |
+| `ship_stalls` | 162 / 2 / 0, 3 063 (274) | the same | 143 / 2 / 0, 3 061 (271) |
+| `carentan` | 3, 55, 4 158, 4 158, 0, 8 186 (2 314) | the same | 41, 41, 4 044, 4 044, 0, 7 859 (2 039) |
+| `arnhem` | 0, 0, 2 937, 2 947, 0, 7 726 (1 811) | the same | 133, 133, 2 965, 2 974, 1, 7 848 (2 008) |
+
+- VERIFIED (the runs): the fix plays otherwise 22 of the 28 `tdm`
+  matches with a landing under an in-air start and no other; every other
+  match, `ship_stalls`, `carentan`, `arnhem` and 8 CoD4 `war` matches on
+  mp_crash read master's to the line. The six draws sum to 744 stalled with the
+  fix and 752 on master, the suicides to 98 on both, the deaths to 76 538
+  and 76 558. The one stall it moves, `tdm` seed 147's 8 at the x 3808
+  ladder, stands 1 100 ticks after that match's landing.
+- VERIFIED (the runs): the spell hold's six draws sum to 457 stalled and
+  110 suicides, and with `carentan` and `arnhem` 631 against master's 755.
+
+Kept: the walks at a start no walk reached are gone (11 to 0, the fix's
+print over the same draws), the stall sums fall by 8, a stall the changed
+match plays elsewhere, and the suicides and deaths do not rise. The
+spell's pass is left as it is: it costs no stall of its own on these
+draws, and holding the foot raised the falls.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
