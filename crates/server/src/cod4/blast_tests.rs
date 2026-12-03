@@ -4,8 +4,8 @@
 //! claymore's damage cone, a flashbang's shares, and a frag's blast on
 //! mp_backlot's destructible sedans (`CanDamage` on an entity), rounds
 //! and a frag meeting a C4 (cod4-collision.md 3.4.1.4), and a blast, a
-//! knife and a blast's line meeting one (3.4.1.5). The kill pair's
-//! join
+//! knife and a blast's line meeting one (3.4.1.5), and a knife meeting a
+//! fresh corpse (3.4.1.8). The kill pair's join
 //! (`test_harness::ours_hooked`) with the shooter held still; needs
 //! `COD4_DIR` (docs/research/cod4-combat.md 10.2, 10.3, 13).
 
