@@ -8093,7 +8093,8 @@ steps to (96, 48, 0). VERIFIED (the test, run both ways). With the rule no link
 starts: the traced runs (the ten mp_ship seeds below, UO mp_rocket seed
 29, CoD4's eight) read none. VERIFIED (the print). 3.13.34's broader
 rule, no give way while the bot itself shuns, cut 156 of the 965 starts
-above; this one cuts the 35.
+above; this one cuts the 35. The digest of `bot_match` mp_ship `tdm` seed 26, 3000 ticks,
+reads the same serial and threaded. VERIFIED (the run).
 
 Measured, master f722d9075 against the fix, the same draws: stalled,
 gated, kills, deaths, suicides. `ship` is `bot_match` mp_ship `tdm` 10
