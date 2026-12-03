@@ -993,3 +993,41 @@ fn a_knife_meets_a_sedan_and_damages_it_once_open() {
     assert_eq!((means.as_str(), *flags), ("MOD_MELEE", 0));
     assert!(parts.iter().all(|p| !p.is_empty()), "{parts:?}");
 }
+
+/// A knife swing meets a fresh corpse (`G_LocationalTrace` under
+/// 0x2806891 meets the clone's 0x4004000 by its hit boxes): the miss event
+/// names the corpse, which takes no damage; once `BodyEnd` clears the
+/// fresh bit the same swing meets nothing (cod4-collision.md 3.4.1.8).
+#[test]
+fn a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes() {
+    let mut met = Vec::new();
+    let ran = run(&mut |level, svs| {
+        if svs == ACT_MS {
+            let o = level.pm_state(0).unwrap().origin;
+            level.set_view_pos(1, [o.x - 40.0, o.y, o.z + 60.0], [20.0, 0.0, 0.0]);
+        }
+        if svs == ACT_MS + 100 {
+            assert_eq!(level.kill_command(0), None);
+        }
+        if svs == ACT_MS + 300 || svs == ACT_MS + 6_000 {
+            let corpses: Vec<u32> = level.rt.bodies().corpses().map(|(n, _)| n).collect();
+            level.fire_melee_for_test(1);
+            let misses: Vec<u32> = level
+                .rt
+                .temp_entities()
+                .filter(|(_, te)| te.event == 36)
+                .map(|(_, te)| te.other)
+                .collect();
+            met.push((corpses, misses));
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    let [(corpses, fresh), (_, stale)] = met.as_slice() else {
+        panic!("{met:?}");
+    };
+    assert_eq!(corpses.len(), 1, "{met:?}");
+    assert_eq!(fresh, corpses, "{met:?}");
+    assert!(stale.is_empty(), "{met:?}");
+}
