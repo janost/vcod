@@ -189,7 +189,8 @@ pub enum Goal {
     Hold,
     /// Anywhere far: the server picks a spot and keeps it until reached.
     Roam,
-    /// A point, feet or chest high.
+    /// A point, feet or chest high; the follower maps it to a node from the
+    /// floor under it.
     To([f32; 3]),
     /// Anywhere far from a threat: the server picks a spot away from it and
     /// keeps it until reached or the threat moves.
@@ -843,7 +844,7 @@ impl Bot {
         // that ducked could never stand again: mp_cassino's ledge at
         // (5779, -1990, 82) held one prone for 100 s (bot-objectives.md
         // 13.9).
-        if !view.stand_room && view.on_ground && view.eye_height >= vcod_common::pmove::VIEW_STAND {
+        if Self::no_rise(view) {
             cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
             cmd.up = cmd.up.max(0);
         }
@@ -1086,6 +1087,13 @@ impl Bot {
     /// (bot-combat.md section 1).
     pub fn tactics(&self) -> [u32; 3] {
         [self.cover.peeks, self.cover.repeeks, self.hunts]
+    }
+
+    /// A standing body on the ground whose standing box at the feet starts
+    /// solid ([`BotView::stand_room`]): once down, crouched or prone, it
+    /// could not rise again, so it takes no stance key and no prone deploy.
+    fn no_rise(view: &BotView) -> bool {
+        !view.stand_room && view.on_ground && view.eye_height >= vcod_common::pmove::VIEW_STAND
     }
 
     /// Tracking an enemy ([`BotBody::engaged`]), on foot or from a seat.
