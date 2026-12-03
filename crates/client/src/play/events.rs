@@ -214,8 +214,25 @@ pub fn forced_stance(ev: &GameEvent, own_client: i32, stance_temp: bool) -> Opti
 }
 
 /// A predicted ring event in the form the snapshot drain gives the
-/// playerstate ring's (`EventTracker::drain`).
+/// playerstate ring's (`EventTracker::drain`): a player body's, with the
+/// mount and seat bits of its `eFlags`, which UO's fire loop reads
+/// (`audio::cues::fire_loop`).
 pub fn game_event(pred: &Predicted, client_num: i32, event: i32, parm: i32) -> GameEvent {
+    use vcod_common::net::flags::{
+        EF_IN_VEHICLE_V22, EF_MOUNTED_DUCK, EF_MOUNTED_PRONE, EF_MOUNTED_STAND, ET_PLAYER,
+    };
+    use vcod_common::pmove::Stance as Pose;
+    let mounted = match pred.ps.mounted {
+        Some(Pose::Stand) => EF_MOUNTED_STAND,
+        Some(Pose::Crouch) => EF_MOUNTED_DUCK,
+        Some(Pose::Prone) => EF_MOUNTED_PRONE,
+        None => 0,
+    };
+    let seated = if pred.ps.seat.is_some() {
+        EF_IN_VEHICLE_V22
+    } else {
+        0
+    };
     GameEvent {
         event,
         parm,
@@ -228,8 +245,8 @@ pub fn game_event(pred: &Predicted, client_num: i32, event: i32, parm: i32) -> G
         scale: 0,
         other_entity_num: u32::MAX,
         attacker_entity_num: -1,
-        e_type: 0,
-        eflags: 0,
+        e_type: ET_PLAYER,
+        eflags: mounted | seated,
     }
 }
 
