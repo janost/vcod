@@ -493,7 +493,7 @@ fn bots_on_mp_ship_get_off_the_mast_ladder() {
 
 /// mp_hurtgen's crease at (436.8, 2824.3, -97.2): terrain on two sides and
 /// a clip brush hold a body off the ground at rest under any key, on
-/// retail as on ours (bot-navigation.md section 3). Master c7ca821a's seed
+/// retail as on ours (bot-navigation.md 3, "mp_hurtgen's crease"). Master c7ca821a's seed
 /// 43 held a bot there 3 730 bot-ticks; now it types `kill`.
 #[test]
 #[ignore = "builds mp_hurtgen's graph and runs a bot for 25 s of game time; run with --ignored"]
@@ -613,7 +613,7 @@ fn a_bot_in_mp_ships_boat_drops_out_over_its_rim() {
 /// mp_ship's ladder at (3354, -380), rungs on its east face from the floor
 /// at 56 to the deck at 352. One bot climbs it while the other stands at
 /// its head to back down: master 7de7be23 pinned them head-on (seed 313,
-/// bot-navigation.md section 3), the climber hung under the lip and the
+/// bot-navigation.md 3, "the head-on ladder"), the climber hung under the lip and the
 /// other stood where it steps off. The one at the head now waits aside.
 #[test]
 #[ignore = "builds mp_ship's graph and runs two bots for 20 s of game time; run with --ignored"]
@@ -924,7 +924,7 @@ fn a_bot_gets_down_off_mp_depots_roof_onto_the_ledges() {
 /// they run, and no bot spends 12 s of play without an enemy within 150
 /// units of one spot (bot-navigation.md, "Other rules"; a sniper holding a long duel stands
 /// still on purpose), seated or not: they board, drive and leave the map's
-/// tanks (bot-objectives.md 10). Needs `COD_DIR` at a UO install.
+/// tanks (bot-objectives.md 10.6). Needs `COD_DIR` at a UO install.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs 6 bots for 90 s of game time, ~6 s; run with --ignored"]
 fn uo_bots_fight_and_sprint_in_tdm() {
@@ -1542,7 +1542,7 @@ const BAS_BREACH_TICKS: usize = 5 * 60 * 20;
 /// it picks only its own nodes. Master 447d904f's UO tdm seed 51 held a bot
 /// there 751 bot-ticks, jumping at the lip of a marginal edge out that the
 /// graph no longer proves; now a bot in it types `kill`
-/// (bot-navigation.md section 3).
+/// (bot-navigation.md 2.6).
 #[test]
 #[ignore = "builds mp_foy's UO graph and runs a bot for 20 s of game time; run with --ignored"]
 fn a_bot_in_mp_foys_hollow_kills_itself() {

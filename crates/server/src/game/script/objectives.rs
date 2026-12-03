@@ -234,7 +234,7 @@ impl ScriptRuntime {
 
 impl ScriptRuntime {
     /// What the bots read off United Offensive's `ctf`, `dom`, `hq` and
-    /// `bas` this frame (docs/research/bot-objectives.md section 7);
+    /// `bas` this frame (docs/research/bot-objectives.md 7.1);
     /// `None` on any other gametype or before the script has set its
     /// objectives up. Read fresh every frame: a `map_restart` respawns
     /// them, and the scripts move their triggers about.

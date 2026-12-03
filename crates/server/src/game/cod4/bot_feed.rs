@@ -46,7 +46,7 @@ impl Cod4Level {
 }
 
 /// What the bots read of a CoD4 level's stock objective scripts once a
-/// tick (`_gameobjects.gsc` objects: docs/research/bot-objectives.md 12).
+/// tick (`_gameobjects.gsc` objects: docs/research/bot-objectives.md 12.2).
 #[derive(Clone, Debug)]
 pub enum Cod4Objectives {
     /// `sd` and `sab`: the bomb zones, the carried bomb, the planted one.

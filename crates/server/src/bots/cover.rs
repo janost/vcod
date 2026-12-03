@@ -79,7 +79,7 @@ const LEAN_CROUCH: f32 = 0.5;
 /// A wary bot's hold at a spot, per `vc_bot_skill` level: the ticks it
 /// outlives the threat's last sighting as (least, spread), and the chance
 /// in 8 that ducking back to reload moves it to the neighbouring spot
-/// (bot-combat.md 10).
+/// (bot-combat.md 10.1).
 struct Wary {
     wait: (u32, u32),
     shift: u32,

@@ -18,7 +18,7 @@
 //! ([`Cod4Level::objectives`]) is dealt out as CoD1's S&D view (`sd`, `sab`,
 //! the bomb a [`KeyBomb`]) and United Offensive's domination view (`dom`,
 //! `koth`), so the shared brain plants, defuses and holds zones through the
-//! use key and its feet (bot-objectives.md 12). A script's `switchToWeapon`
+//! use key and its feet (bot-objectives.md 12.2). A script's `switchToWeapon`
 //! (`a <weapon>`, the briefcase of a plant or defuse) is asked for in the
 //! cmd's weapon byte until it lands, as a client's cgame selects it.
 //!

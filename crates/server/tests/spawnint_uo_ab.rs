@@ -2,7 +2,7 @@
 //! 1.51b: mp_foy's base walls carry `"script_idnumber" "foo"`, which reads
 //! 0 (`client-probes/probe_spawnint.gsc`, `COD_VERSION=uo
 //! tools/run_probe.sh client-probes/probe_spawnint mp_foy`, 2026-10-15;
-//! docs/research/bot-objectives.md 7). `bas.gsc` deletes a breached base's
+//! docs/research/bot-objectives.md 7.1). `bas.gsc` deletes a breached base's
 //! walls only on `isdefined` of it.
 //!
 //! Needs `COD_DIR` at a UO install; without one it returns early.

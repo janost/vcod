@@ -162,7 +162,7 @@ impl Server {
     /// A frag leaves at `projectileSpeed` whatever the pitch, so the pitch
     /// alone sets where it comes down: lobbed 5 to 40 degrees over the
     /// line, frags flew on to a median 1.8 times the range and went off a
-    /// median 490 units from where they went (bot-combat.md 12). A throw
+    /// median 490 units from where they went (bot-combat.md 12.1). A throw
     /// whose early arc meets a body is not taken: a UO frag bounces off one
     /// at full speed. With friendly fire on, None while a live teammate,
     /// where he stands or where his pace takes him, is within the frag's
@@ -296,7 +296,7 @@ impl Server {
             // The release may be `LOB_SLACK` off the probed pitch: a frag
             // let go half a degree under a lob the probe flew clear struck
             // something 110 units out and went off 220 behind its thrower
-            // (bot-combat.md 12).
+            // (bot-combat.md 12.2).
             let slack = [-LOB_SLACK, LOB_SLACK];
             if !slack
                 .iter()
@@ -604,7 +604,7 @@ impl Server {
                     })
                     // A cook dropped by a thrower killed holding it is seen
                     // fall: one went off by a teammate 3.5 s on and killed
-                    // him (bot-combat.md 12).
+                    // him (bot-combat.md 12.2).
                     .map(|(o, _, owner, dropped)| (o, owner == Some(slot) || dropped));
                 crate::bots::frag_near(sim.ps.origin, frags, |o| {
                     self.game.world.as_ref().is_none_or(|w| {

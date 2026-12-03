@@ -49,7 +49,7 @@ pub(super) struct Objective {
     ctf_back: bool,
 }
 
-/// Where a guard's posts stand (bot-objectives.md 14).
+/// Where a guard's posts stand (bot-objectives.md 14.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GuardHold {
     /// Round the objective, as section 13 deals them.

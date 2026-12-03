@@ -31,7 +31,7 @@ impl Follower {
     /// body on a ladder under its head) or without a world. From over it,
     /// or from up a slope under it, the walk has to arrive. Off a jump edge
     /// the walk has to arrive without one: the bot jumps only on the
-    /// graph's jump edges (bot-navigation.md section 3).
+    /// graph's jump edges (bot-navigation.md 3.2).
     pub(super) fn edge_holds(
         &mut self,
         world: Option<&CollisionWorld>,
@@ -66,7 +66,7 @@ impl Follower {
         // 102) a body passes the node 12 under it, and from 4 units off
         // the line the walk on pins where the bot did, stalled until an
         // unstick spell ran it back down the slope (seed 239,
-        // bot-navigation.md section 3).
+        // bot-navigation.md 3.7).
         if on_rungs && at.z < a.z - ARRIVE {
             return true;
         }
@@ -97,7 +97,7 @@ impl Follower {
             // couple of units either side of this one too: off mp_ship's (3564, 252, 896) a run
             // onto the ledge at 760 lands on a slope's corner the walk
             // clips and the bot's own run, two units on, misses, and three
-            // bots fell to the deck at 352 (bot-navigation.md section 3).
+            // bots fell to the deck at 352 (bot-navigation.md 3, "master 0f3ce28e").
             let across = pace.truncate().perp().normalize_or_zero().extend(0.0) * ASIDE_DROP;
             // Not where a body on the node, turned round the edge with
             // nothing to steer by, coasts off a lip anyway: off mp_ship's
@@ -152,7 +152,7 @@ impl Follower {
         // jump either. Off mp_ship's stair stringer at (5823, 567, 92) the
         // walk on to (5792, 576, 76) slides along the stringer's end where
         // the bot, pinned on it, jumped on its cue and fell back, again and
-        // again (seed 2553 on 1080e30d, bot-navigation.md section 3).
+        // again (seed 2553 on 1080e30d, bot-navigation.md 3.2).
         if jump && !jumped {
             self.walked_jump = Some(edge);
         }
@@ -162,7 +162,7 @@ impl Follower {
         // Off mp_ship's dome crest at (3615, -345, 635) the walk on from
         // where a bot passed the node dips 7 onto the south face, the same
         // walk two units across flies off it, and the bot flew off it to
-        // the hold at 56 (seed 4231, bot-navigation.md section 3).
+        // the hold at 56 (seed 4231, bot-navigation.md 3.2).
         let across = pace.truncate().perp().normalize_or_zero().extend(0.0) * ASIDE_DROP;
         let flies = |at: Vec3| {
             let mut trail = Trail::default();
@@ -180,7 +180,7 @@ impl Follower {
     /// waypoint where [`Self::edge_holds`]' walk at the run's own scale
     /// holds: a run over mp_depot's roof peak at (-2660, -1216, 552) at 220
     /// units/s flies off the crest and over the roof's far edge, where one
-    /// at 190 lands inside it (bot-navigation.md section 3). Only a fall:
+    /// at 190 lands inside it (bot-navigation.md 3, "2026-10-12i"). Only a fall:
     /// read for every miss at the weapon's scale, the verdict held and
     /// rerouted bots on mp_ship far more often and more of them died. At
     /// rest on a held node the same walk decides whether the edge is taken
@@ -227,7 +227,7 @@ impl Follower {
     /// from `at` at the body's pace misses: a body that comes onto it off
     /// a turn carries its pace over the lip (mp_ship's ledge at
     /// (3686, -354, 400) over the hold, and the hold ladder's top at
-    /// (4319, -133, 600), bot-navigation.md section 3). At rest on a held
+    /// (4319, -133, 600), bot-navigation.md 3, "2026-10-12i"). At rest on a held
     /// node the walk decides whether the edge is taken at all.
     pub(super) fn backs_short(
         &mut self,

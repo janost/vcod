@@ -14,7 +14,7 @@ impl Bot {
             inner: 0.0,
             hold: GuardHold::Near,
         };
-        // Held from the ways in (bot-objectives.md 14).
+        // Held from the ways in (bot-objectives.md 14.1).
         let far = |at: [f32; 3]| ObjTarget::Guard {
             at,
             inner: 0.0,
