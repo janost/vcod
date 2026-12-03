@@ -4,8 +4,8 @@
 //! claymore's damage cone, a flashbang's shares, and a frag's blast on
 //! mp_backlot's destructible sedans (`CanDamage` on an entity), rounds
 //! and a frag meeting a C4 (cod4-collision.md 3.4.1.4), and a blast, a
-//! knife and a blast's line meeting one (3.4.1.5), and a knife meeting a
-//! fresh corpse (3.4.1.8). The kill pair's join
+//! knife and a blast's line meeting one (3.4.1.5), and a knife and rounds
+//! meeting a fresh corpse (3.4.1.8, 3.4.1.8.1). The kill pair's join
 //! (`test_harness::ours_hooked`) with the shooter held still; needs
 //! `COD4_DIR` (docs/research/cod4-combat.md 10.2, 10.3, 13).
 
@@ -26,23 +26,30 @@ const ACT_MS: i32 = 47_450;
 /// Runs the kill pair with the shooter (slot 1) holding still from its
 /// spawn and `act` called on every tick from [`ACT_MS`] on.
 fn run(act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
+    run_held(&[1], act)
+}
+
+/// [`run`] with each slot in `held` holding still from the shooter's spawn.
+fn run_held(held: &[usize], act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
     let install = vcod_cod4::testing::cod4_install()?;
     let rt = side(&kill("target"));
     let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
     let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
         let level = sv.game.level.as_mut().unwrap();
-        if svs >= 46_900
-            && let Some(ps) = level.pm_state(1)
-        {
-            let c = UserCmd {
-                server_time: svs + 10,
-                weapon: ps.weapon as u8,
-                offhand: ps.off_hand_index as u8,
-                angles: vcod_cod4::net::conn::cmd_angles(ps.view_angles, ps.delta_angles),
-                ..Default::default()
-            };
-            probes[1].replay.clear();
-            probes[1].replay.push_back((svs, vec![c]));
+        for &slot in held {
+            if svs >= 46_900
+                && let Some(ps) = level.pm_state(slot)
+            {
+                let c = UserCmd {
+                    server_time: svs + 10,
+                    weapon: ps.weapon as u8,
+                    offhand: ps.off_hand_index as u8,
+                    angles: vcod_cod4::net::conn::cmd_angles(ps.view_angles, ps.delta_angles),
+                    ..Default::default()
+                };
+                probes[slot].replay.clear();
+                probes[slot].replay.push_back((svs, vec![c]));
+            }
         }
         if svs >= ACT_MS {
             act(level, svs);
@@ -1030,4 +1037,270 @@ fn a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes() {
     assert_eq!(corpses.len(), 1, "{met:?}");
     assert_eq!(fresh, corpses, "{met:?}");
     assert!(stale.is_empty(), "{met:?}");
+}
+
+/// A retail round leg off the clone take: its start, end and fraction,
+/// and the number of what it met (1022 the world, `None` nothing).
+#[derive(Clone, Copy, Debug)]
+struct Leg {
+    start: Vec3,
+    end: Vec3,
+    fraction: f32,
+    met: Option<u32>,
+}
+
+/// One round of a take: its level time, its legs, the clone's
+/// `r.currentOrigin` and angles and the third client's `r.currentOrigin`
+/// as the legs met them.
+#[derive(Debug, Default)]
+struct Round {
+    at: i32,
+    legs: Vec<Leg>,
+    clone: Option<(Vec3, Vec3)>,
+    third: Option<Vec3>,
+}
+
+/// One take's round row (`clone-rounds-mp_crash-1.7.txt`): the kill's
+/// level time and `deathAnimDuration`, the clone's anims, the rounds, and
+/// the third client's damage.
+#[derive(Debug, Default)]
+struct CloneTake {
+    killed_at: i32,
+    duration: i32,
+    anims: (u32, u32),
+    rounds: Vec<Round>,
+    damage: Vec<i32>,
+}
+
+fn clone_takes(text: &str) -> Vec<CloneTake> {
+    let mut takes: Vec<CloneTake> = Vec::new();
+    let mut in_row = false;
+    for l in text.lines().filter(|l| !l.starts_with('#')) {
+        let w: Vec<&str> = l.split(' ').collect();
+        let f = |i: usize| w[i].parse::<f32>().unwrap();
+        let v = |i: usize| Vec3::new(f(i), f(i + 1), f(i + 2));
+        let bits = |i: usize| {
+            Vec3::from(std::array::from_fn(|k| {
+                f32::from_bits(u32::from_str_radix(w[i + k], 16).unwrap())
+            }))
+        };
+        if w[0] == "take" {
+            takes.push(CloneTake::default());
+            in_row = false;
+            continue;
+        }
+        let t = takes.last_mut().unwrap();
+        match w.as_slice() {
+            ["log", at, "PROBE", "clone", "killed", "victim", _, d] => {
+                t.killed_at = at.parse().unwrap();
+                t.duration = d.parse().unwrap();
+            }
+            ["log", _, "PROBE", "clone", "row", row] => in_row = *row == "round",
+            [
+                "log",
+                _,
+                "PROBE",
+                "clone",
+                "damage",
+                "round",
+                "behind",
+                n,
+                ..,
+            ] => t.damage.push(n.parse().unwrap()),
+            ["round", "ent", n, rest @ ..] if in_row => {
+                let round = t.rounds.last_mut().unwrap();
+                round.legs.last_mut().unwrap().met = Some(n.parse().unwrap());
+                match rest {
+                    ["clone", legs, torso, ..] => {
+                        t.anims = (legs.parse().unwrap(), torso.parse().unwrap());
+                        round.clone = Some((bits(7), v(10)));
+                    }
+                    ["client", ..] => round.third = Some(bits(6)),
+                    _ => {}
+                }
+            }
+            ["round", .., "at", at] if in_row => {
+                let at: i32 = at.parse().unwrap();
+                if t.rounds.last().is_none_or(|r| r.at != at) {
+                    t.rounds.push(Round {
+                        at,
+                        ..Default::default()
+                    });
+                }
+                let leg = Leg {
+                    start: v(1),
+                    end: v(4),
+                    fraction: f(7),
+                    met: None,
+                };
+                t.rounds.last_mut().unwrap().legs.push(leg);
+            }
+            _ => {}
+        }
+    }
+    takes
+}
+
+/// Puts `slot` at `origin` with the probe's yaw 180, `set_view_pos`'s eye
+/// height taken back off so the origin's bits land as given.
+fn stand_at(level: &mut Cod4Level, slot: usize, origin: Vec3) {
+    let h = level.pm_state(slot).unwrap().view_height_current;
+    let z = (-8..8)
+        .map(|k| f32::from_bits((origin.z + h - 1.0).to_bits().wrapping_add_signed(k)))
+        .find(|z| z - h + 1.0 == origin.z)
+        .unwrap();
+    level.set_view_pos(slot, [origin.x, origin.y, z], [0.0, 180.0, 0.0]);
+}
+
+/// The clone take's round rows on ours (cod4-collision.md 3.4.1.8.1): the
+/// victim dies on retail's ground point with the death anim its clone
+/// played, the third client stands where retail's stood, and each round's
+/// legs are traced on the same frames past the kill. The clone lands where
+/// retail's did, every leg meets what retail's met, from the second round
+/// on (150 ms past the kill) the clone's entry and exit lie within 0.15 of
+/// retail's along the leg and the third client takes retail's damage. The
+/// first round, two frames into the death anim, parts by up to 1.2 units
+/// and its damage by up to 2.
+#[test]
+fn rounds_through_a_fresh_clone_meet_it_as_retails() {
+    const TAKE: &str =
+        include_str!("../../../cod4/tests/fixtures/clip/clone-rounds-mp_crash-1.7.txt");
+    // The shooter's eye, the start of every round.
+    let eye = Vec3::new(389.021, 125.97, 195.229);
+    let ground = Vec3::new(429.0, 126.0, f32::from_bits(0x4306_a455));
+    let p = &crate::game::cod4::COD4_HOST_PROTO;
+    let takes = clone_takes(TAKE);
+    assert_eq!(takes.len(), 3);
+    for (k, take) in takes.iter().enumerate() {
+        assert_eq!(take.rounds.len(), 3);
+        let kill_ms = ACT_MS + 500;
+        let mut killed = None;
+        let mut bad = Vec::new();
+        let mut damage = Vec::new();
+        let ran = run_held(&[0, 1], &mut |level, svs| {
+            if svs == ACT_MS {
+                // The probe's test clients wear the body alone, no head.
+                for s in 0..2 {
+                    let id = level.rt.client_entity(s).unwrap();
+                    level.rt.with_host(|h, cx| {
+                        let me = Some(vcod_gsc::Target::Entity(id));
+                        crate::game::builtins::attach::detach_all(h, cx, me, &[]).unwrap();
+                        let body = Value::String(cx.intern_exact("body_mp_usmc_assault"));
+                        crate::game::builtins::entity::set_model(h, cx, me, &[body]).unwrap();
+                    });
+                }
+                stand_at(level, 0, ground);
+                stand_at(level, 1, take.rounds[0].third.unwrap());
+            }
+            if svs == kill_ms {
+                for s in 0..2 {
+                    level.rt.host.cod4_mut().clients[s].perks = 0;
+                }
+                // The standing death clause's one anim of the take's
+                // duration is the one retail's clone played.
+                let choices = &mut level.rt.host.cod4_mut().death_anims[0];
+                let drawn: Vec<_> = choices
+                    .iter()
+                    .filter(|c| c.duration == take.duration)
+                    .copied()
+                    .collect();
+                assert_eq!(drawn.len(), 1, "{choices:?}");
+                assert_eq!((drawn[0].legs_anim, drawn[0].torso_anim), take.anims);
+                *choices = drawn;
+                stand_at(level, 0, ground);
+                assert_eq!(level.kill_command(0), None);
+                // Retail's `suicide` ran in the script pass of the frame
+                // its clone first moved in, `trTime` that frame's; ours ran
+                // between frames.
+                let next = level.level_time() + 50;
+                let n = level.rt.bodies().corpses().map(|(n, _)| n).last().unwrap();
+                let b = level.rt.bodies_mut().body_mut(n).unwrap();
+                crate::game::corpse::put(&mut b.state, p, "pos.trTime", next);
+                killed = Some((n, next));
+            }
+            let Some((corpse, born)) = killed else {
+                return;
+            };
+            let Some((r, round)) = take
+                .rounds
+                .iter()
+                .enumerate()
+                .find(|(_, r)| level.level_time() == born + (r.at - take.killed_at))
+            else {
+                return;
+            };
+            let b = level.rt.bodies_mut().body_mut(corpse).unwrap();
+            let origin = b.cod2.unwrap().origin.to_array().map(f32::to_bits);
+            let angles = crate::game::corpse::field_vec(&b.state, p, "apos.trBase");
+            let (want, turned) = round.clone.unwrap();
+            if origin != want.to_array().map(f32::to_bits) || !angles.abs_diff_eq(turned, 1e-4) {
+                bad.push(format!(
+                    "take {} round {r}: clone at {origin:x?} {angles}",
+                    k + 1
+                ));
+            }
+            if let Some(o) = round.third {
+                stand_at(level, 1, o);
+            }
+            let ours = |n: u32| match n {
+                1022 => None,
+                2 => Some(1),
+                n if n >= 64 => Some(corpse),
+                n => Some(n),
+            };
+            // A forward leg passes what the last forward leg met; the trace
+            // back after one, what that leg met.
+            let mut pass = Some(0);
+            for (i, leg) in round.legs.iter().enumerate() {
+                let back = leg.end != round.legs[0].end;
+                let ignore = if back {
+                    round.legs[i - 1].met.and_then(ours)
+                } else {
+                    pass
+                };
+                let got = level
+                    .round_leg_for_test("m16_mp", (leg.start, leg.end), ignore, i == 0)
+                    .filter(|g| g.0 < 1.0);
+                let want = leg.met.filter(|_| leg.fraction < 1.0).map(ours);
+                let off = got.map_or(0.0, |g| (g.0 - leg.fraction) * leg.end.distance(leg.start));
+                let tolerance = match leg.met {
+                    Some(1022) => 0.01,
+                    Some(n) if n >= 64 && r > 0 => 0.15,
+                    _ => f32::INFINITY,
+                };
+                if got.map(|g| g.1) != want || off.abs() > tolerance {
+                    bad.push(format!(
+                        "take {} round {r} leg {i}: {leg:?}, ours {got:?}, {off}",
+                        k + 1
+                    ));
+                }
+                if !back {
+                    pass = leg.met.and_then(ours);
+                }
+            }
+            level.heal_for_test(1);
+            let before = level.rt.client_vitals(1).health;
+            level.fire_round_for_test(0, "m16_mp", eye, round.legs[0].end);
+            level.apply_damage_ops_for_test();
+            damage.push(before - level.rt.client_vitals(1).health);
+        });
+        if ran.is_none() {
+            return;
+        }
+        // Retail's damage lines by round: none where no leg met the third.
+        let mut lines = take.damage.iter();
+        let retail: Vec<i32> = take
+            .rounds
+            .iter()
+            .map(|r| match r.legs.iter().any(|l| l.met == Some(2)) {
+                true => *lines.next().unwrap(),
+                false => 0,
+            })
+            .collect();
+        println!("take {}: retail {retail:?}, ours {damage:?}", k + 1);
+        assert_eq!(damage.len(), 3);
+        assert!((damage[0] - retail[0]).abs() <= 2, "{retail:?} {damage:?}");
+        assert_eq!(damage[1..], retail[1..]);
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 }
