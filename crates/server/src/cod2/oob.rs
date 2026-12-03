@@ -58,6 +58,8 @@ pub(super) const ENGINE_CVARS: &[(&str, &str)] = &[
     ("voice_localEcho", "0"),
     ("voice_deadChat", "0"),
     ("g_voiceChatTalkingDuration", "500"),
+    // The drop ring's size: 16, 1..32 (0x8108740, cod2-combat.md 6.3).
+    ("g_maxDroppedWeapons", "16"),
     // Where `download` finds its files: the install, set by `main.rs`.
     ("fs_basepath", ""),
 ];

@@ -2054,6 +2054,11 @@ section 17's base (b2d7c818, before 17.1) for reference:
   tests pass at both installs (`bot_vehicles` at UO), `nav_census` at
   1.1.
 
+The empty hands leave a fight on the rungs nothing to fire, and since
+2026-12-03 neither the fight nor the cover takes a climber's keys or view
+there (`Bot::think_wander`). Its before and after on mp_ship `tdm` are
+bot-navigation.md 3.13.49. VERIFIED (the runs there).
+
 ## 18. Aim that moves like a hand (2026-11-11)
 
 A playtest report: bot aim did not look human. The view turned at its

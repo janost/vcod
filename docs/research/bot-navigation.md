@@ -7095,6 +7095,499 @@ traced on the first cut's seeds 61, 116 and 136 (VERIFIED, the print):
   keeps it: its walks from 2 either side and from 4 short land.
 - 3.13.36's "brake" was not measured again here.
 
+### 3.13.45 Push-off flights back on the rungs: a body or the aim, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+8dd46c22b. 3.13.40 left the push-off flights that come back onto the
+rungs with no body in the way. Traced with a temporary per-tick print of
+the bot's origin, velocity, keys, view, `push_off`, `pushed_off`, enemy
+and the bodies within 120, a print of each `Pmove` step the server ran on
+its cmds, and `push_off`'s copy run again from the same playerstate,
+frame by frame. The sample: `tdm` mp_ship 10 bots 12 000 ticks seeds 1-40
+and `ship_stalls` seeds 1-479 odd, 902 push-offs. VERIFIED (the prints):
+
+- Where nothing touches the flight, it is the copy's: 787 of 821 such
+  flights land where the copy lands, to the unit, on the same tick. The
+  split cmds on the rungs (`nav::tick_times`) part the two by about a
+  unit: the 500 ms jump cooldown can refuse the tick's first cmd, and the
+  jump goes on the second. `tdm` seed 12, bot 1 at 283 950 ms: (3274.5,
+  565.4, -33.4) after the jump tick against the copy's (3273.5, 565.3,
+  -31.6), both landing at (3253, 565, -64). The brake flies as the
+  copy's.
+- 16 flights came back onto the rungs, 14 in `tdm` and 2 in
+  `ship_stalls`, each 7 ticks after the jump, when the re-grab lock
+  (`pm_ladderJumpTime`, 300 ms) has lifted and the air's 30-unit ladder
+  trace along the view, which the brake keeps facing the rungs, reaches
+  them.
+- 12 of the 16 ran into a body. Most stood in the flight, and the jump
+  tick's velocity already reads clipped off the copy's: `tdm` seed 5,
+  bot 3 at (3808, 75, 307), (98, -54) against (128, 0), with bot 9 at
+  (3823, 101, 304). Two walked into it: `tdm` seed 33, bot 2 at (3369,
+  -392, 72), stopped at x 3392 by bot 4 walking west to (3422, -389,
+  56).
+- 4 were turned by the aim. With an enemy in sight `Bot::engage` took the
+  view and the keys on the jump tick and through the brake, and the jump
+  reflects off the view (cod11-mantle.md, "Off a ladder"), so it went
+  along the face. `tdm` seed 12, bot 1 at the hold ladder's foot (3280,
+  589, -50), view yaw 260 against the push-off's 0, keys right 127: the
+  flight ran at (-24, -126) along the face and grabbed the rungs at
+  (3280, 563, -30). Two of the four (seeds 12 and 34) had no body within
+  69 of the flight.
+- 64 of `tdm`'s 572 push-offs flew under the aim; in 34 of them the jump
+  tick's velocity was off the copy's.
+
+INFERRED (the prints): no flight came back onto the rungs on its own.
+3.13.40's latch counted the ticks it held a push-off off, and at the hold
+ladder's foot those are the crowd's bodies (3.13.42) and the fights.
+
+Two fixes were measured, each with a test of the jump tick after ten
+ticks of fighting on the rungs, where master sent forward 127, up -127
+and the fight's aim. VERIFIED (the first fix's test, run both ways; the
+second's makes the same first assertion):
+
+- **The flight owned**: from the jump to the landing (`Bot::pushed_off`)
+  the fight neither aims nor sets the keys, nor does a frag near; the
+  push-off flies on what `push_off` proved.
+- **The jump owned**: only the jump tick faces the rungs against the
+  fight; through the brake the fight keeps the view and the brake's keys
+  are turned under it (`rekey`), the same pace toward the rungs.
+
+Measured, master against both over the same draws, `VCOD_BOT_THREADS=1`.
+`ship_stalls` is 3.12's set (seeds 1-1535 odd): stalled / falls /
+deaths, edges given up (by a body). `tdm` is `bot_match` mp_ship 10 bots
+12 000 ticks `STALLS=1`: stalled, gated, kills, edges given up (by a
+body). `carentan` and `arnhem` are `bot_match` `tdm` 10 bots 6 000 ticks
+seeds 1-32 on mp_carentan (1.1) and mp_arnhem (UO). The master rows read
+3.13.42's last fix rows to the count. VERIFIED (the runs):
+
+| Set | master 8dd46c22b | flight owned | jump owned |
+|---|---|---|---|
+| `ship_stalls` | 162 / 2 / 0, 3 065 (271) | the same | the same |
+| `tdm` 1-72 | 2, 60, 12 834, 28 109 (6 262) | 199, 489, 12 782, 27 914 (6 190) | 593, 796, 12 778, 27 896 (6 096) |
+| `tdm` 73-144 | 23, 204, 12 825, 26 849 (5 920) | 74, 250, 12 735, 27 192 (5 944) | 54, 176, 12 737, 27 398 (5 936) |
+| `tdm` 1-72 redrawn | 124, 199, 12 688, 27 543 (6 414) | 110, 199, 12 713, 27 696 (5 971) | 154, 353, 12 768, 27 336 (5 967) |
+| `tdm`, the three | 149, 463, 38 347 | 383, 938, 38 230 | 801, 1 325, 38 283 |
+| `carentan` | 3, 55, 4 158, 8 186 (2 314) | the same | the same |
+| `arnhem` | 99, 101, 2 952, 7 612 (1 823) | the same | the same |
+
+- VERIFIED (the runs): `ship_stalls` plays with fire off, so no bot
+  fights and every build reads the same; `carentan` and `arnhem` read
+  the same to every count. On `tdm` 50 to 57 of each draw's 72 matches
+  play otherwise with either fix. The `tdm` suicides, falls among them,
+  read 42 on master, 48 with the flight owned and 47 with the jump owned.
+- VERIFIED (the runs, `STALLS=1`): the stalls either fix adds stand at
+  the hold ladder's foot (the flight owned: seeds 62, 71 and 79, climbers
+  on the rungs at (3280, ±(436..577), -61..-39) with the head waypoint;
+  the jump owned: seeds 37 and 71, on the floor at (3257..3311, 613..682,
+  -64)), at the ladder at (3469, 340) (seeds 1 and 19) and in the hull
+  crease at (2189..2317, -293..-486, -64..-41) (seeds 50 and 54). Not
+  traced.
+- Neither kept: the `tdm` stalls rise over master on the three draws (149
+  to 383 and 801) and so do the suicides. INFERRED (the counts): the
+  fights' push-offs move most matches, and the stalls a few of them add
+  outweigh the four flights a sample of 40 sent back onto the rungs.
+
+Left open: the flights a body sends back onto the rungs, standing or
+walking into them; 3.13.40 clipped the standing ones in `push_off`, and
+that raised the stalls too. The crowd at the hold ladder's foot (3.13.42)
+is still where most `tdm` stalls stand.
+
+### 3.13.46 mp_cassino's road, hill and ditch under a tank, traced, not fixed, 2026-12-03
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.30 and 3.13.36 left three of mp_cassino's tank spots open: a route
+that scrapes a bend by (1840..1930, -2250..-2320), the raised road's
+south bend at (2352, -2210), and a hull standing dead on the raised
+ground by (1350, -1030). Measured again on master f18965a09, release,
+`bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm TICKS=1800 STALLS=1`,
+`VCOD_BOT_THREADS=1`, seeds 1 to 400 each with its `REDRAW=1` control,
+with a temporary print of each driver's contact clock reaching 5 s
+(`LEAVE_CONTACT_MS`) and the keys in it, of each back-off, and, for the
+traced seeds, a per-tick print of the hull, keys, contact clock, the
+route's next node, the look-ahead node and each plan's nodes, and of
+each probe strike in `Physics::collide` (the probe, the normal, the
+box's end, the hull's pose). A temporary dump read the ground (a point
+trace down from z 400 under mask 0x201, then up from where it stopped)
+every 6 to 8 units over the three spots, and each graph node's three
+fits (`HullSize::radii`). Seeds are `bot_match`'s, ticks the level's.
+
+All three spots still hold contact clocks, though none of the tickets'
+own seeds plays its game again. VERIFIED (the print):
+
+- 35 clocks reach 5 s over the 800 games: 13 plain, 22 redrawn. 21 have
+  a turn in place in them, 8 forward keys only, 6 neither.
+- 6 stand on the raised road (x 2250..2460, y -1880..-2420), 3 on the
+  raised ground (x 1250..1620, y -1160..-860), 3 by the ditch
+  (x 1740..1980, y -2560..-2180).
+
+**The road is a corridor between two buildings.** VERIFIED (the dump):
+
+- A building's face at x 2269 from y -1976 to -2132, a wall at x 2458
+  from y -1948 to -2099, and the next building's corner face from
+  (2448, -2168) to (2418, -2216), x 2408 and on south of it. Between them
+  a rubble bump stands 10 to 15 over the road at (2298..2370,
+  -2012..-2108).
+- The graph's nodes along x 2352 have room for the hull's full half
+  width (70) from y -1969 to -2118, the hard fit only (52.5) from -2165
+  to -2307. Those along x 2304 fit nowhere north of y -2213. No node
+  has room for the half length (136).
+
+Two of the road's clocks traced. VERIFIED (the print):
+
+- Seed 346, bot 1: the route runs down x 2352 and turns south-west at
+  (2351, -2210) to (2304, -2256), (2303, -2302), (2351, -2351). At 179
+  to 196 units/s, yaw -93.8, the hull holds x 2344 to 2365: it does not
+  cut the bend. Contact from tick 1356 at (2350, -2023, 70) on the bump,
+  the probes striking the face at x 2269 (normal +x), then the building
+  at x 2408 (normal -x) and a parked tank (entity 186, normal (0.90,
+  0.42, 0)) standing in the corridor's south-west mouth. The hull grinds
+  at y -2156 to -2200 on forward keys, backs off at tick 1405, and the
+  clock reaches 5 s at tick 1455.
+- Seed 246, bot 4: at tick 1391 a goal at (1015, -48) routes the hull,
+  at (2340, -2157) and yaw -95, back north up the road, and from tick
+  1406 a roam leaves west through (2304, -2209) for (2111, -2165).
+  Turning in place, the back-left probe (3) strikes the wall at x 2458
+  from tick 1407; after a back-off to (2352, -2104) the turn strikes
+  again, to 5 s at tick 1506.
+- 3.13.36's "ahead" sets off behind when no route ahead reaches the goal,
+  and shuts out only the nodes behind the hull, so a route that leaves
+  sideways is planned whatever the room. INFERRED (the code).
+
+So the raised road's hull strikes its sides on the route's own line:
+the look-ahead does not take it off the road. INFERRED (the print).
+
+**The raised ground is a hill under a building's overhang.** The hill
+rises from z 23 by the route at (1438, -1053) to z 50 at (1346..1410,
+-920..-952), smooth, no step. West and north of it the building's upper
+storey reaches out over it: a trace down from z 400 meets its roof at
+z 272 over (1250..1346, -872..-1000), and a ledge's top at z 136 over
+(1362..1378, -888..-920). The route's nodes on the hill fit hard and
+wide: the fit's box, 18 to 66 over the node, ends under the overhang. VERIFIED (the
+dump).
+
+- Seed 140, bot 1: the route climbs the hill along x 1391, (1344, -1104,
+  20), (1391, -1055, 33), (1392, -1008, 39), (1393, -962, 46). From
+  (1137, -1219), yaw 15, at 200 units/s, the hull steers at the
+  look-ahead (1393, -962) from tick 342 and climbs the hill's west slope
+  60 west of the route. Contact from tick 363 at (1327, -1037, 38),
+  pitch -14, roll 9.7, yaw 66; a fight holds its keys at 0 from tick 366.
+  On every think from then on probe 2 (front left) strikes the overhang's
+  underside, normal (0, 0, -1), the box's end at (1331..1334,
+  -926..-930, 118), its top 128. The hull stands at speed 0, yaw 66.4,
+  until the clock reaches 5 s at tick 462. VERIFIED (the print).
+- Seed 123, bot 5: a back-off steered right at tick 474 arcs the hull
+  from (1456, -1098, 1) up the hill to (1400, -1027, 38). Its back probes
+  (4, 5) strike the same underside, the box's end at (1327..1361,
+  -936..-951, 118), and a sloped one, normal (0.89, 0, -0.45), at (1307,
+  -1016, 108). Under a fight's hold the hull slides west at up to 20
+  units/s and reaches 5 s at tick 592. VERIFIED (the print).
+- Seed 272 redrawn, bot 3: probe 5 strikes the underside at (1305..1308,
+  -958, 118) from a hull at (1373..1377, -1021..-1025, 40), pitch 16,
+  roll -9.5, yaw -65.3, speed 0 from tick 1336 to its 5 s at tick 1408.
+  VERIFIED (the print).
+- The Panzer IV's `suspensionTravel` is 7, `stepsize` 42,
+  `collisionFrontDist` 105, `collisionBackDist` 112, its box 70 to a
+  side (`vehicles/panzerIV_mp` in `pakuo07.pk3`). VERIFIED (the asset).
+- A probe is the box (-24, -24, -1)..(24, 24, 10) swept from 7 over the
+  origin to 105 ahead or 112 behind and 46 to a side, lifted 44 (2 plus
+  `stepsize`) along the hull's up axis (`physics::collide`, the port of
+  0x827ab, coduo-vehicles.md 12). Level, its top reaches 61 over the
+  origin; pitched 15 degrees, 105 forward, about 87. INFERRED (the
+  port, the numbers).
+- On a strike `collide` puts back the committed pose and velocity and
+  sets a push along the normal, `(n.x, n.y, 0.5 n.z)`. Under an underside
+  the push points down, with no part across, and from rest no key's
+  first step clears the probe, so the hull never gains speed: it stands
+  dead under every key, as 3.13.36's seed 130 redrawn did. `collide` is
+  the port of 0x827ab, so retail's hull would stand the same way.
+  INFERRED (the port; no retail capture on this spot).
+
+**By the ditch the hull meets an embankment and a building.** A ditch at
+z -8 runs at x 1866..1932 with a 9-unit step on its west side; west of
+it the ground is flat at z 1 to x 1812, then an embankment rises to z 25
+to 29 at x 1764..1776, and a building stands west of x 1752. VERIFIED
+(the dump).
+
+- Seed 213 redrawn, bot 0: after a back-off, keyed forward and left at
+  up to 191 units/s, the hull swings from yaw 83 to 132 and runs nose
+  first into the embankment at (1819, -2338, 29). Probe 2 strikes it at (1750..1757,
+  -2302, 76), normals (0.85, 0, 0.53) and (0.34, -0.91, 0.22), steeper
+  than the probe climbs (0.7). The roam runs out at tick 1287, and the
+  next roam's plan finds no route on every tick after (no fitting
+  neighbour of the nearest node), so the driver idles in contact, keys
+  0, to 5 s at tick 1373. VERIFIED (the print).
+- Seed 95, bot 1: the hull turns in place at (1847, -2451) from yaw -99
+  to -73 toward a waypoint at (2056, -2448); its back-left probe strikes
+  the building's face at x 1760 (the box's end at x 1784, normal +x).
+  A back-off at tick 1307 makes about 20 units, and the clock reaches 5
+  s at tick 1355. VERIFIED (the print).
+
+None of the traced clocks comes from the look-ahead cutting a bend on
+the road or by the ditch; one hull (seed 140) left its route at a bend
+for the hill. INFERRED (the print).
+
+Measured and not kept, each over the same 800 games:
+
+- "Brake", 3.13.36's: a tank faster than 120 units/s with its waypoint
+  more than 20 degrees off the nose lets the throttle go.
+- "Tight": "brake", and the throttle let go past 120 units/s too while a
+  route node short of the look-ahead's has no room for the full half
+  width.
+- "Cone": 3.13.36's "ahead" shuts out the nodes within `LOOK_AHEAD` more
+  than 50 degrees (`TURN_IN_PLACE`) off the nose, not only those behind.
+
+The runs. "Clocks" are the contact clocks that reached 5 s, split as
+above and by spot. VERIFIED (the runs and the print):
+
+| Build | run | kills | suicides | stalled | gated | clocks | turning | forward | other | road | hill | ditch | back-offs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| master | plain | 5372 | 11 | 170 | 181 | 13 | 8 | 2 | 3 | 2 | 2 | 1 | 462 |
+| master | redrawn | 5238 | 11 | 476 | 547 | 22 | 13 | 6 | 3 | 4 | 1 | 2 | 728 |
+| brake | plain | 5318 | 12 | 130 | 133 | 15 | 11 | 3 | 1 | 6 | 4 | 0 | 465 |
+| brake | redrawn | 5221 | 14 | 446 | 474 | 20 | 14 | 4 | 2 | 2 | 2 | 0 | 572 |
+| tight | plain | 5278 | 10 | 184 | 193 | 15 | 9 | 3 | 3 | 5 | 2 | 0 | 596 |
+| tight | redrawn | 5166 | 9 | 644 | 684 | 14 | 10 | 2 | 2 | 0 | 1 | 0 | 517 |
+| cone | plain | 5369 | 12 | 123 | 204 | 15 | 9 | 4 | 2 | 4 | 2 | 1 | 455 |
+| cone | redrawn | 5272 | 15 | 467 | 536 | 21 | 13 | 6 | 2 | 1 | 5 | 1 | 881 |
+
+The same on mp_kharkov, seeds 1 to 400 plain. VERIFIED (the runs and
+the print):
+
+| Build | kills | suicides | stalled | gated | clocks | turning | forward | other | back-offs |
+|---|---|---|---|---|---|---|---|---|---|
+| master | 1246 | 6 | 304 | 304 | 21 | 1 | 18 | 2 | 1532 |
+| brake | 1281 | 4 | 209 | 270 | 21 | 4 | 15 | 2 | 1403 |
+| tight | 1281 | 5 | 209 | 282 | 21 | 2 | 19 | 0 | 1399 |
+| cone | 1226 | 5 | 209 | 254 | 20 | 1 | 17 | 2 | 1450 |
+
+`bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+127). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1758 | 668 | 799 | 398 339 | 1 327 835 | 2 |
+| brake | 1740 | 669 | 807 | 403 220 | 1 246 398 | 2 |
+| tight | 1728 | 688 | 807 | 407 705 | 1 264 582 | 1 |
+| cone | 1740 | 660 | 777 | 401 818 | 1 361 463 | 2 |
+
+- VERIFIED (the runs): the clocks read 35, 35, 29 and 36 over the two
+  mp_cassino rows of each build, 21, 21, 21 and 20 on mp_kharkov. "Tight"
+  is the only one under master's count, by 6, and its kills fall 166
+  (about 2 standard errors over the two rows; one run's is about 60,
+  3.13.36's 46 to 53 over 256 games scaled to 400, INFERRED), and
+  `stalled` rises 646 to 828.
+- VERIFIED (the runs): mp_kharkov's `stalled` 304 against 209 is one
+  window chain, seed 287's, which each build's game no longer plays. A
+  `DIGEST=1` run of seeds 130 and 287 on mp_kharkov and seed 130 redrawn
+  on mp_cassino reads the same digests on master and on the measured
+  binary with every build's switch off.
+- Since 3.13.36's "ahead" landed the clocks are few, and each traced
+  one is a spot where the hull has no room the route's fits can see. A
+  rule on the driver's speed or the route's first heading moves the
+  games but not the count. INFERRED (the runs, the print).
+- None kept.
+
+Left open:
+
+- A node fit that reads what the probes reach: the overhang's underside
+  stands about 78 over the hill's nodes, past the fit box's 66, and only
+  a pitched hull's probes reach it there. The hill's nodes would need a
+  taller box where the ground slopes, or the probes themselves swept at
+  each node along its edges.
+- The raised road's corridor, where no node has room for the full half
+  width from y -2160 to -2310: a route down it scrapes on its own line,
+  and one that turns off it sideways turns in place against its walls.
+- A roam planned from a hull standing where its nearest node has no
+  fitting neighbour finds no route, and plans again every tick while the
+  driver idles in contact (seed 213 redrawn).
+- mp_kharkov's clocks are forward ones (18 of 21), four at (1944..1964,
+  -5491..-5506) and three at (-1118..-918, -2093..-2025). Not traced.
+
+### 3.13.47 Jumps spent on a body under mp_dawnville's window, not kept, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1 unless
+named, `VCOD_BOT_THREADS=1`, master d69cd14e5. 3.13.38's nook stalls
+(`bot_match` mp_dawnville `re`, 10 bots, 6000 ticks, seeds 49 to 192)
+read the same there: 13 (seed 111) and, redrawn, 9 (seed 147), bot 9
+each. VERIFIED (the runs).
+
+**The window.** Node 1628 at (-1631, -18295, 92) stands in a window over
+a wall whose face bodies on its south side touch at y -18335, 31 over
+the floor at 61; jump edges reach it from 910 (-1576, -18337, 56), 1254
+(-1633, -18337, 61) and 1629 (-1680, -18336, 62). VERIFIED (a temporary
+dump of the graph's nodes and edges there). On seed 111 the jumps that
+made it took off from x -1637 to -1626; those taken at x -1597, -1609,
+-1656 and -1657 rose to z 97 to 102 and fell back to 61. VERIFIED (a
+temporary per-tick print of the follower on bots 9, 5, 3 and 1: origin,
+velocity, waypoint, the path's next nodes, shun, stand aside, give way,
+the bodies within 120). That the window's frame stops a body rising
+beside it: INFERRED (the heights).
+
+**The cascade.** Seed 111, 10.5 to 22.7 s, four bots come at the window
+along the wall from both sides. Each failed jump left from rest with
+another bot 30 flat away along the wall, a step or less in z, nearer the
+top (each time the first tick in the air): bot 5 at x -1597 on bot 7 at
+-1627 (10.55 s), bot 9 at -1657 on bot 5 at -1627 (11.95 s), bot 3 at
+-1609 on bot 9 at -1639 (13.15 s), bot 5 at -1656 on bot 3 at -1625
+(14.2 s). VERIFIED (the print). The cue is the
+walk's pin rule (`Bot::think`, `nav::PinJump`): pressed on the body the
+run pins short of the face the graph's walk jumped at. The jump falls
+back, the edge's one jump is spent (`Follower::took_off`, 3.13.22), and
+the bot stands under the window uncued until the edge is given up: bot 5
+from 11.2 to 12.4 s, bot 3 from 13.75 to 14.6 s, each in the next one's
+way. Bot 9 met them in turn, gave up the edge 1629 to 1628, stood aside
+for bot 1 onto node 1254 beside bot 5 (15.1 to 18.0 s), gave way to bot
+5 (17.7 to 20.25 s) and took the window at 22.5 s. VERIFIED (the
+print).
+
+**The rules tried.** No jump cue while another body stands within two
+half-widths and 2 flat, a step in z, of the bot (`Follower::jump_cued`
+reading the bodies off the rungs, CoD1 and UO only, where
+`bodies_in_way` plans round him), in three forms: any such body on the
+top's side; one nearer the top flat; one nearer the top and slower than
+`BODY_HELD_SPEED`. With the first, seed 111 read 0 and bot 9 took the
+window at 14.75 s. VERIFIED (the run and the print). It also held a
+bot under the window, its top 41 off, on a body 30 east of it and 46 off
+the top: redrawn seed 95 stalled 70 there. VERIFIED (the print).
+
+Stalled bot-ticks, and on mp_ship after the comma the suicides (a death
+with no other killer, falls among them). VERIFIED (the runs, `bot_match` 10 bots,
+`tdm` 12 000 ticks on mp_ship, 6000 elsewhere):
+
+| Set | master | on the top's side | nearer the top | nearer, slow |
+|---|---|---|---|---|
+| nook, seeds 49-192 | 13 | 0 | 0 | 31 |
+| nook redrawn | 9 | 70 | 0 | 0 |
+| mp_ship 1-72 | 2, 12 | 183, 21 | 129, 19 | 73, 19 |
+| mp_ship 1-72 redrawn | 124, 15 | | 176, 15 | 119, 15 |
+| mp_ship 73-144 | 23, 15 | | 64, 14 | 26, 13 |
+| mp_carentan 1-32 | 3 | 1 | 1 | 1 |
+| UO mp_arnhem 1-32 | 51 | 39 | 323 | 345 |
+| UO mp_arnhem 1-32 redrawn | 4 | | 4 | 4 |
+| UO mp_arnhem 33-96 | 38 | | 33 | 33 |
+
+- VERIFIED (the runs): kills move under 1.3% on every row.
+- VERIFIED (the print): over mp_ship 1-72 the second rule held the cue
+  2635 bot-ticks in 748 runs, 610 of them under 5 ticks. The new mp_ship
+  windows traced (seeds 32 and 40 on the first rule, 8, 57 and 65 on the
+  second) and UO seed 26's held no cue of the stalled bot in its window:
+  those matches moved off master's, the rule did not stall them. UO seed
+  23's 280 (master 51) are master's own spot at (-1968, 378 to 425, 48
+  to 96), bot 7's waypoints going up the step to (-1968, 425, 96) and
+  back down; the rule held its cue 12 ticks and bot 9's 10.
+- VERIFIED (the runs): mp_ship's stalls over the three draws go 149 to
+  369 under the nearer rule, up on each draw, and to 218 under the slow
+  one; 1-72's suicides 12 to 19 under both. Not kept.
+
+Left open: the window's cascade (the nook's 13 and 9). UO mp_arnhem seed
+23's spot on master is not traced.
+
+### 3.13.49 A climber fighting on the hold ladder's rungs, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+2c797d847, `VCOD_BOT_THREADS=1`. On this master 3.13.42's seed 44 stalls
+0, and so do the foot's seeds 182, 207, 216 and 232; the hold ladder's
+biggest sample is 3.13.43's `tdm` seed 77, 139 stalled bot-ticks at
+(3264, 635, -64). VERIFIED (the runs). Traced with a temporary per-tick
+print of each bot's origin, velocity, keys, view, waypoint, goal, enemy,
+cover spot held, the follower's plan and its yield and hold counters, and
+the bodies within 160, and a temporary `nav_build` print of the ladder
+boxes near (3280, 590).
+
+The ladder: its rungs are the box (3295..3296, 556..580, -52..56), facing
+-x, and a climber's origin stands at x 3279.9. The foot (3279, 568, -64)
+climbs to (3337, 568, 56); the floor node (3264, 602, -64) climbs to the
+head (3297, 576, 56) as well. VERIFIED (the box print, `nav_build`
+`NEAR=3280,590,50 EDGES=1`, the climbers' origins). A body pressing
+south-east comes to rest at (3288.9, 596.1, -64), 16 north of the box.
+VERIFIED (the prints); INFERRED, a corner of the hull's wall and the
+ladder's block.
+
+Seed 77, bots 3, 5, 7 and 9. VERIFIED (the prints):
+
+- t7672: bot 3 climbs from the foot. At t7686, 2 over 0, it sees bot 0 at
+  (3755, 515, 83); the fight takes the keys (forward 0) and picks a cover
+  spot. The body stops at (3280, 564, 26), 90 over the foot's floor and 30
+  under the head, and stays to t7766, the spot held throughout; from
+  t7720 nothing is in sight and `cover_unseen` keeps it.
+- t7698: bot 9 grabs the rungs under it at -60 and holds there
+  (`Follower::under_hold`) its 60 ticks. From t7758 it climbs; at t7764 it
+  moves north along the face at 189 units/s, leaves the rungs by (3289,
+  600, -14) and lands in the corner. Why it moved north is not traced.
+  It comes to rest in the corner three times (from t7782, t7866 and
+  t7956), up to 13 ticks each, forward 115 at a waypoint on the head; the
+  third ends with the edge given up at t7974.
+- t7860: bot 5, climbing, sees bot 0 at 21 and hangs at (3280, 563, 27)
+  from t7864 to t7903, the footwork's strafe held (forward 0, right
+  127), no cover spot. Bot 7 grabs under it at -61 and holds
+  (`under_hold`); bot 9 waits at the yield spot (3264, 640, -64)
+  (`Follower::ladder_yield`) from t7875 to t7905. Its 12 s window there
+  stalls from t7897.
+
+The rungs hold the hands empty: `ps.weapon` reads 0 for as long as the
+body is on them (bot-combat.md 17.2, CoD1 and UO, VERIFIED there), and
+CoD2's ladder puts the gun away (cod2-combat.md, the ladder arm of
+`PM_Weapon`, VERIFIED there). INFERRED (the code): the fight's footwork
+and the cover's keys there only hold the climb; neither can fire.
+
+The fix: on the rungs off the ground (`view.on_ladder && !view.on_ground`,
+`Bot::think_wander`) no fight, cover or look round (`think_armor`,
+`engage`, the sidestep, `face_hurt`, `cover_unseen`) takes the climb's
+keys or view, and a cover spot held is let go (`Cover::let_go`).
+`Bot::track` still runs. Off the rungs the fight takes over again.
+`bots::walk::tests::a_fight_seen_from_the_rungs_leaves_the_climb_its_keys`
+(an enemy 600 off, a cover spot at hand, ten ticks on the rungs) fails
+without the rule: forward 0, the view on the enemy. VERIFIED (the test,
+run both ways).
+
+Measured, master against the fix over the same draws, `STALLS=1`. `tdm`
+is `bot_match` mp_ship 10 bots 12 000 ticks: stalled, gated, kills,
+deaths, suicides, edges given up (by a body). `ship_stalls` is 3.12's set
+(seeds 1-1535 odd): stalled / falls / deaths, edges given up (by a body).
+`carentan` and `arnhem` are `bot_match` `tdm` 10 bots 6 000 ticks seeds
+1-32 on mp_carentan (1.1) and mp_arnhem (UO). The master rows read
+3.13.43's to the count where it ran them. VERIFIED (the runs):
+
+| Set | master 2c797d847 | fix |
+|---|---|---|
+| `tdm` 1-72 | 2, 67, 12 799, 12 811, 12, 27 975 (6 177) | 128, 295, 12 744, 12 765, 21, 26 088 (5 335) |
+| `tdm` 73-144 | 214, 383, 12 763, 12 777, 14, 26 686 (5 783) | 177, 248, 12 714, 12 723, 9, 26 209 (5 641) |
+| `tdm` 145-216 | 172, 276, 12 659, 12 681, 22, 27 146 (5 915) | 76, 140, 12 672, 12 685, 13, 26 691 (5 859) |
+| `tdm` 1-72 redrawn | 124, 185, 12 685, 12 700, 15, 27 710 (6 470) | 119, 219, 12 804, 12 816, 12, 26 309 (5 429) |
+| `tdm` 217-288 | 321, 416, 12 789, 12 812, 23, 27 323 (5 914) | 57, 365, 12 796, 12 814, 18, 26 289 (5 589) |
+| `tdm` 73-144 redrawn | 154, 360, 12 752, 12 779, 27, 27 166 (5 889) | 195, 284, 12 730, 12 755, 25, 25 732 (5 640) |
+| `ship_stalls` | 162 / 2 / 0, 3 063 (274) | the same |
+| `carentan` | 3, 55, 4 158, 4 158, 0, 8 186 (2 314) | the same |
+| `arnhem` | 0, 0, 2 937, 2 947, 0, 7 726 (1 811) | the same |
+
+- VERIFIED (the runs): every `tdm` match plays otherwise, all 72 of each
+  draw. The first four draws sum to 512 stalled on master and 500 with
+  the fix, all six to 987 and 752. The suicides, falls among them, read
+  113 and 98 over the six, the deaths 76 560 and 76 558.
+- VERIFIED (the runs, `STALLS=1`): the stalls at the hold ladders' feet
+  and on their rungs (x 3230..3320, y ±(400..700), under z 60) read 419
+  on master over the six draws and 20 with the fix. The 20 are seed 58's
+  bot 6, whose goal moved between spots over the head and the floor
+  under it: it climbed, came down and climbed again, no hang (the print).
+  The other stalls stand where 3.13.42 and 3.13.45 left them: the hull
+  crease at (2190..2330, ±(290..600), -64..-32), the x 3808 and (4245,
+  230) ladders, the crates at (6170..6290, -240..420, 56..124).
+- VERIFIED (the runs): `ship_stalls` plays with fire off and reads the
+  same; `carentan` and `arnhem` read the same to every count.
+- INFERRED (the code): a push-off from the rungs is now jumped on its own
+  view: 3.13.45's four flights the aim turned along the face took the
+  fight's view on the jump tick, on the rungs. The brake, in the air,
+  stays the fight's, and the flights a body sends back are untouched.
+
+Kept: the stalls at the hold ladders fall from 419 to 20, the sums drop on
+the four draws asked and on all six, and the suicides and deaths do not
+rise.
+
+Left open: the corner at (3288.9, 596.1, -64) beside the ladder's block,
+where a body that left the rungs presses at the head off the line the
+climb from (3264, 602, -64) runs, not traced past the three rests above.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

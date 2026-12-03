@@ -254,6 +254,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - On the rungs a strafe held under a full-rate climb never turns the sideways
   pace the grab carried in. Only a released key bleeds it, so bots let the
   key go while the body slides away from the rungs' middle.
+- On the rungs off the ground no fight, cover or look round takes the
+  climb's keys or view (`Bot::think_wander`): the hands are empty there.
+  Fighting, climbers hung 90 up mp_ship's hold ladder and held the bots
+  under them and at its foot (bot-navigation.md 3.13.49).
 - A bot backs down a drop the way `Gait::Creep` walks (`Bot::steer`), not
   `Gait::Backward`. Re-prove a backed drop with the creep.
 - A bot on a jump edge jumps by the walk's own rule (`nav::PinJump`: two
@@ -1201,7 +1205,15 @@ otherwise.
   of contact (bot-navigation.md 3.13.36). Backing to a waypoint behind,
   steered by the back, a look-ahead cut short at a bend, and braking into
   bends at speed were measured and not kept; the braking moved the UO
-  bots gate's seed 17 into 3.13.22's roof dent fall (3.13.36).
+  bots gate's seed 17 into 3.13.22's roof dent fall (3.13.36). Measured
+  again later, the braking, a brake on tight nodes ahead and a shut-out
+  widened to 50 degrees off the nose cut no contact clocks (3.13.46).
+- A hull whose probe strikes an underside (normal straight down) stands
+  dead under every key: `collide` puts back the committed pose and
+  velocity and pushes along the normal only. The fit's box (18 to 66
+  over a node) does not reach what a pitched hull's probes reach, so
+  mp_cassino's hill under a building's overhang holds tanks that leave
+  their route for it (bot-navigation.md 3.13.46).
 
 ## CoD2 1.3
 

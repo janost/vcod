@@ -272,8 +272,13 @@ impl Cover {
     pub(super) fn end_life(&mut self) {
         // Kept over a death, the spot was walked to in a straight line
         // from the next spawn (bot-navigation.md 3.13.9).
-        self.hold = None;
+        self.let_go();
         self.last_peek = None;
+    }
+
+    /// No spot held.
+    pub(super) fn let_go(&mut self) {
+        self.hold = None;
         self.showing = false;
     }
 }
