@@ -8670,6 +8670,146 @@ under fire that came back in 288 matches took off as the calm ones that
 came back did, and stand in no stall window. Left open: those take-offs, calm or
 under fire.
 
+### 3.13.56 mp_cassino's raised road kept out of as a corridor, 2026-12-03
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.46 left the raised road's corridor, where no node from y -2160 to
+-2310 has room for a tank's full half width. Measured again as 3.13.53
+was: release, `bot_match UO=1 GAMETYPE=tdm TICKS=1800 STALLS=1`,
+`VCOD_BOT_THREADS=1`, one process a seed, seeds 1 to 400 on mp_cassino
+plain and redrawn and on mp_kharkov plain, and `bot_vehicles`
+(`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to 127), with a
+temporary print of each driver's contact clock reaching 5 s
+(`LEAVE_CONTACT_MS`) and of each back-off. "Road" counts the clocks in
+3.13.46's box (x 2250..2460, y -1880..-2420), "corridor" those from y
+-2160 to -2310 in it. Seeds are `bot_match`'s, times the level's in ms.
+
+**The samples.** On master c03d18ca6 the road holds 6 of mp_cassino's
+31 clocks, all plain (seeds 90, 113, 215, 293, 297, 311), two of them in
+the corridor (90, 297); seed 355 stands just north of the box, at
+(2314, -1853). Master d8af30042 reaches the same seven clocks on the same
+ticks. VERIFIED (the print). A per-tick print of each driver's hull,
+keys, waypoint and plans, and of each probe strike in `Physics::collide`,
+over those seven games on c03d18ca6. VERIFIED (the print):
+
+- Seeds 90, 297 and 311, northbound: the route runs up x 2256 and turns
+  into the corridor's south mouth by the diagonal (2256, -2312), (2304,
+  -2257), (2352, -2210), (2352, -2163). The hull leaves x 2231..2256 at
+  yaw 45 to 65, steering at the look-ahead (2352, -2115..-2015), and
+  enters at that angle. Seed 297's front right probe strikes the face at
+  x 2408 at 53100 from (2282, -2248), yaw 42.6 (the box's end at (2384,
+  -2216), normal -x); seed 311's the corner face at 50000 from (2286,
+  -2241), yaw 48.1 (normal (-0.82, 0.58, 0)); seed 90's front left the
+  west building's south side at 76650 from (2253, -2258), yaw 58.3 (the
+  box's end at (2264, -2158, 108)). Each grinds there to its 5 s.
+- Seeds 215 and 293, southbound from inside the road: the route runs
+  down x 2352 and turns west at (2352, -2163) for (2256, -2259). From
+  (2349..2370, -1950..-2060) the look-ahead already stands past the bend,
+  at (2304, -2209) or (2256, -2259), and seed 215's front right probe
+  strikes the face at x 2269 at 60350 from (2349, -2015), yaw -100.2 (the
+  box's end at (2293, -2095), normal +x).
+- Seed 113, southbound, enters at the north mouth from (2255, -1776) and
+  runs wide of the bend: at 82300 from (2330, -1849), yaw -102.4, its
+  front right probe strikes a face at the box's end (2278, -1912), normal
+  (0.99, 0.11, 0).
+- Seed 355: a hull at (2345, -2077) facing south plans north and turns in
+  place; its probes strike the wall at x 2458 (the box's end at (2436,
+  -1898)) and the face at x 2269.
+
+**No x has room, and the tight cost picks the diagonal.**
+
+- The face at x 2269 runs to y -2132, the corner face from (2448, -2168),
+  x 2408 from y -2216 (3.13.46). A box of 70 at y -2160 reaches from y
+  -2230 to -2090 and needs x - 70 >= 2269 and x + 70 <= 2408: no x
+  passes. INFERRED (3.13.46's dump, the numbers).
+- A dump of the graph's nodes and their three fits (`HullSize::radii`):
+  x 2352 has the hard fit only from y -2160 to -2304, the full width at
+  -2112 and -2352; x 2304 the hard fit only at -2208, the full width from
+  -2256 south; x 2256 the full width from -2256 south. VERIFIED (the
+  dump). A route from the south enters two such nodes by the diagonal and
+  four straight up x 2352, so `TIGHT_STEPS` itself makes the bend at the
+  mouth the cheaper way. INFERRED (the costs).
+- Open ground west of the road (x 1680..2160) joins its north and south
+  ends: x 1872 has room for the full width from y -2068 to -2211, and
+  plans in the print run that way as well as down the road. VERIFIED (the
+  dump, the plans).
+
+**The fix.** A node with no room for the full half width whose drivable
+neighbours (no jump or leap, no rise past a step) include two or more the
+hull fits on with no room for it either costs `CORRIDOR_STEPS` (4) grid
+steps more on top of `TIGHT_STEPS` (`search`). A single gap a wall's
+thickness deep costs as before. It marks 434 of mp_cassino's 804 nodes
+with the hard fit only and 2408 of mp_kharkov's 4061 under a Panzer IV.
+VERIFIED (the dump).
+`server::bot_vehicles::tests::a_route_keeps_out_of_a_corridor_with_no_room_for_the_full_width`
+(a lane four nodes long between walls 35 off it, a way round ten grid
+steps longer) fails with `CORRIDOR_STEPS` at 0: the route runs down the
+lane. VERIFIED (the test, run both ways).
+
+Screened first on c03d18ca6, mp_cassino plain only, against master's
+20 clocks and 6 on the road: the fix 18 and 3; "line", the look-ahead
+taken no farther than the first node whose straight line from the hull
+passes more than half a grid step off a route node short of it with the
+hard fit only (3.13.36's "corridor" kept to those nodes), 18 and 3 with
+kills 5330 against 5349; both, 19 and 3. VERIFIED (the runs). "Line" is
+not kept.
+
+The runs, master d8af30042 against the branch merged with it. VERIFIED
+(the runs and the print):
+
+| Build | run | kills | deaths | suicides | falls | stalled | gated | clocks | turning | forward | other | road | corridor | back-offs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| master | mp_cassino plain | 5362 | 5409 | 17 | 0 | 0 | 16 | 20 | 7 | 10 | 3 | 6 | 2 | 435 |
+| fix | mp_cassino plain | 5373 | 5410 | 12 | 0 | 0 | 11 | 18 | 9 | 7 | 2 | 3 | 1 | 428 |
+| master | mp_cassino redrawn | 5360 | 5404 | 11 | 0 | 2 | 99 | 11 | 3 | 4 | 4 | 0 | 0 | 412 |
+| fix | mp_cassino redrawn | 5347 | 5387 | 12 | 0 | 2 | 99 | 10 | 2 | 5 | 3 | 1 | 1 | 406 |
+| master | mp_kharkov plain | 1246 | 1266 | 6 | 0 | 304 | 304 | 21 | 1 | 19 | 1 | - | - | 1400 |
+| fix | mp_kharkov plain | 1232 | 1255 | 7 | 0 | 304 | 304 | 18 | 0 | 16 | 2 | - | - | 1350 |
+
+`bot_vehicles`. VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1777 | 694 | 778 | 398 217 | 1 300 843 | 3 |
+| fix | 1794 | 697 | 782 | 398 892 | 1 300 213 | 3 |
+
+- VERIFIED (the runs): the fix moves 107, 96 and 63 of the 400 games of
+  each run. Over the three the clocks read 52 against 46, the road's 6
+  against 4, the corridor's 2 against 2; `stalled` 306 both, `gated` 419
+  against 414, suicides 34 against 31, falls none, deaths 16 079 against
+  16 052 (the plain run's 5409 against 5410), kills 11 968 against
+  11 952. The same build on c03d18ca6 read 46 clocks to master's 52 and
+  `stalled` 306 to 306.
+- VERIFIED (the print): of master's road clocks, seeds 215, 293, 297 and
+  311 reach none; 90 and 113 reach theirs on master's tick. Seed 90's
+  goal, (2352, -2115), stands on the road; seed 113's roam is still sent
+  down it from the north mouth. Two are new. Seed 134 plain: a hull
+  standing in the corridor at (2329, -2196) drives north, and its front
+  probes strike a face at y -2126 (normal (0, -1, 0), the box's end at
+  (2342, -2126, 71)), the rubble bump's south side, from 79300 to its 5 s
+  at 84250. Seed 338 redrawn: a hull at (2340, -2173) facing south turns
+  in place for a waypoint north, its back probes on the face at x 2269
+  and the wall at x 2458, to its 5 s at 68650.
+- INFERRED (the runs): each move is within a run's noise (one standard
+  error of kills about 60, 3.13.46; of 52 clocks about 7). The cost takes
+  away the clocks of routes that chose the road through its mouths'
+  bends, and leaves those that start or end in it.
+- Against the rule a bot fix is kept by (stalls and clocks down, falls
+  and deaths not up) it falls short of the letter: `stalled` does not
+  move; the clocks and `gated` fall; the deaths fall over the three runs
+  and rise by one in the plain one. INFERRED (the runs).
+
+Left open:
+
+- A hull in the corridor that has to turn round (seed 338, c03d18ca6's
+  355, 3.13.46's 246): a departure that backs out along the corridor to
+  where it has room.
+- The rubble bump's south side at y -2126, struck head-on by a hull
+  driving north up the corridor (seed 134, 3.13.46's 346).
+- A goal on the road itself (seed 90): no route keeps out of where it
+  ends.
+
 ### 3.13.58 The corner beside the hold ladder's block, measured again, 2026-12-03
 
 Retail has no bots; measured on vcod-server only, release, 1.1, master

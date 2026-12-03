@@ -1240,6 +1240,13 @@ otherwise.
   side's probes into the underside every think. Routes that refuse the
   edges where a tilted hull's probes strike from above cut no clocks:
   the hulls reached the hill off their route (3.13.53).
+- A node with no room for the full half width costs `TIGHT_STEPS` to
+  enter, so a route into a corridor of them takes the fewest: on
+  mp_cassino's raised road, where no x has room for the hull, that is a
+  diagonal into the corridor's mouth, and the hull entered at 45 degrees
+  and ground there to the 5 s of contact. A node with two or more such
+  neighbours costs `CORRIDOR_STEPS` more, and a route keeps out of the
+  corridor where another way is near (bot-navigation.md 3.13.56).
 
 ## CoD2 1.3
 
