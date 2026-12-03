@@ -1044,14 +1044,15 @@ taken or freed ends or parks without an error.
 | `Drop_Weapon` | `pickup::drop_weapon` and `item::launch_weapon` |
 | `Drop_Item` | `item::drop_item` |
 | `PlayerCmd_dropItem` | `builtins::client::drop_item`, which a death's script calls |
-| the 32-slot ring | `item::DropRing` |
+| the 32-slot ring (1.5b's and UO's `g_maxDroppedWeapons`, `coduo-diff.md` 12.1) | `item::DropRing` |
 | `G_RunItem`, `G_BounceItem` | `item::run_items`, `run_flight` |
 | script `spawn` of a `bg_itemlist` classname | `item::spawn_in_place`, which leaves it to fall as section 14 measures |
 | `FinishSpawningItem` | CoD1: `spawn::finish_spawning_item`, the item's think 200 ms after the load (14.9); CoD2 and CoD4: `spawn::drop_item_to_floor`, inline in `spawn_entities_from_string` |
 
-A swap's drop is placed exactly where the replaced item lay
-(`DropAt::Exactly`), never landing, so its `groundEntityNum` reads 0 rather
-than the world's 1022 (section 9).
+A swap's drop is launched as `Drop_Weapon` launches one and then placed
+exactly where the replaced item lay (`DropAt::Swap`), never landing, so its
+`groundEntityNum` reads 0 rather than the world's 1022 (section 9). UO
+places it so only off a dropped item (`coduo-diff.md` 12.1).
 
 The pickup arithmetic never touches a player entity's fields directly.
 `item::inventory` copies the host's `HostClient::weapons`, `HostClient::ammo` and

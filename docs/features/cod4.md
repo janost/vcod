@@ -355,7 +355,8 @@ has a handler (3.1).
   it flies into the world, takes hits on its turned gun, and smokes and
   crashes when shot down (3.2).
 - `bulletTrace` scores bodies' posed hit boxes, script models' and
-  grenades' collision (a C4; a claymore has none) and the helicopter,
+  grenades' collision (a C4; a claymore has none), a `clonePlayer` corpse's
+  box (which stops `bulletTracePassed` too) and the helicopter,
   passing what the pass entity and its owner own as retail does
   (cod4-collision.md 3.4.1.3);
   `getTagOrigin` reads a player's posed bone (3.3). Bones compose as 1.7's

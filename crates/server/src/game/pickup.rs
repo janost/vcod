@@ -131,7 +131,7 @@ fn give(inv: &mut Inventory, table: &WeaponTable, weapon: usize) {
 /// any weapon on its alt-fire chain sits in a slot.
 fn in_a_slot(weapons: &PlayerWeapons, table: &WeaponTable, weapon: usize) -> bool {
     let chain = table.alt_chain(weapon);
-    weapons.slots[1..=5]
+    weapons.slots[1..]
         .iter()
         .any(|&s| s != 0 && chain.contains(&(s as usize)))
 }
@@ -243,17 +243,19 @@ pub fn can_grab(
 }
 
 /// `BG_GetEmptySlotForWeapon` (section 5): a primary-class weapon takes
-/// `primary`, else `primaryb`; the other classes their own slot.
+/// `primary`, else `primaryb`; the other classes their own slot, UO's
+/// `satchel` and `binocular` (6, 7) too (UO 0x32286, coduo-diff.md 12.1).
 pub fn empty_slot_for(weapons: &PlayerWeapons, class: usize) -> Option<usize> {
     match class {
         1 | 2 => [1, 2].into_iter().find(|&s| weapons.slots[s] == 0),
-        3..=5 => (weapons.slots[class] == 0).then_some(class),
+        3..=7 => (weapons.slots[class] == 0).then_some(class),
         _ => None,
     }
 }
 
 /// `Drop_Weapon`'s effect on the dropper (section 8): the rounds go with the
-/// item, 0 written as -1, and the weapon is taken.
+/// item, 0 written as -1, and the weapon is taken. UO's `doNotDrop` weapon
+/// stays in hand with nothing dropped (coduo-diff.md 12.1).
 pub fn drop_weapon(inv: &mut Inventory, table: &WeaponTable, weapon: u8) -> Option<Dropped> {
     let w = weapon as usize;
     if !inv.weapons.holds(w) {
@@ -263,6 +265,9 @@ pub fn drop_weapon(inv: &mut Inventory, table: &WeaponTable, weapon: u8) -> Opti
         inv.weapons.take_chain(table, w);
         return None;
     };
+    if def.do_not_drop && table.list().proto.is_uo() {
+        return None;
+    }
     if def.clip_only && inv.clip[def.clip_index] == 0 {
         inv.weapons.take_chain(table, w);
         return None;
@@ -365,7 +370,7 @@ fn outgoing(inv: &Inventory, table: &WeaponTable, w: usize) -> Result<Option<u8>
     if held != 0 && table.slot(held) == class {
         return Ok(Some(held as u8));
     }
-    if (3..=5).contains(&class) {
+    if (3..=7).contains(&class) {
         return Ok(Some(inv.weapons.slots[class]).filter(|&x| x != 0));
     }
     let own_empty = table
@@ -441,9 +446,11 @@ fn pickup_weapon(
     };
     if let Some(o) = out_weapon {
         // An empty `clipOnly` weapon is taken with nothing dropped, and then
-        // the new one is not given (0x4d160).
+        // the new one is not given (0x4d160). UO gives it when that emptied
+        // its slot (0x54037, coduo-diff.md 12.1).
         out.drop = drop_weapon(inv, table, o);
-        if out.drop.is_none() {
+        let uo = table.list().proto.is_uo();
+        if out.drop.is_none() && !(uo && empty_slot_for(&inv.weapons, table.slot(wi)).is_some()) {
             return false;
         }
     }
@@ -1375,5 +1382,181 @@ mod tests {
         assert_eq!(cursor_hint(p, w, false), springfield as i32 + 10);
         assert_eq!(cursor_hint(p, w, true), springfield as i32 + 138);
         assert_eq!(cursor_hint(p, ItemKind::Health { quantity: 25 }, false), 8);
+    }
+
+    /// The stock UO files' slot keys for the weapons the UO tests use
+    /// (`pakuo00.pk3` `weapons/mp/*`), indexed as UO's table is.
+    fn uo_table() -> WeaponTable {
+        let uo = &crate::defs::UO;
+        let mut defs = vec![None; uo.num_items()];
+        for (name, keys) in [
+            (
+                "mp44_mp",
+                &[
+                    ("weaponSlot", "primary"),
+                    ("clipSize", "30"),
+                    ("maxAmmo", "240"),
+                    ("ammoName", "mp44"),
+                    ("clipName", "mp44"),
+                ][..],
+            ),
+            (
+                "kar98k_mp",
+                &[
+                    ("weaponSlot", "primary"),
+                    ("clipSize", "5"),
+                    ("maxAmmo", "60"),
+                    ("ammoName", "kar98k"),
+                    ("clipName", "kar98k"),
+                ][..],
+            ),
+            (
+                "panzerfaust_mp",
+                &[
+                    ("weaponSlot", "primary"),
+                    ("clipOnly", "1"),
+                    ("clipSize", "1"),
+                    ("maxAmmo", "1"),
+                    ("ammoName", "panzerfaust"),
+                    ("clipName", "panzerfaust"),
+                ][..],
+            ),
+            (
+                "colt_mp",
+                &[
+                    ("weaponSlot", "pistol"),
+                    ("clipSize", "7"),
+                    ("maxAmmo", "56"),
+                    ("ammoName", "colt"),
+                    ("clipName", "colt"),
+                ][..],
+            ),
+            (
+                "satchelcharge_mp",
+                &[
+                    ("weaponSlot", "satchel"),
+                    ("clipOnly", "1"),
+                    ("clipSize", "1"),
+                    ("maxAmmo", "1"),
+                    ("ammoName", "satchel"),
+                    ("clipName", "satchel"),
+                ][..],
+            ),
+            (
+                "binoculars_mp",
+                &[
+                    ("weaponSlot", "binocular"),
+                    ("clipOnly", "1"),
+                    ("clipSize", "10"),
+                    ("doNotDrop", "1"),
+                    ("ammoName", "binocular"),
+                    ("clipName", "binocular"),
+                ][..],
+            ),
+        ] {
+            let map = keys
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            defs[uo.weapon_index(name).unwrap()] = Some(WeaponDef::from_map(&map));
+        }
+        WeaponTable::from_defs(defs).with_list(uo)
+    }
+
+    fn uo_idx(name: &str) -> u8 {
+        crate::defs::UO.weapon_index(name).unwrap() as u8
+    }
+
+    /// An mp44 in hand and in `primary`, a colt in `pistol`, both full.
+    fn uo_carrier(t: &WeaponTable) -> Inventory {
+        let mut inv = Inventory {
+            weapons: PlayerWeapons::default(),
+            ammo: [0; NUM_AMMO],
+            clip: [0; NUM_AMMO],
+            health: 100,
+            max_health: 100,
+            alive: true,
+        };
+        for (name, slot) in [("mp44_mp", 1), ("colt_mp", 3)] {
+            let w = uo_idx(name) as usize;
+            let d = t.get(w).unwrap();
+            inv.weapons.give(w, slot);
+            inv.clip[d.clip_index] = d.clip_size as i16;
+            inv.ammo[d.ammo_index] = d.max_ammo as i16;
+        }
+        inv.weapons.current = uo_idx("mp44_mp");
+        inv
+    }
+
+    fn uo_use(inv: &mut Inventory, t: &WeaponTable, weapon: &str, clip: i32) -> Outcome {
+        touch_item(
+            inv,
+            &view(uo_idx(weapon)),
+            &mut ItemCounts { count: -1, clip },
+            0,
+            false,
+            t,
+            false,
+            &mut no_rand(),
+        )
+    }
+
+    /// UO's `satchel` and `binocular` are slots of their own (0x32286): the
+    /// use key puts each there and keeps the mp44, where taking `primary`
+    /// for want of a slot dropped it (coduo-diff.md 12.1).
+    #[test]
+    fn a_uo_satchel_and_binocular_take_their_own_slots_and_keep_the_primary() {
+        let t = uo_table();
+        let mut inv = uo_carrier(&t);
+        let out = uo_use(&mut inv, &t, "satchelcharge_mp", 1);
+        assert!(out.taken);
+        assert_eq!(out.drop, None);
+        let out = uo_use(&mut inv, &t, "binoculars_mp", 10);
+        assert!(out.taken);
+        assert_eq!(out.drop, None);
+        let satchel = t.get(uo_idx("satchelcharge_mp") as usize).unwrap();
+        assert_eq!(inv.clip[satchel.clip_index], 1);
+        assert_eq!(
+            inv.weapons.slots,
+            [
+                0,
+                uo_idx("mp44_mp"),
+                0,
+                uo_idx("colt_mp"),
+                0,
+                0,
+                uo_idx("satchelcharge_mp"),
+                uo_idx("binoculars_mp")
+            ]
+        );
+    }
+
+    /// UO's `doNotDrop` binocular neither drops nor leaves the hand.
+    #[test]
+    fn a_uo_binocular_is_never_dropped() {
+        let t = uo_table();
+        let mut inv = uo_carrier(&t);
+        let bino = uo_idx("binoculars_mp");
+        inv.weapons.give(bino as usize, 7);
+        assert_eq!(drop_weapon(&mut inv, &t, bino), None);
+        assert!(inv.weapons.holds(bino as usize));
+        assert_eq!(inv.weapons.slots[7], bino);
+    }
+
+    /// UO gives the new weapon when swapping out an empty panzerfaust
+    /// emptied its slot (0x54037); 1.1 takes nothing
+    /// (`swapping_out_an_empty_panzerfaust_loses_it_and_takes_nothing`).
+    #[test]
+    fn swapping_out_an_empty_uo_panzerfaust_takes_the_new_weapon() {
+        let t = uo_table();
+        let mut inv = uo_carrier(&t);
+        let (pf, kar) = (uo_idx("panzerfaust_mp"), uo_idx("kar98k_mp"));
+        inv.weapons.give(pf as usize, 2);
+        inv.weapons.current = pf;
+        let out = uo_use(&mut inv, &t, "kar98k_mp", 5);
+        assert!(out.taken);
+        assert_eq!(out.drop, None);
+        assert!(!inv.weapons.holds(pf as usize));
+        assert_eq!(inv.weapons.slots[2], kar);
     }
 }

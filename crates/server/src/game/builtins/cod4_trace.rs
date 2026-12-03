@@ -28,6 +28,10 @@ pub const NAMES: &[(&str, Builtin)] = &[
 const MASK_BULLET: u32 = 0x280_6831;
 /// `sightTracePassed`'s (0x80c01de).
 const MASK_SIGHT: u32 = 0x280_1803;
+/// A clone's `r.contents` (`PlayerCmd_ClonePlayer`, 0x80ad1d8): its 0x4000
+/// stays in [`MASK_BULLET`] without `hitCharacters`, so the bullet traces
+/// meet a corpse either way (cod4-collision.md 3.4.1.7).
+const CONTENTS_CLONE: u32 = 0x400_4000;
 /// `ENTITYNUM_NONE` and `ENTITYNUM_WORLD`.
 const NONE: u32 = 1023;
 const WORLD: u32 = 1022;
@@ -146,6 +150,23 @@ fn locational_passing(
         t.entity_num = b.id.0;
         t.walkable = m.normal.z >= 0.7;
     }
+    // A clone is its temp box (svFlags 2, no priority map): `CM_Trace`'s
+    // capsule, as a client's; the sight form meets it in `sight_body`.
+    let clones = if sight {
+        Vec::new()
+    } else {
+        clones(host, mask)
+    };
+    for b in clones.iter().filter(|b| !pass.skips(b.entity, None)) {
+        let body = vcod_common::movetrace::Body {
+            entity: b.entity,
+            origin: b.origin,
+            mins: b.mins,
+            maxs: b.maxs,
+            contents: b.contents,
+        };
+        t.fold_capsule(start, end, Vec3::ZERO, Vec3::ZERO, &body);
+    }
     let bare = crate::game::cod4::entity_damage::bare_script_models(host, cx, mask);
     for b in bare.iter().filter(|b| !pass.skips(b.id.0, None)) {
         if !sight {
@@ -185,14 +206,34 @@ fn locational_passing(
 /// (`sightTracePassed` through `SV_SightTrace` 0x817cf14) sends it to the
 /// temp box arm (0x817d7c4..0x817d7dc), its capsule through the sight kernel
 /// ([`vcod_cod4::collision::sight_meets_capsule`], cod4-collision.md 3.4.1.7).
+/// A clone (svFlags 2) takes the same arm.
 fn sight_body(host: &GameHost, start: Vec3, end: Vec3, pass: Pass, mask: u32) -> Option<u32> {
-    let bodies = &host.cod4().trace_bodies;
+    let clones = clones(host, mask);
     let meets = |b: &&crate::game::cod4::clip::Body4| {
         mask & b.contents != 0
             && !pass.skips(b.entity, b.owner)
             && vcod_cod4::collision::sight_meets_capsule(start, end, b.origin, b.mins, b.maxs)
     };
-    bodies.iter().find(meets).map(|b| b.entity)
+    let bodies = host.cod4().trace_bodies.iter().chain(&clones);
+    bodies.into_iter().find(meets).map(|b| b.entity)
+}
+
+/// The body queue's clones `mask` meets, where their moves left them, each
+/// the box `clonePlayer` copied off the live body (cod4-combat.md 5.2).
+fn clones(host: &GameHost, mask: u32) -> Vec<crate::game::cod4::clip::Body4> {
+    if mask & CONTENTS_CLONE == 0 {
+        return Vec::new();
+    }
+    let body =
+        |(entity, c): (u32, &crate::game::bodies::Cod2Corpse)| crate::game::cod4::clip::Body4 {
+            entity,
+            origin: c.origin,
+            mins: crate::game::corpse::MINS,
+            maxs: c.maxs,
+            contents: CONTENTS_CLONE,
+            owner: None,
+        };
+    host.bodies.corpses().map(body).collect()
 }
 
 /// [`trace4`] over `bodies`.
@@ -799,6 +840,48 @@ PROBE pass done";
         );
     }
 
+    /// One row of a body take (cod4-collision.md 3.4.1.7), the line `s` to
+    /// `e` off `o`, against the take's words for `name`: `bulletTracePassed`
+    /// and `sightTracePassed` with `hitCharacters` 1, `bulletTrace`'s
+    /// fraction (within `tolerance`), then `bulletTracePassed` with 0. What
+    /// parts, if anything.
+    fn body_row(
+        host: &mut GameHost,
+        cx: &mut Cx,
+        take: &str,
+        name: &str,
+        (o, s, e): (Vec3, Vec3, Vec3),
+        tolerance: f32,
+    ) -> Option<String> {
+        let a = |hit: i32| {
+            [
+                Value::Vector((o + s).to_array()),
+                Value::Vector((o + e).to_array()),
+                Value::Int(hit),
+                Value::Undefined,
+            ]
+        };
+        let word = |v: Value| match v {
+            Value::Int(i) => i.to_string(),
+            v => panic!("{v:?}"),
+        };
+        let passed = word(bullet_trace_passed(host, cx, None, &a(1)).unwrap());
+        let sight = word(sight_trace_passed(host, cx, None, &a(1)).unwrap());
+        let Ok(Value::Array(arr)) = bullet_trace(host, cx, None, &a(1)) else {
+            panic!("bulletTrace returns an array");
+        };
+        let key = ArrayKey::Str(cx.intern_exact("fraction"));
+        let Value::Float(fraction) = cx.get_index(arr, key) else {
+            panic!("a fraction");
+        };
+        let off = word(bullet_trace_passed(host, cx, None, &a(0)).unwrap());
+        let w = vcod_cod4::testing::body_passed_take(take, name);
+        let near = (fraction - w[2].parse::<f32>().unwrap()).abs() < tolerance;
+        let words = [passed.as_str(), sight.as_str(), off.as_str()];
+        (words != [w[0], w[1], w[3]] || !near)
+            .then(|| format!("{name}: {passed} {sight} {fraction} {off}"))
+    }
+
     /// The passed-trace body take (cod4-collision.md 3.4.1.7): a standing
     /// test client on retail mp_crash and lines by its capsule. Both passed
     /// traces meet it through the sight kernel, blocked along any line aimed
@@ -829,37 +912,96 @@ PROBE pass done";
                 contents: CONTENTS_BODY,
                 owner: None,
             }];
-            let mut bad = Vec::new();
-            for (name, s, e) in vcod_cod4::testing::body_passed_rows(GSC) {
-                let a = |hit: i32| {
-                    [
-                        Value::Vector((o + s).to_array()),
-                        Value::Vector((o + e).to_array()),
-                        Value::Int(hit),
-                        Value::Undefined,
-                    ]
-                };
-                let word = |v: Value| match v {
-                    Value::Int(i) => i.to_string(),
-                    v => panic!("{v:?}"),
-                };
-                let passed = word(bullet_trace_passed(host, cx, None, &a(1)).unwrap());
-                let sight = word(sight_trace_passed(host, cx, None, &a(1)).unwrap());
-                let Ok(Value::Array(arr)) = bullet_trace(host, cx, None, &a(1)) else {
-                    panic!("bulletTrace returns an array");
-                };
-                let key = ArrayKey::Str(cx.intern_exact("fraction"));
-                let Value::Float(fraction) = cx.get_index(arr, key) else {
-                    panic!("a fraction");
-                };
-                let off = word(bullet_trace_passed(host, cx, None, &a(0)).unwrap());
-                let w = vcod_cod4::testing::body_passed_take(TAKE, name);
-                let near = (fraction - w[2].parse::<f32>().unwrap()).abs() < 1e-6;
-                if [passed.as_str(), sight.as_str(), off.as_str()] != [w[0], w[1], w[3]] || !near {
-                    bad.push(format!("{name}: {passed} {sight} {fraction} {off}"));
-                }
-            }
+            let bad: Vec<_> = vcod_cod4::testing::body_passed_rows(GSC)
+                .into_iter()
+                .filter_map(|(name, s, e)| body_row(host, cx, TAKE, name, (o, s, e), 1e-6))
+                .collect();
             assert!(bad.is_empty(), "{}", bad.join("\n"));
+        });
+    }
+
+    /// The poses take (cod4-collision.md 3.4.1.7): the test client standing,
+    /// crouched and prone, each its box as the take's `box` lines give it,
+    /// met as the standing one is; dead, met by nothing; and its clone
+    /// (contents 0x4004000), which `bulletTracePassed` meets through the
+    /// sight kernel with or without `hitCharacters`, `bulletTrace` as a
+    /// capsule and `sightTracePassed` not at all.
+    #[test]
+    fn passed_traces_meet_posed_bodies_and_clones_as_retail() {
+        const GSC: &str = include_str!(
+            "../../../../cod4/tests/fixtures/gsc/body_passed_poses/maps/mp/gametypes/war.gsc"
+        );
+        const TAKE: &str =
+            include_str!("../../../../cod4/tests/fixtures/clip/body-passed-poses-mp_crash-1.7.txt");
+        let Some(mut rt) = level() else {
+            return;
+        };
+        // `box <entity> <mins> <maxs> <contents> <svFlags> <origin bits>`.
+        let boxes: Vec<Body4> = TAKE
+            .lines()
+            .filter_map(|l| l.strip_prefix("box "))
+            .map(|l| {
+                let w: Vec<&str> = l.split(' ').collect();
+                let f = |i: usize| w[i].parse::<f32>().unwrap();
+                let hex = |i: usize| u32::from_str_radix(w[i], 16).unwrap();
+                let bits = |i: usize| f32::from_bits(hex(i));
+                Body4 {
+                    entity: w[0].parse().unwrap(),
+                    origin: Vec3::new(bits(9), bits(10), bits(11)),
+                    mins: Vec3::new(f(1), f(2), f(3)),
+                    maxs: Vec3::new(f(4), f(5), f(6)),
+                    contents: hex(7),
+                    owner: None,
+                }
+            })
+            .collect();
+        let posed = |height: f32| {
+            let b = boxes.iter().find(|b| b.entity == 0 && b.maxs.z == height);
+            *b.unwrap()
+        };
+        let clone = *boxes.iter().find(|b| b.entity != 0).unwrap();
+        // The dead client meets no row; its origin as the probe printed it.
+        let dead = vcod_cod4::testing::body_passed_take(TAKE, "pose dead");
+        let dead = Vec3::from(std::array::from_fn(|i| dead[i + 1].parse().unwrap()));
+        let p = &crate::game::cod4::COD4_HOST_PROTO;
+        rt.with_host(|host, cx| {
+            // The clone's slot, its move state set for the `corpse_` rows only.
+            let e = vcod_common::net::msg::EntityState::null(p);
+            assert_eq!(host.bodies.push_raw(e, 0, None, p, None), clone.entity);
+            let mut bad = Vec::new();
+            let rows = vcod_cod4::testing::body_passed_rows(GSC);
+            assert_eq!(rows.len(), 56);
+            for (name, s, e) in rows {
+                let (living, corpse) = match name.split('_').next().unwrap() {
+                    "stand" => (Some(posed(70.0)), None),
+                    "crouch" => (Some(posed(50.0)), None),
+                    "prone" => (Some(posed(30.0)), None),
+                    "dead" => (None, None),
+                    "corpse" => (None, Some(clone)),
+                    pose => panic!("{pose}"),
+                };
+                host.cod4_mut().trace_bodies = living.into_iter().collect();
+                let o = living.or(corpse).map_or(dead, |b| b.origin);
+                host.bodies.body_mut(clone.entity).unwrap().cod2 =
+                    corpse.map(|c| crate::game::bodies::Cod2Corpse {
+                        origin: c.origin,
+                        maxs: c.maxs,
+                        anim: None,
+                    });
+                // The dead origin's six digits move a world hit by 2e-6.
+                let tolerance = if corpse.or(living).is_some() {
+                    1e-6
+                } else {
+                    1e-5
+                };
+                bad.extend(body_row(host, cx, TAKE, name, (o, s, e), tolerance));
+            }
+            assert!(
+                bad.is_empty(),
+                "{} of 56 part:\n{}",
+                bad.len(),
+                bad.join("\n")
+            );
         });
     }
 }

@@ -50,7 +50,8 @@ On foot:
 - `+sprint` (Alt, rebindable) sprints with UO's gun pose, breaths and
   footsteps.
 - An LMG's sight deploys its bipod on sandbags, at a `trigger_mount` or
-  prone.
+  prone; the view weapon runs the deploy, rests on the sight and breaks
+  down.
 - The sight cooks a pulled grenade.
 - No lying down in water: the prone check treats it as UO's does.
 - Prediction runs UO's movement: 1.5's plus sprint, the fatigue bar, the
@@ -95,6 +96,11 @@ Vehicles:
   (`getTurretHeat`, frame by frame) match retail captures,
   and so does a satchel shot off or set off by another's blast
   (coduo-diff.md 21).
+- Pickups fill UO's slots: a satchel or binoculars go in their own slot
+  and keep the primary, a held satchel takes ammo, and the binoculars are
+  never dropped. A swap's dropped weapon stays on the ground; past
+  `g_maxDroppedWeapons` drops, the one farthest from the players is freed,
+  as on 1.5 (coduo-diff.md 12.1).
 - The bazooka and panzerschreck fire rockets like the panzerfaust's. A
   missile at the sky flies on through it on UO. UO frees a smoke grenade
   dropped in water; a grenade that goes off under water goes off on the
@@ -180,6 +186,8 @@ no listen server, no PunkBuster, no levelshots, the UI DLL ignored, no
 authorize server, rcon's subset.
 
 - Audio has had little checking by ear, tank engines included.
+- A deployed LMG's view stays at the eye; UO's pulls it 19 units back
+  ([coduo-movement.md](../research/coduo-movement.md) 7.1).
 
 ## Beyond retail
 

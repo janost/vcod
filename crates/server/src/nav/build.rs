@@ -71,6 +71,14 @@ const SHAKY_BACK: f32 = 4.0;
 /// ([`NavGraph::drop_shaky_jumps`]): mp_pavlov's slope's is three.
 const ROUND_HOPS: usize = 3;
 
+/// How far either side of a walked edge's foot, and short of it, its walk
+/// has to stay on its floor from too ([`NavGraph::drop_shaky_walks`]).
+const SHAKY_ASIDE: f32 = 4.0;
+
+/// How far apart [`NavGraph::drop_shaky_walks`] looks for a gap in the
+/// floor along a walked edge.
+const SHAKY_PROBE: f32 = 8.0;
+
 /// An edge whose ends differ by less than this in height is level, and a
 /// walk one way stands in for the walk back.
 pub(super) const LEVEL: f32 = 1.0;
@@ -244,6 +252,7 @@ impl NavGraph {
         }
         g.reprove_jumps(world);
         g.drop_shaky_jumps(world);
+        g.drop_shaky_walks(world);
         if !lip {
             g.drop_out_of_reach();
         }
@@ -831,8 +840,79 @@ impl NavGraph {
         }
     }
 
+    /// Drops every walked edge on one floor whose walk from its foot, from
+    /// [`SHAKY_ASIDE`] either side of it or short of it, comes off the floor,
+    /// falls no more than a step and gets out only by a jump, where walked
+    /// edges reach its top in [`ROUND_HOPS`] or fewer. The flood walks an
+    /// edge once, from the node, and a level edge's way back not at all; a
+    /// bot comes onto it off the line. On UO's mp_cassino the edges between
+    /// (4938, -1393, 303) and (4991, -1440, 303) pass a unit from a corner of
+    /// the roof's dent, and bots that passed the node a few units off fell
+    /// in, again and again; the walk falls 16 into it. A walk that falls
+    /// further came off a ledge a bot climbs back up from: dropping those
+    /// edges too raised 1.1 mp_ship's stalls (bot-navigation.md 3.13.43).
+    /// Only edges with a gap in the floor within [`SHAKY_ASIDE`] of their
+    /// line are walked. Edges are dropped one at a time, each checked for a
+    /// way round on what the drops before it left.
+    pub(super) fn drop_shaky_walks(&mut self, world: &CollisionWorld) {
+        let step = vcod_common::pmove::STEPSIZE;
+        let mut jobs: Vec<(u32, u32)> = self
+            .edges_where(|e| !(e.jump || e.leap || e.crouched || e.mantle || e.risky))
+            .filter(|&(a, b)| (self.nodes[a as usize].z - self.nodes[b as usize].z).abs() <= step)
+            .collect();
+        jobs.sort_unstable();
+        let ps = body(Vec3::ZERO, 0.0);
+        let (mins, maxs) = (ps.mins(), ps.maxs());
+        // No ground a step under a standing box at `p`.
+        let open = |p: Vec3| {
+            let t = world.move_trace(
+                p + Vec3::Z,
+                p - Vec3::Z * (step + 1.0),
+                mins,
+                maxs,
+                MASK_PLAYERSOLID,
+            );
+            !t.startsolid && t.fraction == 1.0
+        };
+        let shaky = par_map(&jobs, |&(a, b)| {
+            let (from, to) = (self.nodes[a as usize], self.nodes[b as usize]);
+            let dir = (to - from).truncate().normalize_or_zero();
+            let across = dir.perp().extend(0.0) * SHAKY_ASIDE;
+            let back = dir.extend(0.0) * SHAKY_ASIDE;
+            let n = ((to - from).truncate().length() / SHAKY_PROBE).ceil() as usize;
+            let gap = [Vec3::ZERO, across, -across]
+                .into_iter()
+                .any(|off| (0..=n).any(|i| open(from.lerp(to, i as f32 / n as f32) + off)));
+            gap && [from, from + across, from - across, from - back]
+                .into_iter()
+                .filter_map(|p| settle(world, p, 0.0).filter(|q| (q.z - from.z).abs() <= step))
+                .any(|p| {
+                    let mut trail = Trail::default();
+                    let w = as_a_bot(|| {
+                        walk_sliding(
+                            world,
+                            p,
+                            None,
+                            1.0,
+                            to.truncate(),
+                            Some(to.z),
+                            Gait::Forward,
+                            &mut trail,
+                        )
+                    });
+                    trail.dip > LEVEL && trail.dip <= step && matches!(w, Walked::Arrived(_, true))
+                })
+        });
+        for (&(a, b), shaky) in jobs.iter().zip(shaky) {
+            if shaky && self.walks_round(a, b) {
+                self.edges[a as usize].retain(|e| e.to != b);
+            }
+        }
+    }
+
     /// Whether `b` is reached from `a` along [`ROUND_HOPS`] or fewer walked
-    /// edges: no jump, leap, crouched jump or mantle.
+    /// edges other than `a` to `b` itself: no jump, leap, crouched jump or
+    /// mantle.
     fn walks_round(&self, a: u32, b: u32) -> bool {
         let mut seen = HashSet::from([a]);
         let mut layer = vec![a];
@@ -840,7 +920,7 @@ impl NavGraph {
             let mut next = Vec::new();
             for n in layer {
                 for e in &self.edges[n as usize] {
-                    if e.jump || e.leap || e.crouched || e.mantle {
+                    if e.jump || e.leap || e.crouched || e.mantle || (n, e.to) == (a, b) {
                         continue;
                     }
                     if e.to == b {
@@ -1491,6 +1571,45 @@ pub(super) mod tests {
             let foot = on([-8740.0, 10144.0, -42.7], &slope);
             let top = on([-8740.0, 10108.0, -20.0], &row);
             assert!(g.path(foot, top).is_some());
+        });
+    }
+
+    /// mp_cassino's roof at 303 under UO's rules: the edge from (4938,
+    /// -1393) to (4991, -1440) runs a unit past a corner of the dent at 280,
+    /// and its walk from 4 units aside of the foot drops in and gets out only
+    /// by a jump; walked back from (4991, -1440) it drops in from the node.
+    /// Both go where three walked edges round the dent's south side reach
+    /// the far end, and stay where none do (bot-navigation.md 3.13.43).
+    #[test]
+    fn the_walks_past_cassinos_roof_dent_are_dropped_for_the_way_round() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let entry = fs.resolve_map("mp_cassino").unwrap();
+        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+        world.collision.unlink_script_brushes(&bsp.entities, "tdm");
+        let w = &world.collision;
+        with_rules(MoveRules::Uo, || {
+            let roof = [
+                [4938.0, -1393.0],
+                [4991.0, -1440.0],
+                [4895.0, -1433.0],
+                [4944.0, -1433.0],
+            ]
+            .map(|[x, y]| settle(w, Vec3::new(x, y, 303.125), 0.0).unwrap());
+            assert!(roof.iter().all(|p| (p.z - 303.125).abs() < 1.0), "{roof:?}");
+            // 0 and 1 the dent's edge, 0 - 2 - 3 - 1 the way round.
+            let out = vec![vec![1, 2], vec![0, 3], vec![0, 3], vec![2, 1]];
+            let mut g = NavGraph::from_parts(roof.to_vec(), out);
+            g.drop_shaky_walks(w);
+            assert!(!g.linked(0, 1) && !g.linked(1, 0));
+            for (a, b) in [(0, 2), (2, 0), (2, 3), (3, 2), (3, 1), (1, 3)] {
+                assert!(g.linked(a, b), "{a} to {b}");
+            }
+            let mut g = NavGraph::from_parts(roof[..2].to_vec(), vec![vec![1], vec![0]]);
+            g.drop_shaky_walks(w);
+            assert!(g.linked(0, 1) && g.linked(1, 0), "no way round");
         });
     }
 }
