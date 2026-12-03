@@ -8594,6 +8594,82 @@ Left open:
 - Seed 203's spot at (1478, -885): an underside about 65 over the
   hull's origin, which a level hull's back probe reaches with 7 degrees of roll.
 
+### 3.13.55 Push-offs under fire, measured again, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+c03d18ca6, `VCOD_BOT_THREADS=1`. 3.13.45 found the fight taking a
+push-off's jump tick and its brake, the jump reflected off the fight's
+view and flown along the face. 3.13.49 has since left the climb its view
+and keys on the rungs. Counted again with a temporary per-flight print in
+`Bot::think`: from the jump tick to the landing, the rungs grabbed again
+or death, whether an enemy was in sight, whether the cmd left the
+push-off's view or keys on the jump tick and on each brake tick, and the
+velocity on the first tick off the rungs. The print build reads master's
+rows below to the count. The sample: `tdm` mp_ship 10 bots 12 000 ticks,
+seeds 1-72, 73-144, 145-216 and 1-72 redrawn. VERIFIED (the print):
+
+- 4 521 push-offs: 4 317 landed, 107 grabbed the rungs again, 97 died in
+  the air. Under fire (an enemy in sight on any tick of the flight): 566,
+  of which 450 landed and 35 grabbed the rungs.
+- Under fire the jump tick was taken on 6 flights, each from a body on
+  the floor at a foot (`on_ground` with the rungs in reach, where
+  3.13.49's rule does not hold); 16 more were taken with no enemy in
+  sight. None of the 22 came back onto the rungs. 3.13.45's mechanism no
+  longer sends a flight back.
+- The fight still takes the brake: 582 flights, 29 back on the rungs.
+- Split by the take-off: clean (out from the face 120 or more, along it
+  under 10), along (more along the face than out), short (the rest),
+  deaths left out:
+
+| Take-off | calm: landed, rungs | under fire: landed, rungs |
+|---|---|---|
+| clean | 3 776, 48 (1.3%) | 419, 18 (4.1%) |
+| short | 52, 7 | 13, 3 |
+| along | 39, 17 | 18, 14 |
+
+None of the along or short take-offs under fire had its jump tick taken:
+the jump faced the rungs, and the velocity turned on the take-off itself.
+VERIFIED (the print). INFERRED (the numbers): in `tdm` 1-144 a calm
+flight from (3280, 569, -55), yaw 0 against the normal (-1, 0), left at
+(-65, 64, 147): (-128, 0)
+clipped on a plane at 45 degrees gives (-64, 64), the bevel at a box's
+corner, a body standing behind the climber. A clean take-off came back
+from 7 units out six ticks later: stopped, then the brake brought it in,
+as 3.13.45 found for a body in the flight. More of both come back under
+fire, where the bodies crowd the hold ladder's foot (3.13.42) and the
+enemy can be one of them.
+
+The stalls: of the `STALLS=1` samples within the push-off ladders' x
+bands, none stands in a push-off. `tdm` 73-144 seed 141's bot 2, the
+nearest, hangs on the x 3354 ladder 10 over the node at its foot (3370,
+508, 56), and its 12 s window holds no push-off. VERIFIED (the print over
+that seed). The others stand off the rungs, or hang on them with a
+waypoint outside `nav::push_off`'s window of a jump under to a step over
+(44 and 179 over, 112 under). VERIFIED (the samples).
+
+The master rows, `STALLS=1`. `tdm` is `bot_match` mp_ship 10 bots 12 000
+ticks: stalled, gated, kills, deaths, suicides, falls (`MOD_FALLING`
+deaths, among the suicides). `ship_stalls` is 3.12's set (seeds 1-1535
+odd): stalled / falls, edges given up (by a body). `carentan` and
+`arnhem` are `bot_match` `tdm` 10 bots 6 000 ticks seeds 1-32 on
+mp_carentan (1.1) and mp_arnhem (UO). VERIFIED (the runs):
+
+| Set | master c03d18ca6 |
+|---|---|
+| `tdm` 1-72 | 108, 264, 12 752, 12 771, 19, 18 |
+| `tdm` 73-144 | 118, 217, 12 768, 12 779, 11, 11 |
+| `tdm` 145-216 | 25, 64, 12 726, 12 740, 14, 13 |
+| `tdm` 1-72 redrawn | 59, 191, 12 780, 12 800, 20, 20 |
+| `tdm`, the four | 310, 736, 51 026, 51 090, 64, 62 |
+| `ship_stalls` | 162 / 2, 3 077 (280) |
+| `carentan` | 6, 58, 4 144, 4 144, 0, 0 |
+| `arnhem` | 0, 0, 2 937, 2 945, 0, 0 |
+
+No fix: the fight's view no longer turns a push-off, and the 35 flights
+under fire that came back in 288 matches took off as the calm ones that
+came back did, and stand in no stall window. Left open: those take-offs, calm or
+under fire.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
