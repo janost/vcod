@@ -7599,6 +7599,85 @@ team):
   308) on the tip and seed 203 at (9062, 6074, 338) with the fix. VERIFIED
   (the stall lines). Not traced.
 
+### 3.13.47 Jumps spent on a body under mp_dawnville's window, not kept, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1 unless
+named, `VCOD_BOT_THREADS=1`, master d69cd14e5. 3.13.38's nook stalls
+(`bot_match` mp_dawnville `re`, 10 bots, 6000 ticks, seeds 49 to 192)
+read the same there: 13 (seed 111) and, redrawn, 9 (seed 147), bot 9
+each. VERIFIED (the runs).
+
+**The window.** Node 1628 at (-1631, -18295, 92) stands in a window over
+a wall whose face bodies on its south side touch at y -18335, 31 over
+the floor at 61; jump edges reach it from 910 (-1576, -18337, 56), 1254
+(-1633, -18337, 61) and 1629 (-1680, -18336, 62). VERIFIED (a temporary
+dump of the graph's nodes and edges there). On seed 111 the jumps that
+made it took off from x -1637 to -1626; those taken at x -1597, -1609,
+-1656 and -1657 rose to z 97 to 102 and fell back to 61. VERIFIED (a
+temporary per-tick print of the follower on bots 9, 5, 3 and 1: origin,
+velocity, waypoint, the path's next nodes, shun, stand aside, give way,
+the bodies within 120). That the window's frame stops a body rising
+beside it: INFERRED (the heights).
+
+**The cascade.** Seed 111, 10.5 to 22.7 s, four bots come at the window
+along the wall from both sides. Each failed jump left from rest with
+another bot 30 flat away along the wall, a step or less in z, nearer the
+top (each time the first tick in the air): bot 5 at x -1597 on bot 7 at
+-1627 (10.55 s), bot 9 at -1657 on bot 5 at -1627 (11.95 s), bot 3 at
+-1609 on bot 9 at -1639 (13.15 s), bot 5 at -1656 on bot 3 at -1625
+(14.2 s). VERIFIED (the print). The cue is the
+walk's pin rule (`Bot::think`, `nav::PinJump`): pressed on the body the
+run pins short of the face the graph's walk jumped at. The jump falls
+back, the edge's one jump is spent (`Follower::took_off`, 3.13.22), and
+the bot stands under the window uncued until the edge is given up: bot 5
+from 11.2 to 12.4 s, bot 3 from 13.75 to 14.6 s, each in the next one's
+way. Bot 9 met them in turn, gave up the edge 1629 to 1628, stood aside
+for bot 1 onto node 1254 beside bot 5 (15.1 to 18.0 s), gave way to bot
+5 (17.7 to 20.25 s) and took the window at 22.5 s. VERIFIED (the
+print).
+
+**The rules tried.** No jump cue while another body stands within two
+half-widths and 2 flat, a step in z, of the bot (`Follower::jump_cued`
+reading the bodies off the rungs, CoD1 and UO only, where
+`bodies_in_way` plans round him), in three forms: any such body on the
+top's side; one nearer the top flat; one nearer the top and slower than
+`BODY_HELD_SPEED`. With the first, seed 111 read 0 and bot 9 took the
+window at 14.75 s. VERIFIED (the run and the print). It also held a
+bot under the window, its top 41 off, on a body 30 east of it and 46 off
+the top: redrawn seed 95 stalled 70 there. VERIFIED (the print).
+
+Stalled bot-ticks, and on mp_ship after the comma the suicides (a death
+with no other killer, falls among them). VERIFIED (the runs, `bot_match` 10 bots,
+`tdm` 12 000 ticks on mp_ship, 6000 elsewhere):
+
+| Set | master | on the top's side | nearer the top | nearer, slow |
+|---|---|---|---|---|
+| nook, seeds 49-192 | 13 | 0 | 0 | 31 |
+| nook redrawn | 9 | 70 | 0 | 0 |
+| mp_ship 1-72 | 2, 12 | 183, 21 | 129, 19 | 73, 19 |
+| mp_ship 1-72 redrawn | 124, 15 | | 176, 15 | 119, 15 |
+| mp_ship 73-144 | 23, 15 | | 64, 14 | 26, 13 |
+| mp_carentan 1-32 | 3 | 1 | 1 | 1 |
+| UO mp_arnhem 1-32 | 51 | 39 | 323 | 345 |
+| UO mp_arnhem 1-32 redrawn | 4 | | 4 | 4 |
+| UO mp_arnhem 33-96 | 38 | | 33 | 33 |
+
+- VERIFIED (the runs): kills move under 1.3% on every row.
+- VERIFIED (the print): over mp_ship 1-72 the second rule held the cue
+  2635 bot-ticks in 748 runs, 610 of them under 5 ticks. The new mp_ship
+  windows traced (seeds 32 and 40 on the first rule, 8, 57 and 65 on the
+  second) and UO seed 26's held no cue of the stalled bot in its window:
+  those matches moved off master's, the rule did not stall them. UO seed
+  23's 280 (master 51) are master's own spot at (-1968, 378 to 425, 48
+  to 96), bot 7's waypoints going up the step to (-1968, 425, 96) and
+  back down; the rule held its cue 12 ticks and bot 9's 10.
+- VERIFIED (the runs): mp_ship's stalls over the three draws go 149 to
+  369 under the nearer rule, up on each draw, and to 218 under the slow
+  one; 1-72's suicides 12 to 19 under both. Not kept.
+
+Left open: the window's cascade (the nook's 13 and 9). UO mp_arnhem seed
+23's spot on master is not traced.
+
 ## 4. Memory and hearing
 
 Two goals sit between a visible enemy and `Roam`, both kept by the brain
