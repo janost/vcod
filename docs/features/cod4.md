@@ -399,10 +399,11 @@ against a retail kill capture, entity numbers included:
 - Under `sv_clientSideBullets 0` the rounds' impacts on the world, the
   exits included, go out as 1.7's server sends them
   ([cod4-effects.md](../research/cod4-effects.md) 12.4).
-- Rounds meet a corpse until its death anim ends, by its hit boxes as
-  the anim poses it, and raise its flesh impacts; a corpse stuck in a
-  clip brush stays up as on retail
-  ([cod4-combat.md](../research/cod4-combat.md) 5.2, 5.3).
+- Rounds and the knife meet a corpse until its death anim ends, by its
+  hit boxes as the anim poses it; rounds raise its flesh impacts, and a
+  corpse stuck in a clip brush stays up as on retail
+  ([cod4-combat.md](../research/cod4-combat.md) 5.2, 5.3;
+  [cod4-collision.md](../research/cod4-collision.md) 3.4.1.8).
 - Destructible cars and barrels break under rounds and blasts (13).
 - The stock damage and killed callbacks, the obituary, the corpse (death
   anim, set down on the ground, `startRagdoll` at retail's moment), the

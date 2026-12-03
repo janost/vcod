@@ -208,6 +208,27 @@ pub fn fires_weapon(event: i32) -> bool {
     )
 }
 
+/// The weapon and sounds of the fire loop `ev` arms: UO's `CG_FireWeapon`
+/// on a weapon with a `loopFireSound` (uo cgame 0x30047d20), run only for
+/// a player body off a turret and out of a vehicle (0x30045ca0).
+pub fn fire_loop<'a>(
+    ev: &GameEvent,
+    uo: bool,
+    weapon_sounds: &'a HashMap<i32, Option<WeaponSounds>>,
+) -> Option<(i32, &'a WeaponSounds)> {
+    let mounted = crate::turret::EF_MOUNTED | vcod_common::net::flags::EF_IN_VEHICLE_V22;
+    if !uo
+        || !fires_weapon(ev.event)
+        || ev.e_type != vcod_common::net::flags::ET_PLAYER
+        || ev.eflags & mounted != 0
+    {
+        return None;
+    }
+    let weapon = fire_weapon(ev);
+    let w = weapon_sounds.get(&weapon)?.as_ref()?;
+    w.loop_fire.is_some().then_some((weapon, w))
+}
+
 /// United Offensive's explode alias tables by explosion type (uo cgame
 /// 0x3044bc30, 23 surfaces a row): only these five rows are registered.
 fn uo_explode_prefix(kind: i32) -> Option<&'static str> {
