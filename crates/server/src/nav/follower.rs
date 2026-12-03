@@ -352,7 +352,8 @@ pub struct Follower {
     /// the ladder's ends ([`NavGraph::nearest_ladder_end`]).
     on_rungs: bool,
     /// The plan under way starts at a node a walk from the body reached
-    /// or at a ladder's end, not merely the nearest.
+    /// or at a ladder's end, not merely the nearest. A pit's nearest node
+    /// counts ([`Self::boxed`]); one picked in the air does not.
     proved_start: bool,
     /// That walk from the body arrived only with a jump
     /// ([`NavGraph::walkable_start`]): the way to the first node is run as
@@ -1247,6 +1248,8 @@ impl Follower {
                             self.jump_start = out == Some(true);
                             self.start_z = here.z;
                             boxed = (out.is_none() && !self.airborne).then_some(here);
+                            // Picked in the air, no walk proved it (bot-navigation.md 3.13.51).
+                            self.proved_start = out.is_some() || !self.airborne;
                             n
                         })
                 }
@@ -3289,6 +3292,49 @@ mod tests {
             &mut || 0,
         );
         assert_eq!(w, Some(near.into()));
+    }
+
+    /// A plan begun in the air whose start no walk reaches starts at the
+    /// nearest node, and the body that lands more than a step under it
+    /// plans again from the floor. Kept, bots under mp_ship's mast walked
+    /// at a node 496 over them until the plan gave up (bot-navigation.md
+    /// 3.13.51).
+    #[test]
+    fn a_plan_begun_in_the_air_from_an_unwalked_start_plans_again_on_landing() {
+        use crate::bots::Goal;
+        // A block 96 high with a node on its top, and a node on the floor
+        // too far from the body in the air for a start, not from where it
+        // lands.
+        let world = vcod_common::collision::test_world(&[(
+            Vec3::new(40.0, -64.0, 0.0),
+            Vec3::new(104.0, 64.0, 96.0),
+        )]);
+        let top = Vec3::new(72.0, 0.0, 96.125);
+        let floor = Vec3::new(-88.0, 0.0, 0.125);
+        let g = NavGraph::from_parts(vec![top, floor], vec![vec![1], vec![0]]);
+        let air = Footing {
+            on_ground: false,
+            ..Footing::STANDING
+        };
+        let mut f = Follower::default();
+        let mut step = |f: &mut Follower, at: [f32; 3], body: Footing| {
+            f.waypoint(
+                &g,
+                Some(&world),
+                Goal::To(floor.into()),
+                at,
+                body,
+                &mut 1000,
+                &mut || 0,
+            )
+        };
+        assert_eq!(step(&mut f, [8.0, 0.0, 60.0], air), Some(top.into()));
+        let landed = step(&mut f, [-40.0, 0.0, 0.125], Footing::STANDING);
+        assert_eq!(landed, None, "headed for the top from the floor");
+        assert_eq!(
+            step(&mut f, [-40.0, 0.0, 0.125], Footing::STANDING),
+            Some(floor.into())
+        );
     }
 
     /// Stuck short of a plan's first node, the nearest to the body but over

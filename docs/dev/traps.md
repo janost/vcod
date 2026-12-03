@@ -153,7 +153,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   underground. Minefields and `trigger_hurt` brushes are excluded.
 - A* is resumable under a shared per-tick expansion budget, so a plan can
   take several ticks, and the body may have left the start's floor when it
-  lands (`Follower::proved_start`).
+  lands (`Follower::proved_start`). A start `walkable_start` falls back to
+  in the air is not proved: counted as proved, bots that fell beside
+  mp_ship's mast walked at a node 496 over them until the plan gave up
+  (bot-navigation.md 3.13.51).
 - A plan round still bodies starts off them (`Follower::starts_clear`),
   but not by a ladder: at mp_ship's crow's nest head the plan through the
   climber just off the rungs is what makes the bot give way to him
