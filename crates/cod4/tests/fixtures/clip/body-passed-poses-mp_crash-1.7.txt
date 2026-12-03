@@ -1,0 +1,86 @@
+# Retail cod4_lnxded 1.7 on mp_crash (the probe as war's script, sv_pure 0, developer 1), 2026-12-02:
+# the passed-trace body probe's poses, tests/fixtures/gsc/body_passed_poses/maps/mp/gametypes/war.gsc,
+# run by tools/run_probe_cod4_gsc.sh (PROBE_UNTIL='PROBE body poses done') under
+# GDB_PY=tools/re/cod4_body_stance_gdb.py, which holds the test client's stance button from each
+# `stance` line on; its PROBE lines out of games_mp.log, then the gdb script's `box` lines
+# (cod4-collision.md 3.4.1.7). A `pose` line: the pose, getStance (or sessionstate), the origin the
+# rows offset from (the clone's for `corpse`, after the dead client's z). Each row: name,
+# bulletTracePassed and sightTracePassed with hitCharacters 1, bulletTrace's fraction, then
+# bulletTracePassed with hitCharacters 0. A `box` line: the entity, r.mins, r.maxs, r.contents and
+# svFlags (hex) and r.currentOrigin (f32 bits) as SV_TracePassed's temp box arm first met it so.
+PROBE body ground 429 126 134.642 -0.0199871 -0.0341226 0.999218
+PROBE body stance stand
+PROBE body stance stand
+PROBE body pose stand stand 429 126 134.642
+PROBE body stand_low_sphere_0.5 0 0 1 1
+PROBE body stand_low_sphere_1.5 0 0 1 1
+PROBE body stand_low_sphere_2.5 1 1 1 1
+PROBE body stand_low_through 0 0 0.84833 1
+PROBE body stand_floor_axis 0 0 0.590244 0
+PROBE body stand_floor_aside 0 0 0.239368 0
+PROBE body stand_down_0.5 0 0 1 1
+PROBE body stand_down_1.5 1 1 1 1
+PROBE body stance crouch
+PROBE body pose crouch crouch 429 126 134.642
+PROBE body crouch_side_0 0 0 0.999074 1
+PROBE body crouch_side_0.5 0 0 1 1
+PROBE body crouch_side_1 0 0 1 1
+PROBE body crouch_side_1.5 1 1 1 1
+PROBE body crouch_through 0 0 0.449583 1
+PROBE body crouch_aside_14.5 0 0 0.486779 1
+PROBE body crouch_aside_15.5 1 1 1 1
+PROBE body crouch_top_0.5 0 0 1 1
+PROBE body crouch_top_1.5 1 1 1 1
+PROBE body crouch_sphere_0.5 0 0 1 1
+PROBE body crouch_sphere_1.5 0 0 1 1
+PROBE body crouch_sphere_2.5 1 1 1 1
+PROBE body crouch_over_0.5 1 1 1 1
+PROBE body crouch_stand_band 1 1 1 1
+PROBE body crouch_low_sphere_0.5 0 0 1 1
+PROBE body crouch_low_sphere_1.5 0 0 1 1
+PROBE body crouch_low_sphere_2.5 1 1 1 1
+PROBE body crouch_down_0.5 0 0 1 1
+PROBE body stance prone
+PROBE body pose prone prone 429 126 134.779
+PROBE body prone_side_0 0 0 0.999074 1
+PROBE body prone_side_0.5 0 0 1 1
+PROBE body prone_side_1 0 0 1 1
+PROBE body prone_side_1.5 1 1 1 1
+PROBE body prone_through 0 0 0.449583 0
+PROBE body prone_aside_14.5 0 0 0.486779 0
+PROBE body prone_aside_15.5 0 0 0.79 0
+PROBE body prone_top_0.5 0 0 1 1
+PROBE body prone_top_1.5 1 1 1 1
+PROBE body prone_sphere_0.5 0 0 1 1
+PROBE body prone_sphere_1.5 0 0 1 1
+PROBE body prone_sphere_2.5 1 1 1 1
+PROBE body prone_over_0.5 1 1 1 1
+PROBE body prone_crouch_band 1 1 1 1
+PROBE body prone_low_sphere_0.5 0 0 1 1
+PROBE body prone_low_sphere_1.5 0 0 1 1
+PROBE body prone_low_sphere_2.5 1 1 1 1
+PROBE body prone_down_0.5 0 0 1 1
+PROBE body stance stand
+PROBE body pose stand stand 429 126 134.779
+PROBE body killed 0
+PROBE body pose dead dead 428.8 125.659 134.765
+PROBE body dead_side_0.5 1 1 1 1
+PROBE body dead_through 0 0 0.790665 0
+PROBE body dead_through_35 1 1 1 1
+PROBE body killed 1
+PROBE body pose corpse 134.642 448.392 125.723 135.157
+PROBE body corpse_side_0 0 1 0.999074 0
+PROBE body corpse_side_0.5 0 1 1 0
+PROBE body corpse_side_1 0 1 1 0
+PROBE body corpse_side_1.5 1 1 1 1
+PROBE body corpse_through 0 1 0.449583 0
+PROBE body corpse_aside_15.5 1 1 1 1
+PROBE body corpse_top_0.5 0 1 1 0
+PROBE body corpse_top_1.5 1 1 1 1
+PROBE body corpse_low_through 0 1 0.84833 0
+PROBE body corpse at 448.392 125.723 135.157
+PROBE body poses done
+box 0 -15 -15 0 15 15 70 02000000 02 43d68000 42fc0000 4306a455
+box 0 -15 -15 0 15 15 50 02000000 02 43d68000 42fc0000 4306a455
+box 0 -15 -15 0 15 15 30 02000000 02 43d68000 42fc0000 4306c75c
+box 64 -15 -15 0 15 15 70 04004000 02 43e0321f 42fb71f3 4307283b
