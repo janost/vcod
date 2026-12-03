@@ -8382,6 +8382,25 @@ VERIFIED (the runs):
   the same as above, and mp_ship 1-72 read 108, 264, 12759, 19, 18 on
   both. VERIFIED (the runs).
 
+Again once master had moved to 7b95861cd (3.13.52 and 3.13.55 merged):
+master against the branch merged with it (0a4365c12), same runs. The
+other mp_ship and mp_carentan rows were not run again: the rule never
+reads a 1.1 body. VERIFIED (the runs):
+
+| Run | master: stalled, gated, deaths, suicides, falls | fix: the same |
+|---|---|---|
+| mp_cassino (UO) `ctf` 1-64 | 703, 341081, 1504, 7, 0 | 703, 341260, 1505, 5, 0 |
+| mp_cassino (UO) `ctf` 65-256 | 3040, 1057814, 4482, 53, 0 | 1865, 1056399, 4496, 54, 0 |
+| mp_cassino (UO) `tdm` 1-400 | 0, 16, 5409, 17, 0 | 0, 16, 5409, 17, 0 |
+| mp_cassino (UO) `tdm` 1-400, redrawn | 2, 99, 5404, 11, 0 | 2, 99, 5404, 11, 0 |
+| mp_ship 1-72 | 170, 244, 12807, 17, 13 | 170, 244, 12807, 17, 13 |
+
+- On that master seed 207 no longer stands on the ledge (31 stalled
+  either way); 198 849 to 0, 223 250 to 0, 119 76 to 0. Seed 247's 52
+  stay. The suicides are tank blasts and crushes, own frags and
+  `MOD_SUICIDE` (2 on master, 1 with the fix in 65 to 256), none a fall.
+  VERIFIED (the runs, `VERBOSE=1`).
+
 Left open: a body already prone that crawls into such a spot (13.9's
 first trace) still stays down. INFERRED (the code): `Bot::no_rise`
 reads only a standing body, so it guards the way down and not the crawl.
