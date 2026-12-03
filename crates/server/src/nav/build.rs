@@ -841,17 +841,19 @@ impl NavGraph {
     }
 
     /// Drops every walked edge on one floor whose walk from its foot, from
-    /// [`SHAKY_ASIDE`] either side of it or short of it, comes off the floor
-    /// into a pocket and gets out only by a jump, where walked edges reach
-    /// its top in [`ROUND_HOPS`] or fewer. The flood walks an edge once,
-    /// from the node, and a level edge's way back not at all; a bot comes
-    /// onto it off the line. On UO's mp_cassino the edges between (4938,
-    /// -1393, 303) and (4991, -1440, 303) pass a unit from a corner of the
-    /// roof's dent, 23 deep, and bots that passed the node a few units off
-    /// fell in, again and again (bot-navigation.md 3.13.43). Only edges with
-    /// a gap in the floor within [`SHAKY_ASIDE`] of their line are walked.
-    /// Edges are dropped one at a time, each checked for a way round on what
-    /// the drops before it left.
+    /// [`SHAKY_ASIDE`] either side of it or short of it, comes off the floor,
+    /// falls no more than a step and gets out only by a jump, where walked
+    /// edges reach its top in [`ROUND_HOPS`] or fewer. The flood walks an
+    /// edge once, from the node, and a level edge's way back not at all; a
+    /// bot comes onto it off the line. On UO's mp_cassino the edges between
+    /// (4938, -1393, 303) and (4991, -1440, 303) pass a unit from a corner of
+    /// the roof's dent, and bots that passed the node a few units off fell
+    /// in, again and again; the walk falls 16 into it. A walk that falls
+    /// further came off a ledge a bot climbs back up from: dropping those
+    /// edges too raised 1.1 mp_ship's stalls (bot-navigation.md 3.13.43).
+    /// Only edges with a gap in the floor within [`SHAKY_ASIDE`] of their
+    /// line are walked. Edges are dropped one at a time, each checked for a
+    /// way round on what the drops before it left.
     pub(super) fn drop_shaky_walks(&mut self, world: &CollisionWorld) {
         let step = vcod_common::pmove::STEPSIZE;
         let mut jobs: Vec<(u32, u32)> = self
@@ -898,7 +900,7 @@ impl NavGraph {
                             &mut trail,
                         )
                     });
-                    trail.dip > LEVEL && matches!(w, Walked::Arrived(_, true))
+                    trail.dip > LEVEL && trail.dip <= step && matches!(w, Walked::Arrived(_, true))
                 })
         });
         for (&(a, b), shaky) in jobs.iter().zip(shaky) {
