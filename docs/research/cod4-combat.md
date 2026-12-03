@@ -934,6 +934,8 @@ client's 0x94.
   the stack keeps. glam's float normalize put all three of the floor
   target's `velocity` words an ulp off; `bullet::round_dir` matches them.
   VERIFIED (`cod4_corpse_drag_ab`).
+- The knife meets a fresh corpse by the same arm, and a round through one
+  goes on to a body past it: cod4-collision.md 3.4.1.8.
 
 ## 6. The dropped weapon
 
@@ -2062,7 +2064,8 @@ traces' ends 0x80a262f on), and a contact's point `start + (end - start)
 fraction`, rounded once (0x80a243e..0x80a2471, 0x80a25c7..0x80a25fa).
 VERIFIED (the instructions). No capture reads a body's point (the hit
 event's origin, the damage's point). A swing meets a grenade too and
-damages one open to damage, a C4 going off (cod4-collision.md 3.4.1.5). M16
+damages one open to damage, a C4 going off (cod4-collision.md 3.4.1.5),
+and stops on a fresh corpse with a miss naming it (3.4.1.8). M16
 `meleeDamage` 135, delay 100, time 660. VERIFIED (`weapon_dump`).
 `the_melee_key_swings_and_hits` runs it in process. VERIFIED (the gate).
 

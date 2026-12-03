@@ -1920,6 +1920,63 @@ it blocks once it ends within its box grown by 1, short of it or not.
   of the 56 rows. `cod4_trace::tests::passed_traces_meet_posed_bodies_and_clones_as_retail`
   reads every row, the dead ones off the origin the probe printed (to
   1e-5: six digits). VERIFIED (the runs, ours).
+- Rounds and the knife meet a clone too: 3.4.1.8.
+
+#### 3.4.1.8 Rounds and the knife into a clone
+
+A fresh clone stops a round and a knife swing as a body does, by its hit
+boxes once posed: both masks hold 0x4000.
+
+- `Bullet_Trace` (0x8089f14) traces under 0x2806831 (0x8089f61) with the
+  priority map 0x826ce60, or 0x826ce73 when its weapon's +0x4e0 is set
+  (0x8089f3f..0x8089f51). The melee's rays and cross traces (0x80a2439,
+  0x80a25c2) call `G_LocationalTrace` (0x80b4020) under 0x2806891
+  (0x80a2417, 0x80a25a0) with 0x826ce60 (0x80a240f, 0x80a2598). VERIFIED
+  (the instructions). Each mask shares 0x4000 with a clone's 0x4004000 and
+  nothing with the 0x4000000 `BodyEnd` leaves (3.4.1.7), and with the
+  locational flag and a priority map a clone (`svFlags` 2) takes the hit
+  box arm once it has a DObj, the box's capsule before (3.4.1.1,
+  cod4-combat.md 5.3). VERIFIED (the immediates, the instructions).
+- The melee's contact (0x80a2794) takes the entity off the trace's hit id
+  (0x811a870, `g_entities` 0x841f260 by 628, 0x80a2800..0x80a281a). A
+  client pointer (+0x15c) on both swinger and target raises
+  `EV_MELEE_BLOOD` (0x25) on the swinger (0x80a2820..0x80a284b); a target
+  with one `EV_MELEE_HIT` (0x23, 0x80a285e), else `EV_MELEE_MISS` (0x24,
+  0x80a2960), `otherEntityNum` the target's number (0x80a2873..0x80a2875).
+  The world (0x3fe) or a target without `takedamage` (+0x16b) ends it
+  there (0x80a28b4..0x80a28c7). VERIFIED (the instructions). So a swing
+  that meets a clone raises a miss naming it and hurts no one.
+- `crates/cod4/tests/fixtures/clip/clone-melee-mp_crash-1.7.txt`
+  (2026-12-03): retail mp_crash with the `clone_melee` probe
+  (`tests/fixtures/gsc/clone_melee/maps/mp/gametypes/war.gsc`) and
+  `tools/re/cod4_body_stance_gdb.py`, which holds every test client's cmd
+  still (the random cmd 0x817546d turns the view and moves), presses the
+  knifer's melee (0x4) or attack (0x1) key and logs each melee contact and
+  each `Bullet_Trace` leg. Three test clients on the ground under (429,
+  126): the knifer with an M16 40 short of the victim, viewing 20 down
+  along x, and a third 40 past it. VERIFIED (the run), each item:
+  - Alive: the swing met the victim (entity 1, contents 0x2000000) at
+    0.612944; 137 `MOD_MELEE`, `torso_upper`.
+  - Fresh: the swing just after `suicide` met the clone (entity 64,
+    contents 0x4004000, `svFlags` 2, surface flags 0) at 0.622509, the
+    clone at (414.308, 126.092, 134.488) by then; no damage.
+  - Stale: past `deathAnimDuration` (1483) the same swing met the third
+    client at 0.89106, 135 `MOD_MELEE`. The corpse lay under the rays by
+    then, so the row shows the third in reach, not the bit's loss.
+  - Rounds: an M16 burst just after a second clone's death. Two rounds met
+    the clone (entity 65) from the eye, went through it and met the third,
+    which took 23 and 26 `MOD_RIFLE_BULLET` with `iDFlags` 8; the third met
+    the clone and then the world.
+- vcod: `bullet::bullet_trace` folds `Cod4Level::shot_corpses` into every
+  leg (cod4-combat.md 5.3), and `combat::melee_contact` folds them into each
+  ray and cross trace through `Cod4Level::corpse_trace` under the melee's
+  priority map; `fire_melee` names the corpse in the miss event and deals
+  no damage. `blast_tests::a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes`
+  kills a client before the swinger: a swing 200 ms on raises a miss
+  naming the corpse, and one after `BodyEnd` meets nothing. VERIFIED (the
+  run, ours). Before, the knife passed every corpse. The take's round
+  damage past the clone is not replayed: the clone's pose rests on the
+  death anim the kill drew. INFERRED (the same legs as 5.3's gate).
 
 ### 3.5 The client's leaf list
 

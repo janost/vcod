@@ -1,12 +1,24 @@
-# gdb python for cod4_lnxded 1.7, the `body_passed_poses` probe's driver
-# (cod4-collision.md 3.4.1.7): it holds a test client's stance and logs the
-# box the passed traces meet it as.
+# gdb python for cod4_lnxded 1.7, the `body_passed_poses` and `clone_melee`
+# probes' driver (cod4-collision.md 3.4.1.7, 3.4.1.8): it holds a test
+# client's stance and buttons and logs the box the passed traces meet it as
+# and what a swing or a round meets.
 #
 # - A `logPrint` (the builtin's call at 0x80bd227) of `PROBE body stance
 #   <stand|crouch|prone>` sets the stance; from then on every test client's
 #   cmd (`SV_BotUserMove` 0x81753f6, its `SV_ClientThink` call at 0x8175460)
 #   holds that stance's button (prone 0x100, crouch 0x200) and no other, with
-#   no move, so pmove takes the stance as it would a player's.
+#   no move and no turn, so pmove takes the stance as it would a player's.
+# - A `PROBE body press <client> <buttons>` line (the `clone_melee` probe's,
+#   after a stance line) adds those buttons (melee 0x4, attack 0x1) to that
+#   test client's cmds from then on, each such cmd logged as `cmd <client>
+#   <buttons>`.
+# - The melee contact (0x80a2794) writes `melee <attacker> swing` on entry and
+#   `melee <attacker> hit <id> <fraction> <surfaceFlags> <+0x14>` once
+#   `Trace_GetEntityHitId` (0x811a870, its return at 0x80a2805) names what the
+#   swing met, then for an entity `melee ent <id> <origin> <contents>
+#   <svFlags> model <index> script_model <0|1>`; `Bullet_Trace` (0x8089f14) writes `round <start> <end>
+#   <fraction> <hitType>` after its trace (0x8089f83) and `round ent <number>`
+#   for a hit (0x8089fbf; 1022 the world).
 # - `SV_TracePassed`'s temp box arm (the `CM_TempBoxModel` call at 0x817d9b5)
 #   writes `box <entity> <mins x y z> <maxs x y z> <contents> <svFlags>
 #   <origin x y z>` to $BOX_OUT when an entity's box or origin
@@ -22,7 +34,15 @@ import gdb
 OUT = open(os.environ.get("BOX_OUT", "body-stance-gdb.txt"), "w", buffering=1)
 BUTTONS = {"stand": 0, "crouch": 0x200, "prone": 0x100}
 inf = None
-st = {"stance": None, "boxes": {}}
+st = {"stance": None, "boxes": {}, "press": {}}
+
+
+def f32(a):
+    return struct.unpack("<f", mem(a, 4))[0]
+
+
+def vec(a):
+    return " ".join("%g" % v for v in struct.unpack("<3f", mem(a, 12)))
 
 
 def mem(a, n):
@@ -51,14 +71,25 @@ def at_log():
     s = mem(u32(reg("esp")), 64).split(b"\0")[0].decode("latin-1")
     if s.startswith("PROBE body stance "):
         st["stance"] = s.split()[3]
+    if s.startswith("PROBE body press "):
+        _, _, _, client, buttons = s.split()
+        st["press"][int(client)] = int(buttons)
+        OUT.write("press %s %s\n" % (client, buttons))
 
 
 def at_bot_cmd():
     if st["stance"] is None:
         return
+    press = st["press"].get(reg("ebx"), 0)
     cmd = u32(reg("esp") + 4)
-    inf.write_memory(cmd + 4, struct.pack("<I", BUTTONS[st["stance"]]))
+    buttons = BUTTONS[st["stance"]] | press
+    inf.write_memory(cmd + 4, struct.pack("<I", buttons))
+    # The random cmd (0x817546d, a client not in a killcam) also turns the
+    # view and may press attack (`sv_botsPressAttackBtn`): hold all still.
+    inf.write_memory(cmd + 8, bytes(12))
     inf.write_memory(cmd + 0x16, b"\0\0")  # forward and right moves
+    if press:
+        OUT.write("cmd %d %x\n" % (reg("ebx"), buttons))
 
 
 def at_temp_box():
@@ -73,6 +104,37 @@ def at_temp_box():
         OUT.write("box %d %s\n" % (num, box))
 
 
+def at_melee():
+    OUT.write("melee %d swing\n" % u32(reg("eax")))
+
+
+def at_melee_hit():
+    tr, hit = reg("ebx"), reg("eax") & 0xFFFF
+    OUT.write("melee %d hit %d %g %x %x\n" % (
+        u32(reg("esi")), hit, f32(tr), u32(tr + 0x10), u32(tr + 0x14)))
+    if hit < 1022:
+        # g_entities (0x841f260, 628 bytes each): `r.currentOrigin`,
+        # `r.contents`, `svFlags`, the model index and whether the classname
+        # is `script_model` (its string id at 0x836f110).
+        ent = 0x841F260 + 628 * hit
+        cls = struct.unpack("<H", mem(ent + 0x170, 2))[0]
+        sm = struct.unpack("<H", mem(0x836F110, 2))[0]
+        OUT.write("melee ent %d %s %x %02x model %d script_model %d\n" % (
+            hit, vec(ent + 0x13C), u32(ent + 0x120), mem(ent + 0xF6, 1)[0],
+            struct.unpack("<H", mem(ent + 0x168, 2))[0], int(cls == sm)))
+
+
+
+def at_round():
+    bp, tr = reg("ebx"), reg("edi")
+    OUT.write("round %s %s %g %d\n" % (vec(bp + 0x1C), vec(bp + 0x28), f32(tr), u32(tr + 0x1C)))
+
+
+def at_round_ent():
+    ent = reg("edx")
+    OUT.write("round ent %d\n" % (u32(ent) if ent else 1022))
+
+
 gdb.execute("set pagination off")
 gdb.execute("set confirm off")
 gdb.execute("handle SIGPIPE nostop noprint pass")
@@ -81,4 +143,8 @@ inf = gdb.selected_inferior()
 B(0x80BD227, at_log)
 B(0x8175460, at_bot_cmd)
 B(0x817D9B5, at_temp_box)
+B(0x80A2794, at_melee)
+B(0x80A2805, at_melee_hit)
+B(0x8089F83, at_round)
+B(0x8089FBF, at_round_ent)
 gdb.execute("continue")
