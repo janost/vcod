@@ -949,6 +949,7 @@ impl Cod4Bots {
             // `ClientThink` steps pmove at the held weapon's scale; the
             // keys are whole (the wire carries only their sign).
             move_scale: 1.0,
+            whole_keys: true,
             pistol,
             primaries: [0; 2],
             gun,

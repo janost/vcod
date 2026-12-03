@@ -240,6 +240,9 @@ pub struct BotView {
     /// The held weapon's `moveSpeedScale`: a bot following its path on the
     /// ground runs at the graph's pace, not the weapon's (`Bot::think`).
     pub move_scale: f32,
+    /// The game's cmd carries only each move key's sign (CoD4): a run off
+    /// the view goes at a multiple of 45 degrees from it, never between.
+    pub whole_keys: bool,
     /// `ps.fatigueScale` on a United Offensive server, `None` where there
     /// is no sprint.
     pub fatigue: Option<f32>,
