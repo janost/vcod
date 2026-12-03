@@ -366,49 +366,6 @@ impl NavGraph {
         walk(world, &self.ladder_boxes, from, self.center(c))
     }
 
-    /// Where a forward run from node `n` comes to rest aimed beside column
-    /// `c`'s centre, across the way, when the forward run at the centre
-    /// pinned short of it: a door or stair narrower than the pitch whose
-    /// open band holds no centre (mp_overgrown's stair to its floor at z
-    /// -32, bot-navigation.md 3.13.44). Only into a column with no node on
-    /// `n`'s floor, at an aim no other node on that floor stands within a
-    /// pitch of (ground the lattice holds already, beside a pillar or along
-    /// a wall), and only a rest inside `c`, so the flood goes on from it on
-    /// the lattice.
-    pub(super) fn step_aside(
-        &self,
-        world: &CollisionWorld,
-        n: u32,
-        c: (i32, i32),
-    ) -> Option<(Vec3, bool)> {
-        let from = self.nodes[n as usize];
-        if self.find(c, from.z).is_some() {
-            return None;
-        }
-        let centre = self.center(c);
-        if !matches!(walk_forward(world, from, centre), Walked::Blocked) {
-            return None;
-        }
-        let across = (centre - from.truncate()).normalize_or_zero().perp();
-        let near: Vec<glam::Vec2> = (-1..=1)
-            .flat_map(|dx| (-1..=1).map(move |dy| (c.0 + dx, c.1 + dy)))
-            .filter_map(|k| self.columns.get(&k))
-            .flatten()
-            .filter(|&&m| m != n && (self.nodes[m as usize].z - from.z).abs() < Z_MERGE)
-            .map(|&m| self.nodes[m as usize].truncate())
-            .collect();
-        STEP_ASIDE.iter().flat_map(|&k| [k, -k]).find_map(|k| {
-            let aim = centre + across * k * self.spacing;
-            if near.iter().any(|q| q.distance(aim) < self.spacing) {
-                return None;
-            }
-            match walk_forward(world, from, aim) {
-                Walked::Arrived(p, jumped) if self.column(p) == c => Some((p, jumped)),
-                _ => None,
-            }
-        })
-    }
-
     pub(super) fn column(&self, p: Vec3) -> (i32, i32) {
         (
             (p.x / self.spacing).round() as i32,

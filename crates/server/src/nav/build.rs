@@ -113,10 +113,6 @@ const CARDINALS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
 const DIAGONALS: [(i32, i32); 4] = [(1, 1), (-1, 1), (-1, -1), (1, -1)];
 
-/// How far across its way, in pitches, a flood walk that misses a column's
-/// centre aims beside it ([`NavGraph::step_aside`]).
-pub(super) const STEP_ASIDE: [f32; 2] = [0.25, 0.375];
-
 impl NavGraph {
     /// Floods the grid from `seeds` (feet origins, typically every spawn
     /// point of the map) and keeps an edge only where a standing run, one
@@ -242,11 +238,6 @@ impl NavGraph {
         g.flood(world, hazards, &inside, ends);
         if let Some(probe) = mantle {
             g.mantle_rounds(world, hazards, &inside, probe, 0, lip);
-        }
-        let floored = g.nodes.len();
-        g.link_aside(world, hazards, &inside);
-        if let Some(probe) = mantle.filter(|_| g.nodes.len() > floored) {
-            g.mantle_rounds(world, hazards, &inside, probe, floored, lip);
         }
         let reached = g.nodes.len();
         g.flood_goals(world, hazards, &inside, goals);
@@ -422,21 +413,7 @@ impl NavGraph {
         world: &CollisionWorld,
         hazards: &[BrushHull],
         inside: &dyn Fn(Vec3) -> bool,
-        frontier: Vec<u32>,
-    ) {
-        self.flood_with(world, hazards, inside, frontier, false);
-    }
-
-    /// [`Self::flood`], a walk that pins short of a column's centre aimed
-    /// beside it too when `aside` ([`Self::step_aside`]); such a rest
-    /// proves no edge to a node another walk put in the column.
-    fn flood_with(
-        &mut self,
-        world: &CollisionWorld,
-        hazards: &[BrushHull],
-        inside: &dyn Fn(Vec3) -> bool,
         mut frontier: Vec<u32>,
-        aside: bool,
     ) {
         // Breadth-first by layers. A layer's walks depend only on where its
         // nodes stand, so they run on every core, and the merge takes them in
@@ -463,14 +440,8 @@ impl NavGraph {
                 // A rest on a ladder's top is no node: only its exits lead
                 // on from there (`link_ladders`).
                 dirs.map(|(dx, dy)| {
-                    let c = (cx + dx, cy + dy);
-                    let ahead = self.step(world, n, c).map(|(p, j)| (p, j, false));
-                    ahead
-                        .or_else(|| {
-                            let (p, jumped) = aside.then(|| self.step_aside(world, n, c))??;
-                            Some((p, jumped, true))
-                        })
-                        .filter(|&(p, ..)| !perched(world, p))
+                    self.step(world, n, (cx + dx, cy + dy))
+                        .filter(|&(p, _)| !perched(world, p))
                 })
             });
             let mut next = Vec::new();
@@ -478,13 +449,12 @@ impl NavGraph {
             for (&(n, dirs), ends) in jobs.iter().zip(ends) {
                 let (cx, cy) = self.column(self.nodes[n as usize]);
                 for (&(dx, dy), to) in dirs.iter().zip(ends) {
-                    let Some((to, jumped, beside)) = to else {
+                    let Some((to, jumped)) = to else {
                         continue;
                     };
                     let c = (cx + dx, cy + dy);
                     let from = self.nodes[n as usize];
                     let m = match self.find(c, to.z) {
-                        Some(_) if beside => continue,
                         // A rest off the column's node's floor proves no
                         // edge to it: walk to the node itself.
                         Some(m) if (self.nodes[m as usize].z - to.z).abs() >= ARRIVE => {
@@ -545,53 +515,6 @@ impl NavGraph {
             }
             frontier = next;
         }
-    }
-
-    /// Aims the flood's pinned walks beside their columns' centres
-    /// ([`Self::step_aside`]) from every node: a rest in a column with no
-    /// node on its floor becomes a node, and the flood goes on from those,
-    /// aiming beside the centres too, up a narrow stair or corridor column
-    /// by column. A pass of its own after the flood, so the lattice the
-    /// flood laid stays as it was: run inside it, the new nodes took columns
-    /// the flood's own rests had filled, and mp_chateau's spawn at (-55,
-    /// 1179) lost its way back (bot-navigation.md 3.13.44).
-    fn link_aside(
-        &mut self,
-        world: &CollisionWorld,
-        hazards: &[BrushHull],
-        inside: &dyn Fn(Vec3) -> bool,
-    ) {
-        let jobs: Vec<(u32, (i32, i32))> = (0..self.nodes.len() as u32)
-            .flat_map(|n| {
-                let (cx, cy) = self.column(self.nodes[n as usize]);
-                CARDINALS
-                    .iter()
-                    .chain(&DIAGONALS)
-                    .map(move |&(dx, dy)| (n, (cx + dx, cy + dy)))
-            })
-            .collect();
-        let ends = par_map(&jobs, |&(n, c)| {
-            self.step_aside(world, n, c)
-                .filter(|&(p, _)| !perched(world, p))
-        });
-        let mut fresh = Vec::new();
-        for (&(n, c), end) in jobs.iter().zip(ends) {
-            let Some((to, jumped)) = end else {
-                continue;
-            };
-            // Another job's rest took the column's floor.
-            if self.find(c, to.z).is_some()
-                || self.nodes.len() >= MAX_NODES
-                || !inside(to)
-                || hazard(hazards, to)
-            {
-                continue;
-            }
-            let m = self.add(c, to);
-            self.link_as(n, m, jumped);
-            fresh.push(m);
-        }
-        self.flood_with(world, hazards, inside, fresh, true);
     }
 
     /// Probes for mantles off every node from `from` on and floods off the
@@ -1368,38 +1291,6 @@ const LADDER_STEP_IN: f32 = 24.0;
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-
-    /// A corridor 44 wide off the lattice: a body's centre fits only within
-    /// x 73..87, more than [`ARRIVE`] off the 32-unit pitch's centres at 64
-    /// and 96, so no walk at a centre goes up it. The flood aims beside the
-    /// centres and reaches the floor past it, as it reaches mp_overgrown's
-    /// stair to its floor at z -32 (bot-navigation.md 3.13.44).
-    #[test]
-    fn the_flood_goes_up_a_corridor_no_centre_fits() {
-        let tall =
-            |x0: f32, y0: f32, x1: f32, y1: f32| (Vec3::new(x0, y0, 0.0), Vec3::new(x1, y1, 256.0));
-        let world = vcod_common::collision::test_world(&[
-            tall(-1024.0, 100.0, 58.0, 116.0),
-            tall(102.0, 100.0, 1024.0, 116.0),
-            tall(42.0, 116.0, 58.0, 600.0),
-            tall(102.0, 116.0, 118.0, 600.0),
-            tall(-1024.0, 600.0, 58.0, 616.0),
-            tall(102.0, 600.0, 1024.0, 616.0),
-        ]);
-        // The cover point takes the flood's box past the corridor.
-        let g = NavGraph::build(
-            &world,
-            &[[0.0, 0.0, 0.0]],
-            &[[0.0, 900.0, 0.0]],
-            &[],
-            MoveRules::V1_1,
-        );
-        let past = g.nodes.iter().filter(|p| p.y > 616.0).count();
-        assert!(past > 100, "{past} nodes past the corridor");
-        let (a, b) = (g.nearest([0.0, 0.0, 0.0]), g.nearest([0.0, 800.0, 0.0]));
-        let (a, b) = (a.unwrap(), b.unwrap());
-        assert_eq!(g.comp[a as usize], g.comp[b as usize], "both ways");
-    }
 
     /// mp_ship's roof south of the mast platform: the walk on from
     /// (3514, -283, 623) to the ridge node (3496, -318, 611), 12 down, falls

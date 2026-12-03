@@ -369,15 +369,6 @@ pub(super) fn walk_to(
     None
 }
 
-/// [`walk_to`]'s forward run alone, to no floor: what the flood's walk at
-/// a column's centre came to first, memoised.
-pub(super) fn walk_forward(world: &CollisionWorld, from: Vec3, target: glam::Vec2) -> Walked {
-    BOB.set(true);
-    let w = walk_as(world, from, target, None, Gait::Forward);
-    BOB.set(false);
-    w
-}
-
 /// Whether a creep from `from` also arrives with the body coming onto it
 /// off a turn, at [`TURN_PACE`] across the way to `target` either side,
 /// where the graph's walk ran straight at the drop. mp_depot's thin ledges

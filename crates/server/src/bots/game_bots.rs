@@ -123,15 +123,6 @@ impl<G> GameBots<G> {
         self.driver.nav.as_ref()
     }
 
-    /// `bot_match`'s stall lines: a bot's current waypoint node and the
-    /// next (`nav::Follower::current`).
-    pub fn waypoints(&self, slot: usize) -> (Option<u32>, Option<u32>) {
-        self.driver
-            .paths
-            .get(&slot)
-            .map_or((None, None), |f| f.current())
-    }
-
     /// `vc_bot_retreat` every pass; `vc_bot_shoot` and `vc_bot_skill` once
     /// they move from the values first seen, so `--bots-peaceful` and the
     /// cvar's default stand until then. A pinned level stays.
