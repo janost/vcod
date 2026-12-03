@@ -583,6 +583,11 @@ const FIT_HEIGHT: f32 = 48.0;
 /// ends turn clear of the walls (bot-objectives.md 10.13).
 const TIGHT_STEPS: f32 = 2.0;
 const NARROW_STEPS: f32 = 1.0;
+/// What entering a node with no room for the full half width costs on top
+/// of [`TIGHT_STEPS`], in grid steps, where two or more of its neighbours
+/// the hull fits on have none either: a corridor the hull scrapes along,
+/// kept out of where another way is near (bot-navigation.md 3.13.56).
+const CORRIDOR_STEPS: f32 = 4.0;
 /// What entering a node costs, in grid steps, where the hull's side would
 /// meet another vehicle's box where that one stood at the plan
 /// (bot-objectives.md 10.16), and how far up or down that reaches.
@@ -1024,8 +1029,9 @@ type FitCache = HashMap<([u32; 3], u32), bool>;
 /// random far node with room to turn the hull, [`roam_node`] off the
 /// hull's `yaw`) over the nodes
 /// `hull` fits on, through `fit`, a node
-/// with no room for the full width or the length, or within reach of one
-/// of `others` (an origin and its reach across), costing more to enter.
+/// with no room for the full width or the length, in a corridor of nodes
+/// with no room for the full width, or within reach of one of `others` (an
+/// origin and its reach across), costing more to enter.
 /// A goal out of reach routes to the reached node nearest it. A hull with
 /// no room to turn round where it stands sets off ahead when a route that
 /// does reaches the goal.
@@ -1085,11 +1091,18 @@ fn search(
     let [r, wide, long] = hull.radii();
     let tight = TIGHT_STEPS * g.spacing;
     let narrow = NARROW_STEPS * g.spacing;
+    let corridor = CORRIDOR_STEPS * g.spacing;
     let crowded = |n: u32| {
         let p = g.nodes[n as usize];
         others.iter().any(|&(o, reach)| {
             (p - o).truncate().length() < reach && (p.z - o.z).abs() < OTHER_HULL_RISE
         })
+    };
+    // An edge a hull drives: no jump or leap, no rise past a step.
+    let drivable = |n: u32, m: u32| {
+        !g.has(n, m, |k| k.jump)
+            && !g.has(n, m, |k| k.leap)
+            && (g.nodes[m as usize].z - g.nodes[n as usize].z).abs() <= vcod_common::pmove::STEPSIZE
     };
     let goal = g.nodes[to as usize];
     let h = |n: u32| g.nodes[n as usize].distance(goal);
@@ -1118,7 +1131,14 @@ fn search(
         // on and the node waits its turn again.
         if extra[n as usize].is_none() {
             let room = if !test(n, wide) {
-                tight
+                let tight_by = (g.next(n))
+                    .filter(|&m| drivable(n, m) && test(m, r) && !test(m, wide))
+                    .count();
+                if tight_by >= 2 {
+                    tight + corridor
+                } else {
+                    tight
+                }
             } else if !test(n, long) {
                 narrow
             } else {
@@ -1152,8 +1172,7 @@ fn search(
         }
         for m in g.next(n) {
             let q = g.nodes[m as usize];
-            let plain = !g.has(n, m, |k| k.jump) && !g.has(n, m, |k| k.leap);
-            if !plain || (q.z - p.z).abs() > vcod_common::pmove::STEPSIZE || shun(q) {
+            if !drivable(n, m) || shun(q) {
                 continue;
             }
             let c = here + p.distance(q) + extra[m as usize].unwrap_or(0.0);
@@ -1850,6 +1869,30 @@ mod tests {
         assert!(p.contains(&12) && !p.contains(&2), "{p:?}");
         let p = plan(&g, &test_world(&[pillar, post_by(128.0)]), 40.0, 5, 9);
         assert!(p.contains(&2) && !p.contains(&12), "{p:?}");
+    }
+
+    /// A route keeps out of a corridor of nodes with no room for the full
+    /// width where a way round is near, and still takes a gap a wall's
+    /// thickness deep (bot-navigation.md 3.13.56).
+    #[test]
+    fn a_route_keeps_out_of_a_corridor_with_no_room_for_the_full_width() {
+        // Row y 0 runs between two walls 35 off it: room for the fit's 30,
+        // none for the half width's 40. The way round over the top wall
+        // is ten grid steps longer.
+        let g = grid(12, 6, 48.0);
+        let walls = |x0: f32, x1: f32| {
+            test_world(&[
+                (Vec3::new(x0, 35.0, 0.0), Vec3::new(x1, 196.0, 200.0)),
+                (Vec3::new(x0, -196.0, 0.0), Vec3::new(x1, -35.0, 200.0)),
+            ])
+        };
+        let over = |p: &[u32]| p.iter().any(|&n| g.nodes[n as usize].y > 200.0);
+        // Four nodes between the walls, x 192 to 336.
+        let p = plan(&g, &walls(200.0, 328.0), 40.0, 0, 11);
+        assert!(over(&p), "{p:?}");
+        // Two, x 192 and 240.
+        let p = plan(&g, &walls(210.0, 230.0), 40.0, 0, 11);
+        assert!(!over(&p), "{p:?}");
     }
 
     /// A route goes round the nodes another vehicle's box reaches, and
