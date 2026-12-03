@@ -94,6 +94,18 @@ pub(super) const RISK_ASIDE: f32 = 4.0;
 /// How many of the nearest nodes [`NavGraph::nearest_walkable`] walks to.
 pub(super) const WALKABLE_TRIES: usize = 8;
 
+/// How far either side of the run on [`Follower::pocket_ahead`] looks for a
+/// pocket: as far as a run on is proved from either side of the body.
+const POCKET_ASIDE: f32 = ASIDE_DROP;
+
+/// How far apart [`Follower::pocket_ahead`] probes the floor: the tail of
+/// mp_cassino's roof dent at UO is two units across.
+const POCKET_PROBE: f32 = 2.0;
+
+/// How far round a pocket's floor [`Follower::pocket_ahead`] looks for its
+/// walls: those of mp_cassino's roof dent at UO stand within 18 units.
+const POCKET_SPAN: f32 = 32.0;
+
 /// A body on the ground this far under its waypoint, off a ladder, has
 /// fallen off the path.
 const FELL_BELOW: f32 = 48.0;
@@ -822,10 +834,16 @@ impl Follower {
             let fast = body.on_ground
                 && !body.on_ladder
                 && body.velocity.truncate().length() > CREEP_TOP_PACE;
+            // A jump's top only once the jump is made: slowed onto from
+            // across the gap, a body that fell short had no key to jump
+            // out by (bot-navigation.md 3.13.48).
+            let landed_top = !jump || self.jump_made(g, here);
             let foot = leap
                 || held
-                || (fast && world.is_some_and(|world| self.creep_top(world, g)))
-                || (fast && world.is_some_and(|world| self.rest_top(world, g, here, body)));
+                || (fast && landed_top && world.is_some_and(|world| self.creep_top(world, g)))
+                || (fast
+                    && landed_top
+                    && world.is_some_and(|world| self.rest_top(world, g, here, body)));
             let w = wp;
             // From under it, only from its floor: a ladder's head is passed
             // standing at its lip, not from the rungs a storey down.
@@ -902,6 +920,23 @@ impl Follower {
                 flat(w) < if square { REACH } else { ARRIVE }
             } else {
                 flat(w) < REACH
+            };
+            // Short of the node with a pocket beside the run on from here:
+            // close in on the node until the body stops closing on it. Turned
+            // 18 off mp_cassino's (4944, -1433, 303) for the next node, bots
+            // fell into the roof dent's tail a unit off the line
+            // (bot-navigation.md 3.13.48).
+            let closing = flat(w) + (w.z - here.z).abs() < self.best - 1.0;
+            let onto = flat(w) < ARRIVE && !closing;
+            let (reached, past) = if (reached || past)
+                && !foot
+                && !rung
+                && !onto
+                && world.is_some_and(|world| self.pocket_ahead(world, g, here))
+            {
+                (false, false)
+            } else {
+                (reached, past)
             };
             if level && reached && leap && !self.leap_holds(world, here, g) {
                 // The leap fails from where this body came to rest: round it.
@@ -1903,8 +1938,7 @@ impl Follower {
         // is made. Sent back to a foot level with its top, across mp_rocket's
         // pit at (9196, 5930, 338) a bot walked off the ledge it had just
         // jumped onto (bot-navigation.md 3.16).
-        let flat = |p: Vec3| (p.truncate() - glam::Vec2::new(at[0], at[1])).length();
-        if (at[2] - top.z).abs() < vcod_common::pmove::STEPSIZE && flat(top) < flat(foot) {
+        if self.jump_made(g, at.into()) {
             return None;
         }
         let rise = at[2] - foot.z;
@@ -1945,6 +1979,36 @@ impl Follower {
     /// Whether the body has jumped on the jump edge under way.
     fn jump_spent(&self) -> bool {
         self.jumped.is_some() && self.jumped == self.edge_under_way()
+    }
+
+    /// Whether the body stands on the jump edge's top's own floor nearer the
+    /// top than the foot: the jump is made.
+    fn jump_made(&self, g: &NavGraph, at: Vec3) -> bool {
+        let (Some(i), Some(&b)) = (self.next.checked_sub(1), self.path.get(self.next)) else {
+            return false;
+        };
+        let (foot, top) = (g.nodes[self.path[i] as usize], g.nodes[b as usize]);
+        let flat = |p: Vec3| (p - at).truncate().length();
+        (at.z - top.z).abs() < vcod_common::pmove::STEPSIZE && flat(top) < flat(foot)
+    }
+
+    /// Whether the walked edge on from the current waypoint, level or down
+    /// no more than a jump, has a pocket beside the straight run to its end
+    /// from `at` ([`pocket_beside`]) but none beside the run from its own
+    /// foot. The build walked the edge from its foot and round it; a walk
+    /// from `at` that passes a unit off a pocket's tail arrives or falls in
+    /// by turns.
+    fn pocket_ahead(&self, world: &CollisionWorld, g: &NavGraph, at: Vec3) -> bool {
+        let (Some(&a), Some(&b)) = (self.path.get(self.next), self.path.get(self.next + 1)) else {
+            return false;
+        };
+        let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
+        !g.has(a, b, |k| {
+            k.jump || k.leap || k.crouched || k.mantle || k.risky
+        }) && to.z <= from.z + vcod_common::pmove::STEPSIZE
+            && to.z >= from.z - vcod_common::pmove::JUMP_HEIGHT
+            && pocket_beside(world, at, to, POCKET_ASIDE, POCKET_PROBE, POCKET_SPAN)
+            && !pocket_beside(world, from, to, POCKET_ASIDE, POCKET_PROBE, POCKET_SPAN)
     }
 
     /// A tick [`Self::jump_wait`] held the body on a jump edge's foot: it
@@ -4547,6 +4611,141 @@ mod tests {
             )
         });
         assert!(w.is_none() && f.penned());
+    }
+
+    /// mp_cassino's roof at UO, `tdm` brushes unlinked, and a graph of the
+    /// roof's nodes at `at`, each settled on its floor, joined in a row both
+    /// ways.
+    fn cassino_roof(at: &[[f32; 2]]) -> Option<(crate::world::World, NavGraph)> {
+        let fs = vcod_common::testing::uo_fs()?;
+        let entry = fs.resolve_map("mp_cassino").unwrap();
+        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+        world.collision.unlink_script_brushes(&bsp.entities, "tdm");
+        let nodes: Vec<Vec3> = at
+            .iter()
+            .map(|&[x, y]| settle(&world.collision, Vec3::new(x, y, 310.0), 0.0).unwrap())
+            .collect();
+        let n = nodes.len() as u32;
+        let out = (0..n)
+            .map(|i| {
+                [i.wrapping_sub(1), i + 1]
+                    .into_iter()
+                    .filter(|&j| j < n)
+                    .collect()
+            })
+            .collect();
+        Some((world, NavGraph::from_parts(nodes, out)))
+    }
+
+    /// mp_cassino's roof dent at UO, round the node at (4944, -1433, 303).
+    /// Off the jump onto it from (4896, -1384, 280), a bot passed the node
+    /// 18 off it to the north-west and turned for (4991, -1440, 303); back
+    /// from there, one passed it 21 off to the east and turned for the drop
+    /// to (4896, -1384, 280). Each run passed a unit off the dent's tail and
+    /// the bot fell in. With the dent within 2 units of the run on, the body
+    /// closes on the node first; 18 off to the south nothing lies beside
+    /// the run, and the node is passed (bot-navigation.md 3.13.48).
+    #[test]
+    fn a_node_with_a_pocket_beside_the_run_on_is_come_onto_first() {
+        use crate::bots::Goal;
+        let Some((world, mut g)) =
+            cassino_roof(&[[4896.0, -1384.0], [4944.0, -1433.0], [4991.0, -1440.0]])
+        else {
+            return;
+        };
+        g.edge_mut(0, 1).unwrap().jump = true;
+        let top = g.nodes[1];
+        let waypoint = |path: Vec<u32>, at: Vec3, velocity: Vec3| {
+            let end = g.nodes[path[2] as usize];
+            let mut f = Follower {
+                dest: Some(path[2]),
+                path,
+                next: 1,
+                ..Follower::default()
+            };
+            let body = Footing {
+                still: false,
+                on_ground: true,
+                on_ladder: false,
+                velocity,
+            };
+            with_rules(MoveRules::Uo, || {
+                f.waypoint(
+                    &g,
+                    Some(&world.collision),
+                    Goal::To(end.into()),
+                    at.into(),
+                    body,
+                    &mut 1000,
+                    &mut || 0,
+                )
+            })
+        };
+        let north_west = Vec3::new(4929.9126, -1422.1733, top.z);
+        let up = waypoint(vec![0, 1, 2], north_west, Vec3::new(111.0, -89.0, 0.0));
+        assert_eq!(up, Some(top.into()), "off the jump");
+        let east = Vec3::new(4965.2417, -1435.9551, top.z);
+        let back = waypoint(vec![2, 1, 0], east, Vec3::new(-136.0, 18.0, 0.0));
+        assert_eq!(back, Some(top.into()), "back for the drop");
+        let south = Vec3::new(4944.0, -1451.0, top.z);
+        let past = waypoint(vec![0, 1, 2], south, Vec3::new(0.0, 142.0, 0.0));
+        assert_eq!(past, Some(g.nodes[2].into()), "nothing beside the run");
+    }
+
+    /// The jump across mp_cassino's roof dent at UO from (4938, -1393, 303)
+    /// to (4944, -1433, 303), whose walk drops into the dent and jumps out,
+    /// and the jump down on from its top to (4989, -1392, 256), which a bot
+    /// takes from rest there. A bot on its way across, still on the foot's
+    /// side, is not held for the top: slowed onto it from there, bots fell
+    /// into the dent and jumped straight up out of it with no key, again
+    /// and again. On the top's floor past the dent it is (bot-navigation.md
+    /// 3.13.48).
+    #[test]
+    fn a_jump_edges_top_is_held_only_once_the_jump_is_made() {
+        use crate::bots::Goal;
+        let Some((world, mut g)) =
+            cassino_roof(&[[4938.0, -1393.0], [4944.0, -1433.0], [4989.0, -1392.0]])
+        else {
+            return;
+        };
+        g.edge_mut(0, 1).unwrap().jump = true;
+        g.edge_mut(1, 2).unwrap().jump = true;
+        let (top, end) = (g.nodes[1], g.nodes[2]);
+        let held = |at: Vec3, velocity: Vec3| {
+            let mut f = Follower {
+                dest: Some(2),
+                path: vec![0, 1, 2],
+                next: 1,
+                ..Follower::default()
+            };
+            let body = Footing {
+                still: false,
+                on_ground: true,
+                on_ladder: false,
+                velocity,
+            };
+            with_rules(MoveRules::Uo, || {
+                f.waypoint(
+                    &g,
+                    Some(&world.collision),
+                    Goal::To(end.into()),
+                    at.into(),
+                    body,
+                    &mut 1000,
+                    &mut || 0,
+                )
+            });
+            f.holding(&g)
+        };
+        assert!(!held(
+            Vec3::new(4939.7, -1403.8, top.z),
+            Vec3::new(8.0, -126.0, 0.0)
+        ));
+        assert!(held(
+            Vec3::new(4944.0, -1445.0, top.z),
+            Vec3::new(0.0, 126.0, 0.0)
+        ));
     }
 
     /// A bot that ran off the side of mp_ship's shelf at 396 landed on a
