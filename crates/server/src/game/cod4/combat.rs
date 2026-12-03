@@ -1011,7 +1011,8 @@ impl Cod4Level {
     /// script models (contents 0x2080) and the grenades (0x2100) by their
     /// models' collision, all but the grenades `slot` threw (the pass
     /// record's owned-by test), a model-less script model as a point
-    /// (3.4.1.6), and the brush entities (cod4-collision.md 3.4.1.5).
+    /// (3.4.1.6), the brush entities (cod4-collision.md 3.4.1.5) and a
+    /// fresh corpse as a round meets it (3.4.1.8).
     fn melee_contact(
         &mut self,
         slot: usize,
@@ -1031,6 +1032,7 @@ impl Cod4Level {
         let bare = self
             .rt
             .with_host(|h, cx| super::entity_damage::bare_script_models(h, cx, MASK_MELEE));
+        let corpses = self.shot_corpses();
         let corners = melee_ends(eye, [forward, right, up]);
         let rays = corners.iter().map(|&end| (eye, end, false));
         let edges = [
@@ -1054,6 +1056,21 @@ impl Cod4Level {
                         startsolid: false,
                     };
                     met = Some((b.id.0, [h.model, h.tag, h.part]));
+                }
+            }
+            for k in &corpses {
+                if let Some(h) = self
+                    .corpse_trace(k, from, to, &BULLET_PRIORITY, c.fraction)
+                    .filter(|h| h.fraction < c.fraction)
+                {
+                    c = Contact {
+                        fraction: h.fraction,
+                        client: None,
+                        hit_location: 0,
+                        surface_flags: 0,
+                        startsolid: h.startsolid,
+                    };
+                    met = Some((k.number, Default::default()));
                 }
             }
             for p in &bare {

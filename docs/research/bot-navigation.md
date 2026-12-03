@@ -7400,7 +7400,8 @@ Left open:
   and one that turns off it sideways turns in place against its walls.
 - A roam planned from a hull standing where its nearest node has no
   fitting neighbour finds no route, and plans again every tick while the
-  driver idles in contact (seed 213 redrawn).
+  driver idles in contact (seed 213 redrawn). 3.13.50 measures a fix for
+  both, not kept.
 - mp_kharkov's clocks are forward ones (18 of 21), four at (1944..1964,
   -5491..-5506) and three at (-1118..-918, -2093..-2025). Not traced.
 
@@ -7794,6 +7795,139 @@ rise.
 Left open: the corner at (3288.9, 596.1, -64) beside the ladder's block,
 where a body that left the rungs presses at the head off the line the
 climb from (3264, 602, -64) runs, not traced past the three rests above.
+
+### 3.13.50 A roam planned again every tick and a driver with no route in contact, not kept, 2026-12-03
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.46 left a hull whose roam plan failed on every tick while its
+driver idled in contact (seed 213 redrawn). Measured again on master
+4e1d2464c, release, `bot_match UO=1 GAMETYPE=tdm TICKS=1800 STALLS=1`,
+`VCOD_BOT_THREADS=1`, one process a seed, seeds 1 to 400 on mp_cassino
+plain and redrawn and on mp_kharkov plain, with a temporary print of
+each failed plan (its start node, and on the fix build whether it was
+kept and why a roam failed), of each contact clock reaching 5 s
+(`LEAVE_CONTACT_MS`) with the keys and whether the driver had a
+waypoint, and of each back-off. Seeds are `bot_match`'s, ticks the
+level's.
+
+**The sample.** VERIFIED (the print):
+
+- Seed 213 redrawn, bot 0: from tick 1287 to 1376, 90 roam plans in a
+  row fail at (1819, -2338, 29), yaw 133, from node 3708. The first
+  finds the hull in contact 700 ms; keys stay 0 with no waypoint, and
+  the clock reaches 5 s at tick 1373.
+- It is the only one of the 54 clocks over the 1200 games reached with
+  no waypoint and no hold. Seed 95's spot from 3.13.46 reaches no clock.
+
+**Why a roam fails.** Roam plans failed 3966, 4299 and 2377 times over
+the three sets, in runs of one tick (1982 runs), two to nine (1829), ten
+to 49 (44) and 50 or more (22). VERIFIED (the print).
+
+- On mp_cassino every failure is a draw that came up empty: no node
+  `ROAM_MIN` off with room for the hull's length in `ROAM_DRAWS`, the
+  first `ROAM_AHEAD_DRAWS` ahead only (`roam_node`). The fix build's
+  print reads 3947 of 3947 plain and 4157 of 4157 redrawn so, seed
+  213's among them, its start node hemmed in as well (below). On
+  mp_kharkov 153 of 518 are. VERIFIED (the print). A draw is random,
+  and the next tick's draws find one: most runs end within nine ticks.
+  INFERRED (the runs).
+- On mp_kharkov 21 of the 22 runs of 50 ticks or more are two spots
+  where a ride begins and ends without the hull moving. At (3065, -6237,
+  -60), 18 runs in 17 games, the nearest node is 31721 at (2970, -6284, -60), 106 off; its
+  two neighbours, 32186 at (2972, -6236, -65) and 31162 at (2975, -6336,
+  -55), fit neither the hard fit nor the full width (`HullSize::radii`).
+  At (-1016, 8357, -128), 3 runs, no node is near enough to be the
+  nearest (`NavGraph::nearest` `None`). Each run lasts about 102 ticks:
+  the driver gets out on `IDLE_TICKS`, out of contact. VERIFIED (the
+  print). That both are where the hull was placed at the level's start
+  is INFERRED (every run starts at the same point to the unit, at ticks
+  325 to 1786).
+
+**The two parts.** INFERRED (the code):
+
+- `BotDrives::keep` stores a failed plan only with the inputs it failed
+  on, and `drive_waypoint` took those only for a goal; `stale` plans a
+  roam whose route has run out, an empty one too. So a roam that finds
+  nothing draws again the next tick, which is what a random draw needs,
+  and from a node with no road off it (seed 213, mp_kharkov's first
+  spot) it fails every tick until the hull moves.
+- `Bot::drive` returns from the no-waypoint branch before the back-off
+  rules, and a back-off under way stands still until a waypoint comes
+  back.
+
+**Measured and not kept.** The build:
+
+- A roam's failure is kept, on its start node, fit key and link epoch
+  (`PlanInputs` with no goal node), only when the hull's nearest node
+  has no plain edge within a step to a node the hull fits on; `stale`
+  leaves a kept failure alone. A draw that came up empty plans again
+  next tick as before. A first version that kept every roam failure
+  held drivers idle on draws the next tick would have found.
+- A driver with no waypoint and no hold backs off, straight back for
+  `REVERSE_TICKS`, once the contact since its last back-off reaches
+  `BACK_OFF_CONTACT_MS`, the rule a driven hull backs off on; a back-off
+  under way runs on through ticks with no waypoint.
+- Its tests, dropped with it, failed before it and passed with it:
+  `server::bot_vehicles::tests::a_failed_plan_stands_while_its_inputs_do`
+  (a roam's kept failure planned 101 times in 101 ticks, now once),
+  `bots::tests::a_driver_with_no_route_backs_off_a_hull_in_contact`, and
+  `server::bot_vehicles::tests::a_hull_with_no_road_off_its_node_is_hemmed_in`.
+  VERIFIED (the test runs).
+
+The runs. "Clocks" are the contact clocks that reached 5 s, split by
+the keys on that tick and by those with no waypoint; "back-offs" the
+stall and contact back-offs of a driven hull, "idle" the new ones.
+VERIFIED (the runs and the print):
+
+| Build | run | kills | suicides | stalled | gated | clocks | turning | forward | other | no route | back-offs | idle | failed roams |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| master | mp_cassino plain | 5427 | 16 | 51 | 67 | 14 | 6 | 6 | 2 | 0 | 400 | - | 3966 |
+| fix | mp_cassino plain | 5431 | 16 | 51 | 67 | 14 | 6 | 6 | 2 | 0 | 400 | 1 | 3947 |
+| master | mp_cassino redrawn | 5326 | 10 | 311 | 420 | 20 | 3 | 11 | 6 | 1 | 422 | - | 4299 |
+| fix | mp_cassino redrawn | 5316 | 10 | 311 | 420 | 22 | 5 | 11 | 6 | 1 | 416 | 2 | 4157 |
+| master | mp_kharkov plain | 1247 | 6 | 304 | 304 | 20 | 1 | 18 | 1 | 0 | 1405 | - | 2377 |
+| fix | mp_kharkov plain | 1252 | 5 | 304 | 304 | 20 | 1 | 18 | 1 | 0 | 1401 | 1 | 518 |
+
+`bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+127, one process a seed). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1778 | 700 | 802 | 398 499 | 1 328 693 | 3 |
+| fix | 1783 | 700 | 800 | 399 102 | 1 326 575 | 3 |
+
+- Seed 213 redrawn on the fix: the roam fails once and is kept; the
+  idle back-off starts at tick 1323 at contact 2500 ms, and at tick
+  1373 the hull still stands at (1819, -2338, 29), the clock at 5 s as
+  on master. VERIFIED (the print). The back-off moves nothing: nose
+  first into the embankment the hull stands dead under every key, as
+  3.13.46's hill hulls do. INFERRED (3.13.46's probe strikes on this
+  spot, the unmoved origin).
+- The other idle back-offs (seeds 259 plain, 366 redrawn, mp_kharkov
+  371) start where master's games reach no clock. 76 of the 1200 games
+  move, 62 of them with neither a kept roam failure nor an idle
+  back-off: a back-off run on through a tick with no waypoint.
+  VERIFIED (the runs and the print). The two clocks the redrawn row
+  gains, seeds 108 and 361, come with a waypoint, at (-58, -178) turning
+  and (2360, -1926) forward. VERIFIED (the print).
+- Kills move +4, -10 and +5, stalls and `gated` not at all, and the
+  clocks 34 to 36 on mp_cassino, 20 to 20 on mp_kharkov. The kept
+  failure cuts mp_kharkov's failed roam plans 2377 to 518 (34 kept, 331
+  with no nearest node, which nothing keeps), but
+  each was a few draws over cached fits and an A* that stops at the
+  start node's neighbours. VERIFIED (the runs). Neither part takes a
+  clock away, so neither is kept. INFERRED (the runs).
+
+Left open:
+
+- A hull standing dead in contact (seed 213's embankment, 3.13.46's
+  hill) has nothing a key does; only its riders' exit at 5 s ends it.
+- mp_kharkov's two spots where a ride never moves: a plan from a node
+  the hull fits on near it, rather than the nearest, would give those
+  rides a route.
+- Runs of empty roam draws, two to 26 ticks (seed 95 redrawn at (2139,
+  -2243), 26), each a tick the driver has no waypoint.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

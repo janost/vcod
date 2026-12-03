@@ -1460,6 +1460,57 @@ registered in 0x3002b560 (VERIFIED, strings).
   - A turret's loop rides `es.loopSound` from `turret_think` 0x6bc29; a
     vehicle's MGs ride its sound blend entities (VERIFIED,
     `game.mp.uo.i386.so`).
+  - The gate, VERIFIED (the instructions) 0x30045ca0..0x30045d96 in
+    `uo_cgame_mp_x86.dll` 1.51: `CG_AddPlayerWeapon`'s first argument is
+    the playerstate, null on the world-model pass; the call to 0x300490b0
+    at 0x30045d96 runs on that pass alone (`test ebp,ebp` at 0x30045d86),
+    with the centity, the second argument. A body with `es.eFlags &
+    0x106000` returns at 0x30046470 unless `es+0x88` reads `& 0x38 == 8`
+    and `& 7 == 3` (0x30045d4e..0x30045d66), the seat that keeps its
+    rider's weapon (`coduo-vehicles.md` 13.7, "The angle updater on a
+    rider").
+  - The own body. INFERRED, Q3's shape: its predicted events run
+    `CG_FireWeapon` on the predicted player entity, whose state the cgame
+    builds from the playerstate, so the loop arms for the own shots as
+    for anyone's. vcod arms it in `audio::cues::fire_loop` on a player
+    body's fire event with no mount or seat bit; `play::events::game_event`
+    builds the predicted ones as `ET_PLAYER` with the sim's mount and
+    seat bits. A stock lmg (mg34, mg30cal, dp28) has no `fireSound`, so
+    an own shot that arms nothing is silent (VERIFIED, `weapons/mp/` in
+    `pakuo04.pk3`). vcod keeps every seat out, the rider's weapon seat
+    included (INFERRED: a rider cannot deploy an lmg).
+- **The fire alias.** `CG_FireWeapon` reads three of the weapon's sound
+  handles off its weaponInfo (base 0x30413580, stride 0x1c4), whatever its
+  `weaponClass` (VERIFIED (the instructions), 0x30047f0d..0x3004800e):
+  - `loopFireSound` (+0x128) arms the loop above at 0x30047f11.
+  - `fireSound` (+0xe4) is the shot's alias; `lastShotSound` (+0xec)
+    replaces it at 0x30047f56 when set and the event is 166
+    (`EV_FIRE_WEAPON_LASTSHOT`). A zero handle skips the play at
+    0x30047f5a; else 0x3002ca80 plays it at 0x3004800e.
+  - The register pass 0x30044338..0x3004450d fills them from the weapon
+    def's `fireSound` (+0xac), `lastShotSound` (+0xbc) and `loopFireSound`
+    (+0xb0) (field table 0x300845ac, 0x300845dc, 0x300845b8). Only
+    `raiseSound` and `putawaySound` fall back to an alias by name
+    (`weap_raise`, `weap_putaway`, 0x3004441a and 0x3004446a); a blank
+    fire key stays silent (VERIFIED (the instructions)).
+  - UO's def also has `fireEchoSound` (+0xb8, handle +0xe8) (VERIFIED, the
+    table at 0x300845d0); no stock weapon file sets it, and
+    `CG_FireWeapon` does not read it (VERIFIED (the instructions), the
+    range above).
+  - `bren_mp` is `weaponClass rifle`, `ammoType lmg`, with `fireSound
+    weap_bren_fire` and no `loopFireSound`, in both `pakuo04.pk3` and its
+    `pakuo07.pk3` override (VERIFIED, the files). `weap_bren_fire` is a two-row
+    near and distant alias in `gmi_mp_weap_uk.csv` and
+    `gmi_mp_weap_all_allied.csv` (`pakuo03.pk3`); the loadspecs of
+    `default`, mp_arnhem, mp_italy and mp_sicily load one of them, the US
+    and Russian maps' neither (VERIFIED, `soundloadspecs/mp/`). vcod's
+    `audio::cues::resolve` plays it on each shot, own or another's.
+  - The stock files with neither a `fireSound` nor a `loopFireSound` are
+    `binoculars_mp` and `binoculars_artillery_mp` (`weaponType spotter`)
+    and `flamethrower_mp` (`gas`, which returns at 0x30047da5 before the
+    flash and sound; its sounds are under Flamethrower below) (VERIFIED,
+    the files). Retail plays nothing through `CG_FireWeapon` for any of
+    them, nor does vcod.
 - **Flamethrower.** No event: `CG_Player` (call 0x30034618) streams chunks
   while the body's `eFlags` 0x200 (firing) is up with a `gas` weapon; the
   view weapon does the same at 0x30046387 (VERIFIED).
