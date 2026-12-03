@@ -1,4 +1,4 @@
-//! The aim a bot's hand puts on its target (bot-combat.md 18): a flick
+//! The aim a bot's hand puts on its target (bot-combat.md 18.1): a flick
 //! with a bell-shaped speed that lands short or past and a smaller one
 //! after it, a slow drift in place of a jitter, a trail behind a crossing
 //! target read a beat late, recoil pulled back late and in part, and a
