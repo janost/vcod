@@ -1813,12 +1813,16 @@ it blocks once it ends within its box grown by 1, short of it or not.
   and end less the origin (0x811e06e..0x811e093). VERIFIED (the
   instructions).
 - A client's `r.contents` is 0x2000000 or, on its state's +0x2f64 being 1,
-  0 (0x80a4774..0x80a4785, 0x80a6fc7..0x80a6fdb); a corpse's 0x4000000
-  (0x80a863d, 0x80b1ce1). VERIFIED (the immediates). `CanDamage`'s mask
-  0x802011 shares no bit with either, so a blast's lines pass every client
-  and corpse; `bulletTracePassed` (0x2806831) and `sightTracePassed`
-  (0x2801803) with `hitCharacters` meet a living client. VERIFIED (the
-  immediates).
+  0 (0x80a4774..0x80a4785, 0x80a6fc7..0x80a6fdb); `player_die` writes
+  0x4000000 (0x80a863d, 0x80b1ce1), which the end frame rewrites. A
+  `clonePlayer` clone's is 0x4004000 and its `svFlags` 2 (0x80ad1d8,
+  0x80ad11a). VERIFIED (the immediates). `CanDamage`'s mask 0x802011
+  shares no bit with any of them, so a blast's lines pass every client and
+  corpse; `bulletTracePassed` (0x2806831) and `sightTracePassed`
+  (0x2801803) with `hitCharacters` meet a living client, and
+  `bulletTracePassed` and `bulletTrace` meet a clone through its 0x4000
+  with or without it (the flag takes only 0x2000000 off, cod4-gsc.md 3.3).
+  VERIFIED (the immediates, the poses take below).
 - The kernel's capsule (0x811ca0a..0x811cab9): the box's centre and halves
   kept on the stack, the radius the lesser of the x and z halves
   (`fcmovnbe`, 0x811ca82), the cylinder's half height the z half less it,
@@ -1828,7 +1832,7 @@ it blocks once it ends within its box grown by 1, short of it or not.
   `Vec3NormalizeTo` (0x8192a64, called at 0x811cc83), not the 3D length.
   VERIFIED (the instructions). With no radius the two part
   only on a line meeting the cylinder from a start off the point's height,
-  which no row of either take reaches. INFERRED. The standing box
+  which no row of these takes reaches. INFERRED. The standing box
   (-15,-15,0)..(15,15,70) is a capsule of radius 15, its spheres 15 and 55
   over the origin.
 - `crates/cod4/tests/fixtures/clip/body-passed-mp_crash-1.7.txt`
@@ -1869,8 +1873,53 @@ it blocks once it ends within its box grown by 1, short of it or not.
   `collision::tests::a_sight_sweep_aimed_at_a_body_stops_within_its_grown_box`
   the passed rows through the kernel. VERIFIED (the runs, ours). A blast's
   lines (`radius::blast_share`) fold no body, as their mask says.
-- Not taken: a crouched or prone body, a corpse, and a line by the bottom
-  sphere. INFERRED (the same arm).
+- `crates/cod4/tests/fixtures/clip/body-passed-poses-mp_crash-1.7.txt`
+  (2026-12-02): retail mp_crash with the `body_passed_poses` probe
+  (`tests/fixtures/gsc/body_passed_poses/maps/mp/gametypes/war.gsc`) and
+  `tools/re/cod4_body_stance_gdb.py`. 1.7 has no stance builtin; the gdb
+  script holds the test client's stance button (prone 0x100, crouch 0x200)
+  in each cmd `SV_BotUserMove` (0x81753f6) hands `SV_ClientThink` (the call
+  at 0x8175460), and logs each box the temp box arm (0x817d9b5) takes.
+  `player_die` (0x80b1aa0) returns at once for a client with no server
+  DObj (0x80b1abe..0x80b1ac5), so the probe gives the client a model before
+  `suicide`. VERIFIED (the instructions, the run), each item:
+  - The boxes: standing (-15,-15,0)..(15,15,70) at (429, 126, 134.642),
+    crouched ..(15,15,50) there, prone ..(15,15,30) at z 134.779, each
+    contents 0x2000000 and `svFlags` 2; the clone entity 64,
+    ..(15,15,70), contents 0x4004000, `svFlags` 2, at (448.392, 125.723,
+    135.157), where its fall left it.
+  - Crouched and prone, the standing rows' kinds read the same: ending on
+    the cylinder, both passed traces 0 and `bulletTrace` 0.999074; 0.5 or 1
+    short, both 0 and `bulletTrace` clear; 1.5 short, clear. Through the
+    axis 0.449583, 14.5 aside 0.486779, 15.5 aside clear. Down the axis 0.5
+    over the top both 0, 1.5 over clear; by the top sphere 0.5 and 1.5
+    short both 0, 2.5 clear; 0.5 over the top or through the standing
+    body's band, clear. Prone, the lines at 15 up meet the ground past the
+    axis (`hitCharacters` 0 reads 0 through it), so 15.5 aside reads 0, 0,
+    0.79. The prone box's z half is its radius, 15: both sphere centres
+    sit at 15 and the capsule is one sphere.
+  - Past the bottom sphere, in every stance: along x at 10 up ending 0.5
+    or 1.5 short of the sphere, both 0 and `bulletTrace` clear; 2.5 short,
+    clear. From 35 up down to 5 up, ending 0.5 short of the cylinder (the
+    sweep ending below the bottom sphere's centre), both 0. Standing: at 10
+    up through to 10 past the axis, 0, 0, 0.84833; the line down ending 1.5
+    short, clear; along x at 0.5 up the ground stops all four (0.590244
+    through the axis, 0.239368 5 aside).
+  - Dead (`sessionstate` "dead" in the killed callback, no clone): no row
+    meets the client; the line at 15 up through it meets the ground at
+    0.790665.
+  - The clone: `bulletTracePassed` 0 on each row aimed at its box within
+    the grown bounds (ending on it, 0.5 or 1 short, through it, over the
+    top 0.5), with `hitCharacters` 0 as well; 1.5 short, 15.5 aside or 1.5
+    over, clear. `bulletTrace` 0.999074, 0.449583 and 0.84833 where a
+    client's reads them. `sightTracePassed` 1 on every row.
+- vcod: `cod4_trace::clones` lists the body queue's clones with the box
+  `clonePlayer` copied; `sight_body` stops the passed traces on one and
+  `locational_passing` folds it into `bulletTrace` as `CM_Trace`'s
+  capsule, each under the mask. Before, neither met a clone, parting on 6
+  of the 56 rows. `cod4_trace::tests::passed_traces_meet_posed_bodies_and_clones_as_retail`
+  reads every row, the dead ones off the origin the probe printed (to
+  1e-5: six digits). VERIFIED (the runs, ours).
 
 ### 3.5 The client's leaf list
 

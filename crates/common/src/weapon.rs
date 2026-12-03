@@ -102,10 +102,16 @@ pub enum WeaponAnim {
     HoldFire,
     /// Shown in place of `Idle` when the clip is dry and the file names one.
     EmptyIdle,
+    /// United Offensive's bipod (`lmgDeployedAnim`, `lmgDeployAnim`,
+    /// `lmgBreakdownAnim`): the sighted rest of an `lmg` or `spotter` and
+    /// wire indices 19 and 20 (coduo-movement.md 7.1).
+    LmgDeployed,
+    LmgDeploy,
+    LmgBreakdown,
 }
 
 impl WeaponAnim {
-    pub const ALL: [WeaponAnim; 20] = [
+    pub const ALL: [WeaponAnim; 23] = [
         WeaponAnim::Idle,
         WeaponAnim::Fire,
         WeaponAnim::LastShot,
@@ -126,6 +132,9 @@ impl WeaponAnim {
         WeaponAnim::AltRaise,
         WeaponAnim::HoldFire,
         WeaponAnim::EmptyIdle,
+        WeaponAnim::LmgDeployed,
+        WeaponAnim::LmgDeploy,
+        WeaponAnim::LmgBreakdown,
     ];
 
     pub fn key(self) -> &'static str {
@@ -150,15 +159,22 @@ impl WeaponAnim {
             WeaponAnim::AltRaise => "altRaiseAnim",
             WeaponAnim::HoldFire => "holdFireAnim",
             WeaponAnim::EmptyIdle => "emptyIdleAnim",
+            WeaponAnim::LmgDeployed => "lmgDeployedAnim",
+            WeaponAnim::LmgDeploy => "lmgDeployAnim",
+            WeaponAnim::LmgBreakdown => "lmgBreakdownAnim",
         }
     }
 
-    /// The four readings `view_anim` gives wire index 0: none of them has a
+    /// The readings `view_anim` gives wire index 0: none of them has a
     /// weapon-file length of its own, so `resolve` never times one out.
     fn is_idle_kind(self) -> bool {
         matches!(
             self,
-            WeaponAnim::Idle | WeaponAnim::EmptyIdle | WeaponAnim::AdsUp | WeaponAnim::AdsDown
+            WeaponAnim::Idle
+                | WeaponAnim::EmptyIdle
+                | WeaponAnim::AdsUp
+                | WeaponAnim::AdsDown
+                | WeaponAnim::LmgDeployed
         )
     }
 }
@@ -822,9 +838,13 @@ impl crate::asset_source::Asset for WeaponDef {
 /// (docs/research/cod11-combat.md, 1.2; index table there, constants in
 /// `crates/common/src/pmove/weapon.rs`). Index 0 reads `def` for whether the
 /// weapon has an empty idle; the sight clips are a layer of their own beside
-/// it (docs/research/xanim-v14-format.md, "The sight layer").
-pub fn view_anim(def: &WeaponDef, weap_anim: i32, clip_empty: bool) -> WeaponAnim {
+/// it (docs/research/xanim-v14-format.md, "The sight layer"). `sighted` is
+/// `pm_flags` 0x20: on a UO bipod weapon index 0 is the deployed rest, and
+/// 19 and 20 its deploy and breakdown (UO cgame 0x30042d30,
+/// coduo-movement.md 7.1).
+pub fn view_anim(def: &WeaponDef, weap_anim: i32, clip_empty: bool, sighted: bool) -> WeaponAnim {
     match weap_anim & !crate::net::flags::ANIM_TOGGLEBIT {
+        0 if sighted && def.deploys() => WeaponAnim::LmgDeployed,
         0 => {
             if clip_empty && def.anim_keys.contains(&WeaponAnim::EmptyIdle) {
                 WeaponAnim::EmptyIdle
@@ -848,7 +868,25 @@ pub fn view_anim(def: &WeaponDef, weap_anim: i32, clip_empty: bool) -> WeaponAni
         15 => WeaponAnim::AltDrop,
         16 => WeaponAnim::AltRaise,
         17 => WeaponAnim::HoldFire,
+        19 => WeaponAnim::LmgDeploy,
+        20 => WeaponAnim::LmgBreakdown,
         _ => WeaponAnim::Idle,
+    }
+}
+
+/// How fast `anim`'s clip of `clip_ms` plays: the bipod's deploy and
+/// breakdown are stretched over `adsTransInTime` and `adsTransOutTime`, a
+/// time of 0 holding the first frame; every other clip runs at its own
+/// rate (UO cgame 0x300435d0, coduo-movement.md 7.1).
+pub fn clip_rate(def: &WeaponDef, anim: WeaponAnim, clip_ms: f64) -> f64 {
+    let trans = match anim {
+        WeaponAnim::LmgDeploy => def.ads_trans_in,
+        WeaponAnim::LmgBreakdown => def.ads_trans_out,
+        _ => return 1.0,
+    };
+    match stored_ms(trans) {
+        ms if ms > 0 => clip_ms / f64::from(ms),
+        _ => 0.0,
     }
 }
 
@@ -2174,9 +2212,9 @@ mod tests {
         for (index, want) in cases {
             // Each index is tested both bare and with the restart toggle set,
             // since the mapping must mask it off first.
-            assert_eq!(view_anim(&def, index, false), want, "index {index}");
+            assert_eq!(view_anim(&def, index, false, false), want, "index {index}");
             assert_eq!(
-                view_anim(&def, index | 512, false),
+                view_anim(&def, index | 512, false, false),
                 want,
                 "index {index} | 512"
             );
@@ -2184,12 +2222,46 @@ mod tests {
 
         // Index 0, idle: an empty clip with the key present shows
         // EmptyIdle, and otherwise it's plain Idle.
-        assert_eq!(view_anim(&def, 0, true), WeaponAnim::EmptyIdle);
-        assert_eq!(view_anim(&def, 0, false), WeaponAnim::Idle);
+        assert_eq!(view_anim(&def, 0, true, false), WeaponAnim::EmptyIdle);
+        assert_eq!(view_anim(&def, 0, false, false), WeaponAnim::Idle);
+        // The sight flag on a weapon with no bipod changes nothing.
+        assert_eq!(view_anim(&def, 0, false, true), WeaponAnim::Idle);
 
         // No emptyIdleAnim in the file: clip_empty falls back to plain Idle.
         let bare = WeaponDef::default();
-        assert_eq!(view_anim(&bare, 0, true), WeaponAnim::Idle);
+        assert_eq!(view_anim(&bare, 0, true, false), WeaponAnim::Idle);
+    }
+
+    /// UO's bipod weapons: the sight flag rests an `lmg` or `spotter` on its
+    /// deployed clip, ahead of the empty idle, and the deploy and breakdown
+    /// run over the transition times (cgame 0x30042d30, 0x300435d0).
+    #[test]
+    fn a_sighted_bipod_rests_deployed_and_stretches_its_deploy() {
+        let mut lmg = full_def();
+        lmg.weapon_class = "lmg".into();
+        lmg.ads_trans_in = 1.8;
+        lmg.ads_trans_out = 0.0;
+        assert_eq!(view_anim(&lmg, 512, true, true), WeaponAnim::LmgDeployed);
+        assert_eq!(view_anim(&lmg, 0, true, false), WeaponAnim::EmptyIdle);
+        assert_eq!(
+            view_anim(&lmg, 19 | 512, false, true),
+            WeaponAnim::LmgDeploy
+        );
+        assert_eq!(view_anim(&lmg, 20, false, false), WeaponAnim::LmgBreakdown);
+        assert_eq!(view_anim(&lmg, 18, false, true), WeaponAnim::Idle);
+        let mut spotter = lmg.clone();
+        spotter.weapon_class = "spotter".into();
+        assert_eq!(view_anim(&spotter, 0, false, true), WeaponAnim::LmgDeployed);
+        // 1.8 s stores as 1799 ms; no breakdown time holds the first frame.
+        assert_eq!(clip_rate(&lmg, WeaponAnim::LmgDeploy, 1799.0), 1.0);
+        assert_eq!(clip_rate(&lmg, WeaponAnim::LmgBreakdown, 900.0), 0.0);
+        assert_eq!(clip_rate(&lmg, WeaponAnim::AdsFire, 900.0), 1.0);
+        let (anim, _) = resolve(&lmg, WeaponAnim::LmgDeployed, 1e9, 400.0, WeaponAnim::Idle);
+        assert_eq!(
+            anim,
+            WeaponAnim::LmgDeployed,
+            "the deployed rest never times out"
+        );
     }
 
     #[test]

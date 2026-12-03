@@ -310,6 +310,100 @@ A deployed LMG's rounds start from the eye pushed up to 19 forward along
 (VERIFIED; addresses and the rest of UO's muzzle in `cod11-combat.md` 2.1,
 "United Offensive and 1.5").
 
+### 7.1 The view weapon
+
+An LMG has no sighted state short of the bipod. A press where the body can
+deploy (on a mount surface, at a mount hint, or prone where the prone box
+fits) deploys; a press where it cannot (airborne, or no room to lie down)
+is refused and the flag stays off (section 7, steps 1 to 4). An LMG fires
+only with the flag and the fraction at 0.99 (section 6), so it never fires
+from the hip. INFERRED from those two: the view weapon of a held sight is
+the deploy, the deployed rest and the shots, or the hip idle of a refused
+press, and nothing between.
+
+The wire through a deploy, a burst and a breakdown, VERIFIED
+(`mp_carentan-dm-slope-8ms-sprint-uo.txt`, mg30cal):
+
+| ct | `weapAnim` | `weaponstate` | `pm_flags` & 0x23 | `fWeaponPosFrac` |
+|---|---|---|---|---|
+| 48091 | 19 (531) | 12 | 0x21 | 0.018 |
+| 49890 | 0 | 0 | 0x21 | 1 |
+| 57584 | 5 (517) | 3 | 0x21 | 1 |
+| 57941 | 0 | 0 | 0x21 | 1 |
+| 58582 | 20 (532) | 13 | 0x1 | 0.983 |
+| 60493 | 0 | 0 | 0 | 0 |
+
+So the deployed rest between bursts is `weapAnim` 0 with the flag on.
+
+UO's cgame names 18 to 20 `WEAP_DEPLOYED`, `WEAP_DEPLOY` and
+`WEAP_BREAKDOWN`: the `weapAnim` printer at `uo_cgame_mp_x86.dll`
+0x30014bd5 switches on `weapAnim & ~0x200` up to 0x14 through the table at
+0x30014d50, whose arms 18, 19 and 20 push the strings at 0x30074c0c,
+0x30074bfc and 0x30074bec (VERIFIED (the instructions)). No stock path
+sends 18 (INFERRED, the capture and section 7's routines write 19, 20 and
+0).
+
+The rig, `CG_RegisterWeapon`'s view tree (0x300435d0, VERIFIED (the
+instructions)): `"VIEWMODEL"` with 24 nodes; node n for n = 1..23 takes the
+weapon def's string at +0x18 + 4n, a blank one idle's clip (+0x1c). The
+cgame's field table names the three bipod clips at +0x64 `lmgDeployedAnim`,
++0x68 `lmgDeployAnim` and +0x6c `lmgBreakdownAnim` (entries 0x300844bc,
+0x300844c8, 0x300844d4), so they are nodes 19, 20 and 21, and `adsUpAnim`
+(+0x70) and `adsDownAnim` (+0x74) nodes 22 and 23 (VERIFIED, the table).
+Node 20 plays at the clip's length over `adsTransInTime` (def +0x2c4,
+entry 0x30084d98) and node 21 over `adsTransOutTime` (+0x2c8, entry
+0x30084da4); a time of 0 leaves the rate at 0.0 (0x3007bcec) (VERIFIED
+(the instructions)).
+
+`CG_WeaponRunXModelAnims` (0x30042d30, named by its own warning string;
+VERIFIED (the instructions)):
+
+- The sight layer (0x30042b50: nodes 22 and 23 at `fWeaponPosFrac` and one
+  minus it) runs every frame only when the def's `aimDownSight` (+0x328) is
+  set and its class (+0x80) is neither 3 (`lmg`) nor 8 (`spotter`), at
+  0x30042da7..0x30042dcf. A bipod weapon has no sight layer.
+- The main clip changes only when `ps.weapAnim` differs from the last one
+  run (weapon info +0xa4, 0x30042dd4..0x30042de0), through the table at
+  0x30042f68: 19 to node 20, 20 to node 21, and 18 to the default arm, which
+  plays idle and warns "Unknown weapon animation". The other indices are
+  1.1's (`cod11-combat.md` 1.2).
+- `weapAnim` 0 picks node 19, the deployed rest, when the class is 3 or 8
+  and the playerstate's +0xc holds 0x20 (0x30042e1d..0x30042e2d); else
+  node 2 (`emptyIdleAnim`) with the held clip empty; else node 1.
+  INFERRED: +0xc is `pm_flags`, after `commandTime`, `pm_type` (+4, which
+  the caller 0x30046570 tests against 4 and 5) and `bobCycle`.
+- The switch (0x30042ac0) gives the picked node weight 1, restarted at its
+  rate, and the other twenty weight 0, with no blend time.
+
+The stock bipod files, VERIFIED (`pakuo` `weapons/mp`, `xanim`): the three
+`lmg` files are `mg30cal_mp`, `mg34_mp` and `dp28_mp` (`bren_mp` is a
+`rifle`); each names a one-frame `..._ADSidle` as `lmgDeployedAnim`, and
+`adsFireAnim` for its shots. Their deploy clips run 101, 66 and 111 frames
+at 30 fps against `adsTransInTime` 1.8, and their breakdowns 65, 46 and 76
+against `adsTransOutTime` 1.9, so the rate stretches or squeezes every one.
+The dp28 also names its deploy clip as `adsUpAnim`, which the class test
+keeps out of play. The binoculars (`spotter`) name no bipod clips, so their
+deploy and rest play idle's clip.
+
+While deployed the cgame also moves `cg.refdef.vieworg` (0x30487a90) 19
+units back along the view's forward (0x30487a9c): after
+`CG_WeaponRunXModelAnims`, with the predicted `pm_flags` (0x304831d0) 0x20
+and the held weapon's class 3, 0x300468e2..0x300468ef call 0x30046490 with
+-19.0, which writes the three origin floats (VERIFIED (the instructions)).
+INFERRED: 0x30487a90 is the view origin, since `CG_CalcViewValues` writes
+the predicted origin there; a spotter's view does not move. vcod does not
+move the view yet.
+
+vcod, before 2026-12-02, mapped 19 and 20 to idle, rested a sighted LMG on
+its hip idle and gave it the sight layer: the deploy never showed, a shot
+drew `adsFireAnim`'s sighted pose and the next `weapAnim` 0 put the gun
+back at the hip with the button held. Now `weapon::view_anim` reads the
+flag, `weapon::clip_rate` stretches the two clips and `ViewWeapon::pose`
+drops the layer for `WeaponDef::deploys`. The fix is the client's alone:
+the server's playerstate matched the capture already. `view.rs`'s
+`a_deployed_uo_lmg_rests_at_its_sight` drives the mg30cal rig through the
+table above.
+
 ## 8. Buttons and binds
 
 `CL_CmdButtons` (`CoDUOMP.exe` 0x40c700, VERIFIED (the instructions)) puts
@@ -363,7 +457,8 @@ snapshot). Under 1.5's rules the sprint is missed on 156 snapshots. Needs
 ## 10. What vcod does
 
 `MoveRules::Uo` (`crates/common/src/pmove/state.rs`), which the predictor takes
-for protocol 22, implements sections 1 to 7, 11 and 12, the fatigue
+for protocol 22, implements sections 1 to 7, 11 and 12 (7.1's view weapon is
+the client's), the fatigue
 breaths and sprint footstep ids included. The vehicle seat arm is
 `seat_move` (`coduo-vehicles.md` 3).
 

@@ -196,6 +196,13 @@ impl BodyQueue {
         Some(Vec3::from(at))
     }
 
+    /// Every CoD2 or CoD4 clone's entity number and move state, in slot
+    /// order.
+    pub fn corpses(&self) -> impl Iterator<Item = (u32, &Cod2Corpse)> + '_ {
+        let live = self.slots.iter().enumerate();
+        live.filter_map(|(i, b)| Some((BODY_FIRST + i as u32, b.as_ref()?.cod2.as_ref()?)))
+    }
+
     /// Every live body, in slot order.
     pub fn bodies_mut(&mut self) -> impl Iterator<Item = &mut Body> {
         self.slots.iter_mut().flatten()
