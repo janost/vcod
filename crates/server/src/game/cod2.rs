@@ -597,6 +597,11 @@ impl Cod2Level {
             drop(p);
             cvars.set("g_gametype", gametype);
             cvars.set("mapname", map);
+            // `G_InitGame`'s registrations: a command-line value off the
+            // domain is clamped into it.
+            for &(name, default, domain) in crate::game::builtins::cvar::COD2_DVARS {
+                cvars.register_domain(name, default, domain);
+            }
             let configstrings = init
                 .configstrings
                 .unwrap_or_else(|| vec![String::new(); vcod_cod2::net::ops::MAX_CONFIGSTRINGS]);

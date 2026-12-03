@@ -1292,8 +1292,14 @@ otherwise.
 
 ### CoD2 script
 
-- None yet in this file; `cod2-efx.md` 6.6 (script effects on the server:
-  the `_union.scale` word) sits between script and rendering.
+- A dvar the level registered with a domain (`COD2_DVARS`) refuses a
+  `set` off it with only a log line: a test that wants
+  `g_maxDroppedWeapons 0` gets the value it had. Set it before the load,
+  where the registration clamps it (`cod2-combat.md` 6.3.1.1). A value it
+  takes reads back rendered: `07` reads `7`, `7.50` reads `7.5`
+  (`cod2-protocol.md` 15.4.1).
+- `cod2-efx.md` 6.6 (script effects on the server: the `_union.scale`
+  word) sits between script and rendering.
 
 ### CoD2 assets, rendering, sound
 
@@ -1409,6 +1415,11 @@ otherwise.
   `SV_SpawnServer` builds a fresh one. `Cod4Level::take_carry(true)` hands
   it on, and round 2's blast order depends on it (cod4-collision.md
   3.4.1.5.1.1).
+- A dead player's end frame still runs `BG_PlayerAnimation` with his
+  death anim, so the next spawn starts the idle at 0. A clone's copied
+  clips miss the step of its first frame (its DObj is built after the
+  step pass): hold them a frame. Either slip moves a fresh corpse's hit
+  boxes by up to a unit in its first frames (cod4-collision.md 3.4.1.8.2).
 - Inline: `cod4-combat.md` 3.2 (the eye and gun angle bytes), 5 (the
   corpse's bit, `suicide`, the end-frame draw), 6.2 and 6.2.1 (1.7 takes a
   dropped weapon in the next frame's touch pass, falling or at rest, within

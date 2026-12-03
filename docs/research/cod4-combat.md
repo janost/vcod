@@ -935,7 +935,9 @@ client's 0x94.
   target's `velocity` words an ulp off; `bullet::round_dir` matches them.
   VERIFIED (`cod4_corpse_drag_ab`).
 - The knife meets a fresh corpse by the same arm, and a round through one
-  goes on to a body past it: cod4-collision.md 3.4.1.8.
+  goes on to a body past it: cod4-collision.md 3.4.1.8. Its legs and the
+  damage past it, replayed on the clone's own death anim:
+  cod4-collision.md 3.4.1.8.1.
 
 ## 6. The dropped weapon
 

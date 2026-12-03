@@ -373,7 +373,7 @@ pub(super) fn walk_to(
 /// off a turn, at [`TURN_PACE`] across the way to `target` either side,
 /// where the graph's walk ran straight at the drop. mp_depot's thin ledges
 /// at (-2749, -1281, 326) and (-2755, -1150, 326), 182 under the roof, land
-/// only the straight run (bot-navigation.md section 3).
+/// only the straight run (bot-navigation.md 3, "2026-10-12i").
 pub(super) fn creep_takes_a_turn(
     world: &CollisionWorld,
     from: Vec3,
@@ -498,7 +498,7 @@ pub(super) fn walk_as(
 /// left there at rest comes to rest held off the ground. A bot comes onto
 /// an edge off a turn and slower than the run, and on such a slope the pace
 /// it carries, not its keys, says where it goes (mp_hurtgen's crease,
-/// bot-navigation.md section 3).
+/// bot-navigation.md 3, "mp_hurtgen's crease").
 pub(super) fn walk_with(
     world: &CollisionWorld,
     from: Vec3,
@@ -538,7 +538,7 @@ fn walk_with_here(
 /// ground too: it never lands in [`SETTLE_TICKS`] and then stays within a
 /// unit of one spot for [`HELD_TICKS`]. A crease, not a bounce on a slope
 /// or a fall. A player left on mp_hurtgen's slope slides into its crease
-/// and stays (bot-navigation.md section 3).
+/// and stays (bot-navigation.md 3, "mp_hurtgen's crease").
 fn held_off_ground(world: &CollisionWorld, mut ps: PlayerState, mut sim: Sim) -> bool {
     let mut idle = || {
         sim.tick(world, &mut ps, &NULL_USERCMD);
@@ -632,7 +632,7 @@ pub(super) fn walk_sliding(
     // The highest the body held on the rungs: a walk to a floor no higher
     // than its start that goes up a ladder and over the top arrives by a
     // way a bot heading for the target never takes (mp_depot's ladder at
-    // (-417, 1112), bot-navigation.md section 3).
+    // (-417, 1112), bot-navigation.md 3, "seven fixes").
     let mut rung_top = f32::MIN;
     let mut fell = false;
     // The highest the body rose since it last stood or held on: a fall is
@@ -1169,7 +1169,7 @@ mod tests {
         assert!(held(392.1, 2797.3, -55.1));
         assert!(!held(428.2, 2783.2, -59.0));
         // Retail's `probe_wedge` holds a body left at the walk's first slid
-        // spot and lands one at its second (bot-navigation.md section 3).
+        // spot and lands one at its second (bot-navigation.md 3, "four fixes").
         assert!(drains(w, Vec3::new(385.4227, 2813.2952, -29.899721)));
         assert!(!drains(w, Vec3::new(383.21103, 2802.2563, -42.117294)));
         let node = |x: f32, y: f32, z: f32| settle(w, Vec3::new(x, y, z + 2.0), 0.0).unwrap();
@@ -1436,7 +1436,7 @@ mod tests {
     /// flag, a grenade's cook or an LMG's deploy). Every stock weapon held
     /// at its own index runs over mp_depot's roof peak and jumps on the
     /// far slope tick for tick as the scaled body does, under 1.1's
-    /// rules and UO's (bot-navigation.md section 3).
+    /// rules and UO's (bot-navigation.md 3.12).
     #[test]
     fn a_walk_at_a_weapons_scale_moves_as_the_weapon_held() {
         let installs = [

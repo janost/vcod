@@ -1,6 +1,6 @@
 //! Team play: how a team's bots share out an objective round and the ways
-//! to it (docs/research/bot-objectives.md section 9), and which of a
-//! side's bots go to a noise (bot-combat.md section 7). The server calls
+//! to it (docs/research/bot-objectives.md 9.1), and which of a
+//! side's bots go to a noise (bot-combat.md 7.2). The server calls
 //! these once a frame with the whole team in hand and puts the answers in
 //! each bot's view; the brain only reads them.
 
@@ -18,7 +18,7 @@ pub const ESCORTS: usize = 1;
 /// Teammates who go to a noise: those nearer it than this many others
 /// (its shooter not counted). The rest of the team ignores it and keeps to
 /// its own way, or the whole side converged on every shot
-/// (bot-combat.md 7).
+/// (bot-combat.md 7.2).
 pub const ANSWERS: usize = 2;
 
 impl super::Bot {
@@ -92,7 +92,7 @@ pub const REAR_HOLD: u32 = 40;
 /// A teammate ahead within this, across, eases a bot out of a fight to a
 /// walk ([`mate_ahead`]): about a frag's blast apart.
 pub const SPACING: f32 = 200.0;
-/// [`SPACING`] for a bot with `Bot::travel` on (bot-objectives.md 14).
+/// [`SPACING`] for a bot with `Bot::travel` on (bot-objectives.md 14.1).
 pub const TRAVEL_SPACING: f32 = 360.0;
 /// ... and within this up or down.
 pub const SPACING_RISE: f32 = 96.0;
@@ -157,7 +157,7 @@ pub fn mate_within(
 
 /// An S&D bot's site rank (`SdView::rank`) this round. The attackers all
 /// go for one site, picked per round by [`round_shift`]; the defenders
-/// spread over both by [`round_rank`] (bot-objectives.md section 9).
+/// spread over both by [`round_rank`] (bot-objectives.md 9.1).
 pub fn site_rank(attack: bool, slot: usize, mates: &[usize], team: i32, round: u32) -> usize {
     let shift = round_shift(team, round);
     if attack {

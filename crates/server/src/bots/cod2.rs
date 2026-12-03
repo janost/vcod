@@ -14,7 +14,7 @@
 //! with `close`, the team menu with the bot's team, the weapon menu off
 //! [`WEAPON_MENUS_COD2`]. The `sd`, `ctf` and `hq` objectives are read off
 //! the stock scripts (`game/cod2_objectives.rs`) into CoD1's views
-//! (bot-objectives.md 11).
+//! (bot-objectives.md 11.2).
 //!
 //! The tick is the shared driver's (`bots::driver::step`, through
 //! `Cod2Server`'s `BotWorld`): this file holds what CoD2 reads and sends

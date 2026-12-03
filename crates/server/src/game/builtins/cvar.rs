@@ -3,6 +3,7 @@
 //! alongside them. Coercion answers (`atoi`/`atof`, case folding) come from
 //! `probe_cvar`'s retail capture.
 
+use crate::cvars::Domain;
 use crate::game::host::{GameHost, LevelLatch};
 use vcod_gsc::{Cx, ErrorKind, Target, Value};
 
@@ -134,6 +135,33 @@ pub fn set_cvar(
 /// The colour dvars the CoD2 game registers (`g_TeamColor_*`, 0x81084a4
 /// through 0x80b4300, the colour register).
 pub(crate) const COD2_COLOR_DVARS: &[&str] = &["g_TeamColor_Allies", "g_TeamColor_Axis"];
+
+/// The int and float dvars the CoD2 game registers (`G_InitGame`) that
+/// vcod reads, with their domains: name, default, domain
+/// (`tools/re/cod2_dvars.py`, cod2-protocol.md 15.4.1).
+pub(crate) const COD2_DVARS: &[(&str, &str, Domain)] = &[
+    ("g_speed", "190", Domain::Int(i32::MIN, i32::MAX)),
+    ("g_gravity", "800", Domain::Float(1.0, f32::MAX)),
+    ("g_knockback", "1000", Domain::Float(-f32::MAX, f32::MAX)),
+    ("g_maxDroppedWeapons", "16", Domain::Int(1, 32)),
+    ("g_playerCollisionEjectSpeed", "25", Domain::Int(0, 32000)),
+    ("g_dropForwardSpeed", "10", Domain::Float(0.0, 1000.0)),
+    ("g_dropUpSpeedBase", "10", Domain::Float(0.0, 1000.0)),
+    ("g_dropUpSpeedRand", "5", Domain::Float(0.0, 1000.0)),
+    (
+        "g_clonePlayerMaxVelocity",
+        "80",
+        Domain::Float(0.0, f32::MAX),
+    ),
+    ("g_voiceChatTalkingDuration", "500", Domain::Int(0, 10000)),
+    ("g_voteAbstainWeight", "0.5", Domain::Float(0.0, 1.0)),
+    ("g_friendlyfireDist", "256", Domain::Float(0.0, 15000.0)),
+    ("player_meleeRange", "64", Domain::Float(0.0, 1000.0)),
+    ("player_meleeWidth", "10", Domain::Float(0.0, 1000.0)),
+    ("player_meleeHeight", "10", Domain::Float(0.0, 1000.0)),
+    ("g_useholdtime", "0", Domain::Int(0, i32::MAX)),
+    ("g_mantleBlockTimeBuffer", "500", Domain::Int(0, 60000)),
+];
 
 /// CoD4 1.7's colour dvars: every `g_ScoresColor_*` and `g_TeamColor_*`
 /// the mirror carries. `_scoreboard.gsc`'s `setdvar("g_TeamColor_Allies",

@@ -199,7 +199,7 @@ impl Search {
                     // ladder off mp_ship's crow's nest avoided after a
                     // meeting at its head, plans took the drop down its
                     // hatch, and a bot fell past the rungs to its death
-                    // (seed 969, bot-navigation.md section 3). The plan
+                    // (seed 969, bot-navigation.md 3.7). The plan
                     // through the stuck edge comes next, and round only the
                     // dead ones it may take the drop: mp_ship's deck pocket
                     // at (3560, -60, 352) has one plain way out, and with

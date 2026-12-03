@@ -27,7 +27,7 @@ const DROP_SAMPLE: f32 = 16.0;
 /// standing on a lip it overhangs is held by it.
 /// A floor too steep to stand on whose spot drains into a crease
 /// ([`Creases`]) reads as a drop that hurts: a body sent down it never
-/// comes out (mp_hurtgen's crease, bot-navigation.md section 3).
+/// comes out (mp_hurtgen's crease, bot-navigation.md 3, "mp_hurtgen's crease").
 pub(crate) fn drop_ahead(
     world: &CollisionWorld,
     p: Vec3,
@@ -62,7 +62,7 @@ pub(crate) fn drop_ahead(
     // point trace first, the capsule only where it finds no floor), and
     // one where the sweep stops: a body run at a wall ends up there, over
     // whatever lies before it (mp_ship's crow's nest plate, 11 units from
-    // the top's face across the hatch, bot-navigation.md section 3).
+    // the top's face across the hatch, bot-navigation.md 3, "2026-10-13d").
     let half = DROP_SAMPLE / 2.0;
     let last = (reach > WALL_NEAR && reach % half > 1.0).then_some(reach);
     let mut d = half;
@@ -253,7 +253,7 @@ const UNPIN_GRADE: f32 = 0.75;
 /// at rest in a crease where two faces meet does not move at all toward a
 /// point a few degrees past one of them, and the same run with a running
 /// start slides through (mp_ship's corner at x 5375.1, bot-navigation.md
-/// section 3). A waypoint down or up a stair counts as the body's floor
+/// 3, "the push-off, the unpin and the slope"). A waypoint down or up a stair counts as the body's floor
 /// when the rise is a walkable one: mp_uo_stanjel's stair turn at
 /// (711, 235, 246) pins a body on the newel's corner, slower every tick.
 pub fn unpin_yaw(
@@ -340,7 +340,7 @@ const PUSH_OFF_TICKS: usize = 40;
 /// it (cod11-mantle.md, "The ladder yaw cap"). A ladder
 /// move climbs and strafes along the face but never steps off it, so a
 /// floor behind the climber is left only by the jump, and the jump alone
-/// carries a body about 60 units out (bot-navigation.md section 3, the
+/// carries a body about 60 units out (bot-navigation.md 3, "the push-off, the unpin and the slope", the
 /// ladder at (2150, -214)).
 pub fn push_off(
     world: &CollisionWorld,

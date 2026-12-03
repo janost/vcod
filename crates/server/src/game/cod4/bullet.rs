@@ -701,6 +701,37 @@ impl Cod4Level {
         let now = self.level_time();
         self.bullet_fire_round(slot, slot as u32, &d, start, end, now, &HashMap::new());
     }
+
+    /// One `Bullet_Trace` leg of `weapon` from `start` to `end` that passes
+    /// entity `ignore`, with the bodies where they stand: the fraction and
+    /// the number of what it met (`None` the world), `None` for no
+    /// contact; for tests. `first` is the round's first leg.
+    pub fn round_leg_for_test(
+        &mut self,
+        weapon: &str,
+        (start, end): (Vec3, Vec3),
+        ignore: Option<u32>,
+        first: bool,
+    ) -> Option<(f32, Option<u32>)> {
+        self.sync_defs();
+        let d = self
+            .combat
+            .defs
+            .iter()
+            .find(|d| d.name == weapon)
+            .cloned()?;
+        let bp = Params {
+            ignore,
+            orig_start: start,
+            start,
+            end,
+            dir: round_dir(start, end),
+            mult: 1.0,
+            shooter: ignore.unwrap_or(0),
+        };
+        let h = self.bullet_trace(&bp, &d, 0, &HashMap::new(), first)?;
+        Some((h.fraction, h.number))
+    }
 }
 
 impl Cod4Level {
