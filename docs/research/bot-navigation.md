@@ -7964,9 +7964,9 @@ rows to the count. VERIFIED (the runs):
   for the top (2212, 479, -32), its window begun 190 ticks before the
   pass; and `carentan` seeds 2 and 21, 2 and 1 stalled bot-ticks.
 
-Seed 157 itself stalls 0 on this master. Neither path costs a stall on
-these draws; the first costs the 11 walks at a start the body cannot
-reach, up to 60 ticks each.
+`ship_stalls` seed 157 itself stalls 0 on this master. Neither path
+starts a stall window on these draws; the first costs the 11 walks at a
+start the body cannot reach, up to 60 ticks each.
 
 The fix kept: a start `walkable_start` falls back to with the body in the
 air counts as unproved (`Follower::plan`), and the rule for a first node

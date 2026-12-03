@@ -3381,7 +3381,7 @@ mod tests {
             ..Footing::STANDING
         };
         let mut f = Follower::default();
-        let mut step = |f: &mut Follower, at: [f32; 3], body: Footing| {
+        let step = |f: &mut Follower, at: [f32; 3], body: Footing| {
             f.waypoint(
                 &g,
                 Some(&world),
