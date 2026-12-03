@@ -7311,9 +7311,68 @@ keys' build. VERIFIED (the prints), unless a bullet says otherwise.
 No jump-only or `dom`-only key path sends a mix the whole keys change.
 The rises are matches whose flow moved onto spots where master sends the
 same keys: the mantle top's aim, the jump foot's hold and the brake's
-sign.
-INFERRED (the traces and the code). The mantle top's aim is open as a
-follow-up.
+sign. INFERRED (the traces and the code). The mantle top's aim is open
+as a follow-up.
+
+#### 3.13.44.3 Measured with the aside pass
+
+Master 2680d2f9c against the branch at 483e66453, which carries the
+whole keys and the aside pass (3.13.44.1). The sets and the settings are
+3.13.44's. Master's census stalls 302 here against 440 on 65eac1b03,
+because master moved between the two runs. Slope samples are stall
+samples within (300..460, -4530..-4290). VERIFIED (the runs):
+
+| Set | kills | suicides | stalled bot-ticks | matches stalled | slope samples |
+|---|---|---|---|---|---|
+| census, master | 58 983 | 432 | 302 | 9 | 1 |
+| census, branch | 59 500 | 365 | 2 790 | 26 | 8 |
+| mp_overgrown 13-36, master | 3 959 | 11 | 870 | 16 | 39 |
+| mp_overgrown 13-36, branch | 4 047 | 15 | 241 | 9 | 6 |
+
+Per gametype over the census, master → branch. VERIFIED (the runs):
+
+| Gametype | kills | stalled bot-ticks |
+|---|---|---|
+| `war` | 16 483 → 16 740 | 165 → 25 |
+| `sd` | 5 483 → 5 630 | 63 → 189 |
+| `koth` | 12 914 → 13 383 | 32 → 1 325 |
+| `sab` | 9 866 → 9 857 | 34 → 992 |
+| `dom` | 14 237 → 13 890 | 8 → 259 |
+
+- No stall sample on either build falls on mp_overgrown's stair
+  (880..1040, -2470..-2180). mp_overgrown stalls 15 → 243 in the
+  census and 870 → 241 over seeds 13 to 36. VERIFIED (the runs).
+- `koth` mp_strike seed 10 (1 135) and `sab` mp_strike seed 11 (711)
+  are 1 846 of the branch's 2 790, both at one spot. Traced (`koth`
+  seed 10, slot 2): the bot runs south from (-1771, -858, 17) toward
+  the waypoint (-1824, -915, 44). By tick 4263 it is off the ground at
+  (-1768, -915, 23), and from tick 4277 it rests off the ground at
+  (-1763.1, -905.7, 22.0) to the match's end. VERIFIED (the prints). A
+  box traced down from there meets a plane with normal (0.84, -0.43,
+  0.32) at fraction 0. Rays down around it meet the floor at 7 and the
+  same plane at 11 to 40. VERIFIED (traces over the clip map). From rest
+  there, 1.7's pmove (`Cod4Walk`) does not move the body in 20 ticks:
+  forward at yaw 0, 90, 180 or 270, or forward with a jump at 45 or 225.
+  The velocity stays 0, off the ground. VERIFIED (the steps). Master's
+  graph and the branch's are the same within 160 of the spot. VERIFIED
+  (`nav_build NEAR=`). Master's census never reached it. The match's
+  flow moved onto a hold that is in master's pmove and clip too.
+  INFERRED (the runs). Whether retail 1.7 holds a body there is not
+  measured.
+- mp_bloc stalls 382 bot-ticks in 10 of the branch's matches, against
+  90 in 1 on master. Ten of the branch's samples lie at (1080..1155,
+  -7130..-6900), on a floor at 144 or a top at 186 that the graph joins
+  by mantle edges. Master has none there. VERIFIED (the stall lines). Nearby, the aside pass adds
+  the edge (1055, -6962, 144) → (1023, -6919, 112) down to a node beside
+  its column's centre. The mantle edges there are unchanged. VERIFIED
+  (`nav_build NEAR= EDGES=1`, both builds). Not traced further.
+- CoD1's `tdm` on mp_carentan and mp_harbor, seeds 1 to 8, 12 000
+  ticks, master against the branch: kills 2 316 → 2 318, stalled 0 → 0,
+  suicides 0 → 0. VERIFIED (the runs).
+
+The census's stall sum rises from 302 to 2 790 while `war`'s falls and
+mp_overgrown 13-36's falls from 870 to 241. Of the 2 790, 1 846 are the
+mp_strike hold at one spot, and 382 are mp_bloc's. VERIFIED (the runs).
 
 ### 3.13.45 Push-off flights back on the rungs: a body or the aim, 2026-12-03
 
