@@ -596,10 +596,20 @@ impl Bot {
             || wreck_near(&view.wrecks, view.origin).is_some()
             || self.carrying(view);
         let path = ((cmd.forward, cmd.right, cmd.up, cmd.wbuttons), yaw);
+        // The rungs hold the hands empty (bot-combat.md 17.2): no fight, cover
+        // or look round takes the climb's keys or view there. Fighting, a
+        // climber hung 90 up mp_ship's hold ladder and held the bots under it
+        // (bot-navigation.md 3.13.49).
+        let rungs = view.on_ladder && !view.on_ground;
+        if rungs {
+            self.cover.let_go();
+        }
         if self.shoot {
             self.track(view);
             let keys = (cmd.forward, cmd.right, cmd.up, cmd.wbuttons);
-            if !clearing && let Some(aim) = self.think_armor(view, &mut cmd, yaw) {
+            if rungs {
+                // Nothing in hand to fight with.
+            } else if !clearing && let Some(aim) = self.think_armor(view, &mut cmd, yaw) {
                 [pitch, yaw] = aim;
             } else if let Some(e) = view.enemy
                 && !(clearing && view.lmg)
@@ -1608,6 +1618,34 @@ mod tests {
             (climbs.forward, climbs.angles[0]),
             (127, deg_short(-crate::nav::LADDER_PITCH))
         );
+    }
+
+    /// The rungs hold the hands empty: an enemy seen from them, a cover spot
+    /// at hand, and a cover spot held from the foot take neither the climb's
+    /// keys nor its view. Fighting, climbers hung 90 up mp_ship's hold
+    /// ladder (bot-navigation.md 3.13.49).
+    #[test]
+    fn a_fight_seen_from_the_rungs_leaves_the_climb_its_keys() {
+        use crate::bots::cover::{Peek, Spot};
+        let climb = (127, deg_short(-crate::nav::LADDER_PITCH));
+        let (mut bot, mut v) = engaged(1);
+        v.enemy.as_mut().unwrap().origin = [600.0, 0.0, 124.0];
+        v.cover = Some(Spot::new(v.origin, Peek::Stand));
+        // At the foot the fight holds the spot.
+        bot.think(&v);
+        assert!(bot.holds_cover());
+        v.on_ladder = true;
+        v.on_ground = false;
+        v.waypoint = Some([16.0, 0.0, 300.0]);
+        for _ in 0..10 {
+            let cmd = bot.think(&v);
+            assert_eq!((cmd.forward, cmd.angles[0]), climb);
+            assert!(!bot.holds_cover());
+            v.origin[2] += 5.0;
+        }
+        v.enemy = None;
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.angles[0]), climb);
     }
 
     #[test]
