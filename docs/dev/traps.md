@@ -1482,13 +1482,12 @@ otherwise.
   pmove and dropped where it missed, the spawns stayed joined, but bots
   stalled by the dropped edges: 276 to 920 stalled bot-ticks over the
   census (bot-navigation.md 3.13.35).
-- A CoD4 cmd's move keys go whole (`to_cmd4`, the wire's sign), so keys
+- A CoD4 cmd's move keys go out whole (`to_cmd4`, the wire's sign), so keys
   the brain mixes off its view run a multiple of 45 degrees from it.
-  Under `BotView::whole_keys` the walk's turning view, recall look and
-  careful look sit a multiple of 45 off the path and key it whole
-  (`heading_keys`). Sent as signs, (127, -30) ran bots 32 degrees off
-  their path and off mp_overgrown's slope, 105 stalled bot-ticks in one
-  match (bot-navigation.md 3.13.44).
+  Sent as signs, (127, -30) ran bots 32 degrees off their path and off
+  mp_overgrown's slope, 105 stalled bot-ticks in one match. Keying the
+  walk's turned views whole was measured and held, because the census's
+  stalls rose (bot-navigation.md 3.13.44).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 
