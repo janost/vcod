@@ -1182,6 +1182,13 @@ otherwise.
   190 is 304 there; a turn or a drop at that pace was never proved.
 - `bas` breaches delete a base's walls, so a bot test on a `bas` map runs a
   second graph build.
+- The move lets a standing body into mp_cassino's ledge patch where no
+  body box fits in place, and laid down there it never rises again. Every
+  way a standing bot goes down passes `Bot::no_rise` (`BotView::stand_room`
+  clear or not): the stance keys and the LMG's prone deploy, which goes
+  down through the sight button. Without it, the deploy held a bot prone
+  on the ledge for 77 s (bot-objectives.md 13.9, bot-navigation.md
+  3.13.54).
 - A vehicle moved since the build does not rebuild the graph. Once it holds
   still 20 ticks its nodes are blocked for the followers
   (`Server::park_vehicles`, `Follower::blocked`), and a bot hemmed in by them
