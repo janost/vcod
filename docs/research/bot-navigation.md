@@ -7192,6 +7192,218 @@ walking into them; 3.13.40 clipped the standing ones in `push_off`, and
 that raised the stalls too. The crowd at the hold ladder's foot (3.13.42)
 is still where most `tdm` stalls stand.
 
+### 3.13.46 mp_cassino's road, hill and ditch under a tank, traced, not fixed, 2026-12-03
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.30 and 3.13.36 left three of mp_cassino's tank spots open: a route
+that scrapes a bend by (1840..1930, -2250..-2320), the raised road's
+south bend at (2352, -2210), and a hull standing dead on the raised
+ground by (1350, -1030). Measured again on master f18965a09, release,
+`bot_match UO=1 MAPS=mp_cassino GAMETYPE=tdm TICKS=1800 STALLS=1`,
+`VCOD_BOT_THREADS=1`, seeds 1 to 400 each with its `REDRAW=1` control,
+with a temporary print of each driver's contact clock reaching 5 s
+(`LEAVE_CONTACT_MS`) and the keys in it, of each back-off, and, for the
+traced seeds, a per-tick print of the hull, keys, contact clock, the
+route's next node, the look-ahead node and each plan's nodes, and of
+each probe strike in `Physics::collide` (the probe, the normal, the
+box's end, the hull's pose). A temporary dump read the ground (a point
+trace down from z 400 under mask 0x201, then up from where it stopped)
+every 6 to 8 units over the three spots, and each graph node's three
+fits (`HullSize::radii`). Seeds are `bot_match`'s, ticks the level's.
+
+All three spots still hold contact clocks, though none of the tickets'
+own seeds plays its game again. VERIFIED (the print):
+
+- 35 clocks reach 5 s over the 800 games: 13 plain, 22 redrawn. 21 have
+  a turn in place in them, 8 forward keys only, 6 neither.
+- 6 stand on the raised road (x 2250..2460, y -1880..-2420), 3 on the
+  raised ground (x 1250..1620, y -1160..-860), 3 by the ditch
+  (x 1740..1980, y -2560..-2180).
+
+**The road is a corridor between two buildings.** VERIFIED (the dump):
+
+- A building's face at x 2269 from y -1976 to -2132, a wall at x 2458
+  from y -1948 to -2099, and the next building's corner face from
+  (2448, -2168) to (2418, -2216), x 2408 and on south of it. Between them
+  a rubble bump stands 10 to 15 over the road at (2298..2370,
+  -2012..-2108).
+- The graph's nodes along x 2352 have room for the hull's full half
+  width (70) from y -1969 to -2118, the hard fit only (52.5) from -2165
+  to -2307. Those along x 2304 fit nowhere north of y -2213. No node
+  has room for the half length (136).
+
+Two of the road's clocks traced. VERIFIED (the print):
+
+- Seed 346, bot 1: the route runs down x 2352 and turns south-west at
+  (2351, -2210) to (2304, -2256), (2303, -2302), (2351, -2351). At 179
+  to 196 units/s, yaw -93.8, the hull holds x 2344 to 2365: it does not
+  cut the bend. Contact from tick 1356 at (2350, -2023, 70) on the bump,
+  the probes striking the face at x 2269 (normal +x), then the building
+  at x 2408 (normal -x) and a parked tank (entity 186, normal (0.90,
+  0.42, 0)) standing in the corridor's south-west mouth. The hull grinds
+  at y -2156 to -2200 on forward keys, backs off at tick 1405, and the
+  clock reaches 5 s at tick 1455.
+- Seed 246, bot 4: at tick 1391 a goal at (1015, -48) routes the hull,
+  at (2340, -2157) and yaw -95, back north up the road, and from tick
+  1406 a roam leaves west through (2304, -2209) for (2111, -2165).
+  Turning in place, the back-left probe (3) strikes the wall at x 2458
+  from tick 1407; after a back-off to (2352, -2104) the turn strikes
+  again, to 5 s at tick 1506.
+- 3.13.36's "ahead" sets off behind when no route ahead reaches the goal,
+  and shuts out only the nodes behind the hull, so a route that leaves
+  sideways is planned whatever the room. INFERRED (the code).
+
+So the raised road's hull strikes its sides on the route's own line:
+the look-ahead does not take it off the road. INFERRED (the print).
+
+**The raised ground is a hill under a building's overhang.** The hill
+rises from z 23 by the route at (1438, -1053) to z 50 at (1346..1410,
+-920..-952), smooth, no step. West and north of it the building's upper
+storey reaches out over it: a trace down from z 400 meets its roof at
+z 272 over (1250..1346, -872..-1000), and a ledge's top at z 136 over
+(1362..1378, -888..-920). The route's nodes on the hill fit hard and
+wide: the fit's box, 18 to 66 over the node, ends under the overhang. VERIFIED (the
+dump).
+
+- Seed 140, bot 1: the route climbs the hill along x 1391, (1344, -1104,
+  20), (1391, -1055, 33), (1392, -1008, 39), (1393, -962, 46). From
+  (1137, -1219), yaw 15, at 200 units/s, the hull steers at the
+  look-ahead (1393, -962) from tick 342 and climbs the hill's west slope
+  60 west of the route. Contact from tick 363 at (1327, -1037, 38),
+  pitch -14, roll 9.7, yaw 66; a fight holds its keys at 0 from tick 366.
+  On every think from then on probe 2 (front left) strikes the overhang's
+  underside, normal (0, 0, -1), the box's end at (1331..1334,
+  -926..-930, 118), its top 128. The hull stands at speed 0, yaw 66.4,
+  until the clock reaches 5 s at tick 462. VERIFIED (the print).
+- Seed 123, bot 5: a back-off steered right at tick 474 arcs the hull
+  from (1456, -1098, 1) up the hill to (1400, -1027, 38). Its back probes
+  (4, 5) strike the same underside, the box's end at (1327..1361,
+  -936..-951, 118), and a sloped one, normal (0.89, 0, -0.45), at (1307,
+  -1016, 108). Under a fight's hold the hull slides west at up to 20
+  units/s and reaches 5 s at tick 592. VERIFIED (the print).
+- Seed 272 redrawn, bot 3: probe 5 strikes the underside at (1305..1308,
+  -958, 118) from a hull at (1373..1377, -1021..-1025, 40), pitch 16,
+  roll -9.5, yaw -65.3, speed 0 from tick 1336 to its 5 s at tick 1408.
+  VERIFIED (the print).
+- The Panzer IV's `suspensionTravel` is 7, `stepsize` 42,
+  `collisionFrontDist` 105, `collisionBackDist` 112, its box 70 to a
+  side (`vehicles/panzerIV_mp` in `pakuo07.pk3`). VERIFIED (the asset).
+- A probe is the box (-24, -24, -1)..(24, 24, 10) swept from 7 over the
+  origin to 105 ahead or 112 behind and 46 to a side, lifted 44 (2 plus
+  `stepsize`) along the hull's up axis (`physics::collide`, the port of
+  0x827ab, coduo-vehicles.md 12). Level, its top reaches 61 over the
+  origin; pitched 15 degrees, 105 forward, about 87. INFERRED (the
+  port, the numbers).
+- On a strike `collide` puts back the committed pose and velocity and
+  sets a push along the normal, `(n.x, n.y, 0.5 n.z)`. Under an underside
+  the push points down, with no part across, and from rest no key's
+  first step clears the probe, so the hull never gains speed: it stands
+  dead under every key, as 3.13.36's seed 130 redrawn did. `collide` is
+  the port of 0x827ab, so retail's hull would stand the same way.
+  INFERRED (the port; no retail capture on this spot).
+
+**By the ditch the hull meets an embankment and a building.** A ditch at
+z -8 runs at x 1866..1932 with a 9-unit step on its west side; west of
+it the ground is flat at z 1 to x 1812, then an embankment rises to z 25
+to 29 at x 1764..1776, and a building stands west of x 1752. VERIFIED
+(the dump).
+
+- Seed 213 redrawn, bot 0: after a back-off, keyed forward and left at
+  up to 191 units/s, the hull swings from yaw 83 to 132 and runs nose
+  first into the embankment at (1819, -2338, 29). Probe 2 strikes it at (1750..1757,
+  -2302, 76), normals (0.85, 0, 0.53) and (0.34, -0.91, 0.22), steeper
+  than the probe climbs (0.7). The roam runs out at tick 1287, and the
+  next roam's plan finds no route on every tick after (no fitting
+  neighbour of the nearest node), so the driver idles in contact, keys
+  0, to 5 s at tick 1373. VERIFIED (the print).
+- Seed 95, bot 1: the hull turns in place at (1847, -2451) from yaw -99
+  to -73 toward a waypoint at (2056, -2448); its back-left probe strikes
+  the building's face at x 1760 (the box's end at x 1784, normal +x).
+  A back-off at tick 1307 makes about 20 units, and the clock reaches 5
+  s at tick 1355. VERIFIED (the print).
+
+None of the traced clocks comes from the look-ahead cutting a bend on
+the road or by the ditch; one hull (seed 140) left its route at a bend
+for the hill. INFERRED (the print).
+
+Measured and not kept, each over the same 800 games:
+
+- "Brake", 3.13.36's: a tank faster than 120 units/s with its waypoint
+  more than 20 degrees off the nose lets the throttle go.
+- "Tight": "brake", and the throttle let go past 120 units/s too while a
+  route node short of the look-ahead's has no room for the full half
+  width.
+- "Cone": 3.13.36's "ahead" shuts out the nodes within `LOOK_AHEAD` more
+  than 50 degrees (`TURN_IN_PLACE`) off the nose, not only those behind.
+
+The runs. "Clocks" are the contact clocks that reached 5 s, split as
+above and by spot. VERIFIED (the runs and the print):
+
+| Build | run | kills | suicides | stalled | gated | clocks | turning | forward | other | road | hill | ditch | back-offs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| master | plain | 5372 | 11 | 170 | 181 | 13 | 8 | 2 | 3 | 2 | 2 | 1 | 462 |
+| master | redrawn | 5238 | 11 | 476 | 547 | 22 | 13 | 6 | 3 | 4 | 1 | 2 | 728 |
+| brake | plain | 5318 | 12 | 130 | 133 | 15 | 11 | 3 | 1 | 6 | 4 | 0 | 465 |
+| brake | redrawn | 5221 | 14 | 446 | 474 | 20 | 14 | 4 | 2 | 2 | 2 | 0 | 572 |
+| tight | plain | 5278 | 10 | 184 | 193 | 15 | 9 | 3 | 3 | 5 | 2 | 0 | 596 |
+| tight | redrawn | 5166 | 9 | 644 | 684 | 14 | 10 | 2 | 2 | 0 | 1 | 0 | 517 |
+| cone | plain | 5369 | 12 | 123 | 204 | 15 | 9 | 4 | 2 | 4 | 2 | 1 | 455 |
+| cone | redrawn | 5272 | 15 | 467 | 536 | 21 | 13 | 6 | 2 | 1 | 5 | 1 | 881 |
+
+The same on mp_kharkov, seeds 1 to 400 plain. VERIFIED (the runs and
+the print):
+
+| Build | kills | suicides | stalled | gated | clocks | turning | forward | other | back-offs |
+|---|---|---|---|---|---|---|---|---|---|
+| master | 1246 | 6 | 304 | 304 | 21 | 1 | 18 | 2 | 1532 |
+| brake | 1281 | 4 | 209 | 270 | 21 | 4 | 15 | 2 | 1403 |
+| tight | 1281 | 5 | 209 | 282 | 21 | 2 | 19 | 0 | 1399 |
+| cone | 1226 | 5 | 209 | 254 | 20 | 1 | 17 | 2 | 1450 |
+
+`bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+127). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1758 | 668 | 799 | 398 339 | 1 327 835 | 2 |
+| brake | 1740 | 669 | 807 | 403 220 | 1 246 398 | 2 |
+| tight | 1728 | 688 | 807 | 407 705 | 1 264 582 | 1 |
+| cone | 1740 | 660 | 777 | 401 818 | 1 361 463 | 2 |
+
+- VERIFIED (the runs): the clocks read 35, 35, 29 and 36 over the two
+  mp_cassino rows of each build, 21, 21, 21 and 20 on mp_kharkov. "Tight"
+  is the only one under master's count, by 6, and its kills fall 166
+  (about 2 standard errors over the two rows; one run's is about 60,
+  3.13.36's 46 to 53 over 256 games scaled to 400, INFERRED), and
+  `stalled` rises 646 to 828.
+- VERIFIED (the runs): mp_kharkov's `stalled` 304 against 209 is one
+  window chain, seed 287's, which each build's game no longer plays. A
+  `DIGEST=1` run of seeds 130 and 287 on mp_kharkov and seed 130 redrawn
+  on mp_cassino reads the same digests on master and on the measured
+  binary with every build's switch off.
+- Since 3.13.36's "ahead" landed the clocks are few, and each traced
+  one is a spot where the hull has no room the route's fits can see. A
+  rule on the driver's speed or the route's first heading moves the
+  games but not the count. INFERRED (the runs, the print).
+- None kept.
+
+Left open:
+
+- A node fit that reads what the probes reach: the overhang's underside
+  stands about 78 over the hill's nodes, past the fit box's 66, and only
+  a pitched hull's probes reach it there. The hill's nodes would need a
+  taller box where the ground slopes, or the probes themselves swept at
+  each node along its edges.
+- The raised road's corridor, where no node has room for the full half
+  width from y -2160 to -2310: a route down it scrapes on its own line,
+  and one that turns off it sideways turns in place against its walls.
+- A roam planned from a hull standing where its nearest node has no
+  fitting neighbour finds no route, and plans again every tick while the
+  driver idles in contact (seed 213 redrawn).
+- mp_kharkov's clocks are forward ones (18 of 21), four at (1944..1964,
+  -5491..-5506) and three at (-1118..-918, -2093..-2025). Not traced.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
