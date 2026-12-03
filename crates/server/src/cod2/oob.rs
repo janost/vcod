@@ -446,8 +446,8 @@ impl Cod2Server {
 
     /// A console write of a dvar: `set_cvar`, but a file root
     /// (`crate::cvars::FILE_ROOTS`) prints the dvar set's refusal
-    /// (0x80b2c22) and keeps its value, as an int dvar does with a value off
-    /// its domain (`Cvars::refusal`).
+    /// (0x80b2c22) and keeps its value, as a dvar does with a value off its
+    /// domain (`Cvars::refusal`).
     fn console_set(&mut self, name: &str, value: &str, out: &mut Redirect) {
         if crate::cvars::is_file_root(name) {
             out.print(&format!("{name} is write protected.\n"));

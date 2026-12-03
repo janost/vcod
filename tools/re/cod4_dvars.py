@@ -44,6 +44,14 @@ REG_XOR = re.compile(r"xor\s+(e\w\w),\1$")
 CALL = re.compile(r"call\s+([0-9a-f]+)")
 FLD = re.compile(r"fld\s+DWORD PTR ds:0x([0-9a-f]+)$")
 FSTP = re.compile(r"fstp\s+DWORD PTR \[esp(?:\+0x([0-9a-f]+))?\]$")
+# A flags word kept in a local (CoD2's `BG_RegisterDvars`): set, loaded,
+# or-ed and stored back.
+LOCAL_IMM = re.compile(r"mov\s+WORD PTR \[ebp-0x([0-9a-f]+)\],0x([0-9a-f]+)$")
+LOCAL_REG = re.compile(r"mov\s+WORD PTR \[ebp-0x([0-9a-f]+)\],([a-d])x$")
+LOAD_LOCAL = re.compile(r"movzx\s+(e\w\w),WORD PTR \[ebp-0x([0-9a-f]+)\]$")
+REG_OR = re.compile(r"or\s+(e\w\w),0x([0-9a-f]+)$")
+# Any other write to a register: what the reader knew of it is gone.
+REG_DEST = re.compile(r"\w+\s+(e[a-ds][xip]|e[sd]i),")
 
 
 def sections(path):
@@ -78,21 +86,21 @@ def dword(data, secs, va):
 
 
 def calls(path, data, secs):
-    """Each call's target and the `[esp+N]` arguments stored before it."""
+    """Each call's address, target and the `[esp+N]` arguments stored before it."""
     asm = subprocess.run(
         ["objdump", "-d", "-M", "intel", "--no-show-raw-insn", path],
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    args, regs, top = {}, {}, None
+    args, regs, top, local = {}, {}, None, {}
     for line in asm.splitlines():
         parts = line.split("\t")
         if len(parts) < 2:
             continue
         ins = parts[-1].strip()
         if m := CALL.match(ins):
-            yield int(m.group(1), 16), args
+            yield int(parts[0].strip().rstrip(":"), 16), int(m.group(1), 16), args
             # The callee clobbers eax, ecx and edx; ebx, esi and edi live on.
             args, top = {}, None
             regs = {r: v for r, v in regs.items() if r in ("ebx", "esi", "edi")}
@@ -115,8 +123,26 @@ def calls(path, data, secs):
             regs[m.group(1)] = int(m.group(2), 16)
         elif m := REG_XOR.match(ins):
             regs[m.group(1)] = 0
+        elif m := LOCAL_IMM.match(ins):
+            local[m.group(1)] = int(m.group(2), 16)
+        elif m := LOCAL_REG.match(ins):
+            if (v := regs.get(f"e{m.group(2)}x")) is not None:
+                local[m.group(1)] = v & 0xFFFF
+            else:
+                local.pop(m.group(1), None)
+        elif m := LOAD_LOCAL.match(ins):
+            if m.group(2) in local:
+                regs[m.group(1)] = local[m.group(2)]
+            else:
+                regs.pop(m.group(1), None)
+        elif (m := REG_OR.match(ins)) and m.group(1) in regs:
+            regs[m.group(1)] |= int(m.group(2), 16)
         elif ins.startswith(("ret", "jmp")):
-            args, regs, top = {}, {}, None
+            args, regs, top, local = {}, {}, None, {}
+        elif ins.startswith(("movzx eax,ax", "movzx  eax,ax")) or "eax,ax" in ins:
+            pass
+        elif m := REG_DEST.match(ins):
+            regs.pop(m.group(1), None)
 
 
 def show(kind, field, v):
@@ -139,7 +165,7 @@ def main():
     secs = sections(path)
     found = []
     kinds = {}
-    for target, args in calls(path, data, secs):
+    for _, target, args in calls(path, data, secs):
         name = cstring(data, secs, args.get(0, 0))
         if name is None:
             continue

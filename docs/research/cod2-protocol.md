@@ -2667,6 +2667,242 @@ own, and a missile's CoD2's from the start (`Cod2Level::missile_entities`).
   `Call of Duty 2`, `118`, `1.3` (9). VERIFIED live. vcod's CoD2 server sends
   the same.
 
+#### 15.4.1 Registrations and domains
+
+- **The register functions.** Each is a wrapper that calls the common
+  register at 0x80b3f22 with the type in `[esp+4]`: bool 0x80b3fd2 (type 0;
+  name, value, flags), float 0x80b408c (1; name, value, min, max, flags),
+  int 0x80b403a (5; name, value, min, max, flags), string 0x80b4232 (7;
+  name, value, flags), colour 0x80b4300 (8; name, r, g, b, a, flags). The
+  vec2, vec3, vec4 and enum wrappers (0x80b40de, 0x80b4148, 0x80b41ba,
+  0x80b4292; types 2, 3, 4, 6) have no caller. VERIFIED (the instructions).
+  None takes a description, unlike CoD4's.
+- **The domain test** (0x80b21dc, a jump table at 0x814eee0 on the type): a
+  bool, string or colour always passes; an int passes `min <= v <= max`
+  (0x80b221d..0x80b224c); a float passes unless `min > v` or `v > max`
+  under `fucompp` (0x80b2251..0x80b2290), so a NaN passes. VERIFIED (the
+  instructions).
+- **The domain line** (0x80b245c, `Domain is ...`, file 0x106f20..0x107200):
+  an int bound at `INT_MIN` or `INT_MAX`, or a float one at `-FLT_MAX` or
+  `FLT_MAX` (0x814f230, 0x814f234), drops out of the sentence: `any
+  integer`, `any integer %i or smaller`, `any integer %i or bigger`, `any
+  integer from %i to %i`, and `any number` with `%g` the same way
+  (0x80b24c8..0x80b2636); a bool reads `0 or 1`. VERIFIED (the
+  instructions).
+- **The stored value.** A dvar holds a number, and its string is that
+  number rendered (0x80b187c, a jump table at 0x814ee70): `1` or `0` for a
+  bool, `%g` for a float (0x814ee48), `%i` for an int (0x814ee45).
+  VERIFIED (the instructions). The refusal's first line quotes the value
+  rendered the same way (0x80b2b77). VERIFIED (the instructions).
+- **The console query** (0x8063057, `Dvar_Command` by its shape, INFERRED)
+  prints `"%s" is: "%s^7" default: "%s^7"` (0x8140b00, at 0x80630c1), a
+  latched line (0x8140b21) when one waits, then the domain line of every
+  dvar (0x80b2866, at 0x8063114), string ones included (`Domain is any
+  text`). VERIFIED (the instructions).
+
+`tools/re/cod2_dvars.py` reads every registration whose name is an
+immediate: 208 calls, 46 of them strings with no domain; 16 more take their
+name from a register (the `dvar_*` and `set*` console commands). A dvar
+registered from two places has a row for each. The int, float and bool
+ones, in call order, each row read at its call:
+
+| Dvar | Type | Default | Min | Max | Flags | Call | Label |
+|---|---|---|---|---|---|---|---|
+| `dedicated` | int | 2 | 0 | 2 | 0x1040 | 0x8061dbd | VERIFIED |
+| `com_maxfps` | int | 85 | 0 | 1000 | 0x1001 | 0x8061dee | VERIFIED |
+| `developer` | int | 0 | 0 | 2 | 0x1000 | 0x8061e1f | VERIFIED |
+| `developer_script` | bool | 0 |  |  | 0x1000 | 0x8061e40 | VERIFIED |
+| `logfile` | int | 0 | 0 | 2 | 0x1000 | 0x8061e71 | VERIFIED |
+| `timescale` | float | 1 | 0.001 | 1000 | 0x1088 | 0x8061ea5 | VERIFIED |
+| `fixedtime` | int | 0 | 0 | 1000 | 0x1080 | 0x8061ed6 | VERIFIED |
+| `viewlog` | int | 0 | 0 | 2 | 0x1080 | 0x8061f07 | VERIFIED |
+| `sv_paused` | int | 0 | 0 | 2 | 0x1040 | 0x8061f38 | VERIFIED |
+| `cl_paused` | int | 0 | 0 | 2 | 0x1040 | 0x8061f69 | VERIFIED |
+| `sv_running` | bool | 0 |  |  | 0x1040 | 0x8061f8a | VERIFIED |
+| `com_introPlayed` | bool | 0 |  |  | 0x1001 | 0x8061fb7 | VERIFIED |
+| `com_animCheck` | bool | 0 |  |  | 0x1000 | 0x8061fd8 | VERIFIED |
+| `showpackets` | bool | 0 |  |  | 0x1000 | 0x806b8db | VERIFIED |
+| `showdrop` | bool | 0 |  |  | 0x1000 | 0x806b8fc | VERIFIED |
+| `packetDebug` | bool | 0 |  |  | 0x1000 | 0x806b91d | VERIFIED |
+| `net_profile` | int | 0 | 0 | 2 | 0x1000 | 0x806b95d | VERIFIED |
+| `net_showprofile` | int | 0 | 0 | 3 | 0x1000 | 0x806b98e | VERIFIED |
+| `net_lanauthorize` | bool | 0 |  |  | 0x1000 | 0x806b9af | VERIFIED |
+| `sv_maxclients` | int | 20 | 1 | 64 | 0x1025 | 0x8092dbf | VERIFIED |
+| `protocol` | int | 118 | 118 | 118 | 0x1044 | 0x8093b4b | VERIFIED |
+| `sv_privateClients` | int | 0 | 0 | 64 | 0x1004 | 0x8093b98 | VERIFIED |
+| `sv_maxclients` | int | 20 | 1 | 64 | 0x1025 | 0x8093bc9 | VERIFIED |
+| `sv_punkbuster` | bool | 0 |  |  | 0x1015 | 0x8093c0b | VERIFIED |
+| `sv_maxRate` | int | 0 | 0 | 25000 | 0x1005 | 0x8093c3c | VERIFIED |
+| `sv_minPing` | int | 0 | 0 | 999 | 0x1005 | 0x8093c6d | VERIFIED |
+| `sv_maxPing` | int | 0 | 0 | 999 | 0x1005 | 0x8093c9e | VERIFIED |
+| `sv_floodProtect` | bool | 1 |  |  | 0x1005 | 0x8093cbf | VERIFIED |
+| `sv_allowAnonymous` | bool | 0 |  |  | 0x1004 | 0x8093ce0 | VERIFIED |
+| `sv_showCommands` | bool | 0 |  |  | 0x1000 | 0x8093d01 | VERIFIED |
+| `sv_disableClientConsole` | bool | 0 |  |  | 0x1008 | 0x8093d22 | VERIFIED |
+| `sv_voice` | bool | 0 |  |  | 0x100d | 0x8093d43 | VERIFIED |
+| `sv_voiceQuality` | int | 1 | 0 | 9 | 0x1008 | 0x8093d74 | VERIFIED |
+| `sv_cheats` | bool | 0 |  |  | 0x1018 | 0x8093d95 | VERIFIED |
+| `sv_serverid` | int | 0 | -2147483648 | 2147483647 | 0x1048 | 0x8093dc6 | VERIFIED |
+| `sv_pure` | bool | 1 |  |  | 0x100c | 0x8093de7 | VERIFIED |
+| `sv_fps` | int | 20 | 10 | 1000 | 0x1000 | 0x8093ede | VERIFIED |
+| `sv_timeout` | int | 240 | 0 | 1800 | 0x1000 | 0x8093f0f | VERIFIED |
+| `sv_zombietime` | int | 2 | 0 | 1800 | 0x1000 | 0x8093f40 | VERIFIED |
+| `sv_allowDownload` | bool | 1 |  |  | 0x1001 | 0x8093f61 | VERIFIED |
+| `sv_reconnectlimit` | int | 3 | 0 | 1800 | 0x1001 | 0x8093f92 | VERIFIED |
+| `sv_padPackets` | int | 0 | 0 | 2147483647 | 0x1000 | 0x8093fc3 | VERIFIED |
+| `sv_packet_info` | bool | 0 |  |  | 0x1000 | 0x8094032 | VERIFIED |
+| `sv_showAverageBPS` | bool | 0 |  |  | 0x1000 | 0x8094053 | VERIFIED |
+| `sv_kickBanTime` | float | 300 | 0 | 3600 | 0x1000 | 0x8094087 | VERIFIED |
+| `sv_debugRate` | bool | 0 |  |  | 0x1000 | 0x80940ea | VERIFIED |
+| `sv_debugReliableCmds` | bool | 0 |  |  | 0x1000 | 0x809410b | VERIFIED |
+| `com_expectedHunkUsage` | int | 0 | 0 | 2147483647 | 0x1040 | 0x809415d | VERIFIED |
+| `sv_wwwDownload` | bool | 0 |  |  | 0x1001 | 0x809417e | VERIFIED |
+| `sv_wwwDlDisconnected` | bool | 0 |  |  | 0x1001 | 0x80941c0 | VERIFIED |
+| `fs_debug` | int | 0 | 0 | 2 | 0x1000 | 0x80a2c76 | VERIFIED |
+| `fs_copyfiles` | bool | 0 |  |  | 0x1010 | 0x80a2c97 | VERIFIED |
+| `fs_useOldAssets` | bool | 0 |  |  | 0x1000 | 0x80a2d1d | VERIFIED |
+| `fs_restrict` | bool | 0 |  |  | 0x1010 | 0x80a2da0 | VERIFIED |
+| `fs_ignoreLocalized` | bool | 0 |  |  | 0x10a0 | 0x80a2dc1 | VERIFIED |
+| `com_hunkMegs` | int | 160 | 1 | 512 | 0x1021 | 0x80ab9ca | VERIFIED |
+| `sv_cheats` | bool | 0 |  |  | 0x1018 | 0x80b515c | VERIFIED |
+| `ttycon` | bool | 1 |  |  | 0x1010 | 0x80d3cf6 | VERIFIED |
+| `net_port` | int | 28960 | 0 | 999999 | 0x1010 | 0x80d59ca | VERIFIED |
+| `net_noudp` | bool | 0 |  |  | 0x1010 | 0x80d5a79 | VERIFIED |
+| `snd_errorOnMissing` | bool | 0 |  |  | 0x1001 | 0x80d6c99 | VERIFIED |
+| `jump_height` | float | 39 | 0 | 128 | 0x1180 | 0x80dc64f | VERIFIED |
+| `jump_stepSize` | float | 18 | 0 | 64 | 0x1180 | 0x80dc683 | VERIFIED |
+| `jump_slowdownEnable` | bool | 1 |  |  | 0x1180 | 0x80dc6a4 | VERIFIED |
+| `jump_ladderPushVel` | float | 128 | 0 | 1024 | 0x1180 | 0x80dc6d8 | VERIFIED |
+| `jump_spreadAdd` | float | 64 | 0 | 512 | 0x1180 | 0x80dc70c | VERIFIED |
+| `mantle_enable` | bool | 1 |  |  | 0x1180 | 0x80dcfb7 | VERIFIED |
+| `mantle_debug` | bool | 0 |  |  | 0x1180 | 0x80dcfe0 | VERIFIED |
+| `mantle_check_range` | float | 20 | 0 | 128 | 0x1180 | 0x80dd01c | VERIFIED |
+| `mantle_check_radius` | float | 0.1 | 0 | 15 | 0x1180 | 0x80dd058 | VERIFIED |
+| `mantle_check_angle` | float | 60 | 0 | 180 | 0x1180 | 0x80dd094 | VERIFIED |
+| `mantle_view_yawcap` | float | 60 | 0 | 180 | 0x1180 | 0x80dd0d0 | VERIFIED |
+| `player_view_pitch_up` | float | 85 | 0 | 90 | 0x1180 | 0x80de86e | VERIFIED |
+| `player_view_pitch_down` | float | 85 | 0 | 90 | 0x1180 | 0x80de8aa | VERIFIED |
+| `bg_ladder_yawcap` | float | 100 | 0 | 360 | 0x1180 | 0x80de8e6 | VERIFIED |
+| `bg_prone_yawcap` | float | 85 | 0 | 360 | 0x1180 | 0x80de922 | VERIFIED |
+| `bg_foliagesnd_minspeed` | float | 40 | 0 | 3.40282e+38 | 0x1180 | 0x80de95e | VERIFIED |
+| `bg_foliagesnd_maxspeed` | float | 180 | 0 | 3.40282e+38 | 0x1180 | 0x80de99a | VERIFIED |
+| `bg_foliagesnd_slowinterval` | int | 1500 | 0 | 2147483647 | 0x1180 | 0x80de9d3 | VERIFIED |
+| `bg_foliagesnd_fastinterval` | int | 500 | 0 | 2147483647 | 0x1180 | 0x80dea0c | VERIFIED |
+| `bg_foliagesnd_resetinterval` | int | 500 | 0 | 2147483647 | 0x1180 | 0x80dea45 | VERIFIED |
+| `bg_fallDamageMinHeight` | float | 256 | 1 | 3.40282e+38 | 0x1188 | 0x80dea81 | VERIFIED |
+| `bg_fallDamageMaxHeight` | float | 480 | 1 | 3.40282e+38 | 0x1188 | 0x80deabd | VERIFIED |
+| `inertiaMax` | float | 50 | 0 | 1000 | 0x1180 | 0x80deaf9 | VERIFIED |
+| `inertiaDebug` | bool | 0 |  |  | 0x1180 | 0x80deb22 | VERIFIED |
+| `inertiaAngle` | float | 0 | -1 | 1 | 0x1180 | 0x80deb5e | VERIFIED |
+| `friction` | float | 5.5 | 0 | 100 | 0x1180 | 0x80deb9a | VERIFIED |
+| `stopspeed` | float | 100 | 0 | 1000 | 0x1180 | 0x80debd6 | VERIFIED |
+| `bg_swingSpeed` | float | 0.2 | 0 | 1 | 0x1080 | 0x80dec0a | VERIFIED |
+| `bg_bobAmplitudeStanding` | float | 0.007 | 0 | 1 | 0x1180 | 0x80dec46 | VERIFIED |
+| `bg_bobAmplitudeDucked` | float | 0.0075 | 0 | 1 | 0x1180 | 0x80dec82 | VERIFIED |
+| `bg_bobAmplitudeProne` | float | 0.03 | 0 | 1 | 0x1180 | 0x80decbe | VERIFIED |
+| `bg_bobMax` | float | 8 | 0 | 36 | 0x1180 | 0x80decfa | VERIFIED |
+| `bg_aimSpreadMoveSpeedThreshold` | float | 11 | 0 | 300 | 0x1180 | 0x80ded36 | VERIFIED |
+| `player_breath_hold_time` | float | 4.5 | 0 | 30 | 0x1180 | 0x80ded72 | VERIFIED |
+| `player_breath_gasp_time` | float | 1 | 0 | 30 | 0x1180 | 0x80dedae | VERIFIED |
+| `player_breath_fire_delay` | float | 0 | 0 | 30 | 0x1180 | 0x80dedea | VERIFIED |
+| `player_breath_gasp_scale` | float | 4.5 | 0 | 50 | 0x1180 | 0x80dee26 | VERIFIED |
+| `player_breath_hold_lerp` | float | 4 | 0 | 50 | 0x1180 | 0x80dee62 | VERIFIED |
+| `player_breath_gasp_lerp` | float | 6 | 0 | 50 | 0x1180 | 0x80dee9e | VERIFIED |
+| `player_breath_snd_lerp` | float | 2 | 0 | 100 | 0x1180 | 0x80deeda | VERIFIED |
+| `player_breath_snd_delay` | float | 1 | 0 | 2 | 0x1180 | 0x80def16 | VERIFIED |
+| `player_toggleBinoculars` | bool | 1 |  |  | 0x1100 | 0x80def3f | VERIFIED |
+| `player_scopeExitOnDamage` | bool | 0 |  |  | 0x1180 | 0x80def68 | VERIFIED |
+| `player_adsExitDelay` | int | 0 | 0 | 1000 | 0x1180 | 0x80defa1 | VERIFIED |
+| `player_moveThreshhold` | float | 10 | 1e-08 | 20 | 0x11c0 | 0x80defdd | VERIFIED |
+| `player_footstepsThreshhold` | float | 0 | 0 | 50000 | 0x11c0 | 0x80df019 | VERIFIED |
+| `player_strafeSpeedScale` | float | 0.8 | 0 | 20 | 0x1180 | 0x80df055 | VERIFIED |
+| `player_backSpeedScale` | float | 0.7 | 0 | 20 | 0x1180 | 0x80df091 | VERIFIED |
+| `player_spectateSpeedScale` | float | 2 | 0 | 20 | 0x1180 | 0x80df0cd | VERIFIED |
+| `player_turnAnims` | bool | 0 |  |  | 0x1180 | 0x80df0f6 | VERIFIED |
+| `player_dmgtimer_timePerPoint` | float | 100 | 0 | 3.40282e+38 | 0x1180 | 0x80df12a | VERIFIED |
+| `player_dmgtimer_maxTime` | float | 750 | 0 | 3.40282e+38 | 0x1180 | 0x80df15e | VERIFIED |
+| `player_dmgtimer_minScale` | float | 0 | 0 | 1 | 0x1180 | 0x80df192 | VERIFIED |
+| `player_dmgtimer_stumbleTime` | int | 500 | 0 | 2000 | 0x1180 | 0x80df1c3 | VERIFIED |
+| `player_dmgtimer_flinchTime` | int | 500 | 0 | 2000 | 0x1180 | 0x80df1f4 | VERIFIED |
+| `sv_cheats` | bool | 0 |  |  | 0x1000 | 0x81084c1 | VERIFIED |
+| `sv_maxclients` | int | 20 | 1 | 64 | 0x1025 | 0x8108567 | VERIFIED |
+| `g_synchronousClients` | bool | 0 |  |  | 0x1008 | 0x8108588 | VERIFIED |
+| `g_logSync` | bool | 0 |  |  | 0x1001 | 0x81085ca | VERIFIED |
+| `dedicated` | int | 0 | 0 | 2 | 0x1020 | 0x810863d | VERIFIED |
+| `dedicated` | int | 0 | 0 | 2 | 0x1040 | 0x8108679 | VERIFIED |
+| `g_speed` | int | 190 | -2147483648 | 2147483647 | 0x1000 | 0x81086a5 | VERIFIED |
+| `g_gravity` | float | 800 | 1 | 3.40282e+38 | 0x1000 | 0x81086d9 | VERIFIED |
+| `g_knockback` | float | 1000 | -3.40282e+38 | 3.40282e+38 | 0x1000 | 0x810870d | VERIFIED |
+| `g_weaponAmmoPools` | bool | 0 |  |  | 0x1000 | 0x810872e | VERIFIED |
+| `g_maxDroppedWeapons` | int | 16 | 1 | 32 | 0x1000 | 0x810875f | VERIFIED |
+| `g_inactivity` | int | 0 | 0 | 2147483647 | 0x1000 | 0x8108790 | VERIFIED |
+| `g_debugDamage` | bool | 0 |  |  | 0x1080 | 0x81087b1 | VERIFIED |
+| `g_debugBullets` | int | 0 | -3 | 6 | 0x1080 | 0x81087e2 | VERIFIED |
+| `g_playerCollisionEjectSpeed` | int | 25 | 0 | 32000 | 0x1001 | 0x8108834 | VERIFIED |
+| `g_dropForwardSpeed` | float | 10 | 0 | 1000 | 0x1001 | 0x8108868 | VERIFIED |
+| `g_dropUpSpeedBase` | float | 10 | 0 | 1000 | 0x1001 | 0x810889c | VERIFIED |
+| `g_dropUpSpeedRand` | float | 5 | 0 | 1000 | 0x1001 | 0x81088d0 | VERIFIED |
+| `g_clonePlayerMaxVelocity` | float | 80 | 0 | 3.40282e+38 | 0x1001 | 0x8108904 | VERIFIED |
+| `voice_global` | bool | 0 |  |  | 0x1001 | 0x8108925 | VERIFIED |
+| `voice_localEcho` | bool | 0 |  |  | 0x1001 | 0x8108946 | VERIFIED |
+| `voice_deadChat` | bool | 0 |  |  | 0x1001 | 0x8108967 | VERIFIED |
+| `g_allowVote` | bool | 1 |  |  | 0x1000 | 0x8108988 | VERIFIED |
+| `g_listEntity` | bool | 0 |  |  | 0x1000 | 0x81089a9 | VERIFIED |
+| `g_deadChat` | bool | 0 |  |  | 0x1001 | 0x81089ca | VERIFIED |
+| `g_voiceChatTalkingDuration` | int | 500 | 0 | 10000 | 0x1001 | 0x81089fb | VERIFIED |
+| `g_smoothClients` | bool | 1 |  |  | 0x1000 | 0x8108b5c | VERIFIED |
+| `g_antilag` | bool | 1 |  |  | 0x1005 | 0x8108b7d | VERIFIED |
+| `g_oldVoting` | bool | 1 |  |  | 0x1001 | 0x8108b9e | VERIFIED |
+| `g_voteAbstainWeight` | float | 0.5 | 0 | 1 | 0x1001 | 0x8108bd2 | VERIFIED |
+| `g_no_script_spam` | bool | 0 |  |  | 0x1000 | 0x8108bf3 | VERIFIED |
+| `g_debugLocDamage` | bool | 0 |  |  | 0x1080 | 0x8108c14 | VERIFIED |
+| `g_friendlyfireDist` | float | 256 | 0 | 15000 | 0x1080 | 0x8108c48 | VERIFIED |
+| `g_friendlyNameDist` | float | 15000 | 0 | 15000 | 0x1080 | 0x8108c7c | VERIFIED |
+| `player_meleeRange` | float | 64 | 0 | 1000 | 0x1080 | 0x8108cb0 | VERIFIED |
+| `player_meleeWidth` | float | 10 | 0 | 1000 | 0x1080 | 0x8108ce4 | VERIFIED |
+| `player_meleeHeight` | float | 10 | 0 | 1000 | 0x1080 | 0x8108d18 | VERIFIED |
+| `g_dumpAnims` | int | -1 | -1 | 1023 | 0x1080 | 0x8108d49 | VERIFIED |
+| `g_useholdtime` | int | 0 | 0 | 2147483647 | 0x1000 | 0x8108d7a | VERIFIED |
+| `g_useholdspawndelay` | int | 1 | 0 | 10 | 0x1081 | 0x8108dab | VERIFIED |
+| `g_mantleBlockTimeBuffer` | int | 500 | 0 | 60000 | 0x1080 | 0x8108ddc | VERIFIED |
+| `loc_language` | int | 0 | 0 | 14 | 0x1021 | 0x813818f | VERIFIED |
+| `loc_forceEnglish` | bool | 0 |  |  | 0x1021 | 0x81381b0 | VERIFIED |
+| `loc_translate` | bool | 1 |  |  | 0x1020 | 0x81381d1 | VERIFIED |
+| `loc_warnings` | bool | 0 |  |  | 0x1000 | 0x81381f2 | VERIFIED |
+| `loc_warningsAsErrors` | bool | 0 |  |  | 0x1000 | 0x8138213 | VERIFIED |
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane with
+`crates/cod2/tests/fixtures/dvars/probe_dvars.gsc` through
+`tools/run_probe_cod2_gsc.sh` (`toujane.txt`, its `made by:` line the
+recipe). VERIFIED, the capture:
+
+- Command-line `+set`s off the domain read back clamped at the
+  registration: `g_dropForwardSpeed 2000` reads `1000`,
+  `g_voteAbstainWeight -1` `0`, `g_playerCollisionEjectSpeed 40000`
+  `32000`, `g_useholdtime -5` `0`. One on it reads back rendered:
+  `g_dropUpSpeedRand 7.50` reads `7.5`.
+- `+set g_gravity 0` reads `800`: the clamp to 1, then the level's
+  worldspawn sets 800 over it (INFERRED, from the read alone).
+- Script `setCvar`s off the domain print the two lines and keep the value,
+  for floats (`g_dropForwardSpeed 5000`: `Domain is any number from 0 to
+  1000`; `g_gravity 0.5`: `Domain is any number 1 or bigger`) and ints
+  (`g_useholdtime -1`: `Domain is any integer 0 or bigger`). Ones on it
+  read back rendered: `g_mantleBlockTimeBuffer 07` reads `7`,
+  `g_playerCollisionEjectSpeed 2.9` reads `2`.
+
+vcod: `cvars::Domain` and `Cvars::register_domain` model the int and float
+domains: the clamp at the registration, the refusal and its two lines, and
+the rendered value a set stores. The level registers the `G_InitGame` dvars
+vcod reads (`builtins::cvar::COD2_DVARS`): `g_speed`, `g_gravity`,
+`g_knockback`, `g_maxDroppedWeapons`, `g_playerCollisionEjectSpeed`, the
+three `g_drop*Speed*`, `g_clonePlayerMaxVelocity`,
+`g_voiceChatTalkingDuration`, `g_voteAbstainWeight`, `g_friendlyfireDist`,
+the three `player_melee*`, `g_useholdtime` and `g_mantleBlockTimeBuffer`.
+Gate `game::cod2_dvars_ab` replays the capture's `+set`s and reads, and
+matches each refusal's two lines. Not modelled: the engine's and
+`BG_RegisterDvars`' domains, a bool's `1`/`0`, and the query's spacing and
+domain line (vcod prints `is:"%s^7"`).
+
 ### 15.5 Server commands
 
 - `Scr_ConstructMessageString` (0x8110720) packs a localized string behind a

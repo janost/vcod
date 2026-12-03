@@ -1244,12 +1244,13 @@ Addresses are `cod2_lnxded`'s unless marked Mac.
 - So the ring's walk never reads a size off 1..32, and the 32-slot array
   is never overrun.
 
-vcod: `Cvars::register_int` registers CoD2's int dvars with their domains
-at the level's load (`builtins::cvar::COD2_INT_DVARS`, so far only
-`g_maxDroppedWeapons`) and clamps a value already set; `Cvars::set` refuses
-a value off a domain, and the CoD2 console prints `Cvars::refusal`'s two
-lines. `item::hold_drop` still clamps what it reads to 1..32, for 1.5b and
-UO, whose cvar has no domain. Test
+vcod: `Cvars::register_domain` registers the CoD2 game's int and float
+dvars vcod reads with their domains at the level's load
+(`builtins::cvar::COD2_DVARS`, `cod2-protocol.md` 15.4.1) and clamps a
+value already set; `Cvars::set` refuses a value off a domain, and the CoD2
+console prints `Cvars::refusal`'s two lines. `item::hold_drop` still
+clamps what it reads to 1..32, for 1.5b and UO, whose cvar has no domain.
+Test
 `an_int_dvar_clamps_at_registration_and_refuses_off_its_domain`
 (`cvars`).
 
