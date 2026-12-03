@@ -6910,6 +6910,103 @@ the rungs, a goal that moves under a plan from the floor, and the holds
 chained behind each other. Not fixed. On the fix's `tdm` 145-288 the
 foot still holds stall lines (seeds 182, 207, 216, 232).
 
+### 3.13.45 Push-off flights back on the rungs: a body or the aim, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+8dd46c22b. 3.13.40 left the push-off flights that come back onto the
+rungs with no body in the way. Traced with a temporary per-tick print of
+the bot's origin, velocity, keys, view, `push_off`, `pushed_off`, enemy
+and the bodies within 120, a print of each `Pmove` step the server ran on
+its cmds, and `push_off`'s copy run again from the same playerstate,
+frame by frame. The sample: `tdm` mp_ship 10 bots 12 000 ticks seeds 1-40
+and `ship_stalls` seeds 1-479 odd, 902 push-offs. VERIFIED (the prints):
+
+- Where nothing touches the flight, it is the copy's: 787 of 821 such
+  flights land where the copy lands, to the unit, on the same tick. The
+  split cmds on the rungs (`nav::tick_times`) part the two by about a
+  unit: the 500 ms jump cooldown can refuse the tick's first cmd, and the
+  jump goes on the second. `tdm` seed 12, bot 1 at 283 950 ms: (3274.5,
+  565.4, -33.4) after the jump tick against the copy's (3273.5, 565.3,
+  -31.6), both landing at (3253, 565, -64). The brake flies as the
+  copy's.
+- 16 flights came back onto the rungs, 14 in `tdm` and 2 in
+  `ship_stalls`, each 7 ticks after the jump, when the re-grab lock
+  (`pm_ladderJumpTime`, 300 ms) has lifted and the air's 30-unit ladder
+  trace along the view, which the brake keeps facing the rungs, reaches
+  them.
+- 12 of the 16 ran into a body. Most stood in the flight, and the jump
+  tick's velocity already reads clipped off the copy's: `tdm` seed 5,
+  bot 3 at (3808, 75, 307), (98, -54) against (128, 0), with bot 9 at
+  (3823, 101, 304). Two walked into it: `tdm` seed 33, bot 2 at (3369,
+  -392, 72), stopped at x 3392 by bot 4 walking west to (3422, -389,
+  56).
+- 4 were turned by the aim. With an enemy in sight `Bot::engage` took the
+  view and the keys on the jump tick and through the brake, and the jump
+  reflects off the view (cod11-mantle.md, "Off a ladder"), so it went
+  along the face. `tdm` seed 12, bot 1 at the hold ladder's foot (3280,
+  589, -50), view yaw 260 against the push-off's 0, keys right 127: the
+  flight ran at (-24, -126) along the face and grabbed the rungs at
+  (3280, 563, -30). Two of the four (seeds 12 and 34) had no body within
+  69 of the flight.
+- 64 of `tdm`'s 572 push-offs flew under the aim; in 34 of them the jump
+  tick's velocity was off the copy's.
+
+INFERRED (the prints): no flight came back onto the rungs on its own.
+3.13.40's latch counted the ticks it held a push-off off, and at the hold
+ladder's foot those are the crowd's bodies (3.13.42) and the fights.
+
+Two fixes were measured, each with a test of the jump tick after ten
+ticks of fighting on the rungs, where master sent forward 127, up -127
+and the fight's aim. VERIFIED (the first fix's test, run both ways; the
+second's makes the same first assertion):
+
+- **The flight owned**: from the jump to the landing (`Bot::pushed_off`)
+  the fight neither aims nor sets the keys, nor does a frag near; the
+  push-off flies on what `push_off` proved.
+- **The jump owned**: only the jump tick faces the rungs against the
+  fight; through the brake the fight keeps the view and the brake's keys
+  are turned under it (`rekey`), the same pace toward the rungs.
+
+Measured, master against both over the same draws, `VCOD_BOT_THREADS=1`.
+`ship_stalls` is 3.12's set (seeds 1-1535 odd): stalled / falls /
+deaths, edges given up (by a body). `tdm` is `bot_match` mp_ship 10 bots
+12 000 ticks `STALLS=1`: stalled, gated, kills, edges given up (by a
+body). `carentan` and `arnhem` are `bot_match` `tdm` 10 bots 6 000 ticks
+seeds 1-32 on mp_carentan (1.1) and mp_arnhem (UO). The master rows read
+3.13.42's last fix rows to the count. VERIFIED (the runs):
+
+| Set | master 8dd46c22b | flight owned | jump owned |
+|---|---|---|---|
+| `ship_stalls` | 162 / 2 / 0, 3 065 (271) | the same | the same |
+| `tdm` 1-72 | 2, 60, 12 834, 28 109 (6 262) | 199, 489, 12 782, 27 914 (6 190) | 593, 796, 12 778, 27 896 (6 096) |
+| `tdm` 73-144 | 23, 204, 12 825, 26 849 (5 920) | 74, 250, 12 735, 27 192 (5 944) | 54, 176, 12 737, 27 398 (5 936) |
+| `tdm` 1-72 redrawn | 124, 199, 12 688, 27 543 (6 414) | 110, 199, 12 713, 27 696 (5 971) | 154, 353, 12 768, 27 336 (5 967) |
+| `tdm`, the three | 149, 463, 38 347 | 383, 938, 38 230 | 801, 1 325, 38 283 |
+| `carentan` | 3, 55, 4 158, 8 186 (2 314) | the same | the same |
+| `arnhem` | 99, 101, 2 952, 7 612 (1 823) | the same | the same |
+
+- VERIFIED (the runs): `ship_stalls` plays with fire off, so no bot
+  fights and every build reads the same; `carentan` and `arnhem` read
+  the same to every count. On `tdm` 50 to 57 of each draw's 72 matches
+  play otherwise with either fix. The `tdm` suicides, falls among them,
+  read 42 on master, 48 with the flight owned and 47 with the jump owned.
+- VERIFIED (the runs, `STALLS=1`): the stalls either fix adds stand at
+  the hold ladder's foot (the flight owned: seeds 62, 71 and 79, climbers
+  on the rungs at (3280, ±(436..577), -61..-39) with the head waypoint;
+  the jump owned: seeds 37 and 71, on the floor at (3257..3311, 613..682,
+  -64)), at the ladder at (3469, 340) (seeds 1 and 19) and in the hull
+  crease at (2189..2317, -293..-486, -64..-41) (seeds 50 and 54). Not
+  traced.
+- Neither kept: the `tdm` stalls rise over master on the three draws (149
+  to 383 and 801) and so do the suicides. INFERRED (the counts): the
+  fights' push-offs move most matches, and the stalls a few of them add
+  outweigh the four flights a sample of 40 sent back onto the rungs.
+
+Left open: the flights a body sends back onto the rungs, standing or
+walking into them; 3.13.40 clipped the standing ones in `push_off`, and
+that raised the stalls too. The crowd at the hold ladder's foot (3.13.42)
+is still where most `tdm` stalls stand.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
