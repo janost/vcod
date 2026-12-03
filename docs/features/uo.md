@@ -50,7 +50,8 @@ On foot:
 - `+sprint` (Alt, rebindable) sprints with UO's gun pose, breaths and
   footsteps.
 - An LMG's sight deploys its bipod on sandbags, at a `trigger_mount` or
-  prone.
+  prone; the view weapon runs the deploy, rests on the sight and breaks
+  down.
 - The sight cooks a pulled grenade.
 - No lying down in water: the prone check treats it as UO's does.
 - Prediction runs UO's movement: 1.5's plus sprint, the fatigue bar, the
@@ -180,6 +181,8 @@ no listen server, no PunkBuster, no levelshots, the UI DLL ignored, no
 authorize server, rcon's subset.
 
 - Audio has had little checking by ear, tank engines included.
+- A deployed LMG's view stays at the eye; UO's pulls it 19 units back
+  ([coduo-movement.md](../research/coduo-movement.md) 7.1).
 
 ## Beyond retail
 
