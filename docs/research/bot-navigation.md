@@ -7722,6 +7722,128 @@ Left open:
 - Runs of empty roam draws, two to 26 ticks (seed 95 redrawn at (2139,
   -2243), 26), each a tick the driver has no waypoint.
 
+### 3.13.52 A crowd giving way along a chain, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`. 3.13.34 left a crowd of held-up
+teammates giving way to each other along a chain: UO mp_carentan `re`
+seed 20 stalled 123 there, and mp_rocket's upper floor (9000..9250,
+5900..6250) read 4 to 6 stall windows on the `re` sets.
+
+**Re-measured on master f722d9075.** mp_rocket `re` (`BOTS=10
+TICKS=6000`, 1.1 seeds 1 to 48, UO 0 to 31) stalls 175 and 165, the nook
+set (1.1 mp_dawnville `re`, seeds 49 to 192) 13 (seed 111) and, redrawn,
+9 (seed 147), UO mp_carentan `re` seeds 1 to 32 1 (seed 20). VERIFIED (the
+runs). With a temporary print of each give way's start and end (both
+bots' origins, shuns, rest windows, who gives way to whom) and of each
+link, a bot giving way to a teammate who gives way himself, over the
+stalled mp_rocket seeds and UO's seed 29, UO mp_carentan 1 to 32, the nook set and three
+mp_ship `tdm` seeds: 965 starts, 35 of them by a bot a teammate was
+giving way to, and 626 link bot-ticks. 14 of the 19 mp_rocket stall
+windows have no link in their 12 s, and six of those no give way of the
+stalled bot either (1.1 seed 26, UO seeds 1 and 3, two windows each).
+Four of the 14, 1.1 seed 17's two among them, stall on the waypoint
+(9168, 5905, 371) with the next node (9168, 5852, 260). VERIFIED (the
+print).
+
+**Seed 20's crowd**, UO mp_carentan `re`, 26.0 to 38.6 s: bots 0, 2, 4, 6
+and 8 round (1191..1313, 1535..1660, -24..-16). Bots 2 and 4 stand 30
+apart at (1191.1, 1596.8, -15.8) and (1191.1, 1566.7, -15.8), each
+shunning the other. In those 12.6 s 16 give ways start, nine of them by a
+bot a teammate is giving way to, and the links run 162 bot-ticks.
+VERIFIED (the print):
+
+- 26.35 s: 4 gives way to 2. 27.50 s: 2, given way to by 4, gives way to
+  6. 27.85 s: 6, given way to by 2, gives way to 4.
+- 28.60 to 33.40 s: 2 gives way to 4 five times in a row, each ended 21
+  ticks on by the latch's "freed nothing" (3.13.34); 2 stays within 6
+  units of where it stood. Its spot four of those times is (1241.1,
+  1599.4, -23.8), where bot 6 stands (at 28.55 s 6 reads (1242.8,
+  1600.6, -23.8)).
+- 30.80 s: 6, given way to by 4, gives way to 0; 31.05 s: 0, given way
+  to by 6, gives way to 2. The last two latches, 4 to 0 and 8 to 4,
+  end at 37.65 and 38.55 s with each teammate 96 on from where the
+  giver stood.
+
+The seed now stalls 1: the crowd parts inside the 12 s window. VERIFIED
+(the run).
+
+**Not kept: the spot kept clear of other bodies.** `give_way_spot`'s
+`clear` also took every other playing body and every other give way's
+spot as taken (two half-widths flat, a step in z). Seed 20 then stalls
+12: 2's spots are now nodes two edges off a step up ((1119.9, 1598.3,
+-7.8), (1144.8, 1535.5, -7.8)), and 2 still does not move. VERIFIED (the
+print). INFERRED: the second is reached only past 4, the first past the
+wall 2 stands against at x 1176. 1.1 mp_rocket read 281, UO 224, UO
+mp_carentan 12, the nook set 33. VERIFIED (the runs).
+
+**The fix.** A bot does not start a give way while a teammate gives way
+to it (`give_way_among`: a `giving` entry whose mate is the bot). The
+teammate makes room for it to walk on; given way itself, it stepped
+aside for the next and the room went unused.
+`bots::driver::tests::a_still_bot_gives_way_to_a_teammate_shunning_its_node`
+(a third bot giving way to the guard) fails without the rule: the guard
+steps to (96, 48, 0). VERIFIED (the test, run both ways). With the rule no link
+starts: the traced runs (the ten mp_ship seeds below, UO mp_rocket seed
+29, CoD4's eight) read none. VERIFIED (the print). 3.13.34's broader
+rule, no give way while the bot itself shuns, cut 156 of the 965 starts
+above; this one cuts the 35.
+
+Measured, master f722d9075 against the fix, the same draws: stalled,
+gated, kills, deaths, suicides. `ship` is `bot_match` mp_ship `tdm` 10
+bots 12 000 ticks; `carentan` and `arnhem` `tdm` 10 bots 6 000 ticks
+seeds 1 to 32 on mp_carentan (1.1) and mp_arnhem (UO). The master `ship`,
+`carentan` and `arnhem` rows read 3.13.49's fix rows to the count.
+VERIFIED (the runs):
+
+| Set | master | fix |
+|---|---|---|
+| 1.1 mp_rocket `re` 1-48 | 175, 305 358, 1103, 1103, 0 | 154, 314 088, 1103, 1103, 0 |
+| UO mp_rocket `re` 0-31 | 165, 173 374, 790, 795, 1 | 164, 174 227, 780, 784, 0 |
+| nook 49-192 | 13, 361 498, 5438, 5438, 0 | 0, 361 833, 5456, 5456, 0 |
+| nook 49-192 redrawn | 9, 373 277, 5426, 5427, 1 | 0, 371 552, 5426, 5427, 1 |
+| UO mp_carentan `re` 1-32 | 1, 14 927, 1247, 1252, 0 | 0, 14 501, 1248, 1254, 0 |
+| `ship` 1-72 | 128, 295, 12 744, 12 765, 21 | 162, 237, 12 789, 12 810, 21 |
+| `ship` 73-144 | 177, 248, 12 714, 12 723, 9 | 265, 371, 12 695, 12 702, 7 |
+| `ship` 145-216 | 76, 140, 12 672, 12 685, 13 | 49, 120, 12 716, 12 727, 11 |
+| `ship` 1-72 redrawn | 119, 219, 12 804, 12 816, 12 | 53, 133, 12 797, 12 811, 14 |
+| `ship` 217-288 | 57, 365, 12 796, 12 814, 18 | 79, 314, 12 743, 12 761, 18 |
+| `ship` 73-144 redrawn | 195, 284, 12 730, 12 755, 25 | 19, 63, 12 793, 12 818, 25 |
+| `carentan` | 3, 55, 4158, 4158, 0 | 3, 3, 4111, 4111, 0 |
+| `arnhem` | 0, 0, 2937, 2947, 0 | 0, 0, 2951, 2960, 0 |
+
+- VERIFIED (the runs): the `re` sets sum 363 stalled on master and 318
+  with the fix. Every `re` window with a link goes: 1.1 mp_rocket seed 44
+  (21), UO mp_rocket seeds 6 (17) and 26 (16), the nook's 111 (13) and,
+  redrawn, 147 (9), mp_carentan's 20 (1). The new one, UO mp_rocket seed
+  29 (31, bot 2 at (9034, 6096, 342)), has no link in its match; the
+  bot's one give way in the window, to bot 8 from 186.15 s, ran its 80
+  ticks and walked it 79 units off.
+- VERIFIED (the runs): the first two `ship` draws, the ones 3.13.34 and
+  3.13.49 lead with, rise 305 to 427; all six fall 752 to 627. Of the
+  fix's new or grown windows on the first two (seeds 8, 17, 32, 65, 86,
+  99, 100, 115, 116 and 127, 22 windows), none has a link and 17 no give
+  way of the stalled bot in their 12 s (the print); seeds 100 and 116
+  stand at (2212..2334, 445..632, -64..-48), 3.13.49's hull crease.
+- VERIFIED (the runs): suicides, falls among them, read 98 and 96 over
+  the six `ship` draws and 32 and 29 over the sets asked (the `re` sets,
+  the first two `ship` draws, `carentan`, `arnhem`); deaths 46 608 and
+  46 607 there, and over all six `ship` draws 76 558 and 76 629 with
+  kills 76 460 and 76 533.
+- VERIFIED (the runs): CoD4 (`GAME=cod4`, mp_crash `war`, seeds 1 to 8)
+  stalls 0 on both, kills 531 and 520, links 147 and 0; the 17 3.13.34
+  saw on seed 7 do not come back on master. CoD2 (`GAME=cod2`, mp_toujane
+  `tdm`, seeds 1 to 16) plays the same matches on both, 0 stalled, kills
+  1446.
+- Kept: the chain's windows go and the stall sum over every set falls
+  (1118 to 948); on the sets asked alone it rises 671 to 748, all of it
+  the first two `ship` draws.
+
+Left open: mp_rocket's upper floor stalls with no link (1.1 seeds 5,
+124 of the 175, 10, 17 and 26; UO seeds 1, 3, 11 and 16), not traced
+past the print; seed 20's head-on pair, which parts only when a third
+body moves.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
