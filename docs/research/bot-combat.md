@@ -91,7 +91,7 @@ Everything it counts comes off the script's `logPrint` lines (the
 
 | Column | From | Meaning |
 |---|---|---|
-| kills, deaths | `K;` | A kill by another player. A suicide (attacker is the victim or the world, `-1`; on the victim's row) and a team kill (same team, not `dm`) are counted apart and are not kills. World damage (a fall) is left out. UO `bas` logs an enemy kill with the killer's number in the victim's place; a line whose two numbers match but whose teams differ is a kill, its victim found by name (`bot-objectives.md` 10.18). |
+| kills, deaths | `K;` | A kill by another player. A suicide (attacker is the victim or the world, `-1`; on the victim's row) and a team kill (same team, not `dm`) are counted apart and are not kills. World damage (a fall) is left out of the kills; `falls` counts the suicides logged `MOD_FALLING`. UO `bas` logs an enemy kill with the killer's number in the victim's place; a line whose two numbers match but whose teams differ is a kill, its victim found by name (`bot-objectives.md` 10.18). |
 | damage | `D;`, `K;` | Damage dealt to others. A non-lethal hit logs `D;`, the lethal one `K;` alone. |
 | ttk | `D;`, `K;` | Time to kill: from the attacker's first hit on that victim in the victim's life to the kill, in ms. A one-hit kill is 0. Mean and median; the mean carries the long tails of a fight broken off and resumed. |
 | wins | `W;` | The winning team per line: one per round in `sd` and `re`, one per match in the others (`dm` names the player). |
