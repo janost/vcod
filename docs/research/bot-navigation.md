@@ -8670,7 +8670,7 @@ under fire that came back in 288 matches took off as the calm ones that
 came back did, and stand in no stall window. Left open: those take-offs, calm or
 under fire.
 
-### 3.13.56 mp_cassino's raised road kept out of as a corridor, 2026-12-03
+### 3.13.56 mp_cassino's raised road as a corridor, a route cost measured and held, 2026-12-03
 
 Retail has no bots; measured on vcod-server only.
 
@@ -8735,53 +8735,54 @@ over those seven games on c03d18ca6. VERIFIED (the print):
   plans in the print run that way as well as down the road. VERIFIED (the
   dump, the plans).
 
-**The fix.** A node with no room for the full half width whose drivable
-neighbours (no jump or leap, no rise past a step) include two or more the
-hull fits on with no room for it either costs `CORRIDOR_STEPS` (4) grid
-steps more on top of `TIGHT_STEPS` (`search`). A single gap a wall's
-thickness deep costs as before. It marks 434 of mp_cassino's 804 nodes
-with the hard fit only and 2408 of mp_kharkov's 4061 under a Panzer IV.
-VERIFIED (the dump).
+**The build, measured and held.** A node with no room for the full half
+width whose drivable neighbours (no jump or leap, no rise past a step)
+include two or more the hull fits on with no room for it either costs
+`CORRIDOR_STEPS` (held, 4) grid steps more on top of `TIGHT_STEPS`
+(`search`). A single gap a wall's thickness deep costs as before. It
+marks 434 of mp_cassino's 804 nodes with the hard fit only and 2408 of
+mp_kharkov's 4061 under a Panzer IV. VERIFIED (the dump). Its test,
+held with it,
 `server::bot_vehicles::tests::a_route_keeps_out_of_a_corridor_with_no_room_for_the_full_width`
-(a lane four nodes long between walls 35 off it, a way round ten grid
-steps longer) fails with `CORRIDOR_STEPS` at 0: the route runs down the
-lane. VERIFIED (the test, run both ways).
+(held; a lane four nodes long between walls 35 off it, a way round ten
+grid steps longer), fails with `CORRIDOR_STEPS` at 0: the route runs
+down the lane. VERIFIED (the test, run both ways).
 
 Screened first on c03d18ca6, mp_cassino plain only, against master's
-20 clocks and 6 on the road: the fix 18 and 3; "line", the look-ahead
+20 clocks and 6 on the road: the cost 18 and 3; "line", the look-ahead
 taken no farther than the first node whose straight line from the hull
 passes more than half a grid step off a route node short of it with the
 hard fit only (3.13.36's "corridor" kept to those nodes), 18 and 3 with
 kills 5330 against 5349; both, 19 and 3. VERIFIED (the runs). "Line" is
 not kept.
 
-The runs, master d8af30042 against the branch merged with it. VERIFIED
-(the runs and the print):
+The runs, master d8af30042 against the cost on it. VERIFIED (the runs
+and the print):
 
 | Build | run | kills | deaths | suicides | falls | stalled | gated | clocks | turning | forward | other | road | corridor | back-offs |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | master | mp_cassino plain | 5362 | 5409 | 17 | 0 | 0 | 16 | 20 | 7 | 10 | 3 | 6 | 2 | 435 |
-| fix | mp_cassino plain | 5373 | 5410 | 12 | 0 | 0 | 11 | 18 | 9 | 7 | 2 | 3 | 1 | 428 |
+| cost | mp_cassino plain | 5373 | 5410 | 12 | 0 | 0 | 11 | 18 | 9 | 7 | 2 | 3 | 1 | 428 |
 | master | mp_cassino redrawn | 5360 | 5404 | 11 | 0 | 2 | 99 | 11 | 3 | 4 | 4 | 0 | 0 | 412 |
-| fix | mp_cassino redrawn | 5347 | 5387 | 12 | 0 | 2 | 99 | 10 | 2 | 5 | 3 | 1 | 1 | 406 |
+| cost | mp_cassino redrawn | 5347 | 5387 | 12 | 0 | 2 | 99 | 10 | 2 | 5 | 3 | 1 | 1 | 406 |
 | master | mp_kharkov plain | 1246 | 1266 | 6 | 0 | 304 | 304 | 21 | 1 | 19 | 1 | - | - | 1400 |
-| fix | mp_kharkov plain | 1232 | 1255 | 7 | 0 | 304 | 304 | 18 | 0 | 16 | 2 | - | - | 1350 |
+| cost | mp_kharkov plain | 1232 | 1255 | 7 | 0 | 304 | 304 | 18 | 0 | 16 | 2 | - | - | 1350 |
 
 `bot_vehicles`. VERIFIED (the runs):
 
 | Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
 |---|---|---|---|---|---|---|
 | master | 1777 | 694 | 778 | 398 217 | 1 300 843 | 3 |
-| fix | 1794 | 697 | 782 | 398 892 | 1 300 213 | 3 |
+| cost | 1794 | 697 | 782 | 398 892 | 1 300 213 | 3 |
 
-- VERIFIED (the runs): the fix moves 107, 96 and 63 of the 400 games of
+- VERIFIED (the runs): the cost moves 107, 96 and 63 of the 400 games of
   each run. Over the three the clocks read 52 against 46, the road's 6
   against 4, the corridor's 2 against 2; `stalled` 306 both, `gated` 419
   against 414, suicides 34 against 31, falls none, deaths 16 079 against
   16 052 (the plain run's 5409 against 5410), kills 11 968 against
   11 952. The same build on c03d18ca6 read 46 clocks to master's 52 and
   `stalled` 306 to 306.
-- VERIFIED (the print): of master's road clocks, seeds 215, 293, 297 and
+- VERIFIED (the print): under the cost, of master's road clocks, seeds 215, 293, 297 and
   311 reach none; 90 and 113 reach theirs on master's tick. Seed 90's
   goal, (2352, -2115), stands on the road; seed 113's roam is still sent
   down it from the north mouth. Two are new. Seed 134 plain: a hull
@@ -8795,10 +8796,12 @@ The runs, master d8af30042 against the branch merged with it. VERIFIED
   error of kills about 60, 3.13.46; of 52 clocks about 7). The cost takes
   away the clocks of routes that chose the road through its mouths'
   bends, and leaves those that start or end in it.
-- Against the rule a bot fix is kept by (stalls and clocks down, falls
-  and deaths not up) it falls short of the letter: `stalled` does not
-  move; the clocks and `gated` fall; the deaths fall over the three runs
-  and rise by one in the plain one. INFERRED (the runs).
+- Held, not merged: against the rule a bot fix is kept by (stalls and
+  clocks down, falls and deaths not up), `stalled` does not move; the
+  clocks and `gated` fall; the deaths fall over the three runs and rise
+  by one in the plain one, and every move is within the noise. Master's
+  routes still pay only `TIGHT_STEPS` in the corridor and take the
+  diagonal into its mouth. INFERRED (the runs).
 
 Left open:
 
@@ -8809,6 +8812,8 @@ Left open:
   driving north up the corridor (seed 134, 3.13.46's 346).
 - A goal on the road itself (seed 90): no route keeps out of where it
   ends.
+- The held cost itself, should a measure with more games show the
+  stalls fall.
 
 ### 3.13.58 The corner beside the hold ladder's block, measured again, 2026-12-03
 
