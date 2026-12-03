@@ -17,6 +17,8 @@ pub mod cod2_combat;
 mod cod2_combat_ab;
 pub mod cod2_corpse;
 #[cfg(test)]
+mod cod2_dropring_ab;
+#[cfg(test)]
 mod cod2_fight;
 #[cfg(test)]
 mod cod2_gametypes;

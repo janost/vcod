@@ -468,6 +468,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             idle(14000),
         ],
         "killcam" => vec![idle(31000)],
+        // Still while probe_dropring.gsc drops mp40s around the client.
+        "dropring" => vec![idle(9000)],
         // Behind the turret with a target in its arc (probe_combat.gsc,
         // `probe_turret`): the use tap mounts, a held burst, a tap.
         "mgfire" => vec![

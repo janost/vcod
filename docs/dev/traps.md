@@ -1285,8 +1285,12 @@ otherwise.
 
 ### CoD2 script
 
-- None yet in this file; `cod2-efx.md` 6.6 (script effects on the server:
-  the `_union.scale` word) sits between script and rendering.
+- An int dvar the level registered with a domain (`COD2_INT_DVARS`)
+  refuses a `set` off it with only a log line: a test that wants
+  `g_maxDroppedWeapons 0` gets the value it had. Set it before the load, where the registration clamps
+  it (`cod2-combat.md` 6.3.1.1).
+- `cod2-efx.md` 6.6 (script effects on the server: the `_union.scale`
+  word) sits between script and rendering.
 
 ### CoD2 assets, rendering, sound
 

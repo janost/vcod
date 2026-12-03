@@ -130,6 +130,8 @@ struct Cvar {
     /// its name does not put the cvar in configstring 0: retail's cs 0
     /// holds only the `sv_*` and `g_gametype` set.
     mirrored: bool,
+    /// A dvar `Dvar_RegisterInt` made: its min and max ([`Cvars::register_int`]).
+    int_domain: Option<(i32, i32)>,
 }
 
 /// What a console write did; the message, if any, is `Cvar_Set2`'s.
@@ -278,8 +280,13 @@ impl Cvars {
     }
 
     /// `Cvar_Set`: registers the cvar if it does not exist, and never
-    /// changes an existing one's flags.
+    /// changes an existing one's flags. An int dvar refuses a value off its
+    /// domain and keeps its own ([`Cvars::refusal`]).
     pub fn set(&mut self, name: &str, value: &str) {
+        if let Some(msg) = self.refusal(name, value) {
+            log::info!("{}", msg.trim_end());
+            return;
+        }
         let entry = self
             .vars
             .entry(name.to_ascii_lowercase())
@@ -292,9 +299,39 @@ impl Cvars {
                 flags: 0,
                 latched: None,
                 mirrored: false,
+                int_domain: None,
             });
         entry.value = value.to_string();
         entry.set_by_hand = true;
+    }
+
+    /// CoD2's `Dvar_SetVariant` (0x80b2afa) on an int dvar: a value whose
+    /// `atoi` is off the domain (the test at 0x80b2b5f) prints these two
+    /// lines and is not stored (cod2-combat.md 6.3.1.1).
+    pub fn refusal(&self, name: &str, value: &str) -> Option<String> {
+        let c = self.var(name)?;
+        let (lo, hi) = c.int_domain?;
+        let v = vcod_common::text::atoi(value);
+        (!(lo..=hi).contains(&v)).then(|| {
+            format!(
+                "'{v}' is not a valid value for dvar '{}'\n  Domain is any integer from {lo} to {hi}\n",
+                c.name
+            )
+        })
+    }
+
+    /// CoD2's `Dvar_RegisterInt`: [`Cvars::register`] with a domain. A
+    /// value already set off it, by the command line before the game
+    /// registered the dvar, is clamped into it (0x80b20b8, reached from
+    /// 0x80b3811; cod2-combat.md 6.3.1.1).
+    pub fn register_int(&mut self, name: &str, default: &str, lo: i32, hi: i32) {
+        self.register(name, default);
+        let c = self.var_mut(name).expect("registered");
+        c.int_domain = Some((lo, hi));
+        let v = vcod_common::text::atoi(&c.value);
+        if !(lo..=hi).contains(&v) {
+            c.value = v.clamp(lo, hi).to_string();
+        }
     }
 
     /// `Cvar_Set2` without `force`, as `set` and a bare `<name> <value>`
@@ -433,6 +470,7 @@ impl Cvars {
                 flags: 0,
                 latched: None,
                 mirrored: false,
+                int_domain: None,
             });
         if c.user_created && !default.is_empty() {
             c.user_created = false;
@@ -1125,5 +1163,31 @@ mod tests {
             cv.lookup("scr_allow_fg42"),
             Some(("scr_allow_fg42", "0", "1"))
         );
+    }
+
+    /// CoD2's int dvar (cod2-combat.md 6.3.1.1): a command-line value off
+    /// the domain is clamped at the registration, a later set off it is
+    /// refused with retail's two lines and the value stays.
+    #[test]
+    fn an_int_dvar_clamps_at_registration_and_refuses_off_its_domain() {
+        for (set, reads) in [("0", "1"), ("-1", "1"), ("33", "32"), ("2", "2")] {
+            let mut cv = Cvars::new();
+            cv.set("g_maxDroppedWeapons", set);
+            cv.register_int("g_maxDroppedWeapons", "16", 1, 32);
+            assert_eq!(cv.get("g_maxDroppedWeapons"), reads, "+set {set}");
+        }
+        let mut cv = Cvars::new();
+        cv.register_int("g_maxDroppedWeapons", "16", 1, 32);
+        cv.set("g_maxDroppedWeapons", "2");
+        assert_eq!(
+            cv.refusal("g_maxdroppedweapons", "33").as_deref(),
+            Some(
+                "'33' is not a valid value for dvar 'g_maxDroppedWeapons'\n  Domain is any integer from 1 to 32\n"
+            )
+        );
+        for v in ["0", "-1", "33"] {
+            cv.set("g_maxDroppedWeapons", v);
+        }
+        assert_eq!(cv.get("g_maxDroppedWeapons"), "2");
     }
 }

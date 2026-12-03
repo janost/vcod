@@ -135,6 +135,12 @@ pub fn set_cvar(
 /// through 0x80b4300, the colour register).
 pub(crate) const COD2_COLOR_DVARS: &[&str] = &["g_TeamColor_Allies", "g_TeamColor_Axis"];
 
+/// The CoD2 game's `Dvar_RegisterInt`s whose domain vcod keeps: name,
+/// default, min, max. `g_maxDroppedWeapons` at 0x8108740
+/// (cod2-combat.md 6.3.1).
+pub(crate) const COD2_INT_DVARS: &[(&str, &str, i32, i32)] =
+    &[("g_maxDroppedWeapons", "16", 1, 32)];
+
 /// CoD4 1.7's colour dvars: every `g_ScoresColor_*` and `g_TeamColor_*`
 /// the mirror carries. `_scoreboard.gsc`'s `setdvar("g_TeamColor_Allies",
 /// "0.6 0.64 0.69")` reads `0.6 0.639216 0.690196 0` in `handshake-1.7.txt`,
