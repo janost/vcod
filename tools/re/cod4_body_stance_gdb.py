@@ -19,6 +19,22 @@
 #   <svFlags> model <index> script_model <0|1>`; `Bullet_Trace` (0x8089f14) writes `round <start> <end>
 #   <fraction> <hitType>` after its trace (0x8089f83) and `round ent <number>`
 #   for a hit (0x8089fbf; 1022 the world).
+# - With CLONE_ANIMS set: each `PROBE clone` log line goes out as `log <level.time>
+#   <line>`, each `round` line ends in ` at <level.time>`, and `round ent` names
+#   what it met: `clone <legsAnim> <torsoAnim> <eFlags> <r.currentOrigin bits>
+#   <apos.trBase>` for a non-client, `client <legsAnim> <torsoAnim> <origin bits>`
+#   for a client. `corpse <level.time> <entity> <legsAnim> <torsoAnim> <origin
+#   bits>` comes from `G_RunCorpse`'s `BG_PlayerAnimation` call (0x80ba1e5)
+#   whenever a clone's two anims differ from the last it logged, and every
+#   frame from a `PROBE clone row round` line until the next row or `done`
+#   (cod4-collision.md 3.4.1.8.1). Then `cloned <level.time> <entity> <ps.origin bits>
+#   <client r.currentOrigin bits> <ps.velocity>` at `PlayerCmd_ClonePlayer`'s link
+#   (0x80ad1e5), and for the first 150 ms of each clone `move pre|post <level.time>
+#   <entity> <pos.trType> <pos.trTime> <pos.trBase bits> <pos.trDelta>
+#   <r.currentOrigin bits> <apos.trBase>` around `G_RunCorpse`'s `G_RunCorpseMove`
+#   call (0x80ba12e). `level.time` is 0x836f8ac; the clone's anims are
+#   `entityState_t` +0xcc and +0xd0 (`PlayerCmd_ClonePlayer`'s copies,
+#   0x80ad1b6..0x80ad1c8).
 # - `SV_TracePassed`'s temp box arm (the `CM_TempBoxModel` call at 0x817d9b5)
 #   writes `box <entity> <mins x y z> <maxs x y z> <contents> <svFlags>
 #   <origin x y z>` to $BOX_OUT when an entity's box or origin
@@ -34,7 +50,9 @@ import gdb
 OUT = open(os.environ.get("BOX_OUT", "body-stance-gdb.txt"), "w", buffering=1)
 BUTTONS = {"stand": 0, "crouch": 0x200, "prone": 0x100}
 inf = None
-st = {"stance": None, "boxes": {}, "press": {}}
+st = {"stance": None, "boxes": {}, "press": {}, "anims": {}}
+CLONE_ANIMS = bool(os.environ.get("CLONE_ANIMS"))
+LEVEL_TIME = 0x836F8AC
 
 
 def f32(a):
@@ -68,7 +86,11 @@ class B(gdb.Breakpoint):
 
 
 def at_log():
-    s = mem(u32(reg("esp")), 64).split(b"\0")[0].decode("latin-1")
+    s = mem(u32(reg("esp")), 160).split(b"\0")[0].decode("latin-1")
+    if CLONE_ANIMS and s.startswith("PROBE clone"):
+        OUT.write("log %d %s\n" % (u32(LEVEL_TIME), s.rstrip("\n")))
+        if s.startswith("PROBE clone row ") or s.startswith("PROBE clone done"):
+            st["every"] = s.startswith("PROBE clone row round")
     if s.startswith("PROBE body stance "):
         st["stance"] = s.split()[3]
     if s.startswith("PROBE body press "):
@@ -127,12 +149,56 @@ def at_melee_hit():
 
 def at_round():
     bp, tr = reg("ebx"), reg("edi")
-    OUT.write("round %s %s %g %d\n" % (vec(bp + 0x1C), vec(bp + 0x28), f32(tr), u32(tr + 0x1C)))
+    at = " at %d" % u32(LEVEL_TIME) if CLONE_ANIMS else ""
+    OUT.write("round %s %s %g %d%s\n" % (
+        vec(bp + 0x1C), vec(bp + 0x28), f32(tr), u32(tr + 0x1C), at))
+
+
+def bits(a):
+    return " ".join("%08x" % w for w in struct.unpack("<3I", mem(a, 12)))
 
 
 def at_round_ent():
     ent = reg("edx")
-    OUT.write("round ent %d\n" % (u32(ent) if ent else 1022))
+    num = u32(ent) if ent else 1022
+    if not CLONE_ANIMS or num >= 1022:
+        OUT.write("round ent %d\n" % num)
+    elif num < 64:
+        OUT.write("round ent %d client %d %d %s\n" % (
+            num, u32(ent + 0xCC), u32(ent + 0xD0), bits(ent + 0x13C)))
+    else:
+        OUT.write("round ent %d clone %d %d %x %s %s\n" % (
+            num, u32(ent + 0xCC), u32(ent + 0xD0), u32(ent + 8), bits(ent + 0x13C),
+            vec(ent + 60)))
+
+
+def at_cloned():
+    ent, ebp = reg("edi"), reg("ebp")
+    ps, client = u32(ebp - 0x18), u32(ebp - 0x10)
+    st.setdefault("born", {})[u32(ent)] = u32(LEVEL_TIME)
+    OUT.write("cloned %d %d %s %s %s\n" % (
+        u32(LEVEL_TIME), u32(ent), bits(ps + 0x1C), bits(client + 0x13C), vec(ps + 0x28)))
+
+
+def corpse_move(when):
+    ent = reg("esi")
+    num, now = u32(ent), u32(LEVEL_TIME)
+    born = st.get("born", {}).get(num)
+    if born is None or now - born > 150:
+        return
+    OUT.write("move %s %d %d %d %d %s %s %s %s\n" % (
+        when, now, num, u32(ent + 0xC), u32(ent + 0x10), bits(ent + 0x18), vec(ent + 0x24),
+        bits(ent + 0x13C), vec(ent + 0x3C)))
+
+
+def at_corpse_anim():
+    ent = reg("esi")
+    num = u32(ent)
+    anims = (u32(ent + 0xCC), u32(ent + 0xD0))
+    if st["anims"].get(num) != anims or st.get("every"):
+        st["anims"][num] = anims
+        OUT.write("corpse %d %d %d %d %s\n" % (
+            u32(LEVEL_TIME), num, anims[0], anims[1], bits(ent + 0x13C)))
 
 
 gdb.execute("set pagination off")
@@ -147,4 +213,9 @@ B(0x80A2794, at_melee)
 B(0x80A2805, at_melee_hit)
 B(0x8089F83, at_round)
 B(0x8089FBF, at_round_ent)
+if CLONE_ANIMS:
+    B(0x80BA1E5, at_corpse_anim)
+    B(0x80AD1E5, at_cloned)
+    B(0x80BA12E, lambda: corpse_move("pre"))
+    B(0x80BA133, lambda: corpse_move("post"))
 gdb.execute("continue")

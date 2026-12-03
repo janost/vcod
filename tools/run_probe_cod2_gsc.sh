@@ -11,6 +11,7 @@
 #   COD2_HOME     server homepath (default private/homes/cod2-gsc); no `+`
 #                 in it: the engine splits its command line on `+`
 #   PORT          the server's port (default 28970)
+#   SRV           extra engine arguments, placed before +map
 #   PROBE_UNTIL   ERE: stop once games_mp.log has a matching line (default
 #                 `PROBE [a-z_]*done`); SECS (default 25) bounds the run
 #
@@ -32,7 +33,7 @@ rm -f "$GT_DIR"/probe_*.gsc "$GT_DIR"/probe_*.txt "$HOMEP/main/games_mp.log"
 cp "$SRC" "$GT_DIR/$NAME.gsc"
 echo "\"$NAME\"" > "$GT_DIR/$NAME.txt"
 export COD2_DIR COD2_LNXDED LIB HOMEP MAP NAME
-export PORT="${PORT:-28970}" SECS="${SECS:-25}"
+export PORT="${PORT:-28970}" SECS="${SECS:-25}" SRV="${SRV:-}"
 export PROBE_UNTIL="${PROBE_UNTIL:-PROBE [a-z_]*done}"
 CONSOLE="$HOMEP/server.log"
 export CONSOLE
@@ -43,7 +44,7 @@ LOG="$HOMEP/main/games_mp.log"
 LD_LIBRARY_PATH="$LIB" "$COD2_LNXDED" +set fs_basepath "$COD2_DIR" +set fs_homepath "$HOMEP" \
   +set net_ip 127.0.0.1 +set net_port $PORT +set dedicated 1 +set sv_punkbuster 0 \
   +set developer 1 +set logfile 1 +set g_log games_mp.log +set g_logSync 1 \
-  +set g_gametype "$NAME" +map "$MAP" > "$CONSOLE" 2>&1 &
+  +set g_gametype "$NAME" $SRV +map "$MAP" > "$CONSOLE" 2>&1 &
 SERVER=$!
 for _ in $(seq $((SECS * 5))); do
   kill -0 $SERVER 2>/dev/null || break

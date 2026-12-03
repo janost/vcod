@@ -403,7 +403,9 @@ against a retail kill capture, entity numbers included:
   hit boxes as the anim poses it; rounds raise its flesh impacts, and a
   corpse stuck in a clip brush stays up as on retail
   ([cod4-combat.md](../research/cod4-combat.md) 5.2, 5.3;
-  [cod4-collision.md](../research/cod4-collision.md) 3.4.1.8).
+  [cod4-collision.md](../research/cod4-collision.md) 3.4.1.8). A round
+  through a fresh corpse carries retail's damage on from 150 ms after the
+  death; in the first two frames it can part by a point or two (3.4.1.8.1).
 - Destructible cars and barrels break under rounds and blasts (13).
 - The stock damage and killed callbacks, the obituary, the corpse (death
   anim, set down on the ground, `startRagdoll` at retail's moment), the

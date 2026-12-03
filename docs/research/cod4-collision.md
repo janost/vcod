@@ -1974,9 +1974,75 @@ boxes once posed: both masks hold 0x4000.
   no damage. `blast_tests::a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes`
   kills a client before the swinger: a swing 200 ms on raises a miss
   naming the corpse, and one after `BodyEnd` meets nothing. VERIFIED (the
-  run, ours). Before, the knife passed every corpse. The take's round
-  damage past the clone is not replayed: the clone's pose rests on the
-  death anim the kill drew. INFERRED (the same legs as 5.3's gate).
+  run, ours). Before, the knife passed every corpse. The take's rounds
+  are replayed in 3.4.1.8.1.
+
+#### 3.4.1.8.1 The clone take's rounds replayed
+
+A clone's pose rests on the death anim its kill drew, so the burst
+above was taken again with the anim logged and replayed on ours.
+
+- `crates/cod4/tests/fixtures/clip/clone-rounds-mp_crash-1.7.txt`
+  (2026-12-03): three more runs of the `clone_melee` probe under
+  `tools/re/cod4_body_stance_gdb.py` with `CLONE_ANIMS=1`. It adds
+  `level.time` (0x836f8ac) to each round leg and probe line, names the
+  struck clone's `legsAnim` and `torsoAnim`, its `r.currentOrigin` bits
+  and `apos.trBase`, and logs each `G_RunCorpse` anim call (a break at
+  0x80ba1e5, the `BG_PlayerAnimation` call) and, in the third run, the
+  clone's link in `PlayerCmd_ClonePlayer` (0x80ad1e5) and its first
+  `G_RunCorpseMove` calls (around 0x80ba12e). VERIFIED (the run).
+- The anims are `entityState_t` +0xcc and +0xd0: `PlayerCmd_ClonePlayer`
+  copies `ps.legsAnim` (+0x8c) and `ps.torsoAnim` (+0x94) there
+  (0x80ad1b6..0x80ad1c8). VERIFIED (the instructions).
+- The round row's clone played `legsAnim` 43 (`deathAnimDuration` 3116),
+  38 (1916) and 37 (1816), `torsoAnim` 512 each, from the kill's own
+  level time on. VERIFIED (gdb at 0x80ba1e5).
+- The standing `death` clause offers eight anims: 39 (1483 ms), 36
+  (2016), 37 (1816), 38 (1916), 43 (3116), 42 (1616), 41 and 40 (2283
+  both). VERIFIED (the zone's anim script through `event_choices`). So
+  `clone-melee-mp_crash-1.7.txt`'s round row (1916) played 38 and its
+  fresh row (1483) 39. VERIFIED (the clause's only anim of each
+  duration).
+- `clonePlayer` stamps `pos.trTime` with `level.time`
+  (0x80ad00b..0x80ad010). VERIFIED (the instructions). The script's
+  `suicide` ran in the frame's script pass, and that frame's
+  `G_RunCorpseMove` fell the clone a length of zero: in the third run
+  `pos.trType` went 5 to 1, the origin's z 134.642 (0x4306a455, the
+  victim's `ps.origin`) to 134.779 (0x4306c75c), the angles (0, 180, 0)
+  to (1.14459, 179.961, -1.95624); anim 37's root dragged it to
+  (429.333, 125.285, 134.76) at the next frame. VERIFIED (gdb at
+  0x80ad1e5, 0x80ba12e and 0x80ba133, one `level.time`).
+- The rounds left 50, 150 and 250 ms past the kill, each meeting the
+  clone first from the eye. The client behind took 27 and 32 (take 1,
+  whose third round met the clone and then the world), 36, 31, 36 (take
+  2) and 29, 27, 37 (take 3), all `MOD_RIFLE_BULLET`, `torso_lower`,
+  `iDFlags` 8. VERIFIED (the takes).
+- Each damage past the clone, and the committed take's 23 and 26 (the
+  clone 14.18 and 11.65 thick along the round, the third round's 4.47),
+  reads as 40 times one less the clone's thickness along the round over
+  one depth between 33.5 and 35.4: the cost `Bullet_FirePenetrate`
+  charges a surface (cod4-combat.md 3.1), flesh's depth for the M16.
+  INFERRED (the arithmetic off the legs and damage lines).
+- vcod: `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
+  kills the kill pair's target on retail's ground point with the take's
+  anim (the clause's one of its duration), in the probe's headless
+  `body_mp_usmc_assault`, `pos.trTime` set to the next frame's time as
+  the in-frame `suicide` sets it, and traces each retail leg through
+  `bullet_trace` on the same frames. The clone lands and drags to
+  retail's origin bits and angles, and every leg meets what retail's
+  met. The clone's entry and exit lie within 0.0023 of retail's along
+  the leg 250 ms past the kill and within 0.1 at 150 ms, and the client
+  behind takes retail's damage from then on. VERIFIED (the run, ours).
+- The first round, two frames into the death anim, parts by 0.16 to
+  1.17 units and its damage by 1 or 2 (25 for 27, 37 for 36, 30 for
+  29). Restarting the victim's idle 500 ms before the kill moved
+  nothing, and leading the clone's weights by 25 or 50 ms, or lagging
+  them, fit worse. VERIFIED (the run, ours). The death anim's blend in
+  from the live pose differs over those frames. INFERRED (the gap closes
+  by 250 ms); the clone's tree at that round is not dumped.
+- A first replay with the harness's head attached met the head 9.3
+  units short of retail's entry at 250 ms: the probe's test clients wear
+  the body alone. VERIFIED (the run, ours).
 
 ### 3.5 The client's leaf list
 
