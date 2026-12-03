@@ -8670,6 +8670,120 @@ under fire that came back in 288 matches took off as the calm ones that
 came back did, and stand in no stall window. Left open: those take-offs, calm or
 under fire.
 
+### 3.13.57 A chest-high point goal mapped to a dead end beside it, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 50a1b3920. 3.13.47 left UO
+mp_arnhem's spot at (-1968, 378 to 425, 48 to 96) untraced, and 3.13.51
+saw a bot there jump for the top (-1968, 378, 84) from under it and fall
+back.
+
+**Re-measured.** `bot_match UO=1 MAPS=mp_arnhem GAMETYPE=tdm BOTS=10
+TICKS=6000`: seeds 1 to 32 stall 0 (3.13.47's seed 23 no longer stalls
+there), redrawn 12, 33 to 96 147, 97 to 160 122. The spot stalls on the
+wider draw: seed 57 (26, bot 7) and seed 151 (bot 2, its window begun at
+(-2038, 347, 48)). VERIFIED (the runs).
+
+**The goal.** A temporary per-tick print of the follower on both bots
+(origin, velocity, goal, waypoint, the plan's next nodes, the jump cue
+and holds, ticks of 50 ms). VERIFIED (the print):
+
+- Seed 57, t1337 (66.85 s): bot 7 walks north up the floor along x -1872
+  when its goal turns to the point (-1865.8, 484.4, 95.5), then (-1873.7,
+  488.2, 95.6): a noise (`Bot::recall_goal`), heard chest high
+  (`sight::gunfire`, 40 over the shooter's feet) over the floor at 54.
+  `NavGraph::goal_node` maps it to node (-1968, 425, 96), 113 across and
+  level with the point, not to (-1872, 477, 54), 11 across and 42 under:
+  `nearest` weighs height four times, 115 against 177.
+- The node at 96 is a dead end: its three edges go back down. The
+  bot turns back west, jumps from (-1968, 334, 48) onto (-1968, 378, 84),
+  walks to the node, is walked out (`Follower::arrival`) and heads at the
+  point. It steps off onto a shelf at (-1943, 425, 84) and stands there
+  pressed at the point (30 ticks at rest over the three rounds), slips
+  back to 48 and plans to the same node, three rounds, until the noise is
+  forgotten at t1555 and the goal turns to a roam.
+- Seed 151, t2166 to t2334: a noise at (-1852.4, 400.9, 91.0) over the
+  floor at 48 maps to the same node, and bot 2 loops the same way.
+- No goal flip and no follower fault: the point held within 10 units, and
+  every plan led to the node the point mapped to.
+
+**The jumps onto (-1968, 378, 84).** Walked under UO's rules in a
+temporary lib test as the build's re-proof walks them (`as_a_bot`,
+`walk_as` aimed at `NavGraph::aim`). VERIFIED (the walks, point traces):
+
+- From (-2016, 329, 48), (-1968, 334, 48) and (-2016, 376, 48) the walk
+  lands from the node, from 2 to either side, 4 short, 8, 16 and 24 on,
+  and from 8 to either side but one start, which is blocked.
+- From (-2016, 425, 48), aimed (-1962.4, 384.2), the walk lands from the
+  node and falls from 2 to one side, from 4 short and from 8 to that side:
+  shaky by `NavGraph::drop_shaky_jumps`' rule. It stays because every edge
+  into the top is a jump, so `walks_round` finds no walked way there.
+- Point traces put the floor at 84 at x -1952 and over, y 384 and over;
+  at the node's own spot they read 48. The node stands on a block's
+  corner, its box over the block by a few units. INFERRED: a body that
+  takes the (-2016, 425) edge off the line lands beside the corner and
+  falls back, as 3.13.51's seed 13 did.
+
+The walks set off at rest on the foot; a bot comes onto the edge at a run
+and off a turn. Bots come here only for the dead end past the top: it
+leads nowhere else. INFERRED (the graph's edges there and the print).
+
+**The fix.** A point goal is mapped to a node from the floor under it:
+`goal_floor` drops a point trace up to `VIEW_STAND` from the point
+(`nav::probe::floor_under`) and maps that to a node, in `Follower::follow`,
+`walled_off` and `arrival`. The point itself is still what a walked-out
+plan heads at. A point already on a floor maps as before.
+`nav::follower::tests::a_chest_high_point_goal_maps_to_the_node_on_the_floor_under_it`
+(a point 40 over a floor node, a block's top 60 across and level with it)
+fails without the rule: the destination is the top. VERIFIED (the test,
+run both ways). The graph is unchanged: the build code is untouched, and
+mp_arnhem UO `tdm`'s `nav_build` digest reads `5491b82227c148c0`.
+
+**Measured**, master 50a1b3920 against the fix on it: stalled, gated,
+kills, deaths, suicides, falls (`MOD_FALLING` among the suicides).
+`arnhem` is the set above, `ship` `bot_match` mp_ship `tdm` 10 bots
+12 000 ticks, `carentan` mp_carentan `tdm` 10 bots 6000 ticks, `cassino`
+UO mp_cassino `tdm` 1800 ticks (6 bots, 3.13.48's set). `ship_stalls` is
+3.12's set (seeds 1 to 1535 odd): stalled, falls, deaths, edges given up
+(by a body). Master has since moved to d8af30042, which changes nothing
+under `crates/server/src` (`bot_match` gained its fall count), so the
+branch merged with it plays these matches. VERIFIED (the runs):
+
+| Set | master | fix |
+|---|---|---|
+| UO `arnhem` 1-32 | 0, 0, 2942, 2950, 0, 0 | 5, 5, 2993, 3009, 1, 0 |
+| UO `arnhem` 33-96 | 147, 151, 5827, 5852, 1, 0 | 45, 89, 5851, 5890, 3, 0 |
+| UO `arnhem` 97-160 | 122, 126, 5850, 5884, 2, 0 | 8, 53, 5928, 5958, 3, 0 |
+| `ship` 1-72 | 170, 244, 12 790, 12 807, 17, 13 | 122, 131, 12 994, 13 009, 15, 11 |
+| `ship` 73-144 | 128, 163, 12 843, 12 852, 9, 9 | 58, 76, 12 929, 12 937, 8, 7 |
+| `ship` 145-216 | 340, 346, 12 690, 12 704, 14, 13 | 41, 236, 12 917, 12 926, 9, 9 |
+| `ship` 1-72 redrawn | 42, 157, 12 767, 12 791, 24, 24 | 112, 347, 12 908, 12 920, 12, 11 |
+| `carentan` 1-32 | 6, 6, 4086, 4086, 0, 0 | 0, 0, 4034, 4034, 0, 0 |
+| UO `cassino` 1-400 | 0, 16, 5362, 5409, 17, 0 | 0, 31, 5484, 5529, 14, 0 |
+| Total | 955, 1209, 75 157, 75 335, 84, 59 | 391, 968, 76 038, 76 212, 65, 38 |
+| `ship_stalls` | 162, 2, 0, 3074 (280) | 162, 2, 0, 3077 (281) |
+
+- VERIFIED (the runs): stalls fall in every set but `ship` 1-72 redrawn
+  (42 to 112) and `arnhem` 1-32 (0 to 5); the arnhem spot's windows go
+  (seed 57 and 151 stall 0 there). The redrawn draw's new windows are in
+  seeds 5, 12, 45, 57, 59, 60, 64 and 65, master's in 13, 15, 16, 43 and
+  54: games the change moved, no shared spot.
+- VERIFIED (the runs): falls 59 to 38, suicides 84 to 65. Kills rise 881
+  and deaths 877 (1.2%): deaths less kills read 178 and 174. The fix's
+  arnhem suicides are two `MOD_SUICIDE` respawns of a bot out of ammo
+  (`Bot::dry`), one of a bot wedged in the air at (-744, 1728, 69), and
+  two wounded bots finished by a `trigger_hurt` at (1965, 1120, 102);
+  master's are three of its own grenades. VERIFIED (a temporary print of
+  each `kill` asked for and of each death's spot).
+- INFERRED: the kills rise because a bot heading for a noise now walks to
+  the floor the shooter stands on, where it meets him.
+
+Stalls fall 955 to 391, falls 59 to 38 and suicides 84 to 65, but
+deaths rise with the kills: not merged on that count, the fix held on its
+branch. Left open: the jump edge from (-2016, 425, 48), shaky and kept
+for want of a walked way round, and mp_arnhem's other stall area round
+(90 to 300, 1750 to 1970, 128 to 200), on master and the fix alike.
+
 ### 3.13.58 The corner beside the hold ladder's block, measured again, 2026-12-03
 
 Retail has no bots; measured on vcod-server only, release, 1.1, master

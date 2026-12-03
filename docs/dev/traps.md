@@ -283,6 +283,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   jumps up mp_pavlov's slope at UO landed only from their node, and bots
   slid back down the face from theirs, one jump edge after another
   (bot-navigation.md 3.13.26).
+- A point goal is mapped to its node from the floor under it
+  (`Follower`'s `goal_floor`), not from the point: a noise is heard chest
+  high, and `NavGraph::goal_node` weighs height four times. Mapped from
+  the point, a gunshot over UO mp_arnhem's floor sent bots to a dead-end
+  top 113 across and level with the chest, onto it, off it toward the
+  point and back, until the noise was forgotten (bot-navigation.md
+  3.13.57).
 - A walked edge on one floor whose walk from its foot, 4 units either side
   of it or 4 short of it falls no more than a step into a pocket it leaves
   only by a jump is dropped where walked edges reach its top in three
