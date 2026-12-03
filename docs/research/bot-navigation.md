@@ -8151,6 +8151,155 @@ Left open: mp_rocket's upper floor stalls with no link (1.1 seeds 5,
 past the print; seed 20's head-on pair, which parts only when a third
 body moves.
 
+### 3.13.53 A tank's wheel on an overhang's top, and routes that refuse what tilted probes strike, not kept, 2026-12-03
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.46 left mp_cassino's hill under a building's overhang, where a tilted
+hull's probes reach an underside the fit box misses. Measured on master
+51df3b84a, release, `bot_match UO=1 GAMETYPE=tdm TICKS=1800 STALLS=1`,
+`VCOD_BOT_THREADS=1`, one process a seed, seeds 1 to 400 on mp_cassino
+plain and redrawn and on mp_kharkov plain, and `bot_vehicles`
+(`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to 127), with a
+temporary print of each driver's contact clock reaching 5 s
+(`LEAVE_CONTACT_MS`) with its keys, of each back-off, and, for the traced
+seeds, of each drive plan's nodes and each probe strike in
+`Physics::collide`. "Clocks" count a driver's clock once, on the tick it
+reaches 5 s. Seeds are `bot_match`'s, times the level's in ms.
+
+**The samples.** VERIFIED (the print):
+
+- 32 clocks on mp_cassino (14 plain, 18 redrawn) and 21 on mp_kharkov.
+  Four stand on the hill: seeds 203 and 361 plain, 252 and 300 redrawn.
+- Seed 252 redrawn: the route that brings the hull, planned at 43750 from
+  (1087, -1362), runs past the hill's south-east foot: (1297, -1194),
+  (1344, -1150), (1390, -1101), (1438, -1053), (1487, -1005). The hull
+  climbs the slope beside it. Probe 2 strikes a sloped underside, normal
+  (0.71, 0, -0.71), at 50450 from (1338, -1102), and from 51150 at (1352,
+  -1038, 40), pitch -14.3 and roll 10.6, the underside (0, 0, -1), the
+  box's end at z 118. The clock reaches 5 s at 55400 at (1358, -980, 46),
+  pitch -12.1, roll 8.9.
+- Seed 203 plain: the route planned at 72000 runs west along y -866 and
+  turns south-west at (1632, -866) through (1584, -913), (1534, -960),
+  (1487, -1005) and (1438, -1053). At 75450 the hull stands at (1440,
+  -960, 42) on the hill's top, 65 north-west of that line. From 76900 its
+  back right probe (5) strikes a face at y -862 and an underside whose
+  bottom stands about 65 over the hull's origin, the hull almost level
+  (pitch -1 to 0.1, roll -7.3 to -7.5), to the clock at 81850 at (1424, -987, 39) under
+  backing keys.
+- Seed 361 plain: the hull stands at (1313, -1059, 30) west of the hill
+  from 68000; probe 5 strikes a sloped underside, normal (0.71, 0, -0.71),
+  at pitch 11.6. The clock reaches 5 s at 76750 at (1330, -1027, 38)
+  under a fight's hold.
+
+**Why no key clears it.**
+
+- The suspension (0x81331) traces a ray under each wheel from 100 over
+  the wheel's point to 256 under it: `fld` of 100.0 (rodata 0xa6b1c) at
+  0x814bc added to the start's z, of 256.0 (0xa6b20) at 0x814d0
+  subtracted from the end's, `trap_Trace` at 0x81561, in
+  `game.mp.uo.i386.so` (UO 1.51b). VERIFIED (the instructions).
+  `Physics::suspension` does the same.
+- At seed 252's clock pose the front left wheel's point, (1327, -896),
+  stands under the overhang: its ray stops on the overhang's top at z 136,
+  where one from 30 over it stops on the ground at 50. The other three
+  wheels read 30 to 47. The plane through the four tilts the hull to
+  pitch -19.8 and roll 23.4, past the -12.3 and 8.9 it holds. So do seed
+  252's pose at 51150 (the front left wheel) and seed 361's (the back
+  left), each ray on z 136. VERIFIED (a dump: `mp_vehicle_panzeriv`'s
+  wheel tags, point traces under mask 0x10211).
+- Each think the suspension eases pitch and roll toward that plane, so
+  the probes on that wheel's side rise into the underside; `collide`
+  puts back the committed pose, and the next think does the same. Seed
+  203's is the other kind: a near level hull whose back probe reaches
+  under a low underside. INFERRED (the port, the dump).
+- That retail's hull stands the same way is INFERRED: the ray's
+  constants are retail's, the rest is the port of 0x81331 and 0x827ab;
+  no retail capture on this spot.
+
+**The builds, measured and not kept.**
+
+- "Refuse": a drive plan takes no edge where the hull, at rest at either
+  end, heading along it and tilted to the plane its four corner wheels'
+  rays find there, has a probe striking a face turned down (`normal.z`
+  under 0, not a sweep begun in solid), over the static world under the
+  vehicle's clipmask. An end whose plain edges all run within 2 degrees
+  of level is not posed, a tilt within 4 degrees not swept, and the
+  plan's start node's own edges are let through. The sweeps are a world
+  only copy of `collide`'s, sharing its probe arithmetic; the results are
+  cached and warmed beside the fits.
+- From the logged poses the copy strikes with the probe `collide` struck
+  with at all five poses tried: seed 252 at 51150 and at its clock, seed
+  203, and 3.13.46's seeds 140 and 272.
+  For a Panzer IV it refuses 1181 of mp_cassino's 51 506 plain edges, 289
+  of them between nodes the hard fit passes, the hill's from (1299, -958)
+  to (1488, -1144) among them, and 14 246 of mp_kharkov's 282 564 (4274).
+  VERIFIED (the dump).
+- "Cost": "refuse", and entering a node with a refused edge off it costs
+  two grid steps more (as `TIGHT_STEPS`).
+- Its test, dropped with it:
+  `server::bot_vehicles::tests::a_route_keeps_off_a_slope_whose_tilted_probes_meet_an_overhang`,
+  a ramp of 6-unit steps up to a flat top with an overhang 68 over the
+  top past it. Master's plan climbs straight up under the overhang; with
+  the Panzer IV's probes and wheels the route climbs where the overhang
+  ends, and with no overhang straight up. VERIFIED (the test run).
+
+The runs. "Clocks" split by the keys on that tick and by spot (3.13.46's
+boxes; the hill's takes in one hull at z 1 at its south edge, seed 8
+redrawn on both builds). VERIFIED (the runs and the print):
+
+| Build | run | kills | suicides | stalled | gated | clocks | turning | forward | other | road | hill | ditch | back-offs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| master | plain | 5427 | 16 | 51 | 67 | 14 | 6 | 6 | 2 | 1 | 2 | 0 | 400 |
+| master | redrawn | 5326 | 10 | 311 | 420 | 18 | 3 | 9 | 6 | 4 | 2 | 2 | 422 |
+| refuse | plain | 5406 | 17 | 51 | 67 | 13 | 4 | 6 | 3 | 1 | 2 | 0 | 405 |
+| refuse | redrawn | 5339 | 10 | 311 | 386 | 20 | 7 | 8 | 5 | 4 | 3 | 2 | 424 |
+| cost | plain | 5413 | 18 | 51 | 97 | 17 | 11 | 3 | 3 | 1 | 1 | 0 | 373 |
+| cost | redrawn | 5354 | 10 | 232 | 286 | 21 | 6 | 11 | 4 | 2 | 2 | 1 | 418 |
+
+The same on mp_kharkov, seeds 1 to 400 plain. VERIFIED (the runs and the
+print):
+
+| Build | kills | suicides | stalled | gated | clocks | turning | forward | other | back-offs |
+|---|---|---|---|---|---|---|---|---|---|
+| master | 1247 | 6 | 304 | 304 | 21 | 1 | 19 | 1 | 1405 |
+| refuse | 1243 | 6 | 304 | 304 | 22 | 1 | 20 | 1 | 1394 |
+| cost | 1237 | 5 | 346 | 426 | 21 | 1 | 17 | 3 | 1396 |
+
+`bot_vehicles` (`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to
+127, one process a seed). VERIFIED (the runs):
+
+| Build | kills | vehicle kills | boardings | seated bot-ticks | driven | stuck kills |
+|---|---|---|---|---|---|---|
+| master | 1778 | 700 | 802 | 398 499 | 1 328 693 | 3 |
+| refuse | 1757 | 690 | 803 | 397 148 | 1 313 832 | 2 |
+| cost | 1771 | 684 | 808 | 400 122 | 1 331 623 | 4 |
+
+- VERIFIED (the runs): "refuse" moves 145 of the 1200 games, "cost" 722.
+  Under "refuse" seeds 203 and 361 plain and 252 redrawn print master's
+  summary line and reach their hill clock on master's tick: no route in
+  those games took a refused edge. Seed 300 redrawn moves and reaches
+  none; seed 321 redrawn gains one at (1446, -966, 40).
+- VERIFIED (the runs): the clocks read 32, 33 and 38 on mp_cassino and
+  21, 22 and 21 on mp_kharkov. "Refuse" moves kills -21, +13 and -4 and
+  `bot_vehicles`' 1778 to 1757; "cost" raises mp_kharkov's `gated` 304 to
+  426 and cuts `bot_vehicles`' vehicle kills 700 to 684.
+- The hulls reach the hill off their route: wide of a bend (seed 203, 65
+  off), up the slope beside a route along its foot (seed 252), or held by
+  a fight where a back-off left them (seed 361). A route that refuses the
+  hill's edges changes nothing there, and one kept a node clear of them
+  moves the games but not the count. INFERRED (the runs, the print).
+- None kept.
+
+Left open:
+
+- A driver that keeps its hull off a spot where its rest pose strikes
+  from above: the same pose and sweeps run on the point the hull steers
+  through, braking or steering back to the route before a wheel passes
+  under an overhang.
+- Seed 203's spot at (1478, -885): an underside about 65 over the
+  hull's origin, which a level hull's back probe reaches with 7 degrees of roll.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
