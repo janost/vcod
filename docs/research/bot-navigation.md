@@ -8028,6 +8028,92 @@ match plays elsewhere, and the suicides and deaths do not rise. The
 spell's pass is left as it is: it costs no stall of its own on these
 draws, and holding the foot raised the falls.
 
+### 3.13.54 mp_cassino's ledge: an LMG laid down where it could not stand again, 2026-12-03
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.33 left the ledge round (5776..5815, -1959..-1903, 82) open: from
+81fdb693b no seed of 0 to 39 stood there. Measured again on master
+2680d2f9c, release, `VCOD_BOT_THREADS=1`, `bot_match UO=1
+MAPS=mp_cassino GAMETYPE=ctf BOTS=10 TICKS=3600 STALLS=1`. VERIFIED
+(the runs):
+
+- Seeds 27 and 20, the old repro: stalled 0 each, no window on the
+  ledge. Seeds 1 to 64: stalled 640, none at z 82 on the ledge.
+- Seeds 65 to 256: stalled 4768, of them seeds 207 (1544), 198 (849),
+  223 (250) and 119 (76) with the origin held to a unit or two at x
+  5776, z 82 ((5776, -1888), (5776, -1965), (5776, -1924), (5776,
+  -2072)).
+
+Traced on seed 207, bot 1, with a temporary per-tick print of the
+body (stance, ground, sight, cmd, waypoints) and of a 30, 50 and 70
+tall box (`MASK_PLAYERSOLID`, no bodies) traced in place at the origin.
+VERIFIED (the trace):
+
+- Tick 1242: the bot jumps from the step at 52 onto the ledge standing,
+  and walks west at up to 182 units/s. From tick 1246, at (5784.65,
+  -1919.45, 82.02), all three boxes start solid at its origin, as in
+  3.13.33 and bot-objectives.md 13.9: the move let the standing box into
+  the patch's edge.
+- Tick 1246 it draws its LMG for a fight and holds the sight button
+  (`Bot::bipod`). At tick 1254 the deploy lays it prone at (5778.39,
+  -1919.11, 82.02) (`pmove::uo::ads_flag`, coduo-movement.md 7).
+- After the fight it holds no stance key and stays prone: the rise finds
+  no box that fits (`pmove::update_stance`). To tick 2700 it crawls a few
+  units at most, under the follower's keys and the unstick heading.
+- It is on the ground throughout, so `Bot::wedged` never counts it:
+  that clock runs only for a body at rest off the ground. Its health
+  stays 100 to tick 2700, so no `kill` came from the stranded clock
+  either (`STRAND_TICKS`).
+
+bot-objectives.md 13.9's rule keeps a standing bot with no stand room
+(`BotView::stand_room`) off the crouch and prone keys. The LMG's deploy
+goes prone through the sight button instead, so the rule never saw it.
+The fix (`Bot::no_rise`, read by both): a standing bot on the ground
+with no stand room presses no deploy either. `Bot::bipod` takes it as a
+refused deploy and rests the button (`LMG_REST_TICKS`), so the pistol
+comes out for the fight
+(`bots::fight::tests::an_lmg_bot_does_not_deploy_where_it_could_not_stand_again`,
+which fails with the rule taken out). VERIFIED (the test).
+
+Master c03d18ca6 (3.13.51 merged) against the fix merged with it,
+release, `VCOD_BOT_THREADS=1`, `STALLS=1 VERBOSE=1`. UO: mp_cassino
+`ctf` as above, and `tdm` with 6 bots and `TICKS=1800`. 1.1:
+`MAPS=mp_ship GAMETYPE=tdm BOTS=10 TICKS=12000`, `MAPS=mp_carentan
+GAMETYPE=tdm TICKS=6000` with 6 and 10 bots. Falls count `MOD_FALLING`.
+VERIFIED (the runs):
+
+| Run | master: stalled, gated, deaths, suicides, falls | fix: the same |
+|---|---|---|
+| mp_cassino (UO) `ctf` 1-64 | 640, 336487, 1502, 5, 0 | 640, 336648, 1505, 5, 0 |
+| mp_cassino (UO) `ctf` 65-256 | 4768, 1064498, 4468, 52, 0 | 2085, 1060081, 4483, 53, 0 |
+| mp_cassino (UO) `tdm` 1-400 | 0, 16, 5396, 17, 0 | 0, 16, 5396, 17, 0 |
+| mp_cassino (UO) `tdm` 1-400, redrawn | 2, 99, 5404, 11, 0 | 2, 99, 5404, 11, 0 |
+| mp_ship 1-72 | 108, 264, 12771, 19, 18 | 108, 264, 12771, 19, 18 |
+| mp_ship 73-144 | 118, 217, 12779, 11, 11 | 118, 217, 12779, 11, 11 |
+| mp_ship 145-216 | 25, 64, 12740, 14, 13 | 25, 64, 12740, 14, 13 |
+| mp_ship 1-72, redrawn | 59, 191, 12800, 20, 20 | 59, 191, 12800, 20, 20 |
+| mp_carentan 1-32 | 0, 0, 2494, 0, 0 | 0, 0, 2494, 0, 0 |
+| mp_carentan 1-32, 10 bots | 6, 58, 4144, 0, 0 | 6, 58, 4144, 0, 0 |
+
+- The ledge seeds with the fix: 207 1544 to 36 (none on the ledge), 198
+  849 to 0, 223 250 to 0, 119 76 to 0. No window stands on the ledge at
+  z 82 in seeds 65 to 256 but seed 247's (52 on both), a bot that came up
+  from the stair at z 22 inside the 12 s. VERIFIED (the runs).
+- The `ctf` suicides are tank blasts and crushes (`MOD_EXPLOSIVE` of
+  10000 from a turret, `MOD_CRUSH_TANK`), own frags and `MOD_SUICIDE`
+  (2 on master, 1 with the fix in 65 to 256); none a fall. VERIFIED
+  (`VERBOSE=1`).
+- The rule reads only an LMG (`BotView::lmg`, UO's rules), so 1.1's runs
+  read the same to the count. So does UO `tdm`. VERIFIED (the runs).
+- On master 2680d2f9c, before 3.13.51, the UO rows and the fix's read
+  the same as above, and mp_ship 1-72 read 108, 264, 12759, 19, 18 on
+  both. VERIFIED (the runs).
+
+Left open: a body already prone that crawls into such a spot (13.9's
+first trace) still stays down. INFERRED (the code): `Bot::no_rise`
+reads only a standing body, so it guards the way down and not the crawl.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
