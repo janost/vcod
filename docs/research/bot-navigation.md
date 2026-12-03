@@ -76,6 +76,9 @@ measured).
 - A forward walk pinned on the ground (the two stalled ticks that end it)
   jumps once where a body box raised by the jump's 39 units has room ahead
   (`jump_clear`), and the edge it proves is a jump edge (section "Jumps").
+- A door or a flight narrower than the pitch, with no column centre in
+  its open band, is reached by a later pass that aims beside the centre
+  (`link_aside`, 3.13.44.1).
 - On a ladder the body looks 45 degrees up, where `ladder_move`'s climb
   saturates, and the budget stretches to 300 ticks. VERIFIED (measured, the
   `mp_ship` hold ladder): a full-rate climb makes 53 units/s, so the 560
@@ -7205,7 +7208,7 @@ Per gametype over the census, master → fix: `war` kills 16 573 →
   down the upper flight arrives; from the node (962, -2304) it is
   blocked. VERIFIED (`walk_sliding`). This is the ticket's second spot,
   (920..1005, -2310..-2280, -160), the stair's foot. Why the flood never
-  reaches the stair is not traced.
+  reaches the stair: 3.13.44.1.
 - The fix's `koth` mp_carentan seed 8, 115: the step at (1056, 180) with
   `PMF_JUMPING` set, 3.13.35's. VERIFIED (the stall lines).
 - The slope's leftover, `dom` seed 9 on the fix, 38: traced, the keys
@@ -7220,6 +7223,97 @@ Per gametype over the census, master → fix: `war` kills 16 573 →
   census's stall sum is two matches, one a floor the graph does not
   hold and one a jump edge, as 3.13.31 found one match moving a gametype
   by hundreds. INFERRED (the runs, the traces).
+
+#### 3.13.44.1 mp_overgrown's stair: a way narrower than the pitch
+
+**The stair.** The room under mp_overgrown's floor at -32 opens north
+through a door with jambs at x 904 and about 964, at y -2326. The lower
+flight runs x 912..960 from y -2294 at -160 up to a landing at -112 (x
+912..1016, y -2246..-2198). The upper flight runs x 968..1016 back south
+to -32 at y -2318. The floor at -32 spans x 912..1024 south of y -2318.
+VERIFIED (`point_trace` down and across per point over the clip map).
+A body's centre fits the door only within x 919..949. The pitch is 48,
+so the column centres are at x 912 and 960, both outside that band.
+A body set at (912, -2352) does not settle. The walks from the nodes
+(962, -2352, -160) to (960, -2304) and from (1009, -2352, -160) to
+(1008, -2304) are blocked. VERIFIED (`settle` and `walk_sliding`, both
+moves).
+
+The flood's walk always aims at the next column's centre (2.2) and
+arrives within `ARRIVE` (8) of it. A door or a flight narrower than the
+pitch with no column centre inside its open band is therefore never
+walked, and every floor behind it is missing from the graph. INFERRED
+(the code, `NavGraph::step`).
+
+**The fix.** `NavGraph::step_aside` walks again when the run at a
+column's centre is blocked and the column holds no node on the walker's
+floor. It aims a quarter or three eighths of a pitch to either side of
+the centre, across the way. An aim within a pitch of another node on
+that floor is skipped, and only a rest inside the column counts. It runs
+in a pass of its own, `link_aside`, after the flood and the mantle
+rounds. That pass then floods on, with the aside walks on, from the
+nodes it adds, and the mantle rounds run again if it added any. A rest
+beside the centre never links to a node another walk put in the column.
+In the flood itself, the aside walks took columns before the centre
+walks reached them, and mp_chateau's spawn at (-55, 1179) lost its way
+back to the rest. INFERRED (the code). VERIFIED (the spawn counts below).
+
+`nav::build::tests::the_flood_goes_up_a_corridor_no_centre_fits` builds
+a 44-wide corridor between x 58 and 102, whose band holds no centre of
+the 48 pitch. It fails without the pass (no node past the corridor) and
+passes with it (more than 100 nodes past it, and the start and the far
+room in one component). VERIFIED (the test, run both ways). With the
+pass, mp_overgrown's graph holds the flights, the landing and the floor,
+among them (953, -2255, -112), (1008, -2244, -88), (1008, -2303, -32),
+(960, -2298, -32) and (919, -2352, -32). VERIFIED (`nav_build
+NEAR=`).
+
+**The graphs.** `nav_build` without and with the pass, release, over the
+21 CoD4 census maps, 12 1.1 maps and 4 UO maps. VERIFIED (the runs):
+
+| Set | nodes | build ms |
+|---|---|---|
+| CoD4 | 183 369 → 185 147 (+1.0%) | 34 203 → 38 362 (+12%) |
+| 1.1 | 150 296 → 151 439 (+0.8%) | 14 400 → 14 361 |
+| UO | 162 634 → 163 248 (+0.4%) | 13 440 → 14 884 (+11%) |
+
+mp_overgrown goes from 9 643 to 9 768 nodes. Spawns in one component
+rise on 1.1's mp_rocket (148 → 153 of 153) and mp_powcamp (157 → 159 of
+161) and change on no other map. VERIFIED (the runs). The build times
+vary by about 10% run to run on this host. INFERRED (repeat runs).
+
+#### 3.13.44.2 The whole keys' census rise, traced
+
+The whole keys alone (3.13.44's first census, before 3.13.44.1) moved
+`koth` from 40 to 151 stalled bot-ticks and `dom` from 66 to 123. The
+largest new matches are traced here with `bot_match`'s `TRACE` and a
+temporary print of the brain's cmd against the one sent, on the whole
+keys' build. VERIFIED (the prints), unless a bullet says otherwise.
+
+- `koth` mp_carentan seed 8, 115, reproduced alone. The bot runs the
+  mantle edge (1055, 162, 27) → (1056, 155, 68), a rise of 41 whose top
+  lies 7 across from its foot, and also the edge (1022, 126, 27) →
+  (1056, 127, 68). The keys are (127, 0) every tick, with the mantle look
+  on. The view's yaw flips between about 0 and 180 as the aim crosses the
+  top. A forward-only key goes out the same with or without the whole
+  keys, so they do not cause this stall. The match reaches the edge only
+  because its flow moved. INFERRED (the keys, the code).
+- `dom` mp_pipeline seed 8, 39, reproduced alone. A bot holds on a jump's
+  foot with keys (0, 0). Then a jump's kept view (yaw 63.7, with the
+  waypoint at -11 degrees) pins it on a wall at (-77.6, 3267.8, 32.1).
+  The keys are whole, zero, or forward-only brakes such as 38 and 24.
+  1.7's wire sends a brake as its sign at full speed. That loss is the
+  same on master, and the whole keys do not touch the brake. INFERRED
+  (the keys, the code).
+- `dom` mp_broadcast seed 4, 39 in the census, stalls 0 when run alone
+  (`JOBS=1`, one seed). It is not traced.
+
+No jump-only or `dom`-only key path sends a mix the whole keys change.
+The rises are matches whose flow moved onto spots where master sends the
+same keys: the mantle top's aim, the jump foot's hold and the brake's
+sign.
+INFERRED (the traces and the code). The mantle top's aim is open as a
+follow-up.
 
 ### 3.13.45 Push-off flights back on the rungs: a body or the aim, 2026-12-03
 
