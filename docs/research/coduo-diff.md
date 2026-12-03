@@ -1460,6 +1460,25 @@ registered in 0x3002b560 (VERIFIED, strings).
   - A turret's loop rides `es.loopSound` from `turret_think` 0x6bc29; a
     vehicle's MGs ride its sound blend entities (VERIFIED,
     `game.mp.uo.i386.so`).
+  - The gate, VERIFIED (the instructions) 0x30045ca0..0x30045d96 in
+    `uo_cgame_mp_x86.dll` 1.51: `CG_AddPlayerWeapon`'s first argument is
+    the playerstate, null on the world-model pass; the call to 0x300490b0
+    at 0x30045d96 runs on that pass alone (`test ebp,ebp` at 0x30045d86),
+    with the centity, the second argument. A body with `es.eFlags &
+    0x106000` returns at 0x30046470 unless `es+0x88` reads `& 0x38 == 8`
+    and `& 7 == 3` (0x30045d4e..0x30045d66), the seat that keeps its
+    rider's weapon (`coduo-vehicles.md` 13.7, "The angle updater on a
+    rider").
+  - The own body. INFERRED, Q3's shape: its predicted events run
+    `CG_FireWeapon` on the predicted player entity, whose state the cgame
+    builds from the playerstate, so the loop arms for the own shots as
+    for anyone's. vcod arms it in `audio::cues::fire_loop` on a player
+    body's fire event with no mount or seat bit; `play::events::game_event`
+    builds the predicted ones as `ET_PLAYER` with the sim's mount and
+    seat bits. A stock lmg (mg34, mg30cal, dp28) has no `fireSound`, so
+    an own shot that arms nothing is silent (VERIFIED, `weapons/mp/` in
+    `pakuo04.pk3`). vcod keeps every seat out, the rider's weapon seat
+    included (INFERRED: a rider cannot deploy an lmg).
 - **Flamethrower.** No event: `CG_Player` (call 0x30034618) streams chunks
   while the body's `eFlags` 0x200 (firing) is up with a `gas` weapon; the
   view weapon does the same at 0x30046387 (VERIFIED).

@@ -1146,6 +1146,11 @@ otherwise.
 - A sound blend entity (`eType` 9) is never drawn, so `step`'s entity
   positions never move its voice. `AudioSystem::set_sound_blends` places it
   on its vehicle every frame (coduo-diff.md 16).
+- A stock lmg has no `fireSound`: its shots sound only through the fire
+  loop, which arms on a player body's event alone. The own shots come off
+  the prediction, so `play::events::game_event` must build them as
+  `ET_PLAYER` with the mount and seat bits; with `eType` 0 the own MG was
+  silent (coduo-diff.md 19.1, "MG fire loop").
 
 ### UO bots
 
