@@ -8670,6 +8670,51 @@ under fire that came back in 288 matches took off as the calm ones that
 came back did, and stand in no stall window. Left open: those take-offs, calm or
 under fire.
 
+### 3.13.58 The corner beside the hold ladder's block, measured again, 2026-12-03
+
+Retail has no bots; measured on vcod-server only, release, 1.1, master
+7b95861cd, `VCOD_BOT_THREADS=1`, `STALLS=1`. 3.13.49 left open the
+corner at (3288.9, 596.1, -64), 16 north of the hold ladder's rungs,
+where a body that had left them pressed at the head (3297, 576, 56) off
+the climb's line from the floor node (3264, 602, -64). Counted again over
+`tdm` mp_ship 10 bots 12 000 ticks, seeds 1-72, 73-144, 145-216 and 1-72
+with `REDRAW=1`, from each stalled window's first line. VERIFIED (the
+runs):
+
+- The corner (3270..3305, 575..615, under -40): no stalled window in the
+  288 matches, and no gated sample.
+- Both hold ladders' feet and rungs (x 3230..3320, y ±(400..700), under z
+  60), 3.13.49's box: no stalled window. Four gated samples (every 20th
+  gated bot-tick), seeds 51, 54 and 61, stand at the other hold ladder,
+  y -406..-471, none at the corner. `ship_stalls`' five windows stand
+  elsewhere.
+- The 680 stalled bot-ticks of the four draws stand elsewhere, among them
+  3.13.49's hull crease at (2212..2359, 417..593, -64..-48), the x 3354
+  ladder (3369, 506, 66), the x 3808 ladder, the crates at (6142..6259,
+  -173..416, 56..129) and the stern at (6622..6849, ±(303..434),
+  -64..56).
+
+The master rows. `tdm`: stalled, gated, kills, deaths, suicides, falls.
+`ship_stalls` is 3.12's set (seeds 1-1535 odd): stalled / falls, edges
+given up (by a body). `carentan` and `arnhem` are `bot_match` `tdm` 10
+bots 6 000 ticks seeds 1-32 on mp_carentan (1.1) and mp_arnhem (UO).
+VERIFIED (the runs):
+
+| Set | master 7b95861cd |
+|---|---|
+| `tdm` 1-72 | 170, 244, 12 790, 12 807, 17, 13 |
+| `tdm` 73-144 | 128, 163, 12 843, 12 852, 9, 9 |
+| `tdm` 145-216 | 340, 346, 12 690, 12 704, 14, 13 |
+| `tdm` 1-72 redrawn | 42, 157, 12 767, 12 791, 24, 24 |
+| `tdm`, the four | 680, 910, 51 090, 51 154, 64, 59 |
+| `ship_stalls` | 162 / 2, 3 074 (280) |
+| `carentan` | 6, 6, 4 086, 4 086, 0, 0 |
+| `arnhem` | 0, 0, 2 942, 2 950, 0, 0 |
+
+No fix: the corner holds no stall to measure a change against. Why the
+body in 3.13.49's seed 77 moved north off the rungs at t7764 stays
+untraced; that seed (in 73-144) now stalls 0.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
