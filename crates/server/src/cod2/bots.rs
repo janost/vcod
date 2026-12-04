@@ -143,6 +143,8 @@ impl BotWorld for Cod2Server {
     /// never on the ground, so never held up (bot-objectives.md 11.6).
     const PARTS_MATES_ALOFT: bool = true;
     const PMOVE_PROBES: bool = false;
+    /// Off: measured on CoD1 and UO only (bot-navigation.md 3.13.71).
+    const HOLDS_LADDER_HEADS: bool = false;
     /// On: mp_brecourt's mantle from (-528, -816, 1) lands 192 across, and
     /// the follower dropped the path at its foot every tick
     /// (bot-objectives.md 11.4).

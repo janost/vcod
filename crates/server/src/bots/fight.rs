@@ -385,6 +385,7 @@ impl Bot {
         let ready = (!ads || view.ads_frac >= 1.0 || rising) && view.eye_settled;
         self.trigger(view, dist, off, cone, ready, cmd);
         self.footwork(view, dist, ads, cmd);
+        keep_off_brink(view, aim[1], cmd);
         // A teammate across the line: step aside, standing and off the
         // sights, until the line clears.
         if view.friend_in_line
@@ -600,6 +601,28 @@ impl Bot {
             cmd.wbuttons |= msg::WBUTTON_CROUCH;
             cmd.up = -127;
         }
+    }
+}
+
+/// Footwork that steps toward a drop that hurts by a ladder's head
+/// ([`BotView::brink`]) stands still instead, the keys turned to `yaw`.
+/// Strafing and closing in on mp_ship's deck by the ladder heads at x
+/// 3354, bots ran off into the shaft and fell to the floor 296 under it
+/// (bot-navigation.md 3.13.71).
+fn keep_off_brink(view: &BotView, yaw: f32, cmd: &mut UserCmd) {
+    if !view.brink.contains(&true) || (cmd.forward == 0 && cmd.right == 0) {
+        return;
+    }
+    let (s, c) = yaw.to_radians().sin_cos();
+    let (f, r) = (f32::from(cmd.forward), f32::from(cmd.right));
+    // `right` moves along (sin, -cos) of the yaw (`AngleVectors`). The
+    // octants either side of the heading: a step 26 degrees off one runs
+    // off its drop too.
+    let heading = (f * s - r * c).atan2(f * c + r * s).to_degrees();
+    let at = heading.rem_euclid(360.0) / 45.0;
+    if view.brink[at.floor() as usize % 8] || view.brink[at.ceil() as usize % 8] {
+        cmd.forward = 0;
+        cmd.right = 0;
     }
 }
 
@@ -1233,6 +1256,48 @@ mod tests {
         assert!(keys(false, 200.0).iter().all(|c| c.forward >= 0));
         assert!(keys(true, 1200.0).iter().any(prone), "never lay down");
         assert!(!keys(false, 1200.0).iter().any(prone));
+    }
+
+    /// By a ladder's head the footwork steps no way a drop that hurts
+    /// lies (`BotView::brink`): mp_ship's shaft beside the heads at x 3354
+    /// lies east of the deck, and bots closing in or strafing ran off into
+    /// it (bot-navigation.md 3.13.71).
+    #[test]
+    fn footwork_steps_no_way_a_drop_lies_by_a_ladders_head() {
+        let keys = |dist: f32, brink: &[usize]| {
+            let (mut bot, mut v) = engaged(9);
+            v.enemy = Some(EnemyView {
+                slot: 3,
+                origin: [dist, 0.0, 64.0],
+                velocity: [0.0; 3],
+            });
+            for &o in brink {
+                v.brink[o] = true;
+            }
+            (0..200).map(|_| bot.think(&v)).collect::<Vec<_>>()
+        };
+        // Past the gun's range the footwork closes in, east at the enemy.
+        assert!(
+            keys(1200.0, &[]).iter().any(|c| c.forward > 0),
+            "never closed in"
+        );
+        assert!(
+            keys(1200.0, &[0]).iter().all(|c| c.forward <= 0),
+            "closed in off the head"
+        );
+        assert!(
+            keys(1200.0, &[4]).iter().any(|c| c.forward > 0),
+            "held from a drop behind"
+        );
+        // Inside it, a strafe from the hip, north or south.
+        assert!(
+            keys(200.0, &[]).iter().any(|c| c.right != 0),
+            "never strafed"
+        );
+        assert!(
+            keys(200.0, &[2, 6]).iter().all(|c| c.right == 0),
+            "strafed off the head"
+        );
     }
 
     #[test]
