@@ -2267,7 +2267,8 @@ What `cod4_lnxded` 1.7 does, each item:
   instructions).
 - vcod: `RootClip::delta` (`vcod_cod4::rootmotion`) is the leaf at weight
   1 on `F80`, and `CorpseWorld::drag` for the clip map is the drag; CoD2
-  keeps `drag_stored`. `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
+  keeps `drag_stored`. The mantle samples through the same `RootClip`
+  (cod4-pmove.md 17.6). `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
   holds every take's clone on retail's origin bits at every round, no
   ulps allowed. VERIFIED (the test).
 - The bits parted at the drag's sum: ours stored `base + forward * x`

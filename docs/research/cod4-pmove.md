@@ -1389,6 +1389,76 @@ mantle yet.
   words, which `cod4::wire_ab`'s walk gates (cod4-combat.md 11). No
   capture of a second client watching a mantle yet. INFERRED.
 
+### 17.6 The sampler
+
+`Mantle_GetAnimDelta` and what it calls, in `cod4_lnxded` 1.7, each item
+with its stores:
+
+- `Mantle_GetAnimDelta` (0x80513a6) takes the up clip's length
+  (`XAnimGetLengthMsec`, the call at 0x80513d1) and the over clip's when
+  `mantleState.flags` has bit 1 (0x80513df, 0x80514c9..0x80514e9), else
+  0. A timer at or under the up length (0x80513e9) passes `t / len`,
+  `fild` and `fidivr` of the two ints, stored to a float
+  (0x80513ee..0x80513f8), to `XAnimGetAbsDelta` (0x81b5e50, the call at
+  0x8051422) with the output vector. Past it, the up clip at 1.0 goes to
+  a local (0x805143d..0x805146e) and `(t - up) / over` the same way to the
+  output (0x8051473..0x80514a6); each axis is then the output's float plus
+  the local's, stored (0x80514ab..0x80514c1). `VectorAngleMultiply`
+  (0x819558e) turns the output by `mantleState.yaw` (0x8051427..
+  0x8051430). VERIFIED (the instructions).
+- Both quotients are ints under 2^24 and the sum is two floats: one such
+  division or sum rounded at 53 bits and then at 24 gives the float the
+  64-bit one does (53 >= 2 * 24 + 2), so `vcod_common::mantle`'s `f64`
+  quotient and `add` are 1.7's. INFERRED (the arithmetic).
+- `XAnimGetAbsDelta` (0x81b5e50) gives the yaw (0, 1) and a zero
+  translation when the clip's `XAnim_s` entry has a nonzero first word
+  (its child count, INFERRED) or its parts' byte +0x11 (`delta`, the
+  zone's `XAnimParts` +0x11) is 0 (0x81b5e6a..0x81b5e93). Otherwise it
+  calls `XAnim_CalcDeltaForTime` (0x81b0930, the call at 0x81b5ec3) with
+  the fraction as passed, sums the yaw shorts times the float 0x38000100
+  (1/32767, at 0x823ba10) and the stored translation into locals cleared
+  by `fldz` (0x81b5e94..0x81b5f0c), and stores the translation out
+  (0x81b5f4e..0x81b5f53). Adding the stored offset to +0 turns a -0 into
+  +0 and leaves every other float. VERIFIED (the instructions).
+- `XAnim_CalcDeltaForTime`'s translation adds one store to 17.2's
+  reading: under 256 frames each quantized axis' `b - a` is stored to a
+  float (0x81b0e0d..0x81b0e57) before `a + (b - a) frac` is summed and
+  stored (0x81b0e5d..0x81b0e97); the difference of two keys under 2^16
+  is exact in a float. The keys are bytes when the track's byte +0x2 is
+  set (0x81b0d3f, 0x81b0a43), shorts otherwise (0x81b13b4, 0x81b0af7).
+  The key search starts at `(int)` of the stored `t * count`
+  (0x81b0bf3..0x81b0c25). VERIFIED (the instructions).
+- `XAnimGetLengthMsec` (0x81b726c): `fild` of `numframes`, `fdiv` by
+  `framerate`, `fmul` by the float 1000 (0x8209664), stored,
+  `cvttss2si`. VERIFIED (the instructions).
+- vcod: `pmove::mantle::Clip` holds a `rootmotion::RootClip` and samples
+  through `RootClip::abs_delta`, the corpse's sampler (cod4-collision.md
+  3.4.1.8.2.2) on `F80`, plus the `+ 0`. The length and
+  `angle_multiply` (`VectorAngleMultiply`) run on `F80` too. Before, the
+  mantle ran its own copy of the sampler in `f64`, the kept fraction and
+  the `mins + size * q` sum each rounded at 53 bits. VERIFIED (the code).
+- No mantle bit moved. The `f64` sampler against `RootClip`'s over the
+  ten stock `PLAYER_MANTLE` clips of `common_mp`, at every `t / len` a
+  mantle passes and at 200001 even fractions over 0..1 (2005451 samples),
+  gave the same bits at each; the lengths match (833 ms for
+  `mp_mantle_up_57` down to 233 for `player_mantle_over_low`); the `f64`
+  and `F80` turns agree on 2000000 random yaws and vectors.
+  `cod4_moves_ab` keeps the mantle row exact: 297 rows, all free-run, 0
+  error. VERIFIED (the run, ours).
+- No stock clip runs the 256-frames-or-more key path. In `common_mp` and
+  every `mp_*` zone the clips of 256 frames or more with a root part are
+  nine looping stand, crouch and prone idles and aims (`pb_stand_alert`
+  529 frames, `pb_prone_hold` 407, `pb_crouch_alert_rpg` 390,
+  `pb_prone_aim` 313, `pb_prone_aim_pistol` 297, `pb_crouch_ads_pistol`
+  and `pb_crouch_alert_pistol` 295, `pb_crouch_ads` and `pb_crouch_alert`
+  285), each with no translation and no yaw track, which leave at the
+  null-track exits (0x81b09f8, 0x81b0a22). The longest mantle clip is 25
+  frames. VERIFIED (the zones). The looping clips with a keyed root are
+  walks, runs, crawls, stumbles, turns, `pb_laststand_idle`, the MG
+  gunner's fire loops and `bh_rotors`; none is a death anim. VERIFIED
+  (the zones). A corpse runs the looping wrap (0x81b5a29) only when its
+  legs anim is one of them, which no stock death does. INFERRED.
+
 ## 18. The lean
 
 `PM_UpdateLean` is section 8's. The mantle capture leans left from
