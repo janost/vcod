@@ -87,6 +87,10 @@ pub mod flag {
     /// What `Cvar_InfoString` of the serverinfo takes, and `cvarlist`'s `S`
     /// (1.5b 0x8094623, 0x8073c11).
     pub const ANY_SERVERINFO: u16 = SERVERINFO | SCRIPT_SERVERINFO;
+    /// Not a cvar's flag: what a write that changes a mirrored cvar ORs
+    /// into the modified flags, CoD2's and CoD4's 0x100
+    /// (cod4-handshake.md 2.1).
+    pub const MIRRORED: u16 = 0x100;
     /// Bit and letter, in the order `cvarlist` prints them.
     pub const COLUMNS: [(u16, char); 7] = [
         (SERVERINFO, 'S'),
@@ -136,6 +140,13 @@ struct Cvar {
     /// CoD2's `modified` byte (`[dvar+7]`): set by a write that changes the
     /// value (0x80b2e4d), cleared only by [`Cvars::clear_modified`].
     modified: bool,
+}
+
+impl Cvar {
+    /// What a write that changes the value ORs into the modified flags.
+    fn modified_bits(&self) -> u16 {
+        self.flags | if self.mirrored { flag::MIRRORED } else { 0 }
+    }
 }
 
 /// The domain CoD2's `Dvar_RegisterInt` (0x80b403a), `Dvar_RegisterFloat`
@@ -280,8 +291,9 @@ pub struct Cvars {
     vars: BTreeMap<String, Cvar>,
     /// Where the protocol's mirror block sits (`CsLayout::cvar_names`).
     mirror: &'static vcod_common::net::protocol::CsLayout,
-    /// CoD2's `dvar_modifiedFlags` (0x85abe04): the flags of every dvar a
-    /// write changed, OR'd, until [`Cvars::take_modified_flags`].
+    /// CoD2's `dvar_modifiedFlags` (0x85abe04), CoD4's (0x1402b260): the
+    /// flags of every dvar a write changed, OR'd, until
+    /// [`Cvars::take_modified_flags`].
     modified_flags: u16,
 }
 
@@ -431,7 +443,7 @@ impl Cvars {
             });
         if entry.value != value {
             entry.modified = true;
-            self.modified_flags |= entry.flags;
+            self.modified_flags |= entry.modified_bits();
         }
         entry.value = value.to_string();
         entry.set_by_hand = true;
@@ -574,7 +586,7 @@ impl Cvars {
         }
         if c.value != value {
             c.modified = true;
-            self.modified_flags |= c.flags;
+            self.modified_flags |= c.modified_bits();
         }
         c.value = value.to_string();
         c.set_by_hand = true;
@@ -606,7 +618,7 @@ impl Cvars {
             if let Some(v) = c.latched.take() {
                 if c.value != v {
                     c.modified = true;
-                    self.modified_flags |= c.flags;
+                    self.modified_flags |= c.modified_bits();
                 }
                 c.value = v;
                 c.set_by_hand = true;
@@ -624,7 +636,7 @@ impl Cvars {
             if let Some(v) = c.latched.take() {
                 if c.value != v {
                     c.modified = true;
-                    self.modified_flags |= c.flags;
+                    self.modified_flags |= c.modified_bits();
                 }
                 c.value = v;
                 c.set_by_hand = true;
@@ -633,7 +645,8 @@ impl Cvars {
     }
 
     /// Whether a write changed a dvar carrying one of `bits` since the last
-    /// call, those bits cleared: `SV_Frame`'s test at its head (0x8096d16).
+    /// call, those bits cleared: `SV_Frame`'s test at its head (CoD2
+    /// 0x8096d16, CoD4 `SV_PreFrame` 0x8176f5d).
     pub fn take_modified_flags(&mut self, bits: u16) -> bool {
         let hit = self.modified_flags & bits != 0;
         self.modified_flags &= !bits;

@@ -172,6 +172,10 @@ impl Cod4Server {
         let (map, gametype) = (self.game.cfg.map.clone(), self.game.cfg.gametype.clone());
         let seed = self.game_seed();
         self.game.cvars = cvars;
+        // The in-place arm clears every script serverinfo mark (0x816c450).
+        self.game
+            .cvars
+            .clear_flags(crate::cvars::flag::SCRIPT_SERVERINFO);
         let info = self.serverinfo();
         self.init_game_log(&info, self.core.sv_time_ms);
         let cvars = std::mem::take(&mut self.game.cvars);
@@ -240,8 +244,10 @@ impl Cod4Server {
                 }
             }
         }
+        // Neither configstring 0 nor 1 is written here: the new
+        // `sv_serverid` (flag 8) reaches 1 at the next frame's head
+        // (cod4-handshake.md 2.1).
         log::info!("cod4: {map} {gametype} restarted");
-        self.write_engine_configstrings();
         Ok(())
     }
 

@@ -1377,6 +1377,14 @@ otherwise.
 
 ### CoD4 wire and netcode
 
+- Configstrings 0, 1 and the dvar mirror change only at the next frame's
+  head, and only when a write changed a dvar with bit 4 (or a script's
+  `setDvar(.., true)` mark), 8, or a mirrored one
+  (`Cvars::take_modified_flags`); `getstatus`, `serverinfo` and
+  `systeminfo` read the live dvars. `set_cvar` no longer rewrites them: a
+  test that sets a dvar ticks a frame before reading configstring 0. A
+  fresh `makeDvarServerInfo` dvar reaches the mirror only with the next
+  mirrored write (`cod4-handshake.md` 2.1).
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
   `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1
