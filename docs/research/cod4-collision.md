@@ -1510,9 +1510,8 @@ but where marked:
   script model and the target took 80.
 - The knife meets a script model as it meets a C4: `G_LocationalTrace`
   under 0x2806891 shares 0x2080 with its contents. VERIFIED (the
-  immediates). The damage a sedan open to damage takes, and its names, are
-  the C4 knife's arm. INFERRED (no knife take on a script model).
-  `blast_tests::a_knife_meets_a_sedan_and_damages_it_once_open`.
+  immediates). A take puts a knife on a sedan open to damage and on one
+  not: 3.4.1.5.2.
 - Order: retail walks the area list, and the take logs the shield run's
   `aside` (entity 323) ahead of the C4 (315). The log is the probe's
   `waittill` threads resuming newest first; the walk met 315 first
@@ -1690,6 +1689,45 @@ replays the run's 82 lines, and
 `area::tests::a_cod4_restart_keeps_the_static_models_where_the_round_left_them`
 pins the shape. VERIFIED (the run, ours). Before, a `fast_restart` built a
 fresh tree, and round 2 logged round 1's order.
+
+##### 3.4.1.5.2 A knife on a sedan
+
+- `crates/cod4/tests/fixtures/clip/knife-sedan-mp_crash-1.7.txt`
+  (2026-12-04): two `cod4_probe` clients on retail mp_crash (stock `war`,
+  `devmap`), the `knife_sedan` probe
+  (`tests/fixtures/gsc/knife_sedan/maps/mp/mp_crash_fx.gsc`), the `c4_blast`
+  probe's harness. The probe spawned a sedan script model
+  (`vehicle_80s_sedan1_red_destructible_mp`, entity 315) at (1708, -359,
+  68.0009), angles (0, 360, 0), its long side to the gunner at (1708, -289,
+  68.0125), whose view (32.2778, -90.0055, 0) met the car's side 46.87 out
+  (`--script melee --aim-z -60`, the M16). The car was not open to damage
+  for the first two swings and open (health 100000) for the next five.
+  VERIFIED (the run), each item:
+  - Every swing: `EV_MELEE_SWIPE` (30) on the press, `EV_FIRE_MELEE` (31)
+    150 ms later, and in that frame a temp entity `EV_MELEE_MISS` (36),
+    parm 1, `otherEntityNum` 315, at (1707, -328, 102): the contact point
+    truncated. Presses a second apart swung every two seconds.
+  - Not open to damage: the swing stops on the car (the miss event names
+    it, at its side) and no `damage` notify follows.
+  - Open: each swing also notifies `damage` on the car: 139, 137, 137, 135,
+    135 (the M16's `meleeDamage` 135 plus 0 to 4), the gunner the attacker,
+    `MOD_MELEE`, the point (1708, -328.631, 102.98), the direction
+    (-8.09695e-05, -0.845469, -0.534025), the view's forward, model and tag
+    empty, part `tag_door_left_front`, flags 0.
+- So the melee's contact arm (3.4.1.5) runs on a script model with its
+  model's collision as on a C4: the miss event for any entity met, the
+  damage only when it is open to it, the names the base model's (empty
+  model and tag) and the struck surface's bone. VERIFIED (the take, the
+  instructions at 0x80a2794).
+- vcod: `blast_tests::a_knife_meets_a_sedan_as_retails_did` spawns the car
+  at the take's origin and angles, stands the swinger at the gunner's
+  origin and view, and swings once shut and once open. Each swing raises
+  the miss event on the car with parm 1 at (1707, -328, 102); the shut car
+  takes nothing; the open car takes 135, `MOD_MELEE`, at (1707.9962,
+  -328.63138, 102.98007), along (-8.127187e-5, -0.8454688, -0.53402483),
+  names `""`, `""`, `tag_door_left_front`, flags 0. VERIFIED (the run,
+  ours). vcod already did as retail; the test replaced one that rested on
+  the instructions alone.
 
 #### 3.4.1.6 Model-less script models
 
@@ -2112,10 +2150,10 @@ trees: `tools/re/cod4_body_stance_gdb.py` with `CLONE_TREE=1` and
   at 50 ms and up to 0.1 at 150 ms), the client behind takes retail's
   damage every round, and take 4's clone holds its leaves' node times
   and weights bit for bit at each round. VERIFIED (the test). Take 4's
-  clone, dragged by anim 39's root, lands up to 2 ulps off retail's
-  origin bits; its third round met no client on retail, the knockback
-  having taken him off the line, so ours stands him off it. VERIFIED (the
-  run, ours).
+  clone, dragged by anim 39's root, landed up to 2 ulps off retail's
+  origin bits until 3.4.1.8.2.2; its third round met no client on retail,
+  the knockback having taken him off the line, so ours stands him off it.
+  VERIFIED (the run, ours).
 
 #### 3.4.1.8.2.1 A spectator's end frame
 
@@ -2172,6 +2210,75 @@ script pass, `dead` dead throughout.
   and weights bit for bit. VERIFIED (the test). With the body animated
   in the spectator arm the `early` idle restarts and reads 0x3d5cac46.
   VERIFIED (the run, ours).
+
+#### 3.4.1.8.2.2 The drag's arithmetic
+
+Take 4's clone (anim 39) drags every frame, and its `move post` and
+`round ent` lines hold retail's origin bits: (0x43d4a9d9, 0x42fbe974,
+0x4306b42a) at 13150, (0x43d0fd81, 0x42fc0111, 0x43068ef3) at 13250,
+(0x43cd9bdd, 0x42fc695b, 0x43066e1a) at 13350. VERIFIED (the take).
+What `cod4_lnxded` 1.7 does, each item:
+
+- `G_RunCorpseMove` calls `XAnimCalcDelta` (0x81b7cc4) with anim 0, its
+  rotation and translation outputs and a last argument of 1 (0x80b9880..
+  0x80b98a1). That argument goes to bits 24..31 of the walk's flags,
+  beside the bit that clears the output (0x81b7d7e..0x81b7d89), and the
+  walk starts at weight 1.0 (0x81b7d92). The walk (0x81b72d8) then picks
+  children by their goal weight (`XAnimInfo` +0x28, 0x81b737d..
+  0x81b73bf), by the weight (+0x2c) only without the flag (0x81b78cc). A
+  node with one such child passes it its own weight and flags
+  (0x81b7676..0x81b76ba); with two or more, each child runs at its goal
+  weight (0x81b741c..0x81b7492) and the sum goes up divided by the total
+  (0x81b753a..0x81b7579, 0x81b76ca..0x81b7839). VERIFIED (the
+  instructions). A clone's legs node holds its death anim at goal 1 and
+  the idle at goal 0 (the `tree pre` dumps), so the death anim's leaf runs
+  alone at weight 1 however far its blend has come: the idle's 0.7 never
+  reaches the delta. VERIFIED (the instructions, the take).
+- The leaf (0x81b58ce) samples the clip at the old time (+0x1c) and the
+  new (+0x18) through `XAnim_CalcDeltaForTime` (0x81b0930, the calls at
+  0x81b58f8 and 0x81b5915). A looping clip whose old time passes the new
+  adds the last translation key less the first, quantized, times `size`,
+  the x stored and the y and z kept (0x81b591a..0x81b592c,
+  0x81b5a29..0x81b5b38). The difference new less old stays on the stack
+  times the weight (0x81b597b..0x81b59b0). The new sample's yaw `(z, w)`
+  turns it back with `s = 2 / (w w + z z)` (the float 2.0 at 0x820964c):
+  `x' = (1 - z z s) dx + dy (z w s)`, `y' = dy - (dx (z w s) + (z z s)
+  dy)`; a zero pair leaves it (0x81b59b3..0x81b59fc, 0x81b5b3d). Each axis
+  is added into the cleared output and stored once (0x81b5a0a..
+  0x81b5a1b). VERIFIED (the instructions).
+- `XAnim_CalcDeltaForTime`'s yaw, under 256 frames: the key pair found
+  off `(int)` of the stored `t * numframes`, the fraction `(t * numframes
+  - k0) / (k1 - k0)` kept, each short lerped `a + frac (b - a)` with the
+  difference an int (`fimul`) and stored (0x81b0f28..0x81b1042). From 256
+  frames both tracks store the position and the fraction as floats
+  (0x81b10b4..0x81b1199, 0x81b1315..0x81b13a2, 0x81b02b6..0x81b034b). No
+  yaw track reads `(0, 32767)` (0x81b0bde). The translation is cod4-pmove.md 17.2's, the
+  same position, key pair and fraction (0x81b0bf3..0x81b0f19). VERIFIED
+  (the instructions).
+- The drag (0x80b9c96..0x80b9d9c): `AngleVectors` (0x818ea3a) of
+  `r.currentAngles`; the left is the right with its sign bits flipped.
+  The forward is normalized on the stack, the length `(x x + y y) + z z`
+  and its reciprocal kept (1 for a zero length), and stored; the left the
+  same, its y and z stored and its x kept on the stack (0x80b9d34..
+  0x80b9d56). Each axis is then `base + forward * x`, plus `left * y`,
+  all on the stack, stored once to the sweep's end (0x80b9d5c..
+  0x80b9d9c). The drop's pace (0x80b9bc0..0x80b9c15) stores `forward * x`
+  first, then adds the stored left's `left * y`. VERIFIED (the
+  instructions).
+- vcod: `RootClip::delta` (`vcod_cod4::rootmotion`) is the leaf at weight
+  1 on `F80`, and `CorpseWorld::drag` for the clip map is the drag; CoD2
+  keeps `drag_stored`. The mantle samples through the same `RootClip`
+  (cod4-pmove.md 17.6). `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
+  holds every take's clone on retail's origin bits at every round, no
+  ulps allowed. VERIFIED (the test).
+- The bits parted at the drag's sum: ours stored `base + forward * x`
+  before adding `left * y`. With that store alone put back, take 4 lands
+  on the old misses: 0x4306b42b for z at 13150, 0x42fc010f and
+  0x43068ef4 for y and z at 13250, 0x43cd9bdc and 0x42fc6959 for x and y
+  at 13350. The other ports (CoD4's `sinf` and `cosf` for the
+  `fsincos` sine and cosine, the left's x stored or kept, the leaf in
+  floats as CoD2's) each moved no bit of the four takes. VERIFIED (the
+  run, ours).
 
 ### 3.5 The client's leaf list
 

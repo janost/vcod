@@ -165,6 +165,14 @@ pub struct CombatRules {
     /// 0x2802091 holds `CONTENTS_BODY`, UO's 0x802091 (game.mp.uo
     /// `CanDamage` 0x503f8) does not.
     pub bodies_shield_blasts: bool,
+    /// How `G_RadiusDamage` rounds its distance and falloff (combat doc
+    /// 14.9), `None` where unmeasured: there the distance is an f32 length
+    /// and the falloff an f64.
+    pub blast_rounding: Option<MathRounding>,
+    /// `CanDamage`'s arm for an entity with no client returns 1.0 before
+    /// its probes when the blast is within `dist² < 1e-5` of the box
+    /// midpoint (UO's 0x508b9; combat doc 14.3).
+    pub blast_at_entity_mid_clears: bool,
     /// A `trigger_damage` reads `teamname` and fires only for a hit from
     /// that team (UO's, combat doc 14.8).
     pub damage_trigger_teams: bool,
@@ -273,6 +281,11 @@ pub struct SpawnRules {
     /// `SP_worldspawn` opens with configstring 2 at this (CoD2's `cod`,
     /// cod2-protocol.md 15.3).
     pub worldspawn_cs2: Option<&'static str>,
+    /// `SP_worldspawn` writes the level's start time to
+    /// `CsLayout::level_start`. CoD4's writes 2, 821, 3, 10 and 822 only
+    /// (0x80c81d2..0x80c8408): its 11 is `setGameEndTime`'s
+    /// (cod4-handshake.md 2.1.3).
+    pub worldspawn_start_time: bool,
     /// The spawn table has `func_bobbing`, `func_pendulum` and
     /// `misc_spawner` (CoD2's has none, cod2-gsc-diff.md 2.4).
     pub sine_movers_and_spawner: bool,
@@ -348,6 +361,7 @@ const fn cod1(
             ambient_slot: 3,
             weapon_pickup: None,
             worldspawn_cs2: None,
+            worldspawn_start_time: true,
             sine_movers_and_spawner: true,
             hurt_sound: true,
             round_triggers: false,
@@ -393,6 +407,12 @@ const fn cod1(
                 crate::game::combat::BULLET_RANGE
             },
             bodies_shield_blasts: !uo,
+            blast_rounding: Some(if v1 {
+                MathRounding::Kept
+            } else {
+                MathRounding::Stored
+            }),
+            blast_at_entity_mid_clears: uo,
             damage_trigger_teams: uo,
             damage_trigger_uo_means: uo,
             damage_notify_six_args: uo,
@@ -469,6 +489,7 @@ pub static COD2: HostProfile = HostProfile {
         ambient_slot: 3,
         weapon_pickup: None,
         worldspawn_cs2: Some("cod"),
+        worldspawn_start_time: true,
         sine_movers_and_spawner: false,
         hurt_sound: false,
         round_triggers: true,
@@ -526,6 +547,8 @@ pub static COD2: HostProfile = HostProfile {
 const COD2_COMBAT: CombatRules = CombatRules {
     bullet_range: crate::game::combat::BULLET_RANGE,
     bodies_shield_blasts: true,
+    blast_rounding: None,
+    blast_at_entity_mid_clears: false,
     damage_trigger_teams: false,
     damage_trigger_uo_means: false,
     damage_notify_six_args: false,
@@ -571,6 +594,7 @@ pub static COD4: HostProfile = HostProfile {
         ambient_slot: crate::game::cod4::CS_AMBIENT,
         weapon_pickup: Some(crate::game::builtins::cod4::register_weapon_pickup),
         worldspawn_cs2: Some("cod"),
+        worldspawn_start_time: false,
         sine_movers_and_spawner: false,
         hurt_sound: false,
         round_triggers: true,

@@ -331,8 +331,13 @@ pub struct Explosion {
     /// alone (combat doc 14.8).
     pub contact: Vec3,
     pub flight: Vec3,
-    /// A shell's `damage`, which the struck entity takes whole.
+    /// A shell's `damage`, which the struck entity takes whole on 1.1 and
+    /// 1.5, and on UO after [`crate::game::combat::Falloff`] over
+    /// [`Explosion::flown`].
     pub shell_damage: i32,
+    /// UO's `VectorDistance` from `s.pos.trBase` to the contact
+    /// (game.mp.uo 0x5dd6b), 0 for a fuse's blast (coduo-diff.md 21.1.1).
+    pub flown: f32,
 }
 
 /// What one frame of the missile pass produced. `temp` holds the water
@@ -1122,6 +1127,7 @@ impl Missile {
             contact: org,
             flight: Vec3::ZERO,
             shell_damage: 0,
+            flown: 0.0,
         }
     }
 
@@ -1205,6 +1211,11 @@ impl Missile {
             contact: c.at,
             flight,
             shell_damage: damage,
+            flown: crate::game::builtins::math::vector_distance(
+                crate::game::builtins::math::MathRounding::Stored,
+                base,
+                c.at,
+            ),
         }
     }
 

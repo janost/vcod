@@ -3396,6 +3396,58 @@ carriers against the section 19 captures.
     satchelcharge_mp`, `--capture-tag uo-satchel` and `--probe-uo-weapon
     smoke`, port 31021 (run 75 s, spectator 55, shooter 48, 3 s apart).
 
+#### 21.1.1 A rocket's direct hit
+
+`fire_rocket` (0x5fc74) copies the weapon def's `damage` (+0x208) into the
+rocket's `+0x248`, `explosionInnerDamage` (+0x37c), `explosionOuterDamage`
+(+0x380) and `explosionRadius` (+0x378) into `+0x24c`, `+0x250` and
+`+0x254`, and the means of death 5 and 6 into `+0x258` and `+0x25c`
+(VERIFIED (the instructions)). The def offsets are the `.data` field table's
+rows at 0xabb68 (`damage`), 0xabe80, 0xabe8c and 0xabe98 (VERIFIED).
+
+`G_MissileImpact` (0x5db67) takes the def by `s.weapon` (`+0xcc`,
+`BG_GetInfoForWeapon` at 0x5db90). Its direct-hit arm, with a non-zero
+`+0x248` (0x5dd49) and a struck entity that takes damage, runs as follows
+(VERIFIED (the instructions), 0x5dd56..0x5ded6):
+
+- `VectorDistance` from `s.pos.trBase` (`+0x18`) to `r.currentOrigin`
+  (`+0x13c`, the contact) at 0x5dd6b, stored as a float.
+- `Damage_Falloff` (0x7a7f8, 21.3) of that distance, the float `damage`,
+  the float `minDamagePercent` (+0x210), `damageInnerRadius` (+0x214) and
+  `damageOuterRadius` (+0x218) at 0x5ddb3, stored as a float. With no def
+  the float `damage` stands in.
+- No `G_Damage` unless that float is above 0 (0x5ddc9).
+- `G_Damage` (0x5ded6) with the float truncated under a 0xc00 control
+  word (0x5de93..0x5dea8), `dflags` 0, means of death `+0x258`, the
+  `BG_EvaluateTrajectoryDelta` velocity as the direction (z 1.0 when it is
+  zero, 0x5de6f), and `r.currentOrigin` as the point (0x5deb2).
+- `G_CheckHitTriggerDamage` (0x5df57) at the contact takes the whole
+  `+0x248` (0x5df10), not the falloff.
+
+The blast that follows rises 4 units off the face (21.1) and skips the
+struck entity. 1.5b's `G_MissileImpact` (0x541f3) has no `Damage_Falloff`
+call: it charges the whole `damage` (`G_Damage` at 0x5442c) (VERIFIED (the
+instructions)).
+
+The three launchers in `pakuo07` (`panzerschreck_mp`, `panzerfaust_mp`,
+`bazooka_mp`) carry `damage` 1000, `minDamagePercent` 35,
+`damageInnerRadius` 8000, `damageOuterRadius` 10000, `explosionRadius`
+256, `explosionInnerDamage` 100 and `explosionOuterDamage` 10 (VERIFIED,
+the files). 1.1's and 1.5's `panzerfaust_mp` carry an `explosionInnerDamage`
+of 200 over the same 256 (VERIFIED, the files). So on UO the struck player
+takes 1000 out to 8000 units and 350 past 10000, and the splash peaks at
+100 at the blast: a rocket that strikes no player kills no player at full
+health, and its neighbours 40 units off the struck one take about 74
+(INFERRED, the arithmetic over these numbers).
+
+vcod: `Explosion::flown` carries UO's `VectorDistance`, and the frame runs
+`Falloff::of(def)` over it for the struck player or entity on UO, with the
+contact as the point; the trigger walk keeps the whole damage.
+`rocket_group_ab` fires each of the three into four players on
+mp_cassino and holds the direct hit (1000, `MOD_PROJECTILE`, at the
+contact) and every splash (cod11-combat.md 14.9) to these rules. Before,
+ours handed the struck player the blast point 4 units off the face.
+
 ### 21.2 Artillery
 
 - `FireWeapon` (0x7bd05) sends type 3 (`spotter`) to
@@ -3506,6 +3558,11 @@ carriers against the section 19 captures.
   vcod-server takes the same test.
 - `CanDamage` (0x503f8) traces its five probes under 0x802091 on both arms,
   where 1.1's took 0x2802091: no body shields a UO blast (VERIFIED (the instructions)). Vehicle hulls do (0x800000; coduo-vehicles.md 13).
+- `CanDamage`'s arm for an entity with no client returns 1.0 before its
+  probes when the blast is within `dist² < 1e-5` of the box midpoint
+  (0x508b9..0x508d9, `.rodata 0x9fbbc`); 1.1d and 1.5b have no such test
+  (VERIFIED (the instructions); cod11-combat.md 14.3, "UO's midpoint
+  early-out").
 - A turret round passes the gun (`turret_fire` 0x5aaa9 hands `Bullet_Fire`
   the gun as inflictor), so it never raises a world impact, and its
   `EV_FIRE_WEAPON_MG42` takes parm 0x80 when the round raised nothing

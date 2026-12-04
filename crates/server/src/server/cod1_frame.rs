@@ -405,19 +405,32 @@ impl Cod1Module {
                             .unwrap_or_default(),
                     )
                 };
+                // UO's direct hit runs `Damage_Falloff` over the distance
+                // flown and is skipped at 0 (game.mp.uo 0x5ddb3); the trigger
+                // walk below still takes the whole (coduo-diff.md 21.1.1).
+                let struck_damage = |damage: i32| {
+                    if uo {
+                        crate::game::combat::Falloff::of(def).damage(x.flown, damage)
+                    } else {
+                        damage
+                    }
+                };
                 if let Some((victim, damage)) = x.direct
                     && rt.client_vitals(victim).takedamage
                     && sims.iter().any(|(slot, _)| *slot == victim)
+                    && (!uo || struck_damage(damage) > 0)
                 {
                     let hit = crate::game::combat::Hit {
                         victim,
                         attacker: owner,
                         inflictor,
-                        damage,
+                        damage: struck_damage(damage),
                         dflags: 0,
                         mod_: x.direct_mod,
                         weapon: weapon.to_string(),
-                        point: x.at.into(),
+                        // `r.currentOrigin`, the contact: UO lifts only the
+                        // blast off the face (game.mp.uo 0x5deb2).
+                        point: x.contact.into(),
                         // `BG_EvaluateTrajectoryDelta` at the contact: an
                         // artillery shell's is straight down.
                         dir: x.flight.normalize_or(-glam::Vec3::Z).into(),
@@ -434,13 +447,13 @@ impl Cod1Module {
                     .struck
                     .and_then(|n| rt.host.ents.handle(n))
                     .filter(|&v| rt.host.entity_takes_damage(v))
-                    && x.shell_damage > 0
+                    && struck_damage(x.shell_damage) > 0
                 {
                     rt.deliver_entity_hit(&crate::game::combat::EntityHit {
                         target: v,
                         attacker: owner,
                         inflictor: Some(x.inflictor),
-                        damage: x.shell_damage,
+                        damage: struck_damage(x.shell_damage),
                         dflags: 0,
                         mod_: x.direct_mod,
                         point: x.contact.into(),
@@ -478,7 +491,9 @@ impl Cod1Module {
                     crate::items::item_name(crate::defs::Defs::of(proto), x.weapon as usize)
                         .unwrap_or_default(),
                     x.mod_,
-                );
+                )
+                .rounded(rt.host.profile.combat.blast_rounding)
+                .at_entity_mid_clears(rt.host.profile.combat.blast_at_entity_mid_clears);
                 // `trap_EntitiesInBox`' order (combat doc 14.7): the
                 // clients and the turrets as the area tree lists them, taken
                 // once. Each is measured on its turn, after every earlier

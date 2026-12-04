@@ -75,9 +75,11 @@ Its arms:
 - vcod reads only the opening commands of such a message: its usercmds
   are keyed to the last level's checksum feed and decode as garbage
   (reading them dropped the client with `EXE_LOSTRELIABLECOMMANDS`).
-- `SV_RestartGameProgs` keeps the configstring table; the new level's
-  writes go out as `d`. INFERRED. vcod hands the old table to the new
-  script host, whose indexers find the same names in the same slots.
+- `SV_RestartGameProgs` keeps the configstring table and the registered
+  weapons; the new level's writes that change a slot go out as `d`.
+  VERIFIED (the instructions, cod4-handshake.md 2.1.3). vcod hands the old
+  table and weapons to the new script host, whose indexers find the same
+  names in the same slots.
 
 ## 3. `map_rotate`
 

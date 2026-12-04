@@ -80,6 +80,9 @@ pub struct Carry {
     pub models: Option<crate::game::host::ModelCaches>,
     /// CoD2's parsed weapon files, for a level over the same paks.
     pub weapon_files: Option<crate::game::host::WeaponFiles>,
+    /// CoD4's registered weapons, names and defs by number, which a
+    /// `fast_restart` keeps (cod4-handshake.md 2.1.3).
+    pub cod4_weapons: Option<(Vec<String>, crate::game::cod4::weapons::Cod4Weapons)>,
 }
 
 /// The two closures a level loaded, compiled, before any of it ran.

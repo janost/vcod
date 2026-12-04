@@ -3298,14 +3298,26 @@ PROBE lines and every `d 0` and `d 1` in order.
   `toujane_engine.txt`, `# rcon g_TeamColor_Allies`).
 - **The default.** The same query prints `0.501961 0.501961 1 1` as value
   and default: the registered `0.5` is stored as byte 128 and printed as 128
-  over 255. VERIFIED (the capture). `g_TeamColor_Axis` printing
-  `1 0.501961 0.501961 1` is INFERRED from it; the capture does not query it.
-- **Not captured.** A console `set` of a colour dvar: whether retail
-  quantizes it as `setCvar` does (15.4) is unread.
+  over 255. VERIFIED (the capture). `g_TeamColor_Axis` queries
+  `1 0.501961 0.501961 1` as default, with the same domain line. VERIFIED
+  (`toujane_colour.txt`, `# rcon g_TeamColor_Axis`).
+- **The set.** A console `set`, and a command-line `+set` read at the
+  registration, store bytes as `setCvar` does (15.4): each component
+  clamped to 0..1, rounded to a byte (`.25` is 64, `0.1` is 26, `0.3` is
+  77) and printed `%g` of the byte over 255. VERIFIED (the capture):
+  `".25 .25 .75"` reads `0.25098 0.25098 0.74902 0`; `"2 -1 0.5"` reads
+  `1 0 0.501961 0`; `"0.1 0.2"` reads `0.101961 0.2 0 0`; `"1"` reads
+  `1 0 0 0`; `"a b c"` and `""` read `0 0 0 0`; a fourth component is kept
+  (`"0.5 0.5 1 0.5"` reads `0.501961 0.501961 1 0.501961`) and a fifth
+  dropped. A missing component, alpha included, is 0, so a three-component
+  set turns the alpha off. The default stays the registered one. No set
+  prints a refusal: the type has no bounds.
 
 vcod: `Domain::Color` has retail's line and no bounds; `oob::MIRRORED`
-carries the rendered defaults and `Cod2Server::new` gives
-`COD2_COLOR_DVARS` the domain. Gate `cod2::dvars_ab` replays the query.
+carries the rendered defaults, `Cod2Server::new` gives `COD2_COLOR_DVARS`
+the domain, and `Domain::Color` renders a set through `quantize_colour`,
+the one `setCvar` uses. Gate `cod2::dvars_ab` replays the query and
+`toujane_colour.txt`'s sets.
 
 #### 15.4.1.7 The mirror after a set
 

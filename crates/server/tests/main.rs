@@ -81,6 +81,7 @@ mod push_order_ab;
 mod restart_first_snapshot;
 mod ride_ab;
 mod rise_ab;
+mod rocket_group_ab;
 mod roundrestart_ab;
 mod satchelpick_uo_ab;
 mod script_configstrings;

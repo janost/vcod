@@ -523,7 +523,7 @@ Client:
   servers, `master.cod.pm`'s CoD2 list (protocol 118) and favourites.
   Start New Server runs `vcod-server --game cod2`. Esc in a game opens
   the server's `ingame` menu.
-- `vcod --connect ip:port` joins a CoD2 1.3 server, pure or not, through
+- `vcod --connect host[:port]` joins a CoD2 1.3 server, pure or not, through
   its team and weapon menus, or spectates. `--team` and `--weapon`
   (e.g. `thompson_mp`) answer them. X or Esc's menu picks another weapon
   for the next spawn. A map change loads the new map.
@@ -580,9 +580,9 @@ Client:
     reads (rank, unlocks, the Create a Class picks), stored plain and
     written back as they change. Retail's `mpdata` is left alone. The
     custom classes' names are the archived cvars `customclass1`..`5`.
-  - `connect ip:port` on the console joins a server. Esc or `disconnect`
+  - `connect host[:port]` on the console joins a server. Esc or `disconnect`
     on the connect screen calls the join off.
-- `vcod --connect ip:port` joins a 1.7 server, or a CoD4x server that
+- `vcod --connect host[:port]` joins a 1.7 server, or a CoD4x server that
   runs without client authentication, through its team and class menus,
   drawn as the zones give them. The mouse or the arrows and Tab move the
   focus, a click or Enter picks, Esc runs the menu's `onEsc` or,
@@ -625,7 +625,7 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
   as in a game: move, stance, jump, lean, fire, sight and reload.
   `weaponslot N` (1-4 by default) picks loadout weapon N of 7 and the
   weapon cycle (the wheel) steps through them.
-- `vcod --net-probe <ip:port>` is a headless client that joins, prints a
+- `vcod --net-probe <host[:port]>` is a headless client that joins, prints a
   line a second and writes captures. `vcod --help` documents its modes
   under "Probe flags"; each needs `--net-probe`.
   Bare, on CoD1 and UO, it holds forward for 2 s in every 30 once in
