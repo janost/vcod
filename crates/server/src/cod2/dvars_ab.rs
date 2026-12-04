@@ -8,8 +8,9 @@
 //! (`toujane_slots_*.txt`, 15.4.1.3), and against the script's own
 //! `setCvar("sv_maxclients")` (15.4.1.4); `probe_serverinfo.gsc`'s script
 //! sets of serverinfo and systeminfo dvars against `getstatus` and a
-//! client's configstrings 0 and 1 (`toujane_serverinfo.txt`, 15.4.1.5).
-//! Needs `COD2_DIR`.
+//! client's configstrings 0 and 1 (`toujane_serverinfo.txt`, 15.4.1.5);
+//! `probe_mirror.gsc`'s `makeCvarServerInfo` against a client's dvar mirror
+//! lines (`toujane_mirror.txt`, 15.4.1.7). Needs `COD2_DIR`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -32,6 +33,8 @@ const SLOTS: [&str; 7] = [
 const SERVERINFO_GSC: &str =
     include_str!("../../../cod2/tests/fixtures/dvars/probe_serverinfo.gsc");
 const SERVERINFO: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_serverinfo.txt");
+const MIRROR_GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_mirror.gsc");
+const MIRROR: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_mirror.txt");
 
 /// `capture`'s `made by:` line's quoted `name='...'` value.
 fn made_by(capture: &str, name: &str) -> String {
@@ -417,4 +420,92 @@ fn a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail() {
         .filter(|c| c.starts_with("d 0 ") || c.starts_with("d 1 "))
         .collect();
     assert_eq!(sent.commands, retail);
+}
+
+/// [`run_for`] with a spectator: one packet a frame, a cmd once it holds a
+/// gamestate (its `cp` queued then), and each server command it parsed.
+fn run_client(
+    sv: &mut Cod2Server,
+    cl: &mut vcod_cod2::net::Client,
+    fs: &vcod_common::pk3::Pk3Fs,
+    t: &mut Instant,
+    secs: f32,
+    got: &mut Vec<String>,
+) {
+    for _ in 0..(secs * 20.0) as usize {
+        let pkt = if cl.parser.gamestate.is_some() {
+            let base = cl.parser.snapshot().map_or(0, |s| s.server_time.raw());
+            let cmd = cl.idle_cmd(base + super::FRAME_MS);
+            cl.build_packet(&[cmd]).unwrap()
+        } else {
+            cl.build_packet(&[]).unwrap()
+        };
+        sv.handle_packet(super::tests::addr(), &pkt, *t);
+        *t += Duration::from_millis(50);
+        sv.tick_frames(*t, 1);
+        for (_, p) in sv.take_outgoing() {
+            let Ok(Some(parsed)) = cl.receive(&p) else {
+                continue;
+            };
+            if parsed.gamestate {
+                let gs = cl.parser.gamestate.as_ref().unwrap();
+                fs.clear_references();
+                fs.touch("maps/mp/mp_toujane.d3dbsp");
+                let cp =
+                    vcod_cod2::net::pure::pure_command(fs, gs.checksum_feed, gs.configstring(1));
+                cl.add_reliable(&cp);
+            }
+            got.extend(
+                parsed
+                    .commands
+                    .iter()
+                    .map(|(_, c)| String::from_utf8_lossy(c).into_owned()),
+            );
+        }
+    }
+}
+
+/// `makeCvarServerInfo` mid-level: a fresh dvar, or a mark on one that
+/// exists, changes nothing until a write changes a mirrored dvar; the next
+/// frame's head then walks the mirrored dvars in sorted order, a known one
+/// sending its value, one new to the block its name in the first empty
+/// slot and then its value, an unchanged value nothing. The PROBE lines and
+/// every mirror `d` the client got, in order, like retail's.
+#[test]
+fn a_fresh_mirrored_dvar_waits_then_takes_the_first_empty_slot_like_retail() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let fs = Rc::new(fs);
+    let mut t = Instant::now();
+    let mut sv = gametype_server("probe_mirror", MIRROR_GSC, &fs, t);
+    sv.load(Some(fs.clone())).expect("load probe_mirror");
+    let mut cl = super::tests::connect(&mut sv, t);
+    let mut got = Vec::new();
+    let rcon = made_by(MIRROR, "RCON");
+    let mut blocks = rcon_blocks(MIRROR).into_iter();
+    for item in rcon.split('|') {
+        if let Some(secs) = item.strip_prefix("sleep:") {
+            let secs = secs.parse().expect("seconds");
+            run_client(&mut sv, &mut cl, &fs, &mut t, secs, &mut got);
+            continue;
+        }
+        let (cmd, reply) = blocks.next().expect("a block");
+        assert_eq!(exec(&mut sv, cmd), reply, "rcon {cmd}");
+    }
+    let retail: Vec<&str> = MIRROR.lines().filter(|l| l.starts_with("PROBE")).collect();
+    assert_eq!(probe_lines(&sv), retail);
+    let (first, last) = vcod_cod2::net::PROTOCOL_118.cs.cvar_names;
+    let mirror = first..=vcod_cod2::net::PROTOCOL_118.cs.cvar_values + last - first;
+    let in_mirror = |c: &&str| {
+        let i = c.strip_prefix("d ").and_then(|c| c.split_once(' '));
+        i.and_then(|(i, _)| i.parse().ok())
+            .is_some_and(|i| mirror.contains(&i))
+    };
+    let ours: Vec<&str> = got.iter().map(String::as_str).filter(in_mirror).collect();
+    let retail: Vec<&str> = (MIRROR.lines())
+        .filter_map(|l| l.strip_prefix("C ")?.split_once(' ').map(|(_, c)| c))
+        .filter(in_mirror)
+        .collect();
+    assert_eq!(ours, retail);
 }

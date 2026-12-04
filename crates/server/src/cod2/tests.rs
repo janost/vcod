@@ -22,7 +22,7 @@ pub(super) fn cfg(map: &str) -> Cod2Config {
     }
 }
 
-fn addr() -> SocketAddr {
+pub(super) fn addr() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], 28961))
 }
 
@@ -34,7 +34,7 @@ fn ask(sv: &mut Cod2Server, pkt: &[u8], now: Instant) -> Reply {
     oob::parse_reply(oob::payload(&out[0].1).expect("an oob reply"))
 }
 
-fn connect(sv: &mut Cod2Server, now: Instant) -> Client {
+pub(super) fn connect(sv: &mut Cod2Server, now: Instant) -> Client {
     let Reply::Challenge(c) = ask(sv, &oob::getchallenge(None), now) else {
         panic!("no challenge");
     };

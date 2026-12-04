@@ -1,0 +1,27 @@
+# map mp_toujane
+# made by: RCON='sleep:3|set probe_case mz|sleep:0.5|set probe_case jh|sleep:0.5|set probe_case ma|sleep:0.5|set probe_case pp|sleep:0.5|set probe_case mp|sleep:0.5|set probe_case mv|sleep:0.5|set probe_case ms|sleep:0.5|say end|sleep:1' CLIENT='target/debug/examples/spectate 127.0.0.1:$PORT --secs 12' PROBE_UNTIL='PROBE done' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_mirror.gsc (retail cod2_lnxded 1.3, pure, defaults, a fresh COD2_HOME, a spectate client, 2026-12-04)
+# makeCvarServerInfo and the dvar mirror mid-level: a fresh or marked dvar waits for the next write that changes a mirrored dvar, the mirror then goes one dvar at a time in sorted order, a dvar new to it takes the first empty slot (its name, then its value), a known one its value alone, and an unchanged value sends nothing
+PROBE done
+PROBE case mz
+PROBE case jh
+PROBE case ma
+PROBE case pp
+PROBE case mp
+PROBE case mv
+PROBE case ms
+# rcon set probe_case mz
+# rcon set probe_case jh
+# rcon set probe_case ma
+# rcon set probe_case pp
+# rcon set probe_case mp
+# rcon set probe_case mv
+# rcon set probe_case ms
+# rcon say end
+C 4277 d 264 40
+C 4277 d 204 zz_probe_mirror
+C 4277 d 300 5
+C 9925 d 205 aa_probe_mirror
+C 9925 d 301 7
+C 9925 d 300 6
+C 9925 d 206 zz_probe_plain
+C 9925 d 302 1
