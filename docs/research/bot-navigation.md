@@ -7107,7 +7107,9 @@ Retail has no bots; measured on vcod-server only, release,
 Neither change measured here is on master. The whole keys (this
 section) and the aside pass (3.13.44.1) were measured together and
 held, because the census's stalls rose (3.13.44.3). The names below
-that only the held code has are marked held.
+that only the held code has are marked held. 3.13.44.4 and 3.13.44.5
+trace the held code's two new stall spots, and 3.13.44.6 measures a
+stuck respawn for CoD4 with and without it. That respawn is held too.
 
 3.13.35 left mp_overgrown with 186 of the census's 276 stalled
 bot-ticks, at (340..445, -4465..-4335) and (920..1005, -2310..-2280),
@@ -7386,8 +7388,172 @@ The census's stall sum rises from 302 to 2 790 while `war`'s falls and
 mp_overgrown 13-36's falls from 870 to 241. Of the 2 790, 1 846 are the
 mp_strike hold at one spot, and 382 are mp_bloc's. VERIFIED (the runs).
 A bot change merges only when the stalls fall, so the whole keys and
-the aside pass are held off master. The mp_strike hold and mp_bloc's
-stalls are open.
+the aside pass are held off master. The mp_strike hold is traced in
+3.13.44.4 and mp_bloc's stalls in 3.13.44.5.
+
+#### 3.13.44.4 mp_strike's crease: retail's hold, and the way out without cheats
+
+**The spot.** The crease at (-1763.1, -905.7, 22.0) lies between a
+piece of rubble's steep face, with normal (0.844, -0.430, 0.319), and a
+slanted plank's vertical west face, with normal (-0.891, 0.454, 0). The
+floor under it is at 7. The gap is narrower than the 30-wide capsule.
+VERIFIED (traces over the clip map). The traced bot (3.13.44.3) comes
+to rest there off the ground at (-1763.0786, -905.7203, 22.0177), with
+velocity 0, and stays to the match's end. VERIFIED (the prints).
+
+**Retail holds it too.** I ran retail 1.7's `cod4_lnxded` on loopback
+inside `unshare -rn`, with a probe gametype that adds one test client.
+Under gdb, a breakpoint at 0x80bd227 reads each `logPrint` line, and a
+breakpoint at 0x8175460 rewrites the test client's cmd before
+`ClientThink`. The cmd pointer is at esp+4 and the client number is in
+ebx. The script's `PROBE keys` lines set the buttons (+4), clear the
+angles (+8) and set the forward and right moves (+0x16, +0x17). Its
+`PROBE place` lines write the origin and zero the velocity at the
+client's playerstate: the pointer at 0x836f6c0, plus 0x3184 a client,
+origin +0x1c, velocity +0x28. VERIFIED (the run: the script reads back
+the origin it placed). That the pointer is the level's client array is
+INFERRED. Placed exactly at the bot's rest, the body stays at
+(-1763.08, -905.72, 22.0177) off the ground for 20 frames under forward
+at yaw 63, 90, 215 and 243, and for 10 frames with no keys. Placed
+0.0126 higher at (-1763.07, -905.713, 22.0303), forward at yaw 63 slides
+it out along the crease to (-1757.22, -894.22, 22.03) in 20 frames.
+VERIFIED (the run). vcod's pmove from the same starts gives the same
+results to about four digits. The same holds for three other runs from
+the 22.0303 rest: forward at 63 out to (-1748.99, -878.03, 17.13),
+forward at 243 to the south-west end (-1770.88, -921.02, 22.07), and
+the path's yaw 227 from (-1770.9, -860.4, 17.1) to (-1770.88, -1025.49,
+7.125). VERIFIED (the runs on both). The hold is retail's, not a pmove
+or clip gap in vcod.
+
+**The way out.** A body held off the ground for 100 ticks
+(`Bot::wedged`, mp_hurtgen's crease in section 3) asks for `kill`. 1.7's
+`kill` wants `sv_cheats` (`Cod4Level::kill_command`, `Cmd_Kill_f`'s
+`CheatsOk`, whose strings are in `cod4_lnxded`). The census runs without
+cheats, so every CoD4 wedge stayed to the end of its match. VERIFIED
+(the code, and the trace: the bot stayed past 100 ticks held). Without cheats,
+a held player still has the team menu. The stock `menuSpectator`
+(`maps/mp/gametypes/_globallogic.gsc`) calls `suicide()` on a living
+player, and `menuAllies` and `menuAxis` set the team and open the class
+menu (`beginClassChoice`). VERIFIED (the script, from `common_mp.ff`).
+The menu thread waits on one `menuresponse` at a time, so a second `mr`
+in the same frame is lost. VERIFIED (the test below: with both answers
+in one frame, the bot stayed a spectator for the 700 ticks left).
+
+`BotWorld::respawn` turns the brain's `kill` into these commands. The
+kill carries its reason (`Respawn`): stuck (`Bot::wedged`, held or
+stranded) or dry (nothing left to fire). CoD1 and CoD2 send `kill`, and
+so does CoD4 under `sv_cheats`. Without cheats, a stuck CoD4 bot sends
+the team menu's `spectator` and keeps its team (`Cod4Bots::rejoin`).
+`take_orders` sends the team's answer once the level has the bot
+spectating, and the class menu the script then opens is answered as at
+a join. A dry bot's `kill` still goes out and is refused, as on master.
+`sd` keeps no stuck respawn (`one_life`). With the dry respawn through
+the menu too, master's `war` census arm went from 98 suicides to 173
+and from 16 616 deaths to 16 738, with kills 16 518 → 16 565 and
+stalls 165 → 165. VERIFIED (the runs). So only the stuck respawn
+takes the menu.
+
+The test `cod4_bot_held_in_a_crease_respawns_without_cheats` (mp_strike
+`war`, no cheats) places a bot at the rest above. With the change it is
+back in play on its own team 103 ticks later. Without it the bot is
+still in the crease 800 ticks later, and the test fails. VERIFIED (the
+test, run both ways).
+
+**Why the held code reached it.** With the whole keys and the aside
+pass both off, the held build's `koth` mp_strike seed 10 digest equals
+master's. With only one of them off, the match has 0 stalls. VERIFIED
+(the runs, `VC_WHOLE=0` and `VC_ASIDE=0` on a scratch build). Both
+together move the match's flow onto a spot that master's graph and
+pmove hold too. INFERRED (the runs).
+
+#### 3.13.44.5 mp_bloc's stalls with the aside pass, traced
+
+mp_bloc, all five census gametypes, seeds 1 to 12, on the held code
+with the `respawn` change: 378 stalled bot-ticks. `sd` seeds 4, 5 and 11
+give 147 and `dom` seed 9 gives 121. The same `sd` seeds stall 0 with
+the aside pass off and 3 with the whole keys off. VERIFIED (the runs).
+Neither spot is an aside edge a CoD4 body cannot walk. The aside pass
+moves routes onto two spots that are in master's graph too. VERIFIED
+(`nav_build NEAR= EDGES=1`, both builds, and the traces).
+
+- The pit. A U of thin walls with tops at 186 rings a pit whose floor
+  is at 8, around (1070..1140, -6980..-7100). VERIFIED (point traces
+  down every 10 units). The graph has nodes on the wall tops, among
+  them (1152, -7100, 186), (1105, -7104, 186) and (1056, -7009, 186),
+  and mantle edges across the pit. They are the same with the pass on
+  and off. The pass adds the stair (1060, -6864, 56) → (1023, -6919, 112)
+  → (1055, -6962, 144), a shorter way out past the U. VERIFIED (the
+  graphs). On `sd` seed 5 (slot 1, ticks 3300 to 3720), the bot runs
+  from (1148.6, -7099.6, 186.1) toward (1056, -7009, 186). It falls off
+  the top at (1111, -7062), mantles onto the west wall at (1073, -7028,
+  186), and falls off again at (1053, -7064). It loops like this for
+  the 12 s window. VERIFIED (the prints).
+- The kerb. On `dom` seed 9 (slot 5, ticks 1900 to 2100), the bot
+  stands at (663.0, -5310.7, 39.1), 3 across from the node (666, -5310,
+  24) and 15 above it, on a kerb. The next edge drops to (724, -5376,
+  -24). The node and its edges are the same with the pass on and off.
+  The pass adds pool-rim nodes at y -5337, whose mantles land on the
+  ledge at y -5315. VERIFIED (the graphs). The keys stay (0, 0) for
+  40-tick spells. A node before a drop counts as reached only within
+  `DROP_PASS` (8) of its height. INFERRED (the code, follower.rs).
+
+The aside pass stays held. Both spots are open.
+
+#### 3.13.44.6 Measured with the stuck respawn, held
+
+Master d8af30042 (its baseline) against two builds on it. The first
+adds the stuck respawn of 3.13.44.4 alone. The second adds it to the
+held code (the whole keys and the aside pass). The census is
+`cod4census` (21 maps, five gametypes, seeds 1 to 12, 6 bots, 6000
+ticks, `VCOD_BOT_THREADS=1`, `STALLS=1`). VERIFIED (the runs,
+`tmp/mg/compare.sh`):
+
+| Gametype | master stalled | respawn stalled | held + respawn stalled | master kills / deaths | held + respawn kills / deaths |
+|---|---|---|---|---|---|
+| `war` | 165 | 165 | 2 | 16 518 / 16 616 | 16 711 / 16 790 |
+| `sd` | 63 | 63 | 189 | 5 480 / 5 524 | 5 624 / 5 656 |
+| `koth` | 32 | 32 | 186 | 12 931 / 13 044 | 13 398 / 13 499 |
+| `sab` | 34 | 34 | 281 | 9 863 / 9 958 | 9 853 / 9 945 |
+| `dom` | 78 | 78 | 259 | 14 206 / 14 292 | 13 885 / 13 953 |
+| total | 372 | 372 | 917 | 58 998 / 59 434 | 59 471 / 59 843 |
+
+The respawn alone gives kills 59 006 and deaths 59 443 (one more stuck
+respawn in `war`). Gated and falls are 0 in every arm. Suicides are 436
+on master, 437 with the respawn and 372 with the held code. VERIFIED
+(the runs). No mp_strike sample is left in the held code's census.
+mp_bloc stalls 110 in `koth` and 147 in `sd` (3.13.44.5), and
+mp_pipeline `sab` seed 3 stalls 177. VERIFIED (the stall lines).
+
+mp_overgrown's five gametypes over seeds 13 to 36, the same settings,
+and CoD1 1.1 `tdm` on mp_carentan and mp_harbor, seeds 1 to 8, 10 bots,
+12 000 ticks. Neither is a set of `tmp/mg/measure.sh`, so they ran
+through `bot_match` alone. VERIFIED (the runs):
+
+| Set | arm | stalled | kills | deaths | suicides |
+|---|---|---|---|---|---|
+| mp_overgrown 13-36 | master | 817 | 3 973 | 3 985 | 12 |
+| mp_overgrown 13-36 | respawn | 817 | 3 973 | 3 985 | 12 |
+| mp_overgrown 13-36 | held + respawn | 220 | 4 025 | 4 040 | 15 |
+| CoD1 `tdm` | master | 2 | 2 989 | 2 989 | 0 |
+| CoD1 `tdm` | respawn | 2 | 2 989 | 2 989 | 0 |
+| CoD1 `tdm` | held + respawn | 0 | 2 936 | 2 936 | 0 |
+
+`nav_build` over the stock maps, without and with the aside pass: 1.1's
+12 maps go from 150 296 to 151 439 nodes. UO's 35 go from 835 069 to
+841 010. More spawns share one component on 1.1's mp_powcamp (157 →
+159) and mp_rocket (148 → 153), and on UO's mp_arnhem (243 → 260),
+mp_berlin (202 → 203), mp_depot (156 → 158), mp_kursk (261 → 270),
+mp_peaks (87 → 89), mp_powcamp (157 → 159), mp_rocket (148 → 153),
+mp_sicily (236 → 239), mp_uo_dawnville (189 → 190) and mp_uo_powcamp
+(226 → 230). No map loses any. VERIFIED (the runs).
+
+A bot change merges only when the census's stalls fall, its falls do
+not rise and its deaths do not outrun its kills. The respawn alone
+leaves the stalls at 372, because no master match reaches a CoD4 wedge
+that its stall window counts. The held code with it raises them to 917.
+VERIFIED (the comparisons). So the stuck respawn is held with the whole
+keys and the aside pass. Its names (`BotWorld::respawn`, `Respawn`,
+`Cod4Bots::rejoin`, `take_orders` on CoD4) are held.
 
 ### 3.13.45 Push-off flights back on the rungs: a body or the aim, 2026-12-03
 
