@@ -78,6 +78,8 @@ Its steps, in order:
   bit is cleared. INFERRED (0x8176f72..0x8176f97). The block is
   configstrings 20 on, 128 of them, names from 20 and values from 148
   (`cod4-handshake.md` 5).
+- `cod4-handshake.md` 2.1 reads the three tests, what each writes and
+  which writes set the bits.
 
 So the head is pings, bots, configstrings 0 and 1, the mirror: each once per
 `SV_Frame`, and only when a frame is owed. INFERRED (steps 3 and 5). CoD2's

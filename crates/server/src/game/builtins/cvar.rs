@@ -86,10 +86,11 @@ pub fn get_cvar_float(
 /// `setcvar("g_TeamName_Allies", &"MPSCRIPT_AMERICAN")` reaches the
 /// gamestate as `MPSCRIPT_AMERICAN\x15`
 /// (`tests/fixtures/configstrings/mp_carentan-sd.txt`, slots 223 and 224).
-/// On 1.5, UO and CoD2 a true third argument also marks the cvar
+/// On 1.5, UO, CoD2 and CoD4 a true third argument also marks the cvar
 /// serverinfo, after the set, until the next level load
 /// ([`crate::cvars::flag::SCRIPT_SERVERINFO`]; CoD2's load clears only
-/// some, cod2-protocol.md 15.4.1.5).
+/// some, cod2-protocol.md 15.4.1.5; CoD4's `setDvar`, cod4-handshake.md
+/// 2.1).
 pub fn set_cvar(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -118,7 +119,7 @@ pub fn set_cvar(
         .iter()
         .any(|c| c.eq_ignore_ascii_case(&name));
     let rendered = if color {
-        cod2_color(cx, &rendered)
+        crate::cvars::quantize_colour(&rendered)
     } else {
         rendered
     };
@@ -502,25 +503,6 @@ pub(crate) const COD4_COLOR_DVARS: &[&str] = &[
     "g_TeamColor_MyTeam",
     "g_TeamColor_Spectator",
 ];
-
-/// A colour dvar's value as CoD2 keeps it: four components, a missing one
-/// 0, each stored as a byte and printed back `%g` of the byte over 255.
-/// `setCvar("g_TeamColor_Allies", ".25 .25 .75")` reads back
-/// `0.25098 0.25098 0.74902 0` on the wire, VERIFIED live; the rounding to
-/// nearest is INFERRED from that (cod2-protocol.md 15.4).
-fn cod2_color(cx: &Cx, value: &str) -> String {
-    let mut parts = value
-        .split_whitespace()
-        .map(|w| w.parse::<f32>().unwrap_or(0.0));
-    (0..4)
-        .map(|_| {
-            let byte = (parts.next().unwrap_or(0.0).clamp(0.0, 1.0) * 255.0).round();
-            cx.format_number(Value::Float(byte / 255.0))
-                .unwrap_or_default()
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
 
 /// `makeCvarServerInfo(name, default)`: flags the cvar into the 140/204
 /// mirror, registering it with `default` only when it does not already

@@ -995,6 +995,7 @@ impl ScriptRuntime {
                 crate::game::host::HostExt::Cod2(c) => Some(c.weapon_files.clone()),
                 _ => None,
             },
+            cod4_weapons: None,
         }
     }
 

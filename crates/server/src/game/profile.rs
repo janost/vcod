@@ -126,7 +126,7 @@ pub struct HostProfile {
     pub match_timeout: bool,
     /// `setCvar`'s optional third argument marks the cvar serverinfo
     /// (1.5b game.mp 0x5c508..0x5c557, UO 0x67404..0x67449; CoD2 1.3
-    /// 0x8110f8a..0x811100a).
+    /// 0x8110f8a..0x811100a; CoD4 1.7's `setDvar` 0x80c08b6..0x80c08f7).
     pub setcvar_serverinfo: bool,
     /// `G_InitGame` opens with `G_ParseScrVehicleInfo` (UO's 0x586cf):
     /// the level has vehicles.
@@ -273,6 +273,11 @@ pub struct SpawnRules {
     /// `SP_worldspawn` opens with configstring 2 at this (CoD2's `cod`,
     /// cod2-protocol.md 15.3).
     pub worldspawn_cs2: Option<&'static str>,
+    /// `SP_worldspawn` writes the level's start time to
+    /// `CsLayout::level_start`. CoD4's writes 2, 821, 3, 10 and 822 only
+    /// (0x80c81d2..0x80c8408): its 11 is `setGameEndTime`'s
+    /// (cod4-handshake.md 2.1.3).
+    pub worldspawn_start_time: bool,
     /// The spawn table has `func_bobbing`, `func_pendulum` and
     /// `misc_spawner` (CoD2's has none, cod2-gsc-diff.md 2.4).
     pub sine_movers_and_spawner: bool,
@@ -348,6 +353,7 @@ const fn cod1(
             ambient_slot: 3,
             weapon_pickup: None,
             worldspawn_cs2: None,
+            worldspawn_start_time: true,
             sine_movers_and_spawner: true,
             hurt_sound: true,
             round_triggers: false,
@@ -469,6 +475,7 @@ pub static COD2: HostProfile = HostProfile {
         ambient_slot: 3,
         weapon_pickup: None,
         worldspawn_cs2: Some("cod"),
+        worldspawn_start_time: true,
         sine_movers_and_spawner: false,
         hurt_sound: false,
         round_triggers: true,
@@ -571,6 +578,7 @@ pub static COD4: HostProfile = HostProfile {
         ambient_slot: crate::game::cod4::CS_AMBIENT,
         weapon_pickup: Some(crate::game::builtins::cod4::register_weapon_pickup),
         worldspawn_cs2: Some("cod"),
+        worldspawn_start_time: false,
         sine_movers_and_spawner: false,
         hurt_sound: false,
         round_triggers: true,
@@ -618,7 +626,7 @@ pub static COD4: HostProfile = HostProfile {
     threads_on_last_dobjs: true,
     stored_movers: true,
     match_timeout: false,
-    setcvar_serverinfo: false,
+    setcvar_serverinfo: true,
     vehicles: false,
     readonly_vehicletype: false,
     head_icon_spectator: false,

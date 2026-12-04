@@ -255,7 +255,6 @@ impl crate::engine::GameModule for Cod2Game {
 
     fn configstrings_head(e: &mut Cod2Server) {
         e.refresh_info_configstrings();
-        // `SV_SetConfig(0x8e, 0x60, 0x100)`: the dvar mirror's block.
         e.copy_script_configstrings();
         e.broadcast_configstrings();
     }
@@ -693,16 +692,19 @@ impl Cod2Server {
         Ok(())
     }
 
+    /// The script's configstrings past 1 into the table, the dvar mirror's
+    /// block (the engine's) left alone.
     fn copy_script_configstrings(&mut self) {
+        let (first, last) = PROTOCOL_118.cs.cvar_names;
+        let mirror = first..=PROTOCOL_118.cs.cvar_values + last - first;
         if let Some(level) = &self.game.level {
             for (i, s) in level.rt.configstrings().iter().enumerate().skip(2) {
+                if mirror.contains(&i) {
+                    continue;
+                }
                 if let Some(slot) = self.core.configstrings.get_mut(i) {
                     slot.clone_from(s);
                 }
-            }
-            // The dvar mirror over the script's cvars (cod2-protocol.md 15.4).
-            if let Err(e) = level.rt.cvars().write_mirror(&mut self.core.configstrings) {
-                log::warn!("cod2: {e:?}");
             }
         }
     }
@@ -728,29 +730,62 @@ impl Cod2Server {
     }
 
     /// Configstrings 0 and 1: `Dvar_InfoString(0x404)` and
-    /// `Dvar_InfoString_Big(8)` (cod2-protocol.md 6, 9, 11.3), written at a
-    /// spawn, which clears their modified bits (0x80934b5, 0x80934ee).
+    /// `Dvar_InfoString_Big(8)` (cod2-protocol.md 6, 9, 11.3), and the dvar
+    /// mirror (142..237, 238..333), written at a spawn over a cleared table,
+    /// which clears their modified bits (0x8093486..0x8093514).
     fn write_engine_configstrings(&mut self) {
         use crate::cvars::flag;
         self.core.configstrings[0] = self.serverinfo();
         self.core.configstrings[1] = self.systeminfo();
+        // A bare server, no level, holds no mirror.
+        if let Some(level) = self.game.level.as_ref()
+            && let Err(e) = level
+                .rt
+                .host
+                .cvars
+                .write_mirror(&mut self.core.configstrings)
+        {
+            log::warn!("cod2: {e:?}");
+        }
         let live = self.live_cvars_mut();
-        live.take_modified_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO);
+        live.take_modified_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO | flag::MIRRORED);
     }
 
-    /// `SV_Frame`'s head (0x8096d16..0x8096d72): configstring 0 again when
+    /// `SV_Frame`'s head (0x8096d16..0x8096da3): configstring 0 again when
     /// a write changed a serverinfo dvar (4, or a script's 0x400), 1 when
-    /// a systeminfo one (8) since the last frame (cod2-protocol.md 15.4.1.5).
+    /// a systeminfo one (8), the mirror when a mirrored one (0x100) since
+    /// the last frame, each sent at once and only where it changed
+    /// (cod2-protocol.md 15.4.1.5, 15.4.1.7).
     fn refresh_info_configstrings(&mut self) {
         use crate::cvars::flag;
         if self
             .live_cvars_mut()
             .take_modified_flags(flag::ANY_SERVERINFO)
         {
-            self.core.configstrings[0] = self.serverinfo();
+            let info = self.serverinfo();
+            self.set_engine_configstring(0, info);
         }
         if self.live_cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
-            self.core.configstrings[1] = self.systeminfo();
+            let info = self.systeminfo();
+            self.set_engine_configstring(1, info);
+        }
+        if self.live_cvars_mut().take_modified_flags(flag::MIRRORED) {
+            match self.live_cvars().mirror_writes(&self.core.configstrings) {
+                Ok(writes) => {
+                    for (i, v) in writes {
+                        self.set_engine_configstring(i, v);
+                    }
+                }
+                Err(e) => log::warn!("cod2: {e:?}"),
+            }
+        }
+    }
+
+    /// `SV_SetConfigstring` of an engine string: nothing when unchanged
+    /// (0x80927e8), else [`Self::send_configstring`].
+    fn set_engine_configstring(&mut self, i: usize, value: String) {
+        if self.core.configstrings[i] != value {
+            self.send_configstring(i, &value);
         }
     }
 
@@ -1252,12 +1287,20 @@ impl Cod2Server {
 
     /// `SV_SetConfigstring` (0x8092780) of a game write: the table, and
     /// `d` (or its `x`/`y`/`z` pieces) to every client past
-    /// `CS_CONNECTED`. 0 and 1 are the engine's. VERIFIED, the `2 <`
-    /// test.
+    /// `CS_CONNECTED`; nothing when the table already holds the value
+    /// (the `strcmp` at 0x80927e8, before any client is looked at). 0 and 1
+    /// are the engine's. VERIFIED, the `2 <` test and the instructions
+    /// (cod2-protocol.md 15.4.1.8).
     fn write_configstring(&mut self, i: usize, value: &str) {
-        if i < 2 || i >= self.core.configstrings.len() {
+        if i < 2 || i >= self.core.configstrings.len() || self.core.configstrings[i] == value {
             return;
         }
+        self.send_configstring(i, value);
+    }
+
+    /// Configstring `i` into the table, and `d` (or its `x`/`y`/`z`
+    /// pieces) to every client past `CS_CONNECTED`.
+    fn send_configstring(&mut self, i: usize, value: &str) {
         self.core.configstrings[i] = value.to_string();
         if let Some(sent) = self.core.sent_configstrings.get_mut(i) {
             *sent = value.to_string();

@@ -1311,13 +1311,16 @@ otherwise.
   in `Cod2Game::past_maxclients`, outside every engine loop. Index a slot
   through `clients.len()`, never `cfg.max_clients` from startup (15.4.1.3,
   15.4.1.4).
-- Configstrings 0 and 1 change only at the next frame's head, and only
-  when a write changed a dvar with bit 4 (or a script's mark) or 8
-  (`Cvars::take_modified_flags`); `getstatus`, `serverinfo` and
-  `systeminfo` read the live dvars. A test that writes a dvar ticks a
-  frame before reading configstring 0. A load clears a script's
-  `setCvar(.., true)` mark only on dvars sorted at or past `sv_cheats`
-  (`cod2-protocol.md` 15.4.1.5).
+- Configstrings 0, 1 and the dvar mirror change only at the next frame's
+  head, and only when a write changed a dvar with bit 4 (or a script's
+  mark), 8, or a mirrored one (`Cvars::take_modified_flags`); `getstatus`,
+  `serverinfo` and `systeminfo` read the live dvars. A test that writes a
+  dvar ticks a frame before reading configstring 0. A load clears a
+  script's `setCvar(.., true)` mark only on dvars sorted at or past
+  `sv_cheats` (`cod2-protocol.md` 15.4.1.5). A fresh `makeCvarServerInfo`
+  dvar reaches the mirror only with the next mirrored write, and then in
+  the block's first empty slot, not its sorted place: mid-level the block
+  is not sorted, only a spawn sorts it (15.4.1.7).
 
 ### CoD2 movement and collision
 
@@ -1377,6 +1380,19 @@ otherwise.
 
 ### CoD4 wire and netcode
 
+- Configstrings 0, 1 and the dvar mirror change only at the next frame's
+  head, and only when a write changed a dvar with bit 4 (or a script's
+  `setDvar(.., true)` mark), 8, or a mirrored one
+  (`Cvars::take_modified_flags`); `getstatus`, `serverinfo` and
+  `systeminfo` read the live dvars. `set_cvar` no longer rewrites them: a
+  test that sets a dvar ticks a frame before reading configstring 0. A
+  fresh `makeDvarServerInfo` dvar reaches the mirror only with the next
+  mirrored write (`cod4-handshake.md` 2.1), and then in the block's first
+  empty slot: mid-level the block is not sorted, only a spawn sorts it. A
+  mirrored value that is a constant configstring's text skips the block
+  (2.1.1). The engine mirrors 90 dvars; `scr_*` and `ui_*` are there only
+  once a script makes them (2.1.2), so a probe level's slots differ from
+  the stock `war`'s.
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
   `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1
@@ -1389,6 +1405,10 @@ otherwise.
   `SV_AddServerCommand` squashes only unsent ones; a squash of one already
   read moved the next level's team menu under the acknowledge, so no bot
   played past a map change.
+- A `fast_restart` keeps the registered weapons (`Carry::cod4_weapons`)
+  as it keeps the configstrings. A restart that registers them again from
+  `defaultweapon_mp` sends 2258 and 2314 to every client; retail sends
+  neither (`cod4-handshake.md` 2.1.3).
 
 ### CoD4 movement and collision
 

@@ -918,7 +918,9 @@ fn precache_location_selector(
 }
 
 /// `setGameEndTime(ms)`: configstring 11 at the level time the match ends
-/// (the capture's `619800`, a 10 minute limit).
+/// (the capture's `619800`, a 10 minute limit), written only when `ms`
+/// is more than 500 off the slot's number (0x817c658,
+/// cod4-handshake.md 2.1.3).
 fn set_game_end_time(
     host: &mut GameHost,
     _: &mut Cx,
@@ -928,8 +930,12 @@ fn set_game_end_time(
     let Some(&Value::Int(ms)) = a.first() else {
         return Err(ErrorKind::BadType("setGameEndTime takes an int"));
     };
-    host.configstrings
-        .set(crate::game::cod4::CS_GAMEENDTIME, ms.to_string());
+    let slot = crate::game::cod4::CS_GAMEENDTIME;
+    // The slot only ever holds this builtin's `%i` or nothing.
+    let old: i32 = host.configstrings[slot].parse().unwrap_or(0);
+    if old.wrapping_sub(ms).wrapping_abs() > 500 {
+        host.configstrings.set(slot, ms.to_string());
+    }
     Ok(Value::Undefined)
 }
 
@@ -1165,6 +1171,25 @@ pub(super) mod tests {
                 host.configstrings[CS_VISIONSET_NIGHT],
                 "\"default_night\" 1000"
             );
+        });
+    }
+
+    /// `setGameEndTime` writes slot 11 only for a time more than 500 off
+    /// the slot's, an empty slot reading 0 (0x817c658).
+    #[test]
+    fn set_game_end_time_skips_a_move_of_500_or_less() {
+        let mut vm = vcod_gsc::Vm::new();
+        vm.with_cx(|cx| {
+            let (mut host, _) = cod4_host(cx);
+            let slot = crate::game::cod4::CS_GAMEENDTIME;
+            let mut end = |host: &mut GameHost, ms| {
+                set_game_end_time(host, cx, None, &[Value::Int(ms)]).unwrap();
+                host.configstrings[slot].clone()
+            };
+            assert_eq!(end(&mut host, 500), "");
+            assert_eq!(end(&mut host, 619800), "619800");
+            assert_eq!(end(&mut host, 620300), "619800");
+            assert_eq!(end(&mut host, 619299), "619299");
         });
     }
 

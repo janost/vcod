@@ -87,6 +87,10 @@ pub mod flag {
     /// What `Cvar_InfoString` of the serverinfo takes, and `cvarlist`'s `S`
     /// (1.5b 0x8094623, 0x8073c11).
     pub const ANY_SERVERINFO: u16 = SERVERINFO | SCRIPT_SERVERINFO;
+    /// Not a cvar's flag: what a write that changes a mirrored cvar ORs
+    /// into the modified flags, CoD2's and CoD4's 0x100
+    /// (cod4-handshake.md 2.1).
+    pub const MIRRORED: u16 = 0x100;
     /// Bit and letter, in the order `cvarlist` prints them.
     pub const COLUMNS: [(u16, char); 7] = [
         (SERVERINFO, 'S'),
@@ -138,6 +142,13 @@ struct Cvar {
     modified: bool,
 }
 
+impl Cvar {
+    /// What a write that changes the value ORs into the modified flags.
+    fn modified_bits(&self) -> u16 {
+        self.flags | if self.mirrored { flag::MIRRORED } else { 0 }
+    }
+}
+
 /// The domain CoD2's `Dvar_RegisterInt` (0x80b403a), `Dvar_RegisterFloat`
 /// (0x80b408c) or `Dvar_RegisterBool` (0x80b3fd2) gives a dvar: an int's
 /// or a float's min and max (cod2-protocol.md 15.4.1). The dvar holds a
@@ -181,6 +192,22 @@ pub mod cod2_flag {
     }
 }
 
+/// A colour dvar's value as CoD2 keeps it: four components, a missing or
+/// unreadable one 0, a fifth dropped, each clamped to 0..1 and stored as a
+/// byte, printed back `%g` of the byte over 255. The console's `set`, the
+/// command line's `+set` and a script's `setCvar` all read back this way
+/// (cod2-protocol.md 15.4.1.6).
+pub fn quantize_colour(value: &str) -> String {
+    let mut parts = value.split_whitespace().map(vcod_common::text::atof);
+    (0..4)
+        .map(|_| {
+            let v = parts.next().unwrap_or(0.0).clamp(0.0, 1.0);
+            vcod_gsc::format_g(f32::from((v * 255.0).round() as u8) / 255.0)
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 impl Domain {
     fn atof(value: &str) -> f32 {
         vcod_common::text::atof(value) as f32
@@ -206,9 +233,7 @@ impl Domain {
             Domain::Float(..) => vcod_gsc::format_g(Self::atof(value)),
             // `atoi != 0` (0x80b1a58): `0.5` reads 0, `-3` reads 1.
             Domain::Bool => u8::from(vcod_common::text::atoi(value) != 0).to_string(),
-            // Verbatim: the console set's quantizing is not captured; a script's
-            // `setCvar` quantizes in `builtins::cvar::cod2_color`.
-            Domain::Color => value.to_string(),
+            Domain::Color => quantize_colour(value),
         }
     }
 
@@ -280,8 +305,9 @@ pub struct Cvars {
     vars: BTreeMap<String, Cvar>,
     /// Where the protocol's mirror block sits (`CsLayout::cvar_names`).
     mirror: &'static vcod_common::net::protocol::CsLayout,
-    /// CoD2's `dvar_modifiedFlags` (0x85abe04): the flags of every dvar a
-    /// write changed, OR'd, until [`Cvars::take_modified_flags`].
+    /// CoD2's `dvar_modifiedFlags` (0x85abe04), CoD4's (0x1402b260): the
+    /// flags of every dvar a write changed, OR'd, until
+    /// [`Cvars::take_modified_flags`].
     modified_flags: u16,
 }
 
@@ -431,7 +457,7 @@ impl Cvars {
             });
         if entry.value != value {
             entry.modified = true;
-            self.modified_flags |= entry.flags;
+            self.modified_flags |= entry.modified_bits();
         }
         entry.value = value.to_string();
         entry.set_by_hand = true;
@@ -574,7 +600,7 @@ impl Cvars {
         }
         if c.value != value {
             c.modified = true;
-            self.modified_flags |= c.flags;
+            self.modified_flags |= c.modified_bits();
         }
         c.value = value.to_string();
         c.set_by_hand = true;
@@ -606,7 +632,7 @@ impl Cvars {
             if let Some(v) = c.latched.take() {
                 if c.value != v {
                     c.modified = true;
-                    self.modified_flags |= c.flags;
+                    self.modified_flags |= c.modified_bits();
                 }
                 c.value = v;
                 c.set_by_hand = true;
@@ -624,7 +650,7 @@ impl Cvars {
             if let Some(v) = c.latched.take() {
                 if c.value != v {
                     c.modified = true;
-                    self.modified_flags |= c.flags;
+                    self.modified_flags |= c.modified_bits();
                 }
                 c.value = v;
                 c.set_by_hand = true;
@@ -633,7 +659,8 @@ impl Cvars {
     }
 
     /// Whether a write changed a dvar carrying one of `bits` since the last
-    /// call, those bits cleared: `SV_Frame`'s test at its head (0x8096d16).
+    /// call, those bits cleared: `SV_Frame`'s test at its head (CoD2
+    /// 0x8096d16, CoD4 `SV_PreFrame` 0x8176f5d).
     pub fn take_modified_flags(&mut self, bits: u16) -> bool {
         let hit = self.modified_flags & bits != 0;
         self.modified_flags &= !bits;
@@ -866,6 +893,39 @@ impl Cvars {
             cs[values + n] = c.value.clone();
         }
         Ok(())
+    }
+
+    /// The mirrored cvars' names and values in folded-name order, the
+    /// order the engines' walks take.
+    pub fn mirrored(&self) -> impl Iterator<Item = (&str, &str)> {
+        (self.vars.values())
+            .filter(|c| c.mirrored)
+            .map(|c| (c.name.as_str(), c.value.as_str()))
+    }
+
+    /// CoD2's mirror write over the block `cs` holds (0x806412c, 0x8092abe;
+    /// cod2-protocol.md 15.4.1.7): each mirrored cvar in folded-name order
+    /// to the slot holding its name (case folded), else to the first empty
+    /// one, whose name goes first; then its value. The writes in order,
+    /// unchanged ones included. On an empty block this is [`Self::write_mirror`].
+    pub fn mirror_writes(&self, cs: &[String]) -> Result<Vec<(usize, String)>, ErrorKind> {
+        let (first, last) = self.mirror.cvar_names;
+        let values = self.mirror.cvar_values;
+        let mut names: Vec<&str> = cs[first..=last].iter().map(String::as_str).collect();
+        let mut writes = Vec::new();
+        for c in self.vars.values().filter(|c| c.mirrored) {
+            let Some(n) =
+                (names.iter()).position(|s| s.is_empty() || s.eq_ignore_ascii_case(&c.name))
+            else {
+                return Err(ErrorKind::BadType("cvar mirror range exhausted"));
+            };
+            if names[n].is_empty() {
+                names[n] = &c.name;
+                writes.push((first + n, c.name.clone()));
+            }
+            writes.push((values + n, c.value.clone()));
+        }
+        Ok(writes)
     }
 }
 
@@ -1240,6 +1300,29 @@ mod tests {
         assert_eq!(cv.get("scr_dm_scorelimit"), "50");
     }
 
+    /// CoD2's mirror write: a cvar new to the block takes its first empty
+    /// slot, not its sorted place, name then value; a known one writes its
+    /// value alone, found by its folded name.
+    #[test]
+    fn mirror_writes_append_a_new_cvar_and_keep_the_known_slots() {
+        let mut cv = Cvars::new();
+        let mut cs = vec![String::new(); 2048];
+        cv.write_mirror(&mut cs).unwrap();
+        let used = cs[MIRROR_NAMES].iter().filter(|n| !n.is_empty()).count();
+        cs[140] = cs[140].to_uppercase();
+        cv.make_server_info("aa_probe", "7");
+        let writes = cv.mirror_writes(&cs).unwrap();
+        assert_eq!(writes.len(), used + 2);
+        assert_eq!(writes[0], (140 + used, "aa_probe".into()));
+        assert_eq!(writes[1], (204 + used, "7".into()));
+        assert!(
+            writes[2..]
+                .iter()
+                .all(|&(i, ref v)| MIRROR_VALUES.contains(&i) && *v == cs[i])
+        );
+        assert_eq!(writes[2].0, 204);
+    }
+
     /// The mirror never reaches a slot the static table owns; 140..267 is
     /// clear of all six.
     #[test]
@@ -1483,6 +1566,20 @@ mod tests {
             cv.query("probe_color").unwrap(),
             "\"probe_color\" is: \"0.501961 0.501961 1 1^7\" default: \"0.501961 0.501961 1 1^7\"\n  Domain is any 4-component color, in RGBA format\n"
         );
+    }
+
+    /// A colour dvar stores bytes: rounded, clamped, a missing component 0,
+    /// a fifth dropped (cod2-protocol.md 15.4.1.6).
+    #[test]
+    fn a_colour_dvar_stores_bytes() {
+        for (set, read) in [
+            (".25 .25 .75", "0.25098 0.25098 0.74902 0"),
+            ("2 -1 0.5", "1 0 0.501961 0"),
+            ("0.1 0.2 0.3 0.4 0.5", "0.101961 0.2 0.301961 0.4"),
+            ("a b c", "0 0 0 0"),
+        ] {
+            assert_eq!(quantize_colour(set), read, "{set}");
+        }
     }
 
     /// The domain line's open forms (0x80b245c): a bound at the type's
