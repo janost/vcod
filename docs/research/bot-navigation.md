@@ -9915,6 +9915,221 @@ stall circle's spell avoiding an edge whose node the bot passed from
 another floor; bot 8's door spell; the jumps up in the room at 338; UO
 mp_carentan seed 26's point goal mapped across a wall.
 
+### 3.13.65 mp_kharkov's SU-152 past the graph's box: a walk to board it with no waypoint, 2026-12-04
+
+Retail has no bots; measured on vcod-server only.
+
+Measured on master ac16104a1, release, `bot_match UO=1 MAPS=mp_kharkov
+GAMETYPE=tdm TICKS=1800 STALLS=1`, `VCOD_BOT_THREADS=1`, seed 349, with
+a temporary per-tick print of bot 2's goal, waypoint and follower (its
+destination node, path, rest, search, pen), of each plan's start node,
+destination and search result, and, for a point goal, the node
+`NavGraph::goal_node` maps it to and the graph's nearest node at any
+range; and a one-off dump of the ground round the goal (a point trace
+down under `MASK_PLAYERSOLID` and `build::stands`, every 24 units) and
+of four box sweeps west along it. Seeds are `bot_match`'s, ticks the
+level's.
+
+**The stall.** Bot 2 stalls 188 ticks from tick 769 at (-3190, -3446,
+-74), `wp None`, as on master e2f0a5333 and ffd90055b. From tick 493 to
+893 its goal is `Goal::To((-3774, -2999, -127.875))`, the walk to board
+(`Bot::vehicle_goal`) the SU-152 the entity lump places at (-3774,
+-2999, -116) (`script_vehicle`, `vehicletype su152_mp`, `angles 0 290
+0`). Every plan in those 400 ticks finds no destination node
+(`goal_node` `None`), resets and rests `REST_TICKS`, so the bot holds no
+waypoint, until the walk's `SEEK_TICKS` (400) give it up. VERIFIED (the
+print, the lump).
+
+**Why no node.** `goal_node` takes the nearest node in the 5x5 columns
+round the point, at mp_kharkov's pitch of 48 about 120 units each way.
+The graph's nearest node is 37030 at (-3600, -3019, -128), 175 off. The
+flood keeps within 512 units of the box round the spawn points and
+`World::nav_cover`'s points (2.2);
+mp_kharkov's 402 spawns put that west edge at x -3604. VERIFIED (the print, the lump). The ground west of it is open: the
+dump reads standing room with no node over most of x -3870..-3620, and
+box sweeps from x -3560 along y -3191, -3023, -2903 and -2759 run to x
+-3789, -3672, -3716 and -3764 before they strike, on faces whose
+normals lie at yaw 290, 20, 20 and 345. No hazard brush holds the
+point. VERIFIED (the dump). That the faces at yaw 290 and 20 are the
+hull's (its yaw 290) is INFERRED.
+
+- Off UO's stock entity lumps, the vehicles past their map's box (the
+  spawns and the bas entities, 512 out) are three on mp_kharkov, the
+  Elefant at (-1261, 8302, -120), the Panzer IV at (5383, 4723, -108)
+  and the SU-152, and mp_ponyri's T-34 at (3496, -10146, 249). VERIFIED
+  (the lumps).
+
+**The builds.**
+
+- "Box": `World::nav_cover` takes every `script_vehicle`'s origin as
+  well, so the graph's box reaches each vehicle. Of the measured sets
+  only mp_kharkov's graph changes; every other set's rows read the
+  base's. Seed 349 no longer stalls, but the new graph moves the roam
+  draws of 328 of the 400 games, and two others stall: seed 32's bot 0
+  penned by parked vehicles at (49, -2877) (`Pen`, 287 ticks) and seed
+  39's bot 0 pinned at (-1075, 6429) beside its waypoint (109). Not
+  kept. VERIFIED (the runs, the print).
+- "Listed", kept: `Server::bot_vehicle_views` leaves out of
+  `BotView::vehicles` a vehicle whose origin `goal_node` maps to no
+  node, so no bot walks to board one and none drives one from where no
+  route starts. The graph stays as it was. Seed 349's bot 2 walks to the
+  T-34 at (-2675, -2561) at tick 513 and stalls 0; 10 of the 400 games
+  change. VERIFIED (the print, the runs).
+
+The runs, base ac16104a1 against "listed", each cell base > build, on
+the measure sets `kharkov400`, `bot_vehicles` and `default`. VERIFIED
+(the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| ship1 | 72 | 73 > 73 | 114 > 114 | 13001 > 13001 | 13008 > 13008 | 7 > 7 | 7 > 7 |
+| ship2 | 72 | 126 > 126 | 172 > 172 | 12857 > 12857 | 12868 > 12868 | 10 > 10 | 11 > 11 |
+| ship3 | 72 | 44 > 44 | 69 > 69 | 12867 > 12867 | 12873 > 12873 | 6 > 6 | 6 > 6 |
+| ship1r | 72 | 79 > 79 | 117 > 117 | 12973 > 12973 | 12983 > 12983 | 8 > 8 | 10 > 10 |
+| stalls | 768 | 83 > 83 | 0 > 0 | 0 > 0 | 1 > 1 | 1 > 1 | 0 > 0 |
+| carentan32 | 32 | 0 > 0 | 0 > 0 | 4083 > 4083 | 4083 > 4083 | 0 > 0 | 0 > 0 |
+| arnhem32 | 32 | 0 > 0 | 0 > 0 | 2927 > 2927 | 2941 > 2941 | 0 > 0 | 0 > 0 |
+| kharkov | 400 | 188 > 0 | 190 > 2 | 1221 > 1224 | 1239 > 1242 | 0 > 0 | 4 > 4 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1750 > 1750 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1648 | 593 > 405 | 662 > 474 | 61679 > 61682 | 59996 > 59999 | 32 > 32 | 38 > 38 |
+
+The merge rule holds: `stalled` down, falls not up, deaths minus kills
+-1683 to -1683. "Box" read every row the same but mp_kharkov's: stalled
+188 > 396, gated 190 > 406, kills 1221 > 1140, deaths 1239 > 1161,
+suicides 4 > 9; in total `stalled` 593 > 801 and deaths minus kills
+-1683 > -1680, so it fails the rule.
+
+- Under "listed" a hull standing where no node is near, as at 3.13.50's
+  (-1016, 8357, -128), is no longer offered to a bot to board, so no
+  ride begins there; 3.13.61's start-node build, held, planned those
+  rides from node 29237, 251 off, instead. INFERRED (the code).
+
+Left open:
+
+- No bot boards the four vehicles past their map's box. "Box" would let
+  them; it failed the rule here on the draws it moved, not on those
+  vehicles.
+- "Box"'s seed 32 pen and seed 39 pinned body are untraced.
+
+### 3.13.66 Two bots met on a one-wide stair, each planning round the other, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`. 3.13.62 left open the bots meeting on
+UO mp_arnhem's one-wide stair (6837, 6832, 6667, 6439) and its landing,
+each shunning the other in turn.
+
+**On master dc2304fe6.** The default sets and `arnhem160` read 412
+stalled (the table below). VERIFIED (the runs). The windows 3.13.62
+named are gone:
+
+- mp_arnhem `tdm` seeds 90 and 134 stall 0; master e2f0a5333's binaries
+  stall them 14 and 8. VERIFIED (the runs).
+- `arnhem32` stalls 0 and `arnhem160` 7, all seed 105's bot 7 at (49,
+  1962, 175) by the jump edges up to (48, 1928, 180), 3.13.62's seed 83
+  row. VERIFIED (the stall lines).
+- mp_ship `tdm` seed 49 stalls 16, all on the deck by the x 3439 ladder
+  at (3310 to 3469, -379 to -227, 352 to 364), none on the stair at x
+  4512. VERIFIED (the stall lines).
+- The one commit under `crates/server/src/bots` or `crates/server/src/nav`
+  between the two masters is 3.13.60's walk-edge aim. The stair's edges
+  carry none: a temporary `nav_build` print of `Edge::aim` (`UO=1
+  GAMETYPE=tdm NEAR=250,1824,110 EDGES=1`, digest `5491b82227c148c0`,
+  3.13.62's) reads `None` on every edge of 6837, 6832, 6667 and 6439.
+  VERIFIED (the dump). INFERRED: the aim moved the games, not the stair.
+
+**The trace.** dc2304fe6 with the aim commit reversed stalls seed 90 14
+again, bot 6's window as on e2f0a5333. VERIFIED (the run). A temporary
+per-tick print of each bot in the area (origin, velocity, the cmd's
+keys, goal, waypoint, the plan's next five nodes, the shun and the
+bodies shunned, the give way, the cover hold), level time in ms.
+VERIFIED (the print):
+
+- Bots 0, 2, 6 and 8, one team, cross the area from 84 s. At 85.90 s bot
+  2, up the stair on a roam at (274.6, 1823.7, 128.1), shuns 6667 under
+  bot 6 coming down at (243.9, 1824.7, 152.1); its plan starts at 2123
+  behind the north wall, 3.13.62's unproved start. At 86.0 s bot 6 shuns
+  2123 and 6832 under bot 2 and plans back up to 6439 and round by 4979,
+  4151 and 3723 to the north floor. Both walk off pressed along the
+  north wall at y 1832.9.
+- Each shun is let go once the body it keeps off has left its spot
+  (3.13.34); 3.13.38's hold keeps it only while the other's plan still
+  keeps off where this one stood. The next plan runs down the stair
+  again, into the next teammate. The four turn back on the stair and
+  the landing in turn until 94 s; bot 6 is the one held 12 s.
+- One give way (`driver::Giving`) fires in the window, bot 8 to bot 2 at
+  93.2 s: it needs the giver at rest (`Rest::still`), and bots that meet
+  on the move are not.
+
+On dc2304fe6 the stalls by mp_ship's stairs at x 4512 are not this.
+VERIFIED (the print):
+
+- Seed 22's 11 are bot 9 under bot 3, which holds a cover spot (4509,
+  690, 8) on the stair for 4 s after a fight with its move keys zero,
+  while a give way's spot (4505, 616, 16) stands in its goal. INFERRED:
+  the held spot's keys (`Bot::cover_unseen`) override the give way.
+- Seed 83's 8 are bot 5 about the stair's foot, pressed at (4482, 722,
+  -40) with its forward key held at velocity 0 and no shun.
+
+**The builds.**
+
+- "Waited on": `Follower::bodies_in_way` does not count a body in the way
+  whose own plan goes round this one: a shunned spot of another bot whose
+  plan does not go through lies within two half-widths and a step of
+  where this one stands, and that bot stands where the body does
+  (`Follower::rounded_by`, set by the driver from each follower's
+  `shunned` and `shuns_through`). The other walks off, this one walks
+  on. With it, seeds 90 and 134 on the aim-reversed build stall 0 and 0.
+  VERIFIED (the runs).
+- "Walking off": "waited on" only while that body moves at
+  `BODY_HELD_SPEED` (60) or more away from this one; standing still on
+  its plan round, it is planned round as before.
+  `nav::follower::yields::tests::a_body_planning_round_this_one_is_not_planned_round`
+  (a body walking off is waited on for twice `BODY_TICKS`, one standing
+  still is planned round) fails without the rule. VERIFIED (the test,
+  run both ways).
+
+**Measured** against the base measured on dc2304fe6, the default sets
+and `arnhem160`: stalled, gated, kills, deaths, falls, suicides.
+VERIFIED (the runs):
+
+| Set | master | waited on | walking off |
+|---|---|---|---|
+| `ship1` | 73, 114, 13001, 13008, 7, 7 | 42, 82, 12980, 12993, 13, 13 | 80, 117, 13158, 13168, 9, 10 |
+| `ship2` | 126, 172, 12857, 12868, 10, 11 | 477, 500, 12846, 12851, 5, 5 | 88, 95, 12958, 12965, 5, 7 |
+| `ship3` | 44, 69, 12867, 12873, 6, 6 | 209, 236, 13002, 13011, 9, 9 | 88, 103, 12880, 12888, 6, 8 |
+| `ship1r` | 79, 117, 12973, 12983, 8, 10 | 104, 106, 13002, 13013, 8, 11 | 65, 109, 12935, 12939, 3, 4 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 2, 0, 0 | 83, 0, 0, 1, 4, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4093, 4093, 0, 0 | 0, 0, 4093, 4093, 0, 0 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2971, 2985, 0, 0 | 14, 66, 2959, 2974, 0, 0 |
+| `arnhem160` | 7, 44, 11730, 11790, 0, 3 | 21, 75, 11753, 11823, 0, 2 | 24, 66, 11765, 11828, 0, 2 |
+| Total | 412, 516, 70438, 70547, 32, 37 | 936, 999, 70647, 70771, 35, 40 | 442, 556, 70748, 70856, 27, 31 |
+
+- VERIFIED (the runs): screened first on master's 25 stalling matches,
+  "waited on" read 412 to 122. On the full sets it fails on all three
+  counts: stalled 412 to 936, falls 32 to 35, deaths less kills 109 to
+  124. The new stalls are a few matches: `ship2` seeds 75 (224) and 81
+  (173), `ship3` seed 176 (132).
+- VERIFIED (the print, seed 81): bot 4 on the deck at (3535, 179 to 220,
+  352 to 357) holds its forward key at velocity 0 for 2 s into a
+  teammate that planned round it and then stopped on its plan round, at
+  a waypoint or giving way to a third. Waited on, a still body is never
+  planned round.
+- VERIFIED (the runs): "walking off" passes falls (32 to 27) and deaths
+  less kills (109 to 108) but fails stalled, 412 to 442. The `ship` sets
+  read 322 and 321; `arnhem32` and `arnhem160` read 7 and 38, every
+  window by the jump edges from the north floor up to (96, 1928, 180)
+  and (48, 1875, 200), at (23 to 196, 1895 to 2016, 128 to 200).
+- VERIFIED (the print, `arnhem32` seed 5): bot 2 there comes to rest at
+  the jump edges' feet and turns back between the north floor and the
+  edges' tops. INFERRED: games the change moved onto 3.13.62's open
+  jump-edge row, not a stair meeting.
+
+Neither build passes; both are held on their branch and not merged.
+Left open: the jump edges from mp_arnhem's north floor up to 180 and
+200, a cover hold on mp_ship's one-wide stair that keeps its give way
+from moving the holder (seed 22), and 3.13.62's seed 22 point goal off
+the north floor (not seen on dc2304fe6).
+
 ### 3.13.67 UO mp_carentan's rail: a point goal in the air mapped behind it, four mappings measured and held, 2026-12-04
 
 Retail has no bots; measured on vcod-server only, release,

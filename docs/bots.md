@@ -306,6 +306,9 @@ Cannot:
   tank can still wedge itself. Its crew gets out before the engine's
   stuck kill, but a tank sliding into a wall with nobody aboard still
   destroys itself (sections 10.3, 10.4, 10.13 and 10.16).
+- Board a vehicle standing off the infantry graph: three of UO
+  mp_kharkov's and one of mp_ponyri's stand there where the level places
+  them (bot-navigation.md 3.13.65).
 - Change seats other than to an empty driver's seat, or use the hatch.
 - Fetch a rocket launcher outside `bas`.
 - Throw a satchel or call artillery at a `bas` base.

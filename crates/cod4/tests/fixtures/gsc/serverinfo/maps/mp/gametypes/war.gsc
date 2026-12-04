@@ -12,6 +12,12 @@
 //   mi    makeDvarServerInfo( "zz_probe_mirror", "5" ), a dvar no one made yet
 //   mp    makeDvarServerInfo( "zz_probe_plain" ), the value kept
 //   mv    setDvar( "zz_probe_mirror", "6" )
+//   ma    makeDvarServerInfo( "aa_probe_mirror", "7" ), sorts first, made late
+//   m7    setDvar( "zz_probe_mirror", "7" )
+//   mf    makeDvarServerInfo( "aa_probe_flash", "flashbang" ), a constant
+//         configstring's text as the value
+//   mn    makeDvarServerInfo( "aa_probe_name", "friction" ), a mirror name's
+//   m8    setDvar( "zz_probe_mirror", "8" )
 //   n1    setDvar( "zz_probe_new", "1" )
 //   dc0   setDvar( "sv_disableClientConsole", "0" )
 //   DEVELOPER=0 COD4_HOME=<fresh abs path, no +> RCON='<the made by line's>' \
@@ -63,6 +69,16 @@ watch()
 			makeDvarServerInfo( "zz_probe_plain" );
 		else if ( c == "mv" )
 			setDvar( "zz_probe_mirror", "6" );
+		else if ( c == "ma" )
+			makeDvarServerInfo( "aa_probe_mirror", "7" );
+		else if ( c == "m7" )
+			setDvar( "zz_probe_mirror", "7" );
+		else if ( c == "mf" )
+			makeDvarServerInfo( "aa_probe_flash", "flashbang" );
+		else if ( c == "mn" )
+			makeDvarServerInfo( "aa_probe_name", "friction" );
+		else if ( c == "m8" )
+			setDvar( "zz_probe_mirror", "8" );
 		else if ( c == "n1" )
 			setDvar( "zz_probe_new", "1" );
 		else if ( c == "dc0" )

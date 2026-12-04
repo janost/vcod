@@ -10,7 +10,9 @@
 //! sets of serverinfo and systeminfo dvars against `getstatus` and a
 //! client's configstrings 0 and 1 (`toujane_serverinfo.txt`, 15.4.1.5);
 //! `probe_mirror.gsc`'s `makeCvarServerInfo` against a client's dvar mirror
-//! lines (`toujane_mirror.txt`, 15.4.1.7). Needs `COD2_DIR`.
+//! lines (`toujane_mirror.txt`, 15.4.1.7); and the colour dvars' console
+//! and command-line sets (`toujane_colour.txt`, 15.4.1.6). Needs
+//! `COD2_DIR`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -19,6 +21,7 @@ use super::Cod2Server;
 
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_engine_dvars.gsc");
 const RETAIL: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_engine.txt");
+const COLOUR: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_colour.txt");
 const LATCH: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_latch.txt");
 const SLOTS_GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_slots.gsc");
 const SLOTS: [&str; 7] = [
@@ -167,6 +170,32 @@ fn the_engine_dvars_keep_their_domains_like_retail() {
         .collect();
     assert_eq!(refused, console);
     for (cmd, reply) in rcon_blocks(RETAIL) {
+        assert_eq!(exec(&mut sv, cmd), reply, "rcon {cmd}");
+    }
+}
+
+/// A colour dvar set on the command line (`+set`, quoted) and over rcon
+/// reads back as bytes over 255, a missing component 0, a fifth dropped, and
+/// the registered default is the same for Axis as for Allies.
+#[test]
+fn a_colour_dvar_set_reads_back_quantized_like_retail() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let srv = made_by(COLOUR, "SRV");
+    let sets: Vec<(&str, &str)> = srv
+        .split("+set ")
+        .filter(|t| !t.is_empty())
+        .map(|t| {
+            let (name, value) = t.trim().split_once(' ').expect("a name and a value");
+            (name, value.trim_matches('"'))
+        })
+        .collect();
+    assert_eq!(sets.len(), 2, "{sets:?}");
+    let mut sv = probe_server(fs, &sets);
+    let level = sv.game.level.as_ref().expect("a level");
+    assert!(level.rt.aborts().is_empty(), "{:?}", level.rt.aborts());
+    for (cmd, reply) in rcon_blocks(COLOUR) {
         assert_eq!(exec(&mut sv, cmd), reply, "rcon {cmd}");
     }
 }

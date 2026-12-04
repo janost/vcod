@@ -1387,7 +1387,12 @@ otherwise.
   `systeminfo` read the live dvars. `set_cvar` no longer rewrites them: a
   test that sets a dvar ticks a frame before reading configstring 0. A
   fresh `makeDvarServerInfo` dvar reaches the mirror only with the next
-  mirrored write (`cod4-handshake.md` 2.1).
+  mirrored write (`cod4-handshake.md` 2.1), and then in the block's first
+  empty slot: mid-level the block is not sorted, only a spawn sorts it. A
+  mirrored value that is a constant configstring's text skips the block
+  (2.1.1). The engine mirrors 90 dvars; `scr_*` and `ui_*` are there only
+  once a script makes them (2.1.2), so a probe level's slots differ from
+  the stock `war`'s.
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
   `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1
@@ -1400,6 +1405,10 @@ otherwise.
   `SV_AddServerCommand` squashes only unsent ones; a squash of one already
   read moved the next level's team menu under the acknowledge, so no bot
   played past a map change.
+- A `fast_restart` keeps the registered weapons (`Carry::cod4_weapons`)
+  as it keeps the configstrings. A restart that registers them again from
+  `defaultweapon_mp` sends 2258 and 2314 to every client; retail sends
+  neither (`cod4-handshake.md` 2.1.3).
 
 ### CoD4 movement and collision
 
@@ -1490,6 +1499,10 @@ otherwise.
   clips miss the step of its first frame (its DObj is built after the
   step pass): hold them a frame. Either slip moves a fresh corpse's hit
   boxes by up to a unit in its first frames (cod4-collision.md 3.4.1.8.2).
+- A corpse's drag sums `base + forward x + left y` on the x87 stack and
+  stores once, the left's x unstored (`CorpseWorld::drag`). Storing after
+  the forward term, as CoD2's `drag_stored` does, put a dragged clone up
+  to 2 ulps off retail's origin (cod4-collision.md 3.4.1.8.2.2).
 - Inline: `cod4-combat.md` 3.2 (the eye and gun angle bytes), 5 (the
   corpse's bit, `suicide`, the end-frame draw), 6.2 and 6.2.1 (1.7 takes a
   dropped weapon in the next frame's touch pass, falling or at rest, within

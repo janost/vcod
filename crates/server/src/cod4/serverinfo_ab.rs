@@ -69,32 +69,65 @@ fn bare_lines(reply: &str) -> String {
         .collect()
 }
 
-/// The `d` commands for configstrings 0, 1 and the mirror: 0 without the
-/// setup's pairs, 1 as its index alone, a mirror slot (names 20..147,
-/// values 148..275) by its half. The probe's dvars sort past the stock
-/// scripts' the engine's mirror holds and retail's probe level made none
-/// of, so the two blocks end alike at different indices.
+/// The `d` commands: 0 without the setup's pairs, 1 as its index alone,
+/// the ambient's 821 without its time (the level time `ambientPlay` ran
+/// at, which the runs differ in by how long the server had been up), the
+/// rest as they are.
 fn info_commands<'a>(cmds: impl Iterator<Item = &'a str>) -> Vec<String> {
     cmds.filter_map(|c| {
         let (i, v) = c.strip_prefix("d ")?.split_once(' ')?;
         match i.parse::<usize>().ok()? {
             0 => Some(format!("d 0 {}", bare(v))),
             1 => Some("d 1".into()),
-            20..148 => Some(format!("name {v}")),
-            148..276 => Some(format!("value {v}")),
-            _ => None,
+            821 => Some(format!("d 821 {}", v.split("\\t\\").next()?)),
+            i => Some(format!("d {i} {v}")),
         }
     })
     .collect()
+}
+
+/// The take's gamestate mirror (its `G` lines): slots 20..275 by index,
+/// empty where it has none.
+fn retail_mirror() -> Vec<String> {
+    let mut block = vec![String::new(); 256];
+    for l in TAKE.lines() {
+        if let Some((i, v)) = l.strip_prefix("G ").and_then(|g| g.split_once(' ')) {
+            block[i.parse::<usize>().unwrap() - 20] = v.to_string();
+        }
+    }
+    block
+}
+
+/// The engine's mirror at a spawn whose scripts made no mirrored dvar is
+/// retail's on the probe level slot for slot: the 90 engine dvars sorted
+/// at their defaults, 110 on empty (cod4-handshake.md 2.1.2).
+#[test]
+fn a_bare_levels_mirror_is_the_engines_like_retail() {
+    let mut sv = Cod4Server::new(
+        Cod4Config {
+            map: "mp_crash".into(),
+            gametype: "war".into(),
+            hostname: "CoD4Host".into(),
+            max_clients: 24,
+        },
+        7,
+    );
+    sv.load(None).unwrap();
+    assert_eq!(sv.core.configstrings[20..276], retail_mirror()[..]);
 }
 
 /// Retail's take on the same probe: `getstatus` and the console read the
 /// dvars at once, a script's mark included; configstrings 0, 1 and the
 /// mirror go out again at the next frame's head only when a write changed
 /// a dvar with that bit, the mirror one dvar's name then its value; a
-/// fresh dvar's registration changes none; a `fast_restart` clears every
-/// mark and writes neither configstring, its new server id going out in
-/// `d 1` at the head after.
+/// fresh dvar's registration changes none, and at the next mirrored write
+/// it takes the first empty slot; a value that is a constant configstring's
+/// text writes past that slot; a `fast_restart` clears every mark and
+/// writes neither configstring, its new server id going out in `d 1` at the
+/// head after, and of the level's own slots sends only the two its
+/// `G_InitGame` changed, fog 9 and the ambient 821: not 11, which only
+/// `setGameEndTime` writes, nor the weapon list 2258 and items 2314, which
+/// keep their text (cod4-handshake.md 2.1.3).
 #[test]
 fn a_scripts_serverinfo_dvar_reaches_getstatus_and_configstrings_like_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -122,6 +155,7 @@ fn a_scripts_serverinfo_dvar_reaches_getstatus_and_configstrings_like_retail() {
         );
         step(&mut sv, &mut probes, &mut now);
     }
+    assert_eq!(sv.core.configstrings[20..276], retail_mirror()[..]);
     let asker: SocketAddr = "127.0.0.1:28999".parse().unwrap();
     let mut blocks = blocks().into_iter();
     for item in made_by("RCON").split('|') {

@@ -364,6 +364,7 @@ impl Server {
             )),
             spawn_pins: self.game.module.spawn_pins.clone(),
             weapon_files: None,
+            cod4_weapons: None,
         };
         self.game.module.level_seed =
             vcod_common::rng::xorshift(&mut self.game.module.level_seed) | 1;

@@ -1107,10 +1107,11 @@ pub fn load_with(
     fresh_mirror: bool,
     overrides: Option<PathBuf>,
     now_ms: i32,
-    carried: Carry,
+    mut carried: Carry,
     configstrings: Option<Vec<String>>,
     seed: u32,
 ) -> anyhow::Result<ScriptRuntime> {
+    let kept_weapons = carried.cod4_weapons.take();
     let fs = match zones.iwds.get() {
         Some(fs) => fs.clone(),
         None => {
@@ -1192,10 +1193,23 @@ pub fn load_with(
             c4.clip = clip;
             // `G_InitGame`'s `srand`, ahead of the spawn pass's draws.
             c4.rand = vcod_common::rng::GlibcRand::new(seed);
-            // `defaultweapon_mp` is weapon 1 before any script runs, as the
-            // capture's list opens with it.
-            if let Err(e) = crate::game::builtins::cod4::register_weapon(host, "defaultweapon_mp") {
-                log::warn!("cod4: defaultweapon_mp: {e:?}");
+            // `G_SetupWeaponDef` (0x80a2bfe): `defaultweapon_mp` is weapon
+            // 1 before any script runs, as the capture's list opens with it;
+            // a `fast_restart` keeps the last level's weapons instead
+            // (cod4-handshake.md 2.1.3).
+            match kept_weapons {
+                Some((names, table)) => {
+                    let c4 = host.cod4_mut();
+                    c4.weapons = names;
+                    c4.table = table;
+                }
+                None => {
+                    if let Err(e) =
+                        crate::game::builtins::cod4::register_weapon(host, "defaultweapon_mp")
+                    {
+                        log::warn!("cod4: defaultweapon_mp: {e:?}");
+                    }
+                }
             }
         },
     )
