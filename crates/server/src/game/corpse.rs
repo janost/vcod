@@ -81,6 +81,25 @@ pub trait CorpseWorld {
     }
     /// Whether `at` is in `CONTENTS_NODROP`.
     fn no_drop(&self, at: Vec3) -> bool;
+    /// Where root motion `root` drags a clone resting at `base` with
+    /// `angles`, and the pace a drop off the drag takes: CoD2's sums
+    /// ([`drag_stored`]) unless the game rounds its own.
+    fn drag(&self, base: Vec3, angles: Vec3, root: Vec3) -> (Vec3, Vec3) {
+        drag_stored(base, angles, root)
+    }
+}
+
+/// CoD2's drag: `base` plus the root's x along the clone's forward,
+/// stored, plus its y along its left, stored; the pace the same from the
+/// origin.
+pub fn drag_stored(base: Vec3, angles: Vec3, root: Vec3) -> (Vec3, Vec3) {
+    let (forward, left) = facing(angles);
+    let along = |from: Vec3| {
+        let moved = from.as_dvec3() + forward * f64::from(root.x);
+        let moved = moved.as_vec3().as_dvec3() + left * f64::from(root.y);
+        moved.as_vec3()
+    };
+    (along(base), along(Vec3::ZERO))
 }
 
 /// `from` moved `fraction` of the way to `to` on the x87 stack, stored
@@ -162,16 +181,9 @@ pub fn step(
         at.z -= HALF_GRAVITY * t * t;
         Goal::Fall(at)
     } else if root.as_dvec3().length_squared() > 1.0 {
-        let (forward, left) = facing(field_vec(e, p, "apos.trBase"));
-        let along = |from: Vec3| {
-            let moved = from.as_dvec3() + forward * f64::from(root.x);
-            let moved = moved.as_vec3().as_dvec3() + left * f64::from(root.y);
-            moved.as_vec3()
-        };
-        Goal::Drag {
-            to: along(field_vec(e, p, "pos.trBase")),
-            pace: along(Vec3::ZERO),
-        }
+        let angles = field_vec(e, p, "apos.trBase");
+        let (to, pace) = world.drag(field_vec(e, p, "pos.trBase"), angles, root);
+        Goal::Drag { to, pace }
     } else {
         return Moved::Kept;
     };

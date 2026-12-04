@@ -784,8 +784,7 @@ impl NavGraph {
     /// whose way out is a drop scores the floors over its rim nearest
     /// (mp_ship's boat at (5250, -500, 27), bot-navigation.md 3, "mp_ship's boat").
     pub fn nearest_walkable(&self, world: &CollisionWorld, p: Vec3) -> Option<u32> {
-        self.walkable_start(world, p, None, &|_| true)
-            .map(|(n, _)| n)
+        self.walkable_start(world, p, &|_| true).map(|(n, _)| n)
     }
 
     /// Whether `p` stands within [`LADDER_NEAR`] across of a ladder's box,
@@ -812,16 +811,11 @@ impl NavGraph {
     /// mp_cassino's pocket at (5882, -2038, -8), 30 under the steps round
     /// it, is ringed by nodes on its own floor beyond the walls
     /// (bot-objectives.md 14.13). Only nodes `keep` passes are scored,
-    /// unless it passes none. A walk sets off at `pace`, the body's own
-    /// (`None`: the walk's running start at the node): from rest in the
-    /// crease at mp_ship's (2189, -290, -48) only a jump gets out, and a
-    /// running start's walk sent the bot pressing at the rib's node 43 off
-    /// (bot-navigation.md 3.13.69).
+    /// unless it passes none.
     pub fn walkable_start(
         &self,
         world: &CollisionWorld,
         p: Vec3,
-        pace: Option<Vec3>,
         keep: &dyn Fn(u32) -> bool,
     ) -> Option<(u32, Option<bool>)> {
         use vcod_common::pmove::JUMP_HEIGHT;
@@ -842,7 +836,7 @@ impl NavGraph {
         let walks = |n: u32| {
             let to = self.nodes[n as usize];
             matches!(
-                walk_with(world, p, pace, to.truncate(), Some(to.z), Gait::Forward),
+                walk_as(world, p, to.truncate(), Some(to.z), Gait::Forward),
                 Walked::Arrived(_, false)
             )
         };
@@ -1668,28 +1662,6 @@ pub(super) mod tests {
         let lip = Vec3::new(5469.5, -176.1, 344.125);
         assert_eq!(g.nearest(lip.into()), Some(0));
         assert_eq!(g.nearest_walkable(&world.collision, lip), Some(5));
-    }
-
-    /// mp_ship's crease at (2189, -289, -48), between wall faces at x 2204
-    /// and y -274 and the hold beam's slope: the walk's running start
-    /// slides up out of it onto the rib's node at (2214, -325, -48), and
-    /// from rest only a jump gets there. The plan's first leg from a body at
-    /// rest is a jump (bot-navigation.md 3.13.69).
-    #[test]
-    fn a_start_is_walked_at_the_bodys_own_pace() {
-        let Some(world) = map_world("mp_ship") else {
-            return;
-        };
-        let nodes = vec![
-            Vec3::new(2213.7942, -325.28015, -47.868835),
-            Vec3::new(2172.9468, -290.16632, -31.875),
-            Vec3::new(2206.7173, -294.1254, -63.86883),
-        ];
-        let g = NavGraph::from_parts(nodes, vec![vec![]; 3]);
-        let crease = Vec3::new(2188.875, -289.13, -47.875);
-        let start = |pace| g.walkable_start(&world.collision, crease, pace, &|_| true);
-        assert_eq!(start(None), Some((0, Some(false))), "running start");
-        assert_eq!(start(Some(Vec3::ZERO)), Some((0, Some(true))), "at rest");
     }
 
     #[test]
