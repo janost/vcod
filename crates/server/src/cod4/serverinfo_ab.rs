@@ -69,18 +69,17 @@ fn bare_lines(reply: &str) -> String {
         .collect()
 }
 
-/// The `d` commands but for the level's own slots the `fast_restart`
-/// rewrites (fog 9, the start time 11, the ambient's time 821, the weapon
-/// list 2258, the items 2314; ours sends 11, 2258 and 2314 again where
-/// retail does not): 0 without the setup's pairs, 1 as its index alone,
-/// the mirror's by index.
+/// The `d` commands: 0 without the setup's pairs, 1 as its index alone,
+/// the ambient's 821 without its time (the level time `ambientPlay` ran
+/// at, which the runs differ in by how long the server had been up), the
+/// rest as they are.
 fn info_commands<'a>(cmds: impl Iterator<Item = &'a str>) -> Vec<String> {
     cmds.filter_map(|c| {
         let (i, v) = c.strip_prefix("d ")?.split_once(' ')?;
         match i.parse::<usize>().ok()? {
             0 => Some(format!("d 0 {}", bare(v))),
             1 => Some("d 1".into()),
-            9 | 11 | 821 | 2258 | 2314 => None,
+            821 => Some(format!("d 821 {}", v.split("\\t\\").next()?)),
             i => Some(format!("d {i} {v}")),
         }
     })
@@ -125,7 +124,10 @@ fn a_bare_levels_mirror_is_the_engines_like_retail() {
 /// it takes the first empty slot; a value that is a constant configstring's
 /// text writes past that slot; a `fast_restart` clears every mark and
 /// writes neither configstring, its new server id going out in `d 1` at the
-/// head after.
+/// head after, and of the level's own slots sends only the two its
+/// `G_InitGame` changed, fog 9 and the ambient 821: not 11, which only
+/// `setGameEndTime` writes, nor the weapon list 2258 and items 2314, which
+/// keep their text (cod4-handshake.md 2.1.3).
 #[test]
 fn a_scripts_serverinfo_dvar_reaches_getstatus_and_configstrings_like_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {

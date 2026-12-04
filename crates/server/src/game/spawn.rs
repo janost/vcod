@@ -93,8 +93,10 @@ pub fn spawn_entities_from_string(
     if let Some(cs2) = host.profile.spawn.worldspawn_cs2 {
         host.configstrings.set(2, cs2);
     }
-    host.configstrings
-        .set(layout.level_start, host.level_time_ms.to_string());
+    if host.profile.spawn.worldspawn_start_time {
+        host.configstrings
+            .set(layout.level_start, host.level_time_ms.to_string());
+    }
     let slots = &host.profile.spawn;
     let (ambient, message, northyaw) =
         (slots.ambient_slot, slots.message_slot, slots.northyaw_slot);
