@@ -2602,7 +2602,9 @@ stops boarding and gets a seated bot out (`SeatView::off`, 10.4).
   units across of the bot, or that the bot walks to board (10.22), and
   that `seat::usable` passes for its slot (`G_IsVehicleUsable`: a free
   seat, under 100 units/s, alive, no grenade in hand, every rider a
-  teammate), in pool order. Only for a bot on foot.
+  teammate), in pool order. Only for a bot on foot. Not one whose origin
+  maps to no graph node (`NavGraph::goal_node` `None`): a walk to it has
+  no waypoint (bot-navigation.md 3.13.65).
 - `BotView::seat`: the seat, the hull's origin, yaw and forward speed,
   whether anyone drives, whether another bot walks up to board it, and the
   world yaw of the seat's gun: a tank's turret off the hull
