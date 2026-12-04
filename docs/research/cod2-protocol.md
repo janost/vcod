@@ -2899,9 +2899,83 @@ three `g_drop*Speed*`, `g_clonePlayerMaxVelocity`,
 `g_voiceChatTalkingDuration`, `g_voteAbstainWeight`, `g_friendlyfireDist`,
 the three `player_melee*`, `g_useholdtime` and `g_mantleBlockTimeBuffer`.
 Gate `game::cod2_dvars_ab` replays the capture's `+set`s and reads, and
-matches each refusal's two lines. Not modelled: the engine's and
-`BG_RegisterDvars`' domains, a bool's `1`/`0`, and the query's spacing and
-domain line (vcod prints `is:"%s^7"`).
+matches each refusal's two lines. 15.4.1.1 adds the engine's,
+`BG_RegisterDvars`' and the bools' domains and the query.
+
+#### 15.4.1.1 The command line, the cheat flag and the query
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane with
+`crates/cod2/tests/fixtures/dvars/probe_engine_dvars.gsc` and an `RCON`
+list through `tools/run_probe_cod2_gsc.sh` (`toujane_engine.txt`, its
+`made by:` line the recipe). Each item carries its own label.
+
+- **The command line runs twice.** The console log prints the refusals of
+  the command line's `set`s twice. The first pass, before `--- Common
+  Initialization Complete ---`, refuses only `timescale 1500`: `Com_Init`
+  registers `timescale` (0x8061ea5) before it. The second, after it,
+  refuses every `SV_Init` dvar set off its domain. VERIFIED live. Between
+  the two, `SV_Init`'s registrations clamped the first pass's strings, and
+  the second pass's refusals keep them: `sv_maxRate 30000` reads `25000`,
+  `sv_maxPing 1500` `999`, `sv_timeout 4000` `1800`, `sv_zombietime -1`
+  `0`, `sv_reconnectlimit 2000` `1800`, `sv_privateClients 70` `64`,
+  `sv_voiceQuality 12` `9`, `sv_kickBanTime 5000.5` `3600`,
+  `sv_floodProtect 5` `1`. `timescale 1500` reads `1`, refused twice and
+  never clamped. VERIFIED live. That the second pass is the startup
+  commands running the `set`s again is INFERRED from the log's order.
+- **The game's dvars** exist at neither pass, so both store the string,
+  and `G_InitGame`'s registrations (0x81084a4, `BG_RegisterDvars` called
+  at 0x8108de6) take it: `g_antilag 7` reads `1`. VERIFIED live.
+- **The read-only and cheat flags.** A registration over a dvar a `set`
+  made (flag 0x4000 on the dvar and not in the new flags, 0x80b38fb..
+  0x80b3917) takes the registration's default when the new flags hold 0x40,
+  or hold 0x80 while `sv_cheats` (0x85abe10) is off; otherwise it parses the
+  string and clamps it (0x80b1e18, 0x80b20b8). A registration over a dvar
+  no `set` made skips all of it and keeps the value. VERIFIED (the
+  instructions, 0x80b377b..0x80b3811). Live, with `sv_cheats` 0:
+  `jump_height 500` reads `39`, `jump_stepSize 20`, on its domain, `18`,
+  `g_friendlyfireDist 20000` `256`, `g_mantleBlockTimeBuffer 100` `500`.
+  VERIFIED live.
+- **Script sets** refuse a value off the domain with the two lines,
+  whatever the flags: `jump_height 500` keeps `39`,
+  `player_breath_snd_delay 3` `1`, `bg_foliagesnd_slowinterval -1` `1500`,
+  `sv_maxRate 25001` `25000`, `sv_kickBanTime -1` `3600`. A cheat-flagged
+  dvar takes a value on its domain with `sv_cheats` off: `jump_height
+  60.50` reads `60.5`. VERIFIED live.
+- **Bools.** A string becomes a bool as `atoi(s) != 0` (0x80b1a58).
+  VERIFIED (the instructions). `g_antilag 5` reads `1`, `0.5` `0`,
+  `g_allowVote -3` `1`, `g_deadChat abc` `0`, `voice_localEcho 2` `1`; over
+  rcon `set sv_pure 5` prints nothing and reads `1`. VERIFIED live.
+- **The query** prints `"sv_maxRate" is: "25000^7" default: "0^7"`, one
+  space after `is:` and after `default:`, then `  Domain is any integer
+  from 0 to 25000` indented two spaces (`"  %s\n"` at 0x814f25c, printed at
+  0x80b28b8). A string dvar's line reads `Domain is any text`, a bool's
+  `Domain is 0 or 1`, a colour's `Domain is any 4-component color, in RGBA
+  format`; `g_TeamColor_Allies` at its registered default reads `0.501961
+  0.501961 1 1`. VERIFIED live. A waiting value prints between the two:
+  `set sv_maxclients 8` answers `sv_maxclients will be changed upon
+  restarting.`, and the query then prints `latched: "8"`. VERIFIED live.
+  The rcon `set` and the bare `<name> <value>` refuse off the domain as the
+  script's sets do, `set timescale 0` included although `timescale` is
+  cheat-flagged. VERIFIED live.
+
+vcod: `cvars::Domain::Bool` stores `1` or `0` and reads `Domain is 0 or 1`.
+`Cvars::constrain` is a registration's domain over a value already set:
+the first takes the default for a 0x40 dvar or a 0x80 one with `sv_cheats`
+0 and clamps otherwise, a later one keeps the value. `Cod2Server::new`
+registers `cod2::oob::COM_INIT_DOMAINS` (`dedicated`, `timescale`) before
+the command line, which they refuse; `Cod2Server::load` registers
+`SV_INIT_DOMAINS` after it, which clamps. The level load registers every
+`G_InitGame` and `BG_RegisterDvars` int, float and bool dvar of 15.4.1's
+table (`builtins::cvar::COD2_DVARS`) into the engine's table before the
+level copies it. `Cvars::query` prints the query, `Domain is any text` for
+a dvar with no domain. `Cod2Server::new` gives `cod2::oob::ENGINE_CVARS`'
+rows CoD2's defaults over the 1.1 table's (`Cvars::reregister`), which the
+query prints and a read-only or cheat registration resets to; that table
+now holds `sv_hostname` at `SV_Init`'s `CoD2Host`. Gate `cod2::dvars_ab` replays the capture's
+`+set`s, reads, script refusals and rcon replies. Not modelled: a colour
+dvar's domain line and rendered default, the latch, and the console's `is
+read only` and `is cheat protected` refusals and `is write protected`
+beyond the file roots (strings at file 0x1072c9..0x107320).
 
 ### 15.5 Server commands
 
