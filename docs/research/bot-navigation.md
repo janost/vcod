@@ -7697,7 +7697,8 @@ Left open:
   driver idles in contact (seed 213 redrawn). 3.13.50 measures a fix for
   both, not kept.
 - mp_kharkov's clocks are forward ones (18 of 21), four at (1944..1964,
-  -5491..-5506) and three at (-1118..-918, -2093..-2025). Not traced.
+  -5491..-5506) and three at (-1118..-918, -2093..-2025). Not traced
+  here; 3.13.59 traces them.
 
 ### 3.13.47 Jumps spent on a body under mp_dawnville's window, not kept, 2026-12-03
 
@@ -8714,6 +8715,172 @@ VERIFIED (the runs):
 No fix: the corner holds no stall to measure a change against. Why the
 body in 3.13.49's seed 77 moved north off the rungs at t7764 stays
 untraced; that seed (in 73-144) now stalls 0.
+
+### 3.13.59 mp_kharkov's two clock spots: a building's corner and a bench, traced, 2026-12-04
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.46 left mp_kharkov's forward-key contact clocks untraced: four at
+(1944..1964, -5491..-5506) and three at (-1118..-918, -2093..-2025).
+Measured on master 684f2bd20, release, `bot_match UO=1 GAMETYPE=tdm
+TICKS=1800 STALLS=1`, `VCOD_BOT_THREADS=1`, seeds 1 to 400 on mp_kharkov
+plain and on mp_cassino plain and redrawn, and `bot_vehicles`
+(`ON_ONLY=1`, mp_cassino `tdm`, 1800 ticks, seeds 0 to 127), with a
+temporary print of each driver's contact clock reaching 5 s
+(`LEAVE_CONTACT_MS`) with its keys, the vehicle's kind and the back-offs
+in it, and, for the traced seeds, a per-tick print of the hull, keys,
+contact clock, the route's next node and look-ahead node and each plan's
+nodes with their fits, and of each probe strike in `Physics::collide`
+(the pass, the probe, the normal, the box's end, the hull's pose). A
+temporary dump read the ground (a point trace down from z 400 under mask
+0x201, and under 0x200 alone) every 8 units over both spots, and each
+graph node's three fits (`HullSize::radii`), from the live collision
+world once the level's script had run. Seeds are `bot_match`'s, ticks
+the level's.
+
+**The samples.** All seven clocks reach 5 s on master again. Spot A's
+four (seeds 52, 61, 227, 254) are tanks; spot B's three
+(12, 145, 154) are four-wheels. VERIFIED (the print).
+
+**Spot A is a gap a tank's probes do not pass.** A building's east face
+stands at x 1856 from y -5380 to its south face at y -5500..-5508. A
+stoplight (`misc_model` `o_rs_prp_stoplight` at (1934, -5638, 7)) stands
+in a vehicle clip (mask 0x200 only) over (1916..1950, -5612..-5660),
+sloped (normal z 0.45) and up to 176 over the ground; the corner and the
+clip are about 128 apart. A lamppost's clip runs from (2016, -5516) to
+(2088, -5556). VERIFIED (the dump, the BSP's entity lump).
+
+- Seed 52's roam, planned at tick 415, runs down to (2015, -5373), then
+  (1967, -5421), (1967, -5468), (1920, -5516), (1872, -5572), (1823,
+  -5615) and (1775, -5662), and west along y -5662. (1920, -5516) and
+  (1872, -5572) have room for the hard fit only, (1824, -5616) for the
+  full width; (1872, -5610), (1920, -5611) and (1968, -5611) for none.
+  VERIFIED (the print, the dump).
+- A probe reaches 105 ahead and 46 to a side, plus its box's 24
+  (3.13.46). The line from the hull at (1990, -5457) to the look-ahead
+  (1823, -5615) passes 61 from the corner, the route's own line from
+  (1968, -5469) to (1920, -5516) 56. INFERRED (the port, the numbers).
+- Seed 52, bot 5: contact from tick 515 at (2002, -5452), yaw -149, the
+  front right probe (0) striking the building's face, normal (1, 0, 0),
+  the box's end at (1880, -5467). The stall back-off at 543 (contact
+  1450 ms) reverses steered (`rightmove` 127); its front left probe (2)
+  strikes the lamppost's clip, normal (-0.86, 0.52, 0), at 562 and 569.
+  It ends at 573 with the clock at 2950 ms. Driven again, the hull
+  strikes the corner at 589 and the stoplight's slope, probe 1, normal
+  (0, 0.85, 0.53), the box's end at (1929..1933, -5607), from 598 at yaw
+  -112..-107, to the clock at 614. VERIFIED (the print).
+- Seeds 61, 254 and 227 the same way. Their back-offs (61 at 719, 2000
+  ms) swing the back right probe (5) into the building's face (the box's
+  end at (1880, -5277..-5351)) at yaw -75..-85, and end at 3550 ms (61).
+  VERIFIED (the print).
+
+**Why forward does not move the hull, and why no back-off comes.**
+
+- Every probe sweeps every think, whichever way the hull moves. On a
+  strike `collide` puts back the committed pose, yaw with it, and pushes
+  along the normal, so a tank keyed forward and steering into the face
+  does not turn as keyed (seed 52, ticks 599 to 613: yaw -112 to -107
+  while `rightmove` 127 keys it down) and creeps at -40 to 40 units/s. INFERRED (the port, the print).
+- The contact back-off counts from where the last back-off ended
+  (3.13.24), and the clock runs on through a back-off that strikes. A
+  steered back-off swings the hull's far end into the walls beside it, so
+  it ends past 2500 ms of contact and the next can come only past 5000,
+  after the riders' exit. INFERRED (the code, the print).
+- Over master's four sets 47 of 58 clocks have exactly one back-off in
+  them, 24 of those begun at 2500 to 2999 ms. VERIFIED (the print).
+
+**Spot B holds four-wheels pinned beside a bench.** A wall's face stands
+at y -1964. A bench (`misc_model` `o_rs_prp_bench` at (-976, -2062,
+-112)) and a stoplight at (-988, -2129, 7) stand in a vehicle clip (mask
+0x200 only) from (-980, -2060) to (-950, -2140), 25 over the ground and
+up to 174 at the stoplight; a lamppost's clip stands at x -1204 from y
+-2052 to -2148. VERIFIED (the dump, the entity lump).
+
+- Seed 145, bot 1, a four-wheel: at tick 1180 at (-710, -2072), yaw
+  107, its waypoint (-864, -2259) stands 105 to 130 degrees off; on
+  forward keys turning (a four-wheel does not turn in place) it swings
+  west along the wall, probe 0 striking it (normal (0, -1, 0)), into the
+  96-unit gap between the wall and the clip's north tip. From 1242 every
+  think pass 1's probe 2 strikes the clip (normal (0.87, 0.5, 0), the
+  box's end at (-948, -2040)) and pass 2's probe 0 the wall (the box's end
+  at (-961, -1988)); the committed pose (-918.1, -2024.6), yaw 170.6,
+  stands under forward, a back-off and forward again to the clock at 1304,
+  the velocity at each strike the same every think. VERIFIED (the print).
+- Seed 154, bot 3, the same from 1249. Seed 12, bot 2: a four-wheel
+  between the clip's west face (x -1000, probe 2) and the lamppost's
+  clip (x -1198, probe 3), two back-offs. VERIFIED (the print).
+- Each pass's push sends the next into the other face, and `collide`
+  undoes the keys' acceleration with the pose, so no key moves the hull.
+  INFERRED (the port, the print).
+
+**The builds.**
+
+- "Straight": every back-off of a tank reverses straight
+  (`reverse_right` 0); a four-wheel's still steers. Not kept.
+- "Driven", kept on the branch: a tank's back-off from forward keys
+  reverses straight; one from a turn in place, and a four-wheel's, still
+  steer. Its test,
+  `bots::tests::a_tank_driven_into_a_wall_backs_off_straight`, fails on
+  master's driver (the tank's back-off keys `rightmove` -127) and passes
+  with it. VERIFIED (the test, run both ways).
+- "Run-on", screened only: "straight", and a back-off that ends in
+  contact runs on, up to its length again. On master's clock and
+  stalling seeds it read the clocks "straight" did, one swapped, and it
+  undoes 3.13.24's turn tried after a back-off in contact. Not kept.
+  VERIFIED (the runs).
+
+The runs, master against "driven", each cell master > fix. VERIFIED
+(the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| cassino | 400 | 0 > 10 | 16 > 13 | 5362 > 5338 | 5409 > 5383 | 0 > 0 | 17 > 19 |
+| cassinor | 400 | 2 > 2 | 99 > 84 | 5360 > 5376 | 5404 > 5419 | 0 > 0 | 11 > 14 |
+| kharkov | 400 | 304 > 209 | 304 > 218 | 1246 > 1258 | 1266 > 1277 | 0 > 0 | 6 > 6 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1777 > 1778 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1328 | 306 > 221 | 419 > 315 | 13745 > 13750 | 12079 > 12079 | 0 > 0 | 34 > 39 |
+
+The merge rule holds: `stalled` down, falls not up, deaths minus kills
+-1666 to -1671. "Straight" read `stalled` 306 > 565, deaths minus kills
+-1666 > -1675: it fails the rule.
+
+The clocks, split by the keys in the clock (turning in place, forward
+only, neither) and on the fix by the vehicle's kind. VERIFIED (the
+print):
+
+| set | master | turning | forward | neither | straight | driven | turning | forward | neither | tanks |
+|---|---|---|---|---|---|---|---|---|---|---|
+| kharkov | 21 | 1 | 19 | 1 | 24 | 20 | 1 | 17 | 2 | 6 |
+| cassino | 20 | 11 | 5 | 4 | 19 | 20 | 14 | 2 | 4 | 20 |
+| cassinor | 13 | 6 | 4 | 3 | 30 | 15 | 9 | 4 | 2 | 15 |
+| vehicles | 4 | 2 | 0 | 2 | 7 | 7 | 4 | 1 | 2 | 7 |
+| total | 58 | 20 | 28 | 10 | 80 | 62 | 28 | 24 | 10 | 48 |
+
+- VERIFIED (the print): under "driven" spot A holds one clock of
+  master's four, seed 227's; spot B its three. Seed 227's straight
+  back-off still strikes the corner with its front right probe (the
+  box's end at (1880..1882, -5526..-5528)) at ticks 1722 and 1732, and
+  the drive after it strikes again at 1751, 0.95 s later, so the clock
+  never breaks.
+- VERIFIED (the runs): `stalled` falls on kharkov seed 287's window
+  chain (95), which "driven"'s game does not play (3.13.46 saw the same
+  chain go under every build); cassino seed 332 gains 10. The clocks
+  rise 58 to 62: forward ones fall 28 to 24, turning ones rise 20 to 28.
+  INFERRED (the runs): a tank backed straight off a face stands on the
+  same line and turns in place there, where the steered one had turned
+  as it backed.
+- "Straight" cut the forward clocks too, but backed every turn in place
+  out straight, and cassinor's turning clocks rose 6 to 23. VERIFIED (the
+  print).
+
+Left open:
+
+- Spot A's route takes a gap about 128 wide, narrower than a tank's
+  probes reach across (140 and more), on nodes with the hard fit only.
+- Spot B: a four-wheel turning on forward keys toward a waypoint far
+  behind sweeps into a gap about as wide as its probes reach across
+  (90), where the two passes' strikes hold its pose under every key.
+- mp_kharkov's clocks are mostly four-wheels' (14 of "driven"'s 20).
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
