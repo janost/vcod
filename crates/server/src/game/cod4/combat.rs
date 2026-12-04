@@ -911,7 +911,8 @@ impl Cod4Level {
     /// the view at the shot's time; on anything else `EV_MELEE_MISS`, its
     /// `otherEntityNum` the entity met, which takes the same damage when
     /// it is open to it (a C4, a destructible car, 0x80a28b4..0x80a2956;
-    /// cod4-collision.md 3.4.1.5). The event's parm is the knife bit.
+    /// cod4-collision.md 3.4.1.5, 3.4.1.5.2). The event's parm is the knife
+    /// bit.
     pub(super) fn fire_melee(&mut self, slot: usize, game_time: i32) {
         let Some(ps) = self.pm_state(slot) else {
             return;

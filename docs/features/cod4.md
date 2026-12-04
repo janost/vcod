@@ -423,7 +423,7 @@ against a retail kill capture, entity numbers included:
   grenade bounces off it (cod4-collision.md 3.4.1.4). A blast or another
   player's knife sets off a C4 or claymore, and a C4 or a car lying in a
   blast's line stops it; a knife meets a car and damages one open to
-  damage (3.4.1.5). A script's `radiusDamage` (a bomb's, a car's
+  damage (3.4.1.5, 3.4.1.5.2). A script's `radiusDamage` (a bomb's, a car's
   explosion) runs 1.7's walk with its attacker, means of death and
   weapon; its victims come in the order of retail's area list
   (cod4-collision.md 3.4.1.5.1).

@@ -1510,9 +1510,8 @@ but where marked:
   script model and the target took 80.
 - The knife meets a script model as it meets a C4: `G_LocationalTrace`
   under 0x2806891 shares 0x2080 with its contents. VERIFIED (the
-  immediates). The damage a sedan open to damage takes, and its names, are
-  the C4 knife's arm. INFERRED (no knife take on a script model).
-  `blast_tests::a_knife_meets_a_sedan_and_damages_it_once_open`.
+  immediates). A take puts a knife on a sedan open to damage and on one
+  not: 3.4.1.5.2.
 - Order: retail walks the area list, and the take logs the shield run's
   `aside` (entity 323) ahead of the C4 (315). The log is the probe's
   `waittill` threads resuming newest first; the walk met 315 first
@@ -1690,6 +1689,45 @@ replays the run's 82 lines, and
 `area::tests::a_cod4_restart_keeps_the_static_models_where_the_round_left_them`
 pins the shape. VERIFIED (the run, ours). Before, a `fast_restart` built a
 fresh tree, and round 2 logged round 1's order.
+
+##### 3.4.1.5.2 A knife on a sedan
+
+- `crates/cod4/tests/fixtures/clip/knife-sedan-mp_crash-1.7.txt`
+  (2026-12-04): two `cod4_probe` clients on retail mp_crash (stock `war`,
+  `devmap`), the `knife_sedan` probe
+  (`tests/fixtures/gsc/knife_sedan/maps/mp/mp_crash_fx.gsc`), the `c4_blast`
+  probe's harness. The probe spawned a sedan script model
+  (`vehicle_80s_sedan1_red_destructible_mp`, entity 315) at (1708, -359,
+  68.0009), angles (0, 360, 0), its long side to the gunner at (1708, -289,
+  68.0125), whose view (32.2778, -90.0055, 0) met the car's side 46.87 out
+  (`--script melee --aim-z -60`, the M16). The car was not open to damage
+  for the first two swings and open (health 100000) for the next five.
+  VERIFIED (the run), each item:
+  - Every swing: `EV_MELEE_SWIPE` (30) on the press, `EV_FIRE_MELEE` (31)
+    150 ms later, and in that frame a temp entity `EV_MELEE_MISS` (36),
+    parm 1, `otherEntityNum` 315, at (1707, -328, 102): the contact point
+    truncated. Presses a second apart swung every two seconds.
+  - Not open to damage: the swing stops on the car (the miss event names
+    it, at its side) and no `damage` notify follows.
+  - Open: each swing also notifies `damage` on the car: 139, 137, 137, 135,
+    135 (the M16's `meleeDamage` 135 plus 0 to 4), the gunner the attacker,
+    `MOD_MELEE`, the point (1708, -328.631, 102.98), the direction
+    (-8.09695e-05, -0.845469, -0.534025), the view's forward, model and tag
+    empty, part `tag_door_left_front`, flags 0.
+- So the melee's contact arm (3.4.1.5) runs on a script model with its
+  model's collision as on a C4: the miss event for any entity met, the
+  damage only when it is open to it, the names the base model's (empty
+  model and tag) and the struck surface's bone. VERIFIED (the take, the
+  instructions at 0x80a2794).
+- vcod: `blast_tests::a_knife_meets_a_sedan_as_retails_did` spawns the car
+  at the take's origin and angles, stands the swinger at the gunner's
+  origin and view, and swings once shut and once open. Each swing raises
+  the miss event on the car with parm 1 at (1707, -328, 102); the shut car
+  takes nothing; the open car takes 135, `MOD_MELEE`, at (1707.9962,
+  -328.63138, 102.98007), along (-8.127187e-5, -0.8454688, -0.53402483),
+  names `""`, `""`, `tag_door_left_front`, flags 0. VERIFIED (the run,
+  ours). vcod already did as retail; the test replaced one that rested on
+  the instructions alone.
 
 #### 3.4.1.6 Model-less script models
 
