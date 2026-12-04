@@ -2313,7 +2313,11 @@ impl Cod4Level {
                 ignore_collision: 0,
                 ..self.rt.client_character(slot)?
             };
-            let body = self.combat.bodies.get(slot)?.clone();
+            // The clone's tree has no DObj until its first anim update, so
+            // the step of that frame passes it by: its live clips hold a
+            // frame (cod4-collision.md 3.4.1.8.2).
+            let mut body = self.combat.bodies.get(slot)?.clone();
+            body.pause(self.frame_time());
             self.combat.corpses.insert(
                 number,
                 CorpseBody4 {
@@ -2356,6 +2360,37 @@ impl Cod4Level {
             vcod_common::playerpose::BG_SWING_SPEED,
         );
         c.animated = true;
+    }
+
+    /// Corpse `number`'s tree as its traces pose it now
+    /// (`PlayerBody::leaves` at node times); for tests.
+    #[cfg(test)]
+    pub fn corpse_leaves_for_test(
+        &mut self,
+        number: u32,
+    ) -> Option<[(f32, Vec<vcod_common::playerpose::Leaf>); 2]> {
+        let c = self
+            .shot_corpses()
+            .into_iter()
+            .find(|c| c.number == number)?;
+        let now = self.level_time();
+        let src = self.combat.src.clone()?;
+        let set = self.combat.anim_set()?;
+        let body = &self.combat.corpses.get(&number)?.body;
+        body.leaves(set, &*src, &c.frame, now, true)
+    }
+
+    /// Client `slot`'s tree as its traces pose it now; for tests.
+    #[cfg(test)]
+    pub fn player_leaves_for_test(
+        &mut self,
+        slot: usize,
+    ) -> Option<[(f32, Vec<vcod_common::playerpose::Leaf>); 2]> {
+        let f = self.body_frame(slot, Vec3::ZERO)?;
+        let now = self.level_time();
+        let src = self.combat.src.clone()?;
+        let set = self.combat.anim_set()?;
+        self.combat.bodies[slot].leaves(set, &*src, &f, now, true)
     }
 
     /// `G_LocationalTrace`'s test of corpse `c`, nearer than `limit`.

@@ -2667,6 +2667,479 @@ own, and a missile's CoD2's from the start (`Cod2Level::missile_entities`).
   `Call of Duty 2`, `118`, `1.3` (9). VERIFIED live. vcod's CoD2 server sends
   the same.
 
+#### 15.4.1 Registrations and domains
+
+- **The register functions.** Each is a wrapper that calls the common
+  register at 0x80b3f22 with the type in `[esp+4]`: bool 0x80b3fd2 (type 0;
+  name, value, flags), float 0x80b408c (1; name, value, min, max, flags),
+  int 0x80b403a (5; name, value, min, max, flags), string 0x80b4232 (7;
+  name, value, flags), colour 0x80b4300 (8; name, r, g, b, a, flags). The
+  vec2, vec3, vec4 and enum wrappers (0x80b40de, 0x80b4148, 0x80b41ba,
+  0x80b4292; types 2, 3, 4, 6) have no caller. VERIFIED (the instructions).
+  None takes a description, unlike CoD4's.
+- **The domain test** (0x80b21dc, a jump table at 0x814eee0 on the type): a
+  bool, string or colour always passes; an int passes `min <= v <= max`
+  (0x80b221d..0x80b224c); a float passes unless `min > v` or `v > max`
+  under `fucompp` (0x80b2251..0x80b2290), so a NaN passes. VERIFIED (the
+  instructions).
+- **The domain line** (0x80b245c, `Domain is ...`, file 0x106f20..0x107200):
+  an int bound at `INT_MIN` or `INT_MAX`, or a float one at `-FLT_MAX` or
+  `FLT_MAX` (0x814f230, 0x814f234), drops out of the sentence: `any
+  integer`, `any integer %i or smaller`, `any integer %i or bigger`, `any
+  integer from %i to %i`, and `any number` with `%g` the same way
+  (0x80b24c8..0x80b2636); a bool reads `0 or 1`. VERIFIED (the
+  instructions).
+- **The stored value.** A dvar holds a number, and its string is that
+  number rendered (0x80b187c, a jump table at 0x814ee70): `1` or `0` for a
+  bool, `%g` for a float (0x814ee48), `%i` for an int (0x814ee45).
+  VERIFIED (the instructions). The refusal's first line quotes the value
+  rendered the same way (0x80b2b77). VERIFIED (the instructions).
+- **The console query** (0x8063057, `Dvar_Command` by its shape, INFERRED)
+  prints `"%s" is: "%s^7" default: "%s^7"` (0x8140b00, at 0x80630c1), a
+  latched line (0x8140b21) when one waits, then the domain line of every
+  dvar (0x80b2866, at 0x8063114), string ones included (`Domain is any
+  text`). VERIFIED (the instructions).
+
+`tools/re/cod2_dvars.py` reads every registration whose name is an
+immediate: 208 calls, 46 of them strings with no domain; 16 more take their
+name from a register (the `dvar_*` and `set*` console commands). A dvar
+registered from two places has a row for each. The int, float and bool
+ones, in call order, each row read at its call:
+
+| Dvar | Type | Default | Min | Max | Flags | Call | Label |
+|---|---|---|---|---|---|---|---|
+| `dedicated` | int | 2 | 0 | 2 | 0x1040 | 0x8061dbd | VERIFIED |
+| `com_maxfps` | int | 85 | 0 | 1000 | 0x1001 | 0x8061dee | VERIFIED |
+| `developer` | int | 0 | 0 | 2 | 0x1000 | 0x8061e1f | VERIFIED |
+| `developer_script` | bool | 0 |  |  | 0x1000 | 0x8061e40 | VERIFIED |
+| `logfile` | int | 0 | 0 | 2 | 0x1000 | 0x8061e71 | VERIFIED |
+| `timescale` | float | 1 | 0.001 | 1000 | 0x1088 | 0x8061ea5 | VERIFIED |
+| `fixedtime` | int | 0 | 0 | 1000 | 0x1080 | 0x8061ed6 | VERIFIED |
+| `viewlog` | int | 0 | 0 | 2 | 0x1080 | 0x8061f07 | VERIFIED |
+| `sv_paused` | int | 0 | 0 | 2 | 0x1040 | 0x8061f38 | VERIFIED |
+| `cl_paused` | int | 0 | 0 | 2 | 0x1040 | 0x8061f69 | VERIFIED |
+| `sv_running` | bool | 0 |  |  | 0x1040 | 0x8061f8a | VERIFIED |
+| `com_introPlayed` | bool | 0 |  |  | 0x1001 | 0x8061fb7 | VERIFIED |
+| `com_animCheck` | bool | 0 |  |  | 0x1000 | 0x8061fd8 | VERIFIED |
+| `showpackets` | bool | 0 |  |  | 0x1000 | 0x806b8db | VERIFIED |
+| `showdrop` | bool | 0 |  |  | 0x1000 | 0x806b8fc | VERIFIED |
+| `packetDebug` | bool | 0 |  |  | 0x1000 | 0x806b91d | VERIFIED |
+| `net_profile` | int | 0 | 0 | 2 | 0x1000 | 0x806b95d | VERIFIED |
+| `net_showprofile` | int | 0 | 0 | 3 | 0x1000 | 0x806b98e | VERIFIED |
+| `net_lanauthorize` | bool | 0 |  |  | 0x1000 | 0x806b9af | VERIFIED |
+| `sv_maxclients` | int | 20 | 1 | 64 | 0x1025 | 0x8092dbf | VERIFIED |
+| `protocol` | int | 118 | 118 | 118 | 0x1044 | 0x8093b4b | VERIFIED |
+| `sv_privateClients` | int | 0 | 0 | 64 | 0x1004 | 0x8093b98 | VERIFIED |
+| `sv_maxclients` | int | 20 | 1 | 64 | 0x1025 | 0x8093bc9 | VERIFIED |
+| `sv_punkbuster` | bool | 0 |  |  | 0x1015 | 0x8093c0b | VERIFIED |
+| `sv_maxRate` | int | 0 | 0 | 25000 | 0x1005 | 0x8093c3c | VERIFIED |
+| `sv_minPing` | int | 0 | 0 | 999 | 0x1005 | 0x8093c6d | VERIFIED |
+| `sv_maxPing` | int | 0 | 0 | 999 | 0x1005 | 0x8093c9e | VERIFIED |
+| `sv_floodProtect` | bool | 1 |  |  | 0x1005 | 0x8093cbf | VERIFIED |
+| `sv_allowAnonymous` | bool | 0 |  |  | 0x1004 | 0x8093ce0 | VERIFIED |
+| `sv_showCommands` | bool | 0 |  |  | 0x1000 | 0x8093d01 | VERIFIED |
+| `sv_disableClientConsole` | bool | 0 |  |  | 0x1008 | 0x8093d22 | VERIFIED |
+| `sv_voice` | bool | 0 |  |  | 0x100d | 0x8093d43 | VERIFIED |
+| `sv_voiceQuality` | int | 1 | 0 | 9 | 0x1008 | 0x8093d74 | VERIFIED |
+| `sv_cheats` | bool | 0 |  |  | 0x1018 | 0x8093d95 | VERIFIED |
+| `sv_serverid` | int | 0 | -2147483648 | 2147483647 | 0x1048 | 0x8093dc6 | VERIFIED |
+| `sv_pure` | bool | 1 |  |  | 0x100c | 0x8093de7 | VERIFIED |
+| `sv_fps` | int | 20 | 10 | 1000 | 0x1000 | 0x8093ede | VERIFIED |
+| `sv_timeout` | int | 240 | 0 | 1800 | 0x1000 | 0x8093f0f | VERIFIED |
+| `sv_zombietime` | int | 2 | 0 | 1800 | 0x1000 | 0x8093f40 | VERIFIED |
+| `sv_allowDownload` | bool | 1 |  |  | 0x1001 | 0x8093f61 | VERIFIED |
+| `sv_reconnectlimit` | int | 3 | 0 | 1800 | 0x1001 | 0x8093f92 | VERIFIED |
+| `sv_padPackets` | int | 0 | 0 | 2147483647 | 0x1000 | 0x8093fc3 | VERIFIED |
+| `sv_packet_info` | bool | 0 |  |  | 0x1000 | 0x8094032 | VERIFIED |
+| `sv_showAverageBPS` | bool | 0 |  |  | 0x1000 | 0x8094053 | VERIFIED |
+| `sv_kickBanTime` | float | 300 | 0 | 3600 | 0x1000 | 0x8094087 | VERIFIED |
+| `sv_debugRate` | bool | 0 |  |  | 0x1000 | 0x80940ea | VERIFIED |
+| `sv_debugReliableCmds` | bool | 0 |  |  | 0x1000 | 0x809410b | VERIFIED |
+| `com_expectedHunkUsage` | int | 0 | 0 | 2147483647 | 0x1040 | 0x809415d | VERIFIED |
+| `sv_wwwDownload` | bool | 0 |  |  | 0x1001 | 0x809417e | VERIFIED |
+| `sv_wwwDlDisconnected` | bool | 0 |  |  | 0x1001 | 0x80941c0 | VERIFIED |
+| `fs_debug` | int | 0 | 0 | 2 | 0x1000 | 0x80a2c76 | VERIFIED |
+| `fs_copyfiles` | bool | 0 |  |  | 0x1010 | 0x80a2c97 | VERIFIED |
+| `fs_useOldAssets` | bool | 0 |  |  | 0x1000 | 0x80a2d1d | VERIFIED |
+| `fs_restrict` | bool | 0 |  |  | 0x1010 | 0x80a2da0 | VERIFIED |
+| `fs_ignoreLocalized` | bool | 0 |  |  | 0x10a0 | 0x80a2dc1 | VERIFIED |
+| `com_hunkMegs` | int | 160 | 1 | 512 | 0x1021 | 0x80ab9ca | VERIFIED |
+| `sv_cheats` | bool | 0 |  |  | 0x1018 | 0x80b515c | VERIFIED |
+| `ttycon` | bool | 1 |  |  | 0x1010 | 0x80d3cf6 | VERIFIED |
+| `net_port` | int | 28960 | 0 | 999999 | 0x1010 | 0x80d59ca | VERIFIED |
+| `net_noudp` | bool | 0 |  |  | 0x1010 | 0x80d5a79 | VERIFIED |
+| `snd_errorOnMissing` | bool | 0 |  |  | 0x1001 | 0x80d6c99 | VERIFIED |
+| `jump_height` | float | 39 | 0 | 128 | 0x1180 | 0x80dc64f | VERIFIED |
+| `jump_stepSize` | float | 18 | 0 | 64 | 0x1180 | 0x80dc683 | VERIFIED |
+| `jump_slowdownEnable` | bool | 1 |  |  | 0x1180 | 0x80dc6a4 | VERIFIED |
+| `jump_ladderPushVel` | float | 128 | 0 | 1024 | 0x1180 | 0x80dc6d8 | VERIFIED |
+| `jump_spreadAdd` | float | 64 | 0 | 512 | 0x1180 | 0x80dc70c | VERIFIED |
+| `mantle_enable` | bool | 1 |  |  | 0x1180 | 0x80dcfb7 | VERIFIED |
+| `mantle_debug` | bool | 0 |  |  | 0x1180 | 0x80dcfe0 | VERIFIED |
+| `mantle_check_range` | float | 20 | 0 | 128 | 0x1180 | 0x80dd01c | VERIFIED |
+| `mantle_check_radius` | float | 0.1 | 0 | 15 | 0x1180 | 0x80dd058 | VERIFIED |
+| `mantle_check_angle` | float | 60 | 0 | 180 | 0x1180 | 0x80dd094 | VERIFIED |
+| `mantle_view_yawcap` | float | 60 | 0 | 180 | 0x1180 | 0x80dd0d0 | VERIFIED |
+| `player_view_pitch_up` | float | 85 | 0 | 90 | 0x1180 | 0x80de86e | VERIFIED |
+| `player_view_pitch_down` | float | 85 | 0 | 90 | 0x1180 | 0x80de8aa | VERIFIED |
+| `bg_ladder_yawcap` | float | 100 | 0 | 360 | 0x1180 | 0x80de8e6 | VERIFIED |
+| `bg_prone_yawcap` | float | 85 | 0 | 360 | 0x1180 | 0x80de922 | VERIFIED |
+| `bg_foliagesnd_minspeed` | float | 40 | 0 | 3.40282e+38 | 0x1180 | 0x80de95e | VERIFIED |
+| `bg_foliagesnd_maxspeed` | float | 180 | 0 | 3.40282e+38 | 0x1180 | 0x80de99a | VERIFIED |
+| `bg_foliagesnd_slowinterval` | int | 1500 | 0 | 2147483647 | 0x1180 | 0x80de9d3 | VERIFIED |
+| `bg_foliagesnd_fastinterval` | int | 500 | 0 | 2147483647 | 0x1180 | 0x80dea0c | VERIFIED |
+| `bg_foliagesnd_resetinterval` | int | 500 | 0 | 2147483647 | 0x1180 | 0x80dea45 | VERIFIED |
+| `bg_fallDamageMinHeight` | float | 256 | 1 | 3.40282e+38 | 0x1188 | 0x80dea81 | VERIFIED |
+| `bg_fallDamageMaxHeight` | float | 480 | 1 | 3.40282e+38 | 0x1188 | 0x80deabd | VERIFIED |
+| `inertiaMax` | float | 50 | 0 | 1000 | 0x1180 | 0x80deaf9 | VERIFIED |
+| `inertiaDebug` | bool | 0 |  |  | 0x1180 | 0x80deb22 | VERIFIED |
+| `inertiaAngle` | float | 0 | -1 | 1 | 0x1180 | 0x80deb5e | VERIFIED |
+| `friction` | float | 5.5 | 0 | 100 | 0x1180 | 0x80deb9a | VERIFIED |
+| `stopspeed` | float | 100 | 0 | 1000 | 0x1180 | 0x80debd6 | VERIFIED |
+| `bg_swingSpeed` | float | 0.2 | 0 | 1 | 0x1080 | 0x80dec0a | VERIFIED |
+| `bg_bobAmplitudeStanding` | float | 0.007 | 0 | 1 | 0x1180 | 0x80dec46 | VERIFIED |
+| `bg_bobAmplitudeDucked` | float | 0.0075 | 0 | 1 | 0x1180 | 0x80dec82 | VERIFIED |
+| `bg_bobAmplitudeProne` | float | 0.03 | 0 | 1 | 0x1180 | 0x80decbe | VERIFIED |
+| `bg_bobMax` | float | 8 | 0 | 36 | 0x1180 | 0x80decfa | VERIFIED |
+| `bg_aimSpreadMoveSpeedThreshold` | float | 11 | 0 | 300 | 0x1180 | 0x80ded36 | VERIFIED |
+| `player_breath_hold_time` | float | 4.5 | 0 | 30 | 0x1180 | 0x80ded72 | VERIFIED |
+| `player_breath_gasp_time` | float | 1 | 0 | 30 | 0x1180 | 0x80dedae | VERIFIED |
+| `player_breath_fire_delay` | float | 0 | 0 | 30 | 0x1180 | 0x80dedea | VERIFIED |
+| `player_breath_gasp_scale` | float | 4.5 | 0 | 50 | 0x1180 | 0x80dee26 | VERIFIED |
+| `player_breath_hold_lerp` | float | 4 | 0 | 50 | 0x1180 | 0x80dee62 | VERIFIED |
+| `player_breath_gasp_lerp` | float | 6 | 0 | 50 | 0x1180 | 0x80dee9e | VERIFIED |
+| `player_breath_snd_lerp` | float | 2 | 0 | 100 | 0x1180 | 0x80deeda | VERIFIED |
+| `player_breath_snd_delay` | float | 1 | 0 | 2 | 0x1180 | 0x80def16 | VERIFIED |
+| `player_toggleBinoculars` | bool | 1 |  |  | 0x1100 | 0x80def3f | VERIFIED |
+| `player_scopeExitOnDamage` | bool | 0 |  |  | 0x1180 | 0x80def68 | VERIFIED |
+| `player_adsExitDelay` | int | 0 | 0 | 1000 | 0x1180 | 0x80defa1 | VERIFIED |
+| `player_moveThreshhold` | float | 10 | 1e-08 | 20 | 0x11c0 | 0x80defdd | VERIFIED |
+| `player_footstepsThreshhold` | float | 0 | 0 | 50000 | 0x11c0 | 0x80df019 | VERIFIED |
+| `player_strafeSpeedScale` | float | 0.8 | 0 | 20 | 0x1180 | 0x80df055 | VERIFIED |
+| `player_backSpeedScale` | float | 0.7 | 0 | 20 | 0x1180 | 0x80df091 | VERIFIED |
+| `player_spectateSpeedScale` | float | 2 | 0 | 20 | 0x1180 | 0x80df0cd | VERIFIED |
+| `player_turnAnims` | bool | 0 |  |  | 0x1180 | 0x80df0f6 | VERIFIED |
+| `player_dmgtimer_timePerPoint` | float | 100 | 0 | 3.40282e+38 | 0x1180 | 0x80df12a | VERIFIED |
+| `player_dmgtimer_maxTime` | float | 750 | 0 | 3.40282e+38 | 0x1180 | 0x80df15e | VERIFIED |
+| `player_dmgtimer_minScale` | float | 0 | 0 | 1 | 0x1180 | 0x80df192 | VERIFIED |
+| `player_dmgtimer_stumbleTime` | int | 500 | 0 | 2000 | 0x1180 | 0x80df1c3 | VERIFIED |
+| `player_dmgtimer_flinchTime` | int | 500 | 0 | 2000 | 0x1180 | 0x80df1f4 | VERIFIED |
+| `sv_cheats` | bool | 0 |  |  | 0x1000 | 0x81084c1 | VERIFIED |
+| `sv_maxclients` | int | 20 | 1 | 64 | 0x1025 | 0x8108567 | VERIFIED |
+| `g_synchronousClients` | bool | 0 |  |  | 0x1008 | 0x8108588 | VERIFIED |
+| `g_logSync` | bool | 0 |  |  | 0x1001 | 0x81085ca | VERIFIED |
+| `dedicated` | int | 0 | 0 | 2 | 0x1020 | 0x810863d | VERIFIED |
+| `dedicated` | int | 0 | 0 | 2 | 0x1040 | 0x8108679 | VERIFIED |
+| `g_speed` | int | 190 | -2147483648 | 2147483647 | 0x1000 | 0x81086a5 | VERIFIED |
+| `g_gravity` | float | 800 | 1 | 3.40282e+38 | 0x1000 | 0x81086d9 | VERIFIED |
+| `g_knockback` | float | 1000 | -3.40282e+38 | 3.40282e+38 | 0x1000 | 0x810870d | VERIFIED |
+| `g_weaponAmmoPools` | bool | 0 |  |  | 0x1000 | 0x810872e | VERIFIED |
+| `g_maxDroppedWeapons` | int | 16 | 1 | 32 | 0x1000 | 0x810875f | VERIFIED |
+| `g_inactivity` | int | 0 | 0 | 2147483647 | 0x1000 | 0x8108790 | VERIFIED |
+| `g_debugDamage` | bool | 0 |  |  | 0x1080 | 0x81087b1 | VERIFIED |
+| `g_debugBullets` | int | 0 | -3 | 6 | 0x1080 | 0x81087e2 | VERIFIED |
+| `g_playerCollisionEjectSpeed` | int | 25 | 0 | 32000 | 0x1001 | 0x8108834 | VERIFIED |
+| `g_dropForwardSpeed` | float | 10 | 0 | 1000 | 0x1001 | 0x8108868 | VERIFIED |
+| `g_dropUpSpeedBase` | float | 10 | 0 | 1000 | 0x1001 | 0x810889c | VERIFIED |
+| `g_dropUpSpeedRand` | float | 5 | 0 | 1000 | 0x1001 | 0x81088d0 | VERIFIED |
+| `g_clonePlayerMaxVelocity` | float | 80 | 0 | 3.40282e+38 | 0x1001 | 0x8108904 | VERIFIED |
+| `voice_global` | bool | 0 |  |  | 0x1001 | 0x8108925 | VERIFIED |
+| `voice_localEcho` | bool | 0 |  |  | 0x1001 | 0x8108946 | VERIFIED |
+| `voice_deadChat` | bool | 0 |  |  | 0x1001 | 0x8108967 | VERIFIED |
+| `g_allowVote` | bool | 1 |  |  | 0x1000 | 0x8108988 | VERIFIED |
+| `g_listEntity` | bool | 0 |  |  | 0x1000 | 0x81089a9 | VERIFIED |
+| `g_deadChat` | bool | 0 |  |  | 0x1001 | 0x81089ca | VERIFIED |
+| `g_voiceChatTalkingDuration` | int | 500 | 0 | 10000 | 0x1001 | 0x81089fb | VERIFIED |
+| `g_smoothClients` | bool | 1 |  |  | 0x1000 | 0x8108b5c | VERIFIED |
+| `g_antilag` | bool | 1 |  |  | 0x1005 | 0x8108b7d | VERIFIED |
+| `g_oldVoting` | bool | 1 |  |  | 0x1001 | 0x8108b9e | VERIFIED |
+| `g_voteAbstainWeight` | float | 0.5 | 0 | 1 | 0x1001 | 0x8108bd2 | VERIFIED |
+| `g_no_script_spam` | bool | 0 |  |  | 0x1000 | 0x8108bf3 | VERIFIED |
+| `g_debugLocDamage` | bool | 0 |  |  | 0x1080 | 0x8108c14 | VERIFIED |
+| `g_friendlyfireDist` | float | 256 | 0 | 15000 | 0x1080 | 0x8108c48 | VERIFIED |
+| `g_friendlyNameDist` | float | 15000 | 0 | 15000 | 0x1080 | 0x8108c7c | VERIFIED |
+| `player_meleeRange` | float | 64 | 0 | 1000 | 0x1080 | 0x8108cb0 | VERIFIED |
+| `player_meleeWidth` | float | 10 | 0 | 1000 | 0x1080 | 0x8108ce4 | VERIFIED |
+| `player_meleeHeight` | float | 10 | 0 | 1000 | 0x1080 | 0x8108d18 | VERIFIED |
+| `g_dumpAnims` | int | -1 | -1 | 1023 | 0x1080 | 0x8108d49 | VERIFIED |
+| `g_useholdtime` | int | 0 | 0 | 2147483647 | 0x1000 | 0x8108d7a | VERIFIED |
+| `g_useholdspawndelay` | int | 1 | 0 | 10 | 0x1081 | 0x8108dab | VERIFIED |
+| `g_mantleBlockTimeBuffer` | int | 500 | 0 | 60000 | 0x1080 | 0x8108ddc | VERIFIED |
+| `loc_language` | int | 0 | 0 | 14 | 0x1021 | 0x813818f | VERIFIED |
+| `loc_forceEnglish` | bool | 0 |  |  | 0x1021 | 0x81381b0 | VERIFIED |
+| `loc_translate` | bool | 1 |  |  | 0x1020 | 0x81381d1 | VERIFIED |
+| `loc_warnings` | bool | 0 |  |  | 0x1000 | 0x81381f2 | VERIFIED |
+| `loc_warningsAsErrors` | bool | 0 |  |  | 0x1000 | 0x8138213 | VERIFIED |
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane with
+`crates/cod2/tests/fixtures/dvars/probe_dvars.gsc` through
+`tools/run_probe_cod2_gsc.sh` (`toujane.txt`, its `made by:` line the
+recipe). VERIFIED, the capture:
+
+- Command-line `+set`s off the domain read back clamped at the
+  registration: `g_dropForwardSpeed 2000` reads `1000`,
+  `g_voteAbstainWeight -1` `0`, `g_playerCollisionEjectSpeed 40000`
+  `32000`, `g_useholdtime -5` `0`. One on it reads back rendered:
+  `g_dropUpSpeedRand 7.50` reads `7.5`.
+- `+set g_gravity 0` reads `800`: the clamp to 1, then the level's
+  worldspawn sets 800 over it (INFERRED, from the read alone).
+- Script `setCvar`s off the domain print the two lines and keep the value,
+  for floats (`g_dropForwardSpeed 5000`: `Domain is any number from 0 to
+  1000`; `g_gravity 0.5`: `Domain is any number 1 or bigger`) and ints
+  (`g_useholdtime -1`: `Domain is any integer 0 or bigger`). Ones on it
+  read back rendered: `g_mantleBlockTimeBuffer 07` reads `7`,
+  `g_playerCollisionEjectSpeed 2.9` reads `2`.
+
+vcod: `cvars::Domain` and `Cvars::register_domain` model the int and float
+domains: the clamp at the registration, the refusal and its two lines, and
+the rendered value a set stores. The level registers the `G_InitGame` dvars
+vcod reads (`builtins::cvar::COD2_DVARS`): `g_speed`, `g_gravity`,
+`g_knockback`, `g_maxDroppedWeapons`, `g_playerCollisionEjectSpeed`, the
+three `g_drop*Speed*`, `g_clonePlayerMaxVelocity`,
+`g_voiceChatTalkingDuration`, `g_voteAbstainWeight`, `g_friendlyfireDist`,
+the three `player_melee*`, `g_useholdtime` and `g_mantleBlockTimeBuffer`.
+Gate `game::cod2_dvars_ab` replays the capture's `+set`s and reads, and
+matches each refusal's two lines. 15.4.1.1 adds the engine's,
+`BG_RegisterDvars`' and the bools' domains and the query.
+
+#### 15.4.1.1 The command line, the cheat flag and the query
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane with
+`crates/cod2/tests/fixtures/dvars/probe_engine_dvars.gsc` and an `RCON`
+list through `tools/run_probe_cod2_gsc.sh` (`toujane_engine.txt`, its
+`made by:` line the recipe). Each item carries its own label.
+
+- **The command line runs twice.** The console log prints the refusals of
+  the command line's `set`s twice. The first pass, before `--- Common
+  Initialization Complete ---`, refuses only `timescale 1500`: `Com_Init`
+  registers `timescale` (0x8061ea5) before it. The second, after it,
+  refuses every `SV_Init` dvar set off its domain. VERIFIED live. Between
+  the two, `SV_Init`'s registrations clamped the first pass's strings, and
+  the second pass's refusals keep them: `sv_maxRate 30000` reads `25000`,
+  `sv_maxPing 1500` `999`, `sv_timeout 4000` `1800`, `sv_zombietime -1`
+  `0`, `sv_reconnectlimit 2000` `1800`, `sv_privateClients 70` `64`,
+  `sv_voiceQuality 12` `9`, `sv_kickBanTime 5000.5` `3600`,
+  `sv_floodProtect 5` `1`. `timescale 1500` reads `1`, refused twice and
+  never clamped. VERIFIED live. That the second pass is the startup
+  commands running the `set`s again is INFERRED from the log's order.
+- **The game's dvars** exist at neither pass, so both store the string,
+  and `G_InitGame`'s registrations (0x81084a4, `BG_RegisterDvars` called
+  at 0x8108de6) take it: `g_antilag 7` reads `1`. VERIFIED live.
+- **The read-only and cheat flags.** A registration over a dvar a `set`
+  made (flag 0x4000 on the dvar and not in the new flags, 0x80b38fb..
+  0x80b3917) takes the registration's default when the new flags hold 0x40,
+  or hold 0x80 while `sv_cheats` (0x85abe10) is off; otherwise it parses the
+  string and clamps it (0x80b1e18, 0x80b20b8). A registration over a dvar
+  no `set` made skips all of it and keeps the value. VERIFIED (the
+  instructions, 0x80b377b..0x80b3811). Live, with `sv_cheats` 0:
+  `jump_height 500` reads `39`, `jump_stepSize 20`, on its domain, `18`,
+  `g_friendlyfireDist 20000` `256`, `g_mantleBlockTimeBuffer 100` `500`.
+  VERIFIED live.
+- **Script sets** refuse a value off the domain with the two lines,
+  whatever the flags: `jump_height 500` keeps `39`,
+  `player_breath_snd_delay 3` `1`, `bg_foliagesnd_slowinterval -1` `1500`,
+  `sv_maxRate 25001` `25000`, `sv_kickBanTime -1` `3600`. A cheat-flagged
+  dvar takes a value on its domain with `sv_cheats` off: `jump_height
+  60.50` reads `60.5`. VERIFIED live.
+- **Bools.** A string becomes a bool as `atoi(s) != 0` (0x80b1a58).
+  VERIFIED (the instructions). `g_antilag 5` reads `1`, `0.5` `0`,
+  `g_allowVote -3` `1`, `g_deadChat abc` `0`, `voice_localEcho 2` `1`; over
+  rcon `set sv_pure 5` prints nothing and reads `1`. VERIFIED live.
+- **The query** prints `"sv_maxRate" is: "25000^7" default: "0^7"`, one
+  space after `is:` and after `default:`, then `  Domain is any integer
+  from 0 to 25000` indented two spaces (`"  %s\n"` at 0x814f25c, printed at
+  0x80b28b8). A string dvar's line reads `Domain is any text`, a bool's
+  `Domain is 0 or 1`, a colour's `Domain is any 4-component color, in RGBA
+  format`; `g_TeamColor_Allies` at its registered default reads `0.501961
+  0.501961 1 1`. VERIFIED live. A waiting value prints between the two:
+  `set sv_maxclients 8` answers `sv_maxclients will be changed upon
+  restarting.`, and the query then prints `latched: "8"`. VERIFIED live.
+  The rcon `set` and the bare `<name> <value>` refuse off the domain as the
+  script's sets do, `set timescale 0` included although `timescale` is
+  cheat-flagged. VERIFIED live.
+
+vcod: `cvars::Domain::Bool` stores `1` or `0` and reads `Domain is 0 or 1`.
+`Cvars::constrain` is a registration's domain over a value already set:
+the first takes the default for a 0x40 dvar or a 0x80 one with `sv_cheats`
+0 and clamps otherwise, a later one keeps the value. `Cod2Server::new`
+registers `cod2::oob::COM_INIT_DOMAINS` (`dedicated`, `timescale`) before
+the command line, which they refuse; `Cod2Server::load` registers
+`SV_INIT_DOMAINS` after it, which clamps. The level load registers every
+`G_InitGame` and `BG_RegisterDvars` int, float and bool dvar of 15.4.1's
+table (`builtins::cvar::COD2_DVARS`) into the engine's table before the
+level copies it. `Cvars::query` prints the query, `Domain is any text` for
+a dvar with no domain. `Cod2Server::new` gives `cod2::oob::ENGINE_CVARS`'
+rows CoD2's defaults over the 1.1 table's (`Cvars::reregister`), which the
+query prints and a read-only or cheat registration resets to; that table
+now holds `sv_hostname` at `SV_Init`'s `CoD2Host`. Gate `cod2::dvars_ab` replays the capture's
+`+set`s, reads, script refusals and rcon replies. Not modelled: a colour
+dvar's domain line and rendered default. The latch and the console's flag
+refusals are 15.4.1.2's.
+
+#### 15.4.1.2 The console's flag refusals and the latch
+
+`Dvar_SetVariant` (0x80b2afa, the name INFERRED from its shape) takes the
+dvar, the value and a source in `[ebp+0x10]`. VERIFIED (the instructions),
+in this order:
+
+- **The domain** first (the test at 0x80b2b5f, 15.4.1), whatever the
+  source and the flags: a refusal prints the two lines and returns.
+- **Sources 1 and 2** then read the flags (0x80b2be9..0x80b2bf3): 0x40
+  prints `%s is read only.` (string 0x814f2c9, at 0x80b2c11), else 0x10
+  `%s is write protected.` (0x814f2db, at 0x80b2c39). Source 1 alone then
+  refuses 0x80 while `sv_cheats` (0x85abe10) reads 0: `%s is cheat
+  protected.` (0x814f2f3, at 0x80b2c72). Each prints the dvar's own name
+  (`[dvar+0]`), not the caller's spelling.
+- **The latch** (0x80b2c83..0x80b2ce9): with 0x20 the value goes to the
+  latched slot (`[dvar+0xc]`, the store at 0x80b29f0), and `%s will be
+  changed upon restarting.` (0x814f320) prints when it differs from the
+  live one (`[dvar+8]`, the compare at 0x80b28c0). A repeat of a waiting
+  value prints again, unlike 1.1's `Cvar_Set2`.
+- **Any other source** skips the flags and stores the value at once
+  (0x80b2cee).
+- **The query** prints the latched line while it differs from the value
+  (0x80b2a94, called at 0x80630d3).
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, the rcon blocks after `set
+g_gametype tdm` in `toujane_engine.txt` and all of `toujane_latch.txt`
+(each `made by:` line the recipe, a fresh `COD2_HOME` each run). VERIFIED,
+the capture:
+
+- **The console** (rcon `set`, `seta`, `sets` and a bare `<name>
+  <value>`) is source 1: `dedicated`, `mapname`, `shortversion` and
+  `gamename` are read only; `sv_punkbuster`, `net_port`, `sv_cheats`,
+  `fs_game` and `fs_basepath` write protected; `timescale`, `g_debugDamage`
+  and `jump_height` cheat protected. `set dedicated 5` and `set protocol
+  119` print the domain lines instead, and `set FS_BASEPATH x` answers
+  `fs_basepath is write protected.`
+- **The latch.** `set sv_maxclients 8` and the same again both print the
+  line; `set sv_maxclients 20`, the live value, prints nothing and the query
+  loses its latched line; `seta sv_maxclients 08` waits as `latched: "8"`.
+  `set g_gametype tdm` waits too.
+- **A load takes it.** A `fast_restart` takes `sv_maxclients` 8 and
+  `g_gametype` tdm and runs the running gametype's script again (its
+  `PROBE` lines twice); a `map_restart` and a `map` take theirs and load
+  the latched gametype. `com_hunkMegs 200` still waits after all three.
+  The registrations that take it are `SV_SpawnServer`'s and `G_InitGame`'s
+  of the two dvars (0x8092518, 0x8092dbf, 0x8108536, 0x8108567, 15.4.1),
+  `com_hunkMegs`' only `Com_Init`'s; that a registration is what applies a
+  latched value is INFERRED from those calls and the reads.
+- **A latched gametype with no script** (`set g_gametype bogus`, then
+  `map_restart`) loads `dm`: the query reads `"dm^7"` and serverinfo `dm`.
+- **A script's `setCvar`** is neither source: `mapname`, `protocol`,
+  `sv_punkbuster`, `sv_cheats`, `sv_maxclients`, `g_gametype`, `timescale`,
+  `g_debugDamage` and `net_port` all take their value at once, no line
+  printed. Live, a throwaway probe (not kept as a fixture).
+
+vcod: a CoD2 registration ORs its flags into the dvar (`Cvars::constrain`,
+`Cvars::add_cod2_flags` with `cod2::oob::DVAR_FLAGS` for the dvars no
+domain table carries) over 1.1's, which `Cod2Server::new` clears. The
+console's set (`Cod2Server::console_set`) refuses through
+`Cvars::cod2_refusal` and latches through `Cvars::cod2_latch`, in both
+tables; `set_cvar`, the command line's and the server's own path, and a
+script's `setCvar` skip the flags. `Cod2Server::load` and the level's
+`G_InitGame` take the waiting `sv_maxclients` and `g_gametype`
+(`game::cod2::LATCHED_AT_LOAD`). Gate `cod2::dvars_ab` replays both
+captures. What each load does with the two values is 15.4.1.3.
+
+#### 15.4.1.3 The slots and the gametype at a load
+
+The names `SV_SetGametype` (0x80924fa), `SV_Startup` (0x8092dfa),
+`SV_ChangeMaxClients` (0x8092eee) and `SV_BoundMaxClients` (0x8092d92) are
+INFERRED from their shape. `sv_maxclients` is the dvar at 0x849f74c, the
+client array the pointer at 0x842308c, 0xb1064 bytes a slot.
+
+- **`SV_SetGametype`** registers `g_gametype` (0x8092518: default `dm` at
+  0x814ad57, flags 0x1024), so a latched value goes live. On a running
+  server whose game reports `savePersist` (0x8108dee) the running
+  gametype (0x849f6f4) stays; otherwise `g_gametype`'s value, lowered,
+  goes. A gametype with no script (0x81182ca) prints `g_gametype %s is not
+  a valid gametype, defaulting to dm` (0x814ad80) and `dm` goes. Either way
+  the result is set into `g_gametype` (0x80925db). VERIFIED (the
+  instructions, 0x80924fa..0x80925e3). `SV_SpawnServer` calls it first
+  (0x809352f) and `SV_MapRestart` calls it at its head (0x808be60).
+- **`SV_MapRestart`'s test.** It then copies `g_gametype` into 0x849f6f4
+  (0x808be80) and compares the two (`strcasecmp` at 0x808beab), which
+  always agree. Only `sv_maxclients`' modified byte (`[dvar+7]`, the test
+  at 0x808be92) and the argument (0x808beb4) choose the arm: a
+  `fast_restart` restarts in place while the byte is clear, whatever
+  `g_gametype` reads, and the running script runs again under the new
+  value. VERIFIED (the instructions). cod2-map-cycle.md 1.2's gametype
+  test is this dead compare.
+- **The modified byte.** A console set that latches returns at 0x80b2ce9,
+  past the byte's store at 0x80b2e4d, so it leaves the byte clear;
+  `SV_BoundMaxClients` clears it (0x80b2eec, called at 0x8092dd1). VERIFIED
+  (the instructions). That `G_InitGame`'s registration (0x8108567), making
+  a latched value current, sets it is INFERRED from the capture below,
+  where the next `fast_restart` spawns.
+- **`SV_ChangeMaxClients`** runs in `SV_SpawnServer` when the server runs
+  (0x809367f; `SV_Startup` at 0x8093678 otherwise, which bounds with 1).
+  It takes the highest slot below `sv_maxclients` whose state is above 1
+  (`CS_ZOMBIE`), plus one (1 when there is none), as the count.
+  `SV_BoundMaxClients(count)` registers `sv_maxclients` (0x8092dbf: default
+  20, 1 to 64, flags 0x1025, so a latched value goes live) and raises it
+  to the count when under it (`Dvar_SetInt` at 0x8092df2). When the value
+  is the old one nothing moves; otherwise the first count slots are
+  copied aside, the array freed, `sv_maxclients` slots allocated zeroed,
+  and the count copied back (0x8092f6d..0x8093133). VERIFIED (the
+  instructions). A latched value under the clients in use reads as their
+  count, and no client in use is cut.
+- **The in-place arm** never reaches it: `G_InitGame`'s registration takes
+  the latched value and the array keeps its size. The engine's loops read
+  the dvar, not the size (`SV_SpawnServer`'s at 0x8093563,
+  `SV_ChangeMaxClients`' at 0x8092f0e), so a client past the new value is
+  never visited again and its slot is lost at the next resize, which
+  copies only the count. VERIFIED (the instructions) for the two loops;
+  that every loop reads the dvar is INFERRED.
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_slots.gsc` (twelve
+`addTestClient` calls half a second in), a fresh `COD2_HOME` a run, each
+`made by:` line the recipe. VERIFIED, the captures:
+
+- **Twelve calls, eleven clients**: `bot1` to `bot11` in slots 0 to 10,
+  each run. Why one call adds no client is not followed up here.
+- **`map_restart` and `map`** (`toujane_slots_restart.txt`): after `set
+  sv_maxclients 8` and `map_restart` the query, `getstatus` and `getinfo`
+  read 11 and all eleven stay; after `set sv_maxclients 4` and `map` the
+  dvar still reads 11.
+- **`fast_restart`** (`toujane_slots_fast.txt`): with `sv_maxclients` 8 and
+  `g_gametype` tdm latched it restarts in place (`sv_serverid` 16 to 17)
+  and the probe runs again, reading `tdm 8`. `status` and `getstatus` list
+  slots 0 to 7, serverinfo reads `sv_maxclients\8` and `g_gametype\tdm`,
+  `getinfo` `clients\8\sv_maxclients\8\gametype\tdm`. The next
+  `fast_restart` spawns (33) and loads tdm, the one after restarts in
+  place (34). After `set sv_maxclients 20` and `map` the dvar reads 20 and
+  slots 0 to 7 alone are in use: `bot9` to `bot11` never come back.
+- **The gametype** (`toujane_slots_gametype.txt`): the probe's
+  `setCvar("g_gametype", "tdm")`, then `fast_restart`: in place (17), the
+  probe again under `tdm`, `getinfo` `gametype\tdm`; `map_restart` loads
+  tdm (33). A latched `bogus` and `fast_restart`: the reply prints the
+  `not a valid gametype` line, the restart is in place (34) and
+  `g_gametype` and `getinfo` read `dm`; `map_restart` loads dm (50).
+- **Over the array.** `+set sv_maxclients 4`, four test clients, `set
+  sv_maxclients 8`, `fast_restart`: the server segfaults (a throwaway run,
+  not kept as a fixture).
+
+vcod: `Cod2Server::set_gametype` is `SV_SetGametype`, run by `load`,
+`spawn_server`, `fast_restart` and `map_restart`, so a gametype with no
+script logs retail's line and `dm` loads. `fast_restart` spawns only when
+`sv_maxclients` no longer reads what the last spawn's bound left
+(`Cod2Game::maxclients_bound`, the modified byte's stand-in), and its
+level keeps the engine's `g_gametype` over the script's
+(`Cod2Init::keep_gametype_dvar`). Each load's `change_max_clients` bounds
+`sv_maxclients` and resizes `EngineCore::clients`; the in-place arm cuts
+the slots to the dvar (`resize_slots`), a client past it dropped without a
+word. `cfg.gametype` stays the running script's; serverinfo and `getinfo`
+read the live `g_gametype` and `sv_maxclients`. Gate
+`cod2::dvars_ab::a_latched_sv_maxclients_goes_live_at_each_load_like_retail`
+replays the three captures: each query, `status`'s slots and names, the
+info strings' counts, gametype and players, the PROBE lines. vcod's
+choices: a value over the slots grows them where retail segfaults, and
+`sv_serverid` is no dvar (the gate reads `server_id`). Not modelled: a
+script's `setCvar("sv_maxclients")` moves the dvar alone until the next
+load, where retail's loops would follow it at once, and a value set and
+set back restarts in place where retail's byte stays set.
+
 ### 15.5 Server commands
 
 - `Scr_ConstructMessageString` (0x8110720) packs a localized string behind a

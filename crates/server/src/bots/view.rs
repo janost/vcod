@@ -321,7 +321,7 @@ pub struct GuardPost {
     pub crouch: bool,
     pub look: [f32; 3],
     /// Walking in to it with care: a guard pulled back to the objective
-    /// (bot-objectives.md 14) walks the last [`CAREFUL_NEAR`] looking at
+    /// (bot-objectives.md 14.1) walks the last [`CAREFUL_NEAR`] looking at
     /// `toward`, the objective, and crouches the last [`CAREFUL_CROUCH`].
     pub careful: Option<[f32; 3]>,
 }
@@ -428,7 +428,7 @@ pub struct SdView {
 }
 
 /// CoD4's carried bomb (`_gameobjects.gsc` `setKeyObject`,
-/// docs/research/bot-objectives.md 12).
+/// docs/research/bot-objectives.md 12.2).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeyBomb {
     /// Where the bomb lies, for the one bot that walks into it to take it.
@@ -459,7 +459,7 @@ pub struct BombView {
 }
 
 /// A United Offensive objective gametype as the bot plays it
-/// (docs/research/bot-objectives.md section 7). The server fills it on a
+/// (docs/research/bot-objectives.md 7.2). The server fills it on a
 /// `ctf`, `dom`, `hq` or `bas` level from `ScriptRuntime::uo_objectives`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UoView {
@@ -494,7 +494,7 @@ pub struct CtfView {
     pub escort: Option<[f32; 3]>,
     pub rank: usize,
     /// Where a teammate last saw the enemy carrying the bot's flag, for a
-    /// bot the driver sends after him (bot-objectives.md 14, with
+    /// bot the driver sends after him (bot-objectives.md 14.1, with
     /// [`Bot::cues`] on).
     pub hunt: Option<[f32; 3]>,
     /// The point the driver sends one of a carrier's escorts to, ahead of

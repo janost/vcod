@@ -130,6 +130,112 @@ struct Cvar {
     /// its name does not put the cvar in configstring 0: retail's cs 0
     /// holds only the `sv_*` and `g_gametype` set.
     mirrored: bool,
+    /// A CoD2 dvar's domain ([`Cvars::register_domain`]).
+    domain: Option<Domain>,
+}
+
+/// The domain CoD2's `Dvar_RegisterInt` (0x80b403a), `Dvar_RegisterFloat`
+/// (0x80b408c) or `Dvar_RegisterBool` (0x80b3fd2) gives a dvar: an int's
+/// or a float's min and max (cod2-protocol.md 15.4.1). The dvar holds a
+/// number, so a value it takes reads back rendered: `%i` of its `atoi`,
+/// `%g` of its `atof` as a float, `1` or `0` for a bool (0x80b187c). A dvar
+/// with none is a string one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Domain {
+    Int(i32, i32),
+    Float(f32, f32),
+    Bool,
+}
+
+/// CoD2's dvar flags the console's set refuses or holds on (0x80b2bfa..
+/// 0x80b2c8f), and a registration over a `set`-made dvar reads
+/// (0x80b377b..0x80b37a9): cod2-protocol.md 15.4.1.2.
+pub mod cod2_flag {
+    pub const WRITE_PROTECTED: u16 = 0x10;
+    pub const LATCH: u16 = 0x20;
+    pub const ROM: u16 = 0x40;
+    pub const CHEAT: u16 = 0x80;
+
+    /// `flags`' four bits above as [`super::flag`]'s, the same ones but
+    /// for the cheat bit (0x200 there).
+    pub fn to_cvar(flags: u16) -> u16 {
+        use super::flag;
+        [
+            (WRITE_PROTECTED, flag::INIT),
+            (LATCH, flag::LATCH),
+            (ROM, flag::ROM),
+            (CHEAT, flag::CHEAT),
+        ]
+        .iter()
+        .filter(|(bit, _)| flags & bit != 0)
+        .fold(0, |f, (_, to)| f | to)
+    }
+}
+
+impl Domain {
+    fn atof(value: &str) -> f32 {
+        vcod_common::text::atof(value) as f32
+    }
+
+    /// The test at 0x80b21dc. A NaN is unordered against both bounds and
+    /// passes, as there.
+    fn holds(self, value: &str) -> bool {
+        match self {
+            Domain::Int(lo, hi) => (lo..=hi).contains(&vcod_common::text::atoi(value)),
+            Domain::Float(lo, hi) => {
+                let v = Self::atof(value);
+                !(v < lo || v > hi)
+            }
+            Domain::Bool => true,
+        }
+    }
+
+    /// `value` as the dvar stores it.
+    fn render(self, value: &str) -> String {
+        match self {
+            Domain::Int(..) => vcod_common::text::atoi(value).to_string(),
+            Domain::Float(..) => vcod_gsc::format_g(Self::atof(value)),
+            // `atoi != 0` (0x80b1a58): `0.5` reads 0, `-3` reads 1.
+            Domain::Bool => u8::from(vcod_common::text::atoi(value) != 0).to_string(),
+        }
+    }
+
+    /// `value` clamped into the domain (0x80b20b8), rendered.
+    fn clamp(self, value: &str) -> String {
+        match self {
+            Domain::Int(lo, hi) => vcod_common::text::atoi(value).clamp(lo, hi).to_string(),
+            Domain::Float(lo, hi) => {
+                let v = Self::atof(value);
+                vcod_gsc::format_g(if v < lo {
+                    lo
+                } else if v > hi {
+                    hi
+                } else {
+                    v
+                })
+            }
+            Domain::Bool => self.render(value),
+        }
+    }
+
+    /// The domain line (0x80b245c): an int bound at `i32::MIN` or
+    /// `i32::MAX`, or a float one at `-f32::MAX` or `f32::MAX`, is open.
+    pub fn describe(self) -> String {
+        let g = vcod_gsc::format_g;
+        match self {
+            Domain::Int(i32::MIN, i32::MAX) => "Domain is any integer".into(),
+            Domain::Int(i32::MIN, hi) => format!("Domain is any integer {hi} or smaller"),
+            Domain::Int(lo, i32::MAX) => format!("Domain is any integer {lo} or bigger"),
+            Domain::Int(lo, hi) => format!("Domain is any integer from {lo} to {hi}"),
+            Domain::Float(lo, hi) => match (lo == -f32::MAX, hi == f32::MAX) {
+                (true, true) => "Domain is any number".into(),
+                (true, false) => format!("Domain is any number {} or smaller", g(hi)),
+                (false, true) => format!("Domain is any number {} or bigger", g(lo)),
+                (false, false) => format!("Domain is any number from {} to {}", g(lo), g(hi)),
+            },
+            Domain::Bool => "Domain is 0 or 1".into(),
+        }
+    }
 }
 
 /// What a console write did; the message, if any, is `Cvar_Set2`'s.
@@ -278,8 +384,19 @@ impl Cvars {
     }
 
     /// `Cvar_Set`: registers the cvar if it does not exist, and never
-    /// changes an existing one's flags.
+    /// changes an existing one's flags. A dvar with a domain refuses a value
+    /// off it and keeps its own ([`Cvars::refusal`]), and stores one it
+    /// takes rendered ([`Domain`]).
     pub fn set(&mut self, name: &str, value: &str) {
+        if let Some(msg) = self.refusal(name, value) {
+            log::info!("{}", msg.trim_end());
+            return;
+        }
+        let rendered = self
+            .var(name)
+            .and_then(|c| c.domain)
+            .map(|d| d.render(value));
+        let value = rendered.as_deref().unwrap_or(value);
         let entry = self
             .vars
             .entry(name.to_ascii_lowercase())
@@ -292,9 +409,124 @@ impl Cvars {
                 flags: 0,
                 latched: None,
                 mirrored: false,
+                domain: None,
             });
         entry.value = value.to_string();
         entry.set_by_hand = true;
+    }
+
+    /// CoD2's `Dvar_SetVariant` (0x80b2afa) on a dvar with a domain: a
+    /// value off it (the test at 0x80b2b5f) prints these two lines and is
+    /// not stored (cod2-combat.md 6.3.1.1).
+    pub fn refusal(&self, name: &str, value: &str) -> Option<String> {
+        let c = self.var(name)?;
+        let d = c.domain?;
+        (!d.holds(value)).then(|| {
+            format!(
+                "'{}' is not a valid value for dvar '{}'\n  {}\n",
+                d.render(value),
+                c.name,
+                d.describe()
+            )
+        })
+    }
+
+    /// CoD2's `Dvar_RegisterInt`, `Dvar_RegisterFloat` or
+    /// `Dvar_RegisterBool`: [`Cvars::register`] with a domain and the
+    /// registration's `flags` ([`Cvars::constrain`]).
+    pub fn register_domain(&mut self, name: &str, default: &str, domain: Domain, flags: u16) {
+        self.register(name, default);
+        self.constrain(name, domain, flags);
+    }
+
+    /// The domain half of a CoD2 registration, over a cvar that exists. The
+    /// first one takes a value set before it, by the command line, as
+    /// 0x80b3740 does a `set`-made dvar's: the default when `flags` holds
+    /// [`cod2_flag::ROM`], or [`cod2_flag::CHEAT`] with `sv_cheats` 0;
+    /// otherwise clamped into the domain (0x80b20b8, reached from 0x80b3811)
+    /// and rendered (cod2-protocol.md 15.4.1.1). A later one keeps the value.
+    pub fn constrain(&mut self, name: &str, domain: Domain, flags: u16) {
+        let reset =
+            flags & cod2_flag::ROM != 0 || (flags & cod2_flag::CHEAT != 0 && self.cheats_off());
+        let Some(c) = self.var_mut(name) else {
+            return;
+        };
+        if c.domain.is_none() {
+            c.value = if reset {
+                c.default.clone()
+            } else {
+                domain.clamp(&c.value)
+            };
+        }
+        c.domain = Some(domain);
+        c.flags |= cod2_flag::to_cvar(flags);
+    }
+
+    /// `sv_cheats` reads 0.
+    fn cheats_off(&self) -> bool {
+        self.var("sv_cheats")
+            .is_some_and(|c| vcod_common::text::atoi(&c.value) == 0)
+    }
+
+    /// ORs a CoD2 registration's `flags` ([`cod2_flag`]) into an existing
+    /// dvar.
+    pub fn add_cod2_flags(&mut self, name: &str, flags: u16) {
+        self.add_flags(name, cod2_flag::to_cvar(flags));
+    }
+
+    /// Why CoD2's console set (0x80b2afa) refuses `name value`, in its
+    /// order: a value off the domain ([`Cvars::refusal`]), then read only
+    /// (0x40), write protected (0x10), and cheat protected (0x80 while
+    /// `sv_cheats` is 0). The flag lines name the dvar as registered
+    /// (cod2-protocol.md 15.4.1.2).
+    pub fn cod2_refusal(&self, name: &str, value: &str) -> Option<String> {
+        if let Some(msg) = self.refusal(name, value) {
+            return Some(msg);
+        }
+        let c = self.var(name)?;
+        let why = if c.flags & flag::ROM != 0 {
+            "read only"
+        } else if c.flags & flag::INIT != 0 {
+            "write protected"
+        } else if c.flags & flag::CHEAT != 0 && self.cheats_off() {
+            "cheat protected"
+        } else {
+            return None;
+        };
+        Some(format!("{} is {why}.\n", c.name))
+    }
+
+    /// CoD2's console set of a latched dvar (0x80b2c91..0x80b2ce4): the
+    /// value, rendered, waits for the next registration, and the line says
+    /// so unless it is the live one. `None` when `name` does not latch.
+    pub fn cod2_latch(&mut self, name: &str, value: &str) -> Option<Option<String>> {
+        let c = self.var_mut(name).filter(|c| c.flags & flag::LATCH != 0)?;
+        let v = c
+            .domain
+            .map_or_else(|| value.to_string(), |d| d.render(value));
+        let msg = (v != c.value).then(|| format!("{} will be changed upon restarting.\n", c.name));
+        c.latched = Some(v);
+        Some(msg)
+    }
+
+    /// CoD2's console query of a dvar (0x8063057): the value and the
+    /// default, the latched value if one waits, and the domain line, `any
+    /// text` for a string dvar (cod2-protocol.md 15.4.1.1).
+    pub fn query(&self, name: &str) -> Option<String> {
+        let c = self.var(name)?;
+        let mut out = format!(
+            "\"{}\" is: \"{}^7\" default: \"{}^7\"\n",
+            c.name, c.value, c.default
+        );
+        // Printed while it differs from the value (0x80b2a94).
+        if let Some(l) = c.latched.as_ref().filter(|l| **l != c.value) {
+            out.push_str(&format!("latched: \"{l}\"\n"));
+        }
+        let domain = c
+            .domain
+            .map_or_else(|| "Domain is any text".to_string(), Domain::describe);
+        out.push_str(&format!("  {domain}\n"));
+        Some(out)
     }
 
     /// `Cvar_Set2` without `force`, as `set` and a bare `<name> <value>`
@@ -333,6 +565,19 @@ impl Cvars {
     pub fn apply_latched(&mut self) {
         for c in self.vars.values_mut() {
             if let Some(v) = c.latched.take() {
+                c.value = v;
+                c.set_by_hand = true;
+            }
+        }
+    }
+
+    /// A CoD2 registration of each of `names`: a waiting value goes live
+    /// (cod2-protocol.md 15.4.1.2).
+    pub fn apply_latched_of(&mut self, names: &[&str]) {
+        for name in names {
+            if let Some(c) = self.var_mut(name)
+                && let Some(v) = c.latched.take()
+            {
                 c.value = v;
                 c.set_by_hand = true;
             }
@@ -433,11 +678,22 @@ impl Cvars {
                 flags: 0,
                 latched: None,
                 mirrored: false,
+                domain: None,
             });
         if c.user_created && !default.is_empty() {
             c.user_created = false;
             c.default = default.to_string();
         }
+    }
+
+    /// Another game's registration of a row 1.1's table may already hold:
+    /// `set`, and `value` the default too, which the console query prints
+    /// and a CoD2 read-only or cheat registration resets to.
+    pub fn reregister(&mut self, name: &str, value: &str) {
+        self.register(name, value);
+        self.set(name, value);
+        let c = self.var_mut(name).expect("registered");
+        c.default = value.to_string();
     }
 
     /// Applies a config file's `set`, `seta`, `sets` and `setu` lines, as
@@ -1125,5 +1381,157 @@ mod tests {
             cv.lookup("scr_allow_fg42"),
             Some(("scr_allow_fg42", "0", "1"))
         );
+    }
+
+    /// CoD2's int dvar (cod2-combat.md 6.3.1.1): a command-line value off
+    /// the domain is clamped at the registration, a later set off it is
+    /// refused with retail's two lines and the value stays.
+    #[test]
+    fn an_int_dvar_clamps_at_registration_and_refuses_off_its_domain() {
+        for (set, reads) in [("0", "1"), ("-1", "1"), ("33", "32"), ("2", "2")] {
+            let mut cv = Cvars::new();
+            cv.set("g_maxDroppedWeapons", set);
+            cv.register_domain("g_maxDroppedWeapons", "16", Domain::Int(1, 32), 0);
+            assert_eq!(cv.get("g_maxDroppedWeapons"), reads, "+set {set}");
+        }
+        let mut cv = Cvars::new();
+        cv.register_domain("g_maxDroppedWeapons", "16", Domain::Int(1, 32), 0);
+        cv.set("g_maxDroppedWeapons", "2");
+        assert_eq!(
+            cv.refusal("g_maxdroppedweapons", "33").as_deref(),
+            Some(
+                "'33' is not a valid value for dvar 'g_maxDroppedWeapons'\n  Domain is any integer from 1 to 32\n"
+            )
+        );
+        for v in ["0", "-1", "33"] {
+            cv.set("g_maxDroppedWeapons", v);
+        }
+        assert_eq!(cv.get("g_maxDroppedWeapons"), "2");
+    }
+
+    /// The domain line's open forms (0x80b245c): a bound at the type's
+    /// extreme drops out of the sentence.
+    #[test]
+    fn a_domain_line_leaves_out_an_open_bound() {
+        let lines = [
+            Domain::Int(i32::MIN, i32::MAX),
+            Domain::Int(i32::MIN, 5),
+            Domain::Int(0, i32::MAX),
+            Domain::Float(-f32::MAX, f32::MAX),
+            Domain::Float(-f32::MAX, 0.5),
+            Domain::Float(1.0, f32::MAX),
+            Domain::Float(0.001, 1000.0),
+        ]
+        .map(Domain::describe);
+        assert_eq!(
+            lines,
+            [
+                "Domain is any integer",
+                "Domain is any integer 5 or smaller",
+                "Domain is any integer 0 or bigger",
+                "Domain is any number",
+                "Domain is any number 0.5 or smaller",
+                "Domain is any number 1 or bigger",
+                "Domain is any number from 0.001 to 1000",
+            ]
+        );
+    }
+
+    /// A registration over a command-line value (cod2-protocol.md
+    /// 15.4.1.1): the first takes the default for a cheat-flagged dvar
+    /// while `sv_cheats` is 0 and clamps a plain one; a later one keeps a
+    /// value set in between.
+    #[test]
+    fn a_cod2_registration_resets_a_cheat_dvar_and_clamps_the_rest() {
+        let mut cv = Cvars::new();
+        cv.set("sv_cheats", "0");
+        cv.register("jump_stepSize", "18");
+        cv.set("jump_stepSize", "20");
+        cv.set("sv_maxRate", "30000");
+        cv.set("g_antilag", "7");
+        cv.register_domain("jump_stepSize", "18", Domain::Float(0.0, 64.0), 0x1180);
+        cv.register_domain("sv_maxRate", "0", Domain::Int(0, 25000), 0x1005);
+        cv.register_domain("g_antilag", "1", Domain::Bool, 0x1005);
+        assert_eq!(
+            ["jump_stepSize", "sv_maxRate", "g_antilag"].map(|n| cv.get(n)),
+            ["18", "25000", "1"]
+        );
+        cv.set("jump_stepSize", "20");
+        cv.register_domain("jump_stepSize", "18", Domain::Float(0.0, 64.0), 0x1180);
+        assert_eq!(cv.get("jump_stepSize"), "20");
+        for (set, reads) in [("5", "1"), ("0.5", "0"), ("-3", "1"), ("abc", "0")] {
+            cv.set("g_antilag", set);
+            assert_eq!(cv.get("g_antilag"), reads, "{set}");
+        }
+    }
+
+    /// The console query's lines (0x8063057): a string dvar's domain is any
+    /// text.
+    #[test]
+    fn a_cod2_query_prints_the_domain_line() {
+        let mut cv = Cvars::new();
+        cv.set("probe_str", "hello");
+        cv.register_domain("sv_pure", "1", Domain::Bool, 0x100c);
+        assert_eq!(
+            cv.query("probe_str").as_deref(),
+            Some("\"probe_str\" is: \"hello^7\" default: \"hello^7\"\n  Domain is any text\n")
+        );
+        assert_eq!(
+            cv.query("sv_pure").as_deref(),
+            Some("\"sv_pure\" is: \"1^7\" default: \"1^7\"\n  Domain is 0 or 1\n")
+        );
+    }
+
+    /// CoD2's console set, retail's capture (cod2-protocol.md 15.4.1.2): the
+    /// domain before the flags, the flags' lines under the registered name,
+    /// cheat protection only while `sv_cheats` is 0, and a latch that
+    /// prints every set off the live value.
+    #[test]
+    fn a_cod2_console_set_refuses_by_flag_and_latches() {
+        let mut cv = Cvars::new();
+        cv.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT);
+        cv.register_domain("sv_cheats", "0", Domain::Bool, 0x1018);
+        cv.register_domain("dedicated", "2", Domain::Int(0, 2), 0x1040);
+        cv.register_domain("timescale", "1", Domain::Float(0.001, 1000.0), 0x1088);
+        cv.register_domain("sv_maxclients", "20", Domain::Int(1, 64), 0x1025);
+        let refusal = |cv: &Cvars, n, v| cv.cod2_refusal(n, v);
+        assert_eq!(
+            refusal(&cv, "dedicated", "5").as_deref(),
+            Some(
+                "'5' is not a valid value for dvar 'dedicated'\n  Domain is any integer from 0 to 2\n"
+            )
+        );
+        assert_eq!(
+            refusal(&cv, "DEDICATED", "0").as_deref(),
+            Some("dedicated is read only.\n")
+        );
+        assert_eq!(
+            refusal(&cv, "sv_cheats", "1").as_deref(),
+            Some("sv_cheats is write protected.\n")
+        );
+        assert_eq!(
+            refusal(&cv, "timescale", "2").as_deref(),
+            Some("timescale is cheat protected.\n")
+        );
+        cv.set("sv_cheats", "1");
+        assert_eq!(refusal(&cv, "timescale", "2"), None);
+        assert_eq!(refusal(&cv, "sv_maxclients", "8"), None);
+        let changed = Some(Some(
+            "sv_maxclients will be changed upon restarting.\n".into(),
+        ));
+        assert_eq!(cv.cod2_latch("sv_maxclients", "8"), changed);
+        assert_eq!(cv.cod2_latch("sv_maxclients", "8"), changed);
+        assert_eq!(cv.cod2_latch("SV_MAXCLIENTS", "08"), changed);
+        assert!(
+            cv.query("sv_maxclients")
+                .unwrap()
+                .contains("latched: \"8\"\n")
+        );
+        assert_eq!(cv.cod2_latch("sv_maxclients", "20"), Some(None));
+        assert!(!cv.query("sv_maxclients").unwrap().contains("latched"));
+        assert_eq!(cv.cod2_latch("timescale", "2"), None);
+        cv.cod2_latch("sv_maxclients", "8");
+        cv.apply_latched_of(&["sv_maxclients"]);
+        assert_eq!(cv.get("sv_maxclients"), "8");
     }
 }

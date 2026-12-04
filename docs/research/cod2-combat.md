@@ -1167,7 +1167,7 @@ vcod:
 - `item::hold_drop` keeps a drop in the ring of 6.3.1
   (`ItemRules::drop_ring_farthest` and `drop_ring_free_now`). Test
   `a_full_cod2_ring_frees_the_drop_farthest_from_the_players_at_once`
-  (`game::item`).
+  (`game::item`), gate `game::cod2_dropring_ab` (6.3.1.2).
 - Open: the no-slot rule above, the clear of contents 0x200000.
 
 #### 6.3.1 The drop ring
@@ -1177,9 +1177,8 @@ Addresses are `cod2_lnxded`'s unless marked Mac.
 - **The cvar.** `g_maxDroppedWeapons` is a `Dvar_RegisterInt` of default
   16, min 1, max 32, flags 0x1000 (0x8108740..0x810875f, the name at
   0x815a63f, the dvar pointer stored at 0x87a2438). VERIFIED (the
-  instructions). The code clamps nothing: the dvar's domain is the bound.
-  vcod clamps the value it reads to 1..32. INFERRED, that retail refuses a
-  value outside the domain (not read).
+  instructions). The ring's code clamps nothing: the dvar's domain is the
+  bound, and the dvar never holds a value off it (6.3.1.1).
 - **The slot pick** (0x8105ffa..0x810612e, one function; the Mac build
   inlines it in `Drop_Item`, Mac 0x1b1128). Its one caller, 0x81061cc
   (the item's spawn, box, contents and think: `LaunchItem` by its shape,
@@ -1210,12 +1209,81 @@ Addresses are `cod2_lnxded`'s unless marked Mac.
   1.1d's ring of numbers (`cod11-items.md` 8).
 - **Against 1.5b and UO** (`coduo-diff.md` 12.1): the same cap, clients,
   score, start values and tie rule; the difference is the free, which
-  1.5b and UO defer to a `G_FreeEntity` think at `level.time + 1`. The
-  evicted drop is gone from the snapshot of the frame that dropped the
-  new one. INFERRED, from the free's order (no capture).
+  1.5b and UO defer to a `G_FreeEntity` think at `level.time + 1`. On
+  CoD2 the evicted drop is gone from the snapshot of the frame that
+  dropped the new one. VERIFIED, the capture (6.3.1.2).
 - **No timer.** A drop lives until it is taken, deleted, freed by
   `G_RunItem` (6.3) or evicted here. INFERRED, from the absence of any
   other free of an item.
+
+##### 6.3.1.1 A size off the domain
+
+- **The registration clamps.** A `+set` on the command line makes the
+  dvar before the game registers it. `Dvar_RegisterInt` then reaches
+  0x80b3740 (the call at 0x80b3bae, when flag 0x4000 is set and the type
+  changes: the tests at 0x80b3b67 and 0x80b3b77), which calls 0x80b20b8 at
+  0x80b3811. Its int arm
+  (0x80b20ed..0x80b2112) raises a value under the min to the min and lowers
+  one over the max to the max. VERIFIED (the instructions).
+- **A later set is refused.** 0x80b2afa (`Dvar_SetVariant` by its shape,
+  INFERRED) tests the value against the domain (the call to 0x80b21dc at
+  0x80b2b5f). Off it, it prints `'%s' is not a valid value for dvar '%s'`
+  (0x814f2a0, at 0x80b2b8b) and the domain (0x80b2866), then, for a dvar
+  of any type but 6, returns with no store (the `jne` at 0x80b2bc0 to
+  0x80b2e51). VERIFIED (the instructions).
+- Live, with `probe_dropring.gsc` (6.3.1.2). VERIFIED, the captures:
+  - `+set g_maxDroppedWeapons 0` and `-1` read back 1, and each drop frees
+    the one before; `33` reads back 32, and the 33rd drop is the first
+    eviction. The console prints nothing for the clamp.
+  - with 2 set, a script `setCvar` of 0, -1 or 33 prints the refusal and
+    `  Domain is any integer from 1 to 32`; `getCvar` still reads 2 and the
+    third drop still evicts. A `setCvar` of 3 takes.
+  - The command-line 0 and 33 runs and the script 0 run are committed; the
+    -1 runs and the script 33 and 3 runs took the same recipe with that
+    value and were not kept.
+- So the ring's walk never reads a size off 1..32, and the 32-slot array
+  is never overrun.
+
+vcod: `Cvars::register_domain` registers the CoD2 game's int and float
+dvars vcod reads with their domains at the level's load
+(`builtins::cvar::COD2_DVARS`, `cod2-protocol.md` 15.4.1) and clamps a
+value already set; `Cvars::set` refuses a value off a domain, and the CoD2
+console prints `Cvars::refusal`'s two lines. `item::hold_drop` still
+clamps what it reads to 1..32, for 1.5b and UO, whose cvar has no domain.
+Test
+`an_int_dvar_clamps_at_registration_and_refuses_off_its_domain`
+(`cvars`).
+
+##### 6.3.1.2 The capture
+
+`crates/cod2/tests/fixtures/dropring/`: `probe_dropring.gsc` on mp_toujane,
+the client spawned at (-299, 997, 43) facing 90 and moved by `setOrigin`
+to the floor at y + 0, 240, 40 and 200 for the four drops (y + 0 for any
+after). Each drop gives an mp40 in the thompson's slot, drops it and gives
+the thompson back, so no drop is walked up. The recipe is in each file's
+header. VERIFIED, the captures:
+
+- `toujane-cap2.txt` (`g_maxDroppedWeapons 2`): the third drop frees the
+  second (200 off the client, against 40 for the first), not the oldest;
+  the fourth frees the first (200 off, against 160). `isDefined` is false
+  on the evicted item in the statement after `dropItem`.
+- The snapshot at the third drop's time (9800, `pos.trTime` 0x2648 on the
+  new item) carries the new item (74) and the evicted one's removal
+  (`e- 73`) together; the fourth's (11300) likewise (75 in, 72 out).
+- Each drop launches from where `setOrigin` moved the client in the
+  statement before it: the second item's `pos.trBase[1]` is 0x449aa000
+  (1237), the client's new y. So `setOrigin` moves `r.currentOrigin` at
+  once, and the ring scores from it too.
+- `toujane-cmd0.txt`, `toujane-cmd33.txt` and `toujane-set0.txt` are
+  6.3.1.1's command-line 0, command-line 33 and script 0 runs.
+
+vcod: gate `game::cod2_dropring_ab` runs the same gametype over each
+capture's cmds and `+set`s, and matches the `PROBE cvar` reads, each drop's
+survivors and the drops each drop's frame holds. It caught the launch:
+`cod2_items::launch_off` reads the client's `BlastBody`, which only the
+next think moved after a `setOrigin`, so the drop left from the old spot
+and the ring evicted the wrong one. `builtins::client::set_player_origin`
+now moves that body with the client.
 
 ## 7. Missiles and blasts
 

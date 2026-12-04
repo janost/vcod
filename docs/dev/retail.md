@@ -30,6 +30,14 @@ them on vcod.
 - `tools/run_probe_cod2_gsc.sh <probe.gsc> [map]` is `run_probe.sh` for
   CoD2: it installs a gametype, boots `cod2_lnxded` inside `unshare -rn`
   with no client and prints its `PROBE` lines (`cod2-gsc-diff.md` 7).
+  `RCON='<cmd>|<cmd>'` sends those console commands over rcon once the
+  probe is done (`tools/rcon_lines.py`) and prints the replies after the
+  `PROBE` lines; a `sleep:<s>` item waits, for a command that reloads the
+  map, and an `oob:<packet>` item sends a connectionless packet
+  (`oob:getstatus`). The server archives its dvars to `config_mp_server.cfg` in
+  `COD2_HOME` and reads them back on the next run (`sv_maxclients`,
+  `sv_hostname`), so a capture that sets one wants a fresh `COD2_HOME`. A long `SRV` can lose the `+map`, and the server never
+  loads a level: an 834-byte command line did, a 749-byte one loaded.
 - `tools/run_probe_cod4_gsc.sh <probe.gsc> [map]` is the same for CoD4 1.7
   (`mp_crash` by default). It reads `COD4_DIR` and `COD4_LNXDED_DIR` (the
   directory holding `cod4_lnxded` and its two libraries), installs the probe
@@ -47,7 +55,9 @@ them on vcod.
   (cod4-collision.md 3.4, 3.4.1). 1.7 has no stance builtin:
   `tools/re/cod4_body_stance_gdb.py` holds a test client crouched or prone
   on a `PROBE body stance` log line (cod4-collision.md 3.4.1.7), and presses
-  its melee or attack key on a `PROBE body press` line (3.4.1.8). Without
+  its melee or attack key on a `PROBE body press` line (3.4.1.8); with
+  `CLONE_ANIMS=1` it also logs `level.time`, each struck clone's anims and
+  a clone's first moves (3.4.1.8.1). Without
   it a test client's cmd is random: it turns, walks and may fire
   (`sv_botsPressAttackBtn`).
 - Run the retail CoD2 and CoD4 Linux servers only inside `unshare -rn`.

@@ -4,7 +4,7 @@ use super::*;
 
 /// A live grenade this near is run from: a frag's blast is 350 across,
 /// and a bot that followed its enemy after a throw, or stood where the
-/// frag rolled back to, took its own blast (bot-objectives.md 6).
+/// frag rolled back to, took its own blast (bot-objectives.md 6, "What still killed the thrower").
 pub(crate) const FLEE_REACH: f32 = 400.0;
 pub(crate) const FLEE_HEIGHT: f32 = 160.0;
 /// The move keys' share a bot spacing out behind a teammate keeps
@@ -271,7 +271,7 @@ impl Bot {
             // a climb that bobs under a ladder's top lets go and grabs again,
             // and a heading taken there, on the head's plate or in the air
             // over it, ran bots off mp_ship's crow's nest plate down its
-            // hatch (bot-navigation.md section 3).
+            // hatch (bot-navigation.md 3, "2026-10-13d").
             _ if (self.rung_spell && self.unstick_ticks > 0)
                 || (self.unstick_ticks == 0 && !view.on_ground && self.rungs_ago <= RUNG_GRACE) =>
             {
@@ -337,7 +337,7 @@ impl Bot {
         }
         // Pulled back to its objective, a guard walks the last stretch in
         // looking at it while the keys keep the path, as a recall does
-        // (bot-objectives.md 14).
+        // (bot-objectives.md 14.1).
         let careful = self.careful(view).filter(|_| steering);
         if !recall_look
             && view.enemy.is_none()
@@ -500,7 +500,7 @@ impl Bot {
         // heading at `walk_turn_deg` a tick and the keys keep the body on
         // the heading meanwhile. A climb, a back down, a jump, a run off a
         // drop and a leap's or a creep's foot keep the view the walk that
-        // proved them had (bot-combat.md section 11). Handed back from a
+        // proved them had (bot-combat.md 11.1). Handed back from a
         // view something else owned, the view takes the heading at once:
         // brought round from the threat, a bot leaving its cover saw the
         // same enemy again and dug back in (11.4).
@@ -526,7 +526,7 @@ impl Bot {
         // On the ground the keys are cut to the graph's pace: its walks ran
         // at 190 units/s, and a light weapon's 215 to 228 flies a run off
         // mp_ship's mast platform at (3564, -127, 896) over the narrow ledge
-        // at 760 it lands on (bot-navigation.md section 3). The air and
+        // at 760 it lands on (bot-navigation.md 3, "the mast platform's ledges"). The air and
         // ladder moves take no weapon scale, and a jump's tick moves in
         // the air.
         // On UO a long straight leg is sprinted while there is breath for
@@ -712,7 +712,7 @@ impl Bot {
     /// hatch's rim at under a unit a tick, one climbing bobbed under the
     /// head's lip, one turned onto the head off its exit; each read as
     /// stuck, and the spell ran it down the hatch past the rungs
-    /// (bot-navigation.md section 3).
+    /// (bot-navigation.md 3, "the crow's nest").
     fn closes_in(&self, view: &BotView, from: [f32; 3]) -> bool {
         let Some(w) = view.waypoint else {
             return false;
@@ -726,7 +726,7 @@ impl Bot {
     /// and grabbing again until a step-up clears the lip. It steps on in
     /// about ten ticks; the stall circle read it as stuck and the spell
     /// climbed down, again and again under mp_ship's crow's nest plate
-    /// (bot-navigation.md section 3).
+    /// (bot-navigation.md 3, "2026-10-13d").
     fn topping(&self, view: &BotView) -> bool {
         let Some(w) = view.waypoint else {
             return false;
@@ -765,7 +765,7 @@ impl Bot {
         // A jump edge was proved by a forward run whatever its drop: backed
         // off mp_ship's stair at (5402, 321, 344) for the floor 140 under
         // it, a bot jumped backwards onto the stair and slid down it
-        // (seed 1275, bot-navigation.md section 3). A drop deeper than a
+        // (seed 1275, bot-navigation.md 3.7). A drop deeper than a
         // jump that the graph's run misses was backed down, and is backed
         // here too (`BotView::back_drop`).
         let backs = (dz < -BACK_DOWN_HEIGHT || view.back_drop) && !view.run_off && !view.jump;
@@ -775,7 +775,7 @@ impl Bot {
             // Off the head of a ladder whose fall kills, the creep faces
             // the rungs and strafes to their middle: backed toward the
             // foot from a few units off the line, bots slid past mp_ship's
-            // crow's nest rungs down the hatch (bot-navigation.md section 3).
+            // crow's nest rungs down the hatch (bot-navigation.md 3, "master 7256c89c").
             if !view.on_ladder
                 && forward == -crate::nav::CREEP
                 && let Some((face, middle)) = view.back_face
@@ -868,7 +868,7 @@ impl Bot {
     /// with no waypoint, on a spell, on guard, or on a stall window's last
     /// tick with the body still in its circle. The probe is the view's
     /// dearest part, so the server runs it only then (bot-navigation.md
-    /// section 3).
+    /// 3, "2026-10-13f").
     pub(crate) fn reads_drops(&self, view: &BotView) -> bool {
         let reach = self
             .stall_reach
@@ -1603,7 +1603,7 @@ mod tests {
     /// with the key held at the new waypoint, as the graph's walk stalled.
     /// Read as pinned at once, a bot jumped off mp_ship's shelf at (5403,
     /// -160, 396) where the walk ran off its lip (bot-navigation.md
-    /// section 3).
+    /// 3.10).
     #[test]
     fn a_bot_turning_for_a_top_below_is_not_pinned() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1902,7 +1902,7 @@ mod tests {
     /// A creep onto a ladder below a lip covers under a unit a tick, short
     /// of the 15-unit stall circle in ten: mp_depot's back down over the
     /// 1-unit ladder at (-2750, -1217, 504) read as stuck, and the spell
-    /// walked off the roof (bot-navigation.md section 3). A creep that stops
+    /// walked off the roof (bot-navigation.md 3, "2026-10-13d"). A creep that stops
     /// is stuck all the same.
     #[test]
     fn a_creep_is_not_stuck_until_it_stops() {

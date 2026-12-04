@@ -283,6 +283,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   jumps up mp_pavlov's slope at UO landed only from their node, and bots
   slid back down the face from theirs, one jump edge after another
   (bot-navigation.md 3.13.26).
+- A point goal is mapped to its node from the floor under it
+  (`Follower`'s `goal_floor`), not from the point: a noise is heard chest
+  high, and `NavGraph::goal_node` weighs height four times. Mapped from
+  the point, a gunshot over UO mp_arnhem's floor sent bots to a dead-end
+  top 113 across and level with the chest, onto it, off it toward the
+  point and back, until the noise was forgotten (bot-navigation.md
+  3.13.57).
 - A walked edge on one floor whose walk from its foot, 4 units either side
   of it or 4 short of it falls no more than a step into a pocket it leaves
   only by a jump is dropped where walked edges reach its top in three
@@ -1175,6 +1182,13 @@ otherwise.
   190 is 304 there; a turn or a drop at that pace was never proved.
 - `bas` breaches delete a base's walls, so a bot test on a `bas` map runs a
   second graph build.
+- The move lets a standing body into mp_cassino's ledge patch where no
+  body box fits in place, and laid down there it never rises again. Every
+  way a standing bot goes down passes `Bot::no_rise` (`BotView::stand_room`
+  clear or not): the stance keys and the LMG's prone deploy, which goes
+  down through the sight button. Without it, the deploy held a bot prone
+  on the ledge for 77 s (bot-objectives.md 13.9, bot-navigation.md
+  3.13.54).
 - A vehicle moved since the build does not rebuild the graph. Once it holds
   still 20 ticks its nodes are blocked for the followers
   (`Server::park_vehicles`, `Follower::blocked`), and a bot hemmed in by them
@@ -1219,6 +1233,13 @@ otherwise.
   the turn (bot-navigation.md 3.13.24). A turn blocked again after a
   back-off that made no ground in contact gets the driver out: backed
   off again, the riders sat to the 5 s of contact (3.13.30).
+- A tank driven into a face backs off steered, and its far end can
+  swing into the walls beside it: the contact runs on through the
+  back-off, and the next contact back-off, counted from its end, comes
+  after the riders' 5 s exit. A straight back-off was measured and not
+  kept (bot-navigation.md 3.13.59). Every probe sweeps every think
+  whichever way the hull moves, and a hull whose two passes strike faces
+  on opposite corners keeps its committed pose under every key (3.13.59).
 - A hull with no room for the box of its half length where it stands
   plans first with the nodes behind it within `LOOK_AHEAD` shut out
   (`plan_route`'s `behind`). Set off behind, it turned in place in
@@ -1240,6 +1261,13 @@ otherwise.
   side's probes into the underside every think. Routes that refuse the
   edges where a tilted hull's probes strike from above cut no clocks:
   the hulls reached the hill off their route (3.13.53).
+- A node with no room for the full half width costs `TIGHT_STEPS` to
+  enter, so a route into a corridor of them takes the fewest: on
+  mp_cassino's raised road, where no x has room for the hull, that is a
+  diagonal into the corridor's mouth, and the hull entered at 45 degrees
+  and ground there to the 5 s of contact. A further cost on a node with
+  two or more such neighbours, `CORRIDOR_STEPS` (held), cut the road's
+  clocks but no stalls and is not merged (bot-navigation.md 3.13.56).
 
 ## CoD2 1.3
 
@@ -1262,7 +1290,16 @@ otherwise.
 
 ### CoD2 map cycle
 
-- None yet beyond `cod2-protocol.md` 15.7 above.
+- A `fast_restart` (every script `map_restart`) restarts in place whatever
+  `g_gametype` reads: the running script runs again under the new value.
+  Only a changed `sv_maxclients` spawns. A test that wants the new
+  gametype's script runs `map_restart` or `map`. `cfg.gametype` is the
+  running script; serverinfo and `getinfo` read the dvar
+  (`cod2-protocol.md` 15.4.1.3).
+- `EngineCore::clients` follows `sv_maxclients` at each load: a spawn
+  lifts the dvar to the highest slot in use, an in-place restart cuts the
+  slots past it. Index a slot through `clients.len()`, never
+  `cfg.max_clients` from startup (15.4.1.3).
 
 ### CoD2 movement and collision
 
@@ -1285,8 +1322,25 @@ otherwise.
 
 ### CoD2 script
 
-- None yet in this file; `cod2-efx.md` 6.6 (script effects on the server:
-  the `_union.scale` word) sits between script and rendering.
+- A dvar registered with a domain (`COD2_DVARS`, `cod2::oob`'s
+  `SV_INIT_DOMAINS`) refuses a `set` off it with only a log line: a test
+  that wants `g_maxDroppedWeapons 0` gets the value it had. Set it before
+  the load, where the registration clamps it (`cod2-combat.md` 6.3.1.1),
+  with two exceptions. A cheat-flagged one (`jump_*`, `player_*`, `bg_*`,
+  `g_friendlyfireDist`, `g_mantleBlockTimeBuffer`) resets to its default
+  there while `sv_cheats` is 0, even on its domain. `timescale` and
+  `dedicated` are registered in `Cod2Server::new`, before the command line,
+  so they refuse it. A value it takes reads back rendered: `07` reads `7`,
+  `7.50` reads `7.5`, a bool's `5` reads `1` (`cod2-protocol.md` 15.4.1,
+  15.4.1.1).
+- The console's `set` (`exec("set ...")`, rcon) is not the script's: it
+  refuses read-only, write-protected and, with `sv_cheats` 0, cheat dvars,
+  and `sv_maxclients` and `g_gametype` wait for the next load (`set
+  g_gametype sd` reads the old value until a `map_restart`, `map` or
+  `fast_restart`). A test that wants a value now calls `set_cvar`
+  (`cod2-protocol.md` 15.4.1.2).
+- `cod2-efx.md` 6.6 (script effects on the server: the `_union.scale`
+  word) sits between script and rendering.
 
 ### CoD2 assets, rendering, sound
 
@@ -1402,6 +1456,11 @@ otherwise.
   `SV_SpawnServer` builds a fresh one. `Cod4Level::take_carry(true)` hands
   it on, and round 2's blast order depends on it (cod4-collision.md
   3.4.1.5.1.1).
+- A dead player's end frame still runs `BG_PlayerAnimation` with his
+  death anim, so the next spawn starts the idle at 0. A clone's copied
+  clips miss the step of its first frame (its DObj is built after the
+  step pass): hold them a frame. Either slip moves a fresh corpse's hit
+  boxes by up to a unit in its first frames (cod4-collision.md 3.4.1.8.2).
 - Inline: `cod4-combat.md` 3.2 (the eye and gun angle bytes), 5 (the
   corpse's bit, `suicide`, the end-frame draw), 6.2 and 6.2.1 (1.7 takes a
   dropped weapon in the next frame's touch pass, falling or at rest, within

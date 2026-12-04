@@ -42,6 +42,10 @@
 //! gametype's spawns, whose script aborts the level, is skipped with a line
 //! on stderr.
 //!
+//! `VEHICLES=0|1` sets `vc_bot_vehicles` for every CoD1 match (UO): run it
+//! twice for the off/on comparison `bot_vehicles` prints per seed. That
+//! example stays for its own columns and the baselines taken with it.
+//!
 //! `AXIS_SKILL=` / `ALLIES_SKILL=` add the bots per side at those
 //! `vc_bot_skill` levels, half each (dm: `SKILLS=a,b,...`, one bot per
 //! entry); without them `BOTS` join by balance at `vc_bot_skill`. An arm
@@ -196,6 +200,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("SET", "", Kind::Text, "name=value,... cvars"),
     ("UO", "0", Kind::Flag, "CoD1: a United Offensive server"),
     (
+        "VEHICLES",
+        "",
+        Kind::Pick(&["0", "1"]),
+        "UO: vc_bot_vehicles for every match (unset: the server's default)",
+    ),
+    (
         "SKILLS",
         "",
         Kind::Counts,
@@ -312,13 +322,13 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "defenders converge on a site under attack",
     ),
     ("LANES", "all", Kind::Arm, "lanes to the objective"),
-    ("FAR", "all", Kind::Arm, "bot-objectives.md 14's far rule"),
-    ("CUES", "all", Kind::Arm, "bot-objectives.md 14's cues"),
+    ("FAR", "all", Kind::Arm, "bot-objectives.md 14.1's far rule"),
+    ("CUES", "all", Kind::Arm, "bot-objectives.md 14.1's cues"),
     (
         "TRAVEL",
         "all",
         Kind::Arm,
-        "bot-objectives.md 14's travel rule",
+        "bot-objectives.md 14.1's travel rule",
     ),
     ("CARRY", "all", Kind::Arm, "bot-objectives.md 14.11's carry"),
     (
@@ -1535,7 +1545,7 @@ struct ObjSample {
     guard: Option<[f32; 3]>,
 }
 
-/// The playing bot-ticks near their objective (bot-objectives.md 13):
+/// The playing bot-ticks near their objective (bot-objectives.md 13.3):
 /// with a teammate playing, the sum of the nearest one's distance and
 /// those with [`PACK`] or more inside [`PACK_RANGE`]; those standing still
 /// ([`STILL_RADIUS`] over [`STILL_TICKS`]); the share of the objective's
@@ -1552,7 +1562,7 @@ struct ObjSpread {
     exposure: f64,
     cover: u64,
     /// Guards' bot-ticks anywhere and their summed distance from the point
-    /// they guard (bot-objectives.md 14).
+    /// they guard (bot-objectives.md 14.2).
     guard_ticks: u64,
     guard_dist: f64,
     /// Cues that pulled guards back, those a guard came back from, and the
@@ -1747,6 +1757,8 @@ fn main() {
                 let (k, v) = kv.split_once('=').expect("SET name=value");
                 (k.to_string(), v.to_string())
             })
+            // VEHICLES= goes last, so it wins over a SET=vc_bot_vehicles=.
+            .chain(crate::knob("VEHICLES").map(|v| ("vc_bot_vehicles".to_string(), v)))
             .collect(),
         console,
         verbose: env("VERBOSE", "0") == "1",
@@ -3699,7 +3711,7 @@ mod cod2 {
             // (`Bot::tactics`); `CONVERGE=0`: no S&D defender leaves its
             // site for one under attack (`Bot::converge`); `LANES=0`: every
             // bot walks straight to its objective (`Bot::lanes`); `FAR=0`,
-            // `CUES=0`, `TRAVEL=0` turn off bot-objectives.md 14's rules,
+            // `CUES=0`, `TRAVEL=0` turn off bot-objectives.md 14.1's rules,
             // `CARRY=0` 14.11's; `ESCORT=1`, `ROUTE=1`, `HOLD=1` turn on
             // 14.12's, `WATCH=1`, `CLOSE=1`, `NEAROUT=1` 14.13's, off by
             // default.
@@ -4753,7 +4765,7 @@ mod cod4 {
             // (`Bot::tactics`); `CONVERGE=0`: no S&D defender leaves its
             // site for one under attack (`Bot::converge`); `LANES=0`: every
             // bot walks straight to its objective (`Bot::lanes`); `FAR=0`,
-            // `CUES=0`, `TRAVEL=0` turn off bot-objectives.md 14's rules,
+            // `CUES=0`, `TRAVEL=0` turn off bot-objectives.md 14.1's rules,
             // `CARRY=0` 14.11's; `ESCORT=1`, `ROUTE=1`, `HOLD=1` turn on
             // 14.12's, `WATCH=1`, `CLOSE=1`, `NEAROUT=1` 14.13's, off by
             // default.

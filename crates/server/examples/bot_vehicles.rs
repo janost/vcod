@@ -4,7 +4,9 @@
 //! the driven vehicles went, the stuck kills, the drivers stalled 12 s and
 //! the bot-ticks a tank's driver held its fire for want of a shell's line.
 //! The measurement behind
-//! docs/research/bot-objectives.md section 10.
+//! docs/research/bot-objectives.md 10.6.
+//! `bot_match VEHICLES=0|1` now covers the off/on comparison on its own
+//! seeds; this example stays for the columns above and the stored baselines.
 //! Run: COD_DIR=<UO install> cargo run --release -p vcod-server --example bot_vehicles [seed...]
 //! `MAP=` picks the map (mp_cassino), `GAMETYPE=` the gametype (tdm),
 //! `BOTS=` how many (6), `TICKS=` the length (3600, 3 min), `SKILL=` every

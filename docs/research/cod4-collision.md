@@ -1974,9 +1974,204 @@ boxes once posed: both masks hold 0x4000.
   no damage. `blast_tests::a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes`
   kills a client before the swinger: a swing 200 ms on raises a miss
   naming the corpse, and one after `BodyEnd` meets nothing. VERIFIED (the
-  run, ours). Before, the knife passed every corpse. The take's round
-  damage past the clone is not replayed: the clone's pose rests on the
-  death anim the kill drew. INFERRED (the same legs as 5.3's gate).
+  run, ours). Before, the knife passed every corpse. The take's rounds
+  are replayed in 3.4.1.8.1.
+
+#### 3.4.1.8.1 The clone take's rounds replayed
+
+A clone's pose rests on the death anim its kill drew, so the burst
+above was taken again with the anim logged and replayed on ours.
+
+- `crates/cod4/tests/fixtures/clip/clone-rounds-mp_crash-1.7.txt`
+  (2026-12-03): three more runs of the `clone_melee` probe under
+  `tools/re/cod4_body_stance_gdb.py` with `CLONE_ANIMS=1`. It adds
+  `level.time` (0x836f8ac) to each round leg and probe line, names the
+  struck clone's `legsAnim` and `torsoAnim`, its `r.currentOrigin` bits
+  and `apos.trBase`, and logs each `G_RunCorpse` anim call (a break at
+  0x80ba1e5, the `BG_PlayerAnimation` call) and, in the third run, the
+  clone's link in `PlayerCmd_ClonePlayer` (0x80ad1e5) and its first
+  `G_RunCorpseMove` calls (around 0x80ba12e). VERIFIED (the run).
+- The anims are `entityState_t` +0xcc and +0xd0: `PlayerCmd_ClonePlayer`
+  copies `ps.legsAnim` (+0x8c) and `ps.torsoAnim` (+0x94) there
+  (0x80ad1b6..0x80ad1c8). VERIFIED (the instructions).
+- The round row's clone played `legsAnim` 43 (`deathAnimDuration` 3116),
+  38 (1916) and 37 (1816), `torsoAnim` 512 each, from the kill's own
+  level time on. VERIFIED (gdb at 0x80ba1e5).
+- The standing `death` clause offers eight anims: 39 (1483 ms), 36
+  (2016), 37 (1816), 38 (1916), 43 (3116), 42 (1616), 41 and 40 (2283
+  both). VERIFIED (the zone's anim script through `event_choices`). So
+  `clone-melee-mp_crash-1.7.txt`'s round row (1916) played 38 and its
+  fresh row (1483) 39. VERIFIED (the clause's only anim of each
+  duration).
+- `clonePlayer` stamps `pos.trTime` with `level.time`
+  (0x80ad00b..0x80ad010). VERIFIED (the instructions). The script's
+  `suicide` ran in the frame's script pass, and that frame's
+  `G_RunCorpseMove` fell the clone a length of zero: in the third run
+  `pos.trType` went 5 to 1, the origin's z 134.642 (0x4306a455, the
+  victim's `ps.origin`) to 134.779 (0x4306c75c), the angles (0, 180, 0)
+  to (1.14459, 179.961, -1.95624); anim 37's root dragged it to
+  (429.333, 125.285, 134.76) at the next frame. VERIFIED (gdb at
+  0x80ad1e5, 0x80ba12e and 0x80ba133, one `level.time`).
+- The rounds left 50, 150 and 250 ms past the kill, each meeting the
+  clone first from the eye. The client behind took 27 and 32 (take 1,
+  whose third round met the clone and then the world), 36, 31, 36 (take
+  2) and 29, 27, 37 (take 3), all `MOD_RIFLE_BULLET`, `torso_lower`,
+  `iDFlags` 8. VERIFIED (the takes).
+- Each damage past the clone, and the committed take's 23 and 26 (the
+  clone 14.18 and 11.65 thick along the round, the third round's 4.47),
+  reads as 40 times one less the clone's thickness along the round over
+  one depth between 33.5 and 35.4: the cost `Bullet_FirePenetrate`
+  charges a surface (cod4-combat.md 3.1), flesh's depth for the M16.
+  INFERRED (the arithmetic off the legs and damage lines).
+- vcod: `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
+  kills the kill pair's target on retail's ground point with the take's
+  anim (the clause's one of its duration), in the probe's headless
+  `body_mp_usmc_assault`, `pos.trTime` set to the next frame's time as
+  the in-frame `suicide` sets it, and traces each retail leg through
+  `bullet_trace` on the same frames. The clone lands and drags to
+  retail's origin bits and angles, and every leg meets what retail's
+  met. The clone's entry and exit lie within 0.0023 of retail's along
+  the leg 250 ms past the kill and within 0.1 at 150 ms, and the client
+  behind takes retail's damage from then on. VERIFIED (the run, ours).
+- The first round, two frames into the death anim, parted by 0.16 to
+  1.17 units and its damage by 1 or 2 (25 for 27, 37 for 36, 30 for
+  29). Leading the clone's weights by 25 or 50 ms, or lagging them, fit
+  worse. VERIFIED (the run, ours, before 3.4.1.8.2). The cause was the
+  live idle's node time the clone carries, not the death anim's blend;
+  3.4.1.8.2 dumps the tree and closes it.
+- A first replay with the harness's head attached met the head 9.3
+  units short of retail's entry at 250 ms: the probe's test clients wear
+  the body alone. VERIFIED (the run, ours).
+
+#### 3.4.1.8.2 The clone's tree in its first frames
+
+Take 4 of `clone-rounds-mp_crash-1.7.txt` (2026-12-03) dumps the XAnim
+trees: `tools/re/cod4_body_stance_gdb.py` with `CLONE_TREE=1` and
+`STEP_WATCH=1`. VERIFIED (the run), each item:
+
+- Layout: `XAnimInfo` is 0x38 bytes from 0x140df040, +0xa the next
+  sibling, +0xc the first child, +0x10 the anim index, +0x14 a leaf's
+  parts (whose +0 names the clip), +0x18..+0x34 the state of
+  cod4-player-anims.md 12; a tree's +0 is its anims, its +4 its root
+  info. `XAnimCloneAnimTree` (0x81c0ffc) walks the source's children
+  so (0x81c11ae..0x81c11ec) and copies the 32 state bytes
+  (0x81c117a..0x81c1180). VERIFIED (the instructions). A server DObj is
+  `0x88e7fa0 + 100 * k` for the entity's `k` at 0x88e7780, its tree at
+  +0 (`SV_` 0x8125e12, 0x81ab91a). VERIFIED (the instructions).
+- `PlayerCmd_ClonePlayer` copies the client's `clientInfo_t` (0x4cc
+  bytes off 0x840bf44, 0x80ad0c0..0x80ad0f6) into the corpse slot at
+  0x8583ed0 (0x4dc bytes a slot, the entity number at +0x10, the
+  `clientInfo_t` at +0x18), points its tree at the slot's own (+0xc into
+  the copy's +0x4a8, 0x80ad0fb..0x80ad0fe) and clones the client's
+  server DObj tree into it (0x80ad108..0x80ad10e). VERIFIED (the
+  instructions). The clone's tree at the kill is the live one word for
+  word: `root`, `main`, the legs node and `pb_stand_alert` at weight 1.
+  VERIFIED (gdb at 0x80ad113).
+- The clone's first `BG_PlayerAnimation` (0x80ba1e5, the kill's frame)
+  sets the death anim at node time 0 and weight 0.001 (0x3a83126f),
+  goal 1 over 0.17 s (0x3e2e147b), the idle to goal 0 over the same, the
+  legs node to goal 1 over 0.2 s. A round 50 ms on reads the death anim
+  one step in at 0.294824 (0x3e96f31c) and the idle at 0.705882
+  (0x3f34b4b5); 150 ms on 0.882471 (0x3f61e997) and 0.117647
+  (0x3df0f0f5); by 250 ms the idle is gone. VERIFIED (gdb at 0x80ba1ea
+  and 0x8089fbf). vcod's `animclock` gives the same blend, bit for bit.
+  VERIFIED (the test below).
+- G_RunFrame steps every DObj once a frame in a pass of its own: the
+  entities in use from 0x841f260 (0x80b66cd..0x80b6747) through
+  0x80caa02, `0.001 * level.frametime` (0x80caa0f..0x80caa15) into
+  0x817c392. VERIFIED (the instructions). A write watch on the idle's
+  time caught each step there (the leaf's store at 0x81c2eed or
+  0x81c2b41, under 0x80caa2a and 0x80b670f). The pass runs after the
+  script pass and before the entity pass: the live tree at the kill
+  (script pass) holds the idle 9 steps on from the spawn's end frame
+  500 ms before (0x3cd10f00), the victim's end frame of the same frame
+  10. The clone's tree has no DObj until `G_RunCorpseAnimate` builds it
+  in that frame's entity pass, so the kill's frame does not step it: its
+  first step comes a frame later (the watch at 13150 for a clone of
+  13100). VERIFIED (gdb).
+- So at the first round the clone's idle reads 10 steps (0x3ce8498e),
+  one under the live clock's 11. vcod's clone copied the live
+  `PlayerBody` at its first frame, which reads the clips at that frame's
+  time; it now holds them a frame (`PlayerBody::pause` by
+  `level.frametime` in `Cod4Level::corpse_body`). VERIFIED (the test).
+- The dead victim's `ClientEndFrame` runs `BG_PlayerAnimation`
+  (0x80a6f52) every frame with its death anim, under the probe's
+  `sessionstate` "dead": the live tree holds the death anim at time 1,
+  weight 1. The spawn's own end frame (legs 0) sends it to goal 0 over
+  0.2 s, and the level's end frame starts `pb_stand_alert` at time 0,
+  weight 1 at once. VERIFIED (gdb at 0x80a6f52, the `end` lines). vcod
+  had animated only a playing client's body, so a respawned body kept
+  its last life's idle running; `Cod4Level::client_end_frame` now
+  animates a dead one too. That changes a respawned player's server pose
+  (his idle's phase), not only a corpse's. VERIFIED (the test). A
+  spectator's end frame runs no anim: 3.4.1.8.2.1.
+- vcod: `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
+  kills the victim once and respawns it 500 ms before the kill, as the
+  probe does. Over the four takes every clone leg lies within 0.0024 of
+  retail's along the leg from the first round on (it was 0.16 to 1.17
+  at 50 ms and up to 0.1 at 150 ms), the client behind takes retail's
+  damage every round, and take 4's clone holds its leaves' node times
+  and weights bit for bit at each round. VERIFIED (the test). Take 4's
+  clone, dragged by anim 39's root, lands up to 2 ulps off retail's
+  origin bits; its third round met no client on retail, the knockback
+  having taken him off the line, so ours stands him off it. VERIFIED (the
+  run, ours).
+
+#### 3.4.1.8.2.1 A spectator's end frame
+
+`crates/cod4/tests/fixtures/clip/spectator-end-frame-mp_crash-1.7.txt`
+(2026-12-04): the `spectator_end_frame` probe
+(`tests/fixtures/gsc/spectator_end_frame/maps/mp/gametypes/war.gsc`)
+under `tools/re/cod4_body_stance_gdb.py` with `CLONE_TREE=1`. One test
+client dies three times, each time respawned a second on: `late` dead
+500 ms and then a spectator as the stock `spawnSpectator` makes one
+(`sessionstate`, then `spawn`), `early` a spectator from the kill's
+script pass, `dead` dead throughout.
+
+- `ClientEndFrame` (0x80a68b8) returns early unless `sess.connected`
+  (client +0x2f8c) is 2 (0x80a6b0d, 0x80a6bc7). A connected client's
+  `sessionState` (+0x2f64) 3 takes the intermission arm (0x80a7013), 2
+  calls `SpectatorClientEndFrame` (0x80a49f0, the call at 0x80a70c9) and
+  returns (0x80a70ce..0x80a70e1); neither reaches `BG_PlayerAnimation`
+  (0x80a6f52). 0x80a49f0 calls no `BG_PlayerAnimation` (0x804c636) of its
+  own (its calls 0x80a4a92..0x80a4d12). VERIFIED (the instructions). A
+  playing or dead client whose playerstate +0xdc is not his entity's
+  number returns past 0x80a7b60 before the anim call too
+  (0x80a6b32..0x80a6b9b). VERIFIED (the instructions); that +0xdc is
+  `ps.clientNum` is INFERRED.
+- Live, a spectator's frames write `spec` and no `end` line: the end
+  frame never animates him. Spawning him as a spectator runs one end
+  frame of its own, so `spec` comes twice at 5250 and at 7250 (the
+  spawn's, then the level's). VERIFIED (gdb at 0x80a70c9 and 0x80a6f52).
+- `late`: the tree holds the death anim at time 1, weight 1 (0x3f800000)
+  through the spectator's frames (the `log` trees at 5250, 5750 and
+  6250). The respawn goes as a dead one's (3.4.1.8.2): `pb_stand_alert`
+  restarts, one step in at 6300 (0x3b39d473), and reads 0x3d5cac46 a
+  second past the respawn (7250), as the `dead` row's does at 11750.
+  VERIFIED (gdb).
+- `early`: the kill's end frame is already the spectator's, so the death
+  anim never enters the tree. The last life's idle keeps weight 1 and
+  goes on stepping in G_RunFrame's DObj pass (3.4.1.8.2): 0x3d5cac46,
+  0x3da86889 and 0x3de27af1 at 7250, 7750 and 8250. At the respawn the
+  spawn's own end frame (legs 0) sends it to goal 0 over 0.2 s
+  (0x3e4ccccd) and the level's end frame (697) back to goal 1 before its
+  weight moves: the idle runs on unbroken and reads 0x3e2b4fe0 a second
+  past the respawn (9250), 59 steps of 0x3b39d473 from the last life's
+  first. VERIFIED (gdb).
+- So the respawned idle's phase hangs on whether a dead end frame ran:
+  a player dead 500 ms before he turns spectator respawns with the idle
+  at 0, as after a plain death; one made a spectator in the frame he dies
+  keeps his last life's phase. VERIFIED (gdb). A gap of one to nine dead
+  frames was not run.
+- vcod: `Cod4Level::client_end_frame`'s spectator arm runs
+  `spectator_end_frame` alone and animates no body, and `PlayerBody`'s
+  channels run on the level clock as the DObj pass steps the tree, so
+  ours matched before this was read.
+  `blast_tests::a_spectators_end_frame_leaves_his_tree_to_the_respawn`
+  replays the `late` and `early` rows and reads both idles' node times
+  and weights bit for bit. VERIFIED (the test). With the body animated
+  in the spectator arm the `early` idle restarts and reads 0x3d5cac46.
+  VERIFIED (the run, ours).
 
 ### 3.5 The client's leaf list
 

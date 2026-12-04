@@ -400,7 +400,7 @@ impl Bot {
             return look;
         };
         // Backing off, the sights stay up on an enemy in sight; dropped, the
-        // retreating side scored fewer kills (bot-combat.md 5).
+        // retreating side scored fewer kills (bot-combat.md 5.1).
         if view.enemy.is_none() {
             cmd.buttons &= !msg::BUTTON_ADS;
         }

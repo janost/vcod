@@ -17,7 +17,7 @@ pub(crate) mod par;
 pub use par::with_threads;
 
 /// A* nodes a tick may expand across all bots; a plan left unfinished
-/// resumes next tick (bot-navigation.md, section 3).
+/// resumes next tick (bot-navigation.md, 3.11).
 const PLAN_BUDGET: u32 = 4000;
 /// How often a bot re-runs its enemy search (range gate + LOS traces).
 /// The cached verdict is at most this stale.
@@ -363,7 +363,7 @@ pub(crate) trait BotWorld {
     /// With [`Self::YIELDS`] off, the route still pays to share a
     /// teammate's path and plans with the bot's own noise and flank on an
     /// objective level, for a bot with `Bot::tactics` on
-    /// (bot-objectives.md 13). Neither yields to anyone.
+    /// (bot-objectives.md 13.2). Neither yields to anyone.
     const SPREADS: bool = false;
     /// The route plans round any other body standing in a bot's way
     /// once it is held up by it ([`crate::nav::Follower::bodies_in_way`]).
@@ -941,7 +941,7 @@ struct Tick<'a> {
 const NEAR_SALT: u32 = 0x6e65_6172;
 
 /// The cue a side's bots perceive this tick at its objective `centre`
-/// (bot-objectives.md 14), and where: a sighting by any of its bots (the
+/// (bot-objectives.md 14.1), and where: a sighting by any of its bots (the
 /// call-out reaches the side), a shot or blast near it a guard hears
 /// ([`super::loudest`]'s range), a teammate's death near it with a guard
 /// in earshot, an enemy on it with a guard in earshot.
@@ -1001,7 +1001,7 @@ fn cue_at(
         .map(|(_, _, p)| (Cue::Contact, *p))
 }
 
-/// One side's far guards of one objective (bot-objectives.md 14): one
+/// One side's far guards of one objective (bot-objectives.md 14.1): one
 /// kept near it (from two guards up, by a draw of the round) and those a
 /// cue pulled back take posts round it ([`super::posts::assign`]), the
 /// pulled back walking in with care; the rest outposts apart on the ways
@@ -1137,7 +1137,7 @@ fn deal_far(
 }
 
 /// A `ctf` side's bots sent after the enemy carrying its flag
-/// (bot-objectives.md 14): while one of them saw him within
+/// (bot-objectives.md 14.1): while one of them saw him within
 /// [`CARRIER_MS`], the [`HUNTERS`] nearest that sighting, with
 /// `Bot::cues` on, chase it ([`super::CtfView::hunt`]): those not carrying
 /// the other flag, or a side's lone carrier ([`super::CtfView::alone`]).
@@ -2530,7 +2530,7 @@ fn route_core<W: BotWorld>(
     follower.move_scale = view.move_scale.min(1.0);
     // What a fall off a ladder takes from this body now: a hurt bot backed
     // off mp_ship's 296-unit hold ladder onto a climber's head and died of
-    // it (bot-navigation.md section 3).
+    // it (bot-navigation.md 3, "2026-10-15h").
     follower.fall_kills = input.fall_kills;
     follower.long_mantles = W::LONG_MANTLES;
     follower.foot_slack = W::FOOT_SLACK;

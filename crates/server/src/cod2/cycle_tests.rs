@@ -866,33 +866,35 @@ fn a_voted_map_change_keeps_a_slow_loading_client() {
     rig.assert_playing("callvote map");
 }
 
-/// A restart or rotation into a gametype with no script is refused before
-/// the teardown: the level serving stays and nothing is fatal. One whose
-/// script fails to compile after the teardown leaves the fatal the loop
-/// ends the process on.
+/// A gametype with no script reads `dm` at the next load
+/// (`SV_SetGametype`, cod2-protocol.md 15.4.1.3): a `fast_restart` keeps
+/// the running script, a `map_restart` loads `dm`. One whose script fails
+/// to compile after the teardown leaves the fatal the loop ends the
+/// process on.
 #[test]
-fn a_failed_load_keeps_the_level_or_reports_fatal() {
+fn a_gametype_with_no_script_loads_dm_and_a_failed_load_reports_fatal() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
     let fs = Rc::new(fs);
     let mut cfg = super::tests::cfg("mp_toujane");
-    cfg.gametype = "dm".into();
+    cfg.gametype = "tdm".into();
     let mut sv = Cod2Server::new(cfg, 7, Instant::now());
     sv.load(Some(fs)).unwrap();
-    let id = sv.game.server_id;
     let fatal = |sv: &mut Cod2Server| <Cod2Game as crate::engine::GameModule>::take_fatal(sv);
-    for line in [
-        "g_gametype bogus",
-        "map_restart",
-        "map_rotate",
-        "map mp_toujane",
-    ] {
-        sv.push_console(line);
-    }
+    // The console's set latches; the restart takes it.
+    sv.push_console("g_gametype bogus");
+    sv.push_console("fast_restart");
     sv.drain_console(Instant::now());
-    assert!(sv.game.level.is_some());
-    assert_eq!(sv.game.server_id, id, "the level was torn down");
+    assert_eq!(sv.game.server_id, 17, "not in place");
+    assert_eq!(sv.game.cfg.gametype, "tdm");
+    assert_eq!(sv.live_cvars().get("g_gametype"), "dm");
+    // A script's set goes live; the spawn loads `dm`.
+    sv.set_cvar("g_gametype", "bogus");
+    sv.push_console("map_restart");
+    sv.drain_console(Instant::now());
+    assert_eq!(sv.game.server_id, 33);
+    assert_eq!(sv.game.cfg.gametype, "dm");
     assert!(fatal(&mut sv).is_none());
 
     sv.game.cfg.gametype_script = Some((

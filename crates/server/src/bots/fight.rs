@@ -420,6 +420,12 @@ impl Bot {
         if self.lmg_rest > 0 || self.switch_to.is_some() {
             return false;
         }
+        // Laid down where a standing box starts solid, the body never rose
+        // again (bot-navigation.md 3.13.54): the deploy is refused up front.
+        if !view.deployed && Self::no_rise(view) {
+            self.lmg_rest = LMG_REST_TICKS;
+            return false;
+        }
         if yaw_diff(want[0], view.lmg_pitch_from).abs() > LMG_PITCH_DEG
             || (view.deployed && yaw_diff(want[1], view.deploy_yaw).abs() > LMG_ARC_DEG)
         {
@@ -632,7 +638,7 @@ mod tests {
     use super::*;
     use crate::bots::tests::*;
     use crate::bots::walk::QUIET_RELOAD_TICKS;
-    use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, WBUTTON_RELOAD};
+    use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, WBUTTON_PRONE, WBUTTON_RELOAD};
 
     /// The sight button stays down through a rechamber: 1.1 keeps the
     /// scope up through it, and 1.5 and UO lower it for the bolt and raise
@@ -736,6 +742,35 @@ mod tests {
             .map(|_| bot.think(&v).buttons & BUTTON_ADS != 0)
             .collect();
         assert!(held[0] && !*held.last().unwrap(), "{held:?}");
+    }
+
+    /// A standing LMG bot whose standing box starts solid where it stands
+    /// presses no deploy: laid down there, it could not rise again
+    /// (bot-navigation.md 3.13.54). One already deployed keeps the button.
+    #[test]
+    fn an_lmg_bot_does_not_deploy_where_it_could_not_stand_again() {
+        let (mut bot, mut v) = engaged(3);
+        v.lmg = true;
+        v.automatic = true;
+        v.enemy.as_mut().unwrap().origin = [800.0, 0.0, 60.0];
+        v.stand_room = false;
+        for _ in 0..LMG_TRY_TICKS + 3 {
+            let cmd = bot.think(&v);
+            assert_eq!(
+                cmd.buttons & BUTTON_ADS,
+                0,
+                "no deploy without room to rise"
+            );
+            assert_eq!(cmd.wbuttons & WBUTTON_PRONE, 0);
+        }
+        v.deployed = true;
+        v.ads_frac = 1.0;
+        bot.lmg_rest = 0;
+        assert_ne!(
+            bot.think(&v).buttons & BUTTON_ADS,
+            0,
+            "a deployed bipod stays down"
+        );
     }
 
     /// A target that left the yaw cap round the deploy's facing breaks the

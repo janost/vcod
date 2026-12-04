@@ -46,7 +46,7 @@ pub(super) fn max_drop() -> f32 {
 /// mp_ship's ledge 211 under the
 /// deck at (3647, -352.9, 611.1) lands a back down at the 190 a bot came
 /// along the deck with, and a bot that did fell past it to the hold
-/// (bot-navigation.md section 3).
+/// (bot-navigation.md 3, "seven fixes").
 pub(super) fn paced_drop() -> f32 {
     max_drop() * 4.0 / 5.0
 }
@@ -283,7 +283,7 @@ impl NavGraph {
     /// at (3685.5, -354.3, 400.1), narrow over the hold at 92, lands the
     /// back down from (3647, -352.9, 611.1) and misses from 4 units south;
     /// bots that came onto it fell past the ledge whatever they were held
-    /// to (bot-navigation.md section 3).
+    /// to (bot-navigation.md 3, "seven fixes").
     fn mark_risky(&mut self, world: &CollisionWorld) {
         let drops: Vec<(u32, u32)> = self
             .edges_where(|e| !e.jump && !e.mantle)
@@ -306,7 +306,7 @@ impl NavGraph {
             // on the way down, from a node not over them: mp_ship's crow's
             // nest exits back off the rim into the hatch, and bots that came
             // onto the rungs off its line slid off them (bot-navigation.md
-            // section 3).
+            // 3, "2026-10-13f").
             if q.z < p.z - deadly_fall()
                 && self
                     .ladder_boxes
@@ -398,7 +398,7 @@ impl NavGraph {
     /// within a fall that kills ([`deadly_fall`]). mp_ship's crow's nest
     /// rails stand a body 2 units from the edge: bots whose roam ended on
     /// one at a run, the next plan a few ticks off, ran on off the rail to
-    /// the deck (bot-navigation.md section 3).
+    /// the deck (bot-navigation.md 3, "2026-10-13f").
     fn mark_perches(&mut self, world: &CollisionWorld) {
         let deadly = deadly_fall();
         let over = par_map(&self.nodes, |&p| {
@@ -493,7 +493,7 @@ impl NavGraph {
                         }
                         // Nor does one beside a node off the column's centre
                         // at the foot of a drop deeper than a jump: the
-                        // landing can be narrow (bot-navigation.md section 3).
+                        // landing can be narrow (bot-navigation.md 3, "seven fixes").
                         Some(m)
                             if to.z < from.z - vcod_common::pmove::JUMP_HEIGHT
                                 && (self.nodes[m as usize] - to).truncate().length() > 1.0 =>
@@ -1174,7 +1174,7 @@ impl NavGraph {
 /// The world's ladders as axial boxes: the `SURF_LADDER` brushes of the
 /// world model and of every submodel linked where it spawned (mp_italy's
 /// allied `bas` bunker is left by the two in its base's `*4`,
-/// bot-navigation.md section 2), and a world clip's (CoD2's, which keeps
+/// bot-navigation.md 2.3), and a world clip's (CoD2's, which keeps
 /// model 0's brushes out of [`CollisionWorld::brushes`]), with touching
 /// ones merged, since a tall ladder is often several brushes stacked.
 pub(super) fn ladders(world: &CollisionWorld) -> Vec<(Vec3, Vec3)> {
@@ -1590,7 +1590,7 @@ pub(super) mod tests {
     /// ground takes it onto the ledge 40 up (bot-navigation.md "Jumps").
     /// mp_italy's allied `bas` bunker is left by the ladders in its base's
     /// `*4`, not the world's: a rung off each is found while the base
-    /// stands, and none once a breach unlinks it (bot-navigation.md 2).
+    /// stands, and none once a breach unlinks it (bot-navigation.md 2.3).
     #[test]
     fn italys_allied_bunker_ladders_are_its_bases() {
         let Some(fs) = vcod_common::testing::uo_fs() else {

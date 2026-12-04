@@ -139,7 +139,7 @@ impl NavGraph {
     /// The plain edges down more than a step and no more than 64 whose
     /// forward walk node to node does not arrive, so a back down or a creep
     /// proved them: (from, to, within [`LADDER_NEAR`] of a ladder)
-    /// (`nav_build`'s `BACKED=1`, bot-navigation.md section 3).
+    /// (`nav_build`'s `BACKED=1`, bot-navigation.md 3.12).
     pub fn census_backed(&self, world: &CollisionWorld) -> Vec<(Vec3, Vec3, bool)> {
         let mut out = Vec::new();
         self.moving(|| {
@@ -727,7 +727,7 @@ impl NavGraph {
     /// spawn leads to is a place to be whose way out the graph missed:
     /// mp_italy's allied bunker spawns (6682, -2624, -706) and the charge
     /// room under them reach no node of it under `bas` (bot-navigation.md
-    /// section 3).
+    /// 2.6).
     pub fn pit(&self, p: [f32; 3], spawns: &[[f32; 3]]) -> bool {
         let Some(n) = self.nearest(p) else {
             return false;
@@ -824,7 +824,7 @@ impl NavGraph {
     /// is a walk off the lip. Where none of those arrives, the nearest few
     /// more than a jump below, flat, get the same walk: a pit off the graph
     /// whose way out is a drop scores the floors over its rim nearest
-    /// (mp_ship's boat at (5250, -500, 27), bot-navigation.md section 3).
+    /// (mp_ship's boat at (5250, -500, 27), bot-navigation.md 3, "mp_ship's boat").
     pub fn nearest_walkable(&self, world: &CollisionWorld, p: Vec3) -> Option<u32> {
         self.walkable_start(world, p, &|_| true).map(|(n, _)| n)
     }

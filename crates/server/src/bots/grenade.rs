@@ -16,7 +16,7 @@ pub(crate) const LOB_MISS: f32 = 150.0;
 pub(crate) const LOB_REACH_SLACK: f32 = 250.0;
 /// A teammate is kept out of the blast for this many seconds of his pace,
 /// and a body out of the throw's early arc by this much all round, as it
-/// may step in before the release (bot-combat.md 12).
+/// may step in before the release (bot-combat.md 12.2).
 pub(crate) const MATE_LEAD_S: u32 = 2;
 pub(crate) const LOB_BODY_GROW: f32 = 24.0;
 /// A throw turned away from a close enemy with no clear lob found goes
@@ -265,7 +265,7 @@ impl Bot {
         // in pmove, and the next tick's switch to the rifle cancelled the
         // throw: 1.1's hold of 6 to 13 ticks from the switch is shorter
         // than the 0.25 s raise and 0.6 s hold, and 30 of 31 frags never
-        // left the hand (bot-combat.md 12).
+        // left the hand (bot-combat.md 12.1).
         let pinned = left <= 1 && !view.grenade_ready;
         if pinned {
             self.pin_wait += 1;
@@ -609,7 +609,7 @@ mod tests {
 
     /// An enemy that closed inside the blast during the hold: the release
     /// waits while the view comes round, then the frag goes the other way,
-    /// high (the self-kills of bot-objectives.md 6).
+    /// high (the self-kills of bot-objectives.md 6, "What still killed the thrower").
     #[test]
     fn a_throw_turns_away_from_an_enemy_inside_the_blast() {
         let mut bot = Bot::new("allies", true, 1);
