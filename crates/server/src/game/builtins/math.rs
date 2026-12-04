@@ -103,12 +103,29 @@ pub fn distance(
     args: &[Value],
 ) -> Result<Value, ErrorKind> {
     let (a, b) = two_vectors(args, "distance takes two vectors")?;
-    let r = host.profile.math;
+    Ok(Value::Float(vector_distance(
+        host.profile.math,
+        a.into(),
+        b.into(),
+    )))
+}
+
+/// `VectorDistance` as the build rounds it ([`distance`]).
+pub fn vector_distance(r: MathRounding, a: Vec3, b: Vec3) -> f32 {
     if r == MathRounding::Float {
-        let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-        return Ok(Value::Float(vec_len(d)));
+        return vec_len((a - b).into());
     }
-    Ok(Value::Float(root(r, sum_squares(differences(r, a, b)))))
+    root(r, sum_squares(differences(r, a.into(), b.into())))
+}
+
+/// The length of a gap the caller already stored as floats, as `r` sums
+/// and roots it: `G_RadiusDamage`'s distance (1.1d 0x4a58e, 1.5b 0x47db1,
+/// UO 0x50da3; combat doc 14.9).
+pub fn stored_gap_length(r: MathRounding, d: Vec3) -> f32 {
+    if r == MathRounding::Float {
+        return vec_len(d.into());
+    }
+    root(r, sum_squares(d.to_array().map(F80::from_f32)))
 }
 
 /// `distanceSquared(a, b)` (1.1d 0x5e890, 1.5b 0x5fb4e, UO 0x6b83d, CoD2

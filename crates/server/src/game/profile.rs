@@ -165,6 +165,10 @@ pub struct CombatRules {
     /// 0x2802091 holds `CONTENTS_BODY`, UO's 0x802091 (game.mp.uo
     /// `CanDamage` 0x503f8) does not.
     pub bodies_shield_blasts: bool,
+    /// How `G_RadiusDamage` rounds its distance and falloff (combat doc
+    /// 14.9), `None` where unmeasured: there the distance is an f32 length
+    /// and the falloff an f64.
+    pub blast_rounding: Option<MathRounding>,
     /// A `trigger_damage` reads `teamname` and fires only for a hit from
     /// that team (UO's, combat doc 14.8).
     pub damage_trigger_teams: bool,
@@ -399,6 +403,11 @@ const fn cod1(
                 crate::game::combat::BULLET_RANGE
             },
             bodies_shield_blasts: !uo,
+            blast_rounding: Some(if v1 {
+                MathRounding::Kept
+            } else {
+                MathRounding::Stored
+            }),
             damage_trigger_teams: uo,
             damage_trigger_uo_means: uo,
             damage_notify_six_args: uo,
@@ -533,6 +542,7 @@ pub static COD2: HostProfile = HostProfile {
 const COD2_COMBAT: CombatRules = CombatRules {
     bullet_range: crate::game::combat::BULLET_RANGE,
     bodies_shield_blasts: true,
+    blast_rounding: None,
     damage_trigger_teams: false,
     damage_trigger_uo_means: false,
     damage_notify_six_args: false,

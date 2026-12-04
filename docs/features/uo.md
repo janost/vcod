@@ -105,6 +105,9 @@ Vehicles:
   missile at the sky flies on through it on UO. UO frees a smoke grenade
   dropped in water; a grenade that goes off under water goes off on the
   surface. A rocket or a swing hurts a `setTakeDamage` model directly.
+  As on retail, a rocket kills the player it strikes, and its splash
+  (at most 100, half the 1.1 panzerfaust's) wounds the players around him
+  but does not kill one at full health.
 - The four UO modes' configstrings match retail's, and so do: a `ctf` flag
   pickup and capture, a `dom` flag taken and retaken, an `hq` radio
   captured and neutralized, a `bas` breach, with HUD, compass and

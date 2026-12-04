@@ -1121,6 +1121,10 @@ otherwise.
   and a feet or chest sample on it misses. Water stays out of the world's
   brushes, so only a `MoveWorld` trace whose mask holds 0x20 meets it
   (`coduo-movement.md` 17.1).
+- A UO rocket's splash peaks at 100 (the launchers' `explosionInnerDamage`,
+  200 on 1.1 and 1.5): only the struck player dies. The direct hit runs
+  `Damage_Falloff` over the distance flown and takes the contact as its
+  point; only the blast rises 4 off the face (`coduo-diff.md` 21.1.1).
 
 ### Vehicles
 
