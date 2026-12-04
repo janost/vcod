@@ -1317,6 +1317,12 @@ otherwise.
   so they refuse it. A value it takes reads back rendered: `07` reads `7`,
   `7.50` reads `7.5`, a bool's `5` reads `1` (`cod2-protocol.md` 15.4.1,
   15.4.1.1).
+- The console's `set` (`exec("set ...")`, rcon) is not the script's: it
+  refuses read-only, write-protected and, with `sv_cheats` 0, cheat dvars,
+  and `sv_maxclients` and `g_gametype` wait for the next load (`set
+  g_gametype sd` reads the old value until a `map_restart`, `map` or
+  `fast_restart`). A test that wants a value now calls `set_cvar`
+  (`cod2-protocol.md` 15.4.1.2).
 - `cod2-efx.md` 6.6 (script effects on the server: the `_union.scale`
   word) sits between script and rendering.
 
