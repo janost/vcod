@@ -49,7 +49,9 @@ use memo::WalkMemo;
 pub(crate) use probe::under_ground;
 pub(crate) use probe::{CreaseCache, CreaseRead, drop_ahead, hazard, wall_ahead};
 pub use probe::{Creases, UNPIN_SPEED, UNPIN_TICKS, lip_ahead, push_off, unpin_yaw};
-use probe::{floor_under, jump_clear, pocket_beside, straight_floor, straight_sweep};
+use probe::{
+    floor_under, jump_clear, pocket_beside, standing_along, straight_floor, straight_sweep,
+};
 pub use search::{NOISE_CELL, Plan, ROUTE_NOISE, Search};
 pub(crate) use walk::WalkRules;
 use walk::{
