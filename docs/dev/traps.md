@@ -1311,6 +1311,13 @@ otherwise.
   in `Cod2Game::past_maxclients`, outside every engine loop. Index a slot
   through `clients.len()`, never `cfg.max_clients` from startup (15.4.1.3,
   15.4.1.4).
+- Configstrings 0 and 1 change only at the next frame's head, and only
+  when a write changed a dvar with bit 4 (or a script's mark) or 8
+  (`Cvars::take_modified_flags`); `getstatus`, `serverinfo` and
+  `systeminfo` read the live dvars. A test that writes a dvar ticks a
+  frame before reading configstring 0. A load clears a script's
+  `setCvar(.., true)` mark only on dvars sorted at or past `sv_cheats`
+  (`cod2-protocol.md` 15.4.1.5).
 
 ### CoD2 movement and collision
 
