@@ -162,8 +162,9 @@ implemented; the dvar table is one (a level's `setCvar` survives the
 boundary), `default_mp.cfg` is exec'd at startup
 (`Cod2Server::exec_default_cfg`), `--set g_gametype=` picks the load's
 gametype, and `--gametype-script` overlays a gametype off disk as on CoD1.
-A spawn into a gametype with no script is refused before the teardown and
-the level serving stays; a load that fails after the teardown ends the
+A spawn into a gametype with no script, a latched one included, is refused
+before the teardown and the level serving stays (retail loads `dm` for a
+latched one, cod2-protocol.md 15.4.1.2); a load that fails after the teardown ends the
 process (`GameModule::take_fatal`), where retail raises `Com_Error`. vcod's
 choice, as CoD1's (`cod11-map-cycle.md`).
 
