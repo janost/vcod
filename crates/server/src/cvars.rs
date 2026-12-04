@@ -192,6 +192,22 @@ pub mod cod2_flag {
     }
 }
 
+/// A colour dvar's value as CoD2 keeps it: four components, a missing or
+/// unreadable one 0, a fifth dropped, each clamped to 0..1 and stored as a
+/// byte, printed back `%g` of the byte over 255. The console's `set`, the
+/// command line's `+set` and a script's `setCvar` all read back this way
+/// (cod2-protocol.md 15.4.1.6).
+pub fn quantize_colour(value: &str) -> String {
+    let mut parts = value.split_whitespace().map(vcod_common::text::atof);
+    (0..4)
+        .map(|_| {
+            let v = parts.next().unwrap_or(0.0).clamp(0.0, 1.0);
+            vcod_gsc::format_g(f32::from((v * 255.0).round() as u8) / 255.0)
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 impl Domain {
     fn atof(value: &str) -> f32 {
         vcod_common::text::atof(value) as f32
@@ -217,9 +233,7 @@ impl Domain {
             Domain::Float(..) => vcod_gsc::format_g(Self::atof(value)),
             // `atoi != 0` (0x80b1a58): `0.5` reads 0, `-3` reads 1.
             Domain::Bool => u8::from(vcod_common::text::atoi(value) != 0).to_string(),
-            // Verbatim: the console set's quantizing is not captured; a script's
-            // `setCvar` quantizes in `builtins::cvar::cod2_color`.
-            Domain::Color => value.to_string(),
+            Domain::Color => quantize_colour(value),
         }
     }
 
@@ -1552,6 +1566,20 @@ mod tests {
             cv.query("probe_color").unwrap(),
             "\"probe_color\" is: \"0.501961 0.501961 1 1^7\" default: \"0.501961 0.501961 1 1^7\"\n  Domain is any 4-component color, in RGBA format\n"
         );
+    }
+
+    /// A colour dvar stores bytes: rounded, clamped, a missing component 0,
+    /// a fifth dropped (cod2-protocol.md 15.4.1.6).
+    #[test]
+    fn a_colour_dvar_stores_bytes() {
+        for (set, read) in [
+            (".25 .25 .75", "0.25098 0.25098 0.74902 0"),
+            ("2 -1 0.5", "1 0 0.501961 0"),
+            ("0.1 0.2 0.3 0.4 0.5", "0.101961 0.2 0.301961 0.4"),
+            ("a b c", "0 0 0 0"),
+        ] {
+            assert_eq!(quantize_colour(set), read, "{set}");
+        }
     }
 
     /// The domain line's open forms (0x80b245c): a bound at the type's
