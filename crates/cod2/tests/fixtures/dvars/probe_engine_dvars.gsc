@@ -1,8 +1,9 @@
 // The engine's, `BG_RegisterDvars`' and the game's bool dvar domains
 // (cod2-protocol.md 15.4.1.1): the command line sets some off their domains;
 // the gametype logs what each reads back, then sets more from the script and
-// logs each read after the set. RCON then queries a dvar of each type and
-// sets more off their domains. No client joins.
+// logs each read after the set. RCON then queries a dvar of each type, sets
+// more off their domains, on flagged dvars and latched ones (15.4.1.2). No
+// client joins.
 //   COD2_HOME=<abs path, no +> SRV='<the made by line's>' RCON='<its>' \
 //   tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_engine_dvars.gsc
 main()
