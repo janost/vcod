@@ -2073,6 +2073,38 @@ mod tests {
         assert_eq!(backs, Some(50));
     }
 
+    /// A hull driven into a wall with its waypoint 30 degrees to the left
+    /// stalls and backs off: a tank straight back, a jeep steering round the
+    /// wall. A tank's turn in place held by the wall backs off still
+    /// turning. Steered, a driven tank's back-off swung its far end into the
+    /// walls and its contact ran on to the riders' exit (bot-navigation.md
+    /// 3.13.59).
+    #[test]
+    fn a_tank_driven_into_a_wall_backs_off_straight() {
+        let cases = [
+            (true, [1000.0, 577.0, 64.0], (127, -127), 0),
+            (false, [1000.0, 577.0, 64.0], (127, -127), -127),
+            (true, [0.0, 1000.0, 64.0], (0, -127), -127),
+        ];
+        for (tank, waypoint, first, right) in cases {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = driving(Crowd::default());
+            v.waypoint = Some(waypoint);
+            let seat = v.seat.as_mut().unwrap();
+            (seat.tank, seat.speed) = (tank, 0.0);
+            let keys: Vec<(i8, i8)> = (0..40)
+                .map(|i| {
+                    v.seat.as_mut().unwrap().contact_ms = 50 * (i + 1);
+                    let cmd = bot.think(&v);
+                    (cmd.forward, cmd.right)
+                })
+                .collect();
+            assert_eq!(keys[0], first, "{keys:?}");
+            let back = keys.iter().find(|k| k.0 < 0).expect("never backed off");
+            assert_eq!(back.1, right, "tank {tank} to {waypoint:?}: {keys:?}");
+        }
+    }
+
     /// A back-off that ends with the hull still in contact is followed by
     /// its turn, not by another back-off at once: the contact back-off
     /// counts from where the last one ended (bot-navigation.md 3.13.24).
