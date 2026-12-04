@@ -2786,7 +2786,8 @@ games, `VEH_LOG=1` prints the crush and rocket lines). It prints kills, kills
 off a vehicle's guns (`*turret*`, `*gunner*`) and their `D;` lines, the crush
 `D;` lines on the driver's own team (with damage) and the other's, rockets
 fired on foot at vehicles, vehicles gone, boardings, bot-ticks seated and
-units driven. `Server::test_seed_rng` keeps the seed's low bit set (`seed |
+units driven. `bot_match VEHICLES=0|1` sets the cvar for a whole run, on
+`bot_match`'s own seeds. `Server::test_seed_rng` keeps the seed's low bit set (`seed |
 1`), so seeds 2k and 2k+1 play one game.
 
 The runs are ours, release, on the stock UO paks.
