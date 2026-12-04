@@ -180,15 +180,6 @@ impl Default for Skill {
     }
 }
 
-/// Why the brain asks for a respawn ([`Bot::take_kill`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Respawn {
-    /// Held in a crease or stranded ([`Bot::wedged`]).
-    Stuck,
-    /// Nothing left to fire.
-    Dry,
-}
-
 /// Where a bot wants to go. The brain names it from its view; the server
 /// plans the way there over the map's navigation graph (`crate::nav`) and
 /// hands back the next [`BotView::waypoint`].
@@ -474,8 +465,8 @@ pub struct Bot {
     strand_ticks: u32,
     /// Ticks with no round left in any gun, launcher or pistol.
     dry_ticks: u32,
-    /// A `kill` for the driver to send as a client command, and why.
-    kill: Option<Respawn>,
+    /// A `kill` for the driver to send as a client command.
+    kill: bool,
     /// A yell for the driver to send as a quick message (`yell`), and
     /// whether the body played last think and a round restart came since
     /// ([`Bot::rearm`]): the first think alive after either starts a
@@ -651,7 +642,7 @@ impl Bot {
             held_ticks: 0,
             strand_ticks: 0,
             dry_ticks: 0,
-            kill: None,
+            kill: false,
             yell: None,
             alive: false,
             round_start: true,
@@ -789,8 +780,8 @@ impl Bot {
     }
 
     /// The `kill` [`Bot::think`] asked for, once.
-    pub(crate) fn take_kill(&mut self) -> Option<Respawn> {
-        self.kill.take()
+    pub(crate) fn take_kill(&mut self) -> bool {
+        std::mem::take(&mut self.kill)
     }
 
     /// The seat change [`Bot::think`] asked for, once.
@@ -973,7 +964,7 @@ impl Bot {
             return cmd;
         }
         if self.wedged(view) && !view.one_life {
-            self.kill = Some(Respawn::Stuck);
+            self.kill = true;
         }
         // Nothing left to fire: a respawn brings the kit back. A `bas`
         // defender stood dry at its base for twenty minutes, an attacker
@@ -985,7 +976,7 @@ impl Bot {
         };
         if self.dry_ticks >= DRY_TICKS && !view.one_life && self.fetch.is_none() {
             self.dry_ticks = 0;
-            self.kill = Some(Respawn::Dry);
+            self.kill = true;
         }
         self.obj.live = true;
         self.quiet_ticks = match view.enemy {

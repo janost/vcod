@@ -2420,11 +2420,11 @@ mod tests {
         let mut v = view();
         v.gun = Some(10);
         (0..DRY_TICKS + 1).for_each(|_| _ = bot.think(&v));
-        assert!(bot.take_kill().is_none());
+        assert!(!bot.take_kill());
         v.gun = None;
         (v.clip, v.loaded) = (0, 0);
         (0..DRY_TICKS).for_each(|_| _ = bot.think(&v));
-        assert!(bot.take_kill().is_some());
+        assert!(bot.take_kill());
     }
 
     /// A defender keeps a standing base of its side's, the one under fire
@@ -2624,7 +2624,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([1800.0, 40.0, -176.0]), "the gun");
         for _ in 0..DRY_TICKS + 10 {
             bot.think(&v);
-            assert!(bot.take_kill().is_none(), "a kill while fetching");
+            assert!(!bot.take_kill(), "a kill while fetching");
         }
         let Some(UoView::Bas(b)) = v.uo.as_mut() else {
             unreachable!()
@@ -2633,7 +2633,7 @@ mod tests {
         b.launchers.clear();
         let killed = (0..DRY_TICKS + 10).any(|_| {
             bot.think(&v);
-            bot.take_kill() == Some(crate::bots::Respawn::Dry)
+            bot.take_kill()
         });
         assert!(killed, "nothing in reach");
     }
