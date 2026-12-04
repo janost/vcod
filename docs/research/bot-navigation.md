@@ -9913,7 +9913,7 @@ suicides. VERIFIED (the runs, `compare.sh`):
 Left open: the crate top's walk on east, a knife edge a bot pins on; the
 stall circle's spell avoiding an edge whose node the bot passed from
 another floor; bot 8's door spell; the jumps up in the room at 338; UO
-mp_carentan seed 26's point goal mapped across a wall.
+mp_carentan seed 26's point goal mapped across a wall (3.13.67).
 
 ### 3.13.65 mp_kharkov's SU-152 past the graph's box: a walk to board it with no waypoint, 2026-12-04
 
@@ -10129,6 +10129,266 @@ Left open: the jump edges from mp_arnhem's north floor up to 180 and
 200, a cover hold on mp_ship's one-wide stair that keeps its give way
 from moving the holder (seed 22), and 3.13.62's seed 22 point goal off
 the north floor (not seen on dc2304fe6).
+
+### 3.13.67 UO mp_carentan's rail: a point goal in the air mapped behind it, four mappings measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master a9f7f498d. 3.13.64 left open UO
+mp_carentan `re` seed 26: under its held drop-foot rule bot 0 ran at a
+wall round (528..718, 1727..1761, 72..160), its goal the point (608.9,
+1669.1, 141.6) mapped to the node (608, 1728, 144).
+
+**Master does not reproduce it.** `tmp/mg/measure.sh` sets `rocket_re`,
+`nook` and `default` on a9f7f498d read 3.13.64's ed08add40 rows to the
+count: stalled 475, falls 32. Seed 26 stalls 4 there, bot 9 at (617,
+1686, 8), its goal (576.0, 1954.2, 160.1) standing on the node it maps
+to. VERIFIED (the runs). A temporary print of each stall window's goal,
+the node `NavGraph::goal_node` maps it to (through `goal_floor`) and
+whether a body's capsule sweeps from that node to the point
+(`nav::probe::straight_sweep`), over the 27 matches that stall on master
+(the `bot_match` sets; `ship_stalls` prints none), finds three goals the
+sweep does not reach from their node: UO mp_rocket seed 16, (9875, 5791,
+193) on (9889, 5856, 160); mp_ship seed 13, (3548, -193, 393) on (3549,
+-224, 352); mp_ship seed 36, (3500, 509, 360) on (3488, 447, 352). In
+none does the bot stall near its goal. VERIFIED (the print).
+
+**Reproduced under the rule.** With 96d5d36b9's follower change (3.13.64's
+rule) applied on a9f7f498d, seed 26 stalls 185: every window of bot 0
+from t5355 to t5941 has the goal (608.9, 1669.1, 141.6) mapped to (609,
+1728, 144), the sweep blocked, the plan walked out (`Follower::arrival`)
+in nine of the eleven. VERIFIED (the run, the print).
+
+**The place.** A temporary lib test on UO mp_carentan's graph, UO rules.
+VERIFIED (the traces):
+
+- A point trace down from the goal meets the ground at 8.125, 133.5
+  under it; `goal_floor` looks `VIEW_STAND` down, finds none and keeps
+  the point.
+- In the 5x5 columns round it `goal_node` scores (608.9, 1728.0, 144.1)
+  69 and (672.1, 1702.2, 139.1) 81. A capsule sweep from the first to
+  the point stops at 0.015 of the way; from the second it runs clear.
+- Line traces from (608.9, 1728.0, 144.1) to the point run clear at 1,
+  19, 48 and 64 over the feet and stop at 0.27 at 32.
+
+That the block is a rail is INFERRED (the line traces), and so is a
+stair south of it, from the nodes (672, 1702, 139), (640, 1695, 160),
+(608, 1702, 182) and (576, 1695, 200) climbing west. Where the point
+comes from is not traced: `Bot::goal_any` hands the follower an enemy's
+origin as a point goal, and a body in the air there is INFERRED.
+
+**Four mappings.** Each in a new `goal_dest` in `nav::follower`, which
+`Follower::follow` and `walled_off` take in place of `goal_floor` then
+`goal_node`. VERIFIED (the code):
+
+- v2 (1546fc462): a point whose node the capsule sweep does not reach
+  from maps to the nearest of the next 8 nodes in the 5x5 columns
+  (perches and edgeless nodes left out) that it does reach from.
+- v3 (62dc946ae): v2 for a point with no floor within `VIEW_STAND` only.
+- v4 (aafca4a50): such a point, its node's sweep blocked, maps from the
+  floor under it within `falls().max` (480 under CoD1's heights). Seed
+  26's point maps to (608.1, 1671.2, 8.125). A lib test (a point 200 in
+  the air south of a railed block, its nearest node on the block) fails
+  without it.
+- v5 (80278151d): v4 with the wall read by line traces at 19, 32 and 48
+  over the feet in place of the sweep.
+
+With the rule on top, v2, v4 and v5 each stall seed 26 0; v3 was not run
+so. VERIFIED (the runs).
+
+**Measured**, a9f7f498d against each, stalled, gated, kills, deaths,
+falls, suicides (`compare.sh`'s order). VERIFIED (the runs,
+`compare.sh`):
+
+| Set | a9f7f498d | v4 |
+|---|---|---|
+| `ship1` | 73, 114, 13 001, 13 008, 7, 7 | 72, 227, 13 015, 13 022, 6, 7 |
+| `ship2` | 126, 172, 12 857, 12 868, 10, 11 | 69, 99, 12 921, 12 937, 14, 16 |
+| `ship3` | 44, 69, 12 867, 12 873, 6, 6 | 196, 207, 12 945, 12 958, 11, 13 |
+| `ship1r` | 79, 117, 12 973, 12 983, 8, 10 | 22, 26, 13 028, 13 033, 5, 5 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4124, 4124, 0, 0 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 5, 5, 2952, 2964, 0, 0 |
+| `rocket11` | 0, 207 145, 1632, 1632, 0, 0 | 36, 194 223, 1652, 1652, 0, 0 |
+| `rocketuo` | 57, 132 182, 946, 955, 0, 1 | 102, 140 434, 957, 966, 0, 1 |
+| `carentanre` | 4, 12 165, 1250, 1258, 0, 0 | 4, 11 416, 1270, 1274, 0, 0 |
+| `nook49` | 9, 361 408, 5448, 5450, 0, 2 | 9, 357 667, 5397, 5397, 0, 0 |
+| `nook49r` | 0, 363 700, 5338, 5341, 0, 3 | 0, 357 981, 5351, 5352, 0, 1 |
+| Total | 475, 1 077 072, 73 322, 73 393, 32, 40 | 598, 1 062 285, 73 612, 73 680, 37, 43 |
+
+| Variant | Stalled | Falls | Deaths less kills | Sets |
+|---|---|---|---|---|
+| a9f7f498d | 475 | 32 | 71 | all twelve |
+| v2 | 903 | 43 | 74 | all twelve |
+| v3 | 617 | 46 | 86 | all twelve |
+| v4 | 598 | 37 | 68 | all twelve |
+| a9f7f498d | 61 | 0 | 17 | `rocket_re` |
+| v5 | 169 | 0 | 19 | `rocket_re` |
+
+All four fail the merge rule: stalled rises in each, falls in v2 to v4.
+VERIFIED (the runs). v5 stopped after `rocket_re` (61 to 169): the other
+sets' stalls rose under each variant measured on them, 414 to 607, 536
+and 456 under v2, v3 and v4. VERIFIED (the runs).
+
+- v2: a floor point beside a wall fails the sweep where the body's box
+  at its end touches the wall. On 1.1 mp_rocket, from (9979, 5755,
+  160.1) to (9975, 5765, 160) the sweep stops at 0.59 and from (10080,
+  5904, 160.1) to (10063, 5890, 160) at 0.06, with every line trace from
+  1 to 64 over the feet clear. VERIFIED (the traces). 1.1 mp_rocket seed
+  12 held 21 remaps and a new 212-tick stall at 3.13.64's crate gap.
+  VERIFIED (the print).
+- v3: falls rise on mp_ship's four sets, 31 to 45. INFERRED: the node a
+  sweep reaches the point in the air from has no floor under the way
+  there, and the walk out at the point (`Follower::arrival`) steps off.
+- v4: mp_ship's falls 31 to 36 and stalls 322 to 359; the rocket sets'
+  stalls 57 to 138, all in 3.13.60's and 3.13.64's upper floor round
+  (8919..9264, 5930..6177, 338..379), seeds 1, 11, 16, 19 and 22.
+  VERIFIED (the runs). INFERRED: the remapped points move the draws onto
+  those known spots, as 3.13.64's rule did.
+- v5: UO mp_rocket seed 2 stalls 81 in the same area; the stalled bot's
+  goal maps the same under v5 as on master, and the match had parted
+  from master's through nine remaps before it. VERIFIED (the print).
+
+Held: the code stays off this branch, on
+`hold/bots-goal-across-wall-1204-code` (v5 at its tip, v4 its
+grandparent).
+
+Left open: a point goal in the air mapped to a node behind a rail (no
+master window seen); mp_rocket's upper floor, where any change to the
+draws lands new windows (3.13.60, 3.13.64).
+
+### 3.13.69 mp_ship's crease under the hold beam and the upper deck's cells, traced; a stuck start's jump, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 95ec259dc. The three largest
+1.1 stall windows on the baselines ed08add40 and b4f415e1e, whose ship
+rows are equal: `ship2` seed 104 (96 stalled, 119 gated), `stalls`
+seeds 1303 (62) and 629 (19), the last two left open by 3.13.38.
+
+**The crease, `ship2` seed 104.** A temporary per-tick print of the
+follower in a box round (2190, -310, -48): the body, its pace, the
+plan's next nodes, the `level`, `reached`, `past` and `foot` reads and
+`edge_holds`' verdict. VERIFIED (the print):
+
+- Bot 1 comes onto the rib's node 4414 (2214, -325, -48) at pace (-84,
+  87) for the jump edge up to 3938 (2176, -319, -32), leaves the ground
+  at (2210, -326, -44) and slides north to (2189, -289, -48) by pace
+  (-60, 126). The walk on held from where it passed the node.
+- There it stands from about tick 10040 to 10378, its z between -48 and
+  -9, every plan starting at 4414 43 across with 4414 the waypoint. It
+  gets out on one of its own jumps at about tick 10360.
+- A bot ran the same slide earlier in the match, on the path 5373, 4414,
+  3938, 3016, and got out on a jump too.
+
+`ship1r` seed 70's 39 stand at (2188, -289, -48) too. VERIFIED (the
+stall line). 3, "2026-10-13d" named the crease from `ship_stalls` seed
+603.
+
+**The crease's shape.** A temporary lib test over mp_ship's world, box
+traces of a standing box. VERIFIED (the traces):
+
+- The beam's top lies at -32; its east side is a slope with normal (0.79,
+  0.49, 0.36) (brush 5249) down to a strip of floor at -48 (brush 5248)
+  a cell wide, then the hold's floor at -64. The strip runs south-east
+  from (2195, -295).
+- At its north end a box centred at (2188.875, -289.13, -47.875) touches
+  a face at x 2203.875 (normal -x, brushes 3524 and 3525) and one at y
+  -274.1 (normal -y, brush 3527). Pressed toward 4414, the body is
+  clipped by the x face and the slope, and the line between them climbs
+  south.
+- `walk_as` from there to 4414, from the walk's running start at 190
+  units/s straight at the node, arrives without a jump at (2215.6,
+  -324.7, -47.9). Set off at rest (`walk_with`, pace zero) the walk
+  arrives only with the bot's jump (`as_a_bot`), at (2218.2, -328.1,
+  -47.9). `NavGraph::walkable_start` walks its starts at the running
+  start, so it gives 4414 as a walk, `Some(false)`, and from the second
+  spot, (2188.875, -292.7, -43.9), the same. INFERRED (the code): the plan
+  then has no jump to cue (`Follower::jumping`).
+
+**The upper deck's cells, `stalls` seeds 1303 and 629.**
+`ship_stalls` `TRACE=5:0:300` and the same follower print in a box round
+(3550, 15, 352). VERIFIED (the print, the traces):
+
+- The deck at (3520 to 3600, -170 to 200, 352) is three cells split by
+  rails whose faces stand at y 8 and 16 and at y 112: a box centred at
+  x 3536 to 3548 passes them, one at 3549 or east pins at y -7, 31.1 or
+  96.9.
+- Bot 5 spawns in the south cell, crosses into the middle one by the edge
+  (3581, -7) -> (3549, 33), and heads north for (3581, 89) -> (3552, 135).
+  Its plan holds the edge on, from the body at its pace, (116, 155),
+  `false`; on the node at tick 55 the edge is avoided and the plan made
+  again. The next plan has no way round and takes the edge anyway
+  (`planned_round`), from rest; the bot slides west along the rail to x
+  3552.2 and stops, 4 short of the gap. The way back south, (3577, 32) ->
+  (3552, -7), pins at x 3552.7 the same way.
+- `walk_with` over those edges: from the node at the running start, both
+  arrive; from the node at rest, and at 190 units/s straight at the rail
+  ((0, 190) north from (3580, 92), (0, -190) south from the node),
+  neither does. (3581, 135) -> (3552, 90) does not arrive even from the
+  running start.
+- From tick 114 to 292 (seed 1303) the bot has no waypoint. INFERRED:
+  both edges out of the middle cell are dead and no plan finds a way.
+  Seed 629's bot, back in the south cell, leaves the deck by the risky
+  drop (3496, -96, 352) -> (3450, -96, 272) at tick 277.
+
+**The builds.**
+
+- "Every start": `walkable_start` walks a start from the body at its own
+  pace (`Footing::pace`), where it walked from the running start. Seed
+  104 then stalls 0. `nav::graph::tests::a_start_is_walked_at_the_bodys_own_pace`
+  holds the crease's two answers, `Some(false)` from the running start
+  and `Some(true)` at rest. VERIFIED (the test).
+- "Slow": only a body under 60 units/s across walks its start at its
+  pace.
+- "Stuck": only the plan after one stalled short of its first node
+  (`STUCK_TICKS`; `Follower::stuck_start`).
+- "Stuck, jump": as "stuck", and the start walked at the body's pace is
+  taken only when only a jump reaches it (`Some(true)`); otherwise the
+  start is the running start's, as on master. With it the crease's
+  bot gets a jump start at (2188.9, -289.1, -47.9) toward 4414 and seed
+  104 stalls 0. `nav::follower::tests::a_plan_stuck_short_of_its_first_node_walks_its_start_at_the_bodys_pace`
+  fails without the flag. VERIFIED (the print; the test, run both ways).
+
+**Measured** against the b4f415e1e baseline, the `default` sets:
+stalled, gated, kills, deaths, falls, suicides. "Every start" screened
+first on the 24 stalling matches read 405 to 111. VERIFIED (the runs,
+`compare.sh`):
+
+| Set | master | every start | slow | stuck | stuck, jump |
+|---|---|---|---|---|---|
+| `ship1` | 73, 114, 13001, 13008, 7, 7 | 39, 107, 12919, 12928, 9, 9 | 66, 256, 13185, 13194, 9, 9 | 73, 114, 13000, 13007, 7, 7 | 73, 114, 13001, 13008, 7, 7 |
+| `ship2` | 126, 172, 12857, 12868, 10, 11 | 38, 103, 12914, 12924, 8, 10 | 4, 10, 12853, 12861, 7, 8 | 30, 53, 12848, 12861, 12, 13 | 30, 53, 12850, 12862, 11, 12 |
+| `ship3` | 44, 69, 12867, 12873, 6, 6 | 178, 202, 13005, 13017, 11, 12 | 65, 116, 12824, 12834, 10, 10 | 44, 69, 12858, 12864, 6, 6 | 44, 69, 12860, 12866, 6, 6 |
+| `ship1r` | 79, 117, 12973, 12983, 8, 10 | 30, 130, 12980, 12996, 16, 16 | 103, 122, 12977, 12992, 15, 15 | 40, 69, 12945, 12955, 9, 10 | 40, 68, 12984, 12993, 8, 9 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 31, 31, 4045, 4046, 0, 1 | 0, 0, 4146, 4146, 0, 0 | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 3, 25, 2927, 2941, 0, 0 | 3, 25, 2926, 2935, 0, 0 | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 |
+| Total | 405, 472, 58708, 58757, 32, 34 | 402, 598, 58790, 58853, 45, 48 | 324, 529, 58911, 58963, 42, 42 | 270, 305, 58661, 58712, 35, 36 | 270, 304, 58705, 58754, 33, 34 |
+
+- VERIFIED (the runs): "every start" and "slow" move nearly every
+  `ship` match (783 and 808 of the 1120 rows unchanged) and fail on
+  falls (32 to 45 and 42) and on deaths less kills (49 to 63 and 52).
+- VERIFIED (the runs): "stuck" moves 17 matches and fails on falls, 32
+  to 35, and deaths less kills, 49 to 51. Its three new falls (seeds 93,
+  104 and 47 redrawn) land at (3525, -395, 56), (3473, 543, 56) and
+  (3904, 775, 54); none is at a spot where a stuck plan started. In
+  seeds 93 and 47 every stuck start before the fall read `Some(false)`;
+  in seed 104 the fall follows the crease's jump start. VERIFIED (a
+  temporary print of each stuck start and each fall's victim).
+- VERIFIED (the runs): "stuck, jump" moves 4 matches: `ship2` seed 104
+  (96 to 0), `ship1r` seed 70 (39 to 0), `ship3` seed 205 and `ship1r`
+  seed 52 (0 stalled either way). Stalled 405 to 270 and deaths less
+  kills 49 to 49 pass; falls 32 to 33 fail by seed 104's second fall,
+  bot 8 at (3473, 543, 56) at tick 10572, after the crease's jump start
+  moved the match. Not traced. VERIFIED (the print).
+- The `stalls` set's 83 is the deck's two windows and seed 1413's bot
+  2 at (3592, 185, 616), on master as on every build. VERIFIED (the
+  stall lines).
+
+No build passes the merge rule; "stuck, jump" is held on its branch and
+not merged. Left open: the upper deck's cells (an edge that holds only
+from the build's running start at its node, the bot's way out given up
+with no way round), and the crease's way in, the slide off the rib on
+the jump edge 4414 -> 3938.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
