@@ -601,8 +601,10 @@ only yardstick.
   `GAME=cod4` for CoD4's graph over its clip map). Its `digest` matches
   across two builds only when they built the same graph: the check for a
   collision change meant to move no trace.
-- `--example bot_vehicles` (UO) plays each seed with bots' vehicles off and
-  on (`bot-objectives.md` 10.6).
+- `bot_match VEHICLES=0|1` (UO) sets `vc_bot_vehicles` for every match.
+  `--example bot_vehicles` (UO) plays each seed with bots' vehicles off and
+  on (`bot-objectives.md` 10.6); it stays for its columns and the stored
+  baselines.
 - `bot-navigation.md`'s Build times set the census floors.
 
 ## The gsc interpreter
