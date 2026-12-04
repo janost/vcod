@@ -17,6 +17,11 @@
 #   RCON          `|`-separated console commands sent over rcon once the
 #                 probe is done (`tools/rcon_lines.py`); the replies print
 #                 after the PROBE lines
+#   CLIENT        a command started in the namespace once the probe is done,
+#                 ahead of RCON (`$PORT` names the server's port), and waited
+#                 for after it: a `spectate` client. Its `cmd <ms> <text>`
+#                 lines, the server commands it got, print last as `C <ms>
+#                 <text>`
 #
 #   tools/run_probe_cod2_gsc.sh <probe.gsc> [map]
 set -euo pipefail
@@ -37,7 +42,7 @@ cp "$SRC" "$GT_DIR/$NAME.gsc"
 echo "\"$NAME\"" > "$GT_DIR/$NAME.txt"
 export COD2_DIR COD2_LNXDED LIB HOMEP MAP NAME
 export PORT="${PORT:-28970}" SECS="${SECS:-25}" SRV="${SRV:-}" RCON="${RCON:-}"
-export RCON_PY="$PWD/tools/rcon_lines.py"
+export RCON_PY="$PWD/tools/rcon_lines.py" CLIENT="${CLIENT:-}"
 export PROBE_UNTIL="${PROBE_UNTIL:-PROBE [a-z_]*done}"
 CONSOLE="$HOMEP/server.log"
 export CONSOLE
@@ -55,14 +60,17 @@ for _ in $(seq $((SECS * 5))); do
   [ -f "$LOG" ] && grep -qaE -- "$PROBE_UNTIL" "$LOG" && { sleep 0.3; break; }
   sleep 0.2
 done
-rm -f "$HOMEP/rcon.txt"
+rm -f "$HOMEP/rcon.txt" "$HOMEP/client.txt"
+[ -n "$CLIENT" ] && { bash -c "$CLIENT" > "$HOMEP/client.txt" 2>&1 & CLIENT_PID=$!; }
 [ -n "$RCON" ] && python3 -I "$RCON_PY" "$PORT" probe "$RCON" > "$HOMEP/rcon.txt"
+[ -n "$CLIENT" ] && wait $CLIENT_PID
 kill $SERVER 2>/dev/null || true
 wait $SERVER 2>/dev/null || true
 '
 # The engine stamps each log line with an elapsed "m:ss ".
 sed -n 's/^[[:space:]]*[0-9]*:[0-9]* \(PROBE .*\)$/\1/p' "$HOMEP/main/games_mp.log" 2>/dev/null || true
 [ -n "$RCON" ] && cat "$HOMEP/rcon.txt"
+[ -n "${CLIENT:-}" ] && sed -n 's/^cmd \([0-9]* .*\)$/C \1/p' "$HOMEP/client.txt"
 if grep -q "script runtime error\|script compile error" "$CONSOLE"; then
   echo "PROBE_FATAL"
   grep -A12 "script runtime error\|script compile error" "$CONSOLE" | sed 's/^/PROBE_ERR /'

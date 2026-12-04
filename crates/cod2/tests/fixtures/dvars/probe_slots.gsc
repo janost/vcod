@@ -4,7 +4,9 @@
 // bot11, slots 0 to 10), and each load logs the gametype it runs and the two
 // dvars a second in. `probe_setgt` on the command line
 // makes the first load set g_gametype from the script once the clients are
-// in. RCON then latches dvars and restarts.
+// in. RCON then latches dvars and restarts. An rcon `set probe_max <n>`
+// makes the running script `setCvar("sv_maxclients", <n>)` within a frame
+// and log it (15.4.1.4).
 //   COD2_HOME=<fresh abs path, no +> SRV='<the made by line's>' RCON='<its>' \
 //   PROBE_UNTIL='PROBE done' tools/run_probe_cod2_gsc.sh \
 //   crates/cod2/tests/fixtures/dvars/probe_slots.gsc
@@ -26,6 +28,7 @@ startGameType()
 {
 	game["state"] = "playing";
 	thread report();
+	thread watch();
 	if(getCvar("probe_bots") != "")
 		return;
 	setCvar("probe_bots", "1");
@@ -50,4 +53,18 @@ report()
 {
 	wait 1;
 	logPrint("PROBE load probe_slots " + getCvar("g_gametype") + " " + getCvar("sv_maxclients") + "\n");
+}
+
+watch()
+{
+	for(;;)
+	{
+		wait 0.05;
+		n = getCvar("probe_max");
+		if(n == "")
+			continue;
+		setCvar("probe_max", "");
+		setCvar("sv_maxclients", n);
+		logPrint("PROBE set sv_maxclients " + n + " " + getCvar("sv_maxclients") + "\n");
+	}
 }

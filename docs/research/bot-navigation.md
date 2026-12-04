@@ -7109,7 +7109,9 @@ Retail has no bots; measured on vcod-server only, release,
 Neither change measured here is on master. The whole keys (this
 section) and the aside pass (3.13.44.1) were measured together and
 held, because the census's stalls rose (3.13.44.3). The names below
-that only the held code has are marked held.
+that only the held code has are marked held. 3.13.44.4 and 3.13.44.5
+trace the held code's two new stall spots, and 3.13.44.6 measures a
+stuck respawn for CoD4 with and without it. That respawn is held too.
 
 3.13.35 left mp_overgrown with 186 of the census's 276 stalled
 bot-ticks, at (340..445, -4465..-4335) and (920..1005, -2310..-2280),
@@ -7388,8 +7390,172 @@ The census's stall sum rises from 302 to 2 790 while `war`'s falls and
 mp_overgrown 13-36's falls from 870 to 241. Of the 2 790, 1 846 are the
 mp_strike hold at one spot, and 382 are mp_bloc's. VERIFIED (the runs).
 A bot change merges only when the stalls fall, so the whole keys and
-the aside pass are held off master. The mp_strike hold and mp_bloc's
-stalls are open.
+the aside pass are held off master. The mp_strike hold is traced in
+3.13.44.4 and mp_bloc's stalls in 3.13.44.5.
+
+#### 3.13.44.4 mp_strike's crease: retail's hold, and the way out without cheats
+
+**The spot.** The crease at (-1763.1, -905.7, 22.0) lies between a
+piece of rubble's steep face, with normal (0.844, -0.430, 0.319), and a
+slanted plank's vertical west face, with normal (-0.891, 0.454, 0). The
+floor under it is at 7. The gap is narrower than the 30-wide capsule.
+VERIFIED (traces over the clip map). The traced bot (3.13.44.3) comes
+to rest there off the ground at (-1763.0786, -905.7203, 22.0177), with
+velocity 0, and stays to the match's end. VERIFIED (the prints).
+
+**Retail holds it too.** I ran retail 1.7's `cod4_lnxded` on loopback
+inside `unshare -rn`, with a probe gametype that adds one test client.
+Under gdb, a breakpoint at 0x80bd227 reads each `logPrint` line, and a
+breakpoint at 0x8175460 rewrites the test client's cmd before
+`ClientThink`. The cmd pointer is at esp+4 and the client number is in
+ebx. The script's `PROBE keys` lines set the buttons (+4), clear the
+angles (+8) and set the forward and right moves (+0x16, +0x17). Its
+`PROBE place` lines write the origin and zero the velocity at the
+client's playerstate: the pointer at 0x836f6c0, plus 0x3184 a client,
+origin +0x1c, velocity +0x28. VERIFIED (the run: the script reads back
+the origin it placed). That the pointer is the level's client array is
+INFERRED. Placed exactly at the bot's rest, the body stays at
+(-1763.08, -905.72, 22.0177) off the ground for 20 frames under forward
+at yaw 63, 90, 215 and 243, and for 10 frames with no keys. Placed
+0.0126 higher at (-1763.07, -905.713, 22.0303), forward at yaw 63 slides
+it out along the crease to (-1757.22, -894.22, 22.03) in 20 frames.
+VERIFIED (the run). vcod's pmove from the same starts gives the same
+results to about four digits. The same holds for three other runs from
+the 22.0303 rest: forward at 63 out to (-1748.99, -878.03, 17.13),
+forward at 243 to the south-west end (-1770.88, -921.02, 22.07), and
+the path's yaw 227 from (-1770.9, -860.4, 17.1) to (-1770.88, -1025.49,
+7.125). VERIFIED (the runs on both). The hold is retail's, not a pmove
+or clip gap in vcod.
+
+**The way out.** A body held off the ground for 100 ticks
+(`Bot::wedged`, mp_hurtgen's crease in section 3) asks for `kill`. 1.7's
+`kill` wants `sv_cheats` (`Cod4Level::kill_command`, `Cmd_Kill_f`'s
+`CheatsOk`, whose strings are in `cod4_lnxded`). The census runs without
+cheats, so every CoD4 wedge stayed to the end of its match. VERIFIED
+(the code, and the trace: the bot stayed past 100 ticks held). Without cheats,
+a held player still has the team menu. The stock `menuSpectator`
+(`maps/mp/gametypes/_globallogic.gsc`) calls `suicide()` on a living
+player, and `menuAllies` and `menuAxis` set the team and open the class
+menu (`beginClassChoice`). VERIFIED (the script, from `common_mp.ff`).
+The menu thread waits on one `menuresponse` at a time, so a second `mr`
+in the same frame is lost. VERIFIED (the test below: with both answers
+in one frame, the bot stayed a spectator for the 700 ticks left).
+
+`BotWorld::respawn` turns the brain's `kill` into these commands. The
+kill carries its reason (`Respawn`): stuck (`Bot::wedged`, held or
+stranded) or dry (nothing left to fire). CoD1 and CoD2 send `kill`, and
+so does CoD4 under `sv_cheats`. Without cheats, a stuck CoD4 bot sends
+the team menu's `spectator` and keeps its team (`Cod4Bots::rejoin`).
+`take_orders` sends the team's answer once the level has the bot
+spectating, and the class menu the script then opens is answered as at
+a join. A dry bot's `kill` still goes out and is refused, as on master.
+`sd` keeps no stuck respawn (`one_life`). With the dry respawn through
+the menu too, master's `war` census arm went from 98 suicides to 173
+and from 16 616 deaths to 16 738, with kills 16 518 → 16 565 and
+stalls 165 → 165. VERIFIED (the runs). So only the stuck respawn
+takes the menu.
+
+The test `cod4_bot_held_in_a_crease_respawns_without_cheats` (mp_strike
+`war`, no cheats) places a bot at the rest above. With the change it is
+back in play on its own team 103 ticks later. Without it the bot is
+still in the crease 800 ticks later, and the test fails. VERIFIED (the
+test, run both ways).
+
+**Why the held code reached it.** With the whole keys and the aside
+pass both off, the held build's `koth` mp_strike seed 10 digest equals
+master's. With only one of them off, the match has 0 stalls. VERIFIED
+(the runs, `VC_WHOLE=0` and `VC_ASIDE=0` on a scratch build). Both
+together move the match's flow onto a spot that master's graph and
+pmove hold too. INFERRED (the runs).
+
+#### 3.13.44.5 mp_bloc's stalls with the aside pass, traced
+
+mp_bloc, all five census gametypes, seeds 1 to 12, on the held code
+with the `respawn` change: 378 stalled bot-ticks. `sd` seeds 4, 5 and 11
+give 147 and `dom` seed 9 gives 121. The same `sd` seeds stall 0 with
+the aside pass off and 3 with the whole keys off. VERIFIED (the runs).
+Neither spot is an aside edge a CoD4 body cannot walk. The aside pass
+moves routes onto two spots that are in master's graph too. VERIFIED
+(`nav_build NEAR= EDGES=1`, both builds, and the traces).
+
+- The pit. A U of thin walls with tops at 186 rings a pit whose floor
+  is at 8, around (1070..1140, -6980..-7100). VERIFIED (point traces
+  down every 10 units). The graph has nodes on the wall tops, among
+  them (1152, -7100, 186), (1105, -7104, 186) and (1056, -7009, 186),
+  and mantle edges across the pit. They are the same with the pass on
+  and off. The pass adds the stair (1060, -6864, 56) → (1023, -6919, 112)
+  → (1055, -6962, 144), a shorter way out past the U. VERIFIED (the
+  graphs). On `sd` seed 5 (slot 1, ticks 3300 to 3720), the bot runs
+  from (1148.6, -7099.6, 186.1) toward (1056, -7009, 186). It falls off
+  the top at (1111, -7062), mantles onto the west wall at (1073, -7028,
+  186), and falls off again at (1053, -7064). It loops like this for
+  the 12 s window. VERIFIED (the prints).
+- The kerb. On `dom` seed 9 (slot 5, ticks 1900 to 2100), the bot
+  stands at (663.0, -5310.7, 39.1), 3 across from the node (666, -5310,
+  24) and 15 above it, on a kerb. The next edge drops to (724, -5376,
+  -24). The node and its edges are the same with the pass on and off.
+  The pass adds pool-rim nodes at y -5337, whose mantles land on the
+  ledge at y -5315. VERIFIED (the graphs). The keys stay (0, 0) for
+  40-tick spells. A node before a drop counts as reached only within
+  `DROP_PASS` (8) of its height. INFERRED (the code, follower.rs).
+
+The aside pass stays held. Both spots are open.
+
+#### 3.13.44.6 Measured with the stuck respawn, held
+
+Master d8af30042 (its baseline) against two builds on it. The first
+adds the stuck respawn of 3.13.44.4 alone. The second adds it to the
+held code (the whole keys and the aside pass). The census is
+`cod4census` (21 maps, five gametypes, seeds 1 to 12, 6 bots, 6000
+ticks, `VCOD_BOT_THREADS=1`, `STALLS=1`). VERIFIED (the runs,
+`tmp/mg/compare.sh`):
+
+| Gametype | master stalled | respawn stalled | held + respawn stalled | master kills / deaths | held + respawn kills / deaths |
+|---|---|---|---|---|---|
+| `war` | 165 | 165 | 2 | 16 518 / 16 616 | 16 711 / 16 790 |
+| `sd` | 63 | 63 | 189 | 5 480 / 5 524 | 5 624 / 5 656 |
+| `koth` | 32 | 32 | 186 | 12 931 / 13 044 | 13 398 / 13 499 |
+| `sab` | 34 | 34 | 281 | 9 863 / 9 958 | 9 853 / 9 945 |
+| `dom` | 78 | 78 | 259 | 14 206 / 14 292 | 13 885 / 13 953 |
+| total | 372 | 372 | 917 | 58 998 / 59 434 | 59 471 / 59 843 |
+
+The respawn alone gives kills 59 006 and deaths 59 443 (one more stuck
+respawn in `war`). Gated and falls are 0 in every arm. Suicides are 436
+on master, 437 with the respawn and 372 with the held code. VERIFIED
+(the runs). No mp_strike sample is left in the held code's census.
+mp_bloc stalls 110 in `koth` and 147 in `sd` (3.13.44.5), and
+mp_pipeline `sab` seed 3 stalls 177. VERIFIED (the stall lines).
+
+mp_overgrown's five gametypes over seeds 13 to 36, the same settings,
+and CoD1 1.1 `tdm` on mp_carentan and mp_harbor, seeds 1 to 8, 10 bots,
+12 000 ticks. Neither is a set of `tmp/mg/measure.sh`, so they ran
+through `bot_match` alone. VERIFIED (the runs):
+
+| Set | arm | stalled | kills | deaths | suicides |
+|---|---|---|---|---|---|
+| mp_overgrown 13-36 | master | 817 | 3 973 | 3 985 | 12 |
+| mp_overgrown 13-36 | respawn | 817 | 3 973 | 3 985 | 12 |
+| mp_overgrown 13-36 | held + respawn | 220 | 4 025 | 4 040 | 15 |
+| CoD1 `tdm` | master | 2 | 2 989 | 2 989 | 0 |
+| CoD1 `tdm` | respawn | 2 | 2 989 | 2 989 | 0 |
+| CoD1 `tdm` | held + respawn | 0 | 2 936 | 2 936 | 0 |
+
+`nav_build` over the stock maps, without and with the aside pass: 1.1's
+12 maps go from 150 296 to 151 439 nodes. UO's 35 go from 835 069 to
+841 010. More spawns share one component on 1.1's mp_powcamp (157 →
+159) and mp_rocket (148 → 153), and on UO's mp_arnhem (243 → 260),
+mp_berlin (202 → 203), mp_depot (156 → 158), mp_kursk (261 → 270),
+mp_peaks (87 → 89), mp_powcamp (157 → 159), mp_rocket (148 → 153),
+mp_sicily (236 → 239), mp_uo_dawnville (189 → 190) and mp_uo_powcamp
+(226 → 230). No map loses any. VERIFIED (the runs).
+
+A bot change merges only when the census's stalls fall, its falls do
+not rise and its deaths do not outrun its kills. The respawn alone
+leaves the stalls at 372, because no master match reaches a CoD4 wedge
+that its stall window counts. The held code with it raises them to 917.
+VERIFIED (the comparisons). So the stuck respawn is held with the whole
+keys and the aside pass. Its names (`BotWorld::respawn`, `Respawn`,
+`Cod4Bots::rejoin`, `take_orders` on CoD4) are held.
 
 ### 3.13.45 Push-off flights back on the rungs: a body or the aim, 2026-12-03
 
@@ -9388,6 +9554,249 @@ falls, suicides. VERIFIED (the runs, `compare.sh`):
   not at the door. Not traced.
 
 Left open: UO mp_rocket seed 16's upper-floor windows above.
+
+### 3.13.61 A route set off from a near node with a road off it, and the roam's empty draws, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.50 left two things open: mp_kharkov rides that end without the
+hull moving, where the hull's nearest node has no road off it or no node
+is near, and runs of roam draws that come up empty. Measured on master
+e2f0a5333 and again with master ffd90055b merged in, release, on the
+measure sets `kharkov` (UO mp_kharkov `tdm`, 1800 ticks, seeds 1 to
+400), `cassino` and `cassinor` (mp_cassino plain and redrawn) and
+`vehicles` (`bot_vehicles` `ON_ONLY=1`, mp_cassino `tdm`, seeds 0 to
+127). A temporary print named each plan that set off from another node
+than the nearest, each failed plan and each empty roam draw; for the
+traced seeds (`bot_match`, one seed a process) it added each plan's start
+and length and the hull's pose on each think near the spots. Seeds are
+`bot_match`'s, times the level's in ms.
+
+**The start node.** `plan_route` began its A* at `NavGraph::nearest`,
+which looks two grid columns round the hull. `search` never tests the
+start, and leaves it only by plain steps (no jump or leap, no more than
+`STEPSIZE` up or down) to nodes the hull's hard fit has room on. A start
+whose every plain step leads to a node with no room yields a path of one
+node, read as no route; no node near yields `None`. Either way the
+driver has no waypoint and gets out on `IDLE_TICKS` (3.13.50). VERIFIED
+(the code).
+
+**The fix, held off master.** `start_node`: the nearest node, unless
+none is near or no plain step off it reaches a node the hull fits on;
+then the nearest by `nearest`'s score within `START_REACH` (256) across
+and `START_RISE` (64) up or down that the hull fits on with such a step
+off it. A plan whose nearest node has a road off it starts as before.
+`server::bot_vehicles::tests::a_route_sets_off_from_a_node_with_a_road_off_it`
+fails on master's start (no route for a hull on a hemmed-in node) and
+passes with it. VERIFIED (the test, run both ways).
+
+**Where it starts elsewhere.** On e2f0a5333 with the fix, VERIFIED (the
+print):
+
+- `kharkov`, 26 plans: 20 at (3065, -6237, -60), nearest node 31721 105
+  off with no road, from node 29903, 105 off; 4 at (-1016, 8357, -128),
+  no nearest node, from 29237, 251 off; one at (4957, 4180, -136), none
+  near, from 29363, 164 off; one at (-1051, 5454) from 12014, 19 off.
+- `cassino`, 2 at (2124..2126, -2059..-2051, 78): nearest 7578, 46 to 50
+  off, from 7795, 227 to 230 off. `cassinor` and `vehicles` none.
+- The failed plans left on `kharkov` are 13 plans toward a goal, none at
+  those spots, and 148 empty roam draws.
+
+**The rides move.** VERIFIED (the print):
+
+- Seed 7, bot 4: the roam planned at 72000 at (3065, -6237, -60), yaw
+  110, runs 324 nodes. The hull stands at (3046, -6170) at 72500 and
+  (2722, -5692) at 75500; its next plan is at (2464, -3908) at 87050.
+  Seeds 20, 27, 50 and 53 the same: the next plan from that seat is at
+  (2156, -4762), (619, -6682), (563, -6806) and (2464, -3908).
+- Seed 130, bot 5: the hull is not placed at (-1016, 8357). It drives
+  north from (-1102, 7673) at 74850, is in contact from (-956, 8014) at
+  75850, and is pushed round to (-1016, 8355) at 80650. The roam from
+  node 29237 runs 132 nodes, and at 84050 the hull stands at (-713,
+  8184), out of contact.
+- That 3.13.50's runs at (-1016, 8357) all began at one point to the
+  unit because hulls are pushed into a pocket there, not because one was
+  placed there: INFERRED (this trace).
+
+**The runs.** Each cell base > fix. VERIFIED (the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| cassino | 400 | 0 > 0 | 31 > 31 | 5484 > 5481 | 5529 > 5526 | 0 > 0 | 14 > 14 |
+| cassinor | 400 | 0 > 0 | 80 > 80 | 5228 > 5228 | 5277 > 5277 | 1 > 1 | 16 > 16 |
+| kharkov | 400 | 209 > 209 | 209 > 209 | 1251 > 1254 | 1270 > 1272 | 0 > 0 | 6 > 5 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1790 > 1790 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1328 | 209 > 209 | 320 > 320 | 13753 > 13753 | 12076 > 12075 | 1 > 1 | 36 > 35 |
+
+With master ffd90055b merged in, master ffd90055b against the merged
+fix. VERIFIED (the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| cassino | 400 | 0 > 0 | 14 > 14 | 5379 > 5377 | 5424 > 5422 | 0 > 0 | 17 > 17 |
+| cassinor | 400 | 5 > 5 | 5 > 5 | 5279 > 5279 | 5324 > 5324 | 0 > 0 | 17 > 17 |
+| kharkov | 400 | 188 > 188 | 190 > 190 | 1221 > 1224 | 1239 > 1241 | 0 > 0 | 4 > 4 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1750 > 1750 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1328 | 193 > 193 | 209 > 209 | 13629 > 13630 | 11987 > 11987 | 0 > 0 | 38 > 38 |
+
+- VERIFIED (the runs): the fix moves 7 `kharkov` matches and one
+  `cassino` match (seed 210) on e2f0a5333, 8 and the same one merged;
+  no `vehicles` match. Deaths less kills go -1677 to -1678 and -1642 to
+  -1643, falls do not move.
+- VERIFIED (the runs): every stall is in a match the fix does not move.
+  On e2f0a5333 they are seed 46, bot 0, 21 ticks at (-3659, -2115, -57),
+  and seed 349, bot 2, 188 ticks at (-3190, -3446, -74) with no waypoint;
+  on ffd90055b seed 349's again and `cassinor` seed 395's 5. Seed 349's
+  bot 2 plans no drive in the traced run (the print).
+- The merge rule fails on `stalled` alone, which does not move. The
+  build stays off master.
+
+**The empty roam draws.** With the fix's print, roam draws came up
+empty 3908 times on `cassino`, 3875 on `cassinor`, 1252 on `vehicles`
+and 148 on `kharkov`. Each is one tick with no waypoint; the next tick
+draws again (3.13.50). VERIFIED (the print). Two draw builds over the
+fix, screened on the full sets against e2f0a5333:
+
+- "48": `ROAM_DRAWS` 48, the first 12 ahead as before. A roam the first
+  16 draws found is the same roam. Not kept.
+- "48 ahead": 48, the first 36 ahead. Not kept.
+
+VERIFIED (the runs and the print):
+
+| build | empty draws cassino / cassinor / vehicles / kharkov | matches moved | stalled | kills | deaths | `vehicles` kills | rule |
+|---|---|---|---|---|---|---|---|
+| fix | 3908 / 3875 / 1252 / 148 | 8 | 209 | 13753 | 12075 | 1790 | fails, `stalled` |
+| "48" | 269 / 274 / 79 / 0 | 775 | 222 | 13658 | 12025 | 1742 | fails, `stalled` and deaths less kills -1633 |
+| "48 ahead" | 705 / 675 / 230 / 1 | 857 | 228 | 13719 | 12080 | 1742 | fails, `stalled` and deaths less kills -1639 |
+
+- More draws cut the empty ones by 82 to 94%, but move most matches. Both
+  read 48 fewer kills on `vehicles` and new stalls on `cassinor` (seed
+  393, bot 3 at (4951, -1343, 256), under both; seed 240 under "48
+  ahead"). VERIFIED (the runs). Not traced.
+- That a tick with no waypoint between two draws costs a hull nothing
+  measurable here: INFERRED (the runs).
+
+Left open:
+
+- mp_kharkov seed 349, bot 2: 188 ticks at (-3190, -3446, -74) on foot
+  with no waypoint, on both masters. Not traced.
+- A start node up to 256 off, with no test that the hull drives straight
+  to it: seed 130's does, but a wall between the hull and that node
+  would hold it in contact.
+
+### 3.13.62 UO mp_arnhem's one-wide stair: a plan round a still body started behind the stairwell's wall, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master e2f0a5333. 3.13.57 left UO
+mp_arnhem's stall area round (90 to 300, 1750 to 1970, 128 to 200)
+untraced.
+
+**Re-measured.** `bot_match UO=1 MAPS=mp_arnhem GAMETYPE=tdm BOTS=10
+TICKS=6000`: seeds 1 to 32 stall 5 (seed 22), 33 to 160 53 (seeds 44:
+31, 90: 14, 134: 8), every window in the area or on the stair's foot
+at 72. VERIFIED (the runs). The
+measuring tool's `arnhem160` set is that 33 to 160 draw.
+
+**The place.** A temporary `nav_build` dump (`NEAR=200,1850,200
+EDGES=1`, digest `5491b82227c148c0`). VERIFIED (the dump):
+
+- A stair one node wide climbs west: 6837 (336, 1824, 72), 6832 (294,
+  1824, 104), 6667 (246, 1824, 152), 6439 (191, 1824, 200). 6832 has
+  three edges (6837, 6673 below, 6667 above), 6667 two (6832, 6439). Up
+  top a landing at 200 (6165 (144, 1818, 200), 6440, 4979 (96, 1875,
+  200)) runs north and down by 4556 and 4151 at 180, jump edges to 154
+  and a risky drop to 128.
+- North of the stair a floor at 128 holds 2123 (295, 1920, 128), 2482
+  (247, 1920, 128) and 2877 (200, 1920, 128), none joined to the stair's
+  nodes. A body on the stair moves only between y 1815.1 and 1832.9
+  (the trace below): walls at y 1800 and 1848 for a body `HALF_WIDTH`
+  (15) each side of its middle. INFERRED.
+
+**The trace.** A temporary per-tick print of each bot in the area
+(origin, velocity, goal, waypoint, keys, the plan's next five nodes, its
+destination, the shun and the bodies shunned) and of each plan's start
+(`Follower::plan`: the point, the start node, `NavGraph::nearest`, the
+shun, and whether a walk or jump proved the start), level time in ms.
+VERIFIED (the print):
+
+- Seed 44, 152.30 s: bot 3 walks down the stair on a roam to (288, 1533,
+  72), at (281.0, 1824.0, 116.1). Bot 7 stands still on the step below
+  at (311.1, 1824.0, 92.1). `Follower::bodies_in_way` shuns 6832, the
+  node under bot 7, and drops the plan.
+- The new plan starts at `NavGraph::walkable_start` with
+  `Follower::starts_clear` as its filter: not 6832 (shunned), not 6667
+  (36 over the feet, past a step of 18), so only nodes within a step of
+  116 that bot 7 does not stand over: the floor behind the north wall.
+  No walk or jump reaches any of them, and the start falls back to the
+  nearest kept, 2123. The plan heads north at (295, 1920, 128); bot 3
+  stands pressed at y 1832.9, velocity 0, for 0.45 s until a noise turns
+  its goal.
+- The same fallback comes again, to 2123, 2482 (247, 1920, 128), 1398
+  (246, 1775, 200) south of the stairwell or 4151 (144, 1928, 180): for
+  bot 3 at 153.35 s (its waypoint behind the wall for 3.9 s while it
+  slides up and down the stair), bot 7 at 156.40 s (2 s pressed at y
+  1832.9), bot 1 at 159.50 s, seed 90's bot 2 at 85.95 s and seed 134's
+  bot 2 at 126.10 s, outside the stalled windows. Nine plans in the
+  three seeds start at a node no walk or jump proved; each has a still
+  body shunned.
+- The rest of the windows are bots meeting on the stair and the landing
+  and shunning each other in turn (seed 90's bot 6, seed 134's bot 6),
+  each plan proved.
+- Seed 22's five ticks are a bot heading at a noise's point (134.1,
+  1902.1, 154.1) off the graph on the north floor, its plans proved. Not
+  traced further.
+
+**The builds.**
+
+- "Walked": `walkable_start` scores the nodes `keep` passes first, and
+  when no walk or jump arrives at one of them, all the nodes, as when it
+  passes none; only when nothing arrives does it take the nearest kept.
+  `nav::graph::tests::a_kept_start_no_walk_reaches_gives_way_to_a_walked_one`
+  (a node behind a wall kept, one beside the body turned down) fails
+  without it: the start is the node behind the wall, unproved.
+  VERIFIED (the test, run both ways).
+- "Stair": "walked", and `starts_clear` keeps nodes at any height, not
+  only within a step of the feet, so a plan round a body on the step
+  below may start up the stair at 6667.
+  `nav::follower::yields::tests::a_plan_round_a_body_may_start_up_a_stair`
+  fails without it. VERIFIED (the test, run both ways).
+
+**Measured** against master e2f0a5333's baseline, the default sets and
+`arnhem160`: stalled, gated, kills, deaths, falls, suicides. Screened
+first on master's 27 stalling matches, where both pass: "walked" 553 to
+493 (`arnhem160` 53 to 0), "stair" 553 to 191. VERIFIED (the runs). The
+full sets, VERIFIED (the runs):
+
+| Set | master | walked | stair |
+|---|---|---|---|
+| `ship1` | 122, 131, 12994, 13009, 11, 15 | 127, 137, 12989, 13003, 11, 14 | 40, 59, 13016, 13030, 12, 14 |
+| `ship2` | 58, 76, 12929, 12937, 7, 8 | 51, 64, 12951, 12960, 8, 9 | 109, 127, 12901, 12910, 8, 9 |
+| `ship3` | 41, 236, 12917, 12926, 9, 9 | 41, 240, 12964, 12975, 11, 11 | 19, 159, 13034, 13046, 10, 12 |
+| `ship1r` | 112, 347, 12908, 12920, 11, 12 | 112, 186, 12883, 12895, 11, 12 | 97, 122, 12824, 12836, 11, 12 |
+| `stalls` | 162, 0, 0, 0, 2, 0 | 162, 0, 0, 0, 2, 0 | 162, 0, 0, 0, 2, 0 |
+| `carentan32` | 0, 0, 4034, 4034, 0, 0 | 0, 0, 4054, 4054, 0, 0 | 0, 0, 4051, 4051, 0, 0 |
+| `arnhem32` | 5, 5, 2993, 3009, 0, 1 | 7, 7, 2983, 2999, 0, 0 | 5, 5, 3002, 3017, 0, 0 |
+| `arnhem160` | 53, 142, 11779, 11848, 0, 6 | 0, 0, 11794, 11865, 0, 6 | 90, 90, 11725, 11787, 0, 5 |
+| Total | 553, 937, 70554, 70683, 40, 51 | 500, 634, 70618, 70751, 43, 52 | 522, 562, 70553, 70677, 43, 52 |
+
+- VERIFIED (the runs): "walked" takes every `arnhem160` window and
+  stalled falls 553 to 500, but falls rise 40 to 43 and deaths less
+  kills 129 to 133: it fails the merge rule on both.
+- VERIFIED (the runs): "stair" reads stalled 553 to 522 and deaths less
+  kills 129 to 124, but falls rise 40 to 43: it fails the rule on
+  falls. Its `arnhem160` 90 is one window, seed 83's bot 3 at (29, 2028,
+  145) by the jump edges up to (48, 1928, 180), a spot master's seed 83
+  does not stall at; its plans there are proved. VERIFIED (the print).
+  INFERRED: a game the change moved.
+- VERIFIED (the runs): the falls change in 39 `ship` matches under
+  "stair", up in 21 and down in 18, and in 7 under "walked", up in 5.
+  INFERRED: the rise is the moved games' spread, not a fall the change
+  leads to; the rule counts it all the same.
+
+Neither build passes; both are held on their branch and not merged.
+Left open: the bots meeting on the one-wide stair and landing and
+shunning each other in turn, seed 22's point goal off the north floor,
+and seed 83's window by the jump edges up to 180 under "stair".
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

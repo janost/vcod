@@ -149,10 +149,11 @@ impl Cod2Server {
     }
 
     /// `SV_MapRestart(1)` (0x808be3e), `fast_restart` and the script's
-    /// `map_restart`: `SV_SetGametype`, then, unless `sv_maxclients` changed
-    /// since the last spawn, the level restarts in place with the running
-    /// gametype's script: `sv_serverid`'s low nibble stepped, three 100 ms
-    /// frames, the slots cut to the new `sv_maxclients`, then for every
+    /// `map_restart`: `SV_SetGametype`, then, unless a write moved
+    /// `sv_maxclients` since the last spawn, the level restarts in place with
+    /// the running gametype's script: `sv_serverid`'s low nibble stepped,
+    /// three 100 ms frames, the loops stopped at the new `sv_maxclients`
+    /// ([`Self::follow_maxclients`]), then for every
     /// client `B` (no `savePersist`) or `n`, `ClientConnect` and for one in
     /// the world `ClientBegin`. No gamestate: the configstrings the restart
     /// wrote go out as `d` and its server commands as they are, ahead of the
@@ -167,7 +168,7 @@ impl Cod2Server {
         self.set_gametype();
         let level = self.game.level.as_mut().expect("a level");
         self.game.cvars = level.rt.host.cvars.clone();
-        if atoi(self.game.cvars.get("sv_maxclients")) != self.game.maxclients_bound {
+        if self.game.cvars.modified("sv_maxclients") {
             level.rt.host.save_persist = false;
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
@@ -177,7 +178,7 @@ impl Cod2Server {
         let rigs = level.carried_rigs(self.game.fs.as_ref());
         let parts = Some(level.carried_parts());
         let configstrings = level.rt.configstrings().to_vec();
-        self.game.server_id = crate::engine::conn::restart_server_id(self.game.server_id);
+        self.set_server_id(crate::engine::conn::restart_server_id(self.game.server_id));
         self.game.snap_flags ^= 4;
         self.shutdown_game_log();
         self.game.retired = self.game.level.take();
@@ -195,8 +196,7 @@ impl Cod2Server {
         )?;
         // `G_InitGame` took a latched `sv_maxclients`, and the engine's
         // loops stop there from now on.
-        let n = atoi(self.live_cvars().get("sv_maxclients"));
-        self.resize_slots(n);
+        self.follow_maxclients();
         // What the restart's `G_InitGame` and frames wrote and sent goes
         // out ahead of the `n` (retail's sd capture: `d 13`, `d 3`, `d 12`,
         // `H 0`, `G 0`, `n`).
@@ -222,7 +222,8 @@ impl Cod2Server {
                 level.begin(slot);
             }
         }
-        self.write_engine_configstrings();
+        // No rewrite of configstrings 0 and 1: the new `sv_serverid` (flag
+        // 8) reaches 1 at the next frame's head (cod2-protocol.md 15.4.1.5).
         Ok(())
     }
 
@@ -252,47 +253,73 @@ impl Cod2Server {
         self.set_cvar("g_gametype", &gametype);
     }
 
-    /// `SV_ChangeMaxClients` (0x8092eee) at a spawn: `SV_BoundMaxClients`
-    /// (0x8092d92) takes a latched `sv_maxclients` and lifts it to the
-    /// highest slot in use past `CS_ZOMBIE`, plus one, so no client is
-    /// cut; the slots follow (cod2-protocol.md 15.4.1.3).
+    /// `SV_ChangeMaxClients` (0x8092eee) at a spawn: the highest slot below
+    /// `sv_maxclients` in use past `CS_ZOMBIE`, plus one, is the count;
+    /// `SV_BoundMaxClients` (0x8092d92) takes a latched value, clears the
+    /// modified byte and lifts the dvar to the count, which sets it again,
+    /// so no client in reach is cut. A new value keeps the first count
+    /// slots (cod2-protocol.md 15.4.1.3, 15.4.1.4).
     pub(super) fn change_max_clients(&mut self) {
-        self.game.cvars.apply_latched_of(&["sv_maxclients"]);
+        let old = atoi(self.game.cvars.get("sv_maxclients"));
         let count = self
             .core
             .clients
             .iter()
             .rposition(|c| c.as_ref().is_some_and(|c| c.state != State::Zombie))
             .map_or(1, |i| i + 1);
+        self.game.cvars.apply_latched_of(&["sv_maxclients"]);
+        self.game.cvars.clear_modified("sv_maxclients");
         let n = atoi(self.game.cvars.get("sv_maxclients"));
         if n < count as i32 {
             self.game.cvars.set("sv_maxclients", &count.to_string());
         }
         let n = atoi(self.game.cvars.get("sv_maxclients"));
-        self.game.maxclients_bound = n;
-        self.resize_slots(n);
+        if n != old {
+            self.core.clients.truncate(count);
+        }
+        // Retail keeps the slots past an unchanged value, which its loops
+        // never reach, and segfaults when a script raises it over them.
+        self.game.past_maxclients.clear();
+        let n = (n.max(1) as usize).min(crate::server::MAX_CLIENTS);
+        self.core.clients.resize_with(n, || None);
+        self.game.cfg.max_clients = n;
     }
 
-    /// The client slots at `n` (`sv_maxclients`, clamped to vcod's slots).
-    /// A slot cut goes without a word: retail's loops just stop short of
-    /// it, and a client past them hears nothing again. Retail's array
-    /// stays put on a `fast_restart` and one that grows segfaults it; vcod
-    /// grows the slots.
-    fn resize_slots(&mut self, n: i32) {
-        let n = (n.max(1) as usize).min(crate::server::MAX_CLIENTS);
+    /// The engine's loops read the live `sv_maxclients`, not the array's
+    /// size: slots past it move aside into `past_maxclients`, unvisited,
+    /// and come back when it rises before the next spawn. A script's
+    /// `setCvar` takes effect here, after the frame. Retail reads past its
+    /// array when the value is over it and segfaults; vcod stops at the
+    /// array (cod2-protocol.md 15.4.1.4).
+    pub(super) fn follow_maxclients(&mut self) {
+        let len = self.core.clients.len();
+        let array = len + self.game.past_maxclients.len();
+        let n = atoi(self.live_cvars().get("sv_maxclients"));
+        let n = (n.max(1) as usize).min(array);
+        if n < len {
+            self.forget_brains_from(n);
+            let past = self.core.clients.split_off(n);
+            self.game.past_maxclients.splice(0..0, past);
+        } else if n > len {
+            let back = self.game.past_maxclients.drain(..n - len);
+            self.core.clients.extend(back);
+        }
+    }
+
+    /// Forgets the bot brains in the slots from `n` on, which the engine
+    /// stops visiting; their clients go without a word.
+    fn forget_brains_from(&mut self, n: usize) {
         for slot in n..self.core.clients.len() {
-            let Some(c) = self.core.clients[slot].take() else {
+            let Some(c) = self.core.clients[slot].as_ref() else {
                 continue;
             };
-            log::info!("cod2: client {slot} past sv_maxclients {n}, cut off");
+            log::info!("cod2: client {slot} past sv_maxclients {n}");
             if c.bot
                 && let Some(b) = self.game.bots.as_mut()
             {
                 b.remove(slot);
             }
         }
-        self.core.clients.resize_with(n, || None);
-        self.game.cfg.max_clients = n;
     }
 
     /// Whether `gametype`'s script reads: `maps/mp/gametypes/<g>.gsc` in
@@ -429,6 +456,12 @@ impl Cod2Server {
                 .map_or("main".to_string(), |n| n.to_string_lossy().into_owned()),
             g => g.to_string(),
         };
+        // `SV_SpawnServer` (0x8093740) and the in-place restart (0x808bf16)
+        // clear a script's serverinfo mark walking the sorted list from the
+        // first dvar registered, `sv_cheats` (cod2-protocol.md 15.4.1.5).
+        self.game
+            .cvars
+            .clear_flags_from("sv_cheats", crate::cvars::flag::SCRIPT_SERVERINFO);
         let info = self.serverinfo();
         self.game
             .game_log

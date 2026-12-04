@@ -5,7 +5,12 @@
 //! over rcon; and the latch the console's set holds for the next load
 //! (`toujane_latch.txt`, 15.4.1.2); `probe_slots.gsc`'s test clients
 //! against a latched `sv_maxclients` and `g_gametype` at each load
-//! (`toujane_slots_*.txt`, 15.4.1.3). Needs `COD2_DIR`.
+//! (`toujane_slots_*.txt`, 15.4.1.3), and against the script's own
+//! `setCvar("sv_maxclients")` (15.4.1.4); `probe_serverinfo.gsc`'s script
+//! sets of serverinfo and systeminfo dvars against `getstatus` and a
+//! client's configstrings 0 and 1 (`toujane_serverinfo.txt`, 15.4.1.5);
+//! `probe_mirror.gsc`'s `makeCvarServerInfo` against a client's dvar mirror
+//! lines (`toujane_mirror.txt`, 15.4.1.7). Needs `COD2_DIR`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -16,15 +21,20 @@ const GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_engine_
 const RETAIL: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_engine.txt");
 const LATCH: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_latch.txt");
 const SLOTS_GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_slots.gsc");
-const SLOTS: [&str; 3] = [
+const SLOTS: [&str; 7] = [
     include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_restart.txt"),
     include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_fast.txt"),
     include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_gametype.txt"),
+    include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_raise.txt"),
+    include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_script.txt"),
+    include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_setback.txt"),
+    include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_relatch.txt"),
 ];
-
-/// The rcon commands whose replies vcod does not model yet: a colour
-/// dvar's domain line.
-const UNMODELLED: &[&str] = &["g_TeamColor_Allies"];
+const SERVERINFO_GSC: &str =
+    include_str!("../../../cod2/tests/fixtures/dvars/probe_serverinfo.gsc");
+const SERVERINFO: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_serverinfo.txt");
+const MIRROR_GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_mirror.gsc");
+const MIRROR: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_mirror.txt");
 
 /// `capture`'s `made by:` line's quoted `name='...'` value.
 fn made_by(capture: &str, name: &str) -> String {
@@ -155,9 +165,6 @@ fn the_engine_dvars_keep_their_domains_like_retail() {
         .collect();
     assert_eq!(refused, console);
     for (cmd, reply) in rcon_blocks(RETAIL) {
-        if UNMODELLED.contains(&cmd) {
-            continue;
-        }
         assert_eq!(exec(&mut sv, cmd), reply, "rcon {cmd}");
     }
 }
@@ -241,6 +248,19 @@ fn probe_lines(sv: &Cod2Server) -> Vec<String> {
     })
 }
 
+/// A server on mp_toujane running `gsc` as the gametype `name`, retail's
+/// 20 slots, its config executed and not yet loaded.
+fn gametype_server(name: &str, gsc: &str, fs: &vcod_common::pk3::Pk3Fs, t: Instant) -> Cod2Server {
+    let mut cfg = super::tests::cfg("mp_toujane");
+    cfg.gametype = name.into();
+    cfg.hostname = "CoD2Host".into();
+    cfg.max_clients = 20;
+    cfg.gametype_script = Some((format!("maps/mp/gametypes/{name}"), gsc.to_string()));
+    let mut sv = Cod2Server::new(cfg, 7, t);
+    sv.exec_default_cfg(fs);
+    sv
+}
+
 /// `sv` run on 50 ms frames for `secs`.
 fn run_for(sv: &mut Cod2Server, t: &mut Instant, secs: f32) {
     for _ in 0..(secs * 20.0) as usize {
@@ -254,8 +274,11 @@ fn run_for(sv: &mut Cod2Server, t: &mut Instant, secs: f32) {
 /// `map_restart` or `map` lifts the count to the clients, a `fast_restart`
 /// restarts in place, cuts the slots and keeps the running script while
 /// serverinfo reads the new dvars, and the next one spawns; a gametype with
-/// no script reads `dm`. Each query, `status`'s slots, the two info
-/// strings' counts and gametype and each level's PROBE lines like retail's.
+/// no script reads `dm`. A script's `sv_maxclients` stops the loops at
+/// once, a set back brings the slots back, and either way the next
+/// `fast_restart` spawns. Each query (`sv_serverid` included), `status`'s
+/// slots, the two info strings' counts and gametype and each level's PROBE
+/// lines like retail's, the made by line's sleeps run as frames.
 #[test]
 fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -265,16 +288,7 @@ fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
     for capture in SLOTS {
         let what = capture.lines().nth(2).unwrap_or("");
         let mut t = Instant::now();
-        let mut cfg = super::tests::cfg("mp_toujane");
-        cfg.gametype = "probe_slots".into();
-        cfg.hostname = "CoD2Host".into();
-        cfg.max_clients = 20;
-        cfg.gametype_script = Some((
-            "maps/mp/gametypes/probe_slots".into(),
-            SLOTS_GSC.to_string(),
-        ));
-        let mut sv = Cod2Server::new(cfg, 7, t);
-        sv.exec_default_cfg(&*fs);
+        let mut sv = gametype_server("probe_slots", SLOTS_GSC, &fs, t);
         let srv = if capture.lines().nth(1).is_some_and(|l| l.contains("SRV='")) {
             made_by(capture, "SRV")
         } else {
@@ -287,7 +301,14 @@ fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
         sv.load(Some(fs.clone())).expect("load probe_slots");
         run_for(&mut sv, &mut t, 2.5);
         let mut ours = Vec::new();
-        for (oob, cmd, reply) in blocks(capture) {
+        let rcon = made_by(capture, "RCON");
+        let mut blocks = blocks(capture).into_iter();
+        for item in rcon.split('|') {
+            if let Some(secs) = item.strip_prefix("sleep:") {
+                run_for(&mut sv, &mut t, secs.parse().expect("seconds"));
+                continue;
+            }
+            let (oob, cmd, reply) = blocks.next().expect("a block");
             if oob {
                 t += Duration::from_millis(50);
                 assert_eq!(
@@ -300,13 +321,6 @@ fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
             if loads(cmd) {
                 ours.extend(probe_lines(&sv));
                 exec(&mut sv, cmd);
-                run_for(&mut sv, &mut t, 2.0);
-                continue;
-            }
-            // vcod keeps the id off the dvar table.
-            if cmd == "sv_serverid" {
-                let id = format!("\"sv_serverid\" is: \"{}^7\"", sv.game.server_id);
-                assert!(reply.starts_with(&id), "{what}: {id} {reply}");
                 continue;
             }
             let got = exec(&mut sv, cmd);
@@ -320,4 +334,178 @@ fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
         let retail: Vec<&str> = capture.lines().filter(|l| l.starts_with("PROBE")).collect();
         assert_eq!(ours, retail, "{what}");
     }
+}
+
+/// Configstrings 0 and 1 as a client last got them, and each change since
+/// as its `d <index> <value>`.
+struct Sent {
+    seen: [String; 2],
+    commands: Vec<String>,
+}
+
+impl Sent {
+    fn new(sv: &Cod2Server) -> Self {
+        let seen = [0, 1].map(|i| sv.configstring(i).to_string());
+        Sent {
+            seen,
+            commands: Vec::new(),
+        }
+    }
+
+    fn watch(&mut self, sv: &Cod2Server) {
+        for i in 0..2 {
+            if sv.configstring(i) != self.seen[i] {
+                self.seen[i] = sv.configstring(i).to_string();
+                self.commands.push(format!("d {i} {}", self.seen[i]));
+            }
+        }
+    }
+}
+
+/// [`run_for`], watching configstrings 0 and 1 after each frame.
+fn run_watching(sv: &mut Cod2Server, t: &mut Instant, secs: f32, sent: &mut Sent) {
+    for _ in 0..(secs * 20.0) as usize {
+        *t += Duration::from_millis(50);
+        sv.tick_frames(*t, 1);
+        sent.watch(sv);
+    }
+}
+
+/// A script's `setCvar` of a serverinfo or systeminfo dvar mid-level:
+/// `getstatus` and the console's `serverinfo` and `systeminfo` read the
+/// dvars at once; configstring 0 or 1 is written again at the next frame's
+/// head only when a write changed a flagged dvar, so a mark added with no
+/// change waits; a `fast_restart` writes neither and clears the script's
+/// mark past `sv_cheats` only. The `getstatus` info lines, the console's
+/// replies, the PROBE lines and every `d 0` and `d 1` the client got, in
+/// order, like retail's.
+#[test]
+fn a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let mut t = Instant::now();
+    let mut sv = gametype_server("probe_serverinfo", SERVERINFO_GSC, &fs, t);
+    sv.load(Some(Rc::new(fs))).expect("load probe_serverinfo");
+    run_for(&mut sv, &mut t, 1.5);
+    let mut sent = Sent::new(&sv);
+    let mut ours = Vec::new();
+    let rcon = made_by(SERVERINFO, "RCON");
+    let mut blocks = blocks(SERVERINFO).into_iter();
+    for item in rcon.split('|') {
+        if let Some(secs) = item.strip_prefix("sleep:") {
+            run_watching(&mut sv, &mut t, secs.parse().expect("seconds"), &mut sent);
+            continue;
+        }
+        let (oob, cmd, reply) = blocks.next().expect("a block");
+        if oob {
+            let got = ask(&mut sv, cmd, t);
+            assert_eq!(got.lines().nth(1), reply.lines().nth(1), "{cmd}");
+        } else if loads(cmd) {
+            ours.extend(probe_lines(&sv));
+            exec(&mut sv, cmd);
+        } else {
+            assert_eq!(exec(&mut sv, cmd), reply, "rcon {cmd}");
+        }
+        sent.watch(&sv);
+    }
+    ours.extend(probe_lines(&sv));
+    let retail: Vec<&str> = SERVERINFO
+        .lines()
+        .filter(|l| l.starts_with("PROBE"))
+        .collect();
+    assert_eq!(ours, retail);
+    let retail: Vec<&str> = (SERVERINFO.lines())
+        .filter_map(|l| l.strip_prefix("C ")?.split_once(' ').map(|(_, c)| c))
+        .filter(|c| c.starts_with("d 0 ") || c.starts_with("d 1 "))
+        .collect();
+    assert_eq!(sent.commands, retail);
+}
+
+/// [`run_for`] with a spectator: one packet a frame, a cmd once it holds a
+/// gamestate (its `cp` queued then), and each server command it parsed.
+fn run_client(
+    sv: &mut Cod2Server,
+    cl: &mut vcod_cod2::net::Client,
+    fs: &vcod_common::pk3::Pk3Fs,
+    t: &mut Instant,
+    secs: f32,
+    got: &mut Vec<String>,
+) {
+    for _ in 0..(secs * 20.0) as usize {
+        let pkt = if cl.parser.gamestate.is_some() {
+            let base = cl.parser.snapshot().map_or(0, |s| s.server_time.raw());
+            let cmd = cl.idle_cmd(base + super::FRAME_MS);
+            cl.build_packet(&[cmd]).unwrap()
+        } else {
+            cl.build_packet(&[]).unwrap()
+        };
+        sv.handle_packet(super::tests::addr(), &pkt, *t);
+        *t += Duration::from_millis(50);
+        sv.tick_frames(*t, 1);
+        for (_, p) in sv.take_outgoing() {
+            let Ok(Some(parsed)) = cl.receive(&p) else {
+                continue;
+            };
+            if parsed.gamestate {
+                let gs = cl.parser.gamestate.as_ref().unwrap();
+                fs.clear_references();
+                fs.touch("maps/mp/mp_toujane.d3dbsp");
+                let cp =
+                    vcod_cod2::net::pure::pure_command(fs, gs.checksum_feed, gs.configstring(1));
+                cl.add_reliable(&cp);
+            }
+            got.extend(
+                parsed
+                    .commands
+                    .iter()
+                    .map(|(_, c)| String::from_utf8_lossy(c).into_owned()),
+            );
+        }
+    }
+}
+
+/// `makeCvarServerInfo` mid-level: a fresh dvar, or a mark on one that
+/// exists, changes nothing until a write changes a mirrored dvar; the next
+/// frame's head then walks the mirrored dvars in sorted order, a known one
+/// sending its value, one new to the block its name in the first empty
+/// slot and then its value, an unchanged value nothing. The PROBE lines and
+/// every mirror `d` the client got, in order, like retail's.
+#[test]
+fn a_fresh_mirrored_dvar_waits_then_takes_the_first_empty_slot_like_retail() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let fs = Rc::new(fs);
+    let mut t = Instant::now();
+    let mut sv = gametype_server("probe_mirror", MIRROR_GSC, &fs, t);
+    sv.load(Some(fs.clone())).expect("load probe_mirror");
+    let mut cl = super::tests::connect(&mut sv, t);
+    let mut got = Vec::new();
+    let rcon = made_by(MIRROR, "RCON");
+    let mut blocks = rcon_blocks(MIRROR).into_iter();
+    for item in rcon.split('|') {
+        if let Some(secs) = item.strip_prefix("sleep:") {
+            let secs = secs.parse().expect("seconds");
+            run_client(&mut sv, &mut cl, &fs, &mut t, secs, &mut got);
+            continue;
+        }
+        let (cmd, reply) = blocks.next().expect("a block");
+        assert_eq!(exec(&mut sv, cmd), reply, "rcon {cmd}");
+    }
+    let retail: Vec<&str> = MIRROR.lines().filter(|l| l.starts_with("PROBE")).collect();
+    assert_eq!(probe_lines(&sv), retail);
+    let (first, last) = vcod_cod2::net::PROTOCOL_118.cs.cvar_names;
+    let mirror = first..=vcod_cod2::net::PROTOCOL_118.cs.cvar_values + last - first;
+    let in_mirror = |c: &&str| {
+        let i = c.strip_prefix("d ").and_then(|c| c.split_once(' '));
+        i.and_then(|(i, _)| i.parse().ok())
+            .is_some_and(|i| mirror.contains(&i))
+    };
+    let ours: Vec<&str> = got.iter().map(String::as_str).filter(in_mirror).collect();
+    let retail: Vec<&str> = (MIRROR.lines())
+        .filter_map(|l| l.strip_prefix("C ")?.split_once(' ').map(|(_, c)| c))
+        .filter(in_mirror)
+        .collect();
+    assert_eq!(ours, retail);
 }

@@ -278,6 +278,7 @@ impl crate::engine::GameModule for Cod4Game {
         e.run_console();
     }
     fn configstrings_head(e: &mut Cod4Server) {
+        e.refresh_info_configstrings();
         e.broadcast_configstrings();
     }
     fn bots(e: &mut Cod4Server) {
@@ -397,6 +398,15 @@ impl conn::ConnGame for Cod4Game {
     fn write_configstring(e: &mut Cod4Server, i: usize, value: &str) {
         e.write_configstring(i, value);
     }
+    /// `SVC_Status` (0x817661b) and `SV_Serverinfo_f` (0x816c649) read
+    /// the dvars, not configstring 0 (cod4-handshake.md 2.1).
+    fn serverinfo(e: &Cod4Server) -> String {
+        e.serverinfo()
+    }
+    /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x816c611).
+    fn systeminfo(e: &Cod4Server) -> String {
+        e.systeminfo_dvars()
+    }
     fn flushed(e: &mut Cod4Server) {
         e.drain_game_log();
     }
@@ -502,6 +512,18 @@ impl Cod4Server {
         for name in oob::ARCHIVED {
             cvars.respell(name);
             cvars.add_flags(name, crate::cvars::flag::ARCHIVE);
+        }
+        // 1.7's serverinfo (4) and systeminfo (8) dvars, whose writes
+        // rewrite configstrings 0 and 1 (cod4-handshake.md 2.1).
+        {
+            use crate::cvars::flag;
+            cvars.clear_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO);
+            for name in oob::SERVERINFO {
+                cvars.add_flags(name, flag::SERVERINFO);
+            }
+            for name in oob::SYSTEMINFO.iter().chain(&["sv_serverid"]) {
+                cvars.add_flags(name, flag::SYSTEMINFO);
+            }
         }
         cvars.set("sv_hostname", &cfg.hostname);
         cvars.set("ui_hostname", &cfg.hostname);
@@ -618,6 +640,10 @@ impl Cod4Server {
         if let Some(mut old) = self.game.level.take() {
             self.game.cvars = std::mem::take(&mut old.rt.host.cvars);
         }
+        // `SV_SpawnServer` clears every script serverinfo mark (0x8174bd0).
+        self.game
+            .cvars
+            .clear_flags(crate::cvars::flag::SCRIPT_SERVERINFO);
         self.game.server_id = conn::spawn_server_id(self.game.server_id);
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
         self.game.start_frame = Some(self.core.sv_time_ms);
@@ -766,7 +792,6 @@ impl Cod4Server {
         if name.eq_ignore_ascii_case("g_gametype") && self.game.level.is_none() {
             self.game.cfg.gametype = value.to_string();
         }
-        self.write_engine_configstrings();
     }
 
     pub fn cvar(&self, name: &str) -> &str {
@@ -792,8 +817,11 @@ impl Cod4Server {
         self.int("sv_pure") != 0
     }
 
-    /// Configstrings 0, 1 and 2 and the dvar mirror (20..147, 148..275).
+    /// Configstrings 0, 1 and 2 and the dvar mirror (20..147, 148..275),
+    /// written at a spawn, which clears their modified bits (0x8174fe4..
+    /// 0x8175033).
     fn write_engine_configstrings(&mut self) {
+        use crate::cvars::flag;
         self.core.configstrings[0] = self.serverinfo();
         self.core.configstrings[1] = self.systeminfo();
         // `CS_GAME_VERSION`: `cod` on every 1.7 capture.
@@ -801,10 +829,65 @@ impl Cod4Server {
         if let Err(e) = self.game.cvars().write_mirror(&mut self.core.configstrings) {
             log::warn!("cod4: {e:?}");
         }
+        self.game
+            .cvars_mut()
+            .take_modified_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO | flag::MIRRORED);
     }
 
-    /// `Dvar_InfoString(0x404)`: configstring 0 and `getstatus`'s info,
-    /// case-folded order.
+    /// `SV_PreFrame`'s configstrings (0x8176f5d..0x8176fd4): 0 again when
+    /// a write changed a serverinfo dvar (4, or a script's 0x400) since the
+    /// last frame, 1 when a systeminfo one (8), the mirror when a mirrored
+    /// one, each sent at once and only where it changed
+    /// (cod4-handshake.md 2.1).
+    fn refresh_info_configstrings(&mut self) {
+        use crate::cvars::flag;
+        if self
+            .game
+            .cvars_mut()
+            .take_modified_flags(flag::ANY_SERVERINFO)
+        {
+            let info = self.serverinfo();
+            self.set_engine_configstring(0, info);
+        }
+        if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
+            let info = self.systeminfo();
+            self.set_engine_configstring(1, info);
+        }
+        if self.game.cvars_mut().take_modified_flags(flag::MIRRORED) {
+            let mut cs = self.core.configstrings.clone();
+            if let Err(e) = self.game.cvars().write_mirror(&mut cs) {
+                log::warn!("cod4: {e:?}");
+                return;
+            }
+            // Each dvar's name, then its value.
+            let (first, last) = PROTOCOL_17.cs.cvar_names;
+            let values = PROTOCOL_17.cs.cvar_values;
+            for n in 0..=last - first {
+                for i in [first + n, values + n] {
+                    let v = std::mem::take(&mut cs[i]);
+                    self.set_engine_configstring(i, v);
+                }
+            }
+        }
+    }
+
+    /// `SV_SetConfigstring` of an engine string: nothing when unchanged,
+    /// else the table and `d <index> <string>` to every client past
+    /// `CS_CONNECTED`.
+    fn set_engine_configstring(&mut self, i: usize, value: String) {
+        if self.core.configstrings[i] == value {
+            return;
+        }
+        if let Some(sent) = self.core.sent_configstrings.get_mut(i) {
+            sent.clone_from(&value);
+        }
+        self.send_to_all(&format!("d {i} {value}"));
+        self.core.configstrings[i] = value;
+    }
+
+    /// `Dvar_InfoString(0x404)` over the live dvars: configstring 0,
+    /// `getstatus`'s info and the console's `serverinfo`, case-folded
+    /// order.
     fn serverinfo(&self) -> String {
         serverinfo_of(self.game.cvars())
     }
@@ -846,10 +929,21 @@ impl Cod4Server {
         self.game.log.shutdown(lines, at, gamelog::SHUTDOWN);
     }
 
-    /// Configstring 1: the systeminfo dvars, the pure lists (none off
-    /// pure), the fastfiles, `sv_serverid`, and `\fs_game\\` last with
-    /// `fs_game` empty (VERIFIED live on all four captures).
+    /// Configstring 1: [`Self::systeminfo_dvars`], and `\fs_game\\` last
+    /// with `fs_game` empty (0x817417b; VERIFIED live on all four
+    /// captures).
     fn systeminfo(&self) -> String {
+        let mut s = self.systeminfo_dvars();
+        if self.game.cvars().get("fs_game").is_empty() {
+            s.push_str("\\fs_game\\\\");
+        }
+        s
+    }
+
+    /// `Dvar_InfoString(8)`: the systeminfo dvars, the pure lists (none off
+    /// pure), the fastfiles, `sv_serverid` and a set `fs_game`, the
+    /// console's `systeminfo`.
+    fn systeminfo_dvars(&self) -> String {
         let mut pairs: Vec<(String, String)> = oob::SYSTEMINFO
             .iter()
             .map(|n| (n.to_string(), self.game.cvars().get(n).to_string()))
@@ -900,15 +994,11 @@ impl Cod4Server {
         pairs.push(("sv_pure".into(), u8::from(self.pure()).to_string()));
         // A set `fs_game` sorts with the rest; an empty one trails
         // (VERIFIED live, cod4-fastfile.md 13).
-        let fs_game = self.game.cvars().get("fs_game").to_string();
+        let fs_game = self.game.cvars().get("fs_game");
         if !fs_game.is_empty() {
-            pairs.push(("fs_game".into(), fs_game.clone()));
+            pairs.push(("fs_game".into(), fs_game.to_string()));
         }
-        let mut s = info_sorted(pairs.into_iter());
-        if fs_game.is_empty() {
-            s.push_str("\\fs_game\\\\");
-        }
-        s
+        info_sorted(pairs.into_iter())
     }
 
     /// `SV_MasterHeartbeat("COD-4")` (0x81780e4): at `dedicated 2` only,
@@ -1477,7 +1567,6 @@ impl Cod4Server {
     /// Every changed configstring as `d <index> <string>` to the clients
     /// holding a table (`SV_SetConfigstring`, Q3's form).
     fn broadcast_configstrings(&mut self) {
-        self.write_engine_configstrings();
         let changed: Vec<usize> = (0..self.core.configstrings.len())
             .filter(|&i| self.core.sent_configstrings.get(i) != Some(&self.core.configstrings[i]))
             .collect();
@@ -1685,12 +1774,15 @@ impl Cod4Server {
 }
 
 /// `Dvar_InfoString(0x404)` over `cvars`: configstring 0, `getstatus`'s
-/// info and the log's `InitGame` line, case-folded order.
+/// info and the log's `InitGame` line, case-folded order. A script's
+/// `setDvar(name, value, true)` adds its dvar (cod4-handshake.md 2.1).
 fn serverinfo_of(cvars: &crate::cvars::Cvars) -> String {
+    let marked = cvars.info_pairs(crate::cvars::flag::SCRIPT_SERVERINFO);
     info_sorted(
         oob::SERVERINFO
             .iter()
-            .map(|n| (n.to_string(), cvars.get(n).to_string())),
+            .map(|n| (n.to_string(), cvars.get(n).to_string()))
+            .chain(marked.map(|(k, v)| (k.to_string(), v.to_string()))),
     )
 }
 
@@ -2019,6 +2111,8 @@ mod perk_tests;
 mod planefx_ab;
 #[cfg(test)]
 mod prematch_ab;
+#[cfg(test)]
+mod serverinfo_ab;
 #[cfg(test)]
 mod shock_tests;
 #[cfg(test)]

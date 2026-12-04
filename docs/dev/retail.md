@@ -34,7 +34,10 @@ them on vcod.
   probe is done (`tools/rcon_lines.py`) and prints the replies after the
   `PROBE` lines; a `sleep:<s>` item waits, for a command that reloads the
   map, and an `oob:<packet>` item sends a connectionless packet
-  (`oob:getstatus`). The server archives its dvars to `config_mp_server.cfg` in
+  (`oob:getstatus`). `CLIENT='<cmd>'` starts a client in the namespace
+  ahead of the rcon commands (`spectate 127.0.0.1:$PORT --secs <n>`) and
+  prints the server commands it got last, as `C <ms> <text>`
+  (`cod2-protocol.md` 15.4.1.5). The server archives its dvars to `config_mp_server.cfg` in
   `COD2_HOME` and reads them back on the next run (`sv_maxclients`,
   `sv_hostname`), so a capture that sets one wants a fresh `COD2_HOME`. A long `SRV` can lose the `+map`, and the server never
   loads a level: an 834-byte command line did, a 749-byte one loaded.
@@ -47,8 +50,12 @@ them on vcod.
   `SetupCallbacks()` line and sets `level.script`. `DEVELOPER` and
   `PRE_MAP_ARGS='+set developer 0'` set the cvar (it must come before the
   map); a runtime error shows as `PROBE_FATAL` only at `developer 1`, below
-  it the engine logs a stack trace and runs on. `PROBE_UNTIL`, `PORT` (28975)
-  and `SECS` work as for CoD2. `GDB_PY=<absolute path>` runs the server under
+  it the engine logs a stack trace and runs on. `PROBE_UNTIL`, `PORT` (28975),
+  `SECS`, `RCON` (password `probe`) and `CLIENT` work as for CoD2. `CLIENT`
+  takes `cod4_probe` by absolute path (the server's shell runs in its
+  tree), its `server command <n>: <text>` lines printed as `C <n> <text>`,
+  and needs `DEVELOPER=0`: at 1 the server refuses every connect
+  (`cod4-handshake.md` 1, 2.1). `GDB_PY=<absolute path>` runs the server under
   gdb with that script; `tools/re/cod4_trace_gdb.py` logs each
   `physicsTrace`, `playerPhysicsTrace` and `bulletTrace` with its `trace_t`,
   the kernel arm that wrote its fraction last and what the builtin returns

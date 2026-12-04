@@ -1299,14 +1299,28 @@ otherwise.
 
 - A `fast_restart` (every script `map_restart`) restarts in place whatever
   `g_gametype` reads: the running script runs again under the new value.
-  Only a changed `sv_maxclients` spawns. A test that wants the new
+  Only `sv_maxclients`' modified bit spawns: any write that moved it since
+  the last spawn, set back or not, the spawn's own raise to the clients
+  included (15.4.1.4). A test that wants the new
   gametype's script runs `map_restart` or `map`. `cfg.gametype` is the
   running script; serverinfo and `getinfo` read the dvar
   (`cod2-protocol.md` 15.4.1.3).
-- `EngineCore::clients` follows `sv_maxclients` at each load: a spawn
-  lifts the dvar to the highest slot in use, an in-place restart cuts the
-  slots past it. Index a slot through `clients.len()`, never
-  `cfg.max_clients` from startup (15.4.1.3).
+- `EngineCore::clients` follows the live `sv_maxclients`: a spawn lifts
+  the dvar to the highest slot in use and resizes; between spawns the
+  slots past it (a script's `setCvar`, an in-place restart's latch) wait
+  in `Cod2Game::past_maxclients`, outside every engine loop. Index a slot
+  through `clients.len()`, never `cfg.max_clients` from startup (15.4.1.3,
+  15.4.1.4).
+- Configstrings 0, 1 and the dvar mirror change only at the next frame's
+  head, and only when a write changed a dvar with bit 4 (or a script's
+  mark), 8, or a mirrored one (`Cvars::take_modified_flags`); `getstatus`,
+  `serverinfo` and `systeminfo` read the live dvars. A test that writes a
+  dvar ticks a frame before reading configstring 0. A load clears a
+  script's `setCvar(.., true)` mark only on dvars sorted at or past
+  `sv_cheats` (`cod2-protocol.md` 15.4.1.5). A fresh `makeCvarServerInfo`
+  dvar reaches the mirror only with the next mirrored write, and then in
+  the block's first empty slot, not its sorted place: mid-level the block
+  is not sorted, only a spawn sorts it (15.4.1.7).
 
 ### CoD2 movement and collision
 
@@ -1366,6 +1380,14 @@ otherwise.
 
 ### CoD4 wire and netcode
 
+- Configstrings 0, 1 and the dvar mirror change only at the next frame's
+  head, and only when a write changed a dvar with bit 4 (or a script's
+  `setDvar(.., true)` mark), 8, or a mirrored one
+  (`Cvars::take_modified_flags`); `getstatus`, `serverinfo` and
+  `systeminfo` read the live dvars. `set_cvar` no longer rewrites them: a
+  test that sets a dvar ticks a frame before reading configstring 0. A
+  fresh `makeDvarServerInfo` dvar reaches the mirror only with the next
+  mirrored write (`cod4-handshake.md` 2.1).
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
   `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1
@@ -1554,6 +1576,14 @@ otherwise.
   mp_overgrown's slope, 105 stalled bot-ticks in one match. Keying the
   walk's turned views whole was measured and held, because the census's
   stalls rose (bot-navigation.md 3.13.44).
+- 1.7's `kill` wants `sv_cheats`, so a CoD4 bot's wedge `kill` is
+  refused and a bot held in a crease stays to the match's end.
+  mp_strike's crease at (-1763.1, -905.7, 22.0) holds a body on retail
+  too. A way out through the team menu (`spectator`, then the team once
+  the level has the bot spectating) was measured and held: the census's
+  stalls did not fall. The stock menu thread waits on one `menuresponse`
+  at a time, so a second `mr` in the same frame is lost
+  (bot-navigation.md 3.13.44.4, 3.13.44.6).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 
