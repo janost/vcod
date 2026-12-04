@@ -10001,7 +10001,8 @@ suicides 4 > 9; in total `stalled` 593 > 801 and deaths minus kills
 
 - Under "listed" a hull standing where no node is near, as at 3.13.50's
   (-1016, 8357, -128), is no longer offered to a bot to board, so no
-  ride begins there. INFERRED (the code).
+  ride begins there; 3.13.61's start-node build, held, planned those
+  rides from node 29237, 251 off, instead. INFERRED (the code).
 
 Left open:
 
