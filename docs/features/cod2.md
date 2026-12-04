@@ -212,7 +212,9 @@ levelshot` writes a resampled 128 x 128 `levelshots/<map>.tga`,
   or redirects to `sv_wwwBaseURL` (`sv_wwwDownload`).
 - `--set dedicated=2` heartbeats `master.cod.pm:20710` every three
   minutes, or the master `sv_master1` names, plus any in
-  `sv_master2`..`5`. Retail has no `sv_master` dvars.
+  `sv_master2`..`5`, and sends each a status every 10 minutes as retail
+  does ([cod2-protocol.md](../research/cod2-protocol.md) 17.6). Retail has
+  no `sv_master` dvars.
 - `g_log` writes 1.3's `games_mp.log`
   ([cod11-map-cycle.md](../research/cod11-map-cycle.md) 9).
 - Retail `CoD2MP_s.exe` 1.3 joins it, pure or not: menus, spawn, move,
@@ -339,8 +341,7 @@ Ranked by how much a player notices, worst first.
 1. **PunkBuster and CD key checks.** vcod runs no PunkBuster. vcod-server
    never asks the authorize server: an off-LAN client gets its challenge
    at once and its IP stands in for its ban guid. In its place one
-   public address holds at most `vc_maxClientsPerIP` slots (4). It does not send the
-   master the status retail sends every 10 minutes. The client reads no
+   public address holds at most `vc_maxClientsPerIP` slots (4). The client reads no
    CD key from the registry; set `VCOD_CDKEY` or enter it in the CD key
    menu, which saves it in vcod's config directory ([usage.md](../usage.md),
    "CD keys").
