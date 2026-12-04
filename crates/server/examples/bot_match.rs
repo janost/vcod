@@ -4953,10 +4953,15 @@ mod cod4 {
                 if trace.is_some_and(|(s, b, from, to)| {
                     s == seed && b == slot && (from..to).contains(&tick)
                 }) {
+                    let keys =
+                        level.players.get(slot).and_then(Option::as_ref).map(|p| {
+                            (p.oldcmd.forward_move, p.oldcmd.right_move, p.oldcmd.buttons)
+                        });
                     eprintln!(
-                        "TRACE t{tick} slot {slot} at {:.1?} vel {:.0?} pmf {:#x} gnd {} mantle {:?} wp {:.0?}",
+                        "TRACE t{tick} slot {slot} at {:.4?} vel {:.3?} yaw {:.3} keys {keys:?} pmf {:#x} gnd {} mantle {:?} wp {:.0?}",
                         ps.origin,
                         ps.velocity,
+                        ps.view_angles[1],
                         ps.pm_flags,
                         ps.ground_entity_num,
                         ps.mantle,
