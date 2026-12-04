@@ -565,10 +565,6 @@ const REPLAN_MS: i32 = 15_000;
 const ROAM_MIN: f32 = 1200.0;
 const ROAM_DRAWS: usize = 16;
 const ROAM_AHEAD_DRAWS: usize = 12;
-/// How far across and up or down a route may set off from the hull, from
-/// a node with a road off it, when the nearest node has none.
-const START_REACH: f32 = 256.0;
-const START_RISE: f32 = 64.0;
 /// The node expansions one plan may take.
 const PLAN_EXPANSIONS: usize = 30_000;
 /// Fit tests, about 3.5 us each on mp_foy, and cache lookups the warm
@@ -1024,7 +1020,7 @@ impl Server {
 /// The fit cache: whether a hull fits, by node point bits and fit radius.
 type FitCache = HashMap<([u32; 3], u32), bool>;
 
-/// A* from [`start_node`] to the node nearest `want` (for a roam a
+/// A* from the node nearest `at` to the node nearest `want` (for a roam a
 /// random far node with room to turn the hull, [`roam_node`] off the
 /// hull's `yaw`) over the nodes
 /// `hull` fits on, through `fit`, a node
@@ -1051,7 +1047,7 @@ fn plan_route(
         *fit.entry((node.to_array().map(f32::to_bits), r as u32))
             .or_insert_with(|| test_fit(collision, node, r))
     };
-    let from = start_node(g, at, |n| test(n, hull.half * FIT_SHARE))?;
+    let from = g.nearest(at.into())?;
     let to = match want {
         Some(p) => g.goal_node(p).or_else(|| g.nearest(p))?,
         // Ended where the hull's length did not turn, in a pocket or by the
@@ -1156,7 +1152,8 @@ fn search(
         }
         for m in g.next(n) {
             let q = g.nodes[m as usize];
-            if !plain_step(g, n, m) || shun(q) {
+            let plain = !g.has(n, m, |k| k.jump) && !g.has(n, m, |k| k.leap);
+            if !plain || (q.z - p.z).abs() > vcod_common::pmove::STEPSIZE || shun(q) {
                 continue;
             }
             let c = here + p.distance(q) + extra[m as usize].unwrap_or(0.0);
@@ -1179,50 +1176,6 @@ fn search(
     }
     path.reverse();
     (path.len() > 1).then_some(path)
-}
-
-/// Whether a hull drives edge `n -> m`: no jump or leap, and no higher or
-/// lower than a step.
-fn plain_step(g: &crate::nav::NavGraph, n: u32, m: u32) -> bool {
-    !g.has(n, m, |k| k.jump)
-        && !g.has(n, m, |k| k.leap)
-        && (g.nodes[m as usize].z - g.nodes[n as usize].z).abs() <= vcod_common::pmove::STEPSIZE
-}
-
-/// The node a route sets off from: the one nearest `at`, unless the hull
-/// `fits` on none of the nodes a [`plain_step`] off it, or none is near;
-/// then the nearest within [`START_REACH`] that it fits on with such a
-/// step off it. A hull placed where the nearest node had no road off it,
-/// or where no node was near, found no route and its driver got out
-/// without moving (bot-navigation.md 3.13.61).
-fn start_node(
-    g: &crate::nav::NavGraph,
-    at: glam::Vec3,
-    mut fits: impl FnMut(u32) -> bool,
-) -> Option<u32> {
-    let road = |n: u32, fits: &mut dyn FnMut(u32) -> bool| {
-        g.next(n).any(|m| plain_step(g, n, m) && fits(m))
-    };
-    let near = g.nearest(at.into());
-    if let Some(n) = near
-        && road(n, &mut fits)
-    {
-        return Some(n);
-    }
-    let score = |n: u32| {
-        let d = g.nodes[n as usize] - at;
-        d.truncate().length() + 4.0 * d.z.abs()
-    };
-    let mut around: Vec<u32> = g
-        .nodes_in_box(at, START_REACH, START_RISE)
-        .into_iter()
-        .filter(|&n| (g.nodes[n as usize] - at).truncate().length() <= START_REACH)
-        .collect();
-    around.sort_by(|&a, &b| score(a).total_cmp(&score(b)).then(a.cmp(&b)));
-    around
-        .into_iter()
-        .find(|&n| fits(n) && road(n, &mut fits))
-        .or(near)
 }
 
 /// Whether a route (`None` none found) leaves the hull at `at` more than
@@ -1851,46 +1804,6 @@ mod tests {
         let world = test_world(&[wall]);
         let short = plan(&g, &world, 10.0, 0, 4);
         assert_eq!(short.last(), Some(&1), "{short:?}");
-    }
-
-    /// A hull whose nearest node is hemmed in (node 0, posts on both its
-    /// neighbours), or that stands off the graph, sets off from the
-    /// nearest node it fits on with a road off it.
-    #[test]
-    fn a_route_sets_off_from_a_node_with_a_road_off_it() {
-        let g = grid(8, 3, 48.0);
-        let post = |x: f32, y: f32| {
-            (
-                Vec3::new(x - 8.0, y - 8.0, 0.0),
-                Vec3::new(x + 8.0, y + 8.0, 200.0),
-            )
-        };
-        let hemmed = test_world(&[post(48.0, 0.0), post(0.0, 48.0)]);
-        let open = test_world(&[]);
-        let hull = HullSize {
-            half: 10.0,
-            long: 10.0,
-        };
-        let route = |world, at: Vec3| {
-            let goal = g.nodes[7].to_array();
-            plan_route(
-                &g,
-                world,
-                &mut FitCache::new(),
-                hull,
-                at,
-                0.0,
-                Some(goal),
-                &[],
-                &mut 1,
-            )
-        };
-        assert_eq!(route(&hemmed, g.nodes[0]).map(|p| p[0]), Some(9));
-        assert_eq!(
-            route(&open, Vec3::new(-200.0, 0.0, 0.0)).map(|p| p[0]),
-            Some(0)
-        );
-        assert_eq!(route(&open, g.nodes[0]).map(|p| p[0]), Some(0));
     }
 
     /// The plan takes plain edges within a step: a jump edge, a leap edge
