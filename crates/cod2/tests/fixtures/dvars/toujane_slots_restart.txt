@@ -1,0 +1,115 @@
+# map mp_toujane
+# made by: RCON='status|oob:getstatus|oob:getinfo xxx|set sv_maxclients 8|map_restart|sleep:5|status|sv_maxclients|oob:getstatus|oob:getinfo xxx|set sv_maxclients 4|map mp_toujane|sleep:6|status|sv_maxclients|oob:getstatus' PROBE_UNTIL='PROBE done' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_slots.gsc (retail cod2_lnxded 1.3, pure, defaults, a fresh COD2_HOME, 2026-12-04)
+# twelve test clients, then sv_maxclients latched under them: map_restart and map keep them all
+PROBE load probe_slots probe_slots 20
+PROBE done
+PROBE load probe_slots probe_slots 11
+PROBE load probe_slots probe_slots 11
+# rcon status
+< map: mp_toujane
+< num score ping guid   name            lastmsg address               qport rate
+< --- ----- ---- ------ --------------- ------- --------------------- ----- -----
+<   0     0  999      0 bot1^7               1950 00000000.000000000000:256    0  5000
+<   1     0  999      0 bot2^7               1900 00000000.000000000000:512    0  5000
+<   2     0  999      0 bot3^7               1850 00000000.000000000000:768    0  5000
+<   3     0  999      0 bot4^7               1800 00000000.000000000000:1024    0  5000
+<   4     0  999      0 bot5^7               1750 00000000.000000000000:1280    0  5000
+<   5     0  999      0 bot6^7               1700 00000000.000000000000:1536    0  5000
+<   6     0  999      0 bot7^7               1650 00000000.000000000000:1792    0  5000
+<   7     0  999      0 bot8^7               1600 00000000.000000000000:2048    0  5000
+<   8     0  999      0 bot9^7               1550 00000000.000000000000:2304    0  5000
+<   9     0  999      0 bot10^7              1500 00000000.000000000000:2560    0  5000
+<  10     0  999      0 bot11^7              1450 00000000.000000000000:2816    0  5000
+< 
+# oob getstatus
+< statusResponse
+< \g_antilag\1\g_gametype\probe_slots\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 999 "bot1"
+< 0 999 "bot2"
+< 0 999 "bot3"
+< 0 999 "bot4"
+< 0 999 "bot5"
+< 0 999 "bot6"
+< 0 999 "bot7"
+< 0 999 "bot8"
+< 0 999 "bot9"
+< 0 999 "bot10"
+< 0 999 "bot11"
+# oob getinfo xxx
+< infoResponse
+< \challenge\xxx\protocol\118\hostname\CoD2Host\mapname\mp_toujane\clients\11\sv_maxclients\20\gametype\probe_slots\pure\1\kc\1\hw\1\mod\0\voice\0\pb\0
+# rcon set sv_maxclients 8
+< sv_maxclients will be changed upon restarting.
+# rcon map_restart
+# rcon status
+< map: mp_toujane
+< num score ping guid   name            lastmsg address               qport rate
+< --- ----- ---- ------ --------------- ------- --------------------- ----- -----
+<   0     0 CNCT      0 bot1^7              11750 00000000.000000000000:256    0  5000
+<   1     0 CNCT      0 bot2^7              11700 00000000.000000000000:512    0  5000
+<   2     0 CNCT      0 bot3^7              11650 00000000.000000000000:768    0  5000
+<   3     0 CNCT      0 bot4^7              11600 00000000.000000000000:1024    0  5000
+<   4     0 CNCT      0 bot5^7              11550 00000000.000000000000:1280    0  5000
+<   5     0 CNCT      0 bot6^7              11500 00000000.000000000000:1536    0  5000
+<   6     0 CNCT      0 bot7^7              11450 00000000.000000000000:1792    0  5000
+<   7     0 CNCT      0 bot8^7              11400 00000000.000000000000:2048    0  5000
+<   8     0 CNCT      0 bot9^7              11350 00000000.000000000000:2304    0  5000
+<   9     0 CNCT      0 bot10^7             11300 00000000.000000000000:2560    0  5000
+<  10     0 CNCT      0 bot11^7             11250 00000000.000000000000:2816    0  5000
+< 
+# rcon sv_maxclients
+< "sv_maxclients" is: "11^7" default: "20^7"
+<   Domain is any integer from 1 to 64
+# oob getstatus
+< statusResponse
+< \g_antilag\1\g_gametype\probe_slots\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\11\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 999 "bot1"
+< 0 999 "bot2"
+< 0 999 "bot3"
+< 0 999 "bot4"
+< 0 999 "bot5"
+< 0 999 "bot6"
+< 0 999 "bot7"
+< 0 999 "bot8"
+< 0 999 "bot9"
+< 0 999 "bot10"
+< 0 999 "bot11"
+# oob getinfo xxx
+< infoResponse
+< \challenge\xxx\protocol\118\hostname\CoD2Host\mapname\mp_toujane\clients\11\sv_maxclients\11\gametype\probe_slots\pure\1\kc\1\hw\1\mod\0\voice\0\pb\0
+# rcon set sv_maxclients 4
+< sv_maxclients will be changed upon restarting.
+# rcon map mp_toujane
+# rcon status
+< map: mp_toujane
+< num score ping guid   name            lastmsg address               qport rate
+< --- ----- ---- ------ --------------- ------- --------------------- ----- -----
+<   0     0 CNCT      0 bot1^7              23450 00000000.000000000000:256    0  5000
+<   1     0 CNCT      0 bot2^7              23400 00000000.000000000000:512    0  5000
+<   2     0 CNCT      0 bot3^7              23350 00000000.000000000000:768    0  5000
+<   3     0 CNCT      0 bot4^7              23300 00000000.000000000000:1024    0  5000
+<   4     0 CNCT      0 bot5^7              23250 00000000.000000000000:1280    0  5000
+<   5     0 CNCT      0 bot6^7              23200 00000000.000000000000:1536    0  5000
+<   6     0 CNCT      0 bot7^7              23150 00000000.000000000000:1792    0  5000
+<   7     0 CNCT      0 bot8^7              23100 00000000.000000000000:2048    0  5000
+<   8     0 CNCT      0 bot9^7              23050 00000000.000000000000:2304    0  5000
+<   9     0 CNCT      0 bot10^7             23000 00000000.000000000000:2560    0  5000
+<  10     0 CNCT      0 bot11^7             22950 00000000.000000000000:2816    0  5000
+< 
+# rcon sv_maxclients
+< "sv_maxclients" is: "11^7" default: "20^7"
+<   Domain is any integer from 1 to 64
+# oob getstatus
+< statusResponse
+< \g_antilag\1\g_gametype\probe_slots\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\11\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 999 "bot1"
+< 0 999 "bot2"
+< 0 999 "bot3"
+< 0 999 "bot4"
+< 0 999 "bot5"
+< 0 999 "bot6"
+< 0 999 "bot7"
+< 0 999 "bot8"
+< 0 999 "bot9"
+< 0 999 "bot10"
+< 0 999 "bot11"
