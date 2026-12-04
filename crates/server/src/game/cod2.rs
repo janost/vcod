@@ -367,6 +367,10 @@ pub struct Cod2Init {
     /// The last level's [`MapParts`], taken when they are this map's over
     /// the same paks.
     pub parts: Option<Rc<MapParts>>,
+    /// The cvars' `g_gametype` stands over the script's gametype: a
+    /// `fast_restart` keeps the running script while the dvar reads what
+    /// `SV_SetGametype` set (cod2-protocol.md 15.4.1.3).
+    pub keep_gametype_dvar: bool,
 }
 
 /// What a load builds off the map and the paks alone, the same for every
@@ -611,7 +615,9 @@ impl Cod2Level {
                 ..Rules::default()
             };
             drop(p);
-            cvars.set("g_gametype", gametype);
+            if !init.keep_gametype_dvar {
+                cvars.set("g_gametype", gametype);
+            }
             // `G_InitGame`'s registrations take a latched value; on a
             // `fast_restart` the running gametype stays.
             cvars.apply_latched_of(LATCHED_AT_LOAD);
