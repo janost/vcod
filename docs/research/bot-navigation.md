@@ -9798,6 +9798,123 @@ Left open: the bots meeting on the one-wide stair and landing and
 shunning each other in turn, seed 22's point goal off the north floor,
 and seed 83's window by the jump edges up to 180 under "stair".
 
+### 3.13.64 UO mp_rocket's crates on the upper floor: a drop's foot passed from the crate top, traced, held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master ed08add40 (3.13.60's door fix).
+3.13.60 left UO mp_rocket `re` seed 16's two windows untraced: bots 6
+and 4 at (9024, 6074, 379) and (9082, 6090, 338), waypoints (9024, 6049,
+379) and (9121, 6096, 338).
+
+**Re-measured.** `tmp/mg/measure.sh` sets `rocket_re` and `nook` on
+ed08add40 read 3.13.60's fix rows to the count: stalled 0, 57, 4, 9 and
+0, all of UO mp_rocket's in seed 16. VERIFIED (the runs).
+
+**The place.** Two crates stand on the upper floor west of the room at
+338: a body settled at x 9020 to 9040 stands on their tops at 379.1 for
+y 6100 to 6140 and 6030 to 6070, and on the floor at 340 to 344 in the
+gap between them, y 6080 and 6090. VERIFIED (a temporary lib test settling a
+body on a 10-unit grid, UO rules, the `re` script brushes unlinked as
+3.13.60's). The gap's node (9030, 6096, 342) links east to (9077, 6096,
+338); the north crate's top node (9024, 6137, 379) links to both. A bot
+on the crate top stops at x 9046.9 heading east. VERIFIED (the print).
+
+**The trace.** 3.13.60's temporary per-tick print, ticks of 50 ms, level
+time. VERIFIED (the print):
+
+- 77.70 s: bot 6, an attacker, jumps onto the north crate's top at
+  (9013.3, 6132.3, 379.1), its plan on to (9077, 6096, 338). No body
+  within 200.
+- 78.05 to 78.25 s: its x stops at 9046.9, it slides south to y 6101.2,
+  and the run-off check of `Follower::follow` (stopped short of a drop's
+  lip, the run on from rest not landing) avoids the edge from the crate
+  top. The plan round drops into the gap first: (9030, 6096, 342), then
+  (9077, 6096, 338).
+- 78.55 s: from (9034.0, 6116.7, 379.1), 21 across and 37 over the gap's
+  node, the follower passes that node (a walk edge's node is passed
+  within 48 of its height) and the bot heads for (9077, 6096, 338) from
+  the crate top. No failing re-proof of the walk on is logged. By 79.00 s
+  it stands pinned at (9046.9, 6096.2, 379.1).
+- 79.30 s: its stall circle sends it on an unstick spell
+  (`Follower::stuck`), which avoids the gap's edge east, one it never
+  stood on. It falls into the gap at y 6074 and plans round by the north,
+  (9022, 6151, 349).
+- 80.00 to 89.60 s: bot 4, a teammate bound east through the gap, comes
+  up; bot 6 shuns it (80.00 s), gives way to bot 8 (82.00 to 86.00 s) and
+  shuns bot 4 again (86.70 s). Bot 8 comes west through the gap, back from
+  an unstick spell at the door ((9274.9, 5841.1, 208.1) at 78.10 s, the
+  door edge avoided), shunning bots 4 and 6 (82.00 s). Bot 6 leaves by
+  the north at 89.60 s and bot 4 gets through the gap at 91.50 s: the
+  windows end at ticks 1751 and 1819.
+- No give-way chain: bots 4 and 6 give way to bot 8 together, and bot 4
+  to bot 6 (87.00 s) while bot 6 gives way to no one. It is not 3.13.38's
+  head-on pair either: bot 6 was pinned with no body near, and bot 8
+  shuns both, neither shunning it back.
+
+**The walk on from the crate top is a knife edge.** In the same lib
+test, the walk from the crate-top node to (9077.2, 6095.9) arrives; from
+(9034.0, 6116.7, 379.1) it arrives at four paces of five and falls at
+rest; from (9036.3, 6113.6, 379.1) it arrives at one of five; from
+(9046.9, 6103.3, 379.1) at none. VERIFIED (the walks). The bot's own run
+stops a unit or two north of where the body would slide off into the
+gap. INFERRED (the pinned origins against the settle grid).
+
+**The door, not explained.** Bot 8's door spell started with the bot at
+(9274.9, 5841.1, 208.1), steering at the edge's aim (9317, 5869), its
+speed falling from 132 to 0 in a tick; in the lib test the walk at that
+aim from there arrives. VERIFIED (the print, the walk). No entity is
+solid there: the entity lump holds lights, models and spawns round the
+door. VERIFIED (the entity lump). Not traced past that.
+
+**Not kept: a drop's foot passed only off its top's floor.** In
+`Follower::follow`, a node the edge into it drops more than a step onto
+did not count as reached while the body stood more than a step over it
+and within a step of that edge's top. Seed 16 then stalls 0: from the
+crate top bot 6 drops into the gap at its node and walks east. VERIFIED
+(the run, the print). A first version without the "more than a step
+over it" held bots on a stair at UO mp_rocket (10032, 4560, 343) 8 over
+the node and was dropped. VERIFIED (the print). The rule with it,
+measured against ed08add40 (`rocket_re` and `nook` my runs at ed08add40,
+`default` the controller's), stalled, gated, kills, deaths, falls,
+suicides. VERIFIED (the runs, `compare.sh`):
+
+| Set | ed08add40 | rule |
+|---|---|---|
+| `ship1` | 73, 114, 13 001, 13 008, 7, 7 | 98, 161, 13 039, 13 053, 14, 14 |
+| `ship2` | 126, 172, 12 857, 12 868, 10, 11 | 1, 116, 13 008, 13 031, 20, 23 |
+| `ship3` | 44, 69, 12 867, 12 873, 6, 6 | 123, 205, 12 863, 12 869, 5, 6 |
+| `ship1r` | 79, 117, 12 973, 12 983, 8, 10 | 43, 62, 12 954, 12 968, 14, 14 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 81, 0, 0, 0, 2, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 18, 18, 4164, 4164, 0, 0 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 93, 93, 2910, 2925, 0, 2 |
+| `rocket11` | 0, 207 145, 1632, 1632, 0, 0 | 16, 199 859, 1625, 1625, 0, 0 |
+| `rocketuo` | 57, 132 182, 946, 955, 0, 1 | 72, 126 522, 980, 992, 0, 1 |
+| `carentanre` | 4, 12 165, 1250, 1258, 0, 0 | 185, 15 143, 1249, 1254, 0, 0 |
+| `nook49` | 9, 361 408, 5448, 5450, 0, 2 | 0, 367 300, 5457, 5458, 0, 1 |
+| `nook49r` | 0, 363 700, 5338, 5341, 0, 3 | 0, 361 678, 5348, 5351, 0, 3 |
+| Total | 475, 1 077 072, 73 322, 73 393, 32, 40 | 730, 1 071 157, 73 597, 73 690, 55, 64 |
+
+- VERIFIED (the runs): stalled 475 to 730, falls 32 to 55 (the `ship`
+  draws), deaths less kills 71 to 93: the merge rule fails on all three.
+- VERIFIED (the runs, `STALLS=1`): seed 16's windows go. The new ones:
+  UO mp_carentan `re` seed 26, 185 of bot 0 running at a wall round
+  (528..718, 1727..1761, 72..160), its goal the point (608.9, 1669.1,
+  141.6) mapped to the node (608, 1728, 144) north of the wall; UO
+  mp_rocket seeds 19 and 26 and 1.1 mp_rocket seed 28 in the room at 338
+  east of the crates; mp_carentan `tdm` seed 18 and UO mp_arnhem seeds 11
+  and 21. Seed 19's bot 6 fails the jumps up onto the room's 371 tops
+  from (9217, 5950, 338) and (9260, 5948, 338) for 7 s, and the rule
+  fires on none of them. VERIFIED (the print). INFERRED: they come with
+  the matches the rule moved elsewhere, as do the `ship` draws' falls;
+  not traced.
+- Held: the code stays off this branch, on
+  `hold/bots-uo-rocket-seed16-1204-code`.
+
+Left open: the crate top's walk on east, a knife edge a bot pins on; the
+stall circle's spell avoiding an edge whose node the bot passed from
+another floor; bot 8's door spell; the jumps up in the room at 338; UO
+mp_carentan seed 26's point goal mapped across a wall.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
