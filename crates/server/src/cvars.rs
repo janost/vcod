@@ -895,6 +895,14 @@ impl Cvars {
         Ok(())
     }
 
+    /// The mirrored cvars' names and values in folded-name order, the
+    /// order the engines' walks take.
+    pub fn mirrored(&self) -> impl Iterator<Item = (&str, &str)> {
+        (self.vars.values())
+            .filter(|c| c.mirrored)
+            .map(|c| (c.name.as_str(), c.value.as_str()))
+    }
+
     /// CoD2's mirror write over the block `cs` holds (0x806412c, 0x8092abe;
     /// cod2-protocol.md 15.4.1.7): each mirrored cvar in folded-name order
     /// to the slot holding its name (case folded), else to the first empty

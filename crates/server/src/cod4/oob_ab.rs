@@ -107,9 +107,9 @@ fn retail_gamestate() -> Gamestate {
 /// and `\winner\0` (19) (cod4-handshake.md 9).
 const SCRIPT_SLOTS: [u16; 5] = [1, 9, 11, 12, 19];
 
-/// The engine's configstrings 0, 2 and the dvar mirror against retail's
-/// gamestate, and with `$COD4_DIR` the [`SCRIPT_SLOTS`] too; retail has no
-/// other slot below the localized strings.
+/// The engine's configstrings 0 and 2 against retail's gamestate, and with
+/// `$COD4_DIR` the [`SCRIPT_SLOTS`] and the dvar mirror the stock scripts
+/// add to too; retail has no other slot below the localized strings.
 #[test]
 fn engine_configstrings_match_retail() {
     let retail = retail_gamestate();
@@ -122,7 +122,7 @@ fn engine_configstrings_match_retail() {
         server.core.sv_time_ms += FRAME_MS;
         server.run_level_frame();
     }
-    server.write_engine_configstrings();
+    server.refresh_info_configstrings();
     let ours = Gamestate::from_table(0, &server.core.configstrings, &BTreeMap::new(), 0, 0);
     let text = |gs: &Gamestate, i: u16| String::from_utf8_lossy(gs.configstring(i)).into_owned();
     let mut checked = vec![0u16, 2];
@@ -133,8 +133,10 @@ fn engine_configstrings_match_retail() {
         assert_eq!(server.cvar("scr_war_scorelimit"), "750");
         assert_eq!(server.cvar("scr_game_playerwaittime"), "15");
         checked.extend(SCRIPT_SLOTS);
+        // The stock scripts' `makeDvarServerInfo` dvars join the engine's;
+        // a bare level's mirror is `serverinfo_ab`'s.
+        checked.extend(20..276);
     }
-    checked.extend(20..276);
     for i in checked {
         assert_eq!(text(&ours, i), text(&retail, i), "configstring {i}");
     }

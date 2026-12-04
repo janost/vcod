@@ -1387,7 +1387,12 @@ otherwise.
   `systeminfo` read the live dvars. `set_cvar` no longer rewrites them: a
   test that sets a dvar ticks a frame before reading configstring 0. A
   fresh `makeDvarServerInfo` dvar reaches the mirror only with the next
-  mirrored write (`cod4-handshake.md` 2.1).
+  mirrored write (`cod4-handshake.md` 2.1), and then in the block's first
+  empty slot: mid-level the block is not sorted, only a spawn sorts it. A
+  mirrored value that is a constant configstring's text skips the block
+  (2.1.1). The engine mirrors 90 dvars; `scr_*` and `ui_*` are there only
+  once a script makes them (2.1.2), so a probe level's slots differ from
+  the stock `war`'s.
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
   `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1

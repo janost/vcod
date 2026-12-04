@@ -18,6 +18,7 @@ mod bots;
 mod cycle;
 mod download;
 pub use crate::engine::gamelog;
+mod mirror;
 mod oob;
 mod voice;
 
@@ -819,15 +820,26 @@ impl Cod4Server {
 
     /// Configstrings 0, 1 and 2 and the dvar mirror (20..147, 148..275),
     /// written at a spawn, which clears their modified bits (0x8174fe4..
-    /// 0x8175033).
+    /// 0x8175033). The spawn emptied every slot first (0x8174ba1..
+    /// 0x8174bce), so the block comes out sorted.
     fn write_engine_configstrings(&mut self) {
         use crate::cvars::flag;
         self.core.configstrings[0] = self.serverinfo();
         self.core.configstrings[1] = self.systeminfo();
         // `CS_GAME_VERSION`: `cod` on every 1.7 capture.
         self.core.configstrings[2] = "cod".into();
-        if let Err(e) = self.game.cvars().write_mirror(&mut self.core.configstrings) {
-            log::warn!("cod4: {e:?}");
+        let (first, last) = PROTOCOL_17.cs.cvar_names;
+        let values = PROTOCOL_17.cs.cvar_values;
+        for i in (first..=last).chain(values..=values + last - first) {
+            self.core.configstrings[i].clear();
+        }
+        match mirror::writes(self.game.cvars().mirrored(), &self.core.configstrings) {
+            Ok(w) => {
+                for (i, v) in w {
+                    self.core.configstrings[i] = v;
+                }
+            }
+            Err(e) => log::warn!("cod4: {e}"),
         }
         self.game
             .cvars_mut()
@@ -838,7 +850,7 @@ impl Cod4Server {
     /// a write changed a serverinfo dvar (4, or a script's 0x400) since the
     /// last frame, 1 when a systeminfo one (8), the mirror when a mirrored
     /// one, each sent at once and only where it changed
-    /// (cod4-handshake.md 2.1).
+    /// (cod4-handshake.md 2.1, 2.1.1).
     fn refresh_info_configstrings(&mut self) {
         use crate::cvars::flag;
         if self
@@ -854,19 +866,13 @@ impl Cod4Server {
             self.set_engine_configstring(1, info);
         }
         if self.game.cvars_mut().take_modified_flags(flag::MIRRORED) {
-            let mut cs = self.core.configstrings.clone();
-            if let Err(e) = self.game.cvars().write_mirror(&mut cs) {
-                log::warn!("cod4: {e:?}");
-                return;
-            }
-            // Each dvar's name, then its value.
-            let (first, last) = PROTOCOL_17.cs.cvar_names;
-            let values = PROTOCOL_17.cs.cvar_values;
-            for n in 0..=last - first {
-                for i in [first + n, values + n] {
-                    let v = std::mem::take(&mut cs[i]);
-                    self.set_engine_configstring(i, v);
+            match mirror::writes(self.game.cvars().mirrored(), &self.core.configstrings) {
+                Ok(w) => {
+                    for (i, v) in w {
+                        self.set_engine_configstring(i, v);
+                    }
                 }
+                Err(e) => log::warn!("cod4: {e}"),
             }
         }
     }
