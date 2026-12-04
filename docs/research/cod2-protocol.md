@@ -3289,6 +3289,23 @@ takes `setCvar`'s third argument, and `load_level` clears the mark from
 replays the capture: the `getstatus` info lines, the console's replies, the
 PROBE lines and every `d 0` and `d 1` in order.
 
+#### 15.4.1.6 Colour dvars
+
+- **The domain line.** A query of `g_TeamColor_Allies` ends with
+  `  Domain is any 4-component color, in RGBA format` (string 0x814f200,
+  chosen by type 8, 0x80b27a3). VERIFIED (the capture in
+  `toujane_engine.txt`, `# rcon g_TeamColor_Allies`).
+- **The default.** The same query prints `0.501961 0.501961 1 1` as value
+  and default: the registered `0.5` is stored as byte 128 and printed as 128
+  over 255. VERIFIED (the capture). `g_TeamColor_Axis` printing
+  `1 0.501961 0.501961 1` is INFERRED from it; the capture does not query it.
+- **Not captured.** A console `set` of a colour dvar: whether retail
+  quantizes it as `setCvar` does (15.4) is unread.
+
+vcod: `Domain::Color` has retail's line and no bounds; `oob::MIRRORED`
+carries the rendered defaults and `Cod2Server::new` gives
+`COD2_COLOR_DVARS` the domain. Gate `cod2::dvars_ab` replays the query.
+
 ### 15.5 Server commands
 
 - `Scr_ConstructMessageString` (0x8110720) packs a localized string behind a

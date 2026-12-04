@@ -9555,6 +9555,249 @@ falls, suicides. VERIFIED (the runs, `compare.sh`):
 
 Left open: UO mp_rocket seed 16's upper-floor windows above.
 
+### 3.13.61 A route set off from a near node with a road off it, and the roam's empty draws, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.50 left two things open: mp_kharkov rides that end without the
+hull moving, where the hull's nearest node has no road off it or no node
+is near, and runs of roam draws that come up empty. Measured on master
+e2f0a5333 and again with master ffd90055b merged in, release, on the
+measure sets `kharkov` (UO mp_kharkov `tdm`, 1800 ticks, seeds 1 to
+400), `cassino` and `cassinor` (mp_cassino plain and redrawn) and
+`vehicles` (`bot_vehicles` `ON_ONLY=1`, mp_cassino `tdm`, seeds 0 to
+127). A temporary print named each plan that set off from another node
+than the nearest, each failed plan and each empty roam draw; for the
+traced seeds (`bot_match`, one seed a process) it added each plan's start
+and length and the hull's pose on each think near the spots. Seeds are
+`bot_match`'s, times the level's in ms.
+
+**The start node.** `plan_route` began its A* at `NavGraph::nearest`,
+which looks two grid columns round the hull. `search` never tests the
+start, and leaves it only by plain steps (no jump or leap, no more than
+`STEPSIZE` up or down) to nodes the hull's hard fit has room on. A start
+whose every plain step leads to a node with no room yields a path of one
+node, read as no route; no node near yields `None`. Either way the
+driver has no waypoint and gets out on `IDLE_TICKS` (3.13.50). VERIFIED
+(the code).
+
+**The fix, held off master.** `start_node`: the nearest node, unless
+none is near or no plain step off it reaches a node the hull fits on;
+then the nearest by `nearest`'s score within `START_REACH` (256) across
+and `START_RISE` (64) up or down that the hull fits on with such a step
+off it. A plan whose nearest node has a road off it starts as before.
+`server::bot_vehicles::tests::a_route_sets_off_from_a_node_with_a_road_off_it`
+fails on master's start (no route for a hull on a hemmed-in node) and
+passes with it. VERIFIED (the test, run both ways).
+
+**Where it starts elsewhere.** On e2f0a5333 with the fix, VERIFIED (the
+print):
+
+- `kharkov`, 26 plans: 20 at (3065, -6237, -60), nearest node 31721 105
+  off with no road, from node 29903, 105 off; 4 at (-1016, 8357, -128),
+  no nearest node, from 29237, 251 off; one at (4957, 4180, -136), none
+  near, from 29363, 164 off; one at (-1051, 5454) from 12014, 19 off.
+- `cassino`, 2 at (2124..2126, -2059..-2051, 78): nearest 7578, 46 to 50
+  off, from 7795, 227 to 230 off. `cassinor` and `vehicles` none.
+- The failed plans left on `kharkov` are 13 plans toward a goal, none at
+  those spots, and 148 empty roam draws.
+
+**The rides move.** VERIFIED (the print):
+
+- Seed 7, bot 4: the roam planned at 72000 at (3065, -6237, -60), yaw
+  110, runs 324 nodes. The hull stands at (3046, -6170) at 72500 and
+  (2722, -5692) at 75500; its next plan is at (2464, -3908) at 87050.
+  Seeds 20, 27, 50 and 53 the same: the next plan from that seat is at
+  (2156, -4762), (619, -6682), (563, -6806) and (2464, -3908).
+- Seed 130, bot 5: the hull is not placed at (-1016, 8357). It drives
+  north from (-1102, 7673) at 74850, is in contact from (-956, 8014) at
+  75850, and is pushed round to (-1016, 8355) at 80650. The roam from
+  node 29237 runs 132 nodes, and at 84050 the hull stands at (-713,
+  8184), out of contact.
+- That 3.13.50's runs at (-1016, 8357) all began at one point to the
+  unit because hulls are pushed into a pocket there, not because one was
+  placed there: INFERRED (this trace).
+
+**The runs.** Each cell base > fix. VERIFIED (the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| cassino | 400 | 0 > 0 | 31 > 31 | 5484 > 5481 | 5529 > 5526 | 0 > 0 | 14 > 14 |
+| cassinor | 400 | 0 > 0 | 80 > 80 | 5228 > 5228 | 5277 > 5277 | 1 > 1 | 16 > 16 |
+| kharkov | 400 | 209 > 209 | 209 > 209 | 1251 > 1254 | 1270 > 1272 | 0 > 0 | 6 > 5 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1790 > 1790 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1328 | 209 > 209 | 320 > 320 | 13753 > 13753 | 12076 > 12075 | 1 > 1 | 36 > 35 |
+
+With master ffd90055b merged in, master ffd90055b against the merged
+fix. VERIFIED (the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| cassino | 400 | 0 > 0 | 14 > 14 | 5379 > 5377 | 5424 > 5422 | 0 > 0 | 17 > 17 |
+| cassinor | 400 | 5 > 5 | 5 > 5 | 5279 > 5279 | 5324 > 5324 | 0 > 0 | 17 > 17 |
+| kharkov | 400 | 188 > 188 | 190 > 190 | 1221 > 1224 | 1239 > 1241 | 0 > 0 | 4 > 4 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1750 > 1750 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1328 | 193 > 193 | 209 > 209 | 13629 > 13630 | 11987 > 11987 | 0 > 0 | 38 > 38 |
+
+- VERIFIED (the runs): the fix moves 7 `kharkov` matches and one
+  `cassino` match (seed 210) on e2f0a5333, 8 and the same one merged;
+  no `vehicles` match. Deaths less kills go -1677 to -1678 and -1642 to
+  -1643, falls do not move.
+- VERIFIED (the runs): every stall is in a match the fix does not move.
+  On e2f0a5333 they are seed 46, bot 0, 21 ticks at (-3659, -2115, -57),
+  and seed 349, bot 2, 188 ticks at (-3190, -3446, -74) with no waypoint;
+  on ffd90055b seed 349's again and `cassinor` seed 395's 5. Seed 349's
+  bot 2 plans no drive in the traced run (the print).
+- The merge rule fails on `stalled` alone, which does not move. The
+  build stays off master.
+
+**The empty roam draws.** With the fix's print, roam draws came up
+empty 3908 times on `cassino`, 3875 on `cassinor`, 1252 on `vehicles`
+and 148 on `kharkov`. Each is one tick with no waypoint; the next tick
+draws again (3.13.50). VERIFIED (the print). Two draw builds over the
+fix, screened on the full sets against e2f0a5333:
+
+- "48": `ROAM_DRAWS` 48, the first 12 ahead as before. A roam the first
+  16 draws found is the same roam. Not kept.
+- "48 ahead": 48, the first 36 ahead. Not kept.
+
+VERIFIED (the runs and the print):
+
+| build | empty draws cassino / cassinor / vehicles / kharkov | matches moved | stalled | kills | deaths | `vehicles` kills | rule |
+|---|---|---|---|---|---|---|---|
+| fix | 3908 / 3875 / 1252 / 148 | 8 | 209 | 13753 | 12075 | 1790 | fails, `stalled` |
+| "48" | 269 / 274 / 79 / 0 | 775 | 222 | 13658 | 12025 | 1742 | fails, `stalled` and deaths less kills -1633 |
+| "48 ahead" | 705 / 675 / 230 / 1 | 857 | 228 | 13719 | 12080 | 1742 | fails, `stalled` and deaths less kills -1639 |
+
+- More draws cut the empty ones by 82 to 94%, but move most matches. Both
+  read 48 fewer kills on `vehicles` and new stalls on `cassinor` (seed
+  393, bot 3 at (4951, -1343, 256), under both; seed 240 under "48
+  ahead"). VERIFIED (the runs). Not traced.
+- That a tick with no waypoint between two draws costs a hull nothing
+  measurable here: INFERRED (the runs).
+
+Left open:
+
+- mp_kharkov seed 349, bot 2: 188 ticks at (-3190, -3446, -74) on foot
+  with no waypoint, on both masters. Not traced.
+- A start node up to 256 off, with no test that the hull drives straight
+  to it: seed 130's does, but a wall between the hull and that node
+  would hold it in contact.
+
+### 3.13.62 UO mp_arnhem's one-wide stair: a plan round a still body started behind the stairwell's wall, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master e2f0a5333. 3.13.57 left UO
+mp_arnhem's stall area round (90 to 300, 1750 to 1970, 128 to 200)
+untraced.
+
+**Re-measured.** `bot_match UO=1 MAPS=mp_arnhem GAMETYPE=tdm BOTS=10
+TICKS=6000`: seeds 1 to 32 stall 5 (seed 22), 33 to 160 53 (seeds 44:
+31, 90: 14, 134: 8), every window in the area or on the stair's foot
+at 72. VERIFIED (the runs). The
+measuring tool's `arnhem160` set is that 33 to 160 draw.
+
+**The place.** A temporary `nav_build` dump (`NEAR=200,1850,200
+EDGES=1`, digest `5491b82227c148c0`). VERIFIED (the dump):
+
+- A stair one node wide climbs west: 6837 (336, 1824, 72), 6832 (294,
+  1824, 104), 6667 (246, 1824, 152), 6439 (191, 1824, 200). 6832 has
+  three edges (6837, 6673 below, 6667 above), 6667 two (6832, 6439). Up
+  top a landing at 200 (6165 (144, 1818, 200), 6440, 4979 (96, 1875,
+  200)) runs north and down by 4556 and 4151 at 180, jump edges to 154
+  and a risky drop to 128.
+- North of the stair a floor at 128 holds 2123 (295, 1920, 128), 2482
+  (247, 1920, 128) and 2877 (200, 1920, 128), none joined to the stair's
+  nodes. A body on the stair moves only between y 1815.1 and 1832.9
+  (the trace below): walls at y 1800 and 1848 for a body `HALF_WIDTH`
+  (15) each side of its middle. INFERRED.
+
+**The trace.** A temporary per-tick print of each bot in the area
+(origin, velocity, goal, waypoint, keys, the plan's next five nodes, its
+destination, the shun and the bodies shunned) and of each plan's start
+(`Follower::plan`: the point, the start node, `NavGraph::nearest`, the
+shun, and whether a walk or jump proved the start), level time in ms.
+VERIFIED (the print):
+
+- Seed 44, 152.30 s: bot 3 walks down the stair on a roam to (288, 1533,
+  72), at (281.0, 1824.0, 116.1). Bot 7 stands still on the step below
+  at (311.1, 1824.0, 92.1). `Follower::bodies_in_way` shuns 6832, the
+  node under bot 7, and drops the plan.
+- The new plan starts at `NavGraph::walkable_start` with
+  `Follower::starts_clear` as its filter: not 6832 (shunned), not 6667
+  (36 over the feet, past a step of 18), so only nodes within a step of
+  116 that bot 7 does not stand over: the floor behind the north wall.
+  No walk or jump reaches any of them, and the start falls back to the
+  nearest kept, 2123. The plan heads north at (295, 1920, 128); bot 3
+  stands pressed at y 1832.9, velocity 0, for 0.45 s until a noise turns
+  its goal.
+- The same fallback comes again, to 2123, 2482 (247, 1920, 128), 1398
+  (246, 1775, 200) south of the stairwell or 4151 (144, 1928, 180): for
+  bot 3 at 153.35 s (its waypoint behind the wall for 3.9 s while it
+  slides up and down the stair), bot 7 at 156.40 s (2 s pressed at y
+  1832.9), bot 1 at 159.50 s, seed 90's bot 2 at 85.95 s and seed 134's
+  bot 2 at 126.10 s, outside the stalled windows. Nine plans in the
+  three seeds start at a node no walk or jump proved; each has a still
+  body shunned.
+- The rest of the windows are bots meeting on the stair and the landing
+  and shunning each other in turn (seed 90's bot 6, seed 134's bot 6),
+  each plan proved.
+- Seed 22's five ticks are a bot heading at a noise's point (134.1,
+  1902.1, 154.1) off the graph on the north floor, its plans proved. Not
+  traced further.
+
+**The builds.**
+
+- "Walked": `walkable_start` scores the nodes `keep` passes first, and
+  when no walk or jump arrives at one of them, all the nodes, as when it
+  passes none; only when nothing arrives does it take the nearest kept.
+  `nav::graph::tests::a_kept_start_no_walk_reaches_gives_way_to_a_walked_one`
+  (a node behind a wall kept, one beside the body turned down) fails
+  without it: the start is the node behind the wall, unproved.
+  VERIFIED (the test, run both ways).
+- "Stair": "walked", and `starts_clear` keeps nodes at any height, not
+  only within a step of the feet, so a plan round a body on the step
+  below may start up the stair at 6667.
+  `nav::follower::yields::tests::a_plan_round_a_body_may_start_up_a_stair`
+  fails without it. VERIFIED (the test, run both ways).
+
+**Measured** against master e2f0a5333's baseline, the default sets and
+`arnhem160`: stalled, gated, kills, deaths, falls, suicides. Screened
+first on master's 27 stalling matches, where both pass: "walked" 553 to
+493 (`arnhem160` 53 to 0), "stair" 553 to 191. VERIFIED (the runs). The
+full sets, VERIFIED (the runs):
+
+| Set | master | walked | stair |
+|---|---|---|---|
+| `ship1` | 122, 131, 12994, 13009, 11, 15 | 127, 137, 12989, 13003, 11, 14 | 40, 59, 13016, 13030, 12, 14 |
+| `ship2` | 58, 76, 12929, 12937, 7, 8 | 51, 64, 12951, 12960, 8, 9 | 109, 127, 12901, 12910, 8, 9 |
+| `ship3` | 41, 236, 12917, 12926, 9, 9 | 41, 240, 12964, 12975, 11, 11 | 19, 159, 13034, 13046, 10, 12 |
+| `ship1r` | 112, 347, 12908, 12920, 11, 12 | 112, 186, 12883, 12895, 11, 12 | 97, 122, 12824, 12836, 11, 12 |
+| `stalls` | 162, 0, 0, 0, 2, 0 | 162, 0, 0, 0, 2, 0 | 162, 0, 0, 0, 2, 0 |
+| `carentan32` | 0, 0, 4034, 4034, 0, 0 | 0, 0, 4054, 4054, 0, 0 | 0, 0, 4051, 4051, 0, 0 |
+| `arnhem32` | 5, 5, 2993, 3009, 0, 1 | 7, 7, 2983, 2999, 0, 0 | 5, 5, 3002, 3017, 0, 0 |
+| `arnhem160` | 53, 142, 11779, 11848, 0, 6 | 0, 0, 11794, 11865, 0, 6 | 90, 90, 11725, 11787, 0, 5 |
+| Total | 553, 937, 70554, 70683, 40, 51 | 500, 634, 70618, 70751, 43, 52 | 522, 562, 70553, 70677, 43, 52 |
+
+- VERIFIED (the runs): "walked" takes every `arnhem160` window and
+  stalled falls 553 to 500, but falls rise 40 to 43 and deaths less
+  kills 129 to 133: it fails the merge rule on both.
+- VERIFIED (the runs): "stair" reads stalled 553 to 522 and deaths less
+  kills 129 to 124, but falls rise 40 to 43: it fails the rule on
+  falls. Its `arnhem160` 90 is one window, seed 83's bot 3 at (29, 2028,
+  145) by the jump edges up to (48, 1928, 180), a spot master's seed 83
+  does not stall at; its plans there are proved. VERIFIED (the print).
+  INFERRED: a game the change moved.
+- VERIFIED (the runs): the falls change in 39 `ship` matches under
+  "stair", up in 21 and down in 18, and in 7 under "walked", up in 5.
+  INFERRED: the rise is the moved games' spread, not a fall the change
+  leads to; the rule counts it all the same.
+
+Neither build passes; both are held on their branch and not merged.
+Left open: the bots meeting on the one-wide stair and landing and
+shunning each other in turn, seed 22's point goal off the north floor,
+and seed 83's window by the jump edges up to 180 under "stair".
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
