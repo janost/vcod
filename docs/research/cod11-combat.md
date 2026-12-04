@@ -7920,8 +7920,8 @@ the `setOrigin` builtin moves to its own unsnapped origin at once. Pinned by
 unsnapped the same way. The falloff is computed at
 double precision because f32 loses a point of damage at the round ratios a
 script picks -- `50 + (1 - 100/300) * 1950` truncates to 1349 in f32 and 1350
-in f64 -- and retail's own x87 arithmetic is not reproducible in either
-width.
+in f64. 1.5b and UO then store it as a float, and every build measures the
+distance off a stored gap (14.9).
 `crates/server/tests/combat.rs`'s two blast tests are the end-to-end gate, and
 the grenade capture's first version (in git at `c52e9606`) pinned the
 number a third time. VERIFIED: its `throw_down` pain frame reads
@@ -9315,6 +9315,46 @@ lines; before, ours took the trace's patch clip and fired nothing at 1/16
 up. vcod's sight walk is the trace's, kept to a yes or no: every prim it
 skips lies past a hit it already has. The capsule arm of 0x804ef34 is not
 ported: no caller sight-traces a box.
+
+### 14.9 The distance and the falloff, rounded per build
+
+`G_RadiusDamage` is `game.mp.i386.so` 0x4a3f4 on 1.1d, `game.mp.i386.so`
+0x47b0c on 1.5b and `game.mp.uo.i386.so` 0x5098b on UO. The three builds
+take 14.1's distance and falloff with the same constants and round them
+differently.
+
+- The gap. Each build stores the per-axis gap to the victim as floats,
+  then loads the three back for the squares: 1.1d `fstps` at 0x4a56e, 1.5b
+  `flds` of the stored gap at 0x47db1, UO at 0x50da3 (VERIFIED (the
+  instructions)).
+- The length. 1.1d sums the squares on the x87 stack, takes `fsqrt` there
+  and stores a float (0x4a58e..0x4a5b0). 1.5b and UO sum on the stack,
+  store the sum as a double (`fstpl`), call libm's `sqrt` and store a float
+  (1.5b 0x47db1..0x47de1, UO 0x50da3..0x50dd3). Each compares that float
+  with `radius` (VERIFIED (the instructions)).
+- The falloff. `outer + (1 - dist / radius) * (inner - outer)` runs on the
+  stack on every build. 1.1d keeps it at 80 bits across the `CanDamage`
+  call (`fstpt` at 0x4a5fb, the call at 0x4a601). 1.5b stores it as a
+  float (`fstps` at 0x47e32, ahead of the call at 0x47e42), and so does UO
+  (`fstps` at 0x50e24, ahead of the call at 0x50e34). 1.5b and UO multiply
+  that float by `CanDamage`'s stored fraction and truncate under a 0xc00
+  control word (1.5b 0x47eee..0x47f12, UO 0x50ee0..0x50f04) (VERIFIED (the
+  instructions)).
+
+The store moves a charge by a point where the kept value sits just under
+a whole number. A rocket's 100 to 10 over 256 at 76.8 units is 72.999999
+kept and 73.0 stored, so 1.1d would charge 72 and 1.5b and UO 73
+(INFERRED, the arithmetic, not a capture).
+
+vcod: `CombatRules::blast_rounding` holds `Kept` for 1.1 and `Stored` for
+1.5 and UO, and `Blast::rounded` takes it at both callers (the frame's
+explosions and the `radiusDamage` builtin). `Blast` measures the stored
+gap through `builtins::math::stored_gap_length`, the `distance` builtin's
+sum and root, and stores the falloff on `Stored`. CoD2 and CoD4 pass
+`None` and keep an f32 length and an f64 falloff, unmeasured.
+`combat::tests::a_stored_falloff_truncates_from_the_float` holds the
+76.8-unit case, and `rocket_group_ab` holds UO's charges against a live
+blast.
 
 ---
 
