@@ -10256,6 +10256,140 @@ Left open: a point goal in the air mapped to a node behind a rail (no
 master window seen); mp_rocket's upper floor, where any change to the
 draws lands new windows (3.13.60, 3.13.64).
 
+### 3.13.69 mp_ship's crease under the hold beam and the upper deck's cells, traced; a stuck start's jump, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 95ec259dc. The three largest
+1.1 stall windows on the baselines ed08add40 and b4f415e1e, whose ship
+rows are equal: `ship2` seed 104 (96 stalled, 119 gated), `stalls`
+seeds 1303 (62) and 629 (19), the last two left open by 3.13.38.
+
+**The crease, `ship2` seed 104.** A temporary per-tick print of the
+follower in a box round (2190, -310, -48): the body, its pace, the
+plan's next nodes, the `level`, `reached`, `past` and `foot` reads and
+`edge_holds`' verdict. VERIFIED (the print):
+
+- Bot 1 comes onto the rib's node 4414 (2214, -325, -48) at pace (-84,
+  87) for the jump edge up to 3938 (2176, -319, -32), leaves the ground
+  at (2210, -326, -44) and slides north to (2189, -289, -48) by pace
+  (-60, 126). The walk on held from where it passed the node.
+- There it stands from about tick 10040 to 10378, its z between -48 and
+  -9, every plan starting at 4414 43 across with 4414 the waypoint. It
+  gets out on one of its own jumps at about tick 10360.
+- A bot ran the same slide earlier in the match, on the path 5373, 4414,
+  3938, 3016, and got out on a jump too.
+
+`ship1r` seed 70's 39 stand at (2188, -289, -48) too. VERIFIED (the
+stall line). 3, "2026-10-13d" named the crease from `ship_stalls` seed
+603.
+
+**The crease's shape.** A temporary lib test over mp_ship's world, box
+traces of a standing box. VERIFIED (the traces):
+
+- The beam's top lies at -32; its east side is a slope with normal (0.79,
+  0.49, 0.36) (brush 5249) down to a strip of floor at -48 (brush 5248)
+  a cell wide, then the hold's floor at -64. The strip runs south-east
+  from (2195, -295).
+- At its north end a box centred at (2188.875, -289.13, -47.875) touches
+  a face at x 2203.875 (normal -x, brushes 3524 and 3525) and one at y
+  -274.1 (normal -y, brush 3527). Pressed toward 4414, the body is
+  clipped by the x face and the slope, and the line between them climbs
+  south.
+- `walk_as` from there to 4414, from the walk's running start at 190
+  units/s straight at the node, arrives without a jump at (2215.6,
+  -324.7, -47.9). Set off at rest (`walk_with`, pace zero) the walk
+  arrives only with the bot's jump (`as_a_bot`), at (2218.2, -328.1,
+  -47.9). `NavGraph::walkable_start` walks its starts at the running
+  start, so it gives 4414 as a walk, `Some(false)`, and from the second
+  spot, (2188.875, -292.7, -43.9), the same. INFERRED (the code): the plan
+  then has no jump to cue (`Follower::jumping`).
+
+**The upper deck's cells, `stalls` seeds 1303 and 629.**
+`ship_stalls` `TRACE=5:0:300` and the same follower print in a box round
+(3550, 15, 352). VERIFIED (the print, the traces):
+
+- The deck at (3520 to 3600, -170 to 200, 352) is three cells split by
+  rails whose faces stand at y 8 and 16 and at y 112: a box centred at
+  x 3536 to 3548 passes them, one at 3549 or east pins at y -7, 31.1 or
+  96.9.
+- Bot 5 spawns in the south cell, crosses into the middle one by the edge
+  (3581, -7) -> (3549, 33), and heads north for (3581, 89) -> (3552, 135).
+  Its plan holds the edge on, from the body at its pace, (116, 155),
+  `false`; on the node at tick 55 the edge is avoided and the plan made
+  again. The next plan has no way round and takes the edge anyway
+  (`planned_round`), from rest; the bot slides west along the rail to x
+  3552.2 and stops, 4 short of the gap. The way back south, (3577, 32) ->
+  (3552, -7), pins at x 3552.7 the same way.
+- `walk_with` over those edges: from the node at the running start, both
+  arrive; from the node at rest, and at 190 units/s straight at the rail
+  ((0, 190) north from (3580, 92), (0, -190) south from the node),
+  neither does. (3581, 135) -> (3552, 90) does not arrive even from the
+  running start.
+- From tick 114 to 292 (seed 1303) the bot has no waypoint. INFERRED:
+  both edges out of the middle cell are dead and no plan finds a way.
+  Seed 629's bot, back in the south cell, leaves the deck by the risky
+  drop (3496, -96, 352) -> (3450, -96, 272) at tick 277.
+
+**The builds.**
+
+- "Every start": `walkable_start` walks a start from the body at its own
+  pace (`Footing::pace`), where it walked from the running start. Seed
+  104 then stalls 0. `nav::graph::tests::a_start_is_walked_at_the_bodys_own_pace`
+  holds the crease's two answers, `Some(false)` from the running start
+  and `Some(true)` at rest. VERIFIED (the test).
+- "Slow": only a body under 60 units/s across walks its start at its
+  pace.
+- "Stuck": only the plan after one stalled short of its first node
+  (`STUCK_TICKS`; `Follower::stuck_start`).
+- "Stuck, jump": as "stuck", and the start walked at the body's pace is
+  taken only when only a jump reaches it (`Some(true)`); otherwise the
+  start is the running start's, as on master. With it the crease's
+  bot gets a jump start at (2188.9, -289.1, -47.9) toward 4414 and seed
+  104 stalls 0. `nav::follower::tests::a_plan_stuck_short_of_its_first_node_walks_its_start_at_the_bodys_pace`
+  fails without the flag. VERIFIED (the print; the test, run both ways).
+
+**Measured** against the b4f415e1e baseline, the `default` sets:
+stalled, gated, kills, deaths, falls, suicides. "Every start" screened
+first on the 24 stalling matches read 405 to 111. VERIFIED (the runs,
+`compare.sh`):
+
+| Set | master | every start | slow | stuck | stuck, jump |
+|---|---|---|---|---|---|
+| `ship1` | 73, 114, 13001, 13008, 7, 7 | 39, 107, 12919, 12928, 9, 9 | 66, 256, 13185, 13194, 9, 9 | 73, 114, 13000, 13007, 7, 7 | 73, 114, 13001, 13008, 7, 7 |
+| `ship2` | 126, 172, 12857, 12868, 10, 11 | 38, 103, 12914, 12924, 8, 10 | 4, 10, 12853, 12861, 7, 8 | 30, 53, 12848, 12861, 12, 13 | 30, 53, 12850, 12862, 11, 12 |
+| `ship3` | 44, 69, 12867, 12873, 6, 6 | 178, 202, 13005, 13017, 11, 12 | 65, 116, 12824, 12834, 10, 10 | 44, 69, 12858, 12864, 6, 6 | 44, 69, 12860, 12866, 6, 6 |
+| `ship1r` | 79, 117, 12973, 12983, 8, 10 | 30, 130, 12980, 12996, 16, 16 | 103, 122, 12977, 12992, 15, 15 | 40, 69, 12945, 12955, 9, 10 | 40, 68, 12984, 12993, 8, 9 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 31, 31, 4045, 4046, 0, 1 | 0, 0, 4146, 4146, 0, 0 | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 3, 25, 2927, 2941, 0, 0 | 3, 25, 2926, 2935, 0, 0 | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 |
+| Total | 405, 472, 58708, 58757, 32, 34 | 402, 598, 58790, 58853, 45, 48 | 324, 529, 58911, 58963, 42, 42 | 270, 305, 58661, 58712, 35, 36 | 270, 304, 58705, 58754, 33, 34 |
+
+- VERIFIED (the runs): "every start" and "slow" move nearly every
+  `ship` match (783 and 808 of the 1120 rows unchanged) and fail on
+  falls (32 to 45 and 42) and on deaths less kills (49 to 63 and 52).
+- VERIFIED (the runs): "stuck" moves 17 matches and fails on falls, 32
+  to 35, and deaths less kills, 49 to 51. Its three new falls (seeds 93,
+  104 and 47 redrawn) land at (3525, -395, 56), (3473, 543, 56) and
+  (3904, 775, 54); none is at a spot where a stuck plan started. In
+  seeds 93 and 47 every stuck start before the fall read `Some(false)`;
+  in seed 104 the fall follows the crease's jump start. VERIFIED (a
+  temporary print of each stuck start and each fall's victim).
+- VERIFIED (the runs): "stuck, jump" moves 4 matches: `ship2` seed 104
+  (96 to 0), `ship1r` seed 70 (39 to 0), `ship3` seed 205 and `ship1r`
+  seed 52 (0 stalled either way). Stalled 405 to 270 and deaths less
+  kills 49 to 49 pass; falls 32 to 33 fail by seed 104's second fall,
+  bot 8 at (3473, 543, 56) at tick 10572, after the crease's jump start
+  moved the match. Not traced. VERIFIED (the print).
+- The `stalls` set's 83 is the deck's two windows and seed 1413's bot
+  2 at (3592, 185, 616), on master as on every build. VERIFIED (the
+  stall lines).
+
+No build passes the merge rule; "stuck, jump" is held on its branch and
+not merged. Left open: the upper deck's cells (an edge that holds only
+from the build's running start at its node, the bot's way out given up
+with no way round), and the crease's way in, the slide off the rib on
+the jump edge 4414 -> 3938.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
