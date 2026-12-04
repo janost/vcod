@@ -30,6 +30,10 @@ them on vcod.
 - `tools/run_probe_cod2_gsc.sh <probe.gsc> [map]` is `run_probe.sh` for
   CoD2: it installs a gametype, boots `cod2_lnxded` inside `unshare -rn`
   with no client and prints its `PROBE` lines (`cod2-gsc-diff.md` 7).
+  `RCON='<cmd>|<cmd>'` sends those console commands over rcon once the
+  probe is done (`tools/rcon_lines.py`) and prints the replies after the
+  `PROBE` lines. A long `SRV` can lose the `+map`, and the server never
+  loads a level: an 834-byte command line did, a 749-byte one loaded.
 - `tools/run_probe_cod4_gsc.sh <probe.gsc> [map]` is the same for CoD4 1.7
   (`mp_crash` by default). It reads `COD4_DIR` and `COD4_LNXDED_DIR` (the
   directory holding `cod4_lnxded` and its two libraries), installs the probe
