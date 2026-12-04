@@ -7,6 +7,7 @@
 use glam::Vec3;
 use vcod_cod4::collision::ClipMap;
 use vcod_common::net::protocol::Cod1Wire;
+use vcod_common::x87::F80;
 
 use vcod_cod2::player::BodyFrame;
 
@@ -110,6 +111,45 @@ impl CorpseWorld for ClipMap {
     fn no_drop(&self, at: Vec3) -> bool {
         self.point_contents(at) & CONTENTS_NODROP != 0
     }
+
+    /// 1.7's drag (0x80b9c96..0x80b9d9c): `AngleVectors` (0x818ea3a), the
+    /// forward and the left (the right negated) each normalized on the
+    /// stack, the forward stored, the left's y and z stored and its x kept;
+    /// each axis `base + forward * x + left * y` on the stack, stored once.
+    /// The pace (0x80b9bc0..0x80b9c15) stores `forward * x`, then adds the
+    /// stored left's `left * y` (cod4-collision.md 3.4.1.8.2.2).
+    fn drag(&self, base: Vec3, angles: Vec3, root: Vec3) -> (Vec3, Vec3) {
+        let [forward, right, _] = vcod_common::x87::angle_vectors_libm(angles);
+        let forward = unit(forward).map(F80::to_f32);
+        let [lx, ly, lz] = unit(-right);
+        let left = [lx, F80::from_f32(ly.to_f32()), F80::from_f32(lz.to_f32())];
+        let (x, y) = (F80::from_f32(root.x), F80::from_f32(root.y));
+        let zero = F80::from_f32(0.0);
+        let mut to = [0.0; 3];
+        let mut pace = [0.0; 3];
+        for c in 0..3 {
+            let along = F80::from_f32(forward[c]) * x;
+            to[c] = (F80::from_f32(base[c]) + along + left[c] * y).to_f32();
+            let pace_x = F80::from_f32((along + zero).to_f32());
+            pace[c] = (F80::from_f32(left[c].to_f32()) * y + pace_x).to_f32();
+        }
+        (Vec3::from(to), Vec3::from(pace))
+    }
+}
+
+/// `Vec3Normalize` as `G_RunCorpseMove` inlines it: the length
+/// `(x x + y y) + z z` and its reciprocal kept (1 for a zero vector), each
+/// component times it, unstored.
+fn unit(v: Vec3) -> [F80; 3] {
+    let [x, y, z] = v.to_array().map(F80::from_f32);
+    let len = (x * x + y * y + z * z).sqrt();
+    let one = F80::from_f32(1.0);
+    let inv = if len > F80::from_f32(0.0) {
+        one / len
+    } else {
+        one
+    };
+    [x * inv, y * inv, z * inv]
 }
 
 impl super::level::Cod4Level {

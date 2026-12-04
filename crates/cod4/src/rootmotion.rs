@@ -1,44 +1,68 @@
 //! An xanim's root motion between two node times, what `G_RunCorpseMove`
 //! (cod4_lnxded 0x80b97e0) moves a corpse by: `XAnimCalcDelta`'s
-//! translation, the root's offset at the new time less the old one,
-//! turned by the inverse of the root's yaw at the new time
-//! (docs/research/cod4-combat.md 5.2). The translation is the mantle's
-//! `XAnim_CalcDeltaForTime` ([`crate::pmove::mantle`]); the turn is CoD2's
-//! measured shape (`vcod_common::xanim::unturn_by_yaw`), INFERRED on 1.7.
+//! translation (0x81b7cc4), the root's offset at the new time less the old
+//! one, turned back by the root's yaw at the new time, all on the x87
+//! stack at its 64 bits ([`F80`]) until the one store
+//! (docs/research/cod4-collision.md 3.4.1.8.2.2).
 
 use glam::Vec3;
+use vcod_common::x87::F80;
 
 use crate::assets::model::XAnim;
-use crate::pmove::mantle::Clip;
-use vcod_common::mantle::Clip as _;
 
-/// One clip's root tracks and its rate.
+/// One clip's root tracks and its rate, as `XAnim_CalcDeltaForTime`
+/// (0x81b0930) reads them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RootClip {
-    trans: Clip,
-    /// Key frames and the root's yaw as a half quaternion's (z, w).
-    rot: Vec<(u16, [f32; 2])>,
     numframes: u16,
+    /// Frame indices are shorts (256 frames or more): the frame position
+    /// and the fraction are stored as floats, not kept.
+    wide: bool,
+    /// The translation keys' frames and quantized offsets, `mins` and
+    /// `size`; no keys is the one offset `frame0`.
+    frames: Vec<u16>,
+    quant: Vec<[u16; 3]>,
+    mins: [f32; 3],
+    size: [f32; 3],
+    frame0: Vec3,
+    /// Key frames and the root's yaw as a half quaternion's (z, w) shorts;
+    /// none is no turn.
+    rot: Vec<(u16, [i16; 2])>,
     /// `XAnim.frequency`: node time a second at rate 1.
     pub frequency: f32,
     pub looped: bool,
+}
+
+/// A float or an int on the stack.
+fn f(x: f32) -> F80 {
+    F80::from_f32(x)
+}
+
+fn i(x: i32) -> F80 {
+    F80::from_f64(f64::from(x))
 }
 
 impl RootClip {
     /// The clip's root tracks; `None` for a clip without a root.
     pub fn of(x: &XAnim) -> Option<RootClip> {
         let root = x.root.as_ref()?;
-        Some(RootClip {
-            trans: Clip::of(x),
-            rot: root
-                .rot
-                .iter()
-                .map(|&(f, [z, w])| (f, [f32::from(z), f32::from(w)]))
-                .collect(),
+        let mut c = RootClip {
             numframes: x.num_frames,
+            wide: x.num_frames >= 256,
+            rot: root.rot.clone(),
             frequency: x.frequency,
             looped: x.looped,
-        })
+            ..Default::default()
+        };
+        if root.trans_quant.is_empty() {
+            c.frame0 = root.trans.first().map_or(Vec3::ZERO, |t| Vec3::from(t.1));
+        } else {
+            c.frames = root.trans.iter().map(|t| t.0).collect();
+            c.quant = root.trans_quant.clone();
+            c.mins = root.trans_mins;
+            c.size = root.trans_size;
+        }
+        Some(c)
     }
 
     /// The node time `dtime` seconds on from `time` at rate 1: past 1 a
@@ -54,38 +78,106 @@ impl RootClip {
         }
     }
 
-    /// The yaw half quaternion at fraction `t`, keys lerped.
-    fn yaw(&self, t: f32) -> [f32; 2] {
-        let Some(&(_, last)) = self.rot.last() else {
-            return [0.0, 0.0];
-        };
-        if self.rot.len() == 1 || t >= 1.0 {
-            return last;
-        }
-        let frame = t * f32::from(self.numframes);
-        let k = self
-            .rot
-            .partition_point(|&(f, _)| f32::from(f) <= frame)
+    /// The key pair around fraction `t` of a track keyed on `frames`, and
+    /// the fraction between them: the position `t * numframes` kept, or
+    /// stored for a wide clip, its whole part `(int)` of the stored float
+    /// (0x81b0bf3..0x81b0d33, 0x81b02b6).
+    fn keys(&self, frames: &[u16], t: f32) -> (usize, F80) {
+        let pos = f(t) * i(i32::from(self.numframes));
+        let pos = if self.wide { f(pos.to_f32()) } else { pos };
+        let whole = pos.to_f32() as i32;
+        let k = frames
+            .partition_point(|&k| i32::from(k) <= whole)
             .saturating_sub(1)
-            .min(self.rot.len() - 2);
-        let ((f0, a), (f1, b)) = (self.rot[k], self.rot[k + 1]);
-        // Root keys are not checked ascending: a span under one frame is one.
-        let span = (f32::from(f1) - f32::from(f0)).max(1.0);
-        let s = ((frame - f32::from(f0)) / span).clamp(0.0, 1.0);
-        [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s]
+            .min(frames.len().saturating_sub(2));
+        let (k0, k1) = (i32::from(frames[k]), i32::from(frames[k + 1]));
+        // Keys are not checked ascending: two on one frame span one.
+        let span = if k1 == k0 { 1 } else { k1 - k0 };
+        let frac = (pos - i(k0)) / i(span);
+        (k, if self.wide { f(frac.to_f32()) } else { frac })
+    }
+
+    /// `XAnim_CalcDeltaForTime` at node time `t`: the root's yaw shorts
+    /// lerped and stored (0x81b0f28..0x81b1042) and its offset, each
+    /// quantized axis lerped and stored, then `size * q + mins` kept until
+    /// the store (0x81b0e0d..0x81b0f19). At `t == 1` (or without frames)
+    /// both take their last key; a one-key track its key; no yaw track is
+    /// `(0, 32767)` (0x81b0bde).
+    fn sample(&self, t: f32) -> ([f32; 2], Vec3) {
+        let end = t == 1.0 || self.numframes == 0;
+        let rot = match self.rot.as_slice() {
+            [] => [0.0, 32767.0],
+            [(_, q)] => q.map(f32::from),
+            keys if end => keys[keys.len() - 1].1.map(f32::from),
+            keys => {
+                let frames: Vec<u16> = keys.iter().map(|k| k.0).collect();
+                let (k, frac) = self.keys(&frames, t);
+                let (a, b) = (keys[k].1, keys[k + 1].1);
+                std::array::from_fn(|c| {
+                    let (a, b) = (i32::from(a[c]), i32::from(b[c]));
+                    (i(a) + frac * i(b - a)).to_f32()
+                })
+            }
+        };
+        if self.quant.is_empty() {
+            return (rot, self.frame0);
+        }
+        let q = if end {
+            self.quant[self.quant.len() - 1].map(f32::from)
+        } else {
+            let (k, frac) = self.keys(&self.frames, t);
+            let (a, b) = (self.quant[k], self.quant[k + 1]);
+            std::array::from_fn(|c| {
+                let (a, b) = (f32::from(a[c]), f32::from(b[c]));
+                (f(a) + f(b - a) * frac).to_f32()
+            })
+        };
+        let trans = Vec3::from_array(std::array::from_fn(|c| {
+            (f(self.mins[c]) + f(self.size[c]) * f(q[c])).to_f32()
+        }));
+        (rot, trans)
     }
 
     /// The root's move from node time `old` to `new`, in the clip's frame
-    /// at `new` (x forward, y left): the offset's difference, plus one
-    /// whole pass of the clip when a looping one wrapped, turned back by
-    /// the root's yaw at `new` (cod4-combat.md 5.2).
+    /// at `new` (x forward, y left): `XAnimCalcDelta`'s leaf (0x81b58ce)
+    /// at weight 1, which a corpse's tree gives its death anim, the one
+    /// child with a goal weight (0x81b739f, 0x81b7676). The offsets'
+    /// difference stays on the stack; a looping clip that wrapped adds the
+    /// last key less the first, quantized, times `size` (0x81b5a29..
+    /// 0x81b5b38); the yaw at `new` turns it back with `s = 2 / |q|^2`
+    /// (0x81b59b3..0x81b59fc), and each axis is stored once.
     pub fn delta(&self, old: f32, new: f32) -> Vec3 {
-        let at = |t| self.trans.abs_delta(t);
-        let mut travel = at(new) - at(old);
-        if self.looped && new < old {
-            travel += at(1.0) - at(0.0);
+        let (_, a) = self.sample(old);
+        let ([z, w], b) = self.sample(new);
+        let (mut bx, mut by, mut bz) = (f(b.x), f(b.y), f(b.z));
+        if self.looped && new < old && !self.quant.is_empty() {
+            let (first, last) = (self.quant[0], self.quant[self.quant.len() - 1]);
+            let wrap = |c: usize| f(self.size[c]) * f(f32::from(last[c]) - f32::from(first[c]));
+            bx = f((bx + wrap(0)).to_f32());
+            by = by + wrap(1);
+            bz = bz + wrap(2);
         }
-        vcod_common::xanim::unturn_by_yaw(travel, self.yaw(new))
+        let (dx, dy, dz) = (bx - f(a.x), by - f(a.y), bz - f(a.z));
+        let (z, w) = (f(z), f(w));
+        let len2 = w * w + z * z;
+        let zero = f(0.0);
+        let (x, y) = if len2 > zero {
+            let s = f(2.0) / len2;
+            let versin = z * z * s;
+            let sin = z * w * s;
+            (
+                (f(1.0) - versin) * dx + dy * sin,
+                dy - (dx * sin + versin * dy),
+            )
+        } else {
+            (dx, dy)
+        };
+        // Summed into the cleared output (0x81b7581).
+        Vec3::new(
+            (x + zero).to_f32(),
+            (y + zero).to_f32(),
+            (dz + zero).to_f32(),
+        )
     }
 }
 
@@ -165,5 +257,5 @@ mod tests {
         }
         assert_eq!(fnv(out), PIN_DELTA);
     }
-    const PIN_DELTA: u64 = 7926085840049331376;
+    const PIN_DELTA: u64 = 2373766799166208175;
 }

@@ -1190,11 +1190,11 @@ fn stand_at(level: &mut Cod4Level, slot: usize, origin: Vec3) {
 }
 
 /// The clone take's round rows on ours (cod4-collision.md 3.4.1.8.1,
-/// 3.4.1.8.2): the victim dies once, respawns 500 ms before the kill as the
-/// probe's does, and dies on retail's ground point with the death anim its
-/// clone played; the third client stands where retail's stood, and each
-/// round's legs are traced on the same frames past the kill. The clone
-/// lands where retail's did, its tree holds the leaves take 4 dumped at
+/// 3.4.1.8.2, 3.4.1.8.2.2): the victim dies once, respawns 500 ms before
+/// the kill as the probe's does, and dies on retail's ground point with the
+/// death anim its clone played; the third client stands where retail's
+/// stood, and each round's legs are traced on the same frames past the
+/// kill. The clone lands and drags onto retail's origin bits, its tree holds the leaves take 4 dumped at
 /// each round bit for bit, every leg meets what retail's met, the clone's
 /// entry and exit lie within 0.01 of retail's along the leg and the third
 /// client takes retail's damage, from the first round (50 ms past the
@@ -1278,15 +1278,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
             let origin = b.cod2.unwrap().origin.to_array().map(f32::to_bits);
             let angles = crate::game::corpse::field_vec(&b.state, p, "apos.trBase");
             let (want, turned) = round.clone.unwrap();
-            // Take 4's clone, dragged by anim 39's root, lands up to 2 ulps
-            // off retail's (cod4-collision.md 3.4.1.8.2); the others on its bits.
-            let ulps = origin
-                .iter()
-                .zip(want.to_array().map(f32::to_bits))
-                .map(|(&a, b)| (a as i32).wrapping_sub(b as i32).unsigned_abs())
-                .max()
-                .unwrap();
-            if ulps > if k == 3 { 2 } else { 0 } || !angles.abs_diff_eq(turned, 1e-4) {
+            if origin != want.to_array().map(f32::to_bits) || !angles.abs_diff_eq(turned, 1e-4) {
                 bad.push(format!(
                     "take {} round {r}: clone at {origin:x?} {angles}",
                     k + 1
