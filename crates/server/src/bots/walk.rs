@@ -19,7 +19,8 @@ impl Bot {
     /// Held in the air, off the rungs and unlinked, without moving for
     /// [`WEDGE_TICKS`]: a crease that holds a body at rest under any key
     /// (bot-navigation.md section 3, "mp_hurtgen's crease"). A player
-    /// there has `kill` left, and so does the bot, once per wait.
+    /// there has `kill` left (CoD4's team menu, `BotWorld::respawn`), and
+    /// so does the bot, once per wait.
     /// Or [`BotView::stranded`] for [`STRAND_TICKS`]: the wander keeps off
     /// the fall, and the graph has no way on. Counts [`Self::held`]'s ticks
     /// too.
@@ -2198,7 +2199,7 @@ mod tests {
         let ticks = |bot: &mut Bot, v: &BotView| {
             (1..=2 * WEDGE_TICKS).find(|_| {
                 bot.think(v);
-                bot.take_kill()
+                bot.take_kill() == Some(Respawn::Stuck)
             })
         };
         assert_eq!(ticks(&mut bot, &v), None, "on the ground");
@@ -2207,11 +2208,11 @@ mod tests {
         assert_eq!(ticks(&mut bot, &v), None, "on the rungs");
         v.on_ladder = false;
         assert_eq!(ticks(&mut bot, &v), Some(WEDGE_TICKS));
-        assert!(!bot.take_kill(), "asked once");
+        assert!(bot.take_kill().is_none(), "asked once");
         for _ in 0..2 * WEDGE_TICKS {
             v.origin[2] -= 2.0;
             bot.think(&v);
-            assert!(!bot.take_kill(), "falling");
+            assert!(bot.take_kill().is_none(), "falling");
         }
         // A round's one life is worth more than the crease costs.
         v.one_life = true;
@@ -2256,7 +2257,7 @@ mod tests {
         let ticks = |bot: &mut Bot, v: &BotView| {
             (1..=2 * STRAND_TICKS).find(|_| {
                 bot.think(v);
-                bot.take_kill()
+                bot.take_kill() == Some(Respawn::Stuck)
             })
         };
         assert_eq!(ticks(&mut bot, &v), Some(STRAND_TICKS));
