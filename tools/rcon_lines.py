@@ -4,7 +4,8 @@ reply: a `# rcon <command>` line, then the reply's lines as `< <line>`.
 
     tools/rcon_lines.py <port> <password> '<command>|<command>|...'
 
-Loopback only. For `tools/run_probe_cod2_gsc.sh`'s `RCON`.
+A `sleep:<seconds>` item sends nothing and waits, for a command that
+reloads the map. Loopback only. For `tools/run_probe_cod2_gsc.sh`'s `RCON`.
 """
 import socket
 import sys
@@ -31,6 +32,9 @@ def rcon(port, pw, cmd):
 def main():
     port, pw, cmds = int(sys.argv[1]), sys.argv[2], sys.argv[3].split("|")
     for cmd in cmds:
+        if cmd.startswith("sleep:"):
+            time.sleep(float(cmd[len("sleep:"):]))
+            continue
         print(f"# rcon {cmd}")
         for line in rcon(port, pw, cmd).splitlines():
             print(f"< {line}")
