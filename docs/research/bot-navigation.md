@@ -9291,7 +9291,7 @@ untraced past a give-way print.
 stall 0 (175 on f722d9075), UO mp_rocket seeds 0 to 31 78, UO
 mp_carentan seeds 1 to 32 30. All 78 of UO mp_rocket's stand on the upper
 floor: seeds 9 (14), 16 (6) and 27 (58, three windows). VERIFIED (the
-runs). 1.1 seeds 5 and 17 and UO seed 1, the ticket's, stall 0 now, so
+runs). 1.1 seeds 5 and 17 and UO seed 1, the ones first reported, stall 0 now, so
 the trace takes UO seed 27.
 
 **The trace.** A temporary per-tick print of each bot (origin, goal,
@@ -9334,7 +9334,7 @@ The edge kept no aim, so the follower walked it again at the node, and a
 bot steered at the node. INFERRED: the walk back's door corner of section
 2.2, west of (11858, 4224, 262), is the same kind of edge.
 
-The ticket's waypoint, (9168, 5905, 371) with the next node (9168, 5852,
+The first report's waypoint, (9168, 5905, 371) with the next node (9168, 5852,
 260), is the stair head above that node; INFERRED: 1.1 seed 17's windows
 were the same loop.
 
