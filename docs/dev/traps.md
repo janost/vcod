@@ -1292,14 +1292,18 @@ otherwise.
 
 - A `fast_restart` (every script `map_restart`) restarts in place whatever
   `g_gametype` reads: the running script runs again under the new value.
-  Only a changed `sv_maxclients` spawns. A test that wants the new
+  Only `sv_maxclients`' modified bit spawns: any write that moved it since
+  the last spawn, set back or not, the spawn's own raise to the clients
+  included (15.4.1.4). A test that wants the new
   gametype's script runs `map_restart` or `map`. `cfg.gametype` is the
   running script; serverinfo and `getinfo` read the dvar
   (`cod2-protocol.md` 15.4.1.3).
-- `EngineCore::clients` follows `sv_maxclients` at each load: a spawn
-  lifts the dvar to the highest slot in use, an in-place restart cuts the
-  slots past it. Index a slot through `clients.len()`, never
-  `cfg.max_clients` from startup (15.4.1.3).
+- `EngineCore::clients` follows the live `sv_maxclients`: a spawn lifts
+  the dvar to the highest slot in use and resizes; between spawns the
+  slots past it (a script's `setCvar`, an in-place restart's latch) wait
+  in `Cod2Game::past_maxclients`, outside every engine loop. Index a slot
+  through `clients.len()`, never `cfg.max_clients` from startup (15.4.1.3,
+  15.4.1.4).
 
 ### CoD2 movement and collision
 
