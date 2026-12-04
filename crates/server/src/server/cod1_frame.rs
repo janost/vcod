@@ -492,7 +492,8 @@ impl Cod1Module {
                         .unwrap_or_default(),
                     x.mod_,
                 )
-                .rounded(rt.host.profile.combat.blast_rounding);
+                .rounded(rt.host.profile.combat.blast_rounding)
+                .at_entity_mid_clears(rt.host.profile.combat.blast_at_entity_mid_clears);
                 // `trap_EntitiesInBox`' order (combat doc 14.7): the
                 // clients and the turrets as the area tree lists them, taken
                 // once. Each is measured on its turn, after every earlier
