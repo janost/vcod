@@ -169,6 +169,10 @@ pub struct CombatRules {
     /// 14.9), `None` where unmeasured: there the distance is an f32 length
     /// and the falloff an f64.
     pub blast_rounding: Option<MathRounding>,
+    /// `CanDamage`'s arm for an entity with no client returns 1.0 before
+    /// its probes when the blast is within `dist² < 1e-5` of the box
+    /// midpoint (UO's 0x508b9; combat doc 14.3).
+    pub blast_at_entity_mid_clears: bool,
     /// A `trigger_damage` reads `teamname` and fires only for a hit from
     /// that team (UO's, combat doc 14.8).
     pub damage_trigger_teams: bool,
@@ -408,6 +412,7 @@ const fn cod1(
             } else {
                 MathRounding::Stored
             }),
+            blast_at_entity_mid_clears: uo,
             damage_trigger_teams: uo,
             damage_trigger_uo_means: uo,
             damage_notify_six_args: uo,
@@ -543,6 +548,7 @@ const COD2_COMBAT: CombatRules = CombatRules {
     bullet_range: crate::game::combat::BULLET_RANGE,
     bodies_shield_blasts: true,
     blast_rounding: None,
+    blast_at_entity_mid_clears: false,
     damage_trigger_teams: false,
     damage_trigger_uo_means: false,
     damage_notify_six_args: false,

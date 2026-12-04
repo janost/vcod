@@ -2103,6 +2103,9 @@ const SECOND_CHANCE_RANGE: f32 = 0.2;
 const SECOND_CHANCE_SHARE: f32 = 0.1;
 /// The half-width of `CanDamage`'s probe rectangle (14.3).
 const CAN_DAMAGE_HALF_WIDTH: f32 = 15.0;
+/// UO's `CanDamage` early-out on an entity's box midpoint (`.rodata
+/// 0x9fbbc`, combat doc 14.3).
+const CAN_DAMAGE_MID_EPSILON_SQ: f32 = 1e-5;
 /// The second chance's `trap_Trace` mask, SOLID and GLASS (14.1). A plain
 /// trace, so no static model stops it, and a script model's 0x2080 shares no
 /// bit with the mask.
@@ -2292,6 +2295,8 @@ impl EntityVictim {
 /// box midpoint and four points 15 units off it on x and y, all or nothing.
 /// The pass entity is the victim: a turret's contents share no bit with the
 /// mask and it is no body, and a brush model's own clip is passed through.
+/// With `mid_clears` (UO's) a blast within `dist² < 1e-5` of the midpoint
+/// clears before any probe.
 fn can_damage_entity(
     at: Vec3,
     v: &EntityVictim,
@@ -2299,8 +2304,12 @@ fn can_damage_entity(
     models: &[PlacedModel],
     bodies: &[HitBody],
     mut bones: Option<&mut BoneTraceCtx>,
+    mid_clears: bool,
 ) -> f32 {
     let mid = v.mid();
+    if mid_clears && mid.distance_squared(at) < CAN_DAMAGE_MID_EPSILON_SQ {
+        return 1.0;
+    }
     let h = CAN_DAMAGE_HALF_WIDTH;
     let probes = [
         mid,
@@ -2351,6 +2360,9 @@ pub struct Blast {
     /// The build's rounding of the distance and the falloff
     /// (`CombatRules::blast_rounding`), set by [`Blast::rounded`].
     pub rounding: Option<MathRounding>,
+    /// `CombatRules::blast_at_entity_mid_clears`, set by
+    /// [`Blast::at_entity_mid_clears`].
+    pub mid_clears: bool,
 }
 
 impl Blast {
@@ -2374,12 +2386,19 @@ impl Blast {
             weapon: weapon.to_string(),
             mod_,
             rounding: None,
+            mid_clears: false,
         }
     }
 
     /// The blast measured and charged as the build rounds it (14.9).
     pub fn rounded(self, rounding: Option<MathRounding>) -> Self {
         Blast { rounding, ..self }
+    }
+
+    /// A blast at an entity's box midpoint clears `CanDamage` before its
+    /// probes, as UO's does (14.3).
+    pub fn at_entity_mid_clears(self, mid_clears: bool) -> Self {
+        Blast { mid_clears, ..self }
     }
 
     /// The length of the gap from the blast, stored per axis as every
@@ -2475,7 +2494,7 @@ impl Blast {
     ) -> Option<i32> {
         let points = self.points(self.distance(v.gap(self.at)))?;
         let fraction = world.map_or(1.0, |w| {
-            can_damage_entity(self.at, v, w, models, bodies, bones)
+            can_damage_entity(self.at, v, w, models, bodies, bones, self.mid_clears)
         });
         self.charge(points, fraction, v.mid(), world)
     }
@@ -4191,6 +4210,35 @@ mod tests {
         };
         assert_eq!(damage(Some(MathRounding::Kept)), 72);
         assert_eq!(damage(Some(MathRounding::Stored)), 73);
+    }
+
+    /// UO's `CanDamage` clears an entity with no client before its probes
+    /// when the blast sits on the box midpoint (combat doc 14.3); 1.1d's and
+    /// 1.5b's probe. A model sunk into the floor, its midpoint inside the
+    /// brush, has every probe blocked.
+    #[test]
+    fn a_blast_at_an_entitys_midpoint_clears_on_uo_only() {
+        let v = EntityVictim {
+            id: EntId(1, 0),
+            origin: Vec3::new(0.0, 0.0, -8.0),
+            mins: Vec3::splat(-4.0),
+            maxs: Vec3::splat(4.0),
+            brush: None,
+            vehicle_link: None,
+        };
+        let floor = vcod_common::collision::test_world(&[]);
+        let damage = |at: Vec3, mid_clears| {
+            Blast::new(at, 256.0, 100.0, 10.0, None, None, "", "")
+                .at_entity_mid_clears(mid_clears)
+                .entity_damage(&v, Some(&floor), &[], &[], None)
+        };
+        let mid = Vec3::new(0.0, 0.0, -8.0);
+        assert_eq!(damage(mid, true), Some(100));
+        assert_eq!(damage(mid, false), Some(10), "the second chance's tenth");
+        // A thousandth off is a millionth squared, inside 1e-5; a hundredth
+        // off is not.
+        assert_eq!(damage(mid + Vec3::X * 0.001, true), Some(99));
+        assert_eq!(damage(mid + Vec3::X * 0.01, true), Some(9));
     }
 
     /// `CanDamage` (combat doc, 14.3) counts clear traces: five in the open,

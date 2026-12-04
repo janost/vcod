@@ -499,7 +499,8 @@ pub fn radius_damage(
         "none",
         "MOD_EXPLOSIVE",
     )
-    .rounded(host.profile.combat.blast_rounding);
+    .rounded(host.profile.combat.blast_rounding)
+    .at_entity_mid_clears(host.profile.combat.blast_at_entity_mid_clears);
     // United Offensive's builtin (0x6c229) takes an attacker and an
     // inflictor after the four, by count (`Scr_GetNumParam`): the attacker
     // the world when absent, the inflictor NULL (coduo-vehicles.md 11.2).

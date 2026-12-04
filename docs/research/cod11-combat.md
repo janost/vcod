@@ -7831,6 +7831,25 @@ the loop returns `1.0` the moment one trace comes back with `fraction ==
 1.0`, and `0.0` when none does. INFERRED: that is Quake III Arena's
 `CanDamage` unchanged.
 
+**UO's midpoint early-out.** VERIFIED (the instructions): UO's
+`CanDamage` (`game.mp.uo.i386.so` 0x503f8) takes this arm at 0x5041e
+(`targ+0x160` zero), builds the midpoint off `r.absmin` (`+0x124`) and
+`r.absmax` (`+0x130`) times 0.5 (`.rodata 0x9fba4`) at 0x507b3..0x50819,
+then calls `VectorDistanceSquared(mid, origin)` at 0x508b9 and compares it
+with `1e-5` (`.rodata 0x9fbbc`, 0x3727c5ac) at 0x508be..0x508c9: below it,
+the function returns `1.0` (`.rodata 0x9fbb4`, 0x508cd..0x508d9) without
+a trace. The probe loop follows at 0x508de, its trace at 0x50937. VERIFIED
+(the instructions): the client arm has no such test (its calls before
+the trace at 0x50736 are `G_AddLean` and `VectorNormalize`), 1.1d's
+non-client arm (0x4a2f0) calls nothing before its trace at 0x4a3bf, and
+1.5b's (0x47966) nothing before its trace at 0x47ab8. INFERRED: a blast
+set off at a script model's or turret's box midpoint, where every probe
+can start in a brush, charges the whole falloff on UO and only the second
+chance's tenth on 1.1d and 1.5b. vcod: `CombatRules::blast_at_entity_mid_clears`
+(UO only), carried by `Blast::at_entity_mid_clears` into
+`can_damage_entity`; pinned by
+`combat::tests::a_blast_at_an_entitys_midpoint_clears_on_uo_only`.
+
 **With a client**. VERIFIED: the eye point is `targ->r.currentOrigin` with
 `client+0xD0` added to z and `G_AddLean(targ, eye)` applied, the five points
 are built around `0.5 * (eye + r.currentOrigin)`, and the horizontal offset is

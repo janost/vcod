@@ -3558,6 +3558,11 @@ ours handed the struck player the blast point 4 units off the face.
   vcod-server takes the same test.
 - `CanDamage` (0x503f8) traces its five probes under 0x802091 on both arms,
   where 1.1's took 0x2802091: no body shields a UO blast (VERIFIED (the instructions)). Vehicle hulls do (0x800000; coduo-vehicles.md 13).
+- `CanDamage`'s arm for an entity with no client returns 1.0 before its
+  probes when the blast is within `dist² < 1e-5` of the box midpoint
+  (0x508b9..0x508d9, `.rodata 0x9fbbc`); 1.1d and 1.5b have no such test
+  (VERIFIED (the instructions); cod11-combat.md 14.3, "UO's midpoint
+  early-out").
 - A turret round passes the gun (`turret_fire` 0x5aaa9 hands `Bullet_Fire`
   the gun as inflictor), so it never raises a world impact, and its
   `EV_FIRE_WEAPON_MG42` takes parm 0x80 when the round raised nothing
