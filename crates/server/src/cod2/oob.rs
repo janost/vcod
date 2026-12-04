@@ -149,14 +149,14 @@ pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
     ("loc_translate", 0x1020),
 ];
 
-/// Configstring 0's dvars besides the map, gametype, hostname and slot
-/// count the config holds: retail's capture (9).
+/// Configstring 0's engine dvars besides the map, gametype, hostname and
+/// slot count the config holds: retail's capture (9). Each carries flag 4,
+/// whose writes rewrite it; a script's `setCvar(name, value, true)` adds the
+/// stock `scr_friendlyfire` and `scr_killcam` (15.4.1.5).
 pub(super) const SERVERINFO: &[&str] = &[
     "g_antilag",
     "gamename",
     "protocol",
-    "scr_friendlyfire",
-    "scr_killcam",
     "shortversion",
     "sv_allowAnonymous",
     "sv_floodProtect",

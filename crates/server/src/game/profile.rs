@@ -125,7 +125,8 @@ pub struct HostProfile {
     /// 12). Only CoD1's frame reads it.
     pub match_timeout: bool,
     /// `setCvar`'s optional third argument marks the cvar serverinfo
-    /// (1.5b game.mp 0x5c508..0x5c557, UO 0x67404..0x67449).
+    /// (1.5b game.mp 0x5c508..0x5c557, UO 0x67404..0x67449; CoD2 1.3
+    /// 0x8110f8a..0x811100a).
     pub setcvar_serverinfo: bool,
     /// `G_InitGame` opens with `G_ParseScrVehicleInfo` (UO's 0x586cf):
     /// the level has vehicles.
@@ -512,7 +513,7 @@ pub static COD2: HostProfile = HostProfile {
     threads_on_last_dobjs: false,
     stored_movers: false,
     match_timeout: false,
-    setcvar_serverinfo: false,
+    setcvar_serverinfo: true,
     vehicles: false,
     readonly_vehicletype: false,
     head_icon_spectator: false,
