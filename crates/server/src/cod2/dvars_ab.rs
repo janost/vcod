@@ -35,6 +35,8 @@ const SERVERINFO_GSC: &str =
 const SERVERINFO: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_serverinfo.txt");
 const MIRROR_GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_mirror.gsc");
 const MIRROR: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_mirror.txt");
+const SCRIPT_CS_GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_script_cs.gsc");
+const SCRIPT_CS: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_script_cs.txt");
 
 /// `capture`'s `made by:` line's quoted `name='...'` value.
 fn made_by(capture: &str, name: &str) -> String {
@@ -506,6 +508,47 @@ fn a_fresh_mirrored_dvar_waits_then_takes_the_first_empty_slot_like_retail() {
     let retail: Vec<&str> = (MIRROR.lines())
         .filter_map(|l| l.strip_prefix("C ")?.split_once(' ').map(|(_, c)| c))
         .filter(in_mirror)
+        .collect();
+    assert_eq!(ours, retail);
+}
+
+/// A script's `setTeamScore` mid-level: the `H` command to every client at
+/// each call, changed or not, and no `d` (cod2-protocol.md 15.4.1.8). The
+/// PROBE lines and every server command the client got, in order, like
+/// retail's.
+#[test]
+fn a_script_team_score_sends_its_command_and_no_configstring_like_retail() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let fs = Rc::new(fs);
+    let mut t = Instant::now();
+    let mut sv = gametype_server("probe_script_cs", SCRIPT_CS_GSC, &fs, t);
+    sv.load(Some(fs.clone())).expect("load probe_script_cs");
+    let mut cl = super::tests::connect(&mut sv, t);
+    let mut got = Vec::new();
+    let rcon = made_by(SCRIPT_CS, "RCON");
+    for item in rcon.split('|') {
+        if let Some(secs) = item.strip_prefix("sleep:") {
+            let secs = secs.parse().expect("seconds");
+            run_client(&mut sv, &mut cl, &fs, &mut t, secs, &mut got);
+        } else {
+            exec(&mut sv, item);
+        }
+    }
+    let retail: Vec<&str> = SCRIPT_CS
+        .lines()
+        .filter(|l| l.starts_with("PROBE"))
+        .collect();
+    assert_eq!(probe_lines(&sv), retail);
+    let ours: Vec<&str> = got
+        .iter()
+        .map(String::as_str)
+        .filter(|c| c.starts_with("H ") || c.starts_with("d "))
+        .collect();
+    let retail: Vec<&str> = (SCRIPT_CS.lines())
+        .filter_map(|l| l.strip_prefix("C ")?.split_once(' ').map(|(_, c)| c))
+        .filter(|c| c.starts_with("H ") || c.starts_with("d "))
         .collect();
     assert_eq!(ours, retail);
 }
