@@ -1387,16 +1387,6 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
         .iter()
         .flat_map(|(s, f)| f.shunned().iter().map(move |&p| (*s, p)))
         .collect();
-    // Who plans round whom: the spot each bot's plan keeps off, and the
-    // origin of the bot that plans round it (`Follower::rounded_by`).
-    let yielding: Vec<(Vec3, Vec3)> = w
-        .driver()
-        .paths
-        .iter()
-        .filter(|(_, f)| !f.shuns_through())
-        .filter_map(|(s, f)| Some((f, standing.iter().find(|c| c.0 == *s)?.1)))
-        .flat_map(|(f, by)| f.shunned().iter().map(move |&p| (p, by)))
-        .collect();
     // Whose paths a flanker plans round.
     let main: Vec<usize> = views
         .iter()
@@ -1413,7 +1403,6 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
         climbers: &climbers,
         standing: &standing,
         rounding: &rounding,
-        yielding: &yielding,
         rests: &rested,
         danger: &danger,
     };
@@ -2267,9 +2256,6 @@ struct Shared<'a> {
     /// Where each bot's plan keeps off the bodies in its way, as the pass
     /// starts.
     rounding: &'a [(usize, Vec3)],
-    /// Each bot's shunned spots with that bot's origin, from the bots
-    /// whose plans go round them ([`crate::nav::Follower::rounded_by`]).
-    yielding: &'a [(Vec3, Vec3)],
     /// The bots' rest windows as the pass starts ([`Rest`]).
     rests: &'a BTreeMap<usize, Rest>,
     /// Per side, the edges a `ctf` carrier of it plans round
@@ -2567,7 +2553,6 @@ fn route_core<W: BotWorld>(
             .filter(|r| r.0 != slot)
             .map(|r| r.1)
             .collect();
-        follower.rounded_by = cx.yielding.to_vec();
         view.detour = follower.bodies_in_way(g, at.into(), body, &aground, &rounding);
     }
     let aside = (W::SHUNS_BODIES && view.enemy.is_none())
