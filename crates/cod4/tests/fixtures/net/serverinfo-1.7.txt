@@ -1,6 +1,6 @@
 # map mp_crash
-# made by: DEVELOPER=0 RCON='sleep:3|oob:getstatus|serverinfo|systeminfo|set probe_case p|sleep:0.5|oob:getstatus|set probe_case pi|sleep:0.5|oob:getstatus|serverinfo|set probe_case dcc|sleep:0.5|oob:getstatus|set probe_case ni|sleep:0.5|oob:getstatus|set probe_case n0|sleep:0.5|oob:getstatus|set probe_case vo|sleep:0.5|systeminfo|set probe_case mi|sleep:0.5|set probe_case mp|sleep:0.5|set probe_case mv|sleep:0.5|fast_restart|sleep:2|oob:getstatus|serverinfo|set probe_case n1|sleep:0.5|oob:getstatus|set probe_case dc0|sleep:0.5|oob:getstatus|say end|sleep:1' CLIENT='target/debug/examples/cod4_probe 127.0.0.1:$PORT <out> --secs 45' PROBE_UNTIL='PROBE done' tools/run_probe_cod4_gsc.sh crates/cod4/tests/fixtures/gsc/serverinfo/maps/mp/gametypes/war.gsc (retail cod4_lnxded 1.7, sv_pure 0, fs_game mods/vcodprobe, defaults, a fresh COD4_HOME, a cod4_probe client, 2026-12-04)
-# script sets of serverinfo, systeminfo and mirrored dvars mid-level: getstatus and serverinfo read the dvars at once; the client gets d 0, d 1 or the mirror only when a write changed a dvar with that bit; a fresh dvar's registration changes none; a fast_restart clears every script mark and writes neither configstring
+# made by: DEVELOPER=0 RCON='sleep:3|oob:getstatus|serverinfo|systeminfo|set probe_case p|sleep:0.5|oob:getstatus|set probe_case pi|sleep:0.5|oob:getstatus|serverinfo|set probe_case dcc|sleep:0.5|oob:getstatus|set probe_case ni|sleep:0.5|oob:getstatus|set probe_case n0|sleep:0.5|oob:getstatus|set probe_case vo|sleep:0.5|systeminfo|set probe_case mi|sleep:0.5|set probe_case mp|sleep:0.5|set probe_case mv|sleep:0.5|set probe_case ma|sleep:0.5|set probe_case m7|sleep:0.5|set probe_case mf|sleep:0.5|set probe_case mn|sleep:0.5|set probe_case m8|sleep:0.5|fast_restart|sleep:2|oob:getstatus|serverinfo|set probe_case n1|sleep:0.5|oob:getstatus|set probe_case dc0|sleep:0.5|oob:getstatus|say end|sleep:1' CLIENT='target/debug/examples/cod4_probe 127.0.0.1:$PORT <out> --secs 45' PROBE_UNTIL='PROBE done' tools/run_probe_cod4_gsc.sh crates/cod4/tests/fixtures/gsc/serverinfo/maps/mp/gametypes/war.gsc (retail cod4_lnxded 1.7, sv_pure 0, fs_game mods/vcodprobe, defaults, a fresh COD4_HOME, a cod4_probe client, 2026-12-04); the G lines are the client's gamestate, `play_dump <out> --cs` with each slot it leaves out filled from constantConfigStrings, slots 20..275 that are not empty
+# script sets of serverinfo, systeminfo and mirrored dvars mid-level: getstatus and serverinfo read the dvars at once; the client gets d 0, d 1 or the mirror only when a write changed a dvar with that bit; a fresh dvar's registration changes none; a dvar new to the mirror takes its first empty slot; a mirrored value that is a constant configstring's text writes past that slot; a fast_restart clears every script mark and writes neither configstring
 PROBE done
 PROBE case p
 PROBE case pi
@@ -11,13 +11,18 @@ PROBE case vo
 PROBE case mi
 PROBE case mp
 PROBE case mv
+PROBE case ma
+PROBE case m7
+PROBE case mf
+PROBE case mn
+PROBE case m8
 PROBE done
 PROBE case n1
 PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\pswrd\0\mod\1
-< 0 172 "vcodprobe"
+< 0 164 "vcodprobe"
 # rcon serverinfo
 < Server info settings:
 < fs_game             mods/vcodprobe
@@ -56,7 +61,7 @@ PROBE case dc0
 < sv_referencedFFCheckSums89196 35287381 13517381
 < sv_referencedFFNamescode_post_gfx_mp mp_crash common_mp
 < sv_referencedIwdNamesmain/iw_11 mods/vcodprobe/z_vcodprobe
-< sv_referencedIwds   -292863836 175403475 
+< sv_referencedIwds   -292863836 -1120204687 
 < sv_serverid         16
 < sv_voice            0
 < sv_voiceQuality     3
@@ -65,12 +70,12 @@ PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\pswrd\0\mod\1
-< 0 12 "vcodprobe"
+< 0 37 "vcodprobe"
 # rcon set probe_case pi
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_plain\1\pswrd\0\mod\1
-< 0 11 "vcodprobe"
+< 0 47 "vcodprobe"
 # rcon serverinfo
 < Server info settings:
 < fs_game             mods/vcodprobe
@@ -98,17 +103,17 @@ PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_plain\1\pswrd\0\mod\1
-< 0 22 "vcodprobe"
+< 0 8 "vcodprobe"
 # rcon set probe_case ni
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_new\1\zz_probe_plain\1\pswrd\0\mod\1
-< 0 31 "vcodprobe"
+< 0 18 "vcodprobe"
 # rcon set probe_case n0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_new\0\zz_probe_plain\1\pswrd\0\mod\1
-< 0 40 "vcodprobe"
+< 0 27 "vcodprobe"
 # rcon set probe_case vo
 # rcon systeminfo
 < System info settings:
@@ -126,7 +131,7 @@ PROBE case dc0
 < sv_referencedFFCheckSums89196 35287381 13517381
 < sv_referencedFFNamescode_post_gfx_mp mp_crash common_mp
 < sv_referencedIwdNamesmain/iw_11 mods/vcodprobe/z_vcodprobe
-< sv_referencedIwds   -292863836 175403475 
+< sv_referencedIwds   -292863836 -1120204687 
 < sv_serverid         16
 < sv_voice            1
 < sv_voiceQuality     3
@@ -134,6 +139,11 @@ PROBE case dc0
 # rcon set probe_case mi
 # rcon set probe_case mp
 # rcon set probe_case mv
+# rcon set probe_case ma
+# rcon set probe_case m7
+# rcon set probe_case mf
+# rcon set probe_case mn
+# rcon set probe_case m8
 # rcon fast_restart
 < ==== ShutdownGame (0) ====
 < ------- Game Initialization -------
@@ -143,7 +153,7 @@ PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\pswrd\0\mod\1
-< 0 37 "vcodprobe"
+< 0 41 "vcodprobe"
 # rcon serverinfo
 < Server info settings:
 < fs_game             mods/vcodprobe
@@ -170,24 +180,211 @@ PROBE case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\pswrd\0\mod\1
-< 0 30 "vcodprobe"
+< 0 12 "vcodprobe"
 # rcon set probe_case dc0
 # oob getstatus
 < statusResponse
 < \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\pswrd\0\mod\1
-< 0 9 "vcodprobe"
+< 0 21 "vcodprobe"
 # rcon say end
 C 1 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_plain\1
 C 2 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\0\ui_maxclients\32\zz_probe_new\0\zz_probe_plain\1
 C 3 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\1\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32\zz_probe_new\0\zz_probe_plain\1
-C 4 d 1 \bg_fallDamageMaxHeight\300\bg_fallDamageMinHeight\128\com_timescale\1\con_gameMsgWindow0Filter\gamenotify obituary\con_gameMsgWindow1Filter\boldgame\con_gameMsgWindow2Filter\subtitle\fs_game\mods/vcodprobe\g_synchronousClients\0\sv_cheats\0\sv_clientSideBullets\1\sv_pure\0\sv_referencedFFCheckSums\89196 35287381 13517381\sv_referencedFFNames\code_post_gfx_mp mp_crash common_mp\sv_referencedIwdNames\main/iw_11 mods/vcodprobe/z_vcodprobe\sv_referencedIwds\-292863836 175403475 \sv_serverid\16\sv_voice\1\sv_voiceQuality\3\timescale\1
+C 4 d 1 \bg_fallDamageMaxHeight\300\bg_fallDamageMinHeight\128\com_timescale\1\con_gameMsgWindow0Filter\gamenotify obituary\con_gameMsgWindow1Filter\boldgame\con_gameMsgWindow2Filter\subtitle\fs_game\mods/vcodprobe\g_synchronousClients\0\sv_cheats\0\sv_clientSideBullets\1\sv_pure\0\sv_referencedFFCheckSums\89196 35287381 13517381\sv_referencedFFNames\code_post_gfx_mp mp_crash common_mp\sv_referencedIwdNames\main/iw_11 mods/vcodprobe/z_vcodprobe\sv_referencedIwds\-292863836 -1120204687 \sv_serverid\16\sv_voice\1\sv_voiceQuality\3\timescale\1
 C 5 d 110 zz_probe_mirror
 C 6 d 238 6
 C 7 d 111 zz_probe_plain
 C 8 d 239 1
-C 9 d 9 500 0.000198042 0.501961 0.501961 0.45098 0
-C 10 d 821 n\ambient_crash\t\27400
-C 11 B
-C 12 d 1 \bg_fallDamageMaxHeight\300\bg_fallDamageMinHeight\128\com_timescale\1\con_gameMsgWindow0Filter\gamenotify obituary\con_gameMsgWindow1Filter\boldgame\con_gameMsgWindow2Filter\subtitle\fs_game\mods/vcodprobe\g_synchronousClients\0\sv_cheats\0\sv_clientSideBullets\1\sv_pure\0\sv_referencedFFCheckSums\89196 35287381 13517381\sv_referencedFFNames\code_post_gfx_mp mp_crash common_mp\sv_referencedIwdNames\main/iw_11 mods/vcodprobe/z_vcodprobe\sv_referencedIwds\-292863836 175403475 \sv_serverid\17\sv_voice\1\sv_voiceQuality\3\timescale\1
-C 13 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32
-C 14 h "console: end"
+C 9 d 112 aa_probe_mirror
+C 10 d 240 7
+C 11 d 238 7
+C 12 d 2118 flashbang
+C 13 d 57 aa_probe_name
+C 14 d 185 friction
+C 15 d 113 inertiaMax
+C 16 d 241 50
+C 17 d 238 8
+C 18 d 9 500 0.000198042 0.501961 0.501961 0.45098 0
+C 19 d 821 n\ambient_crash\t\33550
+C 20 B
+C 21 d 1 \bg_fallDamageMaxHeight\300\bg_fallDamageMinHeight\128\com_timescale\1\con_gameMsgWindow0Filter\gamenotify obituary\con_gameMsgWindow1Filter\boldgame\con_gameMsgWindow2Filter\subtitle\fs_game\mods/vcodprobe\g_synchronousClients\0\sv_cheats\0\sv_clientSideBullets\1\sv_pure\0\sv_referencedFFCheckSums\89196 35287381 13517381\sv_referencedFFNames\code_post_gfx_mp mp_crash common_mp\sv_referencedIwdNames\main/iw_11 mods/vcodprobe/z_vcodprobe\sv_referencedIwds\-292863836 -1120204687 \sv_serverid\17\sv_voice\1\sv_voiceQuality\3\timescale\1
+C 22 d 0 \fs_game\mods/vcodprobe\g_compassShowEnemies\0\g_gametype\war\gamename\Call of Duty 4\mapname\mp_crash\protocol\6\shortversion\1.7\sv_allowAnonymous\0\sv_disableClientConsole\0\sv_floodprotect\4\sv_hostname\CoD4Host\sv_maxclients\24\sv_maxPing\0\sv_maxRate\5000\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\0\sv_voice\1\ui_maxclients\32
+C 23 h "console: end"
+G 20 bg_aimSpreadMoveSpeedThreshold
+G 21 bg_bobAmplitudeDucked
+G 22 bg_bobAmplitudeProne
+G 23 bg_bobAmplitudeSprinting
+G 24 bg_bobAmplitudeStanding
+G 25 bg_bobMax
+G 26 bg_fallDamageMaxHeight
+G 27 bg_fallDamageMinHeight
+G 28 bg_foliagesnd_fastinterval
+G 29 bg_foliagesnd_maxspeed
+G 30 bg_foliagesnd_minspeed
+G 31 bg_foliagesnd_resetinterval
+G 32 bg_foliagesnd_slowinterval
+G 33 bg_ladder_yawcap
+G 34 bg_maxGrenadeIndicatorSpeed
+G 35 bg_prone_yawcap
+G 36 friction
+G 37 g_ScoresColor_Allies
+G 38 g_ScoresColor_Axis
+G 39 g_ScoresColor_EnemyTeam
+G 40 g_ScoresColor_Free
+G 41 g_ScoresColor_MyTeam
+G 42 g_ScoresColor_Spectator
+G 43 g_TeamColor_Allies
+G 44 g_TeamColor_Axis
+G 45 g_TeamColor_EnemyTeam
+G 46 g_TeamColor_Free
+G 47 g_TeamColor_MyTeam
+G 48 g_TeamColor_Spectator
+G 49 g_TeamIcon_Allies
+G 50 g_TeamIcon_Axis
+G 51 g_TeamIcon_Free
+G 52 g_TeamIcon_Spectator
+G 53 g_TeamName_Allies
+G 54 g_TeamName_Axis
+G 55 inertiaAngle
+G 56 inertiaDebug
+G 57 inertiaMax
+G 58 jump_height
+G 59 jump_ladderPushVel
+G 60 jump_slowdownEnable
+G 61 jump_spreadAdd
+G 62 jump_stepSize
+G 63 mantle_check_angle
+G 64 mantle_check_radius
+G 65 mantle_check_range
+G 66 mantle_debug
+G 67 mantle_enable
+G 68 mantle_view_yawcap
+G 69 player_adsExitDelay
+G 70 player_backSpeedScale
+G 71 player_breath_fire_delay
+G 72 player_breath_gasp_lerp
+G 73 player_breath_gasp_scale
+G 74 player_breath_gasp_time
+G 75 player_breath_hold_lerp
+G 76 player_breath_hold_time
+G 77 player_breath_snd_delay
+G 78 player_breath_snd_lerp
+G 79 player_debugHealth
+G 80 player_dmgtimer_flinchTime
+G 81 player_dmgtimer_maxTime
+G 82 player_dmgtimer_minScale
+G 83 player_dmgtimer_stumbleTime
+G 84 player_dmgtimer_timePerPoint
+G 85 player_footstepsThreshhold
+G 86 player_lean_rotate_crouch_left
+G 87 player_lean_rotate_crouch_right
+G 88 player_lean_rotate_left
+G 89 player_lean_rotate_right
+G 90 player_lean_shift_crouch_left
+G 91 player_lean_shift_crouch_right
+G 92 player_lean_shift_left
+G 93 player_lean_shift_right
+G 94 player_moveThreshhold
+G 95 player_scopeExitOnDamage
+G 96 player_spectateSpeedScale
+G 97 player_sprintCameraBob
+G 98 player_sprintForwardMinimum
+G 99 player_sprintMinTime
+G 100 player_sprintRechargePause
+G 101 player_sprintSpeedScale
+G 102 player_sprintStrafeSpeedScale
+G 103 player_sprintTime
+G 104 player_strafeAnimCosAngle
+G 105 player_strafeSpeedScale
+G 106 player_turnAnims
+G 107 player_view_pitch_down
+G 108 player_view_pitch_up
+G 109 stopspeed
+G 148 11
+G 149 0.0075 0.0075
+G 150 0.02 0.005
+G 151 0.02 0.014
+G 152 0.007 0.007
+G 153 8
+G 154 300
+G 155 128
+G 156 500
+G 157 180
+G 158 40
+G 159 500
+G 160 1500
+G 161 100
+G 162 20
+G 163 85
+G 164 5.5
+G 165 0.0901961 0.458824 0.0705882 1
+G 166 0.690196 0.0705882 0.0509804 1
+G 167 0.690196 0.0705882 0.0509804 1
+G 168 0.760784 0.780392 0.101961 1
+G 169 0.25098 0.721569 0.25098 1
+G 170 0.25098 0.25098 0.25098 1
+G 171 0.6 0.639216 0.690196 1
+G 172 0.65098 0.568627 0.411765 1
+G 173 0.74902 0.25098 0.25098 1
+G 174 0.74902 0.25098 0.25098 1
+G 175 0.4 0.6 0.85098 1
+G 176 0.25098 0.25098 0.25098 1
+G 177 faction_128_usmc
+G 178 faction_128_arab
+G 181 GAME_ALLIES
+G 182 GAME_AXIS
+G 183 0
+G 184 0
+G 185 50
+G 186 39
+G 187 128
+G 188 1
+G 189 64
+G 190 18
+G 191 60
+G 192 0.1
+G 193 20
+G 194 0
+G 195 1
+G 196 60
+G 197 0
+G 198 0.7
+G 199 0
+G 200 6
+G 201 4.5
+G 202 1
+G 203 1
+G 204 4.5
+G 205 1
+G 206 2
+G 207 0
+G 208 500
+G 209 750
+G 210 0
+G 211 500
+G 212 100
+G 213 0
+G 214 0.8
+G 215 0.3
+G 216 0.8
+G 217 0.4
+G 218 4
+G 219 15
+G 220 5
+G 221 9
+G 222 10
+G 223 0
+G 224 1
+G 225 0.5
+G 226 105
+G 227 1
+G 228 0
+G 229 1.5
+G 230 0.667
+G 231 4
+G 232 0.5
+G 233 0.8
+G 234 0
+G 235 85
+G 236 85
+G 237 100
