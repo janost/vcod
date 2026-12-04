@@ -1558,6 +1558,14 @@ otherwise.
   mp_overgrown's slope, 105 stalled bot-ticks in one match. Keying the
   walk's turned views whole was measured and held, because the census's
   stalls rose (bot-navigation.md 3.13.44).
+- 1.7's `kill` wants `sv_cheats`, so a CoD4 bot's wedge `kill` is
+  refused and a bot held in a crease stays to the match's end.
+  mp_strike's crease at (-1763.1, -905.7, 22.0) holds a body on retail
+  too. A way out through the team menu (`spectator`, then the team once
+  the level has the bot spectating) was measured and held: the census's
+  stalls did not fall. The stock menu thread waits on one `menuresponse`
+  at a time, so a second `mr` in the same frame is lost
+  (bot-navigation.md 3.13.44.4, 3.13.44.6).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 
