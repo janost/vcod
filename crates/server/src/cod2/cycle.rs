@@ -222,7 +222,8 @@ impl Cod2Server {
                 level.begin(slot);
             }
         }
-        self.write_engine_configstrings();
+        // No rewrite of configstrings 0 and 1: the new `sv_serverid` (flag
+        // 8) reaches 1 at the next frame's head (cod2-protocol.md 15.4.1.5).
         Ok(())
     }
 
@@ -302,13 +303,6 @@ impl Cod2Server {
         } else if n > len {
             let back = self.game.past_maxclients.drain(..n - len);
             self.core.clients.extend(back);
-        }
-        // Serverinfo carries the dvar (flag 4), so `getstatus` reads the new
-        // value.
-        let live = self.live_cvars().get("sv_maxclients");
-        let cs = vcod_common::net::info_value_for_key(&self.core.configstrings[0], "sv_maxclients");
-        if cs.is_some_and(|v| v != live) {
-            self.write_engine_configstrings();
         }
     }
 
@@ -462,6 +456,12 @@ impl Cod2Server {
                 .map_or("main".to_string(), |n| n.to_string_lossy().into_owned()),
             g => g.to_string(),
         };
+        // `SV_SpawnServer` (0x8093740) and the in-place restart (0x808bf16)
+        // clear a script's serverinfo mark walking the sorted list from the
+        // first dvar registered, `sv_cheats` (cod2-protocol.md 15.4.1.5).
+        self.game
+            .cvars
+            .clear_flags_from("sv_cheats", crate::cvars::flag::SCRIPT_SERVERINFO);
         let info = self.serverinfo();
         self.game
             .game_log

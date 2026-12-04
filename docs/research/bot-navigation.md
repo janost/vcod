@@ -9684,6 +9684,120 @@ Left open:
   to it: seed 130's does, but a wall between the hull and that node
   would hold it in contact.
 
+### 3.13.62 UO mp_arnhem's one-wide stair: a plan round a still body started behind the stairwell's wall, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master e2f0a5333. 3.13.57 left UO
+mp_arnhem's stall area round (90 to 300, 1750 to 1970, 128 to 200)
+untraced.
+
+**Re-measured.** `bot_match UO=1 MAPS=mp_arnhem GAMETYPE=tdm BOTS=10
+TICKS=6000`: seeds 1 to 32 stall 5 (seed 22), 33 to 160 53 (seeds 44:
+31, 90: 14, 134: 8), every window in the area or on the stair's foot
+at 72. VERIFIED (the runs). The
+measuring tool's `arnhem160` set is that 33 to 160 draw.
+
+**The place.** A temporary `nav_build` dump (`NEAR=200,1850,200
+EDGES=1`, digest `5491b82227c148c0`). VERIFIED (the dump):
+
+- A stair one node wide climbs west: 6837 (336, 1824, 72), 6832 (294,
+  1824, 104), 6667 (246, 1824, 152), 6439 (191, 1824, 200). 6832 has
+  three edges (6837, 6673 below, 6667 above), 6667 two (6832, 6439). Up
+  top a landing at 200 (6165 (144, 1818, 200), 6440, 4979 (96, 1875,
+  200)) runs north and down by 4556 and 4151 at 180, jump edges to 154
+  and a risky drop to 128.
+- North of the stair a floor at 128 holds 2123 (295, 1920, 128), 2482
+  (247, 1920, 128) and 2877 (200, 1920, 128), none joined to the stair's
+  nodes. A body on the stair moves only between y 1815.1 and 1832.9
+  (the trace below): walls at y 1800 and 1848 for a body `HALF_WIDTH`
+  (15) each side of its middle. INFERRED.
+
+**The trace.** A temporary per-tick print of each bot in the area
+(origin, velocity, goal, waypoint, keys, the plan's next five nodes, its
+destination, the shun and the bodies shunned) and of each plan's start
+(`Follower::plan`: the point, the start node, `NavGraph::nearest`, the
+shun, and whether a walk or jump proved the start), level time in ms.
+VERIFIED (the print):
+
+- Seed 44, 152.30 s: bot 3 walks down the stair on a roam to (288, 1533,
+  72), at (281.0, 1824.0, 116.1). Bot 7 stands still on the step below
+  at (311.1, 1824.0, 92.1). `Follower::bodies_in_way` shuns 6832, the
+  node under bot 7, and drops the plan.
+- The new plan starts at `NavGraph::walkable_start` with
+  `Follower::starts_clear` as its filter: not 6832 (shunned), not 6667
+  (36 over the feet, past a step of 18), so only nodes within a step of
+  116 that bot 7 does not stand over: the floor behind the north wall.
+  No walk or jump reaches any of them, and the start falls back to the
+  nearest kept, 2123. The plan heads north at (295, 1920, 128); bot 3
+  stands pressed at y 1832.9, velocity 0, for 0.45 s until a noise turns
+  its goal.
+- The same fallback comes again, to 2123, 2482 (247, 1920, 128), 1398
+  (246, 1775, 200) south of the stairwell or 4151 (144, 1928, 180): for
+  bot 3 at 153.35 s (its waypoint behind the wall for 3.9 s while it
+  slides up and down the stair), bot 7 at 156.40 s (2 s pressed at y
+  1832.9), bot 1 at 159.50 s, seed 90's bot 2 at 85.95 s and seed 134's
+  bot 2 at 126.10 s, outside the stalled windows. Nine plans in the
+  three seeds start at a node no walk or jump proved; each has a still
+  body shunned.
+- The rest of the windows are bots meeting on the stair and the landing
+  and shunning each other in turn (seed 90's bot 6, seed 134's bot 6),
+  each plan proved.
+- Seed 22's five ticks are a bot heading at a noise's point (134.1,
+  1902.1, 154.1) off the graph on the north floor, its plans proved. Not
+  traced further.
+
+**The builds.**
+
+- "Walked": `walkable_start` scores the nodes `keep` passes first, and
+  when no walk or jump arrives at one of them, all the nodes, as when it
+  passes none; only when nothing arrives does it take the nearest kept.
+  `nav::graph::tests::a_kept_start_no_walk_reaches_gives_way_to_a_walked_one`
+  (a node behind a wall kept, one beside the body turned down) fails
+  without it: the start is the node behind the wall, unproved.
+  VERIFIED (the test, run both ways).
+- "Stair": "walked", and `starts_clear` keeps nodes at any height, not
+  only within a step of the feet, so a plan round a body on the step
+  below may start up the stair at 6667.
+  `nav::follower::yields::tests::a_plan_round_a_body_may_start_up_a_stair`
+  fails without it. VERIFIED (the test, run both ways).
+
+**Measured** against master e2f0a5333's baseline, the default sets and
+`arnhem160`: stalled, gated, kills, deaths, falls, suicides. Screened
+first on master's 27 stalling matches, where both pass: "walked" 553 to
+493 (`arnhem160` 53 to 0), "stair" 553 to 191. VERIFIED (the runs). The
+full sets, VERIFIED (the runs):
+
+| Set | master | walked | stair |
+|---|---|---|---|
+| `ship1` | 122, 131, 12994, 13009, 11, 15 | 127, 137, 12989, 13003, 11, 14 | 40, 59, 13016, 13030, 12, 14 |
+| `ship2` | 58, 76, 12929, 12937, 7, 8 | 51, 64, 12951, 12960, 8, 9 | 109, 127, 12901, 12910, 8, 9 |
+| `ship3` | 41, 236, 12917, 12926, 9, 9 | 41, 240, 12964, 12975, 11, 11 | 19, 159, 13034, 13046, 10, 12 |
+| `ship1r` | 112, 347, 12908, 12920, 11, 12 | 112, 186, 12883, 12895, 11, 12 | 97, 122, 12824, 12836, 11, 12 |
+| `stalls` | 162, 0, 0, 0, 2, 0 | 162, 0, 0, 0, 2, 0 | 162, 0, 0, 0, 2, 0 |
+| `carentan32` | 0, 0, 4034, 4034, 0, 0 | 0, 0, 4054, 4054, 0, 0 | 0, 0, 4051, 4051, 0, 0 |
+| `arnhem32` | 5, 5, 2993, 3009, 0, 1 | 7, 7, 2983, 2999, 0, 0 | 5, 5, 3002, 3017, 0, 0 |
+| `arnhem160` | 53, 142, 11779, 11848, 0, 6 | 0, 0, 11794, 11865, 0, 6 | 90, 90, 11725, 11787, 0, 5 |
+| Total | 553, 937, 70554, 70683, 40, 51 | 500, 634, 70618, 70751, 43, 52 | 522, 562, 70553, 70677, 43, 52 |
+
+- VERIFIED (the runs): "walked" takes every `arnhem160` window and
+  stalled falls 553 to 500, but falls rise 40 to 43 and deaths less
+  kills 129 to 133: it fails the merge rule on both.
+- VERIFIED (the runs): "stair" reads stalled 553 to 522 and deaths less
+  kills 129 to 124, but falls rise 40 to 43: it fails the rule on
+  falls. Its `arnhem160` 90 is one window, seed 83's bot 3 at (29, 2028,
+  145) by the jump edges up to (48, 1928, 180), a spot master's seed 83
+  does not stall at; its plans there are proved. VERIFIED (the print).
+  INFERRED: a game the change moved.
+- VERIFIED (the runs): the falls change in 39 `ship` matches under
+  "stair", up in 21 and down in 18, and in 7 under "walked", up in 5.
+  INFERRED: the rise is the moved games' spread, not a fall the change
+  leads to; the rule counts it all the same.
+
+Neither build passes; both are held on their branch and not merged.
+Left open: the bots meeting on the one-wide stair and landing and
+shunning each other in turn, seed 22's point goal off the north floor,
+and seed 83's window by the jump edges up to 180 under "stair".
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

@@ -1,0 +1,163 @@
+# map mp_toujane
+# made by: RCON='sleep:3|oob:getstatus|set probe_case ff|sleep:0.5|oob:getstatus|serverinfo|set probe_case ffi|sleep:0.5|oob:getstatus|serverinfo|set probe_case al|sleep:0.5|oob:getstatus|set probe_case kci|sleep:0.5|oob:getstatus|set probe_case kc0|sleep:0.5|oob:getstatus|set probe_case dcc|sleep:0.5|systeminfo|set probe_case pi|sleep:0.5|set probe_case ui|sleep:0.5|oob:getstatus|fast_restart|sleep:2|oob:getstatus|serverinfo|set probe_case uip|sleep:0.5|oob:getstatus|set probe_case kc1|sleep:0.5|oob:getstatus|say end|sleep:1' CLIENT='target/debug/examples/spectate 127.0.0.1:$PORT --secs 45' PROBE_UNTIL='PROBE done' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_serverinfo.gsc (retail cod2_lnxded 1.3, pure, defaults, a fresh COD2_HOME, a spectate client, 2026-12-04)
+# script sets of serverinfo and systeminfo dvars mid-level: getstatus and serverinfo read the dvars at once, the client gets d 0 or d 1 only when a flagged dvar changed, and a fast_restart clears the script mark on ui_probe, past sv_cheats, and keeps it on probe_info and the scr_ ones
+PROBE done
+PROBE case ff
+PROBE case ffi
+PROBE case al
+PROBE case kci
+PROBE case kc0
+PROBE case dcc
+PROBE case pi
+PROBE case ui
+PROBE done
+PROBE case uip
+PROBE case kc1
+# oob getstatus
+< statusResponse
+< \g_antilag\1\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 0 "vcodspec"
+# rcon set probe_case ff
+# oob getstatus
+< statusResponse
+< \g_antilag\1\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 0 "vcodspec"
+# rcon serverinfo
+< Server info settings:
+< g_antilag           1
+< g_gametype          probe_serverinfo
+< gamename            Call of Duty 2
+< mapname             mp_toujane
+< protocol            118
+< shortversion        1.3
+< sv_allowAnonymous   0
+< sv_floodProtect     1
+< sv_hostname         CoD2Host
+< sv_maxclients       20
+< sv_maxPing          0
+< sv_maxRate          0
+< sv_minPing          0
+< sv_privateClients   0
+< sv_punkbuster       0
+< sv_pure             1
+< sv_voice            0
+# rcon set probe_case ffi
+# oob getstatus
+< statusResponse
+< \g_antilag\1\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\scr_friendlyfire\1\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 1 "vcodspec"
+# rcon serverinfo
+< Server info settings:
+< g_antilag           1
+< g_gametype          probe_serverinfo
+< gamename            Call of Duty 2
+< mapname             mp_toujane
+< protocol            118
+< scr_friendlyfire    1
+< shortversion        1.3
+< sv_allowAnonymous   0
+< sv_floodProtect     1
+< sv_hostname         CoD2Host
+< sv_maxclients       20
+< sv_maxPing          0
+< sv_maxRate          0
+< sv_minPing          0
+< sv_privateClients   0
+< sv_punkbuster       0
+< sv_pure             1
+< sv_voice            0
+# rcon set probe_case al
+# oob getstatus
+< statusResponse
+< \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\scr_friendlyfire\1\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 0 "vcodspec"
+# rcon set probe_case kci
+# oob getstatus
+< statusResponse
+< \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\scr_friendlyfire\1\scr_killcam\1\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 0 "vcodspec"
+# rcon set probe_case kc0
+# oob getstatus
+< statusResponse
+< \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\scr_friendlyfire\1\scr_killcam\0\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 0 "vcodspec"
+# rcon set probe_case dcc
+# rcon systeminfo
+< System info settings:
+< bg_fallDamageMaxHeight480
+< bg_fallDamageMinHeight256
+< g_synchronousClients0
+< sv_cheats           0
+< sv_disableClientConsole1
+< sv_iwdNames         iw_15 iw_14 iw_13 iw_12 iw_11 iw_10 iw_09 iw_08 iw_07 iw_06 iw_05 iw_04 iw_03 iw_02 iw_01 iw_00
+< sv_iwds             181429573 -1449716526 780394069 -1333623355 -1980843666 1334775335 -621896007 1101180720 1046874969 1053665859 1842349204 -1652414412 1659111092 -1085686032 -2025394354 178615151 
+< sv_pure             1
+< sv_referencedIwdNamesmain/iw_15 main/iw_13 main/iw_07 main/iw_06 main/iw_04
+< sv_referencedIwds   181429573 780394069 1046874969 1053665859 -1652414412 
+< sv_serverid         16
+< sv_voice            0
+< sv_voiceQuality     1
+< timescale           1
+# rcon set probe_case pi
+# rcon set probe_case ui
+# oob getstatus
+< statusResponse
+< \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\probe_info\1\protocol\118\scr_friendlyfire\1\scr_killcam\0\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\ui_probe\1\pswrd\0\mod\0
+< 0 0 "vcodspec"
+# rcon fast_restart
+< ==== ShutdownGame ====
+< ------- Game Initialization -------
+< gamename: Call of Duty 2
+< gamedate: Jun 23 2006
+< ----------------------
+< Game: G_SetupWeaponDef
+< ----------------------
+< -----------------------------------
+< Going from CS_PRIMED to CS_ACTIVE for vcodspec
+# oob getstatus
+< statusResponse
+< \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\probe_info\1\protocol\118\scr_friendlyfire\1\scr_killcam\0\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 0 "vcodspec"
+# rcon serverinfo
+< Server info settings:
+< g_antilag           0
+< g_gametype          probe_serverinfo
+< gamename            Call of Duty 2
+< mapname             mp_toujane
+< probe_info          1
+< protocol            118
+< scr_friendlyfire    1
+< scr_killcam         0
+< shortversion        1.3
+< sv_allowAnonymous   0
+< sv_floodProtect     1
+< sv_hostname         CoD2Host
+< sv_maxclients       20
+< sv_maxPing          0
+< sv_maxRate          0
+< sv_minPing          0
+< sv_privateClients   0
+< sv_punkbuster       0
+< sv_pure             1
+< sv_voice            0
+# rcon set probe_case uip
+# oob getstatus
+< statusResponse
+< \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\probe_info\1\protocol\118\scr_friendlyfire\1\scr_killcam\0\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 0 "vcodspec"
+# rcon set probe_case kc1
+# oob getstatus
+< statusResponse
+< \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\probe_info\1\protocol\118\scr_friendlyfire\1\scr_killcam\1\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0\pswrd\0\mod\0
+< 0 1 "vcodspec"
+# rcon say end
+C 10287 d 0 \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\scr_friendlyfire\1\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0
+C 14890 d 0 \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\protocol\118\scr_friendlyfire\1\scr_killcam\0\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0
+C 17190 d 1 \bg_fallDamageMaxHeight\480\bg_fallDamageMinHeight\256\g_synchronousClients\0\sv_cheats\0\sv_disableClientConsole\1\sv_iwdNames\iw_15 iw_14 iw_13 iw_12 iw_11 iw_10 iw_09 iw_08 iw_07 iw_06 iw_05 iw_04 iw_03 iw_02 iw_01 iw_00\sv_iwds\181429573 -1449716526 780394069 -1333623355 -1980843666 1334775335 -621896007 1101180720 1046874969 1053665859 1842349204 -1652414412 1659111092 -1085686032 -2025394354 178615151 \sv_pure\1\sv_referencedIwdNames\main/iw_15 main/iw_13 main/iw_07 main/iw_06 main/iw_04\sv_referencedIwds\181429573 780394069 1046874969 1053665859 -1652414412 \sv_serverid\16\sv_voice\0\sv_voiceQuality\1\timescale\1
+C 23147 d 13 25800
+C 23147 d 3 n\ambient_africa\t\25800
+C 23147 d 12 0 1 0.00015 0.9 0.95 1 0
+C 23147 B
+C 23147 d 1 \bg_fallDamageMaxHeight\480\bg_fallDamageMinHeight\256\g_synchronousClients\0\sv_cheats\0\sv_disableClientConsole\1\sv_iwdNames\iw_15 iw_14 iw_13 iw_12 iw_11 iw_10 iw_09 iw_08 iw_07 iw_06 iw_05 iw_04 iw_03 iw_02 iw_01 iw_00\sv_iwds\181429573 -1449716526 780394069 -1333623355 -1980843666 1334775335 -621896007 1101180720 1046874969 1053665859 1842349204 -1652414412 1659111092 -1085686032 -2025394354 178615151 \sv_pure\1\sv_referencedIwdNames\main/iw_15 main/iw_13 main/iw_07 main/iw_06 main/iw_04\sv_referencedIwds\181429573 780394069 1046874969 1053665859 -1652414412 \sv_serverid\17\sv_voice\0\sv_voiceQuality\1\timescale\1
+C 30240 d 0 \g_antilag\0\g_gametype\probe_serverinfo\gamename\Call of Duty 2\mapname\mp_toujane\probe_info\1\protocol\118\scr_friendlyfire\1\scr_killcam\1\shortversion\1.3\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoD2Host\sv_maxclients\20\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_punkbuster\0\sv_pure\1\sv_voice\0
+C 32491 h "console: end"

@@ -514,9 +514,28 @@ fn a_cod2_spectator_flies_a_minute_over_mp_toujane() {
     eprintln!("{seen:?}, from {start} to {o}");
 }
 
+/// Each dvar configstrings 0 and 1 carry exists with flag 4 or 8, so a
+/// write that changes it rewrites them at the next frame (cod2-protocol.md
+/// 15.4.1.5).
+#[test]
+fn the_info_dvars_carry_their_flags() {
+    use crate::cvars::flag;
+    let sv = Cod2Server::new(cfg("mp_toujane"), 7, Instant::now());
+    let lists = [
+        (super::oob::SERVERINFO, flag::SERVERINFO),
+        (super::oob::SYSTEMINFO, flag::SYSTEMINFO),
+    ];
+    for (names, bit) in lists {
+        for name in names {
+            let flags = sv.game.cvars.flags(name);
+            assert!(flags.is_some_and(|f| f & bit != 0), "{name}: {flags:?}");
+        }
+    }
+}
+
 /// `rcon` under `rcon_password`: 1.3's refusals (`cod2_lnxded`
 /// 0x8097188) with none set, with none given and with a wrong one, then a
-/// query and a write.
+/// query and a write, which configstring 0 takes at the next frame.
 #[test]
 fn cod2_rcon_answers_under_rcon_password() {
     let t0 = Instant::now();
@@ -550,6 +569,7 @@ fn cod2_rcon_answers_under_rcon_password() {
         "pw sv_hostname renamed",
         later + Duration::from_secs(1),
     );
+    sv.tick_frames(later + Duration::from_secs(2), 1);
     assert_eq!(
         vcod_common::net::info_value_for_key(sv.configstring(0), "sv_hostname"),
         Some("renamed")
