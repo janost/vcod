@@ -739,6 +739,8 @@ struct Tally {
     kills: u32,
     deaths: u32,
     suicides: u32,
+    /// Deaths to `MOD_FALLING`, counted among the suicides too.
+    falls: u32,
     team_kills: u32,
     damage: u64,
     ttk_ms: Vec<u64>,
@@ -909,6 +911,7 @@ impl Tally {
         self.kills += o.kills;
         self.deaths += o.deaths;
         self.suicides += o.suicides;
+        self.falls += o.falls;
         self.team_kills += o.team_kills;
         self.damage += o.damage;
         self.ttk_ms.extend(&o.ttk_ms);
@@ -996,11 +999,12 @@ impl Tally {
         };
         let median = t.get(t.len() / 2).copied().unwrap_or(0);
         format!(
-            "kills {:4} deaths {:4} k/d {:5.2} suicides {:3} teamkills {:3} damage {:6} ttk mean {:5} median {:5} ms",
+            "kills {:4} deaths {:4} k/d {:5.2} suicides {:3} falls {:3} teamkills {:3} damage {:6} ttk mean {:5} median {:5} ms",
             self.kills,
             self.deaths,
             self.kills as f32 / self.deaths.max(1) as f32,
             self.suicides,
+            self.falls,
             self.team_kills,
             self.damage,
             mean,
@@ -2352,6 +2356,11 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         v.0.suicides += 1;
                         v.1.suicides += 1;
                         v.2.suicides += 1;
+                        if f[9 + 2 * g] == "MOD_FALLING" {
+                            v.0.falls += 1;
+                            v.1.falls += 1;
+                            v.2.falls += 1;
+                        }
                         if anum == vnum && f[9 + 2 * g] == "MOD_GRENADE_SPLASH" {
                             v.0.kit.own_frags += 1;
                             v.1.kit.own_frags += 1;
