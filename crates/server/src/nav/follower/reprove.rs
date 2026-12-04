@@ -132,11 +132,7 @@ impl Follower {
         {
             return false;
         }
-        let target = if jump {
-            g.aim(edge.0, edge.1)
-        } else {
-            b.truncate()
-        };
+        let target = g.aim(edge.0, edge.1);
         let walk = |at: Vec3, trail: &mut Trail| {
             let w = walk_sliding(world, at, Some(pace), 1.0, target, Some(b.z), gait, trail);
             match w {
@@ -298,7 +294,28 @@ impl Follower {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nav::build::tests::map_world;
+    use crate::nav::build::tests::{door_jamb, map_world};
+
+    /// A walk edge proved only aimed aside of its far node holds from its
+    /// node walked again at that aim, and the bot steers there: walked at
+    /// the node, the run pins on [`door_jamb`]'s jamb, and on UO mp_rocket
+    /// every bot gave up the edge through the door at (9264, 5854, 208)
+    /// (bot-navigation.md 3.13.60).
+    #[test]
+    fn a_walk_edge_aimed_aside_holds_at_its_aim() {
+        let (w, a, b) = door_jamb();
+        let aim = b.truncate() + glam::Vec2::new(-2.0, 96.0).normalize() * SIDESTEP;
+        let mut g = NavGraph::from_parts(vec![a, b], vec![vec![1], vec![]]);
+        let mut f = Follower {
+            path: vec![0, 1],
+            ..Follower::default()
+        };
+        assert!(!f.edge_holds(Some(&w), a, Vec3::ZERO, false, &g), "unaimed");
+        g.edge_mut(0, 1).unwrap().aim = Some(aim);
+        assert!(f.edge_holds(Some(&w), a, Vec3::ZERO, false, &g), "aimed");
+        f.next = 1;
+        assert_eq!(f.walk_aim(&g, b.into()), Some([aim.x, aim.y, b.z]));
+    }
 
     /// mp_ship's run off (3564, 252, 896) onto the ledge at 760: from where
     /// three bots passed the node (seeds 427, 2477, 4523), at their pace,
