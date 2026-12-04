@@ -880,9 +880,9 @@ client's 0x94.
   frame with 1.7's trace, second sweep (`CorpseWorld::unstick`) and
   types; ahead of the body queue's thinks): node time stepped by `0.001 *
   level.frametime` at rate 1, motion off the clip's root tracks
-  (`vcod_cod4::rootmotion::RootClip`, the mantle's translation sample and
-  CoD2's yaw turn, INFERRED on 1.7), then the anim update that starts a
-  new legs anim at 0.
+  (`vcod_cod4::rootmotion::RootClip`) and the drag's sums
+  (`CorpseWorld::drag`) as 1.7's x87 rounds them (cod4-collision.md
+  3.4.1.8.2.2), then the anim update that starts a new legs anim at 0.
   `cod4::combat_ab::the_corpse_drifts_on_its_death_anim_as_on_retail`
   holds the rounded `pos.trBase` path to retail's, live and in the killcam
   (a clone set down where a box trace under it meets the floor never
