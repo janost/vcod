@@ -810,18 +810,15 @@ impl NavGraph {
     /// 12 s (bot-objectives.md 10.6). The node may stand as low as the feet:
     /// mp_cassino's pocket at (5882, -2038, -8), 30 under the steps round
     /// it, is ringed by nodes on its own floor beyond the walls
-    /// (bot-objectives.md 14.13). The nodes `keep` passes are scored
-    /// first; all of them when it passes none, or when no walk or jump
-    /// arrives at one it passes: on UO mp_arnhem's stair at (281, 1824,
-    /// 116), a body held still on the step below, the nodes it kept stood
-    /// behind the stairwell's wall, and the nearest of them, which no walk
-    /// reached, held bots pressing at that wall (bot-navigation.md 3.13.62).
+    /// (bot-objectives.md 14.13). Only nodes `keep` passes are scored,
+    /// unless it passes none.
     pub fn walkable_start(
         &self,
         world: &CollisionWorld,
         p: Vec3,
         keep: &dyn Fn(u32) -> bool,
     ) -> Option<(u32, Option<bool>)> {
+        use vcod_common::pmove::JUMP_HEIGHT;
         let (cx, cy) = self.column(p);
         let mut near: Vec<(f32, u32)> = (-2..=2)
             .flat_map(|dy| (-2..=2).map(move |dx| (cx + dx, cy + dy)))
@@ -832,28 +829,10 @@ impl NavGraph {
                 (d.truncate().length() + 4.0 * d.z.abs(), n)
             })
             .collect();
+        if near.iter().any(|&(_, n)| keep(n)) {
+            near.retain(|&(_, n)| keep(n));
+        }
         near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let kept: Vec<(f32, u32)> = near.iter().copied().filter(|&(_, n)| keep(n)).collect();
-        if kept.is_empty() || kept.len() == near.len() {
-            return self.start_among(world, p, &near);
-        }
-        match self.start_among(world, p, &kept) {
-            Some((_, None)) => match self.start_among(world, p, &near) {
-                Some((_, None)) => kept.first().map(|&(_, n)| (n, None)),
-                proved => proved,
-            },
-            proved => proved,
-        }
-    }
-
-    /// [`Self::walkable_start`] over `near`, the candidates sorted by score.
-    fn start_among(
-        &self,
-        world: &CollisionWorld,
-        p: Vec3,
-        near: &[(f32, u32)],
-    ) -> Option<(u32, Option<bool>)> {
-        use vcod_common::pmove::JUMP_HEIGHT;
         let walks = |n: u32| {
             let to = self.nodes[n as usize];
             matches!(
@@ -1696,22 +1675,5 @@ pub(super) mod tests {
         assert_eq!(g.nearest([30.0, 2.0, 10.0]), Some(1));
         assert_eq!(g.nearest([30.0, 2.0, 140.0]), Some(5));
         assert_eq!(g.nearest([5000.0, 0.0, 0.0]), None);
-    }
-
-    /// A node `keep` turns down beside the body and the one it passes
-    /// behind a wall: the start is the walked one, not the one no walk
-    /// reaches (UO mp_arnhem's stair, bot-navigation.md 3.13.62).
-    #[test]
-    fn a_kept_start_no_walk_reaches_gives_way_to_a_walked_one() {
-        let g = NavGraph::from_parts(
-            vec![Vec3::new(24.0, 0.0, 0.0), Vec3::new(0.0, 64.0, 0.0)],
-            vec![vec![1], vec![0]],
-        );
-        let w = vcod_common::collision::test_world(&[(
-            Vec3::new(-200.0, 24.0, 0.0),
-            Vec3::new(200.0, 40.0, 200.0),
-        )]);
-        let start = g.walkable_start(&w, Vec3::ZERO, &|n| n == 1);
-        assert_eq!(start, Some((0, Some(false))));
     }
 }
