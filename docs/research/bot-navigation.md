@@ -117,7 +117,9 @@ measured).
   is the minefields plus ground the flood reached only through them.
 - After the flood and the ladders, every one-way edge between two nodes on
   one floor is walked back node to node, and where that walk does not
-  arrive, again aimed 8 units to either side of the node. VERIFIED
+  arrive, again aimed 8 units to either side of the node; a walk edge
+  proved so keeps that aim, and a bot walks it again and steers there
+  (3.13.60). VERIFIED
   (measured, `mp_rocket`, master 2000b76's pmove): the walk west from
   (11858, 4224, 262) pins on a corner at x 11840 aimed at the node at
   (11803, 4226) and arrives aimed 8 units north; without it the corridor
@@ -9277,6 +9279,115 @@ Left open:
   behind sweeps into a gap about as wide as its probes reach across
   (90), where the two passes' strikes hold its pose under every key.
 - mp_kharkov's clocks are mostly four-wheels' (14 of "driven"'s 20).
+
+### 3.13.60 mp_rocket's door under the upper floor: a walk proved aside, given up by every bot, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master eeec8aa59. 3.13.52 left
+mp_rocket's upper-floor stalls (9000..9265, 5840..6250, 255..379)
+untraced past a give-way print.
+
+**Re-measured.** `re` 10 bots 6000 ticks: 1.1 mp_rocket seeds 1 to 48
+stall 0 (175 on f722d9075), UO mp_rocket seeds 0 to 31 78, UO
+mp_carentan seeds 1 to 32 30. All 78 of UO mp_rocket's stand on the upper
+floor: seeds 9 (14), 16 (6) and 27 (58, three windows). VERIFIED (the
+runs). 1.1 seeds 5 and 17 and UO seed 1, the ones first reported, stall 0 now, so
+the trace takes UO seed 27.
+
+**The trace.** A temporary per-tick print of each bot (origin, goal,
+waypoint, the plan's next five nodes, shun and shunned bodies, give way,
+both rest windows, the bodies within 200) and of each edge the follower
+avoids, with the line that avoided it, ticks of 50 ms. VERIFIED (the
+print):
+
+- Bot 8, an attacker, heads for the objective (9875, 5791, 193), the
+  `re` trigger at (9872, 5819, 182). Its plan runs down the stair from
+  the upper floor, (9167, 5852, 260), (9215, 5850, 237), onto the node
+  (9264, 5854, 208), then east along the level edge to (9317, 5861, 208).
+- At 80.60 s, on that node, it gives the edge up: `Follower::follow`'s
+  level branch, where `edge_holds` fails from the node. The plan round
+  goes back up the stair and round the upper floor, (9119, 5905, 266),
+  (9112, 6047, 338), (9077, 6095, 338), where it shuns a body at (9048,
+  6083, 343) and gives way to bot 6 from 85.45 to 87.80 s. It comes back round by
+  (9175, 6000, 371) and (9216, 5903, 371) to the drop onto the same node
+  (the stall window ending at tick 1883 stands here), and at 96.40 s
+  gives the same edge up again.
+- In the first 100 s that edge is given up 8 times, by bots 0, 2, 4, 6
+  (twice), 8 (twice) and 9, the most of any edge in the match; the next
+  are (9024, 6136, 379) to (9077, 6095, 338) and the drop (9175, 5952,
+  371) to (9216, 5903, 371), 5 each. Each of the 15 re-proofs of the edge
+  reads `Walked::Blocked`, from where the bot stood and from the node at
+  rest.
+- No give-way chain: in the window bot 0 gives way to bot 8 from 91.20
+  to 93.75 s, after bot 8's own give way ended; no two overlap.
+
+**The edge.** Walked again in a temporary lib test on UO's mp_rocket with
+the `re` script brushes unlinked, under UO's rules and 1.1's alike: from
+the node (9264.0, 5853.9, 208.1) at the far node (9317.0, 5860.9, 208.1)
+the walk reads `Blocked`, from 4 and 8 units north it arrives at (9313.3,
+5860.7, 208.1), and the walk back from the far node arrives. VERIFIED
+(the walks). No entity stands there: mp_rocket's submodels `*3` and `*4`
+lie at x 10622 to 10724. VERIFIED (lump 27, the entity lump). The edge is
+`NavGraph::link_back`'s: the flood walked east to west, and the walk back
+arrives only aimed `SIDESTEP` (8) north of the far node (section 2.2).
+The edge kept no aim, so the follower walked it again at the node, and a
+bot steered at the node. INFERRED: the walk back's door corner of section
+2.2, west of (11858, 4224, 262), is the same kind of edge.
+
+The first report's waypoint, (9168, 5905, 371) with the next node (9168, 5852,
+260), is the stair head above that node; INFERRED: 1.1 seed 17's windows
+were the same loop.
+
+**The fix.** `NavGraph::walk_jobs` keeps the sidestep's aim on a walk
+edge it proves (`Edge::aim`; a jump's stays `reprove_jumps`'s), the
+follower's `edge_holds` walks every edge at `NavGraph::aim`, and a bot on
+an aimed walk edge steers at the aim when its waypoint is the far node
+(`Follower::walk_aim`). `nav::build::tests::a_walk_linked_back_only_aside_of_its_far_node_keeps_the_aim`
+and `nav::follower::reprove::tests::a_walk_edge_aimed_aside_holds_at_its_aim`
+(a door jamb 4 units into the line, `door_jamb`) fail without it.
+VERIFIED (the tests, run both ways). The edges are the same: UO
+mp_rocket's `nav_build` digest reads `9b4c8da1db690f92` on master and the
+fix. `nav_build` counts the aimed walks: 169 on UO mp_rocket, 127 UO
+mp_arnhem, 172 1.1 mp_rocket, 297 mp_ship, 95 mp_carentan, 117
+mp_dawnville. VERIFIED (the runs).
+
+**Not kept: no pull across an aimed edge.** The same build with
+`NavGraph::plain_edge` false on an aimed edge, so `Follower::pull`
+never cuts across one, read 842 stalled over the sets below against 614
+(1.1 mp_rocket 0 to 34, `ship` 1-72 redrawn 112 to 252, mp_arnhem 5 to
+43); falls 40 to 39. VERIFIED (the runs). A pull is proved by its own
+straight walk, so the fix leaves it as it was.
+
+**Measured**, master eeec8aa59 against the fix on it, `tmp/mg/measure.sh`
+sets `rocket_re`, `nook` and `default`: stalled, gated, kills, deaths,
+falls, suicides. VERIFIED (the runs, `compare.sh`):
+
+| Set | master | fix |
+|---|---|---|
+| `ship1` (mp_ship `tdm` 1-72) | 122, 131, 12 994, 13 009, 11, 15 | 73, 114, 13 001, 13 008, 7, 7 |
+| `ship2` (73-144) | 58, 76, 12 929, 12 937, 7, 8 | 126, 172, 12 857, 12 868, 10, 11 |
+| `ship3` (145-216) | 41, 236, 12 917, 12 926, 9, 9 | 44, 69, 12 867, 12 873, 6, 6 |
+| `ship1r` (1-72 redrawn) | 112, 347, 12 908, 12 920, 11, 12 | 79, 117, 12 973, 12 983, 8, 10 |
+| `stalls` (`ship_stalls`) | 162, 0, 0, 0, 2, 0 | 83, 0, 0, 1, 1, 0 |
+| `carentan32` | 0, 0, 4034, 4034, 0, 0 | 0, 0, 4083, 4083, 0, 0 |
+| `arnhem32` | 5, 5, 2993, 3009, 0, 1 | 0, 0, 2927, 2941, 0, 0 |
+| `rocket11` (1.1 mp_rocket `re`) | 0, 305 857, 1075, 1075, 0, 0 | 0, 207 145, 1632, 1632, 0, 0 |
+| `rocketuo` (UO mp_rocket `re`) | 78, 193 507, 776, 779, 0, 1 | 57, 132 182, 946, 955, 0, 1 |
+| `carentanre` (UO mp_carentan `re`) | 30, 14 412, 1290, 1293, 0, 0 | 4, 12 165, 1250, 1258, 0, 0 |
+| `nook49` (1.1 mp_dawnville `re`) | 0, 362 672, 5427, 5430, 0, 3 | 9, 361 408, 5448, 5450, 0, 2 |
+| `nook49r` (redrawn) | 6, 373 647, 5423, 5426, 0, 3 | 0, 363 700, 5338, 5341, 0, 3 |
+| Total | 614, 1 250 890, 72 766, 72 838, 40, 52 | 475, 1 077 072, 73 322, 73 393, 32, 40 |
+
+- VERIFIED (the runs): stalled 614 to 475, falls 40 to 32, deaths less
+  kills 72 to 71: the merge rule holds.
+- VERIFIED (the runs): the `re` sets on mp_rocket read a third less
+  gated, and 1.1's kills rise 1075 to 1632: the attackers walk through
+  the door to the objective and meet the defenders there. INFERRED.
+- VERIFIED (the runs): UO mp_rocket's 57 are seed 16's two windows, bots
+  6 and 4 at (9024, 6074, 379) and (9082, 6090, 338) on the upper floor,
+  not at the door. Not traced.
+
+Left open: UO mp_rocket seed 16's upper-floor windows above.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

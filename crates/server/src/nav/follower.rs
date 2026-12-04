@@ -1923,6 +1923,21 @@ impl Follower {
         g.edge(a, b)?.aim
     }
 
+    /// On a walk edge proved aimed beside its far node ([`super::Edge::aim`])
+    /// with `waypoint` that node, the point to steer at in its place, at
+    /// the waypoint's height.
+    pub fn walk_aim(&self, g: &NavGraph, waypoint: [f32; 3]) -> Option<[f32; 3]> {
+        let i = self.next.checked_sub(1)?;
+        let (a, b) = (*self.path.get(i)?, *self.path.get(self.next)?);
+        let e = g.edge(a, b).filter(|e| !e.jump)?;
+        let p = e.aim?;
+        let at_node = g.nodes[b as usize]
+            .truncate()
+            .distance(Vec3::from(waypoint).truncate())
+            < 1.0;
+        at_node.then_some([p.x, p.y, waypoint[2]])
+    }
+
     /// Whether the way to the current waypoint is a crouched jump edge: the
     /// bot holds crouch from the cmd after its jump until it lands, as
     /// [`Gait::CrouchJump`] proved it.
