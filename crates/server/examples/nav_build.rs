@@ -94,7 +94,7 @@ fn main() {
         let on = seeds.iter().filter(|s| g.nearest(**s).is_some()).count();
         let (reach, leave) = g.spawn_census(&world.collision, &seeds);
         println!(
-            "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, digest {:016x}",
+            "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, {} aimed walks, digest {:016x}",
             g.spacing,
             g.len(),
             g.edge_count(),
@@ -102,7 +102,8 @@ fn main() {
             seeds.len(),
             g.edges_where(|k| k.leap).count(),
             g.edges_where(|k| k.crouched).count(),
-            g.edges_where(|k| k.aim.is_some()).count(),
+            g.edges_where(|k| k.jump && k.aim.is_some()).count(),
+            g.edges_where(|k| !k.jump && k.aim.is_some()).count(),
             digest(&g),
         );
         if std::env::var("CROUCH").is_ok_and(|v| v == "1") {
@@ -280,7 +281,7 @@ fn cod4_main() {
         let on = seeds.iter().filter(|s| g.nearest(**s).is_some()).count();
         let (reach, leave) = g.spawn_census(&world.collision, &seeds);
         println!(
-            "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, {} mantles, digest {:016x}",
+            "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, {} aimed walks, {} mantles, digest {:016x}",
             g.spacing,
             g.len(),
             g.edge_count(),
@@ -288,7 +289,8 @@ fn cod4_main() {
             seeds.len(),
             g.edges_where(|k| k.leap).count(),
             g.edges_where(|k| k.crouched).count(),
-            g.edges_where(|k| k.aim.is_some()).count(),
+            g.edges_where(|k| k.jump && k.aim.is_some()).count(),
+            g.edges_where(|k| !k.jump && k.aim.is_some()).count(),
             g.edges_where(|k| k.mantle).count(),
             digest(&g),
         );
@@ -353,7 +355,7 @@ fn cod2_main() {
         let on = seeds.iter().filter(|s| g.nearest(**s).is_some()).count();
         let (reach, leave) = g.spawn_census(&collision, &seeds);
         println!(
-            "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, {} mantles, digest {:016x}",
+            "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, {} aimed walks, {} mantles, digest {:016x}",
             g.spacing,
             g.len(),
             g.edge_count(),
@@ -361,7 +363,8 @@ fn cod2_main() {
             seeds.len(),
             g.edges_where(|k| k.leap).count(),
             g.edges_where(|k| k.crouched).count(),
-            g.edges_where(|k| k.aim.is_some()).count(),
+            g.edges_where(|k| k.jump && k.aim.is_some()).count(),
+            g.edges_where(|k| !k.jump && k.aim.is_some()).count(),
             g.edges_where(|k| k.mantle).count(),
             digest(&g),
         );

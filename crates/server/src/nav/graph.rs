@@ -28,8 +28,9 @@ pub struct Edge {
     /// bot on one runs at the wall and jumps once pmove offers the climb.
     pub mantle: bool,
     /// A jump whose walk lands only aimed beside its top
-    /// ([`NavGraph::reprove_jumps`]), and the point it aimed at: a bot on
-    /// one steers there ([`NavGraph::aim`]).
+    /// ([`NavGraph::reprove_jumps`]), or a walk that arrives only aimed
+    /// beside its far node ([`NavGraph::link_back`]), and the point it
+    /// aimed at: a bot on one steers there ([`NavGraph::aim`]).
     pub aim: Option<glam::Vec2>,
     /// A mantle's landing as its probe proved it, which may stand a cell
     /// off the node the edge ends at: a body run at the node need not be

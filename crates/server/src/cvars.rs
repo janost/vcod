@@ -132,6 +132,9 @@ struct Cvar {
     mirrored: bool,
     /// A CoD2 dvar's domain ([`Cvars::register_domain`]).
     domain: Option<Domain>,
+    /// CoD2's `modified` byte (`[dvar+7]`): set by a write that changes the
+    /// value (0x80b2e4d), cleared only by [`Cvars::clear_modified`].
+    modified: bool,
 }
 
 /// The domain CoD2's `Dvar_RegisterInt` (0x80b403a), `Dvar_RegisterFloat`
@@ -410,7 +413,9 @@ impl Cvars {
                 latched: None,
                 mirrored: false,
                 domain: None,
+                modified: false,
             });
+        entry.modified |= entry.value != value;
         entry.value = value.to_string();
         entry.set_by_hand = true;
     }
@@ -550,9 +555,23 @@ impl Cvars {
         if c.flags & flag::CHEAT != 0 && !cheats {
             return ConsoleSet::Refused(format!("{name} is cheat protected.\n"));
         }
+        c.modified |= c.value != value;
         c.value = value.to_string();
         c.set_by_hand = true;
         ConsoleSet::Applied
+    }
+
+    /// Whether a write changed `name`'s value since the last
+    /// [`Cvars::clear_modified`].
+    pub fn modified(&self, name: &str) -> bool {
+        self.var(name).is_some_and(|c| c.modified)
+    }
+
+    /// `Dvar_ClearModified` (0x80b2eec).
+    pub fn clear_modified(&mut self, name: &str) {
+        if let Some(c) = self.var_mut(name) {
+            c.modified = false;
+        }
     }
 
     /// The value a latched cvar waits with, if any.
@@ -565,6 +584,7 @@ impl Cvars {
     pub fn apply_latched(&mut self) {
         for c in self.vars.values_mut() {
             if let Some(v) = c.latched.take() {
+                c.modified |= c.value != v;
                 c.value = v;
                 c.set_by_hand = true;
             }
@@ -578,6 +598,7 @@ impl Cvars {
             if let Some(c) = self.var_mut(name)
                 && let Some(v) = c.latched.take()
             {
+                c.modified |= c.value != v;
                 c.value = v;
                 c.set_by_hand = true;
             }
@@ -679,6 +700,7 @@ impl Cvars {
                 latched: None,
                 mirrored: false,
                 domain: None,
+                modified: false,
             });
         if c.user_created && !default.is_empty() {
             c.user_created = false;

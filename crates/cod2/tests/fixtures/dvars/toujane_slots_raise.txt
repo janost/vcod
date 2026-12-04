@@ -1,0 +1,52 @@
+# map mp_toujane
+# made by: RCON='set sv_maxclients 8|map_restart|sleep:5|sv_serverid|sv_maxclients|status|fast_restart|sleep:3|sv_serverid|sv_maxclients|fast_restart|sleep:3|sv_serverid' PROBE_UNTIL='PROBE done' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_slots.gsc (retail cod2_lnxded 1.3, pure, defaults, a fresh COD2_HOME, 2026-12-04)
+# a latched sv_maxclients 8 under eleven clients reads 11 after map_restart: the next fast_restart spawns, the one after restarts in place
+PROBE load probe_slots probe_slots 20
+PROBE done
+PROBE load probe_slots probe_slots 11
+PROBE load probe_slots probe_slots 11
+PROBE load probe_slots probe_slots 11
+# rcon set sv_maxclients 8
+< sv_maxclients will be changed upon restarting.
+# rcon map_restart
+# rcon sv_serverid
+< "sv_serverid" is: "32^7" default: "0^7"
+<   Domain is any integer
+# rcon sv_maxclients
+< "sv_maxclients" is: "11^7" default: "20^7"
+<   Domain is any integer from 1 to 64
+# rcon status
+< map: mp_toujane
+< num score ping guid   name            lastmsg address               qport rate
+< --- ----- ---- ------ --------------- ------- --------------------- ----- -----
+<   0     0 CNCT      0 bot1^7              10800 00000000.000000000000:256    0  5000
+<   1     0 CNCT      0 bot2^7              10750 00000000.000000000000:512    0  5000
+<   2     0 CNCT      0 bot3^7              10700 00000000.000000000000:768    0  5000
+<   3     0 CNCT      0 bot4^7              10650 00000000.000000000000:1024    0  5000
+<   4     0 CNCT      0 bot5^7              10600 00000000.000000000000:1280    0  5000
+<   5     0 CNCT      0 bot6^7              10550 00000000.000000000000:1536    0  5000
+<   6     0 CNCT      0 bot7^7              10500 00000000.000000000000:1792    0  5000
+<   7     0 CNCT      0 bot8^7              10450 00000000.000000000000:2048    0  5000
+<   8     0 CNCT      0 bot9^7              10400 00000000.000000000000:2304    0  5000
+<   9     0 CNCT      0 bot10^7             10350 00000000.000000000000:2560    0  5000
+<  10     0 CNCT      0 bot11^7             10300 00000000.000000000000:2816    0  5000
+< 
+# rcon fast_restart
+# rcon sv_serverid
+< "sv_serverid" is: "48^7" default: "0^7"
+<   Domain is any integer
+# rcon sv_maxclients
+< "sv_maxclients" is: "11^7" default: "20^7"
+<   Domain is any integer from 1 to 64
+# rcon fast_restart
+< ==== ShutdownGame ====
+< ------- Game Initialization -------
+< gamename: Call of Duty 2
+< gamedate: Jun 23 2006
+< ----------------------
+< Game: G_SetupWeaponDef
+< ----------------------
+< -----------------------------------
+# rcon sv_serverid
+< "sv_serverid" is: "49^7" default: "0^7"
+<   Domain is any integer

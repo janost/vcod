@@ -1071,7 +1071,10 @@ impl NavGraph {
     /// Walks each `(a, b)` node to node on `b`'s floor and links the ones
     /// that arrive. With `sidestep`, a walk that does not is tried again
     /// at [`SIDESTEP`] either side of `b`, across the line: a run pinned on
-    /// a door frame's corner can slide past it a few units over.
+    /// a door frame's corner can slide past it a few units over. A walk
+    /// edge proved only aside keeps that aim ([`Edge::aim`]), which the
+    /// follower walks again and steers at (bot-navigation.md 3.13.60); a
+    /// jump's is [`Self::reprove_jumps`]'.
     fn walk_jobs(&mut self, world: &CollisionWorld, jobs: &[(u32, u32)], sidestep: bool) {
         let walked = par_map(jobs, |&(a, b)| {
             let to = self.nodes[b as usize];
@@ -1081,14 +1084,17 @@ impl NavGraph {
             tries.iter().find_map(|&k| {
                 let target = to.truncate() + across * k;
                 match walk_as(world, from, target, Some(to.z), Gait::Forward) {
-                    Walked::Arrived(_, jumped) => Some(jumped),
+                    Walked::Arrived(_, jumped) => Some((jumped, (k != 0.0).then_some(target))),
                     _ => None,
                 }
             })
         });
-        for (&(a, b), jumped) in jobs.iter().zip(walked) {
-            if let Some(jumped) = jumped {
+        for (&(a, b), walked) in jobs.iter().zip(walked) {
+            if let Some((jumped, aim)) = walked {
                 self.link_as(a, b, jumped);
+                if let (false, Some(aim), Some(e)) = (jumped, aim, self.edge_mut(a, b)) {
+                    e.aim = Some(aim);
+                }
             }
         }
     }
@@ -1291,6 +1297,45 @@ const LADDER_STEP_IN: f32 = 24.0;
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+
+    /// A floor with a door frame whose jamb stands 4 units into the line
+    /// between two nodes: run node to node the body pins on the jamb, run
+    /// at [`SIDESTEP`] aside it slides past, as on UO mp_rocket at (9264,
+    /// 5854, 208) (bot-navigation.md 3.13.60).
+    pub(in crate::nav) fn door_jamb() -> (CollisionWorld, Vec3, Vec3) {
+        let world = vcod_common::collision::test_world(&[
+            (Vec3::new(40.0, -200.0, 0.0), Vec3::new(48.0, -4.0, 128.0)),
+            (Vec3::new(40.0, 64.0, 0.0), Vec3::new(48.0, 200.0, 128.0)),
+        ]);
+        (
+            world,
+            Vec3::new(0.0, 10.0, 0.125),
+            Vec3::new(96.0, 12.0, 0.125),
+        )
+    }
+
+    /// [`NavGraph::link_back`]'s edge through [`door_jamb`] keeps the aim
+    /// its walk arrived at.
+    #[test]
+    fn a_walk_linked_back_only_aside_of_its_far_node_keeps_the_aim() {
+        let (world, a, b) = door_jamb();
+        let walks = |t: glam::Vec2| {
+            matches!(
+                walk_as(&world, a, t, Some(b.z), Gait::Forward),
+                Walked::Arrived(_, false)
+            )
+        };
+        assert!(!walks(b.truncate()), "node to node");
+        let mut g = NavGraph::from_parts(vec![a, b], vec![vec![], vec![0]]);
+        g.link_back(&world);
+        assert!(g.has(0, 1, |e| !e.jump), "linked back");
+        let aim = g.aim(0, 1);
+        assert!(
+            (aim.distance(b.truncate()) - SIDESTEP).abs() < 0.01,
+            "aimed aside: {aim}"
+        );
+        assert!(walks(aim));
+    }
 
     /// mp_ship's roof south of the mast platform: the walk on from
     /// (3514, -283, 623) to the ridge node (3496, -318, 611), 12 down, falls

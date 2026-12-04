@@ -2104,7 +2104,7 @@ trees: `tools/re/cod4_body_stance_gdb.py` with `CLONE_TREE=1` and
   its last life's idle running; `Cod4Level::client_end_frame` now
   animates a dead one too. That changes a respawned player's server pose
   (his idle's phase), not only a corpse's. VERIFIED (the test). A
-  spectator's end frame is not read.
+  spectator's end frame runs no anim: 3.4.1.8.2.1.
 - vcod: `blast_tests::rounds_through_a_fresh_clone_meet_it_as_retails`
   kills the victim once and respawns it 500 ms before the kill, as the
   probe does. Over the four takes every clone leg lies within 0.0024 of
@@ -2116,6 +2116,62 @@ trees: `tools/re/cod4_body_stance_gdb.py` with `CLONE_TREE=1` and
   origin bits; its third round met no client on retail, the knockback
   having taken him off the line, so ours stands him off it. VERIFIED (the
   run, ours).
+
+#### 3.4.1.8.2.1 A spectator's end frame
+
+`crates/cod4/tests/fixtures/clip/spectator-end-frame-mp_crash-1.7.txt`
+(2026-12-04): the `spectator_end_frame` probe
+(`tests/fixtures/gsc/spectator_end_frame/maps/mp/gametypes/war.gsc`)
+under `tools/re/cod4_body_stance_gdb.py` with `CLONE_TREE=1`. One test
+client dies three times, each time respawned a second on: `late` dead
+500 ms and then a spectator as the stock `spawnSpectator` makes one
+(`sessionstate`, then `spawn`), `early` a spectator from the kill's
+script pass, `dead` dead throughout.
+
+- `ClientEndFrame` (0x80a68b8) returns early unless `sess.connected`
+  (client +0x2f8c) is 2 (0x80a6b0d, 0x80a6bc7). A connected client's
+  `sessionState` (+0x2f64) 3 takes the intermission arm (0x80a7013), 2
+  calls `SpectatorClientEndFrame` (0x80a49f0, the call at 0x80a70c9) and
+  returns (0x80a70ce..0x80a70e1); neither reaches `BG_PlayerAnimation`
+  (0x80a6f52). 0x80a49f0 calls no `BG_PlayerAnimation` (0x804c636) of its
+  own (its calls 0x80a4a92..0x80a4d12). VERIFIED (the instructions). A
+  playing or dead client whose playerstate +0xdc is not his entity's
+  number returns past 0x80a7b60 before the anim call too
+  (0x80a6b32..0x80a6b9b). VERIFIED (the instructions); that +0xdc is
+  `ps.clientNum` is INFERRED.
+- Live, a spectator's frames write `spec` and no `end` line: the end
+  frame never animates him. Spawning him as a spectator runs one end
+  frame of its own, so `spec` comes twice at 5250 and at 7250 (the
+  spawn's, then the level's). VERIFIED (gdb at 0x80a70c9 and 0x80a6f52).
+- `late`: the tree holds the death anim at time 1, weight 1 (0x3f800000)
+  through the spectator's frames (the `log` trees at 5250, 5750 and
+  6250). The respawn goes as a dead one's (3.4.1.8.2): `pb_stand_alert`
+  restarts, one step in at 6300 (0x3b39d473), and reads 0x3d5cac46 a
+  second past the respawn (7250), as the `dead` row's does at 11750.
+  VERIFIED (gdb).
+- `early`: the kill's end frame is already the spectator's, so the death
+  anim never enters the tree. The last life's idle keeps weight 1 and
+  goes on stepping in G_RunFrame's DObj pass (3.4.1.8.2): 0x3d5cac46,
+  0x3da86889 and 0x3de27af1 at 7250, 7750 and 8250. At the respawn the
+  spawn's own end frame (legs 0) sends it to goal 0 over 0.2 s
+  (0x3e4ccccd) and the level's end frame (697) back to goal 1 before its
+  weight moves: the idle runs on unbroken and reads 0x3e2b4fe0 a second
+  past the respawn (9250), 59 steps of 0x3b39d473 from the last life's
+  first. VERIFIED (gdb).
+- So the respawned idle's phase hangs on whether a dead end frame ran:
+  a player dead 500 ms before he turns spectator respawns with the idle
+  at 0, as after a plain death; one made a spectator in the frame he dies
+  keeps his last life's phase. VERIFIED (gdb). A gap of one to nine dead
+  frames was not run.
+- vcod: `Cod4Level::client_end_frame`'s spectator arm runs
+  `spectator_end_frame` alone and animates no body, and `PlayerBody`'s
+  channels run on the level clock as the DObj pass steps the tree, so
+  ours matched before this was read.
+  `blast_tests::a_spectators_end_frame_leaves_his_tree_to_the_respawn`
+  replays the `late` and `early` rows and reads both idles' node times
+  and weights bit for bit. VERIFIED (the test). With the body animated
+  in the spectator arm the `early` idle restarts and reads 0x3d5cac46.
+  VERIFIED (the run, ours).
 
 ### 3.5 The client's leaf list
 

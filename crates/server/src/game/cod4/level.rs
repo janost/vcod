@@ -1535,6 +1535,8 @@ impl Cod4Level {
                 let p = self.players[slot].as_mut().unwrap();
                 p.body_events.take(&p.ps);
             }
+            // No anim: the body keeps its tree to the respawn
+            // (cod4-collision.md 3.4.1.8.2.1).
             SessionState::Spectator => self.spectator_end_frame(slot),
             SessionState::Intermission => {
                 let p = self.players[slot].as_mut().unwrap();
