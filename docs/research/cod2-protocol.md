@@ -3040,10 +3040,105 @@ tables; `set_cvar`, the command line's and the server's own path, and a
 script's `setCvar` skip the flags. `Cod2Server::load` and the level's
 `G_InitGame` take the waiting `sv_maxclients` and `g_gametype`
 (`game::cod2::LATCHED_AT_LOAD`). Gate `cod2::dvars_ab` replays both
-captures. Not modelled: a latched gametype with no script refuses the
-spawn and the level stays (vcod's choice, cod2-map-cycle.md 3) where retail
-loads `dm`, and a `sv_maxclients` that goes live changes the dvar, not the
-slot count or the serverinfo, which keep the startup's.
+captures. What each load does with the two values is 15.4.1.3.
+
+#### 15.4.1.3 The slots and the gametype at a load
+
+The names `SV_SetGametype` (0x80924fa), `SV_Startup` (0x8092dfa),
+`SV_ChangeMaxClients` (0x8092eee) and `SV_BoundMaxClients` (0x8092d92) are
+INFERRED from their shape. `sv_maxclients` is the dvar at 0x849f74c, the
+client array the pointer at 0x842308c, 0xb1064 bytes a slot.
+
+- **`SV_SetGametype`** registers `g_gametype` (0x8092518: default `dm` at
+  0x814ad57, flags 0x1024), so a latched value goes live. On a running
+  server whose game reports `savePersist` (0x8108dee) the running
+  gametype (0x849f6f4) stays; otherwise `g_gametype`'s value, lowered,
+  goes. A gametype with no script (0x81182ca) prints `g_gametype %s is not
+  a valid gametype, defaulting to dm` (0x814ad80) and `dm` goes. Either way
+  the result is set into `g_gametype` (0x80925db). VERIFIED (the
+  instructions, 0x80924fa..0x80925e3). `SV_SpawnServer` calls it first
+  (0x809352f) and `SV_MapRestart` calls it at its head (0x808be60).
+- **`SV_MapRestart`'s test.** It then copies `g_gametype` into 0x849f6f4
+  (0x808be80) and compares the two (`strcasecmp` at 0x808beab), which
+  always agree. Only `sv_maxclients`' modified byte (`[dvar+7]`, the test
+  at 0x808be92) and the argument (0x808beb4) choose the arm: a
+  `fast_restart` restarts in place while the byte is clear, whatever
+  `g_gametype` reads, and the running script runs again under the new
+  value. VERIFIED (the instructions). cod2-map-cycle.md 1.2's gametype
+  test is this dead compare.
+- **The modified byte.** A console set that latches returns at 0x80b2ce9,
+  past the byte's store at 0x80b2e4d, so it leaves the byte clear;
+  `SV_BoundMaxClients` clears it (0x80b2eec, called at 0x8092dd1). VERIFIED
+  (the instructions). That `G_InitGame`'s registration (0x8108567), making
+  a latched value current, sets it is INFERRED from the capture below,
+  where the next `fast_restart` spawns.
+- **`SV_ChangeMaxClients`** runs in `SV_SpawnServer` when the server runs
+  (0x809367f; `SV_Startup` at 0x8093678 otherwise, which bounds with 1).
+  It takes the highest slot below `sv_maxclients` whose state is above 1
+  (`CS_ZOMBIE`), plus one (1 when there is none), as the count.
+  `SV_BoundMaxClients(count)` registers `sv_maxclients` (0x8092dbf: default
+  20, 1 to 64, flags 0x1025, so a latched value goes live) and raises it
+  to the count when under it (`Dvar_SetInt` at 0x8092df2). When the value
+  is the old one nothing moves; otherwise the first count slots are
+  copied aside, the array freed, `sv_maxclients` slots allocated zeroed,
+  and the count copied back (0x8092f6d..0x8093133). VERIFIED (the
+  instructions). A latched value under the clients in use reads as their
+  count, and no client in use is cut.
+- **The in-place arm** never reaches it: `G_InitGame`'s registration takes
+  the latched value and the array keeps its size. The engine's loops read
+  the dvar, not the size (`SV_SpawnServer`'s at 0x8093563,
+  `SV_ChangeMaxClients`' at 0x8092f0e), so a client past the new value is
+  never visited again and its slot is lost at the next resize, which
+  copies only the count. VERIFIED (the instructions) for the two loops;
+  that every loop reads the dvar is INFERRED.
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_slots.gsc` (twelve
+`addTestClient` calls half a second in), a fresh `COD2_HOME` a run, each
+`made by:` line the recipe. VERIFIED, the captures:
+
+- **Twelve calls, eleven clients**: `bot1` to `bot11` in slots 0 to 10,
+  each run. Why one call adds no client is not followed up here.
+- **`map_restart` and `map`** (`toujane_slots_restart.txt`): after `set
+  sv_maxclients 8` and `map_restart` the query, `getstatus` and `getinfo`
+  read 11 and all eleven stay; after `set sv_maxclients 4` and `map` the
+  dvar still reads 11.
+- **`fast_restart`** (`toujane_slots_fast.txt`): with `sv_maxclients` 8 and
+  `g_gametype` tdm latched it restarts in place (`sv_serverid` 16 to 17)
+  and the probe runs again, reading `tdm 8`. `status` and `getstatus` list
+  slots 0 to 7, serverinfo reads `sv_maxclients\8` and `g_gametype\tdm`,
+  `getinfo` `clients\8\sv_maxclients\8\gametype\tdm`. The next
+  `fast_restart` spawns (33) and loads tdm, the one after restarts in
+  place (34). After `set sv_maxclients 20` and `map` the dvar reads 20 and
+  slots 0 to 7 alone are in use: `bot9` to `bot11` never come back.
+- **The gametype** (`toujane_slots_gametype.txt`): the probe's
+  `setCvar("g_gametype", "tdm")`, then `fast_restart`: in place (17), the
+  probe again under `tdm`, `getinfo` `gametype\tdm`; `map_restart` loads
+  tdm (33). A latched `bogus` and `fast_restart`: the reply prints the
+  `not a valid gametype` line, the restart is in place (34) and
+  `g_gametype` and `getinfo` read `dm`; `map_restart` loads dm (50).
+- **Over the array.** `+set sv_maxclients 4`, four test clients, `set
+  sv_maxclients 8`, `fast_restart`: the server segfaults (a throwaway run,
+  not kept as a fixture).
+
+vcod: `Cod2Server::set_gametype` is `SV_SetGametype`, run by `load`,
+`spawn_server`, `fast_restart` and `map_restart`, so a gametype with no
+script logs retail's line and `dm` loads. `fast_restart` spawns only when
+`sv_maxclients` no longer reads what the last spawn's bound left
+(`Cod2Game::maxclients_bound`, the modified byte's stand-in), and its
+level keeps the engine's `g_gametype` over the script's
+(`Cod2Init::keep_gametype_dvar`). Each load's `change_max_clients` bounds
+`sv_maxclients` and resizes `EngineCore::clients`; the in-place arm cuts
+the slots to the dvar (`resize_slots`), a client past it dropped without a
+word. `cfg.gametype` stays the running script's; serverinfo and `getinfo`
+read the live `g_gametype` and `sv_maxclients`. Gate
+`cod2::dvars_ab::a_latched_sv_maxclients_goes_live_at_each_load_like_retail`
+replays the three captures: each query, `status`'s slots and names, the
+info strings' counts, gametype and players, the PROBE lines. vcod's
+choices: a value over the slots grows them where retail segfaults, and
+`sv_serverid` is no dvar (the gate reads `server_id`). Not modelled: a
+script's `setCvar("sv_maxclients")` moves the dvar alone until the next
+load, where retail's loops would follow it at once, and a value set and
+set back restarts in place where retail's byte stays set.
 
 ### 15.5 Server commands
 
