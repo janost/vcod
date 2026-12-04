@@ -200,6 +200,9 @@ pub struct Cod4Own {
     /// Bots a test holds still ([`crate::cod4::Cod4Server::add_held_bot_for_test`]),
     /// with the view their first held cmd took.
     pub(crate) held: HashMap<usize, Option<[u16; 3]>>,
+    /// Bots that left for the spectators to respawn, with the team menu's
+    /// answer that takes them back ([`Self::rejoin`]).
+    rejoins: HashMap<usize, &'static str>,
 }
 
 /// The bots' tick: the 50 ms the brain, its timers and the nav graph's
@@ -250,6 +253,7 @@ impl OwnBots for Cod4Own {
             classes: BTreeMap::new(),
             switches: HashMap::new(),
             held: HashMap::new(),
+            rejoins: HashMap::new(),
             objectives: true,
             man_guns: true,
             throw_back: true,
@@ -309,8 +313,10 @@ impl OwnBots for Cod4Own {
             next_think: _,
             think_at: _,
             held,
+            rejoins,
         } = self;
         held.remove(&slot);
+        rejoins.remove(&slot);
         throwing.remove(&slot);
         mantling.remove(&slot);
         climbed.remove(&slot);
@@ -326,6 +332,25 @@ impl OwnBots for Cod4Own {
 }
 
 impl Cod4Bots {
+    /// The bot in `slot` went to the spectators to respawn: `answer`, its
+    /// team menu's answer, takes it back once `level` has it spectating.
+    /// The stock menu thread waits on one `menuresponse` at a time, so two
+    /// answers in one frame lose the second.
+    pub(crate) fn rejoin(&mut self, slot: usize, answer: &'static str) {
+        self.own.rejoins.insert(slot, answer);
+    }
+
+    /// The team menu answers due now ([`Self::rejoin`]), as `(slot,
+    /// answer)`.
+    pub(crate) fn take_rejoins(&mut self, level: &mut Cod4Level) -> Vec<(usize, &'static str)> {
+        let due: Vec<usize> = (self.own.rejoins.keys().copied())
+            .filter(|&s| level.rt.client_team(s) == crate::game::script::TEAM_SPECTATOR)
+            .collect();
+        due.into_iter()
+            .filter_map(|s| Some((s, self.own.rejoins.remove(&s)?)))
+            .collect()
+    }
+
     /// The level times the bots think at in the `SV_Frame` whose frames
     /// run on from `level` by `frame` each: one every [`BOT_TICK_MS`] of
     /// level time, before the next frame's. At `sv_fps` 20 that is one, at

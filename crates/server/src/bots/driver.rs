@@ -10,7 +10,7 @@ use vcod_common::net::msg::UserCmd;
 use crate::nav::{Creases, Follower, NavGraph, NavJob};
 use crate::world::World;
 
-use super::{Bot, BotView, EnemyView, Goal, Noise, SeatView};
+use super::{Bot, BotView, EnemyView, Goal, Noise, Respawn, SeatView};
 
 mod ctf;
 pub(crate) mod par;
@@ -493,6 +493,11 @@ pub(crate) trait BotWorld {
     /// Whether the brain's respawn (`Bot::take_kill`) is held off.
     fn keeps_alive(&mut self, _slot: usize) -> bool {
         false
+    }
+    /// The client commands the brain's respawn for `why` goes out as for
+    /// the bot in `slot` on `team`: `kill` by default.
+    fn respawn(&mut self, _slot: usize, _sid: i32, _team: i32, _why: Respawn) -> Vec<String> {
+        vec!["kill".into()]
     }
     /// The brain's `cmd` for the bot in `slot` as the game sends it, right
     /// after `think`; `None` sends nothing.
@@ -1505,8 +1510,13 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
         }) else {
             continue;
         };
-        if kill && !w.keeps_alive(slot) {
-            replies.push((slot, "kill".into()));
+        if let Some(why) = kill.filter(|_| !w.keeps_alive(slot)) {
+            let team = teams.get(slot).copied().unwrap_or_default();
+            replies.extend(
+                w.respawn(slot, sid, team, why)
+                    .into_iter()
+                    .map(|r| (slot, r)),
+            );
         }
         replies.extend(cycle.map(|c| (slot, c.to_string())));
         yells.extend(yell.map(|y| (slot, y)));
