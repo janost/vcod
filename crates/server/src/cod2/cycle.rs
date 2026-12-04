@@ -370,6 +370,9 @@ impl Cod2Server {
         // `G_InitGame`'s `srand` and the script's generator share one seed:
         // retail's wall clock in ms, here a draw (cod2-combat.md 9.6).
         init.carry.seed = Some(u64::from(self.game_seed()));
+        // One dvar table on retail: `G_InitGame` registers into the
+        // engine's, which the level copies.
+        crate::game::cod2::register_game_dvars(&mut self.game.cvars);
         let mut level = Cod2Level::load_level(
             fs,
             parts,

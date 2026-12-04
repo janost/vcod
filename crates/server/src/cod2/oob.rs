@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use std::time::Instant;
 
 use super::{Cod2Server, State};
+use crate::cvars::Domain;
 use crate::rcon::Redirect;
 use crate::server::bot_admin;
 
@@ -16,6 +17,8 @@ pub(super) const ENGINE_CVARS: &[(&str, &str)] = &[
     ("gamename", "Call of Duty 2"),
     ("protocol", "118"),
     ("shortversion", "1.3"),
+    // `SV_Init`'s default; the config's hostname is set over it.
+    ("sv_hostname", "CoD2Host"),
     ("scr_friendlyfire", "0"),
     ("scr_killcam", "1"),
     ("sv_allowAnonymous", "0"),
@@ -62,6 +65,41 @@ pub(super) const ENGINE_CVARS: &[(&str, &str)] = &[
     ("g_maxDroppedWeapons", "16"),
     // Where `download` finds its files: the install, set by `main.rs`.
     ("fs_basepath", ""),
+];
+
+/// `Com_Init`'s domains over [`ENGINE_CVARS`] rows: name, domain, flags
+/// (cod2-protocol.md 15.4.1). These dvars exist before the command line's
+/// first pass of `+set`s, which they refuse (15.4.1.1).
+pub(super) const COM_INIT_DOMAINS: &[(&str, Domain, u16)] = &[
+    ("dedicated", Domain::Int(0, 2), 0x1040),
+    ("timescale", Domain::Float(0.001, 1000.0), 0x1088),
+];
+
+/// `SV_Init`'s domains over the engine dvars vcod registers: name, domain,
+/// flags (cod2-protocol.md 15.4.1). `SV_Init` runs after the command
+/// line's first pass of `+set`s, so it clamps those (15.4.1.1).
+pub(super) const SV_INIT_DOMAINS: &[(&str, Domain, u16)] = &[
+    ("protocol", Domain::Int(118, 118), 0x1044),
+    ("sv_privateClients", Domain::Int(0, 64), 0x1004),
+    ("sv_maxclients", Domain::Int(1, 64), 0x1025),
+    ("sv_punkbuster", Domain::Bool, 0x1015),
+    ("sv_maxRate", Domain::Int(0, 25000), 0x1005),
+    ("sv_minPing", Domain::Int(0, 999), 0x1005),
+    ("sv_maxPing", Domain::Int(0, 999), 0x1005),
+    ("sv_floodProtect", Domain::Bool, 0x1005),
+    ("sv_allowAnonymous", Domain::Bool, 0x1004),
+    ("sv_disableClientConsole", Domain::Bool, 0x1008),
+    ("sv_voice", Domain::Bool, 0x100d),
+    ("sv_voiceQuality", Domain::Int(0, 9), 0x1008),
+    ("sv_cheats", Domain::Bool, 0x1018),
+    ("sv_pure", Domain::Bool, 0x100c),
+    ("sv_timeout", Domain::Int(0, 1800), 0x1000),
+    ("sv_zombietime", Domain::Int(0, 1800), 0x1000),
+    ("sv_allowDownload", Domain::Bool, 0x1001),
+    ("sv_reconnectlimit", Domain::Int(0, 1800), 0x1001),
+    ("sv_kickBanTime", Domain::Float(0.0, 3600.0), 0x1000),
+    ("sv_wwwDownload", Domain::Bool, 0x1001),
+    ("sv_wwwDlDisconnected", Domain::Bool, 0x1001),
 ];
 
 /// Configstring 0's dvars besides the map, gametype, hostname and slot
@@ -436,9 +474,9 @@ impl Cod2Server {
                     self.console_set(name, &value, out);
                 }
             }
-            name => match self.game.cvars.lookup(name) {
+            name => match self.live_cvars().query(name) {
                 Some(_) if args.len() >= 2 => self.console_set(name, &args[1..].join(" "), out),
-                Some((n, v, d)) => out.print(&format!("\"{n}\" is:\"{v}^7\" default:\"{d}^7\"\n")),
+                Some(query) => out.print(&query),
                 None => log::info!("cod2: unknown command {line:?}"),
             },
         }
