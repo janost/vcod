@@ -390,6 +390,10 @@ pub struct Follower {
     jump_start: bool,
     /// The height the body stood at when [`Self::jump_start`]'s walk ran.
     start_z: f32,
+    /// The last plan stalled short of its first node: the next one starts
+    /// with a jump where only a jump reaches a node from the body's own
+    /// pace ([`NavGraph::walkable_start`]).
+    stuck_start: bool,
     /// The jump edge under way the body has jumped on ([`Self::took_off`]).
     jumped: Option<(u32, u32)>,
     /// The jump edge last held for its jump ([`Self::held_for_jump`]) and
@@ -769,7 +773,13 @@ impl Follower {
                 return None;
             }
             self.on_rungs = body.on_ladder;
-            self.path = self.plan(g, world, goal, here, budget, rand)?;
+            // A plan after one stuck short of its first node walks its
+            // start at the body's own pace too: from rest in mp_ship's
+            // crease at (2189, -290, -48) only a jump gets out, and the
+            // walk's running start sent the bot at the rib's node 43 off
+            // again (bot-navigation.md 3.13.69).
+            let pace = self.stuck_start.then(|| body.pace());
+            self.path = self.plan(g, world, goal, here, pace, budget, rand)?;
             self.next = 0;
             self.best = f32::INFINITY;
             self.idle = 0;
@@ -1246,6 +1256,7 @@ impl Follower {
                     self.avoid_edge(from, to);
                 } else {
                     self.rest = REST_TICKS;
+                    self.stuck_start = true;
                 }
                 self.reset();
                 return None;
@@ -1273,6 +1284,7 @@ impl Follower {
         world: Option<&CollisionWorld>,
         goal: crate::bots::Goal,
         here: Vec3,
+        pace: Option<Vec3>,
         budget: &mut u32,
         rand: &mut dyn FnMut() -> i32,
     ) -> Option<Vec<u32>> {
@@ -1282,6 +1294,7 @@ impl Follower {
         if self.search.is_none() {
             self.proved_start = true;
             self.jump_start = false;
+            self.stuck_start = false;
             let mut boxed = None;
             let start = match world {
                 _ if self.on_rungs => g.nearest_ladder_end(here),
@@ -1296,7 +1309,13 @@ impl Follower {
                             self.blocks(n) || !straight_sweep(w, here, g.nodes[n as usize])
                         }) =>
                 {
-                    g.walkable_start(w, here, &|n| self.starts_clear(g, here, n))
+                    let keep = |n| self.starts_clear(g, here, n);
+                    // After a stall short of the first node, a start only a
+                    // jump reaches from the body's own pace is taken as one;
+                    // any other start is the running start's walk's.
+                    pace.and_then(|p| g.walkable_start(w, here, Some(p), &keep))
+                        .filter(|s| s.1 == Some(true))
+                        .or_else(|| g.walkable_start(w, here, None, &keep))
                         .map(|(n, out)| {
                             self.jump_start = out == Some(true);
                             self.start_z = here.z;
@@ -3506,6 +3525,48 @@ mod tests {
             Some(near.into()),
             "planned again from over the pit"
         );
+    }
+
+    /// mp_ship's crease at (2189, -289, -48): the first plan's walk to the
+    /// rib's node at (2214, -325, -48) sets off at the walk's running start
+    /// and arrives, and from rest the bot never gets there. Stuck short of
+    /// it, the next plan walks the start from the body at rest, where only
+    /// a jump arrives: its first leg is a jump (bot-navigation.md 3.13.69).
+    #[test]
+    fn a_plan_stuck_short_of_its_first_node_walks_its_start_at_the_bodys_pace() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let rib = Vec3::new(2213.7942, -325.28015, -47.868835);
+        let floor = Vec3::new(2239.497, -320.11255, -63.875);
+        let nodes = vec![
+            rib,
+            Vec3::new(2172.9468, -290.16632, -31.875),
+            Vec3::new(2206.7173, -294.1254, -63.86883),
+            floor,
+        ];
+        let g = NavGraph::from_parts(nodes, vec![vec![3], vec![], vec![], vec![]]);
+        let goal = crate::bots::Goal::To(floor.into());
+        let mut f = Follower::default();
+        let mut budget = 1000;
+        let mut at = |f: &mut Follower| {
+            f.waypoint(
+                &g,
+                Some(&world.collision),
+                goal,
+                [2188.875, -289.13, -47.875],
+                Footing::STANDING,
+                &mut budget,
+                &mut || 0,
+            )
+        };
+        assert_eq!(at(&mut f), Some(rib.into()));
+        assert!(!f.jumping(&g), "the running start walks");
+        for _ in 0..STUCK_TICKS + REST_TICKS + 4 {
+            at(&mut f);
+        }
+        assert_eq!(f.current(), (Some(0), Some(3)));
+        assert!(f.jumping(&g), "from rest only a jump arrives");
     }
 
     /// mp_ship's crow's nest: a bot planned from the top at 1254, walked off

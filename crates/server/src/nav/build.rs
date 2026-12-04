@@ -1569,7 +1569,7 @@ pub(super) mod tests {
         with_rules(MoveRules::Uo, || {
             let g = crate::nav::graph_for("mp_cassino", &world);
             let start = |p: Vec3| {
-                g.walkable_start(&world.collision, p, &|_| true)
+                g.walkable_start(&world.collision, p, None, &|_| true)
                     .map(|s| s.1)
             };
             assert_eq!(start(Vec3::new(875.6, -783.8, 64.125)), Some(None));
