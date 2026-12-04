@@ -2433,6 +2433,7 @@ fn route_core<W: BotWorld>(
 ) -> Option<bool> {
     use super::team::{self, Squad};
     let (teams, standing, climbers) = (cx.teams, cx.standing, cx.climbers);
+    follower.post = view.guard_post.map(|p| p.at);
     let shared = team_objective(view) && !cx.solo.contains(&slot);
     let squad = shared && input.squad;
     let noise = |t: i32| team::route_seed(input.sid as u32, t, slot);
