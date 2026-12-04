@@ -92,7 +92,8 @@ impl Cod2Server {
         let slots: Vec<usize> = bots.bots().keys().copied().collect();
         let mut inbox: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         for &slot in &slots {
-            let Some(c) = self.core.clients[slot].as_mut() else {
+            // A slot past `sv_maxclients` is out of the engine's reach.
+            let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
                 continue;
             };
             if c.state == State::Connected {
@@ -323,8 +324,8 @@ impl BotWorld for Cod2Server {
     }
 
     fn bot_command(&mut self, slot: usize, text: String) {
-        let Some(seq) = self.core.clients[slot]
-            .as_ref()
+        let Some(seq) = (self.core.clients.get(slot))
+            .and_then(Option::as_ref)
             .map(|c| c.link.last_client_command + 1)
         else {
             return;
@@ -358,7 +359,7 @@ impl BotWorld for Cod2Server {
     /// `ClientThink`.
     fn send_cmd(&mut self, slot: usize, cmds: Vec<UserCmd2>, _: bool) {
         for cmd in cmds {
-            let Some(c) = self.core.clients[slot].as_mut() else {
+            let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
                 break;
             };
             if cmd.server_time <= c.last_cmd_time {

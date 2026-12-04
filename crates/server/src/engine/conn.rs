@@ -69,6 +69,14 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     fn pure(e: &Engine<Self>) -> bool;
     /// `getinfo`'s and `getstatus`' `mod`.
     fn modded(e: &Engine<Self>) -> bool;
+    /// The serverinfo `getstatus` and the console's `serverinfo` read.
+    fn serverinfo(e: &Engine<Self>) -> String {
+        e.core.configstrings[0].clone()
+    }
+    /// The systeminfo the console's `systeminfo` reads.
+    fn systeminfo(e: &Engine<Self>) -> String {
+        e.core.configstrings[1].clone()
+    }
     /// `getinfo`'s `sv_maxclients`.
     fn shown_slots(e: &Engine<Self>) -> usize {
         e.core.clients.len()
@@ -607,7 +615,7 @@ impl<G: ConnGame> Engine<G> {
     /// appended, then a `score ping "name"` line for each client past
     /// `CS_ZOMBIE` (cod2-protocol.md 1.5, cod4-handshake.md 14).
     pub(crate) fn svc_status(&mut self, challenge: &str) -> String {
-        let mut info = self.core.configstrings[0].clone();
+        let mut info = G::serverinfo(self);
         // `Info_SetValueForKey` drops a value's `\`, `;` and `"`, so a
         // challenge cannot add keys (cod2-protocol.md 1.5).
         let mut add = |k: &str, v: String| {
@@ -783,11 +791,11 @@ impl<G: ConnGame> Engine<G> {
         match args[0].to_ascii_lowercase().as_str() {
             "serverinfo" => {
                 out.print("Server info settings:\n");
-                print_info(out, &self.core.configstrings[0]);
+                print_info(out, &G::serverinfo(self));
             }
             "systeminfo" => {
                 out.print("System info settings:\n");
-                print_info(out, &self.core.configstrings[1]);
+                print_info(out, &G::systeminfo(self));
             }
             // `SV_DumpUser_f`: `userinfo`, a rule, then the pairs.
             "dumpuser" => {

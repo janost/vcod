@@ -82,6 +82,7 @@ pub mod flag {
     pub const CHEAT: u16 = 0x200;
     /// 1.5's and UO's `setCvar(name, value, true)`: serverinfo until the next
     /// level load clears it (cod11-map-cycle.md 5.5.2, "The 0x2000 flag").
+    /// CoD2's 0x400 here (cod2-protocol.md 15.4.1.5).
     pub const SCRIPT_SERVERINFO: u16 = 0x2000;
     /// What `Cvar_InfoString` of the serverinfo takes, and `cvarlist`'s `S`
     /// (1.5b 0x8094623, 0x8073c11).
@@ -132,6 +133,9 @@ struct Cvar {
     mirrored: bool,
     /// A CoD2 dvar's domain ([`Cvars::register_domain`]).
     domain: Option<Domain>,
+    /// CoD2's `modified` byte (`[dvar+7]`): set by a write that changes the
+    /// value (0x80b2e4d), cleared only by [`Cvars::clear_modified`].
+    modified: bool,
 }
 
 /// The domain CoD2's `Dvar_RegisterInt` (0x80b403a), `Dvar_RegisterFloat`
@@ -156,11 +160,14 @@ pub mod cod2_flag {
     pub const ROM: u16 = 0x40;
     pub const CHEAT: u16 = 0x80;
 
-    /// `flags`' four bits above as [`super::flag`]'s, the same ones but
-    /// for the cheat bit (0x200 there).
+    /// `flags`' four bits above and the serverinfo (4) and systeminfo (8)
+    /// bits as [`super::flag`]'s, the same ones but for the cheat bit (0x200
+    /// there).
     pub fn to_cvar(flags: u16) -> u16 {
         use super::flag;
         [
+            (flag::SERVERINFO, flag::SERVERINFO),
+            (flag::SYSTEMINFO, flag::SYSTEMINFO),
             (WRITE_PROTECTED, flag::INIT),
             (LATCH, flag::LATCH),
             (ROM, flag::ROM),
@@ -267,6 +274,9 @@ pub struct Cvars {
     vars: BTreeMap<String, Cvar>,
     /// Where the protocol's mirror block sits (`CsLayout::cvar_names`).
     mirror: &'static vcod_common::net::protocol::CsLayout,
+    /// CoD2's `dvar_modifiedFlags` (0x85abe04): the flags of every dvar a
+    /// write changed, OR'd, until [`Cvars::take_modified_flags`].
+    modified_flags: u16,
 }
 
 impl Default for Cvars {
@@ -298,6 +308,7 @@ impl Cvars {
         let v6 = protocol == 6 || uo;
         let mut cv = Cvars {
             vars: BTreeMap::new(),
+            modified_flags: 0,
             mirror: vcod_common::net::protocol::Cod1Wire::by_version(
                 vcod_common::game::Game::Cod1,
                 protocol,
@@ -410,7 +421,12 @@ impl Cvars {
                 latched: None,
                 mirrored: false,
                 domain: None,
+                modified: false,
             });
+        if entry.value != value {
+            entry.modified = true;
+            self.modified_flags |= entry.flags;
+        }
         entry.value = value.to_string();
         entry.set_by_hand = true;
     }
@@ -534,7 +550,7 @@ impl Cvars {
     /// holds the value for the next load. `cheats` is `sv_cheats`.
     /// The messages name the cvar as the caller spelled it.
     pub fn console_set(&mut self, name: &str, value: &str, cheats: bool) -> ConsoleSet {
-        let Some(c) = self.var_mut(name) else {
+        let Some(c) = with_ascii_lowercase(name, |n| self.vars.get_mut(n)) else {
             self.set(name, value);
             return ConsoleSet::Applied;
         };
@@ -550,9 +566,26 @@ impl Cvars {
         if c.flags & flag::CHEAT != 0 && !cheats {
             return ConsoleSet::Refused(format!("{name} is cheat protected.\n"));
         }
+        if c.value != value {
+            c.modified = true;
+            self.modified_flags |= c.flags;
+        }
         c.value = value.to_string();
         c.set_by_hand = true;
         ConsoleSet::Applied
+    }
+
+    /// Whether a write changed `name`'s value since the last
+    /// [`Cvars::clear_modified`].
+    pub fn modified(&self, name: &str) -> bool {
+        self.var(name).is_some_and(|c| c.modified)
+    }
+
+    /// `Dvar_ClearModified` (0x80b2eec).
+    pub fn clear_modified(&mut self, name: &str) {
+        if let Some(c) = self.var_mut(name) {
+            c.modified = false;
+        }
     }
 
     /// The value a latched cvar waits with, if any.
@@ -565,6 +598,10 @@ impl Cvars {
     pub fn apply_latched(&mut self) {
         for c in self.vars.values_mut() {
             if let Some(v) = c.latched.take() {
+                if c.value != v {
+                    c.modified = true;
+                    self.modified_flags |= c.flags;
+                }
                 c.value = v;
                 c.set_by_hand = true;
             }
@@ -575,13 +612,26 @@ impl Cvars {
     /// (cod2-protocol.md 15.4.1.2).
     pub fn apply_latched_of(&mut self, names: &[&str]) {
         for name in names {
-            if let Some(c) = self.var_mut(name)
-                && let Some(v) = c.latched.take()
-            {
+            let Some(c) = with_ascii_lowercase(name, |n| self.vars.get_mut(n)) else {
+                continue;
+            };
+            if let Some(v) = c.latched.take() {
+                if c.value != v {
+                    c.modified = true;
+                    self.modified_flags |= c.flags;
+                }
                 c.value = v;
                 c.set_by_hand = true;
             }
         }
+    }
+
+    /// Whether a write changed a dvar carrying one of `bits` since the last
+    /// call, those bits cleared: `SV_Frame`'s test at its head (0x8096d16).
+    pub fn take_modified_flags(&mut self, bits: u16) -> bool {
+        let hit = self.modified_flags & bits != 0;
+        self.modified_flags &= !bits;
+        hit
     }
 
     /// ORs flag bits into an existing cvar, as a registration does.
@@ -617,6 +667,13 @@ impl Cvars {
     /// Clears `bits` on every cvar.
     pub fn clear_flags(&mut self, bits: u16) {
         for c in self.vars.values_mut() {
+            c.flags &= !bits;
+        }
+    }
+
+    /// Clears `bits` on every cvar sorted at or past `first`, case folded.
+    pub fn clear_flags_from(&mut self, first: &str, bits: u16) {
+        for (_, c) in self.vars.range_mut(first.to_ascii_lowercase()..) {
             c.flags &= !bits;
         }
     }
@@ -679,6 +736,7 @@ impl Cvars {
                 latched: None,
                 mirrored: false,
                 domain: None,
+                modified: false,
             });
         if c.user_created && !default.is_empty() {
             c.user_created = false;

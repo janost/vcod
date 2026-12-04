@@ -3040,10 +3040,254 @@ tables; `set_cvar`, the command line's and the server's own path, and a
 script's `setCvar` skip the flags. `Cod2Server::load` and the level's
 `G_InitGame` take the waiting `sv_maxclients` and `g_gametype`
 (`game::cod2::LATCHED_AT_LOAD`). Gate `cod2::dvars_ab` replays both
-captures. Not modelled: a latched gametype with no script refuses the
-spawn and the level stays (vcod's choice, cod2-map-cycle.md 3) where retail
-loads `dm`, and a `sv_maxclients` that goes live changes the dvar, not the
-slot count or the serverinfo, which keep the startup's.
+captures. What each load does with the two values is 15.4.1.3.
+
+#### 15.4.1.3 The slots and the gametype at a load
+
+The names `SV_SetGametype` (0x80924fa), `SV_Startup` (0x8092dfa),
+`SV_ChangeMaxClients` (0x8092eee) and `SV_BoundMaxClients` (0x8092d92) are
+INFERRED from their shape. `sv_maxclients` is the dvar at 0x849f74c, the
+client array the pointer at 0x842308c, 0xb1064 bytes a slot.
+
+- **`SV_SetGametype`** registers `g_gametype` (0x8092518: default `dm` at
+  0x814ad57, flags 0x1024), so a latched value goes live. On a running
+  server whose game reports `savePersist` (0x8108dee) the running
+  gametype (0x849f6f4) stays; otherwise `g_gametype`'s value, lowered,
+  goes. A gametype with no script (0x81182ca) prints `g_gametype %s is not
+  a valid gametype, defaulting to dm` (0x814ad80) and `dm` goes. Either way
+  the result is set into `g_gametype` (0x80925db). VERIFIED (the
+  instructions, 0x80924fa..0x80925e3). `SV_SpawnServer` calls it first
+  (0x809352f) and `SV_MapRestart` calls it at its head (0x808be60).
+- **`SV_MapRestart`'s test.** It then copies `g_gametype` into 0x849f6f4
+  (0x808be80) and compares the two (`strcasecmp` at 0x808beab), which
+  always agree. Only `sv_maxclients`' modified byte (`[dvar+7]`, the test
+  at 0x808be92) and the argument (0x808beb4) choose the arm: a
+  `fast_restart` restarts in place while the byte is clear, whatever
+  `g_gametype` reads, and the running script runs again under the new
+  value. VERIFIED (the instructions). cod2-map-cycle.md 1.2's gametype
+  test is this dead compare.
+- **The modified byte.** A console set that latches returns at 0x80b2ce9,
+  past the byte's store at 0x80b2e4d, so it leaves the byte clear;
+  `SV_BoundMaxClients` clears it (0x80b2eec, called at 0x8092dd1). VERIFIED
+  (the instructions). That `G_InitGame`'s registration (0x8108567), making
+  a latched value current, sets it is INFERRED from the capture below,
+  where the next `fast_restart` spawns.
+- **`SV_ChangeMaxClients`** runs in `SV_SpawnServer` when the server runs
+  (0x809367f; `SV_Startup` at 0x8093678 otherwise, which bounds with 1).
+  It takes the highest slot below `sv_maxclients` whose state is above 1
+  (`CS_ZOMBIE`), plus one (1 when there is none), as the count.
+  `SV_BoundMaxClients(count)` registers `sv_maxclients` (0x8092dbf: default
+  20, 1 to 64, flags 0x1025, so a latched value goes live) and raises it
+  to the count when under it (`Dvar_SetInt` at 0x8092df2). When the value
+  is the old one nothing moves; otherwise the first count slots are
+  copied aside, the array freed, `sv_maxclients` slots allocated zeroed,
+  and the count copied back (0x8092f6d..0x8093133). VERIFIED (the
+  instructions). A latched value under the clients in use reads as their
+  count, and no client in use is cut.
+- **The in-place arm** never reaches it: `G_InitGame`'s registration takes
+  the latched value and the array keeps its size. The engine's loops read
+  the dvar, not the size (`SV_SpawnServer`'s at 0x8093563,
+  `SV_ChangeMaxClients`' at 0x8092f0e), so a client past the new value is
+  never visited again and its slot is lost at the next resize, which
+  copies only the count. VERIFIED (the instructions) for the two loops;
+  that every loop reads the dvar is INFERRED.
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_slots.gsc` (twelve
+`addTestClient` calls half a second in), a fresh `COD2_HOME` a run, each
+`made by:` line the recipe. VERIFIED, the captures:
+
+- **Twelve calls, eleven clients**: `bot1` to `bot11` in slots 0 to 10,
+  each run. Why one call adds no client is not followed up here.
+- **`map_restart` and `map`** (`toujane_slots_restart.txt`): after `set
+  sv_maxclients 8` and `map_restart` the query, `getstatus` and `getinfo`
+  read 11 and all eleven stay; after `set sv_maxclients 4` and `map` the
+  dvar still reads 11.
+- **`fast_restart`** (`toujane_slots_fast.txt`): with `sv_maxclients` 8 and
+  `g_gametype` tdm latched it restarts in place (`sv_serverid` 16 to 17)
+  and the probe runs again, reading `tdm 8`. `status` and `getstatus` list
+  slots 0 to 7, serverinfo reads `sv_maxclients\8` and `g_gametype\tdm`,
+  `getinfo` `clients\8\sv_maxclients\8\gametype\tdm`. The next
+  `fast_restart` spawns (33) and loads tdm, the one after restarts in
+  place (34). After `set sv_maxclients 20` and `map` the dvar reads 20 and
+  slots 0 to 7 alone are in use: `bot9` to `bot11` never come back.
+- **The gametype** (`toujane_slots_gametype.txt`): the probe's
+  `setCvar("g_gametype", "tdm")`, then `fast_restart`: in place (17), the
+  probe again under `tdm`, `getinfo` `gametype\tdm`; `map_restart` loads
+  tdm (33). A latched `bogus` and `fast_restart`: the reply prints the
+  `not a valid gametype` line, the restart is in place (34) and
+  `g_gametype` and `getinfo` read `dm`; `map_restart` loads dm (50).
+- **Over the array.** `+set sv_maxclients 4`, four test clients, `set
+  sv_maxclients 8`, `fast_restart`: the server segfaults (a throwaway run,
+  not kept as a fixture).
+
+vcod: `Cod2Server::set_gametype` is `SV_SetGametype`, run by `load`,
+`spawn_server`, `fast_restart` and `map_restart`, so a gametype with no
+script logs retail's line and `dm` loads. `fast_restart` spawns while
+`sv_maxclients`' modified bit is set (`Cvars::modified`, 15.4.1.4), and
+its level keeps the engine's `g_gametype` over the script's
+(`Cod2Init::keep_gametype_dvar`). Each spawn's `change_max_clients` bounds
+`sv_maxclients` and resizes `EngineCore::clients`; the in-place arm stops
+the loops at the dvar (`follow_maxclients`, 15.4.1.4). `cfg.gametype`
+stays the running script's; serverinfo and `getinfo` read the live
+`g_gametype` and `sv_maxclients`. Gate
+`cod2::dvars_ab::a_latched_sv_maxclients_goes_live_at_each_load_like_retail`
+replays the three captures and 15.4.1.4's: each query (`sv_serverid`
+included), `status`'s slots and names, the info strings' counts, gametype
+and players, the PROBE lines. vcod's choice: a value over the array stops
+the loops at the array where retail segfaults, and the next spawn grows
+it.
+
+#### 15.4.1.4 The script's sv_maxclients, the modified byte and sv_serverid
+
+The routine names are 15.4.1.3's; `Dvar_SetInt` (0x80b49aa) and
+`Dvar_ClearModified` (0x80b2eec) are INFERRED from their shape.
+
+- **`sv_serverid` is an int dvar.** `SV_Init` registers it at 0x8093dc6
+  (`Dvar_RegisterInt`: default 0, `INT_MIN` to `INT_MAX`, flags 0x1048)
+  into 0x849f768; `SV_SpawnServer` (0x8093848) and `SV_MapRestart`'s
+  in-place arm (0x808bf55) `Dvar_SetInt` it to the new id. VERIFIED
+  (`tools/re/cod2_dvars.py`, the instructions). The query reads `"16^7"
+  default: "0^7"` and `Domain is any integer`. VERIFIED live (every
+  `toujane_slots_*.txt`).
+- **The modified byte.** `Dvar_SetInt` calls 0x80b44a8, which calls
+  `Dvar_SetVariant` with source 0 (0x80b4512); source 0 skips the flags
+  and the latch, and a value that differs from the current one is stored
+  and sets `[dvar+7]` (0x80b2d0b, 0x80b2e4d); an equal one returns at
+  0x80b2d2b with the byte left alone. VERIFIED (the instructions). So a
+  script's `setCvar` that moves `sv_maxclients` sets the byte, and setting
+  it back leaves it set; `SV_BoundMaxClients`' raise to the count
+  (0x8092df2) sets it again just after its clear (0x8092dd1).
+- **What a spawn moves.** `SV_ChangeMaxClients` reads the dvar's value
+  before `SV_BoundMaxClients` (0x8092f4a) and compares the value after
+  against it (0x8092f63): equal moves nothing, the array untouched, even
+  slots past the value. VERIFIED (the instructions).
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_slots.gsc` (an rcon
+`set probe_max <n>` makes the script `setCvar("sv_maxclients", <n>)`
+within a frame), a fresh `COD2_HOME` a run, each `made by:` line the
+recipe. VERIFIED, the captures:
+
+- **The raise** (`toujane_slots_raise.txt`): `set sv_maxclients 8` under
+  eleven clients, `map_restart`: the dvar reads 11 (`sv_serverid` 32); the
+  next `fast_restart` spawns (48), the one after restarts in place (49).
+- **A script's set** (`toujane_slots_script.txt`): `setCvar` 8 under
+  eleven clients: the query reads 8, `status` and `getstatus` list slots 0
+  to 7 at once, serverinfo reads `sv_maxclients\8`, `getinfo`
+  `clients\8\sv_maxclients\8`. The next `fast_restart` spawns (16 to 32)
+  and lists slots 0 to 7 in `CNCT`; the one after restarts in place (33).
+- **Set back** (`toujane_slots_setback.txt`): `setCvar` 8, then 20: slots
+  8 to 10 come back in `status` with the others. The next `fast_restart`
+  still spawns (32) and keeps all eleven; the one after restarts in place.
+- **A latch over a script's set** (`toujane_slots_relatch.txt`): `setCvar`
+  8, then the console's `set sv_maxclients 20` latches (`latched: "20"`).
+  The `fast_restart` spawns (32): the value moves from 8 to 20, the array
+  keeps the first eight slots, and `bot9` to `bot11` are gone.
+- **Over the array.** `setCvar` 30 under eleven clients in 20 slots: the
+  script reads 30 and the server segfaults before the next rcon reply. A
+  `setCvar` 8, a `fast_restart` (a spawn, 8 to 8, nothing moved), then a
+  `setCvar` 20: the server segfaults. Throwaway runs, not kept as
+  fixtures. That both read slots no `ClientConnect` reached is INFERRED.
+
+vcod: `Cvars` keeps the byte per dvar (`Cvars::modified`, set by `set`,
+`console_set` and a latched value going live when the value changes,
+cleared by `Cvars::clear_modified`). `Cod2Server::change_max_clients`
+clears it after taking the latch and before the raise, and truncates
+`EngineCore::clients` to the count only when the value moved.
+`Cod2Server::follow_maxclients`, run after every flush of the game's
+commands and by the in-place arm, moves the slots past the live value into
+`Cod2Game::past_maxclients`, where no engine loop reaches them, and back
+when it rises; configstring 0 takes the new value at the next frame's head
+(15.4.1.5). A bot brain in a slot moved aside is forgotten. vcod's choices, each where
+retail segfaults: the loops stop at the array, and a spawn drops the slots
+moved aside. `Cod2Server::set_server_id` mirrors the id into the dvar, which
+`oob::SV_INIT_DOMAINS` registers. Gate
+`cod2::dvars_ab::a_latched_sv_maxclients_goes_live_at_each_load_like_retail`
+replays the four captures.
+
+#### 15.4.1.5 Serverinfo and systeminfo after a set
+
+The names `Dvar_AddFlags` (0x80b507a), `SV_SetConfigstring` (0x8092780)
+and `GScr_SetCvar` (0x8110e46, the `setcvar` row of the builtin table at
+0x815d705) are INFERRED from their shape; `Dvar_SetVariant` and
+`SV_Frame` are 15.4.1.4's and 14.1's.
+
+- **The modified flags.** A write that changes a dvar's value ORs the
+  dvar's flags (the word at `[dvar+4]`) into `dvar_modifiedFlags`
+  (0x85abe04) at 0x80b2d37, on the path that sets the modified byte; an
+  equal value returns at 0x80b2d2b before it, and a console set that
+  latches at 0x80b2ce9. VERIFIED (the instructions).
+- **The frame's head.** `SV_Frame` tests `& 0x404` (0x8096d16), writes
+  configstring 0 from `Dvar_InfoString(0x404)` (0x8096d3b) and clears
+  0x404 (0x8096d40); then `& 8`, configstring 1 from
+  `Dvar_InfoString_Big(8)` (0x8096d6d); then 0x100, the mirror. VERIFIED
+  (the instructions). `SV_SpawnServer`'s tail (0x80934b5..0x8093514)
+  writes the three and clears the same bits. VERIFIED (the instructions).
+- **The send.** `SV_SetConfigstring` returns on an unchanged string
+  (`strcmp` at 0x80927e8), and sends `d` only while `sv.state` is 2
+  (0x8093a96) or a restart runs (0x8440204), to each client in a state
+  above 2 (0x8092896). VERIFIED (the instructions).
+- **The queries read the dvars.** `SVC_Status` takes its info from
+  `Dvar_InfoString(0x404)` (0x8094cc9), the console's `serverinfo` the
+  same (0x808cbc1), `systeminfo` `Dvar_InfoString(8)` (0x808cbe9).
+  VERIFIED (the instructions). None reads configstring 0 or 1.
+- **The script's mark.** `setCvar(name, value, flag)` with a third
+  argument that reads true sets the value (0x8110fd7), then ORs 0x400 into
+  the dvar's flags (0x811100a). VERIFIED (the instructions). The mark comes
+  after the set, so it alone leaves the modified flags alone; the next
+  change of the value sets 0x400 in them. `makeCvarServerInfo` (0x8116bfa)
+  adds 0x100, the mirror's bit (0x8116c43), not 0x400. VERIFIED (the
+  instructions). Stock `_serversettings.gsc` marks `scr_friendlyfire` and
+  `_killcam.gsc` `scr_killcam` this way. VERIFIED (`iw_07.iwd`).
+- **The mark at a load.** 0x80b516e clears 0x400 walking the `[dvar+0x1c]`
+  chain from the pool's first dvar (0x85abe20; `Dvar_Register` fills the
+  pool at 0x80b3cc3, 0x24 bytes a dvar), where `Dvar_InfoString` walks it
+  from the head pointer at 0x85abe00 (0x80641f7). VERIFIED (the
+  instructions). `SV_SpawnServer` (0x8093740) and `SV_MapRestart`'s
+  in-place arm (0x808bf16) call it through 0x8093478. VERIFIED (the
+  instructions). Under gdb at the first `SV_Frame` the pool's first dvar
+  is `sv_cheats` and the chain's head `arch`. VERIFIED live. That the chain
+  is sorted case folded, so that only a dvar sorted at or past `sv_cheats`
+  loses its mark and the stock `scr_*` keep theirs, is INFERRED from
+  `Dvar_InfoString`'s order and the capture below.
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_serverinfo.gsc` (an
+rcon `set probe_case <case>` makes the script do one set within a frame), a
+`spectate` client in the game, a fresh `COD2_HOME`, the `made by:` line of
+`toujane_serverinfo.txt` the recipe. VERIFIED, the capture:
+
+- **No mark.** `setCvar("scr_friendlyfire", "1")`: `getstatus` and
+  `serverinfo` leave it out, and no `d 0` comes.
+- **A mark, no change.** The same with `true`: both list it at once; no
+  `d 0`. `setCvar("g_antilag", "0")` then sends one `d 0` with
+  `g_antilag\0` and `scr_friendlyfire\1`.
+- **A dvar no one made.** `setCvar("scr_killcam", "1", true)`: `getstatus`
+  lists it, no `d 0`; then `"0", true`: `d 0` with `scr_killcam\0`.
+- **Systeminfo.** `setCvar("sv_disableClientConsole", "1")`: `d 1` with it,
+  and `systeminfo` reads it.
+- **A restart.** `probe_info` and `ui_probe` marked, then `fast_restart`:
+  `d 13`, `d 3`, `d 12`, `B`, `d 1` and no `d 0`. `getstatus` and the
+  second `InitGame:` line of `games_mp.log` keep `probe_info` and drop
+  `ui_probe`, so the clear runs before `G_InitGame`. Then
+  `setCvar("ui_probe", "2")`: no `d 0`; `setCvar("scr_killcam", "1")`:
+  `d 0` with `probe_info\1` and `scr_killcam\1`.
+
+vcod: `Cvars` ORs a dvar's flags into `modified_flags` wherever it sets
+the modified byte, and `Cvars::take_modified_flags` tests and clears.
+CoD2's registrations keep bits 4 and 8 (`cod2_flag::to_cvar`), and
+`Cod2Server::new` gives each dvar of `oob::SERVERINFO`, `oob::SYSTEMINFO`
+and the four the config holds its bit. `Cod2Server::refresh_info_configstrings`,
+first in `configstrings_head`, writes configstring 0 on
+`flag::ANY_SERVERINFO` (`SCRIPT_SERVERINFO`, 0x2000, stands for 0x400)
+and 1 on `flag::SYSTEMINFO`; a spawn writes both and clears the bits; the
+in-place restart, `follow_maxclients` and an rcon `set` write neither.
+`serverinfo` is the fixed list over the live table plus each dvar with the
+script's mark, and `getstatus`, `serverinfo` and `systeminfo` read the live
+strings (`ConnGame::serverinfo`, `ConnGame::systeminfo`). The CoD2 profile
+takes `setCvar`'s third argument, and `load_level` clears the mark from
+`sv_cheats` on (`Cvars::clear_flags_from`). Gate
+`cod2::dvars_ab::a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail`
+replays the capture: the `getstatus` info lines, the console's replies, the
+PROBE lines and every `d 0` and `d 1` in order.
 
 ### 15.5 Server commands
 

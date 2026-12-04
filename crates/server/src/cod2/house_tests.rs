@@ -71,6 +71,14 @@ impl Harness {
             sv.set_cvar(k, v);
         }
         sv.load(None).unwrap();
+        // The stock `_serversettings.gsc` and `_killcam.gsc` mark these two
+        // serverinfo, and a bare server runs no script.
+        for name in ["scr_friendlyfire", "scr_killcam"] {
+            sv.game
+                .cvars
+                .add_flags(name, crate::cvars::flag::SCRIPT_SERVERINFO);
+        }
+        sv.write_engine_configstrings();
         Harness {
             sv,
             now,

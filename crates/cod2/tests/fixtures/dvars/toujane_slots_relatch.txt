@@ -1,0 +1,47 @@
+# map mp_toujane
+# made by: RCON='set probe_max 8|sleep:1|status|set sv_maxclients 20|sv_maxclients|fast_restart|sleep:3|sv_serverid|sv_maxclients|status' PROBE_UNTIL='PROBE done' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_slots.gsc (retail cod2_lnxded 1.3, pure, defaults, a fresh COD2_HOME, 2026-12-04)
+# the script sets sv_maxclients 8, the console latches 20: the fast_restart spawns, the value moves, and slots 8 to 10 are gone
+PROBE load probe_slots probe_slots 20
+PROBE done
+PROBE set sv_maxclients 8 8
+PROBE load probe_slots probe_slots 20
+# rcon set probe_max 8
+# rcon status
+< map: mp_toujane
+< num score ping guid   name            lastmsg address               qport rate
+< --- ----- ---- ------ --------------- ------- --------------------- ----- -----
+<   0     0  999      0 bot1^7               3950 00000000.000000000000:256    0  5000
+<   1     0  999      0 bot2^7               3900 00000000.000000000000:512    0  5000
+<   2     0  999      0 bot3^7               3850 00000000.000000000000:768    0  5000
+<   3     0  999      0 bot4^7               3800 00000000.000000000000:1024    0  5000
+<   4     0  999      0 bot5^7               3750 00000000.000000000000:1280    0  5000
+<   5     0  999      0 bot6^7               3700 00000000.000000000000:1536    0  5000
+<   6     0  999      0 bot7^7               3650 00000000.000000000000:1792    0  5000
+<   7     0  999      0 bot8^7               3600 00000000.000000000000:2048    0  5000
+< 
+# rcon set sv_maxclients 20
+< sv_maxclients will be changed upon restarting.
+# rcon sv_maxclients
+< "sv_maxclients" is: "8^7" default: "20^7"
+< latched: "20"
+<   Domain is any integer from 1 to 64
+# rcon fast_restart
+# rcon sv_serverid
+< "sv_serverid" is: "32^7" default: "0^7"
+<   Domain is any integer
+# rcon sv_maxclients
+< "sv_maxclients" is: "20^7" default: "20^7"
+<   Domain is any integer from 1 to 64
+# rcon status
+< map: mp_toujane
+< num score ping guid   name            lastmsg address               qport rate
+< --- ----- ---- ------ --------------- ------- --------------------- ----- -----
+<   0     0 CNCT      0 bot1^7              12650 00000000.000000000000:256    0  5000
+<   1     0 CNCT      0 bot2^7              12600 00000000.000000000000:512    0  5000
+<   2     0 CNCT      0 bot3^7              12550 00000000.000000000000:768    0  5000
+<   3     0 CNCT      0 bot4^7              12500 00000000.000000000000:1024    0  5000
+<   4     0 CNCT      0 bot5^7              12450 00000000.000000000000:1280    0  5000
+<   5     0 CNCT      0 bot6^7              12400 00000000.000000000000:1536    0  5000
+<   6     0 CNCT      0 bot7^7              12350 00000000.000000000000:1792    0  5000
+<   7     0 CNCT      0 bot8^7              12300 00000000.000000000000:2048    0  5000
+< 

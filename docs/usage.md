@@ -310,10 +310,11 @@ games. The guide is [bots.md](bots.md).
   leaves the `set` waiting. On 1.5 and UO that restart, or a map change
   under the same request, drops the `set`, as retail does.
 - On CoD2 both latch the same way, and `fast_restart` takes them too,
-  keeping the running gametype. A latched `sv_maxclients` changes the
-  cvar only: the slot count stays the startup's. The console refuses a
-  read-only, write-protected or (without `sv_cheats`) cheat cvar with
-  retail's line, `dedicated is read only.` and kin.
+  keeping the running gametype. A `fast_restart` that takes
+  `sv_maxclients` stops using the slots past it, and the next restart
+  resizes them; a client in a slot past the new count is cut. The console
+  refuses a read-only, write-protected or (without `sv_cheats`) cheat cvar
+  with retail's line, `dedicated is read only.` and kin.
 
 ## Controls
 

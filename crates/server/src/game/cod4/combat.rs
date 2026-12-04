@@ -2380,6 +2380,19 @@ impl Cod4Level {
         body.leaves(set, &*src, &c.frame, now, true)
     }
 
+    /// Client `slot`'s tree as its traces pose it now; for tests.
+    #[cfg(test)]
+    pub fn player_leaves_for_test(
+        &mut self,
+        slot: usize,
+    ) -> Option<[(f32, Vec<vcod_common::playerpose::Leaf>); 2]> {
+        let f = self.body_frame(slot, Vec3::ZERO)?;
+        let now = self.level_time();
+        let src = self.combat.src.clone()?;
+        let set = self.combat.anim_set()?;
+        self.combat.bodies[slot].leaves(set, &*src, &f, now, true)
+    }
+
     /// `G_LocationalTrace`'s test of corpse `c`, nearer than `limit`.
     /// Until its first anim update builds its DObj (`BG_UpdatePlayerDObj`,
     /// 0x80ba1c3) `SV_ClipMoveToEntity` finds none (0x817dea3) and sweeps

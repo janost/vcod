@@ -277,6 +277,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   jump edge was proved that way. Backed once the jump was made, bots
   fell short of mp_ship's stairwell drop into a crease beside the stair
   (bot-navigation.md 3.13.37).
+- A walk edge `link_back` proved only aimed `SIDESTEP` beside its far
+  node keeps that aim (`Edge::aim`): the follower's `edge_holds` walks
+  every edge at `NavGraph::aim`, and a bot steers there
+  (`Follower::walk_aim`). Unaimed, the re-proof walked at the node, pinned
+  on UO mp_rocket's door jamb at (9264, 5854, 208), and every bot gave the
+  edge to the objective up and looped round the upper floor
+  (bot-navigation.md 3.13.60).
 - A jump edge whose bot's jump falls from 2 units either side of its foot
   or 4 short of it is dropped where walked edges reach its top in three
   (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
@@ -1233,6 +1240,13 @@ otherwise.
   the turn (bot-navigation.md 3.13.24). A turn blocked again after a
   back-off that made no ground in contact gets the driver out: backed
   off again, the riders sat to the 5 s of contact (3.13.30).
+- A tank driven into a face backs off steered, and its far end can
+  swing into the walls beside it: the contact runs on through the
+  back-off, and the next contact back-off, counted from its end, comes
+  after the riders' 5 s exit. A straight back-off was measured and not
+  kept (bot-navigation.md 3.13.59). Every probe sweeps every think
+  whichever way the hull moves, and a hull whose two passes strike faces
+  on opposite corners keeps its committed pose under every key (3.13.59).
 - A hull with no room for the box of its half length where it stands
   plans first with the nodes behind it within `LOOK_AHEAD` shut out
   (`plan_route`'s `behind`). Set off behind, it turned in place in
@@ -1283,7 +1297,27 @@ otherwise.
 
 ### CoD2 map cycle
 
-- None yet beyond `cod2-protocol.md` 15.7 above.
+- A `fast_restart` (every script `map_restart`) restarts in place whatever
+  `g_gametype` reads: the running script runs again under the new value.
+  Only `sv_maxclients`' modified bit spawns: any write that moved it since
+  the last spawn, set back or not, the spawn's own raise to the clients
+  included (15.4.1.4). A test that wants the new
+  gametype's script runs `map_restart` or `map`. `cfg.gametype` is the
+  running script; serverinfo and `getinfo` read the dvar
+  (`cod2-protocol.md` 15.4.1.3).
+- `EngineCore::clients` follows the live `sv_maxclients`: a spawn lifts
+  the dvar to the highest slot in use and resizes; between spawns the
+  slots past it (a script's `setCvar`, an in-place restart's latch) wait
+  in `Cod2Game::past_maxclients`, outside every engine loop. Index a slot
+  through `clients.len()`, never `cfg.max_clients` from startup (15.4.1.3,
+  15.4.1.4).
+- Configstrings 0 and 1 change only at the next frame's head, and only
+  when a write changed a dvar with bit 4 (or a script's mark) or 8
+  (`Cvars::take_modified_flags`); `getstatus`, `serverinfo` and
+  `systeminfo` read the live dvars. A test that writes a dvar ticks a
+  frame before reading configstring 0. A load clears a script's
+  `setCvar(.., true)` mark only on dvars sorted at or past `sv_cheats`
+  (`cod2-protocol.md` 15.4.1.5).
 
 ### CoD2 movement and collision
 
@@ -1531,6 +1565,14 @@ otherwise.
   mp_overgrown's slope, 105 stalled bot-ticks in one match. Keying the
   walk's turned views whole was measured and held, because the census's
   stalls rose (bot-navigation.md 3.13.44).
+- 1.7's `kill` wants `sv_cheats`, so a CoD4 bot's wedge `kill` is
+  refused and a bot held in a crease stays to the match's end.
+  mp_strike's crease at (-1763.1, -905.7, 22.0) holds a body on retail
+  too. A way out through the team menu (`spectator`, then the team once
+  the level has the bot spectating) was measured and held: the census's
+  stalls did not fall. The stock menu thread waits on one `menuresponse`
+  at a time, so a second `mr` in the same frame is lost
+  (bot-navigation.md 3.13.44.4, 3.13.44.6).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 
