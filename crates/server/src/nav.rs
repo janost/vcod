@@ -53,8 +53,8 @@ use probe::{floor_under, jump_clear, pocket_beside, straight_floor, straight_swe
 pub use search::{NOISE_CELL, Plan, ROUTE_NOISE, Search};
 pub(crate) use walk::WalkRules;
 use walk::{
-    CANCEL, CREEP_TOP_PACE, FALLS, Gait, LADDER_NEAR, RULES, SIDESTEP, SPARE_CORE, Sim, Trail,
-    Walked, a_miss_hurts, as_a_bot, beside_a_fall_that_hurts, body, box_flat, coasts_off,
+    CANCEL, CREEP_TOP_PACE, FALLS, Gait, HEAD_NEAR, LADDER_NEAR, RULES, SIDESTEP, SPARE_CORE, Sim,
+    Trail, Walked, a_miss_hurts, as_a_bot, beside_a_fall_that_hurts, body, box_flat, coasts_off,
     creep_takes_a_turn, drains, ladder_near, own_step, paced_key_for, par_map, settle, walk,
     walk_as, walk_sliding, walk_to, walk_with,
 };

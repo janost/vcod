@@ -193,6 +193,8 @@ impl BotWorld for Cod4Server {
     /// (bot-objectives.md 12.17).
     const PARTS_MATES_BOX: bool = true;
     const PMOVE_PROBES: bool = false;
+    /// Off: measured on CoD1 and UO only (bot-navigation.md 3.13.71).
+    const HOLDS_LADDER_HEADS: bool = false;
     /// On: 56 of mp_crash's mantle edges land past the off-path reach
     /// (bot-objectives.md 12.4). CoD2's is on too (11.4).
     const LONG_MANTLES: bool = true;

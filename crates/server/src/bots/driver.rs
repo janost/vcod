@@ -406,6 +406,10 @@ pub(crate) trait BotWorld {
     /// A bot that walked out its plan to an objective's point and comes no
     /// nearer it gives the point up for a while ([`Bot::arrived_goal`]).
     const GIVES_UP_GOALS: bool = false;
+    /// By a ladder's head that a walk leaves down onto a ledge, a fighting
+    /// bot's footwork steps no way a drop that hurts lies
+    /// ([`BotView::brink`]).
+    const HOLDS_LADDER_HEADS: bool = true;
     /// What a jump edge adds to a plan's length
     /// ([`crate::nav::Follower::jump_cost`]).
     const JUMP_COST: f32 = 0.0;
@@ -1487,6 +1491,9 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
         {
             view.wall_ahead = wall_probe(w, slot, plan.walls);
         }
+        if W::HOLDS_LADDER_HEADS && view.enemy.is_some() {
+            view.brink = brink_probe(w, slot);
+        }
         drop(p);
         let p = crate::tick_profile::phase("probes/lob");
         lob(w, slot, &mut view, &teams);
@@ -1885,6 +1892,24 @@ fn drop_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Dropped>) -> [Opt
         Probes::keep(&mut w.driver().probes.borrow_mut().drops, k, d);
     }
     d
+}
+
+/// [`BotView::brink`] for the body in `slot`: per octant, a drop that
+/// hurts ([`crate::nav::drop_ahead`]), felt only standing by a ladder's
+/// head that a walk leaves down onto a ledge ([`NavGraph::by_ladder_ledge`]).
+/// The footwork ran bots off mp_ship's heads at x 3354 into the shaft
+/// (bot-navigation.md 3.13.71).
+fn brink_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
+    let standing = w.body(slot).filter(|b| b.on_ground && !b.on_ladder);
+    let (Some(body), Some(world), Some(g)) = (standing, w.world(), w.driver().nav.as_ref()) else {
+        return [false; 8];
+    };
+    let hurts = crate::nav::falls().min;
+    if !g.by_ladder_ledge(body.origin, hurts) {
+        return [false; 8];
+    }
+    let creases = &mut w.driver().creases.borrow_mut();
+    drops(&world.collision, body.origin, &mut **creases).map(|d| d.is_some_and(|d| d > hurts))
 }
 
 /// [`drop_probe`]'s eight drops from `feet`.

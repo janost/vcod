@@ -798,6 +798,59 @@ impl NavGraph {
         })
     }
 
+    /// Whether `p` stands within [`HEAD_NEAR`] across, on its floor, of a
+    /// ladder's head that a walk leaves down onto a ledge across the
+    /// ladder's shaft ([`Self::ladder_ledge`]). On 1.1 mp_ship only the
+    /// heads at (3359, 512, 352) and (3359, -384, 352) are such: their
+    /// walks down onto the 320 ledges cross the shaft, and a body that
+    /// steps off the deck short of the ledge falls 296 to the floor
+    /// (bot-navigation.md 3.13.71).
+    pub fn by_ladder_ledge(&self, p: Vec3, hurts: f32) -> bool {
+        let (cx, cy) = self.column(p);
+        (-2..=2)
+            .flat_map(|dy| (-2..=2).map(move |dx| (cx + dx, cy + dy)))
+            .filter_map(|c| self.columns.get(&c))
+            .flatten()
+            .any(|&n| {
+                let head = self.nodes[n as usize];
+                (head - p).truncate().length() < HEAD_NEAR
+                    && (head.z - p.z).abs() < vcod_common::pmove::STEPSIZE
+                    && self.ladder_ledge(n, hurts)
+            })
+    }
+
+    /// Whether node `n` stands within [`HEAD_NEAR`] of a ladder box whose
+    /// top is level with it and whose foot lies more than `hurts` under
+    /// it, has a way down more than `hurts` (the back down the rungs) and
+    /// a walk down more than a step and no more than a jump, neither jump,
+    /// leap nor mantle, whose far node lies the way the back down's does:
+    /// across the shaft.
+    fn ladder_ledge(&self, n: u32, hurts: f32) -> bool {
+        use vcod_common::pmove::{JUMP_HEIGHT, STEPSIZE};
+        let head = self.nodes[n as usize];
+        let edges = &self.edges[n as usize];
+        let to = |e: &Edge| self.nodes[e.to as usize];
+        let rungs = self.ladder_boxes.iter().any(|b| {
+            box_flat(b, head) < HEAD_NEAR
+                && (head.z - STEPSIZE..=head.z + JUMP_HEIGHT).contains(&b.1.z)
+                && head.z - b.0.z > hurts
+        });
+        rungs
+            && edges
+                .iter()
+                .filter(|e| !e.jump && !e.mantle && head.z - to(e).z > hurts)
+                .any(|foot| {
+                    let shaft = (to(foot) - head).truncate();
+                    edges.iter().any(|e| {
+                        !e.jump
+                            && !e.leap
+                            && !e.mantle
+                            && (STEPSIZE..=JUMP_HEIGHT).contains(&(head.z - to(e).z))
+                            && (to(e) - head).truncate().dot(shaft) > 0.0
+                    })
+                })
+    }
+
     /// [`Self::nearest_walkable`], and whether the walk there takes a jump:
     /// `None` where neither a walk nor a jump arrives and the node is the
     /// nearest.
@@ -1440,6 +1493,33 @@ pub(super) mod tests {
             assert!(g.perches.contains(&node(rail)), "{rail:?}");
         }
         assert!(!g.perches.contains(&node([4963.9, 35.5, 1219.125])));
+    }
+
+    /// mp_ship's ladder heads at x 3354 walk down onto the 320 ledges across
+    /// the shaft: the deck beside them counts, the ladders' foot, the deck
+    /// past [`HEAD_NEAR`] and the crow's nest plate, whose ladder has no
+    /// such walk, do not (bot-navigation.md 3.13.71).
+    #[test]
+    fn a_ladder_head_with_a_walk_down_onto_a_ledge() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let g = graph_for("mp_ship", &world);
+        let hurts = crate::nav::falls().min;
+        for p in [
+            [3331.0, 512.8, 352.125],
+            [3360.1, 498.1, 352.125],
+            [3361.6, -382.6, 352.125],
+        ] {
+            assert!(g.by_ladder_ledge(p.into(), hurts), "{p:?}");
+        }
+        for p in [
+            [3370.0, 508.0, 56.125],
+            [3260.0, 512.0, 352.125],
+            [4928.5, 60.75, 1254.125],
+        ] {
+            assert!(!g.by_ladder_ledge(p.into(), hurts), "{p:?}");
+        }
     }
 
     /// A roam from the graph's safe part never ends where only a risky
