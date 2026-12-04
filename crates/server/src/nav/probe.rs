@@ -431,6 +431,19 @@ pub(super) fn jump_clear(
     !ahead.startsolid && ahead.fraction == 1.0
 }
 
+/// The first ground a point dropped from `p` meets within `depth` under it,
+/// `None` when it starts in solid or meets none.
+pub(super) fn floor_under(world: &CollisionWorld, p: Vec3, depth: f32) -> Option<Vec3> {
+    let t = world.move_trace(
+        p,
+        p - Vec3::Z * depth,
+        Vec3::ZERO,
+        Vec3::ZERO,
+        MASK_PLAYERSOLID,
+    );
+    (!t.startsolid && t.fraction < 1.0).then_some(t.endpos)
+}
+
 /// Whether a standing body's capsule at `from`, swept a step up, clears the
 /// world to `to`.
 pub(super) fn straight_sweep(world: &CollisionWorld, from: Vec3, to: Vec3) -> bool {

@@ -882,14 +882,14 @@ fn a_failed_load_keeps_the_level_or_reports_fatal() {
     sv.load(Some(fs)).unwrap();
     let id = sv.game.server_id;
     let fatal = |sv: &mut Cod2Server| <Cod2Game as crate::engine::GameModule>::take_fatal(sv);
-    for line in [
-        "g_gametype bogus",
-        "map_restart",
-        "map_rotate",
-        "map mp_toujane",
-    ] {
-        sv.push_console(line);
-    }
+    // The console's set latches, and the restart's spawn would take it.
+    sv.push_console("g_gametype bogus");
+    sv.push_console("map_restart");
+    sv.drain_console(Instant::now());
+    // A script's set goes live: the rotation's `fast_restart` spawns.
+    sv.set_cvar("g_gametype", "bogus");
+    sv.push_console("map_rotate");
+    sv.push_console("map mp_toujane");
     sv.drain_console(Instant::now());
     assert!(sv.game.level.is_some());
     assert_eq!(sv.game.server_id, id, "the level was torn down");

@@ -72,11 +72,13 @@ impl Cod2Server {
     /// message carries the old id (`client_packet`).
     pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
         // A gametype with no script fails before the teardown, so the
-        // level serving stays (as CoD1's `LoadFailure::KeptLevel`).
-        let gametype = match self.game.level.as_ref() {
-            Some(level) => level.rt.host.cvars.get("g_gametype"),
-            None => self.game.cvars.get("g_gametype"),
+        // level serving stays (as CoD1's `LoadFailure::KeptLevel`). The
+        // load takes a latched one.
+        let cvars = match self.game.level.as_ref() {
+            Some(level) => &level.rt.host.cvars,
+            None => &self.game.cvars,
         };
+        let gametype = (cvars.latched("g_gametype")).unwrap_or(cvars.get("g_gametype"));
         if self.game.level.is_some() && !self.gametype_script_exists(gametype) {
             log::error!("cod2: no script for gametype {gametype}; the level stays");
             return Ok(());
@@ -370,6 +372,9 @@ impl Cod2Server {
         // `G_InitGame`'s `srand` and the script's generator share one seed:
         // retail's wall clock in ms, here a draw (cod2-combat.md 9.6).
         init.carry.seed = Some(u64::from(self.game_seed()));
+        // One dvar table on retail: `G_InitGame` registers into the
+        // engine's, which the level copies.
+        crate::game::cod2::register_game_dvars(&mut self.game.cvars);
         let mut level = Cod2Level::load_level(
             fs,
             parts,
@@ -380,6 +385,10 @@ impl Cod2Server {
             Cod2Init { overlay, ..init },
         )
         .context("loading the level")?;
+        // The level's copy took the latched values (a `fast_restart`'s).
+        self.game
+            .cvars
+            .apply_latched_of(crate::game::cod2::LATCHED_AT_LOAD);
         laps.lap("level");
         let p = crate::tick_profile::phase("load/spawn frames");
         for _ in 0..super::SPAWN_FRAMES {
