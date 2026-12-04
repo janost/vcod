@@ -3,7 +3,9 @@
 //! translation (0x81b7cc4), the root's offset at the new time less the old
 //! one, turned back by the root's yaw at the new time, all on the x87
 //! stack at its 64 bits ([`F80`]) until the one store
-//! (docs/research/cod4-collision.md 3.4.1.8.2.2).
+//! (docs/research/cod4-collision.md 3.4.1.8.2.2). The mantle's clips
+//! sample through the same tracks ([`RootClip::abs_delta`],
+//! cod4-pmove.md 17.6).
 
 use glam::Vec3;
 use vcod_common::x87::F80;
@@ -65,6 +67,27 @@ impl RootClip {
         Some(c)
     }
 
+    /// A translation track alone, keyed on `frames` of `numframes`, for the
+    /// pak-free tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn keyed(
+        numframes: u16,
+        frames: &[u16],
+        quant: &[[u16; 3]],
+        mins: [f32; 3],
+        size: [f32; 3],
+    ) -> RootClip {
+        RootClip {
+            numframes,
+            wide: numframes >= 256,
+            frames: frames.to_vec(),
+            quant: quant.to_vec(),
+            mins,
+            size,
+            ..Default::default()
+        }
+    }
+
     /// The node time `dtime` seconds on from `time` at rate 1: past 1 a
     /// clip that does not loop holds its end, one that loops wraps.
     pub fn step(&self, time: f32, dtime: f32) -> f32 {
@@ -97,15 +120,18 @@ impl RootClip {
         (k, if self.wide { f(frac.to_f32()) } else { frac })
     }
 
-    /// `XAnim_CalcDeltaForTime` at node time `t`: the root's yaw shorts
-    /// lerped and stored (0x81b0f28..0x81b1042) and its offset, each
-    /// quantized axis lerped and stored, then `size * q + mins` kept until
-    /// the store (0x81b0e0d..0x81b0f19). At `t == 1` (or without frames)
-    /// both take their last key; a one-key track its key; no yaw track is
-    /// `(0, 32767)` (0x81b0bde).
+    /// `XAnim_CalcDeltaForTime` at node time `t`: the root's yaw and its
+    /// offset, each stored. At `t == 1` (or without frames) both take their
+    /// last key (0x81b0947..0x81b0965).
     fn sample(&self, t: f32) -> ([f32; 2], Vec3) {
+        (self.yaw(t), self.offset(t))
+    }
+
+    /// The yaw shorts lerped and stored (0x81b0f28..0x81b1042); a one-key
+    /// track its key; no yaw track is `(0, 32767)` (0x81b0bde).
+    fn yaw(&self, t: f32) -> [f32; 2] {
         let end = t == 1.0 || self.numframes == 0;
-        let rot = match self.rot.as_slice() {
+        match self.rot.as_slice() {
             [] => [0.0, 32767.0],
             [(_, q)] => q.map(f32::from),
             keys if end => keys[keys.len() - 1].1.map(f32::from),
@@ -118,10 +144,18 @@ impl RootClip {
                     (i(a) + frac * i(b - a)).to_f32()
                 })
             }
-        };
-        if self.quant.is_empty() {
-            return (rot, self.frame0);
         }
+    }
+
+    /// The offset: each quantized axis' difference `b - a` stored, `a +
+    /// (b - a) frac` stored, then `mins + size * q` kept until the store
+    /// (0x81b0d15..0x81b0f19); the last key scaled the same at the end
+    /// (0x81b0a43..0x81b0ae2); a one-key track its `frame0` (0x81b09b1).
+    fn offset(&self, t: f32) -> Vec3 {
+        if self.quant.is_empty() {
+            return self.frame0;
+        }
+        let end = t == 1.0 || self.numframes == 0;
         let q = if end {
             self.quant[self.quant.len() - 1].map(f32::from)
         } else {
@@ -132,10 +166,17 @@ impl RootClip {
                 (f(a) + f(b - a) * frac).to_f32()
             })
         };
-        let trans = Vec3::from_array(std::array::from_fn(|c| {
+        Vec3::from_array(std::array::from_fn(|c| {
             (f(self.mins[c]) + f(self.size[c]) * f(q[c])).to_f32()
-        }));
-        (rot, trans)
+        }))
+    }
+
+    /// `XAnimGetAbsDelta`'s translation (0x81b5e50) of a delta clip, the
+    /// leaf alone at node time `t`: the stored offset summed into a cleared
+    /// output and stored, which turns -0 into +0 (0x81b5ee6..0x81b5f0c).
+    /// The mantle's (cod4-pmove.md 17.6).
+    pub fn abs_delta(&self, t: f32) -> Vec3 {
+        self.offset(t) + Vec3::ZERO
     }
 
     /// The root's move from node time `old` to `new`, in the clip's frame

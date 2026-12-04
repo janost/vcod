@@ -14,11 +14,13 @@
 use std::sync::Mutex;
 
 use glam::Vec3;
+use vcod_common::x87::F80;
 
 use super::fpu::{self, d};
 use super::{PlayerState, Pml, Pmove, button, ef, ev, pm_type, pmf};
 use crate::assets::Assets;
 use crate::assets::model::XAnim;
+use crate::rootmotion::RootClip;
 
 /// `MANTLE_ON` and `MANTLE_OVER` surface flags, and the contents the
 /// surface probe traces (`CONTENTS_MANTLE`).
@@ -49,47 +51,26 @@ pub mod flag {
 const RADIUS: f32 = 15.0;
 /// The surface probe's height (rodata 0x820e038, `playerMaxs[2]`).
 const PROBE_TOP: f32 = 70.0;
-/// One clip's root translation track as the zone stores it.
+/// One clip's length and root motion.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Clip {
     /// `XAnimGetLengthMsec` (0x81b726c): `numframes / framerate * 1000`
     /// kept, stored, truncated.
     length_ms: i32,
-    numframes: u16,
-    /// Key frames, and each key's quantized offset; one key is `frame0`.
-    frames: Vec<u16>,
-    quant: Vec<[u16; 3]>,
-    mins: [f32; 3],
-    size: [f32; 3],
-    frame0: Vec3,
+    /// The root's tracks, sampled by `XAnim_CalcDeltaForTime` as the
+    /// corpse's are; `None` for a clip that is not a delta clip or has no
+    /// root, whose `XAnimGetAbsDelta` is zero (0x81b5e74).
+    root: Option<RootClip>,
 }
 
 impl Clip {
     pub(crate) fn of(x: &XAnim) -> Clip {
-        let length_ms = ((f64::from(x.num_frames) / d(x.framerate) * 1000.0) as f32).trunc() as i32;
-        let mut c = Clip {
-            length_ms,
-            numframes: x.num_frames,
-            ..Default::default()
-        };
-        if let Some(r) = &x.root {
-            if r.trans_quant.is_empty() {
-                c.frame0 = r.trans.first().map_or(Vec3::ZERO, |t| Vec3::from(t.1));
-            } else {
-                c.frames = r.trans.iter().map(|t| t.0).collect();
-                c.quant = r.trans_quant.clone();
-                c.mins = r.trans_mins;
-                c.size = r.trans_size;
-            }
+        let len = F80::from_f64(f64::from(x.num_frames)) / F80::from_f32(x.framerate)
+            * F80::from_f32(1000.0);
+        Clip {
+            length_ms: len.to_f32().trunc() as i32,
+            root: if x.delta { RootClip::of(x) } else { None },
         }
-        c
-    }
-
-    /// `size * q + mins` per axis, the product kept.
-    fn dequant(&self, q: [f64; 3]) -> Vec3 {
-        Vec3::from_array(std::array::from_fn(|i| {
-            (d(self.size[i]) * q[i] + d(self.mins[i])) as f32
-        }))
     }
 }
 
@@ -102,31 +83,9 @@ impl vcod_common::mantle::Clip for Clip {
         angle_multiply(v, yaw)
     }
 
-    /// `XAnim_CalcDeltaForTime`'s translation (0x81b0930) at fraction `t`:
-    /// the last key at 1 (or without frames); else the keys around frame
-    /// `(int)(float)(t * numframes)`, the quantized offsets lerped by the
-    /// kept `(t * numframes - k0) / (k1 - k0)` and stored, then scaled.
+    /// `XAnimGetAbsDelta`'s translation (0x81b5e50) at fraction `t`.
     fn abs_delta(&self, t: f32) -> Vec3 {
-        if self.quant.is_empty() {
-            return self.frame0;
-        }
-        let q = |k: usize| self.quant[k].map(f64::from);
-        let last = self.quant.len() - 1;
-        if t == 1.0 || self.numframes == 0 {
-            return self.dequant(q(last));
-        }
-        let frame_frac = d(t) * f64::from(self.numframes);
-        let frame = (frame_frac as f32) as i32;
-        let k = self
-            .frames
-            .partition_point(|&f| i32::from(f) <= frame)
-            .saturating_sub(1)
-            .min(last.saturating_sub(1));
-        let (f0, f1) = (f64::from(self.frames[k]), f64::from(self.frames[k + 1]));
-        let frac = (frame_frac - f0) / (f1 - f0);
-        let (a, b) = (q(k), q(k + 1));
-        let lerp: [f64; 3] = std::array::from_fn(|i| d(((b[i] - a[i]) * frac + a[i]) as f32));
-        self.dequant(lerp)
+        self.root.as_ref().map_or(Vec3::ZERO, |r| r.abs_delta(t))
     }
 }
 
@@ -165,14 +124,10 @@ pub(crate) fn synthetic(up_ms: i32, over_ms: i32) -> MantleAnims {
                 }
             })
         };
+        let quant = [q([0.0; 3]), q(end.to_array())];
         Clip {
             length_ms,
-            numframes: 10,
-            frames: vec![0, 10],
-            quant: vec![q([0.0; 3]), q(end.to_array())],
-            mins,
-            size,
-            frame0: Vec3::ZERO,
+            root: Some(RootClip::keyed(10, &[0, 10], &quant, mins, size)),
         }
     };
     let mut clips = vec![Clip::default(); ANIM_NAMES.len()];
@@ -225,15 +180,12 @@ pub fn installed() -> Option<&'static MantleAnims> {
 }
 
 /// `VectorAngleMultiply` (0x819558e): the radians stored, `sinf` stored,
-/// `cosf` kept as returned, each new axis summed on the stack.
+/// `cosf` kept as returned, each new axis summed on the stack at 64 bits.
 fn angle_multiply(v: Vec3, yaw: f32) -> Vec3 {
-    let a = (DEG_TO_RAD * d(yaw)) as f32;
-    let (s, c) = (d(a.sin()), d(a.cos()));
-    Vec3::new(
-        (d(v.x) * c - d(v.y) * s) as f32,
-        (c * d(v.y) + s * d(v.x)) as f32,
-        v.z,
-    )
+    let a = (F80::from_f64(DEG_TO_RAD) * F80::from_f32(yaw)).to_f32();
+    let (s, c) = (F80::from_f32(a.sin()), F80::from_f32(a.cos()));
+    let (x, y) = (F80::from_f32(v.x), F80::from_f32(v.y));
+    Vec3::new((c * x - y * s).to_f32(), (c * y + s * x).to_f32(), v.z)
 }
 
 /// `Mantle_IsWeaponInactive` (0x8050d90): mantling on a row whose over clip
@@ -549,12 +501,9 @@ mod tests {
     fn clip(numframes: u16, frames: &[u16], quant: &[[u16; 3]]) -> Clip {
         Clip {
             length_ms: 0,
-            numframes,
-            frames: frames.to_vec(),
-            quant: quant.to_vec(),
-            mins: [0.0; 3],
-            size: [1.0; 3],
-            frame0: Vec3::ZERO,
+            root: Some(RootClip::keyed(
+                numframes, frames, quant, [0.0; 3], [1.0; 3],
+            )),
         }
     }
 
