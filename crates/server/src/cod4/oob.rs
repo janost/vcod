@@ -234,10 +234,11 @@ pub(super) const SYSTEMINFO: &[&str] = &[
     "timescale",
 ];
 
-/// The dvar mirror (names 20..147, values 148..275) as `handshake-1.7.txt`
-/// carries it on `war` (VERIFIED live). The engine's and the stock scripts'
-/// values together: the gsc boot takes over the script's (the team names,
-/// icons and colours, `ui_*`, `scr_*`).
+/// The engine's dvar mirror (names 20..147, values 148..275) at its
+/// defaults: the gamestate of the serverinfo probe, a level that runs no
+/// stock gametype script (`serverinfo-1.7.txt`, cod4-handshake.md 2.1.2;
+/// VERIFIED live). The scripts' own (`scr_allies`, `ui_*`) join it through
+/// `makeDvarServerInfo`, and `_globallogic` sets the team colours and names.
 pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("bg_aimSpreadMoveSpeedThreshold", "11"),
     ("bg_bobAmplitudeDucked", "0.0075 0.0075"),
@@ -256,24 +257,24 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("bg_maxGrenadeIndicatorSpeed", "20"),
     ("bg_prone_yawcap", "85"),
     ("friction", "5.5"),
-    ("g_ScoresColor_Allies", "0.6 0.639216 0.690196 0"),
-    ("g_ScoresColor_Axis", "0.65098 0.568627 0.411765 0"),
+    ("g_ScoresColor_Allies", "0.0901961 0.458824 0.0705882 1"),
+    ("g_ScoresColor_Axis", "0.690196 0.0705882 0.0509804 1"),
     ("g_ScoresColor_EnemyTeam", "0.690196 0.0705882 0.0509804 1"),
-    ("g_ScoresColor_Free", "0.760784 0.780392 0.101961 0"),
+    ("g_ScoresColor_Free", "0.760784 0.780392 0.101961 1"),
     ("g_ScoresColor_MyTeam", "0.25098 0.721569 0.25098 1"),
-    ("g_ScoresColor_Spectator", "0.25098 0.25098 0.25098 0"),
-    ("g_TeamColor_Allies", "0.6 0.639216 0.690196 0"),
-    ("g_TeamColor_Axis", "0.65098 0.568627 0.411765 0"),
-    ("g_TeamColor_EnemyTeam", "1 0.45098 0.501961 0"),
+    ("g_ScoresColor_Spectator", "0.25098 0.25098 0.25098 1"),
+    ("g_TeamColor_Allies", "0.6 0.639216 0.690196 1"),
+    ("g_TeamColor_Axis", "0.65098 0.568627 0.411765 1"),
+    ("g_TeamColor_EnemyTeam", "0.74902 0.25098 0.25098 1"),
     ("g_TeamColor_Free", "0.74902 0.25098 0.25098 1"),
-    ("g_TeamColor_MyTeam", "0.6 0.8 0.6 0"),
+    ("g_TeamColor_MyTeam", "0.4 0.6 0.85098 1"),
     ("g_TeamColor_Spectator", "0.25098 0.25098 0.25098 1"),
     ("g_TeamIcon_Allies", "faction_128_usmc"),
     ("g_TeamIcon_Axis", "faction_128_arab"),
     ("g_TeamIcon_Free", ""),
     ("g_TeamIcon_Spectator", ""),
-    ("g_TeamName_Allies", "MPUI_MARINES_SHORT"),
-    ("g_TeamName_Axis", "MPUI_OPFOR_SHORT"),
+    ("g_TeamName_Allies", "GAME_ALLIES"),
+    ("g_TeamName_Axis", "GAME_AXIS"),
     ("inertiaAngle", "0"),
     ("inertiaDebug", "0"),
     ("inertiaMax", "50"),
@@ -328,22 +329,7 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("player_turnAnims", "0"),
     ("player_view_pitch_down", "85"),
     ("player_view_pitch_up", "85"),
-    ("scr_allies", "usmc"),
-    ("scr_axis", "arab"),
-    ("scr_oldschool", "0"),
     ("stopspeed", "100"),
-    ("ui_allow_classchange", ""),
-    ("ui_allow_teamchange", ""),
-    ("ui_allowvote", "1"),
-    ("ui_bomb_timer", "0"),
-    ("ui_friendlyfire", "0"),
-    ("ui_hostname", "CoD4Host"),
-    ("ui_hud_hardcore", "0"),
-    ("ui_motd", ""),
-    ("ui_scorelimit", "750"),
-    ("ui_timelimit", "10"),
-    ("ui_uav_allies", "0"),
-    ("ui_uav_axis", "0"),
 ];
 
 /// The line `SV_ConnectionlessPacket` tokenizes: up to a NUL or newline.
