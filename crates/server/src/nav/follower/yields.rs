@@ -448,9 +448,11 @@ impl Follower {
     /// Whether a plan round the bodies [`Self::shun`] keeps off may start
     /// at node `n` from a body at `here`. Any node while none is kept off,
     /// one of them moves, or the bot or one of them stands by a ladder;
-    /// else one within a step of `here`'s height, not one they stand over,
-    /// and not one the leg to which comes nearer one of them than two
-    /// half-widths and than `here` stands. The search never keeps off its
+    /// else not one they stand over, and not one the leg to which comes
+    /// nearer one of them than two half-widths and than `here` stands, at
+    /// any height: kept within a step of `here`'s, a bot on UO mp_arnhem's
+    /// one-wide stair kept only the floor behind the stairwell's wall
+    /// (bot-navigation.md 3.13.62). The search never keeps off its
     /// start, and a guard posted on the node nearest a bot it held up was
     /// planned through again and again (mp_rocket `re` seed 33,
     /// bot-objectives.md 4.2.3). On mp_ship's crow's nest head the plan
@@ -458,14 +460,13 @@ impl Follower {
     /// ([`Self::stand_aside`]); planned round him, the climber was pressed
     /// back through the hatch.
     pub(super) fn starts_clear(&self, g: &NavGraph, here: Vec3, n: u32) -> bool {
-        use vcod_common::pmove::{HALF_WIDTH, STEPSIZE};
+        use vcod_common::pmove::HALF_WIDTH;
         let to = g.nodes[n as usize];
         self.shun.is_empty()
             || !self.shun_still
             || g.by_ladder(here)
             || self.shunned.iter().any(|&o| g.by_ladder(o))
-            || ((to.z - here.z).abs() < STEPSIZE
-                && self.shun.binary_search(&n).is_err()
+            || (self.shun.binary_search(&n).is_err()
                 && self.shunned.iter().all(|&o| {
                     let now = (o - here).truncate().length();
                     seg_dist_flat(here, to, o) >= (2.0 * HALF_WIDTH).min(now) - 1.0
@@ -826,6 +827,30 @@ mod tests {
         assert!(f.shuns(1));
         assert!(f.bodies_in_way(&g, back, Footing::STANDING, &his, &[]));
         assert!(!f.shuns(1));
+    }
+
+    /// A bot on a one-wide stair held up by a body still on the step
+    /// below: the node up the stair, 36 over its feet, may start the plan
+    /// round him, the node under him may not (UO mp_arnhem,
+    /// bot-navigation.md 3.13.62).
+    #[test]
+    fn a_plan_round_a_body_may_start_up_a_stair() {
+        let g = NavGraph::from_parts(
+            vec![
+                Vec3::new(294.0, 1824.0, 104.0),
+                Vec3::new(246.0, 1824.0, 152.0),
+            ],
+            vec![vec![1], vec![0]],
+        );
+        let f = Follower {
+            shun: [0].into(),
+            shunned: vec![Vec3::new(311.0, 1824.0, 92.0)],
+            shun_still: true,
+            ..Follower::default()
+        };
+        let here = Vec3::new(281.0, 1824.0, 116.0);
+        assert!(f.starts_clear(&g, here, 1));
+        assert!(!f.starts_clear(&g, here, 0));
     }
 
     /// A corridor two nodes wide along +x, a guard standing still over node
