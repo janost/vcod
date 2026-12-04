@@ -9555,6 +9555,135 @@ falls, suicides. VERIFIED (the runs, `compare.sh`):
 
 Left open: UO mp_rocket seed 16's upper-floor windows above.
 
+### 3.13.61 A route set off from a near node with a road off it, and the roam's empty draws, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only.
+
+3.13.50 left two things open: mp_kharkov rides that end without the
+hull moving, where the hull's nearest node has no road off it or no node
+is near, and runs of roam draws that come up empty. Measured on master
+e2f0a5333 and again with master ffd90055b merged in, release, on the
+measure sets `kharkov` (UO mp_kharkov `tdm`, 1800 ticks, seeds 1 to
+400), `cassino` and `cassinor` (mp_cassino plain and redrawn) and
+`vehicles` (`bot_vehicles` `ON_ONLY=1`, mp_cassino `tdm`, seeds 0 to
+127). A temporary print named each plan that set off from another node
+than the nearest, each failed plan and each empty roam draw; for the
+traced seeds (`bot_match`, one seed a process) it added each plan's start
+and length and the hull's pose on each think near the spots. Seeds are
+`bot_match`'s, times the level's in ms.
+
+**The start node.** `plan_route` began its A* at `NavGraph::nearest`,
+which looks two grid columns round the hull. `search` never tests the
+start, and leaves it only by plain steps (no jump or leap, no more than
+`STEPSIZE` up or down) to nodes the hull's hard fit has room on. A start
+whose every plain step leads to a node with no room yields a path of one
+node, read as no route; no node near yields `None`. Either way the
+driver has no waypoint and gets out on `IDLE_TICKS` (3.13.50). VERIFIED
+(the code).
+
+**The fix, held off master.** `start_node`: the nearest node, unless
+none is near or no plain step off it reaches a node the hull fits on;
+then the nearest by `nearest`'s score within `START_REACH` (256) across
+and `START_RISE` (64) up or down that the hull fits on with such a step
+off it. A plan whose nearest node has a road off it starts as before.
+`server::bot_vehicles::tests::a_route_sets_off_from_a_node_with_a_road_off_it`
+fails on master's start (no route for a hull on a hemmed-in node) and
+passes with it. VERIFIED (the test, run both ways).
+
+**Where it starts elsewhere.** On e2f0a5333 with the fix, VERIFIED (the
+print):
+
+- `kharkov`, 26 plans: 20 at (3065, -6237, -60), nearest node 31721 105
+  off with no road, from node 29903, 105 off; 4 at (-1016, 8357, -128),
+  no nearest node, from 29237, 251 off; one at (4957, 4180, -136), none
+  near, from 29363, 164 off; one at (-1051, 5454) from 12014, 19 off.
+- `cassino`, 2 at (2124..2126, -2059..-2051, 78): nearest 7578, 46 to 50
+  off, from 7795, 227 to 230 off. `cassinor` and `vehicles` none.
+- The failed plans left on `kharkov` are 13 plans toward a goal, none at
+  those spots, and 148 empty roam draws.
+
+**The rides move.** VERIFIED (the print):
+
+- Seed 7, bot 4: the roam planned at 72000 at (3065, -6237, -60), yaw
+  110, runs 324 nodes. The hull stands at (3046, -6170) at 72500 and
+  (2722, -5692) at 75500; its next plan is at (2464, -3908) at 87050.
+  Seeds 20, 27, 50 and 53 the same: the next plan from that seat is at
+  (2156, -4762), (619, -6682), (563, -6806) and (2464, -3908).
+- Seed 130, bot 5: the hull is not placed at (-1016, 8357). It drives
+  north from (-1102, 7673) at 74850, is in contact from (-956, 8014) at
+  75850, and is pushed round to (-1016, 8355) at 80650. The roam from
+  node 29237 runs 132 nodes, and at 84050 the hull stands at (-713,
+  8184), out of contact.
+- That 3.13.50's runs at (-1016, 8357) all began at one point to the
+  unit because hulls are pushed into a pocket there, not because one was
+  placed there: INFERRED (this trace).
+
+**The runs.** Each cell base > fix. VERIFIED (the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| cassino | 400 | 0 > 0 | 31 > 31 | 5484 > 5481 | 5529 > 5526 | 0 > 0 | 14 > 14 |
+| cassinor | 400 | 0 > 0 | 80 > 80 | 5228 > 5228 | 5277 > 5277 | 1 > 1 | 16 > 16 |
+| kharkov | 400 | 209 > 209 | 209 > 209 | 1251 > 1254 | 1270 > 1272 | 0 > 0 | 6 > 5 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1790 > 1790 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1328 | 209 > 209 | 320 > 320 | 13753 > 13753 | 12076 > 12075 | 1 > 1 | 36 > 35 |
+
+With master ffd90055b merged in, master ffd90055b against the merged
+fix. VERIFIED (the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| cassino | 400 | 0 > 0 | 14 > 14 | 5379 > 5377 | 5424 > 5422 | 0 > 0 | 17 > 17 |
+| cassinor | 400 | 5 > 5 | 5 > 5 | 5279 > 5279 | 5324 > 5324 | 0 > 0 | 17 > 17 |
+| kharkov | 400 | 188 > 188 | 190 > 190 | 1221 > 1224 | 1239 > 1241 | 0 > 0 | 4 > 4 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1750 > 1750 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1328 | 193 > 193 | 209 > 209 | 13629 > 13630 | 11987 > 11987 | 0 > 0 | 38 > 38 |
+
+- VERIFIED (the runs): the fix moves 7 `kharkov` matches and one
+  `cassino` match (seed 210) on e2f0a5333, 8 and the same one merged;
+  no `vehicles` match. Deaths less kills go -1677 to -1678 and -1642 to
+  -1643, falls do not move.
+- VERIFIED (the runs): every stall is in a match the fix does not move.
+  On e2f0a5333 they are seed 46, bot 0, 21 ticks at (-3659, -2115, -57),
+  and seed 349, bot 2, 188 ticks at (-3190, -3446, -74) with no waypoint;
+  on ffd90055b seed 349's again and `cassinor` seed 395's 5. Seed 349's
+  bot 2 plans no drive in the traced run (the print).
+- The merge rule fails on `stalled` alone, which does not move. The
+  build stays off master.
+
+**The empty roam draws.** With the fix's print, roam draws came up
+empty 3908 times on `cassino`, 3875 on `cassinor`, 1252 on `vehicles`
+and 148 on `kharkov`. Each is one tick with no waypoint; the next tick
+draws again (3.13.50). VERIFIED (the print). Two draw builds over the
+fix, screened on the full sets against e2f0a5333:
+
+- "48": `ROAM_DRAWS` 48, the first 12 ahead as before. A roam the first
+  16 draws found is the same roam. Not kept.
+- "48 ahead": 48, the first 36 ahead. Not kept.
+
+VERIFIED (the runs and the print):
+
+| build | empty draws cassino / cassinor / vehicles / kharkov | matches moved | stalled | kills | deaths | `vehicles` kills | rule |
+|---|---|---|---|---|---|---|---|
+| fix | 3908 / 3875 / 1252 / 148 | 8 | 209 | 13753 | 12075 | 1790 | fails, `stalled` |
+| "48" | 269 / 274 / 79 / 0 | 775 | 222 | 13658 | 12025 | 1742 | fails, `stalled` and deaths less kills -1633 |
+| "48 ahead" | 705 / 675 / 230 / 1 | 857 | 228 | 13719 | 12080 | 1742 | fails, `stalled` and deaths less kills -1639 |
+
+- More draws cut the empty ones by 82 to 94%, but move most matches. Both
+  read 48 fewer kills on `vehicles` and new stalls on `cassinor` (seed
+  393, bot 3 at (4951, -1343, 256), under both; seed 240 under "48
+  ahead"). VERIFIED (the runs). Not traced.
+- That a tick with no waypoint between two draws costs a hull nothing
+  measurable here: INFERRED (the runs).
+
+Left open:
+
+- mp_kharkov seed 349, bot 2: 188 ticks at (-3190, -3446, -74) on foot
+  with no waypoint, on both masters. Not traced.
+- A start node up to 256 off, with no test that the hull drives straight
+  to it: seed 130's does, but a wall between the hull and that node
+  would hold it in contact.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
