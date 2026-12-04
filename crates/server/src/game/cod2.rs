@@ -135,6 +135,13 @@ pub fn level_world(
     }
 }
 
+/// The latched dvars a level load registers again, which takes the
+/// waiting value: `SV_SpawnServer`'s and `G_InitGame`'s (0x8092518,
+/// 0x8092dbf, 0x8108536, 0x8108567). `com_hunkMegs` and the `loc_*` ones
+/// register only at startup and keep theirs waiting (cod2-protocol.md
+/// 15.4.1.2).
+pub const LATCHED_AT_LOAD: &[&str] = &["sv_maxclients", "g_gametype"];
+
 /// `G_InitGame`'s registrations (`builtins::cvar::COD2_DVARS`) over
 /// `cvars`: a command-line value is clamped into its dvar's domain, or
 /// reset to the default on a cheat-protected one (`Cvars::constrain`).
@@ -605,6 +612,9 @@ impl Cod2Level {
             };
             drop(p);
             cvars.set("g_gametype", gametype);
+            // `G_InitGame`'s registrations take a latched value; on a
+            // `fast_restart` the running gametype stays.
+            cvars.apply_latched_of(LATCHED_AT_LOAD);
             cvars.set("mapname", map);
             register_game_dvars(&mut cvars);
             let configstrings = init

@@ -444,6 +444,14 @@ impl Cod2Server {
         for (name, value) in oob::ENGINE_CVARS {
             cvars.reregister(name, value);
         }
+        // CoD2's flags, not 1.1's, decide what the console refuses.
+        {
+            use crate::cvars::flag;
+            cvars.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT);
+        }
+        for &(name, flags) in oob::DVAR_FLAGS {
+            cvars.add_cod2_flags(name, flags);
+        }
         for &(name, domain, flags) in oob::COM_INIT_DOMAINS {
             cvars.constrain(name, domain, flags);
         }
@@ -560,8 +568,11 @@ impl Cod2Server {
         for &(name, domain, flags) in oob::SV_INIT_DOMAINS {
             self.game.cvars.constrain(name, domain, flags);
         }
+        self.game
+            .cvars
+            .apply_latched_of(crate::game::cod2::LATCHED_AT_LOAD);
         // `SV_SetGametype`: the load runs the `g_gametype` set now
-        // (`--set g_gametype=`, a rotation's).
+        // (`--set g_gametype=`, a rotation's, a console set's latched).
         let gametype = self.game.cvars.get("g_gametype");
         if !gametype.is_empty() {
             self.game.cfg.gametype = gametype.to_string();
