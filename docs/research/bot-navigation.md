@@ -10487,6 +10487,123 @@ open: the two ladder heads beside the 320 ledges, the ladder head at
 (4992, 513, 375), and the footwork's close-in and strafe keys, which no
 drop stops.
 
+### 3.13.71 mp_ship's ladder heads beside the 320 ledges: a fight's footwork kept off the drop, measured, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release, 1.1,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 76715a566. The spot is
+3.13.70's first: the ladder heads 5607 (3359, 512, 352) and 5385 (3359,
+-384, 352), each with a walk down onto a ledge node, 13111 (3399, 508,
+320) and 13099 (3399, -380, 320), across the ladder's shaft. It held 7
+of the baseline's 32 lethal falls. Traced with a temporary per-tick print
+of the route, the fight's keys and the follower's hold in a box round
+each head.
+
+**The mechanisms on master.** VERIFIED (the print):
+
+- The fight's footwork runs the bot off the deck into the shaft: `ship1`
+  seed 57 (strafe, the enemy on the ladder under it), seed 61 (closing
+  in at the ADS pace 91), `ship2` seed 104 (a strafe just off the
+  rungs).
+- `ship1r` seed 32: 3.13.37's lip hold is set from the deck 32 over
+  13099, then the retreat walks the path's slowed keys across the gap.
+  INFERRED (the code): `rest_top`'s floor check bounds the body only
+  from below, so a body on the deck passes it.
+- `ship2` seed 121 and `ship1r` seed 50: a teammate held on 13099 blocks
+  the run at 190 units/s in the air, the "stops dead at x 3389" of
+  3.13.70.
+- `ship2` seed 120: a slow turn east off the ladder's top after the
+  climb.
+
+The fight's footwork is the largest, 3 of the 7.
+
+**The ledge's shape.** Box traces of a standing box over mp_ship's world
+in a temporary lib test. VERIFIED (the traces): a box stepping east off
+the deck lands on the north ledge only with its centre at y 508 or
+south, and on the south ledge only at y -380 or north; a box north or
+south of that comes down past the ledge to the floor at 56 to 96.
+The fights that ran bots off stood up to 28 across from the head
+nodes, which sets `HEAD_NEAR` at 32. VERIFIED (the print).
+
+**The rule.** `NavGraph::by_ladder_ledge` reads true within
+`HEAD_NEAR` (32) across and a step up or down of a node that stands
+within 32 of a ladder box whose top is level with it (from a step under
+to a jump over) and whose foot lies more than a hurting fall (256,
+`nav::falls().min`) under it, with a way down more than 256 (the back
+down the rungs) and a walk down a step to a jump (neither jump, leap
+nor mantle) whose far node lies across the shaft, the way the back
+down's does. On 1.1 mp_ship only the two heads qualify;
+`nav::graph::tests::a_ladder_head_with_a_walk_down_onto_a_ledge` holds
+three bodies by them that read true and three that do not (the floor
+under the north head, the deck 100 west of it, the crow's nest's
+plate). VERIFIED (the test). With an enemy in view, a body on the
+ground and off the rungs, by such a head, the driver fills
+`BotView::brink`, the 8 octants of `drops()` that fall more than 256.
+After `engage`'s footwork, `keep_off_brink` reads the keys' heading
+from the aim's yaw; if the octant either side of it holds a drop, the
+bot stands (`forward` and `right` 0).
+`bots::fight::tests::footwork_steps_no_way_a_drop_lies_by_a_ladders_head`
+fails with the call removed. VERIFIED (the test, run both ways).
+`BotWorld::HOLDS_LADDER_HEADS` is off for CoD2 and CoD4: measured on
+CoD1 and UO only.
+
+**Measured** against the b4f415e1e baseline, the `default` sets:
+stalled, gated, kills, deaths, falls, suicides. "Every deep head" is the
+first build: the same probe and footwork stop by any ladder head over a
+fall of more than 256, without the ledge's walk. "Ledge heads" is the
+rule above, the branch's. "Ledge heads, stuck, jump" is the rule with
+3.13.69's "stuck, jump" cherry-picked onto it. VERIFIED (the runs,
+`compare.sh`):
+
+| Set | master | every deep head | ledge heads | ledge heads, stuck, jump |
+|---|---|---|---|---|
+| `ship1` | 73, 114, 13001, 13008, 7, 7 | 56, 91, 12942, 12947, 5, 5 | 114, 149, 13040, 13043, 2, 3 | 114, 149, 13040, 13043, 2, 3 |
+| `ship2` | 126, 172, 12857, 12868, 10, 11 | 84, 105, 12884, 12895, 10, 11 | 85, 109, 12819, 12830, 10, 11 | 85, 109, 12819, 12830, 10, 11 |
+| `ship3` | 44, 69, 12867, 12873, 6, 6 | 228, 300, 12931, 12938, 7, 7 | 42, 140, 12957, 12967, 10, 10 | 42, 140, 12964, 12973, 9, 9 |
+| `ship1r` | 79, 117, 12973, 12983, 8, 10 | 136, 163, 12956, 12967, 10, 11 | 61, 171, 12991, 13001, 9, 10 | 61, 171, 12999, 13008, 9, 9 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 |
+| Total | 405, 472, 58708, 58757, 32, 34 | 587, 659, 58723, 58772, 33, 34 | 385, 569, 58817, 58866, 32, 34 | 385, 569, 58832, 58879, 31, 32 |
+
+- "Every deep head" moves 190 of the 1120 rows and fails on stalled
+  (405 to 587) and falls (32 to 33). VERIFIED (the runs). INFERRED: the
+  deep heads elsewhere on the ship hold fights that no ledge's walk
+  lies by, and standing there reshuffles the matches.
+- "Ledge heads" moves 176 rows, all on `ship`, and passes: stalled 405
+  to 385, falls 32 to 32, deaths less kills 49 to 49. A build of master
+  plays `ship1`'s rows the baseline's. VERIFIED (the runs).
+- "Ledge heads, stuck, jump" moves 177 rows and passes: stalled 405 to
+  385, falls 32 to 31, deaths less kills 49 to 47. It differs from
+  "ledge heads" in two rows, `ship3` seed 205 (a fall fewer) and
+  `ship1r` seed 52 (a suicide fewer), two of the four matches 3.13.69's
+  rule moved. VERIFIED (the runs). "Ledge heads" alone already plays
+  the crease's two stalls (`ship2` 104, `ship1r` 70) at 0. VERIFIED
+  (the rows). INFERRED: their matches moved before the bots reached the
+  crease, so the two rules combine, and "stuck, jump" adds a fall fewer
+  and no stall fewer.
+
+**What is left at the heads.** On "ledge heads" `ship1` seeds 57 and 61,
+`ship2` 104 and `ship1r` 32 and 50 play no fall; `ship2` 120 and 121
+keep theirs, neither a fight's. VERIFIED (the runs). A temporary print
+of every body more than 250 under its last ground, over the 13 matches
+whose falls are new on this build: 5 of their 14 lethal falls are still
+at the heads, every one with an enemy in view: `ship2` 81 and `ship3`
+214 by the north head, `ship3` 158 off the north head's rungs at 337,
+`ship1r` 4 by the north head, `ship1r` 41 by the south head. VERIFIED
+(the print, the kill lines). Seed 81's bot runs the retreat's path keys
+at 195 units/s along the north wall at y 516.9, north of the line where
+the ledge catches a body; seed 214's retreat turns the walk's keys from
+a way back down the ladder while the view is turned off it. VERIFIED
+(the print). 158, 4 and 41 are not traced. The heads still hold at least
+7 lethal falls on this build, in other matches; none traced is the
+footwork's.
+
+Left open: the retreat's keys and the route's at these heads
+(`retreat_keys` rekeys the path's keys, which no brink stops);
+3.13.37's lip hold set from the deck over 13099 (`rest_top`'s floor
+bounded only from below); a teammate held on 13099 in the deck runner's
+way; the slow turn off the north ladder's top.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
