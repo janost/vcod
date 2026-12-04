@@ -149,6 +149,8 @@ pub enum Domain {
     Int(i32, i32),
     Float(f32, f32),
     Bool,
+    /// CoD2's colour dvar: four components, no bounds (type 8, 0x80b27a3).
+    Color,
 }
 
 /// CoD2's dvar flags the console's set refuses or holds on (0x80b2bfa..
@@ -193,7 +195,7 @@ impl Domain {
                 let v = Self::atof(value);
                 !(v < lo || v > hi)
             }
-            Domain::Bool => true,
+            Domain::Bool | Domain::Color => true,
         }
     }
 
@@ -204,6 +206,9 @@ impl Domain {
             Domain::Float(..) => vcod_gsc::format_g(Self::atof(value)),
             // `atoi != 0` (0x80b1a58): `0.5` reads 0, `-3` reads 1.
             Domain::Bool => u8::from(vcod_common::text::atoi(value) != 0).to_string(),
+            // Verbatim: the console set's quantizing is not captured; a script's
+            // `setCvar` quantizes in `builtins::cvar::cod2_color`.
+            Domain::Color => value.to_string(),
         }
     }
 
@@ -221,7 +226,7 @@ impl Domain {
                     v
                 })
             }
-            Domain::Bool => self.render(value),
+            Domain::Bool | Domain::Color => self.render(value),
         }
     }
 
@@ -241,6 +246,7 @@ impl Domain {
                 (false, false) => format!("Domain is any number from {} to {}", g(lo), g(hi)),
             },
             Domain::Bool => "Domain is 0 or 1".into(),
+            Domain::Color => "Domain is any 4-component color, in RGBA format".into(),
         }
     }
 }
@@ -1467,6 +1473,20 @@ mod tests {
         assert_eq!(cv.get("g_maxDroppedWeapons"), "2");
     }
 
+    /// A colour dvar's domain line (0x814f200) and the byte-quantized default
+    /// retail renders for it (cod2-protocol.md 15.4.1.6).
+    #[test]
+    fn a_colour_dvar_queries_with_the_rgba_domain_line() {
+        let mut cv = Cvars::new();
+        cv.register_domain("probe_color", "0.501961 0.501961 1 1", Domain::Color, 0);
+        assert_eq!(
+            cv.query("probe_color").unwrap(),
+            "\"probe_color\" is: \"0.501961 0.501961 1 1^7\" default: \"0.501961 0.501961 1 1^7\"\n  Domain is any 4-component color, in RGBA format\n"
+        );
+    }
+
+    /// The domain line's open forms (0x80b245c): a bound at the type's
+    /// extreme drops out of the sentence.
     /// The domain line's open forms (0x80b245c): a bound at the type's
     /// extreme drops out of the sentence.
     #[test]

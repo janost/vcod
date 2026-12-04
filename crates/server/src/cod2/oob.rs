@@ -176,7 +176,8 @@ pub(super) const SERVERINFO: &[&str] = &[
 /// set (0x1180 in `BG_RegisterDvars` 0x80de830, 0x1100 in 0x81084a4),
 /// VERIFIED. The `g_ScoresBanner_*`, `g_TeamName_*` and `g_TeamColor_*`
 /// defaults are those registrations', which the gametypes' team setup
-/// overwrites; the colours' printed form is INFERRED.
+/// overwrites. The colours print their bytes over 255: Allies' is VERIFIED
+/// (a query), Axis' INFERRED from it.
 pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("bg_aimSpreadMoveSpeedThreshold", "11"),
     ("bg_bobAmplitudeDucked", "0.0075"),
@@ -197,8 +198,8 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("g_ScoresBanner_Axis", "mpflag_german"),
     ("g_ScoresBanner_None", "mpflag_none"),
     ("g_ScoresBanner_Spectators", "mpflag_spectator"),
-    ("g_TeamColor_Allies", "0.5 0.5 1 1"),
-    ("g_TeamColor_Axis", "1 0.5 0.5 1"),
+    ("g_TeamColor_Allies", "0.501961 0.501961 1 1"),
+    ("g_TeamColor_Axis", "1 0.501961 0.501961 1"),
     ("g_TeamName_Allies", "GAME_ALLIES"),
     ("g_TeamName_Axis", "GAME_AXIS"),
     ("inertiaAngle", "0"),

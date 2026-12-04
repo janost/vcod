@@ -33,10 +33,6 @@ const SERVERINFO_GSC: &str =
     include_str!("../../../cod2/tests/fixtures/dvars/probe_serverinfo.gsc");
 const SERVERINFO: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_serverinfo.txt");
 
-/// The rcon commands whose replies vcod does not model yet: a colour
-/// dvar's domain line.
-const UNMODELLED: &[&str] = &["g_TeamColor_Allies"];
-
 /// `capture`'s `made by:` line's quoted `name='...'` value.
 fn made_by(capture: &str, name: &str) -> String {
     let line = capture
@@ -166,9 +162,6 @@ fn the_engine_dvars_keep_their_domains_like_retail() {
         .collect();
     assert_eq!(refused, console);
     for (cmd, reply) in rcon_blocks(RETAIL) {
-        if UNMODELLED.contains(&cmd) {
-            continue;
-        }
         assert_eq!(exec(&mut sv, cmd), reply, "rcon {cmd}");
     }
 }

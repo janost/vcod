@@ -489,6 +489,9 @@ impl Cod2Server {
             cvars.constrain(name, domain, flags);
         }
         cvars.remirror(&PROTOCOL_118.cs, oob::MIRRORED);
+        for name in crate::game::builtins::cvar::COD2_COLOR_DVARS {
+            cvars.constrain(name, crate::cvars::Domain::Color, 0);
+        }
         cvars.set("sv_hostname", &cfg.hostname);
         cvars.set("sv_maxclients", &cfg.max_clients.to_string());
         cvars.set("g_gametype", &cfg.gametype);
