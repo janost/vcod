@@ -277,6 +277,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   jump edge was proved that way. Backed once the jump was made, bots
   fell short of mp_ship's stairwell drop into a crease beside the stair
   (bot-navigation.md 3.13.37).
+- A walk edge `link_back` proved only aimed `SIDESTEP` beside its far
+  node keeps that aim (`Edge::aim`): the follower's `edge_holds` walks
+  every edge at `NavGraph::aim`, and a bot steers there
+  (`Follower::walk_aim`). Unaimed, the re-proof walked at the node, pinned
+  on UO mp_rocket's door jamb at (9264, 5854, 208), and every bot gave the
+  edge to the objective up and looped round the upper floor
+  (bot-navigation.md 3.13.60).
 - A jump edge whose bot's jump falls from 2 units either side of its foot
   or 4 short of it is dropped where walked edges reach its top in three
   (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
