@@ -880,6 +880,31 @@ impl Cvars {
         }
         Ok(())
     }
+
+    /// CoD2's mirror write over the block `cs` holds (0x806412c, 0x8092abe;
+    /// cod2-protocol.md 15.4.1.7): each mirrored cvar in folded-name order
+    /// to the slot holding its name (case folded), else to the first empty
+    /// one, whose name goes first; then its value. The writes in order,
+    /// unchanged ones included. On an empty block this is [`Self::write_mirror`].
+    pub fn mirror_writes(&self, cs: &[String]) -> Result<Vec<(usize, String)>, ErrorKind> {
+        let (first, last) = self.mirror.cvar_names;
+        let values = self.mirror.cvar_values;
+        let mut names: Vec<&str> = cs[first..=last].iter().map(String::as_str).collect();
+        let mut writes = Vec::new();
+        for c in self.vars.values().filter(|c| c.mirrored) {
+            let Some(n) =
+                (names.iter()).position(|s| s.is_empty() || s.eq_ignore_ascii_case(&c.name))
+            else {
+                return Err(ErrorKind::BadType("cvar mirror range exhausted"));
+            };
+            if names[n].is_empty() {
+                names[n] = &c.name;
+                writes.push((first + n, c.name.clone()));
+            }
+            writes.push((values + n, c.value.clone()));
+        }
+        Ok(writes)
+    }
 }
 
 /// The `LATCH` arm of `Cvar_Set2`, measured on retail: the live value
@@ -1251,6 +1276,29 @@ mod tests {
         assert_eq!(cs[223], "MPSCRIPT_RUSSIAN");
         assert!(!cs[140..=203].contains(&"scr_dm_scorelimit".to_string()));
         assert_eq!(cv.get("scr_dm_scorelimit"), "50");
+    }
+
+    /// CoD2's mirror write: a cvar new to the block takes its first empty
+    /// slot, not its sorted place, name then value; a known one writes its
+    /// value alone, found by its folded name.
+    #[test]
+    fn mirror_writes_append_a_new_cvar_and_keep_the_known_slots() {
+        let mut cv = Cvars::new();
+        let mut cs = vec![String::new(); 2048];
+        cv.write_mirror(&mut cs).unwrap();
+        let used = cs[MIRROR_NAMES].iter().filter(|n| !n.is_empty()).count();
+        cs[140] = cs[140].to_uppercase();
+        cv.make_server_info("aa_probe", "7");
+        let writes = cv.mirror_writes(&cs).unwrap();
+        assert_eq!(writes.len(), used + 2);
+        assert_eq!(writes[0], (140 + used, "aa_probe".into()));
+        assert_eq!(writes[1], (204 + used, "7".into()));
+        assert!(
+            writes[2..]
+                .iter()
+                .all(|&(i, ref v)| MIRROR_VALUES.contains(&i) && *v == cs[i])
+        );
+        assert_eq!(writes[2].0, 204);
     }
 
     /// The mirror never reaches a slot the static table owns; 140..267 is
