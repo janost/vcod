@@ -24,11 +24,20 @@ const GOAL_FLOOR: f32 = vcod_common::pmove::VIEW_STAND;
 /// [`NavGraph::goal_node`] weighs height four times: a gunshot heard chest
 /// high over UO mp_arnhem's floor at (-1874, 488, 54) mapped to a top 113
 /// across and 42 up, level with the chest, a dead end a bot jumped onto,
-/// walked off and planned back to (bot-navigation.md 3.13.57).
-fn goal_floor(world: Option<&CollisionWorld>, p: [f32; 3]) -> [f32; 3] {
-    world
+/// walked off and planned back to (bot-navigation.md 3.13.57). The guard
+/// post the bot was dealt (`post`, a node) is its own floor where the floor
+/// reads more than a jump under it: from the post at (-2160, -1101, 78) on
+/// CoD4 mp_strike a point trace reads the street 52 under it, the plan
+/// ended there and the bot walked at the post it could not climb to
+/// (bot-navigation.md 3.13.68).
+fn goal_floor(world: Option<&CollisionWorld>, p: [f32; 3], post: Option<[f32; 3]>) -> [f32; 3] {
+    let floor = world
         .and_then(|w| floor_under(w, Vec3::from(p), GOAL_FLOOR))
-        .map_or(p, Into::into)
+        .map_or(p, Into::into);
+    if post == Some(p) && p[2] - floor[2] > vcod_common::pmove::JUMP_HEIGHT {
+        return p;
+    }
+    floor
 }
 
 /// How far a body may move off where [`Follower::boxed_in`] found it with
@@ -350,6 +359,10 @@ pub struct Follower {
     /// Ticks before a `ctf` carrier's plan may be dropped again for a
     /// sighting on its way ahead (`bots::driver`, bot-objectives.md 14.12).
     pub danger_wait: u32,
+    /// The guard post the bot was dealt (`BotView::guard_post`), a node:
+    /// a point goal there maps from it ([`goal_floor`]). Set by the server
+    /// each tick.
+    pub post: Option<[f32; 3]>,
     /// Nodes a parked vehicle stands over, sorted
     /// ([`NavGraph::blocked_near`]): a plan runs through none but its own
     /// ends, and a path with one ahead is planned again. Set by the
@@ -672,7 +685,7 @@ impl Follower {
                 // farther off the graph than `RETARGET` moves only with the
                 // node it maps to (bot-navigation.md, "A goal far off the
                 // graph, the ladders again, 2026-11-14").
-                let q = goal_floor(world, p);
+                let q = goal_floor(world, p, self.post);
                 let target = g.goal_node(q).map(|t| g.nodes[t as usize]);
                 let off = |d: u32| {
                     let n = g.nodes[d as usize];
@@ -2248,7 +2261,7 @@ impl Follower {
     /// destination node when [`NavGraph::goal_node`] kept it off a perch
     /// the point stands on.
     fn arrival(&self, g: &NavGraph, world: Option<&CollisionWorld>, p: [f32; 3]) -> [f32; 3] {
-        match (self.dest, g.nearest(goal_floor(world, p))) {
+        match (self.dest, g.nearest(goal_floor(world, p, self.post))) {
             (Some(d), Some(n)) if d != n && g.perches.contains(&n) => g.nodes[d as usize].into(),
             _ => p,
         }
@@ -2346,7 +2359,11 @@ impl Follower {
         here: Vec3,
         p: [f32; 3],
     ) -> Option<u32> {
-        let (w, d, t) = (world?, self.dest?, g.goal_node(goal_floor(world, p))?);
+        let (w, d, t) = (
+            world?,
+            self.dest?,
+            g.goal_node(goal_floor(world, p, self.post))?,
+        );
         (t != d && g.reaches(d, t) && !straight_sweep(w, here, g.nodes[t as usize])).then_some(t)
     }
 
@@ -3480,6 +3497,47 @@ mod tests {
             &mut || 0,
         );
         assert_eq!(f.dest, Some(1));
+    }
+
+    /// A guard post on a node over a gap maps to that node, not to the
+    /// floor more than a jump under it a point trace from it falls to:
+    /// CoD4 mp_strike's guard post at (-2160, -1101, 78) read the street
+    /// 52 under it (bot-navigation.md 3.13.68). Any other point goal
+    /// there still maps from that floor.
+    #[test]
+    fn a_guard_post_on_a_node_over_a_gap_maps_to_that_node() {
+        use crate::bots::Goal;
+        // Two blocks 52 high, 4 apart, the top's node over the gap.
+        let world = vcod_common::collision::test_world(&[
+            (Vec3::new(-40.0, -40.0, 0.0), Vec3::new(-2.0, 40.0, 52.0)),
+            (Vec3::new(2.0, -40.0, 0.0), Vec3::new(40.0, 40.0, 52.0)),
+        ]);
+        let body = Vec3::new(-96.0, 0.0, 0.125);
+        let under = Vec3::new(-56.0, 0.0, 0.125);
+        let top = Vec3::new(0.0, 0.0, 52.125);
+        let g = NavGraph::from_parts(vec![body, under, top], vec![vec![1, 2], vec![0], vec![0]]);
+        assert!(
+            floor_under(&world, top, GOAL_FLOOR).is_some_and(|f| f.z < 1.0),
+            "the point trace falls through"
+        );
+        let dest = |post: Option<[f32; 3]>| {
+            let mut f = Follower {
+                post,
+                ..Follower::default()
+            };
+            f.waypoint(
+                &g,
+                Some(&world),
+                Goal::To(top.into()),
+                body.into(),
+                Footing::STANDING,
+                &mut 1000,
+                &mut || 0,
+            );
+            f.dest
+        };
+        assert_eq!(dest(Some(top.into())), Some(2), "the post");
+        assert_eq!(dest(None), Some(1), "a point goal");
     }
 
     /// Stuck short of a plan's first node, the nearest to the body but over

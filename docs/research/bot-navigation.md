@@ -10256,6 +10256,131 @@ Left open: a point goal in the air mapped to a node behind a rail (no
 master window seen); mp_rocket's upper floor, where any change to the
 draws lands new windows (3.13.60, 3.13.64).
 
+### 3.13.68 CoD4's census stalls after 3.13.60: a post over the street, a pin by the curb, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master a84305eee. Master ed08add40
+(3.13.60) raised three `cod4census` matches from 0 stalled to 622
+(`sab` mp_citystreets seed 10), 169 (`koth` mp_strike seed 6) and 86
+(`koth` mp_strike seed 3); 3.13.60 measured no CoD4 set. a84305eee
+replays the three. VERIFIED (the runs).
+
+**What 3.13.60 moved.** Two temporary switches turned off its follower
+halves, the steer at an aimed walk edge's aim (`Follower::walk_aim` in
+`route_core`) and the re-proof at the aim (`edge_holds` walking at
+`NavGraph::aim`). With both off, the three matches' `DIGEST=50` lines
+equal 5c4ac7555's line for line and stall 0. With only the steer off,
+mp_citystreets seed 10 first differs at tick 3550 rather than 300, and
+stalls 0. VERIFIED (the runs). The first aimed walk edge a bot rides on
+mp_citystreets seed 10, before tick 300, is bot 5's (3456, -386, -95)
+to (3488, -391, -95), aimed at (3486.8, -399.0), 8 south of the node.
+VERIFIED (a temporary per-tick print of each bot's goal, waypoint, the
+plan's next four nodes and the edge under way). Neither stall below stands on
+an aimed edge, and no part of 3.13.60 holds the bot at either: the
+steer moves the match's flow onto two spots that hold a bot on master's
+code as well. INFERRED (the digests, the prints).
+
+The aims are 1.7's too. Walked by a `Cod4Walk` body over the clip map
+and the map's brushes, from the node toward the far node and toward the
+aim: of mp_citystreets' 110 aimed walks, 23 arrive at the node and 107
+at the aim, 84 only at the aim; of mp_strike's 140, 22 and 137, 115
+only at the aim. Under CoD1's walk none arrives at the node and every
+one at the aim. VERIFIED (a temporary lib test over the census graphs).
+
+**mp_strike: a post over the street.** Bot 2 of seed 6 holds
+`Goal::To((-2159.9, -1100.6, 78.125))` through its stall to the end:
+`Bot::objective_goal`'s guard post for `Guard { at: (-2488.8, -1200.1,
+74.1), hold: Far }`, a graph node (`posts`). VERIFIED (the prints).
+`goal_floor`'s point trace from it reads the street at z 26.1, so
+`goal_node` maps the goal to the street node (-2112.0, -1055.5, 26.1),
+52 under the post, which reaches the post's node over the graph. The
+plan ends there, the follower walks at the point (`Follower::arrival`),
+and the bot runs round the street under the post for the rest of the
+match. VERIFIED (a temporary lib test on mp_strike's graph, the
+prints). Seed 3's stall samples stand at the same spot. VERIFIED (the
+stall lines). What the post's body stands on, off the point under its
+centre, is not read. INFERRED: a gap under the node.
+
+**mp_citystreets: a pin by the curb.** Bot 0 of seed 10 comes to rest
+on the ground at (4735.39, 612.63, -3.63), its stall lines run from tick
+4820 to 5400, and every cmd presses forward at its unstick spells'
+headings. VERIFIED (the prints of the bot's cmd and playerstate:
+`pm_type` 0, `pm_flags` 0, `groundEntityNum` 1023, speed 190, velocity
+0). From that origin a box trace 4 units down, west and north meets a
+face with normal (0.190, -0.981, 0.034), and east and south the curb's
+slope with normal (-0.055, 0.657, 0.752). VERIFIED (traces over the clip
+map). The level's pmove from the bot's own playerstate and cmd moves it
+not at all with no bodies and no brushes, nor over the clip map alone,
+nor under `Rules::default`. A body spawned there in a lib test, 400 ms
+of cmds at 16 yaws: forward, back, strafe, crouch and 16 ms cmds move it
+under a unit, 8 ms cmds free it at yaws -135 and -67.5, a jump frees it
+at yaws 90 to 157.5. Rounded to (4735.4, 612.6, -3.6) every key moves
+it. VERIFIED (the lib test). `Bot::wedged` counts only a body held off
+the ground. Whether retail 1.7 holds a body there is not measured.
+
+**The fix.** `goal_floor` keeps a point goal as its own floor when it
+is the guard post the bot was dealt (`Follower::post`, which
+`route_core` sets from `BotView::guard_post` each tick; a post is a
+graph node) and the floor under it reads more than `JUMP_HEIGHT` down.
+Any other point goal maps from the floor under it as before. VERIFIED
+(the code).
+`nav::follower::tests::a_guard_post_on_a_node_over_a_gap_maps_to_that_node`
+(a node over a 4-unit gap 52 up) maps the post to the node and a plain
+point there to the floor's node, and fails without the rule. VERIFIED
+(the test, run both ways). With it mp_strike seeds 3 and 6 stall 0, and
+mp_citystreets seed 10 still stalls 622 at the pin. VERIFIED (the runs).
+
+**Measured and held: every goal on a node over a gap.** The first build
+kept any point goal within 1 unit of a node whose floor reads more than
+`JUMP_HEIGHT` down. mp_ship holds at least 80 graph nodes 44 to 52 over
+a deck that a point trace falls to, so goals at those nodes mapped to
+another node, and 16 to 31 of each ship set's 72 matches took another
+course. VERIFIED (a temporary lib test listing the nodes, the rows). The
+largest new stall there, `ship1r` seed 4 (0 to 114), is a bot turning
+between two routes along the deck at y 380, z 204 under goals off any
+node, mapped by the floor trace as on master. VERIFIED (a temporary
+per-tick print). That build failed the merge rule on falls and deaths
+less kills. VERIFIED (`compare.sh`).
+
+**Not kept: every goal on a node is its own floor.** The rule with no
+height test changed the node a goal on mp_ship maps to at many posts a
+step or a slope over the floor the point trace reads (8 to 48 under),
+and so the flow of nearly every `ship` match. VERIFIED (a temporary
+print, seeds 1 to 4). It stalled mp_citystreets seed 10 0 and strike's
+two 0, but over `default` read stalled 405 to 451, falls 32 to 47,
+deaths less kills 49 to 67 against master (whose `default` rows equal
+ed08add40's). VERIFIED (the runs, `compare.sh`).
+
+**Measured.** `measure.sh` with release binaries; `default` and
+`cod4census` against the b4f415e1e baseline, whose rows equal
+ed08add40's, and `rocket_re` and `nook`, which the baselines lack,
+against a84305eee's binaries. The post build is measured on master
+a205a1cee merged in, the node build on a84305eee. Stalled bot-ticks,
+falls and deaths less kills, base > branch. VERIFIED (the runs,
+`compare.sh`).
+
+| set | post build: stalled | falls | deaths - kills | node build, held: stalled | falls | deaths - kills |
+|---|---|---|---|---|---|---|
+| `default` | 405 > 405 | 32 > 32 | 49 > 49 | 405 > 531 | 32 > 38 | 49 > 58 |
+| `rocket_re` | 61 > 61 | 0 > 0 | 17 > 17 | 61 > 61 | 0 > 0 | 17 > 17 |
+| `nook` | 9 > 9 | 0 > 0 | 5 > 5 | 9 > 9 | 0 > 0 | 5 > 5 |
+| `cod4census` | 1294 > 1209 | 0 > 0 | 430 > 421 | 1294 > 1098 | 0 > 0 | 430 > 422 |
+| total | 1769 > 1684 | 32 > 32 | 501 > 492 | 1769 > 1699 | 32 > 38 | 501 > 502 |
+
+Under the post build `default`, `nook` and the stalls of `rocket_re`
+replay their base match for match; `carentanre` moves gated ticks only.
+In `cod4census` six matches' stalls move: mp_strike seeds 3 and 6 from
+86 and 169 to 0, `sab` mp_bog seed 12 from 29 to 0, and `koth`
+mp_carentan seeds 6 and 7 from 0 to 121 and 72, both at one spot round
+(1032..1061, 125..205, -8..68), the bots mantling up and dropping back.
+VERIFIED (the rows, the stall lines). That spot holds the hill's guard
+post, now planned to as its own node, is INFERRED and not traced.
+
+Left open: the pin at (4735.39, 612.63, -3.63), which mp_citystreets
+seed 10 still reaches: a body held at rest on the ground under every
+move key has no way out, and whether retail holds it is not measured.
+mp_carentan's mantle loop under `koth`.
+
 ### 3.13.69 mp_ship's crease under the hold beam and the upper deck's cells, traced; a stuck start's jump, measured and held, 2026-12-04
 
 Retail has no bots; measured on vcod-server only, release,
