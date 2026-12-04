@@ -5,7 +5,8 @@
 //! over rcon; and the latch the console's set holds for the next load
 //! (`toujane_latch.txt`, 15.4.1.2); `probe_slots.gsc`'s test clients
 //! against a latched `sv_maxclients` and `g_gametype` at each load
-//! (`toujane_slots_*.txt`, 15.4.1.3). Needs `COD2_DIR`.
+//! (`toujane_slots_*.txt`, 15.4.1.3), and against the script's own
+//! `setCvar("sv_maxclients")` (15.4.1.4). Needs `COD2_DIR`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -16,10 +17,14 @@ const GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_engine_
 const RETAIL: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_engine.txt");
 const LATCH: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_latch.txt");
 const SLOTS_GSC: &str = include_str!("../../../cod2/tests/fixtures/dvars/probe_slots.gsc");
-const SLOTS: [&str; 3] = [
+const SLOTS: [&str; 7] = [
     include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_restart.txt"),
     include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_fast.txt"),
     include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_gametype.txt"),
+    include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_raise.txt"),
+    include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_script.txt"),
+    include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_setback.txt"),
+    include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_relatch.txt"),
 ];
 
 /// The rcon commands whose replies vcod does not model yet: a colour
@@ -254,8 +259,11 @@ fn run_for(sv: &mut Cod2Server, t: &mut Instant, secs: f32) {
 /// `map_restart` or `map` lifts the count to the clients, a `fast_restart`
 /// restarts in place, cuts the slots and keeps the running script while
 /// serverinfo reads the new dvars, and the next one spawns; a gametype with
-/// no script reads `dm`. Each query, `status`'s slots, the two info
-/// strings' counts and gametype and each level's PROBE lines like retail's.
+/// no script reads `dm`. A script's `sv_maxclients` stops the loops at
+/// once, a set back brings the slots back, and either way the next
+/// `fast_restart` spawns. Each query (`sv_serverid` included), `status`'s
+/// slots, the two info strings' counts and gametype and each level's PROBE
+/// lines like retail's, the made by line's sleeps run as frames.
 #[test]
 fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -287,7 +295,14 @@ fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
         sv.load(Some(fs.clone())).expect("load probe_slots");
         run_for(&mut sv, &mut t, 2.5);
         let mut ours = Vec::new();
-        for (oob, cmd, reply) in blocks(capture) {
+        let rcon = made_by(capture, "RCON");
+        let mut blocks = blocks(capture).into_iter();
+        for item in rcon.split('|') {
+            if let Some(secs) = item.strip_prefix("sleep:") {
+                run_for(&mut sv, &mut t, secs.parse().expect("seconds"));
+                continue;
+            }
+            let (oob, cmd, reply) = blocks.next().expect("a block");
             if oob {
                 t += Duration::from_millis(50);
                 assert_eq!(
@@ -300,13 +315,6 @@ fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
             if loads(cmd) {
                 ours.extend(probe_lines(&sv));
                 exec(&mut sv, cmd);
-                run_for(&mut sv, &mut t, 2.0);
-                continue;
-            }
-            // vcod keeps the id off the dvar table.
-            if cmd == "sv_serverid" {
-                let id = format!("\"sv_serverid\" is: \"{}^7\"", sv.game.server_id);
-                assert!(reply.starts_with(&id), "{what}: {id} {reply}");
                 continue;
             }
             let got = exec(&mut sv, cmd);

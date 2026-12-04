@@ -100,6 +100,8 @@ pub(super) const SV_INIT_DOMAINS: &[(&str, Domain, u16)] = &[
     ("sv_kickBanTime", Domain::Float(0.0, 3600.0), 0x1000),
     ("sv_wwwDownload", Domain::Bool, 0x1001),
     ("sv_wwwDlDisconnected", Domain::Bool, 0x1001),
+    // Registered at 0x8093dc6; each spawn and restart sets it.
+    ("sv_serverid", Domain::Int(i32::MIN, i32::MAX), 0x1048),
 ];
 
 /// The engine's registrations with a flag the console refuses or holds on
@@ -120,7 +122,6 @@ pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
     ("fs_game", 0x101c),
     ("g_gametype", 0x1024),
     ("mapname", 0x1044),
-    ("sv_serverid", 0x1048),
     ("sv_iwds", 0x1048),
     ("sv_iwdNames", 0x1048),
     ("sv_referencedIwds", 0x1048),

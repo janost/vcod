@@ -3122,23 +3122,87 @@ Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_slots.gsc` (twelve
 
 vcod: `Cod2Server::set_gametype` is `SV_SetGametype`, run by `load`,
 `spawn_server`, `fast_restart` and `map_restart`, so a gametype with no
-script logs retail's line and `dm` loads. `fast_restart` spawns only when
-`sv_maxclients` no longer reads what the last spawn's bound left
-(`Cod2Game::maxclients_bound`, the modified byte's stand-in), and its
-level keeps the engine's `g_gametype` over the script's
-(`Cod2Init::keep_gametype_dvar`). Each load's `change_max_clients` bounds
-`sv_maxclients` and resizes `EngineCore::clients`; the in-place arm cuts
-the slots to the dvar (`resize_slots`), a client past it dropped without a
-word. `cfg.gametype` stays the running script's; serverinfo and `getinfo`
-read the live `g_gametype` and `sv_maxclients`. Gate
+script logs retail's line and `dm` loads. `fast_restart` spawns while
+`sv_maxclients`' modified bit is set (`Cvars::modified`, 15.4.1.4), and
+its level keeps the engine's `g_gametype` over the script's
+(`Cod2Init::keep_gametype_dvar`). Each spawn's `change_max_clients` bounds
+`sv_maxclients` and resizes `EngineCore::clients`; the in-place arm stops
+the loops at the dvar (`follow_maxclients`, 15.4.1.4). `cfg.gametype`
+stays the running script's; serverinfo and `getinfo` read the live
+`g_gametype` and `sv_maxclients`. Gate
 `cod2::dvars_ab::a_latched_sv_maxclients_goes_live_at_each_load_like_retail`
-replays the three captures: each query, `status`'s slots and names, the
-info strings' counts, gametype and players, the PROBE lines. vcod's
-choices: a value over the slots grows them where retail segfaults, and
-`sv_serverid` is no dvar (the gate reads `server_id`). Not modelled: a
-script's `setCvar("sv_maxclients")` moves the dvar alone until the next
-load, where retail's loops would follow it at once, and a value set and
-set back restarts in place where retail's byte stays set.
+replays the three captures and 15.4.1.4's: each query (`sv_serverid`
+included), `status`'s slots and names, the info strings' counts, gametype
+and players, the PROBE lines. vcod's choice: a value over the array stops
+the loops at the array where retail segfaults, and the next spawn grows
+it.
+
+#### 15.4.1.4 The script's sv_maxclients, the modified byte and sv_serverid
+
+The routine names are 15.4.1.3's; `Dvar_SetInt` (0x80b49aa) and
+`Dvar_ClearModified` (0x80b2eec) are INFERRED from their shape.
+
+- **`sv_serverid` is an int dvar.** `SV_Init` registers it at 0x8093dc6
+  (`Dvar_RegisterInt`: default 0, `INT_MIN` to `INT_MAX`, flags 0x1048)
+  into 0x849f768; `SV_SpawnServer` (0x8093848) and `SV_MapRestart`'s
+  in-place arm (0x808bf55) `Dvar_SetInt` it to the new id. VERIFIED
+  (`tools/re/cod2_dvars.py`, the instructions). The query reads `"16^7"
+  default: "0^7"` and `Domain is any integer`. VERIFIED live (every
+  `toujane_slots_*.txt`).
+- **The modified byte.** `Dvar_SetInt` calls 0x80b44a8, which calls
+  `Dvar_SetVariant` with source 0 (0x80b4512); source 0 skips the flags
+  and the latch, and a value that differs from the current one is stored
+  and sets `[dvar+7]` (0x80b2d0b, 0x80b2e4d); an equal one returns at
+  0x80b2d2b with the byte left alone. VERIFIED (the instructions). So a
+  script's `setCvar` that moves `sv_maxclients` sets the byte, and setting
+  it back leaves it set; `SV_BoundMaxClients`' raise to the count
+  (0x8092df2) sets it again just after its clear (0x8092dd1).
+- **What a spawn moves.** `SV_ChangeMaxClients` reads the dvar's value
+  before `SV_BoundMaxClients` (0x8092f4a) and compares the value after
+  against it (0x8092f63): equal moves nothing, the array untouched, even
+  slots past the value. VERIFIED (the instructions).
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_slots.gsc` (an rcon
+`set probe_max <n>` makes the script `setCvar("sv_maxclients", <n>)`
+within a frame), a fresh `COD2_HOME` a run, each `made by:` line the
+recipe. VERIFIED, the captures:
+
+- **The raise** (`toujane_slots_raise.txt`): `set sv_maxclients 8` under
+  eleven clients, `map_restart`: the dvar reads 11 (`sv_serverid` 32); the
+  next `fast_restart` spawns (48), the one after restarts in place (49).
+- **A script's set** (`toujane_slots_script.txt`): `setCvar` 8 under
+  eleven clients: the query reads 8, `status` and `getstatus` list slots 0
+  to 7 at once, serverinfo reads `sv_maxclients\8`, `getinfo`
+  `clients\8\sv_maxclients\8`. The next `fast_restart` spawns (16 to 32)
+  and lists slots 0 to 7 in `CNCT`; the one after restarts in place (33).
+- **Set back** (`toujane_slots_setback.txt`): `setCvar` 8, then 20: slots
+  8 to 10 come back in `status` with the others. The next `fast_restart`
+  still spawns (32) and keeps all eleven; the one after restarts in place.
+- **A latch over a script's set** (`toujane_slots_relatch.txt`): `setCvar`
+  8, then the console's `set sv_maxclients 20` latches (`latched: "20"`).
+  The `fast_restart` spawns (32): the value moves from 8 to 20, the array
+  keeps the first eight slots, and `bot9` to `bot11` are gone.
+- **Over the array.** `setCvar` 30 under eleven clients in 20 slots: the
+  script reads 30 and the server segfaults before the next rcon reply. A
+  `setCvar` 8, a `fast_restart` (a spawn, 8 to 8, nothing moved), then a
+  `setCvar` 20: the server segfaults. Throwaway runs, not kept as
+  fixtures. That both read slots no `ClientConnect` reached is INFERRED.
+
+vcod: `Cvars` keeps the byte per dvar (`Cvars::modified`, set by `set`,
+`console_set` and a latched value going live when the value changes,
+cleared by `Cvars::clear_modified`). `Cod2Server::change_max_clients`
+clears it after taking the latch and before the raise, and truncates
+`EngineCore::clients` to the count only when the value moved.
+`Cod2Server::follow_maxclients`, run after every flush of the game's
+commands and by the in-place arm, moves the slots past the live value into
+`Cod2Game::past_maxclients`, where no engine loop reaches them, and back
+when it rises; it rewrites serverinfo when its `sv_maxclients` is stale. A
+bot brain in a slot moved aside is forgotten. vcod's choices, each where
+retail segfaults: the loops stop at the array, and a spawn drops the slots
+moved aside. `Cod2Server::set_server_id` mirrors the id into the dvar, which
+`oob::SV_INIT_DOMAINS` registers. Gate
+`cod2::dvars_ab::a_latched_sv_maxclients_goes_live_at_each_load_like_retail`
+replays the four captures.
 
 ### 15.5 Server commands
 
