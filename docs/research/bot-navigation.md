@@ -9181,7 +9181,8 @@ up to 174 at the stoplight; a lamppost's clip stands at x -1204 from y
 
 - "Straight": every back-off of a tank reverses straight
   (`reverse_right` 0); a four-wheel's still steers. Not kept.
-- "Driven", kept on the branch: a tank's back-off from forward keys
+- "Driven", kept on its branch and not merged (below): a tank's
+  back-off from forward keys
   reverses straight; one from a turn in place, and a four-wheel's, still
   steer. Its test,
   `bots::tests::a_tank_driven_into_a_wall_backs_off_straight`, fails on
@@ -9236,6 +9237,37 @@ print):
 - "Straight" cut the forward clocks too, but backed every turn in place
   out straight, and cassinor's turning clocks rose 6 to 23. VERIFIED (the
   print).
+
+Measured again with master e2f0a5333 merged in (on-foot follower and LMG
+changes from 3.13.54 and 3.13.57), master e2f0a5333 against the merged
+"driven", both with the print. VERIFIED (the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| cassino | 400 | 0 > 0 | 31 > 72 | 5484 > 5463 | 5529 > 5510 | 0 > 0 | 14 > 18 |
+| cassinor | 400 | 0 > 0 | 80 > 82 | 5228 > 5260 | 5277 > 5314 | 1 > 1 | 16 > 18 |
+| kharkov | 400 | 209 > 209 | 209 > 242 | 1251 > 1245 | 1270 > 1264 | 0 > 0 | 6 > 7 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1790 > 1763 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1328 | 209 > 209 | 320 > 396 | 13753 > 13731 | 12076 > 12088 | 1 > 1 | 36 > 43 |
+
+The rule fails here: `stalled` stays at 209, and deaths minus kills
+rises -1677 to -1643. The clocks, as above. VERIFIED (the print):
+
+| set | master | turning | forward | neither | tanks | driven | turning | forward | neither | tanks |
+|---|---|---|---|---|---|---|---|---|---|---|
+| kharkov | 20 | 1 | 18 | 1 | 7 | 15 | 0 | 13 | 2 | 2 |
+| cassino | 22 | 13 | 6 | 3 | 22 | 18 | 12 | 1 | 5 | 18 |
+| cassinor | 14 | 8 | 5 | 1 | 14 | 14 | 10 | 2 | 2 | 14 |
+| vehicles | 7 | 4 | 1 | 2 | 7 | 7 | 6 | 0 | 1 | 7 |
+| total | 63 | 26 | 30 | 7 | 50 | 54 | 28 | 16 | 10 | 41 |
+
+- VERIFIED (the print): spot A holds 3 clocks on master e2f0a5333 and
+  none under "driven"; spot B 2 on both. Forward clocks fall 30 to 16,
+  the tanks' 50 to 41.
+- VERIFIED (the runs): the two measurements disagree on the rule. On
+  684f2bd20 it holds through `stalled`, one chain's game no longer
+  played; on e2f0a5333 `stalled` does not move and kills fall 22 while
+  deaths rise 12. The build stays off master.
 
 Left open:
 
