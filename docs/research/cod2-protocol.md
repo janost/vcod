@@ -3370,6 +3370,37 @@ every mirror `d` in order. Before it, the block was rebuilt sorted every
 frame: `mz` went out at once, and `ma` rewrote every slot from 142 on, 125
 `d` lines.
 
+#### 15.4.1.8 A game script's configstring write
+
+`SV_SetConfigstring` (0x8092780) range-checks the index (0..0x7ff,
+`Com_Error` otherwise), maps a null string to `""`, then compares the new
+string with the table's entry with `strcmp` (0x80927e8) and returns on a
+match (0x80927f1) before it copies, tests the server state or looks at a
+client. The skip is per string, not per client. VERIFIED (the
+instructions). The mirror's `ms` row (15.4.1.7) shows the engine's calls
+take it.
+
+Which script calls reach it with a fixed index is short: the weapon list
+and item bits (cod2-map-cycle.md 3, a restart with the same list writes no
+`d 7`) and the intermission's `d 5` / `d 6`. The others (menus, shaders,
+localized strings, models, effects) look an index up first and write only a
+new string. INFERRED (the callers' shape, not read for each). `setTeamScore`
+writes no configstring at all: retail 1.3 sends `H <n>` (allies) or `G <n>`
+(axis) at every call, the unchanged value included (`toujane_script_cs.txt`,
+`probe_script_cs.gsc`, the cases `a` to `t`: `H 3`, `H 3`, `H 4`, `H 5` `H 6`
+`H 5`, `H 7` `H 7`, `H 7`, and no `d`). VERIFIED, the capture.
+
+vcod: `GameHost`'s configstring table already skips a value it holds, which
+covers those callers, and no script call found writes the same value past
+it. `Cod2Server::write_configstring` now also skips a value the engine's
+table holds, as the `strcmp` does, so a write the host took as a change
+while the frame head's copy had already put it in the table sends nothing
+twice. Gate
+`cod2::dvars_ab::a_script_team_score_sends_its_command_and_no_configstring_like_retail`
+replays the capture and passes before and after: it pins the `H`/`G` path,
+not the guard. CoD1, UO and CoD4 are unchanged: their own
+`SV_SetConfigstring` was not read for this.
+
 ### 15.5 Server commands
 
 - `Scr_ConstructMessageString` (0x8110720) packs a localized string behind a

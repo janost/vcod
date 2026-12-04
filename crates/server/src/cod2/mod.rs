@@ -1287,10 +1287,12 @@ impl Cod2Server {
 
     /// `SV_SetConfigstring` (0x8092780) of a game write: the table, and
     /// `d` (or its `x`/`y`/`z` pieces) to every client past
-    /// `CS_CONNECTED`. 0 and 1 are the engine's. VERIFIED, the `2 <`
-    /// test.
+    /// `CS_CONNECTED`; nothing when the table already holds the value
+    /// (the `strcmp` at 0x80927e8, before any client is looked at). 0 and 1
+    /// are the engine's. VERIFIED, the `2 <` test and the instructions
+    /// (cod2-protocol.md 15.4.1.8).
     fn write_configstring(&mut self, i: usize, value: &str) {
-        if i < 2 || i >= self.core.configstrings.len() {
+        if i < 2 || i >= self.core.configstrings.len() || self.core.configstrings[i] == value {
             return;
         }
         self.send_configstring(i, value);
