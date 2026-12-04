@@ -9555,6 +9555,101 @@ falls, suicides. VERIFIED (the runs, `compare.sh`):
 
 Left open: UO mp_rocket seed 16's upper-floor windows above.
 
+### 3.13.65 mp_kharkov's SU-152 past the graph's box: a walk to board it with no waypoint, 2026-12-04
+
+Retail has no bots; measured on vcod-server only.
+
+Measured on master ac16104a1, release, `bot_match UO=1 MAPS=mp_kharkov
+GAMETYPE=tdm TICKS=1800 STALLS=1`, `VCOD_BOT_THREADS=1`, seed 349, with
+a temporary per-tick print of bot 2's goal, waypoint and follower (its
+destination node, path, rest, search, pen), of each plan's start node,
+destination and search result, and, for a point goal, the node
+`NavGraph::goal_node` maps it to and the graph's nearest node at any
+range; and a one-off dump of the ground round the goal (a point trace
+down under `MASK_PLAYERSOLID` and `build::stands`, every 24 units) and
+of four box sweeps west along it. Seeds are `bot_match`'s, ticks the
+level's.
+
+**The stall.** Bot 2 stalls 188 ticks from tick 769 at (-3190, -3446,
+-74), `wp None`, as on master e2f0a5333 and ffd90055b. From tick 493 to
+893 its goal is `Goal::To((-3774, -2999, -127.875))`, the walk to board
+(`Bot::vehicle_goal`) the SU-152 the entity lump places at (-3774,
+-2999, -116) (`script_vehicle`, `vehicletype su152_mp`, `angles 0 290
+0`). Every plan in those 400 ticks finds no destination node
+(`goal_node` `None`), resets and rests `REST_TICKS`, so the bot holds no
+waypoint, until the walk's `SEEK_TICKS` (400) give it up. VERIFIED (the
+print, the lump).
+
+**Why no node.** `goal_node` takes the nearest node in the 5x5 columns
+round the point, at mp_kharkov's pitch of 48 about 120 units each way.
+The graph's nearest node is 37030 at (-3600, -3019, -128), 175 off. The
+flood keeps within 512 units of the box round the spawn points and
+`World::nav_cover`'s points (2.2);
+mp_kharkov's 402 spawns put that west edge at x -3604. VERIFIED (the print, the lump). The ground west of it is open: the
+dump reads standing room with no node over most of x -3870..-3620, and
+box sweeps from x -3560 along y -3191, -3023, -2903 and -2759 run to x
+-3789, -3672, -3716 and -3764 before they strike, on faces whose
+normals lie at yaw 290, 20, 20 and 345. No hazard brush holds the
+point. VERIFIED (the dump). That the faces at yaw 290 and 20 are the
+hull's (its yaw 290) is INFERRED.
+
+- Off UO's stock entity lumps, the vehicles past their map's box (the
+  spawns and the bas entities, 512 out) are three on mp_kharkov, the
+  Elefant at (-1261, 8302, -120), the Panzer IV at (5383, 4723, -108)
+  and the SU-152, and mp_ponyri's T-34 at (3496, -10146, 249). VERIFIED
+  (the lumps).
+
+**The builds.**
+
+- "Box": `World::nav_cover` takes every `script_vehicle`'s origin as
+  well, so the graph's box reaches each vehicle. Of the measured sets
+  only mp_kharkov's graph changes; every other set's rows read the
+  base's. Seed 349 no longer stalls, but the new graph moves the roam
+  draws of 328 of the 400 games, and two others stall: seed 32's bot 0
+  penned by parked vehicles at (49, -2877) (`Pen`, 287 ticks) and seed
+  39's bot 0 pinned at (-1075, 6429) beside its waypoint (109). Not
+  kept. VERIFIED (the runs, the print).
+- "Listed", kept: `Server::bot_vehicle_views` leaves out of
+  `BotView::vehicles` a vehicle whose origin `goal_node` maps to no
+  node, so no bot walks to board one and none drives one from where no
+  route starts. The graph stays as it was. Seed 349's bot 2 walks to the
+  T-34 at (-2675, -2561) at tick 513 and stalls 0; 10 of the 400 games
+  change. VERIFIED (the print, the runs).
+
+The runs, base ac16104a1 against "listed", each cell base > build, on
+the measure sets `kharkov400`, `bot_vehicles` and `default`. VERIFIED
+(the runs):
+
+| set | n | stalled | gated | kills | deaths | falls | suicides |
+|---|---|---|---|---|---|---|---|
+| ship1 | 72 | 73 > 73 | 114 > 114 | 13001 > 13001 | 13008 > 13008 | 7 > 7 | 7 > 7 |
+| ship2 | 72 | 126 > 126 | 172 > 172 | 12857 > 12857 | 12868 > 12868 | 10 > 10 | 11 > 11 |
+| ship3 | 72 | 44 > 44 | 69 > 69 | 12867 > 12867 | 12873 > 12873 | 6 > 6 | 6 > 6 |
+| ship1r | 72 | 79 > 79 | 117 > 117 | 12973 > 12973 | 12983 > 12983 | 8 > 8 | 10 > 10 |
+| stalls | 768 | 83 > 83 | 0 > 0 | 0 > 0 | 1 > 1 | 1 > 1 | 0 > 0 |
+| carentan32 | 32 | 0 > 0 | 0 > 0 | 4083 > 4083 | 4083 > 4083 | 0 > 0 | 0 > 0 |
+| arnhem32 | 32 | 0 > 0 | 0 > 0 | 2927 > 2927 | 2941 > 2941 | 0 > 0 | 0 > 0 |
+| kharkov | 400 | 188 > 0 | 190 > 2 | 1221 > 1224 | 1239 > 1242 | 0 > 0 | 4 > 4 |
+| vehicles | 128 | 0 > 0 | 0 > 0 | 1750 > 1750 | 0 > 0 | 0 > 0 | 0 > 0 |
+| total | 1648 | 593 > 405 | 662 > 474 | 61679 > 61682 | 59996 > 59999 | 32 > 32 | 38 > 38 |
+
+The merge rule holds: `stalled` down, falls not up, deaths minus kills
+-1683 to -1683. "Box" read every row the same but mp_kharkov's: stalled
+188 > 396, gated 190 > 406, kills 1221 > 1140, deaths 1239 > 1161,
+suicides 4 > 9; in total `stalled` 593 > 801 and deaths minus kills
+-1683 > -1680, so it fails the rule.
+
+- Under "listed" a hull standing where no node is near, as at 3.13.50's
+  (-1016, 8357, -128), is no longer offered to a bot to board, so no
+  ride begins there. INFERRED (the code).
+
+Left open:
+
+- No bot boards the four vehicles past their map's box. "Box" would let
+  them; it failed the rule here on the draws it moved, not on those
+  vehicles.
+- "Box"'s seed 32 pen and seed 39 pinned body are untraced.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
