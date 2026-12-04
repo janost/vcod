@@ -6,7 +6,10 @@
 //! (`toujane_latch.txt`, 15.4.1.2); `probe_slots.gsc`'s test clients
 //! against a latched `sv_maxclients` and `g_gametype` at each load
 //! (`toujane_slots_*.txt`, 15.4.1.3), and against the script's own
-//! `setCvar("sv_maxclients")` (15.4.1.4). Needs `COD2_DIR`.
+//! `setCvar("sv_maxclients")` (15.4.1.4); `probe_serverinfo.gsc`'s script
+//! sets of serverinfo and systeminfo dvars against `getstatus` and a
+//! client's configstrings 0 and 1 (`toujane_serverinfo.txt`, 15.4.1.5).
+//! Needs `COD2_DIR`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -26,6 +29,9 @@ const SLOTS: [&str; 7] = [
     include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_setback.txt"),
     include_str!("../../../cod2/tests/fixtures/dvars/toujane_slots_relatch.txt"),
 ];
+const SERVERINFO_GSC: &str =
+    include_str!("../../../cod2/tests/fixtures/dvars/probe_serverinfo.gsc");
+const SERVERINFO: &str = include_str!("../../../cod2/tests/fixtures/dvars/toujane_serverinfo.txt");
 
 /// The rcon commands whose replies vcod does not model yet: a colour
 /// dvar's domain line.
@@ -246,6 +252,19 @@ fn probe_lines(sv: &Cod2Server) -> Vec<String> {
     })
 }
 
+/// A server on mp_toujane running `gsc` as the gametype `name`, retail's
+/// 20 slots, its config executed and not yet loaded.
+fn gametype_server(name: &str, gsc: &str, fs: &vcod_common::pk3::Pk3Fs, t: Instant) -> Cod2Server {
+    let mut cfg = super::tests::cfg("mp_toujane");
+    cfg.gametype = name.into();
+    cfg.hostname = "CoD2Host".into();
+    cfg.max_clients = 20;
+    cfg.gametype_script = Some((format!("maps/mp/gametypes/{name}"), gsc.to_string()));
+    let mut sv = Cod2Server::new(cfg, 7, t);
+    sv.exec_default_cfg(fs);
+    sv
+}
+
 /// `sv` run on 50 ms frames for `secs`.
 fn run_for(sv: &mut Cod2Server, t: &mut Instant, secs: f32) {
     for _ in 0..(secs * 20.0) as usize {
@@ -273,16 +292,7 @@ fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
     for capture in SLOTS {
         let what = capture.lines().nth(2).unwrap_or("");
         let mut t = Instant::now();
-        let mut cfg = super::tests::cfg("mp_toujane");
-        cfg.gametype = "probe_slots".into();
-        cfg.hostname = "CoD2Host".into();
-        cfg.max_clients = 20;
-        cfg.gametype_script = Some((
-            "maps/mp/gametypes/probe_slots".into(),
-            SLOTS_GSC.to_string(),
-        ));
-        let mut sv = Cod2Server::new(cfg, 7, t);
-        sv.exec_default_cfg(&*fs);
+        let mut sv = gametype_server("probe_slots", SLOTS_GSC, &fs, t);
         let srv = if capture.lines().nth(1).is_some_and(|l| l.contains("SRV='")) {
             made_by(capture, "SRV")
         } else {
@@ -328,4 +338,90 @@ fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
         let retail: Vec<&str> = capture.lines().filter(|l| l.starts_with("PROBE")).collect();
         assert_eq!(ours, retail, "{what}");
     }
+}
+
+/// Configstrings 0 and 1 as a client last got them, and each change since
+/// as its `d <index> <value>`.
+struct Sent {
+    seen: [String; 2],
+    commands: Vec<String>,
+}
+
+impl Sent {
+    fn new(sv: &Cod2Server) -> Self {
+        let seen = [0, 1].map(|i| sv.configstring(i).to_string());
+        Sent {
+            seen,
+            commands: Vec::new(),
+        }
+    }
+
+    fn watch(&mut self, sv: &Cod2Server) {
+        for i in 0..2 {
+            if sv.configstring(i) != self.seen[i] {
+                self.seen[i] = sv.configstring(i).to_string();
+                self.commands.push(format!("d {i} {}", self.seen[i]));
+            }
+        }
+    }
+}
+
+/// [`run_for`], watching configstrings 0 and 1 after each frame.
+fn run_watching(sv: &mut Cod2Server, t: &mut Instant, secs: f32, sent: &mut Sent) {
+    for _ in 0..(secs * 20.0) as usize {
+        *t += Duration::from_millis(50);
+        sv.tick_frames(*t, 1);
+        sent.watch(sv);
+    }
+}
+
+/// A script's `setCvar` of a serverinfo or systeminfo dvar mid-level:
+/// `getstatus` and the console's `serverinfo` and `systeminfo` read the
+/// dvars at once; configstring 0 or 1 is written again at the next frame's
+/// head only when a write changed a flagged dvar, so a mark added with no
+/// change waits; a `fast_restart` writes neither and clears the script's
+/// mark past `sv_cheats` only. The `getstatus` info lines, the console's
+/// replies, the PROBE lines and every `d 0` and `d 1` the client got, in
+/// order, like retail's.
+#[test]
+fn a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let mut t = Instant::now();
+    let mut sv = gametype_server("probe_serverinfo", SERVERINFO_GSC, &fs, t);
+    sv.load(Some(Rc::new(fs))).expect("load probe_serverinfo");
+    run_for(&mut sv, &mut t, 1.5);
+    let mut sent = Sent::new(&sv);
+    let mut ours = Vec::new();
+    let rcon = made_by(SERVERINFO, "RCON");
+    let mut blocks = blocks(SERVERINFO).into_iter();
+    for item in rcon.split('|') {
+        if let Some(secs) = item.strip_prefix("sleep:") {
+            run_watching(&mut sv, &mut t, secs.parse().expect("seconds"), &mut sent);
+            continue;
+        }
+        let (oob, cmd, reply) = blocks.next().expect("a block");
+        if oob {
+            let got = ask(&mut sv, cmd, t);
+            assert_eq!(got.lines().nth(1), reply.lines().nth(1), "{cmd}");
+        } else if loads(cmd) {
+            ours.extend(probe_lines(&sv));
+            exec(&mut sv, cmd);
+        } else {
+            assert_eq!(exec(&mut sv, cmd), reply, "rcon {cmd}");
+        }
+        sent.watch(&sv);
+    }
+    ours.extend(probe_lines(&sv));
+    let retail: Vec<&str> = SERVERINFO
+        .lines()
+        .filter(|l| l.starts_with("PROBE"))
+        .collect();
+    assert_eq!(ours, retail);
+    let retail: Vec<&str> = (SERVERINFO.lines())
+        .filter_map(|l| l.strip_prefix("C ")?.split_once(' ').map(|(_, c)| c))
+        .filter(|c| c.starts_with("d 0 ") || c.starts_with("d 1 "))
+        .collect();
+    assert_eq!(sent.commands, retail);
 }

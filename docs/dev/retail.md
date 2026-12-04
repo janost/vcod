@@ -34,7 +34,10 @@ them on vcod.
   probe is done (`tools/rcon_lines.py`) and prints the replies after the
   `PROBE` lines; a `sleep:<s>` item waits, for a command that reloads the
   map, and an `oob:<packet>` item sends a connectionless packet
-  (`oob:getstatus`). The server archives its dvars to `config_mp_server.cfg` in
+  (`oob:getstatus`). `CLIENT='<cmd>'` starts a client in the namespace
+  ahead of the rcon commands (`spectate 127.0.0.1:$PORT --secs <n>`) and
+  prints the server commands it got last, as `C <ms> <text>`
+  (`cod2-protocol.md` 15.4.1.5). The server archives its dvars to `config_mp_server.cfg` in
   `COD2_HOME` and reads them back on the next run (`sv_maxclients`,
   `sv_hostname`), so a capture that sets one wants a fresh `COD2_HOME`. A long `SRV` can lose the `+map`, and the server never
   loads a level: an 834-byte command line did, a 749-byte one loaded.

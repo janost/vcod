@@ -3196,13 +3196,98 @@ clears it after taking the latch and before the raise, and truncates
 `Cod2Server::follow_maxclients`, run after every flush of the game's
 commands and by the in-place arm, moves the slots past the live value into
 `Cod2Game::past_maxclients`, where no engine loop reaches them, and back
-when it rises; it rewrites serverinfo when its `sv_maxclients` is stale. A
-bot brain in a slot moved aside is forgotten. vcod's choices, each where
+when it rises; configstring 0 takes the new value at the next frame's head
+(15.4.1.5). A bot brain in a slot moved aside is forgotten. vcod's choices, each where
 retail segfaults: the loops stop at the array, and a spawn drops the slots
 moved aside. `Cod2Server::set_server_id` mirrors the id into the dvar, which
 `oob::SV_INIT_DOMAINS` registers. Gate
 `cod2::dvars_ab::a_latched_sv_maxclients_goes_live_at_each_load_like_retail`
 replays the four captures.
+
+#### 15.4.1.5 Serverinfo and systeminfo after a set
+
+The names `Dvar_AddFlags` (0x80b507a), `SV_SetConfigstring` (0x8092780)
+and `GScr_SetCvar` (0x8110e46, the `setcvar` row of the builtin table at
+0x815d705) are INFERRED from their shape; `Dvar_SetVariant` and
+`SV_Frame` are 15.4.1.4's and 14.1's.
+
+- **The modified flags.** A write that changes a dvar's value ORs the
+  dvar's flags (the word at `[dvar+4]`) into `dvar_modifiedFlags`
+  (0x85abe04) at 0x80b2d37, on the path that sets the modified byte; an
+  equal value returns at 0x80b2d2b before it, and a console set that
+  latches at 0x80b2ce9. VERIFIED (the instructions).
+- **The frame's head.** `SV_Frame` tests `& 0x404` (0x8096d16), writes
+  configstring 0 from `Dvar_InfoString(0x404)` (0x8096d3b) and clears
+  0x404 (0x8096d40); then `& 8`, configstring 1 from
+  `Dvar_InfoString_Big(8)` (0x8096d6d); then 0x100, the mirror. VERIFIED
+  (the instructions). `SV_SpawnServer`'s tail (0x80934b5..0x8093514)
+  writes the three and clears the same bits. VERIFIED (the instructions).
+- **The send.** `SV_SetConfigstring` returns on an unchanged string
+  (`strcmp` at 0x80927e8), and sends `d` only while `sv.state` is 2
+  (0x8093a96) or a restart runs (0x8440204), to each client in a state
+  above 2 (0x8092896). VERIFIED (the instructions).
+- **The queries read the dvars.** `SVC_Status` takes its info from
+  `Dvar_InfoString(0x404)` (0x8094cc9), the console's `serverinfo` the
+  same (0x808cbc1), `systeminfo` `Dvar_InfoString(8)` (0x808cbe9).
+  VERIFIED (the instructions). None reads configstring 0 or 1.
+- **The script's mark.** `setCvar(name, value, flag)` with a third
+  argument that reads true sets the value (0x8110fd7), then ORs 0x400 into
+  the dvar's flags (0x811100a). VERIFIED (the instructions). The mark comes
+  after the set, so it alone leaves the modified flags alone; the next
+  change of the value sets 0x400 in them. `makeCvarServerInfo` (0x8116bfa)
+  adds 0x100, the mirror's bit (0x8116c43), not 0x400. VERIFIED (the
+  instructions). Stock `_serversettings.gsc` marks `scr_friendlyfire` and
+  `_killcam.gsc` `scr_killcam` this way. VERIFIED (`iw_07.iwd`).
+- **The mark at a load.** 0x80b516e clears 0x400 walking the `[dvar+0x1c]`
+  chain from the pool's first dvar (0x85abe20; `Dvar_Register` fills the
+  pool at 0x80b3cc3, 0x24 bytes a dvar), where `Dvar_InfoString` walks it
+  from the head pointer at 0x85abe00 (0x80641f7). VERIFIED (the
+  instructions). `SV_SpawnServer` (0x8093740) and `SV_MapRestart`'s
+  in-place arm (0x808bf16) call it through 0x8093478. VERIFIED (the
+  instructions). Under gdb at the first `SV_Frame` the pool's first dvar
+  is `sv_cheats` and the chain's head `arch`. VERIFIED live. That the chain
+  is sorted case folded, so that only a dvar sorted at or past `sv_cheats`
+  loses its mark and the stock `scr_*` keep theirs, is INFERRED from
+  `Dvar_InfoString`'s order and the capture below.
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_serverinfo.gsc` (an
+rcon `set probe_case <case>` makes the script do one set within a frame), a
+`spectate` client in the game, a fresh `COD2_HOME`, the `made by:` line of
+`toujane_serverinfo.txt` the recipe. VERIFIED, the capture:
+
+- **No mark.** `setCvar("scr_friendlyfire", "1")`: `getstatus` and
+  `serverinfo` leave it out, and no `d 0` comes.
+- **A mark, no change.** The same with `true`: both list it at once; no
+  `d 0`. `setCvar("g_antilag", "0")` then sends one `d 0` with
+  `g_antilag\0` and `scr_friendlyfire\1`.
+- **A dvar no one made.** `setCvar("scr_killcam", "1", true)`: `getstatus`
+  lists it, no `d 0`; then `"0", true`: `d 0` with `scr_killcam\0`.
+- **Systeminfo.** `setCvar("sv_disableClientConsole", "1")`: `d 1` with it,
+  and `systeminfo` reads it.
+- **A restart.** `probe_info` and `ui_probe` marked, then `fast_restart`:
+  `d 13`, `d 3`, `d 12`, `B`, `d 1` and no `d 0`. `getstatus` and the
+  second `InitGame:` line of `games_mp.log` keep `probe_info` and drop
+  `ui_probe`, so the clear runs before `G_InitGame`. Then
+  `setCvar("ui_probe", "2")`: no `d 0`; `setCvar("scr_killcam", "1")`:
+  `d 0` with `probe_info\1` and `scr_killcam\1`.
+
+vcod: `Cvars` ORs a dvar's flags into `modified_flags` wherever it sets
+the modified byte, and `Cvars::take_modified_flags` tests and clears.
+CoD2's registrations keep bits 4 and 8 (`cod2_flag::to_cvar`), and
+`Cod2Server::new` gives each dvar of `oob::SERVERINFO`, `oob::SYSTEMINFO`
+and the four the config holds its bit. `Cod2Server::refresh_info_configstrings`,
+first in `configstrings_head`, writes configstring 0 on
+`flag::ANY_SERVERINFO` (`SCRIPT_SERVERINFO`, 0x2000, stands for 0x400)
+and 1 on `flag::SYSTEMINFO`; a spawn writes both and clears the bits; the
+in-place restart, `follow_maxclients` and an rcon `set` write neither.
+`serverinfo` is the fixed list over the live table plus each dvar with the
+script's mark, and `getstatus`, `serverinfo` and `systeminfo` read the live
+strings (`ConnGame::serverinfo`, `ConnGame::systeminfo`). The CoD2 profile
+takes `setCvar`'s third argument, and `load_level` clears the mark from
+`sv_cheats` on (`Cvars::clear_flags_from`). Gate
+`cod2::dvars_ab::a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail`
+replays the capture: the `getstatus` info lines, the console's replies, the
+PROBE lines and every `d 0` and `d 1` in order.
 
 ### 15.5 Server commands
 
