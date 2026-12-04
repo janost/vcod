@@ -1,5 +1,5 @@
 # map mp_toujane
-# made by: SRV='+set sv_maxRate 30000 +set sv_maxPing 1500 +set sv_timeout 4000 +set sv_zombietime -1 +set sv_reconnectlimit 2000 +set sv_privateClients 70 +set sv_voiceQuality 12 +set sv_kickBanTime 5000.5 +set timescale 1500 +set sv_floodProtect 5 +set jump_height 500 +set jump_stepSize 20 +set g_friendlyfireDist 20000 +set g_mantleBlockTimeBuffer 100 +set g_antilag 7' RCON='sv_maxRate|timescale|sv_floodProtect|sv_hostname|jump_height|g_TeamColor_Allies|set sv_maxRate 30000|sv_maxRate 25001|set timescale 0|set sv_pure 5|sv_pure|set probe_str hello|probe_str|set sv_maxclients 8|sv_maxclients|g_antilag|bg_foliagesnd_slowinterval|sv_kickBanTime' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_engine_dvars.gsc (retail cod2_lnxded 1.3, pure, defaults, 2026-12-04)
+# made by: SRV='+set sv_maxRate 30000 +set sv_maxPing 1500 +set sv_timeout 4000 +set sv_zombietime -1 +set sv_reconnectlimit 2000 +set sv_privateClients 70 +set sv_voiceQuality 12 +set sv_kickBanTime 5000.5 +set timescale 1500 +set sv_floodProtect 5 +set jump_height 500 +set jump_stepSize 20 +set g_friendlyfireDist 20000 +set g_mantleBlockTimeBuffer 100 +set g_antilag 7' RCON='sv_maxRate|timescale|sv_floodProtect|sv_hostname|jump_height|g_TeamColor_Allies|set sv_maxRate 30000|sv_maxRate 25001|set timescale 0|set sv_pure 5|sv_pure|set probe_str hello|probe_str|set sv_maxclients 8|sv_maxclients|g_antilag|bg_foliagesnd_slowinterval|sv_kickBanTime|set dedicated 0|dedicated 1|set dedicated 5|set protocol 119|set sv_punkbuster 1|set SV_PUNKBUSTER 1|set net_port 5|set sv_cheats 1|set timescale 2|timescale 0|g_debugDamage 1|set jump_height 50|set mapname x|set shortversion 2|set gamename x|set fs_game x|set FS_BASEPATH x|set sv_maxclients 100|sv_maxclients 9|set SV_MAXCLIENTS 10|sv_maxclients|set sv_maxclients 20|sv_maxclients|seta sv_maxclients 08|sv_maxclients|set g_gametype tdm|g_gametype' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_engine_dvars.gsc (retail cod2_lnxded 1.3, pure, defaults, a fresh COD2_HOME, 2026-12-04)
 PROBE cmd sv_maxRate 25000
 PROBE cmd sv_maxPing 999
 PROBE cmd sv_timeout 1800
@@ -112,3 +112,67 @@ PROBE done
 # rcon sv_kickBanTime
 < "sv_kickBanTime" is: "3600^7" default: "300^7"
 <   Domain is any number from 0 to 3600
+# rcon set dedicated 0
+< dedicated is read only.
+# rcon dedicated 1
+< dedicated is read only.
+# rcon set dedicated 5
+< '5' is not a valid value for dvar 'dedicated'
+<   Domain is any integer from 0 to 2
+# rcon set protocol 119
+< '119' is not a valid value for dvar 'protocol'
+<   Domain is any integer from 118 to 118
+# rcon set sv_punkbuster 1
+< sv_punkbuster is write protected.
+# rcon set SV_PUNKBUSTER 1
+< sv_punkbuster is write protected.
+# rcon set net_port 5
+< net_port is write protected.
+# rcon set sv_cheats 1
+< sv_cheats is write protected.
+# rcon set timescale 2
+< timescale is cheat protected.
+# rcon timescale 0
+< '0' is not a valid value for dvar 'timescale'
+<   Domain is any number from 0.001 to 1000
+# rcon g_debugDamage 1
+< g_debugDamage is cheat protected.
+# rcon set jump_height 50
+< jump_height is cheat protected.
+# rcon set mapname x
+< mapname is read only.
+# rcon set shortversion 2
+< shortversion is read only.
+# rcon set gamename x
+< gamename is read only.
+# rcon set fs_game x
+< fs_game is write protected.
+# rcon set FS_BASEPATH x
+< fs_basepath is write protected.
+# rcon set sv_maxclients 100
+< '100' is not a valid value for dvar 'sv_maxclients'
+<   Domain is any integer from 1 to 64
+# rcon sv_maxclients 9
+< sv_maxclients will be changed upon restarting.
+# rcon set SV_MAXCLIENTS 10
+< sv_maxclients will be changed upon restarting.
+# rcon sv_maxclients
+< "sv_maxclients" is: "20^7" default: "20^7"
+< latched: "10"
+<   Domain is any integer from 1 to 64
+# rcon set sv_maxclients 20
+# rcon sv_maxclients
+< "sv_maxclients" is: "20^7" default: "20^7"
+<   Domain is any integer from 1 to 64
+# rcon seta sv_maxclients 08
+< sv_maxclients will be changed upon restarting.
+# rcon sv_maxclients
+< "sv_maxclients" is: "20^7" default: "20^7"
+< latched: "8"
+<   Domain is any integer from 1 to 64
+# rcon set g_gametype tdm
+< g_gametype will be changed upon restarting.
+# rcon g_gametype
+< "g_gametype" is: "probe_engine_dvars^7" default: "dm^7"
+< latched: "tdm"
+<   Domain is any text

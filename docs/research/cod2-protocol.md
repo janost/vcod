@@ -2973,9 +2973,77 @@ rows CoD2's defaults over the 1.1 table's (`Cvars::reregister`), which the
 query prints and a read-only or cheat registration resets to; that table
 now holds `sv_hostname` at `SV_Init`'s `CoD2Host`. Gate `cod2::dvars_ab` replays the capture's
 `+set`s, reads, script refusals and rcon replies. Not modelled: a colour
-dvar's domain line and rendered default, the latch, and the console's `is
-read only` and `is cheat protected` refusals and `is write protected`
-beyond the file roots (strings at file 0x1072c9..0x107320).
+dvar's domain line and rendered default. The latch and the console's flag
+refusals are 15.4.1.2's.
+
+#### 15.4.1.2 The console's flag refusals and the latch
+
+`Dvar_SetVariant` (0x80b2afa, the name INFERRED from its shape) takes the
+dvar, the value and a source in `[ebp+0x10]`. VERIFIED (the instructions),
+in this order:
+
+- **The domain** first (the test at 0x80b2b5f, 15.4.1), whatever the
+  source and the flags: a refusal prints the two lines and returns.
+- **Sources 1 and 2** then read the flags (0x80b2be9..0x80b2bf3): 0x40
+  prints `%s is read only.` (string 0x814f2c9, at 0x80b2c11), else 0x10
+  `%s is write protected.` (0x814f2db, at 0x80b2c39). Source 1 alone then
+  refuses 0x80 while `sv_cheats` (0x85abe10) reads 0: `%s is cheat
+  protected.` (0x814f2f3, at 0x80b2c72). Each prints the dvar's own name
+  (`[dvar+0]`), not the caller's spelling.
+- **The latch** (0x80b2c83..0x80b2ce9): with 0x20 the value goes to the
+  latched slot (`[dvar+0xc]`, the store at 0x80b29f0), and `%s will be
+  changed upon restarting.` (0x814f320) prints when it differs from the
+  live one (`[dvar+8]`, the compare at 0x80b28c0). A repeat of a waiting
+  value prints again, unlike 1.1's `Cvar_Set2`.
+- **Any other source** skips the flags and stores the value at once
+  (0x80b2cee).
+- **The query** prints the latched line while it differs from the value
+  (0x80b2a94, called at 0x80630d3).
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, the rcon blocks after `set
+g_gametype tdm` in `toujane_engine.txt` and all of `toujane_latch.txt`
+(each `made by:` line the recipe, a fresh `COD2_HOME` each run). VERIFIED,
+the capture:
+
+- **The console** (rcon `set`, `seta`, `sets` and a bare `<name>
+  <value>`) is source 1: `dedicated`, `mapname`, `shortversion` and
+  `gamename` are read only; `sv_punkbuster`, `net_port`, `sv_cheats`,
+  `fs_game` and `fs_basepath` write protected; `timescale`, `g_debugDamage`
+  and `jump_height` cheat protected. `set dedicated 5` and `set protocol
+  119` print the domain lines instead, and `set FS_BASEPATH x` answers
+  `fs_basepath is write protected.`
+- **The latch.** `set sv_maxclients 8` and the same again both print the
+  line; `set sv_maxclients 20`, the live value, prints nothing and the query
+  loses its latched line; `seta sv_maxclients 08` waits as `latched: "8"`.
+  `set g_gametype tdm` waits too.
+- **A load takes it.** A `fast_restart` takes `sv_maxclients` 8 and
+  `g_gametype` tdm and runs the running gametype's script again (its
+  `PROBE` lines twice); a `map_restart` and a `map` take theirs and load
+  the latched gametype. `com_hunkMegs 200` still waits after all three.
+  The registrations that take it are `SV_SpawnServer`'s and `G_InitGame`'s
+  of the two dvars (0x8092518, 0x8092dbf, 0x8108536, 0x8108567, 15.4.1),
+  `com_hunkMegs`' only `Com_Init`'s; that a registration is what applies a
+  latched value is INFERRED from those calls and the reads.
+- **A latched gametype with no script** (`set g_gametype bogus`, then
+  `map_restart`) loads `dm`: the query reads `"dm^7"` and serverinfo `dm`.
+- **A script's `setCvar`** is neither source: `mapname`, `protocol`,
+  `sv_punkbuster`, `sv_cheats`, `sv_maxclients`, `g_gametype`, `timescale`,
+  `g_debugDamage` and `net_port` all take their value at once, no line
+  printed. Live, a throwaway probe (not kept as a fixture).
+
+vcod: a CoD2 registration ORs its flags into the dvar (`Cvars::constrain`,
+`Cvars::add_cod2_flags` with `cod2::oob::DVAR_FLAGS` for the dvars no
+domain table carries) over 1.1's, which `Cod2Server::new` clears. The
+console's set (`Cod2Server::console_set`) refuses through
+`Cvars::cod2_refusal` and latches through `Cvars::cod2_latch`, in both
+tables; `set_cvar`, the command line's and the server's own path, and a
+script's `setCvar` skip the flags. `Cod2Server::load` and the level's
+`G_InitGame` take the waiting `sv_maxclients` and `g_gametype`
+(`game::cod2::LATCHED_AT_LOAD`). Gate `cod2::dvars_ab` replays both
+captures. Not modelled: a latched gametype with no script refuses the
+spawn and the level stays (vcod's choice, cod2-map-cycle.md 3) where retail
+loads `dm`, and a `sv_maxclients` that goes live changes the dvar, not the
+slot count or the serverinfo, which keep the startup's.
 
 ### 15.5 Server commands
 

@@ -1,0 +1,111 @@
+# map mp_toujane
+# made by: RCON='set sv_maxclients 8|set g_gametype tdm|fast_restart|sleep:3|sv_maxclients|g_gametype|set g_gametype sd|map_restart|sleep:5|g_gametype|set sv_maxclients 12|sv_maxclients|map mp_toujane|sleep:6|sv_maxclients|g_gametype' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_engine_dvars.gsc (retail cod2_lnxded 1.3, pure, defaults, a fresh COD2_HOME, 2026-12-04)
+# the probe's PROBE lines, once at the load and again at the fast_restart; the map_restart loads sd
+PROBE cmd sv_maxRate 0
+PROBE cmd sv_maxPing 0
+PROBE cmd sv_timeout 240
+PROBE cmd sv_zombietime 2
+PROBE cmd sv_reconnectlimit 3
+PROBE cmd sv_privateClients 0
+PROBE cmd sv_voiceQuality 1
+PROBE cmd sv_kickBanTime 300
+PROBE cmd timescale 1
+PROBE cmd sv_floodProtect 1
+PROBE cmd jump_height 39
+PROBE cmd jump_stepSize 18
+PROBE cmd g_friendlyfireDist 256
+PROBE cmd g_mantleBlockTimeBuffer 500
+PROBE cmd g_antilag 1
+PROBE set jump_height 500 39
+PROBE set jump_height 60.50 60.5
+PROBE set player_breath_snd_delay 3 1
+PROBE set bg_foliagesnd_slowinterval -1 1500
+PROBE set player_dmgtimer_flinchTime 2000 2000
+PROBE set g_antilag 5 1
+PROBE set g_antilag 0.5 0
+PROBE set g_allowVote -3 1
+PROBE set g_deadChat abc 0
+PROBE set voice_localEcho 2 1
+PROBE set sv_floodProtect 2 1
+PROBE set sv_maxRate 25001 0
+PROBE set sv_kickBanTime -1 300
+PROBE set sv_voiceQuality 07 7
+PROBE done
+PROBE cmd sv_maxRate 0
+PROBE cmd sv_maxPing 0
+PROBE cmd sv_timeout 240
+PROBE cmd sv_zombietime 2
+PROBE cmd sv_reconnectlimit 3
+PROBE cmd sv_privateClients 0
+PROBE cmd sv_voiceQuality 7
+PROBE cmd sv_kickBanTime 300
+PROBE cmd timescale 1
+PROBE cmd sv_floodProtect 1
+PROBE cmd jump_height 39
+PROBE cmd jump_stepSize 18
+PROBE cmd g_friendlyfireDist 256
+PROBE cmd g_mantleBlockTimeBuffer 500
+PROBE cmd g_antilag 0
+PROBE set jump_height 500 39
+PROBE set jump_height 60.50 60.5
+PROBE set player_breath_snd_delay 3 1
+PROBE set bg_foliagesnd_slowinterval -1 1500
+PROBE set player_dmgtimer_flinchTime 2000 2000
+PROBE set g_antilag 5 1
+PROBE set g_antilag 0.5 0
+PROBE set g_allowVote -3 1
+PROBE set g_deadChat abc 0
+PROBE set voice_localEcho 2 1
+PROBE set sv_floodProtect 2 1
+PROBE set sv_maxRate 25001 0
+PROBE set sv_kickBanTime -1 300
+PROBE set sv_voiceQuality 07 7
+PROBE done
+# rcon set sv_maxclients 8
+< sv_maxclients will be changed upon restarting.
+# rcon set g_gametype tdm
+< g_gametype will be changed upon restarting.
+# rcon fast_restart
+< ==== ShutdownGame ====
+< ------- Game Initialization -------
+< gamename: Call of Duty 2
+< gamedate: Jun 23 2006
+< ----------------------
+< Game: G_SetupWeaponDef
+< ----------------------
+< -----------------------------------
+< '500' is not a valid value for dvar 'jump_height'
+<   Domain is any number from 0 to 128
+< '3' is not a valid value for dvar 'player_breath_snd_delay'
+<   Domain is any number from 0 to 2
+< '-1' is not a valid value for dvar 'bg_foliagesnd_slowinterval'
+<   Domain is any integer 0 or bigger
+< '25001' is not a valid value for dvar 'sv_maxRate'
+<   Domain is any integer from 0 to 25000
+< '-1' is not a valid value for dvar 'sv_kickBanTime'
+<   Domain is any number from 0 to 3600
+# rcon sv_maxclients
+< "sv_maxclients" is: "8^7" default: "20^7"
+<   Domain is any integer from 1 to 64
+# rcon g_gametype
+< "g_gametype" is: "tdm^7" default: "dm^7"
+<   Domain is any text
+# rcon set g_gametype sd
+< g_gametype will be changed upon restarting.
+# rcon map_restart
+# rcon g_gametype
+< "g_gametype" is: "sd^7" default: "dm^7"
+<   Domain is any text
+# rcon set sv_maxclients 12
+< sv_maxclients will be changed upon restarting.
+# rcon sv_maxclients
+< "sv_maxclients" is: "8^7" default: "20^7"
+< latched: "12"
+<   Domain is any integer from 1 to 64
+# rcon map mp_toujane
+# rcon sv_maxclients
+< "sv_maxclients" is: "12^7" default: "20^7"
+<   Domain is any integer from 1 to 64
+# rcon g_gametype
+< "g_gametype" is: "sd^7" default: "dm^7"
+<   Domain is any text
