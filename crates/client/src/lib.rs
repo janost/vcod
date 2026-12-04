@@ -920,8 +920,8 @@ fn run() -> Result<()> {
     if game == Game::Cod4
         && let Some(addr) = &args.net_probe
     {
-        let addr = std::net::ToSocketAddrs::to_socket_addrs(addr.as_str())?
-            .next()
+        let addr = net::master::parse_address(addr)
+            .map(std::net::SocketAddr::V4)
             .with_context(|| format!("cannot resolve {addr}"))?;
         let cp = vcod_cod4::net::conn::Cp::Iwds(args.game_dir.join("main"));
         // Headless, a team that plays takes a class even with none named.
@@ -1124,8 +1124,8 @@ fn run() -> Result<()> {
         }
         (None, Some(addr)) => {
             let server = addr.clone();
-            let addr = std::net::ToSocketAddrs::to_socket_addrs(addr.as_str())?
-                .next()
+            let addr = net::master::parse_address(addr)
+                .map(std::net::SocketAddr::V4)
                 .with_context(|| format!("cannot resolve {addr}"))?;
             let name = shell.cvar("name").unwrap_or("vcod").to_string();
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
@@ -4022,7 +4022,7 @@ impl App {
         if self
             .server_process
             .as_ref()
-            .is_some_and(|s| s.joined && addr != format!("127.0.0.1:{}", s.port))
+            .is_some_and(|s| s.joined && !is_local_server(&addr, s.port))
         {
             self.server_process = None;
         }
@@ -5012,6 +5012,17 @@ fn parse_probe_say(s: &str) -> Result<(f32, String), String> {
     Ok((secs, cmd.to_string()))
 }
 
+/// Whether a typed `connect` address names the local child server on
+/// `port`. Compares resolved addresses, so `127.0.0.1` and `localhost`
+/// match a server on the default port as `127.0.0.1:28960` does.
+fn is_local_server(addr: &str, port: u16) -> bool {
+    net::master::parse_address(addr)
+        == Some(std::net::SocketAddrV4::new(
+            std::net::Ipv4Addr::LOCALHOST,
+            port,
+        ))
+}
+
 /// The `sc_*` dvars as the cookies read them, each clamped to its
 /// registered range (cod2-materials.md 9.8).
 fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
@@ -5034,6 +5045,19 @@ fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `connect 127.0.0.1` keeps Dedicated No's server on 28960 as
+    /// `connect 127.0.0.1:28960` does; another port or host drops it.
+    #[test]
+    fn local_server_matches_the_default_port() {
+        assert!(is_local_server("127.0.0.1", 28960));
+        assert!(is_local_server("127.0.0.1:28960", 28960));
+        assert!(is_local_server(" 127.0.0.1:28961 ", 28961));
+        assert!(!is_local_server("127.0.0.1", 28961));
+        assert!(!is_local_server("127.0.0.1:28961", 28960));
+        assert!(!is_local_server("10.0.0.1", 28960));
+        assert!(!is_local_server("", 28960));
+    }
 
     /// A probe flag needs `--net-probe`; a default-valued one (`--probe-secs`
     /// unset) does not trip the rule; the rest of the line parses as before.
