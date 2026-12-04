@@ -253,8 +253,11 @@ impl Follower {
     /// another body keeps off where this one stood when it was held up
     /// (`rounding`: the spots the others' plans keep off, their own
     /// shunned bodies): two met head-on each walked its plan round the
-    /// other, let go together and met again (3.13.38). Returns whether the
-    /// plan was dropped.
+    /// other, let go together and met again (3.13.38). A body whose own
+    /// plan goes round this one ([`Self::rounded_by`]) is waited on, not
+    /// planned round in turn: two met on UO mp_arnhem's one-wide stair each
+    /// walked a detour, came back and met again (3.13.66). Returns whether
+    /// the plan was dropped.
     pub fn bodies_in_way(
         &mut self,
         g: &NavGraph,
@@ -305,7 +308,17 @@ impl Follower {
             && !body.on_ladder
             && body.velocity.truncate().length() < BODY_HELD_SPEED;
         let in_way: Vec<Vec3> = if held {
-            others.iter().map(|o| o.0).filter(|&o| ahead(o)).collect()
+            others
+                .iter()
+                .map(|o| o.0)
+                .filter(|&o| {
+                    ahead(o)
+                        && !self
+                            .rounded_by
+                            .iter()
+                            .any(|&(s, by)| near(s, at) && by.distance(o) < 1.0)
+                })
+                .collect()
         } else {
             Vec::new()
         };
@@ -470,6 +483,12 @@ impl Follower {
                     let now = (o - here).truncate().length();
                     seg_dist_flat(here, to, o) >= (2.0 * HALF_WIDTH).min(now) - 1.0
                 }))
+    }
+
+    /// Whether the plan round the bodies in the way found none and goes
+    /// through them ([`Self::bodies_in_way`]).
+    pub fn shuns_through(&self) -> bool {
+        self.shun_through
     }
 
     /// Where the bodies the plan keeps off ([`Self::bodies_in_way`])
@@ -826,6 +845,41 @@ mod tests {
         assert!(f.shuns(1));
         assert!(f.bodies_in_way(&g, back, Footing::STANDING, &his, &[]));
         assert!(!f.shuns(1));
+    }
+
+    /// Two bodies met head-on in a corridor along +x, the other already
+    /// planning round this one: this one waits for him to back off and
+    /// does not plan round him in turn. Each shunning the other, two bots
+    /// met on UO mp_arnhem's one-wide stair both turned back
+    /// (bot-navigation.md 3.13.66).
+    #[test]
+    fn a_body_planning_round_this_one_is_not_planned_round() {
+        let nodes: Vec<Vec3> = (0..6)
+            .map(|i| Vec3::new(i as f32 * 32.0, 0.0, 0.0))
+            .collect();
+        let edges: Vec<Vec<u32>> = (0..6u32)
+            .map(|i| {
+                [i.wrapping_sub(1), i + 1]
+                    .into_iter()
+                    .filter(|&n| n < 6)
+                    .collect()
+            })
+            .collect();
+        let g = NavGraph::from_parts(nodes, edges);
+        let (at, met) = (Vec3::new(8.0, 0.0, 0.0), Vec3::new(40.0, 0.0, 0.0));
+        let others = [(met, Vec3::ZERO)];
+        let mut f = Follower {
+            path: vec![0, 1, 2, 3, 4, 5],
+            next: 1,
+            rounded_by: vec![(at + Vec3::X, met)],
+            ..Follower::default()
+        };
+        let held = |f: &mut Follower| f.bodies_in_way(&g, at, Footing::STANDING, &others, &[]);
+        assert!(!(0..2 * BODY_TICKS).any(|_| held(&mut f)));
+        assert!(!f.shuns(1));
+        f.rounded_by.clear();
+        assert!((0..BODY_TICKS).any(|_| held(&mut f)));
+        assert!(f.shuns(1));
     }
 
     /// A corridor two nodes wide along +x, a guard standing still over node

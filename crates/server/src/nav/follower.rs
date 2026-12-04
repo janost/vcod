@@ -462,6 +462,10 @@ pub struct Follower {
     /// plan from mid-climb starts at the foot (bot-navigation.md 3.15). Set
     /// by the driver per tick.
     pub climbing: bool,
+    /// The bodies whose plans go round this one, as (where this one stood
+    /// when each was held up by it, where he stands now): set by the
+    /// driver per tick ([`Self::bodies_in_way`]).
+    pub rounded_by: Vec<(Vec3, Vec3)>,
     /// A mantle edge whose landing lies past [`OFF_PATH_STEPS`] is still
     /// followed: the probe's climb ends where the body comes down, which
     /// on CoD4's mp_crash rubble at (291, -1439, 84) is 162 across
