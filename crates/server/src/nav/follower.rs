@@ -895,23 +895,8 @@ impl Follower {
             // rungs under mp_ship's crow's nest plate a bot turned for the
             // rim's exit and fell down the hatch.
             let head_first = self.next == 0 && w.z > here.z;
-            // A drop's foot not from its top's floor: passed from atop UO
-            // mp_rocket's crate at (9034, 6117, 379), 37 over the node in the
-            // gap beside it, a bot ran on for the floor past the gap and
-            // pinned on the wall beyond (bot-navigation.md 3.13.64).
-            let step = vcod_common::pmove::STEPSIZE;
-            let on_top = here.z > w.z + step
-                && self
-                    .next
-                    .checked_sub(1)
-                    .and_then(|i| self.path.get(i))
-                    .is_some_and(|&a| {
-                        let top = g.nodes[a as usize].z;
-                        top > w.z + step && here.z > top - step
-                    });
             let level = here.z > w.z - below
                 && here.z < w.z + above
-                && !on_top
                 && (body.on_ground
                     || (body.on_ladder && !(self.climbing(g) || jump || high || head_first)));
             // A ladder's foot is passed only on it, past cutting nothing:
@@ -3783,30 +3768,6 @@ mod tests {
             |p: [f32; 3]| f.waypoint(&g, None, goal, p, Footing::STANDING, &mut budget, &mut || 0);
         assert_eq!(at([3353.0, -321.0, 352.0]), Some([3298.0, -380.0, 352.0]));
         assert_eq!(at([3365.4, -324.2, 352.1]), Some([3298.0, -380.0, 352.0]));
-    }
-
-    /// UO mp_rocket's crate at (9024, 6137, 379): from its top 21 across
-    /// and 37 over the node in the gap beside it, a bot passed that node,
-    /// ran on for the floor past the gap and pinned on the wall at x 9062.
-    /// A drop's foot is passed only off its top's floor.
-    #[test]
-    fn a_drops_foot_is_not_passed_from_its_top() {
-        let g = NavGraph::from_parts(
-            vec![
-                Vec3::new(9024.5, 6136.8, 379.1),
-                Vec3::new(9030.0, 6095.9, 342.4),
-                Vec3::new(9077.2, 6095.9, 338.1),
-            ],
-            vec![vec![1], vec![2], vec![]],
-        );
-        let mut f = Follower::default();
-        let goal = crate::bots::Goal::To([9077.2, 6095.9, 338.1]);
-        let mut budget = 100;
-        let mut at =
-            |p: [f32; 3]| f.waypoint(&g, None, goal, p, Footing::STANDING, &mut budget, &mut || 0);
-        assert_eq!(at([9024.5, 6136.8, 379.1]), Some([9030.0, 6095.9, 342.4]));
-        assert_eq!(at([9034.0, 6116.7, 379.1]), Some([9030.0, 6095.9, 342.4]));
-        assert_eq!(at([9033.0, 6100.0, 342.4]), Some([9077.2, 6095.9, 338.1]));
     }
 
     /// mp_ship's hold ladder: a bot backing down the rungs passed the node
