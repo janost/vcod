@@ -2597,9 +2597,12 @@ fn route_core<W: BotWorld>(
         }
         view.jump = follower.jump_cued(g);
         view.leap = follower.leaping(g);
-        // A jump edge proved aimed beside its top: steer there.
+        // A jump edge proved aimed beside its top: steer there. So does a
+        // walk edge proved aimed beside its far node.
         if let (true, Some(w), Some(p)) = (view.jump, view.waypoint, follower.jump_aim(g)) {
             view.waypoint = Some([p.x, p.y, w[2]]);
+        } else if let Some(p) = view.waypoint.and_then(|w| follower.walk_aim(g, w)) {
+            view.waypoint = Some(p);
         }
         view.stop = follower.holding(g);
         view.stop_on = follower.stops_on(g);
