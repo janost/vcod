@@ -52,7 +52,10 @@
 #   `ClientEndFrame`'s `BG_PlayerAnimation` call (0x80a6f52) writes `end <level.time>
 #   <entity> <legsAnim> <torsoAnim>` for a client whose anims changed or whose last
 #   call was not the frame before, and dumps its tree as `end` then and on the
-#   next two calls.
+#   next two calls. Its spectator arm's `SpectatorClientEndFrame` call (0x80a70c9)
+#   writes `spec <level.time> <entity>` on a client's first such frame after any
+#   other, and a `PROBE clone tree <entity> ...` log line dumps that entity's
+#   server DObj tree as `log` (cod4-collision.md 3.4.1.8.2.1).
 # - `SV_TracePassed`'s temp box arm (the `CM_TempBoxModel` call at 0x817d9b5)
 #   writes `box <entity> <mins x y z> <maxs x y z> <contents> <svFlags>
 #   <origin x y z>` to $BOX_OUT when an entity's box or origin
@@ -112,6 +115,9 @@ def at_log():
         OUT.write("log %d %s\n" % (u32(LEVEL_TIME), s.rstrip("\n")))
         if s.startswith("PROBE clone row ") or s.startswith("PROBE clone done"):
             st["every"] = s.startswith("PROBE clone row round")
+    if CLONE_TREE and s.startswith("PROBE clone tree "):
+        num = int(s.split()[3])
+        tree("log", num, dobj_tree(num))
     if s.startswith("PROBE body stance "):
         st["stance"] = s.split()[3]
     if s.startswith("PROBE body press "):
@@ -256,6 +262,14 @@ def at_end_frame():
         watch_leaf("live%d" % st["idle_at"], dobj_tree(num), "pb_stand_alert")
 
 
+def at_spectator_end_frame():
+    num, now = u32(reg("eax")), u32(LEVEL_TIME)
+    last = st.setdefault("spec", {}).get(num)
+    if last is None or now - last != 50:
+        OUT.write("spec %d %d\n" % (now, num))
+    st["spec"][num] = now
+
+
 class W(gdb.Breakpoint):
     """A write watch on an info's time (+0x18) logging the writer's pc and
     the return addresses up the frame chain, `left` times."""
@@ -375,4 +389,5 @@ if CLONE_TREE:
     B(0x80BA1E5, lambda: at_corpse_tree("pre"))
     B(0x80BA1EA, lambda: at_corpse_tree("post"))
     B(0x80A6F52, at_end_frame)
+    B(0x80A70C9, at_spectator_end_frame)
 gdb.execute("continue")
