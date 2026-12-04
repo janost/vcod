@@ -171,6 +171,10 @@ pub struct Cod2Game {
     /// A load that failed with the level torn down, for the loop to end the
     /// process on ([`crate::engine::GameModule::take_fatal`]).
     fatal: Option<anyhow::Error>,
+    /// `sv_maxclients` as the last spawn's `SV_BoundMaxClients` left it; a
+    /// `fast_restart` restarts in place only while the dvar still reads it,
+    /// retail's modified byte (cod2-protocol.md 15.4.1.3).
+    maxclients_bound: i32,
     /// The seed each level's `G_InitGame` takes when a test pinned one
     /// ([`Cod2Server::pin_game_seed`]); otherwise a draw off the engine's.
     game_seed: Option<u32>,
@@ -363,7 +367,7 @@ impl conn::ConnGame for Cod2Game {
     const FF_KC: [&'static str; 2] = ["scr_friendlyfire", "scr_killcam"];
     fn names(e: &Cod2Server) -> [&str; 3] {
         let cfg = &e.game.cfg;
-        [&cfg.hostname, &cfg.map, &cfg.gametype]
+        [&cfg.hostname, &cfg.map, e.live_cvars().get("g_gametype")]
     }
     fn pure(e: &Cod2Server) -> bool {
         e.pure()
@@ -491,6 +495,7 @@ impl Cod2Server {
                 fatal: None,
                 game_log: Default::default(),
                 game_seed: None,
+                maxclients_bound: 0,
             },
         };
         // The command line's `map <name>` is the first line tokenized.
@@ -553,6 +558,8 @@ impl Cod2Server {
     /// the load read. `fs` `None` runs a bare server: no world, no script,
     /// the spectators float at the origin.
     pub fn load(&mut self, fs: Option<Rc<Pk3Fs>>) -> anyhow::Result<()> {
+        self.game.fs = fs.clone();
+        self.set_gametype();
         self.load_with(fs, crate::game::cod2::Cod2Init::default())
     }
 
@@ -571,8 +578,8 @@ impl Cod2Server {
         self.game
             .cvars
             .apply_latched_of(crate::game::cod2::LATCHED_AT_LOAD);
-        // `SV_SetGametype`: the load runs the `g_gametype` set now
-        // (`--set g_gametype=`, a rotation's, a console set's latched).
+        self.change_max_clients();
+        // `SV_SetGametype` set the `g_gametype` the load runs.
         let gametype = self.game.cvars.get("g_gametype");
         if !gametype.is_empty() {
             self.game.cfg.gametype = gametype.to_string();
@@ -689,12 +696,15 @@ impl Cod2Server {
             .iter()
             .map(|n| (n.to_string(), self.game.cvars.get(n).to_string()))
             .collect();
+        // The live dvars: a `fast_restart` that took a latched `g_gametype`
+        // keeps the old script running (cod2-protocol.md 15.4.1.3).
+        let live = self.live_cvars();
         pairs.push(("mapname".into(), self.game.cfg.map.clone()));
-        pairs.push(("g_gametype".into(), self.game.cfg.gametype.clone()));
+        pairs.push(("g_gametype".into(), live.get("g_gametype").to_string()));
         pairs.push(("sv_hostname".into(), self.game.cfg.hostname.clone()));
         pairs.push((
             "sv_maxclients".into(),
-            self.game.cfg.max_clients.to_string(),
+            live.get("sv_maxclients").to_string(),
         ));
         info_sorted(pairs)
     }
