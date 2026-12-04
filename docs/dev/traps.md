@@ -1233,14 +1233,13 @@ otherwise.
   the turn (bot-navigation.md 3.13.24). A turn blocked again after a
   back-off that made no ground in contact gets the driver out: backed
   off again, the riders sat to the 5 s of contact (3.13.30).
-- A tank driven into a face backs off straight: steered, its far end
-  swung into the walls beside it, the contact ran on through the
-  back-off, and the next contact back-off, counted from its end, came
-  after the riders' 5 s exit. A turn in place still backs off turning:
-  backed out straight, the turns struck again and the clocks rose
-  (bot-navigation.md 3.13.59). Every probe sweeps every think whichever
-  way the hull moves, and a hull whose two passes strike faces on
-  opposite corners keeps its committed pose under every key (3.13.59).
+- A tank driven into a face backs off steered, and its far end can
+  swing into the walls beside it: the contact runs on through the
+  back-off, and the next contact back-off, counted from its end, comes
+  after the riders' 5 s exit. A straight back-off was measured and not
+  kept (bot-navigation.md 3.13.59). Every probe sweeps every think
+  whichever way the hull moves, and a hull whose two passes strike faces
+  on opposite corners keeps its committed pose under every key (3.13.59).
 - A hull with no room for the box of its half length where it stands
   plans first with the nodes behind it within `LOOK_AHEAD` shut out
   (`plan_route`'s `behind`). Set off behind, it turned in place in

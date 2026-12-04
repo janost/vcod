@@ -1060,18 +1060,8 @@ impl Bot {
             r.reverse = REVERSE_TICKS;
             r.reverse_from = seat.origin;
             r.reverse_forward = -127;
-            // Backing out steers the other way round the obstacle, but a
-            // tank driven into it backs straight: steered, its far end
-            // swung into the walls and the contact never broke before the
-            // riders' exit. A tank's turn in place backs off still turning
-            // (bot-navigation.md 3.13.59).
-            r.reverse_right = if seat.tank && !pivot {
-                0
-            } else if cmd.right == 0 {
-                127
-            } else {
-                cmd.right
-            };
+            // Backing out steers the other way round the obstacle.
+            r.reverse_right = if cmd.right == 0 { 127 } else { cmd.right };
             if r.stalls >= STALLS {
                 r.leaving = true;
             }
