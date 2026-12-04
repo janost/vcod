@@ -1306,12 +1306,17 @@ otherwise.
 
 ### CoD2 script
 
-- A dvar the level registered with a domain (`COD2_DVARS`) refuses a
-  `set` off it with only a log line: a test that wants
-  `g_maxDroppedWeapons 0` gets the value it had. Set it before the load,
-  where the registration clamps it (`cod2-combat.md` 6.3.1.1). A value it
-  takes reads back rendered: `07` reads `7`, `7.50` reads `7.5`
-  (`cod2-protocol.md` 15.4.1).
+- A dvar registered with a domain (`COD2_DVARS`, `cod2::oob`'s
+  `SV_INIT_DOMAINS`) refuses a `set` off it with only a log line: a test
+  that wants `g_maxDroppedWeapons 0` gets the value it had. Set it before
+  the load, where the registration clamps it (`cod2-combat.md` 6.3.1.1),
+  with two exceptions. A cheat-flagged one (`jump_*`, `player_*`, `bg_*`,
+  `g_friendlyfireDist`, `g_mantleBlockTimeBuffer`) resets to its default
+  there while `sv_cheats` is 0, even on its domain. `timescale` and
+  `dedicated` are registered in `Cod2Server::new`, before the command line,
+  so they refuse it. A value it takes reads back rendered: `07` reads `7`,
+  `7.50` reads `7.5`, a bool's `5` reads `1` (`cod2-protocol.md` 15.4.1,
+  15.4.1.1).
 - `cod2-efx.md` 6.6 (script effects on the server: the `_union.scale`
   word) sits between script and rendering.
 

@@ -14,6 +14,9 @@
 #   SRV           extra engine arguments, placed before +map
 #   PROBE_UNTIL   ERE: stop once games_mp.log has a matching line (default
 #                 `PROBE [a-z_]*done`); SECS (default 25) bounds the run
+#   RCON          `|`-separated console commands sent over rcon once the
+#                 probe is done (`tools/rcon_lines.py`); the replies print
+#                 after the PROBE lines
 #
 #   tools/run_probe_cod2_gsc.sh <probe.gsc> [map]
 set -euo pipefail
@@ -33,7 +36,8 @@ rm -f "$GT_DIR"/probe_*.gsc "$GT_DIR"/probe_*.txt "$HOMEP/main/games_mp.log"
 cp "$SRC" "$GT_DIR/$NAME.gsc"
 echo "\"$NAME\"" > "$GT_DIR/$NAME.txt"
 export COD2_DIR COD2_LNXDED LIB HOMEP MAP NAME
-export PORT="${PORT:-28970}" SECS="${SECS:-25}" SRV="${SRV:-}"
+export PORT="${PORT:-28970}" SECS="${SECS:-25}" SRV="${SRV:-}" RCON="${RCON:-}"
+export RCON_PY="$PWD/tools/rcon_lines.py"
 export PROBE_UNTIL="${PROBE_UNTIL:-PROBE [a-z_]*done}"
 CONSOLE="$HOMEP/server.log"
 export CONSOLE
@@ -44,18 +48,21 @@ LOG="$HOMEP/main/games_mp.log"
 LD_LIBRARY_PATH="$LIB" "$COD2_LNXDED" +set fs_basepath "$COD2_DIR" +set fs_homepath "$HOMEP" \
   +set net_ip 127.0.0.1 +set net_port $PORT +set dedicated 1 +set sv_punkbuster 0 \
   +set developer 1 +set logfile 1 +set g_log games_mp.log +set g_logSync 1 \
-  +set g_gametype "$NAME" $SRV +map "$MAP" > "$CONSOLE" 2>&1 &
+  +set rcon_password probe +set g_gametype "$NAME" $SRV +map "$MAP" > "$CONSOLE" 2>&1 &
 SERVER=$!
 for _ in $(seq $((SECS * 5))); do
   kill -0 $SERVER 2>/dev/null || break
   [ -f "$LOG" ] && grep -qaE -- "$PROBE_UNTIL" "$LOG" && { sleep 0.3; break; }
   sleep 0.2
 done
+rm -f "$HOMEP/rcon.txt"
+[ -n "$RCON" ] && python3 -I "$RCON_PY" "$PORT" probe "$RCON" > "$HOMEP/rcon.txt"
 kill $SERVER 2>/dev/null || true
 wait $SERVER 2>/dev/null || true
 '
 # The engine stamps each log line with an elapsed "m:ss ".
 sed -n 's/^[[:space:]]*[0-9]*:[0-9]* \(PROBE .*\)$/\1/p' "$HOMEP/main/games_mp.log" 2>/dev/null || true
+[ -n "$RCON" ] && cat "$HOMEP/rcon.txt"
 if grep -q "script runtime error\|script compile error" "$CONSOLE"; then
   echo "PROBE_FATAL"
   grep -A12 "script runtime error\|script compile error" "$CONSOLE" | sed 's/^/PROBE_ERR /'

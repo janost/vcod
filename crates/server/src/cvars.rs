@@ -134,14 +134,24 @@ struct Cvar {
     domain: Option<Domain>,
 }
 
-/// The domain CoD2's `Dvar_RegisterInt` (0x80b403a) or `Dvar_RegisterFloat`
-/// (0x80b408c) gives a dvar: its min and max (cod2-protocol.md 15.4.1). The
-/// dvar holds a number, so a value it takes reads back rendered: `%i` of
-/// its `atoi`, `%g` of its `atof` as a float (0x80b187c).
+/// The domain CoD2's `Dvar_RegisterInt` (0x80b403a), `Dvar_RegisterFloat`
+/// (0x80b408c) or `Dvar_RegisterBool` (0x80b3fd2) gives a dvar: an int's
+/// or a float's min and max (cod2-protocol.md 15.4.1). The dvar holds a
+/// number, so a value it takes reads back rendered: `%i` of its `atoi`,
+/// `%g` of its `atof` as a float, `1` or `0` for a bool (0x80b187c). A dvar
+/// with none is a string one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Domain {
     Int(i32, i32),
     Float(f32, f32),
+    Bool,
+}
+
+/// CoD2's dvar flags a registration over a `set`-made dvar reads
+/// (0x80b377b..0x80b37a9): read only, and cheat protected.
+pub mod cod2_flag {
+    pub const ROM: u16 = 0x40;
+    pub const CHEAT: u16 = 0x80;
 }
 
 impl Domain {
@@ -158,6 +168,7 @@ impl Domain {
                 let v = Self::atof(value);
                 !(v < lo || v > hi)
             }
+            Domain::Bool => true,
         }
     }
 
@@ -166,6 +177,8 @@ impl Domain {
         match self {
             Domain::Int(..) => vcod_common::text::atoi(value).to_string(),
             Domain::Float(..) => vcod_gsc::format_g(Self::atof(value)),
+            // `atoi != 0` (0x80b1a58): `0.5` reads 0, `-3` reads 1.
+            Domain::Bool => u8::from(vcod_common::text::atoi(value) != 0).to_string(),
         }
     }
 
@@ -183,6 +196,7 @@ impl Domain {
                     v
                 })
             }
+            Domain::Bool => self.render(value),
         }
     }
 
@@ -201,6 +215,7 @@ impl Domain {
                 (false, true) => format!("Domain is any number {} or bigger", g(lo)),
                 (false, false) => format!("Domain is any number from {} to {}", g(lo), g(hi)),
             },
+            Domain::Bool => "Domain is 0 or 1".into(),
         }
     }
 }
@@ -398,16 +413,55 @@ impl Cvars {
         })
     }
 
-    /// CoD2's `Dvar_RegisterInt` or `Dvar_RegisterFloat`:
-    /// [`Cvars::register`] with a domain. A value already set, by the
-    /// command line before the game registered the dvar, is clamped into
-    /// it (0x80b20b8, reached from 0x80b3811; cod2-combat.md 6.3.1.1) and
-    /// rendered.
-    pub fn register_domain(&mut self, name: &str, default: &str, domain: Domain) {
+    /// CoD2's `Dvar_RegisterInt`, `Dvar_RegisterFloat` or
+    /// `Dvar_RegisterBool`: [`Cvars::register`] with a domain and the
+    /// registration's `flags` ([`Cvars::constrain`]).
+    pub fn register_domain(&mut self, name: &str, default: &str, domain: Domain, flags: u16) {
         self.register(name, default);
-        let c = self.var_mut(name).expect("registered");
+        self.constrain(name, domain, flags);
+    }
+
+    /// The domain half of a CoD2 registration, over a cvar that exists. The
+    /// first one takes a value set before it, by the command line, as
+    /// 0x80b3740 does a `set`-made dvar's: the default when `flags` holds
+    /// [`cod2_flag::ROM`], or [`cod2_flag::CHEAT`] with `sv_cheats` 0;
+    /// otherwise clamped into the domain (0x80b20b8, reached from 0x80b3811)
+    /// and rendered (cod2-protocol.md 15.4.1.1). A later one keeps the value.
+    pub fn constrain(&mut self, name: &str, domain: Domain, flags: u16) {
+        let cheats_off = self
+            .var("sv_cheats")
+            .is_some_and(|c| vcod_common::text::atoi(&c.value) == 0);
+        let reset = flags & cod2_flag::ROM != 0 || (flags & cod2_flag::CHEAT != 0 && cheats_off);
+        let Some(c) = self.var_mut(name) else {
+            return;
+        };
+        if c.domain.is_none() {
+            c.value = if reset {
+                c.default.clone()
+            } else {
+                domain.clamp(&c.value)
+            };
+        }
         c.domain = Some(domain);
-        c.value = domain.clamp(&c.value);
+    }
+
+    /// CoD2's console query of a dvar (0x8063057): the value and the
+    /// default, the latched value if one waits, and the domain line, `any
+    /// text` for a string dvar (cod2-protocol.md 15.4.1.1).
+    pub fn query(&self, name: &str) -> Option<String> {
+        let c = self.var(name)?;
+        let mut out = format!(
+            "\"{}\" is: \"{}^7\" default: \"{}^7\"\n",
+            c.name, c.value, c.default
+        );
+        if let Some(l) = &c.latched {
+            out.push_str(&format!("latched: \"{l}\"\n"));
+        }
+        let domain = c
+            .domain
+            .map_or_else(|| "Domain is any text".to_string(), Domain::describe);
+        out.push_str(&format!("  {domain}\n"));
+        Some(out)
     }
 
     /// `Cvar_Set2` without `force`, as `set` and a bare `<name> <value>`
@@ -552,6 +606,16 @@ impl Cvars {
             c.user_created = false;
             c.default = default.to_string();
         }
+    }
+
+    /// Another game's registration of a row 1.1's table may already hold:
+    /// `set`, and `value` the default too, which the console query prints
+    /// and a CoD2 read-only or cheat registration resets to.
+    pub fn reregister(&mut self, name: &str, value: &str) {
+        self.register(name, value);
+        self.set(name, value);
+        let c = self.var_mut(name).expect("registered");
+        c.default = value.to_string();
     }
 
     /// Applies a config file's `set`, `seta`, `sets` and `setu` lines, as
@@ -1249,11 +1313,11 @@ mod tests {
         for (set, reads) in [("0", "1"), ("-1", "1"), ("33", "32"), ("2", "2")] {
             let mut cv = Cvars::new();
             cv.set("g_maxDroppedWeapons", set);
-            cv.register_domain("g_maxDroppedWeapons", "16", Domain::Int(1, 32));
+            cv.register_domain("g_maxDroppedWeapons", "16", Domain::Int(1, 32), 0);
             assert_eq!(cv.get("g_maxDroppedWeapons"), reads, "+set {set}");
         }
         let mut cv = Cvars::new();
-        cv.register_domain("g_maxDroppedWeapons", "16", Domain::Int(1, 32));
+        cv.register_domain("g_maxDroppedWeapons", "16", Domain::Int(1, 32), 0);
         cv.set("g_maxDroppedWeapons", "2");
         assert_eq!(
             cv.refusal("g_maxdroppedweapons", "33").as_deref(),
@@ -1292,6 +1356,51 @@ mod tests {
                 "Domain is any number 1 or bigger",
                 "Domain is any number from 0.001 to 1000",
             ]
+        );
+    }
+
+    /// A registration over a command-line value (cod2-protocol.md
+    /// 15.4.1.1): the first takes the default for a cheat-flagged dvar
+    /// while `sv_cheats` is 0 and clamps a plain one; a later one keeps a
+    /// value set in between.
+    #[test]
+    fn a_cod2_registration_resets_a_cheat_dvar_and_clamps_the_rest() {
+        let mut cv = Cvars::new();
+        cv.set("sv_cheats", "0");
+        cv.register("jump_stepSize", "18");
+        cv.set("jump_stepSize", "20");
+        cv.set("sv_maxRate", "30000");
+        cv.set("g_antilag", "7");
+        cv.register_domain("jump_stepSize", "18", Domain::Float(0.0, 64.0), 0x1180);
+        cv.register_domain("sv_maxRate", "0", Domain::Int(0, 25000), 0x1005);
+        cv.register_domain("g_antilag", "1", Domain::Bool, 0x1005);
+        assert_eq!(
+            ["jump_stepSize", "sv_maxRate", "g_antilag"].map(|n| cv.get(n)),
+            ["18", "25000", "1"]
+        );
+        cv.set("jump_stepSize", "20");
+        cv.register_domain("jump_stepSize", "18", Domain::Float(0.0, 64.0), 0x1180);
+        assert_eq!(cv.get("jump_stepSize"), "20");
+        for (set, reads) in [("5", "1"), ("0.5", "0"), ("-3", "1"), ("abc", "0")] {
+            cv.set("g_antilag", set);
+            assert_eq!(cv.get("g_antilag"), reads, "{set}");
+        }
+    }
+
+    /// The console query's lines (0x8063057): a string dvar's domain is any
+    /// text.
+    #[test]
+    fn a_cod2_query_prints_the_domain_line() {
+        let mut cv = Cvars::new();
+        cv.set("probe_str", "hello");
+        cv.register_domain("sv_pure", "1", Domain::Bool, 0x100c);
+        assert_eq!(
+            cv.query("probe_str").as_deref(),
+            Some("\"probe_str\" is: \"hello^7\" default: \"hello^7\"\n  Domain is any text\n")
+        );
+        assert_eq!(
+            cv.query("sv_pure").as_deref(),
+            Some("\"sv_pure\" is: \"1^7\" default: \"1^7\"\n  Domain is 0 or 1\n")
         );
     }
 }
