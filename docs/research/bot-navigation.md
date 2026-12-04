@@ -10318,12 +10318,29 @@ at yaws 90 to 157.5. Rounded to (4735.4, 612.6, -3.6) every key moves
 it. VERIFIED (the lib test). `Bot::wedged` counts only a body held off
 the ground. Whether retail 1.7 holds a body there is not measured.
 
-**The fix.** `goal_floor` keeps a point goal on a node (within 1 unit)
-whose floor reads more than `JUMP_HEIGHT` under it: the node is the
-goal's floor. `nav::follower::tests::a_point_goal_on_a_node_over_a_gap_maps_to_that_node`
-(a node over a 4-unit gap 52 up) fails without it. VERIFIED (the test,
-run both ways). With it mp_strike seeds 3 and 6 stall 0; mp_citystreets
-seed 10 still stalls 622 at the pin. VERIFIED (the runs).
+**The fix.** `goal_floor` keeps a point goal as its own floor when it
+is the guard post the bot was dealt (`Follower::post`, which
+`route_core` sets from `BotView::guard_post` each tick; a post is a
+graph node) and the floor under it reads more than `JUMP_HEIGHT` down.
+Any other point goal maps from the floor under it as before. VERIFIED
+(the code).
+`nav::follower::tests::a_guard_post_on_a_node_over_a_gap_maps_to_that_node`
+(a node over a 4-unit gap 52 up) maps the post to the node and a plain
+point there to the floor's node, and fails without the rule. VERIFIED
+(the test, run both ways). With it mp_strike seeds 3 and 6 stall 0, and
+mp_citystreets seed 10 still stalls 622 at the pin. VERIFIED (the runs).
+
+**Measured and held: every goal on a node over a gap.** The first build
+kept any point goal within 1 unit of a node whose floor reads more than
+`JUMP_HEIGHT` down. mp_ship holds at least 80 graph nodes 44 to 52 over
+a deck that a point trace falls to, so goals at those nodes mapped to
+another node, and 16 to 31 of each ship set's 72 matches took another
+course. VERIFIED (a temporary lib test listing the nodes, the rows). The
+largest new stall there, `ship1r` seed 4 (0 to 114), is a bot turning
+between two routes along the deck at y 380, z 204 under goals off any
+node, mapped by the floor trace as on master. VERIFIED (a temporary
+per-tick print). That build failed the merge rule on falls and deaths
+less kills. VERIFIED (`compare.sh`).
 
 **Not kept: every goal on a node is its own floor.** The rule with no
 height test changed the node a goal on mp_ship maps to at many posts a
@@ -10332,39 +10349,37 @@ and so the flow of nearly every `ship` match. VERIFIED (a temporary
 print, seeds 1 to 4). It stalled mp_citystreets seed 10 0 and strike's
 two 0, but over `default` read stalled 405 to 451, falls 32 to 47,
 deaths less kills 49 to 67 against master (whose `default` rows equal
-ed08add40's). VERIFIED (the runs, `compare.sh`). With the jump test,
-mp_ship seeds 1 to 7 replay master's digests and seed 8 does not.
-VERIFIED (the runs).
+ed08add40's). VERIFIED (the runs, `compare.sh`).
 
-**Measured.** `measure.sh` with the branch's release binaries against
-the ed08add40 baseline; `rocket_re` and `nook`, which that baseline
-lacks, against a84305eee's binaries. Stalled bot-ticks, falls and deaths
-less kills, base > branch. VERIFIED (the runs, `compare.sh`).
+**Measured.** `measure.sh` with release binaries; `default` and
+`cod4census` against the b4f415e1e baseline, whose rows equal
+ed08add40's, and `rocket_re` and `nook`, which the baselines lack,
+against a84305eee's binaries. The post build is measured on master
+a205a1cee merged in, the node build on a84305eee. Stalled bot-ticks,
+falls and deaths less kills, base > branch. VERIFIED (the runs,
+`compare.sh`).
 
-| set | stalled | falls | deaths - kills |
-|---|---|---|---|
-| `default` | 405 > 531 | 32 > 38 | 49 > 58 |
-| `rocket_re` | 61 > 61 | 0 > 0 | 17 > 17 |
-| `nook` | 9 > 9 | 0 > 0 | 5 > 5 |
-| `cod4census` | 1294 > 1098 | 0 > 0 | 430 > 422 |
-| total | 1760 > 1690 | 32 > 38 | 501 > 502 |
+| set | post build: stalled | falls | deaths - kills | node build, held: stalled | falls | deaths - kills |
+|---|---|---|---|---|---|---|
+| `default` | 405 > 405 | 32 > 32 | 49 > 49 | 405 > 531 | 32 > 38 | 49 > 58 |
+| `rocket_re` | 61 > 61 | 0 > 0 | 17 > 17 | 61 > 61 | 0 > 0 | 17 > 17 |
+| `nook` | 9 > 9 | 0 > 0 | 5 > 5 | 9 > 9 | 0 > 0 | 5 > 5 |
+| `cod4census` | 1294 > 1209 | 0 > 0 | 430 > 421 | 1294 > 1098 | 0 > 0 | 430 > 422 |
+| total | 1769 > 1684 | 32 > 32 | 501 > 492 | 1769 > 1699 | 32 > 38 | 501 > 502 |
 
-mp_strike seeds 3 and 6 fall from 86 and 169 to 0, mp_citystreets
-seed 10 stays at 622, and `koth` mp_carentan seed 6 rises from 0 to 121,
-a mantle loop near (1050, 160, 27). `rocket_re` and `nook` replay
-a84305eee match for match. VERIFIED (the rows). `default` moves because
-mp_ship holds at least 80 graph nodes 44 to 52 over a deck its point
-trace falls to, so goals at those nodes map to another node and 16 to 31
-of each ship set's 72 matches take another course. VERIFIED (a temporary
-lib test listing the nodes, the rows). The largest new stall there,
-`ship1r` seed 4 (0 to 114), is a bot turning between two routes along
-the deck at y 380, z 204 under goals off any node, mapped by the floor
-trace as on master. VERIFIED (a temporary per-tick print). The falls and
-deaths-less-kills rises are that reshuffle, not the gap rule. INFERRED.
+Under the post build `default`, `nook` and the stalls of `rocket_re`
+replay their base match for match; `carentanre` moves gated ticks only.
+In `cod4census` six matches' stalls move: mp_strike seeds 3 and 6 from
+86 and 169 to 0, `sab` mp_bog seed 12 from 29 to 0, and `koth`
+mp_carentan seeds 6 and 7 from 0 to 121 and 72, both at one spot round
+(1032..1061, 125..205, -8..68), the bots mantling up and dropping back.
+VERIFIED (the rows, the stall lines). That spot holds the hill's guard
+post, now planned to as its own node, is INFERRED and not traced.
 
 Left open: the pin at (4735.39, 612.63, -3.63), which mp_citystreets
 seed 10 still reaches: a body held at rest on the ground under every
 move key has no way out, and whether retail holds it is not measured.
+mp_carentan's mantle loop under `koth`.
 
 ### 3.13.69 mp_ship's crease under the hold beam and the upper deck's cells, traced; a stuck start's jump, measured and held, 2026-12-04
 
