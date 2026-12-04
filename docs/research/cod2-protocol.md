@@ -2460,9 +2460,9 @@ otherwise.
   script, in the order they were written, as retail sends each as it is
   written. The dvar mirror's block waits for the next `SV_Frame`'s head, as
   `SV_SetConfig(0x8e, 0x60, 0x100)` does there. INFERRED, the order of the
-  calls. Not reproduced: retail's mirror writes a dvar it has not mirrored yet
-  into the first empty name slot (0x8092abe), VERIFIED, the loop. vcod's
-  `Cvars::write_mirror` rewrites the block in sorted order. Client commands
+  calls. A dvar the block lacks goes into its first empty name slot
+  (0x8092abe), VERIFIED, the loop and the capture in 15.4.1.7; vcod's
+  `Cvars::mirror_writes` does the same. Client commands
   the level answers: `mr <serverId> <menu> <response>` (1.1's parse,
   `server::parse_menu_response`), `say`, `say_team`, `score` and `kill`
   (3.4.1).
@@ -2652,8 +2652,8 @@ own, and a missile's CoD2's from the start (`Cod2Level::missile_entities`).
   mp_toujane's block is those 62 plus the six `ui_*` that
   `_serversettings.gsc` and `dm.gsc` flag with `makeCvarServerInfo`, sorted
   case-folded. VERIFIED live. vcod: `Cvars::remirror` points the cvar table's
-  mirror at CoD2's layout with `cod2::oob::MIRRORED`, and the server writes it
-  after each script frame.
+  mirror at CoD2's layout with `cod2::oob::MIRRORED`; a spawn writes it
+  sorted and the frame's head after a mirrored write (15.4.1.7).
 - The server execs `default_mp.cfg` at startup (`execing default_mp.cfg` in
   the server log), which sets the stock `scr_*` limits: `scr_dm_scorelimit` 50
   where `dm.gsc`'s own default is 100, so `cg_objectiveText` reads
@@ -3278,7 +3278,8 @@ CoD2's registrations keep bits 4 and 8 (`cod2_flag::to_cvar`), and
 and the four the config holds its bit. `Cod2Server::refresh_info_configstrings`,
 first in `configstrings_head`, writes configstring 0 on
 `flag::ANY_SERVERINFO` (`SCRIPT_SERVERINFO`, 0x2000, stands for 0x400)
-and 1 on `flag::SYSTEMINFO`; a spawn writes both and clears the bits; the
+and 1 on `flag::SYSTEMINFO`, then the mirror on `flag::MIRRORED`
+(15.4.1.7); a spawn writes all three and clears the bits; the
 in-place restart, `follow_maxclients` and an rcon `set` write neither.
 `serverinfo` is the fixed list over the live table plus each dvar with the
 script's mark, and `getstatus`, `serverinfo` and `systeminfo` read the live
@@ -3305,6 +3306,69 @@ PROBE lines and every `d 0` and `d 1` in order.
 vcod: `Domain::Color` has retail's line and no bounds; `oob::MIRRORED`
 carries the rendered defaults and `Cod2Server::new` gives
 `COD2_COLOR_DVARS` the domain. Gate `cod2::dvars_ab` replays the query.
+
+#### 15.4.1.7 The mirror after a set
+
+The names `SV_SetConfig` (0x806412c) and `SV_SetConfigDvar` (0x8092abe)
+are INFERRED from their shape; `SV_SetConfigstring` and `Dvar_AddFlags`
+are 15.4.1.5's.
+
+- **The frame's head.** `SV_Frame` tests `dvar_modifiedFlags & 0x100`
+  (0x8096d79), calls `SV_SetConfig(0x8e, 0x60, 0x100)` (0x8096d9e) and
+  clears 0x100 (0x8096da3). VERIFIED (the instructions). A write sets 0x100
+  there only when it changes a dvar whose flags hold it (15.4.1.5, "The
+  modified flags").
+- **The walk.** `SV_SetConfig` walks the dvars from the head pointer
+  0x85abe00 along `[dvar+0x1c]` (0x8064132, 0x806417d), the order
+  `Dvar_InfoString` takes, and calls `SV_SetConfigDvar(first, count, name,
+  value)` for each whose flags (`[dvar+4]`) hold 0x100 (0x8064145..
+  0x8064175). VERIFIED (the instructions).
+- **The slot.** `SV_SetConfigDvar` scans the names from `first` for the
+  first empty slot (0x8092ae8) or one whose name matches, case folded
+  (`strcasecmp` at 0x8092b11). An empty slot takes the name
+  (`SV_SetConfigstring` at 0x8092afd); either way the value goes to the
+  slot `count` past it (0x8092b52). No slot left is `Com_Error(1, ..)`
+  (0x8092b3a). VERIFIED (the instructions). Nothing here clears a slot.
+- **The spawn.** `SV_SpawnServer` sets all 0x800 configstrings to `""`
+  (0x8093711..0x809373e) before its tail writes the mirror (0x8093486,
+  called at 0x8093a51; the walk at 0x809350f), so a spawn's block is sorted.
+  VERIFIED (the instructions). The in-place `fast_restart` clears nothing.
+  INFERRED (no clear on its path was found; not captured).
+- **`makeCvarServerInfo` on a dvar that exists** adds 0x100 through
+  `Dvar_AddFlags` (0x8116c43) and returns (0x8116c48) without reading the
+  value. VERIFIED (the instructions).
+
+Live, retail `cod2_lnxded` 1.3 on mp_toujane, `probe_mirror.gsc` (an rcon
+`set probe_case <case>` makes the script do one call within a frame), a
+`spectate` client in the game, a fresh `COD2_HOME`, the `made by:` line of
+`toujane_mirror.txt` the recipe. The level's block holds the 62 engine
+dvars in 142..203. VERIFIED, the capture:
+
+- **A fresh dvar** (`mz`, `makeCvarServerInfo("zz_probe_mirror", "5")`):
+  nothing.
+- **A mirrored write** (`jh`, `setCvar("jump_height", "40")`): `d 264 40`,
+  then `d 204 zz_probe_mirror`, `d 300 5`, in one message.
+- **Sorted first, made later** (`ma`, `makeCvarServerInfo("aa_probe_mirror",
+  "7")`), **a mark on a dvar that exists** (`pp`, `setCvar("zz_probe_plain",
+  "1")`; `mp`, `makeCvarServerInfo("zz_probe_plain", "9")`): nothing.
+- **The next mirrored write** (`mv`, `setCvar("zz_probe_mirror", "6")`):
+  `d 205 aa_probe_mirror`, `d 301 7`, `d 300 6`, `d 206 zz_probe_plain`,
+  `d 302 1`. `aa_probe_mirror` takes the first empty slot, not slot 142, and
+  `zz_probe_plain` keeps `1`.
+- **The same value** (`ms`): nothing.
+
+vcod: `Cvars` ORs `flag::MIRRORED` into its modified flags when a write
+changes a mirrored cvar, and `makeCvarServerInfo` changes no modified flag.
+`Cod2Server::refresh_info_configstrings` takes the bit at the head and
+sends `Cvars::mirror_writes`' writes in order, each only where it changed;
+`write_engine_configstrings` writes the block sorted at a spawn
+(`Cvars::write_mirror`) and clears the bit; the per-frame copy of the
+script's configstrings leaves the block alone. Gate
+`cod2::dvars_ab::a_fresh_mirrored_dvar_waits_then_takes_the_first_empty_slot_like_retail`
+replays the capture through a client and compares the PROBE lines and
+every mirror `d` in order. Before it, the block was rebuilt sorted every
+frame: `mz` went out at once, and `ma` rewrote every slot from 142 on, 125
+`d` lines.
 
 ### 15.5 Server commands
 
