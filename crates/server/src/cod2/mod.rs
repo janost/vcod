@@ -171,10 +171,10 @@ pub struct Cod2Game {
     /// A load that failed with the level torn down, for the loop to end the
     /// process on ([`crate::engine::GameModule::take_fatal`]).
     fatal: Option<anyhow::Error>,
-    /// `sv_maxclients` as the last spawn's `SV_BoundMaxClients` left it; a
-    /// `fast_restart` restarts in place only while the dvar still reads it,
-    /// retail's modified byte (cod2-protocol.md 15.4.1.3).
-    maxclients_bound: i32,
+    /// The client array's slots past the live `sv_maxclients`, which the
+    /// engine's loops no longer reach: back in `core.clients` when it rises,
+    /// gone at the next spawn (cod2-protocol.md 15.4.1.4).
+    past_maxclients: Vec<Option<Client>>,
     /// The seed each level's `G_InitGame` takes when a test pinned one
     /// ([`Cod2Server::pin_game_seed`]); otherwise a draw off the engine's.
     game_seed: Option<u32>,
@@ -338,6 +338,9 @@ impl conn::ConnGame for Cod2Game {
     fn downloading(c: &Client) -> bool {
         !c.extra.download.name.is_empty()
     }
+    fn flushed(e: &mut Cod2Server) {
+        e.follow_maxclients();
+    }
     fn drop_client(e: &mut Cod2Server, slot: usize, reason: &str) {
         e.drop_client(slot, reason);
     }
@@ -495,7 +498,7 @@ impl Cod2Server {
                 fatal: None,
                 game_log: Default::default(),
                 game_seed: None,
-                maxclients_bound: 0,
+                past_maxclients: Vec::new(),
             },
         };
         // The command line's `map <name>` is the first line tokenized.
@@ -506,6 +509,17 @@ impl Cod2Server {
         s.write_engine_configstrings();
         s.core.sent_configstrings = s.core.configstrings.clone();
         s
+    }
+
+    /// `sv_serverid` and its dvar, as `SV_SpawnServer` (0x8093848) and
+    /// `SV_MapRestart` (0x808bf55) `Dvar_SetInt` it.
+    fn set_server_id(&mut self, id: i32) {
+        self.game.server_id = id;
+        let id = id.to_string();
+        self.game.cvars.set("sv_serverid", &id);
+        if let Some(level) = self.game.level.as_mut() {
+            level.rt.host.cvars.set("sv_serverid", &id);
+        }
     }
 
     /// The live dvar table: the level's once one is loaded, which the
@@ -584,7 +598,7 @@ impl Cod2Server {
         if !gametype.is_empty() {
             self.game.cfg.gametype = gametype.to_string();
         }
-        self.game.server_id = conn::spawn_server_id(self.game.server_id);
+        self.set_server_id(conn::spawn_server_id(self.game.server_id));
         self.game.snap_flags ^= 4;
         let Some(fs) = fs else {
             self.write_engine_configstrings();
@@ -1305,7 +1319,7 @@ impl Cod2Server {
     /// and the slot's `J`, the client its `w`, carried by the zombie's next
     /// messages (17.3). A bot's slot is free at once.
     fn drop_client(&mut self, slot: usize, reason: &str) {
-        let Some(c) = self.core.clients[slot].as_mut() else {
+        let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
             return;
         };
         if c.state == State::Zombie {
