@@ -4,8 +4,9 @@
 //! claymore's damage cone, a flashbang's shares, and a frag's blast on
 //! mp_backlot's destructible sedans (`CanDamage` on an entity), rounds
 //! and a frag meeting a C4 (cod4-collision.md 3.4.1.4), and a blast, a
-//! knife and a blast's line meeting one (3.4.1.5), and a knife and rounds
-//! meeting a fresh corpse (3.4.1.8, 3.4.1.8.1), and a respawned idle's
+//! knife and a blast's line meeting one (3.4.1.5), a knife on a sedan
+//! (3.4.1.5.2), and a knife and rounds meeting a fresh corpse (3.4.1.8,
+//! 3.4.1.8.1), and a respawned idle's
 //! phase after a spell as a spectator (3.4.1.8.2.1). The kill pair's join
 //! (`test_harness::ours_hooked`) with the shooter held still; needs
 //! `COD4_DIR` (docs/research/cod4-combat.md 10.2, 10.3, 13).
@@ -919,35 +920,95 @@ fn a_knife_sets_off_another_players_c4_but_passes_its_own() {
     assert_eq!(gone, vec![false, true]);
 }
 
-/// A knife swing meets a script model by its model's collision
-/// (`G_LocationalTrace` under 0x2806891 meets contents 0x2080): a sedan
-/// before the swinger stops it, the miss event naming the car, and once
-/// open to damage the car takes `meleeDamage` plus `G_rand() % 5`,
-/// `MOD_MELEE`, flags 0, the struck surface's bone the part
-/// (cod4-collision.md 3.4.1.5).
+/// The knife take on a sedan (`knife-sedan-mp_crash-1.7.txt`): the car's
+/// origin and angles, the gunner's origin and view, the miss events'
+/// `(otherEntityNum, parm, origin)` and the open car's `damage` lines
+/// `(amount, means, point, dir, [model, tag, part], iDFlags)`.
+struct KnifeTake {
+    car: (u32, Vec3, Vec3),
+    gunner: (Vec3, Vec3),
+    misses: Vec<(u32, i32, Vec3)>,
+    damage: Vec<(i32, String, Vec3, Vec3, [String; 3], i32)>,
+}
+
+fn knife_take() -> KnifeTake {
+    const TAKE: &str =
+        include_str!("../../../cod4/tests/fixtures/clip/knife-sedan-mp_crash-1.7.txt");
+    let mut car = None;
+    let mut gunner = None;
+    let mut misses = Vec::new();
+    let mut damage = Vec::new();
+    for l in TAKE.lines() {
+        let w: Vec<&str> = l.split_whitespace().collect();
+        let f = |i: usize| w[i].trim_matches(|c| c == '[' || c == ']' || c == ',');
+        let v = |i: usize| {
+            Vec3::new(
+                f(i).parse().unwrap(),
+                f(i + 1).parse().unwrap(),
+                f(i + 2).parse().unwrap(),
+            )
+        };
+        match w.get(..3) {
+            Some(["PROBE", "knifesedan", "placed"]) => {
+                car = Some((w[15].parse().unwrap(), v(16), v(19)));
+            }
+            Some(["PROBE", "knifesedan", "press"]) if gunner.is_none() => {
+                gunner = Some((v(5), v(9)));
+            }
+            Some(["PROBE", "knifesedan", "damage"]) => {
+                let names: Vec<String> = w[16].split('|').map(String::from).collect();
+                damage.push((
+                    w[5].parse().unwrap(),
+                    w[7].to_string(),
+                    v(8),
+                    v(12),
+                    names.try_into().unwrap(),
+                    w[18].parse().unwrap(),
+                ));
+            }
+            Some(["EVENT", _, _]) if w.get(7) == Some(&"EV_MELEE_MISS") => {
+                misses.push((w[11].parse().unwrap(), w[9].parse().unwrap(), v(19)));
+            }
+            _ => {}
+        }
+    }
+    KnifeTake {
+        car: car.unwrap(),
+        gunner: gunner.unwrap(),
+        misses,
+        damage,
+    }
+}
+
+/// The knife take on a sedan on ours (cod4-collision.md 3.4.1.5.2): the
+/// car at retail's origin and angles, the swinger at the gunner's origin
+/// and view. Not open to damage, the swing stops on the car: the miss
+/// event names it at retail's point and no `damage` follows. Open, the
+/// same event, and the car takes `meleeDamage` plus `G_rand() % 5`,
+/// `MOD_MELEE` at retail's point along the view, the base model's empty
+/// model and tag and the struck surface's bone, flags 0.
 #[test]
-fn a_knife_meets_a_sedan_and_damages_it_once_open() {
+fn a_knife_meets_a_sedan_as_retails_did() {
+    let take = knife_take();
+    let (_, car_at, car_angles) = take.car;
+    let (origin, view) = take.gunner;
     let mut car = None;
     let mut swings = Vec::new();
     let ran = run(&mut |level, svs| {
         if svs == ACT_MS {
-            let ps = level.pm_state(1).unwrap();
-            let eye = crate::game::cod4::combat::view_origin(&ps, svs);
-            let yaw = ps.view_angles[1];
-            let [forward, _, _] = vcod_common::x87::angle_vectors_libm(Vec3::new(0.0, yaw, 0.0));
-            let at = eye + forward * 70.0 - Vec3::Z * 30.0;
+            stand_at_view(level, 1, origin, view);
             car = Some(level.rt.with_host(|h, cx| {
                 let name = Value::String(cx.intern_exact("script_model"));
                 let Ok(Value::Entity(id)) = crate::game::builtins::entity::spawn(
                     h,
                     cx,
                     None,
-                    &[name, Value::Vector(at.to_array())],
+                    &[name, Value::Vector(car_at.to_array())],
                 ) else {
                     panic!("no script model");
                 };
                 let angles = cx.intern_folded("angles");
-                let turned = Value::Vector([0.0, yaw + 90.0, 0.0]);
+                let turned = Value::Vector(car_angles.to_array());
                 vcod_gsc::Host::set_field(h, cx, id, angles, turned).unwrap();
                 let model =
                     Value::String(cx.intern_exact("vehicle_80s_sedan1_red_destructible_mp"));
@@ -968,38 +1029,68 @@ fn a_knife_meets_a_sedan_and_damages_it_once_open() {
         }
         if svs == ACT_MS + 200 || svs == ACT_MS + 600 {
             let queued = level.rt.host.engine_notifies.len();
+            let before: Vec<u32> = level.rt.temp_entities().map(|(n, _)| n).collect();
             level.fire_melee_for_test(1);
-            let named = level
+            let misses: Vec<(u32, i32, Vec3)> = level
                 .rt
                 .temp_entities()
-                .any(|(_, te)| te.other == id.0 && te.event == 36);
-            let parts: Vec<String> = level.rt.with_host(|h, cx| {
+                .filter(|(n, te)| !before.contains(n) && te.event == 36)
+                .map(|(_, te)| (te.other, te.parm, Vec3::from(te.origin).trunc()))
+                .collect();
+            let hits: Vec<_> = level.rt.with_host(|h, cx| {
                 h.engine_notifies[queued..]
                     .iter()
                     .filter(|(e, name, _)| *e == id && *name == "damage")
-                    .map(|(_, _, a)| match &a[7] {
-                        Value::String(s) => cx.resolve(*s).to_string(),
-                        _ => String::new(),
+                    .map(|(_, _, a)| {
+                        let s = |v: &Value| match v {
+                            Value::String(s) => cx.resolve(*s).to_string(),
+                            _ => String::new(),
+                        };
+                        let v = |v: &Value| match v {
+                            Value::Vector(v) => Vec3::from(*v),
+                            _ => Vec3::NAN,
+                        };
+                        let int = |v: &Value| match v {
+                            Value::Int(n) => *n,
+                            _ => i32::MIN,
+                        };
+                        let names = [s(&a[5]), s(&a[6]), s(&a[7])];
+                        (int(&a[0]), s(&a[4]), v(&a[3]), v(&a[2]), names, int(&a[8]))
                     })
                     .collect()
             });
-            swings.push((named, damage_notifies(level, id, queued), parts));
+            swings.push((misses, hits));
         }
     });
     if ran.is_none() {
         return;
     }
-    let [(shut, shut_hits, _), (open, hits, parts)] = swings.as_slice() else {
+    println!("ours {swings:?}");
+    let id = car.unwrap().0;
+    // Retail's miss events name its car, 315; ours name ours.
+    let retail_miss = take.misses[0];
+    assert!(
+        take.misses.iter().all(|m| *m == retail_miss),
+        "{:?}",
+        take.misses
+    );
+    assert_eq!(retail_miss.0, take.car.0);
+    let want_miss = (id, retail_miss.1, retail_miss.2);
+    let [(shut, shut_hits), (open, hits)] = swings.as_slice() else {
         panic!("{swings:?}");
     };
-    assert!(*shut && shut_hits.is_empty(), "{swings:?}");
-    assert!(*open, "{swings:?}");
-    let [(damage, means, _, flags)] = hits.as_slice() else {
+    assert_eq!(shut.as_slice(), [want_miss], "{swings:?}");
+    assert!(shut_hits.is_empty(), "{swings:?}");
+    assert_eq!(open.as_slice(), [want_miss], "{swings:?}");
+    let [(damage, means, point, dir, names, flags)] = hits.as_slice() else {
         panic!("{swings:?}");
     };
+    let retail = &take.damage[0];
+    assert!(take.damage.iter().all(|d| (135..140).contains(&d.0)));
     assert!((135..140).contains(damage), "{damage}");
-    assert_eq!((means.as_str(), *flags), ("MOD_MELEE", 0));
-    assert!(parts.iter().all(|p| !p.is_empty()), "{parts:?}");
+    assert_eq!((means, names, *flags), (&retail.1, &retail.4, retail.5));
+    assert!(point.abs_diff_eq(retail.2, 0.01), "{point} {}", retail.2);
+    assert!(dir.abs_diff_eq(retail.3, 1e-5), "{dir} {}", retail.3);
 }
 
 /// A knife swing meets a fresh corpse (`G_LocationalTrace` under
@@ -1181,12 +1272,17 @@ fn spawn_as(level: &mut Cod4Level, slot: usize, state: &str, at: Vec3) {
 /// Puts `slot` at `origin` with the probe's yaw 180, `set_view_pos`'s eye
 /// height taken back off so the origin's bits land as given.
 fn stand_at(level: &mut Cod4Level, slot: usize, origin: Vec3) {
+    stand_at_view(level, slot, origin, Vec3::new(0.0, 180.0, 0.0));
+}
+
+/// [`stand_at`] with the view `angles`.
+fn stand_at_view(level: &mut Cod4Level, slot: usize, origin: Vec3, angles: Vec3) {
     let h = level.pm_state(slot).unwrap().view_height_current;
     let z = (-8..8)
         .map(|k| f32::from_bits((origin.z + h - 1.0).to_bits().wrapping_add_signed(k)))
         .find(|z| z - h + 1.0 == origin.z)
         .unwrap();
-    level.set_view_pos(slot, [origin.x, origin.y, z], [0.0, 180.0, 0.0]);
+    level.set_view_pos(slot, [origin.x, origin.y, z], angles.to_array());
 }
 
 /// The clone take's round rows on ours (cod4-collision.md 3.4.1.8.1,

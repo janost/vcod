@@ -1,0 +1,51 @@
+# Retail cod4_lnxded 1.7 on mp_crash (stock war, devmap, sv_pure 0), 2026-12-04: the knife on a
+# sedan probe, tests/fixtures/gsc/knife_sedan/maps/mp/mp_crash_fx.gsc in an fs_game iwd, its PROBE
+# lines out of games_mp.log, then the gunner's melee events out of his capture (cod4_event_dump,
+# each line `EVENT <ms> t=<server time> ...`) (cod4-collision.md 3.4.1.5.2). In the namespace of
+# cod4-handshake.md 7 (+set g_gametype war +set sv_pure 0 +set vcod_aimz -60
+# +set fs_game mods/<mod> +devmap mp_crash):
+#   cod4_probe 127.0.0.1:PORT out.txt --auth 127.0.0.2 --name shooter --qport 4022 --secs 24
+#     --team axis --class assault_mp,0 --script idle
+#   (3 s later) cod4_probe 127.0.0.1:PORT out.txt --name gunner --qport 4023 --secs 20
+#     --team allies --class assault_mp,0 --script melee --aim-z -60
+# `placed`: time, yaw, the gunner's and the shooter's floor points, the car's number, origin and
+# angles, the side point a level line at 35 met, and the reach and point of the view's 64 units.
+# `press`: time, phase, the gunner's origin and view. `damage`: time, phase, amount, attacker,
+# means, point, direction, model|tag|part, iDFlags, the car's health after.
+PROBE knifesedan spawned 44600 1 -850 2204 254.125
+PROBE knifesedan placed 45650 yaw 270 gunner 1708 -289 68.0029 shooter 1708 -479.289 68 car 315 1708 -359 68.0009 0 360 0 side 1708 -328.644 103.002 reach 46.8693 at 1708 -328.644 103.002
+PROBE knifesedan press 49650 shut 1708 -289 68.0125 view 32.2778 -90.0055 0
+PROBE knifesedan press 50650 shut 1708 -289 68.0125 view 32.2778 -90.0055 0
+PROBE knifesedan press 51650 shut 1708 -289 68.0125 view 32.2778 -90.0055 0
+PROBE knifesedan open 52100
+PROBE knifesedan press 52700 open 1708 -289 68.0125 view 32.2778 -90.0055 0
+PROBE knifesedan press 53700 open 1708 -289 68.0125 view 32.2778 -90.0055 0
+PROBE knifesedan damage 53800 open 139 gunner MOD_MELEE 1708 -328.631 102.98 dir -8.09695e-05 -0.845469 -0.534025 names ||tag_door_left_front flags 0 health 99861
+PROBE knifesedan press 54700 open 1708 -289 68.0125 view 32.2778 -90.0055 0
+PROBE knifesedan press 55700 open 1708 -289 68.0125 view 32.2778 -90.0055 0
+PROBE knifesedan damage 55800 open 137 gunner MOD_MELEE 1708 -328.631 102.98 dir -8.09695e-05 -0.845469 -0.534025 names ||tag_door_left_front flags 0 health 99724
+PROBE knifesedan done
+PROBE knifesedan damage 57800 open 137 gunner MOD_MELEE 1708 -328.631 102.98 dir -8.09695e-05 -0.845469 -0.534025 names ||tag_door_left_front flags 0 health 99587
+PROBE knifesedan damage 59800 open 135 gunner MOD_MELEE 1708 -328.631 102.98 dir -8.09695e-05 -0.845469 -0.534025 names ||tag_door_left_front flags 0 health 99452
+PROBE knifesedan damage 61800 open 135 gunner MOD_MELEE 1708 -328.631 102.98 dir -8.09695e-05 -0.845469 -0.534025 names ||tag_door_left_front flags 0 health 99317
+EVENT 10650 t=49650 ps event 30 EV_MELEE_SWIPE parm 0
+EVENT 10799 t=49800 ps event 31 EV_FIRE_MELEE parm 0
+EVENT 10799 t=49800 entity 316 event 36 EV_MELEE_MISS parm 1 other 315 attacker 0 surf 0 un1 0 at [1707.0, -328.0, 102.0]
+EVENT 12651 t=51650 ps event 30 EV_MELEE_SWIPE parm 0
+EVENT 12801 t=51800 ps event 31 EV_FIRE_MELEE parm 0
+EVENT 12801 t=51800 entity 317 event 36 EV_MELEE_MISS parm 1 other 315 attacker 0 surf 0 un1 0 at [1707.0, -328.0, 102.0]
+EVENT 14701 t=53700 ps event 30 EV_MELEE_SWIPE parm 0
+EVENT 14798 t=53800 ps event 31 EV_FIRE_MELEE parm 0
+EVENT 14798 t=53800 entity 318 event 36 EV_MELEE_MISS parm 1 other 315 attacker 0 surf 0 un1 0 at [1707.0, -328.0, 102.0]
+EVENT 16698 t=55700 ps event 30 EV_MELEE_SWIPE parm 0
+EVENT 16801 t=55800 ps event 31 EV_FIRE_MELEE parm 0
+EVENT 16801 t=55800 entity 319 event 36 EV_MELEE_MISS parm 1 other 315 attacker 0 surf 0 un1 0 at [1707.0, -328.0, 102.0]
+EVENT 18699 t=57700 ps event 30 EV_MELEE_SWIPE parm 0
+EVENT 18802 t=57800 ps event 31 EV_FIRE_MELEE parm 0
+EVENT 18802 t=57800 entity 320 event 36 EV_MELEE_MISS parm 1 other 315 attacker 0 surf 0 un1 0 at [1707.0, -328.0, 102.0]
+EVENT 20648 t=59650 ps event 30 EV_MELEE_SWIPE parm 0
+EVENT 20798 t=59800 ps event 31 EV_FIRE_MELEE parm 0
+EVENT 20798 t=59800 entity 321 event 36 EV_MELEE_MISS parm 1 other 315 attacker 0 surf 0 un1 0 at [1707.0, -328.0, 102.0]
+EVENT 22650 t=61650 ps event 30 EV_MELEE_SWIPE parm 0
+EVENT 22798 t=61800 ps event 31 EV_FIRE_MELEE parm 0
+EVENT 22798 t=61800 entity 323 event 36 EV_MELEE_MISS parm 1 other 315 attacker 0 surf 0 un1 0 at [1707.0, -328.0, 102.0]
