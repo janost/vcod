@@ -10379,7 +10379,7 @@ first on the 24 stalling matches read 405 to 111. VERIFIED (the runs,
   seed 52 (0 stalled either way). Stalled 405 to 270 and deaths less
   kills 49 to 49 pass; falls 32 to 33 fail by seed 104's second fall,
   bot 8 at (3473, 543, 56) at tick 10572, after the crease's jump start
-  moved the match. Not traced. VERIFIED (the print).
+  moved the match. Traced in 3.13.70. VERIFIED (the print).
 - The `stalls` set's 83 is the deck's two windows and seed 1413's bot
   2 at (3592, 185, 616), on master as on every build. VERIFIED (the
   stall lines).
@@ -10389,6 +10389,103 @@ not merged. Left open: the upper deck's cells (an edge that holds only
 from the build's running start at its node, the bot's way out given up
 with no way round), and the crease's way in, the slide off the rib on
 the jump edge 4414 -> 3938.
+
+### 3.13.70 3.13.69's extra fall traced: a fight off mp_ship's ladder head, and the ship sets' fall spots, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release, 1.1,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, on 3.13.69's "stuck, jump" merged with
+master (d825fd2fc). `ship2` seed 104, traced with a temporary per-tick
+print of the bot's route (body, velocity, ground and rungs, goal,
+waypoint, `stop`, enemy in view, the plan's next nodes) in a box round
+the fall.
+
+**Seed 104's second fall.** VERIFIED (the print):
+
+- Bot 8 climbs the ladder at (3369, 503) from the floor at 56 (524 800
+  ms level time). On the rungs at 527 400 ms its goal moves to (4155,
+  552, 96) and the plan made there runs 5607 (3359, 512, 352), the
+  ladder's head, then 13111 (3399, 508, 320) on the ledge, 13118 (3417,
+  511, 320) and the drop to 13124 (3423, 547, 129).
+- An enemy is in view from 527 600 ms. On the deck at (3354, 505, 352)
+  the follower holds the bot on 5607 (`stop`). The fight's footwork
+  closes in past the gun's range (`forward` 127, the enemy about 800
+  off and 256 under) and runs the body east at 174 to 196 units/s. It
+  leaves the ground at (3387, 522, 351) at 528 100 ms, comes down past
+  the ledge at 320 and dies on the floor at (3473, 543, 56), 15 damage
+  (tick 10572).
+- No jump start is in it: the plan was made on the rungs, which start at
+  a ladder's end (`NavGraph::nearest_ladder_end`), not at
+  `walkable_start`'s node. INFERRED (the code). The 3.13.69 rule moved
+  the match at the crease (about tick 10040), and the moved match met an
+  older fall spot.
+
+**The fall spots.** A temporary print of every body more than 250
+under the last ground it stood on, with that spot, the tick, the
+waypoint and whether an enemy was in view there, over the 34 `ship1`,
+`ship2`, `ship3` and `ship1r` matches whose b4f415e1e rows hold a
+suicide, all 31 of the baseline's ship falls among them. On this build
+they hold 32 falls (the `MOD_FALLING` lines), every one of 3.13.69's 33
+but the `stalls` set's, at these spots. VERIFIED (the print, the kill
+lines):
+
+| Spot | Matches | Falls | Damage |
+|---|---|---|---|
+| The two ladder heads beside the 320 ledges, (3361 to 3367, 515 to 517, 352) and (3361 to 3365, -381 to -386, 352), bound for the ledge's node (3399, 508, 320) or (3399, -380, 320), or held on the head | `ship1` 57, 61; `ship2` 104, 120, 121; `ship1r` 32, 50 | 7 | 15 or 16 |
+| The ladder head (4992, 513, 375), its back down to (4966, 544, 56) | `ship1` 16, 18; `ship2` 78, 132; `ship3` 211 | 5 | 27 |
+| 20 others, at most two at one spot | | 20 | 2 to 110 |
+
+- At the first spot the bodies leave the deck's lip and come down past
+  the ledge; 4 of the 7 had an enemy in view there. Seed 61's bot walks
+  off at 91 to 100 units/s with an enemy in view, seed 120's at 91 to
+  100 just off the rungs, seed 57's at 143 to 169; seed 121's at 190
+  units/s stops dead across at x 3389, 348 high, and drops straight
+  down. VERIFIED (the print). 3.13.37 traced the ledge's lip from the
+  east; this is the way onto it from the deck. INFERRED (the nodes).
+- Seed 16 at the second spot: the bot comes onto the head at 187 units/s
+  while its plan is made again (no path for two ticks, at rest on the
+  last waypoint), slows to 72 units/s and leaves the ground north of the
+  lip at (4993, 518, 375). Its fall is 319, 27 damage, which kills only
+  a hurt bot. VERIFIED (the print).
+
+**Held in a fight.** Two builds over "stuck, jump", each keeping the
+walk's keys (turned to the aim, `walk::rekey`) in a fight while the bot
+is held. A temporary test held the change: an engaged bot with an enemy
+900 off and 264 under closes in (`forward` 127) unless held, and held
+its keys stay at 0. VERIFIED (the test, run both ways on "every stop").
+Seed 104 played no fall on either build. VERIFIED (the runs).
+
+- "Every stop": any `BotView::stop`.
+- "The follower's hold": only `Follower::holding` and the jump wait
+  (`Follower::jump_wait`), a flag of its own on the view.
+
+Measured against the b4f415e1e baseline, the `default` sets: stalled,
+gated, kills, deaths, falls, suicides. "Stuck, jump" is 3.13.69's
+column. VERIFIED (the runs, `compare.sh`):
+
+| Set | master | stuck, jump | every stop | the follower's hold |
+|---|---|---|---|---|
+| `ship1` | 73, 114, 13001, 13008, 7, 7 | 73, 114, 13001, 13008, 7, 7 | 43, 90, 13045, 13055, 8, 10 | 42, 42, 13070, 13079, 9, 9 |
+| `ship2` | 126, 172, 12857, 12868, 10, 11 | 30, 53, 12850, 12862, 11, 12 | 58, 76, 12857, 12869, 9, 12 | 109, 237, 12928, 12936, 7, 8 |
+| `ship3` | 44, 69, 12867, 12873, 6, 6 | 44, 69, 12860, 12866, 6, 6 | 174, 232, 12881, 12895, 10, 14 | 168, 264, 12858, 12868, 10, 10 |
+| `ship1r` | 79, 117, 12973, 12983, 8, 10 | 40, 68, 12984, 12993, 8, 9 | 28, 84, 12929, 12944, 14, 15 | 93, 301, 12838, 12849, 11, 11 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4084, 0, 1 | 0, 0, 4073, 4074, 0, 1 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 | 0, 61, 2975, 2986, 0, 0 | 0, 0, 2905, 2921, 0, 1 |
+| Total | 405, 472, 58708, 58757, 32, 34 | 270, 304, 58705, 58754, 33, 34 | 386, 543, 58770, 58834, 42, 52 | 495, 844, 58672, 58728, 38, 40 |
+
+- "Every stop" moves 341 of the 1120 rows and fails on falls (32 to 42)
+  and deaths less kills (49 to 64). "The follower's hold" moves 312 and
+  fails on all three: stalled 405 to 495, falls 32 to 38, deaths less
+  kills 49 to 56. VERIFIED (the runs). INFERRED: the fight's keys run
+  through every ship match where a held bot fights, so either build
+  redraws most of them, and the totals swing further than one fall.
+  Neither is kept.
+
+"Stuck, jump" stays held on its branch, failing by seed 104's one fall:
+an older spot the moved match ran into, not the rule's jump start. Left
+open: the two ladder heads beside the 320 ledges, the ladder head at
+(4992, 513, 375), and the footwork's close-in and strafe keys, which no
+drop stops.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
