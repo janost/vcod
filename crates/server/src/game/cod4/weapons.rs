@@ -141,7 +141,7 @@ pub fn gun_bits(set: impl Iterator<Item = bool>) -> u16 {
 /// takes the slot of the first earlier weapon with its name, slot 0 weapon
 /// 0's; the walk capture's `beretta_mp`, weapon 11, reads clip 11 and ammo
 /// 9, VERIFIED live, cod4-hud.md 9).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Cod4Weapons {
     pub defs: Vec<WeaponDef4>,
     ammo_names: Vec<String>,

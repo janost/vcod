@@ -480,12 +480,13 @@ impl Cod4Level {
 
     /// What the next level keeps (`G_GetSavePersist`, cod4-map-cycle.md
     /// 1): `game[]` and every `pers[]` under `savePersist`, and on a
-    /// `fast_restart` (`restart`) the compiled scripts, the item registry
-    /// and the world sector tree, which the engine keeps
-    /// (cod4-collision.md 3.4.1.5.1.1).
+    /// `fast_restart` (`restart`) the compiled scripts, the item registry,
+    /// the world sector tree (cod4-collision.md 3.4.1.5.1.1) and the
+    /// registered weapons (cod4-handshake.md 2.1.3), which the engine keeps.
     pub fn take_carry(&self, restart: bool) -> crate::game::script::Carry {
         let all = self.rt.take_carry();
         let keep = self.rt.host.save_persist;
+        let c4 = self.rt.host.cod4();
         crate::game::script::Carry {
             game: all.game.filter(|_| keep),
             pers: if keep { all.pers } else { Vec::new() },
@@ -493,6 +494,7 @@ impl Cod4Level {
             scripts: all.scripts.filter(|_| restart),
             area: all.area.filter(|_| restart),
             gametype: all.gametype,
+            cod4_weapons: restart.then(|| (c4.weapons.clone(), c4.table.clone())),
             ..Default::default()
         }
     }

@@ -1405,6 +1405,10 @@ otherwise.
   `SV_AddServerCommand` squashes only unsent ones; a squash of one already
   read moved the next level's team menu under the acknowledge, so no bot
   played past a map change.
+- A `fast_restart` keeps the registered weapons (`Carry::cod4_weapons`)
+  as it keeps the configstrings. A restart that registers them again from
+  `defaultweapon_mp` sends 2258 and 2314 to every client; retail sends
+  neither (`cod4-handshake.md` 2.1.3).
 
 ### CoD4 movement and collision
 
