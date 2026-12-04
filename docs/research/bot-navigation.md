@@ -10509,8 +10509,9 @@ first on the 24 stalling matches read 405 to 111. VERIFIED (the runs,
   2 at (3592, 185, 616), on master as on every build. VERIFIED (the
   stall lines).
 
-No build passes the merge rule; "stuck, jump" is held on its branch and
-not merged. Left open: the upper deck's cells (an edge that holds only
+No build passes the merge rule alone; "stuck, jump" was held, then
+merged with 3.13.71's ladder heads, where the two pass together. Left
+open: the upper deck's cells (an edge that holds only
 from the build's running start at its node, the bot's way out given up
 with no way round), and the crease's way in, the slide off the rib on
 the jump edge 4414 -> 3938.
@@ -10722,6 +10723,9 @@ a way back down the ladder while the view is turned off it. VERIFIED
 (the print). 158, 4 and 41 are not traced. The heads still hold at least
 7 lethal falls on this build, in other matches; none traced is the
 footwork's.
+
+The rule merged with 3.13.69's "stuck, jump": the code is the last
+column's build.
 
 Left open: the retreat's keys and the route's at these heads
 (`retreat_keys` rekeys the path's keys, which no brink stops);
