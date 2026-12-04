@@ -5,7 +5,8 @@
 //! mp_backlot's destructible sedans (`CanDamage` on an entity), rounds
 //! and a frag meeting a C4 (cod4-collision.md 3.4.1.4), and a blast, a
 //! knife and a blast's line meeting one (3.4.1.5), and a knife and rounds
-//! meeting a fresh corpse (3.4.1.8, 3.4.1.8.1). The kill pair's join
+//! meeting a fresh corpse (3.4.1.8, 3.4.1.8.1), and a respawned idle's
+//! phase after a spell as a spectator (3.4.1.8.2.1). The kill pair's join
 //! (`test_harness::ours_hooked`) with the shooter held still; needs
 //! `COD4_DIR` (docs/research/cod4-combat.md 10.2, 10.3, 13).
 
@@ -1158,6 +1159,25 @@ fn clone_takes(text: &str) -> Vec<CloneTake> {
     takes
 }
 
+/// The probes' `spawnBot` and `spectate`: `slot`'s `sessionstate` set to
+/// `state`, then `spawn` at `at` with yaw 180 and health 100.
+fn spawn_as(level: &mut Cod4Level, slot: usize, state: &str, at: Vec3) {
+    let id = level.rt.client_entity(slot).unwrap();
+    level.rt.with_host(|h, cx| {
+        let field = cx.intern_folded("sessionstate");
+        let value = Value::String(cx.intern_exact(state));
+        h.write_field(cx, id, field, value).unwrap();
+        let args = [
+            Value::Vector(at.to_array()),
+            Value::Vector([0.0, 180.0, 0.0]),
+        ];
+        let me = Some(vcod_gsc::Target::Entity(id));
+        crate::game::builtins::entity::spawn(h, cx, me, &args).unwrap();
+        let health = cx.intern_folded("health");
+        h.write_field(cx, id, health, Value::Int(100)).unwrap();
+    });
+}
+
 /// Puts `slot` at `origin` with the probe's yaw 180, `set_view_pos`'s eye
 /// height taken back off so the origin's bits land as given.
 fn stand_at(level: &mut Cod4Level, slot: usize, origin: Vec3) {
@@ -1215,25 +1235,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 assert_eq!(level.kill_command(0), None);
             }
             if svs == spawn_ms {
-                let id = level.rt.client_entity(0).unwrap();
-                level.rt.with_host(|h, cx| {
-                    let state = cx.intern_folded("sessionstate");
-                    let playing = Value::String(cx.intern_exact("playing"));
-                    h.write_field(cx, id, state, playing).unwrap();
-                    let args = [
-                        Value::Vector(ground.to_array()),
-                        Value::Vector([0.0, 180.0, 0.0]),
-                    ];
-                    crate::game::builtins::entity::spawn(
-                        h,
-                        cx,
-                        Some(vcod_gsc::Target::Entity(id)),
-                        &args,
-                    )
-                    .unwrap();
-                    let health = cx.intern_folded("health");
-                    h.write_field(cx, id, health, Value::Int(100)).unwrap();
-                });
+                spawn_as(level, 0, "playing", ground);
             }
             if svs == kill_ms {
                 for s in 0..2 {
@@ -1369,4 +1371,56 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
         assert_eq!(damage, retail);
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
+}
+
+/// The spectator end frame probe on ours (cod4-collision.md 3.4.1.8.2.1):
+/// a spectator's end frame runs no anim. A client dead 500 ms and then a
+/// spectator holds his death anim and restarts the idle at the respawn, as
+/// a dead one does; one made a spectator in the frame he dies never takes
+/// the death anim, and his last life's idle runs on into the next. A second
+/// past each respawn the idle's node time is retail's.
+#[test]
+fn a_spectators_end_frame_leaves_his_tree_to_the_respawn() {
+    let ground = Vec3::new(429.0, 126.0, f32::from_bits(0x4306_a455));
+    let above = ground + Vec3::new(0.0, 0.0, 64.0);
+    let mut first = None;
+    let mut idle = Vec::new();
+    let ran = run_held(&[0], &mut |level, svs| {
+        if svs == ACT_MS {
+            assert_eq!(level.kill_command(0), None);
+            first = Some(level.level_time() + 500);
+        }
+        let Some(at) = first else {
+            return;
+        };
+        // The probe's times past its first spawn (2750): late from 4750,
+        // early from 7250.
+        match level.level_time() - at {
+            0 | 3500 | 5500 => spawn_as(level, 0, "playing", ground),
+            2000 => assert_eq!(level.kill_command(0), None),
+            2500 => spawn_as(level, 0, "spectator", above),
+            t @ (4500 | 6500) => {
+                let [(_, legs), _] = level.player_leaves_for_test(0).unwrap();
+                let leaves: Vec<_> = legs
+                    .iter()
+                    .map(|l| (l.clip.clone(), l.time.to_bits(), l.weight.to_bits()))
+                    .collect();
+                idle.push((t, leaves));
+                if t == 4500 {
+                    assert_eq!(level.kill_command(0), None);
+                    spawn_as(level, 0, "spectator", above);
+                }
+            }
+            _ => {}
+        }
+    });
+    if ran.is_none() {
+        return;
+    }
+    let alert = |time: u32| vec![("pb_stand_alert".to_string(), time, 1f32.to_bits())];
+    // Retail's `late after` and `early after` trees.
+    assert_eq!(
+        idle,
+        [(4500, alert(0x3d5c_ac46)), (6500, alert(0x3e2b_4fe0))]
+    );
 }

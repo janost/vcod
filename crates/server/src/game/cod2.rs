@@ -135,6 +135,22 @@ pub fn level_world(
     }
 }
 
+/// The latched dvars a level load registers again, which takes the
+/// waiting value: `SV_SpawnServer`'s and `G_InitGame`'s (0x8092518,
+/// 0x8092dbf, 0x8108536, 0x8108567). `com_hunkMegs` and the `loc_*` ones
+/// register only at startup and keep theirs waiting (cod2-protocol.md
+/// 15.4.1.2).
+pub const LATCHED_AT_LOAD: &[&str] = &["sv_maxclients", "g_gametype"];
+
+/// `G_InitGame`'s registrations (`builtins::cvar::COD2_DVARS`) over
+/// `cvars`: a command-line value is clamped into its dvar's domain, or
+/// reset to the default on a cheat-protected one (`Cvars::constrain`).
+pub fn register_game_dvars(cvars: &mut crate::cvars::Cvars) {
+    for &(name, default, domain, flags) in crate::game::builtins::cvar::COD2_DVARS {
+        cvars.register_domain(name, default, domain, flags);
+    }
+}
+
 /// `codescripts/struct::InitStructs`, then one `CreateStruct` per
 /// `script_struct` block in lump order with the block's keys written onto
 /// the struct it returns (cod2-gsc-diff.md 2.4). A key keeps its Radiant
@@ -351,6 +367,10 @@ pub struct Cod2Init {
     /// The last level's [`MapParts`], taken when they are this map's over
     /// the same paks.
     pub parts: Option<Rc<MapParts>>,
+    /// The cvars' `g_gametype` stands over the script's gametype: a
+    /// `fast_restart` keeps the running script while the dvar reads what
+    /// `SV_SetGametype` set (cod2-protocol.md 15.4.1.3).
+    pub keep_gametype_dvar: bool,
 }
 
 /// What a load builds off the map and the paks alone, the same for every
@@ -595,13 +615,14 @@ impl Cod2Level {
                 ..Rules::default()
             };
             drop(p);
-            cvars.set("g_gametype", gametype);
-            cvars.set("mapname", map);
-            // `G_InitGame`'s registrations: a command-line value off the
-            // domain is clamped into it.
-            for &(name, default, domain) in crate::game::builtins::cvar::COD2_DVARS {
-                cvars.register_domain(name, default, domain);
+            if !init.keep_gametype_dvar {
+                cvars.set("g_gametype", gametype);
             }
+            // `G_InitGame`'s registrations take a latched value; on a
+            // `fast_restart` the running gametype stays.
+            cvars.apply_latched_of(LATCHED_AT_LOAD);
+            cvars.set("mapname", map);
+            register_game_dvars(&mut cvars);
             let configstrings = init
                 .configstrings
                 .unwrap_or_else(|| vec![String::new(); vcod_cod2::net::ops::MAX_CONFIGSTRINGS]);

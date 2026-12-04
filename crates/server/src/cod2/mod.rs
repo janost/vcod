@@ -171,6 +171,10 @@ pub struct Cod2Game {
     /// A load that failed with the level torn down, for the loop to end the
     /// process on ([`crate::engine::GameModule::take_fatal`]).
     fatal: Option<anyhow::Error>,
+    /// `sv_maxclients` as the last spawn's `SV_BoundMaxClients` left it; a
+    /// `fast_restart` restarts in place only while the dvar still reads it,
+    /// retail's modified byte (cod2-protocol.md 15.4.1.3).
+    maxclients_bound: i32,
     /// The seed each level's `G_InitGame` takes when a test pinned one
     /// ([`Cod2Server::pin_game_seed`]); otherwise a draw off the engine's.
     game_seed: Option<u32>,
@@ -363,7 +367,7 @@ impl conn::ConnGame for Cod2Game {
     const FF_KC: [&'static str; 2] = ["scr_friendlyfire", "scr_killcam"];
     fn names(e: &Cod2Server) -> [&str; 3] {
         let cfg = &e.game.cfg;
-        [&cfg.hostname, &cfg.map, &cfg.gametype]
+        [&cfg.hostname, &cfg.map, e.live_cvars().get("g_gametype")]
     }
     fn pure(e: &Cod2Server) -> bool {
         e.pure()
@@ -439,11 +443,21 @@ impl Cod2Server {
         // `sv_maxclients` tops out at 64, the level's client slots.
         cfg.max_clients = cfg.max_clients.clamp(1, crate::server::MAX_CLIENTS);
         let mut cvars = crate::cvars::Cvars::new();
-        // Set as well as registered: 1.1's table already holds `gamename`,
-        // `protocol` and `shortversion` at its own values.
+        // Over 1.1's table, which already holds `gamename`, `protocol` and
+        // `shortversion` at its own values and defaults.
         for (name, value) in oob::ENGINE_CVARS {
-            cvars.register(name, value);
-            cvars.set(name, value);
+            cvars.reregister(name, value);
+        }
+        // CoD2's flags, not 1.1's, decide what the console refuses.
+        {
+            use crate::cvars::flag;
+            cvars.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT);
+        }
+        for &(name, flags) in oob::DVAR_FLAGS {
+            cvars.add_cod2_flags(name, flags);
+        }
+        for &(name, domain, flags) in oob::COM_INIT_DOMAINS {
+            cvars.constrain(name, domain, flags);
         }
         cvars.remirror(&PROTOCOL_118.cs, oob::MIRRORED);
         cvars.set("sv_hostname", &cfg.hostname);
@@ -481,6 +495,7 @@ impl Cod2Server {
                 fatal: None,
                 game_log: Default::default(),
                 game_seed: None,
+                maxclients_bound: 0,
             },
         };
         // The command line's `map <name>` is the first line tokenized.
@@ -493,13 +508,18 @@ impl Cod2Server {
         s
     }
 
-    /// Why the live table refuses `name value`: the level's once one is
-    /// loaded, where the game registered its dvars' domains.
-    fn cvar_refusal(&self, name: &str, value: &str) -> Option<String> {
+    /// The live dvar table: the level's once one is loaded, which the
+    /// script writes.
+    fn live_cvars(&self) -> &crate::cvars::Cvars {
         match self.game.level.as_ref() {
-            Some(level) => level.rt.host.cvars.refusal(name, value),
-            None => self.game.cvars.refusal(name, value),
+            Some(level) => &level.rt.host.cvars,
+            None => &self.game.cvars,
         }
+    }
+
+    /// Why the live table refuses `name value`.
+    fn cvar_refusal(&self, name: &str, value: &str) -> Option<String> {
+        self.live_cvars().refusal(name, value)
     }
 
     /// `+set name value` before the level loads, or an rcon `set`.
@@ -538,6 +558,8 @@ impl Cod2Server {
     /// the load read. `fs` `None` runs a bare server: no world, no script,
     /// the spectators float at the origin.
     pub fn load(&mut self, fs: Option<Rc<Pk3Fs>>) -> anyhow::Result<()> {
+        self.game.fs = fs.clone();
+        self.set_gametype();
         self.load_with(fs, crate::game::cod2::Cod2Init::default())
     }
 
@@ -548,8 +570,16 @@ impl Cod2Server {
         init: crate::game::cod2::Cod2Init,
     ) -> anyhow::Result<()> {
         self.game.fs = fs.clone();
-        // `SV_SetGametype`: the load runs the `g_gametype` set now
-        // (`--set g_gametype=`, a rotation's).
+        // `SV_Init`'s registrations, after the command line's `+set`s: the
+        // first clamps them (cod2-protocol.md 15.4.1.1).
+        for &(name, domain, flags) in oob::SV_INIT_DOMAINS {
+            self.game.cvars.constrain(name, domain, flags);
+        }
+        self.game
+            .cvars
+            .apply_latched_of(crate::game::cod2::LATCHED_AT_LOAD);
+        self.change_max_clients();
+        // `SV_SetGametype` set the `g_gametype` the load runs.
         let gametype = self.game.cvars.get("g_gametype");
         if !gametype.is_empty() {
             self.game.cfg.gametype = gametype.to_string();
@@ -666,12 +696,15 @@ impl Cod2Server {
             .iter()
             .map(|n| (n.to_string(), self.game.cvars.get(n).to_string()))
             .collect();
+        // The live dvars: a `fast_restart` that took a latched `g_gametype`
+        // keeps the old script running (cod2-protocol.md 15.4.1.3).
+        let live = self.live_cvars();
         pairs.push(("mapname".into(), self.game.cfg.map.clone()));
-        pairs.push(("g_gametype".into(), self.game.cfg.gametype.clone()));
+        pairs.push(("g_gametype".into(), live.get("g_gametype").to_string()));
         pairs.push(("sv_hostname".into(), self.game.cfg.hostname.clone()));
         pairs.push((
             "sv_maxclients".into(),
-            self.game.cfg.max_clients.to_string(),
+            live.get("sv_maxclients").to_string(),
         ));
         info_sorted(pairs)
     }
@@ -1797,6 +1830,8 @@ fn info_sorted(mut pairs: Vec<(String, String)>) -> String {
 
 #[cfg(test)]
 mod cycle_tests;
+#[cfg(test)]
+mod dvars_ab;
 #[cfg(test)]
 mod house_tests;
 #[cfg(test)]

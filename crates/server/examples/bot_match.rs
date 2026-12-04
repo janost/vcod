@@ -42,6 +42,10 @@
 //! gametype's spawns, whose script aborts the level, is skipped with a line
 //! on stderr.
 //!
+//! `VEHICLES=0|1` sets `vc_bot_vehicles` for every CoD1 match (UO): run it
+//! twice for the off/on comparison `bot_vehicles` prints per seed. That
+//! example stays for its own columns and the baselines taken with it.
+//!
 //! `AXIS_SKILL=` / `ALLIES_SKILL=` add the bots per side at those
 //! `vc_bot_skill` levels, half each (dm: `SKILLS=a,b,...`, one bot per
 //! entry); without them `BOTS` join by balance at `vc_bot_skill`. An arm
@@ -195,6 +199,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("JOBS", "4", Kind::Count, "matches run in parallel"),
     ("SET", "", Kind::Text, "name=value,... cvars"),
     ("UO", "0", Kind::Flag, "CoD1: a United Offensive server"),
+    (
+        "VEHICLES",
+        "",
+        Kind::Pick(&["0", "1"]),
+        "UO: vc_bot_vehicles for every match (unset: the server's default)",
+    ),
     (
         "SKILLS",
         "",
@@ -1741,6 +1751,8 @@ fn main() {
                 let (k, v) = kv.split_once('=').expect("SET name=value");
                 (k.to_string(), v.to_string())
             })
+            // VEHICLES= goes last, so it wins over a SET=vc_bot_vehicles=.
+            .chain(crate::knob("VEHICLES").map(|v| ("vc_bot_vehicles".to_string(), v)))
             .collect(),
         console,
         verbose: env("VERBOSE", "0") == "1",

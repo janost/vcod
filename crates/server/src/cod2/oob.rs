@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use std::time::Instant;
 
 use super::{Cod2Server, State};
+use crate::cvars::Domain;
 use crate::rcon::Redirect;
 use crate::server::bot_admin;
 
@@ -16,6 +17,8 @@ pub(super) const ENGINE_CVARS: &[(&str, &str)] = &[
     ("gamename", "Call of Duty 2"),
     ("protocol", "118"),
     ("shortversion", "1.3"),
+    // `SV_Init`'s default; the config's hostname is set over it.
+    ("sv_hostname", "CoD2Host"),
     ("scr_friendlyfire", "0"),
     ("scr_killcam", "1"),
     ("sv_allowAnonymous", "0"),
@@ -62,6 +65,87 @@ pub(super) const ENGINE_CVARS: &[(&str, &str)] = &[
     ("g_maxDroppedWeapons", "16"),
     // Where `download` finds its files: the install, set by `main.rs`.
     ("fs_basepath", ""),
+];
+
+/// `Com_Init`'s domains over [`ENGINE_CVARS`] rows: name, domain, flags
+/// (cod2-protocol.md 15.4.1). These dvars exist before the command line's
+/// first pass of `+set`s, which they refuse (15.4.1.1).
+pub(super) const COM_INIT_DOMAINS: &[(&str, Domain, u16)] = &[
+    ("dedicated", Domain::Int(0, 2), 0x1040),
+    ("timescale", Domain::Float(0.001, 1000.0), 0x1088),
+];
+
+/// `SV_Init`'s domains over the engine dvars vcod registers: name, domain,
+/// flags (cod2-protocol.md 15.4.1). `SV_Init` runs after the command
+/// line's first pass of `+set`s, so it clamps those (15.4.1.1).
+pub(super) const SV_INIT_DOMAINS: &[(&str, Domain, u16)] = &[
+    ("protocol", Domain::Int(118, 118), 0x1044),
+    ("sv_privateClients", Domain::Int(0, 64), 0x1004),
+    ("sv_maxclients", Domain::Int(1, 64), 0x1025),
+    ("sv_punkbuster", Domain::Bool, 0x1015),
+    ("sv_maxRate", Domain::Int(0, 25000), 0x1005),
+    ("sv_minPing", Domain::Int(0, 999), 0x1005),
+    ("sv_maxPing", Domain::Int(0, 999), 0x1005),
+    ("sv_floodProtect", Domain::Bool, 0x1005),
+    ("sv_allowAnonymous", Domain::Bool, 0x1004),
+    ("sv_disableClientConsole", Domain::Bool, 0x1008),
+    ("sv_voice", Domain::Bool, 0x100d),
+    ("sv_voiceQuality", Domain::Int(0, 9), 0x1008),
+    ("sv_cheats", Domain::Bool, 0x1018),
+    ("sv_pure", Domain::Bool, 0x100c),
+    ("sv_timeout", Domain::Int(0, 1800), 0x1000),
+    ("sv_zombietime", Domain::Int(0, 1800), 0x1000),
+    ("sv_allowDownload", Domain::Bool, 0x1001),
+    ("sv_reconnectlimit", Domain::Int(0, 1800), 0x1001),
+    ("sv_kickBanTime", Domain::Float(0.0, 3600.0), 0x1000),
+    ("sv_wwwDownload", Domain::Bool, 0x1001),
+    ("sv_wwwDlDisconnected", Domain::Bool, 0x1001),
+];
+
+/// The engine's registrations with a flag the console refuses or holds on
+/// that no domain table here carries: name, flags, each dvar's registrations
+/// OR'd (`tools/re/cod2_dvars.py`, cod2-protocol.md 15.4.1.2). They mark the
+/// rows the table has; the rest a console `set` creates, as on retail it
+/// would refuse.
+pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
+    ("com_errorMessage", 0x1040),
+    ("com_errorTitle", 0x1040),
+    ("fixedtime", 0x1080),
+    ("viewlog", 0x1080),
+    ("sv_paused", 0x1040),
+    ("cl_paused", 0x1040),
+    ("sv_running", 0x1040),
+    ("version", 0x1040),
+    ("shortversion", 0x1044),
+    ("fs_game", 0x101c),
+    ("g_gametype", 0x1024),
+    ("mapname", 0x1044),
+    ("sv_serverid", 0x1048),
+    ("sv_iwds", 0x1048),
+    ("sv_iwdNames", 0x1048),
+    ("sv_referencedIwds", 0x1048),
+    ("sv_referencedIwdNames", 0x1048),
+    ("com_expectedHunkUsage", 0x1040),
+    ("fs_copyfiles", 0x1010),
+    ("fs_cdpath", 0x1010),
+    ("fs_basepath", 0x1010),
+    ("fs_basegame", 0x1010),
+    ("fs_homepath", 0x1010),
+    ("fs_restrict", 0x1010),
+    ("fs_ignoreLocalized", 0x10a0),
+    ("com_hunkMegs", 0x1021),
+    ("arch", 0x1040),
+    ("username", 0x1040),
+    ("ttycon", 0x1010),
+    ("net_ip", 0x1010),
+    ("net_port", 0x1010),
+    ("net_noudp", 0x1010),
+    ("gamename", 0x1044),
+    ("gamedate", 0x1040),
+    ("sv_mapname", 0x1044),
+    ("loc_language", 0x1021),
+    ("loc_forceEnglish", 0x1021),
+    ("loc_translate", 0x1020),
 ];
 
 /// Configstring 0's dvars besides the map, gametype, hostname and slot
@@ -436,23 +520,33 @@ impl Cod2Server {
                     self.console_set(name, &value, out);
                 }
             }
-            name => match self.game.cvars.lookup(name) {
+            name => match self.live_cvars().query(name) {
                 Some(_) if args.len() >= 2 => self.console_set(name, &args[1..].join(" "), out),
-                Some((n, v, d)) => out.print(&format!("\"{n}\" is:\"{v}^7\" default:\"{d}^7\"\n")),
+                Some(query) => out.print(&query),
                 None => log::info!("cod2: unknown command {line:?}"),
             },
         }
     }
 
-    /// A console write of a dvar: `set_cvar`, but a file root
-    /// (`crate::cvars::FILE_ROOTS`) prints the dvar set's refusal
-    /// (0x80b2c22) and keeps its value, as a dvar does with a value off its
-    /// domain (`Cvars::refusal`).
+    /// A console write of a dvar (0x80b2afa): `set_cvar`, unless the live
+    /// table refuses it (`Cvars::cod2_refusal`: off the domain, read only,
+    /// write protected, cheat protected) or the dvar latches, when the
+    /// value waits in both tables for the next load (cod2-protocol.md
+    /// 15.4.1.2). A file root (`crate::cvars::FILE_ROOTS`) is refused even
+    /// with no row to carry its flag.
     fn console_set(&mut self, name: &str, value: &str, out: &mut Redirect) {
-        if crate::cvars::is_file_root(name) {
-            out.print(&format!("{name} is write protected.\n"));
-        } else if let Some(msg) = self.cvar_refusal(name, value) {
+        if let Some(msg) = self.live_cvars().cod2_refusal(name, value) {
             out.print(&msg);
+        } else if crate::cvars::is_file_root(name) {
+            out.print(&format!("{name} is write protected.\n"));
+        } else if let Some(msg) = self.game.cvars.cod2_latch(name, value) {
+            let msg = match self.game.level.as_mut() {
+                Some(level) => level.rt.host.cvars.cod2_latch(name, value).flatten(),
+                None => msg,
+            };
+            if let Some(msg) = msg {
+                out.print(&msg);
+            }
         } else {
             self.set_cvar(name, value);
         }

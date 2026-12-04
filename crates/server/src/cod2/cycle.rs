@@ -7,6 +7,7 @@ use std::rc::Rc;
 use vcod_common::asset_source::{AssetSource, RawFile};
 
 use vcod_common::pk3::Pk3Fs;
+use vcod_common::text::atoi;
 
 use super::{Cod2Server, State};
 use crate::game::cod2::{Cod2Init, Cod2Level};
@@ -71,16 +72,7 @@ impl Cod2Server {
     /// through `ClientConnect`. Each gets its gamestate when its next
     /// message carries the old id (`client_packet`).
     pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
-        // A gametype with no script fails before the teardown, so the
-        // level serving stays (as CoD1's `LoadFailure::KeptLevel`).
-        let gametype = match self.game.level.as_ref() {
-            Some(level) => level.rt.host.cvars.get("g_gametype"),
-            None => self.game.cvars.get("g_gametype"),
-        };
-        if self.game.level.is_some() && !self.gametype_script_exists(gametype) {
-            log::error!("cod2: no script for gametype {gametype}; the level stays");
-            return Ok(());
-        }
+        self.set_gametype();
         let p = crate::tick_profile::phase("load/carry");
         let (carry, rigs, parts) = match self.game.level.as_ref() {
             Some(level) => {
@@ -157,28 +149,26 @@ impl Cod2Server {
     }
 
     /// `SV_MapRestart(1)` (0x808be3e), `fast_restart` and the script's
-    /// `map_restart`: with the gametype unchanged the level restarts in
-    /// place, `sv_serverid`'s low nibble stepped, three 100 ms frames, then
-    /// for every client `B` (no `savePersist`) or `n`, `ClientConnect` and
-    /// for one in the world `ClientBegin`. No gamestate: the configstrings
-    /// the restart wrote go out as `d` and its server commands as they
-    /// are, ahead of the `B`, the new id as `d 1` on the next frame. A changed gametype spawns the server
-    /// instead, `savePersist` dropped.
+    /// `map_restart`: `SV_SetGametype`, then, unless `sv_maxclients` changed
+    /// since the last spawn, the level restarts in place with the running
+    /// gametype's script: `sv_serverid`'s low nibble stepped, three 100 ms
+    /// frames, the slots cut to the new `sv_maxclients`, then for every
+    /// client `B` (no `savePersist`) or `n`, `ClientConnect` and for one in
+    /// the world `ClientBegin`. No gamestate: the configstrings the restart
+    /// wrote go out as `d` and its server commands as they are, ahead of the
+    /// `B`, the new id as `d 1` on the next frame. A changed `sv_maxclients`
+    /// spawns the server instead, `savePersist` dropped (cod2-protocol.md
+    /// 15.4.1.3).
     pub(super) fn fast_restart(&mut self) -> anyhow::Result<()> {
-        let Some(level) = self.game.level.as_ref() else {
+        if self.game.level.is_none() {
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
-        };
+        }
+        self.set_gametype();
+        let level = self.game.level.as_mut().expect("a level");
         self.game.cvars = level.rt.host.cvars.clone();
-        if !self
-            .game
-            .cvars
-            .get("g_gametype")
-            .eq_ignore_ascii_case(&self.game.cfg.gametype)
-        {
-            if let Some(level) = self.game.level.as_mut() {
-                level.rt.host.save_persist = false;
-            }
+        if atoi(self.game.cvars.get("sv_maxclients")) != self.game.maxclients_bound {
+            level.rt.host.save_persist = false;
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
         }
@@ -199,9 +189,14 @@ impl Cod2Server {
                 configstrings: Some(configstrings),
                 rigs,
                 parts,
+                keep_gametype_dvar: true,
                 ..Default::default()
             },
         )?;
+        // `G_InitGame` took a latched `sv_maxclients`, and the engine's
+        // loops stop there from now on.
+        let n = atoi(self.live_cvars().get("sv_maxclients"));
+        self.resize_slots(n);
         // What the restart's `G_InitGame` and frames wrote and sent goes
         // out ahead of the `n` (retail's sd capture: `d 13`, `d 3`, `d 12`,
         // `H 0`, `G 0`, `n`).
@@ -229,6 +224,75 @@ impl Cod2Server {
         }
         self.write_engine_configstrings();
         Ok(())
+    }
+
+    /// `SV_SetGametype` (0x80924fa): `g_gametype`'s registration takes a
+    /// latched value; a running level with `savePersist` keeps its own
+    /// gametype, else `g_gametype`'s lowered goes; one with no script
+    /// prints retail's line and `dm` goes (cod2-protocol.md 15.4.1.3).
+    pub(super) fn set_gametype(&mut self) {
+        self.game.cvars.apply_latched_of(&["g_gametype"]);
+        let persist = match self.game.level.as_mut() {
+            Some(level) => {
+                level.rt.host.cvars.apply_latched_of(&["g_gametype"]);
+                level.save_persist()
+            }
+            None => false,
+        };
+        let mut gametype = if persist {
+            self.game.cfg.gametype.clone()
+        } else {
+            self.live_cvars().get("g_gametype").to_string()
+        }
+        .to_ascii_lowercase();
+        if !self.gametype_script_exists(&gametype) {
+            log::info!("g_gametype {gametype} is not a valid gametype, defaulting to dm");
+            gametype = "dm".into();
+        }
+        self.set_cvar("g_gametype", &gametype);
+    }
+
+    /// `SV_ChangeMaxClients` (0x8092eee) at a spawn: `SV_BoundMaxClients`
+    /// (0x8092d92) takes a latched `sv_maxclients` and lifts it to the
+    /// highest slot in use past `CS_ZOMBIE`, plus one, so no client is
+    /// cut; the slots follow (cod2-protocol.md 15.4.1.3).
+    pub(super) fn change_max_clients(&mut self) {
+        self.game.cvars.apply_latched_of(&["sv_maxclients"]);
+        let count = self
+            .core
+            .clients
+            .iter()
+            .rposition(|c| c.as_ref().is_some_and(|c| c.state != State::Zombie))
+            .map_or(1, |i| i + 1);
+        let n = atoi(self.game.cvars.get("sv_maxclients"));
+        if n < count as i32 {
+            self.game.cvars.set("sv_maxclients", &count.to_string());
+        }
+        let n = atoi(self.game.cvars.get("sv_maxclients"));
+        self.game.maxclients_bound = n;
+        self.resize_slots(n);
+    }
+
+    /// The client slots at `n` (`sv_maxclients`, clamped to vcod's slots).
+    /// A slot cut goes without a word: retail's loops just stop short of
+    /// it, and a client past them hears nothing again. Retail's array
+    /// stays put on a `fast_restart` and one that grows segfaults it; vcod
+    /// grows the slots.
+    fn resize_slots(&mut self, n: i32) {
+        let n = (n.max(1) as usize).min(crate::server::MAX_CLIENTS);
+        for slot in n..self.core.clients.len() {
+            let Some(c) = self.core.clients[slot].take() else {
+                continue;
+            };
+            log::info!("cod2: client {slot} past sv_maxclients {n}, cut off");
+            if c.bot
+                && let Some(b) = self.game.bots.as_mut()
+            {
+                b.remove(slot);
+            }
+        }
+        self.core.clients.resize_with(n, || None);
+        self.game.cfg.max_clients = n;
     }
 
     /// Whether `gametype`'s script reads: `maps/mp/gametypes/<g>.gsc` in
@@ -306,6 +370,8 @@ impl Cod2Server {
     /// `map_restart` (`SV_MapRestart(0)`): `savePersist` dropped and the
     /// current map spawned again, a full load with a new gamestate.
     pub(super) fn map_restart(&mut self) -> anyhow::Result<()> {
+        // `SV_MapRestart`'s own `SV_SetGametype` runs before the drop.
+        self.set_gametype();
         if let Some(level) = self.game.level.as_mut() {
             level.rt.host.save_persist = false;
         }
@@ -370,6 +436,9 @@ impl Cod2Server {
         // `G_InitGame`'s `srand` and the script's generator share one seed:
         // retail's wall clock in ms, here a draw (cod2-combat.md 9.6).
         init.carry.seed = Some(u64::from(self.game_seed()));
+        // One dvar table on retail: `G_InitGame` registers into the
+        // engine's, which the level copies.
+        crate::game::cod2::register_game_dvars(&mut self.game.cvars);
         let mut level = Cod2Level::load_level(
             fs,
             parts,
@@ -380,6 +449,10 @@ impl Cod2Server {
             Cod2Init { overlay, ..init },
         )
         .context("loading the level")?;
+        // The level's copy took the latched values (a `fast_restart`'s).
+        self.game
+            .cvars
+            .apply_latched_of(crate::game::cod2::LATCHED_AT_LOAD);
         laps.lap("level");
         let p = crate::tick_profile::phase("load/spawn frames");
         for _ in 0..super::SPAWN_FRAMES {

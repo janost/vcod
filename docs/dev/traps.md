@@ -1240,6 +1240,13 @@ otherwise.
   the turn (bot-navigation.md 3.13.24). A turn blocked again after a
   back-off that made no ground in contact gets the driver out: backed
   off again, the riders sat to the 5 s of contact (3.13.30).
+- A tank driven into a face backs off steered, and its far end can
+  swing into the walls beside it: the contact runs on through the
+  back-off, and the next contact back-off, counted from its end, comes
+  after the riders' 5 s exit. A straight back-off was measured and not
+  kept (bot-navigation.md 3.13.59). Every probe sweeps every think
+  whichever way the hull moves, and a hull whose two passes strike faces
+  on opposite corners keeps its committed pose under every key (3.13.59).
 - A hull with no room for the box of its half length where it stands
   plans first with the nodes behind it within `LOOK_AHEAD` shut out
   (`plan_route`'s `behind`). Set off behind, it turned in place in
@@ -1290,7 +1297,16 @@ otherwise.
 
 ### CoD2 map cycle
 
-- None yet beyond `cod2-protocol.md` 15.7 above.
+- A `fast_restart` (every script `map_restart`) restarts in place whatever
+  `g_gametype` reads: the running script runs again under the new value.
+  Only a changed `sv_maxclients` spawns. A test that wants the new
+  gametype's script runs `map_restart` or `map`. `cfg.gametype` is the
+  running script; serverinfo and `getinfo` read the dvar
+  (`cod2-protocol.md` 15.4.1.3).
+- `EngineCore::clients` follows `sv_maxclients` at each load: a spawn
+  lifts the dvar to the highest slot in use, an in-place restart cuts the
+  slots past it. Index a slot through `clients.len()`, never
+  `cfg.max_clients` from startup (15.4.1.3).
 
 ### CoD2 movement and collision
 
@@ -1313,12 +1329,23 @@ otherwise.
 
 ### CoD2 script
 
-- A dvar the level registered with a domain (`COD2_DVARS`) refuses a
-  `set` off it with only a log line: a test that wants
-  `g_maxDroppedWeapons 0` gets the value it had. Set it before the load,
-  where the registration clamps it (`cod2-combat.md` 6.3.1.1). A value it
-  takes reads back rendered: `07` reads `7`, `7.50` reads `7.5`
-  (`cod2-protocol.md` 15.4.1).
+- A dvar registered with a domain (`COD2_DVARS`, `cod2::oob`'s
+  `SV_INIT_DOMAINS`) refuses a `set` off it with only a log line: a test
+  that wants `g_maxDroppedWeapons 0` gets the value it had. Set it before
+  the load, where the registration clamps it (`cod2-combat.md` 6.3.1.1),
+  with two exceptions. A cheat-flagged one (`jump_*`, `player_*`, `bg_*`,
+  `g_friendlyfireDist`, `g_mantleBlockTimeBuffer`) resets to its default
+  there while `sv_cheats` is 0, even on its domain. `timescale` and
+  `dedicated` are registered in `Cod2Server::new`, before the command line,
+  so they refuse it. A value it takes reads back rendered: `07` reads `7`,
+  `7.50` reads `7.5`, a bool's `5` reads `1` (`cod2-protocol.md` 15.4.1,
+  15.4.1.1).
+- The console's `set` (`exec("set ...")`, rcon) is not the script's: it
+  refuses read-only, write-protected and, with `sv_cheats` 0, cheat dvars,
+  and `sv_maxclients` and `g_gametype` wait for the next load (`set
+  g_gametype sd` reads the old value until a `map_restart`, `map` or
+  `fast_restart`). A test that wants a value now calls `set_cvar`
+  (`cod2-protocol.md` 15.4.1.2).
 - `cod2-efx.md` 6.6 (script effects on the server: the `_union.scale`
   word) sits between script and rendering.
 

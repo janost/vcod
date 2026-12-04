@@ -309,6 +309,11 @@ games. The guide is [bots.md](bots.md).
   persistence for (S&D's round restart) runs the old gametype again and
   leaves the `set` waiting. On 1.5 and UO that restart, or a map change
   under the same request, drops the `set`, as retail does.
+- On CoD2 both latch the same way, and `fast_restart` takes them too,
+  keeping the running gametype. A latched `sv_maxclients` changes the
+  cvar only: the slot count stays the startup's. The console refuses a
+  read-only, write-protected or (without `sv_cheats`) cheat cvar with
+  retail's line, `dedicated is read only.` and kin.
 
 ## Controls
 
