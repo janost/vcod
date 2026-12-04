@@ -33,6 +33,7 @@ impl Server {
             })
             .collect();
         let crewed = self.crewed_vehicles(teams);
+        let nav = self.game.module.driver.nav.clone();
         let Some(rt) = self.game.module.script.as_mut() else {
             return;
         };
@@ -96,7 +97,13 @@ impl Server {
                     // the goal swung back, and it was picked again
                     // (bot-objectives.md 10.22).
                     let walked_to = targets.contains(&(*slot, id.0));
+                    // Nor one with no node near: no walk gets a waypoint to
+                    // it, and none drives off it (bot-navigation.md 3.13.65).
+                    let off_graph = nav
+                        .as_ref()
+                        .is_some_and(|g| g.goal_node(spot.origin).is_none());
                     if (walked_to || spot.gap(view.origin) < reach)
+                        && !off_graph
                         && crate::game::vehicle::seat::usable(host, cx, id, *slot)
                     {
                         view.vehicles.push(spot);

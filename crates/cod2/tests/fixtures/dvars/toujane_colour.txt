@@ -1,0 +1,78 @@
+# map mp_toujane
+# made by: SRV='+set g_TeamColor_Axis ".25 .25 .75" +set g_TeamColor_Allies "2 -1 0.5"' RCON='g_TeamColor_Axis|g_TeamColor_Allies|set g_TeamColor_Allies ".25 .25 .75"|g_TeamColor_Allies|set g_TeamColor_Allies "0.1 0.2"|g_TeamColor_Allies|set g_TeamColor_Allies "0.1 0.2 0.3 0.4"|g_TeamColor_Allies|set g_TeamColor_Allies "0.1 0.2 0.3 0.4 0.5"|g_TeamColor_Allies|set g_TeamColor_Allies "2 -1 0.5"|g_TeamColor_Allies|set g_TeamColor_Allies "1"|g_TeamColor_Allies|set g_TeamColor_Allies "a b c"|g_TeamColor_Allies|set g_TeamColor_Allies ""|g_TeamColor_Allies|set g_TeamColor_Allies "0.5 0.5 1 0.5"|g_TeamColor_Allies|set g_TeamColor_Axis ".25 .25 .75 .25"|g_TeamColor_Axis' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/dvars/probe_engine_dvars.gsc (retail cod2_lnxded 1.3, pure, defaults, a fresh COD2_HOME, 2026-12-04)
+PROBE cmd sv_maxRate 0
+PROBE cmd sv_maxPing 0
+PROBE cmd sv_timeout 240
+PROBE cmd sv_zombietime 2
+PROBE cmd sv_reconnectlimit 3
+PROBE cmd sv_privateClients 0
+PROBE cmd sv_voiceQuality 1
+PROBE cmd sv_kickBanTime 300
+PROBE cmd timescale 1
+PROBE cmd sv_floodProtect 1
+PROBE cmd jump_height 39
+PROBE cmd jump_stepSize 18
+PROBE cmd g_friendlyfireDist 256
+PROBE cmd g_mantleBlockTimeBuffer 500
+PROBE cmd g_antilag 1
+PROBE set jump_height 500 39
+PROBE set jump_height 60.50 60.5
+PROBE set player_breath_snd_delay 3 1
+PROBE set bg_foliagesnd_slowinterval -1 1500
+PROBE set player_dmgtimer_flinchTime 2000 2000
+PROBE set g_antilag 5 1
+PROBE set g_antilag 0.5 0
+PROBE set g_allowVote -3 1
+PROBE set g_deadChat abc 0
+PROBE set voice_localEcho 2 1
+PROBE set sv_floodProtect 2 1
+PROBE set sv_maxRate 25001 0
+PROBE set sv_kickBanTime -1 300
+PROBE set sv_voiceQuality 07 7
+PROBE done
+# rcon g_TeamColor_Axis
+< "g_TeamColor_Axis" is: "0.25098 0.25098 0.74902 0^7" default: "1 0.501961 0.501961 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "1 0 0.501961 0^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Allies ".25 .25 .75"
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "0.25098 0.25098 0.74902 0^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Allies "0.1 0.2"
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "0.101961 0.2 0 0^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Allies "0.1 0.2 0.3 0.4"
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "0.101961 0.2 0.301961 0.4^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Allies "0.1 0.2 0.3 0.4 0.5"
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "0.101961 0.2 0.301961 0.4^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Allies "2 -1 0.5"
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "1 0 0.501961 0^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Allies "1"
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "1 0 0 0^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Allies "a b c"
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "0 0 0 0^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Allies ""
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "0 0 0 0^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Allies "0.5 0.5 1 0.5"
+# rcon g_TeamColor_Allies
+< "g_TeamColor_Allies" is: "0.501961 0.501961 1 0.501961^7" default: "0.501961 0.501961 1 1^7"
+<   Domain is any 4-component color, in RGBA format
+# rcon set g_TeamColor_Axis ".25 .25 .75 .25"
+# rcon g_TeamColor_Axis
+< "g_TeamColor_Axis" is: "0.25098 0.25098 0.74902 0.25098^7" default: "1 0.501961 0.501961 1^7"
+<   Domain is any 4-component color, in RGBA format
