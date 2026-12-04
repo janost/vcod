@@ -9913,7 +9913,7 @@ suicides. VERIFIED (the runs, `compare.sh`):
 Left open: the crate top's walk on east, a knife edge a bot pins on; the
 stall circle's spell avoiding an edge whose node the bot passed from
 another floor; bot 8's door spell; the jumps up in the room at 338; UO
-mp_carentan seed 26's point goal mapped across a wall.
+mp_carentan seed 26's point goal mapped across a wall (3.13.67).
 
 ### 3.13.65 mp_kharkov's SU-152 past the graph's box: a walk to board it with no waypoint, 2026-12-04
 
