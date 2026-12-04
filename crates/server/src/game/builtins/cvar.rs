@@ -86,10 +86,11 @@ pub fn get_cvar_float(
 /// `setcvar("g_TeamName_Allies", &"MPSCRIPT_AMERICAN")` reaches the
 /// gamestate as `MPSCRIPT_AMERICAN\x15`
 /// (`tests/fixtures/configstrings/mp_carentan-sd.txt`, slots 223 and 224).
-/// On 1.5, UO and CoD2 a true third argument also marks the cvar
+/// On 1.5, UO, CoD2 and CoD4 a true third argument also marks the cvar
 /// serverinfo, after the set, until the next level load
 /// ([`crate::cvars::flag::SCRIPT_SERVERINFO`]; CoD2's load clears only
-/// some, cod2-protocol.md 15.4.1.5).
+/// some, cod2-protocol.md 15.4.1.5; CoD4's `setDvar`, cod4-handshake.md
+/// 2.1).
 pub fn set_cvar(
     host: &mut GameHost,
     cx: &mut Cx,

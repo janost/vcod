@@ -1018,7 +1018,6 @@ impl Cod4Server {
         };
         if self.game.cvars().lookup(&args[1]).is_none() {
             self.game.cvars_mut().register(&args[1], &args[2]);
-            self.write_engine_configstrings();
         }
         self.game
             .domains
