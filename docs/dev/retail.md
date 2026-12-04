@@ -50,8 +50,12 @@ them on vcod.
   `SetupCallbacks()` line and sets `level.script`. `DEVELOPER` and
   `PRE_MAP_ARGS='+set developer 0'` set the cvar (it must come before the
   map); a runtime error shows as `PROBE_FATAL` only at `developer 1`, below
-  it the engine logs a stack trace and runs on. `PROBE_UNTIL`, `PORT` (28975)
-  and `SECS` work as for CoD2. `GDB_PY=<absolute path>` runs the server under
+  it the engine logs a stack trace and runs on. `PROBE_UNTIL`, `PORT` (28975),
+  `SECS`, `RCON` (password `probe`) and `CLIENT` work as for CoD2. `CLIENT`
+  takes `cod4_probe` by absolute path (the server's shell runs in its
+  tree), its `server command <n>: <text>` lines printed as `C <n> <text>`,
+  and needs `DEVELOPER=0`: at 1 the server refuses every connect
+  (`cod4-handshake.md` 1, 2.1). `GDB_PY=<absolute path>` runs the server under
   gdb with that script; `tools/re/cod4_trace_gdb.py` logs each
   `physicsTrace`, `playerPhysicsTrace` and `bulletTrace` with its `trace_t`,
   the kernel arm that wrote its fraction last and what the builtin returns
