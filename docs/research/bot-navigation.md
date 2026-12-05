@@ -10379,6 +10379,8 @@ post, now planned to as its own node, is INFERRED and not traced.
 Left open: the pin at (4735.39, 612.63, -3.63), which mp_citystreets
 seed 10 still reaches: a body held at rest on the ground under every
 move key has no way out, and whether retail holds it is not measured.
+3.13.75 measures it: the body is off the ground, retail holds it too,
+and a jump into the mantle north of it frees it.
 mp_carentan's mantle loop under `koth`.
 
 ### 3.13.69 mp_ship's crease under the hold beam and the upper deck's cells, traced; a stuck start's jump, measured and held, 2026-12-04
@@ -11062,6 +11064,311 @@ head onto its ledge at pace or off the catch line (the falls without an
 enemy, which include 3.13.71's slow turn off the north ladder's top,
 `ship2` 120), and a body that stands by the drop with its run still on
 it.
+
+### 3.13.75 mp_citystreets' curb pin: held in the air on retail too, a jump into the offered mantle, 2026-12-05
+
+3.13.68's open item: `sab` mp_citystreets seed 10's bot 0 at rest at
+(4735.39, 612.6255, -3.6305838), between the curb's slope and the face
+north of it, 622 stalled bot-ticks in the a49a90b4c baseline.
+
+**Off the ground, not on it.** 3.13.68's print read `groundEntityNum`
+1023, which is 1.7's `ENTITYNUM_NONE`; the world is 1022
+(`vcod_cod4::pmove::ENTITYNUM_WORLD`). VERIFIED (the code). So the body
+is held at rest in the air, the case `Bot::wedged` counts, and the
+`kill` it then asks for is refused without `sv_cheats` (3.13.44.4, whose
+way out through the team menu was held off master). VERIFIED (the code).
+
+**Retail holds it too.** I ran 3.13.44.4's placement probe on retail
+1.7's `cod4_lnxded`, on loopback inside `unshare -rn`, with mp_citystreets
+and a probe gametype that adds one test client. Two changes: the `PROBE
+place` line carries the origin as f32 bits (0x4593fb1f, 0x44192808,
+0xc0685b7c), and the breakpoint at 0x8175460 logs the client's
+playerstate before each `ClientThink`: the origin's bits, the velocity,
+`pm_flags` (+0xc) and `groundEntityNum` (+0x70). Each run is one frame
+with no keys at the placed origin, then 8 frames (400 ms) of one key set
+at one yaw, set by `setPlayerAngles` with the cmd's angles cleared.
+VERIFIED (the run):
+
+- With no keys, and with forward at the 16 yaws 0 to 337.5 in steps of
+  22.5, the body keeps the bits it was placed at, with
+  `groundEntityNum` 1023 and velocity 0. The exception is yaw 22.5, which
+  slides it to (4735.9331, 612.7286, -3.6815) and holds it there. Back,
+  both strafes, and crouch with forward, all at yaw 0, hold it too.
+- Jump with no move key at yaws 90, 112.5, 135 and 157.5 starts a mantle
+  (`pm_flags` 4). After the 8 frames the body is at (4730.7568,
+  636.6302, 20.7971), on the face's top. At the other 12 yaws it stays.
+  Forward with jump mantles at the same four yaws and ends at (4730.7568,
+  638.0302, 20.7971) at 90 and at (4729.7349, 637.6519, 20.7971) at 135.
+
+From the same bits, with the same cmds and the mantle clips installed,
+vcod's 1.7 pmove over the clip map gives every one of those ends to the
+bit. VERIFIED (`curb_pin::citystreets_curb_pin_holds_and_mantles_as_retail`).
+The hold is retail's. The only way out is the mantle up the face north
+of the body (normal (0.190, -0.981, 0.034), 3.13.68), whose yaw square
+into it, 101, lies among the four. INFERRED (the yaws). 3.13.68's lib
+test saw no jump free it because it ran without the mantle clips
+installed. INFERRED (`Rules::default` takes the installed clips; my
+first run without them mantled at no yaw).
+
+**The rule.** `BotView::climb_offered` reads pmove's mantle hint
+(`ps.mantle.flags`' `HINT`, which `Mantle_Check` sets while the view
+faces a climb it would take: `vcod_cod4::pmove::mantle::check`). CoD1 and
+CoD2 leave it false. A body held at rest in the air for
+`HELD_SPLIT_TICKS` (`Bot::held`) with a climb offered presses jump
+(`Bot::think`). A held body's heading comes from its stall spells, so
+the hint comes up once a spell faces the face. VERIFIED (the code).
+
+- `a_body_held_in_the_air_jumps_into_an_offered_climb`: no jump with no
+  climb offered, and a jump from the 4th held tick with one. VERIFIED
+  (the test).
+- `cod4_bot_held_by_citystreets_curb_climbs_out` places a bot on
+  mp_citystreets `war` at the pin. With the rule it is 16 units out 91
+  ticks later. Without it the bot is still there after 1200 ticks.
+  VERIFIED (the test, run both ways).
+- In `sab` seed 10, a temporary print of the rule's jumps reads one, at
+  (4735.39, 612.6255, -3.630583) after 12 held ticks, and the match
+  stalls 0. VERIFIED (the run).
+
+**Measured.** Retail has no bots; measured on vcod-server only, release,
+`measure.sh` against the 84633bc2d baseline, `cod4census` and
+`default`. Stalled bot-ticks, falls and deaths less kills, base >
+branch. VERIFIED (the runs, `compare.sh`):
+
+| set | stalled | falls | deaths - kills |
+|---|---|---|---|
+| `cod4census` | 1209 > 587 | 0 > 0 | 421 > 421 |
+| `default` | 385 > 385 | 31 > 31 | 47 > 47 |
+| total | 1594 > 972 | 31 > 31 | 468 > 468 |
+
+`default` replays the base match for match. Six `cod4census` matches
+move: `sab` mp_citystreets seed 10 from 622 stalled to 0, and five with
+no stall either way (`dom` mp_broadcast 8, `koth` mp_crash_snow 2, `war`
+mp_crash 2 and 6, mp_creek 4), redrawn after a bot's jump changed the
+flow. VERIFIED (the rows). The rule passes the merge rule.
+
+### 3.13.76 mp_rocket's jumps up in the room at 338: a spent jump taken again from the foot, measured and held, 2026-12-05
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, master 84633bc2d. 3.13.73 traced the spent jump
+against the face and left it open: the three jumps up from (9217, 5951,
+338) and (9260, 5948, 338) onto the 371 tops at (9217, 5904) and (9264,
+5909).
+
+**Replayed.** 1.1 seed 46, with a temporary print of each edge given up
+and a per-tick print of each bot in the room (origin, velocity, waypoint,
+jump cue, edge under way, `Follower::jumped`, `idle`): the three jumps are
+given up 10 times in the match, every time by an unstick spell, the body
+at y 5930 to 5934. Two courses. VERIFIED (the print):
+
+- Bot 8, on the jump from (9217, 5951) to (9217, 5904), comes onto the
+  foot at 190 units/s heading south, stops in a tick at (9223.7, 5959.7)
+  against bot 2, jumps there on its pinned ticks, rises to 367.6 and comes
+  down at (9228.6, 5955.6, 338.1). With the jump spent it walks at the
+  top's node, into the face at y 5930.1, and stands pinned 14 ticks until
+  the spell.
+- Bot 2, on the jump from (9260, 5948) to (9217, 5904), steered at the
+  edge's aim (9222, 5898), runs past the foot into the face at (9253.1,
+  5930.7), slides west along it at 82 to 109 units/s and jumps where the
+  slide stops, (9219.9, 5930.1). Its z velocity drops from 170 to 0 at
+  360.1 and it falls back. INFERRED: the box meets the lip over the face,
+  3.13.22's "rises to 359".
+
+**The rule tried.** `Follower::back_to_foot`, on the tick a body lands:
+the jump edge under way's jump spent, the body on the ground within a
+step of the foot's height and not on the top's floor, and the walk on
+from there at its pace (`walk_with`, no jump) not arriving. Then the foot
+is the waypoint again, held (`Follower::held`, `stops_on`) until the body
+rests on it, the jump is cued again, and the edge is passed from there by
+`edge_holds`' re-proof as any held node is; once an edge
+(`Follower::rejumped`). 3.13.22 tried one more jump from rest on the foot after any spent jump and did not keep it; this one adds the landing and the walk on as conditions. On seed 46 the three jumps are given up once,
+all edges 85 to 31. VERIFIED (the print). Bot 2's retry: it rests on the
+foot, runs at the aim, stops against the face at (9243.0, 5930.1), jumps
+there and lands on the top at (9242.8, 5929.8, 371.1). VERIFIED (the
+print). UO mp_chateau `re` seeds 0 to 31: stalled 196 to 157; the rule
+fires on 3.13.22's stair from spots where the walk on is `Blocked` (x 1061 to 1109) or needs a jump (x 1034, 1045); from (1039.7, 956.9), 3.13.22's landing, the walk on arrives without a jump and the rule stays off. VERIFIED (the runs, the print).
+
+**Measured, the rule as above**, against the 84633bc2d baseline's rows,
+`ship1` to `ship3`: stalled 241 to 324, falls 21 to 38, deaths less kills
+23 to 40; 70, 71 and 72 of the 72 matches moved. VERIFIED (the runs,
+`compare.sh`). With the rule's test printed and the rule off, over 1.1
+`ship` seeds 1 to 12 it holds 207 times: 192 jumps up, 5 jumps down, 10 level jumps; 16 of them at one spot, a body come down at (5817.6, 596.8,
+56) off the jump from (5860.6, 576, 56) to (5820.9, 576, 76). Over 1.1
+mp_rocket `re` seeds 1 to 24, 130 times. VERIFIED (the print).
+
+**Narrowed.** Besides the above: a jump up (the top more than a step
+over the foot), the body walled off from the top (`straight_sweep` to it
+stops short), floor the whole way back to the foot (`straight_floor`),
+and the jump from rest on the foot, at the edge's aim, landing. With the
+rule off it holds 7 times over the 12 `ship` seeds and 82 over the 24
+mp_rocket seeds: 63 on the room's three jumps, 16 on the jumps up to (9175, 6000, 371) and (9175, 6048, 371) north of it, and one each on three others: two up to 379 at x 9024 and (10514, 6047, 160) to (10560, 6001, 193). VERIFIED
+(the print).
+`nav::follower::tests::a_spent_jump_fallen_back_beside_the_face_goes_back_to_the_foot_once`
+(mp_rocket, bot 2's spot) fails without it; 
+`a_spent_jump_whose_walk_on_arrives_walks_on` (UO mp_chateau's stair)
+holds both ways. VERIFIED (the tests, run both ways).
+
+**Given up, narrowed.** The same print over 1.1 mp_rocket `re` seeds 1
+to 48, the rule off against on: the room's three jumps given up 158 times
+against 29, all edges 1669 against 1553, `stalled` 0 against 53; the rule
+holds 168 times. UO seeds 0 to 31: 29 against 2, 1407 against 1215,
+`stalled` 57 against 87; it holds 106 times. VERIFIED (the print, the
+runs).
+
+**Measured, narrowed**, `tmp/mg/measure.sh` sets `rocket_re`, `default`
+and `cod4census` against the 84633bc2d baseline: stalled, falls, deaths
+less kills, base > rule. VERIFIED (the runs, `compare.sh`):
+
+| Set | Matches | Stalled | Falls | Deaths less kills |
+|---|---|---|---|---|
+| `rocket_re` | 112 | 61 > 140 | 0 > 0 | 17 > 20 |
+| `default` | 1120 | 385 > 391 | 31 > 33 | 47 > 49 |
+| `cod4census` | 1260 | 1209 > 1224 | 0 > 0 | 421 > 425 |
+| Total | 2492 | 1655 > 1755 | 31 > 33 | 485 > 494 |
+
+`compare.sh`: FAIL on all three counts. By set: `rocket11` 0 > 53,
+`rocketuo` 57 > 87, `carentanre` 4 > 0; `ship1` 114 > 97, `ship2` 85 >
+93, `ship3` 42 > 66, `ship1r` 61 > 37, `arnhem32` 0 > 15; CoD4 `koth`
+285 > 230, `dom` 107 > 177, `war`, `sd` and `sab` level.
+
+- VERIFIED (the rows): about half of each `ship` set's 72 matches move
+  (38, 39, 47 and 35), and their falls move by one in 25 of them, up in
+  13. The rule holds under once a `ship` match; a match it touches is
+  redrawn.
+- VERIFIED (the rows): CoD4 `koth` and `dom` move 55 down and 70 up;
+  the rule holds on CoD4's maps too. Not traced.
+- VERIFIED (the stall lines): the new mp_rocket windows stand under jumps other than the three: 1.1 seed 11's bot 6 at (9146, 6000, 338) under
+  the jumps up to (9175, 6000, 371) from (9113, 6048, 338) and (9114,
+  5952, 296), 3.13.73's most-given-up edge; seed 27's at (9192, 6043,
+  338). UO seed 16's 57 at the crate top (3.13.72) stay; seed 30's bot 4
+  adds 30 at (9220, 6060, 338).
+
+The rule fails the merge rule on all three counts. It is held on its
+branch, not merged. It ends the
+pins it was written for, but every match it moves meets mp_rocket's and
+mp_ship's other stall and fall spots or misses them, and the totals swing
+by more than the room's pins weigh: on master those add no 12 s window.
+3.13.72's held crate-top rule has new windows under these three jumps (rocket11 seed 33, rocketuo seed 17). This retry would end pins of that kind there; the two rules were not measured together. INFERRED.
+
+Left open: the jumps up to (9175, 6000, 371), where the redrawn matches
+stalled; why the bot's jump from against the face at x 9220 meets the lip
+where the jump from (9243, 5930.1) clears it.
+
+### 3.13.77 mp_ship's walks onto the 320 ledges taken from rest on the head, measured and held, 2026-12-05
+
+Retail has no bots; measured on vcod-server only, release, 1.1,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, against master 84633bc2d (the code of
+3.13.74's master). 3.13.74's open item: the route's own run from the
+heads 5607 (3359, 512, 352) and 5385 (3359, -384, 352) onto the ledge
+nodes 13111 (3399, 508, 320) and 13099 (3399, -380, 320). I traced it
+with a temporary per-tick print of the route (body, velocity, ground and
+rungs, waypoint, the plan's next edges, `stop`, enemy, keys) in a box
+round each head, and with a print of every body that came 250 under the
+last ground it stood on, with the spot it left and its waypoint there.
+
+**The traced falls on master.** VERIFIED (the print, the kill lines):
+
+- `ship2` seed 120 (bot 4): the bot tops out of the north ladder at
+  (3364.1, 517.5, 352) moving west at 113 units/s, keys `forward` -127
+  and `right` -64. The head is in `REACH` on that first tick on the
+  ground and is passed at once, so the waypoint is 13111. The body
+  turns, leaves the deck at (3369.8, 514) at 94, an enemy seen for two
+  ticks sends the plan back to 5607 in the air, and the body stops on
+  the ledge's face at x 3397.9 and falls.
+- `ship3` seeds 214 (bot 0) and 158 (bot 6): after a back down given up
+  at the lip, a new goal passes 5607 from 4 to 6 east of the node at 15
+  to 21 units/s. The body leaves the deck at 55 to 86 and falls short;
+  both plans flip back west in the air.
+- `ship2` seed 121 (bot 4): a teammate standing on the south ledge at
+  (3419, -378), held for the drop on from 13099, stops the 190 units/s
+  runner in the air at x 3389. A block, not the run, which 3.13.74 read
+  as a run south of the catch line.
+
+**The ledge's catch.** Walks over mp_ship's world in a temporary lib
+test. VERIFIED (the walks):
+
+- A run straight east off the north deck catches the ledge only with
+  its centre at y 510 or south. At y 512 and north it falls at every
+  pace to 190.
+- From rest on 5607 the walk at 13111 lands.
+- A run straight east at 190 overshoots the ledge. The walk at the node
+  lands from there only because its keys pull the body back at the node
+  in the air.
+- The graph also walks onto each ledge straight from the deck 44 west of
+  the head: 13145 (3315, 508, 352) to 13111 and 13147 (3315, -380, 352)
+  to 13099, along a line within 4 of the head.
+
+**The rule.** `NavGraph::ledge_walk` reads true for a walk down a step to
+a jump, neither jump, leap nor mantle, onto a ledge node that a
+`by_ladder_ledge` head walks down to, passing within `HEAD_NEAR` of that
+head; on 1.1 mp_ship the four edges above. On the ground at the edge's
+first node's floor, `Follower::ledge_head` holds that node
+(`Follower::held`, `stops_on`): the body closes on the node itself and
+takes the walk only at rest there, re-proved from there (`edge_holds`).
+Once the node is passed, the ledge node stays the waypoint in the air
+until the body lands, whatever the goal does (`Follower::ledge_air`).
+`BotWorld::HOLDS_LADDER_HEADS` turns it on (`Follower::ledge_heads`),
+off for CoD2 and CoD4.
+`nav::follower::tests::a_ladder_heads_walk_onto_its_ledge_is_taken_from_rest`
+fails with `ledge_heads` off, and its in-air step fails with the in-air
+waypoint off. VERIFIED (the test, run each way).
+
+The builds I measured on the four ship sets (`ship1`, `ship2`, `ship3`,
+`ship1r`; the rule-off build plays 3.13.74's master rows). The last two
+columns count the fall prints: those that left the deck within 20 of
+y 510 or y -380, x 3300 to 3400, and all of them. VERIFIED (the runs,
+the print):
+
+| Build | Stalled | Falls | Deaths less kills | From the two heads' decks | Waypoint the ledge node | All |
+|---|---|---|---|---|---|---|
+| rule off (master) | 302 | 30 | 32 | 363 | 327 | 1290 |
+| the head held unless the body runs at the ledge over 100 units/s | 317 | 44 | 51 | 225 | 173 | 1119 |
+| the deck walks too, the in-air waypoint, a run on only where a straight run lands | 243 | 37 | 40 | 168 | 113 | 994 |
+| as the last, a run on where the walk at the node lands | 235 | 40 | 43 | 182 | 131 | 1013 |
+| the deck walks, the in-air waypoint, every body held (the branch) | 224 | 33 | 36 | 163 | 110 | 964 |
+
+- The first build's run-on let a body held at 189 units/s, 5 short of
+  the node, brake at the lip: it left the deck at 45 and fell short.
+  VERIFIED (the print on that build).
+- Of the branch's 163, 89 had an enemy in view as they left. VERIFIED
+  (the print). What is left is mostly bodies sent onto the ledge with an
+  enemy in view, a teammate on the ledge in the way and the runs that
+  still miss its catch. INFERRED (the traced cases).
+
+**Measured** against the 84633bc2d baseline, the `default` sets:
+stalled, gated, kills, deaths, falls, suicides. VERIFIED (the runs,
+`compare.sh`):
+
+| Set | master | the branch |
+|---|---|---|
+| `ship1` | 114, 149, 13040, 13043, 2, 3 | 98, 121, 12862, 12874, 11, 12 |
+| `ship2` | 85, 109, 12819, 12830, 10, 11 | 90, 187, 13004, 13014, 10, 10 |
+| `ship3` | 42, 140, 12964, 12973, 9, 9 | 19, 102, 12910, 12918, 6, 8 |
+| `ship1r` | 61, 171, 12999, 13008, 9, 9 | 17, 74, 12919, 12925, 6, 6 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 81, 0, 0, 2, 1, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 |
+| Total | 385, 569, 58832, 58879, 31, 32 | 305, 484, 58705, 58757, 34, 36 |
+
+- The branch fails the merge rule: stalled 385 to 305, falls 31 to 34,
+  deaths less kills 47 to 52. `carentan32` and `arnhem32` play the
+  baseline's rows. VERIFIED (the runs). No other measured map holds a
+  `by_ladder_ledge` head. INFERRED (the two rows).
+- Its lethal falls, matched to the fall print by bot and time: 5 or 6
+  at the two heads, each with an enemy in view; master's held 7 there,
+  2 of them without one. The rest lie elsewhere and move with the
+  redrawn matches: the ladder head at (4990, 517, 375), the hold's rim
+  near (4800, ±100, 400), the crow's nest, and near
+  (3583, ±300, 1030). VERIFIED (the print, the kill lines). INFERRED:
+  the rule halves the falls off the two heads' decks, but every ship
+  match is redrawn and the totals swing by more than the heads hold.
+
+Held: the rule fails the merge rule. It is held on its branch, not merged.
+Left open: the bodies sent onto a ledge with an enemy in view (the
+fight's keys go still in the air, so a run at 190 overshoots the
+ledge), a teammate on the ledge in the runner's way, and deck
+runs along the north wall at y 517, which something at the ladder (the
+rail, INFERRED) pushes north off the catch. VERIFIED (the print) for
+the first two.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

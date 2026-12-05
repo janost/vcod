@@ -1621,6 +1621,12 @@ otherwise.
   stalls did not fall. The stock menu thread waits on one `menuresponse`
   at a time, so a second `mr` in the same frame is lost
   (bot-navigation.md 3.13.44.4, 3.13.44.6).
+- A CoD4 bot held at rest in the air jumps when pmove offers a mantle
+  (`BotView::climb_offered`, the mantle hint). mp_citystreets' curb pin
+  at (4735.4, 612.6, -3.6) holds a body under every move key, on retail
+  too, and lets it go only up the mantle north of it. Its
+  `groundEntityNum` reads 1023, `ENTITYNUM_NONE`: the body is off the
+  ground (bot-navigation.md 3.13.75).
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 

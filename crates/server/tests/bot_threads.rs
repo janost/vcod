@@ -254,15 +254,15 @@ fn cod4_match(install: &vcod_cod4::install::Install, gametype: &str) -> Vec<u64>
                     h.f32s(&ps.origin.to_array());
                     h.f32s(&ps.velocity.to_array());
                 }
-                // The end frame's poses, taken on the workers.
+                // The end frame's poses, each taken on this read.
                 for b in level.end_frame_poses() {
                     h.bytes(&b.entity.to_le_bytes());
                     for i in 0..b.rig.skeleton.bones().len() {
-                        let (pos, rot) = b.pose.buf.local(i);
+                        let (pos, rot) = b.pose().buf.local(i);
                         h.f32s(&pos.to_array());
                         h.f32s(&rot.to_array());
                     }
-                    for m in b.pose.sampled.iter().flatten() {
+                    for m in b.pose().sampled.iter().flatten() {
                         h.f32s(&m.quat);
                         h.f32s(&m.trans);
                     }

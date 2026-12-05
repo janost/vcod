@@ -1192,6 +1192,8 @@ one sweep (11.3) stays.
 
 ### 11.5 The end frame's poses on threads
 
+Since 14.3 the end frame poses a body on its first read instead.
+
 Since 11.4 `posed_bodies` (`Cod4Level::posed_bodies`, every playing
 body's pose for the next frame's script traces) runs on the bots'
 workers (docs/dev/server-tick.md "The bots' threads"). The ticking thread
@@ -1401,3 +1403,149 @@ logs, 2026-11-19). The cull's entity copies stay: `Snapshot` owns its
 entity states, and the 1.5/UO conversion reads the culled copy.
 CoD4 at 32 bots with 8 in-process observers walking: `messages` 2.98 M
 a tick, `messages/snapshot world` 1.30 of it. VERIFIED (the run's log).
+
+## 14. 60 bots on a laptop beside the client
+
+A 60-bot `war` on mp_carentan with the client playing on the same chip
+logged 300 to 680 server ticks over 25 ms a minute (cod4-client-perf.md
+44.3). This section finds where that time went and cuts it without
+moving a bot. vcod's own tick; retail has no counterpart. The machine is
+an AMD Ryzen 7 PRO 5850U (8 cores, 16 threads, 15 W) whose Radeon iGPU
+(RADV RENOIR, Mesa 26.3.1) draws the client, 2026-12-05. It is closer to
+GPU-bound than a 780M box (cod4-client-perf.md 38.1).
+
+### 14.1 The server alone and beside the client
+
+- `vcod-server --game cod4 --bots 60 --bots-shoot`, mp_carentan `war`,
+  no client, `VCOD_TICK_PROFILE_MS=0` (every tick logged), 75 s with the
+  first 15 dropped: no tick over 25 ms, p50 10.3 ms, p99 17.7 ms.
+  VERIFIED (the run's log).
+- In the MG fight (cod4-client-perf.md 44.1) the long ticks retire about
+  the same instructions (p50 76 to 85 M) at 2.7 to 3.2 G instructions a
+  second, against 6.3 to 6.6 alone. VERIFIED (the runs' logs, the `M
+  insns` and `run` columns). The client's CPU and GPU work share the
+  chip's power, so the server runs at about half speed beside it.
+  INFERRED. A cut in the tick's instructions therefore moves ticks back
+  under 25 ms in proportion.
+- `bot_match GAME=cod4 MAPS=mp_carentan BOTS=60 TICKS=1200 JOBS=1` seed 1
+  (`TICKSTATS=insns`): tick p50 65.6 M instructions, `head/bots` 41.4,
+  `frame` 24.5, of it `frame/scripts` 14.1 and `end frames/poses` 4.2.
+  From 12 to 60 bots every bots' phase grows 6 to 7.5 times, `bots/sense`
+  10 times (each bot's enemies), the scripts 4.3 times. VERIFIED (the
+  runs' logs).
+
+The tool: `perf record` sampled but could not unwind the stacks on this
+machine, so gperftools' CPU profiler (`LD_PRELOAD=libprofiler.so
+CPUPROFILE=<file>`, 1 kHz) ran `bot_match` built with symbols (a local
+profile with `strip = "none"`, not committed), and a short script read
+its stacks against `nm`. Shares of the ticking thread's samples on the
+base: `bulletTracePassed` 19%, of which the world trace a quarter and
+the script models' boxes the rest; the end frame's poses (11.5) 5%.
+After 14.3: pmove 16%, a round's body poses (`Cod4Level::posed`) 6%.
+VERIFIED (the profiles).
+
+### 14.2 `bulletTracePassed` stops on the world
+
+`SV_TracePassed` (0x817d0fe) calls the world test at 0x817d139 and returns
+0 when it hits (`jne 0x817d2bd`, `xor %eax,%eax`) before the static
+models (0x817d2b0) and the entity walk (0x811e6c0). INFERRED (the
+instructions, this doc's rule). vcod's `locational_passing` built every
+script model's collision boxes (`entity_damage::script_model_boxes`:
+field reads, model names, axes on the x87) and traced them for each
+call, the line blocked or not. The sight form now returns on a blocked
+world trace: nothing after it could clear the line, so the answer is
+the same. `frame/scripts` fell from 14.06
+to 4.82 M instructions a tick, tick p50 65.6 to 56.1. VERIFIED (the
+runs' logs).
+
+### 14.3 The end frame's poses on first read
+
+The end frame posed every playing body for the next frame's script tag
+reads (11.5). The 60-bot match read a playing body's tag 73 times in
+1200 frames (`tag_weapon_right` as a body dies), against 72000 poses.
+VERIFIED (a count, not kept). `PosedBody4` now keeps the pose's inputs
+(the body a step on, its frame, the time, the shared anim set and
+source) and poses on the first read (`PosedBody4::pose`). The inputs
+are the ones the eager pose read, so the pose is the same; a trace
+that built the frame's pose still stores it. The anim set is an `Arc`
+so a read can pose with only the host. The frame no longer wakes the
+bots' workers for the poses. `frame` fell from 15.12 to 11.89 M
+instructions a tick, `end frames/poses` from 4.16 to 0.81 (the body
+copy and the controls' ease). VERIFIED (the runs' logs).
+
+### 14.4 A body's pose kept within a frame
+
+Each round a body's broad box met posed the body again
+(`Cod4Level::posed`). The 60-bot match posed 8940 times for 2597
+distinct inputs, and its busiest frame 227 times for 11. VERIFIED (a
+count, not kept). The level keeps each body's last pose (`Combat4`'s
+`poses`) with the time, the rig, the body's frame and its controls it
+read, the floats by their bits (`PoseKey`), and drops it in the body's
+end frame (`animate_body`), the only place its clips move; the first
+pose of a frame eases the controls, which the key holds. `bots/moves`
+p99 fell from 53.95 to 41.03 M instructions, its max from 133 to 61,
+`head/bots` max from 170 to 104. VERIFIED (the runs' logs).
+
+### 14.5 Before and after
+
+Every change keeps the bots' decisions: `bot_match DIGEST=300` lines
+for 10 matches (mp_crash, mp_crossfire, mp_carentan `war` at 32 bots,
+mp_crash and mp_backlot `sd` at 12, seeds 1 and 2, 1200 ticks) are the
+same on the base and the branch, and so is the 60-bot mp_carentan
+`DIGEST=1` (`5c04faa24a40c065`). VERIFIED (the runs' logs).
+
+`bot_match` mp_carentan `war`, 60 bots, seed 1, 1200 ticks, `JOBS=1`,
+release, three runs a side alternated. ms, p50 / p90 / p99, and the
+phases' mean / p99. VERIFIED (the runs' logs):
+
+| build | tick | `head/bots` | `bots/moves` | `frame` |
+|---|---|---|---|---|
+| base | 8.93 / 11.87 / 16.09 | 5.34 / 11.74 | 1.90 / 6.71 | 3.36 / 4.78 |
+| branch | 7.15 / 10.02 / 12.89 | 5.17 / 10.50 | 1.74 / 5.31 | 1.85 / 2.98 |
+| base | 8.71 / 11.75 / 16.00 | 5.28 / 11.85 | 1.87 / 6.74 | 3.30 / 4.60 |
+| branch | 6.92 / 9.52 / 12.38 | 5.03 / 10.20 | 1.68 / 5.07 | 1.75 / 2.87 |
+| base | 8.65 / 11.55 / 16.02 | 5.25 / 11.70 | 1.86 / 6.61 | 3.27 / 4.73 |
+| branch | 6.91 / 9.54 / 12.41 | 5.03 / 10.08 | 1.68 / 5.06 | 1.76 / 2.83 |
+
+The live server alone (14.1's run), three runs a side alternated, ms
+p50 / p99 / max and M instructions p50 / p99. VERIFIED (the runs'
+logs):
+
+| run | base | branch |
+|---|---|---|
+| 1 | 11.6 / 20.0 / 32.6, 72 / 151 | 9.7 / 15.6 / 19.3, 55 / 100 |
+| 2 | 10.7 / 17.9 / 28.7, 66 / 127 | 9.8 / 15.5 / 19.5, 55 / 102 |
+| 3 | 11.2 / 21.6 / 32.1, 70 / 167 | 9.2 / 15.4 / 20.7, 51 / 101 |
+
+The 60-bot MG fight (cod4-client-perf.md 44.1; the client of 44.5's
+fix in both), three runs a side alternated, 60 s
+each. "Ticks" is the server's ticks over 25 ms in the whole run; the
+client's spikes are its frames over 25 ms after the first 10 s, with
+those near a long tick. VERIFIED (live runs on the card, ours):
+
+| run | fps | client spikes (near a tick) | ticks | tick p50 / max |
+|---|---|---|---|---|
+| base 1 | 71.8 | 117 (90) | 117 | 28.8 / 57.3 |
+| branch 1 | 75.6 | 69 (24) | 34 | 27.1 / 39.7 |
+| base 2 | 72.3 | 117 (78) | 110 | 29.0 / 44.4 |
+| branch 2 | 74.3 | 78 (28) | 42 | 26.9 / 41.0 |
+| base 3 | 77.4 | 72 (33) | 71 | 27.1 / 37.3 |
+| branch 3 | 73.5 | 118 (35) | 41 | 27.4 / 51.1 |
+
+The long ticks fall to a third or a half. The client's spikes follow
+its own GPU and turned-view frames (cod4-client-perf.md 44.5); fewer of
+them land near a tick. INFERRED (the runs).
+
+### 14.6 What is left
+
+- The tick's mean is now the bots' pass: pmove for 60 bots' cmds (about
+  a sixth of the tick), the rounds' traces, the plans' share of the
+  ticking thread and the enemy sight's world traces. VERIFIED (the
+  profile after 14.4).
+- `VCOD_BOT_THREADS=8` against the default 4: `bots/plans` 1.43 to 0.99
+  ms mean, 5.9 to 3.7 p99, tick p50 7.0 to 6.8 ms, digests the same.
+  VERIFIED (single runs). Not changed: beside the client the extra
+  workers spin on cores the client wants. INFERRED.
+- A bot pool worker spins up to 4 ms after each job and reads the clock
+  every turn (`par::PoolState::work`): a tenth of the base profile's
+  samples, on the workers. VERIFIED (the profile). Not measured beside the client.

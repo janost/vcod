@@ -585,6 +585,13 @@ impl Bot {
             cmd.right = (f32::from(cmd.right) * EASE_KEY) as i8;
         }
         cmd.forward = forward;
+        // Held at rest in the air with a climb offered: the jump takes it.
+        // mp_citystreets' curb pin holds a body under every move key, on
+        // retail too, and lets it go only up the climb (bot-navigation.md
+        // 3.13.75).
+        if self.held() && view.climb_offered {
+            cmd.up = 127;
+        }
         self.jump_held = cmd.up > 0;
         self.pressed = view.waypoint.filter(|_| forward != 0);
         // A `bas` charge about to go: the keys keep running the graph's way
@@ -2242,6 +2249,24 @@ mod tests {
         v.on_ground = true;
         bot.think(&v);
         assert!(!bot.held(), "landed");
+    }
+
+    /// Held at rest in the air, a body jumps into a climb pmove offers
+    /// (mp_citystreets' curb pin, bot-navigation.md 3.13.75); with none
+    /// offered, or before it counts as held, no jump.
+    #[test]
+    fn a_body_held_in_the_air_jumps_into_an_offered_climb() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.on_ground = false;
+        v.velocity = [0.0; 3];
+        let jumps =
+            |bot: &mut Bot, v: &BotView| (1..=2 * HELD_SPLIT_TICKS).find(|_| bot.think(v).up > 0);
+        assert_eq!(jumps(&mut bot, &v), None, "no climb offered");
+        let mut bot = Bot::new("allies", false, 1);
+        v.climb_offered = true;
+        assert_eq!(jumps(&mut bot, &v), Some(HELD_SPLIT_TICKS));
     }
 
     /// mp_ship, seed 577: a bot slid off the bow roof into the gutter at
