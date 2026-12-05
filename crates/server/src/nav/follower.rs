@@ -438,9 +438,6 @@ pub struct Follower {
     /// from only at rest: its pace flung it off the way on
     /// ([`Self::flings`]).
     held: Option<(u32, u32)>,
-    /// A drop's foot passed from the drop's top and taken back when the
-    /// body pinned there: passed only from its own floor.
-    foot_from_top: Option<u32>,
     /// The scale the body runs at, which [`Self::flings`]' walk runs at:
     /// the held weapon's `moveSpeedScale`, cut to the graph's 1 for a
     /// light weapon on the ground (`paced_key`), so only a heavy one's
@@ -835,24 +832,6 @@ impl Follower {
                 self.idle = 0;
             }
         }
-        // Pinned on a drop's top with that drop's foot passed, a wall
-        // between the body and the node on: back to the foot, passed only
-        // from its own floor. Passed from 37 over it, bots on UO
-        // mp_rocket's crate top ran at the lintel east of it and stood two
-        // units short of the gap they were to drop into (bot-navigation.md
-        // 3.13.72).
-        if let Some(world) = world
-            && body.on_ground
-            && !body.on_ladder
-            && body.velocity.truncate().length() < UNPIN_SPEED
-            && let Some(i) = self.next.checked_sub(1)
-            && self.walled_foot(world, g, here, i)
-        {
-            self.next = i;
-            self.foot_from_top = Some(self.path[i]);
-            self.best = f32::INFINITY;
-            self.idle = 0;
-        }
         // Past a waypoint once inside its reach, or once nearer the next one
         // than the waypoint itself is: that keeps a bot from doubling back
         // to touch a node it cut the corner on. Either only on the
@@ -986,15 +965,6 @@ impl Follower {
                 && !rung
                 && !onto
                 && world.is_some_and(|world| self.pocket_ahead(world, g, here))
-            {
-                (false, false)
-            } else {
-                (reached, past)
-            };
-            // A drop's foot taken back from its top ([`Self::foot_from_top`])
-            // is passed only from its own floor.
-            let (reached, past) = if self.foot_from_top == Some(self.path[self.next])
-                && here.z - w.z > vcod_common::pmove::STEPSIZE
             {
                 (false, false)
             } else {
@@ -2071,27 +2041,6 @@ impl Follower {
         (at.z - top.z).abs() < vcod_common::pmove::STEPSIZE && flat(top) < flat(foot)
     }
 
-    /// Whether the path's node `i` is a drop's foot, the edge into it down
-    /// more than a step, with the body at `at` still on the drop's top (a
-    /// floor under its box all the way from the top's node,
-    /// [`standing_along`]),
-    /// and the body's capsule, level, does not sweep from there to over the
-    /// node after it ([`straight_sweep`]).
-    fn walled_foot(&self, world: &CollisionWorld, g: &NavGraph, at: Vec3, i: usize) -> bool {
-        let step = vcod_common::pmove::STEPSIZE;
-        let (Some(t), Some(&b), Some(&c)) =
-            (i.checked_sub(1), self.path.get(i), self.path.get(i + 1))
-        else {
-            return false;
-        };
-        let (top, foot) = (g.nodes[self.path[t] as usize], g.nodes[b as usize]);
-        top.z - foot.z > step
-            && at.z - foot.z > step
-            && (at.z - top.z).abs() < step
-            && !straight_sweep(world, at, g.nodes[c as usize].with_z(at.z))
-            && standing_along(world, top, at)
-    }
-
     /// Whether the walked edge on from the current waypoint, level or down
     /// no more than a jump, has a pocket beside the straight run to its end
     /// from `at` ([`pocket_beside`]) but none beside the run from its own
@@ -2411,7 +2360,6 @@ impl Follower {
         self.path.clear();
         self.jumped = None;
         self.held = None;
-        self.foot_from_top = None;
         self.pull_base = None;
         self.arrived = false;
     }
@@ -3350,107 +3298,6 @@ mod tests {
             w,
             Some([60.0, 30.0, 0.0]),
             "planned through the blocked edge"
-        );
-    }
-
-    /// A crate 40 high beside a gap, a lintel past the gap's end that a
-    /// body on the crate runs into and one on the floor walks under, as
-    /// on UO mp_rocket's upper floor (bot-navigation.md 3.13.72): the
-    /// gap's node, the drop's foot, is walled from the crate top, not from
-    /// its own floor, nor with no lintel, nor from a crate across the gap
-    /// at the same height.
-    #[test]
-    fn a_drops_foot_reads_walled_from_its_top_only_with_a_wall_before_the_node_on() {
-        let crate_box = (Vec3::new(-100.0, 20.0, 0.0), Vec3::new(30.0, 100.0, 40.0));
-        let lintel = (Vec3::new(46.0, -200.0, 76.0), Vec3::new(60.0, 200.0, 200.0));
-        let across = (Vec3::new(-100.0, -100.0, 0.0), Vec3::new(30.0, -20.0, 40.0));
-        let g = NavGraph::from_parts(
-            vec![
-                Vec3::new(0.0, 60.0, 40.125),
-                Vec3::new(5.0, 0.0, 0.125),
-                Vec3::new(90.0, 0.0, 0.125),
-            ],
-            vec![vec![1], vec![2], vec![]],
-        );
-        let f = Follower {
-            path: vec![0, 1, 2],
-            next: 1,
-            ..Follower::default()
-        };
-        let (on_top, on_floor) = (Vec3::new(8.0, 21.0, 40.125), Vec3::new(8.0, 0.0, 0.125));
-        for (boxes, at, walled) in [
-            (vec![crate_box, lintel], on_top, true),
-            (vec![crate_box, lintel], on_floor, false),
-            (vec![crate_box], on_top, false),
-            (
-                vec![crate_box, lintel, across],
-                Vec3::new(8.0, -25.0, 40.125),
-                false,
-            ),
-        ] {
-            let world = vcod_common::collision::test_world(&boxes);
-            assert_eq!(
-                f.walled_foot(&world, &g, at, 1),
-                walled,
-                "{} boxes at {at}",
-                boxes.len()
-            );
-        }
-    }
-
-    /// UO mp_rocket's north crate top, `re` brushes unlinked: a bot that
-    /// passed the gap's node (9030, 6096, 342) from the crate top ran east
-    /// for (9077, 6096, 338) and pinned under the lintel at (9046.9,
-    /// 6096.2, 379.1), 17 across the gap's node. Pinned there, the gap's
-    /// node is its waypoint again and stays so on the crate top, and is
-    /// passed from the gap's floor (bot-navigation.md 3.13.72).
-    #[test]
-    fn rockets_gap_node_is_taken_back_from_a_pin_on_the_crate_top() {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        let entry = fs.resolve_map("mp_rocket").unwrap();
-        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
-        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
-        world.collision.unlink_script_brushes(&bsp.entities, "re");
-        let c = &world.collision;
-        let node = |x: f32, y: f32, z: f32| settle(c, Vec3::new(x, y, z + 0.5), 0.0).unwrap();
-        let (top, gap, east) = (
-            node(9024.0, 6137.0, 379.0),
-            node(9030.0, 6096.0, 342.0),
-            node(9077.0, 6096.0, 338.0),
-        );
-        let g = NavGraph::from_parts(vec![top, gap, east], vec![vec![1], vec![2], vec![]]);
-        let mut f = Follower {
-            path: vec![0, 1, 2],
-            next: 2,
-            dest: Some(2),
-            ..Follower::default()
-        };
-        let mut at = |p: [f32; 3]| {
-            with_rules(MoveRules::Uo, || {
-                f.waypoint(
-                    &g,
-                    Some(c),
-                    crate::bots::Goal::To(east.into()),
-                    p,
-                    Footing::STANDING,
-                    &mut 100,
-                    &mut || 0,
-                )
-            })
-        };
-        let pinned = [9046.9, 6096.2, 379.125];
-        assert_eq!(at(pinned), Some(gap.into()), "pinned");
-        assert_eq!(
-            at([9035.0, 6096.2, 379.125]),
-            Some(gap.into()),
-            "on the top"
-        );
-        assert_eq!(
-            at([9031.0, 6085.0, gap.z]),
-            Some(east.into()),
-            "on the floor"
         );
     }
 

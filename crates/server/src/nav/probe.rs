@@ -476,26 +476,6 @@ pub(super) fn straight_floor(world: &CollisionWorld, from: Vec3, to: Vec3) -> bo
     })
 }
 
-/// Whether a standing body's box, dropped from a unit over the line from
-/// `from` to `to` every [`PULL_PROBE`] units along it, meets ground within a
-/// step: one floor under the body the whole way, by its box, not its
-/// centre ([`straight_floor`]'s point probes).
-pub(super) fn standing_along(world: &CollisionWorld, from: Vec3, to: Vec3) -> bool {
-    let ps = body(from, 0.0);
-    let n = ((to - from).truncate().length() / PULL_PROBE).ceil() as usize;
-    (1..n).all(|i| {
-        let p = from.lerp(to, i as f32 / n as f32) + Vec3::Z;
-        let t = world.move_trace(
-            p,
-            p - Vec3::Z * (vcod_common::pmove::STEPSIZE + 1.0),
-            ps.mins(),
-            ps.maxs(),
-            MASK_PLAYERSOLID,
-        );
-        !t.startsolid && t.fraction < 1.0 && t.normal.z >= vcod_common::pmove::MIN_WALK_NORMAL
-    })
-}
-
 /// Whether a standing box at `from`'s height finds a pocket within `aside`
 /// of the straight run from `from` to `to`, probed every `every` units
 /// along it and either side: no ground a step under the box, ground no
