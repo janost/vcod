@@ -10379,6 +10379,8 @@ post, now planned to as its own node, is INFERRED and not traced.
 Left open: the pin at (4735.39, 612.63, -3.63), which mp_citystreets
 seed 10 still reaches: a body held at rest on the ground under every
 move key has no way out, and whether retail holds it is not measured.
+3.13.75 measures it: the body is off the ground, retail holds it too,
+and a jump into the mantle north of it frees it.
 mp_carentan's mantle loop under `koth`.
 
 ### 3.13.69 mp_ship's crease under the hold beam and the upper deck's cells, traced; a stuck start's jump, measured and held, 2026-12-04
@@ -11062,6 +11064,87 @@ head onto its ledge at pace or off the catch line (the falls without an
 enemy, which include 3.13.71's slow turn off the north ladder's top,
 `ship2` 120), and a body that stands by the drop with its run still on
 it.
+
+### 3.13.75 mp_citystreets' curb pin: held in the air on retail too, a jump into the offered mantle, 2026-12-05
+
+3.13.68's open item: `sab` mp_citystreets seed 10's bot 0 at rest at
+(4735.39, 612.6255, -3.6305838), between the curb's slope and the face
+north of it, 622 stalled bot-ticks in the a49a90b4c baseline.
+
+**Off the ground, not on it.** 3.13.68's print read `groundEntityNum`
+1023, which is 1.7's `ENTITYNUM_NONE`; the world is 1022
+(`vcod_cod4::pmove::ENTITYNUM_WORLD`). VERIFIED (the code). So the body
+is held at rest in the air, the case `Bot::wedged` counts, and the
+`kill` it then asks for is refused without `sv_cheats` (3.13.44.4, whose
+way out through the team menu was held off master). VERIFIED (the code).
+
+**Retail holds it too.** I ran 3.13.44.4's placement probe on retail
+1.7's `cod4_lnxded`, on loopback inside `unshare -rn`, with mp_citystreets
+and a probe gametype that adds one test client. Two changes: the `PROBE
+place` line carries the origin as f32 bits (0x4593fb1f, 0x44192808,
+0xc0685b7c), and the breakpoint at 0x8175460 logs the client's
+playerstate before each `ClientThink`: the origin's bits, the velocity,
+`pm_flags` (+0xc) and `groundEntityNum` (+0x70). Each run is one frame
+with no keys at the placed origin, then 8 frames (400 ms) of one key set
+at one yaw, set by `setPlayerAngles` with the cmd's angles cleared.
+VERIFIED (the run):
+
+- With no keys, and with forward at the 16 yaws 0 to 337.5 in steps of
+  22.5, the body keeps the bits it was placed at, with
+  `groundEntityNum` 1023 and velocity 0. The exception is yaw 22.5, which
+  slides it to (4735.9331, 612.7286, -3.6815) and holds it there. Back,
+  both strafes, and crouch with forward, all at yaw 0, hold it too.
+- Jump with no move key at yaws 90, 112.5, 135 and 157.5 starts a mantle
+  (`pm_flags` 4). After the 8 frames the body is at (4730.7568,
+  636.6302, 20.7971), on the face's top. At the other 12 yaws it stays.
+  Forward with jump mantles at the same four yaws and ends at (4730.7568,
+  638.0302, 20.7971) at 90 and at (4729.7349, 637.6519, 20.7971) at 135.
+
+From the same bits, with the same cmds and the mantle clips installed,
+vcod's 1.7 pmove over the clip map gives every one of those ends to the
+bit. VERIFIED (`curb_pin::citystreets_curb_pin_holds_and_mantles_as_retail`).
+The hold is retail's. The only way out is the mantle up the face north
+of the body (normal (0.190, -0.981, 0.034), 3.13.68), whose yaw square
+into it, 101, lies among the four. INFERRED (the yaws). 3.13.68's lib
+test saw no jump free it because it ran without the mantle clips
+installed. INFERRED (`Rules::default` takes the installed clips; my
+first run without them mantled at no yaw).
+
+**The rule.** `BotView::climb_offered` reads pmove's mantle hint
+(`ps.mantle.flags`' `HINT`, which `Mantle_Check` sets while the view
+faces a climb it would take: `vcod_cod4::pmove::mantle::check`). CoD1 and
+CoD2 leave it false. A body held at rest in the air for
+`HELD_SPLIT_TICKS` (`Bot::held`) with a climb offered presses jump
+(`Bot::think`). A held body's heading comes from its stall spells, so
+the hint comes up once a spell faces the face. VERIFIED (the code).
+
+- `a_body_held_in_the_air_jumps_into_an_offered_climb`: no jump with no
+  climb offered, and a jump from the 4th held tick with one. VERIFIED
+  (the test).
+- `cod4_bot_held_by_citystreets_curb_climbs_out` places a bot on
+  mp_citystreets `war` at the pin. With the rule it is 16 units out 91
+  ticks later. Without it the bot is still there after 1200 ticks.
+  VERIFIED (the test, run both ways).
+- In `sab` seed 10, a temporary print of the rule's jumps reads one, at
+  (4735.39, 612.6255, -3.630583) after 12 held ticks, and the match
+  stalls 0. VERIFIED (the run).
+
+**Measured.** Retail has no bots; measured on vcod-server only, release,
+`measure.sh` against the 84633bc2d baseline, `cod4census` and
+`default`. Stalled bot-ticks, falls and deaths less kills, base >
+branch. VERIFIED (the runs, `compare.sh`):
+
+| set | stalled | falls | deaths - kills |
+|---|---|---|---|
+| `cod4census` | 1209 > 587 | 0 > 0 | 421 > 421 |
+| `default` | 385 > 385 | 31 > 31 | 47 > 47 |
+| total | 1594 > 972 | 31 > 31 | 468 > 468 |
+
+`default` replays the base match for match. Six `cod4census` matches
+move: `sab` mp_citystreets seed 10 from 622 stalled to 0, and five with
+no stall either way (`dom` mp_broadcast 8, `koth` mp_crash_snow 2, `war`
+mp_crash 2 and 6, mp_creek 4), redrawn after a bot's jump changed the
+flow. VERIFIED (the rows). The rule passes the merge rule.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
