@@ -2348,14 +2348,14 @@ CoD2's effects and the CoD2 and CoD4 HUDs against master.
 
 ## 44. The 60-bot fight's long frames: entity light sets in scratch
 
-The owner's report: a 60-bot fight on mp_carentan stutters on a Radeon
+A report from play: a 60-bot fight on mp_carentan stutters on a Radeon
 780M iGPU, at an average frame rate above retail's, worst when firing a
 mounted SAW into the enemy team. Sections 1 to 43 measured 12 bots and
 the mean to p99, never single long frames.
 
 These runs are on another machine: an AMD Radeon Graphics iGPU (RADV
 RENOIR, radv, Mesa 26.3.1) on a Ryzen 7 PRO 5850U, 2026-12-05. The
-owner's card is a 780M. This laptop is closer to GPU-bound (38.1), so its
+reported card is a 780M. This laptop is closer to GPU-bound (38.1), so its
 long frames show the GPU's share more than the 780M's do. The 780M is
 not measured here.
 
@@ -2533,14 +2533,16 @@ times cheaper. INFERRED (the tables; one run each at 12).
   `skeleton.rs`. CoD4 bodies sample through `vcod_cod4::xanimcalc`
   (`play/cod4_players.rs`) and use `PoseBuffer` only to hold the pose.
   INFERRED (the code).
-- The 780M itself: the owner's fight with the fix, pending a run there.
+- The 780M itself: the reported fight with the fix, pending a run there.
+- The server's long ticks of 44.3: cut by a third to a half in
+  cod4-server-frame.md 14.
 
 ## 45. The turned view on mp_carentan: the walk, the bundles, the sun
 
 44.7 left the gunner's turned frames: `cull`, `gather`, `encode` and
 `finish` about 4 ms more than a held view, `sunshadow` about 5.7 ms more.
 Same card, driver and runs as 44 (RADV RENOIR, Mesa 26.3.1, closer to
-GPU-bound than the owner's 780M), MG fight at 60 bots unless named.
+GPU-bound than a 780M), MG fight at 60 bots unless named.
 
 ### 45.1 The method
 
