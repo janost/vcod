@@ -11146,6 +11146,113 @@ no stall either way (`dom` mp_broadcast 8, `koth` mp_crash_snow 2, `war`
 mp_crash 2 and 6, mp_creek 4), redrawn after a bot's jump changed the
 flow. VERIFIED (the rows). The rule passes the merge rule.
 
+### 3.13.76 mp_rocket's jumps up in the room at 338: a spent jump taken again from the foot, measured and held, 2026-12-05
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, master 84633bc2d. 3.13.73 traced the spent jump
+against the face and left it open: the three jumps up from (9217, 5951,
+338) and (9260, 5948, 338) onto the 371 tops at (9217, 5904) and (9264,
+5909).
+
+**Replayed.** 1.1 seed 46, with a temporary print of each edge given up
+and a per-tick print of each bot in the room (origin, velocity, waypoint,
+jump cue, edge under way, `Follower::jumped`, `idle`): the three jumps are
+given up 10 times in the match, every time by an unstick spell, the body
+at y 5930 to 5934. Two courses. VERIFIED (the print):
+
+- Bot 8, on the jump from (9217, 5951) to (9217, 5904), comes onto the
+  foot at 190 units/s heading south, stops in a tick at (9223.7, 5959.7)
+  against bot 2, jumps there on its pinned ticks, rises to 367.6 and comes
+  down at (9228.6, 5955.6, 338.1). With the jump spent it walks at the
+  top's node, into the face at y 5930.1, and stands pinned 14 ticks until
+  the spell.
+- Bot 2, on the jump from (9260, 5948) to (9217, 5904), steered at the
+  edge's aim (9222, 5898), runs past the foot into the face at (9253.1,
+  5930.7), slides west along it at 82 to 109 units/s and jumps where the
+  slide stops, (9219.9, 5930.1). Its z velocity drops from 170 to 0 at
+  360.1 and it falls back. INFERRED: the box meets the lip over the face,
+  3.13.22's "rises to 359".
+
+**The rule tried.** `Follower::back_to_foot`, on the tick a body lands:
+the jump edge under way's jump spent, the body on the ground within a
+step of the foot's height and not on the top's floor, and the walk on
+from there at its pace (`walk_with`, no jump) not arriving. Then the foot
+is the waypoint again, held (`Follower::held`, `stops_on`) until the body
+rests on it, the jump is cued again, and the edge is passed from there by
+`edge_holds`' re-proof as any held node is; once an edge
+(`Follower::rejumped`). 3.13.22 tried one more jump from rest on the foot after any spent jump and did not keep it; this one adds the landing and the walk on as conditions. On seed 46 the three jumps are given up once,
+all edges 85 to 31. VERIFIED (the print). Bot 2's retry: it rests on the
+foot, runs at the aim, stops against the face at (9243.0, 5930.1), jumps
+there and lands on the top at (9242.8, 5929.8, 371.1). VERIFIED (the
+print). UO mp_chateau `re` seeds 0 to 31: stalled 196 to 157; the rule
+fires on 3.13.22's stair from spots where the walk on is `Blocked` (x 1061 to 1109) or needs a jump (x 1034, 1045); from (1039.7, 956.9), 3.13.22's landing, the walk on arrives without a jump and the rule stays off. VERIFIED (the runs, the print).
+
+**Measured, the rule as above**, against the 84633bc2d baseline's rows,
+`ship1` to `ship3`: stalled 241 to 324, falls 21 to 38, deaths less kills
+23 to 40; 70, 71 and 72 of the 72 matches moved. VERIFIED (the runs,
+`compare.sh`). With the rule's test printed and the rule off, over 1.1
+`ship` seeds 1 to 12 it holds 207 times: 192 jumps up, 5 jumps down, 10 level jumps; 16 of them at one spot, a body come down at (5817.6, 596.8,
+56) off the jump from (5860.6, 576, 56) to (5820.9, 576, 76). Over 1.1
+mp_rocket `re` seeds 1 to 24, 130 times. VERIFIED (the print).
+
+**Narrowed.** Besides the above: a jump up (the top more than a step
+over the foot), the body walled off from the top (`straight_sweep` to it
+stops short), floor the whole way back to the foot (`straight_floor`),
+and the jump from rest on the foot, at the edge's aim, landing. With the
+rule off it holds 7 times over the 12 `ship` seeds and 82 over the 24
+mp_rocket seeds: 63 on the room's three jumps, 16 on the jumps up to (9175, 6000, 371) and (9175, 6048, 371) north of it, and one each on three others: two up to 379 at x 9024 and (10514, 6047, 160) to (10560, 6001, 193). VERIFIED
+(the print).
+`nav::follower::tests::a_spent_jump_fallen_back_beside_the_face_goes_back_to_the_foot_once`
+(mp_rocket, bot 2's spot) fails without it; 
+`a_spent_jump_whose_walk_on_arrives_walks_on` (UO mp_chateau's stair)
+holds both ways. VERIFIED (the tests, run both ways).
+
+**Given up, narrowed.** The same print over 1.1 mp_rocket `re` seeds 1
+to 48, the rule off against on: the room's three jumps given up 158 times
+against 29, all edges 1669 against 1553, `stalled` 0 against 53; the rule
+holds 168 times. UO seeds 0 to 31: 29 against 2, 1407 against 1215,
+`stalled` 57 against 87; it holds 106 times. VERIFIED (the print, the
+runs).
+
+**Measured, narrowed**, `tmp/mg/measure.sh` sets `rocket_re`, `default`
+and `cod4census` against the 84633bc2d baseline: stalled, falls, deaths
+less kills, base > rule. VERIFIED (the runs, `compare.sh`):
+
+| Set | Matches | Stalled | Falls | Deaths less kills |
+|---|---|---|---|---|
+| `rocket_re` | 112 | 61 > 140 | 0 > 0 | 17 > 20 |
+| `default` | 1120 | 385 > 391 | 31 > 33 | 47 > 49 |
+| `cod4census` | 1260 | 1209 > 1224 | 0 > 0 | 421 > 425 |
+| Total | 2492 | 1655 > 1755 | 31 > 33 | 485 > 494 |
+
+`compare.sh`: FAIL on all three counts. By set: `rocket11` 0 > 53,
+`rocketuo` 57 > 87, `carentanre` 4 > 0; `ship1` 114 > 97, `ship2` 85 >
+93, `ship3` 42 > 66, `ship1r` 61 > 37, `arnhem32` 0 > 15; CoD4 `koth`
+285 > 230, `dom` 107 > 177, `war`, `sd` and `sab` level.
+
+- VERIFIED (the rows): about half of each `ship` set's 72 matches move
+  (38, 39, 47 and 35), and their falls move by one in 25 of them, up in
+  13. The rule holds under once a `ship` match; a match it touches is
+  redrawn.
+- VERIFIED (the rows): CoD4 `koth` and `dom` move 55 down and 70 up;
+  the rule holds on CoD4's maps too. Not traced.
+- VERIFIED (the stall lines): the new mp_rocket windows stand under jumps other than the three: 1.1 seed 11's bot 6 at (9146, 6000, 338) under
+  the jumps up to (9175, 6000, 371) from (9113, 6048, 338) and (9114,
+  5952, 296), 3.13.73's most-given-up edge; seed 27's at (9192, 6043,
+  338). UO seed 16's 57 at the crate top (3.13.72) stay; seed 30's bot 4
+  adds 30 at (9220, 6060, 338).
+
+The rule fails the merge rule on all three counts. It is held on its
+branch, not merged. It ends the
+pins it was written for, but every match it moves meets mp_rocket's and
+mp_ship's other stall and fall spots or misses them, and the totals swing
+by more than the room's pins weigh: on master those add no 12 s window.
+3.13.72's held crate-top rule has new windows under these three jumps (rocket11 seed 33, rocketuo seed 17). This retry would end pins of that kind there; the two rules were not measured together. INFERRED.
+
+Left open: the jumps up to (9175, 6000, 371), where the redrawn matches
+stalled; why the bot's jump from against the face at x 9220 meets the lip
+where the jump from (9243, 5930.1) clears it.
+
 ### 3.13.77 mp_ship's walks onto the 320 ledges taken from rest on the head, measured and held, 2026-12-05
 
 Retail has no bots; measured on vcod-server only, release, 1.1,
