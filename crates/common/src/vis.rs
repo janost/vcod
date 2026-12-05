@@ -374,6 +374,10 @@ pub struct Visible {
     pub soups: Vec<bool>,
     pub cells: Vec<bool>,
     pub stats: VisStats,
+    /// This walk's tree nodes whose subtree's soups are all marked and its
+    /// cull groups marked: a revisit skips them, the marks the same
+    /// (cod4-client-perf.md 49).
+    group_done: Vec<bool>,
 }
 
 /// One occluder's geometry, resolved from lumps 12-15 at build time. Hidden
@@ -678,8 +682,8 @@ impl WorldVis {
                 vis.stats.cells_visited += 1;
             }
         }
-        for g in &self.cull_groups {
-            self.mark_group(g, frustum, &mut vis);
+        for gi in 0..self.cull_groups.len() {
+            self.mark_group(gi, frustum, &mut vis);
         }
         self.mark_brush_models(frustum, &mut vis);
         vis.stats.soups = vis.soups.iter().filter(|&&s| s).count();
@@ -721,7 +725,7 @@ impl WorldVis {
             for &gi in &self.cull_indices
                 [c.first_cull_index as usize..(c.first_cull_index + c.cull_count) as usize]
             {
-                self.mark_group(&self.cull_groups[gi as usize], frustum, &mut w.vis);
+                self.mark_group(gi as usize, frustum, &mut w.vis);
             }
         }
         // Sightlines that leave the graph over low geometry (bulwarks, rails,
@@ -752,7 +756,7 @@ impl WorldVis {
                 for &gi in &self.cull_indices
                     [c.first_cull_index as usize..(c.first_cull_index + c.cull_count) as usize]
                 {
-                    self.mark_group(&self.cull_groups[gi as usize], frustum, &mut w.vis);
+                    self.mark_group(gi as usize, frustum, &mut w.vis);
                 }
             }
         }
@@ -779,7 +783,7 @@ impl WorldVis {
         for &gi in &self.cull_indices
             [c.first_cull_index as usize..(c.first_cull_index + c.cull_count) as usize]
         {
-            self.mark_group(&self.cull_groups[gi as usize], frustum, &mut w.vis);
+            self.mark_group(gi as usize, frustum, &mut w.vis);
         }
         // the cell's occluder volumes, built once against the fixed eye; each
         // volume is a set of planes a portal is hidden behind when every one
@@ -1102,10 +1106,14 @@ impl WorldVis {
                 continue;
             }
             for &gi in &self.group_order[n.first as usize..(n.first + n.count) as usize] {
+                if vis.group_done[gi as usize] {
+                    continue;
+                }
                 let g = &self.cull_groups[gi as usize];
                 if planes.hold(Vec3::from(g.mins), Vec3::from(g.maxs)) {
                     vis.soups[g.first_soup as usize..(g.first_soup + g.soup_count) as usize]
                         .fill(true);
+                    vis.group_done[gi as usize] = true;
                 }
             }
             i += 1;
@@ -1191,6 +1199,7 @@ impl WorldVis {
             soups: vec![false; self.soup_bounds.len()],
             cells: vec![false; self.cells.len()],
             stats: VisStats::default(),
+            group_done: vec![false; self.cull_groups.len()],
         }
     }
 
@@ -1246,9 +1255,14 @@ impl WorldVis {
     }
 
     /// Group bounds only; retail marks every surface of a hit group.
-    fn mark_group(&self, g: &mapworld::CullGroup, frustum: &Frustum, vis: &mut Visible) {
+    fn mark_group(&self, gi: usize, frustum: &Frustum, vis: &mut Visible) {
+        if vis.group_done[gi] {
+            return;
+        }
+        let g = &self.cull_groups[gi];
         if frustum.intersects_aabb(Vec3::from(g.mins), Vec3::from(g.maxs)) {
             vis.soups[g.first_soup as usize..(g.first_soup + g.soup_count) as usize].fill(true);
+            vis.group_done[gi] = true;
         }
     }
 }
@@ -2018,11 +2032,7 @@ mod tests {
         // eye between A and B, facing B: A (x -50..-40) is behind the
         // camera and fails outright, B (x 50..60) is ahead and passes.
         let f = frustum_at(Vec3::new(40.0, 0.0, 0.0), Vec3::X);
-        let mut v = Visible {
-            soups: vec![false; vis.soup_count()],
-            cells: vec![false; vis.cell_count()],
-            stats: VisStats::default(),
-        };
+        let mut v = vis.empty_visible();
         assert!(vis.mark_tree(0, &f, &mut v), "root is hit through B");
         assert!(!v.soups[1], "A's soup, behind the eye, is not visible");
         assert!(v.soups[2], "B's soup is visible");
