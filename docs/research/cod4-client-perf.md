@@ -2345,3 +2345,192 @@ Pending, by eye, on the stack: CoD4's flash, stun, sight blur, scope and
 sun flare, and `vc_ssao 1`'s F3 line; `r_picmip`, `vc_hdr` and CoD4's
 `r_applyPicmip` through `vid_restart` in each game (34.4's re-read map);
 CoD2's effects and the CoD2 and CoD4 HUDs against master.
+
+## 44. The 60-bot fight's long frames: entity light sets in scratch
+
+The owner's report: a 60-bot fight on mp_carentan stutters on a Radeon
+780M iGPU, at an average frame rate above retail's, worst when firing a
+mounted SAW into the enemy team. Sections 1 to 43 measured 12 bots and
+the mean to p99, never single long frames.
+
+These runs are on another machine: an AMD Radeon Graphics iGPU (RADV
+RENOIR, radv, Mesa 26.3.1) on a Ryzen 7 PRO 5850U, 2026-12-05. The
+owner's card is a 780M. This laptop is closer to GPU-bound (38.1), so its
+long frames show the GPU's share more than the 780M's do. The 780M is
+not measured here.
+
+### 44.1 The runs
+
+- `cod4_perf.py` prints, after the summary, the frames over 25 and 50 ms,
+  their rate a minute, and the longest frames, each with its three
+  largest CPU stages, its GPU total and largest group, and the slowest
+  GPU total of the two frames before it. A GPU-bound frame waits in
+  `acquire` on an earlier frame's GPU work.
+- `--ticks <server.log>` lines the frames up with the server's long
+  ticks. The profile's `# epoch` line is frame 0's start, and each
+  `VCOD_TICK_PROFILE_MS` line now carries its unix start. A spike counts
+  as with a tick when it overlaps one or starts within 100 ms after one
+  ends. "Frames near one" is the share of all frames that do, the chance
+  rate.
+- `MG="x y z yaw pitch"` on `cod4_perf.sh` is the gunner's fight. The
+  client joins axis with the first class on `war` (`sv_cheats 1`).
+  `VCOD_PERF_MG` puts it back on the gun whenever it is alive and off the
+  gun: `setviewpos` to the spot, then a use press, again every 2 s, so a
+  bot that took the gun is waited out. `VCOD_PERF_AIM` sets the view on
+  the chest of the enemy nearest the crosshair whose line the clip map
+  leaves open within 3000 units, and the trigger is held while one is
+  in sight.
+- The gun is mp_carentan's crouch SAW at -508.1 1895.1 178.6, angles 0
+  314.9 0. The spot is `MG="-526 1913 215 315 3"`. From the other two
+  SAWs, the turret facing the axis start as allies (-198 -196) and the
+  standing one (1696 1820), the enemies stay behind buildings: 1-6 kills
+  in 25 s against 24 here.
+- Every run: `COD4_DIR=<install> SESSION=1 SIZE=1280x800
+  VCOD_TICK_PROFILE_MS=25 SERVER_ARGS="--set net_ip=127.0.0.1"
+  tools/cod4_perf.sh <out> mp_carentan 60`, BOTS 60 or 12, the install's
+  saved `r_aaSamples 4`, release builds, the first 10 s dropped. The
+  spectator runs are `dm` following a bot. The MG runs add `MG=` above.
+
+### 44.2 Where the long frames go
+
+Master's MG fight, 60 bots, three runs at 4948fb5c1 (master d009b698c and
+the tools above). VERIFIED (live runs on the card, ours):
+
+- 53.5-56.2 fps, wall p99 31.6-33.9 ms. 383-411 frames over 25 ms, 458-491
+  a minute. None over 50 ms. The longest are 36-43 ms.
+- In those runs' runs of slow frames the GPU holds the frame. In mgb-2
+  frames 5540-5560, `gpu.opaque` is 31-37 ms against 10 ms. Of the finer
+  groups (`q` lines), `ents` (the entity draws in the main pass) is 27.6
+  ms against 5.7, and the counts barely move: draws 1864 against 1736,
+  entity calls 738 against 679. The `p` line shows the cause: an entity
+  covers 920k fragments, about 90% of the 1280 x 800 window, so a body
+  stands in front of the gun.
+- `ents` costs 36.0-37.0 ns a fragment over all frames of the three
+  A/B base runs (44.5). A body that fills the screen therefore costs
+  about 33 ms of GPU.
+- The other slow frames are those where the view turned (`cull` over 0.8
+  ms; a held view keeps the walk and the bundles). In mgb-2 the turned
+  frames have a 23.2 ms wall against 16.9 held, and 46-49% of them spike
+  against 2-6% of the held ones. The same draws cost `cull` 1.75 against
+  0.03 ms, `gather` 1.47 against 0.32, `finish` 4.46 against 3.34 and
+  `encode` 2.59 against 1.82 (877 bundled world draws fall to 26), and on
+  the GPU `sunshadow` 6.39 against 1.55. The gunner's aim turns in jumps
+  to each new target, so these frames come in bursts.
+
+The 60-bot spectator run on master (base60-1, `dm`, following a bot): 63.6
+fps, 495 frames over 25 ms (586 a minute), the longest 51.2 ms with
+`gpu.opaque` 30.8 ms and `acquire` 24.2. VERIFIED (live run on the card,
+ours).
+
+### 44.3 The server's long ticks
+
+The server logs a tick over 25 ms 304-465 times in a 60 s MG run at 60
+bots, and 662-679 times in a spectator run. Their median is 28-31 ms, and
+2-4 a run pass the 50 ms frame (55-61 ms the longest). Averaged over the
+1080 long ticks of the three A/B base runs: `head/bots` 18.6 ms
+(`bots/moves` 7.4, `bots/plans` 4.3, `bots/sense` 3.3), `frame` 10.7
+(`frame/scripts` 5.0, `frame/end frames` 3.4), `messages` 0.4. At 12 bots
+one tick passes 25 ms, the map's start. VERIFIED (the runs' server logs,
+ours).
+
+85-92% of the base runs' spikes fall near a long tick, at a chance rate
+of 51-75%. After the fix (44.5), 59-75% do at 13-26%. VERIFIED (the
+runs). Both follow the fight. A kill turns the gunner's view onto a new
+target and has the server run the death, the respawn and new plans in
+the same moments. A common cause fits that better than the server
+starving the client. INFERRED. `VCOD_BOT_THREADS=1` on the server (one
+run, no spinning workers) left 451 spikes a minute against 458-491.
+VERIFIED (live run on the card, ours).
+
+The fixed client also cut the server's long ticks: 78-165 a run against
+341-386 in the same alternated runs, at the same median. Both processes
+share the chip's memory and power. The scratch traffic of 44.4 slowing
+the server's CPU work is INFERRED from the counts alone.
+
+### 44.4 The cause: the entity shaders' light sets in scratch
+
+`RADV_DEBUG=shaderstats` on the client prints each pipeline's VGPRs,
+scratch and waves. On master, the three entity pipelines (`dynamic_model.wgsl`):
+vertex shader 232 VGPRs and 40960 bytes of scratch, pixel shader 256
+VGPRs and 81920 bytes of scratch, one subgroup a SIMD each. The view
+model's vertex shader: 200 VGPRs and 40960 bytes. VERIFIED (shader stats,
+Mesa 26.3.1).
+
+A `LightSet` is 656 bytes (an ambient and eight 80-byte lights).
+`light_sets[in.light_set]` passes it by value, and two places indexed its
+`lights` at run time: `gl_lighting`'s loop (vertex) and `ls_float`'s
+attenuation row (`cod4_attenuation`, pixel). Scratch per lane is 640 and
+1280 bytes, one and two copies. Replacing `ls_float`'s index by a
+`switch` of constant picks cleared the scratch but kept the pixel shader
+at 256 VGPRs. With `ls_float` returning 0 it fell to 64. VERIFIED
+(shader stats).
+
+The change: `gl_lighting` reads `light_sets[i]` in the buffer (the view
+model's reads its uniform), and `cod4_attenuation` reads the row through
+each shader's `light_float`, a run-time index into the buffer or uniform.
+After it the entity shaders run at 84 VGPRs in both stages, no scratch,
+three subgroups a SIMD. The view model's vertex shader runs at 64 VGPRs,
+no scratch. VERIFIED (shader stats). An entity fragment costs 5.8-6.4 ns,
+against 36.0-37.0. VERIFIED (44.5's runs).
+
+The frames: `cargo test -p vcod --lib cod4_live` under `VCOD_C4_SHOTS`
+on the card, once on each build: 112 tests passed each time, 93 files,
+and all 93 the same bytes. VERIFIED (frames on the card, ours).
+
+### 44.5 Before and after
+
+The MG fight, 60 bots, three runs a side alternated (base, fix, base,
+...): base 4948fb5c1, fix e8b80fa00. "Ticks" is the long ticks the server
+logged. "Near tick" is the spikes near one, then the chance rate.
+VERIFIED (live runs on the card, ours):
+
+| run | fps | wall | wall p99 | `gpu.total` | `gpu.total` p99 | `ents` | > 25 ms (a min) | > 50 ms | longest | ticks | near tick | kills |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| base 1 | 54.6 | 18.31 | 31.68 | 16.25 | 30.87 | 4.57 | 325 (388) | 0 | 39.2 | 341 | 287 / 57% | 42 |
+| fix 1 | 70.0 | 14.29 | 28.55 | 12.15 | 22.78 | 0.80 | 162 (194) | 0 | 31.6 | 165 | 122 / 26% | 57 |
+| base 2 | 57.1 | 17.51 | 32.10 | 15.59 | 31.54 | 4.03 | 312 (373) | 0 | 38.3 | 353 | 286 / 57% | 37 |
+| fix 2 | 74.3 | 13.46 | 26.72 | 11.33 | 21.16 | 0.76 | 86 (103) | 0 | 31.4 | 78 | 51 / 13% | 50 |
+| base 3 | 52.3 | 19.13 | 37.62 | 17.19 | 37.54 | 4.59 | 420 (502) | 1 | 52.0 | 386 | 383 / 62% | 44 |
+| fix 3 | 74.9 | 13.35 | 27.34 | 11.23 | 22.97 | 0.93 | 134 (160) | 0 | 31.2 | 115 | 96 / 17% | 45 |
+
+The spikes left are turned-view frames: in fix 2, turned frames run 18.1
+ms against 12.2 held, with `cull` 1.39, `gather` 1.25, `finish` 3.42
+against 2.38 and `sunshadow` 7.17 against 1.45. The longest frames now
+hold `finish` 5-7, `bodies` 4-6 and `encode` 3. VERIFIED (fix 2).
+
+### 44.6 What grows with the bots
+
+One run each, base and fix as in 44.5. VERIFIED (live runs on the card,
+ours):
+
+| run | fps | wall | wall p99 | `gpu.total` | `gpu.total` p99 | `ents` | > 25 ms (a min) | > 50 ms | longest | ticks |
+|---|---|---|---|---|---|---|---|---|---|---|
+| spectator 12, base | 75.3 | 13.28 | 26.61 | 11.92 | 25.76 | 0.56 | 123 (146) | 0 | 36.7 | 1 |
+| spectator 12, fix | 97.8 | 10.22 | 19.86 | 8.90 | 16.33 | 0.19 | 1 (1) | 0 | 29.7 | 1 |
+| spectator 60, base | 63.6 | 15.73 | 37.54 | 14.22 | 36.78 | 1.80 | 440 (521) | 1 | 52.5 | 679 |
+| spectator 60, fix | 72.6 | 13.77 | 25.31 | 11.66 | 22.01 | 0.35 | 41 (52) | 0 | 37.6 | 451 |
+| MG 12, base | 79.7 | 12.55 | 21.29 | 11.41 | 18.14 | 3.45 | 0 (0) | 0 | 23.0 | 1 |
+| MG 12, fix | 109.2 | 9.16 | 20.16 | 7.77 | 15.69 | 0.48 | 0 (0) | 0 | 23.6 | 1 |
+
+From 12 to 60 bots: `bodies` 1.5 to 2.8-3.5 ms, the server's long ticks
+from 1 a run to 300-680, and the entity fragments, which the fix made six
+times cheaper. INFERRED (the tables; one run each at 12).
+
+### 44.7 What is left
+
+- Turned-view frames: `cull` and `gather` about 2.6 ms more than a held
+  view on this CPU, `finish` and `encode` about 1.7 more with no world
+  bundle held, `sunshadow` about 5.7 ms more of GPU. VERIFIED (44.5, fix
+  2). A human's aim turns most frames and pays this on each, so it is a
+  slower frame more than a spike. INFERRED.
+- `bodies` at 60 bots, 2.5-3.5 ms here. Posing only the bodies in view
+  would cut the mean, but spike frames hold 0.4-1.6 ms more `bodies` than
+  others, not the spike. VERIFIED (the runs). Unseen bodies still cast
+  shadows and fire tags.
+- The CoD1/UO `bodies` rise between bdc958b07 and master
+  (cod11-client-perf.md 7.1) does not reach CoD4. Its candidates change
+  `entities.rs` and the CoD1 record sampler and tree walk in
+  `skeleton.rs`. CoD4 bodies sample through `vcod_cod4::xanimcalc`
+  (`play/cod4_players.rs`) and use `PoseBuffer` only to hold the pose.
+  INFERRED (the code).
+- The 780M itself: the owner's fight with the fix, pending a run there.
