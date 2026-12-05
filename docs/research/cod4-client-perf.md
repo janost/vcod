@@ -1579,8 +1579,52 @@ kept the freed pages without a trim); in the client the 34.5 trim hands
 back what the cache does not hold, so the cache costs about the 213-221 MB
 of live heap on these maps. The cache is off in the client's unit tests
 (the live tests' memory cap, testing.md "CoD4 live tests", and a connect
-screen gate that times a cold load). Not taken: the change on a card, kit
-`perf-mem`'s `change: map load (log)` row.
+screen gate that times a cold load). The change on a card is below.
+
+On a card: an AMD Radeon Graphics iGPU (Renoir/Cezanne, RADV RENOIR,
+radv, Mesa 26.3.1), 2026-12-05, release builds of the commit before the
+cache (baa4129fb) and master (84633bc2d), three sessions a side
+alternated. Each session runs vcod-server (dm, no bots, bound to
+127.0.0.1) on mp_crash and a windowed client (1280x800) joined as a
+spectator, which then runs 30 s apart: `rcon map mp_crossfire`, `rcon
+map mp_crossfire` again, `reconnect`, `rcon map mp_crash`. The ms come
+from the client log's load profile (34.1): the whole load to the first
+frame, the `cod4 map <name>` lap and its `map and stock zones`. RSS is
+the client's `VmRSS` in `/proc/<pid>/status`, sampled each second, 15 s
+after the load's first frame (past the 34.5 trim). Medians, the three
+runs in brackets. VERIFIED (live runs on the card, ours):
+
+| Load | Build | to the first frame, ms | `cod4 map` lap | `map and stock zones` | RSS after, MB |
+|---|---|---|---|---|---|
+| join, mp_crash | before | 5001 (5000-5006) | 830 | 217 | 737 (730-753) |
+| join, mp_crash | master | 4960 (4958-4961) | 777 | 216 | 1002 (987-1030) |
+| change to mp_crossfire | before | 3569 (3537-3590) | 2285 | 918 (908-957) | 801 (776-816) |
+| change to mp_crossfire | master | 2864 (2821-3010) | 1571 | 244 (237-274) | 1049 (1034-1071) |
+| `map` of the running map | before | no load | | | 820 (797-835) |
+| `map` of the running map | master | no load | | | 1068 (1054-1090) |
+| `reconnect`, mp_crossfire again | before | 5932 (5881-6190) | 1431 | 415 (397-465) | 911 (862-927) |
+| `reconnect`, mp_crossfire again | master | 5650 (5597-5675) | 1180 | 35 (25-40) | 1128 (1120-1141) |
+| change to mp_crash | before | 3422 (3419-3441) | 2144 | 850 (840-851) | 975 (955-976) |
+| change to mp_crash | master | 2439 (2369-2786) | 1170 | 229 (225-229) | 1176 (1174-1222) |
+
+- A `map` of the running map is no level load in the client on either
+  build: the new gamestate names the loaded map and
+  `Cod4Session::take_map_change` logs "the map stays loaded" and keeps
+  it (`play/cod4.rs`). The cache's same-map case is reached by a load
+  that drops the level, here a `reconnect`. VERIFIED (the client log).
+- A change to the other map is 0.7-1.0 s faster to its first frame,
+  most of it the `map and stock zones` lap (918 -> 244, 850 -> 229 ms:
+  `common_mp` and the sound zones come from the cache, the new map's zone
+  is walked). On this card the base's change lap ran 2.2-2.5 times
+  `client_tools cod4_load_profile`'s 383 ms on the other box. INFERRED
+  (the laps).
+- A reconnect to the same map walks no zone (415 -> 35 ms); its first
+  frame is 0.3 s sooner, and the handshake (about 3.3 s on both) is the
+  rest. VERIFIED (the client log's laps).
+- The resident set after each load is 200-265 MB higher on master, the
+  cache's live heap of the table above plus what the trim cannot hand
+  back. The commits between the two builds beside the cache are not
+  separated here. INFERRED (the two builds' RSS).
 
 ## 35. `floatZ` written in the depth prepass, no split and copy (P22)
 
