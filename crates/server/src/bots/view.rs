@@ -243,6 +243,9 @@ pub struct BotView {
     /// pmove's climb is under way (CoD4's `PMF_MANTLE`): the body moves on
     /// the climb's own track, so it is no stall (bot-navigation.md 3.15).
     pub climbing: bool,
+    /// pmove offers a climb to the view this tick (CoD4's mantle hint):
+    /// the jump key would take it.
+    pub climb_offered: bool,
     /// The held weapon's `moveSpeedScale`: a bot following its path on the
     /// ground runs at the graph's pace, not the weapon's (`Bot::think`).
     pub move_scale: f32,
