@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""cod4_perf.py [--skip-secs N] [--json] <profile.txt|dir> [...]: summarizes a
+"""cod4_perf.py [--skip-secs N] [--json] [--spikes N] [--ticks server.log]
+<profile.txt|dir> [...]: summarizes a
 VCOD_FRAME_PROFILE file (crates/client/src/frame_prof.rs), or the
 profile.txt in a directory (cod4_perf.sh's output dir): per CPU stage
 and GPU pass group the mean, median, p95 and p99 ms per frame, the frame's
@@ -9,6 +10,16 @@ slowest twentieth by GPU time (`gpu.scene` sums the groups that were one
 draws a model on, less the first --skip-secs seconds of them (default 10:
 the load's tail and the first effects' uploads), count. With several files
 it prints one table each, then one row per file of the totals.
+
+Each table ends with the spikes: the frames over 25 and 50 ms, how often
+they come, and the longest (--spikes N, default 10) with the CPU stages
+that held each, its GPU groups and the slowest of the two frames before
+it (a GPU-bound frame waits in `acquire` on an earlier frame's GPU work).
+--ticks <server.log> (cod4_perf.sh passes its own) lines the frames up
+with the server's long ticks (`VCOD_TICK_PROFILE_MS` lines, which carry
+their unix start) by the profile's `# epoch`: a spike that overlaps a
+tick, or starts within 100 ms after one ends, counts as with a tick, and
+the share of every frame that does is the chance rate to read it by.
 
 --sweep reads one file of a `cod4_perf.sh` sweep (SWEEP=1): its `# exec`
 lines `echo sweep <pass> measure` and `echo sweep <pass> end` bound each
@@ -24,6 +35,9 @@ SCENE = ["opaque", "split", "blend", "post"]
 
 
 size = "?"
+# frame 0's start in unix seconds (`# epoch`), None in an older profile
+epoch = None
+SPIKE_MS = (25.0, 50.0)
 
 
 def pct(v, p):
@@ -40,6 +54,8 @@ def profile_path(path):
 
 def load(path, skip_secs):
     global size
+    global epoch
+    epoch = None
     stages, counts, gpu_names, frag_names = [], [], [], []
     frames, gpu, frags = {}, {}, {}
     with open(path) as f:
@@ -57,6 +73,8 @@ def load(path, skip_secs):
                 frag_names = w[2:]
             elif w[0] == "#" and w[1] == "size":
                 size = " ".join(w[2:])
+            elif w[0] == "#" and w[1] == "epoch":
+                epoch = float(w[2])
             elif w[0] == "f":
                 frames[int(w[1])] = [float(x) for x in w[2:]]
             elif w[0] == "g":
@@ -76,7 +94,71 @@ def load(path, skip_secs):
     return stages, counts, gpu_names, frames, gpu, keep, (frag_names, frags)
 
 
-def summarize(path, skip_secs):
+def server_ticks(path):
+    """The long ticks of a vcod-server log as (start, end) unix seconds."""
+    out = []
+    with open(path, errors="replace") as f:
+        for line in f:
+            i = line.find(" tick ")
+            w = line[i + 6 :].split() if i >= 0 else []
+            if len(w) > 3 and w[1] == "ms" and w[2] == "at":
+                ms, at = float(w[0]), float(w[3].rstrip(","))
+                out.append((at, at + ms / 1000.0, ms))
+    return out
+
+
+def spikes(stages, gpu_names, frames, gpu, keep, ticks, top):
+    """Spike counts and the longest frames, each with what held it."""
+    walls = {n: frames[n][0] for n in keep}
+    secs = sum(walls.values()) / 1000.0
+    starts = {}
+    if epoch is not None:
+        t = epoch
+        for n in sorted(frames):
+            starts[n] = t
+            t += frames[n][0] / 1000.0
+
+    def tick_near(n):
+        """The longest server tick overlapping frame n or ending up to 100
+        ms before it starts, or None."""
+        if n not in starts or not ticks:
+            return None
+        a, b = starts[n] - 0.1, starts[n] + walls[n] / 1000.0
+        hit = [ms for (s0, s1, ms) in ticks if s0 < b and s1 > a]
+        return max(hit) if hit else None
+
+    out = {"secs": secs}
+    for lim in SPIKE_MS:
+        over = [n for n in keep if walls[n] > lim]
+        out[f"over{lim:g}"] = len(over)
+        out[f"per_min{lim:g}"] = len(over) / secs * 60.0 if secs else 0.0
+        if ticks and starts:
+            out[f"tick{lim:g}"] = sum(1 for n in over if tick_near(n) is not None)
+    if ticks and starts:
+        out["tick_all"] = sum(1 for n in keep if tick_near(n) is not None) / max(1, len(keep))
+        out["ticks"] = len(ticks)
+    rows = []
+    for n in sorted(keep, key=lambda n: -walls[n])[:top]:
+        cpu = sorted(zip(stages, frames[n][1 : 1 + len(stages)]), key=lambda x: -x[1])
+        g = gpu.get(n)
+        prev = max((sum(gpu[k]) for k in (n - 1, n - 2) if k in gpu), default=None)
+        rows.append(
+            {
+                "frame": n,
+                "at": (starts[n] - starts[keep[0]]) if starts else None,
+                "wall": walls[n],
+                "cpu": [(k, v) for k, v in cpu[:3]],
+                "gpu": sum(g) if g else None,
+                "gpu_top": max(zip(gpu_names, g), key=lambda x: x[1]) if g else None,
+                "gpu_prev": prev,
+                "tick": tick_near(n),
+            }
+        )
+    out["longest"] = rows
+    return out
+
+
+def summarize(path, skip_secs, ticks=None, top=10):
     stages, counts, gpu_names, frames, gpu, keep, (frag_names, frags) = load(path, skip_secs)
     rows = []
     wall = [frames[n][0] for n in keep]
@@ -128,7 +210,31 @@ def summarize(path, skip_secs):
         "counts": cnt,
         "frags": frag_mean,
         "worst_counts": worst_cnt,
+        "spikes": spikes(stages, gpu_names, frames, gpu, keep, ticks or [], top),
     }
+
+
+def print_spikes(sp):
+    lim = " ".join(
+        f">{m:g} ms {sp[f'over{m:g}']} ({sp[f'per_min{m:g}']:.1f}/min"
+        + (f", {sp[f'tick{m:g}']} with a server tick" if f"tick{m:g}" in sp else "")
+        + ")"
+        for m in SPIKE_MS
+    )
+    print(f"  spikes over {sp['secs']:.0f} s: {lim}")
+    if "tick_all" in sp:
+        print(f"  server ticks logged {sp['ticks']}, frames near one {100 * sp['tick_all']:.1f}%")
+    for r in sp["longest"]:
+        at = f"{r['at']:7.2f}s" if r["at"] is not None else "      ?"
+        cpu = " ".join(f"{k} {v:.1f}" for k, v in r["cpu"])
+        gpu = (
+            f"gpu {r['gpu']:.1f} ({r['gpu_top'][0]} {r['gpu_top'][1]:.1f})"
+            if r["gpu"] is not None
+            else "gpu ?"
+        )
+        prev = f" prev {r['gpu_prev']:.1f}" if r["gpu_prev"] is not None else ""
+        tick = f"  tick {r['tick']:.0f}" if r["tick"] is not None else ""
+        print(f"  f{r['frame']:<7} {at} {r['wall']:6.1f} ms  {cpu}  {gpu}{prev}{tick}")
 
 
 def sweep(path):
@@ -234,7 +340,15 @@ def main():
     if args[:1] == ["--sweep"] and len(args) == 2:
         print_sweep(profile_path(args[1]))
         return
-    skip, as_json = 10.0, False
+    skip, as_json, ticks, top = 10.0, False, None, 10
+    if "--ticks" in args:
+        i = args.index("--ticks")
+        ticks = server_ticks(args[i + 1])
+        del args[i : i + 2]
+    if "--spikes" in args:
+        i = args.index("--spikes")
+        top = int(args[i + 1])
+        del args[i : i + 2]
     if "--skip-secs" in args:
         i = args.index("--skip-secs")
         skip = float(args[i + 1])
@@ -244,7 +358,7 @@ def main():
         as_json = True
     if not args:
         sys.exit(__doc__)
-    out = [summarize(profile_path(p), skip) for p in args]
+    out = [summarize(profile_path(p), skip, ticks, top) for p in args]
     if as_json:
         print(json.dumps(out, indent=1))
         return
@@ -270,11 +384,16 @@ def main():
             "  gpu-slowest 5%: "
             + "  ".join(f"{k} {v:.0f}" for k, v in s["worst_counts"].items())
         )
+        print_spikes(s["spikes"])
     if len(out) > 1:
         for s in out:
             r = s["rows"]
             g = r.get("gpu.total", {}).get("mean", 0.0)
-            print(f"{s['path']}\t{s['fps']:.1f} fps\twall {r['wall']['mean']:.2f}\tgpu {g:.2f}")
+            sp = s["spikes"]
+            print(
+                f"{s['path']}\t{s['fps']:.1f} fps\twall {r['wall']['mean']:.2f}\tgpu {g:.2f}"
+                f"\t>25 {sp['over25']}\t>50 {sp['over50']}"
+            )
 
 
 if __name__ == "__main__":

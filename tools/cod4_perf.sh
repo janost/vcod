@@ -6,7 +6,8 @@
 # VCOD_FRAME_PROFILE set, both inside a loopback-only `unshare -rn`, the
 # client in a nested `kwin_wayland --virtual` (its own dbus session), for
 # <secs> seconds of play after the join, then prints the summary
-# (tools/cod4_perf.py <outdir>, which reads <outdir>/profile.txt).
+# (tools/cod4_perf.py <outdir>, which reads <outdir>/profile.txt, and the
+# server's long ticks when VCOD_TICK_PROFILE_MS is set).
 #
 # The client joins as a spectator, which on CoD4's dm at the stock
 # scr_game_spectatetype 1 follows a bot, unless the vcod args pass --team.
@@ -46,6 +47,13 @@
 #              (VCOD_PERF_TURN, CoD4 only): a moving view, as in a fight,
 #              where the held view's cull and world bundles never hold
 #              (cod4-client-perf.md 36)
+#   MG="x y z yaw pitch" the spot behind a mounted gun (CoD4 only,
+#              cod4-client-perf.md 44): a gunner's fight. The client joins
+#              TEAM (default axis) with the first class, the server runs
+#              `sv_cheats 1` and GAMETYPE defaults to war; VCOD_PERF_MG puts
+#              the client back on the gun whenever it is off it and alive,
+#              VCOD_PERF_AIM turns it onto the nearest enemy in sight and
+#              holds the trigger while it has one
 #   SWEEP=1    one client session, one setting toggled a pass (CoD4 only,
 #              cod4-client-perf.md 25): <secs> is each pass's measured
 #              time (default 10), SETTLE the wait before it (default 3).
@@ -86,6 +94,12 @@ uo) DIR=${COD_DIR:?set COD_DIR to the UO install} GARGS=(--mod-dir uo) ;;
 *) echo "GAME is cod4, cod2, cod1 or uo" >&2; exit 2 ;;
 esac
 [[ $SESSION == 1 ]] || export LP_NUM_THREADS=${LP_NUM_THREADS:-4}
+if [[ -n ${MG:-} ]]; then
+	[[ $GAME == cod4 ]] || { echo "MG is CoD4 only" >&2; exit 2; }
+	GAMETYPE=${GAMETYPE:-war}
+	SERVER_ARGS="--set sv_cheats=1 ${SERVER_ARGS:-}"
+	export VCOD_PERF_MG=$MG VCOD_PERF_AIM=1
+fi
 if [[ $SWEEP == 1 ]]; then
 	[[ $GAME == cod4 ]] || { echo "SWEEP=1 is CoD4 only" >&2; exit 2; }
 	GAMETYPE=${GAMETYPE:-war} BOTS=${BOTS:-0}
@@ -121,6 +135,7 @@ if [[ $SESSION != 1 ]]; then
 	export WAYLAND_DISPLAY=$S
 fi
 JOIN=(--team spectator)
+[[ -n ${MG:-} ]] && JOIN=(--team "${TEAM:-axis}" --class assault_mp,0)
 for a in "$@"; do [[ $a == --team ]] && JOIN=(); done
 SWEEP_ARGS=()
 if [[ $SWEEP == 1 ]]; then
@@ -226,5 +241,5 @@ wait $kp "$spid" 2> /dev/null
 if [[ $SWEEP == 1 ]]; then
 	python3 -I "$HERE/cod4_perf.py" --sweep "$OUT/profile.txt" | tee "$OUT/sweep.tsv"
 else
-	python3 -I "$HERE/cod4_perf.py" --skip-secs "${SKIP_SECS:-10}" "$OUT/profile.txt"
+	python3 -I "$HERE/cod4_perf.py" --skip-secs "${SKIP_SECS:-10}" --ticks "$OUT/server.log" "$OUT/profile.txt"
 fi

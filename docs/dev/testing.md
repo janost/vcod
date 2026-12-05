@@ -562,9 +562,12 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
 - `tools/cod4_perf.sh <outdir> <map> <secs>` runs a server with 12
   shooting bots and a spectating client under it in a nested kwin, and
   prints the summary. It runs every game (`GAME=`), a real GPU in the
-  current session (`SESSION=1`) and a one-setting-a-pass sweep (`SWEEP=1`);
+  current session (`SESSION=1`), a one-setting-a-pass sweep (`SWEEP=1`)
+  and a gunner's fight on a mounted gun (`MG=`, `cod4-client-perf.md` 44);
   its header lists every knob, and `cod4-client-perf.md` 25 the sweep's
-  columns.
+  columns. The summary ends with the frames over 25 and 50 ms and the
+  longest with the stages that held them; with `VCOD_TICK_PROFILE_MS` set
+  it lines them up with the server's long ticks.
 - Per-game numbers: `cod4-client-perf.md` (the per-map table),
   `cod2-client-perf.md`, `cod11-client-perf.md`.
 - `client_tools cod2_load_profile` (`renderer/cod2_profile.rs`, run on

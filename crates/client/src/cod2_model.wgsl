@@ -236,11 +236,14 @@ fn cod4_block(ls: LightSet, q: vec3<f32>) -> vec4<f32> {
     return textureSampleLevel(t_model_lighting, s_lin_clamp, at, 0.0);
 }
 
-// Float `i` (4 or past) of a light set: light (i - 4) / 20's fields in
-// order.
-fn ls_float(ls: LightSet, i: u32) -> f32 {
-    let l = ls.lights[(i - 4u) / 20u];
-    let j = (i - 4u) % 20u;
+// Field `j` (0 to 19) of a light, its vec4s in order: the including
+// shader's `light_float` (float `i`, 4 or past, of the set being drawn:
+// light (i - 4) / 20's field (i - 4) % 20) picks the light. It reads the
+// light by a run-time index straight from the buffer or the uniform: on a
+// set copied by value that index put the whole set in scratch memory, and
+// constant picks held it in every register, on RADV (cod4-client-perf.md
+// 44).
+fn ent_light_float(l: EntLight, j: u32) -> f32 {
     var v: vec4<f32>;
     switch (j / 4u) {
         case 0u: { v = l.pos; }
@@ -263,7 +266,7 @@ fn cod4_attenuation(ls: LightSet, u: f32) -> vec3<f32> {
     let x = clamp(u * f32(n) - 0.5, 0.0, f32(n - 1u));
     let i0 = u32(floor(x));
     let i1 = min(i0 + 1u, n - 1u);
-    return mix(cod4_rgb(ls_float(ls, 104u + i0)), cod4_rgb(ls_float(ls, 104u + i1)), x - f32(i0));
+    return mix(cod4_rgb(light_float(104u + i0)), cod4_rgb(light_float(104u + i1)), x - f32(i0));
 }
 
 // A packed `r + 256 g + 65536 b` float as a colour.

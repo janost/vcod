@@ -8,7 +8,7 @@ Research docs also mark a trap inline as `Trap:`, beside the fact it rests
 on. Most of CoD2's and CoD4's sit there: their sections below point at them
 by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 
-- [All games](#all-games): script host and VM, assets, net, bots
+- [All games](#all-games): script host and VM, assets, shaders, net, bots
 - [CoD1 1.1 and 1.5](#cod1-11-and-15) (UO shares these unless its section
   says otherwise): wire, map cycle, movement and collision, combat and items,
   script, assets and rendering
@@ -110,6 +110,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   that stops uploading an image nothing binds moves the digest; the frames
   must stay byte for byte and the marked paks the same (a skipped read
   marks its pak through `Pk3Fs::mark_read`).
+
+### Shaders
+
+- Never index an array inside a struct copied by value with a run-time
+  index in WGSL: read it from the buffer or uniform where it lives
+  (`light_sets[i].lights[k]`, `u.lights.lights[k]`). On RADV the entity
+  shaders' `LightSet` copies (656 bytes) went to scratch memory, 40960
+  and 81920 bytes a wave at 232 and 256 VGPRs, one wave a SIMD, and a
+  `switch` of constant picks still held the whole set in registers. A body
+  filling the screen cost 27 ms of GPU on a Renoir iGPU. Check a shader
+  change with `RADV_DEBUG=shaderstats` (cod4-client-perf.md 44).
 
 ### Net
 

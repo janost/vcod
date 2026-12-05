@@ -94,12 +94,18 @@ fn env_uv(to_eye: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(0.5 + 0.5 * r.y, 0.5 - 0.5 * r.z);
 }
 
-// Same as `gl_lighting` in dynamic_model.wgsl.
-fn gl_lighting(ls: LightSet, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    var c = ls.ambient.rgb;
-    let count = min(u32(ls.ambient.w), 8u);
+// Float `i` (4 or past) of the uniform's set (cod2_model.wgsl's
+// `ent_light_float`).
+fn light_float(i: u32) -> f32 {
+    return ent_light_float(u.lights.lights[(i - 4u) / 20u], (i - 4u) % 20u);
+}
+
+// Same as `gl_lighting` in dynamic_model.wgsl, on the uniform's set.
+fn gl_lighting(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var c = u.lights.ambient.rgb;
+    let count = min(u32(u.lights.ambient.w), 8u);
     for (var i = 0u; i < count; i++) {
-        let l = ls.lights[i];
+        let l = u.lights.lights[i];
         var to_l = l.pos.xyz;
         var att = 1.0;
         if (l.pos.w != 0.0) {
@@ -194,7 +200,7 @@ fn vs_main(
         }
         out.uv = cod2_scroll(out.uv, stage.flags, u.misc.z);
     } else {
-        out.light = gl_lighting(u.lights, view.xyz, vn);
+        out.light = gl_lighting(view.xyz, vn);
     }
     return out;
 }

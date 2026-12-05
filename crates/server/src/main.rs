@@ -787,8 +787,14 @@ fn serve<G: GameModule>(
             let ms = now.elapsed().as_secs_f32() * 1000.0;
             let phases = vcod_server::tick_profile::take();
             if ms > min && frames > 0 {
+                // the tick's start in unix seconds, to line it up with
+                // the client's `VCOD_FRAME_PROFILE` frames
+                let at = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0.0, |d| d.as_secs_f64())
+                    - f64::from(ms) / 1000.0;
                 log::warn!(
-                    "tick {ms:.1} ms, {frames} frames ({}): {}",
+                    "tick {ms:.1} ms at {at:.3}, {frames} frames ({}): {}",
                     vcod_server::tick_profile::split(sched, ms),
                     vcod_server::tick_profile::format(&phases, 1.0)
                 );
