@@ -2,15 +2,16 @@
 //! milliseconds per pass group, for `tools/cod4_perf.sh`. Off, every call is
 //! one atomic load.
 //!
-//! The file opens with `# stages <names>`, `# counts <names>` and `# gpu
-//! <names>`, then a line per drawn frame, `f <frame> <wall ms> <stage
-//! ms...> <count...>` (a `# size` line before the first and at a resize), and a
-//! line per frame whose timestamps came back, `g <frame> <pass ms...>`
-//! (read a few frames late), and where the adapter counts them a `p
-//! <frame> <fragments...>` line of the main pass's fragment shader
-//! invocations by draw kind ([`FragStats`], `# frags <names>`), and a `q
-//! <frame> <ms...>` line of the finer GPU groups inside and between the
-//! passes ([`GpuGroups`], `# groups <names>`). Stages are exclusive spans: a frame's time
+//! The file opens with `# stages <names>`, `# counts <names>`, `# gpu
+//! <names>` and `# epoch <unix secs>` (frame 0's start), then a line per
+//! drawn frame, `f <frame> <wall ms> <stage ms...> <count...>` (a `# size`
+//! line before the first and at a resize), and a line per frame whose
+//! timestamps came back, `g <frame> <pass ms...>` (read a few frames late),
+//! and where the adapter counts them a `p <frame> <fragments...>` line of
+//! the main pass's fragment shader invocations by draw kind ([`FragStats`],
+//! `# frags <names>`), and a `q <frame> <ms...>` line of the finer GPU
+//! groups inside and between the passes ([`GpuGroups`], `# groups
+//! <names>`). Stages are exclusive spans: a frame's time
 //! outside every span is `wall - sum`. `tools/cod4_perf.py` summarizes.
 
 use std::io::Write;
@@ -186,6 +187,12 @@ pub fn init() {
             let _ = writeln!(out, "# gpu {}", GPU_NAMES.join(" "));
             let _ = writeln!(out, "# frags {}", FRAG_NAMES.join(" "));
             let _ = writeln!(out, "# groups {}", GROUP_NAMES.join(" "));
+            // frame 0 begins here: a frame's start is this plus the walls
+            // before it, to line frames up with another log's clock
+            let epoch = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0.0, |d| d.as_secs_f64());
+            let _ = writeln!(out, "# epoch {epoch:.6}");
             *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(State {
                 out,
                 frame: 0,

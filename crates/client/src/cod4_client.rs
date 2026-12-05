@@ -234,6 +234,20 @@ fn perf_turn() -> Option<f32> {
     *RATE.get_or_init(|| std::env::var("VCOD_PERF_TURN").ok()?.parse().ok())
 }
 
+/// `VCOD_PERF_AIM=1`; read once.
+fn perf_aim() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VCOD_PERF_AIM").is_ok_and(|v| v == "1"))
+}
+
+/// `VCOD_PERF_MG="x y z yaw pitch"`: the spot behind a mounted gun the
+/// client keeps going back to and firing from; read once.
+fn perf_mg() -> Option<&'static str> {
+    static SPOT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    SPOT.get_or_init(|| std::env::var("VCOD_PERF_MG").ok())
+        .as_deref()
+}
+
 /// `VCOD_NO_DYNENTS=1`: the map's dynamic entities are not drawn, for a
 /// frame time A/B (cod4-client-perf.md 41); read once.
 fn no_dynents() -> bool {
@@ -623,6 +637,16 @@ impl Cod4Client {
             // view for `tools/cod4_perf.sh` (cod4-client-perf.md 36)
             if let Some(rate) = perf_turn() {
                 self.session.turn([0.0, rate * cx.dt]);
+            }
+            // `VCOD_PERF_AIM=1`: the view onto the nearest enemy in sight,
+            // a gunner's fight for `tools/cod4_perf.sh` (`MG=1`)
+            if perf_aim()
+                && let Some(v) = self.session.perf_aim()
+            {
+                self.session.view = v;
+            }
+            if let Some(spot) = perf_mg() {
+                self.perf_gunner(spot, now);
             }
             self.session.talking = cx.console_open || menu_was || self.hud.chat_field.is_some();
         }
@@ -1716,6 +1740,35 @@ impl Cod4Client {
             &dv,
         );
         self.overhead = (names, dv);
+    }
+
+    /// `VCOD_PERF_MG`'s gunner, a fight for `tools/cod4_perf.sh` (`MG=1`):
+    /// alive and off a gun, `setviewpos` to `spot` (`sv_cheats 1`) and a
+    /// use press 300 ms on, again each 2 s until mounted (a bot may hold
+    /// the gun); on it, the trigger held while `VCOD_PERF_AIM` has a target.
+    fn perf_gunner(&mut self, spot: &str, now: f64) {
+        use crate::play::input::Action;
+        // (the next try, the use press, its release), ms on `now`'s clock
+        static AT: std::sync::Mutex<[f64; 3]> = std::sync::Mutex::new([0.0; 3]);
+        let mut at = AT.lock().unwrap_or_else(|e| e.into_inner());
+        let alive = self.session.client().snapshots.last().is_some_and(|s| {
+            (s.ps.word(vcod_cod4::ps_word!("pm_type")) as i32) < vcod_cod4::pmove::pm_type::DEAD
+        });
+        let on_gun = self.own_gun().is_some();
+        let fire = on_gun && alive && self.session.perf_aim().is_some();
+        self.session.input.key(Action::Attack, fire);
+        if at[1] > 0.0 && now >= at[1] {
+            self.session.input.key(Action::Use, true);
+            at[1] = 0.0;
+        }
+        if at[2] > 0.0 && now >= at[2] {
+            self.session.input.key(Action::Use, false);
+            at[2] = 0.0;
+        }
+        if alive && !on_gun && now >= at[0] {
+            self.session.command(&format!("setviewpos {spot}"));
+            *at = [now + 2000.0, now + 300.0, now + 500.0];
+        }
     }
 
     /// The gun our drawn view is locked to (`eFlags` 0x300 and
