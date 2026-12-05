@@ -10733,6 +10733,105 @@ Left open: the retreat's keys and the route's at these heads
 bounded only from below); a teammate held on 13099 in the deck runner's
 way; the slow turn off the north ladder's top.
 
+### 3.13.73 mp_rocket's door given up in a fight, and the jumps up in the room at 338, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master a49a90b4c. 3.13.64 left two
+mp_rocket `re` defects open: bot 8's spell at the door in UO seed 16
+("The door, not explained"), and the jumps up onto the 371 tops in the
+room at 338, seen only under its held rule.
+
+**Replayed on a49a90b4c.** UO mp_rocket seed 16 stalls 57 at 3.13.64's
+two crate-top windows, ending at ticks 1751 and 1819, and bot 8's door
+spell starts at 78.05 s as there. UO seeds 18, 19 and 26 and 1.1 seed
+28 stall 0, with no stall or gated sample in the room at 338. VERIFIED
+(the runs).
+
+**Edges given up.** A temporary print of every edge a follower gives up
+(`Follower::gave_up` rising), with whether the bot was engaged and
+whether an unstick spell did it, over `rocketuo` (seeds 0 to 31) and
+`rocket11` (1 to 48). VERIFIED (the print):
+
+| | UO | 1.1 |
+|---|---|---|
+| edges given up | 1394 | 1652 |
+| by an unstick spell | 1177 | 1514 |
+| by a spell begun engaged | 790 | 934 |
+| the door, (9264, 5854, 208) to (9317, 5861, 208), all engaged | 37 | 24 |
+| the three jumps up in the room at 338, none engaged | 65 | 157 |
+| (9114, 5952, 296) to (9175, 6000, 371), none engaged | 81 | 140 |
+
+**The door: a fight's keys at the jamb.** A temporary per-tick print of
+bot 8's view, cmd, waypoint, edge under way and avoided edges, seed 16,
+ticks of 50 ms. VERIFIED (the print):
+
+- From 76.95 s the bot tracks an enemy to the east. `Bot::footwork`
+  owns the move keys: forward 127 and right 127 at view yaw 3 to 6, so
+  the body runs south-east and slides east along the wall at y 5841.1
+  down the stair. Its waypoint from 77.30 s is the door edge's aim
+  (9315.9, 5868.8), 34 degrees north of east.
+- At 77.55 s it stops at (9274.9, 5841.1, 208.1), x velocity 132 to 0 in
+  a tick: the box's east face at x 9289.9 meets the jamb. INFERRED (the
+  half-width, the stop). From 77.85 s the fight holds forward 127,
+  right 0 east into it.
+- At 78.05 s the stall circle starts a spell (`Bot::think_wander`), and
+  `Follower::stuck` avoids the door edge. The plan round goes back up
+  the stair.
+
+The walk at the aim from that spot arrives (3.13.64); the fight's keys,
+not the edge, pinned the body.
+
+**The jumps up: a spent jump against the face.** 1.1 seed 46, bot 8,
+75.5 to 78.0 s. VERIFIED (the print): it reaches the foot (9217, 5951,
+338) at 190 units/s heading south, with the jump edge to (9217, 5904,
+371) under way; at (9224, 5960) it runs into bot 2, standing beside the
+face at (9215, 5931); it jumps there, rises 29.5 into bot 2's box and
+falls back; with the jump spent (`Follower::jump_spent`) it walks on
+into the face at y 5930.1, pinned, until a spell 10 ticks later avoids
+the edge. 3.13.64's re-proofs read the same edge `Blocked` from beside
+the face and `Arrived` from the node at rest. Not changed here.
+
+**The fix.** A spell begun with the bot engaged (`RouteIn::fighting`,
+`Bot::engaged`) keeps the edge under way when it is a walk edge proved
+aimed beside its far node (`Follower::stuck_in_fight`, `Edge::aim`);
+any other edge is avoided as before. VERIFIED (the code).
+`nav::follower::tests::a_spell_in_a_fight_keeps_an_aimed_walk_edge`
+fails without it. VERIFIED (the test). Seed 16's 57 go: bot 8 keeps the
+door edge through its spell. VERIFIED (the runs).
+
+**Not kept: no spell blames an edge in a fight.** `Bot::stuck` left
+unset for any spell begun engaged. Over `rocket_re` and `default`:
+stalled 466 to 362, falls 32 to 52, deaths less kills 66 to 88.
+VERIFIED (the runs). Two in three spells start in a fight, so it
+redraws nearly every ship match.
+
+**Measured**, `tmp/mg/measure.sh` sets `rocket_re`, `default` and
+`cod4census` against the a49a90b4c baseline: stalled, falls, deaths
+less kills, base > fix. VERIFIED (the runs, `compare.sh`):
+
+| Set | stalled | falls | deaths - kills |
+|---|---|---|---|
+| `rocket_re` | 61 > 7 | 0 > 0 | 17 > 8 |
+| `default` | 405 > 360 | 32 > 35 | 49 > 50 |
+| `cod4census` | 1209 > 1208 | 0 > 0 | 421 > 422 |
+| total | 1675 > 1575 | 32 > 35 | 487 > 480 |
+
+- VERIFIED (the runs): the merge rule fails on falls, 32 to 35: `ship1`
+  7 to 10, `ship3` 6 to 9, `ship2` 10 to 7. The rule redraws 53, 44, 50
+  and 46 of the four ship sets' 72 matches, and a redrawn match meets
+  3.13.70's fall spots or misses them. INFERRED.
+- VERIFIED (the runs): UO mp_rocket's 57 go to 3, UO seed 14's bot 0 on
+  the stair at (9135, 5891, 260) bound for (9114, 5952, 296).
+  `carentanre` replays its base. `cod4census` moves `sab` 731 to 757
+  and `dom` 107 to 80.
+
+The door rule fails the merge rule on falls and is held on its branch,
+not merged.
+
+Left open: the door given up in a fight; the spent jump against the
+face in the room at 338; the jump up (9114, 5952, 296) to (9175, 6000, 371), the most given-up edge
+on mp_rocket; which other edges a pin in a fight should keep.
+
 ### 3.13.74 mp_ship's ladder heads beside the 320 ledges: the route's keys kept off the drop too, measured and held, 2026-12-05
 
 Retail has no bots; measured on vcod-server only, release, 1.1,
