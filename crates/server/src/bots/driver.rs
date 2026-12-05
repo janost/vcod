@@ -1208,6 +1208,17 @@ const DANGER_REPLAN: u32 = 40;
 /// its radius and the wall's depth short of it.
 const MANTLE_LANDED: f32 = 24.0;
 
+/// Whether a body at `at` on a mantle edge stands at the probe's landing
+/// `land`: within [`MANTLE_LANDED`] flat, and up within a step of it. A
+/// foot can lie nearer than that flat: on CoD4 mp_carentan's wall at
+/// (1071, 155, 27..68) the landing is 17 flat from the foot, and
+/// a flat test sent the bot at the node over its head, never into the wall
+/// (bot-navigation.md 3.13.78).
+fn mantle_landed(at: [f32; 3], land: Vec3) -> bool {
+    land.truncate().distance(glam::Vec2::new(at[0], at[1])) <= MANTLE_LANDED
+        && land.z - at[2] <= vcod_common::pmove::STEPSIZE
+}
+
 /// The bots' pass of the tick: join like a client, then move like one.
 /// Runs before the frame's client moves, so a bot's cmd for this frame is
 /// queued when the sim reads it. Four passes, because the brains need the
@@ -2673,7 +2684,7 @@ fn route_core<W: BotWorld>(
         if W::MANTLE_AIMS
             && let (Some(w), Some(q)) = (view.waypoint, follower.mantle_land(g))
             && !view.stop
-            && q.truncate().distance(glam::Vec2::new(at[0], at[1])) > MANTLE_LANDED
+            && !mantle_landed(at, q)
         {
             view.waypoint = Some([q.x, q.y, w[2]]);
         }
@@ -2965,6 +2976,17 @@ mod tests {
     use super::*;
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use crate::nav::Footing;
+
+    /// The foot of CoD4 mp_carentan's wall lies 17 flat from the landing
+    /// over it, 43 under: not landed, so the bot runs on into the wall. On
+    /// top it is (bot-navigation.md 3.13.78).
+    #[test]
+    fn a_foot_under_its_landing_has_not_landed() {
+        let land = Vec3::new(1072.0, 162.0, 70.0);
+        assert!(!mantle_landed([1055.9, 155.6, 27.1], land));
+        assert!(mantle_landed([1066.9, 168.2, 68.1], land));
+        assert!(!mantle_landed([1040.0, 162.0, 70.0], land));
+    }
 
     /// A still bot on a corridor's node 2 gives way to a teammate held up
     /// behind it whose plan keeps off that node (CoD1's shun,
