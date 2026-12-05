@@ -485,8 +485,43 @@ under the run-to-run spread of a live A/B; the clone grows with the
 snapshot's entities. `own_body` itself (1.4 us each) looks its fields up
 by name; left as is.
 
-Pending on a machine with a GPU: the frame-profile A/B as a player, base
-against this branch, each run twice alternately:
+The frame-profile A/B as a player, base against this branch, taken on a
+card in 7.1:
 `GAME=cod1 COD_DIR=<1.1 install> tools/cod4_perf.sh <out> mp_carentan 30 --team allies --weapon m1garand_mp`
 and `GAME=uo COD_DIR=<UO install> GAMETYPE=tdm tools/cod4_perf.sh <out> mp_cassino 30 --team allies --weapon m1garand_mp`,
 reading `pose` and `bodies`.
+
+### 7.1 The live A/B on a real card
+
+An AMD Radeon Graphics iGPU (Renoir/Cezanne, RADV RENOIR, Vulkan 1.4.363,
+Mesa 26.3.1, the radv driver), 2026-12-05. `SESSION=1 SIZE=1280x800
+tools/cod4_perf.sh` with the two command lines above, 12 shooting bots,
+30 s a run, the first 10 s after the join dropped, the server bound to
+127.0.0.1. Three release builds, each run three times, the builds
+alternated a round at a time: the commit before the borrow (018857942),
+the borrow (bdc958b07) and master (84633bc2d). Stage ms are mean / p50.
+VERIFIED (live runs on the card, ours):
+
+| Game | Build | fps | `pose` | `bodies` | models |
+|---|---|---|---|---|---|
+| 1.1 mp_carentan | before | 589, 400, 423 | 0.23/0.20, 0.26/0.24, 0.26/0.24 | 0.20/0.17, 0.23/0.20, 0.25/0.22 | 132-138 |
+| 1.1 mp_carentan | borrow | 547, 646, 675 | 0.25/0.23, 0.21/0.17, 0.22/0.22 | 0.21/0.19, 0.18/0.15, 0.18/0.17 | 113-147 |
+| 1.1 mp_carentan | master | 432, 531, 713 | 0.18/0.15, 0.18/0.15, 0.16/0.15 | 0.44/0.36, 0.42/0.36, 0.37/0.34 | 163-175 |
+| UO mp_cassino | before | 519, 310, 411 | 0.26/0.25, 0.29/0.28, 0.25/0.25 | 0.19/0.17, 0.24/0.22, 0.19/0.18 | 131-144 |
+| UO mp_cassino | borrow | 513, 494, 543 | 0.26/0.24, 0.26/0.24, 0.25/0.24 | 0.18/0.16, 0.18/0.17, 0.17/0.16 | 129-136 |
+| UO mp_cassino | master | 316, 272, 395 | 0.19/0.18, 0.20/0.18, 0.19/0.18 | 0.38/0.35, 0.39/0.35, 0.41/0.39 | 147-159 |
+
+A player's view goes where the spawn and the fight put it, so fps and
+the draws move 2x between runs of one build (77 to 899 draws); `pose`
+and `bodies` track the bodies, not the view. `pose` plus `bodies` came
+to 0.43-0.51 ms before the borrow and 0.39-0.46 ms with it on 1.1, and
+0.44-0.53 against 0.42-0.44 on UO. The borrow's 3-6 us (7, the table)
+sits under the 80 us spread of one build's runs: the live A/B neither
+shows nor rules out more than that. INFERRED (the runs).
+
+Master spends more in `bodies` and less in `pose` than the borrow:
+`pose` plus `bodies` 0.53-0.62 ms on 1.1 and 0.57-0.60 on UO, with 20-30
+more models a frame. The commits between them include a drawn body posed
+off the engine's clip sum (1.1, then 1.5 and UO) and `build_instances`
+cut into steps; which of them moved the time is not measured. INFERRED
+(the git log between the two builds).
