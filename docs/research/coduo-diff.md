@@ -1914,6 +1914,24 @@ so and the nozzle sits 16 units ahead of the eye. The same pair on vcod-server
 (`--gametype-script` the probe) burns the victim the same way, 8 with
 `MOD_FLAME` a frame while the bit rides, and no bullet hit (section 21).
 
+The posed path on a card (2026-12-05, master 84633bc2d in release, an
+AMD Radeon Graphics iGPU, RADV RENOIR, Mesa 26.3.1, which has BC
+textures): the pair above on vcod-server (`--gametype-script` the probe,
+mp_cassino, the stock UO paks, bound to 127.0.0.1). The victim's
+windowless renderer took the card (`adapter: AMD Radeon Graphics (RADV
+RENOIR) Vulkan`) and its `FLAME:` line read `nozzles at the posed
+tag_flash`, so every nozzle came from `build_instances`' muzzles and none
+from the eye. The flag rose at server time 25900 and `fdc 0` went with it,
+at the probe's 15414 ms, then 2131 ms later (the shooter is client 0
+here, client 1 on retail), and the server logged 13 `PROBE damage` lines, each 8 with `MOD_FLAME` and
+attacker ent0, the last a `PROBE killed` at 27300, with no other damage.
+VERIFIED (the victim's `FLAME` lines and the server's `PROBE` lines,
+ours). A nozzle the posed path left out would put no chunk in flight
+for that body, and nothing would burn. INFERRED (`fx::flame::nozzles`
+takes only bodies in the muzzle map). The retail 1.51b pair was not
+rerun: the box this ran on has no 32-bit `libstdc++.so.5` for
+`coduo_lnxded`.
+
 #### 19.3.1 The fdc cadence of a retail client
 
 Capture `retail-client-2026-11-24`, step `5-fdc` (`client.log`, slot 0): a
