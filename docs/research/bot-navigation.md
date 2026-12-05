@@ -11063,6 +11063,69 @@ enemy, which include 3.13.71's slow turn off the north ladder's top,
 `ship2` 120), and a body that stands by the drop with its run still on
 it.
 
+### 3.13.78 CoD4 mp_carentan's wall by the hill: a mantle's foot read as its landing, 2026-12-05
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 84633bc2d. 3.13.68's post build
+moved `koth` mp_carentan seeds 6 and 7 from 0 stalled to 121 and 72, at
+one spot round (1032..1061, 125..205, -8..68). 84633bc2d replays both.
+VERIFIED (the runs).
+
+**The trace.** A temporary per-tick print of each bot inside the box
+(900..1200, 0..350, -40..120): origin, ground, velocity, goal, guard
+post, waypoint, stop, jump, the view's mantle flag, and the plan's next
+five edges with each one's kind and landing (`Edge::land`). Seed 6.
+VERIFIED (the print):
+
+- The spot is a wall whose face stands at x 1071 over a step at z 27,
+  its top at 68 to 70. The graph climbs it by mantle edges from the step,
+  2683 (1055, 162, 27) to 9669 (1056, 155, 68), 3067 (1056, 134, 27) to
+  9628 (1056, 127, 68), 3439 (1056, 100, 27) to 9579 (1056, 89, 68), and
+  from 3438 (1022, 126, 27) to 9628 and 9669. The top nodes stand on the
+  lip at x 1056, their box over the step, and the probe's landings lie
+  just past the face: (1072, 162, 70), (1072, 134, 70), (1072, 100, 70).
+- Bot 1 (axis) reaches 2683's foot at (1055.9, 155.6, 27.1), pressed on
+  the face, 17 flat from the landing. Its waypoint is the top node
+  (1056, 155, 68), 41 over its head, not the landing. It shuffles along
+  the face, jumps (the stall lines' `pm_flags` 0x4000, `JUMPING`, no
+  `MANTLE`) to z 43 to 64 and comes back down to 27, until the follower
+  gives the edge up and plans the next one along the wall, 3067 to 9628.
+  The same there. Walking the step south to 3439 it runs past the node
+  off the step's end, down to z -8, and stands at (1055.9, 85, -7.9) under
+  3439's edge, 76 under its top, until the plan drops. Bot 3's samples
+  are the same loop. Ticks 1983 to 2408. Seed 6 holds 154 bot-ticks on
+  the step (x 1050..1059, y 100..199, z 27.1, not climbing) with a mantle
+  edge under way.
+- The goals are the hill's guard posts east of the wall, (1249.7, 185.0,
+  -19.7) and (1279.3, 416.0, -14.9), and a point goal at (1183.9, 321.9,
+  -17.4). None stands on the wall. 3.13.68's guess, that the hill's post
+  sits on that mantle's top, does not hold: the wall lies on the way to
+  the posts, and 3.13.68's post rule moved the match's flow onto it.
+  INFERRED (the goals against the wall).
+
+**The cause.** A CoD4 bot on a mantle edge runs at the probe's landing
+until it stands within `MANTLE_LANDED` (24) of it, then on to the node
+(`BotWorld::MANTLE_AIMS`, bot-objectives.md 12.8). That test was flat.
+At this wall the foot lies 17 flat from the landing, 43 under it, so the
+foot read as landed, and the bot steered at the top node over its own
+head instead of into the face. VERIFIED (the code, the print).
+INFERRED: with no key into the face, `Mantle_Check`'s hint comes and
+goes with the shuffle, and the jump it cues runs as a plain jump.
+
+**The fix.** `mantle_landed` counts a body as landed only within
+`MANTLE_LANDED` flat and up within `STEPSIZE` (18) of the landing's
+height. A body under the landing runs at the landing, into the face.
+CoD4 only: no other game sets `MANTLE_AIMS`. VERIFIED (the code).
+`bots::driver::tests::a_foot_under_its_landing_has_not_landed` reads this
+wall's foot as not landed and the top as landed, and fails with the
+flat test. VERIFIED (the test, run both ways). With the fix, bot 0 of
+seed 6 climbs from (1050.9, 168.2, 27.1), `MANTLE` set the next tick,
+onto the top at (1066.9, 168.2, 68.1) in 13 ticks; seed 6 holds 5
+bot-ticks on the step with a mantle edge under way, and seeds 6 and 7
+stall 0 and 0. VERIFIED (the print, the runs).
+
+MEASURED_PLACEHOLDER
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
