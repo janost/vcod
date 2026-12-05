@@ -1615,10 +1615,17 @@ otherwise.
   refused and a bot held in a crease stays to the match's end.
   mp_strike's crease at (-1763.1, -905.7, 22.0) holds a body on retail
   too. A way out through the team menu (`spectator`, then the team once
-  the level has the bot spectating) was measured and held: the census's
-  stalls did not fall. The stock menu thread waits on one `menuresponse`
-  at a time, so a second `mr` in the same frame is lost
-  (bot-navigation.md 3.13.44.4, 3.13.44.6).
+  the level has the bot spectating) was measured and held twice: alone
+  the census's stalls did not fall, and where a census match reached the
+  crease its suicides raised deaths less kills. The stock menu thread
+  waits on one `menuresponse` at a time, so a second `mr` in the same
+  frame is lost (bot-navigation.md 3.13.44.4, 3.13.44.6, 3.13.78).
+- A bot on a mantle edge runs at the probe's landing until it stands
+  within `MANTLE_LANDED` of it, flat. Under a thin lip the foot is
+  already that near: on mp_carentan's wall at (1071, 155, 27..68) a bot
+  at the foot steered at the node over its head, not into the face. A
+  height test added to the flat one moved 1014 of the census's 1260
+  matches and was held (bot-navigation.md 3.13.78).
 - A CoD4 bot held at rest in the air jumps when pmove offers a mantle
   (`BotView::climb_offered`, the mantle hint). mp_citystreets' curb pin
   at (4735.4, 612.6, -3.6) holds a body under every move key, on retail
