@@ -261,6 +261,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   climb's keys or view (`Bot::think_wander`): the hands are empty there.
   Fighting, climbers hung 90 up mp_ship's hold ladder and held the bots
   under them and at its foot (bot-navigation.md 3.13.49).
+- A fight's footwork replaces the route's keys. By a ladder's head that a
+  walk leaves down onto a ledge across the shaft
+  (`NavGraph::by_ladder_ledge`), it steps no octant where a drop that hurts
+  lies (`BotView::brink`, `keep_off_brink`): bots strafed and closed in off
+  mp_ship's deck at x 3354 and fell past the 320 ledges. Not at every deep
+  ladder head: there the same stop moved 190 of 1120 rows and failed
+  (bot-navigation.md 3.13.71).
 - A bot backs down a drop the way `Gait::Creep` walks (`Bot::steer`), not
   `Gait::Backward`. Re-prove a backed drop with the creep.
 - A bot on a jump edge jumps by the walk's own rule (`nav::PinJump`: two

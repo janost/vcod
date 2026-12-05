@@ -236,6 +236,11 @@ const TURN_PACE: f32 = 150.0;
 /// How far across from a ladder box a fall is retried backing down.
 pub(super) const LADDER_NEAR: f32 = 96.0;
 
+/// How far across from a ladder's head node a body stands by it
+/// ([`NavGraph::by_ladder_ledge`]): mp_ship's x 3354 heads ran bots off
+/// from 28 units across (bot-navigation.md 3.13.71).
+pub(super) const HEAD_NEAR: f32 = 32.0;
+
 /// The ticks a walk's budget stretches by while the body is in the air:
 /// a fall of [`max_drop`] takes 16.
 const FALL_TICKS: usize = 18;

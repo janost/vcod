@@ -10509,8 +10509,9 @@ first on the 24 stalling matches read 405 to 111. VERIFIED (the runs,
   2 at (3592, 185, 616), on master as on every build. VERIFIED (the
   stall lines).
 
-No build passes the merge rule; "stuck, jump" is held on its branch and
-not merged. Left open: the upper deck's cells (an edge that holds only
+No build passes the merge rule alone; "stuck, jump" was held, then
+merged with 3.13.71's ladder heads, where the two pass together. Left
+open: the upper deck's cells (an edge that holds only
 from the build's running start at its node, the bot's way out given up
 with no way round), and the crease's way in, the slide off the rib on
 the jump edge 4414 -> 3938.
@@ -10611,6 +10612,340 @@ an older spot the moved match ran into, not the rule's jump start. Left
 open: the two ladder heads beside the 320 ledges, the ladder head at
 (4992, 513, 375), and the footwork's close-in and strafe keys, which no
 drop stops.
+
+### 3.13.71 mp_ship's ladder heads beside the 320 ledges: a fight's footwork kept off the drop, measured, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release, 1.1,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 76715a566. The spot is
+3.13.70's first: the ladder heads 5607 (3359, 512, 352) and 5385 (3359,
+-384, 352), each with a walk down onto a ledge node, 13111 (3399, 508,
+320) and 13099 (3399, -380, 320), across the ladder's shaft. It held 7
+of the baseline's 32 lethal falls. Traced with a temporary per-tick print
+of the route, the fight's keys and the follower's hold in a box round
+each head.
+
+**The mechanisms on master.** VERIFIED (the print):
+
+- The fight's footwork runs the bot off the deck into the shaft: `ship1`
+  seed 57 (strafe, the enemy on the ladder under it), seed 61 (closing
+  in at the ADS pace 91), `ship2` seed 104 (a strafe just off the
+  rungs).
+- `ship1r` seed 32: 3.13.37's lip hold is set from the deck 32 over
+  13099, then the retreat walks the path's slowed keys across the gap.
+  INFERRED (the code): `rest_top`'s floor check bounds the body only
+  from below, so a body on the deck passes it.
+- `ship2` seed 121 and `ship1r` seed 50: a teammate held on 13099 blocks
+  the run at 190 units/s in the air, the "stops dead at x 3389" of
+  3.13.70.
+- `ship2` seed 120: a slow turn east off the ladder's top after the
+  climb.
+
+The fight's footwork is the largest, 3 of the 7.
+
+**The ledge's shape.** Box traces of a standing box over mp_ship's world
+in a temporary lib test. VERIFIED (the traces): a box stepping east off
+the deck lands on the north ledge only with its centre at y 508 or
+south, and on the south ledge only at y -380 or north; a box north or
+south of that comes down past the ledge to the floor at 56 to 96.
+The fights that ran bots off stood up to 28 across from the head
+nodes, which sets `HEAD_NEAR` at 32. VERIFIED (the print).
+
+**The rule.** `NavGraph::by_ladder_ledge` reads true within
+`HEAD_NEAR` (32) across and a step up or down of a node that stands
+within 32 of a ladder box whose top is level with it (from a step under
+to a jump over) and whose foot lies more than a hurting fall (256,
+`nav::falls().min`) under it, with a way down more than 256 (the back
+down the rungs) and a walk down a step to a jump (neither jump, leap
+nor mantle) whose far node lies across the shaft, the way the back
+down's does. On 1.1 mp_ship only the two heads qualify;
+`nav::graph::tests::a_ladder_head_with_a_walk_down_onto_a_ledge` holds
+three bodies by them that read true and three that do not (the floor
+under the north head, the deck 100 west of it, the crow's nest's
+plate). VERIFIED (the test). With an enemy in view, a body on the
+ground and off the rungs, by such a head, the driver fills
+`BotView::brink`, the 8 octants of `drops()` that fall more than 256.
+After `engage`'s footwork, `keep_off_brink` reads the keys' heading
+from the aim's yaw; if the octant either side of it holds a drop, the
+bot stands (`forward` and `right` 0).
+`bots::fight::tests::footwork_steps_no_way_a_drop_lies_by_a_ladders_head`
+fails with the call removed. VERIFIED (the test, run both ways).
+`BotWorld::HOLDS_LADDER_HEADS` is off for CoD2 and CoD4: measured on
+CoD1 and UO only.
+
+**Measured** against the b4f415e1e baseline, the `default` sets:
+stalled, gated, kills, deaths, falls, suicides. "Every deep head" is the
+first build: the same probe and footwork stop by any ladder head over a
+fall of more than 256, without the ledge's walk. "Ledge heads" is the
+rule above, the branch's. "Ledge heads, stuck, jump" is the rule with
+3.13.69's "stuck, jump" cherry-picked onto it. VERIFIED (the runs,
+`compare.sh`):
+
+| Set | master | every deep head | ledge heads | ledge heads, stuck, jump |
+|---|---|---|---|---|
+| `ship1` | 73, 114, 13001, 13008, 7, 7 | 56, 91, 12942, 12947, 5, 5 | 114, 149, 13040, 13043, 2, 3 | 114, 149, 13040, 13043, 2, 3 |
+| `ship2` | 126, 172, 12857, 12868, 10, 11 | 84, 105, 12884, 12895, 10, 11 | 85, 109, 12819, 12830, 10, 11 | 85, 109, 12819, 12830, 10, 11 |
+| `ship3` | 44, 69, 12867, 12873, 6, 6 | 228, 300, 12931, 12938, 7, 7 | 42, 140, 12957, 12967, 10, 10 | 42, 140, 12964, 12973, 9, 9 |
+| `ship1r` | 79, 117, 12973, 12983, 8, 10 | 136, 163, 12956, 12967, 10, 11 | 61, 171, 12991, 13001, 9, 10 | 61, 171, 12999, 13008, 9, 9 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 |
+| Total | 405, 472, 58708, 58757, 32, 34 | 587, 659, 58723, 58772, 33, 34 | 385, 569, 58817, 58866, 32, 34 | 385, 569, 58832, 58879, 31, 32 |
+
+- "Every deep head" moves 190 of the 1120 rows and fails on stalled
+  (405 to 587) and falls (32 to 33). VERIFIED (the runs). INFERRED: the
+  deep heads elsewhere on the ship hold fights that no ledge's walk
+  lies by, and standing there reshuffles the matches.
+- "Ledge heads" moves 176 rows, all on `ship`, and passes: stalled 405
+  to 385, falls 32 to 32, deaths less kills 49 to 49. A build of master
+  plays `ship1`'s rows the baseline's. VERIFIED (the runs).
+- "Ledge heads, stuck, jump" moves 177 rows and passes: stalled 405 to
+  385, falls 32 to 31, deaths less kills 49 to 47. It differs from
+  "ledge heads" in two rows, `ship3` seed 205 (a fall fewer) and
+  `ship1r` seed 52 (a suicide fewer), two of the four matches 3.13.69's
+  rule moved. VERIFIED (the runs). "Ledge heads" alone already plays
+  the crease's two stalls (`ship2` 104, `ship1r` 70) at 0. VERIFIED
+  (the rows). INFERRED: their matches moved before the bots reached the
+  crease, so the two rules combine, and "stuck, jump" adds a fall fewer
+  and no stall fewer.
+
+**What is left at the heads.** On "ledge heads" `ship1` seeds 57 and 61,
+`ship2` 104 and `ship1r` 32 and 50 play no fall; `ship2` 120 and 121
+keep theirs, neither a fight's. VERIFIED (the runs). A temporary print
+of every body more than 250 under its last ground, over the 13 matches
+whose falls are new on this build: 5 of their 14 lethal falls are still
+at the heads, every one with an enemy in view: `ship2` 81 and `ship3`
+214 by the north head, `ship3` 158 off the north head's rungs at 337,
+`ship1r` 4 by the north head, `ship1r` 41 by the south head. VERIFIED
+(the print, the kill lines). Seed 81's bot runs the retreat's path keys
+at 195 units/s along the north wall at y 516.9, north of the line where
+the ledge catches a body; seed 214's retreat turns the walk's keys from
+a way back down the ladder while the view is turned off it. VERIFIED
+(the print). 158, 4 and 41 are not traced. The heads still hold at least
+7 lethal falls on this build, in other matches; none traced is the
+footwork's.
+
+The rule merged with 3.13.69's "stuck, jump": the code is the last
+column's build.
+
+Left open: the retreat's keys and the route's at these heads
+(`retreat_keys` rekeys the path's keys, which no brink stops);
+3.13.37's lip hold set from the deck over 13099 (`rest_top`'s floor
+bounded only from below); a teammate held on 13099 in the deck runner's
+way; the slow turn off the north ladder's top.
+
+### 3.13.73 mp_rocket's door given up in a fight, and the jumps up in the room at 338, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master a49a90b4c. 3.13.64 left two
+mp_rocket `re` defects open: bot 8's spell at the door in UO seed 16
+("The door, not explained"), and the jumps up onto the 371 tops in the
+room at 338, seen only under its held rule.
+
+**Replayed on a49a90b4c.** UO mp_rocket seed 16 stalls 57 at 3.13.64's
+two crate-top windows, ending at ticks 1751 and 1819, and bot 8's door
+spell starts at 78.05 s as there. UO seeds 18, 19 and 26 and 1.1 seed
+28 stall 0, with no stall or gated sample in the room at 338. VERIFIED
+(the runs).
+
+**Edges given up.** A temporary print of every edge a follower gives up
+(`Follower::gave_up` rising), with whether the bot was engaged and
+whether an unstick spell did it, over `rocketuo` (seeds 0 to 31) and
+`rocket11` (1 to 48). VERIFIED (the print):
+
+| | UO | 1.1 |
+|---|---|---|
+| edges given up | 1394 | 1652 |
+| by an unstick spell | 1177 | 1514 |
+| by a spell begun engaged | 790 | 934 |
+| the door, (9264, 5854, 208) to (9317, 5861, 208), all engaged | 37 | 24 |
+| the three jumps up in the room at 338, none engaged | 65 | 157 |
+| (9114, 5952, 296) to (9175, 6000, 371), none engaged | 81 | 140 |
+
+**The door: a fight's keys at the jamb.** A temporary per-tick print of
+bot 8's view, cmd, waypoint, edge under way and avoided edges, seed 16,
+ticks of 50 ms. VERIFIED (the print):
+
+- From 76.95 s the bot tracks an enemy to the east. `Bot::footwork`
+  owns the move keys: forward 127 and right 127 at view yaw 3 to 6, so
+  the body runs south-east and slides east along the wall at y 5841.1
+  down the stair. Its waypoint from 77.30 s is the door edge's aim
+  (9315.9, 5868.8), 34 degrees north of east.
+- At 77.55 s it stops at (9274.9, 5841.1, 208.1), x velocity 132 to 0 in
+  a tick: the box's east face at x 9289.9 meets the jamb. INFERRED (the
+  half-width, the stop). From 77.85 s the fight holds forward 127,
+  right 0 east into it.
+- At 78.05 s the stall circle starts a spell (`Bot::think_wander`), and
+  `Follower::stuck` avoids the door edge. The plan round goes back up
+  the stair.
+
+The walk at the aim from that spot arrives (3.13.64); the fight's keys,
+not the edge, pinned the body.
+
+**The jumps up: a spent jump against the face.** 1.1 seed 46, bot 8,
+75.5 to 78.0 s. VERIFIED (the print): it reaches the foot (9217, 5951,
+338) at 190 units/s heading south, with the jump edge to (9217, 5904,
+371) under way; at (9224, 5960) it runs into bot 2, standing beside the
+face at (9215, 5931); it jumps there, rises 29.5 into bot 2's box and
+falls back; with the jump spent (`Follower::jump_spent`) it walks on
+into the face at y 5930.1, pinned, until a spell 10 ticks later avoids
+the edge. 3.13.64's re-proofs read the same edge `Blocked` from beside
+the face and `Arrived` from the node at rest. Not changed here.
+
+**The fix.** A spell begun with the bot engaged (`RouteIn::fighting`,
+`Bot::engaged`) keeps the edge under way when it is a walk edge proved
+aimed beside its far node (`Follower::stuck_in_fight`, `Edge::aim`);
+any other edge is avoided as before. VERIFIED (the code).
+`nav::follower::tests::a_spell_in_a_fight_keeps_an_aimed_walk_edge`
+fails without it. VERIFIED (the test). Seed 16's 57 go: bot 8 keeps the
+door edge through its spell. VERIFIED (the runs).
+
+**Not kept: no spell blames an edge in a fight.** `Bot::stuck` left
+unset for any spell begun engaged. Over `rocket_re` and `default`:
+stalled 466 to 362, falls 32 to 52, deaths less kills 66 to 88.
+VERIFIED (the runs). Two in three spells start in a fight, so it
+redraws nearly every ship match.
+
+**Measured**, `tmp/mg/measure.sh` sets `rocket_re`, `default` and
+`cod4census` against the a49a90b4c baseline: stalled, falls, deaths
+less kills, base > fix. VERIFIED (the runs, `compare.sh`):
+
+| Set | stalled | falls | deaths - kills |
+|---|---|---|---|
+| `rocket_re` | 61 > 7 | 0 > 0 | 17 > 8 |
+| `default` | 405 > 360 | 32 > 35 | 49 > 50 |
+| `cod4census` | 1209 > 1208 | 0 > 0 | 421 > 422 |
+| total | 1675 > 1575 | 32 > 35 | 487 > 480 |
+
+- VERIFIED (the runs): the merge rule fails on falls, 32 to 35: `ship1`
+  7 to 10, `ship3` 6 to 9, `ship2` 10 to 7. The rule redraws 53, 44, 50
+  and 46 of the four ship sets' 72 matches, and a redrawn match meets
+  3.13.70's fall spots or misses them. INFERRED.
+- VERIFIED (the runs): UO mp_rocket's 57 go to 3, UO seed 14's bot 0 on
+  the stair at (9135, 5891, 260) bound for (9114, 5952, 296).
+  `carentanre` replays its base. `cod4census` moves `sab` 731 to 757
+  and `dom` 107 to 80.
+
+The door rule fails the merge rule on falls and is held on its branch,
+not merged.
+
+Left open: the door given up in a fight; the spent jump against the
+face in the room at 338; the jump up (9114, 5952, 296) to (9175, 6000, 371), the most given-up edge
+on mp_rocket; which other edges a pin in a fight should keep.
+
+### 3.13.74 mp_ship's ladder heads beside the 320 ledges: the route's keys kept off the drop too, measured and held, 2026-12-05
+
+Retail has no bots; measured on vcod-server only, release, 1.1,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 6434eefdc (3.13.71's rule with
+3.13.69's "stuck, jump"). 3.13.71's open item: the heads 5607 (3359, 512,
+352) and 5385 (3359, -384, 352) beside the ledge nodes 13111 (3399, 508,
+320) and 13099 (3399, -380, 320). Traced with a temporary per-tick print
+of the route's keys, the keys after the fight, the keys sent, the view,
+the enemy, the retreat and `BotView::brink`, in a box round each head,
+and over every fall match with a print of the last ticks on the ground
+before a body came 250 under them.
+
+**The traced falls on master.** VERIFIED (the print, the kill lines):
+
+- `ship2` seed 81 (bot 7) and `ship1r` seed 4 (bot 7): the route's own
+  keys, no retreat. The follower has pulled the waypoint past 5607 to
+  13111; the body runs at 183 to 195 units/s along y 515 to 517, an
+  enemy just in view and the fight not yet holding the keys (they are
+  the path's), and leaves the deck at x 3369. Seed 81's bot is not
+  retreating at the fall: its retreat started on the head at (3359,
+  516.9) 109 ticks before and ran west, off the drop. 3.13.71's reading
+  of the fall as the retreat's keys does not hold on this build.
+- `ship3` seeds 214 (bot 0) and 158 (bot 6): with `brink` set, the
+  route's keys walk east off the head at 21 to 47 units/s, too slow to
+  cross the shaft. Seed 214's retreat starts on the tick the body leaves
+  the ground; seed 158's bot catches the rungs at 337 and jumps off them
+  over the ledge to the floor.
+- `ship1r` seed 41 (bot 2, south head): the footwork's strafe heads 71 to
+  94 degrees, into the wall north of the head, and the body slides east
+  along the wall off the lip at 20 to 50 units/s. No octant either side of
+  the keys' heading holds a drop.
+
+None of the five is the retreat's keys on the ground: `retreat_keys`
+and `cover_keys` are two of the key sources that ran past
+`keep_off_brink`, the route's another.
+
+**The rule.** `keep_off_brink` moves from `engage`, after the footwork,
+to the end of `Bot::think`, after the retreat and the flee: whatever set
+the tick's keys (the route, the footwork, a teammate's sidestep, the
+retreat, a cover, a frag's flee), keys heading within an octant of a drop
+in `BotView::brink` stand. `brink` is still filled only for a body on the
+ground off the rungs with an enemy in view by a `by_ladder_ledge` head.
+`bots::walk::tests::the_route_steps_no_way_a_drop_lies_by_a_ladders_head`
+and 3.13.71's footwork test fail with the call removed. VERIFIED (the
+tests, run both ways). The five seeds play no fall on it. VERIFIED (the
+runs).
+
+**Measured** against the 6434eefdc baseline's rows, the `default` sets:
+stalled, gated, kills, deaths, falls, suicides. "Last keys" is the rule
+above, the branch's. "Last keys, brake" adds a brake: a body moving
+toward a `brink` octant faster than 20 units/s gets keys against its
+run; measured on the four ship sets only. VERIFIED (the runs,
+`compare.sh`):
+
+| Set | master | last keys | last keys, brake |
+|---|---|---|---|
+| `ship1` | 114, 149, 13040, 13043, 2, 3 | 40, 149, 13028, 13037, 8, 9 | 44, 53, 12974, 12982, 7, 8 |
+| `ship2` | 85, 109, 12819, 12830, 10, 11 | 78, 90, 12847, 12859, 12, 12 | 40, 73, 12744, 12755, 11, 11 |
+| `ship3` | 42, 140, 12964, 12973, 9, 9 | 76, 119, 12834, 12839, 4, 5 | 45, 55, 12871, 12878, 7, 7 |
+| `ship1r` | 61, 171, 12999, 13008, 9, 9 | 50, 97, 12945, 12953, 8, 8 | 33, 52, 12894, 12904, 10, 10 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 | |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 | |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 | |
+| Total | 385, 569, 58832, 58879, 31, 32 | 327, 455, 58664, 58713, 33, 34 | |
+| Ship sets | 302, 569, 51822, 51854, 30, 32 | 244, 455, 51654, 51688, 32, 34 | 162, 233, 51483, 51519, 35, 36 |
+
+- "Last keys" moves 254 of the 1120 rows, every one on the four ship
+  sets, and fails: stalled 385 to 327, falls 31 to 33, deaths less kills
+  47 to 49. VERIFIED (the runs). The other three sets play the
+  baseline's rows: `ship_stalls` runs with no shooting, and no other map
+  holds a `by_ladder_ledge` head.
+- "Last keys, brake" moves 266 of the 288 ship rows and fails on the
+  ship sets: stalled 302 to 162, falls 30 to 35, deaths less kills 32 to
+  36. VERIFIED (the runs). Traced, its brake is pressed at the lip itself
+  (`ship1r` seed 4: from 101 units/s down to 17 at x 3368.5, short of the
+  ledge, into the shaft), and once with a jump held from the route
+  (`ship1r` seed 8). Not kept.
+
+**Where the falls are.** The print over every fall match of the three
+builds, the spot the body last stood on. VERIFIED (the print):
+
+| Build | Falls at the two heads | With an enemy in view | Without |
+|---|---|---|---|
+| master | 7 of 31 | 5: `ship2` 81, `ship3` 158, 214, `ship1r` 4, 41 | 2: `ship2` 120, 121 |
+| last keys | 6 of 33 | 2: `ship2` 83, `ship1r` 18 | 4: `ship1` 47, `ship2` 120, 121, `ship3` 201 |
+| last keys, brake | 5 of 35 | 1: `ship1r` 4 | 4: `ship2` 120, 121, `ship3` 165, 189 |
+
+- On "last keys" the two left with an enemy in view stood with the run
+  still on them: `ship1r` 18's bot at (3368.8, -381.4) with keys 0 and 64
+  units/s east, `ship2` 83's strafing at 75 degrees with 68 east, a unit
+  or two off the lip. VERIFIED (the print).
+- On "last keys" the falls without an enemy are the route's run onto
+  the ledge itself, at 54 to 191 units/s: from y 515 north of the north
+  ledge's catch line (`ship1` 47, `ship2` 120), from y -386 to -387 south
+  of the south one's (`ship2` 121, `ship3` 201). Their health on the last
+  ground tick is 4 to 15, but 100 for `ship3` 201. On the brake's build
+  `ship3` 165's bot runs on the line at y 507 at 189 units/s and still
+  comes down past the ledge, and 189's runs for the ladder's foot down
+  the rungs from y 517 at 177. VERIFIED (the print). INFERRED: at the
+  graph's 190 the run carries over the narrow ledge, so the walk onto it
+  holds only from a slower start on its line. `brink` is felt only with
+  an enemy in view, so no key rule here reaches them.
+- The rest, 24 to 30 a build, lie at 15 to 20 other spots, at most 4 at
+  one, and move with the matches: the rule redraws most ship matches,
+  and the totals swing by more than the heads' falls. INFERRED (the
+  counts).
+
+No build passes the merge rule: "last keys" cuts stalled but raises
+falls and deaths less kills, and is held on its branch, not merged.
+Left open: the route's run from a
+head onto its ledge at pace or off the catch line (the falls without an
+enemy, which include 3.13.71's slow turn off the north ladder's top,
+`ship2` 120), and a body that stands by the drop with its run still on
+it.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
