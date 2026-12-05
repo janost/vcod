@@ -1549,3 +1549,35 @@ them land near a tick. INFERRED (the runs).
 - A bot pool worker spins up to 4 ms after each job and reads the clock
   every turn (`par::PoolState::work`): a tenth of the base profile's
   samples, on the workers. VERIFIED (the profile). Not measured beside the client.
+
+### 14.7 The pool's spin, measured by CPU time
+
+Two variants of `par::PoolState::work`: `v1` reads the clock every 256th
+spin turn instead of every turn (`SPIN` 4 ms); `v2` does that and cuts
+`SPIN` to 1 ms. `bot_match` seed 1 `JOBS=1` `TICKSTATS=1`, release, the
+three builds alternated, seven runs each: mp_carentan `war`, 60 bots,
+1200 ticks (CoD4), and mp_ship `tdm`, 10 bots, 3000 ticks (CoD1). The
+box is a 31-thread AMD Ryzen 9 7950X (16 cores) VM with no GPU and
+other agents' builds running beside the runs (load average 16 to 19),
+so there is no client beside the server and the runs are noisy. CPU
+time is the process's user + sys for the whole run, in s; ticks in ms;
+medians of the seven runs, the range in brackets. VERIFIED (live runs,
+2026-12-05).
+
+| match | build | CPU time | tick p50 | tick p99 | tick max |
+|---|---|---|---|---|---|
+| CoD4 carentan | base | 21.0 (18.0-24.2) | 5.47 | 10.0 (8.2-13.3) | 24.3 |
+| CoD4 carentan | `v1` | 22.2 (17.9-29.5) | 5.29 | 12.6 (8.2-21.9) | 25.4 |
+| CoD4 carentan | `v2` | 20.9 (17.3-29.0) | 5.50 | 12.8 (8.4-30.2) | 28.6 |
+| CoD1 ship | base | 28.0 (22.5-35.4) | 1.10 | 3.40 (2.2-5.3) | 8.4 |
+| CoD1 ship | `v1` | 26.8 (22.6-32.6) | 1.00 | 2.66 (2.3-5.2) | 7.9 |
+| CoD1 ship | `v2` | 27.0 (23.2-32.3) | 0.92 | 2.72 (2.2-5.2) | 7.3 |
+
+The bot digests are identical in all 42 runs (`5c04faa24a40c065` on
+carentan, `0816c175c1763aca` on ship). No variant cuts CPU time clearly
+on both matches and keeps the p99: the CoD4 medians are within the
+spread of the base's own runs, and its p99 rises with both. The spin only
+runs between `wake` and `rest` inside a pass, so on this box it is a
+small part of the process's CPU. Nothing changed in the code. The gain
+the 14.6 profile hints at, power and cores beside the client, needs the
+laptop and the MG fight. INFERRED (the runs).
