@@ -2660,6 +2660,7 @@ The gather itself, on 947 turned frames of one run: the visible ranges
 draw order 0.08, the dynamic lights' lists 0.28, the upload 0.17.
 VERIFIED (scratch timers, ours). The lights' lists are built on every
 frame with a light, held or not. INFERRED (the code).
+49 measures each step and cuts the lists and the held frame's ranges.
 
 Not done. A run that held across a turn would have to record draws that
 do not name their range: an indirect draw per batch with its arguments
@@ -2976,3 +2977,107 @@ counts).
 So nothing is changed: a turned frame replays its world runs. Fewer
 draws a run (the gather already joins a batch's soups into one draw)
 or a cheaper `finish` (wgpu's tracking) are where the 1.1 ms is.
+
+## 49. The gather, the dlight lists and the walk's revisits
+
+45.4 left a turned frame's `gather` at about 1.25 ms (the index copy 0.62
+ms) and the dlight lists at 0.28 ms on every frame with a light; 45.2 left
+the walk's revisits testing nodes and groups an earlier visit marked.
+Same card, driver and fight as 47 (RADV RENOIR, Mesa 26.3.1, closer to
+GPU-bound than a 780M), on 48's tip.
+
+### 49.1 Where the gather goes
+
+A scratch build, not committed, timed the gather's steps. The MG fight,
+60 bots, one 60 s run, ms a frame. VERIFIED (scratch timers, ours):
+
+| step | turned, a light | held, a light | held, no light |
+|---|---|---|---|
+| the visible ranges | 0.098 | 0.098 | 0.117 |
+| the index copy | 0.655 | 0 | 0 |
+| the draw order | 0.078 | 0.001 | 0.001 |
+| the dlight soups filtered | 0.237 | 0.203 | 0 |
+| the dlight lists per light | 0.011 | 0.013 | 0 |
+| the world indices' upload | 0.178 | 0.002 | 0.002 |
+
+- A frame with a light had 3.0 of them. The filter ran over all 40200
+  soups and kept none: no batch of mp_carentan takes dlights ("dlight
+  pass: 0 stage draws over 0 batches" at load). VERIFIED (the scratch
+  log, the load log).
+- A held frame collected the visible ranges only to compare them with
+  last frame's, 0.1 ms, though the kept cull (31) had not changed them.
+  VERIFIED (the timers; the code).
+- The copy itself (the gather's per-batch lists apart) is 0.556 ms for
+  about 491k indices in about 7000 ranges over the 4.9M-index buffer:
+  about 80 ns a range. VERIFIED (scratch timers, ours). One cache miss a
+  range fits that. INFERRED.
+
+### 49.2 What changed
+
+- `WorldGpu::dlight_soups` lists, at load, the soups whose batch takes
+  dlights, in soup order. A frame's lit soups are those of them that are
+  shown and visible: the same list as the filter over every soup.
+- `WorldGpu::gathered_key` keeps the kept cull's key the gathered ranges
+  were taken under. While the frame's key (31's eye, view and LOD ramp,
+  bit for bit) and the props' LOD picks hold, the ranges are the ones
+  last collected, and the frame does not collect them.
+- The walk (`WorldVis::mark_cell`, `mark_group`) marks a cull group's
+  soups at most once a walk: a group marked is not tested again. The
+  marks are the same: a group's test only ever sets its soups.
+
+### 49.3 Tried and dropped
+
+The copy's numbers are the copy step's mean over the MG fight, one
+40-60 s run a build.
+
+- The copy over 2 or 4 scoped threads into disjoint slices: 0.786 and
+  0.757 ms against 0.655. VERIFIED (scratch builds, ours). That the
+  server's 60 bots hold the other cores is INFERRED.
+- Reading each range's first index 4, 8 or 16 ranges ahead (a load
+  folded into a value: the client crate forbids `unsafe`, and so a
+  prefetch intrinsic): 0.723-0.738 ms against 0.564. VERIFIED (scratch
+  builds, ours).
+- A node of a cell's tree whose subtree a walk had marked whole, skipped
+  on a revisit, a bottom-up pass after each tree finding the nodes done:
+  the same marks, node tests 6205 -> 4991 a walk at the gun eye, but the
+  walk 0.2447 -> 0.2647 ms (`visible` over 1284 views around the gun's
+  eye, best of ten passes, test profile). VERIFIED (scratch test, ours).
+  The pass and the per-walk arrays cost more than the tests they save.
+  INFERRED.
+
+### 49.4 The marks and the walk
+
+A scratch test, not committed, hashed every stock map's marks (soups and
+cells) over its spawn points at 5 degree yaw steps and three pitches
+(-20, 0, 25): 945000 views over 21 maps, the same hash on each map before
+and after the group skip (and the node skip). The walk at the gun's eye,
+three builds a side alternated, best of ten passes over 1284 views:
+0.2483, 0.2467, 0.2492 ms before against 0.2391, 0.2403, 0.2381 after.
+VERIFIED (the scratch test, test profile, ours).
+
+### 49.5 Before and after
+
+The MG fight, 60 bots, 60 s, three runs a side alternated, base 48's tip
+893625cca and the fix. "Turned" is `cull` over 0.2 ms. VERIFIED (live
+runs on the card, ours):
+
+| run | fps | > 25 ms a min | turned frames | turned wall | turned `cull` | turned `gather` | held `gather` (p50) |
+|---|---|---|---|---|---|---|---|
+| base 1 | 76.5 | 0 | 1031 | 14.99 | 0.73 | 1.22 | 0.221 (0.192) |
+| fix 1 | 77.4 | 1 | 913 | 15.13 | 0.75 | 1.00 | 0.021 (0.022) |
+| base 2 | 78.9 | 4 | 1062 | 14.85 | 0.75 | 1.21 | 0.220 (0.206) |
+| fix 2 | 78.8 | 4 | 1227 | 14.95 | 0.73 | 0.98 | 0.011 (0.004) |
+| base 3 | 79.8 | 1 | 893 | 14.67 | 0.73 | 1.30 | 0.217 (0.200) |
+| fix 3 | 80.2 | 4 | 808 | 15.07 | 0.75 | 0.97 | 0.015 (0.007) |
+
+A held frame's `gather` falls 0.2 ms and a turned frame's 0.22-0.33 ms.
+The walk's 0.01 ms is under the `cull` stage's spread. The turned wall
+moves within the fight's spread: on this card the turned frame waits on
+the GPU. INFERRED (the columns).
+
+### 49.6 What is left
+
+- The index copy, 0.56 ms of a turned frame. Drawing each batch's soups
+  in place (one indirect draw a range, or a multi-draw) would drop it
+  and the upload, at the cost of about 7000 draws' arguments a frame;
+  not tried.
