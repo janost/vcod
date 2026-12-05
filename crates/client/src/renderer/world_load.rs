@@ -58,6 +58,11 @@ pub(super) struct WorldGpu {
     /// `world_gathered` indices) was gathered from, so a frame whose
     /// visible set holds still neither gathers, orders nor uploads it again.
     pub(super) gathered_from: Vec<IndexRange>,
+    /// The kept cull's key `gathered_from` was taken under (`None` off
+    /// `CullMode::On`): while the frame's key and the props' LODs hold, the
+    /// ranges are the same and are not collected again
+    /// (cod4-client-perf.md 49).
+    pub(super) gathered_key: Option<CullKey>,
     pub(super) world_gathered: usize,
     /// The frozen set and the prop flags it was computed with, so `Locked`
     /// holds props still too.
@@ -94,6 +99,9 @@ pub(super) struct WorldGpu {
     /// The dlight pass's stages and, per parent batch, its entries there.
     pub(super) dlight_batches: Vec<DlightBatch>,
     pub(super) dlights_of_batch: Vec<Vec<u32>>,
+    /// The soups whose batch takes dlights, ascending: the frame's lit
+    /// soups come from these, not from every soup (cod4-client-perf.md 49).
+    pub(super) dlight_soups: Vec<u32>,
     /// This frame's per-light ranges, indices into `dlight_index_buf`.
     pub(super) dlight_runs: Vec<DlightRun>,
     pub(super) dlight_indices: Vec<u32>,
@@ -1598,6 +1606,12 @@ impl Renderer {
         animated.reverse();
         animated.retain(|(_, _, slot)| written.insert(*slot));
         animated.reverse();
+        let dlight_soups = (0..soup_ranges.len() as u32)
+            .filter(|&si| {
+                soup_ranges[si as usize]
+                    .is_some_and(|r| !dlights_of_batch[r.batch as usize].is_empty())
+            })
+            .collect();
         self.world = Some(WorldGpu {
             sun_casters,
             vertex_buf,
@@ -1634,6 +1648,7 @@ impl Renderer {
             vis: WorldVis::build(bsp),
             gathered: Vec::new(),
             gathered_from: Vec::new(),
+            gathered_key: None,
             world_gathered: 0,
             gather_scratch: Vec::new(),
             locked: None,
@@ -1670,6 +1685,7 @@ impl Renderer {
             moved_draws: Vec::new(),
             s_axis_buf,
             soup_bounds: dlight::soup_bounds(bsp),
+            dlight_soups,
             dlight_batches,
             dlights_of_batch,
             dlight_runs: Vec::new(),
