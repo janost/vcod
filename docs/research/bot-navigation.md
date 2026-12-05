@@ -11146,6 +11146,123 @@ no stall either way (`dom` mp_broadcast 8, `koth` mp_crash_snow 2, `war`
 mp_crash 2 and 6, mp_creek 4), redrawn after a bot's jump changed the
 flow. VERIFIED (the rows). The rule passes the merge rule.
 
+### 3.13.77 mp_ship's walks onto the 320 ledges taken from rest on the head, measured and held, 2026-12-05
+
+Retail has no bots; measured on vcod-server only, release, 1.1,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, against master 84633bc2d (the code of
+3.13.74's master). 3.13.74's open item: the route's own run from the
+heads 5607 (3359, 512, 352) and 5385 (3359, -384, 352) onto the ledge
+nodes 13111 (3399, 508, 320) and 13099 (3399, -380, 320). I traced it
+with a temporary per-tick print of the route (body, velocity, ground and
+rungs, waypoint, the plan's next edges, `stop`, enemy, keys) in a box
+round each head, and with a print of every body that came 250 under the
+last ground it stood on, with the spot it left and its waypoint there.
+
+**The traced falls on master.** VERIFIED (the print, the kill lines):
+
+- `ship2` seed 120 (bot 4): the bot tops out of the north ladder at
+  (3364.1, 517.5, 352) moving west at 113 units/s, keys `forward` -127
+  and `right` -64. The head is in `REACH` on that first tick on the
+  ground and is passed at once, so the waypoint is 13111. The body
+  turns, leaves the deck at (3369.8, 514) at 94, an enemy seen for two
+  ticks sends the plan back to 5607 in the air, and the body stops on
+  the ledge's face at x 3397.9 and falls.
+- `ship3` seeds 214 (bot 0) and 158 (bot 6): after a back down given up
+  at the lip, a new goal passes 5607 from 4 to 6 east of the node at 15
+  to 21 units/s. The body leaves the deck at 55 to 86 and falls short;
+  both plans flip back west in the air.
+- `ship2` seed 121 (bot 4): a teammate standing on the south ledge at
+  (3419, -378), held for the drop on from 13099, stops the 190 units/s
+  runner in the air at x 3389. A block, not the run, which 3.13.74 read
+  as a run south of the catch line.
+
+**The ledge's catch.** Walks over mp_ship's world in a temporary lib
+test. VERIFIED (the walks):
+
+- A run straight east off the north deck catches the ledge only with
+  its centre at y 510 or south. At y 512 and north it falls at every
+  pace to 190.
+- From rest on 5607 the walk at 13111 lands.
+- A run straight east at 190 overshoots the ledge. The walk at the node
+  lands from there only because its keys pull the body back at the node
+  in the air.
+- The graph also walks onto each ledge straight from the deck 44 west of
+  the head: 13145 (3315, 508, 352) to 13111 and 13147 (3315, -380, 352)
+  to 13099, along a line within 4 of the head.
+
+**The rule.** `NavGraph::ledge_walk` reads true for a walk down a step to
+a jump, neither jump, leap nor mantle, onto a ledge node that a
+`by_ladder_ledge` head walks down to, passing within `HEAD_NEAR` of that
+head; on 1.1 mp_ship the four edges above. On the ground at the edge's
+first node's floor, `Follower::ledge_head` holds that node
+(`Follower::held`, `stops_on`): the body closes on the node itself and
+takes the walk only at rest there, re-proved from there (`edge_holds`).
+Once the node is passed, the ledge node stays the waypoint in the air
+until the body lands, whatever the goal does (`Follower::ledge_air`).
+`BotWorld::HOLDS_LADDER_HEADS` turns it on (`Follower::ledge_heads`),
+off for CoD2 and CoD4.
+`nav::follower::tests::a_ladder_heads_walk_onto_its_ledge_is_taken_from_rest`
+fails with `ledge_heads` off, and its in-air step fails with the in-air
+waypoint off. VERIFIED (the test, run each way).
+
+The builds I measured on the four ship sets (`ship1`, `ship2`, `ship3`,
+`ship1r`; the rule-off build plays 3.13.74's master rows). The last two
+columns count the fall prints: those that left the deck within 20 of
+y 510 or y -380, x 3300 to 3400, and all of them. VERIFIED (the runs,
+the print):
+
+| Build | Stalled | Falls | Deaths less kills | From the two heads' decks | Waypoint the ledge node | All |
+|---|---|---|---|---|---|---|
+| rule off (master) | 302 | 30 | 32 | 363 | 327 | 1290 |
+| the head held unless the body runs at the ledge over 100 units/s | 317 | 44 | 51 | 225 | 173 | 1119 |
+| the deck walks too, the in-air waypoint, a run on only where a straight run lands | 243 | 37 | 40 | 168 | 113 | 994 |
+| as the last, a run on where the walk at the node lands | 235 | 40 | 43 | 182 | 131 | 1013 |
+| the deck walks, the in-air waypoint, every body held (the branch) | 224 | 33 | 36 | 163 | 110 | 964 |
+
+- The first build's run-on let a body held at 189 units/s, 5 short of
+  the node, brake at the lip: it left the deck at 45 and fell short.
+  VERIFIED (the print on that build).
+- Of the branch's 163, 89 had an enemy in view as they left. VERIFIED
+  (the print). What is left is mostly bodies sent onto the ledge with an
+  enemy in view, a teammate on the ledge in the way and the runs that
+  still miss its catch. INFERRED (the traced cases).
+
+**Measured** against the 84633bc2d baseline, the `default` sets:
+stalled, gated, kills, deaths, falls, suicides. VERIFIED (the runs,
+`compare.sh`):
+
+| Set | master | the branch |
+|---|---|---|
+| `ship1` | 114, 149, 13040, 13043, 2, 3 | 98, 121, 12862, 12874, 11, 12 |
+| `ship2` | 85, 109, 12819, 12830, 10, 11 | 90, 187, 13004, 13014, 10, 10 |
+| `ship3` | 42, 140, 12964, 12973, 9, 9 | 19, 102, 12910, 12918, 6, 8 |
+| `ship1r` | 61, 171, 12999, 13008, 9, 9 | 17, 74, 12919, 12925, 6, 6 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 81, 0, 0, 2, 1, 0 |
+| `carentan32` | 0, 0, 4083, 4083, 0, 0 | 0, 0, 4083, 4083, 0, 0 |
+| `arnhem32` | 0, 0, 2927, 2941, 0, 0 | 0, 0, 2927, 2941, 0, 0 |
+| Total | 385, 569, 58832, 58879, 31, 32 | 305, 484, 58705, 58757, 34, 36 |
+
+- The branch fails the merge rule: stalled 385 to 305, falls 31 to 34,
+  deaths less kills 47 to 52. `carentan32` and `arnhem32` play the
+  baseline's rows. VERIFIED (the runs). No other measured map holds a
+  `by_ladder_ledge` head. INFERRED (the two rows).
+- Its lethal falls, matched to the fall print by bot and time: 5 or 6
+  at the two heads, each with an enemy in view; master's held 7 there,
+  2 of them without one. The rest lie elsewhere and move with the
+  redrawn matches: the ladder head at (4990, 517, 375), the hold's rim
+  near (4800, ±100, 400), the crow's nest, and near
+  (3583, ±300, 1030). VERIFIED (the print, the kill lines). INFERRED:
+  the rule halves the falls off the two heads' decks, but every ship
+  match is redrawn and the totals swing by more than the heads hold.
+
+Held: the rule fails the merge rule. It is held on its branch, not merged.
+Left open: the bodies sent onto a ledge with an enemy in view (the
+fight's keys go still in the air, so a run at 190 overshoots the
+ledge), a teammate on the ledge in the runner's way, and deck
+runs along the north wall at y 517, which something at the ladder (the
+rail, INFERRED) pushes north off the catch. VERIFIED (the print) for
+the first two.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
