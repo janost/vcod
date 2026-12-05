@@ -1459,42 +1459,45 @@ fn the_entity_position_reads_no_world_normal_operation() {
 }
 
 /// Every module the client builds, as its `create_shader_module` site
-/// builds it, parses and validates with no GPU; every `.wgsl` file under
-/// src is part of one of them.
+/// builds it.
+const WGSL_MODULES: &[(&str, &str)] = &[
+    ("shader", WORLD_WGSL),
+    ("dynamic_model", crate::entity_material::DYNAMIC_WGSL),
+    ("viewmodel", crate::entity_material::VIEWMODEL_WGSL),
+    ("fx", FX_WGSL),
+    ("sky", SKY_WGSL),
+    ("cod2_world", cod2::COD2_WORLD_WGSL),
+    ("sky_cube", cod2::SKY_CUBE_WGSL),
+    ("cod2_water", cod2_water::COD2_WATER_WGSL),
+    ("gamma", include_str!("../gamma.wgsl")),
+    ("hud", include_str!("../hud.wgsl")),
+    ("hud_text", include_str!("../hud_text.wgsl")),
+    ("bloom", include_str!("../bloom.wgsl")),
+    ("post", include_str!("../post.wgsl")),
+    ("screen_blend", include_str!("../screen_blend.wgsl")),
+    ("ssao", include_str!("../ssao.wgsl")),
+    ("sun_flare", include_str!("../sun_flare.wgsl")),
+    ("sun_shafts", include_str!("../sun_shafts.wgsl")),
+    ("soft_particles", include_str!("../soft_particles.wgsl")),
+    ("cod4_dof", include_str!("../cod4_dof.wgsl")),
+    ("cod4_sunshadow", crate::cod4_sunshadow::CAST_WGSL),
+    ("cod4_spot_blit", crate::cod4_sunshadow::SPOT_BLIT_WGSL),
+    ("cod2_glow", include_str!("../cod2_glow.wgsl")),
+    ("cod2_cookie", cod2_cookie::COOKIE_WGSL),
+    ("fx_cloud", fx_cloud::FX_CLOUD_WGSL),
+    ("scene_copy", include_str!("../scene_copy.wgsl")),
+    ("shadow_cast", crate::shadows::SHADOW_CAST_WGSL),
+    ("shadow_cut", crate::shadows::SHADOW_CUT_WGSL),
+    ("shadow_mask", include_str!("../shadow_mask.wgsl")),
+];
+
+/// Each of `WGSL_MODULES` parses and validates with no GPU; every `.wgsl`
+/// file under src is part of one of them.
 #[test]
 fn wgsl_modules_validate() {
     use wgpu::naga;
-    let modules = [
-        ("shader", WORLD_WGSL),
-        ("dynamic_model", crate::entity_material::DYNAMIC_WGSL),
-        ("viewmodel", crate::entity_material::VIEWMODEL_WGSL),
-        ("fx", FX_WGSL),
-        ("sky", SKY_WGSL),
-        ("cod2_world", cod2::COD2_WORLD_WGSL),
-        ("sky_cube", cod2::SKY_CUBE_WGSL),
-        ("cod2_water", cod2_water::COD2_WATER_WGSL),
-        ("gamma", include_str!("../gamma.wgsl")),
-        ("hud", include_str!("../hud.wgsl")),
-        ("hud_text", include_str!("../hud_text.wgsl")),
-        ("bloom", include_str!("../bloom.wgsl")),
-        ("post", include_str!("../post.wgsl")),
-        ("screen_blend", include_str!("../screen_blend.wgsl")),
-        ("ssao", include_str!("../ssao.wgsl")),
-        ("sun_flare", include_str!("../sun_flare.wgsl")),
-        ("sun_shafts", include_str!("../sun_shafts.wgsl")),
-        ("soft_particles", include_str!("../soft_particles.wgsl")),
-        ("cod4_dof", include_str!("../cod4_dof.wgsl")),
-        ("cod4_sunshadow", crate::cod4_sunshadow::CAST_WGSL),
-        ("cod4_spot_blit", crate::cod4_sunshadow::SPOT_BLIT_WGSL),
-        ("cod2_glow", include_str!("../cod2_glow.wgsl")),
-        ("cod2_cookie", cod2_cookie::COOKIE_WGSL),
-        ("fx_cloud", fx_cloud::FX_CLOUD_WGSL),
-        ("scene_copy", include_str!("../scene_copy.wgsl")),
-        ("shadow_cast", crate::shadows::SHADOW_CAST_WGSL),
-        ("shadow_cut", crate::shadows::SHADOW_CUT_WGSL),
-        ("shadow_mask", include_str!("../shadow_mask.wgsl")),
-    ];
-    for (name, src) in modules {
+    let modules = WGSL_MODULES;
+    for &(name, src) in modules {
         for (samples, src) in [(4, depth_wgsl(src, 4)), (1, depth_wgsl(src, 1))] {
             let module = naga::front::wgsl::parse_str(&src)
                 .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&src)));
@@ -1525,6 +1528,52 @@ fn wgsl_modules_validate() {
         }
     }
     assert!(files > 0, "no .wgsl file found");
+}
+
+/// No shader indexes an array value at run time: `let ls = light_sets[i];
+/// ls.lights[k]`, or an array in a struct passed by value. Naga writes the
+/// value to a function-local copy to index it, which RADV kept in scratch
+/// memory at one wave a SIMD (cod4-client-perf.md 44.4). Index the array
+/// where it lives (`light_sets[i].lights[k]`).
+#[test]
+fn wgsl_indexes_no_array_value_at_run_time() {
+    use wgpu::naga::{self, Expression as E, TypeInner};
+    let mut found = Vec::new();
+    for &(name, src) in WGSL_MODULES {
+        let src = depth_wgsl(src, 4);
+        let module = naga::front::wgsl::parse_str(&src).unwrap();
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::default(),
+        )
+        .validate(&module)
+        .unwrap();
+        let functions = module.functions.iter().map(|(h, f)| (f, &info[h]));
+        let entries = (module.entry_points.iter().enumerate())
+            .map(|(i, ep)| (&ep.function, info.get_entry_point(i)));
+        for (f, fi) in functions.chain(entries) {
+            for (_, e) in f.expressions.iter() {
+                let E::Access { base, index } = *e else {
+                    continue;
+                };
+                let constant = matches!(
+                    f.expressions[index],
+                    E::Literal(_) | E::Constant(_) | E::Override(_) | E::ZeroValue(_)
+                );
+                let array = matches!(
+                    fi[base].ty.inner_with(&module.types),
+                    TypeInner::Array { .. }
+                );
+                if array && !constant {
+                    found.push(format!("{name}: {}", f.name.as_deref().unwrap_or("?")));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "an array value indexed at run time in {found:?}"
+    );
 }
 
 #[test]
