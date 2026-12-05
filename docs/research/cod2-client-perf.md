@@ -1117,3 +1117,16 @@ tools/cod4_perf.sh <out> mp_carentan 30`, reading fps, `gpu.opaque`,
 holds). The base reads the config's value: give it `--exec-in-game "set
 r_vc_depthprepass 1"` as a last argument for a like-for-like pair; a third
 run of the base without it shows what the stale 0 cost.
+
+## 13. Shader registers and scratch on a Renoir iGPU
+
+`RADV_DEBUG=shaderstats` over every pipeline a CoD2 session builds
+(mp_toujane, 12 bots, and mp_burgundy; AMD Radeon Graphics iGPU, RADV
+RENOIR, Mesa 26.3.1, build 48d2e2f15): no stage uses scratch or spills,
+the most VGPRs is 84 at 3 waves a SIMD (the entity pipeline,
+`dynamic_model.wgsl`), and the world's `cod2_world.wgsl` pixel
+shaders (`fs_main`, `fs_smodel`) hold 24-32 at 8-10 waves. VERIFIED
+(shader stats, ours). On mp_toujane `world` is the largest GPU group,
+0.47 ms for 838k fragments a frame.
+VERIFIED (live run on the card, ours). The method and every game's
+stages: `cod4-client-perf.md` 46.
