@@ -383,6 +383,7 @@ fn alphafunc_pass(a: f32) -> bool {
     return true;
 }
 
+// @region light_float
 // The light set `fs_main` draws with, for `light_float`.
 var<private> frag_light_set: u32;
 
@@ -391,6 +392,7 @@ var<private> frag_light_set: u32;
 fn light_float(i: u32) -> f32 {
     return ent_light_float(light_sets[frag_light_set].lights[(i - 4u) / 20u], (i - 4u) % 20u);
 }
+// @end light_float
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {

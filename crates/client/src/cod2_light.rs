@@ -423,7 +423,13 @@ mod tests {
     #[test]
     fn the_spliced_shader_regions_are_marked() {
         let dm = include_str!("dynamic_model.wgsl");
-        for name in ["ent_light", "stage_params", "light_model", "stage_colour"] {
+        for name in [
+            "ent_light",
+            "stage_params",
+            "light_model",
+            "stage_colour",
+            "light_float",
+        ] {
             assert!(!region(dm, name).is_empty(), "{name}");
         }
         assert!(!region(include_str!("cod2_model.wgsl"), "probe_grid").is_empty());
@@ -1381,9 +1387,10 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     fn harness_wgsl(fs: &str) -> String {
         let dm = include_str!("dynamic_model.wgsl");
         format!(
-            "{}{}\n@group(0) @binding(0) var<storage, read> light_sets: array<LightSet>;\n{}\n{}{}{}{}",
+            "{}{}\n@group(0) @binding(0) var<storage, read> light_sets: array<LightSet>;\n{}\n{}\n{}{}{}{}",
             region(dm, "ent_light"),
             region(dm, "stage_params"),
+            region(dm, "light_float"),
             "@group(1) @binding(0) var t_unused: texture_2d<f32>;",
             concat!(
                 include_str!("cod2_model.wgsl"),
@@ -1794,6 +1801,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let b = cross(n, t);
     let flags = select(F_COD2_PROBE | F_COD2_SPEC, F_COD2_PROBE, half == 1u);
     let eye = vec3<f32>(0.0, -200.0, 0.0);
+    frag_light_set = half;
     let c = cod2_probe_sided(light_sets[half], vec4<f32>(1.0), vec4<f32>(1.0), vec2<f32>(0.5), cod2_frame(n, t, b), 50.0 * n - eye, flags, false, 1.0, eye);
     if (r >= 0.9) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
