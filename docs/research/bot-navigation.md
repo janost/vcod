@@ -10733,6 +10733,122 @@ Left open: the retreat's keys and the route's at these heads
 bounded only from below); a teammate held on 13099 in the deck runner's
 way; the slow turn off the north ladder's top.
 
+### 3.13.72 UO mp_rocket's crate top: a drop's foot passed from the top, the body pinned under a wall, measured and held, 2026-12-04
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master a49a90b4c. 3.13.64 traced UO
+mp_rocket `re` seed 16's two windows to the north crate top and held a
+broad rule for it.
+
+**Re-measured.** Seed 16 on a49a90b4c stalls 57, the same two windows,
+bots 6 and 4 at (9024, 6074, 379) and (9082, 6090, 338). VERIFIED (the
+run).
+
+**The place.** A body settled on a 2-unit grid (UO rules, the `re`
+script brushes unlinked) stands on the north crate's top at 379.1 for x
+9014 to 9046 and y 6096 to 6144, on the south crate's for y 6026 to
+6074, and on the gap's floor at 340 to 344 for y 6076 to 6094. From x
+9048 east a body set down at 400 starts in solid: a wall over the crate
+tops, under which the gap's floor runs on east to (9077, 6096, 338).
+VERIFIED (a temporary lib test). A point traced down at (9039.3, 6109.8)
+meets no ground: the crate top a body stands on at x 9046.9 holds it by
+the box's edge, not under its centre. VERIFIED (the trace).
+
+**The trace.** A temporary per-tick print of each bot in the box round
+the crates (origin, speed, ground, goal, waypoint, the path's node
+before, under way and after, best, idle, avoided edges) and of each
+avoided edge with the line that avoided it, ticks of the driver.
+VERIFIED (the print):
+
+- Bot 6 on the crate top node 3572 (9024, 6137, 379) runs the edge to
+  2685 (9077, 6096, 338), stops at x 9046.9 and slides to y 6101.2; the
+  run-off check avoids the edge.
+- The plan round is 3572, 3117 (9030, 6096, 342), 2685. The follower
+  passes 3117 from (9034.0, 6116.7, 379.1), 21 across and 37 over it, and
+  the bot heads for 2685 from the crate top. It pins at (9046.9, 6096.2,
+  379.1), its speed 28 to 0 in two ticks. No avoid is logged at the pass,
+  so `edge_holds`' walk on from there arrived (3.13.64's knife edge).
+  INFERRED (the code).
+- Its stall circle's spell avoids 3117 to 2685 (`Follower::stuck`), it
+  falls into the gap, and the plan from there goes round by the north,
+  (9023, 6151, 350), into 3.13.64's crowd.
+- Bot 0 runs the same course at the same spot earlier in the match, and
+  bots on the crate top in 1.1 mp_rocket `re` do too: a temporary print
+  of the third build under "Not kept" below, over 1.1 seeds 1 to 48,
+  reads 67 pins under that wall.
+
+**The rule, held.** `Follower::follow`, before the pass: a body on the
+ground under `UNPIN_SPEED` whose edge under way starts at a drop's foot (the
+edge into it down more than a step), standing more than a step over the
+foot and within a step of the drop's top, on that top's floor
+(`probe::standing_along`: a body box dropped every 16 units along the
+line from the top's node meets ground within a step), with its box,
+swept level at its own height, stopped short of the node after the foot
+(`straight_sweep`), takes the foot back as its waypoint
+(`Follower::walled_foot`). That foot is then passed only from its own
+floor (`Follower::foot_from_top`, cleared with the path). Seed 16's bots
+then walk off the crate top into the gap and east. VERIFIED (the
+print). `nav::follower::tests::a_drops_foot_reads_walled_from_its_top_only_with_a_wall_before_the_node_on`
+(a synthetic crate, gap and lintel: walled from the top, not from the
+floor, nor with no lintel, nor from a crate across the gap) and
+`nav::follower::tests::rockets_gap_node_is_taken_back_from_a_pin_on_the_crate_top`
+(UO mp_rocket at the pinned origin) fail without it. VERIFIED (the
+tests, run both ways). The code is held on
+`hold/bots-rocket-crate-top-edge-1204-code`.
+
+**Not kept.** Each measured on the same sets as below, against a49a90b4c
+(`default` the baseline's rows, `rocketuo` my run of a49a90b4c, 57).
+VERIFIED (the runs, the print):
+
+- The spell avoids the drop into the foot, not the edge on, when the body
+  stands on the drop's top: seed 16 stalls 0, but `rocket_re` read 79
+  (rocketuo 75), and 25 of the 32 UO matches took another course.
+- The foot is not passed at all from the top while the level sweep to the
+  node on stops short: `default` 405 to 605 stalled (`carentan32` 0 to
+  193, `ship3` 44 to 112), `rocket_re` 61 to 88. It fires wherever a
+  wall stands past a drop whose foot a body passes from the top, and 43
+  to 52 of each `ship` set's 72 matches took another course.
+- The pin rule without the top's floor: `rocket_re` 209. In the room at
+  338 it fired 61 times over 1.1 seeds 1 to 48 with the body at (9215 to
+  9266, 5930, 371), on another 371 floor 100 from the drop's top (9175,
+  6000, 371), and walked it back to (9217, 5951, 338).
+
+**Measured**, on a49a90b4c, before 3.13.73's fix: the baseline against
+the held rule,
+`tmp/mg/measure.sh` sets `rocket_re`, `default` and `cod4census`:
+stalled, falls, deaths less kills, base > rule. VERIFIED (the runs,
+`compare.sh`):
+
+| set | stalled | falls | deaths - kills |
+|---|---|---|---|
+| `default` | 405 > 405 | 32 > 33 | 49 > 50 |
+| `rocket_re` | 61 > 69 | 0 > 0 | 17 > 18 |
+| `cod4census` | 1209 > 1242 | 0 > 0 | 421 > 419 |
+| total | 1675 > 1716 | 32 > 33 | 487 > 487 |
+
+- VERIFIED (the runs): stalled 1675 to 1716 and falls 32 to 33 fail the
+  merge rule; deaths less kills hold at 487.
+- VERIFIED (the rows): `default`'s stalls replay their base match for
+  match; 25 of the 288 `ship` matches take another course, and their
+  falls move by one each in `ship1` seed 12 and `ship2` seed 135 (up)
+  and `ship3` seed 211 (down).
+- VERIFIED (the rows, the stall lines): `rocketuo` 57 to 38, every match
+  moved. Seed 16 drops to 14: a 12 s window of a bot circling north of
+  the crates, which ends as the rule takes it off the crate top into
+  the gap and east (the print). Seeds 17 (13) and 29 (11) are new:
+  17's bot 8 in the room at 338 under the jump up to (9264, 5905, 371),
+  29's bot 4 north of the crates at (9046, 6205, 362). `rocket11` 0 to
+  27, all seed 33's bot 4 in the room at 338 under the jump up to (9217,
+  5904, 371); 3.13.73 traces those jumps. 35 of the 48 1.1 matches
+  moved.
+- VERIFIED (the rows): `cod4census` moves 29 of its 1260 matches; three
+  gain stalls, `sd` mp_bog seed 10 (0 to 4), `koth` mp_bog seed 1 (0 to
+  20) and `sab` mp_overgrown seed 6 (0 to 9). Not traced.
+
+Left open: seed 16's crate-top pins, which the rule ends at the crate
+but whose moved matches meet the jumps up in the room at 338 (3.13.73)
+and new windows on CoD4's mp_bog and mp_overgrown.
+
 ### 3.13.73 mp_rocket's door given up in a fight, and the jumps up in the room at 338, measured and held, 2026-12-04
 
 Retail has no bots; measured on vcod-server only, release,
