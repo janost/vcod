@@ -114,14 +114,18 @@ const COD2_FLAG: u32 = 1u;
 // GL_LIGHTING's vertex colour: the light model ambient plus each light's
 // attenuated ambient and diffuse, clamped to 1. White material, no
 // specular, one-sided. A CoD2 probe set takes probe_lighting instead.
-fn gl_lighting(ls: LightSet, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    if (ls.ambient.w < 0.0) {
-        return probe_lighting(ls, n);
+// The lights read from the buffer: a run-time index into a set copied by
+// value put the whole set in scratch memory on RADV (cod4-client-perf.md
+// 44).
+fn gl_lighting(set_index: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let ambient = light_sets[set_index].ambient;
+    if (ambient.w < 0.0) {
+        return probe_lighting(light_sets[set_index], n);
     }
-    var c = ls.ambient.rgb;
-    let count = min(u32(ls.ambient.w), 8u);
+    var c = ambient.rgb;
+    let count = min(u32(ambient.w), 8u);
     for (var i = 0u; i < count; i++) {
-        let l = ls.lights[i];
+        let l = light_sets[set_index].lights[i];
         var to_l = l.pos.xyz;
         var att = 1.0;
         if (l.pos.w != 0.0) {
@@ -276,7 +280,7 @@ fn vs_main(
     let ls = light_sets[light_set];
     // a probe stage lights per pixel and reads no vertex light
     if ((stage.flags & F_COD2_PROBE) == 0u) {
-        out.light = gl_lighting(ls, world.xyz, normalize(out.normal));
+        out.light = gl_lighting(light_set, world.xyz, normalize(out.normal));
     }
     out.vcol = col;
     let rot = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
@@ -379,8 +383,18 @@ fn alphafunc_pass(a: f32) -> bool {
     return true;
 }
 
+// The light set `fs_main` draws with, for `light_float`.
+var<private> frag_light_set: u32;
+
+// Float `i` (4 or past) of the drawn light set (cod2_model.wgsl's
+// `ent_light_float`), read from the buffer.
+fn light_float(i: u32) -> f32 {
+    return ent_light_float(light_sets[frag_light_set].lights[(i - 4u) / 20u], (i - 4u) % 20u);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    frag_light_set = in.light_set;
     let tex = sample_image(t_diffuse, in.uv, stage.flags);
     var lit: vec4<f32>;
     if ((stage.flags & F_OBJECTIVE) != 0u) {
