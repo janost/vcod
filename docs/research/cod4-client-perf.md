@@ -2534,3 +2534,92 @@ times cheaper. INFERRED (the tables; one run each at 12).
   (`play/cod4_players.rs`) and use `PoseBuffer` only to hold the pose.
   INFERRED (the code).
 - The 780M itself: the owner's fight with the fix, pending a run there.
+
+## 46. Every pipeline's registers and scratch on a Renoir iGPU
+
+After 44.4's fix, every pipeline the client builds in all four games,
+checked for 44.4's kind of cost: scratch memory, spilled registers, more
+than 128 VGPRs, or two waves or fewer a SIMD. The card is 44's: an AMD
+Radeon Graphics iGPU (RADV RENOIR, radv, Mesa 26.3.1) on a Ryzen 7 PRO
+5850U, 2026-12-05, closer to GPU-bound than the owner's 780M (38.1). The
+build is 48d2e2f15.
+
+### 46.1 The method
+
+- `RADV_DEBUG=shaderstats,nocache` and `MESA_SHADER_CACHE_DISABLE=true`
+  on the client. Without `nocache`, RADV prints no stats for a pipeline
+  whose stages it already holds: 107 of a CoD4 session's 309 pipelines.
+  VERIFIED (the runs).
+- RADV's block names the stage, not the entry point. A local build, not
+  committed, printed each `create_render_pipeline`'s label and entry
+  points on stderr and created one pipeline at a time, so each block
+  follows its pipeline. The client builds its pipelines on several
+  threads, and their blocks interleave otherwise. VERIFIED (the runs).
+- Sessions through `tools/cod4_perf.sh` (`SESSION=1`, 1280 x 800): CoD4's
+  60-bot MG fight (44.1) and 4-bot `dm` on mp_bog, mp_citystreets and
+  mp_crossfire; CoD2 mp_toujane (12 bots) and mp_burgundy; CoD1 1.1
+  mp_carentan (12) and mp_brecourt; UO mp_carentan (12).
+
+### 46.2 What the stats say
+
+VERIFIED (shader stats, all the runs above):
+
+- No stage in any game uses scratch or spills a register.
+- The most VGPRs is 84, the fewest waves 3 a SIMD: the entity pipeline
+  (`dynamic_model.wgsl` `vs_main` and `fs_main`, 2160 and 2034
+  instructions), the same in all four games.
+- At 64 VGPRs and 4 waves, vertex stages only: `shader.wgsl`'s
+  `vs_stage` (the stage, mark, world fx and multiply pipelines, 1133-1184
+  instructions) and `vs_dlight`, `viewmodel.wgsl`'s `vs_main`, the entity
+  prepasses' `vs_main`, `cod2_cookie.wgsl`'s `vs_caster`,
+  `cod4_sunshadow.wgsl`'s `vs_cast_entity` and `shadow_cast.wgsl`'s
+  `vs_entity`.
+- At 48 VGPRs and 5 waves: `fs_stage` and its premul and feather forms,
+  the view model's `fs_main`, `shadow_cut.wgsl`'s `vs_cut_stage`.
+- The world's pixel shaders hold 20-36 VGPRs at 7-10 waves: `cod2_world.wgsl`'s
+  `fs_main`, `fs_cod4_model` and `fs_smodel` across their `LIT_FLAGS`
+  constants, `shader.wgsl`'s `fs_main` and `fs_main_solid` at 32. The
+  effects' stages (`fx.wgsl`, `fx_cloud.wgsl`) hold 20-32 at 8-10, the
+  post passes 4-40 at 6-10.
+- Five entry points built in none of the sessions: `sky.wgsl`'s
+  `vs_sun` and `fs_sun` (a `.sun` sprite), `shader.wgsl`'s
+  `vs_world_distort` and `fs_world_distort`, and `fs_stage_feather_rgb`.
+  Their code is straight-line and indexes no array. INFERRED (the WGSL).
+
+So no stage meets the audit's bar, and nothing was changed for it.
+
+### 46.3 What the frame shades with them
+
+The groups of the MG fight above (60 bots, 30 s after the first 10,
+`q` and `p` lines). VERIFIED (live run on the card, ours):
+
+| group | GPU ms a frame | fragments a frame | its pixel shader |
+|---|---|---|---|
+| `prepass` | 1.42 | | the entity and world prepasses |
+| `smodel` | 1.05 | | `cod2_world.wgsl` `fs_cod4_model` (7-10 waves) |
+| `ents` | 0.67 | 200k (977k the most) | `dynamic_model.wgsl` `fs_main` (3 waves) |
+| `fxsoft` | 0.44 | 2168k | `fx.wgsl` `fs_soft` (10 waves) |
+| `world` | 0.19 | 1805k | `cod2_world.wgsl` (7-10 waves) |
+
+The entity pipeline is the one at 3 waves, and `ents` the costliest
+group a fragment of the large ones: 3.3 ns against 0.1-0.2, its vertex
+work included. A body that fills the screen (44.2) shades about a
+million fragments at 44.4's 6 ns.
+
+### 46.4 What is left
+
+- The entity pixel shader is one shader for every game's model paths
+  (`F_OBJECTIVE`, `F_COD2_PROBE` with the CoD4 set's eight lights, the
+  plain stage, the sun shadow) chosen by uniform flags, and its VGPRs are
+  its widest path's. `cod2_world.wgsl` already splits its paths by
+  override constants (`LIT_FLAGS`). Whether a split cuts the CoD4 path
+  under 64 VGPRs (4 waves), and whether that buys fill on this card, is
+  not measured.
+- `renderer::tests::wgsl_indexes_no_array_value_at_run_time` fails on
+  44.4's pattern: an array value (a copied struct's array, an array in a
+  by-value argument) indexed at run time. On 44.4's base it names
+  `gl_lighting` and `ls_float` in `dynamic_model` and `viewmodel`.
+  VERIFIED (the test on e8b80fa00's parent's shaders). A function-local
+  `var` array indexed in a loop of fixed count (`bloom.wgsl`'s `down`,
+  `cod4_spot_shadow`'s taps) is left to it: unrolled, those hold no
+  scratch (46.2).

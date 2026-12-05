@@ -119,8 +119,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   shaders' `LightSet` copies (656 bytes) went to scratch memory, 40960
   and 81920 bytes a wave at 232 and 256 VGPRs, one wave a SIMD, and a
   `switch` of constant picks still held the whole set in registers. A body
-  filling the screen cost 27 ms of GPU on a Renoir iGPU. Check a shader
-  change with `RADV_DEBUG=shaderstats` (cod4-client-perf.md 44).
+  filling the screen cost 27 ms of GPU on a Renoir iGPU.
+  `wgsl_indexes_no_array_value_at_run_time` (`renderer/tests.rs`) fails
+  on the pattern. Check a shader change with `RADV_DEBUG=shaderstats`;
+  matching its blocks to entry points: cod4-client-perf.md 46.1.
 
 ### Net
 

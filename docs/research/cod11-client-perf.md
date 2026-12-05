@@ -525,3 +525,15 @@ more models a frame. The commits between them include a drawn body posed
 off the engine's clip sum (1.1, then 1.5 and UO) and `build_instances`
 cut into steps; which of them moved the time is not measured. INFERRED
 (the git log between the two builds).
+
+## 8. Shader registers and scratch on a Renoir iGPU
+
+`RADV_DEBUG=shaderstats` over every pipeline a session builds (1.1
+mp_carentan, 12 bots, and mp_brecourt; UO mp_carentan, 12 bots; AMD
+Radeon Graphics iGPU, RADV RENOIR, Mesa 26.3.1, build 48d2e2f15): no
+stage uses scratch or spills, the most VGPRs is 84 at 3 waves a SIMD (the
+entity pipeline, `dynamic_model.wgsl`), and the world's `shader.wgsl`
+`fs_main` holds 32 at 8 waves. VERIFIED (shader stats, ours). `world` is
+the largest GPU group, 1.04 ms (1.1) and 1.02 ms (UO) for 1.19M fragments
+a frame. VERIFIED (live runs on the card, ours). The method and every
+game's stages: `cod4-client-perf.md` 46.
