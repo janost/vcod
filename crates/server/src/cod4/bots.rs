@@ -821,6 +821,62 @@ mod tests {
         assert!(manned - placed < 300, "manned {} ticks on", manned - placed);
     }
 
+    /// mp_citystreets' curb pin at (4735.39, 612.63, -3.63): the body rests
+    /// off the ground between the curb's slope and the face north of it,
+    /// and no move key frees it, on retail as on ours; only a jump into
+    /// the climb pmove offers there does (bot-navigation.md 3.13.75). A bot
+    /// placed there gets out on its own. Needs `COD4_DIR`.
+    #[test]
+    fn cod4_bot_held_by_citystreets_curb_climbs_out() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let mut sv = Cod4Server::new(
+            super::super::Cod4Config {
+                map: "mp_citystreets".into(),
+                gametype: "war".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+            },
+            3,
+        );
+        sv.set_cvar("sv_pure", "0");
+        sv.load(Some(&install)).unwrap();
+        let slot = sv.add_bots(1, false)[0];
+        sv.game.bots.as_mut().unwrap().wait_for_graph();
+        let pin = glam::Vec3::new(4735.39, 612.6255, -3.6305838);
+        let mut now = Instant::now();
+        let mut placed = None;
+        let mut out = None;
+        for tick in 0..1200 {
+            now += Duration::from_millis(50);
+            super::super::Cod4Game::drain_console(&mut sv, now);
+            sv.tick_frames(now, 1);
+            sv.take_outgoing();
+            let level = sv.game.level.as_mut().unwrap();
+            let playing = level.rt.client_field(slot, "sessionstate").as_deref() == Some("playing");
+            let Some(mut ps) = level.pm_state(slot) else {
+                continue;
+            };
+            let free = playing && ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN == 0;
+            if free && placed.is_none() {
+                level.set_view_pos(slot, pin.into(), [0.0; 3]);
+                ps = level.pm_state(slot).unwrap();
+                ps.origin = pin;
+                ps.velocity = glam::Vec3::ZERO;
+                ps.write_wire(&mut level.players[slot].as_mut().unwrap().ps);
+                placed = Some(tick);
+            } else if placed.is_some() && playing && ps.origin.distance(pin) > 16.0 {
+                out = Some(tick);
+                break;
+            }
+        }
+        let placed = placed.expect("the bot spawned");
+        let out = out.expect("the bot stayed at the curb");
+        eprintln!("out {} ticks on", out - placed);
+        assert!(out - placed < 300, "out {} ticks on", out - placed);
+    }
+
     /// Two bots on mp_crash `sd`, neither shooting: an attacker walks into
     /// the bomb, carries it to a zone and plants it through the use key and
     /// the briefcase, and the defender defuses it.

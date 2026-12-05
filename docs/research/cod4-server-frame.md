@@ -1412,7 +1412,7 @@ logged 300 to 680 server ticks over 25 ms a minute (cod4-client-perf.md
 moving a bot. vcod's own tick; retail has no counterpart. The machine is
 an AMD Ryzen 7 PRO 5850U (8 cores, 16 threads, 15 W) whose Radeon iGPU
 (RADV RENOIR, Mesa 26.3.1) draws the client, 2026-12-05. It is closer to
-GPU-bound than the owner's 780M box (cod4-client-perf.md 38.1).
+GPU-bound than a 780M box (cod4-client-perf.md 38.1).
 
 ### 14.1 The server alone and beside the client
 

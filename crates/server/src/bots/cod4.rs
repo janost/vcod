@@ -933,6 +933,7 @@ impl Cod4Bots {
             frag_near,
             stand_room: true,
             climbing: ps.pm_flags & pmf::MANTLE != 0,
+            climb_offered: ps.mantle.flags & vcod_cod4::pmove::mantle::flag::HINT != 0,
             linked: ps.pm_type == pm_type::NORMAL_LINKED,
             stranded: nav.is_some_and(|g| g.dead_end(origin) || g.pit(origin, &w.spawn_points)),
             on_ladder,
