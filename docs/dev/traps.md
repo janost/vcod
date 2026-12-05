@@ -123,6 +123,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `wgsl_indexes_no_array_value_at_run_time` (`renderer/tests.rs`) fails
   on the pattern. Check a shader change with `RADV_DEBUG=shaderstats`;
   matching its blocks to entry points: cod4-client-perf.md 46.1.
+- A pixel shader that writes `@builtin(frag_depth)` turns off the early
+  depth test: every covered fragment runs, however much of it lies
+  behind. The sun shadow's casters ran 17.4M fragments into a 1024
+  square. When the depth written is never less than the rasterized one,
+  say so with `@early_depth_test(greater_equal)` (the
+  `SHADER_EARLY_DEPTH_TEST` feature; strip the attribute where the
+  device lacks it) and draw nearest first. cod4-client-perf.md 47.
 
 ### Net
 
