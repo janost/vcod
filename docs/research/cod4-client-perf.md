@@ -2348,14 +2348,14 @@ CoD2's effects and the CoD2 and CoD4 HUDs against master.
 
 ## 44. The 60-bot fight's long frames: entity light sets in scratch
 
-The owner's report: a 60-bot fight on mp_carentan stutters on a Radeon
+A report from play: a 60-bot fight on mp_carentan stutters on a Radeon
 780M iGPU, at an average frame rate above retail's, worst when firing a
 mounted SAW into the enemy team. Sections 1 to 43 measured 12 bots and
 the mean to p99, never single long frames.
 
 These runs are on another machine: an AMD Radeon Graphics iGPU (RADV
 RENOIR, radv, Mesa 26.3.1) on a Ryzen 7 PRO 5850U, 2026-12-05. The
-owner's card is a 780M. This laptop is closer to GPU-bound (38.1), so its
+reported card is a 780M. This laptop is closer to GPU-bound (38.1), so its
 long frames show the GPU's share more than the 780M's do. The 780M is
 not measured here.
 
@@ -2533,4 +2533,4 @@ times cheaper. INFERRED (the tables; one run each at 12).
   `skeleton.rs`. CoD4 bodies sample through `vcod_cod4::xanimcalc`
   (`play/cod4_players.rs`) and use `PoseBuffer` only to hold the pose.
   INFERRED (the code).
-- The 780M itself: the owner's fight with the fix, pending a run there.
+- The 780M itself: the reported fight with the fix, pending a run there.
