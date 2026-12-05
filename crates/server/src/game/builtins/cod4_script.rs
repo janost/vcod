@@ -937,7 +937,7 @@ pub(crate) fn posed_body_tag(
         p.controls = p.eased_controls;
         c4.script_poses.push((slot, now, p.controls));
     }
-    let mat = crate::game::cod4::combat::skel_mats(&p.rig.skeleton, &p.pose, Some(&p.controls))[i];
+    let mat = crate::game::cod4::combat::skel_mats(&p.rig.skeleton, p.pose(), Some(&p.controls))[i];
     let (body_origin, body_yaw) = (p.origin, p.yaw);
     let (origin, yaw) = match host.cod4().corpse_source.get(slot).copied().flatten() {
         Some(c) => super::cod4_combat::current_place(host, slot, &c),

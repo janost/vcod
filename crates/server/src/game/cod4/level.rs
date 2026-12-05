@@ -1247,8 +1247,6 @@ impl Cod4Level {
         self.rt.run_woken_threads();
         // What the next frame's script traces cut.
         _p = crate::tick_profile::phase("frame/trace bodies");
-        // On a core by the end frame's poses (`posed_bodies`).
-        crate::bots::driver::par::wake();
         let bodies = self.bodies(usize::MAX);
         let c4 = self.rt.host.cod4_mut();
         c4.trace_bodies = bodies;

@@ -1153,8 +1153,9 @@ vcod, INFERRED (the code):
   origin and yaw at the call and its controls eased once a frame
   (cod4-combat.md 6.1); anything else the model's bind pose.
 - The level writes bodies, poses and brushes after its entity pass
-  (`trace_bodies`, `posed_bodies`, `trace_brushes`), and each cmd's
-  relink moves its client's body in `trace_bodies`.
+  (`trace_bodies`, `posed_bodies`, `trace_brushes`; a body's pose is taken
+  on its first read), and each cmd's relink moves its client's body in
+  `trace_bodies`.
 
 Tests: `cod4::hardpoint_tests::bullet_traces_meet_bodies_and_the_helicopter`,
 `cod4_trace::tests::a_body_cuts_a_trace_that_hits_characters`.

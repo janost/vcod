@@ -114,6 +114,12 @@ fn locational_passing(
             mask,
             &[],
         )?;
+        // `SV_TracePassed` returns 0 on the world's verdict before it walks
+        // an entity (0x817d139..0x817d140), and nothing after it could
+        // clear the line again.
+        if t.fraction < 1.0 || t.startsolid {
+            return Some(t);
+        }
         if let Some(n) = sight_body(host, start, end, pass, mask) {
             t.fraction = 0.0;
             t.entity_num = n;

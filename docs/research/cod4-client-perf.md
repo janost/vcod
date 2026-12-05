@@ -2534,3 +2534,5 @@ times cheaper. INFERRED (the tables; one run each at 12).
   (`play/cod4_players.rs`) and use `PoseBuffer` only to hold the pose.
   INFERRED (the code).
 - The 780M itself: the reported fight with the fix, pending a run there.
+- The server's long ticks of 44.3: cut by a third to a half in
+  cod4-server-frame.md 14.
