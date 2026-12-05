@@ -15,9 +15,9 @@ it, the last one listed here:
 | Piece | Sections |
 |---|---|
 | Feather and distortion | 13, 14, 30, 32, 35 |
-| Shadows | 9, 10, 11, 28, 38 |
+| Shadows | 9, 10, 11, 28, 38, 45 |
 | Bodies, events, net | 16, 31, 36, 38 |
-| Cull and gather | 6, 31, 36, 40 |
+| Cull and gather | 6, 31, 36, 40, 45 |
 | Depth prepass | 12, 19, 35, 37, 40 |
 | Effects | 6, 20, 32, 33 |
 | Draws, materials, shaders | 21, 22, 24, 26, 27, 29 |
@@ -2534,3 +2534,160 @@ times cheaper. INFERRED (the tables; one run each at 12).
   (`play/cod4_players.rs`) and use `PoseBuffer` only to hold the pose.
   INFERRED (the code).
 - The 780M itself: the owner's fight with the fix, pending a run there.
+
+## 45. The turned view on mp_carentan: the walk, the bundles, the sun
+
+44.7 left the gunner's turned frames: `cull`, `gather`, `encode` and
+`finish` about 4 ms more than a held view, `sunshadow` about 5.7 ms more.
+Same card, driver and runs as 44 (RADV RENOIR, Mesa 26.3.1, closer to
+GPU-bound than the owner's 780M), MG fight at 60 bots unless named.
+
+### 45.1 The method
+
+- A scratch build logged each walk (the eye, the view-projection, the
+  marks' counts), the gather's steps on each frame whose ranges changed,
+  and why each sun partition's static layer redrew. Not committed.
+- The logged views replay offline through `WorldVis::visible` (test
+  profile, the same CPU): 752 walks of one 40 s run, ten passes, the best
+  pass's mean. A hash over every view's soups and cells checks two builds
+  give the same marks. So does a sweep of every stock map: each spawn
+  point at 5 degree yaw steps and three pitches (-20, 0, 25), 945000
+  views.
+- A frame "turned" ran the walk; a held view keeps 31's cached cull.
+
+### 45.2 Why the walk costs more than mp_crossfire's
+
+The gunner's eye is near -523 1915 195, looking about 310 degrees yaw, 5
+degrees down, over the town from a window. VERIFIED (the logged views).
+
+| views | cell visits a walk | cells | soups marked | group tests |
+|---|---|---|---|---|
+| the MG view, 752 walks | 40.7 | 14 | 7021 | 2748 |
+| mp_carentan spawns, 5 degree turn | 14.1 | 5.1 | 2040 | 675 |
+| mp_crossfire spawns, 5 degree turn | 12.6 | 5.8 | 1364 | 688 |
+
+VERIFIED (the logged walks; `cull_census` with scratch counters). Soups
+are counted before the static model LOD pick.
+
+- The walk visits a cell once for each portal into it that it opens:
+  the MG view's 14 cells are visited 41 times, and each visit walks the
+  cell's AABB tree and cull group tree again under that portal's
+  frustum. Per walk: 7415 tree node tests, 10594 soup box tests (5531
+  pass), 2748 cull group tests and 1740 group tree nodes. VERIFIED (the
+  replay).
+- On revisits, 2160 of the 7415 node tests fall in subtrees whose soups an
+  earlier visit marked all, and 974 of the 2748 group tests on groups
+  already marked. VERIFIED (the replay).
+- So the view costs, not the map: carentan's spawn views cost about what
+  crossfire's do (walk 0.14 against 0.09 ms in the sweep; 36's 0.06-0.15
+  ms were another machine's). The MG view's walk is 0.59 ms offline.
+  Live, its `cull` stage is 1.34-1.38 ms, of which the marks take 1.12,
+  in two modes over the same counts (0.7 and 1.8 ms a walk). VERIFIED (the sweep, the replay, the scratch log). That
+  the slow mode is the CPU's state under the 60-bot server, not the code,
+  is INFERRED from the identical counts.
+- 1.7's walk visits a cell on each portal it opens too (cod4-world.md
+  9.9), and adds the cell's surfaces on each visit. INFERRED (9.9's
+  `R_VisitPortals`).
+
+### 45.3 What changed: four planes a test
+
+A cell visit's box tests (tree nodes, soups, group tree nodes, groups) go
+through `Planes4` (`vis.rs`): the frustum's planes four to a block, each
+lane computing `Frustum::intersects_aabb`'s products and sums in its
+order, a short block repeating the last plane. Each answer is the same bit
+for bit; `four_lane_box_test_answers_as_the_plane_by_plane_one` checks it
+over random frusta of 0 to 9 planes with signed zeros and empty boxes.
+
+- The replay: 0.59 -> 0.33 ms a walk, three alternated runs each (0.594,
+  0.590, 0.591 against 0.330, 0.331, 0.331). The sweep, one run a build:
+  the same hash on all 21 stock maps, each map's walk 33-47% shorter
+  (mp_carentan 0.139 -> 0.081, mp_crossfire 0.085 -> 0.054, mp_backlot
+  0.251 -> 0.157 ms). VERIFIED (the replay and the sweep).
+- Frames: `cargo test -p vcod --lib cod4_live` under `VCOD_C4_SHOTS` on
+  the card, once on each build: 112 tests passed each time, 93 files, all
+  93 the same bytes. VERIFIED (frames on the card, ours).
+- Tried and dropped: a node wholly inside a plane passing its children
+  that plane untested (the same answers too). The node tests fell from
+  7415 to 7335 and the walk rose to 0.75 ms: a portal's frustum is narrow
+  against the tree's boxes, so few boxes lie wholly inside one. VERIFIED
+  (the replay).
+
+The live runs, base 48d2e2f15 and the fix, three a side alternated, 60 s,
+the first 10 s dropped. "Turned" is frames whose `cull` passed 0.2 ms.
+VERIFIED (live runs on the card, ours):
+
+| run | fps | turned frames | turned wall | turned `cull` | `gather` | `encode` | `finish` | soups | `sunshadow` | held wall | held `cull` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| base 1 | 74.1 | 726 | 18.09 | 1.34 | 1.25 | 2.08 | 3.54 | 6975 | 7.70 | 12.38 | 0.00 |
+| fix 1 | 73.9 | 903 | 17.65 | 0.84 | 1.23 | 2.08 | 3.60 | 6886 | 7.43 | 12.20 | 0.00 |
+| base 2 | 72.0 | 828 | 17.99 | 1.38 | 1.26 | 2.07 | 3.57 | 6964 | 7.27 | 12.68 | 0.00 |
+| fix 2 | 75.0 | 886 | 17.07 | 0.82 | 1.26 | 2.04 | 3.43 | 7143 | 7.08 | 12.18 | 0.00 |
+| base 3 | 72.8 | 854 | 17.94 | 1.34 | 1.22 | 2.03 | 3.48 | 7059 | 7.54 | 12.47 | 0.00 |
+| fix 3 | 70.8 | 951 | 17.90 | 0.84 | 1.34 | 2.10 | 3.51 | 7038 | 7.46 | 12.73 | 0.00 |
+
+The turned frames' `cull` falls 0.52 ms at the same soups. Their wall
+moves within the fight's spread: on this card the turned frame waits on
+the GPU's `sunshadow` (45.5). INFERRED (the columns).
+
+A spectator at the gun's eye (`war`, no bots, `setviewpos -523 1915 135
+315 3`), 30 s, three a side alternated. VERIFIED (live runs on the card,
+ours):
+
+| run | fps | wall | `cull` mean | `cull` p50 |
+|---|---|---|---|---|
+| base, `TURN=90` | 106.7, 107.8, 106.9 | 9.37, 9.27, 9.36 | 0.34, 0.34, 0.34 | 0.29, 0.29, 0.29 |
+| fix, `TURN=90` | 108.1, 107.4, 107.9 | 9.25, 9.31, 9.27 | 0.27, 0.27, 0.26 | 0.24, 0.25, 0.24 |
+| base, held | 177.8, 177.7, 177.7 | 5.62, 5.63, 5.63 | 0.00 | 0.00 |
+| fix, held | 177.9, 178.3, 178.8 | 5.62, 5.61, 5.59 | 0.00 | 0.00 |
+
+A held view walks nothing, so it cannot slow down; it does not.
+
+### 45.4 Why the world bundles drop on a turn
+
+31 replays a world run's bundle only when the run's recorded commands equal
+last frame's. A world draw records its index range in the frame's
+gathered index buffer. On a turned frame the soups change, so the gather
+changes and so does every later draw's first index: the runs replay their
+commands one by one. Bundled draws: 886-920 held, 23-52 turned (the
+table's runs). VERIFIED (the runs). From carentan's spawn points a 5
+degree step keeps the soup set on 3.9% of steps and the batch set on
+17.7%. VERIFIED (`cull_census`, `CULL_TURN=5`).
+
+The gather itself, on 947 turned frames of one run: the visible ranges
+0.12 ms, the index copy 0.62 ms (491k indices, 1.97 MB, 882 draws), the
+draw order 0.08, the dynamic lights' lists 0.28, the upload 0.17.
+VERIFIED (scratch timers, ours). The lights' lists are built on every
+frame with a light, held or not. INFERRED (the code).
+
+Not done. A run that held across a turn would have to record draws that
+do not name their range: an indirect draw per batch with its arguments
+written each frame, every batch the run can hold recorded whether in
+view or not. That trades the 1.7 ms of `encode` and `finish` for empty
+draws on the GPU, unmeasured.
+
+### 45.5 Why the sun shadow redraws in full on a turn
+
+A partition's static layer holds while `SunStatic` holds bit for bit:
+the casters, the partition's projection, viewport, polygon offset and cull
+planes (10). On 1504 partition redraws in one run (752 turned frames, both
+partitions each): the cull planes changed on 1502, the projection on
+1258, the viewport on 1056, the static model LOD picks on 16; 2 were the
+first. VERIFIED (scratch log, ours). `sunshadow::setup` fits each
+partition's square to the view's near corners and the eye on the sun's
+plane, and culls by the view's side planes that face away from the sun
+(cod4-world.md 3.6), so a turn with the eye still moves the square's
+texel placement and the planes. INFERRED (`sunshadow::setup`).
+
+Each redraw drew about 33k triangles into the near partition (31.2k of
+the world's caster groups, 2.0k of static models) and 106k into the far
+one (82.2k and 24.2k). Of those, the groups whose projected box misses
+the partition's scissor hold 4.0k and 0.4k: a cull by the scissor would
+save little. VERIFIED (scratch counts, ours). `gpu.sunshadow` (the
+profile's stamps around the sun pass, the redraw included) is 7.1-7.7 ms
+turned against 1.3-1.5 held.
+
+Not done. A layer that held over a turn would move its texels with the
+view: integer texel steps, but rasterized from another matrix, so not the
+same bytes. Where the 5.7 ms of a redraw go on this card (alpha-tested
+casters against solid ones, the far partition's fill) is not measured.
+
