@@ -84,6 +84,25 @@ fn fs_cast_cut(in: CastOut) -> @builtin(frag_depth) f32 {
     return z;
 }
 
+// The sun's static casters. `stored` adds the polygon offset to the
+// rasterized depth, so the depth written is never less than it, and the
+// test may run before the shader (cod4-client-perf.md 47). Not the spot
+// tiles: their z is not the rasterized depth.
+@fragment @early_depth_test(greater_equal)
+fn fs_cast_sun(in: CastOut) -> @builtin(frag_depth) f32 {
+    return stored(in.z);
+}
+
+@fragment @early_depth_test(greater_equal)
+fn fs_cast_sun_cut(in: CastOut) -> @builtin(frag_depth) f32 {
+    let a = textureSample(t_cut, s_cut, in.uv).a;
+    let z = stored(in.z);
+    if (a < 128.0 / 255.0) {
+        discard;
+    }
+    return z;
+}
+
 // An alpha-tested entity caster's colour map, in the entity skin layout.
 @group(2) @binding(0) var t_ent_cut: texture_2d<f32>;
 

@@ -1491,6 +1491,12 @@ const WGSL_MODULES: &[(&str, &str)] = &[
     ("shadow_mask", include_str!("../shadow_mask.wgsl")),
 ];
 
+/// What the modules may use: the defaults and `@early_depth_test`, which
+/// `cod4_sunshadow` strips where the device lacks it.
+fn capabilities() -> wgpu::naga::valid::Capabilities {
+    wgpu::naga::valid::Capabilities::default() | wgpu::naga::valid::Capabilities::EARLY_DEPTH_TEST
+}
+
 /// Each of `WGSL_MODULES` parses and validates with no GPU; every `.wgsl`
 /// file under src is part of one of them.
 #[test]
@@ -1501,12 +1507,9 @@ fn wgsl_modules_validate() {
         for (samples, src) in [(4, depth_wgsl(src, 4)), (1, depth_wgsl(src, 1))] {
             let module = naga::front::wgsl::parse_str(&src)
                 .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&src)));
-            naga::valid::Validator::new(
-                naga::valid::ValidationFlags::all(),
-                naga::valid::Capabilities::default(),
-            )
-            .validate(&module)
-            .unwrap_or_else(|e| panic!("{name} at {samples}x: {}", e.emit_to_string(&src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{name} at {samples}x: {}", e.emit_to_string(&src)));
         }
     }
     let mut dirs = vec![std::path::Path::new(vcod_common::manifest_dir!()).join("src")];
@@ -1542,12 +1545,9 @@ fn wgsl_indexes_no_array_value_at_run_time() {
     for &(name, src) in WGSL_MODULES {
         let src = depth_wgsl(src, 4);
         let module = naga::front::wgsl::parse_str(&src).unwrap();
-        let info = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::default(),
-        )
-        .validate(&module)
-        .unwrap();
+        let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
+            .validate(&module)
+            .unwrap();
         let functions = module.functions.iter().map(|(h, f)| (f, &info[h]));
         let entries = (module.entry_points.iter().enumerate())
             .map(|(i, ep)| (&ep.function, info.get_entry_point(i)));
