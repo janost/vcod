@@ -10813,8 +10813,8 @@ VERIFIED (the runs, the print):
   9266, 5930, 371), on another 371 floor 100 from the drop's top (9175,
   6000, 371), and walked it back to (9217, 5951, 338).
 
-**Measured**, on a49a90b4c, before 3.13.73's fix: the baseline against
-the held rule,
+**Measured**, on a49a90b4c, before 3.13.69 and 3.13.71 merged: the
+baseline against the held rule,
 `tmp/mg/measure.sh` sets `rocket_re`, `default` and `cod4census`:
 stalled, falls, deaths less kills, base > rule. VERIFIED (the runs,
 `compare.sh`):
