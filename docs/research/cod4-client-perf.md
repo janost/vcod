@@ -1925,6 +1925,28 @@ against this, reading `encode`, `finish`, `submit`, `bodies`, `hud`,
 `calls`, `shadowdraws`, `bindgroups`; then the `TURN=180` held view. By
 eye: a ragdolled corpse should fall as before.
 
+### 38.1 The fight on a smaller card
+
+An AMD Radeon Graphics iGPU (Renoir/Cezanne, RADV RENOIR, radv, Mesa
+26.3.1) on a Ryzen 7 PRO 5850U, 2026-12-05, master 84633bc2d in release:
+`COD4_DIR=<install> BOTS=12 SIZE=1280x800 SESSION=1 tools/cod4_perf.sh
+<out> mp_crossfire 30`, the install's saved `r_aaSamples 4`, the server
+bound to 127.0.0.1, two runs. Mean ms. VERIFIED (live runs on the card,
+ours):
+
+| run | fps | wall | `gpu.total` (p50) | `sunshadow` | `opaque` | `finish` | `encode` | `bodies` | `submit` | `acquire` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 94.0 | 10.64 | 9.33 (8.62) | 2.83 | 4.07 | 2.08 | 1.29 | 1.35 | 0.89 | 0.87 |
+| 2 | 99.5 | 10.05 | 8.73 (8.26) | 2.26 | 4.21 | 2.11 | 1.29 | 1.35 | 0.90 | 0.33 |
+
+979-995 draws, 923-1008 calls, 111-114 shadow draws, 340-393 entity
+calls (228-276 from a bundle). The CPU stages sum to the wall as on the
+780M, but the GPU's 8.3-8.6 ms p50 sits under it by about 1.3 ms: on
+this card a CPU cut buys at most that before the GPU holds the frame,
+where on the 780M (3.07 ms of GPU in a 3.57 ms wall, 38) the CPU frame
+is the whole limit. `finish`, `encode` and `bodies` run about three
+times the 780M's on this CPU. INFERRED (the two cards' runs).
+
 ## 39. The live frames repeat run to run (TOOL-LIVEDET)
 
 Every "byte for byte" claim rests on the frames two runs of one build
