@@ -209,7 +209,9 @@ pub struct PosedBody4 {
     pub entity: u32,
     pub origin: Vec3,
     pub rig: Arc<PlayerRig>,
-    pub pose: Rc<Pose4>,
+    /// The pose, taken on its first read ([`Self::pose`]) from `job`.
+    pose: std::cell::OnceCell<Rc<Pose4>>,
+    job: Option<Rc<PoseJob>>,
     pub placed: glam::Mat4,
     /// The yaw the body is placed at (`r.currentAngles`).
     pub yaw: f32,
@@ -223,7 +225,34 @@ pub struct PosedBody4 {
     pub built_at: Option<i32>,
 }
 
+/// What a body's end-frame pose reads: [`pose4`]'s inputs as the end
+/// frame left them, so a pose taken later is the one it would have taken.
+struct PoseJob {
+    next: PlayerBody,
+    f: BodyFrame,
+    now: i32,
+    set: Arc<PlayerAnimSet>,
+    src: Arc<BodySource>,
+}
+
 impl PosedBody4 {
+    /// The pose: the end frame's, taken on the first read, or the one a
+    /// trace built this frame ([`Self::set_pose`]).
+    pub fn pose(&self) -> &Pose4 {
+        self.pose.get_or_init(|| {
+            let j = self
+                .job
+                .as_ref()
+                .expect("a posed body without a pose has its job");
+            Rc::new(pose4(&j.next, &self.rig, &j.set, &j.src, &j.f, j.now))
+        })
+    }
+
+    fn set_pose(&mut self, pose: Pose4) {
+        self.pose = Rc::new(pose).into();
+        self.job = None;
+    }
+
     /// `G_LocationalTrace`'s body test: `start..end` against the posed
     /// hit boxes under `priority`, nearer than `limit`; the hit and the
     /// struck face's normal in the world.
@@ -242,7 +271,7 @@ impl PosedBody4 {
         let skel = &self.rig.skeleton;
         let h = trace_pose(
             skel,
-            &self.pose,
+            self.pose(),
             Some(&self.controls),
             &self.placed,
             start,
@@ -285,17 +314,6 @@ fn trace_pose(
     let mut h = bone_trace_worlds_cod4(skel, &worlds, ls, le, priority, limit)?;
     h.normal = struck_normal(&mats, &worlds, &h);
     Some(h)
-}
-
-/// A playing body's inputs to [`Cod4Level::posed_bodies`]'s pose: its
-/// body a step on, as the next frame reads it.
-struct PoseIn {
-    slot: usize,
-    entity: u32,
-    origin: Vec3,
-    f: BodyFrame,
-    rig: Arc<PlayerRig>,
-    next: PlayerBody,
 }
 
 /// A live body posed for this frame ([`Cod4Level::posed`]).
@@ -467,7 +485,7 @@ impl<T> Tail<T> {
 #[derive(Default)]
 pub struct Combat4 {
     pub src: Option<Arc<BodySource>>,
-    anims: Option<Option<PlayerAnimSet>>,
+    anims: Option<Option<Arc<PlayerAnimSet>>>,
     rigs: HashMap<Character, Option<Arc<PlayerRig>>>,
     bodies: Vec<PlayerBody>,
     /// Each body queue corpse's anims by entity number ([`CorpseBody4`]).
@@ -568,18 +586,19 @@ impl Combat4 {
 
     /// The player anims once loaded (`anims`).
     pub fn anim_set(&self) -> Option<&PlayerAnimSet> {
-        self.anims.as_ref()?.as_ref()
+        self.anims.as_ref()?.as_deref()
     }
 
-    pub(super) fn anims(&mut self) -> Option<&mut PlayerAnimSet> {
+    pub(super) fn anims(&mut self) -> Option<&PlayerAnimSet> {
         let src = self.src.clone()?;
         self.anims
             .get_or_insert_with(|| {
                 PlayerAnimSet::load(&*src)
                     .inspect_err(|e| log::warn!("cod4 hit poses: {e:#}"))
                     .ok()
+                    .map(Arc::new)
             })
-            .as_mut()
+            .as_deref()
     }
 
     fn rig(&mut self, c: &Character) -> Option<Arc<PlayerRig>> {
@@ -1418,7 +1437,7 @@ impl Cod4Level {
         };
         self.combat.end_frame[slot] = Some((f.angles, f.lean));
         let Combat4 { anims, bodies, .. } = &mut self.combat;
-        let Some(Some(set)) = anims.as_mut() else {
+        let Some(Some(set)) = anims.as_ref() else {
             return;
         };
         let at = Times {
@@ -1495,7 +1514,7 @@ impl Cod4Level {
                 .iter_mut()
                 .find(|p| Some(p.entity) == entity)
             {
-                p.pose = Rc::new(pose);
+                p.set_pose(pose);
                 p.controls = controls;
                 p.built_at = Some(now);
             }
@@ -1519,7 +1538,7 @@ impl Cod4Level {
             end_frame,
             ..
         } = &mut self.combat;
-        let set = anims.as_mut()?.as_mut()?;
+        let set = anims.as_ref()?.as_deref()?;
         let b = &mut bodies[slot];
         let built = ease && eased[slot] != Some(now);
         if built {
@@ -1536,14 +1555,14 @@ impl Cod4Level {
         })
     }
 
-    /// Every playing body posed where it stands at this frame's time, for
-    /// the script's locational traces (`bulletTrace`) to read through the
-    /// next frame's threads.
+    /// Every playing body where it stands at this frame's time, for the
+    /// script's tag reads through the next frame's threads. A body is
+    /// posed on its first read ([`PosedBody4::pose`]): few are read.
     pub(super) fn posed_bodies(&mut self) -> Vec<PosedBody4> {
         self.take_script_poses();
         let now = self.level_time();
         let dt = self.frame_time();
-        let mut ins = Vec::new();
+        let mut out = Vec::new();
         for slot in 0..self.players.len() {
             if !self.playing(slot) {
                 continue;
@@ -1563,54 +1582,45 @@ impl Cod4Level {
             let Some(rig) = self.combat.rig(&character) else {
                 continue;
             };
-            if self.combat.src.is_none() || self.combat.anim_set().is_none() {
+            let (Some(src), Some(Some(set))) = (&self.combat.src, &self.combat.anims) else {
                 continue;
-            }
+            };
             // The next frame's reads find each goal weight a step on
             // from where this end frame set it, the node times where they
             // stand (cod4-player-anims.md 3); a cmd's trace before that
             // frame reads the weights unstepped (`body_trace_eased`).
-            let mut next = self.combat.bodies[slot].clone();
+            let body = &self.combat.bodies[slot];
+            let controls = *body.controls();
+            let mut next = body.clone();
             next.set_weight_lead(dt);
-            ins.push(PoseIn {
-                slot,
+            // The pose reads the controls unstepped, a tag read the eased.
+            next.ease_controls(
+                &set.anims,
+                &controller_frame(&f, self.combat.end_frame[slot]),
+                dt,
+            );
+            let eased_controls = *next.controls();
+            next.set_controls(controls);
+            out.push(PosedBody4 {
                 entity: entity.0,
                 origin: ps.origin,
-                f,
+                placed: placed_at(ps.origin, f.angles[1]),
+                yaw: f.angles[1],
                 rig,
-                next,
+                pose: Default::default(),
+                job: Some(Rc::new(PoseJob {
+                    next,
+                    f,
+                    now,
+                    set: set.clone(),
+                    src: src.clone(),
+                })),
+                controls,
+                eased_controls,
+                built_at: None,
             });
         }
-        let (Some(src), Some(set)) = (self.combat.src.as_deref(), self.combat.anim_set()) else {
-            return Vec::new();
-        };
-        // Each body's pose reads only its own inputs and the shared clips,
-        // so the bots' workers take them, the results in slot order.
-        let poses =
-            crate::bots::driver::par::map(&ins, |b| pose4(&b.next, &b.rig, set, src, &b.f, now));
-        crate::bots::driver::par::rest();
-        let Combat4 {
-            bodies, end_frame, ..
-        } = &self.combat;
-        ins.into_iter()
-            .zip(poses)
-            .map(|(mut b, pose)| {
-                let controls = *bodies[b.slot].controls();
-                b.next
-                    .ease_controls(&set.anims, &controller_frame(&b.f, end_frame[b.slot]), dt);
-                PosedBody4 {
-                    entity: b.entity,
-                    origin: b.origin,
-                    placed: placed_at(b.origin, b.f.angles[1]),
-                    yaw: b.f.angles[1],
-                    rig: b.rig,
-                    pose: Rc::new(pose),
-                    controls,
-                    eased_controls: *b.next.controls(),
-                    built_at: None,
-                }
-            })
-            .collect()
+        out
     }
 
     /// The bodies the last end frame posed ([`Self::posed_bodies`]).
@@ -2346,7 +2356,7 @@ impl Cod4Level {
             return;
         }
         let Combat4 { anims, corpses, .. } = &mut self.combat;
-        let (Some(Some(set)), Some(c)) = (anims.as_mut(), corpses.get_mut(&number)) else {
+        let (Some(Some(set)), Some(c)) = (anims.as_ref(), corpses.get_mut(&number)) else {
             return;
         };
         let at = Times {
@@ -2449,8 +2459,8 @@ impl Cod4Level {
         self.combat.anims()?;
         let character = self.combat.corpses.get(&c.number)?.character.clone();
         let rig = self.combat.rig(&character)?;
-        let Combat4 { anims, corpses, .. } = &mut self.combat;
-        let set = anims.as_mut()?.as_mut()?;
+        let Combat4 { anims, corpses, .. } = &self.combat;
+        let set = anims.as_ref()?.as_deref()?;
         let body = corpses.get(&c.number)?;
         let pose = pose4(&body.body, &rig, set, &src, f, now);
         let angles = Vec3::from(f.angles);
