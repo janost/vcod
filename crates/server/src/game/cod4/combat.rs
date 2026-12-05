@@ -248,8 +248,8 @@ impl PosedBody4 {
         })
     }
 
-    fn set_pose(&mut self, pose: Pose4) {
-        self.pose = Rc::new(pose).into();
+    fn set_pose(&mut self, pose: Rc<Pose4>) {
+        self.pose = pose.into();
         self.job = None;
     }
 
@@ -319,11 +319,71 @@ fn trace_pose(
 /// A live body posed for this frame ([`Cod4Level::posed`]).
 struct Posed4 {
     rig: Arc<PlayerRig>,
-    pose: Pose4,
+    pose: Rc<Pose4>,
     controls: Controllers,
     yaw: f32,
     /// The pose stepped the controls a frame: the frame's first.
     built: bool,
+}
+
+/// Everything [`pose4`] reads that moves within a frame: the time, the
+/// rig, the body's frame and its controls, the floats by their bits. The
+/// body's clips move only in its end frame, which drops its kept pose.
+struct PoseKey {
+    now: i32,
+    rig: Arc<PlayerRig>,
+    frame: [u32; 15],
+    controls: [u32; 24],
+}
+
+impl PoseKey {
+    fn new(now: i32, rig: &Arc<PlayerRig>, f: &BodyFrame, c: &Controllers) -> PoseKey {
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        let mut frame = [0; 15];
+        let words = [
+            bits(&f.origin.to_array()),
+            bits(&f.angles),
+            vec![f.legs_anim as u32, f.torso_anim as u32, f.eflags as u32],
+            bits(&[
+                f.movement_dir,
+                f.lean,
+                f.torso_height,
+                f.torso_pitch,
+                f.waist_pitch,
+            ]),
+            vec![f.client_num as u32],
+        ]
+        .concat();
+        frame.copy_from_slice(&words);
+        let mut controls = [0; 24];
+        let words = [
+            c.origin_trans.to_array(),
+            c.origin,
+            c.pelvis,
+            c.back_low,
+            c.back_mid,
+            c.back_up,
+            c.neck,
+            c.head,
+        ]
+        .concat();
+        controls.copy_from_slice(&bits(&words));
+        PoseKey {
+            now,
+            rig: rig.clone(),
+            frame,
+            controls,
+        }
+    }
+}
+
+impl PartialEq for PoseKey {
+    fn eq(&self, o: &PoseKey) -> bool {
+        self.now == o.now
+            && Arc::ptr_eq(&self.rig, &o.rig)
+            && self.frame == o.frame
+            && self.controls == o.controls
+    }
 }
 
 /// A body's pose for the server's traces and tags: the shared sampler's
@@ -490,6 +550,9 @@ pub struct Combat4 {
     bodies: Vec<PlayerBody>,
     /// Each body queue corpse's anims by entity number ([`CorpseBody4`]).
     corpses: HashMap<u32, CorpseBody4>,
+    /// Each body's last pose and what it read ([`Cod4Level::posed`]): the
+    /// rounds of one frame meet a body many times at one pose.
+    poses: Vec<Option<(PoseKey, Rc<Pose4>)>>,
     /// The level time each body's controls last eased: 1.7 runs the
     /// controller only when the frame's skeleton is not yet built
     /// (0x80ca75b, 0x80ca9c7), so once a frame however many traces meet it.
@@ -574,6 +637,7 @@ impl Combat4 {
             src,
             bodies: vec![cod4_body(); slots],
             eased: vec![None; slots],
+            poses: (0..slots).map(|_| None).collect(),
             end_frame: vec![None; slots],
             blood: vec![(0, None); slots],
             hit_dir: vec![None; slots],
@@ -1436,6 +1500,7 @@ impl Cod4Level {
             return;
         };
         self.combat.end_frame[slot] = Some((f.angles, f.lean));
+        self.combat.poses[slot] = None;
         let Combat4 { anims, bodies, .. } = &mut self.combat;
         let Some(Some(set)) = anims.as_ref() else {
             return;
@@ -1536,6 +1601,7 @@ impl Cod4Level {
             bodies,
             eased,
             end_frame,
+            poses,
             ..
         } = &mut self.combat;
         let set = anims.as_ref()?.as_deref()?;
@@ -1545,7 +1611,15 @@ impl Cod4Level {
             eased[slot] = Some(now);
             b.ease_controls(&set.anims, &controller_frame(&f, end_frame[slot]), dt);
         }
-        let pose = pose4(b, &rig, set, &src, &f, now);
+        let key = PoseKey::new(now, &rig, &f, b.controls());
+        let pose = match &poses[slot] {
+            Some((k, p)) if *k == key => p.clone(),
+            _ => {
+                let p = Rc::new(pose4(b, &rig, set, &src, &f, now));
+                poses[slot] = Some((key, p.clone()));
+                p
+            }
+        };
         Some(Posed4 {
             rig,
             pose,
