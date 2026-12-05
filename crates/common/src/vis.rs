@@ -5,7 +5,7 @@
 
 use crate::mapworld;
 use crate::mapworld::MapWorld;
-use glam::{Mat4, Vec3};
+use glam::{BVec4A, Mat4, Vec3, Vec4};
 
 /// Planes as `(n, d)`, inside where `n·p + d >= 0`.
 #[derive(Clone, Debug)]
@@ -127,6 +127,44 @@ impl Frustum {
             }
         }
         f
+    }
+}
+
+/// A frustum's planes four to a block (normal x, y and z, distance),
+/// for the box tests of a cell's marks. Each lane computes
+/// [`Frustum::intersects_aabb`]'s products and sums in its order, and a
+/// short block repeats the last plane, so every answer is the same,
+/// bit for bit (cod4-client-perf.md 45).
+struct Planes4(Vec<([Vec4; 4], [BVec4A; 3])>);
+
+impl Planes4 {
+    fn of(f: &Frustum) -> Planes4 {
+        Planes4(
+            f.planes
+                .chunks(4)
+                .map(|c| {
+                    let lane = |k: usize| c[k.min(c.len() - 1)];
+                    let col = |g: &dyn Fn((Vec3, f32)) -> f32| {
+                        Vec4::new(g(lane(0)), g(lane(1)), g(lane(2)), g(lane(3)))
+                    };
+                    let n = [col(&|p| p.0.x), col(&|p| p.0.y), col(&|p| p.0.z)];
+                    let d = col(&|p| p.1);
+                    // the corner furthest along each normal, as `intersects_aabb` picks it
+                    let pos = n.map(|v| v.cmpge(Vec4::ZERO));
+                    ([n[0], n[1], n[2], d], pos)
+                })
+                .collect(),
+        )
+    }
+
+    /// [`Frustum::intersects_aabb`].
+    fn hold(&self, lo: Vec3, hi: Vec3) -> bool {
+        self.0.iter().all(|([nx, ny, nz, d], [px, py, pz])| {
+            let x = Vec4::select(*px, Vec4::splat(hi.x), Vec4::splat(lo.x));
+            let y = Vec4::select(*py, Vec4::splat(hi.y), Vec4::splat(lo.y));
+            let z = Vec4::select(*pz, Vec4::splat(hi.z), Vec4::splat(lo.z));
+            (*nx * x + *ny * y + *nz * z + *d).cmpge(Vec4::ZERO).all()
+        })
     }
 }
 
@@ -1051,19 +1089,24 @@ impl WorldVis {
     /// (`R_AddVisibleSurfacesInCell`).
     fn mark_cell(&self, cell: usize, frustum: &Frustum, vis: &mut Visible) {
         let c = &self.cells[cell];
-        self.mark_tree(c.first_aabb, frustum, vis);
+        let planes = Planes4::of(frustum);
+        self.mark_tree_in(c.first_aabb, &planes, vis);
         // the groups' tree: a box out of view holds groups out of view, so
         // the marks are the flat list's
         let range = self.cell_groups[cell].clone();
         let mut i = range.start;
         while i < range.end {
             let n = self.group_nodes[i as usize];
-            if !frustum.intersects_aabb(n.lo, n.hi) {
+            if !planes.hold(n.lo, n.hi) {
                 i = n.end;
                 continue;
             }
             for &gi in &self.group_order[n.first as usize..(n.first + n.count) as usize] {
-                self.mark_group(&self.cull_groups[gi as usize], frustum, vis);
+                let g = &self.cull_groups[gi as usize];
+                if planes.hold(Vec3::from(g.mins), Vec3::from(g.maxs)) {
+                    vis.soups[g.first_soup as usize..(g.first_soup + g.soup_count) as usize]
+                        .fill(true);
+                }
             }
             i += 1;
         }
@@ -1154,6 +1197,11 @@ impl WorldVis {
     /// Preorder walk with `tree_end` skipping culled subtrees. Returns
     /// whether the root itself intersected the frustum.
     fn mark_tree(&self, root: u32, frustum: &Frustum, vis: &mut Visible) -> bool {
+        self.mark_tree_in(root, &Planes4::of(frustum), vis)
+    }
+
+    /// [`Self::mark_tree`] over `planes`.
+    fn mark_tree_in(&self, root: u32, planes: &Planes4, vis: &mut Visible) -> bool {
         let root = root as usize;
         if root >= self.aabb_nodes.len() {
             return false;
@@ -1164,7 +1212,7 @@ impl WorldVis {
         while i < end {
             vis.stats.nodes_tested += 1;
             let (lo, hi) = self.node_bounds[i];
-            if !frustum.intersects_aabb(lo, hi) {
+            if !planes.hold(lo, hi) {
                 i = self.tree_end[i] as usize;
                 continue;
             }
@@ -1176,7 +1224,7 @@ impl WorldVis {
             for s in node.first_soup as usize..(node.first_soup + node.soup_count) as usize {
                 if !vis.soups[s] {
                     let (lo, hi) = self.soup_bounds[s];
-                    vis.soups[s] = frustum.intersects_aabb(lo, hi);
+                    vis.soups[s] = planes.hold(lo, hi);
                 }
             }
             i += 1;
@@ -1524,6 +1572,46 @@ mod tests {
             !f.intersects_aabb(Vec3::new(50.0, 200.0, -1.0), Vec3::new(60.0, 300.0, 1.0)),
             "box fully outside"
         );
+    }
+
+    /// The four-lane test answers as `intersects_aabb` for 0 to 9 planes
+    /// with signed zero and zero normal components, boxes on a plane and
+    /// an empty box.
+    #[test]
+    fn four_lane_box_test_answers_as_the_plane_by_plane_one() {
+        let mut seed = 0x2545_f491_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            // a few values exactly 0 or -0, the rest spread over -8..8
+            match seed % 16 {
+                0 => 0.0,
+                1 => -0.0,
+                k => (seed >> 8) as f32 / (1u32 << 24) as f32 * 16.0 - 8.0 + (k % 2) as f32,
+            }
+        };
+        for _ in 0..2000 {
+            let f = Frustum {
+                planes: (0..(next().abs() as usize % 10))
+                    .map(|_| (Vec3::new(next(), next(), next()), next()))
+                    .collect(),
+            };
+            let four = Planes4::of(&f);
+            for _ in 0..20 {
+                let (a, b) = (
+                    Vec3::new(next(), next(), next()),
+                    Vec3::new(next(), next(), next()),
+                );
+                for (lo, hi) in [(a.min(b), a.max(b)), (a, a), EMPTY] {
+                    assert_eq!(
+                        four.hold(lo, hi),
+                        f.intersects_aabb(lo, hi),
+                        "{f:?} {lo} {hi}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
