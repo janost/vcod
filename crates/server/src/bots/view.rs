@@ -189,7 +189,9 @@ pub struct BotView {
     pub ladder_normal: [f32; 3],
     /// The game's ladder takes no flat move into the face (CoD2's
     /// `PM_LadderMove`): the rungs let go only past their top, so a head
-    /// across the face is climbed on to whatever its distance across.
+    /// across the face is climbed on to whatever its distance across. Its
+    /// climb presses into the face along the grab's normal instead, which
+    /// slides a body along a face slanted off that normal.
     pub tops_out: bool,
     /// On a ladder, the middle of the rungs level with the body
     /// (`nav::NavGraph::ladder_middle`): a climb strafes toward it.

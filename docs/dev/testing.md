@@ -596,6 +596,16 @@ only yardstick.
   9.1); `VCOD_BOT_THREADS=1` runs the bots' pass serial, with the threaded
   run's digests. `bot-combat.md` section 1 says what each printed number
   means.
+- `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
+  per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
+  position on the ground or a ladder, so where the fall began (`start`);
+  with none on record it is the death position (`death`). `ship_stalls`
+  prints its `fell [from] -> [to]` lines, the spell's start. The
+  measurement scripts write these to `falls.tsv` beside `rows.tsv` (`set key
+  x y z kind`, only for a set whose spots add up to its rows' falls), and
+  `compare.sh` prints the falls per map and 64-unit cell, base against new.
+  A base without `falls.tsv` gets the totals alone. The spots are
+  information; the merge rule reads the totals.
 - A bot behaviour change reports its before and after on the same seeds in
   `docs/research/bot-combat.md`.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall

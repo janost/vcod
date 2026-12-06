@@ -370,6 +370,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   through the resets of a moving goal: cleared by them, it never lasted the
   10 s in mp_cassino's pit at (876, -784, 64), and the bot pressed its wall
   75 s (bot-navigation.md 3.13.17).
+- A bot's strand count holds on the rungs and in the air, and resets only
+  on the ground away from a pit: the pit test reads no node off the floor.
+  Reset on each climb, a bot off CoD4 mp_bloc's graph paced a ladder with
+  its ends to itself and never asked for its kill (bot-navigation.md
+  3.13.82).
+- On CoD2 and CoD4 ladders whose climb presses into the face, a climber
+  more than 8 off the middle of the rungs stops climbing and strafes back
+  to within 2 (`Bot::recentring`). The press follows the grab's normal, so
+  on a slanted face like CoD4 mp_creek's it slides the body off the edge.
+  A climb resumed at 8 slid straight back out (bot-navigation.md 3.13.82).
 - No pickup side, the middle's either, counts from a floor under a sheet of
   ground (`pickup_reach`, `nav::under_ground`): an eye there sees the middle
   from under the terrain. Counted, mp_pavlov's documents in a crack read

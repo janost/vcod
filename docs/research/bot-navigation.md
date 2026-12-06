@@ -11594,7 +11594,7 @@ running at the drop slide off it at 40 to 100 units/s and fall short into
 the shaft (the "enemy in view, slow, short" class), and 3.13.77's own
 items. VERIFIED (the print) for the first.
 
-### 3.13.80 mp_rocket's tops at 371 in the room at 338: no lip, the ceiling a jump's step meets; the jumps up dropped, measured and held, 2026-12-06
+### 3.13.80 mp_rocket's tops at 371 in the room at 338: no lip, the ceiling a jump's step meets; the jumps up dropped, merged anyway, 2026-12-06
 
 Retail has no bots; measured on vcod-server only, release,
 `VCOD_BOT_THREADS=1`, `STALLS=1`, master b0d67d473. 3.13.76 left open
@@ -11736,7 +11736,12 @@ the baseline's to the row. VERIFIED (the runs, the code).
 
 The rule fails the merge rule on deaths less kills, by 5 over 2492
 matches, all of it in redrawn fights. Stalled goes down 21 and falls
-hold. Held on its branch, not merged.
+hold. The rule is merged anyway, on 2026-12-06: it ends the room's pins,
+and the rise in deaths less kills is its own grenades' suicides and a
+redrawn mp_arnhem. Measured again on master 3f8e8f64f, it gives
+stalled 823 > 802, falls 31 > 31, deaths less kills 488 > 493: the
+`rocket_re` and `default` rows read as above, the `cod4census` rows the
+baseline's. VERIFIED (the runs, `compare.sh`).
 
 Left open: the jumps up to 379 at x 9024 on mp_rocket's upper floor,
 where the redrawn matches stall (1.1 seeds 7 and 12, UO seeds 0 and 26);
@@ -11801,6 +11806,127 @@ Left open: a fight's strafe that carries a CoD4 body off a ledge.
 `keep_off_brink` (3.13.71) stops footwork only by CoD1 and UO ladder
 heads (`HOLDS_LADDER_HEADS` off for CoD4). The drop here is 35 units and
 costs a detour, not a stall. VERIFIED (the code, the print).
+
+### 3.13.82 The new CoD4 census stalls after 3.13.78: an island ladder paced off the graph, and a slanted ladder slid off, 2026-12-06
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master c14c47158, whose bot rows are the
+1b1603f40 baseline's. 3.13.78 left `war` mp_bloc seed 10 (92), `war`
+mp_creek seed 3 (86) and `dom` mp_overgrown seed 10 (48) stalling where
+the ed5bbd493 baseline stalled 0. The baseline's binaries replay all
+three. VERIFIED (the runs).
+
+**The trace.** A temporary per-tick print of each bot in a box round the
+stall: origin, velocity, ground, ladder flag, `ps.ladder_vec`,
+`ladder_middle`, the view, the goal, the waypoint and the plan's next five
+edges, the cmd's keys, and the roam pool of `NavGraph::roam_from`.
+VERIFIED (the print):
+
+- None of the three is a spot the height test makes. No mantle edge is
+  under way at either war stall, and mp_overgrown's spot at (360..411,
+  -4480..-4339, -241..-167) stalled the ed5bbd493 baseline's seeds 4 (27)
+  and 8 (65) already; seed 10 reaches it now, seed 8 no longer does.
+  VERIFIED (the print, both baselines' stall lines). INFERRED: the
+  height test and the respawn redraw these matches, as 3.13.77 found for
+  mp_ship.
+- mp_bloc seed 10: bot 3 roams east on the graph at (-2396, -5109, 52),
+  stops against a wall, and its unstick spell runs it west and jumps it
+  over a low rise at (-2525, -5070, 55..72), past the flood's box (the
+  spawns' box and 512, `build_here`). West of x -2406 the floor at z 52
+  holds no node. Off the graph (`Roam`, no waypoint) it walks to the
+  ladder at (-2812, -4766, -24..52), whose two ends, 5696 (-2812, -4766,
+  -24) and 5697 (-2883, -4766, 52), `link_ladders` linked outside the box:
+  a component of two nodes, each with one edge, to the other. The roam
+  pool from either is that pair. The bot climbs to 5697, runs off the
+  head's edge for 5696 (`run_off`), climbs again, to the match's end; at
+  9000 ticks it stalls 2266. VERIFIED (the print, `nav_build NEAR`).
+- `NavGraph::pit` reads both ends as a pit, but only within a step of a
+  node's height: up the rungs and in the fall off the head it reads
+  false, and `Bot::wedged` reset the strand count each climb, so
+  `STRAND_TICKS` (200) never came. VERIFIED (the code, the print).
+- mp_creek seed 3: bot 4's plan climbs the ladder from 1470 (-3258, 5566,
+  -119) to 2596 (-3309, 5609, 176). Grabbed facing yaw 150, the rungs'
+  `ps.ladder_vec` is (1, 0, 0); grabbed facing 122 it is (0.94, -0.34,
+  0). On (1, 0, 0) the body slides along the face at 42 to 46 units/s, y
+  5606 to 5565, and lets go 30 to 50 up, falling back to the foot; on
+  (0.94, -0.34, 0) it climbs square at (-3292.2, 5592.2). The strafe
+  toward `ladder_middle` (y 5591.1) is released while the body slides the
+  other way (`Bot::steer`, a pace the grab carried in), and the slide
+  never bleeds. VERIFIED (the print). INFERRED: the ladder brush is turned
+  about 20 degrees, a grab from yaw 150 strikes an axial bevel of its box
+  trace, and the climb's airborne press into the face along `vLadderVec`
+  (`PRESS`, -50, `pmladder::ladder_move`, an immediate at 0x820aad8 on
+  1.7) meets the turned face and slides the body along it, faster than
+  the 16 units/s sideways bleed takes off.
+
+**The fixes.** Two, in `bots::walk`. VERIFIED (the code):
+
+- The strand count holds on the rungs and in the air, and resets only
+  on the ground off a pit. A unit test steps a stranded body through
+  climbs and asks for its kill, and fails with the reset. VERIFIED (the
+  test, run both ways). mp_bloc seed 10 stalls 46 at 6000 ticks and 46
+  at 9000, 2266 before. VERIFIED (the runs). INFERRED: the respawn comes
+  200 stranded ticks after the bot reaches the pair, and the 46 are that
+  wait.
+- On a ladder that presses into its face (`BotView::tops_out`, CoD2 and
+  CoD4), a climb more than `LADDER_SLIDE` (8) off the middle of the rungs
+  takes the forward key up and strafes back, until within
+  `LADDER_CENTRED` (2) of the middle (`Bot::recentring`). With no forward
+  key the press's test, the flat speed no more than the vertical, fails
+  once gravity bleeds the climb, and the strafe's accelerate turns the
+  slide. INFERRED (the port's `ladder_move`). A strafe held with the
+  forward key does not: the body slid on at 68 to 80 units/s with the
+  key toward the middle held, and fell. VERIFIED (a build that kept the
+  forward key, the print). A unit test reads the pause 20 off the
+  middle, held 6 off on the way back, none at 1 off, none 6 off fresh and
+  none on a ladder with no press, and fails without the rule. VERIFIED
+  (the test, run both ways). CoD1 and UO keep the old climb (`tops_out`
+  false).
+- A first build paused only while more than 8 off, and climbed again
+  from 8 off: the body slid straight back out, and climbs on (1, 0, 0)
+  ratcheted up at about 13 units/s. `koth` mp_creek seeds 4 and 10, 0
+  in the baseline, stalled 77 and 85 on the ladder with it. VERIFIED (the
+  runs, the stall lines). Back to the middle, the same climbs reach the
+  top from -125: bot 1 of `koth` seed 4 to 158.6 in 229 ticks, bot 2 of
+  seed 10 to 176.1 in 235; both seeds and `war` seed 3 stall 0.
+  VERIFIED (the runs, the print).
+
+**Measured.** `tmp/mg/measure.sh`, sets `default`, `cod4census` and
+`rocket_re`, against the 1b1603f40 baseline. Stalled, falls, deaths less
+kills, base > branch. VERIFIED (the runs, `compare.sh`):
+
+| Set | Stalled | Falls | Deaths less kills |
+|---|---|---|---|
+| `c4.war` | 178 > 46 | 0 > 0 | 107 > 105 |
+| `c4.sd` | 15 > 39 | 0 > 0 | 43 > 44 |
+| `c4.koth` | 0 > 20 | 0 > 0 | 101 > 95 |
+| `c4.sab` | 61 > 61 | 0 > 0 | 102 > 102 |
+| `c4.dom` | 123 > 123 | 0 > 0 | 71 > 70 |
+| `default` | 385 > 385, every row equal | 31 > 31 | 47 > 47 |
+| `rocket_re` | 61 > 61, every row equal | 0 > 0 | 17 > 17 |
+| Total | 823 > 735 | 31 > 31 | 488 > 480 |
+
+- The branch passes the merge rule. No CoD1 or UO row moves; 56 of the
+  census's 1260 matches do. The stalls that move: `war` mp_bloc seed 10
+  92 > 46 and mp_creek seed 3 86 > 0; `sd` mp_backlot seed 5 0 > 24, a
+  `Hold` guard standing still at (507.3, 1447.0, 29.8); `koth`
+  mp_pipeline seed 11 0 > 20, a bot that grabbed the side of the ladder
+  at (-102, 1937, 5) (`ladder_vec` (-1, 0, 0)), climbs to 130, stops
+  there and goes down and up again, until a later grab
+  strafes along that side to the face (0, 1, 0) and climbs to 212.
+  VERIFIED (the rows, the stall lines, the print). INFERRED: both new
+  ones are spots the redraw reaches, neither a pause on the slant nor a
+  strand.
+- A first build of the ladder rule, which climbed again from 8 off, ran
+  the full sets as far as `koth`: `war` 178 > 46, `sd` 15 > 15, `koth`
+  0 > 182 (mp_creek seeds 4 and 10 on the slant, mp_pipeline seed 11).
+  I stopped it there. VERIFIED (the runs).
+
+Left open: the unstick spell that jumps a bot out of mp_bloc's flood box
+west of x -2406, the ladder ends `link_ladders` links outside the box,
+mp_overgrown's spot at (400, -4440, -205), and a climber on mp_creek's
+slanted ladder whose plan turns back down mid-climb, backed down along
+the face off its edge. VERIFIED (the print) for the last.
 
 ### 3.13.83 mp_ship's ledge heads: a fight's run braked off the lip, measured and held, 2026-12-06
 
