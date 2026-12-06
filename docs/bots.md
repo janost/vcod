@@ -292,7 +292,8 @@ Behaviour differs by game, never by map.
   walking up, and get out where the hull's route to the objective ends.
   A tank stops to shell enemies, and in `bas` the other
   side's bases. A jeep's driver runs over an enemy on foot in front of
-  it. Gunners fire the machine gun and take the driver's seat when it
+  it, and backs round toward a route that turns back behind it when the
+  way back is clear (bot-navigation.md 3.13.84). Gunners fire the machine gun and take the driver's seat when it
   empties (in a jeep only with nobody to shoot; in a hull that has made
   no ground for seconds they get out instead), and a bot on foot fires a rocket
   launcher at an enemy-crewed vehicle (bot-objectives.md sections 10,
