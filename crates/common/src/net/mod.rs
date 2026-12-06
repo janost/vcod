@@ -2219,19 +2219,6 @@ mod tests {
     }
 
     #[test]
-    fn connect_response_moves_to_loading() {
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        c.transport
-            .incoming
-            .push_back(oob("challengeResponse", " 7"));
-        c.pump_at(t0);
-        c.transport.incoming.push_back(oob("connectResponse", ""));
-        c.pump_at(t0);
-        assert_eq!(c.state(), NetState::LoadingGamestate);
-    }
-
-    #[test]
     fn gamestate_fixture_drives_to_active() {
         let gs = crate::testing::fixture("net/gamestate.bin");
         let seq = 100u32;

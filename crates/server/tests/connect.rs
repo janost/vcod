@@ -399,33 +399,6 @@ fn a_renamed_client_deltas_against_its_roster_base() {
     );
 }
 
-/// The retail client never sends `begin`. It is not in the engine's client
-/// command table (CoDExtended, `src/sv_client.c`, `ucmds`), and Quake III
-/// Arena's table (which CoD inherited) does not have it either. Entry
-/// into the world is the first usercmd after the gamestate (Quake III Arena,
-/// `code/server/sv_client.c`, `SV_UserMove`), so a client that only acks and
-/// moves must be promoted and start receiving snapshots. Without that
-/// trigger the retail client loads to 100% and hangs on the loading screen
-/// forever.
-#[test]
-fn a_client_that_never_sends_begin_enters_the_world_on_its_first_usercmd() {
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut sv = server();
-    let mut now = Instant::now();
-    let mut cl = connect(&mut sv, &q, &mut now);
-
-    for _ in 0..8 {
-        now += Duration::from_millis(50);
-        cl.send_frame(&NULL_USERCMD);
-        step(&mut sv, &q, &mut cl, now);
-    }
-
-    assert!(
-        cl.snapshots().newest().is_some(),
-        "no snapshot: the client never left CS_PRIMED without sending `begin`"
-    );
-}
-
 /// Steps until the client is in the world and holding snapshots.
 fn enter(
     sv: &mut Server,

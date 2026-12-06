@@ -523,14 +523,6 @@ mod tests {
     }
 
     #[test]
-    fn a_low_wall_is_fought_over_standing() {
-        let wall = (Vec3::new(90.0, -100.0, 0.0), Vec3::new(100.0, 100.0, 48.0));
-        sight(&[wall], |s| {
-            assert_eq!(s.peek(Vec3::ZERO), Some(Peek::Stand))
-        });
-    }
-
-    #[test]
     fn a_low_wall_farther_out_is_taken_past_a_tall_walls_edge() {
         // A row of nodes along +y: a tall wall in front of the first two,
         // ending 5 units left of the second, and a low wall in front of

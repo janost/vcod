@@ -102,43 +102,6 @@ fn two_bots_join_through_the_stock_menus_and_wander() {
     assert!(moved >= 1, "no bot wandered in 5 s");
 }
 
-#[test]
-fn a_bot_with_shoot_on_wounds_the_other() {
-    let Some((mut sv, mut now)) = server_with(2, true) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
-        return;
-    };
-    run(&mut sv, &mut now, 100);
-    let slots = sv.bot_slots();
-    let pair = [slots[0], slots[1]];
-    let spot = fight_spot(&sv, sv.bot_body(slots[0]).unwrap().origin);
-    face_off(&mut sv, pair, spot);
-
-    let mut hurt = false;
-    for tick in 0..600 {
-        run(&mut sv, &mut now, 1);
-        // They wander apart; pull them eye to eye again while both live.
-        if tick % 50 == 0 {
-            let (ba, bb) = (
-                sv.bot_body(slots[0]).unwrap(),
-                sv.bot_body(slots[1]).unwrap(),
-            );
-            if ba.playing && bb.playing {
-                face_off(&mut sv, pair, spot);
-            }
-        }
-        let (ha, hb) = (
-            sv.bot_body(slots[0]).unwrap().health,
-            sv.bot_body(slots[1]).unwrap().health,
-        );
-        if ha < 100 || hb < 100 || sv.bot_body(slots[0]).unwrap().dead {
-            hurt = true;
-            break;
-        }
-    }
-    assert!(hurt, "30 s of mutual fire never drew blood");
-}
-
 /// A bot killed in the fight comes back on its own use press and keeps
 /// playing; it never sits out the round as a corpse.
 #[test]

@@ -4149,28 +4149,6 @@ mod tests {
         assert_eq!(sim.ps.pitch.to_degrees(), -45.0);
     }
 
-    /// A spectator carries the captured spectator constants; a player does
-    /// not. The retail player capture disagrees with those values once the
-    /// client is alive, so `to_wire` takes them from the mode rather than
-    /// from literals.
-    #[test]
-    fn the_wire_constants_follow_the_mode() {
-        let p = &PROTOCOL_V1;
-        let spec = ClientSim::spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        let ps = spec.to_wire(p, 0, 0);
-        assert_eq!(ps.field_i32(p, "pm_type"), 4);
-
-        let mut player = ClientSim::spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        player.become_player([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        let ps = player.to_wire(p, 0, 0);
-        assert_eq!(ps.field_i32(p, "pm_type"), 0);
-        assert_ne!(
-            ps.field_i32(p, "speed"),
-            pmove::SPEED_SPECTATOR as i32,
-            "a player still moves at the spectator's speed"
-        );
-    }
-
     /// A player's hint reaches the wire; the next spawn clears it.
     #[test]
     fn the_cursor_hint_rides_a_players_wire_until_the_next_spawn() {

@@ -1,15 +1,14 @@
 //! The client's predictor (`vcod_common::pmove::predict`) against the
 //! server's sim and against retail's mover.
 //!
-//! `predictor_matches_the_server_step` runs a scripted cmd stream through
+//! `predictor_ring_matches_the_server_step` runs a scripted cmd stream through
 //! `ClientSim` the way `replay_moves` does and, every fifth cmd, rebuilds the
 //! predictor from the playerstate the server would send, round-tripped
 //! through the wire codec, then runs the next cmds on both and compares the
 //! fields prediction draws from. Both run `pmove::cmd`'s step, so what this
 //! pins is `from_wire` against `to_wire` and the predictor's wrapping against
-//! the server's: everything is exact except what the wire itself narrows. The event ring's half,
-//! `predictor_ring_matches_the_server_step`, needed `bobCycle` on the wire
-//! before it could pass; it does now.
+//! the server's: everything is exact except what the wire itself narrows. The
+//! event ring's half needed `bobCycle` on the wire before it could pass.
 //!
 //! `predictor_matches_the_uo_server_step` and
 //! `predictor_matches_the_1_5_server_step` run the same comparison on a
@@ -116,8 +115,6 @@ struct Run<'a> {
     /// Current view in ANGLE2SHORT units, pitch and yaw.
     view: [i32; 2],
     cmds: usize,
-    /// Whether the event ring is compared too; see `predictor_ring_matches_the_server_step`.
-    ring: bool,
     rebuilds: usize,
     /// Rebuilds that landed inside a putaway, a stance's eye lerp, and cmds
     /// whose prone correction moved `delta_angles`: the script's cover.
@@ -389,9 +386,6 @@ impl Run<'_> {
             format!("{:?}", s.mount_hint),
             format!("{:?}", p.mount_hint),
         );
-        if !self.ring {
-            return self.record(bad);
-        }
         // `eventSequence` and the slots are 8 bits on the wire.
         check(
             "event_sequence",
@@ -464,25 +458,11 @@ fn input(f: impl FnOnce(&mut UserCmd)) -> UserCmd {
     c
 }
 
-#[test]
-fn predictor_matches_the_server_step() {
-    step_side_by_side(false);
-}
-
-/// The event ring under the same script. Footsteps fire off `bobCycle`, which
-/// `to_wire` now carries, so a predictor rebuilt from the wire resumes the
-/// phase where the server left it instead of restarting at 0.
-#[test]
-fn predictor_ring_matches_the_server_step() {
-    step_side_by_side(true);
-}
-
 /// A carbine and colt player at mp_carentan's first spawn, on both sides.
 fn start<'a>(
     world: &'a CollisionWorld,
     entities: &str,
     weapons: &'a [Option<WeaponDef>],
-    ring: bool,
 ) -> Run<'a> {
     let cs7 = retail_cs7();
     let (origin, yaw) = vcod_common::bsp::find_spawn(entities).expect("a spawn");
@@ -518,7 +498,6 @@ fn start<'a>(
         last_cmd: first,
         view: [0; 2],
         cmds: 0,
-        ring,
         rebuilds: 0,
         rebuilds_dropping: 0,
         rebuilds_mid_lerp: 0,
@@ -538,7 +517,7 @@ fn server_and_predictor_agree_beside_a_body() {
     };
     let weapons = vcod_common::weapon_table::from_configstring(&fs, retail_cs7());
     let (world, entities) = load_world(&fs, "mp_carentan");
-    let mut run = start(&world, &entities, &weapons, true);
+    let mut run = start(&world, &entities, &weapons);
     run.hold(input(|_| {}), 40, 0.0);
     let yaw = run.sim.view_angles()[1].to_radians();
     let at = run.sim.ps.origin + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 60.0;
@@ -599,9 +578,13 @@ fn server_and_predictor_agree_beside_a_body() {
     );
 }
 
-/// The script both tests run: every movement mode, a hitch past the chop, a
-/// prone turn past the cone, a weapon switch, taps, a reload and the sight.
-fn step_side_by_side(ring: bool) {
+/// Every movement mode, a hitch past the chop, a prone turn past the cone, a
+/// weapon switch, taps, a reload and the sight, with the event ring compared
+/// too. Footsteps fire off `bobCycle`, which `to_wire` carries, so a
+/// predictor rebuilt from the wire resumes the phase where the server left it
+/// instead of restarting at 0.
+#[test]
+fn predictor_ring_matches_the_server_step() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
@@ -610,7 +593,7 @@ fn step_side_by_side(ring: bool) {
     let (world, entities) = load_world(&fs, "mp_carentan");
     let colt = weapon_index(cs7, "colt_mp");
     let def = |i: u8| weapons[i as usize].as_ref().expect("weapon loads");
-    let mut run = start(&world, &entities, &weapons, ring);
+    let mut run = start(&world, &entities, &weapons);
 
     // Land, then run forward with a slow turn.
     run.hold(input(|_| {}), 40, 0.0);
@@ -721,9 +704,8 @@ fn step_side_by_side(ring: bool) {
     );
 
     println!(
-        "predictor vs server{}: {} cmds, {} rebuilds ({} mid-putaway, {} mid eye lerp), \
+        "predictor vs server with the ring: {} cmds, {} rebuilds ({} mid-putaway, {} mid eye lerp), \
          {} prone corrections, {} mismatching reads {:?}",
-        if ring { " with the ring" } else { "" },
         run.cmds,
         run.rebuilds,
         run.rebuilds_dropping,
@@ -1018,7 +1000,6 @@ fn capture_side_by_side(
         last_cmd,
         view: [0; 2],
         cmds: 0,
-        ring: true,
         rebuilds: 0,
         rebuilds_dropping: 0,
         rebuilds_mid_lerp: 0,

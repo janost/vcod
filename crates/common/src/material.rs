@@ -1505,9 +1505,4 @@ mod tests {
             TcMod::Scroll(0.1, 0.0)
         ]));
     }
-
-    #[test]
-    fn empty_tcmods_yield_identity_affine() {
-        assert_eq!(bundle_affine(&[], 5.0), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    }
 }

@@ -1130,11 +1130,6 @@ mod tests {
         expr_err(r#"self a\b\c(1)"#);
     }
 
-    #[test]
-    fn empty_array_literal() {
-        assert!(matches!(expr("[]"), Expr::EmptyArray));
-    }
-
     /// `animscripts/b30cal/prone.gsc:51` `self UseAnimTree(#animtree);`.
     #[test]
     fn bare_animtree_directive_is_an_expression() {

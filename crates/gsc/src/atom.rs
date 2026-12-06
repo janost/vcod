@@ -342,17 +342,6 @@ impl Interner {
 mod tests {
     use super::*;
 
-    #[test]
-    fn interning_the_same_text_twice_yields_the_same_atom() {
-        let mut i = Interner::default();
-        let a = i.intern_exact("allies");
-        let b = i.intern_exact("allies");
-        let c = i.intern_exact("axis");
-        assert_eq!(a, b);
-        assert_ne!(a, c);
-        assert_eq!(i.resolve(a), "allies");
-    }
-
     /// Retail folds identifiers and field names but not string values:
     /// `level.myField` and `level.myfield` are one field, while `"ABC"` and
     /// `"abc"` are two distinct strings

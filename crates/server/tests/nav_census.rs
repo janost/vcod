@@ -4,12 +4,12 @@
 //! spawn fails here, one that joins more passes and should raise the floor.
 //!
 //! Needs `COD_DIR`; without the paks it returns early. Ignored by default
-//! (about 15 s at 1.1, 150 s at UO). After touching nav, run it with
+//! (docs/dev/testing.md has the times). After touching nav, run it with
 //! `cargo test -p vcod-server --test server -- --ignored nav_census::`.
 //!
-//! The United Offensive census runs only with `COD_DIR` at a UO install
-//! (`uo/` beside `main/`) and returns at once otherwise, so it costs the
-//! 1.1 run nothing.
+//! Each install builds its own maps once: the stock census returns at once
+//! at a UO install (`vcod_common::testing::stock_maps_fs`), and the United
+//! Offensive census returns at once anywhere else.
 
 use vcod_common::pmove::MoveRules;
 use vcod_server::nav::NavGraph;
@@ -32,8 +32,8 @@ const FLOORS: [(&str, usize, usize); 12] = [
 #[test]
 #[ignore = "builds all 12 stock nav graphs, ~20 s in release; run with --ignored"]
 fn every_stock_maps_spawns_stay_in_one_component() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
+    let Some(fs) = vcod_common::testing::stock_maps_fs() else {
+        eprintln!("COD_DIR unset, or a UO install: skipping");
         return;
     };
     let mut lost = Vec::new();
@@ -66,6 +66,13 @@ fn every_stock_maps_spawns_stay_in_one_component() {
 /// reach it, total)`, docs/research/bot-navigation.md, "Other rules". A
 /// base's spawns stand behind drops out of it, so the floor that matters
 /// to a bot is the second: the spawns whose way leads into the fight.
+///
+/// On the five base assault maps the same graph must also hold every `bas`
+/// charge room, reached from a spawn: the tdm graph has every base's walls
+/// and rubble gone, which is how a breached base's room stands. mp_italy's
+/// western axis bunker lay past the spawns' box, its charge room off the
+/// graph, and the round never ended on it (`World::nav_cover`,
+/// bot-objectives.md 7.2).
 const UO_FLOORS: [(&str, usize, usize, usize); 19] = [
     ("mp_arnhem", 265, 332, 332),
     ("mp_berlin", 202, 303, 303),
@@ -88,6 +95,14 @@ const UO_FLOORS: [(&str, usize, usize, usize); 19] = [
     ("mp_uo_powcamp", 226, 258, 258),
 ];
 
+const BAS_MAPS: [&str; 5] = [
+    "mp_foy",
+    "mp_italy",
+    "mp_kursk",
+    "mp_ponyri",
+    "mp_rhinevalley",
+];
+
 #[test]
 #[ignore = "builds all 19 United Offensive nav graphs; run with --ignored and COD_DIR at a UO install"]
 fn every_uo_maps_spawns_reach_the_fight() {
@@ -96,6 +111,7 @@ fn every_uo_maps_spawns_reach_the_fight() {
         return;
     };
     let mut lost = Vec::new();
+    let mut off = Vec::new();
     for (map, one, reach, total) in UO_FLOORS {
         let Some(entry) = fs.resolve_map(map) else {
             eprintln!("{map}: not in the paks, skipped");
@@ -119,64 +135,44 @@ fn every_uo_maps_spawns_reach_the_fight() {
         if o < one || r < reach {
             lost.push(format!("{map}: {o} < {one} or {r} < {reach}"));
         }
-    }
-    assert!(lost.is_empty(), "spawns lost: {lost:?}");
-}
-
-/// Every `bas` charge room on United Offensive's base assault maps is on
-/// the graph and reached from a spawn: the graph as a tdm server builds it,
-/// every base's walls and rubble gone, which is how a breached base's
-/// room stands. mp_italy's western axis bunker lay past the spawns' box,
-/// its charge room off the graph, and the round never ended on it
-/// (`World::nav_cover`, bot-objectives.md 7.2).
-#[test]
-#[ignore = "builds 5 United Offensive nav graphs; run with --ignored and COD_DIR at a UO install"]
-fn every_bas_charge_room_is_on_the_graph() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR has no uo/: skipping");
-        return;
-    };
-    let mut lost = Vec::new();
-    for map in [
-        "mp_foy",
-        "mp_italy",
-        "mp_kursk",
-        "mp_ponyri",
-        "mp_rhinevalley",
-    ] {
-        let entry = fs.resolve_map(map).expect("a stock bas map");
-        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
-        let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs));
-        world.collision.unlink_script_brushes(&bsp.entities, "tdm");
-        let g = NavGraph::build(
-            &world.collision,
-            &world.spawn_points,
-            &world.nav_cover,
-            &world.hazards,
-            MoveRules::Uo,
-        );
-        let charges: Vec<[f32; 3]> = vcod_common::bsp::entity_blocks(&bsp.entities)
-            .iter()
-            .filter(|e| e.get("model").is_some_and(|m| m == "xmodel/mp_bomb"))
-            .filter_map(|e| vcod_common::bsp::parse_vec3(e.get("origin")?))
-            .collect();
-        assert_eq!(charges.len(), 6, "{map}: six charges");
-        let from = world
-            .spawn_points
-            .iter()
-            .filter_map(|s| g.nearest(*s))
-            .collect::<Vec<_>>();
-        for c in charges {
-            let near = g.nearest(c).filter(|&n| {
-                let d = g.nodes[n as usize] - glam::Vec3::from(c);
-                d.truncate().length() <= g.spacing && d.z.abs() < 18.0
-            });
-            let reached = near.is_some_and(|n| from.iter().any(|&s| g.reaches(s, n)));
-            eprintln!("{map}: charge {c:?} node {near:?} reached {reached}");
-            if !reached {
-                lost.push(format!("{map}: {c:?}"));
-            }
+        if BAS_MAPS.contains(&map) {
+            off.extend(charges_off_the_graph(map, &bsp.entities, &world, &g));
         }
     }
-    assert!(lost.is_empty(), "charges off the graph: {lost:?}");
+    assert!(lost.is_empty(), "spawns lost: {lost:?}");
+    assert!(off.is_empty(), "charges off the graph: {off:?}");
+}
+
+/// `map`'s `bas` charges with no node of `g` in their room that a spawn
+/// reaches.
+fn charges_off_the_graph(
+    map: &str,
+    entities: &str,
+    world: &vcod_server::world::World,
+    g: &NavGraph,
+) -> Vec<String> {
+    let charges: Vec<[f32; 3]> = vcod_common::bsp::entity_blocks(entities)
+        .iter()
+        .filter(|e| e.get("model").is_some_and(|m| m == "xmodel/mp_bomb"))
+        .filter_map(|e| vcod_common::bsp::parse_vec3(e.get("origin")?))
+        .collect();
+    assert_eq!(charges.len(), 6, "{map}: six charges");
+    let from = world
+        .spawn_points
+        .iter()
+        .filter_map(|s| g.nearest(*s))
+        .collect::<Vec<_>>();
+    let mut lost = Vec::new();
+    for c in charges {
+        let near = g.nearest(c).filter(|&n| {
+            let d = g.nodes[n as usize] - glam::Vec3::from(c);
+            d.truncate().length() <= g.spacing && d.z.abs() < 18.0
+        });
+        let reached = near.is_some_and(|n| from.iter().any(|&s| g.reaches(s, n)));
+        eprintln!("{map}: charge {c:?} node {near:?} reached {reached}");
+        if !reached {
+            lost.push(format!("{map}: {c:?}"));
+        }
+    }
+    lost
 }

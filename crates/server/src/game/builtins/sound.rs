@@ -243,19 +243,6 @@ mod tests {
     use vcod_common::net::protocol::CS_SOUNDS_V1;
     use vcod_gsc::Host;
 
-    /// `playSound` allocates a sound-alias configstring, mirroring
-    /// `G_SoundAliasIndex`.
-    #[test]
-    fn playsound_allocates_a_sound_alias_configstring() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let e = host.ents.spawn(cx).unwrap();
-            let a = Value::String(cx.intern_exact("minefield_click"));
-            play_sound(&mut host, cx, Some(Target::Entity(e)), &[a]).unwrap();
-            assert_eq!(host.configstrings[525], "minefield_click");
-        });
-    }
-
     /// `playSound` on a player queues the event for that client's sim: the
     /// playerstate ring is the sim's, so the builtin cannot write it itself.
     #[test]

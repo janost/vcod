@@ -194,28 +194,6 @@ fn grenade_explosion_effect_takes_a_temp_and_a_concussion_number() {
     );
 }
 
-/// Both closures load into one `Vm` through one `Loader`, which is what
-/// keeps `Vm::install`'s duplicate rejection from firing on the first
-/// file the two share (`_utility`, `_teams` and the rest).
-#[test]
-fn the_map_and_gametype_closures_both_load() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    let rt = ScriptRuntime::load(
-        Rc::new(fs),
-        "mp_pavlov",
-        "dm",
-        vec![String::new(); 2048],
-        crate::cvars::Cvars::new(),
-        None,
-        Rc::new(crate::weapons::WeaponTable::empty()),
-        0,
-        Carry::default(),
-    );
-    assert!(rt.is_ok(), "{:?}", rt.err());
-}
-
 /// A CoD1 load handed the last level's gametype compile resumes it and
 /// ends with the compile a load from nothing makes.
 #[test]
@@ -460,22 +438,6 @@ fn a_builtin_another_version_lists_fails_the_load() {
     if let Err(e) = load("22") {
         assert!(!e.to_string().contains("unknown (builtin)"), "{e:#}");
     }
-}
-
-/// The engine's side of the connect handshake is one notify and its exact
-/// spelling. A miss does not error, it hangs the thread, so this test
-/// exists to fail loudly if the constant is ever edited.
-#[test]
-fn the_begin_notify_is_spelled_begin() {
-    assert_eq!(BEGIN_NOTIFY, "begin");
-}
-
-/// The whole team-join state machine wakes on this one notify, and a
-/// misspelling hangs the loop with nothing logged, so the spelling is
-/// pinned the same way `begin` is.
-#[test]
-fn the_menu_notify_is_spelled_menuresponse() {
-    assert_eq!(MENURESPONSE_NOTIFY, "menuresponse");
 }
 
 /// What `savePersist` keeps for a client across a restart

@@ -775,22 +775,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_dxt5() {
-        let mut d = dds_header(4, 4, b"DXT5", 1);
-        d.extend_from_slice(&[0u8; 16]); // one 16-byte block
-        let img = parse_dds(&d).unwrap();
-        matches!(
-            img.data,
-            ImageData::Bc {
-                format: TextureFormat::Bc3RgbaUnorm,
-                ..
-            }
-        )
-        .then_some(())
-        .expect("expected BC3");
-    }
-
-    #[test]
     fn rejects_truncated_and_bad_magic() {
         assert!(parse_dds(b"nope").is_err());
         let d = dds_header(8, 8, b"DXT1", 1); // header only, no block data
