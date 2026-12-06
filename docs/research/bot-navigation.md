@@ -11594,6 +11594,154 @@ running at the drop slide off it at 40 to 100 units/s and fall short into
 the shaft (the "enemy in view, slow, short" class), and 3.13.77's own
 items. VERIFIED (the print) for the first.
 
+### 3.13.80 mp_rocket's tops at 371 in the room at 338: no lip, the ceiling a jump's step meets; the jumps up dropped, measured and held, 2026-12-06
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master b0d67d473. 3.13.76 left open
+why bot 2's jump from against the face at x 9220 falls back from 360.1
+where the jump from (9243, 5930.1) lands on the top.
+
+**Replayed.** 1.1 mp_rocket `re` seed 46 gives up 85 edges, as in
+3.13.76. A temporary per-tick print of each bot in the room (origin,
+velocity, waypoint, jump cue, the edge under way, the cmd) and of every
+`MoveWorld::box_trace` from a box at (9200..9245, 5925..5935, 355..365)
+that stops short. VERIFIED (the print):
+
+| tick | origin | velocity | cmd |
+|---|---|---|---|
+| 1493 | (9219.9, 5930.1, 338.1) | (6, 0, 0) | forward 127, up 127 |
+| 1494 | (9220.2, 5930.1, 349.6) | (7, 0, 210) | forward 127 |
+| 1495 | (9220.5, 5930.1, 359.1) | (6, 0, 170) | forward 127 |
+| 1496 | (9220.8, 5930.1, 360.1) | (4, 0, 0) | forward 127 |
+| 1497 | (9220.9, 5930.1, 359.1) | (3, 0, -40) | forward 127 |
+
+The edge under way is the jump from (9260.4, 5948, 338.1) to (9216.8,
+5904.1, 371.1), aimed at (9222.5, 5898.4). The nearest other body, bot 8,
+stands at (9176.1, 6052.8, 338.1).
+On the tick from 1495 the slide's trace stops at fraction 0.001 on brush
+2376 (lump 4, normal +y), and a trace from (9220.5, 5930.1, 359.1) to 378.1,
+19 up, stops at fraction 0.672 on brush 2142 (normal -z). VERIFIED (the
+print).
+
+**The brushes.** Read from the map's collision: the world brushes over
+(9170..9290, 5860..5970, 320..460), lump-4 indices, but for the walls east
+of x 9284 and the roof over 448. VERIFIED (the brushes):
+
+- 2376, `industrial/metal@blackpipe`: a rail, x 9161 to 9284, y 5911 to
+  5915, z 370 to 371. Its top is the 371 tops' floor: those nodes stand
+  on the rail, their box over the drop south of it.
+- 2375, the same material: a rail at z 355 to 356, y 5912 to 5914.
+  2367 to 2374, `common/caulk`: 2 by 2 posts at x 9194, 9226, 9258 and
+  9283, z 338 to 370.
+- 2147, `common/caulk`: the floor, z 332 to 338, y 5910 to 6036.
+- 2142, `belgium/ceiling/concrete@ceiling_bunker`: the ceiling, x 9092
+  to 9284, y 5826 to 6181, z 442 to 448.
+
+So a standing box (70 tall) on the rail's top has 0.875 to the ceiling.
+Nothing else stands over x 9200 to 9240. There is no lip at x 9220.
+
+**The cause: the jump's step under the ceiling.** A body pressed south
+into the rail while it rises is blocked, under its jump's origin, so 1.1's
+`PM_StepSlideMove` takes the jump's step (`cod11-mantle.md`, "The jump's
+step"): the up trace over 19 meets the ceiling at 371.875 and the step
+lifts a unit less (`cod11-mantle.md`, "The step-up stops a unit short"),
+to 370.875, under the rail's top. The stepped slide is blocked on the
+rail again and runs up into the ceiling (z velocity 0), and the down pass
+drops the body to 360.1. Whether that stepped move is kept or reverted
+to the plain rise is the revert test, which compares the two moves'
+displacements along the velocity with a margin of 0.001 (`step_slide`).
+Both moves are blocked on the same rail, so the test turns on the last
+digits. INFERRED (the code against the print).
+
+A walk of the same jump (`nav::walk`'s `Sim`, 1.1 rules, forward at the
+aim) from each spot against the face, x 9200 to 9270 by 2.5, with x
+velocities -150 to 50 at takeoff. VERIFIED (the walks):
+
+| start | on the rail in 14 ticks | falls back from under 362 | neither |
+|---|---|---|---|
+| y 5930.125, on the face | 112 of 140 | 21 | 7 |
+| y 5934, 4 off the face | 109 of 140 | 0 | 31 |
+| y 5940, 10 off the face | 7 of 140 | 1 | 132 |
+
+(x 9270, where every start falls back, is left out.) The jumps that fall back
+lie at scattered x, 9220 and 9242.5 among them, for one x velocity and
+not the next. Neither the edge's aim nor its jump spot decides it: x
+9243's retry in 3.13.76 landed on the same draw. A bot jumps pinned on
+the face (`PinJump`), where one jump in seven falls back.
+
+**The rule.** `NavGraph::drop_capped_jumps` drops every jump edge up more
+than a step, not a leap or a crouched one, whose top's standing box
+rises less than 0.875 before it meets something: a settled node stands
+0.125 over its floor, so the jump's step, a unit under the ceiling, never
+lifts a body blocked under such a top onto it. CoD1 graphs only (`lip`);
+CoD2's and CoD4's bots jump by their own pmove. VERIFIED (the code).
+INFERRED: CoD4's graph is proved under CoD1's pmove (`GRAPH_RULES`), so
+without the `lip` gate a first build moved `c4.koth` mp_strike seed 7 (9
+to 0 stalled on the staged matches). VERIFIED (the staged run).
+`nav::build::tests::a_jump_up_under_a_ceiling_a_step_cannot_clear_is_dropped`
+fails without it. VERIFIED (the test, run both ways).
+
+The jump edges up with under a unit of room, by map (1.1; UO from the
+1.5 and UO paks; room over the node). VERIFIED (a temporary census of
+the graphs built without the rule):
+
+- mp_rocket: 17 at 1.1 and at UO, every one onto the room's tops at 371
+  (room 0.75 over the node): from (9260, 5948, 338) and (9217, 5951,
+  338) onto (9217, 5904), (9264, 5909), (9168, 5905), (9175, 5952) and
+  (9175, 6000); onto (9175, 6000) and (9175, 6048) from (9216, 5998..6093,
+  338), (9169, 6096, 338), (9113, 6048, 338), (9170, 6054, 338) and
+  (9114, 5952, 296), 3.13.73's most given-up edge.
+- mp_brecourt: 5 at 1.1, 8 at UO, onto (3168, -821, 20), (1584, -720,
+  16) and at UO (1824, -721, 16), room 0.
+- mp_chateau: 1 at 1.1, 6 at UO, onto (164, 1568, 217) and (832..864,
+  1822, 205), room 0.75 to 0.82.
+- UO mp_arnhem: 8 onto (816..960, 1015, 113), room 0.75, dropped; 6 onto
+  (-2736, -184, 49), room 0.956, kept: the step lifts that body 0.08
+  over the floor. A build that dropped those 6 too (a unit for 0.875)
+  read every `arnhem32` row the same.
+- None on mp_carentan, mp_dawnville, mp_depot, mp_harbor, mp_hurtgen,
+  mp_pavlov, mp_powcamp, mp_railyard or mp_ship.
+
+Seed 46 then gives up 71 edges. Over `rocket11` the edges given up go
+1670 to 1324, over `rocketuo` 1408 to 1176. VERIFIED (the runs).
+
+**Measured**, `tmp/mg/measure.sh` sets `rocket_re`, `default` and
+`cod4census` against the ed5bbd493 baseline (b0d67d473's census is row
+for row the same): stalled, falls, deaths less kills, base > rule.
+VERIFIED (the runs, `compare.sh`):
+
+| Set | Matches | Stalled | Falls | Deaths less kills |
+|---|---|---|---|---|
+| `rocket_re` | 112 | 61 > 23 | 0 > 0 | 17 > 20 |
+| `default` | 1120 | 385 > 402 | 31 > 31 | 47 > 49 |
+| `cod4census` | 1260 | 587 > 587 | 0 > 0 | 421 > 421 |
+| Total | 2492 | 1033 > 1012 | 31 > 31 | 485 > 490 |
+
+`compare.sh`: FAIL on deaths less kills. `cod4census`'s rows are the
+unit build's; the rule never runs on a CoD4 graph (`lip`), and they read
+the baseline's to the row. VERIFIED (the runs, the code).
+
+- VERIFIED (the rows): every `ship` set, `stalls` and `carentan32` read
+  the baseline's to the row: mp_ship and mp_carentan have no such edge.
+- VERIFIED (the rows): `rocket11` 0 > 8, `rocketuo` 57 > 11, `carentanre`
+  4 > 4. UO seed 16's 57 at the crate top (3.13.72) go. The new windows
+  stand on the upper floor west of the room, by the jumps up to 379 at x
+  9024 (1.1 seeds 7 and 12, UO seeds 0 and 26) and at (9116, 5989, 314)
+  (UO seed 8). VERIFIED (the stall lines).
+- VERIFIED (the rows): `arnhem32` 0 > 17, every match redrawn: seed 14's
+  bot 4 at (-2611, -144, 136), seed 22's bot 6 at (79, 1854, 200).
+- VERIFIED (a rerun with `VERBOSE=1`): `rocketuo`'s deaths less kills,
+  9 > 12, is its suicides, 1 > 4, each a bot's own grenade's splash
+  (seeds 5, 23 and 31). `arnhem32`'s goes 14 > 16.
+
+The rule fails the merge rule on deaths less kills, by 5 over 2492
+matches, all of it in redrawn fights. Stalled goes down 21 and falls
+hold. Held on its branch, not merged.
+
+Left open: the jumps up to 379 at x 9024 on mp_rocket's upper floor,
+where the redrawn matches stall (1.1 seeds 7 and 12, UO seeds 0 and 26);
+whether CoD4's and CoD2's own jumps step the same way under a ceiling.
+
 ### 3.13.81 CoD4 mp_carentan's step under the hill's wall: the walk past 3439, traced, gone on master, 2026-12-06
 
 Retail has no bots; measured on vcod-server only, release,
