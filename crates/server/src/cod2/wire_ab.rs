@@ -637,11 +637,9 @@ fn gametypes_wire_matches_retail() {
 /// reads `<dir>/<WIRE_MAP>-<tag>-{spec,join}.bin` (`WIRE_SEED`,
 /// `WIRE_KILL` for a `--kill-at 5` run), and prints whether each matches.
 #[test]
+#[ignore = "tool: set WIRE_GT_DIR"]
 fn wire_capture_from_env() {
-    let dir = std::env::var("WIRE_GT_DIR").unwrap_or_default();
-    if dir.is_empty() {
-        return;
-    }
+    let dir = std::env::var("WIRE_GT_DIR").expect("tool: set WIRE_GT_DIR");
     let map = std::env::var("WIRE_MAP").unwrap_or("mp_toujane".into());
     let seed = std::env::var("WIRE_SEED").map_or(1, |s| s.parse().unwrap());
     let run = if std::env::var_os("WIRE_KILL").is_some() {
