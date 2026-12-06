@@ -55,7 +55,7 @@ const STALL_TURN: f32 = 15.0;
 /// which every rider gets out: seven seconds of it destroy the vehicle, and
 /// its riders with it.
 const BACK_OFF_CONTACT_MS: i32 = 2500;
-const LEAVE_CONTACT_MS: i32 = 5000;
+pub const LEAVE_CONTACT_MS: i32 = 5000;
 const REVERSE_TICKS: u32 = 30;
 const STALLS: u32 = 4;
 /// Ground a ride has to make for its back-offs to start counting afresh,

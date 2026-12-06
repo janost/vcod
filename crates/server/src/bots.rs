@@ -21,7 +21,7 @@ pub(crate) mod posts;
 use crate::server::FRAME_MS;
 pub mod team;
 use vcod_common::net::msg::{self, NULL_USERCMD, UserCmd};
-pub use vehicle::{ArmorView, Crowd, GunSight, SeatView, VehicleSpot};
+pub use vehicle::{ArmorView, Crowd, GunSight, LEAVE_CONTACT_MS, SeatView, VehicleSpot};
 pub(crate) use vehicle::{
     GUN_RANGE as VEHICLE_GUN_RANGE, ROCKET_CLEAR_MARGIN, ROCKET_MIN as VEHICLE_ROCKET_MIN,
     ROCKET_RANGE as VEHICLE_ROCKET_RANGE, SEEK_RANGE as VEHICLE_SEEK_RANGE,
