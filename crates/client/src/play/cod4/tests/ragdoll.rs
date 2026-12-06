@@ -883,7 +883,7 @@ fn cod4_live_ragdolls_hold_still_once_down() {
     }
 }
 
-/// vcod-server's `war` with eight shooting bots, watched as a
+/// vcod-server's `war` with ten shooting bots, watched as a
 /// spectator posing every body with the level's ragdoll: each
 /// grenade, rocket or script blast the server sends turns into the
 /// ragdoll push of its weapon's `explosionRadius` (or the script's
@@ -917,7 +917,7 @@ fn cod4_live_blasts_push_the_ragdolls() {
     sv.set_cvar("scr_game_playerwaittime", "1");
     sv.set_cvar("scr_game_matchstarttime", "1");
     sv.load(Some(&install)).unwrap();
-    sv.add_bots(8, true);
+    sv.add_bots(10, true);
     let (events, built, reached, missing) = run_held(
         &mut sv,
         move |addr| {

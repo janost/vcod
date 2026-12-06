@@ -18,7 +18,7 @@ use vcod_common::net::protocol::CsRange;
 use super::{Cod4Server, State};
 use crate::bots::cod4::{self, Cod4Bots, Cod4Own};
 use crate::bots::driver::{Body, BotDriver, BotWorld, CoverBody, Joining};
-use crate::bots::{BotView, EnemyView, Noise};
+use crate::bots::{BotView, EnemyView, Noise, Respawn};
 use crate::engine::bots::{BotGame, read_reliable};
 use crate::nav::{Follower, NavGraph};
 use crate::server::bot_admin;
@@ -291,6 +291,45 @@ impl BotWorld for Cod4Server {
         };
         (0..level.players.len())
             .map(|s| level.rt.client_team(s))
+            .collect()
+    }
+
+    /// 1.7's `kill` wants `sv_cheats` (`Cod4Level::kill_command`). Without
+    /// it a player held in a crease still has the team menu: spectator,
+    /// whose stock `menuSpectator` suicides a living player, then its team
+    /// again, whose class menu the bot answers (bot-navigation.md
+    /// 3.13.44.4). A dry bot's `kill` goes out as it is and is refused.
+    fn respawn(&mut self, slot: usize, sid: i32, team: i32, why: Respawn) -> Vec<String> {
+        let cheats = crate::game::builtins::cvar::atoi(self.cvar("sv_cheats")) != 0;
+        let menu = <super::Cod4Game as BotGame>::team_menu(self);
+        match (menu, self.game.bots.as_mut()) {
+            (Some(i), Some(b)) if !cheats && why == Respawn::Stuck => {
+                let side = match team {
+                    crate::game::script::TEAM_ALLIES => crate::botmgmt::Side::Allies,
+                    crate::game::script::TEAM_AXIS => crate::botmgmt::Side::Axis,
+                    _ => crate::botmgmt::Side::None,
+                };
+                b.rejoin(slot, side.response());
+                vec![format!("mr {sid} {i} spectator")]
+            }
+            _ => vec!["kill".into()],
+        }
+    }
+
+    /// The team answers of the bots [`Self::respawn`] sent to the
+    /// spectators, once the level has them there.
+    fn take_orders(&mut self) -> Vec<(usize, String)> {
+        let menu = <super::Cod4Game as BotGame>::team_menu(self);
+        let sid = self.game.server_id;
+        let (Some(b), Some(level)) = (self.game.bots.as_mut(), self.game.level.as_mut()) else {
+            return Vec::new();
+        };
+        let due = b.take_rejoins(level);
+        let Some(i) = menu else {
+            return Vec::new();
+        };
+        due.into_iter()
+            .map(|(s, answer)| (s, format!("mr {sid} {i} {answer}")))
             .collect()
     }
 
@@ -819,6 +858,65 @@ mod tests {
         let manned = manned.expect("the bot manned the gun");
         // About 2 s up the stairs and round: well inside the walk's limit.
         assert!(manned - placed < 300, "manned {} ticks on", manned - placed);
+    }
+
+    /// A bot at rest in mp_strike's crease at (-1763.1, -905.7, 22.0),
+    /// which holds a body under every key on retail 1.7 too
+    /// (bot-navigation.md 3.13.44.4), leaves it through the team menu
+    /// without `sv_cheats`, which 1.7's `kill` wants. Needs `COD4_DIR`.
+    #[test]
+    fn cod4_bot_held_in_a_crease_respawns_without_cheats() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let mut sv = Cod4Server::new(
+            super::super::Cod4Config {
+                map: "mp_strike".into(),
+                gametype: "war".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+            },
+            3,
+        );
+        sv.set_cvar("sv_pure", "0");
+        sv.load(Some(&install)).unwrap();
+        assert_eq!(sv.cvar("sv_cheats"), "0");
+        let slot = sv.add_bots(1, false)[0];
+        sv.game.bots.as_mut().unwrap().wait_for_graph();
+        let crease = glam::Vec3::new(-1763.0786, -905.7203, 22.0177);
+        let mut now = Instant::now();
+        let mut placed = None;
+        let mut out = None;
+        let mut team = 0;
+        for tick in 0..1200 {
+            now += Duration::from_millis(50);
+            super::super::Cod4Game::drain_console(&mut sv, now);
+            sv.tick_frames(now, 1);
+            sv.take_outgoing();
+            let level = sv.game.level.as_mut().unwrap();
+            let playing = level.rt.client_field(slot, "sessionstate").as_deref() == Some("playing");
+            let Some(mut ps) = level.pm_state(slot) else {
+                continue;
+            };
+            let free = playing && ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN == 0;
+            if free && placed.is_none() {
+                level.set_view_pos(slot, crease.into(), [0.0; 3]);
+                ps = level.pm_state(slot).unwrap();
+                ps.origin = crease;
+                ps.velocity = glam::Vec3::ZERO;
+                ps.write_wire(&mut level.players[slot].as_mut().unwrap().ps);
+                placed = Some(tick);
+                team = level.rt.client_team(slot);
+            } else if placed.is_some() && playing && ps.origin.distance(crease) > 64.0 {
+                out = Some((tick, level.rt.client_team(slot)));
+                break;
+            }
+        }
+        let placed = placed.expect("the bot spawned");
+        let (out, after) = out.expect("the bot stayed in the crease");
+        // The brain's wedge wait is 100 ticks, then a respawn.
+        assert!(out - placed < 300, "out {} ticks on", out - placed);
+        assert_eq!(after, team, "the bot came back on another team");
     }
 
     /// mp_citystreets' curb pin at (4735.39, 612.63, -3.63): the body rests
