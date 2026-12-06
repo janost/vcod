@@ -9447,6 +9447,7 @@ Left open:
 - Spot B: a four-wheel turning on forward keys toward a waypoint far
   behind sweeps into a gap about as wide as its probes reach across
   (90), where the two passes' strikes hold its pose under every key.
+  3.13.84 takes it up.
 - mp_kharkov's clocks are mostly four-wheels' (14 of "driven"'s 20).
 
 ### 3.13.60 mp_rocket's door under the upper floor: a walk proved aside, given up by every bot, 2026-12-04
@@ -12029,6 +12030,127 @@ Held: the rule fails the merge rule. Left open: the brake's jump key;
 the route's walk off the heads with no enemy in view (3.13.77); the
 totals of the four ship sets, which every rule at the heads redraws by
 more than the heads hold (3.13.74, 3.13.77, 3.13.79 and this one).
+
+### 3.13.84 mp_kharkov's bench wall: a four-wheel backed round toward a waypoint behind it, measured and held, 2026-12-06
+
+Retail has no bots; measured on vcod-server only, release, UO, against
+master 1b1603f40 (master 3f8e8f64f changes nothing under the bots or the
+graph). 3.13.59 left spot B open: a four-wheel with its waypoint far
+behind turns on forward keys (it cannot turn in place) and sweeps into the
+gap beside the bench's vehicle clip. I traced it with temporary prints:
+each driver's contact clock reaching 5 s (`LEAVE_CONTACT_MS`) with its
+seed, keys, back-off and stall count; per tick for the traced seeds the
+hull, yaw, speed, contact clock, waypoint, its angle off the heading and
+the keys; and each probe strike in `Physics::collide` (the pass, the
+probe, the normal, the box's end, the pose and the committed pose). The
+set is `kharkov400` (`bot_match UO=1 MAPS=mp_kharkov GAMETYPE=tdm
+TICKS=1800 STALLS=1`, seeds 1 to 400, vehicles on); the prints leave the
+play alone: master's run with them reads the set's kills and deaths
+(1224, 1242). Seeds are `bot_match`'s, times the level's in ms. The
+clip's and the wall's faces here are 3.13.59's dump, met again by the
+strikes below.
+
+**The samples.** VERIFIED (the print):
+
+- Master's `kharkov400` holds 21 clocks: 9 tanks', 12 four-wheels'
+  (seeds 12, 27, 45, 56, 59 twice, 71, 159, 356, 369, 371, 381). Seeds
+  145 and 154 no longer reach one. Five of the four-wheels' stand by the
+  bench's wall (x -1250..-200, y -2150..-1950): seeds 12, 27, 45, 71 and
+  371.
+- Seed 12, at 72500: the four-wheel at 482 units/s strikes the bench
+  clip's west face (probe 2, normal (-1, 0, 0), the box's end at x -1024)
+  and comes to rest yawed 0 to 10 between that face (x -1000) and the
+  lamppost's clip (x -1198; probe 3, normal (1, 0, 0), the box's end at x
+  -1174), its waypoint (-1008, -2297) 65 off to the right. Driven, its
+  front probe strikes the clip; its back-offs (`rightmove` 127, the
+  forward lock) strike the lamppost's clip. The clock runs from 72550 to
+  78650.
+- Seed 27: from 39500 the four-wheel drives on full lock toward
+  (-1344, -2158), 125 off, into the wall, in contact from 40800 at
+  (-208, -2050). At 41500 the route's waypoint goes to (-96, -1871), 80
+  off the other way and 157 by 42900, and the hull sweeps west along the
+  wall from x -230 to -585 on forward keys, in contact throughout. Its
+  back-off at 43300 (2550 ms) does not break the contact; the clock at
+  45750, (-558, -2024).
+- Seed 45: a back-off (`forward` -127, `rightmove` -127) leaves the hull
+  at (-550.6, -2023.0), yaw -17.2, at 39000. From then the origin, the
+  yaw and the speed (-155) stand under every key to the clock at 43300:
+  pass 1's probe 3 strikes the wall (normal (0, -1, 0), the box's end at
+  y -1988) and pass 2's probe 0 a face at y -2071 (normal (0, 1, 0), the
+  box's end at y -2047), 3.13.59's hold.
+
+**The lock rolling back.** A four-wheel's yaw rate is `-steer * q` rolling
+forward and `steer * q` rolling back (`Physics::targets`, the four-wheel
+branch, 0x7d709), so one `rightmove` swings the bonnet one way forward
+and the other way back. A back-off's `rightmove` is the drive's, so it
+backs the bonnet away from the waypoint. INFERRED (the port).
+
+**The rule.** A four-wheel's driver with its waypoint more than
+`BACK_TURN` (90) degrees off backs (`forward` -127) on the opposite lock,
+once the hull rolls back, until the waypoint is within `BACK_TURN_END`
+(45): a three-point turn. It backs only with `SeatView::room_behind`:
+the three back probes `collide` sweeps, each reached `BACK_ROOM` (96)
+further back, meet nothing under the hull's clip mask
+(`Physics::room_behind`, a bot's read). A back-off from backing drives
+forward, with the backing's lock; one from a drive backs as before. A
+teammate on foot behind holds a backing hull as one ahead holds a drive.
+Tanks are untouched. `bots::tests::a_four_wheel_backs_round_toward_a_waypoint_behind_it`
+and `a_four_wheel_in_contact_backing_round_backs_off_forward` fail with
+the rule off and pass with it. VERIFIED (the tests, run both ways).
+
+**The builds.** Each on `kharkov400` with the clock print: the
+four-wheels' clocks, those by the bench's wall, those keyed back with no
+back-off under way (backing round), the tanks' clocks, kills and deaths.
+VERIFIED (the print, the runs):
+
+| Build | Four-wheel clocks | By the bench's wall | Backing round | Tank clocks | Kills | Deaths |
+|---|---|---|---|---|---|---|
+| master | 12 | 5 | 0 | 9 | 1224 | 1242 |
+| back round, 90 and 45, blind | 14 | 1 | 5 | 9 | 1201 | 1219 |
+| blind, and no backing after a back-off | 16 | 1 | 0 | 9 | 1193 | 1216 |
+| blind, and every four-wheel back-off on the opposite lock | 17 | 0 | 6 | 9 | 1229 | 1252 |
+| the same, backing past 110 | 21 | 0 | 2 | 9 | 1179 | 1205 |
+| the opposite-lock back-off alone | 27 | 1 | 0 | 10 | 1222 | 1241 |
+| back round with room behind (the branch) | 8 | 1 | 0 | 11 | 1204 | 1223 |
+| room behind, and no backing after a back-off | 8 | 1 | 0 | 10 | 1208 | 1229 |
+
+- Backing blind takes four of the five clocks off the bench's wall and
+  adds three at (-1712, -3247), seeds 144, 310 and 340. Seed 340 at 9100:
+  driving at 400 units/s with the waypoint swinging from 81 to 137 off, it
+  strikes a face west, backs round, and from 9750 its back right probe (5)
+  strikes a sloped face (normal (-0.9, 0, 0.44), the box's end at
+  (-1667, -3213)) to the clock at 14000. VERIFIED (the print).
+- The opposite-lock back-off, alone or with backing round, adds clocks
+  over master's. VERIFIED (the runs).
+- With room behind no clock comes backing round. The branch's 8: seed 45
+  as on master (above: a back-off's, the pose held by the two passes);
+  two at (-1769, -3188) (seeds 144, 340) and five elsewhere, all on
+  forward keys, not traced. The tanks' 11 hold 8 of master's 9 and three
+  where seeds 280, 337 and 386 now play other games (two at (-80,
+  -2020)); the tanks' keys are master's. VERIFIED (the print).
+
+**Measured** against the 1b1603f40 baseline, its `kharkov400` run by me
+with the baseline's binaries: stalled, gated, kills, deaths, falls,
+suicides. VERIFIED (the runs, `compare.sh`):
+
+| Set | master | the branch |
+|---|---|---|
+| `kharkov` | 0, 2, 1224, 1242, 0, 4 | 0, 2, 1204, 1223, 0, 4 |
+| `default`, `cod4census`, `rocket_re` | 823, 351986, 121818, 122306, 31, 457 | the same |
+| Total | 823, 351988, 123042, 123548, 31, 461 | 823, 351988, 123022, 123529, 31, 461 |
+
+- The branch fails the merge rule: stalled stays 823 (mp_kharkov's
+  stalled is 0 on both; a clock ends in the riders' exit, not a 12 s
+  stall), falls stay 31, deaths less kills 506 to 507. Every row but
+  `kharkov` plays the baseline's: no other set drives a four-wheel.
+  VERIFIED (the runs). Measured before master 6a90855ec was merged in,
+  whose walk and graph changes play other games on every set; not
+  measured again.
+
+Held: the rule fails the merge rule, which reads none of the clocks it
+takes off. Left open: seed 45's hold, which a back-off drives into
+(no key moves the hull once there); the clocks at (-1769, -3188) on the
+branch; a measure of the contact clocks beside `stalled`.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
