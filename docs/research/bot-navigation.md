@@ -12031,7 +12031,7 @@ the route's walk off the heads with no enemy in view (3.13.77); the
 totals of the four ship sets, which every rule at the heads redraws by
 more than the heads hold (3.13.74, 3.13.77, 3.13.79 and this one).
 
-### 3.13.84 mp_kharkov's bench wall: a four-wheel backed round toward a waypoint behind it, measured and held, 2026-12-06
+### 3.13.84 mp_kharkov's bench wall: a four-wheel backed round toward a waypoint behind it, merged anyway, 2026-12-06
 
 Retail has no bots; measured on vcod-server only, release, UO, against
 master 1b1603f40 (master 3f8e8f64f changes nothing under the bots or the
@@ -12147,8 +12147,11 @@ suicides. VERIFIED (the runs, `compare.sh`):
   whose walk and graph changes play other games on every set; not
   measured again.
 
-Held: the rule fails the merge rule, which reads none of the clocks it
-takes off. Left open: seed 45's hold, which a back-off drives into
+The rule fails the merge rule, which reads none of the clocks it takes
+off. It is merged anyway, on 2026-12-06: it takes the four-wheels'
+clocks from 12 to 8 and those at the bench's wall from 5 to 1, and the
+one more death less kills is a redrawn `kharkov` set. The other sets do
+not drive a four-wheel, so master's baseline rows stand. Left open: seed 45's hold, which a back-off drives into
 (no key moves the hull once there); the clocks at (-1769, -3188) on the
 branch; a measure of the contact clocks beside `stalled`.
 

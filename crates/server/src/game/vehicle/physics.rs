@@ -1619,6 +1619,27 @@ impl Physics {
         };
     }
 
+    /// Whether the back probes [`Self::collide`] sweeps, each reaching
+    /// `extra` further back, meet nothing of the world: room for the hull
+    /// to back into. A bot's read, not retail's.
+    pub fn room_behind(&self, info: &VehicleInfo, world: &impl VehicleWorld, extra: f32) -> bool {
+        let ax = angles_to_axis(self.s.angles);
+        let o = self.s.origin;
+        let start = Vec3::new(o.x, o.y, o.z + info.suspension_travel);
+        let lift = 2.0 + info.stepsize;
+        let side = info.maxs[0] - 24.0;
+        PROBES.iter().filter(|p| p[0] < 0.0).all(|p| {
+            let v = Vec3::new(-info.collision_back_dist - extra, p[1] * side, 0.0);
+            let end = start + ax[2] * lift + ax[0] * v.x + ax[1] * v.y;
+            let pmins = Vec3::new(-24.0, -24.0, -1.0);
+            let pmaxs = Vec3::new(24.0, 24.0, 10.0);
+            world
+                .trace(start, end, pmins, pmaxs, self.clipmask)
+                .fraction
+                >= 1.0
+        })
+    }
+
     /// 0x85b32: the turret turns toward the driver's view in the swayed
     /// hull's frame at `turretRotRate`, clamped to its arcs.
     fn turret_aim(&mut self, info: &VehicleInfo, input: &StepInput, out: &mut StepOutput) {
