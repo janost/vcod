@@ -1707,6 +1707,10 @@ struct Match {
     /// Each `MOD_FALLING` death: the body's last grounded (or on-ladder)
     /// position, and whether that is the start (`false`: the death position).
     fall_spots: Vec<([f32; 3], bool)>,
+    /// Each driven hull's contact clock reaching `LEAVE_CONTACT_MS`, where
+    /// its riders get out: a tank's (`true`) or a four-wheel's, and the hull's
+    /// origin then.
+    clocks: Vec<(bool, [f32; 3])>,
     dm: bool,
     digest: Option<Digest>,
 }
@@ -1829,6 +1833,20 @@ fn main() {
                 m.map,
                 m.seed,
                 if *start { "start" } else { "death" },
+                at[0],
+                at[1],
+                at[2]
+            );
+        }
+        // The same for the contact clocks, into `clocks.tsv`; the count line
+        // marks a binary that counts them.
+        println!("{} seed {}: clocks {}", m.map, m.seed, m.clocks.len());
+        for (tank, at) in &m.clocks {
+            println!(
+                "{} seed {}: clock {} {:.0} {:.0} {:.0}",
+                m.map,
+                m.seed,
+                if *tank { "tank" } else { "four-wheel" },
                 at[0],
                 at[1],
                 at[2]
@@ -2083,6 +2101,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let mut bots: HashMap<usize, Life> = HashMap::new();
     // Each bot's last position on the ground or a ladder: where a fall began.
     let mut grounded: HashMap<usize, [f32; 3]> = HashMap::new();
+    // Hulls by entity number: those driven at the last tick, and those whose
+    // contact clock has already counted this spell.
+    let mut driven: HashSet<u32> = HashSet::new();
+    let mut clocked: HashSet<u32> = HashSet::new();
     let mut react = React::default();
     let mut stats = TickStats::from_env();
     // `SPIKE_MS=<ms>` and `RESTART=<n>`, as CoD2's.
@@ -2222,6 +2244,23 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             );
         }
         m.ticks = tick + 1;
+        // A clock counts once a spell, when it reaches the riders' exit with
+        // a driver in the seat now or a tick ago: the exit may have emptied
+        // the seat this tick.
+        let contacts = sv.test_vehicle_contacts();
+        for c in &contacts {
+            let num = c.spot.num;
+            if c.contact_ms < vcod_server::bots::LEAVE_CONTACT_MS {
+                clocked.remove(&num);
+            } else if (c.driven || driven.contains(&num)) && clocked.insert(num) {
+                m.clocks.push((c.spot.tank, c.spot.origin));
+            }
+        }
+        driven = contacts
+            .iter()
+            .filter(|c| c.driven)
+            .map(|c| c.spot.num)
+            .collect();
         if let Some(d) = m.digest.as_mut() {
             d.cod1(&sv, tick);
         }

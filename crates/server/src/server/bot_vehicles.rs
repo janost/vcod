@@ -346,6 +346,28 @@ impl Server {
         self.game.module.driver.bots.get(&slot)?.vehicle_target()
     }
 
+    /// Test-facing: each live vehicle in pool order with its contact clock
+    /// as its riders read it ([`SeatView::contact_ms`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_vehicle_contacts(&self) -> Vec<VehicleContact> {
+        let Some(rt) = self.game.module.script.as_ref() else {
+            return Vec::new();
+        };
+        let host = &rt.host;
+        host.vehicles
+            .in_slot_order()
+            .into_iter()
+            .filter_map(|id| {
+                let v = host.vehicles.live.get(&id)?;
+                Some(VehicleContact {
+                    spot: spot_of(id, v, host.vehicles.info_of(v)),
+                    driven: v.seats[1].is_some(),
+                    contact_ms: v.phys.contact_ms(host.level_time_ms),
+                })
+            })
+            .collect()
+    }
+
     /// Test-facing: each live vehicle in pool order, as a bot would see it.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_vehicles(&self) -> Vec<VehicleSpot> {
@@ -363,6 +385,15 @@ impl Server {
             })
             .collect()
     }
+}
+
+/// A live vehicle's contact clock ([`Server::test_vehicle_contacts`]).
+#[cfg(any(test, feature = "testing"))]
+pub struct VehicleContact {
+    pub spot: VehicleSpot,
+    /// Somebody sits in the driver's seat.
+    pub driven: bool,
+    pub contact_ms: i32,
 }
 
 /// Half the narrower side of a vehicle's box: what its fits are keyed by.

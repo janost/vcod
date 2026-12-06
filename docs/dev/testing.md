@@ -617,6 +617,18 @@ only yardstick.
   `compare.sh` prints the falls per map and 64-unit cell, base against new.
   A base without `falls.tsv` gets the totals alone. The spots are
   information; the merge rule reads the totals.
+- `bot_match` (CoD1 and UO) prints a `<map> seed N: clocks <count>` line
+  every match and a `<map> seed N: clock <tank|four-wheel> x y z` line per
+  vehicle contact clock that reached `LEAVE_CONTACT_MS` (5 s), where every
+  rider gets out. A clock counts once a contact spell, with a driver in the
+  seat at that tick or the one before; the spot is the hull's origin then.
+  These exits end a pin before the 12 s stall count sees it, so a vehicle
+  change can leave `stalled` alone (bot-navigation.md 3.13.84). The
+  measurement scripts write them to `clocks.tsv` (`set key kind x y z`; a
+  set counted with no clock has one `set - none 0 0 0` line), and
+  `compare.sh` prints them per set, in total and per map, kind and 64-unit
+  cell, base against new. A base without `clocks.tsv` gets the totals
+  alone. The clocks are information; the merge rule does not read them.
 - A bot behaviour change reports its before and after on the same seeds in
   `docs/research/bot-combat.md`.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall
