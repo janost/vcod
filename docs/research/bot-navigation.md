@@ -12277,6 +12277,107 @@ Left open: the shun cycle at the stair south of the gap, where
 teammates hold each other up and the plans swing between the stair and
 the tops; a shun let go in the air on a jump's takeoff.
 
+### 3.13.86 CoD4 mp_overgrown's gully at (400, -4440, -205): walk edges up a band too steep to stand on, read as a ladder, dropped, measured and held, 2026-12-06
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`. The 1b1603f40 baseline stalls `dom`
+mp_overgrown seeds 4 (26) and 10 (48) at (360..411, -4480..-4339,
+-241..-167), and its binaries replay both. VERIFIED (the runs).
+
+**The trace.** A temporary per-tick print of each bot in the box
+(300..480, -4560..-4300, -280..-120): origin, velocity, ground, the
+mantle and climb flags, the waypoint, the cmd's keys and yaw, the goal
+and the plan's next five edges with each one's kind and landing; then a
+print inside `Follower::edge_holds` of each walk it ran there. Seed 10.
+VERIFIED (the print):
+
+- Not a mantle. The stall lines' mantle state (flags 4, timer 666) is
+  left over from an earlier climb; `pm_flags` is 0 on every sample, and
+  no edge under way is a mantle.
+- The spot is a gully. Its floor runs at x 343, z -256; its east wall
+  rises to a top at x 427, z -172. Under a player box the wall reads, at
+  y -4374: normal z 0.553 at x 370..376, 0.702 at x 382, then 0.69956 from
+  x 388 to 418, then 0.789 from x 424. The 0.69956 band (45.6 degrees) is
+  not walkable: 1.7's trace leaves `walkable` clear there
+  (`vcod_cod4::collision`'s close, `normal.z >= 0.7`), and CoD1's
+  ground test fails it too. VERIFIED (a temporary probe, both clips).
+- The graph holds plain walk edges up the wall that climb more than a
+  jump: 8149 (380.4, -4375.1, -216.9) to 8026 (426.9, -4372.7, -172.0),
+  45 up; 8027 (382.5, -4412.9, -221.1) to 7844 (427.3, -4419.4, -181.4),
+  40 up; 8362 to 8149 and 8259 to 8258. VERIFIED (`nav_build NEAR`).
+- Bot 1 (axis) is in the box for 17.3 s. It passes 8149, runs at 8026
+  at 80 to 110 units/s, leaves the ground at z -207 on the band, rises
+  to -190 and slides back to the foot; again and again, then the same
+  up 8027 to 7844, then 8027 to 7646, until a plan out by 7415 to 6864
+  takes it away. VERIFIED (the print).
+
+**The cause.** The follower reads any edge that climbs more than
+`JUMP_HEIGHT` (39) as a ladder's foot to its head: `Follower::rising`
+holds the foot as a rung, and `edge_holds` takes such a climb as proved
+without walking it from the body. So no walk from where the bot stands
+ever runs on 8149 to 8026. VERIFIED (the code, the print: no
+`edge_holds` walk on either edge). Walked again, under both the graph's
+CoD1 step and `Cod4Walk`, from 8149 at 0, 0.25, 0.5, 0.75 and 1 times
+the run's 190 units/s, and from the bot's own spots and paces, the walk
+up to 8026 falls back every time. 8027 to 7844 arrives at some paces
+and falls at others. VERIFIED (a temporary probe). INFERRED: the flood
+proved 8149's edge on its walk to the column's centre, which crosses
+the band elsewhere.
+
+**The fix.** `NavGraph::drop_slope_climbs`, on graphs built without the
+lip (CoD2 and CoD4): every plain walk edge (no jump, leap, crouched jump
+or mantle) that climbs more than `JUMP_HEIGHT` with no ladder box near
+either end (`ladder_near`) is walked again from rest on its node to the
+far node's floor, and dropped when that walk slides or does not arrive.
+VERIFIED (the code). The 21 census maps under `dom` drop 163 edges:
+mp_overgrown 55, mp_creek 54, mp_pipeline 19, mp_countdown 16, the rest
+5 or fewer; mp_backlot, mp_bloc, mp_bog, mp_farm, mp_killhouse,
+mp_showdown, mp_strike and mp_vacant none. Every spawn stays in one
+component on each. VERIFIED (`nav_build`). CoD1 and UO graphs keep the
+lip and do not run the pass; on them the same test would drop 57 edges
+over mp_ship, mp_carentan, mp_rocket and mp_dawnville and 44 over UO's
+mp_arnhem, mp_rocket and mp_carentan. VERIFIED (`nav_build`). A unit
+test builds mp_overgrown's CoD4 graph and asks for no edge from 8149 to
+8026 and a way up; it fails without the pass. VERIFIED (the test, run
+both ways). Seeds 4 and 10 stall 0 with it. VERIFIED (the runs).
+
+**Measured.** `tmp/mg/measure.sh`, sets `default`, `cod4census` and
+`rocket_re`, against the 50745bbae baseline. Stalled, falls, deaths
+less kills, base > branch. VERIFIED (the runs, `compare.sh`):
+
+| Set | Stalled | Falls | Deaths less kills |
+|---|---|---|---|
+| `c4.war` | 46 > 46 | 0 > 0 | 105 > 95 |
+| `c4.sd` | 39 > 215 | 0 > 0 | 44 > 40 |
+| `c4.koth` | 20 > 0 | 0 > 0 | 95 > 102 |
+| `c4.sab` | 61 > 90 | 0 > 0 | 102 > 103 |
+| `c4.dom` | 123 > 49 | 0 > 0 | 70 > 70 |
+| `default` | 402 > 402, every row equal | 31 > 31 | 49 > 49 |
+| `rocket_re` | 23 > 23, every row equal | 0 > 0 | 20 > 20 |
+| Total | 714 > 825 | 31 > 31 | 485 > 479 |
+
+- The branch fails the merge rule: the stalls rise. No CoD1 or UO row
+  moves. Five census rows' stalls move: `dom` mp_overgrown seeds 4 and
+  10, 26 > 0 and 48 > 0; `koth` mp_pipeline seed 11, 20 > 0 (3.13.82's
+  side grab of the ladder at (-102, 1937, 5)); `sd` mp_citystreets seed
+  5, 0 > 176; `sab` mp_overgrown seed 2, 0 > 29. VERIFIED (the rows).
+- The two new ones lie away from every dropped edge: mp_citystreets
+  drops 4, the nearest 1000 units off, and none of mp_overgrown's 55
+  lies within 400 of seed 2's spot. VERIFIED (`nav_build`). Traced with
+  the same print: in mp_citystreets seed 5 bot 0 holds a `Hold` goal at
+  rest at (4711.9, 1005.4, 20.1), and bot 4, a teammate whose plan runs
+  by 4904, 5286 and 5650 round him, pins at rest at (4687.5, 987.9,
+  20.1) with its forward key held, 30 from him, again and again, as
+  3.13.82's `sd` mp_backlot guard did. In mp_overgrown `sab` seed 2 bots
+  0 and 2, teammates, back and strafe round each other over (500..630,
+  -3940..-3800) while their goals flip between (85, -3971, -119) and
+  (392, -3936, -164). VERIFIED (the print). INFERRED: the redraw brings
+  both, as 3.13.77 and 3.13.82 found.
+
+Held: the pass fails the merge rule. It is held on its branch, not
+merged. Left open: a teammate pinned on a `Hold` guard standing still in
+its way, and two teammates whose goals flip round each other.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
