@@ -11802,6 +11802,108 @@ Left open: a fight's strafe that carries a CoD4 body off a ledge.
 heads (`HOLDS_LADDER_HEADS` off for CoD4). The drop here is 35 units and
 costs a detour, not a stall. VERIFIED (the code, the print).
 
+### 3.13.83 mp_ship's ledge heads: a fight's run braked off the lip, measured and held, 2026-12-06
+
+Retail has no bots; measured on vcod-server only, release, 1.1,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, against master 1b1603f40. 3.13.79's
+open item: a fight's keys let go by the heads 5607 (3359, 512, 352) and
+5385 (3359, -384, 352) leave a body running at the shaft to slide off the
+lip, short of the ledge nodes 13111 (3399, 508, 320) and 13099 (3399,
+-380, 320). I traced it with a temporary print, per tick, of every body
+with an enemy in view in a box round each head (body, velocity, ground
+and rungs, waypoint, engaged, keys, `BotView::brink`), and of every body
+that came 250 under the last ground or rungs it stood on: where and how
+fast it left the deck, the keys and the brink there, where it came down,
+and a death before it stood again. The print leaves the play alone: its
+`ship4` rows are the baseline's, and its deaths after a fall match each
+set's `falls`. VERIFIED (the runs).
+
+**The slide.** VERIFIED (the print):
+
+- `ship2` seed 81, bot 7, on master: a retreat runs the path's keys
+  (`forward` 106) east along y -380 at 190 units/s for 13099. The brink
+  reads octant 0 from x 3336 on, and the keys stay 106. At x 3355 the
+  retreat reaches its cover and the keys go 0. The body slows 190, 138,
+  100, 72 and leaves the deck at x 3370.6 at 72 units/s. In the air it
+  reaches x 3397.9 at z 316, under the ledge's top at 320, and slides down
+  the face to the floor at 56.
+- `Bot::retreat_keys` and `Bot::flee` set their keys after `engage`, and
+  `keep_off_brink` ran inside `engage` on the footwork's keys only. It
+  never saw the retreat's run. INFERRED (the code).
+- `ship1r` seed 22, bot 7, on master: the footwork strafes north (`right`
+  -127, the view at -7 to -17) along the deck's north edge at y -368. The
+  keys' heading, 73 to 83 degrees, misses the brink octants 0, 6 and 7,
+  but the edge turns the body east at 70 to 75 units/s. It leaves the
+  deck at x 3370.5 and comes down at (3375, -402, 92).
+- Of master's 42 falls in the class "enemy in view, left the deck under
+  150 units/s, came down short of x 3420", 27 left with the keys at 0 and
+  0.
+
+**The rule.** `keep_off_brink` runs on the fight's last keys, after the
+retreat and the flight (`Bot::think_wander`, any engaged bot), not inside
+`engage`. With the body moving over `BRAKE_PACE` (40 units/s) on a heading
+whose octant or its neighbour holds a brink, the keys turn against the
+velocity at full speed (`walk::full_keys`). A 50 ms frame's friction
+takes 27.5 off a body under `PM_STOPSPEED` (100), so a body at 40 stops
+within 3 units. Slower, keys heading for a brink or a drift toward one
+stand still, as before. `BotWorld::HOLDS_LADDER_HEADS` still fills the
+brink on CoD1 and UO only.
+`bots::fight::tests::by_a_ladders_head_a_body_moving_at_the_drop_brakes`
+fails with the call removed, and so does 3.13.71's
+`footwork_steps_no_way_a_drop_lies_by_a_ladders_head`. VERIFIED (the
+tests, run both ways).
+
+The builds I measured on the four ship sets: stalled, falls, deaths less
+kills, and from the print the falls off the two heads' decks, those with
+an enemy in view as the body left, the class above, and the lethal falls
+off the heads. VERIFIED (the runs, the print):
+
+| Build | Stalled | Falls | Deaths less kills | From the heads' decks | Enemy in view | Enemy, slow, short | Lethal off the heads |
+|---|---|---|---|---|---|---|---|
+| master | 302 | 30 | 32 | 371 | 226 | 42 | 7 |
+| brake inside `engage` | 338 | 40 | 43 | 283 | 143 | 17 | 6 |
+| brake on the last keys (the branch) | 360 | 39 | 41 | 175 | 23 | 7 | 8 |
+
+- The branch takes out nine in ten of the falls off the heads' decks with
+  an enemy in view (226 to 23), and the class above (42 to 7). The build
+  inside `engage` takes out a third: the retreat's run still reaches the
+  lip at 190 (`ship3` seed 145 on that build, keys 110 from x 3329 to
+  3357, then the brake at 189 a tick before the lip).
+- The lethal falls off the heads do not go down. Master's 7: 5 with an
+  enemy in view. The branch's 8: 1 with an enemy in view, `ship1r` seed 8,
+  a jump at x 3339 at 148 units/s under the brake's keys that carries
+  over the shaft and past the ledge; the brake leaves `up` alone. The
+  other 7 left the deck with no enemy in view, where no brink is read;
+  2 of them (`ship2` seeds 120 and 121) are master's own.
+
+**Measured** against the 1b1603f40 baseline: stalled, gated, kills,
+deaths, falls, suicides. VERIFIED (the runs, `compare.sh`):
+
+| Set | master | the branch |
+|---|---|---|
+| `ship1` | 114, 149, 13040, 13043, 2, 3 | 27, 46, 13015, 13026, 10, 11 |
+| `ship2` | 85, 109, 12819, 12830, 10, 11 | 88, 160, 12848, 12859, 10, 11 |
+| `ship3` | 42, 140, 12964, 12973, 9, 9 | 49, 64, 12787, 12795, 8, 8 |
+| `ship1r` | 61, 171, 12999, 13008, 9, 9 | 196, 217, 12891, 12902, 11, 11 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 |
+| the rest of `default`, `cod4census`, `rocket_re` | 438, 351417, 69996, 70451, 0, 425 | the same |
+| Total | 823, 351986, 121818, 122306, 31, 457 | 881, 351904, 121537, 122034, 40, 466 |
+
+- The branch fails the merge rule on all three: stalled 823 to 881,
+  falls 31 to 40, deaths less kills 488 to 497. Every row but the four
+  ship sets plays the baseline's, `stalls` included: no other measured
+  map holds a `by_ladder_ledge` head, and CoD4 reads no brink. VERIFIED
+  (the runs). `ship1r` seed 47 alone holds 164 of the branch's stalled,
+  two bots held on the south ladder and then on its head, with no enemy
+  in view on the head in that window, where the rule does not act. VERIFIED (the stall lines, the print). 31 of the
+  branch's 39 lethal falls on the ship sets lie away from the heads.
+  INFERRED: the redraw, as in 3.13.77 and 3.13.79.
+
+Held: the rule fails the merge rule. Left open: the brake's jump key;
+the route's walk off the heads with no enemy in view (3.13.77); the
+totals of the four ship sets, which every rule at the heads redraws by
+more than the heads hold (3.13.74, 3.13.77, 3.13.79 and this one).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
