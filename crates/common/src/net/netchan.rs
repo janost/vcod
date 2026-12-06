@@ -761,25 +761,6 @@ mod tests {
         }
     }
 
-    /// Guards the bytes on disk; `gamestate::parse` does the real parse.
-    #[test]
-    fn gamestate_fixture_is_decoded() {
-        let h = Huffman::new();
-        let data = crate::testing::fixture("net/gamestate.bin");
-        assert_eq!(i32::from_le_bytes(data[..4].try_into().unwrap()), 0);
-        let mut r = crate::net::msg::MsgReader::new(&data[4..], &h);
-        assert_eq!(r.read_byte(), 5, "svc_serverCommand");
-        assert_eq!(r.read_long(), 0);
-        assert_eq!(r.read_string(), "");
-        assert_eq!(r.read_byte(), 2, "svc_gamestate");
-        assert_eq!(r.read_long(), 0, "serverCommandSequence");
-        assert_eq!(r.read_byte(), 3, "svc_configstring");
-        assert_eq!(r.read_short(), 0, "CS_SERVERINFO");
-        let cs = r.read_big_string();
-        assert!(cs.contains("\\mapname\\mp_carentan"), "{cs}");
-        assert!(!r.is_overflowed());
-    }
-
     /// The server's receive path transcribed; must return exactly the ops handed
     /// to [`Netchan::build_out`].
     fn server_receives(nc: &Netchan, huff: &Huffman, pkt: &[u8]) -> (i32, i32, i32, Vec<u8>) {

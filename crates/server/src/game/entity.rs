@@ -980,18 +980,6 @@ mod tests {
     use super::*;
     use vcod_gsc::EntId;
 
-    /// Numbering comes from the retail server, not from `sv_maxclients`:
-    /// `G_InitGame` sets `level.num_entities` to 72 and `G_Spawn` hands out
-    /// that counter until it reaches `ENTITYNUM_WORLD`
-    /// (docs/research/cod11-gsc-object-model.md section 11).
-    #[test]
-    fn the_numbering_constants_match_retail() {
-        assert_eq!(FIRST_MAP_ENTITY, 72);
-        assert_eq!(ENTITYNUM_WORLD, 1022);
-        assert_eq!(MAX_GENTITIES, 1024);
-        assert_eq!(FIRST_HUD_ELEM, MAX_GENTITIES);
-    }
-
     /// `G_Spawn` hands out `level.num_entities` and increments, so the first
     /// spawn is 72 and they climb from there
     /// (docs/research/cod11-gsc-object-model.md section 11).

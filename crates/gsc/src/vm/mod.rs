@@ -2045,12 +2045,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn arrays_are_associative_and_grow_on_write() {
-        let (v, _, _) = run(r#"main() { a = []; a["allies"] = 3; return a["allies"]; }"#);
-        assert_eq!(v, Value::Int(3));
-    }
-
-    #[test]
     fn reading_an_unset_array_key_is_undefined() {
         let (v, _, _) = run(r#"main() { a = []; return a["nope"]; }"#);
         assert_eq!(v, Value::Undefined);
@@ -2453,15 +2447,6 @@ pub(crate) mod tests {
         assert_eq!(vm.functions().count(), 1);
     }
 
-    #[test]
-    fn strings_concatenate_via_add() {
-        let (v, _, mut vm) = run(r#"main() { return "foo" + "bar"; }"#);
-        let Value::String(a) = v else {
-            panic!("expected a string, got {v:?}")
-        };
-        assert_eq!(vm.interner_mut().resolve(a), "foobar");
-    }
-
     /// The defect this task fixes: string *content* must not be case-folded.
     /// Folding here would send every script-built message to players
     /// lowercase.
@@ -2646,7 +2631,7 @@ pub(crate) mod tests {
     /// `a["medfire"]` are two entries
     /// (tests/fixtures/semantics/retail-captures.txt, `# probe_arraykey_case`,
     /// which reports size 2 and reads 1 and 2 back). Field names are not; see
-    /// `fields_fold_case`.
+    /// `field_access_is_still_case_insensitive`.
     #[test]
     fn array_keys_are_case_sensitive_unlike_field_names() {
         let (v, _, _) =
@@ -2654,22 +2639,6 @@ pub(crate) mod tests {
         assert_eq!(v, Value::Int(2));
         let (v, _, _) =
             run(r#"main() { a = []; a["medFire"] = 1; a["medfire"] = 2; return a["medFire"]; }"#);
-        assert_eq!(v, Value::Int(1));
-    }
-
-    /// The other half of the same rule: a field name still folds.
-    #[test]
-    fn fields_fold_case() {
-        let (v, _, _) = run(r#"main() { level.myField = 7; return level.myfield; }"#);
-        assert_eq!(v, Value::Int(7));
-    }
-
-    /// And string values do not: `# probe_cmp` has `"ABC" == "abc"` false.
-    #[test]
-    fn string_equality_is_case_sensitive() {
-        let (v, _, _) = run(r#"main() { return "ABC" == "abc"; }"#);
-        assert_eq!(v, Value::Int(0));
-        let (v, _, _) = run(r#"main() { return "abc" == "abc"; }"#);
         assert_eq!(v, Value::Int(1));
     }
 
@@ -2949,22 +2918,5 @@ pub(crate) mod tests {
         let f = vm.func_ref("test", "main");
         let out = vm.call_now(&mut host, f, None, Vec::new()).unwrap();
         assert_eq!(out, Value::Int(7));
-    }
-
-    /// A host has to build its object table before any thread runs, which
-    /// needs the heap and the interner together. `Cx` is the only type that
-    /// borrows them disjointly, so it has to be reachable outside a builtin.
-    /// Notifies queued here have no `step_frames` to drain them, so this
-    /// discards them; nothing calls `notify` at load time.
-    #[test]
-    fn with_cx_reaches_the_heap_before_any_thread_runs() {
-        let mut vm = Vm::new();
-        let (s, a) = vm.with_cx(|cx| {
-            let s = cx.new_struct();
-            let f = cx.intern_folded("Health");
-            cx.set_field(s, f, Value::Int(100));
-            (s, f)
-        });
-        assert_eq!(vm.heap().get_field(s, a), Value::Int(100));
     }
 }

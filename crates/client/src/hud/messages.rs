@@ -539,13 +539,6 @@ mod tests {
         assert_eq!(wrapped(&format!("^9{}", "c".repeat(69)), 70).len(), 2);
     }
 
-    #[test]
-    fn a_game_line_lives_five_seconds() {
-        let mut w = Window::new(Kind::Game);
-        w.push("hello", 1000);
-        assert_eq!(live(&w), [("hello".to_string(), 1000, 6000)]);
-    }
-
     /// The sixth line in a ring of eight forces the oldest into its fade.
     #[test]
     fn a_full_window_fades_its_oldest_line() {

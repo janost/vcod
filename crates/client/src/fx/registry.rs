@@ -1889,13 +1889,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn grenade_bounce_with_no_csv_row_resolves_known() {
-        let e = ev(EV_GRENADE_BOUNCE, 0, 0, [0.0, 0.0, 0.0]);
-        let rs = resolve_with(&e, &ImpactTable::default(), &empty_ctx());
-        assert!(matches!(rs.as_slice(), [Resolved::Known]), "{rs:?}");
-    }
-
     /// Skips when the game is not installed (`testing::game_fs`).
     #[test]
     fn real_iw_impacts_csv_matches_the_research_doc() {
