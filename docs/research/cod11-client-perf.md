@@ -524,7 +524,69 @@ Master spends more in `bodies` and less in `pose` than the borrow:
 more models a frame. The commits between them include a drawn body posed
 off the engine's clip sum (1.1, then 1.5 and UO) and `build_instances`
 cut into steps; which of them moved the time is not measured. INFERRED
-(the git log between the two builds).
+(the git log between the two builds). 7.2 measures it.
+
+### 7.2 The bisect: the clip sum's cost
+
+The same card, method and command lines as 7.1, 2026-12-06. Release
+builds at the borrow (bdc958b07), at each candidate the git log names and
+at its parent, and at 7.1's master (84633bc2d). The commits come in this
+order: `build_instances` cut into steps (5f7a0dd29), a drawn 1.1 body
+posed off the engine's clip sum (b906091a3), then 1.5 and UO bodies the
+same (a93d1742b). Each build ran three times, the builds alternated a
+round at a time, 1.1 on mp_carentan and UO on mp_cassino. Stage ms are
+the means of the three runs. VERIFIED (live runs on the card, ours):
+
+| Game | Build | fps | `pose` | `bodies` | models |
+|---|---|---|---|---|---|
+| 1.1 | borrow | 487, 663, 661 | 0.25, 0.16, 0.24 | 0.25, 0.14, 0.22 | 74-148 |
+| 1.1 | 5f7a0dd29's parent | 500, 475, 655 | 0.18, 0.18, 0.12 | 0.23, 0.24, 0.12 | 78-165 |
+| 1.1 | 5f7a0dd29 | 592, 561, 613 | 0.16, 0.18, 0.13 | 0.20, 0.24, 0.17 | 91-172 |
+| 1.1 | b906091a3's parent | 816, 413, 663 | 0.15, 0.19, 0.17 | 0.19, 0.26, 0.21 | 158-172 |
+| 1.1 | b906091a3 | 451, 453, 783 | 0.19, 0.17, 0.13 | 0.45, 0.44, 0.33 | 143-155 |
+| 1.1 | master | 542, 395, 463 | 0.17, 0.21, 0.18 | 0.42, 0.59, 0.49 | 160-172 |
+| UO | borrow | 394, 435, 360 | 0.24, 0.27, 0.33 | 0.18, 0.19, 0.25 | 114-152 |
+| UO | a93d1742b's parent | 427, 610, 376 | 0.20, 0.12, 0.22 | 0.19, 0.08, 0.24 | 47-153 |
+| UO | a93d1742b | 374, 270, 279 | 0.20, 0.23, 0.18 | 0.45, 0.48, 0.38 | 146-182 |
+| UO | master | 432, 333, 199 | 0.17, 0.19, 0.20 | 0.32, 0.39, 0.40 | 123-152 |
+
+- `bodies` steps up at b906091a3 on 1.1 (0.19-0.26 to 0.33-0.45 ms) and
+  at a93d1742b on UO (0.08-0.24 to 0.38-0.48), each over its parent at
+  the same models. 5f7a0dd29 moves nothing past the spread. VERIFIED
+  (the table).
+- The two commits pose a drawn body through `playerpose::pose_player`
+  with the engine's records and then rebuild its locals off the records'
+  worlds (`PoseBuffer::locals_from_kept`), where `pose_player_drawn` had
+  skipped the records. VERIFIED (the commits' diffs).
+
+One stock 1.1 body (`playerbody_american_airborne`, 80 bones,
+`pb_stand_alert`), posed 4000 times in a release build off the live
+client, a scratch test not committed. VERIFIED (the bench, ours):
+
+| Path | us a pose |
+|---|---|
+| `pose_player_drawn` (before the two commits) | 4.6 |
+| `pose_player` with the records | 8.4 |
+| the records, then `locals_from_kept` (the two commits) | 12.1 |
+| the same with each world's rotation taken once | 11.3 |
+
+`Arith::Stored` and `Arith::Msvc` cost the same to 0.2 us. About 7.5 us a
+body over the drawn path, at the 20-30 bodies and corpses of a 12-bot
+fight, is the 0.15-0.25 ms `bodies` rose by in 7.1. INFERRED (the bench
+against the runs).
+
+So the cost is the fidelity fix's, and it stays: the records' walk is the
+clients' clip sum (cod11-movers.md 15.8.3). One cut keeps every bit:
+`locals_from_kept` took a parent's rotation off its world axes again for
+each child; it now takes each once. The 40 poses of the check (3200 bone
+worlds under each arithmetic) come out the same bit for bit, and the pose
+drops 0.8 us. VERIFIED (the scratch check). That is under one run's
+spread live, so it was not run live.
+
+What is left: the locals are rebuilt from the records' worlds and the
+renderer builds worlds from them again. Skinning off the records' worlds
+directly would drop the rebuild (about 3 us a body), but its worlds
+would differ in the last bits from today's frames. Not tried.
 
 ## 8. Shader registers and scratch on a Renoir iGPU
 
