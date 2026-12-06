@@ -247,7 +247,9 @@ impl NavGraph {
         let goal_nodes = reached as u32..g.nodes.len() as u32;
         g.link_back(world);
         g.link_leaps(world);
-        if !lip {
+        if lip {
+            g.drop_capped_jumps(world);
+        } else {
             g.edges.iter_mut().flatten().for_each(|e| e.leap = false);
         }
         g.reprove_jumps(world);
@@ -761,6 +763,41 @@ impl NavGraph {
                     ..Edge::to(b)
                 });
             }
+        }
+    }
+
+    /// Drops every jump edge up more than a step, not a leap or a crouched
+    /// one, whose top's standing box rises less than 0.875 before it meets
+    /// something; its floor lies `SURFACE_CLIP_EPSILON` (0.125) under it.
+    /// A CoD1 body blocked on the face under the top while it rises takes
+    /// the jump's step, which stops a unit under what its up trace reached
+    /// (`step_slide`), so under the top's floor; whether it then rises on
+    /// or falls back from there turns on the step's revert test, a tie to
+    /// 0.001. Bots jump pinned on the face: on mp_rocket's tops at 371
+    /// under the ceiling at 442 they fell back from 360 about one jump in
+    /// seven (bot-navigation.md 3.13.80). CoD1's graphs only: CoD2's and
+    /// CoD4's bots jump by their own games' pmove.
+    fn drop_capped_jumps(&mut self, world: &CollisionWorld) {
+        let ps = body(Vec3::ZERO, 0.0);
+        let (mins, maxs) = (ps.mins(), ps.maxs());
+        let room = 1.0 - vcod_common::collision::SURFACE_CLIP_EPSILON;
+        let capped = |p: Vec3| {
+            world
+                .move_trace(p, p + Vec3::Z, mins, maxs, MASK_PLAYERSOLID)
+                .fraction
+                < room
+        };
+        for a in 0..self.edges.len() {
+            let from = self.nodes[a];
+            let nodes = &self.nodes;
+            self.edges[a].retain(|e| {
+                let to = nodes[e.to as usize];
+                !(e.jump
+                    && !e.leap
+                    && !e.crouched
+                    && to.z - from.z > vcod_common::pmove::STEPSIZE
+                    && capped(to))
+            });
         }
     }
 
@@ -1382,6 +1419,35 @@ pub(super) mod tests {
         );
         assert!(g.linked(head, foot));
         assert!(!g.has(head, foot, |k| k.risky));
+    }
+
+    /// mp_rocket's tops at 371 in the room at 338 stand 0.875 under the
+    /// ceiling: no jump up onto them is kept. The step at (10512, 5280,
+    /// 207), 1.875 under its own, keeps its jump (bot-navigation.md 3.13.80).
+    #[test]
+    fn a_jump_up_under_a_ceiling_a_step_cannot_clear_is_dropped() {
+        let Some(world) = map_world("mp_rocket") else {
+            return;
+        };
+        let g = graph_for("mp_rocket", &world);
+        let node = |p: [f32; 3]| g.nearest(p).unwrap();
+        for top in [
+            [9216.8, 5904.1, 371.125],
+            [9264.1, 5908.8, 371.125],
+            [9175.4, 6000.2, 371.125],
+        ] {
+            let top = node(top);
+            assert!(
+                g.edges_where(|e| e.jump).all(|(_, b)| b != top),
+                "{}",
+                g.nodes[top as usize]
+            );
+        }
+        let (foot, step) = (
+            node([10563.8, 5280.0, 160.125]),
+            node([10512.1, 5280.0, 207.125]),
+        );
+        assert!(g.has(foot, step, |k| k.jump));
     }
 
     /// mp_carentan's graph from the real collision: every spawn point sits on
