@@ -988,14 +988,16 @@ impl PoseBuffer {
         let Some(worlds) = self.kept_worlds(skel) else {
             return;
         };
-        let rot = |b: &StoredBone| {
-            Quat::from_mat3(&Mat3::from_cols(b.axes[0], b.axes[1], b.axes[2])).normalize()
-        };
+        // each world's rotation once: a parent's was taken again for each child
+        let rots: Vec<Quat> = worlds
+            .iter()
+            .map(|b| Quat::from_mat3(&Mat3::from_cols(b.axes[0], b.axes[1], b.axes[2])).normalize())
+            .collect();
         for (i, b) in skel.bones.iter().enumerate() {
-            let (o, r) = (worlds[i].origin, rot(&worlds[i]));
+            let (o, r) = (worlds[i].origin, rots[i]);
             self.locals[i] = match usize::try_from(b.parent) {
                 Ok(p) => {
-                    let inv = rot(&worlds[p]).inverse();
+                    let inv = rots[p].inverse();
                     (inv * (o - worlds[p].origin), inv * r)
                 }
                 Err(_) => (o, r),
