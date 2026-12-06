@@ -118,6 +118,20 @@ pub fn game_fs() -> Option<Pk3Fs> {
     Some(opened(&dir, Pk3Fs::open(&dir)))
 }
 
+/// [`game_fs`] for a test that reads only 1.1's 12 stock maps and the
+/// models they place: `None` at a UO install (`uo/` beside `main/`) as
+/// without one. A UO install's `main/` is 1.5's, which ships those `.bsp`
+/// and xmodel files byte for byte, so the pass at the base install ran the
+/// test on the same data.
+pub fn stock_maps_fs() -> Option<Pk3Fs> {
+    let root = install_root("COD_DIR", "cod1", "main")?;
+    if root.join("uo").is_dir() {
+        return None;
+    }
+    let dir = root.join("main");
+    Some(opened(&dir, Pk3Fs::open(&dir)))
+}
+
 /// A CoD2 install's stock `main/` iwds ([`Pk3Fs::open_iwd_stock`]), from
 /// `$COD2_DIR`; `None` without it, so CI (no game data) passes vacuously.
 /// The CoD2 tests assert stock 1.3 (its gametype and map scripts, retail's
