@@ -199,6 +199,36 @@ struct SmodelRuns {
 /// [`Casters::id`]'s source.
 static CASTERS_ID: AtomicU64 = AtomicU64::new(1);
 
+/// `CAST_WGSL` for a device with `features`: without
+/// `SHADER_EARLY_DEPTH_TEST` the sun's casters test depth after the
+/// shader, which writes the same bytes.
+fn cast_source(features: wgpu::Features) -> std::borrow::Cow<'static, str> {
+    if features.contains(wgpu::Features::SHADER_EARLY_DEPTH_TEST) {
+        CAST_WGSL.into()
+    } else {
+        CAST_WGSL
+            .replace("@early_depth_test(greater_equal)", "")
+            .into()
+    }
+}
+
+/// Reorders `indices`' triangles (world vertex indices into `w`) nearest
+/// the sun along `to_sun` first, each by its vertex nearest it. A depth
+/// pass keeps the nearest depth whatever the order; this order lets the
+/// early test reject what lies under it (cod4-client-perf.md 47).
+fn nearest_sun_first(indices: &mut Vec<u32>, w: &vcod_common::mapworld::MapWorld, to_sun: Vec3) {
+    let height = |i: u32| Vec3::from(w.verts[i as usize].pos).dot(to_sun);
+    let mut tris: Vec<(f32, [u32; 3])> = indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&t| (height(t[0]).max(height(t[1])).max(height(t[2])), t))
+        .collect();
+    tris.sort_by(|a, b| b.0.total_cmp(&a.0));
+    indices.clear();
+    indices.extend(tris.into_iter().flat_map(|t| t.1));
+}
+
 /// What a spot tile's cached static depth was drawn for: the casters,
 /// the light, `r_spotLightSModelShadows` and the polygon offset's bits.
 #[derive(Clone, Copy, PartialEq)]
@@ -567,6 +597,10 @@ pub(crate) struct SunShadowPass {
     entity: Option<[wgpu::RenderPipeline; 2]>,
     solid: wgpu::RenderPipeline,
     cut: wgpu::RenderPipeline,
+    /// The sun's static casters, their depth test early where the device
+    /// allows it (`fs_cast_sun`).
+    sun_solid: wgpu::RenderPipeline,
+    sun_cut: wgpu::RenderPipeline,
     timer: Option<Timer>,
     /// Smoothed GPU ms of both passes; 0 until measured.
     gpu_ms: f32,
@@ -753,9 +787,9 @@ impl SunShadowPass {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cod4_sunshadow.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(CAST_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(cast_source(device.features())),
         });
-        let pipeline = |cut: bool| {
+        let pipeline = |cut: bool, fs: &str| {
             let groups = if cut {
                 vec![Some(&part_layout), Some(&cut_layout)]
             } else {
@@ -785,7 +819,7 @@ impl SunShadowPass {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some(if cut { "fs_cast_cut" } else { "fs_cast" }),
+                    entry_point: Some(fs),
                     compilation_options: Default::default(),
                     targets: &[],
                 }),
@@ -813,8 +847,10 @@ impl SunShadowPass {
             uniform,
             receive_sampler: receive_sampler(device),
             parts,
-            solid: pipeline(false),
-            cut: pipeline(true),
+            solid: pipeline(false, "fs_cast"),
+            cut: pipeline(true, "fs_cast_cut"),
+            sun_solid: pipeline(false, "fs_cast_sun"),
+            sun_cut: pipeline(true, "fs_cast_sun_cut"),
             part_layout,
             cut_layout,
             module,
@@ -919,7 +955,11 @@ impl SunShadowPass {
         if bsp.sun_casters.is_empty() {
             return None;
         }
-        let groups = sunshadow::caster_groups(bsp, soup_model, sunshadow::CASTER_CELL);
+        let mut groups = sunshadow::caster_groups(bsp, soup_model, sunshadow::CASTER_CELL);
+        let to_sun = bsp.sun.map_or(Vec3::Z, |s| Vec3::from(s.dir));
+        for g in &mut groups {
+            nearest_sun_first(&mut g.indices, bsp, to_sun);
+        }
         let mut indices = Vec::new();
         let (mut solid, mut cuts) = (Vec::new(), Vec::new());
         let mut cut_bgs: Vec<wgpu::BindGroup> = Vec::new();
@@ -995,6 +1035,13 @@ impl SunShadowPass {
         if indices.is_empty() {
             return None;
         }
+        // the groups nearest the sun first too, by their box's corner
+        // nearest it
+        let top = |r: &Run| {
+            let (lo, hi) = (r.lo * to_sun, r.hi * to_sun);
+            lo.max(hi).element_sum()
+        };
+        solid.sort_by(|a, b| top(b).total_cmp(&top(a)));
         let m0 = bsp.models.first()?;
         let tris = indices.len() as u32 / 3;
         let tested = cut_bgs.len();
@@ -1112,10 +1159,17 @@ impl SunShadowPass {
             pass.set_scissor_rect(vx, vy, vw.min(PARTITION - vx), vh.min(PARTITION - vy));
             pass.set_bind_group(0, &self.parts[p].1, &[]);
             let cull = &part.cull;
+            // the early test holds only while the offset adds depth
+            let o = part.polygon_offset;
+            let pipes = if o.x > 0.0 && o.y >= 0.0 {
+                (&self.sun_solid, &self.sun_cut)
+            } else {
+                (&self.solid, &self.cut)
+            };
             drawn += draw_casters(
                 &mut pass,
                 (c, vertex_buf),
-                (&self.solid, &self.cut),
+                pipes,
                 |r| !cull.culls(r.lo, r.hi),
                 &smodel_runs,
             );

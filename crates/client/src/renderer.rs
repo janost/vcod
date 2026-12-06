@@ -672,7 +672,8 @@ impl Renderer {
                 | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
                 | (adapter.features() & crate::frame_prof::extra_features())
                 | (adapter.features() & crate::frame_prof::frag_features())
-                | (adapter.features() & crate::frame_prof::group_features()),
+                | (adapter.features() & crate::frame_prof::group_features())
+                | (adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST),
             required_limits: device_limits(&adapter),
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::Performance,

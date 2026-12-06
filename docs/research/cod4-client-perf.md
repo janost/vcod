@@ -2692,6 +2692,7 @@ Not done. A layer that held over a turn would move its texels with the
 view: integer texel steps, but rasterized from another matrix, so not the
 same bytes. Where the 5.7 ms of a redraw go on this card (alpha-tested
 casters against solid ones, the far partition's fill) is not measured.
+47 measures it and cuts it.
 
 
 ## 46. Every pipeline's registers and scratch on a Renoir iGPU
@@ -2782,3 +2783,130 @@ million fragments at 44.4's 6 ns.
   `var` array indexed in a loop of fixed count (`bloom.wgsl`'s `down`,
   `cod4_spot_shadow`'s taps) is left to it: unrolled, those hold no
   scratch (46.2).
+
+## 47. The sun shadow's static redraw: fill behind a written depth
+
+45.5 left a turned frame's `gpu.sunshadow` at 7.1-7.7 ms against
+1.3-1.5 held. The card is 44's: an AMD Radeon Graphics iGPU (RADV
+RENOIR, radv, Mesa 26.3.1) on a Ryzen 7 PRO 5850U, 2026-12-05, closer
+to GPU-bound than a 780M (38.1). The base is db313f765.
+
+### 47.1 The method
+
+- A scratch build, not committed, split the sun pass into one render
+  pass per part: each partition's world solid casters, world
+  alpha-tested casters, static model solid and alpha-tested runs, then
+  each partition's static blit and its entities. Each pass took a
+  begin and end timestamp and a pipeline statistics query (fragment
+  shader invocations, vertex shader invocations, clipper primitives),
+  read back a few frames late. `VCOD_SS_FORCE=1` redrew both static
+  layers every frame.
+- The bench: a spectator at the gun's eye (`war`, no bots,
+  `setviewpos -523 1915 135 315 3`), the view held, the static layers
+  redrawn every frame, 20 s, the first 8 s and then the first fifth of
+  the probe's frames dropped. It draws the MG view's casters on every
+  frame: 29.4k world triangles into the near partition and 89.5k into
+  the far one, against 45.5's 31.2k and 82.2k on turned frames.
+- Variants, one 20 s run each, by an environment knob: the pixel shader
+  with `@early_depth_test(greater_equal)`; no pixel shader (the solid
+  casters write the rasterized depth); `stored` without its slope part;
+  the alpha-tested runs through the solid pipeline; a 1 x 1 scissor,
+  which leaves the vertex work and no fill.
+
+### 47.2 Where the redraw goes
+
+The bench, per frame. VERIFIED (scratch probe, live runs on the card,
+ours):
+
+| part | GPU ms | fragments | triangles | draws |
+|---|---|---|---|---|
+| near, world solid | 2.39 | 17.38M | 29.4k | 47 |
+| near, world alpha-tested | 0.09 | 0.78M | 0.1k | 10 |
+| near, static models | 0.01 | 0.00M | 3.1k | 5 |
+| far, world solid | 1.78 | 11.56M | 89.5k | 154 |
+| far, world alpha-tested | 0.07 | 0.56M | 1.2k | 70 |
+| far, static models | 0.22 | 1.23M | 40.8k | 737 |
+| static blits, both | 0.40 | 1.98M | | 2 |
+| entities, both | 0.06 | 0.11M | | 127 |
+
+The static layers take 4.56 ms of the pass's 5.02. The near partition's
+solid casters cover its 1024 square about 17 times: of their 29.4k
+triangles 5.5k leave the clipper, and large ones (floors, roofs, the
+ground) lie over each other under the sun. VERIFIED (the counts). The
+world's alpha-tested casters cost 0.16 ms.
+
+| variant | static layers, ms | near solid fragments |
+|---|---|---|
+| base | 4.56 | 17.38M |
+| `@early_depth_test(greater_equal)` | 3.29 | 12.14M |
+| no pixel shader | 1.29 | 0 |
+| `stored` without the slope part | 4.54 | 17.38M |
+| alpha-tested through the solid pipeline | 4.60 | 17.38M |
+| 1 x 1 scissor | 0.30 | 0 |
+
+VERIFIED (scratch probe, ours). So the redraw is fill, not vertices
+(0.30 ms) and not the shader's arithmetic or the alpha test: every
+covered fragment launches the pixel shader, because a shader that
+writes `frag_depth` runs its depth test after it.
+
+### 47.3 What changed: the test before the shader, nearest the sun first
+
+- `fs_cast_sun` and `fs_cast_sun_cut` (`cod4_sunshadow.wgsl`) are
+  `fs_cast` and `fs_cast_cut` with `@early_depth_test(greater_equal)`
+  (SPIR-V `DepthGreater`). `stored` adds `shadowmapPolygonOffset` to the
+  rasterized depth (the sun's z is clip z over w, the rasterizer's
+  depth), so with both offsets at or over zero the depth written is
+  never less, and a fragment the test would fail on its rasterized
+  depth fails on the written one too. The sun's static redraw takes
+  them while the bias is over zero and the slope part at or over zero
+  (the defaults: 0.5 and 2.0). The spot tiles keep `fs_cast`: their z is
+  clip z times a scale, not the rasterized depth. A device without
+  `SHADER_EARLY_DEPTH_TEST` gets the source with the attribute
+  stripped, the test late, the same bytes. INFERRED (the WGSL and the
+  attribute's contract).
+- `Casters` orders each caster group's triangles nearest the sun first
+  (by each one's vertex nearest it along the map's sun direction) and
+  the solid groups by their box's corner nearest it, at load. A depth
+  pass under `Less` keeps the nearest depth whatever the order.
+  INFERRED (the depth test). The order alone changes nothing (17.38M
+  fragments, 4.54 ms); with the early test the casters behind are
+  rejected before their shader runs.
+
+The bench, both changes: static layers 1.75 ms against 4.56, near solid
+fragments 4.00M against 17.38M, far 4.34M against 11.56M. VERIFIED
+(scratch probe, ours).
+
+Frames: `cargo test -p vcod --lib cod4_live` under `VCOD_C4_SHOTS` on
+the card, once on each build: 112 tests passed each time, 93 files, and
+all 93 the same bytes. The live tests draw with the sun shadow on, at
+CoD4's defaults. VERIFIED (frames on the card, ours).
+
+### 47.4 Before and after
+
+The MG fight (44.1), 60 bots, 60 s, three runs a side alternated, base
+db313f765 and the fix, the first 10 s dropped. "Turned" is frames whose
+`cull` passed 0.2 ms, as 45.3. VERIFIED (live runs on the card, ours):
+
+| run | fps | > 25 ms a min | turned frames | turned wall | `cull` | `gather` | `encode` | `finish` | `sunshadow` | held wall | held `sunshadow` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| base 1 | 83.8 | 45 | 453 | 17.25 | 0.81 | 1.20 | 2.06 | 3.56 | 7.25 | 11.29 | 1.16 |
+| fix 1 | 78.5 | 0 | 880 | 15.30 | 0.76 | 1.23 | 1.89 | 2.99 | 3.88 | 11.99 | 1.31 |
+| base 2 | 76.5 | 88 | 743 | 17.60 | 0.83 | 1.22 | 2.07 | 3.54 | 7.31 | 12.00 | 1.33 |
+| fix 2 | 82.4 | 0 | 1103 | 14.71 | 0.72 | 1.24 | 1.78 | 2.89 | 3.70 | 11.20 | 1.05 |
+| base 3 | 70.1 | 166 | 718 | 18.66 | 0.87 | 1.23 | 2.20 | 3.75 | 8.16 | 13.14 | 1.57 |
+| fix 3 | 68.2 | 32 | 699 | 17.84 | 0.86 | 1.26 | 2.15 | 3.55 | 5.01 | 13.85 | 1.45 |
+
+A turned frame's `sunshadow` falls 3.3-3.6 ms in the matched runs and
+its wall 1.9-2.9 ms; the frames over 25 ms fall from 45-166 a minute to
+0-32. The fps follows the fight (how many enemies come into view), not
+the build. INFERRED (the columns).
+
+### 47.5 What is left
+
+- The no-shader variant's 1.29 ms is the floor of this card's fill for
+  these casters. In the fix's 1.75 ms the world's solid casters still
+  run 8.3M fragments: the order is per triangle within a group and per
+  group, not per fragment.
+- The far partition's static models: 737 draws for 40.8k triangles,
+  0.22 ms. Not sorted.
+- A layer that held over a turn (45.5) is still not done.

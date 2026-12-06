@@ -90,7 +90,8 @@ impl Renderer {
             label: Some("pipeline check device"),
             required_features: wgpu::Features::TEXTURE_COMPRESSION_BC
                 | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
-                | (adapter.features() & crate::frame_prof::frag_features()),
+                | (adapter.features() & crate::frame_prof::frag_features())
+                | (adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST),
             required_limits: super::device_limits(&adapter),
             ..Default::default()
         }))
