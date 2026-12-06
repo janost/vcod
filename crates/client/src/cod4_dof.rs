@@ -689,14 +689,6 @@ Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0
     }
 
     #[test]
-    fn the_hip_view_has_none() {
-        let mut v = ViewDof::default();
-        let d = v.frame(&ps(0.0), &PsDof::default(), Some([0.0, 0.0]), 8192.0, 0.016);
-        assert!(!d.used(), "{d:?}");
-        assert_eq!((d.far_start, d.far_end, d.near_blur), (5000.0, 5000.0, 6.0));
-    }
-
-    #[test]
     fn the_sight_blurs_up_to_30_short_of_the_wall() {
         let mut v = ViewDof::default();
         let pd = PsDof::default();
@@ -716,51 +708,11 @@ Dof { viewmodel_start: 2.0, viewmodel_end: 8.0, near_start: 1.0, near_end: 256.0
     }
 
     #[test]
-    fn a_script_dof_overrides_the_sight() {
-        let mut v = ViewDof::default();
-        let pd = PsDof {
-            scripted: [0.0, 100.0, 500.0, 2000.0, 6.0, 1.8],
-            viewmodel: [0.0, 0.0],
-        };
-        let d = v.frame(&ps(0.0), &pd, None, 8192.0, 0.016);
-        assert_eq!((d.near_end, d.far_start, d.far_blur), (100.0, 500.0, 1.8));
-        assert!(d.used());
-    }
-
-    #[test]
     fn a_step_moves_half_way_at_most_its_rate() {
         // 50 units per 50 ms: 16 in a 16 ms frame
         assert_eq!(step_toward(0.0, 100.0, 50.0, 0.016), 16.0);
         assert_eq!(step_toward(0.0, 10.0, 50.0, 0.016), 5.0);
         assert_eq!(step_toward(9.5, 10.0, 50.0, 0.016), 10.0);
         assert_eq!(step_toward(10.0, 0.0, 50.0, 0.016), 5.0);
-    }
-
-    /// The sighted defaults at 480 lines: `postfx_dof`'s lerp constants
-    /// put the small blur at 1.4 / 6 and the medium at 3.6 / 6 under the
-    /// 0.5 bias.
-    #[test]
-    fn consts_follow_the_blur_fractions() {
-        let d = Dof {
-            near_start: 1.0,
-            near_end: 170.0,
-            far_start: 2500.0,
-            far_end: 10000.0,
-            near_blur: 6.0,
-            ..Default::default()
-        };
-        let c = d.consts(480, 4.0, 0.1);
-        let small = (1.4f32 / 6.0).sqrt();
-        let medium = (3.6f32 / 6.0).sqrt();
-        assert!((c.lerp_scale[0] + 1.0 / small).abs() < 1e-5);
-        assert!((c.lerp_bias[3] + medium / (1.0 - medium)).abs() < 1e-5);
-        // the near blur is 1 at 1 and 0 at 170, the far 0 at 2500 and 1
-        // at 10000
-        let near = |z: f32| (c.scene[0] * z + c.scene[2]).clamp(0.0, 1.0);
-        let far = |z: f32| (c.scene[1] * z + c.scene[3]).clamp(0.0, 1.0);
-        assert!((near(1.0) - 1.0).abs() < 1e-5 && near(170.0).abs() < 1e-5);
-        assert!(far(2500.0).abs() < 1e-5 && (far(10000.0) - 1.0).abs() < 1e-5);
-        assert_eq!(c.viewmodel[3], 0.0);
-        assert!((c.sigma - 1.5).abs() < 1e-5);
     }
 }

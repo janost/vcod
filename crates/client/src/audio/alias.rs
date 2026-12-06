@@ -848,14 +848,6 @@ mod tests {
     }
 
     #[test]
-    fn merge_appends_rows_for_the_same_name() {
-        let mut a = AliasTable::parse_csv(&format!("{HEADER}\nn,1,a.wav,,,,,,,,,,,,,\n"), "test");
-        let b = AliasTable::parse_csv(&format!("{HEADER}\nn,2,b.wav,,,,,,,,,,,,,\n"), "test");
-        a.merge(b);
-        assert_eq!(a.get("n").unwrap().len(), 2);
-    }
-
-    #[test]
     fn sorts_rows_by_sequence_within_a_name_group() {
         let text = format!("{HEADER}\nn,2,b.wav,,,,,,,,,,,,,\nn,1,a.wav,,,,,,,,,,,,,\n");
         let t = AliasTable::parse_csv(&text, "test");

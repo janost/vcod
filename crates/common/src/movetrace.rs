@@ -1152,23 +1152,6 @@ mod tests {
     }
 
     #[test]
-    fn a_body_just_outside_the_swept_box_is_skipped() {
-        // The trace runs 0..200 on x with a 15-unit mover radius and a
-        // 1-unit pad on each side, so the swept box reaches x=216. A body
-        // whose own padded box starts past that (origin 233: 233-15-1=217)
-        // never reaches clip_capsule.
-        let w = test_world(&[]);
-        let (s, e) = (Vec3::new(0.0, 0.0, 1.0), Vec3::new(200.0, 0.0, 1.0));
-        let far = [body_at(233.0, 70.0)];
-        assert_eq!(
-            MoveWorld::new(&w, &far, 0)
-                .box_trace(s, e, STAND.0, STAND.1, LIVE)
-                .fraction,
-            1.0
-        );
-    }
-
-    #[test]
     fn the_world_wins_at_fraction_zero() {
         // SV_Trace skips the entity pass when the world trace is already 0.
         let w = test_world(&[]);

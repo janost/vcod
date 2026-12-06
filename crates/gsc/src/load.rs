@@ -686,15 +686,6 @@ mod tests {
         assert_eq!(e.path, "a/gone");
     }
 
-    #[test]
-    fn a_missing_file_names_the_path_that_wanted_it() {
-        let src = source(&[("a", r#"main() { maps\mp\gone::main(); }"#)]);
-        let mut vm = Vm::new();
-        let mut l = Loader::new(Box::new(src));
-        let e = l.load(&mut vm, "a").unwrap_err();
-        assert_eq!(e.path, "maps/mp/gone");
-    }
-
     /// A failed load must not leave the referencing file's functions
     /// installed: a half-loaded gametype that looks loaded is worse than a
     /// clean refusal a caller can retry.

@@ -34,6 +34,7 @@ impl Server {
             .collect();
         let crewed = self.crewed_vehicles(teams);
         let nav = self.game.module.driver.nav.clone();
+        let collision = self.game.world.as_ref().map(|w| &w.collision);
         let Some(rt) = self.game.module.script.as_mut() else {
             return;
         };
@@ -61,6 +62,19 @@ impl Server {
                 if let Some(seat) = view.seat.as_mut().filter(|s| s.seat == 1) {
                     let mine = team_of(teams, *slot);
                     seat.crowd = crowd(host, *slot, mine, &walkers);
+                    if !seat.tank
+                        && let (Some(w), Some((id, _))) = (collision, host.vehicles.seat_of(*slot))
+                        && let Some(v) = host.vehicles.live.get(&id)
+                    {
+                        let vw = crate::game::vehicle::physics::CollisionVehicleWorld {
+                            world: w,
+                            skip: v
+                                .collmap
+                                .map(|_| vcod_common::collision::Pusher::Copy(id.0)),
+                        };
+                        let info = host.vehicles.info_of(v);
+                        seat.room_behind = v.phys.room_behind(info, &vw, BACK_ROOM);
+                    }
                     if let Some((id, _)) = host.vehicles.seat_of(*slot) {
                         seat.capturing = crate::game::vehicle::think::capturing(host, cx, id);
                     }
@@ -332,6 +346,28 @@ impl Server {
         self.game.module.driver.bots.get(&slot)?.vehicle_target()
     }
 
+    /// Test-facing: each live vehicle in pool order with its contact clock
+    /// as its riders read it ([`SeatView::contact_ms`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_vehicle_contacts(&self) -> Vec<VehicleContact> {
+        let Some(rt) = self.game.module.script.as_ref() else {
+            return Vec::new();
+        };
+        let host = &rt.host;
+        host.vehicles
+            .in_slot_order()
+            .into_iter()
+            .filter_map(|id| {
+                let v = host.vehicles.live.get(&id)?;
+                Some(VehicleContact {
+                    spot: spot_of(id, v, host.vehicles.info_of(v)),
+                    driven: v.seats[1].is_some(),
+                    contact_ms: v.phys.contact_ms(host.level_time_ms),
+                })
+            })
+            .collect()
+    }
+
     /// Test-facing: each live vehicle in pool order, as a bot would see it.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_vehicles(&self) -> Vec<VehicleSpot> {
@@ -349,6 +385,15 @@ impl Server {
             })
             .collect()
     }
+}
+
+/// A live vehicle's contact clock ([`Server::test_vehicle_contacts`]).
+#[cfg(any(test, feature = "testing"))]
+pub struct VehicleContact {
+    pub spot: VehicleSpot,
+    /// Somebody sits in the driver's seat.
+    pub driven: bool,
+    pub contact_ms: i32,
 }
 
 /// Half the narrower side of a vehicle's box: what its fits are keyed by.
@@ -439,6 +484,7 @@ fn seat_view(
         boarding: targets.iter().any(|&(s, n)| s != slot && n == id.0),
         gun_speed,
         crowd: Crowd::default(),
+        room_behind: false,
         contact_ms: v.phys.contact_ms(host.level_time_ms),
         level_ms: host.level_time_ms,
         sight: None,
@@ -448,6 +494,10 @@ fn seat_view(
         off: false,
     })
 }
+
+/// How much further back than its back probes reach a four-wheel's way back
+/// has to be clear for its driver to back round ([`SeatView::room_behind`]).
+const BACK_ROOM: f32 = 96.0;
 
 /// A trace toward a vehicle's middle that stops this near its box met the
 /// hull.

@@ -192,6 +192,20 @@ pub(crate) fn wall_ahead(world: &CollisionWorld, p: Vec3, dir: Vec3) -> bool {
     t.startsolid || (t.fraction < 1.0 && dir.dot(t.normal.truncate().extend(0.0)) <= -GRAZE)
 }
 
+/// Whether the body `ps`, rising straight up, meets something before it
+/// reaches `top_z`: a jump from where it stands cannot stand it on a top
+/// that high. mp_rocket's jumps up to 379 at x 9024 set off from the gap
+/// floor under the ceiling at 442 east of x 9047, which stops a standing
+/// box at 372 (bot-navigation.md 3.13.85).
+pub fn capped_under(world: &CollisionWorld, ps: &PlayerState, top_z: f32) -> bool {
+    if top_z <= ps.origin.z {
+        return false;
+    }
+    let up = Vec3::new(ps.origin.x, ps.origin.y, top_z);
+    let t = world.box_trace(ps.origin, up, ps.mins(), ps.maxs());
+    !t.startsolid && t.fraction < 1.0
+}
+
 /// Whether the body `ps` loses the ground in the coming tick running at
 /// `target`: the tick's move, run on a copy. A leap jumps there
 /// (`Gait::Leap`, and the bots on its edges). The move, not the pace: a
@@ -609,6 +623,33 @@ mod tests {
         assert!(
             !hazard(&world.hazards, Vec3::new(6304.0, 296.0, 96.125)),
             "the spawn beside it"
+        );
+    }
+
+    /// mp_rocket's gap at 338 under the doorway west of the room: east of
+    /// x 9047 the ceiling at 442 stops a standing box at 372, under the
+    /// wall tops at 379 either side; at x 9017, where the graph's walk
+    /// jumps against the face, the box rises clear (bot-navigation.md
+    /// 3.13.85).
+    #[test]
+    fn rockets_gap_under_the_ceiling_caps_a_jump_up_to_379() {
+        let Some(world) = map_world("mp_rocket") else {
+            return;
+        };
+        let w = &world.collision;
+        let stand = |x: f32| {
+            let mut ps = crate::nav::walk::body(Vec3::new(x, 6095.875, 360.0), 0.0);
+            ps.origin = w
+                .box_trace(ps.origin, ps.origin - Vec3::Z * 40.0, ps.mins(), ps.maxs())
+                .endpos;
+            ps
+        };
+        let top = 379.125;
+        assert!(capped_under(w, &stand(9056.8), top));
+        assert!(!capped_under(w, &stand(9017.5), top));
+        assert!(
+            !capped_under(w, &stand(9056.8), 360.0),
+            "a top under the ceiling"
         );
     }
 

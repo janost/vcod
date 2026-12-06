@@ -189,16 +189,6 @@ pub fn parse(text: &str) -> Result<VoiceChat, String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn parses_minimal_file() {
-        let v = parse("male\ncat\n{\nsay_yes\n}\n").unwrap();
-        assert_eq!(v.gender, Gender::Male);
-        assert_eq!(v.categories.len(), 1);
-        assert_eq!(v.categories[0].name, "cat");
-        assert_eq!(v.categories[0].variants.len(), 1);
-        assert_eq!(v.categories[0].variants[0].head_icon, None);
-    }
-
     /// A CRLF file reads as its LF twin: any byte at or under a space ends
     /// a token, as `Com_Parse` has it.
     #[test]

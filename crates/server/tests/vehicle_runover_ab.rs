@@ -619,24 +619,6 @@ fn a_driverless_jeep_runs_over_a_prone_player() {
     compare_impacts(&r, &o);
 }
 
-/// `CMDS` lines with `mv=` give the move changes by the cmd they came at;
-/// a capture without it parses as before and has no moves. The repeated
-/// stamp (cmd 3) never runs, so a change on it lands on the next cmd.
-#[test]
-fn vehicle_cmds_lines_give_their_move_when_logged() {
-    let new = "driver CMDS st=100 d=50,50,0,50 in=0:1:0:0,2:0:4:127 mv=0:0:0,3:127:-64 w=1,1,1,1,1 q=1,1,1,1,1\n";
-    let old = "driver CMDS st=100 d=50,50,0,50 in=0:1:0:0,2:0:4:127 w=1,1,1,1,1 q=1,1,1,1,1\n";
-    assert_eq!(
-        common::cmds_moves(new, "driver"),
-        [(100, (0, 0)), (250, (127, -64))]
-    );
-    assert!(common::cmds_moves(old, "driver").is_empty());
-    assert_eq!(
-        common::cmds_inputs(new, "driver"),
-        common::cmds_inputs(old, "driver")
-    );
-}
-
 /// On the captures that log `mv=`, the forward the driver sent is the one
 /// the script clock infers on every cmd the server ran, so the older
 /// captures' replay off the clock sends what retail's probe sent

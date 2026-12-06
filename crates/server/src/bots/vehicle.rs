@@ -55,7 +55,7 @@ const STALL_TURN: f32 = 15.0;
 /// which every rider gets out: seven seconds of it destroy the vehicle, and
 /// its riders with it.
 const BACK_OFF_CONTACT_MS: i32 = 2500;
-const LEAVE_CONTACT_MS: i32 = 5000;
+pub const LEAVE_CONTACT_MS: i32 = 5000;
 const REVERSE_TICKS: u32 = 30;
 const STALLS: u32 = 4;
 /// Ground a ride has to make for its back-offs to start counting afresh,
@@ -68,6 +68,10 @@ const PASSED: f32 = 48.0;
 /// place past `TURN_IN_PLACE` before it drives on.
 const STEER_SLACK: f32 = 6.0;
 const TURN_IN_PLACE: f32 = 50.0;
+/// A four-wheel backs round toward a waypoint more than `BACK_TURN` degrees
+/// off its heading, until it stands within `BACK_TURN_END` of it.
+const BACK_TURN: f32 = 90.0;
+const BACK_TURN_END: f32 = 45.0;
 /// A driver waits this long at most for a teammate walking up to board.
 const CREW_WAIT_TICKS: u32 = 200;
 /// A seat's gun fires once laid this near the enemy in yaw, within range.
@@ -167,6 +171,9 @@ pub struct SeatView {
     pub gun_speed: f32,
     /// A teammate on foot in the hull's way (driver's seat only).
     pub crowd: Crowd,
+    /// A four-wheel's driver: nothing of the world stands in the way back
+    /// for a while past the hull's back probes.
+    pub room_behind: bool,
     /// How long the hull has been striking something without a second's
     /// break, ms; seven seconds of it destroy the vehicle
     /// (coduo-vehicles.md 12, "Self-damage").
@@ -321,6 +328,8 @@ pub(crate) struct Rider {
     /// one ended in contact short of [`STALL_DIST`] from there.
     reverse_from: [f32; 3],
     backed_nowhere: bool,
+    /// A four-wheel backing round toward a waypoint behind it.
+    backing: bool,
     /// Ticks a driver has been held by a teammate in its way.
     blocked: u32,
     reverse: u32,
@@ -898,6 +907,7 @@ impl Bot {
                 r.leaving = true;
             }
             let there = !hold && to.is_none() && !seat.short;
+            r.backing = false;
             r.stall = 0;
             r.wall_turn = 0;
             r.idle = if hold { 0 } else { r.idle + 1 };
@@ -960,22 +970,39 @@ impl Bot {
             .atan2(to[0] - seat.origin[0])
             .to_degrees();
         let off = yaw_diff(want, seat.yaw);
-        // Positive `rightmove` turns the hull clockwise, the yaw down.
-        cmd.right = if off > STEER_SLACK {
+        // A four-wheel does not turn in place: with the waypoint far behind
+        // it backs round on the opposite lock rather than sweep a wide circle
+        // into what stands beside it (bot-navigation.md 3.13.84).
+        r.backing = !seat.tank
+            && seat.room_behind
+            && off.abs() > if r.backing { BACK_TURN_END } else { BACK_TURN };
+        // Positive `rightmove` turns the hull clockwise, the yaw down; a
+        // four-wheel rolling back turns the other way on the same lock.
+        let steer = if off > STEER_SLACK {
             -127
         } else if off < -STEER_SLACK {
             127
         } else {
             0
         };
-        cmd.forward = if seat.tank && off.abs() > TURN_IN_PLACE {
+        cmd.right = if r.backing && seat.speed <= 0.0 {
+            -steer
+        } else {
+            steer
+        };
+        cmd.forward = if r.backing {
+            -127
+        } else if seat.tank && off.abs() > TURN_IN_PLACE {
             0
         } else {
             127
         };
         // A teammate in the way: the hull holds rather than run him over,
         // and backs off when he stays (a bot walking the same route).
-        if cmd.forward > 0 && seat.crowd.ahead || cmd.forward == 0 && seat.crowd.beside {
+        if cmd.forward > 0 && seat.crowd.ahead
+            || cmd.forward < 0 && seat.crowd.behind
+            || cmd.forward == 0 && seat.crowd.beside
+        {
             cmd.forward = 0;
             cmd.right = 0;
             r.stall = 0;
@@ -1059,7 +1086,8 @@ impl Bot {
             r.stalls += 1;
             r.reverse = REVERSE_TICKS;
             r.reverse_from = seat.origin;
-            r.reverse_forward = -127;
+            // A hull stalled backing round drives off forward.
+            r.reverse_forward = if cmd.forward < 0 { 127 } else { -127 };
             // Backing out steers the other way round the obstacle.
             r.reverse_right = if cmd.right == 0 { 127 } else { cmd.right };
             if r.stalls >= STALLS {

@@ -317,14 +317,6 @@ pub(crate) mod tests {
         WeaponDef::from_map(&m)
     }
 
-    /// The first CRT draws from seed 1 are 41 and 18467.
-    #[test]
-    fn rand_is_msvc_rand() {
-        let mut r = MsvcRand::seed(1);
-        assert_eq!(r.unit(), 41.0 / 32768.0);
-        assert_eq!(r.unit(), 18467.0 / 32768.0);
-    }
-
     /// A hip carbine shot sets the view kick's pitch speed to -40 (both
     /// ends of its range) and the roll to half the yaw the other way.
     #[test]

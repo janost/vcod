@@ -1498,7 +1498,7 @@ pub(super) mod tests {
     /// it, and nearly all of them reach each other both ways.
     #[test]
     fn carentans_spawns_reach_each_other() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(fs) = vcod_common::testing::stock_maps_fs() else {
             return;
         };
         let entry = fs
@@ -1573,8 +1573,10 @@ pub(super) mod tests {
         }
     }
 
+    /// A 1.1 stock map's world; `None` at a UO install, where the base
+    /// install's pass ran the same map (`stock_maps_fs`).
     pub(in crate::nav) fn map_world(map: &str) -> Option<crate::world::World> {
-        let fs = vcod_common::testing::game_fs()?;
+        let fs = vcod_common::testing::stock_maps_fs()?;
         let entry = fs.resolve_map(map)?;
         let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
         Some(crate::world::World::from_bsp(&bsp, Some(&fs)))

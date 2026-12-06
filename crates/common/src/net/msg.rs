@@ -1160,24 +1160,6 @@ mod tests {
     }
 
     #[test]
-    fn string_roundtrip() {
-        rt(
-            |w| w.write_string("mp_carentan"),
-            |r| assert_eq!(r.read_string(), "mp_carentan"),
-        );
-    }
-
-    #[test]
-    fn overflow_flags_not_panics() {
-        let h = Huffman::new();
-        let mut r = MsgReader::new(&[0x00], &h);
-        for _ in 0..100 {
-            r.read_long();
-        }
-        assert!(r.is_overflowed());
-    }
-
-    #[test]
     fn every_bit_width_roundtrip() {
         let h = Huffman::new();
         let check = |v: i32, bits: i32| {

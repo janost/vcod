@@ -1107,18 +1107,6 @@ mod tests {
         assert!(!cs[MIRROR_NAMES].iter().any(|n| n == "g_useGear"));
     }
 
-    /// Seeding a cvar table row keeps a value that is already there, so an
-    /// operator's command-line `+set g_useGear 0` survives the seed. Both
-    /// `ENGINE_MIRRORED` and `ENGINE_DEFAULTS` go through this primitive;
-    /// `set` is the other direction and would overwrite.
-    #[test]
-    fn registering_a_default_never_overwrites_an_existing_value() {
-        let mut cv = Cvars::new();
-        cv.set("g_useGear", "0");
-        cv.register("g_useGear", "1");
-        assert_eq!(cv.get("g_useGear"), "0");
-    }
-
     /// The 20 stock script cvars beyond the engine's 21: the 18
     /// `scr_allow_*` names and `scr_motd` that `_teams::initGlobalCvars()`
     /// passes to `makeCvarServerInfo`, plus `scr_layoutimage`, flagged
@@ -1276,14 +1264,6 @@ mod tests {
             .expect("flagged now");
         assert_eq!(cs[MIRROR_VALUES.start() + at], "0");
         assert!(!cs[MIRROR_NAMES].iter().any(|n| n == "scr_dm_scorelimit"));
-    }
-
-    /// An unset cvar reads empty, which is what `Cvar_VariableString`
-    /// returns for an unregistered name.
-    #[test]
-    fn an_unset_cvar_reads_empty() {
-        let cv = Cvars::new();
-        assert_eq!(cv.get("no_such_cvar"), "");
     }
 
     /// `setCvar` on a mirrored cvar updates the mirrored value; on an

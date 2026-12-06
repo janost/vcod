@@ -1866,8 +1866,9 @@ The graph over a breached base:
   (`World::nav_cover`). Trap: mp_italy's western axis bunker (-4556 3760) lay
   outside the spawns' margin, the graph stopped at x -4603, its charge room
   had no node, and the four-bot shoot-off seed 11 looped on 47 defuses. The
-  ignored census `every_bas_charge_room_is_on_the_graph`
-  (`tests/nav_census.rs`) checks all thirty stock charges.
+  ignored census `every_uo_maps_spawns_reach_the_fight`
+  (`tests/nav_census.rs`) checks all thirty stock charges on the graphs it
+  builds for the five bas maps.
 - Only bas entities widen the flood. Off the stock UO maps' entity lumps,
   the other gametypes' entities past the spawns' box and its margin are
   sd's `bombtrigger` `trigger_lookat`s (mp_rhinevalley's at -54237 21978,

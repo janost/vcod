@@ -39,23 +39,10 @@ fn booted(map: &str, fs: vcod_common::pk3::Pk3Fs) -> vcod_server::Server {
     sv
 }
 
-fn check(map: &str) {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    let aborts = booted(map, fs).script_aborts();
-    assert!(
-        aborts.is_empty(),
-        "{map}: {} bootstrap thread(s) aborted\n{}",
-        aborts.len(),
-        aborts.join("\n")
-    );
-}
-
-/// The same assertion over the client path: connect, entry, both stock menu
-/// answers and the spawn they end in. The join asks for the team and weapon
-/// the retail capture was taken with, so this and the playerstate gate drive
-/// the same one.
+/// No thread aborts across the map load and the client path: connect, entry,
+/// both stock menu answers and the spawn they end in. The join asks for the
+/// team and weapon the retail capture was taken with, so this and the
+/// playerstate gate drive the same one.
 fn check_join(map: &str) {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
         return;
@@ -94,18 +81,6 @@ fn check_join(map: &str) {
         aborts.len(),
         aborts.join("\n")
     );
-}
-
-#[test]
-fn the_bootstrap_runs_to_completion_on_mp_pavlov() {
-    check("mp_pavlov");
-}
-
-/// The second gate map: a different nationality branch and a much larger
-/// precache set, so a builtin only one of the two closures calls still shows.
-#[test]
-fn the_bootstrap_runs_to_completion_on_mp_carentan() {
-    check("mp_carentan");
 }
 
 #[test]

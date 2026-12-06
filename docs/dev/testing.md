@@ -93,6 +93,10 @@ Pick the fixture helper by what the test asserts:
 - Replays a 1.5b capture: `testing::game_fs_15()`, the install's `main/`
   when it is 1.5's (a UO install's is), `None` at 1.1.
 - A UO test: `testing::uo_fs()`.
+- Reads only 1.1's 12 stock maps and the models they place, and costs
+  seconds (a nav graph build): `testing::stock_maps_fs()`, `None` at a UO
+  install, whose `main/` holds those files byte for byte. The pass at the
+  base install ran the test on the same data.
 - Asserts what the stock paks hold (menus, game types, a census):
   `testing::stock_fs()` / `stock_fs_11()`, the `--vanilla` search path, so a
   third-party pak in `main/` cannot fail it.
@@ -278,9 +282,10 @@ ignored_tests_named` fails on one that is not.
 
 | Touching | Run | Cost |
 |---|---|---|
-| pmove, collision or nav | `cargo test -p vcod-server --test server -- --ignored nav_census::` | ~15 s at 1.1; ~150 s at UO |
+| pmove, collision or nav | `cargo test -p vcod-server --test server -- --ignored nav_census::` | ~15 s at 1.1; ~2 min at UO |
 | the nav rebuild's walk memo, or a collision query entry point | `cargo test -p vcod-server --lib -- --ignored nav::memo::` (UO install) | ~30 s |
 | bots | `cargo test -p vcod-server --test server -- --ignored bots::` | ~10 s at 1.1; ~6.5 min at UO |
+| UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
 | the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf`) | ~15 s with the 1.1, CoD2 and CoD4 installs |
 | UO bot vehicles | `-- --ignored bot_vehicles::` at a UO install | ~16 s |
 | CoD4 bots | `cargo test -p vcod-server --lib -- --ignored cod4::bots::` (`COD4_DIR`) | ~4 s |
@@ -298,7 +303,12 @@ ignored_tests_named` fails on one that is not.
 | CoD4x `sv_wwwDlDisconnected` (the reconnects on one qport) | the same with `--exact play::cod4::tests::cod4x::cod4x_live_www_disconnected_reconnects` | ~20 s past the build |
 | the CoD4 voice relay against retail (`voice::VoiceLink`, `net::voice`'s `v` packets) | `COD4_LNXDED_DIR=<the 1.7 dedicated server's directory> cargo test -p vcod --lib -- --ignored --exact play::cod4::tests::voice::cod4_retail_voice_relays_the_talker_and_marks_no_snapshot_bit` (`COD4_DIR`; `COD4X_OUT=<dir>` keeps the capture; cod4-voice.md 2.1) | ~15 s past the build |
 
-`nav_census` builds every stock nav graph (at UO, the 19-map UO census).
+`nav_census` builds every stock nav graph once: the 12 base maps at a 1.1
+or 1.5 install, the 19 United Offensive maps at a UO install, where the
+five `bas` maps' charge rooms are checked on the same graphs. A UO
+install's `main/` holds the 12 base maps byte for byte, so the base
+census returns at once there (`testing::stock_maps_fs`), as the nav unit
+tests on those maps do.
 `server/tests/bots.rs` and `bot_vehicles.rs` hold one map scenario a test,
 a graph build each; their doc comments name the map and the gametype, and
 the UO ones return at once at a 1.1 install. In the `bas` rounds
@@ -342,6 +352,7 @@ and panics with that line when run without it.
 | `cull_draws` | `CULL_DRAWS=<map>` (`CULL_DRAWS_VIEWS`) | 1.7's draw surface count over the views | `cod4/tests/cull_census.rs` |
 | `an_env_named_capture_reencodes` | `COD4_REENCODE=<capture>` | any capture through the reencode gate | `cod4/tests/net_decode.rs` |
 | `spawn_sweep` | `VIS_RAYS=<map>` | CoD4 visibility rays from the spawns | `cod4/tests/vis_rays.rs` |
+| `wire_capture_from_env` | `WIRE_GT_DIR=<dir>` (`WIRE_MAP`, `WIRE_GT`, `WIRE_SEED`, `WIRE_KILL`) | a CoD2 wire capture outside the fixtures through the wire gate (cod2-protocol.md) | `server/src/cod2/wire_ab.rs` |
 
 Never run by an agent: `master_list_live` (cod.pm's public master and every
 server it lists) and `lan_scan_live` (a LAN broadcast). Both panic unless
@@ -356,7 +367,7 @@ time for runs it speeds up by a few seconds. Measured 2026-11-21 (rustc
 | Gate | Dev | Release |
 |---|---|---|
 | `nav_census::` at 1.1 | 14.4 s | 11.8 s |
-| `nav_census::` at UO | 150.0 s | 111.4 s |
+| `nav_census::` at UO (36 graph builds then, 19 since 2026-12-06) | 150.0 s | 111.4 s |
 | `bots::` at 1.1 | 9.6 s | 7.7 s |
 | `bots::` at UO | 387.5 s | 334.4 s |
 | `bot_vehicles::` at UO | 15.8 s | |
@@ -606,6 +617,18 @@ only yardstick.
   `compare.sh` prints the falls per map and 64-unit cell, base against new.
   A base without `falls.tsv` gets the totals alone. The spots are
   information; the merge rule reads the totals.
+- `bot_match` (CoD1 and UO) prints a `<map> seed N: clocks <count>` line
+  every match and a `<map> seed N: clock <tank|four-wheel> x y z` line per
+  vehicle contact clock that reached `LEAVE_CONTACT_MS` (5 s), where every
+  rider gets out. A clock counts once a contact spell, with a driver in the
+  seat at that tick or the one before; the spot is the hull's origin then.
+  These exits end a pin before the 12 s stall count sees it, so a vehicle
+  change can leave `stalled` alone (bot-navigation.md 3.13.84). The
+  measurement scripts write them to `clocks.tsv` (`set key kind x y z`; a
+  set counted with no clock has one `set - none 0 0 0` line), and
+  `compare.sh` prints them per set, in total and per map, kind and 64-unit
+  cell, base against new. A base without `clocks.tsv` gets the totals
+  alone. The clocks are information; the merge rule does not read them.
 - A bot behaviour change reports its before and after on the same seeds in
   `docs/research/bot-combat.md`.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall

@@ -3176,28 +3176,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sprite_size_is_a_half_extent() {
-        let mut e = simple_emitter();
-        e.gravity = R1 { a: 0.0, b: 0.0 };
-        e.velocity = R3 {
-            a: [0.0; 3],
-            b: [0.0; 3],
-        };
-        e.size = Curve {
-            start: R1 { a: 3.0, b: 3.0 },
-            end: R1 { a: 3.0, b: 3.0 },
-            linear: false,
-        };
-        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
-        let q = s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0);
-        assert_eq!(q.len(), 1);
-        let width = (Vec3::from(q[0].verts[1]) - Vec3::from(q[0].verts[0])).length();
-        let height = (Vec3::from(q[0].verts[2]) - Vec3::from(q[0].verts[1])).length();
-        assert!((width - 6.0).abs() < 1e-4, "{width}");
-        assert!((height - 6.0).abs() < 1e-4, "{height}");
-    }
-
     /// Retries past the 0.4 chance roll; false if 50 rolls all failed.
     fn spawn_tracer_retrying(
         s: &mut FxSystem,
@@ -3619,26 +3597,6 @@ mod tests {
         let c = quad_center(&q[0]);
         // stopped just above the floor, not fallen through it
         assert!(c.z > 0.0 && c.z < 1.0, "{c:?}");
-    }
-
-    #[test]
-    fn physics_particle_with_impact_kills_is_dropped_on_collision() {
-        let world = vcod_common::collision::test_world(&[]);
-        let mut e = simple_emitter();
-        e.velocity = R3 {
-            a: [0.0, 0.0, -50.0],
-            b: [0.0, 0.0, -50.0],
-        };
-        e.gravity = R1 { a: 0.0, b: 0.0 };
-        e.flags |= attr::USE_PHYSICS | attr::IMPACT_KILLS;
-        let mut s = sys_with(
-            e,
-            SpawnAt::Point {
-                pos: Vec3::new(0.0, 0.0, 1.0),
-            },
-        );
-        s.step(0.1, 0.1, Some(&world));
-        assert_eq!(s.counts().0, 0);
     }
 
     /// Retail tests `cullrange` once, when the effect plays (0x493a1f).

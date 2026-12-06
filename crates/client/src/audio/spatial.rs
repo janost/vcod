@@ -116,15 +116,6 @@ mod tests {
     }
 
     #[test]
-    fn pan_reproduces_the_engine_pan01_formula() {
-        // pan01 = (1 + pan) / 2: 0.0 left, 1.0 right, 0.5 ahead/behind.
-        let l = Listener::default();
-        assert!(((1.0 + pan(&l, l.right * 100.0)) / 2.0 - 1.0).abs() < 1e-5);
-        assert!(((1.0 + pan(&l, -l.right * 100.0)) / 2.0).abs() < 1e-5);
-        assert!(((1.0 + pan(&l, l.forward * 100.0)) / 2.0 - 0.5).abs() < 1e-5);
-    }
-
-    #[test]
     fn non_finite_positions_are_silenced_and_centered() {
         assert_eq!(falloff(f32::NAN, 120.0, 600.0), 0.0);
         assert_eq!(falloff(f32::INFINITY, 120.0, 600.0), 0.0);

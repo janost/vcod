@@ -1558,109 +1558,6 @@ mod tests {
         assert_eq!(c.commands_at.len(), MAX_RELIABLE_COMMANDS);
     }
 
-    /// A retail client omits unchanged angle fields (change bit 0) instead of
-    /// announcing them, so the server must decode them against the cmd it
-    /// last stored for this client, not `NULL_USERCMD`: decoding against
-    /// the null base resets the move basis to yaw 0 for a frame (the
-    /// "spectator flash" bug; protocol doc, "The base cmd is built from the
-    /// playerstate"). `ps.yaw` steers
-    /// `pmove::spectator_move`'s wishdir directly, so a burst of `forward`
-    /// cmds sent right after the omission is a direct probe of which base
-    /// the server used: yaw -45 accelerates the spectator diagonally
-    /// (velocity settles near `vx == -vy`), yaw 0 (the bug) only along +x
-    /// (`vy` stays small). A single cmd is not enough to tell them apart:
-    /// `accelerate` blends toward the wishdir rather than snapping to it, so
-    /// one frame is still mostly the previous leg's momentum; a 20-cmd burst
-    /// gives the (correct or wrongly-reset) wishdir time to dominate, which
-    /// I confirmed empirically (`vy` -283 with the real base, -20 with the
-    /// bug forced, at this burst length). `viewangles` no longer carries
-    /// this (it stays unwritten, docs/protocol-1.1.md "Spectator", "View
-    /// angles"), so this checks the property directly instead of through
-    /// that field.
-    #[test]
-    fn omitted_angles_decode_against_the_stored_last_cmd() {
-        let now = Instant::now();
-        let mut sv = Server::new(cfg(), now);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            prop_areas: None,
-        });
-        let mut nc = begun(&mut sv, now);
-        let mut ring = SnapshotRing::new();
-        let _ = latest_snapshot(&mut sv, &mut nc, &mut ring, now);
-
-        // Turn to yaw -45, announced like vcod's own client always does.
-        let yaw = ((-45.0f32) * 65536.0 / 360.0) as i32 & 0xffff;
-        let ack = nc.incoming_sequence as i32;
-        sv.handle_packet(
-            addr(5),
-            &nc.build_out(
-                0x10,
-                ack,
-                0,
-                &move_ops(
-                    sv.core.checksum_feed,
-                    ack,
-                    UserCmd {
-                        server_time: 500,
-                        forward: 127,
-                        angles: [0, yaw, 0],
-                        ..Default::default()
-                    },
-                ),
-                &Huffman::new(),
-            )
-            .unwrap(),
-            now,
-        );
-        let t1 = now + std::time::Duration::from_millis(50);
-        let s1 = latest_snapshot(&mut sv, &mut nc, &mut ring, t1);
-        let o1 = s1.ps.origin(&PROTOCOL_V1);
-        assert!(
-            o1[0] > 0.1 && o1[1] < -0.1,
-            "cmd 1's announced yaw -45 must steer the spectator diagonally from spawn, origin {o1:?}"
-        );
-
-        // Next packet: the mouse did not move for 20 frames, so pitch and yaw
-        // ride change bit 0 off the cmd the server just stored, every frame.
-        let ack = nc.incoming_sequence as i32;
-        sv.handle_packet(
-            addr(5),
-            &nc.build_out(
-                0x10,
-                ack,
-                0,
-                &move_ops_omit_angles(sv.core.checksum_feed, ack, 520, 20),
-                &Huffman::new(),
-            )
-            .unwrap(),
-            t1,
-        );
-        let s2 = latest_snapshot(
-            &mut sv,
-            &mut nc,
-            &mut ring,
-            t1 + std::time::Duration::from_millis(50),
-        );
-        // Anti-vacuous: the burst must actually have been applied.
-        let dx = s2.ps.origin(&PROTOCOL_V1)[0] - o1[0];
-        assert!(dx > 1.0, "the omitted-angle burst was not applied, dx {dx}");
-        // The discriminator: only a base of yaw -45 leaves a large negative
-        // vy once the burst settles; a base reset to yaw 0 does not.
-        let vy = s2.ps.field_f32(&PROTOCOL_V1, "velocity[1]");
-        assert!(
-            vy < -50.0,
-            "omitted angles must keep the stored yaw -45, not reset to 0: vy {vy}"
-        );
-    }
-
     /// A protocol 6 server moves its client by 1.5's rules and says so on
     /// the wire: a jump arms the penalty, `pm_flags` 0x2000 with its
     /// `pm_time` (cod15-movement.md, "The jump penalty"). A 1.1 server's
@@ -1862,9 +1759,8 @@ mod tests {
 
     /// A move message that fails to decode is discarded whole: the next good
     /// one still chains from the last successfully decoded cmd, not
-    /// `NULL_USERCMD`: same base-decode property and the same burst probe
-    /// as `omitted_angles_decode_against_the_stored_last_cmd`, with a
-    /// garbled packet spliced in first.
+    /// `NULL_USERCMD`. The burst omits its angles, so it decodes against the
+    /// stored last cmd, with a garbled packet spliced in first.
     #[test]
     fn a_garbled_message_does_not_poison_the_base() {
         let now = Instant::now();

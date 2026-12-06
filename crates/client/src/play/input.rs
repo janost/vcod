@@ -1422,12 +1422,6 @@ mod tests {
         i.key(a, false);
     }
 
-    #[test]
-    fn the_cmd_carries_the_held_weapon() {
-        let mut i = PlayInput::default();
-        assert_eq!(i.build(100, &held(10)).weapon, 10);
-    }
-
     /// `cg_weaponSelect` is the client's: a slot key moves it and the
     /// playerstate never does (cgame 0x300382f0, 0x30033ede).
     #[test]

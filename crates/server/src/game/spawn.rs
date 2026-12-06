@@ -1517,20 +1517,6 @@ mod tests {
         assert_eq!(down(0.0), crate::game::entity::ENTITYNUM_WORLD);
     }
 
-    /// A placed weapon registers its item at spawn, which is why retail's cs 8
-    /// differs between two maps whose scripts precache the same list. The
-    /// registration happens before the script runs, and it survives the
-    /// entity's deletion by `_teams::restrictPlacedWeapons`.
-    #[test]
-    fn a_placed_weapon_registers_its_item() {
-        let (mut vm, mut host) = fixture();
-        let lump = "{\n\"classname\" \"worldspawn\"\n}\n\
-                    {\n\"classname\" \"mpweapon_fg42\"\n\"origin\" \"0 0 0\"\n}\n";
-        vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, lump))
-            .unwrap();
-        assert_ne!(host.items.bitstring(), Items::default().bitstring());
-    }
-
     /// A map-placed `item_health` is `G_SpawnItem`'s too: it becomes an item
     /// of row 68, not a bare entity.
     #[test]

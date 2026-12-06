@@ -293,7 +293,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - A bot on a jump edge jumps by the walk's own rule (`nav::PinJump`: two
   pinned ticks, a bob, or right under the top; no `jump_clear` room test;
   pinned off its pace toward the top and, on the ground, off the distance
-  moved too) and steers at `NavGraph::aim`. Every non-leap jump edge but
+  moved too) and steers at `NavGraph::aim`. A bot on CoD1 makes no pinned
+  jump where a box traced up from it stops short of the top
+  (`nav::capped_under`): under mp_rocket's ceiling at 442 a bot held up by
+  a body jumped, fell back and spent its jump (bot-navigation.md 3.13.85). Every non-leap jump edge but
   `link_pockets'` is walked again that way, aimed there
   (`NavGraph::reprove_jumps`, `nav::as_a_bot`); the pockets' come after
   the re-proof (bot-navigation.md, "Other rules"). A change to the bot's

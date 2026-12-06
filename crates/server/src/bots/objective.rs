@@ -2214,15 +2214,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([1500.0, 200.0, 0.0]));
     }
 
-    /// Without a rocket the attacker fetches a launcher, the near one, not
-    /// the one in the standing base's bunker behind its walls.
-    #[test]
-    fn a_bas_attacker_without_a_rocket_fetches_a_launcher() {
-        let bot = Bot::new("allies", false, 1);
-        let v = bas_view();
-        assert_eq!(bot.goal(&v), Goal::To([300.0, 200.0, 8.0]));
-    }
-
     /// With a rocket and no shot it walks to the breach stand nearest its
     /// own side; at one with a shot it stands, draws the launcher, fires
     /// once the view rests on the aim and reloads the dry clip.

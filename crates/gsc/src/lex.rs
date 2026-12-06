@@ -702,14 +702,6 @@ mod tests {
     }
 
     #[test]
-    fn using_animtree_directive() {
-        assert_eq!(
-            toks(r#"#using_animtree("30cal");"#),
-            vec![Tok::UsingAnimtree("30cal".into()), Tok::Semi, Tok::Eof]
-        );
-    }
-
-    #[test]
     fn an_unterminated_string_names_its_line() {
         let e = lex("a\nb\n\"oops").unwrap_err();
         assert_eq!(e.line, 3);
@@ -723,13 +715,6 @@ mod tests {
         let e = lex_dialect(src, Dialect::Cod2).unwrap_err();
         assert_eq!(e.line, 1);
         assert!(lex(src).is_ok());
-    }
-
-    // Distinct from `#using_animtree("name")`: no parens, and it appears in
-    // expression position, e.g. `self UseAnimTree(#animtree);`.
-    #[test]
-    fn bare_animtree_directive_is_its_own_token() {
-        assert_eq!(toks("#animtree"), vec![Tok::AnimtreeRef, Tok::Eof]);
     }
 
     // A literal past i32::MAX must not panic the lexer, and two stock

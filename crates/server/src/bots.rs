@@ -21,7 +21,7 @@ pub(crate) mod posts;
 use crate::server::FRAME_MS;
 pub mod team;
 use vcod_common::net::msg::{self, NULL_USERCMD, UserCmd};
-pub use vehicle::{ArmorView, Crowd, GunSight, SeatView, VehicleSpot};
+pub use vehicle::{ArmorView, Crowd, GunSight, LEAVE_CONTACT_MS, SeatView, VehicleSpot};
 pub(crate) use vehicle::{
     GUN_RANGE as VEHICLE_GUN_RANGE, ROCKET_CLEAR_MARGIN, ROCKET_MIN as VEHICLE_ROCKET_MIN,
     ROCKET_RANGE as VEHICLE_ROCKET_RANGE, SEEK_RANGE as VEHICLE_SEEK_RANGE,
@@ -1551,6 +1551,7 @@ mod tests {
             boarding: false,
             gun_speed: 10000.0,
             crowd: Crowd::default(),
+            room_behind: false,
             contact_ms: 0,
             level_ms: 0,
             sight: Some(GunSight {
@@ -1700,6 +1701,7 @@ mod tests {
             boarding: false,
             gun_speed: 10000.0,
             crowd,
+            room_behind: true,
             contact_ms: 0,
             level_ms: 0,
             sight: None,
@@ -1884,6 +1886,39 @@ mod tests {
         v.seat.as_mut().unwrap().contact_ms = 5000;
         let out = (0..4).any(|_| bot.think(&v).buttons & msg::BUTTON_USE != 0);
         assert!(out, "the driver stays in");
+    }
+
+    /// A four-wheel's driver with the waypoint behind, at rest.
+    fn jeep_backing(room_behind: bool) -> BotView {
+        let mut v = driving(Crowd::default());
+        v.waypoint = Some([-1000.0, 300.0, 64.0]);
+        let seat = v.seat.as_mut().unwrap();
+        (seat.tank, seat.gun_yaw, seat.gun_speed, seat.speed) = (false, None, 0.0, 0.0);
+        seat.room_behind = room_behind;
+        v
+    }
+
+    /// A four-wheel with its waypoint far behind backs round on the
+    /// opposite lock when the way back is clear, and drives round it when
+    /// not (bot-navigation.md 3.13.84).
+    #[test]
+    fn a_four_wheel_backs_round_toward_a_waypoint_behind_it() {
+        let cmd = Bot::new("allies", false, 1).think(&jeep_backing(true));
+        // Behind on the left: rolling back, the right lock swings the bonnet left.
+        assert_eq!((cmd.forward, cmd.right), (-127, 127));
+        let cmd = Bot::new("allies", false, 1).think(&jeep_backing(false));
+        assert_eq!((cmd.forward, cmd.right), (127, -127));
+    }
+
+    /// A four-wheel whose contact runs on while it backs round backs off
+    /// forward.
+    #[test]
+    fn a_four_wheel_in_contact_backing_round_backs_off_forward() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = jeep_backing(true);
+        v.seat.as_mut().unwrap().contact_ms = 2600;
+        assert_eq!(bot.think(&v).forward, -127);
+        assert_eq!(bot.think(&v).forward, 127);
     }
 
     /// A gunner with nobody to shoot gets out of a hull that makes no

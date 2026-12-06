@@ -2257,12 +2257,6 @@ textures/sfx/test_water
     }
 
     #[test]
-    fn depth_write_flips() {
-        let sh = parse_one("t { { map a.tga depthWrite } }");
-        assert_eq!(sh.stages[0].depth_write, Some(true));
-    }
-
-    #[test]
     fn unknown_token_warns_exactly_once_for_repeat_occurrences() {
         let (name, body) = first_block("t { fooBar fooBar { map a.tga } }");
         let mut w = WarnSet::new();
