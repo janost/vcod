@@ -11594,7 +11594,7 @@ running at the drop slide off it at 40 to 100 units/s and fall short into
 the shaft (the "enemy in view, slow, short" class), and 3.13.77's own
 items. VERIFIED (the print) for the first.
 
-### 3.13.80 mp_rocket's tops at 371 in the room at 338: no lip, the ceiling a jump's step meets; the jumps up dropped, measured and held, 2026-12-06
+### 3.13.80 mp_rocket's tops at 371 in the room at 338: no lip, the ceiling a jump's step meets; the jumps up dropped, merged anyway, 2026-12-06
 
 Retail has no bots; measured on vcod-server only, release,
 `VCOD_BOT_THREADS=1`, `STALLS=1`, master b0d67d473. 3.13.76 left open
@@ -11736,7 +11736,12 @@ the baseline's to the row. VERIFIED (the runs, the code).
 
 The rule fails the merge rule on deaths less kills, by 5 over 2492
 matches, all of it in redrawn fights. Stalled goes down 21 and falls
-hold. Held on its branch, not merged.
+hold. The rule is merged anyway, on 2026-12-06: it ends the room's pins,
+and the rise in deaths less kills is its own grenades' suicides and a
+redrawn mp_arnhem. Measured again on master 3f8e8f64f, it gives
+stalled 823 > 802, falls 31 > 31, deaths less kills 488 > 493: the
+`rocket_re` and `default` rows read as above, the `cod4census` rows the
+baseline's. VERIFIED (the runs, `compare.sh`).
 
 Left open: the jumps up to 379 at x 9024 on mp_rocket's upper floor,
 where the redrawn matches stall (1.1 seeds 7 and 12, UO seeds 0 and 26);

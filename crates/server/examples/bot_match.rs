@@ -1704,6 +1704,9 @@ struct Match {
     /// Near the objective, by team ([`ObjSpread`]).
     obj: BTreeMap<String, ObjSpread>,
     log: Vec<String>,
+    /// Each `MOD_FALLING` death: the body's last grounded (or on-ladder)
+    /// position, and whether that is the start (`false`: the death position).
+    fall_spots: Vec<([f32; 3], bool)>,
     dm: bool,
     digest: Option<Digest>,
 }
@@ -1819,6 +1822,18 @@ fn main() {
             a.add(t);
             a
         });
+        // One line a lethal fall, read by `tmp/mg/measure.py` into `falls.tsv`.
+        for (at, start) in &m.fall_spots {
+            println!(
+                "{} seed {}: fall {} {:.0} {:.0} {:.0}",
+                m.map,
+                m.seed,
+                if *start { "start" } else { "death" },
+                at[0],
+                at[1],
+                at[2]
+            );
+        }
         println!(
             "{} seed {}: ticks {} ended {} levels {} wins {:?} at {:?} score axis {} allies {} stalled {} held {} gated {} blocked {} down {} edges {} by a body {} {} actions {:?} to objective {}",
             m.map,
@@ -2066,6 +2081,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let stall_log = crate::knob("STALLS").as_deref() == Ok("1");
     let mut stalled_now: HashSet<usize> = HashSet::new();
     let mut bots: HashMap<usize, Life> = HashMap::new();
+    // Each bot's last position on the ground or a ladder: where a fall began.
+    let mut grounded: HashMap<usize, [f32; 3]> = HashMap::new();
     let mut react = React::default();
     let mut stats = TickStats::from_env();
     // `SPIKE_MS=<ms>` and `RESTART=<n>`, as CoD2's.
@@ -2358,6 +2375,14 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     let dmg: u64 = f[8 + 2 * g].parse().unwrap_or(0);
                     first_hit.retain(|(_, victim), _| victim != vnum);
                     if anum == vnum || anum == "-1" {
+                        if f[9 + 2 * g] == "MOD_FALLING" {
+                            let slot = vnum.parse::<usize>().ok();
+                            let start = slot.and_then(|n| grounded.get(&n).copied());
+                            let died = slot.and_then(|n| sv.bot_body(n)).map(|b| b.origin);
+                            if let Some(at) = start.or(died) {
+                                m.fall_spots.push((at, start.is_some()));
+                            }
+                        }
                         let v = tally(&mut m, o, vnum, vteam, &skill);
                         v.0.suicides += 1;
                         v.1.suicides += 1;
@@ -2544,6 +2569,15 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             }
             let num = slot.to_string();
             let body = sv.bot_body(slot);
+            match body.as_ref() {
+                Some(b) if b.playing && !b.dead && (b.on_ground || b.on_ladder) => {
+                    grounded.insert(slot, b.origin);
+                }
+                Some(b) if b.dead => {
+                    grounded.remove(&slot);
+                }
+                _ => {}
+            }
             let cover = sv.bot_cover_state(slot);
             let tactics = sv.bot_tactics(slot);
             let life = bots.entry(slot).or_default();
