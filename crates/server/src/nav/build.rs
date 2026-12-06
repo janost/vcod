@@ -153,9 +153,10 @@ impl NavGraph {
     /// 12.14), and paced mp_decoy's pit under its leaps out (11.8).
     /// Without the lip a leap is kept only as a plain jump edge its bot's
     /// own jump lands ([`Self::reprove_jumps`]). The same graph also drops
-    /// the edges past the follower's reach
-    /// ([`Self::drop_out_of_reach`]) and probes for mantles again off the
-    /// floors the last mantles' tops led to.
+    /// the walks up a slope too steep to stand on
+    /// ([`Self::drop_slope_climbs`]) and the edges past the follower's
+    /// reach ([`Self::drop_out_of_reach`]), and probes for mantles again
+    /// off the floors the last mantles' tops led to.
     #[expect(clippy::too_many_arguments)]
     pub fn build_opts(
         world: &CollisionWorld,
@@ -254,6 +255,7 @@ impl NavGraph {
         g.drop_shaky_jumps(world);
         g.drop_shaky_walks(world);
         if !lip {
+            g.drop_slope_climbs(world);
             g.drop_out_of_reach();
         }
         g.link_pockets(world, hazards, &inside);
@@ -905,6 +907,48 @@ impl NavGraph {
         });
         for (&(a, b), shaky) in jobs.iter().zip(shaky) {
             if shaky && self.walks_round(a, b) {
+                self.edges[a as usize].retain(|e| e.to != b);
+            }
+        }
+    }
+
+    /// Drops every plain walk edge that climbs more than a jump away from a
+    /// ladder whose walk from rest on its node slides or does not arrive
+    /// (CoD2's and CoD4's graphs, built without the lip):
+    /// a run carried up ground too steep to stand on, which lands only
+    /// straight from the node at the graph's pace. The follower reads any
+    /// climb over a jump as a ladder's (`Follower::rising`) and never walks
+    /// it again from the body. In mp_overgrown's gully at (400, -4440,
+    /// -205) bots ran up its 45.6 degree band and slid back down for the
+    /// rest of a fight (bot-navigation.md 3.13.86).
+    fn drop_slope_climbs(&mut self, world: &CollisionWorld) {
+        let mut jobs: Vec<(u32, u32)> = self
+            .edges_where(|e| !(e.jump || e.leap || e.crouched || e.mantle))
+            .filter(|&(a, b)| {
+                let (from, to) = (self.nodes[a as usize], self.nodes[b as usize]);
+                to.z > from.z + vcod_common::pmove::JUMP_HEIGHT
+                    && !ladder_near(&self.ladder_boxes, from)
+                    && !ladder_near(&self.ladder_boxes, to)
+            })
+            .collect();
+        jobs.sort_unstable();
+        let holds = par_map(&jobs, |&(a, b)| {
+            let (from, to) = (self.nodes[a as usize], self.nodes[b as usize]);
+            let mut trail = Trail::default();
+            let w = walk_sliding(
+                world,
+                from,
+                Some(Vec3::ZERO),
+                1.0,
+                to.truncate(),
+                Some(to.z),
+                Gait::Forward,
+                &mut trail,
+            );
+            matches!(w, Walked::Arrived(_, false)) && trail.slid.is_empty()
+        });
+        for (&(a, b), holds) in jobs.iter().zip(holds) {
+            if !holds {
                 self.edges[a as usize].retain(|e| e.to != b);
             }
         }

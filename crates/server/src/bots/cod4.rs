@@ -2433,4 +2433,35 @@ mod tests {
         );
         assert!(g.reaches(pool, site) && g.reaches(site, pool));
     }
+
+    /// mp_overgrown's gully at (400, -4440, -205): its east wall is a band
+    /// too steep to stand on, climbed only by a run straight from the node
+    /// at the graph's pace. The graph keeps no walk up it, and the gully
+    /// still reaches the top by the gentler way (bot-navigation.md 3.13.86).
+    #[test]
+    fn a_cod4_graph_keeps_no_walk_up_mp_overgrowns_steep_band() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_overgrown").unwrap();
+        let clip = zones.clip.clone().unwrap();
+        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
+        let probe = mantle_probe(clip, vcod_cod4::pmove::Rules::default());
+        let mut job = moving(|| {
+            crate::nav::NavJob::start_opts(
+                "cod4 mp_overgrown",
+                &world,
+                GRAPH_RULES,
+                Some(probe),
+                None,
+                LIP,
+            )
+        });
+        let g = job.poll(true).expect("the graph");
+        let foot = g.nearest([380.0, -4375.0, -217.0]).unwrap();
+        let top = g.nearest([427.0, -4373.0, -172.0]).unwrap();
+        assert!(g.nodes[top as usize].z > g.nodes[foot as usize].z + 40.0);
+        assert!(g.edge(foot, top).is_none(), "the walk up the band");
+        assert!(g.reaches(foot, top));
+    }
 }
