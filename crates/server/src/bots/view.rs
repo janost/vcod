@@ -209,6 +209,9 @@ pub struct BotView {
     pub leap: bool,
     /// On a jump edge, the body loses the ground next tick (`nav::lip_ahead`).
     pub lip: bool,
+    /// On a jump edge up, the body meets something before it rises to the
+    /// top's height where it stands (`nav::capped_under`): no pinned jump.
+    pub capped: bool,
     /// The jump edge is a crouched one (`nav::Follower::crouch_jumping`):
     /// hold crouch from the cmd after the jump until the body lands.
     pub crouch_jump: bool,

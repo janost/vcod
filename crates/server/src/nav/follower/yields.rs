@@ -253,8 +253,11 @@ impl Follower {
     /// another body keeps off where this one stood when it was held up
     /// (`rounding`: the spots the others' plans keep off, their own
     /// shunned bodies): two met head-on each walked its plan round the
-    /// other, let go together and met again (3.13.38). Returns whether the
-    /// plan was dropped.
+    /// other, let go together and met again (3.13.38). Nor in the air: let
+    /// go off a jump's foot, the plan made from the jump's apex took the way
+    /// back down, and a bot on mp_rocket's jump up to 379 at x 9024 fell
+    /// back into the gap at 342 (3.13.85). Returns whether the plan was
+    /// dropped.
     pub fn bodies_in_way(
         &mut self,
         g: &NavGraph,
@@ -269,6 +272,8 @@ impl Follower {
         };
         let gone = |s: &Vec3| !others.iter().any(|o| near(o.0, *s));
         if self.aside.is_none()
+            && (body.on_ground || body.on_ladder)
+            && !self.jumping(g)
             && !self.shunned.is_empty()
             && self.shunned.iter().all(gone)
             && !rounding.iter().any(|&r| near(r, self.shun_from))
@@ -826,6 +831,56 @@ mod tests {
         assert!(f.shuns(1));
         assert!(f.bodies_in_way(&g, back, Footing::STANDING, &his, &[]));
         assert!(!f.shuns(1));
+    }
+
+    /// A shunned body gone: the plan is not dropped for it in the air, nor
+    /// while a jump edge is under way, only once the body is on the ground
+    /// on a walk. Let go on the takeoff tick, a bot on mp_rocket's jump up
+    /// to 379 at x 9024 took a plan made from the apex back down into the
+    /// gap (bot-navigation.md 3.13.85).
+    #[test]
+    fn a_shun_is_let_go_only_on_the_ground_off_a_jump() {
+        let nodes: Vec<Vec3> = (0..6)
+            .map(|i| Vec3::new(i as f32 * 32.0, 0.0, 0.0))
+            .collect();
+        let edges: Vec<Vec<u32>> = (0..6u32)
+            .map(|i| {
+                [i.wrapping_sub(1), i + 1]
+                    .into_iter()
+                    .filter(|&n| n < 6)
+                    .collect()
+            })
+            .collect();
+        let mut g = NavGraph::from_parts(nodes, edges);
+        g.edge_mut(1, 2).unwrap().jump = true;
+        let (at, met) = (Vec3::new(8.0, 0.0, 0.0), Vec3::new(40.0, 0.0, 0.0));
+        let mut f = Follower {
+            path: vec![0, 1, 2, 3, 4, 5],
+            next: 1,
+            ..Follower::default()
+        };
+        let still = [(met, Vec3::ZERO)];
+        assert!((0..BODY_TICKS).any(|_| f.bodies_in_way(&g, at, Footing::STANDING, &still, &[])));
+        let gone = [(met + Vec3::Y * 96.0, Vec3::ZERO)];
+        let air = Footing {
+            on_ground: false,
+            ..Footing::STANDING
+        };
+        f.path = vec![0, 1, 2, 3];
+        f.next = 3;
+        assert!(!f.bodies_in_way(&g, at, air, &gone, &[]), "in the air");
+        f.next = 2;
+        assert!(
+            !f.bodies_in_way(&g, at, Footing::STANDING, &gone, &[]),
+            "on the jump's foot"
+        );
+        assert_eq!(f.path, [0, 1, 2, 3]);
+        f.next = 3;
+        assert!(
+            f.bodies_in_way(&g, at, Footing::STANDING, &gone, &[]),
+            "on a walk"
+        );
+        assert!(f.path.is_empty());
     }
 
     /// A corridor two nodes wide along +x, a guard standing still over node

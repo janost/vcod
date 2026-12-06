@@ -2713,6 +2713,10 @@ fn route_core<W: BotWorld>(
             view.lip = view.jump
                 && matches!((world, ps, view.waypoint), (Some(w), Some(ps), Some(to))
                 if crate::nav::lip_ahead(&w.collision, &ps, glam::Vec2::new(to[0], to[1]), defs));
+            view.capped = view.jump
+                && !view.leap
+                && matches!((world, ps, view.waypoint), (Some(w), Some(ps), Some(to))
+                if crate::nav::capped_under(&w.collision, &ps, to[2]));
             view.push_off = match (world, ps, view.waypoint) {
                 (Some(w), Some(ps), Some(to)) if ps.on_ladder => {
                     crate::nav::push_off(&w.collision, &ps, to.into(), defs)

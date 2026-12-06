@@ -399,7 +399,7 @@ impl Bot {
                 // walk, straight at the top, closes as far as it moves), and
                 // not in the air off a jump. A body set off from rest on a
                 // foot has not yet held its key (`nav::Follower::jump_wait`).
-                // No room test: the edge was proved again by this rule
+                // No room test ahead: the edge was proved again by this rule
                 // (`nav::NavGraph::reprove_jumps`). Read off the distance
                 // moved instead, a bot sliding along the rail over mp_ship's
                 // stair drop at (5402, 321, 344) jumped late, past it, into
@@ -433,7 +433,13 @@ impl Bot {
                 self.pin.before(armed, view.on_ground, under, || true)
                     || self
                         .pin
-                        .after(armed, stalled, view.on_ground, view.sliding, true, || true)
+                        // No pinned jump under a ceiling it cannot rise past:
+                        // held up by a body in mp_rocket's gap under the 442
+                        // ceiling, a bot jumped there, fell back and spent
+                        // its jump (bot-navigation.md 3.13.85).
+                        .after(armed, stalled, view.on_ground, view.sliding, true, || {
+                            !view.capped
+                        })
                         == crate::nav::PinTick::Jump
             };
             cmd.up = crate::nav::jump_key(view.on_ground, cue, self.jump_held);
