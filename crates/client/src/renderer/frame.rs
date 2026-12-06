@@ -1522,27 +1522,34 @@ impl Renderer {
                 world.static_models[world.soup_model[si] as usize]
                     && (culled || !world.coarse_lod[si])
             };
-            let ranges: Vec<IndexRange> = match &visible {
-                None => world
-                    .soup_ranges
+            if let Some((_, prop_ok)) = &visible {
+                props_drawn = prop_ok
                     .iter()
-                    .enumerate()
-                    .filter_map(|(si, r)| if shown(si) { *r } else { None })
-                    .chain(
-                        world
-                            .prop_ranges
-                            .iter()
-                            .filter(|&&(p, l, _)| lod_shown(p, l))
-                            .map(|&(_, _, r)| r),
-                    )
-                    .collect(),
-                Some((v, prop_ok)) => {
-                    props_drawn = prop_ok
+                    .zip(&prop_lod)
+                    .filter(|&(&ok, l)| ok && l.is_some())
+                    .count();
+            }
+            let key = matches!(frame.cull, CullMode::On)
+                .then(|| cull_key(frame.eye, &frame.view_proj, cod4_lod));
+            let held = key.is_some() && world.gathered_key == key && prop_lod == world.prop_lod;
+            let ranges: Vec<IndexRange> = if held {
+                Vec::new()
+            } else {
+                match &visible {
+                    None => world
+                        .soup_ranges
                         .iter()
-                        .zip(&prop_lod)
-                        .filter(|&(&ok, l)| ok && l.is_some())
-                        .count();
-                    world
+                        .enumerate()
+                        .filter_map(|(si, r)| if shown(si) { *r } else { None })
+                        .chain(
+                            world
+                                .prop_ranges
+                                .iter()
+                                .filter(|&&(p, l, _)| lod_shown(p, l))
+                                .map(|&(_, _, r)| r),
+                        )
+                        .collect(),
+                    Some((v, prop_ok)) => world
                         .soup_ranges
                         .iter()
                         .zip(&v.soups)
@@ -1555,10 +1562,11 @@ impl Renderer {
                                 .filter(|&&(p, l, _)| prop_ok[p as usize] && lod_shown(p, l))
                                 .map(|&(_, _, r)| r),
                         )
-                        .collect()
+                        .collect(),
                 }
             };
-            let same_world = ranges == world.gathered_from;
+            let same_world = held || ranges == world.gathered_from;
+            world.gathered_key = key;
             if same_world {
                 // last frame's moved brush models follow the world's part
                 world.gathered.truncate(world.world_gathered);
@@ -1679,10 +1687,9 @@ impl Renderer {
                     world.soup_ranges[si]
                         .is_some_and(|r| !world.dlights_of_batch[r.batch as usize].is_empty())
                 };
-                let lit: Vec<usize> = (0..world.soup_ranges.len())
-                    .filter(|&si| {
-                        takes(si) && shown(si) && visible.as_ref().is_none_or(|(v, _)| v.soups[si])
-                    })
+                let lit: Vec<usize> = (world.dlight_soups.iter())
+                    .map(|&si| si as usize)
+                    .filter(|&si| shown(si) && visible.as_ref().is_none_or(|(v, _)| v.soups[si]))
                     .collect();
                 let mut sets: Vec<(Option<usize>, glam::Mat4, Vec<usize>)> =
                     vec![(None, glam::Mat4::IDENTITY, lit)];
