@@ -2776,7 +2776,7 @@ million fragments at 44.4's 6 ns.
   its widest path's. `cod2_world.wgsl` already splits its paths by
   override constants (`LIT_FLAGS`). Whether a split cuts the CoD4 path
   under 64 VGPRs (4 waves), and whether that buys fill on this card, is
-  not measured.
+  not measured. 50 measures it: not kept.
 - `renderer::tests::wgsl_indexes_no_array_value_at_run_time` fails on
   44.4's pattern: an array value (a copied struct's array, an array in a
   by-value argument) indexed at run time. On 44.4's base it names
@@ -3081,3 +3081,70 @@ the GPU. INFERRED (the columns).
   in place (one indirect draw a range, or a multi-draw) would drop it
   and the upload, at the cost of about 7000 draws' arguments a frame;
   not tried.
+
+## 50. The entity pixel shader split by path: measured, not kept
+
+46.4 left the entity pixel shader at 84 VGPRs and 3 waves a SIMD, its
+widest path's. Same card, driver and fight as 47 (RADV RENOIR, Mesa
+26.3.1, closer to GPU-bound than a 780M), on 49's tip.
+
+### 50.1 The registers
+
+46.1's method (`RADV_DEBUG=shaderstats,nocache`), on one headless CoD4
+live test that draws bots (`cod4_live_saw_gunner_view`). Each variant is
+a scratch edit of `dynamic_model.wgsl`'s `fs_main`. VERIFIED (shader
+stats, ours):
+
+| `fs_main` | VGPRs | waves | instructions |
+|---|---|---|---|
+| as built, every path | 84 | 3 | 2034 |
+| the probe path alone (no `F_OBJECTIVE` arm, no plain arm) | 64 | 4 | 1925 |
+| the CoD4 set alone (`cod4_model` called directly) | 64 | 4 | 1599 |
+| the CoD4 set, CoD2 fog fixed on | 64 | 4 | 1559 |
+
+The vertex shader stays at 84. VERIFIED (the stats). The probe path
+alone meets 46.4's bar. The CoD4 set alone cuts instructions, not
+registers.
+
+### 50.2 The split
+
+- An `override ENT_PROBE: bool` in `fs_main`: with it on, the objective
+  arm folds away and the probe arm is taken. The entity pipeline key
+  gained a probe bit, set where the stage's flags carry `F_COD2_PROBE`
+  and not `F_OBJECTIVE`, and the world pipeline of such a key set the
+  constant. A view model kept every path. Stock CoD2 models need two
+  more prewarmed keys: the opaque and the `SrcAlpha OneMinusSrcAlpha`
+  forms of a probe stage. VERIFIED (the census
+  `cod2_model_pipelines_cover_every_stock_model` on CoD2 1.3).
+- The probe pipelines' pixel shader then held 64 VGPRs at 4 waves, in
+  1925 instructions. The other pipelines kept 84. VERIFIED (the stats).
+- Frames: 93 of 93 CoD4 live frames have the same digest as 49's tip
+  (`cod4_live`, 112 passed). A CoD2 demo on mp_toujane drew 10 of 10
+  frames the same with the constant on and off, but no probe entity
+  was in view. VERIFIED (the digests, ours).
+
+### 50.3 What it buys
+
+The MG fight, 60 bots, 60 s, base (49's tip) against the split, three
+runs a side alternated. `ents` is the entity GPU group on every kept
+frame, `frags` its fragments. VERIFIED (live runs on the card, ours):
+
+| run | fps | >25 ms a minute | `ents` ms | `ents` frags | ns a fragment |
+|---|---|---|---|---|---|
+| base 1 | 80.8 | 0.0 | 1.328 | 206.6k | 6.43 |
+| split 1 | 80.7 | 0.0 | 0.981 | 138.3k | 7.09 |
+| base 2 | 75.4 | 1.2 | 1.198 | 175.4k | 6.83 |
+| split 2 | 80.0 | 0.0 | 1.314 | 254.5k | 5.16 |
+| base 3 | 84.1 | 8.4 | 0.988 | 276.3k | 3.58 |
+| split 3 | 80.9 | 2.4 | 0.980 | 143.4k | 6.84 |
+
+- The two sides overlap in every column. Turned frames' `ents` read
+  1.10-1.21 ms against 1.02-1.23. VERIFIED (the runs).
+- `ents` does not follow its fragments: base 3 shaded 276k in 0.99 ms
+  and base 1 206k in 1.33. The bodies' vertex work (60 skinned bodies,
+  through a vertex shader still at 84 VGPRs) and their draws, not the
+  pixel shader's waves, set the group's time in this fight. INFERRED
+  (the columns).
+
+So nothing is changed. A body filling the screen, where the pixel
+shader would carry `ents`, was not measured.
