@@ -11486,6 +11486,114 @@ the same totals: stalled 1033 > 823, falls 31 > 31, deaths less kills
 Left open: the step's south end that a bot walking to 3439 runs off, mp_strike's crease
 reached by a fight's footwork, and the two ladders above.
 
+### 3.13.79 mp_ship's ledge heads: the route's keys kept in the air off them, measured and held, 2026-12-05
+
+Retail has no bots; measured on vcod-server only, release, 1.1,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, against master ed5bbd493. 3.13.77's
+first open item: a body sent off the heads 5607 (3359, 512, 352) and
+5385 (3359, -384, 352) for the ledge nodes 13111 (3399, 508, 320) and
+13099 (3399, -380, 320) with an enemy in view. I traced it with a
+temporary print, per tick, of every body in a box round each head (body,
+velocity, ground and rungs, waypoint, enemy, engaged, keys) and of every
+body that came 250 under the last ground or rungs it stood on, with that
+spot and whether an enemy was in view there; the print leaves the play
+alone (its `ship4` rows are the baseline's).
+
+**The fight's keys in the air.** VERIFIED (the print):
+
+- `ship2` seed 80 (bot 7) leaves the deck at (3373, 511.4) at 190
+  units/s, engaged, the waypoint 13111. On the ground its footwork closes
+  in (`forward` 115). In the air the fight's keys read 0 and 0 every
+  tick, the body keeps its 191 to x 3430 at z 316 and falls past the
+  ledge.
+- A fight's keys own the cmd in the air as on the ground
+  (`Bot::think_wander`: `engage`'s footwork, `cover_engage`, the step
+  aside), and `keep_off_brink` reads nothing there (`BotView::brink` is
+  felt standing only). The route's keys at the node pull the body back
+  once it passes the node (3.13.77, "The ledge's catch").
+- Over the four ship sets, master's 367 falls off the two heads' decks
+  sort by what was in view as the body left the deck, its pace there
+  (over 150 units/s or not) and where it came down (past x 3420 or
+  short):
+
+| Class | master |
+|---|---|
+| enemy in view, fast, past the ledge | 95 |
+| enemy in view, slow, short | 45 + 14 (plan turned back for the head in the air) |
+| enemy in view, slow, past | 43 |
+| no enemy, fast, short | 40 |
+| no enemy, fast, past, plan turned back | 39 |
+| the rest | 91 |
+
+**The rule.** `BotView::ledge_head` reads true on the ground within
+`HEAD_NEAR` of a `by_ladder_ledge` head (`by_ledge_head`, the probe
+`brink_probe` already ran). A bot that last stood on the ground or the
+rungs by such a head (`Bot::off_ledge_head`) keeps the route's forward
+and right keys in the air while it steers, turned to the aim
+(`walk::rekey`, as a `bas` blast's clearing does), and the fight keeps
+the view, the trigger and the stance keys. `BotWorld::HOLDS_LADDER_HEADS`
+turns it on, off for CoD2 and CoD4, so only mp_ship's rows move.
+`bots::walk::tests::in_the_air_off_a_ledge_head_the_route_keys_hold`
+fails with the rule off. VERIFIED (the test, run each way).
+
+The builds I measured on the four ship sets: stalled, falls, deaths less
+kills, and from the print the falls off the two heads' decks, the fast
+ones with an enemy in view that came down past the ledge, and the
+lethal falls off the heads (a death after the fall print). VERIFIED (the
+runs, the print):
+
+| Build | Stalled | Falls | Deaths less kills | From the heads' decks | Enemy, fast, past | Lethal off the heads |
+|---|---|---|---|---|---|---|
+| master | 302 | 30 | 32 | 367 | 95 | 6 |
+| the route's keys in the air in every fight | 439 | 29 | 34 | 270 | 16 | - |
+| only off a ledge head (the branch) | 450 | 38 | 39 | 239 | 10 | 8 |
+
+- The every-fight build ran before the print counted deaths ("-"); it
+  moves every CoD4 and mp_rocket row as well, so I measured the
+  ledge-head build only.
+- The rule takes out the class it was written for (95 to 10) and a third
+  of the falls off the heads' decks. The lethal ones off the heads do not
+  go down. Of the branch's 8: 4 left the deck under the fight's keys on
+  the ground, stopped at the lip with the body still moving (`ship1r`
+  seeds 4 and 9, 183 and 69 units/s) or strafing off it (`ship1r` 22,
+  `ship2` 136); 2 had the plan turned back for the head in the air
+  (`ship2` 120, `ship3` 214); 1 ran south of the catch line under the
+  route's keys (`ship2` 134, y -388); 1 was stopped in the air by a
+  teammate on the ledge (`ship2` 121). Four of them (`ship2` 120 and 121,
+  `ship3` 214, `ship1r` 4) are master's own. VERIFIED (the print).
+- The other lethal falls lie where 3.13.77 found them: the ladder head at
+  (4990, 516, 375), the hold's rim near (4790, ±100, 340..400) and
+  (4224, -175..348, 335), the crow's nest and its spar near (4920, 17, 1254), (3840, 13, 800) and
+  (3636, -344, 624). INFERRED: every ship match is redrawn, and the
+  totals swing by more than the heads hold.
+
+**Measured** against the ed5bbd493 baseline: stalled, gated, kills,
+deaths, falls, suicides. VERIFIED (the runs, `compare.sh`):
+
+| Set | master | the branch |
+|---|---|---|
+| `ship1` | 114, 149, 13040, 13043, 2, 3 | 168, 221, 13059, 13067, 8, 8 |
+| `ship2` | 85, 109, 12819, 12830, 10, 11 | 9, 29, 12908, 12920, 12, 12 |
+| `ship3` | 42, 140, 12964, 12973, 9, 9 | 124, 140, 12949, 12957, 7, 8 |
+| `ship1r` | 61, 171, 12999, 13008, 9, 9 | 149, 243, 12907, 12918, 11, 11 |
+| `stalls` | 83, 0, 0, 1, 1, 0 | 83, 0, 0, 1, 1, 0 |
+| the rest of `default`, `cod4census`, `rocket_re` | 648, 351417, 69950, 70402, 0, 422 | the same |
+| Total | 1033, 351986, 121772, 122257, 31, 454 | 1181, 352050, 121773, 122265, 39, 461 |
+
+- The branch fails the merge rule on all three: stalled 1033 to 1181,
+  falls 31 to 39, deaths less kills 485 to 492. Every row but the four
+  ship sets plays the baseline's, `stalls` included: the rule moves no
+  CoD4 row (`HOLDS_LADDER_HEADS` off) and no other measured map holds a
+  `by_ladder_ledge` head. VERIFIED (the runs). The stalls move in single
+  matches away from the heads (`ship1` seed 44, 157; `ship1r` seed 8,
+  63). INFERRED: the redraw, as in 3.13.77.
+
+Held: the rule fails the merge rule. It is held on its branch, not
+merged. Left open: a fight's stopped keys at the lip still let a body
+running at the drop slide off it at 40 to 100 units/s and fall short into
+the shaft (the "enemy in view, slow, short" class), and 3.13.77's own
+items. VERIFIED (the print) for the first.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
