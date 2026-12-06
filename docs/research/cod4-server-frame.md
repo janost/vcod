@@ -1548,7 +1548,8 @@ them land near a tick. INFERRED (the runs).
   workers spin on cores the client wants. INFERRED.
 - A bot pool worker spins up to 4 ms after each job and reads the clock
   every turn (`par::PoolState::work`): a tenth of the base profile's
-  samples, on the workers. VERIFIED (the profile). Not measured beside the client.
+  samples, on the workers. VERIFIED (the profile). Not measured beside
+  the client. 14.8 measures both beside the client: not kept.
 
 ### 14.7 The pool's spin, measured by CPU time
 
@@ -1581,3 +1582,46 @@ runs between `wake` and `rest` inside a pass, so on this box it is a
 small part of the process's CPU. Nothing changed in the code. The gain
 the 14.6 profile hints at, power and cores beside the client, needs the
 laptop and the MG fight. INFERRED (the runs).
+
+### 14.8 The spin and eight threads beside the client
+
+14.7 left the gain to measure beside the client. The card and box are
+the Renoir laptop's: an AMD Radeon Graphics iGPU (RADV RENOIR, radv,
+Mesa 26.3.1) on a 15 W Ryzen 7 PRO 5850U (8 cores, 16 threads), the
+server and the client on one machine, 2026-12-06.
+
+- The fight: `cod4-client-perf.md` 44.1's MG fight, 60 bots on
+  mp_carentan `war`, the client as axis on the crouched SAW, 60 s a run,
+  `VCOD_TICK_PROFILE_MS=25` on the server. One release build with a
+  scratch knob, not committed, for 14.7's `v2` (the clock read every
+  256th spin turn, `SPIN` 1 ms); `VCOD_BOT_THREADS=8` for eight threads.
+  The sides alternated a run at a time: base, `v2` and eight threads for
+  three rounds, then base and `v2` for three more.
+- Columns: fps and client frames over 25 ms a minute as
+  `tools/cod4_perf.sh` prints them; server ticks over 25 ms inside the
+  frame profile's kept window (its first 10 s dropped), and how many of
+  them the bots' head led (`head/bots` over half the tick).
+
+VERIFIED (live runs on the card, ours):
+
+| side | fps | frames > 25 ms a minute | ticks > 25 ms (bots-led) | longest tick ms |
+|---|---|---|---|---|
+| base | 76.1, 74.4, 84.2, 78.3, 81.0, 74.0 | 0, 4.8, 0, 0, 0, 2.4 | 4 (4), 12 (12), 2 (1), 6 (4), 4 (3), 6 (5) | 26.6-31.9 |
+| `v2` | 79.1, 79.8, 78.1, 78.9, 79.3, 80.5 | 0, 3.6, 2.4, 1.2, 1.2, 3.6 | 2 (1), 4 (4), 5 (4), 5 (3), 12 (11), 1 (1) | 26.6-39.9 |
+| 8 threads | 76.7, 76.4, 78.9 | 2.4, 14.3, 4.8 | 4 (4), 13 (12), 7 (7) | 27.5-34.9 |
+
+`bot_match` seed 1, `GAME=cod4`, mp_carentan, 60 bots, 1200 ticks,
+`JOBS=1`, `DIGEST=1` gives `5c04faa24a40c065` under all three, 14.7's
+digest. VERIFIED (the runs).
+
+- `v2` against base: 29 long ticks against 34 over six runs, fps 79.3
+  against 78.0 on average, client frames over 25 ms 2.0 a minute
+  against 1.2. Each side's own runs spread wider than the gap (base 2
+  to 12 long ticks, `v2` 1 to 12). VERIFIED (the columns).
+- Eight threads: 24 long ticks over three runs against base's 18 over
+  its first three, and the most client frames over 25 ms of any run
+  (14.3 a minute). VERIFIED (the columns). The extra workers share the
+  laptop's 8 cores with the client's threads. INFERRED.
+
+So nothing is changed: `SPIN` stays 4 ms with its clock read every turn,
+and `MAX_THREADS` stays 4.
