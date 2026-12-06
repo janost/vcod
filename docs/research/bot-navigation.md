@@ -11483,7 +11483,7 @@ kills is its own suicides. Measured again on master ed5bbd493, it gives
 the same totals: stalled 1033 > 823, falls 31 > 31, deaths less kills
 485 > 488. VERIFIED (the runs, `compare.sh`).
 
-Left open: the step's south end that a bot walking to 3439 runs off, mp_strike's crease
+Left open: the step's south end that a bot walking to 3439 runs off (3.13.81), mp_strike's crease
 reached by a fight's footwork, and the two ladders above.
 
 ### 3.13.79 mp_ship's ledge heads: the route's keys kept in the air off them, measured and held, 2026-12-05
@@ -11593,6 +11593,66 @@ merged. Left open: a fight's stopped keys at the lip still let a body
 running at the drop slide off it at 40 to 100 units/s and fall short into
 the shaft (the "enemy in view, slow, short" class), and 3.13.77's own
 items. VERIFIED (the print) for the first.
+
+### 3.13.81 CoD4 mp_carentan's step under the hill's wall: the walk past 3439, traced, gone on master, 2026-12-06
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master c14c47158, whose bot rows are
+the 1b1603f40 baseline's. 3.13.78 left open the walk south along the
+z 27 step under the wall that ran past 3439 (1056, 100, 27) and off the
+step's end. Traced with a temporary per-tick print of each bot in
+3.13.78's box: origin, ground, velocity, waypoint, stop, jump, the
+mantle flag, the waypoint's node and the next, and the plan's next five
+edges with each one's kind and landing; then the cmd (view yaw, forward
+and right keys, `pm_flags`, the mantle's flags) and the think's walked
+and final yaw with the fight's state. VERIFIED (the print) for every
+run below.
+
+**The cause, on 84633bc2d.** `koth` seed 6, bot 1 walks 3067 to 3439
+pressed on the face at x 1055.9, at 182 units/s. The follower passes
+3439 at (1055.9, 101.9, 27.1): within `REACH` (24), and the edge on is
+a mantle that rises, so neither `JUMP_PASS` nor `DROP_PASS` holds it.
+The mantle's landing (1072, 100, 70) lies 16 flat of the body, so the
+flat `mantle_landed` read the foot as landed (3.13.78), and the
+waypoint became the top node 9579 (1056, 89, 68), 13 on along the run.
+The body ran on at full pace off the step's end, off the ground at
+y 92.6, down to (1055.9, 48, -7.9), and walked back under 3439's edge to
+(1055.9, 85..95, -7.9) with the top node still its waypoint, until the
+plan dropped. So the walk's aim carried the body past the foot, not
+the pace at a drop or `DROP_PASS`. INFERRED (the code against the
+print). Seed 7, bot 1 runs off twice: once
+on the walk in from 3438 (1022, 126, 27), turning late onto the line
+to 3439 and leaving the ground at (1041.7, 101.9) before 3439 is
+reached; once, back up on the step, with 9579 its waypoint as in seed 6.
+VERIFIED (the print).
+
+**On master.** 3.13.78's height test reads the foot, 43 under the
+landing, as not landed: the bot steers at the landing, east into the
+face, and pmove offers the climb on the step. `koth` seeds 1 to 48 and
+`war`, `sd`, `sab` and `dom` seeds 1 to 12 on mp_carentan, 96 matches,
+hold 6 walks along the step toward 3439. VERIFIED (the print):
+
+- 4 climb: `koth` seed 2 bots 0 and 5, seed 24 bot 4, seed 43 bot 1.
+  Seed 2's bot 5 passes 3439 at (1055.7, 105.5) at 168 units/s, and
+  the mantle takes the body at (1055.9, 99.4, 27.1), on the step.
+- 1 stops: `koth` seed 11 bot 5, in from 3438, comes to rest at
+  (1050.2, 106.1, 27.1) for 10 ticks and plans the mantle at 2683.
+- 1 runs off: `koth` seed 48 bot 3 at (1055.9, 125.2, 27.1), 25 short
+  of 3439. An enemy comes into view; `engage` turns the view onto it
+  (yaw -90 to -144 over 10 ticks) and keys its strafe (forward 0, right -127). The
+  strafe drives the body south along the face at 131 to 189 units/s
+  off the step's end at y 89, down to (1055.9, 48, -7.9). The follower
+  drops the plan there and plans up by 4543 (1055, 92, -8) and the jump
+  to 3067 in the air; no body stands under 3439's edge.
+
+The 1b1603f40 baseline holds no stalled CoD4 census row on mp_carentan
+and no stall line there. VERIFIED (`rows.tsv`, the stall lines).
+
+No code: on master the follower's walk stops on the step or climbs.
+Left open: a fight's strafe that carries a CoD4 body off a ledge.
+`keep_off_brink` (3.13.71) stops footwork only by CoD1 and UO ladder
+heads (`HOLDS_LADDER_HEADS` off for CoD4). The drop here is 35 units and
+costs a detour, not a stall. VERIFIED (the code, the print).
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
