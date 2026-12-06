@@ -210,6 +210,8 @@ Each tick a bot does the first of these that applies:
 4. Stuck for 10 s where the graph knows no way out (on CoD1 also in a pit
    no walk or jump leaves), or with nothing to fire for 10 s: it kills
    itself to respawn, except where a death sits out the round (`sd`, `re`).
+   CoD4's `kill` needs `sv_cheats`, so there the bot picks spectator in
+   the team menu, which kills it, and then picks its team again.
 5. In a grenade throw: it switches to the grenade, pulls back, cooks
    where the game has a cook, throws and switches back.
 6. Otherwise it fights an enemy, plays the objective, or roams toward

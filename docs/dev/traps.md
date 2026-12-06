@@ -1613,21 +1613,20 @@ otherwise.
   mp_overgrown's slope, 105 stalled bot-ticks in one match. Keying the
   walk's turned views whole was measured and held, because the census's
   stalls rose (bot-navigation.md 3.13.44).
-- 1.7's `kill` wants `sv_cheats`, so a CoD4 bot's wedge `kill` is
-  refused and a bot held in a crease stays to the match's end.
-  mp_strike's crease at (-1763.1, -905.7, 22.0) holds a body on retail
-  too. A way out through the team menu (`spectator`, then the team once
-  the level has the bot spectating) was measured and held twice: alone
-  the census's stalls did not fall, and where a census match reached the
-  crease its suicides raised deaths less kills. The stock menu thread
-  waits on one `menuresponse` at a time, so a second `mr` in the same
-  frame is lost (bot-navigation.md 3.13.44.4, 3.13.44.6, 3.13.78).
-- A bot on a mantle edge runs at the probe's landing until it stands
-  within `MANTLE_LANDED` of it, flat. Under a thin lip the foot is
-  already that near: on mp_carentan's wall at (1071, 155, 27..68) a bot
-  at the foot steered at the node over its head, not into the face. A
-  height test added to the flat one moved 1014 of the census's 1260
-  matches and was held (bot-navigation.md 3.13.78).
+- 1.7's `kill` wants `sv_cheats`, so a CoD4 bot held in a crease leaves
+  through the team menu (`BotWorld::respawn`): `spectator`, then its team
+  once the level has it spectating. The stock menu thread waits on one
+  `menuresponse` at a time, and a second `mr` in the same frame is lost.
+  A dry bot's `kill` still goes out and is refused. mp_strike's crease at
+  (-1763.1, -905.7, 22.0) holds a body on retail too. Each such respawn
+  adds a suicide (bot-navigation.md 3.13.44.4, 3.13.78).
+- A CoD4 bot on a mantle edge runs at the probe's landing until it stands
+  within `MANTLE_LANDED` of it, flat, and up within `STEPSIZE` of its
+  height (`mantle_landed`). Under a thin lip the foot is already near
+  flat: on mp_carentan's wall at (1071, 155, 27..68) a flat test alone
+  sent a bot at the foot at the node over its head, not into the face.
+  The height test moves 1014 of the census's 1260 matches
+  (bot-navigation.md 3.13.78).
 - A CoD4 bot held at rest in the air jumps when pmove offers a mantle
   (`BotView::climb_offered`, the mantle hint). mp_citystreets' curb pin
   at (4735.4, 612.6, -3.6) holds a body under every move key, on retail

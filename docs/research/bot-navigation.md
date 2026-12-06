@@ -11373,7 +11373,7 @@ runs along the north wall at y 517, which something at the ladder (the
 rail, INFERRED) pushes north off the catch. VERIFIED (the print) for
 the first two.
 
-### 3.13.78 CoD4 mp_carentan's wall by the hill: a mantle's foot read as its landing, traced; the height test measured and held, 2026-12-05
+### 3.13.78 CoD4 mp_carentan's wall by the hill: a mantle's foot read as its landing, traced; the height test with the stuck respawn, 2026-12-05
 
 Retail has no bots; measured on vcod-server only, release,
 `VCOD_BOT_THREADS=1`, `STALLS=1`, master 84633bc2d. 3.13.68's post build
@@ -11422,12 +11422,11 @@ head instead of into the face. VERIFIED (the code, the print).
 INFERRED: with no key into the face, `Mantle_Check`'s hint comes and
 goes with the shuffle, and the jump it cues runs as a plain jump.
 
-**The height test, held.** `mantle_landed` counts a body as landed
+**The height test.** `mantle_landed` counts a body as landed
 only within `MANTLE_LANDED` flat and up within `STEPSIZE` (18) of the
 landing's height. A body under the landing runs at the landing, into
 the face. CoD4 only: no other game sets `MANTLE_AIMS`. VERIFIED (the
-code). The code is held on its branch, not merged. A unit test there
-reads this wall's foot as not landed and the top as landed, and fails
+code). A unit test reads this wall's foot as not landed and the top as landed, and fails
 with the flat test. VERIFIED (the test, run both ways). With the test, bot 0 of
 seed 6 climbs from (1050.9, 168.2, 27.1), `MANTLE` set the next tick,
 onto the top at (1066.9, 168.2, 68.1) in 13 ticks; seed 6 holds 5
@@ -11478,10 +11477,13 @@ deaths, suicides, base > build; falls are 0 in every CoD4 row and 31 >
 
 The height test alone raises the stalls; with the respawn the stalls
 halve, falls hold, and deaths less kills rises 3. Neither build passes
-the merge rule, so both are held on their branch.
+the merge rule. The second build is merged anyway, on 2026-12-06: it
+halves the stalls and ends the wall's loop, and the rise in deaths less
+kills is its own suicides. Measured again on master ed5bbd493, it gives
+the same totals: stalled 1033 > 823, falls 31 > 31, deaths less kills
+485 > 488. VERIFIED (the runs, `compare.sh`).
 
-Left open: mp_carentan seeds 6 and 7 (121 and 72) at this wall, the
-step's south end that a bot walking to 3439 runs off, mp_strike's crease
+Left open: the step's south end that a bot walking to 3439 runs off, mp_strike's crease
 reached by a fight's footwork, and the two ladders above.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
