@@ -2666,6 +2666,7 @@ do not name their range: an indirect draw per batch with its arguments
 written each frame, every batch the run can hold recorded whether in
 view or not. That trades the 1.7 ms of `encode` and `finish` for empty
 draws on the GPU, unmeasured.
+48 measures it: not kept.
 
 ### 45.5 Why the sun shadow redraws in full on a turn
 
@@ -2910,3 +2911,68 @@ the build. INFERRED (the columns).
 - The far partition's static models: 737 draws for 40.8k triangles,
   0.22 ms. Not sorted.
 - A layer that held over a turn (45.5) is still not done.
+
+## 48. World bundles over a turned view: measured, not kept
+
+45.4 left the idea of a world run that held across a turn: an indirect
+draw per batch, its arguments written each frame, every batch the run
+can hold recorded whether in view or not. Same card, driver and fight as
+47 (RADV RENOIR, Mesa 26.3.1, closer to GPU-bound than a 780M), on 47's
+tip.
+
+### 48.1 The method
+
+- A scratch build, not committed, made one bundle of every world batch
+  of the map (3090 on mp_carentan) in `order_draws`' order, each through
+  `emit_world_draw` with its pipeline and groups and an indexed indirect
+  draw whose arguments are zero, and ran it in the main pass before the
+  first world run of every frame (`VCOD_IND_BENCH=1`), its arguments
+  written each frame. Its GPU time is its own group's. The bundle holds
+  3090 draws, 346 pipeline sets and 4013 group binds. VERIFIED (the
+  scratch log).
+- That is the cost the idea adds to the main pass on every frame, held
+  or turned: the bundle a run would replay, with no range in it. The
+  prepass would add a second.
+- A second scratch counter compared each turned frame's gathered
+  ranges with the last frame's, batch by batch.
+
+### 48.2 What it costs
+
+The MG fight, 60 bots, 60 s, the same binary three runs a side
+alternated, side b with the bench. "Turned" is `cull` over 0.2 ms.
+VERIFIED (live runs on the card, ours):
+
+| run | bench GPU ms | held `encode` | held `finish` | turned `encode` | turned `finish` | fps |
+|---|---|---|---|---|---|---|
+| a 1 | | 1.40 | 2.46 | 1.90 | 3.01 | 76.3 |
+| b 1 | 0.342 | 1.26 | 4.53 | 1.68 | 4.99 | 70.3 |
+| a 2 | | 1.22 | 2.16 | 1.88 | 3.17 | 74.0 |
+| b 2 | 0.352 | 1.20 | 4.32 | 1.62 | 4.93 | 73.2 |
+| a 3 | | 1.37 | 2.52 | 1.86 | 3.08 | 76.5 |
+| b 3 | 0.346 | 1.25 | 4.45 | 1.71 | 4.85 | 71.2 |
+
+- The bundle costs 1.9-2.2 ms of `finish` on every frame and 0.34-0.36
+  ms of GPU. wgpu replays a bundle's commands into the driver at
+  `finish`, each bind group's resources tracked, so a bundle is not free
+  to execute, only to record. INFERRED (wgpu-core's bundle execution;
+  the columns).
+- A turned frame costs 0.5 ms of `encode` and 0.6 of `finish` over a
+  held one in these runs (side a). The idea would save at most that on
+  turned frames and pay about 2 ms on all of them. VERIFIED (the
+  columns).
+
+### 48.3 Why the runs change on a turn
+
+On 900 gathers of one run (each a frame whose ranges changed), 888
+batches were in view on average; 852 changed their ranges from the last
+frame, and 852 their index count. Of the runs of 32 batches in batch
+order, 0.7 of 27 held. VERIFIED (scratch counters, ours). A material's
+batch holds its soups across the whole map, so a turn changes nearly
+every batch in view. A layout that gave each batch a fixed place in the
+index buffer, so a draw's first index held over a turn, would still
+change nearly every draw's count, and every run with it. INFERRED (the
+counts).
+
+So nothing is changed: a turned frame replays its world runs. Fewer
+draws a run (the gather already joins a batch's soups into one draw)
+or a cheaper `finish` (wgpu's tracking) are where the 1.1 ms is.
