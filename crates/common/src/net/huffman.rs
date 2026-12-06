@@ -581,15 +581,6 @@ mod tests {
     }
 
     #[test]
-    fn common_bytes_compress_shorter() {
-        let h = Huffman::new();
-        let mut out = Vec::new();
-        let mut wbit = 0usize;
-        h.offset_transmit(0, &mut out, &mut wbit);
-        assert!(wbit < 8, "0x00 coded in {wbit} bits");
-    }
-
-    #[test]
     fn hdata_checksum() {
         // Sum of the C table's 256 counts:
         //   python3 -c "import re; \

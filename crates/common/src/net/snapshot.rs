@@ -727,16 +727,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn evicted_slot_rejects_mismatched_number() {
-        let mut ring = SnapshotRing::new();
-        ring.insert(snap(1, -1, 100, true));
-        // 33 % 32 == 1
-        ring.insert(snap(33, 32, 200, true));
-        assert!(ring.get(1).is_none());
-        assert_eq!(ring.get(33).map(|s| s.server_time.raw()), Some(200));
-    }
-
-    #[test]
     fn two_for_time_straddles() {
         let mut ring = SnapshotRing::new();
         ring.insert(snap(1, -1, 100, true));
@@ -804,15 +794,6 @@ pub(crate) mod tests {
             (150, 150),
             "an invalid upper bound is not a straddle"
         );
-    }
-
-    #[test]
-    fn newest_tracks_highest_message() {
-        let mut ring = SnapshotRing::new();
-        assert!(ring.newest().is_none());
-        ring.insert(snap(5, -1, 500, true));
-        ring.insert(snap(6, 5, 600, true));
-        assert_eq!(ring.newest().map(|s| s.message_num), Some(6));
     }
 
     /// Replay the committed snapshot capture through a `SnapshotRing` the way

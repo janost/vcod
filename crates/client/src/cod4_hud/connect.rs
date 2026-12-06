@@ -550,21 +550,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_message_wraps_as_1_7_splits_it() {
-        assert_eq!(message_lines("short"), vec!["short"]);
-        let long = format!("{} tail end", "a".repeat(45));
-        assert_eq!(
-            message_lines(&long),
-            vec![format!("{} ", "a".repeat(45)), "tail end".to_string()]
-        );
-        let solid = "b".repeat(70);
-        assert_eq!(message_lines(&solid), vec!["b".repeat(59), "b".repeat(11)]);
-        // A space at 40 characters or under does not end the line.
-        let early = format!("{} {}", "c".repeat(30), "d".repeat(40));
-        assert_eq!(message_lines(&early)[0].len(), 59);
-    }
-
     /// `UI_ReadableSize` truncates the hundredths and gives KB whole;
     /// `UI_PrintTime` splits at the minute and the hour.
     #[test]

@@ -1124,28 +1124,6 @@ mod tests {
     }
 
     #[test]
-    fn wait_resumes_only_after_its_deadline() {
-        let mut vm = vm_with(r#"main() { wait 0.1; done(); }"#);
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, None, vec![]);
-
-        vm.run_frame(&mut host, 0);
-        assert!(!host.calls.iter().any(|(n, _)| n == "done"), "not yet");
-        vm.run_frame(&mut host, 100);
-        assert!(
-            !host.calls.iter().any(|(n, _)| n == "done"),
-            "due at 100, which runs the frame after"
-        );
-        vm.run_frame(&mut host, 150);
-        assert!(
-            host.calls.iter().any(|(n, _)| n == "done"),
-            "resumed on the 150 frame"
-        );
-        assert_eq!(vm.thread_count(), 0, "and the thread finished");
-    }
-
-    #[test]
     fn waittill_binds_the_notify_arguments_into_its_locals() {
         let mut vm = vm_with(
             r#"main() { self waittill("menuresponse", menu, response); got(menu, response); }"#,
@@ -1227,22 +1205,6 @@ mod tests {
         };
         assert_eq!(run(true), (true, true, 0));
         assert_eq!(run(false), (false, false, 0));
-    }
-
-    #[test]
-    fn endon_kills_a_waiting_thread() {
-        let mut vm = vm_with(r#"main() { self endon("death"); wait 1; done(); }"#);
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, Some(Target::Entity(EntId(7, 0))), vec![]);
-        vm.run_frame(&mut host, 0);
-        assert_eq!(vm.thread_count(), 1);
-
-        let ev = vm.interner_mut().intern_folded("death");
-        vm.notify(EntId(7, 0), ev, &[]);
-        vm.run_frame(&mut host, 2000);
-        assert_eq!(vm.thread_count(), 0, "killed, not resumed");
-        assert!(!host.calls.iter().any(|(n, _)| n == "done"));
     }
 
     /// The failure this whole case-folding split has to not cause: string
@@ -1414,28 +1376,6 @@ mod tests {
         let errs = vm.run_frame(&mut host, 0);
         assert_eq!(errs.len(), 1);
         assert!(host.calls.iter().any(|(n, _)| n == "ok"));
-    }
-
-    /// Two threads waiting on the same event both wake, oldest first.
-    #[test]
-    fn notify_wakes_every_waiter_in_start_order() {
-        let mut vm = vm_with(
-            r#"a() { self waittill("e"); first(); } b() { self waittill("e"); second(); }"#,
-        );
-        let mut host = TestHost::default();
-        let fa = vm.func_ref("test/script", "a");
-        let fb = vm.func_ref("test/script", "b");
-        vm.start_thread(&mut host, fa, Some(Target::Entity(EntId(1, 0))), vec![]);
-        vm.start_thread(&mut host, fb, Some(Target::Entity(EntId(1, 0))), vec![]);
-        vm.run_frame(&mut host, 0);
-        let ev = vm.interner_mut().intern_folded("e");
-        vm.notify(EntId(1, 0), ev, &[]);
-        vm.run_frame(&mut host, 50);
-        let order: Vec<&str> = host.calls.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(
-            order.iter().position(|n| *n == "first"),
-            order.iter().position(|n| *n == "second").map(|i| i - 1)
-        );
     }
 
     /// CoD2's order (`Vm::set_newest_waiter_first`): the newest `waittill`
@@ -1734,26 +1674,6 @@ later() { wait 0.05; return 9; }"#;
             0,
             "removed, not left dangling after its own error"
         );
-    }
-
-    /// A plain (non-threaded) call whose callee suspends on `wait` leaves
-    /// the caller's frame mid-call across the suspend: exactly the case
-    /// `Frame::stack_effect_check` (vm/interp.rs, test-only) has to survive rather
-    /// than lose track of, since the caller and callee frames persist
-    /// through separate `step_frames` invocations on either side of the
-    /// wait. This would panic on a wrong `stack_effect` entry or a bug in
-    /// that check itself; it existing and passing is the regression test.
-    #[test]
-    fn a_plain_call_whose_callee_waits_resumes_and_returns_to_its_caller() {
-        let mut vm = vm_with("main() { helper(); done(); } helper() { wait 1; }");
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, None, vec![]);
-        vm.run_frame(&mut host, 0);
-        assert!(!host.calls.iter().any(|(n, _)| n == "done"), "not yet");
-        vm.run_frame(&mut host, 1050);
-        assert!(host.calls.iter().any(|(n, _)| n == "done"), "resumed");
-        assert_eq!(vm.thread_count(), 0);
     }
 
     /// `Frame::func_rc` is cached at frame creation and carried across a

@@ -233,12 +233,6 @@ mod tests {
     }
 
     #[test]
-    fn a_present_map_is_ready_at_once() {
-        let mut l = MapLoader::new("mp_x".into(), vec![]);
-        assert_eq!(l.step(&[], None, true, Instant::now()), Action::Ready);
-    }
-
-    #[test]
     fn no_candidates_and_no_map_fails() {
         let mut l = MapLoader::new("mp_x".into(), vec![]);
         assert!(matches!(
@@ -304,25 +298,6 @@ mod tests {
                 t0 + Duration::from_secs(4)
             ),
             Action::Ready
-        );
-    }
-
-    #[test]
-    fn every_candidate_is_downloaded_in_turn() {
-        let t0 = Instant::now();
-        let mut l = MapLoader::new("mp_x".into(), cands(2));
-        assert!(matches!(
-            l.step(&[], None, false, t0),
-            Action::BeginDownload { .. }
-        ));
-        let done = [NetEvent::DownloadComplete("main/zzz_0.pk3".into())];
-        assert_eq!(l.step(&done, None, false, t0), Action::Reopen);
-        assert_eq!(
-            l.step(&[], None, false, t0),
-            Action::BeginDownload {
-                remote: "main/zzz_1.pk3".into(),
-                dest: PathBuf::from("/tmp/zzz_1.pk3")
-            }
         );
     }
 

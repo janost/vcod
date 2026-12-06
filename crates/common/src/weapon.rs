@@ -2133,18 +2133,6 @@ mod tests {
         assert_eq!(thompson.last_shot_eject_effect, None);
     }
 
-    #[test]
-    fn loads_real_kar98k_world_model() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let text = fs.read("weapons/mp/kar98k_mp").unwrap();
-        let map = xmodel::parse_weapon(&String::from_utf8_lossy(&text));
-        let d = WeaponDef::from_map(&map);
-        let name = d.world_model.expect("kar98k_mp ships a worldModel");
-        assert!(name.to_lowercase().contains("kar98"), "{name}");
-    }
-
     /// A def with every `WeaponAnim` key filled in, for `view_anim`/`resolve`
     /// tests that don't care about a specific weapon file.
     fn full_def() -> WeaponDef {

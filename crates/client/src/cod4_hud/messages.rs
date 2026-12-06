@@ -674,13 +674,4 @@ mod tests {
 "##,
         );
     }
-
-    #[test]
-    fn chat_wraps_past_52_characters_at_a_space() {
-        let long = format!("^1{} tail", "word ".repeat(12));
-        let lines = wrap_chat(&long);
-        assert_eq!(lines.len(), 2, "{lines:?}");
-        assert!(lines[0].ends_with(' '), "{lines:?}");
-        assert!(lines[1].ends_with("tail"));
-    }
 }

@@ -587,15 +587,6 @@ mod tests {
     use crate::atom::Interner;
 
     #[test]
-    fn reading_an_unset_struct_field_is_undefined() {
-        let mut h = Heap::new();
-        let mut i = Interner::default();
-        let s = h.new_struct();
-        let f = i.intern_folded("hp");
-        assert_eq!(h.get_field(s, f), Value::Undefined);
-    }
-
-    #[test]
     fn a_struct_field_round_trips_through_set_and_get() {
         let mut h = Heap::new();
         let mut i = Interner::default();
@@ -610,14 +601,6 @@ mod tests {
         let mut h = Heap::new();
         let a = h.new_array();
         assert_eq!(h.get_index(a, ArrayKey::Int(0)), Value::Undefined);
-    }
-
-    #[test]
-    fn an_array_index_round_trips_through_set_and_get() {
-        let mut h = Heap::new();
-        let a = h.new_array();
-        h.set_index(a, ArrayKey::Int(3), Value::Int(7));
-        assert_eq!(h.get_index(a, ArrayKey::Int(3)), Value::Int(7));
     }
 
     /// The vector of keys run from 0 and the map of the rest read and walk

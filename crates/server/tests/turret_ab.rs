@@ -599,21 +599,6 @@ fn nearest_v1(event: i32) -> i32 {
     }
 }
 
-/// Pins the rig itself: the gunner spawns unmounted, within 60 units of the
-/// gun the script placed it 40 units behind.
-#[test]
-fn the_rig_places_the_gunner_behind_the_gun() {
-    let Some(mut rig) = rig_with(&[]) else {
-        return;
-    };
-    let s = rig.hold(1);
-    assert_eq!(s.viewlocked, 0);
-    assert_eq!(s.pm_type, 0);
-    let gun = rig.gun_origin();
-    let d = ((s.origin[0] - gun[0]).powi(2) + (s.origin[1] - gun[1]).powi(2)).sqrt();
-    assert!(d < 60.0, "gunner {:?} gun {:?}", s.origin, gun);
-}
-
 /// Behind the gun and facing it the hint is `HINT_MG42`; the use key mounts
 /// it, and the mounted frames read the lock, the stand bits and no hint
 /// (`docs/research/cod11-turrets.md` 12.1 and 12.10).

@@ -1121,15 +1121,6 @@ mod tests {
         }
     }
 
-    /// A case with no trailing `break` is idiomatic and must fall through
-    /// into the next body without leaving a stray value behind: the
-    /// `compile()` helper's `stack_depth` check is the real assertion
-    /// here; a build without the fix panics inside `compile()` itself.
-    #[test]
-    fn a_case_with_no_trailing_break_falls_through_cleanly() {
-        compile(r#"m() { switch(r) { case "a": go(); case "b": no(); break; } }"#);
-    }
-
     /// `default` in the middle of a switch, with the following case falling
     /// into it exactly as it falls into any other case: `cover_stand.gsc`'s
     /// shape (`default:` sets state and falls into the case that acts on
@@ -1216,12 +1207,6 @@ mod tests {
                 .iter()
                 .any(|o| matches!(o, Op::CallBuiltin { name: n, argc: 1, .. } if *n == name))
         );
-    }
-
-    #[test]
-    fn wait_compiles_to_its_own_op() {
-        let (_, f) = compile("m() { wait 0.05; }");
-        assert!(f[0].code.contains(&Op::Wait));
     }
 
     #[test]

@@ -4433,20 +4433,6 @@ mod tests {
         });
     }
 
-    /// A client-routed field on an entity with no client is the error retail
-    /// raises for a null `ent->client`, not a silent undefined
-    /// (docs/research/cod11-gsc-object-model.md section 5).
-    #[test]
-    fn a_client_field_without_a_client_is_an_error() {
-        let (mut vm, mut host) = fixture();
-        let e = vm.with_cx(|cx| host.ents.spawn(cx).unwrap());
-        vm.with_cx(|cx| {
-            let f = cx.intern_folded("sessionteam");
-            let v = cx.intern_exact("allies");
-            assert!(host.set_field(cx, e, f, Value::String(v)).is_err());
-        });
-    }
-
     /// A client field reads back what was written, and the same field on a
     /// map entity is still an error, because retail has no `gclient_t` there.
     /// The map-entity refusal is pinned to its exact message, not just

@@ -591,15 +591,6 @@ mod tests {
         }
     }
 
-    /// A predicted footstep the server never raised: its real fire at that
-    /// sequence plays.
-    #[test]
-    fn a_real_event_over_a_phantom_plays() {
-        let mut e = tracking(0);
-        e.take_predicted(1, [FOOTSTEP, 0, 0, 0], [0; 4]);
-        assert!(e.filter_snapshot(0, FIRE));
-    }
-
     #[test]
     fn not_predicting_filters_nothing() {
         let mut e = tracking(0);

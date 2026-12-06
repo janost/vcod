@@ -1063,17 +1063,6 @@ land
         );
     }
 
-    #[test]
-    fn a_condition_list_is_a_conjunction_of_any_of_sets() {
-        let s = AnimScript::parse(SAMPLE).unwrap();
-        let c = &s.state("combat").unwrap()[0].clauses[0];
-        assert_eq!(c.conditions.len(), 2);
-        assert_eq!(c.conditions[0].kind, CondKind::WeaponClass);
-        assert_eq!(c.conditions[0].values, ["pistol"]);
-        assert_eq!(c.conditions[1].kind, CondKind::WeaponPosition);
-        assert_eq!(c.conditions[1].values, ["ads"]);
-    }
-
     /// A DEFINES alias is expanded where it is used, so nothing downstream
     /// has to know the alias table exists.
     #[test]

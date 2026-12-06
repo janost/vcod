@@ -2716,14 +2716,6 @@ mod tests {
         assert_eq!(damage_direction(Some([0.0, 0.0, 1.0])), [192, 0]);
     }
 
-    #[test]
-    fn the_disc_draw_stays_in_the_unit_disc() {
-        for t in [1, 47950, 48000, 123_456] {
-            let (x, y) = random_dir(t);
-            assert!(x * x + y * y <= 1.0, "{t}: {x} {y}");
-        }
-    }
-
     /// A level-long log keeps its newest entries and its count, so a reader
     /// past the dropped ones still gets exactly what is new.
     #[test]

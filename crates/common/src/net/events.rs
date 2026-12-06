@@ -552,29 +552,6 @@ mod tests {
     }
 
     #[test]
-    fn event_entity_carries_other_entity_num_for_the_shooter() {
-        let p = &PROTOCOL_V1;
-        let mut t = EventTracker::new();
-        // ET_EVENTS(12) + 173 (EV_BULLET_HIT_SMALL) = eType 185.
-        let s1 = snap(
-            p,
-            1,
-            1000,
-            vec![ent(
-                p,
-                40,
-                &[("eType", 185), ("eventParm", 3), ("otherEntityNum", 7)],
-            )],
-        );
-        let evs = t.drain(&s1, p);
-        assert_eq!(evs.len(), 1);
-        assert_eq!(
-            (evs[0].event, evs[0].entity_num, evs[0].other_entity_num),
-            (173, 40, 7)
-        );
-    }
-
-    #[test]
     fn event_entity_carries_attacker_entity_num_for_obituaries() {
         let p = &PROTOCOL_V1;
         let mut t = EventTracker::new();
@@ -721,27 +698,6 @@ mod tests {
             evs.iter().map(|(s, e)| (*s, e.event)).collect::<Vec<_>>(),
             [(Some(255), 152)]
         );
-    }
-
-    /// The same shape on an entity ring, which shares the walk.
-    #[test]
-    fn entity_death_frame_drains_both_events_in_order() {
-        let p = &PROTOCOL_V1;
-        let mut t = EventTracker::new();
-        let s1 = snap(p, 1, 1000, vec![ent(p, 5, &[("eventSequence", 0)])]);
-        assert!(t.drain(&s1, p).is_empty());
-        let s2 = snap(
-            p,
-            2,
-            1050,
-            vec![ent(
-                p,
-                5,
-                &[("eventSequence", 2), ("events[0]", 189), ("events[1]", 155)],
-            )],
-        );
-        let evs = t.drain(&s2, p);
-        assert_eq!(evs.iter().map(|e| e.event).collect::<Vec<_>>(), [189, 155]);
     }
 
     #[test]

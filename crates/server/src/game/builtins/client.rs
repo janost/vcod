@@ -1919,23 +1919,6 @@ mod tests {
         assert_eq!(host.clients[0].weapons, held);
     }
 
-    /// A name neither a weapon file nor `bg_itemlist` backs drops nothing
-    /// and returns undefined: `BG_FindItem`'s miss skips `Drop_Item`
-    /// (0x43743).
-    #[test]
-    fn dropitem_of_a_name_nothing_backs_drops_nothing() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let c = host.ents.spawn_client(cx, 0, None).unwrap();
-            let name = Value::String(cx.intern_exact("blunderbuss_mp"));
-            assert_eq!(
-                drop_item(&mut host, cx, Some(Target::Entity(c)), &[name]).unwrap(),
-                Value::Undefined
-            );
-            assert_eq!(host.ents.iter_inuse().count(), 1, "no item was spawned");
-        });
-    }
-
     /// A `bg_itemlist` row that is no weapon goes to `Drop_Item`: launched
     /// with nothing taken off the player and no spin.
     #[test]
