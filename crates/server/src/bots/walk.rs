@@ -31,8 +31,12 @@ impl Bot {
         } else {
             0
         };
+        // Off the floor the pit test reads no node: the count holds on the
+        // rungs and in the air (bot-navigation.md 3.13.82).
         self.strand_ticks = if view.stranded {
             self.strand_ticks + 1
+        } else if view.on_ladder || !view.on_ground {
+            self.strand_ticks
         } else {
             0
         };
@@ -751,6 +755,7 @@ impl Bot {
     /// graph's walks proved the edge (`crate::nav`).
     pub(super) fn steer(&mut self, view: &BotView, to: [f32; 3]) -> (f32, f32, i8, i8) {
         let from = view.origin;
+        self.recentring &= view.on_ladder;
         let yaw = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
         let dz = to[2] - from[2];
         // A head a step below on a lip just across the face, within a body's
@@ -809,10 +814,18 @@ impl Bot {
             // level with the waypoint: a ledge beside the rungs is stepped
             // onto facing it.
             let yaw = crate::nav::climb_yaw(view.ladder_normal.into()).unwrap_or(yaw);
-            let right = view
-                .ladder_middle
-                .filter(|_| dz > STRAFE_STOP)
-                .map_or(0, |m| along_face(yaw, from, m));
+            let middle = view.ladder_middle.filter(|_| dz > STRAFE_STOP);
+            let right = middle.map_or(0, |m| along_face(yaw, from, m));
+            // Far off the middle on a face slanted off the grab's normal,
+            // CoD2's and 1.7's press into the face drives a slide along it:
+            // the climb pauses while the strafe takes the body back to the
+            // middle (bot-navigation.md 3.13.82).
+            let off = middle.map_or(0.0, |m| face_off(yaw, from, m).abs());
+            self.recentring =
+                view.tops_out && (off > LADDER_SLIDE || (self.recentring && off >= LADDER_CENTRED));
+            if self.recentring {
+                return (-crate::nav::LADDER_PITCH, yaw, 0, right);
+            }
             // Released while the body still slides the other way: under a
             // full-rate climb the strafe's accelerate adds nothing to a pace
             // the grab carried in, and only a released key bleeds it
@@ -971,6 +984,9 @@ pub fn octant(yaw: f32) -> usize {
 
 /// A climb this near the middle of the rungs along the face stops strafing.
 const LADDER_CENTRED: f32 = 2.0;
+/// A climb on a pressing ladder (`BotView::tops_out`) this far off the
+/// middle of the rungs pauses and strafes back to it.
+const LADDER_SLIDE: f32 = 8.0;
 /// A climb this near under its waypoint stops strafing: a body still
 /// moving along the face when the step-up over the top comes has the step
 /// reverted (`PM_StepSlideMove` keeps the plain slide when it got as far
@@ -1036,11 +1052,16 @@ const SPRINT_ROOM: f32 = 400.0;
 const SPRINT_FRESH: f32 = 0.5;
 const SPRINT_TAIL: f32 = 160.0;
 
+/// How far `m` lies to the right of a body at `from` facing `yaw`.
+fn face_off(yaw: f32, from: [f32; 3], m: [f32; 2]) -> f32 {
+    let (s, c) = yaw.to_radians().sin_cos();
+    (m[0] - from[0]) * s - (m[1] - from[1]) * c
+}
+
 /// The strafe key that slides a body on a ladder, facing it at `yaw`,
 /// toward `m` along the face; none once within [`LADDER_CENTRED`].
 pub(crate) fn along_face(yaw: f32, from: [f32; 3], m: [f32; 2]) -> i8 {
-    let (s, c) = yaw.to_radians().sin_cos();
-    let off = (m[0] - from[0]) * s - (m[1] - from[1]) * c;
+    let off = face_off(yaw, from, m);
     if off.abs() < LADDER_CENTRED {
         0
     } else {
@@ -1711,6 +1732,39 @@ mod tests {
         assert!(bot.think(&v).right > 0, "all but still");
     }
 
+    /// CoD4 mp_creek's ladder at (-3289, 5591) is slanted off the normal a
+    /// grab took, and the climb's press slid the body off its edge: far off
+    /// the middle the climb pauses and strafes back to it (bot-navigation.md
+    /// 3.13.82). A ladder with no press climbs on.
+    #[test]
+    fn a_climb_far_off_the_middle_of_a_pressing_ladder_pauses_to_strafe_back() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.on_ladder = true;
+        v.tops_out = true;
+        v.ladder_normal = [-1.0, 0.0, 0.0];
+        v.waypoint = Some([40.0, -60.0, 300.0]);
+        v.ladder_middle = Some([v.origin[0], v.origin[1] - 20.0]);
+        v.velocity = [0.0, 40.0, 95.0];
+        let cmd = bot.think(&v);
+        assert_eq!(
+            (cmd.forward, cmd.right > 0),
+            (0, true),
+            "paused, strafing back"
+        );
+        let at =
+            |v: &mut BotView, off: f32| v.ladder_middle = Some([v.origin[0], v.origin[1] - off]);
+        at(&mut v, 6.0);
+        assert_eq!(bot.think(&v).forward, 0, "on its way back");
+        at(&mut v, 1.0);
+        assert_eq!(bot.think(&v).forward, 127, "back at the middle");
+        at(&mut v, 6.0);
+        assert_eq!(bot.think(&v).forward, 127, "near the middle");
+        v.tops_out = false;
+        v.ladder_middle = Some([v.origin[0], v.origin[1] - 20.0]);
+        assert_eq!(bot.think(&v).forward, 127, "no press");
+    }
+
     #[test]
     fn a_bot_on_a_ladder_with_no_waypoint_or_pinned_climbs_down() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2291,6 +2345,36 @@ mod tests {
         v.one_life = false;
         v.stranded = false;
         assert_eq!(ticks(&mut bot, &v), None, "on the graph");
+    }
+
+    /// CoD4 mp_bloc's ladder at (-2812, -4766) has its ends to itself: a
+    /// bot off the graph paced it, climbing and running off the head. On
+    /// the rungs and in the air the pit test reads no node; the count holds
+    /// there and the bot asks for its kill (bot-navigation.md 3.13.82).
+    #[test]
+    fn a_strand_holds_its_count_up_the_rungs() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        let kill = |bot: &mut Bot, v: &BotView| {
+            bot.think(v);
+            bot.take_kill() == Some(Respawn::Stuck)
+        };
+        let mut asked = None;
+        for t in 1..=2 * STRAND_TICKS {
+            let climbing = t % 60 >= 30;
+            (v.stranded, v.on_ladder, v.on_ground) = (!climbing, climbing, !climbing);
+            if kill(&mut bot, &v) {
+                asked = Some(t);
+                break;
+            }
+        }
+        assert!(asked.is_some_and(|t| t <= 2 * STRAND_TICKS), "never asked");
+        (v.stranded, v.on_ladder, v.on_ground) = (true, false, true);
+        (1..STRAND_TICKS).for_each(|_| assert!(!kill(&mut bot, &v)));
+        v.stranded = false;
+        assert!(!kill(&mut bot, &v), "on the graph");
+        v.stranded = true;
+        assert!(!kill(&mut bot, &v), "counted afresh");
     }
 
     /// Pinned through a spell, the bot picks a new heading but the spell

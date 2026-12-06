@@ -377,6 +377,9 @@ pub struct Bot {
     /// Ticks since the body was last on the rungs, and whether the spell
     /// under way began within [`RUNG_GRACE`] of them.
     rungs_ago: u32,
+    /// A climb on a pressing ladder paused to strafe back to the middle of
+    /// the rungs, until it stands there ([`Bot::steer`]).
+    recentring: bool,
     rung_spell: bool,
     /// Where the last unstick spell started, and how many in a row started
     /// within [`CORNER`] of the one before.
@@ -608,6 +611,7 @@ impl Bot {
             recall_short: None,
             view_owned: false,
             rungs_ago: u32::MAX,
+            recentring: false,
             rung_spell: false,
             unstick_at: [f32::INFINITY; 3],
             unstick_tries: 0,
