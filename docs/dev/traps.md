@@ -317,6 +317,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   jumps up mp_pavlov's slope at UO landed only from their node, and bots
   slid back down the face from theirs, one jump edge after another
   (bot-navigation.md 3.13.26).
+- On CoD1 graphs, a jump edge up more than a step onto a top with less
+  than 0.875 of room over a standing box is dropped
+  (`NavGraph::drop_capped_jumps`). A body pinned on the face takes the
+  jump's step, which stops a unit under the ceiling, so under the top.
+  Kept, bots on mp_rocket's tops at 371, under the ceiling at 442, fell
+  back from 360 about one jump in seven (bot-navigation.md 3.13.80).
 - A point goal is mapped to its node from the floor under it
   (`Follower`'s `goal_floor`), not from the point: a noise is heard chest
   high, and `NavGraph::goal_node` weighs height four times. Mapped from
