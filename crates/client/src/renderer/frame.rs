@@ -695,7 +695,7 @@ impl Renderer {
             // where the effects may read the feather's depth from
             let soft_from = if plan.floatz { Some(0) } else { copy_at };
             // the dlights add light, so a shadow must not darken them: the
-            // lights of the batches before the split wait for it
+            // lights of the batches and marks before the split wait for it
             let dlights_from = split_at.filter(|_| shadow_on);
             let mut emit = Emit::None;
             // Past the items an entity surface run or a world bundle drew.
@@ -821,7 +821,7 @@ impl Renderer {
                     emit = Emit::None;
                     if let Some(world) = &self.world
                         && dlights_from == Some(k)
-                        && !world.dlight_runs.is_empty()
+                        && !self.frame_dlights.is_empty()
                     {
                         if let Some(f) = &mut self.frag_stats {
                             f.switch(&mut pass, Some(crate::frame_prof::Frag::Dlight));
@@ -829,13 +829,18 @@ impl Renderer {
                         if let Some(g) = &mut gpu_groups {
                             g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
                         }
-                        self.emit_held_dlights(
+                        let d = self.emit_held_dlights(
                             &mut pass,
                             world,
                             &world_list,
                             &items[..k],
                             ShaderClock(frame.time),
                         );
+                        tally(&self.census, |c| {
+                            c.dlights += d;
+                            c.pipelines += d;
+                            c.bind_groups += 3 * d;
+                        });
                     }
                 }
                 let Some(&item) = items.get(k) else {
@@ -1017,14 +1022,18 @@ impl Renderer {
                         }
                         pass.set_bind_group(0, &self.camera_bg, &[]);
                         let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time));
-                        // a run's lights after its stages, as a batch's
-                        let d = self.marks.draw_dlights(
-                            &mut pass,
-                            ri,
-                            ShaderClock(frame.time),
-                            &self.frame_dlights,
-                            &self.dlight,
-                        );
+                        // a run's lights after its stages, as a batch's,
+                        // unless they wait for the shadow mask
+                        let d = match dlights_from.is_none_or(|at| k >= at) {
+                            true => self.marks.draw_dlights(
+                                &mut pass,
+                                ri,
+                                ShaderClock(frame.time),
+                                &self.frame_dlights,
+                                &self.dlight,
+                            ),
+                            false => 0,
+                        };
                         tally(&self.census, |c| {
                             c.marks += n;
                             c.dlights += d;

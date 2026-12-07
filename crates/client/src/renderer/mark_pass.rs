@@ -19,6 +19,7 @@ use vcod_common::material::{
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::shader::Shader;
 
+use super::bundles::DrawSink;
 use super::{
     AnimFrames, BundleViews, ImageRule, Renderer, STAGE_PARAMS_SIZE, depth_bias, scene_pipeline,
     stage_animated, stage_bind_groups, stage_params,
@@ -716,7 +717,7 @@ impl MarkPass {
     /// having bound the world camera at group 0; the number of draws.
     pub(super) fn draw_dlights(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        pass: &mut impl DrawSink,
         ri: usize,
         time: ShaderClock,
         lights: &[Dlight],
@@ -736,21 +737,23 @@ impl MarkPass {
                 continue;
             }
             if drawn == 0 {
-                pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
-                pass.set_vertex_buffer(1, self.no_axes.slice(..));
-                pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                pass.vertices(0, self.vertex_buf.slice(..));
+                pass.vertices(1, self.no_axes.slice(..));
+                pass.indices(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             }
-            pass.set_bind_group(3, &dl.bg, &[dl.world_axes_offset(li)]);
+            pass.group(3, &dl.bg, Some(dl.world_axes_offset(li)));
             for d in stages {
-                pass.set_pipeline(dl.pipeline(d.blend, d.two_sided, d.bias));
-                pass.set_bind_group(1, d.mat.bind_group(time), &[]);
-                pass.set_bind_group(
+                pass.pipeline(dl.pipeline(d.blend, d.two_sided, d.bias));
+                pass.group(1, d.mat.bind_group(time), None);
+                pass.group(
                     2,
                     d.stage.bind_group(time),
-                    &[u32::try_from(u64::from(d.slot) * self.params_stride)
-                        .expect("mark params slot offset fits a dynamic offset")],
+                    Some(
+                        u32::try_from(u64::from(d.slot) * self.params_stride)
+                            .expect("mark params slot offset fits a dynamic offset"),
+                    ),
                 );
-                pass.draw_indexed(run.first..run.first + run.count, 0, 0..1);
+                pass.draw(run.first..run.first + run.count);
                 drawn += 1;
             }
         }

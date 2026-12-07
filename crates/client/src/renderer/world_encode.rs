@@ -815,8 +815,10 @@ impl Renderer {
         (at, j)
     }
 
-    /// The dlight runs of the batches `items` drew, after them: the
-    /// lights `vc_shadows` holds back for its mask (a vcod extra).
+    /// The dlight runs of the batches and the lights of the mark runs
+    /// `items` drew, after them in their order: the lights `vc_shadows`
+    /// holds back for its mask (a vcod extra). Returns the mark light
+    /// draws.
     pub(super) fn emit_held_dlights(
         &self,
         sink: &mut impl DrawSink,
@@ -824,28 +826,39 @@ impl Renderer {
         world_list: &[WorldItem],
         items: &[SortedItem],
         time: ShaderClock,
-    ) {
-        sink.vertices(0, world.vertex_buf.slice(..));
+    ) -> u32 {
+        let mut mark_draws = 0;
         for item in items {
-            let SortedItem::World(wi) = *item else {
-                continue;
-            };
-            let WorldItem { set, draw: i, .. } = world_list[wi];
-            let (draws, frame_draws, cam) = self
-                .world_sets(world)
-                .nth(set)
-                .expect("collected from these sets");
-            let fd = &frame_draws[i as usize];
-            let batch = draws[fd.src as usize].batch;
-            let last_stage = frame_draws
-                .get(i as usize + 1)
-                .is_none_or(|n| n.src != fd.src);
-            if last_stage && !Self::dlight_runs_of(world, set, batch).is_empty() {
-                sink.group(0, cam, None);
-                self.emit_batch_dlights(sink, world, set, batch, time);
+            match *item {
+                SortedItem::World(wi) => {
+                    let WorldItem { set, draw: i, .. } = world_list[wi];
+                    let (draws, frame_draws, cam) = self
+                        .world_sets(world)
+                        .nth(set)
+                        .expect("collected from these sets");
+                    let fd = &frame_draws[i as usize];
+                    let batch = draws[fd.src as usize].batch;
+                    let last_stage = frame_draws
+                        .get(i as usize + 1)
+                        .is_none_or(|n| n.src != fd.src);
+                    if last_stage && !Self::dlight_runs_of(world, set, batch).is_empty() {
+                        // a mark's lights bind their own vertices
+                        sink.vertices(0, world.vertex_buf.slice(..));
+                        sink.group(0, cam, None);
+                        self.emit_batch_dlights(sink, world, set, batch, time);
+                    }
+                }
+                SortedItem::Mark(ri) => {
+                    sink.group(0, &self.camera_bg, None);
+                    mark_draws +=
+                        self.marks
+                            .draw_dlights(sink, ri, time, &self.frame_dlights, &self.dlight);
+                }
+                SortedItem::Model(_) | SortedItem::Fx(_) => {}
             }
         }
         sink.group(0, &self.camera_bg, None);
+        mark_draws
     }
 
     /// The dlight runs of `set`'s `batch`: per light, each of its

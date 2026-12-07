@@ -469,11 +469,9 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   `alphaFunc GE128` and `depthWrite`, unblended) cut out at 128 and
   write depth, as `gfx/impact/dusty` (`alphaFunc GE128`) cuts out; and
   `impact/bullet_sand_a` draws white and unfaded.
-- Open: whether a blended effect sprite's `perLight` stages draw. No
-  effect writes the dlight mask (3.1.5), so they take the light list
-  branch (3.1.6), whose list (0x16d8e5c) 0x50fe68 reloads from 0x197ff9c
-  at a flush; what an effect batch leaves there is not traced. vcod draws
-  none on fx quads.
+- INFERRED: an effect sprite's `perLight` stages never draw: no effect
+  writes the dlight mask, and the light list branch finds an effect
+  record's count 0 (3.1.6.1). vcod draws none on fx quads.
 - VERIFIED, which surfaces a light reaches: the world walk (0x4e4c10)
   visits the cells the portals show (0x4e44d0), tests each surface against
   the frustum and portal planes (0x4e3070, 0x4e4120) and hands it to
@@ -655,8 +653,9 @@ on blended surfaces. All CoDMP.exe 1.1 unless named.
 vcod: `WorldGpu::dlight_runs` sorted by set, batch and light, and
 `Renderer::encode_world_items` draws a batch's runs after the last of its
 stage draws in its set (`emit_batch_dlights`). With `vc_shadows` on, the
-runs of the batches before its split wait for the shadow mask, which must
-not darken them (a vcod extra).
+runs of the batches and the lights of the marks before its split wait for
+the shadow mask, which must not darken them (`emit_held_dlights`, a vcod
+extra).
 
 #### 3.1.3 Blended surfaces with a perLight stage
 
@@ -731,8 +730,9 @@ marks and the model pick alike.
   0x4ff690 overwrites the colours, so the light's stage draws at the
   light's colour and alpha 255, without the mark's fade.
 
-vcod: `MarkPass::draw_dlights` after each run's stages, its lights picked
-by `dlight::touches`, on the world-axes light slots
+vcod: `MarkPass::draw_dlights` after each run's stages (after the
+`vc_shadows` mask for a run before it, 3.1.2), its lights picked by
+`dlight::touches`, on the world-axes light slots
 (`DlightPass::world_axes_offset`).
 
 #### 3.1.6 The light list branch and models
@@ -751,6 +751,69 @@ by `dlight::touches`, on the world-axes light slots
   in 1.1, 87 in 1.5 and UO): no model names one. No stock entity
   therefore draws a `perLight` stage per picked light, and vcod has no
   such draw.
+
+##### 3.1.6.1 Effect sprites
+
+Whether an effect's sprites, oriented sprites, lines, tails and cylinders
+take a dynamic light. All CoDMP.exe 1.1.
+
+- VERIFIED, 0x411aac..0x411ac5: the client copies the refexport table
+  0xca26c8 (0x39 dwords) to 0x1432860, so 0x14328a0 is its `+0x40`
+  (0x4e9a00, `RE_AddRefEntityToScene`), 0x14328a4 its `+0x44` (0x4e9830,
+  one poly: a type 2 record like 0x4e98d0's) and 0x14328ac its `+0x4c`
+  (0x4e9b00).
+- VERIFIED, the spawn switch 0x4954f1 (jump table 0x4970a0, by block type,
+  `efx-grammar.md` R1): its cases build the element through 0x49f360
+  (particle), 0x49f740 (line), 0x49fc60 (tail), 0x49ffb0 (cylinder),
+  0x4a02c0 (emitter), 0x49f9d0 (electricity), 0x4a08d0 (oriented particle),
+  0x4a06f0 (light) and 0x4a0fa0 (types 0xc and 0xd), or call the cgame
+  (decal, 3.1.5). Every geometry element's draw slot (`+0x10` of vtables
+  0x559f10, 0x559ebc, 0x559f2c, 0x559ed8, 0x559ef4, 0x559f9c, 0x559f48,
+  0x55946c; the particle's 0x48de70 at 0x48de83) adds its `refEntity_t`
+  through 0x14328a0.
+- VERIFIED: in the effect code (0x48c000..0x4a3000) 0x14328a4 is called
+  at 0x490c17 and 0x490dae (0x490a80, the draw of vtable 0x559450),
+  0x491034 (0x490fa0, vtable 0x559ea0) and 0x49a3c3 (0x49a3c0) alone; the
+  cgame syscalls (0x402d78, 0x418575) are the module's other callers. The
+  two vtables are written at 0x49e0ca, 0x490f21 and 0x4a0d46 alone, the
+  first two from 0x49f104 and 0x49f12c in 0x49ee40. No call and no stored address in the module reaches 0x49ee40,
+  0x4a0d00 or 0x49a3c0 (`tools/re/xref.py`). INFERRED: dead code (a
+  save-restore path among it), so no effect adds a poly.
+- VERIFIED (the instructions), 0x4e9a74..0x4e9ad3: 0x4e9a00 copies the
+  0x9c-byte `refEntity_t` into a 0x2b8-byte scene record and zeroes its
+  `+0xa1` byte and its light count `+0xcc`.
+- VERIFIED (the instructions), 0x4d5170..0x4d5286 (jump table 0x4d5290,
+  index bytes 0x4d52a8): the entity walk sends `reType` 4 to 15 but 11 to
+  0x4d51f7, which adds the draw surface (0x4d4fb0, surface 0x5716b8) with
+  the entity's `customShader` and no light pick. Past that zero only
+  0x4b7290 (0x4b7307), the pick 0x4b69f0 (0x4b7156) and its fold 0x4b5ed0
+  (0x4b61e6) write a record's `+0xcc`; 0x4b7290's one caller 0x4b7320 is
+  called from 0x4b7463 (the static model pick) and 0x50e81c (in 0x50e3e0,
+  `reType` 1) alone, and 0x4b69f0 from 0x4b72f7 and 0x4b74ae.
+- VERIFIED (the instructions), 0x4d682d..0x4d684a: the batch walk points
+  0x16d8e5c at the surface's entity record (sort bits 8..17, 0x3fe the
+  world entity 0x16c508c). The entity surface 0x5128a0 and its sprite,
+  oriented sprite, line and cylinder paths (0x5101d0, 0x5103c0, 0x511250,
+  0x511350) write no dlight mask: 0x197ffa0's only writers are 3.1.5's.
+- VERIFIED (the instructions), 0x4d67e2..0x4d68d9: the walk flushes
+  (0x4d6814) before it moves 0x16d8e5c, and a surface that differs from the
+  batch only by entity joins it without a flush when the shader's `+0x4c`
+  byte has 4 (0x4d6806), moving 0x16d8e5c to its own record (0x4d68d9).
+  The batch start saves 0x16d8e5c to 0x197ff9c (0x4ff5bb..0x4ff5c1), and
+  the quad emitter 0x50fe20 flushes a full batch (0x50fe57) and restores
+  it from there (0x50fe5c..0x50fe68). INFERRED: so at an effect batch's
+  flush 0x16d8e5c names one of its own surfaces' records, which an effect
+  or the world entity owns unless a model shares the sprite's shader.
+- VERIFIED (the instructions), 0x50da0c and 0x50da3c..0x50da5b: with no
+  mask the iterator skips the dlight pass, and a shader with 0x80 at
+  `+0x54` finds the entity's count 0 and returns. 0x500ba0 (0x500d84..
+  0x500d9a), 0x50b9c0 (0x50ba95..0x50baa7) and 0x50c870 (0x50c94f) read
+  the same count.
+- INFERRED: so retail lights no effect sprite, with or without a
+  `perLight` stage; vcod's fx pass draws none either.
+- VERIFIED, a string search of every `fx/*.efx` file in the stock 1.1 paks
+  (459) and the 1.5 and UO paks (1224) for the names of the `scripts/`
+  blocks with a `perLight` stage: no effect names one.
 
 ## 4. Runtime math
 
