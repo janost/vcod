@@ -775,6 +775,7 @@ impl Cod4Client {
         }
         self.shellshock(cx, scene.render_time);
         prof.next(Stage::Pose);
+        self.players.view_origin = cam.pos;
         self.draw(cx, &scene);
         // `CG_CalcTurretViewValues`: on a gun (`eFlags` 0x300) the eye is
         // the gun's `tag_player` as the view turns it, and a held trigger
@@ -2082,8 +2083,8 @@ impl Cod4Client {
                 self.players.lean_gamestate = Some(at);
             }
         }
-        // Each gunner's gun as drawn: its model's two tags at the bind and
-        // its weapon's column step.
+        // Each gunner's gun as drawn: its model's two tags at the bind, its
+        // skeleton and its weapon's column step.
         let guns: Vec<Option<crate::play::cod4_players::GunInfo>> = views
             .iter()
             .map(|(_, v)| {
@@ -2096,6 +2097,7 @@ impl Cod4Client {
                 let bones = &self.models.get(&model)?.bones;
                 let tag = |n: &str| bones.iter().find(|b| b.name == n).map(|b| b.pos);
                 let weapon = weapon.clone()?;
+                let skel = src.gun_skel(&model);
                 Some(crate::play::cod4_players::GunInfo {
                     frame: vcod_cod2::player::GunFrame {
                         model,
@@ -2105,6 +2107,7 @@ impl Cod4Client {
                         barrel: d.turret?,
                     },
                     tags: (tag("tag_aim")?, tag("tag_weapon")?),
+                    skel,
                     rotate_inc: self.weapons.get(&weapon)?.rotate_inc,
                 })
             })

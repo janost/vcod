@@ -36,12 +36,16 @@ pub struct WeaponTags {
 }
 
 /// The gun a gunner rides, as the placement reads it: its frame, its
-/// model's `tag_aim` and `tag_weapon` at the bind, and its weapon's
-/// `animHorRotateInc`.
+/// model's `tag_aim` and `tag_weapon` at the bind, its skeleton, and its
+/// weapon's `animHorRotateInc`.
 #[derive(Clone, Debug)]
 pub struct GunInfo {
     pub frame: vcod_cod2::player::GunFrame,
     pub tags: (Vec3, Vec3),
+    /// `tag_weapon`'s source in 1.7's client (cod4-gsc.md 9.2.3.3); `None`
+    /// when the zones lack the model's bones, which leaves the tag off the
+    /// bind.
+    pub skel: Option<vcod_cod4::gunner_place::GunSkel>,
     pub rotate_inc: f32,
 }
 
@@ -137,6 +141,9 @@ pub struct Cod4Players {
     /// The snapshot's solids, set by the caller: a placed gunner's trace
     /// meets them.
     pub solids: Vec<crate::play::cod4_predict::Solid>,
+    /// The frame's view origin (`iw3mp.exe` 0x797648), set by the caller: a
+    /// gunner's gun skeleton is built about it (cod4-gsc.md 9.2.3.3).
+    pub view_origin: Vec3,
     /// The ragdolls' pool and world 2, kept while the def and the clip
     /// map stay (a map load is `Phys_Init`'s new world).
     ragdolls: Option<(RagKey, Ragdolls)>,
@@ -159,6 +166,7 @@ impl Default for Cod4Players {
             heads: HashMap::new(),
             ragdoll: None,
             solids: Vec::new(),
+            view_origin: Vec3::ZERO,
             ragdolls: None,
             seed: Default::default(),
         }
@@ -502,7 +510,7 @@ impl Cod4Players {
             let at = placed
                 .as_ref()
                 .and(gun)
-                .and_then(|g| client_place(set, src, &v.frame, g));
+                .and_then(|g| client_place(set, src, &v.frame, g, self.view_origin));
             let turret = crate::cod2_players::place_gunner(&mut frame, placed.as_ref());
             if let Some(at) = at {
                 let fraction = self.ragdoll.as_ref().map_or(1.0, |w| {
@@ -574,25 +582,39 @@ const PLACE_MASK: u32 = 0x281_0011;
 
 /// `CG_PlayerTurretPositionAndBlend` in the client's arithmetic
 /// ([`vcod_cod4::gunner_place::place_client`]) for a body on gun `g`:
-/// `tag_weapon` posed off its bind and taken to the world by the gun's
-/// angles and origin, the gun's `animHorRotateInc` and the legs' turret
-/// rows. `None` when the legs anim is no turret group.
+/// `tag_weapon` off the gun's skeleton built about the view origin `view`
+/// ([`vcod_cod4::gunner_place::tag_weapon_world`]), else posed off its
+/// bind and taken to the world by the gun's angles and origin; the gun's
+/// `animHorRotateInc` and the legs' turret rows. `None` when the legs anim
+/// is no turret group.
 fn client_place(
     set: &mut vcod_cod2::player::PlayerAnimSet,
     src: &BodySource,
     f: &vcod_cod2::player::BodyFrame,
     g: &GunInfo,
+    view: Vec3,
 ) -> Option<vcod_cod4::gunner_place::ClientPlaced> {
     use vcod_common::turretpose::{angles_quat, tag_weapon_local};
     let anims = set.anims.clone();
     let rows = vcod_cod4::gunner_place::turret_rows(&anims, |n| set.clip(src, n), f.legs_anim)?;
-    let (local, local_rot) = tag_weapon_local(g.tags.0, g.tags.1, g.frame.barrel);
-    let turn = angles_quat(g.frame.angles);
-    let tag = g.frame.origin + turn * local;
-    let axis0 = (turn * local_rot) * Vec3::X;
+    let gun = &g.frame;
+    let (tag, axis0) = match &g.skel {
+        Some(skel) => {
+            let (tag, axis) = vcod_cod4::gunner_place::tag_weapon_world(
+                skel, gun.origin, gun.angles, gun.barrel, view,
+            );
+            (tag, [axis[0][0], axis[0][1]])
+        }
+        None => {
+            let (local, local_rot) = tag_weapon_local(g.tags.0, g.tags.1, gun.barrel);
+            let turn = angles_quat(gun.angles);
+            let axis0 = (turn * local_rot) * Vec3::X;
+            (gun.origin + turn * local, [axis0.x, axis0.y])
+        }
+    };
     vcod_cod4::gunner_place::place_client(
         tag,
-        [axis0.x, axis0.y],
+        axis0,
         g.frame.origin,
         g.frame.angles,
         f.origin,
