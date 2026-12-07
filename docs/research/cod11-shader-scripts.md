@@ -1608,8 +1608,10 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   other its index at `+0x44`.
 - INFERRED: so only a model registered after the precache whose skin's
   shader went into a sheet draws the sheet with its own unremapped
-  texture coordinates; which shaders take 0x800 (`r_optimizeTextures`,
-  0x16c3854, default `"2"`, read at 0x4f0d46) is not traced.
+  texture coordinates. Which shaders take 0x800 (`r_optimizeTextures`,
+  0x16c3854, default `"2"`, read at 0x4f0d46 against the surface's
+  tiling class), the packer and the remap of a precached model are
+  `cod11-front-end.md` 14.4.2 to 14.4.4.
 - VERIFIED, who closes and brackets the registration: the exe copies the
   refexport table to 0x1432860 (0x411920), so slot 0xca26e4 is called
   through 0x143287c and 0xca26e8 through 0x1432880. The cgame syscall
@@ -1631,8 +1633,9 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   or a player's model strings name one. A retail server cannot send either:
   `G_ModelIndex` allocates only while `level.initializing`
   (`cod11-gsc-language.md` 9.5).
-- vcod builds no texture sheets (the `0x80` sheet path is not ported), so
-  no shader carries 0x1000 and the remap has nothing to act on. vcod has
+- vcod builds no texture sheets (the `0x80` sheet path is not ported,
+  `cod11-front-end.md` 14.4.5), so no shader carries 0x1000 and the remap
+  has nothing to act on. vcod has
   no registration window either: a model a configstring names after the
   gamestate loads when first drawn, where retail drops.
 

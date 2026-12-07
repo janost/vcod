@@ -1476,8 +1476,8 @@ file).
   typed skins (`type@image`) of the models registered before the precache
   ends draw from `*sheet%03i` atlases, with the sheet path's picmip
   (0x4ef590) and remapped texture coordinates. vcod uploads each such
-  image alone (backlog 154, 157); the packer (0x4fcdf0, 0x4ef8e0,
-  0x4ef800) and the coordinate remap are not read.
+  image alone. The surface class gate, the packer and the coordinate
+  remap are 14.4.2 to 14.4.4; why vcod does not port them is 14.4.5.
 - `r_texturebits`. VERIFIED, 0x4ebe30, uncompressed only (a compressed
   format returns at once): an image with any alpha below 255 goes up as
   `GL_RGBA4` (0x8056) with 16, `GL_RGBA8` with 32, else generic `GL_RGBA`;
@@ -1710,6 +1710,199 @@ file).
   `r_lodscale`, `r_lodbias`, `r_swapInterval`, `r_textureMode`, `cg_brass`
   and `mss_khz`. Its top row (2000 MHz, 256 MB, 256 MB) is `r_picmip` 0,
   `r_picmip2` 0, `r_swapInterval` 1, bilinear, `mss_khz` 44.
+
+#### 14.4.1 Weapon and item icons
+
+- INFERRED, by shape: cgame 0x30036080 is `CG_RegisterItemVisuals`.
+  VERIFIED (the instructions), 0x30036080: for row `n` of the item
+  table at 0x300762f0 (0x30 bytes a row) it registers the two world models
+  (`+0x8`, `+0xc`) through 0x30030920, then the icon at `+0x10` through
+  the loading-screen wrapper 0x30030b70 (0x300360f8..0x300360fe), which
+  ends in trap 0x30 (`RE_RegisterShader`, mipmapped; 14.4, "2D
+  registrations"). For an item of type 1 it then registers that item's
+  weapon through `CG_RegisterWeapon` (0x30036132). Callers: the item walk
+  over configstring 8 (0x30036150), an item entity's first draw
+  (0x3001ae1d) and `CG_RegisterWeapon` (0x30034d7b).
+- VERIFIED, the table as stored in `.data`: rows 1..64 are
+  `emptyitem_"wNN"` with an empty icon string. Rows 65 and 66,
+  `item_ammo_stielhandgranate_open` and `_closed` (type 2), hold
+  `gfx/icons/hud@steilhandgrenate` (0x30067170) at `+0x10` and `+0x14`
+  (0x30076f30, 0x30076f60), and rows 67..69 hold the health items'
+  `icons/iconh_small`, `_med` and `_large`. VERIFIED, `pak0.pk3`
+  `weapons/mp/stielhandgranate_mp`: its `hudIcon` and `ammoIcon` are
+  `gfx/icons/hud@steilhandgrenate.tga`. 0x4fc5c0 cuts a name at its first
+  `.` (14.4, "Model skins"), so the item icon and the weapon's two icons
+  are one shader, and both paths register it mipmapped.
+- INFERRED: nothing draws the item icon. The handle lands at `+0xc` of
+  the item's 0x24-byte row at 0x301dc3e0, and neither the item draw
+  (0x3001adf2..0x3001ae5a) nor the pickup sound path (0x3001e0b4, which
+  reads `+0x1c` and `+0x20`) reads it. No wider search was made.
+- So every 1.1 path that registers a weapon icon registers it mipmapped.
+  The 2026-11-21 census found no stock `precacheShader` or menu that
+  names one of the 58 stock icon paths, so no stock weapon icon can be
+  cached unmipped first. vcod: `hud_pass::hud_mip_names` mips all four
+  icons of every weapon in configstring 7. When retail registers an icon
+  (at load, or when the weapon is first drawn) changes no pixel, so vcod
+  is unchanged.
+
+#### 14.4.2 The texture sheets: which images
+
+All CoDMP.exe 1.1. These subsections extend 14.4, "The sheet
+candidates".
+
+- VERIFIED (the instructions), refexport 0x503540 (cgame trap 0x2e, the
+  end of the precache; `cod11-shader-scripts.md` 8, "A model registered
+  after the precache"): it calls 0x4f0060 (the image packer, 14.4.3),
+  sets 0x16c4e64, calls 0x4fcf70 (the shader merge, 14.4.4), 0x5050a0
+  (the static model bake), 0x502e50 (the entity model remap), then jumps
+  to 0x5031e0.
+- VERIFIED (the instructions), 0x4f0d20 (0x4f0d2f..0x4f0d4b): a shader
+  holding a candidate image loads that image alone (argument 1 to
+  0x4eea60, which calls the deferred load 0x4ee8a0) when no model number
+  is set, or when the surface class at 0x16c4e70 is not below
+  `r_optimizeTextures` (0x16c3854). VERIFIED, 0x502bf0
+  (0x502d4a..0x502d66): while a model number is set, each surface's
+  first byte goes to 0x16c4e70 and its short at `+4` to 0x16c4e6c, which
+  the image create adds to the image's `+0x70` (0x4ec7b1).
+- VERIFIED (the instructions), 0x48a260 (the `xmodelsurfs` surface
+  read): the file's first byte of a surface goes to `+0`, the vertex count
+  to `+2` and the triangle count to `+4`. That first byte is the one
+  `xmodel-v14-format.md` 4 lists as `skip 1`.
+- VERIFIED, census of every surface of every LOD of the 1012 stock 1.1
+  xmodels (9172 surfaces). Byte 0 on 7359 surfaces, all with texture
+  coordinates inside 0..1. Byte 1 on 281, whose coordinates leave 0..1 by
+  at most 0.0475 (median 0.0085). Byte 2 on 1532, out to 62 (tiling).
+  INFERRED: the byte is the exporter's tiling class, and the default
+  `r_optimizeTextures` "2" admits classes 0 and 1.
+- VERIFIED (the instructions), 0x4eea60: a candidate image whose first
+  shader (`+0x68`) is another shader that 0x4f1280 finds different loads
+  alone. When the image's model number (`+0x6c`) differs from the current
+  one, every candidate image still carrying the old number takes the
+  current one. INFERRED: models that share an image share one group.
+- VERIFIED (the instructions), 0x4eed80: with `r_optimizeTextures` or
+  `r_optimize` at 0 no image keeps 0x80, so every skin loads alone.
+
+#### 14.4.3 The packer
+
+- VERIFIED (the instructions), 0x4f0060: it gathers the images in the
+  image table (0x16c9840, count 0x16c983c) that still carry 0x80, sorts
+  them by format (`+0x60`) and then by flag 1 (comparator 0x4f0030), and
+  passes each run of one format and mip flag to 0x4efdc0.
+- VERIFIED (the instructions), 0x4efdc0 (0x4efe41..0x4efeea): each image
+  becomes a node, longer side by shorter side. The node halves once per
+  picmip level (`r_picmip2` with image flag 4, else `r_picmip`, clamped
+  to 0..3; none without flag 2) while both sides are above 4, then halves
+  while its longer side is above 0x16c3a74. The node keeps the image's
+  model number (`+0x6c`) and triangle count (`+0x70`).
+- VERIFIED (the instructions), 0x4b0be6..0x4b0c3a: 0x16c3a74 is
+  `GL_MAX_TEXTURE_SIZE` (0xd33) capped at 8192. When `r_maxTextureSize`
+  (0x16c388c, registered at 0x4b333a with "0" and flags 0x20) is 1024 or
+  more, 0x16c3a74 is halved until it is no larger than that cvar.
+- INFERRED, the arithmetic of 0x4efbb0, 0x4efb10 and 0x4efd00: the nodes
+  are sorted by model number and then by 0x4efa60 (comparator 0x4efab0).
+  Within one model group two nodes of equal size pair into a node twice
+  as wide or twice as tall (0x4efb10 picks which), and pairing stops at a
+  node as tall as 0x16c3a74. 0x4efd00 then relabels a group whose node
+  matches the size of another group's node, so that the two can pair. The
+  pairing repeats until no group merges. Each node left over is a sheet,
+  or a lone image when it has no children. Power-of-two images give
+  power-of-two slots, each aligned to its own size.
+- VERIFIED (the instructions), 0x4ef8e0: a node without children prints
+  `image %2i: %4i x %4i from %4i x %4i -- %s` under `r_debugOptTex` and
+  loads alone (0x4ee8a0). Any other node creates `*sheet%03i` (0x4ec310,
+  `0xde1`, the run's mip flag, image type 7). It allocates level 0, or
+  every level for a compressed mipmapped run, then walks the node tree
+  through 0x4ef800. Each child sits at its parent's offset plus the width
+  or height of the siblings before it, and `r_debugOptTex` prints
+  `  %-36s(%4i,%4i)%4i x %4i from %4i x %4i` for each. The sheet uploads
+  through 0x4ec490 in the run's format. INFERRED: so an uncompressed
+  sheet's lower levels are box-filtered from the whole sheet (14.4,
+  "Mipmaps").
+- VERIFIED (the instructions), 0x4ef590 (0x4ef590..0x4ef7fc), one image
+  into its slot. It stores the sheet at the image's `+0x68`, the slot's x
+  and y at `+0x6c` and `+0x6e`, and `+0x40 < +0x42` (taller than wide) at
+  `+0x70`, then loads the file again through 0x4edf20 with a last
+  argument of 2. The load drops the game (code 1) with `image '%s' got
+  deleted between initial scan and actual load` (0x54b700) when the file
+  is gone, and with `image '%s' changed between initial scan and actual
+  load` (0x54b6c4) when its sides, format or levels differ from the scan.
+  Picmip then drops levels through 0x4eb1d0 while both sides are 5 or
+  more (0x4ef690..0x4ef6db). A refused `#N` level drops with `tried to put
+  image '%s' on a texture sheet, but it has an invalid custom mipmap`
+  (0x54b670). The copy goes by format: rows through 0x4ef530 for
+  `GL_RGBA`, and 0x4ef020 (DXT1), 0x4ef220 (DXT3) and 0x4ef420 (DXT5)
+  level by level while the level's sides stay multiples of 4. INFERRED,
+  from the size test at 0x4ef633..0x4ef64f, which takes the scan's sides
+  in either order, and from the slot being wider than tall: argument 2
+  loads a taller image transposed.
+
+#### 14.4.4 The merge and the coordinate remap
+
+- VERIFIED (the instructions), 0x4fcf70 and 0x4fcdf0 (the flags are in
+  `cod11-shader-scripts.md` 8, "A model registered after the precache"):
+  the 0x800 shaders whose image went onto a sheet are sorted by sheet
+  and then by 0x4f1280 (comparator 0x4fcf20). Each run that shares one
+  sheet and equal state becomes one shader. A run of one keeps its own
+  shader. A longer run gets a new `*sheet%03i` shader (0x4fcc00,
+  0x4fb850). The loop over each stage's 8 bundles rewrites the bundles
+  that named the image to name the sheet. A shader whose image did not go
+  onto a sheet has its `+0x184` cleared.
+- VERIFIED (the instructions), 0x4fd0b0..0x4fd192: the scale is 1 over
+  the sheet's side on each axis, and the offset is the slot's x and y
+  times that scale. Each coordinate scale is the image's own side,
+  shifted right by its picmip (the cvar clamped to 0..3, or 0 without flag
+  2), times the scale. When `+0x40 < +0x42`, the width scales v into the
+  sheet's y and the height scales u into its x. VERIFIED, 0x4fd1a0 and
+  0x503073..0x503098: `u' = su * c[a] + ou` and `v' = sv * c[1 - a] + ov`,
+  where `a` is the transposed flag.
+- VERIFIED (the instructions), 0x502e50: it walks every registered model
+  (table 0x16c5818, count 0x16c7818), every LOD and every surface. For
+  each surface whose shader carries 0x1000 it collects the (surface,
+  shader) pair. Past 0x10000 pairs it drops with `More than %i xmodel
+  surfaces need to be remapped`, which tells the player to set
+  `r_optimizeTextures` to 0 (0x5465a0). Each pair gets one copy of the
+  surface record (0x34 bytes, 0x502fdb..0x502ff5) and of its coordinates,
+  and the copy is remapped (0x50303c..0x503098). Each surface's shader
+  handle then becomes the sheet shader's (`+0x180`, then its `+0x44`;
+  0x50314d..0x503163). VERIFIED, 0x504200 (the static model bake, from
+  0x5050a0): it remaps its baked copy through 0x4fd1a0 (0x50468f) when the
+  shader carries 0x1000.
+
+#### 14.4.5 What the sheets change on screen
+
+- INFERRED, from 14.4.2 to 14.4.4: a sheet holds each image's texels in
+  its slot, unchanged or transposed, and the remap sends a surface's 0..1
+  onto that slot. An aligned power-of-two slot keeps the box filter's
+  levels inside itself down to the image's 1x1 level. A class 0 surface
+  therefore samples the same texels it would from its own image. Two
+  things differ. At the image border the filter's half texel reads the
+  neighbouring slot, where the image alone wraps to its other edge under
+  `GL_REPEAT`. And the levels past the image's 1x1 differ (for a
+  compressed image, the levels under 4x4, which 0x4ef020 leaves
+  unwritten).
+- INFERRED: on a class 1 surface, the coordinates past 0..1 (at most
+  0.0475 of the image) read the neighbouring slot, or the far side of the
+  sheet, where the image alone wraps onto itself. VERIFIED, census: that
+  is 281 stock surfaces over 75 skins, among them `body@air_crotch.dds`
+  (u from -0.029), `metal@flakvcylinders.dds` (u to 1.041) and
+  `wood@pine1.TGA` (v to 1.047). Which slot is the neighbour depends on
+  every candidate the level registered and on `GL_MAX_TEXTURE_SIZE`.
+- INFERRED, 0x4efdc0 against 0x4fd0b0: the slot stops halving at a side
+  of 4 and the remap does not. With `r_picmip2` at `p` of 1 or more, an
+  image whose shorter side is at most `4 << (p - 1)` draws its top-left
+  part stretched over the surface. VERIFIED, census: five stock typed
+  skins on class 0 or 1 surfaces are that small: `body@default.jpg` and
+  `viewhands@default.jpg` (4x4 placeholders), `glass@lightbulb_off.dds`
+  and `metal@black.dds` (8x8), and `metal@rifle_low_lod.jpg` (16x8).
+- INFERRED: the sheets save texture memory, binds and draw calls. vcod
+  builds no sheets. It uploads each skin alone, as retail does at
+  `r_optimizeTextures 0`, so a class 0 surface draws the same texels. The
+  packer is not ported. What it would add is the border filtering, the
+  class 1 slivers and the small-image picmip quirk at a non-default
+  `r_picmip2`. Each depends on how the whole level packs, and each is an
+  artifact of the packing, not something the art asks for. With no
+  sheets, the 0x1000 remap of a model registered after the precache
+  (`cod11-shader-scripts.md` 8) has nothing to act on.
 
 ### 14.5 What vcod backs
 
