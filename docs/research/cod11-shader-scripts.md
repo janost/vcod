@@ -469,10 +469,11 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   `alphaFunc GE128` and `depthWrite`, unblended) cut out at 128 and
   write depth, as `gfx/impact/dusty` (`alphaFunc GE128`) cuts out; and
   `impact/bullet_sand_a` draws white and unfaded.
-- Open: whether a blended effect sprite's `perLight` stages draw. They
-  take 0x500d3a's second branch (sort above 5), whose light list
-  (0x16d8e5c) 0x50fe68 reloads from 0x197ff9c at a flush; what an effect
-  batch leaves there is not traced. vcod draws none on fx quads.
+- Open: whether a blended effect sprite's `perLight` stages draw. No
+  effect writes the dlight mask (3.1.5), so they take the light list
+  branch (3.1.6), whose list (0x16d8e5c) 0x50fe68 reloads from 0x197ff9c
+  at a flush; what an effect batch leaves there is not traced. vcod draws
+  none on fx quads.
 - VERIFIED, which surfaces a light reaches: the world walk (0x4e4c10)
   visits the cells the portals show (0x4e44d0), tests each surface against
   the frustum and portal planes (0x4e3070, 0x4e4120) and hands it to
@@ -537,25 +538,26 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   `GL_ARB_texture_env_add`), `filter` and `GL_ZERO GL_SRC_COLOR`
   `GL_MODULATE` (0x2100), `blend` `GL_DECAL` (0x2101), anything else
   "WARNING: bad blendFunc for nextbundle".
-- INFERRED: a blended surface with `perLight` stages takes the second
-  branch of 0x500d3a, whose list for a world surface is the one at
-  0x16c508c (`0x4d6810`: entity 0x3fe), which nothing found here fills.
-  vcod draws nothing for those (mp_ship's bridge windows and see-through
-  doors).
+- INFERRED: under 0x500ba0 a blended surface with `perLight` stages
+  takes the second branch of 0x500d3a, whose list for a world surface is
+  the one at 0x16c508c (`0x4d6810`: entity 0x3fe), which nothing found
+  here fills. The default iterators give it the dlight pass instead
+  (3.1.3), as vcod does.
 
 vcod: the parser keeps `perLight` stages apart (`Shader::per_light`) and
 `Shader::dlight_draw` (`shader.rs`) picks what the pass draws per
 material: the `perLight` stages, the copy (after the collapse of the
 lightmap-then-`filter` pair), or `dlightshader`, or nothing for sky,
-`nodlight` and sorts past opaque. The renderer gives a script-less
+`nodlight` and a sort past opaque with neither of the first two (3.1.3).
+The renderer gives a script-less
 surface the copy (texture times the dlight image, rgbGen identity; the
 masked overlays alpha-tested at 128) or, vertex-lit, `dlightshader`.
-Per frame, each scene light (fx `Light` blocks, then the cgame's lights,
-at most 32, as the entity pick sees them) gathers the visible soups
-whose bounds it reaches by the cube test of 0x4b59f0, moved brush
-models with the light carried into their frame, and draws the
-material's dlight stages over them after the last world draw that sorts
-up to opaque (§5)
+Per frame, each scene light (the cgame's lights, then the fx `Light`
+blocks, at most 32, as the entity pick sees them; 3.1.4) gathers the
+visible soups whose bounds it reaches by the cube test of 0x4b59f0,
+moved brush models with the light carried into their frame, and draws
+the material's dlight stages over them right after each batch's own
+stages (3.1.2)
 (`vs_dlight`/`fs_dlight` in `shader.wgsl`, `crates/client/src/dlight.rs`).
 The vertex shader projects as 0x4ff690 does on the soup's load-time s
 axis (`dlight::soup_s_axes`, a second vertex buffer), and the fragment
@@ -601,6 +603,154 @@ animated stages re-evaluated per frame.
 
 Each bundle of a stage picks its own sampler from its clamp bits, so a
 repeating bundle 0 beside a clamped bundle 1 keeps wrapping.
+
+### 3.1 The stage iterators and the dlight pass per batch
+
+The dlight text above reads the plain stage iterator 0x500ba0. It is the
+fallback: on a current driver retail runs another, and the two disagree
+on blended surfaces. All CoDMP.exe 1.1 unless named.
+
+#### 3.1.1 Which iterator runs
+
+- VERIFIED (the instructions), 0x4b8420..0x4b889c: the iterator pointer
+  0x16d8890 starts at 0x500ba0 and stays there while `r_optimize`
+  (cvar pointer 0x16c383c, registered at 0x4b4389, default "1") is 0.
+  With it on, 0x4b8718 checks 0x16c3aa8; set, and with
+  `r_optimizeBackend` (0x16c39fc, 0x4b43a0, default "1") on, the pointer
+  becomes 0x50d970 (0x4b874a) on both of 0x4b8744's paths. Without
+  0x16c3aa8 the other extension flags (0x16c3abc, 0x16c3ac0, 0x16c3ad8)
+  pick 0x50c870 (0x4b882a, 0x4b887a) or 0x50b9c0 (0x4b8892).
+- VERIFIED, 0x4b8221: 0x16c3aa8 gates a call through 0x16c4104 with
+  0x8892 (`GL_ARRAY_BUFFER`). INFERRED: it is the
+  `GL_ARB_vertex_buffer_object` entry point, which every current driver
+  has, so a player's client runs 0x50d970.
+- VERIFIED, 0x4fbdb7 and 0x4fb0d0: the shader finalize stores 0x16d8890
+  at the shader's `+0x174` (0x11e68ec in the shader under construction,
+  whose `+0x40` lightmap index is 0x11e67b8), 0x4e84d0 instead when byte
+  `+0x4c` has 8. The batch start 0x4ff570 copies `+0x174` to 0x19bffc0
+  (0x4ff5af).
+
+#### 3.1.2 One batch, then its lights
+
+- VERIFIED (the instructions), 0x5027c0..0x5028df: the batch flush calls
+  0x19bffc0 (`call eax` at 0x5028df), once per batch, before the next
+  batch begins at 0x4ff570. Its argument is 1 when 0x19bffb4 is set and
+  0x5026f0 drew the base stages already (0x5027d0).
+- VERIFIED (the instructions), 0x50d970..0x50da3b: the iterator returns
+  at once when its argument is set and the batch's dlight mask
+  (0x197ffa0) is zero (0x50d987..0x50d995); with argument 0 it draws the
+  base stages (0x50d7b0, from 0x50d9f8), then the dlight pass 0x50d820
+  (0x50da30). 0x50b9c0 (0x50ba48, 0x50ba80) and 0x50c870 (0x50c8f8,
+  0x50c930) have the same shape.
+- INFERRED: so a batch's light draws right after its own stages and before
+  any later batch. A batch blended over a lit one (a terrain layer, an
+  overlay, a window) blends over the light, and its own light adds after
+  it.
+- VERIFIED, 0x50d820: the pass is 0x500a10's: per light whose bit is set
+  in the mask, 0x4ff690 projects it (0x50d88e); with `+0x54` byte's top
+  bit (0x50d8a6) every `perLight` stage draws once (0x50d8e3 or 0x50d8f1,
+  0x50c9d0 or 0x50d460 by 0x16d8888), otherwise `dlightshader`'s stage
+  (0x16c4e14, `+0x154`).
+
+vcod: `WorldGpu::dlight_runs` sorted by set, batch and light, and
+`Renderer::encode_world_items` draws a batch's runs after the last of its
+stage draws in its set (`emit_batch_dlights`). With `vc_shadows` on, the
+runs of the batches before its split wait for the shadow mask, which must
+not darken them (a vcod extra).
+
+#### 3.1.3 Blended surfaces with a perLight stage
+
+- VERIFIED (the instructions), 0x50d9fd..0x50da3b: with a mask, a shader
+  sorting at most 5.0 (`fcomp` 0x5690f4, `test ah,0x41`, `jnp` 0x50da1c)
+  or one whose `+0x54` byte has 0x80 (0x50da1e) takes the dlight pass
+  unless `+0x5c` has a bit of 0x20004 (`nodlight`, `sky`); a shader past
+  5.0 without 0x80 returns (0x50da21). Without a mask, or with those
+  bits, only a shader with 0x80 reaches the light list branch
+  (0x50da3c). 0x500ba0 instead sends every sort past 5.0 to the list
+  branch (0x500d64).
+- VERIFIED, 0x4fbda4..0x4fbdad: the finalize makes the automatic copy
+  (0x4fb3c0) only when no stage has 0x80 already.
+- VERIFIED: the world walk sets a soup's bits by its box alone (0x4e1760,
+  above), whatever its sort.
+- INFERRED: under the default iterators a blended surface lights per
+  dlight through its `perLight` stages (mp_ship's bridge windows and
+  see-through doors, mp_powcamp's `barrackswindow3`) or the copy of a
+  blended texture-times-lightmap stage, which blends `GL_SRC_ALPHA
+  GL_ONE`. One with neither draws no light; `dlightshader` never draws
+  past sort 5.
+
+vcod: `Shader::dlight_draw`.
+
+#### 3.1.4 The light queue's order
+
+- VERIFIED (the instructions), `cgame_mp_x86.dll` 0x30033deb..0x30033e16:
+  the frame calls 0x3001bd00, then 0x300238f0, 0x300201b0, 0x300371f0 and
+  0x3002d5d0, then cgame trap 0xe6 (0x30033e11). 0x3001bd00's packet
+  entity loops call 0x3001d5f0 (0x3001bfc1, 0x3001c004), which queues an
+  entity's `constantLight` and a missile's `projectileDLight` (light grid
+  doc 11).
+- VERIFIED, CoDMP.exe's cgame syscall switch (0x401e22, jump table
+  0x4041f0, entry 0xe6 at 0x404588): trap 0xe6 runs 0x404104, which calls
+  0x493f40 on the effect system 0x14075a0; 0x493f40 walks its effect list
+  and jumps to 0x49f1e0 (0x494035), whose element loop calls each
+  element's draw slot `+0x10` (0x49f2a9). The `Light` element's slot
+  (vtable 0x559f64, `+0x10` 0x490600) queues its light (0x490625).
+- INFERRED: so the cgame's lights queue first and the efx lights after
+  them, and the 32 cap of 0x4e9b00 drops efx lights first.
+
+vcod: `queued_scene_lights` (`renderer/dynamic.rs`), for the world, the
+marks and the model pick alike.
+
+#### 3.1.5 Marks
+
+- VERIFIED, 0x4e98d0 (`RE_AddPolysToScene`, string 0x54c3e4): a poly's
+  surface record takes type 2 (0x4e9995), the shader handle, the vertex
+  count and the vertices (32 bytes each). The surface table at 0x571140
+  sends type 2 to 0x5105b0.
+- VERIFIED (the instructions), 0x5105b0..0x510768: after copying the
+  vertices into the batch, when world dlights exist (0x16c5794) and the
+  shader's `+0x54` byte has 0x80 (0x5106ae), each light not yet in the
+  mask (records from 0x16c579c, origin at `+0x78`) gets its bit when one
+  of the poly's vertices lies closer to its origin than its intensity
+  (squared distance against `+0x74` squared, `fcomp`, `test ah,0x5`,
+  0x510721..0x510730). Besides the batch start's zero (0x4ff58c), only
+  the soups (0x5122ff, 0x51264f) and this (0x510748) write 0x197ffa0.
+- VERIFIED: 0x4ff690 projects on the tangent frame only when
+  `r_dlightQuality` and 0x197ff84 are set (0x4ff7a0..0x4ff7b8); otherwise
+  `s = dx / r + 0.5`, `t = dy / r + 0.5`, `z = dz` on the world axes
+  (0x4ff835..0x4ff876). 0x197ff84 is the shader's `+0x50` bit 2
+  (0x4ff5c7), which only `alphaGen dot`, `oneMinusDot`, `onePlusDot`
+  (0x4f912b, 0x4f9151, 0x4f9177) and `bumpmapFrame` (0x4f1bf6) set, and
+  which a soup or model surface sets when it copies its tangent frame
+  (0x51238c, 0x512553, 0x505640). The poly surface never does.
+- INFERRED: a mark whose shader has a `perLight` stage (1.1's
+  `gfx/impact/bullethole*`, `bullethit_*`, `cratered*`,
+  `stone_singleshot1`; UO's `impact/bullet_*`, `impact/scorch_*`,
+  `misc/lamp_oil`) takes the dlight pass under the default iterators
+  (its sort past 5.0, its 0x80 flag, 3.1.3), projected on the world axes.
+  0x4ff690 overwrites the colours, so the light's stage draws at the
+  light's colour and alpha 255, without the mark's fade.
+
+vcod: `MarkPass::draw_dlights` after each run's stages, its lights picked
+by `dlight::touches`, on the world-axes light slots
+(`DlightPass::world_axes_offset`).
+
+#### 3.1.6 The light list branch and models
+
+- VERIFIED (the instructions), 0x50da3c..0x50daf1 (0x50ba8c in 0x50b9c0):
+  without the dlight pass, a shader whose `+0x54` byte has 0x80 draws
+  each `perLight` stage once per entry of the light list 0x16d8e5c
+  (count `+0xcc`, light and weight pairs from `+0xd0`) whose light's
+  first word is not 8, the light at 0x16d8e60 and the weight at
+  0x16d8e64.
+- VERIFIED: no instruction addresses 0x16c5158, the world entity's
+  (0x16c508c) count. INFERRED: it stays 0, so a world surface or a mark
+  that no light reached draws nothing there.
+- VERIFIED, a string search of every `xmodel*` file in the stock 1.1,
+  1.5 and UO paks for the names of the blocks with a `perLight` stage (37
+  in 1.1, 87 in 1.5 and UO): no model names one. No stock entity
+  therefore draws a `perLight` stage per picked light, and vcod has no
+  such draw.
 
 ## 4. Runtime math
 
@@ -835,13 +985,13 @@ one sort, R_SortNewShader's image-number tie puts the gun's materials
 after the world's (the cgame registers its weapon models after the world
 load), and on a material it shares with a packet entity the gun draws
 after it, since the gun is added later (`0x30033e04`). vcod
-(`sorted_ent_draws`, `merge_by_place`, `dlight_slot`): the live entities'
+(`sorted_ent_draws`, `merge_by_place`): the live entities'
 and the gun's surfaces form one list sorted by material sort, load order,
 then entity with the gun last; it merges with the world's draws by sort,
 a world draw first on a tie unless the skin's anchor puts it ahead
 ("Entity surfaces" above). The gun's runs draw in the viewport depth
-range 0..0.2 under its own camera, the rest in 0..1. The dlight pass goes
-after the last world draw that sorts up to opaque.
+range 0..0.2 under its own camera, the rest in 0..1. A batch's dlights
+draw right after its stages (3.1.2).
 
 Effects. INFERRED: an efx particle reaches the renderer as a polygon
 with its material, so it takes the same key and sorts by material sort
