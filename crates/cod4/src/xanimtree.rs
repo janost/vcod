@@ -120,6 +120,69 @@ impl FlatTree {
         goal(&mut self.infos[i].state, weight, goal_time, rate);
     }
 
+    /// `XAnimSetCompleteGoalWeight` (0x5847f0) on a child of the root, no
+    /// restart: 0x5848e0 floors the goal as [`Self::set_goal_weight`] does
+    /// but gives a node with no info one even for a goal of 0, sends the
+    /// other children toward 0 ([`Self::clear_siblings`]), then sets the
+    /// node's goal (0x584a80). Its walk up the ancestors stops at the root
+    /// (anim 0, the test at 0x58485b).
+    pub fn set_complete_goal_weight(
+        &mut self,
+        node: usize,
+        weight: f32,
+        goal_time: f32,
+        rate: f32,
+    ) {
+        let weight = if MIN_GOAL > weight { 0.0 } else { weight };
+        let i = self.find(node).unwrap_or_else(|| {
+            let at = self.infos.partition_point(|i| i.node <= node);
+            self.infos.insert(
+                at,
+                Info {
+                    node,
+                    state: LeafState::default(),
+                    ghost: false,
+                },
+            );
+            at
+        });
+        self.clear_siblings(i, weight, goal_time);
+        goal(&mut self.infos[i].state, weight, goal_time, rate);
+    }
+
+    /// 0x5845a0: the blend's seconds `s * goal_time`, stored, `s` the
+    /// largest of `|weight - w|` (stored) for info `i` and each other
+    /// child's weight; each other child's goal goes to 0 over those seconds,
+    /// or over its own seconds when its goal was 0 already and they are
+    /// fewer, and its weight to 0 at once when the seconds are 0.
+    fn clear_siblings(&mut self, i: usize, weight: f32, goal_time: f32) {
+        let mut s = 0.0f32;
+        for (k, info) in self.infos.iter().enumerate() {
+            let v = match k == i {
+                true => f(d(weight) - d(info.state.weight)).abs(),
+                false => info.state.weight,
+            };
+            // 0x584630..0x584653: the difference stored, under 0 taken.
+            if f(d(s) - d(v)) < 0.0 {
+                s = v;
+            }
+        }
+        let t = f(d(s) * d(goal_time));
+        for (k, info) in self.infos.iter_mut().enumerate() {
+            if k == i {
+                continue;
+            }
+            let st = &mut info.state;
+            if st.goal_weight != 0.0 || f(d(t) - d(st.goal_time)) < 0.0 {
+                st.goal_time = t;
+            }
+            st.goal_weight = 0.0;
+            if t == 0.0 {
+                st.weight = 0.0;
+            }
+        }
+    }
+
     /// The restart (0x5827d0): a node at its start, or one that looped this
     /// frame, stays; one with no blend or no weight goes back to 0 (0x582690);
     /// else the old info fades out over `goal_time` (0x584470) beside a

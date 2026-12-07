@@ -51,6 +51,49 @@ lerp l_back c32a0000 432a0000 3f400000
 lerp l_odd 42053333 420ecccd 3ebdf3b6
 # l_turns: -400.5 to 250.25 by 0.9
 lerp l_turns c3c84000 437a4000 3f666666
+# The gun's tree (cod4-gsc.md 9.2.3.3.1): saw_bipod_crouch_mp's fireAnim,
+# saw_gunner_firing_mg (mp_backlot's zone), whole; its idleAnim,
+# saw_gunner_idle, names none of the gun's bones, so it stands here as a clip
+# of no bones at its own clock (144 frames, looped, frequency 0.20833333).
+clip idle frames 144 looped 1 framerate 41f00000 frequency 3e555555 counts 0 0 0 0 0 0 0 0 0 0
+clip fire frames 30 looped 1 framerate 41f00000 frequency 3f800000 counts 8 0 1 0 2 1 0 0 10 11
+clipbones fire tag_dummy tag_aim bi_l bi_r tag_butt tag_player tag_weapon tag_flash mg01 tag_pivot bi_base
+clipdata fire byte 000103040607090a0c0d0f101213151618191b1c1e08000103040607090a0c0d0f101213151618191b1c1e0001020304050607090a
+clipdata fire short 140000001f010000fe7f000082f100002c7f1400
+clipdata fire int 13344fbfdd30edbd255d94bda57b743beb6a933ad539eb3a
+clipdata fire rshort 0000610d00004c7f1300920cae00607f1100f80da8003b7feeff510c48ff667fddff610db5fe4a7f1f006c0c3c01637f0000610d00004c7f2e00e60bea016d7fefff380d5dff4f7f2900100bd601817f1100f80da8003b7f2e00e60bea016d7fddff610db5fe4a7f1300920cae00607fddff610db5fe4a7feeff510c48ff667fddff610db5fe4a7f2900100bd601817f1100f80da8003b7f1300920cae00607f0000610d00004c7f
+clipdata fire rbyte d96728519e6cd39b0d172eb4eb00201ac9adff671814ff9ded342800f9fff09b0014ff9deb0020369e78ee001f172eb4eb002000f9ffd59b0c369e78d96728
+# The same streams named so that the keyed quat and shift fall on
+# tag_weapon and the held quat on tag_dummy: a fire clip that moves the chain.
+clip recoil frames 30 looped 1 framerate 41f00000 frequency 3f800000 counts 8 0 1 0 2 1 0 0 10 11
+clipbones recoil tag_pivot tag_aim bi_l bi_r tag_butt tag_player mg01 tag_flash tag_weapon tag_dummy bi_base
+clipdata recoil byte 000103040607090a0c0d0f101213151618191b1c1e08000103040607090a0c0d0f101213151618191b1c1e0001020304050607090a
+clipdata recoil short 140000001f010000fe7f000082f100002c7f1400
+clipdata recoil int 13344fbfdd30edbd255d94bda57b743beb6a933ad539eb3a
+clipdata recoil rshort 0000610d00004c7f1300920cae00607f1100f80da8003b7feeff510c48ff667fddff610db5fe4a7f1f006c0c3c01637f0000610d00004c7f2e00e60bea016d7fefff380d5dff4f7f2900100bd601817f1100f80da8003b7f2e00e60bea016d7fddff610db5fe4a7f1300920cae00607fddff610db5fe4a7feeff510c48ff667fddff610db5fe4a7f2900100bd601817f1100f80da8003b7f1300920cae00607f0000610d00004c7f
+clipdata recoil rbyte d96728519e6cd39b0d172eb4eb00201ac9adff671814ff9ded342800f9fff09b0014ff9deb0020369e78ee001f172eb4eb002000f9ffd59b0c369e78d96728
+# Frames: each one's ms, `f` while the gun fires; the `out` lines hold each
+# frame's nodes after it: anim, time, goal time, goal weight, weight.
+seq burst 16 16 16 16f 16f 16f 16f 16f 16f 16f 16f 16f 16 16 16 16 16 16 16 16 16
+# A gun first drawn while it fires, at uneven frame times, its fire
+# toggled.
+seq ragged 50f 33f 7 41f 16f 16 100 50f 50f 50f 25 25 25 25 3 3
+# The tag over a `seq`'s tree after its frame: fire blending in from 0.001,
+# halfway, alone, blending out, and the uneven run's.
+treecase fire0 burst 3 fire gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 barrel c1480000 41fe0000 00000000 view c42f0800 41a40000 43af6000
+treecase fire5 burst 7 fire gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 barrel c1480000 41fe0000 00000000 view c42f0800 41a40000 43af6000
+treecase fire9 burst 11 fire gun 44e4d000 c3ce2000 c27f8000 angles 40500000 42c50000 c0300000 barrel c0c00000 c21a0000 3fa00000 view 44ed9ccd c3af0ccd 3ecccccd
+treecase cease2 burst 14 fire gun 44e4d000 c3ce2000 c27f8000 angles 40500000 42c50000 c0300000 barrel c0c00000 c21a0000 3fa00000 view 44ed9ccd c3af0ccd 3ecccccd
+treecase cease6 burst 18 fire gun 44000000 c3800000 43000000 angles 00000000 41f00000 43338000 barrel c0400000 40e00000 00000000 view 44162000 c3962000 433e0000
+treecase ragged1 ragged 1 fire gun c4340000 42880000 43910000 angles 00000000 42b40000 00000000 barrel 40200000 41200000 00000000 view 4542199a c50a3666 44641333
+treecase ragged3 ragged 3 fire gun 44000000 c3800000 43000000 angles 43328000 41700000 00000000 barrel c0400000 40e00000 00000000 view 44162000 c3962000 433e0000
+treecase ragged9 ragged 9 fire gun 44e4d000 c3ce2000 c27f8000 angles 00000000 436d8000 00000000 barrel 40900000 41b20000 00000000 view 44d4899a c3fa599a c121999a
+# The renamed clip's tag: blending in, alone, blending out, uneven.
+treecase recoil0 burst 3 recoil gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 barrel c1480000 41fe0000 00000000 view c42f0800 41a40000 43af6000
+treecase recoil5 burst 7 recoil gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 barrel c1480000 41fe0000 00000000 view c42f0800 41a40000 43af6000
+treecase recoil9 burst 11 recoil gun 44e4d000 c3ce2000 c27f8000 angles 40500000 42c50000 c0300000 barrel c0c00000 c21a0000 3fa00000 view 44ed9ccd c3af0ccd 3ecccccd
+treecase recoilout burst 15 recoil gun 44000000 c3800000 43000000 angles 00000000 41f00000 43338000 barrel c0400000 40e00000 00000000 view 44162000 c3962000 433e0000
+treecase recoilragged ragged 8 recoil gun 44e4d000 c3ce2000 c27f8000 angles 00000000 436d8000 00000000 barrel 40900000 41b20000 00000000 view 44d4899a c3fa599a c121999a
 out level origin c4388556 4287e210 43951be0 axis 3f800000 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 3f800000
 out arc origin c4375696 429ef529 43951be0 axis 3f3504f2 bf3504f5 80000000 3f3504f5 3f3504f2 00000000 00000000 80000000 3f800000
 out aimed origin c437d4a3 426e3b60 439357ec axis 3f5487b1 3f038481 3e5da259 bf06b5f5 3f59b0af 00000000 be3c7795 bde94105 3f79ee89
@@ -68,3 +111,53 @@ out l_seam barrel 432f0000
 out l_back barrel c338ffff
 out l_odd barrel 4208c2f8
 out l_turns barrel c3e7699a
+out burst.0 1:00000000,3dcccccd,3f800000,3a83126f
+out burst.1 1:3b5a740e,3dac0831,3f800000,3e24b33e
+out burst.2 1:3bda740e,3d8b4395,3f800000,3ea4302c
+out burst.3 1:3c23d70a,3dcccccd,00000000,3ef606b9 2:00000000,3dcccccd,3f800000,3a83126f
+out burst.4 1:3c5a740e,3dabdc27,00000000,3ecea97d 2:3c83126f,3dac0831,3f800000,3e24b33e
+out burst.5 1:3c888889,3d8b178b,00000000,3ea7422a 2:3d03126f,3d8b4395,3f800000,3ea4302c
+out burst.6 1:3ca3d70b,3d54a5de,00000000,3e7fb5ae 2:3d449ba6,3d54fdf2,3f800000,3ef606b9
+out burst.7 1:3cbf258d,3d131ca6,00000000,3e30e708 2:3d83126f,3d1374ba,3f800000,3f23eea3
+out burst.8 1:3cda740f,3ca326dd,00000000,3dc430c4 2:3da3d70b,3ca3d705,3f800000,3f4cd9ea
+out burst.9 1:3cf5c291,3b8051b8,00000000,3c9a4de0 2:3dc49ba7,3b831258,3f800000,3f75c530
+out burst.10 2:3de56043,3dcccccd,3f800000,3f800000
+out burst.11 2:3e03126f,3dcccccd,3f800000,3f800000
+out burst.12 1:00000000,3dcccccd,3f800000,3a83126f 2:3e1374bd,3dcccccd,00000000,3f800000
+out burst.13 1:3b5a740e,3dac0831,3f800000,3e24b33e 2:3e23d70b,3dac0831,00000000,3f570a3d
+out burst.14 1:3bda740e,3d8b4395,3f800000,3ea4302c 2:3e343959,3d8b4395,00000000,3f2e147a
+out burst.15 1:3c23d70a,3d54fdf2,3f800000,3ef606b9 2:3e449ba7,3d54fdf2,00000000,3f051eb7
+out burst.16 1:3c5a740e,3d1374ba,3f800000,3f23eea3 2:3e54fdf5,3d1374ba,00000000,3eb851e9
+out burst.17 1:3c888889,3ca3d705,3f800000,3f4cd9ea 2:3e656043,3ca3d705,00000000,3e4cccc7
+out burst.18 1:3ca3d70b,3b831258,3f800000,3f75c530 2:3e75c291,3b831258,00000000,3d23d6ef
+out burst.19 1:3cbf258d,3dcccccd,3f800000,3f800000
+out burst.20 1:3cda740f,3dcccccd,3f800000,3f800000
+out ragged.0 2:00000000,3dcccccd,3f800000,3a83126f
+out ragged.1 2:3d072b02,3d89374c,3f800000,3ea94d94
+out ragged.2 1:00000000,3dcccccd,3f800000,3a83126f 2:3d23d70a,3dcccccd,00000000,3ecd1b71
+out ragged.3 1:3c0bf259,3d9c650b,00000000,3ed238da 2:3da5e354,3dcccccd,3f800000,3e7206c8
+out ragged.4 1:3c428f5c,3d7740de,00000000,3ea62d15 2:3dc6a7f0,3dac0831,3f800000,3eb79235
+out ragged.5 1:3c792c60,3dcccccd,3f800000,3e74429f 2:3de76c8c,3d9bf2ad,00000000,3ef62107
+out ragged.6 1:3d13a06e,3dcccccd,3f800000,3f800000
+out ragged.7 1:3d3e4b19,3dcccccd,00000000,3f800000 2:00000000,3dcccccd,3f800000,3a83126f
+out ragged.8 1:3d68f5c4,3d4ccccd,00000000,3f000000 2:3d4ccccd,3d4ccccd,3f800000,3f0020c5
+out ragged.9 2:3dcccccd,3dcccccd,3f800000,3f800000
+out ragged.10 1:00000000,3dcccccd,3f800000,3a83126f 2:3e000000,3dcccccd,00000000,3f800000
+out ragged.11 1:3baaaaab,3d99999a,3f800000,3e80624e 2:3e19999a,3d99999a,00000000,3f400000
+out ragged.12 1:3c2aaaab,3d4cccce,3f800000,3f0020c5 2:3e333334,3d4ccccd,00000000,3f000000
+out ragged.13 1:3c800000,3ccccccf,3f800000,3f401062 2:3e4cccce,3ccccccd,00000000,3e800000
+out ragged.14 1:3c851eb8,3cb4395a,3f800000,3f47bc7f 2:3e4fdf3d,3cb43958,00000000,3e6147ae
+out ragged.15 1:3c8a3d70,3c9ba5e5,3f800000,3f4f689c 2:3e52f1ac,3c9ba5e3,00000000,3e428f5c
+out fire0 origin c437d4a3 426e3b60 439357ec axis 3f5487b1 3f038481 3e5da259 bf06b5f5 3f59b0af 00000000 be3c7795 bde94105 3f79ee89
+out fire5 origin c437d4a3 426e3b60 439357ec axis 3f5487b1 3f038481 3e5da259 bf06b5f5 3f59b0af 00000000 be3c7795 bde94105 3f79ee89
+out fire9 origin 44e3cb45 c3d5e467 c264264a axis 3efb3764 3f5de11d 3db7d9b3 bf5d5b1b 3efe7bb8 bd950d92 bddc9135 bd2bac2b 3f7e48e4
+out cease2 origin 44e3cb45 c3d5e467 c264264a axis 3efb3764 3f5de11d 3db7d9b3 bf5d5b1b 3efe7bb8 bd950d92 bddc9135 bd2bac2b 3f7e48e4
+out cease6 origin 43f7bc6f c383a11d 42f13c37 axis 3f6b6259 3ec79466 bd52027f 3ec80b6c bf6ba40e 3c0de957 bd337a8d bce5592e bf7fa755
+out ragged1 origin c4334784 4248cac0 439576d0 axis be31a58f 3f7bdef0 bd32aa3e bf7c1c5e be31d0e2 b1000000 bbf832f0 3d2ff360 3f7fc1a0
+out ragged3 origin 44048295 c37d47bc 42f236f8 axis bf7cbd0b be0ddd65 bda04901 be0e8df7 3f7d8180 3b511224 3d9dd183 3c661cd3 bf7f36a5
+out ragged9 origin 44e5495b c3c56176 c25984b0 axis be35a717 bf7b234b bda0af2b 3f7bea19 be3636e3 b1800000 bc64bdf0 bd9e1eae 3f7f35f9
+out recoil0 origin c437d7ab 426e1d65 43937baa axis 3f59ae88 3f06b4a1 bc0fe50c bf06b5f5 3f59b0af b1300000 3bf4b8eb 3b97705c 3f7ffd79
+out recoil5 origin c437e955 426db71f 439379e2 axis 3f584216 3f08fd1c bbcaf915 bf08fdc0 3f58432a 38af93c0 3bacef3b 3b549876 3f7ffebe
+out recoil9 origin 44e3c155 c3d62cab c2625f14 axis 3f0253de 3f5a1404 bdfc0c2c bf5c579a 3f00f421 bd970152 ba563d80 3e12e86c 3f7d5a09
+out recoilout origin 43f7b2bd c383965a 42f0a185 axis 3f65fd32 3ecec672 3e30ba4d 3ed0ed70 bf69b235 3c44a938 3e264b5b 3d744b1a bf7c23cd
+out recoilragged origin 44e54d43 c3c536fa c257ebae axis be237ceb bf714252 be9675b8 3f7c5c4c be2c05e2 3b4fbdc0 bd567194 be940fca 3f74b201
