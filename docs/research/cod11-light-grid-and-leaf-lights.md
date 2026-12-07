@@ -383,13 +383,13 @@ vcod (`renderer/prop_relight.rs`):
   retail's GL lighting keeps floats; a difference under one byte.
 - The world takes the dlight pass with every scene light, fx and cgame
   alike, as the projection of 0x4ff690 over the soups each light reaches
-  (`cod11-shader-scripts.md` section 3).
-- The scene light list is the first 32 fx lights in spawn order
-  (`fx::sim::MAX_SCENE_LIGHTS`), as retail's queue keeps the first 32
-  added. Entity picks see all of them, then the cgame's own lights
-  (`entities::BuiltScene::scene_lights`), cut at 32 together. INFERRED:
-  the order between the efx lights and the cgame's is not traced; vcod puts
-  the fx lights first.
+  (`cod11-shader-scripts.md` section 3, 3.1), and so do the marks with a
+  `perLight` stage (3.1.5).
+- The scene light list is the cgame's own lights
+  (`entities::BuiltScene::scene_lights`), then the fx lights, cut at 32
+  together (`queued_scene_lights`), as retail queues the cgame's first
+  (`cod11-shader-scripts.md` 3.1.4) and keeps the first 32 added. The fx
+  sim hands over at most 32 (`fx::sim::MAX_SCENE_LIGHTS`).
 - The cgame's lights: every entity's `constantLight` at its lerped origin
   (`entities::constant_light`), and a drawn missile's `projectileDLight`
   in black. VERIFIED: 0x3001d5f0 calls 0x3001af20 for every packet entity

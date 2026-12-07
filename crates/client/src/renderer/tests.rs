@@ -180,13 +180,16 @@ fn the_model_light_pick_takes_both_lists_under_the_cvar() {
         let got = model_scene_lights(&scene, &ents, mode);
         assert_eq!(
             got.iter().map(|l| l.origin.x).collect::<Vec<_>>(),
-            [1.0, 2.0, 3.0]
+            [2.0, 3.0, 1.0]
         );
     }
+    // the cgame's lights queue first, so the cap cuts the effects'
     let many = vec![light(0.0); crate::fx::sim::MAX_SCENE_LIGHTS + 5];
+    let got = model_scene_lights(&many, &ents, 1);
+    assert_eq!(got.len(), crate::fx::sim::MAX_SCENE_LIGHTS);
     assert_eq!(
-        model_scene_lights(&many, &ents, 1).len(),
-        crate::fx::sim::MAX_SCENE_LIGHTS
+        got[..2].iter().map(|l| l.origin.x).collect::<Vec<_>>(),
+        [2.0, 3.0]
     );
 }
 
@@ -2800,8 +2803,7 @@ fn the_gun_interleaves_with_the_world_and_entities_by_material() {
     );
 
     // World ocean and opaque, then the models of sort 5, then an
-    // opaque-class see-through cutout; the dlights after the last opaque
-    // world draw, ahead of the models. The gun's lens (blend) draws
+    // opaque-class see-through cutout. The gun's lens (blend) draws
     // before a world blend2 and the smoke (blend2), not after every
     // world translucent.
     use SortedItem::{Model, World};
@@ -2825,8 +2827,6 @@ fn the_gun_interleaves_with_the_world_and_entities_by_material() {
             Model(5)
         ]
     );
-    assert_eq!(dlight_slot(&items, &world), 3);
-    assert_eq!(dlight_slot(&[], &[]), 0);
 }
 
 /// The kept sort gives what a fresh sort of every instance's draws gives,

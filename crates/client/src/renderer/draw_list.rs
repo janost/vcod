@@ -99,16 +99,6 @@ pub(super) enum Depth {
     Equal,
 }
 
-/// Where the dlight pass goes in the merged list: after the last
-/// world draw that sorts up to opaque, as retail lights a batch right
-/// after its base stages (0x500d3a) and only those sorts take it.
-pub(super) fn dlight_slot(items: &[SortedItem], world_sorts: &[f32]) -> usize {
-    items
-        .iter()
-        .rposition(|it| matches!(it, SortedItem::World(wi) if world_sorts[*wi] <= SORT_OPAQUE))
-        .map_or(0, |at| at + 1)
-}
-
 /// Where the depth copy a CoD2 feather reads goes: before the first
 /// entity or view weapon surface, so the copy holds the world (props
 /// included) and not the models, as retail's `floatZ` under

@@ -225,7 +225,7 @@ pub(super) fn draw_ent_stages(
 /// same one-stage skin and bind group, its indices following on. One draw
 /// over their joined range rasterizes the same triangles in the same
 /// order. `stops` are the item indices something else happens before
-/// (a split, the dlights), which a run never crosses.
+/// (a split, a depth copy), which a run never crosses.
 /// `surfaces` and `skins` are the model's, by surface.
 pub(super) fn ent_run(
     items: &[SortedItem],
@@ -889,7 +889,7 @@ pub(super) struct DynamicPass {
     /// This frame's fx lights, for the entity pick.
     pub(super) scene_lights: Vec<SceneLight>,
     /// The cgame's own scene lights this frame (`constantLight`,
-    /// `projectileDLight`), queued after the fx lights.
+    /// `projectileDLight`), queued before the fx lights.
     pub(super) entity_scene_lights: Vec<SceneLight>,
     pub(super) materials: EntityMaterials,
     /// Each skin's image bind group, uploaded once a map for every LOD and
@@ -1024,7 +1024,7 @@ impl Renderer {
     }
 
     /// The cgame's scene lights for this frame (`entities::BuiltScene`);
-    /// entity picks see them after the fx lights.
+    /// entity picks see them before the fx lights.
     pub fn set_entity_lights(&mut self, lights: Vec<SceneLight>) {
         self.dynamic.entity_scene_lights = lights;
     }
@@ -1417,6 +1417,21 @@ impl Renderer {
             tris,
         });
         Some(self.dynamic.models.len() - 1)
+    }
+
+    /// CoD4: the direction to the sun and each spot light that can take a
+    /// shadow map, its origin and radius: what an entity out of view can
+    /// still shadow it by (`cod4_players::Reach`). `None` off a CoD4 map.
+    pub fn cod4_shadow_lights(&self) -> Option<(glam::Vec3, Vec<(glam::Vec3, f32)>)> {
+        let l = self.dynamic.cod4_light.as_ref()?;
+        let spots = l
+            .lights
+            .iter()
+            .flatten()
+            .filter(|l| l.spot && l.can_shadow)
+            .map(|l| (glam::Vec3::from(l.origin), 1.0 / l.inv_radius))
+            .collect();
+        Some((l.sun_dir, spots))
     }
 
     /// Instances past `MAX_DYNAMIC_INSTANCES`, and skinned ones past
@@ -2095,10 +2110,23 @@ pub(super) fn lights_models(mode: i32) -> bool {
     mode != 0
 }
 
+/// The frame's scene lights in retail's queue order: the cgame's own
+/// (`constantLight`, the projectiles') then the effects', a light at or
+/// below zero intensity never queued, capped at the queue's 32
+/// (0x4e9b00; cod11-shader-scripts.md 3.1.4).
+pub(super) fn queued_scene_lights(fx: &[SceneLight], entity: &[SceneLight]) -> Vec<SceneLight> {
+    entity
+        .iter()
+        .chain(fx)
+        .filter(|l| l.intensity > 0.0)
+        .take(crate::fx::sim::MAX_SCENE_LIGHTS)
+        .copied()
+        .collect()
+}
+
 /// The scene lights the model light pick reads, the view weapon's
-/// included: the cgame's then the entities' (`constantLight`, the
-/// projectiles'), capped at the scene's count, and none under
-/// `r_dynamiclight 0` (light grid doc, the model pick count).
+/// included: [`queued_scene_lights`], none under `r_dynamiclight 0`
+/// (light grid doc, the model pick count).
 pub(super) fn model_scene_lights(
     scene: &[SceneLight],
     entity: &[SceneLight],
@@ -2107,10 +2135,7 @@ pub(super) fn model_scene_lights(
     if !lights_models(mode) {
         return Vec::new();
     }
-    let mut out = scene.to_vec();
-    out.extend_from_slice(entity);
-    out.truncate(crate::fx::sim::MAX_SCENE_LIGHTS);
-    out
+    queued_scene_lights(scene, entity)
 }
 
 #[cfg(test)]

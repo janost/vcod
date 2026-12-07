@@ -826,6 +826,11 @@ impl Cod4Effects {
         fx.set_tag_bolts(&self.tags);
     }
 
+    /// The tags the looping effects ride.
+    pub(crate) fn looper_bolts(&self) -> impl Iterator<Item = TagBolt> + '_ {
+        self.loopers.iter().filter_map(|l| l.bolt)
+    }
+
     /// The fx system's key of effect `name`, when a zone holds it.
     fn resolve(&self, name: &str) -> Option<String> {
         let k = key(name);

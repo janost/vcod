@@ -163,9 +163,8 @@ fn stock_mp_stage_images_resolve() {
 
 /// What the dlight pass draws for the stock MP maps' scripted materials
 /// (`Shader::dlight_draw`; shader doc 3), counted per (map, material): the
-/// `perLight` blocks that sort opaque take their own stages, the blended
-/// ones (mp_ship's bridge windows and see-through doors) take none, and
-/// `dlightshader` is the blob.
+/// `perLight` blocks take their own stages, blended ones too (mp_ship's
+/// bridge windows and see-through doors), and `dlightshader` is the blob.
 #[test]
 fn stock_mp_dlight_draws() {
     let Some((_tmp, fs)) = stock_paks() else {
@@ -206,12 +205,16 @@ fn stock_mp_dlight_draws() {
         [
             "mp_chateau textures/austria/windows/litwindow1aext",
             "mp_powcamp textures/austria/windows/barrackswindow3",
+            "mp_ship textures/battleship/bridgewindow2broken",
+            "mp_ship textures/battleship/bridgewindowbroken",
             "mp_ship textures/battleship/shipdoor3a",
+            "mp_ship textures/battleship/shipdoor3b_trans",
             "mp_ship textures/battleship2a/shipdoor2a",
+            "mp_ship textures/battleship2a/shipdoor2a_trans",
         ]
     );
     // mp_ship's flag decks take the blob: their perLight stage needs three units
-    assert_eq!((copies, blobs, none), (12, 7, 25));
+    assert_eq!((copies, blobs, none), (31, 7, 2));
 }
 
 /// Every stock `.shader` script and `.stype` template of the install parses

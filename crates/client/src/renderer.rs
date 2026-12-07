@@ -375,6 +375,8 @@ pub struct Renderer {
     stage_pipelines: [[[wgpu::RenderPipeline; 2]; 2]; STAGE_VARIANTS],
     offset_stages: stage::OffsetStages,
     dlight: dlight::DlightPass,
+    /// This frame's lights as the dlight pass reads them, for the marks.
+    frame_dlights: Vec<dlight::Dlight>,
     camera_layout: wgpu::BindGroupLayout,
     camera_buf: wgpu::Buffer,
     camera_bg: wgpu::BindGroup,
@@ -1120,6 +1122,7 @@ impl Renderer {
             stage_pipelines,
             offset_stages,
             dlight,
+            frame_dlights: Vec::new(),
             camera_layout,
             camera_buf,
             camera_bg,

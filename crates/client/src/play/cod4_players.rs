@@ -17,6 +17,7 @@ use vcod_common::playerpose::{BG_SWING_SPEED, Cod4Arith, LeanDvars};
 
 use crate::cod4_fly::WeaponModels;
 use crate::play::cod4::BodyView;
+use crate::play::cod4_predict::Solids;
 
 /// The bone a held weapon hangs off: `cg_weaponrightbone`'s default, as
 /// `CG_AttachWeapon` attaches it.
@@ -72,7 +73,17 @@ type RagKey = (usize, usize);
 /// Each rig model's name and skin matrices.
 type Skins = Vec<(String, Vec<glam::Mat4>)>;
 
-type HeldRig = (Option<String>, Option<(Rc<PlayerRig>, [Option<usize>; 3])>);
+type HeldRig = (Option<String>, Option<(Rc<PlayerRig>, TagBones)>);
+/// A rig's `tag_flash`, `j_head` and `tag_brass` bones.
+type TagBones = [Option<usize>; 3];
+
+/// A body [`Cod4Players::posed_where`] stepped but did not pose: what
+/// posing it later in the frame takes.
+struct Held {
+    frame: vcod_cod2::player::BodyFrame,
+    rig: Rc<PlayerRig>,
+    bones: TagBones,
+}
 
 /// A corpse's ragdoll: not started, its slot in [`Ragdolls`], or refused
 /// (no slot under `ragdoll_max_simulating`, a def bone missing, the
@@ -127,11 +138,15 @@ pub struct Cod4Players {
     pub lean_gamestate: Option<(u32, i32, i32)>,
     /// The last frame's render time, for the next frame's step.
     last_ms: Option<i32>,
-    /// The last [`Self::posed`]'s weapon tags by entity number.
+    /// The last [`Self::posed`]'s weapon tags by entity number, a held
+    /// body's once [`Self::finish`] poses it.
     pub tags: HashMap<u32, WeaponTags>,
     /// The last [`Self::posed`]'s `j_head` in the world by entity number,
-    /// where a name draws over (`cod4_names`).
+    /// where a name draws over (`cod4_names`); a held body's as `tags`.
     pub heads: HashMap<u32, Vec3>,
+    /// The last [`Self::posed`]'s bodies stepped and left unposed, which
+    /// [`Self::finish`] poses for their tags and head.
+    held: HashMap<u32, Held>,
     /// Set by the caller; without it corpses only play their death anims.
     pub ragdoll: Option<RagdollWorld>,
     /// The snapshot's solids, set by the caller: a placed gunner's trace
@@ -157,6 +172,7 @@ impl Default for Cod4Players {
             last_ms: None,
             tags: HashMap::new(),
             heads: HashMap::new(),
+            held: HashMap::new(),
             ragdoll: None,
             solids: Vec::new(),
             ragdolls: None,
@@ -340,6 +356,7 @@ impl Cod4Players {
     /// index in `bodies`; one whose rig does not build is left out. Bodies
     /// not in `bodies` are forgotten. A gunner's gun in `guns` (parallel
     /// to `bodies`) puts his body on it.
+    #[cfg(test)]
     pub fn posed(
         &mut self,
         src: &BodySource,
@@ -349,12 +366,36 @@ impl Cod4Players {
         render_time: i32,
         snapshot_ms: i32,
     ) -> Vec<(usize, Rc<PlayerRig>, PosedPlayer)> {
+        self.posed_where(
+            src,
+            weapons,
+            bodies,
+            guns,
+            (render_time, snapshot_ms),
+            &|_| true,
+        )
+    }
+
+    /// [`Self::posed`], but a live body off a gun whose origin `seen`
+    /// rejects is stepped and held, not posed: it neither draws nor
+    /// casts, and [`Self::finish`] poses it when its tags or head are
+    /// asked for (cod4-client-perf.md 51).
+    pub fn posed_where(
+        &mut self,
+        src: &BodySource,
+        weapons: &HashMap<String, WeaponModels>,
+        bodies: &[(u32, &BodyView)],
+        guns: &[Option<GunInfo>],
+        (render_time, snapshot_ms): (i32, i32),
+        seen: &dyn Fn(Vec3) -> bool,
+    ) -> Vec<(usize, Rc<PlayerRig>, PosedPlayer)> {
         let frametime_ms = self
             .last_ms
             .map_or(0, |t| render_time.wrapping_sub(t).clamp(0, 1000));
         self.last_ms = Some(render_time);
         self.tags.clear();
         self.heads.clear();
+        self.held.clear();
         let swing_speed = self.swing_speed;
         if self.set(src).is_none() {
             return Vec::new();
@@ -464,7 +505,7 @@ impl Cod4Players {
                     rig
                 }
             };
-            let Some((rig, [flash, head, brass])) = rig else {
+            let Some((rig, bones)) = rig else {
                 continue;
             };
             let body = self.bodies.get_mut(n).expect("inserted above");
@@ -482,55 +523,34 @@ impl Cod4Players {
                 snapshot_ms,
                 swing_speed,
             );
-            // `CG_PlayerTurretPositionAndBlend`: a gunner stands where his
-            // gun's placement puts him, turned with it, the group's leaves
-            // weighted as the server's (cod4-gsc.md 9.2); origin and angles
-            // in 1.7's client arithmetic, traced through the solids (9.2.3).
-            let mut frame = v.frame;
             let gun = guns.get(i).and_then(Option::as_ref);
-            let placed = gun.and_then(|g| {
-                vcod_cod2::player::gunner_placement(
-                    vcod_common::turretpose::GunnerRule::Iw3,
-                    set,
-                    src,
-                    &v.frame,
-                    &g.frame,
-                    g.tags,
-                    g.rotate_inc,
-                )
-            });
-            let at = placed
-                .as_ref()
-                .and(gun)
-                .and_then(|g| client_place(set, src, &v.frame, g));
-            let turret = crate::cod2_players::place_gunner(&mut frame, placed.as_ref());
-            if let Some(at) = at {
-                let fraction = self.ragdoll.as_ref().map_or(1.0, |w| {
-                    let (start, end) = at.trace;
-                    let world = crate::play::cod4_predict::Solids {
+            if !v.corpse && gun.is_none() && !seen(v.frame.origin) {
+                self.held.insert(
+                    *n,
+                    Held {
+                        frame: v.frame,
+                        rig,
+                        bones,
+                    },
+                );
+                continue;
+            }
+            let (frame, worlds) = bone_worlds(
+                set,
+                src,
+                self.ragdoll.as_ref().map(|w| {
+                    let world = Solids {
                         clip: &w.clip,
                         solids: &self.solids,
                     };
-                    world
-                        .trace_client(start, end, Vec3::ZERO, Vec3::ZERO, *n, PLACE_MASK)
-                        .fraction
-                });
-                frame.origin = at.traced(fraction);
-                frame.angles = at.angles;
-            }
-            let (pose, sampled) =
-                drawn_locals(&body.body, &rig, set, src, &frame, render_time, turret);
-            // `iw3mp.exe`'s `DObjCalcSkel` (0x57fbd0): the control bones
-            // turn in `tag_origin`'s frame (cod4-player-anims.md 8); a
-            // gunner's take none.
-            let controls = turret.is_none().then(|| *body.body.controls());
-            let worlds = vcod_cod4::skel::worlds_of(&vcod_cod4::skel::player_mats_sampled(
-                &rig.skeleton,
-                &pose,
-                &sampled,
-                controls.as_ref(),
-                Cod4Arith::Client,
-            ));
+                    (world, *n)
+                }),
+                &body.body,
+                &rig,
+                &v.frame,
+                gun,
+                render_time,
+            );
             if v.corpse {
                 let body = self.bodies.get_mut(n).expect("inserted above");
                 let rag = v
@@ -548,25 +568,239 @@ impl Cod4Players {
                 }
             }
             let drawn = posed_worlds(&rig, &worlds, &frame);
-            let (_, turn, at) = drawn.transform.to_scale_rotation_translation();
-            let tag = |b: Option<usize>| {
-                let (p, q) = *worlds.get(b?)?;
-                Some((turn * p + at, turn * q))
-            };
-            self.tags.insert(
+            put_tags(
+                (&mut self.tags, &mut self.heads),
                 *n,
-                WeaponTags {
-                    flash: tag(flash),
-                    brass: tag(brass),
-                },
+                bones,
+                &worlds,
+                drawn.transform,
             );
-            if let Some((p, _)) = tag(head) {
-                self.heads.insert(*n, p);
-            }
             out.push((i, rig.clone(), drawn));
         }
         out
     }
+
+    /// Poses the bodies of `numbers` the last [`Self::posed_where`] held, for
+    /// their tags and heads alone, as it would have posed them; returns
+    /// whether it posed any.
+    pub fn finish(&mut self, src: &BodySource, numbers: impl IntoIterator<Item = u32>) -> bool {
+        let mut any = false;
+        for n in numbers {
+            let Some(h) = self.held.remove(&n) else {
+                continue;
+            };
+            let (Some(body), Some(set), Some(render_time)) = (
+                self.bodies.get(&n),
+                self.anims.as_mut().and_then(|s| s.as_mut()),
+                self.last_ms,
+            ) else {
+                continue;
+            };
+            let (frame, worlds) = bone_worlds(
+                set,
+                src,
+                self.ragdoll.as_ref().map(|w| {
+                    let world = Solids {
+                        clip: &w.clip,
+                        solids: &self.solids,
+                    };
+                    (world, n)
+                }),
+                &body.body,
+                &h.rig,
+                &h.frame,
+                None,
+                render_time,
+            );
+            put_tags(
+                (&mut self.tags, &mut self.heads),
+                n,
+                h.bones,
+                &worlds,
+                frame.transform(),
+            );
+            any = true;
+        }
+        any
+    }
+
+    /// The bodies the last [`Self::posed_where`] held unposed.
+    pub fn held(&self) -> impl Iterator<Item = u32> + '_ {
+        self.held.keys().copied()
+    }
+
+    /// Body `n`'s `j_head` in the world, posing it if it was held.
+    pub fn head(&mut self, src: &BodySource, n: u32) -> Option<Vec3> {
+        self.finish(src, [n]);
+        self.heads.get(&n).copied()
+    }
+}
+
+/// A body's frame as drawn and its bones in it at `render_time`.
+/// `CG_PlayerTurretPositionAndBlend`: a gunner stands where his gun's
+/// placement puts him, turned with it, the group's leaves weighted as the
+/// server's (cod4-gsc.md 9.2); origin and angles in 1.7's client
+/// arithmetic, traced through `world` past the body's own entity (9.2.3).
+#[allow(clippy::too_many_arguments)]
+fn bone_worlds(
+    set: &mut PlayerAnimSet,
+    src: &BodySource,
+    world: Option<(Solids, u32)>,
+    body: &PlayerBody,
+    rig: &PlayerRig,
+    at: &vcod_cod2::player::BodyFrame,
+    gun: Option<&GunInfo>,
+    render_time: i32,
+) -> (vcod_cod2::player::BodyFrame, Vec<(Vec3, Quat)>) {
+    let mut frame = *at;
+    let placed = gun.and_then(|g| {
+        vcod_cod2::player::gunner_placement(
+            vcod_common::turretpose::GunnerRule::Iw3,
+            set,
+            src,
+            at,
+            &g.frame,
+            g.tags,
+            g.rotate_inc,
+        )
+    });
+    let place = placed
+        .as_ref()
+        .and(gun)
+        .and_then(|g| client_place(set, src, at, g));
+    let turret = crate::cod2_players::place_gunner(&mut frame, placed.as_ref());
+    if let Some(place) = place {
+        let fraction = world.map_or(1.0, |(w, n)| {
+            let (start, end) = place.trace;
+            w.trace_client(start, end, Vec3::ZERO, Vec3::ZERO, n, PLACE_MASK)
+                .fraction
+        });
+        frame.origin = place.traced(fraction);
+        frame.angles = place.angles;
+    }
+    let (pose, sampled) = drawn_locals(body, rig, set, src, &frame, render_time, turret);
+    // `iw3mp.exe`'s `DObjCalcSkel` (0x57fbd0): the control bones turn in
+    // `tag_origin`'s frame (cod4-player-anims.md 8); a gunner's take none.
+    let controls = turret.is_none().then(|| *body.controls());
+    let worlds = vcod_cod4::skel::worlds_of(&vcod_cod4::skel::player_mats_sampled(
+        &rig.skeleton,
+        &pose,
+        &sampled,
+        controls.as_ref(),
+        Cod4Arith::Client,
+    ));
+    (frame, worlds)
+}
+
+/// Body `n`'s weapon tags and `j_head` in the world, its bones at
+/// `worlds` under `transform`.
+fn put_tags(
+    (tags, heads): (&mut HashMap<u32, WeaponTags>, &mut HashMap<u32, Vec3>),
+    n: u32,
+    [flash, head, brass]: TagBones,
+    worlds: &[(Vec3, Quat)],
+    transform: Mat4,
+) {
+    let (_, turn, at) = transform.to_scale_rotation_translation();
+    let tag = |b: Option<usize>| {
+        let (p, q) = *worlds.get(b?)?;
+        Some((turn * p + at, turn * q))
+    };
+    tags.insert(
+        n,
+        WeaponTags {
+            flash: tag(flash),
+            brass: tag(brass),
+        },
+    );
+    if let Some((p, _)) = tag(head) {
+        heads.insert(n, p);
+    }
+}
+
+/// What a body must reach to be posed (cod4-client-perf.md 51): the drawn
+/// view, the ground its sun shadow can fall on in view, or a spot light
+/// that can shadow. A body is a sphere round its origin.
+pub struct Reach {
+    eye: Vec3,
+    /// Inward normals of the planes through the eye whose half-spaces
+    /// meet in the view's frustum swept toward the sun.
+    planes: Vec<Vec3>,
+    /// The shadowing spot lights whose spheres meet the view: origins and
+    /// radii.
+    spots: Vec<(Vec3, f32)>,
+}
+
+/// A body's sphere: up from its origin, and a radius over a prone body
+/// and its weapon, a lean or a pain anim.
+const BODY_MID: f32 = 36.0;
+const BODY_RADIUS: f32 = 112.0;
+
+impl Reach {
+    /// The view from `eye` along `basis` (forward, right, up) whose sides
+    /// lie within `tan` of forward both ways (any roll), its shadows cast
+    /// along `to_sun`'s reverse and by the spot lights in `spots`.
+    pub fn new(
+        eye: Vec3,
+        (fwd, right, up): (Vec3, Vec3, Vec3),
+        tan: f32,
+        to_sun: Option<Vec3>,
+        spots: Vec<(Vec3, f32)>,
+    ) -> Reach {
+        let corners: Vec<Vec3> = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]
+            .iter()
+            .map(|(x, y)| fwd + right * (x * tan) + up * (y * tan))
+            .collect();
+        let sun = to_sun
+            .map(|s| s.normalize_or_zero())
+            .filter(|s| *s != Vec3::ZERO);
+        let planes = cone_planes(&[&corners[..], sun.as_slice()].concat());
+        // A spot light shadows only what it lights in view.
+        let view = cone_planes(&corners);
+        let spots = spots
+            .into_iter()
+            .filter(|(o, r)| view.iter().all(|n| n.dot(*o - eye) >= -r))
+            .collect();
+        Reach { eye, planes, spots }
+    }
+
+    /// Whether a body at `origin` can draw in view or cast into it.
+    pub fn reaches(&self, origin: Vec3) -> bool {
+        let c = origin + Vec3::Z * BODY_MID;
+        self.planes
+            .iter()
+            .all(|n| n.dot(c - self.eye) >= -BODY_RADIUS)
+            || self
+                .spots
+                .iter()
+                .any(|(o, r)| c.distance_squared(*o) <= (r + BODY_RADIUS) * (r + BODY_RADIUS))
+    }
+}
+
+/// The inward normals of the planes through the apex that bound the cone
+/// `rays` span: a plane through two of them bounds it when every other
+/// lies on one side.
+fn cone_planes(rays: &[Vec3]) -> Vec<Vec3> {
+    let mut planes = Vec::new();
+    for a in 0..rays.len() {
+        for b in a + 1..rays.len() {
+            let n = rays[a].cross(rays[b]).normalize_or_zero();
+            if n == Vec3::ZERO {
+                continue;
+            }
+            let others = || {
+                (0..rays.len())
+                    .filter(|&k| k != a && k != b)
+                    .map(|k| n.dot(rays[k]))
+            };
+            if others().all(|d| d >= -1e-4) {
+                planes.push(n);
+            } else if others().all(|d| d <= 1e-4) {
+                planes.push(-n);
+            }
+        }
+    }
+    planes
 }
 
 /// The point trace's mask under a placed gunner (`iw3mp.exe` 0x4452a9).
@@ -823,4 +1057,31 @@ pub fn explosion_at(f: &crate::play::cod4::Fired, radius: Option<f32>) -> Option
         _ => return None,
     }
     (e.outer > 0.0).then_some(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reach;
+    use glam::Vec3;
+
+    /// A body behind and below the eye is out of the view, and out of its
+    /// shadows unless a low sun behind the eye throws his shadow forward
+    /// into it or a shadowing spot light that lights the view holds him.
+    #[test]
+    fn a_body_behind_the_view_reaches_it_only_by_a_shadow() {
+        let basis = (Vec3::X, Vec3::NEG_Y, Vec3::Z);
+        let reach = |sun: Option<Vec3>, spots| Reach::new(Vec3::ZERO, basis, 1.0, sun, spots);
+        let (ahead, behind) = (Vec3::new(400.0, 0.0, -60.0), Vec3::new(-400.0, 0.0, -60.0));
+        assert!(reach(None, Vec::new()).reaches(ahead));
+        assert!(!reach(None, Vec::new()).reaches(behind));
+        assert!(reach(Some(Vec3::new(-2.0, 0.0, 1.0)), Vec::new()).reaches(behind));
+        // A high sun behind drops it under the view's lower edge.
+        assert!(!reach(Some(Vec3::new(-1.0, 0.0, 1.0)), Vec::new()).reaches(behind));
+        assert!(!reach(Some(Vec3::new(2.0, 0.0, 1.0)), Vec::new()).reaches(behind));
+        let spot = |at: f32, r: f32| vec![(Vec3::new(at, 0.0, 0.0), r)];
+        assert!(reach(None, spot(-100.0, 400.0)).reaches(behind));
+        assert!(!reach(None, spot(-900.0, 400.0)).reaches(behind));
+        // Looking at the sun, the sweep adds nothing behind.
+        assert!(!reach(Some(Vec3::X), Vec::new()).reaches(behind));
+    }
 }

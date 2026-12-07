@@ -204,8 +204,9 @@ Rendering and sound:
   Entity models take `skins/` blocks and the same deforms on their own
   material clock (the viewmodel all but the sprites).
   A `type@` skin with a missing template or image draws the default
-  shader. Dynamic lights go through retail's dlight pass
-  ([cod11-shader-scripts.md](../research/cod11-shader-scripts.md)).
+  shader. Dynamic lights go through retail's dlight pass, batch by
+  batch, blended windows and bullet holes included
+  ([cod11-shader-scripts.md](../research/cod11-shader-scripts.md) 3.1).
 - Impact marks clip onto the world's triangles on the CPU, take the
   surface's lightmap, fade over the second half of their life and draw at
   their shader's sort and polygon offset, 1024 pieces at most.
@@ -490,8 +491,6 @@ Server:
   ([cod11-sound-system.md](../research/cod11-sound-system.md) 11).
 - Visibility draws a little more than retail on purpose. Retail assumes
   nobody looks over a cell's walls, and the mp_ship decks disagree.
-- Dynamic lights add on top of a prop's vertex lighting with retail's
-  falloff instead of competing for its eight light slots.
 - A brush model that turned and turned back keeps a sliver of yaw on
   retail and drifts its riders about 0.02 units a frame. vcod's comes back
   to zero. I'm calling that a bug in retail.

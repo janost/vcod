@@ -325,6 +325,7 @@ impl Renderer {
         time: ShaderClock,
         fx_ready: (bool, bool),
         equal: impl Fn(&WorldGpu, DrawRef) -> bool,
+        dlights: bool,
     ) -> WorldRunState {
         let mut at = at.unwrap_or_else(|| {
             sink.vertices(0, world.vertex_buf.slice(..));
@@ -361,8 +362,31 @@ impl Renderer {
                 fx_ready,
                 depth,
             );
+            // a batch's stages are back to back in its set's frame draws
+            let last_stage = frame_draws
+                .get(i as usize + 1)
+                .is_none_or(|n| n.src != fd.src);
+            if dlights
+                && last_stage
+                && self.emit_batch_dlights(sink, world, set, draws[fd.src as usize].batch, time)
+            {
+                sink.indices(world.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                at.bound = None;
+                at.groups = WorldGroups::default();
+            }
         }
         at
+    }
+
+    /// The dlight runs of `set`'s `batch` (`WorldGpu::dlight_runs`, sorted
+    /// by set, batch and light), drawn right after the batch's base stages
+    /// as retail's stage iterator does (cod11-shader-scripts.md 3.1.2).
+    pub(super) fn dlight_runs_of(world: &WorldGpu, set: usize, batch: u32) -> &[DlightRun] {
+        let key = |r: &DlightRun| (r.moved.map_or(0, |m| m + 1), r.draw.batch);
+        let runs = &world.dlight_runs;
+        let lo = runs.partition_point(|r| key(r) < (set, batch));
+        let hi = lo + runs[lo..].partition_point(|r| key(r) == (set, batch));
+        &runs[lo..hi]
     }
 
     /// The depth prepass's world draws joined. A pass that only writes the
@@ -791,33 +815,71 @@ impl Renderer {
         (at, j)
     }
 
-    /// Each light over the opaque surfaces it reaches (`dlight.rs`).
-    pub(super) fn emit_dlights(
+    /// The dlight runs of the batches `items` drew, after them: the
+    /// lights `vc_shadows` holds back for its mask (a vcod extra).
+    pub(super) fn emit_held_dlights(
         &self,
-        pass: &mut wgpu::RenderPass<'_>,
+        sink: &mut impl DrawSink,
         world: &WorldGpu,
+        world_list: &[WorldItem],
+        items: &[SortedItem],
         time: ShaderClock,
     ) {
-        pass.set_vertex_buffer(0, world.vertex_buf.slice(..));
-        pass.set_vertex_buffer(1, world.s_axis_buf.slice(..));
-        pass.set_index_buffer(world.dlight_index_buf.slice(..), wgpu::IndexFormat::Uint32);
+        sink.vertices(0, world.vertex_buf.slice(..));
+        for item in items {
+            let SortedItem::World(wi) = *item else {
+                continue;
+            };
+            let WorldItem { set, draw: i, .. } = world_list[wi];
+            let (draws, frame_draws, cam) = self
+                .world_sets(world)
+                .nth(set)
+                .expect("collected from these sets");
+            let fd = &frame_draws[i as usize];
+            let batch = draws[fd.src as usize].batch;
+            let last_stage = frame_draws
+                .get(i as usize + 1)
+                .is_none_or(|n| n.src != fd.src);
+            if last_stage && !Self::dlight_runs_of(world, set, batch).is_empty() {
+                sink.group(0, cam, None);
+                self.emit_batch_dlights(sink, world, set, batch, time);
+            }
+        }
+        sink.group(0, &self.camera_bg, None);
+    }
+
+    /// The dlight runs of `set`'s `batch`: per light, each of its
+    /// material's dlight stages over the triangles the light reaches
+    /// (`dlight.rs`), under the set's camera, which the caller has bound.
+    /// Leaves the dlight pipelines, groups 1 to 3, vertex slot 1 and the
+    /// dlight indices bound; returns whether it drew.
+    pub(super) fn emit_batch_dlights(
+        &self,
+        sink: &mut impl DrawSink,
+        world: &WorldGpu,
+        set: usize,
+        batch: u32,
+        time: ShaderClock,
+    ) -> bool {
+        let runs = Self::dlight_runs_of(world, set, batch);
+        if runs.is_empty() {
+            return false;
+        }
+        sink.vertices(1, world.s_axis_buf.slice(..));
+        sink.indices(world.dlight_index_buf.slice(..), wgpu::IndexFormat::Uint32);
         let mut bound = None;
-        for run in &world.dlight_runs {
-            let cam = run
-                .moved
-                .map_or(&self.camera_bg, |mi| &self.moved_cams[mi].1);
-            pass.set_bind_group(0, cam, &[]);
-            pass.set_bind_group(
+        for run in runs {
+            sink.group(
                 3,
                 &self.dlight.bg,
-                &[(u64::from(run.light) * self.dlight.stride) as u32],
+                Some((u64::from(run.light) * self.dlight.stride) as u32),
             );
-            tally(&self.census, |c| c.bind_groups += 2);
-            for &db in &world.dlights_of_batch[run.draw.batch as usize] {
+            tally(&self.census, |c| c.bind_groups += 1);
+            for &db in &world.dlights_of_batch[batch as usize] {
                 let d = &world.dlight_batches[db as usize];
                 let key = (d.blend, d.two_sided, d.bias);
                 if bound != Some(key) {
-                    pass.set_pipeline(self.dlight.pipeline(d.blend, d.two_sided, d.bias));
+                    sink.pipeline(self.dlight.pipeline(d.blend, d.two_sided, d.bias));
                     bound = Some(key);
                     tally(&self.census, |c| c.pipelines += 1);
                 }
@@ -825,11 +887,15 @@ impl Renderer {
                     c.bind_groups += 2;
                     c.dlights += 1;
                 });
-                pass.set_bind_group(1, d.mat.bind_group(time), &[]);
-                pass.set_bind_group(2, d.stage.bind_group(time), &[world.stage_offset(d.slot)]);
-                pass.draw_indexed(run.draw.first..run.draw.first + run.draw.count, 0, 0..1);
+                sink.group(1, d.mat.bind_group(time), None);
+                sink.group(
+                    2,
+                    d.stage.bind_group(time),
+                    Some(world.stage_offset(d.slot)),
+                );
+                sink.draw(run.draw.first..run.draw.first + run.draw.count);
             }
         }
-        pass.set_bind_group(0, &self.camera_bg, &[]);
+        true
     }
 }
