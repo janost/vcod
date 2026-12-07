@@ -9,7 +9,10 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_common::animtree::PlayerAnims;
+use vcod_common::playerpose::Cod4Arith;
 use vcod_common::xanim::XAnim;
+
+use crate::skel::{AnimMat, PosedLocal, angles_to_quat_in, calc_posed};
 
 /// One column leaf of a turret group's row: its root translation at time
 /// 0 and the delta quat's `z` and `w` words as 0x58a270 hands them to the
@@ -450,6 +453,159 @@ fn abs_delta(rows: &[Vec<TurretLeaf>], weights: &Weights) -> ([f32; 2], Vec3) {
     (rot, Vec3::from_array(out.t))
 }
 
+/// A mounted gun's skeleton as `iw3mp.exe` builds it for its `tag_weapon`
+/// (cod4-gsc.md 9.2.3.3): each bone's parent (-1 for a root), its
+/// translation off the parent, the local `DObjCalcAnim` gives a bone no
+/// anim reaches, and the bones of the tags the turret arm controls.
+#[derive(Clone, Debug)]
+pub struct GunSkel {
+    parents: Vec<i32>,
+    binds: Vec<[f32; 3]>,
+    locals: Vec<AnimMat>,
+    /// `tag_aim`, `tag_aim_animated` and `tag_flash`, in 0x446810's order.
+    controls: [Option<usize>; 3],
+    weapon: usize,
+}
+
+impl GunSkel {
+    /// The model's bones in order: name, parent, translation off it and
+    /// base local. `None` without `tag_weapon`.
+    pub fn new<'a>(
+        bones: impl IntoIterator<Item = (&'a str, i32, [f32; 3], AnimMat)>,
+    ) -> Option<GunSkel> {
+        let (mut names, mut parents, mut binds, mut locals) = (vec![], vec![], vec![], vec![]);
+        for (name, parent, bind, local) in bones {
+            names.push(name);
+            parents.push(parent);
+            binds.push(bind);
+            locals.push(local);
+        }
+        let bone = |n: &str| names.iter().position(|b| b.eq_ignore_ascii_case(n));
+        Some(GunSkel {
+            controls: ["tag_aim", "tag_aim_animated", "tag_flash"].map(bone),
+            weapon: bone("tag_weapon")?,
+            parents,
+            binds,
+            locals,
+        })
+    }
+}
+
+/// `tag_weapon`'s world origin and axis as `CG_DObjGetWorldTagMatrix`
+/// (0x434070) leaves them for a gun at `origin` and `angles` with its
+/// `barrel` (pitch, yaw, roll, [`lerp_angle`]'s), the frame's view origin
+/// `view` (0x797648). The skeleton is built about the view (0x4352e0): the
+/// turret arm (0x446810) sets `tag_aim` and `tag_aim_animated` to the
+/// barrel's pitch and yaw and `tag_flash` to its roll and yaw; each root
+/// takes the gun's angles through `AnglesToAxis` and `AxisToQuat`
+/// (0x562980) and `origin - view`, stored (0x4468b0); `DObjCalcSkel`
+/// composes it in the client's arithmetic. The tag's translation plus
+/// `view` is stored.
+pub fn tag_weapon_world(
+    g: &GunSkel,
+    origin: Vec3,
+    angles: [f32; 3],
+    barrel: [f32; 3],
+    view: Vec3,
+) -> (Vec3, [[f32; 3]; 3]) {
+    let (o, v) = (origin.to_array(), view.to_array());
+    let root = PosedLocal {
+        quat: axis_to_quat(angles_to_axis(angles)),
+        trans: std::array::from_fn(|k| s(d(o[k]) - d(v[k]))),
+        control: false,
+    };
+    let set = [
+        [barrel[0], barrel[1], 0.0],
+        [barrel[0], barrel[1], 0.0],
+        [barrel[2], barrel[1], 0.0],
+    ];
+    let locals: Vec<PosedLocal> = g
+        .locals
+        .iter()
+        .enumerate()
+        .map(|(b, m)| {
+            let control = g.controls.iter().position(|&c| c == Some(b));
+            match (g.parents[b] < 0, control) {
+                (true, _) => root,
+                (false, Some(k)) => PosedLocal {
+                    quat: angles_to_quat_in(set[k], Cod4Arith::Client),
+                    trans: [0.0; 3],
+                    control: true,
+                },
+                (false, None) => PosedLocal {
+                    quat: m.quat,
+                    trans: m.trans,
+                    control: false,
+                },
+            }
+        })
+        .collect();
+    let m = calc_posed(&g.parents, &locals, &g.binds, Cod4Arith::Client)[g.weapon];
+    let t = std::array::from_fn(|k| s(d(m.trans[k]) + d(v[k])));
+    (Vec3::from_array(t), tag_axis(&m))
+}
+
+/// `LerpAngle` as 0x432be0 steps a gun's barrel angle from the previous
+/// state's `a` to the current `b` by the frame's fraction: [`angle_delta`]
+/// of the two, times `frac` plus `a`, stored.
+pub fn lerp_angle(a: f32, b: f32, frac: f32) -> f32 {
+    s(d(angle_delta(b, a)) * d(frac) + d(a))
+}
+
+/// A bone matrix's rows as 0x434070 builds them (0x4340c5..0x4341c4): the
+/// quat's words times the weight stored, each of the ten products stored,
+/// the sums kept.
+fn tag_axis(m: &AnimMat) -> [[f32; 3]; 3] {
+    let [x, y, z, w] = m.quat.map(d);
+    let t = d(m.trans_weight);
+    let (xt, yt, zt) = (d(s(x * t)), d(s(y * t)), d(s(z * t)));
+    let p = |a: f64, b: f64| d(s(a * b));
+    let (xx, xy, xz, xw) = (p(x, xt), p(y, xt), p(xt, z), p(xt, w));
+    let (yy, yz, yw) = (p(y, yt), p(yt, z), p(yt, w));
+    let (zz, zw) = (p(zt, z), p(zt, w));
+    [
+        [s(1.0 - (zz + yy)), s(xy + zw), s(xz - yw)],
+        [s(xy - zw), s(1.0 - (zz + xx)), s(yz + xw)],
+        [s(xz + yw), s(yz - xw), s(1.0 - (xx + yy))],
+    ]
+}
+
+/// `AxisToQuat` (0x562980): the first of four candidates, each word stored,
+/// whose squared length (stored) is at least 1, else the last; scaled by
+/// `1 / sqrt` of that length, the root and the quotient stored, each word
+/// stored.
+fn axis_to_quat(m: [[f32; 3]; 3]) -> [f32; 4] {
+    let [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = m.map(|r| r.map(d));
+    let sq = |v: f32| d(v) * d(v);
+    let x0 = s(m12 - m21);
+    let y0 = s(m20 - m02);
+    let z0 = s(m01 - m10);
+    let w0 = s(((m11 + m00) + m22) + 1.0);
+    let x1 = s(m20 + m02);
+    let y1 = s(m21 + m12);
+    let x2 = s(((m00 - m11) - m22) + 1.0);
+    let y2 = s(m10 + m01);
+    let candidates = || {
+        let z1 = s(((m22 - m11) - m00) + 1.0);
+        let y3 = s(((m11 - m00) - m22) + 1.0);
+        [
+            ([x0, y0, z0, w0], ((sq(y0) + sq(x0)) + sq(z0)) + sq(w0)),
+            ([x1, y1, z1, z0], ((sq(x1) + sq(y1)) + sq(z1)) + sq(z0)),
+            ([x2, y2, x1, x0], ((sq(x2) + sq(y2)) + sq(x1)) + sq(x0)),
+            ([y2, y3, y1, y0], ((sq(y2) + sq(y3)) + sq(y1)) + sq(y0)),
+        ]
+    };
+    let all = candidates();
+    let (q, len) = all
+        .iter()
+        .take(3)
+        .map(|&(q, len)| (q, s(len)))
+        .find(|&(_, len)| len >= 1.0)
+        .unwrap_or((all[3].0, s(all[3].1)));
+    let scale = s(1.0 / d(s(d(len).sqrt())));
+    q.map(|c| s(d(c) * d(scale)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,5 +698,86 @@ mod tests {
             }
         }
         assert_eq!((cases, turns), (8, 27));
+    }
+
+    /// `iw3mp.exe`'s `tag_weapon` build on weapon_saw_mg_setup run in
+    /// x87emu (`tools/re/cod4_gun_tag_client.py`): the barrel level, at an
+    /// arc, aimed and rolled, the gun turned and tilted, the view far off and
+    /// at the gun, `AxisToQuat`'s four branches; and the barrel's lerp.
+    const GUN_TAG: &str = include_str!("../tests/fixtures/gunner_place/gun-tag-vectors.txt");
+
+    #[test]
+    fn a_gun_tag_is_built_to_the_bit_as_iw3mp_builds_it() {
+        let mut bones: Vec<(String, i32, [f32; 3], AnimMat)> = Vec::new();
+        let (mut skel, mut built, mut lerped) = (None, std::collections::HashMap::new(), 0);
+        let mut lerps = std::collections::HashMap::new();
+        let mut cases = 0;
+        for line in GUN_TAG.lines() {
+            let p: Vec<&str> = line.split_whitespace().collect();
+            match p.first().copied() {
+                Some("roots") => {
+                    let n = p[1].parse().unwrap();
+                    bones = (0..n)
+                        .map(|_| ("root".into(), -1, [0.0; 3], AnimMat::IDENTITY))
+                        .collect();
+                }
+                Some("bone") => {
+                    let q: [i16; 4] = std::array::from_fn(|c| p[4 + c].parse().unwrap());
+                    let local = AnimMat {
+                        quat: q.map(|c| (f64::from(c) * f64::from(crate::skel::QUAT_SCALE)) as f32),
+                        trans: [0.0; 3],
+                        trans_weight: 0.0,
+                    };
+                    bones.push((
+                        p[2].into(),
+                        p[3].parse().unwrap(),
+                        v3(&p[8..11]).to_array(),
+                        local,
+                    ));
+                }
+                Some("case") => {
+                    let g = skel.get_or_insert_with(|| {
+                        GunSkel::new(bones.iter().map(|(n, p, t, m)| (n.as_str(), *p, *t, *m)))
+                            .unwrap()
+                    });
+                    let at = tag_weapon_world(
+                        g,
+                        v3(&p[3..6]),
+                        v3(&p[7..10]).to_array(),
+                        v3(&p[11..14]).to_array(),
+                        v3(&p[15..18]),
+                    );
+                    built.insert(p[1].to_string(), at);
+                }
+                Some("lerp") => {
+                    lerps.insert(p[1].to_string(), lerp_angle(f(p[2]), f(p[3]), f(p[4])));
+                }
+                Some("out") if lerps.contains_key(p[1]) => {
+                    assert_eq!(
+                        format!("barrel {:08x}", lerps[p[1]].to_bits()),
+                        p[2..].join(" ")
+                    );
+                    lerped += 1;
+                }
+                Some("out") => {
+                    let (o, axis) = built[p[1]];
+                    let words: Vec<String> = o
+                        .to_array()
+                        .iter()
+                        .chain(axis.as_flattened())
+                        .map(|x| format!("{:08x}", x.to_bits()))
+                        .collect();
+                    let ours = format!(
+                        "origin {} axis {}",
+                        words[..3].join(" "),
+                        words[3..].join(" ")
+                    );
+                    assert_eq!(ours, p[2..].join(" "), "case {}", p[1]);
+                    cases += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((cases, lerped), (12, 5));
     }
 }
