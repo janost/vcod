@@ -12152,7 +12152,7 @@ off. It is merged anyway, on 2026-12-06: it takes the four-wheels'
 clocks from 12 to 8 and those at the bench's wall from 5 to 1, and the
 one more death less kills is a redrawn `kharkov` set. The other sets do
 not drive a four-wheel, so master's baseline rows stand. Left open: seed 45's hold, which a back-off drives into
-(no key moves the hull once there); the clocks at (-1769, -3188) on the
+(no key moves the hull once there; 3.13.88 takes it up); the clocks at (-1769, -3188) on the
 branch; a measure of the contact clocks beside `stalled`.
 
 ### 3.13.85 mp_rocket's crate tops at 379: the ceiling over the gap's east end stops a jump; no pinned jump under it, measured, 2026-12-06
@@ -12377,6 +12377,126 @@ less kills, base > branch. VERIFIED (the runs, `compare.sh`):
 Held: the pass fails the merge rule. It is held on its branch, not
 merged. Left open: a teammate pinned on a `Hold` guard standing still in
 its way, and two teammates whose goals flip round each other.
+
+### 3.13.88 mp_kharkov's second bench: a four-wheel's back-off ends where the room behind it closes, measured and held, 2026-12-07
+
+Retail has no bots; measured on vcod-server only, release, UO, against
+master 90ebed441's baseline. 3.13.84 left seed 45's hold open: a
+back-off leaves a four-wheel at (-550.6, -2023.0) and no key moves it
+again. I traced `kharkov400` seed 45 (`bot_match UO=1 MAPS=mp_kharkov
+GAMETYPE=tdm TICKS=1800 STALLS=1`) with temporary prints, gated on a box
+round the spot: per tick the driver's hull, yaw, speed, waypoint, angle
+off, keys, `room_behind`, contact clock and back-off; per think the
+hull, the keys the step got, `lockout_until`, each pass's pose and each
+probe strike in `Physics::collide`. The prints leave the play alone: the
+clock reads at master's spot. Times are the level's, in ms.
+
+**The brushes.** Read from lumps 0, 2, 3, 4 and 29 of UO's
+`mp_kharkov.bsp`. VERIFIED (the lumps):
+
+- The wall: brushes 10892 and 10920, `common/caulk`, x -1396 to -236, y
+  -1964 to -1944, z -128 to -44: 3.13.59's face at y -1964.
+- A second bench, east of 3.13.59's: `misc_model`
+  `xmodel/o_rs_prp_bench` at (-546, -2096, -112), yaw 20. Its clip
+  brushes 2478 to 2488 (`common/clip_nosight`,
+  `common/clipmissile_nosight_metal`, `common/clipweap`) span x -633 to
+  -541, y -2127 to -2071, z -128 to -79; brush 2483's axial top in y is
+  -2071.
+- The gap between the wall and the bench's north tip is 107 wide; a
+  four-wheel's probes reach about 140 across (3.13.59).
+
+**The way in on master.** VERIFIED (the print):
+
+- From 32150 the hull at (-121, -2060), yaw 5, drives east on full lock
+  toward its waypoint (-96, -1824), 78 off; probe 0 strikes a face east
+  (normal (-1, 0, 0), the box's end at x -44).
+- The stall back-off at 33900 (`forward` -127, `rightmove` -127) swings
+  the rear north as it backs: yaw 10 to -50. Probe 3 strikes the wall
+  from 35000 (normal (0, -1, 0), the box's end at y -1988). The back-off
+  runs its 30 ticks and leaves the hull at (-393, -2033) at 35500,
+  rolling back at 112 units/s: about 280 units west of where it set off.
+- The next stall back-off at 36850, from (-366, -2033), ends at 38350
+  rolling back at 174 units/s. `room_behind` reads false from 38400. The
+  forward keys brake it over 0.5 s and it rolls on to (-544, -2029):
+  probe 3 strikes the wall at 38900, probe 0 the bench's north face
+  (normal (0, 1, 0), the box's end at y -2047) at 38950.
+
+**The hold.** VERIFIED (the print):
+
+- The think at 39000 moves the hull to (-550.6, -2023.0), yaw -17.2.
+  From 39050 to the riders' exit pass 1's probe 3 strikes the wall and
+  pass 2's probe 0 the bench on every think, 87 of 87. A strike about
+  every 500 ms, as an earlier print read it, does not come back in this
+  one.
+- Pass 1 leaves the velocity about (-99, -41), pass 2 about (-98, 107),
+  and the committed pose stands, each think the same.
+
+The keys never reach the step. A strike stores `level.time + 150` at
+rec+0x3bc (0x8545c in `collide`'s hit path, 0x8303c for a script model),
+and the drive step (0x87cd3) reads the driver's cmd only when rec+0x3bc
+is under `level.time` (0x87e20 to 0x87e35). VERIFIED (the instructions,
+UO's `game.mp.uo.i386.so`). The port does the same
+(`Physics::drive`, `lockout_until`), so a hull that strikes every think
+moves only by the strikes' pushes, retail's and vcod's alike. INFERRED
+(the port, the instructions). The physics stays as it is.
+
+**The rule.** A four-wheel's back-off that set off with
+`SeatView::room_behind` ends on the tick `room_behind` reads false, and
+the driver drives on that tick (`Bot::drive`, `reverse_room`). One that
+set off with no room behind backs its length as before. Tanks are
+untouched. `bots::tests::a_four_wheel_backing_off_stops_where_the_way_back_closes`
+fails with the rule off and passes with it. VERIFIED (the test, run both
+ways).
+
+- Seed 45 under the rule: the first back-off ends at 34600 at (-212,
+  -2058), about 95 units back; the second, from 36100, at 37500. The hull
+  rolls on to (-376, -2045), drives off east from 38500 and is at (-100,
+  -2246) at 40000. No clock. VERIFIED (the print).
+
+**The builds**, on `kharkov400`: stalled, gated, kills, deaths, the
+four-wheels' clocks, all clocks. VERIFIED (the runs, `compare.sh`):
+
+| Build | Stalled | Gated | Kills | Deaths | Four-wheel clocks | All clocks |
+|---|---|---|---|---|---|---|
+| master 90ebed441 | 0 | 2 | 1206 | 1225 | 8 | 19 |
+| every four-wheel back-off ends where the room closes | 0 | 142 | 1219 | 1239 | 11 | 21 |
+| only one that set off with room (the branch) | 0 | 2 | 1214 | 1233 | 6 | 17 |
+
+- The first build reads seed 51 gated 140 and four-wheel clocks 8 to 11.
+  VERIFIED (the runs). Under it a back-off that sets off with no room
+  behind ends on its first tick and the hull drives on into what it
+  struck. INFERRED (the code). Not kept; neither seed was traced.
+- Under the branch master's four-wheel clocks at seeds 45 (-551, -2023),
+  64 (-702, 1782), 223 (-111, -1830) and 81 (2678, -1772) go. Two come:
+  seed 29 at (1129, -83), where no back-off in a box round the spot ends
+  by the rule; seed 116 at (1969, -5547), 3.13.59's spot A, driven forward
+  on a stoplight's clip after a back-off the rule ended at 62550, 4 s
+  before. The tanks' 11 clocks stand where master's do. VERIFIED (the
+  print, `compare.sh`).
+
+**Measured**, the branch on `tmp/mg/measure.sh` sets `kharkov400`,
+`default`, `cod4census` and `rocket_re` against master 90ebed441's
+baseline: stalled, falls, deaths less kills, base > branch. VERIFIED (the
+runs, `compare.sh`):
+
+| set | matches | stalled | falls | deaths less kills |
+|---|---|---|---|---|
+| `kharkov` | 400 | 0 > 0 | 0 > 0 | 19 > 19 |
+| `default` (`ship1`, `ship2`, `ship3`, `ship1r`, `stalls`, `carentan32`, `arnhem32`) | 1120 | 329 > 329 | 29 > 29 | 45 > 45 |
+| `rocket_re` (`rocket11`, `rocketuo`, `carentanre`) | 112 | 37 > 37 | 0 > 0 | 16 > 16 |
+| `cod4census` (`c4.*`) | 1260 | 289 > 289 | 0 > 0 | 416 > 416 |
+| total | 2892 | 655 > 655 | 29 > 29 | 496 > 496 |
+
+`compare.sh`: FAIL, stalled 655 > 655. Every row but `kharkov` reads the
+baseline's to the cell: no other set drives a four-wheel. The clocks go
+19 > 17 in total, all on `kharkov`: four-wheels 8 > 6, tanks 11 > 11.
+Kills and deaths each rise 8. VERIFIED (the runs, `compare.sh`).
+
+Held: the rule fails the merge rule, which reads none of the clocks it
+takes off. Left open: seed 29's clock at (1129, -83), not traced; seed 116's
+four-wheel on spot A's stoplight clip; the gap beside the bench at (-546,
+-2096) itself, which a hull backing in with no room at the start, or
+driving in, can still reach.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
