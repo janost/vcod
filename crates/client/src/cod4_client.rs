@@ -112,6 +112,10 @@ pub(crate) struct Cod4Client {
     view_tags: Option<(u32, WeaponTags)>,
     /// Each drawn mounted gun's `tag_flash` in the world this frame.
     turret_tags: HashMap<u32, WeaponTags>,
+    /// Each drawn mounted gun's anim tree ([`Self::step_gun_trees`]) and the
+    /// render time it last stepped at.
+    gun_trees: HashMap<u32, vcod_cod4::gunner_place::GunTree>,
+    gun_trees_ms: Option<i32>,
     /// The bodies' tags and `turret_tags` together, as the last draw left
     /// them: where the others' shots flash and leave from.
     weapon_tags: HashMap<u32, WeaponTags>,
@@ -318,6 +322,8 @@ impl Cod4Client {
             view_ps: None,
             view_tags: None,
             turret_tags: HashMap::new(),
+            gun_trees: HashMap::new(),
+            gun_trees_ms: None,
             weapon_tags: HashMap::new(),
             ragdoll_restarts: 0,
             menus_loaded: false,
@@ -1921,29 +1927,7 @@ impl Cod4Client {
             .map(|d| (d.number, d.angles))
             .collect();
         let own_gun = self.own_gun();
-        // A gun's weapon, its `weapon` index into the weapon list.
-        let list = self
-            .session
-            .gamestate()
-            .map(weapon_list)
-            .unwrap_or_default();
-        let gun_weapons: HashMap<u32, String> = self
-            .session
-            .client()
-            .snapshots
-            .last()
-            .map(|s| {
-                s.entities
-                    .iter()
-                    .filter(|e| e.etype() == crate::play::cod4::ET_MG42)
-                    .filter_map(|e| {
-                        let w = crate::play::cod4::ent_u32(e, "weapon");
-                        let name = crate::play::cod4::weapon_name(&list, w)?;
-                        Some((e.number(), name.to_string()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let gun_weapons = self.gun_weapons();
         for d in &scene.entities {
             if posed.contains(&d.number) {
                 continue;
@@ -2085,6 +2069,60 @@ impl Cod4Client {
         cx.r.set_submodels(&submodels);
     }
 
+    /// Each mounted gun's weapon in the last snapshot, its `weapon` index
+    /// into the weapon list.
+    fn gun_weapons(&self) -> HashMap<u32, String> {
+        let list = self
+            .session
+            .gamestate()
+            .map(weapon_list)
+            .unwrap_or_default();
+        self.session
+            .client()
+            .snapshots
+            .last()
+            .map(|s| {
+                s.entities
+                    .iter()
+                    .filter(|e| e.etype() == crate::play::cod4::ET_MG42)
+                    .filter_map(|e| {
+                        let w = crate::play::cod4::ent_u32(e, "weapon");
+                        let name = crate::play::cod4::weapon_name(&list, w)?;
+                        Some((e.number(), name.to_string()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Steps each drawn mounted gun's anim tree one frame
+    /// (`vcod_cod4::gunner_place::GunTree`, cod4-gsc.md 9.2.3.3.1): the
+    /// fire node while the gun fires and our view does not man it.
+    fn step_gun_trees(&mut self, scene: &Scene, own_gun: Option<u32>) {
+        let gun_weapons = self.gun_weapons();
+        let frame_ms = self
+            .gun_trees_ms
+            .map_or(0, |t| (scene.render_time - t).max(0));
+        self.gun_trees_ms = Some(scene.render_time);
+        let guns = scene.entities.iter().filter(|d| d.turret.is_some());
+        self.gun_trees
+            .retain(|n, _| guns.clone().any(|d| d.number == *n));
+        for d in guns {
+            let Some(parts) = gun_weapons
+                .get(&d.number)
+                .and_then(|w| self.weapons.get(w)?.gun_parts.as_ref())
+            else {
+                continue;
+            };
+            let clocks = parts.each_ref().map(|p| vcod_cod4::xanimtree::Clock::of(p));
+            let fire = d.firing && own_gun != Some(d.number);
+            self.gun_trees
+                .entry(d.number)
+                .or_default()
+                .frame(frame_ms, fire, clocks);
+        }
+    }
+
     /// Poses the scene's bodies that `cam`'s view can show
     /// ([`Self::body_reach`]) and adds each rig's models, skinned, to
     /// `out`; returns the entity numbers drawn so or held unposed.
@@ -2096,6 +2134,8 @@ impl Cod4Client {
         out: &mut Vec<DynamicModelInstance>,
     ) -> Vec<u32> {
         let reach = self.body_reach(cx, scene, cam);
+        let own_gun = self.own_gun();
+        self.step_gun_trees(scene, own_gun);
         let Some(src) = &self.bodies else {
             return Vec::new();
         };
@@ -2116,7 +2156,8 @@ impl Cod4Client {
             }
         }
         // Each gunner's gun as drawn: its model's two tags at the bind, its
-        // skeleton and its weapon's column step.
+        // skeleton and its tree's locals, and its weapon's column step. The
+        // gun our view mans turns by the view (0x446810).
         let guns: Vec<Option<crate::play::cod4_players::GunInfo>> = views
             .iter()
             .map(|(_, v)| {
@@ -2130,17 +2171,32 @@ impl Cod4Client {
                 let tag = |n: &str| bones.iter().find(|b| b.name == n).map(|b| b.pos);
                 let weapon = weapon.clone()?;
                 let skel = src.gun_skel(&model);
+                let w = self.weapons.get(&weapon)?;
+                let sampled = match (&skel, self.gun_trees.get(number), &w.gun_parts) {
+                    (Some(g), Some(t), Some([idle, fire])) => t.sampled(g, [idle, fire]),
+                    _ => Vec::new(),
+                };
+                let turret = d.turret?;
+                let barrel = match own_gun == Some(*number) {
+                    true => vcod_cod4::gunner_place::manned_barrel(
+                        scene.angles.to_array(),
+                        d.angles.to_array(),
+                        turret[2],
+                    ),
+                    false => turret,
+                };
                 Some(crate::play::cod4_players::GunInfo {
                     frame: vcod_cod2::player::GunFrame {
                         model,
                         weapon: weapon.clone(),
                         origin: d.origin,
                         angles: d.angles.to_array(),
-                        barrel: d.turret?,
+                        barrel,
                     },
                     tags: (tag("tag_aim")?, tag("tag_weapon")?),
                     skel,
-                    rotate_inc: self.weapons.get(&weapon)?.rotate_inc,
+                    sampled,
+                    rotate_inc: w.rotate_inc,
                 })
             })
             .collect();

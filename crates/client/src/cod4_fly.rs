@@ -94,6 +94,9 @@ pub struct WeaponModels {
     /// which `CG_GetMG42Anims` makes its anims 1 and 2
     /// (cod4-client-view.md 13); `None` off a turret weapon.
     pub gun_anims: Option<[Arc<vcod_common::xanim::XAnim>; 2]>,
+    /// The same clips as 1.7's sampler reads them, for the gun's
+    /// `tag_weapon` (`vcod_cod4::gunner_place::GunTree`).
+    pub gun_parts: Option<[Arc<vcod_cod4::xanimcalc::Parts>; 2]>,
 }
 
 /// The xmodel a visual's model key names: `weapon:<name>` its
@@ -1071,15 +1074,19 @@ fn entity_models(
             .get("projectileModel")
             .map(|&id| model_name(a, id));
         let view = view_def(m, a, def, zones, &mut clips);
-        let gun_anims = (def.weap_class() == WEAPCLASS_TURRET)
+        let gun_clips = (def.weap_class() == WEAPCLASS_TURRET)
             .then(|| {
                 let mut anim = |n: usize| {
                     let name = def.xanims.get(n).cloned().flatten()?;
-                    decode_clip(zones, &mut clips, &name).map(|c| c.0)
+                    decode_clip(zones, &mut clips, &name)
                 };
                 Some([anim(1)?, anim(3)?])
             })
             .flatten();
+        let gun_anims = gun_clips
+            .as_ref()
+            .map(|c| c.each_ref().map(|c| c.0.clone()));
+        let gun_parts = gun_clips.map(|c| c.map(|c| c.1));
         weapons.insert(
             w.clone(),
             WeaponModels {
@@ -1093,6 +1100,7 @@ fn entity_models(
                     [vert, horiz]
                 },
                 gun_anims,
+                gun_parts,
             },
         );
     }

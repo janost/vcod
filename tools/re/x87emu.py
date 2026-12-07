@@ -177,6 +177,7 @@ class Emu:
         self.r["esp"] = 0x30000000
         self.st = []
         self.c = (0, 0, 0)  # C0, C2, C3
+        self.cw = 0x27F  # the control word: round to nearest; only its RC field is read
         self.flags = {"ZF": 0, "SF": 0, "CF": 0, "OF": 0, "PF": 0}
         self.steps = 0
         self.defs = []  # (temporary, expression) per m32 store, symbolic mode
@@ -632,6 +633,19 @@ class Emu:
         elif mn == "fnstsw":
             c0, c2, c3 = self.c
             self.put(ops[0], (c0 << 8) | (c2 << 10) | (c3 << 14))
+        elif mn == "fnstcw":
+            self.put(ops[0], self.cw, 2)
+        elif mn == "fldcw":
+            self.cw = self.get(ops[0], 2)
+        elif mn in ("fist", "fistp"):
+            # the integer by the control word's rounding: nearest even, down,
+            # up or toward 0
+            v = raw(st[0])
+            rc = (self.cw >> 10) & 3
+            i = (round, math.floor, math.ceil, math.trunc)[rc](v)
+            self.put(ops[0], int(i), self.size(ops[0]))
+            if mn == "fistp":
+                st.pop(0)
         else:
             raise NotImplementedError("%s %s at %#x" % (mn, ops, pc))
         if len(st) > 8:

@@ -37,8 +37,8 @@ pub struct WeaponTags {
 }
 
 /// The gun a gunner rides, as the placement reads it: its frame, its
-/// model's `tag_aim` and `tag_weapon` at the bind, its skeleton, and its
-/// weapon's `animHorRotateInc`.
+/// model's `tag_aim` and `tag_weapon` at the bind, its skeleton and its
+/// tree's locals, and its weapon's `animHorRotateInc`.
 #[derive(Clone, Debug)]
 pub struct GunInfo {
     pub frame: vcod_cod2::player::GunFrame,
@@ -47,6 +47,9 @@ pub struct GunInfo {
     /// when the zones lack the model's bones, which leaves the tag off the
     /// bind.
     pub skel: Option<vcod_cod4::gunner_place::GunSkel>,
+    /// The locals the gun's tree gives its bones
+    /// (`vcod_cod4::gunner_place::GunTree::sampled`); empty for none.
+    pub sampled: Vec<Option<vcod_cod4::skel::AnimMat>>,
     pub rotate_inc: f32,
 }
 
@@ -839,7 +842,7 @@ fn client_place(
     let (tag, axis0) = match &g.skel {
         Some(skel) => {
             let (tag, axis) = vcod_cod4::gunner_place::tag_weapon_world(
-                skel, gun.origin, gun.angles, gun.barrel, view,
+                skel, gun.origin, gun.angles, gun.barrel, view, &g.sampled,
             );
             (tag, [axis[0][0], axis[0][1]])
         }
