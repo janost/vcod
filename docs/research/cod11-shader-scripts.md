@@ -653,8 +653,9 @@ on blended surfaces. All CoDMP.exe 1.1 unless named.
 vcod: `WorldGpu::dlight_runs` sorted by set, batch and light, and
 `Renderer::encode_world_items` draws a batch's runs after the last of its
 stage draws in its set (`emit_batch_dlights`). With `vc_shadows` on, the
-runs of the batches before its split wait for the shadow mask, which must
-not darken them (a vcod extra).
+runs of the batches and the lights of the marks before its split wait for
+the shadow mask, which must not darken them (`emit_held_dlights`, a vcod
+extra).
 
 #### 3.1.3 Blended surfaces with a perLight stage
 
@@ -729,8 +730,9 @@ marks and the model pick alike.
   0x4ff690 overwrites the colours, so the light's stage draws at the
   light's colour and alpha 255, without the mark's fade.
 
-vcod: `MarkPass::draw_dlights` after each run's stages, its lights picked
-by `dlight::touches`, on the world-axes light slots
+vcod: `MarkPass::draw_dlights` after each run's stages (after the
+`vc_shadows` mask for a run before it, 3.1.2), its lights picked by
+`dlight::touches`, on the world-axes light slots
 (`DlightPass::world_axes_offset`).
 
 #### 3.1.6 The light list branch and models

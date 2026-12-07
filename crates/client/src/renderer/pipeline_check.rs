@@ -561,6 +561,107 @@ fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
     assert_clean(&errors, "CoD1 mp_carentan bullet hole frames");
 }
 
+/// A lit bullet hole on mp_carentan's spawn floor in a body's `vc_shadows`
+/// shadow: the mark draws before the scene pass's split, and its light
+/// waits for the shadow mask as the world's does, so the shadow leaves the
+/// light it adds alone (a vcod extra; shader doc 3.1.2).
+#[test]
+fn cod1_mark_light_waits_for_the_shadow_mask() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    r.load_world(&bsp, &fs).unwrap();
+    r.set_dynamic_lights(1, true);
+    r.set_shadows(true);
+    let sun = r
+        .dynamic
+        .lighting
+        .as_ref()
+        .and_then(|l| l.sun())
+        .expect("mp_carentan has a sun");
+    let floor = floor_under(&bsp, spawn_eye(&bsp).0);
+    let hole = crate::marks::MarkRequest {
+        shader: "gfx/impact/bullethole1".into(),
+        origin: floor,
+        dir: Vec3::Z,
+        orientation: 0.0,
+        rgba: [1.0; 4],
+        alpha_fade: true,
+        radius: 8.0,
+        life_ms: 8000,
+    };
+    r.set_marks(&fs, &[], std::slice::from_ref(&hole), 1.0, true);
+    // the eye on the hole's far side from the sun, the body between the
+    // hole and the sun
+    let away = (-sun.dir * Vec3::new(1.0, 1.0, 0.0)).normalize();
+    let eye = floor + away * 120.0 + Vec3::Z * 48.0;
+    let yaw = (-away.y).atan2(-away.x).to_degrees();
+    let body = model::load(&fs, "playerbody_american_airborne").unwrap();
+    let handle = r
+        .upload_dynamic_model(&fs, &body)
+        .expect("the body uploads");
+    let caster = [DynamicModelInstance {
+        model: handle,
+        transform: glam::Mat4::from_translation(floor + sun.dir * 60.0 - Vec3::Z * 36.0),
+        bones: None,
+        light_origin: floor,
+        shader_time: None,
+    }];
+    let view_proj =
+        crate::camera::view_proj_from(eye, yaw.to_radians(), 0.0, 0.0, 80.0, r.aspect());
+    let ndc = view_proj.project_point3(floor);
+    // the hole's pixels, summed
+    let mut shot = |casters: &[DynamicModelInstance], lit: bool| {
+        r.set_dynamic_models(casters);
+        let light = crate::fx::sim::FxLight {
+            pos: (floor + Vec3::Z * 12.0).to_array(),
+            radius: 48.0,
+            rgb: [1.0; 3],
+        };
+        r.set_fx_lights(if lit {
+            std::slice::from_ref(&light)
+        } else {
+            &[]
+        });
+        // the static shadow layer fills a slice a frame
+        for _ in 0..4 {
+            draw_view(&mut r, eye, yaw);
+        }
+        let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
+        let (cx, cy) = (
+            ((ndc.x + 1.0) / 2.0 * w as f32) as i64,
+            ((1.0 - ndc.y) / 2.0 * h as f32) as i64,
+        );
+        let mut sum = 0i64;
+        for y in cy - 3..=cy + 3 {
+            for x in cx - 3..=cx + 3 {
+                let at = ((y * i64::from(w) + x) * 4) as usize;
+                sum += bgra[at..at + 3].iter().map(|&c| i64::from(c)).sum::<i64>();
+            }
+        }
+        sum
+    };
+    let (sunlit, shaded) = (shot(&[], false), shot(&caster, false));
+    let (sunlit_lit, shaded_lit) = (shot(&[], true), shot(&caster, true));
+    assert_clean(&errors, "CoD1 mp_carentan shadowed bullet hole frames");
+    eprintln!("dark {sunlit} -> {shaded}, lit {sunlit_lit} -> {shaded_lit}");
+    assert!(shaded < sunlit, "the body's shadow falls on the hole");
+    let (open, under) = (sunlit_lit - sunlit, shaded_lit - shaded);
+    assert!(open > 0, "the light reaches the hole");
+    // 49 pixels of 3 channels, each a rounding off
+    assert!(
+        (open - under).abs() <= 147,
+        "the shadow leaves the light alone: {open} in the sun, {under} in the shadow"
+    );
+}
+
 /// CoD4's mp_crash through fly mode's path (`cod4_fly`): the zone's world,
 /// lightmaps, static models and sky under its own materials and an AK-47
 /// world model, viewed from the first `mp_tdm_spawn` and from above the
