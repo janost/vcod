@@ -664,6 +664,24 @@ impl BodySource {
         vcod_common::text::with_ascii_lowercase(model, |m| self.bases.get(m).map(Vec::as_slice))
     }
 
+    /// Model `model`'s bones as 1.7's client builds a mounted gun's
+    /// skeleton (`crate::gunner_place::GunSkel`); `None` when the zones lack
+    /// it or it has no `tag_weapon`.
+    pub fn gun_skel(&self, model: &str) -> Option<crate::gunner_place::GunSkel> {
+        let bases = self.base_locals(model)?;
+        let m = vcod_common::text::with_ascii_lowercase(model, |n| self.models.get(n))?;
+        if m.bones.len() != bases.len() || m.bones.iter().zip(bases).any(|(b, (n, _))| b.name != *n)
+        {
+            return None;
+        }
+        crate::gunner_place::GunSkel::new(
+            m.bones
+                .iter()
+                .zip(bases)
+                .map(|(b, (_, l))| (b.name.as_str(), b.parent, b.local_pos.to_array(), *l)),
+        )
+    }
+
     /// How many clips the tree named that a zone held.
     pub fn clip_count(&self) -> usize {
         self.clips.len()

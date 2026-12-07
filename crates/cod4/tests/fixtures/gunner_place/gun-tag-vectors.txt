@@ -1,0 +1,70 @@
+# weapon_saw_mg_setup's skeleton (mp_backlot's zone): each non-root
+# bone's index, name, parent, XModelQuat shorts and translation off its
+# parent. Cases: the gun's pose origin and angles, its barrel (pitch, yaw,
+# roll as 0x432be0 leaves them at cent+0x40) and the view origin; the
+# `out` lines are tools/re/cod4_gun_tag_client.py's (cod4-gsc.md 9.2.3.3).
+roots 1
+bone 1 tag_dummy 0 0 0 0 32767 bfe54cdc 00000000 410054c0
+bone 2 tag_pivot 0 0 286 0 32766 00000000 00000000 00000000
+bone 3 bi_base 2 0 -3709 0 32556 bff7bb53 368637bd 4100430d
+bone 4 tag_aim 1 0 0 0 32767 00000000 00000000 00000000
+bone 5 bi_l 3 0 0 0 32767 bef447ca 40a64c90 c0fe12c1
+bone 6 bi_r 3 0 0 0 32767 bef44990 c0a64ca0 c0fe12bb
+bone 7 mg01 3 0 3425 0 32588 37ea10ae 377ba882 b6817c15
+bone 8 tag_aim_animated 7 0 0 0 32767 00000000 00000000 00000000
+bone 9 tag_butt 4 0 0 0 32767 c1e88510 bd270c13 bf5927f8
+bone 10 tag_player 4 0 0 0 32767 c1c17aa9 368637bd 40b9ebba
+bone 11 tag_weapon 4 0 0 0 32767 c18255f9 bd6f7c24 3e49d1b0
+bone 12 tag_flash 8 0 0 0 32767 412045f6 3d71886e 4030faa4
+# level: gun (-720, 68, 290) angles (0, 0, 0) barrel (0, 0, 0) view (-640.5, 90.25, 330)
+case level gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 barrel 00000000 00000000 00000000 view c4202000 42b48000 43a50000
+# arc: gun (-720, 68, 290) angles (0, 0, 0) barrel (0, -45, 0) view (-640.5, 90.25, 330)
+case arc gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 barrel 00000000 c2340000 00000000 view c4202000 42b48000 43a50000
+# aimed: gun (-720, 68, 290) angles (0, 0, 0) barrel (-12.5, 31.75, 0) view (-700.125, 20.5, 350.75)
+case aimed gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 barrel c1480000 41fe0000 00000000 view c42f0800 41a40000 43af6000
+# rolled: gun (-720, 68, 290) angles (0, 0, 0) barrel (8.25, -17.5, 3.5) view (-700.125, 20.5, 350.75)
+case rolled gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 barrel 41040000 c18c0000 40600000 view c42f0800 41a40000 43af6000
+# turned: gun (1830.5, -412.25, -63.875) angles (0, 237.5, 0) barrel (4.5, 22.25, 0) view (1700.3, -500.7, -10.1)
+case turned gun 44e4d000 c3ce2000 c27f8000 angles 00000000 436d8000 00000000 barrel 40900000 41b20000 00000000 view 44d4899a c3fa599a c121999a
+# tilted: gun (1830.5, -412.25, -63.875) angles (3.25, 98.5, -2.75) barrel (-6, -38.5, 1.25) view (1900.9, -350.1, 0.4)
+case tilted gun 44e4d000 c3ce2000 c27f8000 angles 40500000 42c50000 c0300000 barrel c0c00000 c21a0000 3fa00000 view 44ed9ccd c3af0ccd 3ecccccd
+# far: gun (-720, 68, 290) angles (0, 90, 0) barrel (2.5, 10, 0) view (3105.6, -2211.4, 912.3)
+case far gun c4340000 42880000 43910000 angles 00000000 42b40000 00000000 barrel 40200000 41200000 00000000 view 4542199a c50a3666 44641333
+# eye: gun (-720, 68, 290) angles (0, 0, 0) barrel (1, 2, 0) view (-720, 68, 290)
+case eye gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 barrel 3f800000 40000000 00000000 view c4340000 42880000 43910000
+# yaw180: gun (512, -256, 128) angles (0, 180, 0) barrel (-3, 7, 0) view (600.5, -300.25, 190)
+case yaw180 gun 44000000 c3800000 43000000 angles 00000000 43340000 00000000 barrel c0400000 40e00000 00000000 view 44162000 c3962000 433e0000
+# roll180: gun (512, -256, 128) angles (0, 30, 179.5) barrel (-3, 7, 0) view (600.5, -300.25, 190)
+case roll180 gun 44000000 c3800000 43000000 angles 00000000 41f00000 43338000 barrel c0400000 40e00000 00000000 view 44162000 c3962000 433e0000
+# pitch180: gun (512, -256, 128) angles (178.5, 15, 0) barrel (-3, 7, 0) view (600.5, -300.25, 190)
+case pitch180 gun 44000000 c3800000 43000000 angles 43328000 41700000 00000000 barrel c0400000 40e00000 00000000 view 44162000 c3962000 433e0000
+# yawneg: gun (512, -256, 128) angles (-1.5, -120.75, 0.5) barrel (10, -60, 0) view (450, -200, 150)
+case yawneg gun 44000000 c3800000 43000000 angles bfc00000 c2f18000 3f000000 barrel 41200000 c2700000 00000000 view 43e10000 c3480000 43160000
+# lerp: the previous angle, the current one and the frame's fraction
+# l_mid: -10 to 20 by 0.5
+lerp l_mid c1200000 41a00000 3f000000
+# l_seam: 170 to -170 by 0.25
+lerp l_seam 432a0000 c32a0000 3e800000
+# l_back: -170 to 170 by 0.75
+lerp l_back c32a0000 432a0000 3f400000
+# l_odd: 33.3 to 35.7 by 0.371
+lerp l_odd 42053333 420ecccd 3ebdf3b6
+# l_turns: -400.5 to 250.25 by 0.9
+lerp l_turns c3c84000 437a4000 3f666666
+out level origin c4388556 4287e210 43951be0 axis 3f800000 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 3f800000
+out arc origin c4375696 429ef529 43951be0 axis 3f3504f2 bf3504f5 80000000 3f3504f5 3f3504f2 00000000 00000000 80000000 3f800000
+out aimed origin c437d4a3 426e3b60 439357ec axis 3f5487b1 3f038481 3e5da259 bf06b5f5 3f59b0af 00000000 be3c7795 bde94105 3f79ee89
+out rolled origin c4384a30 42919179 439646da axis 3f719ffa be985e3b be12efbc 3e99f61d 3f7426cb 00000000 3e0c22c4 bd30bd14 3f7d59cb
+out turned origin 44e5495b c3c56176 c25984b0 axis be35a717 bf7b234b bda0af2b 3f7bea19 be3636e3 b1800000 bc64bdf0 bd9e1eae 3f7f35f9
+out tilted origin 44e3cb45 c3d5e467 c264264a axis 3efb3764 3f5de11d 3db7d9b3 bf5d5b1b 3efe7bb8 bd950d92 bddc9135 bd2bac2b 3f7e48e4
+out far origin c4334784 4248cac0 439576d0 axis be31a58f 3f7bdef0 bd32aa3e bf7c1c5e be31d0e2 b1000000 bbf832f0 3d2ff360 3f7fc1a0
+out eye origin c4388431 4286bf13 43954044 axis 3f7fce1a 3d0eed33 bc8ef859 bd0ef2c5 3f7fd814 ae000000 3c8ee20d 3a1faaae 3f7ff605
+out yaw180 origin 44047c58 c37df53c 43075d67 axis bf7dbe5e bdf93f1f 3d565e3b 3df996af bf7e1783 af800000 3d54c52d 3bd0ffd6 3f7fa62f
+out roll180 origin 43f7bc6f c383a11d 42f13c37 axis 3f6b6259 3ec79466 bd52027f 3ec80b6c bf6ba40e 3c0de957 bd337a8d bce5592e bf7fa755
+out pitch180 origin 44048295 c37d47bc 42f236f8 axis bf7cbd0b be0ddd65 bda04901 be0e8df7 3f7d8180 3b511224 3d9dd183 3c661cd3 bf7f36a5
+out yawneg origin 44043f5c c37e5052 430ae710 axis bf7c58d5 3c05ddcc be2c2ae9 bc5348f0 bf7fe298 3cdd7187 be2bdd3d 3cec0ba7 3f7c42c3
+out l_mid barrel 40a00000
+out l_seam barrel 432f0000
+out l_back barrel c338ffff
+out l_odd barrel 4208c2f8
+out l_turns barrel c3e7699a
