@@ -1508,7 +1508,7 @@ impl Renderer {
         let mut counts = LodCounts::default();
         for (i, p) in d.placed.iter().enumerate() {
             let h = &d.handles[p.handle];
-            let picked = model::select_lod(&h.dists, view.distance(eye, p.lod_origin, 0.0));
+            let picked = view.pick(&h.dists, view.distance(eye, p.lod_origin, 0.0));
             let Some(lod) = picked else {
                 counts.gone += 1;
                 continue;

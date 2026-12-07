@@ -137,7 +137,16 @@ All CoDMP.exe 1.1. Each claim carries its own label.
 - VERIFIED, 0x48bd70: walks the LODs in order and returns the first whose dist is 0 or greater than `lodDist` (`fcomp` then `test ah,0x5; jnp`, so strictly greater); past the last it returns -1. No hysteresis, no per-entity state.
 - VERIFIED: 0x505260 (a single-model refEntity, `reType` 2) returns without drawing on -1. 0x50e3e0 (a DObj, `reType` 1: players, corpses, script models) computes one `lodDist` for the entity and picks per attached model with that model's own table (0x50e448..0x50e46b). INFERRED, off 0x482330's `jl` past a negative pick: a part past its last LOD adds no surfaces while the rest draws, so a distant player keeps his body (last dist 0) and loses his head past 3000 and his rifle past 1000.
 - VERIFIED: these are the only callers of 0x4ea0c0 and 0x48bd70, so every xmodel draw goes through the pick. Static models (`misc_model`) reach it as refEntities: the cell walk at 0x50b4c4..0x50b50f pushes each cell's static-model records through `RE_AddRefEntityToScene` (0x4e9a00, which copies 0x9c bytes). INFERRED: the refEntity +0x40 divisor is the static model's scale, which 0x504a20 sets to the largest `modelscale_vec` axis (0x42dea0) and leaves 0 when all three are 1 (0x504b55).
-- VERIFIED, not ported (cheats): `r_highLodDist` "-1", `r_mediumLodDist` "0", `r_lowLodDist` "0", `r_lodViewDist` "0" (flags 0x200, 0x4b3300). `R_RenderView` copies them to 0xa9ce18/0xa9ce2c/0xa9ce40 and 0xa9ce10 each frame; a non-negative `r_highLodDist` swaps every model's table for theirs, and a positive `r_lodViewDist` replaces `lodDist`.
+- VERIFIED, the cheats `r_highLodDist` "-1", `r_mediumLodDist` "0", `r_lowLodDist` "0", `r_lodViewDist` "0" (flags 0x200, 0x4b3300) override the pick: 5.3.1.
+
+#### 5.3.1 The cheat overrides
+
+- VERIFIED, registration (0x4b4128..0x4b419f): `r_highLodDist` (string 0x557a88) "-1" (0x568bb4), `r_mediumLodDist` (0x557a78), `r_lowLodDist` (0x557a68) and `r_lodViewDist` (0x557a58) "0" (0x56871c), each flags 0x200 (`CVAR_CHEAT`); pointers 0x16c3a1c, 0x16c3848, 0x16c37ac, 0x16c3998.
+- VERIFIED (the instructions), `R_RenderView` (0x4d5310) each frame (0x4d5337..0x4d53ee): `r_highLodDist`'s value to 0xa9ce18 and a flag at 0xa9ce14 set when it is 0 or more, the value then raised to 0; `r_mediumLodDist` to 0xa9ce2c and `r_lowLodDist` to 0xa9ce40, each raised to 0; `r_lodViewDist` to 0xa9ce10, 0 when it is 0 or less. 0xa9ce18, 0xa9ce2c and 0xa9ce40 are 0x14 apart, the stride of a model's LOD records.
+- VERIFIED (the instructions), 0x48bd70: with the flag set it walks that table instead of the model's (`xmodel+4`), still for the model's own LOD count (`xmodel+0x64`, at most three, 5.1); a non-zero 0xa9ce10 replaces the `lodDist` it was passed. The walk is the same: the first entry that is 0 or above the distance.
+- So `r_highLodDist` 100 draws every model's LOD 0 to 100 and its LOD 1 beyond (medium's 0 never runs out), and a one-LOD model past 100 is not drawn; `r_lodViewDist` reads every table at its own distance, wherever the model is.
+
+vcod: `model::LodForce` holds the four values as 0x4d5310 stores them and `LodView::pick` is 0x48bd70 with them; the renderer applies it to entities and static models on CoD1 (`Renderer::set_lod_force`). The viewmodel pass still draws LOD 0, where retail's DObj pick would take the forced table too.
 
 ### 5.4 vcod
 

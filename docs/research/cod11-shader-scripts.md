@@ -1852,8 +1852,8 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   frustum or cell test. The plane is `-forward` at the far distance
   (0x4e4720..0x4e47cf, -1.0 at 0x568e9c); 0x4e1670 returns that distance:
   `r_zfar` (0x16c3710; VERIFIED default "0" at 0x56871c, flags 0x200,
-  the cheat flag; vcod does not register it), or
-  under linear fog (mode 0x2601) the fog's end, capped at 0x11cc18c. At 0
+  the cheat flag; 8.4.1), or
+  under linear fog (mode 0x2601) the fog's end, raised to 0x11cc18c. At 0
   there is no far plane (0x4e470f) and the sky comes through the walk
   alone.
 - VERIFIED, census over the stock paks alone
@@ -1884,6 +1884,56 @@ with the stock flare stage hard-coded and the image of the named block's
 first stage. A missing `.sun` file draws no sun at all, as retail does,
 so the seven stock MP skies above draw no disc, flare or wash; nor does
 a file that leaves a cvar out (`SunFile::parse`).
+
+#### 8.4.1 r_zfar
+
+All CoDMP.exe 1.1.
+
+- VERIFIED, registration: `r_zfar` (string 0x557f94) "0" (0x56871c),
+  flags 0x200, pointer 0x16c3710 (0x4b38b4..0x4b38d8), after `r_znear`
+  "4" (0x557f9c, 0x56867c; pointer 0x16c3b04, range 0.001..200 through
+  0x4b0a30).
+- VERIFIED (the instructions), 0x4e1670, the world's far distance: a
+  non-zero `r_zfar` is the distance (`fcoms 0; test $0x44; jp`,
+  0x4e1678..0x4e1683); at 0 it is linear fog's end (0x16c4c64) when
+  0x1407300 is above 0, fog is on (0x16c4c70) and its mode is 0x2601,
+  else 0 (0x4e1685..0x4e16a5); then the larger of that and 0x11cc18c
+  (`fcoms; test $0x5; jp`, 0x4e16ab..0x4e16ba). 0x4e1670 is also refexport
+  `+0x34` (stored at 0x4b4af6).
+- VERIFIED, 0x11cc18c's only writer is 0x4e4eb0 (0x4e4ec1, 0x4e4ed0: its
+  argument, 0 when that is 0 or less), refexport `+0x50` (stored at
+  0x4b4b78 into 0xca2718). The engine's copy of that slot (0x14328b0, the
+  trap dispatch's table: `+0x54` is called at 0x402ddf) is never read in
+  CoDMP.exe, so in MP the cap stays 0 and a negative `r_zfar` gives no
+  far plane.
+- VERIFIED (the instructions), 0x4e470a..0x4e47d9: a distance above 0
+  builds the plane at 0x11cc170 (normal `-forward`, distance
+  `-forward . origin - far - 0.001`, 0x568e6c) and points 0x11cc188 at it;
+  otherwise 0x11cc188 is null. Its readers: the world walk's box tests and
+  portal clips (ten reads in 0x4e13f3..0x4e434b; 0x4e13f3..0x4e1425 culls
+  a box whose corner nearest along forward lies behind the plane), the
+  coronas (0x4e4846) and the sky add (0x4e4b14, 0x4e4b71).
+- VERIFIED (the instructions), 0x4d2a06..0x4d2a49, in the fog state
+  setter beside `GL_FOG_DENSITY` (0xb62) and `GL_FOG_START` (0xb63): a
+  non-zero `r_zfar` is `GL_FOG_END` (0xb64), else the fog's own end.
+- VERIFIED (the instructions), 0x4d3c40: `viewParms.zFar` (0x16c5568) is
+  2048 under refdef flag 1, else `r_zfar` when non-zero, else 524288;
+  0x4d39e0 then lowers it to a linear fog's end (0x4d3bc0..0x4d3bd9).
+  The projection 0x4d3cb0 reads `r_znear` and no far value: it stores
+  -1.0 at 0x16c54c0 and 0x16c54c4 (0x4d3d10, 0x4d3d2e) and `-2` (0x568fa0)
+  times the near value at 0x16c54d0 (0x4d3db6). The eight reads of
+  0x16c5568 all sit in 0x4d39e0 and 0x4d3c40.
+- INFERRED: that projection has an infinite far plane, so `zFar` only
+  feeds the `r_speeds 5` lines ("r_zfar value forcing farclip at: %f",
+  0x54d7d0), and `r_zfar` above 0 culls the world at that depth along
+  the view and, under linear fog, ends the fog there. Entities, which
+  the world walk does not cull, keep drawing past it.
+
+vcod (`vis::far_plane`, `vis::Frustum::with_far`): a non-zero `r_zfar`
+(CoD1 only) moves the camera frustum's far plane to it for the cell walk,
+the static models and the coronas, picks the sky-add distance, and is the
+fog's end in the camera uniform. A linear fog's end alone still culls
+nothing in vcod: the walk runs to the projection's far plane.
 
 ### 8.5 Coronas
 
@@ -1956,8 +2006,75 @@ planes.
   (`cod11-light-grid-and-leaf-lights.md` says the same).
 - So under default, non-cheat settings 1.1 MP draws one flare: the sun's.
   vcod registers `r_flares` "1" as a cheat cvar; 0 stops the sun flare
-  and its washes stepping and drawing. The dlight flares (`r_flares` 2 or
-  3, cheat only) are not implemented.
+  and its washes stepping and drawing. `r_flares` 2 and 3 draw the dlight
+  flares (8.6.1). Their corona flares never draw in MP, as above; vcod
+  adds none.
+
+#### 8.6.1 Dlight flares (`r_flares` 2 and 3)
+
+All CoDMP.exe 1.1.
+
+- VERIFIED, registrations: `r_flareSize` "96" (strings 0x557d54, 0x557d60;
+  pointer 0x16c376c), `r_flareFadeIn` ".2" (0x557d40, 0x557d50; 0x16c3864)
+  and `r_flareFadeOut` ".2" (0x557d30; 0x16c39d8), each flags 0x200
+  (0x4b3c69..0x4b3cc9). `r_flares` is pointer 0x16c36cc.
+- VERIFIED (the instructions), 0x4d8fd0: it returns unless `r_flares`'
+  integer is 2 or more (`cmp $0x2; jl`, 0x4d8fdb). It walks the refdef's
+  light queue (records 0x88 bytes at 0x16d8b24, count 0x16d8b1c) in order
+  and calls the flare add 0x4d8ca0 once per light with: id 0x400 plus the
+  light's index; shader 0x16c4e18; position the record's `+0x44..+0x4c`
+  (the origin `RE_AddLightToScene`, 0x4e9b00, stores) with w its `+0x50`,
+  which 0x4e9b00 sets to 1.0; colour `+0x04..+0x0c` (the call's raw
+  colour arguments); size `r_flareSize`; window radius 0; fade times
+  `r_flareFadeIn` and `r_flareFadeOut` times 1000 (0x569090) plus 2^-30,
+  `fistp` to whole milliseconds (0x4d8fff..0x4d907a); flags 1.
+- VERIFIED, 0x16c4e18 is `flareShader` (string 0x54d2d0), registered at
+  0x4fdb94 in 0x4fdb30, which stores `spotLight` at 0x16c4e1c. So a dlight
+  flare draws the corona's shader: `corona_temp.tga`, `blendFunc
+  GL_SRC_ALPHA GL_ONE`, `rgbGen vertex` (8.5).
+- VERIFIED (the instructions), 0x4d8ca0, the flare add: it finds the
+  flare with this id on the list (and this scene and view). Its clip
+  position is the view projection times the position; a flare not on the
+  list and with a window radius of 0 is dropped unless `-w < x, y, z < w`
+  strictly (0x4d8d9d..0x4d8ddc), and a new one is dropped when no free
+  record is left or its window lies off the screen (`x + r < 0`,
+  `x - r >= width`, the same in y; 0x4d8e02..0x4d8e6f). A new
+  flare links at the list's head with intensity 0 and its clock 10 ms
+  back (0x4d8ea9..0x4d8eb8). Each add stores the shader, flags, fades,
+  frame, colour, size (`+0x40`; the store of the field before it to
+  `+0x40` at 0x4d8ef7 is overwritten at 0x4d8efd) and radius
+  (0x4d8ebe..0x4d8f03); the window as `_ftol2` of the projected x and y
+  plus the viewport's corner (0x4d8f66..0x4d8f87); and the depth
+  `(z / w + 1) * 0.5` (0x4d8f9a..0x4d8fb0) when w is not 0, 1.0 when it is
+  (0x4d8fb8).
+  An old flare skips the clip test, so one behind the eye projects to a
+  mirrored window with a depth past 1.
+- VERIFIED (the instructions), 0x4d9310, the probe: a window of
+  `2r + 1` pixels (1 here) read with `glReadPixels(GL_DEPTH_COMPONENT,
+  GL_FLOAT)` (0x4d9400); a pixel counts when the flare's depth is at or
+  before the buffer's (`fcoms; test $0x41; jp`, 0x4d9411..0x4d9426). A
+  window wholly off the screen reads 1 while flag 1 is set and 0 once it
+  is cleared (0x4d9449..0x4d9457). The visibility goes through the fade
+  0x4d2d90 (`sun_flare::fade`).
+- INFERRED, 0x4d9770's walk (decompiled): a flare not added this frame
+  with intensity above 0 has flag 1 cleared and its depth set to 2.0, so
+  it reads 0 and fades out; one at 0 is freed, as is one whose fade ends
+  at 0. Every other flare draws.
+- VERIFIED (the instructions), 0x4d94b0, the quad: half size `size *
+  1/640 (0x568fe4) * viewport width` (0x4d9529..0x4d9538), so
+  `r_flareSize` 96 is 96 pixels of a 640-wide screen either side; vertex
+  colour bytes `_ftol2(identityLight * colour * 255)` stored as a byte
+  (0x4d94b9..0x4d9512) and alpha `_ftol2(intensity * 255)`
+  (0x4d9517..0x4d953e).
+
+vcod (`crate::light_flare`): the queue is the dlight pass's
+(`queued_scene_lights`, 3.1.4), whatever `r_dynamiclight` says. Each on-screen flare
+probes its pixel with an occlusion query, queries 1 to 32 of the set the
+sun's probe uses query 0 of, and reads the newest finished result, a frame
+or two late, kept per queue slot so a new flare's first steps read its
+slot's last result. The quads draw after the sun's flare, with the sun
+flare's pipeline and `flareShader`'s image. The colour bytes wrap as
+`_ftol2`'s low byte does.
 
 ### 8.7 vc_sunShafts (vcod only)
 

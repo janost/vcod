@@ -7,6 +7,18 @@ use crate::mapworld;
 use crate::mapworld::MapWorld;
 use glam::{BVec4A, Mat4, Vec3, Vec4};
 
+/// CoD1's world far plane distance (0x4e1670): `r_zfar` when it is not 0,
+/// else a linear fog's end; a plane only above 0 (0x4e470f). The cap it
+/// takes the larger of stays 0 in MP (cod11-shader-scripts.md 8.4.1).
+pub fn far_plane(r_zfar: f32, linear_fog_end: Option<f32>) -> Option<f32> {
+    let d = if r_zfar != 0.0 {
+        r_zfar
+    } else {
+        linear_fog_end.unwrap_or(0.0)
+    };
+    (d > 0.0).then_some(d)
+}
+
 /// Planes as `(n, d)`, inside where `n·p + d >= 0`.
 #[derive(Clone, Debug)]
 pub struct Frustum {
@@ -34,6 +46,17 @@ impl Frustum {
             })
             .collect();
         Frustum { planes }
+    }
+
+    /// The camera frustum's far plane (its sixth, [`Self::from_view_proj`])
+    /// moved to `far` along `fwd` from `eye`, as CoD1's world walk builds it
+    /// (0x4e4720..0x4e47cf: normal `-fwd`, 0.001 past `far`). A box is
+    /// culled once its nearest corner along `fwd` lies beyond it.
+    pub fn with_far(mut self, eye: Vec3, fwd: Vec3, far: f32) -> Self {
+        if let Some(p) = self.planes.get_mut(5) {
+            *p = (-fwd, fwd.dot(eye) + far + 0.001);
+        }
+        self
     }
 
     pub fn contains_point(&self, p: Vec3) -> bool {
@@ -1559,6 +1582,20 @@ mod tests {
         let proj =
             glam::camera::rh::proj::directx::perspective(90f32.to_radians(), 1.0, 4.0, 10000.0);
         Frustum::from_view_proj(proj * view)
+    }
+
+    #[test]
+    fn far_plane_follows_r_zfar_then_linear_fog() {
+        assert_eq!(far_plane(0.0, None), None, "no far plane");
+        assert_eq!(far_plane(0.0, Some(3000.0)), Some(3000.0));
+        assert_eq!(far_plane(500.0, Some(3000.0)), Some(500.0), "r_zfar wins");
+        assert_eq!(far_plane(-5.0, Some(3000.0)), None, "a negative r_zfar");
+        let f = frustum_at(Vec3::ZERO, Vec3::X).with_far(Vec3::ZERO, Vec3::X, 500.0);
+        let at = |x: f32| (Vec3::new(x, -10.0, -10.0), Vec3::new(x + 50.0, 10.0, 10.0));
+        let (lo, hi) = at(480.0);
+        assert!(f.intersects_aabb(lo, hi), "its nearest corner is inside");
+        let (lo, hi) = at(500.01);
+        assert!(!f.intersects_aabb(lo, hi), "wholly past the plane");
     }
 
     #[test]

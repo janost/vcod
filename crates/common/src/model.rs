@@ -152,6 +152,28 @@ impl Model {
 pub struct LodView {
     pub scale: f32,
     pub bias: f32,
+    /// The cheat cvars that override the pick ([`LodView::pick`]).
+    pub forced: LodForce,
+}
+
+/// CoD1's cheat cvars `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist`
+/// and `r_lodViewDist` as `R_RenderView` (0x4d5310) copies them each frame:
+/// `table` is every model's LOD table while `r_highLodDist` is 0 or more,
+/// each distance raised to 0; `view_dist` above 0 is the distance every
+/// table is read at. xmodel-v14-format.md 5.3.1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LodForce {
+    pub table: Option<[f32; 3]>,
+    pub view_dist: f32,
+}
+
+impl LodForce {
+    pub fn from_cvars(high: f32, medium: f32, low: f32, view_dist: f32) -> LodForce {
+        LodForce {
+            table: (high >= 0.0).then(|| [high, medium.max(0.0), low.max(0.0)]),
+            view_dist: if view_dist > 0.0 { view_dist } else { 0.0 },
+        }
+    }
 }
 
 impl LodView {
@@ -162,6 +184,21 @@ impl LodView {
         LodView {
             scale,
             bias: r_lodbias,
+            forced: LodForce::default(),
+        }
+    }
+
+    /// 0x48bd70 with the cheat overrides: a model with `lod_dists` (its
+    /// LOD count is their length, at most three) at `lod_dist`.
+    pub fn pick(&self, lod_dists: &[f32], lod_dist: f32) -> Option<usize> {
+        let d = if self.forced.view_dist > 0.0 {
+            self.forced.view_dist
+        } else {
+            lod_dist
+        };
+        match &self.forced.table {
+            Some(t) => select_lod(&t[..lod_dists.len().min(t.len())], d),
+            None => select_lod(lod_dists, d),
         }
     }
 
@@ -276,6 +313,32 @@ pub fn bounds(fs: &dyn AssetSource, name: &str) -> Option<(Vec3, Vec3)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cheat_lod_cvars_replace_the_table_and_the_distance() {
+        let head = [400.0, 800.0, 3000.0];
+        let view = |high, medium, low, vd| LodView {
+            forced: LodForce::from_cvars(high, medium, low, vd),
+            ..LodView::new(80.0, 64.0, 1.0, 0.0)
+        };
+        // the defaults: -1 0 0 0 change nothing
+        let v = view(-1.0, 0.0, 0.0, 0.0);
+        assert_eq!(v.forced, LodForce::default());
+        assert_eq!(v.pick(&head, 2999.0), Some(2));
+        // r_highLodDist 100: LOD 0 to 100, then medium's 0 holds LOD 1
+        let v = view(100.0, 0.0, 0.0, 0.0);
+        assert_eq!(v.pick(&head, 99.0), Some(0));
+        assert_eq!(v.pick(&head, 1e9), Some(1));
+        // a one-LOD model past the forced distance is not drawn
+        assert_eq!(v.pick(&[0.0], 150.0), None);
+        // negative medium and low read as 0 (0x4d53a7..0x4d53e9)
+        let v = view(100.0, -5.0, 300.0, 0.0);
+        assert_eq!(v.pick(&head, 200.0), Some(1));
+        // r_lodViewDist reads every table at its distance
+        let v = view(-1.0, 0.0, 0.0, 900.0);
+        assert_eq!(v.pick(&head, 0.0), Some(2));
+        assert_eq!(view(-1.0, 0.0, 0.0, -1.0).pick(&head, 0.0), Some(0));
+    }
 
     #[test]
     fn select_lod_takes_the_first_lod_reaching_past_the_distance() {

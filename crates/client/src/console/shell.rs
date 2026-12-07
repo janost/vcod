@@ -867,6 +867,22 @@ impl Shell {
         // list, the sun's flare and washes with it (0x4d9770,
         // docs/research/cod11-shader-scripts.md section 8.6, "r_flares").
         s.register("r_flares", "1", CHEAT);
+        // CoDMP.exe 0x4b3c73..0x4b3cc4, all CVAR_CHEAT: `r_flares` 2 or 3's
+        // dlight flares, their half size in 640-wide pixels and their fades
+        // in seconds (cod11-shader-scripts.md 8.6.1).
+        s.register("r_flareSize", "96", CHEAT);
+        s.register("r_flareFadeIn", ".2", CHEAT);
+        s.register("r_flareFadeOut", ".2", CHEAT);
+        // CoDMP.exe 0x4b38b4: default "0", CVAR_CHEAT. Above 0 a far plane
+        // culls the world walk there and linear fog ends there
+        // (cod11-shader-scripts.md 8.4.1).
+        s.register("r_zfar", "0", CHEAT);
+        // CoDMP.exe 0x4b4128..0x4b419a, all CVAR_CHEAT: forced LOD tables
+        // and distance (renderer::set_lod_force, xmodel-v14-format.md 5.3.1).
+        s.register("r_highLodDist", "-1", CHEAT);
+        s.register("r_mediumLodDist", "0", CHEAT);
+        s.register("r_lowLodDist", "0", CHEAT);
+        s.register("r_lodViewDist", "0", CHEAT);
         // iw3mp.exe 0x49943a (`FX_RegisterDvars`): CoD4's "Toggles drawing
         // of effects after processing", cheat-protected; 0 still runs the
         // effects but draws none of their sprites (cod4-client-perf.md 15).
