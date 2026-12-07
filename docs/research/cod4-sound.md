@@ -75,8 +75,9 @@ The falloff: `SND_Attenuate` gives 1 inside `distMin`, 0 at or past
 `(dist - distMin) / (distMax - distMin)`. INFERRED. vcod
 plays every row along its zone curve so (`VfCurve::attenuate`). Of the
 8457 rows across the mp_crash zones, 2994 carry the straight two-knot
-curve, the rest one of six bent ones, and 139 a curve handle no walked
-zone holds, which vcod plays straight. VERIFIED (the census
+curve and the rest one of six bent ones; 139 of those are mp_crash's own
+rows, whose curve is a `,name` reference to `localized_common_mp`'s
+(2.1). VERIFIED (the census
 `sound_census::mp_crash_falloff_and_speaker_fields`). The envelope
 fields (76..84, `envelopMin`, `envelopMax`, `envelopPercentage`) are read
 by the loaders only, never by the mixer. INFERRED;
@@ -103,6 +104,39 @@ plays at its map's stereo level against the default's
 `a_speaker_map_scales_a_2d_stereo_row`), so the `_sur` rows play at
 half, and the LFE and centre sends do nothing, as on a stereo retail
 output. VERIFIED (ours).
+
+### 2.1 A curve named `,name`
+
+- mp_crash's zone holds six falloff curves: a straight two-knot one with
+  no name, and `,helicopter1`, `,weapon2`, `,weapon1`, `,weapon4` and
+  `,reaction` with no knots. 139 of its rows point at the five
+  (`,reaction` 71, `,weapon2` 43, `,weapon1` 12, `,helicopter1` 8,
+  `,weapon4` 5). `localized_common_mp` holds the five by name with their
+  knots (`weapon1` 0, 1; 0.0415, 0.6839; 0.2796, 0.4024; 0.6314, 0.1975;
+  1, 0), and `code_post_gfx_mp` one named `default` (0, 1; 0.25, 0.65;
+  0.5, 0.42; 0.75, 0.2; 1, 0) that no row of the four zones names.
+  VERIFIED (the walk).
+- 1.7 links each asset a zone loads through 0x489b00: it takes the
+  asset's name through the per-type table at 0x7268d0, sets a flag when
+  its first byte is `,` and skips it (0x489b2c..0x489b3d), hashes type
+  and name (0x488fd0: lower case, `\` as `/`) and walks the hash chain
+  at 0xe62a80 over the 0x10-byte entries at 0xf0d640 for one of the same
+  type (0x489b6d) whose name matches with no regard to case (0x571a90).
+  A `,` name with a match returns that entry (0x489bb0, 0x489e41); one
+  with none goes to 0x4893a0, which copies the type's default asset under
+  the name (0x4893fc..0x48941e) or, with no default, prints "Could not
+  load default asset '%s' for asset type '%s'." (0x6d3738, 0x4893db).
+  `DB_AddXAsset`'s shape at 0x489e50 hands the zone the entry's header
+  (`[edi+4]`, 0x489ead), so the reference becomes the earlier zone's
+  asset. VERIFIED (the instructions). The default's name for type 8
+  (`sndcurve`, the table at 0x726840) is `default` (the table at
+  0x726678, its string at 0x69d934). VERIFIED (the bytes).
+- vcod: `sound::Curves` keeps each walked zone's named curves, and
+  `SoundSet::add` resolves a `,name` curve to the curve of that name
+  linked before it, else to `default`. All 8457 rows now carry a curve;
+  vcod played the 139 straight before. Gates
+  `sound::tests::a_comma_curve_takes_the_linked_curve_of_its_name` and
+  the census above (`no_curve` 0). VERIFIED (ours).
 
 ## 3. The channels
 
@@ -495,4 +529,3 @@ replay gate resolves each it meets).
   the map's `[source][1]` rows for a 2D voice, the centre and LFE sends
   of 4.2 for a 3D one, and a pan of a 3D voice over the speakers, which
   1.7 leaves to Miles and so has no 1.7 reference.
-- The 139 rows whose curve no walked zone holds fall off straight.

@@ -5,7 +5,7 @@
 //! (docs/research/cod4-sound.md).
 
 use crate::assets::Assets;
-use crate::assets::sound::{LoadedSound, SoundAlias, SoundFile, SpeakerMap};
+use crate::assets::sound::{LoadedSound, SndCurve, SoundAlias, SoundFile, SpeakerMap};
 use anyhow::{Result, bail, ensure};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -126,8 +126,9 @@ impl Alias {
         ((self.flags >> CHANNEL_SHIFT) & CHANNEL_MASK) as usize
     }
 
-    /// The alias at `al` of zone `a`; `None` with no file.
-    pub fn of(a: &Assets, list: &str, al: &SoundAlias) -> Option<Alias> {
+    /// The alias at `al` of zone `a`, its `,` curve read from `curves`;
+    /// `None` with no file.
+    pub fn of(a: &Assets, list: &str, al: &SoundAlias, curves: &Curves) -> Option<Alias> {
         let f = |o: usize| f32::from_le_bytes(al.raw[o..o + 4].try_into().unwrap());
         let i = |o: usize| i32::from_le_bytes(al.raw[o..o + 4].try_into().unwrap());
         let file = match al.file.as_ref()? {
@@ -144,9 +145,7 @@ impl Alias {
         };
         let curve = al
             .falloff
-            .map(|c| &a.snd_curves[c.index()])
-            .filter(|c| c.knots.len() >= 2)
-            .map(|c| c.knots.clone());
+            .and_then(|c| curves.resolve(&a.snd_curves[c.index()]));
         Some(Alias {
             name: al.name.clone().unwrap_or_else(|| list.to_string()),
             file,
@@ -205,6 +204,38 @@ pub fn parse_channels(text: &str) -> Vec<ChannelDef> {
         .collect()
 }
 
+/// The falloff curves of the zones linked so far, by lowercased name.
+#[derive(Default)]
+pub struct Curves(HashMap<String, Vec<[f32; 2]>>);
+
+/// The asset 1.7 links in place of a missing reference (cod4-sound.md 2.1).
+const DEFAULT_CURVE: &str = "default";
+
+impl Curves {
+    /// Records zone `a`'s own curves; a later zone's name replaces an
+    /// earlier one's.
+    pub fn add(&mut self, a: &Assets) {
+        for c in &a.snd_curves {
+            if !c.name.starts_with(',') && c.knots.len() >= 2 {
+                self.0.insert(c.name.to_ascii_lowercase(), c.knots.clone());
+            }
+        }
+    }
+
+    /// `c`'s knots; a `,name` reference takes the linked curve of that
+    /// name, else `default` (cod4-sound.md 2.1).
+    pub fn resolve(&self, c: &SndCurve) -> Option<Vec<[f32; 2]>> {
+        match c.name.strip_prefix(',') {
+            Some(name) => self
+                .0
+                .get(&name.to_ascii_lowercase())
+                .or_else(|| self.0.get(DEFAULT_CURVE))
+                .cloned(),
+            None => (c.knots.len() >= 2).then(|| c.knots.clone()),
+        }
+    }
+}
+
 /// The aliases and loaded sounds of a set of zones, by name.
 #[derive(Default)]
 pub struct SoundSet {
@@ -214,6 +245,7 @@ pub struct SoundSet {
     /// Lowercased loaded-sound name to the sound holding its samples.
     pub loaded: HashMap<String, Arc<LoadedSound>>,
     pub channels: Vec<ChannelDef>,
+    pub curves: Curves,
     /// Alias rows dropped for no file.
     pub skipped: usize,
 }
@@ -221,12 +253,13 @@ pub struct SoundSet {
 impl SoundSet {
     /// Adds zone `a`'s alias lists and the loaded sounds that carry data.
     pub fn add(&mut self, a: &Assets) {
+        self.curves.add(a);
         for list in &a.sounds {
             let rows: Vec<Alias> = list
                 .aliases
                 .iter()
                 .filter_map(|al| {
-                    let r = Alias::of(a, &list.name, al);
+                    let r = Alias::of(a, &list.name, al, &self.curves);
                     self.skipped += usize::from(r.is_none());
                     r
                 })
@@ -343,6 +376,51 @@ mod tests {
             data: Some(vec![0; 4]),
         };
         assert!(wav(&l).is_err());
+    }
+
+    /// A map zone's `,weapon1` curve is the one `localized_common_mp`
+    /// linked by that name, and a reference nothing linked takes
+    /// `default` (cod4-sound.md 2.1).
+    #[test]
+    fn a_comma_curve_takes_the_linked_curve_of_its_name() {
+        use crate::assets::Id;
+        use crate::assets::sound::SoundAliasList;
+        let curve = |name: &str, knots: Vec<[f32; 2]>| SndCurve {
+            name: name.into(),
+            knots,
+        };
+        let row = |c: usize| SoundAlias {
+            name: None,
+            subtitle: None,
+            secondary: None,
+            chain: None,
+            file: Some(SoundFile::Streamed {
+                dir: None,
+                name: Some("x.wav".into()),
+            }),
+            falloff: Some(Id::new(c)),
+            speaker_map: None,
+            raw: vec![0; 0x5C],
+        };
+        let default = vec![[0.0, 1.0], [0.25, 0.65], [1.0, 0.0]];
+        let weapon1 = vec![[0.0, 1.0], [0.0415, 0.6839], [1.0, 0.0]];
+        let mut common = Assets::default();
+        common.snd_curves = vec![
+            curve("default", default.clone()),
+            curve("Weapon1", weapon1.clone()),
+        ];
+        let mut map = Assets::default();
+        map.snd_curves = vec![curve(",weapon1", vec![]), curve(",nowhere", vec![])];
+        map.sounds = vec![SoundAliasList {
+            name: "shot".into(),
+            aliases: vec![row(0), row(1)],
+        }];
+        let mut set = SoundSet::default();
+        set.add(&common);
+        set.add(&map);
+        let rows = set.alias("shot").unwrap();
+        assert_eq!(rows[0].curve.as_ref(), Some(&weapon1));
+        assert_eq!(rows[1].curve.as_ref(), Some(&default));
     }
 
     #[test]
