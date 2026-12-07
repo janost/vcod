@@ -17,7 +17,9 @@ Ranked by how much a player notices.
 - Multichannel output: kira mixes stereo, so a 5.1 or 7.1 device gets
   the stereo mix on its front pair. 1.7's speaker numbers, its output
   configurations and the maps' multichannel rows are read
-  (cod4-sound.md 4.2); the options and their sizes are 5.1. L.
+  (cod4-sound.md 4.2); the options and their sizes are 5.1. Kept
+  stereo by choice (2026-12-07): the sound server's upmix fills the
+  surrounds. L.
 - `iw3mp.exe` has neither played a vcod demo nor recorded one for vcod:
   no retail client runs here. The framing is gated both ways against
   the binary and a retail capture (cod4-demos.md 8). S once a 1.7 client

@@ -531,7 +531,10 @@ Ranked by how much a player notices. The research-side lists are
    rank 3 and edits classes as 1.7 does
    ([cod4-front-end.md](../research/cod4-front-end.md) 4).
 3. **Stereo only.** A 5.1 or 7.1 device gets the stereo mix on its front
-   pair ([cod4-sound.md](../research/cod4-sound.md) 5).
+   pair. To fill the rear speakers, turn on the sound server's upmix
+   (PipeWire's `channelmix.upmix`). It does not route sounds the way
+   1.7's 5.1 mode does
+   ([cod4-sound.md](../research/cod4-sound.md) 5.1).
 4. **Demos not yet swapped with a retail client.** The file layout is
    gated both ways against `iw3mp.exe`'s and a retail capture, but no
    retail client has played a vcod demo or recorded one for vcod

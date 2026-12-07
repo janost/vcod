@@ -599,6 +599,7 @@ the maps' `[source][1]` rows, and a pan law of vcod's own for 3D voices.
   (PipeWire's `channelmix.upmix`), which fills the surrounds but
   routes nothing as retail does.
 
-The first two are pending a choice, and only a 5.1 or 7.1 device can
-check either by ear. INFERRED (the sizes are estimates off the current
-audio code).
+Chosen on 2026-12-07: no vcod change. The client stays stereo, and a
+5.1 or 7.1 setup upmixes in the sound server. Either of the first two
+can still be built later, and only a 5.1 or 7.1 device can check it by
+ear. INFERRED (the sizes are estimates off the current audio code).
