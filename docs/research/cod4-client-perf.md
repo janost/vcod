@@ -1961,7 +1961,7 @@ Not done:
   needs bindless materials across every lit pipeline; push constants
   would replace the dynamic-offset stage parameters, not the material
   groups that dominate.
-- Posing only seen bodies (31).
+- Posing only seen bodies (31; done in 51).
 
 Pending, real card: the fight (`COD4_DIR=<install> BOTS=12
 SIZE=1920x1080 SESSION=1 tools/cod4_perf.sh <out> mp_crossfire 30`) base
@@ -2526,7 +2526,7 @@ times cheaper. INFERRED (the tables; one run each at 12).
 - `bodies` at 60 bots, 2.5-3.5 ms here. Posing only the bodies in view
   would cut the mean, but spike frames hold 0.4-1.6 ms more `bodies` than
   others, not the spike. VERIFIED (the runs). Unseen bodies still cast
-  shadows and fire tags.
+  shadows and fire tags. Done in 51.
 - The CoD1/UO `bodies` rise between bdc958b07 and master
   (cod11-client-perf.md 7.1) does not reach CoD4. Its candidates change
   `entities.rs` and the CoD1 record sampler and tree walk in
@@ -3148,3 +3148,143 @@ frame, `frags` its fragments. VERIFIED (live runs on the card, ours):
 
 So nothing is changed. A body filling the screen, where the pixel
 shader would carry `ents`, was not measured.
+
+## 51. Posing only the bodies the view can show
+
+31, 38 and 44.7 left every body posed and skinned each frame, seen or
+not; at 60 bots `bodies` was 2.5-3.5 ms on a Renoir iGPU (44.6). An
+unseen body still casts a shadow into the view, its shots flash and
+trace from its tags, and a name can draw over its head, so it cannot
+simply be dropped.
+
+### 51.1 What changed
+
+- `Cod4Players::posed_where` (`play/cod4_players.rs`) steps every body
+  as before (its clips, its seen clock), then poses and skins only the
+  bodies `cod4_client`'s `Reach` keeps. The others are held: their
+  rig, frame and tag bones are kept for the frame, and they draw in no
+  pass. A corpse (its ragdoll reads the death anim's pose each frame,
+  31) and a gunner on a gun (the placement moves him) always pose.
+  INFERRED (the code).
+- `Cod4Players::finish` poses a held body for its tags and `j_head`
+  alone, through the same `bone_worlds` the drawn pose runs, so its
+  tags carry the bits the drawn pose gives. The client finishes, before
+  their readers: the shooter of each fired event and the
+  `otherEntityNum` of each event that names one (a bullet hit's
+  shooter, `cod4_fx::server_round`), before `sound_and_fx`; each body a
+  live effect element or looper rides (`FxSystem::tag_bolts`,
+  `Cod4Effects::looper_bolts`), before `set_tags`; and a name's head
+  through `Cod4Players::head`, when `cod4_names` asks for it. INFERRED
+  (the code).
+- `Reach` keeps a body whose sphere (36 units over its origin, radius
+  112) meets one of:
+  - the view swept toward the sun: the cone the view frustum's four
+    corner rays and the direction to the sun span, apex at the eye,
+    each face a plane through two of the rays with every other ray on
+    one side. A shadow texel a visible point samples lies on the ray
+    from that point toward the sun, and a caster that changes it lies
+    on that ray. INFERRED (the geometry);
+  - the sphere of a spot light that can take a shadow map
+    (`spot && can_shadow`) and whose own sphere meets the view
+    frustum. INFERRED (the geometry).
+- The frustum is this frame's widest: `widest_view_fov`
+  (`cod4_viewmodel`), `view_fov`'s bound for the view weapon's def at
+  any sight fraction (90 at the intermission, else the larger of 65
+  and the def's `adsZoomFov` when it aims down the sight), taken Hor+
+  at an aspect from 4:3 to 16:9 or the window's, both axes at the
+  wider, 2% over. The sight's ease steps after the bodies pose, so the
+  frame's own fov is not known yet. INFERRED (the code).
+- Every body poses as before with a free camera, on the client's own
+  gun (`CG_CalcTurretViewValues` moves the eye after the bodies pose)
+  and before the first drawn view. INFERRED (the code).
+
+### 51.2 What it cuts
+
+On this box (a VM with no Vulkan adapter) the client cannot draw, so
+`tools/cod4_perf.sh` was not run. A scratch test, removed after, ran
+vcod-server's dm on mp_carentan with 60 shooting bots in the test
+process on the `sim` clock, joined as a spectator, and handed each
+frame's bodies to two `Cod4Players`: one posing all, one through
+`posed_where` with the client's `Reach` (16:9, the map's sun and its
+shadowing spot lights), plus `finish` for each frame's shooters. Test
+profile (opt-level 1), 1875 frames after the first 10 s, three runs.
+VERIFIED (scratch timer, ours):
+
+| run | all bodies, ms a frame | `Reach`, ms a frame | cut |
+|---|---|---|---|
+| 1 | 1.063 | 0.687 | 35% |
+| 2 | 0.863 | 0.574 | 33% |
+| 3 | 1.656 | 1.030 | 38% |
+
+- A frame held 41.1 live bodies and 8.0 corpses (the runs are the same
+  frames: the `sim` clock repeats them). `Reach` held 16.9 bodies a
+  frame and finished 1.71 of them for a shot. VERIFIED (the
+  runs).
+- Of 119715 body frames, finishing every held body gave the same tag
+  and head bits as the pose of all: none differed. VERIFIED (the runs).
+  `held_bodies_pose_their_tags_as_drawn_ones_do` holds it on the
+  spectator capture.
+- Live bodies held, by bound (same runs). VERIFIED (the runs):
+
+| view bound | sun | spot lights | held |
+|---|---|---|---|
+| 90 degrees at 16:10 | no | no | 53.7% |
+| 65 degrees at 16:10 | no | no | 61.1% |
+| 65 degrees at 16:10 | yes | no | 45.6% |
+| the view weapon's widest at 16:9 (65 here) | yes | meeting the view | 39.2% |
+
+  Every spot light that can shadow, kept whether or not it meets the
+  view, left 12.6% held: mp_carentan has dozens of them. VERIFIED
+  (the runs).
+- Where a body's pose goes (the spectator capture on mp_crash, ten
+  replays, 50290 poses, same profile): stepping 0.3 us, locals 7.5,
+  bone worlds 3.0, skins 1.0. Skinning alone is a twelfth of it, so
+  holding the skins and posing the tags of every body would cut little.
+  VERIFIED (scratch timer, ours).
+- Not in the scratch: the client's uploads and instances per posed
+  model, which a held body skips too, and the ragdoll steps, which run
+  as before.
+
+### 51.3 Pending, a card
+
+The frames: `cod4_live`'s frames must stay byte for byte. Here every
+`cod4_live` test skips, and fails under `VCOD_REQUIRE_GPU=1`.
+
+```
+# each build: master's merge base and this branch
+VCOD_REQUIRE_GPU=1 VCOD_C4_SHOTS=<dir> COD_DIR=<1.1 install> \
+  COD4_DIR=<1.7 install> cargo test -p vcod --lib cod4_live
+```
+
+then compare the two directories file by file (39's 93 files). The
+fight, 60 bots on mp_carentan, three runs a side alternated, each build
+in its own directory:
+
+```
+COD4_DIR=<install> BIN=<build dir> BOTS=60 SESSION=1 SIZE=1280x800 \
+  VCOD_TICK_PROFILE_MS=25 SERVER_ARGS="--set net_ip=127.0.0.1" \
+  tools/cod4_perf.sh <out> mp_carentan 60
+```
+
+reading `bodies`, `finish`, `encode`, wall and fps; then the gunner's
+fight with `MG="-526 1913 215 315 3"` (44.1). By eye: a body walking
+in from the edge of the view, and one behind a wall whose shadow falls
+into it, should draw and shadow as before.
+
+### 51.4 Not done
+
+- Push constants: they would replace the stage parameters' dynamic
+  offsets, not the material groups that set the bind count (38), and
+  no adapter here could measure the change.
+- Multi-draw indirect: a run of draws becomes one call only when it
+  binds nothing between draws. The world's lit pipelines (`cod2_world.wgsl`)
+  bind a material group (a uniform and four images) and a lighting
+  group (the sun, three lightmap pages, the sun page, the weights,
+  specularity, probe and model volume) per batch; the entity pipelines
+  (`dynamic_model.wgsl`) an image group and a stage-parameter offset
+  per stage; the prepass and the sun and spot casters a cut image per
+  cutout. Each needs its images in binding arrays and its parameters in
+  a storage buffer indexed by draw (wgpu's texture binding arrays with
+  non-uniform indexing, and indirect multi-draw), with today's path
+  kept for an adapter without them, over the 87 lit and 57 prepass
+  pipelines of mp_crossfire (29). INFERRED (the shaders and 29).
