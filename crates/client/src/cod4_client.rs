@@ -29,7 +29,7 @@ use crate::play::cod4::{
     BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_ITEM, ET_MISSILE, ET_PLAYER, ET_PLAYER_CORPSE,
     Fired, Scene, Visual, weapon_list,
 };
-use crate::play::cod4_players::{Cod4Players, WeaponTags};
+use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::quake::Quakes;
 use crate::renderer::{DynamicModelInstance, ModelHandle, Renderer};
 use crate::session::ClientFrame;
@@ -776,7 +776,7 @@ impl Cod4Client {
         self.shellshock(cx, scene.render_time);
         prof.next(Stage::Pose);
         self.players.view_origin = cam.pos;
-        self.draw(cx, &scene);
+        self.draw(cx, &scene, cam);
         // `CG_CalcTurretViewValues`: on a gun (`eFlags` 0x300) the eye is
         // the gun's `tag_player` as the view turns it, and a held trigger
         // (`viewlocked` 2) jitters the view by the gun's
@@ -1022,6 +1022,17 @@ impl Cod4Client {
     /// ambience on the first frame, the `ET_FX` / `ET_LOOP_FX` entities
     /// and the looping elements' spawns.
     fn effects_frame(&mut self, cx: &mut ClientFrame, scene: &Scene) {
+        // The held bodies an effect rides.
+        if self.players.held().next().is_some() {
+            let ridden: Vec<u32> = cx
+                .fx
+                .tag_bolts()
+                .into_iter()
+                .chain(self.effects.iter().flat_map(|e| e.looper_bolts()))
+                .map(|b| b.entity)
+                .collect();
+            self.finish_bodies(ridden);
+        }
         let (Some(e), Some(gs)) = (&mut self.effects, self.session.gamestate()) else {
             return;
         };
@@ -1285,6 +1296,15 @@ impl Cod4Client {
     /// zones' tables handed to the audio and fx systems on the first call.
     fn sound_and_fx(&mut self, cx: &mut ClientFrame, fired: &[Fired], now_ms: i32) {
         self.share_body_pool();
+        // A shot's shooter, or a bullet hit's, flashes and traces from his
+        // tags.
+        self.finish_bodies(fired.iter().flat_map(|f| {
+            let other = f
+                .state
+                .as_ref()
+                .map(|e| crate::play::cod4::ent_u32(e, "otherEntityNum"));
+            [f.entity, other].into_iter().flatten()
+        }));
         // Out of the session while its gamestate is read.
         let mut dynents = self.session.dynents.take();
         let mut physics = std::mem::take(&mut self.session.physics);
@@ -1721,7 +1741,16 @@ impl Cod4Client {
             third_person: self.third_person,
             pm_type: scene.view.pm_type,
         };
-        let heads = &self.players.heads;
+        // A held body poses for its head when a name asks for it.
+        let players = std::cell::RefCell::new(&mut self.players);
+        let src = self.bodies.as_ref();
+        let head = |n: u32| {
+            let mut p = players.borrow_mut();
+            match src {
+                Some(src) => p.head(src, n),
+                None => p.heads.get(&n).copied(),
+            }
+        };
         let origin = |n: u32| {
             scene
                 .entities
@@ -1736,7 +1765,7 @@ impl Cod4Client {
             &self.session,
             view,
             &self.crosshair,
-            &|n| heads.get(&n).copied(),
+            &head,
             &origin,
             &dv,
         );
@@ -1875,14 +1904,14 @@ impl Cod4Client {
         }
     }
 
-    fn draw(&mut self, cx: &mut ClientFrame, scene: &Scene) {
+    fn draw(&mut self, cx: &mut ClientFrame, scene: &Scene, cam: &FlyCamera) {
         let mut instances = Vec::new();
         let mut submodels = Vec::new();
         #[cfg(test)]
         self.drawn_names.borrow_mut().clear();
         self.draw_dynents(cx, scene, &mut instances);
         let bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
-        let posed = self.pose_bodies(cx, scene, &mut instances);
+        let posed = self.pose_bodies(cx, scene, cam, &mut instances);
         drop(bodies);
         self.vehicles.begin();
         self.turret_tags.clear();
@@ -2056,14 +2085,17 @@ impl Cod4Client {
         cx.r.set_submodels(&submodels);
     }
 
-    /// Poses the scene's bodies and adds each rig's models, skinned, to
-    /// `out`; returns the entity numbers drawn so.
+    /// Poses the scene's bodies that `cam`'s view can show
+    /// ([`Self::body_reach`]) and adds each rig's models, skinned, to
+    /// `out`; returns the entity numbers drawn so or held unposed.
     fn pose_bodies(
         &mut self,
         cx: &mut ClientFrame,
         scene: &Scene,
+        cam: &FlyCamera,
         out: &mut Vec<DynamicModelInstance>,
     ) -> Vec<u32> {
+        let reach = self.body_reach(cx, scene, cam);
         let Some(src) = &self.bodies else {
             return Vec::new();
         };
@@ -2129,13 +2161,13 @@ impl Cod4Client {
             })
         });
         self.players.solids.clone_from(&self.session.shot_solids);
-        let posed = self.players.posed(
+        let posed = self.players.posed_where(
             src,
             &self.weapons,
             &views,
             &guns,
-            scene.render_time,
-            scene.server_time,
+            (scene.render_time, scene.server_time),
+            &|o| reach.as_ref().is_none_or(|r| r.reaches(o)),
         );
         let mut drawn = Vec::new();
         for (i, rig, p) in posed {
@@ -2158,7 +2190,56 @@ impl Cod4Client {
             }
             drawn.push(views[i].0);
         }
+        drawn.extend(self.players.held());
         drawn
+    }
+
+    /// What a body must reach this frame to be posed
+    /// (cod4-client-perf.md 51): the view `cam` draws at the widest fov
+    /// `scene`'s view can take (the sight's ease steps after the bodies
+    /// pose), swept toward the sun, and the shadowing spot lights. `None`
+    /// poses every body: a free camera, a gun's view (it moves after the
+    /// bodies pose) or no view drawn yet.
+    fn body_reach(&self, cx: &ClientFrame, scene: &Scene, cam: &FlyCamera) -> Option<Reach> {
+        if self.free || self.own_gun().is_some() {
+            return None;
+        }
+        let (_, last_aspect) = self.drawn_fov.get()?;
+        // The view weapon's def, as `Cod4ViewWeapon::frame` picks it.
+        let list = weapon_list_of(&self.session)?;
+        let def = crate::play::cod4::weapon_name(&list, scene.view.view_weapon())
+            .and_then(|w| self.weapons.get(w)?.view.as_ref());
+        let fov = crate::cod4_viewmodel::widest_view_fov(&scene.view, def.map(|d| &d.numbers));
+        // Hor+ (`camera::view_fov_x`) at any aspect `r_aspectRatio` or the
+        // window gives: 4:3's vertical fov, wider to the sides.
+        let (w, h) = cx.r.screen_size();
+        let window = w / h.max(1.0);
+        let (wide, tall) = (
+            window.max(last_aspect).max(16.0 / 9.0),
+            window.min(last_aspect).min(4.0 / 3.0),
+        );
+        let t = (fov.to_radians() / 2.0).tan();
+        let (tan_x, tan_y) = (t * (0.75 * wide).max(1.0), t * (1.0 / tall).max(0.75));
+        let (sun, spots) = cx.r.cod4_shadow_lights().unzip();
+        Some(Reach::new(
+            cam.pos,
+            crate::camera::basis(cam.yaw, cam.pitch),
+            tan_x.hypot(tan_y) * 1.02,
+            sun,
+            spots.unwrap_or_default(),
+        ))
+    }
+
+    /// Poses the bodies among `numbers` the frame's draw held for their
+    /// tags (`Cod4Players::finish`), into `weapon_tags`.
+    fn finish_bodies(&mut self, numbers: impl IntoIterator<Item = u32>) {
+        let Some(src) = &self.bodies else {
+            return;
+        };
+        if self.players.finish(src, numbers) {
+            self.weapon_tags.clone_from(&self.players.tags);
+            self.weapon_tags.extend(&self.turret_tags);
+        }
     }
 
     /// The xmodel `d` draws, by name.
@@ -2417,7 +2498,8 @@ impl Cod4Client {
         Some(self.effects.as_ref()?.named.clone())
     }
 
-    /// The model keys uploaded so far, and the bodies the last pump posed.
+    /// The model keys uploaded so far, and the bodies the last pump posed
+    /// or held.
     #[cfg(test)]
     pub(crate) fn uploads(&self) -> (BTreeSet<String>, usize) {
         (self.uploaded.keys().cloned().collect(), self.drawn.2)

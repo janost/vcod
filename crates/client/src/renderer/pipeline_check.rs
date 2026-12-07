@@ -332,6 +332,235 @@ fn cod1_chateau_window_draws_through_its_blend() {
     }
 }
 
+/// mp_ship's broken bridge window (`textures/battleship/bridgewindowbroken`),
+/// blended past opaque with a `perLight` stage, under a light just in front of it:
+/// the window takes the dlight pass, and its light draws right after the
+/// window's own stages and before the next batch (shader doc 3.1.2,
+/// 3.1.3).
+#[test]
+fn cod1_ship_window_lights_after_its_own_stages() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let Some(data) = fs.read("maps/mp/mp_ship.bsp") else {
+        return;
+    };
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let window = "textures/battleship/bridgewindowbroken";
+    // a soup of the world model, which draws without a mover
+    let m0 = &bsp.models[0];
+    let si = (m0.first_soup as usize..(m0.first_soup + m0.num_soups) as usize)
+        .find(|&si| {
+            let m = bsp.soups[si].material as usize;
+            bsp.materials[m].name.eq_ignore_ascii_case(window)
+        })
+        .expect("mp_ship's bridge window");
+    let soup = &bsp.soups[si];
+    let corner = |i: usize| {
+        let v = soup.first_vertex as usize + bsp.indices[soup.first_index as usize + i] as usize;
+        Vec3::from(bsp.verts[v].pos)
+    };
+    let (a, b, c) = (corner(0), corner(1), corner(2));
+    // level, so the centre pixel looks at `centre`
+    let normal = ((b - a).cross(c - a) * Vec3::new(1.0, 1.0, 0.0)).normalize();
+    // the soup's middle, the bar between its two panes (u 0 to 2): the
+    // light adds by `bridgewindow`'s alpha (SrcAlpha, One), 1 on the bars
+    // and 0 over the glass
+    let (lo, hi) = (0..soup.index_count as usize)
+        .map(corner)
+        .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    let centre = (lo + hi) / 2.0;
+    let eye = centre + normal * 120.0;
+    let yaw = (-normal.y).atan2(-normal.x).to_degrees();
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    // the client's start-up ramp: without it the frame reads black
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    r.load_world(&bsp, &fs).unwrap();
+    r.set_dynamic_lights(1, true);
+    let light = crate::fx::sim::FxLight {
+        pos: (centre + normal * 24.0).to_array(),
+        radius: 48.0,
+        rgb: [1.0, 1.0, 1.0],
+    };
+    let mut shot = |lights: &[crate::fx::sim::FxLight]| {
+        r.set_fx_lights(lights);
+        draw_view(&mut r, eye, yaw);
+        let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
+        let at = ((h / 2 * w + w / 2) * 4) as usize;
+        [bgra[at], bgra[at + 1], bgra[at + 2]]
+    };
+    let dark = shot(&[]);
+    let lit = shot(&[light]);
+    assert_clean(&errors, "CoD1 mp_ship window frames");
+    assert!(
+        lit.iter().zip(&dark).all(|(l, d)| l >= d) && lit != dark,
+        "the window's bar takes the light: {dark:?} -> {lit:?}"
+    );
+
+    // the frame's world list through the live encoder: the window's
+    // light follows its stages
+    let world = r.world.as_ref().expect("a world");
+    let batch = world.soup_ranges[si].expect("the window draws").batch;
+    let range = (world.draws.iter())
+        .find(|d| d.batch == batch)
+        .map(|d| d.first..d.first + d.count)
+        .expect("the window is in the frame");
+    let mut list = Vec::new();
+    for (set, (_, fds, _)) in r.world_sets(world).enumerate() {
+        for (i, fd) in fds.iter().enumerate() {
+            list.push(WorldItem {
+                sort: fd.sort,
+                rank: fd.rank,
+                set,
+                draw: i as u32,
+            });
+        }
+    }
+    list.sort_by_key(|w| (w.rank, w.set.wrapping_sub(1)));
+    let items: Vec<SortedItem> = (0..list.len()).map(SortedItem::World).collect();
+    let mut rec = Recording::default();
+    r.encode_world_items(
+        &mut rec,
+        world,
+        &list,
+        &items,
+        None,
+        ShaderClock(1.0),
+        (false, false),
+        |_, _| false,
+        true,
+    );
+    // each draw: Some(range) for a world draw, None for a dlight draw
+    let mut on_dlights = false;
+    let mut seq: Vec<Option<std::ops::Range<u32>>> = Vec::new();
+    for cmd in rec.cmds() {
+        match cmd {
+            Cmd::Indices(buf, ..) => on_dlights = *buf == world.dlight_index_buf,
+            Cmd::Draw(r) => seq.push((!on_dlights).then(|| r.clone())),
+            _ => {}
+        }
+    }
+    let last = seq
+        .iter()
+        .rposition(|d| d.as_ref() == Some(&range))
+        .expect("the window's stages draw");
+    let lights = seq[last + 1..].iter().take_while(|d| d.is_none()).count();
+    let want = Renderer::dlight_runs_of(world, 0, batch).len()
+        * world.dlights_of_batch[batch as usize].len();
+    assert!(want > 0, "the light reaches the window");
+    assert_eq!(lights, want, "the window's dlight draws follow its stages");
+}
+
+/// One level frame from `eye` at `yaw`, nothing but what the caller set.
+fn draw_view(r: &mut Renderer, eye: Vec3, yaw: f32) {
+    let (fwd, _, up) = crate::camera::basis(yaw.to_radians(), 0.0);
+    let fov = 80.0;
+    let view_proj = crate::camera::view_proj_from(eye, yaw.to_radians(), 0.0, 0.0, fov, r.aspect());
+    r.render(
+        Frame {
+            view_proj,
+            eye,
+            fwd,
+            up,
+            time: 1.0,
+            fov_x: fov,
+            cull: CullMode::On,
+            hud_lines: Vec::new(),
+        },
+        None,
+    );
+    r.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the frame finishes");
+}
+
+/// The highest level-ish world triangle under `p`, as the point on it.
+fn floor_under(bsp: &MapWorld, p: Vec3) -> Vec3 {
+    let mut z = None::<f32>;
+    for s in &bsp.soups {
+        let idx = &bsp.indices[s.first_index as usize..][..s.index_count as usize];
+        let v = |i: u16| Vec3::from(bsp.verts[s.first_vertex as usize + i as usize].pos);
+        for &[i, j, k] in idx.as_chunks::<3>().0 {
+            let (a, mut b, mut c) = (v(i), v(j), v(k));
+            // either winding, counter-clockwise from above
+            if (b - a).cross(c - a).z < 0.0 {
+                std::mem::swap(&mut b, &mut c);
+            }
+            let n = (b - a).cross(c - a);
+            if n.z <= 0.7 * n.length() {
+                continue;
+            }
+            let side = |e0: Vec3, e1: Vec3| (e1 - e0).truncate().perp_dot((p - e0).truncate());
+            if side(a, b) < 0.0 || side(b, c) < 0.0 || side(c, a) < 0.0 {
+                continue;
+            }
+            let at = a.z - (n.x * (p.x - a.x) + n.y * (p.y - a.y)) / n.z;
+            if at <= p.z && z.is_none_or(|z| at > z) {
+                z = Some(at);
+            }
+        }
+    }
+    Vec3::new(p.x, p.y, z.expect("a floor under the point"))
+}
+
+/// A bullet hole on mp_carentan's spawn floor under a light that reaches
+/// it: its `perLight` stage draws once for the light, a mark without the
+/// light's reach none (shader doc 3.1.5).
+#[test]
+fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.load_world(&bsp, &fs).unwrap();
+    r.set_dynamic_lights(1, true);
+    let (eye, yaw) = spawn_eye(&bsp);
+    // a mark reaches only `radius` off its plane, and the spawn floats
+    let floor = floor_under(&bsp, eye);
+    let hole = crate::marks::MarkRequest {
+        shader: "gfx/impact/bullethole1".into(),
+        origin: floor,
+        dir: Vec3::Z,
+        orientation: 0.0,
+        rgba: [1.0; 4],
+        alpha_fade: true,
+        radius: 8.0,
+        life_ms: 8000,
+    };
+    let mut dlights = |marks: &[crate::marks::MarkRequest], above: f32| {
+        r.set_marks(&fs, &[], marks, 1.0, true);
+        r.set_fx_lights(&[crate::fx::sim::FxLight {
+            pos: (floor + Vec3::Z * above).to_array(),
+            radius: 64.0,
+            rgb: [1.0; 3],
+        }]);
+        draw_view(&mut r, eye, yaw);
+        r.census.get().dlights
+    };
+    let bare = dlights(&[], 16.0);
+    assert_eq!(
+        dlights(std::slice::from_ref(&hole), 16.0),
+        bare + 1,
+        "the hole's light"
+    );
+    // every vertex of the hole lies past 64 units from a light 200 above
+    let far = dlights(&[], 200.0);
+    assert_eq!(
+        dlights(std::slice::from_ref(&hole), 200.0),
+        far,
+        "a light out of reach"
+    );
+    assert_clean(&errors, "CoD1 mp_carentan bullet hole frames");
+}
+
 /// CoD4's mp_crash through fly mode's path (`cod4_fly`): the zone's world,
 /// lightmaps, static models and sky under its own materials and an AK-47
 /// world model, viewed from the first `mp_tdm_spawn` and from above the

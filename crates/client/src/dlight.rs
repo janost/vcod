@@ -47,6 +47,15 @@ pub fn reaches(light: &Dlight, origin: Vec3, min: Vec3, max: Vec3) -> bool {
     (0..3).all(|i| origin[i] - max[i] <= r && min[i] - origin[i] <= r)
 }
 
+/// Whether `light` takes a poly (a mark) with these vertices: one lies
+/// closer to it than its intensity (0x5106d0..0x510748; shader doc 3.1.5).
+pub fn touches(light: &Dlight, verts: &[[f32; 3]]) -> bool {
+    let r2 = light.radius * light.radius;
+    verts
+        .iter()
+        .any(|&p| (Vec3::from(p) - light.origin).length_squared() < r2)
+}
+
 /// Per vertex of `bsp.verts`, the s axis of the tangent frame the loader
 /// builds for every soup (0x4da2e0 calling 0x515680): each triangle's
 /// direction of constant t, `(t1 - t2) P0 + (t2 - t0) P1 + (t0 - t1) P2`
@@ -197,9 +206,10 @@ impl DlightPass {
         });
         let align = u64::from(device.limits().min_uniform_buffer_offset_alignment);
         let stride = UNIFORM_SIZE.div_ceil(align) * align;
+        // each light twice: on the tangent frame, then on the world axes
         let buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dlight uniform"),
-            size: stride * MAX_DLIGHTS as u64,
+            size: stride * 2 * MAX_DLIGHTS as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -333,6 +343,33 @@ impl DlightPass {
         }
     }
 
+    /// Light `i`'s slot projecting as `r_dlightQuality` asks.
+    pub fn offset(&self, i: usize) -> u32 {
+        (i as u64 * self.stride) as u32
+    }
+
+    /// Light `i`'s slot on the world axes, as a surface without a tangent
+    /// frame projects whatever `r_dlightQuality` says (0x4ff835).
+    pub fn world_axes_offset(&self, i: usize) -> u32 {
+        ((MAX_DLIGHTS + i) as u64 * self.stride) as u32
+    }
+
+    /// Writes the frame's lights into both sets of slots.
+    pub fn write(&self, queue: &wgpu::Queue, lights: &[Dlight], quality: bool) {
+        for (i, l) in lights.iter().enumerate() {
+            for (at, q) in [
+                (self.offset(i), quality),
+                (self.world_axes_offset(i), false),
+            ] {
+                queue.write_buffer(
+                    &self.buf,
+                    u64::from(at),
+                    bytemuck::bytes_of(&DlightUniform::of(l, q)),
+                );
+            }
+        }
+    }
+
     pub fn pipeline(
         &self,
         blend: DlightBlend,
@@ -430,6 +467,20 @@ mod tests {
         // the corner of a cube, not a sphere
         let corner = Vec3::splat(99.0);
         assert!(reaches(&l, l.origin, corner, corner + 1.0));
+    }
+
+    /// A sphere, not the soups' cube, and its rim is out.
+    #[test]
+    fn a_poly_takes_a_light_one_vertex_lies_within() {
+        let l = Dlight {
+            origin: Vec3::ZERO,
+            radius: 10.0,
+            color: Vec3::ONE,
+        };
+        assert!(touches(&l, &[[50.0, 0.0, 0.0], [9.9, 0.0, 0.0]]));
+        assert!(!touches(&l, &[[10.0, 0.0, 0.0], [0.0, -10.0, 0.0]]));
+        assert!(!touches(&l, &[[7.5, 7.5, 0.0]]));
+        assert!(!touches(&l, &[]));
     }
 
     fn shader(text: &str) -> Material {

@@ -648,7 +648,6 @@ impl Renderer {
                 ent_draws.iter().map(|d| (d.sort, d.anchor)).collect();
             let items = merge_by_place(&world_keys, &mark_sorts, &model_keys, &fx_sorts);
             crate::frame_prof::count(crate::frame_prof::Count::Draws, items.len());
-            let mut dlight_at = dlight_slot(&items, &world_sorts);
             let split_at = plan
                 .split
                 .then(|| ssao_split(&items, &world_sorts, &mark_sorts, &model_sorts, &fx_sorts));
@@ -660,28 +659,22 @@ impl Renderer {
                 });
             // where the effects may read the feather's depth from
             let soft_from = if plan.floatz { Some(0) } else { copy_at };
-            // the dlights add light, so a shadow must not darken them
-            if shadow_on && let Some(at) = split_at {
-                dlight_at = dlight_at.max(at);
-            }
+            // the dlights add light, so a shadow must not darken them: the
+            // lights of the batches before the split wait for it
+            let dlights_from = split_at.filter(|_| shadow_on);
             let mut emit = Emit::None;
             // Past the items an entity surface run or a world bundle drew.
             let mut skip_to = 0;
             let mut bundles = std::mem::take(&mut self.world_bundles);
             bundles.begin(Some(self.world_format), self.samples);
-            // The items where the loop below ends a pass or draws the
-            // dlights: a world run stops short of them.
-            let dlights_drawn = self
-                .world
-                .as_ref()
-                .is_some_and(|w| !w.dlight_runs.is_empty());
+            // The items where the loop below ends a pass: a world run stops
+            // short of them.
             let stops = [
                 copy_at.filter(|_| plan.soft_on && copy_at != split_at),
                 split_at,
-                dlights_drawn.then_some(dlight_at),
             ];
             // a superset of `stops`, so no entity run crosses a run's end
-            let ent_stops = [copy_at, split_at, Some(dlight_at)];
+            let ent_stops = [copy_at, split_at];
             // the run from `k`: the items up to the next stop or one `joins`
             // turns down
             let run_end = |k: usize, joins: &dyn Fn(SortedItem) -> bool| {
@@ -791,22 +784,24 @@ impl Renderer {
                     );
                     pass.set_bind_group(0, &self.camera_bg, &[]);
                     emit = Emit::None;
-                }
-                if let Some(world) = &self.world
-                    && dlight_at == k
-                    && !world.dlight_runs.is_empty()
-                {
-                    if matches!(emit, Emit::Gun { .. }) {
-                        pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
+                    if let Some(world) = &self.world
+                        && dlights_from == Some(k)
+                        && !world.dlight_runs.is_empty()
+                    {
+                        if let Some(f) = &mut self.frag_stats {
+                            f.switch(&mut pass, Some(crate::frame_prof::Frag::Dlight));
+                        }
+                        if let Some(g) = &mut gpu_groups {
+                            g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
+                        }
+                        self.emit_held_dlights(
+                            &mut pass,
+                            world,
+                            &world_list,
+                            &items[..k],
+                            ShaderClock(frame.time),
+                        );
                     }
-                    if let Some(f) = &mut self.frag_stats {
-                        f.switch(&mut pass, Some(crate::frame_prof::Frag::Dlight));
-                    }
-                    if let Some(g) = &mut gpu_groups {
-                        g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
-                    }
-                    self.emit_dlights(&mut pass, world, ShaderClock(frame.time));
-                    emit = Emit::None;
                 }
                 let Some(&item) = items.get(k) else {
                     break;
@@ -853,6 +848,7 @@ impl Renderer {
                                 ShaderClock(frame.time),
                                 fx_ready(k),
                                 world_equal,
+                                dlights_from.is_none_or(|at| k >= at),
                             );
                             bundles.draw(
                                 &mut pass,
@@ -883,6 +879,7 @@ impl Renderer {
                                 ShaderClock(frame.time),
                                 fx_ready(k),
                                 world_equal,
+                                dlights_from.is_none_or(|at| k >= at),
                             ));
                         }
                     }
@@ -985,10 +982,19 @@ impl Renderer {
                         }
                         pass.set_bind_group(0, &self.camera_bg, &[]);
                         let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time));
+                        // a run's lights after its stages, as a batch's
+                        let d = self.marks.draw_dlights(
+                            &mut pass,
+                            ri,
+                            ShaderClock(frame.time),
+                            &self.frame_dlights,
+                            &self.dlight,
+                        );
                         tally(&self.census, |c| {
                             c.marks += n;
-                            c.pipelines += n;
-                            c.bind_groups += 1 + 2 * n;
+                            c.dlights += d;
+                            c.pipelines += n + d;
+                            c.bind_groups += 1 + 2 * n + 3 * d;
                         });
                         emit = Emit::None;
                     }
@@ -1668,21 +1674,18 @@ impl Renderer {
             // with the light carried into the model's frame (0x4b59f0).
             world.dlight_runs.clear();
             world.dlight_indices.clear();
-            let mut scene = self.dynamic.scene_lights.clone();
-            scene.extend_from_slice(&self.dynamic.entity_scene_lights);
+            let scene = queued_scene_lights(
+                &self.dynamic.scene_lights,
+                &self.dynamic.entity_scene_lights,
+            );
             let lights = if lights_world(self.dynamic_light) {
                 dlight::from_scene(&scene)
             } else {
                 Vec::new()
             };
+            self.dlight.write(&self.queue, &lights, self.dlight_quality);
+            self.frame_dlights.clone_from(&lights);
             if !lights.is_empty() {
-                for (i, l) in lights.iter().enumerate() {
-                    self.queue.write_buffer(
-                        &self.dlight.buf,
-                        i as u64 * self.dlight.stride,
-                        bytemuck::bytes_of(&dlight::DlightUniform::of(l, self.dlight_quality)),
-                    );
-                }
                 let takes = |si: usize| {
                     world.soup_ranges[si]
                         .is_some_and(|r| !world.dlights_of_batch[r.batch as usize].is_empty())
@@ -1731,6 +1734,10 @@ impl Renderer {
                             }));
                     }
                 }
+                // by set, batch and light, the order the batches draw them
+                world
+                    .dlight_runs
+                    .sort_by_key(|r| (r.moved.map_or(0, |m| m + 1), r.draw.batch, r.light));
                 let bytes = (world.dlight_indices.len() * 4) as u64;
                 if bytes > world.dlight_index_buf.size() {
                     world.dlight_index_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
