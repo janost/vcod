@@ -182,9 +182,10 @@ Rendering and sound:
   follow the sun's visibility; `r_drawSun 0` hides the sun. `corona`
   entities glow around their lamps seen from below. `r_flares 2` (a
   cheat) adds a flare on every dynamic light.
-- Culls with retail's cells, portals and occluders. F4 freezes or disables
-  culling so you can fly out and see what the camera drew. `r_zfar` (a
-  cheat) culls the world and ends linear fog at its distance.
+- Culls with retail's cells, portals and occluders, and drops the world
+  past a linear fog's end as retail does. F4 freezes or disables culling
+  so you can fly out and see what the camera drew. `r_zfar` (a cheat)
+  culls the world and ends linear fog at its distance.
 - Models switch LODs with distance, zoom and Model Detail by retail's rule,
   the cheats `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist` and
   `r_lodViewDist` included.

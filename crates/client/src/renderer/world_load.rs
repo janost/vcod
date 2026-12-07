@@ -78,6 +78,9 @@ pub(super) struct WorldGpu {
     /// Per soup, whether it is a static model's LOD past 0: the cached
     /// casters and the unculled view draw LOD 0 alone.
     pub(super) coarse_lod: Vec<bool>,
+    /// A CoD1 world, whose far plane (`r_zfar` or a linear fog's end)
+    /// culls the walk (cod11-shader-scripts.md 8.4.1).
+    pub(super) cod1: bool,
     /// The world's sky soups and their boxes (`sun::sky_drawn`).
     pub(super) sky_soups: Vec<(usize, (glam::Vec3, glam::Vec3))>,
     /// Per model, whether its soups draw with the world this frame. A
@@ -1687,6 +1690,7 @@ impl Renderer {
                 }
                 c
             },
+            cod1: fs.game() == vcod_common::game::Game::Cod1,
             sky_soups: bsp
                 .models
                 .first()

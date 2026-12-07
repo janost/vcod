@@ -1847,9 +1847,9 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   draws box, sun and cloud dome in.
 - INFERRED, 0x4e4b70 (called at 0x4e4dfe after the world's cell walk in
   0x4e4c10): with a far plane set it adds every sky-list surface not yet
-  added this frame (stamp against 0x16c4d48) whose box reaches nearer
-  than the plane, the box corner chosen by the plane's sign bytes; no
-  frustum or cell test. The plane is `-forward` at the far distance
+  added this frame (stamp against 0x16c4d48) whose box lies wholly past
+  the plane, the box corner chosen by the plane's sign bytes; no frustum
+  or cell test (the branch is read in 8.4.1). The plane is `-forward` at the far distance
   (0x4e4720..0x4e47cf, -1.0 at 0x568e9c); 0x4e1670 returns that distance:
   `r_zfar` (0x16c3710; VERIFIED default "0" at 0x56871c, flags 0x200,
   the cheat flag; 8.4.1), or
@@ -1872,8 +1872,8 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
 vcod (`sun_flare.rs`, `vcod_common::sun`): the same flare, fades and
 washes, in the scene pass after the 3D draws and before the HUD.
 `sun::sky_drawn` gates the disc and the flare's add each frame: a world
-sky soup in the walk's visible set, or under linear fog one whose box
-reaches nearer than the fog's end; `r_drawSun` gates both too. A sky
+sky soup in the walk's visible set, or under a far plane one whose box
+lies wholly past it; `r_drawSun` gates both too. A sky
 soup's box spans most of the map, so on every stock map the walk reaches
 it from anywhere the sky can be seen (`carentan_spawns_walk_to_the_sky`);
 only a sealed interior drops the flare. The visibility test is an occlusion
@@ -1929,11 +1929,70 @@ All CoDMP.exe 1.1.
   the view and, under linear fog, ends the fog there. Entities, which
   the world walk does not cull, keep drawing past it.
 
-vcod (`vis::far_plane`, `vis::Frustum::with_far`): a non-zero `r_zfar`
-(CoD1 only) moves the camera frustum's far plane to it for the cell walk,
-the static models and the coronas, picks the sky-add distance, and is the
-fog's end in the camera uniform. A linear fog's end alone still culls
-nothing in vcod: the walk runs to the projection's far plane.
+- VERIFIED (the instructions), 0x4e4bb3..0x4e4be2, the sky add's test:
+  the box corner is picked through the plane's sign bytes at `+0x10..+0x12`
+  (0x11cc180..0x11cc182), each `0xc` when that normal component is above
+  0 and 0 otherwise, plus the axis offset (0x4e4750..0x4e47c4, `setle;
+  dec; and $0xc`). The surface is added when that corner's dot with the
+  normal is below the plane's distance (`fcomp; test $0x5; jp` skips at or
+  above it), the same branch by which 0x4e13f3..0x4e1425 culls a box from
+  the walk. INFERRED: the box at the surface data's `+0xc` is mins then
+  maxs, so the corner is the one nearest along the view and the add puts
+  back exactly the sky surfaces lying wholly past the plane, those the
+  walk lost to it; a sky surface the plane does not cut comes through the
+  walk alone.
+- VERIFIED (the instructions), 0x4e1670's fog: 0x16c4c40 is a 64-byte
+  record (mode `+0`, end `+0x24`, a set flag `+0x30`) that 0x4d39e0 fills
+  each frame from the record faded from (0x16c4c80) and the target
+  (0x16c4cc0): it takes the target's mode and moves the start, end,
+  density and colour linearly by the fade's elapsed fraction
+  (0x4d3a95..0x4d3b7b), and copies the target whole when one record is
+  GL_EXP (0x800) and the other GL_LINEAR (0x4d3a42..0x4d3a8a) or the fade
+  is over (0x4d3a27..0x4d3a3c, 0x4d3b9b..0x4d3ba9). So the far plane is
+  the faded end during a linear-to-linear fade, and an exp fog gives
+  none. 0x4e1670 loads the end itself (0x4e16a5): the plane sits 0.001
+  past it, with no other margin. 0x1407300 is the active fog slot: the
+  switch at 0x4d2c15..0x4d2c73 stores the slot's index when its record's
+  set flag is 1, and 0 for slot 3 (0x4d2c57, 0x4d2c73).
+- INFERRED: that record and slot layout is RTCW's `glfog_t` and
+  `R_SetFog` by shape. In MP the fog reaching it is configstring 12's
+  (docs/protocol-1.1.md): `setCullFog` is linear and gives the plane,
+  `setExpFog` is GL_EXP and gives none. The cgame's call into the slots is
+  unread.
+- VERIFIED (the instructions), 0x4e852f..0x4e8545: the sky stage iterator
+  returns without drawing while 0x1407300 is above 0 and the record's
+  `+0x34` word is 0. INFERRED: RTCW's `drawsky`; stock linear fogs keep
+  the sky (docs/protocol-1.1.md, configstring 12, VERIFIED live), so it is
+  set for them. Where it is written is unread.
+- VERIFIED (the instructions), 0x4e67e0, the iterator's first call: after
+  0x4e67a0 it walks the batch's indices three at a time
+  (0x4e6800..0x4e68d1), subtracts the view origin (0x16d8b48..0x16d8b50)
+  from each corner and hands the triangle to 0x4e6450. INFERRED: Q3's
+  `RB_ClipSkyPolygons`, so the box (0x4e6a30) and the cloud layer
+  (0x4e73f0) draw over each side's bounds of the projected sky triangles
+  only, and a culled region outside those bounds shows the clear colour:
+  under linear fog the raw fog colour (cod11-gamma.md 5).
+
+vcod (`vis::far_plane`, `vis::Frustum::with_far`): on a CoD1 world the
+far plane, a non-zero `r_zfar` or else a linear fog's end, moves the
+camera frustum's far plane for the cell walk, the static models and the
+coronas, and picks the sky add for the sun's gate (`sun::sky_drawn`); a
+set `r_zfar` is also the fog's end in the camera uniform. vcod draws the
+whole farbox and dome every frame, so a region the plane empties always
+shows the sky, where retail shows the clear colour outside the sky
+triangles' bounds. Measured on lavapipe at 320 by 192 under each map's
+own `setCullFog`, from every other TDM spawn at eye height and 600, 1500
+and 3000 units above it, eight yaws each, the most pixels the cull
+changed in one frame: none on mp_depot, mp_dawnville, mp_powcamp,
+mp_railyard and mp_ship, 2 on mp_rocket, 57 on mp_hurtgen (at eye
+height), 181 on mp_harbor (600 up), 827 on mp_brecourt and 6348 on
+mp_pavlov (3000 up). What it drops at eye height is hidden behind nearer
+soups or fully fogged against a sky of about the fog's colour. On
+mp_brecourt from 3000 up a hill past the end gives way to the farbox's
+band below the horizon, where retail may show the clear colour instead.
+From 1200 units above mp_pavlov its ruins past the end give way to the
+sky (`cheat_cvars_live::cod1_linear_fog_end_culls_the_world_walk`), one
+byte at most, since its fog matches the sky's horizon.
 
 ### 8.5 Coronas
 

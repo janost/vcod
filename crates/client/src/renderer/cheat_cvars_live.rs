@@ -1,6 +1,7 @@
-//! CoD1's cheat render cvars on the live draw path over mp_carentan
-//! (`COD_DIR`): `r_zfar`'s far plane and `r_flares` 2's dlight flares.
-//! Skips without a non-GL adapter with BC textures.
+//! CoD1's far plane and cheat render cvars on the live draw path
+//! (`COD_DIR`): `r_zfar` and a linear fog's end culling the walk, and
+//! `r_flares` 2's dlight flares. Skips without a non-GL adapter with BC
+//! textures.
 
 use glam::Vec3;
 use vcod_common::game::Game;
@@ -11,6 +12,10 @@ use super::*;
 const SIZE: (u32, u32) = (320, 192);
 
 fn draw(r: &mut Renderer, eye: Vec3, yaw: f32, time: f64) {
+    draw_culled(r, eye, yaw, time, CullMode::On);
+}
+
+fn draw_culled(r: &mut Renderer, eye: Vec3, yaw: f32, time: f64, cull: CullMode) {
     let fov = 80.0;
     let (fwd, _, up) = crate::camera::basis(yaw, 0.0);
     r.render(
@@ -21,7 +26,7 @@ fn draw(r: &mut Renderer, eye: Vec3, yaw: f32, time: f64) {
             up,
             time,
             fov_x: fov,
-            cull: CullMode::On,
+            cull,
             hud_lines: Vec::new(),
         },
         None,
@@ -31,20 +36,24 @@ fn draw(r: &mut Renderer, eye: Vec3, yaw: f32, time: f64) {
         .expect("the frame finishes");
 }
 
-/// mp_carentan's renderer, its first spawn's eye and yaw in radians.
-fn carentan() -> Option<(Renderer, Vec3, f32)> {
+/// A stock map's renderer and its first spawn's eye and yaw in radians.
+fn stock_map(name: &str) -> Option<(Renderer, Vec3, f32)> {
     let fs = vcod_common::testing::game_fs()?;
     let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, SIZE) else {
         eprintln!("no adapter with BC textures; skipped");
         return None;
     };
-    let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
+    r.set_gamma(1.0, crate::gamma::overbright_bits(Game::Cod1, false, true));
+    let data = fs.read(&format!("maps/mp/{name}.bsp")).expect(name);
     let bsp = vcod_common::mapworld::load(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
-    super::frame_rig::assert_clean(&errors, "mp_carentan load");
-    r.set_gamma(1.0, crate::gamma::overbright_bits(Game::Cod1, false, true));
+    super::frame_rig::assert_clean(&errors, name);
     let (o, yaw) = vcod_common::bsp::find_spawn(&bsp.entities).expect("a spawn");
     Some((r, Vec3::from(o) + Vec3::Z * 60.0, yaw.to_radians()))
+}
+
+fn carentan() -> Option<(Renderer, Vec3, f32)> {
+    stock_map("mp_carentan")
 }
 
 #[test]
@@ -66,6 +75,63 @@ fn cod1_r_zfar_culls_the_world_walk() {
         all,
         "r_zfar 0 walks to the end again"
     );
+}
+
+/// mp_pavlov under its own fog, `setCullFog(0, 6000, 0.8, 0.8, 0.8, 0)`,
+/// 1200 units above a north-west spawn looking west over the city: the
+/// fog's end is the far plane (cod11-shader-scripts.md 8.4.1), so the
+/// walk drops the ruins past it, exactly as `r_zfar` 6000 does, and the
+/// sky shows where they stood. The map's fog matches its sky's horizon:
+/// those pixels move one byte at most. With `VCOD_C1_SHOTS=<dir>` the frame
+/// is written there as `mp_pavlov_fog_end.tga`.
+#[test]
+fn cod1_linear_fog_end_culls_the_world_walk() {
+    let _slot = super::pipeline_check::live_session_slot();
+    let Some((mut r, _, _)) = stock_map("mp_pavlov") else {
+        return;
+    };
+    let (eye, yaw) = (Vec3::new(-7024.0, 10201.0, 1448.0), std::f32::consts::PI);
+    let fog = vcod_common::net::protocol::FogParams {
+        near: 0.0,
+        far: 6000.0,
+        density: 1.0,
+        color: [0.8; 3],
+        fade_ms: 0,
+        start: 0.0,
+    };
+    let shot = |r: &mut Renderer, cull| {
+        draw_culled(r, eye, yaw, 1.0, cull);
+        (r.vis_counts().soups.0, r.read_offscreen().unwrap().2)
+    };
+    let (walked, _) = shot(&mut r, CullMode::On);
+    r.set_fog(Some(fog), 0.0);
+    let (fogged, frame) = shot(&mut r, CullMode::On);
+    assert!(
+        fogged < walked,
+        "the fog's end drew {fogged} of {walked} soups"
+    );
+    super::pipeline_check::write_shot("mp_pavlov_fog_end.tga", SIZE.0, SIZE.1, &frame);
+    // every soup, the fully fogged ruins past the end among them
+    let (_, unculled) = shot(&mut r, CullMode::Off);
+    r.set_zfar(6000.0);
+    let (zfar, zfar_frame) = shot(&mut r, CullMode::On);
+    assert_eq!(fogged, zfar, "the fog's end culls as r_zfar does");
+    assert!(frame == zfar_frame, "the fog's end draws as r_zfar does");
+    // a far plane 1 unit out: the sky and next to no world
+    r.set_zfar(1.0);
+    let (_, sky) = shot(&mut r, CullMode::On);
+    fn rgb(f: &[u8], i: usize) -> &[u8] {
+        &f[i * 4..i * 4 + 3]
+    }
+    let culled: Vec<usize> = (0..frame.len() / 4)
+        .filter(|&i| rgb(&frame, i) != rgb(&unculled, i))
+        .collect();
+    assert!(culled.len() > 1000, "{} pixels lost a ruin", culled.len());
+    let not_sky = culled
+        .iter()
+        .filter(|&&i| rgb(&frame, i) != rgb(&sky, i))
+        .count();
+    assert_eq!(not_sky, 0, "of {} culled pixels, not sky", culled.len());
 }
 
 /// The summed bytes of a square `half` pixels either side of the centre.
