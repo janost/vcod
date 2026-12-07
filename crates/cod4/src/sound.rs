@@ -404,17 +404,21 @@ mod tests {
         };
         let default = vec![[0.0, 1.0], [0.25, 0.65], [1.0, 0.0]];
         let weapon1 = vec![[0.0, 1.0], [0.0415, 0.6839], [1.0, 0.0]];
-        let mut common = Assets::default();
-        common.snd_curves = vec![
-            curve("default", default.clone()),
-            curve("Weapon1", weapon1.clone()),
-        ];
-        let mut map = Assets::default();
-        map.snd_curves = vec![curve(",weapon1", vec![]), curve(",nowhere", vec![])];
-        map.sounds = vec![SoundAliasList {
-            name: "shot".into(),
-            aliases: vec![row(0), row(1)],
-        }];
+        let common = Assets {
+            snd_curves: vec![
+                curve("default", default.clone()),
+                curve("Weapon1", weapon1.clone()),
+            ],
+            ..Assets::default()
+        };
+        let map = Assets {
+            snd_curves: vec![curve(",weapon1", vec![]), curve(",nowhere", vec![])],
+            sounds: vec![SoundAliasList {
+                name: "shot".into(),
+                aliases: vec![row(0), row(1)],
+            }],
+            ..Assets::default()
+        };
         let mut set = SoundSet::default();
         set.add(&common);
         set.add(&map);
