@@ -1531,11 +1531,12 @@ impl Renderer {
         prof: &mut crate::frame_prof::Span,
     ) {
         crate::frame_prof::size(self.config.width, self.config.height, self.samples);
-        // `r_zfar`'s far plane culls the walk; linear fog's alone culls
-        // nothing in vcod yet (cod11-shader-scripts.md 8.4.1)
+        // CoD1's far plane, `r_zfar` or a linear fog's end, culls the walk
+        // (cod11-shader-scripts.md 8.4.1)
         let fog_end = (self.fog.set && self.fog.live.linear).then_some(self.fog.live.far);
-        let far = vcod_common::vis::far_plane(self.zfar, fog_end);
-        let cull_far = far.filter(|_| self.zfar != 0.0).unwrap_or(0.0);
+        let cod1 = self.world.as_ref().is_some_and(|w| w.cod1);
+        let far = vcod_common::vis::far_plane(self.zfar, fog_end).filter(|_| cod1);
+        let cull_far = far.unwrap_or(0.0);
         let mut frustum = Frustum::from_view_proj(frame.view_proj);
         if cull_far > 0.0 {
             frustum = frustum.with_far(frame.eye, frame.fwd, cull_far);

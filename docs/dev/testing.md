@@ -431,6 +431,9 @@ What the frame checks see:
   only frame through the windowed lightmap shift (`lightmap_lit`,
   cod11-gamma.md 4). Before it, f1808d2b9 changed every windowed CoD1
   lightmap and left both the digest and the one shot the same.
+  `cod1_linear_fog_end_culls_the_world_walk` writes `mp_pavlov_fog_end.tga`,
+  mp_pavlov from above under its own linear fog, the walk cut at the
+  fog's end (cod11-shader-scripts.md 8.4.1).
 
 ## CoD2 map census
 

@@ -201,7 +201,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
 
 /// With `VCOD_C1_SHOTS=<dir>`, a frame the app drew writes there as
 /// `name`, a TGA for the GPU kit to compare builds byte for byte.
-fn write_shot(name: &str, w: u32, h: u32, bgra: &[u8]) {
+pub(super) fn write_shot(name: &str, w: u32, h: u32, bgra: &[u8]) {
     let Some(dir) = std::env::var_os("VCOD_C1_SHOTS").map(std::path::PathBuf::from) else {
         return;
     };
