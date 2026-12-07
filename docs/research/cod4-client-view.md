@@ -1074,10 +1074,13 @@ What the cgame does for our own view while we man a gun (`eFlags`
   barrel's spin. Then the anim: our own gun's goal is anim 1 always, any
   other gun's anim 2 while its `lerp.eFlags` 0x40 is set, else 1
   (0x432d8b..0x432dba). VERIFIED (the instructions). Anims 1 and 2 are
-  the weapon's `idleAnim` and `fireAnim` (`CG_GetMG42Anims`), INFERRED: our own gun does not play its fire anim on retail either.
-  `CG_mg42_DoControllers` turns `tag_aim` and `tag_aim_animated` by the
-  view less the gun's angles (`AngleDelta`) for our gun, by the lerped
-  angles for the rest, and `tag_flash` by the spin. INFERRED.
+  the weapon's `idleAnim` and `fireAnim` (0x432a40 reads `WeaponDef`
+  +0x54 and +0x5c, cod4-gsc.md 9.2.3.3): our own gun does not play its fire anim on retail either.
+  VERIFIED (the instructions). The turret arm 0x446810 turns `tag_aim`
+  and `tag_aim_animated` by `AngleDelta` of the view against the gun's
+  angles for our gun, by the lerped angles for the rest, and `tag_flash`
+  by the spin and that yaw (cod4-gsc.md 9.2.3.3). VERIFIED (the
+  instructions).
 - `EV_FIRE_WEAPON_MG42` (`CG_EntityEvent`, INFERRED) shakes
   the camera (`CG_StartShakeCamera(0.05, 100, origin, 100)`) and fires
   through `CG_FireWeapon` on the gun's `tag_flash`: for the gun our

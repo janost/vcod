@@ -4384,14 +4384,17 @@ is not empty: 0x432a40 builds a three-node tree off the weapon's
 `idleAnim` (`WeaponDef`+0x54) and `fireAnim` (+0x5c), and 0x432be0 calls
 0x5847f0 with 1, 0.1 (the float at 0x6b72dc) and 1 on anim 2, the fire
 anim, while `eFlags` has 0x40 and the turret is not our view's, else on
-anim 1. VERIFIED (the instructions). That it sets a goal weight over that
-time is INFERRED (its arguments). `saw_bipod_crouch_mp`'s idle, `saw_gunner_idle`, names
+anim 1. VERIFIED (the instructions). 0x5847f0 sends that anim to weight 1
+over 0.1 s and the other toward 0 (9.2.3.3.1). VERIFIED (the
+instructions, the emulated run). `saw_bipod_crouch_mp`'s idle, `saw_gunner_idle`, names
 only the gunner's bones (`j_*`, `tag_weapon_chest`), none of
 weapon_saw_mg_setup's, so an idle gun's bones take the no-tree locals.
-VERIFIED (the zone). Its fire anim, `saw_gunner_firing_mg`, moves
-`tag_dummy`, `tag_aim`, `tag_weapon` and seven more. VERIFIED (the zone).
-vcod's placement does not sample it, so a firing gun's tag sits where an
-idle one's does. INFERRED (the bones it names; the blend not ported).
+VERIFIED (the zone). Its fire anim, `saw_gunner_firing_mg`, names
+`tag_dummy`, `tag_aim`, `tag_weapon` and eight more; on `tag_weapon`'s
+chain each is a part with no quat and no shift, and only `mg01`,
+`tag_pivot` and `bi_base` turn or shift. VERIFIED (the zone). Of every
+clip in the stock MP zones named for a gunner or a turret, it alone names
+a bone of that chain. VERIFIED (the zones).
 
 0x434070's axis (0x4340c5..0x4341c4): the quat's words times the weight
 (+0x1c), each stored; the ten products `x xt`, `y xt`, `xt z`, `xt w`, `y
@@ -4426,7 +4429,77 @@ gun's lerped origin and angles and `cg.frameInterpolation` do.
 (cod4-client-view.md 13), so while our view is on a gun the other
 gunners' tags are built about the playerstate's eye instead. INFERRED
 (the order in `pump`). The gun our view mans (cpose+0x4c set) takes
-`AngleDelta` of the view angles, which vcod does not port. INFERRED.
+`AngleDelta` (0x561690, stored) of the drawn view's pitch and yaw against
+the gun's (0x44681e..0x446851): `vcod_cod4::gunner_place::manned_barrel`,
+off the view angles the client draws. VERIFIED (the instructions). That
+those are retail's `refdefViewAngles` to the bit is INFERRED.
+
+###### 9.2.3.3.1 The gun's anim tree
+
+The tree's frame on 1.7's client, in the order the frame runs it:
+
+- 0x451cd0, early in the frame (called at 0x45296c), steps every
+  snapshot entity's DObj tree through 0x583bf0 by `cg.frametime`
+  (0x79445c) times the double 0.001 (0x70af98), stored. VERIFIED (the
+  instructions). 0x583bf0 is the step cod4-player-anims.md 12 reads for
+  the view weapon. VERIFIED (the call).
+- The entity pass (0x433e09..0x433eba) holds back a player whose client
+  info names a linked entity (+0x4c0 not 0x3ff) and adds him after every
+  other entity, so a gun's 0x432be0 runs before its gunner's 0x444c70
+  reads `tag_weapon`. VERIFIED (the instructions). That +0x4c0 is the
+  gun a gunner mans is INFERRED.
+- 0x5847f0 (`XAnimSetCompleteGoalWeight`, INFERRED name) calls 0x5848e0,
+  then walks the anim's ancestors, each one's goal set to 1 over the
+  blend, up to one whose anim index (+0x10) is 0 (0x584868). The gun's
+  anims are children of anim 0, so the walk does nothing. VERIFIED (the
+  instructions).
+- 0x5848e0 floors a goal under the float 0.001 (0x70b278) to 0, finds the
+  anim's info (0x583a20) or makes one (0x584360, zeroed) even for a goal
+  of 0, then runs 0x5845a0 and 0x584a80 (cod4-player-anims.md 12). With
+  its restart argument 0, as here, it does not restart. VERIFIED (the
+  instructions).
+- 0x5845a0 takes `s`, the largest of `|goal - w|` for the anim (the
+  difference stored, `fabs` 0x401000 stored) and each sibling's weight,
+  each compared through its stored difference. The blend's seconds are `s
+  * goalTime`, stored. Each sibling's goal goes to 0; its seconds become
+  those, or stay its own when its goal was 0 already and its own are
+  fewer; when the seconds are 0 its weight goes to 0 at once and +0x34 is
+  set. VERIFIED (the instructions, 0x5845a0..0x584743).
+- The root's info, made when the first anim under it is (0x584250), starts
+  at weight 1, goal 1 and rate 1 (0x584275..0x5842ad), so its children's
+  times run. VERIFIED (the instructions). 0x5840e0 links a new info among
+  its siblings in anim order. VERIFIED (the instructions).
+- `DObjCalcAnim` walks the tree from the root at weight 1 (0x5876f0);
+  each leaf (0x586b20) reads its clip at info +0x14 and its bone remap off
+  the base at 0x14e8a04, 12 bytes a step from info +0x12: a count of
+  users, the bones' mask, their count, then each clip bone's DObj bone.
+  VERIFIED (the instructions, the emulated run).
+
+So a gun that starts firing has its fire node at weight 0.001 and both
+nodes blend linearly over 0.1 s; while the fire node is alone it is
+walked at weight 1. `saw_gunner_firing_mg`'s parts on `tag_weapon`'s chain
+add a weight to `w` and nothing else, and the root's fold leaves a bone of
+no shift weight alone, so `tag_dummy` and `tag_weapon` take `(0, 0, 0,
+w)` locals: `tag_weapon` comes out the same to the bit as an idle gun's in
+every emulated case. VERIFIED (the emulated run).
+
+`vcod_cod4::xanimtree::FlatTree::set_complete_goal_weight` ports 0x5848e0
+and 0x5845a0, and `vcod_cod4::gunner_place::GunTree` the frame: the step,
+then the goal. `GunTree::sampled` samples it through `xanimcalc::calc` in
+the client's arithmetic, and `tag_weapon_world` takes those locals for the
+bones no earlier call set. `cod4_client` keeps a tree per drawn gun,
+stepped once a draw by the render time's ms. `tools/re/cod4_gun_tag_client.py`
+runs the tree in `x87emu.py` with the info pool and its free list built and
+only the clip's model list and remap (0x5812a0, 0x581330) hooked: each
+frame of a 21-frame burst at 16 ms and of a 16-frame uneven run that starts
+firing, every node's time, goal time, goal and weight; and 0x434070 over
+that tree at 13 of those frames, the fire node on `saw_gunner_firing_mg` as
+the zone names it and on the same streams renamed so that `mg01`'s keyed
+quat and shift fall on `tag_weapon` and `tag_pivot`'s held quat on
+`tag_dummy`. `a_firing_guns_tree_and_tag_run_to_the_bit_as_iw3mp_runs_them`
+matches every word. VERIFIED (the emulated run). The renamed clip puts the
+tag 0.29 to 0.78 units off where the same pose puts an idle gun's.
+VERIFIED (the emulated run).
 
 ### 9.3 The live grenade's throw back
 

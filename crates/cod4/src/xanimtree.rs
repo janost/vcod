@@ -125,7 +125,7 @@ impl FlatTree {
     /// but gives a node with no info one even for a goal of 0, sends the
     /// other children toward 0 ([`Self::clear_siblings`]), then sets the
     /// node's goal (0x584a80). Its walk up the ancestors stops at the root
-    /// (anim 0, the test at 0x58485b).
+    /// (anim 0, the test at 0x584868).
     pub fn set_complete_goal_weight(
         &mut self,
         node: usize,
