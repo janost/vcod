@@ -4211,12 +4211,11 @@ Its chain is not the server's (9.2.2), and it runs at the client's 53 bits
   `2 / norm`, the double angle's sine and cosine and `atan2` times the
   float 180/pi at 0x70b4c0, each stored) plus the tag's, stored
   (0x44526f). 0x561b00 and 0x561b50 then turn it to an axis and back to
-  the body's angles. VERIFIED (the instructions). vcod does not port that
-  round trip.
+  the body's angles (9.2.3.1). VERIFIED (the instructions).
 - A point trace (0x45a230, mask 0x2810011) runs from the origin at the
-  gun's height to the origin. A fraction under 1 sets z by `Vec3Lerp`
-  (0x44533c). VERIFIED (the instructions). vcod traces the world alone (`ClipMap::trace_client`).
-  `CG_Trace`'s entity pass is not read. INFERRED.
+  gun's height to the origin, passing the gunner. A fraction under 1 sets
+  z by `Vec3Lerp` (0x44533c). VERIFIED (the instructions). The trace
+  meets the world and the snapshot's solids (9.2.3.2).
 
 `vcod_cod4::gunner_place::place_client` ports the chain.
 `tools/re/cod4_gunner_place_client.py` runs 0x444c70 itself in
@@ -4228,11 +4227,88 @@ info lookup, the body's angles, the trace, and the CRT's `atan2`,
 cases are the two frames of 9.2.2, the barrel at either arc, the rows'
 three branches, a column rest under the weight floor and a turned gun.
 `gunner_place`'s `a_watched_gunner_is_placed_to_the_bit_as_iw3mp_places_him`
-matches every origin, yaw, trace start and weight to the bit. VERIFIED
-(the emulated run). On the second frame of 9.2.2 the client puts `y` an
-ulp from the server (0x42c70670 against 0x42c7066f). VERIFIED (the
+matches every origin, yaw, angle, trace start and weight to the bit.
+VERIFIED (the emulated run). On the second frame of 9.2.2 the client puts
+`y` an ulp from the server (0x42c70670 against 0x42c7066f). VERIFIED (the
 emulated run). `turret_tests` checks that the vectors' rows are the
 zone's. VERIFIED (the zone).
+
+##### 9.2.3.1 The body's angles
+
+0x445273..0x44529a hands the stored yaw to 0x561b00 with an axis on the
+stack (`edx`), then hands that axis (`ecx`) to 0x561b50, whose angles go
+to the gunner's centity +0x28. VERIFIED (the instructions).
+
+- 0x561b00 calls 0x55fe00 on the yaw: the radians at the double
+  0x70b2d0 stored, `fsincos`, the sine and cosine stored; the first axis
+  is `(cos, sin, 0)` and a scratch right axis `(sin, -cos, 0)`. It then
+  sets the third axis to `(0, 0, 1)` and the second to `0 - right`, each
+  word stored: `(0 - sin, 0 - -cos, 0 - 0)`. VERIFIED (the instructions).
+- 0x561b50 takes the first axis' angles through 0x55fce0 (`vectoangles`).
+  A zero flat part gives yaw 0 and pitch 270 for a positive `z`, else
+  90. Otherwise the yaw is `atan2(y, x)` stored, times the double 180
+  (0x70b388) over the double of the float pi (0x70b080), stored, and a
+  negative yaw adds the float 360 (0x70b4c8), stored; a yaw from 0 up adds
+  0. The pitch is `atan2(z, sqrtf(x x + y y))`, the sum stored before the
+  root, times the double -180 (0x70b628) over the same pi, stored, plus
+  360 when negative, else plus 0, stored. Roll starts at 0. VERIFIED (the
+  instructions).
+- The roll (0x561b5e..0x561c9b) turns the second axis by `-yaw` about z
+  and then by `-pitch`, each radians stored and `fsincos`, each turned
+  word stored, and takes 0x55fc30 of it: `atan2(z, sqrtf(x x + y y))`
+  times -180 over pi, stored (-90 or 90 for a zero flat part). A turned
+  `y` from 0 up gives roll `-p`; else `p + 180` for a negative `p`, `p -
+  180` otherwise (the floats at 0x70b698, 0x70b728). VERIFIED (the
+  instructions).
+- The axis 0x561b00 builds lies flat: its first axis' `z` is +0, so the
+  pitch reads +0, and the second axis turned back has `z` +0 and `y` near
+  1, so the roll reads +0. The angles are `(0, yaw', 0)`, `yaw'` the
+  stored yaw's sine and cosine read back by `atan2` and moved into
+  [0, 360]. VERIFIED (the emulated run, 35 yaws: pitch and roll +0 on
+  every one).
+- `yaw'` is not the yaw plus a multiple of 360 to the bit. Of the 35, 180
+  reads 180.00002, -180 reads 179.99998, and 5 of the 12 random yaws in
+  -540..540 land 1 or 2 ulps off; 720.5 reads 0.49999. Each of the eight
+  placements' yaws read back to the bit. VERIFIED (the emulated run).
+
+`vcod_cod4::gunner_place::body_angles` ports it. The vectors' `turn` lines
+run 0x561b00 and 0x561b50 alone in `x87emu.py` on 27 yaws (zeros, the
+quarter turns, a yaw a step under 0, the logged yaw, random yaws), with
+the CRT's `atan2` and `sqrt` hooked, and the `case` lines run them inside
+the placement. `a_watched_gunner_is_placed_to_the_bit_as_iw3mp_places_him`
+matches every angle. VERIFIED (the emulated run).
+
+##### 9.2.3.2 The point trace's entities
+
+`CG_Trace` (0x45a230) calls 0x459ef0 with two trailing zero arguments.
+0x459ef0 clears the result, sets fraction 1, runs `CM_Trace` (0x4f4d30)
+on the world and returns on a fraction of 0. A box whose `maxs - mins`
+sums to 0 (the double at 0x70adf0) takes the point arm: the second zero
+argument skips 0x4f7eb0, and 0x459ea0 walks the client's entity sectors
+(0x459c60, the trees at 0x73e97c, the lists at 0x73994c), skipping the
+passed entity, into 0x459940 per entity. VERIFIED (the instructions).
+
+- The first zero argument leaves the walk's DObj flag (+0x2c) clear, so
+  0x459940 skips an entity with no `solid` (+0x164) and never reads a
+  model's surfaces. For one with a `solid` it runs the arm at 0x459b2e:
+  a brush model with `eFlags` 1 skipped, the contents off 0x459080 against
+  the mask, the bounds off 0x4590e0, culled by 0x4f6d00, then a brush
+  model at its angles or `CM_TempBoxModel` (0x4f3060) at zero angles
+  through `CM_TransformedBoxTrace` (0x4f54a0) at its origin. A fraction
+  under the result's replaces it, with the entity's number. VERIFIED (the
+  instructions). That is `CG_ClipMoveToEntity`'s arm (cod4-client-view.md
+  5.1). INFERRED (the same calls in the same order, read twice).
+- The placement's mask 0x2810011 meets `CONTENTS_BODY` (0x2000000) and
+  contents 1, so another player's capsule and a solid box or brush model
+  stop it; a script model's 0x2080 does not. VERIFIED (the mask, 0x459080).
+
+`play::cod4_predict::Solids::trace_client` runs the world through
+`ClipMap::trace_client` and folds the snapshot's solids but the gunner in
+as the prediction does, in vcod's server arithmetic for the solids, and
+`play::cod4_players` places the gunner off it. The solids' arithmetic
+parts from the client's by ulps at most. INFERRED (cod4-client-view.md
+5.1). `the_client_trace_meets_a_body_but_the_passed_one` holds the pass
+and the body. VERIFIED (the test).
 
 ### 9.3 The live grenade's throw back
 
