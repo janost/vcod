@@ -15,8 +15,11 @@ kept at the end. Sizes: S under an hour, M a few hours, L a day or more.
 Ranked by how much a player notices.
 
 - Multichannel output: kira mixes stereo, so a 5.1 or 7.1 device gets
-  the stereo mix on its front pair (cod4-sound.md 4.2, 5). The 139 alias
-  rows whose curve no walked zone holds fall off straight. L.
+  the stereo mix on its front pair. 1.7's speaker numbers, its output
+  configurations and the maps' multichannel rows are read
+  (cod4-sound.md 4.2); the options and their sizes are 5.1. Kept
+  stereo by choice (2026-12-07): the sound server's upmix fills the
+  surrounds. L.
 - `iw3mp.exe` has neither played a vcod demo nor recorded one for vcod:
   no retail client runs here. The framing is gated both ways against
   the binary and a retail capture (cod4-demos.md 8). S once a 1.7 client
@@ -40,6 +43,10 @@ Ranked by how much a player notices.
 
 ## 3. Closed
 
+- 139 alias rows of mp_crash fell off straight: their curve is a
+  `,weapon1`-style reference the walk kept empty. They now take the
+  curve linked under that name, as 1.7's asset link does
+  (cod4-sound.md 2.1).
 - Ragdolls were gated built at the origin, not under the corpse's
   entity, and drew the bones they do not set with the build frame's
   locals. The gate builds the max-life take under its entity (the first

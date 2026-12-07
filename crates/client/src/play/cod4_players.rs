@@ -134,6 +134,9 @@ pub struct Cod4Players {
     pub heads: HashMap<u32, Vec3>,
     /// Set by the caller; without it corpses only play their death anims.
     pub ragdoll: Option<RagdollWorld>,
+    /// The snapshot's solids, set by the caller: a placed gunner's trace
+    /// meets them.
+    pub solids: Vec<crate::play::cod4_predict::Solid>,
     /// The ragdolls' pool and world 2, kept while the def and the clip
     /// map stay (a map load is `Phys_Init`'s new world).
     ragdolls: Option<(RagKey, Ragdolls)>,
@@ -155,6 +158,7 @@ impl Default for Cod4Players {
             tags: HashMap::new(),
             heads: HashMap::new(),
             ragdoll: None,
+            solids: Vec::new(),
             ragdolls: None,
             seed: Default::default(),
         }
@@ -480,8 +484,8 @@ impl Cod4Players {
             );
             // `CG_PlayerTurretPositionAndBlend`: a gunner stands where his
             // gun's placement puts him, turned with it, the group's leaves
-            // weighted as the server's (cod4-gsc.md 9.2); origin and yaw
-            // in 1.7's client arithmetic (9.2.3).
+            // weighted as the server's (cod4-gsc.md 9.2); origin and angles
+            // in 1.7's client arithmetic, traced through the solids (9.2.3).
             let mut frame = v.frame;
             let gun = guns.get(i).and_then(Option::as_ref);
             let placed = gun.and_then(|g| {
@@ -503,12 +507,16 @@ impl Cod4Players {
             if let Some(at) = at {
                 let fraction = self.ragdoll.as_ref().map_or(1.0, |w| {
                     let (start, end) = at.trace;
-                    w.clip
-                        .trace_client(start, end, Vec3::ZERO, Vec3::ZERO, PLACE_MASK)
+                    let world = crate::play::cod4_predict::Solids {
+                        clip: &w.clip,
+                        solids: &self.solids,
+                    };
+                    world
+                        .trace_client(start, end, Vec3::ZERO, Vec3::ZERO, *n, PLACE_MASK)
                         .fraction
                 });
                 frame.origin = at.traced(fraction);
-                frame.angles = [0.0, at.yaw, 0.0];
+                frame.angles = at.angles;
             }
             let (pose, sampled) =
                 drawn_locals(&body.body, &rig, set, src, &frame, render_time, turret);

@@ -520,9 +520,36 @@ pub struct Solids<'a> {
     pub solids: &'a [Solid],
 }
 
-impl PmWorld for Solids<'_> {
-    fn trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, pass: u32, mask: u32) -> Tr {
-        let mut t = pmove::world_tr(&self.clip.trace(start, end, mins, maxs, mask));
+impl Solids<'_> {
+    /// `CG_Trace` (iw3mp.exe 0x45a230) with the world in the client's
+    /// arithmetic ([`ClipMap::trace_client`]); the solids fold as the
+    /// prediction's do (cod4-gsc.md 9.2.3.2).
+    pub fn trace_client(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mins: Vec3,
+        maxs: Vec3,
+        pass: u32,
+        mask: u32,
+    ) -> Tr {
+        let t = pmove::world_tr(&self.clip.trace_client(start, end, mins, maxs, mask));
+        self.fold(t, start, end, mins, maxs, pass, mask)
+    }
+
+    /// `CG_ClipMoveToEntities` on world trace `t`: each solid but `pass`
+    /// that cuts it shorter, none once it starts solid.
+    #[allow(clippy::too_many_arguments)]
+    fn fold(
+        &self,
+        mut t: Tr,
+        start: Vec3,
+        end: Vec3,
+        mins: Vec3,
+        maxs: Vec3,
+        pass: u32,
+        mask: u32,
+    ) -> Tr {
         if t.fraction == 0.0 {
             return t;
         }
@@ -565,6 +592,13 @@ impl PmWorld for Solids<'_> {
             }
         }
         t
+    }
+}
+
+impl PmWorld for Solids<'_> {
+    fn trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, pass: u32, mask: u32) -> Tr {
+        let t = pmove::world_tr(&self.clip.trace(start, end, mins, maxs, mask));
+        self.fold(t, start, end, mins, maxs, pass, mask)
     }
 }
 
@@ -1245,6 +1279,63 @@ mod tests {
             (mins, maxs),
             (Vec3::new(-14.0, -14.0, 1.0), Vec3::new(14.0, 14.0, 69.0))
         );
+    }
+
+    /// A placed gunner's point trace (`CG_Trace`) stops on another body's
+    /// capsule and passes his own.
+    #[test]
+    fn the_client_trace_meets_a_body_but_the_passed_one() {
+        use vcod_common::clipmap::{self, BrushNode, CLeaf, CNode, CPlane};
+        let world = clipmap::ClipMap {
+            planes: vec![CPlane {
+                normal: Vec3::Z,
+                dist: -1000.0,
+                kind: 2,
+                signbits: 0,
+            }],
+            nodes: vec![CNode {
+                plane: 0,
+                children: [-1, -1],
+            }],
+            leafs: vec![CLeaf {
+                first_aabb: 0,
+                aabb_count: 0,
+                brush_contents: 0,
+                terrain_contents: 0,
+                mins: Vec3::splat(-1.0),
+                maxs: Vec3::splat(1.0),
+                brush_node: 0,
+            }],
+            brush_nodes: vec![BrushNode::Leaf {
+                first: 0,
+                count: 0,
+                contents: 0,
+            }],
+            leaf_brush_list: Vec::new(),
+            brushes: Vec::new(),
+            materials: Vec::new(),
+            verts: Vec::new(),
+            edges: Vec::new(),
+            tris: Vec::new(),
+            borders: Vec::new(),
+            partitions: Vec::new(),
+            aabbs: Vec::new(),
+            indexed: None,
+            reach: Default::default(),
+        };
+        let clip = ClipMap::new("empty".into(), 0, world, Vec::new(), Vec::new());
+        let solid = 15 | (1 << 8) | ((70 + 32) << 16);
+        let body = Solid::of(3, true, solid, 0, 0, Vec3::new(64.0, 0.0, 0.0), Vec3::ZERO).unwrap();
+        let world = Solids {
+            clip: &clip,
+            solids: &[body],
+        };
+        let (start, end) = (Vec3::new(64.0, 0.0, 100.0), Vec3::new(64.0, 0.0, 0.0));
+        let t = |pass| world.trace_client(start, end, Vec3::ZERO, Vec3::ZERO, pass, 0x281_0011);
+        let met = t(1);
+        assert_eq!((met.entity_num, met.contents), (3, CONTENTS_BODY));
+        assert!((0.3..0.32).contains(&met.fraction), "{}", met.fraction);
+        assert_eq!(t(3).fraction, 1.0);
     }
 }
 
