@@ -361,15 +361,23 @@ fn cod1_ship_window_lights_after_its_own_stages() {
         Vec3::from(bsp.verts[v].pos)
     };
     let (a, b, c) = (corner(0), corner(1), corner(2));
-    // level, so the centre pixel looks at the first triangle's centre
+    // level, so the centre pixel looks at `centre`
     let normal = ((b - a).cross(c - a) * Vec3::new(1.0, 1.0, 0.0)).normalize();
-    let centre = (a + b + c) / 3.0;
+    // the soup's middle, the bar between its two panes (u 0 to 2): the
+    // light adds by `bridgewindow`'s alpha (SrcAlpha, One), 1 on the bars
+    // and 0 over the glass
+    let (lo, hi) = (0..soup.index_count as usize)
+        .map(corner)
+        .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    let centre = (lo + hi) / 2.0;
     let eye = centre + normal * 120.0;
     let yaw = (-normal.y).atan2(-normal.x).to_degrees();
     let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
     };
+    // the client's start-up ramp: without it the frame reads black
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     r.load_world(&bsp, &fs).unwrap();
     r.set_dynamic_lights(1, true);
     let light = crate::fx::sim::FxLight {
@@ -389,7 +397,7 @@ fn cod1_ship_window_lights_after_its_own_stages() {
     assert_clean(&errors, "CoD1 mp_ship window frames");
     assert!(
         lit.iter().zip(&dark).all(|(l, d)| l >= d) && lit != dark,
-        "the window's centre takes the light: {dark:?} -> {lit:?}"
+        "the window's bar takes the light: {dark:?} -> {lit:?}"
     );
 
     // the frame's world list through the live encoder: the window's
@@ -469,6 +477,35 @@ fn draw_view(r: &mut Renderer, eye: Vec3, yaw: f32) {
         .expect("the frame finishes");
 }
 
+/// The highest level-ish world triangle under `p`, as the point on it.
+fn floor_under(bsp: &MapWorld, p: Vec3) -> Vec3 {
+    let mut z = None::<f32>;
+    for s in &bsp.soups {
+        let idx = &bsp.indices[s.first_index as usize..][..s.index_count as usize];
+        let v = |i: u16| Vec3::from(bsp.verts[s.first_vertex as usize + i as usize].pos);
+        for &[i, j, k] in idx.as_chunks::<3>().0 {
+            let (a, mut b, mut c) = (v(i), v(j), v(k));
+            // either winding, counter-clockwise from above
+            if (b - a).cross(c - a).z < 0.0 {
+                std::mem::swap(&mut b, &mut c);
+            }
+            let n = (b - a).cross(c - a);
+            if n.z <= 0.7 * n.length() {
+                continue;
+            }
+            let side = |e0: Vec3, e1: Vec3| (e1 - e0).truncate().perp_dot((p - e0).truncate());
+            if side(a, b) < 0.0 || side(b, c) < 0.0 || side(c, a) < 0.0 {
+                continue;
+            }
+            let at = a.z - (n.x * (p.x - a.x) + n.y * (p.y - a.y)) / n.z;
+            if at <= p.z && z.is_none_or(|z| at > z) {
+                z = Some(at);
+            }
+        }
+    }
+    Vec3::new(p.x, p.y, z.expect("a floor under the point"))
+}
+
 /// A bullet hole on mp_carentan's spawn floor under a light that reaches
 /// it: its `perLight` stage draws once for the light, a mark without the
 /// light's reach none (shader doc 3.1.5).
@@ -486,7 +523,8 @@ fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
     r.load_world(&bsp, &fs).unwrap();
     r.set_dynamic_lights(1, true);
     let (eye, yaw) = spawn_eye(&bsp);
-    let floor = eye - Vec3::Z * 60.0;
+    // a mark reaches only `radius` off its plane, and the spawn floats
+    let floor = floor_under(&bsp, eye);
     let hole = crate::marks::MarkRequest {
         shader: "gfx/impact/bullethole1".into(),
         origin: floor,
