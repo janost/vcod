@@ -17,6 +17,7 @@ use vcod_common::playerpose::{BG_SWING_SPEED, Cod4Arith, LeanDvars};
 
 use crate::cod4_fly::WeaponModels;
 use crate::play::cod4::BodyView;
+use crate::play::cod4_predict::Solids;
 
 /// The bone a held weapon hangs off: `cg_weaponrightbone`'s default, as
 /// `CG_AttachWeapon` attaches it.
@@ -148,6 +149,9 @@ pub struct Cod4Players {
     held: HashMap<u32, Held>,
     /// Set by the caller; without it corpses only play their death anims.
     pub ragdoll: Option<RagdollWorld>,
+    /// The snapshot's solids, set by the caller: a placed gunner's trace
+    /// meets them.
+    pub solids: Vec<crate::play::cod4_predict::Solid>,
     /// The ragdolls' pool and world 2, kept while the def and the clip
     /// map stay (a map load is `Phys_Init`'s new world).
     ragdolls: Option<(RagKey, Ragdolls)>,
@@ -170,6 +174,7 @@ impl Default for Cod4Players {
             heads: HashMap::new(),
             held: HashMap::new(),
             ragdoll: None,
+            solids: Vec::new(),
             ragdolls: None,
             seed: Default::default(),
         }
@@ -533,7 +538,13 @@ impl Cod4Players {
             let (frame, worlds) = bone_worlds(
                 set,
                 src,
-                self.ragdoll.as_ref(),
+                self.ragdoll.as_ref().map(|w| {
+                    let world = Solids {
+                        clip: &w.clip,
+                        solids: &self.solids,
+                    };
+                    (world, *n)
+                }),
                 &body.body,
                 &rig,
                 &v.frame,
@@ -588,7 +599,13 @@ impl Cod4Players {
             let (frame, worlds) = bone_worlds(
                 set,
                 src,
-                self.ragdoll.as_ref(),
+                self.ragdoll.as_ref().map(|w| {
+                    let world = Solids {
+                        clip: &w.clip,
+                        solids: &self.solids,
+                    };
+                    (world, n)
+                }),
                 &body.body,
                 &h.rig,
                 &h.frame,
@@ -622,13 +639,13 @@ impl Cod4Players {
 /// A body's frame as drawn and its bones in it at `render_time`.
 /// `CG_PlayerTurretPositionAndBlend`: a gunner stands where his gun's
 /// placement puts him, turned with it, the group's leaves weighted as the
-/// server's (cod4-gsc.md 9.2); origin and yaw in 1.7's client arithmetic
-/// (9.2.3).
+/// server's (cod4-gsc.md 9.2); origin and angles in 1.7's client
+/// arithmetic, traced through `world` past the body's own entity (9.2.3).
 #[allow(clippy::too_many_arguments)]
 fn bone_worlds(
     set: &mut PlayerAnimSet,
     src: &BodySource,
-    ragdoll: Option<&RagdollWorld>,
+    world: Option<(Solids, u32)>,
     body: &PlayerBody,
     rig: &PlayerRig,
     at: &vcod_cod2::player::BodyFrame,
@@ -653,14 +670,13 @@ fn bone_worlds(
         .and_then(|g| client_place(set, src, at, g));
     let turret = crate::cod2_players::place_gunner(&mut frame, placed.as_ref());
     if let Some(place) = place {
-        let fraction = ragdoll.map_or(1.0, |w| {
+        let fraction = world.map_or(1.0, |(w, n)| {
             let (start, end) = place.trace;
-            w.clip
-                .trace_client(start, end, Vec3::ZERO, Vec3::ZERO, PLACE_MASK)
+            w.trace_client(start, end, Vec3::ZERO, Vec3::ZERO, n, PLACE_MASK)
                 .fraction
         });
         frame.origin = place.traced(fraction);
-        frame.angles = [0.0, place.yaw, 0.0];
+        frame.angles = place.angles;
     }
     let (pose, sampled) = drawn_locals(body, rig, set, src, &frame, render_time, turret);
     // `iw3mp.exe`'s `DObjCalcSkel` (0x57fbd0): the control bones turn in

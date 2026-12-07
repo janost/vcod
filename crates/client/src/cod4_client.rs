@@ -2157,6 +2157,7 @@ impl Cod4Client {
                 },
             })
         });
+        self.players.solids.clone_from(&self.session.shot_solids);
         let posed = self.players.posed_where(
             src,
             &self.weapons,

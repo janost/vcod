@@ -75,8 +75,9 @@ The falloff: `SND_Attenuate` gives 1 inside `distMin`, 0 at or past
 `(dist - distMin) / (distMax - distMin)`. INFERRED. vcod
 plays every row along its zone curve so (`VfCurve::attenuate`). Of the
 8457 rows across the mp_crash zones, 2994 carry the straight two-knot
-curve, the rest one of six bent ones, and 139 a curve handle no walked
-zone holds, which vcod plays straight. VERIFIED (the census
+curve and the rest one of six bent ones; 139 of those are mp_crash's own
+rows, whose curve is a `,name` reference to `localized_common_mp`'s
+(2.1). VERIFIED (the census
 `sound_census::mp_crash_falloff_and_speaker_fields`). The envelope
 fields (76..84, `envelopMin`, `envelopMax`, `envelopPercentage`) are read
 by the loaders only, never by the mixer. INFERRED;
@@ -103,6 +104,39 @@ plays at its map's stereo level against the default's
 `a_speaker_map_scales_a_2d_stereo_row`), so the `_sur` rows play at
 half, and the LFE and centre sends do nothing, as on a stereo retail
 output. VERIFIED (ours).
+
+### 2.1 A curve named `,name`
+
+- mp_crash's zone holds six falloff curves: a straight two-knot one with
+  no name, and `,helicopter1`, `,weapon2`, `,weapon1`, `,weapon4` and
+  `,reaction` with no knots. 139 of its rows point at the five
+  (`,reaction` 71, `,weapon2` 43, `,weapon1` 12, `,helicopter1` 8,
+  `,weapon4` 5). `localized_common_mp` holds the five by name with their
+  knots (`weapon1` 0, 1; 0.0415, 0.6839; 0.2796, 0.4024; 0.6314, 0.1975;
+  1, 0), and `code_post_gfx_mp` one named `default` (0, 1; 0.25, 0.65;
+  0.5, 0.42; 0.75, 0.2; 1, 0) that no row of the four zones names.
+  VERIFIED (the walk).
+- 1.7 links each asset a zone loads through 0x489b00: it takes the
+  asset's name through the per-type table at 0x7268d0, sets a flag when
+  its first byte is `,` and skips it (0x489b2c..0x489b3d), hashes type
+  and name (0x488fd0: lower case, `\` as `/`) and walks the hash chain
+  at 0xe62a80 over the 0x10-byte entries at 0xf0d640 for one of the same
+  type (0x489b6d) whose name matches with no regard to case (0x571a90).
+  A `,` name with a match returns that entry (0x489bb0, 0x489e41); one
+  with none goes to 0x4893a0, which copies the type's default asset under
+  the name (0x4893fc..0x48941e) or, with no default, prints "Could not
+  load default asset '%s' for asset type '%s'." (0x6d3738, 0x4893db).
+  `DB_AddXAsset`'s shape at 0x489e50 hands the zone the entry's header
+  (`[edi+4]`, 0x489ead), so the reference becomes the earlier zone's
+  asset. VERIFIED (the instructions). The default's name for type 8
+  (`sndcurve`, the table at 0x726840) is `default` (the table at
+  0x726678, its string at 0x69d934). VERIFIED (the bytes).
+- vcod: `sound::Curves` keeps each walked zone's named curves, and
+  `SoundSet::add` resolves a `,name` curve to the curve of that name
+  linked before it, else to `default`. All 8457 rows now carry a curve;
+  vcod played the 139 straight before. Gates
+  `sound::tests::a_comma_curve_takes_the_linked_curve_of_its_name` and
+  the census above (`no_curve` 0). VERIFIED (ours).
 
 ## 3. The channels
 
@@ -418,16 +452,59 @@ replay gate resolves each it meets).
 
 ### 4.2 The output's speakers
 
+- `snd_outputConfiguration` (0x6f4ac0, "Sound output configuration") is
+  an enum dvar (`Dvar_RegisterEnum`, 0x56c600, called at 0x5738c4, its
+  dvar stored at 0xcc120e0), default index 0, flags 0x21, over the names
+  at 0x71fb7c: `Windows default`, `Mono`, `Stereo`, `4 speakers`,
+  `5.1 speakers`. There is no 7.1 entry. VERIFIED (the instructions and
+  the bytes). Options' Speaker Config row sets it (cod4-front-end.md 9);
+  that it is that row's dvar is INFERRED.
+- The driver open (0x573500..0x57354d) takes the Miles channel spec off
+  the table at 0x71fb68 by that index: 0x10, 0x1, 0x20, 0x50, 0x60, and
+  0x5733b0 hands it to `AIL_open_digital_driver` (import 0x69146c,
+  0x5733c8) with the rate (`snd_khz` 11, 22 or 44 as 11025, 22050 or
+  44100, 22050 for any other value, 0x5734d0..0x573506) and 16 bits.
+  VERIFIED (the instructions and the bytes). In Miles' header 0x10 is
+  `MSS_MC_USE_SYSTEM_CONFIG`, 0x20 headphones, 0x50 four discrete
+  speakers and 0x60 5.1 discrete. INFERRED (no such names in the exe).
 - At start-up (0x5733e2) 1.7 asks Miles for its speaker layout
   (`AIL_speaker_configuration`, import 0x691450) and sets the
   multichannel flag at 0xcc147b4 when it reports more than two channels
-  or none (0x5733eb..0x5733fb). VERIFIED (the instructions).
+  or none (0x5733eb..0x5733fb). VERIFIED (the instructions). When the
+  spec asked for was 0x10 and the layout Miles reports is 2, it shuts
+  Miles down (`AIL_shutdown`, 0x57340e), starts it again (0x573413) and
+  reopens the driver with spec 0x20 (0x573429..0x573439). VERIFIED (the
+  instructions). So a stereo Windows layout under `Windows default`
+  plays as `Stereo` does; that both are Miles' headphone mode is
+  INFERRED (the header name above).
+- The speaker numbers: the speaker map parser (0x568690) looks each
+  keyword up in the table at 0x720154 (`MONOSOURCE`, `LEFTSOURCE`,
+  `RIGHTSOURCE`, `LEFTSPEAKER`, `RIGHTSPEAKER`, `CENTERSPEAKER`,
+  `LFESPEAKER`, `LEFTSURROUNDSPEAKER`, `RIGHTSURROUNDSPEAKER`) and turns
+  the index into a number through the words at 0x7201ec (0, 0, 1, then
+  0..5, 0x56877b..0x568783). So speaker 0 is front left, 1 front right,
+  2 centre, 3 LFE, 4 left surround, 5 right surround. VERIFIED (the
+  instructions and the bytes). Six is the most an `MSSChannelMap` holds
+  (section 2).
+- Every multichannel row (`[source][1]`) of the mp_crash zones lists
+  the six speakers in that order. A mono source sends 0.5 to each front
+  in the default map, 0.45 to each front and 0.1 to the centre in
+  `radio`, and 0.3 front, 0.1 centre, 0.1 LFE and 0.15 surround in
+  `ambience`, `music`, `amb_front` and `amb_rear`. A stereo source goes
+  whole to the fronts (default, `amb_front`), 0.7 front and 0.3 surround
+  (`ambience`, `music`), half front and half centre (`radio`), or whole
+  to the surrounds with the fronts silent (`amb_rear`, the `_sur`
+  ambients). VERIFIED (the census,
+  `sound_census::mp_crash_falloff_and_speaker_fields`).
 - `SND_ApplyChannelMap` (0x573d40) picks the speaker map's row
   `[source is stereo][flag]` (0x573d43..0x573d66: `(stereo * 2 + flag)
-  * 0x64 + 8`), sets each of its `speakerCount` speakers by position to
-  the larger of its two levels and hands them to
-  `AIL_set_sample_channel_levels` (import 0x69149c, called 0x573de3).
-  VERIFIED (the instructions).
+  * 0x64 + 8`), zeroes 18 levels (0x573d6e..0x573d77), sets each of its
+  `speakerCount` speakers by position to the larger of its two levels,
+  never reading an entry's `speaker` word, and hands `speakerCount` of
+  them to `AIL_set_sample_channel_levels` (import 0x69149c, called
+  0x573de3). VERIFIED (the instructions). How Miles splits a stereo
+  source's two channels over those levels is inside `mss32.dll`.
+  INFERRED.
 - `SND_Apply3DSpatializationTweaks` (0x573df0) does nothing on a stereo
   output (0x573dff). On a multichannel one it reads the voice's levels
   (`AIL_sample_channel_levels`, 0x573e07), sets every one to 1, scales
@@ -487,12 +564,42 @@ replay gate resolves each it meets).
 
 ## 5. What vcod does not do yet
 
-- A multichannel output. vcod mixes through kira, whose mixer is
-  stereo (`kira::Frame` is left and right; its cpal backend writes
-  silence to every channel past two), so a 5.1 or 7.1 device gets
-  vcod's stereo mix on its front pair, as a stereo retail output does
-  (4.2). Retail's multichannel arms would need a mixer of vcod's own:
-  the map's `[source][1]` rows for a 2D voice, the centre and LFE sends
-  of 4.2 for a 3D one, and a pan of a 3D voice over the speakers, which
-  1.7 leaves to Miles and so has no 1.7 reference.
-- The 139 rows whose curve no walked zone holds fall off straight.
+- A multichannel output. vcod mixes through kira 0.12, whose mixer is
+  stereo: `kira::Frame` is left and right, and `Renderer::process` writes
+  them to the first two device channels and silence to the rest. kira's
+  cpal backend opens the device's `default_output_config`. VERIFIED
+  (kira 0.12.6's source). So a 5.1 or 7.1 device gets vcod's stereo
+  mix on its front pair, as a stereo retail output does (4.2). Retail's
+  multichannel arms are the map's `[source][1]` rows for a 2D voice,
+  the centre and LFE sends of 4.2 for a 3D one, and a pan of a 3D voice
+  over the speakers, which 1.7 leaves to Miles and so has no 1.7
+  reference.
+
+### 5.1 The options for a multichannel output
+
+Each needs per-speaker gains per voice in place of the one `pan` the
+voices carry now (`audio::voices`, `audio::handle`), the 2D rows off
+the maps' `[source][1]` rows, and a pan law of vcod's own for 3D voices.
+
+- **One kira renderer per speaker pair.** A backend of vcod's own
+  (kira's `Backend` trait) opens cpal at the device's channel count and
+  drives one `AudioManager` per pair (front, centre and LFE, surround,
+  and the sides on 7.1), interleaving each renderer's two channels into
+  its pair. Every voice starts on each manager at that pair's gains.
+  About 800 to 900 lines. Costs: three or four kira voices, reverbs
+  and stream decoders per voice; a lock so one voice's starts land in
+  the same render chunk on every manager; the shellshock reverb runs
+  per pair. Keeps kira's resampling, tweens, streaming and mock.
+- **A mixer of vcod's own over cpal.** N-channel voices with a
+  resampler, loops, start offsets, fades, the shellshock reverb and
+  volume control, streams on the existing `audio::stream` decoder, and
+  a mock for the tests, in place of kira. About 2000 to 2500 lines.
+  One voice per sound, exact per-speaker levels.
+- **No vcod change.** The sound server upmixes the stereo stream
+  (PipeWire's `channelmix.upmix`), which fills the surrounds but
+  routes nothing as retail does.
+
+Chosen on 2026-12-07: no vcod change. The client stays stereo, and a
+5.1 or 7.1 setup upmixes in the sound server. Either of the first two
+can still be built later, and only a 5.1 or 7.1 device can check it by
+ear. INFERRED (the sizes are estimates off the current audio code).

@@ -66,6 +66,8 @@ pub struct ClientPlaced {
     /// stored (0x44527b), before 0x561b00 and 0x561b50 turn it to an axis
     /// and back.
     pub yaw: f32,
+    /// The body's angles: `yaw` after that round trip ([`body_angles`]).
+    pub angles: [f32; 3],
     /// The point trace's start, at the gun's height, and end, the origin
     /// (0x4452a6..0x44530b, mask 0x2810011).
     pub trace: (Vec3, Vec3),
@@ -125,9 +127,11 @@ pub fn place_client(
         s(d(tag_origin.y) + d(ry)),
         s(d(g[2]) + d(h)),
     );
+    let yaw = s(d(rot_yaw(rot)) + d(tag_yaw));
     Some(ClientPlaced {
         origin,
-        yaw: s(d(rot_yaw(rot)) + d(tag_yaw)),
+        yaw,
+        angles: body_angles(yaw),
         trace: (Vec3::new(origin.x, origin.y, g[2]), origin),
         weights,
     })
@@ -172,6 +176,17 @@ fn vectoyaw(v: [f32; 2]) -> f32 {
     }
     let a = s(d(y).atan2(d(x)));
     s(d(a) * 180.0 / k(PI))
+}
+
+/// The body's angles off its yaw (0x445286..0x44529a, cod4-gsc.md
+/// 9.2.3.1): 0x561b00's flat axis, the radians stored and `fsincos`, then
+/// 0x561b50's angles of it. Pitch and roll come back +0; the yaw is
+/// `vectoyaw` of the first axis, plus 360 when negative, stored.
+pub fn body_angles(yaw: f32) -> [f32; 3] {
+    let (sn, cs) = sincos(s(d(yaw) * k(DEG2RAD)));
+    let y = vectoyaw([cs, sn]);
+    let wrap = if y < 0.0 { 360.0 } else { 0.0 };
+    [0.0, s(d(y) + wrap), 0.0]
 }
 
 /// `AngleDelta` (0x561690): the difference, its turns, the turns' nearest
@@ -442,7 +457,8 @@ mod tests {
     /// `iw3mp.exe`'s placement run in x87emu on the SAW's rows
     /// (`tools/re/cod4_gunner_place_client.py`): the two frames the
     /// server's gdb log pins, the barrel at either arc, the rows' three
-    /// branches, a column rest under the weight floor and a turned gun.
+    /// branches, a column rest under the weight floor and a turned gun; and
+    /// the body yaw's round trip alone on 27 yaws.
     const VECTORS: &str = include_str!("../tests/fixtures/gunner_place/client-vectors.txt");
 
     fn f(h: &str) -> f32 {
@@ -455,8 +471,14 @@ mod tests {
 
     #[test]
     fn a_watched_gunner_is_placed_to_the_bit_as_iw3mp_places_him() {
-        let (mut inc, mut rows, mut cases) = (0.0, Vec::<Vec<TurretLeaf>>::new(), 0);
+        let (mut inc, mut rows, mut cases, mut turns) = (0.0, Vec::<Vec<TurretLeaf>>::new(), 0, 0);
         let mut placed = std::collections::HashMap::new();
+        let mut turned = std::collections::HashMap::new();
+        let bits = |v: &[f32]| {
+            v.iter()
+                .map(|x| format!("{:08x}", x.to_bits()))
+                .collect::<Vec<_>>()
+        };
         for line in VECTORS.lines() {
             let p: Vec<&str> = line.split_whitespace().collect();
             match p.first().copied() {
@@ -482,9 +504,16 @@ mod tests {
                     .unwrap();
                     placed.insert(p[1].to_string(), at);
                 }
+                Some("turn") => {
+                    turned.insert(p[1].to_string(), body_angles(f(p[2])));
+                }
+                Some("out") if turned.contains_key(p[1]) => {
+                    let ours = format!("angles {}", bits(&turned[p[1]]).join(" "));
+                    assert_eq!(ours, p[2..].join(" "), "turn {}", p[1]);
+                    turns += 1;
+                }
                 Some("out") => {
                     let at = &placed[p[1]];
-                    let bits = |v: Vec3| v.to_array().map(|x| format!("{:08x}", x.to_bits()));
                     let mut weights = at.weights.clone();
                     weights.sort_by_key(|(r, _, _)| *r);
                     let weights: Vec<String> = weights
@@ -498,9 +527,10 @@ mod tests {
                         })
                         .collect();
                     let ours = format!(
-                        "origin {} yaw {:08x} trace {:08x} weights {}",
-                        bits(at.origin).join(" "),
+                        "origin {} yaw {:08x} angles {} trace {:08x} weights {}",
+                        bits(&at.origin.to_array()).join(" "),
                         at.yaw.to_bits(),
+                        bits(&at.angles).join(" "),
                         at.trace.0.z.to_bits(),
                         weights.join(";")
                     );
@@ -511,6 +541,6 @@ mod tests {
                 _ => {}
             }
         }
-        assert_eq!(cases, 8);
+        assert_eq!((cases, turns), (8, 27));
     }
 }
