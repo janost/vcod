@@ -529,9 +529,10 @@ impl Renderer {
                 // the scene's dlight queue, whatever `r_dynamiclight` says
                 // (0x4d8fd0 reads the refdef's lights)
                 let lights = if self.flares > 1 {
-                    let mut scene = self.dynamic.scene_lights.clone();
-                    scene.extend_from_slice(&self.dynamic.entity_scene_lights);
-                    dlight::from_scene(&scene)
+                    dlight::from_scene(&queued_scene_lights(
+                        &self.dynamic.scene_lights,
+                        &self.dynamic.entity_scene_lights,
+                    ))
                 } else {
                     Vec::new()
                 };

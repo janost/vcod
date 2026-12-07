@@ -2067,8 +2067,8 @@ All CoDMP.exe 1.1.
   (0x4d94b9..0x4d9512) and alpha `_ftol2(intensity * 255)`
   (0x4d9517..0x4d953e).
 
-vcod (`crate::light_flare`): the queue is `dlight::from_scene` over the
-frame's scene lights, whatever `r_dynamiclight` says. Each on-screen flare
+vcod (`crate::light_flare`): the queue is the dlight pass's
+(`queued_scene_lights`, 3.1.4), whatever `r_dynamiclight` says. Each on-screen flare
 probes its pixel with an occlusion query, queries 1 to 32 of the set the
 sun's probe uses query 0 of, and reads the newest finished result, a frame
 or two late, kept per queue slot so a new flare's first steps read its
