@@ -212,25 +212,23 @@ impl Shader {
     }
 
     /// What the dlight pass draws for this block once per dynamic light
-    /// touching it (CoDMP.exe 0x500d3a, 0x500a10; shader doc 3). `None`
-    /// when the pass skips it: sky and `nodlight` surfaces, sorts past
-    /// opaque. Otherwise its `perLight` stages, the automatic copy of a
-    /// texture-times-lightmap stage (0x4fb3c0), or `dlightshader`.
+    /// touching it (CoDMP.exe 0x50d970, 0x50d820; shader doc 3.1.3).
+    /// `None` when the pass skips it: sky and `nodlight` surfaces, and a
+    /// sort past opaque with no `perLight` stage. Otherwise its `perLight`
+    /// stages, the automatic copy of a texture-times-lightmap stage
+    /// (0x4fb3c0, made only for a block without one), or, up to opaque,
+    /// `dlightshader`.
     pub fn dlight_draw(&self) -> Option<DlightDraw> {
-        if self.sky.is_some()
-            || self.surface.sky
-            || self.surface.nodlight
-            || self.sort_value() > SORT_OPAQUE
-        {
+        if self.sky.is_some() || self.surface.sky || self.surface.nodlight {
             return None;
         }
         if !self.per_light.is_empty() {
             return Some(DlightDraw::Stages(self.per_light.clone()));
         }
-        Some(match self.dlight_copy() {
-            Some(st) => DlightDraw::Stages(vec![st]),
-            None => DlightDraw::Blob,
-        })
+        match self.dlight_copy() {
+            Some(st) => Some(DlightDraw::Stages(vec![st])),
+            None => (self.sort_value() <= SORT_OPAQUE).then_some(DlightDraw::Blob),
+        }
     }
 
     /// 0x4fb3c0: a block left with one stage, texture in bundle 0 and the
@@ -2147,6 +2145,23 @@ textures/sfx/test_water
         ] {
             assert_eq!(parse_one(text).dlight_draw(), None, "{text}");
         }
+        // past opaque, a perLight stage or the copy still draws
+        let window = "t { { map a.tga blendFunc blend nextbundle map $lightmap } \
+                      { perLight map a.tga blendFunc GL_SRC_ALPHA GL_ONE nextbundle map $dlight } }";
+        let sh = parse_one(window);
+        assert!(sh.sort_value() > SORT_OPAQUE);
+        assert_eq!(
+            sh.dlight_draw(),
+            Some(DlightDraw::Stages(sh.per_light.clone()))
+        );
+        let blended = parse_one("t { { map a.tga blendFunc blend nextbundle map $lightmap } }");
+        assert!(blended.sort_value() > SORT_OPAQUE);
+        match blended.dlight_draw() {
+            Some(DlightDraw::Stages(st)) => {
+                assert_eq!(st[0].blend, Some((BlendFactor::SrcAlpha, BlendFactor::One)))
+            }
+            other => panic!("not the copy: {other:?}"),
+        }
         assert_eq!(
             parse_one("t { sort ocean { map a.tga } }").dlight_draw(),
             Some(DlightDraw::Blob)
@@ -3119,8 +3134,8 @@ textures/sfx/test_water
         assert_eq!(m.depth_bias, Some(PolygonOffset::Single));
         assert_eq!(m.cull, Cull::None);
         assert_eq!(m.stages.len(), 2);
-        // sorted past opaque: no dlight pass
-        assert_eq!(m.dlight, None);
+        // sorted past opaque, the copy still takes the dlight pass
+        assert!(matches!(m.dlight, Some(DlightDraw::Stages(ref st)) if st.len() == 1));
         // the collapsed pair sorts by texture then lightmap
         assert_eq!(
             m.sort_images,
