@@ -51,6 +51,8 @@ macro_rules! frame_write {
 }
 
 mod capture;
+#[cfg(test)]
+mod cheat_cvars_live;
 mod cod2;
 mod cod2_cookie;
 mod cod2_water;
@@ -407,8 +409,16 @@ pub struct Renderer {
     marks: mark_pass::MarkPass,
     /// The map's `corona` entities, drawn as sprites through `marks`.
     coronas: Vec<bsp::Corona>,
-    /// `r_flares` is non-zero.
-    flares: bool,
+    /// `r_flares`, an integer.
+    flares: i32,
+    /// `r_flareSize`, `r_flareFadeIn` and `r_flareFadeOut`.
+    light_flare_params: crate::light_flare::Params,
+    /// `r_flares` 2 and 3's dlight flares, made at a CoD1 map's load.
+    light_flares: Option<crate::light_flare::LightFlareGpu>,
+    /// The flares' depth probes, the sun's first, then one per dlight.
+    flare_queries: wgpu::QuerySet,
+    /// CoD1's `r_zfar`, 0 unset.
+    zfar: f32,
     /// `r_drawSun` is non-zero.
     draw_sun: bool,
     /// The sky drew this frame (`sun::sky_drawn`), so the sun did too.
@@ -502,6 +512,8 @@ pub struct Renderer {
     dynamic_light: i32,
     /// `r_lodscale`, `r_lodbias` (Model Detail).
     lod_cvars: (f32, f32),
+    /// CoD1's cheat LOD cvars ([`Renderer::set_lod_force`]).
+    lod_force: model::LodForce,
     /// CoD4's Options switches, read every frame.
     cod4_options: Cod4Options,
     /// `r_vc_depthprepass`: the opaque lit world and entity surfaces lay
@@ -1088,6 +1100,11 @@ impl Renderer {
         let prof_gpu = crate::frame_prof::GpuStamps::new(&device, &queue);
         let frag_stats = crate::frame_prof::FragStats::new(&device);
         let gpu_groups = crate::frame_prof::GpuGroups::new(&device, &queue);
+        let flare_queries = device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("flare probes"),
+            ty: wgpu::QueryType::Occlusion,
+            count: crate::light_flare::QUERIES,
+        });
         Renderer {
             target,
             device,
@@ -1125,7 +1142,11 @@ impl Renderer {
             fx,
             marks,
             coronas: Vec::new(),
-            flares: true,
+            flares: 1,
+            light_flare_params: crate::light_flare::Params::default(),
+            light_flares: None,
+            flare_queries,
+            zfar: 0.0,
             draw_sun: true,
             sky_drawn: false,
             hud,
@@ -1167,6 +1188,7 @@ impl Renderer {
             view_aspect: None,
             dynamic_light: 1,
             lod_cvars: (1.0, 0.0),
+            lod_force: model::LodForce::default(),
             cod4_options: Cod4Options::default(),
             depth_prepass: false,
             cookies_on_prepass: true,

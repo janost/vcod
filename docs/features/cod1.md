@@ -180,10 +180,14 @@ Rendering and sound:
   shader scripts, sun disc and fog included. Lamp glows face the camera
   (`autosprite`), flags flap, and a `.sun` file's flare, glare and blind
   follow the sun's visibility; `r_drawSun 0` hides the sun. `corona`
-  entities glow around their lamps seen from below.
+  entities glow around their lamps seen from below. `r_flares 2` (a
+  cheat) adds a flare on every dynamic light.
 - Culls with retail's cells, portals and occluders. F4 freezes or disables
-  culling so you can fly out and see what the camera drew.
-- Models switch LODs with distance, zoom and Model Detail by retail's rule.
+  culling so you can fly out and see what the camera drew. `r_zfar` (a
+  cheat) culls the world and ends linear fog at its distance.
+- Models switch LODs with distance, zoom and Model Detail by retail's rule,
+  the cheats `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist` and
+  `r_lodViewDist` included.
 - Props are lit per vertex from the map's lights and light-visibility grid
   at load. Players, entity models and the viewmodel pick eight lights from
   the grid each frame, fx lights and the panzerfaust's rocket light among

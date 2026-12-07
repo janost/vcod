@@ -315,7 +315,14 @@ impl App {
             vignette: self.shell.cvar_f32("vc_vignette"),
             grain: self.shell.cvar_f32("vc_grain"),
         });
-        r.set_flares(self.shell.cvar_f32("r_flares") as i32 != 0);
+        r.set_flares(
+            self.shell.cvar_f32("r_flares") as i32,
+            crate::light_flare::Params::from_cvars(
+                self.shell.cvar_f32("r_flareSize"),
+                self.shell.cvar_f32("r_flareFadeIn"),
+                self.shell.cvar_f32("r_flareFadeOut"),
+            ),
+        );
         r.set_draw_sun(self.shell.cvar_f32("r_drawSun") as i32 != 0);
         r.set_swap_interval(self.shell.cvar_f32("r_swapInterval") as i32 != 0);
         // CoD4's Model Detail sets the rigid pair (iw3mp.exe
@@ -329,6 +336,19 @@ impl App {
             self.shell.cvar_f32(lod_scale),
             self.shell.cvar_f32(lod_bias),
         );
+        let cod1 = self.game == vcod_common::game::Game::Cod1;
+        let f = |n: &str| self.shell.cvar_f32(n);
+        r.set_zfar(if cod1 { f("r_zfar") } else { 0.0 });
+        r.set_lod_force(if cod1 {
+            vcod_common::model::LodForce::from_cvars(
+                f("r_highLodDist"),
+                f("r_mediumLodDist"),
+                f("r_lowLodDist"),
+                f("r_lodViewDist"),
+            )
+        } else {
+            Default::default()
+        });
         if let Some(c) = self.session.cod4_mut() {
             c.session.menus.listen_server = self
                 .server_process

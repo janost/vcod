@@ -278,7 +278,7 @@ impl FlareSim {
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-struct Vert {
+pub(crate) struct Vert {
     pos: [f32; 3],
     uv: [f32; 2],
     color: [f32; 4],
@@ -294,42 +294,21 @@ struct Readback {
     samples: u64,
 }
 
-pub struct SunFlareGpu {
-    params: FlareParams,
-    /// Retail aims the flare along the lump-30 sun light (0x4d9250 reads
-    /// `world+0x114`'s direction) and gates it on the sprite direction.
-    flare_dir: glam::Vec3,
-    view_dir: glam::Vec3,
-    sim: FlareSim,
-    measured: f32,
-    probe: wgpu::RenderPipeline,
-    wash: wgpu::RenderPipeline,
-    flare: wgpu::RenderPipeline,
-    /// The scene's sample count, each probe pixel's share of the query.
-    scene_samples: u32,
-    image: wgpu::BindGroup,
-    image_layout: wgpu::BindGroupLayout,
-    image_view: wgpu::TextureView,
-    verts: wgpu::Buffer,
-    queries: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    readbacks: Vec<Readback>,
-    /// This frame's readback slot and the probe's full sample count.
-    issued: Option<(usize, u64)>,
-    draw_wash: bool,
-    draw_flare: bool,
+/// The flare list's pipelines, the sun's and the dlights' (`light_flare`).
+pub(crate) struct Pipelines {
+    /// Writes nothing; its samples pass where the quad's depth is at or
+    /// before the scene's (0x4d9310 counts `flare <= depth`).
+    pub(crate) probe: wgpu::RenderPipeline,
+    pub(crate) wash: wgpu::RenderPipeline,
+    pub(crate) flare: wgpu::RenderPipeline,
+    pub(crate) image_layout: wgpu::BindGroupLayout,
 }
 
-impl SunFlareGpu {
-    /// The pipelines draw into the scene's format at its sample count.
-    pub fn new(
+impl Pipelines {
+    /// Into the scene's format at its sample count.
+    pub(crate) fn new(
         device: &wgpu::Device,
         (format, scene_samples): (wgpu::TextureFormat, u32),
-        params: FlareParams,
-        flare_dir: glam::Vec3,
-        view_dir: glam::Vec3,
-        image: &wgpu::TextureView,
-        samplers: &TexSamplers,
     ) -> Self {
         let module = device.create_shader_module(wgpu::include_wgsl!("sun_flare.wgsl"));
         let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -340,8 +319,6 @@ impl SunFlareGpu {
                 gpu_util::filtering_sampler(2),
             ],
         });
-        let image_view = image.clone();
-        let image = image_group(device, &tex_layout, &image_view, samplers);
         let textured = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sun flare pipeline layout"),
             bind_group_layouts: &[Some(&tex_layout)],
@@ -403,7 +380,7 @@ impl SunFlareGpu {
             };
             Some(wgpu::BlendState { color: c, alpha: c })
         };
-        // a sample passes where the scene left the cleared far depth: sky
+        // the sun's probe sits at the cleared far depth: it passes on sky
         let probe = pipeline(
             "sun probe pipeline",
             &plain,
@@ -421,7 +398,7 @@ impl SunFlareGpu {
             wgpu::ColorWrites::ALL,
             wgpu::CompareFunction::Always,
         );
-        // the stock flare blocks: `blendFunc gl_src_alpha gl_one`
+        // the stock flare blocks and `flareShader`: `blendFunc gl_src_alpha gl_one`
         let flare = pipeline(
             "sun flare pipeline",
             &textured,
@@ -430,16 +407,56 @@ impl SunFlareGpu {
             wgpu::ColorWrites::ALL,
             wgpu::CompareFunction::Always,
         );
+        Pipelines {
+            probe,
+            wash,
+            flare,
+            image_layout: tex_layout,
+        }
+    }
+}
+
+pub struct SunFlareGpu {
+    params: FlareParams,
+    /// Retail aims the flare along the lump-30 sun light (0x4d9250 reads
+    /// `world+0x114`'s direction) and gates it on the sprite direction.
+    flare_dir: glam::Vec3,
+    view_dir: glam::Vec3,
+    sim: FlareSim,
+    measured: f32,
+    pipes: Pipelines,
+    /// The scene's sample count, each probe pixel's share of the query.
+    scene_samples: u32,
+    image: wgpu::BindGroup,
+    image_view: wgpu::TextureView,
+    verts: wgpu::Buffer,
+    resolve: wgpu::Buffer,
+    readbacks: Vec<Readback>,
+    /// This frame's readback slot and the probe's full sample count.
+    issued: Option<(usize, u64)>,
+    draw_wash: bool,
+    draw_flare: bool,
+}
+
+impl SunFlareGpu {
+    /// The pipelines draw into the scene's format at its sample count.
+    pub fn new(
+        device: &wgpu::Device,
+        (format, scene_samples): (wgpu::TextureFormat, u32),
+        params: FlareParams,
+        flare_dir: glam::Vec3,
+        view_dir: glam::Vec3,
+        image: &wgpu::TextureView,
+        samplers: &TexSamplers,
+    ) -> Self {
+        let pipes = Pipelines::new(device, (format, scene_samples));
+        let image_view = image.clone();
+        let image = image_group(device, &pipes.image_layout, &image_view, samplers);
         let verts = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sun flare vertices"),
             size: (QUADS * 6 * std::mem::size_of::<Vert>()) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        let queries = device.create_query_set(&wgpu::QuerySetDescriptor {
-            label: Some("sun probe query"),
-            ty: wgpu::QueryType::Occlusion,
-            count: 1,
         });
         let resolve = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sun probe resolve"),
@@ -459,15 +476,11 @@ impl SunFlareGpu {
             view_dir: view_dir.normalize_or_zero(),
             sim: FlareSim::default(),
             measured: 0.0,
-            probe,
-            wash,
-            flare,
+            pipes,
             scene_samples,
             image,
-            image_layout: tex_layout,
             image_view,
             verts,
-            queries,
             resolve,
             readbacks,
             issued: None,
@@ -551,7 +564,7 @@ impl SunFlareGpu {
     /// `r_textureMode` changed: a mipmapped flare samples through its new
     /// sampler.
     pub fn set_samplers(&mut self, device: &wgpu::Device, samplers: &TexSamplers) {
-        self.image = image_group(device, &self.image_layout, &self.image_view, samplers);
+        self.image = image_group(device, &self.pipes.image_layout, &self.image_view, samplers);
     }
 
     /// The flare's direction, a point at infinity.
@@ -559,43 +572,44 @@ impl SunFlareGpu {
         self.flare_dir
     }
 
-    /// The query set the scene pass needs when a probe runs this frame.
-    pub fn query_set(&self) -> Option<&wgpu::QuerySet> {
-        self.issued.map(|_| &self.queries)
+    /// A probe runs this frame: the scene pass needs the flare queries.
+    pub fn probes(&self) -> bool {
+        self.issued.is_some()
     }
 
-    /// Inside the scene pass, after every 3D draw: the probe, then the wash,
-    /// then the flare, as 0x4d9770 orders them.
+    /// Inside the scene pass, after every 3D draw: the probe (query 0 of
+    /// the renderer's flare queries), then the wash, then the flare, as
+    /// 0x4d9770 orders them.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.issued.is_none() && !self.draw_wash && !self.draw_flare {
             return;
         }
         pass.set_vertex_buffer(0, self.verts.slice(..));
         if self.issued.is_some() {
-            pass.set_pipeline(&self.probe);
+            pass.set_pipeline(&self.pipes.probe);
             pass.begin_occlusion_query(0);
             pass.draw(0..6, 0..1);
             pass.end_occlusion_query();
         }
         if self.draw_wash {
-            pass.set_pipeline(&self.wash);
+            pass.set_pipeline(&self.pipes.wash);
             pass.draw(6..12, 0..1);
         }
         if self.draw_flare {
-            pass.set_pipeline(&self.flare);
+            pass.set_pipeline(&self.pipes.flare);
             pass.set_bind_group(0, &self.image, &[]);
             pass.draw(12..18, 0..1);
         }
     }
 
-    /// After the scene pass: copies the probe's count out.
-    pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder) {
+    /// After the scene pass: copies the probe's count out of `queries`.
+    pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder, queries: &wgpu::QuerySet) {
         let Some((slot, samples)) = self.issued else {
             return;
         };
         let rb = &mut self.readbacks[slot];
         rb.samples = samples;
-        encoder.resolve_query_set(&self.queries, 0..1, &self.resolve, 0);
+        encoder.resolve_query_set(queries, 0..1, &self.resolve, 0);
         encoder.copy_buffer_to_buffer(&self.resolve, 0, &rb.back.buf, 0, 8);
     }
 
@@ -611,7 +625,7 @@ impl SunFlareGpu {
 /// The flare image with `r_textureMode`'s clamp sampler and the `GL_LINEAR`
 /// one; the shader picks by the image's level count, as retail filters an
 /// image by its flag 1 (0x4ec07e).
-fn image_group(
+pub(crate) fn image_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     view: &wgpu::TextureView,
@@ -640,7 +654,7 @@ fn image_group(
 /// Two triangles over a window-pixel rectangle `[x0, y0, x1, y1]`
 /// (bottom-left origin) at NDC depth `z`. uv runs as 0x4d94b0's: t = 0 at
 /// the bottom.
-fn quad(r: [f32; 4], z: f32, color: [f32; 4], width: f32, height: f32) -> [Vert; 6] {
+pub(crate) fn quad(r: [f32; 4], z: f32, color: [f32; 4], width: f32, height: f32) -> [Vert; 6] {
     let v = |x: f32, y: f32, s: f32, t: f32| Vert {
         pos: [x / width * 2.0 - 1.0, y / height * 2.0 - 1.0, z],
         uv: [s, t],
