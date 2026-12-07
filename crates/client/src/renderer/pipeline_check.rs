@@ -306,6 +306,8 @@ fn cod1_chateau_window_draws_through_its_blend() {
         eprintln!("no adapter with BC textures; skipped");
         return;
     };
+    // the client's start-up ramp: without it the written frame reads black
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     r.load_world(&bsp, &fs).unwrap();
     assert!(
         r.shader_lib
