@@ -1608,6 +1608,12 @@ otherwise.
   vectors taken so pass a port that parts from the server. Run the server
   at `prec=64`; its vector scripts keep the 53-bit answer beside it where
   the two part (cod4-collision.md 3, 3.1).
+- A live body the view cannot reach is stepped, not posed
+  (`Cod4Players::posed_where`, cod4-client-perf.md 51): it has no tags
+  or head until `Cod4Players::finish` or `head` poses it. A new reader
+  of `Cod4Players::tags`, `heads` or the client's `weapon_tags` finishes
+  the bodies it reads first, as `sound_and_fx`, `effects_frame` and
+  `names_frame` do.
 - Inline: `cod4-player-anims.md` 8 and 9 (aim and lean, the corpse's
   models); `cod4-world.md` 9.4, 9.7, 9.9 (lighteners, reflection probes,
   the cell walk); `cod4-effects.md` 2; `cod4-client-perf.md` 18, 20, 23

@@ -1419,6 +1419,21 @@ impl Renderer {
         Some(self.dynamic.models.len() - 1)
     }
 
+    /// CoD4: the direction to the sun and each spot light that can take a
+    /// shadow map, its origin and radius: what an entity out of view can
+    /// still shadow it by (`cod4_players::Reach`). `None` off a CoD4 map.
+    pub fn cod4_shadow_lights(&self) -> Option<(glam::Vec3, Vec<(glam::Vec3, f32)>)> {
+        let l = self.dynamic.cod4_light.as_ref()?;
+        let spots = l
+            .lights
+            .iter()
+            .flatten()
+            .filter(|l| l.spot && l.can_shadow)
+            .map(|l| (glam::Vec3::from(l.origin), 1.0 / l.inv_radius))
+            .collect();
+        Some((l.sun_dir, spots))
+    }
+
     /// Instances past `MAX_DYNAMIC_INSTANCES`, and skinned ones past
     /// `MAX_SKINNED_INSTANCES`, are dropped (warned once); a stale handle is
     /// skipped. Written to the GPU in [`Self::render`].

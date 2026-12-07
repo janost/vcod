@@ -358,6 +358,63 @@ fn spectator_capture_flashes_on_the_weapon_tags() {
     }
 }
 
+/// A body held unposed (cod4-client-perf.md 51) and posed later for its
+/// tags and head gives the bits a body posed with the draw does, every
+/// frame of the capture, and draws nothing.
+#[test]
+fn held_bodies_pose_their_tags_as_drawn_ones_do() {
+    use crate::play::cod4_players::Cod4Players;
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
+    let mut s = Cod4Session::open_capture(&text).unwrap();
+    let (_, models, src) =
+        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
+    let (mut drawn, mut held) = (Cod4Players::default(), Cod4Players::default());
+    let (mut ms, mut tagged) = (0.0, 0);
+    while !s.finished() {
+        ms += 1000.0 / 60.0;
+        s.step(ms).unwrap();
+        s.take_fired();
+        let Some(scene) = s.scene() else { continue };
+        let views: Vec<(u32, &BodyView)> = scene
+            .entities
+            .iter()
+            .filter_map(|d| Some((d.number, d.body.as_ref()?)))
+            .collect();
+        let at = (scene.render_time, scene.server_time);
+        drawn.posed(&src, &models, &views, &[], at.0, at.1);
+        let out = held.posed_where(&src, &models, &views, &[], at, &|_| false);
+        assert!(out.iter().all(|(i, _, _)| views[*i].1.corpse));
+        let live = views.iter().filter(|(_, v)| !v.corpse);
+        let mut numbers: Vec<u32> = live.map(|(n, _)| *n).collect();
+        numbers.sort_unstable();
+        let mut kept: Vec<u32> = held.held().collect();
+        kept.sort_unstable();
+        assert_eq!(kept, numbers);
+        assert!(held.finish(&src, numbers.iter().copied()) || numbers.is_empty());
+        for n in &numbers {
+            let bits = |p: &Cod4Players| {
+                let t = p.tags.get(n).copied().unwrap_or_default();
+                let v = |x: Option<(glam::Vec3, glam::Quat)>| {
+                    x.map(|(p, q)| {
+                        (
+                            p.to_array().map(f32::to_bits),
+                            q.to_array().map(f32::to_bits),
+                        )
+                    })
+                };
+                let head = p.heads.get(n).map(|h| h.to_array().map(f32::to_bits));
+                (v(t.flash), v(t.brass), head)
+            };
+            assert_eq!(bits(&held), bits(&drawn), "body {n} at {}", at.0);
+            tagged += usize::from(drawn.tags.get(n).is_some_and(|t| t.flash.is_some()));
+        }
+    }
+    assert!(tagged > 100, "{tagged}");
+}
+
 /// The walker's flashes and ejects ride its rifle's tags while they
 /// play (cod4-effects.md 10): each play names the walker's
 /// `tag_flash` / `tag_brass` bolt, and through the fx system the
