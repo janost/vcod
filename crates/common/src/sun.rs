@@ -260,8 +260,8 @@ pub fn load(fs: &dyn AssetSource, sky: &Material, bsp: &MapWorld) -> Option<MapS
 /// Whether retail's sky stage iterator (0x4e84d0, where the sun's disc and
 /// flare are added) runs this frame: a sky surface came through the cell
 /// walk, or, under a far plane (`r_zfar` or linear fog, 0x4e1670), a sky
-/// surface's box reaches nearer than `far` along the view (0x4e4b70 adds
-/// those whatever the walk saw).
+/// surface's box lies wholly past it along the view: the plane culled it
+/// from the walk and 0x4e4b70 adds it back (cod11-shader-scripts.md 8.4.1).
 pub fn sky_drawn(
     walked: bool,
     far: Option<f32>,
@@ -272,9 +272,9 @@ pub fn sky_drawn(
     walked
         || far.is_some_and(|far| {
             sky_bounds.iter().any(|&(lo, hi)| {
-                // the corner nearest along the view
+                // the corner nearest along the view, past the plane's 0.001
                 let near = Vec3::select(fwd.cmpgt(Vec3::ZERO), lo, hi);
-                fwd.dot(near - eye) <= far
+                fwd.dot(near - eye) > far + 0.001
             })
         })
 }
@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn sky_draws_through_the_walk_or_inside_the_far_plane() {
+    fn sky_draws_through_the_walk_or_past_the_far_plane() {
         let eye = Vec3::ZERO;
         let fwd = Vec3::X;
         let ahead = [(Vec3::new(3000.0, -10.0, 0.0), Vec3::new(3100.0, 10.0, 10.0))];
@@ -325,16 +325,16 @@ mod tests {
             "no far plane: the walk only"
         );
         assert!(
-            !sky_drawn(false, Some(2000.0), eye, fwd, &ahead),
-            "all past the far plane"
+            sky_drawn(false, Some(2000.0), eye, fwd, &ahead),
+            "wholly past the far plane"
         );
         assert!(
-            sky_drawn(false, Some(3050.0), eye, fwd, &ahead),
-            "its near side inside"
+            !sky_drawn(false, Some(3050.0), eye, fwd, &ahead),
+            "its near side inside: the walk's to draw"
         );
         assert!(
-            sky_drawn(false, Some(10.0), eye, fwd, &behind),
-            "behind the eye counts"
+            !sky_drawn(false, Some(10.0), eye, fwd, &behind),
+            "behind the eye"
         );
         assert!(
             !sky_drawn(false, Some(10.0), eye, fwd, &[]),
