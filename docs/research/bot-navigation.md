@@ -12378,6 +12378,121 @@ Held: the pass fails the merge rule. It is held on its branch, not
 merged. Left open: a teammate pinned on a `Hold` guard standing still in
 its way, and two teammates whose goals flip round each other.
 
+### 3.13.87 mp_rocket's south stair: a plan round a teammate dropped from the gap and from the air; kept once under way, measured and held, 2026-12-07
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 90ebed441. 3.13.85 left open
+the shun cycle by the stair south of the gap below the crate tops at
+379, and a shun let go in the air. On master, `rocket_re` stalls in five
+windows round them: 1.1 seeds 7 (1), 12 (7) and 39 (16), UO seeds 8 (2)
+and 26 (7). VERIFIED (the runs; master's rows read the baseline's to
+the row).
+
+**Traced.** A temporary per-tick print of each bot over (8960..9200,
+5880..6220, 250..420) in the five matches: origin, velocity, cmd,
+waypoint, the edges under way, the shun's nodes and bodies, and each
+shun, release, expiry and give-up with its reason. VERIFIED (the print):
+
+- Every window's bot heads for (9889, 5856, 160), its plan down the
+  stair's nodes 1009 (9116, 6000, 320), 640 (9114, 5952, 296) and 1010
+  (9120, 5906, 266) (UO numbers one or two higher).
+- 1.1 seed 12 bot 2: at (9117.5, 5968.3, 302.1) it shuns bot 6, a
+  teammate crouched still on the stair at (9113, 5938, 284) with no
+  waypoint after a sighting; the plan round goes west over the gap and
+  up the jumps to the tops, 77 nodes to 153. Bot 6 moves 53 ticks later.
+  Over the south top and back down in the gap at (9024.0, 6095.9,
+  343.4), another teammate at (9013, 6131, 368), on the jump up to the
+  north top, holds bot 2 up, and that shun's plan runs back east to the
+  stair. Its release, with bot 2
+  at (9084.1, 6095.9, 338.1), plans the stair again; on the stair bot 2
+  gives up the edge down past a third teammate crouched at its foot
+  (9125.7, 5901.0, 260.1), and the next shun sends it west once more.
+- UO seed 26 bot 8 shuns and releases four times in 92 ticks between
+  (9115, 6011, 326) and (9107, 6092, 338), each a teammate on the stair
+  or at its head; the last release lands at the jump's foot (9017.9,
+  6074.1, 343.7).
+- 1.1 seed 7 bot 2: two releases land on the takeoff tick of a jump
+  north out of the gap, toward 3574 (9025, 6136, 379) and 5187 (9023,
+  6151, 350), at (9019.3, 6095.9, 365.0) and (9017.5, 6095.9, 355.5), z
+  velocity 170 and 210. The plan made from the air
+  starts at 3119 (9030, 6096, 342) and runs east; the bot lands back in
+  the gap at (9043, 6096, 340).
+- Over the five matches, 64 releases in the box: 43 with the bot two
+  half-widths or more from where it was held up, 13 in the air. An
+  expired shun (`SHUN_TICKS`) clears the nodes and keeps the plan; a
+  release dropped it wherever the bot stood.
+
+**The rule.** `Follower::bodies_in_way`: a release keeps the plan when
+the plan was made round the bodies (not `shun_through`), still has a
+next node, and the bot stands more than two half-widths, flat, from
+`shun_from`; it clears the shun as before and returns false. A bot still
+where it was held up drops the plan and plans again, as 3.13.34 made it.
+VERIFIED (the code).
+`nav::follower::yields::tests::a_plan_round_a_body_under_way_is_kept_once_he_leaves`
+fails without it. VERIFIED (the test, run both ways). The five matches
+then read 0 stalled; in the box their releases are 13 kept and 23
+dropped against 64 dropped. VERIFIED (the runs, the print).
+
+**Not kept.** A new shun within `SHUN_TICKS` of a release or expiry
+also keeps off the last shun's nodes, beside the rule: `rocket_re` 37 >
+31 (1.1 seed 38 14, UO seed 31 17, both by the same stair), and with
+`REDRAW=1` 134 > 150 where the rule alone reads 134 > 53. VERIFIED (the
+runs, against master's binaries).
+
+**Measured**, `tmp/mg/measure.sh` sets `default`, `cod4census`,
+`rocket_re` and `kharkov400` against the baseline of master 90ebed441:
+stalled, falls, deaths less kills, base > rule. VERIFIED (the runs,
+`compare.sh`).
+
+| set | matches | stalled | falls | deaths less kills |
+|---|---|---|---|---|
+| `ship1` | 72 | 59 > 31 | 2 > 12 | 3 > 13 |
+| `ship2` | 72 | 85 > 56 | 9 > 7 | 10 > 11 |
+| `ship3` | 72 | 42 > 92 | 8 > 14 | 8 > 16 |
+| `ship1r` | 72 | 60 > 32 | 9 > 7 | 9 > 12 |
+| `stalls` | 768 | 83 > 83 | 1 > 1 | 1 > 2 |
+| `carentan32` | 32 | 0 > 8 | 0 > 0 | 0 > 0 |
+| `arnhem32` | 32 | 0 > 0 | 0 > 0 | 14 > 17 |
+| `kharkov` | 400 | 0 > 0 | 0 > 0 | 19 > 19 |
+| `rocket11` | 48 | 24 > 0 | 0 > 0 | 0 > 0 |
+| `rocketuo` | 32 | 9 > 29 | 0 > 0 | 8 > 10 |
+| `carentanre` | 32 | 4 > 0 | 0 > 0 | 8 > 7 |
+| `c4.war` | 252 | 46 > 46 | 0 > 0 | 105 > 105 |
+| `c4.sd` | 252 | 39 > 39 | 0 > 0 | 44 > 44 |
+| `c4.koth` | 252 | 20 > 20 | 0 > 0 | 95 > 95 |
+| `c4.sab` | 252 | 61 > 61 | 0 > 0 | 102 > 102 |
+| `c4.dom` | 252 | 123 > 123 | 0 > 0 | 70 > 70 |
+| total | 2892 | 655 > 620 | 29 > 41 | 496 > 523 |
+
+`compare.sh`: FAIL on falls and on deaths less kills. Stalled 655 > 620.
+VERIFIED (the runs, `compare.sh`):
+
+- `rocket_re` 37 > 29. The five windows read 0: 1.1 seeds 7 1 > 0, 12
+  7 > 0, 39 16 > 0, UO seeds 8 2 > 0, 26 7 > 0. The new ones: UO seed 2
+  (18), bots 4 and 0 between the stair and the gap at (9023, 6064, 379)
+  and (9081, 6087, 338), and seed 0 (5) at (9117, 6149, 338), each a
+  crowd of teammates on the stair where a new shun on the plan round
+  sends the bot back; UO seed 30 (6) at (9939, 5712, 160). VERIFIED (the
+  stall lines, the print on seed 2).
+- Over the same matches redrawn (`REDRAW=1`), against master's binaries:
+  134 > 53. VERIFIED (the runs).
+- The falls are the ship sets', every match redrawn: `ship1` 2 > 12 and
+  `ship3` 8 > 14, `ship2` 9 > 7 and `ship1r` (`ship1`'s seeds redrawn)
+  9 > 7. Each of `ship1`'s 12 falls and `ship3`'s 14, rerun with the
+  print: only one with a release kept by the falling bot in the 300
+  ticks before it (`ship3` seed 177, 297 ticks before). INFERRED: the redraw, not the kept plans, moves the
+  falls; deaths less kills on the ship sets is their falls and suicides.
+- `carentan32` 0 > 8 is seed 24's bot 7 at (816, 458, 8) after a crowd
+  at the drop by (833, 377, 120), its release there a dropped one.
+  `cod4census` reads the baseline's to the row: CoD4 bots shun no bodies
+  (`SHUNS_BODIES`). VERIFIED (the stall lines, the print, the code).
+
+Held: the rule fails the merge rule on falls (+12) and deaths less
+kills (+27), all of them in the redrawn ship sets. It is held on its
+branch, not merged. Left open: a new shun
+on a plan round a body that sends the bot back the way it shunned, in a
+crowd on mp_rocket's south stair.
+
 ### 3.13.88 mp_kharkov's second bench: a four-wheel's back-off ends where the room behind it closes, measured and held, 2026-12-07
 
 Retail has no bots; measured on vcod-server only, release, UO, against
