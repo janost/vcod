@@ -11,8 +11,9 @@ a finite nonzero stack value is then an exact `Fraction` rounded to a
 floats for their signs. Only the integer and x87 instructions the 1.7 clip
 code, the CoD1 clients' clip sampler (tools/re/cod1_sampler_vectors.py),
 their terrain build and clip (tools/re/cod1_client_clip_vectors.py)
-and the CoD4 client's gunner placement (tools/re/cod4_gunner_place_client.py,
-whose `fsincos` is the 53-bit sine and cosine) use are implemented;
+the CoD4 client's gunner placement (tools/re/cod4_gunner_place_client.py,
+whose `fsincos` is the 53-bit sine and cosine) and its gun's tag build
+(tools/re/cod4_gun_tag_client.py) use are implemented;
 anything else raises.
 
     from x87emu import Emu
@@ -463,6 +464,19 @@ class Emu:
             res = a << k if mn == "shl" else a >> k
             self.setflags(res, n)
             self.put(ops[0], res, n)
+        elif mn in ("rol", "ror"):
+            n = self.width(ops[0])
+            bits = 8 * n
+            a, k = self.get(ops[0], n), (self.get(ops[1]) & 31) % bits
+            if mn == "ror":
+                k = (bits - k) % bits
+            res = ((a << k) | (a >> (bits - k))) & ((1 << bits) - 1)
+            self.put(ops[0], res, n)
+        elif mn == "bsr":
+            v = self.get(ops[1])
+            self.flags["ZF"] = int(v == 0)
+            if v:
+                self.put(ops[0], v.bit_length() - 1)
         elif mn == "not":
             n = self.width(ops[0])
             self.put(ops[0], ~self.get(ops[0], n) & ((1 << (8 * n)) - 1), n)
@@ -502,7 +516,8 @@ class Emu:
             self.put(ops[0], self.pop())
         elif mn == "call":
             self.push(nxt)
-            return int(ops[0], 16)
+            # a direct call, or one through a register or an import slot
+            return int(ops[0], 16) if ops[0].startswith("0x") else self.get(ops[0])
         elif mn == "ret":
             to = self.pop()
             if ops:

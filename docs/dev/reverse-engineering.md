@@ -169,7 +169,10 @@ CoD4 1.7:
   the 53-bit sine and cosine, and the body yaw's round trip alone, and
   rewrites the `out` lines of
   `crates/cod4/tests/fixtures/gunner_place/client-vectors.txt`
-  (cod4-gsc.md 9.2.3, 9.2.3.1).
+  (cod4-gsc.md 9.2.3, 9.2.3.1). `cod4_gun_tag_client.py` runs its
+  `CG_DObjGetWorldTagMatrix` for a gun's `tag_weapon` with the skeleton
+  build under it, and the barrel's lerp, and rewrites the `out` lines of
+  `gun-tag-vectors.txt` beside it (9.2.3.3).
 - `cod4_tagread_gdb.py`: a gdb script for `cod4_lnxded` that logs each
   player body's end-frame swings, controller runs and script tag reads,
   and each `srand` (its header has the line format and the run;

@@ -285,15 +285,19 @@ impl Cod4Session {
                     stage: ent_u32(e, "un1.helicopterStage"),
                 }
             });
-            // `turret_controller`'s angles as `CG_mg42` lerps them.
+            // `turret_controller`'s angles as `CG_mg42` lerps them, in the
+            // client's arithmetic (0x432be0, cod4-gsc.md 9.2.3.3).
             let turret = (e.etype() == ET_MG42).then(|| {
-                let gun = |s: &EntityState| {
-                    Vec3::from_array(std::array::from_fn(|k| {
-                        ent_f32(s, &format!("lerp.u.anonymous.data[{k}]"))
-                    }))
+                let gun = |s: &EntityState| -> [f32; 3] {
+                    std::array::from_fn(|k| ent_f32(s, &format!("lerp.u.anonymous.data[{k}]")))
                 };
-                prev.map_or(gun(e), |p| lerp_angles(gun(p), gun(e), frac))
-                    .to_array()
+                let to = gun(e);
+                prev.map_or(to, |p| {
+                    let from = gun(p);
+                    std::array::from_fn(|k| {
+                        vcod_cod4::gunner_place::lerp_angle(from[k], to[k], frac)
+                    })
+                })
             });
             entities.push(Drawn {
                 number: e.number(),
