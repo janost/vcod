@@ -3200,8 +3200,8 @@ simply be dropped.
 
 ### 51.2 What it cuts
 
-On this box (a VM with no Vulkan adapter) the client cannot draw, so
-`tools/cod4_perf.sh` was not run. A scratch test, removed after, ran
+The posing alone, apart from the rest of the frame (the client's
+fight on lavapipe is 51.5). A scratch test, removed after, ran
 vcod-server's dm on mp_carentan with 60 shooting bots in the test
 process on the `sim` clock, joined as a spectator, and handed each
 frame's bodies to two `Cod4Players`: one posing all, one through
@@ -3245,20 +3245,19 @@ VERIFIED (scratch timer, ours):
   model, which a held body skips too, and the ragdoll steps, which run
   as before.
 
-### 51.3 Pending, a card
+### 51.3 The frames, and what a card still owes
 
-The frames: `cod4_live`'s frames must stay byte for byte. Here every
-`cod4_live` test skips, and fails under `VCOD_REQUIRE_GPU=1`.
+Master 80b957be0 and this change merged onto it, each under lavapipe
+with `VCOD_REQUIRE_GPU=1 VCOD_C4_SHOTS=<dir> cargo test -p vcod --lib --
+renderer::pipeline_check cod4_live` at four test threads: 127 tests
+passed on each, and all 95 files the two wrote are the same bytes.
+Master's first run lost `cod4_live_floatz_prepass_against_the_copy` to
+the harness's 600 s still-clock limit under the load and passed alone
+on a second run into the same directory. VERIFIED (frames, lavapipe,
+ours).
 
-```
-# each build: master's merge base and this branch
-VCOD_REQUIRE_GPU=1 VCOD_C4_SHOTS=<dir> COD_DIR=<1.1 install> \
-  COD4_DIR=<1.7 install> cargo test -p vcod --lib cod4_live
-```
-
-then compare the two directories file by file (39's 93 files). The
-fight, 60 bots on mp_carentan, three runs a side alternated, each build
-in its own directory:
+On a card, the fight, 60 bots on mp_carentan, three runs a side
+alternated, each build in its own directory:
 
 ```
 COD4_DIR=<install> BIN=<build dir> BOTS=60 SESSION=1 SIZE=1280x800 \
@@ -3288,3 +3287,30 @@ into it, should draw and shadow as before.
   non-uniform indexing, and indirect multi-draw), with today's path
   kept for an adapter without them, over the 87 lit and 57 prepass
   pipelines of mp_crossfire (29). INFERRED (the shaders and 29).
+
+### 51.5 The fight on lavapipe
+
+`LVP_ICD=<lavapipe icd> BIN=<build> BOTS=60 SIZE=640x400
+tools/cod4_perf.sh <out> mp_carentan 60`, dm, the client a spectator
+following a bot, master 80b957be0 against this change merged onto it,
+release builds, three runs a side alternated, the first 10 s dropped.
+Mean ms a frame. VERIFIED (lavapipe, ours):
+
+| run | frames | `bodies` | `scene` | `events` | `encode` | `finish` |
+|---|---|---|---|---|---|---|
+| base 1 | 312 | 2.06 | 0.92 | 1.43 | 1.13 | 1.12 |
+| `Reach` 1 | 483 | 0.85 | 0.47 | 0.76 | 0.70 | 0.72 |
+| base 2 | 315 | 1.96 | 0.95 | 1.31 | 1.07 | 1.08 |
+| `Reach` 2 | 324 | 1.66 | 1.48 | 1.79 | 1.07 | 1.09 |
+| base 3 | 453 | 1.54 | 0.81 | 0.94 | 0.79 | 0.78 |
+| `Reach` 3 | 412 | 1.25 | 0.92 | 1.30 | 1.01 | 0.92 |
+
+- `bodies` averages 1.85 ms on master and 1.25 with `Reach`, 32% less.
+  VERIFIED (the runs).
+- The stages the change does not touch swing up to threefold between
+  runs (`scene` 0.47 to 1.48), with the box's load and the bot
+  followed. Against `encode` in the same run, `bodies` is 1.82, 1.83
+  and 1.95 times it on master and 1.21, 1.55 and 1.24 with `Reach`.
+  VERIFIED (the runs).
+- Lavapipe's raster sets the wall (6 to 9.5 fps), so fps says nothing
+  of the change. INFERRED (the runs' `submit`).
