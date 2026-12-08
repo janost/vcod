@@ -1542,6 +1542,49 @@ registered in 0x3002b560 (VERIFIED, strings).
   The server's `rewindFx(player, seconds)` sends it to that player only
   (VERIFIED, live: the shooter got it, the spectator did not).
 
+#### 19.1.1 The shake's view jitter
+
+The quake shake is 0x3001b550, which the frame 0x30042160 calls at
+0x300425ca after the view 0x30041a30 (0x300425ba), when `[0x30459150]`
+reads 0 (VERIFIED (the instructions)). What `[0x30459150]` stands for was
+not read. It is 1.1's 0x30017f00 (`cod11-combat.md` 17.2) with two
+additions (VERIFIED (the instructions), 0x3001b550..0x3001b71f):
+
+- **The slots.** Four of 0x24 bytes from 0x3048b52c, each scored by
+  0x3001b390 against `refdef.vieworg` (0x30487a90), strength and fade at
+  +0x1c and +0x20; the strongest above 0 wins, as on 1.1 (VERIFIED (the
+  instructions)).
+- **A floor.** `[0x3048b5c0]`, when above that strength, replaces strength
+  and fade both (0x3001b5b1..0x3001b5ce, VERIFIED (the instructions)). The
+  entity pass zeroes it every frame (0x3001f901) and no other instruction
+  names it (VERIFIED, a search of the disassembly). It therefore reads 0
+  at the shake (INFERRED).
+- **No quake.** The phase `(2 * rand() / 32768 - 1) * pi` (0x3007bec0
+  1/32768, 0x3007bd88 pi) to 0x3048b5bc, nothing else (VERIFIED (the
+  instructions), 0x3001b5e3..0x3001b606).
+- **The jitter.** The strength capped at 1.0 (0x3001b610..0x3001b621),
+  times 0.8 (0x3007bdf0) is the reach; three `rand()` draws (0x3005b879,
+  msvcrt's LCG on the thread's `_holdrand`, VERIFIED (the instructions))
+  each give `(2 * rand() / 32768 - 1) * reach`, added to
+  `refdef.vieworg` x, y and z in that order (0x3001b629..0x3001b695,
+  VERIFIED (the instructions)). So the eye moves up to 0.8 units an axis
+  at full strength, a fresh draw each shaking frame (INFERRED, the
+  arithmetic).
+- **The angles.** Then 1.1's three waves on the refdef's angles: `sin(t *
+  {25.13, 47.12, 37.70} + phase) * strength * fade * {18, 16, 10}`, `t`
+  `cg.time * 0.0016666667` (0x3007bf18, 0x3007bf14, 0x3007bf0c,
+  0x3007bf08, 0x3007bf10, 0x3007bf00, 0x3007bda4; VERIFIED (the
+  instructions), 0x3001b69b..0x3001b716).
+- 1.1's 0x30017f00 writes only the phase (0x3020d084) and the three angles
+  (0x302095cc..0x302095d4) and calls `rand()` once, for the phase
+  (VERIFIED (the instructions), 1.1 `cgame_mp_x86.dll`
+  0x30017f00..0x30018060).
+
+vcod: `play::quake::Quakes::shake_uo` adds the offset on a UO connection
+(`live_frame.rs` moves the camera by it), drawing from the phase's
+`MsvcRand`; `a_uo_shake_jitters_the_eye_within_its_strength` pins the
+draws. The floor is left out, being 0.
+
 ### 19.2 Client-traced rounds
 
 A vehicle MG's round (`CMD_VEH_FireTurret` 0x8ee02, `CMD_VEH_FireAltTurret`
@@ -2757,6 +2800,71 @@ reaches it (VERIFIED, a search of the `pakuo` and `uomappack00` scripts).
   entity at the render clock. vcod-server's purchase spawns no
   `script_vehicle_owner_icon` (no spawn function for the classname).
 
+#### 19.4.2 The objective pointers from a seat
+
+`CG_OwnerDraw` subtracts 4 from the id before its table, so owner draw 86
+is entry 82, 0x300324cb, which calls 0x3002fe70 (VERIFIED (the
+instructions), 0x3003210b and the tables at 0x300326e8 and 0x30032648;
+entries 16 and 85 land on the stance draw 0x3002efc0 and the compass
+vehicles 0x30016c00, as 19.4 has them).
+
+- **The loop.** 16 objectives from `+0x644` of the snapshot `[0x30459160]`
+  points at, 0x1c bytes each; only state 4 draws. The target is
+  `lerpOrigin` (`cent+0x208`) of the objective's entity when its `+0x10`
+  is not 0x3ff, else its origin at `+4` (VERIFIED (the instructions),
+  0x3002fef0..0x3002ff4d). `cent+0x208` is `lerpOrigin`: the owner icon's
+  draw copies `pos.trBase` there (0x30021560, VERIFIED (the
+  instructions)).
+- **The reference.** When that snapshot's `eFlags` (`+0x90`, the
+  playerstate's +0x84) hold 0x100000 and its `+0x5c8` (`viewlocked_entNum`,
+  ps +0x5bc) is not 0x3ff, the delta is the target less that entity's
+  `lerpOrigin`; otherwise less `refdef.vieworg` (0x30487a90) (VERIFIED (the
+  instructions), 0x3002ff51..0x3002ffc3). The same delta gives the bearing
+  (`vectoyaw` 0x30049de0 less the pointer yaw 0x3048b5d4), the range (the
+  xy length) and the height the `_up` and `_down` suffixes test
+  (`[0x30456448]` above, `[0x3044fba8]` below, 0x300301ef..0x3003022b)
+  (VERIFIED (the instructions)).
+- A seated rider's `viewlocked_entNum` names his vehicle, the entity the
+  seat status draws read (19.4, vehicle status), so from a seat the
+  pointers measure from the vehicle's drawn origin, popped out of the hatch
+  or not (INFERRED). The compass friends
+  (0x30016570) and vehicles (0x30016c00) measure from `refdef.vieworg`
+  (0x30016926, 0x30016f49; VERIFIED (the instructions)).
+- **vcod.** `hud::uo::UoView::objective_from` carries the vehicle's drawn
+  origin (`HudFrame::entity_origin`) under `EF_IN_VEHICLE_V22`, and the
+  compass measures objectives from it, the eye otherwise.
+  `a_seated_uo_objective_pointer_measures_from_the_vehicle` pins it.
+
+#### 19.4.3 The prone-blocked notice and a death
+
+UO's stance draw keeps 1.1's notice (`cod11-hud-protocol.md` 9.9,
+0x30023ff5): with the predicted `pm_flags` (0x304831d0) bit 0x8000 and the
+end `[0x30085da8]` below `cg.time` (0x304831b0), the end becomes `cg.time
++ 1500` (0x3002f066..0x3002f090, VERIFIED (the instructions)). Then, while
+the end is ahead, `test byte [0x304877c4], 1` sets it to -1
+(0x3002f09e..0x3002f0aa) before the draw tests it again (0x3002f0b0)
+(VERIFIED (the instructions)).
+
+- **What 0x304877c4 is.** The entity pass 0x3001f810 runs 0x30006590 with
+  the predicted playerstate (`edi` 0x304831c4) into 0x304877bc (`esi`),
+  then copies 0x3d dwords from 0x304877bc to 0x304876c8 (0x3001fa0c..
+  0x3001fa50, VERIFIED (the instructions)). 0x30006590 writes the ps's
+  `eFlags` (+0x84) to the entity's +8, then sets bit 0 when `pm_type` (+4)
+  is 6 or more and clears it otherwise (0x300066a3..0x30006713, VERIFIED
+  (the instructions)). With the entity state 0xf4 bytes (19.5), 0x304876c8
+  and 0x304877bc are the predicted player entity's `currentState` and
+  `nextState`, and 0x304877c4 is `nextState.eFlags` (INFERRED, the
+  offsets). So the test reads `EF_DEAD` (1) off this frame's predicted
+  playerstate, set for `pm_type` 6 and 7 (INFERRED).
+- **What it does.** A death ends a running notice; none starts while
+  dead, the end being reset each frame the flag is up; a flag still up
+  after the respawn starts a fresh 1.5 s (INFERRED, the control flow). 1.1
+  makes no such test (`cod11-hud-protocol.md` 9.9).
+- **vcod.** `ProneBlocked::step` takes `dead` on a UO connection, read
+  as `pm_type` 6 or 7 off the drawn playerstate.
+  `a_uo_death_ends_the_prone_blocked_notice` pins it. vcod's HUD draws
+  for a dead player (`draws_native_hud`), so the reset is reachable.
+
 ### 19.5 The turret view
 
 Read off the UO cgame disassembly over 0x30041550..0x30041a2c, called from
@@ -2821,8 +2929,9 @@ angles and 0x30487a90 its origin.
   gun) and trap 0xae (VERIFIED, 0x30022080..0x300220dd). In `CoDUOMP.exe`
   trap 0xab is 0x401ca0, which compares the DObj's +8 against the counter
   0x4927eb0, stamps the counter and drops the DObj's skeleton (VERIFIED (the instructions)). 0x401c50 and 0x419fe0 bump that counter (VERIFIED (the instructions)).
-  The frame 0x30042160 calls the view 0x30041a30 at 0x300425ba and the
-  entity pass 0x3001b550 at 0x300425ca (VERIFIED (the instructions)). INFERRED from
+  The frame 0x30042160 calls the view 0x30041a30 at 0x300425ba, the quake
+  shake 0x3001b550 at 0x300425ca (19.1.1) and the entity pass 0x3001f810
+  at 0x30042611 (VERIFIED (the instructions)). INFERRED from
   those:
   - the drop runs only when the stamp differs, and 0x419fe0 bumps under the
     connected state 6 once a client frame, so the first bone asked for in a
@@ -3026,9 +3135,10 @@ wire's, as `event_dump` prints them.
   enters the snapshot"). A tank shell that strikes within its first step is
   first sent exploded, `*-uo-tank.bin`'s second shell among them, and plays
   (`the_uo_tank_capture_shell_explodes_on_the_tank_row`).
-- Not done: the stance owner draw's prone-blocked reset on `EF_DEAD`, the
-  objective pointers' vehicle reference, UO's view jitter in the shake,
-  `sprint_breath_last` (no alias). No capture holds an explode on a vehicle,
+- The shake's eye jitter (19.1.1), the objective pointers' vehicle
+  reference (19.4.2) and the prone-blocked notice's reset on `EF_DEAD`
+  (19.4.3).
+- Not done: `sprint_breath_last` (no alias). No capture holds an explode on a vehicle,
   so the `vehicle` column and the server's 0x100000 rest on the decompiles
   (coduo-vehicles.md 14).
 

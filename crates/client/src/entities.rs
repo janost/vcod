@@ -1062,31 +1062,33 @@ fn gunner_legs_seconds(
     legs.seconds_of(wires.0, at.clock_ms)
 }
 
-/// A rider's seat node and leaves this frame, and those of the node the
-/// last seat change left.
+/// A rider's seat node and leaves this frame, and those of every node a
+/// legs change left, newest first.
 #[derive(Clone, Default)]
 struct SeatLeaves {
     goal: Option<(usize, Vec<(usize, f32)>)>,
-    left: Option<(usize, Vec<(usize, f32)>)>,
+    left: Vec<(usize, Vec<(usize, f32)>)>,
 }
 
 impl SeatLeaves {
-    /// This frame's seat goal, then the leaves of the node the last seat
-    /// change left, which the old legs clip fades out on: nothing in the
-    /// cgame clears them (coduo-vehicles.md 13.7, "The glide back").
+    /// This frame's seat goal, then each left node's leaves at the goals
+    /// last set under it, which its fading legs clip plays on: the cgame's
+    /// legs change clears the old node alone and its seat blend clears only
+    /// the current node's children (coduo-vehicles.md 13.7.1).
     fn next(
         &mut self,
         goal: Option<(usize, Vec<(usize, f32)>)>,
     ) -> Vec<(usize, Vec<(usize, f32)>)> {
         let node = goal.as_ref().map(|g| g.0);
-        if self.goal.as_ref().map(|g| g.0) != node {
-            self.left = self.goal.take();
+        if self.goal.as_ref().map(|g| g.0) != node
+            && let Some(old) = self.goal.take()
+        {
+            self.left.retain(|l| l.0 != old.0);
+            self.left.insert(0, old);
         }
-        if self.left.as_ref().is_some_and(|g| Some(g.0) == node) {
-            self.left = None;
-        }
+        self.left.retain(|l| Some(l.0) != node);
         self.goal = goal.clone();
-        goal.into_iter().chain(self.left.clone()).collect()
+        goal.into_iter().chain(self.left.iter().cloned()).collect()
     }
 }
 
@@ -3046,8 +3048,9 @@ mod tests {
         }
     }
 
-    /// A seat change keeps the leaves of the node it left beside the new
-    /// seat's, until the rider is back on that node.
+    /// A legs change keeps the leaves of every node it left beside the
+    /// current seat's, at the goals last set there, until the rider is back
+    /// on that node: one left two changes ago still fades on its own.
     #[test]
     fn a_seat_change_keeps_the_left_nodes_leaves() {
         let mut s = SeatLeaves::default();
@@ -3062,13 +3065,23 @@ mod tests {
         let jeep = (273, vec![(276, 1.0)]);
         assert_eq!(
             s.next(Some(jeep.clone())),
-            vec![jeep.clone()],
-            "the left node moves on"
+            vec![jeep.clone(), gunner.clone()],
+            "nothing clears the gunner's"
         );
-        assert_eq!(s.next(Some(gunner.clone())), vec![gunner.clone(), jeep]);
+        let steer = (273, vec![(276, 0.5), (277, 0.5)]);
+        assert_eq!(
+            s.next(Some(steer.clone())),
+            vec![steer.clone(), gunner.clone()]
+        );
         assert_eq!(
             s.next(Some(gunner.clone())),
-            vec![gunner.clone(), (273, vec![(276, 1.0)])]
+            vec![gunner.clone(), steer.clone()],
+            "the jeep's node keeps its last goals"
+        );
+        let idle = (280, vec![(282, 1.0)]);
+        assert_eq!(
+            s.next(Some(idle.clone())),
+            vec![idle.clone(), gunner.clone(), steer.clone()]
         );
     }
 

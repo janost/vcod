@@ -1113,7 +1113,8 @@ impl LiveCx<'_> {
         // The quake shakes whatever view that left
         // (cgame 0x30033da9, after `CG_CalcViewValues`).
         if let Some(now) = render_time {
-            let [sp, sy, sr] = view.shake(now, cam.pos);
+            let ([sp, sy, sr], jitter) = view.shake(now, cam.pos, p.is_uo());
+            cam.pos += jitter;
             cam.pitch -= sp.to_radians();
             cam.yaw += sy.to_radians();
             view_roll += sr.to_radians();

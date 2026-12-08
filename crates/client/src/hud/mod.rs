@@ -1105,6 +1105,9 @@ fn uo_view(ps: &PlayerState, eflags: i32, f: &HudFrame) -> uo::UoView {
         fatigue: ps.field_f32(p, "fatigueScale"),
         seat,
         vehicles: compass_vehicles(ps, f),
+        objective_from: (eflags & EF_IN_VEHICLE_V22 != 0)
+            .then(|| (f.entity_origin)(int("viewlocked_entNum")))
+            .flatten(),
     }
 }
 
