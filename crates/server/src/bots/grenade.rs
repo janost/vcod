@@ -299,6 +299,9 @@ impl Bot {
                 spoon,
             };
         } else {
+            if self.throw_at.is_some() && self.throw_at == self.room_thrown {
+                self.room_throws += 1;
+            }
             self.end_throw();
             // The release; the next stage walks the byte back to the rifle.
             self.throws += 1;
