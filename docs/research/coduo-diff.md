@@ -1557,8 +1557,8 @@ additions (VERIFIED (the instructions), 0x3001b550..0x3001b71f):
 - **A floor.** `[0x3048b5c0]`, when above that strength, replaces strength
   and fade both (0x3001b5b1..0x3001b5ce, VERIFIED (the instructions)). The
   entity pass zeroes it every frame (0x3001f901) and no other instruction
-  names it (VERIFIED, a search of the disassembly), so it reads 0 at the
-  shake (INFERRED).
+  names it (VERIFIED, a search of the disassembly). It therefore reads 0
+  at the shake (INFERRED).
 - **No quake.** The phase `(2 * rand() / 32768 - 1) * pi` (0x3007bec0
   1/32768, 0x3007bd88 pi) to 0x3048b5bc, nothing else (VERIFIED (the
   instructions), 0x3001b5e3..0x3001b606).
