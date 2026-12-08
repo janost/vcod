@@ -2031,31 +2031,153 @@ All CoDMP.exe 1.1.
   0x4e67a0 it walks the batch's indices three at a time
   (0x4e6800..0x4e68d1), subtracts the view origin (0x16d8b48..0x16d8b50)
   from each corner and hands the triangle to 0x4e6450. INFERRED: Q3's
-  `RB_ClipSkyPolygons`, so the box (0x4e6a30) and the cloud layer
-  (0x4e73f0) draw over each side's bounds of the projected sky triangles
-  only, and a culled region outside those bounds shows the clear colour:
-  under linear fog the raw fog colour (cod11-gamma.md 5).
+  `RB_ClipSkyPolygons`. What the box and the cloud layer draw from it,
+  and what shows where neither draws, is 8.4.2.
 
 vcod (`vis::far_plane`, `vis::Frustum::with_far`): on a CoD1 world the
 far plane, a non-zero `r_zfar` or else a linear fog's end, moves the
 camera frustum's far plane for the cell walk, the static models and the
 coronas, and picks the sky add for the sun's gate (`sun::sky_drawn`); a
-set `r_zfar` is also the fog's end in the camera uniform. vcod draws the
-whole farbox and dome every frame, so a region the plane empties always
-shows the sky, where retail shows the clear colour outside the sky
-triangles' bounds. Measured on lavapipe at 320 by 192 under each map's
+set `r_zfar` is also the fog's end in the camera uniform. What a region
+the plane empties shows is 8.4.2. Measured on lavapipe at 320 by 192 under each map's
 own `setCullFog`, from every other TDM spawn at eye height and 600, 1500
 and 3000 units above it, eight yaws each, the most pixels the cull
 changed in one frame: none on mp_depot, mp_dawnville, mp_powcamp,
 mp_railyard and mp_ship, 2 on mp_rocket, 57 on mp_hurtgen (at eye
 height), 181 on mp_harbor (600 up), 827 on mp_brecourt and 6348 on
 mp_pavlov (3000 up). What it drops at eye height is hidden behind nearer
-soups or fully fogged against a sky of about the fog's colour. On
-mp_brecourt from 3000 up a hill past the end gives way to the farbox's
-band below the horizon, where retail may show the clear colour instead.
-From 1200 units above mp_pavlov its ruins past the end give way to the
+soups or fully fogged against a sky of about the fog's colour. The
+3000-up views and pavlov's below sit above the map's sky ceiling, outside
+the world (8.4.2). From 1200 units above mp_pavlov its ruins past the end give way to the
 sky (`cheat_cvars_live::cod1_linear_fog_end_culls_the_world_walk`), one
 byte at most, since its fog matches the sky's horizon.
+
+#### 8.4.2 The sky's cells and the clear colour
+
+All CoDMP.exe 1.1. The sky stage iterator is 0x4e84d0 (8.4.1).
+
+- VERIFIED (the instructions), 0x4e84d0..0x4e8545, its gates: with
+  `r_fastsky` set (pointer 0x16c389c, registered at 0x4b3925 from the
+  name 0x557f5c, default "0") it draws the sun alone (0x4e83f0) when
+  `r_drawSun` (0x16c377c, name 0x557f50) is set and returns
+  (0x4e84d5..0x4e8508). Where 0x16dca54 is set (0x4e9de7 sets it when a
+  scene's refdef flags hold 8) a view without flag 8 in 0x16d8a0c draws
+  no sky (0x4e8509..0x4e8519). A view's own fog (0x16d8d98 set) takes its
+  flag 0x16d8d9c for the `drawsky` test (0x4e851f..0x4e852d); otherwise
+  8.4.1's `+0x34` test.
+- VERIFIED (the instructions), 0x4e67a0: 9999.0 (0x461c3c00) into the
+  six floats at 0x11dae08 and at 0x11dae20, -9999.0 (0xc61c3c00) into
+  those at 0x11dae38 and 0x11dae50.
+- VERIFIED (the instructions), 0x4e6450, the clip: more than 62 points is
+  an error (`cmp $0x3e`, 0x4e645e; string 0x54c660 "ClipSkyPolygon:
+  MAX_CLIP_VERTS"). At stage 6 the polygon goes to 0x4e61d0
+  (0x4e647b..0x4e6496). Otherwise each point's dot with that stage's
+  plane, of the six at 0x571468 ({1,1,0}, {1,-1,0}, {0,-1,1}, {0,1,1},
+  {1,0,1}, {-1,0,1}), sorts it front above 0.1 (0x568fac), back below
+  -0.1 (0x568fb0), on between (0x4e64d0..0x4e6534). A polygon short of
+  a front or a back point goes on to the next stage whole
+  (0x4e6536..0x4e6544, 0x4e6773..0x4e677e). Else an on point goes into
+  both halves, an edge from front to back adds the point at
+  `d0 / (d0 - d1)` along it to both, and each half is clipped at the next
+  stage (0x4e65c0..0x4e6763).
+- VERIFIED (the instructions), 0x4e61d0, the add: the points' sum picks
+  the side by its largest absolute component, compared strictly, and that
+  component's sign: +x 0, -x 1, +y 2, -y 3, +z 4, -z 5
+  (0x4e62ad..0x4e633d). Each point is divided by its depth along the side
+  through `vec_to_st` at 0x5714b0 ({-2,3,1}, {2,3,-1}, {1,3,2},
+  {-1,3,-2}, {-2,-1,3}, {-2,1,-3}); a point whose depth is below 0.001
+  (the double at 0x568ea8) is skipped, and the rest widen the side's s
+  range (0x11dae08, 0x11dae38) and t range (0x11dae20, 0x11dae50)
+  (0x4e633d..0x4e643a).
+- INFERRED: 0x4e6450 and 0x4e61d0 are Q3's `ClipSkyPolygon` and
+  `AddSkyPolygon` by shape; the two tables equal its `sky_clip` and
+  `vec_to_st`.
+- VERIFIED (the instructions), 0x4e6a30, the box: per side each of the
+  four values becomes floor (0x525630, the mins) or ceil (0x5252a0, the
+  maxs) of itself times 4.0 (0x569080), times 0.25 (0x568ed0), stored
+  back (0x4e6c40..0x4e6cdd). A side whose s min is not below its s max,
+  or t min below t max, draws nothing (0x4e6cd5..0x4e6cfb). Otherwise the
+  four times 4, clamped to -4..4 and moved up by 4 (0x4e6d01..0x4e6d9d),
+  bound the cells it indexes: one GL_QUADS quad (mode 7) a cell over a
+  9 by 9 vertex grid a side, vertex `side * 81 + t * 9 + s`
+  (0x4e6da0..0x4e6e53). The side's image is the shader's `+0x64` (or
+  `+0x7c` for the inner box) at `sky_texorder` 0x5713b0 ({0,2,1,3,4,5}).
+- VERIFIED (the instructions), 0x4e73f0, the clouds: when the shader's
+  cloud height `+0x60` is not 0, each of up to 8 stages runs 0x4e71d0,
+  which takes sides 0 to 4 (side 5 never, 0x4e71e0), rounds and tests
+  them as the box does (0x4e71e9..0x4e729c), clamps them to -4..4
+  (0x4e72a2..0x4e73b4) and has 0x4e6f80 emit the vertices and quads of
+  those cells alone (0x4e6f97..0x4e71bd).
+- VERIFIED (the instructions), 0x4e859d..0x4e8661: the iterator draws
+  under `glDepthRange` 1, 1 (0, 0 under `r_showsky`, 0x16c39ec) with
+  `GL_FOG` off: the box (0x4e6a30 with 0) when `+0x64` is set and not
+  0x16c4d58, the sun under `r_drawSun`, the clouds, the inner box (with
+  1), then 0x4d2a80 and `glDepthRange` 0, 1. The qgl slots are named by
+  their `GetProcAddress` strings: `glDepthRange` 0x16c46bc
+  (0x4c9065..0x4c907e), `glClear` 0x16c46a4 (0x4c8b8d..0x4c8ba4),
+  `glClearColor` 0x16c4838 (0x4c8bbc..0x4c8bdf).
+- INFERRED from those: per side, the box and the clouds cover the grid
+  cells under the bounding rectangle of the frame's sky triangles, a
+  cell touched at all drawn whole. A region outside every such cell is
+  drawn by the world or by nothing.
+- VERIFIED (the instructions), 0x4d60f0, the view's clear (0x4d6373):
+  depth always (0x4d6193), stencil under `cg_shadows` 2 (0x16c36f8) or
+  `r_measureOverdraw` (0x16c370c) (0x4d6159..0x4d6179), depth alone under
+  `r_uifullscreen` (0x16c3800, 0x4d617e..0x4d618e). Colour
+  (`GL_COLOR_BUFFER_BIT`, 0x4000), with 0x16dca54 clear:
+  - never with refdef flag 1 (0x4d62ee..0x4d62f9);
+  - always under `r_fastsky`, to the current fog's colour
+    (0x16c4c50..0x16c4c5c) when that fog is set (0x16c4c70), else
+    `identityLight * 0.5` grey (0x4d625b..0x4d6277) (0x4d62fb..0x4d6333);
+  - with `r_fastsky` 0, only when the current fog is set and its `+0x38`
+    word (0x16c4c78) is not 0 (0x4d633b..0x4d6368).
+  The 0x16dca54 branches (0x4d61a1..0x4d62e9) are not read here.
+- VERIFIED (the instructions), 0x4d2b50, the fog slot setter: every slot
+  it fills gets its colour unscaled (`+0x10..+0x18`, 0x4d2b86..0x4d2ba4),
+  `+0x34` 1 and `+0x38` 0 (0x4d2bca..0x4d2bd0). The fade 0x4d39e0 sets
+  the current record's `+0x38` when either end's is set
+  (0x4d3b7d..0x4d3b8d). The image's other references to the slot table
+  0x16c4b00..0x16c4cff are reads, whole-record copies (0x4d2d1e,
+  0x4d2d67, 0x50084a, 0x50086d), a slot's zero fill (0x4d2c42) and the
+  world load's zeroing of the set flags (0x4dd071..0x4dd089). INFERRED: 0x4d2b50 is RTCW's `R_SetFog` by shape,
+  `+0x38` its `clearscreen`, which nothing in MP sets.
+- VERIFIED (the instructions), the image's other `glClear` calls:
+  0x4d6064 (refdef flag 4, colour), 0x4d8390 (`r_clear`, 0x16c380c, name
+  0x557be0, default "0": colour and depth, the clear colour
+  `identityLight, 0, identityLight * 0.5`) and 0x4d83b8 (colour, under
+  0x16c36bc before an image dump).
+- INFERRED: so a stock world frame, `r_fastsky` 0 and `r_clear` 0, clears
+  no colour. A pixel neither the world nor the sky's cells draw keeps what
+  the back buffer held, the hall-of-mirrors smear, and shows no fog
+  colour. The fog colour is the clear only under `r_fastsky`
+  (cod11-gamma.md 5).
+
+vcod (`sky::SkyBounds`, `Renderer::draw_sky`): on a CoD1 world each frame
+clips the triangles of the sky soups retail lists, those the walk drew
+and those wholly past the far plane (`sun::past_far_plane`), into the
+six sides' bounds, and draws the farbox's and dome's cells under them
+alone, as index ranges over its 8 by 8 meshes, the grids retail's. Where
+neither world nor sky draws, vcod keeps its clear: a linear fog's colour,
+else steel blue, a stand-in for retail's stale pixels. Measured on
+lavapipe at 320 by 192 under each map's own `setCullFog` (mp_chateau has
+none), from four TDM spawns at eye height and 600, 1500 and 3000 units
+above it, eight yaws each, cells against the whole sky. Inside the world
+(below `models[0]`'s top): at eye height only mp_harbor changed, 161
+pixels at most in 2 of 32 frames, none by more than 8 in a channel,
+where a crack showed the fogged farbox and now the fog colour, a shade
+apart. At 600 up, mp_brecourt 8, mp_dawnville 5157, mp_harbor 588 and
+mp_railyard 1373 at most, all but brecourt's within 8 a channel. At 1500
+up, a little under the ceiling, mp_carentan (31 of 32 frames, up to 9169
+pixels: ground) and mp_dawnville (24 of 32, up to half the frame: the
+sky above the horizon) show the clear colour where the walk reaches
+neither world nor a sky soup and the whole farbox used to fill in.
+mp_depot, mp_hurtgen, mp_powcamp, mp_rocket, mp_pavlov and mp_ship
+change in no frame inside the world. Above a map's sky ceiling every map
+changes, up to the whole frame: the ceiling lies below the eye, so no
+cell covers the sky above the horizon. 8.4.1's views from 3000 up are
+such views (mp_brecourt's ceiling is at 1472, mp_pavlov's at 1224).
+`cheat_cvars_live::cod1_culled_world_outside_the_sky_cells_shows_the_clear_colour`
+draws mp_brecourt from 1350 up under a red fog ending at 2000.
 
 ### 8.5 Coronas
 
