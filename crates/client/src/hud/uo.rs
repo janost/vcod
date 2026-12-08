@@ -26,6 +26,10 @@ pub struct UoView {
     pub seat: Option<Seat>,
     /// Friendly vehicles for the compass.
     pub vehicles: Vec<VehicleSighting>,
+    /// From a seat (`eFlags` 0x100000, popped out or not), the drawn origin
+    /// of the vehicle `viewlocked_entNum` names: the objective pointers
+    /// measure from it, not the eye (coduo-diff.md 19.4.2).
+    pub objective_from: Option<[f32; 3]>,
 }
 
 /// The seat the view sits in (`ps.vehPos`, `ps.vehType`) and the vehicle

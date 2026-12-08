@@ -216,7 +216,9 @@ impl PlayerHud {
             match (&p.uo, seat) {
                 (_, Some(seat)) => uo::vehicle_status(seat, p.view_yaw, &v.left(), out),
                 (uo, None) => {
-                    if let Some(alpha) = self.prone_blocked.step(p.prone_blocked, now) {
+                    // Within the drawn HUD, not alive is `pm_type` 6 or 7, `EF_DEAD`.
+                    let dead = uo.is_some() && !p.alive;
+                    if let Some(alpha) = self.prone_blocked.step(p.prone_blocked, dead, now) {
                         prone_blocked(cx, alpha, &v, out);
                     }
                     if let Some(alpha) = self.stance.hint_alpha(now) {
@@ -499,9 +501,14 @@ struct ProneBlocked {
 }
 
 impl ProneBlocked {
-    fn step(&mut self, blocked: bool, now: i32) -> Option<f32> {
+    /// `dead`: UO's draw drops a running notice while the predicted body is
+    /// dead (coduo-diff.md 19.4.3); 1.1's has no such test.
+    fn step(&mut self, blocked: bool, dead: bool, now: i32) -> Option<f32> {
         if blocked && self.until < now {
             self.until = now + 1500;
+        }
+        if dead && self.until > now {
+            self.until = -1;
         }
         let left = self.until - now;
         // 0.36 degrees a ms: |sin| peaks three times in 1.5 s.
@@ -948,17 +955,21 @@ fn compass(
     ));
     friends.build(now, p.client_num, (p.view_yaw, p.eye), v, out);
 
+    let from =
+        p.uo.as_ref()
+            .and_then(|uo| uo.objective_from)
+            .unwrap_or(p.eye);
     for obj in p.objectives.iter().filter(|o| o.state == 4) {
         let target = match obj.ent_num {
             0x3ff => None,
             n => (cx.entity_origin)(n),
         }
         .unwrap_or_else(|| obj.origin_f32());
-        let Some(icon) = objective_icon(cx.configstrings, cx.cs, obj.icon, target[2] - p.eye[2])
+        let Some(icon) = objective_icon(cx.configstrings, cx.cs, obj.icon, target[2] - from[2])
         else {
             continue;
         };
-        let (ix, iy) = compass_point(p.view_yaw, p.eye, target);
+        let (ix, iy) = compass_point(p.view_yaw, from, target);
         out.push(v.quad(ix - 10.0, iy - 10.0, 20.0, 20.0, WHITE, &icon));
     }
 }
@@ -1878,13 +1889,31 @@ mod tests {
     #[test]
     fn the_prone_blocked_notice_blinks_for_a_second_and_a_half() {
         let mut b = ProneBlocked::default();
-        assert_eq!(b.step(false, 1_000), None);
+        assert_eq!(b.step(false, false, 1_000), None);
         // Armed when the flag is seen; held flags do not re-arm it early.
-        assert!(b.step(true, 2_000).is_some_and(|a| close(a, 0.0)));
-        assert!(b.step(true, 2_250).is_some_and(|a| close(a, 1.0)));
-        assert!(b.step(false, 2_500).is_some_and(|a| close(a, 0.0)));
-        assert_eq!(b.step(false, 3_500), None);
-        assert!(b.step(true, 3_600).is_some(), "re-armed once it ran out");
+        assert!(b.step(true, false, 2_000).is_some_and(|a| close(a, 0.0)));
+        assert!(b.step(true, false, 2_250).is_some_and(|a| close(a, 1.0)));
+        assert!(b.step(false, false, 2_500).is_some_and(|a| close(a, 0.0)));
+        assert_eq!(b.step(false, false, 3_500), None);
+        assert!(
+            b.step(true, false, 3_600).is_some(),
+            "re-armed once it ran out"
+        );
+    }
+
+    /// UO's stance draw (0x3002f09e) sets the notice's end to -1 while
+    /// `EF_DEAD` is up: a death ends a running notice, none shows while
+    /// dead, and a flag still up after the respawn arms a fresh 1.5 s.
+    #[test]
+    fn a_uo_death_ends_the_prone_blocked_notice() {
+        let mut b = ProneBlocked::default();
+        assert!(b.step(true, false, 2_000).is_some());
+        assert_eq!(b.step(false, true, 2_300), None);
+        assert_eq!(b.step(true, true, 2_400), None);
+        assert_eq!(b.until, -1);
+        let alpha = b.step(true, false, 2_500).expect("armed again");
+        assert!(close(alpha, 0.0));
+        assert_eq!(b.until, 4_000);
     }
 
     #[test]
@@ -2263,6 +2292,72 @@ mod tests {
         assert!(close(x, 55.0 - 21.875) && close(y, 425.0), "{x} {y}");
         let (x, y) = compass_point(90.0, [0.0; 3], [0.0, 4096.0, 0.0]);
         assert!(close(x, 55.0) && close(y, 425.0 - 43.75), "{x} {y}");
+    }
+
+    /// UO's objective pointer (0x3002fe70) measures bearing, range and
+    /// height from the drawn vehicle while seated, not from the eye.
+    #[test]
+    fn a_seated_uo_objective_pointer_measures_from_the_vehicle() {
+        let layout = &vcod_common::net::protocol::CS_LAYOUT_V22;
+        let mut cs = vec![String::new(); 2048];
+        cs[layout.shaders() + 1] = "objective.tga".into();
+        let font = test_font();
+        let loc = Localized::default();
+        let origin = |_: i32| None;
+        let cx = Context {
+            weapons: &[],
+            configstrings: &cs,
+            cs: layout,
+            loc: &loc,
+            font: &font,
+            console_font: &font,
+            entity_origin: &origin,
+            bound_key: &|_| None,
+            draw: Default::default(),
+            scope: Default::default(),
+        };
+        let bits = |v: [f32; 3]| v.map(|f| f.to_bits() as i32);
+        let objective = Objective {
+            state: 4,
+            origin: bits([0.0, 512.0, 100.0]),
+            icon: 1,
+            ent_num: 0x3ff,
+            team_num: 0,
+        };
+        let ammo = [0i16; 64];
+        let icon = |from: Option<[f32; 3]>| {
+            let p = PlayerView {
+                eye: [0.0, 0.0, 60.0],
+                uo: Some(UoView {
+                    objective_from: from,
+                    ..Default::default()
+                }),
+                ..view(&ammo, std::slice::from_ref(&objective))
+            };
+            let mut out = Vec::new();
+            let mut friends = CompassFriends::default();
+            compass(
+                &p,
+                &cx,
+                0.0,
+                &mut friends,
+                0,
+                &Virtual::new((640.0, 480.0)),
+                &mut out,
+            );
+            let q = out.pop().expect("the pointer");
+            let c = (q.verts[0][0] + 10.0, q.verts[0][1] + 10.0);
+            (q.texture, c)
+        };
+        // On foot: 512 ahead-left of the eye, 40 up.
+        let (tex, (x, y)) = icon(None);
+        assert_eq!(tex, "objective");
+        assert!(close(x, 55.0 - 21.875) && close(y, 425.0), "{x} {y}");
+        // Seated in a vehicle 256 along y and 100 below: half the range,
+        // and 200 below the objective, so `_up`.
+        let (tex, (x, y)) = icon(Some([0.0, 256.0, -100.0]));
+        assert_eq!(tex, "objective_up");
+        assert!(close(x, 55.0 - 10.9375) && close(y, 425.0), "{x} {y}");
     }
 
     /// `0x30017250`: a hit from straight ahead flashes red for 500 ms, at
