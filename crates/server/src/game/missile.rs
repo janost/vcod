@@ -1445,12 +1445,14 @@ impl Missiles {
     /// Where a grenade [`Self::fire_grenade`] would throw from `origin` at
     /// `velocity` (the thrower moving at `carried`) stands after each frame
     /// of its flight up to `fuse_ms`, flown by [`Missile::step`] against
-    /// the world alone: no bodies, no script models, no launch tumble.
-    /// Cut short where its move ends on the sky. A bot's lob probe reads
-    /// the burst off it (`Server::lob_probe`).
+    /// the world and `models`: no bodies, no launch tumble. Cut short where
+    /// its move ends on the sky. A bot's lob probe reads the burst off it
+    /// (`Server::lob_probe`).
+    #[allow(clippy::too_many_arguments)]
     pub fn predict_flight(
         &self,
         world: &CollisionWorld,
+        models: &[crate::game::combat::PlacedModel],
         weapon: u8,
         origin: Vec3,
         velocity: Vec3,
@@ -1478,7 +1480,7 @@ impl Missiles {
         let mut now = 0;
         while now < fuse_ms {
             now += crate::server::FRAME_MS;
-            if m.step(Some(world), &[], &[], None, &mut draws, now) == Stepped::Freed {
+            if m.step(Some(world), &[], models, None, &mut draws, now) == Stepped::Freed {
                 break;
             }
             at.push(m.origin);
@@ -2523,6 +2525,49 @@ mod tests {
                 m.origin
             );
         }
+    }
+
+    /// A predicted flight lands on a script model as the thrown frag does:
+    /// a `bas` bunker's roof stops the lob probe's frag, which flew on
+    /// through it to the ground (bot-objectives.md 7.2.1).
+    #[test]
+    fn a_predicted_flight_lands_on_a_script_model() {
+        let world = vcod_common::collision::test_world(&[]);
+        let (a, b, c, d) = (
+            Vec3::new(-64.0, -64.0, 0.0),
+            Vec3::new(64.0, -64.0, 0.0),
+            Vec3::new(64.0, 64.0, 0.0),
+            Vec3::new(-64.0, 64.0, 0.0),
+        );
+        let face = |tri| vcod_common::collision::ModelTri {
+            tri,
+            contents: 1,
+            surface_flags: 0,
+        };
+        let roof = crate::game::combat::PlacedModel {
+            id: EntId(200, 0),
+            origin: Vec3::new(0.0, 0.0, 100.0),
+            axis: glam::Mat3::IDENTITY,
+            tris: std::sync::Arc::from(vec![face([a, b, c]), face([a, c, d])]),
+            surfs: Default::default(),
+            owner: None,
+            takes_damage: false,
+            body: false,
+            bounds: None,
+        };
+        let ms = Missiles {
+            uo: true,
+            ..Missiles::default()
+        };
+        let rest = |models: &[crate::game::combat::PlacedModel]| {
+            let (from, down) = (Vec3::new(0.0, 0.0, 300.0), Vec3::new(0.0, 0.0, -300.0));
+            ms.predict_flight(&world, models, 0, from, down, Vec3::ZERO, 3000)
+                .last()
+                .unwrap()
+                .z
+        };
+        assert!(rest(std::slice::from_ref(&roof)) > 99.0);
+        assert!(rest(&[]) < 10.0);
     }
 
     /// A script model whose contents carry `CONTENTS_BODY` (a UO script's
