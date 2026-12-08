@@ -1491,7 +1491,9 @@ impl Renderer {
 
     /// Picks each placed instance's LOD from the view; one past its last LOD
     /// is not drawn (docs/research/xmodel-v14-format.md, "LOD selection").
-    /// Entities carry no refEntity scale. `time` is the frame's unwrapped
+    /// Entities carry no refEntity scale, as the cgame leaves it; an effect's
+    /// debris model is picked at 0 too, where retail divides by its size
+    /// (xmodel-v14-format.md 5.3.2). `time` is the frame's unwrapped
     /// clock, which an instance's own `shader_time` is taken against: the
     /// offset slides a stage uv whose phase is the unwrapped time's, and
     /// [`gpu_time`]'s wrap is a whole number of every shader cycle.
