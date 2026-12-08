@@ -135,7 +135,8 @@ pub fn rotation(angles: Vec3) -> Mat3 {
 }
 
 /// A `modelscale` of zero counts as unset, as q3map2's `FloatForKey` check
-/// reads it (unverified on retail). Also guards `bake`'s normal division.
+/// reads it. Retail keeps the zero (xmodel-v14-format.md 5.3.2); no stock
+/// map has one. Also guards `bake`'s normal division.
 fn scale_or_one(v: f32) -> f32 {
     if v.is_finite() && v != 0.0 { v } else { 1.0 }
 }
@@ -173,11 +174,11 @@ pub fn placements(entities: &str) -> Vec<Placement> {
         // "modelscale" seeds all axes, then "modelscale_vec" overwrites
         // them, as CoDMP.exe's drawn-model pass 0x4dbae0 does
         // (cod11-gsc-object-model.md, "The order of a block's keys"). Retail
-        // maps carry both keys.
+        // maps carry both keys. `modelscale` is read with `atof`, so
+        // mp_uo_stanjel's "1.25'" is 1.25 (xmodel-v14-format.md 5.3.2).
         let uniform = e
             .get("modelscale")
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .map_or(1.0, scale_or_one);
+            .map_or(1.0, |s| scale_or_one(crate::text::atof(s) as f32));
         let scale = e
             .get("modelscale_vec")
             .and_then(|s| bsp::parse_vec3(s))
@@ -994,6 +995,20 @@ mod tests {
         let zero =
             "{\n\"model\" \"xmodel/a\"\n\"modelscale\" \"0\"\n\"classname\" \"misc_model\"\n}";
         assert_eq!(placements(zero)[0].scale, Vec3::ONE);
+    }
+
+    /// Retail reads `modelscale` with `atof` (CoDMP.exe 0x4dbc5b, CoDUOMP.exe
+    /// 0x50cc5f): the stock typos keep their leading number.
+    #[test]
+    fn modelscale_takes_the_c_prefix() {
+        let ent = |v: &str| {
+            format!(
+                "{{\n\"model\" \"xmodel/a\"\n\"modelscale\" \"{v}\"\n\"classname\" \"misc_model\"\n}}"
+            )
+        };
+        for (v, want) in [("1.25'", 1.25), ("1..5", 1.0), ("2'", 2.0), ("1/5", 1.0)] {
+            assert_eq!(placements(&ent(v))[0].scale, Vec3::splat(want), "{v}");
+        }
     }
 
     #[test]

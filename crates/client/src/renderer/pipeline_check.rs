@@ -334,6 +334,49 @@ fn cod1_chateau_window_draws_through_its_blend() {
     }
 }
 
+/// mp_uo_stanjel's `grasstuft2` tufts (LODs to 1300 and 2300) carry
+/// `modelscale "1.25'"`, which retail's `atof` reads as 1.25: the frame's
+/// pick divides a tuft's LOD distance by it, so at 2600 it still draws its
+/// coarse LOD where an unscaled one is past its last (xmodel-v14-format.md
+/// 5.3.2).
+#[test]
+fn uo_scaled_prop_reads_its_lod_table_at_its_scale() {
+    let Some(root) = vcod_common::testing::install_root("COD_DIR", "cod1", "main") else {
+        return;
+    };
+    if !root.join("uo").is_dir() {
+        vcod_common::testing::skip("uo", "COD_DIR has no uo/");
+        return;
+    }
+    let fs = Pk3Fs::open_layered(&root.join("main"), Some(&root.join("uo"))).unwrap();
+    let data = fs
+        .read("maps/mp/mp_uo_stanjel.bsp")
+        .expect("UO's mp_uo_stanjel");
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let (i, tuft) = vcod_common::props::placements(&bsp.entities)
+        .into_iter()
+        .enumerate()
+        .find(|(_, p)| p.keys.get("modelscale").map(String::as_str) == Some("1.25'"))
+        .expect("a tuft at modelscale 1.25'");
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    r.load_world(&bsp, &fs).unwrap();
+    let lods = &r.world.as_ref().expect("a world").prop_lods[i];
+    assert_eq!(
+        (lods.scale, lods.dists.as_slice()),
+        (1.25, &[1300.0, 2300.0][..])
+    );
+    // the eye where the view reads the table at 2600 before the divide
+    let view = model::LodView::new(80.0, crate::camera::fov_y(80.0, r.aspect()), 1.0, 0.0);
+    let eye = tuft.origin + Vec3::Z * ((2600.0 - view.bias) / view.scale);
+    draw_view(&mut r, eye, 0.0);
+    assert_clean(&errors, "UO mp_uo_stanjel frame");
+    assert_eq!(r.world.as_ref().unwrap().prop_lod[i], Some(1));
+}
+
 /// mp_ship's broken bridge window (`textures/battleship/bridgewindowbroken`),
 /// blended past opaque with a `perLight` stage, under a light just in front of it:
 /// the window takes the dlight pass, and its light draws right after the
