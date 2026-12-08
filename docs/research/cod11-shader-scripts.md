@@ -2152,32 +2152,26 @@ All CoDMP.exe 1.1. The sky stage iterator is 0x4e84d0 (8.4.1).
   colour. The fog colour is the clear only under `r_fastsky`
   (cod11-gamma.md 5).
 
-vcod (`sky::SkyBounds`, `Renderer::draw_sky`): on a CoD1 world each frame
-clips the triangles of the sky soups retail lists, those the walk drew
-and those wholly past the far plane (`sun::past_far_plane`), into the
-six sides' bounds, and draws the farbox's and dome's cells under them
-alone, as index ranges over its 8 by 8 meshes, the grids retail's. Where
-neither world nor sky draws, vcod keeps its clear: a linear fog's colour,
-else steel blue, a stand-in for retail's stale pixels. Measured on
-lavapipe at 320 by 192 under each map's own `setCullFog` (mp_chateau has
-none), from four TDM spawns at eye height and 600, 1500 and 3000 units
-above it, eight yaws each, cells against the whole sky. Inside the world
-(below `models[0]`'s top): at eye height only mp_harbor changed, 161
-pixels at most in 2 of 32 frames, none by more than 8 in a channel,
-where a crack showed the fogged farbox and now the fog colour, a shade
-apart. At 600 up, mp_brecourt 8, mp_dawnville 5157, mp_harbor 588 and
-mp_railyard 1373 at most, all but brecourt's within 8 a channel. At 1500
-up, a little under the ceiling, mp_carentan (31 of 32 frames, up to 9169
-pixels: ground) and mp_dawnville (24 of 32, up to half the frame: the
-sky above the horizon) show the clear colour where the walk reaches
-neither world nor a sky soup and the whole farbox used to fill in.
-mp_depot, mp_hurtgen, mp_powcamp, mp_rocket, mp_pavlov and mp_ship
-change in no frame inside the world. Above a map's sky ceiling every map
-changes, up to the whole frame: the ceiling lies below the eye, so no
-cell covers the sky above the horizon. 8.4.1's views from 3000 up are
-such views (mp_brecourt's ceiling is at 1472, mp_pavlov's at 1224).
-`cheat_cvars_live::cod1_culled_world_outside_the_sky_cells_shows_the_clear_colour`
-draws mp_brecourt from 1350 up under a red fog ending at 2000.
+vcod (`Renderer::draw_sky`) draws the whole farbox and dome every frame on
+purpose, not the cells. Retail's cells leave stale pixels (hall of mirrors)
+wherever neither world nor sky draws, a glitch not worth reproducing, and
+the whole fill shows sky there instead. Inside the sky's cells the two give
+the same pixels. A port of the cells was built and measured on lavapipe at
+320 by 192 under each map's own `setCullFog` (mp_chateau has none), from
+four TDM spawns at eye height and 600, 1500 and 3000 units above it, eight
+yaws each, cells against the whole sky, with vcod's clear colour standing
+in for the stale pixels. Inside the world (below `models[0]`'s top): at eye
+height only mp_harbor changed, 161 pixels at most in 2 of 32 frames, none by
+more than 8 in a channel. At 600 up, mp_brecourt 8, mp_dawnville 5157,
+mp_harbor 588 and mp_railyard 1373 at most. At 1500 up, a little under the
+ceiling, mp_carentan (up to 9169 pixels: ground) and mp_dawnville (up to
+half the frame: the sky above the horizon) showed the clear colour where
+the walk reaches neither world nor a sky soup. mp_depot, mp_hurtgen,
+mp_powcamp, mp_rocket, mp_pavlov and mp_ship changed in no frame inside the
+world. Above a map's sky ceiling every map changed, up to the whole frame:
+the ceiling lies below the eye, so no cell covers the sky above the
+horizon. 8.4.1's views from 3000 up are such views (mp_brecourt's ceiling
+is at 1472, mp_pavlov's at 1224).
 
 ### 8.5 Coronas
 
