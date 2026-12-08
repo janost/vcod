@@ -471,9 +471,14 @@ impl OnlineView {
         self.quakes.start(q, now_ms);
     }
 
-    /// The quake shake on this frame's view, wire degrees.
-    pub fn shake(&mut self, now_ms: i32, eye: Vec3) -> [f32; 3] {
-        self.quakes.shake(now_ms, eye)
+    /// The quake shake on this frame's view, wire degrees, and the eye's
+    /// offset, which only United Offensive's moves (`uo`).
+    pub fn shake(&mut self, now_ms: i32, eye: Vec3, uo: bool) -> ([f32; 3], Vec3) {
+        if uo {
+            self.quakes.shake_uo(now_ms, eye)
+        } else {
+            (self.quakes.shake(now_ms, eye), Vec3::ZERO)
+        }
     }
 
     /// A landing of the drawn client ([`land_change`]) at the render clock.
