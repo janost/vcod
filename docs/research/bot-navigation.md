@@ -775,10 +775,12 @@ The server:
   deletes a breached base's walls, the only way to its charge. The
   rebuild takes the last build's walks where nothing changed (section
   2.5.1).
-- The copy keeps the mover poses, world copies and vehicles' collmap
-  instances where they stand, so a rebuild walks round a parked tank. The
-  cache keys on those too (`CollisionWorld::placements`) and keeps the
-  last 24 graphs; a graph is a function of its key
+- The copy keeps the mover poses and world copies where they stand, so a
+  rebuild walks round them. It leaves the vehicles' collmap instances
+  out (`nav::cache::job_collision`, section 3.13.89): the followers block
+  the nodes a parked one covers (section 3.5). The cache keys on the
+  placements too (`CollisionWorld::placements`) and keeps the last 24
+  graphs; a graph is a function of its key
   (`nav::cache::tests::the_cache_key_covers_every_placement`). Trap: keyed on the
   links alone, a test got whichever graph another test in the process had
   built round its own vehicles (VERIFIED, measured, UO mp_foy bas, seed 7:
@@ -2412,10 +2414,10 @@ the graph is untouched).
 
 ### 3.5 Parked vehicles
 
-The graph is built round the UO vehicles where they stand at the build
-(section 2, the copy keeps their collmap instances), and rebuilt only
-when the script's brush links change. A vehicle driven off and left
-somewhere else covers nodes the graph still offers.
+The graph is rebuilt only when the script's brush links change. Until
+section 3.13.89 each build walked round the UO vehicles where they
+stood at the build; since then it leaves them out (section 2). A
+vehicle parked anywhere covers nodes the graph offers.
 
 mp_cassino seed 23's crease. VERIFIED (measured, release `ship_stalls`
 `UO=1`, dm, master 3135508b, the trace and position tests on the

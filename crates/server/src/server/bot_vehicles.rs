@@ -1400,10 +1400,9 @@ impl ParkedVehicles {
 
 impl Server {
     /// Updates [`ParkedVehicles`] for this tick's vehicle poses. The graph
-    /// was built round the vehicles where they stood then; one driven off
-    /// and left over the graph's nodes covers them, and a bot walking that
-    /// way wedged between mp_cassino's stair at (426, -958, 60) and a
-    /// Panzer IV's rear (seed 23).
+    /// is built without the vehicles; one standing over its nodes covers
+    /// them, and a bot walking that way wedged between mp_cassino's stair
+    /// at (426, -958, 60) and a Panzer IV's rear (seed 23).
     pub(super) fn park_vehicles(&mut self) {
         let (Some(g), Some(world), Some(rt)) = (
             self.game.module.driver.nav.as_ref(),
