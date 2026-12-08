@@ -1906,6 +1906,7 @@ impl Cod4Client {
                 bones: None,
                 light_origin: origin + Vec3::Z * 4.0,
                 shader_time: None,
+                lod_scale: 0.0,
             });
         }
     }
@@ -2030,6 +2031,7 @@ impl Cod4Client {
                 bones,
                 light_origin: light_origin(d),
                 shader_time: None,
+                lod_scale: 0.0,
             });
         }
         // The effects' model elements (`FX_DrawElem_Model`, iw3mp.exe
@@ -2058,6 +2060,7 @@ impl Cod4Client {
                 bones: None,
                 light_origin: m.origin,
                 shader_time: None,
+                lod_scale: 0.0,
             });
         }
         self.vehicles.end();
@@ -2242,6 +2245,7 @@ impl Cod4Client {
                     bones: Some(skins),
                     light_origin,
                     shader_time: None,
+                    lod_scale: 0.0,
                 });
             }
             drawn.push(views[i].0);
