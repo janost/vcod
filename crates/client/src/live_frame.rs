@@ -1785,6 +1785,7 @@ impl LiveCx<'_> {
                     bones: None,
                     light_origin: m.origin,
                     shader_time: None,
+                    lod_scale: m.lod_scale,
                 });
             }
         }

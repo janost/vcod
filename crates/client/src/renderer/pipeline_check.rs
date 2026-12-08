@@ -154,6 +154,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             bones: None,
             light_origin: eye,
             shader_time: None,
+            lod_scale: 0.0,
         },
         DynamicModelInstance {
             model: handle,
@@ -161,6 +162,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             bones: Some(vec![glam::Mat4::IDENTITY; 40]),
             light_origin: eye,
             shader_time: Some(2.0),
+            lod_scale: 0.0,
         },
     ]);
     let (models, _) = crate::viewmodel::load_view_weapon(&fs, "kar98k_mp", None).unwrap();
@@ -245,6 +247,7 @@ fn cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass() {
             bones: None,
             light_origin: at.0,
             shader_time: None,
+            lod_scale: 0.0,
         }]);
         let mut shot = |direct: bool, prepass: bool| {
             r.swap_direct = direct;
@@ -375,6 +378,50 @@ fn uo_scaled_prop_reads_its_lod_table_at_its_scale() {
     draw_view(&mut r, eye, 0.0);
     assert_clean(&errors, "UO mp_uo_stanjel frame");
     assert_eq!(r.world.as_ref().unwrap().prop_lod[i], Some(1));
+}
+
+/// An effect's debris model reads its LOD table at `lodDist / size`, its
+/// size being the refEntity's +0x40 (CoDMP.exe 0x48fb71..0x48fb7b): at
+/// one and a half times its first LOD distance the unscaled copy is past
+/// LOD 0 and the copy at size 2 is on it (xmodel-v14-format.md 5.3.2).
+#[test]
+fn cod1_debris_model_reads_its_lod_table_at_its_size() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    r.load_world(&bsp, &fs).unwrap();
+    // fx/test/barrelblast.efx's debris
+    let barrel = model::load(&fs, "barrel_black2").unwrap();
+    let dists = barrel.lod_dists();
+    assert!(dists[0] > 0.0, "{dists:?}");
+    let handle = r
+        .upload_dynamic_model(&fs, &barrel)
+        .expect("the barrel uploads");
+    let (eye, yaw) = spawn_eye(&bsp);
+    let view = model::LodView::new(80.0, crate::camera::fov_y(80.0, r.aspect()), 1.0, 0.0);
+    let (fwd, _, _) = crate::camera::basis(yaw.to_radians(), 0.0);
+    let at = eye + fwd * ((1.5 * dists[0] - view.bias) / view.scale);
+    let debris = |lod_scale: f32| DynamicModelInstance {
+        model: handle,
+        transform: glam::Mat4::from_translation(at),
+        bones: None,
+        light_origin: at,
+        shader_time: None,
+        lod_scale,
+    };
+    r.set_dynamic_models(&[debris(0.0), debris(2.0)]);
+    draw_view(&mut r, eye, yaw);
+    assert_clean(&errors, "CoD1 debris frame");
+    let counts = &r.dynamic.lod_counts;
+    assert_eq!(counts.per_lod[0], 1, "{:?}", counts.per_lod);
+    assert_eq!(counts.per_lod[1] + counts.gone, 1, "{:?}", counts.per_lod);
+    assert!(r.dynamic.instance_src.contains(&1));
 }
 
 /// mp_ship's broken bridge window (`textures/battleship/bridgewindowbroken`),
@@ -658,6 +705,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         bones: None,
         light_origin: floor,
         shader_time: None,
+        lod_scale: 0.0,
     }];
     let view_proj =
         crate::camera::view_proj_from(eye, yaw.to_radians(), 0.0, 0.0, 80.0, r.aspect());
@@ -755,6 +803,7 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
         bones: None,
         light_origin: Vec3::from(o) + fwd * 60.0 + Vec3::Z * 40.0,
         shader_time: None,
+        lod_scale: 0.0,
     }]);
     let above = (Vec3::new(600.0, 400.0, 900.0), 225.0);
     let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
