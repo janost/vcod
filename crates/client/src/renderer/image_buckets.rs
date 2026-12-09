@@ -7,7 +7,7 @@
 //! and the GPU copies a growing bucket needs.
 
 // No pass binds the buckets yet.
-#![allow(dead_code)]
+#![expect(dead_code)]
 
 use std::collections::HashMap;
 
@@ -328,6 +328,8 @@ impl ImageBuckets {
         } else if let Some(layers) = grow {
             let new = make_array(device, shape, layers);
             let mut enc = device.create_command_encoder(&Default::default());
+            // a compressed mip copies in whole blocks: its physical size
+            let (bw, bh) = shape.format.block_dimensions();
             for mip in 0..shape.mips {
                 enc.copy_texture_to_texture(
                     wgpu::TexelCopyTextureInfo {
@@ -343,8 +345,8 @@ impl ImageBuckets {
                         aspect: wgpu::TextureAspect::All,
                     },
                     wgpu::Extent3d {
-                        width: (shape.width >> mip).max(1),
-                        height: (shape.height >> mip).max(1),
+                        width: (shape.width >> mip).max(1).next_multiple_of(bw),
+                        height: (shape.height >> mip).max(1).next_multiple_of(bh),
                         depth_or_array_layers: handle.layer(),
                     },
                 );
@@ -623,5 +625,121 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A BC1 bucket with a full mip chain down to 1x1 grows without a
+    /// validation error and keeps layer 0's top mip.
+    #[test]
+    fn grown_bc_bucket_copies_whole_blocks() {
+        let Some((device, queue)) = test_device(Need::Bc) else {
+            return;
+        };
+        let errors: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let sink = errors.clone();
+        device.on_uncaptured_error(std::sync::Arc::new(move |e: wgpu::Error| {
+            sink.lock().unwrap().push(e.to_string());
+        }));
+        let mut b = ImageBuckets::new(
+            &device,
+            &queue,
+            [
+                fixed(1, F, 4),
+                fixed(1, F, 4),
+                fixed(1, F, 4),
+                fixed(32, F, 4),
+                fixed(64, wgpu::TextureFormat::R8Unorm, 1),
+            ],
+        );
+        let s = Shape {
+            format: wgpu::TextureFormat::Bc1RgbaUnorm,
+            width: 8,
+            height: 8,
+            mips: 4,
+        };
+        // 8x8 BC1 mip 0: 2x2 blocks of 8 bytes
+        let top: Vec<u8> = (0..32).map(|i| i as u8 * 7 + 1).collect();
+        for n in 0..5u8 {
+            b.get_or_upload(
+                &device,
+                &queue,
+                key(ImageOwner::Skin, &n.to_string()),
+                s,
+                |t, layer| {
+                    for mip in 0..4u32 {
+                        let blocks = (8u32 >> mip).max(1).div_ceil(4);
+                        let bytes: Vec<u8> = if mip == 0 && n == 0 {
+                            top.clone()
+                        } else {
+                            vec![n; (blocks * blocks * 8) as usize]
+                        };
+                        queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: t,
+                                mip_level: mip,
+                                origin: wgpu::Origin3d {
+                                    x: 0,
+                                    y: 0,
+                                    z: layer,
+                                },
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            &bytes,
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0,
+                                bytes_per_row: Some(blocks * 8),
+                                rows_per_image: Some(blocks),
+                            },
+                            wgpu::Extent3d {
+                                width: (8u32 >> mip).max(1).next_multiple_of(4),
+                                height: (8u32 >> mip).max(1).next_multiple_of(4),
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                    }
+                },
+            );
+        }
+        let texture = &b.arrays[b.arrays.len() - 1].0;
+        assert_eq!(texture.depth_or_array_layers(), 8);
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256 * 2,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(2),
+                },
+            },
+            wgpu::Extent3d {
+                width: 8,
+                height: 8,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([enc.finish()]);
+        let slice = buf.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = slice.get_mapped_range().unwrap();
+        assert_eq!(&data[0..16], &top[0..16]);
+        assert_eq!(&data[256..272], &top[16..32]);
+        assert!(
+            errors.lock().unwrap().is_empty(),
+            "{:?}",
+            errors.lock().unwrap()
+        );
     }
 }
