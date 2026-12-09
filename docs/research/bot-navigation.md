@@ -13323,6 +13323,20 @@ stair, and the plan goes up the rise again. The goal went (226, 1507,
 1336, 100) at t1700. VERIFIED (the print). INFERRED: the goal churn,
 not the follower, makes this round trip; not changed here.
 
+Merged with master 6fc26f209 (3.13.101) and measured again against
+1098509ab's baseline. VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|---|
+| `arnhem160`, `arnhem32` in full | 160 | 34 > 113 | 40 > 119 | 0 > 0 | better 5 / worse 3, 0 / 0, 46 / 39: none worse at p < 0.01 | 4 > 3 |
+| `--canary` | 107 | 1022 > 295 | 55062 > 46987 | 2 > 4 | 37 / 8, 2 / 3, 10 / 13: none worse at p < 0.01 | 4 > 0 |
+
+Two of the three target events are `arnhem32` seed 4, bot 4 at t5086
+and t5133 (68 of the 113 stalled bot-ticks). Seed 4 stalls the same on
+master 6fc26f209 alone and not on this branch before the merge. The third
+is `arnhem160` seed 77 t2316, which stalls on neither. VERIFIED (single
+seed reruns of the three builds).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
