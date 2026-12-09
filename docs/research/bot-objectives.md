@@ -1591,8 +1591,8 @@ first everywhere.
   units out, with a lob found (`lob_probe`), it stops for at most 20
   ticks for the throw, then goes in without. Asked for by the 2026-10-18
   basmaps trace (mp_kursk shoot-on seeds 3 and 5, attackers arriving one
-  at a time dying to a defender set in the room); no run since has
-  reached such a room. VERIFIED (measured, ours, release, UO, on
+  at a time dying to a defender set in the room); until 2026-12-09 no
+  run reached such a room. VERIFIED (measured, ours, release, UO, on
   415c5f50a, `bot_match UO=1 GAMETYPE=bas BOTS=4 TICKS=38000
   SET=scr_bas_basehealth=24500`, mp_kursk and mp_foy seeds 1 to 8, with a
   throwaway switch turning this rule and the LMG torso read below off):
@@ -1605,7 +1605,10 @@ first everywhere.
   mp_kursk seed 7 from 22620 to 25200; with the lob required mp_kursk's
   8 runs end on the tick of the rule off. INFERRED: a frag into those
   rooms has to go from the stair head, a point the rule would need off
-  the room's entrance, which the view does not carry.
+  the room's entrance, which the view does not carry. Since 2026-12-09
+  the probe flies the frag against the bunker's models, also tries the
+  yaw down the stair, and takes a burst anywhere in the room: room frags
+  went from 3 to 15 in 40 `bas` matches (bot-combat.md 6.5.2).
   (`bots::objective::tests::a_bas_planter_lobs_a_frag_into_a_held_charge_room`.)
 - A standing base is breached with rockets and tank shells (below).
 
