@@ -13020,6 +13020,85 @@ step at 164.1. The follower passes the node only within `DROP_PASS` (8)
 of its height, so neither moved on, for 52 ticks until the plan was
 dropped. VERIFIED (measured, the per-tick trace). It is not fixed here.
 
+### 3.13.100 mp_ship's pocket at (5660, -335, 204): a cover hold read as a stall, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, 1.1. The pocket is a
+floor at 204 about 24 units across, between (5648, -345) and (5672,
+-324), under the deck at 240 to 268. Its one way out in the graph is the
+jump edge 4351 (5666, -345, 204) to 2669 (5696, -316, 240). A body at
+rest in it jumps out at once: once the edge below was live again, the
+census bot planned at rest at (5671.9, -323.9) and stood on 2669's floor
+at 240 within 8 ticks. VERIFIED (measured, a per-tick print of master
+47f6a6287's `ship1` seed 15; hand-made scenario lines from both corners
+reach 2669 in 7 and 12 ticks).
+
+Master 47f6a6287's baseline stalls there in `ship1` seed 15, bot 6 at
+t4204 and t4222, both windows starting in the pocket; 6541fdd55's showed
+it as `gated` only (`ship3` seeds 198 and 200). I traced seed 15 with a
+temporary print of the follower's plan, idle count and avoided edges,
+the bot's cover hold and the cmd's keys. VERIFIED (the print):
+
+- At t3810 the bot takes a cover spot (`Bot::holds_cover`, bot-combat.md
+  4) on the deck over the pocket. It drops into the pocket at t3861, and
+  the spot it holds becomes node 4351. With nothing in sight
+  `cover_unseen` holds the keys at 0 until t3942, while the route hands
+  it the jump to 2669 for its goal.
+- The walk's stall circle (`think_wander`) took the objective, a bipod,
+  a retreat's cover and the round's start hold as standing still on
+  purpose, but not a cover hold. It started unstick spells, whose keys
+  the hold overrides, and each passed `stuck` to `Follower::stuck`,
+  which avoids the edge under way: 4351 to 2669 at t3899 and t3923. The
+  second made it dead until the follower's clock 4123 (`avoid_edge`).
+- The hold let go at t3942. Every plan out failed on the dead edge, and
+  the bot wandered between (5648.4, -344.9) and (5671.9, -323.9) until
+  4123. At 4144 it planned, jumped and left.
+
+The first fix: a held cover spot restarts the stall circle as the other
+holds do (`walk.rs`, `bots::cover::tests::a_held_spot_is_no_stall`).
+Measured on `ship4` and `ship_stalls`, the target kept one event,
+`ship2` seed 102 bot 5 at t8986. Its trace: the same edge avoided at
+t8637 and t8709 by the follower's own count (`STUCK_TICKS`, 40 ticks
+without closing on the waypoint), while the cover hold walked the keys
+at a spot the body could not reach from the pocket, (5696, -316, 240)
+at the jump's top. The keys read forward -67 right 21 with the body at
+rest at (5671.9, -323.9). VERIFIED (the print). An earlier per-tick
+print of `ship1` seed 3 on 3.13.97's branch read the same there: keys
+forward -67 right 16, the body at rest, the edge avoided again.
+
+The second fix: the follower judges no progress while a cover hold has
+the keys (`Follower::keys_off`, set from `Bot::holds_cover` through the
+route's input; `nav::follower::tests::keys_off_the_path_give_up_no_edge`).
+Rerun on it, `ship1` seed 15 and `ship2` seeds 92 and 102 stall and gate
+nowhere. Seed 15's edge stalls (`edges`, a follower giving an edge up)
+went 353 on master, 171 with the first fix, 104 with both, in matches
+each change re-rolls. VERIFIED (measured, the reruns).
+
+No scenario line stalls. The 8 lines `tools/stall_scenarios.py` makes of
+seed 15's two stall lines (state, replay, end and next goals, replay
+without the state) leave or reach in 28 to 210 ticks on master and on
+the fix alike: the window's state already holds the dead edge, and the
+hold that killed it came before the window. VERIFIED (`bot_scenarios::`
+with `BOT_SCENARIOS=`).
+
+Measured against master 47f6a6287's baseline (`compare.sh --target
+5660,-335`, radius 128; at 96 neither run has an event: both stall
+lines are counted where the bot stood when the 12 s ran out, 124 and
+126 units off). VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|---|
+| `ship4`, `ship_stalls` in full | 1056 | 724 > 415 | 1035 > 493 | 39 > 50 | better 19 / worse 15 (p 0.804), 32 / 38 (p 0.275), 35 / 44 (p 0.184): none worse at p < 0.01 | 2 > 0 |
+| `--canary` | 106 | 1168 > 344 | 73212 > 71678 | 6 > 3 | 34 / 2, 6 / 3, 11 / 12: none worse at p < 0.01 | 2 > 0 |
+
+The totals are information only. In `ship1` stalled rose 30 > 106; its
+worst matches (seeds 36 and 62) stall at the hold's ladders and deck
+ladders, other spots than the pocket.
+
+Left: a pocket whose one way out is dead still waits out `AVOID_TICKS`
+when the edge is given up for a real reason. INFERRED: a fight's
+footwork moves the keys off the path too, and the follower still counts
+those ticks; not changed here.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

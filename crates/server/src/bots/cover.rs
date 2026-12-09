@@ -713,6 +713,28 @@ mod tests {
         assert!(!bot.holds_cover());
     }
 
+    /// A held spot keeps the keys off the path, so standing on it is no
+    /// stall: no spell, and the follower is not told the edge under way
+    /// held the body. Told so twice, mp_ship's pocket at (5660, -335, 204)
+    /// lost its one way out for 10 s (bot-navigation.md 3.13.100).
+    #[test]
+    fn a_held_spot_is_no_stall() {
+        let (mut bot, mut v) = at_cover(Peek::Stand);
+        v.waypoint = Some([v.origin[0] + 30.0, v.origin[1] + 30.0, v.origin[2] + 36.0]);
+        bot.think(&v);
+        assert!(bot.holds_cover());
+        v.enemy = None;
+        v.cover = None;
+        while bot.holds_cover() {
+            let cmd = bot.think(&v);
+            if bot.holds_cover() {
+                assert_eq!((cmd.forward, cmd.right), (0, 0));
+            }
+            assert!(!bot.unsticking());
+            assert!(!bot.take_stuck());
+        }
+    }
+
     #[test]
     fn a_bot_with_cover_off_never_holds_a_spot() {
         let (mut bot, v) = at_cover(Peek::LowLean(1));

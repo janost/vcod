@@ -253,6 +253,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   life walked straight at it from its spawn, keys off the waypoint into a
   wall, and the server rechecked it as the first spot against the next
   threat whatever its distance (bot-navigation.md 3.13.9).
+- A held cover spot keeps the keys off the path: the walk's stall circle
+  restarts on it and the follower judges no progress
+  (`Follower::keys_off`). Read as stuck, both gave up the edge under way,
+  twice made the one jump out of mp_ship's pocket at (5660, -335, 204)
+  dead, and the bot stood in the pocket 10 s after the hold ended
+  (bot-navigation.md 3.13.100).
 - A noise or a remembered spot inside a burning hull's reach is dropped
   (`Bot::remember`), not held as a goal: the hull's reach turns a point
   goal inside it into a hold, and a remembered first blast held a bot
