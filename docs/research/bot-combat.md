@@ -1012,6 +1012,11 @@ and reads the same rows as master. VERIFIED (measured, ours):
   5 166). INFERRED: re-rolled matches, not the throw.
 - Throws fall 162 to 131. INFERRED: every lob on a `bas` level now meets
   the bunkers, so the lobs the probe once found through one are gone.
+- On the branch merged with master's graph built without the vehicles'
+  collmaps (bot-navigation.md 3.13.89), against the same master rows:
+  room frags 7 and 8 (15 in 40 matches), stalled better 13, worse 13,
+  same 14; deaths less kills better 16, worse 6, same 18; falls 0 and 0.
+  VERIFIED (measured, ours).
 - Off `bas` nothing moves: the canary's 108 matches over the core sets
   (1.1, UO and CoD4) read the same stalled, gated, kills, deaths,
   suicides and falls as master, match for match. VERIFIED (measured, ours, `measure.sh --canary e61937ee`).
