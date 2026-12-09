@@ -12663,7 +12663,9 @@ VERIFIED (the runs, `compare.sh`):
 6 worse, p 0.062 over the baseline's sets; 3 better, 6 worse, p 0.254 on
 `bas_rounds`. Deaths less kills: 142 better, 146 worse, p 0.430; 3
 better, 4 worse on `bas_rounds`. The CoD1 sets read the baseline's to
-the cell: no vehicle. VERIFIED (the runs, `compare.sh`).
+the cell: no vehicle. The canary on the other core sets (`arnhem160`,
+`rocket_re`, `cod4census`, 58 matches) reads the baseline's to the cell
+as well. VERIFIED (the runs, `compare.sh`).
 
 - `cassino400`'s five new stalls stand far from both vehicles, (4676,
   -1979) and (-274, -288) at spawn: four in `cassinor` (seeds 75, 158,
