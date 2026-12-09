@@ -932,13 +932,7 @@ impl Follower {
             // So is a node a drop leaves from: from under it the drop is
             // not where the graph proved it.
             let jump = self.jumping(g);
-            let rise = if jump {
-                JUMP_PASS
-            } else if self.dropping(g) {
-                DROP_PASS
-            } else {
-                48.0
-            };
+            let rise = self.pass_rise(g);
             // A leap's foot is passed only at rest on it: the leap was
             // proved from a standstill there. A creep's top is held while
             // the body comes onto it faster than [`CREEP_TOP_PACE`].
@@ -1714,12 +1708,34 @@ impl Follower {
         down
     }
 
-    /// Whether the node held for the body is a jump down's foot
-    /// ([`Self::rest_top`]): the body closes on the node itself, where
-    /// [`Self::jumps_down`] walked the jump from rest, as on a jump's foot
-    /// held for the jump (`BotView::stop_on`).
-    pub fn stops_on(&self, g: &NavGraph) -> bool {
-        self.holding(g) && self.held.is_some_and(|e| self.jump_down == Some((e, true)))
+    /// Whether the body closes on the node held for it to the node itself,
+    /// as on a jump's foot held for the jump (`BotView::stop_on`): a jump
+    /// down's foot ([`Self::rest_top`]), where [`Self::jumps_down`] walked
+    /// the jump from rest, or any node held for a rest while the body
+    /// stands too far over it to pass it ([`Self::pass_rise`]). Let go 6
+    /// short on the step over mp_arnhem's stair lip (246, 1824, 152), a bot
+    /// came to rest 12 over the node and neither walked on nor passed it
+    /// until the plan was dropped (bot-navigation.md 3.13.99).
+    pub fn stops_on(&self, g: &NavGraph, here: Vec3) -> bool {
+        self.holding(g)
+            && (self.held.is_some_and(|e| self.jump_down == Some((e, true)))
+                || self
+                    .path
+                    .get(self.next)
+                    .is_some_and(|&w| here.z >= g.nodes[w as usize].z + self.pass_rise(g)))
+    }
+
+    /// How far over the current waypoint a body on the ground still passes
+    /// it: a jump's top within [`JUMP_PASS`], a node a drop leaves from
+    /// within [`DROP_PASS`], any other within 48.
+    fn pass_rise(&self, g: &NavGraph) -> f32 {
+        if self.jumping(g) {
+            JUMP_PASS
+        } else if self.dropping(g) {
+            DROP_PASS
+        } else {
+            48.0
+        }
     }
 
     /// Whether the way on from the current waypoint is a drop more than a
@@ -5421,7 +5437,10 @@ mod tests {
         let at = [5384.4, 331.1, 352.125];
         let wp = f.waypoint(&g, Some(w), goal, at, run, &mut budget, &mut || 0);
         assert_eq!(wp, Some(g.nodes[foot as usize].into()));
-        assert!(f.holding(&g) && f.stops_on(&g), "held for the stop");
+        assert!(
+            f.holding(&g) && f.stops_on(&g, Vec3::from(at)),
+            "held for the stop"
+        );
         let near = [5400.0, 322.0, 344.125];
         let slow = Footing {
             velocity: Vec3::new(40.0, -8.0, 0.0),
@@ -5502,7 +5521,10 @@ mod tests {
         let at = [3417.7, -378.8, 320.125];
         let wp = f.waypoint(&g, Some(w), goal, at, run, &mut budget, &mut || 0);
         assert_eq!(wp, Some(g.nodes[lip as usize].into()));
-        assert!(f.holding(&g) && !f.stops_on(&g), "held for the stop");
+        assert!(
+            f.holding(&g) && !f.stops_on(&g, Vec3::from(at)),
+            "held for the stop"
+        );
         let rest = Footing {
             still: true,
             velocity: Vec3::ZERO,
@@ -5514,6 +5536,30 @@ mod tests {
             wp,
             Some(g.nodes[crate_top as usize].into()),
             "taken from rest"
+        );
+    }
+
+    /// mp_arnhem's stair lip (246, 1824, 152), held for a body knocked back
+    /// up the stair: let go 6 short, it came to rest on the step 12 over the
+    /// node, where the node is not passed. From a step over it the body
+    /// closes on the node itself; from its floor, 6 short as before.
+    #[test]
+    fn a_held_node_under_the_body_is_closed_on_to_the_node() {
+        let (lip, low) = (Vec3::new(0.0, 0.0, 48.125), Vec3::new(48.0, 0.0, 0.125));
+        let g = NavGraph::from_parts(vec![lip, low], vec![vec![1], vec![0]]);
+        let f = Follower {
+            path: vec![0, 1],
+            held: Some((0, 1)),
+            ..Follower::default()
+        };
+        assert!(f.holding(&g));
+        assert!(
+            f.stops_on(&g, Vec3::new(-5.5, 0.0, 60.125)),
+            "on the step over it"
+        );
+        assert!(
+            !f.stops_on(&g, Vec3::new(-5.5, 0.0, 48.125)),
+            "on its floor"
         );
     }
 
