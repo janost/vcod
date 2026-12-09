@@ -204,7 +204,33 @@ vcod:
 - `props::build` bakes nothing for a placement whose three axes are 0: no vertex, no range, a zero box and an empty LOD table. Its `PropLod::scale` is 0, as retail's +0x70.
 - `bake` turns normals through the scale's cofactors when an axis is 0, which keeps a flattened prop's face normal; a normal in the plane comes out zero, never NaN. With every axis non-zero it divides as before.
 - `Placed::static_models` leaves out a placement whose scaled axis has a zero determinant, so a locational trace clips nothing there, where retail's NaN inverse is unread. `area_bounds` keeps the collapsed box, as retail's link does. Nothing outside `props.rs` reads `Placement::scale`: the server's world, which the bots and nav trace, takes the props through `static_models` and `area_bounds` alone, and only a locational trace meets a static model (cod11-combat.md 2.7.2). `a_zero_scale_prop_draws_and_clips_nothing` and `a_flattened_prop_bakes_its_face_normal` (`props.rs`) hold it.
-- The server's later-key rule is not ported: `static_models` clips each placement at the client's scale, `modelscale_vec` first. VERIFIED (census, MP maps): no 1.1 map has a placement with both keys; 68 on 1.5's `main/` (bonneville) and UO's `uo/` do, 66 with different values, 33 of those with `modelscale` last. INFERRED: the 1.5b and UO servers read the keys as 1.1d's does; not read.
+- The clip map's later-key rule and the 1.5 and UO engines' reads: 5.3.2.2.
+
+##### 5.3.2.2 The clip map's scale key order
+
+The Windows engines' clip map pass, read in CoDMP.exe 1.1, CoDMP.exe 1.5 (md5 in cod15-protocol-diff.md 1) and CoDUOMP.exe 1.51 (coduo-diff.md 1). The 1.5b and UO dedicated servers are not read here. Each claim carries its own label.
+
+| | CoDMP.exe 1.1 | CoDMP.exe 1.5 | CoDUOMP.exe 1.51 |
+|---|---|---|---|
+| pass | 0x41f950 (call 0x419ec1) | 0x421850 (call 0x41bdb7) | 0x4232f0 (call 0x41d3b6) |
+| scale seeded 1.0 | 0x41fb81..0x41fb91 | 0x421a81..0x421a91 | 0x423521..0x423531 |
+| `modelscale_vec` | 0x564c2c, 0x41fd37..0x41fd6d | 0x5a3fbc, 0x421c33..0x421c6d | 0x595fc4, 0x4236d3..0x42370d |
+| `modelscale` | 0x564c20, 0x41fd72..0x41fda5 | 0x5a3fb0, 0x421c72..0x421ca5 | 0x595fb8, 0x423712..0x423745 |
+| `%f %f %f` | 0x564c44 | 0x5a7ff4 | 0x58e6a8 |
+| loader | 0x41f780 (call 0x41fdd1) | 0x421680 (call 0x421cd1) | 0x423100 (call 0x423771) |
+| `Com_Error` | 0x435ad0 | 0x437f70 | 0x43a020 |
+
+- VERIFIED (the instructions), all three: the pass walks a `misc_model` block's pairs in their order. On `{` it seeds the three scale floats with 1.0f (0x3f800000) and loops a key and a value per turn until `}` (1.5: 0x421aa0..0x421ae5). Each key goes through one string compare per name (`classname`, `model`, `origin`, `angles`, `modelscale_vec`, `modelscale`), and each arm jumps back to the loop head. `modelscale_vec` reads the value with `sscanf` and `%f %f %f` into the three floats; `modelscale` reads it with the `atof`-shaped call (1.1 0x526353, 1.5 0x55ece4, UO 0x56d8d7) and stores the one result into the same three (`fst`, `fst`, `fstp`). At `}` a block whose classname matched passes the three floats to the loader (1.5: 0x421caa..0x421cd1). So the later of the two keys wins, as in `cod_lnxded` 1.1d (5.3.2.1), and the three versions agree.
+- VERIFIED (the instructions): the loader multiplies the angles' axis rows by the three values (1.5: 0x42177c..0x4217dc), calls 0x4311a0 on the scaled axis and boxes the model's bounds through it (0x491970 at 0x4217f3), then links it when the model's +0x48 is non-zero (0x428f40 at 0x421842). INFERRED: 0x4311a0 is the inverse, matching `cod_lnxded` 0x8063f38's place in 0x8051420.
+- VERIFIED (the instructions and the strings): before that, each loader compares each axis with 0.0 (`fcomp` or `fucompp`, `test ah,0x44; jp`) and calls `Com_Error` with code 1 on a match, with `Static model [%s] has x scale of 0.0` (1.1 0x564cb8, 1.5 0x5a403c, UO 0x59604c), `y` and `z` beside it (1.5: 0x4216a5..0x421705; 1.1: 0x41f7a0..0x41f805; UO: 0x423140..0x4231ab). INFERRED: code 1 is `ERR_DROP` (cod11-front-end.md 1107), so on these engines a `misc_model` with an axis at 0 drops the map load rather than loading a NaN inverse. 5.3.2.1 reads no such test in `cod_lnxded` 0x8051420; that read is not repeated here.
+- INFERRED: the function holding 1.5's call 0x41bdb7 loads the map's lumps first (calls 0x41bd08..0x41bdb2), so the pass is the clip map load, which a listen server's game and its client's prediction both trace against. It is not the draw pass, which reads the keys again: 0x4dbae0 (1.1) and 0x50cc05 (UO) in 5.3.2, and VERIFIED (the instructions), 1.5's 0x5007a0, which reads `modelscale` (0x500900..0x50092b) only when `modelscale_vec` is absent (`edi` cleared at 0x5008d8, tested at 0x5008fc). So on all three the draw lets `modelscale_vec` win and the clip takes the later key.
+- INFERRED: the 1.5b and UO dedicated servers take the later key too, since 1.1d's pass matches 1.1's Windows one in order.
+- VERIFIED (census, MP maps, 5.3.2.1): no 1.1 map has a placement with both keys; 68 on 1.5's `main/` (bonneville) and UO's `uo/` do, 66 with different values, 33 of those with `modelscale` last (mp_foy 12, mp_ponyri 6, bonneville 7, mp_rhinevalley 4, mp_kursk 2, mp_italy 1, mp_uo_stanjel 1).
+
+vcod:
+
+- `props::placements` keeps both: `Placement::scale` is the draw's, `modelscale_vec` first; `Placement::clip_scale` walks the block's pairs in order, keys matched without case, and keeps the later. `Placed::static_models` and `Placed::area_bounds` take `clip_scale`, so on the 33 placements the bots' traces and the server's locational traces meet the model at the engine's size while the client draws it at its own. `a_prop_clips_at_its_later_scale_key` (`props.rs`) holds it.
+- A zero axis still clips nothing (5.3.2.1) instead of failing the map load as the Windows engines do. No stock map has one.
 
 ### 5.4 vcod
 
