@@ -652,7 +652,8 @@ A stall ticket's evidence is a scenario that stalls before the fix and gets
 through after, in seconds; `tmp/mg/measure.sh --canary` covers the rest.
 
 `cargo test -p vcod-server --test server -- bot_scenarios::` (not ignored;
-4.7 s at 1.1 for the two lines it holds, mostly mp_ship's graph) runs
+5.9 s at 1.1 for the six `cod11` lines it holds, 3.8 s at UO for the two
+`uo` ones, mostly the graphs) runs
 each line of `crates/server/tests/fixtures/bot_scenarios.txt` on a server
 of its own, 8 lines at a time: one bot placed at `start` facing
 `yaw`, sent to its goal (`Bot::force_goal`) for `ticks` 50 ms ticks. A
@@ -665,7 +666,7 @@ A line, `#` to the end a comment:
 
 ```
 <cod11|uo> <map> <gametype> start=x,y,z yaw=deg goal=x,y,z[@T]... ticks=N
-  [reach=R] [leave=R] [mate=x,y,z]... expect=<stall|pass>
+  [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S] expect=<stall|pass>
 ```
 
 - `goal=` repeats with `@T`, the tick from the start it takes over; the
@@ -674,7 +675,14 @@ A line, `#` to the end a comment:
   of the last goal and 8 of its height: a body pinned on a step under its
   goal has not reached it. `leave=R` passes once it is more than R units
   from the start; the census's 12 s window is 150.
-- `mate=` holds a teammate at the spot for the run (both bots on `axis`).
+- `mate=` holds a teammate at the spot for the run (both bots on `axis`),
+  `foe=` an enemy on `allies` that does not shoot.
+- `state=` puts back the census bot's state at the window's start
+  (`bots::BotState`, `Server::test_bot_restore`) before the first tick:
+  its exact origin, velocity and weapon in hand, its follower's plan,
+  avoided and dead edges and clock, its stall and unstick clocks, its
+  wander heading and its generator. The graph must hold as many nodes as
+  the state's; the line fails otherwise.
 - Neither within `ticks` is a stall. A bot that dies or stops playing ends
   `Out`, which is neither.
 - `expect=stall` is an open stall that must still stall. The fix flips it:
@@ -682,23 +690,30 @@ A line, `#` to the end a comment:
 
 `bot_match STALLS=1` (CoD1, UO) prints each stall as `<map> seed N t<tick>
 bot B stalled at [..] (12 s at [..]) lad L wp .. next .. end .. near ..
-unstuck U goals [..]`: where the bot stands, where the 12 s window began,
-whether it is on a ladder, its waypoint, the one after, its path's last
-node, the nearest playing bot (spot, distance, `mate` or `foe`), the
-window's ticks on an unstick heading, and each path end it went to with
-its tick in the window. `python3 tools/stall_scenarios.py <run or baseline
+unstuck U goals [..] state S bodies B`: where the bot stands, where the
+12 s window began, whether it is on a ladder, its waypoint, the one after,
+its path's last node, the nearest playing bot (spot, distance, `mate` or
+`foe`), the window's ticks on an unstick heading, each path end it went to
+with its tick in the window, its state at the window's start (one word,
+`key:value;...`, the `state=` above; its `goal` is the kind and point the
+follower last walked toward) and the bodies within 300 units then
+(`mate:x,y,z/foe:x,y,z`, `-` for none). `python3 tools/stall_scenarios.py <run or baseline
 dir | .err file>...` turns these into lines with `ticks=240 reach=32
 leave=150 expect=stall`: the bot starts at the window's start facing its
 waypoint and goes to the next one. `--goal end` sends it to the path's
 last node, `--goal replay` through the window's path ends at their ticks,
 `--start now` starts it where the stall was counted, and `--mates R` adds
-a `mate=` for a teammate within R. It takes the game and gametype from
+a `mate=` for a teammate within R. A line with a state gets `state=`, the
+state's yaw, a `mate=` or `foe=` for each of its `bodies` and, by default,
+the state's goal (`--goal state`); `--no-state` leaves the state out. It
+takes the game and gametype from
 the `.out` beside the `.err`. CoD4's `STALL` lines carry no waypoint and
 stay unconverted.
 
-Most census stalls do not stall as one bot alone (bot-navigation.md
-3.13.93): run a generated batch through `BOT_SCENARIOS=` and commit the
-lines that stall.
+Most census stalls do not stall as one bot alone, with or without the
+state (bot-navigation.md 3.13.93, 3.13.95): run a generated batch, and the
+`--goal replay` one, through `BOT_SCENARIOS=` and commit the lines that
+stall.
 
 ## The gsc interpreter
 
