@@ -486,6 +486,10 @@ pub struct Follower {
     /// plan from mid-climb starts at the foot (bot-navigation.md 3.15). Set
     /// by the driver per tick.
     pub climbing: bool,
+    /// The brain's keys are off the path (a held cover spot): no progress
+    /// is judged, so the edge under way is not given up for standing still
+    /// (bot-navigation.md 3.13.100). Set by the driver per tick.
+    pub keys_off: bool,
     /// A mantle edge whose landing lies past [`OFF_PATH_STEPS`] is still
     /// followed: the probe's climb ends where the body comes down, which
     /// on CoD4's mp_crash rubble at (291, -1439, 84) is 162 across
@@ -1321,7 +1325,7 @@ impl Follower {
         }
         // Progress counts height too: a climb closes on nothing flat.
         let d = flat(w) + (w.z - here.z).abs();
-        if d < self.best - 1.0 {
+        if d < self.best - 1.0 || self.keys_off {
             self.best = d;
             self.idle = 0;
         } else {
@@ -3390,6 +3394,46 @@ mod tests {
             Some([60.0, 30.0, 0.0]),
             "planned through the blocked edge"
         );
+    }
+
+    /// Standing still while the keys are off the path ([`Follower::keys_off`])
+    /// gives up no edge; once they are back, the stall counts from there.
+    #[test]
+    fn keys_off_the_path_give_up_no_edge() {
+        let g = NavGraph::from_parts(
+            vec![
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(32.0, 0.0, 0.0),
+                Vec3::new(64.0, 0.0, 0.0),
+                Vec3::new(60.0, 30.0, 0.0),
+            ],
+            vec![vec![1], vec![0, 2, 3], vec![1, 3], vec![1, 2]],
+        );
+        let mut f = Follower::default();
+        let goal = crate::bots::Goal::To([64.0, 0.0, 0.0]);
+        let mut budget = 1000;
+        let mut step = |f: &mut Follower| {
+            f.waypoint(
+                &g,
+                None,
+                goal,
+                [32.0, 0.0, 0.0],
+                Footing::STANDING,
+                &mut budget,
+                &mut || 0,
+            )
+        };
+        f.keys_off = true;
+        for _ in 0..4 * STUCK_TICKS {
+            assert_eq!(step(&mut f), Some([64.0, 0.0, 0.0]));
+        }
+        assert!(f.avoid.is_empty());
+        f.keys_off = false;
+        for _ in 0..STUCK_TICKS {
+            assert_eq!(step(&mut f), Some([64.0, 0.0, 0.0]));
+        }
+        assert_eq!(step(&mut f), None);
+        assert_eq!(f.avoid.len(), 1);
     }
 
     /// The bot's own stall circle sends it on a spell: the edge under way
