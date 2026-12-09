@@ -31,8 +31,11 @@ Ranked by how much a player notices.
 ## 2. Not gaps
 
 - CoD4x servers, by choice for now. Most public servers run CoD4x, which parks a 1.7
-  client and hands it to its own update backend; vcod refuses them at the
-  challenge and hides them in the browser (cod4-handshake.md 13).
+  client and hands it to its own update backend. vcod joins one that runs
+  without client authentication as a protocol 21 client, and ends the join
+  at the first auth message on one that requires it (cod4x-protocol.md 18.3
+  to 18.5). The browser lists CoD4x servers marked `[CoD4x]`, hidden by
+  `ui_browserShowCoD4x 0`. Background: cod4-handshake.md 13.
 - Retail's `mpdata` is never read: a retail rank does not carry over.
   By choice.
 - The stance indicator: 1.7's `stance` menu sits at -1000 -1000, off
