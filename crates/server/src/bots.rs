@@ -47,7 +47,7 @@ pub(crate) use fight::HURT_MS;
 use fight::{PITCH_MOST, Target};
 pub(crate) use grenade::{
     COOK_MEAN_MS, COOK_MOST_MS, LOB_BODY_GROW, LOB_MISS, LOB_REACH_SLACK, LOB_SLACK, Lob,
-    MATE_LEAD_S, lob, mate_in_blast,
+    MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, lob, mate_in_blast,
 };
 use grenade::{GRENADE_MIN, GRENADE_RANGE, Stage, ThrowFor};
 use menus::WEAPON_MENUS;
@@ -432,6 +432,8 @@ pub struct Bot {
     /// up on, and the ticks it has stood for the throw.
     room_thrown: Option<[f32; 3]>,
     room_wait: u32,
+    /// Frags let go into a held room this game.
+    room_throws: u32,
     /// Lives lost: a `bas` attacker goes for the next of the other side's
     /// bases after each, off the defender that killed it.
     deaths: u32,
@@ -632,6 +634,7 @@ impl Bot {
             fetch: None,
             room_thrown: None,
             room_wait: 0,
+            room_throws: 0,
             stage: Stage::Wander,
             switch_idle: 0,
             rifle: 0,
@@ -1093,6 +1096,11 @@ impl Bot {
     /// Grenades let go this game ([`BotBody::throws`]).
     pub fn throws(&self) -> u32 {
         self.throws
+    }
+
+    /// Of [`Bot::throws`], those into a held room ([`Bot::room_frag`]).
+    pub fn room_throws(&self) -> u32 {
+        self.room_throws
     }
 
     /// Peeks from cover started, those that repeated the spot and pose of

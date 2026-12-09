@@ -799,10 +799,12 @@ const SNAP_DEG: f32 = 30.0;
 /// Grenades and the clip a fight starts on: throws, the hits and kills
 /// their blasts made on others (`MOD_GRENADE_SPLASH`), the throwers they
 /// killed (`own`) and the teammates (`team`), engagements started with a
-/// bullet weapon in hand and the clip fractions they started on, summed.
+/// bullet weapon in hand and the clip fractions they started on, summed;
+/// last, the throws into a held `bas` room (`room`).
 #[derive(Default, Clone)]
 struct Kit {
     throws: u32,
+    room_throws: u32,
     grenade_hits: u32,
     grenade_kills: u32,
     own_frags: u32,
@@ -814,6 +816,7 @@ struct Kit {
 impl Kit {
     fn add(&mut self, o: &Kit) {
         self.throws += o.throws;
+        self.room_throws += o.room_throws;
         self.grenade_hits += o.grenade_hits;
         self.grenade_kills += o.grenade_kills;
         self.own_frags += o.own_frags;
@@ -824,7 +827,7 @@ impl Kit {
 
     fn line(&self) -> String {
         format!(
-            "grenades thrown {:4} hits {:3} kills {:3} own {:2} team {:2} engagements {:5} clip at start {:3.0}%",
+            "grenades thrown {:4} hits {:3} kills {:3} own {:2} team {:2} engagements {:5} clip at start {:3.0}% room {:2}",
             self.throws,
             self.grenade_hits,
             self.grenade_kills,
@@ -832,6 +835,7 @@ impl Kit {
             self.team_frags,
             self.engages,
             100.0 * self.clip_sum / f64::from(self.engages.max(1)),
+            self.room_throws,
         )
     }
 
@@ -842,6 +846,9 @@ impl Kit {
         let throws = body.map_or(life.throws, |b| b.throws);
         k.throws = throws.saturating_sub(life.throws);
         life.throws = throws;
+        let room = body.map_or(life.room_throws, |b| b.room_throws);
+        k.room_throws = room.saturating_sub(life.room_throws);
+        life.room_throws = room;
         let engaged = body.is_some_and(|b| b.playing && b.engaged);
         if engaged
             && !life.engaged
@@ -2892,8 +2899,9 @@ struct Life {
     acquired: Option<(usize, Option<u64>)>,
     /// The same, until its first bullet hit lands (read off the log).
     hit_wait: Option<(usize, u64)>,
-    /// [`Kit::step`]'s last throw count and tracking.
+    /// [`Kit::step`]'s last throw counts and tracking.
     throws: u32,
+    room_throws: u32,
     engaged: bool,
     peeks: PeekLife,
     /// The view's yaw last tick when the bot walked then.

@@ -552,6 +552,20 @@ pub(crate) trait BotWorld {
         target: [f32; 3],
         teams: &[i32],
     ) -> Option<[f32; 2]>;
+    /// [`BotWorld::lob_probe`] for a frag into a held `bas` room
+    /// ([`Bot::room_frag`]), also tried `toward` the bot's next waypoint and
+    /// let off the walls into the room; the plain probe where no game has
+    /// `bas`.
+    fn room_lob_probe(
+        &self,
+        slot: usize,
+        weapon: u8,
+        target: [f32; 3],
+        teams: &[i32],
+        _toward: Option<[f32; 3]>,
+    ) -> Option<[f32; 2]> {
+        self.lob_probe(slot, weapon, target, teams)
+    }
 
     /// Client commands queued for the bots outside the tick; none by
     /// default (CoD2's and CoD4's admin answers at once).
@@ -1597,7 +1611,11 @@ fn lob<W: BotWorld>(w: &W, slot: usize, view: &mut BotView, teams: &[i32]) {
     if let Some(b) = w.driver().bots.get(&slot).filter(|b| b.wants_lob(view))
         && let (Some(g), Some(at)) = (view.grenade, b.throw_target(view))
     {
-        view.lob = w.lob_probe(slot, g, at, teams);
+        view.lob = if b.room_throw(view, at) {
+            w.room_lob_probe(slot, g, at, teams, view.waypoint)
+        } else {
+            w.lob_probe(slot, g, at, teams)
+        };
     }
 }
 

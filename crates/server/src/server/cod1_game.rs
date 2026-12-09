@@ -234,6 +234,9 @@ pub struct Cod1Module {
     /// Each `bas` base's origin, its health last frame and the server time
     /// it last fell (`crate::bots::BasBaseView::hit`).
     pub(super) bot_bas_hits: Vec<([f32; 3], f32, i32)>,
+    /// The tick's script models and vehicles by a `bas` base, which a
+    /// bot's lob probe flies a frag against (`Server::lob_probe`).
+    pub(super) bot_lob_models: Vec<crate::game::combat::PlacedModel>,
     /// Each dropped `re` objective's start and the level time it was first
     /// seen lying away from it (`crate::bots::ReObjView::returns`).
     pub(super) bot_re_drops: Vec<([f32; 3], i32)>,
@@ -270,6 +273,7 @@ impl Cod1Module {
             bot_parked: Default::default(),
             bot_breach_stands: Vec::new(),
             bot_bas_hits: Vec::new(),
+            bot_lob_models: Vec::new(),
             bot_re_drops: Vec::new(),
             test_sim_ops: Vec::new(),
         }

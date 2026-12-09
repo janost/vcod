@@ -166,13 +166,24 @@ impl Server {
     /// whose early arc meets a body is not taken: a UO frag bounces off one
     /// at full speed. With friendly fire on, None while a live teammate,
     /// where he stands or where his pace takes him, is within the frag's
-    /// `explosionRadius` of `target` or of where it may go off.
+    /// `explosionRadius` of `target` or of where it may go off. The flight
+    /// meets a `bas` base's models as the world (`bot_lob_models`).
+    ///
+    /// A held room's frag ([`crate::bots::Bot::room_frag`], `room`) goes in
+    /// by its stair (bot-combat.md 6.5.2): it is also tried along the
+    /// way the bot walks (`toward`), every throw is flown, bounces and all,
+    /// it may go off anywhere in the room ([`crate::bots::ROOM_MISS`] off
+    /// the charge, [`crate::bots::ROOM_DEPTH`] up or down), and a point of
+    /// its flight inside the radius is clear when `CanDamage` finds no line
+    /// from it to the thrower.
     pub(super) fn lob_probe(
         &self,
         slot: usize,
         weapon: u8,
         target: [f32; 3],
         teams: &[i32],
+        room: bool,
+        toward: Option<[f32; 3]>,
     ) -> Option<[f32; 2]> {
         use crate::bots::{LOB_MISS, LOB_REACH_SLACK, LOB_SLACK};
         use vcod_common::net::trajectory::DEFAULT_GRAVITY;
@@ -207,6 +218,7 @@ impl Server {
             return None;
         }
         let world = &self.game.world.as_ref()?.collision;
+        let models = &self.game.module.bot_lob_models;
         let eye = crate::game::combat::muzzle_point(&sim.ps);
         let to = target - eye;
         let range = to.truncate().length();
@@ -230,6 +242,17 @@ impl Server {
             (fuse, fuse)
         };
         let (lo, hi) = (sim.ps.origin + sim.ps.mins(), sim.ps.origin + sim.ps.maxs());
+        let me = crate::game::combat::BlastVictim {
+            slot,
+            origin: sim.ps.origin,
+            link_origin: sim.ps.origin,
+            mins: sim.ps.mins(),
+            maxs: sim.ps.maxs(),
+            eye,
+        };
+        let hidden = |p: glam::Vec3| {
+            crate::game::combat::can_damage(p, &me, world, models, &[], None) == 0.0
+        };
         let half_g = 0.5 * DEFAULT_GRAVITY;
         // Where a throw along `aim` goes off, and whether it stays clear of
         // the thrower and the teammates from `earliest` on, wherever a cook
@@ -239,6 +262,7 @@ impl Server {
             let (origin, velocity) = crate::game::missile::throw_velocity(&sim.ps, aim, def);
             let flight = rt.missiles().predict_flight(
                 world,
+                models,
                 weapon,
                 origin,
                 velocity,
@@ -250,21 +274,42 @@ impl Server {
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| (*i as i32 + 1) * FRAME_MS >= earliest)
-                .all(|(_, p)| p.clamp(lo, hi).distance(*p) > radius && !mate_near(*p));
+                .all(|(_, p)| {
+                    (p.clamp(lo, hi).distance(*p) > radius || room && hidden(*p)) && !mate_near(*p)
+                });
             Some((burst, clear))
         };
+        // How far off `target` a burst lands, None outside what it takes.
+        let miss = |burst: glam::Vec3| {
+            let m = burst.distance(target);
+            if !room {
+                return (m < LOB_MISS).then_some(m);
+            }
+            let flat = (burst - target).truncate().length();
+            (flat < crate::bots::ROOM_MISS && (burst.z - target.z).abs() < crate::bots::ROOM_DEPTH)
+                .then_some(m)
+        };
+        let way = toward
+            .filter(|_| room)
+            .map(|w| (glam::Vec3::from(w) - eye).truncate())
+            .filter(|d| d.length() > 1.0)
+            .map(|d| d.y.atan2(d.x).to_degrees());
         let mut best: Option<([f32; 2], f32)> = None;
-        for up in (-2..=17).map(|i| i as f32 * 5.0) {
-            let aim = [-up, yaw];
+        let throws = (-2..=17).flat_map(|i| {
+            let up = i as f32 * 5.0;
+            std::iter::once([-up, yaw]).chain(way.map(|w| [-up, w]))
+        });
+        for aim in throws {
             let (origin, velocity) = crate::game::missile::throw_velocity(&sim.ps, aim, def);
             // Where the arc comes down to the target's height with nothing
-            // in its way: only a throw that lands near the range is flown.
+            // in its way: only a throw that lands near the range is flown,
+            // but for a room's, which goes in off the walls.
             let disc = velocity.z * velocity.z - 4.0 * half_g * (target.z - origin.z);
-            if disc < 0.0 {
+            if !room && disc < 0.0 {
                 continue;
             }
-            let down = (velocity.z + disc.sqrt()) / (2.0 * half_g);
-            if (velocity.truncate().length() * down - range).abs() > LOB_REACH_SLACK {
+            let down = (velocity.z + disc.max(0.0).sqrt()) / (2.0 * half_g);
+            if !room && (velocity.truncate().length() * down - range).abs() > LOB_REACH_SLACK {
                 continue;
             }
             // The arc's first 1.5 s meets a body before the world.
@@ -289,10 +334,9 @@ impl Server {
             let Some((burst, true)) = fly(aim) else {
                 continue;
             };
-            let miss = burst.distance(target);
-            if miss >= LOB_MISS {
+            let Some(miss) = miss(burst) else {
                 continue;
-            }
+            };
             // The release may be `LOB_SLACK` off the probed pitch: a frag
             // let go half a degree under a lob the probe flew clear struck
             // something 110 units out and went off 220 behind its thrower
@@ -300,7 +344,7 @@ impl Server {
             let slack = [-LOB_SLACK, LOB_SLACK];
             if !slack
                 .iter()
-                .all(|d| fly([aim[0] + d, yaw]).is_some_and(|(_, c)| c))
+                .all(|d| fly([aim[0] + d, aim[1]]).is_some_and(|(_, c)| c))
             {
                 continue;
             }
@@ -1570,10 +1614,11 @@ impl crate::bots::driver::BotWorld for Server {
         self.bot_vehicle_views(views, teams);
         drop(p);
         let p = crate::tick_profile::phase("deal/breach models");
-        let breach_models = if views
-            .iter()
-            .any(|(_, v)| v.rocket.is_some() || v.seat.is_some_and(|s| s.sight.is_some()))
-        {
+        // A frag's lob probe flies against them too: the charge rooms are
+        // the bases' models (bot-combat.md 6.5.2).
+        let breach_models = if views.iter().any(|(_, v)| {
+            v.rocket.is_some() || v.grenade.is_some() || v.seat.is_some_and(|s| s.sight.is_some())
+        }) {
             self.bot_breach_models(uo.as_ref())
         } else {
             Vec::new()
@@ -1614,6 +1659,7 @@ impl crate::bots::driver::BotWorld for Server {
                 }
             }
         }
+        self.game.module.bot_lob_models = breach_models;
         drop(p);
         if let Some((attackers, defenders, sd)) = &sd {
             let team = |slot: usize| team_of(teams, slot);
@@ -1737,7 +1783,18 @@ impl crate::bots::driver::BotWorld for Server {
         target: [f32; 3],
         teams: &[i32],
     ) -> Option<[f32; 2]> {
-        Server::lob_probe(self, slot, weapon, target, teams)
+        Server::lob_probe(self, slot, weapon, target, teams, false, None)
+    }
+
+    fn room_lob_probe(
+        &self,
+        slot: usize,
+        weapon: u8,
+        target: [f32; 3],
+        teams: &[i32],
+        toward: Option<[f32; 3]>,
+    ) -> Option<[f32; 2]> {
+        Server::lob_probe(self, slot, weapon, target, teams, true, toward)
     }
 
     fn take_orders(&mut self) -> Vec<(usize, String)> {
@@ -1904,6 +1961,7 @@ mod tests {
             .missiles()
             .predict_flight(
                 &sv.game.world.as_ref().unwrap().collision,
+                &[],
                 weapon,
                 origin,
                 velocity,
@@ -1947,7 +2005,7 @@ mod tests {
         teams[mate] = script::TEAM_ALLIES;
         sv.set_cvar("scr_friendlyfire", "0");
         let aim = sv
-            .lob_probe(slot, frag, target.into(), &teams)
+            .lob_probe(slot, frag, target.into(), &teams, false, None)
             .expect("a lob at open ground");
         let miss = burst(&sv, slot, frag, aim).distance(target);
         assert!(miss < LOB_MISS, "the lob went off {miss} from its target");
@@ -1955,8 +2013,14 @@ mod tests {
         let side = glam::Vec3::new(-yaw.to_radians().sin(), yaw.to_radians().cos(), 0.0);
         sv.place_client(mate, (target + side * 100.0).into(), 0.0);
         sv.set_cvar("scr_friendlyfire", "1");
-        assert_eq!(sv.lob_probe(slot, frag, target.into(), &teams), None);
+        assert_eq!(
+            sv.lob_probe(slot, frag, target.into(), &teams, false, None),
+            None
+        );
         sv.set_cvar("scr_friendlyfire", "0");
-        assert!(sv.lob_probe(slot, frag, target.into(), &teams).is_some());
+        assert!(
+            sv.lob_probe(slot, frag, target.into(), &teams, false, None)
+                .is_some()
+        );
     }
 }

@@ -941,6 +941,13 @@ impl Server {
                 .bots
                 .get(&slot)
                 .map_or(0, |b| b.throws()),
+            room_throws: self
+                .game
+                .module
+                .driver
+                .bots
+                .get(&slot)
+                .map_or(0, |b| b.room_throws()),
             yaw: sim.view_angles()[1],
             walking: self
                 .game

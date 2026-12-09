@@ -717,8 +717,10 @@ pub struct BotBody {
     pub firing: bool,
     /// The held weapon's `clipSize` when it is a bullet weapon, else 0.
     pub clip_size: i16,
-    /// Grenades it let go this game ([`Bot::throws`]).
+    /// Grenades it let go this game ([`Bot::throws`]), and of them those
+    /// into a held room ([`Bot::room_throws`]).
     pub throws: u32,
+    pub room_throws: u32,
     /// The view's yaw in degrees, and whether the last think steered the
     /// body along its waypoint with no target tracked: `bot_match`'s
     /// walking turn columns.
