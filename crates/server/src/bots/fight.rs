@@ -20,6 +20,8 @@ const REACH_SEMI: f32 = 3.0;
 const REACH_BOLT: f32 = 2.0;
 /// Inside this an automatic fires from the hip while its sights come up.
 const AUTO_HIP_RANGE: f32 = 700.0;
+/// A give way's spot this near across is reached.
+const GIVE_WAY_ARRIVE: f32 = 12.0;
 /// Inside this a bolt rifle's footwork backs away from the target.
 const BACK_OFF_RANGE: f32 = 300.0;
 /// Past this a footwork spell may lie down; inside three quarters of it
@@ -386,11 +388,24 @@ impl Bot {
         self.trigger(view, dist, off, cone, ready, cmd);
         self.footwork(view, dist, ads, cmd);
         keep_off_brink(view, aim[1], cmd);
-        // A teammate across the line: step aside, standing and off the
-        // sights, until the line clears.
-        if view.friend_in_line
+        // A teammate held up behind the bot: step to the give way's spot,
+        // fighting on, and hold there.
+        if let Some(p) = view.give_way {
+            let to = [p[0] - view.origin[0], p[1] - view.origin[1]];
+            if to[0].hypot(to[1]) > GIVE_WAY_ARRIVE {
+                let d = yaw_diff(to[1].atan2(to[0]).to_degrees(), aim[1]).to_radians();
+                (cmd.forward, cmd.right) = super::walk::full_keys(d);
+            } else {
+                (cmd.forward, cmd.right) = (0, 0);
+            }
+            cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
+            cmd.up = 0;
+            self.cover.let_go();
+        } else if view.friend_in_line
             && let Some(p) = view.sidestep
         {
+            // A teammate across the line: step aside, standing and off the
+            // sights, until the line clears.
             let toward = (p[1] - view.origin[1])
                 .atan2(p[0] - view.origin[0])
                 .to_degrees();

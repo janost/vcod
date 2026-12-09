@@ -21,8 +21,8 @@ lines carry no waypoints and are counted on stderr, not converted.
 `--match` makes each stall a replay line instead: the census match itself
 (`seed=`, `bots=`) run to the window's start (`at=`, the tick count before
 it), then the stalled bot (`bot=`) watched from `start=` for the ticks. Only
-a set run with bot_match's default knobs replays (no REDRAW=, SET=, CONSOLE=
-or arm); the others are counted on stderr. A set run with `TRIAL=` replays
+a set run with bot_match's default knobs, `REDRAW=1` aside (`redraw=1`),
+replays (no SET=, CONSOLE= or arm); the others are counted on stderr. A set run with `TRIAL=` replays
 with its candidate rules on from the start (`trial=NAME@0`); `--trial NAME`
 turns one on at the window's start (`trial=NAME`, bots::trial).
 """
@@ -47,7 +47,7 @@ STALL = re.compile(
 GOAL = re.compile(rf"\((\d+), {VEC}\)")
 HEADER = re.compile(r"^maps \S+ gametype (\S+) bots (\d+) .* uo (true|false) ")
 # bot_match's knobs a replay line's match is built with; any other changes it.
-REPLAY_KNOBS = {"MAPS", "GAMETYPE", "BOTS", "TICKS", "JOBS", "UO", "STALLS", "TRIAL"}
+REPLAY_KNOBS = {"MAPS", "GAMETYPE", "BOTS", "TICKS", "JOBS", "UO", "STALLS", "TRIAL", "REDRAW"}
 # The census's 12 s window, in ticks: a stall line's tick is its last.
 WINDOW = 240
 
@@ -60,21 +60,23 @@ def read(path: Path) -> str:
     return path.read_text()
 
 
-def header(err: Path) -> tuple[str, str, int, bool, list[str]] | None:
+def header(err: Path) -> tuple[str, str, int, bool, list[str], bool] | None:
     """(game, gametype, bots, whether a replay line rebuilds the match, the
-    trials it ran with) off the .out beside `err`."""
+    trials it ran with, whether it ran with `REDRAW=1`) off the .out beside
+    `err`."""
     stem = err.name.removesuffix(".zst").removesuffix(".err")
     for out in (err.with_name(stem + ".out.zst"), err.with_name(stem + ".out")):
         if out.exists():
-            replays, trials = False, []
+            replays, trials, redraw = False, [], False
             for line in read(out).splitlines():
                 if line.startswith("knobs: "):
                     knobs = [k.split("=", 1) for k in line.split()[1:]]
                     replays = all(k[0] in REPLAY_KNOBS for k in knobs)
                     trials = [n for k in knobs if k[0] == "TRIAL" for n in k[1].split(",")]
+                    redraw = ["REDRAW", "1"] in knobs
                 if m := HEADER.match(line):
                     game = "uo" if m[3] == "true" else "cod11"
-                    return (game, m[1], int(m[2]), replays, trials)
+                    return (game, m[1], int(m[2]), replays, trials, redraw)
     return None
 
 
@@ -186,7 +188,8 @@ def replay_line(m, game, window, now, ticks, expect, trials, set_name) -> str | 
     at = tick - WINDOW + 2
     return (
         f"{game[0]} {m['map']} {game[1]} seed={seed} bots={game[2]} at={at} bot={bot} "
-        f"start={fmt(window)} ticks={ticks} leave=150 "
+        + ("redraw=1 " if game[5] else "")
+        + f"start={fmt(window)} ticks={ticks} leave=150 "
         + "".join(f"trial={t}@0 " for t in game[4])
         + "".join(f"trial={t} " for t in trials)
         + f"expect={expect} "
