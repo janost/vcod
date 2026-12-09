@@ -3356,3 +3356,27 @@ window MG (44).
 - The 30 s fights hold no frame over 25 ms. The longest are 7-9.5 ms: a
   `ui` stage of 4.4-7.0 ms in two frames, and seven frames in a row at
   7.66 s with `finish` 1.6-2.1 ms. VERIFIED (the runs' spike lists).
+
+### 52.1 The same card at 3824x1522
+
+The same kit and card with `SIZE=3840x1600`. The window drew 3824x1522,
+2.8 times 1920x1080's pixels. Mean ms a frame, `gpu.total` at its median.
+VERIFIED (live runs on the card, ours):
+
+| run | fps | wall (p50) | `gpu.total` p50 | `encode` | `finish` | `bodies` | draws | calls | bind groups |
+|---|---|---|---|---|---|---|---|---|---|
+| fight 1 | 449 | 2.23 (2.18) | 0.99 | 0.36 | 0.47 | 0.19 | 1406 | 1182 | 1234 |
+| fight 2 | 444 | 2.25 (2.24) | 0.90 | 0.36 | 0.49 | 0.20 | 1379 | 1277 | 1330 |
+| turn 180 | 416 | 2.40 (2.30) | 1.27 | 0.41 | 0.55 | 0.21 | 1821 | 1403 | 1425 |
+| mg60 | 256 | 3.91 (3.68) | 1.21 | 0.46 | 0.71 | 0.70 | 1972 | 1956 | 2036 |
+
+- The GPU's median grows by 0.1-0.6 ms, not with the pixels, and stays
+  1.1-2.5 ms under the median frame. The CPU still holds every run.
+  VERIFIED (the runs).
+- The frame grows because the wider view draws more: 1379-1406 draws in
+  the fight against 1118-1221 at 1920x1080, 1821 against 1088 in the
+  turn. `encode` + `finish` grows with them, to 0.84-0.96 ms (37-40% of
+  the wall). INFERRED (the runs and 52).
+- A full cut of recording would take the fight to about 718-743 fps and
+  mg60 to about 399, the same ceiling as at 1920x1080. INFERRED (the
+  runs).
