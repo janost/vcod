@@ -509,6 +509,36 @@ COD4_DIR=<1.7 install> TRACE_OUT=$PWD/tmp/traces.txt TRACE_N=400 \
 - `tools/cod1_retail_demo.sh [1.1|1.5|uo]` plays a vcod-written demo in
   that build's client (`cod11-demos.md` 9.4).
 
+### Retail screenshot diffs
+
+`tools/retail_shot_diff.sh` holds one demo frame in 1.1's client and in
+vcod and diffs the two `screenshot` TGAs with `tools/shot_diff.py`. Both
+clients read the paks and the demo from run.sh's game root, so the view is
+the same to the pixel. Options are in the script's header.
+
+```
+COD_DIR=<1.1 install> tools/retail_shot_diff.sh --mask 280,505,560,600 --mask 330,0,470,70
+```
+
+- Both run windowed (800 x 600 by default), so each shot is the framebuffer
+  before the ramp (`cod11-demos.md` 10.4). Shots repeat byte for byte
+  from run to run on both sides. A run takes one to two minutes.
+- The default demo is the retail-server fixture `demo.dm_1`. Its first
+  frame is a spectator over mp_carentan's trees. The masks leave out the
+  HUD: vcod's CoD1 HUD has no `cg_draw2D`, and its spectator HUD differs
+  from retail's.
+- `shot_diff.py` prints each shot's mean colour, B minus A per channel,
+  per-pixel spread, and a verdict over 16-pixel blocks of mean luma: more
+  than 5% of blocks off by more than 6 steps fails. `--out` writes a map:
+  red where vcod is brighter, blue where it is darker.
+- A frame of a chosen spot needs a demo recorded there. `+devmap` with
+  `setviewpos` stops at the team menu, which covers the view.
+- Full screen, retail's shots carry the display ramp at any `r_gamma`
+  under Wine (`cod11-demos.md` 10.4.1). vcod's full screen still needs a
+  display of the shot's size. Inside a nested KWin `--virtual` output it
+  hung before its first queued command, so the script compares windowed
+  only.
+
 ## Public servers and the master
 
 - vcod's browser and heartbeat use `master.cod.pm`, whose operator allowed
