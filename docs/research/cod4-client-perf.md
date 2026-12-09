@@ -3314,3 +3314,45 @@ Mean ms a frame. VERIFIED (lavapipe, ours):
   VERIFIED (the runs).
 - Lavapipe's raster sets the wall (6 to 9.5 fps), so fps says nothing
   of the change. INFERRED (the runs' `submit`).
+
+## 52. The fight on a desktop card: recording against the frame
+
+`tools/cod4_perf_kit.sh` (docs/dev/testing.md, Performance), build
+07ce9f4aa in release, on an NVIDIA GeForce RTX 4080 SUPER (driver
+620.85.02, Vulkan 1.4) and a Ryzen 9 7950X, Wayland, 1920x1080, the
+profile's saved `r_aaSamples 4`, the server on 127.0.0.1. Each run is 30 s
+after the first 10 s are dropped. Mean ms a frame, `gpu.total` at its
+median. VERIFIED (live runs on the card, ours):
+
+| run | fps | wall (p50) | `gpu.total` p50 | `encode` | `finish` | `submit` | `bodies` | calls | bind groups |
+|---|---|---|---|---|---|---|---|---|---|
+| fight 1 | 487 | 2.05 (2.05) | 0.64 | 0.33 | 0.44 | 0.12 | 0.19 | 1065 | 1098 |
+| fight 2 | 487 | 2.05 (2.00) | 0.57 | 0.32 | 0.42 | 0.12 | 0.19 | 1041 | 1052 |
+| turn 180 | 462 | 2.16 (2.08) | 0.67 | 0.34 | 0.43 | 0.12 | 0.19 | 982 | 1014 |
+| mg60 | 259 | 3.86 (3.63) | 1.09 | 0.44 | 0.69 | 0.14 | 0.72 | 1734 | 1839 |
+
+The fight is the 12-bot dm on mp_crossfire following a bot (38). The turn
+adds `TURN=180` (36). mg60 is the 60-bot war on mp_carentan from the
+window MG (44).
+
+- The CPU holds every run. The GPU's median is 0.57-1.09 ms of a 2.0-3.6
+  ms median frame, and `acquire` is 0.01 ms. VERIFIED (the runs).
+- `encode` + `finish` is the largest share of the CPU frame: 0.74-0.77 ms
+  (35-38% of the wall) in the fights, 1.13 ms (29%) in mg60. Apart from
+  `bodies` in mg60, no other stage passes 0.14 ms (`scene` 0.14, `hud`
+  0.13, `fxdraw` 0.12, `build` 0.11). VERIFIED (the runs).
+- A cut in recording shortens the median frame until the GPU's median
+  holds it. Even if it took all of `encode` and `finish`, the fight would
+  go from 488-501 fps to about 765-793, and mg60 from 276 to about 401.
+  A multi-draw over bindless materials (38, "Not done") keeps one command
+  per run that binds nothing between draws and the 113-231 pipeline
+  changes, so it removes part of that share, not all of it. INFERRED
+  (the runs and 38).
+- Against the other cards, `encode` + `finish` stays about a third of the
+  wall: 1.11 of 3.57 ms on the 780M (38) and 3.4 of 10.1-10.6 ms on the
+  Renoir iGPU (38.1). On this card the GPU leaves the most room under the
+  CPU frame. Retail's 190-230 fps on the 780M (38) is under half of this
+  card's fight. INFERRED (38, 38.1 and the runs).
+- The 30 s fights hold no frame over 25 ms. The longest are 7-9.5 ms: a
+  `ui` stage of 4.4-7.0 ms in two frames, and seven frames in a row at
+  7.66 s with `finish` 1.6-2.1 ms. VERIFIED (the runs' spike lists).
