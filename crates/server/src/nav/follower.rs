@@ -742,6 +742,9 @@ impl Follower {
         }
         let here = Vec3::from(at);
         let drop_landed = self.landed_partway(g, here, body, landed);
+        if landed {
+            self.fell_back(g, here);
+        }
         if self.climbing
             && let Some(i) = self.next.checked_sub(1)
             && let (Some(&a), Some(&b)) = (self.path.get(i), self.path.get(self.next))
@@ -2177,6 +2180,26 @@ impl Follower {
             && let Some(e) = self.edge_under_way()
         {
             self.jumped = Some(e);
+        }
+    }
+
+    /// A crouched jump that came down on its foot's floor, nearer the foot
+    /// than the top, is jumped again: from there no walk reaches the sill,
+    /// unlike [`Self::took_off`]'s stair. At mp_arnhem's window at (-2305,
+    /// -648), two teammates spent their jumps beside the jamb and pressed
+    /// the sill's face until the edge was given up (bot-navigation.md
+    /// 3.13.108).
+    fn fell_back(&mut self, g: &NavGraph, here: Vec3) {
+        let Some((a, b)) = self.edge_under_way().filter(|e| self.jumped == Some(*e)) else {
+            return;
+        };
+        if !g.has(a, b, |k| k.crouched) {
+            return;
+        }
+        let (foot, top) = (g.nodes[a as usize], g.nodes[b as usize]);
+        let flat = |p: Vec3| (p - here).truncate().length();
+        if (here.z - foot.z).abs() < vcod_common::pmove::STEPSIZE && flat(foot) < flat(top) {
+            self.jumped = None;
         }
     }
 
@@ -4545,6 +4568,55 @@ mod tests {
         f.path = vec![0, 1];
         f.next = 1;
         assert!(f.jump_cued(&g), "a new plan");
+    }
+
+    /// A crouched jump through a window that falls back onto its foot's
+    /// floor is cued again; one that comes down nearer the top, or a plain
+    /// jump edge's, is not (bot-navigation.md 3.13.108).
+    #[test]
+    fn a_crouched_jump_fallen_back_on_its_foot_is_jumped_again() {
+        use crate::bots::Goal;
+        let (foot, top) = (Vec3::ZERO, Vec3::new(0.0, 96.0, -24.0));
+        let cued_after = |crouched: bool, landed: Vec3| {
+            let mut g = NavGraph::from_parts(vec![foot, top], vec![vec![1], vec![]]);
+            let e = g.edge_mut(0, 1).unwrap();
+            e.jump = true;
+            e.crouched = crouched;
+            let mut f = Follower {
+                path: vec![0, 1],
+                next: 1,
+                dest: Some(1),
+                ..Follower::default()
+            };
+            let step = |f: &mut Follower, at: Vec3, on_ground: bool| {
+                f.waypoint(
+                    &g,
+                    None,
+                    Goal::To(top.into()),
+                    at.into(),
+                    Footing {
+                        still: false,
+                        on_ground,
+                        on_ladder: false,
+                        velocity: Vec3::ZERO,
+                    },
+                    &mut 1000,
+                    &mut || 0,
+                );
+            };
+            step(&mut f, foot, true);
+            f.took_off(&g);
+            step(&mut f, foot + Vec3::new(0.0, 8.0, 30.0), false);
+            step(&mut f, landed, true);
+            f.jump_cued(&g)
+        };
+        let beside = Vec3::new(-17.0, 9.0, 0.0);
+        assert!(cued_after(true, beside), "fell back by the foot");
+        assert!(
+            !cued_after(true, Vec3::new(0.0, 60.0, 0.0)),
+            "nearer the top"
+        );
+        assert!(!cued_after(false, beside), "a plain jump edge");
     }
 
     /// mp_chateau's stair at UO: a jump that falls back lands with the
