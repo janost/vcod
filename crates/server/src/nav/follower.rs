@@ -90,8 +90,10 @@ const ARRIVED_DROP: f32 = 48.0;
 pub const LEAP_FOOT: f32 = 12.0;
 
 /// A jump edge's top counts as reached only within this of its height:
-/// under a stair step, over the slack a slope leaves.
-pub(super) const JUMP_PASS: f32 = 16.0;
+/// under a stair step and under mp_ship's hull beam's bevel, which a body
+/// rests on 15.9998 under the top (bot-navigation.md 3.13.94); over the
+/// slack a slope leaves.
+pub(super) const JUMP_PASS: f32 = 15.0;
 
 /// A node the next edge drops more than a step from counts as reached only
 /// within this of its height (bot-navigation.md, 3, "the hull beam").

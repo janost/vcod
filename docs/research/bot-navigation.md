@@ -536,7 +536,8 @@ that proved it jumped (`nav::PinJump`, `nav::leap_cue`, `nav::jump_key`):
   (-63.9, 352, 3.125) a ceiling stops a jump 2.25 units short of 39, and
   the jump lands on the floor at 27.125 the next tick
   (`nav::walk::tests::a_walk_jumps_onto_a_floor_right_overhead_under_a_ceiling`).
-- A jump edge's top counts as reached only within 16 units of its height,
+- A jump edge's top counts as reached only within 15 units of its height
+  (16 until 2026-12-09, 3.13.94),
   where any other waypoint passes from up to 48 above or a step below it:
   from the foot of a 32-unit ledge the top is in reach flat. It is never
   cut past (section 3).
@@ -1373,7 +1374,7 @@ else a spot it remembers or heard, section 4), `Roam`, or `Away(threat)`
   a step (18) below it: a ladder's head stands right above its foot, and
   from the rungs under the lip the next node is no way on. A node the next
   edge drops more than a step from is passed only within 8 of its height,
-  a jump's top within 16: the drop was proved from the node, not from beside
+  a jump's top within 15: the drop was proved from the node, not from beside
   or under it. A jump's top is never passed by being nearer the next node:
   a body still in the air beside the top is that too, and falls back to
   the foot. A jump's top, and a node more than a step below the body, are
