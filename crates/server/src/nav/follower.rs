@@ -233,6 +233,10 @@ const SHUN_TICKS: u32 = 60;
 /// (`Follower::held_way_taken`).
 const HELD_WAY_REACH: f32 = 160.0;
 
+/// How far from where it was held up a body still drops its plan round
+/// when the bodies are let go ([`Follower::bodies_in_way`]).
+const LET_GO_REACH: f32 = 128.0;
+
 /// The longest a bot stands aside for an oncoming body, the ticks before
 /// it does again, and how far it backs off when no node lies aside
 /// ([`Follower::stand_aside`]).
