@@ -13590,6 +13590,69 @@ fixture lines, one a stalled bot: `arnhem32` seed 4 t5086, `arnhem160` seed
 from a run with an unmerged head-on rule, do not stall on 795ed85ae's
 baseline and have no line. VERIFIED (the baseline's stall lines).
 
+### 3.13.107 A candidate rule switched on at a replay line's window: the census's own stalls read, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, UO, on 9a719efc3
+against master 90f1c3128's baseline. A 3.13.106 replay line goes `Stale`
+once a fix changes the match before its window: the line says nothing
+about the fix.
+
+The switch. `bots::trial` names candidate rules, a bit each in
+`Trials`, and the candidate's code reads `trial::on(name)`. The driver
+holds the set on (`BotDriver::trials`, kept over a new level) and enters
+it as a thread-local for the bots' pass (`bots::driver::step`);
+`driver::par::map` carries it to the workers, as it does the walk
+rules. `trial=<name>[@T]` on a scenario line turns it on before tick `T`
+(a replay's default `at`, the window's first), `bot_match TRIAL=` from
+the first tick, `tools/stall_scenarios.py --match --trial <name>` makes
+the lines. Without the `testing` feature `on` is `false`; master lists
+no trial. VERIFIED (the code).
+
+The proof: 3.13.102's let-go rule (`Follower::bodies_in_way`'s
+`LET_GO_REACH` return) put behind trial `letgo` on a scratch commit, not
+kept. VERIFIED (measured):
+
+- `bot_match TRIAL=letgo` over `arnhem32` and `arnhem160` (160 matches)
+  prints every row and every stall line of 90f1c3128's baseline. With
+  the trial off, 116 of the 160 rows differ and 8 matches stall.
+- Each of the 8 off stalls as a replay line (`--match`), run off, on at
+  the window (`--trial letgo`) and on from tick 0 (`trial=letgo@0`, the
+  census with the rule in):
+
+| Census stall (trial off) | Off | On at the window | On from tick 0 | 90f1c3128's census |
+|---|---|---|---|---|
+| `arnhem32` seed 4 t5086 bot 4 | stall | stall | stall | stalls |
+| `arnhem32` seed 4 t5133 bot 4 | stall | stall | stall | stalls |
+| `arnhem32` seed 10 t5721 bot 2 | stall | leaves, tick 209 | `Stale` | no stall |
+| `arnhem32` seed 15 t1853 bot 1 | stall | leaves, tick 131 | `Stale` | no stall |
+| `arnhem160` seed 54 t5390 bot 0 | stall | stall | `Stale` | no stall |
+| `arnhem160` seed 95 t1797 bot 2 | stall | leaves, tick 145 at (291, 1826, 116) | leaves, tick 145 at (291, 1826, 116) | no stall |
+| `arnhem160` seed 95 t1828 bot 2 | stall | leaves, tick 113 at (284, 1825, 119) | leaves, tick 113 at (284, 1825, 119) | no stall |
+| `arnhem160` seed 153 t4611 bot 2 | stall | stall | `Stale` | no stall |
+
+- Off, the lines reproduce 8 of 8. From tick 0, 4 of 8 go `Stale`, as
+  3.13.106's did. At the window none can: all 8 read the rule, 4 leave
+  and 4 still stall. On the 4 lines both can run, the window reads as the
+  census with the rule in, the seed 95 pair to the tick and the spot.
+- Cost: the 24 lines took 3.4 to 15.3 s each at the test profile, 32.6 s
+  as one batch 8 at a time.
+
+INFERRED (the runs): seeds 54 and 153 hold stalls the let-go rule does
+not clear in their own match; the census with the rule in plays another
+match there and does not show them.
+
+Limits. INFERRED (the code): a rule switched on at the window starts
+from what the prefix built without it, so a rule whose effect builds up
+over the match (a plan kept from before the window, memory of spots)
+reads weaker in the window than in the census. A rule read while a graph
+builds (`nav::build`, on its own thread) is not under the switch: 3.13.99's
+lip-node fix in `graph.rs` cannot be tried this way.
+
+A switch that is off changes nothing: the branch's canary on 90f1c3128's
+baseline (`measure.sh --canary`, 252 matches over the 16 core sets,
+CoD4's included) prints every row as the baseline does, stalled, falls
+and deaths less kills the same in 252 of 252. VERIFIED (measured).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
