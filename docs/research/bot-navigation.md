@@ -776,10 +776,12 @@ The server:
   deletes a breached base's walls, the only way to its charge. The
   rebuild takes the last build's walks where nothing changed (section
   2.5.1).
-- The copy keeps the mover poses, world copies and vehicles' collmap
-  instances where they stand, so a rebuild walks round a parked tank. The
-  cache keys on those too (`CollisionWorld::placements`) and keeps the
-  last 24 graphs; a graph is a function of its key
+- The copy keeps the mover poses and world copies where they stand, so a
+  rebuild walks round them. It leaves the vehicles' collmap instances
+  out (`nav::cache::job_collision`, section 3.13.89): the followers block
+  the nodes a parked one covers (section 3.5). The cache keys on the
+  placements too (`CollisionWorld::placements`) and keeps the last 24
+  graphs; a graph is a function of its key
   (`nav::cache::tests::the_cache_key_covers_every_placement`). Trap: keyed on the
   links alone, a test got whichever graph another test in the process had
   built round its own vehicles (VERIFIED, measured, UO mp_foy bas, seed 7:
@@ -2413,10 +2415,10 @@ the graph is untouched).
 
 ### 3.5 Parked vehicles
 
-The graph is built round the UO vehicles where they stand at the build
-(section 2, the copy keeps their collmap instances), and rebuilt only
-when the script's brush links change. A vehicle driven off and left
-somewhere else covers nodes the graph still offers.
+The graph is rebuilt only when the script's brush links change. Until
+section 3.13.89 each build walked round the UO vehicles where they
+stood at the build; since then it leaves them out (section 2). A
+vehicle parked anywhere covers nodes the graph offers.
 
 mp_cassino seed 23's crease. VERIFIED (measured, release `ship_stalls`
 `UO=1`, dm, master 3135508b, the trace and position tests on the
@@ -12613,6 +12615,71 @@ takes off. Left open: seed 29's clock at (1129, -83), not traced; seed 116's
 four-wheel on spot A's stoplight clip; the gap beside the bench at (-546,
 -2096) itself, which a hull backing in with no room at the start, or
 driving in, can still reach.
+
+### 3.13.89 The graph built without the vehicles' collmaps, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, release, UO, against
+master e61937eef's baseline. A `NavJob` built over a copy of the
+collision that kept each vehicle's collmap instance where it stood
+(section 2). The first build does not run before the vehicles spawn: the
+copy already held each at its spawn, and a `bas` rebuild held each live
+one where it stood then. Edges round a vehicle stayed out after it drove
+off. VERIFIED (measured, a temporary print of the job's instances and a
+second build over the same copy with them cleared):
+
+| Map, build | Instances | Nodes, edges with them | Nodes, edges without | Edges only without |
+|---|---|---|---|---|
+| mp_cassino `tdm`, first | 2 | 8461, 56666 | 8494, 57029 | 690 |
+| mp_kharkov `tdm`, first | 22 | 40780, 297165 | 41019, 300034 | 14959 |
+| mp_foy `bas`, first | 36 | 62033, 468082 | 62436, 472811 | 24137 |
+| mp_foy `bas`, rebuild at 142.95 s (seed 7, `scr_bas_basehealth` 3000) | 17 live | 62020, 468087 | 62434, 472874 | 25982 |
+
+On mp_cassino all 690 lie within 400 units of a vehicle; on mp_foy they
+reach 2000 units out. VERIFIED (the print, by 100-unit band). The flood
+places its nodes on from where a vehicle stopped it, so the lattice
+shifts past the hull. INFERRED.
+
+**The rule.** The job's copy drops every instance
+(`nav::cache::job_collision`, `CollisionWorld::clear_model_instances`).
+A vehicle that parks over the graph's nodes blocks them for the
+followers (section 3.5), as one driven off and left did before.
+`nav::cache::tests::a_jobs_graph_leaves_the_vehicles_out` fails without
+the rule and passes with it. VERIFIED (the test, run both ways).
+
+**Measured**, the branch on `tmp/mg/measure.sh` sets `default`,
+`cassino400`, `kharkov400` and `bot_vehicles` against the baseline, and
+`bas_rounds` against master's binaries on the same seeds (the baseline
+holds no `bas_rounds`): stalled, falls, deaths less kills, base > branch.
+VERIFIED (the runs, `compare.sh`):
+
+| set | matches | stalled | falls | deaths less kills |
+|---|---|---|---|---|
+| `default` (`ship1`, `ship2`, `ship3`, `ship1r`, `stalls`, `carentan32`, `arnhem32`) | 1120 | 329 > 329 | 29 > 29 | 45 > 45 |
+| `cassino400` (`cassino`, `cassinor`) | 800 | 5 > 104 | 0 > 0 | 88 > 99 |
+| `kharkov400` | 400 | 0 > 0 | 0 > 0 | 19 > 14 |
+| `bot_vehicles` | 128 | 0 > 1 | 0 > 0 | -1750 > -1708 |
+| `bas_rounds` | 16 | 5147 > 5046 | 0 > 0 | 10 > 13 |
+
+`compare.sh`: PASS, no measure worse match by match. Stalled: 1 better,
+6 worse, p 0.062 over the baseline's sets; 3 better, 6 worse, p 0.254 on
+`bas_rounds`. Deaths less kills: 142 better, 146 worse, p 0.430; 3
+better, 4 worse on `bas_rounds`. The CoD1 sets read the baseline's to
+the cell: no vehicle. The canary on the other core sets (`arnhem160`,
+`rocket_re`, `cod4census`, 58 matches) reads the baseline's to the cell
+as well. VERIFIED (the runs, `compare.sh`).
+
+- `cassino400`'s five new stalls stand far from both vehicles, (4676,
+  -1979) and (-274, -288) at spawn: four in `cassinor` (seeds 75, 158,
+  197, 316) on the roofs from the spawn at (4938, -1317, 256)
+  (bot-objectives.md 10.6), one in `cassino` (seed 286) at (876, -784,
+  64), 3.13.1's slot. Seed 286 repeats on the branch's binary and not on
+  master's. VERIFIED (the runs). The changed graph re-rolls each match;
+  neither spot's walks were traced. INFERRED.
+- `kharkov400`'s four-wheel contact clocks go 8 > 23, six of them at one
+  spot no master clock reaches, (2015, 3918, -77), in seeds 4, 25, 144,
+  236, 253 and 290; no vehicle spawns within 2500 units of it. The tanks'
+  go 11 > 7. VERIFIED (`compare.sh`'s clocks). Not traced. Clocks are
+  outside the merge rule.
 
 ### 3.13.93 Census stalls as one-bot scenarios: two of 40 stall alone, measured, 2026-12-09
 
