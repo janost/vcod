@@ -15,9 +15,7 @@ ones are kept at the end for the causes they name.
 
 By how much a player notices.
 
-- A blast walks its victims in entity order where retail walks its area
-  list's world sector tree: the `damage` notifies and the callbacks come
-  in another order (cod4-collision.md 3.4.1.5).
+Nothing is open.
 
 ## 2. Not gaps
 
@@ -125,6 +123,10 @@ and `bravo` (a spectator); the console commands went over rcon, then
 
 ## 6. Closed
 
+- A blast walks its victims in 1.7's order: the area list's world sector
+  tree with its push-down rules, where vcod walked the entities by number.
+  The `damage` notifies and the callbacks come in retail's order
+  (cod4-collision.md 3.4.1.5.1).
 - The mounted SAW's barrel is 1.7's to the bit: the unmanned walk home on
   the x87 stack with its roll residues, the aim's clamp on the kept
   delta, and the gunner's view folded at 64 bits over the float 1/360

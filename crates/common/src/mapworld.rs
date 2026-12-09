@@ -312,8 +312,9 @@ pub struct SunCaster {
     pub image: String,
 }
 
-/// A sun a format stores itself (CoD4's comworld primary light), which the
-/// CoD2 lit path takes over worldspawn's keys.
+/// A sun a format stores itself (CoD4's comworld primary light, coloured by
+/// `GfxWorld::sunLight`), which the CoD2 lit path takes over worldspawn's
+/// keys.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MapSun {
     /// Unit vector toward the sun.

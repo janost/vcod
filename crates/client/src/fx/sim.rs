@@ -147,6 +147,10 @@ pub struct FxModel {
     pub model: String,
     pub origin: Vec3,
     pub axis: [Vec3; 3],
+    /// The refEntity scale its LOD distance is divided by: a CoD1 element's
+    /// size (0x48fb71..0x48fb7b), 0 on CoD2 and CoD4, which go unread
+    /// (xmodel-v14-format.md 5.3.2).
+    pub lod_scale: f32,
 }
 
 /// An effect with CoD4 physics model elements, played: its path (a
@@ -2439,6 +2443,11 @@ impl FxSystem {
                     model,
                     origin,
                     axis,
+                    lod_scale: if p.cod2.is_none() && d.cod4.is_none() {
+                        scale
+                    } else {
+                        0.0
+                    },
                 })
             })
             .collect()
@@ -3696,6 +3705,7 @@ mod tests {
             for t in [0.0, 0.25, 0.5] {
                 let m = s.models(f64::from(t));
                 assert_eq!(m.len(), 1);
+                assert_eq!(m[0].lod_scale, 0.0);
                 assert!(
                     near(m[0].axis, want(t, frame)),
                     "{run:?} {t}: {:?}",
@@ -3781,6 +3791,8 @@ mod tests {
         for a in models[0].axis {
             assert!((a.length() - 0.09).abs() < 1e-5, "{a:?}");
         }
+        // the size is the refEntity's scale too (CoDMP.exe 0x48fb71..0x48fb7b)
+        assert_eq!(models[0].lod_scale, 0.09);
     }
 
     #[test]

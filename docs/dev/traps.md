@@ -1614,6 +1614,10 @@ otherwise.
   of `Cod4Players::tags`, `heads` or the client's `weapon_tags` finishes
   the bodies it reads first, as `sound_and_fx`, `effects_frame` and
   `names_frame` do.
+- The sun's colour (`sunDiffuse`, `sunSpecular`) is `GfxWorld::sunLight`'s,
+  not the comworld primary light's. The primary light is 1.2 to 1.7 times
+  brighter, and the film's light tint widens the gap: sunlit bodies and
+  walls drew too bright (cod4-world.md 9.6.1). The direction agrees.
 - Inline: `cod4-player-anims.md` 8 and 9 (aim and lean, the corpse's
   models); `cod4-world.md` 9.4, 9.7, 9.9 (lighteners, reflection probes,
   the cell walk); `cod4-effects.md` 2; `cod4-client-perf.md` 18, 20, 23

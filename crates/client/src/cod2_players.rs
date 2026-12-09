@@ -338,6 +338,7 @@ impl Cod2Players {
                     bones: Some(skins),
                     light_origin,
                     shader_time: None,
+                    lod_scale: 0.0,
                 });
             }
             casters.push(CookieEntity {

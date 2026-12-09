@@ -183,13 +183,58 @@ All CoDMP.exe 1.1 unless a line names CoDUOMP.exe or the cgame (`cgame_mp_x86.dl
 
 **vcod.**
 
-- `props::placements` reads `modelscale` with `text::atof`, so mp_uo_stanjel's tufts are at 1.25. `PropLod::scale` is 0 at `1 1 1`, else the largest axis. `props.rs`'s `scale_or_one` still reads a `modelscale` of 0 as 1 where retail keeps 0 (no stock map has one). It also guards `bake`'s normal divide. `uo_scaled_prop_reads_its_lod_table_at_its_scale` (`renderer/pipeline_check.rs`) proves it on the live pick.
-- `pick_dynamic_lods` picks every entity part at scale 0, as the cgame leaves +0x40, and drops each part alone, as 0x482330 does.
-- An `Emitter` debris model (`FxSystem::models`) is picked at scale 0 too, where retail divides by its size. On stock data they agree, since every multi-LOD debris model's size is 0.
+- `props::placements` reads `modelscale` with `text::atof`, so mp_uo_stanjel's tufts are at 1.25. `PropLod::scale` is 0 at `1 1 1`, else the largest axis. A scale of 0 stays 0 (5.3.2.1). `uo_scaled_prop_reads_its_lod_table_at_its_scale` (`renderer/pipeline_check.rs`) proves the divide on the live pick.
+- `pick_dynamic_lods` divides by `DynamicModelInstance::lod_scale`, the refEntity's +0x40. Every entity's is 0, as the cgame leaves +0x40, and each part drops alone, as 0x482330 does.
+- An `Emitter` debris model carries its size as its `lod_scale` (`FxModel::lod_scale`, CoD1 only; CoD2's and CoD4's are 0, their divisor unread), so it reads its table at `lodDist / size` as retail does. `cod1_debris_model_reads_its_lod_table_at_its_size` (`renderer/pipeline_check.rs`) proves it on the live pick. Stock data shows no change: every multi-LOD debris model's size is 0.
+
+##### 5.3.2.1 A scale of 0
+
+All CoDMP.exe 1.1 unless a line names `cod_lnxded` (1.1d). Each claim carries its own label.
+
+- VERIFIED (the instructions), the draw: neither key's read tests for 0 (0x4dbc01..0x4dbc6b, "The keys" above). 0x504a20 compares the three values with the bits of 1.0f (0x504b5c..0x504b6f), so a 0 takes the multiply: each axis row times its value (0x504b71..0x504bbc), and +0x70 gets 0x42dea0's largest axis, 0 when all three are 0 (0x504bbf..0x504bc4). 0x4ea0c0 then skips the divide (0x4ea12b..0x4ea142).
+- INFERRED: at `modelscale "0"` every vertex lands on the origin and every triangle has no area, so nothing shows. With one axis at 0 (`modelscale_vec "1 1 0"`) the model flattens onto the plane of the other two rows and draws as a sheet, its LOD read at the largest axis.
+- VERIFIED (the instructions), the clip: the server's `misc_model` pass compares each key with `strcasecmp` in entity-string order. `modelscale_vec` (0x80cd1d9) goes through `sscanf` with `%f %f %f` (0x80cd1c9, 0x8051883..0x80518bb), `modelscale` (0x80cd1e8) through `__strtod_internal` into all three axes (0x80518c3..0x80518fa). Neither tests for 0, and both write the same three floats, so the later key wins. It calls the loader 0x8051420 per placement (0x8051950).
+- VERIFIED (the instructions), `cod_lnxded` 0x8051420: it multiplies the angles' axis rows by the three values (0x80514f6..0x8051557) and inverts the matrix with 0x8063f38 (call at 0x805155c), a cofactor inverse whose one divide, `1 / det` (`fld1` .. `fdivp`, 0x8063f84..0x8063f8a), has no zero test. It then boxes each surface's stored bounds through the scaled axis (0x80c241c at 0x805156d) and links the model when its contents allow (0x80c2b48, 0x80594c4).
+- INFERRED: at a scale of 0 the determinant is 0, `1 / 0` is infinite and each cofactor times it NaN (0 times infinity) or infinite, so the stored inverse is unusable; at `modelscale "0"` the link box is the origin alone. A segment must cross that point to reach the placement, and its ends then turn into NaN in the model's frame. Not measured.
+- VERIFIED (census, the `.bsp` entity strings of 1.1's `main/` and UO's `uo/` paks, and of CoD2 1.3's `main/` iwds): no `modelscale` or `modelscale_vec` value is 0 or negative.
+
+vcod:
+
+- `props::placements` keeps a 0 (`finite_or_one` turns only a non-finite parse into 1). CoD2 shares the parse; its retail reads are not checked.
+- `props::build` bakes nothing for a placement whose three axes are 0: no vertex, no range, a zero box and an empty LOD table. Its `PropLod::scale` is 0, as retail's +0x70.
+- `bake` turns normals through the scale's cofactors when an axis is 0, which keeps a flattened prop's face normal; a normal in the plane comes out zero, never NaN. With every axis non-zero it divides as before.
+- `Placed::static_models` leaves out a placement whose scaled axis has a zero determinant, so a locational trace clips nothing there, where retail's NaN inverse is unread. `area_bounds` keeps the collapsed box, as retail's link does. Nothing outside `props.rs` reads `Placement::scale`: the server's world, which the bots and nav trace, takes the props through `static_models` and `area_bounds` alone, and only a locational trace meets a static model (cod11-combat.md 2.7.2). `a_zero_scale_prop_draws_and_clips_nothing` and `a_flattened_prop_bakes_its_face_normal` (`props.rs`) hold it.
+- The clip map's later-key rule and the 1.5 and UO engines' reads: 5.3.2.2.
+
+##### 5.3.2.2 The clip map's scale key order
+
+The Windows engines' clip map pass, read in CoDMP.exe 1.1, CoDMP.exe 1.5 (md5 in cod15-protocol-diff.md 1) and CoDUOMP.exe 1.51 (coduo-diff.md 1). The 1.5b and UO dedicated servers are not read here. Each claim carries its own label.
+
+| | CoDMP.exe 1.1 | CoDMP.exe 1.5 | CoDUOMP.exe 1.51 |
+|---|---|---|---|
+| pass | 0x41f950 (call 0x419ec1) | 0x421850 (call 0x41bdb7) | 0x4232f0 (call 0x41d3b6) |
+| scale seeded 1.0 | 0x41fb81..0x41fb91 | 0x421a81..0x421a91 | 0x423521..0x423531 |
+| `modelscale_vec` | 0x564c2c, 0x41fd37..0x41fd6d | 0x5a3fbc, 0x421c33..0x421c6d | 0x595fc4, 0x4236d3..0x42370d |
+| `modelscale` | 0x564c20, 0x41fd72..0x41fda5 | 0x5a3fb0, 0x421c72..0x421ca5 | 0x595fb8, 0x423712..0x423745 |
+| `%f %f %f` | 0x564c44 | 0x5a7ff4 | 0x58e6a8 |
+| loader | 0x41f780 (call 0x41fdd1) | 0x421680 (call 0x421cd1) | 0x423100 (call 0x423771) |
+| `Com_Error` | 0x435ad0 | 0x437f70 | 0x43a020 |
+
+- VERIFIED (the instructions), all three: the pass walks a `misc_model` block's pairs in their order. On `{` it seeds the three scale floats with 1.0f (0x3f800000) and loops a key and a value per turn until `}` (1.5: 0x421aa0..0x421ae5). Each key goes through one string compare per name (`classname`, `model`, `origin`, `angles`, `modelscale_vec`, `modelscale`), and each arm jumps back to the loop head. `modelscale_vec` reads the value with `sscanf` and `%f %f %f` into the three floats; `modelscale` reads it with the `atof`-shaped call (1.1 0x526353, 1.5 0x55ece4, UO 0x56d8d7) and stores the one result into the same three (`fst`, `fst`, `fstp`). At `}` a block whose classname matched passes the three floats to the loader (1.5: 0x421caa..0x421cd1). So the later of the two keys wins, as in `cod_lnxded` 1.1d (5.3.2.1), and the three versions agree.
+- VERIFIED (the instructions): the loader multiplies the angles' axis rows by the three values (1.5: 0x42177c..0x4217dc), calls 0x4311a0 on the scaled axis and boxes the model's bounds through it (0x491970 at 0x4217f3), then links it when the model's +0x48 is non-zero (0x428f40 at 0x421842). INFERRED: 0x4311a0 is the inverse, matching `cod_lnxded` 0x8063f38's place in 0x8051420.
+- VERIFIED (the instructions and the strings): before that, each loader compares each axis with 0.0 (`fcomp` or `fucompp`, `test ah,0x44; jp`) and calls `Com_Error` with code 1 on a match, with `Static model [%s] has x scale of 0.0` (1.1 0x564cb8, 1.5 0x5a403c, UO 0x59604c), `y` and `z` beside it (1.5: 0x4216a5..0x421705; 1.1: 0x41f7a0..0x41f805; UO: 0x423140..0x4231ab). INFERRED: code 1 is `ERR_DROP` (cod11-front-end.md 1107), so on these engines a `misc_model` with an axis at 0 drops the map load rather than loading a NaN inverse. 5.3.2.1 reads no such test in `cod_lnxded` 0x8051420; that read is not repeated here.
+- INFERRED: the function holding 1.5's call 0x41bdb7 loads the map's lumps first (calls 0x41bd08..0x41bdb2), so the pass is the clip map load, which a listen server's game and its client's prediction both trace against. It is not the draw pass, which reads the keys again: 0x4dbae0 (1.1) and 0x50cc05 (UO) in 5.3.2, and VERIFIED (the instructions), 1.5's 0x5007a0, which reads `modelscale` (0x500900..0x50092b) only when `modelscale_vec` is absent (`edi` cleared at 0x5008d8, tested at 0x5008fc). So on all three the draw lets `modelscale_vec` win and the clip takes the later key.
+- INFERRED: the 1.5b and UO dedicated servers take the later key too, since 1.1d's pass matches 1.1's Windows one in order.
+- VERIFIED (census, MP maps, 5.3.2.1): no 1.1 map has a placement with both keys; 68 on 1.5's `main/` (bonneville) and UO's `uo/` do, 66 with different values, 33 of those with `modelscale` last (mp_foy 12, mp_ponyri 6, bonneville 7, mp_rhinevalley 4, mp_kursk 2, mp_italy 1, mp_uo_stanjel 1).
+
+vcod:
+
+- `props::placements` keeps both: `Placement::scale` is the draw's, `modelscale_vec` first; `Placement::clip_scale` walks the block's pairs in order, keys matched without case, and keeps the later. `Placed::static_models` and `Placed::area_bounds` take `clip_scale`, so on the 33 placements the bots' traces and the server's locational traces meet the model at the engine's size while the client draws it at its own. `a_prop_clips_at_its_later_scale_key` (`props.rs`) holds it.
+- A zero axis still clips nothing (5.3.2.1) instead of failing the map load as the Windows engines do. No stock map has one.
 
 ### 5.4 vcod
 
-- `model::LodView` (`distance`) and `model::select_lod` are the two functions above. The renderer picks each entity part's LOD at the start of `Renderer::render` (`pick_dynamic_lods`) from the instance's origin, at scale 0, and draws nothing for one past its last LOD; `vc_shadows`' entity casters are the drawn instances, so they agree. Props bake every LOD into the map buffers (`props::Props::ranges` carries the LOD); the gather keeps the one picked at the prop's origin and scale, with `modelscale` read by `atof` (5.3.2). An effect's debris model is picked at scale 0 where retail divides by its size; on stock data the two agree (5.3.2). The static `vc_shadows` layer casts LOD 0, since it is cached across views.
+- `model::LodView` (`distance`) and `model::select_lod` are the two functions above. The renderer picks each entity part's LOD at the start of `Renderer::render` (`pick_dynamic_lods`) from the instance's origin, at scale 0, and draws nothing for one past its last LOD; `vc_shadows`' entity casters are the drawn instances, so they agree. Props bake every LOD into the map buffers (`props::Props::ranges` carries the LOD); the gather keeps the one picked at the prop's origin and scale, with `modelscale` read by `atof` (5.3.2). An effect's debris model divides by its size, as retail's does (5.3.2). A prop at scale 0 bakes and clips nothing (5.3.2.1). The static `vc_shadows` layer casts LOD 0, since it is cached across views.
 - The viewmodel is a DObj in retail too. INFERRED: it sits at the eye, so its `lodDist` is about `r_lodbias` and a stock gun or hands model (one LOD at 0, or `viewmodel_ammo` at 5000) never drops; vcod's viewmodel pass draws LOD 0. Model Detail Aggressive's -200 only lowers the distance.
 - Collision is untouched: the collision mesh is the descriptor's own, and hit boxes ride LOD 0's `xmodelparts`, shared by every LOD.
 

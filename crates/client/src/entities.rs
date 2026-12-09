@@ -2240,6 +2240,7 @@ fn draw_entity(
                 bones: Some(v.skins.clone()),
                 light_origin,
                 shader_time: Some(v.pose.shader_time),
+                lod_scale: 0.0,
             });
             vehicle_worlds.insert(num, v.worlds.clone());
             drawn.insert(
@@ -2289,6 +2290,7 @@ fn draw_plain(
         bones: None,
         light_origin: e.light_origin,
         shader_time: None,
+        lod_scale: 0.0,
     });
 }
 
@@ -2604,6 +2606,7 @@ fn draw_player(
             bones: Some(assembly.skeleton.skin_matrices(&worlds, m)),
             light_origin,
             shader_time: None,
+            lod_scale: 0.0,
         });
     }
 }
@@ -2971,6 +2974,7 @@ fn draw_turret(
         bones: Some(pose.skin_matrices(&rig.skeleton, 0)),
         light_origin,
         shader_time: None,
+        lod_scale: 0.0,
     });
     if let Some(st) = turret_anims.get_mut(&num) {
         st.worlds = worlds;
