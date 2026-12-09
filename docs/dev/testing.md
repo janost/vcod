@@ -285,6 +285,7 @@ ignored_tests_named` fails on one that is not.
 | pmove, collision or nav | `cargo test -p vcod-server --test server -- --ignored nav_census::` | ~15 s at 1.1; ~2 min at UO |
 | the nav rebuild's walk memo, or a collision query entry point | `cargo test -p vcod-server --lib -- --ignored nav::memo::` (UO install) | ~30 s |
 | bots | `cargo test -p vcod-server --test server -- --ignored bots::` | ~10 s at 1.1; ~6.5 min at UO |
+| a bot stall's replay lines ("Bot scenarios") | `cargo test -p vcod-server --test server -- --ignored bot_scenario_replays` at a UO install (the fixture's are `uo`) | ~12 s |
 | UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
 | the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf`) | ~15 s with the 1.1, CoD2 and CoD4 installs |
 | UO bot vehicles | `-- --ignored bot_vehicles::` at a UO install | ~16 s |
@@ -659,6 +660,17 @@ only yardstick.
 
 A stall ticket's evidence is a scenario that stalls before the fix and gets
 through after, in seconds; `tmp/mg/measure.sh --canary` covers the rest.
+A replay line (`seed=`, below) plays the census match itself to the
+window's start, so it stalls as the census did whatever held the bot,
+moving teammates included, where most one-bot lines leave
+(bot-navigation.md 3.13.106). It costs the match's prefix, 6 to 22 s a
+line on mp_arnhem, and a change that alters the match before the window
+makes it `Stale`: three bot fixes left 12 of 40 lines runnable. A replay
+line that runs and passes on the fix is the fix's evidence; one the fix
+left `Stale` is none. A candidate on trial switched on at the window
+plays master's match up to it and never goes `Stale` ("A candidate rule
+on trial" below); otherwise the evidence is a one-bot line or the own
+sets.
 
 `cargo test -p vcod-server --test server -- bot_scenarios::` (not ignored;
 4.2 s at 1.1 for the five `cod11` lines it holds, 2.8 s at UO for the three
@@ -669,13 +681,21 @@ of its own, 8 lines at a time: one bot placed at `start` facing
 `cod11` line runs with `COD_DIR` at 1.1, a `uo` line with `COD_DIR` at
 UO; the others skip. The lines parse without an install, so CI checks
 them. `--nocapture` prints every line's outcome; a failure names each line
-that ended otherwise. `BOT_SCENARIOS=<file>` runs another list.
+that ended otherwise. `BOT_SCENARIOS=<file>` runs another list. The
+replay lines run apart, behind `#[ignore]`: `cargo test -p vcod-server
+--test server -- --ignored bot_scenario_replays --nocapture` (each line 6
+to 22 s at the test profile for a 2000 to 4900-tick prefix of 10 bots,
+8 at a time, the most when 8 share the cores; each report line gives its
+seconds).
 
 A line, `#` to the end a comment:
 
 ```
 <cod11|uo> <map> <gametype> start=x,y,z yaw=deg goal=x,y,z[@T]... ticks=N
-  [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S] expect=<stall|pass>
+  [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S]
+  [trial=name[@T]]... expect=<stall|pass>
+<cod11|uo> <map> <gametype> seed=N bots=N at=T bot=B start=x,y,z ticks=N leave=R
+  [trial=name[@T]]... expect=<stall|pass>
 ```
 
 - `goal=` repeats with `@T`, the tick from the start it takes over; the
@@ -695,6 +715,19 @@ A line, `#` to the end a comment:
   skipped with a `stale state ... regenerate with tools/stall_scenarios.py`
   line on stderr and does not fail the test, since a graph change makes
   it stale, not wrong.
+- `seed=` makes a replay line: `bot_match`'s match of that seed and bot
+  count (its default knobs; the set's `TICKS` does not matter), run for
+  `at` ticks, then bot `B` watched for the census's window of `ticks`
+  samples, `start` the first. Every bot plays as in the census, so no
+  `goal=`, `yaw=`, `mate=`, `foe=`, `state=` or `reach=`. A bot not
+  playing within a unit of `start` after `at` ticks ends `Stale`: some
+  change before the window plays another match. Skipped as a stale state
+  is, with a `stale replay` line naming where the bot stood.
+- `trial=` turns a candidate rule on (`bots::trial`, below) before the
+  run's tick `T`: on a replay line the match's, by default `at`, so the
+  prefix plays the census's match and the window the candidate; on a
+  one-bot line the run's own, by default 0. A name not in
+  `bots::trial::TRIALS` fails the line.
 - Neither within `ticks` is a stall. A bot that dies or stops playing ends
   `Out`, which is neither.
 - `expect=stall` is an open stall that must still stall. The fix flips it:
@@ -717,15 +750,44 @@ last node, `--goal replay` through the window's path ends at their ticks,
 `--start now` starts it where the stall was counted, and `--mates R` adds
 a `mate=` for a teammate within R. A line with a state gets `state=`, the
 state's yaw, a `mate=` or `foe=` for each of its `bodies` and, by default,
-the state's goal (`--goal state`); `--no-state` leaves the state out. It
-takes the game and gametype from
+the state's goal (`--goal state`); `--no-state` leaves the state out.
+`--match` makes replay lines instead, `at` the stall's tick less 238; a set
+run with knobs past `MAPS`, `GAMETYPE`, `BOTS`, `TICKS`, `UO`, `STALLS` and
+`TRIAL` (`REDRAW=`, `SET=`, an arm) plays another match and stays
+unconverted. A `TRIAL=` set's lines carry `trial=<name>@0`; `--trial NAME`
+adds `trial=NAME`, on at the window. It
+takes the game, gametype and bot count from
 the `.out` beside the `.err`. CoD4's `STALL` lines carry no waypoint and
 stay unconverted.
 
 Most census stalls do not stall as one bot alone, with or without the
 state (bot-navigation.md 3.13.93, 3.13.95): run a generated batch, and the
 `--goal replay` one, through `BOT_SCENARIOS=` and commit the lines that
-stall.
+stall. The `--match` line of a stall none of them reproduces goes in as
+`expect=stall`. The fixing commit flips it to `expect=pass`, or drops it
+when the fix leaves it `Stale`.
+
+### A candidate rule on trial
+
+A fix changes the match before most windows, so its census's lines go
+`Stale`. A candidate behind a trial is tried on master's own stall lines
+instead, the prefix playing master's match (bot-navigation.md 3.13.107):
+
+1. Name it in `bots::trial::TRIALS` (`crates/server/src/bots/trial.rs`)
+   and guard the new code with `trial::on("<name>")`, the old path in
+   its `else`. Off, the build plays master's matches. A rule read in the
+   bots' pass (`bots::driver::step`, its workers included) switches; one
+   read while a graph builds does not.
+2. Make the lines off the baseline:
+   `tools/stall_scenarios.py --match --trial <name> --expect pass <the
+   master census's run dir> > <list>`, and run them with
+   `BOT_SCENARIOS=<list>` under `--ignored bot_scenario_replays
+   --nocapture`. A line that passes left the window with the candidate
+   in it; one that ends `MISS` still stalls.
+3. `bot_match TRIAL=<name>` (`measure.sh --knob TRIAL=<name>`) runs the
+   census with the candidate on from the first tick, as the merged rule
+   would play it.
+4. To merge, drop the guard and the name: master lists no trial.
 
 ## The gsc interpreter
 

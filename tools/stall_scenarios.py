@@ -2,7 +2,8 @@
 """Bot scenario lines from a bot_match run's stall lines.
 
 Usage: tools/stall_scenarios.py [--ticks N] [--expect stall|pass] [--start window|now]
-       [--goal next|end|replay|state] [--mates R] [--no-state] PATH...
+       [--goal next|end|replay|state] [--mates R] [--no-state] [--match [--trial NAME]...]
+       PATH...
 
 PATH is a run or baseline directory (every <set>.err / <set>.err.zst in
 it) or one such file. Each CoD1/UO `stalled at` line becomes one line of
@@ -16,6 +17,14 @@ state's goal (`--goal state`, the default there; `--no-state` leaves the
 state out). The game and gametype come from the <set>.out beside the
 .err (bot_match's `maps ... gametype G ... uo B` header). CoD4 `STALL`
 lines carry no waypoints and are counted on stderr, not converted.
+
+`--match` makes each stall a replay line instead: the census match itself
+(`seed=`, `bots=`) run to the window's start (`at=`, the tick count before
+it), then the stalled bot (`bot=`) watched from `start=` for the ticks. Only
+a set run with bot_match's default knobs replays (no REDRAW=, SET=, CONSOLE=
+or arm); the others are counted on stderr. A set run with `TRIAL=` replays
+with its candidate rules on from the start (`trial=NAME@0`); `--trial NAME`
+turns one on at the window's start (`trial=NAME`, bots::trial).
 """
 
 import argparse
@@ -36,7 +45,11 @@ STALL = re.compile(
     rf"(?: state (?P<state>\S+) bodies (?P<bodies>\S+))?$)?)?"
 )
 GOAL = re.compile(rf"\((\d+), {VEC}\)")
-HEADER = re.compile(r"^maps \S+ gametype (\S+) .* uo (true|false) ")
+HEADER = re.compile(r"^maps \S+ gametype (\S+) bots (\d+) .* uo (true|false) ")
+# bot_match's knobs a replay line's match is built with; any other changes it.
+REPLAY_KNOBS = {"MAPS", "GAMETYPE", "BOTS", "TICKS", "JOBS", "UO", "STALLS", "TRIAL"}
+# The census's 12 s window, in ticks: a stall line's tick is its last.
+WINDOW = 240
 
 
 def read(path: Path) -> str:
@@ -47,14 +60,21 @@ def read(path: Path) -> str:
     return path.read_text()
 
 
-def header(err: Path) -> tuple[str, str] | None:
-    """(game, gametype) off the .out beside `err`."""
+def header(err: Path) -> tuple[str, str, int, bool, list[str]] | None:
+    """(game, gametype, bots, whether a replay line rebuilds the match, the
+    trials it ran with) off the .out beside `err`."""
     stem = err.name.removesuffix(".zst").removesuffix(".err")
     for out in (err.with_name(stem + ".out.zst"), err.with_name(stem + ".out")):
         if out.exists():
+            replays, trials = False, []
             for line in read(out).splitlines():
+                if line.startswith("knobs: "):
+                    knobs = [k.split("=", 1) for k in line.split()[1:]]
+                    replays = all(k[0] in REPLAY_KNOBS for k in knobs)
+                    trials = [n for k in knobs if k[0] == "TRIAL" for n in k[1].split(",")]
                 if m := HEADER.match(line):
-                    return ("uo" if m[2] == "true" else "cod11", m[1])
+                    game = "uo" if m[3] == "true" else "cod11"
+                    return (game, m[1], int(m[2]), replays, trials)
     return None
 
 
@@ -79,6 +99,8 @@ def scenarios(
     goal_from: str | None,
     mates: float,
     use_state: bool,
+    match: bool,
+    trials: list[str],
     seen: set,
 ) -> tuple[list[str], int, int]:
     """The fixture lines for `err`, and its CoD4 and unconverted line counts."""
@@ -95,6 +117,14 @@ def scenarios(
             continue
         g = m.groups()
         now, window, wp, nxt = vec(g[4:7]), vec(g[7:10]), vec(g[11:14]), vec(g[14:17])
+        if match:
+            line = replay_line(m, game, window, now, ticks, expect, trials, set_name)
+            if line is None:
+                skipped += 1
+            elif line not in seen:
+                seen.add(line)
+                lines.append(line)
+            continue
         end, near = vec(g[17:20]), vec(g[20:23])
         start = now if at_now else window
         state = m["state"] if use_state and not at_now and m["state"] not in (None, "-") else None
@@ -134,6 +164,7 @@ def scenarios(
             + (f"mate={fmt(mate)} " if mate else "")
             + held
             + (f"state={state} " if state else "")
+            + "".join(f"trial={t} " for t in game[4])
             + f"expect={expect} "
             f"# {set_name} seed {m['seed']} t{m['tick']} bot {m['bot']} lad {m['lad']}: "
             f"stalled at {fmt(now)}, 12 s at {fmt(window)}, wp {fmt(wp) if wp else '-'}, "
@@ -142,6 +173,27 @@ def scenarios(
             + (f", {kind} goal" if how == "state" else "")
         )
     return lines, cod4, skipped
+
+
+def replay_line(m, game, window, now, ticks, expect, trials, set_name) -> str | None:
+    """The `--match` line for stall `m`: its match run to the window's start,
+    `trials` on from there, `None` when the set's knobs change the match."""
+    if game is None or not game[3]:
+        return None
+    tick, seed, bot = int(m["tick"]), m["seed"], m["bot"]
+    # The window's first sample is taken after tick `tick - WINDOW + 1`
+    # (0-based), so that many and one ticks run before it.
+    at = tick - WINDOW + 2
+    return (
+        f"{game[0]} {m['map']} {game[1]} seed={seed} bots={game[2]} at={at} bot={bot} "
+        f"start={fmt(window)} ticks={ticks} leave=150 "
+        + "".join(f"trial={t}@0 " for t in game[4])
+        + "".join(f"trial={t} " for t in trials)
+        + f"expect={expect} "
+        f"# {set_name} seed {seed} t{tick} bot {bot} lad {m['lad']}: "
+        f"stalled at {fmt(now)}, 12 s at {fmt(window)}"
+        + (f", nearest bot {m['near']} away ({m['side']})" if m["near"] else "")
+    )
 
 
 def main() -> None:
@@ -159,7 +211,21 @@ def main() -> None:
         "--mates", type=float, default=0, metavar="R", help="hold a teammate found within R units"
     )
     ap.add_argument("--no-state", action="store_true", help="leave a line's state out")
+    ap.add_argument(
+        "--match", action="store_true", help="replay the census match to the window's start"
+    )
+    ap.add_argument(
+        "--trial",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="--match: turn candidate rule NAME on at the window's start (bots::trial)",
+    )
     a = ap.parse_args()
+    if a.match and (a.start == "now" or a.goal or a.mates or a.no_state):
+        ap.error("--match plays the census's own bots: no --start now, --goal, --mates or --no-state")
+    if a.trial and not a.match:
+        ap.error("--trial switches a replay line's window: it needs --match")
     if a.goal == "replay" and a.start == "now":
         ap.error("--goal replay times its goals from the window's start")
     errs = []
@@ -171,14 +237,23 @@ def main() -> None:
     seen: set = set()
     for err in errs:
         lines, cod4, skipped = scenarios(
-            err, a.ticks, a.expect, a.start == "now", a.goal, a.mates, not a.no_state, seen
+            err,
+            a.ticks,
+            a.expect,
+            a.start == "now",
+            a.goal,
+            a.mates,
+            not a.no_state,
+            a.match,
+            a.trial,
+            seen,
         )
         for line in lines:
             print(line)
         if cod4 or skipped:
             print(
                 f"{err.name}: {len(lines)} lines; {cod4} CoD4 STALL lines and {skipped} "
-                "without a goal or a .out header not converted",
+                "without a goal, a .out header or (--match) the default knobs not converted",
                 file=sys.stderr,
             )
 

@@ -13462,6 +13462,197 @@ with no plan (seed 4 t5069, seed 91 bot 2), a plan round a body that
 starts at a node 55 over the floor (seed 11), and a give way's spot on
 another teammate's way round.
 
+### 3.13.105 CoD4 mp_bloc's thin wall at (2212, -6672, 35): a jump onto its top carried over it, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, CoD4 1.7, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 6fc26f209. Its `c4.war` holds
+all seven stall lines within 128 of the wall: mp_bloc seed 3 slot 2 at
+t2700 and t2720, seed 12 slot 0 at t2580, 66 and 54 stalled bot-ticks.
+I reran seed 3 with a temporary per-tick print of the body, its mantle
+flags and the follower's path, `best`, `idle` and avoided edges; it
+replays the baseline's STALL lines exactly. VERIFIED (the runs):
+
+- The path runs 1829 (2206, -6720, 0) or 2151 (2254, -6720, 3), then
+  2809 (2212, -6672, 35) on the wall's top, then 3374 (2161, -6624, 0)
+  on the floor behind. The edges onto 2809 from 1829 and 2151 are jump
+  edges, not mantle edges: the graph's walk lands the jump on the top.
+  The only mantle edges onto 2809 climb it from the north, from 3106 and
+  3374. VERIFIED (a dump of the graph's edges round 2809).
+- On the jump the bot's key starts 1.7's mantle at that wall
+  (cod4-pmove.md 17): `pm_flags` 0x4 (`PMF_MANTLE`) from t2595, mantle
+  flags 0x5 (`OVER` and `STAND`). The over clip sets the body down at
+  (2219, -6655, 4) behind the wall. The follower never passes 2809 from
+  31 under it (its floor test wants the body within a step), so the bot
+  runs back at 2809 and mantles south over the wall at t2619, then north
+  again, until edges onto the top go avoided one by one. On one pass the
+  mantle ended on the top instead (flags 0x4, t2718, standing at z 35)
+  and the path went on.
+- Whether the climb ends on the top or behind turns on where along the
+  wall it starts. `mantle_walk` run north from y -6700 every 2.5 units of
+  x lands on the top (z 35, y -6683) from x 2210 to 2218, behind (z 4,
+  y -6649) from 2220 to 2238, on the top from 2240 to 2252 and behind
+  from 2255 to 2270. The graph cannot say which a bot's jump meets.
+
+The fix: the follower notes the edge under way while pmove's climb runs
+(`Follower::climbing`). Once the body stands on the ground again more
+than a step under that edge's top, past it along the edge, on an edge
+that climbs more than a step, the climb carried it over: the plan starts
+again from there (`Follower::carried_over`, with the fallen-off
+path's `fell` start). Only CoD4 reports the climb, so CoD1 and CoD2
+bots are untouched. `nav::follower::tests::a_climb_carried_over_the_top_plans_again`
+holds it; it fails without the fix. VERIFIED (the test).
+
+A first cut took drop edges too. On `c4.dom` mp_broadcast seeds 4 and 8
+it fired on the drop from 10008 (1, -647, 184) to 5438 (34, -703, 79),
+where a mantle on the way down sets the body at z 48, and those matches
+went from 2 and 0 stalled to 29 and 10. Limited to climbs, both play
+as the baseline's. On mp_bloc `c4.war` seeds 3 and 12 the rule fired
+five times: four on 1829 to 2809, one on a second thin wall, 750 (-281,
+-4560, 4) to 513 (-281, -4512, 35). VERIFIED (a temporary print).
+
+Measured against 6fc26f209's baseline, `compare.sh --target 2212,-6672`.
+VERIFIED (measured):
+
+| run | matches | stalled | falls | deaths - kills | sign tests (stalled, falls, deaths - kills) | target |
+|---|---|---|---|---|---|---|
+| `cod4census` in full | 360 | 458 > 331 | 0 > 0 | 98 > 91 | better 3 / worse 0 (p 1.000), 0 / 0, 8 / 2 (p 0.989) | 7 > 0 |
+| `--canary` | 252 | 178 > 171 | 16 > 16 | 69 > 69 | 1 / 0 (p 1.000), 0 / 0, 1 / 1 (p 0.750) | none in the sample |
+| after merging master 795ed85ae, against its baseline: `cod4census` in full | 360 | 458 > 331 | 0 > 0 | 97 > 88 | 3 / 0 (p 1.000), 0 / 0, 9 / 1 (p 0.999) | 7 > 0 |
+| the same, `--canary` | 252 | 334 > 327 | 8 > 8 | 57 > 57 | 1 / 0 (p 1.000), 0 / 0, 1 / 1 (p 0.750) | none in the sample |
+
+The totals are information only. 357 of the 360 matches play stall for
+stall as the baseline: mp_bloc `c4.war` seeds 3 (66 > 0) and 12 (54 > 0)
+and mp_broadcast `c4.dom` seed 9 (16 > 9) changed. By size, deaths
+minus kills rose 2 in the worse matches and fell 9 in the better
+(signed-rank p 0.977); after the merge, 1 and 10 (p 0.995). The same
+three matches changed stall counts in both runs. The canary's one changed stall count is
+mp_broadcast `c4.dom` seed 9 again; every 1.1 and UO match in it plays
+as the baseline's.
+
+### 3.13.106 Census stalls replayed from the match: all of them; a snapshot of every bot: none, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, against master
+795ed85ae's baseline. 3.13.95 left the stalls that hang on the other bots.
+Two ways to give a scenario those bots, measured on the baseline's
+`arnhem32` and `arnhem160` stall windows (`arnhem32` seed 4 t5086 and
+t5133, `arnhem160` seed 38 t2570 and t2620, seed 77 t2316):
+
+- Replay: a scenario line names the census match (`seed=`, `bots=`), the
+  ticks run before the window (`at=`) and the stalled bot (`bot=`). The
+  runner builds `bot_match`'s server for that seed, runs it with every
+  bot playing, and watches the bot for the window (`replay` in
+  `tests/bot_scenarios.rs`; testing.md, "Bot scenarios"). VERIFIED (the
+  code).
+- Snapshot: a fresh server on the same seed, its 10 bots on the census's
+  teams, every bot's `BotState` and body (3.13.95) at the window's start
+  put back at once, taken from the replay; the stalled bot watched for
+  240 ticks, its goal left to its brain or forced to the state's goal.
+  VERIFIED (a temporary test, not kept).
+
+What each did. VERIFIED (measured, `bot_scenario_replays` and
+`bot_scenarios::` with `BOT_SCENARIOS=`, at 1.1 and at UO):
+
+- Replay: after 4848 ticks, `arnhem32` seed 4's bot 4 holds the census
+  line's `state` byte for byte, and its window ends on the census's spot
+  (105, 1998, 128). All 5 windows stall, as do the baseline's other 22
+  CoD1 and UO windows its `--match` lines cover (`ship1`, `ship2`,
+  `ship3`, `carentan32`, `rocket11`, `rocketuo`): 27 of 27. At the test
+  profile, 6 UO lines 8 at a time with the bots' pass serial, a line
+  took 14 to 22 s for 2078 to 4895 ticks, and the three fixture lines
+  below 6 to 11 s as a batch of their own; the release `bot_match` ran
+  `arnhem32` seed 4 to t5086 in 11 s.
+- Snapshot: 0 of 5 stall. The bot leaves the 150 units at ticks 56, 58,
+  77, 77 and 117, the same with its goal forced. About 2 s a line. The
+  census could print it: `bot_match STALLS=1` takes every playing bot's
+  state each tick already.
+- The one-bot lines `tools/stall_scenarios.py` makes of the same windows
+  (with the state and its goal, `--goal replay`, `next`, `end`, and
+  without the state): 0 of 27 stall.
+
+INFERRED: the snapshot puts back the follower and the clocks, not what the
+brain decides with: its sightings, the spots it heard, its target, health
+and ammo, and the script's state. Every bot decides again from a blank
+view in the same tick.
+
+A replay line moves with any change before its window. The 40 `--match`
+lines of 6fc26f209's baseline stall on 6fc26f209's code, every one. On
+795ed85ae, after the fixes of 3.13.99 and 3.13.102, 28 end `Stale` (the
+bot elsewhere when the prefix ends), 9 stall and 3 pass: `arnhem160` seed
+100 t292, 3.13.102's head-on on the stair, which no one-bot line
+reproduced, leaves at tick 106; seed 158 t3997 at tick 171; `ship2` seed
+127 t1198 at tick 238. VERIFIED (measured, the same lines on both
+builds).
+
+Kept: the replay lines, `#[ignore]`d for their prefix
+(`bot_scenario_replays`), and `--match` in the generator. Three are
+fixture lines, one a stalled bot: `arnhem32` seed 4 t5086, `arnhem160` seed
+77 t2316 and seed 38 t2570. `arnhem160` seed 100 t362 and seed 134 t806,
+from a run with an unmerged head-on rule, do not stall on 795ed85ae's
+baseline and have no line. VERIFIED (the baseline's stall lines).
+
+### 3.13.107 A candidate rule switched on at a replay line's window: the census's own stalls read, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, UO, on 9a719efc3
+against master 90f1c3128's baseline. A 3.13.106 replay line goes `Stale`
+once a fix changes the match before its window: the line says nothing
+about the fix.
+
+The switch. `bots::trial` names candidate rules, a bit each in
+`Trials`, and the candidate's code reads `trial::on(name)`. The driver
+holds the set on (`BotDriver::trials`, kept over a new level) and enters
+it as a thread-local for the bots' pass (`bots::driver::step`);
+`driver::par::map` carries it to the workers, as it does the walk
+rules. `trial=<name>[@T]` on a scenario line turns it on before tick `T`
+(a replay's default `at`, the window's first), `bot_match TRIAL=` from
+the first tick, `tools/stall_scenarios.py --match --trial <name>` makes
+the lines. Without the `testing` feature `on` is `false`; master lists
+no trial. VERIFIED (the code).
+
+The proof: 3.13.102's let-go rule (`Follower::bodies_in_way`'s
+`LET_GO_REACH` return) put behind trial `letgo` on a scratch commit, not
+kept. VERIFIED (measured):
+
+- `bot_match TRIAL=letgo` over `arnhem32` and `arnhem160` (160 matches)
+  prints every row and every stall line of 90f1c3128's baseline. With
+  the trial off, 116 of the 160 rows differ and 8 matches stall.
+- Each of the 8 off stalls as a replay line (`--match`), run off, on at
+  the window (`--trial letgo`) and on from tick 0 (`trial=letgo@0`, the
+  census with the rule in):
+
+| Census stall (trial off) | Off | On at the window | On from tick 0 | 90f1c3128's census |
+|---|---|---|---|---|
+| `arnhem32` seed 4 t5086 bot 4 | stall | stall | stall | stalls |
+| `arnhem32` seed 4 t5133 bot 4 | stall | stall | stall | stalls |
+| `arnhem32` seed 10 t5721 bot 2 | stall | leaves, tick 209 | `Stale` | no stall |
+| `arnhem32` seed 15 t1853 bot 1 | stall | leaves, tick 131 | `Stale` | no stall |
+| `arnhem160` seed 54 t5390 bot 0 | stall | stall | `Stale` | no stall |
+| `arnhem160` seed 95 t1797 bot 2 | stall | leaves, tick 145 at (291, 1826, 116) | leaves, tick 145 at (291, 1826, 116) | no stall |
+| `arnhem160` seed 95 t1828 bot 2 | stall | leaves, tick 113 at (284, 1825, 119) | leaves, tick 113 at (284, 1825, 119) | no stall |
+| `arnhem160` seed 153 t4611 bot 2 | stall | stall | `Stale` | no stall |
+
+- Off, the lines reproduce 8 of 8. From tick 0, 4 of 8 go `Stale`, as
+  3.13.106's did. At the window none can: all 8 read the rule, 4 leave
+  and 4 still stall. On the 4 lines both can run, the window reads as the
+  census with the rule in, the seed 95 pair to the tick and the spot.
+- Cost: the 24 lines took 3.4 to 15.3 s each at the test profile, 32.6 s
+  as one batch 8 at a time.
+
+INFERRED (the runs): seeds 54 and 153 hold stalls the let-go rule does
+not clear in their own match; the census with the rule in plays another
+match there and does not show them.
+
+Limits. INFERRED (the code): a rule switched on at the window starts
+from what the prefix built without it, so a rule whose effect builds up
+over the match (a plan kept from before the window, memory of spots)
+reads weaker in the window than in the census. A rule read while a graph
+builds (`nav::build`, on its own thread) is not under the switch: 3.13.99's
+lip-node fix in `graph.rs` cannot be tried this way.
+
+A switch that is off changes nothing: the branch's canary on 90f1c3128's
+baseline (`measure.sh --canary`, 252 matches over the 16 core sets,
+CoD4's included) prints every row as the baseline does, stalled, falls
+and deaths less kills the same in 252 of 252. VERIFIED (measured).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

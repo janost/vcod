@@ -20,6 +20,7 @@ pub(crate) mod posts;
 
 use crate::server::FRAME_MS;
 pub mod team;
+pub mod trial;
 use vcod_common::net::msg::{self, NULL_USERCMD, UserCmd};
 pub use vehicle::{ArmorView, Crowd, GunSight, LEAVE_CONTACT_MS, SeatView, VehicleSpot};
 pub(crate) use vehicle::{

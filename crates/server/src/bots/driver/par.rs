@@ -46,14 +46,16 @@ pub fn with_threads<R>(n: usize, f: impl FnOnce() -> R) -> R {
 }
 
 /// `f` over `items` on up to [`threads`] threads, this one among them,
-/// each under this thread's walk rules (`nav::WalkRules`); the results in
-/// item order. One item, or one thread, runs here alone.
+/// each under this thread's walk rules (`nav::WalkRules`) and trials
+/// (`bots::trial`); the results in item order. One item, or one thread,
+/// runs here alone.
 pub(crate) fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let n = threads();
     if n.min(items.len()) <= 1 {
         return items.iter().map(f).collect();
     }
     let rules = crate::nav::WalkRules::here();
+    let trials = crate::bots::trial::here();
     // Handed out one at a time: a bot that plans a long path or walks a
     // proof costs many times one that only looks.
     let next = AtomicUsize::new(0);
@@ -61,15 +63,17 @@ pub(crate) fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> 
     // Each result with its item's index: the workers finish in any order.
     let job = || {
         rules.enter(|| {
-            let mut done = Vec::new();
-            loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(item) = items.get(i) else {
-                    break;
-                };
-                done.push((i, f(item)));
-            }
-            lock(&out).extend(done);
+            crate::bots::trial::enter(trials, || {
+                let mut done = Vec::new();
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(i) else {
+                        break;
+                    };
+                    done.push((i, f(item)));
+                }
+                lock(&out).extend(done);
+            })
         })
     };
     POOL.with(|p| {
