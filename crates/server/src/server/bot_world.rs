@@ -170,7 +170,7 @@ impl Server {
     /// meets a `bas` base's models as the world (`bot_lob_models`).
     ///
     /// A held room's frag ([`crate::bots::Bot::room_frag`], `room`) goes in
-    /// by its stair (bot-objectives.md 7.2.1): it is also tried along the
+    /// by its stair (bot-combat.md 6.5.2): it is also tried along the
     /// way the bot walks (`toward`), every throw is flown, bounces and all,
     /// it may go off anywhere in the room ([`crate::bots::ROOM_MISS`] off
     /// the charge, [`crate::bots::ROOM_DEPTH`] up or down), and a point of
@@ -1615,7 +1615,7 @@ impl crate::bots::driver::BotWorld for Server {
         drop(p);
         let p = crate::tick_profile::phase("deal/breach models");
         // A frag's lob probe flies against them too: the charge rooms are
-        // the bases' models (bot-objectives.md 7.2.1).
+        // the bases' models (bot-combat.md 6.5.2).
         let breach_models = if views.iter().any(|(_, v)| {
             v.rocket.is_some() || v.grenade.is_some() || v.seat.is_some_and(|s| s.sight.is_some())
         }) {

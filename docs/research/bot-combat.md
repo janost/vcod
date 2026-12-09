@@ -857,7 +857,8 @@ ended). VERIFIED (measured, ours, `bot_match`, 2026-10-21):
 The lob probe flies the frag to its burst. `Server::lob_probe` takes a lob
 only when the frag, flown by the missile code from the release to the end
 of its fuse (`Missiles::predict_flight`: `Missile::step` against the
-world, no bodies or models), stays farther than its `explosionRadius`
+world and, on a `bas` level, the bases' script models since 6.5.2; no
+bodies), stays farther than its `explosionRadius`
 from the thrower's box at every frame the fuse can end on: from
 `COOK_MOST_MS` (2250 ms) short of the full fuse for a UO cook, at the full
 fuse elsewhere. Section 12 replaced the old arc check (which ended at the
@@ -946,6 +947,71 @@ mp_cassino `tdm`, `ON_ONLY=1`, 1 800 ticks, seeds 0..=127):
   38%) and wrecks fewer hulls. The narrow arm's 185 rockets add 13
   wrecks, inside the noise of 113; the vehicle-gun kills fall with the
   fighting. INFERRED (the table).
+
+#### 6.5.2 A held `bas` room's frag goes in by the stair (2026-12-09)
+
+`Bot::room_frag` (bot-objectives.md 7.2, "bas, a held room") throws one
+frag at a charge whose room a teammate died in before the bot goes in.
+On master e61937ee it almost never threw one. Runs: release `bot_match`,
+stock UO paks, `GAMETYPE=bas BOTS=4 TICKS=38000
+SET=scr_bas_basehealth=24500`, seeds 1..=8 on the five stock `bas` maps.
+
+Why none went in. VERIFIED (measured, ours, a print-only trace on
+e61937ee, each tick a bot heading for a charge was within 900 units of
+it):
+
+- The case arises on every map. Bot-ticks with a held room's charge
+  within 900: mp_kursk 2873, mp_foy 793, mp_italy 49, mp_ponyri 8733,
+  mp_rhinevalley 3045.
+- `Server::lob_probe` found a lob into a held room only from 500 to 800
+  units out (239 bot-ticks), never inside 500.
+- `Missiles::predict_flight` flew the probe's frag against the world
+  alone, and a `bas` bunker is script models (`Server::bot_breach_models`,
+  the shot models by a base). In a diagnostic test on mp_kursk's charge
+  at (-6576, -12016, 796) every probed frag flew through the bunker's
+  roof and walls: the 500 to 800 lobs went through it, and from the stair
+  head the reach filter (no bounce) and `LOB_MISS` (150) cut every throw.
+- Letting a burst that `CanDamage` hides from the thrower count as clear,
+  alone, moved the lobs found inside 500 from 0 bot-ticks to 5.
+
+The change (`Server::lob_probe`, `room` and `toward`):
+
+- On a `bas` level the probe flies against the bases' models
+  (`Cod1Module::bot_lob_models`, gathered each tick a bot holds a frag),
+  every throw included.
+- A room's frag also tries the yaw toward the bot's next waypoint, down
+  the stair; flies every pitch, bounces and all, with no reach filter;
+  may go off anywhere in the room (`ROOM_MISS` 300 across, `ROOM_DEPTH`
+  64 up or down of the charge); and a point of its flight inside the
+  radius counts as clear when `combat::can_damage` from it to the
+  thrower is 0.
+- A real frag's flight is untouched: `Missile::step` and
+  `Missiles::fire_grenade` did not change, and `predict_flight` is called
+  only from `Server::lob_probe` and the tests. VERIFIED (the diff and its
+  callers).
+
+Before and after. `room` is `bot_match`'s count of frags let go into a
+held room; master's column comes from a build that adds only the count
+and reads the same rows as master. VERIFIED (measured, ours):
+
+| Set | Matches | Thrown | Room | Own | Team | Stalled | Kills | Deaths |
+|---|---|---|---|---|---|---|---|---|
+| `bas_rounds` (mp_foy, mp_kursk) master | 16 | 48 | 1 | 6 | 2 | 5147 | 197 | 207 |
+| `bas_rounds` after | 16 | 40 | 7 | 8 | 3 | 5371 | 226 | 237 |
+| `rf_bas` (mp_italy, mp_ponyri, mp_rhinevalley) master | 24 | 114 | 2 | 8 | 2 | 59608 | 290 | 317 |
+| `rf_bas` after | 24 | 91 | 6 | 8 | 0 | 67122 | 289 | 316 |
+
+- Room frags rise from 3 to 13 in 40 matches. By map, master to after:
+  mp_foy 0 to 1, mp_kursk 1 to 6, mp_italy 1 to 0, mp_ponyri 1 to 3,
+  mp_rhinevalley 0 to 3. VERIFIED (measured, the table).
+- Match by match (`compare.sh`'s sign test): stalled better 10, worse
+  6, same 24; deaths less kills better 11, worse 9, same 20; falls 0 and
+  0. No regression. VERIFIED (measured, the table's runs).
+- mp_ponyri holds 66 956 of the 67 122 stalled (58 931 of 59 608 on
+  master) and swings both ways (seed 1: 613 to 11 599, seed 4: 11 675 to
+  5 166). INFERRED: re-rolled matches, not the throw.
+- Throws fall 162 to 131. INFERRED: every lob on a `bas` level now meets
+  the bunkers, so the lobs the probe once found through one are gone.
 
 ### 6.6 Aim and footwork: `tdm` and `dm`, 12 and 10 bots (2026-10-21)
 

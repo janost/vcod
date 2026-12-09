@@ -2529,7 +2529,7 @@ mod tests {
 
     /// A predicted flight lands on a script model as the thrown frag does:
     /// a `bas` bunker's roof stops the lob probe's frag, which flew on
-    /// through it to the ground (bot-objectives.md 7.2.1).
+    /// through it to the ground (bot-combat.md 6.5.2).
     #[test]
     fn a_predicted_flight_lands_on_a_script_model() {
         let world = vcod_common::collision::test_world(&[]);
