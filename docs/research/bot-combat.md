@@ -1012,6 +1012,9 @@ and reads the same rows as master. VERIFIED (measured, ours):
   5 166). INFERRED: re-rolled matches, not the throw.
 - Throws fall 162 to 131. INFERRED: every lob on a `bas` level now meets
   the bunkers, so the lobs the probe once found through one are gone.
+- Off `bas` nothing moves: the canary's 108 matches over the core sets
+  (1.1, UO and CoD4) read the same stalled, gated, kills, deaths,
+  suicides and falls as master, match for match. VERIFIED (measured, ours, `measure.sh --canary e61937ee`).
 
 ### 6.6 Aim and footwork: `tdm` and `dm`, 12 and 10 bots (2026-10-21)
 
