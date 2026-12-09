@@ -13517,12 +13517,15 @@ VERIFIED (measured):
 |---|---|---|---|---|---|---|
 | `cod4census` in full | 360 | 458 > 331 | 0 > 0 | 98 > 91 | better 3 / worse 0 (p 1.000), 0 / 0, 8 / 2 (p 0.989) | 7 > 0 |
 | `--canary` | 252 | 178 > 171 | 16 > 16 | 69 > 69 | 1 / 0 (p 1.000), 0 / 0, 1 / 1 (p 0.750) | none in the sample |
+| after merging master 795ed85ae, against its baseline: `cod4census` in full | 360 | 458 > 331 | 0 > 0 | 97 > 88 | 3 / 0 (p 1.000), 0 / 0, 9 / 1 (p 0.999) | 7 > 0 |
+| the same, `--canary` | 252 | 334 > 327 | 8 > 8 | 57 > 57 | 1 / 0 (p 1.000), 0 / 0, 1 / 1 (p 0.750) | none in the sample |
 
 The totals are information only. 357 of the 360 matches play stall for
 stall as the baseline: mp_bloc `c4.war` seeds 3 (66 > 0) and 12 (54 > 0)
 and mp_broadcast `c4.dom` seed 9 (16 > 9) changed. By size, deaths
 minus kills rose 2 in the worse matches and fell 9 in the better
-(signed-rank p 0.977). The canary's one changed stall count is
+(signed-rank p 0.977); after the merge, 1 and 10 (p 0.995). The same
+three matches changed stall counts in both runs. The canary's one changed stall count is
 mp_broadcast `c4.dom` seed 9 again; every 1.1 and UO match in it plays
 as the baseline's.
 
