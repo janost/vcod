@@ -13083,7 +13083,7 @@ at t4729. VERIFIED (measured, per-tick traces of both matches). Seed 45's
 and seed 73's windows open after their last hold (t3446 and t4464) and
 are the same round trips over the rise. INFERRED: a re-roll of the
 matches the fix changed, not the hold itself. The round trip is not fixed
-here.
+here; 3.13.102 traces it again and fixes two of its causes.
 
 ### 3.13.100 mp_ship's pocket at (5660, -335, 204): a cover hold read as a stall, fixed, 2026-12-09
 
@@ -13163,6 +13163,96 @@ Left: a pocket whose one way out is dead still waits out `AVOID_TICKS`
 when the edge is given up for a real reason. INFERRED: a fight's
 footwork moves the keys off the path too, and the follower still counts
 those ticks; not changed here.
+
+### 3.13.102 mp_arnhem's stair and rise: a let-go far round and a start behind the wall, fixed; goal churn, left, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, UO, on 1098509ab. The
+place is 3.13.98's: the one-wide stair east and down from the shelf's
+end at (191, 1824, 200), and the rise west of the floor at 128. The way
+between the stair's lip (246, 1824, 152) and that floor runs 1900 units
+longer round over the rise and the floor at y 2016 than down the stair.
+VERIFIED (measured, the follower's path lengths in the print below).
+
+I traced `arnhem160` seed 100, bot 1's stall at t292 (the baseline's t287
+on 47f6a6287), with a temporary per-tick print of the follower's plan,
+its length, the shun and its clock, the held node and the bodies within
+250 units, for bot 1 and for bot 3. VERIFIED (the print):
+
+- At t148 bot 1 comes down the stair to the lip and bot 3 comes up it:
+  a head-on on the stair. Each plans round the other (`bodies_in_way`),
+  bot 3 at t148, bot 1 at t151.
+- Bot 3 stands mid-stair at (273, 1827, 128), 24 under the lip node and 24
+  over (294, 1824, 104). With the shunned body still,
+  `Follower::starts_clear` keeps only nodes within a step of the feet,
+  and the one kept near is node 2123 (295, 1920, 128) on the floor behind
+  the stair's north wall. No walk arrives there, and `walkable_start` fell
+  back to the nearest node kept: bot 3 pressed at the wall, idle, until
+  `STUCK_TICKS` dropped the plan at t193.
+- Bot 1 walks the long way: back along the shelf and down the rise. Bot
+  3's shun keeps bot 1's let-go off through `rounding` until it runs out
+  at t207. At t208 bot 1's shun is let go and the plan dropped with the
+  bot at (180, 2000, 138), 190 units down the rise; 3184 units of the plan
+  round were left. The new plan, 2114 units, goes back up the rise to the
+  stair. Its own shun would have run out at t210, which keeps the plan.
+- In this run the jump down off the rise's 180 step landed on the 154
+  node; the ticket's carry on to the floor at 128 did not happen here.
+
+Two fixes:
+
+- A let-go past `LET_GO_REACH` (128 units) from where the body was held
+  keeps the plan round, as the shun's clock running out does
+  (`yields.rs`, `bodies_in_way`;
+  `nav::follower::yields::tests::a_body_let_go_far_off_on_the_way_round_keeps_the_plan_round`).
+  Seed 100 reruns with no stall.
+- `walkable_start` looks past `keep` when no node it keeps is walked or
+  jumped to, as when it keeps none
+  (`nav::graph::tests::a_start_keep_passes_only_behind_a_wall_is_not_taken`).
+  On the stair the start is then (294, 1824, 104), down the stair.
+
+Neither stalls as one bot. The five scenario lines `tools/stall_scenarios.py`
+made of seed 100's stall line (the state's goal, the replayed ends, the
+next waypoint, the path's end, the replay without the state) leave the
+150 units at ticks 66 to 114: alone, no body meets the bot on the stair.
+VERIFIED (`bot_scenarios::` with `BOT_SCENARIOS=`). The check is the
+`--target 175,1900,160` compare below.
+
+One more rule, measured and not kept: a plan round the bodies more than
+1000 units longer than the way they held the body up on, to the same
+end, taken as no way round (through them, waiting, standing aside for an
+oncoming one). It cleared seed 141 below but stalled `arnhem32` seed 12
+(57 stalled bot-ticks, 0 before) and `arnhem160` seeds 118, 147 and 154,
+all at the stair: two bots both waiting head-on, and `stand_aside`'s
+spot 64 units straight back at the height of the feet, inside the stair.
+The own sets stalled 60 bot-ticks with it in and 15 without; waiting
+without the stand-aside, 47. VERIFIED (measured, the own sets and a per-tick print of seeds 12 and
+147).
+
+3.13.99's held lip-node fix is on the same branch. Measured with the
+let-go fix alone and with it added, against 47f6a6287's baseline, the
+own sets stalled in the same three matches (seeds 56, 75 and 141), 17
+bot-ticks each run: with the let-go fix in, the lip fix makes no stall
+worse. VERIFIED (measured).
+
+Measured against master 1098509ab's baseline (`compare.sh --target
+175,1900,160`, radius 128). VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|---|
+| `arnhem160`, `arnhem32` in full | 160 | 34 > 15 | 40 > 15 | 0 > 0 | better 3 / worse 0, 0 / 0, 25 / 34 (p 0.149): none worse at p < 0.01 | 4 > 1 |
+| `--canary` | 107 | 1022 > 690 | 55062 > 56046 | 2 > 2 | 23 / 1, 2 / 2, 3 / 8 (p 0.113): none worse at p < 0.01 | 4 > 1 |
+
+Seeds 44, 100 and 120 no longer stall at the target. The one left is
+`arnhem160` seed 141 t1704, bot 9, in both runs. Traced on the branch:
+it climbs the rise (two UO jump waits, `Follower::jump_wait`), meets bot
+3 head-on at the lip at t1585, and both plan round, bot 3 down the stair
+and away, bot 9 back over the rise. On the rise the jump down to (144.8,
+1968.6, 154.1) carries it to the floor at 128, under that node, which it
+passes only within `DROP_PASS` of its height; it jumps back up onto it.
+At t1648 the brain's goal flips back to (265, 1510, 104), past the
+stair, and the plan goes up the rise again. The goal went (226, 1507,
+104), (-271, 1443, 131) at t1488, (265, 1510, 104) at t1648 and (-539,
+1336, 100) at t1700. VERIFIED (the print). INFERRED: the goal churn,
+not the follower, makes this round trip; not changed here.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

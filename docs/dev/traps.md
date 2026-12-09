@@ -182,6 +182,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   climber just off the rungs is what makes the bot give way to him
   (`shun_through`, read by `Follower::stand_aside`), and planned round him
   the climber was pressed back down the hatch (bot-objectives.md 4.2.3).
+  `walkable_start` looks past `keep` when no node it keeps is walked or
+  jumped to: mid-way down mp_arnhem's one-wide stair no node is within a
+  step of the feet, and the start kept was behind the stair's wall
+  (bot-navigation.md 3.13.102).
 - A still bot gives way to a teammate held up behind it (`give_way`): on
   CoD2 and CoD4 when `mates_in_way` blocks its node, on CoD1 when the
   teammate's follower shuns it (`Follower::shuns`), but not by a ladder
@@ -217,7 +221,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   back to him every 5 to 10 ticks for 12 s (3.13.98). A body walking on
   down the way faster than `BODY_HELD_SPEED` does not count: kept off,
   bots that met a teammate setting off down that stair turned back the
-  long way round.
+  long way round. Past `LET_GO_REACH` (128) from where it was held, a
+  let-go keeps the plan round, as the shun's clock running out does: let
+  go 190 units down mp_arnhem's rise, a bot turned back up it to the
+  stair (3.13.102).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
