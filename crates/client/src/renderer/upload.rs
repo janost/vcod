@@ -71,6 +71,7 @@ pub(crate) fn upload_levels(
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             for (level, data) in std::iter::once(px).chain(levels).enumerate() {
                 let w = (img.width >> level).max(1);
@@ -113,6 +114,7 @@ pub(crate) fn upload_levels(
                 format: wgpu_format(*format),
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             for (level, data) in mips.iter().enumerate() {
                 let w = (img.width >> level).max(1);
@@ -190,6 +192,7 @@ pub(crate) fn upload_texel4(
         format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {

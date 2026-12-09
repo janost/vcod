@@ -208,6 +208,7 @@ fn create_capture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Textu
             format: SCENE_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
         .create_view(&Default::default())
 }
@@ -276,6 +277,7 @@ mod tests {
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = scene.create_view(&Default::default());
         let image = |seed: u32| -> Vec<u8> {

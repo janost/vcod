@@ -139,6 +139,7 @@ impl CloudPass {
             format: wgpu::TextureFormat::R8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cloud params"),
@@ -688,6 +689,7 @@ mod tests {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
             Default::default(),
             TEX.as_flattened(),
@@ -750,6 +752,7 @@ mod tests {
             format: SCENE_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = target.create_view(&Default::default());
         let depth = create_depth_view(&device, N, N, 1);

@@ -509,6 +509,7 @@ impl Cod2Glow {
                 format: TARGET_FORMAT,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: Some(wgpu::TextureViewDimension::Cube),
             })
             .create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::Cube),
@@ -779,6 +780,7 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32) -> [wgpu::Text
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
             .create_view(&Default::default())
     })

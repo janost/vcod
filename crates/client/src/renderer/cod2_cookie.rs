@@ -385,6 +385,7 @@ impl Cookies {
                     format,
                     usage,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 })
                 .create_view(&Default::default())
         };
@@ -870,6 +871,7 @@ impl DynamicShadows {
             format,
             usage,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         };
         let att = wgpu::TextureUsages::RENDER_ATTACHMENT;
         DynamicShadows {

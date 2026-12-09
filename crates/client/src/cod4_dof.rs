@@ -458,6 +458,7 @@ fn targets(device: &wgpu::Device, format: wgpu::TextureFormat, w: u32, h: u32) -
             format,
             usage,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     };
     let scene = make(

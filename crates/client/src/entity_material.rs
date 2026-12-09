@@ -1293,6 +1293,7 @@ pub(crate) fn grid_weight_cubes(device: &wgpu::Device, queue: &wgpu::Queue) -> w
                 format: wgpu::TextureFormat::Bgra8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: Some(wgpu::TextureViewDimension::CubeArray),
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             &vcod_cod2::lightgrid::weight_cubes().concat(),
@@ -1330,6 +1331,7 @@ impl Cod4Volume {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&Default::default());
         Self {
@@ -1433,6 +1435,7 @@ fn probe_array(
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: Some(wgpu::TextureViewDimension::CubeArray),
     });
     let fits = |p: &&vcod_common::mapworld::ProbeCube| {
         p.size == size && p.faces.len() == 6 && p.faces.iter().all(|f| f.len() == chain)
@@ -1502,6 +1505,7 @@ fn plain_view(
                 format,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             data,

@@ -129,6 +129,7 @@ pub(crate) fn off_resources(
         format: ATLAS_FORMAT,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let mut contents = bytemuck::bytes_of(&uniform).to_vec();
     contents.resize(RECEIVE_SIZE as usize, 0);
@@ -659,6 +660,7 @@ impl SunShadowPass {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let atlas_view = atlas.create_view(&Default::default());
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -733,6 +735,7 @@ impl SunShadowPass {
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 })
                 .create_view(&Default::default());
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
