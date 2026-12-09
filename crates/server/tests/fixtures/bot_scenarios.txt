@@ -1,0 +1,8 @@
+# Bot stall scenarios, one a line: docs/dev/testing.md, "Bot scenarios".
+# Made by tools/stall_scenarios.py from master e61937eef's baseline stalls;
+# of its 40, these two stall as one bot alone (bot-navigation.md 3.13.93).
+
+# mp_ship's hull: the climbs from the floor at -64 to the nodes at -32
+# west of x 2300. The bot ends at z -40 and -42, short of them.
+cod11 mp_ship tdm start=2300,491,-64 yaw=-139 goal=2173,418,-32 ticks=240 reach=32 leave=150 expect=stall # ship1 seed 4 t7354 bot 5: stalled at 2210,432,-52, wp 2213,416,-64
+cod11 mp_ship tdm start=2285,543,-64 yaw=61 goal=2271,576,-32 ticks=240 reach=32 leave=150 expect=stall # ship1 seed 4 t7471 bot 5: stalled at 2335,618,-64, wp 2304,577,-64
