@@ -4612,7 +4612,10 @@ mod tests {
         };
         let beside = Vec3::new(-17.0, 9.0, 0.0);
         assert!(cued_after(true, beside), "fell back by the foot");
-        assert!(!cued_after(true, Vec3::new(0.0, 60.0, 0.0)), "nearer the top");
+        assert!(
+            !cued_after(true, Vec3::new(0.0, 60.0, 0.0)),
+            "nearer the top"
+        );
         assert!(!cued_after(false, beside), "a plain jump edge");
     }
 
