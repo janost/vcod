@@ -2674,7 +2674,7 @@ fn route_core<W: BotWorld>(
             view.waypoint = Some(p);
         }
         view.stop = follower.holding(g);
-        view.stop_on = follower.stops_on(g);
+        view.stop_on = follower.stops_on(g, at.into());
         if let Some(foot) = ps.as_ref().and_then(|ps| follower.jump_wait(g, at, ps)) {
             // A jump that fails from rest there is planned round; the body
             // holds still meanwhile.
