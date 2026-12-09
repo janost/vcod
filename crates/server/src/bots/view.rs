@@ -220,9 +220,9 @@ pub struct BotView {
     /// [`Self::waypoint`] is a leap's foot: come to rest on it.
     pub stop: bool,
     /// The stop is a jump edge's foot held for the jump
-    /// (`nav::Follower::jump_wait`) or for a jump down
-    /// (`nav::Follower::stops_on`): come to rest on the node itself, where
-    /// the edge's walks set off from.
+    /// (`nav::Follower::jump_wait`), for a jump down, or held with the body
+    /// a step over it (`nav::Follower::stops_on`): come to rest on the node
+    /// itself, where the edge's walks set off from.
     pub stop_on: bool,
     /// A teammate walks the same way just ahead ([`team::mate_ahead`]),
     /// on a level with a team objective: out of a fight the bot eases to a

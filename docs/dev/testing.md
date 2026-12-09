@@ -661,7 +661,7 @@ A stall ticket's evidence is a scenario that stalls before the fix and gets
 through after, in seconds; `tmp/mg/measure.sh --canary` covers the rest.
 
 `cargo test -p vcod-server --test server -- bot_scenarios::` (not ignored;
-4.2 s at 1.1 for the five `cod11` lines it holds, 2.8 s at UO for the two
+4.2 s at 1.1 for the five `cod11` lines it holds, 2.8 s at UO for the three
 `uo` ones, mostly the graphs) runs
 each line of `crates/server/tests/fixtures/bot_scenarios.txt` on a server
 of its own, 8 lines at a time: one bot placed at `start` facing
