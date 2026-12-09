@@ -694,8 +694,8 @@ A line, `#` to the end a comment:
 <cod11|uo> <map> <gametype> start=x,y,z yaw=deg goal=x,y,z[@T]... ticks=N
   [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S]
   [trial=name[@T]]... expect=<stall|pass>
-<cod11|uo> <map> <gametype> seed=N bots=N at=T bot=B start=x,y,z ticks=N leave=R
-  [trial=name[@T]]... expect=<stall|pass>
+<cod11|uo> <map> <gametype> seed=N bots=N at=T bot=B [redraw=1] start=x,y,z ticks=N
+  leave=R [trial=name[@T]]... expect=<stall|pass>
 ```
 
 - `goal=` repeats with `@T`, the tick from the start it takes over; the
@@ -722,7 +722,8 @@ A line, `#` to the end a comment:
   `goal=`, `yaw=`, `mate=`, `foe=`, `state=` or `reach=`. A bot not
   playing within a unit of `start` after `at` ticks ends `Stale`: some
   change before the window plays another match. Skipped as a stale state
-  is, with a `stale replay` line naming where the bot stood.
+  is, with a `stale replay` line naming where the bot stood. `redraw=1`
+  draws the bots' streams as `bot_match REDRAW=1` does (`ship1r`).
 - `trial=` turns a candidate rule on (`bots::trial`, below) before the
   run's tick `T`: on a replay line the match's, by default `at`, so the
   prefix plays the census's match and the window the candidate; on a
@@ -752,9 +753,9 @@ a `mate=` for a teammate within R. A line with a state gets `state=`, the
 state's yaw, a `mate=` or `foe=` for each of its `bodies` and, by default,
 the state's goal (`--goal state`); `--no-state` leaves the state out.
 `--match` makes replay lines instead, `at` the stall's tick less 238; a set
-run with knobs past `MAPS`, `GAMETYPE`, `BOTS`, `TICKS`, `UO`, `STALLS` and
-`TRIAL` (`REDRAW=`, `SET=`, an arm) plays another match and stays
-unconverted. A `TRIAL=` set's lines carry `trial=<name>@0`; `--trial NAME`
+run with knobs past `MAPS`, `GAMETYPE`, `BOTS`, `TICKS`, `UO`, `STALLS`,
+`TRIAL` and `REDRAW` (`SET=`, an arm) plays another match and stays
+unconverted; a `REDRAW=1` set's lines carry `redraw=1`. A `TRIAL=` set's lines carry `trial=<name>@0`; `--trial NAME`
 adds `trial=NAME`, on at the window. It
 takes the game, gametype and bot count from
 the `.out` beside the `.err`. CoD4's `STALL` lines carry no waypoint and

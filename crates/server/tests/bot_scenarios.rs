@@ -88,6 +88,8 @@ struct Replay {
     bots: usize,
     at: usize,
     bot: usize,
+    /// `bot_match REDRAW=1`'s own draw for the bots (`redraw=1`).
+    redraw: bool,
 }
 
 /// How far a body standing at a node can be above or below it: a bot
@@ -123,6 +125,7 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
         (None, None, None, None, None, None);
     let (mut goals, mut mates, mut foes, mut state) = (Vec::new(), Vec::new(), Vec::new(), None);
     let (mut seed, mut bots, mut at, mut bot) = (None, None, None, None);
+    let mut redraw = None;
     let mut trials: Vec<(Option<usize>, Trials)> = Vec::new();
     for w in words {
         let (k, v) = w.split_once('=').ok_or(format!("{w:?} is not key=value"))?;
@@ -148,6 +151,13 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
             "bots" => bots = Some(v.parse().map_err(|_| format!("bad bots {v:?}"))?),
             "at" => at = Some(v.parse().map_err(|_| format!("bad at {v:?}"))?),
             "bot" => bot = Some(v.parse().map_err(|_| format!("bad bot {v:?}"))?),
+            "redraw" => {
+                redraw = Some(match v {
+                    "0" => false,
+                    "1" => true,
+                    _ => return Err(format!("redraw={v:?}: 0 or 1")),
+                })
+            }
             "trial" => {
                 let (name, at) = match v.split_once('@') {
                     Some((n, t)) => (
@@ -169,12 +179,13 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
         }
     }
     let replay = match (seed, bots, at, bot) {
-        (None, None, None, None) => None,
+        (None, None, None, None) if redraw.is_none() => None,
         (Some(seed), Some(bots), Some(at), Some(bot)) => Some(Replay {
             seed,
             bots,
             at,
             bot,
+            redraw: redraw.unwrap_or(false),
         }),
         _ => return Err("a replay needs seed=, bots=, at= and bot=".into()),
     };
@@ -360,7 +371,12 @@ fn replay(s: &Scenario, r: Replay, fs: vcod_common::pk3::Pk3Fs) -> (Outcome, usi
         bots_shoot: true,
         ..common::cfg(&s.map, &s.gametype)
     };
-    let seed_rng = |sv: &mut vcod_server::Server| sv.test_seed_rng(r.seed * 2 + 1);
+    let seed_rng = |sv: &mut vcod_server::Server| {
+        sv.test_seed_rng(r.seed * 2 + 1);
+        if r.redraw {
+            sv.test_seed_bots((r.seed * 2 + 1) ^ 0x2545_f491_4f6c_dd1d);
+        }
+    };
     let (mut sv, mut now) = common::Boot {
         proto: (s.game == Game::Uo).then_some(&vcod_common::net::protocol::PROTOCOL_V22),
         prep: Some(&seed_rng),

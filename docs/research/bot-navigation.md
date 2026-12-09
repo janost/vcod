@@ -13663,6 +13663,109 @@ baseline (`measure.sh --canary`, 252 matches over the 16 core sets,
 CoD4's included) prints every row as the baseline does, stalled, falls
 and deaths less kills the same in 252 of 252. VERIFIED (measured).
 
+### 3.13.109 mp_ship's stalls replayed and grouped; a fighter giving way held on its cover spot, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, 1.1, against master
+fb8b7b34d's baseline. Its four `ship4` sets stalled 423 bot-ticks and
+`stalls` (`ship_stalls`) 83.
+
+The replay lines. `tools/stall_scenarios.py --match` made a line of each
+of the 26 stall lines of `ship1`, `ship2`, `ship3` and `ship1r`.
+`ship1r` runs `bot_match REDRAW=1`, which draws the bots' streams off
+another seed; a replay line now takes `redraw=1` for it, and the
+generator writes it for a `REDRAW=1` set (testing.md, "Bot scenarios").
+On master's build all 26 stall. `ship_stalls` has no replay; its windows
+were traced with its `TRACE=`. VERIFIED (measured, `bot_scenario_replays`
+with `BOT_SCENARIOS=`).
+
+A control. A scratch trial that only turned every bot's random draws over
+at the window (`Bot::rand` stepping its generator again on each draw, not
+kept) made 25 of the 26 lines leave, at ticks 29 to 220; the 26th ended
+`Out`. VERIFIED (measured). INFERRED: these stalls hang on what the
+other bots do in the window, so any change to the bots' play there can
+clear the line. A line that leaves with a candidate on at the window
+(3.13.107) shows the candidate acting only where the lines it should not
+touch keep stalling; the merge rule's census decides.
+
+The groups, each window traced with a temporary per-tick print of the
+bot's origin, velocity, ground and ladder flags, unstick spell,
+waypoints, path end and goal, and every playing bot within 200 units
+with its waypoint, ladder and ground flags, its fight (`engaged`), cover
+hold, retreat and target, its give way (`BotDriver::giving`) and its
+rest windows. Bot-ticks are the baseline's rows. VERIFIED (the prints):
+
+| group | windows (set seed tick) | bot-ticks | status |
+|---|---|---|---|
+| A, a teammate fighting from a cover spot on or by the narrow way the bot walks: the hold's stairs at x 4512 (north and south) and x 6700 (east, both sides), the passages at (5623, -419, 56) and (3958, -96, 304) | `ship1r` 41 t8557 and t8599, 61 t8890 and t9510, 33 t1380, 36 t8098; `ship3` 187 t4408 | 115 | fixed here |
+| A at a ladder: the fighter at the ladder's head or foot | `ship3` 145 t2026; `ship1r` 72 t8873, 53 t7136; `ship1` 1 t3652 | 83 | open |
+| B, the heard spot flipping between two fights: a climb turned round on the ladders at (4245, 225), (3280, 567) and (3369, 506), the floor paced | `ship2` 102 t7669 and t7715; `ship3` 214 t9732, 160 t5173, 151 t2379 | 43 | open |
+| C, a head-on on the companionway stair at (5404, 330, 204..344), one bot resting on the other's head | `ship2` 117 t618, t640, t696 | 86 | open |
+| D, the hull beam's bevel on its south side, no body near | `ship3` 156 t3847, t3870, t3907 | 57 | open, with the beam's other stalls (3.13.94) |
+| E, the east stair at (6200, -190): an `away` goal on and off every 1 to 3 ticks, each to another far node; a loop up and round the stair | `ship3` 213 t5165 and t5210; `ship1r` 22 t1743 | 36 | open |
+| other | `ship1r` 39 t5025 | 3 | |
+| the deck corridor at (3535..3581, -157..100, 352): no waypoint for 190 ticks, no body near | `stalls` 1303 t268, 629 t265 | 81 | likely 3.13.100's dead edge, unproven |
+
+In group A the holder is engaged and holds a cover spot within 100
+units of the stalled bot for 116 to 220 of the window's 239 ticks. On
+`ship1r` seed 41 the driver had it giving way (`give_way_among`, the
+waiting bot's follower shunning the node it stood on) at t8399 to t8429
+and t8459 to t8494, while the fight's cover keys held it on the stair at
+(4502, 707, -16) and (4512, 692, 0). The waiting bot stood at (4540,
+758, -64) with its waypoint 92 units off, walked round, came back and
+stood again. VERIFIED (the prints). The give way set the goal
+(`Bot::goal`), but a bot with a target in sight takes the fight's keys
+(`Bot::engage`), which walk only to the cover spot or a sidestep for a
+teammate in the line of fire; out of sight, `Bot::cover_unseen` held the
+spot. VERIFIED (the code).
+
+The fix: a bot the driver has giving way lets go of its cover spot and
+walks to the give way's spot under the fight's aim, standing, then holds
+there (`Bot::engage`); out of sight, a held spot is let go as well
+(`Bot::cover_unseen`). The give way itself is unchanged: by a ladder the
+shun's give way does not start
+(`bots::cover::tests::a_bot_giving_way_leaves_its_spot_for_the_give_ways`).
+
+On at the window as trial `fight_gives_way`, against the control.
+VERIFIED (measured, `bot_scenario_replays`):
+
+| lines | off | control (every draw turned over) | `fight_gives_way` |
+|---|---|---|---|
+| A, 7 | 7 stall | 6 leave, 1 `Out` | 7 leave, ticks 58 to 149 |
+| A at a ladder, 4 | 4 stall | 4 leave | 4 stall |
+| B to E and other, 15 | 15 stall | 15 leave | 3 leave (`ship3` 151, 213 t5165, `ship1r` 39), 12 stall |
+
+On the final build 22 of the 26 lines go `Stale`. The 4 that still run
+still stall and are fixture lines (`expect=stall`): `ship2` seed 117's
+three (group C) and `ship1r` seed 22 (group E). `arnhem32` seed 4 t5086
+goes `Stale` at UO too: the rule plays mp_arnhem's match another way
+before that window. VERIFIED (measured).
+
+Measured against master fb8b7b34d's baseline, the branch merged with
+master a4a6496cb (`compare.sh --target 4500,730 --target 4520,-590
+--target 6700,430 --target 6740,-300`, radius 128). The trial from tick
+0 (`TRIAL=fight_gives_way`) printed the same `ship4` rows as the final
+build. VERIFIED (measured):
+
+| run | matches | stalled | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|
+| `ship4`, `ship_stalls` in full | 1056 | 506 > 264 | 33 > 30 | better 15 / worse 9 (p 0.924), 27 / 23 (p 0.760), 36 / 28 (p 0.870): none worse at p < 0.01 | 5 > 0 |
+| `--canary` | 252 | 327 > 11 | 8 > 5 | 10 / 0 (p 1.000), 8 / 5 (p 0.867), 20 / 14 (p 0.885): none worse at p < 0.01 | 4 > 0 |
+
+By size, `ship4` and `ship_stalls`: stalled up 88 in the worse matches,
+down 330 in the better (signed-rank p 0.926); falls up 25, down 28; deaths
+less kills up 30, down 37. The stalls left in `ship4` are elsewhere:
+`ship3` 211 on the hull beam's north side (21), `ship1r` 45 on the hold
+ladder (20), `ship1` 29 at the ladder (5240, 425, 92) and 38 at (5015,
+142, 568), `ship3` 173 at the north hold ladder's foot, and `ship2`
+117's head-on unchanged (86). `ship_stalls` plays with fire off, but
+bots still track a seen enemy, so 3 of its 768 matches changed. By size,
+the canary: stalled up 0, down 316 (signed-rank p 0.998); falls up 5,
+down 8; deaths less kills up 14, down 21. Its stalls left are `c4.dom`'s
+11, down from 55.
+
+Left: group A at a ladder, and groups B, C and E, each its own
+follow-up; D with the hull beam's other stalls (3.13.94).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

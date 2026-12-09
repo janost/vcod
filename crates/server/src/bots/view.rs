@@ -123,7 +123,8 @@ pub struct BotView {
     pub post: Option<[f32; 3]>,
     /// A spot a step away from a teammate held up behind this bot, who is
     /// planning round it (`bots::driver`'s `give_way`): the bot makes
-    /// room, whatever post it holds. Never set on CoD1 or CoD2.
+    /// room, whatever post it holds, and a fight steps there off its cover
+    /// spot ([`Bot::engage`]).
     pub give_way: Option<[f32; 3]>,
     /// The post round its objective the driver dealt the bot
     /// ([`posts::assign`]), with team play and [`Bot::tactics`] on: it

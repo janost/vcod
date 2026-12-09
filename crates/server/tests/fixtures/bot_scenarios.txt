@@ -34,3 +34,12 @@ uo mp_arnhem tdm start=238,1824,164 yaw=180 goal=-2872.87,-95.8257,24.125 ticks=
 uo mp_arnhem tdm seed=4 bots=10 at=4848 bot=4 start=83,2041,128 ticks=240 leave=150 expect=stall # arnhem32 seed 4 t5086 bot 4 lad 0: stalled at 105,1998,128, 12 s at 83,2041,128, nearest bot 68.0 away (mate)
 uo mp_arnhem tdm seed=77 bots=10 at=2078 bot=0 start=174,1931,128 ticks=240 leave=150 expect=stall # arnhem160 seed 77 t2316 bot 0 lad 0: stalled at 97,1953,193, 12 s at 174,1931,128, nearest bot 242.0 away (mate)
 uo mp_arnhem tdm seed=38 bots=10 at=2332 bot=1 start=-2423,-753,24 ticks=240 leave=150 expect=stall # arnhem160 seed 38 t2570 bot 1 lad 0: stalled at -2333,-663,24, 12 s at -2423,-753,24, nearest bot 30.0 away (mate)
+
+# mp_ship stalls replayed from master fb8b7b34d's baseline that still run and
+# stall after the fight's give way (bot-navigation.md 3.13.109): a head-on
+# on the companionway stair at (5404, 330), and a loop round the east stair
+# at (6200, -190).
+cod11 mp_ship tdm seed=117 bots=10 at=380 bot=1 start=5357,181,352 ticks=240 leave=150 expect=stall # ship2 seed 117 t618 bot 1 lad 0: stalled at 5416,304,350, 12 s at 5357,181,352, nearest bot 69.0 away (mate)
+cod11 mp_ship tdm seed=117 bots=10 at=402 bot=1 start=5355,310,352 ticks=240 leave=150 expect=stall # ship2 seed 117 t640 bot 1 lad 0: stalled at 5428,304,344, 12 s at 5355,310,352, nearest bot 49.0 away (mate)
+cod11 mp_ship tdm seed=117 bots=10 at=458 bot=1 start=5392,289,439 ticks=240 leave=150 expect=stall # ship2 seed 117 t696 bot 1 lad 0: stalled at 5404,333,336, 12 s at 5392,289,439, nearest bot 206.0 away (mate)
+cod11 mp_ship tdm seed=22 bots=10 at=1505 bot=2 redraw=1 start=6214,-159,108 ticks=240 leave=150 expect=stall # ship1r seed 22 t1743 bot 2 lad 0: stalled at 6206,-83,80, 12 s at 6214,-159,108, nearest bot 580.0 away (foe)

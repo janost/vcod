@@ -374,4 +374,6 @@ Kills and accuracy measured on CoD2 and CoD4:
   moves to the next spot while it reloads. Once its enemy is out of
   sight it holds the spot for a time set by its skill. To chase a lost
   enemy it heads for a nearby spot that looks onto where he was, and
-  gives up sooner the higher its skill.
+  gives up sooner the higher its skill. A teammate held up behind it
+  makes it leave the spot and step aside, still fighting, except by a
+  ladder (bot-navigation.md 3.13.109).
