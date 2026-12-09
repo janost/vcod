@@ -32,6 +32,7 @@ impl Server {
         self.game.module.nav_rebuild = None;
         self.game.module.bot_breach_stands.clear();
         self.game.module.bot_bas_hits.clear();
+        self.game.module.bot_lob_models.clear();
         self.game.module.bot_parked = Default::default();
         self.game.module.bot_drives = Default::default();
     }

@@ -4,13 +4,19 @@
 use super::*;
 
 /// What `Renderer::cull` reads off the frame, bit for bit.
-pub(super) type CullKey = ([u32; 3], [u32; 16], [u32; 2]);
+pub(super) type CullKey = ([u32; 3], [u32; 16], [u32; 3]);
 
-pub(super) fn cull_key(eye: glam::Vec3, view_proj: &glam::Mat4, lod: (f32, f32)) -> CullKey {
+/// `far` is the walk's far plane distance, 0 for none.
+pub(super) fn cull_key(
+    eye: glam::Vec3,
+    view_proj: &glam::Mat4,
+    lod: (f32, f32),
+    far: f32,
+) -> CullKey {
     (
         eye.to_array().map(f32::to_bits),
         view_proj.to_cols_array().map(f32::to_bits),
-        [lod.0.to_bits(), lod.1.to_bits()],
+        [lod.0.to_bits(), lod.1.to_bits(), far.to_bits()],
     )
 }
 
@@ -24,8 +30,9 @@ pub(super) struct SceneTargets<'a> {
     pub(super) resolve: &'a wgpu::TextureView,
     pub(super) timer: Option<&'a crate::ssao::GpuTimer>,
     pub(super) clear: wgpu::Color,
-    /// The sun flare's probe query, which runs in the last pass.
-    pub(super) sun_queries: Option<&'a wgpu::QuerySet>,
+    /// The flare probes' queries (the sun's and the dlights'), which run in
+    /// the last pass.
+    pub(super) flare_queries: Option<&'a wgpu::QuerySet>,
     /// The depth prepass laid the depth down: the first pass loads it.
     pub(super) depth_cleared: bool,
     /// [`Renderer::samples`].
@@ -80,7 +87,7 @@ impl SceneTargets<'_> {
                     last.then_some(crate::ssao::GpuTimer::SCENE_END),
                 )
             }),
-            occlusion_query_set: if last { self.sun_queries } else { None },
+            occlusion_query_set: if last { self.flare_queries } else { None },
             multiview_mask: None,
         })
     }
@@ -455,12 +462,15 @@ impl Renderer {
     pub fn render(&mut self, frame: Frame, vm: Option<VmDraw>) {
         #[cfg(test)]
         self.frame_writes.borrow_mut().clear();
-        let lod_view = model::LodView::new(
-            frame.fov_x,
-            crate::camera::fov_y(frame.fov_x, self.aspect()),
-            self.lod_cvars.0,
-            self.lod_cvars.1,
-        );
+        let lod_view = model::LodView {
+            forced: self.lod_force,
+            ..model::LodView::new(
+                frame.fov_x,
+                crate::camera::fov_y(frame.fov_x, self.aspect()),
+                self.lod_cvars.0,
+                self.lod_cvars.1,
+            )
+        };
         self.pick_dynamic_lods(frame.eye, &lod_view, frame.time as f32);
         let (camera, moved, ssao_on) = self.upload_frame_uniforms(&frame);
         let t0 = std::time::Instant::now();
@@ -504,7 +514,7 @@ impl Renderer {
                 .sky
                 .as_mut()
                 .and_then(|s| s.flare.as_mut())
-                .filter(|_| self.flares)
+                .filter(|_| self.flares != 0)
             {
                 flare.prepare(
                     &self.device,
@@ -513,6 +523,28 @@ impl Renderer {
                     (self.config.width as f32, self.config.height as f32),
                     self.identity_light,
                     self.sky_drawn && self.draw_sun,
+                );
+            }
+            if let Some(lf) = self.light_flares.as_mut().filter(|_| self.flares != 0) {
+                // the scene's dlight queue, whatever `r_dynamiclight` says
+                // (0x4d8fd0 reads the refdef's lights)
+                let lights = if self.flares > 1 {
+                    dlight::from_scene(&queued_scene_lights(
+                        &self.dynamic.scene_lights,
+                        &self.dynamic.entity_scene_lights,
+                    ))
+                } else {
+                    Vec::new()
+                };
+                lf.prepare(
+                    &self.device,
+                    &self.queue,
+                    frame.view_proj,
+                    frame.time as f32 * 1000.0,
+                    (self.config.width as f32, self.config.height as f32),
+                    self.identity_light,
+                    &self.light_flare_params,
+                    &lights,
                 );
             }
             self.gamma_skipped = plan.gamma_direct || plan.scene_direct;
@@ -575,11 +607,14 @@ impl Renderer {
                 },
                 timer: self.ssao.timer(),
                 clear: plan.clear,
-                sun_queries: self
-                    .sky
-                    .as_ref()
-                    .and_then(|s| s.flare.as_ref())
-                    .and_then(SunFlareGpu::query_set),
+                flare_queries: (self.sky.as_ref().and_then(|s| s.flare.as_ref()))
+                    .is_some_and(SunFlareGpu::probes)
+                    .then_some(&self.flare_queries)
+                    .or(self
+                        .light_flares
+                        .as_ref()
+                        .filter(|l| l.probes())
+                        .map(|_| &self.flare_queries)),
                 depth_cleared: plan.prepass_on,
             };
             if let Some(g) = &mut gpu_groups {
@@ -648,7 +683,6 @@ impl Renderer {
                 ent_draws.iter().map(|d| (d.sort, d.anchor)).collect();
             let items = merge_by_place(&world_keys, &mark_sorts, &model_keys, &fx_sorts);
             crate::frame_prof::count(crate::frame_prof::Count::Draws, items.len());
-            let mut dlight_at = dlight_slot(&items, &world_sorts);
             let split_at = plan
                 .split
                 .then(|| ssao_split(&items, &world_sorts, &mark_sorts, &model_sorts, &fx_sorts));
@@ -660,28 +694,22 @@ impl Renderer {
                 });
             // where the effects may read the feather's depth from
             let soft_from = if plan.floatz { Some(0) } else { copy_at };
-            // the dlights add light, so a shadow must not darken them
-            if shadow_on && let Some(at) = split_at {
-                dlight_at = dlight_at.max(at);
-            }
+            // the dlights add light, so a shadow must not darken them: the
+            // lights of the batches and marks before the split wait for it
+            let dlights_from = split_at.filter(|_| shadow_on);
             let mut emit = Emit::None;
             // Past the items an entity surface run or a world bundle drew.
             let mut skip_to = 0;
             let mut bundles = std::mem::take(&mut self.world_bundles);
             bundles.begin(Some(self.world_format), self.samples);
-            // The items where the loop below ends a pass or draws the
-            // dlights: a world run stops short of them.
-            let dlights_drawn = self
-                .world
-                .as_ref()
-                .is_some_and(|w| !w.dlight_runs.is_empty());
+            // The items where the loop below ends a pass: a world run stops
+            // short of them.
             let stops = [
                 copy_at.filter(|_| plan.soft_on && copy_at != split_at),
                 split_at,
-                dlights_drawn.then_some(dlight_at),
             ];
             // a superset of `stops`, so no entity run crosses a run's end
-            let ent_stops = [copy_at, split_at, Some(dlight_at)];
+            let ent_stops = [copy_at, split_at];
             // the run from `k`: the items up to the next stop or one `joins`
             // turns down
             let run_end = |k: usize, joins: &dyn Fn(SortedItem) -> bool| {
@@ -791,22 +819,29 @@ impl Renderer {
                     );
                     pass.set_bind_group(0, &self.camera_bg, &[]);
                     emit = Emit::None;
-                }
-                if let Some(world) = &self.world
-                    && dlight_at == k
-                    && !world.dlight_runs.is_empty()
-                {
-                    if matches!(emit, Emit::Gun { .. }) {
-                        pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
+                    if let Some(world) = &self.world
+                        && dlights_from == Some(k)
+                        && !self.frame_dlights.is_empty()
+                    {
+                        if let Some(f) = &mut self.frag_stats {
+                            f.switch(&mut pass, Some(crate::frame_prof::Frag::Dlight));
+                        }
+                        if let Some(g) = &mut gpu_groups {
+                            g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
+                        }
+                        let d = self.emit_held_dlights(
+                            &mut pass,
+                            world,
+                            &world_list,
+                            &items[..k],
+                            ShaderClock(frame.time),
+                        );
+                        tally(&self.census, |c| {
+                            c.dlights += d;
+                            c.pipelines += d;
+                            c.bind_groups += 3 * d;
+                        });
                     }
-                    if let Some(f) = &mut self.frag_stats {
-                        f.switch(&mut pass, Some(crate::frame_prof::Frag::Dlight));
-                    }
-                    if let Some(g) = &mut gpu_groups {
-                        g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
-                    }
-                    self.emit_dlights(&mut pass, world, ShaderClock(frame.time));
-                    emit = Emit::None;
                 }
                 let Some(&item) = items.get(k) else {
                     break;
@@ -853,6 +888,7 @@ impl Renderer {
                                 ShaderClock(frame.time),
                                 fx_ready(k),
                                 world_equal,
+                                dlights_from.is_none_or(|at| k >= at),
                             );
                             bundles.draw(
                                 &mut pass,
@@ -883,6 +919,7 @@ impl Renderer {
                                 ShaderClock(frame.time),
                                 fx_ready(k),
                                 world_equal,
+                                dlights_from.is_none_or(|at| k >= at),
                             ));
                         }
                     }
@@ -985,10 +1022,23 @@ impl Renderer {
                         }
                         pass.set_bind_group(0, &self.camera_bg, &[]);
                         let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time));
+                        // a run's lights after its stages, as a batch's,
+                        // unless they wait for the shadow mask
+                        let d = match dlights_from.is_none_or(|at| k >= at) {
+                            true => self.marks.draw_dlights(
+                                &mut pass,
+                                ri,
+                                ShaderClock(frame.time),
+                                &self.frame_dlights,
+                                &self.dlight,
+                            ),
+                            false => 0,
+                        };
                         tally(&self.census, |c| {
                             c.marks += n;
-                            c.pipelines += n;
-                            c.bind_groups += 1 + 2 * n;
+                            c.dlights += d;
+                            c.pipelines += n + d;
+                            c.bind_groups += 1 + 2 * n + 3 * d;
                         });
                         emit = Emit::None;
                     }
@@ -1132,13 +1182,23 @@ impl Renderer {
             }
             // The sun's flare and washes go over the finished scene, before
             // the 2D (0x4d9770).
-            if let Some(flare) = self.sky.as_ref().and_then(|s| s.flare.as_ref())
-                && self.flares
+            let on = self.flares != 0;
+            let sun_flare = self
+                .sky
+                .as_ref()
+                .and_then(|s| s.flare.as_ref())
+                .filter(|_| on);
+            let light_flares = self.light_flares.as_ref().filter(|_| on);
+            if (sun_flare.is_some() || light_flares.is_some())
+                && let Some(g) = &mut gpu_groups
             {
-                if let Some(g) = &mut gpu_groups {
-                    g.pass(&mut pass, Some(crate::frame_prof::Group::Flare));
-                }
+                g.pass(&mut pass, Some(crate::frame_prof::Group::Flare));
+            }
+            if let Some(flare) = sun_flare {
                 flare.draw(&mut pass);
+            }
+            if let Some(lf) = light_flares {
+                lf.draw(&mut pass);
             }
             pass.set_bind_group(0, &self.camera_bg, &[]);
 
@@ -1261,7 +1321,10 @@ impl Renderer {
             sp.resolve_timer(&mut encoder);
         }
         if let Some(f) = self.sky.as_mut().and_then(|s| s.flare.as_mut()) {
-            f.resolve(&mut encoder);
+            f.resolve(&mut encoder, &self.flare_queries);
+        }
+        if let Some(f) = &mut self.light_flares {
+            f.resolve(&mut encoder, &self.flare_queries);
         }
         if let Some(t) = self.ssao.timer_mut() {
             t.resolve(&mut encoder, ssao_on);
@@ -1313,6 +1376,9 @@ impl Renderer {
         }
         self.sun_shadow.after_submit();
         if let Some(f) = self.sky.as_mut().and_then(|s| s.flare.as_mut()) {
+            f.after_submit();
+        }
+        if let Some(f) = &mut self.light_flares {
             f.after_submit();
         }
         if let Some(rb) = readback {
@@ -1379,7 +1445,9 @@ impl Renderer {
                 f.density,
             ]);
             let radial = if self.fog.radial { 1.0 } else { 0.0 };
-            camera[28..32].copy_from_slice(&[f.near, f.far, radial, f.start]);
+            // a set `r_zfar` is GL_FOG_END (0x4d2a06..0x4d2a49)
+            let end = if self.zfar != 0.0 { self.zfar } else { f.far };
+            camera[28..32].copy_from_slice(&[f.near, end, radial, f.start]);
         } else {
             camera[20..24].copy_from_slice(&[frame.eye.x, frame.eye.y, frame.eye.z, 0.0]);
         }
@@ -1463,7 +1531,16 @@ impl Renderer {
         prof: &mut crate::frame_prof::Span,
     ) {
         crate::frame_prof::size(self.config.width, self.config.height, self.samples);
-        let frustum = Frustum::from_view_proj(frame.view_proj);
+        // CoD1's far plane, `r_zfar` or a linear fog's end, culls the walk
+        // (cod11-shader-scripts.md 8.4.1)
+        let fog_end = (self.fog.set && self.fog.live.linear).then_some(self.fog.live.far);
+        let cod1 = self.world.as_ref().is_some_and(|w| w.cod1);
+        let far = vcod_common::vis::far_plane(self.zfar, fog_end).filter(|_| cod1);
+        let cull_far = far.unwrap_or(0.0);
+        let mut frustum = Frustum::from_view_proj(frame.view_proj);
+        if cull_far > 0.0 {
+            frustum = frustum.with_far(frame.eye, frame.fwd, cull_far);
+        }
         let cod4_lod = vcod_common::mapworld::cod4_lod_ramp(
             crate::camera::fov_y(frame.fov_x, self.aspect()),
             self.lod_cvars.0,
@@ -1479,7 +1556,7 @@ impl Renderer {
                     None => Self::cull(world, frame.eye, &frame.view_proj, &frustum, cod4_lod),
                 }),
                 CullMode::On => {
-                    let key = cull_key(frame.eye, &frame.view_proj, cod4_lod);
+                    let key = cull_key(frame.eye, &frame.view_proj, cod4_lod, cull_far);
                     Some(match world.culled.take() {
                         Some((k, v)) if k == key => v,
                         _ => Self::cull(world, frame.eye, &frame.view_proj, &frustum, cod4_lod),
@@ -1509,7 +1586,7 @@ impl Renderer {
                 .iter()
                 .map(|l| {
                     let d = lod_view.distance(frame.eye, l.origin, l.scale);
-                    model::select_lod(&l.dists, d).map(|i| i as u8)
+                    lod_view.pick(&l.dists, d).map(|i| i as u8)
                 })
                 .collect();
             let lod_shown = |p: u32, l: u8| prop_lod[p as usize] == Some(l);
@@ -1530,7 +1607,7 @@ impl Renderer {
                     .count();
             }
             let key = matches!(frame.cull, CullMode::On)
-                .then(|| cull_key(frame.eye, &frame.view_proj, cod4_lod));
+                .then(|| cull_key(frame.eye, &frame.view_proj, cod4_lod, cull_far));
             let held = key.is_some() && world.gathered_key == key && prop_lod == world.prop_lod;
             let ranges: Vec<IndexRange> = if held {
                 Vec::new()
@@ -1668,21 +1745,18 @@ impl Renderer {
             // with the light carried into the model's frame (0x4b59f0).
             world.dlight_runs.clear();
             world.dlight_indices.clear();
-            let mut scene = self.dynamic.scene_lights.clone();
-            scene.extend_from_slice(&self.dynamic.entity_scene_lights);
+            let scene = queued_scene_lights(
+                &self.dynamic.scene_lights,
+                &self.dynamic.entity_scene_lights,
+            );
             let lights = if lights_world(self.dynamic_light) {
                 dlight::from_scene(&scene)
             } else {
                 Vec::new()
             };
+            self.dlight.write(&self.queue, &lights, self.dlight_quality);
+            self.frame_dlights.clone_from(&lights);
             if !lights.is_empty() {
-                for (i, l) in lights.iter().enumerate() {
-                    self.queue.write_buffer(
-                        &self.dlight.buf,
-                        i as u64 * self.dlight.stride,
-                        bytemuck::bytes_of(&dlight::DlightUniform::of(l, self.dlight_quality)),
-                    );
-                }
                 let takes = |si: usize| {
                     world.soup_ranges[si]
                         .is_some_and(|r| !world.dlights_of_batch[r.batch as usize].is_empty())
@@ -1731,6 +1805,10 @@ impl Renderer {
                             }));
                     }
                 }
+                // by set, batch and light, the order the batches draw them
+                world
+                    .dlight_runs
+                    .sort_by_key(|r| (r.moved.map_or(0, |m| m + 1), r.draw.batch, r.light));
                 let bytes = (world.dlight_indices.len() * 4) as u64;
                 if bytes > world.dlight_index_buf.size() {
                     world.dlight_index_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -1798,8 +1876,6 @@ impl Renderer {
             prof.next(crate::frame_prof::Stage::Build);
             crate::frame_prof::count(crate::frame_prof::Count::Tris, self.vis_counts.tris.0);
             crate::frame_prof::count(crate::frame_prof::Count::Soups, self.vis_counts.soups.0);
-            // linear fog is the far plane retail's 0x4e1670 reads (no `r_zfar`)
-            let far = (self.fog.set && self.fog.live.linear).then_some(self.fog.live.far);
             let walked = world
                 .sky_soups
                 .iter()
@@ -1811,7 +1887,7 @@ impl Renderer {
             match frame.cull {
                 CullMode::Locked => world.locked = visible,
                 CullMode::On => {
-                    let key = cull_key(frame.eye, &frame.view_proj, cod4_lod);
+                    let key = cull_key(frame.eye, &frame.view_proj, cod4_lod, cull_far);
                     world.culled = visible.map(|v| (key, v));
                 }
                 CullMode::Off => {}

@@ -41,13 +41,15 @@ pub(crate) mod gun;
 mod menus;
 mod objective;
 mod sight;
+#[cfg(any(test, feature = "testing"))]
+mod state;
 mod view;
 mod walk;
 pub(crate) use fight::HURT_MS;
 use fight::{PITCH_MOST, Target};
 pub(crate) use grenade::{
     COOK_MEAN_MS, COOK_MOST_MS, LOB_BODY_GROW, LOB_MISS, LOB_REACH_SLACK, LOB_SLACK, Lob,
-    MATE_LEAD_S, lob, mate_in_blast,
+    MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, lob, mate_in_blast,
 };
 use grenade::{GRENADE_MIN, GRENADE_RANGE, Stage, ThrowFor};
 use menus::WEAPON_MENUS;
@@ -67,6 +69,8 @@ pub(crate) use sight::{
     foe, frag_near, friend_in_line, gunfire, held_sidestep, hurt_of, loudest, notices_frag,
     same_team, sight_enemy, tracked_and_fov, wreck_near,
 };
+#[cfg(any(test, feature = "testing"))]
+pub use state::BotState;
 pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, CtfFlagView, CtfView, DomFlagView,
@@ -401,6 +405,10 @@ pub struct Bot {
     crouch_ticks: u32,
     shuffle: bool,
     prone_ticks: u32,
+    /// The keys `engage` left this tick, unless a clearing took them.
+    fight_left: Option<(i8, i8)>,
+    /// The last think sent the fight's keys ([`Self::keys_off`]).
+    fight_keys: bool,
     grenade_cooldown: u32,
     respawn_ticks: u32,
     stage: Stage,
@@ -432,6 +440,8 @@ pub struct Bot {
     /// up on, and the ticks it has stood for the throw.
     room_thrown: Option<[f32; 3]>,
     room_wait: u32,
+    /// Frags let go into a held room this game.
+    room_throws: u32,
     /// Lives lost: a `bas` attacker goes for the next of the other side's
     /// bases after each, off the defender that killed it.
     deaths: u32,
@@ -632,6 +642,7 @@ impl Bot {
             fetch: None,
             room_thrown: None,
             room_wait: 0,
+            room_throws: 0,
             stage: Stage::Wander,
             switch_idle: 0,
             rifle: 0,
@@ -660,6 +671,8 @@ impl Bot {
             alive: false,
             round_start: true,
             stuck: false,
+            fight_left: None,
+            fight_keys: false,
             forced: None,
             obj: Objective::default(),
             lmg_tries: 0,
@@ -878,6 +891,7 @@ impl Bot {
             }
         }
         self.alive = living;
+        self.fight_keys = self.fight_left.take() == Some((cmd.forward, cmd.right));
         cmd
     }
 
@@ -1095,6 +1109,11 @@ impl Bot {
         self.throws
     }
 
+    /// Of [`Bot::throws`], those into a held room ([`Bot::room_frag`]).
+    pub fn room_throws(&self) -> u32 {
+        self.room_throws
+    }
+
     /// Peeks from cover started, those that repeated the spot and pose of
     /// the one before, and hunts that reached their spot or vantage
     /// (bot-combat.md section 1).
@@ -1112,6 +1131,15 @@ impl Bot {
     /// Tracking an enemy ([`BotBody::engaged`]), on foot or from a seat.
     pub fn engaged(&self) -> bool {
         self.target.is_some() || self.seated_fight()
+    }
+
+    /// The last think's keys were off the path on purpose: a held cover
+    /// spot, or the fight's own (its footwork, standing still on the
+    /// sights included). Neither the stall circle nor the follower
+    /// ([`crate::nav::Follower::keys_off`]) reads them as stuck
+    /// (bot-navigation.md 3.13.100, 3.13.101).
+    pub fn keys_off(&self) -> bool {
+        self.holds_cover() || self.fight_keys
     }
 
     /// The client slot of the enemy the bot tracks, reaction delay and all.

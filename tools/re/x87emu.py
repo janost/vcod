@@ -11,8 +11,9 @@ a finite nonzero stack value is then an exact `Fraction` rounded to a
 floats for their signs. Only the integer and x87 instructions the 1.7 clip
 code, the CoD1 clients' clip sampler (tools/re/cod1_sampler_vectors.py),
 their terrain build and clip (tools/re/cod1_client_clip_vectors.py)
-and the CoD4 client's gunner placement (tools/re/cod4_gunner_place_client.py,
-whose `fsincos` is the 53-bit sine and cosine) use are implemented;
+the CoD4 client's gunner placement (tools/re/cod4_gunner_place_client.py,
+whose `fsincos` is the 53-bit sine and cosine) and its gun's tag build
+(tools/re/cod4_gun_tag_client.py) use are implemented;
 anything else raises.
 
     from x87emu import Emu
@@ -176,6 +177,7 @@ class Emu:
         self.r["esp"] = 0x30000000
         self.st = []
         self.c = (0, 0, 0)  # C0, C2, C3
+        self.cw = 0x27F  # the control word: round to nearest; only its RC field is read
         self.flags = {"ZF": 0, "SF": 0, "CF": 0, "OF": 0, "PF": 0}
         self.steps = 0
         self.defs = []  # (temporary, expression) per m32 store, symbolic mode
@@ -463,6 +465,19 @@ class Emu:
             res = a << k if mn == "shl" else a >> k
             self.setflags(res, n)
             self.put(ops[0], res, n)
+        elif mn in ("rol", "ror"):
+            n = self.width(ops[0])
+            bits = 8 * n
+            a, k = self.get(ops[0], n), (self.get(ops[1]) & 31) % bits
+            if mn == "ror":
+                k = (bits - k) % bits
+            res = ((a << k) | (a >> (bits - k))) & ((1 << bits) - 1)
+            self.put(ops[0], res, n)
+        elif mn == "bsr":
+            v = self.get(ops[1])
+            self.flags["ZF"] = int(v == 0)
+            if v:
+                self.put(ops[0], v.bit_length() - 1)
         elif mn == "not":
             n = self.width(ops[0])
             self.put(ops[0], ~self.get(ops[0], n) & ((1 << (8 * n)) - 1), n)
@@ -502,7 +517,8 @@ class Emu:
             self.put(ops[0], self.pop())
         elif mn == "call":
             self.push(nxt)
-            return int(ops[0], 16)
+            # a direct call, or one through a register or an import slot
+            return int(ops[0], 16) if ops[0].startswith("0x") else self.get(ops[0])
         elif mn == "ret":
             to = self.pop()
             if ops:
@@ -617,6 +633,19 @@ class Emu:
         elif mn == "fnstsw":
             c0, c2, c3 = self.c
             self.put(ops[0], (c0 << 8) | (c2 << 10) | (c3 << 14))
+        elif mn == "fnstcw":
+            self.put(ops[0], self.cw, 2)
+        elif mn == "fldcw":
+            self.cw = self.get(ops[0], 2)
+        elif mn in ("fist", "fistp"):
+            # the integer by the control word's rounding: nearest even, down,
+            # up or toward 0
+            v = raw(st[0])
+            rc = (self.cw >> 10) & 3
+            i = (round, math.floor, math.ceil, math.trunc)[rc](v)
+            self.put(ops[0], int(i), self.size(ops[0]))
+            if mn == "fistp":
+                st.pop(0)
         else:
             raise NotImplementedError("%s %s at %#x" % (mn, ops, pc))
         if len(st) > 8:

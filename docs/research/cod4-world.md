@@ -348,6 +348,57 @@ sunny against shaded (lavapipe, the session's loaders), and
 `lightgrid_census`: a player on any stock spawn point is never lit by the
 missing colour. VERIFIED (census).
 
+#### 3.3.1 The sniper's ghillie, measured
+
+A report had the woodland sniper's ghillie drawing far brighter than
+retail's. What the assets and a live frame show:
+
+- mp_overgrown's `body_mp_usmc_woodland_sniper` draws
+  `mc/mtl_usmc_woodland_body_mp` (`,mc_l_sm_r0c0n0s0`, envMapParms `(0.4,
+  12, 3, 0.625)`) under `mc/mtl_ghillie_mesh_mp` (`mc_l_sm_t0c0n0s0`,
+  alpha test `GE128`, cull none, `(0, 2, 0.05, 0.625)`), as does the head
+  `head_mp_usmc_ghillie`'s hood. `mc/mtl_ghillie` (`(0.4, 2.8, 0.05,
+  0.625)`) is the view hands'. VERIFIED (the zone's material records).
+- Every vertex of the woodland and opforce player bodies and heads,
+  ghillie meshes included, is white with alpha 255, but for a few greyed
+  accessory vertices. VERIFIED (the zone's `GfxPackedVertex` colours).
+- `ghillie_mesh_mp_col` (DXT5, 1024 x 512): 48% of its texels pass the
+  alpha test, their RGB mean (0.376, 0.354, 0.265), luma p10 0.246 and
+  p90 0.421; the iwi's own levels keep that mean. The body under it,
+  `usmc_body_woodland_mp_col` (DXT1, 2048 square), means (0.258, 0.236,
+  0.191). The mesh's specular map's RGB mean is 0.08, its alpha (gloss)
+  0.953; its normal map's alpha and green centre on 0.5 as
+  `usmc_body_mp_nml`'s do. VERIFIED (the iwds).
+- `lp_sun_t0c0n0s0_sm3` and `lp_sm_sun` technique 9 of
+  `mc_l_sm_t0c0n0s0` read as 3.2 and 3.6 say, the colour alpha below 0.5
+  zeroing the normal, specular and envMapParms of the fragment the test
+  then drops. VERIFIED (bytecode, mp_creek's zone). `cod4_model` runs the
+  same terms.
+- Live (vcod-server war, a client joined as a sniper drawn in third
+  person, RADV Renoir, Mesa 26.3.1), one shader term at a time on the
+  sunlit hood, mean framebuffer bytes after the film: block ambient 45,
+  sun 58, specular 13, full 117; the reflection probe's part 1 or less on
+  a shaded ghillie, whose ambient carries 45 of 52. The film (11.3, the
+  set's contrast 1.4, desaturation 0.387, light tint (1.35, 1.43, 1.55))
+  takes 0.25 to 72 and 0.5 to 183, as its arithmetic gives. VERIFIED (our
+  runs).
+
+So the hood's brightness is its colour (about 1.45 times a woodland body's)
+lit by the sun and the 2x block, then the film's light tint, which lifts
+the upper half of the range the most; the specular and the probe add
+little. The arithmetic is the HLSL's. The input was not: vcod's
+`sunDiffuse` was the comworld primary light's colour, 1.23 to 1.39 times
+on mp_overgrown what retail sets, `GfxWorld::sunLight`'s (9.6.1). The sun
+term, half the hood's sunlit bytes, shrank by that much, and the film
+then widened the gap. INFERRED.
+
+With `sunDiffuse` from `GfxWorld::sunLight`, the same war session at
+`setviewpos -1000 -3230 -40`, `cg_thirdPersonAngle` 200 and range 70,
+two frames whose only difference is the sun colour: the sunlit body's
+changed pixels mean 120.3 bytes before and 102.4 after (p95 221 and
+182), the hood's 110.7 and 95.5, the whole frame's 97.4 and 83.8. Shaded
+pixels do not move. VERIFIED (our runs, RADV Renoir, Mesa 26.3.1).
+
 ### 3.4 Flags: `mc_l_*_flag_*`
 
 - The flag sets (`mc_l_sm_flag_t0c0`, `_t0c0s0`, `_t0c0n0`, `_t0c0n0s0`
@@ -451,9 +502,10 @@ the bytecode's arithmetic), the census (9.5).
 
   `r_diffuseColorScale` (name at 0x7051d0) registers 1, as
   `r_specularColorScale` does: the 1.0 stored ahead of the call at
-  0x62a953. INFERRED (instruction order). That the `GfxLight` copies the
+  0x62a953. INFERRED (instruction order). The `GfxLight` is the
   `ComPrimaryLight`'s fields at the same offsets (cosines at 0x2c and
-  0x30, the exponent a byte at 2) is INFERRED.
+  0x30), but the exponent, a byte at 2, becomes the dword at 0x34 that
+  0x64938c loads. VERIFIED (the instructions, 0x602cf0-0x602d4f; 3.5.2).
 - `lp_omni_r0c0n0s0_sm3` (technique 12 of `mc_l_sm_r0c0n0s0`) and
   `lp_spot_r0c0n0s0_sm3` (10). VERIFIED (bytecode, `common_mp`):
   - `L` is the unit vector from the surface to `lightPosition`.
@@ -641,6 +693,59 @@ vcod: `crate::cod4_spotshadow` keeps retail's history (`History`).
   61.1 (up to four tiles held, `[15, 23, 35, 4]` among them) and 1 read
   57.1; the views followed a bot, so they differ. Not measured on a real
   GPU.
+
+#### 3.5.2 Where a spot's or omni's colour comes from
+
+`R_SetLightProperties` (0x649200) reads its colour from the comworld's
+`ComPrimaryLight`. Only the sun's slot is replaced by `GfxWorld::sunLight`
+(9.6.1).
+
+- 0x602cd0 fills a `GfxLight` array, 0x40 a light, for each index below
+  `primaryLightCount` (`GfxWorld` + 0xdc). It copies the `ComPrimaryLight`
+  (0x44 apart from `[0x1435cc4]`): the type and the byte after it, the
+  colour (+ 4), dir (+ 0x10), origin (+ 0x1c), radius (+ 0x28) and the
+  two cosines (+ 0x2c, + 0x30), all at the same offsets. The exponent
+  byte at + 2 goes zero-extended to + 0x34. The def at + 0x40 goes
+  through 0x634c20 or 0x634b10 to + 0x3c. Past the loop it copies 0x10
+  dwords from `[GfxWorld + 0xc8]` over the slot `[GfxWorld + 0xd8]` when
+  that index is not 0. VERIFIED (the instructions, 0x602cd0-0x602db9).
+- The array is the cgame refdef's at 0x7976c0, + 0xc0 from the refdef at
+  0x797600: 0x440337 and 0x44b3f0 pass it to 0x602cd0. 0x42f868 hands
+  0x797600 to 0x5faf00 (the jump at 0x42f8cc). 0x5faa20 stores the
+  refdef + 0xc0 at the view's + 0x9c (0x5fabbc-0x5fabc3). 0x5f9c24-0x5f9c3c
+  copies `primaryLightCount * 0x40` bytes from that pointer into the
+  frontend data at + 0x13ac. 0x6493d0 hands the slot `+ 0x13ac + index *
+  0x40` to 0x649200 (0x649407, 0x649516), which reads the colour at + 4.
+  VERIFIED (the instructions). That 0x602cd0 runs once at the level's
+  start is INFERRED (its two callers set up the level's cgame state).
+- A light entity overrides its slot. 0x4346c0 writes the slot at
+  `0x7976c0 + [cent + 0x154] * 0x40`. Its colour is two sets of three
+  colour bytes (+ 0xb0, + 0x120) times 1/255 (the double at 0x70aea0)
+  times their intensity (+ 0xb4, + 0x124), lerped by the float at
+  0x794458 (0x4346c0-0x434811). VERIFIED (the instructions). That these
+  are the previous and next entity states and the lerp is the frame's
+  interpolation is INFERRED (`CG_PrimaryLight`).
+- The server seeds those bytes from the same comworld colour. 0x4c0c30
+  looks up the spawn key `pl#` (string at 0x6d8db4, default `0` at
+  0x6d0f4c) and takes that `ComPrimaryLight`. 0x5626d0 divides its
+  colour by its largest channel and returns that channel, stored as the
+  intensity at + 0x58. 0x4c0ad0 stores each normalized channel as the
+  `fistp` of `c * 255 + 2^-30` (0x70aee0, 0x70b088), clamped to 0..255, at
+  + 0x54. VERIFIED (the instructions, 0x4c0c69-0x4c0ca4, 0x5626d0-0x562738,
+  0x4c0ad0-0x4c0b73). An entity without `pl#` is freed (0x4c0c64).
+  INFERRED (the jump to 0x4e3a50).
+- Stock light entities with `pl#`: mp_cargoship's three
+  `lights_hallway_lower` (pl# 3, 4, 5) and mp_broadcast's
+  `interactive_tv_light` (pl# 18). No other stock map has one, and no
+  stock gsc in the map zones or `common_mp` sets a light's colour or
+  intensity. VERIFIED (the zones' entity strings and rawfiles, 20 maps).
+  The quantized colour equals the comworld colour except mp_broadcast's
+  light 18, green 1.3824 against 1.3835. VERIFIED (our arithmetic on
+  the zones' values).
+
+vcod: `mapworld::model_lights` takes each spot's and omni's colour from
+`Map::primary_lights`, as 0x602cd0 does. vcod spawns no light entity, so
+mp_broadcast's light 18 keeps the unquantized green.
 
 ### 3.6 The sun shadow map
 
@@ -1221,8 +1326,9 @@ the tile's `A` and `B` texels as stored in the page's first two
 coefficient images, the light above in the third and in the page's RGB
 form (the stage pipeline's), the tile's primary as the sun visibility,
 and comworld primary light `sunPrimaryLightIndex` as the sun. The lit
-pipeline reads them as 9.6 says. That `sunDiffuse` and `sunPosition` are
-that light's colour and direction is INFERRED. Its direction is
+pipeline reads them as 9.6 says. That `sunPosition` is that light's
+direction is INFERRED; `sunDiffuse` is `GfxWorld::sunLight`'s colour, not
+that light's (9.6.1). Its direction is
 worldspawn's `sundirection` as a vector (mp_crash: -50 240, (-0.321,
 -0.557, 0.766)). VERIFIED. The RGB form clamps the light to 1; the lit
 pipeline does not. 1432 of mp_crash's 524288 secondary texel pairs exceed
@@ -1398,7 +1504,8 @@ it reads: `n0` normal, `s0` specular (and the probe), `d0` detail
 (`vcod_cod4::materials::lit_inputs`). INFERRED (the sets' shader names).
 
 `R_SetSunConstants` stores `sunDiffuse` as the sun's colour and
-`sunSpecular` as it times `r_specularColorScale`. INFERRED.
+`sunSpecular` as it times `r_specularColorScale`. INFERRED. Where that
+colour comes from: 9.6.1.
 `r_specularColorScale` (name at 0x705180) registers 1: the 1.0 stored at
 0x62a89e ahead of the call at 0x62a8f6. INFERRED (instruction order).
 
@@ -1407,6 +1514,52 @@ vcod: every lit world set's `PhongLit` carries `Cod4Lit` (normal map,
 `cod4_lit` runs the arithmetic above, the probe as 9.7 binds it. Gate:
 `cod4_normal_and_specular_mapped_surface_matches_the_hlsl`. The census
 (9.5) checks each lit set's inputs.
+
+#### 9.6.1 The sun's colour is `GfxWorld::sunLight`'s
+
+- 0x5fac70 copies 0x10 dwords from the `GfxLight` that `[0xcc9a320] +
+  0xc8` points to into the frontend data at + 0x11e6d0. VERIFIED (the
+  instructions, 0x5fac70-0x5fac8f). That `0xcc9a320` is `rgp.world` (a
+  levelshot reads the map name at its + 4) and + 0xc8 (200) is
+  `GfxWorld::sunLight`, the pointer the zone walk follows there, is
+  INFERRED.
+- Script overrides then replace parts of the copy: three floats at + 4
+  when the byte at 0xcc9f365 is set, three at + 0x10 when 0xcc9f366 is,
+  from a lerp (0x5fabe0) when 0xcc9f367 is also set. VERIFIED (the
+  instructions, 0x5fac91-0x5fad1b). That these are `setSunLight` and
+  `setSunDirection` is INFERRED.
+- 0x5f9700 reads that copy through the frontend pointer at backend +
+  0x428: the four floats at + 0x10 into + 0x230 (`sunPosition`), the
+  colour at + 4 into + 0x240 with w 1 (`sunDiffuse`), and the colour
+  times `[[0xd5695c0] + 0xc]` (`r_specularColorScale`) into + 0x250 with
+  w 1 (`sunSpecular`). VERIFIED (the instructions,
+  0x5f9700-0x5f97b7). The constant names are INFERRED (9.2's and 9.6's
+  shaders read them).
+- `GfxWorld::sunLight`'s colour (+ 4) is dimmer than the comworld's
+  primary light `sunPrimaryLightIndex`; their directions agree. VERIFIED
+  (the zones):
+
+  | Map | `sunLight` colour | comworld primary light | `suncolor` |
+  |---|---|---|---|
+  | mp_crash | (0.64, 0.5888, 0.5632) | (0.9457, 0.8869, 0.8247) | 1 0.92 0.88 |
+  | mp_overgrown | (0.75, 0.7232, 0.5179) | (0.9224, 0.9284, 0.7191) | 0.84 0.81 0.58 |
+  | mp_bog | (0.3624, 0.3837, 0.405) | (0.5280, 0.5619, 0.6294) | .68 .72 .76 |
+  | mp_backlot | (0.575, 0.529, 0.506) | (0.9244, 0.8792, 0.8341) | 1 0.92 0.88 |
+
+  On each map `sunLight`'s colour is worldspawn's `suncolor` times one
+  factor (0.64, 0.893, 0.533, 0.575). VERIFIED (the zones). No single
+  worldspawn key (`sunlight`, `diffusefraction`, `sunRadiosity`) gives
+  that factor, so the map compiler computes it. INFERRED.
+- The scene's light array takes the same copy: 0x602cd0 writes
+  `GfxWorld::sunLight` over the sun's slot, and every other slot copies
+  its `ComPrimaryLight`. VERIFIED (the instructions, 0x602d9b-0x602db7;
+  3.5.2).
+
+The same `sunDiffuse` lights the world's `lm_sun` (9.2), static models
+and entities (3.3). vcod's `MapSun` takes `GfxWorld::sunLight`'s colour
+and the primary light's direction (`vcod_cod4::mapworld`). Gate:
+`cod4_renderer_builds_and_draws_without_validation_errors` checks
+mp_crash's sun and the light sets an entity drew under.
 
 ### 9.7 Reflection probes
 

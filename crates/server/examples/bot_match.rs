@@ -4,7 +4,8 @@
 //! `TICKS` run out, and reads the script's `logPrint` lines: kills,
 //! deaths, damage, the time from a bot's first hit on a victim to the
 //! kill, objective actions (`A;`: plants, defuses, pickups, captures),
-//! wins (`W;`: a round's in `sd` and `re`, the match's elsewhere) and the
+//! wins (`W;`: a round's in `sd`, `re` and UO's `bas`, the match's
+//! elsewhere; a restart with no `W;` since the last counts a `draw`) and the
 //! team scores. Each bot-tick adds its life, its wounds (health first
 //! under 50 in a fight this life) and those it died of within 5 s, the
 //! retreats it starts (hurt, dry), and the ticks it holds a cover spot and
@@ -799,10 +800,12 @@ const SNAP_DEG: f32 = 30.0;
 /// Grenades and the clip a fight starts on: throws, the hits and kills
 /// their blasts made on others (`MOD_GRENADE_SPLASH`), the throwers they
 /// killed (`own`) and the teammates (`team`), engagements started with a
-/// bullet weapon in hand and the clip fractions they started on, summed.
+/// bullet weapon in hand and the clip fractions they started on, summed;
+/// last, the throws into a held `bas` room (`room`).
 #[derive(Default, Clone)]
 struct Kit {
     throws: u32,
+    room_throws: u32,
     grenade_hits: u32,
     grenade_kills: u32,
     own_frags: u32,
@@ -814,6 +817,7 @@ struct Kit {
 impl Kit {
     fn add(&mut self, o: &Kit) {
         self.throws += o.throws;
+        self.room_throws += o.room_throws;
         self.grenade_hits += o.grenade_hits;
         self.grenade_kills += o.grenade_kills;
         self.own_frags += o.own_frags;
@@ -824,7 +828,7 @@ impl Kit {
 
     fn line(&self) -> String {
         format!(
-            "grenades thrown {:4} hits {:3} kills {:3} own {:2} team {:2} engagements {:5} clip at start {:3.0}%",
+            "grenades thrown {:4} hits {:3} kills {:3} own {:2} team {:2} engagements {:5} clip at start {:3.0}% room {:2}",
             self.throws,
             self.grenade_hits,
             self.grenade_kills,
@@ -832,6 +836,7 @@ impl Kit {
             self.team_frags,
             self.engages,
             100.0 * self.clip_sum / f64::from(self.engages.max(1)),
+            self.room_throws,
         )
     }
 
@@ -842,6 +847,9 @@ impl Kit {
         let throws = body.map_or(life.throws, |b| b.throws);
         k.throws = throws.saturating_sub(life.throws);
         life.throws = throws;
+        let room = body.map_or(life.room_throws, |b| b.room_throws);
+        k.room_throws = room.saturating_sub(life.room_throws);
+        life.room_throws = room;
         let engaged = body.is_some_and(|b| b.playing && b.engaged);
         if engaged
             && !life.engaged
@@ -1671,10 +1679,11 @@ struct Match {
     /// The `exitLevel`s run, and the team scores each zeroed.
     levels: u32,
     banked: [i32; 2],
-    /// `W;` lines by winning team (or, in `dm`, player name).
+    /// `W;` lines by winning team (or, in `dm`, player name), and `draw`
+    /// for each round a restart ended with none ([`Rounds`]).
     wins: BTreeMap<String, u32>,
     /// The tick of each `W;` line: when each round ended (`bas` logs it
-    /// after `scr_bas_endrounddelay`).
+    /// after `scr_bas_endrounddelay`). A draw's is its restart's tick.
     win_ticks: Vec<usize>,
     /// [axis, allies] when the match ended or ran out.
     scores: [i32; 2],
@@ -1713,6 +1722,35 @@ struct Match {
     clocks: Vec<(bool, [f32; 3])>,
     dm: bool,
     digest: Option<Digest>,
+}
+
+/// Round ends read off the level's restarts. The round-based scripts log
+/// no `W;` for a draw (bot-objectives.md 10.25), so a restart past the
+/// map's first with no `W;` since the last ended a round nobody won. The
+/// first restart starts the match.
+#[derive(Default)]
+struct Rounds {
+    /// Restarts since the map loaded.
+    restarts: u32,
+    /// A `W;` since the last restart or load.
+    over: bool,
+}
+
+impl Rounds {
+    /// A new `sv_serverid`: whether it is a restart ending a drawn round. A
+    /// restart moves only the low nibble, a load the high one too
+    /// (`console::next_restart_id`, `next_map_id`).
+    fn new_id(&mut self, old: u8, new: u8) -> bool {
+        let draw = if old >> 4 == new >> 4 {
+            self.restarts += 1;
+            self.restarts > 1 && !self.over
+        } else {
+            self.restarts = 0;
+            false
+        };
+        self.over = false;
+        draw
+    }
 }
 
 fn main() {
@@ -1998,6 +2036,69 @@ fn to_objective(ticks: &[usize]) -> String {
     )
 }
 
+/// A bot's path end, whether it is on an unstick heading and its
+/// navigation state, one tick of a stall window.
+type PlanTick = (Option<[f32; 3]>, bool, Option<vcod_server::bots::BotState>);
+
+/// How near a body stands to a stalled bot's window start to go on its
+/// stall line's `bodies`.
+const STATE_BODIES: f32 = 300.0;
+
+/// The bodies within [`STATE_BODIES`] of `at` but `slot`'s, from one tick's
+/// `(slot, origin, team)`: `mate:x,y,z/foe:x,y,z`, `-` for none.
+fn bodies_near(all: &[(usize, [f32; 3], i32)], slot: usize, at: [f32; 3], dm: bool) -> String {
+    let team = all.iter().find(|b| b.0 == slot).map(|b| b.2);
+    let near: Vec<String> = all
+        .iter()
+        .filter(|b| {
+            b.0 != slot && glam::Vec3::from(b.1).distance(glam::Vec3::from(at)) <= STATE_BODIES
+        })
+        .map(|b| {
+            let side = if !dm && Some(b.2) == team {
+                "mate"
+            } else {
+                "foe"
+            };
+            format!(
+                "{side}:{},{},{}",
+                b.1[0].round(),
+                b.1[1].round(),
+                b.1[2].round()
+            )
+        })
+        .collect();
+    if near.is_empty() {
+        "-".into()
+    } else {
+        near.join("/")
+    }
+}
+
+/// The playing bot nearest `at` but `slot`, for a stall line: where it
+/// stands, how far off, and whether it is on `slot`'s team.
+fn nearest_bot(
+    sv: &mut vcod_server::Server,
+    slot: usize,
+    at: [f32; 3],
+) -> Option<([f32; 3], f32, &'static str)> {
+    let team = sv.bot_team(slot);
+    let (other, p, d) = sv
+        .bot_slots()
+        .into_iter()
+        .filter(|&s| s != slot)
+        .filter_map(|s| {
+            let p = sv.bot_body(s).filter(|b| b.playing)?.origin;
+            Some((s, p, glam::Vec3::from(p).distance(glam::Vec3::from(at))))
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))?;
+    let side = if sv.bot_team(other) == team {
+        "mate"
+    } else {
+        "foe"
+    };
+    Some((p.map(|x| x.round()), d.round(), side))
+}
+
 /// One seeded match; `None` without game data.
 fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let fs = if o.uo {
@@ -2086,12 +2187,16 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     // `re_died_near_pickup` within it of where he took it.
     let mut carriers: HashMap<String, (usize, [f32; 3], String)> = HashMap::new();
     let mut ctf = (o.gametype == "ctf").then(|| CtfCarries::new(format!("{map} seed {seed}")));
-    // Between a round's `W;` and the restart: a pickup then, after the
-    // round, counts as `re_late_pickup` and starts no carry.
-    let mut round_over = false;
+    // `rounds.over` between a round's `W;` and the restart: a pickup then,
+    // after the round, counts as `re_late_pickup` and starts no carry.
+    let mut rounds = Rounds::default();
     // Each bot's last 12 s: where it stood and whether it held still on
     // purpose there.
     let mut hist: HashMap<usize, VecDeque<([f32; 3], bool)>> = HashMap::new();
+    // `STALLS=1`: the same window's path ends, unstick ticks and states,
+    // and each of its ticks' playing bodies.
+    let mut plans: HashMap<usize, VecDeque<PlanTick>> = HashMap::new();
+    let mut bodies: VecDeque<Vec<(usize, [f32; 3], i32)>> = VecDeque::new();
     // The gates' window: the ticks out of a fight alone.
     let mut gate: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
     let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
@@ -2280,13 +2385,17 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         }
         if sv.server_id() != level {
             // A restart (sd's rounds) keeps the log; every body respawns.
+            if rounds.new_id(level, sv.server_id()) && restart == 0 {
+                *m.wins.entry("draw".into()).or_default() += 1;
+                m.win_ticks.push(tick);
+                (round_start, acted) = (tick, false);
+            }
             level = sv.server_id();
             if o.verbose {
                 m.log.push(format!("t{tick} server id {level}"));
             }
             first_hit.clear();
             carriers.clear();
-            round_over = false;
         }
         seen = seen.min(sv.script_log().len());
         let skill: HashMap<String, String> = sv
@@ -2493,7 +2602,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         m.to_objective.push(tick - round_start);
                     }
                     match f[n - 1] {
-                        "re_pickup" if round_over => {
+                        "re_pickup" if rounds.over => {
                             *m.actions
                                 .entry(format!("{}:re_late_pickup", f[n - 3]))
                                 .or_default() += 1;
@@ -2520,7 +2629,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         .or_default() += 1;
                 }
                 "W" => {
-                    round_over = true;
+                    rounds.over = true;
                     // Carries the round ended: `re_carry_at_end`, and
                     // `re_end_near_goal` those within `NEAR_GOAL` of one.
                     let goals = if carriers.is_empty() {
@@ -2670,6 +2779,20 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             })
             .collect();
         ObjSpread::feed(&mut m.obj, &samples, &mut trail);
+        if stall_log {
+            let all = sv
+                .bot_slots()
+                .into_iter()
+                .filter_map(|s| {
+                    let at = sv.bot_body(s).filter(|b| b.playing && !b.dead)?.origin;
+                    Some((s, at, sv.bot_team(s)))
+                })
+                .collect();
+            bodies.push_back(all);
+            if bodies.len() > WINDOW {
+                bodies.pop_front();
+            }
+        }
         for slot in sv.bot_slots() {
             m.blocked_down += u32::from(
                 sv.bot_body(slot)
@@ -2677,10 +2800,18 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             );
             let Some(b) = sv.bot_body(slot).filter(|b| b.playing && !b.deployed) else {
                 hist.remove(&slot);
+                plans.remove(&slot);
                 gate.remove(&slot);
                 continue;
             };
             m.blocked += u32::from(b.line_blocked);
+            if stall_log {
+                let p = plans.entry(slot).or_default();
+                p.push_back((sv.bot_path_end(slot), b.unsticking, sv.test_bot_state(slot)));
+                if p.len() > WINDOW {
+                    p.pop_front();
+                }
+            }
             if !(b.engaged || b.crew_wait) {
                 let g = gate.entry(slot).or_default();
                 g.push_back(b.origin);
@@ -2723,13 +2854,32 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     m.stalled += 1;
                     if stall_log && stalled_now.insert(slot) {
                         let (wp, next) = sv.bot_waypoints(slot);
+                        let end = sv.bot_path_end(slot);
+                        let near = nearest_bot(&mut sv, slot, b.origin);
+                        let p = &plans[&slot];
+                        // Each path end the window went to, from its tick in the window.
+                        let mut goals: Vec<(usize, [f32; 3])> = Vec::new();
+                        for (i, e) in p.iter().enumerate() {
+                            if let Some(e) = e.0.map(|e| e.map(|x| x.round()))
+                                && goals.last().is_none_or(|g| g.1 != e)
+                            {
+                                goals.push((i, e));
+                            }
+                        }
+                        let unstuck = p.iter().filter(|e| e.1).count();
+                        // The window's start: its state and the bodies near.
+                        let state = p[0].2.as_ref().map_or("-".into(), |s| s.to_string());
+                        let near_start =
+                            bodies_near(&bodies[bodies.len() - WINDOW], slot, first, m.dm);
                         eprintln!(
-                            "{map} seed {seed} t{tick} bot {slot} stalled at {:?} (12 s at {:?}) lad {} wp {:?} next {:?}",
+                            "{map} seed {seed} t{tick} bot {slot} stalled at {:?} (12 s at {:?}) lad {} wp {:?} next {:?} end {:?} near {:?} unstuck {unstuck} goals {goals:?} state {state} bodies {near_start}",
                             b.origin.map(|x| x.round()),
                             first.map(|x| x.round()),
                             b.on_ladder as u8,
                             wp.map(|p| p.map(|x| x.round())),
                             next.map(|p| p.map(|x| x.round())),
+                            end.map(|p| p.map(|x| x.round())),
+                            near,
                         );
                     }
                 }
@@ -2838,8 +2988,9 @@ struct Life {
     acquired: Option<(usize, Option<u64>)>,
     /// The same, until its first bullet hit lands (read off the log).
     hit_wait: Option<(usize, u64)>,
-    /// [`Kit::step`]'s last throw count and tracking.
+    /// [`Kit::step`]'s last throw counts and tracking.
     throws: u32,
+    room_throws: u32,
     engaged: bool,
     peeks: PeekLife,
     /// The view's yaw last tick when the bot walked then.
@@ -5191,6 +5342,18 @@ mod tests {
         ] {
             assert!(parse(&[bad]).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_restart_with_no_win_since_the_last_ends_a_drawn_round() {
+        let mut r = super::Rounds::default();
+        assert!(!r.new_id(0x10, 0x11), "the match's start");
+        assert!(r.new_id(0x11, 0x12), "a round with no W;");
+        r.over = true;
+        assert!(!r.new_id(0x12, 0x13), "a round won");
+        assert!(!r.new_id(0x13, 0x21), "a map load");
+        assert!(!r.new_id(0x21, 0x22), "the next map's match start");
+        assert!(r.new_id(0x22, 0x23), "its first round drawn");
     }
 
     #[test]

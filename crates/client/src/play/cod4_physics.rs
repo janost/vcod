@@ -259,6 +259,7 @@ impl Cod4Physics {
                     model: b.model.clone(),
                     origin,
                     axis: [m.x_axis, m.y_axis, m.z_axis],
+                    lod_scale: 0.0,
                 })
             })
             .collect()

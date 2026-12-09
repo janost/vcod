@@ -156,6 +156,18 @@ impl Quakes {
     /// at 1 and scaled once more by its fade; with none the phase is
     /// re-drawn every frame.
     pub fn shake(&mut self, now_ms: i32, eye: Vec3) -> [f32; 3] {
+        self.shake_with(now_ms, eye, false).0
+    }
+
+    /// United Offensive's shake (uo cgame 0x3001b550): [`Self::shake`]'s
+    /// angles, and first an offset to the eye of up to 0.8 units an axis
+    /// times the capped strength, three `rand()` draws a shaking frame
+    /// (coduo-diff.md 19.1.1).
+    pub fn shake_uo(&mut self, now_ms: i32, eye: Vec3) -> ([f32; 3], Vec3) {
+        self.shake_with(now_ms, eye, true)
+    }
+
+    fn shake_with(&mut self, now_ms: i32, eye: Vec3, jitter: bool) -> ([f32; 3], Vec3) {
         self.eye = eye;
         let (mut strength, mut fade) = (0.0f32, 0.0f32);
         for (s, stored) in self.slots.iter().zip(&mut self.stored) {
@@ -168,20 +180,29 @@ impl Quakes {
         }
         if strength <= 0.0 {
             self.phase = (self.seed.unit() * 2.0 - 1.0) * std::f32::consts::PI;
-            return [0.0; 3];
+            return ([0.0; 3], Vec3::ZERO);
         }
-        let amp = strength.min(1.0) * fade;
+        let strength = strength.min(1.0);
+        let offset = if jitter {
+            let reach = strength * 0.8;
+            let mut axis = || (self.seed.unit() * 2.0 - 1.0) * reach;
+            Vec3::new(axis(), axis(), axis())
+        } else {
+            Vec3::ZERO
+        };
+        let amp = strength * fade;
         // Stored as a float, then multiplied out in x87 precision.
         let t = f64::from((f64::from(now_ms) * f64::from(0.001_666_666_7f32)) as f32);
         let wave = |freq: f32, gain: f32| {
             ((t * f64::from(freq) + f64::from(self.phase)).sin() as f32) * amp * gain
         };
         // 8, 15 and 12 PI over 600 ms: 150, 80 and 100 ms periods.
-        [
+        let angles = [
             wave(25.132_742, 18.0),
             wave(47.123_89, 16.0),
             wave(37.699_112, 10.0),
-        ]
+        ];
+        (angles, offset)
     }
 }
 
@@ -238,6 +259,28 @@ mod tests {
         }
         assert_eq!(qs.shake(4000, Vec3::ZERO), [0.0; 3]);
         assert_eq!(qs.shake(1100, Vec3::new(900.0, 0.0, 0.0)), [0.0; 3]);
+    }
+
+    /// UO's shake moves the eye by `(2 rand() / 32768 - 1) * 0.8 *
+    /// strength` an axis, x, y then z, and draws the phase only on a frame
+    /// with no quake, as 1.1's does.
+    #[test]
+    fn a_uo_shake_jitters_the_eye_within_its_strength() {
+        let mut qs = Quakes::default();
+        // Strength 0.5 at the start: half the 0.8 reach.
+        qs.start(quake(0.5, 1000.0, 1000.0), 0);
+        let (angles, offset) = qs.shake_uo(0, Vec3::ZERO);
+        let mut seed = vcod_common::rng::MsvcRand::default();
+        let mut axis = || (seed.unit() * 2.0 - 1.0) * 0.4;
+        assert_eq!(offset, Vec3::new(axis(), axis(), axis()));
+        assert_eq!(qs.phase, 0.0, "no phase draw on a shaking frame");
+        let mut plain = Quakes::default();
+        plain.start(quake(0.5, 1000.0, 1000.0), 0);
+        assert_eq!(plain.shake(0, Vec3::ZERO), angles);
+        // Over: no offset, and the next draw goes to the phase.
+        assert_eq!(qs.shake_uo(2000, Vec3::ZERO).1, Vec3::ZERO);
+        let want = (seed.unit() * 2.0 - 1.0) * std::f32::consts::PI;
+        assert_eq!(qs.phase, want);
     }
 
     /// A fresh cgame's first frame without a quake draws the phase off

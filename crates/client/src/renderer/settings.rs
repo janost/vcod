@@ -148,6 +148,9 @@ impl Renderer {
         if let Some(flare) = self.sky.as_mut().and_then(|s| s.flare.as_mut()) {
             flare.set_samplers(&self.device, &self.tex_samplers);
         }
+        if let Some(flare) = &mut self.light_flares {
+            flare.set_samplers(&self.device, &self.tex_samplers);
+        }
         for tex in self.hud_pass.textures.values_mut().flatten() {
             tex.bg = hud_bind_group(
                 &self.device,
@@ -251,9 +254,17 @@ impl Renderer {
         self.shafts.set_strength(strength);
     }
 
-    /// `r_flares`: off, the sun's flare and washes neither step nor draw.
-    pub fn set_flares(&mut self, on: bool) {
-        self.flares = on;
+    /// `r_flares`: 0, the sun's flare and washes neither step nor draw;
+    /// above 1 every scene dlight adds a flare too (`crate::light_flare`).
+    pub fn set_flares(&mut self, level: i32, light: crate::light_flare::Params) {
+        self.flares = level;
+        self.light_flare_params = light;
+    }
+
+    /// CoD1's `r_zfar` (a cheat), 0 for none: the world walk's far plane
+    /// and linear fog's end ([`vcod_common::vis::far_plane`]).
+    pub fn set_zfar(&mut self, zfar: f32) {
+        self.zfar = zfar;
     }
 
     /// `r_drawSun`: off, the sky stage neither draws the disc nor adds the
@@ -345,6 +356,12 @@ impl Renderer {
     /// `RE_RenderScene`.
     pub fn set_lod(&mut self, scale: f32, bias: f32) {
         self.lod_cvars = (scale, bias);
+    }
+
+    /// CoD1's `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist` and
+    /// `r_lodViewDist` (cheats), read every frame like `R_RenderView`.
+    pub fn set_lod_force(&mut self, force: model::LodForce) {
+        self.lod_force = force;
     }
 
     /// `r_dynamiclight` and `r_dlightQuality`, both read every frame.

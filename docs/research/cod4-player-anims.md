@@ -1874,6 +1874,13 @@ two dumps).
   client dump).
 - The view weapon samples through the same function over its own tree
   (12).
+- `iw3mp.exe`'s `DObjCalcAnim` run whole in `x87emu.py` over a mounted
+  gun's tree (cod4-gsc.md 9.2.3.3.1) and the gun's `tag_weapon` built off
+  its locals match `xanimcalc::calc` in the client's arithmetic to the bit:
+  no-quat parts, a keyed full quat, a keyed byte shift and a held quat
+  under 256 frames, a leaf alone at weight 1 and two through the root's
+  fold. VERIFIED (the emulated run). The body trees' nested folds and clips
+  past 256 frames are not in that run.
 
 ## 12. The view weapon's tree
 

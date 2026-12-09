@@ -34,6 +34,8 @@ use build::{
 pub use build::{LADDER_PITCH, SIDESTEP_MAX, SIDESTEP_MIN};
 use cache::{CacheKey, Cancelled};
 pub use cache::{MantleProbe, NavJob, clear_cache, graph_for};
+#[cfg(any(test, feature = "testing"))]
+pub use follower::FollowerState;
 pub(crate) use follower::PLAN_SLICE;
 pub(crate) use follower::seg_dist_flat;
 use follower::{

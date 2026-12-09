@@ -552,6 +552,20 @@ pub(crate) trait BotWorld {
         target: [f32; 3],
         teams: &[i32],
     ) -> Option<[f32; 2]>;
+    /// [`BotWorld::lob_probe`] for a frag into a held `bas` room
+    /// ([`Bot::room_frag`]), also tried `toward` the bot's next waypoint and
+    /// let off the walls into the room; the plain probe where no game has
+    /// `bas`.
+    fn room_lob_probe(
+        &self,
+        slot: usize,
+        weapon: u8,
+        target: [f32; 3],
+        teams: &[i32],
+        _toward: Option<[f32; 3]>,
+    ) -> Option<[f32; 2]> {
+        self.lob_probe(slot, weapon, target, teams)
+    }
 
     /// Client commands queued for the bots outside the tick; none by
     /// default (CoD2's and CoD4's admin answers at once).
@@ -1597,7 +1611,11 @@ fn lob<W: BotWorld>(w: &W, slot: usize, view: &mut BotView, teams: &[i32]) {
     if let Some(b) = w.driver().bots.get(&slot).filter(|b| b.wants_lob(view))
         && let (Some(g), Some(at)) = (view.grenade, b.throw_target(view))
     {
-        view.lob = w.lob_probe(slot, g, at, teams);
+        view.lob = if b.room_throw(view, at) {
+            w.room_lob_probe(slot, g, at, teams, view.waypoint)
+        } else {
+            w.lob_probe(slot, g, at, teams)
+        };
     }
 }
 
@@ -2329,6 +2347,8 @@ struct RouteIn {
     ps: Option<vcod_common::pmove::PlayerState>,
     fall_kills: Option<f32>,
     climbing: bool,
+    /// `Bot::keys_off`: the keys are off the path ([`Follower::keys_off`]).
+    keys_off: bool,
 }
 
 /// [`RouteIn`] for the bot in `slot` as its route starts, its stuck flag
@@ -2354,6 +2374,7 @@ fn route_in<W: BotWorld>(w: &mut W, slot: usize) -> RouteIn {
         ps: w.move_ps(slot),
         fall_kills: w.fall_kills(slot),
         climbing: w.climbing(slot),
+        keys_off: bot.is_some_and(|b| b.keys_off()),
     }
 }
 
@@ -2552,6 +2573,7 @@ fn route_core<W: BotWorld>(
     }
     let ps = input.ps;
     follower.climbing = input.climbing;
+    follower.keys_off = input.keys_off;
     if W::MANTLE_YIELDS {
         let others: Vec<(Vec3, Vec3)> = standing
             .iter()
@@ -2652,7 +2674,7 @@ fn route_core<W: BotWorld>(
             view.waypoint = Some(p);
         }
         view.stop = follower.holding(g);
-        view.stop_on = follower.stops_on(g);
+        view.stop_on = follower.stops_on(g, at.into());
         if let Some(foot) = ps.as_ref().and_then(|ps| follower.jump_wait(g, at, ps)) {
             // A jump that fails from rest there is planned round; the body
             // holds still meanwhile.
@@ -2852,6 +2874,7 @@ fn plan<W: BotWorld>(
                 ps: w.move_ps(*slot),
                 fall_kills: w.fall_kills(*slot),
                 climbing: w.climbing(*slot),
+                keys_off: bot.is_some_and(|b| b.keys_off()),
             };
             (*slot, view, covers.and_then(|c| c.get(i)), input)
         })

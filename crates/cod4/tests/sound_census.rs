@@ -187,8 +187,8 @@ fn mp_crash_falloff_and_speaker_fields() {
     for (k, (n, m)) in &maps {
         println!("speaker map {k} ({n}): {m}");
     }
-    // Rows whose curve handle names one no walked zone carries play
-    // linear, the stock default's two knots.
-    assert!(no_curve * 50 < rows, "{no_curve} of {rows}");
+    // mp_crash's `,weapon1`-style references resolve to the curves
+    // `localized_common_mp` linked (cod4-sound.md 2.1).
+    assert_eq!(no_curve, 0, "{no_curve} of {rows}");
     assert_eq!(maps.get("amb_rear").map(|m| m.0), Some(17));
 }

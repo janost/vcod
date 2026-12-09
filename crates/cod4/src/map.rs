@@ -396,6 +396,9 @@ pub struct Map {
     pub light_regions: Vec<Vec<crate::assets::world::LightRegionHull>>,
     /// `sunPrimaryLightIndex`.
     pub sun_light_index: u32,
+    /// `GfxWorld::sunLight`'s colour, the sun's `sunDiffuse`
+    /// (cod4-world.md 9.6.1).
+    pub sun_colour: [f32; 3],
     pub entity_string: String,
     /// Each `{ }` block's pairs in order.
     pub entities: Vec<Vec<(String, String)>>,
@@ -854,6 +857,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         primary_lights: Vec::new(),
         light_regions: g.light_regions.clone(),
         sun_light_index: g.sun_primary_light_index,
+        sun_colour: g.sun_colour,
         entity_string: String::new(),
         entities: Vec::new(),
         collision: Collision::default(),

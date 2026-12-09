@@ -1059,6 +1059,18 @@ pub fn view_fov(ps: &ViewPs, n: Option<&ViewNumbers>, to_ads: bool) -> f32 {
     (fov * CG_FOV_SCALE).max(CG_FOV_MIN)
 }
 
+/// The widest fov [`view_fov`] gives `ps` and `n` at any sight fraction,
+/// either way the sight moves.
+pub fn widest_view_fov(ps: &ViewPs, n: Option<&ViewNumbers>) -> f32 {
+    let fov = match ps.pm_type == PM_INTERMISSION {
+        true => 90.0,
+        false => n
+            .filter(|n| n.aim_down_sight)
+            .map_or(CG_FOV, |n| n.ads_zoom_fov.max(CG_FOV)),
+    };
+    (fov * CG_FOV_SCALE).max(CG_FOV_MIN)
+}
+
 /// A rig's key: the weapon, the hands, the `gunModel[]` slot drawn, and
 /// whether the rocket and the knife are on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

@@ -90,8 +90,10 @@ const ARRIVED_DROP: f32 = 48.0;
 pub const LEAP_FOOT: f32 = 12.0;
 
 /// A jump edge's top counts as reached only within this of its height:
-/// under a stair step, over the slack a slope leaves.
-pub(super) const JUMP_PASS: f32 = 16.0;
+/// under a stair step and under mp_ship's hull beam's bevel, which a body
+/// rests on 15.9998 under the top (bot-navigation.md 3.13.94); over the
+/// slack a slope leaves.
+pub(super) const JUMP_PASS: f32 = 15.0;
 
 /// A node the next edge drops more than a step from counts as reached only
 /// within this of its height (bot-navigation.md, 3, "the hull beam").
@@ -225,6 +227,15 @@ const BODY_RISE: f32 = 64.0;
 const BODY_TICKS: u32 = 4;
 
 const SHUN_TICKS: u32 = 60;
+
+/// How far along the way the bodies held the body up on, flat from where
+/// it was held, another body standing on it keeps their nodes kept off
+/// (`Follower::held_way_taken`).
+const HELD_WAY_REACH: f32 = 160.0;
+
+/// How far from where it was held up a body still drops its plan round
+/// when the bodies are let go ([`Follower::bodies_in_way`]).
+const LET_GO_REACH: f32 = 128.0;
 
 /// The longest a bot stands aside for an oncoming body, the ticks before
 /// it does again, and how far it backs off when no node lies aside
@@ -479,6 +490,11 @@ pub struct Follower {
     /// plan from mid-climb starts at the foot (bot-navigation.md 3.15). Set
     /// by the driver per tick.
     pub climbing: bool,
+    /// The brain's keys are off the path (a held cover spot, the fight's
+    /// footwork): no progress is judged, so the edge under way is not given
+    /// up for standing still (bot-navigation.md 3.13.100, 3.13.101). Set by
+    /// the driver per tick.
+    pub keys_off: bool,
     /// A mantle edge whose landing lies past [`OFF_PATH_STEPS`] is still
     /// followed: the probe's climb ends where the body comes down, which
     /// on CoD4's mp_crash rubble at (291, -1439, 84) is 162 across
@@ -528,6 +544,67 @@ pub struct Follower {
     /// next.
     aside: Option<(Vec3, Vec3, u32)>,
     aside_rest: u32,
+    /// The goal the last [`Self::waypoint`] walked toward, for a bot
+    /// scenario's snapshot ([`FollowerState`]).
+    #[cfg(any(test, feature = "testing"))]
+    goal: Option<crate::bots::Goal>,
+}
+
+/// The part of a [`Follower`] a bot scenario restores
+/// (`crate::bots::BotState`): the plan, the edges left out of plans and the
+/// clock they run on.
+#[cfg(any(test, feature = "testing"))]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FollowerState {
+    pub clock: u32,
+    pub dest: Option<u32>,
+    pub path: Vec<u32>,
+    pub next: usize,
+    pub best: f32,
+    pub idle: u32,
+    pub rest: u32,
+    /// `(from, to, until)`, `until` on [`Self::clock`].
+    pub avoid: Vec<(u32, u32, u32)>,
+    pub dead: Vec<(u32, u32, u32)>,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl Follower {
+    pub fn state(&self) -> FollowerState {
+        FollowerState {
+            clock: self.clock,
+            dest: self.dest,
+            path: self.path.clone(),
+            next: self.next,
+            best: self.best,
+            idle: self.idle,
+            rest: self.rest,
+            avoid: self.avoid.clone(),
+            dead: self.dead.clone(),
+        }
+    }
+
+    /// A fresh follower holding `s`, as a bot's follower stood when `s` was
+    /// taken.
+    pub fn from_state(s: &FollowerState) -> Follower {
+        Follower {
+            clock: s.clock,
+            dest: s.dest,
+            path: s.path.clone(),
+            next: s.next,
+            best: s.best,
+            idle: s.idle,
+            rest: s.rest,
+            avoid: s.avoid.clone(),
+            dead: s.dead.clone(),
+            ..Follower::default()
+        }
+    }
+
+    /// The goal the last [`Self::waypoint`] walked toward.
+    pub fn last_goal(&self) -> Option<crate::bots::Goal> {
+        self.goal
+    }
 }
 
 /// Where a failed plan found the body hemmed in by parked vehicles
@@ -581,6 +658,10 @@ impl Follower {
         budget: &mut u32,
         rand: &mut dyn FnMut() -> i32,
     ) -> Option<[f32; 3]> {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.goal = Some(goal);
+        }
         let w = self.follow(g, world, goal, at, body, budget, rand);
         if let Some(w) = w {
             self.last = Some(w.into());
@@ -852,13 +933,7 @@ impl Follower {
             // So is a node a drop leaves from: from under it the drop is
             // not where the graph proved it.
             let jump = self.jumping(g);
-            let rise = if jump {
-                JUMP_PASS
-            } else if self.dropping(g) {
-                DROP_PASS
-            } else {
-                48.0
-            };
+            let rise = self.pass_rise(g);
             // A leap's foot is passed only at rest on it: the leap was
             // proved from a standstill there. A creep's top is held while
             // the body comes onto it faster than [`CREEP_TOP_PACE`].
@@ -980,7 +1055,7 @@ impl Follower {
             } else {
                 (reached, past)
             };
-            if level && reached && leap && !self.leap_holds(world, here, g) {
+            if level && reached && leap && !self.leap_holds(world, here, body, g) {
                 // The leap fails from where this body came to rest: round it.
                 let edge = (self.path[self.next], self.path[self.next + 1]);
                 self.avoid_edge(edge.0, edge.1);
@@ -1249,7 +1324,7 @@ impl Follower {
         }
         // Progress counts height too: a climb closes on nothing flat.
         let d = flat(w) + (w.z - here.z).abs();
-        if d < self.best - 1.0 {
+        if d < self.best - 1.0 || self.keys_off {
             self.best = d;
             self.idle = 0;
         } else {
@@ -1634,12 +1709,34 @@ impl Follower {
         down
     }
 
-    /// Whether the node held for the body is a jump down's foot
-    /// ([`Self::rest_top`]): the body closes on the node itself, where
-    /// [`Self::jumps_down`] walked the jump from rest, as on a jump's foot
-    /// held for the jump (`BotView::stop_on`).
-    pub fn stops_on(&self, g: &NavGraph) -> bool {
-        self.holding(g) && self.held.is_some_and(|e| self.jump_down == Some((e, true)))
+    /// Whether the body closes on the node held for it to the node itself,
+    /// as on a jump's foot held for the jump (`BotView::stop_on`): a jump
+    /// down's foot ([`Self::rest_top`]), where [`Self::jumps_down`] walked
+    /// the jump from rest, or any node held for a rest while the body
+    /// stands too far over it to pass it ([`Self::pass_rise`]). Let go 6
+    /// short on the step over mp_arnhem's stair lip (246, 1824, 152), a bot
+    /// came to rest 12 over the node and neither walked on nor passed it
+    /// until the plan was dropped (bot-navigation.md 3.13.99).
+    pub fn stops_on(&self, g: &NavGraph, here: Vec3) -> bool {
+        self.holding(g)
+            && (self.held.is_some_and(|e| self.jump_down == Some((e, true)))
+                || self
+                    .path
+                    .get(self.next)
+                    .is_some_and(|&w| here.z >= g.nodes[w as usize].z + self.pass_rise(g)))
+    }
+
+    /// How far over the current waypoint a body on the ground still passes
+    /// it: a jump's top within [`JUMP_PASS`], a node a drop leaves from
+    /// within [`DROP_PASS`], any other within 48.
+    fn pass_rise(&self, g: &NavGraph) -> f32 {
+        if self.jumping(g) {
+            JUMP_PASS
+        } else if self.dropping(g) {
+            DROP_PASS
+        } else {
+            48.0
+        }
     }
 
     /// Whether the way on from the current waypoint is a drop more than a
@@ -3318,6 +3415,46 @@ mod tests {
             Some([60.0, 30.0, 0.0]),
             "planned through the blocked edge"
         );
+    }
+
+    /// Standing still while the keys are off the path ([`Follower::keys_off`])
+    /// gives up no edge; once they are back, the stall counts from there.
+    #[test]
+    fn keys_off_the_path_give_up_no_edge() {
+        let g = NavGraph::from_parts(
+            vec![
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(32.0, 0.0, 0.0),
+                Vec3::new(64.0, 0.0, 0.0),
+                Vec3::new(60.0, 30.0, 0.0),
+            ],
+            vec![vec![1], vec![0, 2, 3], vec![1, 3], vec![1, 2]],
+        );
+        let mut f = Follower::default();
+        let goal = crate::bots::Goal::To([64.0, 0.0, 0.0]);
+        let mut budget = 1000;
+        let mut step = |f: &mut Follower| {
+            f.waypoint(
+                &g,
+                None,
+                goal,
+                [32.0, 0.0, 0.0],
+                Footing::STANDING,
+                &mut budget,
+                &mut || 0,
+            )
+        };
+        f.keys_off = true;
+        for _ in 0..4 * STUCK_TICKS {
+            assert_eq!(step(&mut f), Some([64.0, 0.0, 0.0]));
+        }
+        assert!(f.avoid.is_empty());
+        f.keys_off = false;
+        for _ in 0..STUCK_TICKS {
+            assert_eq!(step(&mut f), Some([64.0, 0.0, 0.0]));
+        }
+        assert_eq!(step(&mut f), None);
+        assert_eq!(f.avoid.len(), 1);
     }
 
     /// The bot's own stall circle sends it on a spell: the edge under way
@@ -5301,7 +5438,10 @@ mod tests {
         let at = [5384.4, 331.1, 352.125];
         let wp = f.waypoint(&g, Some(w), goal, at, run, &mut budget, &mut || 0);
         assert_eq!(wp, Some(g.nodes[foot as usize].into()));
-        assert!(f.holding(&g) && f.stops_on(&g), "held for the stop");
+        assert!(
+            f.holding(&g) && f.stops_on(&g, Vec3::from(at)),
+            "held for the stop"
+        );
         let near = [5400.0, 322.0, 344.125];
         let slow = Footing {
             velocity: Vec3::new(40.0, -8.0, 0.0),
@@ -5382,7 +5522,10 @@ mod tests {
         let at = [3417.7, -378.8, 320.125];
         let wp = f.waypoint(&g, Some(w), goal, at, run, &mut budget, &mut || 0);
         assert_eq!(wp, Some(g.nodes[lip as usize].into()));
-        assert!(f.holding(&g) && !f.stops_on(&g), "held for the stop");
+        assert!(
+            f.holding(&g) && !f.stops_on(&g, Vec3::from(at)),
+            "held for the stop"
+        );
         let rest = Footing {
             still: true,
             velocity: Vec3::ZERO,
@@ -5394,6 +5537,30 @@ mod tests {
             wp,
             Some(g.nodes[crate_top as usize].into()),
             "taken from rest"
+        );
+    }
+
+    /// mp_arnhem's stair lip (246, 1824, 152), held for a body knocked back
+    /// up the stair: let go 6 short, it came to rest on the step 12 over the
+    /// node, where the node is not passed. From a step over it the body
+    /// closes on the node itself; from its floor, 6 short as before.
+    #[test]
+    fn a_held_node_under_the_body_is_closed_on_to_the_node() {
+        let (lip, low) = (Vec3::new(0.0, 0.0, 48.125), Vec3::new(48.0, 0.0, 0.125));
+        let g = NavGraph::from_parts(vec![lip, low], vec![vec![1], vec![0]]);
+        let f = Follower {
+            path: vec![0, 1],
+            held: Some((0, 1)),
+            ..Follower::default()
+        };
+        assert!(f.holding(&g));
+        assert!(
+            f.stops_on(&g, Vec3::new(-5.5, 0.0, 60.125)),
+            "on the step over it"
+        );
+        assert!(
+            !f.stops_on(&g, Vec3::new(-5.5, 0.0, 48.125)),
+            "on its floor"
         );
     }
 

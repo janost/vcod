@@ -435,6 +435,7 @@ impl Cod2Scene {
                 bones,
                 light_origin: light,
                 shader_time: None,
+                lod_scale: 0.0,
             });
         }
         out

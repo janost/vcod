@@ -19,10 +19,12 @@ use vcod_common::material::{
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::shader::Shader;
 
+use super::bundles::DrawSink;
 use super::{
     AnimFrames, BundleViews, ImageRule, Renderer, STAGE_PARAMS_SIZE, depth_bias, scene_pipeline,
     stage_animated, stage_bind_groups, stage_params,
 };
+use crate::dlight::{Dlight, DlightBlend, DlightPass};
 use crate::entity_material::wgpu_blend_factor;
 use crate::lightmap_blocks::LightmapPage;
 use crate::marks::{self, MAX_MARK_VERTS, MAX_MARKS, Mark, MarkPool, MarkRequest, MarkWorld};
@@ -35,6 +37,17 @@ type PipeKey = (
     bool,
     Option<PolygonOffset>,
 );
+
+/// One dlight stage of a mark material (shader doc 3.1.5): its params
+/// slot, the dlight pass's pipeline keys and its bind groups.
+struct MarkDlight {
+    slot: u32,
+    blend: DlightBlend,
+    two_sided: bool,
+    bias: bool,
+    mat: AnimFrames,
+    stage: AnimFrames,
+}
 
 /// One stage of a mark material: its params slot, pipeline and bind groups.
 struct MarkBatch {
@@ -54,11 +67,13 @@ const MAX_SPRITES: usize = bsp::MAX_MAP_CORONAS;
 const MAX_VERTS: usize = MAX_DRAWN * MAX_MARK_VERTS + MAX_SPRITES * 4;
 const MAX_INDICES: usize = MAX_DRAWN * (MAX_MARK_VERTS - 2) * 3 + MAX_SPRITES * 6;
 
-/// A mark shader's parse and its params slot per stage.
+/// A mark shader's parse and its params slot per stage, then its dlight
+/// stages and theirs.
 struct MarkShader {
     shader: Material,
     sort: f32,
     slots: Vec<u32>,
+    dlight: Vec<(Material, u32)>,
     /// Registration order, which stands for its decal image's load order.
     rank: u32,
 }
@@ -96,6 +111,8 @@ pub(super) struct MarkRun {
     key: (String, u16),
     first: u32,
     count: u32,
+    /// The run's vertices, `first` and count.
+    verts: (u32, u32),
     pub(super) sort: f32,
 }
 
@@ -126,6 +143,12 @@ pub(super) struct MarkPass {
     /// `None`: no stage draws, or out of params slots; warned once.
     shaders: HashMap<String, Option<MarkShader>>,
     materials: HashMap<(String, u16), Vec<MarkBatch>>,
+    dlights: HashMap<(String, u16), Vec<MarkDlight>>,
+    /// The marks' vertex positions, for the dlights' reach.
+    positions: Vec<[f32; 3]>,
+    /// Zero tangent axes under the marks' vertices: they project on the
+    /// world axes.
+    no_axes: wgpu::Buffer,
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     /// The scene target's format and sample count (`Renderer::world_format`,
@@ -186,6 +209,13 @@ impl MarkPass {
             slots_used: 0,
             shaders: HashMap::new(),
             materials: HashMap::new(),
+            dlights: HashMap::new(),
+            positions: Vec::new(),
+            no_axes: buf(
+                "mark dlight axes",
+                (MAX_VERTS * 12) as u64,
+                wgpu::BufferUsages::VERTEX,
+            ),
             module,
             layout,
             target,
@@ -216,6 +246,7 @@ impl MarkPass {
         self.world = MarkWorld::default();
         self.lightmaps.clear();
         self.materials.clear();
+        self.dlights.clear();
         self.mark_runs.clear();
         self.mark_fill = (0, 0);
         self.built = None;
@@ -226,6 +257,7 @@ impl MarkPass {
     pub(super) fn reopen(&mut self) {
         self.shaders.clear();
         self.materials.clear();
+        self.dlights.clear();
         self.views.clear();
         self.slots_used = 0;
         self.built = None;
@@ -321,6 +353,7 @@ impl MarkPass {
                 continue;
             };
             let first = indices.len() as u32;
+            let first_vert = verts.len() as u32;
             for i in members {
                 let m = marks[i];
                 let rgba = m.rgba_at(now_ms);
@@ -342,6 +375,7 @@ impl MarkPass {
                     key,
                     first,
                     count: indices.len() as u32 - first,
+                    verts: (first_vert, verts.len() as u32 - first_vert),
                     sort: order.0,
                 },
             ));
@@ -353,6 +387,7 @@ impl MarkPass {
         ctx.queue
             .write_buffer(&self.index_buf, 0, bytemuck::cast_slice(&indices));
         self.write_params(ctx, time);
+        self.positions = verts.iter().map(|v| v.pos).collect();
         self.mark_fill = (verts.len() as u32, indices.len() as u32);
         self.mark_runs = runs.clone();
         self.runs = runs;
@@ -361,9 +396,11 @@ impl MarkPass {
     /// The animated stages' params for `time`; they move without the marks.
     fn write_params(&self, ctx: &MarkCtx, time: ShaderClock) {
         for ms in self.shaders.values().flatten() {
-            for (si, &slot) in ms.slots.iter().enumerate() {
-                if stage_animated(&ms.shader, si)
-                    && let Some(p) = stage_params(&ms.shader, si, time)
+            let stages = (ms.slots.iter().enumerate()).map(|(si, &slot)| (&ms.shader, si, slot));
+            let dlights = ms.dlight.iter().map(|(sh, slot)| (sh, 0, *slot));
+            for (sh, si, slot) in stages.chain(dlights) {
+                if stage_animated(sh, si)
+                    && let Some(p) = stage_params(sh, si, time)
                 {
                     ctx.queue.write_buffer(
                         &self.params_buf,
@@ -439,6 +476,7 @@ impl MarkPass {
                 key,
                 first: i0,
                 count: indices.len() as u32,
+                verts: (v0, verts.len() as u32),
                 sort,
             },
         );
@@ -509,8 +547,45 @@ impl MarkPass {
                     stage,
                 });
             }
+            let mut dlights = Vec::new();
+            for (sh, slot) in &ms.dlight {
+                let (Some(blend), Some(cs)) =
+                    (DlightBlend::of(&sh.stages[0]), sh.classify_stage(0))
+                else {
+                    log::warn!(
+                        "{}: dlight stage blend {:?} not drawn",
+                        key.0,
+                        sh.stages[0].blend
+                    );
+                    continue;
+                };
+                let (mat, stage) = stage_bind_groups(
+                    ctx.device,
+                    ctx.queue,
+                    ctx.fs,
+                    ctx.material_layout,
+                    ctx.stage_layout,
+                    &self.params_buf,
+                    STAGE_PARAMS_SIZE,
+                    ctx.white_view,
+                    lm_view,
+                    ctx.lightmap_sampler,
+                    &mut bundle_views,
+                    ImageRule::world(&ctx.textures, sh),
+                    &sh.stages[0],
+                );
+                dlights.push(MarkDlight {
+                    slot: *slot,
+                    blend,
+                    two_sided: cs.two_sided,
+                    bias: ms.shader.depth_bias.is_some(),
+                    mat,
+                    stage,
+                });
+            }
             self.views = bundle_views.views;
             self.materials.insert(key.clone(), batches);
+            self.dlights.insert(key.clone(), dlights);
         }
         self.materials.get(key)
     }
@@ -576,15 +651,22 @@ impl MarkPass {
                 implicit_mark_shader(name)
             }
         };
+        // only a block with a perLight stage (or the copy) takes the
+        // dlights, never `dlightshader` (0x5106ae)
+        let dl = crate::dlight::stage_shaders(&shader, None);
         let n = shader.stages.len() as u32;
-        if u64::from(self.slots_used + n) > MAX_MARK_SLOTS {
+        let total = n + dl.len() as u32;
+        if u64::from(self.slots_used + total) > MAX_MARK_SLOTS {
             log::warn!("mark shader {name}: out of params slots, not drawn");
             return None;
         }
-        let slots: Vec<u32> = (self.slots_used..self.slots_used + n).collect();
-        self.slots_used += n;
-        for (si, &slot) in slots.iter().enumerate() {
-            if let Some(p) = stage_params(&shader, si, 0.0) {
+        let first = self.slots_used;
+        self.slots_used += total;
+        let slots: Vec<u32> = (first..first + n).collect();
+        let dlight: Vec<(Material, u32)> = dl.into_iter().zip(first + n..).collect();
+        let stages = (slots.iter().enumerate()).map(|(si, &slot)| (&shader, si, slot));
+        for (sh, si, slot) in stages.chain(dlight.iter().map(|(sh, slot)| (sh, 0, *slot))) {
+            if let Some(p) = stage_params(sh, si, 0.0) {
                 ctx.queue.write_buffer(
                     &self.params_buf,
                     u64::from(slot) * self.params_stride,
@@ -596,6 +678,7 @@ impl MarkPass {
             sort: shader.sort,
             shader,
             slots,
+            dlight,
             rank: self.shaders.len() as u32,
         })
     }
@@ -626,6 +709,55 @@ impl MarkPass {
             pass.draw_indexed(run.first..run.first + run.count, 0, 0..1);
         }
         batches.len() as u32
+    }
+
+    /// Run `ri`'s dlight stages once per light of `lights` that touches
+    /// its vertices (`dlight::touches`), each over the whole run on the
+    /// world axes (shader doc 3.1.5), the caller
+    /// having bound the world camera at group 0; the number of draws.
+    pub(super) fn draw_dlights(
+        &self,
+        pass: &mut impl DrawSink,
+        ri: usize,
+        time: ShaderClock,
+        lights: &[Dlight],
+        dl: &DlightPass,
+    ) -> u32 {
+        let run = &self.runs[ri];
+        let Some(stages) = self.dlights.get(&run.key).filter(|s| !s.is_empty()) else {
+            return 0;
+        };
+        let (v0, n) = run.verts;
+        let Some(pos) = self.positions.get(v0 as usize..(v0 + n) as usize) else {
+            return 0;
+        };
+        let mut drawn = 0;
+        for (li, l) in lights.iter().enumerate() {
+            if !crate::dlight::touches(l, pos) {
+                continue;
+            }
+            if drawn == 0 {
+                pass.vertices(0, self.vertex_buf.slice(..));
+                pass.vertices(1, self.no_axes.slice(..));
+                pass.indices(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+            }
+            pass.group(3, &dl.bg, Some(dl.world_axes_offset(li)));
+            for d in stages {
+                pass.pipeline(dl.pipeline(d.blend, d.two_sided, d.bias));
+                pass.group(1, d.mat.bind_group(time), None);
+                pass.group(
+                    2,
+                    d.stage.bind_group(time),
+                    Some(
+                        u32::try_from(u64::from(d.slot) * self.params_stride)
+                            .expect("mark params slot offset fits a dynamic offset"),
+                    ),
+                );
+                pass.draw(run.first..run.first + run.count);
+                drawn += 1;
+            }
+        }
+        drawn
     }
 }
 

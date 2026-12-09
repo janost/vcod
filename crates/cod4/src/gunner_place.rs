@@ -9,7 +9,12 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_common::animtree::PlayerAnims;
+use vcod_common::playerpose::Cod4Arith;
 use vcod_common::xanim::XAnim;
+
+use crate::skel::{AnimMat, PosedLocal, angles_to_quat_in, calc_posed};
+use crate::xanimcalc::{Parts, Tree};
+use crate::xanimtree::{Clock, FlatTree};
 
 /// One column leaf of a turret group's row: its root translation at time
 /// 0 and the delta quat's `z` and `w` words as 0x58a270 hands them to the
@@ -66,6 +71,8 @@ pub struct ClientPlaced {
     /// stored (0x44527b), before 0x561b00 and 0x561b50 turn it to an axis
     /// and back.
     pub yaw: f32,
+    /// The body's angles: `yaw` after that round trip ([`body_angles`]).
+    pub angles: [f32; 3],
     /// The point trace's start, at the gun's height, and end, the origin
     /// (0x4452a6..0x44530b, mask 0x2810011).
     pub trace: (Vec3, Vec3),
@@ -125,9 +132,11 @@ pub fn place_client(
         s(d(tag_origin.y) + d(ry)),
         s(d(g[2]) + d(h)),
     );
+    let yaw = s(d(rot_yaw(rot)) + d(tag_yaw));
     Some(ClientPlaced {
         origin,
-        yaw: s(d(rot_yaw(rot)) + d(tag_yaw)),
+        yaw,
+        angles: body_angles(yaw),
         trace: (Vec3::new(origin.x, origin.y, g[2]), origin),
         weights,
     })
@@ -172,6 +181,17 @@ fn vectoyaw(v: [f32; 2]) -> f32 {
     }
     let a = s(d(y).atan2(d(x)));
     s(d(a) * 180.0 / k(PI))
+}
+
+/// The body's angles off its yaw (0x445286..0x44529a, cod4-gsc.md
+/// 9.2.3.1): 0x561b00's flat axis, the radians stored and `fsincos`, then
+/// 0x561b50's angles of it. Pitch and roll come back +0; the yaw is
+/// `vectoyaw` of the first axis, plus 360 when negative, stored.
+pub fn body_angles(yaw: f32) -> [f32; 3] {
+    let (sn, cs) = sincos(s(d(yaw) * k(DEG2RAD)));
+    let y = vectoyaw([cs, sn]);
+    let wrap = if y < 0.0 { 360.0 } else { 0.0 };
+    [0.0, s(d(y) + wrap), 0.0]
 }
 
 /// `AngleDelta` (0x561690): the difference, its turns, the turns' nearest
@@ -435,6 +455,240 @@ fn abs_delta(rows: &[Vec<TurretLeaf>], weights: &Weights) -> ([f32; 2], Vec3) {
     (rot, Vec3::from_array(out.t))
 }
 
+/// A mounted gun's skeleton as `iw3mp.exe` builds it for its `tag_weapon`
+/// (cod4-gsc.md 9.2.3.3): each bone's parent (-1 for a root), its
+/// translation off the parent, the local `DObjCalcAnim` gives a bone no
+/// anim reaches, and the bones of the tags the turret arm controls.
+#[derive(Clone, Debug)]
+pub struct GunSkel {
+    names: Vec<String>,
+    parents: Vec<i32>,
+    binds: Vec<[f32; 3]>,
+    locals: Vec<AnimMat>,
+    /// `tag_aim`, `tag_aim_animated` and `tag_flash`, in 0x446810's order.
+    controls: [Option<usize>; 3],
+    weapon: usize,
+}
+
+impl GunSkel {
+    /// The model's bones in order: name, parent, translation off it and
+    /// base local. `None` without `tag_weapon`.
+    pub fn new<'a>(
+        bones: impl IntoIterator<Item = (&'a str, i32, [f32; 3], AnimMat)>,
+    ) -> Option<GunSkel> {
+        let (mut names, mut parents, mut binds, mut locals) = (vec![], vec![], vec![], vec![]);
+        for (name, parent, bind, local) in bones {
+            names.push(name);
+            parents.push(parent);
+            binds.push(bind);
+            locals.push(local);
+        }
+        let bone = |n: &str| names.iter().position(|b| b.eq_ignore_ascii_case(n));
+        Some(GunSkel {
+            controls: ["tag_aim", "tag_aim_animated", "tag_flash"].map(bone),
+            weapon: bone("tag_weapon")?,
+            names: names.into_iter().map(str::to_string).collect(),
+            parents,
+            binds,
+            locals,
+        })
+    }
+
+    /// Each of `clip`'s bones as this skeleton's bone, `None` for one it
+    /// lacks.
+    pub fn remap(&self, clip: &Parts) -> Vec<Option<usize>> {
+        clip.bones
+            .iter()
+            .map(|n| self.names.iter().position(|b| b.eq_ignore_ascii_case(n)))
+            .collect()
+    }
+}
+
+/// The gun's idle node in its tree (0x432a40: the weapon's `idleAnim`).
+const GUN_IDLE: usize = 1;
+/// Its fire node (`fireAnim`).
+const GUN_FIRE: usize = 2;
+/// The float 0.1 (0x6b72dc): 0x432be0's blend seconds.
+const GUN_BLEND: f32 = 0.1;
+
+/// A mounted gun's anim tree on 1.7's client (0x432a40, cod4-gsc.md
+/// 9.2.3.3.1): the root over node 1, the weapon's `idleAnim`, and node 2,
+/// its `fireAnim`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GunTree {
+    tree: FlatTree,
+}
+
+impl GunTree {
+    /// One client frame of `frame_ms`: 0x451cd0 steps the tree by the
+    /// frame's ms times the double 0.001 (0x70af98), stored ([`FlatTree::update`],
+    /// `clocks` the idle and fire clips'), then 0x432be0 sends the fire node,
+    /// while the gun fires and our view does not man it, else the idle node,
+    /// toward weight 1 over 0.1 s at rate 1 ([`FlatTree::set_complete_goal_weight`]).
+    /// A new tree steps nothing.
+    pub fn frame(&mut self, frame_ms: i32, fire: bool, clocks: [Clock; 2]) {
+        let dt = (f64::from(frame_ms) * f64::from(0.001f32)) as f32;
+        self.tree.update(dt, |n| clocks[usize::from(n == GUN_FIRE)]);
+        let node = if fire { GUN_FIRE } else { GUN_IDLE };
+        self.tree
+            .set_complete_goal_weight(node, 1.0, GUN_BLEND, 1.0);
+    }
+
+    /// `DObjCalcAnim`'s locals for gun `g`'s bones over this tree, `clips`
+    /// the idle and fire clips (`xanimcalc::calc` in the client's
+    /// arithmetic): `Some` for each bone a live leaf reached.
+    pub fn sampled(&self, g: &GunSkel, clips: [&Parts; 2]) -> Vec<Option<AnimMat>> {
+        let remaps = clips.map(|c| g.remap(c));
+        let tree: Tree = self.tree.tree(|n| match n {
+            GUN_IDLE => Some((clips[0], &remaps[0][..])),
+            GUN_FIRE => Some((clips[1], &remaps[1][..])),
+            _ => None,
+        });
+        let (mats, reached) = crate::xanimcalc::calc(&tree, g.parents.len(), Cod4Arith::Client);
+        mats.into_iter()
+            .zip(reached)
+            .map(|(m, r)| r.then_some(m))
+            .collect()
+    }
+
+    /// Node `n`'s state (1 idle, 2 fire), for the tests.
+    pub fn state(&self, n: usize) -> Option<&crate::xanimtree::LeafState> {
+        self.tree.state(n)
+    }
+}
+
+/// `tag_weapon`'s world origin and axis as `CG_DObjGetWorldTagMatrix`
+/// (0x434070) leaves them for a gun at `origin` and `angles` with its
+/// `barrel` (pitch, yaw, roll, [`lerp_angle`]'s), the frame's view origin
+/// `view` (0x797648). The skeleton is built about the view (0x4352e0): the
+/// turret arm (0x446810) sets `tag_aim` and `tag_aim_animated` to the
+/// barrel's pitch and yaw and `tag_flash` to its roll and yaw; each root
+/// takes the gun's angles through `AnglesToAxis` and `AxisToQuat`
+/// (0x562980) and `origin - view`, stored (0x4468b0); `DObjCalcSkel`
+/// composes it in the client's arithmetic, a bone neither set takes
+/// `sampled`'s local where it holds one ([`GunTree::sampled`]; empty for
+/// no tree), else its no-tree local. The tag's translation plus `view` is
+/// stored.
+pub fn tag_weapon_world(
+    g: &GunSkel,
+    origin: Vec3,
+    angles: [f32; 3],
+    barrel: [f32; 3],
+    view: Vec3,
+    sampled: &[Option<AnimMat>],
+) -> (Vec3, [[f32; 3]; 3]) {
+    let (o, v) = (origin.to_array(), view.to_array());
+    let root = PosedLocal {
+        quat: axis_to_quat(angles_to_axis(angles)),
+        trans: std::array::from_fn(|k| s(d(o[k]) - d(v[k]))),
+        control: false,
+    };
+    let set = [
+        [barrel[0], barrel[1], 0.0],
+        [barrel[0], barrel[1], 0.0],
+        [barrel[2], barrel[1], 0.0],
+    ];
+    let locals: Vec<PosedLocal> = g
+        .locals
+        .iter()
+        .enumerate()
+        .map(|(b, m)| {
+            let control = g.controls.iter().position(|&c| c == Some(b));
+            match (g.parents[b] < 0, control) {
+                (true, _) => root,
+                (false, Some(k)) => PosedLocal {
+                    quat: angles_to_quat_in(set[k], Cod4Arith::Client),
+                    trans: [0.0; 3],
+                    control: true,
+                },
+                (false, None) => {
+                    let m = sampled.get(b).copied().flatten().unwrap_or(*m);
+                    PosedLocal {
+                        quat: m.quat,
+                        trans: m.trans,
+                        control: false,
+                    }
+                }
+            }
+        })
+        .collect();
+    let m = calc_posed(&g.parents, &locals, &g.binds, Cod4Arith::Client)[g.weapon];
+    let t = std::array::from_fn(|k| s(d(m.trans[k]) + d(v[k])));
+    (Vec3::from_array(t), tag_axis(&m))
+}
+
+/// The barrel 0x446810 turns the gun our view mans by (cpose+0x4c set):
+/// [`angle_delta`] of the drawn view's pitch and yaw (`view`, 0x79b698)
+/// against the gun's `angles`, and the lerped `roll` any gun takes.
+pub fn manned_barrel(view: [f32; 3], angles: [f32; 3], roll: f32) -> [f32; 3] {
+    [
+        angle_delta(view[0], angles[0]),
+        angle_delta(view[1], angles[1]),
+        roll,
+    ]
+}
+
+/// `LerpAngle` as 0x432be0 steps a gun's barrel angle from the previous
+/// state's `a` to the current `b` by the frame's fraction: [`angle_delta`]
+/// of the two, times `frac` plus `a`, stored.
+pub fn lerp_angle(a: f32, b: f32, frac: f32) -> f32 {
+    s(d(angle_delta(b, a)) * d(frac) + d(a))
+}
+
+/// A bone matrix's rows as 0x434070 builds them (0x4340c5..0x4341c4): the
+/// quat's words times the weight stored, each of the ten products stored,
+/// the sums kept.
+fn tag_axis(m: &AnimMat) -> [[f32; 3]; 3] {
+    let [x, y, z, w] = m.quat.map(d);
+    let t = d(m.trans_weight);
+    let (xt, yt, zt) = (d(s(x * t)), d(s(y * t)), d(s(z * t)));
+    let p = |a: f64, b: f64| d(s(a * b));
+    let (xx, xy, xz, xw) = (p(x, xt), p(y, xt), p(xt, z), p(xt, w));
+    let (yy, yz, yw) = (p(y, yt), p(yt, z), p(yt, w));
+    let (zz, zw) = (p(zt, z), p(zt, w));
+    [
+        [s(1.0 - (zz + yy)), s(xy + zw), s(xz - yw)],
+        [s(xy - zw), s(1.0 - (zz + xx)), s(yz + xw)],
+        [s(xz + yw), s(yz - xw), s(1.0 - (xx + yy))],
+    ]
+}
+
+/// `AxisToQuat` (0x562980): the first of four candidates, each word stored,
+/// whose squared length (stored) is at least 1, else the last; scaled by
+/// `1 / sqrt` of that length, the root and the quotient stored, each word
+/// stored.
+fn axis_to_quat(m: [[f32; 3]; 3]) -> [f32; 4] {
+    let [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = m.map(|r| r.map(d));
+    let sq = |v: f32| d(v) * d(v);
+    let x0 = s(m12 - m21);
+    let y0 = s(m20 - m02);
+    let z0 = s(m01 - m10);
+    let w0 = s(((m11 + m00) + m22) + 1.0);
+    let x1 = s(m20 + m02);
+    let y1 = s(m21 + m12);
+    let x2 = s(((m00 - m11) - m22) + 1.0);
+    let y2 = s(m10 + m01);
+    let candidates = || {
+        let z1 = s(((m22 - m11) - m00) + 1.0);
+        let y3 = s(((m11 - m00) - m22) + 1.0);
+        [
+            ([x0, y0, z0, w0], ((sq(y0) + sq(x0)) + sq(z0)) + sq(w0)),
+            ([x1, y1, z1, z0], ((sq(x1) + sq(y1)) + sq(z1)) + sq(z0)),
+            ([x2, y2, x1, x0], ((sq(x2) + sq(y2)) + sq(x1)) + sq(x0)),
+            ([y2, y3, y1, y0], ((sq(y2) + sq(y3)) + sq(y1)) + sq(y0)),
+        ]
+    };
+    let all = candidates();
+    let (q, len) = all
+        .iter()
+        .take(3)
+        .map(|&(q, len)| (q, s(len)))
+        .find(|&(_, len)| len >= 1.0)
+        .unwrap_or((all[3].0, s(all[3].1)));
+    let scale = s(1.0 / d(s(d(len).sqrt())));
+    q.map(|c| s(d(c) * d(scale)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,7 +696,8 @@ mod tests {
     /// `iw3mp.exe`'s placement run in x87emu on the SAW's rows
     /// (`tools/re/cod4_gunner_place_client.py`): the two frames the
     /// server's gdb log pins, the barrel at either arc, the rows' three
-    /// branches, a column rest under the weight floor and a turned gun.
+    /// branches, a column rest under the weight floor and a turned gun; and
+    /// the body yaw's round trip alone on 27 yaws.
     const VECTORS: &str = include_str!("../tests/fixtures/gunner_place/client-vectors.txt");
 
     fn f(h: &str) -> f32 {
@@ -455,8 +710,14 @@ mod tests {
 
     #[test]
     fn a_watched_gunner_is_placed_to_the_bit_as_iw3mp_places_him() {
-        let (mut inc, mut rows, mut cases) = (0.0, Vec::<Vec<TurretLeaf>>::new(), 0);
+        let (mut inc, mut rows, mut cases, mut turns) = (0.0, Vec::<Vec<TurretLeaf>>::new(), 0, 0);
         let mut placed = std::collections::HashMap::new();
+        let mut turned = std::collections::HashMap::new();
+        let bits = |v: &[f32]| {
+            v.iter()
+                .map(|x| format!("{:08x}", x.to_bits()))
+                .collect::<Vec<_>>()
+        };
         for line in VECTORS.lines() {
             let p: Vec<&str> = line.split_whitespace().collect();
             match p.first().copied() {
@@ -482,9 +743,16 @@ mod tests {
                     .unwrap();
                     placed.insert(p[1].to_string(), at);
                 }
+                Some("turn") => {
+                    turned.insert(p[1].to_string(), body_angles(f(p[2])));
+                }
+                Some("out") if turned.contains_key(p[1]) => {
+                    let ours = format!("angles {}", bits(&turned[p[1]]).join(" "));
+                    assert_eq!(ours, p[2..].join(" "), "turn {}", p[1]);
+                    turns += 1;
+                }
                 Some("out") => {
                     let at = &placed[p[1]];
-                    let bits = |v: Vec3| v.to_array().map(|x| format!("{:08x}", x.to_bits()));
                     let mut weights = at.weights.clone();
                     weights.sort_by_key(|(r, _, _)| *r);
                     let weights: Vec<String> = weights
@@ -498,9 +766,10 @@ mod tests {
                         })
                         .collect();
                     let ours = format!(
-                        "origin {} yaw {:08x} trace {:08x} weights {}",
-                        bits(at.origin).join(" "),
+                        "origin {} yaw {:08x} angles {} trace {:08x} weights {}",
+                        bits(&at.origin.to_array()).join(" "),
                         at.yaw.to_bits(),
+                        bits(&at.angles).join(" "),
                         at.trace.0.z.to_bits(),
                         weights.join(";")
                     );
@@ -511,6 +780,260 @@ mod tests {
                 _ => {}
             }
         }
-        assert_eq!(cases, 8);
+        assert_eq!((cases, turns), (8, 27));
+    }
+
+    /// `iw3mp.exe`'s `tag_weapon` build on weapon_saw_mg_setup run in
+    /// x87emu (`tools/re/cod4_gun_tag_client.py`): the barrel level, at an
+    /// arc, aimed and rolled, the gun turned and tilted, the view far off and
+    /// at the gun, `AxisToQuat`'s four branches; and the barrel's lerp.
+    const GUN_TAG: &str = include_str!("../tests/fixtures/gunner_place/gun-tag-vectors.txt");
+
+    #[test]
+    fn a_gun_tag_is_built_to_the_bit_as_iw3mp_builds_it() {
+        let mut bones: Vec<(String, i32, [f32; 3], AnimMat)> = Vec::new();
+        let (mut skel, mut built, mut lerped) = (None, std::collections::HashMap::new(), 0);
+        let mut lerps = std::collections::HashMap::new();
+        let mut cases = 0;
+        for line in GUN_TAG.lines() {
+            let p: Vec<&str> = line.split_whitespace().collect();
+            match p.first().copied() {
+                Some("roots") => {
+                    let n = p[1].parse().unwrap();
+                    bones = (0..n)
+                        .map(|_| ("root".into(), -1, [0.0; 3], AnimMat::IDENTITY))
+                        .collect();
+                }
+                Some("bone") => {
+                    let q: [i16; 4] = std::array::from_fn(|c| p[4 + c].parse().unwrap());
+                    let local = AnimMat {
+                        quat: q.map(|c| (f64::from(c) * f64::from(crate::skel::QUAT_SCALE)) as f32),
+                        trans: [0.0; 3],
+                        trans_weight: 0.0,
+                    };
+                    bones.push((
+                        p[2].into(),
+                        p[3].parse().unwrap(),
+                        v3(&p[8..11]).to_array(),
+                        local,
+                    ));
+                }
+                Some("case") => {
+                    let g = skel.get_or_insert_with(|| {
+                        GunSkel::new(bones.iter().map(|(n, p, t, m)| (n.as_str(), *p, *t, *m)))
+                            .unwrap()
+                    });
+                    let at = tag_weapon_world(
+                        g,
+                        v3(&p[3..6]),
+                        v3(&p[7..10]).to_array(),
+                        v3(&p[11..14]).to_array(),
+                        v3(&p[15..18]),
+                        &[],
+                    );
+                    built.insert(p[1].to_string(), at);
+                }
+                Some("lerp") => {
+                    lerps.insert(p[1].to_string(), lerp_angle(f(p[2]), f(p[3]), f(p[4])));
+                }
+                Some("out") if lerps.contains_key(p[1]) => {
+                    assert_eq!(
+                        format!("barrel {:08x}", lerps[p[1]].to_bits()),
+                        p[2..].join(" ")
+                    );
+                    lerped += 1;
+                }
+                Some("out") if built.contains_key(p[1]) => {
+                    let (o, axis) = built[p[1]];
+                    let words: Vec<String> = o
+                        .to_array()
+                        .iter()
+                        .chain(axis.as_flattened())
+                        .map(|x| format!("{:08x}", x.to_bits()))
+                        .collect();
+                    let ours = format!(
+                        "origin {} axis {}",
+                        words[..3].join(" "),
+                        words[3..].join(" ")
+                    );
+                    assert_eq!(ours, p[2..].join(" "), "case {}", p[1]);
+                    cases += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((cases, lerped), (12, 5));
+    }
+
+    /// A `clip` line's `XAnimParts` with its `clipbones` and `clipdata`
+    /// lines.
+    fn fixture_clip(lines: &[Vec<&str>], key: &str) -> Parts {
+        fn line<'a>(
+            lines: &'a [Vec<&'a str>],
+            kind: &'a str,
+            key: &'a str,
+        ) -> impl Iterator<Item = &'a Vec<&'a str>> {
+            lines.iter().filter(move |p| p[0] == kind && p[1] == key)
+        }
+        let line = |kind| line(lines, kind, key);
+        let c = line("clip").next().unwrap();
+        let bones: Vec<&str> = line("clipbones").next().map_or(vec![], |p| p[2..].to_vec());
+        let data = |k: &str| -> Vec<u8> {
+            line("clipdata").find(|p| p[2] == k).map_or(vec![], |p| {
+                (0..p[3].len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&p[3][i..i + 2], 16).unwrap())
+                    .collect()
+            })
+        };
+        let x = crate::assets::model::XAnim {
+            name: key.into(),
+            num_frames: c[3].parse().unwrap(),
+            looped: c[5] == "1",
+            delta: false,
+            bone_count: std::array::from_fn(|k| c[11 + k].parse().unwrap()),
+            framerate: f(c[7]),
+            frequency: f(c[9]),
+            asset_type: 0,
+            names: (0..bones.len() as u16).collect(),
+            notify: Vec::new(),
+            data_byte: data("byte"),
+            data_short: data("short"),
+            data_int: data("int"),
+            random_data_short: data("rshort"),
+            random_data_byte: data("rbyte"),
+            random_data_int: data("rint"),
+            indices: data("index"),
+            root: None,
+        };
+        let a = crate::assets::Assets {
+            script_strings: bones.iter().map(|b| Some(b.to_string())).collect(),
+            ..Default::default()
+        };
+        Parts::of(&a, &x).unwrap()
+    }
+
+    /// The gun's tree as `iw3mp.exe` steps it (0x583bf0, 0x5847f0) and the
+    /// tag over it (0x434070, DObjCalcAnim walking it), run in x87emu
+    /// (`tools/re/cod4_gun_tag_client.py`) over saw_gunner_firing_mg: every
+    /// node's time, goal time, goal and weight after each frame of a burst
+    /// and an uneven run, and the tag while the fire blends in, plays alone
+    /// and blends out, both with the clip as the zone names it and renamed
+    /// so that its keyed parts move `tag_weapon` and `tag_dummy`.
+    #[test]
+    fn a_firing_guns_tree_and_tag_run_to_the_bit_as_iw3mp_runs_them() {
+        let lines: Vec<Vec<&str>> = GUN_TAG
+            .lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>())
+            .filter(|p| !p.is_empty() && !p[0].starts_with('#'))
+            .collect();
+        let idle = fixture_clip(&lines, "idle");
+        let fire = fixture_clip(&lines, "fire");
+        let clocks = [Clock::of(&idle), Clock::of(&fire)];
+        let mut bones: Vec<(String, i32, [f32; 3], AnimMat)> = vec![];
+        for p in &lines {
+            match p[0] {
+                "roots" => {
+                    let n = p[1].parse().unwrap();
+                    bones = (0..n)
+                        .map(|_| ("root".into(), -1, [0.0; 3], AnimMat::IDENTITY))
+                        .collect();
+                }
+                "bone" => {
+                    let q: [i16; 4] = std::array::from_fn(|c| p[4 + c].parse().unwrap());
+                    let local = AnimMat {
+                        quat: q.map(|c| (f64::from(c) * f64::from(crate::skel::QUAT_SCALE)) as f32),
+                        trans: [0.0; 3],
+                        trans_weight: 0.0,
+                    };
+                    bones.push((
+                        p[2].into(),
+                        p[3].parse().unwrap(),
+                        v3(&p[8..11]).to_array(),
+                        local,
+                    ));
+                }
+                _ => {}
+            }
+        }
+        let g = GunSkel::new(bones.iter().map(|(n, p, t, m)| (n.as_str(), *p, *t, *m))).unwrap();
+        let mut runs: std::collections::BTreeMap<&str, Vec<GunTree>> = Default::default();
+        let mut want: std::collections::HashMap<String, String> = Default::default();
+        for p in &lines {
+            match p[0] {
+                "seq" => {
+                    let mut t = GunTree::default();
+                    let trees = p[2..]
+                        .iter()
+                        .map(|x| {
+                            let ms = x.trim_end_matches('f').parse().unwrap();
+                            t.frame(ms, x.ends_with('f'), clocks);
+                            t.clone()
+                        })
+                        .collect();
+                    runs.insert(p[1], trees);
+                }
+                "out" => {
+                    want.insert(p[1].to_string(), p[2..].join(" "));
+                }
+                _ => {}
+            }
+        }
+        let bits = |x: f32| format!("{:08x}", x.to_bits());
+        let mut frames = 0;
+        for (name, trees) in &runs {
+            for (k, t) in trees.iter().enumerate() {
+                let nodes: Vec<String> = [GUN_IDLE, GUN_FIRE]
+                    .iter()
+                    .filter_map(|&n| {
+                        let s = t.state(n)?;
+                        Some(format!(
+                            "{n}:{}",
+                            [s.time, s.goal_time, s.goal_weight, s.weight]
+                                .map(bits)
+                                .join(",")
+                        ))
+                    })
+                    .collect();
+                assert_eq!(
+                    nodes.join(" "),
+                    want[&format!("{name}.{k}")],
+                    "{name} frame {k}"
+                );
+                frames += 1;
+            }
+        }
+        let mut cases = 0;
+        for p in lines.iter().filter(|p| p[0] == "treecase") {
+            let t = &runs[p[2]][p[3].parse::<usize>().unwrap()];
+            let sampled = t.sampled(&g, [&idle, &fixture_clip(&lines, p[4])]);
+            assert!(
+                sampled[g.weapon].is_some(),
+                "{}: the fire clip reaches tag_weapon",
+                p[1]
+            );
+            let (o, axis) = tag_weapon_world(
+                &g,
+                v3(&p[6..9]),
+                v3(&p[10..13]).to_array(),
+                v3(&p[14..17]).to_array(),
+                v3(&p[18..21]),
+                &sampled,
+            );
+            let words: Vec<String> = o
+                .to_array()
+                .iter()
+                .chain(axis.as_flattened())
+                .map(|x| bits(*x))
+                .collect();
+            let ours = format!(
+                "origin {} axis {}",
+                words[..3].join(" "),
+                words[3..].join(" ")
+            );
+            assert_eq!(ours, want[p[1]], "case {}", p[1]);
+            cases += 1;
+        }
+        assert_eq!((frames, cases), (37, 13));
     }
 }

@@ -295,6 +295,11 @@ impl CollisionWorld {
             .unwrap_or_else(|e| e.into_inner())
             .clear();
         self.any_copy.store(false, Ordering::Release);
+        self.clear_model_instances();
+    }
+
+    /// Takes every submodel instance (a vehicle's collmap) out.
+    pub fn clear_model_instances(&self) {
         self.instances
             .write()
             .unwrap_or_else(|e| e.into_inner())

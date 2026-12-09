@@ -50,6 +50,10 @@ pub(crate) const LOB_SLACK: f32 = 2.0;
 /// A death this near a charge was in its room or the bunker over it: the
 /// room is held ([`Bot::room_frag`]).
 const BAS_ROOM: f32 = 300.0;
+/// A held room's frag may go off this far off its charge across, and this
+/// far up or down (`Server::lob_probe`): in the room, not on its roof.
+pub(crate) const ROOM_MISS: f32 = BAS_ROOM;
+pub(crate) const ROOM_DEPTH: f32 = 64.0;
 
 /// Whom a throw under way goes at ([`Bot::throw_enemy`]).
 #[derive(Clone, Copy)]
@@ -158,6 +162,13 @@ impl Bot {
                 .iter()
                 .any(|f| dist_sq(*f, at) < BAS_ROOM * BAS_ROOM))
         .then_some(at)
+    }
+
+    /// Whether a throw at `at` is a held room's frag: one the bot would
+    /// start, or the one under way.
+    pub(crate) fn room_throw(&self, view: &BotView, at: [f32; 3]) -> bool {
+        self.room_frag(view) == Some(at)
+            || self.room_thrown == Some(at) && !matches!(self.stage, Stage::Wander)
     }
 
     /// The view through a throw: up over the enemy in sight, or where it
@@ -299,6 +310,9 @@ impl Bot {
                 spoon,
             };
         } else {
+            if self.throw_at.is_some() && self.throw_at == self.room_thrown {
+                self.room_throws += 1;
+            }
             self.end_throw();
             // The release; the next stage walks the byte back to the rifle.
             self.throws += 1;

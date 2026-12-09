@@ -182,6 +182,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   climber just off the rungs is what makes the bot give way to him
   (`shun_through`, read by `Follower::stand_aside`), and planned round him
   the climber was pressed back down the hatch (bot-objectives.md 4.2.3).
+  `walkable_start` looks past `keep` when no node it keeps is walked or
+  jumped to: mid-way down mp_arnhem's one-wide stair no node is within a
+  step of the feet, and the start kept was behind the stair's wall
+  (bot-navigation.md 3.13.102).
 - A still bot gives way to a teammate held up behind it (`give_way`): on
   CoD2 and CoD4 when `mates_in_way` blocks its node, on CoD1 when the
   teammate's follower shuns it (`Follower::shuns`), but not by a ladder
@@ -211,7 +215,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (bot-navigation.md 3.13.34). Not while another bot's plan keeps off
   where this one stood when it was held up (`rounding`): two bots met
   head-on each walked round the other, let go together and met again all
-  match (3.13.38).
+  match (3.13.38). Nor while any body stands on the way it was held up
+  on, 160 units along it (`Follower::held_way_taken`): let go as the
+  teammate it met shifted on mp_arnhem's one-wide stair, a bot turned
+  back to him every 5 to 10 ticks for 12 s (3.13.98). A body walking on
+  down the way faster than `BODY_HELD_SPEED` does not count: kept off,
+  bots that met a teammate setting off down that stair turned back the
+  long way round. Past `LET_GO_REACH` (128) from where it was held, a
+  let-go keeps the plan round, as the shun's clock running out does: let
+  go 190 units down mp_arnhem's rise, a bot turned back up it to the
+  stair (3.13.102).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
@@ -247,6 +260,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   life walked straight at it from its spawn, keys off the waypoint into a
   wall, and the server rechecked it as the first spot against the next
   threat whatever its distance (bot-navigation.md 3.13.9).
+- A held cover spot and the fight's own keys are off the path
+  (`Bot::keys_off`): the walk's stall circle restarts on them and the
+  follower judges no progress (`Follower::keys_off`). Read as stuck, both
+  gave up the edge under way: a cover hold twice made the one jump out of
+  mp_ship's pocket at (5660, -335, 204) dead (bot-navigation.md
+  3.13.100), and a fight holding its ground gave up one edge every 24
+  ticks, 80% of all give-ups on `ship4` (3.13.101).
 - A noise or a remembered spot inside a burning hull's reach is dropped
   (`Bot::remember`), not held as a goal: the hull's reach turns a point
   goal inside it into a hold, and a remembered first blast held a bot
@@ -424,7 +444,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (bot-navigation.md 3.13.37). Only on the node's floor: held from a
   step under it, bots stood still under mp_dawnville's drop at (-1631,
   -18295, 92). Not on the head of a ladder whose fall kills: held on
-  mp_ship's crow's nest plate, a bot walked off the nest's rim.
+  mp_ship's crow's nest plate, a bot walked off the nest's rim. Held
+  with the body a step over it, the node is closed on to the node itself
+  (`Follower::stops_on`): let go 6 short, a bot stood on the step 12 over
+  mp_arnhem's stair lip, where the node is not passed (bot-navigation.md
+  3.13.99).
 - A bot comes to rest on a jump edge's foot node itself (`BotView::stop_on`),
   not 6 short as on a leap's foot: from 5 off, a jump up mp_pavlov's slope
   fell that the node's walk made. It jumps a jump edge once, as the walks
@@ -1246,11 +1270,11 @@ otherwise.
   down through the sight button. Without it, the deploy held a bot prone
   on the ledge for 77 s (bot-objectives.md 13.9, bot-navigation.md
   3.13.54).
-- A vehicle moved since the build does not rebuild the graph. Once it holds
-  still 20 ticks its nodes are blocked for the followers
-  (`Server::park_vehicles`, `Follower::blocked`), and a bot hemmed in by them
-  reads as stranded. A test that parks a vehicle by hand waits those ticks
-  before the bots see it.
+- The graph is built without the vehicles, and a vehicle's move does not
+  rebuild it. Once one holds still 20 ticks its nodes are blocked for the
+  followers (`Server::park_vehicles`, `Follower::blocked`), and a bot
+  hemmed in by them reads as stranded. A test that parks a vehicle by
+  hand waits those ticks before the bots see it.
 - A guard post on a node the guard's follower keeps off
   (`BotWorld::blocked_nodes`: under a parked hull, or in a burning one's
   reach) is neither dealt nor kept (`posts::assign`'s `covered`). Dealt
@@ -1608,6 +1632,16 @@ otherwise.
   vectors taken so pass a port that parts from the server. Run the server
   at `prec=64`; its vector scripts keep the 53-bit answer beside it where
   the two part (cod4-collision.md 3, 3.1).
+- A live body the view cannot reach is stepped, not posed
+  (`Cod4Players::posed_where`, cod4-client-perf.md 51): it has no tags
+  or head until `Cod4Players::finish` or `head` poses it. A new reader
+  of `Cod4Players::tags`, `heads` or the client's `weapon_tags` finishes
+  the bodies it reads first, as `sound_and_fx`, `effects_frame` and
+  `names_frame` do.
+- The sun's colour (`sunDiffuse`, `sunSpecular`) is `GfxWorld::sunLight`'s,
+  not the comworld primary light's. The primary light is 1.2 to 1.7 times
+  brighter, and the film's light tint widens the gap: sunlit bodies and
+  walls drew too bright (cod4-world.md 9.6.1). The direction agrees.
 - Inline: `cod4-player-anims.md` 8 and 9 (aim and lean, the corpse's
   models); `cod4-world.md` 9.4, 9.7, 9.9 (lighteners, reflection probes,
   the cell walk); `cod4-effects.md` 2; `cod4-client-perf.md` 18, 20, 23

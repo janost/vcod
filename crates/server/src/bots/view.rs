@@ -220,9 +220,9 @@ pub struct BotView {
     /// [`Self::waypoint`] is a leap's foot: come to rest on it.
     pub stop: bool,
     /// The stop is a jump edge's foot held for the jump
-    /// (`nav::Follower::jump_wait`) or for a jump down
-    /// (`nav::Follower::stops_on`): come to rest on the node itself, where
-    /// the edge's walks set off from.
+    /// (`nav::Follower::jump_wait`), for a jump down, or held with the body
+    /// a step over it (`nav::Follower::stops_on`): come to rest on the node
+    /// itself, where the edge's walks set off from.
     pub stop_on: bool,
     /// A teammate walks the same way just ahead ([`team::mate_ahead`]),
     /// on a level with a team objective: out of a fight the bot eases to a
@@ -717,8 +717,10 @@ pub struct BotBody {
     pub firing: bool,
     /// The held weapon's `clipSize` when it is a bullet weapon, else 0.
     pub clip_size: i16,
-    /// Grenades it let go this game ([`Bot::throws`]).
+    /// Grenades it let go this game ([`Bot::throws`]), and of them those
+    /// into a held room ([`Bot::room_throws`]).
     pub throws: u32,
+    pub room_throws: u32,
     /// The view's yaw in degrees, and whether the last think steered the
     /// body along its waypoint with no target tracked: `bot_match`'s
     /// walking turn columns.

@@ -1591,8 +1591,8 @@ first everywhere.
   units out, with a lob found (`lob_probe`), it stops for at most 20
   ticks for the throw, then goes in without. Asked for by the 2026-10-18
   basmaps trace (mp_kursk shoot-on seeds 3 and 5, attackers arriving one
-  at a time dying to a defender set in the room); no run since has
-  reached such a room. VERIFIED (measured, ours, release, UO, on
+  at a time dying to a defender set in the room); until 2026-12-09 no
+  run reached such a room. VERIFIED (measured, ours, release, UO, on
   415c5f50a, `bot_match UO=1 GAMETYPE=bas BOTS=4 TICKS=38000
   SET=scr_bas_basehealth=24500`, mp_kursk and mp_foy seeds 1 to 8, with a
   throwaway switch turning this rule and the LMG torso read below off):
@@ -1605,7 +1605,10 @@ first everywhere.
   mp_kursk seed 7 from 22620 to 25200; with the lob required mp_kursk's
   8 runs end on the tick of the rule off. INFERRED: a frag into those
   rooms has to go from the stair head, a point the rule would need off
-  the room's entrance, which the view does not carry.
+  the room's entrance, which the view does not carry. Since 2026-12-09
+  the probe flies the frag against the bunker's models, also tries the
+  yaw down the stair, and takes a burst anywhere in the room: room frags
+  went from 3 to 15 in 40 `bas` matches (bot-combat.md 6.5.2).
   (`bots::objective::tests::a_bas_planter_lobs_a_frag_into_a_held_charge_room`.)
 - A standing base is breached with rockets and tank shells (below).
 
@@ -1913,7 +1916,7 @@ bots, shoot off; `four_uo_bots_end_a_bas_round_without_shooting`;
   to 8, 40 runs each), VERIFIED (measured). The round's length is the tick
   of its `W;` line, 10 s (`scr_bas_endrounddelay`) past the last base; one
   with none by tick 38000 ran out the 30 min clock (a draw logs no `W;`,
-  and a lead's `W;` comes past 38000). Before: 37 of 40 end on their bases, mean 27896,
+  and on the stock maps a clock run out is always a draw: 10.25). Before: 37 of 40 end on their bases, mean 27896,
   median 27659, 18399 to 35479; mp_foy 27352, mp_italy 29894, mp_kursk
   28214, mp_ponyri 28155 (three draws, 2 bases each), mp_rhinevalley 25962.
   The bases took 5548 direct rockets (1000) and 16 shells (700) in all
@@ -4037,6 +4040,58 @@ Retail has no bots; measured on vcod-server only. bot-navigation.md
   The rule cut those contact clocks 23 to 9, but it moves the UO bots
   gate's seed 17 into 3.13.22's roof dent fall. VERIFIED (3.13.36's runs
   and gate).
+
+### 10.25 A `bas` round that runs out its clock logs no `W;`, 2026-12-09
+
+Retail has no bots; the round's end is the stock script's, checked
+against retail's own log.
+
+- mp_kursk seed 3 (`bas_rounds`'s knobs, the held out-of-rockets
+  branch's `bot_match`) logs no `W;` because its 30 min round clock ran
+  out at tick 36299, 214 ticks before the allies' last base fell.
+  VERIFIED (the run, with a copy of `bas.gsc` that `logPrint`s at
+  `endRound`, `RestartMap` and the spawns, in a pk3 loaded after the
+  stock ones): `endRound("draw")` at 36299, past its wait into
+  `RestartMap` at 36499, the restart at 36800.
+- VERIFIED (`bas.gsc` in `pakuo01.pk3`): `startRound` (2049-2114) waits
+  `scr_bas_roundlength` minutes (30 by default, 152-157), then counts
+  each team's `gmi_base` entities and ends the round for the team with
+  more, else as `"draw"`. A destroyed base stays an entity:
+  `BaseAssault_KillBase` (3475-3544) sets its `alive` to 0 and deletes
+  only its targets. VERIFIED (the BSP entity lumps): mp_foy, mp_italy,
+  mp_kursk, mp_ponyri and mp_rhinevalley hold three `gmi_base` a side.
+  So on the stock maps a clock run out is a draw whatever has fallen.
+  INFERRED (the two above).
+- VERIFIED (`bas.gsc` 2209-2403): `endRound` writes `W;` and `L;` only
+  for `"allies"` and `"axis"` (2270-2303). A draw writes neither, waits
+  `scr_bas_endrounddelay` (10 s), reaches no limit and threads
+  `RestartMap`, whose `map_restart(true)` comes `scr_bas_startrounddelay`
+  (15 s) later. `dom.gsc` (2754, 2771) and `ctf.gsc` (2036, 2050) in the
+  same pak write `W;` only for a winner too. VERIFIED (the scripts).
+- VERIFIED (retail's log,
+  `crates/server/tests/fixtures/gametypes/mp_foy-bastime-log-uo.txt`, UO
+  1.51b, `probe_bastime`): the round clock runs out with three bases a
+  side and the log holds no `W;` or `L;` line before
+  `ExitLevel: executed`. `uo_base_assault_round_clock_and_round_limit_match_retail`
+  replays it on vcod-server (coduo-diff.md 22.2).
+- The base that fell at 36513 fell after the round. VERIFIED (the
+  script): `BaseAssault_GMI`'s base loop ends on `round_ended` (4093),
+  but the bomb's countdown (`BaseAssault_bomb_countdown`, 3586-3664) does
+  not, so the plant still blows, its `radiusDamage` kills, and
+  `BaseAssault_KillBase` still adds the point (3490-3493). VERIFIED (the
+  run): the `bas_destroyed` and both allies' `MOD_EXPLOSIVE` deaths at
+  36513, the axis at 3. The blast did not cause the missing line.
+- vcod-server and its script host do what retail does; `bot_match` read
+  only `W;` lines. It now counts a restart past the map's first with no
+  `W;` since the last as a round end: `draw` in `wins`, at the restart's
+  tick, 15 s past where a `W;` would stand (`Rounds` in
+  `crates/server/examples/bot_match.rs`). The first restart starts the
+  match, a map load resets the count, and `RESTART=` turns it off.
+  VERIFIED (the runs, release, this branch): mp_kursk seed 3 with
+  `SET=scr_bas_roundlength=2`, 6000 ticks, reads `wins {"draw": 1} at
+  [3200]`; mp_foy seed 2 (`bas_rounds`'s knobs) still reads
+  `wins {"axis": 1} at [14639]`, and 1.1 mp_carentan `sd` seed 1 six wins
+  and no draw.
 
 ## 11. CoD2's `sd`, `ctf` and `hq`
 

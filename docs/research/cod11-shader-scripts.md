@@ -469,10 +469,9 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   `alphaFunc GE128` and `depthWrite`, unblended) cut out at 128 and
   write depth, as `gfx/impact/dusty` (`alphaFunc GE128`) cuts out; and
   `impact/bullet_sand_a` draws white and unfaded.
-- Open: whether a blended effect sprite's `perLight` stages draw. They
-  take 0x500d3a's second branch (sort above 5), whose light list
-  (0x16d8e5c) 0x50fe68 reloads from 0x197ff9c at a flush; what an effect
-  batch leaves there is not traced. vcod draws none on fx quads.
+- INFERRED: an effect sprite's `perLight` stages never draw: no effect
+  writes the dlight mask, and the light list branch finds an effect
+  record's count 0 (3.1.6.1). vcod draws none on fx quads.
 - VERIFIED, which surfaces a light reaches: the world walk (0x4e4c10)
   visits the cells the portals show (0x4e44d0), tests each surface against
   the frustum and portal planes (0x4e3070, 0x4e4120) and hands it to
@@ -537,25 +536,26 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   `GL_ARB_texture_env_add`), `filter` and `GL_ZERO GL_SRC_COLOR`
   `GL_MODULATE` (0x2100), `blend` `GL_DECAL` (0x2101), anything else
   "WARNING: bad blendFunc for nextbundle".
-- INFERRED: a blended surface with `perLight` stages takes the second
-  branch of 0x500d3a, whose list for a world surface is the one at
-  0x16c508c (`0x4d6810`: entity 0x3fe), which nothing found here fills.
-  vcod draws nothing for those (mp_ship's bridge windows and see-through
-  doors).
+- INFERRED: under 0x500ba0 a blended surface with `perLight` stages
+  takes the second branch of 0x500d3a, whose list for a world surface is
+  the one at 0x16c508c (`0x4d6810`: entity 0x3fe), which nothing found
+  here fills. The default iterators give it the dlight pass instead
+  (3.1.3), as vcod does.
 
 vcod: the parser keeps `perLight` stages apart (`Shader::per_light`) and
 `Shader::dlight_draw` (`shader.rs`) picks what the pass draws per
 material: the `perLight` stages, the copy (after the collapse of the
 lightmap-then-`filter` pair), or `dlightshader`, or nothing for sky,
-`nodlight` and sorts past opaque. The renderer gives a script-less
+`nodlight` and a sort past opaque with neither of the first two (3.1.3).
+The renderer gives a script-less
 surface the copy (texture times the dlight image, rgbGen identity; the
 masked overlays alpha-tested at 128) or, vertex-lit, `dlightshader`.
-Per frame, each scene light (fx `Light` blocks, then the cgame's lights,
-at most 32, as the entity pick sees them) gathers the visible soups
-whose bounds it reaches by the cube test of 0x4b59f0, moved brush
-models with the light carried into their frame, and draws the
-material's dlight stages over them after the last world draw that sorts
-up to opaque (§5)
+Per frame, each scene light (the cgame's lights, then the fx `Light`
+blocks, at most 32, as the entity pick sees them; 3.1.4) gathers the
+visible soups whose bounds it reaches by the cube test of 0x4b59f0,
+moved brush models with the light carried into their frame, and draws
+the material's dlight stages over them right after each batch's own
+stages (3.1.2)
 (`vs_dlight`/`fs_dlight` in `shader.wgsl`, `crates/client/src/dlight.rs`).
 The vertex shader projects as 0x4ff690 does on the soup's load-time s
 axis (`dlight::soup_s_axes`, a second vertex buffer), and the fragment
@@ -601,6 +601,219 @@ animated stages re-evaluated per frame.
 
 Each bundle of a stage picks its own sampler from its clamp bits, so a
 repeating bundle 0 beside a clamped bundle 1 keeps wrapping.
+
+### 3.1 The stage iterators and the dlight pass per batch
+
+The dlight text above reads the plain stage iterator 0x500ba0. It is the
+fallback: on a current driver retail runs another, and the two disagree
+on blended surfaces. All CoDMP.exe 1.1 unless named.
+
+#### 3.1.1 Which iterator runs
+
+- VERIFIED (the instructions), 0x4b8420..0x4b889c: the iterator pointer
+  0x16d8890 starts at 0x500ba0 and stays there while `r_optimize`
+  (cvar pointer 0x16c383c, registered at 0x4b4389, default "1") is 0.
+  With it on, 0x4b8718 checks 0x16c3aa8; set, and with
+  `r_optimizeBackend` (0x16c39fc, 0x4b43a0, default "1") on, the pointer
+  becomes 0x50d970 (0x4b874a) on both of 0x4b8744's paths. Without
+  0x16c3aa8 the other extension flags (0x16c3abc, 0x16c3ac0, 0x16c3ad8)
+  pick 0x50c870 (0x4b882a, 0x4b887a) or 0x50b9c0 (0x4b8892).
+- VERIFIED, 0x4b8221: 0x16c3aa8 gates a call through 0x16c4104 with
+  0x8892 (`GL_ARRAY_BUFFER`). INFERRED: it is the
+  `GL_ARB_vertex_buffer_object` entry point, which every current driver
+  has, so a player's client runs 0x50d970.
+- VERIFIED, 0x4fbdb7 and 0x4fb0d0: the shader finalize stores 0x16d8890
+  at the shader's `+0x174` (0x11e68ec in the shader under construction,
+  whose `+0x40` lightmap index is 0x11e67b8), 0x4e84d0 instead when byte
+  `+0x4c` has 8. The batch start 0x4ff570 copies `+0x174` to 0x19bffc0
+  (0x4ff5af).
+
+#### 3.1.2 One batch, then its lights
+
+- VERIFIED (the instructions), 0x5027c0..0x5028df: the batch flush calls
+  0x19bffc0 (`call eax` at 0x5028df), once per batch, before the next
+  batch begins at 0x4ff570. Its argument is 1 when 0x19bffb4 is set and
+  0x5026f0 drew the base stages already (0x5027d0).
+- VERIFIED (the instructions), 0x50d970..0x50da3b: the iterator returns
+  at once when its argument is set and the batch's dlight mask
+  (0x197ffa0) is zero (0x50d987..0x50d995); with argument 0 it draws the
+  base stages (0x50d7b0, from 0x50d9f8), then the dlight pass 0x50d820
+  (0x50da30). 0x50b9c0 (0x50ba48, 0x50ba80) and 0x50c870 (0x50c8f8,
+  0x50c930) have the same shape.
+- INFERRED: so a batch's light draws right after its own stages and before
+  any later batch. A batch blended over a lit one (a terrain layer, an
+  overlay, a window) blends over the light, and its own light adds after
+  it.
+- VERIFIED, 0x50d820: the pass is 0x500a10's: per light whose bit is set
+  in the mask, 0x4ff690 projects it (0x50d88e); with `+0x54` byte's top
+  bit (0x50d8a6) every `perLight` stage draws once (0x50d8e3 or 0x50d8f1,
+  0x50c9d0 or 0x50d460 by 0x16d8888), otherwise `dlightshader`'s stage
+  (0x16c4e14, `+0x154`).
+
+vcod: `WorldGpu::dlight_runs` sorted by set, batch and light, and
+`Renderer::encode_world_items` draws a batch's runs after the last of its
+stage draws in its set (`emit_batch_dlights`). With `vc_shadows` on, the
+runs of the batches and the lights of the marks before its split wait for
+the shadow mask, which must not darken them (`emit_held_dlights`, a vcod
+extra).
+
+#### 3.1.3 Blended surfaces with a perLight stage
+
+- VERIFIED (the instructions), 0x50d9fd..0x50da3b: with a mask, a shader
+  sorting at most 5.0 (`fcomp` 0x5690f4, `test ah,0x41`, `jnp` 0x50da1c)
+  or one whose `+0x54` byte has 0x80 (0x50da1e) takes the dlight pass
+  unless `+0x5c` has a bit of 0x20004 (`nodlight`, `sky`); a shader past
+  5.0 without 0x80 returns (0x50da21). Without a mask, or with those
+  bits, only a shader with 0x80 reaches the light list branch
+  (0x50da3c). 0x500ba0 instead sends every sort past 5.0 to the list
+  branch (0x500d64).
+- VERIFIED, 0x4fbda4..0x4fbdad: the finalize makes the automatic copy
+  (0x4fb3c0) only when no stage has 0x80 already.
+- VERIFIED: the world walk sets a soup's bits by its box alone (0x4e1760,
+  above), whatever its sort.
+- INFERRED: under the default iterators a blended surface lights per
+  dlight through its `perLight` stages (mp_ship's bridge windows and
+  see-through doors, mp_powcamp's `barrackswindow3`) or the copy of a
+  blended texture-times-lightmap stage, which blends `GL_SRC_ALPHA
+  GL_ONE`. One with neither draws no light; `dlightshader` never draws
+  past sort 5.
+
+vcod: `Shader::dlight_draw`.
+
+#### 3.1.4 The light queue's order
+
+- VERIFIED (the instructions), `cgame_mp_x86.dll` 0x30033deb..0x30033e16:
+  the frame calls 0x3001bd00, then 0x300238f0, 0x300201b0, 0x300371f0 and
+  0x3002d5d0, then cgame trap 0xe6 (0x30033e11). 0x3001bd00's packet
+  entity loops call 0x3001d5f0 (0x3001bfc1, 0x3001c004), which queues an
+  entity's `constantLight` and a missile's `projectileDLight` (light grid
+  doc 11).
+- VERIFIED, CoDMP.exe's cgame syscall switch (0x401e22, jump table
+  0x4041f0, entry 0xe6 at 0x404588): trap 0xe6 runs 0x404104, which calls
+  0x493f40 on the effect system 0x14075a0; 0x493f40 walks its effect list
+  and jumps to 0x49f1e0 (0x494035), whose element loop calls each
+  element's draw slot `+0x10` (0x49f2a9). The `Light` element's slot
+  (vtable 0x559f64, `+0x10` 0x490600) queues its light (0x490625).
+- INFERRED: so the cgame's lights queue first and the efx lights after
+  them, and the 32 cap of 0x4e9b00 drops efx lights first.
+
+vcod: `queued_scene_lights` (`renderer/dynamic.rs`), for the world, the
+marks and the model pick alike.
+
+#### 3.1.5 Marks
+
+- VERIFIED, 0x4e98d0 (`RE_AddPolysToScene`, string 0x54c3e4): a poly's
+  surface record takes type 2 (0x4e9995), the shader handle, the vertex
+  count and the vertices (32 bytes each). The surface table at 0x571140
+  sends type 2 to 0x5105b0.
+- VERIFIED (the instructions), 0x5105b0..0x510768: after copying the
+  vertices into the batch, when world dlights exist (0x16c5794) and the
+  shader's `+0x54` byte has 0x80 (0x5106ae), each light not yet in the
+  mask (records from 0x16c579c, origin at `+0x78`) gets its bit when one
+  of the poly's vertices lies closer to its origin than its intensity
+  (squared distance against `+0x74` squared, `fcomp`, `test ah,0x5`,
+  0x510721..0x510730). Besides the batch start's zero (0x4ff58c), only
+  the soups (0x5122ff, 0x51264f) and this (0x510748) write 0x197ffa0.
+- VERIFIED: 0x4ff690 projects on the tangent frame only when
+  `r_dlightQuality` and 0x197ff84 are set (0x4ff7a0..0x4ff7b8); otherwise
+  `s = dx / r + 0.5`, `t = dy / r + 0.5`, `z = dz` on the world axes
+  (0x4ff835..0x4ff876). 0x197ff84 is the shader's `+0x50` bit 2
+  (0x4ff5c7), which only `alphaGen dot`, `oneMinusDot`, `onePlusDot`
+  (0x4f912b, 0x4f9151, 0x4f9177) and `bumpmapFrame` (0x4f1bf6) set, and
+  which a soup or model surface sets when it copies its tangent frame
+  (0x51238c, 0x512553, 0x505640). The poly surface never does.
+- INFERRED: a mark whose shader has a `perLight` stage (1.1's
+  `gfx/impact/bullethole*`, `bullethit_*`, `cratered*`,
+  `stone_singleshot1`; UO's `impact/bullet_*`, `impact/scorch_*`,
+  `misc/lamp_oil`) takes the dlight pass under the default iterators
+  (its sort past 5.0, its 0x80 flag, 3.1.3), projected on the world axes.
+  0x4ff690 overwrites the colours, so the light's stage draws at the
+  light's colour and alpha 255, without the mark's fade.
+
+vcod: `MarkPass::draw_dlights` after each run's stages (after the
+`vc_shadows` mask for a run before it, 3.1.2), its lights picked by
+`dlight::touches`, on the world-axes light slots
+(`DlightPass::world_axes_offset`).
+
+#### 3.1.6 The light list branch and models
+
+- VERIFIED (the instructions), 0x50da3c..0x50daf1 (0x50ba8c in 0x50b9c0):
+  without the dlight pass, a shader whose `+0x54` byte has 0x80 draws
+  each `perLight` stage once per entry of the light list 0x16d8e5c
+  (count `+0xcc`, light and weight pairs from `+0xd0`) whose light's
+  first word is not 8, the light at 0x16d8e60 and the weight at
+  0x16d8e64.
+- VERIFIED: no instruction addresses 0x16c5158, the world entity's
+  (0x16c508c) count. INFERRED: it stays 0, so a world surface or a mark
+  that no light reached draws nothing there.
+- VERIFIED, a string search of every `xmodel*` file in the stock 1.1,
+  1.5 and UO paks for the names of the blocks with a `perLight` stage (37
+  in 1.1, 87 in 1.5 and UO): no model names one. No stock entity
+  therefore draws a `perLight` stage per picked light, and vcod has no
+  such draw.
+
+##### 3.1.6.1 Effect sprites
+
+Whether an effect's sprites, oriented sprites, lines, tails and cylinders
+take a dynamic light. All CoDMP.exe 1.1.
+
+- VERIFIED, 0x411aac..0x411ac5: the client copies the refexport table
+  0xca26c8 (0x39 dwords) to 0x1432860, so 0x14328a0 is its `+0x40`
+  (0x4e9a00, `RE_AddRefEntityToScene`), 0x14328a4 its `+0x44` (0x4e9830,
+  one poly: a type 2 record like 0x4e98d0's) and 0x14328ac its `+0x4c`
+  (0x4e9b00).
+- VERIFIED, the spawn switch 0x4954f1 (jump table 0x4970a0, by block type,
+  `efx-grammar.md` R1): its cases build the element through 0x49f360
+  (particle), 0x49f740 (line), 0x49fc60 (tail), 0x49ffb0 (cylinder),
+  0x4a02c0 (emitter), 0x49f9d0 (electricity), 0x4a08d0 (oriented particle),
+  0x4a06f0 (light) and 0x4a0fa0 (types 0xc and 0xd), or call the cgame
+  (decal, 3.1.5). Every geometry element's draw slot (`+0x10` of vtables
+  0x559f10, 0x559ebc, 0x559f2c, 0x559ed8, 0x559ef4, 0x559f9c, 0x559f48,
+  0x55946c; the particle's 0x48de70 at 0x48de83) adds its `refEntity_t`
+  through 0x14328a0.
+- VERIFIED: in the effect code (0x48c000..0x4a3000) 0x14328a4 is called
+  at 0x490c17 and 0x490dae (0x490a80, the draw of vtable 0x559450),
+  0x491034 (0x490fa0, vtable 0x559ea0) and 0x49a3c3 (0x49a3c0) alone; the
+  cgame syscalls (0x402d78, 0x418575) are the module's other callers. The
+  two vtables are written at 0x49e0ca, 0x490f21 and 0x4a0d46 alone, the
+  first two from 0x49f104 and 0x49f12c in 0x49ee40. No call and no stored address in the module reaches 0x49ee40,
+  0x4a0d00 or 0x49a3c0 (`tools/re/xref.py`). INFERRED: dead code (a
+  save-restore path among it), so no effect adds a poly.
+- VERIFIED (the instructions), 0x4e9a74..0x4e9ad3: 0x4e9a00 copies the
+  0x9c-byte `refEntity_t` into a 0x2b8-byte scene record and zeroes its
+  `+0xa1` byte and its light count `+0xcc`.
+- VERIFIED (the instructions), 0x4d5170..0x4d5286 (jump table 0x4d5290,
+  index bytes 0x4d52a8): the entity walk sends `reType` 4 to 15 but 11 to
+  0x4d51f7, which adds the draw surface (0x4d4fb0, surface 0x5716b8) with
+  the entity's `customShader` and no light pick. Past that zero only
+  0x4b7290 (0x4b7307), the pick 0x4b69f0 (0x4b7156) and its fold 0x4b5ed0
+  (0x4b61e6) write a record's `+0xcc`; 0x4b7290's one caller 0x4b7320 is
+  called from 0x4b7463 (the static model pick) and 0x50e81c (in 0x50e3e0,
+  `reType` 1) alone, and 0x4b69f0 from 0x4b72f7 and 0x4b74ae.
+- VERIFIED (the instructions), 0x4d682d..0x4d684a: the batch walk points
+  0x16d8e5c at the surface's entity record (sort bits 8..17, 0x3fe the
+  world entity 0x16c508c). The entity surface 0x5128a0 and its sprite,
+  oriented sprite, line and cylinder paths (0x5101d0, 0x5103c0, 0x511250,
+  0x511350) write no dlight mask: 0x197ffa0's only writers are 3.1.5's.
+- VERIFIED (the instructions), 0x4d67e2..0x4d68d9: the walk flushes
+  (0x4d6814) before it moves 0x16d8e5c, and a surface that differs from the
+  batch only by entity joins it without a flush when the shader's `+0x4c`
+  byte has 4 (0x4d6806), moving 0x16d8e5c to its own record (0x4d68d9).
+  The batch start saves 0x16d8e5c to 0x197ff9c (0x4ff5bb..0x4ff5c1), and
+  the quad emitter 0x50fe20 flushes a full batch (0x50fe57) and restores
+  it from there (0x50fe5c..0x50fe68). INFERRED: so at an effect batch's
+  flush 0x16d8e5c names one of its own surfaces' records, which an effect
+  or the world entity owns unless a model shares the sprite's shader.
+- VERIFIED (the instructions), 0x50da0c and 0x50da3c..0x50da5b: with no
+  mask the iterator skips the dlight pass, and a shader with 0x80 at
+  `+0x54` finds the entity's count 0 and returns. 0x500ba0 (0x500d84..
+  0x500d9a), 0x50b9c0 (0x50ba95..0x50baa7) and 0x50c870 (0x50c94f) read
+  the same count.
+- INFERRED: so retail lights no effect sprite, with or without a
+  `perLight` stage; vcod's fx pass draws none either.
+- VERIFIED, a string search of every `fx/*.efx` file in the stock 1.1 paks
+  (459) and the 1.5 and UO paks (1224) for the names of the `scripts/`
+  blocks with a `perLight` stage: no effect names one.
 
 ## 4. Runtime math
 
@@ -835,13 +1048,13 @@ one sort, R_SortNewShader's image-number tie puts the gun's materials
 after the world's (the cgame registers its weapon models after the world
 load), and on a material it shares with a packet entity the gun draws
 after it, since the gun is added later (`0x30033e04`). vcod
-(`sorted_ent_draws`, `merge_by_place`, `dlight_slot`): the live entities'
+(`sorted_ent_draws`, `merge_by_place`): the live entities'
 and the gun's surfaces form one list sorted by material sort, load order,
 then entity with the gun last; it merges with the world's draws by sort,
 a world draw first on a tie unless the skin's anchor puts it ahead
 ("Entity surfaces" above). The gun's runs draw in the viewport depth
-range 0..0.2 under its own camera, the rest in 0..1. The dlight pass goes
-after the last world draw that sorts up to opaque.
+range 0..0.2 under its own camera, the rest in 0..1. A batch's dlights
+draw right after its stages (3.1.2).
 
 Effects. INFERRED: an efx particle reaches the renderer as a polygon
 with its material, so it takes the same key and sorts by material sort
@@ -1458,8 +1671,10 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   other its index at `+0x44`.
 - INFERRED: so only a model registered after the precache whose skin's
   shader went into a sheet draws the sheet with its own unremapped
-  texture coordinates; which shaders take 0x800 (`r_optimizeTextures`,
-  0x16c3854, default `"2"`, read at 0x4f0d46) is not traced.
+  texture coordinates. Which shaders take 0x800 (`r_optimizeTextures`,
+  0x16c3854, default `"2"`, read at 0x4f0d46 against the surface's
+  tiling class), the packer and the remap of a precached model are
+  `cod11-front-end.md` 14.4.2 to 14.4.4.
 - VERIFIED, who closes and brackets the registration: the exe copies the
   refexport table to 0x1432860 (0x411920), so slot 0xca26e4 is called
   through 0x143287c and 0xca26e8 through 0x1432880. The cgame syscall
@@ -1481,8 +1696,9 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   or a player's model strings name one. A retail server cannot send either:
   `G_ModelIndex` allocates only while `level.initializing`
   (`cod11-gsc-language.md` 9.5).
-- vcod builds no texture sheets (the `0x80` sheet path is not ported), so
-  no shader carries 0x1000 and the remap has nothing to act on. vcod has
+- vcod builds no texture sheets (the `0x80` sheet path is not ported,
+  `cod11-front-end.md` 14.4.5), so no shader carries 0x1000 and the remap
+  has nothing to act on. vcod has
   no registration window either: a model a configstring names after the
   gamestate loads when first drawn, where retail drops.
 
@@ -1694,13 +1910,13 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   draws box, sun and cloud dome in.
 - INFERRED, 0x4e4b70 (called at 0x4e4dfe after the world's cell walk in
   0x4e4c10): with a far plane set it adds every sky-list surface not yet
-  added this frame (stamp against 0x16c4d48) whose box reaches nearer
-  than the plane, the box corner chosen by the plane's sign bytes; no
-  frustum or cell test. The plane is `-forward` at the far distance
+  added this frame (stamp against 0x16c4d48) whose box lies wholly past
+  the plane, the box corner chosen by the plane's sign bytes; no frustum
+  or cell test (the branch is read in 8.4.1). The plane is `-forward` at the far distance
   (0x4e4720..0x4e47cf, -1.0 at 0x568e9c); 0x4e1670 returns that distance:
   `r_zfar` (0x16c3710; VERIFIED default "0" at 0x56871c, flags 0x200,
-  the cheat flag; vcod does not register it), or
-  under linear fog (mode 0x2601) the fog's end, capped at 0x11cc18c. At 0
+  the cheat flag; 8.4.1), or
+  under linear fog (mode 0x2601) the fog's end, raised to 0x11cc18c. At 0
   there is no far plane (0x4e470f) and the sky comes through the walk
   alone.
 - VERIFIED, census over the stock paks alone
@@ -1719,8 +1935,8 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
 vcod (`sun_flare.rs`, `vcod_common::sun`): the same flare, fades and
 washes, in the scene pass after the 3D draws and before the HUD.
 `sun::sky_drawn` gates the disc and the flare's add each frame: a world
-sky soup in the walk's visible set, or under linear fog one whose box
-reaches nearer than the fog's end; `r_drawSun` gates both too. A sky
+sky soup in the walk's visible set, or under a far plane one whose box
+lies wholly past it; `r_drawSun` gates both too. A sky
 soup's box spans most of the map, so on every stock map the walk reaches
 it from anywhere the sky can be seen (`carentan_spawns_walk_to_the_sky`);
 only a sealed interior drops the flare. The visibility test is an occlusion
@@ -1731,6 +1947,231 @@ with the stock flare stage hard-coded and the image of the named block's
 first stage. A missing `.sun` file draws no sun at all, as retail does,
 so the seven stock MP skies above draw no disc, flare or wash; nor does
 a file that leaves a cvar out (`SunFile::parse`).
+
+#### 8.4.1 r_zfar
+
+All CoDMP.exe 1.1.
+
+- VERIFIED, registration: `r_zfar` (string 0x557f94) "0" (0x56871c),
+  flags 0x200, pointer 0x16c3710 (0x4b38b4..0x4b38d8), after `r_znear`
+  "4" (0x557f9c, 0x56867c; pointer 0x16c3b04, range 0.001..200 through
+  0x4b0a30).
+- VERIFIED (the instructions), 0x4e1670, the world's far distance: a
+  non-zero `r_zfar` is the distance (`fcoms 0; test $0x44; jp`,
+  0x4e1678..0x4e1683); at 0 it is linear fog's end (0x16c4c64) when
+  0x1407300 is above 0, fog is on (0x16c4c70) and its mode is 0x2601,
+  else 0 (0x4e1685..0x4e16a5); then the larger of that and 0x11cc18c
+  (`fcoms; test $0x5; jp`, 0x4e16ab..0x4e16ba). 0x4e1670 is also refexport
+  `+0x34` (stored at 0x4b4af6).
+- VERIFIED, 0x11cc18c's only writer is 0x4e4eb0 (0x4e4ec1, 0x4e4ed0: its
+  argument, 0 when that is 0 or less), refexport `+0x50` (stored at
+  0x4b4b78 into 0xca2718). The engine's copy of that slot (0x14328b0, the
+  trap dispatch's table: `+0x54` is called at 0x402ddf) is never read in
+  CoDMP.exe, so in MP the cap stays 0 and a negative `r_zfar` gives no
+  far plane.
+- VERIFIED (the instructions), 0x4e470a..0x4e47d9: a distance above 0
+  builds the plane at 0x11cc170 (normal `-forward`, distance
+  `-forward . origin - far - 0.001`, 0x568e6c) and points 0x11cc188 at it;
+  otherwise 0x11cc188 is null. Its readers: the world walk's box tests and
+  portal clips (ten reads in 0x4e13f3..0x4e434b; 0x4e13f3..0x4e1425 culls
+  a box whose corner nearest along forward lies behind the plane), the
+  coronas (0x4e4846) and the sky add (0x4e4b14, 0x4e4b71).
+- VERIFIED (the instructions), 0x4d2a06..0x4d2a49, in the fog state
+  setter beside `GL_FOG_DENSITY` (0xb62) and `GL_FOG_START` (0xb63): a
+  non-zero `r_zfar` is `GL_FOG_END` (0xb64), else the fog's own end.
+- VERIFIED (the instructions), 0x4d3c40: `viewParms.zFar` (0x16c5568) is
+  2048 under refdef flag 1, else `r_zfar` when non-zero, else 524288;
+  0x4d39e0 then lowers it to a linear fog's end (0x4d3bc0..0x4d3bd9).
+  The projection 0x4d3cb0 reads `r_znear` and no far value: it stores
+  -1.0 at 0x16c54c0 and 0x16c54c4 (0x4d3d10, 0x4d3d2e) and `-2` (0x568fa0)
+  times the near value at 0x16c54d0 (0x4d3db6). The eight reads of
+  0x16c5568 all sit in 0x4d39e0 and 0x4d3c40.
+- INFERRED: that projection has an infinite far plane, so `zFar` only
+  feeds the `r_speeds 5` lines ("r_zfar value forcing farclip at: %f",
+  0x54d7d0), and `r_zfar` above 0 culls the world at that depth along
+  the view and, under linear fog, ends the fog there. Entities, which
+  the world walk does not cull, keep drawing past it.
+
+- VERIFIED (the instructions), 0x4e4bb3..0x4e4be2, the sky add's test:
+  the box corner is picked through the plane's sign bytes at `+0x10..+0x12`
+  (0x11cc180..0x11cc182), each `0xc` when that normal component is above
+  0 and 0 otherwise, plus the axis offset (0x4e4750..0x4e47c4, `setle;
+  dec; and $0xc`). The surface is added when that corner's dot with the
+  normal is below the plane's distance (`fcomp; test $0x5; jp` skips at or
+  above it), the same branch by which 0x4e13f3..0x4e1425 culls a box from
+  the walk. INFERRED: the box at the surface data's `+0xc` is mins then
+  maxs, so the corner is the one nearest along the view and the add puts
+  back exactly the sky surfaces lying wholly past the plane, those the
+  walk lost to it; a sky surface the plane does not cut comes through the
+  walk alone.
+- VERIFIED (the instructions), 0x4e1670's fog: 0x16c4c40 is a 64-byte
+  record (mode `+0`, end `+0x24`, a set flag `+0x30`) that 0x4d39e0 fills
+  each frame from the record faded from (0x16c4c80) and the target
+  (0x16c4cc0): it takes the target's mode and moves the start, end,
+  density and colour linearly by the fade's elapsed fraction
+  (0x4d3a95..0x4d3b7b), and copies the target whole when one record is
+  GL_EXP (0x800) and the other GL_LINEAR (0x4d3a42..0x4d3a8a) or the fade
+  is over (0x4d3a27..0x4d3a3c, 0x4d3b9b..0x4d3ba9). So the far plane is
+  the faded end during a linear-to-linear fade, and an exp fog gives
+  none. 0x4e1670 loads the end itself (0x4e16a5): the plane sits 0.001
+  past it, with no other margin. 0x1407300 is the active fog slot: the
+  switch at 0x4d2c15..0x4d2c73 stores the slot's index when its record's
+  set flag is 1, and 0 for slot 3 (0x4d2c57, 0x4d2c73).
+- INFERRED: that record and slot layout is RTCW's `glfog_t` and
+  `R_SetFog` by shape. In MP the fog reaching it is configstring 12's
+  (docs/protocol-1.1.md): `setCullFog` is linear and gives the plane,
+  `setExpFog` is GL_EXP and gives none. The cgame's call into the slots is
+  unread.
+- VERIFIED (the instructions), 0x4e852f..0x4e8545: the sky stage iterator
+  returns without drawing while 0x1407300 is above 0 and the record's
+  `+0x34` word is 0. INFERRED: RTCW's `drawsky`; stock linear fogs keep
+  the sky (docs/protocol-1.1.md, configstring 12, VERIFIED live), so it is
+  set for them. Where it is written is unread.
+- VERIFIED (the instructions), 0x4e67e0, the iterator's first call: after
+  0x4e67a0 it walks the batch's indices three at a time
+  (0x4e6800..0x4e68d1), subtracts the view origin (0x16d8b48..0x16d8b50)
+  from each corner and hands the triangle to 0x4e6450. INFERRED: Q3's
+  `RB_ClipSkyPolygons`. What the box and the cloud layer draw from it,
+  and what shows where neither draws, is 8.4.2.
+
+vcod (`vis::far_plane`, `vis::Frustum::with_far`): on a CoD1 world the
+far plane, a non-zero `r_zfar` or else a linear fog's end, moves the
+camera frustum's far plane for the cell walk, the static models and the
+coronas, and picks the sky add for the sun's gate (`sun::sky_drawn`); a
+set `r_zfar` is also the fog's end in the camera uniform. What a region
+the plane empties shows is 8.4.2. Measured on lavapipe at 320 by 192 under each map's
+own `setCullFog`, from every other TDM spawn at eye height and 600, 1500
+and 3000 units above it, eight yaws each, the most pixels the cull
+changed in one frame: none on mp_depot, mp_dawnville, mp_powcamp,
+mp_railyard and mp_ship, 2 on mp_rocket, 57 on mp_hurtgen (at eye
+height), 181 on mp_harbor (600 up), 827 on mp_brecourt and 6348 on
+mp_pavlov (3000 up). What it drops at eye height is hidden behind nearer
+soups or fully fogged against a sky of about the fog's colour. The
+3000-up views and pavlov's below sit above the map's sky ceiling, outside
+the world (8.4.2). From 1200 units above mp_pavlov its ruins past the end give way to the
+sky (`cheat_cvars_live::cod1_linear_fog_end_culls_the_world_walk`), one
+byte at most, since its fog matches the sky's horizon.
+
+#### 8.4.2 The sky's cells and the clear colour
+
+All CoDMP.exe 1.1. The sky stage iterator is 0x4e84d0 (8.4.1).
+
+- VERIFIED (the instructions), 0x4e84d0..0x4e8545, its gates: with
+  `r_fastsky` set (pointer 0x16c389c, registered at 0x4b3925 from the
+  name 0x557f5c, default "0") it draws the sun alone (0x4e83f0) when
+  `r_drawSun` (0x16c377c, name 0x557f50) is set and returns
+  (0x4e84d5..0x4e8508). Where 0x16dca54 is set (0x4e9de7 sets it when a
+  scene's refdef flags hold 8) a view without flag 8 in 0x16d8a0c draws
+  no sky (0x4e8509..0x4e8519). A view's own fog (0x16d8d98 set) takes its
+  flag 0x16d8d9c for the `drawsky` test (0x4e851f..0x4e852d); otherwise
+  8.4.1's `+0x34` test.
+- VERIFIED (the instructions), 0x4e67a0: 9999.0 (0x461c3c00) into the
+  six floats at 0x11dae08 and at 0x11dae20, -9999.0 (0xc61c3c00) into
+  those at 0x11dae38 and 0x11dae50.
+- VERIFIED (the instructions), 0x4e6450, the clip: more than 62 points is
+  an error (`cmp $0x3e`, 0x4e645e; string 0x54c660 "ClipSkyPolygon:
+  MAX_CLIP_VERTS"). At stage 6 the polygon goes to 0x4e61d0
+  (0x4e647b..0x4e6496). Otherwise each point's dot with that stage's
+  plane, of the six at 0x571468 ({1,1,0}, {1,-1,0}, {0,-1,1}, {0,1,1},
+  {1,0,1}, {-1,0,1}), sorts it front above 0.1 (0x568fac), back below
+  -0.1 (0x568fb0), on between (0x4e64d0..0x4e6534). A polygon short of
+  a front or a back point goes on to the next stage whole
+  (0x4e6536..0x4e6544, 0x4e6773..0x4e677e). Else an on point goes into
+  both halves, an edge from front to back adds the point at
+  `d0 / (d0 - d1)` along it to both, and each half is clipped at the next
+  stage (0x4e65c0..0x4e6763).
+- VERIFIED (the instructions), 0x4e61d0, the add: the points' sum picks
+  the side by its largest absolute component, compared strictly, and that
+  component's sign: +x 0, -x 1, +y 2, -y 3, +z 4, -z 5
+  (0x4e62ad..0x4e633d). Each point is divided by its depth along the side
+  through `vec_to_st` at 0x5714b0 ({-2,3,1}, {2,3,-1}, {1,3,2},
+  {-1,3,-2}, {-2,-1,3}, {-2,1,-3}); a point whose depth is below 0.001
+  (the double at 0x568ea8) is skipped, and the rest widen the side's s
+  range (0x11dae08, 0x11dae38) and t range (0x11dae20, 0x11dae50)
+  (0x4e633d..0x4e643a).
+- INFERRED: 0x4e6450 and 0x4e61d0 are Q3's `ClipSkyPolygon` and
+  `AddSkyPolygon` by shape; the two tables equal its `sky_clip` and
+  `vec_to_st`.
+- VERIFIED (the instructions), 0x4e6a30, the box: per side each of the
+  four values becomes floor (0x525630, the mins) or ceil (0x5252a0, the
+  maxs) of itself times 4.0 (0x569080), times 0.25 (0x568ed0), stored
+  back (0x4e6c40..0x4e6cdd). A side whose s min is not below its s max,
+  or t min below t max, draws nothing (0x4e6cd5..0x4e6cfb). Otherwise the
+  four times 4, clamped to -4..4 and moved up by 4 (0x4e6d01..0x4e6d9d),
+  bound the cells it indexes: one GL_QUADS quad (mode 7) a cell over a
+  9 by 9 vertex grid a side, vertex `side * 81 + t * 9 + s`
+  (0x4e6da0..0x4e6e53). The side's image is the shader's `+0x64` (or
+  `+0x7c` for the inner box) at `sky_texorder` 0x5713b0 ({0,2,1,3,4,5}).
+- VERIFIED (the instructions), 0x4e73f0, the clouds: when the shader's
+  cloud height `+0x60` is not 0, each of up to 8 stages runs 0x4e71d0,
+  which takes sides 0 to 4 (side 5 never, 0x4e71e0), rounds and tests
+  them as the box does (0x4e71e9..0x4e729c), clamps them to -4..4
+  (0x4e72a2..0x4e73b4) and has 0x4e6f80 emit the vertices and quads of
+  those cells alone (0x4e6f97..0x4e71bd).
+- VERIFIED (the instructions), 0x4e859d..0x4e8661: the iterator draws
+  under `glDepthRange` 1, 1 (0, 0 under `r_showsky`, 0x16c39ec) with
+  `GL_FOG` off: the box (0x4e6a30 with 0) when `+0x64` is set and not
+  0x16c4d58, the sun under `r_drawSun`, the clouds, the inner box (with
+  1), then 0x4d2a80 and `glDepthRange` 0, 1. The qgl slots are named by
+  their `GetProcAddress` strings: `glDepthRange` 0x16c46bc
+  (0x4c9065..0x4c907e), `glClear` 0x16c46a4 (0x4c8b8d..0x4c8ba4),
+  `glClearColor` 0x16c4838 (0x4c8bbc..0x4c8bdf).
+- INFERRED from those: per side, the box and the clouds cover the grid
+  cells under the bounding rectangle of the frame's sky triangles, a
+  cell touched at all drawn whole. A region outside every such cell is
+  drawn by the world or by nothing.
+- VERIFIED (the instructions), 0x4d60f0, the view's clear (0x4d6373):
+  depth always (0x4d6193), stencil under `cg_shadows` 2 (0x16c36f8) or
+  `r_measureOverdraw` (0x16c370c) (0x4d6159..0x4d6179), depth alone under
+  `r_uifullscreen` (0x16c3800, 0x4d617e..0x4d618e). Colour
+  (`GL_COLOR_BUFFER_BIT`, 0x4000), with 0x16dca54 clear:
+  - never with refdef flag 1 (0x4d62ee..0x4d62f9);
+  - always under `r_fastsky`, to the current fog's colour
+    (0x16c4c50..0x16c4c5c) when that fog is set (0x16c4c70), else
+    `identityLight * 0.5` grey (0x4d625b..0x4d6277) (0x4d62fb..0x4d6333);
+  - with `r_fastsky` 0, only when the current fog is set and its `+0x38`
+    word (0x16c4c78) is not 0 (0x4d633b..0x4d6368).
+  The 0x16dca54 branches (0x4d61a1..0x4d62e9) are not read here.
+- VERIFIED (the instructions), 0x4d2b50, the fog slot setter: every slot
+  it fills gets its colour unscaled (`+0x10..+0x18`, 0x4d2b86..0x4d2ba4),
+  `+0x34` 1 and `+0x38` 0 (0x4d2bca..0x4d2bd0). The fade 0x4d39e0 sets
+  the current record's `+0x38` when either end's is set
+  (0x4d3b7d..0x4d3b8d). The image's other references to the slot table
+  0x16c4b00..0x16c4cff are reads, whole-record copies (0x4d2d1e,
+  0x4d2d67, 0x50084a, 0x50086d), a slot's zero fill (0x4d2c42) and the
+  world load's zeroing of the set flags (0x4dd071..0x4dd089). INFERRED: 0x4d2b50 is RTCW's `R_SetFog` by shape,
+  `+0x38` its `clearscreen`, which nothing in MP sets.
+- VERIFIED (the instructions), the image's other `glClear` calls:
+  0x4d6064 (refdef flag 4, colour), 0x4d8390 (`r_clear`, 0x16c380c, name
+  0x557be0, default "0": colour and depth, the clear colour
+  `identityLight, 0, identityLight * 0.5`) and 0x4d83b8 (colour, under
+  0x16c36bc before an image dump).
+- INFERRED: so a stock world frame, `r_fastsky` 0 and `r_clear` 0, clears
+  no colour. A pixel neither the world nor the sky's cells draw keeps what
+  the back buffer held, the hall-of-mirrors smear, and shows no fog
+  colour. The fog colour is the clear only under `r_fastsky`
+  (cod11-gamma.md 5).
+
+vcod (`Renderer::draw_sky`) draws the whole farbox and dome every frame on
+purpose, not the cells. Retail's cells leave stale pixels (hall of mirrors)
+wherever neither world nor sky draws, a glitch not worth reproducing, and
+the whole fill shows sky there instead. Inside the sky's cells the two give
+the same pixels. A port of the cells was built and measured on lavapipe at
+320 by 192 under each map's own `setCullFog` (mp_chateau has none), from
+four TDM spawns at eye height and 600, 1500 and 3000 units above it, eight
+yaws each, cells against the whole sky, with vcod's clear colour standing
+in for the stale pixels. Inside the world (below `models[0]`'s top): at eye
+height only mp_harbor changed, 161 pixels at most in 2 of 32 frames, none by
+more than 8 in a channel. At 600 up, mp_brecourt 8, mp_dawnville 5157,
+mp_harbor 588 and mp_railyard 1373 at most. At 1500 up, a little under the
+ceiling, mp_carentan (up to 9169 pixels: ground) and mp_dawnville (up to
+half the frame: the sky above the horizon) showed the clear colour where
+the walk reaches neither world nor a sky soup. mp_depot, mp_hurtgen,
+mp_powcamp, mp_rocket, mp_pavlov and mp_ship changed in no frame inside the
+world. Above a map's sky ceiling every map changed, up to the whole frame:
+the ceiling lies below the eye, so no cell covers the sky above the
+horizon. 8.4.1's views from 3000 up are such views (mp_brecourt's ceiling
+is at 1472, mp_pavlov's at 1224).
 
 ### 8.5 Coronas
 
@@ -1803,8 +2244,75 @@ planes.
   (`cod11-light-grid-and-leaf-lights.md` says the same).
 - So under default, non-cheat settings 1.1 MP draws one flare: the sun's.
   vcod registers `r_flares` "1" as a cheat cvar; 0 stops the sun flare
-  and its washes stepping and drawing. The dlight flares (`r_flares` 2 or
-  3, cheat only) are not implemented.
+  and its washes stepping and drawing. `r_flares` 2 and 3 draw the dlight
+  flares (8.6.1). Their corona flares never draw in MP, as above; vcod
+  adds none.
+
+#### 8.6.1 Dlight flares (`r_flares` 2 and 3)
+
+All CoDMP.exe 1.1.
+
+- VERIFIED, registrations: `r_flareSize` "96" (strings 0x557d54, 0x557d60;
+  pointer 0x16c376c), `r_flareFadeIn` ".2" (0x557d40, 0x557d50; 0x16c3864)
+  and `r_flareFadeOut` ".2" (0x557d30; 0x16c39d8), each flags 0x200
+  (0x4b3c69..0x4b3cc9). `r_flares` is pointer 0x16c36cc.
+- VERIFIED (the instructions), 0x4d8fd0: it returns unless `r_flares`'
+  integer is 2 or more (`cmp $0x2; jl`, 0x4d8fdb). It walks the refdef's
+  light queue (records 0x88 bytes at 0x16d8b24, count 0x16d8b1c) in order
+  and calls the flare add 0x4d8ca0 once per light with: id 0x400 plus the
+  light's index; shader 0x16c4e18; position the record's `+0x44..+0x4c`
+  (the origin `RE_AddLightToScene`, 0x4e9b00, stores) with w its `+0x50`,
+  which 0x4e9b00 sets to 1.0; colour `+0x04..+0x0c` (the call's raw
+  colour arguments); size `r_flareSize`; window radius 0; fade times
+  `r_flareFadeIn` and `r_flareFadeOut` times 1000 (0x569090) plus 2^-30,
+  `fistp` to whole milliseconds (0x4d8fff..0x4d907a); flags 1.
+- VERIFIED, 0x16c4e18 is `flareShader` (string 0x54d2d0), registered at
+  0x4fdb94 in 0x4fdb30, which stores `spotLight` at 0x16c4e1c. So a dlight
+  flare draws the corona's shader: `corona_temp.tga`, `blendFunc
+  GL_SRC_ALPHA GL_ONE`, `rgbGen vertex` (8.5).
+- VERIFIED (the instructions), 0x4d8ca0, the flare add: it finds the
+  flare with this id on the list (and this scene and view). Its clip
+  position is the view projection times the position; a flare not on the
+  list and with a window radius of 0 is dropped unless `-w < x, y, z < w`
+  strictly (0x4d8d9d..0x4d8ddc), and a new one is dropped when no free
+  record is left or its window lies off the screen (`x + r < 0`,
+  `x - r >= width`, the same in y; 0x4d8e02..0x4d8e6f). A new
+  flare links at the list's head with intensity 0 and its clock 10 ms
+  back (0x4d8ea9..0x4d8eb8). Each add stores the shader, flags, fades,
+  frame, colour, size (`+0x40`; the store of the field before it to
+  `+0x40` at 0x4d8ef7 is overwritten at 0x4d8efd) and radius
+  (0x4d8ebe..0x4d8f03); the window as `_ftol2` of the projected x and y
+  plus the viewport's corner (0x4d8f66..0x4d8f87); and the depth
+  `(z / w + 1) * 0.5` (0x4d8f9a..0x4d8fb0) when w is not 0, 1.0 when it is
+  (0x4d8fb8).
+  An old flare skips the clip test, so one behind the eye projects to a
+  mirrored window with a depth past 1.
+- VERIFIED (the instructions), 0x4d9310, the probe: a window of
+  `2r + 1` pixels (1 here) read with `glReadPixels(GL_DEPTH_COMPONENT,
+  GL_FLOAT)` (0x4d9400); a pixel counts when the flare's depth is at or
+  before the buffer's (`fcoms; test $0x41; jp`, 0x4d9411..0x4d9426). A
+  window wholly off the screen reads 1 while flag 1 is set and 0 once it
+  is cleared (0x4d9449..0x4d9457). The visibility goes through the fade
+  0x4d2d90 (`sun_flare::fade`).
+- INFERRED, 0x4d9770's walk (decompiled): a flare not added this frame
+  with intensity above 0 has flag 1 cleared and its depth set to 2.0, so
+  it reads 0 and fades out; one at 0 is freed, as is one whose fade ends
+  at 0. Every other flare draws.
+- VERIFIED (the instructions), 0x4d94b0, the quad: half size `size *
+  1/640 (0x568fe4) * viewport width` (0x4d9529..0x4d9538), so
+  `r_flareSize` 96 is 96 pixels of a 640-wide screen either side; vertex
+  colour bytes `_ftol2(identityLight * colour * 255)` stored as a byte
+  (0x4d94b9..0x4d9512) and alpha `_ftol2(intensity * 255)`
+  (0x4d9517..0x4d953e).
+
+vcod (`crate::light_flare`): the queue is the dlight pass's
+(`queued_scene_lights`, 3.1.4), whatever `r_dynamiclight` says. Each on-screen flare
+probes its pixel with an occlusion query, queries 1 to 32 of the set the
+sun's probe uses query 0 of, and reads the newest finished result, a frame
+or two late, kept per queue slot so a new flare's first steps read its
+slot's last result. The quads draw after the sun's flare, with the sun
+flare's pipeline and `flareShader`'s image. The colour bytes wrap as
+`_ftol2`'s low byte does.
 
 ### 8.7 vc_sunShafts (vcod only)
 

@@ -23,8 +23,12 @@ pub struct Placement {
     pub origin: Vec3,
     /// Quake pitch, yaw, roll in degrees (see `rotation`).
     pub angles: Vec3,
-    /// Per-axis scale from `modelscale`/`modelscale_vec`.
+    /// Per-axis scale the client draws at: `modelscale_vec`, else
+    /// `modelscale`.
     pub scale: Vec3,
+    /// Per-axis scale the engine's clip map loads the model at: the later
+    /// of the two keys in the block (xmodel-v14-format.md 5.3.2.2).
+    pub clip_scale: Vec3,
     /// `lightingPrecalc`, clamped to 0..1; white when absent.
     pub precalc: Vec3,
     /// The entity block's keys as the map spells them (CoD2's `gndLt` and
@@ -134,17 +138,19 @@ pub fn rotation(angles: Vec3) -> Mat3 {
         * Mat3::from_rotation_x(angles.z.to_radians())
 }
 
-/// A `modelscale` of zero counts as unset, as q3map2's `FloatForKey` check
-/// reads it (unverified on retail). Also guards `bake`'s normal division.
-fn scale_or_one(v: f32) -> f32 {
-    if v.is_finite() && v != 0.0 { v } else { 1.0 }
+/// A scale key's value as retail keeps it, zero included: CoDMP.exe and
+/// `cod_lnxded` test none for 0 (xmodel-v14-format.md 5.3.2.1). A
+/// non-finite one, which Rust's parse takes and the C reads do not, is 1.
+fn finite_or_one(v: f32) -> f32 {
+    if v.is_finite() { v } else { 1.0 }
 }
 
 /// Every `misc_model`. Other classnames with a `model` key (spawn points name
 /// `xmodel/airborne`) are not world geometry.
 pub fn placements(entities: &str) -> Vec<Placement> {
     let mut out = Vec::new();
-    for e in bsp::entity_blocks(entities) {
+    for pairs in bsp::entity_block_pairs(entities) {
+        let e = bsp::field_view(&pairs);
         if e.get("classname").map(String::as_str) != Some("misc_model") {
             continue;
         }
@@ -173,15 +179,25 @@ pub fn placements(entities: &str) -> Vec<Placement> {
         // "modelscale" seeds all axes, then "modelscale_vec" overwrites
         // them, as CoDMP.exe's drawn-model pass 0x4dbae0 does
         // (cod11-gsc-object-model.md, "The order of a block's keys"). Retail
-        // maps carry both keys.
+        // maps carry both keys. `modelscale` is read with `atof`, so
+        // mp_uo_stanjel's "1.25'" is 1.25 (xmodel-v14-format.md 5.3.2).
         let uniform = e
             .get("modelscale")
-            .and_then(|s| s.trim().parse::<f32>().ok())
-            .map_or(1.0, scale_or_one);
+            .map_or(1.0, |s| finite_or_one(crate::text::atof(s) as f32));
         let scale = e
             .get("modelscale_vec")
             .and_then(|s| bsp::parse_vec3(s))
-            .map_or([uniform; 3], |v| v.map(scale_or_one));
+            .map_or([uniform; 3], |v| v.map(finite_or_one));
+        let mut clip_scale = [1.0; 3];
+        for (k, v) in &pairs {
+            if k.eq_ignore_ascii_case("modelscale_vec") {
+                if let Some(v) = bsp::parse_vec3(v) {
+                    clip_scale = v.map(finite_or_one);
+                }
+            } else if k.eq_ignore_ascii_case("modelscale") {
+                clip_scale = [finite_or_one(crate::text::atof(v) as f32); 3];
+            }
+        }
         let precalc = e
             .get("lightingprecalc")
             .and_then(|s| bsp::parse_vec3(s))
@@ -194,6 +210,7 @@ pub fn placements(entities: &str) -> Vec<Placement> {
             origin: Vec3::from_array(origin),
             angles: Vec3::from_array(angles),
             scale: Vec3::from_array(scale),
+            clip_scale: Vec3::from_array(clip_scale),
             precalc,
             keys: e,
         });
@@ -202,11 +219,19 @@ pub fn placements(entities: &str) -> Vec<Placement> {
 }
 
 /// Scale, rotate, translate. Normals use the inverse-transpose (`R * S⁻¹`) so
-/// a non-uniform `modelscale_vec` doesn't skew them. The colour is filled in
-/// by `build` once the lighting is known.
+/// a non-uniform `modelscale_vec` doesn't skew them; with an axis at 0 it
+/// takes the cofactors, which keep the flattened model's face normal. The
+/// colour is filled in by `build` once the lighting is known.
 fn bake(p: &Placement, rot: Mat3, v: &model::Vertex) -> DrawVert {
     let pos = rot * (p.scale * Vec3::from_array(v.pos)) + p.origin;
-    let normal = rot * (Vec3::from_array(v.normal) / p.scale);
+    let s = p.scale;
+    let n = Vec3::from_array(v.normal);
+    let normal = rot
+        * if s.cmpne(Vec3::ZERO).all() {
+            n / s
+        } else {
+            n * Vec3::new(s.y * s.z, s.x * s.z, s.x * s.y)
+        };
     DrawVert {
         pos: pos.to_array(),
         uv: v.uv,
@@ -410,7 +435,9 @@ fn build_with(
             },
             dists: Vec::new(),
         };
-        if is_unregistered(&p.model) {
+        // a scale of 0 zeroes every axis row (CoDMP.exe 0x504b71..0x504bbc):
+        // retail's triangles collapse onto the origin and nothing shows
+        if is_unregistered(&p.model) || p.scale == Vec3::ZERO {
             bounds.push((Vec3::ZERO, Vec3::ZERO));
             lods.push(lod);
             continue;
@@ -729,6 +756,13 @@ impl Placed {
         let mut out = StaticModels::default();
         let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
         for (p, model) in self.each() {
+            let axis = rotation(p.angles) * Mat3::from_diagonal(p.clip_scale);
+            // a scale axis at 0: retail's inverse (`cod_lnxded` 0x8063f38)
+            // divides by the zero determinant into NaN, and its link box is
+            // a point or a plane (xmodel-v14-format.md 5.3.2.1)
+            if axis.determinant() == 0.0 {
+                continue;
+            }
             let run = runs
                 .entry(p.model.as_str())
                 .or_insert_with(|| {
@@ -747,7 +781,7 @@ impl Placed {
             }
             out.placed.push(StaticModel {
                 origin: p.origin,
-                axis: rotation(p.angles) * Mat3::from_diagonal(p.scale),
+                axis,
                 surfs: run,
             });
         }
@@ -786,7 +820,7 @@ impl Placed {
                         if corner & 2 == 0 { b.y } else { a.y },
                         if corner & 4 == 0 { b.z } else { a.z },
                     );
-                    let w = rot * (p.scale * c);
+                    let w = rot * (p.clip_scale * c);
                     lo = lo.min(w);
                     hi = hi.max(w);
                 }
@@ -869,6 +903,7 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             angles: Vec3::new(0.0, 90.0, 0.0),
             scale: Vec3::splat(2.0),
+            clip_scale: Vec3::splat(2.0),
             precalc: Vec3::ONE,
             keys: HashMap::new(),
         };
@@ -948,6 +983,7 @@ mod tests {
                 origin: Vec3::new(10.0, 20.0, 30.0),
                 angles: Vec3::new(5.0, 90.0, 15.0),
                 scale: Vec3::splat(2.0),
+                clip_scale: Vec3::splat(2.0),
                 precalc: Vec3::new(0.5, 0.25, 0.0),
                 keys: p[0].keys.clone(),
             }
@@ -960,6 +996,7 @@ mod tests {
                 origin: Vec3::new(1.0, 2.0, 3.0),
                 angles: Vec3::ZERO,
                 scale: Vec3::ONE,
+                clip_scale: Vec3::ONE,
                 precalc: Vec3::ONE,
                 keys: p[1].keys.clone(),
             }
@@ -990,10 +1027,34 @@ mod tests {
     fn modelscale_vec_overrides_modelscale() {
         let ents = "{\n\"model\" \"xmodel/a\"\n\"modelscale\" \"3.5\"\n\"modelscale_vec\" \"0.8 0.8 0.7\"\n\"classname\" \"misc_model\"\n}";
         assert_eq!(placements(ents)[0].scale, Vec3::new(0.8, 0.8, 0.7));
-        // zero means unset, like q3map2's FloatForKey check
-        let zero =
-            "{\n\"model\" \"xmodel/a\"\n\"modelscale\" \"0\"\n\"classname\" \"misc_model\"\n}";
-        assert_eq!(placements(zero)[0].scale, Vec3::ONE);
+    }
+
+    /// Retail tests neither key for 0 (CoDMP.exe 0x4dbc01..0x4dbc6b).
+    #[test]
+    fn a_zero_modelscale_stays_zero() {
+        let ent = |kv: &str| {
+            format!("{{\n\"model\" \"xmodel/a\"\n{kv}\n\"classname\" \"misc_model\"\n}}")
+        };
+        let scale = |kv: &str| placements(&ent(kv))[0].scale;
+        assert_eq!(scale("\"modelscale\" \"0\""), Vec3::ZERO);
+        assert_eq!(
+            scale("\"modelscale_vec\" \"1 1 0\""),
+            Vec3::new(1.0, 1.0, 0.0)
+        );
+    }
+
+    /// Retail reads `modelscale` with `atof` (CoDMP.exe 0x4dbc5b, CoDUOMP.exe
+    /// 0x50cc5f): the stock typos keep their leading number.
+    #[test]
+    fn modelscale_takes_the_c_prefix() {
+        let ent = |v: &str| {
+            format!(
+                "{{\n\"model\" \"xmodel/a\"\n\"modelscale\" \"{v}\"\n\"classname\" \"misc_model\"\n}}"
+            )
+        };
+        for (v, want) in [("1.25'", 1.25), ("1..5", 1.0), ("2'", 2.0), ("1/5", 1.0)] {
+            assert_eq!(placements(&ent(v))[0].scale, Vec3::splat(want), "{v}");
+        }
     }
 
     #[test]
@@ -1036,6 +1097,7 @@ mod tests {
             origin: Vec3::new(100.0, 0.0, 8.0),
             angles: Vec3::new(0.0, 90.0, 0.0), // yaw +90: +x turns into +y
             scale: Vec3::new(2.0, 2.0, 4.0),
+            clip_scale: Vec3::new(2.0, 2.0, 4.0),
             precalc: Vec3::ONE,
             keys: HashMap::new(),
         };
@@ -1056,6 +1118,119 @@ mod tests {
         assert!((Vec3::from_array(out.normal) - Vec3::Y).length() < 1e-5);
         assert_eq!(out.uv, [0.25, 0.75]);
         assert_eq!(out.lm_uv, [0.0, 0.0]);
+    }
+
+    /// A `modelscale_vec` with an axis at 0 flattens the model onto a
+    /// plane, whose normal every baked normal takes: none is NaN.
+    #[test]
+    fn a_flattened_prop_bakes_its_face_normal() {
+        let p = Placement {
+            model: "a".into(),
+            origin: Vec3::ZERO,
+            angles: Vec3::ZERO,
+            scale: Vec3::new(2.0, 1.0, 0.0),
+            clip_scale: Vec3::new(2.0, 1.0, 0.0),
+            precalc: Vec3::ONE,
+            keys: HashMap::new(),
+        };
+        let vert = |normal: [f32; 3]| model::Vertex {
+            pos: [1.0, 1.0, 1.0],
+            normal,
+            uv: [0.0; 2],
+            bone_indices: [0; 4],
+            bone_weights: [1.0, 0.0, 0.0, 0.0],
+            color: [255; 4],
+            tangent: [0.0; 3],
+            binormal: [0.0; 3],
+        };
+        let up = bake(&p, Mat3::IDENTITY, &vert([0.6, 0.0, 0.8]));
+        assert_eq!(up.pos, [2.0, 1.0, 0.0]);
+        assert_eq!(up.normal, [0.0, 0.0, 1.0]);
+        // a normal in the plane has no side to face: zero, not NaN
+        let side = bake(&p, Mat3::IDENTITY, &vert([1.0, 0.0, 0.0]));
+        assert_eq!(side.normal, [0.0; 3]);
+    }
+
+    /// A `modelscale "0"` prop bakes nothing and clips nothing, where its
+    /// neighbour at 1 does both (xmodel-v14-format.md 5.3.2.1).
+    #[test]
+    fn a_zero_scale_prop_draws_and_clips_nothing() {
+        let Some(fs) = crate::testing::game_fs() else {
+            return;
+        };
+        let ent = |scale: &str| {
+            format!(
+                "{{\n\"model\" \"xmodel/crate_misc1a\"\n\"origin\" \"100 200 300\"\n\"modelscale\" \"{scale}\"\n\"classname\" \"misc_model\"\n}}\n"
+            )
+        };
+        let one = build_with(
+            &fs,
+            &Placed::load_drawn(&fs, &ent("1")),
+            None,
+            &|_| SkinDraw::default(),
+            MAX_PROP_VERTS,
+        );
+        let both = ent("0") + &ent("1");
+        let props = build_with(
+            &fs,
+            &Placed::load_drawn(&fs, &both),
+            None,
+            &|_| SkinDraw::default(),
+            MAX_PROP_VERTS,
+        );
+        assert!(!one.verts.is_empty());
+        assert_eq!(props.verts.len(), one.verts.len());
+        assert!(props.ranges.iter().all(|(p, _, _)| *p == 1));
+        assert!(
+            props
+                .verts
+                .iter()
+                .all(|v| { v.pos.iter().chain(&v.normal).all(|x| x.is_finite()) })
+        );
+        assert_eq!(props.bounds[0], (Vec3::ZERO, Vec3::ZERO));
+        assert!(props.lods[0].dists.is_empty());
+        assert_eq!(props.lods[0].scale, 0.0);
+
+        let statics = Placed::load(&fs, &both).static_models();
+        assert_eq!(statics.placed.len(), 1);
+        assert!(statics.placed[0].axis.is_finite());
+        assert_eq!(statics.placed[0].origin, Vec3::new(100.0, 200.0, 300.0));
+    }
+
+    /// The client draws at `modelscale_vec` whatever the key order; the
+    /// clip map takes the later key (xmodel-v14-format.md 5.3.2.2).
+    #[test]
+    fn a_prop_clips_at_its_later_scale_key() {
+        let Some(fs) = crate::testing::game_fs() else {
+            return;
+        };
+        let ent = |a: &str, b: &str| {
+            format!(
+                "{{\n\"model\" \"xmodel/crate_misc1a\"\n{a}\n{b}\n\"classname\" \"misc_model\"\n}}\n"
+            )
+        };
+        let (vec, uniform) = ("\"modelscale_vec\" \"1 1 0.5\"", "\"MODELSCALE\" \"2\"");
+        let both = ent(vec, uniform) + &ent(uniform, vec);
+        let p = placements(&both);
+        assert_eq!(p[0].scale, Vec3::new(1.0, 1.0, 0.5));
+        assert_eq!(p[1].scale, Vec3::new(1.0, 1.0, 0.5));
+
+        let placed = Placed::load(&fs, &both);
+        let statics = placed.static_models();
+        assert_eq!(statics.placed.len(), 2);
+        assert_eq!(
+            statics.placed[0].axis,
+            Mat3::from_diagonal(Vec3::splat(2.0))
+        );
+        assert_eq!(
+            statics.placed[1].axis,
+            Mat3::from_diagonal(Vec3::new(1.0, 1.0, 0.5))
+        );
+        let one = Placed::load(&fs, &ent("", "")).area_bounds()[0];
+        let bounds = placed.area_bounds();
+        assert_eq!(bounds[0], (one.0 * 2.0, one.1 * 2.0));
+        let half = Vec3::new(1.0, 1.0, 0.5);
+        assert_eq!(bounds[1], (one.0 * half, one.1 * half));
     }
 
     /// Counts measured from the shipped BSP.

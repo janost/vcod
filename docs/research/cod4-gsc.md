@@ -4151,12 +4151,8 @@ Its chain is not the server's (9.2.2), and it runs at the client's 53 bits
 - `tag_weapon` comes in as a world orientation from 0x434070: the tag's
   bone matrix turned into an axis, its translation plus the vector at
   0x797648, which 0x452016..0x452093 sets to the view origin. VERIFIED
-  (the instructions). The gun's
-  skeleton is therefore built about the camera: 0x4468b0 loads that
-  vector beside the entity's origin and `AnglesToAxis` of its angles.
-  INFERRED (the loads at 0x44693d..0x446a57, not read through). vcod poses
-  the tag off the gun model's bind (`turretpose::tag_weapon_local`) and
-  takes it to the world by the gun's angles and origin, in floats.
+  (the instructions). The gun's skeleton is built about the camera
+  (9.2.3.3). VERIFIED (the instructions, the emulated run).
 - The column's yaw is `vectoyaw` (0x55fb00) of the tag's first axis:
   `atan2` stored, times the double 180 and over the float pi (0x70b080)
   kept, stored. It then goes through `AngleDelta` (0x561690) against the
@@ -4211,12 +4207,11 @@ Its chain is not the server's (9.2.2), and it runs at the client's 53 bits
   `2 / norm`, the double angle's sine and cosine and `atan2` times the
   float 180/pi at 0x70b4c0, each stored) plus the tag's, stored
   (0x44526f). 0x561b00 and 0x561b50 then turn it to an axis and back to
-  the body's angles. VERIFIED (the instructions). vcod does not port that
-  round trip.
+  the body's angles (9.2.3.1). VERIFIED (the instructions).
 - A point trace (0x45a230, mask 0x2810011) runs from the origin at the
-  gun's height to the origin. A fraction under 1 sets z by `Vec3Lerp`
-  (0x44533c). VERIFIED (the instructions). vcod traces the world alone (`ClipMap::trace_client`).
-  `CG_Trace`'s entity pass is not read. INFERRED.
+  gun's height to the origin, passing the gunner. A fraction under 1 sets
+  z by `Vec3Lerp` (0x44533c). VERIFIED (the instructions). The trace
+  meets the world and the snapshot's solids (9.2.3.2).
 
 `vcod_cod4::gunner_place::place_client` ports the chain.
 `tools/re/cod4_gunner_place_client.py` runs 0x444c70 itself in
@@ -4228,11 +4223,283 @@ info lookup, the body's angles, the trace, and the CRT's `atan2`,
 cases are the two frames of 9.2.2, the barrel at either arc, the rows'
 three branches, a column rest under the weight floor and a turned gun.
 `gunner_place`'s `a_watched_gunner_is_placed_to_the_bit_as_iw3mp_places_him`
-matches every origin, yaw, trace start and weight to the bit. VERIFIED
-(the emulated run). On the second frame of 9.2.2 the client puts `y` an
-ulp from the server (0x42c70670 against 0x42c7066f). VERIFIED (the
+matches every origin, yaw, angle, trace start and weight to the bit.
+VERIFIED (the emulated run). On the second frame of 9.2.2 the client puts
+`y` an ulp from the server (0x42c70670 against 0x42c7066f). VERIFIED (the
 emulated run). `turret_tests` checks that the vectors' rows are the
 zone's. VERIFIED (the zone).
+
+##### 9.2.3.1 The body's angles
+
+0x445273..0x44529a hands the stored yaw to 0x561b00 with an axis on the
+stack (`edx`), then hands that axis (`ecx`) to 0x561b50, whose angles go
+to the gunner's centity +0x28. VERIFIED (the instructions).
+
+- 0x561b00 calls 0x55fe00 on the yaw: the radians at the double
+  0x70b2d0 stored, `fsincos`, the sine and cosine stored; the first axis
+  is `(cos, sin, 0)` and a scratch right axis `(sin, -cos, 0)`. It then
+  sets the third axis to `(0, 0, 1)` and the second to `0 - right`, each
+  word stored: `(0 - sin, 0 - -cos, 0 - 0)`. VERIFIED (the instructions).
+- 0x561b50 takes the first axis' angles through 0x55fce0 (`vectoangles`).
+  A zero flat part gives yaw 0 and pitch 270 for a positive `z`, else
+  90. Otherwise the yaw is `atan2(y, x)` stored, times the double 180
+  (0x70b388) over the double of the float pi (0x70b080), stored, and a
+  negative yaw adds the float 360 (0x70b4c8), stored; a yaw from 0 up adds
+  0. The pitch is `atan2(z, sqrtf(x x + y y))`, the sum stored before the
+  root, times the double -180 (0x70b628) over the same pi, stored, plus
+  360 when negative, else plus 0, stored. Roll starts at 0. VERIFIED (the
+  instructions).
+- The roll (0x561b5e..0x561c9b) turns the second axis by `-yaw` about z
+  and then by `-pitch`, each radians stored and `fsincos`, each turned
+  word stored, and takes 0x55fc30 of it: `atan2(z, sqrtf(x x + y y))`
+  times -180 over pi, stored (-90 or 90 for a zero flat part). A turned
+  `y` from 0 up gives roll `-p`; else `p + 180` for a negative `p`, `p -
+  180` otherwise (the floats at 0x70b698, 0x70b728). VERIFIED (the
+  instructions).
+- The axis 0x561b00 builds lies flat: its first axis' `z` is +0, so the
+  pitch reads +0, and the second axis turned back has `z` +0 and `y` near
+  1, so the roll reads +0. The angles are `(0, yaw', 0)`, `yaw'` the
+  stored yaw's sine and cosine read back by `atan2` and moved into
+  [0, 360]. VERIFIED (the emulated run, 35 yaws: pitch and roll +0 on
+  every one).
+- `yaw'` is not the yaw plus a multiple of 360 to the bit. Of the 35, 180
+  reads 180.00002, -180 reads 179.99998, and 5 of the 12 random yaws in
+  -540..540 land 1 or 2 ulps off; 720.5 reads 0.49999. Each of the eight
+  placements' yaws read back to the bit. VERIFIED (the emulated run).
+
+`vcod_cod4::gunner_place::body_angles` ports it. The vectors' `turn` lines
+run 0x561b00 and 0x561b50 alone in `x87emu.py` on 27 yaws (zeros, the
+quarter turns, a yaw a step under 0, the logged yaw, random yaws), with
+the CRT's `atan2` and `sqrt` hooked, and the `case` lines run them inside
+the placement. `a_watched_gunner_is_placed_to_the_bit_as_iw3mp_places_him`
+matches every angle. VERIFIED (the emulated run).
+
+##### 9.2.3.2 The point trace's entities
+
+`CG_Trace` (0x45a230) calls 0x459ef0 with two trailing zero arguments.
+0x459ef0 clears the result, sets fraction 1, runs `CM_Trace` (0x4f4d30)
+on the world and returns on a fraction of 0. A box whose `maxs - mins`
+sums to 0 (the double at 0x70adf0) takes the point arm: the second zero
+argument skips 0x4f7eb0, and 0x459ea0 walks the client's entity sectors
+(0x459c60, the trees at 0x73e97c, the lists at 0x73994c), skipping the
+passed entity, into 0x459940 per entity. VERIFIED (the instructions).
+
+- The first zero argument leaves the walk's DObj flag (+0x2c) clear, so
+  0x459940 skips an entity with no `solid` (+0x164) and never reads a
+  model's surfaces. For one with a `solid` it runs the arm at 0x459b2e:
+  a brush model with `eFlags` 1 skipped, the contents off 0x459080 against
+  the mask, the bounds off 0x4590e0, culled by 0x4f6d00, then a brush
+  model at its angles or `CM_TempBoxModel` (0x4f3060) at zero angles
+  through `CM_TransformedBoxTrace` (0x4f54a0) at its origin. A fraction
+  under the result's replaces it, with the entity's number. VERIFIED (the
+  instructions). That is `CG_ClipMoveToEntity`'s arm (cod4-client-view.md
+  5.1). INFERRED (the same calls in the same order, read twice).
+- The placement's mask 0x2810011 meets `CONTENTS_BODY` (0x2000000) and
+  contents 1, so another player's capsule and a solid box or brush model
+  stop it; a script model's 0x2080 does not. VERIFIED (the mask, 0x459080).
+
+`play::cod4_predict::Solids::trace_client` runs the world through
+`ClipMap::trace_client` and folds the snapshot's solids but the gunner in
+as the prediction does, in vcod's server arithmetic for the solids, and
+`play::cod4_players` places the gunner off it. The solids' arithmetic
+parts from the client's by ulps at most. INFERRED (cod4-client-view.md
+5.1). `the_client_trace_meets_a_body_but_the_passed_one` holds the pass
+and the body. VERIFIED (the test).
+
+##### 9.2.3.3 The gun's `tag_weapon`
+
+0x434070 looks the tag up (0x57f2b0), returns 0 without it, and builds
+the skeleton through 0x4352e0, under a lock word at DObj+0x10 taken with
+`InterlockedCompareExchange` (the import at 0x691154). VERIFIED (the
+instructions). 0x4352e0 runs four calls:
+
+- 0x45b6b0: the skeleton is current when DObj+0x44 holds this frame's
+  count and the bone's bit is set at DObj+0x34; a new frame clears the
+  bits (DObj+0x14, 0x38 bytes) and allocates the matrices (DObj+0x48, 0x20
+  a bone). VERIFIED (the instructions).
+- 0x57de10: the bone and its ancestors, as part bits. VERIFIED (the
+  instructions).
+- 0x446d40: the pose by the type byte at cpose+2 (the jump table at
+  0x446df4, its index bytes at 0x446e04): a player 0x446280, an `ET_MG42`
+  (11) 0x446810, a helicopter or vehicle (12, 14) 0x4463a0. Then 0x4468b0,
+  then the ragdoll pose 0x5bb580 when cpose+0xc is set and cpose+0x10 or
+  +0x14 holds a handle. VERIFIED (the instructions). A turret never takes
+  a ragdoll handle. INFERRED.
+- 0x580190, `DObjCalcSkel`: `DObjCalcAnim` (0x5875f0) for the bones no
+  earlier call set, then each model's roots (0x57f550) and the rest
+  (0x57fbd0) in the client's arithmetic (`skel::calc_posed`). VERIFIED
+  (the instructions, the emulated run).
+
+The turret arm 0x446810 sets three control tags through 0x580910 (which
+skips a bone at 0xfe up or one already set, marks it at DObj+0x14 and
++0x24, and has 0x5809f0 write its local: `AnglesToQuat` 0x580a40, no
+translation, weight 0):
+
+- The angles are cpose+0x40 and +0x44 (pitch, yaw), or, when the byte at
+  cpose+0x4c is set, `AngleDelta` (0x561690) of the two floats cpose+0x40
+  points at against the gun's pitch and yaw (cpose+0x28, +0x2c).
+  VERIFIED (the instructions).
+- The tags are the bytes at cpose+0x4d, +0x4e and +0x4f, which 0x432be0
+  looks up off `scr_const` 0x1406f16, 0x1406f18 and 0x1406f20:
+  `tag_aim`, `tag_aim_animated` and `tag_flash` (their `SL_GetString`
+  calls at 0x4ebd8a..0x4ebe13). The first two take `(pitch, yaw, 0)`,
+  `tag_flash` `(cpose+0x48, yaw, 0)`: the stack slot holding the yaw is
+  not rewritten for the third call. VERIFIED (the instructions).
+  `tag_flash` is not on `tag_weapon`'s chain (`tag_origin`, `tag_dummy`,
+  `tag_aim`). VERIFIED (the zone).
+- 0x432be0 (called from the `ET_MG42` arm 0x432de0) fills those fields
+  each frame. With `pm_flags` 0x300 (0x794524) and the turret our view's
+  (0x794a10) it sets cpose+0x4c and points cpose+0x40 at 0x79b698.
+  Otherwise each of pitch, yaw and roll is `LerpAngle` of the previous
+  state's `lerp.u` (cent+0xb0) and the current one's (cent+0x120): the
+  difference stored, times the double 1/360 (0x70b4b8) stored, plus 0.5
+  stored and `floorf`, the turns less that times the double 360 (0x70b4b0)
+  stored, times `cg.frameInterpolation` (0x794458) plus the previous
+  angle, stored. VERIFIED (the instructions, the emulated run).
+
+0x4468b0 builds the roots. When any root bone's bit was clear before the
+arm ran, it takes the gun's angles (cpose+0x28) through `AnglesToAxis`
+(0x5635c0) and `AxisToQuat` (0x562980). Each root up to
+`numRootBones - 1` whose bit was clear before the arm and is still clear
+at DObj+0x14 gets the bit, that quat, the translation `origin
+(cpose+0x1c) - view` (0x797648), each component stored, and weight 0. A
+root the arm set composes the entity's turn onto its local instead
+(0x446a30..0x446cbf). VERIFIED (the instructions). The bit test at 0x4469d9 reads a mask the
+loop rotates with the root index, so every root under 32 passes it.
+VERIFIED (the instructions).
+
+`AxisToQuat` (0x562980) builds four candidates, each word stored:
+`(m12 - m21, m20 - m02, m01 - m10, ((m11 + m00) + m22) + 1)`, then
+`(m20 + m02, m21 + m12, ((m22 - m11) - m00) + 1, z0)`, `(((m00 - m11) -
+m22) + 1, m10 + m01, x1, x0)` and `(y2, ((m11 - m00) - m22) + 1, y1, y0)`.
+It takes the first whose squared length, summed in doubles and stored,
+is at least 1, else the last; then `1 / sqrt` of the length, the root
+(0x68aec0) and the quotient stored, times each word, stored. VERIFIED
+(the instructions, the emulated run).
+
+`DObjCalcAnim` with no tree gives a root the identity and a non-root its
+`XModelQuat` shorts times the double 1/32767 (0x70b2a0), stored, as the
+server's (0x5876fa..0x587883). VERIFIED (the instructions). The gun's tree
+is not empty: 0x432a40 builds a three-node tree off the weapon's
+`idleAnim` (`WeaponDef`+0x54) and `fireAnim` (+0x5c), and 0x432be0 calls
+0x5847f0 with 1, 0.1 (the float at 0x6b72dc) and 1 on anim 2, the fire
+anim, while `eFlags` has 0x40 and the turret is not our view's, else on
+anim 1. VERIFIED (the instructions). 0x5847f0 sends that anim to weight 1
+over 0.1 s and the other toward 0 (9.2.3.3.1). VERIFIED (the
+instructions, the emulated run). `saw_bipod_crouch_mp`'s idle, `saw_gunner_idle`, names
+only the gunner's bones (`j_*`, `tag_weapon_chest`), none of
+weapon_saw_mg_setup's, so an idle gun's bones take the no-tree locals.
+VERIFIED (the zone). Its fire anim, `saw_gunner_firing_mg`, names
+`tag_dummy`, `tag_aim`, `tag_weapon` and eight more; on `tag_weapon`'s
+chain each is a part with no quat and no shift, and only `mg01`,
+`tag_pivot` and `bi_base` turn or shift. VERIFIED (the zone). Of every
+clip in the stock MP zones named for a gunner or a turret, it alone names
+a bone of that chain. VERIFIED (the zones).
+
+0x434070's axis (0x4340c5..0x4341c4): the quat's words times the weight
+(+0x1c), each stored; the ten products `x xt`, `y xt`, `xt z`, `xt w`, `y
+yt`, `yt z`, `yt w`, `zt z`, `zt w` each stored; the rows `(1 - (zz +
+yy), xy + zw, xz - yw)`, `(xy - zw, 1 - (zz + xx), yz + xw)` and `(xz +
+yw, yz - xw, 1 - (xx + yy))`, the sums kept, each element stored. The
+origin is the translation plus the view origin, each stored. VERIFIED
+(the instructions, the emulated run). The server's
+`G_DObjGetWorldTagMatrix` keeps five of those products on the stack
+(`skel::AnimMat::axis`).
+
+`vcod_cod4::gunner_place::tag_weapon_world` ports the build and
+`lerp_angle` the barrel's lerp; `BodySource::gun_skel` gives the gun's
+bones, and `play::cod4_players` builds the tag about the frame's camera
+position. `tools/re/cod4_gun_tag_client.py` runs 0x434070 itself in
+`x87emu.py` at 53 bits on twelve cases over weapon_saw_mg_setup
+(`crates/cod4/tests/fixtures/gunner_place/gun-tag-vectors.txt`): the
+barrel level, at an arc, aimed and rolled, the gun turned and tilted, the
+view far off and at the gun, and `AxisToQuat`'s four branches (yaw, roll
+and pitch near 180). It hooks only the bone lookup, the lock, `_chkstk`
+and the CRT's `sqrt`, and runs 0x432be0 on five barrel lerps.
+`a_gun_tag_is_built_to_the_bit_as_iw3mp_builds_it` matches every origin
+and axis word and every lerp. VERIFIED (the emulated run). The server's
+skeleton arithmetic (`calc_posed` in `Cod4Arith::Server`) parts from it
+on the second case by an ulp in two axis words. VERIFIED (the test run
+so).
+
+The tag matches retail's to the bit only when vcod's view origin, the
+gun's lerped origin and angles and `cg.frameInterpolation` do.
+`Cod4Players::view_origin` is the drawn camera's position before
+`Cod4Client::pump` moves it to a manned gun's `tag_player`
+(cod4-client-view.md 13), so while our view is on a gun the other
+gunners' tags are built about the playerstate's eye instead. INFERRED
+(the order in `pump`). The gun our view mans (cpose+0x4c set) takes
+`AngleDelta` (0x561690, stored) of the drawn view's pitch and yaw against
+the gun's (0x44681e..0x446851): `vcod_cod4::gunner_place::manned_barrel`,
+off the view angles the client draws. VERIFIED (the instructions). That
+those are retail's `refdefViewAngles` to the bit is INFERRED.
+
+###### 9.2.3.3.1 The gun's anim tree
+
+The tree's frame on 1.7's client, in the order the frame runs it:
+
+- 0x451cd0, early in the frame (called at 0x45296c), steps every
+  snapshot entity's DObj tree through 0x583bf0 by `cg.frametime`
+  (0x79445c) times the double 0.001 (0x70af98), stored. VERIFIED (the
+  instructions). 0x583bf0 is the step cod4-player-anims.md 12 reads for
+  the view weapon. VERIFIED (the call).
+- The entity pass (0x433e09..0x433eba) holds back a player whose client
+  info names a linked entity (+0x4c0 not 0x3ff) and adds him after every
+  other entity, so a gun's 0x432be0 runs before its gunner's 0x444c70
+  reads `tag_weapon`. VERIFIED (the instructions). That +0x4c0 is the
+  gun a gunner mans is INFERRED.
+- 0x5847f0 (`XAnimSetCompleteGoalWeight`, INFERRED name) calls 0x5848e0,
+  then walks the anim's ancestors, each one's goal set to 1 over the
+  blend, up to one whose anim index (+0x10) is 0 (0x584868). The gun's
+  anims are children of anim 0, so the walk does nothing. VERIFIED (the
+  instructions).
+- 0x5848e0 floors a goal under the float 0.001 (0x70b278) to 0, finds the
+  anim's info (0x583a20) or makes one (0x584360, zeroed) even for a goal
+  of 0, then runs 0x5845a0 and 0x584a80 (cod4-player-anims.md 12). With
+  its restart argument 0, as here, it does not restart. VERIFIED (the
+  instructions).
+- 0x5845a0 takes `s`, the largest of `|goal - w|` for the anim (the
+  difference stored, `fabs` 0x401000 stored) and each sibling's weight,
+  each compared through its stored difference. The blend's seconds are `s
+  * goalTime`, stored. Each sibling's goal goes to 0; its seconds become
+  those, or stay its own when its goal was 0 already and its own are
+  fewer; when the seconds are 0 its weight goes to 0 at once and +0x34 is
+  set. VERIFIED (the instructions, 0x5845a0..0x584743).
+- The root's info, made when the first anim under it is (0x584250), starts
+  at weight 1, goal 1 and rate 1 (0x584275..0x5842ad), so its children's
+  times run. VERIFIED (the instructions). 0x5840e0 links a new info among
+  its siblings in anim order. VERIFIED (the instructions).
+- `DObjCalcAnim` walks the tree from the root at weight 1 (0x5876f0);
+  each leaf (0x586b20) reads its clip at info +0x14 and its bone remap off
+  the base at 0x14e8a04, 12 bytes a step from info +0x12: a count of
+  users, the bones' mask, their count, then each clip bone's DObj bone.
+  VERIFIED (the instructions, the emulated run).
+
+So a gun that starts firing has its fire node at weight 0.001 and both
+nodes blend linearly over 0.1 s; while the fire node is alone it is
+walked at weight 1. `saw_gunner_firing_mg`'s parts on `tag_weapon`'s chain
+add a weight to `w` and nothing else, and the root's fold leaves a bone of
+no shift weight alone, so `tag_dummy` and `tag_weapon` take `(0, 0, 0,
+w)` locals: `tag_weapon` comes out the same to the bit as an idle gun's in
+every emulated case. VERIFIED (the emulated run).
+
+`vcod_cod4::xanimtree::FlatTree::set_complete_goal_weight` ports 0x5848e0
+and 0x5845a0, and `vcod_cod4::gunner_place::GunTree` the frame: the step,
+then the goal. `GunTree::sampled` samples it through `xanimcalc::calc` in
+the client's arithmetic, and `tag_weapon_world` takes those locals for the
+bones no earlier call set. `cod4_client` keeps a tree per drawn gun,
+stepped once a draw by the render time's ms. `tools/re/cod4_gun_tag_client.py`
+runs the tree in `x87emu.py` with the info pool and its free list built and
+only the clip's model list and remap (0x5812a0, 0x581330) hooked: each
+frame of a 21-frame burst at 16 ms and of a 16-frame uneven run that starts
+firing, every node's time, goal time, goal and weight; and 0x434070 over
+that tree at 13 of those frames, the fire node on `saw_gunner_firing_mg` as
+the zone names it and on the same streams renamed so that `mg01`'s keyed
+quat and shift fall on `tag_weapon` and `tag_pivot`'s held quat on
+`tag_dummy`. `a_firing_guns_tree_and_tag_run_to_the_bit_as_iw3mp_runs_them`
+matches every word. VERIFIED (the emulated run). The renamed clip puts the
+tag 0.29 to 0.78 units off where the same pose puts an idle gun's.
+VERIFIED (the emulated run).
 
 ### 9.3 The live grenade's throw back
 

@@ -254,6 +254,8 @@ fn a_watched_gunner_stands_on_his_gun() {
                 barrel: [0.0, barrel, 0.0],
             },
             tags: (tag("tag_aim"), tag("tag_weapon")),
+            skel: Some(src.gun_skel("weapon_saw_mg_setup").unwrap()),
+            sampled: Vec::new(),
             rotate_inc: weapons["saw_bipod_crouch_mp"].rotate_inc,
         };
         let mut players = Cod4Players::default();

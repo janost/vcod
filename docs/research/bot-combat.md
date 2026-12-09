@@ -849,14 +849,16 @@ ended). VERIFIED (measured, ours, `bot_match`, 2026-10-21):
   wherever they lay killed nobody: 718 thrown, 0 grenade kills.
 - `dm` frags still hit almost nobody (9 of 1052). INFERRED: with no
   teams every enemy in sight is a candidate, so a throw lands in front of
-  him and he notices it.
+  him and he notices it. Section 12 fixed the misses; 6.5.1 re-measures.
 - `tdm`'s `stalled` rises 24% while `dm`'s holds. INFERRED: bots stand
-  through a throw's switch and hold, and through quiet reloads.
+  through a throw's switch and hold, and through quiet reloads. 6.5.1
+  finds no such rise on the split `stalled`.
 
 The lob probe flies the frag to its burst. `Server::lob_probe` takes a lob
 only when the frag, flown by the missile code from the release to the end
 of its fuse (`Missiles::predict_flight`: `Missile::step` against the
-world, no bodies or models), stays farther than its `explosionRadius`
+world and, on a `bas` level, the bases' script models since 6.5.2; no
+bodies), stays farther than its `explosionRadius`
 from the thrower's box at every frame the fuse can end on: from
 `COOK_MOST_MS` (2250 ms) short of the full fuse for a UO cook, at the full
 fuse elsewhere. Section 12 replaced the old arc check (which ended at the
@@ -877,6 +879,147 @@ first contact) with this.
   507. `bot_match` `UO=1 MAPS=mp_cassino,mp_kursk BOTS=10` seeds 1 to 8:
   thrown 176 to 151, hits 74 to 46, grenade kills 7 to 5, kills 1613 to
   1586; `suicides` (43 and 47) counts every self-kill, not split by cause.
+
+#### 6.5.1 Frags, quiet reloads and launchers re-measured (2026-12-08)
+
+6.5 left three questions: `dm` frags that hit almost nobody, a `tdm`
+`stalled` rise put on throws and quiet reloads, and no launcher fetch
+outside `bas`. Each re-measured on master e61937ee, release `bot_match`
+and `bot_vehicles`, `COD_DIR` at 1.1 or stock UO paks. The arms marked
+throwaway were builds kept off master. None of the three called for a
+change.
+
+Frag hits. VERIFIED (measured, ours):
+
+| Run | Matches | Thrown | Hits | Grenade kills | Hits a throw | Kills a throw |
+|---|---|---|---|---|---|---|
+| `dm` mp_carentan, mp_harbor, mp_depot, 10 bots, 12 000 ticks, seeds 1..=8 | 24 | 968 | 264 | 92 | 0.27 | 9.5% |
+| the same, noticing off (throwaway) | 24 | 940 | 305 | 119 | 0.32 | 12.7% |
+| `tdm` mp_carentan, 10 bots, 6 000 ticks, seeds 1..=32 | 32 | 611 | 449 | 72 | 0.73 | 11.8% |
+| `tdm` mp_ship, 10 bots, 12 000 ticks, seeds 1..=72 | 72 | 1 357 | 853 | 212 | 0.63 | 15.6% |
+
+- The 9 hits of 1052 throws are gone: section 12's pin and lob fixes
+  took `dm` to 264 of 721 the same day, and master holds it. By map,
+  thrown / hits / kills: mp_carentan 338 / 62 / 17, mp_harbor 288 / 109
+  / 48, mp_depot 342 / 93 / 27. VERIFIED (measured, the table).
+- Noticing off (`notices_frag` false for every frag but the bot's own)
+  lifts `dm`'s hits a throw from 0.27 to 0.32 and its kills a throw from
+  9.5% to 12.7%. VERIFIED (measured, the table). INFERRED: 6.5's guess
+  that a `dm` target notices the throw explains a small part of the gap
+  to `tdm`; kills a throw differ less than hits a throw, so a `tdm` blast
+  likely lands among a side that moves together and wounds more bodies.
+  `bot_match` counts a hit per body, so bodies per throw are not read.
+  Noticing stays.
+
+Stalls. VERIFIED (measured, ours):
+
+- On the split column (section 1, "History of the stall column"),
+  master's `tdm` mp_carentan seeds 1..=32 read 0 `stalled`, and `dm`'s
+  24 matches above 7 bot-ticks.
+- A throwaway build with no throw started and no quiet reload, `tdm`
+  mp_ship, 10 bots, 12 000 ticks, seeds 1..=216: 413 `stalled` bot-ticks
+  in 15 matches against master's 186 in 13, kills 39 106 against 38 858,
+  falls 25 against 19. INFERRED: throws and quiet reloads add no stalls;
+  6.5's 24% was the held part of the old column.
+
+Launchers outside `bas`. VERIFIED (measured, ours, `bot_vehicles` UO
+mp_cassino `tdm`, `ON_ONLY=1`, 1 800 ticks, seeds 0..=127):
+
+- Master: 1750 kills, 691 off vehicle guns, no rocket fired on foot at
+  an enemy hull. No bot outside `bas` holds a launcher, though mp_cassino
+  lays 15 `mpweapon_panzerfaust` (VERIFIED, the map's entities in
+  `pakuo00.pk3`).
+- Two throwaway arms. A bot on foot with no rocket, off every objective
+  mode, while an enemy crews a vehicle, fetches the nearest loaded
+  launcher lying within a reach, with `bas`'s tap, swap and pass-over
+  rules:
+
+| Arm | Kills | Vehicle-gun kills | Rockets at armor | Wrecks | Boardings | Seated bot-ticks |
+|---|---|---|---|---|---|---|
+| master | 1750 | 691 | 0 | 113 | 798 | 403 608 |
+| within 1000 | 1075 | 245 | 197 | 45 | 496 | 324 917 |
+| within 400, none with a vehicle to board | 1491 | 482 | 185 | 126 | 758 | 376 426 |
+
+- One standard error of the 128-match kill sum: 43, 54 and 47. Both arms
+  lose kills by 6 standard errors or more. VERIFIED (measured, the
+  table).
+- Not taken. The wide arm takes bots off the vehicles (boardings fall
+  38%) and wrecks fewer hulls. The narrow arm's 185 rockets add 13
+  wrecks, inside the noise of 113; the vehicle-gun kills fall with the
+  fighting. INFERRED (the table).
+
+#### 6.5.2 A held `bas` room's frag goes in by the stair (2026-12-09)
+
+`Bot::room_frag` (bot-objectives.md 7.2, "bas, a held room") throws one
+frag at a charge whose room a teammate died in before the bot goes in.
+On master e61937ee it almost never threw one. Runs: release `bot_match`,
+stock UO paks, `GAMETYPE=bas BOTS=4 TICKS=38000
+SET=scr_bas_basehealth=24500`, seeds 1..=8 on the five stock `bas` maps.
+
+Why none went in. VERIFIED (measured, ours, a print-only trace on
+e61937ee, each tick a bot heading for a charge was within 900 units of
+it):
+
+- The case arises on every map. Bot-ticks with a held room's charge
+  within 900: mp_kursk 2873, mp_foy 793, mp_italy 49, mp_ponyri 8733,
+  mp_rhinevalley 3045.
+- `Server::lob_probe` found a lob into a held room only from 500 to 800
+  units out (239 bot-ticks), never inside 500.
+- `Missiles::predict_flight` flew the probe's frag against the world
+  alone, and a `bas` bunker is script models (`Server::bot_breach_models`,
+  the shot models by a base). In a diagnostic test on mp_kursk's charge
+  at (-6576, -12016, 796) every probed frag flew through the bunker's
+  roof and walls: the 500 to 800 lobs went through it, and from the stair
+  head the reach filter (no bounce) and `LOB_MISS` (150) cut every throw.
+- Letting a burst that `CanDamage` hides from the thrower count as clear,
+  alone, moved the lobs found inside 500 from 0 bot-ticks to 5.
+
+The change (`Server::lob_probe`, `room` and `toward`):
+
+- On a `bas` level the probe flies against the bases' models
+  (`Cod1Module::bot_lob_models`, gathered each tick a bot holds a frag),
+  every throw included.
+- A room's frag also tries the yaw toward the bot's next waypoint, down
+  the stair; flies every pitch, bounces and all, with no reach filter;
+  may go off anywhere in the room (`ROOM_MISS` 300 across, `ROOM_DEPTH`
+  64 up or down of the charge); and a point of its flight inside the
+  radius counts as clear when `combat::can_damage` from it to the
+  thrower is 0.
+- A real frag's flight is untouched: `Missile::step` and
+  `Missiles::fire_grenade` did not change, and `predict_flight` is called
+  only from `Server::lob_probe` and the tests. VERIFIED (the diff and its
+  callers).
+
+Before and after. `room` is `bot_match`'s count of frags let go into a
+held room; master's column comes from a build that adds only the count
+and reads the same rows as master. VERIFIED (measured, ours):
+
+| Set | Matches | Thrown | Room | Own | Team | Stalled | Kills | Deaths |
+|---|---|---|---|---|---|---|---|---|
+| `bas_rounds` (mp_foy, mp_kursk) master | 16 | 48 | 1 | 6 | 2 | 5147 | 197 | 207 |
+| `bas_rounds` after | 16 | 40 | 7 | 8 | 3 | 5371 | 226 | 237 |
+| `rf_bas` (mp_italy, mp_ponyri, mp_rhinevalley) master | 24 | 114 | 2 | 8 | 2 | 59608 | 290 | 317 |
+| `rf_bas` after | 24 | 91 | 6 | 8 | 0 | 67122 | 289 | 316 |
+
+- Room frags rise from 3 to 13 in 40 matches. By map, master to after:
+  mp_foy 0 to 1, mp_kursk 1 to 6, mp_italy 1 to 0, mp_ponyri 1 to 3,
+  mp_rhinevalley 0 to 3. VERIFIED (measured, the table).
+- Match by match (`compare.sh`'s sign test): stalled better 10, worse
+  6, same 24; deaths less kills better 11, worse 9, same 20; falls 0 and
+  0. No regression. VERIFIED (measured, the table's runs).
+- mp_ponyri holds 66 956 of the 67 122 stalled (58 931 of 59 608 on
+  master) and swings both ways (seed 1: 613 to 11 599, seed 4: 11 675 to
+  5 166). INFERRED: re-rolled matches, not the throw.
+- Throws fall 162 to 131. INFERRED: every lob on a `bas` level now meets
+  the bunkers, so the lobs the probe once found through one are gone.
+- On the branch merged with master's graph built without the vehicles'
+  collmaps (bot-navigation.md 3.13.89), against the same master rows:
+  room frags 7 and 8 (15 in 40 matches), stalled better 13, worse 13,
+  same 14; deaths less kills better 16, worse 6, same 18; falls 0 and 0.
+  VERIFIED (measured, ours).
+- Off `bas` nothing moves: the canary's 108 matches over the core sets
+  (1.1, UO and CoD4) read the same stalled, gated, kills, deaths,
+  suicides and falls as master, match for match. VERIFIED (measured, ours, `measure.sh --canary e61937ee`).
 
 ### 6.6 Aim and footwork: `tdm` and `dm`, 12 and 10 bots (2026-10-21)
 

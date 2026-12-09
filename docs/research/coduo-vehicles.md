@@ -2659,6 +2659,50 @@ hull".
   local capture (29550 to 76000) sits within 0.01 of retail's and the
   silhouette cell matches.
 
+#### 13.7.1 The drawn rider's left seat nodes
+
+Section 14, "The seat blend's ramp", has the server's legs change clear the
+old anim alone, so a node left keeps its leaves' goals. The UO cgame does
+the same:
+
+- **The legs change.** The cgame's anim setter 0x30003a90 (the 400 ms
+  window's store at 0x30003b75..0x30003b85, after the crouch and prone class
+  tests 0x30003a00 and 0x30003a40, masks 0xc4 and 0x308) clears the old
+  anim through trap 0x89 with the tree (`ci+0x4c4`), the old anim less the
+  toggle and the blend time times 0.001 (0x30003d02..0x30003d33) (VERIFIED
+  (the instructions)).
+- **Trap 0x89.** `CoDUOMP.exe`'s cgame syscall switch (0x401f53, table
+  0x404ae8, `Bad cgame system trap` its default) sends 0x89 to 0x49b4f0,
+  0x8a to 0x49b5f0 and 0x8b to 0x49b620 (VERIFIED, the table's bytes and
+  the cases 0x403df8, 0x403e20, 0x403e47). 0x49b4f0 writes one node's
+  record: weight, goal and goal time all 0 when 0x49b3f0 or 0x49b430
+  returns 0, else goal 0 with the time, and calls no clear on a child
+  (VERIFIED (the instructions), 0x49b4f0..0x49b58f). The two tests read as
+  1.1d's "the node's or an ancestor's weight reads 0" (`cod11-movers.md`
+  15.7.4) (INFERRED, the shape). 0x49b590 clears a node, then recurses into each
+  child; 0x49b5f0 runs it on the node, 0x49b620 on each child of the node
+  alone (VERIFIED (the instructions)). So 0x89 is the node-only clear, 0x8a
+  the tree's and 0x8b the strict one, the server's 0x57, 0x56 and 0x58
+  (INFERRED, the shapes).
+- **The seat blend.** The cgame's seat placement 0x30032fe0 clears the
+  current legs anim's children (`ci+0x390` less the toggle, time 0) with
+  trap 0x8b through 0x3003e780 before each arm's goals (0x300330c9..
+  0x300330fb, and nine more calls in 0x30033204..0x30033f02) (VERIFIED (the
+  instructions)). Nothing clears a node the legs left.
+- So a node a legs change left keeps its leaves at the goals last set under
+  it while its clip fades, and keeps them after; a return sets new goals
+  over one frame (section 9, "Other riders") (INFERRED, from the three
+  above). A drawn rider after a seat change, or a jeep driver's
+  driving/idle toggle, blends at goal weights on both nodes.
+- **vcod.** `entities.rs` `SeatLeaves` kept only the node the last change
+  left, so a third node entered while the first still faded (a driver's
+  toggle just ahead of a seat change) dropped the first's leaves and its
+  clip played the tree's own weights. It now keeps every left node's last
+  goals, newest first; a listed node with no weighted layer poses nothing.
+  `a_seat_change_keeps_the_left_nodes_leaves` pins it. The leaf times are
+  not modelled on the client: it samples a seat leaf at its legs layer's
+  seconds where the server steps node times (`SeatRamp::leaf_times`).
+
 ### 13.8 The silhouette run's spawn, trigger and times
 
 - **Retail's spawn point.** The probe logs each spawn's pick: `log_spawns`

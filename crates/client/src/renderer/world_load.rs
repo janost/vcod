@@ -78,6 +78,9 @@ pub(super) struct WorldGpu {
     /// Per soup, whether it is a static model's LOD past 0: the cached
     /// casters and the unculled view draw LOD 0 alone.
     pub(super) coarse_lod: Vec<bool>,
+    /// A CoD1 world, whose far plane (`r_zfar` or a linear fog's end)
+    /// culls the walk (cod11-shader-scripts.md 8.4.1).
+    pub(super) cod1: bool,
     /// The world's sky soups and their boxes (`sun::sky_drawn`).
     pub(super) sky_soups: Vec<(usize, (glam::Vec3, glam::Vec3))>,
     /// Per model, whether its soups draw with the world this frame. A
@@ -1403,6 +1406,31 @@ impl Renderer {
                 flare,
             });
         }
+        // `r_flares` 2 and 3's dlight flares draw `flareShader` (0x4fdb94)
+        if fs.game() == vcod_common::game::Game::Cod1 {
+            let sh = self.shader_lib.get(crate::corona::SHADER);
+            let path = self
+                .shader_lib
+                .image(crate::corona::SHADER)
+                .map(str::to_string);
+            match path.filter(|p| assets::resolve_bundle_image(fs, p).is_some()) {
+                Some(path) => {
+                    let rule = ImageRule::world_or_bare(&self.textures, sh);
+                    let view =
+                        upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
+                    self.light_flares = Some(crate::light_flare::LightFlareGpu::new(
+                        device,
+                        (self.world_format, self.samples),
+                        &view,
+                        &self.tex_samplers,
+                    ));
+                }
+                None => log::info!(
+                    "no {} image, drawing no dlight flares",
+                    crate::corona::SHADER
+                ),
+            }
+        }
 
         // Retail's sorted shader list over the map's shaders (shader doc 5):
         // one shader per (material, lightmap), registered in batch order,
@@ -1662,6 +1690,7 @@ impl Renderer {
                 }
                 c
             },
+            cod1: fs.game() == vcod_common::game::Game::Cod1,
             sky_soups: bsp
                 .models
                 .first()
@@ -1758,6 +1787,7 @@ impl Renderer {
         self.marks.unload();
         self.coronas.clear();
         self.sky = None;
+        self.light_flares = None;
         self.dynamic.handles.clear();
         self.dynamic.epoch = self.dynamic.epoch.wrapping_add(1);
         self.dynamic.models.clear();

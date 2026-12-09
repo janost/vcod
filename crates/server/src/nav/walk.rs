@@ -131,7 +131,20 @@ pub(super) fn body(p: Vec3, yaw: f32) -> PlayerState {
     ps
 }
 
-/// `f` over `items` on every core (all but one under [`SPARE_CORE`]),
+/// `VCOD_NAV_THREADS=<n>`: the most workers a graph build's pass starts.
+/// Unset, 0 or not a number: the cores.
+fn nav_threads_cap() -> Option<usize> {
+    static CAP: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    *CAP.get_or_init(|| {
+        std::env::var("VCOD_NAV_THREADS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n| n > 0)
+    })
+}
+
+/// `f` over `items` on every core (all but one under [`SPARE_CORE`]), up to
+/// `VCOD_NAV_THREADS`,
 /// results in `items` order. A cancelled [`NavJob`]'s build unwinds here,
 /// at its next pass or flood layer.
 pub(super) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
@@ -142,6 +155,7 @@ pub(super) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
         std::panic::resume_unwind(Box::new(Cancelled));
     }
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let cores = nav_threads_cap().map_or(cores, |cap| cores.min(cap));
     let threads = if SPARE_CORE.get() {
         cores.saturating_sub(1).max(1)
     } else {

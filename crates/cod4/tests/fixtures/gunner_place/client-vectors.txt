@@ -4,8 +4,10 @@
 # float's bits. `leaf` rows are crouchSAWgunner_aim's (legs 0x35) column
 # leaves at time 0 in engine order: translation, then the delta quat's
 # z and w words. `case`: tag_weapon's world origin and axis[0] x y, the
-# gun's origin and angles, the gunner's origin. `out`: the origin, the
-# body yaw, the trace start's z, the goal weights (row:w/col:w,...).
+# gun's origin and angles, the gunner's origin. `turn`: a body yaw for
+# 0x561b00 and 0x561b50 alone. `out`: the origin, the body yaw, the
+# body's angles after the round trip, the trace start's z, the goal
+# weights (row:w/col:w,...); a turn's angles.
 inc 41700000
 leaf 0 0 c1a94b3b 410ada5b c217c433 4643ec00 46ec8200
 leaf 0 1 c190c7ef 41725fd6 c217c433 46048400 46f74400
@@ -36,11 +38,65 @@ case high tag c4388556 4287e210 43951be0 axis 3f800000 00000000 gun c4340000 428
 case low tag c4388556 4287e210 43951be0 axis 3f800000 00000000 gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 player c43c8323 4296be77 43480000
 case tiny-frac tag c4388556 4287e210 43951be0 axis 3f7dd073 be0586a3 gun c4340000 42880000 43910000 angles 00000000 00000000 00000000 player c43c8323 4296be77 43810800
 case turned tag 43f717e4 c2bf6174 42415f02 axis bf7f605c bd8edc7b gun 44001000 c2c10000 42208000 angles 40200000 432a0000 00000000 player 43f04000 c2b58000 41080000
-out logged-1 origin c43c484b 429a4c49 43811000 yaw c0efe276 trace 43910000 weights 0:3efb174f/3:3f342000,4:3e97c000;1:3f027458/3:3f342000,4:3e97c000
-out logged-2 origin c438c172 42c70670 43811000 yaw c0f01910 trace 43910000 weights 0:3efb174f/0:3e99ffe6,1:3f33000d;1:3f027458/0:3e99ffe6,1:3f33000d
-out yaw-45 origin c438a83f 42c7a7d6 43810800 yaw c0f00058 trace 43910000 weights 0:3ef382b8/0:3f000000,1:3f000000;1:3f063ea4/0:3f000000,1:3f000000
-out yaw45 origin c43c1f69 424c532b 43810800 yaw 3acf0000 trace 43910000 weights 0:3ef382b8/6:3f800000;1:3f063ea4/6:3f800000
-out high origin c43c96c8 42952480 43960000 yaw c0f00062 trace 43910000 weights 0:3f800000/3:3f000000,4:3f000000
-out low origin c43b3ddb 42971ef5 43480000 yaw c0f00062 trace 43910000 weights 2:3f800000/3:3f000000,4:3f000000
-out tiny-frac origin c43bf000 429ae75a 43810800 yaw c0efc28f trace 43910000 weights 0:3ef382b8/3:3f7fdf3c,4:00000000;1:3f063ea4/3:3f7fdf3c,4:00000000
-out turned origin 43ffd580 c2ca1909 411f001e yaw c3457fc6 trace 42208000 weights 0:3f63e1f8/4:3f111118,5:3eddddd0;1:3de0f040/4:3f111118,5:3eddddd0
+turn zero 00000000
+turn neg-zero 80000000
+turn right 42b40000
+turn left c2b40000
+turn back 43340000
+turn neg-back c3340000
+turn three-quarter 43870000
+turn near-full 43b3feb8
+turn tiny-neg b58637bd
+turn ulp-neg 80000001
+turn logged c0f00000
+turn half 42360000
+turn neg-135 c3074000
+turn wrap 44342000
+turn neg-wrap c3c80000
+turn rand-0 43c03510
+turn rand-1 43a242e6
+turn rand-2 42cab39e
+turn rand-3 43d0fc2c
+turn rand-4 43827100
+turn rand-5 43a74632
+turn rand-6 c394a4fe
+turn rand-7 440091b1
+turn rand-8 43109dbe
+turn rand-9 427aaef3
+turn rand-10 c267c1ad
+turn rand-11 c369f759
+out logged-1 origin c43c484b 429a4c49 43811000 yaw c0efe276 angles 00000000 43b04076 00000000 trace 43910000 weights 0:3efb174f/3:3f342000,4:3e97c000;1:3f027458/3:3f342000,4:3e97c000
+out logged-2 origin c438c172 42c70670 43811000 yaw c0f01910 angles 00000000 43b03f9c 00000000 trace 43910000 weights 0:3efb174f/0:3e99ffe6,1:3f33000d;1:3f027458/0:3e99ffe6,1:3f33000d
+out yaw-45 origin c438a83f 42c7a7d6 43810800 yaw c0f00058 angles 00000000 43b03fff 00000000 trace 43910000 weights 0:3ef382b8/0:3f000000,1:3f000000;1:3f063ea4/0:3f000000,1:3f000000
+out yaw45 origin c43c1f69 424c532b 43810800 yaw 3acf0000 angles 00000000 3acf0000 00000000 trace 43910000 weights 0:3ef382b8/6:3f800000;1:3f063ea4/6:3f800000
+out high origin c43c96c8 42952480 43960000 yaw c0f00062 angles 00000000 43b03ffe 00000000 trace 43910000 weights 0:3f800000/3:3f000000,4:3f000000
+out low origin c43b3ddb 42971ef5 43480000 yaw c0f00062 angles 00000000 43b03ffe 00000000 trace 43910000 weights 2:3f800000/3:3f000000,4:3f000000
+out tiny-frac origin c43bf000 429ae75a 43810800 yaw c0efc28f angles 00000000 43b040f6 00000000 trace 43910000 weights 0:3ef382b8/3:3f7fdf3c,4:00000000;1:3f063ea4/3:3f7fdf3c,4:00000000
+out turned origin 43ffd580 c2ca1909 411f001e yaw c3457fc6 angles 00000000 4322803a 00000000 trace 42208000 weights 0:3f63e1f8/4:3f111118,5:3eddddd0;1:3de0f040/4:3f111118,5:3eddddd0
+out zero angles 00000000 00000000 00000000
+out neg-zero angles 00000000 00000000 00000000
+out right angles 00000000 42b40000 00000000
+out left angles 00000000 43870000 00000000
+out back angles 00000000 43340001 00000000
+out neg-back angles 00000000 4333ffff 00000000
+out three-quarter angles 00000000 43870000 00000000
+out near-full angles 00000000 43b3feb8 00000000
+out tiny-neg angles 00000000 43b40000 00000000
+out ulp-neg angles 00000000 00000000 00000000
+out logged angles 00000000 43b04000 00000000
+out half angles 00000000 42360000 00000000
+out neg-135 angles 00000000 4360c000 00000000
+out wrap angles 00000000 3efffead 00000000
+out neg-wrap angles 00000000 43a00000 00000000
+out rand-0 angles 00000000 41c350ff 00000000
+out rand-1 angles 00000000 43a242e6 00000000
+out rand-2 angles 00000000 42cab39e 00000000
+out rand-3 angles 00000000 4267e161 00000000
+out rand-4 angles 00000000 43827100 00000000
+out rand-5 angles 00000000 43a74632 00000000
+out rand-6 angles 00000000 427ad80e 00000000
+out rand-7 angles 00000000 431a46c3 00000000
+out rand-8 angles 00000000 43109dbe 00000000
+out rand-9 angles 00000000 427aaef3 00000000
+out rand-10 angles 00000000 439707ca 00000000
+out rand-11 angles 00000000 42fc114f 00000000

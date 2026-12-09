@@ -225,7 +225,7 @@ pub(super) fn draw_ent_stages(
 /// same one-stage skin and bind group, its indices following on. One draw
 /// over their joined range rasterizes the same triangles in the same
 /// order. `stops` are the item indices something else happens before
-/// (a split, the dlights), which a run never crosses.
+/// (a split, a depth copy), which a run never crosses.
 /// `surfaces` and `skins` are the model's, by surface.
 pub(super) fn ent_run(
     items: &[SortedItem],
@@ -453,6 +453,10 @@ pub struct DynamicModelInstance {
     /// `shaderTime` (a UO vehicle's treads and tyres); `None` runs the
     /// frame's.
     pub shader_time: Option<f32>,
+    /// The refEntity scale (+0x40) the LOD distance is divided by, 0 for
+    /// none: an effect's debris model's size, 0 for every entity
+    /// (xmodel-v14-format.md 5.3.2).
+    pub lod_scale: f32,
 }
 
 /// Per-instance vertex data. `bone_base` 0 is the shared identity block.
@@ -535,7 +539,7 @@ pub(super) struct Cod4EntityLight {
     kept: Vec<(LightKey, vcod_common::mapworld::EntityLight)>,
     /// Last frame's sets and blocks, by set: set `i` is `kept[i]` packed
     /// for its block at `identity`'s bits.
-    sets: Vec<GpuLightSet>,
+    pub(super) sets: Vec<GpuLightSet>,
     blocks: Vec<[[u8; 4]; 64]>,
     identity: u32,
 }
@@ -889,7 +893,7 @@ pub(super) struct DynamicPass {
     /// This frame's fx lights, for the entity pick.
     pub(super) scene_lights: Vec<SceneLight>,
     /// The cgame's own scene lights this frame (`constantLight`,
-    /// `projectileDLight`), queued after the fx lights.
+    /// `projectileDLight`), queued before the fx lights.
     pub(super) entity_scene_lights: Vec<SceneLight>,
     pub(super) materials: EntityMaterials,
     /// Each skin's image bind group, uploaded once a map for every LOD and
@@ -927,6 +931,7 @@ pub(super) struct Placed {
     pub(super) src: usize,
     pub(super) raw: InstanceRaw,
     pub(super) lod_origin: glam::Vec3,
+    pub(super) lod_scale: f32,
     pub(super) light_origin: glam::Vec3,
     pub(super) shader_time: Option<f32>,
 }
@@ -1024,7 +1029,7 @@ impl Renderer {
     }
 
     /// The cgame's scene lights for this frame (`entities::BuiltScene`);
-    /// entity picks see them after the fx lights.
+    /// entity picks see them before the fx lights.
     pub fn set_entity_lights(&mut self, lights: Vec<SceneLight>) {
         self.dynamic.entity_scene_lights = lights;
     }
@@ -1419,6 +1424,21 @@ impl Renderer {
         Some(self.dynamic.models.len() - 1)
     }
 
+    /// CoD4: the direction to the sun and each spot light that can take a
+    /// shadow map, its origin and radius: what an entity out of view can
+    /// still shadow it by (`cod4_players::Reach`). `None` off a CoD4 map.
+    pub fn cod4_shadow_lights(&self) -> Option<(glam::Vec3, Vec<(glam::Vec3, f32)>)> {
+        let l = self.dynamic.cod4_light.as_ref()?;
+        let spots = l
+            .lights
+            .iter()
+            .flatten()
+            .filter(|l| l.spot && l.can_shadow)
+            .map(|l| (glam::Vec3::from(l.origin), 1.0 / l.inv_radius))
+            .collect();
+        Some((l.sun_dir, spots))
+    }
+
     /// Instances past `MAX_DYNAMIC_INSTANCES`, and skinned ones past
     /// `MAX_SKINNED_INSTANCES`, are dropped (warned once); a stale handle is
     /// skipped. Written to the GPU in [`Self::render`].
@@ -1467,6 +1487,7 @@ impl Renderer {
                 src,
                 raw,
                 lod_origin: inst.transform.w_axis.truncate(),
+                lod_scale: inst.lod_scale,
                 light_origin: inst.light_origin,
                 shader_time: inst.shader_time,
             })
@@ -1476,7 +1497,8 @@ impl Renderer {
 
     /// Picks each placed instance's LOD from the view; one past its last LOD
     /// is not drawn (docs/research/xmodel-v14-format.md, "LOD selection").
-    /// Entities carry no refEntity scale. `time` is the frame's unwrapped
+    /// Entities carry no refEntity scale, as the cgame leaves it; an effect's
+    /// debris model carries its size (xmodel-v14-format.md 5.3.2). `time` is the frame's unwrapped
     /// clock, which an instance's own `shader_time` is taken against: the
     /// offset slides a stage uv whose phase is the unwrapped time's, and
     /// [`gpu_time`]'s wrap is a whole number of every shader cycle.
@@ -1493,7 +1515,7 @@ impl Renderer {
         let mut counts = LodCounts::default();
         for (i, p) in d.placed.iter().enumerate() {
             let h = &d.handles[p.handle];
-            let picked = model::select_lod(&h.dists, view.distance(eye, p.lod_origin, 0.0));
+            let picked = view.pick(&h.dists, view.distance(eye, p.lod_origin, p.lod_scale));
             let Some(lod) = picked else {
                 counts.gone += 1;
                 continue;
@@ -2095,10 +2117,23 @@ pub(super) fn lights_models(mode: i32) -> bool {
     mode != 0
 }
 
+/// The frame's scene lights in retail's queue order: the cgame's own
+/// (`constantLight`, the projectiles') then the effects', a light at or
+/// below zero intensity never queued, capped at the queue's 32
+/// (0x4e9b00; cod11-shader-scripts.md 3.1.4).
+pub(super) fn queued_scene_lights(fx: &[SceneLight], entity: &[SceneLight]) -> Vec<SceneLight> {
+    entity
+        .iter()
+        .chain(fx)
+        .filter(|l| l.intensity > 0.0)
+        .take(crate::fx::sim::MAX_SCENE_LIGHTS)
+        .copied()
+        .collect()
+}
+
 /// The scene lights the model light pick reads, the view weapon's
-/// included: the cgame's then the entities' (`constantLight`, the
-/// projectiles'), capped at the scene's count, and none under
-/// `r_dynamiclight 0` (light grid doc, the model pick count).
+/// included: [`queued_scene_lights`], none under `r_dynamiclight 0`
+/// (light grid doc, the model pick count).
 pub(super) fn model_scene_lights(
     scene: &[SceneLight],
     entity: &[SceneLight],
@@ -2107,10 +2142,7 @@ pub(super) fn model_scene_lights(
     if !lights_models(mode) {
         return Vec::new();
     }
-    let mut out = scene.to_vec();
-    out.extend_from_slice(entity);
-    out.truncate(crate::fx::sim::MAX_SCENE_LIGHTS);
-    out
+    queued_scene_lights(scene, entity)
 }
 
 #[cfg(test)]

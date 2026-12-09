@@ -536,7 +536,8 @@ that proved it jumped (`nav::PinJump`, `nav::leap_cue`, `nav::jump_key`):
   (-63.9, 352, 3.125) a ceiling stops a jump 2.25 units short of 39, and
   the jump lands on the floor at 27.125 the next tick
   (`nav::walk::tests::a_walk_jumps_onto_a_floor_right_overhead_under_a_ceiling`).
-- A jump edge's top counts as reached only within 16 units of its height,
+- A jump edge's top counts as reached only within 15 units of its height
+  (16 until 2026-12-09, 3.13.94),
   where any other waypoint passes from up to 48 above or a step below it:
   from the foot of a 32-unit ledge the top is in reach flat. It is never
   cut past (section 3).
@@ -775,10 +776,12 @@ The server:
   deletes a breached base's walls, the only way to its charge. The
   rebuild takes the last build's walks where nothing changed (section
   2.5.1).
-- The copy keeps the mover poses, world copies and vehicles' collmap
-  instances where they stand, so a rebuild walks round a parked tank. The
-  cache keys on those too (`CollisionWorld::placements`) and keeps the
-  last 24 graphs; a graph is a function of its key
+- The copy keeps the mover poses and world copies where they stand, so a
+  rebuild walks round them. It leaves the vehicles' collmap instances
+  out (`nav::cache::job_collision`, section 3.13.89): the followers block
+  the nodes a parked one covers (section 3.5). The cache keys on the
+  placements too (`CollisionWorld::placements`) and keeps the last 24
+  graphs; a graph is a function of its key
   (`nav::cache::tests::the_cache_key_covers_every_placement`). Trap: keyed on the
   links alone, a test got whichever graph another test in the process had
   built round its own vehicles (VERIFIED, measured, UO mp_foy bas, seed 7:
@@ -1373,7 +1376,7 @@ else a spot it remembers or heard, section 4), `Roam`, or `Away(threat)`
   a step (18) below it: a ladder's head stands right above its foot, and
   from the rungs under the lip the next node is no way on. A node the next
   edge drops more than a step from is passed only within 8 of its height,
-  a jump's top within 16: the drop was proved from the node, not from beside
+  a jump's top within 15: the drop was proved from the node, not from beside
   or under it. A jump's top is never passed by being nearer the next node:
   a body still in the air beside the top is that too, and falls back to
   the foot. A jump's top, and a node more than a step below the body, are
@@ -2412,10 +2415,10 @@ the graph is untouched).
 
 ### 3.5 Parked vehicles
 
-The graph is built round the UO vehicles where they stand at the build
-(section 2, the copy keeps their collmap instances), and rebuilt only
-when the script's brush links change. A vehicle driven off and left
-somewhere else covers nodes the graph still offers.
+The graph is rebuilt only when the script's brush links change. Until
+section 3.13.89 each build walked round the UO vehicles where they
+stood at the build; since then it leaves them out (section 2). A
+vehicle parked anywhere covers nodes the graph offers.
 
 mp_cassino seed 23's crease. VERIFIED (measured, release `ship_stalls`
 `UO=1`, dm, master 3135508b, the trace and position tests on the
@@ -12152,7 +12155,7 @@ off. It is merged anyway, on 2026-12-06: it takes the four-wheels'
 clocks from 12 to 8 and those at the bench's wall from 5 to 1, and the
 one more death less kills is a redrawn `kharkov` set. The other sets do
 not drive a four-wheel, so master's baseline rows stand. Left open: seed 45's hold, which a back-off drives into
-(no key moves the hull once there); the clocks at (-1769, -3188) on the
+(no key moves the hull once there; 3.13.88 takes it up); the clocks at (-1769, -3188) on the
 branch; a measure of the contact clocks beside `stalled`.
 
 ### 3.13.85 mp_rocket's crate tops at 379: the ceiling over the gap's east end stops a jump; no pinned jump under it, measured, 2026-12-06
@@ -12277,7 +12280,7 @@ Left open: the shun cycle at the stair south of the gap, where
 teammates hold each other up and the plans swing between the stair and
 the tops; a shun let go in the air on a jump's takeoff.
 
-### 3.13.86 CoD4 mp_overgrown's gully at (400, -4440, -205): walk edges up a band too steep to stand on, read as a ladder, dropped, 2026-12-06
+### 3.13.86 CoD4 mp_overgrown's gully at (400, -4440, -205): walk edges up a band too steep to stand on, read as a ladder, dropped, measured and held, 2026-12-06
 
 Retail has no bots; measured on vcod-server only, release,
 `VCOD_BOT_THREADS=1`, `STALLS=1`. The 1b1603f40 baseline stalls `dom`
@@ -12374,8 +12377,1090 @@ less kills, base > branch. VERIFIED (the runs, `compare.sh`):
   (392, -3936, -164). VERIFIED (the print). INFERRED: the redraw brings
   both, as 3.13.77 and 3.13.82 found.
 
-Left open: a teammate pinned on a `Hold` guard standing still in its
-way, and two teammates whose goals flip round each other.
+Held: the pass fails the merge rule. It is held on its branch, not
+merged. Left open: a teammate pinned on a `Hold` guard standing still in
+its way, and two teammates whose goals flip round each other.
+
+### 3.13.87 mp_rocket's south stair: a plan round a teammate dropped from the gap and from the air; kept once under way, measured and held, 2026-12-07
+
+Retail has no bots; measured on vcod-server only, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 90ebed441. 3.13.85 left open
+the shun cycle by the stair south of the gap below the crate tops at
+379, and a shun let go in the air. On master, `rocket_re` stalls in five
+windows round them: 1.1 seeds 7 (1), 12 (7) and 39 (16), UO seeds 8 (2)
+and 26 (7). VERIFIED (the runs; master's rows read the baseline's to
+the row).
+
+**Traced.** A temporary per-tick print of each bot over (8960..9200,
+5880..6220, 250..420) in the five matches: origin, velocity, cmd,
+waypoint, the edges under way, the shun's nodes and bodies, and each
+shun, release, expiry and give-up with its reason. VERIFIED (the print):
+
+- Every window's bot heads for (9889, 5856, 160), its plan down the
+  stair's nodes 1009 (9116, 6000, 320), 640 (9114, 5952, 296) and 1010
+  (9120, 5906, 266) (UO numbers one or two higher).
+- 1.1 seed 12 bot 2: at (9117.5, 5968.3, 302.1) it shuns bot 6, a
+  teammate crouched still on the stair at (9113, 5938, 284) with no
+  waypoint after a sighting; the plan round goes west over the gap and
+  up the jumps to the tops, 77 nodes to 153. Bot 6 moves 53 ticks later.
+  Over the south top and back down in the gap at (9024.0, 6095.9,
+  343.4), another teammate at (9013, 6131, 368), on the jump up to the
+  north top, holds bot 2 up, and that shun's plan runs back east to the
+  stair. Its release, with bot 2
+  at (9084.1, 6095.9, 338.1), plans the stair again; on the stair bot 2
+  gives up the edge down past a third teammate crouched at its foot
+  (9125.7, 5901.0, 260.1), and the next shun sends it west once more.
+- UO seed 26 bot 8 shuns and releases four times in 92 ticks between
+  (9115, 6011, 326) and (9107, 6092, 338), each a teammate on the stair
+  or at its head; the last release lands at the jump's foot (9017.9,
+  6074.1, 343.7).
+- 1.1 seed 7 bot 2: two releases land on the takeoff tick of a jump
+  north out of the gap, toward 3574 (9025, 6136, 379) and 5187 (9023,
+  6151, 350), at (9019.3, 6095.9, 365.0) and (9017.5, 6095.9, 355.5), z
+  velocity 170 and 210. The plan made from the air
+  starts at 3119 (9030, 6096, 342) and runs east; the bot lands back in
+  the gap at (9043, 6096, 340).
+- Over the five matches, 64 releases in the box: 43 with the bot two
+  half-widths or more from where it was held up, 13 in the air. An
+  expired shun (`SHUN_TICKS`) clears the nodes and keeps the plan; a
+  release dropped it wherever the bot stood.
+
+**The rule.** `Follower::bodies_in_way`: a release keeps the plan when
+the plan was made round the bodies (not `shun_through`), still has a
+next node, and the bot stands more than two half-widths, flat, from
+`shun_from`; it clears the shun as before and returns false. A bot still
+where it was held up drops the plan and plans again, as 3.13.34 made it.
+VERIFIED (the code).
+`nav::follower::yields::tests::a_plan_round_a_body_under_way_is_kept_once_he_leaves`
+fails without it. VERIFIED (the test, run both ways). The five matches
+then read 0 stalled; in the box their releases are 13 kept and 23
+dropped against 64 dropped. VERIFIED (the runs, the print).
+
+**Not kept.** A new shun within `SHUN_TICKS` of a release or expiry
+also keeps off the last shun's nodes, beside the rule: `rocket_re` 37 >
+31 (1.1 seed 38 14, UO seed 31 17, both by the same stair), and with
+`REDRAW=1` 134 > 150 where the rule alone reads 134 > 53. VERIFIED (the
+runs, against master's binaries).
+
+**Measured**, `tmp/mg/measure.sh` sets `default`, `cod4census`,
+`rocket_re` and `kharkov400` against the baseline of master 90ebed441:
+stalled, falls, deaths less kills, base > rule. VERIFIED (the runs,
+`compare.sh`).
+
+| set | matches | stalled | falls | deaths less kills |
+|---|---|---|---|---|
+| `ship1` | 72 | 59 > 31 | 2 > 12 | 3 > 13 |
+| `ship2` | 72 | 85 > 56 | 9 > 7 | 10 > 11 |
+| `ship3` | 72 | 42 > 92 | 8 > 14 | 8 > 16 |
+| `ship1r` | 72 | 60 > 32 | 9 > 7 | 9 > 12 |
+| `stalls` | 768 | 83 > 83 | 1 > 1 | 1 > 2 |
+| `carentan32` | 32 | 0 > 8 | 0 > 0 | 0 > 0 |
+| `arnhem32` | 32 | 0 > 0 | 0 > 0 | 14 > 17 |
+| `kharkov` | 400 | 0 > 0 | 0 > 0 | 19 > 19 |
+| `rocket11` | 48 | 24 > 0 | 0 > 0 | 0 > 0 |
+| `rocketuo` | 32 | 9 > 29 | 0 > 0 | 8 > 10 |
+| `carentanre` | 32 | 4 > 0 | 0 > 0 | 8 > 7 |
+| `c4.war` | 252 | 46 > 46 | 0 > 0 | 105 > 105 |
+| `c4.sd` | 252 | 39 > 39 | 0 > 0 | 44 > 44 |
+| `c4.koth` | 252 | 20 > 20 | 0 > 0 | 95 > 95 |
+| `c4.sab` | 252 | 61 > 61 | 0 > 0 | 102 > 102 |
+| `c4.dom` | 252 | 123 > 123 | 0 > 0 | 70 > 70 |
+| total | 2892 | 655 > 620 | 29 > 41 | 496 > 523 |
+
+`compare.sh`: FAIL on falls and on deaths less kills. Stalled 655 > 620.
+VERIFIED (the runs, `compare.sh`):
+
+- `rocket_re` 37 > 29. The five windows read 0: 1.1 seeds 7 1 > 0, 12
+  7 > 0, 39 16 > 0, UO seeds 8 2 > 0, 26 7 > 0. The new ones: UO seed 2
+  (18), bots 4 and 0 between the stair and the gap at (9023, 6064, 379)
+  and (9081, 6087, 338), and seed 0 (5) at (9117, 6149, 338), each a
+  crowd of teammates on the stair where a new shun on the plan round
+  sends the bot back; UO seed 30 (6) at (9939, 5712, 160). VERIFIED (the
+  stall lines, the print on seed 2).
+- Over the same matches redrawn (`REDRAW=1`), against master's binaries:
+  134 > 53. VERIFIED (the runs).
+- The falls are the ship sets', every match redrawn: `ship1` 2 > 12 and
+  `ship3` 8 > 14, `ship2` 9 > 7 and `ship1r` (`ship1`'s seeds redrawn)
+  9 > 7. Each of `ship1`'s 12 falls and `ship3`'s 14, rerun with the
+  print: only one with a release kept by the falling bot in the 300
+  ticks before it (`ship3` seed 177, 297 ticks before). INFERRED: the redraw, not the kept plans, moves the
+  falls; deaths less kills on the ship sets is their falls and suicides.
+- `carentan32` 0 > 8 is seed 24's bot 7 at (816, 458, 8) after a crowd
+  at the drop by (833, 377, 120), its release there a dropped one.
+  `cod4census` reads the baseline's to the row: CoD4 bots shun no bodies
+  (`SHUNS_BODIES`). VERIFIED (the stall lines, the print, the code).
+
+Held: the rule fails the merge rule on falls (+12) and deaths less
+kills (+27), all of them in the redrawn ship sets. It is held on its
+branch, not merged. Left open: a new shun
+on a plan round a body that sends the bot back the way it shunned, in a
+crowd on mp_rocket's south stair.
+
+### 3.13.88 mp_kharkov's second bench: a four-wheel's back-off ends where the room behind it closes, measured and held, 2026-12-07
+
+Retail has no bots; measured on vcod-server only, release, UO, against
+master 90ebed441's baseline. 3.13.84 left seed 45's hold open: a
+back-off leaves a four-wheel at (-550.6, -2023.0) and no key moves it
+again. I traced `kharkov400` seed 45 (`bot_match UO=1 MAPS=mp_kharkov
+GAMETYPE=tdm TICKS=1800 STALLS=1`) with temporary prints, gated on a box
+round the spot: per tick the driver's hull, yaw, speed, waypoint, angle
+off, keys, `room_behind`, contact clock and back-off; per think the
+hull, the keys the step got, `lockout_until`, each pass's pose and each
+probe strike in `Physics::collide`. The prints leave the play alone: the
+clock reads at master's spot. Times are the level's, in ms.
+
+**The brushes.** Read from lumps 0, 2, 3, 4 and 29 of UO's
+`mp_kharkov.bsp`. VERIFIED (the lumps):
+
+- The wall: brushes 10892 and 10920, `common/caulk`, x -1396 to -236, y
+  -1964 to -1944, z -128 to -44: 3.13.59's face at y -1964.
+- A second bench, east of 3.13.59's: `misc_model`
+  `xmodel/o_rs_prp_bench` at (-546, -2096, -112), yaw 20. Its clip
+  brushes 2478 to 2488 (`common/clip_nosight`,
+  `common/clipmissile_nosight_metal`, `common/clipweap`) span x -633 to
+  -541, y -2127 to -2071, z -128 to -79; brush 2483's axial top in y is
+  -2071.
+- The gap between the wall and the bench's north tip is 107 wide; a
+  four-wheel's probes reach about 140 across (3.13.59).
+
+**The way in on master.** VERIFIED (the print):
+
+- From 32150 the hull at (-121, -2060), yaw 5, drives east on full lock
+  toward its waypoint (-96, -1824), 78 off; probe 0 strikes a face east
+  (normal (-1, 0, 0), the box's end at x -44).
+- The stall back-off at 33900 (`forward` -127, `rightmove` -127) swings
+  the rear north as it backs: yaw 10 to -50. Probe 3 strikes the wall
+  from 35000 (normal (0, -1, 0), the box's end at y -1988). The back-off
+  runs its 30 ticks and leaves the hull at (-393, -2033) at 35500,
+  rolling back at 112 units/s: about 280 units west of where it set off.
+- The next stall back-off at 36850, from (-366, -2033), ends at 38350
+  rolling back at 174 units/s. `room_behind` reads false from 38400. The
+  forward keys brake it over 0.5 s and it rolls on to (-544, -2029):
+  probe 3 strikes the wall at 38900, probe 0 the bench's north face
+  (normal (0, 1, 0), the box's end at y -2047) at 38950.
+
+**The hold.** VERIFIED (the print):
+
+- The think at 39000 moves the hull to (-550.6, -2023.0), yaw -17.2.
+  From 39050 to the riders' exit pass 1's probe 3 strikes the wall and
+  pass 2's probe 0 the bench on every think, 87 of 87. A strike about
+  every 500 ms, as an earlier print read it, does not come back in this
+  one.
+- Pass 1 leaves the velocity about (-99, -41), pass 2 about (-98, 107),
+  and the committed pose stands, each think the same.
+
+The keys never reach the step. A strike stores `level.time + 150` at
+rec+0x3bc (0x8545c in `collide`'s hit path, 0x8303c for a script model),
+and the drive step (0x87cd3) reads the driver's cmd only when rec+0x3bc
+is under `level.time` (0x87e20 to 0x87e35). VERIFIED (the instructions,
+UO's `game.mp.uo.i386.so`). The port does the same
+(`Physics::drive`, `lockout_until`), so a hull that strikes every think
+moves only by the strikes' pushes, retail's and vcod's alike. INFERRED
+(the port, the instructions). The physics stays as it is.
+
+**The rule.** A four-wheel's back-off that set off with
+`SeatView::room_behind` ends on the tick `room_behind` reads false, and
+the driver drives on that tick (`Bot::drive`, `reverse_room`). One that
+set off with no room behind backs its length as before. Tanks are
+untouched. `bots::tests::a_four_wheel_backing_off_stops_where_the_way_back_closes`
+fails with the rule off and passes with it. VERIFIED (the test, run both
+ways).
+
+- Seed 45 under the rule: the first back-off ends at 34600 at (-212,
+  -2058), about 95 units back; the second, from 36100, at 37500. The hull
+  rolls on to (-376, -2045), drives off east from 38500 and is at (-100,
+  -2246) at 40000. No clock. VERIFIED (the print).
+
+**The builds**, on `kharkov400`: stalled, gated, kills, deaths, the
+four-wheels' clocks, all clocks. VERIFIED (the runs, `compare.sh`):
+
+| Build | Stalled | Gated | Kills | Deaths | Four-wheel clocks | All clocks |
+|---|---|---|---|---|---|---|
+| master 90ebed441 | 0 | 2 | 1206 | 1225 | 8 | 19 |
+| every four-wheel back-off ends where the room closes | 0 | 142 | 1219 | 1239 | 11 | 21 |
+| only one that set off with room (the branch) | 0 | 2 | 1214 | 1233 | 6 | 17 |
+
+- The first build reads seed 51 gated 140 and four-wheel clocks 8 to 11.
+  VERIFIED (the runs). Under it a back-off that sets off with no room
+  behind ends on its first tick and the hull drives on into what it
+  struck. INFERRED (the code). Not kept; neither seed was traced.
+- Under the branch master's four-wheel clocks at seeds 45 (-551, -2023),
+  64 (-702, 1782), 223 (-111, -1830) and 81 (2678, -1772) go. Two come:
+  seed 29 at (1129, -83), where no back-off in a box round the spot ends
+  by the rule; seed 116 at (1969, -5547), 3.13.59's spot A, driven forward
+  on a stoplight's clip after a back-off the rule ended at 62550, 4 s
+  before. The tanks' 11 clocks stand where master's do. VERIFIED (the
+  print, `compare.sh`).
+
+**Measured**, the branch on `tmp/mg/measure.sh` sets `kharkov400`,
+`default`, `cod4census` and `rocket_re` against master 90ebed441's
+baseline: stalled, falls, deaths less kills, base > branch. VERIFIED (the
+runs, `compare.sh`):
+
+| set | matches | stalled | falls | deaths less kills |
+|---|---|---|---|---|
+| `kharkov` | 400 | 0 > 0 | 0 > 0 | 19 > 19 |
+| `default` (`ship1`, `ship2`, `ship3`, `ship1r`, `stalls`, `carentan32`, `arnhem32`) | 1120 | 329 > 329 | 29 > 29 | 45 > 45 |
+| `rocket_re` (`rocket11`, `rocketuo`, `carentanre`) | 112 | 37 > 37 | 0 > 0 | 16 > 16 |
+| `cod4census` (`c4.*`) | 1260 | 289 > 289 | 0 > 0 | 416 > 416 |
+| total | 2892 | 655 > 655 | 29 > 29 | 496 > 496 |
+
+`compare.sh`: FAIL, stalled 655 > 655. Every row but `kharkov` reads the
+baseline's to the cell: no other set drives a four-wheel. The clocks go
+19 > 17 in total, all on `kharkov`: four-wheels 8 > 6, tanks 11 > 11.
+Kills and deaths each rise 8. VERIFIED (the runs, `compare.sh`).
+
+Held: the rule fails the merge rule, which reads none of the clocks it
+takes off. Left open: seed 29's clock at (1129, -83), not traced; seed 116's
+four-wheel on spot A's stoplight clip; the gap beside the bench at (-546,
+-2096) itself, which a hull backing in with no room at the start, or
+driving in, can still reach.
+
+### 3.13.89 The graph built without the vehicles' collmaps, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, release, UO, against
+master e61937eef's baseline. A `NavJob` built over a copy of the
+collision that kept each vehicle's collmap instance where it stood
+(section 2). The first build does not run before the vehicles spawn: the
+copy already held each at its spawn, and a `bas` rebuild held each live
+one where it stood then. Edges round a vehicle stayed out after it drove
+off. VERIFIED (measured, a temporary print of the job's instances and a
+second build over the same copy with them cleared):
+
+| Map, build | Instances | Nodes, edges with them | Nodes, edges without | Edges only without |
+|---|---|---|---|---|
+| mp_cassino `tdm`, first | 2 | 8461, 56666 | 8494, 57029 | 690 |
+| mp_kharkov `tdm`, first | 22 | 40780, 297165 | 41019, 300034 | 14959 |
+| mp_foy `bas`, first | 36 | 62033, 468082 | 62436, 472811 | 24137 |
+| mp_foy `bas`, rebuild at 142.95 s (seed 7, `scr_bas_basehealth` 3000) | 17 live | 62020, 468087 | 62434, 472874 | 25982 |
+
+On mp_cassino all 690 lie within 400 units of a vehicle; on mp_foy they
+reach 2000 units out. VERIFIED (the print, by 100-unit band). The flood
+places its nodes on from where a vehicle stopped it, so the lattice
+shifts past the hull. INFERRED.
+
+**The rule.** The job's copy drops every instance
+(`nav::cache::job_collision`, `CollisionWorld::clear_model_instances`).
+A vehicle that parks over the graph's nodes blocks them for the
+followers (section 3.5), as one driven off and left did before.
+`nav::cache::tests::a_jobs_graph_leaves_the_vehicles_out` fails without
+the rule and passes with it. VERIFIED (the test, run both ways).
+
+**Measured**, the branch on `tmp/mg/measure.sh` sets `default`,
+`cassino400`, `kharkov400` and `bot_vehicles` against the baseline, and
+`bas_rounds` against master's binaries on the same seeds (the baseline
+holds no `bas_rounds`): stalled, falls, deaths less kills, base > branch.
+VERIFIED (the runs, `compare.sh`):
+
+| set | matches | stalled | falls | deaths less kills |
+|---|---|---|---|---|
+| `default` (`ship1`, `ship2`, `ship3`, `ship1r`, `stalls`, `carentan32`, `arnhem32`) | 1120 | 329 > 329 | 29 > 29 | 45 > 45 |
+| `cassino400` (`cassino`, `cassinor`) | 800 | 5 > 104 | 0 > 0 | 88 > 99 |
+| `kharkov400` | 400 | 0 > 0 | 0 > 0 | 19 > 14 |
+| `bot_vehicles` | 128 | 0 > 1 | 0 > 0 | -1750 > -1708 |
+| `bas_rounds` | 16 | 5147 > 5046 | 0 > 0 | 10 > 13 |
+
+`compare.sh`: PASS, no measure worse match by match. Stalled: 1 better,
+6 worse, p 0.062 over the baseline's sets; 3 better, 6 worse, p 0.254 on
+`bas_rounds`. Deaths less kills: 142 better, 146 worse, p 0.430; 3
+better, 4 worse on `bas_rounds`. The CoD1 sets read the baseline's to
+the cell: no vehicle. The canary on the other core sets (`arnhem160`,
+`rocket_re`, `cod4census`, 58 matches) reads the baseline's to the cell
+as well. VERIFIED (the runs, `compare.sh`).
+
+- `cassino400`'s five new stalls stand far from both vehicles, (4676,
+  -1979) and (-274, -288) at spawn: four in `cassinor` (seeds 75, 158,
+  197, 316) on the roofs from the spawn at (4938, -1317, 256)
+  (bot-objectives.md 10.6), one in `cassino` (seed 286) at (876, -784,
+  64), 3.13.1's slot. Seed 286 repeats on the branch's binary and not on
+  master's. VERIFIED (the runs). The changed graph re-rolls each match;
+  neither spot's walks were traced. INFERRED.
+- `kharkov400`'s four-wheel contact clocks go 8 > 23, six of them at one
+  spot no master clock reaches, (2015, 3918, -77), in seeds 4, 25, 144,
+  236, 253 and 290; no vehicle spawns within 2500 units of it. The tanks'
+  go 11 > 7. VERIFIED (`compare.sh`'s clocks). Not traced. Clocks are
+  outside the merge rule.
+
+### 3.13.93 Census stalls as one-bot scenarios: two of 40 stall alone, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, against master
+e61937eef's baseline. The question: does a census stall (12 s within 150
+units, testing.md "Bots") stall again when one bot is put where it began
+and sent where it was going? `tools/stall_scenarios.py` made one scenario
+a stall line of the CoD1 and UO sets `ship1`, `ship2`, `ship3`, `ship1r`,
+`arnhem160`, `rocket11`, `rocketuo` and `carentanre` (40 lines, 38 with a
+waypoint), and `bot_scenarios::` ran them (testing.md, "Bot scenarios").
+A scenario stalls when the bot neither stands on the ground within 32
+units across and 8 up or down of its last goal nor gets 150 units from
+its start in 240 ticks.
+
+I reran the 31 stalling matches with the stall line's `end`, `near`,
+`unstuck` and `goals` fields added: every one printed the baseline's 40
+stall lines again, the same ticks and spots, so the fields came from the
+matches that stalled. VERIFIED (measured, the reruns):
+
+- The bot's path end changed during the window in 39 of 40 windows:
+  median 6 ends, at most 48 (`rocketuo` seed 8). The one window with a
+  single end is `ship1` seed 42 at t3289.
+- 28 of 40 windows hold ticks on an unstick heading.
+- When the stall was counted, the nearest playing bot was within 64
+  units in 5 of 40, within 100 in 7 and within 150 in 15, each a
+  teammate; 2 had a foe nearest.
+
+Each variant one bot alone unless it says otherwise. VERIFIED (measured,
+`bot_scenarios::` with `BOT_SCENARIOS=` at 1.1 and at UO):
+
+| start | goal | lines | stall |
+|---|---|---|---|
+| the window's start | the next waypoint | 38 | 2 |
+| where the stall was counted | the next waypoint | 38 | 1 |
+| the window's start | the path end | 38 | 0 |
+| where the stall was counted | the path end | 38 | 0 |
+| the window's start | the window's path ends at their ticks | 40 | 0 |
+| the window's start, a teammate held at the nearest bot's spot (within 100) | the path end | 6 | 0 |
+| the same | the window's path ends at their ticks | 7 | 0 |
+
+The two that stall are `ship1` seed 4 at t7354 and t7471, one bot in mp_ship's
+hull: from (2300, 491, -64) to the node at (2173, 418, -32) by
+(2213, 416, -64), and from (2285, 543, -64) to (2271, 576, -32) by
+(2304, 577, -64). The bot ends at (2183, 414, -40) and (2281, 570, -42),
+short of the nodes' floor at -32. `ship1` seed 42's window (2284, 556,
+-63) reaches the same first edge from the stall's spot (2241, 456, -64)
+and stalls there too; from the window's start it leaves the 150 units.
+Every other run of the variants ended inside its 12 s, 329 of 348
+within 5 s: on its goal, out of the 150 units, or, `ship3` seed 201 from
+the stall's spot, out of play.
+
+INFERRED: what held the other 36 is a state one placed bot does not have
+(3.13.95 restores it and measures what that buys):
+the goal churn and unstick spells above, the follower's avoided edges, or
+bodies that came and went in the window. The test cases they need hold
+the bot's state at the window's start (its plan, its avoided edges, its
+unstick clock, its brain's goal) and the bodies near it, or run the match
+itself to the window's start, which replays (the reruns above) but costs
+the match's prefix and moves with any change before it.
+
+### 3.13.94 mp_ship's hull climbs: a jump's top passed from the beam's bevel 16 under it, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only. The two scenarios
+3.13.93 left stalling (`ship1` seed 4 at t7354 and t7471) end in a jump
+edge onto the hull beam's top at z -31.875: (2209, 445, -48) to
+(2173, 418, -32), and (2304, 577, -64) to (2271, 576, -32). The beam is
+section 2.2's ("A walk node to node"): a point trace finds its flat top
+about 5 units wide, a slope down its east side and a sheer west side,
+and a body dropped anywhere from 16 units west of the top node to 7 east
+of it comes to rest at -31.875, past that on the bevel at -47.875.
+VERIFIED (measured, scratch point traces and idle walks over the beam,
+2026-12-09).
+
+The bot steps up onto the bevel and stands there at z -47.8748, 15.9998
+under the top. `JUMP_PASS` was 16, so the follower took the top as
+reached on that tick, ended the path and never jumped; with no path the
+bot bobbed on the slope for the rest of the 12 s. A standing jump from
+the bevel at (2209, 445) lands on the top at (2179.8, 423.0, -31.86).
+VERIFIED (measured, a per-tick trace of the scenario: line 7 on the
+ground at (2193.5, 425.1, -47.8748) at tick 18, waypoint gone at 19;
+and a scratch walk). `JUMP_PASS` is 15 now: on the bevel the top is
+still ahead, the bob cue (2.4) jumps, and `on_jump_top` arms the jump
+there too. Both scenario lines pass, at ticks 35 and 141 (240 ticks of
+stall before).
+
+Measured against master 740c9635b's baseline, the branch merged with it
+(`compare.sh --target 2250,500,150`). VERIFIED (measured):
+
+| run | matches | stalled | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|
+| `ship4`, `ship_stalls` in full | 1056 | 329 > 368 | 29 > 33 | better 9 / worse 10, 10 / 14, 10 / 14: none worse at p < 0.01 | 4 > 2 |
+| `--canary` | 108 | 835 > 780 | 2 > 3 | 9 / 3, 0 / 1, 0 / 2 | 4 > 2 |
+
+Seed 4's two events and `ship2` seed 118's are gone. The two left are
+`ship1` seed 42 at t3099 and t3191, a window that stalled at t3289 on
+master. Traced (bot 6, `bot_match` with a per-tick print): the bot jumps
+from the bevel at (2182.4, 407.4) toward the top; at t2897, 12 units
+over the top in the air, it moves 9 units east in a tick, and on to the
+floor at (2224, 414, -64). A teammate (bot 4) walked along the beam top
+37 units north of it at 9.5 units a tick east over those ticks, and the
+jumper's health stayed at 60. Later in the window it bobs on the other
+bevel at (2282, 570, -47.9) for 20 ticks with no jump, a teammate within
+34 to 110 units. VERIFIED (measured, traces). INFERRED: the push is
+the teammate's body; neither event stalls with one bot alone (both
+windows' scenarios reach or leave within 138 ticks).
+
+### 3.13.95 Census stalls with the bot's state restored: seven of 40, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, against master
+740c9635b's baseline. 3.13.93 asked for the bot's state at the window's
+start. `bot_match STALLS=1` now prints it on the stall line (`state`,
+`bots::BotState`) with the bodies within 300 units then (`bodies`), and a
+scenario line's `state=` puts it back (testing.md, "Bot scenarios"). The
+state: the follower's plan, avoided and dead edges and clock, the goal it
+last walked toward, the brain's stall and unstick clocks, its wander
+heading and generator, and the body's exact origin, velocity and weapon
+in hand. VERIFIED (the code).
+
+I reran the 31 stalling matches of the CoD1 and UO sets `ship1`, `ship2`,
+`ship3`, `ship1r`, `arnhem160`, `rocket11`, `rocketuo` and `carentanre`
+with the state printed: each printed the baseline's 40 stall lines again,
+the same ticks and spots, and `mp_ship` seeds 4 and 13 printed the same
+`.out` and stall lines on the base build and this one. Over the 40
+windows, from per-tick prints not kept in the code: the goal the follower
+walked toward changed a median 8.5 times (once in one window, 52 times in
+`rocketuo` seed 8); another bot came within 100 units of the stalled one at
+some tick in 32, stood within 150 at the window's start in 19, and came
+within 150 at no tick in 8. VERIFIED (measured, the reruns).
+
+One bot a line, teammates and enemies held at the `bodies` spots, at 1.1
+and UO. VERIFIED (measured, `bot_scenarios::` with `BOT_SCENARIOS=`):
+
+| state | goal | lines | stall |
+|---|---|---|---|
+| none (3.13.93) | the next waypoint | 38 | 2 |
+| without the body | the state's goal | 40 | 1 |
+| without the body | the next waypoint | 38 | 1 |
+| without the body | the window's path ends at their ticks | 40 | 2 |
+| without the body | the follower's goal at each tick it changed | 40 | 1 |
+| whole | the state's goal | 40 | 3 |
+| whole | the next waypoint | 38 | 0 |
+| whole | the window's path ends at their ticks | 40 | 5 |
+| whole | the follower's goal at each tick it changed | 40 | 3 |
+
+The whole state's three variants stall seven windows between them:
+`ship2` seed 136 t5506, `ship3` seed 169 t2036 and seed 201 t9813 (the
+state's goal), `ship1` seed 4 t7354 and seed 49 t6396, `arnhem160` seed 81
+t1791 and seed 126 t3213 (path ends). Each stalls again on a second run.
+Three of the seven are among the eight windows no body came near. Every
+other run left the 150 units or reached its goal, most inside 5 s.
+VERIFIED (measured, on 00fd78a14).
+
+After 3.13.94's `JUMP_PASS` 15, `ship2` seed 136 t5506's state line
+reaches the floor at -32 at tick 156 instead of stalling, and its match
+rerun on that build stalls nowhere, so it has no fixture line. The other
+five are fixture lines and still stall; seed 4 t7354's window has 3.13.93's
+line, which passes since 3.13.94. VERIFIED (measured, on 6541fdd55
+merged).
+`ship3` seed 201 t9813's line passes since 3.13.97.
+
+Of the body's three, the weapon decided `ship1` seed 4 t7354. A placed
+bot spawns with its own loadout: the census bot held weapon 9, the
+scenario's 29. With the follower's goal replayed, the origin and velocity
+restored and the weapon as spawned, the run left the 150 units at tick
+112. With weapon 9 in hand it strayed up to about 60 units from the
+census bot's path between ticks 30 and 110, came back within about 20
+from tick 120 on as the replayed goals moved, and stalled. VERIFIED
+(measured, temporary prints of both runs every 10 ticks).
+
+INFERRED: the windows the state does not reproduce hang on what one bot
+alone cannot have. The goal churn above comes from the brain's view of
+the other bots (sightings, sounds, teammates' plans), and 32 of the 40
+windows had a body come near that moved; held bodies stand still. A
+scenario that runs the census match itself to the window's start
+replays all of it, at the match prefix's cost.
+
+### 3.13.97 The mp_ship state lines: a leap checked at the graph's pace, fixed; two held bodies, left, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, 1.1, on d44de371a.
+3.13.95 left three `mp_ship` state lines stalling (fixture lines 15, 16
+and 19). Traced tick by tick with a temporary print of the follower's
+plan, the edge under way, the brain's waypoint, stop and jump cues, the
+cmd's keys, the yield clock and every other body, in the scenario and in
+the census match rerun to its window. Each line has its own cause.
+
+`ship3` seed 201 t9813 (line 16), a leap off a rail. The plan's edge
+4449 (6243.28, 378.91, 108.125) to 6583 (6175.74, 446.67, 143.25) is a
+leap; the foot is a rail a body stands on by its box's edge (a point
+trace under the node finds the floor at 56). The bot, a weapon at 0.9 in
+hand, slowed onto the foot, came to rest at (6235.49, 378.46) with 34
+units/s left, and the follower took the foot as reached (`LEAP_FOOT` 12,
+`body.still`). `leap_holds` walked the leap from there at 1 from rest; it
+landed, so the bot leapt. Its own leap, at 171 units/s, met the top's face
+at z 140 and fell into the gap under it, where the body slid between 107
+and 146 for 40 ticks, off the ground on most of them, gave up its path, came
+back by another node to the same top's other leap (4932, (6239.91,
+416.76, 108.125)) and fell in again. VERIFIED (the print; scratch
+`walk_as` and `walk_sliding` runs from the spots).
+
+The leap is a knife edge. At 1 from rest it lands from the node and
+from 2, 4 and 12 units west of it, and fails from 6 north, south or east
+of it and from where the bot rested; from the node it lands at 0.9 and
+0.85 and fails at 0.95 and 0.8. VERIFIED (scratch walks). `leap_holds` now walks the leap from
+where the body rests at its pace and its weapon's scale
+(`Follower::walk_paced`), as `flings` and `backs_short` already do for
+their edges: from where the bot rested it hits the face, so the bot
+avoids the edge and plans round it
+(`nav::follower::reprove::tests::a_leap_holds_only_at_the_bodys_own_pace`).
+Line 16 leaves the 150 units at tick 38 (240 ticks of stall before) and is
+`expect=pass`. VERIFIED (`bot_scenarios::`).
+
+I first had a leap's foot closed on to the node itself, as a jump's foot
+held for its jump is (3.13.22, `stop_on`), and passed only within 2. The
+bot came to rest 1.1 off the node, leapt, and hit the face at 0.9 as
+before. Not kept. VERIFIED (the print).
+
+`ship3` seed 169 t2036 (line 15), the hold ladder's south foot. In the
+scenario a teammate is held at (3280, -448, -53), on the rungs a step
+over the foot: a bot whose goal is a point on the rungs climbs past it
+and back, and the body bobs between z -58 and -44 every 10 ticks. The
+bot waits aside for it (`Follower::ladder_yield`) only while it comes
+down, so the wait starts and ends every 5 ticks; it never runs the 40
+ticks of `YIELD_HUNG` on one wait nor rests after one, and the bot steps
+between (3251, -440) and (3270, -495) for the rest of the 240 ticks.
+Without that teammate the line leaves at tick 39. VERIFIED (the print,
+the line without the `mate=`). The census window is something else,
+rerun on master with the same print: the bot climbs to z 35, lets go for
+an `Away` goal and drops to the floor; waits aside at (3264, -511) for
+three teammates climbing the same ladder in turn, 22, 5 and 28 ticks; and
+then, sent for the head (3297, -448, 56) on the edge from (3264, -473,
+-64) beside the rungs, pins at (3288.9, -468.1), 16 south of the rungs,
+the mirror of 3.13.49's corner at the north foot, until its unstick
+spell. No body bobs on the rungs there. VERIFIED (the rerun).
+
+`ship1` seed 49 t6396 (line 19), the hold ladder's top at 352. The
+teammate held at (3341, -373, 352) stands in the one-body way east from
+the ladder's top past the rungs, where the plan drops to (3399, -380, 320);
+the bot presses on it at (3321.9, -393) and the replayed goals turn it
+round every 20 to 40 ticks. Without that teammate the line leaves at tick
+53. Master 6541fdd55's baseline no longer stalls on seed 49. VERIFIED (the
+print, the line without the `mate=`, the baseline's `ship1.err`).
+
+INFERRED: lines 15 and 19 stall on a body the scenario holds that the
+census bot met moving; they stay `expect=stall` until a scenario replays
+the bodies' motion (the census match run to the window's start).
+
+Measured against master 6541fdd55's baseline, the branch on d44de371a
+(`compare.sh`, no `--target`: a state line's flip stands for it).
+VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) |
+|---|---|---|---|---|---|
+| `ship4`, `ship_stalls` in full | 1056 | 368 > 575 | 555 > 1572 | 33 > 39 | better 12 / worse 20 (p 0.108), 22 / 25, 24 / 26: none worse at p < 0.01 |
+| `--canary` | 106 | 874 > 743 | 54571 > 57011 | 6 > 4 | 14 / 0, 3 / 2, 3 / 2 |
+
+The totals are information only. Two matches hold most of the own sets'
+gated rise: `ship1` seed 3 (381 bot-ticks) and `ship1r` seed 2 (293, also
+the canary's `ship1r` rise), both a bot in the pocket at (5660, -335, 204)
+whose one way out is the plain jump to (5696, -316, 240), avoided and
+taken again; master's baseline stalls there in seeds 198 and 200. Traced
+on seed 3, the edge is no leap. VERIFIED (the print, the baselines).
+
+### 3.13.98 mp_arnhem's rise: a shun let go while its body stood on the way, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only. 3.13.95's two
+`arnhem160` lines (seed 81 t1791 and seed 126 t3213) stall on UO
+mp_arnhem's rise east of (0, 1900). The rise climbs from the floor at
+128 by jump edges 26 high: to 154 at (145, 1969), (50, 1968) and
+(2, 1968), to 180 at (96, 1928), (48, 1928) and (0, 1928), and to the
+shelf at 200 at (48, 1875). The shelf runs east to (191, 1824, 200),
+and a stair one body wide goes on east and down: nodes (246, 1824,
+152), (294, 1824, 104) and (336, 1824, 72). The other way between the
+floor east of the rise and the shelf runs back down the rise and round
+over the floor at y 2016 to 2208. VERIFIED (measured, the UO graph's
+nodes and edges on a per-tick trace of each line).
+
+Seed 126's bot came up the rise and met a teammate standing on the
+stair. After `BODY_TICKS` it planned round him (`Follower::bodies_in_way`),
+the long way back down the rise. The teammate shifted on the stair, off
+the spot he had stood on, and the shun was let go once no body stood
+within two half-widths of that spot: the bot planned through again,
+turned back and met him again. In the census window the plans round and
+through alternated at t3070, 3075, 3080, 3090, 3106, 3115, 3138, 3145 and
+3181, and the bot stayed between (111, 1823) and (175, 1932) for the
+12 s. VERIFIED (measured, a per-tick trace of the census match and of
+the scenario line).
+
+Seed 81's bot replayed goals that changed between ticks 83 and 200, and
+the UO jump penalty (1200 ms after a high landing, 1800 ms after a low
+one, `Follower::jump_wait`) held it about 24 ticks at the foot of each
+step of the rise. At tick 75 (census clock 1623) the shun round a body
+was let go while body 3 stood on the way it had been held up on, on
+the 180 shelf near (47, 1920, 184); the bot went back up toward him and
+stood at (2, 1968, 154) from tick 212 to 236. VERIFIED (measured, a
+per-tick trace of the scenario line).
+
+The fix: the shun is not let go while another body stands on the way
+it was held up on (`Follower::held_way`), ahead of where the bot was
+held, within `HELD_WAY_REACH` (160 units) along it. A body counts
+within two half-widths across of a leg, and between a step under the
+leg's lower end and a step over its higher end
+(`Follower::held_way_taken`). A body that walks on down the leg faster
+than `BODY_HELD_SPEED` (60 units/s) does not count. Without that
+exception, bots that met a teammate setting off down the stair turned
+back the long way round: `arnhem160` seed 146 t5782 and seed 91 t1517
+and t1567, and `arnhem32` seed 7 t4614 and t4641 stalled on a build
+without it, and none of them stalled in the baseline. VERIFIED
+(measured, the own sets on both builds and a per-tick trace of seed
+146).
+
+Seed 126's line now leaves the 150 units at tick 206, at (83, 1833,
+200), and seed 81's at tick 220, at (18, 1904, 184). Both stalled for
+the full 240 ticks before. INFERRED: seed 81's pass rests partly on
+the new run taking another path. With the shun kept, its plan stayed
+round at tick 75 and the run parted from the old one. The jump-penalty
+holds on the rise are unchanged.
+
+Measured against master 6541fdd55's baseline (`compare.sh`). VERIFIED
+(measured):
+
+| set | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) |
+|---|---|---|---|---|---|
+| `arnhem160` | 128 | 180 > 14 | 182 > 51 | 0 > 0 | |
+| `arnhem32` | 32 | 0 > 0 | 0 > 2 | 0 > 0 | |
+| both | 160 | 180 > 14 | 182 > 53 | 0 > 0 | better 5 / worse 1, 0 / 0, 29 / 39: none worse at p < 0.01 |
+| `--canary` | 106 | 874 > 507 | 54571 > 55200 | 6 > 4 | better 27 / worse 1, 4 / 2, 9 / 5: none worse at p < 0.01 |
+
+The two stalls left in `arnhem160` are seed 96 t4311 at (-2417, -675,
+24) and seed 100 t287 at (173, 1820, 200), the last also in the
+baseline.
+
+One more fault showed in a trace of seed 91 t1567, on the build without
+the walking-on exception. A teammate knocked the bot back west on the
+stair, and `Follower::rest_top` held the lip node (246, 1824, 152) for
+it, a drop of 48 to the next node. The walk comes to rest within half of
+`LEAP_FOOT` of a held node, and the bot stopped 5.5 units short on the
+step at 164.1. The follower passes the node only within `DROP_PASS` (8)
+of its height, so neither moved on, for 52 ticks until the plan was
+dropped. VERIFIED (measured, the per-tick trace). It is not fixed here;
+3.13.99 fixes it.
+
+### 3.13.99 mp_arnhem's stair lip: a node held from a step over it, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, UO, on 47f6a6287. The
+fault is 3.13.98's last paragraph. `Follower::rest_top` holds the stair's
+lip node (246.2, 1823.9, 152.1), whose next edge drops 48 to (294.2,
+1823.9, 104.1), for a body that comes onto it fast heading away from the
+drop. The walk comes to rest within half of `LEAP_FOOT` (6) flat of a
+held node, and the follower passes a node whose next edge drops more than
+a step only within `DROP_PASS` (8) over its height. The stair's steps are
+12 high, and a body 6 west of the node stands on the step at 164.1, 12
+over it. VERIFIED (the code; measured, a per-tick trace of the scenario
+line below).
+
+On 47f6a6287 the census match no longer comes to the hold: `arnhem160`
+seed 91 does not stall, since 3.13.98's walking-on exception keeps the
+bot off that stair there. The fixture's line is made by hand from seed
+100's state at t47: its body put on the step at (238, 1824, 164.125)
+running west at 150 units/s, its plan's next node the lip. The bot came to
+rest at (240.4, 1823.9, 164.1) on tick 7 and stood there, the lip held,
+for 41 ticks until the plan was dropped. With `ticks=40 leave=40` the line
+stalls. VERIFIED (measured, the line and a per-tick trace of it).
+
+The fix: a node held for a rest is closed on to the node itself
+(`Follower::stops_on`, `BotView::stop_on`) while the body stands too far
+over it to pass it: at or over its height plus the rise the pass allows
+(`Follower::pass_rise`: `JUMP_PASS` for a jump's top, `DROP_PASS` for a
+node a drop leaves from, 48 for any other). The walk then closes to a
+unit at the creep's least key, as on a jump down's foot. On the line the
+bot stepped down onto the node's floor and passed the node on tick 12,
+and was 40 units off on tick 17. VERIFIED (measured, the line and
+its trace).
+
+Measured against master 47f6a6287's baseline (`compare.sh`). VERIFIED
+(measured):
+
+| set | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) |
+|---|---|---|---|---|---|
+| `arnhem160` | 128 | 14 > 37 | 51 > 87 | 0 > 0 | |
+| `arnhem32` | 32 | 0 > 9 | 2 > 12 | 0 > 0 | |
+| both | 160 | 14 > 46 | 53 > 99 | 0 > 0 | better 0 / worse 3, 0 / 0, 11 / 20: none worse at p < 0.01 |
+| `--canary` | 106 | 1168 > 940 | 73212 > 72874 | 6 > 4 | better 6 / worse 0, 3 / 1, 4 / 2: none worse at p < 0.01 |
+
+Only 31 of the 160 own matches changed, those where a held node came
+under the body. Three stall that did not (stalled 0 before): `arnhem160`
+seed 45 t3578 (stalled 5) at (66, 1899, 184) and seed 73 t4717 (18) at
+(55, 1864, 200), on the rise, and `arnhem32` seed 26 t4863 (9) at (158,
+1818, 200) on the shelf. Seed 100 t287 (9) at (173, 1820, 200) stalls on
+both builds.
+VERIFIED (measured).
+
+In seed 26 and seed 100 no node is held in the window. The bot comes down
+the stair to the lip, meets a teammate standing on the stair below it,
+and after `BODY_TICKS` plans round him (`Follower::bodies_in_way`): the
+long way, back up the stair and down the rise. On the rise the jump edge
+(143.9, 1927.6, 179.9) to (144.8, 1968.6, 154.1) carries it on past the
+step to the floor at 128; that top is passed only standing on it, so the
+next plan goes back up the rise and on to the stair again. On the branch
+seed 26's bot was held at t4713, passed the lip at t4728 and planned round
+at t4729. VERIFIED (measured, per-tick traces of both matches). Seed 45's
+and seed 73's windows open after their last hold (t3446 and t4464) and
+are the same round trips over the rise. INFERRED: a re-roll of the
+matches the fix changed, not the hold itself. The round trip is not fixed
+here; 3.13.102 traces it again and fixes two of its causes.
+
+### 3.13.100 mp_ship's pocket at (5660, -335, 204): a cover hold read as a stall, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, 1.1. The pocket is a
+floor at 204 about 24 units across, between (5648, -345) and (5672,
+-324), under the deck at 240 to 268. Its one way out in the graph is the
+jump edge 4351 (5666, -345, 204) to 2669 (5696, -316, 240). A body at
+rest in it jumps out at once: once the edge below was live again, the
+census bot planned at rest at (5671.9, -323.9) and stood on 2669's floor
+at 240 within 8 ticks. VERIFIED (measured, a per-tick print of master
+47f6a6287's `ship1` seed 15; hand-made scenario lines from both corners
+reach 2669 in 7 and 12 ticks).
+
+Master 47f6a6287's baseline stalls there in `ship1` seed 15, bot 6 at
+t4204 and t4222, both windows starting in the pocket; 6541fdd55's showed
+it as `gated` only (`ship3` seeds 198 and 200). I traced seed 15 with a
+temporary print of the follower's plan, idle count and avoided edges,
+the bot's cover hold and the cmd's keys. VERIFIED (the print):
+
+- At t3810 the bot takes a cover spot (`Bot::holds_cover`, bot-combat.md
+  4) on the deck over the pocket. It drops into the pocket at t3861, and
+  the spot it holds becomes node 4351. With nothing in sight
+  `cover_unseen` holds the keys at 0 until t3942, while the route hands
+  it the jump to 2669 for its goal.
+- The walk's stall circle (`think_wander`) took the objective, a bipod,
+  a retreat's cover and the round's start hold as standing still on
+  purpose, but not a cover hold. It started unstick spells, whose keys
+  the hold overrides, and each passed `stuck` to `Follower::stuck`,
+  which avoids the edge under way: 4351 to 2669 at t3899 and t3923. The
+  second made it dead until the follower's clock 4123 (`avoid_edge`).
+- The hold let go at t3942. Every plan out failed on the dead edge, and
+  the bot wandered between (5648.4, -344.9) and (5671.9, -323.9) until
+  4123. At 4144 it planned, jumped and left.
+
+The first fix: a held cover spot restarts the stall circle as the other
+holds do (`walk.rs`, `bots::cover::tests::a_held_spot_is_no_stall`).
+Measured on `ship4` and `ship_stalls`, the target kept one event,
+`ship2` seed 102 bot 5 at t8986. Its trace: the same edge avoided at
+t8637 and t8709 by the follower's own count (`STUCK_TICKS`, 40 ticks
+without closing on the waypoint), while the cover hold walked the keys
+at a spot the body could not reach from the pocket, (5696, -316, 240)
+at the jump's top. The keys read forward -67 right 21 with the body at
+rest at (5671.9, -323.9). VERIFIED (the print). An earlier per-tick
+print of `ship1` seed 3 on 3.13.97's branch read the same there: keys
+forward -67 right 16, the body at rest, the edge avoided again.
+
+The second fix: the follower judges no progress while a cover hold has
+the keys (`Follower::keys_off`, set from `Bot::holds_cover` through the
+route's input; `nav::follower::tests::keys_off_the_path_give_up_no_edge`).
+Rerun on it, `ship1` seed 15 and `ship2` seeds 92 and 102 stall and gate
+nowhere. Seed 15's edge stalls (`edges`, a follower giving an edge up)
+went 353 on master, 171 with the first fix, 104 with both, in matches
+each change re-rolls. VERIFIED (measured, the reruns).
+
+No scenario line stalls. The 8 lines `tools/stall_scenarios.py` makes of
+seed 15's two stall lines (state, replay, end and next goals, replay
+without the state) leave or reach in 28 to 210 ticks on master and on
+the fix alike: the window's state already holds the dead edge, and the
+hold that killed it came before the window. VERIFIED (`bot_scenarios::`
+with `BOT_SCENARIOS=`).
+
+Measured against master 47f6a6287's baseline (`compare.sh --target
+5660,-335`, radius 128; at 96 neither run has an event: both stall
+lines are counted where the bot stood when the 12 s ran out, 124 and
+126 units off). VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|---|
+| `ship4`, `ship_stalls` in full | 1056 | 724 > 415 | 1035 > 493 | 39 > 50 | better 19 / worse 15 (p 0.804), 32 / 38 (p 0.275), 35 / 44 (p 0.184): none worse at p < 0.01 | 2 > 0 |
+| `--canary` | 106 | 1168 > 344 | 73212 > 71678 | 6 > 3 | 34 / 2, 6 / 3, 11 / 12: none worse at p < 0.01 | 2 > 0 |
+
+The totals are information only. In `ship1` stalled rose 30 > 106; its
+worst matches (seeds 36 and 62) stall at the hold's ladders and deck
+ladders, other spots than the pocket.
+
+Left: a pocket whose one way out is dead still waits out `AVOID_TICKS`
+when the edge is given up for a real reason. INFERRED: a fight's
+footwork moves the keys off the path too, and the follower still counts
+those ticks; not changed here.
+
+### 3.13.101 A fight's keys read as a stall: the edge under way given up, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, 1.1. 3.13.100 left the
+fight's keys open: they move the body off the path as a cover hold does,
+and the follower can give up the edge under way on them. I printed each
+give-up (`Follower::gave_up`) over `ship4` in full on 1098509ab: the bot,
+the way it came (the follower's own `STUCK_TICKS`, or the walk's stall
+circle through `Follower::stuck`), how many of the idle ticks the last
+think's keys were the fight's, and whether the bot was engaged when the
+circle fired. The print draws nothing; the run's rows are the 1098509ab
+baseline's, match for match. VERIFIED (measured):
+
+- The print counted 32 426 give-ups over the 288 matches. 31 757 came
+  through the stall circle, 26 003 of them (82%) with the bot engaged.
+  The circle reads a body that has not left 15 units in 10 ticks
+  (`STALL_TICKS`) as stuck, and a fight that holds its ground on the
+  sights or strafes in place does that. The spell's heading never moves
+  the body, since `engage` sets `forward` and `right` after it, but the
+  spell tells the follower the edge under way held the body, and the
+  follower avoids it.
+- `ship1r` seed 67's bot 4 fought from (4513.9, 637, 56) and gave up four
+  edges at t3956, 3980, 4004 and 4028, one a spell: each plan round took
+  the next edge from there.
+- 669 came through `STUCK_TICKS`, 250 of them with more than half the 41
+  idle ticks under the fight's keys.
+- None of the 27 stalled windows holds a give-up of the fight's: a window
+  with an engaged tick counts as held. Four start with one among their
+  avoided edges: `ship2` seed 84 t6964 and t6978, `ship3` seed 194 t4604,
+  `ship1r` seed 67 t4318.
+- None of the 27 starts with a dead edge. 3.13.100's other leftover, a
+  pocket whose one way out is dead, costs no stall time here and is left
+  as it was.
+
+The fix: `Bot::keys_off` holds while a cover spot is held or the last
+think's keys were the fight's (`Bot::fight_keys`): what `engage` left,
+standing still on the sights included, unless a clearing took them or a
+retreat or the flight changed them after. On it the stall circle restarts,
+as on a cover hold, and the follower judges no progress
+(`Follower::keys_off`), so neither gives up the edge under way.
+`bots::fight::tests::a_fight_on_the_spot_is_no_stall` holds it; it fails
+without the fix. `an_engaging_bot_strafes` now watches 200 ticks: with no
+spell drawing from the bot's generator, seed 13's first 80 strafed one
+way only. VERIFIED (the tests).
+
+Measured against master 1098509ab's baseline (`compare.sh`, no
+`--target`: the ticket names no spot). `edges` (bot_match's give-up
+count) over `ship4` went 32 941 > 7 645. VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) |
+|---|---|---|---|---|---|
+| `ship4`, `ship_stalls` in full | 1056 | 415 > 557 | 493 > 583 | 50 > 52 | better 15 / worse 22 (p 0.162), 34 / 38 (p 0.362), 40 / 42 (p 0.456): none worse at p < 0.01 |
+| `--canary` | 107 | 1022 > 296 | 55062 > 48236 | 2 > 7 | 35 / 8, 2 / 5 (p 0.227), 10 / 19 (p 0.068): none worse at p < 0.01 |
+
+The totals are information only. By size, the own sets' stalled rose 450
+in the worse matches and fell 308 in the better (signed-rank p 0.191).
+`ship_stalls` plays the baseline's matches: it has no enemies. Four
+matches hold most of the rise: `ship3` seed 158 (0 > 120), `ship2` 117
+(0 > 86), `ship1r` 44 (0 > 58) and `ship2` 87 (0 > 55). Seeds 87 and
+158 stall where the baseline stalls too: the hull beam at (2250, 500,
+-64) (3.13.94) and the hold ladder's foot at (4400, 700, -64). Seeds 117
+and 44 stall at (5357, 181..310, 352) and (3758, -66, 616), which the
+baseline's own sets do not hold. Seed 158 traced from t880 to t1210 with
+a temporary per-tick print: bot 0 was never engaged; it failed the climb
+from (4480, 736, -56) onto (4512, 707, -16) by the hold ladder again and
+again, where the baseline's `ship1` seed 36 and `ship1r` seed 67 stall.
+VERIFIED (the print, the stall lines). INFERRED: the four are re-rolls,
+since each match changes from its first fight on; 117 and 44 are not
+traced.
+
+### 3.13.102 mp_arnhem's stair and rise: a let-go far round and a start behind the wall, fixed; goal churn, left, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, UO, on 1098509ab. The
+place is 3.13.98's: the one-wide stair east and down from the shelf's
+end at (191, 1824, 200), and the rise west of the floor at 128. The way
+between the stair's lip (246, 1824, 152) and that floor runs 1900 units
+longer round over the rise and the floor at y 2016 than down the stair.
+VERIFIED (measured, the follower's path lengths in the print below).
+
+I traced `arnhem160` seed 100, bot 1's stall at t292 (the baseline's t287
+on 47f6a6287), with a temporary per-tick print of the follower's plan,
+its length, the shun and its clock, the held node and the bodies within
+250 units, for bot 1 and for bot 3. VERIFIED (the print):
+
+- At t148 bot 1 comes down the stair to the lip and bot 3 comes up it:
+  a head-on on the stair. Each plans round the other (`bodies_in_way`),
+  bot 3 at t148, bot 1 at t151.
+- Bot 3 stands mid-stair at (273, 1827, 128), 24 under the lip node and 24
+  over (294, 1824, 104). With the shunned body still,
+  `Follower::starts_clear` keeps only nodes within a step of the feet,
+  and the one kept near is node 2123 (295, 1920, 128) on the floor behind
+  the stair's north wall. No walk arrives there, and `walkable_start` fell
+  back to the nearest node kept: bot 3 pressed at the wall, idle, until
+  `STUCK_TICKS` dropped the plan at t193.
+- Bot 1 walks the long way: back along the shelf and down the rise. Bot
+  3's shun keeps bot 1's let-go off through `rounding` until it runs out
+  at t207. At t208 bot 1's shun is let go and the plan dropped with the
+  bot at (180, 2000, 138), 190 units down the rise; 3184 units of the plan
+  round were left. The new plan, 2114 units, goes back up the rise to the
+  stair. Its own shun would have run out at t210, which keeps the plan.
+- In this run the jump down off the rise's 180 step landed on the 154
+  node; the ticket's carry on to the floor at 128 did not happen here.
+
+Two fixes:
+
+- A let-go past `LET_GO_REACH` (128 units) from where the body was held
+  keeps the plan round, as the shun's clock running out does
+  (`yields.rs`, `bodies_in_way`;
+  `nav::follower::yields::tests::a_body_let_go_far_off_on_the_way_round_keeps_the_plan_round`).
+  Seed 100 reruns with no stall.
+- `walkable_start` looks past `keep` when no node it keeps is walked or
+  jumped to, as when it keeps none
+  (`nav::graph::tests::a_start_keep_passes_only_behind_a_wall_is_not_taken`).
+  On the stair the start is then (294, 1824, 104), down the stair.
+
+Neither stalls as one bot. The five scenario lines `tools/stall_scenarios.py`
+made of seed 100's stall line (the state's goal, the replayed ends, the
+next waypoint, the path's end, the replay without the state) leave the
+150 units at ticks 66 to 114: alone, no body meets the bot on the stair.
+VERIFIED (`bot_scenarios::` with `BOT_SCENARIOS=`). The check is the
+`--target 175,1900,160` compare below.
+
+One more rule, measured and not kept: a plan round the bodies more than
+1000 units longer than the way they held the body up on, to the same
+end, taken as no way round (through them, waiting, standing aside for an
+oncoming one). It cleared seed 141 below but stalled `arnhem32` seed 12
+(57 stalled bot-ticks, 0 before) and `arnhem160` seeds 118, 147 and 154,
+all at the stair: two bots both waiting head-on, and `stand_aside`'s
+spot 64 units straight back at the height of the feet, inside the stair.
+The own sets stalled 60 bot-ticks with it in and 15 without; waiting
+without the stand-aside, 47. VERIFIED (measured, the own sets and a per-tick print of seeds 12 and
+147).
+
+3.13.99's held lip-node fix is on the same branch. Measured with the
+let-go fix alone and with it added, against 47f6a6287's baseline, the
+own sets stalled in the same three matches (seeds 56, 75 and 141), 17
+bot-ticks each run: with the let-go fix in, the lip fix makes no stall
+worse. VERIFIED (measured).
+
+Measured against master 1098509ab's baseline (`compare.sh --target
+175,1900,160`, radius 128). VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|---|
+| `arnhem160`, `arnhem32` in full | 160 | 34 > 15 | 40 > 15 | 0 > 0 | better 3 / worse 0, 0 / 0, 25 / 34 (p 0.149): none worse at p < 0.01 | 4 > 1 |
+| `--canary` | 107 | 1022 > 690 | 55062 > 56046 | 2 > 2 | 23 / 1, 2 / 2, 3 / 8 (p 0.113): none worse at p < 0.01 | 4 > 1 |
+
+Seeds 44, 100 and 120 no longer stall at the target. The one left is
+`arnhem160` seed 141 t1704, bot 9, in both runs. Traced on the branch:
+it climbs the rise (two UO jump waits, `Follower::jump_wait`), meets bot
+3 head-on at the lip at t1585, and both plan round, bot 3 down the stair
+and away, bot 9 back over the rise. On the rise the jump down to (144.8,
+1968.6, 154.1) carries it to the floor at 128, under that node, which it
+passes only within `DROP_PASS` of its height; it jumps back up onto it.
+At t1648 the brain's goal flips back to (265, 1510, 104), past the
+stair, and the plan goes up the rise again. The goal went (226, 1507,
+104), (-271, 1443, 131) at t1488, (265, 1510, 104) at t1648 and (-539,
+1336, 100) at t1700. VERIFIED (the print). INFERRED: the goal churn,
+not the follower, makes this round trip; not changed here.
+
+Merged with master 6fc26f209 (3.13.101) and measured again against
+1098509ab's baseline. VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|---|
+| `arnhem160`, `arnhem32` in full | 160 | 34 > 113 | 40 > 119 | 0 > 0 | better 5 / worse 3, 0 / 0, 46 / 39: none worse at p < 0.01 | 4 > 3 |
+| `--canary` | 107 | 1022 > 295 | 55062 > 46987 | 2 > 4 | 37 / 8, 2 / 3, 10 / 13: none worse at p < 0.01 | 4 > 0 |
+
+Two of the three target events are `arnhem32` seed 4, bot 4 at t5086
+and t5133 (68 of the 113 stalled bot-ticks). Seed 4 stalls the same on
+master 6fc26f209 alone and not on this branch before the merge. The third
+is `arnhem160` seed 77 t2316, which stalls on neither. VERIFIED (single
+seed reruns of the three builds).
+
+### 3.13.103 mp_arnhem's rise: a give way circling its spot at a run, a rest on it measured and not kept, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, UO, on 6fc26f209. The
+place is the rise west of the floor at 128 (3.13.98): steps 26 high,
+each a jump edge up, at 154 (nodes 4555 (50, 1968), 4150 (97, 1968),
+3723 (145, 1969)), 180 (y 1928) and 200 (y 1875). VERIFIED (`nav_build
+NEAR=80,1990,70 EDGES=1`, UO, `GAMETYPE=tdm`).
+
+`arnhem32` seed 4 stalls there on 6fc26f209 and on no earlier baseline:
+bot 4 at t5086 at (105, 1998, 128) and t5133 at (49, 1988, 154), 69
+stalled bot-ticks. I traced it with a temporary per-tick print of bots 4,
+0 and 8: the view, the keys, the follower's plan, idle count and shun, the
+brain's goal sources and the bodies within 250 units. VERIFIED (the
+print):
+
+- Bot 4 is never engaged in either window: no enemy in view on any tick,
+  `Bot::keys_off` off throughout. 3.13.101's fight keys are not in the
+  stall; the match is a re-roll of one 3.13.101 changed.
+- At t4844 bot 8, held at 4555 by UO's jump wait, gives way to a teammate
+  (`give_way`). Its spot is node 4150 at (97.3, 1968.0, 154.1). It runs
+  there and circles the spot at a run, within 12 units of it and at up to
+  189 units/s, until t4871. Its walk steers at the walked-out point at the
+  full key every tick and never comes to rest.
+- Bot 4 jumps up onto 4150 at t4856 into bot 8. Its stall circle's spell
+  at t4872 runs it off the step to the floor at (125, 2016, 129). It then
+  presses the face under 4150 without a jump (t4900 to t4916), gives up
+  4554 to 4150 and then 4554 to 4555 (an early jump from (155, 2001) at
+  t4944), and gets up onto 4555 round by 4976 at t5002, where UO's jump
+  wait holds it until t5022.
+- At t5022 bot 4 gives way to bot 0, which stands at the foot (44, 1997,
+  128) in its own jump wait with a shun of 4555. Bot 4's spot is 4150
+  again. It circles it at a run from t5027 (x 86 to 108). The spell at
+  t5051 runs it off the step to (206, 2021, 128). The follower had walked
+  the point out (`Follower::arrived`) and heads straight at it, 26 over
+  the floor: no plan again, since the body is not `ARRIVED_DROP` (48)
+  under it. Bot 4 presses the face from t5069 to t5099, until the give way
+  ends at t5102 with bot 0 96 units from where bot 4 stood.
+- Over the whole match, 14 give ways. The 5 on the rise circled their
+  spot: 11 to 81 ticks each, 9 to 58 of them at over 50 units/s, 3 with a
+  spell. `arnhem160` seed 54 (bot 0 at t5390, the baseline's third event
+  at the target below) holds the same: bots 8 and 0 circle the spots 4150
+  and (33, 1969, 154), three of their four give ways with a spell.
+
+A give way is meant to stand at its spot: its latch ends once the bot has
+rested there and the teammate is still held up (3.13.34). Circling, the
+bot never rests, so the latch runs its full `GIVE_WAY_TICKS`, and the
+stall circle reads the circle as stuck. INFERRED (the code).
+
+The rule tried: a give way's spot, once the plan to it is walked out, is
+rested on as a stand aside's spot is (`rests_on_give_way` set
+`BotView::stop`; kept on a held branch). The walk slows onto it and
+stands, and the stall circle restarts on `stop`. On it, seed
+4's first give way to reach its spot (bot 7 at t2560, before the match
+parts from master's) rested 20 of its 29 ticks with 2 over 50 units/s,
+where master's rested none with 8. Seeds 4 and 54 no longer stall.
+VERIFIED (the print, the runs).
+
+No scenario line stalls. `tools/stall_scenarios.py` made 8 lines of seed
+4's two stall lines (the state's goal, the next and end waypoints, the
+replayed goals, no state, the stall's own spot). On master and with the rule
+alike they leave 150 units or reach their goal in 10 to 58 ticks. VERIFIED
+(`bot_scenarios::` with `BOT_SCENARIOS=`). The check is the
+`--target 77,1995` compare below.
+
+Measured against master 6fc26f209's baseline (`compare.sh --target
+77,1995`, radius 128). VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|---|
+| `arnhem32`, `arnhem160` in full | 160 | 167 > 126 | 167 > 132 | 0 > 0 | better 6 / worse 8 (p 0.395), 0 / 0, 38 / 34 (p 0.722): none worse at p < 0.01 | 3 > 5 |
+| `--canary` | 252 | 178 > 246 | 122302 > 124188 | 16 > 10 | better 5 / worse 7 (p 0.387), 12 / 8, 28 / 18: none worse at p < 0.01 | 2 > 1 |
+
+The totals are information only. By size, the own sets' stalled rose 120
+in the worse matches and fell 161 in the better (signed-rank p 0.525);
+the canary's rose 149 and fell 81 (p 0.098), most of it `ship2` (0 > 60),
+`ship1r` (2 > 25) and `rocketuo` (0 > 21), not traced. Seeds 4 (69 > 0)
+and 54 (39 > 0) leave the target. Five new events enter it: `arnhem32`
+seed 11 (bot 9 at t3791, 0 > 24 stalled) and `arnhem160` seeds 61 (t3616,
+0 > 9), 85 (t1184, 0 > 8) and 91 (bot 6 at t3486 and bot 2 at t3556,
+0 > 38). I traced 11, 61 and 91 on the fix with the same print for every
+bot. VERIFIED (the print):
+
+- Seed 61, bot 2: no give way in the window. A head-on at the stair lip
+  (246, 1824, 152) at t3485 and the way back over the rise: 3.13.102's
+  round trip.
+- Seed 11, bot 9: bot 1 gives way to it from 4555 at t3575 and rests on
+  its spot 4150 for 40 ticks. 4150 is on bot 9's plan round bot 1 (4976
+  to 4150), so bot 9 waits at the foot. It goes up by 4555 once bot 1
+  has left it. Its jump to 4978 meets bot 7 standing on that step. The
+  plan round bot 7 starts at (-41, 2018, 183), 55 over the floor at 128,
+  and bot 9 presses toward it for 50 ticks (t3649 to t3699) before it
+  gives the edge up.
+- Seed 91: bot 6's stall circle fires a spell at t3418, on the give way's
+  first tick, before the spot is walked out, and runs it off the step.
+  Bot 2's walk to its spot (-11.7, 1950.5, 154.1) at t3480 runs off the
+  step to the floor at 128 under the walked-out point. There it now rests
+  (t3490 to t3510) where master's pressed the face. UO's jump wait then
+  holds it at the foot of every step.
+
+With the rule cherry-picked onto the held round-trip branch (3.13.102's
+tip e957dc1d7), the own sets stalled 199 (that tip alone: 113) and the
+target held 5 events (that tip alone: 3, seed 4's two and seed 77).
+Seeds 91 and 11 stall with the same lines on both builds with the rule.
+VERIFIED (measured).
+
+Two lines of `crates/server/tests/fixtures/bot_scenarios.txt` that pass on
+master stall with the rule: `arnhem160` seed 81 (start (4, 2044, 128)) and
+seed 126 (start (175, 1932, 128)). A line's `mate=` bots hold their spots
+by a forced goal, which `Bot::goal` ranks under a give way. In seed 81's
+line mates 1 and 2 give way to the bot, and with the rule they rest on
+their spots, 5376 (5, 2016, 128) among them, at the foot of the jump to
+(2, 1968, 154) the bot ends pressing under. In seed 126's the bot itself
+gives way at tick 176 and rests on its spot. VERIFIED (the print, the
+lines).
+
+Not kept: the target does not clear (3 > 5) and two scenario lines turn
+to stalls. INFERRED: the rule ends the circling that held seeds 4 and 54,
+but the rest it puts in its place holds a node of the one-wide rise for
+up to `GIVE_WAY_TICKS`, and another teammate's way round can need that
+node (seed 11, the seed 81 line). The circling is left as it was. Left
+open as well: a walked-out point a jump step over the body is headed at
+with no plan (seed 4 t5069, seed 91 bot 2), a plan round a body that
+starts at a node 55 over the floor (seed 11), and a give way's spot on
+another teammate's way round.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

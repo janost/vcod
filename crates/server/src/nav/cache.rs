@@ -47,11 +47,12 @@ fn cache() -> std::sync::MutexGuard<'static, Cache> {
 /// test world built without the static props is a different graph from the
 /// real one, and which submodels clip: each gametype deletes the others'
 /// brushes (`_gameobjects.gsc`), so one map's graph differs by gametype.
-/// Where the movers, world copies and vehicles stand is in it as well: a
-/// rebuild walks round them, and two servers on one map hold them apart,
-/// so a graph keyed without them made a gate's result ride which test
-/// built first. Fall heights other than CoD1's ([`with_falls`]) name
-/// themselves in the map's part, so CoD1's keys stay as they were.
+/// Where the movers and world copies stand is in it as well: a rebuild
+/// walks round them, and two servers on one map hold them apart, so a
+/// graph keyed without them made a gate's result ride which test built
+/// first. A job's copy holds no vehicles ([`job_collision`]). Fall heights
+/// other than CoD1's ([`with_falls`]) name themselves in the map's part, so
+/// CoD1's keys stay as they were.
 fn cache_key(
     map: &str,
     c: &CollisionWorld,
@@ -174,8 +175,9 @@ fn cached(key: CacheKey, build: impl FnOnce() -> (NavGraph, &'static str)) -> Ar
         g.spacing,
         t.elapsed().as_millis()
     );
-    // A rebuild keys on where the vehicles stood, so it is seldom asked
-    // for again; the oldest go once the cache holds CACHE_GRAPHS.
+    // A rebuild keys on the links and where the movers stood, so it is
+    // seldom asked for again; the oldest go once the cache holds
+    // CACHE_GRAPHS.
     let mut c = cache();
     if c.graphs.len() >= CACHE_GRAPHS {
         c.graphs.remove(0);
@@ -222,6 +224,19 @@ pub fn graph_for(map: &str, world: &crate::world::World) -> Arc<NavGraph> {
 /// (`crate::bots::cod2::mantle_probe`); CoD1 has no mantle.
 pub type MantleProbe = Arc<dyn Fn(&CollisionWorld, Vec3, f32) -> Option<Vec3> + Send + Sync>;
 
+/// The collision a [`NavJob`] builds over: a copy of `world`'s as it
+/// stands now, without the rubble and without the vehicles' collmaps,
+/// whose nodes the followers block where one parks
+/// (bot-navigation.md 3.5, 3.13.89).
+fn job_collision(world: &crate::world::World) -> CollisionWorld {
+    let collision = world.collision.clone();
+    for &m in &world.rubble {
+        collision.set_model_linked(m, false);
+    }
+    collision.clear_model_instances();
+    collision
+}
+
 /// A graph on its way: built on a thread of its own over a snapshot of the
 /// collision, so the server keeps ticking through a build of a second or
 /// more (bot-navigation.md, "Build times"). Dropped before it lands (a map
@@ -243,12 +258,12 @@ impl Drop for NavJob {
 pub(super) struct Cancelled;
 
 impl NavJob {
-    /// The cached graph when there is one, else a build started over a copy
-    /// of `world`'s collision as it stands now: the links and poses scripts
-    /// change later never reach the build. The walks move by `rules` and
-    /// judge drops by the calling thread's fall heights ([`with_falls`]). The
-    /// build thread first looks for the graph on disk ([`set_disk_cache`]),
-    /// keyed by the world's map file (`CollisionWorld::source`).
+    /// The cached graph when there is one, else a build started over
+    /// [`job_collision`]: the links and poses scripts change later never
+    /// reach the build. The walks move by `rules` and judge drops by the
+    /// calling thread's fall heights ([`with_falls`]). The build thread
+    /// first looks for the graph on disk ([`set_disk_cache`]), keyed by the
+    /// world's map file (`CollisionWorld::source`).
     pub fn start(map: &str, world: &crate::world::World, rules: MoveRules) -> NavJob {
         Self::start_with(map, world, rules, None, None)
     }
@@ -275,10 +290,7 @@ impl NavJob {
         step: Option<Arc<dyn WalkStep>>,
         lip: bool,
     ) -> NavJob {
-        let collision = world.collision.clone();
-        for &m in &world.rubble {
-            collision.set_model_linked(m, false);
-        }
+        let collision = job_collision(world);
         let mut key = with_step(step.clone(), || cache_key(map, &collision, world, rules));
         if mantle.is_some() {
             key.0.push_str(" (mantles)");
@@ -450,9 +462,10 @@ mod tests {
         assert!(ran.unwrap_err().is::<Cancelled>());
     }
 
-    /// A rebuild walks round the vehicles, movers and world copies where
-    /// they stand, so the cache keys on each: keyed without them, a bas
-    /// gate got whichever graph a test beside it built first.
+    /// A rebuild walks round the movers and world copies where they stand,
+    /// so the cache keys on each and on any vehicle in the collision it is
+    /// handed: keyed without them, a bas gate got whichever graph a test
+    /// beside it built first.
     #[test]
     fn the_cache_key_covers_every_placement() {
         let Some(world) = map_world("mp_carentan") else {
@@ -478,5 +491,29 @@ mod tests {
         c.set_world_copy(301, None);
         c.set_arith(vcod_common::patch::Arith::Stored);
         assert_ne!(key(c), bare, "another engine's arithmetic");
+    }
+
+    /// A job builds without the vehicles, so where one stands, or whether
+    /// it has spawned yet, never changes the graph a job gets.
+    #[test]
+    fn a_jobs_graph_leaves_the_vehicles_out() {
+        let Some(world) = map_world("mp_carentan") else {
+            return;
+        };
+        let key = || {
+            cache_key(
+                "mp_carentan",
+                &job_collision(&world),
+                &world,
+                MoveRules::V1_1,
+            )
+        };
+        let bare = key();
+        world.collision.set_model_instance(
+            300,
+            1,
+            Some((Vec3::new(64.0, 0.0, 0.0), Vec3::ZERO, 1)),
+        );
+        assert_eq!(key(), bare);
     }
 }

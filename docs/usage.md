@@ -415,6 +415,9 @@ Client cvars:
 | `name`, `cl_run`, `sensitivity`, `m_yaw`, `m_pitch`, `m_filter`, `m_forward`, `m_side` | As retail |
 | `cl_freelook` | 0 moves with the mouse's vertical motion unless `+mlook` is held (`m_forward`; `m_side` under `+strafe`) |
 | `cg_fov` | Cheat-protected: 80 unless the server runs `sv_cheats 1` |
+| `r_flares`, `r_flareSize`, `r_flareFadeIn`, `r_flareFadeOut` | CoD1, cheat-protected: `r_flares 0` hides the sun's flare, 2 or 3 adds one on every dynamic light, `r_flareSize` (96) 640-wide pixels either side, fading in and out over the two fades' seconds (0.2) |
+| `r_zfar` | CoD1, cheat-protected: above 0 culls the world past that distance along the view and ends linear fog there |
+| `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist`, `r_lodViewDist` | CoD1, cheat-protected: `r_highLodDist` 0 or more replaces every model's LOD distances with the three; `r_lodViewDist` above 0 reads every model's LOD at that distance |
 | `cg_thirdPerson`, `cg_thirdPersonRange`, `cg_thirdPersonAngle` | CoD4, cheat-protected: 1 draws the third-person view, the camera `cg_thirdPersonRange` (120) behind and turned `cg_thirdPersonAngle` (0) degrees about the eye |
 | `rate`, `snaps` | `rate` defaults to 25000; retail's first-run 5000 starves snapshots |
 | `com_maxfps` | Retail's frame cap, `timedemo` included (`1000 / com_maxfps` whole ms a frame). vcod's default is 0, no cap past vsync; retail's is 85 |
