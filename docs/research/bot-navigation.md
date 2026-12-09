@@ -13018,7 +13018,72 @@ it, a drop of 48 to the next node. The walk comes to rest within half of
 `LEAP_FOOT` of a held node, and the bot stopped 5.5 units short on the
 step at 164.1. The follower passes the node only within `DROP_PASS` (8)
 of its height, so neither moved on, for 52 ticks until the plan was
-dropped. VERIFIED (measured, the per-tick trace). It is not fixed here.
+dropped. VERIFIED (measured, the per-tick trace). It is not fixed here;
+3.13.99 fixes it.
+
+### 3.13.99 mp_arnhem's stair lip: a node held from a step over it, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, UO, on 47f6a6287. The
+fault is 3.13.98's last paragraph. `Follower::rest_top` holds the stair's
+lip node (246.2, 1823.9, 152.1), whose next edge drops 48 to (294.2,
+1823.9, 104.1), for a body that comes onto it fast heading away from the
+drop. The walk comes to rest within half of `LEAP_FOOT` (6) flat of a
+held node, and the follower passes a node whose next edge drops more than
+a step only within `DROP_PASS` (8) over its height. The stair's steps are
+12 high, and a body 6 west of the node stands on the step at 164.1, 12
+over it. VERIFIED (the code; measured, a per-tick trace of the scenario
+line below).
+
+On 47f6a6287 the census match no longer comes to the hold: `arnhem160`
+seed 91 does not stall, since 3.13.98's walking-on exception keeps the
+bot off that stair there. The fixture's line is made by hand from seed
+100's state at t47: its body put on the step at (238, 1824, 164.125)
+running west at 150 units/s, its plan's next node the lip. The bot came to
+rest at (240.4, 1823.9, 164.1) on tick 7 and stood there, the lip held,
+for 41 ticks until the plan was dropped. With `ticks=40 leave=40` the line
+stalls. VERIFIED (measured, the line and a per-tick trace of it).
+
+The fix: a node held for a rest is closed on to the node itself
+(`Follower::stops_on`, `BotView::stop_on`) while the body stands too far
+over it to pass it: at or over its height plus the rise the pass allows
+(`Follower::pass_rise`: `JUMP_PASS` for a jump's top, `DROP_PASS` for a
+node a drop leaves from, 48 for any other). The walk then closes to a
+unit at the creep's least key, as on a jump down's foot. On the line the
+bot stepped down onto the node's floor and passed the node on tick 12,
+and was 40 units off on tick 17. VERIFIED (measured, the line and
+its trace).
+
+Measured against master 47f6a6287's baseline (`compare.sh`). VERIFIED
+(measured):
+
+| set | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) |
+|---|---|---|---|---|---|
+| `arnhem160` | 128 | 14 > 37 | 51 > 87 | 0 > 0 | |
+| `arnhem32` | 32 | 0 > 9 | 2 > 12 | 0 > 0 | |
+| both | 160 | 14 > 46 | 53 > 99 | 0 > 0 | better 0 / worse 3, 0 / 0, 11 / 20: none worse at p < 0.01 |
+| `--canary` | 106 | 1168 > 940 | 73212 > 72874 | 6 > 4 | better 6 / worse 0, 3 / 1, 4 / 2: none worse at p < 0.01 |
+
+Only 31 of the 160 own matches changed, those where a held node came
+under the body. Three stall that did not (stalled 0 before): `arnhem160`
+seed 45 t3578 (stalled 5) at (66, 1899, 184) and seed 73 t4717 (18) at
+(55, 1864, 200), on the rise, and `arnhem32` seed 26 t4863 (9) at (158,
+1818, 200) on the shelf. Seed 100 t287 (9) at (173, 1820, 200) stalls on
+both builds.
+VERIFIED (measured).
+
+In seed 26 and seed 100 no node is held in the window. The bot comes down
+the stair to the lip, meets a teammate standing on the stair below it,
+and after `BODY_TICKS` plans round him (`Follower::bodies_in_way`): the
+long way, back up the stair and down the rise. On the rise the jump edge
+(143.9, 1927.6, 179.9) to (144.8, 1968.6, 154.1) carries it on past the
+step to the floor at 128; that top is passed only standing on it, so the
+next plan goes back up the rise and on to the stair again. On the branch
+seed 26's bot was held at t4713, passed the lip at t4728 and planned round
+at t4729. VERIFIED (measured, per-tick traces of both matches). Seed 45's
+and seed 73's windows open after their last hold (t3446 and t4464) and
+are the same round trips over the rise. INFERRED: a re-roll of the
+matches the fix changed, not the hold itself. The round trip is not fixed
+here.
 
 ### 3.13.100 mp_ship's pocket at (5660, -335, 204): a cover hold read as a stall, fixed, 2026-12-09
 

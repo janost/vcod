@@ -436,7 +436,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (bot-navigation.md 3.13.37). Only on the node's floor: held from a
   step under it, bots stood still under mp_dawnville's drop at (-1631,
   -18295, 92). Not on the head of a ladder whose fall kills: held on
-  mp_ship's crow's nest plate, a bot walked off the nest's rim.
+  mp_ship's crow's nest plate, a bot walked off the nest's rim. Held
+  with the body a step over it, the node is closed on to the node itself
+  (`Follower::stops_on`): let go 6 short, a bot stood on the step 12 over
+  mp_arnhem's stair lip, where the node is not passed (bot-navigation.md
+  3.13.99).
 - A bot comes to rest on a jump edge's foot node itself (`BotView::stop_on`),
   not 6 short as on a leap's foot: from 5 off, a jump up mp_pavlov's slope
   fell that the node's walk made. It jumps a jump edge once, as the walks
