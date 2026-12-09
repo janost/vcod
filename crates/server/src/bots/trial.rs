@@ -5,18 +5,27 @@
 //! window with it (bot-navigation.md 3.13.107; docs/dev/testing.md, "Bot
 //! scenarios"). Master lists none: a rule merges unconditional. Without
 //! the `testing` feature [`on`] is `false` and the bots' pass sets nothing.
+//!
+//! The control is not a rule: [`Trials::CONTROL`] (a replay line's
+//! `control=1`, `bot_match`'s `CONTROL=1`) makes [`control`] true, and
+//! `Bot::rand` then steps its generator once more on each draw. Nothing
+//! else changes, so a line it frees is a line any change to the bots' play
+//! frees (bot-navigation.md 3.13.110).
 
 /// Every candidate's name, one bit each in [`Trials`]. A branch adds its
 /// own here and reads it with [`on`].
 pub const TRIALS: &[&str] = &[];
 
-const _: () = assert!(TRIALS.len() <= 32, "Trials holds 32");
+const _: () = assert!(TRIALS.len() <= 31, "Trials holds 31 and the control");
 
 /// A set of [`TRIALS`], by bit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Trials(u32);
 
 impl Trials {
+    /// The control's bit, past every [`TRIALS`] index.
+    pub const CONTROL: Trials = Trials(1 << 31);
+
     /// The trial `name`; an error listing [`TRIALS`] for any other.
     pub fn named(name: &str) -> Result<Trials, String> {
         TRIALS
@@ -49,12 +58,26 @@ thread_local! {
 pub fn on(name: &'static str) -> bool {
     #[cfg(any(test, feature = "testing"))]
     {
-        let set = ON.get();
+        let set = Trials(ON.get().0 & !Trials::CONTROL.0);
         set.0 != 0 && set.0 & Trials::named(name).unwrap_or_else(|e| panic!("{e}")).0 != 0
     }
     #[cfg(not(any(test, feature = "testing")))]
     {
         let _ = name;
+        false
+    }
+}
+
+/// Whether the control is on in this bots' pass: every bot's random draws
+/// turned over. `false` without the `testing` feature.
+#[inline]
+pub fn control() -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    {
+        ON.get().0 & Trials::CONTROL.0 != 0
+    }
+    #[cfg(not(any(test, feature = "testing")))]
+    {
         false
     }
 }
@@ -81,5 +104,24 @@ pub(crate) fn enter<R>(t: Trials, f: impl FnOnce() -> R) -> R {
     {
         let _ = t;
         f()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The control is read inside [`enter`] only and is no named rule:
+    /// [`on`] stays quiet for it with [`TRIALS`] empty.
+    #[test]
+    fn the_control_is_on_only_inside_its_pass() {
+        assert!(!control());
+        enter(Trials::CONTROL, || {
+            assert!(control());
+            if let Some(&name) = TRIALS.first() {
+                assert!(!on(name));
+            }
+        });
+        assert!(!control());
     }
 }

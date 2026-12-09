@@ -709,8 +709,13 @@ impl Bot {
         }
     }
 
-    /// xorshift64* masked to 31 bits off the bot's own state.
+    /// xorshift64* masked to 31 bits off the bot's own state. Under the
+    /// replay control (`trial::control`) each draw steps the generator once
+    /// more, so every later draw differs and no rule changes.
     fn rand(&mut self) -> i32 {
+        if trial::control() {
+            crate::game::host::rand_int(&mut self.rng);
+        }
         crate::game::host::rand_int(&mut self.rng)
     }
 

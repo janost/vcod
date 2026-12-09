@@ -4,6 +4,8 @@
 //! a replay line, the census match itself run to the window's start. A
 //! `trial=` turns a candidate rule on (`bots::trial`), on a replay line at
 //! the window's start: the match plays without it, the window with it.
+//! `control=1` on a replay line turns every bot's random draws over from
+//! the window's start, a change to no rule (`bots::trial::control`).
 //! Each line of `fixtures/bot_scenarios.txt` is one scenario, made by
 //! `tools/stall_scenarios.py` or by hand (docs/dev/testing.md, "Bot
 //! scenarios"). `BOT_SCENARIOS=<file>` runs another list.
@@ -107,7 +109,7 @@ fn vec3(v: &str) -> Result<[f32; 3], String> {
 /// One fixture line, `None` for a blank or `#` line:
 /// `<cod11|uo> <map> <gametype> start=x,y,z yaw=deg goal=x,y,z[@T]...
 /// ticks=N [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S]
-/// [trial=name[@T]]... expect=<stall|pass> [# note]`.
+/// [trial=name[@T]]... [control=1] expect=<stall|pass> [# note]`.
 fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
     let text = text.split('#').next().unwrap_or("").trim();
     if text.is_empty() {
@@ -158,6 +160,11 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
                     _ => return Err(format!("redraw={v:?}: 0 or 1")),
                 })
             }
+            "control" => match v {
+                "0" => {}
+                "1" => trials.push((None, Trials::CONTROL)),
+                _ => return Err(format!("control={v:?}: 0 or 1")),
+            },
             "trial" => {
                 let (name, at) = match v.split_once('@') {
                     Some((n, t)) => (
@@ -189,6 +196,9 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
         }),
         _ => return Err("a replay needs seed=, bots=, at= and bot=".into()),
     };
+    if replay.is_none() && trials.iter().any(|t| t.1 == Trials::CONTROL) {
+        return Err("control=1 needs a replay".into());
+    }
     if replay.is_some() {
         // The match plays every bot: nothing is placed, held or sent.
         if !goals.is_empty() || !mates.is_empty() || !foes.is_empty() {
@@ -449,6 +459,23 @@ fn a_trial_names_a_listed_rule() {
                 leave=150 trial=no_such_rule expect=stall";
     let e = parse(1, line).unwrap_err();
     assert!(e.contains("no trial \"no_such_rule\""), "{e}");
+}
+
+/// `control=1` switches on at the replay's `at` and only on a replay.
+#[test]
+fn the_control_switches_on_at_the_window() {
+    let replay = "uo mp_arnhem tdm seed=4 bots=10 at=10 bot=4 start=0,0,0 ticks=240 leave=150";
+    let on = parse(1, &format!("{replay} control=1 expect=stall"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(on.trials, [(10, Trials::CONTROL)]);
+    let off = parse(1, &format!("{replay} control=0 expect=stall"))
+        .unwrap()
+        .unwrap();
+    assert!(off.trials.is_empty());
+    let one_bot = "uo mp_arnhem tdm start=0,0,0 yaw=0 goal=1,1,1 ticks=40 leave=40 control=1 \
+                   expect=stall";
+    assert!(parse(1, one_bot).unwrap_err().contains("needs a replay"));
 }
 
 /// Runs the list's replay lines (`replays`) or the others; every line
