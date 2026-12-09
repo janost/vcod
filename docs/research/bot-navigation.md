@@ -12828,9 +12828,16 @@ The whole state's three variants stall seven windows between them:
 `ship2` seed 136 t5506, `ship3` seed 169 t2036 and seed 201 t9813 (the
 state's goal), `ship1` seed 4 t7354 and seed 49 t6396, `arnhem160` seed 81
 t1791 and seed 126 t3213 (path ends). Each stalls again on a second run.
-Six of them are fixture lines; seed 4 t7354 already has one. Three of the
-seven are among the eight windows no body came near. Every other run left
-the 150 units or reached its goal, most inside 5 s. VERIFIED (measured).
+Three of the seven are among the eight windows no body came near. Every
+other run left the 150 units or reached its goal, most inside 5 s.
+VERIFIED (measured, on 00fd78a14).
+
+After 3.13.94's `JUMP_PASS` 15, `ship2` seed 136 t5506's state line
+reaches the floor at -32 at tick 156 instead of stalling, and its match
+rerun on that build stalls nowhere, so it has no fixture line. The other
+five are fixture lines and still stall; seed 4 t7354's window has 3.13.93's
+line, which passes since 3.13.94. VERIFIED (measured, on 6541fdd55
+merged).
 
 Of the body's three, the weapon decided `ship1` seed 4 t7354. A placed
 bot spawns with its own loadout: the census bot held weapon 9, the
