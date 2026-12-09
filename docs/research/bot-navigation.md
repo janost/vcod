@@ -13337,6 +13337,131 @@ master 6fc26f209 alone and not on this branch before the merge. The third
 is `arnhem160` seed 77 t2316, which stalls on neither. VERIFIED (single
 seed reruns of the three builds).
 
+### 3.13.103 mp_arnhem's rise: a give way circling its spot at a run, a rest on it measured and not kept, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, UO, on 6fc26f209. The
+place is the rise west of the floor at 128 (3.13.98): steps 26 high,
+each a jump edge up, at 154 (nodes 4555 (50, 1968), 4150 (97, 1968),
+3723 (145, 1969)), 180 (y 1928) and 200 (y 1875). VERIFIED (`nav_build
+NEAR=80,1990,70 EDGES=1`, UO, `GAMETYPE=tdm`).
+
+`arnhem32` seed 4 stalls there on 6fc26f209 and on no earlier baseline:
+bot 4 at t5086 at (105, 1998, 128) and t5133 at (49, 1988, 154), 69
+stalled bot-ticks. I traced it with a temporary per-tick print of bots 4,
+0 and 8: the view, the keys, the follower's plan, idle count and shun, the
+brain's goal sources and the bodies within 250 units. VERIFIED (the
+print):
+
+- Bot 4 is never engaged in either window: no enemy in view on any tick,
+  `Bot::keys_off` off throughout. 3.13.101's fight keys are not in the
+  stall; the match is a re-roll of one 3.13.101 changed.
+- At t4844 bot 8, held at 4555 by UO's jump wait, gives way to a teammate
+  (`give_way`). Its spot is node 4150 at (97.3, 1968.0, 154.1). It runs
+  there and circles the spot at a run, within 12 units of it and at up to
+  189 units/s, until t4871. Its walk steers at the walked-out point at the
+  full key every tick and never comes to rest.
+- Bot 4 jumps up onto 4150 at t4856 into bot 8. Its stall circle's spell
+  at t4872 runs it off the step to the floor at (125, 2016, 129). It then
+  presses the face under 4150 without a jump (t4900 to t4916), gives up
+  4554 to 4150 and then 4554 to 4555 (an early jump from (155, 2001) at
+  t4944), and gets up onto 4555 round by 4976 at t5002, where UO's jump
+  wait holds it until t5022.
+- At t5022 bot 4 gives way to bot 0, which stands at the foot (44, 1997,
+  128) in its own jump wait with a shun of 4555. Bot 4's spot is 4150
+  again. It circles it at a run from t5027 (x 86 to 108). The spell at
+  t5051 runs it off the step to (206, 2021, 128). The follower had walked
+  the point out (`Follower::arrived`) and heads straight at it, 26 over
+  the floor: no plan again, since the body is not `ARRIVED_DROP` (48)
+  under it. Bot 4 presses the face from t5069 to t5099, until the give way
+  ends at t5102 with bot 0 96 units from where bot 4 stood.
+- Over the whole match, 14 give ways. The 5 on the rise circled their
+  spot: 11 to 81 ticks each, 9 to 58 of them at over 50 units/s, 3 with a
+  spell. `arnhem160` seed 54 (bot 0 at t5390, the baseline's third event
+  at the target below) holds the same: bots 8 and 0 circle the spots 4150
+  and (33, 1969, 154), three of their four give ways with a spell.
+
+A give way is meant to stand at its spot: its latch ends once the bot has
+rested there and the teammate is still held up (3.13.34). Circling, the
+bot never rests, so the latch runs its full `GIVE_WAY_TICKS`, and the
+stall circle reads the circle as stuck. INFERRED (the code).
+
+The rule tried: a give way's spot, once the plan to it is walked out, is
+rested on as a stand aside's spot is (`rests_on_give_way` set
+`BotView::stop`; kept on a held branch). The walk slows onto it and
+stands, and the stall circle restarts on `stop`. On it, seed
+4's first give way to reach its spot (bot 7 at t2560, before the match
+parts from master's) rested 20 of its 29 ticks with 2 over 50 units/s,
+where master's rested none with 8. Seeds 4 and 54 no longer stall.
+VERIFIED (the print, the runs).
+
+No scenario line stalls. `tools/stall_scenarios.py` made 8 lines of seed
+4's two stall lines (the state's goal, the next and end waypoints, the
+replayed goals, no state, the stall's own spot). On master and with the rule
+alike they leave 150 units or reach their goal in 10 to 58 ticks. VERIFIED
+(`bot_scenarios::` with `BOT_SCENARIOS=`). The check is the
+`--target 77,1995` compare below.
+
+Measured against master 6fc26f209's baseline (`compare.sh --target
+77,1995`, radius 128). VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|---|
+| `arnhem32`, `arnhem160` in full | 160 | 167 > 126 | 167 > 132 | 0 > 0 | better 6 / worse 8 (p 0.395), 0 / 0, 38 / 34 (p 0.722): none worse at p < 0.01 | 3 > 5 |
+| `--canary` | 252 | 178 > 246 | 122302 > 124188 | 16 > 10 | better 5 / worse 7 (p 0.387), 12 / 8, 28 / 18: none worse at p < 0.01 | 2 > 1 |
+
+The totals are information only. By size, the own sets' stalled rose 120
+in the worse matches and fell 161 in the better (signed-rank p 0.525);
+the canary's rose 149 and fell 81 (p 0.098), most of it `ship2` (0 > 60),
+`ship1r` (2 > 25) and `rocketuo` (0 > 21), not traced. Seeds 4 (69 > 0)
+and 54 (39 > 0) leave the target. Five new events enter it: `arnhem32`
+seed 11 (bot 9 at t3791, 0 > 24 stalled) and `arnhem160` seeds 61 (t3616,
+0 > 9), 85 (t1184, 0 > 8) and 91 (bot 6 at t3486 and bot 2 at t3556,
+0 > 38). I traced 11, 61 and 91 on the fix with the same print for every
+bot. VERIFIED (the print):
+
+- Seed 61, bot 2: no give way in the window. A head-on at the stair lip
+  (246, 1824, 152) at t3485 and the way back over the rise: 3.13.102's
+  round trip.
+- Seed 11, bot 9: bot 1 gives way to it from 4555 at t3575 and rests on
+  its spot 4150 for 40 ticks. 4150 is on bot 9's plan round bot 1 (4976
+  to 4150), so bot 9 waits at the foot. It goes up by 4555 once bot 1
+  has left it. Its jump to 4978 meets bot 7 standing on that step. The
+  plan round bot 7 starts at (-41, 2018, 183), 55 over the floor at 128,
+  and bot 9 presses toward it for 50 ticks (t3649 to t3699) before it
+  gives the edge up.
+- Seed 91: bot 6's stall circle fires a spell at t3418, on the give way's
+  first tick, before the spot is walked out, and runs it off the step.
+  Bot 2's walk to its spot (-11.7, 1950.5, 154.1) at t3480 runs off the
+  step to the floor at 128 under the walked-out point. There it now rests
+  (t3490 to t3510) where master's pressed the face. UO's jump wait then
+  holds it at the foot of every step.
+
+With the rule cherry-picked onto the held round-trip branch (3.13.102's
+tip e957dc1d7), the own sets stalled 199 (that tip alone: 113) and the
+target held 5 events (that tip alone: 3, seed 4's two and seed 77).
+Seeds 91 and 11 stall with the same lines on both builds with the rule.
+VERIFIED (measured).
+
+Two lines of `crates/server/tests/fixtures/bot_scenarios.txt` that pass on
+master stall with the rule: `arnhem160` seed 81 (start (4, 2044, 128)) and
+seed 126 (start (175, 1932, 128)). A line's `mate=` bots hold their spots
+by a forced goal, which `Bot::goal` ranks under a give way. In seed 81's
+line mates 1 and 2 give way to the bot, and with the rule they rest on
+their spots, 5376 (5, 2016, 128) among them, at the foot of the jump to
+(2, 1968, 154) the bot ends pressing under. In seed 126's the bot itself
+gives way at tick 176 and rests on its spot. VERIFIED (the print, the
+lines).
+
+Not kept: the target does not clear (3 > 5) and two scenario lines turn
+to stalls. INFERRED: the rule ends the circling that held seeds 4 and 54,
+but the rest it puts in its place holds a node of the one-wide rise for
+up to `GIVE_WAY_TICKS`, and another teammate's way round can need that
+node (seed 11, the seed 81 line). The circling is left as it was. Left
+open as well: a walked-out point a jump step over the body is headed at
+with no plan (seed 4 t5069, seed 91 bot 2), a plan round a body that
+starts at a node 55 over the floor (seed 11), and a give way's spot on
+another teammate's way round.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
