@@ -4,7 +4,8 @@
 //! `TICKS` run out, and reads the script's `logPrint` lines: kills,
 //! deaths, damage, the time from a bot's first hit on a victim to the
 //! kill, objective actions (`A;`: plants, defuses, pickups, captures),
-//! wins (`W;`: a round's in `sd` and `re`, the match's elsewhere) and the
+//! wins (`W;`: a round's in `sd`, `re` and UO's `bas`, the match's
+//! elsewhere; a restart with no `W;` since the last counts a `draw`) and the
 //! team scores. Each bot-tick adds its life, its wounds (health first
 //! under 50 in a fight this life) and those it died of within 5 s, the
 //! retreats it starts (hurt, dry), and the ticks it holds a cover spot and
@@ -1678,10 +1679,11 @@ struct Match {
     /// The `exitLevel`s run, and the team scores each zeroed.
     levels: u32,
     banked: [i32; 2],
-    /// `W;` lines by winning team (or, in `dm`, player name).
+    /// `W;` lines by winning team (or, in `dm`, player name), and `draw`
+    /// for each round a restart ended with none ([`Rounds`]).
     wins: BTreeMap<String, u32>,
     /// The tick of each `W;` line: when each round ended (`bas` logs it
-    /// after `scr_bas_endrounddelay`).
+    /// after `scr_bas_endrounddelay`). A draw's is its restart's tick.
     win_ticks: Vec<usize>,
     /// [axis, allies] when the match ended or ran out.
     scores: [i32; 2],
@@ -1720,6 +1722,35 @@ struct Match {
     clocks: Vec<(bool, [f32; 3])>,
     dm: bool,
     digest: Option<Digest>,
+}
+
+/// Round ends read off the level's restarts. The round-based scripts log
+/// no `W;` for a draw (bot-objectives.md 10.25), so a restart past the
+/// map's first with no `W;` since the last ended a round nobody won. The
+/// first restart starts the match.
+#[derive(Default)]
+struct Rounds {
+    /// Restarts since the map loaded.
+    restarts: u32,
+    /// A `W;` since the last restart or load.
+    over: bool,
+}
+
+impl Rounds {
+    /// A new `sv_serverid`: whether it is a restart ending a drawn round. A
+    /// restart moves only the low nibble, a load the high one too
+    /// (`console::next_restart_id`, `next_map_id`).
+    fn new_id(&mut self, old: u8, new: u8) -> bool {
+        let draw = if old >> 4 == new >> 4 {
+            self.restarts += 1;
+            self.restarts > 1 && !self.over
+        } else {
+            self.restarts = 0;
+            false
+        };
+        self.over = false;
+        draw
+    }
 }
 
 fn main() {
@@ -2156,9 +2187,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     // `re_died_near_pickup` within it of where he took it.
     let mut carriers: HashMap<String, (usize, [f32; 3], String)> = HashMap::new();
     let mut ctf = (o.gametype == "ctf").then(|| CtfCarries::new(format!("{map} seed {seed}")));
-    // Between a round's `W;` and the restart: a pickup then, after the
-    // round, counts as `re_late_pickup` and starts no carry.
-    let mut round_over = false;
+    // `rounds.over` between a round's `W;` and the restart: a pickup then,
+    // after the round, counts as `re_late_pickup` and starts no carry.
+    let mut rounds = Rounds::default();
     // Each bot's last 12 s: where it stood and whether it held still on
     // purpose there.
     let mut hist: HashMap<usize, VecDeque<([f32; 3], bool)>> = HashMap::new();
@@ -2354,13 +2385,17 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         }
         if sv.server_id() != level {
             // A restart (sd's rounds) keeps the log; every body respawns.
+            if rounds.new_id(level, sv.server_id()) && restart == 0 {
+                *m.wins.entry("draw".into()).or_default() += 1;
+                m.win_ticks.push(tick);
+                (round_start, acted) = (tick, false);
+            }
             level = sv.server_id();
             if o.verbose {
                 m.log.push(format!("t{tick} server id {level}"));
             }
             first_hit.clear();
             carriers.clear();
-            round_over = false;
         }
         seen = seen.min(sv.script_log().len());
         let skill: HashMap<String, String> = sv
@@ -2567,7 +2602,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         m.to_objective.push(tick - round_start);
                     }
                     match f[n - 1] {
-                        "re_pickup" if round_over => {
+                        "re_pickup" if rounds.over => {
                             *m.actions
                                 .entry(format!("{}:re_late_pickup", f[n - 3]))
                                 .or_default() += 1;
@@ -2594,7 +2629,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         .or_default() += 1;
                 }
                 "W" => {
-                    round_over = true;
+                    rounds.over = true;
                     // Carries the round ended: `re_carry_at_end`, and
                     // `re_end_near_goal` those within `NEAR_GOAL` of one.
                     let goals = if carriers.is_empty() {
@@ -5307,6 +5342,18 @@ mod tests {
         ] {
             assert!(parse(&[bad]).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_restart_with_no_win_since_the_last_ends_a_drawn_round() {
+        let mut r = super::Rounds::default();
+        assert!(!r.new_id(0x10, 0x11), "the match's start");
+        assert!(r.new_id(0x11, 0x12), "a round with no W;");
+        r.over = true;
+        assert!(!r.new_id(0x12, 0x13), "a round won");
+        assert!(!r.new_id(0x13, 0x21), "a map load");
+        assert!(!r.new_id(0x21, 0x22), "the next map's match start");
+        assert!(r.new_id(0x22, 0x23), "its first round drawn");
     }
 
     #[test]
