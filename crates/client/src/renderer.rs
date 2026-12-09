@@ -692,6 +692,7 @@ impl Renderer {
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::Performance,
             trace: wgpu::Trace::Off,
+            default_queue: wgpu::QueueDescriptor::default(),
         }))
         .context("failed to create the wgpu device")?;
 
@@ -705,7 +706,7 @@ impl Renderer {
             caps.formats
                 .iter()
                 .copied()
-                .find(|f| f.is_srgb())
+                .find(|f| f.has_srgb_suffix())
                 .unwrap_or(caps.formats[0])
         };
         let config = wgpu::SurfaceConfiguration {
@@ -1307,6 +1308,7 @@ fn create_depth_view(
             // the SSAO passes read it between the frame's two halves
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
         .create_view(&Default::default())
 }
@@ -1339,6 +1341,7 @@ fn create_msaa_view(
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
         .create_view(&Default::default())
 }

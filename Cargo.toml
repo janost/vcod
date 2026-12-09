@@ -47,7 +47,7 @@ libloading = "0.9"
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "wav", "pcm"] }
 pollster = "1"
 winit = "0.30"
-wgpu = "30"
+wgpu = "31"
 # `deflate` would add zopfli, a compressor only a ZipWriter above level 9 uses.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"

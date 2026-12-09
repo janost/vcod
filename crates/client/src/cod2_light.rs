@@ -544,6 +544,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -1045,6 +1046,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let colour = target(
@@ -1250,6 +1252,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
                             format: *f,
                             usage: wgpu::TextureUsages::TEXTURE_BINDING,
                             view_formats: &[],
+                            texture_binding_view_dimension: None,
                         },
                         wgpu::util::TextureDataOrder::LayerMajor,
                         data,
@@ -1273,6 +1276,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: Some(wgpu::TextureViewDimension::CubeArray),
                 },
                 wgpu::util::TextureDataOrder::LayerMajor,
                 &probes
@@ -1303,6 +1307,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
                 wgpu::util::TextureDataOrder::LayerMajor,
                 &crate::entity_light::cod4_volume_rows(&full).1,
@@ -1337,6 +1342,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,

@@ -118,6 +118,7 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         Default::default(),
         &[255; 4],
@@ -177,6 +178,7 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
         format: SCENE_FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let resolve_view = resolve.create_view(&Default::default());
     let mut enc = device.create_command_encoder(&Default::default());

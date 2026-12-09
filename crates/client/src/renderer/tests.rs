@@ -2322,6 +2322,7 @@ fn world_runs_bundle_once_their_commands_hold() {
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
             .create_view(&Default::default())
     };

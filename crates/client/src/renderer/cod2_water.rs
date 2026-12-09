@@ -326,6 +326,7 @@ impl WaterBuilder {
             format: wgpu::TextureFormat::R8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let mut scratch = vcod_cod2::water::WaterScratch::default();
         setup.levels_into(0.0, texture.mip_level_count() as usize, &mut scratch);
@@ -740,6 +741,7 @@ mod tests {
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let att = wgpu::TextureUsages::RENDER_ATTACHMENT;

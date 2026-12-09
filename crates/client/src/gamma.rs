@@ -122,6 +122,7 @@ impl GammaPass {
             format: wgpu::TextureFormat::R8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let ramp_view = ramp_tex.create_view(&Default::default());
 
@@ -131,7 +132,7 @@ impl GammaPass {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let srgb = [("SRGB", if format.is_srgb() { 1.0 } else { 0.0 })];
+        let srgb = [("SRGB", if format.has_srgb_suffix() { 1.0 } else { 0.0 })];
         let pipeline = gpu_util::Fullscreen {
             constants: &srgb,
             ..gpu_util::Fullscreen::new(
@@ -235,6 +236,7 @@ fn create_scene_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Te
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
         .create_view(&Default::default())
 }

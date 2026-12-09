@@ -847,6 +847,7 @@ fn upload_volume(
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             data,
@@ -884,6 +885,7 @@ fn upload_plain(
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         wgpu::util::TextureDataOrder::LayerMajor,
         data,
@@ -1273,6 +1275,7 @@ impl<'a> Cod2Builder<'a> {
             format: wgpu::TextureFormat::R8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let mut sim = Cod4WaterSim {
             setup,
@@ -1853,6 +1856,7 @@ fn upload_probe(
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: Some(wgpu::TextureViewDimension::Cube),
     });
     for (face, chain) in p.faces.iter().take(6).enumerate() {
         for (level, px) in chain.iter().take(levels as usize).enumerate() {
@@ -2152,6 +2156,7 @@ pub(super) fn upload_cube(
         format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: Some(wgpu::TextureViewDimension::Cube),
     });
     for (layer, face) in faces.iter().enumerate() {
         let data: Vec<&[u8]> = match &face.data {
@@ -2839,6 +2844,7 @@ pub(super) mod tests {
                 format,
                 usage,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let att = wgpu::TextureUsages::RENDER_ATTACHMENT;
