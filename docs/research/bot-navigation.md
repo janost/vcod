@@ -13766,6 +13766,44 @@ down 8; deaths less kills up 14, down 21. Its stalls left are `c4.dom`'s
 Left: group A at a ladder, and groups B, C and E, each its own
 follow-up; D with the hull beam's other stalls (3.13.94).
 
+### 3.13.110 The control built in: a replay line's `control=1`, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, 1.1 and UO, on master
+42fa9a7e4.
+
+3.13.109's control was a scratch trial. It is now a replay-line key,
+`control=1`: from the line's `at`, `Bot::rand` steps its generator once
+more on each draw (`trial::control`, the `Trials::CONTROL` bit beside
+the named rules, not in `TRIALS`), and nothing else changes.
+`stall_scenarios.py --match --control` writes it. Without the `testing`
+feature `control` is `false`. VERIFIED (the code).
+
+The proof, key off and on over the 7 replay lines of
+`bot_scenarios.txt`. Off is what the list already runs, and each line's
+result, tick and spot match 42fa9a7e4's own build exactly. VERIFIED
+(measured, `bot_scenario_replays`):
+
+| Line | Off | `control=1` |
+|---|---|---|
+| `ship2` seed 117 t618 bot 1 | stall | leaves, tick 144 at (5404, 321, 395) |
+| `ship2` seed 117 t640 bot 1 | stall | leaves, tick 129 at (5457, 372, 259) |
+| `ship2` seed 117 t696 bot 1 | stall | leaves, tick 165 at (5308, 158, 448) |
+| `ship1r` seed 22 t1743 bot 2 | stall | leaves, tick 131 at (6206, -9, 56) |
+| `arnhem32` seed 4 t5086 bot 4 | `Stale` (as on 42fa9a7e4) | `Stale` |
+| `arnhem160` seed 77 t2316 bot 0 | stall | leaves, tick 125 at (281, 1824, 128) |
+| `arnhem160` seed 38 t2570 bot 1 | stall | leaves, tick 163 at (-2545, -663, 24) |
+
+All 6 lines that run leave with the key on: the stalls in them hang on
+what the other bots do, as 3.13.109 found for 25 of 26 `ship` lines.
+
+Off changes nothing in the bots' play: the release `bot_match`,
+`ship_stalls` and `bot_vehicles` of this branch and of 42fa9a7e4, over
+the canary (`measure.sh --canary`, 252 matches over 16 sets, CoD4's
+included), print the same row in 252 of 252 matches, and `compare.sh`
+shows stalled, falls, deaths and kills the same in every set. The
+latest baseline's game sets predate 42fa9a7e4's play change, so it is
+not the reference here. VERIFIED (measured).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
