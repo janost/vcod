@@ -256,7 +256,10 @@ impl Follower {
     /// other, let go together and met again (3.13.38). Nor while a body
     /// stands on the way it was held up on ([`Self::held_way_taken`]): a
     /// teammate shifting on mp_arnhem's stair was let go every 5 to 10
-    /// ticks, and the bot turned back to meet him again (3.13.98). Returns
+    /// ticks, and the bot turned back to meet him again (3.13.98). Past
+    /// [`LET_GO_REACH`] from where it was held the plan round is kept, as
+    /// when [`SHUN_TICKS`] run out: let go 190 units down mp_arnhem's rise,
+    /// a bot turned back up it to the stair it had left (3.13.102). Returns
     /// whether the plan was dropped.
     pub fn bodies_in_way(
         &mut self,
@@ -281,6 +284,9 @@ impl Follower {
             self.shun_through = false;
             self.shunned.clear();
             self.body_ticks = 0;
+            if at.distance(self.shun_from) > LET_GO_REACH {
+                return false;
+            }
             self.path.clear();
             self.search = None;
             self.held = None;
@@ -930,6 +936,53 @@ mod tests {
         let on = [(met + Vec3::X * 40.0, Vec3::X * 190.0)];
         assert!(f.bodies_in_way(&g, back, Footing::STANDING, &on, &[]));
         assert!(!f.shuns(1));
+    }
+
+    /// Along +x, the plan round a body kept once he is let go with the bot
+    /// past [`LET_GO_REACH`] from where he held it up, as when the shun runs
+    /// out; within it, dropped for a plan through. Let go 190 units down
+    /// mp_arnhem's rise, a bot turned back up it to the stair it had left
+    /// (bot-navigation.md 3.13.102).
+    #[test]
+    fn a_body_let_go_far_off_on_the_way_round_keeps_the_plan_round() {
+        let nodes: Vec<Vec3> = (0..6)
+            .map(|i| Vec3::new(i as f32 * 32.0, 0.0, 0.0))
+            .collect();
+        let edges: Vec<Vec<u32>> = (0..6u32)
+            .map(|i| {
+                [i.wrapping_sub(1), i + 1]
+                    .into_iter()
+                    .filter(|&n| n < 6)
+                    .collect()
+            })
+            .collect();
+        let g = NavGraph::from_parts(nodes, edges);
+        let (at, met) = (Vec3::new(8.0, 0.0, 0.0), Vec3::new(40.0, 0.0, 0.0));
+        let gone = [(met + Vec3::new(0.0, 96.0, 0.0), Vec3::ZERO)];
+        for (back, dropped) in [(40.0, true), (LET_GO_REACH + 8.0, false)] {
+            let mut f = Follower {
+                path: (0..6).collect(),
+                next: 1,
+                ..Follower::default()
+            };
+            let still = [(met, Vec3::ZERO)];
+            assert!((0..BODY_TICKS).any(|_| f.bodies_in_way(
+                &g,
+                at,
+                Footing::STANDING,
+                &still,
+                &[]
+            )));
+            let round = vec![0, 1];
+            f.path = round.clone();
+            let here = at - Vec3::Y * back;
+            assert_eq!(
+                f.bodies_in_way(&g, here, Footing::STANDING, &gone, &[]),
+                dropped
+            );
+            assert!(!f.shuns(1));
+            assert_eq!(f.path.is_empty(), dropped, "{back}");
+        }
     }
 
     /// A corridor two nodes wide along +x, a guard standing still over node
