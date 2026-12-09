@@ -1998,6 +1998,35 @@ fn to_objective(ticks: &[usize]) -> String {
     )
 }
 
+/// A bot's path end and whether it is on an unstick heading, one tick of
+/// a stall window.
+type PlanTick = (Option<[f32; 3]>, bool);
+
+/// The playing bot nearest `at` but `slot`, for a stall line: where it
+/// stands, how far off, and whether it is on `slot`'s team.
+fn nearest_bot(
+    sv: &mut vcod_server::Server,
+    slot: usize,
+    at: [f32; 3],
+) -> Option<([f32; 3], f32, &'static str)> {
+    let team = sv.bot_team(slot);
+    let (other, p, d) = sv
+        .bot_slots()
+        .into_iter()
+        .filter(|&s| s != slot)
+        .filter_map(|s| {
+            let p = sv.bot_body(s).filter(|b| b.playing)?.origin;
+            Some((s, p, glam::Vec3::from(p).distance(glam::Vec3::from(at))))
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))?;
+    let side = if sv.bot_team(other) == team {
+        "mate"
+    } else {
+        "foe"
+    };
+    Some((p.map(|x| x.round()), d.round(), side))
+}
+
 /// One seeded match; `None` without game data.
 fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let fs = if o.uo {
@@ -2092,6 +2121,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     // Each bot's last 12 s: where it stood and whether it held still on
     // purpose there.
     let mut hist: HashMap<usize, VecDeque<([f32; 3], bool)>> = HashMap::new();
+    // `STALLS=1`: the same window's path ends and unstick ticks.
+    let mut plans: HashMap<usize, VecDeque<PlanTick>> = HashMap::new();
     // The gates' window: the ticks out of a fight alone.
     let mut gate: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
     let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
@@ -2677,10 +2708,18 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             );
             let Some(b) = sv.bot_body(slot).filter(|b| b.playing && !b.deployed) else {
                 hist.remove(&slot);
+                plans.remove(&slot);
                 gate.remove(&slot);
                 continue;
             };
             m.blocked += u32::from(b.line_blocked);
+            if stall_log {
+                let p = plans.entry(slot).or_default();
+                p.push_back((sv.bot_path_end(slot), b.unsticking));
+                if p.len() > WINDOW {
+                    p.pop_front();
+                }
+            }
             if !(b.engaged || b.crew_wait) {
                 let g = gate.entry(slot).or_default();
                 g.push_back(b.origin);
@@ -2723,13 +2762,28 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     m.stalled += 1;
                     if stall_log && stalled_now.insert(slot) {
                         let (wp, next) = sv.bot_waypoints(slot);
+                        let end = sv.bot_path_end(slot);
+                        let near = nearest_bot(&mut sv, slot, b.origin);
+                        let p = &plans[&slot];
+                        // Each path end the window went to, from its tick in the window.
+                        let mut goals: Vec<(usize, [f32; 3])> = Vec::new();
+                        for (i, e) in p.iter().enumerate() {
+                            if let Some(e) = e.0.map(|e| e.map(|x| x.round()))
+                                && goals.last().is_none_or(|g| g.1 != e)
+                            {
+                                goals.push((i, e));
+                            }
+                        }
+                        let unstuck = p.iter().filter(|e| e.1).count();
                         eprintln!(
-                            "{map} seed {seed} t{tick} bot {slot} stalled at {:?} (12 s at {:?}) lad {} wp {:?} next {:?}",
+                            "{map} seed {seed} t{tick} bot {slot} stalled at {:?} (12 s at {:?}) lad {} wp {:?} next {:?} end {:?} near {:?} unstuck {unstuck} goals {goals:?}",
                             b.origin.map(|x| x.round()),
                             first.map(|x| x.round()),
                             b.on_ladder as u8,
                             wp.map(|p| p.map(|x| x.round())),
                             next.map(|p| p.map(|x| x.round())),
+                            end.map(|p| p.map(|x| x.round())),
+                            near,
                         );
                     }
                 }

@@ -646,6 +646,60 @@ only yardstick.
   baselines.
 - `bot-navigation.md`'s Build times set the census floors.
 
+## Bot scenarios
+
+A stall ticket's evidence is a scenario that stalls before the fix and gets
+through after, in seconds; `tmp/mg/measure.sh --canary` covers the rest.
+
+`cargo test -p vcod-server --test server -- bot_scenarios::` (not ignored;
+4.7 s at 1.1 for the two lines it holds, mostly mp_ship's graph) runs
+each line of `crates/server/tests/fixtures/bot_scenarios.txt` on a server
+of its own, 8 lines at a time: one bot placed at `start` facing
+`yaw`, sent to its goal (`Bot::force_goal`) for `ticks` 50 ms ticks. A
+`cod11` line runs with `COD_DIR` at 1.1, a `uo` line with `COD_DIR` at
+UO; the others skip. The lines parse without an install, so CI checks
+them. `--nocapture` prints every line's outcome; a failure names each line
+that ended otherwise. `BOT_SCENARIOS=<file>` runs another list.
+
+A line, `#` to the end a comment:
+
+```
+<cod11|uo> <map> <gametype> start=x,y,z yaw=deg goal=x,y,z[@T]... ticks=N
+  [reach=R] [leave=R] [mate=x,y,z]... expect=<stall|pass>
+```
+
+- `goal=` repeats with `@T`, the tick from the start it takes over; the
+  first has none.
+- `reach=R` passes once the bot stands on the ground within R units across
+  of the last goal and 8 of its height: a body pinned on a step under its
+  goal has not reached it. `leave=R` passes once it is more than R units
+  from the start; the census's 12 s window is 150.
+- `mate=` holds a teammate at the spot for the run (both bots on `axis`).
+- Neither within `ticks` is a stall. A bot that dies or stops playing ends
+  `Out`, which is neither.
+- `expect=stall` is an open stall that must still stall. The fix flips it:
+  the fixing commit changes it to `expect=pass`.
+
+`bot_match STALLS=1` (CoD1, UO) prints each stall as `<map> seed N t<tick>
+bot B stalled at [..] (12 s at [..]) lad L wp .. next .. end .. near ..
+unstuck U goals [..]`: where the bot stands, where the 12 s window began,
+whether it is on a ladder, its waypoint, the one after, its path's last
+node, the nearest playing bot (spot, distance, `mate` or `foe`), the
+window's ticks on an unstick heading, and each path end it went to with
+its tick in the window. `python3 tools/stall_scenarios.py <run or baseline
+dir | .err file>...` turns these into lines with `ticks=240 reach=32
+leave=150 expect=stall`: the bot starts at the window's start facing its
+waypoint and goes to the next one. `--goal end` sends it to the path's
+last node, `--goal replay` through the window's path ends at their ticks,
+`--start now` starts it where the stall was counted, and `--mates R` adds
+a `mate=` for a teammate within R. It takes the game and gametype from
+the `.out` beside the `.err`. CoD4's `STALL` lines carry no waypoint and
+stay unconverted.
+
+Most census stalls do not stall as one bot alone (bot-navigation.md
+3.13.93): run a generated batch through `BOT_SCENARIOS=` and commit the
+lines that stall.
+
 ## The gsc interpreter
 
 `cargo test --release -p vcod-gsc --test gsc bench:: -- --ignored
