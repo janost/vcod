@@ -41,6 +41,8 @@ pub(crate) mod gun;
 mod menus;
 mod objective;
 mod sight;
+#[cfg(any(test, feature = "testing"))]
+mod state;
 mod view;
 mod walk;
 pub(crate) use fight::HURT_MS;
@@ -67,6 +69,8 @@ pub(crate) use sight::{
     foe, frag_near, friend_in_line, gunfire, held_sidestep, hurt_of, loudest, notices_frag,
     same_team, sight_enemy, tracked_and_fov, wreck_near,
 };
+#[cfg(any(test, feature = "testing"))]
+pub use state::BotState;
 pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, CtfFlagView, CtfView, DomFlagView,

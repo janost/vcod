@@ -1,5 +1,6 @@
 //! Bot stall scenarios: one bot placed where a bot_match census saw one
-//! stall, sent to the waypoint it was on its way to, for a tick budget.
+//! stall, sent to the waypoint it was on its way to, for a tick budget,
+//! with the navigation state it had there when the line carries it.
 //! Each line of `fixtures/bot_scenarios.txt` is one scenario, made by
 //! `tools/stall_scenarios.py` or by hand (docs/dev/testing.md, "Bot
 //! scenarios"). `BOT_SCENARIOS=<file>` runs another list.
@@ -17,13 +18,15 @@ enum Game {
 }
 
 /// How a run ended. `Reached` and `Left` pass; `Out`, the bot died or
-/// stopped playing, is neither a stall nor a way through.
+/// stopped playing, is neither a stall nor a way through. `Stale`: the
+/// line's state does not fit the graph, and the line is skipped.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Outcome {
     Reached,
     Left,
     Stall,
     Out,
+    Stale,
 }
 
 impl Outcome {
@@ -54,6 +57,12 @@ struct Scenario {
     /// Teammates held at these spots for the run (`mate=`, repeated): the
     /// bodies a census bot found in its way.
     mates: Vec<[f32; 3]>,
+    /// Enemies held at these spots, not shooting (`foe=`, repeated).
+    foes: Vec<[f32; 3]>,
+    /// The census bot's follower and clocks at the window's start
+    /// (`state=`, `vcod_server::bots::BotState`), put back before the
+    /// first tick.
+    state: Option<vcod_server::bots::BotState>,
 }
 
 /// How far a body standing at a node can be above or below it: a bot
@@ -70,7 +79,8 @@ fn vec3(v: &str) -> Result<[f32; 3], String> {
 
 /// One fixture line, `None` for a blank or `#` line:
 /// `<cod11|uo> <map> <gametype> start=x,y,z yaw=deg goal=x,y,z[@T]...
-/// ticks=N [reach=R] [leave=R] [mate=x,y,z]... expect=<stall|pass> [# note]`.
+/// ticks=N [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S]
+/// expect=<stall|pass> [# note]`.
 fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
     let text = text.split('#').next().unwrap_or("").trim();
     if text.is_empty() {
@@ -86,7 +96,7 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
     let (map, gametype) = (head()?.to_string(), head()?.to_string());
     let (mut start, mut yaw, mut ticks, mut reach, mut leave, mut expect) =
         (None, None, None, None, None, None);
-    let (mut goals, mut mates) = (Vec::new(), Vec::new());
+    let (mut goals, mut mates, mut foes, mut state) = (Vec::new(), Vec::new(), Vec::new(), None);
     for w in words {
         let (k, v) = w.split_once('=').ok_or(format!("{w:?} is not key=value"))?;
         let num = |v: &str| v.parse::<f32>().map_err(|_| format!("bad number {v:?}"));
@@ -105,6 +115,8 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
             "reach" => reach = Some(num(v)?),
             "leave" => leave = Some(num(v)?),
             "mate" => mates.push(vec3(v)?),
+            "foe" => foes.push(vec3(v)?),
+            "state" => state = Some(v.parse()?),
             "expect" => {
                 expect = Some(match v {
                     "stall" => Outcome::Stall,
@@ -134,6 +146,8 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
         leave,
         expect: expect.ok_or("needs expect=")?,
         mates,
+        foes,
+        state,
     }))
 }
 
@@ -153,7 +167,7 @@ fn run(s: &Scenario) -> Option<(Outcome, usize, [f32; 3])> {
         Game::Uo => vcod_common::testing::uo_fs(),
     }?;
     let mut cfg = common::cfg(&s.map, &s.gametype);
-    cfg.bots = 1 + s.mates.len();
+    cfg.bots = 1 + s.mates.len() + s.foes.len();
     let bots = cfg.bots;
     let (mut sv, mut now) = common::Boot {
         proto: (s.game == Game::Uo).then_some(&vcod_common::net::protocol::PROTOCOL_V22),
@@ -173,7 +187,15 @@ fn run(s: &Scenario) -> Option<(Outcome, usize, [f32; 3])> {
                 .filter(|slot| sv.bot_body(*slot).is_some_and(|b| b.playing))
                 .collect();
             let goal = s.goals[0].1;
-            (playing.len() == bots && sv.test_nav_route(goal, goal).is_some()).then_some(playing)
+            // A state's goal stands chest high off the graph; its nodes
+            // are checked on restore.
+            let graph = match s.state {
+                Some(_) => playing
+                    .first()
+                    .is_some_and(|&b| sv.test_bot_state(b).is_some()),
+                None => sv.test_nav_route(goal, goal).is_some(),
+            };
+            (playing.len() == bots && graph).then_some(playing)
         })
         .unwrap_or_else(|| {
             panic!(
@@ -185,15 +207,36 @@ fn run(s: &Scenario) -> Option<(Outcome, usize, [f32; 3])> {
     // A start's z is rounded to the unit: 1 up keeps it out of the floor.
     let lift = |p: [f32; 3]| [p[0], p[1], p[2] + 1.0];
     let start = lift(s.start);
-    if !s.mates.is_empty() {
+    if !s.mates.is_empty() || !s.foes.is_empty() {
         sv.test_set_client_team(slot, "axis");
     }
-    for (&m, &p) in slots[1..].iter().zip(&s.mates) {
-        sv.test_set_client_team(m, "axis");
+    let held = s.mates.iter().map(|&p| ("axis", p));
+    for (&m, (team, p)) in slots[1..]
+        .iter()
+        .zip(held.chain(s.foes.iter().map(|&p| ("allies", p))))
+    {
+        sv.test_set_client_team(m, team);
+        if team == "allies" {
+            sv.test_bot_shoot(m, false);
+        }
         sv.place_client(m, lift(p), 0.0);
         sv.test_bot_goal(m, Some(p));
     }
     sv.place_client(slot, start, s.yaw);
+    if let Some(state) = &s.state {
+        let nodes = sv.test_bot_state(slot).map_or(0, |b| b.nodes);
+        if let Err(why) = state.fits(nodes) {
+            // Past libtest's capture, as the report below.
+            let msg = format!(
+                "line {}: stale state ({why}): regenerate with tools/stall_scenarios.py\n",
+                s.line
+            );
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), msg.as_bytes());
+            return Some((Outcome::Stale, 0, start));
+        }
+        sv.test_bot_restore(slot, state)
+            .unwrap_or_else(|e| panic!("line {}: state: {e}", s.line));
+    }
     let last = s.goals[s.goals.len() - 1].1;
     let mut at = start;
     for t in 1..=s.ticks {
@@ -257,8 +300,14 @@ fn bot_scenarios() {
     results.sort_by_key(|r| r.0);
     let mut report = String::new();
     for (line, expect, (got, t, at)) in &results {
-        let ok = got == expect || (got.passed() && expect.passed());
-        let mark = if ok { "ok  " } else { "MISS" };
+        let ok = got == expect || (got.passed() && expect.passed()) || *got == Outcome::Stale;
+        let mark = if *got == Outcome::Stale {
+            "stal"
+        } else if ok {
+            "ok  "
+        } else {
+            "MISS"
+        };
         report += &format!(
             "{mark} line {line}: expect {}, got {got:?} at tick {t}, at {at:.0?}\n",
             if expect.passed() { "pass" } else { "stall" }

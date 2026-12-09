@@ -12731,7 +12731,8 @@ Every other run of the variants ended inside its 12 s, 329 of 348
 within 5 s: on its goal, out of the 150 units, or, `ship3` seed 201 from
 the stall's spot, out of play.
 
-INFERRED: what held the other 36 is a state one placed bot does not have:
+INFERRED: what held the other 36 is a state one placed bot does not have
+(3.13.95 restores it and measures what that buys):
 the goal churn and unstick spells above, the follower's avoided edges, or
 bodies that came and went in the window. The test cases they need hold
 the bot's state at the window's start (its plan, its avoided edges, its
@@ -12784,6 +12785,75 @@ bevel at (2282, 570, -47.9) for 20 ticks with no jump, a teammate within
 34 to 110 units. VERIFIED (measured, traces). INFERRED: the push is
 the teammate's body; neither event stalls with one bot alone (both
 windows' scenarios reach or leave within 138 ticks).
+
+### 3.13.95 Census stalls with the bot's state restored: seven of 40, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, against master
+740c9635b's baseline. 3.13.93 asked for the bot's state at the window's
+start. `bot_match STALLS=1` now prints it on the stall line (`state`,
+`bots::BotState`) with the bodies within 300 units then (`bodies`), and a
+scenario line's `state=` puts it back (testing.md, "Bot scenarios"). The
+state: the follower's plan, avoided and dead edges and clock, the goal it
+last walked toward, the brain's stall and unstick clocks, its wander
+heading and generator, and the body's exact origin, velocity and weapon
+in hand. VERIFIED (the code).
+
+I reran the 31 stalling matches of the CoD1 and UO sets `ship1`, `ship2`,
+`ship3`, `ship1r`, `arnhem160`, `rocket11`, `rocketuo` and `carentanre`
+with the state printed: each printed the baseline's 40 stall lines again,
+the same ticks and spots, and `mp_ship` seeds 4 and 13 printed the same
+`.out` and stall lines on the base build and this one. Over the 40
+windows, from per-tick prints not kept in the code: the goal the follower
+walked toward changed a median 8.5 times (once in one window, 52 times in
+`rocketuo` seed 8); another bot came within 100 units of the stalled one at
+some tick in 32, stood within 150 at the window's start in 19, and came
+within 150 at no tick in 8. VERIFIED (measured, the reruns).
+
+One bot a line, teammates and enemies held at the `bodies` spots, at 1.1
+and UO. VERIFIED (measured, `bot_scenarios::` with `BOT_SCENARIOS=`):
+
+| state | goal | lines | stall |
+|---|---|---|---|
+| none (3.13.93) | the next waypoint | 38 | 2 |
+| without the body | the state's goal | 40 | 1 |
+| without the body | the next waypoint | 38 | 1 |
+| without the body | the window's path ends at their ticks | 40 | 2 |
+| without the body | the follower's goal at each tick it changed | 40 | 1 |
+| whole | the state's goal | 40 | 3 |
+| whole | the next waypoint | 38 | 0 |
+| whole | the window's path ends at their ticks | 40 | 5 |
+| whole | the follower's goal at each tick it changed | 40 | 3 |
+
+The whole state's three variants stall seven windows between them:
+`ship2` seed 136 t5506, `ship3` seed 169 t2036 and seed 201 t9813 (the
+state's goal), `ship1` seed 4 t7354 and seed 49 t6396, `arnhem160` seed 81
+t1791 and seed 126 t3213 (path ends). Each stalls again on a second run.
+Three of the seven are among the eight windows no body came near. Every
+other run left the 150 units or reached its goal, most inside 5 s.
+VERIFIED (measured, on 00fd78a14).
+
+After 3.13.94's `JUMP_PASS` 15, `ship2` seed 136 t5506's state line
+reaches the floor at -32 at tick 156 instead of stalling, and its match
+rerun on that build stalls nowhere, so it has no fixture line. The other
+five are fixture lines and still stall; seed 4 t7354's window has 3.13.93's
+line, which passes since 3.13.94. VERIFIED (measured, on 6541fdd55
+merged).
+
+Of the body's three, the weapon decided `ship1` seed 4 t7354. A placed
+bot spawns with its own loadout: the census bot held weapon 9, the
+scenario's 29. With the follower's goal replayed, the origin and velocity
+restored and the weapon as spawned, the run left the 150 units at tick
+112. With weapon 9 in hand it strayed up to about 60 units from the
+census bot's path between ticks 30 and 110, came back within about 20
+from tick 120 on as the replayed goals moved, and stalled. VERIFIED
+(measured, temporary prints of both runs every 10 ticks).
+
+INFERRED: the windows the state does not reproduce hang on what one bot
+alone cannot have. The goal churn above comes from the brain's view of
+the other bots (sightings, sounds, teammates' plans), and 32 of the 40
+windows had a body come near that moved; held bodies stand still. A
+scenario that runs the census match itself to the window's start
+replays all of it, at the match prefix's cost.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

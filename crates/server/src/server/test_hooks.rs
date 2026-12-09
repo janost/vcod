@@ -616,6 +616,78 @@ impl Server {
         }
     }
 
+    /// Test-facing: a bot's navigation state now (`bots::BotState`), for a
+    /// bot scenario to restore.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_state(&self, slot: usize) -> Option<crate::bots::BotState> {
+        let d = &self.game.module.driver;
+        let mut s =
+            crate::bots::BotState::of(d.bots.get(&slot)?, d.paths.get(&slot)?, d.nav.as_ref()?);
+        let b = self.bot_body(slot)?;
+        let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;
+        s.yaw = b.yaw;
+        s.body = (sim.ps.origin.into(), sim.ps.velocity.into(), sim.ps.weapon);
+        Some(s)
+    }
+
+    /// Test-facing: puts `s` back into a bot's follower and brain. Errs when
+    /// `s` does not fit the graph (`BotState::fits`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_restore(
+        &mut self,
+        slot: usize,
+        s: &crate::bots::BotState,
+    ) -> Result<(), String> {
+        let d = &mut self.game.module.driver;
+        s.fits(d.nav.as_ref().ok_or("no graph")?.nodes.len())?;
+        let bot = d.bots.get_mut(&slot).ok_or("no bot")?;
+        s.restore(bot);
+        d.paths
+            .insert(slot, crate::nav::Follower::from_state(&s.follower));
+        let (origin, velocity, weapon) = s.body;
+        self.test_set_client_origin(slot, origin);
+        self.test_set_client_velocity(slot, velocity);
+        if weapon != 0 {
+            self.test_hold_weapon(slot, usize::from(weapon))?;
+        }
+        Ok(())
+    }
+
+    /// Test-facing: gives `slot` the weapon at `index` with a full clip and
+    /// puts it in hand.
+    #[cfg(any(test, feature = "testing"))]
+    fn test_hold_weapon(&mut self, slot: usize, index: usize) -> Result<(), String> {
+        use crate::game::host::WeaponOp;
+        let rt = self.game.module.script.as_mut().ok_or("no script")?;
+        let weapons = rt.host.weapons.clone();
+        let def = weapons.get(index).ok_or(format!("no weapon {index}"))?;
+        rt.host.clients[slot]
+            .weapons
+            .give_chain(&weapons, index, weapons.slot(index));
+        rt.host.clients[slot].weapons.current = index as _;
+        rt.host.weapon_op(
+            slot,
+            WeaponOp::SetClip {
+                clip_index: def.clip_index,
+                rounds: def.clip_size as i16,
+            },
+        );
+        let sim = self.core.clients[slot]
+            .as_mut()
+            .and_then(|c| c.sim.as_mut())
+            .ok_or("no body")?;
+        sim.ps.weapon = index as u8;
+        Ok(())
+    }
+
+    /// Test-facing: whether a bot shoots (`Bot::set_shoot`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_shoot(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.set_shoot(on);
+        }
+    }
+
     /// Test-facing: whether a bot guards from the ways in (`Bot::far`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_far(&mut self, slot: usize, on: bool) {
