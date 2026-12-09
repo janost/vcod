@@ -155,6 +155,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         bones: None,
         light_origin,
         shader_time: None,
+        lod_scale: 0.0,
     };
     let mut frames = Vec::new();
     for (name, o) in [("sun", SUNNY), ("shade", SHADE)] {
@@ -352,6 +353,7 @@ fn cod4_live_depth_prepass_draws_the_same_pixels() {
                 bones: None,
                 light_origin: view.0,
                 shader_time: None,
+                lod_scale: 0.0,
             }]);
             vm = Some(view_weapon(&mut l, view.0));
         }

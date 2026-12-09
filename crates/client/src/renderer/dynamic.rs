@@ -453,6 +453,10 @@ pub struct DynamicModelInstance {
     /// `shaderTime` (a UO vehicle's treads and tyres); `None` runs the
     /// frame's.
     pub shader_time: Option<f32>,
+    /// The refEntity scale (+0x40) the LOD distance is divided by, 0 for
+    /// none: an effect's debris model's size, 0 for every entity
+    /// (xmodel-v14-format.md 5.3.2).
+    pub lod_scale: f32,
 }
 
 /// Per-instance vertex data. `bone_base` 0 is the shared identity block.
@@ -535,7 +539,7 @@ pub(super) struct Cod4EntityLight {
     kept: Vec<(LightKey, vcod_common::mapworld::EntityLight)>,
     /// Last frame's sets and blocks, by set: set `i` is `kept[i]` packed
     /// for its block at `identity`'s bits.
-    sets: Vec<GpuLightSet>,
+    pub(super) sets: Vec<GpuLightSet>,
     blocks: Vec<[[u8; 4]; 64]>,
     identity: u32,
 }
@@ -927,6 +931,7 @@ pub(super) struct Placed {
     pub(super) src: usize,
     pub(super) raw: InstanceRaw,
     pub(super) lod_origin: glam::Vec3,
+    pub(super) lod_scale: f32,
     pub(super) light_origin: glam::Vec3,
     pub(super) shader_time: Option<f32>,
 }
@@ -1482,6 +1487,7 @@ impl Renderer {
                 src,
                 raw,
                 lod_origin: inst.transform.w_axis.truncate(),
+                lod_scale: inst.lod_scale,
                 light_origin: inst.light_origin,
                 shader_time: inst.shader_time,
             })
@@ -1492,8 +1498,7 @@ impl Renderer {
     /// Picks each placed instance's LOD from the view; one past its last LOD
     /// is not drawn (docs/research/xmodel-v14-format.md, "LOD selection").
     /// Entities carry no refEntity scale, as the cgame leaves it; an effect's
-    /// debris model is picked at 0 too, where retail divides by its size
-    /// (xmodel-v14-format.md 5.3.2). `time` is the frame's unwrapped
+    /// debris model carries its size (xmodel-v14-format.md 5.3.2). `time` is the frame's unwrapped
     /// clock, which an instance's own `shader_time` is taken against: the
     /// offset slides a stage uv whose phase is the unwrapped time's, and
     /// [`gpu_time`]'s wrap is a whole number of every shader cycle.
@@ -1510,7 +1515,7 @@ impl Renderer {
         let mut counts = LodCounts::default();
         for (i, p) in d.placed.iter().enumerate() {
             let h = &d.handles[p.handle];
-            let picked = view.pick(&h.dists, view.distance(eye, p.lod_origin, 0.0));
+            let picked = view.pick(&h.dists, view.distance(eye, p.lod_origin, p.lod_scale));
             let Some(lod) = picked else {
                 counts.gone += 1;
                 continue;

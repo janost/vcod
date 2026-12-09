@@ -849,9 +849,10 @@ ended). VERIFIED (measured, ours, `bot_match`, 2026-10-21):
   wherever they lay killed nobody: 718 thrown, 0 grenade kills.
 - `dm` frags still hit almost nobody (9 of 1052). INFERRED: with no
   teams every enemy in sight is a candidate, so a throw lands in front of
-  him and he notices it.
+  him and he notices it. Section 12 fixed the misses; 6.5.1 re-measures.
 - `tdm`'s `stalled` rises 24% while `dm`'s holds. INFERRED: bots stand
-  through a throw's switch and hold, and through quiet reloads.
+  through a throw's switch and hold, and through quiet reloads. 6.5.1
+  finds no such rise on the split `stalled`.
 
 The lob probe flies the frag to its burst. `Server::lob_probe` takes a lob
 only when the frag, flown by the missile code from the release to the end
@@ -877,6 +878,74 @@ first contact) with this.
   507. `bot_match` `UO=1 MAPS=mp_cassino,mp_kursk BOTS=10` seeds 1 to 8:
   thrown 176 to 151, hits 74 to 46, grenade kills 7 to 5, kills 1613 to
   1586; `suicides` (43 and 47) counts every self-kill, not split by cause.
+
+#### 6.5.1 Frags, quiet reloads and launchers re-measured (2026-12-08)
+
+6.5 left three questions: `dm` frags that hit almost nobody, a `tdm`
+`stalled` rise put on throws and quiet reloads, and no launcher fetch
+outside `bas`. Each re-measured on master e61937ee, release `bot_match`
+and `bot_vehicles`, `COD_DIR` at 1.1 or stock UO paks. The arms marked
+throwaway were builds kept off master. None of the three called for a
+change.
+
+Frag hits. VERIFIED (measured, ours):
+
+| Run | Matches | Thrown | Hits | Grenade kills | Hits a throw | Kills a throw |
+|---|---|---|---|---|---|---|
+| `dm` mp_carentan, mp_harbor, mp_depot, 10 bots, 12 000 ticks, seeds 1..=8 | 24 | 968 | 264 | 92 | 0.27 | 9.5% |
+| the same, noticing off (throwaway) | 24 | 940 | 305 | 119 | 0.32 | 12.7% |
+| `tdm` mp_carentan, 10 bots, 6 000 ticks, seeds 1..=32 | 32 | 611 | 449 | 72 | 0.73 | 11.8% |
+| `tdm` mp_ship, 10 bots, 12 000 ticks, seeds 1..=72 | 72 | 1 357 | 853 | 212 | 0.63 | 15.6% |
+
+- The 9 hits of 1052 throws are gone: section 12's pin and lob fixes
+  took `dm` to 264 of 721 the same day, and master holds it. By map,
+  thrown / hits / kills: mp_carentan 338 / 62 / 17, mp_harbor 288 / 109
+  / 48, mp_depot 342 / 93 / 27. VERIFIED (measured, the table).
+- Noticing off (`notices_frag` false for every frag but the bot's own)
+  lifts `dm`'s hits a throw from 0.27 to 0.32 and its kills a throw from
+  9.5% to 12.7%. VERIFIED (measured, the table). INFERRED: 6.5's guess
+  that a `dm` target notices the throw explains a small part of the gap
+  to `tdm`; kills a throw differ less than hits a throw, so a `tdm` blast
+  likely lands among a side that moves together and wounds more bodies.
+  `bot_match` counts a hit per body, so bodies per throw are not read.
+  Noticing stays.
+
+Stalls. VERIFIED (measured, ours):
+
+- On the split column (section 1, "History of the stall column"),
+  master's `tdm` mp_carentan seeds 1..=32 read 0 `stalled`, and `dm`'s
+  24 matches above 7 bot-ticks.
+- A throwaway build with no throw started and no quiet reload, `tdm`
+  mp_ship, 10 bots, 12 000 ticks, seeds 1..=216: 413 `stalled` bot-ticks
+  in 15 matches against master's 186 in 13, kills 39 106 against 38 858,
+  falls 25 against 19. INFERRED: throws and quiet reloads add no stalls;
+  6.5's 24% was the held part of the old column.
+
+Launchers outside `bas`. VERIFIED (measured, ours, `bot_vehicles` UO
+mp_cassino `tdm`, `ON_ONLY=1`, 1 800 ticks, seeds 0..=127):
+
+- Master: 1750 kills, 691 off vehicle guns, no rocket fired on foot at
+  an enemy hull. No bot outside `bas` holds a launcher, though mp_cassino
+  lays 15 `mpweapon_panzerfaust` (VERIFIED, the map's entities in
+  `pakuo00.pk3`).
+- Two throwaway arms. A bot on foot with no rocket, off every objective
+  mode, while an enemy crews a vehicle, fetches the nearest loaded
+  launcher lying within a reach, with `bas`'s tap, swap and pass-over
+  rules:
+
+| Arm | Kills | Vehicle-gun kills | Rockets at armor | Wrecks | Boardings | Seated bot-ticks |
+|---|---|---|---|---|---|---|
+| master | 1750 | 691 | 0 | 113 | 798 | 403 608 |
+| within 1000 | 1075 | 245 | 197 | 45 | 496 | 324 917 |
+| within 400, none with a vehicle to board | 1491 | 482 | 185 | 126 | 758 | 376 426 |
+
+- One standard error of the 128-match kill sum: 43, 54 and 47. Both arms
+  lose kills by 6 standard errors or more. VERIFIED (measured, the
+  table).
+- Not taken. The wide arm takes bots off the vehicles (boardings fall
+  38%) and wrecks fewer hulls. The narrow arm's 185 rockets add 13
+  wrecks, inside the noise of 113; the vehicle-gun kills fall with the
+  fighting. INFERRED (the table).
 
 ### 6.6 Aim and footwork: `tdm` and `dm`, 12 and 10 bots (2026-10-21)
 

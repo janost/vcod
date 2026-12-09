@@ -352,7 +352,8 @@ already halved, and the display shows each doubled.
   `(glState & 0xf0) == 0x20`. INFERRED: that is destination blend
   `GL_ONE`, so additive stages fog to black. VERIFIED: `glClearColor`
   takes the raw fog colour (`0x16c4c50`), and `identityLight * 0.5` with no
-  fog and fast sky (`0x568e70` is 0.5f).
+  fog and fast sky (`0x568e70` is 0.5f). When a world frame clears its
+  colour at all is cod11-shader-scripts.md 8.4.2.
 
 vcod applies this in its final pass and per gen (section 4). Trap: doubling
 each draw in linear space instead draws lightmapped surfaces at about
