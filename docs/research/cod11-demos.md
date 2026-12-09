@@ -682,6 +682,35 @@ the same in all three unless a bullet says otherwise. vcod:
   it prints whether the write took or not; vcod prints `Failed to open`
   before it when the write fails.
 
+#### 10.4.1 Shots under Wine
+
+`CoDMP.exe` 1.1 under Wine 11 (`tools/cod4_wine/run.sh`: llvmpipe,
+Xwayland on a KWin `--virtual` output), 2026-12-09, holding the first frame
+of `crates/common/tests/fixtures/net/demo.dm_1` (`cl_freezeDemo 1`) at
+800 x 600, `tools/retail_shot_diff.sh`'s run:
+
+- Windowed, the log prints `GAMMA: hardware w/ 0 overbright bits`
+  (VERIFIED, the log). Two shots of one run, and the shots of two runs, are
+  the same file byte for byte (VERIFIED, `cmp`). Half the shot's bytes are
+  odd (VERIFIED, the shot): no shift reaches it, the framebuffer as drawn.
+- Full screen (`+set r_fullscreen 1`), the log prints `MODE: 4, 800 x 600
+  fullscreen`, `GAMMA: hardware w/ 0 overbright bits` and
+  `SetDeviceGammaRamp failed.` (VERIFIED, the log). The shot at `r_gamma` 1
+  holds only even bytes and 255; the shot at 1.6 is section 2's table
+  (`cod11-gamma.md` 2, gamma 1.6, shift 1) of half the first shot's bytes
+  at every byte under 254 (VERIFIED, the two shots' bytes). So the shot
+  runs through the shifted table, the one the screen would show, though
+  Wine's display took no ramp. VERIFIED (the instructions): the `GAMMA`
+  line prints `overbrightBits` (`0x16c55b8`, loaded at `0x4b2f97`, string
+  at `0x55866c`). INFERRED: it prints before the ramp rebuild (`0x4f0780`)
+  sets the full screen value.
+- Full screen against windowed at `r_gamma` 1: mean luma 2.2 steps higher
+  full screen, 10.8% of pixels off by more than 8 in a channel (VERIFIED,
+  `tools/shot_diff.py` on the two shots). INFERRED: windowed, the lightmap
+  doubling clamps a texel by its brightest channel at load
+  (`cod11-gamma.md` 3); full screen, the ramp clamps each channel at the
+  end.
+
 ### 10.5 `cg_autoscreenshot`
 
 - 1.1's cgame has no such string (VERIFIED). 1.5's and UO's carry it in
