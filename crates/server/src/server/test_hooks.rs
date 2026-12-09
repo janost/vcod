@@ -1035,6 +1035,14 @@ impl Server {
             .unwrap_or_default()
     }
 
+    /// Test-facing: the node a bot's planned path ends at, as a point.
+    pub fn bot_path_end(&self, slot: usize) -> Option<[f32; 3]> {
+        let g = self.game.module.driver.nav.as_ref()?;
+        let f = self.game.module.driver.paths.get(&slot)?;
+        let end = f.ahead().last().map(|(_, b)| b).or(f.current().0)?;
+        Some(g.nodes[end as usize].into())
+    }
+
     /// Test-facing: a bot's current waypoint node and the next, as points.
     pub fn bot_waypoints(&self, slot: usize) -> (Option<[f32; 3]>, Option<[f32; 3]>) {
         let (Some(g), Some(f)) = (

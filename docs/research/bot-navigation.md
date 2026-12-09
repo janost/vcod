@@ -12680,6 +12680,64 @@ as well. VERIFIED (the runs, `compare.sh`).
   go 11 > 7. VERIFIED (`compare.sh`'s clocks). Not traced. Clocks are
   outside the merge rule.
 
+### 3.13.93 Census stalls as one-bot scenarios: two of 40 stall alone, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, against master
+e61937eef's baseline. The question: does a census stall (12 s within 150
+units, testing.md "Bots") stall again when one bot is put where it began
+and sent where it was going? `tools/stall_scenarios.py` made one scenario
+a stall line of the CoD1 and UO sets `ship1`, `ship2`, `ship3`, `ship1r`,
+`arnhem160`, `rocket11`, `rocketuo` and `carentanre` (40 lines, 38 with a
+waypoint), and `bot_scenarios::` ran them (testing.md, "Bot scenarios").
+A scenario stalls when the bot neither stands on the ground within 32
+units across and 8 up or down of its last goal nor gets 150 units from
+its start in 240 ticks.
+
+I reran the 31 stalling matches with the stall line's `end`, `near`,
+`unstuck` and `goals` fields added: every one printed the baseline's 40
+stall lines again, the same ticks and spots, so the fields came from the
+matches that stalled. VERIFIED (measured, the reruns):
+
+- The bot's path end changed during the window in 39 of 40 windows:
+  median 6 ends, at most 48 (`rocketuo` seed 8). The one window with a
+  single end is `ship1` seed 42 at t3289.
+- 28 of 40 windows hold ticks on an unstick heading.
+- When the stall was counted, the nearest playing bot was within 64
+  units in 5 of 40, within 100 in 7 and within 150 in 15, each a
+  teammate; 2 had a foe nearest.
+
+Each variant one bot alone unless it says otherwise. VERIFIED (measured,
+`bot_scenarios::` with `BOT_SCENARIOS=` at 1.1 and at UO):
+
+| start | goal | lines | stall |
+|---|---|---|---|
+| the window's start | the next waypoint | 38 | 2 |
+| where the stall was counted | the next waypoint | 38 | 1 |
+| the window's start | the path end | 38 | 0 |
+| where the stall was counted | the path end | 38 | 0 |
+| the window's start | the window's path ends at their ticks | 40 | 0 |
+| the window's start, a teammate held at the nearest bot's spot (within 100) | the path end | 6 | 0 |
+| the same | the window's path ends at their ticks | 7 | 0 |
+
+The two that stall are `ship1` seed 4 at t7354 and t7471, one bot in mp_ship's
+hull: from (2300, 491, -64) to the node at (2173, 418, -32) by
+(2213, 416, -64), and from (2285, 543, -64) to (2271, 576, -32) by
+(2304, 577, -64). The bot ends at (2183, 414, -40) and (2281, 570, -42),
+short of the nodes' floor at -32. `ship1` seed 42's window (2284, 556,
+-63) reaches the same first edge from the stall's spot (2241, 456, -64)
+and stalls there too; from the window's start it leaves the 150 units.
+Every other run of the variants ended inside its 12 s, 329 of 348
+within 5 s: on its goal, out of the 150 units, or, `ship3` seed 201 from
+the stall's spot, out of play.
+
+INFERRED: what held the other 36 is a state one placed bot does not have:
+the goal churn and unstick spells above, the follower's avoided edges, or
+bodies that came and went in the window. The test cases they need hold
+the bot's state at the window's start (its plan, its avoided edges, its
+unstick clock, its brain's goal) and the bodies near it, or run the match
+itself to the window's start, which replays (the reruns above) but costs
+the match's prefix and moves with any change before it.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Bot scenario lines from a bot_match run's stall lines.
+
+Usage: tools/stall_scenarios.py [--ticks N] [--expect stall|pass] [--start window|now] PATH...
+
+PATH is a run or baseline directory (every <set>.err / <set>.err.zst in
+it) or one such file. Each CoD1/UO `stalled at` line becomes one line of
+crates/server/tests/fixtures/bot_scenarios.txt (docs/dev/testing.md, "Bot
+scenarios"): the bot starts where the 12 s window began (`--start now`:
+where it stood when the stall was counted), faces its waypoint and is sent to the waypoint after it (the waypoint itself when
+there is none). The game and gametype come from the <set>.out beside the
+.err (bot_match's `maps ... gametype G ... uo B` header). CoD4 `STALL`
+lines carry no waypoints and are counted on stderr, not converted.
+"""
+
+import argparse
+import math
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+VEC = r"\[(-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\]"
+STALL = re.compile(
+    rf"^(?P<map>\S+) seed (?P<seed>\d+) t(?P<tick>\d+) bot (?P<bot>\d+) stalled at {VEC} "
+    rf"\(12 s at {VEC}\) lad (?P<lad>\d) wp (?:Some\({VEC}\)|None) next (?:Some\({VEC}\)|None)"
+    # bot_match's later fields, absent from older runs.
+    rf"(?: end (?:Some\({VEC}\)|None)"
+    rf" near (?:Some\(\({VEC}, (?P<near>[\d.]+), \"(?P<side>mate|foe)\"\)\)|None)"
+    rf"(?: unstuck (?P<unstuck>\d+) goals \[(?P<goals>.*)\])?)?"
+)
+GOAL = re.compile(rf"\((\d+), {VEC}\)")
+HEADER = re.compile(r"^maps \S+ gametype (\S+) .* uo (true|false) ")
+
+
+def read(path: Path) -> str:
+    if path.suffix == ".zst":
+        return subprocess.run(
+            ["zstdcat", str(path)], check=True, capture_output=True, text=True
+        ).stdout
+    return path.read_text()
+
+
+def header(err: Path) -> tuple[str, str] | None:
+    """(game, gametype) off the .out beside `err`."""
+    stem = err.name.removesuffix(".zst").removesuffix(".err")
+    for out in (err.with_name(stem + ".out.zst"), err.with_name(stem + ".out")):
+        if out.exists():
+            for line in read(out).splitlines():
+                if m := HEADER.match(line):
+                    return ("uo" if m[2] == "true" else "cod11", m[1])
+    return None
+
+
+def vec(groups) -> list[float] | None:
+    return None if groups[0] is None else [float(g) for g in groups]
+
+
+def fmt(v: list[float]) -> str:
+    return ",".join(f"{x:g}" for x in v)
+
+
+def scenarios(
+    err: Path, ticks: int, expect: str, at_now: bool, goal_from: str, mates: float, seen: set
+) -> tuple[list[str], int, int]:
+    """The fixture lines for `err`, and its CoD4 and unconverted line counts."""
+    text = read(err)
+    set_name = err.name.removesuffix(".zst").removesuffix(".err")
+    game = header(err)
+    lines, cod4, skipped = [], 0, 0
+    for raw in text.splitlines():
+        if raw.startswith("STALL "):
+            cod4 += 1
+            continue
+        m = STALL.match(raw)
+        if not m:
+            continue
+        g = m.groups()
+        now, window, wp, nxt = vec(g[4:7]), vec(g[7:10]), vec(g[11:14]), vec(g[14:17])
+        end, near = vec(g[17:20]), vec(g[20:23])
+        start = now if at_now else window
+        goal = (end if goal_from == "end" else None) or nxt or wp
+        sched = [(int(g[0]), [float(x) for x in g[1:]]) for g in GOAL.findall(m["goals"] or "")]
+        # The replay's goals by tick from the window's start, the first at 0.
+        sched = [(t if i else 0, p) for i, (t, p) in enumerate(sched)]
+        if goal_from != "replay" or not sched:
+            sched = [(0, goal)] if goal else []
+        mate = near if m["side"] == "mate" and float(m["near"]) <= mates else None
+        if game is None or not sched:
+            skipped += 1
+            continue
+        goal = sched[-1][1]
+        face = wp if wp and math.hypot(wp[0] - start[0], wp[1] - start[1]) >= 1 else sched[0][1]
+        yaw = math.degrees(math.atan2(face[1] - start[1], face[0] - start[0]))
+        goals = " ".join(f"goal={fmt(p)}" + (f"@{t}" if t else "") for t, p in sched)
+        key = (game, m["map"], fmt(start), goals, mate and fmt(mate))
+        if key in seen:
+            continue
+        seen.add(key)
+        lines.append(
+            f"{game[0]} {m['map']} {game[1]} start={fmt(start)} yaw={round(yaw)} "
+            f"{goals} ticks={ticks} reach=32 leave=150 "
+            + (f"mate={fmt(mate)} " if mate else "")
+            + f"expect={expect} "
+            f"# {set_name} seed {m['seed']} t{m['tick']} bot {m['bot']} lad {m['lad']}: "
+            f"stalled at {fmt(now)}, 12 s at {fmt(window)}, wp {fmt(wp) if wp else '-'}, "
+            f"next {fmt(nxt) if nxt else '-'}"
+            + (f", nearest bot {m['near']} away ({m['side']})" if m["near"] else "")
+        )
+    return lines, cod4, skipped
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("paths", nargs="+", type=Path)
+    ap.add_argument("--ticks", type=int, default=240, help="tick budget (default 240, 12 s)")
+    ap.add_argument("--expect", choices=["stall", "pass"], default="stall")
+    ap.add_argument("--start", choices=["window", "now"], default="window")
+    ap.add_argument("--goal", choices=["next", "end", "replay"], default="next")
+    ap.add_argument(
+        "--mates", type=float, default=0, metavar="R", help="hold a teammate found within R units"
+    )
+    a = ap.parse_args()
+    if a.goal == "replay" and a.start == "now":
+        ap.error("--goal replay times its goals from the window's start")
+    errs = []
+    for p in a.paths:
+        if p.is_dir():
+            errs += sorted(p.glob("*.err.zst")) + sorted(p.glob("*.err"))
+        else:
+            errs.append(p)
+    seen: set = set()
+    for err in errs:
+        lines, cod4, skipped = scenarios(
+            err, a.ticks, a.expect, a.start == "now", a.goal, a.mates, seen
+        )
+        for line in lines:
+            print(line)
+        if cod4 or skipped:
+            print(
+                f"{err.name}: {len(lines)} lines; {cod4} CoD4 STALL lines and {skipped} "
+                "without a goal or a .out header not converted",
+                file=sys.stderr,
+            )
+
+
+if __name__ == "__main__":
+    main()
