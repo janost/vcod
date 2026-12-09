@@ -96,11 +96,13 @@ mod frame_rig;
 #[cfg(test)]
 mod fx_feather;
 mod fx_pass;
+pub(crate) mod gpu_caps;
 pub(crate) mod gpu_util;
 pub(crate) mod headless;
 mod hud_pass;
 #[cfg(all(feature = "testing", not(test)))]
 pub(crate) mod hud_shot;
+mod image_buckets;
 mod mark_pass;
 #[cfg(test)]
 mod material_keys;
@@ -624,6 +626,10 @@ pub(crate) fn device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
         // lighting volume, past WebGPU's 16 (every desktop driver allows
         // far more).
         max_sampled_textures_per_shader_stage: a.max_sampled_textures_per_shader_stage,
+        // The image buckets and the probe cubes, one binding array each.
+        max_binding_array_elements_per_shader_stage: gpu_caps::MAX_BUCKETS + gpu_caps::MAX_PROBES,
+        // The storage tables the multi-draw records read.
+        max_storage_buffers_per_shader_stage: gpu_caps::MIN_STORAGE_BUFFERS,
         ..Default::default()
     }
 }
@@ -640,7 +646,7 @@ impl Renderer {
         let size = window.inner_size();
         let (width, height) = (size.width.max(1), size.height.max(1));
 
-        // `WGPU_BACKEND=vulkan|gl|dx12|metal` narrows the backend choice.
+        // `WGPU_BACKEND=vulkan|dx12|metal` narrows the backend choice.
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let surface = instance
@@ -665,24 +671,13 @@ impl Renderer {
         );
         let _ = crate::BACKEND.set(format!("{:?}", info.backend).to_lowercase());
 
-        if !adapter
-            .features()
-            .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
-        {
-            let info = adapter.get_info();
-            bail!(
-                "GPU '{}' ({:?}) does not support BC texture compression, \
-                 which is required to load CoD's DDS textures",
-                info.name,
-                info.backend
-            );
-        }
+        gpu_caps::check_adapter(&adapter).map_err(anyhow::Error::msg)?;
 
         // Timestamps feed the F3 `ssao` line's GPU times where the adapter has them.
         let timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("vcod device"),
-            required_features: wgpu::Features::TEXTURE_COMPRESSION_BC
+            required_features: gpu_caps::required_features()
                 | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
                 | (adapter.features() & crate::frame_prof::extra_features())
                 | (adapter.features() & crate::frame_prof::frag_features())

@@ -111,6 +111,19 @@ fn headless_device_has_the_window_limits() {
         have.max_sampled_textures_per_shader_stage,
         want.max_sampled_textures_per_shader_stage
     );
+    assert!(
+        r.device
+            .features()
+            .contains(super::gpu_caps::required_features())
+    );
+    assert_eq!(
+        have.max_binding_array_elements_per_shader_stage,
+        super::gpu_caps::MAX_BUCKETS + super::gpu_caps::MAX_PROBES
+    );
+    assert_eq!(
+        have.max_storage_buffers_per_shader_stage,
+        super::gpu_caps::MIN_STORAGE_BUFFERS
+    );
 }
 
 /// mp_carentan through the app's path: the world, its submodels, a player

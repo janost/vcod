@@ -124,8 +124,9 @@ asphalt. Twenty-three years late, Infinity Ward, you're welcome.
 
 ## Building from source
 
-Rust 1.95 or newer. The client needs a GPU with BC (DXT) texture
-compression, and wgpu picks the backend (`WGPU_BACKEND=vulkan|gl|dx12|metal`
+Rust 1.95 or newer. The client needs Vulkan, DX12 or Metal, and a GPU with
+BC (DXT) texture compression, texture binding arrays and indirect
+first-instance draws. wgpu picks the backend (`WGPU_BACKEND=vulkan|dx12|metal`
 narrows it). The server needs no GPU. On Linux the build needs ALSA's
 headers; the packages per distro are in
 [docs/dev/testing.md](docs/dev/testing.md#host-setup).
