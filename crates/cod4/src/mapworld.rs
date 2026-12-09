@@ -538,9 +538,11 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
     let (nodes, leafs) = cell_tree(map)?;
     let (lightmap_basis, lightmaps) = pages(lightmaps, &tiles)?;
     built.tiles = tiles.len();
+    // The colour is GfxWorld's sunLight, not the primary light's
+    // (cod4-world.md 9.6.1).
     let sun = map.sun().map(|s| MapSun {
         dir: s.dir,
-        colour: s.color,
+        colour: map.sun_colour,
     });
     Ok((
         MapWorld {

@@ -539,7 +539,7 @@ pub(super) struct Cod4EntityLight {
     kept: Vec<(LightKey, vcod_common::mapworld::EntityLight)>,
     /// Last frame's sets and blocks, by set: set `i` is `kept[i]` packed
     /// for its block at `identity`'s bits.
-    sets: Vec<GpuLightSet>,
+    pub(super) sets: Vec<GpuLightSet>,
     blocks: Vec<[[u8; 4]; 64]>,
     identity: u32,
 }
