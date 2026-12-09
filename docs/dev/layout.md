@@ -257,7 +257,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   the nav walks' step, the follower's body, the mantle walk, the key map),
   `fight.rs` (tracking, aim, trigger, footwork, weapon swaps), `walk.rs`
   (the wander brain, steering, stalls, ladders) and, under `testing`,
-  `state.rs` (`BotState`, a bot scenario's snapshot and its text). CoD1's `impl` and view
+  `state.rs` (`BotState`, a bot scenario's snapshot and its text), and
+  `trial.rs` (candidate rules on trial, off unless a test turns them on). CoD1's `impl` and view
   builders are in `server/bot_world.rs`, CoD2's `impl` in `cod2/bots.rs`
   over the readers in `bots/cod2.rs`, CoD4's in `cod4/bots.rs` over
   `bots/cod4.rs`. CoD2's and CoD4's bots are one `GameBots` each

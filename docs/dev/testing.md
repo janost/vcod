@@ -667,7 +667,9 @@ moving teammates included, where most one-bot lines leave
 line on mp_arnhem, and a change that alters the match before the window
 makes it `Stale`: three bot fixes left 12 of 40 lines runnable. A replay
 line that runs and passes on the fix is the fix's evidence; one the fix
-left `Stale` is none, and the evidence is then a one-bot line or the own
+left `Stale` is none. A candidate on trial switched on at the window
+plays master's match up to it and never goes `Stale` ("A candidate rule
+on trial" below); otherwise the evidence is a one-bot line or the own
 sets.
 
 `cargo test -p vcod-server --test server -- bot_scenarios::` (not ignored;
@@ -690,9 +692,10 @@ A line, `#` to the end a comment:
 
 ```
 <cod11|uo> <map> <gametype> start=x,y,z yaw=deg goal=x,y,z[@T]... ticks=N
-  [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S] expect=<stall|pass>
+  [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S]
+  [trial=name[@T]]... expect=<stall|pass>
 <cod11|uo> <map> <gametype> seed=N bots=N at=T bot=B start=x,y,z ticks=N leave=R
-  expect=<stall|pass>
+  [trial=name[@T]]... expect=<stall|pass>
 ```
 
 - `goal=` repeats with `@T`, the tick from the start it takes over; the
@@ -720,6 +723,11 @@ A line, `#` to the end a comment:
   playing within a unit of `start` after `at` ticks ends `Stale`: some
   change before the window plays another match. Skipped as a stale state
   is, with a `stale replay` line naming where the bot stood.
+- `trial=` turns a candidate rule on (`bots::trial`, below) before the
+  run's tick `T`: on a replay line the match's, by default `at`, so the
+  prefix plays the census's match and the window the candidate; on a
+  one-bot line the run's own, by default 0. A name not in
+  `bots::trial::TRIALS` fails the line.
 - Neither within `ticks` is a stall. A bot that dies or stops playing ends
   `Out`, which is neither.
 - `expect=stall` is an open stall that must still stall. The fix flips it:
@@ -744,8 +752,10 @@ a `mate=` for a teammate within R. A line with a state gets `state=`, the
 state's yaw, a `mate=` or `foe=` for each of its `bodies` and, by default,
 the state's goal (`--goal state`); `--no-state` leaves the state out.
 `--match` makes replay lines instead, `at` the stall's tick less 238; a set
-run with knobs past `MAPS`, `GAMETYPE`, `BOTS`, `TICKS`, `UO` and `STALLS`
-(`REDRAW=`, `SET=`, an arm) plays another match and stays unconverted. It
+run with knobs past `MAPS`, `GAMETYPE`, `BOTS`, `TICKS`, `UO`, `STALLS` and
+`TRIAL` (`REDRAW=`, `SET=`, an arm) plays another match and stays
+unconverted. A `TRIAL=` set's lines carry `trial=<name>@0`; `--trial NAME`
+adds `trial=NAME`, on at the window. It
 takes the game, gametype and bot count from
 the `.out` beside the `.err`. CoD4's `STALL` lines carry no waypoint and
 stay unconverted.
@@ -756,6 +766,28 @@ state (bot-navigation.md 3.13.93, 3.13.95): run a generated batch, and the
 stall. The `--match` line of a stall none of them reproduces goes in as
 `expect=stall`. The fixing commit flips it to `expect=pass`, or drops it
 when the fix leaves it `Stale`.
+
+### A candidate rule on trial
+
+A fix changes the match before most windows, so its census's lines go
+`Stale`. A candidate behind a trial is tried on master's own stall lines
+instead, the prefix playing master's match (bot-navigation.md 3.13.107):
+
+1. Name it in `bots::trial::TRIALS` (`crates/server/src/bots/trial.rs`)
+   and guard the new code with `trial::on("<name>")`, the old path in
+   its `else`. Off, the build plays master's matches. A rule read in the
+   bots' pass (`bots::driver::step`, its workers included) switches; one
+   read while a graph builds does not.
+2. Make the lines off the baseline:
+   `tools/stall_scenarios.py --match --trial <name> --expect pass <the
+   master census's run dir> > <list>`, and run them with
+   `BOT_SCENARIOS=<list>` under `--ignored bot_scenario_replays
+   --nocapture`. A line that passes left the window with the candidate
+   in it; one that ends `MISS` still stalls.
+3. `bot_match TRIAL=<name>` (`measure.sh --knob TRIAL=<name>`) runs the
+   census with the candidate on from the first tick, as the merged rule
+   would play it.
+4. To merge, drop the guard and the name: master lists no trial.
 
 ## The gsc interpreter
 

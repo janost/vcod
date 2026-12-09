@@ -776,6 +776,18 @@ impl Server {
         }
     }
 
+    /// Test-facing: turns the candidate rules `t` on or off for every bot
+    /// from the next tick (`bots::trial`); a new level keeps them.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_trial(&mut self, t: crate::bots::trial::Trials, on: bool) {
+        let d = &mut self.game.module.driver;
+        d.trials = if on {
+            d.trials.with(t)
+        } else {
+            d.trials.without(t)
+        };
+    }
+
     /// Test-facing: a client command a bot sends with its next replies.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_command(&mut self, slot: usize, cmd: &str) {
