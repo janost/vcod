@@ -582,6 +582,15 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
   columns. The summary ends with the frames over 25 and 50 ms and the
   longest with the stages that held them; with `VCOD_TICK_PROFILE_MS` set
   it lines them up with the server's long ticks.
+- `tools/cod4_perf_kit.sh` takes `cod4_perf.sh` to another Linux box with
+  a real card. `build <bindir>` builds release `vcod` and `vcod-server` in
+  an `ubuntu:22.04` podman container (glibc 2.35, where a host build needs
+  the host's). `pack <bindir> <out.tar.gz>` makes the kit. On the other
+  box, `COD4_DIR=<install> ./run.sh <outdir>` runs the fight, the turned
+  view and the 60-bot gunner's fight (`cod4-client-perf.md` 38, 36, 44),
+  records the system, and writes `verdict.txt`. For each scenario, the
+  verdict says whether the CPU or the GPU holds the frame, and how much of
+  it `encode` + `finish` take.
 - Per-game numbers: `cod4-client-perf.md` (the per-map table),
   `cod2-client-perf.md`, `cod11-client-perf.md`.
 - `client_tools cod2_load_profile` (`renderer/cod2_profile.rs`, run on
