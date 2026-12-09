@@ -12838,6 +12838,7 @@ rerun on that build stalls nowhere, so it has no fixture line. The other
 five are fixture lines and still stall; seed 4 t7354's window has 3.13.93's
 line, which passes since 3.13.94. VERIFIED (measured, on 6541fdd55
 merged).
+`ship3` seed 201 t9813's line passes since 3.13.97.
 
 Of the body's three, the weapon decided `ship1` seed 4 t7354. A placed
 bot spawns with its own loadout: the census bot held weapon 9, the
@@ -12854,6 +12855,92 @@ the other bots (sightings, sounds, teammates' plans), and 32 of the 40
 windows had a body come near that moved; held bodies stand still. A
 scenario that runs the census match itself to the window's start
 replays all of it, at the match prefix's cost.
+
+### 3.13.97 The mp_ship state lines: a leap checked at the graph's pace, fixed; two held bodies, left, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, 1.1, on d44de371a.
+3.13.95 left three `mp_ship` state lines stalling (fixture lines 15, 16
+and 19). Traced tick by tick with a temporary print of the follower's
+plan, the edge under way, the brain's waypoint, stop and jump cues, the
+cmd's keys, the yield clock and every other body, in the scenario and in
+the census match rerun to its window. Each line has its own cause.
+
+`ship3` seed 201 t9813 (line 16), a leap off a rail. The plan's edge
+4449 (6243.28, 378.91, 108.125) to 6583 (6175.74, 446.67, 143.25) is a
+leap; the foot is a rail a body stands on by its box's edge (a point
+trace under the node finds the floor at 56). The bot, a weapon at 0.9 in
+hand, slowed onto the foot, came to rest at (6235.49, 378.46) with 34
+units/s left, and the follower took the foot as reached (`LEAP_FOOT` 12,
+`body.still`). `leap_holds` walked the leap from there at 1 from rest; it
+landed, so the bot leapt. Its own leap, at 171 units/s, met the top's face
+at z 140 and fell into the gap under it, where the body slid between 107
+and 146 for 40 ticks, off the ground on most of them, gave up its path, came
+back by another node to the same top's other leap (4932, (6239.91,
+416.76, 108.125)) and fell in again. VERIFIED (the print; scratch
+`walk_as` and `walk_sliding` runs from the spots).
+
+The leap is a knife edge. At 1 from rest it lands from the node and
+from 2, 4 and 12 units west of it, and fails from 6 north, south or east
+of it and from where the bot rested; from the node it lands at 0.9 and
+0.85 and fails at 0.95 and 0.8. VERIFIED (scratch walks). `leap_holds` now walks the leap from
+where the body rests at its pace and its weapon's scale
+(`Follower::walk_paced`), as `flings` and `backs_short` already do for
+their edges: from where the bot rested it hits the face, so the bot
+avoids the edge and plans round it
+(`nav::follower::reprove::tests::a_leap_holds_only_at_the_bodys_own_pace`).
+Line 16 leaves the 150 units at tick 38 (240 ticks of stall before) and is
+`expect=pass`. VERIFIED (`bot_scenarios::`).
+
+I first had a leap's foot closed on to the node itself, as a jump's foot
+held for its jump is (3.13.22, `stop_on`), and passed only within 2. The
+bot came to rest 1.1 off the node, leapt, and hit the face at 0.9 as
+before. Not kept. VERIFIED (the print).
+
+`ship3` seed 169 t2036 (line 15), the hold ladder's south foot. In the
+scenario a teammate is held at (3280, -448, -53), on the rungs a step
+over the foot: a bot whose goal is a point on the rungs climbs past it
+and back, and the body bobs between z -58 and -44 every 10 ticks. The
+bot waits aside for it (`Follower::ladder_yield`) only while it comes
+down, so the wait starts and ends every 5 ticks; it never runs the 40
+ticks of `YIELD_HUNG` on one wait nor rests after one, and the bot steps
+between (3251, -440) and (3270, -495) for the rest of the 240 ticks.
+Without that teammate the line leaves at tick 39. VERIFIED (the print,
+the line without the `mate=`). The census window is something else,
+rerun on master with the same print: the bot climbs to z 35, lets go for
+an `Away` goal and drops to the floor; waits aside at (3264, -511) for
+three teammates climbing the same ladder in turn, 22, 5 and 28 ticks; and
+then, sent for the head (3297, -448, 56) on the edge from (3264, -473,
+-64) beside the rungs, pins at (3288.9, -468.1), 16 south of the rungs,
+the mirror of 3.13.49's corner at the north foot, until its unstick
+spell. No body bobs on the rungs there. VERIFIED (the rerun).
+
+`ship1` seed 49 t6396 (line 19), the hold ladder's top at 352. The
+teammate held at (3341, -373, 352) stands in the one-body way east from
+the ladder's top past the rungs, where the plan drops to (3399, -380, 320);
+the bot presses on it at (3321.9, -393) and the replayed goals turn it
+round every 20 to 40 ticks. Without that teammate the line leaves at tick
+53. Master 6541fdd55's baseline no longer stalls on seed 49. VERIFIED (the
+print, the line without the `mate=`, the baseline's `ship1.err`).
+
+INFERRED: lines 15 and 19 stall on a body the scenario holds that the
+census bot met moving; they stay `expect=stall` until a scenario replays
+the bodies' motion (the census match run to the window's start).
+
+Measured against master 6541fdd55's baseline, the branch on d44de371a
+(`compare.sh`, no `--target`: a state line's flip stands for it).
+VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) |
+|---|---|---|---|---|---|
+| `ship4`, `ship_stalls` in full | 1056 | 368 > 575 | 555 > 1572 | 33 > 39 | better 12 / worse 20 (p 0.108), 22 / 25, 24 / 26: none worse at p < 0.01 |
+| `--canary` | 106 | 874 > 743 | 54571 > 57011 | 6 > 4 | 14 / 0, 3 / 2, 3 / 2 |
+
+The totals are information only. Two matches hold most of the own sets'
+gated rise: `ship1` seed 3 (381 bot-ticks) and `ship1r` seed 2 (293, also
+the canary's `ship1r` rise), both a bot in the pocket at (5660, -335, 204)
+whose one way out is the plain jump to (5696, -316, 240), avoided and
+taken again; master's baseline stalls there in seeds 198 and 200. Traced
+on seed 3, the edge is no leap. VERIFIED (the print, the baselines).
 
 ### 3.13.98 mp_arnhem's rise: a shun let go while its body stood on the way, fixed, 2026-12-09
 

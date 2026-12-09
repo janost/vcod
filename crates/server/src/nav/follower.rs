@@ -1052,7 +1052,7 @@ impl Follower {
             } else {
                 (reached, past)
             };
-            if level && reached && leap && !self.leap_holds(world, here, g) {
+            if level && reached && leap && !self.leap_holds(world, here, body, g) {
                 // The leap fails from where this body came to rest: round it.
                 let edge = (self.path[self.next], self.path[self.next + 1]);
                 self.avoid_edge(edge.0, edge.1);

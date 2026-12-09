@@ -4,13 +4,18 @@ use super::*;
 
 impl Follower {
     /// Whether the leap from the current waypoint, a leap's foot, arrives run
-    /// from `at`, where the bot came to rest: the graph proved it from the
-    /// node, and a body a few units nearer the lip leaves the ground before
-    /// it has the pace to clear the gap. Without a world, taken as proved.
+    /// from `at`, where the bot came to rest, at its pace and its weapon's
+    /// [`Self::move_scale`] ([`Self::walk_paced`]): the graph proved it from
+    /// the node at rest at 1, and a body a few units nearer the lip leaves
+    /// the ground before it has the pace to clear the gap. Off mp_ship's
+    /// rail at (6243, 379, 108) the leap lands from the node at 1 and hits
+    /// the top's face from 1.1 off it at 0.9, or at 0.95 from the node
+    /// (bot-navigation.md 3.13.97). Without a world, taken as proved.
     pub(super) fn leap_holds(
         &self,
         world: Option<&CollisionWorld>,
         at: Vec3,
+        body: Footing,
         g: &NavGraph,
     ) -> bool {
         let (Some(world), Some(&top)) = (world, self.path.get(self.next + 1)) else {
@@ -18,7 +23,7 @@ impl Follower {
         };
         let top = g.nodes[top as usize];
         matches!(
-            walk_as(world, at, top.truncate(), Some(top.z), Gait::Leap),
+            self.walk_paced(world, at, body.pace(), top, Gait::Leap),
             Walked::Arrived(..)
         )
     }
@@ -315,6 +320,48 @@ mod tests {
         assert!(f.edge_holds(Some(&w), a, Vec3::ZERO, false, &g), "aimed");
         f.next = 1;
         assert_eq!(f.walk_aim(&g, b.into()), Some([aim.x, aim.y, b.z]));
+    }
+
+    /// mp_ship's leap off the rail at (6243, 379, 108) onto the slope at
+    /// 143: the graph proved it from the node at rest at 1. A bot with a
+    /// weapon at 0.9 came to rest 7.8 off the node, still moving, and its
+    /// leap hit the top's face and fell into the gap, again and again
+    /// (ship3 seed 201, bot-navigation.md 3.13.97). Walked at that body's
+    /// pace and scale the leap fails there, so the bot plans round it;
+    /// walked at 1 from rest it lands, which had the bot leap.
+    #[test]
+    fn a_leap_holds_only_at_the_bodys_own_pace() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let w = &world.collision;
+        let foot = Vec3::new(6243.283, 378.9141, 108.125);
+        let top = Vec3::new(6175.7373, 446.66782, 143.25287);
+        let g = NavGraph::from_parts(vec![foot, top], vec![vec![1], vec![]]);
+        let at = Vec3::new(6235.489, 378.4583, 108.125);
+        let body = |velocity: Vec3| Footing {
+            still: true,
+            on_ground: true,
+            on_ladder: false,
+            velocity,
+        };
+        let f = |move_scale: f32| Follower {
+            path: vec![0, 1],
+            move_scale,
+            ..Follower::default()
+        };
+        assert!(
+            f(1.0).leap_holds(Some(w), foot, body(Vec3::ZERO), &g),
+            "the proof"
+        );
+        assert!(matches!(
+            walk_as(w, at, top.truncate(), Some(top.z), Gait::Leap),
+            Walked::Arrived(..)
+        ));
+        assert!(
+            !f(0.9).leap_holds(Some(w), at, body(Vec3::new(33.0, 7.0, 0.0)), &g),
+            "where the bot rested"
+        );
     }
 
     /// mp_ship's run off (3564, 252, 896) onto the ledge at 760: from where
