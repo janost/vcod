@@ -2120,6 +2120,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         bots: if manual { o.bots } else { 0 },
         bots_shoot: true,
     };
+    // `tests/bot_scenarios.rs`'s replay lines build this server again:
+    // a change here changes theirs.
     let mut sv = vcod_server::Server::new(cfg, now);
     if o.uo {
         sv.set_protocol(&vcod_common::net::protocol::PROTOCOL_V22);

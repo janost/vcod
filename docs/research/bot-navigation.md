@@ -13529,6 +13529,67 @@ three matches changed stall counts in both runs. The canary's one changed stall 
 mp_broadcast `c4.dom` seed 9 again; every 1.1 and UO match in it plays
 as the baseline's.
 
+### 3.13.106 Census stalls replayed from the match: all of them; a snapshot of every bot: none, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, against master
+795ed85ae's baseline. 3.13.95 left the stalls that hang on the other bots.
+Two ways to give a scenario those bots, measured on the baseline's
+`arnhem32` and `arnhem160` stall windows (`arnhem32` seed 4 t5086 and
+t5133, `arnhem160` seed 38 t2570 and t2620, seed 77 t2316):
+
+- Replay: a scenario line names the census match (`seed=`, `bots=`), the
+  ticks run before the window (`at=`) and the stalled bot (`bot=`). The
+  runner builds `bot_match`'s server for that seed, runs it with every
+  bot playing, and watches the bot for the window (`replay` in
+  `tests/bot_scenarios.rs`; testing.md, "Bot scenarios"). VERIFIED (the
+  code).
+- Snapshot: a fresh server on the same seed, its 10 bots on the census's
+  teams, every bot's `BotState` and body (3.13.95) at the window's start
+  put back at once, taken from the replay; the stalled bot watched for
+  240 ticks, its goal left to its brain or forced to the state's goal.
+  VERIFIED (a temporary test, not kept).
+
+What each did. VERIFIED (measured, `bot_scenario_replays` and
+`bot_scenarios::` with `BOT_SCENARIOS=`, at 1.1 and at UO):
+
+- Replay: after 4848 ticks, `arnhem32` seed 4's bot 4 holds the census
+  line's `state` byte for byte, and its window ends on the census's spot
+  (105, 1998, 128). All 5 windows stall, as do the baseline's other 22
+  CoD1 and UO windows its `--match` lines cover (`ship1`, `ship2`,
+  `ship3`, `carentan32`, `rocket11`, `rocketuo`): 27 of 27. At the test
+  profile, 6 UO lines 8 at a time with the bots' pass serial, a line
+  took 14 to 22 s for 2078 to 4895 ticks, and the three fixture lines
+  below 6 to 11 s as a batch of their own; the release `bot_match` ran
+  `arnhem32` seed 4 to t5086 in 11 s.
+- Snapshot: 0 of 5 stall. The bot leaves the 150 units at ticks 56, 58,
+  77, 77 and 117, the same with its goal forced. About 2 s a line. The
+  census could print it: `bot_match STALLS=1` takes every playing bot's
+  state each tick already.
+- The one-bot lines `tools/stall_scenarios.py` makes of the same windows
+  (with the state and its goal, `--goal replay`, `next`, `end`, and
+  without the state): 0 of 27 stall.
+
+INFERRED: the snapshot puts back the follower and the clocks, not what the
+brain decides with: its sightings, the spots it heard, its target, health
+and ammo, and the script's state. Every bot decides again from a blank
+view in the same tick.
+
+A replay line moves with any change before its window. The 40 `--match`
+lines of 6fc26f209's baseline stall on 6fc26f209's code, every one. On
+795ed85ae, after the fixes of 3.13.99 and 3.13.102, 28 end `Stale` (the
+bot elsewhere when the prefix ends), 9 stall and 3 pass: `arnhem160` seed
+100 t292, 3.13.102's head-on on the stair, which no one-bot line
+reproduced, leaves at tick 106; seed 158 t3997 at tick 171; `ship2` seed
+127 t1198 at tick 238. VERIFIED (measured, the same lines on both
+builds).
+
+Kept: the replay lines, `#[ignore]`d for their prefix
+(`bot_scenario_replays`), and `--match` in the generator. Three are
+fixture lines, one a stalled bot: `arnhem32` seed 4 t5086, `arnhem160` seed
+77 t2316 and seed 38 t2570. `arnhem160` seed 100 t362 and seed 134 t806,
+from a run with an unmerged head-on rule, do not stall on 795ed85ae's
+baseline and have no line. VERIFIED (the baseline's stall lines).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
