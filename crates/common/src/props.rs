@@ -23,8 +23,12 @@ pub struct Placement {
     pub origin: Vec3,
     /// Quake pitch, yaw, roll in degrees (see `rotation`).
     pub angles: Vec3,
-    /// Per-axis scale from `modelscale`/`modelscale_vec`.
+    /// Per-axis scale the client draws at: `modelscale_vec`, else
+    /// `modelscale`.
     pub scale: Vec3,
+    /// Per-axis scale the engine's clip map loads the model at: the later
+    /// of the two keys in the block (xmodel-v14-format.md 5.3.2.2).
+    pub clip_scale: Vec3,
     /// `lightingPrecalc`, clamped to 0..1; white when absent.
     pub precalc: Vec3,
     /// The entity block's keys as the map spells them (CoD2's `gndLt` and
@@ -145,7 +149,8 @@ fn finite_or_one(v: f32) -> f32 {
 /// `xmodel/airborne`) are not world geometry.
 pub fn placements(entities: &str) -> Vec<Placement> {
     let mut out = Vec::new();
-    for e in bsp::entity_blocks(entities) {
+    for pairs in bsp::entity_block_pairs(entities) {
+        let e = bsp::field_view(&pairs);
         if e.get("classname").map(String::as_str) != Some("misc_model") {
             continue;
         }
@@ -183,6 +188,16 @@ pub fn placements(entities: &str) -> Vec<Placement> {
             .get("modelscale_vec")
             .and_then(|s| bsp::parse_vec3(s))
             .map_or([uniform; 3], |v| v.map(finite_or_one));
+        let mut clip_scale = [1.0; 3];
+        for (k, v) in &pairs {
+            if k.eq_ignore_ascii_case("modelscale_vec") {
+                if let Some(v) = bsp::parse_vec3(v) {
+                    clip_scale = v.map(finite_or_one);
+                }
+            } else if k.eq_ignore_ascii_case("modelscale") {
+                clip_scale = [finite_or_one(crate::text::atof(v) as f32); 3];
+            }
+        }
         let precalc = e
             .get("lightingprecalc")
             .and_then(|s| bsp::parse_vec3(s))
@@ -195,6 +210,7 @@ pub fn placements(entities: &str) -> Vec<Placement> {
             origin: Vec3::from_array(origin),
             angles: Vec3::from_array(angles),
             scale: Vec3::from_array(scale),
+            clip_scale: Vec3::from_array(clip_scale),
             precalc,
             keys: e,
         });
@@ -740,7 +756,7 @@ impl Placed {
         let mut out = StaticModels::default();
         let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
         for (p, model) in self.each() {
-            let axis = rotation(p.angles) * Mat3::from_diagonal(p.scale);
+            let axis = rotation(p.angles) * Mat3::from_diagonal(p.clip_scale);
             // a scale axis at 0: retail's inverse (`cod_lnxded` 0x8063f38)
             // divides by the zero determinant into NaN, and its link box is
             // a point or a plane (xmodel-v14-format.md 5.3.2.1)
@@ -804,7 +820,7 @@ impl Placed {
                         if corner & 2 == 0 { b.y } else { a.y },
                         if corner & 4 == 0 { b.z } else { a.z },
                     );
-                    let w = rot * (p.scale * c);
+                    let w = rot * (p.clip_scale * c);
                     lo = lo.min(w);
                     hi = hi.max(w);
                 }
@@ -887,6 +903,7 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             angles: Vec3::new(0.0, 90.0, 0.0),
             scale: Vec3::splat(2.0),
+            clip_scale: Vec3::splat(2.0),
             precalc: Vec3::ONE,
             keys: HashMap::new(),
         };
@@ -966,6 +983,7 @@ mod tests {
                 origin: Vec3::new(10.0, 20.0, 30.0),
                 angles: Vec3::new(5.0, 90.0, 15.0),
                 scale: Vec3::splat(2.0),
+                clip_scale: Vec3::splat(2.0),
                 precalc: Vec3::new(0.5, 0.25, 0.0),
                 keys: p[0].keys.clone(),
             }
@@ -978,6 +996,7 @@ mod tests {
                 origin: Vec3::new(1.0, 2.0, 3.0),
                 angles: Vec3::ZERO,
                 scale: Vec3::ONE,
+                clip_scale: Vec3::ONE,
                 precalc: Vec3::ONE,
                 keys: p[1].keys.clone(),
             }
@@ -1078,6 +1097,7 @@ mod tests {
             origin: Vec3::new(100.0, 0.0, 8.0),
             angles: Vec3::new(0.0, 90.0, 0.0), // yaw +90: +x turns into +y
             scale: Vec3::new(2.0, 2.0, 4.0),
+            clip_scale: Vec3::new(2.0, 2.0, 4.0),
             precalc: Vec3::ONE,
             keys: HashMap::new(),
         };
@@ -1109,6 +1129,7 @@ mod tests {
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
             scale: Vec3::new(2.0, 1.0, 0.0),
+            clip_scale: Vec3::new(2.0, 1.0, 0.0),
             precalc: Vec3::ONE,
             keys: HashMap::new(),
         };
@@ -1174,6 +1195,42 @@ mod tests {
         assert_eq!(statics.placed.len(), 1);
         assert!(statics.placed[0].axis.is_finite());
         assert_eq!(statics.placed[0].origin, Vec3::new(100.0, 200.0, 300.0));
+    }
+
+    /// The client draws at `modelscale_vec` whatever the key order; the
+    /// clip map takes the later key (xmodel-v14-format.md 5.3.2.2).
+    #[test]
+    fn a_prop_clips_at_its_later_scale_key() {
+        let Some(fs) = crate::testing::game_fs() else {
+            return;
+        };
+        let ent = |a: &str, b: &str| {
+            format!(
+                "{{\n\"model\" \"xmodel/crate_misc1a\"\n{a}\n{b}\n\"classname\" \"misc_model\"\n}}\n"
+            )
+        };
+        let (vec, uniform) = ("\"modelscale_vec\" \"1 1 0.5\"", "\"MODELSCALE\" \"2\"");
+        let both = ent(vec, uniform) + &ent(uniform, vec);
+        let p = placements(&both);
+        assert_eq!(p[0].scale, Vec3::new(1.0, 1.0, 0.5));
+        assert_eq!(p[1].scale, Vec3::new(1.0, 1.0, 0.5));
+
+        let placed = Placed::load(&fs, &both);
+        let statics = placed.static_models();
+        assert_eq!(statics.placed.len(), 2);
+        assert_eq!(
+            statics.placed[0].axis,
+            Mat3::from_diagonal(Vec3::splat(2.0))
+        );
+        assert_eq!(
+            statics.placed[1].axis,
+            Mat3::from_diagonal(Vec3::new(1.0, 1.0, 0.5))
+        );
+        let one = Placed::load(&fs, &ent("", "")).area_bounds()[0];
+        let bounds = placed.area_bounds();
+        assert_eq!(bounds[0], (one.0 * 2.0, one.1 * 2.0));
+        let half = Vec3::new(1.0, 1.0, 0.5);
+        assert_eq!(bounds[1], (one.0 * half, one.1 * half));
     }
 
     /// Counts measured from the shipped BSP.

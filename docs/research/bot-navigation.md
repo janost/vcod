@@ -775,10 +775,12 @@ The server:
   deletes a breached base's walls, the only way to its charge. The
   rebuild takes the last build's walks where nothing changed (section
   2.5.1).
-- The copy keeps the mover poses, world copies and vehicles' collmap
-  instances where they stand, so a rebuild walks round a parked tank. The
-  cache keys on those too (`CollisionWorld::placements`) and keeps the
-  last 24 graphs; a graph is a function of its key
+- The copy keeps the mover poses and world copies where they stand, so a
+  rebuild walks round them. It leaves the vehicles' collmap instances
+  out (`nav::cache::job_collision`, section 3.13.89): the followers block
+  the nodes a parked one covers (section 3.5). The cache keys on the
+  placements too (`CollisionWorld::placements`) and keeps the last 24
+  graphs; a graph is a function of its key
   (`nav::cache::tests::the_cache_key_covers_every_placement`). Trap: keyed on the
   links alone, a test got whichever graph another test in the process had
   built round its own vehicles (VERIFIED, measured, UO mp_foy bas, seed 7:
@@ -2412,10 +2414,10 @@ the graph is untouched).
 
 ### 3.5 Parked vehicles
 
-The graph is built round the UO vehicles where they stand at the build
-(section 2, the copy keeps their collmap instances), and rebuilt only
-when the script's brush links change. A vehicle driven off and left
-somewhere else covers nodes the graph still offers.
+The graph is rebuilt only when the script's brush links change. Until
+section 3.13.89 each build walked round the UO vehicles where they
+stood at the build; since then it leaves them out (section 2). A
+vehicle parked anywhere covers nodes the graph offers.
 
 mp_cassino seed 23's crease. VERIFIED (measured, release `ship_stalls`
 `UO=1`, dm, master 3135508b, the trace and position tests on the
@@ -12612,6 +12614,129 @@ takes off. Left open: seed 29's clock at (1129, -83), not traced; seed 116's
 four-wheel on spot A's stoplight clip; the gap beside the bench at (-546,
 -2096) itself, which a hull backing in with no room at the start, or
 driving in, can still reach.
+
+### 3.13.89 The graph built without the vehicles' collmaps, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, release, UO, against
+master e61937eef's baseline. A `NavJob` built over a copy of the
+collision that kept each vehicle's collmap instance where it stood
+(section 2). The first build does not run before the vehicles spawn: the
+copy already held each at its spawn, and a `bas` rebuild held each live
+one where it stood then. Edges round a vehicle stayed out after it drove
+off. VERIFIED (measured, a temporary print of the job's instances and a
+second build over the same copy with them cleared):
+
+| Map, build | Instances | Nodes, edges with them | Nodes, edges without | Edges only without |
+|---|---|---|---|---|
+| mp_cassino `tdm`, first | 2 | 8461, 56666 | 8494, 57029 | 690 |
+| mp_kharkov `tdm`, first | 22 | 40780, 297165 | 41019, 300034 | 14959 |
+| mp_foy `bas`, first | 36 | 62033, 468082 | 62436, 472811 | 24137 |
+| mp_foy `bas`, rebuild at 142.95 s (seed 7, `scr_bas_basehealth` 3000) | 17 live | 62020, 468087 | 62434, 472874 | 25982 |
+
+On mp_cassino all 690 lie within 400 units of a vehicle; on mp_foy they
+reach 2000 units out. VERIFIED (the print, by 100-unit band). The flood
+places its nodes on from where a vehicle stopped it, so the lattice
+shifts past the hull. INFERRED.
+
+**The rule.** The job's copy drops every instance
+(`nav::cache::job_collision`, `CollisionWorld::clear_model_instances`).
+A vehicle that parks over the graph's nodes blocks them for the
+followers (section 3.5), as one driven off and left did before.
+`nav::cache::tests::a_jobs_graph_leaves_the_vehicles_out` fails without
+the rule and passes with it. VERIFIED (the test, run both ways).
+
+**Measured**, the branch on `tmp/mg/measure.sh` sets `default`,
+`cassino400`, `kharkov400` and `bot_vehicles` against the baseline, and
+`bas_rounds` against master's binaries on the same seeds (the baseline
+holds no `bas_rounds`): stalled, falls, deaths less kills, base > branch.
+VERIFIED (the runs, `compare.sh`):
+
+| set | matches | stalled | falls | deaths less kills |
+|---|---|---|---|---|
+| `default` (`ship1`, `ship2`, `ship3`, `ship1r`, `stalls`, `carentan32`, `arnhem32`) | 1120 | 329 > 329 | 29 > 29 | 45 > 45 |
+| `cassino400` (`cassino`, `cassinor`) | 800 | 5 > 104 | 0 > 0 | 88 > 99 |
+| `kharkov400` | 400 | 0 > 0 | 0 > 0 | 19 > 14 |
+| `bot_vehicles` | 128 | 0 > 1 | 0 > 0 | -1750 > -1708 |
+| `bas_rounds` | 16 | 5147 > 5046 | 0 > 0 | 10 > 13 |
+
+`compare.sh`: PASS, no measure worse match by match. Stalled: 1 better,
+6 worse, p 0.062 over the baseline's sets; 3 better, 6 worse, p 0.254 on
+`bas_rounds`. Deaths less kills: 142 better, 146 worse, p 0.430; 3
+better, 4 worse on `bas_rounds`. The CoD1 sets read the baseline's to
+the cell: no vehicle. The canary on the other core sets (`arnhem160`,
+`rocket_re`, `cod4census`, 58 matches) reads the baseline's to the cell
+as well. VERIFIED (the runs, `compare.sh`).
+
+- `cassino400`'s five new stalls stand far from both vehicles, (4676,
+  -1979) and (-274, -288) at spawn: four in `cassinor` (seeds 75, 158,
+  197, 316) on the roofs from the spawn at (4938, -1317, 256)
+  (bot-objectives.md 10.6), one in `cassino` (seed 286) at (876, -784,
+  64), 3.13.1's slot. Seed 286 repeats on the branch's binary and not on
+  master's. VERIFIED (the runs). The changed graph re-rolls each match;
+  neither spot's walks were traced. INFERRED.
+- `kharkov400`'s four-wheel contact clocks go 8 > 23, six of them at one
+  spot no master clock reaches, (2015, 3918, -77), in seeds 4, 25, 144,
+  236, 253 and 290; no vehicle spawns within 2500 units of it. The tanks'
+  go 11 > 7. VERIFIED (`compare.sh`'s clocks). Not traced. Clocks are
+  outside the merge rule.
+
+### 3.13.93 Census stalls as one-bot scenarios: two of 40 stall alone, measured, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, against master
+e61937eef's baseline. The question: does a census stall (12 s within 150
+units, testing.md "Bots") stall again when one bot is put where it began
+and sent where it was going? `tools/stall_scenarios.py` made one scenario
+a stall line of the CoD1 and UO sets `ship1`, `ship2`, `ship3`, `ship1r`,
+`arnhem160`, `rocket11`, `rocketuo` and `carentanre` (40 lines, 38 with a
+waypoint), and `bot_scenarios::` ran them (testing.md, "Bot scenarios").
+A scenario stalls when the bot neither stands on the ground within 32
+units across and 8 up or down of its last goal nor gets 150 units from
+its start in 240 ticks.
+
+I reran the 31 stalling matches with the stall line's `end`, `near`,
+`unstuck` and `goals` fields added: every one printed the baseline's 40
+stall lines again, the same ticks and spots, so the fields came from the
+matches that stalled. VERIFIED (measured, the reruns):
+
+- The bot's path end changed during the window in 39 of 40 windows:
+  median 6 ends, at most 48 (`rocketuo` seed 8). The one window with a
+  single end is `ship1` seed 42 at t3289.
+- 28 of 40 windows hold ticks on an unstick heading.
+- When the stall was counted, the nearest playing bot was within 64
+  units in 5 of 40, within 100 in 7 and within 150 in 15, each a
+  teammate; 2 had a foe nearest.
+
+Each variant one bot alone unless it says otherwise. VERIFIED (measured,
+`bot_scenarios::` with `BOT_SCENARIOS=` at 1.1 and at UO):
+
+| start | goal | lines | stall |
+|---|---|---|---|
+| the window's start | the next waypoint | 38 | 2 |
+| where the stall was counted | the next waypoint | 38 | 1 |
+| the window's start | the path end | 38 | 0 |
+| where the stall was counted | the path end | 38 | 0 |
+| the window's start | the window's path ends at their ticks | 40 | 0 |
+| the window's start, a teammate held at the nearest bot's spot (within 100) | the path end | 6 | 0 |
+| the same | the window's path ends at their ticks | 7 | 0 |
+
+The two that stall are `ship1` seed 4 at t7354 and t7471, one bot in mp_ship's
+hull: from (2300, 491, -64) to the node at (2173, 418, -32) by
+(2213, 416, -64), and from (2285, 543, -64) to (2271, 576, -32) by
+(2304, 577, -64). The bot ends at (2183, 414, -40) and (2281, 570, -42),
+short of the nodes' floor at -32. `ship1` seed 42's window (2284, 556,
+-63) reaches the same first edge from the stall's spot (2241, 456, -64)
+and stalls there too; from the window's start it leaves the 150 units.
+Every other run of the variants ended inside its 12 s, 329 of 348
+within 5 s: on its goal, out of the 150 units, or, `ship3` seed 201 from
+the stall's spot, out of play.
+
+INFERRED: what held the other 36 is a state one placed bot does not have:
+the goal churn and unstick spells above, the follower's avoided edges, or
+bodies that came and went in the window. The test cases they need hold
+the bot's state at the window's start (its plan, its avoided edges, its
+unstick clock, its brain's goal) and the bodies near it, or run the match
+itself to the window's start, which replays (the reruns above) but costs
+the match's prefix and moves with any change before it.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 
