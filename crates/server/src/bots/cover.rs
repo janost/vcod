@@ -375,7 +375,7 @@ impl Bot {
         if self.wary && h.unseen == 1 {
             h.wait = self.draw(WARY[self.skill_level()].wait);
         }
-        if h.unseen > h.wait || !self.may_cover(view) {
+        if h.unseen > h.wait || !self.may_cover(view) || view.give_way.is_some() {
             self.cover.hold = None;
             self.cover.showing = false;
             return None;
@@ -733,6 +733,41 @@ mod tests {
             assert!(!bot.unsticking());
             assert!(!bot.take_stuck());
         }
+    }
+
+    /// A teammate held up behind the bot (`give_way`): the bot lets go of
+    /// its spot and walks to the give way's, fighting on and standing, and
+    /// holds still there; out of sight of the threat it lets the spot go
+    /// too. Held on their spots, fighters on mp_ship's hold stairs kept a
+    /// queue behind them for 12 s (bot-navigation.md 3.13.109).
+    #[test]
+    fn a_bot_giving_way_leaves_its_spot_for_the_give_ways() {
+        let (mut bot, mut v) = at_cover(Peek::Stand);
+        bot.think(&v);
+        assert!(bot.holds_cover());
+        // Left of the line to the enemy, which lies along +x.
+        v.give_way = Some([0.0, 150.0, 64.0]);
+        let mut cmd = bot.think(&v);
+        for _ in 0..10 {
+            cmd = bot.think(&v);
+            v.view = [0.0, 0.0, 0.0];
+        }
+        assert!(!bot.holds_cover());
+        assert!(cmd.right < -100, "{}", cmd.right);
+        assert_eq!(cmd.wbuttons & msg::WBUTTON_CROUCH, 0);
+        v.origin = [0.0, 150.0, 64.0];
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (0, 0));
+        // Out of sight on a held spot.
+        let (mut bot, mut v) = at_cover(Peek::Stand);
+        bot.think(&v);
+        v.enemy = None;
+        v.cover = None;
+        bot.think(&v);
+        assert!(bot.holds_cover());
+        v.give_way = Some([0.0, 150.0, 64.0]);
+        bot.think(&v);
+        assert!(!bot.holds_cover());
     }
 
     #[test]
