@@ -12942,6 +12942,84 @@ whose one way out is the plain jump to (5696, -316, 240), avoided and
 taken again; master's baseline stalls there in seeds 198 and 200. Traced
 on seed 3, the edge is no leap. VERIFIED (the print, the baselines).
 
+### 3.13.98 mp_arnhem's rise: a shun let go while its body stood on the way, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only. 3.13.95's two
+`arnhem160` lines (seed 81 t1791 and seed 126 t3213) stall on UO
+mp_arnhem's rise east of (0, 1900). The rise climbs from the floor at
+128 by jump edges 26 high: to 154 at (145, 1969), (50, 1968) and
+(2, 1968), to 180 at (96, 1928), (48, 1928) and (0, 1928), and to the
+shelf at 200 at (48, 1875). The shelf runs east to (191, 1824, 200),
+and a stair one body wide goes on east and down: nodes (246, 1824,
+152), (294, 1824, 104) and (336, 1824, 72). The other way between the
+floor east of the rise and the shelf runs back down the rise and round
+over the floor at y 2016 to 2208. VERIFIED (measured, the UO graph's
+nodes and edges on a per-tick trace of each line).
+
+Seed 126's bot came up the rise and met a teammate standing on the
+stair. After `BODY_TICKS` it planned round him (`Follower::bodies_in_way`),
+the long way back down the rise. The teammate shifted on the stair, off
+the spot he had stood on, and the shun was let go once no body stood
+within two half-widths of that spot: the bot planned through again,
+turned back and met him again. In the census window the plans round and
+through alternated at t3070, 3075, 3080, 3090, 3106, 3115, 3138, 3145 and
+3181, and the bot stayed between (111, 1823) and (175, 1932) for the
+12 s. VERIFIED (measured, a per-tick trace of the census match and of
+the scenario line).
+
+Seed 81's bot replayed goals that changed between ticks 83 and 200, and
+the UO jump penalty (1200 ms after a high landing, 1800 ms after a low
+one, `Follower::jump_wait`) held it about 24 ticks at the foot of each
+step of the rise. At tick 75 (census clock 1623) the shun round a body
+was let go while body 3 stood on the way it had been held up on, on
+the 180 shelf near (47, 1920, 184); the bot went back up toward him and
+stood at (2, 1968, 154) from tick 212 to 236. VERIFIED (measured, a
+per-tick trace of the scenario line).
+
+The fix: the shun is not let go while another body stands on the way
+it was held up on (`Follower::held_way`), ahead of where the bot was
+held, within `HELD_WAY_REACH` (160 units) along it. A body counts
+within two half-widths across of a leg, and between a step under the
+leg's lower end and a step over its higher end
+(`Follower::held_way_taken`). A body that walks on down the leg faster
+than `BODY_HELD_SPEED` (60 units/s) does not count. Without that
+exception, bots that met a teammate setting off down the stair turned
+back the long way round: `arnhem160` seed 146 t5782 and seed 91 t1517
+and t1567, and `arnhem32` seed 7 t4614 and t4641 stalled on a build
+without it, and none of them stalled in the baseline. VERIFIED
+(measured, the own sets on both builds and a per-tick trace of seed
+146).
+
+Seed 126's line now leaves the 150 units at tick 206, at (83, 1833,
+200), and seed 81's at tick 220, at (18, 1904, 184). Both stalled for
+the full 240 ticks before. INFERRED: seed 81's pass rests partly on
+the new run taking another path. With the shun kept, its plan stayed
+round at tick 75 and the run parted from the old one. The jump-penalty
+holds on the rise are unchanged.
+
+Measured against master 6541fdd55's baseline (`compare.sh`). VERIFIED
+(measured):
+
+| set | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) |
+|---|---|---|---|---|---|
+| `arnhem160` | 128 | 180 > 14 | 182 > 51 | 0 > 0 | |
+| `arnhem32` | 32 | 0 > 0 | 0 > 2 | 0 > 0 | |
+| both | 160 | 180 > 14 | 182 > 53 | 0 > 0 | better 5 / worse 1, 0 / 0, 29 / 39: none worse at p < 0.01 |
+| `--canary` | 106 | 874 > 507 | 54571 > 55200 | 6 > 4 | better 27 / worse 1, 4 / 2, 9 / 5: none worse at p < 0.01 |
+
+The two stalls left in `arnhem160` are seed 96 t4311 at (-2417, -675,
+24) and seed 100 t287 at (173, 1820, 200), the last also in the
+baseline.
+
+One more fault showed in a trace of seed 91 t1567, on the build without
+the walking-on exception. A teammate knocked the bot back west on the
+stair, and `Follower::rest_top` held the lip node (246, 1824, 152) for
+it, a drop of 48 to the next node. The walk comes to rest within half of
+`LEAP_FOOT` of a held node, and the bot stopped 5.5 units short on the
+step at 164.1. The follower passes the node only within `DROP_PASS` (8)
+of its height, so neither moved on, for 52 ticks until the plan was
+dropped. VERIFIED (measured, the per-tick trace). It is not fixed here.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

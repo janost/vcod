@@ -228,6 +228,11 @@ const BODY_TICKS: u32 = 4;
 
 const SHUN_TICKS: u32 = 60;
 
+/// How far along the way the bodies held the body up on, flat from where
+/// it was held, another body standing on it keeps their nodes kept off
+/// (`Follower::held_way_taken`).
+const HELD_WAY_REACH: f32 = 160.0;
+
 /// The longest a bot stands aside for an oncoming body, the ticks before
 /// it does again, and how far it backs off when no node lies aside
 /// ([`Follower::stand_aside`]).
