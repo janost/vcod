@@ -405,6 +405,10 @@ pub struct Bot {
     crouch_ticks: u32,
     shuffle: bool,
     prone_ticks: u32,
+    /// The keys `engage` left this tick, unless a clearing took them.
+    fight_left: Option<(i8, i8)>,
+    /// The last think sent the fight's keys ([`Self::keys_off`]).
+    fight_keys: bool,
     grenade_cooldown: u32,
     respawn_ticks: u32,
     stage: Stage,
@@ -667,6 +671,8 @@ impl Bot {
             alive: false,
             round_start: true,
             stuck: false,
+            fight_left: None,
+            fight_keys: false,
             forced: None,
             obj: Objective::default(),
             lmg_tries: 0,
@@ -885,6 +891,7 @@ impl Bot {
             }
         }
         self.alive = living;
+        self.fight_keys = self.fight_left.take() == Some((cmd.forward, cmd.right));
         cmd
     }
 
@@ -1124,6 +1131,15 @@ impl Bot {
     /// Tracking an enemy ([`BotBody::engaged`]), on foot or from a seat.
     pub fn engaged(&self) -> bool {
         self.target.is_some() || self.seated_fight()
+    }
+
+    /// The last think's keys were off the path on purpose: a held cover
+    /// spot, or the fight's own (its footwork, standing still on the
+    /// sights included). Neither the stall circle nor the follower
+    /// ([`crate::nav::Follower::keys_off`]) reads them as stuck
+    /// (bot-navigation.md 3.13.100, 3.13.101).
+    pub fn keys_off(&self) -> bool {
+        self.holds_cover() || self.fight_keys
     }
 
     /// The client slot of the enemy the bot tracks, reaction delay and all.

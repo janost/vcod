@@ -13164,6 +13164,75 @@ when the edge is given up for a real reason. INFERRED: a fight's
 footwork moves the keys off the path too, and the follower still counts
 those ticks; not changed here.
 
+### 3.13.101 A fight's keys read as a stall: the edge under way given up, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, 1.1. 3.13.100 left the
+fight's keys open: they move the body off the path as a cover hold does,
+and the follower can give up the edge under way on them. I printed each
+give-up (`Follower::gave_up`) over `ship4` in full on 1098509ab: the bot,
+the way it came (the follower's own `STUCK_TICKS`, or the walk's stall
+circle through `Follower::stuck`), how many of the idle ticks the last
+think's keys were the fight's, and whether the bot was engaged when the
+circle fired. The print draws nothing; the run's rows are the 1098509ab
+baseline's, match for match. VERIFIED (measured):
+
+- The print counted 32 426 give-ups over the 288 matches. 31 757 came
+  through the stall circle, 26 003 of them (82%) with the bot engaged.
+  The circle reads a body that has not left 15 units in 10 ticks
+  (`STALL_TICKS`) as stuck, and a fight that holds its ground on the
+  sights or strafes in place does that. The spell's heading never moves
+  the body, since `engage` sets `forward` and `right` after it, but the
+  spell tells the follower the edge under way held the body, and the
+  follower avoids it.
+- `ship1r` seed 67's bot 4 fought from (4513.9, 637, 56) and gave up four
+  edges at t3956, 3980, 4004 and 4028, one a spell: each plan round took
+  the next edge from there.
+- 669 came through `STUCK_TICKS`, 250 of them with more than half the 41
+  idle ticks under the fight's keys.
+- None of the 27 stalled windows holds a give-up of the fight's: a window
+  with an engaged tick counts as held. Four start with one among their
+  avoided edges: `ship2` seed 84 t6964 and t6978, `ship3` seed 194 t4604,
+  `ship1r` seed 67 t4318.
+- None of the 27 starts with a dead edge. 3.13.100's other leftover, a
+  pocket whose one way out is dead, costs no stall time here and is left
+  as it was.
+
+The fix: `Bot::keys_off` holds while a cover spot is held or the last
+think's keys were the fight's (`Bot::fight_keys`): what `engage` left,
+standing still on the sights included, unless a clearing took them or a
+retreat or the flight changed them after. On it the stall circle restarts,
+as on a cover hold, and the follower judges no progress
+(`Follower::keys_off`), so neither gives up the edge under way.
+`bots::fight::tests::a_fight_on_the_spot_is_no_stall` holds it; it fails
+without the fix. `an_engaging_bot_strafes` now watches 200 ticks: with no
+spell drawing from the bot's generator, seed 13's first 80 strafed one
+way only. VERIFIED (the tests).
+
+Measured against master 1098509ab's baseline (`compare.sh`, no
+`--target`: the ticket names no spot). `edges` (bot_match's give-up
+count) over `ship4` went 32 941 > 7 645. VERIFIED (measured):
+
+| run | matches | stalled | gated | falls | sign tests (stalled, falls, deaths - kills) |
+|---|---|---|---|---|---|
+| `ship4`, `ship_stalls` in full | 1056 | 415 > 557 | 493 > 583 | 50 > 52 | better 15 / worse 22 (p 0.162), 34 / 38 (p 0.362), 40 / 42 (p 0.456): none worse at p < 0.01 |
+| `--canary` | 107 | 1022 > 296 | 55062 > 48236 | 2 > 7 | 35 / 8, 2 / 5 (p 0.227), 10 / 19 (p 0.068): none worse at p < 0.01 |
+
+The totals are information only. By size, the own sets' stalled rose 450
+in the worse matches and fell 308 in the better (signed-rank p 0.191).
+`ship_stalls` plays the baseline's matches: it has no enemies. Four
+matches hold most of the rise: `ship3` seed 158 (0 > 120), `ship2` 117
+(0 > 86), `ship1r` 44 (0 > 58) and `ship2` 87 (0 > 55). Seeds 87 and
+158 stall where the baseline stalls too: the hull beam at (2250, 500,
+-64) (3.13.94) and the hold ladder's foot at (4400, 700, -64). Seeds 117
+and 44 stall at (5357, 181..310, 352) and (3758, -66, 616), which the
+baseline's own sets do not hold. Seed 158 traced from t880 to t1210 with
+a temporary per-tick print: bot 0 was never engaged; it failed the climb
+from (4480, 736, -56) onto (4512, 707, -16) by the hold ladder again and
+again, where the baseline's `ship1` seed 36 and `ship1r` seed 67 stall.
+VERIFIED (the print, the stall lines). INFERRED: the four are re-rolls,
+since each match changes from its first fight on; 117 and 44 are not
+traced.
+
 ### 3.13.102 mp_arnhem's stair and rise: a let-go far round and a start behind the wall, fixed; goal churn, left, 2026-12-09
 
 Retail has no bots; measured on vcod-server only, UO, on 1098509ab. The

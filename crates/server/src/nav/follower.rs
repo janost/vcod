@@ -490,9 +490,10 @@ pub struct Follower {
     /// plan from mid-climb starts at the foot (bot-navigation.md 3.15). Set
     /// by the driver per tick.
     pub climbing: bool,
-    /// The brain's keys are off the path (a held cover spot): no progress
-    /// is judged, so the edge under way is not given up for standing still
-    /// (bot-navigation.md 3.13.100). Set by the driver per tick.
+    /// The brain's keys are off the path (a held cover spot, the fight's
+    /// footwork): no progress is judged, so the edge under way is not given
+    /// up for standing still (bot-navigation.md 3.13.100, 3.13.101). Set by
+    /// the driver per tick.
     pub keys_off: bool,
     /// A mantle edge whose landing lies past [`OFF_PATH_STEPS`] is still
     /// followed: the probe's climb ends where the body comes down, which
