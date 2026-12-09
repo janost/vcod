@@ -865,7 +865,7 @@ impl NavGraph {
     /// mp_cassino's pocket at (5882, -2038, -8), 30 under the steps round
     /// it, is ringed by nodes on its own floor beyond the walls
     /// (bot-objectives.md 14.13). Only nodes `keep` passes are scored,
-    /// unless it passes none. A walk sets off at `pace`, the body's own
+    /// unless it passes none or none it passes is walked or jumped to. A walk sets off at `pace`, the body's own
     /// (`None`: the walk's running start at the node): from rest in the
     /// crease at mp_ship's (2189, -290, -48) only a jump gets out, and a
     /// running start's walk sent the bot pressing at the rib's node 43 off
@@ -888,10 +888,8 @@ impl NavGraph {
                 (d.truncate().length() + 4.0 * d.z.abs(), n)
             })
             .collect();
-        if near.iter().any(|&(_, n)| keep(n)) {
-            near.retain(|&(_, n)| keep(n));
-        }
         near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let kept: Vec<(f32, u32)> = near.iter().copied().filter(|&(_, n)| keep(n)).collect();
         let walks = |n: u32| {
             let to = self.nodes[n as usize];
             matches!(
@@ -899,15 +897,6 @@ impl NavGraph {
                 Walked::Arrived(_, false)
             )
         };
-        let tried = &near[..near.len().min(WALKABLE_TRIES)];
-        let mut below: Vec<(f32, u32)> = near
-            .iter()
-            .filter(|&&(_, n)| {
-                self.nodes[n as usize].z < p.z - JUMP_HEIGHT && !tried.iter().any(|t| t.1 == n)
-            })
-            .map(|&(_, n)| ((self.nodes[n as usize] - p).truncate().length(), n))
-            .collect();
-        below.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         // Out of it with a jump, from rest: a body that found no walk out
         // stands. The node may stand no higher than the feet: a pit's way
         // out is over its rim to the floor beyond.
@@ -925,18 +914,40 @@ impl NavGraph {
                 Walked::Arrived(_, true)
             )
         };
-        tried
-            .iter()
-            .chain(below.iter().take(WALKABLE_TRIES))
-            .find(|&&(_, n)| walks(n))
-            .map(|&(_, n)| (n, Some(false)))
-            .or_else(|| {
-                tried
-                    .iter()
-                    .find(|&&(_, n)| jumps(n))
-                    .map(|&(_, n)| (n, Some(true)))
-            })
-            .or(near.first().map(|&(_, n)| (n, None)))
+        let pick = |near: &[(f32, u32)]| {
+            let tried = &near[..near.len().min(WALKABLE_TRIES)];
+            let mut below: Vec<(f32, u32)> = near
+                .iter()
+                .filter(|&&(_, n)| {
+                    self.nodes[n as usize].z < p.z - JUMP_HEIGHT && !tried.iter().any(|t| t.1 == n)
+                })
+                .map(|&(_, n)| ((self.nodes[n as usize] - p).truncate().length(), n))
+                .collect();
+            below.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            tried
+                .iter()
+                .chain(below.iter().take(WALKABLE_TRIES))
+                .find(|&&(_, n)| walks(n))
+                .map(|&(_, n)| (n, Some(false)))
+                .or_else(|| {
+                    tried
+                        .iter()
+                        .find(|&&(_, n)| jumps(n))
+                        .map(|&(_, n)| (n, Some(true)))
+                })
+        };
+        // Past `keep` when no node it passes is walked or jumped to: mid-way
+        // down mp_arnhem's one-wide stair no node stands within a step of
+        // the feet, and a plan round a body on it started behind the
+        // stair's wall, where the bot pressed for 40 ticks
+        // (bot-navigation.md 3.13.102).
+        if kept.is_empty() {
+            pick(&near).or(near.first().map(|&(_, n)| (n, None)))
+        } else {
+            pick(&kept)
+                .or_else(|| pick(&near))
+                .or(kept.first().map(|&(_, n)| (n, None)))
+        }
     }
 
     /// Where a bot stands in a zone `mins`..`maxs` (a bombzone, a goal
@@ -1343,6 +1354,31 @@ pub(super) mod tests {
             edges.push(vec![1]);
         }
         NavGraph::from_parts(nodes, edges)
+    }
+
+    /// `keep` passes only node 0, behind a wall from the body: the start is
+    /// node 1, which the body walks to, not node 0 it presses at. Mid-way
+    /// down mp_arnhem's one-wide stair, a plan round a body on it started
+    /// behind the stair's wall (bot-navigation.md 3.13.102).
+    #[test]
+    fn a_start_keep_passes_only_behind_a_wall_is_not_taken() {
+        let world = vcod_common::collision::test_world(&[(
+            Vec3::new(-64.0, 24.0, 0.0),
+            Vec3::new(64.0, 40.0, 128.0),
+        )]);
+        let g = NavGraph::from_parts(
+            vec![Vec3::new(0.0, 64.0, 0.125), Vec3::new(-48.0, 0.0, 0.125)],
+            vec![vec![1], vec![0]],
+        );
+        let at = Vec3::new(0.0, 0.0, 0.125);
+        assert_eq!(
+            g.walkable_start(&world, at, None, &|n| n == 0),
+            Some((1, Some(false)))
+        );
+        assert_eq!(
+            g.walkable_start(&world, at, None, &|n| n == 1),
+            Some((1, Some(false)))
+        );
     }
 
     /// A two-way chain of nodes 0.125 over `test_world`'s floor: the grid's
