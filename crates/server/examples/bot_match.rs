@@ -2005,9 +2005,43 @@ fn to_objective(ticks: &[usize]) -> String {
     )
 }
 
-/// A bot's path end and whether it is on an unstick heading, one tick of
-/// a stall window.
-type PlanTick = (Option<[f32; 3]>, bool);
+/// A bot's path end, whether it is on an unstick heading and its
+/// navigation state, one tick of a stall window.
+type PlanTick = (Option<[f32; 3]>, bool, Option<vcod_server::bots::BotState>);
+
+/// How near a body stands to a stalled bot's window start to go on its
+/// stall line's `bodies`.
+const STATE_BODIES: f32 = 300.0;
+
+/// The bodies within [`STATE_BODIES`] of `at` but `slot`'s, from one tick's
+/// `(slot, origin, team)`: `mate:x,y,z/foe:x,y,z`, `-` for none.
+fn bodies_near(all: &[(usize, [f32; 3], i32)], slot: usize, at: [f32; 3], dm: bool) -> String {
+    let team = all.iter().find(|b| b.0 == slot).map(|b| b.2);
+    let near: Vec<String> = all
+        .iter()
+        .filter(|b| {
+            b.0 != slot && glam::Vec3::from(b.1).distance(glam::Vec3::from(at)) <= STATE_BODIES
+        })
+        .map(|b| {
+            let side = if !dm && Some(b.2) == team {
+                "mate"
+            } else {
+                "foe"
+            };
+            format!(
+                "{side}:{},{},{}",
+                b.1[0].round(),
+                b.1[1].round(),
+                b.1[2].round()
+            )
+        })
+        .collect();
+    if near.is_empty() {
+        "-".into()
+    } else {
+        near.join("/")
+    }
+}
 
 /// The playing bot nearest `at` but `slot`, for a stall line: where it
 /// stands, how far off, and whether it is on `slot`'s team.
@@ -2128,8 +2162,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     // Each bot's last 12 s: where it stood and whether it held still on
     // purpose there.
     let mut hist: HashMap<usize, VecDeque<([f32; 3], bool)>> = HashMap::new();
-    // `STALLS=1`: the same window's path ends and unstick ticks.
+    // `STALLS=1`: the same window's path ends, unstick ticks and states,
+    // and each of its ticks' playing bodies.
     let mut plans: HashMap<usize, VecDeque<PlanTick>> = HashMap::new();
+    let mut bodies: VecDeque<Vec<(usize, [f32; 3], i32)>> = VecDeque::new();
     // The gates' window: the ticks out of a fight alone.
     let mut gate: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
     let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
@@ -2708,6 +2744,20 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             })
             .collect();
         ObjSpread::feed(&mut m.obj, &samples, &mut trail);
+        if stall_log {
+            let all = sv
+                .bot_slots()
+                .into_iter()
+                .filter_map(|s| {
+                    let at = sv.bot_body(s).filter(|b| b.playing && !b.dead)?.origin;
+                    Some((s, at, sv.bot_team(s)))
+                })
+                .collect();
+            bodies.push_back(all);
+            if bodies.len() > WINDOW {
+                bodies.pop_front();
+            }
+        }
         for slot in sv.bot_slots() {
             m.blocked_down += u32::from(
                 sv.bot_body(slot)
@@ -2722,7 +2772,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             m.blocked += u32::from(b.line_blocked);
             if stall_log {
                 let p = plans.entry(slot).or_default();
-                p.push_back((sv.bot_path_end(slot), b.unsticking));
+                p.push_back((sv.bot_path_end(slot), b.unsticking, sv.test_bot_state(slot)));
                 if p.len() > WINDOW {
                     p.pop_front();
                 }
@@ -2782,8 +2832,12 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                             }
                         }
                         let unstuck = p.iter().filter(|e| e.1).count();
+                        // The window's start: its state and the bodies near.
+                        let state = p[0].2.as_ref().map_or("-".into(), |s| s.to_string());
+                        let near_start =
+                            bodies_near(&bodies[bodies.len() - WINDOW], slot, first, m.dm);
                         eprintln!(
-                            "{map} seed {seed} t{tick} bot {slot} stalled at {:?} (12 s at {:?}) lad {} wp {:?} next {:?} end {:?} near {:?} unstuck {unstuck} goals {goals:?}",
+                            "{map} seed {seed} t{tick} bot {slot} stalled at {:?} (12 s at {:?}) lad {} wp {:?} next {:?} end {:?} near {:?} unstuck {unstuck} goals {goals:?} state {state} bodies {near_start}",
                             b.origin.map(|x| x.round()),
                             first.map(|x| x.round()),
                             b.on_ladder as u8,

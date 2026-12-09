@@ -528,6 +528,67 @@ pub struct Follower {
     /// next.
     aside: Option<(Vec3, Vec3, u32)>,
     aside_rest: u32,
+    /// The goal the last [`Self::waypoint`] walked toward, for a bot
+    /// scenario's snapshot ([`FollowerState`]).
+    #[cfg(any(test, feature = "testing"))]
+    goal: Option<crate::bots::Goal>,
+}
+
+/// The part of a [`Follower`] a bot scenario restores
+/// (`crate::bots::BotState`): the plan, the edges left out of plans and the
+/// clock they run on.
+#[cfg(any(test, feature = "testing"))]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FollowerState {
+    pub clock: u32,
+    pub dest: Option<u32>,
+    pub path: Vec<u32>,
+    pub next: usize,
+    pub best: f32,
+    pub idle: u32,
+    pub rest: u32,
+    /// `(from, to, until)`, `until` on [`Self::clock`].
+    pub avoid: Vec<(u32, u32, u32)>,
+    pub dead: Vec<(u32, u32, u32)>,
+}
+
+#[cfg(any(test, feature = "testing"))]
+impl Follower {
+    pub fn state(&self) -> FollowerState {
+        FollowerState {
+            clock: self.clock,
+            dest: self.dest,
+            path: self.path.clone(),
+            next: self.next,
+            best: self.best,
+            idle: self.idle,
+            rest: self.rest,
+            avoid: self.avoid.clone(),
+            dead: self.dead.clone(),
+        }
+    }
+
+    /// A fresh follower holding `s`, as a bot's follower stood when `s` was
+    /// taken.
+    pub fn from_state(s: &FollowerState) -> Follower {
+        Follower {
+            clock: s.clock,
+            dest: s.dest,
+            path: s.path.clone(),
+            next: s.next,
+            best: s.best,
+            idle: s.idle,
+            rest: s.rest,
+            avoid: s.avoid.clone(),
+            dead: s.dead.clone(),
+            ..Follower::default()
+        }
+    }
+
+    /// The goal the last [`Self::waypoint`] walked toward.
+    pub fn last_goal(&self) -> Option<crate::bots::Goal> {
+        self.goal
+    }
 }
 
 /// Where a failed plan found the body hemmed in by parked vehicles
@@ -581,6 +642,10 @@ impl Follower {
         budget: &mut u32,
         rand: &mut dyn FnMut() -> i32,
     ) -> Option<[f32; 3]> {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.goal = Some(goal);
+        }
         let w = self.follow(g, world, goal, at, body, budget, rand);
         if let Some(w) = w {
             self.last = Some(w.into());

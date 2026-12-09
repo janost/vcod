@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Bot scenario lines from a bot_match run's stall lines.
 
-Usage: tools/stall_scenarios.py [--ticks N] [--expect stall|pass] [--start window|now] PATH...
+Usage: tools/stall_scenarios.py [--ticks N] [--expect stall|pass] [--start window|now]
+       [--goal next|end|replay|state] [--mates R] [--no-state] PATH...
 
 PATH is a run or baseline directory (every <set>.err / <set>.err.zst in
 it) or one such file. Each CoD1/UO `stalled at` line becomes one line of
 crates/server/tests/fixtures/bot_scenarios.txt (docs/dev/testing.md, "Bot
 scenarios"): the bot starts where the 12 s window began (`--start now`:
 where it stood when the stall was counted), faces its waypoint and is sent to the waypoint after it (the waypoint itself when
-there is none). The game and gametype come from the <set>.out beside the
+there is none). A stall line with a `state` (the bot's navigation state at
+the window's start) gives its line that `state=`, its yaw, a `mate=` or
+`foe=` for each body within 300 units then, and sends the bot to the
+state's goal (`--goal state`, the default there; `--no-state` leaves the
+state out). The game and gametype come from the <set>.out beside the
 .err (bot_match's `maps ... gametype G ... uo B` header). CoD4 `STALL`
 lines carry no waypoints and are counted on stderr, not converted.
 """
@@ -27,7 +32,8 @@ STALL = re.compile(
     # bot_match's later fields, absent from older runs.
     rf"(?: end (?:Some\({VEC}\)|None)"
     rf" near (?:Some\(\({VEC}, (?P<near>[\d.]+), \"(?P<side>mate|foe)\"\)\)|None)"
-    rf"(?: unstuck (?P<unstuck>\d+) goals \[(?P<goals>.*)\])?)?"
+    rf"(?: unstuck (?P<unstuck>\d+) goals \[(?P<goals>.*?)\]"
+    rf"(?: state (?P<state>\S+) bodies (?P<bodies>\S+))?$)?)?"
 )
 GOAL = re.compile(rf"\((\d+), {VEC}\)")
 HEADER = re.compile(r"^maps \S+ gametype (\S+) .* uo (true|false) ")
@@ -60,8 +66,20 @@ def fmt(v: list[float]) -> str:
     return ",".join(f"{x:g}" for x in v)
 
 
+def state_fields(state: str) -> dict[str, str]:
+    """A `state` token's `key:value` fields (`vcod_server::bots::BotState`)."""
+    return dict(f.split(":", 1) for f in state.split(";"))
+
+
 def scenarios(
-    err: Path, ticks: int, expect: str, at_now: bool, goal_from: str, mates: float, seen: set
+    err: Path,
+    ticks: int,
+    expect: str,
+    at_now: bool,
+    goal_from: str | None,
+    mates: float,
+    use_state: bool,
+    seen: set,
 ) -> tuple[list[str], int, int]:
     """The fixture lines for `err`, and its CoD4 and unconverted line counts."""
     text = read(err)
@@ -79,21 +97,34 @@ def scenarios(
         now, window, wp, nxt = vec(g[4:7]), vec(g[7:10]), vec(g[11:14]), vec(g[14:17])
         end, near = vec(g[17:20]), vec(g[20:23])
         start = now if at_now else window
-        goal = (end if goal_from == "end" else None) or nxt or wp
+        state = m["state"] if use_state and not at_now and m["state"] not in (None, "-") else None
+        fields = state_fields(state) if state else {}
+        how = goal_from or ("state" if state else "next")
+        goal = (end if how == "end" else None) or nxt or wp
+        if how == "state":
+            kind, _, point = fields.get("goal", "hold:-").partition(":")
+            goal = [float(x) for x in point.split(",")] if state and point != "-" else None
         sched = [(int(g[0]), [float(x) for x in g[1:]]) for g in GOAL.findall(m["goals"] or "")]
         # The replay's goals by tick from the window's start, the first at 0.
         sched = [(t if i else 0, p) for i, (t, p) in enumerate(sched)]
-        if goal_from != "replay" or not sched:
+        if how != "replay" or not sched:
             sched = [(0, goal)] if goal else []
         mate = near if m["side"] == "mate" and float(m["near"]) <= mates else None
+        held = ""
+        if state:
+            mate = None
+            bodies = m["bodies"] if m["bodies"] != "-" else ""
+            held = "".join(f"{b.replace(':', '=', 1)} " for b in bodies.split("/") if b)
         if game is None or not sched:
             skipped += 1
             continue
         goal = sched[-1][1]
         face = wp if wp and math.hypot(wp[0] - start[0], wp[1] - start[1]) >= 1 else sched[0][1]
         yaw = math.degrees(math.atan2(face[1] - start[1], face[0] - start[0]))
+        if "yaw" in fields:
+            yaw = float(fields["yaw"])
         goals = " ".join(f"goal={fmt(p)}" + (f"@{t}" if t else "") for t, p in sched)
-        key = (game, m["map"], fmt(start), goals, mate and fmt(mate))
+        key = (game, m["map"], fmt(start), goals, mate and fmt(mate), state)
         if key in seen:
             continue
         seen.add(key)
@@ -101,11 +132,14 @@ def scenarios(
             f"{game[0]} {m['map']} {game[1]} start={fmt(start)} yaw={round(yaw)} "
             f"{goals} ticks={ticks} reach=32 leave=150 "
             + (f"mate={fmt(mate)} " if mate else "")
+            + held
+            + (f"state={state} " if state else "")
             + f"expect={expect} "
             f"# {set_name} seed {m['seed']} t{m['tick']} bot {m['bot']} lad {m['lad']}: "
             f"stalled at {fmt(now)}, 12 s at {fmt(window)}, wp {fmt(wp) if wp else '-'}, "
             f"next {fmt(nxt) if nxt else '-'}"
             + (f", nearest bot {m['near']} away ({m['side']})" if m["near"] else "")
+            + (f", {kind} goal" if how == "state" else "")
         )
     return lines, cod4, skipped
 
@@ -116,10 +150,15 @@ def main() -> None:
     ap.add_argument("--ticks", type=int, default=240, help="tick budget (default 240, 12 s)")
     ap.add_argument("--expect", choices=["stall", "pass"], default="stall")
     ap.add_argument("--start", choices=["window", "now"], default="window")
-    ap.add_argument("--goal", choices=["next", "end", "replay"], default="next")
+    ap.add_argument(
+        "--goal",
+        choices=["next", "end", "replay", "state"],
+        help="default: state for a line with a state, else next",
+    )
     ap.add_argument(
         "--mates", type=float, default=0, metavar="R", help="hold a teammate found within R units"
     )
+    ap.add_argument("--no-state", action="store_true", help="leave a line's state out")
     a = ap.parse_args()
     if a.goal == "replay" and a.start == "now":
         ap.error("--goal replay times its goals from the window's start")
@@ -132,7 +171,7 @@ def main() -> None:
     seen: set = set()
     for err in errs:
         lines, cod4, skipped = scenarios(
-            err, a.ticks, a.expect, a.start == "now", a.goal, a.mates, seen
+            err, a.ticks, a.expect, a.start == "now", a.goal, a.mates, not a.no_state, seen
         )
         for line in lines:
             print(line)
