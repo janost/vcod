@@ -1249,8 +1249,8 @@ otherwise.
 - The graph is built without the vehicles, and a vehicle's move does not
   rebuild it. Once one holds still 20 ticks its nodes are blocked for the
   followers (`Server::park_vehicles`, `Follower::blocked`), and a bot
-  hemmed in by them reads as stranded. A test that parks a vehicle by hand waits those ticks
-  before the bots see it.
+  hemmed in by them reads as stranded. A test that parks a vehicle by
+  hand waits those ticks before the bots see it.
 - A guard post on a node the guard's follower keeps off
   (`BotWorld::blocked_nodes`: under a parked hull, or in a burning one's
   reach) is neither dealt nor kept (`posts::assign`'s `covered`). Dealt
