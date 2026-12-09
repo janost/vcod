@@ -546,6 +546,9 @@ pub struct GfxWorld {
     pub checksum: u32,
     pub sky_image: Option<Id<Image>>,
     pub sun_light: Option<Id<LightDef>>,
+    /// `sunLight.color`: the sun's diffuse colour the renderer takes,
+    /// dimmer than the comworld's primary light (cod4-world.md 9.6.1).
+    pub sun_colour: [f32; 3],
     pub outdoor_image: Option<Id<Image>>,
     /// Primary and secondary image per lightmap.
     pub lightmaps: Vec<[Option<Id<Image>>; 2]>,
@@ -650,9 +653,12 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
             let at = w.here()?;
             let l = w.load(0x40)?;
             g.sun_light = light_def(w, l.ptr(60), l.slot(60))?;
-            w.remember("sun light", at, g.sun_light);
+            g.sun_colour = l.vec3(4);
+            w.remember("sun light", at, (g.sun_light, g.sun_colour));
         }
-        Follow::At(a) => g.sun_light = w.recall("sun light", a).flatten(),
+        Follow::At(a) => {
+            (g.sun_light, g.sun_colour) = w.recall("sun light", a).unwrap_or_default();
+        }
         Follow::Null => {}
     }
     let probes = n(228);

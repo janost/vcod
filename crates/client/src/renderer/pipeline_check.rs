@@ -835,6 +835,21 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
             .unwrap();
         }
     }
+    // the sun the world and the gun drew under: GfxWorld's sunLight
+    // colour, not the comworld primary light's (0.9457, 0.8869, 0.8247),
+    // cod4-world.md 9.6.1
+    let sunlight = Vec3::new(0.64, 0.5888, 0.5632);
+    let sun = map.bsp.sun.expect("mp_crash has a sun");
+    assert!(
+        Vec3::from(sun.colour).abs_diff_eq(sunlight, 1e-4),
+        "{sun:?}"
+    );
+    let sets = &r.dynamic.cod4_light.as_ref().expect("CoD4 lighting").sets;
+    assert!(!sets.is_empty(), "the gun took no light set");
+    for set in sets {
+        let ambient = Vec3::from_slice(&set.ambient[..3]);
+        assert!(ambient.abs_diff_eq(sunlight, 1e-4), "{ambient}");
+    }
     // `r_vc_depthprepass` single-sampled, over the moved brush models'
     // sets too (cod4_live checks its pixels at 4x MSAA)
     r.set_depth_prepass(true);
