@@ -12739,6 +12739,52 @@ unstick clock, its brain's goal) and the bodies near it, or run the match
 itself to the window's start, which replays (the reruns above) but costs
 the match's prefix and moves with any change before it.
 
+### 3.13.94 mp_ship's hull climbs: a jump's top passed from the beam's bevel 16 under it, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only. The two scenarios
+3.13.93 left stalling (`ship1` seed 4 at t7354 and t7471) end in a jump
+edge onto the hull beam's top at z -31.875: (2209, 445, -48) to
+(2173, 418, -32), and (2304, 577, -64) to (2271, 576, -32). The beam is
+section 2.2's ("A walk node to node"): a point trace finds its flat top
+about 5 units wide, a slope down its east side and a sheer west side,
+and a body dropped anywhere from 16 units west of the top node to 7 east
+of it comes to rest at -31.875, past that on the bevel at -47.875.
+VERIFIED (measured, scratch point traces and idle walks over the beam,
+2026-12-09).
+
+The bot steps up onto the bevel and stands there at z -47.8748, 15.9998
+under the top. `JUMP_PASS` was 16, so the follower took the top as
+reached on that tick, ended the path and never jumped; with no path the
+bot bobbed on the slope for the rest of the 12 s. A standing jump from
+the bevel at (2209, 445) lands on the top at (2179.8, 423.0, -31.86).
+VERIFIED (measured, a per-tick trace of the scenario: line 7 on the
+ground at (2193.5, 425.1, -47.8748) at tick 18, waypoint gone at 19;
+and a scratch walk). `JUMP_PASS` is 15 now: on the bevel the top is
+still ahead, the bob cue (2.4) jumps, and `on_jump_top` arms the jump
+there too. Both scenario lines pass, at ticks 35 and 141 (240 ticks of
+stall before).
+
+Measured against master 740c9635b's baseline, the branch merged with it
+(`compare.sh --target 2250,500,150`). VERIFIED (measured):
+
+| run | matches | stalled | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|
+| `ship4`, `ship_stalls` in full | 1056 | 329 > 368 | 29 > 33 | better 9 / worse 10, 10 / 14, 10 / 14: none worse at p < 0.01 | 4 > 2 |
+| `--canary` | 108 | 835 > 780 | 2 > 3 | 9 / 3, 0 / 1, 0 / 2 | 4 > 2 |
+
+Seed 4's two events and `ship2` seed 118's are gone. The two left are
+`ship1` seed 42 at t3099 and t3191, a window that stalled at t3289 on
+master. Traced (bot 6, `bot_match` with a per-tick print): the bot jumps
+from the bevel at (2182.4, 407.4) toward the top; at t2897, 12 units
+over the top in the air, it moves 9 units east in a tick, and on to the
+floor at (2224, 414, -64). A teammate (bot 4) walked along the beam top
+37 units north of it at 9.5 units a tick east over those ticks, and the
+jumper's health stayed at 60. Later in the window it bobs on the other
+bevel at (2282, 570, -47.9) for 20 ticks with no jump, a teammate within
+34 to 110 units. VERIFIED (measured, traces). INFERRED: the push is
+the teammate's body; neither event stalls with one bot alone (both
+windows' scenarios reach or leave within 138 ticks).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.
