@@ -211,7 +211,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (bot-navigation.md 3.13.34). Not while another bot's plan keeps off
   where this one stood when it was held up (`rounding`): two bots met
   head-on each walked round the other, let go together and met again all
-  match (3.13.38).
+  match (3.13.38). Nor while any body stands on the way it was held up
+  on, 160 units along it (`Follower::held_way_taken`): let go as the
+  teammate it met shifted on mp_arnhem's one-wide stair, a bot turned
+  back to him every 5 to 10 ticks for 12 s (3.13.98). A body walking on
+  down the way faster than `BODY_HELD_SPEED` does not count: kept off,
+  bots that met a teammate setting off down that stair turned back the
+  long way round.
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
