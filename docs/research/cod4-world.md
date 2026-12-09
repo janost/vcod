@@ -502,9 +502,10 @@ the bytecode's arithmetic), the census (9.5).
 
   `r_diffuseColorScale` (name at 0x7051d0) registers 1, as
   `r_specularColorScale` does: the 1.0 stored ahead of the call at
-  0x62a953. INFERRED (instruction order). That the `GfxLight` copies the
+  0x62a953. INFERRED (instruction order). The `GfxLight` is the
   `ComPrimaryLight`'s fields at the same offsets (cosines at 0x2c and
-  0x30, the exponent a byte at 2) is INFERRED.
+  0x30), but the exponent, a byte at 2, becomes the dword at 0x34 that
+  0x64938c loads. VERIFIED (the instructions, 0x602cf0-0x602d4f; 3.5.2).
 - `lp_omni_r0c0n0s0_sm3` (technique 12 of `mc_l_sm_r0c0n0s0`) and
   `lp_spot_r0c0n0s0_sm3` (10). VERIFIED (bytecode, `common_mp`):
   - `L` is the unit vector from the surface to `lightPosition`.
@@ -692,6 +693,59 @@ vcod: `crate::cod4_spotshadow` keeps retail's history (`History`).
   61.1 (up to four tiles held, `[15, 23, 35, 4]` among them) and 1 read
   57.1; the views followed a bot, so they differ. Not measured on a real
   GPU.
+
+#### 3.5.2 Where a spot's or omni's colour comes from
+
+`R_SetLightProperties` (0x649200) reads its colour from the comworld's
+`ComPrimaryLight`. Only the sun's slot is replaced by `GfxWorld::sunLight`
+(9.6.1).
+
+- 0x602cd0 fills a `GfxLight` array, 0x40 a light, for each index below
+  `primaryLightCount` (`GfxWorld` + 0xdc). It copies the `ComPrimaryLight`
+  (0x44 apart from `[0x1435cc4]`): the type and the byte after it, the
+  colour (+ 4), dir (+ 0x10), origin (+ 0x1c), radius (+ 0x28) and the
+  two cosines (+ 0x2c, + 0x30), all at the same offsets. The exponent
+  byte at + 2 goes zero-extended to + 0x34. The def at + 0x40 goes
+  through 0x634c20 or 0x634b10 to + 0x3c. Past the loop it copies 0x10
+  dwords from `[GfxWorld + 0xc8]` over the slot `[GfxWorld + 0xd8]` when
+  that index is not 0. VERIFIED (the instructions, 0x602cd0-0x602db9).
+- The array is the cgame refdef's at 0x7976c0, + 0xc0 from the refdef at
+  0x797600: 0x440337 and 0x44b3f0 pass it to 0x602cd0. 0x42f868 hands
+  0x797600 to 0x5faf00 (the jump at 0x42f8cc). 0x5faa20 stores the
+  refdef + 0xc0 at the view's + 0x9c (0x5fabbc-0x5fabc3). 0x5f9c24-0x5f9c3c
+  copies `primaryLightCount * 0x40` bytes from that pointer into the
+  frontend data at + 0x13ac. 0x6493d0 hands the slot `+ 0x13ac + index *
+  0x40` to 0x649200 (0x649407, 0x649516), which reads the colour at + 4.
+  VERIFIED (the instructions). That 0x602cd0 runs once at the level's
+  start is INFERRED (its two callers set up the level's cgame state).
+- A light entity overrides its slot. 0x4346c0 writes the slot at
+  `0x7976c0 + [cent + 0x154] * 0x40`. Its colour is two sets of three
+  colour bytes (+ 0xb0, + 0x120) times 1/255 (the double at 0x70aea0)
+  times their intensity (+ 0xb4, + 0x124), lerped by the float at
+  0x794458 (0x4346c0-0x434811). VERIFIED (the instructions). That these
+  are the previous and next entity states and the lerp is the frame's
+  interpolation is INFERRED (`CG_PrimaryLight`).
+- The server seeds those bytes from the same comworld colour. 0x4c0c30
+  looks up the spawn key `pl#` (string at 0x6d8db4, default `0` at
+  0x6d0f4c) and takes that `ComPrimaryLight`. 0x5626d0 divides its
+  colour by its largest channel and returns that channel, stored as the
+  intensity at + 0x58. 0x4c0ad0 stores each normalized channel as the
+  `fistp` of `c * 255 + 2^-30` (0x70aee0, 0x70b088), clamped to 0..255, at
+  + 0x54. VERIFIED (the instructions, 0x4c0c69-0x4c0ca4, 0x5626d0-0x562738,
+  0x4c0ad0-0x4c0b73). An entity without `pl#` is freed (0x4c0c64).
+  INFERRED (the jump to 0x4e3a50).
+- Stock light entities with `pl#`: mp_cargoship's three
+  `lights_hallway_lower` (pl# 3, 4, 5) and mp_broadcast's
+  `interactive_tv_light` (pl# 18). No other stock map has one, and no
+  stock gsc in the map zones or `common_mp` sets a light's colour or
+  intensity. VERIFIED (the zones' entity strings and rawfiles, 20 maps).
+  The quantized colour equals the comworld colour except mp_broadcast's
+  light 18, green 1.3824 against 1.3835. VERIFIED (our arithmetic on
+  the zones' values).
+
+vcod: `mapworld::model_lights` takes each spot's and omni's colour from
+`Map::primary_lights`, as 0x602cd0 does. vcod spawns no light entity, so
+mp_broadcast's light 18 keeps the unquantized green.
 
 ### 3.6 The sun shadow map
 
@@ -1496,6 +1550,10 @@ vcod: every lit world set's `PhongLit` carries `Cod4Lit` (normal map,
   factor (0.64, 0.893, 0.533, 0.575). VERIFIED (the zones). No single
   worldspawn key (`sunlight`, `diffusefraction`, `sunRadiosity`) gives
   that factor, so the map compiler computes it. INFERRED.
+- The scene's light array takes the same copy: 0x602cd0 writes
+  `GfxWorld::sunLight` over the sun's slot, and every other slot copies
+  its `ComPrimaryLight`. VERIFIED (the instructions, 0x602d9b-0x602db7;
+  3.5.2).
 
 The same `sunDiffuse` lights the world's `lm_sun` (9.2), static models
 and entities (3.3). vcod's `MapSun` takes `GfxWorld::sunLight`'s colour
