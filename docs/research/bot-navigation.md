@@ -12280,7 +12280,7 @@ Left open: the shun cycle at the stair south of the gap, where
 teammates hold each other up and the plans swing between the stair and
 the tops; a shun let go in the air on a jump's takeoff.
 
-### 3.13.86 CoD4 mp_overgrown's gully at (400, -4440, -205): walk edges up a band too steep to stand on, read as a ladder, dropped, measured and held, 2026-12-06
+### 3.13.86 CoD4 mp_overgrown's gully at (400, -4440, -205): walk edges up a band too steep to stand on, read as a ladder, dropped, held 2026-12-06, merged 2026-12-09
 
 Retail has no bots; measured on vcod-server only, release,
 `VCOD_BOT_THREADS=1`, `STALLS=1`. The 1b1603f40 baseline stalls `dom`
@@ -12380,6 +12380,16 @@ less kills, base > branch. VERIFIED (the runs, `compare.sh`):
 Held: the pass fails the merge rule. It is held on its branch, not
 merged. Left open: a teammate pinned on a `Hold` guard standing still in
 its way, and two teammates whose goals flip round each other.
+
+Measured again on 2026-12-09 under the merge rule that judges match by
+match (a one-sided sign test per measure, and the target spot clear),
+after the merges of 3.13.87 to 3.13.107. `cod4census` in full, 360
+matches, against fb8b7b34d with `--target 400,-4440`: stalled better 8,
+worse 0 (331 > 65); falls 0 and 0; deaths less kills better 12, worse
+13 (p 0.500); the target's stall events 9 > 0. mp_overgrown seed 2
+stalls 0 in every gametype (`war` 52 > 0, `dom` 12 > 0). The set holds
+no mp_citystreets match; the canary checks the rest. Merged. VERIFIED
+(measured).
 
 ### 3.13.87 mp_rocket's south stair: a plan round a teammate dropped from the gap and from the air; kept once under way, measured and held, 2026-12-07
 
