@@ -13663,6 +13663,96 @@ baseline (`measure.sh --canary`, 252 matches over the 16 core sets,
 CoD4's included) prints every row as the baseline does, stalled, falls
 and deaths less kills the same in 252 of 252. VERIFIED (measured).
 
+### 3.13.108 mp_arnhem's crouched window: a jump fallen back on its foot not jumped again, fixed; the stair lip overshot, left, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, UO. Two `arnhem160`
+stalls of master fb8b7b34d's baseline, each a replay line (3.13.106)
+traced with a temporary per-tick print of the bot's origin, velocity,
+follower state (waypoint, next node, jump cue and wait, shun, avoided
+edges) and every bot within 200 units. Both stalled the same way on
+master 42fa9a7e4's baseline, after 3.13.109. VERIFIED (measured).
+
+Seed 38 t2570, bot 1, at the crouched window at (-2305, -648). The sill
+stands at z 46 between the floor at 24 and the floor at 0, and the
+graph's edges over it (1883 to 1997, 1558 to 2350, 2229 to 2350) are all
+jump and crouch. The window is about one body wide. VERIFIED (the
+graph; measured, the trace). Bots 1, 5, 7 and 9 came to it together. Bot
+7 landed on the sill and was pushed back off it (`game/stuck.rs`'s
+StuckInClient) by bot 1, which pressed beside it. Bot 1, held off the
+window's line by bot 7's body, jumped beside the jamb at x -2321.6 and
+fell back on its foot's floor. `Follower::jump_spent` then cued no
+second jump on that edge (the rule 3.13.22 keeps for mp_chateau's
+stair), so both bots pressed the sill's face, idle, until the stall
+circle gave the edge up (avoided from server time 119250) and they
+wandered. A bot alone passes the window from (-2304, -700), (-2322,
+-664) and (-2304, -663) in 23 to 30 ticks. VERIFIED (the trace; measured,
+one-bot lines).
+
+The fix: a crouched jump that came down on its foot's floor (within a
+step of the foot's height) nearer the foot than the top is jumped again
+(`Follower::fell_back`, run on each landing). From there no walk reaches
+the sill, unlike mp_chateau's stair, where a body that came down partway
+walks on (`Follower::took_off`). A plain jump edge is unchanged
+(`nav::follower::tests::a_crouched_jump_fallen_back_on_its_foot_is_jumped_again`).
+VERIFIED (the code).
+
+Seed 77 t2316, bot 0, on the stair below the shelf at (48, 1875, 200).
+Bot 8 ran off the shelf (node 6439 at (191, 1824, 200)), flew over the
+lip node 6667 at (246, 1824, 152) and landed at (290, 1826, 116), on the
+floor of node 6832 at (294, 1824, 104), 36 under the lip. The follower
+passes a node a drop leaves from only within `DROP_PASS` (8) of its
+height, and 36 under is short of `FELL_BELOW` (48), so bot 8 walked back
+up toward the lip, into bot 0 coming down. Bot 0 planned round over the
+rise (3.13.102's round trip), its goal moved (server time 113050) and two
+UO jump waits followed. VERIFIED (the trace).
+
+A candidate for seed 77, not kept: a body on the ground, dropping, more
+than `DROP_PASS` under the node, within a step of the next node's height,
+nearer it flat than the node is and with a straight floor to it, passes
+the node (trial `drop_passed`).
+
+Both rules as trials, on at the window (3.13.107), `leave=150` unless
+noted. VERIFIED (measured, `bot_scenario_replays`):
+
+| line | off | `crouch_rejump` (the fix) | `drop_passed` |
+|---|---|---|---|
+| seed 38 t2570 | stall | leaves, tick 78; `leave=300`: tick 101 at (-2246, -504, -4), through the window | stall |
+| seed 77 t2316 | stall | stall | leaves, tick 106; `leave=300`: tick 145 at (308, 1666, 72) |
+| seed 65 t2074 (42fa9a7e4's baseline) | stall | stall | leaves, tick 99 at (285, 1830, 116); `leave=300`: tick 166 |
+
+In the census `drop_passed` replays every arnhem match another way and
+brings new stalls to the stair and the rise. Against 42fa9a7e4's
+baseline, with the fix in (`TRIAL=drop_passed`, `arnhem160` and
+`arnhem32`): 87 of 160 matches differ, stalled 53 > 91 (better 3 / worse
+5, p 0.363), deaths less kills better 45 / worse 42 (p 0.666), and the
+targets hold 3 stall events (seeds 63 and 115 by the shelf, seed 116 by
+the window). Against fb8b7b34d's baseline it was the same: deaths less
+kills better 30 / worse 48 (p 0.027), targets 5 > 2. VERIFIED (measured).
+INFERRED: passing the lip changes where every runner off the shelf goes
+next, so its effect on the census is a re-roll; it is left.
+
+Measured against master 42fa9a7e4's baseline, the branch merged with it
+(`compare.sh --target -2333,-663 --target 97,1953`, radius 128).
+VERIFIED (measured):
+
+| run | matches | stalled | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|
+| `arnhem160`, `arnhem32` in full | 160 | 53 > 8 | 0 > 0 | better 2 / worse 0 (p 1.000), 0 / 0 (p 1.000), 5 / 9 (p 0.212): none worse at p < 0.01 | 4 > 1 |
+| `--canary` | 252 | 11 > 11 | 5 > 5 | 0 / 0 (p 1.000), 0 / 0 (p 1.000), 1 / 2 (p 0.500): none worse at p < 0.01 | none named |
+
+By size, own sets: deaths less kills up 11 in the worse matches, down 6
+in the better (signed-rank p 0.159); it is the same in 146 of the 160.
+Seed 38 no longer stalls (35 bot-ticks on the baseline). Seed 77 (10)
+does not stall either, but its match changed before the window: its line
+goes `Stale`, as does seed 38 t2620's. The canary's deaths less kills
+moved in 3 of 252 matches, up 1 in each of the 2 worse and down 1 in the
+better; its 11 stalls are `c4.dom`'s, unchanged. The target event left is
+seed 65 t2074 at (95, 1930, 179), 23 from (97, 1953), its match the
+baseline's: the stair below the shelf, as seed 77's was. VERIFIED
+(measured).
+
+Left: the stair lip overshot, seed 65's line (`expect=stall`).
+
 ### 3.13.109 mp_ship's stalls replayed and grouped; a fighter giving way held on its cover spot, fixed, 2026-12-09
 
 Retail has no bots; measured on vcod-server only, 1.1, against master
