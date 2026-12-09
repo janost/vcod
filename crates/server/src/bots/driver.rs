@@ -2347,8 +2347,8 @@ struct RouteIn {
     ps: Option<vcod_common::pmove::PlayerState>,
     fall_kills: Option<f32>,
     climbing: bool,
-    /// `Bot::holds_cover`: the keys are off the path ([`Follower::keys_off`]).
-    covering: bool,
+    /// `Bot::keys_off`: the keys are off the path ([`Follower::keys_off`]).
+    keys_off: bool,
 }
 
 /// [`RouteIn`] for the bot in `slot` as its route starts, its stuck flag
@@ -2374,7 +2374,7 @@ fn route_in<W: BotWorld>(w: &mut W, slot: usize) -> RouteIn {
         ps: w.move_ps(slot),
         fall_kills: w.fall_kills(slot),
         climbing: w.climbing(slot),
-        covering: bot.is_some_and(|b| b.holds_cover()),
+        keys_off: bot.is_some_and(|b| b.keys_off()),
     }
 }
 
@@ -2573,7 +2573,7 @@ fn route_core<W: BotWorld>(
     }
     let ps = input.ps;
     follower.climbing = input.climbing;
-    follower.keys_off = input.covering;
+    follower.keys_off = input.keys_off;
     if W::MANTLE_YIELDS {
         let others: Vec<(Vec3, Vec3)> = standing
             .iter()
@@ -2874,7 +2874,7 @@ fn plan<W: BotWorld>(
                 ps: w.move_ps(*slot),
                 fall_kills: w.fall_kills(*slot),
                 climbing: w.climbing(*slot),
-                covering: bot.is_some_and(|b| b.holds_cover()),
+                keys_off: bot.is_some_and(|b| b.keys_off()),
             };
             (*slot, view, covers.and_then(|c| c.get(i)), input)
         })

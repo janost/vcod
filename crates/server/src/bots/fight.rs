@@ -1232,6 +1232,31 @@ mod tests {
         assert!(fired(true, 100) > 0, "an automatic never fired");
     }
 
+    /// The fight's keys are off the path: a body that holds its ground
+    /// strafing and firing starts no spell and gives up no edge; once the
+    /// walk has the keys again the stall circle counts (bot-navigation.md
+    /// 3.13.101).
+    #[test]
+    fn a_fight_on_the_spot_is_no_stall() {
+        let (mut bot, mut v) = engaged(9);
+        v.waypoint = Some([30.0, 30.0, 64.0]);
+        for _ in 0..200 {
+            bot.think(&v);
+            assert!(bot.engaged());
+            assert!(!bot.unsticking());
+            assert!(!bot.take_stuck());
+        }
+        assert!(bot.keys_off());
+        v.enemy = None;
+        bot.disengage();
+        let stuck = (0..40).any(|_| {
+            bot.think(&v);
+            bot.take_stuck()
+        });
+        assert!(!bot.keys_off());
+        assert!(stuck, "the walk never counted the stall");
+    }
+
     /// Footwork on the sights: a bolt rifle backs off a close target and
     /// lies down at range; off, the body never does either.
     #[test]
@@ -1338,7 +1363,7 @@ mod tests {
     #[test]
     fn an_engaging_bot_strafes() {
         let (mut bot, v) = engaged(13);
-        let rights: Vec<i8> = (0..80).map(|_| bot.think(&v).right).collect();
+        let rights: Vec<i8> = (0..200).map(|_| bot.think(&v).right).collect();
         assert!(
             rights.contains(&127) && rights.contains(&-127),
             "{rights:?}"

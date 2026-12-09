@@ -188,10 +188,10 @@ impl Bot {
         } else {
             self.rungs_ago.saturating_add(1)
         };
-        // Coming to rest at a leap's foot is not being stuck either, nor a
-        // held cover spot, whose keys are off the path (bot-navigation.md
-        // 3.13.100).
-        if standing || view.stop || view.climbing || self.holds_cover() {
+        // Coming to rest at a leap's foot is not being stuck either, nor
+        // keys off the path on purpose (bot-navigation.md 3.13.100,
+        // 3.13.101).
+        if standing || view.stop || view.climbing || self.keys_off() {
             self.restart_stall(view.origin);
             self.unstick_ticks = 0;
         } else if (view.unpin.is_some() || view.detour) && self.unstick_ticks == 0 {
@@ -636,6 +636,7 @@ impl Bot {
                 && !flees
                 && let Some(aim) = self.engage(view, e, &mut cmd)
             {
+                self.fight_left = (!clearing).then_some((cmd.forward, cmd.right));
                 if clearing {
                     (cmd.forward, cmd.right) = rekey(keys.0, keys.1, yaw, aim[1]);
                     (cmd.up, cmd.wbuttons) = (keys.2, keys.3);
