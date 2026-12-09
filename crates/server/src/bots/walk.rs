@@ -188,8 +188,10 @@ impl Bot {
         } else {
             self.rungs_ago.saturating_add(1)
         };
-        // Coming to rest at a leap's foot is not being stuck either.
-        if standing || view.stop || view.climbing {
+        // Coming to rest at a leap's foot is not being stuck either, nor a
+        // held cover spot, whose keys are off the path (bot-navigation.md
+        // 3.13.100).
+        if standing || view.stop || view.climbing || self.holds_cover() {
             self.restart_stall(view.origin);
             self.unstick_ticks = 0;
         } else if (view.unpin.is_some() || view.detour) && self.unstick_ticks == 0 {
