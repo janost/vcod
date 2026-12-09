@@ -46,6 +46,8 @@ pub(crate) struct BotDriver {
     /// [`super::posts::Posts`] keeps its surveys only under the one they
     /// were made in.
     pub(crate) graph: u64,
+    /// The candidate rules on for the bots' pass ([`super::trial`]).
+    pub(crate) trials: super::trial::Trials,
 
     // For the graph: kept across a level on the same map.
     /// The level's navigation graph, built on the first tick with bots.
@@ -133,6 +135,7 @@ impl BotDriver {
             nav_background: _,
             edge_stalls: _,
             graph: _,
+            trials: _,
             nav: _,
             nav_job: _,
             sites: _,
@@ -199,6 +202,7 @@ impl BotDriver {
             nav_background: old.nav_background,
             edge_stalls: old.edge_stalls,
             graph: old.graph,
+            trials: old.trials,
             ..Default::default()
         };
         self.posts.tally = old.posts.tally;
@@ -1243,6 +1247,12 @@ fn mantle_landed(at: [f32; 3], land: Vec3) -> bool {
 /// queued when the sim reads it. Four passes, because the brains need the
 /// whole world to think and their writes land after.
 pub(crate) fn step<W: BotWorld>(w: &mut W) {
+    let trials = w.driver().trials;
+    super::trial::enter(trials, || pass(w));
+}
+
+/// [`step`] under the driver's trials.
+fn pass<W: BotWorld>(w: &mut W) {
     let noises = w.take_noises();
     let p = crate::tick_profile::phase("bots/manage");
     w.manage();

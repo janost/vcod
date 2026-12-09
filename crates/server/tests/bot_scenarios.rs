@@ -1,7 +1,9 @@
 //! Bot stall scenarios: one bot placed where a bot_match census saw one
 //! stall, sent to the waypoint it was on its way to, for a tick budget,
 //! with the navigation state it had there when the line carries it; or,
-//! a replay line, the census match itself run to the window's start.
+//! a replay line, the census match itself run to the window's start. A
+//! `trial=` turns a candidate rule on (`bots::trial`), on a replay line at
+//! the window's start: the match plays without it, the window with it.
 //! Each line of `fixtures/bot_scenarios.txt` is one scenario, made by
 //! `tools/stall_scenarios.py` or by hand (docs/dev/testing.md, "Bot
 //! scenarios"). `BOT_SCENARIOS=<file>` runs another list.
@@ -11,6 +13,7 @@
 
 use crate::common;
 use std::time::Duration;
+use vcod_server::bots::trial::Trials;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Game {
@@ -68,6 +71,11 @@ struct Scenario {
     /// `bots=`, `at=`, `bot=`): every bot plays as it did there, and `bot`
     /// is watched from `at` for `ticks`.
     replay: Option<Replay>,
+    /// Candidate rules turned on before the run's tick `T` (`trial=name@T`,
+    /// `bots::trial`): a replay's ticks count from the match's start and
+    /// default to `at`, the window's first; a one-bot line's from its first
+    /// tick, default 0.
+    trials: Vec<(usize, Trials)>,
 }
 
 /// A `bot_match` census match replayed to a stall window's start: its
@@ -97,7 +105,7 @@ fn vec3(v: &str) -> Result<[f32; 3], String> {
 /// One fixture line, `None` for a blank or `#` line:
 /// `<cod11|uo> <map> <gametype> start=x,y,z yaw=deg goal=x,y,z[@T]...
 /// ticks=N [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S]
-/// expect=<stall|pass> [# note]`.
+/// [trial=name[@T]]... expect=<stall|pass> [# note]`.
 fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
     let text = text.split('#').next().unwrap_or("").trim();
     if text.is_empty() {
@@ -115,6 +123,7 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
         (None, None, None, None, None, None);
     let (mut goals, mut mates, mut foes, mut state) = (Vec::new(), Vec::new(), Vec::new(), None);
     let (mut seed, mut bots, mut at, mut bot) = (None, None, None, None);
+    let mut trials: Vec<(Option<usize>, Trials)> = Vec::new();
     for w in words {
         let (k, v) = w.split_once('=').ok_or(format!("{w:?} is not key=value"))?;
         let num = |v: &str| v.parse::<f32>().map_err(|_| format!("bad number {v:?}"));
@@ -139,6 +148,16 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
             "bots" => bots = Some(v.parse().map_err(|_| format!("bad bots {v:?}"))?),
             "at" => at = Some(v.parse().map_err(|_| format!("bad at {v:?}"))?),
             "bot" => bot = Some(v.parse().map_err(|_| format!("bad bot {v:?}"))?),
+            "trial" => {
+                let (name, at) = match v.split_once('@') {
+                    Some((n, t)) => (
+                        n,
+                        Some(t.parse().map_err(|_| format!("bad trial tick {t:?}"))?),
+                    ),
+                    None => (v, None),
+                };
+                trials.push((at, Trials::named(name)?));
+            }
             "expect" => {
                 expect = Some(match v {
                     "stall" => Outcome::Stall,
@@ -173,6 +192,16 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
     if reach.is_none() && leave.is_none() {
         return Err("needs reach= or leave=".into());
     }
+    let ticks: usize = ticks.ok_or("needs ticks=")?;
+    // A replay's window runs `ticks` samples, `at` its first.
+    let (first, end) = replay.map_or((0, ticks), |r| (r.at, (r.at + ticks).saturating_sub(1)));
+    let trials = trials
+        .into_iter()
+        .map(|(t, set)| match t.unwrap_or(first) {
+            t if t < end => Ok((t, set)),
+            t => Err(format!("trial@{t}: past the run's {end} ticks")),
+        })
+        .collect::<Result<_, _>>()?;
     Ok(Some(Scenario {
         line,
         game,
@@ -184,7 +213,7 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
             None => yaw.ok_or("needs yaw=")?,
         },
         goals,
-        ticks: ticks.ok_or("needs ticks=")?,
+        ticks,
         reach,
         leave,
         expect: expect.ok_or("needs expect=")?,
@@ -192,7 +221,17 @@ fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
         foes,
         state,
         replay,
+        trials,
     }))
+}
+
+impl Scenario {
+    /// Turns on the trials due before the run's tick `n`.
+    fn switch(&self, sv: &mut vcod_server::Server, n: usize) {
+        for &(_, t) in self.trials.iter().filter(|t| t.0 == n) {
+            sv.test_bot_trial(t, true);
+        }
+    }
 }
 
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -291,6 +330,7 @@ fn run(s: &Scenario) -> Option<(Outcome, usize, [f32; 3])> {
         if let Some(&(_, g)) = s.goals.iter().find(|g| g.0 == t - 1) {
             sv.test_bot_goal(slot, Some(g));
         }
+        s.switch(&mut sv, t - 1);
         tick(&mut sv);
         let Some(b) = sv.bot_body(slot).filter(|b| b.playing && !b.dead) else {
             return Some((Outcome::Out, t, at));
@@ -331,7 +371,8 @@ fn replay(s: &Scenario, r: Replay, fs: vcod_common::pk3::Pk3Fs) -> (Outcome, usi
         now += Duration::from_millis(50);
         sv.tick(now);
     };
-    for _ in 0..r.at {
+    for n in 0..r.at {
+        s.switch(&mut sv, n);
         tick(&mut sv);
     }
     let body = |sv: &vcod_server::Server| sv.bot_body(r.bot).filter(|b| b.playing && !b.dead);
@@ -355,6 +396,7 @@ fn replay(s: &Scenario, r: Replay, fs: vcod_common::pk3::Pk3Fs) -> (Outcome, usi
     let mut at = start;
     // The census's window is `ticks` samples, `start` the first.
     for t in 1..s.ticks {
+        s.switch(&mut sv, r.at + t - 1);
         tick(&mut sv);
         let Some(b) = body(&sv) else {
             return (Outcome::Out, t, at);
@@ -381,6 +423,16 @@ fn bot_scenarios() {
 #[ignore = "runs census matches to their stall windows"]
 fn bot_scenario_replays() {
     check(true);
+}
+
+/// A `trial=` names a rule in `bots::trial::TRIALS`: a typo fails the
+/// line, not runs it without its candidate.
+#[test]
+fn a_trial_names_a_listed_rule() {
+    let line = "uo mp_arnhem tdm seed=4 bots=10 at=10 bot=4 start=0,0,0 ticks=240 \
+                leave=150 trial=no_such_rule expect=stall";
+    let e = parse(1, line).unwrap_err();
+    assert!(e.contains("no trial \"no_such_rule\""), "{e}");
 }
 
 /// Runs the list's replay lines (`replays`) or the others; every line

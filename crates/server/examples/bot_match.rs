@@ -136,6 +136,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use vcod_server::bots::trial::Trials;
 
 const TICK_MS: u64 = 50;
 /// A carrier's death this near a goal (or his pickup) counts as there.
@@ -157,6 +158,8 @@ enum Kind {
     Arm,
     /// One of these words.
     Pick(&'static [&'static str]),
+    /// Names in `bots::trial::TRIALS`, comma separated.
+    Trials,
     /// A name, a list, a path.
     Text,
 }
@@ -281,6 +284,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         Kind::Flag,
         "CoD1: a control, the bots' streams drawn off another seed",
     ),
+    (
+        "TRIAL",
+        "",
+        Kind::Trials,
+        "CoD1: candidate rules on from the first tick (bots::trial)",
+    ),
     ("CTF_TRACE", "0", Kind::Flag, "ctf: print each carry's end"),
     (
         "GUNS",
@@ -388,6 +397,7 @@ fn valid(kind: Kind, v: &str) -> bool {
         Kind::Flag => matches!(v, "0" | "1"),
         Kind::Arm => matches!(v, "all" | "none" | "axis" | "allies" | "alt" | "0" | "1"),
         Kind::Pick(words) => words.contains(&v),
+        Kind::Trials => v.split(',').all(|n| Trials::named(n).is_ok()),
         Kind::Text => true,
     }
 }
@@ -2134,6 +2144,11 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     }
     for (k, v) in &o.set {
         sv.set_cvar(k, v);
+    }
+    // `tests/bot_scenarios.rs` replays a `TRIAL=` set's stalls with
+    // `trial=<name>@0`.
+    for name in crate::knob("TRIAL").iter().flat_map(|v| v.split(',')) {
+        sv.test_bot_trial(Trials::named(name).expect("checked"), true);
     }
     sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
     sv.load_scripts(fs.clone()).expect("load the scripts");
