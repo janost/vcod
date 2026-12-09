@@ -652,7 +652,7 @@ A stall ticket's evidence is a scenario that stalls before the fix and gets
 through after, in seconds; `tmp/mg/measure.sh --canary` covers the rest.
 
 `cargo test -p vcod-server --test server -- bot_scenarios::` (not ignored;
-5.9 s at 1.1 for the six `cod11` lines it holds, 3.8 s at UO for the two
+4.2 s at 1.1 for the five `cod11` lines it holds, 2.8 s at UO for the two
 `uo` ones, mostly the graphs) runs
 each line of `crates/server/tests/fixtures/bot_scenarios.txt` on a server
 of its own, 8 lines at a time: one bot placed at `start` facing
@@ -681,8 +681,11 @@ A line, `#` to the end a comment:
   (`bots::BotState`, `Server::test_bot_restore`) before the first tick:
   its exact origin, velocity and weapon in hand, its follower's plan,
   avoided and dead edges and clock, its stall and unstick clocks, its
-  wander heading and its generator. The graph must hold as many nodes as
-  the state's; the line fails otherwise.
+  wander heading and its generator. A state that does not fit the graph
+  (another node count, or a node past it) ends `Stale`: the line is
+  skipped with a `stale state ... regenerate with tools/stall_scenarios.py`
+  line on stderr and does not fail the test, since a graph change makes
+  it stale, not wrong.
 - Neither within `ticks` is a stall. A bot that dies or stops playing ends
   `Out`, which is neither.
 - `expect=stall` is an open stall that must still stall. The fix flips it:

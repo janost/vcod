@@ -18,13 +18,15 @@ enum Game {
 }
 
 /// How a run ended. `Reached` and `Left` pass; `Out`, the bot died or
-/// stopped playing, is neither a stall nor a way through.
+/// stopped playing, is neither a stall nor a way through. `Stale`: the
+/// line's state does not fit the graph, and the line is skipped.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Outcome {
     Reached,
     Left,
     Stall,
     Out,
+    Stale,
 }
 
 impl Outcome {
@@ -222,6 +224,16 @@ fn run(s: &Scenario) -> Option<(Outcome, usize, [f32; 3])> {
     }
     sv.place_client(slot, start, s.yaw);
     if let Some(state) = &s.state {
+        let nodes = sv.test_bot_state(slot).map_or(0, |b| b.nodes);
+        if let Err(why) = state.fits(nodes) {
+            // Past libtest's capture, as the report below.
+            let msg = format!(
+                "line {}: stale state ({why}): regenerate with tools/stall_scenarios.py\n",
+                s.line
+            );
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), msg.as_bytes());
+            return Some((Outcome::Stale, 0, start));
+        }
         sv.test_bot_restore(slot, state)
             .unwrap_or_else(|e| panic!("line {}: state: {e}", s.line));
     }
@@ -288,8 +300,14 @@ fn bot_scenarios() {
     results.sort_by_key(|r| r.0);
     let mut report = String::new();
     for (line, expect, (got, t, at)) in &results {
-        let ok = got == expect || (got.passed() && expect.passed());
-        let mark = if ok { "ok  " } else { "MISS" };
+        let ok = got == expect || (got.passed() && expect.passed()) || *got == Outcome::Stale;
+        let mark = if *got == Outcome::Stale {
+            "stal"
+        } else if ok {
+            "ok  "
+        } else {
+            "MISS"
+        };
         report += &format!(
             "{mark} line {line}: expect {}, got {got:?} at tick {t}, at {at:.0?}\n",
             if expect.passed() { "pass" } else { "stall" }

@@ -631,7 +631,7 @@ impl Server {
     }
 
     /// Test-facing: puts `s` back into a bot's follower and brain. Errs when
-    /// the graph is not the one `s` was taken on.
+    /// `s` does not fit the graph (`BotState::fits`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_restore(
         &mut self,
@@ -639,13 +639,7 @@ impl Server {
         s: &crate::bots::BotState,
     ) -> Result<(), String> {
         let d = &mut self.game.module.driver;
-        let nodes = d.nav.as_ref().ok_or("no graph")?.nodes.len();
-        if nodes != s.nodes {
-            return Err(format!(
-                "the graph holds {nodes} nodes, the state {}",
-                s.nodes
-            ));
-        }
+        s.fits(d.nav.as_ref().ok_or("no graph")?.nodes.len())?;
         let bot = d.bots.get_mut(&slot).ok_or("no bot")?;
         s.restore(bot);
         d.paths

@@ -52,6 +52,31 @@ impl BotState {
         }
     }
 
+    /// Why the state does not fit a graph of `nodes` nodes: taken on
+    /// another graph, or naming a node past it. A graph change makes a
+    /// fixture's state stale, not wrong (docs/dev/testing.md, "Bot
+    /// scenarios").
+    pub fn fits(&self, nodes: usize) -> Result<(), String> {
+        if nodes != self.nodes {
+            return Err(format!(
+                "the graph holds {nodes} nodes, the state {}",
+                self.nodes
+            ));
+        }
+        let f = &self.follower;
+        let edges = f.avoid.iter().chain(&f.dead).flat_map(|e| [e.0, e.1]);
+        match f
+            .dest
+            .into_iter()
+            .chain(f.path.iter().copied())
+            .chain(edges)
+            .find(|&n| n as usize >= nodes)
+        {
+            Some(n) => Err(format!("node {n} past the graph's {nodes}")),
+            None => Ok(()),
+        }
+    }
+
     /// Writes the brain's clocks and generator back into `bot`.
     pub(crate) fn restore(&self, bot: &mut Bot) {
         (bot.stall_origin, bot.stall_reach, bot.stall_ticks) = self.stall;
@@ -226,10 +251,8 @@ impl std::str::FromStr for BotState {
 mod tests {
     use super::*;
 
-    /// The text a stall line prints reads back as the same state.
-    #[test]
-    fn text_round_trips() {
-        let s = BotState {
+    fn sample() -> BotState {
+        BotState {
             nodes: 9120,
             goal: ("to".into(), Some([2173.0, 418.5, -32.0])),
             yaw: -139.25,
@@ -249,9 +272,29 @@ mod tests {
             unstick: (0, [f32::INFINITY; 3], 2),
             heading: (271.0, 33),
             rng: 0xdead_beef_0123,
-        };
+        }
+    }
+
+    /// The text a stall line prints reads back as the same state.
+    #[test]
+    fn text_round_trips() {
+        let s = sample();
         let text = s.to_string();
         assert!(!text.contains([' ', '#']), "{text}");
         assert_eq!(text.parse::<BotState>(), Ok(s));
+    }
+
+    /// A state taken on another graph, or naming a node past this one, is
+    /// stale.
+    #[test]
+    fn a_state_off_the_graph_is_stale() {
+        let mut s = sample();
+        assert_eq!(s.fits(9120), Ok(()));
+        assert_eq!(
+            s.fits(9121),
+            Err("the graph holds 9121 nodes, the state 9120".into())
+        );
+        s.follower.avoid.push((9120, 3, 7800));
+        assert_eq!(s.fits(9120), Err("node 9120 past the graph's 9120".into()));
     }
 }
