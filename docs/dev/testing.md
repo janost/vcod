@@ -695,7 +695,7 @@ A line, `#` to the end a comment:
   [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S]
   [trial=name[@T]]... expect=<stall|pass>
 <cod11|uo> <map> <gametype> seed=N bots=N at=T bot=B [redraw=1] start=x,y,z ticks=N
-  leave=R [trial=name[@T]]... expect=<stall|pass>
+  leave=R [trial=name[@T]]... [control=1] expect=<stall|pass>
 ```
 
 - `goal=` repeats with `@T`, the tick from the start it takes over; the
@@ -729,6 +729,14 @@ A line, `#` to the end a comment:
   prefix plays the census's match and the window the candidate; on a
   one-bot line the run's own, by default 0. A name not in
   `bots::trial::TRIALS` fails the line.
+- `control=1` (replay lines only) turns every bot's random draws over from
+  `at`: `Bot::rand` steps its generator once more on each draw
+  (`trial::control`). It is no rule and not in `TRIALS`; without the
+  `testing` feature it is `false`. A line that leaves with it has a stall
+  that hangs on what the other bots do, so any change to the bots' play
+  there frees it; a candidate rule counts for the lines it frees that the
+  control does not (bot-navigation.md 3.13.110). `--match --control` writes
+  it.
 - Neither within `ticks` is a stall. A bot that dies or stops playing ends
   `Out`, which is neither.
 - `expect=stall` is an open stall that must still stall. The fix flips it:
@@ -756,7 +764,7 @@ the state's goal (`--goal state`); `--no-state` leaves the state out.
 run with knobs past `MAPS`, `GAMETYPE`, `BOTS`, `TICKS`, `UO`, `STALLS`,
 `TRIAL` and `REDRAW` (`SET=`, an arm) plays another match and stays
 unconverted; a `REDRAW=1` set's lines carry `redraw=1`. A `TRIAL=` set's lines carry `trial=<name>@0`; `--trial NAME`
-adds `trial=NAME`, on at the window. It
+adds `trial=NAME`, on at the window, and `--control` adds `control=1`. It
 takes the game, gametype and bot count from
 the `.out` beside the `.err`. CoD4's `STALL` lines carry no waypoint and
 stay unconverted.
