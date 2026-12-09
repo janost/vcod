@@ -13462,6 +13462,73 @@ with no plan (seed 4 t5069, seed 91 bot 2), a plan round a body that
 starts at a node 55 over the floor (seed 11), and a give way's spot on
 another teammate's way round.
 
+### 3.13.105 CoD4 mp_bloc's thin wall at (2212, -6672, 35): a jump onto its top carried over it, fixed, 2026-12-09
+
+Retail has no bots; measured on vcod-server only, CoD4 1.7, release,
+`VCOD_BOT_THREADS=1`, `STALLS=1`, master 6fc26f209. Its `c4.war` holds
+all seven stall lines within 128 of the wall: mp_bloc seed 3 slot 2 at
+t2700 and t2720, seed 12 slot 0 at t2580, 66 and 54 stalled bot-ticks.
+I reran seed 3 with a temporary per-tick print of the body, its mantle
+flags and the follower's path, `best`, `idle` and avoided edges; it
+replays the baseline's STALL lines exactly. VERIFIED (the runs):
+
+- The path runs 1829 (2206, -6720, 0) or 2151 (2254, -6720, 3), then
+  2809 (2212, -6672, 35) on the wall's top, then 3374 (2161, -6624, 0)
+  on the floor behind. The edges onto 2809 from 1829 and 2151 are jump
+  edges, not mantle edges: the graph's walk lands the jump on the top.
+  The only mantle edges onto 2809 climb it from the north, from 3106 and
+  3374. VERIFIED (a dump of the graph's edges round 2809).
+- On the jump the bot's key starts 1.7's mantle at that wall
+  (cod4-pmove.md 17): `pm_flags` 0x4 (`PMF_MANTLE`) from t2595, mantle
+  flags 0x5 (`OVER` and `STAND`). The over clip sets the body down at
+  (2219, -6655, 4) behind the wall. The follower never passes 2809 from
+  31 under it (its floor test wants the body within a step), so the bot
+  runs back at 2809 and mantles south over the wall at t2619, then north
+  again, until edges onto the top go avoided one by one. On one pass the
+  mantle ended on the top instead (flags 0x4, t2718, standing at z 35)
+  and the path went on.
+- Whether the climb ends on the top or behind turns on where along the
+  wall it starts. `mantle_walk` run north from y -6700 every 2.5 units of
+  x lands on the top (z 35, y -6683) from x 2210 to 2218, behind (z 4,
+  y -6649) from 2220 to 2238, on the top from 2240 to 2252 and behind
+  from 2255 to 2270. The graph cannot say which a bot's jump meets.
+
+The fix: the follower notes the edge under way while pmove's climb runs
+(`Follower::climbing`). Once the body stands on the ground again more
+than a step under that edge's top, past it along the edge, on an edge
+that climbs more than a step, the climb carried it over: the plan starts
+again from there (`Follower::carried_over`, with the fallen-off
+path's `fell` start). Only CoD4 reports the climb, so CoD1 and CoD2
+bots are untouched. `nav::follower::tests::a_climb_carried_over_the_top_plans_again`
+holds it; it fails without the fix. VERIFIED (the test).
+
+A first cut took drop edges too. On `c4.dom` mp_broadcast seeds 4 and 8
+it fired on the drop from 10008 (1, -647, 184) to 5438 (34, -703, 79),
+where a mantle on the way down sets the body at z 48, and those matches
+went from 2 and 0 stalled to 29 and 10. Limited to climbs, both play
+as the baseline's. On mp_bloc `c4.war` seeds 3 and 12 the rule fired
+five times: four on 1829 to 2809, one on a second thin wall, 750 (-281,
+-4560, 4) to 513 (-281, -4512, 35). VERIFIED (a temporary print).
+
+Measured against 6fc26f209's baseline, `compare.sh --target 2212,-6672`.
+VERIFIED (measured):
+
+| run | matches | stalled | falls | deaths - kills | sign tests (stalled, falls, deaths - kills) | target |
+|---|---|---|---|---|---|---|
+| `cod4census` in full | 360 | 458 > 331 | 0 > 0 | 98 > 91 | better 3 / worse 0 (p 1.000), 0 / 0, 8 / 2 (p 0.989) | 7 > 0 |
+| `--canary` | 252 | 178 > 171 | 16 > 16 | 69 > 69 | 1 / 0 (p 1.000), 0 / 0, 1 / 1 (p 0.750) | none in the sample |
+| after merging master 795ed85ae, against its baseline: `cod4census` in full | 360 | 458 > 331 | 0 > 0 | 97 > 88 | 3 / 0 (p 1.000), 0 / 0, 9 / 1 (p 0.999) | 7 > 0 |
+| the same, `--canary` | 252 | 334 > 327 | 8 > 8 | 57 > 57 | 1 / 0 (p 1.000), 0 / 0, 1 / 1 (p 0.750) | none in the sample |
+
+The totals are information only. 357 of the 360 matches play stall for
+stall as the baseline: mp_bloc `c4.war` seeds 3 (66 > 0) and 12 (54 > 0)
+and mp_broadcast `c4.dom` seed 9 (16 > 9) changed. By size, deaths
+minus kills rose 2 in the worse matches and fell 9 in the better
+(signed-rank p 0.977); after the merge, 1 and 10 (p 0.995). The same
+three matches changed stall counts in both runs. The canary's one changed stall count is
+mp_broadcast `c4.dom` seed 9 again; every 1.1 and UO match in it plays
+as the baseline's.
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

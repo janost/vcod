@@ -401,6 +401,9 @@ pub struct Follower {
     /// The drop edge under way when the body left the ground, kept through
     /// a plan made in the air ([`Self::landed_partway`]).
     falling_off: Option<(u32, u32)>,
+    /// The edge under way while pmove's climb last was
+    /// ([`Self::carried_over`]).
+    mantled: Option<(u32, u32)>,
     /// The body was on a ladder when the plan began: it starts at one of
     /// the ladder's ends ([`NavGraph::nearest_ladder_end`]).
     on_rungs: bool,
@@ -739,6 +742,12 @@ impl Follower {
         }
         let here = Vec3::from(at);
         let drop_landed = self.landed_partway(g, here, body, landed);
+        if self.climbing
+            && let Some(i) = self.next.checked_sub(1)
+            && let (Some(&a), Some(&b)) = (self.path.get(i), self.path.get(self.next))
+        {
+            self.mantled = Some((a, b));
+        }
         let kind = Some(std::mem::discriminant(&goal));
         if self.goal_kind != kind {
             self.goal_kind = kind;
@@ -1157,6 +1166,7 @@ impl Follower {
                 }
                 self.held = None;
                 self.pull_base = None;
+                self.mantled = None;
                 self.next += 1;
                 self.best = f32::INFINITY;
                 self.idle = 0;
@@ -1215,6 +1225,11 @@ impl Follower {
         if body.on_ground && self.next > 0 && !self.climbing(g) && w.z - here.z > FELL_BELOW {
             let edge = (self.path[self.next - 1], self.path[self.next]);
             self.avoid_edge(edge.0, edge.1);
+            self.reset();
+            self.fell = true;
+            return None;
+        }
+        if self.carried_over(g, here, body) {
             self.reset();
             self.fell = true;
             return None;
@@ -1865,6 +1880,30 @@ impl Follower {
         }
     }
 
+    /// Whether the climb up the edge under way carried the body over its
+    /// top: pmove's climb ran on an edge up more than a step, and the body
+    /// stands on the ground more than a step under the top, past it. A jump at a
+    /// `MANTLE_OVER` wall is a mantle, and whether it ends on the top or
+    /// behind the wall turns on a few units along it; held to the top,
+    /// bots climbed mp_bloc's wall at (2212, -6672, 35) back and forth
+    /// (bot-navigation.md 3.13.105).
+    fn carried_over(&self, g: &NavGraph, here: Vec3, body: Footing) -> bool {
+        let Some((a, b)) = self.mantled.filter(|_| body.on_ground && !self.climbing) else {
+            return false;
+        };
+        let Some(i) = self.next.checked_sub(1) else {
+            return false;
+        };
+        if self.path.get(i..=self.next) != Some(&[a, b][..]) {
+            return false;
+        }
+        let (a, b) = (g.nodes[a as usize], g.nodes[b as usize]);
+        let step = vcod_common::pmove::STEPSIZE;
+        b.z > a.z + step
+            && here.z < b.z - step
+            && (here - b).truncate().dot((b - a).truncate()) > 0.0
+    }
+
     /// Whether the way to the current waypoint climbs more than a jump: a
     /// ladder's foot to its head.
     fn climbing(&self, g: &NavGraph) -> bool {
@@ -2474,6 +2513,7 @@ impl Follower {
     /// held waypoint and the walked-out mark.
     fn drop_path(&mut self) {
         self.path.clear();
+        self.mantled = None;
         self.jumped = None;
         self.held = None;
         self.pull_base = None;
@@ -2620,6 +2660,44 @@ mod tests {
         let top = [40.0, 0.0, 60.0];
         f.waypoint(&g, None, goal, top, Footing::STANDING, &mut 100, &mut || 0);
         assert_eq!(f.path.first(), Some(&1));
+    }
+
+    /// A jump onto a thin wall's top that pmove's climb carries over to the
+    /// floor behind: the top is never stood on, so the plan starts again
+    /// from where the body landed (mp_bloc's wall at (2212, -6672, 35),
+    /// bot-navigation.md 3.13.105).
+    #[test]
+    fn a_climb_carried_over_the_top_plans_again() {
+        use crate::bots::Goal;
+        let nodes = vec![
+            Vec3::ZERO,
+            Vec3::new(48.0, 0.0, 35.0),
+            Vec3::new(96.0, 0.0, 0.0),
+            Vec3::new(144.0, 0.0, 0.0),
+        ];
+        let mut g = NavGraph::from_parts(nodes, vec![vec![1], vec![0, 2], vec![1, 3], vec![2]]);
+        g.edge_mut(0, 1).unwrap().jump = true;
+        let goal = Goal::To([144.0, 0.0, 0.0]);
+        let air = Footing {
+            still: false,
+            on_ground: false,
+            ..Footing::STANDING
+        };
+        let step = |f: &mut Follower, at: [f32; 3], body: Footing| {
+            f.waypoint(&g, None, goal, at, body, &mut 100, &mut || 0)
+        };
+        let mut f = Follower::default();
+        assert_eq!(
+            step(&mut f, [0.0; 3], Footing::STANDING),
+            Some([48.0, 0.0, 35.0])
+        );
+        f.climbing = true;
+        step(&mut f, [30.0, 0.0, 30.0], air);
+        f.climbing = false;
+        let behind = [70.0, 0.0, 0.0];
+        assert_eq!(step(&mut f, behind, Footing::STANDING), None);
+        step(&mut f, behind, Footing::STANDING);
+        assert_eq!(f.path.first(), Some(&2));
     }
 
     /// A body standing on node 1 of [`tiny`], in the way of a bot bound

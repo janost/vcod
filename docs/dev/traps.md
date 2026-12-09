@@ -1687,6 +1687,12 @@ otherwise.
   sent a bot at the foot at the node over its head, not into the face.
   The height test moves 1014 of the census's 1260 matches
   (bot-navigation.md 3.13.78).
+- A CoD4 bot's jump at a `MANTLE_OVER` wall is a mantle, and whether it
+  ends on the top or on the floor behind turns on a few units along the
+  wall: mp_bloc's at (2212, -6672, 35) alternates every 20 or so. The
+  graph's jump edges onto such a top cannot say which; a climb that left
+  the body past the top and under it plans again from there
+  (`Follower::carried_over`, bot-navigation.md 3.13.105).
 - A CoD4 bot held at rest in the air jumps when pmove offers a mantle
   (`BotView::climb_offered`, the mantle hint). mp_citystreets' curb pin
   at (4735.4, 612.6, -3.6) holds a body under every move key, on retail
