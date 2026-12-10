@@ -54,7 +54,7 @@ const FIXED: [Handle; 5] = [WHITE, BLACK, FLAT_NORMAL, LIGHTMAP_WEIGHTS, SPECULA
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[expect(
     dead_code,
-    reason = "skins dedup by name in their own maps, which a reopen clears; the view model and the casters read no bucket yet"
+    reason = "skins dedup by name in their own maps, which a reopen clears; the casters read no bucket yet"
 )]
 pub enum ImageOwner {
     Fixed,

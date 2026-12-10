@@ -1010,7 +1010,7 @@ impl EntityMaterials {
     }
 
     /// The group of an image a stage names ([`StageImage::Own`]), for the
-    /// view model and the casters.
+    /// casters.
     pub(crate) fn own_group(&self, h: Handle) -> &wgpu::BindGroup {
         &self.images[self.by_handle.get(&h).copied().unwrap_or(0)]
     }
