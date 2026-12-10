@@ -825,15 +825,8 @@ impl Renderer {
                 let Some(&item) = items.get(k) else {
                     break;
                 };
-                // a run ends before a direct draw (the gun, marks, fx) and
-                // before a fragment count switches or a GPU group stamp
-                let world_item = matches!(item, SortedItem::World(_));
-                let ent_item = matches!(item, SortedItem::Model(m) if !ent_draws[m].gun);
-                if !(world_item || ent_item) || self.frag_stats.is_some() {
-                    enc.break_run(&mut pass, &self.frame_draws.borrow());
-                }
                 let prop = self.frag_stats.is_some() && self.is_prop_draw(item, &world_list);
-                if let Some(f) = &mut self.frag_stats {
+                let frag = self.frag_stats.as_ref().map(|f| {
                     use crate::frame_prof::Frag;
                     let kind = match item {
                         SortedItem::World(_) if prop => Frag::Props,
@@ -844,6 +837,16 @@ impl Renderer {
                         SortedItem::Fx(fi) if fx_soft(&self.fx.runs[fi], k) => Frag::FxSoft,
                         SortedItem::Fx(_) => Frag::Fx,
                     };
+                    (kind, f.switches(Some(kind)))
+                });
+                // a run ends before a direct draw (the gun, marks, fx) and
+                // before a fragment count switches or a GPU group stamp
+                let world_item = matches!(item, SortedItem::World(_));
+                let ent_item = matches!(item, SortedItem::Model(m) if !ent_draws[m].gun);
+                if !(world_item || ent_item) || frag.is_some_and(|(_, s)| s) {
+                    enc.break_run(&mut pass, &self.frame_draws.borrow());
+                }
+                if let (Some(f), Some((kind, _))) = (&mut self.frag_stats, frag) {
                     f.switch(&mut pass, Some(kind));
                 }
                 // CoD4's world stretches stamp once, under their first item's

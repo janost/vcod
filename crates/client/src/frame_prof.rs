@@ -571,6 +571,12 @@ impl FragStats {
         self.open = None;
     }
 
+    /// Whether [`Self::switch`] to `kind` ends or begins a query, which a
+    /// multi-draw run must not span.
+    pub fn switches(&self, kind: Option<Frag>) -> bool {
+        self.open != kind && self.slot.is_some()
+    }
+
     /// The draws from here on are `kind`'s (`None`: uncounted). Call with
     /// `None` before the pass ends.
     pub fn switch(&mut self, pass: &mut wgpu::RenderPass, kind: Option<Frag>) {
