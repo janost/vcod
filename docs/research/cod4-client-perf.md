@@ -3405,3 +3405,65 @@ VERIFIED (live runs on the card, ours):
 - A full cut of recording would take the fight to about 718-743 fps and
   mg60 to about 399, the same ceiling as at 1920x1080. INFERRED (the
   runs).
+
+## 53. Lit world and entity runs as multi-draws
+
+Since 2026-12-10 the lit world's draws (CoD2 and CoD4) and every game's
+entity draws read their material, stage and image through the tables
+group and draw as `multi_draw_indexed_indirect` runs
+(`renderer/multidraw.rs`): consecutive draws on one pipeline and geometry
+(the world's buffers or the entity geometry pool) push their args into
+one per-frame buffer and go as one call. A run ends at a direct draw (the
+gun, marks, effects, the world's stage, water and dlight draws), a
+pass end, a GPU group stamp and a fragment count switch. The render
+bundles of 31 and 40, `VCOD_WORLD_BUNDLES` and `VCOD_ENT_BUNDLES` are
+gone. Every frame of the shot set is byte for byte the bundles' on RADV
+and on lavapipe (91 of 91). VERIFIED (the shot compare, ours).
+
+### 53.1 The counts
+
+- `multidraws` counts the multi-draw calls. `calls` counts each draw in
+  one as before (38), `pipelines` the pipelines the runs set, one a run.
+  `bundled`, `rebundled`, `entbundled` and `prebundled` are gone.
+  `skippeddraws` counts draws past the frame's arg reserve; it reads 0 in
+  every run below. VERIFIED (the profiles).
+- `cod4_live_crossfire_draw_census`, lavapipe, joined: view 1 draws 1722
+  times (world 1086, entities 268, prepass world 67, prepass entities
+  235) in 112 multi-draws, 141 pipelines and 325 bind groups; view 3 draws
+  364 times in 49 multi-draws and 137 bind groups. The draws and bind
+  groups match the bundles' counts. VERIFIED (the test's output, ours).
+
+### 53.2 A profiled frame broke its runs
+
+The profile turns the fragment counts on (`VCOD_FRAG_STATS`, 1), and
+the scene pass ended its run before every item while they were on. A
+profiled mg60 frame drew 1739 times in 1245 multi-draws and set 1382
+pipelines; with a run ended only where the count's query begins or ends,
+1753 draws go in 105 multi-draws and 230 pipelines. The unprofiled frame
+never ended a run there. VERIFIED (the profiles, ours). The world-only
+multi-draw profiles of 2026-12-10 carry the same break, so their GPU
+cost over master (+0.5 to +0.8 ms in mg60) measured the break as much
+as the runs. INFERRED (the two sets below).
+
+### 53.3 Against master on the Renoir iGPU
+
+The fight, turn and mg60 scenarios of `tools/cod4_perf_kit.sh` (52),
+release builds, RADV on the Ryzen 7 PRO 5850U's iGPU at 1280x800, four rounds a
+side alternated with master (82275cfb9, the bundles). Medians of the run
+medians in ms, the spread in brackets; `e+f+s` is `encode` + `finish` +
+`submit`. VERIFIED (live runs on the card, ours):
+
+| run | master e+f+s | runs e+f+s | master `gpu.total` | runs `gpu.total` |
+|---|---|---|---|---|
+| fight | 3.45 (3.17-3.71) | 3.12 (2.71-3.32) | 7.18 (6.66-7.58) | 7.31 (6.36-7.60) |
+| turn | 3.54 (3.48-4.13) | 3.32 (2.79-3.57) | 7.38 (7.24-8.62) | 7.68 (5.79-8.83) |
+| mg60 | 4.20 (4.14-4.49) | 3.17 (3.04-3.22) | 10.08 (9.68-10.26) | 10.00 (9.47-10.25) |
+
+- The CPU drops in every run, by 1.03 ms in mg60, below master's least.
+  VERIFIED (the runs).
+- The GPU medians sit inside master's spread. mg60's per-group medians
+  move by under 0.15 ms each (`sunshadow` -0.14, `prepass` -0.09,
+  `smodel` +0.06, `ents` +0.04). VERIFIED (the runs' `q` lines).
+- With the profile's run break (53.2), the same build's mg60 measured
+  10.45 ms of GPU against master's 9.91 in an earlier alternated set,
+  `ents` +0.09 and `fxsoft` +0.11. VERIFIED (the runs).
