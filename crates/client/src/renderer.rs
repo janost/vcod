@@ -133,6 +133,7 @@ use frame::*;
 use fx_pass::*;
 use hud_pass::*;
 pub(crate) use multidraw::PassCensus;
+use multidraw::{Args, FrameDraws, GeomBuf, Geometry, GeometryBufs, RunEncoder, RunKey};
 use prop_skin::*;
 pub(crate) use settings::*;
 use shadow_encode::*;
@@ -544,21 +545,24 @@ pub struct Renderer {
     /// and the view skips an entity out of its frustum ([`instance_seen`]);
     /// off draws and binds one by one and every entity, for an A/B.
     draw_joins: bool,
-    /// A CoD4 frame's runs of world draws replay from render bundles kept
-    /// while their commands hold (cod4-client-perf.md 31);
-    /// `VCOD_WORLD_BUNDLES=0` encodes them draw by draw, for an A/B.
-    world_bundles_on: bool,
-    /// Its entity runs and its depth prepass do too (cod4-client-perf.md
-    /// 40); `VCOD_ENT_BUNDLES=0` encodes them draw by draw, for an A/B.
+    /// A CoD4 frame's entity runs and its depth prepass's entities replay
+    /// from render bundles kept while their commands hold
+    /// (cod4-client-perf.md 40); `VCOD_ENT_BUNDLES=0` encodes them draw by
+    /// draw, for an A/B.
     ent_bundles_on: bool,
     /// A CoD4 frame a feather reads writes `floatZ` in the depth prepass
     /// instead of splitting the scene pass for a depth copy
     /// (cod4-client-perf.md 35); `VCOD_C4_FLOATZ=0` keeps the copy, for an
     /// A/B.
     floatz_prepass: bool,
+    /// The scene pass's entity runs.
     world_bundles: WorldBundles,
-    /// The depth prepass's runs, kept as `world_bundles` are.
+    /// The depth prepass's entity runs, kept as `world_bundles` are.
     prepass_bundles: WorldBundles,
+    /// The frame's indirect draw args: the lit world's runs in the depth
+    /// prepass and the scene pass. Reserved before encoding, written
+    /// before the submit.
+    frame_draws: std::cell::RefCell<FrameDraws>,
     /// The last frame's draws and state sets ([`PassCensus`]).
     census: std::cell::Cell<PassCensus>,
     /// The last frame's GPU writes in order (`frame_write!`).
@@ -1114,6 +1118,7 @@ impl Renderer {
             ty: wgpu::QueryType::Occlusion,
             count: crate::light_flare::QUERIES,
         });
+        let frame_draws = FrameDraws::new(&device, 1024);
         Renderer {
             target,
             device,
@@ -1206,11 +1211,11 @@ impl Renderer {
             prepass_drawn: Default::default(),
             floatz_drawn: Default::default(),
             draw_joins: true,
-            world_bundles_on: std::env::var_os("VCOD_WORLD_BUNDLES").is_none_or(|v| v != "0"),
             floatz_prepass: std::env::var_os("VCOD_C4_FLOATZ").is_none_or(|v| v != "0"),
             world_bundles: WorldBundles::default(),
             ent_bundles_on: std::env::var_os("VCOD_ENT_BUNDLES").is_none_or(|v| v != "0"),
             prepass_bundles: WorldBundles::default(),
+            frame_draws: std::cell::RefCell::new(frame_draws),
             census: Default::default(),
             #[cfg(test)]
             frame_writes: Default::default(),

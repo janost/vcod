@@ -1155,9 +1155,11 @@ What changed:
    into the pass, so a view that changes every frame never pays for a
    bundle it uses once (trap: a bundle on every change lost 0.24 ms
    `encode` for 0.15 `finish` in the fight). A run binds its vertex, index
-   and camera groups itself. CoD4 only; `VCOD_WORLD_BUNDLES=0` turns it
+   and camera groups itself. CoD4 only; `VCOD_WORLD_BUNDLES=0` turned it
    off. A bundled run's static models stamp under `world` in the GPU
-   groups.
+   groups. Since 2026-12-10 the lit world draws as multi-draw runs in
+   every game, and the world bundles and `VCOD_WORLD_BUNDLES` are gone; a
+   stretch of world items still stamps under its first item's group.
 2. The cull is kept while the eye, the view and the LOD ramp hold bit for
    bit (`Renderer::cull`'s inputs): a held view walks no cells.
 3. A corpse whose ragdoll runs or sleeps no longer poses and skins the
@@ -2045,8 +2047,8 @@ What is left:
    (31). `draw_ent_stages` and the prepass write through `DrawSink`, so a
    run records or encodes from the same code. A bundled run binds its
    camera, bones and instance buffer itself. CoD4 only;
-   `VCOD_ENT_BUNDLES=0` turns it off (`VCOD_WORLD_BUNDLES=0` still the
-   world's).
+   `VCOD_ENT_BUNDLES=0` turns it off (`VCOD_WORLD_BUNDLES=0` was the
+   world's until the world's runs became multi-draws, 31).
 2. The profile counts `entcalls` (entity draw calls in the prepass and
    main pass, the gun's left out), `entbundled` (from a bundle) and
    `prebundled` (prepass world draws from a bundle).

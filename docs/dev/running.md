@@ -104,7 +104,7 @@ are its `KNOBS` table's.
 | `VCOD_PERF_MG="x y z yaw pitch"` | `vcod` | Puts a CoD4 player back on the mounted gun behind that spot, firing while `VCOD_PERF_AIM` has a target (`sv_cheats 1`, `tools/cod4_perf.sh`'s `MG`). |
 | `VCOD_HEAP_TRIM=0` | `vcod` | No heap trim after a load's first frame, for the kit's A/B of what the next load pays for it (cod4-client-perf.md 34.6). |
 | `VCOD_WRITE_ALL=1` | `vcod` | The entity light sets, instances, bones and CoD4 volume blocks written whole each frame, not their changed span, for the `finish` A/B (cod4-client-perf.md 42.1). |
-| `VCOD_C4_DRAW_ORDER=0`, `VCOD_C4_ENTITY_CULL=0`, `VCOD_C4_FLOATZ=0`, `VCOD_WORLD_BUNDLES=0`, `VCOD_ENT_BUNDLES=0` | `vcod` | CoD4 renderer A/B switches back to the older path, each named in cod4-client-perf.md. |
+| `VCOD_C4_DRAW_ORDER=0`, `VCOD_C4_ENTITY_CULL=0`, `VCOD_C4_FLOATZ=0`, `VCOD_ENT_BUNDLES=0` | `vcod` | CoD4 renderer A/B switches back to the older path, each named in cod4-client-perf.md. |
 | `VCOD_LIT_SPLIT=0` | `vcod` | CoD2 lit draws not split by light kind (cod2-client-perf.md). |
 | `VCOD_SOAK=<path>`, `VCOD_SOAK_SEED=<n>` | `vcod` | The CoD1 soak player and its seed (`play::cod1_soak`, `tools/cod1_soak.sh`). |
 | `VCOD_COD2_RECORD=<dir>/<name>` | `vcod --net-probe --game cod2` | Records the run as `<name>.dm_1` ([usage.md](../usage.md)). |

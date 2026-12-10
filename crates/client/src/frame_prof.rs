@@ -102,9 +102,11 @@ pub enum Count {
     Pipelines,
     /// Bind groups set in the depth prepass and the main scene pass.
     BindGroups,
-    /// World draws replayed from a render bundle (cod4-client-perf.md 31).
+    /// World draws replayed from a render bundle (cod4-client-perf.md 31);
+    /// the world draws as multi-draws since, so it reads 0.
+    #[expect(dead_code, reason = "a profile column until the entity bundles go")]
     Bundled,
-    /// World run bundles made anew because a run's commands changed.
+    /// Run bundles made anew because a run's commands changed.
     Rebundled,
     /// Draw calls in the depth prepass and the main scene pass, a bundle's
     /// counted (cod4-client-perf.md 38).
@@ -118,7 +120,9 @@ pub enum Count {
     EntCalls,
     /// Of `EntCalls`, those replayed from a render bundle.
     EntBundled,
-    /// Depth prepass world draws replayed from a render bundle.
+    /// Depth prepass world draws replayed from a render bundle; the world
+    /// draws as multi-draws since, so it reads 0.
+    #[expect(dead_code, reason = "a profile column until the entity bundles go")]
     PreBundled,
     /// Draws skipped because the frame's indirect args were past their reserve.
     SkippedDraws,

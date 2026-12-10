@@ -100,11 +100,6 @@ impl DrawSink for Recording {
 }
 
 impl Recording {
-    #[cfg(test)]
-    pub(super) fn cmds(&self) -> &[Cmd] {
-        &self.0
-    }
-
     pub(super) fn draws(&self) -> usize {
         self.0
             .iter()

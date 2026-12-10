@@ -533,37 +533,121 @@ fn cod1_ship_window_lights_after_its_own_stages() {
     }
     list.sort_by_key(|w| (w.rank, w.set.wrapping_sub(1)));
     let items: Vec<SortedItem> = (0..list.len()).map(SortedItem::World).collect();
-    let mut rec = Recording::default();
-    r.encode_world_items(
-        &mut rec,
-        world,
-        &list,
-        &items,
-        None,
-        ShaderClock(1.0),
-        (false, false),
-        |_, _| false,
-        true,
+    let colour = r.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: r.config.width,
+            height: r.config.height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: r.world_format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let colour = colour.create_view(&Default::default());
+    let mut enc = RunEncoder::default();
+    let mut encoder = r.device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &colour,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &r.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        let mut draws = r.frame_draws.borrow_mut();
+        draws.begin();
+        r.encode_world_items(
+            &mut pass,
+            (&mut enc, &mut draws),
+            world,
+            &list,
+            &items,
+            None,
+            ShaderClock(1.0),
+            (false, false),
+            |_, _| false,
+            true,
+        );
+        enc.break_run(&mut pass, &draws);
+    }
+    r.frame_draws.borrow().flush(&r.queue);
+    r.queue.submit([encoder.finish()]);
+    let _ = r.device.poll(wgpu::PollType::wait_indefinitely());
+    assert_clean(&errors, "CoD1 mp_ship window run trace");
+    // CoD1's draws are all direct: one run break per item, in item order,
+    // and a batch's dlight draws after its last stage's
+    use super::multidraw::TraceOp;
+    assert!(
+        !enc.trace
+            .iter()
+            .any(|op| matches!(op, TraceOp::Multi { .. })),
+        "CoD1 draws no runs"
     );
-    // each draw: Some(range) for a world draw, None for a dlight draw
-    let mut on_dlights = false;
-    let mut seq: Vec<Option<std::ops::Range<u32>>> = Vec::new();
-    for cmd in rec.cmds() {
-        match cmd {
-            Cmd::Indices(buf, ..) => on_dlights = *buf == world.dlight_index_buf,
-            Cmd::Draw(r) => seq.push((!on_dlights).then(|| r.clone())),
+    // the trace as items (by place) and dlight draws
+    #[derive(PartialEq, Debug)]
+    enum Seq {
+        Item(usize),
+        Lights { batch: u32, draws: u32 },
+    }
+    let mut seq = Vec::new();
+    let mut n = 0;
+    for op in &enc.trace {
+        match *op {
+            TraceOp::Direct => {
+                seq.push(Seq::Item(n));
+                n += 1;
+            }
+            TraceOp::Dlights { batch, draws } => seq.push(Seq::Lights { batch, draws }),
             _ => {}
         }
     }
-    let last = seq
-        .iter()
-        .rposition(|d| d.as_ref() == Some(&range))
+    assert_eq!(
+        n,
+        items.len() + 1,
+        "one run break per item and the pass end's"
+    );
+    // the window's last stage: the last item on its range in the world set
+    let last = (0..items.len())
+        .rev()
+        .find(|&j| {
+            let WorldItem { set, draw: i, .. } = list[j];
+            let (draws, fds, _) = r.world_sets(world).nth(set).unwrap();
+            let d = &draws[fds[i as usize].src as usize];
+            set == 0 && (d.first..d.first + d.count) == range
+        })
         .expect("the window's stages draw");
-    let lights = seq[last + 1..].iter().take_while(|d| d.is_none()).count();
+    let at = (seq.iter())
+        .position(|s| *s == Seq::Item(last))
+        .expect("the window's last stage is traced");
     let want = Renderer::dlight_runs_of(world, 0, batch).len()
         * world.dlights_of_batch[batch as usize].len();
     assert!(want > 0, "the light reaches the window");
-    assert_eq!(lights, want, "the window's dlight draws follow its stages");
+    assert_eq!(
+        seq.get(at + 1),
+        Some(&Seq::Lights {
+            batch,
+            draws: want as u32,
+        }),
+        "the window's dlight draws follow its stages"
+    );
 }
 
 /// One level frame from `eye` at `yaw`, nothing but what the caller set.

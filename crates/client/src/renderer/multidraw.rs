@@ -9,7 +9,6 @@ const ARGS_BYTES: u64 = size_of::<Args>() as u64;
 
 /// The frame's indirect args. Callers [`Self::reserve`] before encoding;
 /// a [`Self::push`] past the reserve skips its draw.
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub struct FrameDraws {
     buf: wgpu::Buffer,
     args: Vec<Args>,
@@ -18,7 +17,6 @@ pub struct FrameDraws {
     skipped: u32,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 impl FrameDraws {
     /// Room for `cap` args (at least one: a buffer needs bytes).
     pub fn new(device: &wgpu::Device, cap: u32) -> Self {
@@ -64,6 +62,7 @@ impl FrameDraws {
     }
 
     /// Draws skipped since [`Self::begin`].
+    #[cfg_attr(not(test), expect(dead_code, reason = "the tests read it"))]
     pub fn skipped(&self) -> u32 {
         self.skipped
     }
@@ -103,15 +102,17 @@ fn make_buf(device: &wgpu::Device, cap: u32) -> wgpu::Buffer {
 /// Which vertex and index buffers a run draws from; [`RunEncoder`] binds
 /// them from [`GeometryBufs`] when a run opens on a geometry it has not bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub enum Geometry {
     World,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "no entity draw site uses it yet")
+    )]
     Pool,
 }
 
 /// One geometry's vertex buffer (slot 0), index buffer and index format.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub struct GeomBuf<'a> {
     pub vertices: &'a wgpu::Buffer,
     pub indices: &'a wgpu::Buffer,
@@ -123,7 +124,6 @@ pub struct GeomBuf<'a> {
 /// that switches worlds passes the new ones. A geometry's buffers stay the
 /// same between [`RunEncoder::break_run`]s.
 #[derive(Clone, Copy, Default)]
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub struct GeometryBufs<'a> {
     pub world: Option<GeomBuf<'a>>,
     pub pool: Option<GeomBuf<'a>>,
@@ -131,7 +131,6 @@ pub struct GeometryBufs<'a> {
 
 /// What a run shares: draws with an equal key go in one multi-draw.
 #[derive(Clone, PartialEq, Eq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub struct RunKey {
     pub pipeline: wgpu::RenderPipeline,
     pub geometry: Geometry,
@@ -151,22 +150,32 @@ pub fn runs(keys: &[RunKey]) -> Vec<(usize, std::ops::Range<u32>)> {
     out
 }
 
+/// What [`RunEncoder::trace`] records, in pass order.
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub enum TraceOp {
-    Multi { first: u32, count: u32 },
+    Multi {
+        first: u32,
+        count: u32,
+    },
+    /// A [`RunEncoder::break_run`].
     Direct,
+    /// A geometry's buffers bound.
+    Bind(Geometry),
+    /// A world batch's dlight draws (`Renderer::emit_batch_dlights`).
+    Dlights {
+        batch: u32,
+        draws: u32,
+    },
 }
 
 /// Turns a pass's draws into runs (the split of [`runs`], for draws pushed
 /// back to back). A run that opens sets the pipeline and, when the geometry
-/// differs from the last bound, binds its buffers: callers never bind
-/// geometry themselves. [`Self::flush`] issues the open run. A caller that
+/// differs from the last bound, binds its buffers; direct draws bind theirs
+/// through [`Self::bind`]. [`Self::flush`] issues the open run. A caller that
 /// draws directly (it may rebind buffers), ends the pass or stamps the
 /// profiler calls [`Self::break_run`] first.
 #[derive(Default)]
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub struct RunEncoder {
     /// The open run: its key, first arg and arg count.
     open: Option<(RunKey, u32, u32)>,
@@ -178,7 +187,6 @@ pub struct RunEncoder {
     pub trace: Vec<TraceOp>,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 impl RunEncoder {
     /// Draws `a` under `key`. A key change, or an arg not next to the run's
     /// last, flushes the open run first (under the old geometry), then sets
@@ -210,12 +218,32 @@ impl RunEncoder {
         }
         self.flush(pass, draws);
         pass.set_pipeline(&key.pipeline);
-        if self.bound != Some(key.geometry) {
-            pass.set_vertex_buffer(0, buf.vertices.slice(..));
-            pass.set_index_buffer(buf.indices.slice(..), buf.format);
-            self.bound = Some(key.geometry);
-        }
+        self.bind_buf(pass, key.geometry, buf);
         self.open = Some((key.clone(), i, 1));
+    }
+
+    /// Binds geometry `g`'s buffers unless they are bound, for direct
+    /// draws on them. Call with no run open, or on the open run's geometry.
+    pub fn bind(&mut self, pass: &mut wgpu::RenderPass, geo: &GeometryBufs, g: Geometry) {
+        let buf = match g {
+            Geometry::World => geo.world,
+            Geometry::Pool => geo.pool,
+        };
+        match buf {
+            Some(buf) => self.bind_buf(pass, g, buf),
+            None => debug_assert!(false, "no buffers for {g:?}"),
+        }
+    }
+
+    fn bind_buf(&mut self, pass: &mut wgpu::RenderPass, g: Geometry, buf: GeomBuf) {
+        if self.bound == Some(g) {
+            return;
+        }
+        pass.set_vertex_buffer(0, buf.vertices.slice(..));
+        pass.set_index_buffer(buf.indices.slice(..), buf.format);
+        self.bound = Some(g);
+        #[cfg(test)]
+        self.trace.push(TraceOp::Bind(g));
     }
 
     /// Issues the open run as one multi-draw and closes it.
@@ -386,8 +414,9 @@ mod tests {
     }
 
     /// A real pass over two geometries (u16 and u32 indices) and two
-    /// pipelines: the trace follows the split, a push past the reserve
-    /// skips, a direct draw sits between runs, and no validation error.
+    /// pipelines: the trace follows the split, a geometry binds when a run
+    /// opens on it and again after a break, a push past the reserve skips,
+    /// a direct draw sits between runs, and no validation error.
     #[test]
     fn encoder_follows_the_split_in_a_real_pass() {
         use wgpu::util::DeviceExt;
@@ -485,10 +514,13 @@ mod tests {
         assert_eq!(
             enc.trace,
             [
+                Bind(Geometry::World),
                 Multi { first: 0, count: 2 },
                 Multi { first: 2, count: 1 },
+                Bind(Geometry::Pool),
                 Multi { first: 3, count: 1 },
                 Direct,
+                Bind(Geometry::World),
                 Multi { first: 4, count: 2 },
                 Direct,
             ]
