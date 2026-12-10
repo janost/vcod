@@ -453,11 +453,10 @@ pub(super) struct WorldRunState {
     pub(super) groups: WorldGroups,
 }
 
-/// What a run of entity draws left bound: the `DynamicPass::models` index
-/// whose buffers are bound, and the stage state.
+/// What a run of entity draws left bound past its groups and the
+/// geometry pool: the stage state.
 #[derive(Clone, Copy, Default)]
 pub(super) struct EntRunState {
-    pub(super) model: Option<usize>,
     pub(super) bound: EntBound,
 }
 

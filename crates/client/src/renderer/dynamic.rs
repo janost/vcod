@@ -3,6 +3,7 @@
 //! pass.
 
 use super::*;
+use crate::renderer::geometry_pool::{GeometryPool, PoolRange, START_INDICES, START_VERTS};
 use crate::renderer::gpu_util;
 use crate::renderer::image_buckets::{Handle, WHITE};
 use crate::renderer::tables::{EntRecord, Table};
@@ -422,11 +423,12 @@ pub(super) fn kept_surfaces(surfaces: &[VmSurface], keep: &[bool]) -> Vec<usize>
 
 #[derive(Clone)]
 pub(super) struct VmSurface {
+    /// In the geometry pool's index buffer.
     pub(super) first_index: u32,
     pub(super) index_count: u32,
-    /// Surfaces share one vertex buffer. A model whose vertices all fit
-    /// u16 indices has its indices rebased and every `base_vertex` 0, so
-    /// neighbouring surfaces on one skin draw as one range
+    /// In the geometry pool's vertex buffer. A model whose vertices all
+    /// fit u16 indices has its indices rebased and every `base_vertex` its
+    /// rows' first, so neighbouring surfaces on one skin draw as one range
     /// ([`ent_run`]); a bigger one keeps each surface's indices unrebased.
     pub(super) base_vertex: i32,
     /// Its skin's index among the model's distinct skins, into
@@ -439,8 +441,12 @@ pub(super) struct VmSurface {
 
 #[derive(Clone)]
 pub(super) struct VmModel {
-    pub(super) vertex_buf: wgpu::Buffer,
-    pub(super) index_buf: wgpu::Buffer,
+    /// Its rows in `DynamicPass::pool`, which its surfaces' offsets include.
+    pub(super) at: PoolRange,
+    /// A view model part's rows as they went into the pool, to put back
+    /// after a map unload resets it ([`Self::realloc`]); `None` on a
+    /// dynamic model's LOD, which goes with the map.
+    pub(super) mesh: Option<Rc<VmMesh>>,
     /// One image group per distinct skin, for the casters.
     pub(super) bind_groups: Vec<wgpu::BindGroup>,
     /// `bind_groups`' images in the tables' buckets, index for index, which
@@ -453,6 +459,44 @@ pub(super) struct VmModel {
     /// The view model's own bone matrices; a dynamic model's LODs pose
     /// through the shared `DynamicPass::bone_buf` and carry none.
     pub(super) bones: Option<VmBones>,
+}
+
+/// A view model part's vertices and indices as [`upload_vm_model`] wrote
+/// them, its surfaces' offsets less its [`PoolRange`].
+pub(super) struct VmMesh {
+    verts: Vec<VmVert>,
+    indices: Vec<u16>,
+}
+
+impl VmModel {
+    /// This view model part written into `pool` again, its surfaces moved
+    /// onto the new rows.
+    pub(super) fn realloc(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pool: &mut GeometryPool,
+    ) -> VmModel {
+        let mesh = self
+            .mesh
+            .as_ref()
+            .expect("a view model part keeps its mesh");
+        let at = pool.alloc(device, queue, &mesh.verts, &mesh.indices);
+        let surfaces = self
+            .surfaces
+            .iter()
+            .map(|s| VmSurface {
+                first_index: s.first_index - self.at.first_index + at.first_index,
+                base_vertex: s.base_vertex - self.at.base_vertex + at.base_vertex,
+                ..s.clone()
+            })
+            .collect();
+        VmModel {
+            at,
+            surfaces,
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -476,12 +520,13 @@ pub(super) struct VmPass {
     pub(super) images: Vec<Vec<Handle>>,
     /// The skins' images in the tables' buckets, by name, uploaded once a
     /// map: the buckets forget them at [`Renderer::unload_world`], which
-    /// `cache`'s parts outlive.
+    /// the drawn `models` outlive.
     pub(super) skin_images: HashMap<String, Handle>,
-    /// Every viewmodel part uploaded so far, keyed by [`vm_cache_key`], so a
-    /// weapon switch back to a gun (and every gun's shared hands) skips the
-    /// upload. Only one viewmodel draws at a time, so parts can share their
-    /// bone buffer.
+    /// Every viewmodel part uploaded since the last map unload, and the
+    /// drawn ones it wrote back, keyed by [`vm_cache_key`], so a weapon
+    /// switch back to a gun (and every gun's shared hands) skips the
+    /// upload. Only one viewmodel draws at a time,
+    /// so parts can share their bone buffer.
     pub(super) cache: HashMap<String, Rc<VmModel>>,
     /// Parts uploaded inside `set_viewmodel`, the draw's own first uses:
     /// none once a level's view weapons are preloaded (cod2-client-perf.md,
@@ -985,6 +1030,9 @@ pub(super) struct DynamicPass {
     pub(super) skin_groups: HashMap<String, wgpu::BindGroup>,
     /// The same skins' images in the tables' buckets.
     pub(super) skin_images: HashMap<String, Handle>,
+    /// Every dynamic model LOD's and view model part's vertices and
+    /// indices; [`Renderer::unload_world`] resets it.
+    pub(super) pool: GeometryPool,
 }
 
 /// A dynamic model and, per drawn surface, its material.
@@ -1243,6 +1291,19 @@ impl Renderer {
                 })
             })
             .flat_map(|m| (0..m.lods.len()).filter_map(|i| m.lod_mesh(i)));
+        // their rows in the pool at once, so the batch grows it once at most
+        let (verts, indices) = meshes.clone().fold((0, 0), |(v, i), (surfaces, _)| {
+            let drawn = surfaces
+                .iter()
+                .filter(|s| !s.verts.is_empty() && !s.indices.is_empty());
+            let lod_v: usize = drawn.clone().map(|s| s.verts.len()).sum();
+            let lod_i: usize = drawn.map(|s| s.indices.len()).sum();
+            (v + lod_v, i + lod_i.next_multiple_of(2))
+        });
+        let (device, queue) = (&self.device, &self.queue);
+        self.dynamic
+            .pool
+            .reserve(device, queue, verts as u32, indices as u32);
         let skins = drawn_skins(meshes);
         let keys = self
             .dynamic
@@ -1310,7 +1371,8 @@ impl Renderer {
         }
         // the skin images are the map's (`resolve_viewmodel_skins`)
         let Some(model) = upload_vm_model(
-            &self.device,
+            (&self.device, &self.queue),
+            &mut self.dynamic.pool,
             &self.vm_pass,
             m.surfaces(),
             m.materials(),
@@ -1381,7 +1443,7 @@ impl Renderer {
 
     /// `h`, uploaded from `model`, drawn without the LOD 0 surfaces whose
     /// `keep` entry (by index into `model`'s LOD 0 surfaces) is false: a
-    /// new handle onto the same buffers, skins and materials, so nothing
+    /// new handle onto the same pool rows, skins and materials, so nothing
     /// is uploaded (cod4-client-perf.md 18). Its other LODs are `h`'s.
     /// `None` when `h` is stale or nothing is kept.
     pub fn dynamic_model_hiding(
@@ -1484,7 +1546,8 @@ impl Renderer {
         // the loop above bound every skin the upload draws
         let (groups, images) = (&self.dynamic.skin_groups, &self.dynamic.skin_images);
         let uploaded = upload_vm_model(
-            &self.device,
+            (&self.device, &self.queue),
+            &mut self.dynamic.pool,
             &self.vm_pass,
             surfaces,
             materials,
@@ -2008,6 +2071,7 @@ pub(super) fn create_dynamic_pass(
         materials,
         skin_groups: HashMap::new(),
         skin_images: HashMap::new(),
+        pool: GeometryPool::new(device, START_VERTS, START_INDICES),
     }
 }
 
@@ -2039,14 +2103,16 @@ pub(super) fn vm_skin_group(
 /// [`upload_vm_model`]'s skin binder.
 pub(super) type BindSkin<'a> = &'a mut dyn FnMut(&str) -> (wgpu::BindGroup, Handle);
 
-/// `None` when nothing is drawable (empty buffers are invalid to create).
-/// `bind_skin` gives a skin name's image group and bucket handle, called
+/// Its vertices and indices go into `pool`; `None` when nothing is
+/// drawable. `bind_skin` gives a skin name's image group and bucket handle, called
 /// once per skin the upload binds, in surface order; `None` (a view model
-/// part) binds none. `bones` makes the view model's own bone buffer. A
+/// part) binds none. `bones` makes the view model's own bone buffer and
+/// keeps the mesh ([`VmModel::realloc`]). A
 /// surface whose skin `sprite` names goes up encoded for
 /// `dynamic_model.wgsl`'s sprite step ([`encode_entity_sprite`]).
 pub(super) fn upload_vm_model(
-    device: &wgpu::Device,
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    pool: &mut GeometryPool,
     vm: &VmPass,
     model_surfaces: &[model::Surface],
     materials: &[String],
@@ -2122,17 +2188,14 @@ pub(super) fn upload_vm_model(
         });
         VmBones { buf, bg }
     });
+    let at = pool.alloc(device, queue, &verts, &indices);
+    for s in &mut surfaces {
+        s.first_index += at.first_index;
+        s.base_vertex += at.base_vertex;
+    }
     Some(VmModel {
-        vertex_buf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("viewmodel vertices"),
-            contents: bytemuck::cast_slice(&verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        }),
-        index_buf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("viewmodel indices"),
-            contents: bytemuck::cast_slice(&indices),
-            usage: wgpu::BufferUsages::INDEX,
-        }),
+        at,
+        mesh: bones.is_some().then(|| Rc::new(VmMesh { verts, indices })),
         bind_groups,
         skin_images,
         surfaces,

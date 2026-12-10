@@ -96,6 +96,7 @@ mod frame_rig;
 #[cfg(test)]
 mod fx_feather;
 mod fx_pass;
+mod geometry_pool;
 pub(crate) mod gpu_caps;
 pub(crate) mod gpu_util;
 pub(crate) mod headless;

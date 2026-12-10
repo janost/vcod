@@ -322,11 +322,10 @@ pub(crate) struct FrameCookie {
     pub fade: f32,
 }
 
-/// One entity surface drawn into cookie `cookie`.
-pub(crate) struct CasterDraw<'a> {
+/// One entity surface drawn into cookie `cookie`, its indices and base
+/// vertex in the geometry pool.
+pub(crate) struct CasterDraw {
     pub cookie: usize,
-    pub vertex_buf: &'a wgpu::Buffer,
-    pub index_buf: &'a wgpu::Buffer,
     pub indices: Range<u32>,
     pub base_vertex: i32,
     /// The instance's slot in `instance_buf`.
@@ -683,13 +682,15 @@ impl Cookies {
         self.live
     }
 
-    /// Clears the atlas, draws each cookie's casters into its tile's inner
-    /// 126 texels (`R_DrawShadowCookies`' viewport 1, 1, 126, 126) and
-    /// runs `sc_blur` rounds over the tiles.
+    /// Clears the atlas, draws each cookie's casters out of the geometry
+    /// pool's `vertices` and `indices` into its tile's inner 126 texels
+    /// (`R_DrawShadowCookies`' viewport 1, 1, 126, 126) and runs `sc_blur`
+    /// rounds over the tiles.
     pub fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        draws: &[CasterDraw<'_>],
+        draws: &[CasterDraw],
+        (vertices, indices): (&wgpu::Buffer, &wgpu::Buffer),
         instance_buf: &wgpu::Buffer,
         instance_stride: u64,
         bones: &wgpu::BindGroup,
@@ -701,6 +702,8 @@ impl Cookies {
             let mut pass = self.atlas_pass(encoder, 0, true);
             pass.set_pipeline(&self.caster_pipeline);
             pass.set_bind_group(1, bones, &[]);
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
             let mut cookie = None;
             for d in draws.iter().filter(|d| d.cookie < self.live) {
                 if cookie != Some(d.cookie) {
@@ -712,9 +715,7 @@ impl Cookies {
                     pass.set_bind_group(0, &self.caster_bg, &[(d.cookie as u64 * SLOT) as u32]);
                 }
                 let off = u64::from(d.instance) * instance_stride;
-                pass.set_vertex_buffer(0, d.vertex_buf.slice(..));
                 pass.set_vertex_buffer(1, instance_buf.slice(off..off + instance_stride));
-                pass.set_index_buffer(d.index_buf.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(d.indices.clone(), d.base_vertex, 0..1);
             }
         }
@@ -1402,12 +1403,11 @@ mod tests {
             &mut enc,
             &[CasterDraw {
                 cookie: 0,
-                vertex_buf: &vb,
-                index_buf: &ib,
                 indices: 0..6,
                 base_vertex: 0,
                 instance: 0,
             }],
+            (&vb, &ib),
             &inst,
             super::super::DYNAMIC_INSTANCE_STRIDE,
             &bones,
