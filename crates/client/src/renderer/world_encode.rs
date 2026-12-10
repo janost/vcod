@@ -695,8 +695,9 @@ impl Renderer {
         let mut n = 0;
         let dynamic = &self.dynamic;
         sink.group(0, &self.camera_bg, None);
+        sink.group(1, &self.tables.group, None);
         sink.group(2, &dynamic.bone_bg, None);
-        tally(&self.census, |c| c.bind_groups += 2);
+        tally(&self.census, |c| c.bind_groups += 3);
         // (instance, surface) of every entity surface the prepass takes
         let mut surfs: Vec<(u32, u32)> = ent_draws
             .iter()
@@ -719,7 +720,6 @@ impl Renderer {
         let rigid = |skin: &EntSkin| skin.stages.first().is_some_and(|st| st.rigid);
         let mut bound = EntBound::default();
         let mut bound_model = None;
-        sink.vertices(1, dynamic.instance_buf.slice(..));
         let mut k = 0;
         while k < surfs.len() {
             let (i, s) = surfs[k];
@@ -760,8 +760,8 @@ impl Renderer {
             draw_ent_stages(
                 sink,
                 &dynamic.materials,
-                EntPass::World,
-                &vm.bind_groups[surf.bind_group],
+                &self.tables.ent_records,
+                vm.skin_images[surf.bind_group],
                 skin,
                 surf,
                 (surf.first_index..end, i..i + r as u32),
@@ -776,8 +776,9 @@ impl Renderer {
 
     /// The scene pass's entity surface items `items[from..end]` (no gun)
     /// into `sink`, each run [`ent_run`] joins (never across `stops`) one
-    /// draw over the instances [`ent_instances`] repeats it on, from what `at` left bound, or from nothing: then the camera,
-    /// bone and instance buffers bind first. `equal` picks the skins whose
+    /// draw over the instances [`ent_instances`] repeats it on, from what
+    /// `at` left bound, or from nothing: then the camera, tables and bone
+    /// groups bind first. `equal` picks the skins whose
     /// first stage the depth prepass laid down, drawn under EQUAL. Returns
     /// what the last draw left bound and the item after it.
     pub(super) fn encode_ent_items(
@@ -793,9 +794,9 @@ impl Renderer {
         let dynamic = &self.dynamic;
         let mut at = at.unwrap_or_else(|| {
             sink.group(0, &self.camera_bg, None);
+            sink.group(1, &self.tables.group, None);
             sink.group(2, &dynamic.bone_bg, None);
-            sink.vertices(1, dynamic.instance_buf.slice(..));
-            tally(&self.census, |c| c.bind_groups += 2);
+            tally(&self.census, |c| c.bind_groups += 3);
             EntRunState::default()
         });
         let mut j = from;
@@ -807,8 +808,8 @@ impl Renderer {
             let model_at = dynamic.instances[d.inst as usize].0;
             let model = &dynamic.models[model_at];
             let vm = &model.vm;
-            // the instance comes in as `first_instance` over the whole
-            // instance buffer, so instances of one model keep its buffers
+            // the draw's instances are its records, so instances of one
+            // model keep its buffers
             if at.model != Some(model_at) {
                 sink.vertices(0, vm.vertex_buf.slice(..));
                 sink.indices(vm.index_buf.slice(..), wgpu::IndexFormat::Uint16);
@@ -837,8 +838,8 @@ impl Renderer {
             draw_ent_stages(
                 sink,
                 &dynamic.materials,
-                EntPass::World,
-                &vm.bind_groups[surf.bind_group],
+                &self.tables.ent_records,
+                vm.skin_images[surf.bind_group],
                 skin,
                 surf,
                 (

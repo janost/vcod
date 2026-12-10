@@ -1,19 +1,16 @@
 // CoD2's model techniques (docs/research/cod2-materials.md 9.2, 9.4), shared
-// by dynamic_model.wgsl and viewmodel.wgsl, which declare `LightSet`, the
-// stage params and `sample_image`'s samplers. A probe light set is
+// by dynamic_model.wgsl and viewmodel.wgsl, which declare `LightSet`,
+// `light_float` and the samplers. The drawn stage comes through accessors
+// the includer defines (stage_uniform.wgsl's over group 3, dynamic_model's
+// over the tables): `stage_skip(i)` (StageParams' tcGen vector slot `i`),
+// `map_normal`, `map_spec` and `map_detail` (its maps sampled as
+// `sample_image` samples, flat, black and grey where the material has
+// none), `specularity` (`$specularity` through the linear clamp sampler),
+// and deform.wgsl's `deform_kind`. A CoD4 map's reflection probes are
+// `ent_probes` (one cube per layer, entity_material::EntityMaterials::
+// set_probes; an entity's set names its layer), the model lighting volume
+// `ent_volume`, CoD2's weight cubes `grid_weights`. A probe light set is
 // cod2_light::probe_set's; every direction here is world space.
-
-// The stage's extra maps (entity_material::EntityMaterials' params
-// groups): the normal, specular and detail maps, flat, black and grey
-// where the material has none, and the code-built `$specularity`.
-@group(3) @binding(1) var t_normal: texture_2d<f32>;
-@group(3) @binding(2) var t_spec: texture_2d<f32>;
-@group(3) @binding(3) var t_detail: texture_2d<f32>;
-@group(3) @binding(4) var t_specularity: texture_2d<f32>;
-// A CoD4 map's reflection probes, one cube per layer
-// (entity_material::EntityMaterials::set_probes); an entity's set names
-// its layer.
-@group(3) @binding(5) var t_probes: texture_cube_array<f32>;
 
 // renderer::STAGE_FLAG_COD2_*: an `lprobe*` stage lit per pixel and its
 // `_a`, `_s`, `_dtl` and `_scroll` switches; an `objective_base` stage
@@ -140,16 +137,14 @@ fn cod2_frame(n: vec3<f32>, t: vec3<f32>, b: vec3<f32>) -> Cod2Frame {
     return Cod2Frame(n - t - b, 2.0 * t, 2.0 * b);
 }
 
-// `$lightgridweights0` and `1` (vcod_cod2::lightgrid::weight_cubes, built
-// as retail's `Image_GetLightGridWeightsForVector` Mac 0xfc8d4 fills them),
-// layers 0 and 1, one level, read through the linear clamp sampler.
-@group(3) @binding(7) var t_grid_weights: texture_cube_array<f32>;
-
-// `ProbeLighting` (lib/lightprobe.hlsl): the two weight cubes at the world
-// normal weight the corner colours.
+// `ProbeLighting` (lib/lightprobe.hlsl): the two weight cubes
+// (`$lightgridweights0` and `1`, vcod_cod2::lightgrid::weight_cubes, built
+// as retail's `Image_GetLightGridWeightsForVector` Mac 0xfc8d4 fills them:
+// layers 0 and 1, one level, read through the linear clamp sampler) at the
+// world normal weight the corner colours.
 fn probe_grid_cubes(ls: LightSet, n: vec3<f32>) -> vec3<f32> {
-    let w0 = textureSampleLevel(t_grid_weights, s_lin_clamp, n, 0, 0.0);
-    let w1 = textureSampleLevel(t_grid_weights, s_lin_clamp, n, 1, 0.0);
+    let w0 = textureSampleLevel(grid_weights, s_lin_clamp, n, 0, 0.0);
+    let w1 = textureSampleLevel(grid_weights, s_lin_clamp, n, 1, 0.0);
     return probe_colours(ls, w0, w1);
 }
 
@@ -178,20 +173,20 @@ fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>
     // detail, specular and specularity maps are read only where the
     // technique reads them (`lprobe.pse` fetches neither)
     if ((flags & F_COD2_DETAIL) != 0u) {
-        let detail = sample_image(t_detail, uv * stage.skip[4].xy, 0u);
+        let detail = map_detail(uv * stage_skip(4u).xy, 0u);
         diffuse = vec4<f32>(diffuse.rgb + detail.rgb - 0.5, diffuse.a);
     }
     diffuse = diffuse * vcol;
     // the PC channel pick: x in alpha, y in green
-    let ns = sample_image(t_normal, uv, cl).wy;
+    let ns = map_normal(uv, cl).wy;
     let n = normalize(fr.n0 + ns.x * fr.t2 + ns.y * fr.b2);
     let l1 = ls.lights[1];
     let light = probe_grid_cubes(ls, n) + probe_sun(ls, n, two_sided, dyn);
     var sun_spec = vec3<f32>(0.0);
     if ((flags & F_COD2_SPEC) != 0u) {
-        let spec = sample_image(t_spec, uv, cl);
+        let spec = map_spec(uv, cl);
         let n_dot_h = dot(normalize(half_angle), n);
-        let strength = textureSample(t_specularity, s_lin_clamp, vec2<f32>(spec.a, n_dot_h)).r;
+        let strength = specularity(vec2<f32>(spec.a, n_dot_h));
         // light 1's ambient: lightSpecular0, w the sun's visibility
         sun_spec = mix(0.3, 1.0, l1.ambient.w * dyn) * l1.ambient.rgb * spec.rgb * strength;
     }
@@ -220,10 +215,9 @@ fn objective_colour(tex: vec4<f32>, n: vec3<f32>, fwd: vec3<f32>, game_time: f32
 // probe's layer and .zw its block's centre in `t_model_lighting`
 // (`baseLightingCoords`).
 
-// The frame's entity model lighting volume (entity_material::Cod4Volume,
-// 1.7's `modelLightingSampler`): a 4 x 4 x 4 block per lit model, R, G, B
-// and the primary light's weight.
-@group(3) @binding(6) var t_model_lighting: texture_3d<f32>;
+// The frame's entity model lighting volume, `ent_volume`
+// (entity_material::Cod4Volume, 1.7's `modelLightingSampler`): a 4 x 4 x 4
+// block per lit model, R, G, B and the primary light's weight.
 
 // `lightingLookupScale` for the entity volume: 1.5 texels across, down and
 // deep (entity_material::COD4_VOLUME_ROWS, cod4-world.md 3.2).
@@ -233,7 +227,7 @@ const COD4_LOOKUP_SCALE: vec3<f32> = vec3<f32>(1.5 / 256.0, 1.5 / 64.0, 0.375);
 // centre plus `q` (in [-1, 1]) times the lookup scale.
 fn cod4_block(ls: LightSet, q: vec3<f32>) -> vec4<f32> {
     let at = vec3<f32>(ls.lights[0].diffuse.zw, 0.5) + q * COD4_LOOKUP_SCALE;
-    return textureSampleLevel(t_model_lighting, s_lin_clamp, at, 0.0);
+    return textureSampleLevel(ent_volume, s_lin_clamp, at, 0.0);
 }
 
 // Field `j` (0 to 19) of a light, its vec4s in order: the including
@@ -297,19 +291,19 @@ fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: 
     var diffuse = tex;
     // the detail and normal maps read only where their switch uses them
     if ((flags & F_COD2_DETAIL) != 0u) {
-        let detail = sample_image(t_detail, uv * stage.skip[4].xy, 0u);
+        let detail = map_detail(uv * stage_skip(4u).xy, 0u);
         diffuse = vec4<f32>(diffuse.rgb + detail.rgb - 0.5, diffuse.a);
     }
     diffuse = diffuse * vcol;
     var nt = vec2<f32>(0.0);
-    if (stage.skip[1].x > 0.5) {
-        let ns = sample_image(t_normal, uv, cl).wy;
+    if (stage_skip(1u).x > 0.5) {
+        let ns = map_normal(uv, cl).wy;
         nt = vec2<f32>(ns.x * 4.08 - 2.08, ns.y * 4.0645161 - 2.0645161);
     }
     let t = 0.5 * fr.t2;
     let b = 0.5 * fr.b2;
     let n = normalize(fr.n0 + t + b + nt.x * t + nt.y * b);
-    let ambient = stage.skip[1].y > 0.5;
+    let ambient = stage_skip(1u).y > 0.5;
     let an = abs(n);
     let q = select(n / max(max(an.x, an.y), max(an.z, 1e-6)), vec3<f32>(0.0), ambient);
     let ml = cod4_block(ls, q);
@@ -317,7 +311,7 @@ fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: 
     // `lp_sm_sun_*` (an `sm` set, the sun its light): the block's
     // visibility gives way to the sun shadow map's (cod4-world.md 3.6)
     var vis = ml.a;
-    if (stage.skip[1].z > 0.5 && src.ambient.w <= 0.5) {
+    if (stage_skip(1u).z > 0.5 && src.ambient.w <= 0.5) {
         vis = cod4_sun_visibility(eye + to_surface, vis);
     }
     // the primary light: its direction and its colour by the visibility
@@ -334,27 +328,27 @@ fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: 
         }
         // `lp_sm_spot_*` (technique 13): the spot's shadow map
         var spot_vis = ml.a;
-        if (stage.skip[1].z > 0.5 && src.ambient.w > 1.5) {
+        if (stage_skip(1u).z > 0.5 && src.ambient.w > 1.5) {
             spot_vis = cod4_spot_visibility(eye + to_surface, src.diffuse.xyz, spot_vis);
         }
         l_col = spot_vis * att * src.ambient.rgb;
     }
     var n_dot_l = select(clamp(dot(l_dir, n), 0.0, 1.0), 1.0, ambient);
-    if (stage.deform_kinds.w == COD4_FLAG) {
+    if (deform_kind(3u) == COD4_FLAG) {
         n_dot_l = abs(dot(l_dir, n));
     }
     let light = 2.0 * ml.rgb + l_col * n_dot_l;
     var spec = vec3<f32>(0.0);
     if ((flags & F_COD2_SPEC) != 0u) {
-        let env = stage.skip[0];
-        let sm = sample_image(t_spec, uv, cl);
+        let env = stage_skip(0u);
+        let sm = map_spec(uv, cl);
         let vn = dot(v, n);
         let r = v - 2.0 * vn * n;
         let power = exp2(sm.a * 9.3775177) + 7.0;
         let glint = clamp(exp((dot(r, l_dir) - 0.99925) * power), 0.0, 1.0);
         let fresnel = mix(env.x, env.y, pow(1.0 - abs(vn), env.z));
         let layer = i32(ls.lights[0].diffuse.y);
-        let probe = textureSampleLevel(t_probes, s_tex_clamp, r, layer, max(6.0 - 8.0 * sm.a, 0.0));
+        let probe = textureSampleLevel(ent_probes, s_tex_clamp, r, layer, max(6.0 - 8.0 * sm.a, 0.0));
         spec = (l_col * glint * env.w + probe.rgb * probe.a) * sm.rgb * fresnel;
     }
     var a = 1.0;

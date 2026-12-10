@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use glam::Vec3;
 
 use super::frame_rig::{SIZE, assert_clean, draw_frames};
+use super::image_buckets::WHITE;
 use super::*;
 
 pub(crate) use super::headless::Errors;
@@ -1330,7 +1331,8 @@ fn cod2_water_builds_and_draws_without_validation_errors() {
 }
 
 /// A CoD2 model's skin image uploads only where a stage reads it: a skin
-/// whose stages bind their images by path takes the white group.
+/// whose stages bind their images by path takes the white group and the
+/// white bucket image.
 #[test]
 fn cod2_dynamic_skins_upload_only_what_a_stage_reads() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1350,6 +1352,8 @@ fn cod2_dynamic_skins_upload_only_what_a_stage_reads() {
         for (name, ent) in model.vm.skins.iter().zip(&model.skins) {
             let g = &d.skin_groups[name];
             assert_eq!(g == white, !ent.reads_skin_image(), "{name}");
+            let h = d.skin_images[name];
+            assert_eq!(h == WHITE, !ent.reads_skin_image(), "{name}'s handle");
             by_path += usize::from(!ent.reads_skin_image());
         }
     }
@@ -1384,6 +1388,11 @@ fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
                 !ent.reads_skin_image(),
                 "{name}"
             );
+            assert_eq!(
+                d.skin_images[name] == WHITE,
+                !ent.reads_skin_image(),
+                "{name}'s handle"
+            );
             if !ent.reads_skin_image() {
                 by_path.push(name.to_ascii_lowercase());
             }
@@ -1391,6 +1400,56 @@ fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
     }
     assert!(by_path.iter().any(|n| n == "timer_face.dds"), "{by_path:?}");
     assert_clean(&errors, "CoD1 dynamic model upload");
+}
+
+/// A model uploaded after mp_carentan's first frame, whose skin's shape
+/// no bucket held yet: the tables group rebinds the new bucket before the
+/// next frame, which draws the body with its skin, not with white.
+#[test]
+fn cod1_lazy_model_after_first_frame_draws_its_skin() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    r.load_world(&bsp, &fs).unwrap();
+    let (eye, yaw) = spawn_eye(&bsp);
+    let (fwd, _, _) = crate::camera::basis(yaw.to_radians(), 0.0);
+    let shot = |r: &mut Renderer| {
+        draw_frames(r, &fs, (eye, yaw), &[], || None);
+        r.read_offscreen().expect("offscreen target").2
+    };
+    shot(&mut r);
+    let buckets = r.tables.images.views().len();
+    let body = model::load(&fs, "playerbody_american_airborne").unwrap();
+    let handle = r
+        .upload_dynamic_model(&fs, &body)
+        .expect("the body uploads");
+    assert!(
+        r.tables.images.views().len() > buckets,
+        "the body's skins fit buckets the map made; pick a model with a new shape"
+    );
+    r.set_dynamic_models(&[DynamicModelInstance {
+        model: handle,
+        transform: glam::Mat4::from_translation(eye + fwd * 80.0 - Vec3::Z * 60.0),
+        bones: None,
+        light_origin: eye,
+        shader_time: None,
+        lod_scale: 0.0,
+    }]);
+    let skinned = shot(&mut r);
+    assert_clean(&errors, "CoD1 lazy model frame");
+    for m in &mut r.dynamic.models {
+        m.vm.skin_images.fill(WHITE);
+    }
+    let white = shot(&mut r);
+    assert_clean(&errors, "CoD1 lazy model frame, white skins");
+    assert_ne!(skinned, white, "the body draws its skin");
 }
 
 /// The front end with no map loaded, single-sampled as CoD2 runs by

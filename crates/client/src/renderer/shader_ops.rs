@@ -585,7 +585,7 @@ fn entity_rows() -> Vec<(String, Ops)> {
             ("time_offset != 0.0", "false"),
             ("ls.ambient.w < 0.0", "true"),
         ];
-        let src = crate::entity_material::DYNAMIC_WGSL;
+        let src = &crate::entity_material::dynamic_wgsl();
         rows.push((
             format!("{label} fs_main"),
             count(
@@ -688,7 +688,7 @@ fn cod2_entity_rows() -> Vec<(String, Ops)> {
             rows.push((
                 format!("{label} {entry}"),
                 count(
-                    crate::entity_material::DYNAMIC_WGSL,
+                    &crate::entity_material::dynamic_wgsl(),
                     &Path { entry, subs: &subs },
                 ),
             ));

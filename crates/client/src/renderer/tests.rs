@@ -1306,7 +1306,7 @@ fn weapon_icons_register_mipmapped() {
 fn the_entity_position_reads_no_world_normal_operation() {
     use std::collections::HashSet;
     use wgpu::naga::{self, Expression as E, Handle, Statement as S};
-    let module = naga::front::wgsl::parse_str(crate::entity_material::DYNAMIC_WGSL).unwrap();
+    let module = naga::front::wgsl::parse_str(&crate::entity_material::dynamic_wgsl()).unwrap();
     let f = &module
         .entry_points
         .iter()
@@ -1469,13 +1469,16 @@ fn wgsl_modules() -> Vec<(&'static str, std::borrow::Cow<'static, str>)> {
         .map(|&(name, src)| (name, src.into()))
         .collect();
     modules.push(("cod2_world", cod2::cod2_world_wgsl().into()));
+    modules.push((
+        "dynamic_model",
+        crate::entity_material::dynamic_wgsl().into(),
+    ));
     modules
 }
 
 /// [`wgsl_modules`]' modules with a source fixed at compile time.
 const WGSL_SOURCES: &[(&str, &str)] = &[
     ("shader", WORLD_WGSL),
-    ("dynamic_model", crate::entity_material::DYNAMIC_WGSL),
     ("viewmodel", crate::entity_material::VIEWMODEL_WGSL),
     ("fx", FX_WGSL),
     ("sky", SKY_WGSL),
@@ -2151,6 +2154,53 @@ fn ent_skin(stages: usize) -> Rc<EntSkin> {
         sun_cut: None,
         sprite: None,
     })
+}
+
+/// A surface's records go stage by stage, each stage over the draw's
+/// instances in order, as retail draws a surface's stages back to back;
+/// successive draws append theirs after. The depth prepass takes the
+/// first stage alone.
+#[test]
+fn ent_records_keep_retail_stage_order() {
+    use crate::renderer::image_buckets::Handle;
+    let Ok(mut two) = Rc::try_unwrap(ent_skin(2)) else {
+        unreachable!("a new skin has one owner")
+    };
+    two.stages[0].slot = 7;
+    two.stages[1].slot = 9;
+    let skin = Handle(5 << 16 | 3);
+    let mut pushed = Vec::new();
+    for insts in [3..4, 4..5] {
+        for (_, recs) in stage_records(&two, skin, insts, Depth::Plain) {
+            pushed.extend(recs.map(|r| (r.instance, r.stage)));
+        }
+    }
+    assert_eq!(pushed, [(3, 7), (3, 9), (4, 7), (4, 9)]);
+    let one = ent_skin(1);
+    let groups: Vec<Vec<u32>> = stage_records(&one, skin, 3..6, Depth::Plain)
+        .map(|(_, recs)| recs.map(|r| r.instance).collect())
+        .collect();
+    assert_eq!(groups, [vec![3, 4, 5]], "one stage, one group over the run");
+    let pre: Vec<usize> = stage_records(&two, skin, 3..4, Depth::Prepass)
+        .map(|(si, _)| si)
+        .collect();
+    assert_eq!(pre, [0], "the prepass takes the first stage");
+}
+
+/// A `$texturename` stage samples the surface's skin image and a stage
+/// with its own map samples that, whatever the skin.
+#[test]
+fn skin_stage_reads_the_surface_image() {
+    use crate::entity_material::StageImage;
+    use crate::renderer::image_buckets::Handle;
+    let skin = Handle(4 << 16 | 2);
+    let own = Handle(6 << 16 | 1);
+    let mut st = ent_skin(1).stages[0];
+    st.slot = 11;
+    let r = ent_record(2, st.slot, &st, skin);
+    assert_eq!((r.instance, r.stage, r.image), (2, 11, skin.0));
+    st.image = StageImage::Own(own);
+    assert_eq!(ent_record(2, st.slot, &st, skin).image, own.0);
 }
 
 /// An entity surface joins the next items while each is the same

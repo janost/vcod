@@ -1,7 +1,9 @@
 // Snapshot entities: GPU-skinned xmodel instances in world space. A
 // material stage is lit per vertex by its light set as retail's GL lighting
 // does, or draws its constant or wave colour
-// (cod11-light-grid-and-leaf-lights.md, section 13).
+// (cod11-light-grid-and-leaf-lights.md, section 13). A draw's instances
+// are records (tables.wgsl's `ent_records`, found by `instance_index`): each
+// names its instance, its stage's row in `stages` and its image.
 
 struct Camera {
     view_proj: mat4x4<f32>,
@@ -36,7 +38,6 @@ fn screen_coords(clip: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(0.5 * (clip.x + clip.w), 0.5 * (clip.w - clip.y), 0.0, clip.w);
 }
 
-@group(1) @binding(0) var t_diffuse: texture_2d<f32>;
 // All instances' bone matrices, world space. Slot 0 is the shared identity
 // block (bind pose).
 @group(2) @binding(0) var<storage, read> bones: array<mat4x4<f32>>;
@@ -58,33 +59,43 @@ struct LightSet {
 // The frame's light sets; an instance names its own.
 @group(2) @binding(1) var<storage, read> light_sets: array<LightSet>;
 
-// @region stage_params
-// The stage's `renderer::StageParams`; only the fields read here are named.
-struct StageParams {
-    uv0: mat3x2<f32>,
-    uv1: mat3x2<f32>,
-    turb01: vec4<f32>,
-    // rgbGen colour and alphaGen value
-    tint: vec4<f32>,
-    flags: u32,
-    // bundle 0's lone scroll (s, t per second) or rotate (degrees per
-    // second), for an instance whose material clock runs its own time
-    rate_s: f32,
-    rate_t: f32,
-    rate_rot: f32,
-    // tcGen vector axes and the sky's eye offset, unread here
-    skip: array<vec4<f32>, 5>,
-    // the deform records and their kinds (deform.wgsl)
-    deform: array<vec4<f32>, 3>,
-    deform_kinds: vec4<u32>,
-    // the falloff and the CoD4 world fx, unread here
-    tail: array<vec4<f32>, 3>,
-    // the deforms' clock terms (deform.wgsl)
-    deform_ext: array<vec4<f32>, 3>,
-};
-@group(3) @binding(0) var<uniform> stage: StageParams;
+// The drawn record's stage row: set at each entry point, read by the
+// accessors below and through `&stages[cur_stage].params` at use.
+var<private> cur_stage: u32;
 
-// @end stage_params
+// cod2_model.wgsl's and deform.wgsl's stage accessors.
+fn stage_skip(i: u32) -> vec4<f32> {
+    return stages[cur_stage].params.skip[i];
+}
+
+fn map_normal(uv: vec2<f32>, flags: u32) -> vec4<f32> {
+    return sample_handle(stages[cur_stage].maps[0], uv, flags);
+}
+
+fn map_spec(uv: vec2<f32>, flags: u32) -> vec4<f32> {
+    return sample_handle(stages[cur_stage].maps[1], uv, flags);
+}
+
+fn map_detail(uv: vec2<f32>, flags: u32) -> vec4<f32> {
+    return sample_handle(stages[cur_stage].maps[2], uv, flags);
+}
+
+fn specularity(uv: vec2<f32>) -> f32 {
+    return img(IMG_SPECULARITY, s_lin_clamp, uv).r;
+}
+
+fn deform_kind(i: u32) -> u32 {
+    return stages[cur_stage].params.deform_kinds[i];
+}
+
+fn deform_wave(i: u32) -> vec4<f32> {
+    return stages[cur_stage].params.deform[i];
+}
+
+fn deform_ext(i: u32) -> vec4<f32> {
+    return stages[cur_stage].params.deform_ext[i];
+}
+
 // @region light_model
 const F_AF_GT0: u32 = 16u;
 const F_AF_LT128: u32 = 32u;
@@ -178,27 +189,32 @@ struct VsOut {
     @location(11) fog: f32,
     // CoD2's dynamic shadow lookup (`screen_coords`)
     @location(12) screen: vec4<f32>,
+    // the draw's record (`ent_records`)
+    @location(13) @interpolate(flat) rec: u32,
 };
 
 @vertex
 fn vs_main(
+    @builtin(instance_index) rec: u32,
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) bi: vec4<u32>,
     @location(4) bw: vec4<f32>,
-    @location(5) m0: vec4<f32>,
-    @location(6) m1: vec4<f32>,
-    @location(7) m2: vec4<f32>,
-    @location(8) m3: vec4<f32>,
-    @location(9) bone_base: u32,
-    @location(10) light_set: u32,
-    @location(11) time_offset: f32,
     @location(12) vcol: vec4<f32>,
     @location(13) tangent: vec3<f32>,
     @location(14) binormal: vec3<f32>,
 ) -> VsOut {
-    let model = mat4x4<f32>(m0, m1, m2, m3);
+    cur_stage = ent_records[rec].stage;
+    let stage = &stages[cur_stage].params;
+    let inst = ent_records[rec].instance;
+    let model = instances[inst].transform;
+    let m0 = model[0];
+    let m1 = model[1];
+    let m2 = model[2];
+    let bone_base = instances[inst].bone_base;
+    let light_set = instances[inst].light_set;
+    let time_offset = instances[inst].time_offset;
     var p = vec4<f32>(0.0);
     var n = vec3<f32>(0.0);
     var t = vec3<f32>(0.0);
@@ -244,7 +260,7 @@ fn vs_main(
     let sprite = (stage.flags & (F_AUTOSPRITE | F_AUTOSPRITE2)) != 0u;
     if (sprite) {
         let rot = mat3x3<f32>(m0.xyz, m1.xyz, m2.xyz);
-        world = world + vec4<f32>(rot * sprite_offset(rot, n, uv, tangent.x), 0.0);
+        world = world + vec4<f32>(rot * sprite_offset(rot, n, uv, tangent.x, stage.flags), 0.0);
     }
     var out: VsOut;
     out.clip = camera.view_proj * world;
@@ -294,6 +310,7 @@ fn vs_main(
         out.half_angle = world.xyz - camera.eye_fog_mode.xyz;
     }
     out.light_set = light_set;
+    out.rec = rec;
     out.game_time = game_time;
     if (camera.fog_range.z > 0.5) {
         out.fog = fog_amount(world.xyz);
@@ -306,10 +323,11 @@ fn vs_main(
 // in the entity's frame: the view's axes brought in through the entity's
 // axes (CoDMP.exe 0x514010) and made unit (0x51425b's 1 / |axis|), then
 // autosprite's stamp corner (0x514080) or autosprite2's side across the
-// axis `n` (0x514330), `r` its half-width or signed half end.
-fn sprite_offset(rot: mat3x3<f32>, n: vec3<f32>, uv: vec2<f32>, r: f32) -> vec3<f32> {
+// axis `n` (0x514330), `r` its half-width or signed half end; `flags` the
+// stage's.
+fn sprite_offset(rot: mat3x3<f32>, n: vec3<f32>, uv: vec2<f32>, r: f32, flags: u32) -> vec3<f32> {
     let to_local = transpose(rot);
-    if ((stage.flags & F_AUTOSPRITE) != 0u) {
+    if ((flags & F_AUTOSPRITE) != 0u) {
         let vp = camera.view_proj;
         let right = normalize(to_local * vec3<f32>(vp[0].x, vp[1].x, vp[2].x));
         let up = normalize(to_local * vec3<f32>(vp[0].y, vp[1].y, vp[2].y));
@@ -369,15 +387,16 @@ fn stage_colour(tex: vec4<f32>, light: vec3<f32>, vcol: vec4<f32>, flags: u32, t
 }
 
 // @end stage_colour
-// alphaFunc decode, as shader.wgsl's; GE128 carries both low bits.
-fn alphafunc_pass(a: f32) -> bool {
-    if ((stage.flags & F_AF_GE128) == F_AF_GE128) {
+// alphaFunc decode of the stage's `flags`, as shader.wgsl's; GE128 carries
+// both low bits.
+fn alphafunc_pass(a: f32, flags: u32) -> bool {
+    if ((flags & F_AF_GE128) == F_AF_GE128) {
         return a >= ATEST128;
     }
-    if ((stage.flags & F_AF_LT128) != 0u) {
+    if ((flags & F_AF_LT128) != 0u) {
         return a < ATEST128;
     }
-    if ((stage.flags & F_AF_GT0) != 0u) {
+    if ((flags & F_AF_GT0) != 0u) {
         return a > 0.0;
     }
     return true;
@@ -396,8 +415,10 @@ fn light_float(i: u32) -> f32 {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    cur_stage = ent_records[in.rec].stage;
+    let stage = &stages[cur_stage].params;
     frag_light_set = in.light_set;
-    let tex = sample_image(t_diffuse, in.uv, stage.flags);
+    let tex = sample_handle(ent_records[in.rec].image, in.uv, stage.flags);
     var lit: vec4<f32>;
     if ((stage.flags & F_OBJECTIVE) != 0u) {
         let c = objective_colour(tex, in.normal, camera.view_fwd.xyz, in.game_time);
@@ -415,7 +436,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         lit = stage_colour(tex, in.light, in.vcol, stage.flags, stage.tint, camera.time_pad.y);
     }
     let a = lit.a;
-    if (!alphafunc_pass(a)) { discard; }
+    if (!alphafunc_pass(a, stage.flags)) { discard; }
     var rgb = lit.rgb;
     if ((stage.flags & F_SUN_SHADOW) != 0u) {
         rgb *= sun_shadow(in.world_pos, in.normal, camera.eye_fog_mode.xyz);
@@ -442,15 +463,17 @@ override FLOATZ_FAR: f32 = 60000.0;
 
 @fragment
 fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {
+    cur_stage = ent_records[in.rec].stage;
+    let stage = &stages[cur_stage].params;
     if ((stage.flags & (F_AF_GT0 | F_AF_LT128)) != 0u) {
-        let tex = sample_image(t_diffuse, in.uv, stage.flags);
+        let tex = sample_handle(ent_records[in.rec].image, in.uv, stage.flags);
         // fs_main's alpha: a probe stage's (cod2_probe_sided, cod4_model)
         // or a plain one's
         var a = stage_colour(tex, in.light, in.vcol, stage.flags, stage.tint, 1.0).a;
         if ((stage.flags & F_COD2_PROBE) != 0u) {
             a = select(1.0, tex.a * in.vcol.a, (stage.flags & F_COD2_ALPHA) != 0u);
         }
-        if (!alphafunc_pass(a)) {
+        if (!alphafunc_pass(a, stage.flags)) {
             discard;
         }
     }

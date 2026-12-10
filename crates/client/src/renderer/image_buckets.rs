@@ -25,7 +25,7 @@ pub struct Shape {
 }
 
 /// An image's place: the bucket in the high 16 bits, the layer in the low 16.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Handle(pub u32);
 
 impl Handle {
@@ -54,7 +54,7 @@ const FIXED: [Handle; 5] = [WHITE, BLACK, FLAT_NORMAL, LIGHTMAP_WEIGHTS, SPECULA
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[expect(
     dead_code,
-    reason = "the entity owners, until the entities read the buckets"
+    reason = "skins dedup by name in their own maps, which a reopen clears; the view model and the casters read no bucket yet"
 )]
 pub enum ImageOwner {
     Fixed,

@@ -1,7 +1,9 @@
 // deformVertexes, appended to every module that draws a shader stage
-// (world, shadow cutouts, entities, viewmodel). The module's `stage`
-// carries `deform`, `deform_kinds` and `deform_ext` (renderer::StageParams)
-// and noise.wgsl rides along. Retail runs a shader's records in script order
+// (world, shadow cutouts, entities, viewmodel). The module defines the
+// drawn stage's accessors `deform_kind(i)`, `deform_wave(i)` and
+// `deform_ext(i)`: record `i`'s kind, `deform` and `deform_ext`
+// (renderer::StageParams; deform_stage.wgsl over a `stage` uniform), and
+// noise.wgsl rides along. Retail runs a shader's records in script order
 // on the same vertices (CoDMP.exe 0x5149b0), so each reads the position
 // and normal the one before it left.
 
@@ -52,10 +54,10 @@ fn deform_vertex(pos: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, dt: f32) -> D
     var p = pos;
     var n = normal;
     for (var i = 0u; i < 3u; i++) {
-        let k = stage.deform_kinds[i] & ((1u << DEFORM_FORM_SHIFT) - 1u);
-        let form = stage.deform_kinds[i] >> DEFORM_FORM_SHIFT;
-        let d = stage.deform[i];
-        let e = stage.deform_ext[i];
+        let k = deform_kind(i) & ((1u << DEFORM_FORM_SHIFT) - 1u);
+        let form = deform_kind(i) >> DEFORM_FORM_SHIFT;
+        let d = deform_wave(i);
+        let e = deform_ext(i);
         if (k == DEFORM_WAVE || k == DEFORM_FLAP_S || k == DEFORM_FLAP_T) {
             // wave (0x513570): travelling along +x+y+z, along the normal,
             // through the form's table at fistp's nearest-even index;

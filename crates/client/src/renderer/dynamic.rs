@@ -4,6 +4,9 @@
 
 use super::*;
 use crate::renderer::gpu_util;
+use crate::renderer::image_buckets::{Handle, WHITE};
+use crate::renderer::tables::{EntRecord, Table};
+use crate::renderer::upload::bucket_image;
 
 /// The viewmodel shares the world's fov but has its own near plane, retail's
 /// `r_znear_depthhack` default (docs/research/xmodel-v14-format.md, "The
@@ -144,9 +147,9 @@ impl EntSorted {
 }
 
 /// What a run of entity draws left bound: the pipeline (a stage's index,
-/// or a prepass one's `usize::MAX - n`), and since that pipeline the image
-/// group's address and the stage parameters' group and offset, so a draw
-/// rebinds only what changed (cod4-client-perf.md 38).
+/// or a prepass one's `usize::MAX - n`), and since that pipeline the view
+/// model's image group address and stage parameters' group and offset, so
+/// a draw rebinds only what changed (cod4-client-perf.md 38).
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct EntBound {
     pub(super) pipeline: Option<usize>,
@@ -154,17 +157,63 @@ pub(super) struct EntBound {
     pub(super) params: Option<(usize, u32)>,
 }
 
+/// The record of instance `inst` drawn with stage `st`, whose row in
+/// `Tables::stages` is `stage`: a `$texturename` stage samples the
+/// surface's `skin`.
+pub(crate) fn ent_record(
+    inst: u32,
+    stage: u32,
+    st: &crate::entity_material::EntStageDraw,
+    skin: Handle,
+) -> EntRecord {
+    let image = match st.image {
+        StageImage::Skin => skin,
+        StageImage::Own(h) => h,
+    };
+    EntRecord {
+        instance: inst,
+        stage,
+        image: image.0,
+        _pad: 0,
+    }
+}
+
+/// The stages one surface draws over `instances` under `depth` (the
+/// prepass takes the first alone), in order, each with its records: one
+/// per instance, in instance order.
+pub(super) fn stage_records(
+    skin: &EntSkin,
+    image: Handle,
+    instances: std::ops::Range<u32>,
+    depth: Depth,
+) -> impl Iterator<Item = (usize, impl ExactSizeIterator<Item = EntRecord>)> {
+    let first_only = matches!(depth, Depth::Prepass | Depth::FloatZ);
+    skin.stages
+        .iter()
+        .enumerate()
+        .take(if first_only { 1 } else { usize::MAX })
+        .map(move |(si, st)| {
+            let st = *st;
+            let records = instances
+                .clone()
+                .map(move |i| ent_record(i, st.slot, &st, image));
+            (si, records)
+        })
+}
+
 /// Draws one entity surface's stages back to back, as retail's stage
 /// iterator does, over `indices` (the surface's own, or a run of its
 /// neighbours' from [`ent_run`]) and `instances` (one, or a run of one
-/// model's from [`ent_instances`]). `bound` tracks the bound pipeline
-/// across calls.
+/// model's from [`ent_instances`]). Each stage pushes its records into
+/// `records` and draws them as its instances; one that does not fit what
+/// the frame reserved is skipped. `image` is the surface's skin image.
+/// `bound` tracks the bound pipeline across calls.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn draw_ent_stages(
     pass: &mut impl DrawSink,
     mats: &EntityMaterials,
-    which: EntPass,
-    skin_bg: &wgpu::BindGroup,
+    records: &std::cell::RefCell<Table<EntRecord>>,
+    image: Handle,
     skin: &EntSkin,
     surf: &VmSurface,
     (indices, instances): (std::ops::Range<u32>, std::ops::Range<u32>),
@@ -172,11 +221,8 @@ pub(super) fn draw_ent_stages(
     depth: Depth,
     census: &std::cell::Cell<PassCensus>,
 ) {
-    for (si, st) in skin.stages.iter().enumerate() {
-        // the prepass draws the first stage alone
-        if matches!(depth, Depth::Prepass | Depth::FloatZ) && si > 0 {
-            break;
-        }
+    for (si, recs) in stage_records(skin, image, instances, depth) {
+        let st = &skin.stages[si];
         // the prepass's own pipelines bind as `usize::MAX - n`, culled as
         // the stage's own pipeline is
         let cull = mats.pipelines[st.pipeline].0.3;
@@ -185,7 +231,17 @@ pub(super) fn draw_ent_stages(
             Depth::Prepass => (usize::MAX - 4 * c, &mats.prepass[c][0]),
             Depth::FloatZ => (usize::MAX - 2 - 4 * c, &mats.floatz[c]),
             Depth::Equal if si == 0 => (usize::MAX - 1 - 4 * c, &mats.prepass[c][1]),
-            _ => (st.pipeline, &mats.pipelines[st.pipeline].1[which as usize]),
+            _ => (
+                st.pipeline,
+                &mats.pipelines[st.pipeline].1[EntPass::World as usize],
+            ),
+        };
+        let n = recs.len() as u32;
+        let Some(first) = records.borrow_mut().push_reserved(recs) else {
+            static SKIPPED: std::sync::Once = std::sync::Once::new();
+            SKIPPED
+                .call_once(|| log::warn!("entity records past the frame's reserve; draws skipped"));
+            continue;
         };
         if bound.pipeline != Some(key) {
             pass.pipeline(pipeline);
@@ -195,9 +251,39 @@ pub(super) fn draw_ent_stages(
             };
             tally(census, |c| c.pipelines += 1);
         }
+        pass.draw_inst(indices.clone(), surf.base_vertex, first..first + n);
+        tally(census, |c| match depth {
+            Depth::Prepass | Depth::FloatZ => c.prepass_ents += 1,
+            _ => c.ents += 1,
+        });
+    }
+}
+
+/// The view model's [`draw_ent_stages`] over one part's surface, binding
+/// each stage's image group (`skin_bg` the surface's skin) and params.
+pub(super) fn draw_vm_stages(
+    pass: &mut impl DrawSink,
+    mats: &EntityMaterials,
+    skin_bg: &wgpu::BindGroup,
+    skin: &EntSkin,
+    surf: &VmSurface,
+    indices: std::ops::Range<u32>,
+    bound: &mut EntBound,
+    census: &std::cell::Cell<PassCensus>,
+) {
+    for st in &skin.stages {
+        let key = st.pipeline;
+        if bound.pipeline != Some(key) {
+            pass.pipeline(&mats.pipelines[key].1[EntPass::View as usize]);
+            *bound = EntBound {
+                pipeline: Some(key),
+                ..EntBound::default()
+            };
+            tally(census, |c| c.pipelines += 1);
+        }
         let image = match st.image {
             StageImage::Skin => skin_bg,
-            StageImage::Own(i) => &mats.images[i],
+            StageImage::Own(h) => mats.own_group(h),
         };
         let image_key = Some(std::ptr::from_ref(image) as usize);
         if bound.image != image_key {
@@ -211,12 +297,8 @@ pub(super) fn draw_ent_stages(
             bound.params = Some(params);
             tally(census, |c| c.bind_groups += 1);
         }
-        pass.draw_inst(indices.clone(), surf.base_vertex, instances.clone());
-        tally(census, |c| match (depth, which) {
-            (Depth::Prepass | Depth::FloatZ, _) => c.prepass_ents += 1,
-            (_, EntPass::View) => c.gun += 1,
-            _ => c.ents += 1,
-        });
+        pass.draw_inst(indices.clone(), surf.base_vertex, 0..1);
+        tally(census, |c| c.gun += 1);
     }
 }
 
@@ -354,7 +436,7 @@ pub(super) struct VmSurface {
     /// neighbouring surfaces on one skin draw as one range
     /// ([`ent_run`]); a bigger one keeps each surface's indices unrebased.
     pub(super) base_vertex: i32,
-    /// One bind group per distinct skin of the model.
+    /// Its skin's index into `VmModel::bind_groups` and `skin_images`.
     pub(super) bind_group: usize,
     /// Its index in the `model::Surface`s it was uploaded from (an empty
     /// one uploads nothing).
@@ -365,7 +447,13 @@ pub(super) struct VmSurface {
 pub(super) struct VmModel {
     pub(super) vertex_buf: wgpu::Buffer,
     pub(super) index_buf: wgpu::Buffer,
+    /// One image group per distinct skin, for the view model and the
+    /// casters.
     pub(super) bind_groups: Vec<wgpu::BindGroup>,
+    /// `bind_groups`' images in the tables' buckets, index for index, which
+    /// the scene's entity records name. The view model's are `WHITE`: it
+    /// binds its groups.
+    pub(super) skin_images: Vec<Handle>,
     pub(super) surfaces: Vec<VmSurface>,
     /// Per surface, its skin's name: the key of its material.
     pub(super) skins: Vec<String>,
@@ -830,10 +918,8 @@ impl std::hash::Hasher for BitsHasher {
 pub(super) type BitsMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<BitsHasher>>;
 
 /// Live snapshot entities: xmodels uploaded once with bind pose baked in,
-/// drawn with per-instance transforms streamed through one instance-step
-/// vertex buffer.
+/// drawn with per-instance transforms streamed through `Tables::instances`.
 pub(super) struct DynamicPass {
-    pub(super) instance_buf: wgpu::Buffer,
     pub(super) bone_layout: wgpu::BindGroupLayout,
     /// Identity block first, then each skinned instance's bone set. Sized
     /// for every instance at the cap.
@@ -852,7 +938,7 @@ pub(super) struct DynamicPass {
     /// This frame's instances before the LOD pick, from `set_dynamic_models`.
     pub(super) placed: Vec<Placed>,
     /// `(models index, packed instance)` after the LOD pick; position here
-    /// is the slot in `instance_buf`.
+    /// is the row in `Tables::instances`.
     pub(super) instances: Vec<(usize, InstanceRaw)>,
     /// Per entry of `instances`, its `Placed::src`.
     pub(super) instance_src: Vec<usize>,
@@ -877,9 +963,8 @@ pub(super) struct DynamicPass {
     pub(super) light_boxes: Vec<(glam::Vec3, glam::Vec3)>,
     /// One `GpuLightSet` per distinct lighting origin this frame.
     pub(super) light_buf: wgpu::Buffer,
-    /// What `light_buf`, `instance_buf` and `bone_buf` hold.
+    /// What `light_buf` and `bone_buf` hold.
     pub(super) light_written: Written<GpuLightSet>,
-    pub(super) instance_written: Written<InstanceRaw>,
     pub(super) bone_written: Written<[f32; 16]>,
     /// The map's light grid; `None` with no map.
     pub(super) lighting: Option<StaticLighting>,
@@ -899,6 +984,8 @@ pub(super) struct DynamicPass {
     /// Each skin's image bind group, uploaded once a map for every LOD and
     /// model that binds it; [`Renderer::unload_world`] clears it.
     pub(super) skin_groups: HashMap<String, wgpu::BindGroup>,
+    /// The same skins' images in the tables' buckets.
+    pub(super) skin_images: HashMap<String, Handle>,
 }
 
 /// A dynamic model and, per drawn surface, its material.
@@ -1074,6 +1161,7 @@ impl Renderer {
                         self.dynamic.materials.skin(
                             &self.device,
                             &self.queue,
+                            &mut self.tables,
                             (fs, &self.model_images),
                             &self.shader_lib,
                             gamma.as_ref(),
@@ -1222,7 +1310,8 @@ impl Renderer {
             &mut |skin| {
                 let (img, levels) = self.skin_image(fs, skin);
                 let view = upload_levels(&self.device, &self.queue, skin, &img, &levels);
-                vm_skin_group(&self.device, &self.vm_pass, &view)
+                // the view model draws through its groups
+                (vm_skin_group(&self.device, &self.vm_pass, &view), WHITE)
             },
         ) else {
             log::warn!("viewmodel {}: no drawable surfaces, skipping it", m.name);
@@ -1344,27 +1433,25 @@ impl Renderer {
             let ent = self.dynamic.materials.skin(
                 &self.device,
                 &self.queue,
+                &mut self.tables,
                 (fs, &self.model_images),
                 &self.shader_lib,
                 gamma.as_ref(),
                 &skin,
             );
-            let g = match ent.reads_skin_image() {
-                true => {
-                    let (img, levels) = self.skin_image(fs, &skin);
-                    let view = upload_levels(&self.device, &self.queue, &skin, &img, &levels);
-                    vm_skin_group(&self.device, &self.vm_pass, &view)
-                }
+            let (g, h) = match ent.reads_skin_image() {
+                true => self.upload_skin(fs, &skin),
                 false => {
                     // CoD2's pak read of the colour map is marked; CoD1's
                     // retail never opens a scripted skin's own image
                     if cod2 {
                         super::prop_skin::mark_colour_map(fs, self.shader_lib.get(&skin));
                     }
-                    self.dynamic.materials.images[0].clone()
+                    (self.dynamic.materials.images[0].clone(), WHITE)
                 }
             };
-            self.dynamic.skin_groups.insert(skin, g);
+            self.dynamic.skin_groups.insert(skin.clone(), g);
+            self.dynamic.skin_images.insert(skin, h);
         }
         let sprites: HashMap<String, Sprite> = drawn_skins(std::iter::once((surfaces, materials)))
             .into_iter()
@@ -1373,7 +1460,8 @@ impl Renderer {
                 Some((skin, sprite))
             })
             .collect();
-        let mut groups = std::mem::take(&mut self.dynamic.skin_groups);
+        // the loop above bound every skin the upload draws
+        let (groups, images) = (&self.dynamic.skin_groups, &self.dynamic.skin_images);
         let uploaded = upload_vm_model(
             &self.device,
             &self.vm_pass,
@@ -1381,19 +1469,8 @@ impl Renderer {
             materials,
             false,
             &|skin| sprites.get(skin).copied(),
-            &mut |skin| {
-                if let Some(g) = groups.get(skin) {
-                    return g.clone();
-                }
-                let (img, levels) = self.skin_image(fs, skin);
-                let view = upload_levels(&self.device, &self.queue, skin, &img, &levels);
-                let g = vm_skin_group(&self.device, &self.vm_pass, &view);
-                groups.insert(skin.to_string(), g.clone());
-                g
-            },
-        );
-        self.dynamic.skin_groups = groups;
-        let uploaded = uploaded?;
+            &mut |skin| (groups[skin].clone(), images[skin]),
+        )?;
         let skins: Vec<_> = uploaded
             .skins
             .iter()
@@ -1401,6 +1478,7 @@ impl Renderer {
                 self.dynamic.materials.skin(
                     &self.device,
                     &self.queue,
+                    &mut self.tables,
                     (fs, &self.model_images),
                     &self.shader_lib,
                     gamma.as_ref(),
@@ -1422,6 +1500,18 @@ impl Renderer {
             tris,
         });
         Some(self.dynamic.models.len() - 1)
+    }
+
+    /// A model skin's image uploaded for an entity: its group for the
+    /// casters, and its layer in the tables' buckets. Each call takes a new
+    /// layer: `DynamicPass::skin_images` dedups by name, and a reopen's
+    /// re-upload must not find the old search path's texels.
+    fn upload_skin(&mut self, fs: &Pk3Fs, skin: &str) -> (wgpu::BindGroup, Handle) {
+        let (img, levels) = self.skin_image(fs, skin);
+        let view = upload_levels(&self.device, &self.queue, skin, &img, &levels);
+        let gpu = (&self.device, &self.queue);
+        let h = bucket_image(&mut self.tables.images, gpu, None, &img, &levels);
+        (vm_skin_group(&self.device, &self.vm_pass, &view), h)
     }
 
     /// CoD4: the direction to the sun and each spot light that can take a
@@ -1797,27 +1887,20 @@ pub(super) fn instance_seen(
     }
 }
 
-/// Group 0 is the camera, group 1 the viewmodel skin layout (the uploaded
-/// models' bind groups are built against it), group 2 the bone storage
-/// buffer, group 3 the stage's `StageParams`. Vertex buffer 1 is
-/// instance-step `InstanceRaw`. The entity materials also build the
-/// viewmodel's pipelines over `vm`'s layouts.
+/// Group 0 is the camera, group 1 the tables (records, stages, instances
+/// and images), group 2 the bone storage buffer. The entity materials also
+/// build the viewmodel's pipelines over `vm`'s layouts; the uploaded
+/// models' skin groups are built against its skin layout.
 pub(super) fn create_dynamic_pass(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     target: (wgpu::TextureFormat, u32),
     camera_layout: &wgpu::BindGroupLayout,
+    tables_layout: &wgpu::BindGroupLayout,
     vm: &VmPass,
     white_view: &wgpu::TextureView,
     textures: TextureSettings,
 ) -> DynamicPass {
-    let instance_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("dynamic instance transforms"),
-        size: MAX_DYNAMIC_INSTANCES as u64 * DYNAMIC_INSTANCE_STRIDE,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
     // Worst case: every skinned instance at the bone cap, plus the identity block.
     let storage = gpu_util::storage_ro;
     // Binding 1 holds the frame's light sets; a CoD2 probe-lit surface
@@ -1862,6 +1945,7 @@ pub(super) fn create_dynamic_pass(
         target,
         PassLayouts {
             camera: camera_layout,
+            tables: tables_layout,
             bones: &bone_layout,
             view_uniform: &vm.uniform_layout,
             view_bones: &vm.bone_layout,
@@ -1872,7 +1956,6 @@ pub(super) fn create_dynamic_pass(
     );
 
     DynamicPass {
-        instance_buf,
         bone_layout,
         bone_buf,
         bone_bg,
@@ -1893,7 +1976,6 @@ pub(super) fn create_dynamic_pass(
         ent_sorted: EntSorted::default(),
         ent_sorted_epoch: 0,
         light_written: Written::default(),
-        instance_written: Written::default(),
         bone_written: Written::default(),
         lighting: None,
         cod2_light: None,
@@ -1902,6 +1984,7 @@ pub(super) fn create_dynamic_pass(
         entity_scene_lights: Vec::new(),
         materials,
         skin_groups: HashMap::new(),
+        skin_images: HashMap::new(),
     }
 }
 
@@ -1931,8 +2014,8 @@ pub(super) fn vm_skin_group(
 }
 
 /// `None` when nothing is drawable (empty buffers are invalid to create).
-/// `bind_skin` gives a skin name's image group, called once per skin the
-/// upload binds, in surface order; `bones` makes the view model's own
+/// `bind_skin` gives a skin name's image group and bucket handle, called
+/// once per skin the upload binds, in surface order; `bones` makes the view model's own
 /// bone buffer. A surface whose skin `sprite` names goes up encoded for
 /// `dynamic_model.wgsl`'s sprite step ([`encode_entity_sprite`]).
 pub(super) fn upload_vm_model(
@@ -1942,11 +2025,12 @@ pub(super) fn upload_vm_model(
     materials: &[String],
     bones: bool,
     sprite: &dyn Fn(&str) -> Option<Sprite>,
-    bind_skin: &mut dyn FnMut(&str) -> wgpu::BindGroup,
+    bind_skin: &mut dyn FnMut(&str) -> (wgpu::BindGroup, Handle),
 ) -> Option<VmModel> {
     let mut verts: Vec<VmVert> = Vec::new();
     let mut indices: Vec<u16> = Vec::new();
     let mut bind_groups = Vec::with_capacity(model_surfaces.len());
+    let mut skin_images = Vec::with_capacity(model_surfaces.len());
     let mut bound_skins: HashMap<&str, usize> = HashMap::new();
     let mut surfaces = Vec::with_capacity(model_surfaces.len());
     let mut skins = Vec::with_capacity(model_surfaces.len());
@@ -1961,7 +2045,9 @@ pub(super) fn upload_vm_model(
             .map(String::as_str)
             .unwrap_or_default();
         let bind_group = *bound_skins.entry(skin).or_insert_with(|| {
-            bind_groups.push(bind_skin(skin));
+            let (g, h) = bind_skin(skin);
+            bind_groups.push(g);
+            skin_images.push(h);
             bind_groups.len() - 1
         });
         skins.push(skin.to_string());
@@ -2018,6 +2104,7 @@ pub(super) fn upload_vm_model(
             usage: wgpu::BufferUsages::INDEX,
         }),
         bind_groups,
+        skin_images,
         surfaces,
         skins,
         bones,

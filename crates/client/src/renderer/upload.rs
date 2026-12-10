@@ -86,6 +86,22 @@ pub(crate) fn upload_levels(
     }
 }
 
+/// `img` and an RGBA image's smaller `levels` in a layer of their bucket,
+/// keyed `key` (`None`: a new layer each call); their handle. The upload
+/// digest is [`upload_levels`]' to feed.
+pub(crate) fn bucket_image(
+    images: &mut image_buckets::ImageBuckets,
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    key: Option<image_buckets::ImageKey>,
+    img: &Image,
+    levels: &[Vec<u8>],
+) -> image_buckets::Handle {
+    let shape = image_shape(img, levels);
+    images.get_or_upload(device, queue, key, shape, |dst, layer| {
+        write_image(queue, dst, layer, img, levels)
+    })
+}
+
 /// The bucket shape of `img` with an RGBA image's smaller `levels`, as
 /// [`upload_levels`] makes its texture.
 pub(super) fn image_shape(img: &Image, levels: &[Vec<u8>]) -> image_buckets::Shape {

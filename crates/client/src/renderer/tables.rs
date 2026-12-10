@@ -136,6 +136,21 @@ impl<T: Pod> Table<T> {
         self.rows[i as usize] = v;
     }
 
+    pub fn get(&self, i: u32) -> &T {
+        &self.rows[i as usize]
+    }
+
+    /// Appends `rows` when they fit the reserved capacity and returns the
+    /// first one's index; past it appends nothing.
+    pub fn push_reserved(&mut self, rows: impl ExactSizeIterator<Item = T>) -> Option<u32> {
+        let first = self.len();
+        if u64::from(first) + rows.len() as u64 > u64::from(self.capacity) {
+            return None;
+        }
+        self.rows.extend(rows);
+        Some(first)
+    }
+
     /// Drops the rows from `len` on. The buffer keeps its bytes.
     pub fn truncate(&mut self, len: u32) {
         self.rows.truncate(len as usize);
@@ -178,9 +193,9 @@ impl<T: Pod> Table<T> {
         std::mem::take(&mut self.replaced)
     }
 
-    /// Writes the rows that changed since the last flush. Never grows: rows
-    /// past the capacity are not written.
-    pub fn flush(&mut self, queue: &wgpu::Queue) {
+    /// Writes the rows that changed since the last flush and returns the
+    /// bytes written. Never grows: rows past the capacity are not written.
+    pub fn flush(&mut self, queue: &wgpu::Queue) -> usize {
         debug_assert!(
             self.rows.len() <= self.capacity as usize,
             "{}: {} rows past a capacity of {}",
@@ -189,7 +204,7 @@ impl<T: Pod> Table<T> {
             self.capacity
         );
         let n = self.rows.len().min(self.capacity as usize);
-        self.written.write(queue, &self.buffer, &self.rows[..n]);
+        self.written.write(queue, &self.buffer, &self.rows[..n])
     }
 }
 
@@ -209,10 +224,6 @@ fn make_buffer<T>(
 
 /// The four plain texture bindings of the group.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[expect(
-    dead_code,
-    reason = "the entities' textures, until the entities read the group"
-)]
 pub enum Plain {
     EntProbes,
     GridWeights,
@@ -271,8 +282,13 @@ pub struct Tables {
     pub world_records: Table<WorldRecord>,
     /// Row 0 is the identity.
     pub transforms: Table<[f32; 16]>,
+    /// One row per entity stage slot (`entity_material::EntStageDraw::slot`).
     pub stages: Table<StageRecord>,
-    pub ent_records: Table<EntRecord>,
+    /// The frame's entity records, pushed while the frame encodes, which
+    /// borrows the renderer shared.
+    pub ent_records: std::cell::RefCell<Table<EntRecord>>,
+    /// The frame's entity instances; the casters read it as an
+    /// instance-step vertex buffer.
     pub instances: Table<InstanceRaw>,
     pub ent_probes: wgpu::TextureView,
     pub grid_weights: wgpu::TextureView,
@@ -344,7 +360,7 @@ impl Tables {
             world_records: Table::new(device, "world records table", 1024, none),
             transforms,
             stages: Table::new(device, "stages table", 256, none),
-            ent_records: Table::new(device, "ent records table", 1024, none),
+            ent_records: Table::new(device, "ent records table", 1024, none).into(),
             // a caster path can read it as an instance-step vertex buffer
             // until it moves onto the tables
             instances: Table::new(device, "instances table", 256, wgpu::BufferUsages::VERTEX),
@@ -397,7 +413,7 @@ impl Tables {
             self.world_records.take_replaced(),
             self.transforms.take_replaced(),
             self.stages.take_replaced(),
-            self.ent_records.take_replaced(),
+            self.ent_records.get_mut().take_replaced(),
             self.instances.take_replaced(),
         ]
         .contains(&true);
@@ -409,6 +425,7 @@ impl Tables {
     fn rebuild(&mut self, device: &wgpu::Device) {
         let buckets = self.images.views();
         let probes: Vec<&wgpu::TextureView> = self.probes.iter().collect();
+        let ent_records = self.ent_records.borrow();
         fn buf(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
             wgpu::BindGroupEntry {
                 binding,
@@ -435,7 +452,7 @@ impl Tables {
                 buf(4, self.world_records.buffer()),
                 buf(5, self.transforms.buffer()),
                 buf(6, self.stages.buffer()),
-                buf(7, self.ent_records.buffer()),
+                buf(7, ent_records.buffer()),
                 buf(8, self.instances.buffer()),
                 wgpu::BindGroupEntry {
                     binding: 9,
@@ -471,15 +488,15 @@ impl Tables {
         self.world_records.flush(queue);
         self.transforms.flush(queue);
         self.stages.flush(queue);
-        self.ent_records.flush(queue);
+        self.ent_records.get_mut().flush(queue);
         self.instances.flush(queue);
     }
 
-    /// A map unload, the world's half: empties the world's tables, probes
-    /// and volume, and drops every image but the fixed ones. The images are
-    /// one pool, so [`Self::reset_entities`] drops them too: a map unload
-    /// calls both.
-    pub fn reset_world(&mut self) {
+    /// A map unload: empties the world's and the entities' tables, the
+    /// world's probes and volume, and drops every image but the fixed
+    /// ones. The entities' plain textures stay: the entity materials own
+    /// them, and a load rebinds the probes (`EntityMaterials::set_probes`).
+    pub fn reset(&mut self) {
         self.materials.truncate(0);
         self.lights.truncate(0);
         self.lighting.truncate(0);
@@ -487,23 +504,9 @@ impl Tables {
         self.transforms.truncate(1);
         self.probes.truncate(1);
         self.model_volume = self.black.volume.clone();
-        self.images.reset();
-        self.stale = true;
-    }
-
-    /// A map unload, the entities' half: empties their tables and plain
-    /// textures, and drops every image but the fixed ones.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "until the entities read the group")
-    )]
-    pub fn reset_entities(&mut self) {
         self.stages.truncate(0);
-        self.ent_records.truncate(0);
+        self.ent_records.get_mut().truncate(0);
         self.instances.truncate(0);
-        self.ent_probes = self.black.cube_array.clone();
-        self.grid_weights = self.black.cube_array.clone();
-        self.ent_volume = self.black.volume.clone();
         self.images.reset();
         self.stale = true;
     }
@@ -715,7 +718,7 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut t = Tables::new(&device, &queue);
         t.world_records.push(world(0));
-        t.ent_records.push(EntRecord::zeroed());
+        t.ent_records.get_mut().push(EntRecord::zeroed());
         t.instances.push(InstanceRaw::zeroed());
         t.lighting.push(LightingRecord::zeroed());
         t.materials.push(MaterialRecord::zeroed());
@@ -846,8 +849,7 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
         t.world_records.push(world(1));
         t.stages.push(StageRecord::zeroed());
         t.push_probe(black(&device, "probe", wgpu::TextureViewDimension::Cube));
-        t.reset_world();
-        t.reset_entities();
+        t.reset();
         assert_eq!(
             (
                 t.transforms.len(),

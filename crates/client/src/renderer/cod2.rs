@@ -35,7 +35,8 @@ const COD2_WORLD_PARTS: &str = concat!(
     include_str!("../cod2_world.wgsl"),
     include_str!("../cod4_flag.wgsl"),
     include_str!("../cod4_sunshadow_recv.wgsl"),
-    include_str!("../tex_samplers.wgsl")
+    include_str!("../tex_samplers.wgsl"),
+    include_str!("../sample_img.wgsl")
 );
 
 /// The lit world's module: the tables group, then [`COD2_WORLD_PARTS`].
@@ -815,7 +816,7 @@ impl<'a> Cod2Builder<'a> {
     }
 
     /// [`Self::new`] over what an earlier load kept ([`Self::finish_keeping`]).
-    /// The world's tables start empty (`Tables::reset_world`), so a
+    /// The world's tables start empty (`Tables::reset`), so a
     /// record's index is its place in this load's lists.
     pub fn with_shared(
         device: &'a wgpu::Device,

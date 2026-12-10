@@ -423,9 +423,12 @@ impl Renderer {
                 )
             });
         // CoD4: the probes an entity's specular picks from (empty elsewhere)
-        self.dynamic
-            .materials
-            .set_probes(&self.device, &self.queue, &bsp.reflection_probes);
+        self.dynamic.materials.set_probes(
+            &self.device,
+            &self.queue,
+            &mut self.tables,
+            &bsp.reflection_probes,
+        );
         // `R_ResetShadowCookies` (Mac 0x000f99fc) at the map's load
         self.cookies.clock = Default::default();
         self.cookies.entities.clear();
@@ -1893,15 +1896,16 @@ impl Renderer {
         self.vm_pass.cache.clear();
         self.model_images.clear();
         self.dynamic.skin_groups.clear();
+        self.dynamic.skin_images.clear();
     }
 
     /// Drops the map and every model uploaded for it; the old map's
     /// `ModelHandle`s go stale and draw nothing.
     pub fn unload_world(&mut self) {
         self.world = None;
-        // only the world's lit draws read the image buckets yet, so the
-        // world's reset may drop every image
-        self.tables.reset_world();
+        // the world's and the entities' records and images go together:
+        // the entity materials and skins below are cleared with them
+        self.tables.reset();
         // The recorded runs hold the old map's buffers and bind groups.
         self.world_bundles.runs.clear();
         self.prepass_bundles.runs.clear();
@@ -1925,6 +1929,7 @@ impl Renderer {
         self.dynamic.cod4_light = None;
         self.dynamic.materials.clear();
         self.dynamic.skin_groups.clear();
+        self.dynamic.skin_images.clear();
         self.vm_pass.skins.clear();
         // decoded under the old map's search path, which a CoD4 map change
         // swaps without a `reopen`
