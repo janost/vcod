@@ -1938,12 +1938,16 @@ impl Renderer {
         self.vm_pass.skin_images.clear();
         // the cache's parts name the pool's old rows; the drawn view model
         // outlives the map, as a client keeps its gun, so its parts go
-        // back in
+        // back in, and back in the cache under their keys
         self.dynamic.pool.reset();
-        self.vm_pass.cache.clear();
+        let old = std::mem::take(&mut self.vm_pass.cache);
         let (device, queue, pool) = (&self.device, &self.queue, &mut self.dynamic.pool);
         for m in &mut self.vm_pass.models {
-            *m = Rc::new(m.realloc(device, queue, pool));
+            let moved = Rc::new(m.realloc(device, queue, pool));
+            for (key, _) in old.iter().filter(|(_, part)| Rc::ptr_eq(part, m)) {
+                self.vm_pass.cache.insert(key.clone(), moved.clone());
+            }
+            *m = moved;
         }
         // decoded under the old map's search path, which a CoD4 map change
         // swaps without a `reopen`

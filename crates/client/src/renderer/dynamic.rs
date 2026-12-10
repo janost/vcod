@@ -522,9 +522,10 @@ pub(super) struct VmPass {
     /// map: the buckets forget them at [`Renderer::unload_world`], which
     /// the drawn `models` outlive.
     pub(super) skin_images: HashMap<String, Handle>,
-    /// Every viewmodel part uploaded since the last map unload, keyed by
-    /// [`vm_cache_key`], so a weapon switch back to a gun (and every gun's
-    /// shared hands) skips the upload. Only one viewmodel draws at a time,
+    /// Every viewmodel part uploaded since the last map unload, and the
+    /// drawn ones it wrote back, keyed by [`vm_cache_key`], so a weapon
+    /// switch back to a gun (and every gun's shared hands) skips the
+    /// upload. Only one viewmodel draws at a time,
     /// so parts can share their bone buffer.
     pub(super) cache: HashMap<String, Rc<VmModel>>,
     /// Parts uploaded inside `set_viewmodel`, the draw's own first uses:

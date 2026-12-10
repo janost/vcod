@@ -412,7 +412,9 @@ fn draw_entities(
 }
 
 /// What [`plan_draws`] joins an entity caster's draw on: its instance,
-/// base vertex, index range and (alpha-tested) colour map.
+/// base vertex, index range and (alpha-tested) colour map. Separate pool
+/// allocs never share rows, so equal indices and base vertex are the same
+/// rows: the buffers need no key.
 #[derive(Clone, Debug)]
 struct CasterKey<I> {
     instance: u32,
