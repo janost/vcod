@@ -298,8 +298,10 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     pipelines and bind groups.
   - `draw_list.rs` the CPU draw list: draw kinds, the sorted shader order,
     the merge.
-  - `bundles.rs` render bundle recording, the bind group cache,
-    `PassCensus`.
+  - `bundles.rs` render bundle recording, the bind group cache.
+  - `multidraw.rs` the per-frame indirect args (`FrameDraws`), the run
+    encoder that turns consecutive draws on one pipeline and geometry
+    into one `multi_draw_indexed_indirect`, and `PassCensus`.
   - `dynamic.rs` entities and the view weapon: upload, placement, LOD,
     light pick.
   - `prop_skin.rs` how a prop's or model's skin draws, the images it loads.

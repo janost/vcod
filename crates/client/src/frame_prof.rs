@@ -120,9 +120,11 @@ pub enum Count {
     EntBundled,
     /// Depth prepass world draws replayed from a render bundle.
     PreBundled,
+    /// Draws skipped because the frame's indirect args were past their reserve.
+    SkippedDraws,
 }
 
-const COUNTS: usize = 19;
+const COUNTS: usize = 20;
 const COUNT_NAMES: [&str; COUNTS] = [
     "draws",
     "models",
@@ -143,6 +145,7 @@ const COUNT_NAMES: [&str; COUNTS] = [
     "entcalls",
     "entbundled",
     "prebundled",
+    "skippeddraws",
 ];
 
 /// The GPU pass groups the renderer stamps, in file order.

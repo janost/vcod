@@ -1,42 +1,10 @@
-//! World draw recording into render bundles, the bind-group cache and the
-//! per-pass draw census.
+//! World draw recording into render bundles and the bind-group cache.
 
 use super::*;
 
 /// Test only: one entity draw of [`Renderer::ent_census`].
 #[cfg(test)]
 pub(crate) type EntCensus = (u32, u32, u32, usize, bool, bool);
-
-/// A frame's draw calls by kind and its pipeline and bind group sets, in
-/// the depth prepass and the main scene pass (cod4-client-perf.md 21).
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub(crate) struct PassCensus {
-    pub sky: u32,
-    pub world: u32,
-    pub ents: u32,
-    pub gun: u32,
-    pub marks: u32,
-    pub fx: u32,
-    pub dlights: u32,
-    pub prepass_world: u32,
-    pub prepass_ents: u32,
-    pub pipelines: u32,
-    pub bind_groups: u32,
-}
-
-impl PassCensus {
-    pub fn draws(&self) -> u32 {
-        self.sky
-            + self.world
-            + self.ents
-            + self.gun
-            + self.marks
-            + self.fx
-            + self.dlights
-            + self.prepass_world
-            + self.prepass_ents
-    }
-}
 
 /// Where `emit_world_draw` sends its commands: the scene pass itself, or
 /// a [`Recording`] that a render bundle replays (cod4-client-perf.md 31).

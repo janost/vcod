@@ -106,6 +106,7 @@ pub(crate) mod image_buckets;
 mod mark_pass;
 #[cfg(test)]
 mod material_keys;
+mod multidraw;
 #[cfg(test)]
 pub(crate) mod pipeline_check;
 #[cfg(test)]
@@ -130,6 +131,7 @@ use fog::*;
 use frame::*;
 use fx_pass::*;
 use hud_pass::*;
+pub(crate) use multidraw::PassCensus;
 use prop_skin::*;
 pub(crate) use settings::*;
 use shadow_encode::*;
