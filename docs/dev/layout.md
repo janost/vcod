@@ -301,7 +301,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   - `bundles.rs` render bundle recording, the bind group cache,
     `PassCensus`.
   - `dynamic.rs` entities and the view weapon: upload, placement, LOD,
-    light pick.
+    light pick; `geometry_pool.rs` the one vertex and `u16` index buffer
+    every entity LOD and view model part uploads into.
   - `prop_skin.rs` how a prop's or model's skin draws, the images it loads.
   - `upload.rs` texture uploads and the test-only upload digest.
   - `fx_pass.rs` effect quads, their stages and textures, the fx lights.

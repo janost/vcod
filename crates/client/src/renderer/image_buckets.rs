@@ -206,6 +206,12 @@ impl BucketIndex {
         self.buckets.len()
     }
 
+    /// Per bucket, its layers in use.
+    #[cfg(test)]
+    pub fn used(&self) -> Vec<u32> {
+        self.buckets.iter().map(|b| b.used).collect()
+    }
+
     /// Layers the bucket's array holds.
     fn capacity(&self, bucket: usize) -> u32 {
         self.buckets[bucket].cap
@@ -363,6 +369,12 @@ impl ImageBuckets {
     /// The array holding `h`'s layer, for an image rewritten in place.
     pub fn texture(&self, h: Handle) -> &wgpu::Texture {
         &self.arrays[h.bucket() as usize].0
+    }
+
+    /// Per bucket, its layers in use.
+    #[cfg(test)]
+    pub fn layers(&self) -> Vec<u32> {
+        self.index.used()
     }
 
     /// One view per bucket, in bucket order.

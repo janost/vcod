@@ -1455,8 +1455,10 @@ fn cod1_lazy_model_after_first_frame_draws_its_skin() {
 /// The kar98k view model on mp_carentan keeps its skins through two map
 /// loads with no new `set_viewmodel`, as a client keeps its gun: each load
 /// empties the tables' buckets, and mp_brecourt's images take the layers
-/// the gun's had. Back on mp_carentan the frame is the first one, and the
-/// gun's images forced white change it.
+/// the gun's had. A body uploaded back on mp_carentan takes the geometry
+/// pool's first rows, the gun's before the loads. The frame is the first
+/// one, the gun's images forced white change it, and a `set_viewmodel` of
+/// the same gun uploads nothing: its parts went back in the cache.
 #[test]
 fn cod1_view_model_keeps_its_skins_through_map_loads() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1495,6 +1497,9 @@ fn cod1_view_model_keeps_its_skins_through_map_loads() {
     let first = shot(&mut r);
     r.load_world(&map("mp_brecourt"), &fs).unwrap();
     r.load_world(&carentan, &fs).unwrap();
+    let body = model::load(&fs, "playerbody_american_airborne").unwrap();
+    r.upload_dynamic_model(&fs, &body)
+        .expect("the body uploads");
     let again = shot(&mut r);
     assert_clean(&errors, "CoD1 view model after map loads");
     assert!(first == again, "the gun draws as before the loads");
@@ -1503,6 +1508,100 @@ fn cod1_view_model_keeps_its_skins_through_map_loads() {
     }
     let white = shot(&mut r);
     assert!(first != white, "the gun draws its skins");
+    let uses = r.viewmodel_first_uses();
+    r.set_viewmodel(&fs, &models);
+    assert_eq!(
+        r.viewmodel_first_uses(),
+        uses,
+        "the parts written back at the unloads stay cached"
+    );
+}
+
+/// The kar98k view model drawn on mp_carentan after a body upload, then the
+/// mp40 set, then mp_chateau after an unload, which resets the geometry pool
+/// and the view model cache. The drawn mp40's parts go back in first and the
+/// body follows, onto rows the cached kar98k had; the kar98k's
+/// `set_viewmodel` on mp_chateau uploads its parts again, and the frame and
+/// images are a fresh renderer's on mp_chateau with the same order of
+/// uploads: carentan's are gone.
+#[test]
+fn cod1_map_change_draws_the_gun() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let map = |name: &str| {
+        let data = fs.read(&format!("maps/mp/{name}.bsp")).expect(name);
+        vcod_common::mapworld::load(&data).unwrap()
+    };
+    let (carentan, chateau) = (map("mp_carentan"), map("mp_chateau"));
+    let body = model::load(&fs, "playerbody_american_airborne").unwrap();
+    let (models, _) = crate::viewmodel::load_view_weapon(&fs, "kar98k_mp", None).unwrap();
+    let (mp40, _) = crate::viewmodel::load_view_weapon(&fs, "mp40_mp", None).unwrap();
+    let bone_sets: Vec<_> = models
+        .iter()
+        .map(|m| vec![glam::Mat4::IDENTITY; m.bones.len().max(1)])
+        .collect();
+    let shot = |r: &mut Renderer, bsp: &MapWorld, gun: bool| {
+        let (eye, yaw) = spawn_eye(bsp);
+        let vm = || {
+            gun.then(|| VmDraw {
+                transform: glam::Mat4::IDENTITY,
+                light_origin: eye,
+                fov_x: 0.0,
+                bone_sets: bone_sets.clone(),
+            })
+        };
+        draw_frames(r, &fs, (eye, yaw), &[], vm);
+        r.read_offscreen().expect("offscreen target")
+    };
+    let renderer = || {
+        let (mut r, errors) = Renderer::headless(&fs, false, 1)?;
+        r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+        Some((r, errors))
+    };
+    let (fresh, fresh_layers) = {
+        let Some((mut r, errors)) = renderer() else {
+            eprintln!("no adapter with BC textures; skipped");
+            return;
+        };
+        r.load_world(&chateau, &fs).unwrap();
+        r.set_viewmodel(&fs, &mp40);
+        r.upload_dynamic_model(&fs, &body)
+            .expect("the body uploads");
+        r.set_viewmodel(&fs, &models);
+        let frame = shot(&mut r, &chateau, true);
+        assert_clean(&errors, "CoD1 gun on a fresh mp_chateau");
+        (frame, r.tables.images.layers())
+    };
+    let (mut r, errors) = renderer().expect("the adapter above");
+    r.load_world(&carentan, &fs).unwrap();
+    r.upload_dynamic_model(&fs, &body)
+        .expect("the body uploads");
+    r.set_viewmodel(&fs, &models);
+    shot(&mut r, &carentan, true);
+    r.set_viewmodel(&fs, &mp40);
+    r.unload_world();
+    r.load_world(&chateau, &fs).unwrap();
+    r.upload_dynamic_model(&fs, &body)
+        .expect("the body uploads");
+    r.set_viewmodel(&fs, &models);
+    let (w, h, gun) = shot(&mut r, &chateau, true);
+    assert_clean(&errors, "CoD1 gun after a map change");
+    assert!(gun == fresh.2, "the gun draws as on a fresh renderer");
+    assert_eq!(
+        r.tables.images.layers(),
+        fresh_layers,
+        "the images are the fixed ones and mp_chateau's"
+    );
+    let (_, _, bare) = shot(&mut r, &chateau, false);
+    // the bottom right quarter, where the gun draws
+    let quarter = |px: &[u8]| -> Vec<u8> {
+        let row = 4 * w as usize;
+        (h as usize / 2..h as usize)
+            .flat_map(|y| px[y * row + row / 2..(y + 1) * row].to_vec())
+            .collect()
+    };
+    assert!(quarter(&gun) != quarter(&bare), "the gun draws");
 }
 
 /// The front end with no map loaded, single-sampled as CoD2 runs by

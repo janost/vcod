@@ -990,15 +990,16 @@ impl Renderer {
                                 pass.set_bind_group(0, &vmp.uniform_bg, &[]);
                                 pass.set_bind_group(1, &self.tables.group, &[]);
                                 tally(&self.census, |c| c.bind_groups += 2);
+                                let pool = &self.dynamic.pool;
+                                pass.set_vertex_buffer(0, pool.vertex().slice(..));
+                                pass.set_index_buffer(
+                                    pool.index().slice(..),
+                                    wgpu::IndexFormat::Uint16,
+                                );
                                 (false, EntBound::default())
                             }
                         };
                         if !same_part {
-                            pass.set_vertex_buffer(0, model.vertex_buf.slice(..));
-                            pass.set_index_buffer(
-                                model.index_buf.slice(..),
-                                wgpu::IndexFormat::Uint16,
-                            );
                             let bones = model.bones.as_ref().expect("view model bones");
                             pass.set_bind_group(2, &bones.bg, &[]);
                             tally(&self.census, |c| c.bind_groups += 1);
