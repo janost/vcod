@@ -100,13 +100,33 @@ fn make_buf(device: &wgpu::Device, cap: u32) -> wgpu::Buffer {
     })
 }
 
-/// Which vertex and index buffers a run draws from; the caller binds them,
-/// the encoder only breaks the run when they change.
+/// Which vertex and index buffers a run draws from; [`RunEncoder`] binds
+/// them from [`GeometryBufs`] when a run opens on a geometry it has not bound.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub enum Geometry {
     World,
     Pool,
+}
+
+/// One geometry's vertex buffer (slot 0), index buffer and index format.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
+pub struct GeomBuf<'a> {
+    pub vertices: &'a wgpu::Buffer,
+    pub indices: &'a wgpu::Buffer,
+    pub format: wgpu::IndexFormat,
+}
+
+/// The buffers of each [`Geometry`] a pass section draws from, borrowed per
+/// [`RunEncoder::draw`] call so the encoder holds no lifetime and a section
+/// that switches worlds passes the new ones. A geometry's buffers stay the
+/// same between [`RunEncoder::break_run`]s.
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
+pub struct GeometryBufs<'a> {
+    pub world: Option<GeomBuf<'a>>,
+    pub pool: Option<GeomBuf<'a>>,
 }
 
 /// What a run shares: draws with an equal key go in one multi-draw.
@@ -133,38 +153,53 @@ pub fn runs(keys: &[RunKey]) -> Vec<(usize, std::ops::Range<u32>)> {
 
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[expect(dead_code, reason = "no draw site uses it yet")]
+#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub enum TraceOp {
     Multi { first: u32, count: u32 },
     Direct,
 }
 
-/// Turns a pass's draws into runs. [`Self::draw`] sets the pipeline on a key
-/// change and extends the open run; [`Self::flush`] issues it. A caller
-/// that draws directly, ends the pass or stamps the profiler calls
-/// [`Self::break_run`] first.
+/// Turns a pass's draws into runs (the split of [`runs`], for draws pushed
+/// back to back). A run that opens sets the pipeline and, when the geometry
+/// differs from the last bound, binds its buffers: callers never bind
+/// geometry themselves. [`Self::flush`] issues the open run. A caller that
+/// draws directly (it may rebind buffers), ends the pass or stamps the
+/// profiler calls [`Self::break_run`] first.
 #[derive(Default)]
-#[expect(dead_code, reason = "no draw site uses it yet")]
+#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 pub struct RunEncoder {
     /// The open run: its key, first arg and arg count.
     open: Option<(RunKey, u32, u32)>,
+    /// The geometry whose buffers the pass has bound.
+    bound: Option<Geometry>,
     /// `multi_draw_indexed_indirect` calls issued, for [`PassCensus`].
     pub multidraws: u32,
     #[cfg(test)]
     pub trace: Vec<TraceOp>,
 }
 
-#[expect(dead_code, reason = "no draw site uses it yet")]
+#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
 impl RunEncoder {
     /// Draws `a` under `key`. A key change, or an arg not next to the run's
-    /// last, flushes the open run first; a push past the reserve skips.
+    /// last, flushes the open run first (under the old geometry), then sets
+    /// the pipeline and binds the new geometry. A push past the reserve, or
+    /// a geometry `geo` lacks, skips the draw.
     pub fn draw(
         &mut self,
         pass: &mut wgpu::RenderPass,
         draws: &mut FrameDraws,
+        geo: &GeometryBufs,
         key: &RunKey,
         a: Args,
     ) {
+        let buf = match key.geometry {
+            Geometry::World => geo.world,
+            Geometry::Pool => geo.pool,
+        };
+        let Some(buf) = buf else {
+            debug_assert!(false, "no buffers for {:?}", key.geometry);
+            return;
+        };
         let Some(i) = draws.push(a) else { return };
         if let Some((k, first, count)) = &mut self.open
             && k == key
@@ -175,6 +210,11 @@ impl RunEncoder {
         }
         self.flush(pass, draws);
         pass.set_pipeline(&key.pipeline);
+        if self.bound != Some(key.geometry) {
+            pass.set_vertex_buffer(0, buf.vertices.slice(..));
+            pass.set_index_buffer(buf.indices.slice(..), buf.format);
+            self.bound = Some(key.geometry);
+        }
         self.open = Some((key.clone(), i, 1));
     }
 
@@ -191,9 +231,11 @@ impl RunEncoder {
     }
 
     /// Flushes before a direct draw, a pass end or a profiler stamp. The
-    /// pipeline is unknown after them, so the next draw sets it.
+    /// pipeline and buffers are unknown after them, so the next draw sets
+    /// both.
     pub fn break_run(&mut self, pass: &mut wgpu::RenderPass, draws: &FrameDraws) {
         self.flush(pass, draws);
+        self.bound = None;
         #[cfg(test)]
         self.trace.push(TraceOp::Direct);
     }
@@ -341,5 +383,117 @@ mod tests {
         d.flush(&queue);
         queue.submit([]);
         assert!(pollster::block_on(scope.pop()).is_none());
+    }
+
+    /// A real pass over two geometries (u16 and u32 indices) and two
+    /// pipelines: the trace follows the split, a push past the reserve
+    /// skips, a direct draw sits between runs, and no validation error.
+    #[test]
+    fn encoder_follows_the_split_in_a_real_pass() {
+        use wgpu::util::DeviceExt;
+        let Some((device, queue)) = test_device(Need::Any) else {
+            return;
+        };
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let (a, b) = (pipeline(&device), pipeline(&device));
+        let verts = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &[0u8; 24],
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let idx16 = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &[0u8; 6],
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let idx32 = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &[0u8; 12],
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let geo = GeometryBufs {
+            world: Some(GeomBuf {
+                vertices: &verts,
+                indices: &idx32,
+                format: wgpu::IndexFormat::Uint32,
+            }),
+            pool: Some(GeomBuf {
+                vertices: &verts,
+                indices: &idx16,
+                format: wgpu::IndexFormat::Uint16,
+            }),
+        };
+        let depth = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d {
+                    width: 4,
+                    height: 4,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+            .create_view(&Default::default());
+        let args = Args {
+            index_count: 3,
+            instance_count: 1,
+            first_index: 0,
+            base_vertex: 0,
+            first_instance: 0,
+        };
+        let mut draws = FrameDraws::new(&device, 6);
+        draws.begin();
+        let mut enc = RunEncoder::default();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            let (aw, bw) = (key(&a, Geometry::World), key(&b, Geometry::World));
+            let bp = key(&b, Geometry::Pool);
+            enc.draw(&mut pass, &mut draws, &geo, &aw, args);
+            enc.draw(&mut pass, &mut draws, &geo, &aw, args);
+            enc.draw(&mut pass, &mut draws, &geo, &bw, args); // pipeline change
+            enc.draw(&mut pass, &mut draws, &geo, &bp, args); // geometry change
+            enc.break_run(&mut pass, &draws);
+            pass.set_pipeline(&a.clone());
+            pass.draw(0..3, 0..1); // a direct draw
+            enc.draw(&mut pass, &mut draws, &geo, &aw, args);
+            enc.draw(&mut pass, &mut draws, &geo, &aw, args);
+            enc.draw(&mut pass, &mut draws, &geo, &aw, args); // past the reserve
+            enc.break_run(&mut pass, &draws); // the pass end
+        }
+        draws.flush(&queue);
+        queue.submit([encoder.finish()]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        assert!(pollster::block_on(scope.pop()).is_none());
+        use TraceOp::*;
+        assert_eq!(
+            enc.trace,
+            [
+                Multi { first: 0, count: 2 },
+                Multi { first: 2, count: 1 },
+                Multi { first: 3, count: 1 },
+                Direct,
+                Multi { first: 4, count: 2 },
+                Direct,
+            ]
+        );
+        assert_eq!(draws.skipped(), 1);
+        assert_eq!(enc.multidraws, 4);
     }
 }
