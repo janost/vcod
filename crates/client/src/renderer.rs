@@ -84,7 +84,6 @@ mod fx_cloud;
 #[cfg(test)]
 mod shader_ops;
 pub use fx_cloud::OutdoorSource;
-mod bundles;
 #[cfg(all(feature = "testing", not(test)))]
 pub(crate) mod cod2_profile;
 mod draw_list;
@@ -124,7 +123,6 @@ pub(crate) mod tables;
 mod upload;
 mod world_encode;
 mod world_load;
-use bundles::*;
 use draw_list::*;
 pub(crate) use draw_list::{AFTER_THE_WORLD, ShaderList};
 pub(crate) use dynamic::*;
@@ -133,7 +131,12 @@ use frame::*;
 use fx_pass::*;
 use hud_pass::*;
 pub(crate) use multidraw::PassCensus;
-use multidraw::{Args, FrameDraws, GeomBuf, Geometry, GeometryBufs, RunEncoder, RunKey};
+/// Test only: one entity draw of [`Renderer::ent_census`].
+#[cfg(test)]
+pub(crate) type EntCensus = (u32, u32, u32, usize, bool, bool);
+use multidraw::{
+    Args, DrawKind, FrameDraws, GeomBuf, Geometry, GeometryBufs, RunEncoder, RunKey, tally,
+};
 use prop_skin::*;
 pub(crate) use settings::*;
 use shadow_encode::*;
@@ -545,23 +548,14 @@ pub struct Renderer {
     /// and the view skips an entity out of its frustum ([`instance_seen`]);
     /// off draws and binds one by one and every entity, for an A/B.
     draw_joins: bool,
-    /// A CoD4 frame's entity runs and its depth prepass's entities replay
-    /// from render bundles kept while their commands hold
-    /// (cod4-client-perf.md 40); `VCOD_ENT_BUNDLES=0` encodes them draw by
-    /// draw, for an A/B.
-    ent_bundles_on: bool,
     /// A CoD4 frame a feather reads writes `floatZ` in the depth prepass
     /// instead of splitting the scene pass for a depth copy
     /// (cod4-client-perf.md 35); `VCOD_C4_FLOATZ=0` keeps the copy, for an
     /// A/B.
     floatz_prepass: bool,
-    /// The scene pass's entity runs.
-    world_bundles: WorldBundles,
-    /// The depth prepass's entity runs, kept as `world_bundles` are.
-    prepass_bundles: WorldBundles,
-    /// The frame's indirect draw args: the lit world's runs in the depth
-    /// prepass and the scene pass. Reserved before encoding, written
-    /// before the submit.
+    /// The frame's indirect draw args: the lit world's and the entities'
+    /// runs in the depth prepass and the scene pass. Reserved before
+    /// encoding, written before the submit.
     frame_draws: std::cell::RefCell<FrameDraws>,
     /// The last frame's draws and state sets ([`PassCensus`]).
     census: std::cell::Cell<PassCensus>,
@@ -1212,9 +1206,6 @@ impl Renderer {
             floatz_drawn: Default::default(),
             draw_joins: true,
             floatz_prepass: std::env::var_os("VCOD_C4_FLOATZ").is_none_or(|v| v != "0"),
-            world_bundles: WorldBundles::default(),
-            ent_bundles_on: std::env::var_os("VCOD_ENT_BUNDLES").is_none_or(|v| v != "0"),
-            prepass_bundles: WorldBundles::default(),
             frame_draws: std::cell::RefCell::new(frame_draws),
             census: Default::default(),
             #[cfg(test)]

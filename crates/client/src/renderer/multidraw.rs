@@ -104,10 +104,6 @@ fn make_buf(device: &wgpu::Device, cap: u32) -> wgpu::Buffer {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Geometry {
     World,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no entity draw site uses it yet")
-    )]
     Pool,
 }
 
@@ -150,6 +146,15 @@ pub fn runs(keys: &[RunKey]) -> Vec<(usize, std::ops::Range<u32>)> {
     out
 }
 
+/// Which [`PassCensus`] draw count a run's draw adds to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DrawKind {
+    World,
+    Ents,
+    PrepassWorld,
+    PrepassEnts,
+}
+
 /// What [`RunEncoder::trace`] records, in pass order.
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -181,23 +186,25 @@ pub struct RunEncoder {
     open: Option<(RunKey, u32, u32)>,
     /// The geometry whose buffers the pass has bound.
     bound: Option<Geometry>,
-    /// `multi_draw_indexed_indirect` calls issued, for [`PassCensus`].
-    pub multidraws: u32,
+    /// What the runs issued: one multi-draw per flush, a pipeline per run
+    /// opened, a draw of its [`DrawKind`] per [`Args`]. The caller adds it
+    /// to the frame's at the pass end.
+    pub census: PassCensus,
     #[cfg(test)]
     pub trace: Vec<TraceOp>,
 }
 
 impl RunEncoder {
-    /// Draws `a` under `key`. A key change, or an arg not next to the run's
-    /// last, flushes the open run first (under the old geometry), then sets
-    /// the pipeline and binds the new geometry. A push past the reserve, or
-    /// a geometry `geo` lacks, skips the draw.
+    /// Draws `a` under `key`, counted as `kind`. A key change, or an arg
+    /// not next to the run's last, flushes the open run first (under the
+    /// old geometry), then sets the pipeline and binds the new geometry. A
+    /// push past the reserve, or a geometry `geo` lacks, skips the draw.
     pub fn draw(
         &mut self,
         pass: &mut wgpu::RenderPass,
         draws: &mut FrameDraws,
         geo: &GeometryBufs,
-        key: &RunKey,
+        (key, kind): (&RunKey, DrawKind),
         a: Args,
     ) {
         let buf = match key.geometry {
@@ -209,6 +216,13 @@ impl RunEncoder {
             return;
         };
         let Some(i) = draws.push(a) else { return };
+        let c = &mut self.census;
+        match kind {
+            DrawKind::World => c.world += 1,
+            DrawKind::Ents => c.ents += 1,
+            DrawKind::PrepassWorld => c.prepass_world += 1,
+            DrawKind::PrepassEnts => c.prepass_ents += 1,
+        }
         if let Some((k, first, count)) = &mut self.open
             && k == key
             && *first + *count == i
@@ -218,6 +232,7 @@ impl RunEncoder {
         }
         self.flush(pass, draws);
         pass.set_pipeline(&key.pipeline);
+        self.census.pipelines += 1;
         self.bind_buf(pass, key.geometry, buf);
         self.open = Some((key.clone(), i, 1));
     }
@@ -252,7 +267,7 @@ impl RunEncoder {
             && count > 0
         {
             pass.multi_draw_indexed_indirect(draws.buffer(), u64::from(first) * ARGS_BYTES, count);
-            self.multidraws += 1;
+            self.census.multidraws += 1;
             #[cfg(test)]
             self.trace.push(TraceOp::Multi { first, count });
         }
@@ -296,6 +311,30 @@ pub(crate) struct PassCensus {
     pub bind_groups: u32,
     /// `multi_draw_indexed_indirect` calls; their draws are in the kind counts.
     pub multidraws: u32,
+}
+
+impl std::ops::AddAssign for PassCensus {
+    fn add_assign(&mut self, o: Self) {
+        self.sky += o.sky;
+        self.world += o.world;
+        self.ents += o.ents;
+        self.gun += o.gun;
+        self.marks += o.marks;
+        self.fx += o.fx;
+        self.dlights += o.dlights;
+        self.prepass_world += o.prepass_world;
+        self.prepass_ents += o.prepass_ents;
+        self.pipelines += o.pipelines;
+        self.bind_groups += o.bind_groups;
+        self.multidraws += o.multidraws;
+    }
+}
+
+/// Adds to a frame's [`PassCensus`].
+pub(crate) fn tally(c: &std::cell::Cell<PassCensus>, f: impl FnOnce(&mut PassCensus)) {
+    let mut v = c.get();
+    f(&mut v);
+    c.set(v);
 }
 
 impl PassCensus {
@@ -504,16 +543,16 @@ mod tests {
             });
             let (aw, bw) = (key(&a, Geometry::World), key(&b, Geometry::World));
             let bp = key(&b, Geometry::Pool);
-            enc.draw(&mut pass, &mut draws, &geo, &aw, args);
-            enc.draw(&mut pass, &mut draws, &geo, &aw, args);
-            enc.draw(&mut pass, &mut draws, &geo, &bw, args); // pipeline change
-            enc.draw(&mut pass, &mut draws, &geo, &bp, args); // geometry change
+            enc.draw(&mut pass, &mut draws, &geo, (&aw, DrawKind::World), args);
+            enc.draw(&mut pass, &mut draws, &geo, (&aw, DrawKind::World), args);
+            enc.draw(&mut pass, &mut draws, &geo, (&bw, DrawKind::World), args); // pipeline change
+            enc.draw(&mut pass, &mut draws, &geo, (&bp, DrawKind::World), args); // geometry change
             enc.break_run(&mut pass, &draws);
             pass.set_pipeline(&a.clone());
             pass.draw(0..3, 0..1); // a direct draw
-            enc.draw(&mut pass, &mut draws, &geo, &aw, args);
-            enc.draw(&mut pass, &mut draws, &geo, &aw, args);
-            enc.draw(&mut pass, &mut draws, &geo, &aw, args); // past the reserve
+            enc.draw(&mut pass, &mut draws, &geo, (&aw, DrawKind::World), args);
+            enc.draw(&mut pass, &mut draws, &geo, (&aw, DrawKind::World), args);
+            enc.draw(&mut pass, &mut draws, &geo, (&aw, DrawKind::World), args); // past the reserve
             enc.break_run(&mut pass, &draws); // the pass end
         }
         draws.flush(&queue);
@@ -536,6 +575,8 @@ mod tests {
             ]
         );
         assert_eq!(draws.skipped(), 1);
-        assert_eq!(enc.multidraws, 4);
+        assert_eq!(enc.census.multidraws, 4);
+        assert_eq!(enc.census.world, 6, "one draw per arg pushed");
+        assert_eq!(enc.census.pipelines, 4, "one pipeline per run opened");
     }
 }

@@ -4,8 +4,10 @@
 //! prepass on, the eye held at the map's heavy views. Per view it prints
 //! the [`PassCensus`] and the frame's encode-to-readback time (lavapipe's)
 //! with the draws and binds one by one and joined (`draw_joins`), and
-//! holds the two frames byte for byte. Needs `COD4_DIR` and an adapter with BC textures
-//! (lavapipe will do).
+//! holds the two frames byte for byte. The lit world and the entities draw
+//! as multi-draw runs over the tables group, so the expected shape is
+//! `bind groups` far below `draws` and `multidraws` below both. Needs
+//! `COD4_DIR` and an adapter with BC textures (lavapipe will do).
 
 use super::cod4_worldfx_live::session_sized;
 use super::*;
@@ -92,7 +94,7 @@ fn cod4_live_crossfire_draw_census() {
     for (at, tris, c1, ms1, c2, ms2, same) in rows.iter() {
         for (label, c, ms) in [("one by one", c1, ms1), ("joined", c2, ms2)] {
             println!(
-                "view {at} ({tris} tris) {label}: {} draws (sky {} world {} ents {} gun {} marks {} fx {} dlights {} prepass world {} ents {}), {} pipelines, {} bind groups, {ms:.0} ms",
+                "view {at} ({tris} tris) {label}: {} draws (sky {} world {} ents {} gun {} marks {} fx {} dlights {} prepass world {} ents {}), {} multidraws, {} pipelines, {} bind groups, {ms:.0} ms",
                 c.draws(),
                 c.sky,
                 c.world,
@@ -103,6 +105,7 @@ fn cod4_live_crossfire_draw_census() {
                 c.dlights,
                 c.prepass_world,
                 c.prepass_ents,
+                c.multidraws,
                 c.pipelines,
                 c.bind_groups,
             );

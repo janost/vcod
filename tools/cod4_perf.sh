@@ -45,7 +45,7 @@
 #              and LP_NUM_THREADS are left as they are.
 #   TURN       degrees a second the client's view yaws on its own
 #              (VCOD_PERF_TURN, CoD4 only): a moving view, as in a fight,
-#              where the held view's cull and world bundles never hold
+#              where the held view's cull never holds
 #              (cod4-client-perf.md 36)
 #   MG="x y z yaw pitch" the spot behind a mounted gun (CoD4 only,
 #              cod4-client-perf.md 44): a gunner's fight. The client joins

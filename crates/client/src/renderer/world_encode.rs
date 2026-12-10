@@ -220,10 +220,10 @@ impl Renderer {
                     enc.break_run(pass, draws);
                     let key = Bound::Fx(sb.fx, sb.variant, sb.two_sided, sb.bias);
                     if *bound != Some(key) {
-                        pass.pipeline(p);
-                        pass.group(3, self.scene_copy.world_bind_group(), None);
+                        pass.set_pipeline(p);
+                        pass.set_bind_group(3, self.scene_copy.world_bind_group(), &[]);
                         if let (WorldFx::Distort, Some(t)) = (sb.fx, tangents) {
-                            pass.vertices(1, t.slice(..));
+                            pass.set_vertex_buffer(1, t.slice(..));
                         }
                         *bound = Some(key);
                         *groups = WorldGroups::default();
@@ -240,7 +240,7 @@ impl Renderer {
                         Some(world.stage_offset(sb.slot)),
                         &self.census,
                     );
-                    DrawSink::draw(pass, draw.first..draw.first + draw.count);
+                    pass.draw_indexed(draw.first..draw.first + draw.count, 0, 0..1);
                     tally(&self.census, |c| c.world += 1);
                     return;
                 }
@@ -252,7 +252,7 @@ impl Renderer {
             DrawRef::Legacy(want) => {
                 enc.break_run(pass, draws);
                 if *bound != Some(Bound::Legacy(want)) {
-                    pass.pipeline(match want {
+                    pass.set_pipeline(match want {
                         Pass::Opaque => &self.pipeline,
                         Pass::Solid => &self.solid_pipeline,
                         Pass::Prop { culled, solid } => {
@@ -309,16 +309,16 @@ impl Renderer {
                     // leaves a run open, so a draw that is not kept finds
                     // none to change the state under.
                     let kept = !lit.water && matches!(*bound, Some(Bound::Lit(.., false, _)));
-                    // a run sets its own pipeline
+                    // a run sets and counts its own pipeline
                     if water.is_some() {
-                        pass.pipeline(pipeline);
+                        pass.set_pipeline(pipeline);
+                        tally(&self.census, |c| c.pipelines += 1);
                     }
                     if !kept {
-                        pass.vertices(1, c2.tangent_buf.slice(..));
+                        pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
                         *groups = WorldGroups::default();
                     }
                     *bound = Some(key);
-                    tally(&self.census, |c| c.pipelines += 1);
                 }
                 if let Some(w) = water {
                     let mat = &w.material_bgs[lit.material as usize];
@@ -343,11 +343,11 @@ impl Renderer {
                         base_vertex: 0,
                         first_instance: world.record(set, sb_idx),
                     };
-                    enc.draw(pass, draws, &world.geometry(), &key, args);
-                    tally(&self.census, |c| match depth {
-                        Depth::Prepass | Depth::FloatZ => c.prepass_world += 1,
-                        _ => c.world += 1,
-                    });
+                    let kind = match depth {
+                        Depth::Prepass | Depth::FloatZ => DrawKind::PrepassWorld,
+                        _ => DrawKind::World,
+                    };
+                    enc.draw(pass, draws, &world.geometry(), (&key, kind), args);
                     return;
                 }
             }
@@ -356,7 +356,7 @@ impl Renderer {
                 let sb = &world.stage_batches[sb_idx as usize];
                 let key = Bound::Stage(sb.variant, sb.two_sided, sb.offset());
                 if *bound != Some(key) {
-                    pass.pipeline(self.stage_pipeline(sb.variant, sb.two_sided, sb.offset()));
+                    pass.set_pipeline(self.stage_pipeline(sb.variant, sb.two_sided, sb.offset()));
                     *bound = Some(key);
                     *groups = WorldGroups::default();
                     tally(&self.census, |c| c.pipelines += 1);
@@ -372,7 +372,7 @@ impl Renderer {
                 );
             }
         }
-        DrawSink::draw(pass, draw.first..draw.first + draw.count);
+        pass.draw_indexed(draw.first..draw.first + draw.count, 0, 0..1);
         tally(&self.census, |c| match depth {
             Depth::Prepass | Depth::FloatZ => c.prepass_world += 1,
             _ => c.world += 1,
@@ -381,7 +381,8 @@ impl Renderer {
 
     /// The scene pass's world items `items` (each a `SortedItem::World`)
     /// into `sink`, the lit ones into `enc`'s runs, from what `at` left
-    /// bound, or from nothing: then the world's buffers bind first. Returns
+    /// bound, or from nothing: then the open run (an entity one) ends and
+    /// the world's buffers bind first. Returns
     /// what the last draw left bound; the last run stays open. `fx_ready`
     /// is [`Self::emit_world_draw`]'s; `equal` picks the draws the depth
     /// prepass laid down, whose colour draws under EQUAL.
@@ -400,6 +401,7 @@ impl Renderer {
         dlights: bool,
     ) -> WorldRunState {
         let mut at = at.unwrap_or_else(|| {
+            enc.flush(sink, draws);
             enc.bind(sink, &world.geometry(), Geometry::World);
             WorldRunState::default()
         });
@@ -422,7 +424,7 @@ impl Renderer {
                             at: &mut WorldRunState| {
                 if at.set != Some(set) {
                     enc.flush(sink, draws);
-                    DrawSink::group(sink, 0, cam, None);
+                    sink.set_bind_group(0, cam, &[]);
                     tally(&self.census, |c| c.bind_groups += 1);
                     at.set = Some(set);
                 }
@@ -459,7 +461,7 @@ impl Renderer {
                 bind_cam(sink, enc, draws, &mut at);
                 let n = self.emit_batch_dlights(sink, world, set, batch, time);
                 enc.note_dlights(batch, n);
-                sink.indices(world.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                sink.set_index_buffer(world.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 at.bound = None;
                 at.groups = WorldGroups::default();
             }
@@ -550,7 +552,6 @@ impl Renderer {
         pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
         tally(&self.census, |c| c.bind_groups += 2);
         let geo = world.geometry();
-        let mut last_pipe = None;
         let mut n = 0;
         let mut k = 0;
         while k < ranges.len() {
@@ -581,12 +582,7 @@ impl Renderer {
                 base_vertex: 0,
                 first_instance: rec,
             };
-            if last_pipe != Some((two_sided, atest.is_some())) {
-                last_pipe = Some((two_sided, atest.is_some()));
-                tally(&self.census, |c| c.pipelines += 1);
-            }
-            enc.draw(pass, draws, &geo, &key, args);
-            tally(&self.census, |c| c.prepass_world += 1);
+            enc.draw(pass, draws, &geo, (&key, DrawKind::PrepassWorld), args);
             n += 1;
         }
         n
@@ -602,8 +598,8 @@ impl Renderer {
     /// ([`takes_floatz`], alpha-tested ones among them), and every draw
     /// writes the view depth into the feather's R32F target, as 1.7's
     /// prepass writes `floatZ` (`R_DepthPrepassCallback`, iw3mp.exe
-    /// 0x658f40). The world's draws go as multi-draw runs; the entities'
-    /// replay from `bundles` when given.
+    /// 0x658f40). The world's and the entities' draws go as multi-draw
+    /// runs.
     pub(super) fn encode_depth_prepass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -616,7 +612,6 @@ impl Renderer {
             load,
         }: PrepassParts,
         time: ShaderClock,
-        bundles: Option<&mut WorldBundles>,
     ) -> usize {
         let Some(world) = &self.world else {
             return 0;
@@ -715,45 +710,33 @@ impl Renderer {
                 n += 1;
             }
         }
-        // the entities bind their own state, and a bundle leaves none
+        if ents {
+            n += self.encode_prepass_ents(pass, (&mut enc, draws), ent_draws, floatz, depth);
+        }
         enc.break_run(pass, draws);
-        tally(&self.census, |c| c.multidraws += enc.multidraws);
-        if !ents {
-            return n;
-        }
-        match bundles {
-            Some(b) => {
-                let mut rec = Recording::default();
-                n += self.encode_prepass_ents(&mut rec, ent_draws, floatz, depth);
-                b.draw(
-                    pass,
-                    &self.device,
-                    rec,
-                    crate::frame_prof::Count::EntBundled,
-                );
-            }
-            None => n += self.encode_prepass_ents(pass, ent_draws, floatz, depth),
-        }
+        tally(&self.census, |c| *c += enc.census);
         n
     }
 
     /// The depth prepass's entity surfaces ([`Renderer::encode_depth_prepass`])
-    /// into `sink`, binding all they read. Returns the draws.
+    /// as `enc`'s runs, binding the groups they read once the open run
+    /// ends. Returns the draws.
     pub(super) fn encode_prepass_ents(
         &self,
-        sink: &mut impl DrawSink,
+        pass: &mut wgpu::RenderPass<'_>,
+        (enc, draws): (&mut RunEncoder, &mut FrameDraws),
         ent_draws: &[EntDraw],
         floatz: bool,
         depth: Depth,
     ) -> usize {
         let mut n = 0;
         let dynamic = &self.dynamic;
-        sink.group(0, &self.camera_bg, None);
-        sink.group(1, &self.tables.group, None);
-        sink.group(2, &dynamic.bone_bg, None);
+        enc.flush(pass, draws);
+        pass.set_bind_group(0, &self.camera_bg, &[]);
+        pass.set_bind_group(1, &self.tables.group, &[]);
+        pass.set_bind_group(2, &dynamic.bone_bg, &[]);
         tally(&self.census, |c| c.bind_groups += 3);
-        sink.vertices(0, dynamic.pool.vertex().slice(..));
-        sink.indices(dynamic.pool.index().slice(..), wgpu::IndexFormat::Uint16);
+        let geo = dynamic.pool.geometry();
         // (instance, surface) of every entity surface the prepass takes
         let mut surfs: Vec<(u32, u32)> = ent_draws
             .iter()
@@ -773,132 +756,104 @@ impl Renderer {
         if self.draw_joins {
             surfs.sort_unstable();
         }
-        let rigid = |skin: &EntSkin| skin.stages.first().is_some_and(|st| st.rigid);
-        let mut bound = EntBound::default();
         let mut k = 0;
         while k < surfs.len() {
             let (i, s) = surfs[k];
-            let first = k;
-            k += 1;
-            let model_at = dynamic.instances[i as usize].0;
-            let model = &dynamic.models[model_at];
-            let skin = &model.skins[s as usize];
+            let model = &dynamic.models[dynamic.instances[i as usize].0];
             let vm = &model.vm;
             let surf = &vm.surfaces[s as usize];
-            let mut end = surf.first_index + surf.index_count;
-            if self.draw_joins && rigid(skin) {
-                while let Some(&(i2, s2)) = surfs.get(k)
-                    && i2 == i
-                    && let Some(next) = vm.surfaces.get(s2 as usize)
-                    && rigid(&model.skins[s2 as usize])
-                    && next.base_vertex == surf.base_vertex
-                    && next.first_index == end
-                {
-                    end += next.index_count;
-                    k += 1;
-                }
-            }
-            // the next instances of the model that repeat these surfaces
-            // draw in the same call, in the same order
-            let r = match self.draw_joins {
-                true => prepass_instances(&surfs, (first, k - first), |i| {
-                    dynamic.instances[i as usize].0
-                }),
-                false => 1,
-            };
-            k = first + r * (k - first);
+            let join = prepass_join(
+                &surfs,
+                k,
+                (&vm.surfaces, &model.skins),
+                |i| dynamic.instances[i as usize].0,
+                self.draw_joins,
+            );
             draw_ent_stages(
-                sink,
+                pass,
+                (&mut *enc, &mut *draws),
+                &geo,
                 &dynamic.materials,
                 &self.tables.ent_records,
-                vm.skin_images[surf.bind_group],
-                skin,
-                surf,
-                (surf.first_index..end, i..i + r as u32),
-                &mut bound,
+                (
+                    vm.skin_images[surf.bind_group],
+                    &model.skins[s as usize],
+                    surf.base_vertex,
+                ),
+                &join,
                 depth,
-                &self.census,
             );
+            k += join.items;
             n += 1;
         }
         n
     }
 
-    /// The scene pass's entity surface items `items[from..end]` (no gun)
-    /// into `sink`, each run [`ent_run`] joins (never across `stops`) one
-    /// draw over the instances [`ent_instances`] repeats it on, from what
-    /// `at` left bound, or from nothing: then the camera, tables and bone
-    /// groups and the geometry pool bind first. `equal` picks the skins whose
-    /// first stage the depth prepass laid down, drawn under EQUAL. Returns
-    /// what the last draw left bound and the item after it.
+    /// The scene pass's entity surface items `items[from..end]` (no gun) as
+    /// `enc`'s runs, each [`ent_join`] one draw (never across `stops`).
+    /// Unless `bound`, the open run (a world one) ends and the camera,
+    /// tables and bone groups bind first; the runs bind the geometry pool.
+    /// `equal` picks the skins whose first stage the depth prepass laid
+    /// down, drawn under EQUAL. Returns the item after the last drawn.
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn encode_ent_items(
         &self,
-        sink: &mut impl DrawSink,
+        pass: &mut wgpu::RenderPass<'_>,
+        (enc, draws): (&mut RunEncoder, &mut FrameDraws),
         items: &[SortedItem],
         (from, end): (usize, usize),
         ent_draws: &[EntDraw],
         stops: &[Option<usize>],
-        at: Option<EntRunState>,
+        bound: bool,
         equal: impl Fn(&EntSkin) -> bool,
-    ) -> (EntRunState, usize) {
+    ) -> usize {
         let dynamic = &self.dynamic;
-        let mut at = at.unwrap_or_else(|| {
-            sink.group(0, &self.camera_bg, None);
-            sink.group(1, &self.tables.group, None);
-            sink.group(2, &dynamic.bone_bg, None);
+        if !bound {
+            enc.flush(pass, draws);
+            pass.set_bind_group(0, &self.camera_bg, &[]);
+            pass.set_bind_group(1, &self.tables.group, &[]);
+            pass.set_bind_group(2, &dynamic.bone_bg, &[]);
             tally(&self.census, |c| c.bind_groups += 3);
-            sink.vertices(0, dynamic.pool.vertex().slice(..));
-            sink.indices(dynamic.pool.index().slice(..), wgpu::IndexFormat::Uint16);
-            EntRunState::default()
-        });
+        }
+        let geo = dynamic.pool.geometry();
         let mut j = from;
         while j < end {
             let SortedItem::Model(mi) = items[j] else {
                 unreachable!("an entity run holds entity items")
             };
             let d = &ent_draws[mi];
-            let model_at = dynamic.instances[d.inst as usize].0;
-            let model = &dynamic.models[model_at];
+            let model = &dynamic.models[dynamic.instances[d.inst as usize].0];
             let vm = &model.vm;
             let surf = &vm.surfaces[d.surf as usize];
-            let n = ent_run(items, j, ent_draws, (&vm.surfaces, &model.skins), stops);
-            let last = &vm.surfaces[d.surf as usize + n - 1];
+            let join = ent_join(
+                items,
+                j,
+                ent_draws,
+                (&vm.surfaces, &model.skins),
+                |i| dynamic.instances[i as usize].0,
+                stops,
+                self.draw_joins,
+            );
             let skin = &model.skins[d.surf as usize];
-            let r = match self.draw_joins {
-                true => ent_instances(
-                    items,
-                    (j, n),
-                    ent_draws,
-                    |i| dynamic.instances[i as usize].0,
-                    skin.stages.len() == 1,
-                    stops,
-                ),
-                false => 1,
-            };
             // a run is one skin, so one answer for all of it
             let depth = match equal(skin) {
                 true => Depth::Equal,
                 false => Depth::Plain,
             };
             draw_ent_stages(
-                sink,
+                pass,
+                (&mut *enc, &mut *draws),
+                &geo,
                 &dynamic.materials,
                 &self.tables.ent_records,
-                vm.skin_images[surf.bind_group],
-                skin,
-                surf,
-                (
-                    surf.first_index..last.first_index + last.index_count,
-                    d.inst..d.inst + r as u32,
-                ),
-                &mut at.bound,
+                (vm.skin_images[surf.bind_group], skin, surf.base_vertex),
+                &join,
                 depth,
-                &self.census,
             );
             crate::frame_prof::count(crate::frame_prof::Count::EntDraws, 1);
-            j += n * r;
+            j += join.items;
         }
-        (at, j)
+        j
     }
 
     /// The dlight runs of the batches and the lights of the mark runs
@@ -907,7 +862,7 @@ impl Renderer {
     /// draws.
     pub(super) fn emit_held_dlights(
         &self,
-        sink: &mut impl DrawSink,
+        sink: &mut wgpu::RenderPass<'_>,
         world: &WorldGpu,
         world_list: &[WorldItem],
         items: &[SortedItem],
@@ -929,13 +884,13 @@ impl Renderer {
                         .is_none_or(|n| n.src != fd.src);
                     if last_stage && !Self::dlight_runs_of(world, set, batch).is_empty() {
                         // a mark's lights bind their own vertices
-                        sink.vertices(0, world.vertex_buf.slice(..));
-                        sink.group(0, cam, None);
+                        sink.set_vertex_buffer(0, world.vertex_buf.slice(..));
+                        sink.set_bind_group(0, cam, &[]);
                         self.emit_batch_dlights(sink, world, set, batch, time);
                     }
                 }
                 SortedItem::Mark(ri) => {
-                    sink.group(0, &self.camera_bg, None);
+                    sink.set_bind_group(0, &self.camera_bg, &[]);
                     mark_draws +=
                         self.marks
                             .draw_dlights(sink, ri, time, &self.frame_dlights, &self.dlight);
@@ -943,7 +898,7 @@ impl Renderer {
                 SortedItem::Model(_) | SortedItem::Fx(_) => {}
             }
         }
-        sink.group(0, &self.camera_bg, None);
+        sink.set_bind_group(0, &self.camera_bg, &[]);
         mark_draws
     }
 
@@ -954,7 +909,7 @@ impl Renderer {
     /// dlight indices bound; returns its draws.
     pub(super) fn emit_batch_dlights(
         &self,
-        sink: &mut impl DrawSink,
+        sink: &mut wgpu::RenderPass<'_>,
         world: &WorldGpu,
         set: usize,
         batch: u32,
@@ -965,21 +920,21 @@ impl Renderer {
             return 0;
         }
         let mut n = 0;
-        sink.vertices(1, world.s_axis_buf.slice(..));
-        sink.indices(world.dlight_index_buf.slice(..), wgpu::IndexFormat::Uint32);
+        sink.set_vertex_buffer(1, world.s_axis_buf.slice(..));
+        sink.set_index_buffer(world.dlight_index_buf.slice(..), wgpu::IndexFormat::Uint32);
         let mut bound = None;
         for run in runs {
-            sink.group(
+            sink.set_bind_group(
                 3,
                 &self.dlight.bg,
-                Some((u64::from(run.light) * self.dlight.stride) as u32),
+                &[(u64::from(run.light) * self.dlight.stride) as u32],
             );
             tally(&self.census, |c| c.bind_groups += 1);
             for &db in &world.dlights_of_batch[batch as usize] {
                 let d = &world.dlight_batches[db as usize];
                 let key = (d.blend, d.two_sided, d.bias);
                 if bound != Some(key) {
-                    sink.pipeline(self.dlight.pipeline(d.blend, d.two_sided, d.bias));
+                    sink.set_pipeline(self.dlight.pipeline(d.blend, d.two_sided, d.bias));
                     bound = Some(key);
                     tally(&self.census, |c| c.pipelines += 1);
                 }
@@ -987,13 +942,9 @@ impl Renderer {
                     c.bind_groups += 2;
                     c.dlights += 1;
                 });
-                sink.group(1, d.mat.bind_group(time), None);
-                sink.group(
-                    2,
-                    d.stage.bind_group(time),
-                    Some(world.stage_offset(d.slot)),
-                );
-                sink.draw(run.draw.first..run.draw.first + run.draw.count);
+                sink.set_bind_group(1, d.mat.bind_group(time), &[]);
+                sink.set_bind_group(2, d.stage.bind_group(time), &[world.stage_offset(d.slot)]);
+                sink.draw_indexed(run.draw.first..run.draw.first + run.draw.count, 0, 0..1);
                 n += 1;
             }
         }

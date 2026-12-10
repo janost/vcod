@@ -52,8 +52,10 @@ writes per drawn frame:
   triangles, visible soups, and later additions: `entdraws` (7),
   `feathered` (19), `pipelines`, `bindgroups` (21), `bundled`,
   `rebundled` (31), `calls`, `shadowdraws`, `huddraws` (38), `entcalls`,
-  `entbundled`, `prebundled` (40). `bundled` and `prebundled` read 0 since
-  the world draws as multi-draw runs (31).
+  `entbundled`, `prebundled` (40), `skippeddraws`, `multidraws` (53).
+  Since the entity runs became multi-draws (53) the four bundle counts
+  are gone; older profiles keep their columns, which `cod4_perf.py`
+  reads by the header.
 - A few frames late, GPU ms per pass group off timestamps between passes
   (needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`): `vcshadow` (vc_shadows),
   `cookies`, `sunshadow`, the main scene as `opaque` (main pass up to the
@@ -2063,6 +2065,10 @@ What is left:
    main pass, the gun's left out), `entbundled` (from a bundle) and
    `prebundled` (prepass world draws from a bundle, 0 since the world
    draws as multi-draw runs, 31).
+3. Since 2026-12-10 the entity runs draw as multi-draw runs in every
+   game (53). `WorldBundles`, `bundles.rs`, `DrawSink`,
+   `VCOD_ENT_BUNDLES` and the bundle counts are gone. This section is
+   their history.
 
 How often the lists hold (lavapipe, mp_crossfire, the last two thirds of
 each run). VERIFIED (lavapipe, ours):
@@ -2095,7 +2101,8 @@ reading `encode`, `finish`, `submit`, `calls`, `entcalls`, `entbundled`,
 `prebundled`, `rebundled`; then the held view. If the fight's `finish`
 rises with it on, bundles are made more often than they replay, and the
 fix is a longer hold before a bundle, not the per-body split. The frames
-with bundles off match those with them on, on a card (43).
+with bundles off match those with them on, on a card (43). Moot since
+53: the bundles are gone.
 
 ## 41. The map's dynamic entities
 

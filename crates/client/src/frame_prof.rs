@@ -102,14 +102,11 @@ pub enum Count {
     Pipelines,
     /// Bind groups set in the depth prepass and the main scene pass.
     BindGroups,
-    /// World draws replayed from a render bundle (cod4-client-perf.md 31);
-    /// the world draws as multi-draws since, so it reads 0.
-    #[expect(dead_code, reason = "a profile column until the entity bundles go")]
-    Bundled,
-    /// Run bundles made anew because a run's commands changed.
-    Rebundled,
-    /// Draw calls in the depth prepass and the main scene pass, a bundle's
-    /// counted (cod4-client-perf.md 38).
+    /// `multi_draw_indexed_indirect` calls in the depth prepass and the
+    /// main scene pass: the lit world's and the entities' runs.
+    MultiDraws,
+    /// Draw calls in the depth prepass and the main scene pass, each draw
+    /// of a multi-draw counted (cod4-client-perf.md 38).
     Calls,
     /// Draw calls in CoD4's sun and spot shadow passes.
     ShadowDraws,
@@ -118,17 +115,11 @@ pub enum Count {
     /// Entity draw calls in the depth prepass and the main scene pass,
     /// the viewmodel's left out (cod4-client-perf.md 40).
     EntCalls,
-    /// Of `EntCalls`, those replayed from a render bundle.
-    EntBundled,
-    /// Depth prepass world draws replayed from a render bundle; the world
-    /// draws as multi-draws since, so it reads 0.
-    #[expect(dead_code, reason = "a profile column until the entity bundles go")]
-    PreBundled,
     /// Draws skipped because the frame's indirect args were past their reserve.
     SkippedDraws,
 }
 
-const COUNTS: usize = 20;
+const COUNTS: usize = 17;
 const COUNT_NAMES: [&str; COUNTS] = [
     "draws",
     "models",
@@ -141,14 +132,11 @@ const COUNT_NAMES: [&str; COUNTS] = [
     "feathered",
     "pipelines",
     "bindgroups",
-    "bundled",
-    "rebundled",
+    "multidraws",
     "calls",
     "shadowdraws",
     "huddraws",
     "entcalls",
-    "entbundled",
-    "prebundled",
     "skippeddraws",
 ];
 
