@@ -1860,8 +1860,9 @@ impl Renderer {
     /// the identity stands where the map put it and draws with the world;
     /// any other draws its own soups through a camera carrying its pose
     /// (its lit draws through its `transforms` row), so both keep the
-    /// baked lightmap, as retail's brush model ref entity does. A submodel not listed, one whose entity is not in the snapshot,
-    /// draws nowhere: retail's world draw holds model 0's surfaces only.
+    /// baked lightmap, as retail's brush model ref entity does. A submodel
+    /// not listed, one whose entity is not in the snapshot, draws nowhere:
+    /// retail's world draw holds model 0's surfaces only.
     pub fn set_submodels(&mut self, models: &[(usize, glam::Mat4)]) {
         let Some(world) = &mut self.world else {
             return;

@@ -1176,7 +1176,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         draw_harness_probes(device, queue, wgsl, sets, maps, params, &[[[0; 4]; 6]], &[])
     }
 
-    /// [`draw_harness_with`] with `t_probes` a cube array of 8 x 8 faces
+    /// [`draw_harness_with`] with `ent_probes` a cube array of 8 x 8 faces
     /// of one colour each, `probes[layer][face]` in D3D's face order (one
     /// texel would blend its neighbours across the seams), and the entity
     /// volume holding `blocks` from block 0 on; binding 7 the light grid

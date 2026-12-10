@@ -2042,7 +2042,8 @@ pub(super) type BindSkin<'a> = &'a mut dyn FnMut(&str) -> (wgpu::BindGroup, Hand
 /// `None` when nothing is drawable (empty buffers are invalid to create).
 /// `bind_skin` gives a skin name's image group and bucket handle, called
 /// once per skin the upload binds, in surface order; `None` (a view model
-/// part) binds none. `bones` makes the view model's own bone buffer. A surface whose skin `sprite` names goes up encoded for
+/// part) binds none. `bones` makes the view model's own bone buffer. A
+/// surface whose skin `sprite` names goes up encoded for
 /// `dynamic_model.wgsl`'s sprite step ([`encode_entity_sprite`]).
 pub(super) fn upload_vm_model(
     device: &wgpu::Device,

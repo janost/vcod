@@ -584,7 +584,7 @@ impl Cod2World {
         &self.floatz[&(two_sided, atest)]
     }
 
-    /// Whether material group `material`'s vertices wave as a flag.
+    /// Whether material record `material`'s vertices wave as a flag.
     pub fn waves(&self, material: u32) -> bool {
         self.waves[material as usize]
     }

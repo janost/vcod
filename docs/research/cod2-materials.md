@@ -1067,8 +1067,9 @@ What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
   the detail scale riding the stage's unused eye offset. The model vertex
   carries the xmodel's tangent and binormal through the base pose
   (`model::Vertex::tangent`), skinned as the normal is. A probe stage's
-  normal, specular and detail maps load raw (no texture gamma) into its
-  group 3 beside `$specularity` (`EntityMaterials::param_groups`).
+  normal, specular and detail maps load raw (no texture gamma) as
+  image handles in its `StageRecord::maps` (`entity_material.rs`), beside
+  `$specularity`.
   `probe_stage_lights_a_normal_mapped_sphere_as_the_hlsl_does` and
   `objective_pulse_matches_the_hlsl` (`cod2_light.rs`) draw both on a
   software adapter and match a CPU evaluation of the HLSL within 2 of

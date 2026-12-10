@@ -1,8 +1,8 @@
 // CoD2's model techniques (docs/research/cod2-materials.md 9.2, 9.4), shared
 // by dynamic_model.wgsl and viewmodel.wgsl, which declare `LightSet`,
 // `light_float` and the samplers. The drawn stage comes through accessors
-// the includer defines (stage_uniform.wgsl's over group 3, dynamic_model's
-// over the tables): `stage_skip(i)` (StageParams' tcGen vector slot `i`),
+// the includer defines (stage_uniform.wgsl's over group 3,
+// stage_record.wgsl's over the tables): `stage_skip(i)` (StageParams' tcGen vector slot `i`),
 // `map_normal`, `map_spec` and `map_detail` (its maps sampled as
 // `sample_image` samples, flat, black and grey where the material has
 // none), `specularity` (`$specularity` through the linear clamp sampler),
@@ -212,7 +212,7 @@ fn objective_colour(tex: vec4<f32>, n: vec3<f32>, fwd: vec3<f32>, game_time: f32
 // A CoD4 entity's set (entity_light::pack_cod4, cod4-world.md 3.3): the
 // sun's colour in the ambient (w -2), light 0's pos the unit vector toward
 // the sun with identityLight in w, light 0's diffuse.y its reflection
-// probe's layer and .zw its block's centre in `t_model_lighting`
+// probe's layer and .zw its block's centre in `ent_volume`
 // (`baseLightingCoords`).
 
 // The frame's entity model lighting volume, `ent_volume`
