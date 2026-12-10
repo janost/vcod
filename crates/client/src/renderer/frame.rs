@@ -988,7 +988,8 @@ impl Renderer {
                             _ => {
                                 pass.set_viewport(0.0, 0.0, vw, vh, 0.0, VM_DEPTH_RANGE);
                                 pass.set_bind_group(0, &vmp.uniform_bg, &[]);
-                                tally(&self.census, |c| c.bind_groups += 1);
+                                pass.set_bind_group(1, &self.tables.group, &[]);
+                                tally(&self.census, |c| c.bind_groups += 2);
                                 (false, EntBound::default())
                             }
                         };
@@ -1006,7 +1007,8 @@ impl Renderer {
                         draw_vm_stages(
                             &mut pass,
                             &self.dynamic.materials,
-                            &model.bind_groups[surf.bind_group],
+                            &self.tables.ent_records,
+                            vmp.images[d.inst as usize][d.surf as usize],
                             &vmp.skins[d.inst as usize][d.surf as usize],
                             surf,
                             surf.first_index..surf.first_index + surf.index_count,
@@ -1968,17 +1970,21 @@ impl Renderer {
     }
 
     /// Empties the entity records and grows the table to what `ent_draws`
-    /// can push this frame: each draw's stages in the scene pass and its
-    /// first in the depth prepass. The view model pushes none yet. The
-    /// stage rows a load pushed grow their table too.
+    /// can push this frame: each draw's stages in the scene pass and an
+    /// entity's first in the depth prepass, which the view model skips.
+    /// The stage rows a load pushed grow their table too.
     fn reserve_ent_records(&mut self, ent_draws: &[EntDraw]) {
         let d = &self.dynamic;
         let bound: usize = ent_draws
             .iter()
-            .filter(|e| !e.gun)
-            .map(|e| {
-                let model = &d.models[d.instances[e.inst as usize].0];
-                model.skins[e.surf as usize].stages.len() + 1
+            .map(|e| match e.gun {
+                true => self.vm_pass.skins[e.inst as usize][e.surf as usize]
+                    .stages
+                    .len(),
+                false => {
+                    let model = &d.models[d.instances[e.inst as usize].0];
+                    model.skins[e.surf as usize].stages.len() + 1
+                }
             })
             .sum();
         let records = self.tables.ent_records.get_mut();

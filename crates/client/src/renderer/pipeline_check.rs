@@ -1452,6 +1452,59 @@ fn cod1_lazy_model_after_first_frame_draws_its_skin() {
     assert_ne!(skinned, white, "the body draws its skin");
 }
 
+/// The kar98k view model on mp_carentan keeps its skins through two map
+/// loads with no new `set_viewmodel`, as a client keeps its gun: each load
+/// empties the tables' buckets, and mp_brecourt's images take the layers
+/// the gun's had. Back on mp_carentan the frame is the first one, and the
+/// gun's images forced white change it.
+#[test]
+fn cod1_view_model_keeps_its_skins_through_map_loads() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    let map = |name: &str| {
+        let data = fs.read(&format!("maps/mp/{name}.bsp")).expect(name);
+        vcod_common::mapworld::load(&data).unwrap()
+    };
+    let carentan = map("mp_carentan");
+    r.load_world(&carentan, &fs).unwrap();
+    let (eye, yaw) = spawn_eye(&carentan);
+    let (models, _) = crate::viewmodel::load_view_weapon(&fs, "kar98k_mp", None).unwrap();
+    r.set_viewmodel(&fs, &models);
+    let bone_sets: Vec<_> = models
+        .iter()
+        .map(|m| vec![glam::Mat4::IDENTITY; m.bones.len().max(1)])
+        .collect();
+    let shot = |r: &mut Renderer| {
+        let vm = || {
+            Some(VmDraw {
+                transform: glam::Mat4::IDENTITY,
+                light_origin: eye,
+                fov_x: 0.0,
+                bone_sets: bone_sets.clone(),
+            })
+        };
+        draw_frames(r, &fs, (eye, yaw), &[], vm);
+        r.read_offscreen().expect("offscreen target").2
+    };
+    let first = shot(&mut r);
+    r.load_world(&map("mp_brecourt"), &fs).unwrap();
+    r.load_world(&carentan, &fs).unwrap();
+    let again = shot(&mut r);
+    assert_clean(&errors, "CoD1 view model after map loads");
+    assert!(first == again, "the gun draws as before the loads");
+    for images in &mut r.vm_pass.images {
+        images.fill(WHITE);
+    }
+    let white = shot(&mut r);
+    assert!(first != white, "the gun draws its skins");
+}
+
 /// The front end with no map loaded, single-sampled as CoD2 runs by
 /// default (`r_aaSamples` 1): the HUD draws in the pass that carries the
 /// depth target, so its pipeline must name the depth format too.

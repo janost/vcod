@@ -59,42 +59,7 @@ struct LightSet {
 // The frame's light sets; an instance names its own.
 @group(2) @binding(1) var<storage, read> light_sets: array<LightSet>;
 
-// The drawn record's stage row: set at each entry point, read by the
-// accessors below and through `&stages[cur_stage].params` at use.
-var<private> cur_stage: u32;
-
-// cod2_model.wgsl's and deform.wgsl's stage accessors.
-fn stage_skip(i: u32) -> vec4<f32> {
-    return stages[cur_stage].params.skip[i];
-}
-
-fn map_normal(uv: vec2<f32>, flags: u32) -> vec4<f32> {
-    return sample_handle(stages[cur_stage].maps[0], uv, flags);
-}
-
-fn map_spec(uv: vec2<f32>, flags: u32) -> vec4<f32> {
-    return sample_handle(stages[cur_stage].maps[1], uv, flags);
-}
-
-fn map_detail(uv: vec2<f32>, flags: u32) -> vec4<f32> {
-    return sample_handle(stages[cur_stage].maps[2], uv, flags);
-}
-
-fn specularity(uv: vec2<f32>) -> f32 {
-    return img(IMG_SPECULARITY, s_lin_clamp, uv).r;
-}
-
-fn deform_kind(i: u32) -> u32 {
-    return stages[cur_stage].params.deform_kinds[i];
-}
-
-fn deform_wave(i: u32) -> vec4<f32> {
-    return stages[cur_stage].params.deform[i];
-}
-
-fn deform_ext(i: u32) -> vec4<f32> {
-    return stages[cur_stage].params.deform_ext[i];
-}
+// The drawn record's stage row and its accessors: stage_record.wgsl.
 
 // @region light_model
 const F_AF_GT0: u32 = 16u;

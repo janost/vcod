@@ -147,14 +147,11 @@ impl EntSorted {
 }
 
 /// What a run of entity draws left bound: the pipeline (a stage's index,
-/// or a prepass one's `usize::MAX - n`), and since that pipeline the view
-/// model's image group address and stage parameters' group and offset, so
-/// a draw rebinds only what changed (cod4-client-perf.md 38).
+/// or a prepass one's `usize::MAX - n`), so a draw rebinds it only when it
+/// changes (cod4-client-perf.md 38).
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct EntBound {
     pub(super) pipeline: Option<usize>,
-    pub(super) image: Option<usize>,
-    pub(super) params: Option<(usize, u32)>,
 }
 
 /// The record of instance `inst` drawn with stage `st`, whose row in
@@ -237,18 +234,12 @@ pub(super) fn draw_ent_stages(
             ),
         };
         let n = recs.len() as u32;
-        let Some(first) = records.borrow_mut().push_reserved(recs) else {
-            static SKIPPED: std::sync::Once = std::sync::Once::new();
-            SKIPPED
-                .call_once(|| log::warn!("entity records past the frame's reserve; draws skipped"));
+        let Some(first) = push_records(records, recs) else {
             continue;
         };
         if bound.pipeline != Some(key) {
             pass.pipeline(pipeline);
-            *bound = EntBound {
-                pipeline: Some(key),
-                ..EntBound::default()
-            };
+            bound.pipeline = Some(key);
             tally(census, |c| c.pipelines += 1);
         }
         pass.draw_inst(indices.clone(), surf.base_vertex, first..first + n);
@@ -259,45 +250,47 @@ pub(super) fn draw_ent_stages(
     }
 }
 
-/// The view model's [`draw_ent_stages`] over one part's surface, binding
-/// each stage's image group (`skin_bg` the surface's skin) and params.
+/// `recs` pushed into `records` within the frame's reserve: the first
+/// one's index, or `None` (warned once) when they do not fit and the draw
+/// is skipped.
+fn push_records(
+    records: &std::cell::RefCell<Table<EntRecord>>,
+    recs: impl ExactSizeIterator<Item = EntRecord>,
+) -> Option<u32> {
+    let first = records.borrow_mut().push_reserved(recs);
+    if first.is_none() {
+        static SKIPPED: std::sync::Once = std::sync::Once::new();
+        SKIPPED.call_once(|| log::warn!("entity records past the frame's reserve; draws skipped"));
+    }
+    first
+}
+
+/// The view model's [`draw_ent_stages`] over one part's surface: each
+/// stage pushes one record (`image` the surface's skin image; the view
+/// model has no instance) and draws it.
+#[expect(clippy::too_many_arguments)]
 pub(super) fn draw_vm_stages(
     pass: &mut impl DrawSink,
     mats: &EntityMaterials,
-    skin_bg: &wgpu::BindGroup,
+    records: &std::cell::RefCell<Table<EntRecord>>,
+    image: Handle,
     skin: &EntSkin,
     surf: &VmSurface,
     indices: std::ops::Range<u32>,
     bound: &mut EntBound,
     census: &std::cell::Cell<PassCensus>,
 ) {
-    for st in &skin.stages {
-        let key = st.pipeline;
+    for (si, recs) in stage_records(skin, image, 0..1, Depth::Plain) {
+        let Some(first) = push_records(records, recs) else {
+            continue;
+        };
+        let key = skin.stages[si].pipeline;
         if bound.pipeline != Some(key) {
             pass.pipeline(&mats.pipelines[key].1[EntPass::View as usize]);
-            *bound = EntBound {
-                pipeline: Some(key),
-                ..EntBound::default()
-            };
+            bound.pipeline = Some(key);
             tally(census, |c| c.pipelines += 1);
         }
-        let image = match st.image {
-            StageImage::Skin => skin_bg,
-            StageImage::Own(h) => mats.own_group(h),
-        };
-        let image_key = Some(std::ptr::from_ref(image) as usize);
-        if bound.image != image_key {
-            pass.group(1, image, None);
-            bound.image = image_key;
-            tally(census, |c| c.bind_groups += 1);
-        }
-        let params = (st.params, (u64::from(st.slot) * ENT_STAGE_STRIDE) as u32);
-        if bound.params != Some(params) {
-            pass.group(3, &mats.param_groups[params.0], Some(params.1));
-            bound.params = Some(params);
-            tally(census, |c| c.bind_groups += 1);
-        }
-        pass.draw_inst(indices.clone(), surf.base_vertex, 0..1);
+        pass.draw_inst(indices.clone(), surf.base_vertex, first..first + 1);
         tally(census, |c| c.gun += 1);
     }
 }
@@ -436,7 +429,8 @@ pub(super) struct VmSurface {
     /// neighbouring surfaces on one skin draw as one range
     /// ([`ent_run`]); a bigger one keeps each surface's indices unrebased.
     pub(super) base_vertex: i32,
-    /// Its skin's index into `VmModel::bind_groups` and `skin_images`.
+    /// Its skin's index among the model's distinct skins, into
+    /// `VmModel::bind_groups` and `skin_images` where they are filled.
     pub(super) bind_group: usize,
     /// Its index in the `model::Surface`s it was uploaded from (an empty
     /// one uploads nothing).
@@ -447,12 +441,11 @@ pub(super) struct VmSurface {
 pub(super) struct VmModel {
     pub(super) vertex_buf: wgpu::Buffer,
     pub(super) index_buf: wgpu::Buffer,
-    /// One image group per distinct skin, for the view model and the
-    /// casters.
+    /// One image group per distinct skin, for the casters.
     pub(super) bind_groups: Vec<wgpu::BindGroup>,
     /// `bind_groups`' images in the tables' buckets, index for index, which
-    /// the scene's entity records name. The view model's are `WHITE`: it
-    /// binds its groups.
+    /// the scene's entity records name. Both are empty on a view model
+    /// part, whose images are a map's (`VmPass::images`).
     pub(super) skin_images: Vec<Handle>,
     pub(super) surfaces: Vec<VmSurface>,
     /// Per surface, its skin's name: the key of its material.
@@ -479,6 +472,12 @@ pub(super) struct VmPass {
     /// Per model, per surface, its material; empty until resolved against
     /// this map's entity materials.
     pub(super) skins: Vec<Vec<Rc<EntSkin>>>,
+    /// Per model, per surface, its skin image, resolved with `skins`.
+    pub(super) images: Vec<Vec<Handle>>,
+    /// The skins' images in the tables' buckets, by name, uploaded once a
+    /// map: the buckets forget them at [`Renderer::unload_world`], which
+    /// `cache`'s parts outlive.
+    pub(super) skin_images: HashMap<String, Handle>,
     /// Every viewmodel part uploaded so far, keyed by [`vm_cache_key`], so a
     /// weapon switch back to a gun (and every gun's shared hands) skips the
     /// upload. Only one viewmodel draws at a time, so parts can share their
@@ -1125,10 +1124,7 @@ impl Renderer {
     pub fn set_viewmodel(&mut self, fs: &Pk3Fs, models: &[model::Model]) {
         let before = self.vm_pass.cache.len();
         self.prefetch_skins(fs, models.iter().flat_map(|m| m.materials()));
-        let uploaded: Vec<_> = models
-            .iter()
-            .filter_map(|m| self.vm_upload(fs, m))
-            .collect();
+        let uploaded: Vec<_> = models.iter().filter_map(|m| self.vm_upload(m)).collect();
 
         let surfaces: usize = uploaded.iter().map(|m| m.surfaces.len()).sum();
         log::debug!(
@@ -1147,8 +1143,19 @@ impl Renderer {
         self.vm_pass.first_uses
     }
 
-    /// The drawn viewmodel's materials, from this map's entity materials.
+    /// The drawn viewmodel's materials, from this map's entity materials,
+    /// and its skin images, this map's.
     pub(super) fn resolve_viewmodel_skins(&mut self, fs: &Pk3Fs) {
+        let names: Vec<Vec<String>> = self
+            .vm_pass
+            .models
+            .iter()
+            .map(|m| m.skins.clone())
+            .collect();
+        self.vm_pass.images = names
+            .iter()
+            .map(|skins| skins.iter().map(|s| self.vm_skin_image(fs, s)).collect())
+            .collect();
         let gamma = self.image_gamma;
         self.vm_pass.skins = self
             .vm_pass
@@ -1197,19 +1204,20 @@ impl Renderer {
         self.dynamic.materials.pipeline_count()
     }
 
-    /// Uploads viewmodel parts into the cache without drawing them, so a
-    /// later `set_viewmodel` of the same parts uploads nothing.
+    /// Uploads viewmodel parts into the cache and their skin images into
+    /// this map's without drawing them, so a later `set_viewmodel` of the
+    /// same parts uploads nothing.
     pub fn preload_viewmodel(&mut self, fs: &Pk3Fs, models: &[model::Model]) {
-        let fresh: Vec<&model::Model> = models
-            .iter()
-            .filter(|m| !self.vm_pass.cache.contains_key(&vm_cache_key(m)))
+        let skins: Vec<String> = drawn_skins(models.iter().map(|m| (m.surfaces(), m.materials())))
+            .into_iter()
+            .filter(|s| !self.vm_pass.skin_images.contains_key(s))
             .collect();
-        self.prepare_skins(
-            fs,
-            &drawn_skins(fresh.iter().map(|m| (m.surfaces(), m.materials()))),
-        );
+        self.prepare_skins(fs, &skins);
         for m in models {
-            self.vm_upload(fs, m);
+            self.vm_upload(m);
+        }
+        for skin in &skins {
+            self.vm_skin_image(fs, skin);
         }
         self.prepared_skins.clear();
         self.model_images.clear();
@@ -1295,11 +1303,12 @@ impl Renderer {
     }
 
     /// A viewmodel part's upload, out of the cache after the first time.
-    pub(super) fn vm_upload(&mut self, fs: &Pk3Fs, m: &model::Model) -> Option<Rc<VmModel>> {
+    pub(super) fn vm_upload(&mut self, m: &model::Model) -> Option<Rc<VmModel>> {
         let key = vm_cache_key(m);
         if let Some(hit) = self.vm_pass.cache.get(&key) {
             return Some(hit.clone());
         }
+        // the skin images are the map's (`resolve_viewmodel_skins`)
         let Some(model) = upload_vm_model(
             &self.device,
             &self.vm_pass,
@@ -1307,12 +1316,7 @@ impl Renderer {
             m.materials(),
             true,
             &|_| None,
-            &mut |skin| {
-                let (img, levels) = self.skin_image(fs, skin);
-                let view = upload_levels(&self.device, &self.queue, skin, &img, &levels);
-                // the view model draws through its groups
-                (vm_skin_group(&self.device, &self.vm_pass, &view), WHITE)
-            },
+            None,
         ) else {
             log::warn!("viewmodel {}: no drawable surfaces, skipping it", m.name);
             return None;
@@ -1320,6 +1324,23 @@ impl Renderer {
         let model = Rc::new(model);
         self.vm_pass.cache.insert(key, model.clone());
         Some(model)
+    }
+
+    /// A view model skin's image in the tables' buckets, uploaded once a
+    /// map ([`VmPass::skin_images`]). A new layer each upload, as
+    /// [`Self::upload_skin`]'s: a reopen's re-upload must not find the old
+    /// search path's texels.
+    fn vm_skin_image(&mut self, fs: &Pk3Fs, skin: &str) -> Handle {
+        if let Some(&h) = self.vm_pass.skin_images.get(skin) {
+            return h;
+        }
+        let (img, levels) = self.skin_image(fs, skin);
+        #[cfg(any(test, feature = "testing"))]
+        super::upload::upload_digest::feed_image(skin, &img, &levels);
+        let gpu = (&self.device, &self.queue);
+        let h = bucket_image(&mut self.tables.images, gpu, None, &img, &levels);
+        self.vm_pass.skin_images.insert(skin.to_string(), h);
+        h
     }
 
     /// Same upload as the viewmodel (bind pose baked into the mesh), every
@@ -1469,7 +1490,7 @@ impl Renderer {
             materials,
             false,
             &|skin| sprites.get(skin).copied(),
-            &mut |skin| (groups[skin].clone(), images[skin]),
+            Some(&mut |skin| (groups[skin].clone(), images[skin])),
         )?;
         let skins: Vec<_> = uploaded
             .skins
@@ -1771,6 +1792,8 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
         bone_layout,
         models: Vec::new(),
         skins: Vec::new(),
+        images: Vec::new(),
+        skin_images: HashMap::new(),
         cache: HashMap::new(),
         first_uses: 0,
     }
@@ -2013,10 +2036,13 @@ pub(super) fn vm_skin_group(
     })
 }
 
+/// [`upload_vm_model`]'s skin binder.
+pub(super) type BindSkin<'a> = &'a mut dyn FnMut(&str) -> (wgpu::BindGroup, Handle);
+
 /// `None` when nothing is drawable (empty buffers are invalid to create).
 /// `bind_skin` gives a skin name's image group and bucket handle, called
-/// once per skin the upload binds, in surface order; `bones` makes the view model's own
-/// bone buffer. A surface whose skin `sprite` names goes up encoded for
+/// once per skin the upload binds, in surface order; `None` (a view model
+/// part) binds none. `bones` makes the view model's own bone buffer. A surface whose skin `sprite` names goes up encoded for
 /// `dynamic_model.wgsl`'s sprite step ([`encode_entity_sprite`]).
 pub(super) fn upload_vm_model(
     device: &wgpu::Device,
@@ -2025,7 +2051,7 @@ pub(super) fn upload_vm_model(
     materials: &[String],
     bones: bool,
     sprite: &dyn Fn(&str) -> Option<Sprite>,
-    bind_skin: &mut dyn FnMut(&str) -> (wgpu::BindGroup, Handle),
+    mut bind_skin: Option<BindSkin>,
 ) -> Option<VmModel> {
     let mut verts: Vec<VmVert> = Vec::new();
     let mut indices: Vec<u16> = Vec::new();
@@ -2044,11 +2070,14 @@ pub(super) fn upload_vm_model(
             .get(surf.material)
             .map(String::as_str)
             .unwrap_or_default();
+        let next = bound_skins.len();
         let bind_group = *bound_skins.entry(skin).or_insert_with(|| {
-            let (g, h) = bind_skin(skin);
-            bind_groups.push(g);
-            skin_images.push(h);
-            bind_groups.len() - 1
+            if let Some(bind) = bind_skin.as_mut() {
+                let (g, h) = bind(skin);
+                bind_groups.push(g);
+                skin_images.push(h);
+            }
+            next
         });
         skins.push(skin.to_string());
         let base = verts.len();

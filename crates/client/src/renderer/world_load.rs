@@ -1894,6 +1894,7 @@ impl Renderer {
         self.marks.reopen();
         self.hud_pass.textures.clear();
         self.vm_pass.cache.clear();
+        self.vm_pass.skin_images.clear();
         self.model_images.clear();
         self.dynamic.skin_groups.clear();
         self.dynamic.skin_images.clear();
@@ -1903,8 +1904,9 @@ impl Renderer {
     /// `ModelHandle`s go stale and draw nothing.
     pub fn unload_world(&mut self) {
         self.world = None;
-        // the world's and the entities' records and images go together:
-        // the entity materials and skins below are cleared with them
+        // the world's, the entities' and the view model's records and
+        // images go together: the materials and skins below are cleared
+        // with them
         self.tables.reset();
         // The recorded runs hold the old map's buffers and bind groups.
         self.world_bundles.runs.clear();
@@ -1931,6 +1933,8 @@ impl Renderer {
         self.dynamic.skin_groups.clear();
         self.dynamic.skin_images.clear();
         self.vm_pass.skins.clear();
+        self.vm_pass.images.clear();
+        self.vm_pass.skin_images.clear();
         // decoded under the old map's search path, which a CoD4 map change
         // swaps without a `reopen`
         self.model_images.clear();

@@ -1473,13 +1473,22 @@ fn wgsl_modules() -> Vec<(&'static str, std::borrow::Cow<'static, str>)> {
         "dynamic_model",
         crate::entity_material::dynamic_wgsl().into(),
     ));
+    modules.push(("viewmodel", crate::entity_material::viewmodel_wgsl().into()));
     modules
 }
 
 /// [`wgsl_modules`]' modules with a source fixed at compile time.
 const WGSL_SOURCES: &[(&str, &str)] = &[
     ("shader", WORLD_WGSL),
-    ("viewmodel", crate::entity_material::VIEWMODEL_WGSL),
+    // cod2_light's test harness's stage: its group 3 and the accessors
+    (
+        "stage_uniform",
+        concat!(
+            include_str!("../stage_uniform.wgsl"),
+            include_str!("../deform_stage.wgsl"),
+            include_str!("../tex_samplers.wgsl")
+        ),
+    ),
     ("fx", FX_WGSL),
     ("sky", SKY_WGSL),
     ("sky_cube", cod2::SKY_CUBE_WGSL),
@@ -2138,7 +2147,6 @@ fn ent_skin(stages: usize) -> Rc<EntSkin> {
         pipeline: 0,
         image: crate::entity_material::StageImage::Skin,
         slot: 0,
-        params: 0,
         prepass: true,
         floatz: false,
         rigid: true,

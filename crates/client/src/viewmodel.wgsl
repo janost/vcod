@@ -3,6 +3,9 @@
 // Each stage of a surface's material draws as dynamic_model.wgsl draws an
 // entity's: lit per vertex by its light set (here in view space), or its
 // rgbGen colour, with alphaGen, alphaFunc, tcMods and tcGen environment.
+// A draw's stage is its record (tables.wgsl's `ent_records`, found by
+// `instance_index`): its row in `stages` and its image; the view model has
+// no instance, so the record's `instance` is unread.
 
 // One GL light; `entity_light::GpuLight`.
 struct EntLight {
@@ -28,11 +31,10 @@ struct VmUniform {
     view_to_world: mat4x4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: VmUniform;
-@group(1) @binding(0) var t_diffuse: texture_2d<f32>;
 // View-space skin matrices; identity reproduces the baked bind pose.
 @group(2) @binding(0) var<uniform> bones: array<mat4x4<f32>, 128>;
 
-// The stage: stage_uniform.wgsl's group 3.
+// The stage: stage_record.wgsl's `cur_stage`.
 
 const F_AF_GT0: u32 = 16u;
 const F_AF_LT128: u32 = 32u;
@@ -63,6 +65,8 @@ struct VsOut {
     @location(7) half_angle: vec3<f32>,
     // a CoD4 reflex sight's dot coordinates (`reflexsight.hlsl`)
     @location(8) reflex_uv: vec2<f32>,
+    // the draw's record (`ent_records`)
+    @location(9) @interpolate(flat) rec: u32,
 };
 
 // tcGen environment, as dynamic_model.wgsl's `env_uv`.
@@ -107,6 +111,7 @@ fn gl_lighting(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 
 @vertex
 fn vs_main(
+    @builtin(instance_index) rec: u32,
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
@@ -116,6 +121,8 @@ fn vs_main(
     @location(13) tangent: vec3<f32>,
     @location(14) binormal: vec3<f32>,
 ) -> VsOut {
+    cur_stage = ent_records[rec].stage;
+    let stage = &stages[cur_stage].params;
     var p = vec4<f32>(0.0);
     var n = vec3<f32>(0.0);
     var t = vec3<f32>(0.0);
@@ -150,6 +157,7 @@ fn vs_main(
     }
     out.uv = stage.uv0 * vec3<f32>(base, 1.0);
     out.vcol = vcol;
+    out.rec = rec;
     out.reflex_uv = vec2<f32>(0.0);
     if (stage.deform_kinds.w == COD4_REFLEX) {
         // `reflexsight.hlsl`'s vertex shader: the eye-to-vertex direction
@@ -185,6 +193,7 @@ fn vs_main(
 
 // alphaFunc decode, as dynamic_model.wgsl's.
 fn alphafunc_pass(a: f32) -> bool {
+    let stage = &stages[cur_stage].params;
     if ((stage.flags & F_AF_GE128) == F_AF_GE128) {
         return a >= ATEST128;
     }
@@ -199,7 +208,9 @@ fn alphafunc_pass(a: f32) -> bool {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let tex = sample_image(t_diffuse, in.uv, stage.flags);
+    cur_stage = ent_records[in.rec].stage;
+    let stage = &stages[cur_stage].params;
+    let tex = sample_handle(ent_records[in.rec].image, in.uv, stage.flags);
     if (stage.deform_kinds.w == COD4_REFLEX) {
         return reflex_fragment(in);
     }
@@ -225,6 +236,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 // times the vertex colour where the stage reads it. The view looks down
 // view space's -z, so the facing reads the world normal against that.
 fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
+    let stage = &stages[cur_stage].params;
     var lit: vec4<f32>;
     if ((stage.flags & F_OBJECTIVE) != 0u) {
         let fwd = (u.view_to_world * vec4<f32>(0.0, 0.0, -1.0, 0.0)).xyz;
@@ -263,7 +275,8 @@ fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
 // goes out divided by its alpha. Left out: the detail map's mask, which
 // needs a second texture (cod4-client-view.md 4.5).
 fn reflex_fragment(in: VsOut) -> vec4<f32> {
-    let m = sample_image(t_diffuse, clamp(in.reflex_uv, vec2<f32>(0.0), vec2<f32>(1.0)), stage.flags).r;
+    let flags = stages[cur_stage].params.flags;
+    let m = sample_handle(ent_records[in.rec].image, clamp(in.reflex_uv, vec2<f32>(0.0), vec2<f32>(1.0)), flags).r;
     let o = clamp(vec4<f32>(2.0 * m, 1.2 * (m - 0.2), 1.2 * (m - 0.2), 1.2 * m), vec4<f32>(0.0), vec4<f32>(1.0));
     if (o.a <= 0.0) { discard; }
     return vec4<f32>(min(o.rgb / o.a, vec3<f32>(1.0)), o.a);

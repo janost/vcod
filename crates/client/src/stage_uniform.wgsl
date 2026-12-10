@@ -1,8 +1,8 @@
-// A stage bound as group 3 (entity_material::EntityMaterials' params
-// groups): its params as a uniform, then the maps cod2_model.wgsl reads,
-// and cod2_model.wgsl's stage accessors over them. The view model
-// (viewmodel.wgsl) draws through it, and cod2_light's test harness binds
-// it; deform_stage.wgsl gives deform.wgsl's accessors.
+// A stage bound as group 3: its params as a uniform, then the maps
+// cod2_model.wgsl reads, and cod2_model.wgsl's stage accessors over them.
+// cod2_light's test harness binds it; deform_stage.wgsl gives deform.wgsl's
+// accessors. The entities and the view model read their stages from the
+// tables (stage_record.wgsl).
 
 // The stage's `renderer::StageParams`; only the fields read here are named.
 struct StageParams {
