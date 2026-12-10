@@ -555,11 +555,10 @@ struct Piece {
     size: (u32, u32),
 }
 
-/// A snapshot entity surface that casts: its buffers, instance slot,
-/// index range, and the image and params of its first depth-writing stage.
+/// A snapshot entity surface that casts: its instance slot, index range
+/// in the geometry pool, and the image and params of its first
+/// depth-writing stage.
 pub(crate) struct EntCaster<'a> {
-    pub(crate) vertex_buf: &'a wgpu::Buffer,
-    pub(crate) index_buf: &'a wgpu::Buffer,
     pub(crate) instance: u32,
     pub(crate) first_index: u32,
     pub(crate) index_count: u32,
@@ -568,8 +567,11 @@ pub(crate) struct EntCaster<'a> {
     pub(crate) params_offset: u32,
 }
 
-/// The entity draws' shared bindings.
+/// The entity draws' shared bindings: the geometry pool's vertices and
+/// `u16` indices among them.
 pub(crate) struct EntBindings<'a> {
+    pub(crate) vertices: &'a wgpu::Buffer,
+    pub(crate) indices: &'a wgpu::Buffer,
     pub(crate) instance_buf: &'a wgpu::Buffer,
     pub(crate) instance_stride: u64,
     pub(crate) bones: &'a wgpu::BindGroup,
@@ -1533,11 +1535,11 @@ impl ShadowPass {
             pass.set_pipeline(&self.entity_pipeline);
             pass.set_bind_group(0, &self.slots_bg, &[0]);
             pass.set_bind_group(2, eb.bones, &[]);
+            pass.set_vertex_buffer(0, eb.vertices.slice(..));
+            pass.set_index_buffer(eb.indices.slice(..), wgpu::IndexFormat::Uint16);
             for c in ents {
                 let off = u64::from(c.instance) * eb.instance_stride;
-                pass.set_vertex_buffer(0, c.vertex_buf.slice(..));
                 pass.set_vertex_buffer(1, eb.instance_buf.slice(off..off + eb.instance_stride));
-                pass.set_index_buffer(c.index_buf.slice(..), wgpu::IndexFormat::Uint16);
                 pass.set_bind_group(1, c.image, &[]);
                 pass.set_bind_group(3, eb.params, &[c.params_offset]);
                 pass.draw_indexed(

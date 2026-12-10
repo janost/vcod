@@ -698,6 +698,8 @@ impl Renderer {
         sink.group(1, &self.tables.group, None);
         sink.group(2, &dynamic.bone_bg, None);
         tally(&self.census, |c| c.bind_groups += 3);
+        sink.vertices(0, dynamic.pool.vertex().slice(..));
+        sink.indices(dynamic.pool.index().slice(..), wgpu::IndexFormat::Uint16);
         // (instance, surface) of every entity surface the prepass takes
         let mut surfs: Vec<(u32, u32)> = ent_draws
             .iter()
@@ -719,7 +721,6 @@ impl Renderer {
         }
         let rigid = |skin: &EntSkin| skin.stages.first().is_some_and(|st| st.rigid);
         let mut bound = EntBound::default();
-        let mut bound_model = None;
         let mut k = 0;
         while k < surfs.len() {
             let (i, s) = surfs[k];
@@ -729,11 +730,6 @@ impl Renderer {
             let model = &dynamic.models[model_at];
             let skin = &model.skins[s as usize];
             let vm = &model.vm;
-            if bound_model != Some(model_at) {
-                sink.vertices(0, vm.vertex_buf.slice(..));
-                sink.indices(vm.index_buf.slice(..), wgpu::IndexFormat::Uint16);
-                bound_model = Some(model_at);
-            }
             let surf = &vm.surfaces[s as usize];
             let mut end = surf.first_index + surf.index_count;
             if self.draw_joins && rigid(skin) {
@@ -778,7 +774,7 @@ impl Renderer {
     /// into `sink`, each run [`ent_run`] joins (never across `stops`) one
     /// draw over the instances [`ent_instances`] repeats it on, from what
     /// `at` left bound, or from nothing: then the camera, tables and bone
-    /// groups bind first. `equal` picks the skins whose
+    /// groups and the geometry pool bind first. `equal` picks the skins whose
     /// first stage the depth prepass laid down, drawn under EQUAL. Returns
     /// what the last draw left bound and the item after it.
     pub(super) fn encode_ent_items(
@@ -797,6 +793,8 @@ impl Renderer {
             sink.group(1, &self.tables.group, None);
             sink.group(2, &dynamic.bone_bg, None);
             tally(&self.census, |c| c.bind_groups += 3);
+            sink.vertices(0, dynamic.pool.vertex().slice(..));
+            sink.indices(dynamic.pool.index().slice(..), wgpu::IndexFormat::Uint16);
             EntRunState::default()
         });
         let mut j = from;
@@ -808,13 +806,6 @@ impl Renderer {
             let model_at = dynamic.instances[d.inst as usize].0;
             let model = &dynamic.models[model_at];
             let vm = &model.vm;
-            // the draw's instances are its records, so instances of one
-            // model keep its buffers
-            if at.model != Some(model_at) {
-                sink.vertices(0, vm.vertex_buf.slice(..));
-                sink.indices(vm.index_buf.slice(..), wgpu::IndexFormat::Uint16);
-                at.model = Some(model_at);
-            }
             let surf = &vm.surfaces[d.surf as usize];
             let n = ent_run(items, j, ent_draws, (&vm.surfaces, &model.skins), stops);
             let last = &vm.surfaces[d.surf as usize + n - 1];

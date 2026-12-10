@@ -1936,6 +1936,15 @@ impl Renderer {
         self.vm_pass.skins.clear();
         self.vm_pass.images.clear();
         self.vm_pass.skin_images.clear();
+        // the cache's parts name the pool's old rows; the drawn view model
+        // outlives the map, as a client keeps its gun, so its parts go
+        // back in
+        self.dynamic.pool.reset();
+        self.vm_pass.cache.clear();
+        let (device, queue, pool) = (&self.device, &self.queue, &mut self.dynamic.pool);
+        for m in &mut self.vm_pass.models {
+            *m = Rc::new(m.realloc(device, queue, pool));
+        }
         // decoded under the old map's search path, which a CoD4 map change
         // swaps without a `reopen`
         self.model_images.clear();

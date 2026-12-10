@@ -103,8 +103,6 @@ impl Renderer {
                     continue;
                 };
                 ents.push(shadows::EntCaster {
-                    vertex_buf: &model.vm.vertex_buf,
-                    index_buf: &model.vm.index_buf,
                     instance: i as u32,
                     first_index: surf.first_index,
                     index_count: surf.index_count,
@@ -140,6 +138,8 @@ impl Renderer {
             &moved_models,
             &ents,
             &shadows::EntBindings {
+                vertices: dynamic.pool.vertex(),
+                indices: dynamic.pool.index(),
                 instance_buf: self.tables.instances.buffer(),
                 instance_stride: DYNAMIC_INSTANCE_STRIDE,
                 bones: &dynamic.bone_bg,
@@ -223,8 +223,6 @@ impl Renderer {
                     }
                     draws.push(cod2_cookie::CasterDraw {
                         cookie: ci,
-                        vertex_buf: &model.vm.vertex_buf,
-                        index_buf: &model.vm.index_buf,
                         indices,
                         base_vertex: surf.base_vertex,
                         instance: slot as u32,
@@ -236,6 +234,7 @@ impl Renderer {
         self.cookies.encode(
             encoder,
             &draws,
+            (d.pool.vertex(), d.pool.index()),
             self.tables.instances.buffer(),
             DYNAMIC_INSTANCE_STRIDE,
             &d.bone_bg,
@@ -423,8 +422,6 @@ impl Renderer {
                                 StageImage::Skin => &model.vm.bind_groups[surf.bind_group],
                                 StageImage::Own(h) => mats.own_group(h),
                             }),
-                            vertex_buf: &model.vm.vertex_buf,
-                            index_buf: &model.vm.index_buf,
                             indices: surf.first_index..surf.first_index + surf.index_count,
                             base_vertex: surf.base_vertex,
                             instance: slot as u32,
@@ -436,6 +433,8 @@ impl Renderer {
         }
         let entities = crate::cod4_sunshadow::Entities {
             draws,
+            vertices: d.pool.vertex(),
+            indices: d.pool.index(),
             instance_buf: self.tables.instances.buffer(),
             bones: &d.bone_bg,
             bone_layout: &d.bone_layout,

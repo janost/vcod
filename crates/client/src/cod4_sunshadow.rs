@@ -364,7 +364,7 @@ fn draw_runs(
 /// Draws the entity casters `keep` passes into `pass` (its group 0 bound)
 /// and returns the draws. A depth-only pass keeps the nearest depth
 /// whatever the order, so state is set only where it changes and an
-/// instance's next surface on the same buffers and image, its indices
+/// instance's next surface on the same image, its indices
 /// following on, joins the last draw: the same triangles, fewer calls
 /// (cod4-client-perf.md 38). The next instance's same draw then joins
 /// it as an instance range (cod4-client-perf.md 41.2). The instance comes in as
@@ -376,6 +376,8 @@ fn draw_entities(
     keep: impl Fn(&EntityCaster<'_>) -> bool,
 ) -> usize {
     pass.set_bind_group(1, e.bones, &[]);
+    pass.set_vertex_buffer(0, e.vertices.slice(..));
+    pass.set_index_buffer(e.indices.slice(..), wgpu::IndexFormat::Uint16);
     pass.set_vertex_buffer(1, e.instance_buf.slice(..));
     let mut calls = 0;
     let keys = e
@@ -390,10 +392,6 @@ fn draw_entities(
                     instance: d.instance,
                     base_vertex: d.base_vertex,
                     indices: d.indices.clone(),
-                    buffers: (
-                        std::ptr::from_ref(d.vertex_buf),
-                        std::ptr::from_ref(d.index_buf),
-                    ),
                     image: d.cut.map(std::ptr::from_ref),
                 },
             )
@@ -405,11 +403,6 @@ fn draw_entities(
                 pass.set_bind_group(2, bg, &[]);
             }
         }
-        ShadowOp::Buffers(i) => {
-            let d = &e.draws[i];
-            pass.set_vertex_buffer(0, d.vertex_buf.slice(..));
-            pass.set_index_buffer(d.index_buf.slice(..), wgpu::IndexFormat::Uint16);
-        }
         ShadowOp::Draw(r, base, insts) => {
             pass.draw_indexed(r, base, insts);
             calls += 1;
@@ -419,37 +412,35 @@ fn draw_entities(
 }
 
 /// What [`plan_draws`] joins an entity caster's draw on: its instance,
-/// base vertex, index range, buffers and (alpha-tested) colour map.
+/// base vertex, index range and (alpha-tested) colour map.
 #[derive(Clone, Debug)]
-struct CasterKey<B, I> {
+struct CasterKey<I> {
     instance: u32,
     base_vertex: i32,
     indices: std::ops::Range<u32>,
-    buffers: B,
     image: Option<I>,
 }
 
-/// One step of [`draw_entities`]' replay; `Image` and `Buffers` name the
-/// caster whose state to bind.
+/// One step of [`draw_entities`]' replay; `Image` names the caster whose
+/// image to bind.
 #[derive(Clone, Debug, PartialEq)]
 enum ShadowOp {
     Pipeline {
         cut: bool,
     },
     Image(usize),
-    Buffers(usize),
     /// Indices, base vertex, instances.
     Draw(std::ops::Range<u32>, i32, std::ops::Range<u32>),
 }
 
 /// [`draw_entities`]' state changes and joined draws over `keys` (each
 /// caster's index and key, in draw order): state only where it changes,
-/// and a caster on the open draw's instance, base vertex, buffers and
+/// and a caster on the open draw's instance, base vertex and
 /// image whose indices follow on extends it. A draw with no state change
 /// before it, over the last draw's indices and base vertex on the next
 /// instance, extends that draw's instances.
-fn plan_draws<B: PartialEq + Copy, I: PartialEq + Copy>(
-    keys: impl Iterator<Item = (usize, CasterKey<B, I>)>,
+fn plan_draws<I: PartialEq + Copy>(
+    keys: impl Iterator<Item = (usize, CasterKey<I>)>,
     mut out: impl FnMut(ShadowOp),
 ) {
     let mut last: Option<ShadowOp> = None;
@@ -469,7 +460,6 @@ fn plan_draws<B: PartialEq + Copy, I: PartialEq + Copy>(
     };
     let mut tested = None;
     let mut image: Option<I> = None;
-    let mut buffers: Option<B> = None;
     // the draw being joined: indices, base vertex, instance
     let mut open: Option<(std::ops::Range<u32>, i32, u32)> = None;
     for (i, d) in keys {
@@ -477,7 +467,6 @@ fn plan_draws<B: PartialEq + Copy, I: PartialEq + Copy>(
             && *inst == d.instance
             && *base == d.base_vertex
             && r.end == d.indices.start
-            && buffers == Some(d.buffers)
             && tested == Some(d.image.is_some())
             && (d.image.is_none() || image == d.image)
         {
@@ -496,10 +485,6 @@ fn plan_draws<B: PartialEq + Copy, I: PartialEq + Copy>(
         if d.image.is_some() && image != d.image {
             emit(ShadowOp::Image(i));
             image = d.image;
-        }
-        if buffers != Some(d.buffers) {
-            emit(ShadowOp::Buffers(i));
-            buffers = Some(d.buffers);
         }
         open = Some((d.indices, d.base_vertex, d.instance));
     }
@@ -542,11 +527,9 @@ struct Run {
     hi: Vec3,
 }
 
-/// One entity surface that casts this frame: its model's buffers, its
-/// index range and base vertex, and its slot in the instance buffer.
+/// One entity surface that casts this frame: its index range and base
+/// vertex in the geometry pool, and its slot in the instance buffer.
 pub(crate) struct EntityCaster<'a> {
-    pub vertex_buf: &'a wgpu::Buffer,
-    pub index_buf: &'a wgpu::Buffer,
     pub indices: std::ops::Range<u32>,
     pub base_vertex: i32,
     pub instance: u32,
@@ -557,11 +540,13 @@ pub(crate) struct EntityCaster<'a> {
     pub bounds: Option<(Vec3, Vec3)>,
 }
 
-/// The frame's entity casters and what they draw through: the instance
-/// buffer and its stride, the bones' group and its layout, and the colour
-/// maps' layout.
+/// The frame's entity casters and what they draw through: the geometry
+/// pool's vertices and `u16` indices, the instance buffer, the bones' group
+/// and its layout, and the colour maps' layout.
 pub(crate) struct Entities<'a> {
     pub draws: Vec<EntityCaster<'a>>,
+    pub vertices: &'a wgpu::Buffer,
+    pub indices: &'a wgpu::Buffer,
     pub instance_buf: &'a wgpu::Buffer,
     pub bones: &'a wgpu::BindGroup,
     pub bone_layout: &'a wgpu::BindGroupLayout,
@@ -1546,68 +1531,55 @@ impl Timer {
 mod tests {
     use super::*;
 
-    fn key(
-        instance: u32,
-        base: i32,
-        r: std::ops::Range<u32>,
-        bufs: u8,
-        image: Option<u8>,
-    ) -> CasterKey<u8, u8> {
+    fn key(instance: u32, base: i32, r: std::ops::Range<u32>, image: Option<u8>) -> CasterKey<u8> {
         CasterKey {
             instance,
             base_vertex: base,
             indices: r,
-            buffers: bufs,
             image,
         }
     }
 
-    fn plan(keys: &[CasterKey<u8, u8>]) -> Vec<ShadowOp> {
+    fn plan(keys: &[CasterKey<u8>]) -> Vec<ShadowOp> {
         let mut ops = Vec::new();
         plan_draws(keys.iter().cloned().enumerate(), |op| ops.push(op));
         ops
     }
 
-    /// Abutting ranges of one instance on the same buffers and image join;
-    /// a gap, another base vertex, instance, buffer, image or a solid cut
-    /// starts a draw (TEST-051, cod4-client-perf.md 38).
+    /// Abutting ranges of one instance on the same image join; a gap,
+    /// another base vertex, instance, image or a solid cut starts a draw
+    /// (TEST-051, cod4-client-perf.md 38).
     #[test]
     fn entity_caster_draws_join_only_on_the_same_state() {
         use ShadowOp::*;
-        let joined = plan(&[key(0, 0, 0..6, 1, None), key(0, 0, 6..12, 1, None)]);
-        assert_eq!(
-            joined,
-            [Pipeline { cut: false }, Buffers(0), Draw(0..12, 0, 0..1)]
-        );
+        let joined = plan(&[key(0, 0, 0..6, None), key(0, 0, 6..12, None)]);
+        assert_eq!(joined, [Pipeline { cut: false }, Draw(0..12, 0, 0..1)]);
         for (second, why) in [
-            (key(0, 0, 9..12, 1, None), "a gap"),
-            (key(0, 4, 6..12, 1, None), "another base vertex"),
-            (key(1, 0, 6..12, 1, None), "another instance"),
-            (key(0, 0, 6..12, 2, None), "other buffers"),
+            (key(0, 0, 9..12, None), "a gap"),
+            (key(0, 4, 6..12, None), "another base vertex"),
+            (key(1, 0, 6..12, None), "another instance"),
         ] {
-            let ops = plan(&[key(0, 0, 0..6, 1, None), second.clone()]);
+            let ops = plan(&[key(0, 0, 0..6, None), second.clone()]);
             let draws = ops.iter().filter(|o| matches!(o, Draw(..))).count();
             assert_eq!(draws, 2, "{why}: {ops:?}");
         }
-        let cut = plan(&[key(0, 0, 0..6, 1, Some(7)), key(0, 0, 6..12, 1, Some(8))]);
+        let cut = plan(&[key(0, 0, 0..6, Some(7)), key(0, 0, 6..12, Some(8))]);
         assert_eq!(
             cut,
             [
                 Pipeline { cut: true },
                 Image(0),
-                Buffers(0),
                 Draw(0..6, 0, 0..1),
                 Image(1),
                 Draw(6..12, 0, 0..1),
             ]
         );
-        let mixed = plan(&[key(0, 0, 0..6, 1, Some(7)), key(0, 0, 6..12, 1, None)]);
+        let mixed = plan(&[key(0, 0, 0..6, Some(7)), key(0, 0, 6..12, None)]);
         assert_eq!(
             mixed,
             [
                 Pipeline { cut: true },
                 Image(0),
-                Buffers(0),
                 Draw(0..6, 0, 0..1),
                 Pipeline { cut: false },
                 Draw(6..12, 0, 0..1),
@@ -1616,22 +1588,22 @@ mod tests {
     }
 
     /// The next instance's same draw on the same state joins as an
-    /// instance range; a gap in the instances, other indices or a state
-    /// change between starts a draw (cod4-client-perf.md 41.2).
+    /// instance range; a gap in the instances or other indices starts a
+    /// draw (cod4-client-perf.md 41.2).
     #[test]
     fn entity_caster_draws_of_the_next_instance_join_as_instances() {
         use ShadowOp::*;
         let two = |a, b| {
             let mut v = Vec::new();
             for i in [a, b] {
-                v.push(key(i, 0, 0..6, 1, None));
-                v.push(key(i, 0, 6..12, 1, None));
+                v.push(key(i, 0, 0..6, None));
+                v.push(key(i, 0, 6..12, None));
             }
             v
         };
         assert_eq!(
             plan(&two(3, 4)),
-            [Pipeline { cut: false }, Buffers(0), Draw(0..12, 0, 3..5)]
+            [Pipeline { cut: false }, Draw(0..12, 0, 3..5)]
         );
         let gap = plan(&two(3, 5));
         assert_eq!(
@@ -1639,22 +1611,11 @@ mod tests {
             2,
             "{gap:?}"
         );
-        let other = plan(&[key(0, 0, 0..6, 1, None), key(1, 0, 0..9, 1, None)]);
+        let other = plan(&[key(0, 0, 0..6, None), key(1, 0, 0..9, None)]);
         assert_eq!(
             other.iter().filter(|o| matches!(o, Draw(..))).count(),
             2,
             "{other:?}"
-        );
-        let bufs = plan(&[key(0, 0, 0..6, 1, None), key(1, 0, 0..6, 2, None)]);
-        assert_eq!(
-            bufs,
-            [
-                Pipeline { cut: false },
-                Buffers(0),
-                Draw(0..6, 0, 0..1),
-                Buffers(1),
-                Draw(0..6, 0, 1..2),
-            ]
         );
     }
 }
