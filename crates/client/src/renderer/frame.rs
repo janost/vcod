@@ -485,6 +485,8 @@ impl Renderer {
         let Some((surface_tex, view)) = self.acquire() else {
             return;
         };
+        // the tables group binds what the frame's records and images need
+        self.tables.prepare(&self.device);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1369,6 +1371,8 @@ impl Renderer {
         });
         prof.next(crate::frame_prof::Stage::Finish);
         let commands = encoder.finish();
+        // the queue applies the tables' writes before the commands
+        self.tables.flush(&self.queue);
         prof.next(crate::frame_prof::Stage::Submit);
         self.queue.submit([commands]);
         if let Some(sp) = &mut self.shadows {
@@ -1428,7 +1432,7 @@ impl Renderer {
         {
             c2.set_normal_maps(
                 &self.device,
-                &self.queue,
+                &mut self.tables.materials,
                 self.cod4_options.normal_maps,
                 &mut self.cod2_lit,
             );
@@ -1463,7 +1467,7 @@ impl Renderer {
         }
         if let Some(c2) = self.world.as_mut().and_then(|w| w.cod2.as_mut()) {
             for w in &mut c2.cod4_waters {
-                w.update(&self.queue, self.water_time);
+                w.update(&self.queue, &self.tables.images, self.water_time);
             }
         }
         // CoD2's water height maps at the view's time (cod2-materials.md 9.12)
@@ -1507,6 +1511,16 @@ impl Renderer {
             self.queue
                 .write_buffer(buf, 0, bytemuck::cast_slice(&camera));
             frame_write!(self, "upload moved model camera", CAMERA_BYTES);
+        }
+        // a moved model's lit draws read its pose from its transforms row
+        if let Some(w) = &self.world {
+            for &(m, pose) in &w.moved {
+                if let Some(r) = w.moved_records[m] {
+                    self.tables
+                        .transforms
+                        .set(r.transform, pose.to_cols_array());
+                }
+            }
         }
         if let Some(sky) = &self.sky
             && let Some(farbox) = &sky.farbox

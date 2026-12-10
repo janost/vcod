@@ -89,6 +89,9 @@ pub(super) struct WorldGpu {
     pub(super) static_models: Vec<bool>,
     /// Per model, its soups, `bsp.models[m]`'s `first_soup..+num_soups`.
     pub(super) model_soups: Vec<std::ops::Range<usize>>,
+    /// Per model, its lit draws' records when moved ([`MovedRecords`]);
+    /// `None` for model 0 and a model with no lit draw.
+    pub(super) moved_records: Vec<Option<MovedRecords>>,
     /// The brush models drawn off their spawn pose this frame, with that
     /// pose: their soups gathered after the world's, under their own camera.
     pub(super) moved: Vec<(usize, glam::Mat4)>,
@@ -127,6 +130,106 @@ pub(super) struct WorldGpu {
     pub(super) sun_keep: SunKeepState,
     /// CoD4's sun shadow map casters; `None` elsewhere.
     pub(super) sun_casters: Option<crate::cod4_sunshadow::Casters>,
+}
+
+/// A moved brush model's lit records: its copy of the rows of
+/// `stage_batches[start..]` from row `first`, which draw under its
+/// `transforms` row.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct MovedRecords {
+    pub(super) first: u32,
+    pub(super) start: u32,
+    pub(super) transform: u32,
+}
+
+impl WorldGpu {
+    /// The `world_records` row of lit stage batch `sb` drawn in world set
+    /// `set` ([`Renderer::world_sets`]): its own row in the world's set, its
+    /// moved model's copy in a moved one's.
+    pub(super) fn record(&self, set: usize, sb: u32) -> u32 {
+        let Some(&(m, _)) = set.checked_sub(1).and_then(|k| self.moved.get(k)) else {
+            return sb;
+        };
+        let r = self.moved_records[m].expect("a moved model's lit draw has records");
+        r.first + sb - r.start
+    }
+}
+
+/// A lit stage batch's record under `transforms` row `transform`; zeros
+/// with the transform for a batch that reads none (the stage path, CoD2's
+/// water).
+fn world_record(sb: &StageBatch, transform: u32) -> tables::WorldRecord {
+    let lit = sb.cod2.filter(|l| !l.water);
+    tables::WorldRecord {
+        material: lit.map_or(0, |l| l.material),
+        lighting: lit.map_or(0, |l| l.lightmap),
+        transform,
+        _pad: 0,
+    }
+}
+
+/// Each submodel's copy of its stage batches' records, `(transform, range
+/// of stage batches)` each, laid after `batches`' own rows: the records and
+/// each submodel's first row.
+pub(super) fn submodel_records(
+    batches: &[StageBatch],
+    submodels: &[(u32, std::ops::Range<u32>)],
+) -> (Vec<tables::WorldRecord>, Vec<u32>) {
+    let mut records = Vec::new();
+    let mut first = Vec::with_capacity(submodels.len());
+    for (transform, range) in submodels {
+        first.push((batches.len() + records.len()) as u32);
+        records.extend(
+            batches[range.start as usize..range.end as usize]
+                .iter()
+                .map(|sb| world_record(sb, *transform)),
+        );
+    }
+    (records, first)
+}
+
+/// Pushes the world's records: one per stage batch at the identity, then
+/// per submodel with a lit draw a `transforms` row and its copy of the
+/// stage batches its soups draw. Returns [`WorldGpu::moved_records`].
+fn push_world_records(
+    tables: &mut tables::Tables,
+    model_soups: &[std::ops::Range<usize>],
+    soup_ranges: &[Option<IndexRange>],
+    stage_batches: &[StageBatch],
+    stages_of_batch: &[Vec<u32>],
+) -> Vec<Option<MovedRecords>> {
+    for sb in stage_batches {
+        tables.world_records.push(world_record(sb, 0));
+    }
+    let lit = |&s: &u32| stage_batches[s as usize].cod2.is_some_and(|l| !l.water);
+    let mut subs = Vec::new();
+    let mut owners = Vec::new();
+    for (m, soups) in model_soups.iter().enumerate().skip(1) {
+        let (lo, hi) = soups
+            .clone()
+            .filter_map(|si| soup_ranges.get(si).copied().flatten())
+            .flat_map(|r| &stages_of_batch[r.batch as usize])
+            .filter(|s| lit(s))
+            .fold((u32::MAX, 0), |(lo, hi), &s| (lo.min(s), hi.max(s + 1)));
+        if lo < hi {
+            let transform = tables.transforms.push(glam::Mat4::IDENTITY.to_cols_array());
+            subs.push((transform, lo..hi));
+            owners.push(m);
+        }
+    }
+    let (records, first) = submodel_records(stage_batches, &subs);
+    for r in records {
+        tables.world_records.push(r);
+    }
+    let mut out = vec![None; model_soups.len()];
+    for ((m, (transform, range)), first) in owners.into_iter().zip(subs).zip(first) {
+        out[m] = Some(MovedRecords {
+            first,
+            start: range.start,
+            transform,
+        });
+    }
+    out
 }
 
 /// `static_light::sun_keep_regions` for the loaded map: its samples until
@@ -927,6 +1030,7 @@ impl Renderer {
             let mut b = cod2::Cod2Builder::with_shared(
                 device,
                 queue,
+                &mut self.tables,
                 (self.world_format, self.samples),
                 &self.camera_layout,
                 bsp,
@@ -1640,6 +1744,23 @@ impl Renderer {
                     .is_some_and(|r| !dlights_of_batch[r.batch as usize].is_empty())
             })
             .collect();
+        let model_soups: Vec<std::ops::Range<usize>> = bsp
+            .models
+            .iter()
+            .map(|m| m.first_soup as usize..(m.first_soup + m.num_soups) as usize)
+            .collect();
+        // a CoD1 map draws nothing lit
+        let moved_records = match cod2_world.is_some() {
+            true => push_world_records(
+                &mut self.tables,
+                &model_soups,
+                &soup_ranges,
+                &stage_batches,
+                &stages_of_batch,
+            ),
+            false => Vec::new(),
+        };
+        self.tables.reserve_world(device);
         self.world = Some(WorldGpu {
             sun_casters,
             vertex_buf,
@@ -1705,11 +1826,8 @@ impl Renderer {
                 .map(|si| (si, vcod_common::vis::soup_bounds(bsp, si)))
                 .collect(),
             static_models: (0..bsp.models.len()).map(|m| m == 0).collect(),
-            model_soups: bsp
-                .models
-                .iter()
-                .map(|m| m.first_soup as usize..(m.first_soup + m.num_soups) as usize)
-                .collect(),
+            model_soups,
+            moved_records,
             moved: Vec::new(),
             moved_draws: Vec::new(),
             s_axis_buf,
@@ -1737,9 +1855,9 @@ impl Renderer {
 
     /// The submodels drawn this frame, each with its entity's pose. One at
     /// the identity stands where the map put it and draws with the world;
-    /// any other draws its own soups through a camera carrying its pose, so
-    /// both keep the baked lightmap, as retail's brush model ref entity
-    /// does. A submodel not listed, one whose entity is not in the snapshot,
+    /// any other draws its own soups through a camera carrying its pose
+    /// (its lit draws through its `transforms` row), so both keep the
+    /// baked lightmap, as retail's brush model ref entity does. A submodel not listed, one whose entity is not in the snapshot,
     /// draws nowhere: retail's world draw holds model 0's surfaces only.
     pub fn set_submodels(&mut self, models: &[(usize, glam::Mat4)]) {
         let Some(world) = &mut self.world else {
@@ -1781,6 +1899,9 @@ impl Renderer {
     /// `ModelHandle`s go stale and draw nothing.
     pub fn unload_world(&mut self) {
         self.world = None;
+        // only the world's lit draws read the image buckets yet, so the
+        // world's reset may drop every image
+        self.tables.reset_world();
         // The recorded runs hold the old map's buffers and bind groups.
         self.world_bundles.runs.clear();
         self.prepass_bundles.runs.clear();

@@ -1463,13 +1463,22 @@ fn the_entity_position_reads_no_world_normal_operation() {
 
 /// Every module the client builds, as its `create_shader_module` site
 /// builds it.
-const WGSL_MODULES: &[(&str, &str)] = &[
+fn wgsl_modules() -> Vec<(&'static str, std::borrow::Cow<'static, str>)> {
+    let mut modules: Vec<_> = WGSL_SOURCES
+        .iter()
+        .map(|&(name, src)| (name, src.into()))
+        .collect();
+    modules.push(("cod2_world", cod2::cod2_world_wgsl().into()));
+    modules
+}
+
+/// [`wgsl_modules`]' modules with a source fixed at compile time.
+const WGSL_SOURCES: &[(&str, &str)] = &[
     ("shader", WORLD_WGSL),
     ("dynamic_model", crate::entity_material::DYNAMIC_WGSL),
     ("viewmodel", crate::entity_material::VIEWMODEL_WGSL),
     ("fx", FX_WGSL),
     ("sky", SKY_WGSL),
-    ("cod2_world", cod2::COD2_WORLD_WGSL),
     ("sky_cube", cod2::SKY_CUBE_WGSL),
     ("cod2_water", cod2_water::COD2_WATER_WGSL),
     ("gamma", include_str!("../gamma.wgsl")),
@@ -1512,13 +1521,13 @@ fn capabilities() -> wgpu::naga::valid::Capabilities {
         | C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING
 }
 
-/// Each of `WGSL_MODULES` parses and validates with no GPU; every `.wgsl`
+/// Each of [`wgsl_modules`] parses and validates with no GPU; every `.wgsl`
 /// file under src is part of one of them.
 #[test]
 fn wgsl_modules_validate() {
     use wgpu::naga;
-    let modules = WGSL_MODULES;
-    for &(name, src) in modules {
+    let modules = wgsl_modules();
+    for (name, src) in &modules {
         for (samples, src) in [(4, depth_wgsl(src, 4)), (1, depth_wgsl(src, 1))] {
             let module = naga::front::wgsl::parse_str(&src)
                 .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&src)));
@@ -1557,7 +1566,7 @@ fn wgsl_modules_validate() {
 fn wgsl_indexes_no_array_value_at_run_time() {
     use wgpu::naga::{self, Expression as E, TypeInner};
     let mut found = Vec::new();
-    for &(name, src) in WGSL_MODULES {
+    for (name, src) in &wgsl_modules() {
         let src = depth_wgsl(src, 4);
         let module = naga::front::wgsl::parse_str(&src).unwrap();
         let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
@@ -2985,4 +2994,73 @@ fn each_polygon_offset_form_biases_as_retail() {
     let (_, _, bias) = stage_draw_facts(&sh, 0).unwrap();
     assert!(bias);
     assert_eq!(sh.depth_bias, Some(PolygonOffset::Double));
+}
+
+/// A stage batch with no bind groups, lit through `material` and
+/// `lighting` when given.
+fn lit_batch(lit: Option<(u32, u32)>) -> StageBatch {
+    let none = || stage::AnimFrames {
+        fps: 0.0,
+        groups: Vec::new(),
+    };
+    StageBatch {
+        slot: 0,
+        variant: StageVariant::Opaque,
+        two_sided: false,
+        bias: false,
+        form: PolygonOffset::Single,
+        mat: none(),
+        stage: none(),
+        cod2: lit.map(|(material, lightmap)| cod2::LitBind {
+            material,
+            lightmap,
+            entry: cod2::LitEntry::Main,
+            water: false,
+            offset: None,
+        }),
+        fx: cod4_worldfx::WorldFx::None,
+    }
+}
+
+#[test]
+fn submodel_records_copy_their_batches() {
+    let batches: Vec<StageBatch> = (0..8).map(|b| lit_batch(Some((b, 100 + b)))).collect();
+    let (records, first) = submodel_records(&batches, &[(1, 3..5), (2, 7..8)]);
+    let rec = |b: u32, transform| tables::WorldRecord {
+        material: b,
+        lighting: 100 + b,
+        transform,
+        _pad: 0,
+    };
+    assert_eq!(records, [rec(3, 1), rec(4, 1), rec(7, 2)]);
+    let base = batches.len() as u32;
+    assert_eq!(first, [base, base + 2]);
+}
+
+/// Every static row of mp_toujane's world records draws at the identity,
+/// and a lit batch's row names its material and lighting.
+#[test]
+fn static_world_records_use_the_identity() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    vcod_cod2::model::register();
+    let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
+    let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
+    let Some((mut r, _errors)) = Renderer::headless(&fs, false, 1) else {
+        return;
+    };
+    r.load_world(&bsp, &fs).unwrap();
+    let world = r.world.as_ref().unwrap();
+    let rows = r.tables.world_records.rows();
+    assert!(rows.len() >= world.stage_batches.len());
+    let mut lit = 0;
+    for (sb, row) in world.stage_batches.iter().zip(rows) {
+        assert_eq!(row.transform, 0);
+        if let Some(b) = sb.cod2.filter(|b| !b.water) {
+            assert_eq!((row.material, row.lighting), (b.material, b.lightmap));
+            lit += 1;
+        }
+    }
+    assert!(lit > 0);
 }

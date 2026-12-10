@@ -422,7 +422,7 @@ fn world_subs(flags: u32, light: &str) -> Vec<(&'static str, String)> {
         ("mat.flags.y", "0u".into()),
         ("mat.flags.z", "0u".into()),
         ("mat.flags.w", "15u".into()),
-        ("sun.src_col.w", light.into()),
+        ("lights[sun_i].src_col.w", light.into()),
         ("camera.time_pad.w", "0.0".into()),
         ("camera.eye_fog_mode.w", "1.0".into()),
         ("cod4_sun.on.x", "1.0".into()),
@@ -511,18 +511,22 @@ fn split_subs(flags: u32, light: &str) -> Vec<(&'static str, String)> {
 /// `entry` counted through the world shader under `subs`.
 fn world_count(entry: &str, subs: &[(&'static str, String)]) -> Ops {
     let subs: Vec<(&str, &str)> = subs.iter().map(|(a, b)| (*a, b.as_str())).collect();
-    count(super::cod2::COD2_WORLD_WGSL, &Path { entry, subs: &subs })
+    count(
+        &super::cod2::cod2_world_wgsl(),
+        &Path { entry, subs: &subs },
+    )
 }
 
 /// `flags` under `light` through its split pipeline with the frame's
 /// switches fixed as [`world_subs`] fixes them: what the path runs.
 fn split_path(flags: u32, light: &str) -> Vec<(&'static str, String)> {
     let mut subs = split_subs(flags, light);
-    subs.extend(
-        world_subs(flags, light)
-            .into_iter()
-            .filter(|(k, _)| !matches!(*k, "mat.flags.x" | "mat.flags.y" | "sun.src_col.w")),
-    );
+    subs.extend(world_subs(flags, light).into_iter().filter(|(k, _)| {
+        !matches!(
+            *k,
+            "mat.flags.x" | "mat.flags.y" | "lights[sun_i].src_col.w"
+        )
+    }));
     subs
 }
 

@@ -6,9 +6,6 @@
 //! A frame calls [`Tables::prepare`] before it encodes, so the group is
 //! current, then [`Tables::flush`] after it encodes and before the submit.
 
-// No pass binds the group yet.
-#![expect(dead_code)]
-
 use std::num::NonZeroU32;
 
 use bytemuck::{Pod, Zeroable};
@@ -148,6 +145,11 @@ impl<T: Pod> Table<T> {
         self.rows.len() as u32
     }
 
+    #[cfg(test)]
+    pub fn rows(&self) -> &[T] {
+        &self.rows
+    }
+
     pub fn buffer(&self) -> &wgpu::Buffer {
         &self.buffer
     }
@@ -164,6 +166,11 @@ impl<T: Pod> Table<T> {
         self.written = Written::default();
         self.replaced = true;
         true
+    }
+
+    /// [`Self::reserve`] for the rows pushed.
+    pub fn reserve_rows(&mut self, device: &wgpu::Device) {
+        self.reserve(device, self.len());
     }
 
     /// Whether [`Self::reserve`] replaced the buffer since the last call.
@@ -202,6 +209,10 @@ fn make_buffer<T>(
 
 /// The four plain texture bindings of the group.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[expect(
+    dead_code,
+    reason = "the entities' textures, until the entities read the group"
+)]
 pub enum Plain {
     EntProbes,
     GridWeights,
@@ -441,6 +452,16 @@ impl Tables {
         self.images.clear_dirty();
     }
 
+    /// Grows the world's tables to the rows a map load pushed, before the
+    /// frame's [`Self::prepare`].
+    pub fn reserve_world(&mut self, device: &wgpu::Device) {
+        self.materials.reserve_rows(device);
+        self.lights.reserve_rows(device);
+        self.lighting.reserve_rows(device);
+        self.world_records.reserve_rows(device);
+        self.transforms.reserve_rows(device);
+    }
+
     /// Writes every table's changed rows. Call after encoding, before the
     /// submit: the queue applies the writes ahead of the submit's commands.
     pub fn flush(&mut self, queue: &wgpu::Queue) {
@@ -472,6 +493,10 @@ impl Tables {
 
     /// A map unload, the entities' half: empties their tables and plain
     /// textures, and drops every image but the fixed ones.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "until the entities read the group")
+    )]
     pub fn reset_entities(&mut self) {
         self.stages.truncate(0);
         self.ent_records.truncate(0);
@@ -578,6 +603,25 @@ mod tests {
         assert_eq!(size_of::<MaterialRecord>(), 80);
         assert_eq!(size_of::<StageRecord>(), 352);
         assert_eq!(size_of::<SunUniform>(), 624);
+    }
+
+    /// The fixed handles tables.wgsl names are `image_buckets`' own.
+    #[test]
+    fn wgsl_fixed_handles_match_rust() {
+        use super::super::image_buckets::{LIGHTMAP_WEIGHTS, SPECULARITY};
+        let src = [PRELUDE, TABLES].concat();
+        let module = naga::front::wgsl::parse_str(&src).unwrap();
+        let value = |name: &str| {
+            let (_, c) = (module.constants.iter())
+                .find(|(_, c)| c.name.as_deref() == Some(name))
+                .unwrap_or_else(|| panic!("no const {name}"));
+            match module.global_expressions[c.init] {
+                naga::Expression::Literal(naga::Literal::U32(v)) => v,
+                ref e => panic!("{name}: {e:?}"),
+            }
+        };
+        assert_eq!(value("IMG_LIGHTMAP_WEIGHTS"), LIGHTMAP_WEIGHTS.0);
+        assert_eq!(value("IMG_SPECULARITY"), SPECULARITY.0);
     }
 
     /// `img` samples under a branch on a stored value, which WGSL's

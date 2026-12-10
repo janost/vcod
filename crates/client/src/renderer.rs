@@ -363,8 +363,8 @@ pub struct Renderer {
     target: Target,
     device: wgpu::Device,
     queue: wgpu::Queue,
-    /// The tables group's buffers, images and views. No pass reads them yet.
-    #[expect(dead_code)]
+    /// The tables group's buffers, images and views: the lit world's
+    /// records and images.
     tables: tables::Tables,
     config: wgpu::SurfaceConfiguration,
     msaa_view: wgpu::TextureView,

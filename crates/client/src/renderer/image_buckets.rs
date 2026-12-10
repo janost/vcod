@@ -6,9 +6,6 @@
 //! [`BucketIndex`] is the pure allocator; [`ImageBuckets`] owns the arrays
 //! and the GPU copies a growing bucket needs.
 
-// No pass binds the buckets yet.
-#![expect(dead_code)]
-
 use std::collections::HashMap;
 
 use super::gpu_caps::MAX_BUCKETS;
@@ -55,6 +52,10 @@ const FIXED: [Handle; 5] = [WHITE, BLACK, FLAT_NORMAL, LIGHTMAP_WEIGHTS, SPECULA
 /// Who loaded an image. Owners load one path at their own picmip, so the
 /// owner is part of the dedup key.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[expect(
+    dead_code,
+    reason = "the entity owners, until the entities read the buckets"
+)]
 pub enum ImageOwner {
     Fixed,
     WorldColour,
@@ -357,6 +358,11 @@ impl ImageBuckets {
         }
         upload(&self.arrays[b].0, handle.layer());
         handle
+    }
+
+    /// The array holding `h`'s layer, for an image rewritten in place.
+    pub fn texture(&self, h: Handle) -> &wgpu::Texture {
+        &self.arrays[h.bucket() as usize].0
     }
 
     /// One view per bucket, in bucket order.

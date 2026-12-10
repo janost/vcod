@@ -146,3 +146,14 @@ fn img(h: u32, s: sampler, uv: vec2<f32>) -> vec4<f32> {
 fn img_levels(h: u32) -> u32 {
     return textureNumLevels(images[h >> 16u]);
 }
+
+// Image `h`'s size at its top level.
+fn img_size(h: u32) -> vec2<u32> {
+    return textureDimensions(images[h >> 16u]);
+}
+
+// The fixed images' handles the shaders name (renderer::image_buckets'
+// `LIGHTMAP_WEIGHTS` and `SPECULARITY`): `$lightmapweights` and
+// `$specularity`.
+const IMG_LIGHTMAP_WEIGHTS: u32 = 65536u;
+const IMG_SPECULARITY: u32 = 131072u;
