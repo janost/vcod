@@ -1492,12 +1492,24 @@ const WGSL_MODULES: &[(&str, &str)] = &[
     ("shadow_cast", crate::shadows::SHADOW_CAST_WGSL),
     ("shadow_cut", crate::shadows::SHADOW_CUT_WGSL),
     ("shadow_mask", include_str!("../shadow_mask.wgsl")),
+    (
+        "tables",
+        concat!(
+            include_str!("../prelude.wgsl"),
+            include_str!("../tables.wgsl")
+        ),
+    ),
 ];
 
-/// What the modules may use: the defaults and `@early_depth_test`, which
-/// `cod4_sunshadow` strips where the device lacks it.
+/// What the modules may use: the defaults, `@early_depth_test`, which
+/// `cod4_sunshadow` strips where the device lacks it, and the binding
+/// arrays the tables group needs (`gpu_caps::required_features`).
 fn capabilities() -> wgpu::naga::valid::Capabilities {
-    wgpu::naga::valid::Capabilities::default() | wgpu::naga::valid::Capabilities::EARLY_DEPTH_TEST
+    use wgpu::naga::valid::Capabilities as C;
+    C::default()
+        | C::EARLY_DEPTH_TEST
+        | C::TEXTURE_AND_SAMPLER_BINDING_ARRAY
+        | C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING
 }
 
 /// Each of `WGSL_MODULES` parses and validates with no GPU; every `.wgsl`

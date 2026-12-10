@@ -580,6 +580,32 @@ mod tests {
         assert_eq!(size_of::<SunUniform>(), 624);
     }
 
+    /// `img` samples under a branch on a stored value, which WGSL's
+    /// derivative uniformity analysis rejects unless the prelude turns it
+    /// off. Naga 31 does not check derivative uniformity in a fragment
+    /// stage yet, so this guards the prelude against a naga that does.
+    #[test]
+    fn table_shader_validates_a_divergent_img_call() {
+        let source = table_shader(&[r#"
+@group(0) @binding(0) var samp: sampler;
+struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) rec: u32 };
+@fragment fn fs(i: In) -> @location(0) vec4<f32> {
+    var c = vec4<f32>(0.0);
+    if materials[i.rec].images.x != 0u {
+        c = img(lighting[i.rec].pages.x, samp, vec2<f32>(0.5));
+    }
+    return c;
+}
+"#]);
+        let module = naga::front::wgsl::parse_str(&source).unwrap();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+    }
+
     fn read<T: Pod>(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
