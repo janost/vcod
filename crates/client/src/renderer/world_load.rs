@@ -90,7 +90,7 @@ pub(super) struct WorldGpu {
     /// Per model, its soups, `bsp.models[m]`'s `first_soup..+num_soups`.
     pub(super) model_soups: Vec<std::ops::Range<usize>>,
     /// Per model, its lit draws' records when moved ([`MovedRecords`]);
-    /// `None` for model 0 and a model with no lit draw.
+    /// `None` for model 0 and a model with no lit draw; empty for a CoD1 world.
     pub(super) moved_records: Vec<Option<MovedRecords>>,
     /// The brush models drawn off their spawn pose this frame, with that
     /// pose: their soups gathered after the world's, under their own camera.

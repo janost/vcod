@@ -1512,10 +1512,11 @@ impl Renderer {
                 .write_buffer(buf, 0, bytemuck::cast_slice(&camera));
             frame_write!(self, "upload moved model camera", CAMERA_BYTES);
         }
-        // a moved model's lit draws read its pose from its transforms row
+        // a moved model's lit draws read its pose from its transforms row;
+        // only a CoD2/CoD4 world has records
         if let Some(w) = &self.world {
             for &(m, pose) in &w.moved {
-                if let Some(r) = w.moved_records[m] {
+                if let Some(Some(r)) = w.moved_records.get(m) {
                     self.tables
                         .transforms
                         .set(r.transform, pose.to_cols_array());
