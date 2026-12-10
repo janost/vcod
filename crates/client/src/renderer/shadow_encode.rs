@@ -111,7 +111,7 @@ impl Renderer {
                     base_vertex: surf.base_vertex,
                     image: match st.image {
                         StageImage::Skin => &model.vm.bind_groups[surf.bind_group],
-                        StageImage::Own(k) => &mats.images[k],
+                        StageImage::Own(h) => mats.own_group(h),
                     },
                     params_offset: (u64::from(st.slot) * ENT_STAGE_STRIDE) as u32,
                 });
@@ -140,7 +140,7 @@ impl Renderer {
             &moved_models,
             &ents,
             &shadows::EntBindings {
-                instance_buf: &dynamic.instance_buf,
+                instance_buf: self.tables.instances.buffer(),
                 instance_stride: DYNAMIC_INSTANCE_STRIDE,
                 bones: &dynamic.bone_bg,
                 params: &mats.params_bg,
@@ -236,7 +236,7 @@ impl Renderer {
         self.cookies.encode(
             encoder,
             &draws,
-            &d.instance_buf,
+            self.tables.instances.buffer(),
             DYNAMIC_INSTANCE_STRIDE,
             &d.bone_bg,
         );
@@ -421,7 +421,7 @@ impl Renderer {
                         draws.push(crate::cod4_sunshadow::EntityCaster {
                             cut: skin.sun_cut.map(|image| match image {
                                 StageImage::Skin => &model.vm.bind_groups[surf.bind_group],
-                                StageImage::Own(k) => &mats.images[k],
+                                StageImage::Own(h) => mats.own_group(h),
                             }),
                             vertex_buf: &model.vm.vertex_buf,
                             index_buf: &model.vm.index_buf,
@@ -436,7 +436,7 @@ impl Renderer {
         }
         let entities = crate::cod4_sunshadow::Entities {
             draws,
-            instance_buf: &d.instance_buf,
+            instance_buf: self.tables.instances.buffer(),
             bones: &d.bone_bg,
             bone_layout: &d.bone_layout,
             image_layout: &mats.skin_layout,

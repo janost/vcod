@@ -435,6 +435,13 @@ What the frame checks see:
   `cod1_linear_fog_end_culls_the_world_walk` writes `mp_pavlov_fog_end.tga`,
   mp_pavlov from above under its own linear fog, the walk cut at the
   fog's end (cod11-shader-scripts.md 8.4.1).
+  `cod1_door_mid_swing_shot` writes `mp_chateau_gate_swing.tga`, a brush
+  model drawn moved under a dynamic light, and
+  `cod1_vc_shadows_entity_casters_shot` `mp_carentan_vc_shadows.tga`, a
+  body casting through `vc_shadows`. `cod2_door_mid_swing_shot`
+  (`mp_brecourt_wall_swing.tga`) and `cod4_ssao_split_shot`
+  (`mp_crash_ssao.tga`, the scene pass split for SSAO) write under
+  `VCOD_C4_SHOTS`.
 
 ## CoD2 map census
 

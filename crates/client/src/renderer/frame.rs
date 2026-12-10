@@ -2,6 +2,7 @@
 //! single-sample passes it opens.
 
 use super::*;
+use crate::renderer::tables::StageRecord;
 
 /// What `Renderer::cull` reads off the frame, bit for bit.
 pub(super) type CullKey = ([u32; 3], [u32; 16], [u32; 3]);
@@ -485,6 +486,9 @@ impl Renderer {
         let Some((surface_tex, view)) = self.acquire() else {
             return;
         };
+        self.reserve_ent_records(&ent_draws);
+        // the tables group binds what the frame's records and images need
+        self.tables.prepare(&self.device);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -984,7 +988,8 @@ impl Renderer {
                             _ => {
                                 pass.set_viewport(0.0, 0.0, vw, vh, 0.0, VM_DEPTH_RANGE);
                                 pass.set_bind_group(0, &vmp.uniform_bg, &[]);
-                                tally(&self.census, |c| c.bind_groups += 1);
+                                pass.set_bind_group(1, &self.tables.group, &[]);
+                                tally(&self.census, |c| c.bind_groups += 2);
                                 (false, EntBound::default())
                             }
                         };
@@ -999,16 +1004,15 @@ impl Renderer {
                             tally(&self.census, |c| c.bind_groups += 1);
                         }
                         let surf = &model.surfaces[d.surf as usize];
-                        draw_ent_stages(
+                        draw_vm_stages(
                             &mut pass,
                             &self.dynamic.materials,
-                            EntPass::View,
-                            &model.bind_groups[surf.bind_group],
+                            &self.tables.ent_records,
+                            vmp.images[d.inst as usize][d.surf as usize],
                             &vmp.skins[d.inst as usize][d.surf as usize],
                             surf,
-                            (surf.first_index..surf.first_index + surf.index_count, 0..1),
+                            surf.first_index..surf.first_index + surf.index_count,
                             &mut bound,
-                            Depth::Plain,
                             &self.census,
                         );
                         emit = Emit::Gun {
@@ -1369,6 +1373,8 @@ impl Renderer {
         });
         prof.next(crate::frame_prof::Stage::Finish);
         let commands = encoder.finish();
+        // the queue applies the tables' writes before the commands
+        self.tables.flush(&self.queue);
         prof.next(crate::frame_prof::Stage::Submit);
         self.queue.submit([commands]);
         if let Some(sp) = &mut self.shadows {
@@ -1428,7 +1434,7 @@ impl Renderer {
         {
             c2.set_normal_maps(
                 &self.device,
-                &self.queue,
+                &mut self.tables.materials,
                 self.cod4_options.normal_maps,
                 &mut self.cod2_lit,
             );
@@ -1463,7 +1469,7 @@ impl Renderer {
         }
         if let Some(c2) = self.world.as_mut().and_then(|w| w.cod2.as_mut()) {
             for w in &mut c2.cod4_waters {
-                w.update(&self.queue, self.water_time);
+                w.update(&self.queue, &self.tables.images, self.water_time);
             }
         }
         // CoD2's water height maps at the view's time (cod2-materials.md 9.12)
@@ -1507,6 +1513,17 @@ impl Renderer {
             self.queue
                 .write_buffer(buf, 0, bytemuck::cast_slice(&camera));
             frame_write!(self, "upload moved model camera", CAMERA_BYTES);
+        }
+        // a moved model's lit draws read its pose from its transforms row;
+        // only a CoD2/CoD4 world has records
+        if let Some(w) = &self.world {
+            for &(m, pose) in &w.moved {
+                if let Some(Some(r)) = w.moved_records.get(m) {
+                    self.tables
+                        .transforms
+                        .set(r.transform, pose.to_cols_array());
+                }
+            }
         }
         if let Some(sky) = &self.sky
             && let Some(farbox) = &sky.farbox
@@ -1917,9 +1934,10 @@ impl Renderer {
 
     /// The entities' animated stage params, lights, instances and bones.
     fn upload_entities(&mut self, frame: &Frame) {
-        // Instance i draws from slot i of instance_buf.
+        // Instance i is row i of the instances table.
         if !self.dynamic.instances.is_empty() {
             let m = &self.dynamic.materials;
+            let stages = &mut self.tables.stages;
             for (sh, si, slot) in &m.animated {
                 if let Some(p) = stage_params(sh, *si, frame.time) {
                     self.queue.write_buffer(
@@ -1927,18 +1945,52 @@ impl Renderer {
                         u64::from(*slot) * ENT_STAGE_STRIDE,
                         bytemuck::bytes_of(&p),
                     );
+                    let row = StageRecord {
+                        params: p,
+                        ..*stages.get(*slot)
+                    };
+                    stages.set(*slot, row);
                 }
             }
             // the spans that changed since the last write
             let lights = self.write_entity_lights();
-            let raw: Vec<InstanceRaw> = self.dynamic.instances.iter().map(|(_, r)| *r).collect();
+            let instances = &mut self.tables.instances;
+            instances.truncate(0);
+            for (_, r) in &self.dynamic.instances {
+                instances.push(*r);
+            }
+            instances.reserve_rows(&self.device);
             let d = &mut self.dynamic;
             #[cfg_attr(not(test), expect(unused_variables))]
             let bytes = lights
-                + d.instance_written.write(&self.queue, &d.instance_buf, &raw)
+                + instances.flush(&self.queue)
                 + d.bone_written.write(&self.queue, &d.bone_buf, &d.bone_mats);
             frame_write!(self, "upload entity lights, instances and bones", bytes);
         }
+    }
+
+    /// Empties the entity records and grows the table to what `ent_draws`
+    /// can push this frame: each draw's stages in the scene pass and an
+    /// entity's first in the depth prepass, which the view model skips.
+    /// The stage rows a load pushed grow their table too.
+    fn reserve_ent_records(&mut self, ent_draws: &[EntDraw]) {
+        let d = &self.dynamic;
+        let bound: usize = ent_draws
+            .iter()
+            .map(|e| match e.gun {
+                true => self.vm_pass.skins[e.inst as usize][e.surf as usize]
+                    .stages
+                    .len(),
+                false => {
+                    let model = &d.models[d.instances[e.inst as usize].0];
+                    model.skins[e.surf as usize].stages.len() + 1
+                }
+            })
+            .sum();
+        let records = self.tables.ent_records.get_mut();
+        records.truncate(0);
+        records.reserve(&self.device, bound as u32);
+        self.tables.stages.reserve_rows(&self.device);
     }
 
     /// The view model's uniforms, lights and bones; returns whether it

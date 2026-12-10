@@ -31,6 +31,7 @@ const CUT_ATTRS: [wgpu::VertexAttribute; 4] = {
 pub(crate) const SHADOW_CUT_WGSL: &str = concat!(
     include_str!("shadow_cut.wgsl"),
     include_str!("noise.wgsl"),
+    include_str!("deform_stage.wgsl"),
     include_str!("deform.wgsl")
 );
 
@@ -38,6 +39,7 @@ pub(crate) const SHADOW_CUT_WGSL: &str = concat!(
 pub(crate) const SHADOW_CAST_WGSL: &str = concat!(
     include_str!("shadow_cast.wgsl"),
     include_str!("noise.wgsl"),
+    include_str!("deform_stage.wgsl"),
     include_str!("deform.wgsl")
 );
 

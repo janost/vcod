@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use glam::Vec3;
 
 use super::frame_rig::{SIZE, assert_clean, draw_frames};
+use super::image_buckets::WHITE;
 use super::*;
 
 pub(crate) use super::headless::Errors;
@@ -111,6 +112,19 @@ fn headless_device_has_the_window_limits() {
         have.max_sampled_textures_per_shader_stage,
         want.max_sampled_textures_per_shader_stage
     );
+    assert!(
+        r.device
+            .features()
+            .contains(super::gpu_caps::required_features())
+    );
+    assert_eq!(
+        have.max_binding_array_elements_per_shader_stage,
+        super::gpu_caps::MAX_BUCKETS + super::gpu_caps::MAX_PROBES
+    );
+    assert_eq!(
+        have.max_storage_buffers_per_shader_stage,
+        super::gpu_caps::MIN_STORAGE_BUFFERS
+    );
 }
 
 /// mp_carentan through the app's path: the world, its submodels, a player
@@ -204,7 +218,13 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
 /// With `VCOD_C1_SHOTS=<dir>`, a frame the app drew writes there as
 /// `name`, a TGA for the GPU kit to compare builds byte for byte.
 pub(super) fn write_shot(name: &str, w: u32, h: u32, bgra: &[u8]) {
-    let Some(dir) = std::env::var_os("VCOD_C1_SHOTS").map(std::path::PathBuf::from) else {
+    write_shot_under("VCOD_C1_SHOTS", name, w, h, bgra);
+}
+
+/// [`write_shot`] under the directory `var` names (`VCOD_C4_SHOTS` for
+/// the CoD2 and CoD4 frames).
+fn write_shot_under(var: &str, name: &str, w: u32, h: u32, bgra: &[u8]) {
+    let Some(dir) = std::env::var_os(var).map(std::path::PathBuf::from) else {
         return;
     };
     let rgba: Vec<u8> = bgra
@@ -596,6 +616,93 @@ fn floor_under(bsp: &MapWorld, p: Vec3) -> Vec3 {
         }
     }
     Vec3::new(p.x, p.y, z.expect("a floor under the point"))
+}
+
+/// The brush model (`*n`) of the first entity whose `key` is `value`.
+fn brush_model(bsp: &MapWorld, key: &str, value: &str) -> usize {
+    vcod_common::bsp::entity_blocks(&bsp.entities)
+        .iter()
+        .find(|b| b.get(key).is_some_and(|v| v == value))
+        .and_then(|b| b.get("model")?.strip_prefix('*')?.parse().ok())
+        .unwrap_or_else(|| panic!("no brush model with {key} {value}"))
+}
+
+/// Brush model `m` turned `deg` degrees about the vertical edge at its
+/// soups' lowest x and y, as a door on its hinge: the pose
+/// `set_submodels` takes, the posed centre, and the posed normal of the
+/// face across the bounds' thinner horizontal axis.
+fn door_swing(bsp: &MapWorld, m: usize, deg: f32) -> (glam::Mat4, Vec3, Vec3) {
+    let model = &bsp.models[m];
+    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    for s in &bsp.soups[model.first_soup as usize..][..model.num_soups as usize] {
+        for v in &bsp.verts[s.first_vertex as usize..][..usize::from(s.vertex_count)] {
+            lo = lo.min(Vec3::from(v.pos));
+            hi = hi.max(Vec3::from(v.pos));
+        }
+    }
+    let hinge = Vec3::new(lo.x, lo.y, 0.0);
+    let pose = glam::Mat4::from_translation(hinge)
+        * glam::Mat4::from_rotation_z(deg.to_radians())
+        * glam::Mat4::from_translation(-hinge);
+    let size = hi - lo;
+    let face = if size.x < size.y { Vec3::X } else { Vec3::Y };
+    (
+        pose,
+        pose.transform_point3((lo + hi) / 2.0),
+        pose.transform_vector3(face),
+    )
+}
+
+/// Brush model `m` half way through a 90 degree swing, so it draws
+/// through `world.moved`, under an fx light in front of it, seen from
+/// `side` units off its face (the sign picks the face; a brush face draws
+/// one side). Asserts the open door moves pixels against the closed one
+/// and writes the open frame as `name` under `var`. The moved model's
+/// dlight runs, `None` without an adapter.
+fn door_mid_swing(
+    (fs, bsp): (&Pk3Fs, &MapWorld),
+    m: usize,
+    side: f32,
+    (var, name): (&str, &str),
+) -> Option<usize> {
+    let Some((mut r, errors)) = Renderer::headless(fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return None;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    r.load_world(bsp, fs).unwrap();
+    r.set_dynamic_lights(1, true);
+    let (pose, centre, face) = door_swing(bsp, m, 45.0);
+    let eye = centre + face * side;
+    let yaw = (centre.y - eye.y).atan2(centre.x - eye.x).to_degrees();
+    r.set_fx_lights(&[crate::fx::sim::FxLight {
+        pos: (centre + face * side.signum() * 32.0).to_array(),
+        radius: 160.0,
+        rgb: [1.0, 0.6, 0.3],
+    }]);
+    let mut frame = |pose: glam::Mat4| {
+        let poses: Vec<_> = (1..bsp.models.len())
+            .map(|n| (n, if n == m { pose } else { glam::Mat4::IDENTITY }))
+            .collect();
+        r.set_submodels(&poses);
+        draw_view(&mut r, eye, yaw);
+        draw_view(&mut r, eye, yaw);
+        r.read_offscreen().expect("offscreen target")
+    };
+    let (_, _, closed) = frame(glam::Mat4::IDENTITY);
+    let (w, h, open) = frame(pose);
+    assert_clean(&errors, name);
+    let moved = closed.iter().zip(&open).filter(|(a, b)| a != b).count();
+    assert!(moved > 0, "{name}: the door is out of view");
+    write_shot_under(var, name, w, h, &open);
+    let world = r.world.as_ref().expect("a world");
+    Some(
+        world
+            .dlight_runs
+            .iter()
+            .filter(|d| d.moved.is_some())
+            .count(),
+    )
 }
 
 /// A bullet hole on mp_carentan's spawn floor under a light that reaches
@@ -1224,7 +1331,8 @@ fn cod2_water_builds_and_draws_without_validation_errors() {
 }
 
 /// A CoD2 model's skin image uploads only where a stage reads it: a skin
-/// whose stages bind their images by path takes the white group.
+/// whose stages bind their images by path takes the white group and the
+/// white bucket image.
 #[test]
 fn cod2_dynamic_skins_upload_only_what_a_stage_reads() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1244,6 +1352,8 @@ fn cod2_dynamic_skins_upload_only_what_a_stage_reads() {
         for (name, ent) in model.vm.skins.iter().zip(&model.skins) {
             let g = &d.skin_groups[name];
             assert_eq!(g == white, !ent.reads_skin_image(), "{name}");
+            let h = d.skin_images[name];
+            assert_eq!(h == WHITE, !ent.reads_skin_image(), "{name}'s handle");
             by_path += usize::from(!ent.reads_skin_image());
         }
     }
@@ -1278,6 +1388,11 @@ fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
                 !ent.reads_skin_image(),
                 "{name}"
             );
+            assert_eq!(
+                d.skin_images[name] == WHITE,
+                !ent.reads_skin_image(),
+                "{name}'s handle"
+            );
             if !ent.reads_skin_image() {
                 by_path.push(name.to_ascii_lowercase());
             }
@@ -1285,6 +1400,109 @@ fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
     }
     assert!(by_path.iter().any(|n| n == "timer_face.dds"), "{by_path:?}");
     assert_clean(&errors, "CoD1 dynamic model upload");
+}
+
+/// A model uploaded after mp_carentan's first frame, whose skin's shape
+/// no bucket held yet: the tables group rebinds the new bucket before the
+/// next frame, which draws the body with its skin, not with white.
+#[test]
+fn cod1_lazy_model_after_first_frame_draws_its_skin() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    r.load_world(&bsp, &fs).unwrap();
+    let (eye, yaw) = spawn_eye(&bsp);
+    let (fwd, _, _) = crate::camera::basis(yaw.to_radians(), 0.0);
+    let shot = |r: &mut Renderer| {
+        draw_frames(r, &fs, (eye, yaw), &[], || None);
+        r.read_offscreen().expect("offscreen target").2
+    };
+    shot(&mut r);
+    let buckets = r.tables.images.views().len();
+    let body = model::load(&fs, "playerbody_american_airborne").unwrap();
+    let handle = r
+        .upload_dynamic_model(&fs, &body)
+        .expect("the body uploads");
+    assert!(
+        r.tables.images.views().len() > buckets,
+        "the body's skins fit buckets the map made; pick a model with a new shape"
+    );
+    r.set_dynamic_models(&[DynamicModelInstance {
+        model: handle,
+        transform: glam::Mat4::from_translation(eye + fwd * 80.0 - Vec3::Z * 60.0),
+        bones: None,
+        light_origin: eye,
+        shader_time: None,
+        lod_scale: 0.0,
+    }]);
+    let skinned = shot(&mut r);
+    assert_clean(&errors, "CoD1 lazy model frame");
+    for m in &mut r.dynamic.models {
+        m.vm.skin_images.fill(WHITE);
+    }
+    let white = shot(&mut r);
+    assert_clean(&errors, "CoD1 lazy model frame, white skins");
+    assert_ne!(skinned, white, "the body draws its skin");
+}
+
+/// The kar98k view model on mp_carentan keeps its skins through two map
+/// loads with no new `set_viewmodel`, as a client keeps its gun: each load
+/// empties the tables' buckets, and mp_brecourt's images take the layers
+/// the gun's had. Back on mp_carentan the frame is the first one, and the
+/// gun's images forced white change it.
+#[test]
+fn cod1_view_model_keeps_its_skins_through_map_loads() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    let map = |name: &str| {
+        let data = fs.read(&format!("maps/mp/{name}.bsp")).expect(name);
+        vcod_common::mapworld::load(&data).unwrap()
+    };
+    let carentan = map("mp_carentan");
+    r.load_world(&carentan, &fs).unwrap();
+    let (eye, yaw) = spawn_eye(&carentan);
+    let (models, _) = crate::viewmodel::load_view_weapon(&fs, "kar98k_mp", None).unwrap();
+    r.set_viewmodel(&fs, &models);
+    let bone_sets: Vec<_> = models
+        .iter()
+        .map(|m| vec![glam::Mat4::IDENTITY; m.bones.len().max(1)])
+        .collect();
+    let shot = |r: &mut Renderer| {
+        let vm = || {
+            Some(VmDraw {
+                transform: glam::Mat4::IDENTITY,
+                light_origin: eye,
+                fov_x: 0.0,
+                bone_sets: bone_sets.clone(),
+            })
+        };
+        draw_frames(r, &fs, (eye, yaw), &[], vm);
+        r.read_offscreen().expect("offscreen target").2
+    };
+    let first = shot(&mut r);
+    r.load_world(&map("mp_brecourt"), &fs).unwrap();
+    r.load_world(&carentan, &fs).unwrap();
+    let again = shot(&mut r);
+    assert_clean(&errors, "CoD1 view model after map loads");
+    assert!(first == again, "the gun draws as before the loads");
+    for images in &mut r.vm_pass.images {
+        images.fill(WHITE);
+    }
+    let white = shot(&mut r);
+    assert!(first != white, "the gun draws its skins");
 }
 
 /// The front end with no map loaded, single-sampled as CoD2 runs by
@@ -1325,4 +1543,135 @@ fn cod2_menu_draws_single_sampled_without_validation_errors() {
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("the frame finishes");
     assert_clean(&errors, "CoD2 menu frame");
+}
+
+/// mp_chateau's right gate (mp_carentan has no hinged brush model) at
+/// half its swing under an fx light, through [`door_mid_swing`]: the
+/// stage path draws it and the dlight pass lights it as a moved model.
+/// With `VCOD_C1_SHOTS=<dir>` the frame is written there as
+/// `mp_chateau_gate_swing.tga`.
+#[test]
+fn cod1_door_mid_swing_shot() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let Some(data) = fs.read("maps/mp/mp_chateau.bsp") else {
+        return;
+    };
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let gate = brush_model(&bsp, "targetname", "gate right");
+    let shot = ("VCOD_C1_SHOTS", "mp_chateau_gate_swing.tga");
+    if let Some(runs) = door_mid_swing((&fs, &bsp), gate, -160.0, shot) {
+        assert!(runs > 0, "the light skipped the moved gate");
+    }
+}
+
+/// The CoD2 twin through the lit path: no stock CoD2 MP map hinges a door,
+/// so mp_brecourt's first breakable wall panel (`script_exploder` 85792,
+/// a door-sized brush model) at half a swing. With `VCOD_C4_SHOTS=<dir>`
+/// the frame is written there as `mp_brecourt_wall_swing.tga`.
+#[test]
+fn cod2_door_mid_swing_shot() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    vcod_cod2::model::register();
+    let data = fs.read("maps/mp/mp_brecourt.d3dbsp").expect("mp_brecourt");
+    let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
+    let wall = brush_model(&bsp, "script_exploder", "85792");
+    let shot = ("VCOD_C4_SHOTS", "mp_brecourt_wall_swing.tga");
+    // CoD2's lit world draws no dlight pass, so the light reaches no run
+    door_mid_swing((&fs, &bsp), wall, -160.0, shot);
+}
+
+/// `vc_shadows` with a player body between mp_carentan's sun and the
+/// spawn floor, so the shadow pass draws an entity caster: the frame
+/// differs from the same view without the body. With `VCOD_C1_SHOTS=<dir>`
+/// it is written there as `mp_carentan_vc_shadows.tga`.
+#[test]
+fn cod1_vc_shadows_entity_casters_shot() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    r.load_world(&bsp, &fs).unwrap();
+    r.set_shadows(true);
+    let sun = r
+        .dynamic
+        .lighting
+        .as_ref()
+        .and_then(|l| l.sun())
+        .expect("mp_carentan has a sun");
+    let floor = floor_under(&bsp, spawn_eye(&bsp).0);
+    let away = (-sun.dir * Vec3::new(1.0, 1.0, 0.0)).normalize();
+    let eye = floor + away * 160.0 + Vec3::Z * 64.0;
+    let yaw = (-away.y).atan2(-away.x).to_degrees();
+    let body = model::load(&fs, "playerbody_american_airborne").unwrap();
+    let handle = r
+        .upload_dynamic_model(&fs, &body)
+        .expect("the body uploads");
+    let caster = [DynamicModelInstance {
+        model: handle,
+        transform: glam::Mat4::from_translation(floor + sun.dir * 60.0 - Vec3::Z * 36.0),
+        bones: None,
+        light_origin: floor,
+        shader_time: None,
+        lod_scale: 0.0,
+    }];
+    let mut shot = |casters: &[DynamicModelInstance]| {
+        r.set_dynamic_models(casters);
+        // the static shadow layer fills a slice a frame
+        for _ in 0..4 {
+            draw_view(&mut r, eye, yaw);
+        }
+        r.read_offscreen().expect("offscreen target")
+    };
+    let (_, _, bare) = shot(&[]);
+    let (w, h, cast) = shot(&caster);
+    assert_clean(&errors, "CoD1 mp_carentan vc_shadows frames");
+    assert!(bare != cast, "the body drew nothing");
+    write_shot("mp_carentan_vc_shadows.tga", w, h, &cast);
+}
+
+/// mp_crash with SSAO on, so the scene pass splits at `split_at` for the
+/// occlusion: the frame differs from the same view with SSAO off. With
+/// `VCOD_C4_SHOTS=<dir>` it is written there as `mp_crash_ssao.tga`.
+#[test]
+fn cod4_ssao_split_shot() {
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let dir = install.root().to_path_buf();
+    let fs = crate::cod4_fly::open_fs(&dir, None, None).unwrap();
+    let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (640, 384)) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    let ents = crate::cod4_fly::EntityAssets {
+        models: Vec::new(),
+        weapons: Vec::new(),
+    };
+    let map = crate::cod4_fly::load(&dir, None, "mp_crash", &ents).unwrap();
+    r.set_material_lib(map.materials.clone());
+    r.load_world(&map.bsp, &fs).unwrap();
+    let (o, yaw) = map.spawn;
+    let eye = Vec3::from(o) + Vec3::Z * 60.0;
+    let mut shot = |ssao: f32| {
+        r.set_ssao(ssao);
+        draw_view(&mut r, eye, yaw);
+        draw_view(&mut r, eye, yaw);
+        r.read_offscreen().expect("offscreen target")
+    };
+    let (_, _, off) = shot(0.0);
+    let (w, h, on) = shot(1.0);
+    assert_clean(&errors, "CoD4 mp_crash SSAO frames");
+    assert!(off != on, "SSAO moved no pixel");
+    write_shot_under("VCOD_C4_SHOTS", "mp_crash_ssao.tga", w, h, &on);
 }

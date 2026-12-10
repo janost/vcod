@@ -41,6 +41,19 @@ pub(super) fn takes_floatz(world: &WorldGpu, kind: DrawRef) -> Option<bool> {
     }
 }
 
+/// Whether world draw `kind` reads its record through the tables group
+/// alone ([`Renderer::emit_world_draw`]'s lit draws): a lit stage batch
+/// that is neither CoD2's water nor a `cod4_worldfx` stage.
+pub(super) fn reads_records(world: &WorldGpu, kind: DrawRef) -> bool {
+    let DrawRef::Stage(i) = kind else {
+        return false;
+    };
+    let sb = &world.stage_batches[i as usize];
+    world.cod2.is_some()
+        && sb.fx == cod4_worldfx::WorldFx::None
+        && sb.cod2.is_some_and(|l| !l.water)
+}
+
 /// Whether an entity surface on `skin` takes the depth prepass: its
 /// first stage is opaque, depth written and not alpha tested.
 pub(super) fn ent_takes_prepass(skin: &EntSkin) -> bool {
@@ -146,15 +159,19 @@ impl Renderer {
         out
     }
 
-    /// One world draw on its pipeline; `bound` tracks the bound pipeline.
-    /// `fx_ready` says whether this frame's depth and colour copies are
-    /// taken for a `cod4_worldfx` stage: without its copy a feathered one
-    /// draws as its plain stage, a distortion one not at all.
+    /// One world draw of world set `set` on its pipeline; `bound` tracks
+    /// the bound pipeline. A lit draw reads its record
+    /// ([`WorldGpu::record`]) through the tables group, which it binds at
+    /// group 1 when a direct draw left another there. `fx_ready` says
+    /// whether this frame's depth and colour copies are taken for a
+    /// `cod4_worldfx` stage: without its copy a feathered one draws as its
+    /// plain stage, a distortion one not at all.
     #[expect(clippy::too_many_arguments)]
     pub(super) fn emit_world_draw(
         &self,
         pass: &mut impl DrawSink,
         world: &WorldGpu,
+        set: usize,
         draw: &DrawRange,
         kind: DrawRef,
         bound: &mut Option<Bound>,
@@ -275,12 +292,26 @@ impl Renderer {
                     *bound = Some(key);
                     tally(&self.census, |c| c.pipelines += 1);
                 }
-                let (mat, second) = match water {
-                    Some(w) => (&w.material_bgs, &w.sims[lit.lightmap as usize].bg),
-                    None => (&c2.material_bgs, &c2.lightmap_bgs[lit.lightmap as usize]),
-                };
-                groups.bind(pass, 1, &mat[lit.material as usize], None, &self.census);
-                groups.bind(pass, 2, second, None, &self.census);
+                if let Some(w) = water {
+                    let mat = &w.material_bgs[lit.material as usize];
+                    groups.bind(pass, 1, mat, None, &self.census);
+                    groups.bind(
+                        pass,
+                        2,
+                        &w.sims[lit.lightmap as usize].bg,
+                        None,
+                        &self.census,
+                    );
+                } else {
+                    groups.bind(pass, 1, &self.tables.group, None, &self.census);
+                    let rec = world.record(set, sb_idx);
+                    pass.draw_inst(draw.first..draw.first + draw.count, 0, rec..rec + 1);
+                    tally(&self.census, |c| match depth {
+                        Depth::Prepass | Depth::FloatZ => c.prepass_world += 1,
+                        _ => c.world += 1,
+                    });
+                    return;
+                }
             }
             DrawRef::Stage(sb_idx) => {
                 let sb = &world.stage_batches[sb_idx as usize];
@@ -341,12 +372,19 @@ impl Renderer {
                 .world_sets(world)
                 .nth(set)
                 .expect("collected from these sets");
-            if at.set != Some(set) {
-                sink.group(0, cam, None);
-                tally(&self.census, |c| c.bind_groups += 1);
-                at.set = Some(set);
-            }
             let fd = &frame_draws[i as usize];
+            // a direct draw reads its set's camera; a lit draw reads its
+            // pose from its record, so any set's camera serves it
+            let bind_cam = |sink: &mut _, at: &mut WorldRunState| {
+                if at.set != Some(set) {
+                    DrawSink::group(sink, 0, cam, None);
+                    tally(&self.census, |c| c.bind_groups += 1);
+                    at.set = Some(set);
+                }
+            };
+            if at.set.is_none() || !reads_records(world, fd.kind) {
+                bind_cam(sink, &mut at);
+            }
             let depth = match equal(world, fd.kind) {
                 true => Depth::Equal,
                 false => Depth::Plain,
@@ -354,6 +392,7 @@ impl Renderer {
             self.emit_world_draw(
                 sink,
                 world,
+                set,
                 &draws[fd.src as usize],
                 fd.kind,
                 &mut at.bound,
@@ -366,10 +405,10 @@ impl Renderer {
             let last_stage = frame_draws
                 .get(i as usize + 1)
                 .is_none_or(|n| n.src != fd.src);
-            if dlights
-                && last_stage
-                && self.emit_batch_dlights(sink, world, set, draws[fd.src as usize].batch, time)
-            {
+            let batch = draws[fd.src as usize].batch;
+            if dlights && last_stage && !Self::dlight_runs_of(world, set, batch).is_empty() {
+                bind_cam(sink, &mut at);
+                self.emit_batch_dlights(sink, world, set, batch, time);
                 sink.indices(world.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 at.bound = None;
                 at.groups = WorldGroups::default();
@@ -409,8 +448,8 @@ impl Renderer {
             return 0;
         };
         // (set, two-sided, waves, the material when alpha tested), first,
-        // count, material, lightmap
-        type Range = ((usize, bool, bool, Option<u32>), u32, u32, u32, u32);
+        // count, record
+        type Range = ((usize, bool, bool, Option<u32>), u32, u32, u32);
         let mut ranges: Vec<Range> = Vec::new();
         for &WorldItem { set, draw: i, .. } in world_list {
             let (draws, frame_draws, _) = self
@@ -426,10 +465,10 @@ impl Renderer {
                 false if takes_prepass(world, fd.kind) => false,
                 false => continue,
             };
-            let DrawRef::Stage(sb) = fd.kind else {
+            let DrawRef::Stage(sb_idx) = fd.kind else {
                 continue;
             };
-            let sb = &world.stage_batches[sb as usize];
+            let sb = &world.stage_batches[sb_idx as usize];
             let Some(lit) = sb.cod2 else {
                 continue;
             };
@@ -443,8 +482,7 @@ impl Renderer {
                 ),
                 d.first,
                 d.count,
-                lit.material,
-                lit.lightmap,
+                world.record(set, sb_idx),
             ));
         }
         ranges.sort_unstable_by_key(|r| (r.0, r.1));
@@ -455,7 +493,9 @@ impl Renderer {
         let mut key = None;
         let mut k = 0;
         while k < ranges.len() {
-            let (group, first, mut count, material, lightmap) = ranges[k];
+            // a join draws with its first range's record: every range of a
+            // key shares what `vs_main`'s position and `fs_floatz` read
+            let (group, first, mut count, rec) = ranges[k];
             let (set, two_sided, waves, atest) = group;
             k += 1;
             while let Some(&(g2, f2, c, ..)) = ranges.get(k)
@@ -480,15 +520,14 @@ impl Renderer {
                     false => c2.prepass_pipeline(two_sided, None),
                 });
                 pass.vertices(1, c2.tangent_buf.slice(..));
-                pass.group(1, &c2.material_bgs[material as usize], None);
-                pass.group(2, &c2.lightmap_bgs[lightmap as usize], None);
+                pass.group(1, &self.tables.group, None);
                 key = Some((two_sided, waves, atest));
                 tally(&self.census, |c| {
                     c.pipelines += 1;
-                    c.bind_groups += 2;
+                    c.bind_groups += 1;
                 });
             }
-            pass.draw(first..first + count);
+            pass.draw_inst(first..first + count, 0, rec..rec + 1);
             tally(&self.census, |c| c.prepass_world += 1);
             n += 1;
         }
@@ -613,6 +652,7 @@ impl Renderer {
                 self.emit_world_draw(
                     pass,
                     world,
+                    set,
                     draw,
                     fd.kind,
                     &mut bound,
@@ -655,8 +695,9 @@ impl Renderer {
         let mut n = 0;
         let dynamic = &self.dynamic;
         sink.group(0, &self.camera_bg, None);
+        sink.group(1, &self.tables.group, None);
         sink.group(2, &dynamic.bone_bg, None);
-        tally(&self.census, |c| c.bind_groups += 2);
+        tally(&self.census, |c| c.bind_groups += 3);
         // (instance, surface) of every entity surface the prepass takes
         let mut surfs: Vec<(u32, u32)> = ent_draws
             .iter()
@@ -679,7 +720,6 @@ impl Renderer {
         let rigid = |skin: &EntSkin| skin.stages.first().is_some_and(|st| st.rigid);
         let mut bound = EntBound::default();
         let mut bound_model = None;
-        sink.vertices(1, dynamic.instance_buf.slice(..));
         let mut k = 0;
         while k < surfs.len() {
             let (i, s) = surfs[k];
@@ -720,8 +760,8 @@ impl Renderer {
             draw_ent_stages(
                 sink,
                 &dynamic.materials,
-                EntPass::World,
-                &vm.bind_groups[surf.bind_group],
+                &self.tables.ent_records,
+                vm.skin_images[surf.bind_group],
                 skin,
                 surf,
                 (surf.first_index..end, i..i + r as u32),
@@ -736,8 +776,9 @@ impl Renderer {
 
     /// The scene pass's entity surface items `items[from..end]` (no gun)
     /// into `sink`, each run [`ent_run`] joins (never across `stops`) one
-    /// draw over the instances [`ent_instances`] repeats it on, from what `at` left bound, or from nothing: then the camera,
-    /// bone and instance buffers bind first. `equal` picks the skins whose
+    /// draw over the instances [`ent_instances`] repeats it on, from what
+    /// `at` left bound, or from nothing: then the camera, tables and bone
+    /// groups bind first. `equal` picks the skins whose
     /// first stage the depth prepass laid down, drawn under EQUAL. Returns
     /// what the last draw left bound and the item after it.
     pub(super) fn encode_ent_items(
@@ -753,9 +794,9 @@ impl Renderer {
         let dynamic = &self.dynamic;
         let mut at = at.unwrap_or_else(|| {
             sink.group(0, &self.camera_bg, None);
+            sink.group(1, &self.tables.group, None);
             sink.group(2, &dynamic.bone_bg, None);
-            sink.vertices(1, dynamic.instance_buf.slice(..));
-            tally(&self.census, |c| c.bind_groups += 2);
+            tally(&self.census, |c| c.bind_groups += 3);
             EntRunState::default()
         });
         let mut j = from;
@@ -767,8 +808,8 @@ impl Renderer {
             let model_at = dynamic.instances[d.inst as usize].0;
             let model = &dynamic.models[model_at];
             let vm = &model.vm;
-            // the instance comes in as `first_instance` over the whole
-            // instance buffer, so instances of one model keep its buffers
+            // the draw's instances are its records, so instances of one
+            // model keep its buffers
             if at.model != Some(model_at) {
                 sink.vertices(0, vm.vertex_buf.slice(..));
                 sink.indices(vm.index_buf.slice(..), wgpu::IndexFormat::Uint16);
@@ -797,8 +838,8 @@ impl Renderer {
             draw_ent_stages(
                 sink,
                 &dynamic.materials,
-                EntPass::World,
-                &vm.bind_groups[surf.bind_group],
+                &self.tables.ent_records,
+                vm.skin_images[surf.bind_group],
                 skin,
                 surf,
                 (

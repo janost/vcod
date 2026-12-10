@@ -1306,7 +1306,7 @@ fn weapon_icons_register_mipmapped() {
 fn the_entity_position_reads_no_world_normal_operation() {
     use std::collections::HashSet;
     use wgpu::naga::{self, Expression as E, Handle, Statement as S};
-    let module = naga::front::wgsl::parse_str(crate::entity_material::DYNAMIC_WGSL).unwrap();
+    let module = naga::front::wgsl::parse_str(&crate::entity_material::dynamic_wgsl()).unwrap();
     let f = &module
         .entry_points
         .iter()
@@ -1463,13 +1463,34 @@ fn the_entity_position_reads_no_world_normal_operation() {
 
 /// Every module the client builds, as its `create_shader_module` site
 /// builds it.
-const WGSL_MODULES: &[(&str, &str)] = &[
+fn wgsl_modules() -> Vec<(&'static str, std::borrow::Cow<'static, str>)> {
+    let mut modules: Vec<_> = WGSL_SOURCES
+        .iter()
+        .map(|&(name, src)| (name, src.into()))
+        .collect();
+    modules.push(("cod2_world", cod2::cod2_world_wgsl().into()));
+    modules.push((
+        "dynamic_model",
+        crate::entity_material::dynamic_wgsl().into(),
+    ));
+    modules.push(("viewmodel", crate::entity_material::viewmodel_wgsl().into()));
+    modules
+}
+
+/// [`wgsl_modules`]' modules with a source fixed at compile time.
+const WGSL_SOURCES: &[(&str, &str)] = &[
     ("shader", WORLD_WGSL),
-    ("dynamic_model", crate::entity_material::DYNAMIC_WGSL),
-    ("viewmodel", crate::entity_material::VIEWMODEL_WGSL),
+    // cod2_light's test harness's stage: its group 3 and the accessors
+    (
+        "stage_uniform",
+        concat!(
+            include_str!("../stage_uniform.wgsl"),
+            include_str!("../deform_stage.wgsl"),
+            include_str!("../tex_samplers.wgsl")
+        ),
+    ),
     ("fx", FX_WGSL),
     ("sky", SKY_WGSL),
-    ("cod2_world", cod2::COD2_WORLD_WGSL),
     ("sky_cube", cod2::SKY_CUBE_WGSL),
     ("cod2_water", cod2_water::COD2_WATER_WGSL),
     ("gamma", include_str!("../gamma.wgsl")),
@@ -1492,21 +1513,33 @@ const WGSL_MODULES: &[(&str, &str)] = &[
     ("shadow_cast", crate::shadows::SHADOW_CAST_WGSL),
     ("shadow_cut", crate::shadows::SHADOW_CUT_WGSL),
     ("shadow_mask", include_str!("../shadow_mask.wgsl")),
+    (
+        "tables",
+        concat!(
+            include_str!("../prelude.wgsl"),
+            include_str!("../tables.wgsl")
+        ),
+    ),
 ];
 
-/// What the modules may use: the defaults and `@early_depth_test`, which
-/// `cod4_sunshadow` strips where the device lacks it.
+/// What the modules may use: the defaults, `@early_depth_test`, which
+/// `cod4_sunshadow` strips where the device lacks it, and the binding
+/// arrays the tables group needs (`gpu_caps::required_features`).
 fn capabilities() -> wgpu::naga::valid::Capabilities {
-    wgpu::naga::valid::Capabilities::default() | wgpu::naga::valid::Capabilities::EARLY_DEPTH_TEST
+    use wgpu::naga::valid::Capabilities as C;
+    C::default()
+        | C::EARLY_DEPTH_TEST
+        | C::TEXTURE_AND_SAMPLER_BINDING_ARRAY
+        | C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING
 }
 
-/// Each of `WGSL_MODULES` parses and validates with no GPU; every `.wgsl`
+/// Each of [`wgsl_modules`] parses and validates with no GPU; every `.wgsl`
 /// file under src is part of one of them.
 #[test]
 fn wgsl_modules_validate() {
     use wgpu::naga;
-    let modules = WGSL_MODULES;
-    for &(name, src) in modules {
+    let modules = wgsl_modules();
+    for (name, src) in &modules {
         for (samples, src) in [(4, depth_wgsl(src, 4)), (1, depth_wgsl(src, 1))] {
             let module = naga::front::wgsl::parse_str(&src)
                 .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&src)));
@@ -1545,7 +1578,7 @@ fn wgsl_modules_validate() {
 fn wgsl_indexes_no_array_value_at_run_time() {
     use wgpu::naga::{self, Expression as E, TypeInner};
     let mut found = Vec::new();
-    for &(name, src) in WGSL_MODULES {
+    for (name, src) in &wgsl_modules() {
         let src = depth_wgsl(src, 4);
         let module = naga::front::wgsl::parse_str(&src).unwrap();
         let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
@@ -2114,7 +2147,6 @@ fn ent_skin(stages: usize) -> Rc<EntSkin> {
         pipeline: 0,
         image: crate::entity_material::StageImage::Skin,
         slot: 0,
-        params: 0,
         prepass: true,
         floatz: false,
         rigid: true,
@@ -2130,6 +2162,53 @@ fn ent_skin(stages: usize) -> Rc<EntSkin> {
         sun_cut: None,
         sprite: None,
     })
+}
+
+/// A surface's records go stage by stage, each stage over the draw's
+/// instances in order, as retail draws a surface's stages back to back;
+/// successive draws append theirs after. The depth prepass takes the
+/// first stage alone.
+#[test]
+fn ent_records_keep_retail_stage_order() {
+    use crate::renderer::image_buckets::Handle;
+    let Ok(mut two) = Rc::try_unwrap(ent_skin(2)) else {
+        unreachable!("a new skin has one owner")
+    };
+    two.stages[0].slot = 7;
+    two.stages[1].slot = 9;
+    let skin = Handle(5 << 16 | 3);
+    let mut pushed = Vec::new();
+    for insts in [3..4, 4..5] {
+        for (_, recs) in stage_records(&two, skin, insts, Depth::Plain) {
+            pushed.extend(recs.map(|r| (r.instance, r.stage)));
+        }
+    }
+    assert_eq!(pushed, [(3, 7), (3, 9), (4, 7), (4, 9)]);
+    let one = ent_skin(1);
+    let groups: Vec<Vec<u32>> = stage_records(&one, skin, 3..6, Depth::Plain)
+        .map(|(_, recs)| recs.map(|r| r.instance).collect())
+        .collect();
+    assert_eq!(groups, [vec![3, 4, 5]], "one stage, one group over the run");
+    let pre: Vec<usize> = stage_records(&two, skin, 3..4, Depth::Prepass)
+        .map(|(si, _)| si)
+        .collect();
+    assert_eq!(pre, [0], "the prepass takes the first stage");
+}
+
+/// A `$texturename` stage samples the surface's skin image and a stage
+/// with its own map samples that, whatever the skin.
+#[test]
+fn skin_stage_reads_the_surface_image() {
+    use crate::entity_material::StageImage;
+    use crate::renderer::image_buckets::Handle;
+    let skin = Handle(4 << 16 | 2);
+    let own = Handle(6 << 16 | 1);
+    let mut st = ent_skin(1).stages[0];
+    st.slot = 11;
+    let r = ent_record(2, st.slot, &st, skin);
+    assert_eq!((r.instance, r.stage, r.image), (2, 11, skin.0));
+    st.image = StageImage::Own(own);
+    assert_eq!(ent_record(2, st.slot, &st, skin).image, own.0);
 }
 
 /// An entity surface joins the next items while each is the same
@@ -2973,4 +3052,73 @@ fn each_polygon_offset_form_biases_as_retail() {
     let (_, _, bias) = stage_draw_facts(&sh, 0).unwrap();
     assert!(bias);
     assert_eq!(sh.depth_bias, Some(PolygonOffset::Double));
+}
+
+/// A stage batch with no bind groups, lit through `material` and
+/// `lighting` when given.
+fn lit_batch(lit: Option<(u32, u32)>) -> StageBatch {
+    let none = || stage::AnimFrames {
+        fps: 0.0,
+        groups: Vec::new(),
+    };
+    StageBatch {
+        slot: 0,
+        variant: StageVariant::Opaque,
+        two_sided: false,
+        bias: false,
+        form: PolygonOffset::Single,
+        mat: none(),
+        stage: none(),
+        cod2: lit.map(|(material, lightmap)| cod2::LitBind {
+            material,
+            lightmap,
+            entry: cod2::LitEntry::Main,
+            water: false,
+            offset: None,
+        }),
+        fx: cod4_worldfx::WorldFx::None,
+    }
+}
+
+#[test]
+fn submodel_records_copy_their_batches() {
+    let batches: Vec<StageBatch> = (0..8).map(|b| lit_batch(Some((b, 100 + b)))).collect();
+    let (records, first) = submodel_records(&batches, &[(1, 3..5), (2, 7..8)]);
+    let rec = |b: u32, transform| tables::WorldRecord {
+        material: b,
+        lighting: 100 + b,
+        transform,
+        _pad: 0,
+    };
+    assert_eq!(records, [rec(3, 1), rec(4, 1), rec(7, 2)]);
+    let base = batches.len() as u32;
+    assert_eq!(first, [base, base + 2]);
+}
+
+/// Every static row of mp_toujane's world records draws at the identity,
+/// and a lit batch's row names its material and lighting.
+#[test]
+fn static_world_records_use_the_identity() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    vcod_cod2::model::register();
+    let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
+    let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
+    let Some((mut r, _errors)) = Renderer::headless(&fs, false, 1) else {
+        return;
+    };
+    r.load_world(&bsp, &fs).unwrap();
+    let world = r.world.as_ref().unwrap();
+    let rows = r.tables.world_records.rows();
+    assert!(rows.len() >= world.stage_batches.len());
+    let mut lit = 0;
+    for (sb, row) in world.stage_batches.iter().zip(rows) {
+        assert_eq!(row.transform, 0);
+        if let Some(b) = sb.cod2.filter(|b| !b.water) {
+            assert_eq!((row.material, row.lighting), (b.material, b.lightmap));
+            lit += 1;
+        }
+    }
+    assert!(lit > 0);
 }

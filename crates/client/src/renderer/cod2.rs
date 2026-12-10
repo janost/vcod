@@ -13,9 +13,11 @@ use std::collections::HashMap;
 use vcod_common::asset_source::AssetSource;
 use wgpu::util::DeviceExt;
 
+use super::image_buckets::{self, Handle, ImageKey, ImageOwner, Shape};
+use super::tables::{LightingRecord, MaterialRecord, Plain, Table, Tables, table_shader};
 use super::{
-    BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageVariant, depth_bias, upload_bundle_view,
-    upload_levels,
+    BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageVariant, depth_bias, image_shape,
+    upload_bundle_view, write_image,
 };
 use crate::camera::{Z_FAR, Z_NEAR};
 use crate::sky;
@@ -29,12 +31,18 @@ use vcod_common::material::{
 use vcod_common::pk3::Pk3Fs;
 
 /// cod2_world.wgsl with CoD4's flag waves and the image samplers.
-pub(super) const COD2_WORLD_WGSL: &str = concat!(
+const COD2_WORLD_PARTS: &str = concat!(
     include_str!("../cod2_world.wgsl"),
     include_str!("../cod4_flag.wgsl"),
     include_str!("../cod4_sunshadow_recv.wgsl"),
-    include_str!("../tex_samplers.wgsl")
+    include_str!("../tex_samplers.wgsl"),
+    include_str!("../sample_img.wgsl")
 );
+
+/// The lit world's module: the tables group, then [`COD2_WORLD_PARTS`].
+pub(super) fn cod2_world_wgsl() -> String {
+    table_shader(&[COD2_WORLD_PARTS])
+}
 
 /// sky_cube.wgsl with the image samplers.
 pub(super) const SKY_CUBE_WGSL: &str = concat!(
@@ -308,10 +316,11 @@ pub fn draws_smodel(sh: &Material, v: StageVariant) -> bool {
         && variant_state(v).is_some()
 }
 
-/// A lit batch's bind groups in [`Cod2World`]: a world batch's material
-/// and lightmap page, (`smodel`) a static prop's material and the static
-/// model cache, or (`water`) a water material's two groups in
-/// [`Cod2World::water`].
+/// A lit batch's records: its rows in the tables' `materials` and
+/// `lighting` (a world batch's page, a static prop's static model cache, a
+/// CoD4 model's volume or a CoD4 water's probe), or (`water`) a CoD2 water
+/// material's groups in [`Cod2World::water`], `lightmap` its index into
+/// `Waters::sims`.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(super) struct LitBind {
     pub material: u32,
@@ -406,8 +415,6 @@ pub(super) struct Cod2World {
     /// What each of `pipelines` was made from, for the variants
     /// [`Self::set_normal_maps`] makes.
     made: HashMap<Key, MadeKey>,
-    pub material_bgs: Vec<wgpu::BindGroup>,
-    pub lightmap_bgs: Vec<wgpu::BindGroup>,
     /// The map's water materials, when it draws any.
     pub water: Option<super::cod2_water::Waters>,
     /// The map's CoD4 water height maps, rebuilt each frame.
@@ -418,22 +425,22 @@ pub(super) struct Cod2World {
     /// The prepass's `floatZ` writers by (two-sided, alpha tested)
     /// ([`Self::takes_floatz`]).
     floatz: HashMap<(bool, bool), wgpu::RenderPipeline>,
-    /// By material group, its CoD4 material's `floatZ` draw
+    /// By material record, its CoD4 material's `floatZ` draw
     /// (`Material::floatz`).
     floatz_draws: Vec<Option<bool>>,
-    /// By material group, whether its stage alpha tests (`fs_*`'s discard).
+    /// By material record, whether its stage alpha tests (`fs_*`'s discard).
     alpha_tested: Vec<bool>,
-    /// By material group, whether `vs_main` waves it as a flag
+    /// By material record, whether `vs_main` waves it as a flag
     /// (`M_FLAG`): the one material switch its position reads.
     waves: Vec<bool>,
-    /// By material group, a split CoD4 set's switches and alpha test
+    /// By material record, a split CoD4 set's switches and alpha test
     /// ([`LitPath`]); `None` for one drawn unsplit.
     paths: Vec<Option<(u32, u32)>>,
-    /// By lightmap group, its light kind ([`LitPath::light`]).
+    /// By lighting record, its light kind ([`LitPath::light`]).
     light_kinds: Vec<i8>,
-    /// The groups whose CoD4 set reads its normal map (`M_NORMAL`): the
-    /// uniform buffer and what it holds, for `r_vc_normalMaps`.
-    normal_maps: Vec<(wgpu::Buffer, MaterialUniform)>,
+    /// The material records whose CoD4 set reads its normal map
+    /// (`M_NORMAL`), and what each holds, for `r_vc_normalMaps`.
+    normal_maps: Vec<(u32, MaterialRecord)>,
     /// Whether the uniforms hold their `M_NORMAL`s ([`Self::set_normal_maps`]).
     pub normal_maps_on: bool,
     /// The shader, layout and target (format, samples), for
@@ -454,16 +461,15 @@ impl Cod2World {
     pub fn set_normal_maps(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        materials: &mut Table<MaterialRecord>,
         on: bool,
         shared: &mut LitShared,
     ) {
-        for (buf, u) in &self.normal_maps {
-            let mut u = *u;
+        for &(i, mut m) in &self.normal_maps {
             if !on {
-                u.flags[0] &= !M_NORMAL;
+                m.uniform.flags[0] &= !M_NORMAL;
             }
-            queue.write_buffer(buf, 0, bytemuck::bytes_of(&u));
+            materials.set(i, m);
         }
         self.normal_maps_on = on;
         if on {
@@ -578,7 +584,7 @@ impl Cod2World {
         &self.floatz[&(two_sided, atest)]
     }
 
-    /// Whether material group `material`'s vertices wave as a flag.
+    /// Whether material record `material`'s vertices wave as a flag.
     pub fn waves(&self, material: u32) -> bool {
         self.waves[material as usize]
     }
@@ -605,72 +611,71 @@ impl Cod2World {
     }
 }
 
-/// Builds [`Cod2World`] during a world load: one bind group per material
-/// and per lightmap page, pipelines as batches ask for them.
+/// Builds [`Cod2World`] during a world load: one material record per
+/// material and one lighting record per page, probe and light, pipelines
+/// as batches ask for them.
 pub(super) struct Cod2Builder<'a> {
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
+    /// The records and images the lit draws read.
+    tables: &'a mut Tables,
     /// The scene target's format and sample count.
     target: (wgpu::TextureFormat, u32),
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    material_layout: wgpu::BindGroupLayout,
-    lightmap_layout: wgpu::BindGroupLayout,
+    /// The sun's uniform for CoD2's water ([`Self::bind_water`]).
     sun_buf: wgpu::Buffer,
-    /// The sun's uniform, for a group with a light in its place.
+    /// The sun's uniform, for a light row with a light in its place.
     sun: SunUniform,
     /// A CoD4 map's spot and omni lights, by primary light.
     model_lights: &'a [Option<vcod_common::mapworld::ModelLightSource>],
-    weights: wgpu::TextureView,
-    specularity: wgpu::TextureView,
+    /// By [`Self::light_key`], its row in `lights`.
+    light_rows: HashMap<u8, u32>,
     pages: &'a [LightmapBasis],
     camera_layout: &'a wgpu::BindGroupLayout,
     water: Option<super::cod2_water::WaterBuilder>,
     /// By page, reflection probe and primary light.
-    page_bgs: HashMap<(u16, u8, u8), u32>,
+    page_records: HashMap<(u16, u8, u8), u32>,
     /// A page's four images, uploaded once whatever probes share it.
-    page_views: HashMap<u16, [wgpu::TextureView; 4]>,
+    page_images: HashMap<u16, [Handle; 4]>,
     /// The map's probes as cubes, uploaded as batches ask.
     probes: &'a [vcod_common::mapworld::ProbeCube],
-    probe_views: HashMap<u8, wgpu::TextureView>,
-    black_cube: wgpu::TextureView,
-    black_volume: wgpu::TextureView,
-    /// The static model cache's group, once a prop asked for it.
-    smodel_bg: Option<u32>,
-    /// A CoD4 map's model lighting volume and its group once a batch asked.
+    /// By map probe, its index in the tables' `probes`.
+    probe_index: HashMap<u8, u32>,
+    /// The static model cache's lighting record, once a prop asked for it.
+    smodel_record: Option<u32>,
+    /// A CoD4 map's model lighting volume, bound once a batch asks.
     model_volume: Option<&'a vcod_common::mapworld::ModelLightVolume>,
-    /// The volume as uploaded, once.
-    volume_view: Option<wgpu::TextureView>,
+    volume_bound: bool,
     /// By reflection probe and primary light.
-    model_bgs: HashMap<(u8, u8), u32>,
-    /// A water batch's group by probe: the sun and the cube.
-    probe_bgs: HashMap<u8, u32>,
+    model_records: HashMap<(u8, u8), u32>,
+    /// A CoD4 water batch's lighting record by probe: the sun and the cube.
+    water_records: HashMap<u8, u32>,
     /// The map's CoD4 water spectra, and each water material's height map
     /// as made.
     waters: &'a [(String, vcod_common::mapworld::WaterSpectrum)],
     cod4_waters: Vec<Cod4WaterSim>,
-    /// The height map the next material group binds as its normal map.
-    water_normal: Option<wgpu::TextureView>,
+    /// The height map (and its mips) the next material binds as its
+    /// normal map.
+    water_normal: Option<(Handle, u32)>,
     smodel_cache: Option<&'a crate::cod2_light::SmodelCache>,
     /// By name and the entry that draws it.
     material_of: HashMap<(String, LitEntry), u32>,
-    /// Normal and specular maps: data, so no gamma.
-    raw_views: HashMap<String, wgpu::TextureView>,
+    /// Normal and specular maps (data, so no gamma), with their mips.
+    raw_images: HashMap<String, (Handle, u32)>,
     /// CoD4's `r_picmip_bump` and `r_picmip_spec` ([`Cod2Builder::set_picmip`]).
     picmip: [u32; 2],
-    out: Vec<wgpu::BindGroup>,
     /// [`Cod2World::normal_maps`].
-    normal_maps: Vec<(wgpu::Buffer, MaterialUniform)>,
-    /// By `out` entry, whether its stage alpha tests.
+    normal_maps: Vec<(u32, MaterialRecord)>,
+    /// By material record, whether its stage alpha tests.
     alpha_tested: Vec<bool>,
-    /// By `out` entry, [`Cod2World::floatz_draws`].
+    /// By material record, [`Cod2World::floatz_draws`].
     floatz_draws: Vec<Option<bool>>,
-    /// By `out` entry, whether it waves as a flag.
+    /// By material record, whether it waves as a flag.
     waves: Vec<bool>,
-    lightmap_bgs: Vec<wgpu::BindGroup>,
-    /// By `out` entry, [`Cod2World::paths`].
+    /// By material record, [`Cod2World::paths`].
     paths: Vec<Option<(u32, u32)>>,
-    /// By `lightmap_bgs` entry, [`Cod2World::light_kinds`].
+    /// By lighting record, [`Cod2World::light_kinds`].
     light_kinds: Vec<i8>,
     /// The pipelines the binds asked for, made at the finish.
     made: HashMap<Key, MadeKey>,
@@ -702,14 +707,6 @@ struct LitBase {
     target: (wgpu::TextureFormat, u32),
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    material_layout: wgpu::BindGroupLayout,
-    lightmap_layout: wgpu::BindGroupLayout,
-    weights: wgpu::TextureView,
-    specularity: wgpu::TextureView,
-    /// The probe of a group that has none.
-    black_cube: wgpu::TextureView,
-    /// The model lighting volume of a group that reads none.
-    black_volume: wgpu::TextureView,
 }
 
 /// Everything [`make_lit_pipeline`] is handed.
@@ -726,89 +723,23 @@ struct MadeKey {
 impl LitBase {
     fn new(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
         target: (wgpu::TextureFormat, u32),
         camera_layout: &wgpu::BindGroupLayout,
+        tables_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cod2_world.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(COD2_WORLD_WGSL.into()),
-        });
-        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("cod2 material layout"),
-            entries: &[
-                // the vertex stage reads a CoD4 flag's switch
-                gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                gpu_util::texture_2d(1),
-                gpu_util::texture_2d(2),
-                gpu_util::texture_2d(3),
-                gpu_util::texture_2d(4),
-            ],
-        });
-        let lightmap_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("cod2 lightmap layout"),
-            entries: &[
-                gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                gpu_util::texture_2d(1),
-                gpu_util::texture_2d(2),
-                gpu_util::texture_2d(3),
-                gpu_util::texture_2d(4),
-                gpu_util::texture_2d(5),
-                gpu_util::texture_2d(6),
-                // a CoD4 surface's reflection probe
-                gpu_util::texture_float(7, wgpu::TextureViewDimension::Cube),
-                // a CoD4 static model's lighting volume
-                gpu_util::texture_float(8, wgpu::TextureViewDimension::D3),
-            ],
+            source: wgpu::ShaderSource::Wgsl(cod2_world_wgsl().into()),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cod2 world pipeline layout"),
-            bind_group_layouts: &[
-                Some(camera_layout),
-                Some(&material_layout),
-                Some(&lightmap_layout),
-            ],
+            bind_group_layouts: &[Some(camera_layout), Some(tables_layout)],
             immediate_size: 0,
         });
-        let side = WEIGHTS_SIZE as u32;
-        let weights = upload_plain(
-            device,
-            queue,
-            "$lightmapweights",
-            (side, side),
-            wgpu::TextureFormat::Rgba8Unorm,
-            4,
-            &lightmap_weights(),
-        );
-        let specularity = upload_plain(
-            device,
-            queue,
-            "$specularity",
-            (SPECULARITY_W as u32, SPECULARITY_H as u32),
-            wgpu::TextureFormat::R8Unorm,
-            1,
-            &specularity_map(),
-        );
-        let black_cube = upload_probe(
-            device,
-            queue,
-            "black probe",
-            &vcod_common::mapworld::ProbeCube {
-                size: 1,
-                faces: vec![vec![vec![0; 4]]; 6],
-            },
-        );
-        let black_volume = upload_volume(device, queue, "black volume", (1, 1), &[0; 16]);
         LitBase {
             target,
             module,
             layout,
-            material_layout,
-            lightmap_layout,
-            weights,
-            specularity,
-            black_cube,
-            black_volume,
         }
     }
 }
@@ -855,44 +786,6 @@ fn upload_volume(
         .create_view(&Default::default())
 }
 
-/// A one-level texture of `format` from tightly packed rows.
-fn upload_plain(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    label: &str,
-    (width, height): (u32, u32),
-    format: wgpu::TextureFormat,
-    bytes_per_texel: u32,
-    data: &[u8],
-) -> wgpu::TextureView {
-    debug_assert_eq!(
-        data.len() as u32,
-        width * height * bytes_per_texel,
-        "upload_plain {label}: data is not width x height texels"
-    );
-    let texture = device.create_texture_with_data(
-        queue,
-        &wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        data,
-    );
-    texture.create_view(&Default::default())
-}
-
 /// The world vertex buffer's companion: tangent and binormal per vertex,
 /// the map's own frame for its vertices and zero past them (props).
 pub fn tangent_stream(bsp: &MapWorld, vertex_count: usize) -> Vec<[[f32; 3]; 2]> {
@@ -906,6 +799,7 @@ impl<'a> Cod2Builder<'a> {
     pub fn new(
         device: &'a wgpu::Device,
         queue: &'a wgpu::Queue,
+        tables: &'a mut Tables,
         target: (wgpu::TextureFormat, u32),
         camera_layout: &'a wgpu::BindGroupLayout,
         bsp: &'a MapWorld,
@@ -913,6 +807,7 @@ impl<'a> Cod2Builder<'a> {
         Self::with_shared(
             device,
             queue,
+            tables,
             target,
             camera_layout,
             bsp,
@@ -921,17 +816,24 @@ impl<'a> Cod2Builder<'a> {
     }
 
     /// [`Self::new`] over what an earlier load kept ([`Self::finish_keeping`]).
+    /// The world's tables start empty (`Tables::reset`), so a
+    /// record's index is its place in this load's lists.
     pub fn with_shared(
         device: &'a wgpu::Device,
         queue: &'a wgpu::Queue,
+        tables: &'a mut Tables,
         target: (wgpu::TextureFormat, u32),
         camera_layout: &'a wgpu::BindGroupLayout,
         bsp: &'a MapWorld,
         mut shared: LitShared,
     ) -> Self {
+        debug_assert!(
+            tables.materials.len() == 0 && tables.lighting.len() == 0,
+            "a lit load over another's records"
+        );
         if shared.base.as_ref().is_none_or(|b| b.target != target) {
             shared = LitShared {
-                base: Some(LitBase::new(device, queue, target, camera_layout)),
+                base: Some(LitBase::new(device, target, camera_layout, &tables.layout)),
                 ..LitShared::default()
             };
         }
@@ -951,43 +853,26 @@ impl<'a> Cod2Builder<'a> {
             contents: bytemuck::bytes_of(&sun),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let LitBase {
-            module,
-            layout,
-            material_layout,
-            lightmap_layout,
-            weights,
-            specularity,
-            black_cube,
-            black_volume,
-            ..
-        } = base;
-        let (module, layout) = (module.clone(), layout.clone());
-        let (material_layout, lightmap_layout) = (material_layout.clone(), lightmap_layout.clone());
-        let (weights, specularity) = (weights.clone(), specularity.clone());
+        let (module, layout) = (base.module.clone(), base.layout.clone());
         Cod2Builder {
             device,
             queue,
+            tables,
             target,
             module,
             layout,
-            material_layout,
-            lightmap_layout,
             sun_buf,
             sun,
             model_lights: &bsp.model_lights,
-            weights,
-            specularity,
+            light_rows: HashMap::new(),
             pages: &bsp.lightmap_basis,
             camera_layout,
             water: None,
-            page_bgs: HashMap::new(),
-            page_views: HashMap::new(),
+            page_records: HashMap::new(),
+            page_images: HashMap::new(),
             probes: &bsp.reflection_probes,
-            probe_views: HashMap::new(),
-            black_cube: black_cube.clone(),
-            black_volume: black_volume.clone(),
-            smodel_bg: None,
+            probe_index: HashMap::new(),
+            smodel_record: None,
             smodel_cache: None,
             // mp_creek's 22311 models stand 1396 texels, inside the
             // default 2048
@@ -995,21 +880,19 @@ impl<'a> Cod2Builder<'a> {
                 .model_lighting
                 .as_ref()
                 .filter(|v| v.height <= device.limits().max_texture_dimension_3d),
-            volume_view: None,
-            model_bgs: HashMap::new(),
-            probe_bgs: HashMap::new(),
+            volume_bound: false,
+            model_records: HashMap::new(),
+            water_records: HashMap::new(),
             waters: &bsp.waters,
             cod4_waters: Vec::new(),
             water_normal: None,
             material_of: HashMap::new(),
-            raw_views: HashMap::new(),
+            raw_images: HashMap::new(),
             picmip: [0; 2],
-            out: Vec::new(),
             normal_maps: Vec::new(),
             alpha_tested: Vec::new(),
             floatz_draws: Vec::new(),
             waves: Vec::new(),
-            lightmap_bgs: Vec::new(),
             paths: Vec::new(),
             light_kinds: Vec::new(),
             made: HashMap::new(),
@@ -1078,12 +961,12 @@ impl<'a> Cod2Builder<'a> {
         // a set that reads no probe shares the page's group with probe 0
         let probe = if lit.specular { probe } else { 0 };
         let light = self.light_key(light);
-        let lightmap = match self.page_bgs.get(&(lightmap, probe, light)) {
+        let lightmap = match self.page_records.get(&(lightmap, probe, light)) {
             Some(&i) => i,
             None => {
-                let bg = self.page_group(lightmap, probe, light);
-                let i = self.push_group(bg, light);
-                self.page_bgs.insert((lightmap, probe, light), i);
+                let rec = self.page_record(lightmap, probe, light);
+                let i = self.push_lighting(rec, light);
+                self.page_records.insert((lightmap, probe, light), i);
                 i
             }
         };
@@ -1149,12 +1032,12 @@ impl<'a> Cod2Builder<'a> {
         };
         // props keep the prop path's two-sidedness (xmodel winding)
         let material = self.prepare(fs, bundle_views, rule, sh, lit, LitEntry::Smodel);
-        let lightmap = match self.smodel_bg {
+        let lightmap = match self.smodel_record {
             Some(i) => i,
             None => {
-                let bg = self.smodel_group();
-                let i = self.push_group(bg, SUN_KEY);
-                self.smodel_bg = Some(i);
+                let rec = self.smodel_lighting();
+                let i = self.push_lighting(rec, SUN_KEY);
+                self.smodel_record = Some(i);
                 i
             }
         };
@@ -1193,12 +1076,12 @@ impl<'a> Cod2Builder<'a> {
             k if ambient && k != 0 => SUN_KEY,
             k => k,
         };
-        let lightmap = match self.model_bgs.get(&(probe, light)) {
+        let lightmap = match self.model_records.get(&(probe, light)) {
             Some(&i) => i,
             None => {
-                let bg = self.model_volume_group(probe, light);
-                let i = self.push_group(bg, light);
-                self.model_bgs.insert((probe, light), i);
+                let rec = self.model_volume_record(probe, light);
+                let i = self.push_lighting(rec, light);
+                self.model_records.insert((probe, light), i);
                 i
             }
         };
@@ -1225,141 +1108,116 @@ impl<'a> Cod2Builder<'a> {
             self.water_normal = self.cod4_water_map(&sh.name);
         }
         let material = self.prepare(fs, bundle_views, rule, sh, lit, entry);
-        let lightmap = match self.probe_bgs.get(&probe) {
+        let lightmap = match self.water_records.get(&probe) {
             Some(&i) => i,
             None => {
-                let cube = self.probe_view(probe);
-                let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("cod4 water probe"),
-                    layout: &self.lightmap_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: self.sun_buf.as_entire_binding(),
-                        },
-                        tex_entry(1, &self.weights),
-                        tex_entry(2, &self.weights),
-                        tex_entry(3, &self.weights),
-                        tex_entry(4, &self.weights),
-                        tex_entry(5, &self.weights),
-                        tex_entry(6, &self.specularity),
-                        tex_entry(7, &cube),
-                        tex_entry(8, &self.black_volume),
-                    ],
-                });
-                let i = self.push_group(bg, SUN_KEY);
-                self.probe_bgs.insert(probe, i);
+                let rec = LightingRecord {
+                    pages: [image_buckets::LIGHTMAP_WEIGHTS.0; 4],
+                    probe: self.probe_index(probe),
+                    light: self.light_row(SUN_KEY),
+                    volume: 0,
+                    _pad: 0,
+                };
+                let i = self.push_lighting(rec, SUN_KEY);
+                self.water_records.insert(probe, i);
                 i
             }
         };
         self.finish_bind(sh, (v, two_sided, bias), material, lightmap, entry)
     }
 
-    /// CoD4 water `name`'s height map, made and kept for the frame's
-    /// update; `None` when the map stores no spectrum for it.
-    fn cod4_water_map(&mut self, name: &str) -> Option<wgpu::TextureView> {
+    /// CoD4 water `name`'s height map in its own image, made and kept
+    /// for the frame's update, and its mips; `None` when the map stores no
+    /// spectrum for it.
+    fn cod4_water_map(&mut self, name: &str) -> Option<(Handle, u32)> {
         let (_, w) = self.waters.iter().find(|(n, _)| n == name)?;
         let setup =
             vcod_cod2::water::WaterSetup::from_spectrum(w.width, w.h0.clone(), w.omega.clone())?;
         let side = w.width as u32;
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(&format!("watersetup {name}")),
-            size: wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: side.ilog2() + 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+        let shape = Shape {
             format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+            width: side,
+            height: side,
+            mips: side.ilog2() + 1,
+        };
+        // rewritten each frame, so never shared
+        let image =
+            self.tables
+                .images
+                .get_or_upload(self.device, self.queue, None, shape, |_, _| {});
         let mut sim = Cod4WaterSim {
             setup,
-            texture,
+            image,
+            mips: shape.mips,
             time: None,
             scratch: Default::default(),
         };
-        sim.update(self.queue, 0.0);
-        let view = sim.texture.create_view(&Default::default());
+        sim.update(self.queue, &self.tables.images, 0.0);
         self.cod4_waters.push(sim);
-        Some(view)
+        Some((image, shape.mips))
     }
 
-    /// Group 2 of a CoD4 model batch: the sun or its primary light, the
-    /// model lighting volume (binding 8), the probe; the page slots unread.
-    fn model_volume_group(&mut self, probe: u8, light: u8) -> wgpu::BindGroup {
-        let cube = self.probe_view(probe);
+    /// The lighting of a CoD4 model batch: the sun or its primary light,
+    /// the model lighting volume, the probe; the pages unread.
+    fn model_volume_record(&mut self, probe: u8, light: u8) -> LightingRecord {
         let v = self.model_volume.expect("has_model_volume checked");
-        let (device, queue) = (self.device, self.queue);
-        let volume = self
-            .volume_view
-            .get_or_insert_with(|| {
-                upload_volume(
-                    device,
-                    queue,
-                    "cod4 model lighting volume",
-                    (v.width, v.height),
-                    &v.rgba,
-                )
-            })
-            .clone();
-        let own = self.light_buffer(light);
-        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cod4 model lighting"),
-            layout: &self.lightmap_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: own.as_ref().unwrap_or(&self.sun_buf).as_entire_binding(),
-                },
-                tex_entry(1, &self.weights),
-                tex_entry(2, &self.weights),
-                tex_entry(3, &self.weights),
-                tex_entry(4, &self.weights),
-                tex_entry(5, &self.weights),
-                tex_entry(6, &self.specularity),
-                tex_entry(7, &cube),
-                tex_entry(8, &volume),
-            ],
-        })
-    }
-
-    /// Probe `i`'s cube, uploaded on first use; black past the map's
-    /// probes or for one that did not decode.
-    fn probe_view(&mut self, i: u8) -> wgpu::TextureView {
-        if let Some(v) = self.probe_views.get(&i) {
-            return v.clone();
+        if !self.volume_bound {
+            let view = upload_volume(
+                self.device,
+                self.queue,
+                "cod4 model lighting volume",
+                (v.width, v.height),
+                &v.rgba,
+            );
+            self.tables.set_plain(Plain::ModelVolume, view);
+            self.volume_bound = true;
         }
-        let v = match self.probes.get(usize::from(i)).filter(|p| p.size > 0) {
-            Some(p) => upload_probe(self.device, self.queue, &format!("probe {i}"), p),
-            None => self.black_cube.clone(),
-        };
-        self.probe_views.insert(i, v.clone());
-        v
+        LightingRecord {
+            pages: [image_buckets::LIGHTMAP_WEIGHTS.0; 4],
+            probe: self.probe_index(probe),
+            light: self.light_row(light),
+            volume: 1,
+            _pad: 0,
+        }
     }
 
-    /// Group 2 entry `bg`, keyed [`Self::light_key`] `light`.
-    fn push_group(&mut self, bg: wgpu::BindGroup, light: u8) -> u32 {
+    /// Probe `i`'s index in the tables' `probes`, its cube uploaded on
+    /// first use; the black cube's past the map's probes or for one that
+    /// did not decode.
+    fn probe_index(&mut self, i: u8) -> u32 {
+        if let Some(&p) = self.probe_index.get(&i) {
+            return p;
+        }
+        let p = match self.probes.get(usize::from(i)).filter(|p| p.size > 0) {
+            Some(p) => {
+                let view = upload_probe(self.device, self.queue, &format!("probe {i}"), p);
+                self.tables.push_probe(view)
+            }
+            None => 0,
+        };
+        self.probe_index.insert(i, p);
+        p
+    }
+
+    /// Pushes lighting record `rec`, keyed [`Self::light_key`] `light`.
+    fn push_lighting(&mut self, rec: LightingRecord, light: u8) -> u32 {
         let kind = match light {
             SUN_KEY => 0,
             0 => -1,
             k => match self.model_lights.get(usize::from(k)) {
                 Some(Some(l)) if l.spot => 2,
                 Some(Some(_)) => 1,
-                // `light_buffer` falls back to the sun's
+                // `light_row` falls back to the sun's
                 _ => 0,
             },
         };
-        self.lightmap_bgs.push(bg);
+        let i = self.tables.lighting.push(rec);
         self.light_kinds.push(kind);
-        self.lightmap_bgs.len() as u32 - 1
+        debug_assert_eq!(i as usize, self.light_kinds.len() - 1);
+        i
     }
 
-    /// The bind of a lit draw of `sh` on material and lightmap groups
+    /// The bind of a lit draw of `sh` on material and lighting records
     /// `material` and `lightmap`, its pipeline made on first use.
     fn finish_bind(
         &mut self,
@@ -1401,7 +1259,7 @@ impl<'a> Cod2Builder<'a> {
         (lit.entry, path)
     }
 
-    /// `sh`'s material group under `lit` for fragment entry `entry`.
+    /// `sh`'s material record under `lit` for fragment entry `entry`.
     fn prepare(
         &mut self,
         fs: &Pk3Fs,
@@ -1416,8 +1274,9 @@ impl<'a> Cod2Builder<'a> {
             Some(&i) => i,
             None => {
                 let waves = lit.cod4.is_some_and(|c| c.flag);
-                let (bg, buf, uniform) = self.material_group(fs, bundle_views, rule, sh, lit);
-                self.out.push(bg);
+                let record = self.material_record(fs, bundle_views, rule, sh, lit);
+                let uniform = record.uniform;
+                let i = self.tables.materials.push(record);
                 // a lit world or model set runs its own path, as retail
                 // compiles one shader per technique (CoD2's `lmap_s_dtl` and
                 // kin, cod2-client-perf.md 8); the water reads its switches
@@ -1429,53 +1288,40 @@ impl<'a> Cod2Builder<'a> {
                 self.paths
                     .push(split.then_some((uniform.flags[0], uniform.flags[1])));
                 if uniform.flags[0] & M_NORMAL != 0 {
-                    self.normal_maps.push((buf, uniform));
+                    self.normal_maps.push((i, record));
                 }
                 self.alpha_tested
                     .push(sh.stages.first().is_some_and(|st| st.alpha_func.is_some()));
                 self.floatz_draws.push(sh.floatz);
                 self.waves.push(waves);
-                let i = self.out.len() as u32 - 1;
+                debug_assert_eq!(i as usize, self.waves.len() - 1);
                 self.material_of.insert(mkey, i);
                 i
             }
         }
     }
 
-    /// Group 2 of a static prop: the sun, the cache's two layers in the
-    /// slots of a page's red and green coefficients, the rest as a page's.
-    fn smodel_group(&self) -> wgpu::BindGroup {
+    /// The lighting of a static prop: the sun, the cache's two layers in
+    /// the pages of a page's red and green coefficients.
+    fn smodel_lighting(&mut self) -> LightingRecord {
         let c = self.smodel_cache.expect("set_smodel_cache first");
-        let layer = |k: usize| {
-            upload_plain(
-                self.device,
-                self.queue,
-                &format!("static model cache layer {k}"),
+        let mut layer = |k: usize| {
+            self.plain_image(
+                ImageOwner::WorldCache,
+                format!("static model cache layer {k}"),
                 (c.width, c.height),
                 wgpu::TextureFormat::Rgba8Unorm,
-                4,
                 &c.layers[k],
             )
         };
         let (l0, l1) = (layer(0), layer(1));
-        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cod2 static model cache"),
-            layout: &self.lightmap_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.sun_buf.as_entire_binding(),
-                },
-                tex_entry(1, &l0),
-                tex_entry(2, &l1),
-                tex_entry(3, &l0),
-                tex_entry(4, &self.weights),
-                tex_entry(5, &self.weights),
-                tex_entry(6, &self.specularity),
-                tex_entry(7, &self.black_cube),
-                tex_entry(8, &self.black_volume),
-            ],
-        })
+        LightingRecord {
+            pages: [l0, l1, l0, image_buckets::LIGHTMAP_WEIGHTS.0],
+            probe: 0,
+            light: self.light_row(SUN_KEY),
+            volume: 0,
+            _pad: 0,
+        }
     }
 
     #[cfg(test)]
@@ -1516,8 +1362,8 @@ impl<'a> Cod2Builder<'a> {
             .collect();
         log::info!(
             "cod2 lit: {} materials, {} lightmap pages, {} pipelines ({} split), {} prepass, {:.0} ms compiling",
-            self.out.len(),
-            self.lightmap_bgs.len(),
+            self.waves.len(),
+            self.light_kinds.len(),
             pipelines.len(),
             pipelines.keys().filter(|k| k.3.1.is_some()).count(),
             prepass.len(),
@@ -1533,8 +1379,6 @@ impl<'a> Cod2Builder<'a> {
                 }),
             pipelines,
             made: self.made,
-            material_bgs: self.out,
-            lightmap_bgs: self.lightmap_bgs,
             water,
             cod4_waters: self.cod4_waters,
             prepass,
@@ -1609,14 +1453,16 @@ impl<'a> Cod2Builder<'a> {
             .collect()
     }
 
-    fn material_group(
+    /// The material record of `sh` under `lit`: its uniform and its four
+    /// maps' handles.
+    fn material_record(
         &mut self,
         fs: &Pk3Fs,
         bundle_views: &mut BundleViews,
         rule: ImageRule,
         sh: &Material,
         lit: PhongLit,
-    ) -> (wgpu::BindGroup, wgpu::Buffer, MaterialUniform) {
+    ) -> MaterialRecord {
         let stage = sh.stages.first();
         let clamp = stage.and_then(|st| st.bundles.first()).map_or(0, |b| {
             (u32::from(b.clamp.s) * super::STAGE_FLAG_CLAMP_S)
@@ -1635,102 +1481,207 @@ impl<'a> Cod2Builder<'a> {
         // colour and detail as the stage path loads its images (gamma,
         // picmip); white for a missing detail map, which the switch skips
         let color = match path(TexSemantic::Color) {
-            Some(p) => upload_bundle_view(self.device, self.queue, fs, bundle_views, &p, rule),
-            None => self.raw_view(fs, None, "$white", None, 0),
+            Some(p) => self.bundle_image(fs, bundle_views, &p, rule),
+            None => (image_buckets::WHITE, 1),
         };
         // detail maps take no picmip (0x616d40)
         let detail = match path(TexSemantic::Detail) {
             Some(p) => {
                 let rule = ImageRule { picmip: 0, ..rule };
-                upload_bundle_view(self.device, self.queue, fs, bundle_views, &p, rule)
+                self.bundle_image(fs, bundle_views, &p, rule)
             }
-            None => self.raw_view(fs, None, "$white", None, 0),
+            None => (image_buckets::WHITE, 1),
         };
         // a flat normal without a map: (0.5, 0.5) in alpha and green
         let pre = bundle_views.prefetched;
         let [bump, spec] = self.picmip;
-        let normal = self.raw_view(fs, pre, "$flatnormal", path(TexSemantic::Normal), bump);
+        let normal = self.raw_image(
+            fs,
+            pre,
+            image_buckets::FLAT_NORMAL,
+            path(TexSemantic::Normal),
+            bump,
+        );
         // a CoD4 water's height map in place of its runtime `watersetup`
         let normal = self.water_normal.take().unwrap_or(normal);
-        let spec = self.raw_view(fs, pre, "$black", path(TexSemantic::Specular), spec);
-        // which maps carry mipmaps, so `sample_mipped` asks no
+        let spec = self.raw_image(
+            fs,
+            pre,
+            image_buckets::BLACK,
+            path(TexSemantic::Specular),
+            spec,
+        );
+        // which maps carry mipmaps, so `sample_img` asks no
         // `textureNumLevels` (cod4-client-perf.md 26)
-        let mipped = |v: &wgpu::TextureView, b: u32| {
-            if v.texture().mip_level_count() > 1 {
-                b
-            } else {
-                0
-            }
-        };
-        uniform.flags[3] = mipped(&color, MIP_COLOR)
-            | mipped(&normal, MIP_NORMAL)
-            | mipped(&spec, MIP_SPEC)
-            | mipped(&detail, MIP_DETAIL);
-        let ubuf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("cod2 material"),
-                contents: bytemuck::bytes_of(&uniform),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            });
-        let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(&format!("cod2 material {}", sh.name)),
-            layout: &self.material_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: ubuf.as_entire_binding(),
-                },
-                tex_entry(1, &color),
-                tex_entry(2, &normal),
-                tex_entry(3, &spec),
-                tex_entry(4, &detail),
-            ],
-        });
-        (bg, ubuf, uniform)
+        let mipped = |(_, mips): (Handle, u32), b: u32| if mips > 1 { b } else { 0 };
+        uniform.flags[3] = mipped(color, MIP_COLOR)
+            | mipped(normal, MIP_NORMAL)
+            | mipped(spec, MIP_SPEC)
+            | mipped(detail, MIP_DETAIL);
+        MaterialRecord {
+            uniform,
+            images: [color.0.0, normal.0.0, spec.0.0, detail.0.0],
+        }
     }
 
-    /// An image uploaded as stored: `path`'s file, else (or when it does
-    /// not load) the constant named by `fallback`; a CoD4 `.iwi` drops
-    /// `picmip` levels unless its header refuses
+    /// A stage image `path` as [`upload_bundle_view`] loads it (once per
+    /// load, the first rule winning), copied into its own image; its handle
+    /// and mips.
+    fn bundle_image(
+        &mut self,
+        fs: &Pk3Fs,
+        bundle_views: &mut BundleViews,
+        path: &str,
+        rule: ImageRule,
+    ) -> (Handle, u32) {
+        let view = upload_bundle_view(self.device, self.queue, fs, bundle_views, path, rule);
+        let src = view.texture();
+        let shape = Shape {
+            format: src.format(),
+            width: src.width(),
+            height: src.height(),
+            mips: src.mip_level_count(),
+        };
+        let key = ImageKey {
+            owner: ImageOwner::WorldColour,
+            name: path.to_string(),
+        };
+        let (device, queue) = (self.device, self.queue);
+        let h = self
+            .tables
+            .images
+            .get_or_upload(device, queue, Some(key), shape, |dst, layer| {
+                let mut enc = device.create_command_encoder(&Default::default());
+                // a compressed mip copies in whole blocks: its physical size
+                let (bw, bh) = shape.format.block_dimensions();
+                for mip in 0..shape.mips {
+                    enc.copy_texture_to_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: src,
+                            mip_level: mip,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::TexelCopyTextureInfo {
+                            texture: dst,
+                            mip_level: mip,
+                            origin: wgpu::Origin3d {
+                                x: 0,
+                                y: 0,
+                                z: layer,
+                            },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::Extent3d {
+                            width: (shape.width >> mip).max(1).next_multiple_of(bw),
+                            height: (shape.height >> mip).max(1).next_multiple_of(bh),
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
+                queue.submit([enc.finish()]);
+            });
+        (h, shape.mips)
+    }
+
+    /// A one-level image of tightly packed rows, keyed `name` under
+    /// `owner`.
+    fn plain_image(
+        &mut self,
+        owner: ImageOwner,
+        name: String,
+        (width, height): (u32, u32),
+        format: wgpu::TextureFormat,
+        data: &[u8],
+    ) -> u32 {
+        let texel = format
+            .block_copy_size(None)
+            .expect("an uncompressed format");
+        debug_assert_eq!(
+            data.len() as u32,
+            width * height * texel,
+            "{name}: data is not width x height texels"
+        );
+        let shape = Shape {
+            format,
+            width,
+            height,
+            mips: 1,
+        };
+        let queue = self.queue;
+        let key = ImageKey { owner, name };
+        let h =
+            self.tables
+                .images
+                .get_or_upload(self.device, queue, Some(key), shape, |dst, layer| {
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: dst,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d {
+                                x: 0,
+                                y: 0,
+                                z: layer,
+                            },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        data,
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(width * texel),
+                            rows_per_image: Some(height),
+                        },
+                        wgpu::Extent3d {
+                            width,
+                            height,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                });
+        h.0
+    }
+
+    /// An image uploaded as stored, and its mips: `path`'s file, else (or
+    /// when it does not load) a 1 x 1 constant, `fallback` without a path;
+    /// a CoD4 `.iwi` drops `picmip` levels unless its header refuses
     /// ([`texture_settings::iwi_picmip`]).
-    fn raw_view(
+    fn raw_image(
         &mut self,
         fs: &Pk3Fs,
         prefetched: Option<&vcod_common::assets::DecodedImages>,
-        fallback: &str,
+        fallback: Handle,
         path: Option<String>,
         picmip: u32,
-    ) -> wgpu::TextureView {
-        let key = path.clone().unwrap_or_else(|| fallback.to_string());
-        if let Some(v) = self.raw_views.get(&key) {
-            return v.clone();
+    ) -> (Handle, u32) {
+        let Some(key) = path else {
+            return (fallback, 1);
+        };
+        if let Some(&h) = self.raw_images.get(&key) {
+            return h;
         }
         // the prefetch decoded an `.iwi` as this does
-        let ahead = path
-            .as_deref()
-            .filter(|p| p.to_ascii_lowercase().ends_with(".iwi"))
-            .zip(prefetched)
-            .and_then(|(p, pre)| pre.take(fs, p));
+        let iwi = key.to_ascii_lowercase().ends_with(".iwi");
+        let ahead = prefetched
+            .filter(|_| iwi)
+            .and_then(|pre| pre.take(fs, &key));
         let img = ahead
             .or_else(|| {
                 // a material's maps are all `.iwi`, which the asset decodes
                 // as `iwi::decode_or_placeholder`
-                let p = path.as_deref()?;
-                Image::find(fs, p)
+                Image::find(fs, &key)
                     .inspect_err(|e| {
                         if !e.is::<ImageMissing>() {
-                            log::warn!("cod2: {p}: {e:#}")
+                            log::warn!("cod2: {key}: {e:#}")
                         }
                     })
                     .ok()
             })
             .unwrap_or_else(|| constant_image(fallback));
-        let picmip = match path.as_deref() {
-            Some(p) if picmip > 0 && p.to_ascii_lowercase().ends_with(".iwi") => {
-                texture_settings::iwi_picmip(&fs.read_unflagged(p).unwrap_or_default(), picmip)
+        let picmip = match picmip > 0 && iwi {
+            true => {
+                texture_settings::iwi_picmip(&fs.read_unflagged(&key).unwrap_or_default(), picmip)
             }
-            _ => 0,
+            false => 0,
         };
         let mut img = img;
         if picmip > 0 {
@@ -1742,14 +1693,28 @@ impl<'a> Cod2Builder<'a> {
             };
             texture_settings::prepare(&mut img, picmip, None, Default::default(), mips);
         }
-        let v = upload_levels(self.device, self.queue, &key, &img, &[]);
-        self.raw_views.insert(key, v.clone());
-        v
+        #[cfg(any(test, feature = "testing"))]
+        super::upload_digest::feed_image(&key, &img, &[]);
+        let shape = image_shape(&img, &[]);
+        let queue = self.queue;
+        let name = ImageKey {
+            owner: ImageOwner::WorldRaw,
+            name: key.clone(),
+        };
+        let h = self.tables.images.get_or_upload(
+            self.device,
+            queue,
+            Some(name),
+            shape,
+            |dst, layer| write_image(queue, dst, layer, &img, &[]),
+        );
+        self.raw_images.insert(key, (h, shape.mips));
+        (h, shape.mips)
     }
 
     /// How a CoD4 surface's or static model's `primaryLightIndex` lights
-    /// it, as a group key: 0 no primary light (technique 7), a spot or omni
-    /// light's own index (10, 12), else [`SUN_KEY`] (8, 9). Every CoD2
+    /// it, as a lighting key: 0 no primary light (technique 7), a spot or
+    /// omni light's own index (10, 12), else [`SUN_KEY`] (8, 9). Every CoD2
     /// batch takes the sun.
     fn light_key(&self, light: u8) -> u8 {
         match self.model_lights.get(usize::from(light)) {
@@ -1760,76 +1725,67 @@ impl<'a> Cod2Builder<'a> {
         }
     }
 
-    /// The `Sun` uniform of a group keyed [`Self::light_key`]: `None` for
-    /// the sun's own buffer.
-    fn light_buffer(&self, key: u8) -> Option<wgpu::Buffer> {
+    /// The `lights` row of a lighting keyed [`Self::light_key`], pushed on
+    /// first use: the sun's, the sun's with no primary light, or a spot or
+    /// omni light in the sun's place (the sun's when the map lacks it).
+    fn light_row(&mut self, key: u8) -> u32 {
+        if let Some(&i) = self.light_rows.get(&key) {
+            return i;
+        }
         let u = match key {
-            SUN_KEY => return None,
-            0 => self.sun.none(),
-            k => self
-                .sun
-                .with_source(self.model_lights[usize::from(k)].as_ref()?),
+            SUN_KEY => Some(self.sun),
+            0 => Some(self.sun.none()),
+            k => self.model_lights[usize::from(k)]
+                .as_ref()
+                .map(|l| self.sun.with_source(l)),
         };
-        Some(
-            self.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("cod4 primary light"),
-                    contents: bytemuck::bytes_of(&u),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                }),
-        )
+        let i = match u {
+            Some(u) => self.tables.lights.push(u),
+            None => self.light_row(SUN_KEY),
+        };
+        self.light_rows.insert(key, i);
+        i
     }
 
-    fn page_group(&mut self, page: u16, probe: u8, light: u8) -> wgpu::BindGroup {
-        let cube = self.probe_view(probe);
-        let own = self.light_buffer(light);
-        let [r, g, b, sun] = self
-            .page_views
-            .entry(page)
-            .or_insert_with(|| {
-                let p = &self.pages[usize::from(page)];
+    /// The lighting of `page` under `probe` and the light keyed `light`.
+    fn page_record(&mut self, page: u16, probe: u8, light: u8) -> LightingRecord {
+        let pages = match self.page_images.get(&page) {
+            Some(&p) => p,
+            None => {
+                let all = self.pages;
+                let p = &all[usize::from(page)];
                 let lm = vcod_common::mapworld::LIGHTMAP_SIZE as u32;
-                let coeff = |k: usize| {
-                    upload_plain(
-                        self.device,
-                        self.queue,
-                        &format!("lightmap {page} coefficients {k}"),
+                let rgba = wgpu::TextureFormat::Rgba8Unorm;
+                let mut coeff = |k: usize| {
+                    let name = format!("lightmap {page} coefficients {k}");
+                    Handle(self.plain_image(
+                        ImageOwner::WorldRaw,
+                        name,
                         (lm, lm),
-                        wgpu::TextureFormat::Rgba8Unorm,
-                        4,
+                        rgba,
                         &p.coeffs[k],
-                    )
+                    ))
                 };
-                let sun = upload_plain(
-                    self.device,
-                    self.queue,
-                    &format!("lightmap {page} sun"),
+                let (r, g, b) = (coeff(0), coeff(1), coeff(2));
+                let sun = self.plain_image(
+                    ImageOwner::WorldRaw,
+                    format!("lightmap {page} sun"),
                     (2 * lm, 2 * lm),
                     wgpu::TextureFormat::R8Unorm,
-                    1,
                     &p.sun,
                 );
-                [coeff(0), coeff(1), coeff(2), sun]
-            })
-            .clone();
-        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(&format!("cod2 lightmap {page}")),
-            layout: &self.lightmap_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: own.as_ref().unwrap_or(&self.sun_buf).as_entire_binding(),
-                },
-                tex_entry(1, &r),
-                tex_entry(2, &g),
-                tex_entry(3, &b),
-                tex_entry(4, &sun),
-                tex_entry(5, &self.weights),
-                tex_entry(6, &self.specularity),
-                tex_entry(7, &cube),
-                tex_entry(8, &self.black_volume),
-            ],
-        })
+                let p = [r, g, b, Handle(sun)];
+                self.page_images.insert(page, p);
+                p
+            }
+        };
+        LightingRecord {
+            pages: pages.map(|h| h.0),
+            probe: self.probe_index(probe),
+            light: self.light_row(light),
+            volume: 0,
+            _pad: 0,
+        }
     }
 }
 
@@ -1900,28 +1856,32 @@ fn upload_probe(
 /// distinct time.
 pub(super) struct Cod4WaterSim {
     setup: vcod_cod2::water::WaterSetup,
-    texture: wgpu::Texture,
+    /// Its own image in the buckets, written in place.
+    image: Handle,
+    mips: u32,
     time: Option<f32>,
     scratch: vcod_cod2::water::WaterScratch,
 }
 
 impl Cod4WaterSim {
-    pub fn update(&mut self, queue: &wgpu::Queue, time: f32) {
+    pub fn update(&mut self, queue: &wgpu::Queue, images: &image_buckets::ImageBuckets, time: f32) {
         if self.time == Some(time) {
             return;
         }
         self.time = Some(time);
-        let kept = self.texture.mip_level_count() as usize;
-        self.setup.levels_cod4_into(time, kept, &mut self.scratch);
-        super::cod2_water::write_levels(queue, &self.texture, &self.scratch.levels);
+        self.setup
+            .levels_cod4_into(time, self.mips as usize, &mut self.scratch);
+        let texture = images.texture(self.image);
+        super::cod2_water::write_levels(queue, texture, self.image.layer(), &self.scratch.levels);
     }
 }
 
-/// A 1 x 1 stand-in for a map a material lacks.
-fn constant_image(name: &str) -> Image {
-    let px = match name {
-        "$white" => [255, 255, 255, 255],
-        "$flatnormal" => [128, 128, 128, 128],
+/// A 1 x 1 stand-in for a map that does not load, with fixed image
+/// `like`'s texels.
+fn constant_image(like: Handle) -> Image {
+    let px = match like {
+        image_buckets::WHITE => [255, 255, 255, 255],
+        image_buckets::FLAT_NORMAL => [128, 128, 128, 128],
         _ => [0, 0, 0, 0],
     };
     Image {
@@ -2483,30 +2443,35 @@ pub(super) mod tests {
         assert_eq!(t[4], [[0.0; 3]; 2]);
     }
 
-    /// A short slice trips the size check before wgpu reads past it.
-    #[test]
-    fn upload_plain_checks_the_size_before_the_upload() {
-        let Some((device, queue)) = headless() else {
-            return;
-        };
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            upload_plain(
-                &device,
-                &queue,
-                "short",
-                (2, 2),
-                wgpu::TextureFormat::Rgba8Unorm,
-                4,
-                &[0; 4],
-            )
-        }));
-        let msg = r.expect_err("a short slice uploaded");
-        let msg = msg
-            .downcast_ref::<String>()
-            .map(String::as_str)
-            .or_else(|| msg.downcast_ref::<&str>().copied())
-            .unwrap_or_default();
-        assert!(msg.contains("upload_plain short"), "{msg}");
+    /// A world record at the identity for every material and lighting
+    /// record a test's builder pushed, the tables grown, bound and
+    /// written; returns a lit draw's instance range for its bind.
+    fn lit_records(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        tables: &mut Tables,
+    ) -> impl Fn(&LitBind) -> std::ops::Range<u32> + use<> {
+        let base = tables.world_records.len();
+        let lighting = tables.lighting.len();
+        for material in 0..tables.materials.len() {
+            for l in 0..lighting {
+                tables
+                    .world_records
+                    .push(super::super::tables::WorldRecord {
+                        material,
+                        lighting: l,
+                        transform: 0,
+                        _pad: 0,
+                    });
+            }
+        }
+        tables.reserve_world(device);
+        tables.prepare(device);
+        tables.flush(queue);
+        move |b| {
+            let r = base + b.material * lighting + b.lightmap;
+            r..r + 1
+        }
     }
 
     /// A device off a headless adapter, `None` where the machine has none.
@@ -2514,10 +2479,9 @@ pub(super) mod tests {
         // GL binds a texture to one sampler, which sample_image's
         // per-mode samplers break, here as in every stage pipeline
         let adapter = super::super::headless::test_adapter(super::super::headless::Need::NotGl)?;
-        let bc = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC;
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("cod2 test device"),
-            required_features: bc,
+            required_features: super::super::gpu_caps::required_features(),
             required_limits: super::super::device_limits(&adapter),
             ..Default::default()
         }))
@@ -2561,7 +2525,8 @@ pub(super) mod tests {
             return;
         };
         let camera = camera_layout(&device);
-        let base = LitBase::new(&device, &queue, TARGET, &camera);
+        let tables = Tables::new(&device, &queue);
+        let base = LitBase::new(&device, TARGET, &camera, &tables.layout);
         let build = |label: &str, entry: LitEntry, path: Option<LitPath>| {
             eprintln!("LIT_REGS {label}");
             let made = MadeKey {
@@ -2590,7 +2555,7 @@ pub(super) mod tests {
         }
     }
 
-    /// Every lit pipeline, a material and a page bind group, and the sky
+    /// Every lit pipeline, a material and a lighting record, and the sky
     /// pipeline over a cube build without a validation error. Passes
     /// vacuously on a machine with no adapter.
     #[test]
@@ -2617,7 +2582,8 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        let mut b = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         let sh = Material {
             phong: Some(PhongLit {
                 specular: true,
@@ -2710,7 +2676,8 @@ pub(super) mod tests {
                 store: Default::default(),
                 prefetched: None,
             };
-            let mut b = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+            let mut tables = Tables::new(&device, &queue);
+            let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
             let sh = Material {
                 phong: Some(PhongLit {
                     specular: false,
@@ -2944,7 +2911,8 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        let mut b = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         let sh = Material {
             phong: Some(PhongLit {
                 specular: false,
@@ -2967,6 +2935,7 @@ pub(super) mod tests {
         );
         let tangents = tangent_stream(&bsp, 3);
         let world = b.finish(&tangents);
+        let rec = lit_records(&device, &queue, &mut tables);
         // clip-space positions under an identity view_proj
         let verts: Vec<vcod_common::mapworld::DrawVert> = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]]
             .map(|[x, y]| vcod_common::mapworld::DrawVert {
@@ -2993,11 +2962,10 @@ pub(super) mod tests {
             centre_texel(&device, &queue, |pass| {
                 pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
                 pass.set_bind_group(0, &cam, &[]);
-                pass.set_bind_group(1, &world.material_bgs[bind.material as usize], &[]);
-                pass.set_bind_group(2, &world.lightmap_bgs[bind.lightmap as usize], &[]);
+                pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-                pass.draw(0..3, 0..1);
+                pass.draw(0..3, rec(&bind));
             })
         };
         let close = |px: [u8; 4], want: [f32; 3]| {
@@ -3101,7 +3069,8 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        let mut b = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
@@ -3133,6 +3102,7 @@ pub(super) mod tests {
             false,
         );
         let world = b.finish(&tangent_stream(&bsp, 3));
+        let rec = lit_records(&device, &queue, &mut tables);
         let vcolor = [255u8, 204, 255, 255];
         let corners = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
         let verts: Vec<vcod_common::mapworld::DrawVert> = corners
@@ -3159,11 +3129,10 @@ pub(super) mod tests {
         let px = centre_texel(&device, &queue, |pass| {
             pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
             pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &world.material_bgs[bind.material as usize], &[]);
-            pass.set_bind_group(2, &world.lightmap_bgs[bind.lightmap as usize], &[]);
+            pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, 0..1);
+            pass.draw(0..3, rec(&bind));
         });
 
         // the HLSL by hand
@@ -3251,7 +3220,8 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        let mut builder = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut builder = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
@@ -3290,6 +3260,7 @@ pub(super) mod tests {
             false,
         );
         let world = builder.finish(&tangent_stream(&bsp, 3));
+        let rec = lit_records(&device, &queue, &mut tables);
         let vcolor = [255u8, 204, 255, 255];
         let corners = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
         let verts: Vec<vcod_common::mapworld::DrawVert> = corners
@@ -3316,11 +3287,10 @@ pub(super) mod tests {
         let px = centre_texel(&device, &queue, |pass| {
             pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
             pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &world.material_bgs[bind.material as usize], &[]);
-            pass.set_bind_group(2, &world.lightmap_bgs[bind.lightmap as usize], &[]);
+            pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, 0..1);
+            pass.draw(0..3, rec(&bind));
         });
 
         // the HLSL by hand
@@ -3449,7 +3419,8 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        let mut builder = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut builder = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         let sh = Material {
             phong: Some(PhongLit {
                 specular: false,
@@ -3482,6 +3453,7 @@ pub(super) mod tests {
             false,
         );
         let world = builder.finish(&tangent_stream(&bsp, verts.len()));
+        let rec = lit_records(&device, &queue, &mut tables);
         let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&verts),
@@ -3617,12 +3589,11 @@ pub(super) mod tests {
             let px = centre_texel(&device, &queue, |p| {
                 p.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
                 p.set_bind_group(0, &cam, &[]);
-                p.set_bind_group(1, &world.material_bgs[bind.material as usize], &[]);
-                p.set_bind_group(2, &world.lightmap_bgs[bind.lightmap as usize], &[]);
+                p.set_bind_group(1, &tables.group, &[]);
                 p.set_vertex_buffer(0, vbuf.slice(..));
                 p.set_vertex_buffer(1, world.tangent_buf.slice(..));
                 p.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                p.draw_indexed(0..6, 0, 0..1);
+                p.draw_indexed(0..6, 0, rec(&bind));
             });
 
             // the centre texel's floor point, clip (0.125, -0.125)
@@ -3727,7 +3698,8 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        let mut builder = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut builder = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         let sh = Material {
             phong: Some(PhongLit {
                 specular: false,
@@ -3762,6 +3734,7 @@ pub(super) mod tests {
             )
         });
         let world = builder.finish(&tangent_stream(&bsp, 3));
+        let rec = lit_records(&device, &queue, &mut tables);
         let vcolor = [255u8, 204, 255, 255];
         let verts: Vec<vcod_common::mapworld::DrawVert> =
             [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]]
@@ -3825,11 +3798,10 @@ pub(super) mod tests {
             let px = centre_texel(&device, &queue, |pass| {
                 pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, bind));
                 pass.set_bind_group(0, &cam, &[]);
-                pass.set_bind_group(1, &world.material_bgs[bind.material as usize], &[]);
-                pass.set_bind_group(2, &world.lightmap_bgs[bind.lightmap as usize], &[]);
+                pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-                pass.draw(0..3, 0..1);
+                pass.draw(0..3, rec(bind));
             });
             eprintln!("got {px:?}, want {want:?}");
             for k in 0..3 {
@@ -3955,7 +3927,8 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        let mut b = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         assert!(b.has_model_volume());
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
@@ -4061,6 +4034,7 @@ pub(super) mod tests {
             glam::Vec3::new(-0.5, 0.8660254, 0.0),
         );
         let world = b.finish(&[[t.to_array(), bn.to_array()]; 3]);
+        let rec = lit_records(&device, &queue, &mut tables);
         let vcolor = [255u8, 204, 255, 255];
         let base = [6.0 / 256.0, 2.0 / 4.0];
         let verts: Vec<vcod_common::mapworld::DrawVert> =
@@ -4096,11 +4070,10 @@ pub(super) mod tests {
             centre_texel(&device, &queue, |pass| {
                 pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
                 pass.set_bind_group(0, &cam, &[]);
-                pass.set_bind_group(1, &world.material_bgs[bind.material as usize], &[]);
-                pass.set_bind_group(2, &world.lightmap_bgs[bind.lightmap as usize], &[]);
+                pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-                pass.draw(0..3, 0..1);
+                pass.draw(0..3, rec(&bind));
             })
         };
 
@@ -4282,7 +4255,8 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        let mut b = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         let env = [0.2, 0.8, 2.0, 2.5];
         let water_color = [0.4, 0.35, 0.3, 1.0];
         let sh = Material {
@@ -4335,9 +4309,10 @@ pub(super) mod tests {
         );
         assert_ne!(sim_bind.material, bind.material);
         let mut world = b.finish(&tangent_stream(&bsp, 3));
+        let rec = lit_records(&device, &queue, &mut tables);
         // the spectrum's height map is made and runs on the view's time
         assert_eq!(world.cod4_waters.len(), 1);
-        world.cod4_waters[0].update(&queue, 2.5);
+        world.cod4_waters[0].update(&queue, &tables.images, 2.5);
         let (uv, alpha) = ([0.3f32, 0.55], 200u8);
         let verts: Vec<vcod_common::mapworld::DrawVert> =
             [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]]
@@ -4364,11 +4339,10 @@ pub(super) mod tests {
         let px = centre_texel(&device, &queue, |pass| {
             pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
             pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &world.material_bgs[bind.material as usize], &[]);
-            pass.set_bind_group(2, &world.lightmap_bgs[bind.lightmap as usize], &[]);
+            pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, 0..1);
+            pass.draw(0..3, rec(&bind));
         });
 
         // the HLSL by hand: the test sampler clamps to the edge
@@ -4481,7 +4455,8 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        let mut b = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         b.set_smodel_cache(&cache);
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
@@ -4523,6 +4498,7 @@ pub(super) mod tests {
             glam::Vec3::new(-0.5, 0.8660254, 0.0),
         );
         let world = b.finish(&[[t.to_array(), bn.to_array()]; 3]);
+        let rec = lit_records(&device, &queue, &mut tables);
         let vcolor = [255u8, 204, 255, 255];
         let corners = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
         let base = cache.centre(1);
@@ -4550,11 +4526,10 @@ pub(super) mod tests {
         let px = centre_texel(&device, &queue, |pass| {
             pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
             pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &world.material_bgs[bind.material as usize], &[]);
-            pass.set_bind_group(2, &world.lightmap_bgs[bind.lightmap as usize], &[]);
+            pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, 0..1);
+            pass.draw(0..3, rec(&bind));
         });
 
         // the HLSL by hand: the cache holds bytes, the lookup weights its
@@ -4817,7 +4792,8 @@ pub(super) mod tests {
         assert_eq!(facts(&decal).0, StageVariant::Multiply);
         assert!(base.sort < layer.sort && layer.sort < decal.sort);
 
-        let mut b = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         let base_bind = b.bind(
             &fs,
             &mut views,
@@ -4833,6 +4809,7 @@ pub(super) mod tests {
         let layer_bind = b.bind(&fs, &mut views, ImageRule::FULL, &layer, 0, v, two, bias);
         let lit_layer_key = (v, two, bias);
         let world = b.finish(&tangent_stream(&bsp, 3));
+        let rec = lit_records(&device, &queue, &mut tables);
 
         // the decal through the renderer's own stage pipeline and groups
         let material_layout = super::super::material_layout(&device);
@@ -4923,11 +4900,10 @@ pub(super) mod tests {
                         vbuf: &wgpu::Buffer| {
             pass.set_pipeline(world.pipeline(key.0, key.1, &bind));
             pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &world.material_bgs[bind.material as usize], &[]);
-            pass.set_bind_group(2, &world.lightmap_bgs[bind.lightmap as usize], &[]);
+            pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, 0..1);
+            pass.draw(0..3, rec(&bind));
         };
         let close = |px: [u8; 4], want: [f32; 3]| {
             for k in 0..3 {
@@ -5011,7 +4987,8 @@ pub(super) mod tests {
         let clear = compiled("vertcol_simple", [0x0812_8812, 5], 3);
         assert!(!lit.nofog && !stage.nofog && clear.nofog);
 
-        let mut b = Cod2Builder::new(&device, &queue, TARGET, &camera, &bsp);
+        let mut tables = Tables::new(&device, &queue);
+        let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
         let key = (StageVariant::Opaque, false, false);
         let lit_bind = b.bind(
             &fs,
@@ -5024,6 +5001,7 @@ pub(super) mod tests {
             key.2,
         );
         let world = b.finish(&tangent_stream(&bsp, 3));
+        let rec = lit_records(&device, &queue, &mut tables);
 
         let material_layout = super::super::material_layout(&device);
         let stage_layout = super::super::stage_layout(&device);
@@ -5130,11 +5108,10 @@ pub(super) mod tests {
         let px = centre_texel(&device, &queue, |pass| {
             pass.set_pipeline(world.pipeline(key.0, key.1, &lit_bind));
             pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &world.material_bgs[lit_bind.material as usize], &[]);
-            pass.set_bind_group(2, &world.lightmap_bgs[lit_bind.lightmap as usize], &[]);
+            pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, white_tri.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, 0..1);
+            pass.draw(0..3, rec(&lit_bind));
         });
         close(px, fogged([200.0; 3]));
         // stage: the vertex colour, exactVertex
@@ -5183,11 +5160,10 @@ pub(super) mod tests {
         let px = centre_texel(&device, &queue, |pass| {
             pass.set_pipeline(world.pipeline(key.0, key.1, &lit_bind));
             pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &world.material_bgs[lit_bind.material as usize], &[]);
-            pass.set_bind_group(2, &world.lightmap_bgs[lit_bind.lightmap as usize], &[]);
+            pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, white_tri.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, 0..1);
+            pass.draw(0..3, rec(&lit_bind));
         });
         close(
             px,

@@ -670,7 +670,7 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
 | `VCOD_TICK_PROFILE_MS=<ms>` | `vcod-server` | Logs every tick slower than that. |
 | `VCOD_BOT_THREADS=<n>` | `vcod-server` | The threads the bots think on: the cores up to 4 by default, `1` on the tick's own thread. |
 | `RUST_LOG` | both | The log level, default `info`. |
-| `WGPU_BACKEND` | `vcod` | Narrows the graphics backend (`vulkan`, `gl`, `dx12`, `metal`). |
+| `WGPU_BACKEND` | `vcod` | Narrows the graphics backend (`vulkan`, `dx12`, `metal`). |
 
 The developer variables (profiling switches, test knobs) are in
 [docs/dev/running.md](dev/running.md#every-env-var).

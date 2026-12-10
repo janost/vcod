@@ -423,13 +423,7 @@ mod tests {
     #[test]
     fn the_spliced_shader_regions_are_marked() {
         let dm = include_str!("dynamic_model.wgsl");
-        for name in [
-            "ent_light",
-            "stage_params",
-            "light_model",
-            "stage_colour",
-            "light_float",
-        ] {
+        for name in ["ent_light", "light_model", "stage_colour", "light_float"] {
             assert!(!region(dm, name).is_empty(), "{name}");
         }
         assert!(!region(include_str!("cod2_model.wgsl"), "probe_grid").is_empty());
@@ -1182,7 +1176,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         draw_harness_probes(device, queue, wgsl, sets, maps, params, &[[[0; 4]; 6]], &[])
     }
 
-    /// [`draw_harness_with`] with `t_probes` a cube array of 8 x 8 faces
+    /// [`draw_harness_with`] with `ent_probes` a cube array of 8 x 8 faces
     /// of one colour each, `probes[layer][face]` in D3D's face order (one
     /// texel would blend its neighbours across the seams), and the entity
     /// volume holding `blocks` from block 0 on; binding 7 the light grid
@@ -1388,14 +1382,18 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         readback.slice(..).get_mapped_range().unwrap().to_vec()
     }
 
-    /// The harness's declarations: what dynamic_model.wgsl gives
-    /// cod2_model.wgsl, and the image samplers.
+    /// The harness's declarations: what the view model gives
+    /// cod2_model.wgsl (its stage as a group 3 uniform), and the image
+    /// samplers.
     fn harness_wgsl(fs: &str) -> String {
         let dm = include_str!("dynamic_model.wgsl");
         format!(
             "{}{}\n@group(0) @binding(0) var<storage, read> light_sets: array<LightSet>;\n{}\n{}\n{}{}{}{}",
             region(dm, "ent_light"),
-            region(dm, "stage_params"),
+            concat!(
+                include_str!("stage_uniform.wgsl"),
+                include_str!("deform_stage.wgsl")
+            ),
             region(dm, "light_float"),
             "@group(1) @binding(0) var t_unused: texture_2d<f32>;",
             concat!(

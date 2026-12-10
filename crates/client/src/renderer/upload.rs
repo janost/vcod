@@ -57,32 +57,92 @@ pub(crate) fn upload_levels(
     #[cfg(any(test, feature = "testing"))]
     upload_digest::feed_image(label, img, levels);
     match &img.data {
-        ImageData::Rgba8(px) if !levels.is_empty() => {
+        ImageData::Rgba8(px) if levels.is_empty() => {
+            upload_rgba(device, queue, label, img.width, img.height, px)
+        }
+        _ => {
+            let shape = image_shape(img, levels);
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
-                    width: img.width,
-                    height: img.height,
+                    width: shape.width,
+                    height: shape.height,
                     depth_or_array_layers: 1,
                 },
-                mip_level_count: 1 + levels.len() as u32,
+                mip_level_count: shape.mips,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                format: shape.format,
+                // a lit material's colour map copies into its bucket
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             });
+            write_image(queue, &texture, 0, img, levels);
+            texture.create_view(&Default::default())
+        }
+    }
+}
+
+/// `img` and an RGBA image's smaller `levels` in a layer of their bucket,
+/// keyed `key` (`None`: a new layer each call); their handle. The upload
+/// digest is [`upload_levels`]' to feed.
+pub(crate) fn bucket_image(
+    images: &mut image_buckets::ImageBuckets,
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    key: Option<image_buckets::ImageKey>,
+    img: &Image,
+    levels: &[Vec<u8>],
+) -> image_buckets::Handle {
+    let shape = image_shape(img, levels);
+    images.get_or_upload(device, queue, key, shape, |dst, layer| {
+        write_image(queue, dst, layer, img, levels)
+    })
+}
+
+/// The bucket shape of `img` with an RGBA image's smaller `levels`, as
+/// [`upload_levels`] makes its texture.
+pub(super) fn image_shape(img: &Image, levels: &[Vec<u8>]) -> image_buckets::Shape {
+    let (format, mips) = match &img.data {
+        ImageData::Rgba8(_) => (wgpu::TextureFormat::Rgba8Unorm, 1 + levels.len() as u32),
+        ImageData::Bc { format, mips } => (wgpu_format(*format), mips.len() as u32),
+    };
+    image_buckets::Shape {
+        format,
+        width: img.width,
+        height: img.height,
+        mips,
+    }
+}
+
+/// Writes `img` and an RGBA image's smaller `levels` into array layer
+/// `layer` of `texture`, which has [`image_shape`]'s format, size and mips.
+pub(super) fn write_image(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    layer: u32,
+    img: &Image,
+    levels: &[Vec<u8>],
+) {
+    let origin = |level: usize| wgpu::TexelCopyTextureInfo {
+        texture,
+        mip_level: level as u32,
+        origin: wgpu::Origin3d {
+            x: 0,
+            y: 0,
+            z: layer,
+        },
+        aspect: wgpu::TextureAspect::All,
+    };
+    match &img.data {
+        ImageData::Rgba8(px) => {
             for (level, data) in std::iter::once(px).chain(levels).enumerate() {
                 let w = (img.width >> level).max(1);
                 let h = (img.height >> level).max(1);
                 queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &texture,
-                        mip_level: level as u32,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
+                    origin(level),
                     data,
                     wgpu::TexelCopyBufferLayout {
                         offset: 0,
@@ -96,26 +156,9 @@ pub(crate) fn upload_levels(
                     },
                 );
             }
-            texture.create_view(&Default::default())
         }
-        ImageData::Rgba8(px) => upload_rgba(device, queue, label, img.width, img.height, px),
         ImageData::Bc { format, mips } => {
             let block_size = format.block_size();
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    width: img.width,
-                    height: img.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: mips.len() as u32,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu_format(*format),
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            });
             for (level, data) in mips.iter().enumerate() {
                 let w = (img.width >> level).max(1);
                 let h = (img.height >> level).max(1);
@@ -123,12 +166,7 @@ pub(crate) fn upload_levels(
                 // still occupy one 4x4 block each.
                 let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
                 queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &texture,
-                        mip_level: level as u32,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
+                    origin(level),
                     data,
                     wgpu::TexelCopyBufferLayout {
                         offset: 0,
@@ -142,7 +180,6 @@ pub(crate) fn upload_levels(
                     },
                 );
             }
-            texture.create_view(&Default::default())
         }
     }
 }
@@ -190,7 +227,10 @@ pub(crate) fn upload_texel4(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        // a lit material's colour map copies into its bucket
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
         texture_binding_view_dimension: None,
     });

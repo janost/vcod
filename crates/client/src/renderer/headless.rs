@@ -22,7 +22,8 @@ pub(crate) enum Need {
     /// loads and binds a texture to one sampler.
     #[cfg(test)]
     NotGl,
-    /// Not GL, with BC textures (every stock colour map).
+    /// Not GL, with BC textures (every stock colour map). Every adapter
+    /// must now have them, so this equals `NotGl`.
     Bc,
 }
 
@@ -37,12 +38,8 @@ pub(crate) fn test_adapter(need: Need) -> Option<wgpu::Adapter> {
             let info = a.get_info();
             if need != Need::Any && info.backend == wgpu::Backend::Gl {
                 format!("{} is GL", info.name)
-            } else if need == Need::Bc
-                && !a
-                    .features()
-                    .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
-            {
-                format!("{} has no BC textures", info.name)
+            } else if let Err(e) = super::gpu_caps::check_adapter(&a) {
+                e
             } else {
                 eprintln!("adapter: {} {:?}", info.name, info.backend);
                 return Some(a);
@@ -57,16 +54,14 @@ pub(crate) fn test_adapter(need: Need) -> Option<wgpu::Adapter> {
     None
 }
 
-/// A device off [`test_adapter`] with BC textures when `need` asks for them.
+/// A device off [`test_adapter`] with the renderer's required features and
+/// limits.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn test_device(need: Need) -> Option<(wgpu::Device, wgpu::Queue)> {
     let adapter = test_adapter(need)?;
-    let required_features = match need {
-        Need::Bc => wgpu::Features::TEXTURE_COMPRESSION_BC,
-        _ => wgpu::Features::empty(),
-    };
     let desc = wgpu::DeviceDescriptor {
-        required_features,
+        required_features: super::gpu_caps::required_features(),
+        required_limits: super::device_limits(&adapter),
         ..Default::default()
     };
     pollster::block_on(adapter.request_device(&desc)).ok()
@@ -88,9 +83,11 @@ impl Renderer {
         let timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("pipeline check device"),
-            required_features: wgpu::Features::TEXTURE_COMPRESSION_BC
+            required_features: super::gpu_caps::required_features()
                 | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
+                | (adapter.features() & crate::frame_prof::extra_features())
                 | (adapter.features() & crate::frame_prof::frag_features())
+                | (adapter.features() & crate::frame_prof::group_features())
                 | (adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST),
             required_limits: super::device_limits(&adapter),
             ..Default::default()
