@@ -1946,7 +1946,7 @@ What changed:
    vertices and indices) is bound once per pass section, where a model's
    own buffers once stayed bound across its instances; a stage rebinds its
    image and parameter groups only when they change (`EntBound`,
-   `renderer/dynamic.rs`).
+   `renderer/dynamic.rs`). VERIFIED (ours, the code).
 2. The sun and spot passes' entity casters (`draw_entities`,
    `cod4_sunshadow.rs`) bind the instance and bone buffers and the
    geometry pool once, set pipeline and image only on change, and join an
@@ -1954,7 +1954,7 @@ What changed:
    indices follow on (a depth-only pass keeps the nearest depth in any
    order). Before the pool the join also keyed on the model's buffers;
    separate pool allocs never share rows, so the same indices and base
-   vertex are the same rows.
+   vertex are the same rows. VERIFIED (ours, `GeometryPool::alloc`).
 3. A sun partition's or spot tile's static layer keeps the static models
    it drew and their LOD picks; while its other inputs hold the layer
    holds while their picks do, a compare instead of the cull and the
