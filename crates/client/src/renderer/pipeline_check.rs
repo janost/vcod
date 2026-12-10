@@ -1162,6 +1162,30 @@ fn draw_shapes(
     r.set_screen_blend(None);
 }
 
+/// A lit world frame with the depth prepass on: its draws go as runs and
+/// the frame's reserve holds every one of them.
+fn assert_runs_hold(
+    r: &mut Renderer,
+    (fs, errors): (&Pk3Fs, &Errors),
+    at: (Vec3, f32),
+    what: &str,
+) {
+    r.set_depth_prepass(true);
+    draw_frames(r, fs, at, &[], || None);
+    r.set_depth_prepass(false);
+    assert_clean(errors, &format!("{what}, the prepass"));
+    let c = r.census();
+    assert!(
+        c.multidraws > 0 && c.prepass_world > 0,
+        "{what}: the lit world draws as runs, {c:?}"
+    );
+    assert_eq!(
+        r.frame_draws.borrow().skipped(),
+        0,
+        "{what}: the reserve holds every draw"
+    );
+}
+
 /// [`draw_shapes`] over mp_carentan at one sample and at four.
 #[test]
 fn cod1_frame_shapes_draw_without_validation_errors() {
@@ -1180,7 +1204,8 @@ fn cod1_frame_shapes_draw_without_validation_errors() {
     }
 }
 
-/// [`draw_shapes`] over mp_toujane at one sample and at four.
+/// [`draw_shapes`] over mp_toujane at one sample and at four, and
+/// [`assert_runs_hold`].
 #[test]
 fn cod2_frame_shapes_draw_without_validation_errors() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1196,10 +1221,12 @@ fn cod2_frame_shapes_draw_without_validation_errors() {
         r.load_world(&bsp, &fs).unwrap();
         let what = format!("CoD2 mp_toujane {samples}x");
         draw_shapes(&mut r, (&fs, &errors), spawn_eye(&bsp), false, &what);
+        assert_runs_hold(&mut r, (&fs, &errors), spawn_eye(&bsp), &what);
     }
 }
 
-/// [`draw_shapes`] over mp_crash at one sample and at four.
+/// [`draw_shapes`] over mp_crash at one sample and at four, and
+/// [`assert_runs_hold`].
 #[test]
 fn cod4_frame_shapes_draw_without_validation_errors() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1222,6 +1249,7 @@ fn cod4_frame_shapes_draw_without_validation_errors() {
         let what = format!("CoD4 mp_crash {samples}x");
         let at = (Vec3::from(o) + Vec3::Z * 60.0, yaw);
         draw_shapes(&mut r, (&fs, &errors), at, true, &what);
+        assert_runs_hold(&mut r, (&fs, &errors), at, &what);
     }
 }
 

@@ -850,8 +850,7 @@ impl Renderer {
                     break;
                 };
                 // a world run ends before any other draw and before a
-                // fragment count switches; a stretch of world items is one
-                // GPU group, its first item's (cod4-client-perf.md 31)
+                // fragment count switches or a GPU group stamp
                 let world_item = matches!(item, SortedItem::World(_));
                 if !world_item || self.frag_stats.is_some() {
                     enc.break_run(&mut pass, &self.frame_draws.borrow());
@@ -870,11 +869,18 @@ impl Renderer {
                     };
                     f.switch(&mut pass, Some(kind));
                 }
-                if gpu_groups.is_some() && !(world_item && matches!(emit, Emit::World(_))) {
+                // CoD4's world stretches stamp once, under their first item's
+                // group (cod4-client-perf.md 25.3, 31); a CoD2 one stamps
+                // where its group changes
+                let in_stretch = world_item && matches!(emit, Emit::World(_));
+                if gpu_groups.is_some() && !(in_stretch && self.dynamic.cod4_light.is_some()) {
                     let g = self.draw_group(item, &world_list, &ent_draws, |fi| {
                         fx_soft(&self.fx.runs[fi], k)
                     });
-                    if let Some(gg) = &mut gpu_groups {
+                    if let Some(gg) = &mut gpu_groups
+                        && gg.open() != Some(g)
+                    {
+                        enc.break_run(&mut pass, &self.frame_draws.borrow());
                         gg.pass(&mut pass, Some(g));
                     }
                 }
@@ -1140,6 +1146,7 @@ impl Renderer {
                 }
             }
             enc.break_run(&mut pass, &self.frame_draws.borrow());
+            tally(&self.census, |c| c.multidraws += enc.multidraws);
             bundles.end();
             self.world_bundles = bundles;
             if let Some(f) = &mut self.frag_stats {

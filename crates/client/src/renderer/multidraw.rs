@@ -258,6 +258,16 @@ impl RunEncoder {
         }
     }
 
+    /// Traces a world batch's `draws` dlight draws; nothing outside tests.
+    #[cfg_attr(
+        not(test),
+        expect(unused_variables, reason = "only the trace reads them")
+    )]
+    pub fn note_dlights(&mut self, batch: u32, draws: u32) {
+        #[cfg(test)]
+        self.trace.push(TraceOp::Dlights { batch, draws });
+    }
+
     /// Flushes before a direct draw, a pass end or a profiler stamp. The
     /// pipeline and buffers are unknown after them, so the next draw sets
     /// both.

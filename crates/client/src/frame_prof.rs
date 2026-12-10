@@ -832,6 +832,11 @@ impl GpuGroups {
         }
     }
 
+    /// The group the work from here on is charged to.
+    pub fn open(&self) -> Option<Group> {
+        self.open
+    }
+
     /// The pass's draws from here on are `group`'s.
     pub fn pass(&mut self, pass: &mut wgpu::RenderPass, group: Option<Group>) {
         if let Some((i, n)) = self.take(group) {

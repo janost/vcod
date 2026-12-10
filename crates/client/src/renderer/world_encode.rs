@@ -84,7 +84,8 @@ impl WorldGpu {
 impl Renderer {
     /// The profile's GPU group of the main pass's `item` (`frame_prof::Group`):
     /// a world draw on a static model's lit set is `Smodel`; `soft` says
-    /// whether an fx run reads the depth copy.
+    /// whether an fx run reads the depth copy. A CoD4 stretch of world items
+    /// stamps only its first item's (cod4-client-perf.md 25.3).
     pub(super) fn draw_group(
         &self,
         item: SortedItem,
@@ -456,10 +457,8 @@ impl Renderer {
                 // them, so the world stays bound
                 enc.flush(sink, draws);
                 bind_cam(sink, enc, draws, &mut at);
-                let _n = self.emit_batch_dlights(sink, world, set, batch, time);
-                #[cfg(test)]
-                enc.trace
-                    .push(multidraw::TraceOp::Dlights { batch, draws: _n });
+                let n = self.emit_batch_dlights(sink, world, set, batch, time);
+                enc.note_dlights(batch, n);
                 sink.indices(world.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 at.bound = None;
                 at.groups = WorldGroups::default();
@@ -718,6 +717,7 @@ impl Renderer {
         }
         // the entities bind their own state, and a bundle leaves none
         enc.break_run(pass, draws);
+        tally(&self.census, |c| c.multidraws += enc.multidraws);
         if !ents {
             return n;
         }

@@ -52,7 +52,8 @@ writes per drawn frame:
   triangles, visible soups, and later additions: `entdraws` (7),
   `feathered` (19), `pipelines`, `bindgroups` (21), `bundled`,
   `rebundled` (31), `calls`, `shadowdraws`, `huddraws` (38), `entcalls`,
-  `entbundled`, `prebundled` (40).
+  `entbundled`, `prebundled` (40). `bundled` and `prebundled` read 0 since
+  the world draws as multi-draw runs (31).
 - A few frames late, GPU ms per pass group off timestamps between passes
   (needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`): `vcshadow` (vc_shadows),
   `cookies`, `sunshadow`, the main scene as `opaque` (main pass up to the
@@ -824,7 +825,15 @@ time in print:
   clear and the sky), `world` (world surfaces and the static models'
   unlit and effect stages), `smodel` (the static models' lit sets,
   `fs_cod4_model`), `ents` (entity surfaces), `gun`, `marks`, `fx`,
-  `fxsoft`, `dlight`.
+  `fxsoft`, `dlight`. Since 31 a CoD4 stretch of world items (the items
+  between two others or pass breaks) stamps once, under its first item's
+  group: `smodel` holds the stretches a static model opens and `world` the
+  rest, so the two split CoD4's world time by stretch, not by shader.
+  CoD2 stamps each change. On mp_crossfire the group changes 18 and 22
+  times inside the stretches of `cod4_draws_live`'s two heavy views (1086
+  and 1079 world items) and 4 times in its median view (185); on
+  mp_toujane 4 to 9 times at its twelve spawn and intermission views (38
+  to 96 world items). VERIFIED (the runs on the Renoir card, ours).
 - Between and after: `shadowmask`, `ssao`, `softcopy` (the feather's depth
   copy), `scenecopy` (distortion's colour copy), `dof`, `shafts`, `glow`,
   `bloom`, `postfx`, `shock`, `hud`, `flare`.
@@ -1158,8 +1167,9 @@ What changed:
    and camera groups itself. CoD4 only; `VCOD_WORLD_BUNDLES=0` turned it
    off. A bundled run's static models stamp under `world` in the GPU
    groups. Since 2026-12-10 the lit world draws as multi-draw runs in
-   every game, and the world bundles and `VCOD_WORLD_BUNDLES` are gone; a
-   stretch of world items still stamps under its first item's group.
+   every game, and the world bundles and `VCOD_WORLD_BUNDLES` are gone. A
+   CoD4 stretch of world items still stamps under its first item's group
+   (25.3); a CoD2 one stamps where its group changes, as before.
 2. The cull is kept while the eye, the view and the LOD ramp hold bit for
    bit (`Renderer::cull`'s inputs): a held view walks no cells.
 3. A corpse whose ragdoll runs or sleeps no longer poses and skins the
@@ -2051,7 +2061,8 @@ What is left:
    world's until the world's runs became multi-draws, 31).
 2. The profile counts `entcalls` (entity draw calls in the prepass and
    main pass, the gun's left out), `entbundled` (from a bundle) and
-   `prebundled` (prepass world draws from a bundle).
+   `prebundled` (prepass world draws from a bundle, 0 since the world
+   draws as multi-draw runs, 31).
 
 How often the lists hold (lavapipe, mp_crossfire, the last two thirds of
 each run). VERIFIED (lavapipe, ours):

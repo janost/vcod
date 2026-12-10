@@ -159,12 +159,11 @@ impl Recording {
     }
 }
 
-/// A pass's runs of draws, in frame order, each with its bundle once its
+/// A pass's entity runs, in frame order, each with its bundle once its
 /// commands held from one frame to the next (cod4-client-perf.md 31, 40):
-/// the scene pass's world runs and entity runs, the depth prepass's world
-/// and entities. A run whose commands change every frame (a moving view,
-/// a body entering or leaving it) replays into the pass: a bundle made
-/// for one frame costs more than it saves.
+/// the scene pass's and the depth prepass's. A run whose commands change
+/// every frame (a moving view, a body entering or leaving it) replays into
+/// the pass: a bundle made for one frame costs more than it saves.
 #[derive(Default)]
 pub(super) struct WorldBundles {
     pub(super) runs: Vec<(Recording, Option<wgpu::RenderBundle>)>,
