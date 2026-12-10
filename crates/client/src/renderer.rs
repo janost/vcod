@@ -118,6 +118,7 @@ mod settings;
 mod shadow_encode;
 mod sky_pass;
 mod stage;
+mod tables;
 mod upload;
 mod world_encode;
 mod world_load;
@@ -362,6 +363,9 @@ pub struct Renderer {
     target: Target,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    /// The tables group's buffers, images and views. No pass reads them yet.
+    #[expect(dead_code)]
+    tables: tables::Tables,
     config: wgpu::SurfaceConfiguration,
     msaa_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
@@ -767,6 +771,7 @@ impl Renderer {
     ) -> Renderer {
         let world_format = if hdr { HDR_FORMAT } else { SCENE_FORMAT };
         let (width, height, format) = (config.width, config.height, config.format);
+        let tables = tables::Tables::new(&device, &queue);
         let msaa_view = create_msaa_view(&device, world_format, width, height, samples);
         let depth_view = create_depth_view(&device, width, height, samples);
         let ssao = crate::ssao::SsaoPass::new(
@@ -1107,6 +1112,7 @@ impl Renderer {
             target,
             device,
             queue,
+            tables,
             config,
             msaa_view,
             depth_view,
