@@ -84,6 +84,23 @@ impl Renderer {
         self.set_screen_blend(Some(500));
         self.set_dynamic_lights(1, true);
     }
+
+    /// Blocks until `vc_shadows`' sun keep job, which the first shadowed
+    /// frame starts on its own thread, has finished, so the next frame
+    /// takes the keep. A frame before that darkens without it: a test that
+    /// compares shadowed frames draws one, waits here, then measures.
+    fn wait_for_sun_keep(&self) {
+        let world = self.world.as_ref().expect("a loaded world");
+        assert!(
+            !matches!(world.sun_keep, SunKeepState::Samples(..)),
+            "no shadowed frame has started the job"
+        );
+        while let SunKeepState::Running(job) = &world.sun_keep
+            && !job.is_finished()
+        {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
 }
 
 /// `(origin, yaw degrees)` of the map's first spawn, the eye raised to a
@@ -901,6 +918,10 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
     let view_proj =
         crate::camera::view_proj_from(eye, yaw.to_radians(), 0.0, 0.0, 80.0, r.aspect());
     let ndc = view_proj.project_point3(floor);
+    // every shot below darkens with the sun keep, which lands a busy
+    // machine's frames after the first shadowed one
+    draw_view(&mut r, eye, yaw);
+    r.wait_for_sun_keep();
     // the hole's pixels, summed
     let mut shot = |casters: &[DynamicModelInstance], lit: bool| {
         r.set_dynamic_models(casters);
