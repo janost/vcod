@@ -34,7 +34,7 @@ struct VmUniform {
 // View-space skin matrices; identity reproduces the baked bind pose.
 @group(2) @binding(0) var<uniform> bones: array<mat4x4<f32>, 128>;
 
-// The stage: stage_record.wgsl's `cur_stage`.
+// The stage: deform_record.wgsl's `cur_stage`.
 
 const F_AF_GT0: u32 = 16u;
 const F_AF_LT128: u32 = 32u;

@@ -8,7 +8,6 @@
 //! rest draw their constant or wave colour
 //! (docs/research/cod11-light-grid-and-leaf-lights.md, section 13).
 
-use crate::renderer::gpu_util;
 use std::collections::HashMap;
 use std::rc::Rc;
 use vcod_common::asset_source::{AssetSource, RawFile};
@@ -17,10 +16,7 @@ use crate::renderer::image_buckets::{
     BLACK, FLAT_NORMAL, Handle, ImageBuckets, ImageKey, ImageOwner, WHITE,
 };
 use crate::renderer::tables::{Plain, StageRecord, Table, Tables};
-use crate::renderer::{
-    DEPTH_FORMAT, DYNAMIC_INSTANCE_STRIDE, STAGE_PARAMS_SIZE, bucket_image, stage_animated,
-    stage_params, upload_levels,
-};
+use crate::renderer::{DEPTH_FORMAT, bucket_image, stage_animated, stage_params};
 use crate::texture_settings::{Mips, TextureSettings};
 use vcod_common::assets;
 use vcod_common::material::{
@@ -226,8 +222,7 @@ pub(crate) enum EntPass {
 }
 
 /// A stage's image: the surface's skin, or one the material names
-/// (`$whiteimage`, an environment map) by its bucket handle; its group
-/// for the casters is [`EntityMaterials::own_group`].
+/// (`$whiteimage`, an environment map) by its bucket handle.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum StageImage {
     Skin,
@@ -240,8 +235,7 @@ pub(crate) struct EntStageDraw {
     /// Into `EntityMaterials::pipelines`.
     pub(crate) pipeline: usize,
     pub(crate) image: StageImage,
-    /// Its row in `Tables::stages`, and its `StageParams` slot in
-    /// `EntityMaterials::params_buf`, which the casters bind.
+    /// Its row in `Tables::stages`.
     pub(crate) slot: u32,
     /// A first stage the depth prepass takes (`EntityMaterials::prepass`):
     /// unblended, depth written, LessEqual, no alpha test.
@@ -255,10 +249,9 @@ pub(crate) struct EntStageDraw {
     pub(crate) rigid: bool,
 }
 
-/// The model vertex, and the `InstanceRaw` instance step the shadow
-/// casters' entity pipelines read; the scene's entity pipelines read their
-/// instances from the tables.
-pub(crate) fn vertex_layouts() -> [wgpu::VertexBufferLayout<'static>; 2] {
+/// The model vertex, which the entity pipelines and the shadow casters'
+/// read; their instances come from the tables.
+pub(crate) fn vertex_layout() -> wgpu::VertexBufferLayout<'static> {
     const VERTEX: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
         0 => Float32x3, // pos
         1 => Float32x3, // normal
@@ -269,29 +262,11 @@ pub(crate) fn vertex_layouts() -> [wgpu::VertexBufferLayout<'static>; 2] {
         13 => Float32x3, // tangent
         14 => Float32x3, // binormal
     ];
-    // the transform's four columns, then bone_base, light_set and
-    // time_offset; the padding needs no attribute
-    const INSTANCE: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
-        5 => Float32x4,
-        6 => Float32x4,
-        7 => Float32x4,
-        8 => Float32x4,
-        9 => Uint32,
-        10 => Uint32,
-        11 => Float32,
-    ];
-    [
-        wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Vertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &VERTEX,
-        },
-        wgpu::VertexBufferLayout {
-            array_stride: DYNAMIC_INSTANCE_STRIDE,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &INSTANCE,
-        },
-    ]
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Vertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &VERTEX,
+    }
 }
 
 /// A skin's material on the GPU.
@@ -335,12 +310,10 @@ impl EntSkin {
 
 /// A stage row's maps where the material names none: the flat normal,
 /// black specular and grey detail (`FLAT_NORMAL`'s 128 texels: detail.rgb
-/// - 0.5 adds nothing), as `EntityMaterials::default_views` hold them.
+/// - 0.5 adds nothing).
 const DEFAULT_MAPS: [Handle; 3] = [FLAT_NORMAL, BLACK, FLAT_NORMAL];
 
-/// One `StageParams` slot per entity material stage, a multiple of the
-/// widest uniform offset alignment so no device limit is needed.
-pub(crate) const ENT_STAGE_STRIDE: u64 = 512;
+/// The entity material stages a map takes, a row of `Tables::stages` each.
 const MAX_ENT_STAGES: u32 = 1024;
 
 /// The slots a skin of `stages` stages takes from `next` under `cap`, all
@@ -350,7 +323,6 @@ fn stage_slots(next: u32, stages: usize, cap: u32) -> Option<std::ops::Range<u32
     let end = next.checked_add(u32::try_from(stages).ok()?)?;
     (end <= cap).then_some(next..end)
 }
-const _: () = assert!(STAGE_PARAMS_SIZE <= ENT_STAGE_STRIDE);
 
 /// A stage's blend pair, depth write, depth test and whether a world
 /// entity's draw culls back faces (`Material::entity_cull`).
@@ -428,9 +400,6 @@ pub(crate) struct EntityMaterials {
     passes: [PassShader; 2],
     /// The scene target's format and sample count.
     target: (wgpu::TextureFormat, u32),
-    pub(crate) skin_layout: wgpu::BindGroupLayout,
-    /// Group 3's layout, the stage params.
-    pub(crate) params_layout: wgpu::BindGroupLayout,
     /// One pipeline pair (indexed by [`EntPass`]) per key; entry 0 is opaque.
     pub(crate) pipelines: Vec<(EntPipelineKey, [wgpu::RenderPipeline; 2])>,
     /// `r_vc_depthprepass`' entity pipelines: the depth-only one, then the
@@ -440,30 +409,15 @@ pub(crate) struct EntityMaterials {
     /// The depth-only one's twin that writes `floatZ` too
     /// (cod4-client-perf.md 35), two-sided and culled.
     pub(crate) floatz: [wgpu::RenderPipeline; 2],
-    pub(crate) params_buf: wgpu::Buffer,
-    /// Group 3 with the default extra maps (flat normal, black specular,
-    /// grey detail): what the casters bind.
-    pub(crate) params_bg: wgpu::BindGroup,
-    /// A CoD2 probe stage's normal, specular and detail map handles, a
-    /// stage row's `maps`, by their paths.
-    param_index: HashMap<[String; 3], [Handle; 3]>,
-    /// The flat normal, black and grey defaults, then `$specularity`.
-    default_views: [wgpu::TextureView; 4],
-    /// Group 3's binding 5: the CoD4 map's reflection probes as a cube
-    /// array (`set_probes`), else one black cube.
+    /// The tables' entity probes: the CoD4 map's reflection probes as a
+    /// cube array (`set_probes`), else one black cube.
     probe_view: wgpu::TextureView,
-    /// Group 3's binding 6: CoD4 entities' model lighting volume.
+    /// The tables' entity volume: CoD4 entities' model lighting volume.
     pub(crate) cod4_volume: Cod4Volume,
-    /// Group 3's binding 7: CoD2's light grid weight cubes.
+    /// The tables' grid weights: CoD2's light grid weight cubes.
     grid_weights: wgpu::TextureView,
-    /// Stage images' groups, for the casters; entry 0 is white.
-    pub(crate) images: Vec<wgpu::BindGroup>,
-    /// `images`' handles in the tables' buckets, index for index.
-    handles: Vec<Handle>,
-    /// The first of `images` with each handle.
-    by_handle: HashMap<Handle, usize>,
-    /// By path.
-    image_index: HashMap<String, usize>,
+    /// The images stages name, by path, in the tables' buckets.
+    own_images: HashMap<String, Handle>,
     /// By skin name; shared by every model that names the skin.
     by_skin: HashMap<String, Rc<EntSkin>>,
     /// Materials [`Self::skin_pipeline_keys`] read and [`Self::skin`] has
@@ -503,76 +457,11 @@ impl EntityMaterials {
         queue: &wgpu::Queue,
         target: (wgpu::TextureFormat, u32),
         layouts: PassLayouts,
-        skin_layout: &wgpu::BindGroupLayout,
         textures: TextureSettings,
-        white_view: &wgpu::TextureView,
     ) -> Self {
-        let map_entry = gpu_util::texture_2d;
-        let params_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("entity stage params layout"),
-            entries: &[
-                gpu_util::uniform_sized(
-                    0,
-                    wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                    true,
-                    STAGE_PARAMS_SIZE,
-                ),
-                // cod2_model.wgsl's normal, specular, detail maps and
-                // `$specularity`
-                map_entry(1),
-                map_entry(2),
-                map_entry(3),
-                map_entry(4),
-                // cod2_model.wgsl's CoD4 reflection probes
-                gpu_util::texture_float(5, wgpu::TextureViewDimension::CubeArray),
-                // cod2_model.wgsl's CoD4 entity model lighting volume
-                gpu_util::texture_float(6, wgpu::TextureViewDimension::D3),
-                // cod2_model.wgsl's `$lightgridweights0` and `1`
-                gpu_util::texture_float(7, wgpu::TextureViewDimension::CubeArray),
-            ],
-        });
-        let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("entity stage params"),
-            size: u64::from(MAX_ENT_STAGES) * ENT_STAGE_STRIDE,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let rgba = |label, px: [u8; 4]| {
-            plain_view(
-                device,
-                queue,
-                label,
-                (1, 1),
-                wgpu::TextureFormat::Rgba8Unorm,
-                &px,
-            )
-        };
-        let default_views = [
-            // .wy 0.5: the identity normal map
-            rgba("flat normal", [128; 4]),
-            rgba("black specular", [0; 4]),
-            // detail.rgb - 0.5 adds nothing
-            rgba("grey detail", [128; 4]),
-            plain_view(
-                device,
-                queue,
-                "$specularity",
-                (32, 256),
-                wgpu::TextureFormat::R8Unorm,
-                &crate::renderer::specularity_map(),
-            ),
-        ];
         let probe_view = probe_array(device, queue, &[]);
         let cod4_volume = Cod4Volume::new(device);
         let grid_weights = grid_weight_cubes(device, queue);
-        let params_bg = params_group(
-            device,
-            &params_layout,
-            &params_buf,
-            [&default_views[0], &default_views[1], &default_views[2]],
-            &default_views[3],
-            [&probe_view, &cod4_volume.view, &grid_weights],
-        );
         let pass = |label, shader: wgpu::ShaderModule, groups: &[_]| PassShader {
             layout: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -629,20 +518,11 @@ impl EntityMaterials {
             floatz,
             passes,
             target,
-            skin_layout: skin_layout.clone(),
-            params_layout,
             pipelines: Vec::new(),
-            params_buf,
-            params_bg,
-            param_index: HashMap::new(),
-            default_views,
             probe_view,
             cod4_volume,
             grid_weights,
-            images: Vec::new(),
-            handles: Vec::new(),
-            by_handle: HashMap::new(),
-            image_index: HashMap::new(),
+            own_images: HashMap::new(),
             by_skin: HashMap::new(),
             loaded: HashMap::new(),
             animated: Vec::new(),
@@ -653,11 +533,6 @@ impl EntityMaterials {
             order_epoch: 0,
             textures,
         };
-        materials
-            .images
-            .push(materials.image_group(device, white_view));
-        materials.handles.push(WHITE);
-        materials.by_handle.insert(WHITE, 0);
         // pipeline 0 is opaque, the implicit skin's
         materials.pipeline(device, (None, true, DepthFunc::LessEqual, false));
         materials
@@ -677,25 +552,8 @@ impl EntityMaterials {
         self.animated.clear();
         self.shaders = None;
         self.ranked.clear();
-        self.images.truncate(1);
-        self.handles.truncate(1);
-        self.by_handle.retain(|_, i| *i == 0);
-        self.image_index.clear();
-        self.param_index.clear();
+        self.own_images.clear();
         self.next_slot = 0;
-    }
-
-    /// A stage image's group 1; a `clampmap` bundle picks its sampler
-    /// through `STAGE_FLAG_CLAMP_S` / `_T` instead.
-    fn image_group(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("entity stage image"),
-            layout: &self.skin_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(view),
-            }],
-        })
     }
 
     /// The pipeline pair for a stage's key, built on first use.
@@ -890,7 +748,7 @@ fn ent_pipeline_to(
         wgpu::BlendState { color: c, alpha: c }
     });
     // the scene's entities read their instances from the tables
-    let [vertex, _] = vertex_layouts();
+    let vertex = vertex_layout();
     let buffers = [Some(vertex)];
     let ps = &passes[pass as usize];
     let targets = [Some(wgpu::ColorTargetState {
@@ -955,8 +813,7 @@ fn ent_pipeline_to(
 
 impl EntityMaterials {
     /// A stage image the material names, loaded on first use through the
-    /// world's resolution and texture gamma: its index into `images`, its
-    /// handle in `buckets`.
+    /// world's resolution and texture gamma: its handle in `buckets`.
     #[expect(clippy::too_many_arguments)]
     fn own_image(
         &mut self,
@@ -968,10 +825,10 @@ impl EntityMaterials {
         path: &str,
         nopicmip: bool,
         nomipmaps: bool,
-    ) -> usize {
+    ) -> Handle {
         let key = path.to_string();
-        if let Some(&i) = self.image_index.get(&key) {
-            return i;
+        if let Some(&h) = self.own_images.get(&key) {
+            return h;
         }
         let mut img = match assets::resolve_bundle_image(fs, path) {
             _ if path == DEFAULT_IMAGE => assets::default_image(),
@@ -994,25 +851,15 @@ impl EntityMaterials {
             self.textures.store(),
             mips,
         );
-        let view = upload_levels(device, queue, path, &img, &levels);
+        #[cfg(any(test, feature = "testing"))]
+        crate::renderer::upload_digest::feed_image(path, &img, &levels);
         let owned = ImageKey {
             owner: ImageOwner::EntOwn,
             name: key.clone(),
         };
         let handle = bucket_image(buckets, (device, queue), Some(owned), &img, &levels);
-        let group = self.image_group(device, &view);
-        self.images.push(group);
-        self.handles.push(handle);
-        let i = self.images.len() - 1;
-        self.by_handle.entry(handle).or_insert(i);
-        self.image_index.insert(key, i);
-        i
-    }
-
-    /// The group of an image a stage names ([`StageImage::Own`]), for the
-    /// casters.
-    pub(crate) fn own_group(&self, h: Handle) -> &wgpu::BindGroup {
-        &self.images[self.by_handle.get(&h).copied().unwrap_or(0)]
+        self.own_images.insert(key, handle);
+        handle
     }
 
     /// A skin's material, built on first use: its stage images go into
@@ -1033,13 +880,7 @@ impl EntityMaterials {
         }
         if self.next_slot == 0 {
             // slot 0: the implicit skin, the fallback
-            self.write_params(
-                queue,
-                &mut tables.stages,
-                &implicit(""),
-                0,
-                (0, DEFAULT_MAPS),
-            );
+            self.write_params(&mut tables.stages, &implicit(""), 0, (0, DEFAULT_MAPS));
             self.next_slot = 1;
         }
         let sh = match self.loaded.remove(skin) {
@@ -1073,7 +914,7 @@ impl EntityMaterials {
                 ImageRef::Path(p) if p.eq_ignore_ascii_case(TEXTURE_NAME) => StageImage::Skin,
                 ImageRef::Path(p) => {
                     let (nopicmip, nomipmaps) = (sh.nopicmip, sh.nomipmaps);
-                    let i = self.own_image(
+                    StageImage::Own(self.own_image(
                         device,
                         queue,
                         &mut tables.images,
@@ -1082,8 +923,7 @@ impl EntityMaterials {
                         p,
                         nopicmip,
                         nomipmaps,
-                    );
-                    StageImage::Own(self.handles[i])
+                    ))
                 }
                 ImageRef::Lightmap => {
                     self.warns
@@ -1099,7 +939,7 @@ impl EntityMaterials {
             };
             let slot = self.next_slot;
             self.next_slot += 1;
-            self.write_params(queue, &mut tables.stages, &sh, i, (slot, maps));
+            self.write_params(&mut tables.stages, &sh, i, (slot, maps));
             let key = stage_key(&sh, i);
             let depth_write = key.1;
             let pipeline = self.pipeline(device, key);
@@ -1205,38 +1045,19 @@ impl EntityMaterials {
             path(TexSemantic::Specular),
             path(TexSemantic::Detail),
         ];
-        if let Some(&maps) = self.param_index.get(&key) {
-            return maps;
-        }
-        let maps = std::array::from_fn(|k| match key[k].as_str() {
+        std::array::from_fn(|k| match key[k].as_str() {
             "" => DEFAULT_MAPS[k],
             p => {
                 let src = (fs, decoded);
                 let (nopicmip, nomipmaps) = (sh.nopicmip, sh.nomipmaps);
-                let i = self.own_image(device, queue, buckets, src, None, p, nopicmip, nomipmaps);
-                self.handles[i]
+                self.own_image(device, queue, buckets, src, None, p, nopicmip, nomipmaps)
             }
-        });
-        self.param_index.insert(key, maps);
-        maps
+        })
     }
 
-    /// Group 3 over the default maps, the casters' (`params_bg`).
-    fn default_params_group(&self, device: &wgpu::Device) -> wgpu::BindGroup {
-        let [normal, spec, detail, specularity] = &self.default_views;
-        params_group(
-            device,
-            &self.params_layout,
-            &self.params_buf,
-            [normal, spec, detail],
-            specularity,
-            [&self.probe_view, &self.cod4_volume.view, &self.grid_weights],
-        )
-    }
-
-    /// Binds a CoD4 map's reflection probes (cod4-world.md 9.7) to the
-    /// casters' group 3 and as `tables`' entity probes, layer `i` probe
-    /// `i`; an empty list binds one black cube.
+    /// Binds a CoD4 map's reflection probes (cod4-world.md 9.7) as
+    /// `tables`' entity probes, layer `i` probe `i`; an empty list binds
+    /// one black cube.
     pub(crate) fn set_probes(
         &mut self,
         device: &wgpu::Device,
@@ -1246,27 +1067,18 @@ impl EntityMaterials {
     ) {
         self.probe_view = probe_array(device, queue, probes);
         tables.set_plain(Plain::EntProbes, self.probe_view.clone());
-        self.params_bg = self.default_params_group(device);
     }
 
-    /// Stage `idx` of `sh` into params slot `slot` and its `stages` row,
-    /// with `maps` the row's normal, specular and detail handles.
+    /// Stage `idx` of `sh` into its `stages` row `slot`, with `maps` the
+    /// row's normal, specular and detail handles.
     fn write_params(
         &mut self,
-        queue: &wgpu::Queue,
         stages: &mut Table<StageRecord>,
         sh: &Material,
         idx: usize,
         (slot, maps): (u32, [Handle; 3]),
     ) {
         let p = stage_params(sh, idx, 0.0);
-        if let Some(p) = &p {
-            queue.write_buffer(
-                &self.params_buf,
-                u64::from(slot) * ENT_STAGE_STRIDE,
-                bytemuck::bytes_of(p),
-            );
-        }
         let row = StageRecord {
             params: p.unwrap_or_else(bytemuck::Zeroable::zeroed),
             maps: maps.map(|h| h.0),
@@ -1292,43 +1104,6 @@ impl EntityMaterials {
         tables.set_plain(Plain::GridWeights, self.grid_weights.clone());
         tables.set_plain(Plain::EntProbes, self.probe_view.clone());
     }
-}
-
-/// Group 3: the params buffer at its dynamic slot, then cod2_model.wgsl's
-/// normal, specular and detail maps and `$specularity`.
-fn params_group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    buf: &wgpu::Buffer,
-    maps: [&wgpu::TextureView; 3],
-    specularity: &wgpu::TextureView,
-    [probes, volume, grid_weights]: [&wgpu::TextureView; 3],
-) -> wgpu::BindGroup {
-    let tex = |binding, view| wgpu::BindGroupEntry {
-        binding,
-        resource: wgpu::BindingResource::TextureView(view),
-    };
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("entity stage params bind group"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: buf,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(STAGE_PARAMS_SIZE),
-                }),
-            },
-            tex(1, maps[0]),
-            tex(2, maps[1]),
-            tex(3, maps[2]),
-            tex(4, specularity),
-            tex(5, probes),
-            tex(6, volume),
-            tex(7, grid_weights),
-        ],
-    })
 }
 
 /// CoD2's `$lightgridweights0` and `1` (vcod_cod2::lightgrid::weight_cubes,
@@ -1540,45 +1315,12 @@ fn probe_array(
     })
 }
 
-/// A one-level texture from tightly packed rows.
-fn plain_view(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    label: &str,
-    (width, height): (u32, u32),
-    format: wgpu::TextureFormat,
-    data: &[u8],
-) -> wgpu::TextureView {
-    use wgpu::util::DeviceExt;
-    device
-        .create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            data,
-        )
-        .create_view(&Default::default())
-}
-
 /// dynamic_model.wgsl and its parts after the tables group
 /// (`renderer::tables::table_shader`).
 const DYNAMIC_PARTS: &str = concat!(
     include_str!("dynamic_model.wgsl"),
     include_str!("stage_record.wgsl"),
+    include_str!("deform_record.wgsl"),
     include_str!("cod2_model.wgsl"),
     include_str!("cod4_flag.wgsl"),
     include_str!("noise.wgsl"),
@@ -1600,6 +1342,7 @@ pub(crate) fn dynamic_wgsl() -> String {
 const VIEWMODEL_PARTS: &str = concat!(
     include_str!("viewmodel.wgsl"),
     include_str!("stage_record.wgsl"),
+    include_str!("deform_record.wgsl"),
     include_str!("cod2_model.wgsl"),
     include_str!("cod4_sunshadow_none.wgsl"),
     include_str!("noise.wgsl"),

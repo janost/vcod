@@ -33,10 +33,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "The GPU pass groups the renderer stamps, in file order.",
     ),
     (
-        "crates/client/src/renderer/shadow_encode.rs",
-        "left (`cod2-client-perf.md` 11).",
-    ),
-    (
         "crates/client/src/tools/cod4_sweep.rs",
         "`soak.md` under `VCOD_SWEEP_OUT` (default `tmp/cod4-soak`).",
     ),

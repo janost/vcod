@@ -180,19 +180,15 @@ impl Renderer {
             return;
         }
         self.shadows = on.then(|| {
-            let [vertex, instance] = crate::entity_material::vertex_layouts();
-            let mats = &self.dynamic.materials;
             shadows::ShadowPass::new(
                 &self.device,
                 &self.queue,
                 self.world_format,
                 self.samples,
                 shadows::EntLayouts {
-                    skin: &mats.skin_layout,
+                    tables: &self.tables.layout,
                     bones: &self.dynamic.bone_layout,
-                    params: &mats.params_layout,
-                    vertex,
-                    instance,
+                    vertex: crate::entity_material::vertex_layout(),
                 },
                 shadows::WorldLayouts {
                     material: &self.material_layout,

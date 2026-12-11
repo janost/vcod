@@ -300,8 +300,9 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     the merge, the world's direct-draw bind group cache.
   - `multidraw.rs` the per-frame indirect args (`FrameDraws`), the run
     encoder that turns consecutive lit world and entity draws on one
-    pipeline and geometry into one `multi_draw_indexed_indirect`, and
-    `PassCensus`, which the encoder counts.
+    pipeline and geometry into one `multi_draw_indexed_indirect`,
+    `PassCensus`, which the encoder counts, and `CastFrame`, which the
+    shadow casters draw their records and runs through.
   - `dynamic.rs` entities and the view weapon: upload, placement, LOD,
     light pick; `geometry_pool.rs` the one vertex and `u16` index buffer
     every entity LOD and view model part uploads into.
@@ -318,9 +319,9 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     bindless set; no GL backend); `image_buckets.rs` the `texture_2d_array`
     buckets 2D images live in and their `Handle`s; `tables.rs` the tables
     bind group (`@group(1)`): the buckets, the probe cubes and the storage
-    tables of records the lit CoD2 and CoD4 world, entities and view
-    model index (`tables.wgsl`, `stage_record.wgsl` and `prelude.wgsl`
-    are its WGSL).
+    tables of records the lit CoD2 and CoD4 world, entities, view model
+    and shadow casters index (`tables.wgsl`, `stage_record.wgsl`,
+    `deform_record.wgsl` and `prelude.wgsl` are its WGSL).
   - `gpu_util.rs` the wgpu descriptor builders every pass shares: bind
     group layout entries, the clamp sampler, `Fullscreen` pipelines,
     one-attachment passes, the world vertex layout.

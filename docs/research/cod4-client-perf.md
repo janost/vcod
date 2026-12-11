@@ -1391,7 +1391,7 @@ draw paths, then the frames compared on a card, below):
   a few a core at a time, and upload in first-use order.
 - The model image cache (`Renderer::model_images`) lives for one upload
   batch and the map; before, it held every model image of the session.
-- A dynamic model's skin uploads once a map (`DynamicPass::skin_groups`)
+- A dynamic model's skin uploads once a map (`DynamicPass::skin_images`)
   where every LOD of every model uploaded its own copy, and its LODs carry
   no bone buffer.
 - The client drops the parsed `MapWorld` once the renderer has loaded it.

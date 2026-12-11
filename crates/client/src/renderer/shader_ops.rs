@@ -712,7 +712,7 @@ fn cod2_entity_rows() -> Vec<(String, Ops)> {
 /// The cookie receiver's pixel, per cookie it tests (`fs_receive`'s loop
 /// body, `cod2_cookie.wgsl`) against `shadowcookie_receiver.hlsl`'s pass.
 fn cookie_rows() -> Vec<(String, Ops)> {
-    let src = super::cod2_cookie::COOKIE_WGSL;
+    let src = &super::cod2_cookie::cookie_wgsl();
     vec![
         (
             "cookie fs_receive, no cookie on the mask".into(),

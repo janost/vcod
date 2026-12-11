@@ -59,7 +59,8 @@ struct LightSet {
 // The frame's light sets; an instance names its own.
 @group(2) @binding(1) var<storage, read> light_sets: array<LightSet>;
 
-// The drawn record's stage row and its accessors: stage_record.wgsl.
+// The drawn record's stage row and its accessors: stage_record.wgsl and
+// deform_record.wgsl.
 
 // @region light_model
 const F_AF_GT0: u32 = 16u;

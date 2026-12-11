@@ -16,8 +16,8 @@ use wgpu::util::DeviceExt;
 use super::image_buckets::{self, Handle, ImageKey, ImageOwner, Shape};
 use super::tables::{LightingRecord, MaterialRecord, Plain, Table, Tables, table_shader};
 use super::{
-    BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageVariant, depth_bias, image_shape,
-    upload_bundle_view, write_image,
+    BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageVariant, bucket_copy, depth_bias,
+    image_shape, upload_bundle_view, write_image,
 };
 use crate::camera::{Z_FAR, Z_NEAR};
 use crate::sky;
@@ -1535,52 +1535,12 @@ impl<'a> Cod2Builder<'a> {
         rule: ImageRule,
     ) -> (Handle, u32) {
         let view = upload_bundle_view(self.device, self.queue, fs, bundle_views, path, rule);
-        let src = view.texture();
-        let shape = Shape {
-            format: src.format(),
-            width: src.width(),
-            height: src.height(),
-            mips: src.mip_level_count(),
-        };
         let key = ImageKey {
             owner: ImageOwner::WorldColour,
             name: path.to_string(),
         };
-        let (device, queue) = (self.device, self.queue);
-        let h = self
-            .tables
-            .images
-            .get_or_upload(device, queue, Some(key), shape, |dst, layer| {
-                let mut enc = device.create_command_encoder(&Default::default());
-                // a compressed mip copies in whole blocks: its physical size
-                let (bw, bh) = shape.format.block_dimensions();
-                for mip in 0..shape.mips {
-                    enc.copy_texture_to_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: src,
-                            mip_level: mip,
-                            origin: wgpu::Origin3d::ZERO,
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        wgpu::TexelCopyTextureInfo {
-                            texture: dst,
-                            mip_level: mip,
-                            origin: wgpu::Origin3d {
-                                x: 0,
-                                y: 0,
-                                z: layer,
-                            },
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        wgpu::Extent3d {
-                            width: (shape.width >> mip).max(1).next_multiple_of(bw),
-                            height: (shape.height >> mip).max(1).next_multiple_of(bh),
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                }
-                queue.submit([enc.finish()]);
-            });
+        let gpu = (self.device, self.queue);
+        let (h, shape) = bucket_copy(&mut self.tables.images, gpu, key, view.texture());
         (h, shape.mips)
     }
 
@@ -3464,7 +3424,13 @@ pub(super) mod tests {
             contents: bytemuck::cast_slice(&[0u32, 1, 2, 0, 2, 3]),
             usage: wgpu::BufferUsages::INDEX,
         });
-        let mut pass = SunShadowPass::new(&device, &queue);
+        let mut pass = SunShadowPass::new(&device, &queue, &tables.layout);
+        let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 64));
+        let cf = crate::renderer::CastFrame {
+            tables: &tables.group,
+            records: &tables.ent_records,
+            draws: &draws,
+        };
         let casters = pass
             .casters(&device, &bsp, &[0, 0], |_, _| unreachable!("no cut"))
             .expect("both soups cast");
@@ -3483,12 +3449,13 @@ pub(super) mod tests {
             let fwd = (at - eye).normalize();
             let view_proj = proj * glam::camera::rh::view::look_to_mat4(eye, fwd, glam::Vec3::Z);
             let mut enc = device.create_command_encoder(&Default::default());
+            draws.borrow_mut().begin();
             pass.encode(
                 &device,
                 &queue,
                 &mut enc,
                 Some((&casters, &vbuf)),
-                None,
+                (None, &cf),
                 (view_proj, eye, fwd, crate::camera::Z_NEAR),
                 to_sun,
                 &Default::default(),
@@ -3523,6 +3490,7 @@ pub(super) mod tests {
                     depth_or_array_layers: 1,
                 },
             );
+            draws.borrow().flush(&queue);
             queue.submit([enc.finish()]);
             readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -3532,12 +3500,13 @@ pub(super) mod tests {
             // of their caches, the atlas bit for bit the same
             let redraws = pass.sun_redraws();
             let mut enc = device.create_command_encoder(&Default::default());
+            draws.borrow_mut().begin();
             pass.encode(
                 &device,
                 &queue,
                 &mut enc,
                 Some((&casters, &vbuf)),
-                None,
+                (None, &cf),
                 (view_proj, eye, fwd, crate::camera::Z_NEAR),
                 to_sun,
                 &Default::default(),
@@ -3572,6 +3541,7 @@ pub(super) mod tests {
                     depth_or_array_layers: 1,
                 },
             );
+            draws.borrow().flush(&queue);
             queue.submit([enc.finish()]);
             readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();

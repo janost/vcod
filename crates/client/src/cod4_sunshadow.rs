@@ -6,7 +6,11 @@
 //! visibility (cod4_sunshadow_recv.wgsl;
 //! docs/research/cod4-world.md 3.6).
 
-use crate::renderer::gpu_util;
+use crate::renderer::image_buckets::Handle;
+use crate::renderer::tables::EntRecord;
+use crate::renderer::{
+    Args, CastFrame, GeomBuf, Geometry, GeometryBufs, RunEncoder, RunKey, gpu_util,
+};
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
@@ -14,8 +18,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use vcod_cod4::sunshadow::{self, PARTITION, SunShadow, View};
 use wgpu::util::DeviceExt;
 
-/// The caster shaders.
-pub(crate) const CAST_WGSL: &str = include_str!("cod4_sunshadow.wgsl");
+/// The caster shaders, after the tables.
+pub(crate) fn cast_wgsl() -> String {
+    crate::renderer::tables::table_shader(&[include_str!("cod4_sunshadow.wgsl")])
+}
 /// The camera group's bindings of the atlas and its uniform.
 pub(crate) const ATLAS_BINDING: u32 = 18;
 pub(crate) const UNIFORM_BINDING: u32 = 19;
@@ -169,9 +175,8 @@ pub(crate) fn entries<'a>(
 pub(crate) struct Casters {
     index_buf: wgpu::Buffer,
     solid: Vec<Run>,
-    /// Each with its colour map's group in `cut_bgs`.
-    cuts: Vec<(Run, usize)>,
-    cut_bgs: Vec<wgpu::BindGroup>,
+    /// Each with its colour map's image handle, the run's first instance.
+    cuts: Vec<(Run, u32)>,
     /// The world's bounds, which fix the partitions' depth range.
     bounds: (Vec3, Vec3),
     tris: u32,
@@ -181,14 +186,17 @@ pub(crate) struct Casters {
     /// The static models, each drawn at the LOD the camera picks
     /// (`sunshadow::smodel_casters`, cod4-world.md 3.6).
     smodels: Vec<SmodelRuns>,
+    /// The most draws one static redraw takes: every world run and each
+    /// static model's longest LOD.
+    max_draws: u32,
 }
 
 /// A run of a static model's casting triangles in [`Casters`]' index
-/// buffer, and its colour map's group in `cut_bgs` when alpha-tested.
-type SmodelRun = (std::ops::Range<u32>, Option<usize>);
+/// buffer, and its colour map's image handle when alpha-tested.
+type SmodelRun = (std::ops::Range<u32>, Option<u32>);
 
 /// A static model's casting runs per LOD in [`Casters`]' index buffer
-/// (each with its colour map's group in `cut_bgs` when alpha-tested), its
+/// (each with its colour map's image handle when alpha-tested), its
 /// placement's LOD pick and its bounds.
 struct SmodelRuns {
     lod: vcod_common::mapworld::StaticLod,
@@ -197,19 +205,26 @@ struct SmodelRuns {
     hi: Vec3,
 }
 
+impl Casters {
+    /// The most draws one static redraw takes; a frame redraws the two
+    /// sun partitions and the spot tiles at most.
+    pub fn max_draws(&self) -> u32 {
+        self.max_draws
+    }
+}
+
 /// [`Casters::id`]'s source.
 static CASTERS_ID: AtomicU64 = AtomicU64::new(1);
 
-/// `CAST_WGSL` for a device with `features`: without
+/// [`cast_wgsl`] for a device with `features`: without
 /// `SHADER_EARLY_DEPTH_TEST` the sun's casters test depth after the
 /// shader, which writes the same bytes.
-fn cast_source(features: wgpu::Features) -> std::borrow::Cow<'static, str> {
+fn cast_source(features: wgpu::Features) -> String {
+    let src = cast_wgsl();
     if features.contains(wgpu::Features::SHADER_EARLY_DEPTH_TEST) {
-        CAST_WGSL.into()
+        src
     } else {
-        CAST_WGSL
-            .replace("@early_depth_test(greater_equal)", "")
-            .into()
+        src.replace("@early_depth_test(greater_equal)", "")
     }
 }
 
@@ -302,112 +317,115 @@ fn picked_smodels<'a>(
     (runs, Picked(kept))
 }
 
-/// Binds the casters' buffers into `pass` (its group 0 bound), draws the
-/// world's solid then cut runs that `keep` passes, then the static models'
-/// `smodel_runs`; returns the triangles.
+/// Draws the world's solid then cut runs that `keep` passes, then the
+/// static models' `smodel_runs`, as multi-draws through `cf` into `pass`
+/// (its group 0 bound): solid ones through `solid`, alpha-tested ones
+/// through `cut`, their first instance their colour map's handle. Returns
+/// the triangles.
 fn draw_casters(
     pass: &mut wgpu::RenderPass<'_>,
     (c, vertex_buf): (&Casters, &wgpu::Buffer),
     (solid, cut): (&wgpu::RenderPipeline, &wgpu::RenderPipeline),
+    cf: &CastFrame<'_>,
     keep: impl Fn(&Run) -> bool,
     smodel_runs: &[&SmodelRun],
 ) -> u32 {
+    pass.set_bind_group(1, cf.tables, &[]);
+    let geo = GeometryBufs {
+        world: Some(GeomBuf {
+            vertices: vertex_buf,
+            indices: &c.index_buf,
+            format: wgpu::IndexFormat::Uint32,
+        }),
+        pool: None,
+    };
+    let keys = [solid, cut].map(|p| RunKey {
+        pipeline: p.clone(),
+        geometry: Geometry::World,
+    });
+    let mut enc = RunEncoder::default();
     let mut drawn = 0;
-    pass.set_vertex_buffer(0, vertex_buf.slice(..));
-    pass.set_index_buffer(c.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-    pass.set_pipeline(solid);
+    let mut draw =
+        |pass: &mut wgpu::RenderPass<'_>, r: &std::ops::Range<u32>, image: Option<u32>| {
+            let a = Args {
+                index_count: r.len() as u32,
+                instance_count: 1,
+                first_index: r.start,
+                base_vertex: 0,
+                first_instance: image.unwrap_or(0),
+            };
+            cf.draw(
+                pass,
+                (&mut enc, &geo),
+                &keys[usize::from(image.is_some())],
+                a,
+            );
+            drawn += r.len() as u32 / 3;
+        };
     for r in c.solid.iter().filter(|r| keep(r)) {
-        pass.draw_indexed(r.range.clone(), 0, 0..1);
-        drawn += r.range.len() as u32 / 3;
+        draw(pass, &r.range, None);
     }
-    pass.set_pipeline(cut);
-    let mut bound = None;
-    for (r, bg) in c.cuts.iter().filter(|(r, _)| keep(r)) {
-        if bound != Some(*bg) {
-            pass.set_bind_group(1, &c.cut_bgs[*bg], &[]);
-            bound = Some(*bg);
-        }
-        pass.draw_indexed(r.range.clone(), 0, 0..1);
-        drawn += r.range.len() as u32 / 3;
+    for (r, h) in c.cuts.iter().filter(|(r, _)| keep(r)) {
+        draw(pass, &r.range, Some(*h));
     }
-    drawn + draw_runs(pass, c, (solid, cut), smodel_runs)
-}
-
-/// Draws `runs` (solid ones through `solid`, alpha-tested ones through
-/// `cut` with their image group) over the bound casters' buffers; returns
-/// the triangles.
-fn draw_runs(
-    pass: &mut wgpu::RenderPass<'_>,
-    c: &Casters,
-    (solid, cut): (&wgpu::RenderPipeline, &wgpu::RenderPipeline),
-    runs: &[&SmodelRun],
-) -> u32 {
-    let mut tris = 0;
-    pass.set_pipeline(solid);
-    for (r, _) in runs.iter().filter(|r| r.1.is_none()) {
-        pass.draw_indexed(r.clone(), 0, 0..1);
-        tris += r.len() as u32 / 3;
+    for (r, _) in smodel_runs.iter().filter(|r| r.1.is_none()) {
+        draw(pass, r, None);
     }
-    pass.set_pipeline(cut);
-    let mut bound = None;
-    for (r, bg) in runs.iter().filter_map(|r| Some((&r.0, r.1?))) {
-        if bound != Some(bg) {
-            pass.set_bind_group(1, &c.cut_bgs[bg], &[]);
-            bound = Some(bg);
-        }
-        pass.draw_indexed(r.clone(), 0, 0..1);
-        tris += r.len() as u32 / 3;
+    for (r, h) in smodel_runs.iter().filter_map(|r| Some((&r.0, r.1?))) {
+        draw(pass, r, Some(h));
     }
-    tris
+    cf.flush(pass, &mut enc);
+    drawn
 }
 
 /// Draws the entity casters `keep` passes into `pass` (its group 0 bound)
-/// and returns the draws. A depth-only pass keeps the nearest depth
-/// whatever the order, so state is set only where it changes and an
-/// instance's next surface on the same image, its indices
-/// following on, joins the last draw: the same triangles, fewer calls
-/// (cod4-client-perf.md 38). The next instance's same draw then joins
-/// it as an instance range (cod4-client-perf.md 41.2). The instance comes in as
-/// `first_instance` over the whole instance buffer, not a slice per draw.
+/// as multi-draws through `cf`, and returns the draws. A depth-only pass
+/// keeps the nearest depth whatever the order, so an instance's next
+/// surface on the same image, its indices following on, joins the last
+/// draw: the same triangles, fewer draws (cod4-client-perf.md 38). The
+/// next instance's same draw then joins it as an instance range
+/// (cod4-client-perf.md 41.2): a record per instance, each naming the
+/// instance and the colour map.
 fn draw_entities(
     pass: &mut wgpu::RenderPass<'_>,
-    e: &Entities<'_>,
+    (e, cf): (&Entities<'_>, &CastFrame<'_>),
     [solid, cut]: &[wgpu::RenderPipeline; 2],
-    keep: impl Fn(&EntityCaster<'_>) -> bool,
+    keep: impl Fn(&EntityCaster) -> bool,
 ) -> usize {
-    pass.set_bind_group(1, e.bones, &[]);
-    pass.set_vertex_buffer(0, e.vertices.slice(..));
-    pass.set_index_buffer(e.indices.slice(..), wgpu::IndexFormat::Uint16);
-    pass.set_vertex_buffer(1, e.instance_buf.slice(..));
-    let mut calls = 0;
-    let keys = e
-        .draws
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| keep(d))
-        .map(|(i, d)| {
-            (
-                i,
-                CasterKey {
-                    instance: d.instance,
-                    base_vertex: d.base_vertex,
-                    indices: d.indices.clone(),
-                    image: d.cut.map(std::ptr::from_ref),
-                },
-            )
-        });
-    plan_draws(keys, |op| match op {
-        ShadowOp::Pipeline { cut: c } => pass.set_pipeline(if c { cut } else { solid }),
-        ShadowOp::Image(i) => {
-            if let Some(bg) = e.draws[i].cut {
-                pass.set_bind_group(2, bg, &[]);
-            }
-        }
-        ShadowOp::Draw(r, base, insts) => {
-            pass.draw_indexed(r, base, insts);
-            calls += 1;
-        }
+    pass.set_bind_group(1, cf.tables, &[]);
+    pass.set_bind_group(2, e.bones, &[]);
+    let keys = [solid, cut].map(|p| RunKey {
+        pipeline: p.clone(),
+        geometry: Geometry::Pool,
     });
+    let mut enc = RunEncoder::default();
+    let mut calls = 0;
+    let casters = e.draws.iter().filter(|d| keep(d)).map(|d| CasterKey {
+        instance: d.instance,
+        base_vertex: d.base_vertex,
+        indices: d.indices.clone(),
+        image: d.cut,
+    });
+    plan_draws(casters, |d| {
+        // a solid caster reads no image
+        let image = d.image.unwrap_or(0);
+        let recs = d.instances.clone().map(|instance| EntRecord {
+            instance,
+            stage: 0,
+            image,
+            _pad: 0,
+        });
+        let key = &keys[usize::from(d.image.is_some())];
+        cf.draw_records(
+            pass,
+            (&mut enc, &e.geo),
+            key,
+            (d.indices, d.base_vertex),
+            recs,
+        );
+        calls += 1;
+    });
+    cf.flush(pass, &mut enc);
     calls
 }
 
@@ -423,78 +441,65 @@ struct CasterKey<I> {
     image: Option<I>,
 }
 
-/// One step of [`draw_entities`]' replay; `Image` names the caster whose
-/// image to bind.
+/// One of [`plan_draws`]' joined draws: its indices, base vertex,
+/// instances and (alpha-tested) colour map.
 #[derive(Clone, Debug, PartialEq)]
-enum ShadowOp {
-    Pipeline {
-        cut: bool,
-    },
-    Image(usize),
-    /// Indices, base vertex, instances.
-    Draw(std::ops::Range<u32>, i32, std::ops::Range<u32>),
+struct JoinedDraw<I> {
+    indices: std::ops::Range<u32>,
+    base_vertex: i32,
+    instances: std::ops::Range<u32>,
+    image: Option<I>,
 }
 
-/// [`draw_entities`]' state changes and joined draws over `keys` (each
-/// caster's index and key, in draw order): state only where it changes,
-/// and a caster on the open draw's instance, base vertex and
-/// image whose indices follow on extends it. A draw with no state change
-/// before it, over the last draw's indices and base vertex on the next
-/// instance, extends that draw's instances.
+/// [`draw_entities`]' joined draws over `keys` (each caster's key, in draw
+/// order): a caster on the open draw's instance, base vertex and image
+/// whose indices follow on extends it. A draw over the last draw's
+/// indices, base vertex and image on the next instance extends that
+/// draw's instances.
 fn plan_draws<I: PartialEq + Copy>(
-    keys: impl Iterator<Item = (usize, CasterKey<I>)>,
-    mut out: impl FnMut(ShadowOp),
+    keys: impl Iterator<Item = CasterKey<I>>,
+    mut out: impl FnMut(JoinedDraw<I>),
 ) {
-    let mut last: Option<ShadowOp> = None;
-    let mut emit = |op: ShadowOp| {
-        if let (Some(ShadowOp::Draw(r, base, insts)), ShadowOp::Draw(r2, base2, insts2)) =
-            (&mut last, &op)
-            && r == r2
-            && base == base2
-            && insts.end == insts2.start
+    let mut last: Option<JoinedDraw<I>> = None;
+    let mut emit = |d: JoinedDraw<I>| {
+        if let Some(l) = &mut last
+            && l.indices == d.indices
+            && l.base_vertex == d.base_vertex
+            && l.image == d.image
+            && l.instances.end == d.instances.start
         {
-            insts.end = insts2.end;
+            l.instances.end = d.instances.end;
             return;
         }
-        if let Some(prev) = last.replace(op) {
+        if let Some(prev) = last.replace(d) {
             out(prev);
         }
     };
-    let mut tested = None;
-    let mut image: Option<I> = None;
-    // the draw being joined: indices, base vertex, instance
-    let mut open: Option<(std::ops::Range<u32>, i32, u32)> = None;
-    for (i, d) in keys {
-        if let Some((r, base, inst)) = &mut open
-            && *inst == d.instance
-            && *base == d.base_vertex
-            && r.end == d.indices.start
-            && tested == Some(d.image.is_some())
-            && (d.image.is_none() || image == d.image)
+    let mut open: Option<JoinedDraw<I>> = None;
+    for d in keys {
+        if let Some(o) = &mut open
+            && o.instances.start == d.instance
+            && o.base_vertex == d.base_vertex
+            && o.indices.end == d.indices.start
+            && o.image == d.image
         {
-            r.end = d.indices.end;
+            o.indices.end = d.indices.end;
             continue;
         }
-        if let Some((r, base, inst)) = open.take() {
-            emit(ShadowOp::Draw(r, base, inst..inst + 1));
+        if let Some(o) = open.replace(JoinedDraw {
+            indices: d.indices,
+            base_vertex: d.base_vertex,
+            instances: d.instance..d.instance + 1,
+            image: d.image,
+        }) {
+            emit(o);
         }
-        if tested != Some(d.image.is_some()) {
-            emit(ShadowOp::Pipeline {
-                cut: d.image.is_some(),
-            });
-            tested = Some(d.image.is_some());
-        }
-        if d.image.is_some() && image != d.image {
-            emit(ShadowOp::Image(i));
-            image = d.image;
-        }
-        open = Some((d.indices, d.base_vertex, d.instance));
     }
-    if let Some((r, base, inst)) = open {
-        emit(ShadowOp::Draw(r, base, inst..inst + 1));
+    if let Some(o) = open {
+        emit(o);
     }
-    if let Some(op) = last {
-        out(op);
+    if let Some(l) = last {
+        out(l);
     }
 }
 
@@ -530,29 +535,25 @@ struct Run {
 }
 
 /// One entity surface that casts this frame: its index range and base
-/// vertex in the geometry pool, and its slot in the instance buffer.
-pub(crate) struct EntityCaster<'a> {
+/// vertex in the geometry pool, and its row in the instances table.
+pub(crate) struct EntityCaster {
     pub indices: std::ops::Range<u32>,
     pub base_vertex: i32,
     pub instance: u32,
-    /// An alpha-tested surface's colour map, in `Entities::image_layout`.
-    pub cut: Option<&'a wgpu::BindGroup>,
+    /// An alpha-tested surface's colour map, its image handle.
+    pub cut: Option<u32>,
     /// The instance's posed world box, when known: a spot tile skips a
     /// surface whose box its light's frustum culls.
     pub bounds: Option<(Vec3, Vec3)>,
 }
 
 /// The frame's entity casters and what they draw through: the geometry
-/// pool's vertices and `u16` indices, the instance buffer, the bones' group
-/// and its layout, and the colour maps' layout.
+/// pool, the bones' group and its layout.
 pub(crate) struct Entities<'a> {
-    pub draws: Vec<EntityCaster<'a>>,
-    pub vertices: &'a wgpu::Buffer,
-    pub indices: &'a wgpu::Buffer,
-    pub instance_buf: &'a wgpu::Buffer,
+    pub draws: &'a [EntityCaster],
+    pub geo: GeometryBufs<'a>,
     pub bones: &'a wgpu::BindGroup,
     pub bone_layout: &'a wgpu::BindGroupLayout,
-    pub image_layout: &'a wgpu::BindGroupLayout,
 }
 
 /// GPU timestamps around the two partitions' passes.
@@ -578,7 +579,9 @@ pub(crate) struct SunShadowPass {
     receive_sampler: wgpu::Sampler,
     parts: [(wgpu::Buffer, wgpu::BindGroup); 2],
     part_layout: wgpu::BindGroupLayout,
-    cut_layout: wgpu::BindGroupLayout,
+    /// The tables group's: the cut casters read their colour maps, the
+    /// entities their records, through it.
+    tables_layout: wgpu::BindGroupLayout,
     module: wgpu::ShaderModule,
     /// The skinned casters, solid and alpha-tested, made the first frame
     /// an entity casts.
@@ -629,7 +632,12 @@ pub(crate) struct SunShadowPass {
 }
 
 impl SunShadowPass {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> SunShadowPass {
+    /// `tables_layout` is the tables group's.
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        tables_layout: &wgpu::BindGroupLayout,
+    ) -> SunShadowPass {
         let atlas = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("cod4 sun shadow atlas"),
             size: wgpu::Extent3d {
@@ -661,10 +669,6 @@ impl SunShadowPass {
                 gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 gpu_util::filtering_sampler(1),
             ],
-        });
-        let cut_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("cod4 sun shadow cut"),
-            entries: &[gpu_util::texture_2d(1)],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("cod4 sun shadow cut"),
@@ -777,11 +781,11 @@ impl SunShadowPass {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cod4_sunshadow.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(cast_source(device.features())),
+            source: wgpu::ShaderSource::Wgsl(cast_source(device.features()).into()),
         });
         let pipeline = |cut: bool, fs: &str| {
             let groups = if cut {
-                vec![Some(&part_layout), Some(&cut_layout)]
+                vec![Some(&part_layout), Some(tables_layout)]
             } else {
                 vec![Some(&part_layout)]
             };
@@ -842,7 +846,7 @@ impl SunShadowPass {
             sun_solid: pipeline(false, "fs_cast_sun"),
             sun_cut: pipeline(true, "fs_cast_sun_cut"),
             part_layout,
-            cut_layout,
+            tables_layout: tables_layout.clone(),
             module,
             entity: None,
             timer: Timer::new(device, queue),
@@ -865,20 +869,23 @@ impl SunShadowPass {
         }
     }
 
-    /// The skinned caster pipeline over the entities' vertex layouts, the
-    /// alpha-tested one reading a colour map in `image`'s layout.
+    /// The skinned caster pipeline over the entities' vertex layout, the
+    /// `cut` one alpha-testing its records' colour maps.
     fn entity_pipeline(
         &self,
         device: &wgpu::Device,
         bones: &wgpu::BindGroupLayout,
-        image: Option<&wgpu::BindGroupLayout>,
+        cut: bool,
     ) -> wgpu::RenderPipeline {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cod4 sun shadow entity caster"),
-            bind_group_layouts: &[Some(&self.part_layout), Some(bones), image],
+            bind_group_layouts: &[
+                Some(&self.part_layout),
+                Some(&self.tables_layout),
+                Some(bones),
+            ],
             immediate_size: 0,
         });
-        let [vertex, instance] = crate::entity_material::vertex_layouts();
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("cod4 sun shadow entity caster"),
             layout: Some(&layout),
@@ -886,15 +893,11 @@ impl SunShadowPass {
                 module: &self.module,
                 entry_point: Some("vs_cast_entity"),
                 compilation_options: Default::default(),
-                buffers: &[Some(vertex), Some(instance)],
+                buffers: &[Some(crate::entity_material::vertex_layout())],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &self.module,
-                entry_point: Some(if image.is_some() {
-                    "fs_cast_entity_cut"
-                } else {
-                    "fs_cast"
-                }),
+                entry_point: Some(if cut { "fs_cast_cut" } else { "fs_cast" }),
                 compilation_options: Default::default(),
                 targets: &[],
             }),
@@ -925,22 +928,22 @@ impl SunShadowPass {
     fn ensure_entity(&mut self, device: &wgpu::Device, e: &Entities<'_>) {
         if self.entity.is_none() {
             self.entity = Some([
-                self.entity_pipeline(device, e.bone_layout, None),
-                self.entity_pipeline(device, e.bone_layout, Some(e.image_layout)),
+                self.entity_pipeline(device, e.bone_layout, false),
+                self.entity_pipeline(device, e.bone_layout, true),
             ]);
         }
     }
 
     /// The casters of `bsp`'s world and static model soups (`soup_model` 0)
     /// whose material casts, grouped (`sunshadow::caster_groups`), `None` on a map with no caster list (not
-    /// CoD4). `image` uploads an alpha-tested caster's colour map, given its
-    /// material index and the map's path.
+    /// CoD4). `image` gives an alpha-tested caster's colour map's image
+    /// handle, given its material index and the map's path.
     pub fn casters(
         &self,
         device: &wgpu::Device,
         bsp: &vcod_common::mapworld::MapWorld,
         soup_model: &[u32],
-        mut image: impl FnMut(u16, &str) -> wgpu::TextureView,
+        mut image: impl FnMut(u16, &str) -> Handle,
     ) -> Option<Casters> {
         if bsp.sun_casters.is_empty() {
             return None;
@@ -952,28 +955,19 @@ impl SunShadowPass {
         }
         let mut indices = Vec::new();
         let (mut solid, mut cuts) = (Vec::new(), Vec::new());
-        let mut cut_bgs: Vec<wgpu::BindGroup> = Vec::new();
-        // One image group per alpha-tested material, world and static
-        // models alike; `None` for a material with no caster entry.
-        let mut cut_of: std::collections::HashMap<u16, usize> = Default::default();
-        let mut cut_group = |m: u16| -> Option<usize> {
-            if let Some(&b) = cut_of.get(&m) {
-                return Some(b);
+        // One image per alpha-tested material, world and static models
+        // alike; `None` for a material with no caster entry.
+        let mut cut_of: std::collections::HashMap<u16, u32> = Default::default();
+        let mut cut_group = |m: u16| -> Option<u32> {
+            if let Some(&h) = cut_of.get(&m) {
+                return Some(h);
             }
             let Some(Some(c)) = bsp.sun_casters.get(usize::from(m)) else {
                 return None;
             };
-            let view = image(m, &c.image);
-            cut_bgs.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("cod4 sun shadow cut image"),
-                layout: &self.cut_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                }],
-            }));
-            cut_of.insert(m, cut_bgs.len() - 1);
-            Some(cut_bgs.len() - 1)
+            let h = image(m, &c.image).0;
+            cut_of.insert(m, h);
+            Some(h)
         };
         for g in groups {
             let bg = match g.cut {
@@ -1034,7 +1028,9 @@ impl SunShadowPass {
         solid.sort_by(|a, b| top(b).total_cmp(&top(a)));
         let m0 = bsp.models.first()?;
         let tris = indices.len() as u32 / 3;
-        let tested = cut_bgs.len();
+        let tested = cut_of.len();
+        let longest = |m: &SmodelRuns| m.lods.iter().map(Vec::len).max().unwrap_or(0);
+        let max_draws = solid.len() + cuts.len() + smodels.iter().map(longest).sum::<usize>();
         log::info!(
             "cod4 sun shadow casters: {tris} triangles in {} cells, {tested} alpha-tested materials",
             solid.len() + cuts.len()
@@ -1049,9 +1045,9 @@ impl SunShadowPass {
             }),
             solid,
             cuts,
-            cut_bgs,
             bounds: (Vec3::from(m0.mins), Vec3::from(m0.maxs)),
             tris,
+            max_draws: max_draws as u32,
         })
     }
 
@@ -1066,7 +1062,7 @@ impl SunShadowPass {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         casters: Option<(&Casters, &wgpu::Buffer)>,
-        entities: Option<&Entities<'_>>,
+        (entities, cf): (Option<&Entities<'_>>, &CastFrame<'_>),
         (view_proj, eye, fwd, z_near): (Mat4, Vec3, Vec3, f32),
         to_sun: Vec3,
         settings: &sunshadow::Settings,
@@ -1160,6 +1156,7 @@ impl SunShadowPass {
                 &mut pass,
                 (c, vertex_buf),
                 pipes,
+                cf,
                 |r| !cull.culls(r.lo, r.hi),
                 &smodel_runs,
             );
@@ -1204,7 +1201,7 @@ impl SunShadowPass {
             let cull = &part.cull;
             if let (Some(e), Some(pipes)) = (entities, &self.entity) {
                 pass.set_bind_group(0, &self.parts[p].1, &[]);
-                calls += draw_entities(&mut pass, e, pipes, |d| {
+                calls += draw_entities(&mut pass, (e, cf), pipes, |d| {
                     d.bounds.is_none_or(|(lo, hi)| !cull.culls(lo, hi))
                 });
             }
@@ -1250,7 +1247,7 @@ impl SunShadowPass {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         casters: Option<(&Casters, &wgpu::Buffer)>,
-        entities: Option<&Entities<'_>>,
+        (entities, cf): (Option<&Entities<'_>>, &CastFrame<'_>),
         (lights, used): (&[Option<vcod_common::mapworld::ModelLightSource>], &[bool]),
         (eye, fwd, time): (Vec3, Vec3, f32),
         settings: &crate::cod4_spotshadow::Settings,
@@ -1351,6 +1348,7 @@ impl SunShadowPass {
                     &mut pass,
                     (c, vertex_buf),
                     (&self.solid, &self.cut),
+                    cf,
                     |r| !spot::culls(&v.planes, r.lo, r.hi),
                     &smodel_runs,
                 );
@@ -1380,7 +1378,7 @@ impl SunShadowPass {
             calls += 1;
             if let (Some(e), Some(pipes)) = (entities, &self.entity) {
                 pass.set_bind_group(0, &self.spot_parts[t].1, &[]);
-                calls += draw_entities(&mut pass, e, pipes, |d| {
+                calls += draw_entities(&mut pass, (e, cf), pipes, |d| {
                     d.bounds
                         .is_none_or(|(lo, hi)| !spot::culls(&v.planes, lo, hi))
                 });
@@ -1389,6 +1387,19 @@ impl SunShadowPass {
         queue.write_buffer(&self.uniform, off, bytemuck::bytes_of(&u));
         crate::frame_prof::count(crate::frame_prof::Count::ShadowDraws, calls);
         self.spot_tris = drawn;
+    }
+
+    /// The most spot tiles [`Self::encode_spot`] can draw this frame under
+    /// `settings`: the tiles held or `sm_maxLights`, whichever is more (a
+    /// held tile fades out under a lowered `sm_maxLights`); 0 with spot
+    /// shadows off.
+    pub fn spot_tiles_bound(&self, settings: &crate::cod4_spotshadow::Settings) -> usize {
+        if !settings.on {
+            return 0;
+        }
+        let held = self.spot.entries.len();
+        held.max(settings.max_lights)
+            .min(crate::cod4_spotshadow::MAX_LIGHTS)
     }
 
     /// The shadowed spot lights and their fades, a tile each.
@@ -1530,7 +1541,7 @@ impl Timer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn key(instance: u32, base: i32, r: std::ops::Range<u32>, image: Option<u8>) -> CasterKey<u8> {
@@ -1542,10 +1553,382 @@ mod tests {
         }
     }
 
-    fn plan(keys: &[CasterKey<u8>]) -> Vec<ShadowOp> {
-        let mut ops = Vec::new();
-        plan_draws(keys.iter().cloned().enumerate(), |op| ops.push(op));
-        ops
+    /// Side of the cut tests' images and depth targets.
+    pub(crate) const CUT_SIDE: u32 = 16;
+
+    /// The cut tests' two colour maps: alpha 0 on the left half, then
+    /// alpha 0 on the right half, two layers of one bucket.
+    pub(crate) fn half_masks(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        tables: &mut crate::renderer::tables::Tables,
+    ) -> [u32; 2] {
+        use vcod_common::assets::{Image, ImageData};
+        [true, false].map(|left| {
+            let px: Vec<u8> = (0..CUT_SIDE * CUT_SIDE)
+                .flat_map(|i| {
+                    let on_left = i % CUT_SIDE < CUT_SIDE / 2;
+                    [255, 255, 255, if on_left == left { 0 } else { 255 }]
+                })
+                .collect();
+            let img = Image {
+                width: CUT_SIDE,
+                height: CUT_SIDE,
+                data: ImageData::Rgba8(px),
+            };
+            crate::renderer::bucket_image(&mut tables.images, (device, queue), None, &img, &[]).0
+        })
+    }
+
+    /// A `CUT_SIDE` square depth target of `format`.
+    pub(crate) fn cut_target(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: CUT_SIDE,
+                height: CUT_SIDE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+    }
+
+    /// A depth-only pass over `view`, cleared to 1.
+    pub(crate) fn cut_pass<'e>(
+        enc: &'e mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+    ) -> wgpu::RenderPass<'e> {
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
+
+    /// Submits `enc` with a copy of `target` (32-bit float depth) and
+    /// returns its texels, row by row.
+    pub(crate) fn read_cut_depth(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mut enc: wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+    ) -> Vec<f32> {
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(256 * CUT_SIDE),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::DepthOnly,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(CUT_SIDE),
+                },
+            },
+            wgpu::Extent3d {
+                width: CUT_SIDE,
+                height: CUT_SIDE,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([enc.finish()]);
+        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = readback.slice(..).get_mapped_range().unwrap().to_vec();
+        (0..CUT_SIDE * CUT_SIDE)
+            .map(|i| {
+                let at = ((i / CUT_SIDE) * 256 + (i % CUT_SIDE) * 4) as usize;
+                f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+            })
+            .collect()
+    }
+
+    /// Asserts `depth` holds `left` on the left half and `right` on the
+    /// right, a texel off the middle either way, clear of the filter's
+    /// blend.
+    pub(crate) fn assert_halves(depth: &[f32], left: f32, right: f32) {
+        for y in 0..CUT_SIDE {
+            for x in 0..CUT_SIDE / 2 - 1 {
+                let d = depth[(y * CUT_SIDE + x) as usize];
+                assert_eq!(d, left, "left ({x}, {y})");
+            }
+            for x in CUT_SIDE / 2 + 1..CUT_SIDE {
+                let d = depth[(y * CUT_SIDE + x) as usize];
+                assert_eq!(d, right, "right ({x}, {y})");
+            }
+        }
+    }
+
+    /// The cut tests' two triangles over the whole target, u 0 to 1 left to
+    /// right: the first at depth 0.5, the second at 0.25.
+    pub(crate) const CUT_TRI_Z: [f32; 2] = [0.5, 0.25];
+
+    /// Two one-triangle cut casters over the whole target in one
+    /// multi-draw, the first at depth 0.5 over the left-transparent map,
+    /// the second at 0.25 over the right-transparent one. Each cut run's
+    /// first instance is its own image's handle, so the left half takes
+    /// the second's depth and the right half the first's.
+    #[test]
+    fn cut_caster_reads_its_image_by_instance() {
+        use crate::renderer::headless::{Need, test_device};
+        let Some((device, queue)) = test_device(Need::NotGl) else {
+            return;
+        };
+        let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
+        let [left_clear, right_clear] = half_masks(&device, &queue, &mut tables);
+        tables.prepare(&device);
+        let pass = SunShadowPass::new(&device, &queue, &tables.layout);
+        // clip space is the world's
+        let vert = |x: f32, y: f32, z: f32| {
+            let mut v = [0.0f32; VERTEX_STRIDE as usize / 4];
+            v[..5].copy_from_slice(&[x, y, z, (x + 1.0) * 0.5, 0.0]);
+            v
+        };
+        let verts: Vec<_> = CUT_TRI_Z
+            .iter()
+            .flat_map(|&z| [vert(-1.0, -1.0, z), vert(3.0, -1.0, z), vert(-1.0, 3.0, z)])
+            .collect();
+        let init = |contents: &[u8], usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents,
+                usage,
+            })
+        };
+        let vbuf = init(bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX);
+        let run = |range| Run {
+            range,
+            lo: Vec3::splat(-1.0),
+            hi: Vec3::splat(3.0),
+        };
+        let casters = Casters {
+            index_buf: init(
+                bytemuck::cast_slice(&[0u32, 1, 2, 3, 4, 5]),
+                wgpu::BufferUsages::INDEX,
+            ),
+            solid: Vec::new(),
+            cuts: vec![(run(0..3), left_clear), (run(3..6), right_clear)],
+            bounds: (Vec3::splat(-1.0), Vec3::splat(3.0)),
+            tris: 2,
+            id: 0,
+            smodels: Vec::new(),
+            max_draws: 2,
+        };
+        let u = PartitionUniform {
+            view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            offset: [0.0; 4],
+        };
+        queue.write_buffer(&pass.parts[0].0, 0, bytemuck::bytes_of(&u));
+        let target = cut_target(&device, ATLAS_FORMAT);
+        let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 4));
+        draws.borrow_mut().begin();
+        let cf = CastFrame {
+            tables: &tables.group,
+            records: &tables.ent_records,
+            draws: &draws,
+        };
+        let mut enc = device.create_command_encoder(&Default::default());
+        {
+            let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
+            rp.set_bind_group(0, &pass.parts[0].1, &[]);
+            let pipes = (&pass.solid, &pass.cut);
+            let tris = draw_casters(&mut rp, (&casters, &vbuf), pipes, &cf, |_| true, &[]);
+            assert_eq!(tris, 2);
+        }
+        draws.borrow().flush(&queue);
+        let depth = read_cut_depth(&device, &queue, enc, &target);
+        assert_halves(&depth, CUT_TRI_Z[1], CUT_TRI_Z[0]);
+    }
+
+    /// One identity bone and the bone group's layout (`bones` at 0, the
+    /// light sets at 1, as `dynamic::DynamicPass` binds them).
+    pub(crate) fn identity_bones(
+        device: &wgpu::Device,
+    ) -> (wgpu::BindGroupLayout, wgpu::BindGroup) {
+        let storage =
+            |binding| crate::renderer::gpu_util::storage_ro(binding, wgpu::ShaderStages::VERTEX);
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[storage(0), storage(1)],
+        });
+        let init = |contents: &[u8]| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents,
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+        };
+        let bone = init(bytemuck::cast_slice(&Mat4::IDENTITY.to_cols_array()));
+        let lights = init(&[0u8; 256]);
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: bone.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: lights.as_entire_binding(),
+                },
+            ],
+        });
+        (layout, group)
+    }
+
+    /// The cut tests' two triangles as entity vertices (`CUT_TRI_Z`) in a
+    /// pool vertex and `u16` index buffer, at the identity instance 0.
+    pub(crate) fn cut_entity_geometry(
+        device: &wgpu::Device,
+        tables: &mut crate::renderer::tables::Tables,
+    ) -> (wgpu::Buffer, wgpu::Buffer) {
+        let vert = |x: f32, y: f32, z: f32| vcod_common::model::Vertex {
+            pos: [x, y, z],
+            normal: [0.0, 0.0, 1.0],
+            uv: [(x + 1.0) * 0.5, 0.0],
+            bone_indices: [0; 4],
+            bone_weights: [1.0, 0.0, 0.0, 0.0],
+            color: [255; 4],
+            tangent: [0.0; 3],
+            binormal: [0.0; 3],
+        };
+        let verts: Vec<_> = CUT_TRI_Z
+            .iter()
+            .flat_map(|&z| [vert(-1.0, -1.0, z), vert(3.0, -1.0, z), vert(-1.0, 3.0, z)])
+            .collect();
+        let init = |contents: &[u8], usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents,
+                usage,
+            })
+        };
+        tables.instances.push(crate::renderer::InstanceRaw {
+            transform: Mat4::IDENTITY.to_cols_array(),
+            bone_base: 0,
+            light_set: 0,
+            time_offset: 0.0,
+            _pad: 0,
+        });
+        (
+            init(bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX),
+            init(
+                bytemuck::cast_slice(&[0u16, 1, 2, 3, 4, 5]),
+                wgpu::BufferUsages::INDEX,
+            ),
+        )
+    }
+
+    /// The entity twin of [`cut_caster_reads_its_image_by_instance`]: two
+    /// alpha-tested entity surfaces of one instance, joined into one
+    /// multi-draw on the cut pipeline. Each record carries its own
+    /// surface's image, so each half takes the depth of the surface whose
+    /// map is opaque there.
+    #[test]
+    fn entity_cut_caster_reads_its_records_image() {
+        use crate::renderer::headless::{Need, test_device};
+        let Some((device, queue)) = test_device(Need::NotGl) else {
+            return;
+        };
+        let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
+        let [left_clear, right_clear] = half_masks(&device, &queue, &mut tables);
+        let (vb, ib) = cut_entity_geometry(&device, &mut tables);
+        tables.ent_records.get_mut().reserve(&device, 2);
+        tables.prepare(&device);
+        let (bone_layout, bones) = identity_bones(&device);
+        let mut pass = SunShadowPass::new(&device, &queue, &tables.layout);
+        let u = PartitionUniform {
+            view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            offset: [0.0; 4],
+        };
+        queue.write_buffer(&pass.parts[0].0, 0, bytemuck::bytes_of(&u));
+        let caster = |indices, cut| EntityCaster {
+            indices,
+            base_vertex: 0,
+            instance: 0,
+            cut: Some(cut),
+            bounds: None,
+        };
+        let casters = [caster(0..3, left_clear), caster(3..6, right_clear)];
+        let entities = Entities {
+            draws: &casters,
+            geo: GeometryBufs {
+                world: None,
+                pool: Some(GeomBuf {
+                    vertices: &vb,
+                    indices: &ib,
+                    format: wgpu::IndexFormat::Uint16,
+                }),
+            },
+            bones: &bones,
+            bone_layout: &bone_layout,
+        };
+        pass.ensure_entity(&device, &entities);
+        let target = cut_target(&device, ATLAS_FORMAT);
+        let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 4));
+        draws.borrow_mut().begin();
+        let cf = CastFrame {
+            tables: &tables.group,
+            records: &tables.ent_records,
+            draws: &draws,
+        };
+        let mut enc = device.create_command_encoder(&Default::default());
+        {
+            let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
+            rp.set_bind_group(0, &pass.parts[0].1, &[]);
+            let pipes = pass.entity.as_ref().expect("made above");
+            let calls = draw_entities(&mut rp, (&entities, &cf), pipes, |_| true);
+            assert_eq!(calls, 2, "one draw a surface: their images differ");
+        }
+        tables.flush(&queue);
+        draws.borrow().flush(&queue);
+        let depth = read_cut_depth(&device, &queue, enc, &target);
+        assert_halves(&depth, CUT_TRI_Z[1], CUT_TRI_Z[0]);
+    }
+
+    fn plan(keys: &[CasterKey<u8>]) -> Vec<JoinedDraw<u8>> {
+        let mut draws = Vec::new();
+        plan_draws(keys.iter().cloned(), |d| draws.push(d));
+        draws
+    }
+
+    fn draw(
+        r: std::ops::Range<u32>,
+        instances: std::ops::Range<u32>,
+        image: Option<u8>,
+    ) -> JoinedDraw<u8> {
+        JoinedDraw {
+            indices: r,
+            base_vertex: 0,
+            instances,
+            image,
+        }
     }
 
     /// Abutting ranges of one instance on the same image join; a gap,
@@ -1553,48 +1936,29 @@ mod tests {
     /// (TEST-051, cod4-client-perf.md 38).
     #[test]
     fn entity_caster_draws_join_only_on_the_same_state() {
-        use ShadowOp::*;
         let joined = plan(&[key(0, 0, 0..6, None), key(0, 0, 6..12, None)]);
-        assert_eq!(joined, [Pipeline { cut: false }, Draw(0..12, 0, 0..1)]);
+        assert_eq!(joined, [draw(0..12, 0..1, None)]);
         for (second, why) in [
             (key(0, 0, 9..12, None), "a gap"),
             (key(0, 4, 6..12, None), "another base vertex"),
             (key(1, 0, 6..12, None), "another instance"),
         ] {
-            let ops = plan(&[key(0, 0, 0..6, None), second.clone()]);
-            let draws = ops.iter().filter(|o| matches!(o, Draw(..))).count();
-            assert_eq!(draws, 2, "{why}: {ops:?}");
+            let draws = plan(&[key(0, 0, 0..6, None), second.clone()]);
+            assert_eq!(draws.len(), 2, "{why}: {draws:?}");
         }
         let cut = plan(&[key(0, 0, 0..6, Some(7)), key(0, 0, 6..12, Some(8))]);
-        assert_eq!(
-            cut,
-            [
-                Pipeline { cut: true },
-                Image(0),
-                Draw(0..6, 0, 0..1),
-                Image(1),
-                Draw(6..12, 0, 0..1),
-            ]
-        );
+        assert_eq!(cut, [draw(0..6, 0..1, Some(7)), draw(6..12, 0..1, Some(8))]);
+        let same = plan(&[key(0, 0, 0..6, Some(7)), key(0, 0, 6..12, Some(7))]);
+        assert_eq!(same, [draw(0..12, 0..1, Some(7))]);
         let mixed = plan(&[key(0, 0, 0..6, Some(7)), key(0, 0, 6..12, None)]);
-        assert_eq!(
-            mixed,
-            [
-                Pipeline { cut: true },
-                Image(0),
-                Draw(0..6, 0, 0..1),
-                Pipeline { cut: false },
-                Draw(6..12, 0, 0..1),
-            ]
-        );
+        assert_eq!(mixed, [draw(0..6, 0..1, Some(7)), draw(6..12, 0..1, None)]);
     }
 
-    /// The next instance's same draw on the same state joins as an
-    /// instance range; a gap in the instances or other indices starts a
-    /// draw (cod4-client-perf.md 41.2).
+    /// The next instance's same draw on the same image joins as an
+    /// instance range; a gap in the instances, other indices or another
+    /// image starts a draw (cod4-client-perf.md 41.2).
     #[test]
     fn entity_caster_draws_of_the_next_instance_join_as_instances() {
-        use ShadowOp::*;
         let two = |a, b| {
             let mut v = Vec::new();
             for i in [a, b] {
@@ -1603,21 +1967,12 @@ mod tests {
             }
             v
         };
-        assert_eq!(
-            plan(&two(3, 4)),
-            [Pipeline { cut: false }, Draw(0..12, 0, 3..5)]
-        );
+        assert_eq!(plan(&two(3, 4)), [draw(0..12, 3..5, None)]);
         let gap = plan(&two(3, 5));
-        assert_eq!(
-            gap.iter().filter(|o| matches!(o, Draw(..))).count(),
-            2,
-            "{gap:?}"
-        );
+        assert_eq!(gap.len(), 2, "{gap:?}");
         let other = plan(&[key(0, 0, 0..6, None), key(1, 0, 0..9, None)]);
-        assert_eq!(
-            other.iter().filter(|o| matches!(o, Draw(..))).count(),
-            2,
-            "{other:?}"
-        );
+        assert_eq!(other.len(), 2, "{other:?}");
+        let images = plan(&[key(0, 0, 0..6, Some(1)), key(1, 0, 0..6, Some(2))]);
+        assert_eq!(images.len(), 2, "{images:?}");
     }
 }

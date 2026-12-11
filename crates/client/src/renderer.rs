@@ -9,7 +9,7 @@ use crate::camera::{Z_FAR, Z_NEAR};
 use crate::dlight::{self, DlightBlend};
 use crate::entity_light::{self, GpuLightSet};
 use crate::entity_material::{
-    ENT_STAGE_STRIDE, EntPass, EntPipelineKey, EntSkin, EntityMaterials, PassLayouts, StageImage,
+    EntPass, EntPipelineKey, EntSkin, EntityMaterials, PassLayouts, StageImage,
 };
 use crate::fx::sim::{FxLight, FxQuad, MAX_LIGHTS};
 use crate::gamma::GammaPass;
@@ -78,6 +78,7 @@ mod cod4_worldfx;
 #[cfg(test)]
 mod cod4_worldfx_live;
 pub use capture::Capture;
+#[cfg(test)]
 pub(crate) use cod2::specularity_map;
 pub use cod2_cookie::{CookieEntity, CookieSettings};
 mod fx_cloud;
@@ -134,9 +135,10 @@ pub(crate) use multidraw::PassCensus;
 /// Test only: one entity draw of [`Renderer::ent_census`].
 #[cfg(test)]
 pub(crate) type EntCensus = (u32, u32, u32, usize, bool, bool);
-use multidraw::{
-    Args, DrawKind, FrameDraws, GeomBuf, Geometry, GeometryBufs, RunEncoder, RunKey, tally,
+pub(crate) use multidraw::{
+    Args, CastFrame, FrameDraws, GeomBuf, Geometry, GeometryBufs, RunEncoder, RunKey,
 };
+use multidraw::{DrawKind, tally};
 use prop_skin::*;
 pub(crate) use settings::*;
 use shadow_encode::*;
@@ -844,7 +846,7 @@ impl Renderer {
         let shadow_off = shadows::ReceiveOff::new(&device);
         let tex_samplers = TexSamplers::new(&device, textures.filter);
         let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, width, height);
-        let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue);
+        let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         let camera_bg = camera_bind_group(
             &device,
             &camera_layout,
@@ -1042,7 +1044,6 @@ impl Renderer {
                 &camera_layout,
                 &tables.layout,
                 &vm_pass,
-                &white_view,
                 textures,
             );
             (
@@ -1065,13 +1066,12 @@ impl Renderer {
             &device,
             world_format,
             &camera_layout,
-            &vm_pass.skin_layout,
             &soft.fx_layout,
             &scene_copy.layout,
             samples,
         );
         dynamic.materials.bind_plain(&mut tables);
-        let cookies = cod2_cookie::Cookies::new(&device, &dynamic.bone_layout);
+        let cookies = cod2_cookie::Cookies::new(&device, &tables.layout, &dynamic.bone_layout);
         let hud = create_hud_text_pass(&device, &queue, SCENE_FORMAT, samples);
         let hud_pass = create_hud_pass(&device, SCENE_FORMAT, samples);
         let gamma = GammaPass::new(&device, format, width, height);

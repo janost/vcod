@@ -153,6 +153,9 @@ pub enum DrawKind {
     Ents,
     PrepassWorld,
     PrepassEnts,
+    /// A shadow caster's: the census counts the prepass and the main pass
+    /// alone, so it adds none.
+    Caster,
 }
 
 /// What [`RunEncoder::trace`] records, in pass order.
@@ -222,6 +225,7 @@ impl RunEncoder {
             DrawKind::Ents => c.ents += 1,
             DrawKind::PrepassWorld => c.prepass_world += 1,
             DrawKind::PrepassEnts => c.prepass_ents += 1,
+            DrawKind::Caster => {}
         }
         if let Some((k, first, count)) = &mut self.open
             && k == key
@@ -291,6 +295,67 @@ impl RunEncoder {
         self.bound = None;
         #[cfg(test)]
         self.trace.push(TraceOp::Direct);
+    }
+}
+
+/// What a shadow caster pass draws through: the tables group (its images,
+/// records and instances), and the frame's entity records and indirect
+/// args, both reserved before encoding (`Renderer::reserve_ent_records`,
+/// `reserve_frame_draws`).
+pub struct CastFrame<'a> {
+    pub tables: &'a wgpu::BindGroup,
+    pub records: &'a std::cell::RefCell<super::tables::Table<super::tables::EntRecord>>,
+    pub draws: &'a std::cell::RefCell<FrameDraws>,
+}
+
+impl CastFrame<'_> {
+    /// Draws `indices` over `base_vertex` once per record of `recs`, under
+    /// `key`: the records go into the frame's table, the first of them the
+    /// draw's first instance. Past either reserve the draw is skipped.
+    pub fn draw_records(
+        &self,
+        pass: &mut wgpu::RenderPass,
+        (enc, geo): (&mut RunEncoder, &GeometryBufs),
+        key: &RunKey,
+        (indices, base_vertex): (std::ops::Range<u32>, i32),
+        recs: impl ExactSizeIterator<Item = super::tables::EntRecord>,
+    ) {
+        use super::dynamic::RecordSink;
+        let instance_count = recs.len() as u32;
+        let Some(first_instance) = self.records.borrow_mut().push_records(recs) else {
+            return;
+        };
+        let a = Args {
+            index_count: indices.end - indices.start,
+            instance_count,
+            first_index: indices.start,
+            base_vertex,
+            first_instance,
+        };
+        self.draw(pass, (enc, geo), key, a);
+    }
+
+    /// Draws `a` under `key` as a caster draw.
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass,
+        (enc, geo): (&mut RunEncoder, &GeometryBufs),
+        key: &RunKey,
+        a: Args,
+    ) {
+        enc.draw(
+            pass,
+            &mut self.draws.borrow_mut(),
+            geo,
+            (key, DrawKind::Caster),
+            a,
+        );
+    }
+
+    /// Issues `enc`'s open run: before a state change the run can't span,
+    /// or the pass end.
+    pub fn flush(&self, pass: &mut wgpu::RenderPass, enc: &mut RunEncoder) {
+        enc.flush(pass, &self.draws.borrow());
     }
 }
 

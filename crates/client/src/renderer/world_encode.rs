@@ -776,7 +776,7 @@ impl Renderer {
                 &dynamic.materials,
                 &self.tables.ent_records,
                 (
-                    vm.skin_images[surf.bind_group],
+                    vm.skin_images[surf.skin],
                     &model.skins[s as usize],
                     surf.base_vertex,
                 ),
@@ -846,7 +846,7 @@ impl Renderer {
                 &geo,
                 &dynamic.materials,
                 &self.tables.ent_records,
-                (vm.skin_images[surf.bind_group], skin, surf.base_vertex),
+                (vm.skin_images[surf.skin], skin, surf.base_vertex),
                 &join,
                 depth,
             );

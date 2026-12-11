@@ -5,10 +5,12 @@
 // (shadowcookie_receiver.hlsl), which the lit world and models read.
 
 // ---- caster: an entity surface skinned as dynamic_model.wgsl does ----
+// A draw's instances are its records (tables.wgsl's `ent_records`), which
+// the module takes first (cod2_cookie::cookie_wgsl).
 
 // the cookie's caster matrix, world to its clip space
 @group(0) @binding(0) var<uniform> caster_vp: mat4x4<f32>;
-@group(1) @binding(0) var<storage, read> bones: array<mat4x4<f32>>;
+@group(2) @binding(0) var<storage, read> bones: array<mat4x4<f32>>;
 
 struct CasterOut {
     @builtin(position) clip: vec4<f32>,
@@ -17,21 +19,18 @@ struct CasterOut {
 
 @vertex
 fn vs_caster(
+    @builtin(instance_index) r: u32,
     @location(0) pos: vec3<f32>,
     @location(3) bi: vec4<u32>,
     @location(4) bw: vec4<f32>,
-    @location(5) m0: vec4<f32>,
-    @location(6) m1: vec4<f32>,
-    @location(7) m2: vec4<f32>,
-    @location(8) m3: vec4<f32>,
-    @location(9) bone_base: u32,
 ) -> CasterOut {
+    let inst = instances[ent_records[r].instance];
     var p = vec4<f32>(0.0);
     for (var i = 0u; i < 4u; i++) {
-        p += bw[i] * (bones[bone_base + bi[i]] * vec4<f32>(pos, 1.0));
+        p += bw[i] * (bones[inst.bone_base + bi[i]] * vec4<f32>(pos, 1.0));
     }
     var out: CasterOut;
-    out.clip = caster_vp * (mat4x4<f32>(m0, m1, m2, m3) * p);
+    out.clip = caster_vp * (inst.transform * p);
     // shadowLookupMatrix's z, the same row as the clip's
     out.depth = out.clip.z;
     return out;
