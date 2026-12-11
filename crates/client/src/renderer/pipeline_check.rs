@@ -1190,6 +1190,11 @@ fn assert_runs_hold(
         0,
         "{what}: the reserve holds every draw"
     );
+    assert_eq!(
+        r.tables.ent_records.borrow().refused(),
+        0,
+        "{what}: the record reserve holds every entity draw"
+    );
 }
 
 /// [`draw_shapes`] over mp_carentan at one sample and at four.
