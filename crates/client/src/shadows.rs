@@ -944,6 +944,70 @@ pub(crate) struct ShadowPass {
     pub(crate) stats: ShadowStats,
 }
 
+/// The light slots group's layout: the light matrix at a dynamic offset,
+/// and the sampler the cutout casters' alpha test reads images through.
+fn slots_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("shadow light slots layout"),
+        entries: &[
+            gpu_util::uniform_sized(0, wgpu::ShaderStages::VERTEX, true, 64),
+            gpu_util::filtering_sampler(1),
+        ],
+    })
+}
+
+/// Every caster pipeline's depth state. Casters draw two-sided; the
+/// receiver's offsets handle acne.
+fn caster_depth() -> Option<wgpu::DepthStencilState> {
+    Some(wgpu::DepthStencilState {
+        format: MAP_FORMAT,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+        stencil: Default::default(),
+        bias: wgpu::DepthBiasState {
+            constant: 0,
+            slope_scale: 1.0,
+            clamp: 0.0,
+        },
+    })
+}
+
+/// The entity casters' pipeline over `cast` (shadow_cast.wgsl): the light
+/// slots, the tables and the bones.
+fn entity_pipeline(
+    device: &wgpu::Device,
+    cast: &wgpu::ShaderModule,
+    slots_layout: &wgpu::BindGroupLayout,
+    ent: EntLayouts<'_>,
+) -> wgpu::RenderPipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("shadow entity layout"),
+        bind_group_layouts: &[Some(slots_layout), Some(ent.tables), Some(ent.bones)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("shadow entity casters"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: cast,
+            entry_point: Some("vs_entity"),
+            compilation_options: Default::default(),
+            buffers: &[Some(ent.vertex)],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: cast,
+            entry_point: Some("fs_entity"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
+        primitive: Default::default(),
+        depth_stencil: caster_depth(),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 impl ShadowPass {
     pub(crate) fn new(
         device: &wgpu::Device,
@@ -988,14 +1052,7 @@ impl ShadowPass {
             ..Default::default()
         });
 
-        let slots_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("shadow light slots layout"),
-            entries: &[
-                gpu_util::uniform_sized(0, wgpu::ShaderStages::VERTEX, true, 64),
-                // the cutout casters' alpha test reads images through it
-                gpu_util::filtering_sampler(1),
-            ],
-        });
+        let slots_layout = slots_layout(device);
         let cut_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("shadow cutout sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -1034,18 +1091,7 @@ impl ShadowPass {
             label: Some("shadow_cast.wgsl"),
             source: wgpu::ShaderSource::Wgsl(shadow_cast_wgsl().into()),
         });
-        // Casters draw two-sided; the receiver's offsets handle acne.
-        let depth = Some(wgpu::DepthStencilState {
-            format: MAP_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: Default::default(),
-            bias: wgpu::DepthBiasState {
-                constant: 0,
-                slope_scale: 1.0,
-                clamp: 0.0,
-            },
-        });
+        let depth = caster_depth();
         let world_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow world layout"),
             bind_group_layouts: &[Some(&slots_layout)],
@@ -1136,32 +1182,7 @@ impl ShadowPass {
                 "fs_cut_stage",
             ),
         ];
-        let entity_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("shadow entity layout"),
-            bind_group_layouts: &[Some(&slots_layout), Some(ent.tables), Some(ent.bones)],
-            immediate_size: 0,
-        });
-        let entity_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow entity casters"),
-            layout: Some(&entity_layout),
-            vertex: wgpu::VertexState {
-                module: &cast,
-                entry_point: Some("vs_entity"),
-                compilation_options: Default::default(),
-                buffers: &[Some(ent.vertex)],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &cast,
-                entry_point: Some("fs_entity"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: Default::default(),
-            depth_stencil: depth,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let entity_pipeline = entity_pipeline(device, &cast, &slots_layout, ent);
 
         let mask_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow mask layout"),
@@ -1711,6 +1732,123 @@ impl ShadowPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `vc_shadows`' entity caster pipeline over two alpha-tested surfaces
+    /// of one instance in one multi-draw, the cod4_sunshadow cut tests'
+    /// geometry and maps: each record's stage alpha-tests its own image, so
+    /// each half takes the depth of the surface whose map is opaque there.
+    #[test]
+    fn entity_caster_alpha_tests_its_records_image() {
+        use crate::cod4_sunshadow::tests::{
+            CUT_TRI_Z, assert_halves, cut_entity_geometry, cut_pass, cut_target, half_masks,
+            identity_bones, read_cut_depth,
+        };
+        use crate::renderer::headless::{Need, test_device};
+        use wgpu::util::DeviceExt;
+        let Some((device, queue)) = test_device(Need::NotGl) else {
+            return;
+        };
+        let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
+        let [left_clear, right_clear] = half_masks(&device, &queue, &mut tables);
+        let (vb, ib) = cut_entity_geometry(&device, &mut tables);
+        // the stage `alphaFunc GE128`, its uv the vertex's
+        let stage = tables.stages.push(crate::renderer::tables::StageRecord {
+            params: crate::renderer::StageParams {
+                uv0: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                tint: [1.0; 4],
+                flags: crate::renderer::STAGE_FLAG_ALPHAFUNC_GE128,
+                ..bytemuck::Zeroable::zeroed()
+            },
+            maps: [0; 3],
+            _pad: 0,
+        });
+        tables.ent_records.get_mut().reserve(&device, 2);
+        tables.prepare(&device);
+        let (bone_layout, bones) = identity_bones(&device);
+        let slots_layout = slots_layout(&device);
+        let cast = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(shadow_cast_wgsl().into()),
+        });
+        let layouts = EntLayouts {
+            tables: &tables.layout,
+            bones: &bone_layout,
+            vertex: crate::entity_material::vertex_layout(),
+        };
+        let pipeline = entity_pipeline(&device, &cast, &slots_layout, layouts);
+        let slot = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytemuck::cast_slice(&Mat4::IDENTITY.to_cols_array()),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let sampler = device.create_sampler(&Default::default());
+        let slots = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &slots_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &slot,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(64),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let target = cut_target(&device, MAP_FORMAT);
+        let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 4));
+        draws.borrow_mut().begin();
+        let cf = CastFrame {
+            tables: &tables.group,
+            records: &tables.ent_records,
+            draws: &draws,
+        };
+        let geo = GeometryBufs {
+            world: None,
+            pool: Some(crate::renderer::GeomBuf {
+                vertices: &vb,
+                indices: &ib,
+                format: wgpu::IndexFormat::Uint16,
+            }),
+        };
+        let key = RunKey {
+            pipeline: pipeline.clone(),
+            geometry: Geometry::Pool,
+        };
+        let mut enc = device.create_command_encoder(&Default::default());
+        {
+            let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
+            rp.set_bind_group(0, &slots, &[0]);
+            rp.set_bind_group(1, cf.tables, &[]);
+            rp.set_bind_group(2, &bones, &[]);
+            let mut run = RunEncoder::default();
+            for (indices, image) in [(0..3, left_clear), (3..6, right_clear)] {
+                let record = EntRecord {
+                    instance: 0,
+                    stage,
+                    image,
+                    _pad: 0,
+                };
+                cf.draw_records(
+                    &mut rp,
+                    (&mut run, &geo),
+                    &key,
+                    (indices, 0),
+                    std::iter::once(record),
+                );
+            }
+            cf.flush(&mut rp, &mut run);
+        }
+        tables.flush(&queue);
+        draws.borrow().flush(&queue);
+        let depth = read_cut_depth(&device, &queue, enc, &target);
+        assert_halves(&depth, CUT_TRI_Z[1], CUT_TRI_Z[0]);
+    }
 
     fn ndc(m: Mat4, p: Vec3) -> Vec3 {
         let c = m * p.extend(1.0);

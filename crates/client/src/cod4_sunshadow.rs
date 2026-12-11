@@ -1541,7 +1541,7 @@ impl Timer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn key(instance: u32, base: i32, r: std::ops::Range<u32>, image: Option<u8>) -> CasterKey<u8> {
@@ -1553,123 +1553,91 @@ mod tests {
         }
     }
 
-    /// A one-triangle cut caster over the whole target, its colour map's
-    /// alpha 0 on the left half: the cut run's first instance is the
-    /// image's handle, so it writes depth on the right half alone.
-    #[test]
-    fn cut_caster_reads_its_image_by_instance() {
-        use crate::renderer::headless::{Need, test_device};
+    /// Side of the cut tests' images and depth targets.
+    pub(crate) const CUT_SIDE: u32 = 16;
+
+    /// The cut tests' two colour maps: alpha 0 on the left half, then
+    /// alpha 0 on the right half, two layers of one bucket.
+    pub(crate) fn half_masks(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        tables: &mut crate::renderer::tables::Tables,
+    ) -> [u32; 2] {
         use vcod_common::assets::{Image, ImageData};
-        let Some((device, queue)) = test_device(Need::NotGl) else {
-            return;
-        };
-        let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
-        const SIDE: u32 = 16;
-        let px: Vec<u8> = (0..SIDE * SIDE)
-            .flat_map(|i| [255, 255, 255, if i % SIDE < SIDE / 2 { 0 } else { 255 }])
-            .collect();
-        let img = Image {
-            width: SIDE,
-            height: SIDE,
-            data: ImageData::Rgba8(px),
-        };
-        let gpu = (&device, &queue);
-        let h = crate::renderer::bucket_image(&mut tables.images, gpu, None, &img, &[]);
-        tables.prepare(&device);
-        let pass = SunShadowPass::new(&device, &queue, &tables.layout);
-        // clip space is the world's: one triangle over the target at depth
-        // 0.5, u 0 to 1 left to right across it
-        let vert = |x: f32, y: f32| {
-            let mut v = [0.0f32; VERTEX_STRIDE as usize / 4];
-            v[..5].copy_from_slice(&[x, y, 0.5, (x + 1.0) * 0.5, 0.0]);
-            v
-        };
-        let verts = [vert(-1.0, -1.0), vert(3.0, -1.0), vert(-1.0, 3.0)];
-        let init = |contents: &[u8], usage| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents,
-                usage,
-            })
-        };
-        let vbuf = init(bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX);
-        let run = Run {
-            range: 0..3,
-            lo: Vec3::splat(-1.0),
-            hi: Vec3::splat(3.0),
-        };
-        let casters = Casters {
-            index_buf: init(
-                bytemuck::cast_slice(&[0u32, 1, 2]),
-                wgpu::BufferUsages::INDEX,
-            ),
-            solid: Vec::new(),
-            cuts: vec![(run, h.0)],
-            bounds: (Vec3::splat(-1.0), Vec3::splat(3.0)),
-            tris: 1,
-            id: 0,
-            smodels: Vec::new(),
-            max_draws: 1,
-        };
-        let u = PartitionUniform {
-            view_proj: Mat4::IDENTITY.to_cols_array_2d(),
-            offset: [0.0; 4],
-        };
-        queue.write_buffer(&pass.parts[0].0, 0, bytemuck::bytes_of(&u));
-        let target = device.create_texture(&wgpu::TextureDescriptor {
+        [true, false].map(|left| {
+            let px: Vec<u8> = (0..CUT_SIDE * CUT_SIDE)
+                .flat_map(|i| {
+                    let on_left = i % CUT_SIDE < CUT_SIDE / 2;
+                    [255, 255, 255, if on_left == left { 0 } else { 255 }]
+                })
+                .collect();
+            let img = Image {
+                width: CUT_SIDE,
+                height: CUT_SIDE,
+                data: ImageData::Rgba8(px),
+            };
+            crate::renderer::bucket_image(&mut tables.images, (device, queue), None, &img, &[]).0
+        })
+    }
+
+    /// A `CUT_SIDE` square depth target of `format`.
+    pub(crate) fn cut_target(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
-                width: SIDE,
-                height: SIDE,
+                width: CUT_SIDE,
+                height: CUT_SIDE,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: ATLAS_FORMAT,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
             texture_binding_view_dimension: None,
-        });
-        let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 4));
-        draws.borrow_mut().begin();
-        let cf = CastFrame {
-            tables: &tables.group,
-            records: &tables.ent_records,
-            draws: &draws,
-        };
-        let mut enc = device.create_command_encoder(&Default::default());
-        {
-            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &target.create_view(&Default::default()),
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
+        })
+    }
+
+    /// A depth-only pass over `view`, cleared to 1.
+    pub(crate) fn cut_pass<'e>(
+        enc: &'e mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+    ) -> wgpu::RenderPass<'e> {
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
                 }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            rp.set_bind_group(0, &pass.parts[0].1, &[]);
-            let pipes = (&pass.solid, &pass.cut);
-            let tris = draw_casters(&mut rp, (&casters, &vbuf), pipes, &cf, |_| true, &[]);
-            assert_eq!(tris, 1);
-        }
-        draws.borrow().flush(&queue);
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
+    }
+
+    /// Submits `enc` with a copy of `target` (32-bit float depth) and
+    /// returns its texels, row by row.
+    pub(crate) fn read_cut_depth(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mut enc: wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+    ) -> Vec<f32> {
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: u64::from(256 * SIDE),
+            size: u64::from(256 * CUT_SIDE),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &target,
+                texture: target,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::DepthOnly,
@@ -1679,12 +1647,12 @@ mod tests {
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(256),
-                    rows_per_image: Some(SIDE),
+                    rows_per_image: Some(CUT_SIDE),
                 },
             },
             wgpu::Extent3d {
-                width: SIDE,
-                height: SIDE,
+                width: CUT_SIDE,
+                height: CUT_SIDE,
                 depth_or_array_layers: 1,
             },
         );
@@ -1692,19 +1660,256 @@ mod tests {
         readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let bytes = readback.slice(..).get_mapped_range().unwrap().to_vec();
-        let depth = |x: u32, y: u32| {
-            let at = (y * 256 + x * 4) as usize;
-            f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
-        };
-        // a texel off the middle either way, clear of the filter's blend
-        for y in 0..SIDE {
-            for x in 0..SIDE / 2 - 1 {
-                assert_eq!(depth(x, y), 1.0, "({x}, {y}) wrote under alpha 0");
+        (0..CUT_SIDE * CUT_SIDE)
+            .map(|i| {
+                let at = ((i / CUT_SIDE) * 256 + (i % CUT_SIDE) * 4) as usize;
+                f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+            })
+            .collect()
+    }
+
+    /// Asserts `depth` holds `left` on the left half and `right` on the
+    /// right, a texel off the middle either way, clear of the filter's
+    /// blend.
+    pub(crate) fn assert_halves(depth: &[f32], left: f32, right: f32) {
+        for y in 0..CUT_SIDE {
+            for x in 0..CUT_SIDE / 2 - 1 {
+                let d = depth[(y * CUT_SIDE + x) as usize];
+                assert_eq!(d, left, "left ({x}, {y})");
             }
-            for x in SIDE / 2 + 1..SIDE {
-                assert_eq!(depth(x, y), 0.5, "({x}, {y}) kept the clear");
+            for x in CUT_SIDE / 2 + 1..CUT_SIDE {
+                let d = depth[(y * CUT_SIDE + x) as usize];
+                assert_eq!(d, right, "right ({x}, {y})");
             }
         }
+    }
+
+    /// The cut tests' two triangles over the whole target, u 0 to 1 left to
+    /// right: the first at depth 0.5, the second at 0.25.
+    pub(crate) const CUT_TRI_Z: [f32; 2] = [0.5, 0.25];
+
+    /// Two one-triangle cut casters over the whole target in one
+    /// multi-draw, the first at depth 0.5 over the left-transparent map,
+    /// the second at 0.25 over the right-transparent one. Each cut run's
+    /// first instance is its own image's handle, so the left half takes
+    /// the second's depth and the right half the first's.
+    #[test]
+    fn cut_caster_reads_its_image_by_instance() {
+        use crate::renderer::headless::{Need, test_device};
+        let Some((device, queue)) = test_device(Need::NotGl) else {
+            return;
+        };
+        let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
+        let [left_clear, right_clear] = half_masks(&device, &queue, &mut tables);
+        tables.prepare(&device);
+        let pass = SunShadowPass::new(&device, &queue, &tables.layout);
+        // clip space is the world's
+        let vert = |x: f32, y: f32, z: f32| {
+            let mut v = [0.0f32; VERTEX_STRIDE as usize / 4];
+            v[..5].copy_from_slice(&[x, y, z, (x + 1.0) * 0.5, 0.0]);
+            v
+        };
+        let verts: Vec<_> = CUT_TRI_Z
+            .iter()
+            .flat_map(|&z| [vert(-1.0, -1.0, z), vert(3.0, -1.0, z), vert(-1.0, 3.0, z)])
+            .collect();
+        let init = |contents: &[u8], usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents,
+                usage,
+            })
+        };
+        let vbuf = init(bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX);
+        let run = |range| Run {
+            range,
+            lo: Vec3::splat(-1.0),
+            hi: Vec3::splat(3.0),
+        };
+        let casters = Casters {
+            index_buf: init(
+                bytemuck::cast_slice(&[0u32, 1, 2, 3, 4, 5]),
+                wgpu::BufferUsages::INDEX,
+            ),
+            solid: Vec::new(),
+            cuts: vec![(run(0..3), left_clear), (run(3..6), right_clear)],
+            bounds: (Vec3::splat(-1.0), Vec3::splat(3.0)),
+            tris: 2,
+            id: 0,
+            smodels: Vec::new(),
+            max_draws: 2,
+        };
+        let u = PartitionUniform {
+            view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            offset: [0.0; 4],
+        };
+        queue.write_buffer(&pass.parts[0].0, 0, bytemuck::bytes_of(&u));
+        let target = cut_target(&device, ATLAS_FORMAT);
+        let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 4));
+        draws.borrow_mut().begin();
+        let cf = CastFrame {
+            tables: &tables.group,
+            records: &tables.ent_records,
+            draws: &draws,
+        };
+        let mut enc = device.create_command_encoder(&Default::default());
+        {
+            let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
+            rp.set_bind_group(0, &pass.parts[0].1, &[]);
+            let pipes = (&pass.solid, &pass.cut);
+            let tris = draw_casters(&mut rp, (&casters, &vbuf), pipes, &cf, |_| true, &[]);
+            assert_eq!(tris, 2);
+        }
+        draws.borrow().flush(&queue);
+        let depth = read_cut_depth(&device, &queue, enc, &target);
+        assert_halves(&depth, CUT_TRI_Z[1], CUT_TRI_Z[0]);
+    }
+
+    /// One identity bone and the bone group's layout (`bones` at 0, the
+    /// light sets at 1, as `dynamic::DynamicPass` binds them).
+    pub(crate) fn identity_bones(
+        device: &wgpu::Device,
+    ) -> (wgpu::BindGroupLayout, wgpu::BindGroup) {
+        let storage =
+            |binding| crate::renderer::gpu_util::storage_ro(binding, wgpu::ShaderStages::VERTEX);
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[storage(0), storage(1)],
+        });
+        let init = |contents: &[u8]| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents,
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+        };
+        let bone = init(bytemuck::cast_slice(&Mat4::IDENTITY.to_cols_array()));
+        let lights = init(&[0u8; 256]);
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: bone.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: lights.as_entire_binding(),
+                },
+            ],
+        });
+        (layout, group)
+    }
+
+    /// The cut tests' two triangles as entity vertices (`CUT_TRI_Z`) in a
+    /// pool vertex and `u16` index buffer, at the identity instance 0.
+    pub(crate) fn cut_entity_geometry(
+        device: &wgpu::Device,
+        tables: &mut crate::renderer::tables::Tables,
+    ) -> (wgpu::Buffer, wgpu::Buffer) {
+        let vert = |x: f32, y: f32, z: f32| vcod_common::model::Vertex {
+            pos: [x, y, z],
+            normal: [0.0, 0.0, 1.0],
+            uv: [(x + 1.0) * 0.5, 0.0],
+            bone_indices: [0; 4],
+            bone_weights: [1.0, 0.0, 0.0, 0.0],
+            color: [255; 4],
+            tangent: [0.0; 3],
+            binormal: [0.0; 3],
+        };
+        let verts: Vec<_> = CUT_TRI_Z
+            .iter()
+            .flat_map(|&z| [vert(-1.0, -1.0, z), vert(3.0, -1.0, z), vert(-1.0, 3.0, z)])
+            .collect();
+        let init = |contents: &[u8], usage| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents,
+                usage,
+            })
+        };
+        tables.instances.push(crate::renderer::InstanceRaw {
+            transform: Mat4::IDENTITY.to_cols_array(),
+            bone_base: 0,
+            light_set: 0,
+            time_offset: 0.0,
+            _pad: 0,
+        });
+        (
+            init(bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX),
+            init(
+                bytemuck::cast_slice(&[0u16, 1, 2, 3, 4, 5]),
+                wgpu::BufferUsages::INDEX,
+            ),
+        )
+    }
+
+    /// The entity twin of [`cut_caster_reads_its_image_by_instance`]: two
+    /// alpha-tested entity surfaces of one instance, joined into one
+    /// multi-draw on the cut pipeline. Each record carries its own
+    /// surface's image, so each half takes the depth of the surface whose
+    /// map is opaque there.
+    #[test]
+    fn entity_cut_caster_reads_its_records_image() {
+        use crate::renderer::headless::{Need, test_device};
+        let Some((device, queue)) = test_device(Need::NotGl) else {
+            return;
+        };
+        let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
+        let [left_clear, right_clear] = half_masks(&device, &queue, &mut tables);
+        let (vb, ib) = cut_entity_geometry(&device, &mut tables);
+        tables.ent_records.get_mut().reserve(&device, 2);
+        tables.prepare(&device);
+        let (bone_layout, bones) = identity_bones(&device);
+        let mut pass = SunShadowPass::new(&device, &queue, &tables.layout);
+        let u = PartitionUniform {
+            view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            offset: [0.0; 4],
+        };
+        queue.write_buffer(&pass.parts[0].0, 0, bytemuck::bytes_of(&u));
+        let caster = |indices, cut| EntityCaster {
+            indices,
+            base_vertex: 0,
+            instance: 0,
+            cut: Some(cut),
+            bounds: None,
+        };
+        let casters = [caster(0..3, left_clear), caster(3..6, right_clear)];
+        let entities = Entities {
+            draws: &casters,
+            geo: GeometryBufs {
+                world: None,
+                pool: Some(GeomBuf {
+                    vertices: &vb,
+                    indices: &ib,
+                    format: wgpu::IndexFormat::Uint16,
+                }),
+            },
+            bones: &bones,
+            bone_layout: &bone_layout,
+        };
+        pass.ensure_entity(&device, &entities);
+        let target = cut_target(&device, ATLAS_FORMAT);
+        let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 4));
+        draws.borrow_mut().begin();
+        let cf = CastFrame {
+            tables: &tables.group,
+            records: &tables.ent_records,
+            draws: &draws,
+        };
+        let mut enc = device.create_command_encoder(&Default::default());
+        {
+            let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
+            rp.set_bind_group(0, &pass.parts[0].1, &[]);
+            let pipes = pass.entity.as_ref().expect("made above");
+            let calls = draw_entities(&mut rp, (&entities, &cf), pipes, |_| true);
+            assert_eq!(calls, 2, "one draw a surface: their images differ");
+        }
+        tables.flush(&queue);
+        draws.borrow().flush(&queue);
+        let depth = read_cut_depth(&device, &queue, enc, &target);
+        assert_halves(&depth, CUT_TRI_Z[1], CUT_TRI_Z[0]);
     }
 
     fn plan(keys: &[CasterKey<u8>]) -> Vec<JoinedDraw<u8>> {
