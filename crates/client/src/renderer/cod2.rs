@@ -1128,7 +1128,7 @@ impl<'a> Cod2Builder<'a> {
 
     /// CoD4 water `name`'s height map in its own image, made and kept
     /// for the frame's update, and its mips; `None` when the map stores no
-    /// spectrum for it.
+    /// spectrum for it or the image buckets are full.
     fn cod4_water_map(&mut self, name: &str) -> Option<(Handle, u32)> {
         let (_, w) = self.waters.iter().find(|(n, _)| n == name)?;
         let setup =
@@ -1145,6 +1145,11 @@ impl<'a> Cod2Builder<'a> {
             self.tables
                 .images
                 .get_or_upload(self.device, self.queue, None, shape, |_, _| {});
+        // past the bucket limit the place is the fixed white image, which
+        // the sim's writes must not touch
+        if image == image_buckets::WHITE {
+            return None;
+        }
         let mut sim = Cod4WaterSim {
             setup,
             image,
