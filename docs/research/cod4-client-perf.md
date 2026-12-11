@@ -3467,3 +3467,333 @@ medians in ms, the spread in brackets; `e+f+s` is `encode` + `finish` +
 - With the profile's run break (53.2), the same build's mg60 measured
   10.45 ms of GPU against master's 9.91 in an earlier alternated set,
   `ents` +0.09 and `fxsoft` +0.11. VERIFIED (the runs).
+
+## 54. Bindless tables and multi-draw: the whole change, measured
+
+Between 2026-12-09 and 2026-12-11 the lit world, the entities, the view
+model and every shadow caster moved onto one tables group, one entity
+geometry pool and multi-draw runs, in four merged steps on wgpu 31.0.1:
+master 82275cfb9 before, e30dc8a60 after. 53 has the runs and their
+counters, 38 the binds before them. This section has the whole change:
+what moved, why the images went into buckets, the counters, the medians
+on both machines and the spike's compile answers.
+
+### 54.1 What changed
+
+- The renderer requires texture binding arrays, non-uniform indexing of
+  them and of storage buffers, partially bound arrays,
+  `INDIRECT_FIRST_INSTANCE` and the indirect execution downlevel flag, as
+  it required BC textures before (`renderer/gpu_caps.rs`). No fallback
+  path is left. VERIFIED (ours, the code).
+- Image buckets (`renderer/image_buckets.rs`): each 2D image the lit
+  world, the entities, the view model and the casters sample is a layer
+  of a `texture_2d_array` that holds one (format, width, height, mip
+  count). A `u32` handle packs the bucket (high 16 bits) and the layer
+  (low 16). A full bucket doubles by a GPU copy, and a map unload resets
+  them all. VERIFIED (ours, the code).
+- The tables group (`renderer/tables.rs`, `tables.wgsl`, group 1): the
+  buckets, the world's probe cubes and storage tables of materials,
+  lights, lighting, world records, transforms, stage parameters, entity
+  records and instances. A world record is fixed at load, one per lit
+  batch. An entity record is written each frame, one per drawn instance
+  of a stage. A draw's `first_instance` is its record. VERIFIED (ours,
+  the code).
+- The entity geometry pool (`renderer/geometry_pool.rs`, 38 item 1): one
+  vertex buffer and one `Uint16` index buffer for every entity model LOD
+  and the view model. VERIFIED (ours, the code).
+- Runs (`renderer/multidraw.rs`, 53): the lit world's draws and every
+  game's entity draws in the scene pass and the depth prepass go as
+  `multi_draw_indexed_indirect` runs. The render bundles of 31 and 40
+  are gone. VERIFIED (ours, the code).
+- Casters: the CoD4 sun and spot passes' static and entity casters,
+  CoD2's cookie casters and `vc_shadows` read the tables and the pool and
+  draw as runs, one encoder per depth target. A static cut run's
+  `first_instance` is its cut image's handle. The per-image skin groups
+  and the stage-parameter uniform are gone, and an entity image is held
+  once, in its bucket. VERIFIED (ours, the code).
+- After each of the seven tasks that changed a draw, every frame of the
+  shot set (testing.md, Performance, "Shot compare") matched the base
+  byte for byte, 91 of 91 on RADV and 91 of 91 on lavapipe
+  (`tmp/bindless-1209/t5-cmp-radv.txt` to `t12-cmp-lvp.txt`, and
+  `t14/cmp-radv.txt`, `t14/cmp-lvp.txt` for the casters). VERIFIED (the
+  shot compares, ours).
+
+### 54.2 Why buckets: the bind cost
+
+The `bind_cost` example (branch `bench/bindless-bind-cost-1209`, commit
+1fd694e2b, not merged) times recording on wgpu 31.0.1: release,
+offscreen 1920x1080, 64x64 BC1 images with full mips, 300 warm-up and
+2000 timed frames. Shape A is the frame before the change: 1000
+`draw_indexed`, 1100 group sets over 300 small groups (a uniform and four
+images each) and 130 pipeline sets. The bindless shapes draw the same
+1000 draws as 130 multi-draws that read records by `first_instance`, and
+bind one image array K times a frame between direct draws. B binds an
+8192-element array in full (1500 images, the rest one padding view), C a
+1500-element array, D an 8192-element layout with 1500 bound (partially
+bound). Median `encode` + `finish` + `submit`, ms a frame. VERIFIED (the
+bench, `tmp/bindless-1209/bind_cost/renoir/results.txt` and
+`lavapipe/results.txt`):
+
+| shape | K | Renoir iGPU | lavapipe |
+|---|---|---|---|
+| A | - | 0.771 | 1.115 |
+| B | 1 | 0.463 | 0.812 |
+| B | 5 | 1.495 | 2.007 |
+| B | 10 | 3.034 | 3.560 |
+| C | 1 | 0.261 | 0.584 |
+| C | 5 | 0.535 | 0.879 |
+| C | 10 | 0.873 | 1.269 |
+| D | 5 | 0.527 | 0.881 |
+| D | 10 | 0.870 | 1.275 |
+
+- `encode` is 0.005-0.027 ms in every shape on Renoir. The bind and draw
+  work lands in `finish`. VERIFIED (the bench).
+- One bind of the array costs about 0.28 ms with 8192 elements bound and
+  0.07 ms with 1500: about 34 and 46-50 ns an element, on both adapters.
+  Padding costs what an image costs. The layout's size costs nothing: D
+  costs what C costs. VERIFIED (the bench, B, C and D over K).
+- In a profile of B at K 10 on Renoir (user task-clock samples),
+  wgpu-core's `register_init_action` takes 40.2% of the self time,
+  `TextureInitTracker::check_action` 22.6% and
+  `TextureUsageScope::merge_single` 14.5%. VERIFIED (`perf report`,
+  `tmp/bindless-1209/bind_cost/perf/top_all.txt`). Each runs once for
+  every texture in a bound group. INFERRED (the names and the per-element
+  cost above).
+- A frame binds the tables in the prepass, in one to three scene passes,
+  in the shadow passes and after each direct draw. With one array slot an
+  image, a 1500-slot array beats A only up to about 8 binds a frame (K 10
+  loses on both adapters), an 8192-slot one only up to 2. So the images
+  went into buckets: a bind walks one texture a bucket, not one an image.
+  INFERRED (the bench and the frame's passes).
+- `create_bind_group` takes 0.105 ms with 1500 elements and 0.416-0.598
+  ms with 8192 on Renoir: cheap once a map, too slow once a frame.
+  VERIFIED (the bench, shape F).
+- Indirect validation costs 0.03-0.04 ms a frame for 130 multi-draws (E,
+  B, C and D at K 5 without it), so it stays on. VERIFIED (the bench).
+
+### 54.3 The spike's compile answers
+
+The spike (branch `spike/bindless-cost-1209`, commit 5fe403c73, not
+merged) read the lit world's material and sun from a storage table at
+`first_instance`, passed flat to the fragment stage, and its four images
+from a per-material `binding_array<texture_2d_array<f32>, 4>` of
+one-layer views.
+
+- naga 31 accepts a `binding_array` element passed to a helper that takes
+  `texture_2d_array<f32>`. The shader validates under
+  `ValidationFlags::all()` with the binding array features, and its
+  pipelines build on RADV and lavapipe. VERIFIED (the spike's tests).
+- The SPIR-V naga writes marks the array reads `NonUniform` (`fs_main`
+  10, `fs_cod4_model` 8, `fs_smodel` 8, `fs_cod4_water` 4, `fs_floatz` 2)
+  and declares `ShaderNonUniform`. VERIFIED (the spike's SPIR-V test).
+- naga 31.0.1 reports no derivative-uniformity error with
+  `diagnostic(off, derivative_uniformity)` removed, not even for a sample
+  under a branch on a flat input, at an index read from storage at a flat
+  index, or after a `discard` on a flat condition. `prelude.wgsl` keeps
+  the line for a later naga. `enable wgpu_binding_array;` is required:
+  without it the parse fails at the declaration. VERIFIED (the spike's
+  tests).
+- Its frames matched master's byte for byte: 91 of 91 on RADV, 83 of 83
+  on lavapipe (`tmp/bindless-1209/spike2/cmp-radv.txt`, `cmp-lvp.txt`).
+  VERIFIED (the shot compares).
+- The record index costs the lit pixel shaders 4-16 VGPRs and up to 3 waves a
+  SIMD on RADV (the world's `fs_main` 48 -> 64 VGPRs, 5 -> 4 waves), with
+  no scratch, and ACO's latency estimate rises 2.3-4.7 times. VERIFIED
+  (`RADV_DEBUG=shaderstats`, `tmp/bindless-1209/spike2/ss-compare.txt`).
+  ACO treats the flat index as divergent, so record reads go per lane
+  and image reads loop. INFERRED (the stats).
+- On the RTX 4080 SUPER (NVIDIA 620.85.02) the spike's client stopped
+  during the mp_crossfire load, right after the `cod2 sky:` log line and
+  with no panic, in all four scenarios: 0 frames each. VERIFIED
+  (`tmp/results/xspike/spike-1`). The owner's backtrace put a SIGSEGV in
+  `libnvidia-glvkspirv` during a pipeline creation; the backtrace is not
+  kept with the runs. UNVERIFIED (reported).
+- The merged shaders, which index `binding_array<texture_2d_array<f32>>`
+  buckets by a handle read from a record, load and play on that card at
+  every step. VERIFIED (`tmp/results/x/step1-*`, `tmp/results/x3/s3-*`,
+  `tmp/results/x14/t14-smoke`). Which spike construct trips the compiler
+  is not known; its per-material group of one-layer views is the shape
+  the merged code does not have. INFERRED (the two shaders).
+
+### 54.4 The counters
+
+On the 4080 (52's kit, 1920x1080), means a frame. VERIFIED (live runs on
+the card, `tmp/results/x` and `tmp/results/x3`, each run's
+`summary.txt`):
+
+| run | tree | calls | bind groups | bundle draws | multi-draws |
+|---|---|---|---|---|---|
+| fight | 82275cfb9 | 884-1154 | 966-1175 | 395-660 | - |
+| fight | step 1 | 1001-1283 | 327-418 | 527-661 | - |
+| fight | step 1 and the pool | 845-1173 | 339-390 | 449-624 | - |
+| fight | runs | 880-1125 | 320-374 | - | 66-80 |
+| turn | 82275cfb9 | 1077-1164 | 1142-1163 | 553-596 | - |
+| turn | step 1 | 1118-1279 | 377-393 | 618-704 | - |
+| turn | step 1 and the pool | 985-1136 | 371-382 | 501-693 | - |
+| turn | runs | 967-1411 | 369-440 | - | 72-86 |
+| mg60 | 82275cfb9 | 1793-1917 | 1865-1984 | 751-1211 | - |
+| mg60 | step 1 | 1810-1866 | 445-480 | 1137-1219 | - |
+| mg60 | step 1 and the pool | 1802-1899 | 461-492 | 1103-1298 | - |
+| mg60 | runs | 1788-1877 | 441-477 | - | 103-107 |
+
+"bundle draws" sums `bundled`, `entbundled` and `prebundled`, the draws
+replayed from a render bundle. "step 1" is daf929f14 (records and
+buckets), "step 1 and the pool" 61823b93b, "runs" aa3fff9c8 (53).
+
+- The records cut the bind groups to a quarter to a third: 966-1175 to
+  327-418 in the fight, 1865-1984 to 445-480 in mg60. `calls` holds.
+  VERIFIED (the runs).
+- The runs replace the bundles' 449-1298 replayed draws with 66-107
+  multi-draws. VERIFIED (the runs).
+- `pipelines` is not comparable across the runs step: a run sets its
+  pipeline once (53.1). VERIFIED (the code).
+
+On the Renoir iGPU, the same two binaries (54.5), the range of the run
+means. VERIFIED (live runs on the card, `tmp/bindless-1209/alt15`):
+
+| run | tree | calls | bind groups | bundle draws | multi-draws |
+|---|---|---|---|---|---|
+| fight | 82275cfb9 | 914-1143 | 952-1208 | 337-680 | - |
+| fight | e30dc8a60 | 836-1112 | 308-394 | - | 57-69 |
+| turn | 82275cfb9 | 847-1205 | 928-1162 | 382-498 | - |
+| turn | e30dc8a60 | 719-1050 | 290-354 | - | 53-74 |
+| mg60 | 82275cfb9 | 1649-1891 | 1804-1967 | 823-1003 | - |
+| mg60 | e30dc8a60 | 1783-1901 | 476-525 | - | 106-109 |
+
+- `skippeddraws` reads 0 in every run after. VERIFIED (the runs).
+
+### 54.5 Before and after on the Renoir iGPU
+
+The fight, turn and mg60 scenarios (52) on the Ryzen 7 PRO 5850U's iGPU
+(RADV, Mesa 26.3.1) at 1280x800, the saved `r_aaSamples 4`: the 4080
+kits' container builds of 82275cfb9 (before) and e30dc8a60 (after), four
+rounds a side alternated, 30 s a run after a 10 s skip. Medians of the
+run medians in ms, the spread in brackets; `e+f+s` is `encode` + `finish`
++ `submit`. VERIFIED (live runs on the card,
+`tmp/bindless-1209/alt15/before` and `alt15/after`):
+
+| run | fps before | fps after | e+f+s before | e+f+s after | `gpu.total` before | `gpu.total` after |
+|---|---|---|---|---|---|---|
+| fight | 118 | 119 | 3.47 (3.09-3.82) | 3.21 (2.82-3.56) | 7.06 (6.36-7.84) | 7.54 (6.61-7.98) |
+| turn | 112 | 116 | 3.75 (3.15-3.86) | 3.16 (2.52-3.52) | 7.41 (6.49-7.84) | 7.29 (6.15-7.87) |
+| mg60 | 81 | 81 | 4.27 (3.71-4.33) | 3.28 (3.24-3.33) | 10.00 (9.01-10.34) | 10.36 (10.23-10.70) |
+
+Per GPU group, medians of the run p50s in ms. VERIFIED (the runs'
+summaries):
+
+| group | fight before | fight after | turn before | turn after | mg60 before | mg60 after |
+|---|---|---|---|---|---|---|
+| `sunshadow` | 1.70 | 1.61 | 1.69 | 1.66 | 1.51 | 1.64 |
+| `opaque` | 2.99 | 3.26 | 3.19 | 3.24 | 6.02 | 6.20 |
+| `blend` | 0.62 | 0.71 | 0.83 | 0.72 | 1.26 | 1.08 |
+| `split` | 0.30 | 0.31 | 0.31 | 0.31 | 0.38 | 0.37 |
+| `post` | 0.22 | 0.24 | 0.20 | 0.19 | 0.23 | 0.20 |
+| `gamma` | 0.18 | 0.18 | 0.18 | 0.18 | 0.23 | 0.20 |
+
+- The CPU drops in all three: `e+f+s` by 0.25 ms in the fight, 0.59 in
+  the turn and 0.99 in mg60, where every run after sits under every run
+  before (3.24-3.33 against 3.71-4.33). VERIFIED (the runs).
+- The frame rate holds: mg60 81 fps on both sides, the fight 118 and
+  119, the turn 112 and 116. VERIFIED (the runs). This card's GPU holds
+  the frame (38.1), so the CPU's cut does not reach the fps. INFERRED
+  (the runs and 38.1).
+- mg60's `gpu.total` rises 0.36 ms (3.6%), and three of the four runs
+  after sit over every run before. Its `sunshadow` rises 0.13 ms, every
+  run after (1.60-1.80) over every run before (1.23-1.59); `opaque` rises
+  0.19 inside the before set's spread (5.81-6.39 against 6.07-6.42), and
+  `blend` falls 0.18. VERIFIED (the runs).
+- The fight's and the turn's `gpu.total` stay inside the before set's
+  spread (+0.48 and -0.12 ms). The fight's `opaque` rises 0.27 ms, inside
+  its spread (2.92-3.51 against 3.07-3.66). VERIFIED (the runs).
+- The steps' own A/Bs put the mg60 rise at the caster step. The runs
+  step left mg60's GPU level (53.3). The caster step's A/B (master
+  8df0ab4f5 against it, four rounds) read mg60 `gpu.total` 10.11 -> 10.40
+  and `sunshadow` 1.41 -> 1.50 ms, both inside master's spread. VERIFIED
+  (live runs on the card, `tmp/bindless-1209/alt14`). The caster shaders
+  read their cut images by handle, and the record index costs registers
+  and latency in every table shader (54.3). INFERRED (the runs and
+  54.3).
+
+The fight on lavapipe (`LVP_ICD`, 12 bots, dm on mp_crossfire, 640x400
+at the saved 4 samples, nested kwin, 50 s after a 10 s skip), one run a
+side, the same binaries, means in ms.
+VERIFIED (lavapipe, `tmp/bindless-1209/lvp15/before` and `lvp15/after`):
+
+| run | frames | fps | `encode` | `finish` | `submit` | `bodies` | calls | bind groups | multi-draws |
+|---|---|---|---|---|---|---|---|---|---|
+| before | 224 | 3.8 | 0.77 | 0.86 | 257.91 | 1.38 | 811 | 887 | - |
+| after | 211 | 3.2 | 0.56 | 0.60 | 309.36 | 1.40 | 762 | 325 | 57 |
+
+- `encode` + `finish` falls from 1.63 to 1.16 ms (29%) with `bodies`
+  and `scene` level, and the bind groups from 887 to 325. VERIFIED (the
+  runs).
+- At under 4 fps the bundles held little: 89 draws a frame came from
+  them before. VERIFIED (the runs' `bundled`, `entbundled` and
+  `prebundled`).
+- Lavapipe's raster holds the frame: `submit` waits 258-309 ms on it,
+  and the after run's bot showed 4.80 screens of fragments against 3.55.
+  Its fps and GPU ms say nothing of the change. INFERRED (the runs'
+  `frags` lines).
+
+### 54.6 Before and after on the 4080
+
+52's box and kit: Ryzen 9 7950X, RTX 4080 SUPER, NVIDIA 620.85.02,
+1920x1080, the saved `r_aaSamples 4`. Every run is CPU-bound: the
+kit's verdict puts `gpu.total`'s p50 under the wall's in each. The first
+table gives the range over the runs of fps and `e+f` (the `encode` +
+`finish` means), step 1 against 82275cfb9. VERIFIED (live runs on the
+card, `tmp/results/x` and `tmp/results/x3`, each run's `verdict.txt` and
+`summary.txt`):
+
+| run | 82275cfb9 fps | step 1 fps | 82275cfb9 `e+f` | step 1 `e+f` |
+|---|---|---|---|---|
+| fight | 247-509 | 280-517 | 0.67-1.50 | 0.63-1.17 |
+| turn | 276-476 | 481-505 | 0.75-1.33 | 0.64-0.70 |
+| mg60 | 123-260 | 281-293 | 1.10-2.61 | 0.83-0.86 |
+
+| run | 61823b93b fps | runs fps | 61823b93b `e+f+s` | runs `e+f+s` | 61823b93b `gpu.total` | runs `gpu.total` |
+|---|---|---|---|---|---|---|
+| fight | 538 (495-556) | 542 (509-560) | 0.70 (0.65-0.75) | 0.71 (0.68-0.76) | 0.64 (0.55-0.65) | 0.60 (0.60-0.64) |
+| turn | 532 (507-543) | 506 (454-530) | 0.71 (0.70-0.74) | 0.75 (0.72-0.85) | 0.59 (0.57-0.63) | 0.65 (0.64-0.71) |
+| mg60 | 286 (281-306) | 288 (283-293) | 0.93 (0.84-0.94) | 0.95 (0.95-0.96) | 1.07 (1.03-1.08) | 1.09 (1.08-1.13) |
+
+The second table sets the runs step against its base, three alternated
+pairs (six fights a side): medians of the run means, `gpu.total` at its
+p50, the spread in brackets.
+
+- Step 1 left no regression. Its mg60 records in 0.83-0.86 ms, under the
+  best 82275cfb9 run's 1.10, at 281-293 fps against 260 at best. The
+  82275cfb9 set is noisy: its first run's four scenarios ran at 159-389
+  fps, and its second mg60 at 123. VERIFIED (the runs). The first run
+  looks like a cold start. INFERRED (the runs).
+- The runs step is level on this card. mg60's `e+f` per call rose from
+  0.400-0.427 to 0.441-0.453 us, 0.03-0.05 ms a frame. The turn's slowest
+  run drew 1411 calls against about 1000 in the others. VERIFIED (the
+  runs). The bundles' replay was already cheap here, so the runs had
+  little to take. INFERRED (the runs and 52).
+- The caster step's one-scenario check (d40f164dc, `tmp/results/x14`)
+  ran without a crash or a validation error; that evening's CPU stages
+  ran 1.3-1.7 times slower than the other sets, so its numbers are not
+  compared. VERIFIED (the run).
+
+FINAL 4080 PAIR (pending): the before and after kits of 54.5
+(82275cfb9 and e30dc8a60, the same container builds) alternated on this
+box, three pairs. To fill in: fps, `e+f+s`, `gpu.total` and `sunshadow`
+per scenario, medians with spreads, the counters, and whether the
+whole change gained anything on the card it was built for.
+
+### 54.7 What is left
+
+- The record index's shader cost (54.3) is still there. It is the first
+  place to look for the Renoir iGPU's mg60 rise (54.5). INFERRED (54.3,
+  54.5).
+- Indirect validation is not that cost. An A/B on the lit world's
+  multi-draw build with it on and off, three rounds a side, left every
+  median inside the other side's spread: mg60 `gpu.total` 10.46 on and
+  10.22 off (9.60-11.82 and 10.08-10.87). VERIFIED (live runs on the
+  card, `tmp/bindless-1209/alt11v`).
+- Which spike construct crashed NVIDIA's SPIR-V compiler (54.3) is not
+  known, and RADV and lavapipe cannot catch it: a shader change needs a
+  run on that card before it merges.
+- The 4080's before and after pair of the whole change (54.6) is
+  pending.
