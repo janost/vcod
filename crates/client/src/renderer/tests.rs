@@ -1978,6 +1978,59 @@ fn animated_params_track_tcmods_and_wave_gens() {
     assert!(!stage_animated(&sh, 0));
 }
 
+/// A frame that draws the view model and no entity still advances the
+/// animated stage rows: the gun's scrolling stage moves with the clock.
+#[test]
+fn view_model_only_frame_advances_animated_stages() {
+    let Some((mut r, _errors)) = Renderer::headless(&Pk3Fs::empty(), false, 1) else {
+        return;
+    };
+    let mut sh = script(None, None, false);
+    sh.stages[0].bundles[0].tcmods.push(TcMod::Scroll(0.5, 0.0));
+    let slot = r
+        .tables
+        .stages
+        .push(<tables::StageRecord as bytemuck::Zeroable>::zeroed());
+    r.dynamic.materials.animated.push((sh, 0, slot));
+    r.vm_pass.models.push(Rc::new(VmModel {
+        at: geometry_pool::PoolRange {
+            base_vertex: 0,
+            first_index: 0,
+        },
+        mesh: None,
+        skin_images: Vec::new(),
+        surfaces: Vec::new(),
+        skins: Vec::new(),
+        bones: None,
+    }));
+    assert!(r.dynamic.instances.is_empty());
+    let vm = VmDraw {
+        transform: Mat4::IDENTITY,
+        light_origin: glam::Vec3::ZERO,
+        fov_x: 0.0,
+        bone_sets: Vec::new(),
+    };
+    let frame = |time: f64| {
+        let (fwd, _, up) = crate::camera::basis(0.0, 0.0);
+        Frame {
+            view_proj: Mat4::IDENTITY,
+            eye: glam::Vec3::ZERO,
+            fwd,
+            up,
+            time,
+            fov_x: 80.0,
+            cull: CullMode::On,
+            hud_lines: Vec::new(),
+        }
+    };
+    let mut row_at = |time: f64| {
+        r.upload_entities(&frame(time), Some(&vm));
+        *r.tables.stages.get(slot)
+    };
+    let (a, b) = (row_at(1.0), row_at(2.0));
+    assert_ne!(a.params, b.params, "the scroll moved");
+}
+
 /// Sky materials classify through their block's surface bits so the sky
 /// pass can pick them up.
 #[test]
