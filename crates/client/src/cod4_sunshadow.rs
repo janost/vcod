@@ -1389,6 +1389,19 @@ impl SunShadowPass {
         self.spot_tris = drawn;
     }
 
+    /// The most spot tiles [`Self::encode_spot`] can draw this frame under
+    /// `settings`: the tiles held or `sm_maxLights`, whichever is more (a
+    /// held tile fades out under a lowered `sm_maxLights`); 0 with spot
+    /// shadows off.
+    pub fn spot_tiles_bound(&self, settings: &crate::cod4_spotshadow::Settings) -> usize {
+        if !settings.on {
+            return 0;
+        }
+        let held = self.spot.entries.len();
+        held.max(settings.max_lights)
+            .min(crate::cod4_spotshadow::MAX_LIGHTS)
+    }
+
     /// The shadowed spot lights and their fades, a tile each.
     #[cfg(test)]
     pub fn spots(&self) -> Vec<(usize, f32)> {

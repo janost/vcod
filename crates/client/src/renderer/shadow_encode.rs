@@ -19,10 +19,6 @@ pub(super) struct CookieReceivers<'a> {
 /// every cookie), `WorldGpu::cookie_runs`.
 pub(super) type CookieRun = (std::ops::Range<u32>, Option<(glam::Vec3, glam::Vec3)>);
 
-/// The sun shadow's depth targets a frame draws entities into: its two
-/// partitions and the spot tiles.
-const SUN_TARGETS: usize = 2 + crate::cod4_spotshadow::MAX_LIGHTS;
-
 /// The frame's entity shadow casters, listed before the frame reserves its
 /// records and draws ([`Renderer::frame_casters`]).
 #[derive(Default)]
@@ -33,21 +29,26 @@ pub(super) struct FrameCasters {
     pub(super) cookies: Option<Vec<cod2_cookie::CasterDraw>>,
     /// CoD4's sun and spot maps'.
     pub(super) sun: Vec<crate::cod4_sunshadow::EntityCaster>,
-    /// The most draws a CoD4 static redraw takes, 0 with no sun shadow.
-    sun_static: u32,
+    /// The depth targets [`Self::sun`] can draw into: the sun's two
+    /// partitions and the spot tiles that take entities.
+    sun_targets: usize,
+    /// The most draws the CoD4 static redraws take: each target's.
+    sun_static: usize,
 }
 
 impl FrameCasters {
     /// The records the casters can push: one per `vc_shadows` and cookie
     /// draw, and per sun caster in each sun target.
     pub(super) fn records(&self) -> usize {
-        self.vc.len() + self.cookies.as_ref().map_or(0, Vec::len) + self.sun.len() * SUN_TARGETS
+        self.vc.len()
+            + self.cookies.as_ref().map_or(0, Vec::len)
+            + self.sun.len() * self.sun_targets
     }
 
     /// The draws: one per record at most, and each sun target's static
     /// redraw.
     pub(super) fn draws(&self) -> usize {
-        self.records() + self.sun_static as usize * SUN_TARGETS
+        self.records() + self.sun_static
     }
 }
 
@@ -91,7 +92,10 @@ impl Renderer {
             .and_then(|w| w.sun_casters.as_ref())
             .filter(|_| on && d.cod4_light.is_some());
         if let Some(c) = casters {
-            out.sun_static = c.max_draws();
+            let spot = &self.spot_shadow_set;
+            let tiles = self.sun_shadow.spot_tiles_bound(spot);
+            out.sun_targets = 2 + if spot.entities { tiles } else { 0 };
+            out.sun_static = c.max_draws() as usize * (2 + tiles);
             for (slot, (m, _)) in d.instances.iter().enumerate() {
                 let model = &d.models[*m];
                 for (surf, skin) in model.vm.surfaces.iter().zip(&model.skins) {
