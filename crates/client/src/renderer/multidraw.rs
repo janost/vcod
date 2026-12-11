@@ -132,20 +132,6 @@ pub struct RunKey {
     pub geometry: Geometry,
 }
 
-/// The split [`RunEncoder`] follows: one `(first key, args range)` per run
-/// of equal consecutive keys, key `i` owning args `i`.
-#[cfg_attr(not(test), expect(dead_code, reason = "no draw site uses it yet"))]
-pub fn runs(keys: &[RunKey]) -> Vec<(usize, std::ops::Range<u32>)> {
-    let mut out: Vec<(usize, std::ops::Range<u32>)> = Vec::new();
-    for (i, k) in keys.iter().enumerate() {
-        match out.last_mut() {
-            Some((first, r)) if keys[*first] == *k => r.end = i as u32 + 1,
-            _ => out.push((i, i as u32..i as u32 + 1)),
-        }
-    }
-    out
-}
-
 /// Which [`PassCensus`] draw count a run's draw adds to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DrawKind {
@@ -177,8 +163,8 @@ pub enum TraceOp {
     },
 }
 
-/// Turns a pass's draws into runs (the split of [`runs`], for draws pushed
-/// back to back). A run that opens sets the pipeline and, when the geometry
+/// Turns a pass's draws into runs: draws pushed back to back under an
+/// equal [`RunKey`] go as one multi-draw. A run that opens sets the pipeline and, when the geometry
 /// differs from the last bound, binds its buffers; direct draws bind theirs
 /// through [`Self::bind`]. [`Self::flush`] issues the open run. A caller that
 /// draws directly (it may rebind buffers), ends the pass or stamps the
@@ -419,7 +405,7 @@ impl PassCensus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::headless::{Need, test_device};
+    use crate::renderer::headless::test_device;
 
     fn pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
         let m = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -460,42 +446,8 @@ mod tests {
     }
 
     #[test]
-    fn runs_split_on_pipeline_change() {
-        let Some((device, _)) = test_device(Need::Any) else {
-            return;
-        };
-        let (a, b) = (pipeline(&device), pipeline(&device));
-        let k = |p, g| key(p, g);
-        let keys = [
-            k(&a, Geometry::World),
-            k(&a, Geometry::World),
-            k(&b, Geometry::World),
-            k(&b, Geometry::World),
-            k(&b, Geometry::World),
-            k(&a, Geometry::World),
-        ];
-        let got: Vec<_> = runs(&keys).into_iter().map(|(_, r)| r).collect();
-        assert_eq!(got, [0..2, 2..5, 5..6]);
-    }
-
-    #[test]
-    fn runs_split_on_geometry_change() {
-        let Some((device, _)) = test_device(Need::Any) else {
-            return;
-        };
-        let a = pipeline(&device);
-        let keys = [key(&a, Geometry::World), key(&a, Geometry::Pool)];
-        assert_eq!(runs(&keys), [(0, 0..1), (1, 1..2)]);
-    }
-
-    #[test]
-    fn runs_of_nothing_is_empty() {
-        assert!(runs(&[]).is_empty());
-    }
-
-    #[test]
     fn push_past_reserve_skips() {
-        let Some((device, _)) = test_device(Need::Any) else {
+        let Some((device, _)) = test_device() else {
             return;
         };
         let mut d = FrameDraws::new(&device, 2);
@@ -516,7 +468,7 @@ mod tests {
 
     #[test]
     fn flush_skips_an_empty_frame() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut d = FrameDraws::new(&device, 4);
@@ -534,7 +486,7 @@ mod tests {
     #[test]
     fn encoder_follows_the_split_in_a_real_pass() {
         use wgpu::util::DeviceExt;
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);

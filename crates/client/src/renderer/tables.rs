@@ -40,16 +40,15 @@ pub struct MaterialRecord {
 }
 
 /// What lights a surface: its four lightmap page handles, the probe's
-/// index in `probes`, the light's in `lights`, and whether the model
-/// volume applies (0 or 1).
+/// index in `probes` and the light's in `lights`. The model volume path is
+/// the pipeline's (`fs_cod4_model`), not the record's.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Pod, Zeroable)]
 pub struct LightingRecord {
     pub pages: [u32; 4],
     pub probe: u32,
     pub light: u32,
-    pub volume: u32,
-    pub _pad: u32,
+    pub _pad: [u32; 2],
 }
 
 /// A lit draw's source: indices into `materials`, `lighting` and `transforms`.
@@ -588,7 +587,7 @@ fn make_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::headless::{Need, test_device};
+    use crate::renderer::headless::test_device;
     use wgpu::naga;
 
     /// The span of tables.wgsl's struct `name`.
@@ -701,7 +700,7 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
 
     #[test]
     fn table_reserve_keeps_rows_and_reports_growth() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut t = Table::<WorldRecord>::new(&device, "test", 2, wgpu::BufferUsages::COPY_SRC);
@@ -727,7 +726,7 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
     #[test]
     fn records_past_the_reserve_count_as_skipped() {
         use crate::renderer::dynamic::RecordSink;
-        let Some((device, _queue)) = test_device(Need::Any) else {
+        let Some((device, _queue)) = test_device() else {
             return;
         };
         let mut t = Table::<EntRecord>::new(&device, "test", 3, wgpu::BufferUsages::empty());
@@ -746,7 +745,7 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
     /// draws without a validation error.
     #[test]
     fn tables_group_binds_and_draws() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -875,7 +874,7 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
 
     #[test]
     fn resets_leave_the_identity_and_the_black_probe() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut t = Tables::new(&device, &queue);

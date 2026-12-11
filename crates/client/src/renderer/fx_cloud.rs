@@ -587,7 +587,7 @@ mod tests {
     }
 
     fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-        crate::renderer::headless::test_device(crate::renderer::headless::Need::NotGl)
+        crate::renderer::headless::test_device()
     }
 
     const N: u32 = 128;

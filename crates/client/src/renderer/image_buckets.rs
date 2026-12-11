@@ -50,21 +50,15 @@ pub const SPECULARITY: Handle = Handle(2 << 16);
 const FIXED: [Handle; 5] = [WHITE, BLACK, FLAT_NORMAL, LIGHTMAP_WEIGHTS, SPECULARITY];
 
 /// Who loaded an image. Owners load one path at their own picmip, so the
-/// owner is part of the dedup key.
+/// owner is part of the dedup key. Skins pass no key: they dedup by name in
+/// their own maps, which a reopen clears.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-#[expect(
-    dead_code,
-    reason = "skins dedup by name in their own maps, which a reopen clears; the casters read no bucket yet"
-)]
 pub enum ImageOwner {
     Fixed,
     WorldColour,
     WorldRaw,
     WorldCache,
     EntOwn,
-    Skin,
-    ViewSkin,
-    Shadow,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -401,7 +395,7 @@ impl ImageBuckets {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::headless::{Need, test_device};
+    use crate::renderer::headless::test_device;
 
     const F: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -446,8 +440,8 @@ mod tests {
     #[test]
     fn shapes_get_their_own_bucket() {
         let mut i = BucketIndex::new(256);
-        let a = handle(i.place(key(ImageOwner::Skin, "a"), shape(4)));
-        let b = handle(i.place(key(ImageOwner::Skin, "b"), shape(8)));
+        let a = handle(i.place(key(ImageOwner::EntOwn, "a"), shape(4)));
+        let b = handle(i.place(key(ImageOwner::EntOwn, "b"), shape(8)));
         assert_ne!(a.bucket(), b.bucket());
     }
 
@@ -455,10 +449,10 @@ mod tests {
     fn fifth_layer_grows_the_bucket() {
         let mut i = BucketIndex::new(256);
         for n in 0..4 {
-            let p = i.place(key(ImageOwner::Skin, &n.to_string()), shape(4));
+            let p = i.place(key(ImageOwner::EntOwn, &n.to_string()), shape(4));
             assert!(matches!(p, Placed::New { grow: None, .. }), "{p:?}");
         }
-        let p = i.place(key(ImageOwner::Skin, "4"), shape(4));
+        let p = i.place(key(ImageOwner::EntOwn, "4"), shape(4));
         assert_eq!(
             p,
             Placed::New {
@@ -472,7 +466,7 @@ mod tests {
     fn a_bucket_at_the_device_max_opens_a_second() {
         let mut i = BucketIndex::new(4);
         let last = (0..5)
-            .map(|n| handle(i.place(key(ImageOwner::Skin, &n.to_string()), shape(4))))
+            .map(|n| handle(i.place(key(ImageOwner::EntOwn, &n.to_string()), shape(4))))
             .last()
             .unwrap();
         assert_eq!((last.bucket(), last.layer()), (1, 0));
@@ -540,7 +534,7 @@ mod tests {
 
     #[test]
     fn grown_bucket_keeps_its_layers() {
-        let Some((device, queue)) = test_device(Need::Bc) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut b = ImageBuckets::new(
@@ -560,7 +554,7 @@ mod tests {
             handles.push(b.get_or_upload(
                 &device,
                 &queue,
-                key(ImageOwner::Skin, &n.to_string()),
+                key(ImageOwner::EntOwn, &n.to_string()),
                 s,
                 |t, layer| {
                     queue.write_texture(
@@ -649,7 +643,7 @@ mod tests {
     /// validation error and keeps layer 0's top mip.
     #[test]
     fn grown_bc_bucket_copies_whole_blocks() {
-        let Some((device, queue)) = test_device(Need::Bc) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let errors: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
@@ -680,7 +674,7 @@ mod tests {
             b.get_or_upload(
                 &device,
                 &queue,
-                key(ImageOwner::Skin, &n.to_string()),
+                key(ImageOwner::EntOwn, &n.to_string()),
                 s,
                 |t, layer| {
                     for mip in 0..4u32 {

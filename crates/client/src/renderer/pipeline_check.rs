@@ -102,7 +102,7 @@ fn headless_device_has_the_window_limits() {
         return;
     };
     assert_clean(&errors, "renderer build");
-    let adapter = super::headless::test_adapter(super::headless::Need::Bc).unwrap();
+    let adapter = super::headless::test_adapter().unwrap();
     let have = r.device.limits();
     let want = device_limits(&adapter);
     assert_eq!(have.max_buffer_size, want.max_buffer_size);
