@@ -1603,7 +1603,7 @@ vcod:
   probe at the lighting origin, `entity_light::pack_cod4` writes its index
   into the light set, and `cod2_model.wgsl`'s `cod4_model` samples it out
   of every probe bound as one cube array (`EntityMaterials::set_probes`,
-  group 3 binding 5). Gate:
+  the tables group's `ent_probes`). Gate:
   `cod4_entity_set_lights_a_normal_mapped_sphere_as_the_hlsl_does` (a
   two-layer array, layer 1's face along `r`).
 - The array takes six layers a probe; wgpu's default limit is 256 layers,
