@@ -161,6 +161,18 @@ impl GeometryPool {
     pub fn index(&self) -> &wgpu::Buffer {
         &self.index
     }
+
+    /// The pool's buffers, for the entity runs of [`super::RunEncoder`].
+    pub fn geometry(&self) -> super::GeometryBufs<'_> {
+        super::GeometryBufs {
+            world: None,
+            pool: Some(super::GeomBuf {
+                vertices: &self.vertex,
+                indices: &self.index,
+                format: wgpu::IndexFormat::Uint16,
+            }),
+        }
+    }
 }
 
 #[cfg(test)]

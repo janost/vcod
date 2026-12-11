@@ -52,7 +52,10 @@ writes per drawn frame:
   triangles, visible soups, and later additions: `entdraws` (7),
   `feathered` (19), `pipelines`, `bindgroups` (21), `bundled`,
   `rebundled` (31), `calls`, `shadowdraws`, `huddraws` (38), `entcalls`,
-  `entbundled`, `prebundled` (40).
+  `entbundled`, `prebundled` (40), `skippeddraws`, `multidraws` (53).
+  Since the entity runs became multi-draws (53) the four bundle counts
+  are gone; older profiles keep their columns, which `cod4_perf.py`
+  reads by the header.
 - A few frames late, GPU ms per pass group off timestamps between passes
   (needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`): `vcshadow` (vc_shadows),
   `cookies`, `sunshadow`, the main scene as `opaque` (main pass up to the
@@ -824,7 +827,15 @@ time in print:
   clear and the sky), `world` (world surfaces and the static models'
   unlit and effect stages), `smodel` (the static models' lit sets,
   `fs_cod4_model`), `ents` (entity surfaces), `gun`, `marks`, `fx`,
-  `fxsoft`, `dlight`.
+  `fxsoft`, `dlight`. Since 31 a CoD4 stretch of world items (the items
+  between two others or pass breaks) stamps once, under its first item's
+  group: `smodel` holds the stretches a static model opens and `world` the
+  rest, so the two split CoD4's world time by stretch, not by shader.
+  CoD2 stamps each change. On mp_crossfire the group changes 18 and 22
+  times inside the stretches of `cod4_draws_live`'s two heavy views (1086
+  and 1079 world items) and 4 times in its median view (185); on
+  mp_toujane 4 to 9 times at its twelve spawn and intermission views (38
+  to 96 world items). VERIFIED (the runs on the Renoir card, ours).
 - Between and after: `shadowmask`, `ssao`, `softcopy` (the feather's depth
   copy), `scenecopy` (distortion's colour copy), `dof`, `shafts`, `glow`,
   `bloom`, `postfx`, `shock`, `hud`, `flare`.
@@ -1155,9 +1166,12 @@ What changed:
    into the pass, so a view that changes every frame never pays for a
    bundle it uses once (trap: a bundle on every change lost 0.24 ms
    `encode` for 0.15 `finish` in the fight). A run binds its vertex, index
-   and camera groups itself. CoD4 only; `VCOD_WORLD_BUNDLES=0` turns it
+   and camera groups itself. CoD4 only; `VCOD_WORLD_BUNDLES=0` turned it
    off. A bundled run's static models stamp under `world` in the GPU
-   groups.
+   groups. Since 2026-12-10 the lit world draws as multi-draw runs in
+   every game, and the world bundles and `VCOD_WORLD_BUNDLES` are gone. A
+   CoD4 stretch of world items still stamps under its first item's group
+   (25.3); a CoD2 one stamps where its group changes, as before.
 2. The cull is kept while the eye, the view and the LOD ramp hold bit for
    bit (`Renderer::cull`'s inputs): a held view walks no cells.
 3. A corpse whose ragdoll runs or sleeps no longer poses and skins the
@@ -2045,11 +2059,16 @@ What is left:
    (31). `draw_ent_stages` and the prepass write through `DrawSink`, so a
    run records or encodes from the same code. A bundled run binds its
    camera, bones and instance buffer itself. CoD4 only;
-   `VCOD_ENT_BUNDLES=0` turns it off (`VCOD_WORLD_BUNDLES=0` still the
-   world's).
+   `VCOD_ENT_BUNDLES=0` turns it off (`VCOD_WORLD_BUNDLES=0` was the
+   world's until the world's runs became multi-draws, 31).
 2. The profile counts `entcalls` (entity draw calls in the prepass and
    main pass, the gun's left out), `entbundled` (from a bundle) and
-   `prebundled` (prepass world draws from a bundle).
+   `prebundled` (prepass world draws from a bundle, 0 since the world
+   draws as multi-draw runs, 31).
+3. Since 2026-12-10 the entity runs draw as multi-draw runs in every
+   game (53). `WorldBundles`, `bundles.rs`, `DrawSink`,
+   `VCOD_ENT_BUNDLES` and the bundle counts are gone. This section is
+   their history.
 
 How often the lists hold (lavapipe, mp_crossfire, the last two thirds of
 each run). VERIFIED (lavapipe, ours):
@@ -2082,7 +2101,8 @@ reading `encode`, `finish`, `submit`, `calls`, `entcalls`, `entbundled`,
 `prebundled`, `rebundled`; then the held view. If the fight's `finish`
 rises with it on, bundles are made more often than they replay, and the
 fix is a longer hold before a bundle, not the per-body split. The frames
-with bundles off match those with them on, on a card (43).
+with bundles off match those with them on, on a card (43). Moot since
+53: the bundles are gone.
 
 ## 41. The map's dynamic entities
 
@@ -3385,3 +3405,65 @@ VERIFIED (live runs on the card, ours):
 - A full cut of recording would take the fight to about 718-743 fps and
   mg60 to about 399, the same ceiling as at 1920x1080. INFERRED (the
   runs).
+
+## 53. Lit world and entity runs as multi-draws
+
+Since 2026-12-10 the lit world's draws (CoD2 and CoD4) and every game's
+entity draws read their material, stage and image through the tables
+group and draw as `multi_draw_indexed_indirect` runs
+(`renderer/multidraw.rs`): consecutive draws on one pipeline and geometry
+(the world's buffers or the entity geometry pool) push their args into
+one per-frame buffer and go as one call. A run ends at a direct draw (the
+gun, marks, effects, the world's stage, water and dlight draws), a
+pass end, a GPU group stamp and a fragment count switch. The render
+bundles of 31 and 40, `VCOD_WORLD_BUNDLES` and `VCOD_ENT_BUNDLES` are
+gone. Every frame of the shot set is byte for byte the bundles' on RADV
+and on lavapipe (91 of 91). VERIFIED (the shot compare, ours).
+
+### 53.1 The counts
+
+- `multidraws` counts the multi-draw calls. `calls` counts each draw in
+  one as before (38), `pipelines` the pipelines the runs set, one a run.
+  `bundled`, `rebundled`, `entbundled` and `prebundled` are gone.
+  `skippeddraws` counts draws past the frame's arg reserve; it reads 0 in
+  every run below. VERIFIED (the profiles).
+- `cod4_live_crossfire_draw_census`, lavapipe, joined: view 1 draws 1722
+  times (world 1086, entities 268, prepass world 67, prepass entities
+  235) in 112 multi-draws, 141 pipelines and 325 bind groups; view 3 draws
+  364 times in 49 multi-draws and 137 bind groups. The draws and bind
+  groups match the bundles' counts. VERIFIED (the test's output, ours).
+
+### 53.2 A profiled frame broke its runs
+
+The profile turns the fragment counts on (`VCOD_FRAG_STATS`, 1), and
+the scene pass ended its run before every item while they were on. A
+profiled mg60 frame drew 1739 times in 1245 multi-draws and set 1382
+pipelines; with a run ended only where the count's query begins or ends,
+1753 draws go in 105 multi-draws and 230 pipelines. The unprofiled frame
+never ended a run there. VERIFIED (the profiles, ours). The world-only
+multi-draw profiles of 2026-12-10 carry the same break, so their GPU
+cost over master (+0.5 to +0.8 ms in mg60) measured the break as much
+as the runs. INFERRED (the two sets below).
+
+### 53.3 Against master on the Renoir iGPU
+
+The fight, turn and mg60 scenarios of `tools/cod4_perf_kit.sh` (52),
+release builds, RADV on the Ryzen 7 PRO 5850U's iGPU at 1280x800, four rounds a
+side alternated with master (82275cfb9, the bundles). Medians of the run
+medians in ms, the spread in brackets; `e+f+s` is `encode` + `finish` +
+`submit`. VERIFIED (live runs on the card, ours):
+
+| run | master e+f+s | runs e+f+s | master `gpu.total` | runs `gpu.total` |
+|---|---|---|---|---|
+| fight | 3.45 (3.17-3.71) | 3.12 (2.71-3.32) | 7.18 (6.66-7.58) | 7.31 (6.36-7.60) |
+| turn | 3.54 (3.48-4.13) | 3.32 (2.79-3.57) | 7.38 (7.24-8.62) | 7.68 (5.79-8.83) |
+| mg60 | 4.20 (4.14-4.49) | 3.17 (3.04-3.22) | 10.08 (9.68-10.26) | 10.00 (9.47-10.25) |
+
+- The CPU drops in every run, by 1.03 ms in mg60, below master's least.
+  VERIFIED (the runs).
+- The GPU medians sit inside master's spread. mg60's per-group medians
+  move by under 0.15 ms each (`sunshadow` -0.14, `prepass` -0.09,
+  `smodel` +0.06, `ents` +0.04). VERIFIED (the runs' `q` lines).
+- With the profile's run break (53.2), the same build's mg60 measured
+  10.45 ms of GPU against master's 9.91 in an earlier alternated set,
+  `ents` +0.09 and `fxsoft` +0.11. VERIFIED (the runs).

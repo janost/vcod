@@ -1909,9 +1909,6 @@ impl Renderer {
         // images go together: the materials and skins below are cleared
         // with them
         self.tables.reset();
-        // The recorded runs hold the old map's buffers and bind groups.
-        self.world_bundles.runs.clear();
-        self.prepass_bundles.runs.clear();
         self.marks.unload();
         self.coronas.clear();
         self.sky = None;

@@ -290,16 +290,18 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   - `frame.rs` the cull, the scene targets, the `FramePlan` (the frame's
     shape, decided once) and `render` with its phases.
   - `world_load.rs` `WorldGpu`, `load_world` and its helpers, unload.
-  - `world_encode.rs` the world's draws into a pass or a bundle, the scene
-    pass's world and entity items, the depth prepass, the dlights.
+  - `world_encode.rs` the world's draws into a pass, the scene pass's
+    world and entity items, the depth prepass, the dlights.
   - `shadow_encode.rs` `vc_shadows`' maps, CoD2's cookies and their
     receivers, the sun shadow.
   - `stage.rs` `StageParams`, the stage flags and deforms, the stage
     pipelines and bind groups.
   - `draw_list.rs` the CPU draw list: draw kinds, the sorted shader order,
-    the merge.
-  - `bundles.rs` render bundle recording, the bind group cache,
-    `PassCensus`.
+    the merge, the world's direct-draw bind group cache.
+  - `multidraw.rs` the per-frame indirect args (`FrameDraws`), the run
+    encoder that turns consecutive lit world and entity draws on one
+    pipeline and geometry into one `multi_draw_indexed_indirect`, and
+    `PassCensus`, which the encoder counts.
   - `dynamic.rs` entities and the view weapon: upload, placement, LOD,
     light pick; `geometry_pool.rs` the one vertex and `u16` index buffer
     every entity LOD and view model part uploads into.

@@ -129,10 +129,6 @@ pub(super) struct FramePlan {
     pub(super) ent_prepass: bool,
     /// The prepass writes `floatZ`, in place of the depth copy.
     pub(super) floatz: bool,
-    /// The world runs, and the entity runs and the prepass, replay from
-    /// bundles.
-    pub(super) bundling: bool,
-    pub(super) ent_bundling: bool,
     /// The scene pass splits after its last opaque or decal draw.
     pub(super) split: bool,
     /// The shellshock's decay and CoD4's shellshock screen.
@@ -327,16 +323,9 @@ impl Renderer {
             && !soft_all
             && self.samples == 1
             && self.dynamic.cod4_light.is_some();
-        // CoD4's entity runs and depth prepass replay from bundles as its
-        // world runs do (cod4-client-perf.md 40)
-        let ent_bundling = self.ent_bundles_on && self.dynamic.cod4_light.is_some();
         // the scene pass splits for the shadow mask, the SSAO multiply
         // and the copies (`ssao_split`)
         let split = ssao_on || shadow_on || distort_on || soft_on && !floatz;
-        // CoD4's world runs replay from bundles (cod4-client-perf.md 31): a
-        // run is one `Frag::World` kind for the fragment counts, and one GPU
-        // group, its first item's, for the profile's stamps
-        let bundling = self.world_bundles_on && self.dynamic.cod4_light.is_some();
         let shock = self.shock_blend;
         // A CoD4 session sets it every frame it draws.
         let cod4_shock = self.cod4_shock.take();
@@ -406,8 +395,6 @@ impl Renderer {
             prepass_on,
             ent_prepass,
             floatz,
-            bundling,
-            ent_bundling,
             split,
             shock,
             cod4_shock,
@@ -487,6 +474,7 @@ impl Renderer {
             return;
         };
         self.reserve_ent_records(&ent_draws);
+        self.reserve_frame_draws(&ent_draws);
         // the tables group binds what the frame's records and images need
         self.tables.prepare(&self.device);
         let mut encoder = self
@@ -702,28 +690,13 @@ impl Renderer {
             // lights of the batches and marks before the split wait for it
             let dlights_from = split_at.filter(|_| shadow_on);
             let mut emit = Emit::None;
-            // Past the items an entity surface run or a world bundle drew.
+            // Past the items an entity surface run drew.
             let mut skip_to = 0;
-            let mut bundles = std::mem::take(&mut self.world_bundles);
-            bundles.begin(Some(self.world_format), self.samples);
-            // The items where the loop below ends a pass: a world run stops
-            // short of them.
-            let stops = [
-                copy_at.filter(|_| plan.soft_on && copy_at != split_at),
-                split_at,
-            ];
-            // a superset of `stops`, so no entity run crosses a run's end
+            // the lit world's and the entities' multi-draw runs
+            let mut enc = RunEncoder::default();
+            // where the loop below may end a pass, so no entity draw joins
+            // across one
             let ent_stops = [copy_at, split_at];
-            // the run from `k`: the items up to the next stop or one `joins`
-            // turns down
-            let run_end = |k: usize, joins: &dyn Fn(SortedItem) -> bool| {
-                let mut end = k + 1;
-                while items.get(end).is_some_and(|&item| joins(item)) && !stops.contains(&Some(end))
-                {
-                    end += 1;
-                }
-                end
-            };
             // whether this frame's depth and colour copies are taken by item
             // `k` ([`Self::emit_world_draw`])
             let fx_ready = |k: usize| {
@@ -748,6 +721,7 @@ impl Renderer {
                     continue;
                 }
                 if plan.soft_on && copy_at == Some(k) && copy_at != split_at {
+                    enc.break_run(&mut pass, &self.frame_draws.borrow());
                     if let Some(f) = &mut self.frag_stats {
                         f.switch(&mut pass, None);
                     }
@@ -769,6 +743,7 @@ impl Renderer {
                 // Before the dlights, so their light is not occluded; the
                 // shadow mask before the SSAO multiply.
                 if split_at == Some(k) {
+                    enc.break_run(&mut pass, &self.frame_draws.borrow());
                     if let Some(f) = &mut self.frag_stats {
                         f.switch(&mut pass, None);
                     }
@@ -851,7 +826,7 @@ impl Renderer {
                     break;
                 };
                 let prop = self.frag_stats.is_some() && self.is_prop_draw(item, &world_list);
-                if let Some(f) = &mut self.frag_stats {
+                let frag = self.frag_stats.as_ref().map(|f| {
                     use crate::frame_prof::Frag;
                     let kind = match item {
                         SortedItem::World(_) if prop => Frag::Props,
@@ -862,122 +837,79 @@ impl Renderer {
                         SortedItem::Fx(fi) if fx_soft(&self.fx.runs[fi], k) => Frag::FxSoft,
                         SortedItem::Fx(_) => Frag::Fx,
                     };
+                    (kind, f.switches(Some(kind)))
+                });
+                // a run ends before a direct draw (the gun, marks, fx) and
+                // before a fragment count switches or a GPU group stamp
+                let world_item = matches!(item, SortedItem::World(_));
+                let ent_item = matches!(item, SortedItem::Model(m) if !ent_draws[m].gun);
+                if !(world_item || ent_item) || frag.is_some_and(|(_, s)| s) {
+                    enc.break_run(&mut pass, &self.frame_draws.borrow());
+                }
+                if let (Some(f), Some((kind, _))) = (&mut self.frag_stats, frag) {
                     f.switch(&mut pass, Some(kind));
                 }
-                if gpu_groups.is_some() {
+                // CoD4's world stretches stamp once, under their first item's
+                // group (cod4-client-perf.md 25.3, 31); a CoD2 one stamps
+                // where its group changes
+                let in_stretch = world_item && matches!(emit, Emit::World(_));
+                if gpu_groups.is_some() && !(in_stretch && self.dynamic.cod4_light.is_some()) {
                     let g = self.draw_group(item, &world_list, &ent_draws, |fi| {
                         fx_soft(&self.fx.runs[fi], k)
                     });
-                    if let Some(gg) = &mut gpu_groups {
+                    if let Some(gg) = &mut gpu_groups
+                        && gg.open() != Some(g)
+                    {
+                        enc.break_run(&mut pass, &self.frame_draws.borrow());
                         gg.pass(&mut pass, Some(g));
                     }
                 }
                 match item {
                     SortedItem::World(_) => {
                         let world = self.world.as_ref().expect("world draws come from a world");
-                        if plan.bundling {
-                            // the run, recorded as one item at a time would
-                            // encode it from `Emit::None`
-                            let end = run_end(k, &|item| matches!(item, SortedItem::World(_)));
-                            if matches!(emit, Emit::Gun { .. }) {
-                                pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
-                            }
-                            let mut rec = Recording::default();
-                            self.encode_world_items(
-                                &mut rec,
-                                world,
-                                &world_list,
-                                &items[k..end],
-                                None,
-                                ShaderClock(frame.time),
-                                fx_ready(k),
-                                world_equal,
-                                dlights_from.is_none_or(|at| k >= at),
-                            );
-                            bundles.draw(
-                                &mut pass,
-                                &self.device,
-                                rec,
-                                crate::frame_prof::Count::Bundled,
-                            );
-                            // a bundle leaves the pass's pipeline, groups and
-                            // buffers unset
-                            skip_to = end;
-                            emit = Emit::None;
-                        } else {
-                            let at = match emit {
-                                Emit::World(at) => Some(at),
-                                other => {
-                                    if matches!(other, Emit::Gun { .. }) {
-                                        pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
-                                    }
-                                    None
+                        let at = match emit {
+                            Emit::World(at) => Some(at),
+                            other => {
+                                if matches!(other, Emit::Gun { .. }) {
+                                    pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                                 }
-                            };
-                            emit = Emit::World(self.encode_world_items(
-                                &mut pass,
-                                world,
-                                &world_list,
-                                &items[k..=k],
-                                at,
-                                ShaderClock(frame.time),
-                                fx_ready(k),
-                                world_equal,
-                                dlights_from.is_none_or(|at| k >= at),
-                            ));
-                        }
+                                None
+                            }
+                        };
+                        emit = Emit::World(self.encode_world_items(
+                            &mut pass,
+                            (&mut enc, &mut *self.frame_draws.borrow_mut()),
+                            world,
+                            &world_list,
+                            &items[k..=k],
+                            at,
+                            ShaderClock(frame.time),
+                            fx_ready(k),
+                            world_equal,
+                            dlights_from.is_none_or(|at| k >= at),
+                        ));
                     }
                     SortedItem::Model(mi) if !ent_draws[mi].gun => {
-                        if plan.ent_bundling {
-                            // the entity runs, recorded as the items one at a
-                            // time would encode them from `Emit::None`
-                            let end = run_end(
-                                k,
-                                &|item| matches!(item, SortedItem::Model(m) if !ent_draws[m].gun),
-                            );
-                            if matches!(emit, Emit::Gun { .. }) {
-                                pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
-                            }
-                            let mut rec = Recording::default();
-                            self.encode_ent_items(
-                                &mut rec,
-                                &items,
-                                (k, end),
-                                &ent_draws,
-                                &ent_stops,
-                                None,
-                                ent_equal,
-                            );
-                            bundles.draw(
-                                &mut pass,
-                                &self.device,
-                                rec,
-                                crate::frame_prof::Count::EntBundled,
-                            );
-                            skip_to = end;
-                            emit = Emit::None;
-                        } else {
-                            let at = match emit {
-                                Emit::Ent(at) => Some(at),
-                                other => {
-                                    if matches!(other, Emit::Gun { .. }) {
-                                        pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
-                                    }
-                                    None
+                        let bound = match emit {
+                            Emit::Ent => true,
+                            other => {
+                                if matches!(other, Emit::Gun { .. }) {
+                                    pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                                 }
-                            };
-                            let (at, next) = self.encode_ent_items(
-                                &mut pass,
-                                &items,
-                                (k, k + 1),
-                                &ent_draws,
-                                &ent_stops,
-                                at,
-                                ent_equal,
-                            );
-                            skip_to = next;
-                            emit = Emit::Ent(at);
-                        }
+                                false
+                            }
+                        };
+                        skip_to = self.encode_ent_items(
+                            &mut pass,
+                            (&mut enc, &mut *self.frame_draws.borrow_mut()),
+                            &items,
+                            (k, k + 1),
+                            &ent_draws,
+                            &ent_stops,
+                            bound,
+                            ent_equal,
+                        );
+                        emit = Emit::Ent;
                     }
                     SortedItem::Model(mi) => {
                         let d = &ent_draws[mi];
@@ -1163,8 +1095,8 @@ impl Renderer {
                     }
                 }
             }
-            bundles.end();
-            self.world_bundles = bundles;
+            enc.break_run(&mut pass, &self.frame_draws.borrow());
+            tally(&self.census, |c| *c += enc.census);
             if let Some(f) = &mut self.frag_stats {
                 f.switch(&mut pass, None);
             }
@@ -1178,6 +1110,10 @@ impl Renderer {
                 census.bind_groups as usize,
             );
             crate::frame_prof::count(crate::frame_prof::Count::Calls, census.draws() as usize);
+            crate::frame_prof::count(
+                crate::frame_prof::Count::MultiDraws,
+                census.multidraws as usize,
+            );
             crate::frame_prof::count(
                 crate::frame_prof::Count::EntCalls,
                 (census.ents + census.prepass_ents) as usize,
@@ -1374,8 +1310,10 @@ impl Renderer {
         });
         prof.next(crate::frame_prof::Stage::Finish);
         let commands = encoder.finish();
-        // the queue applies the tables' writes before the commands
+        // the queue applies the tables' and draw args' writes before the
+        // commands
         self.tables.flush(&self.queue);
+        self.frame_draws.get_mut().flush(&self.queue);
         prof.next(crate::frame_prof::Stage::Submit);
         self.queue.submit([commands]);
         if let Some(sp) = &mut self.shadows {
@@ -1994,6 +1932,30 @@ impl Renderer {
         self.tables.stages.reserve_rows(&self.device);
     }
 
+    /// Empties the frame's draw args and grows them to what the runs can
+    /// push: each gathered lit world draw of every set and each entity
+    /// surface's stages once in the scene pass and once (its first stage)
+    /// in the depth prepass.
+    fn reserve_frame_draws(&mut self, ent_draws: &[EntDraw]) {
+        let world: usize = self
+            .world
+            .as_ref()
+            .filter(|w| w.cod2.is_some())
+            .map_or(0, |w| self.world_sets(w).map(|(_, fds, _)| fds.len()).sum());
+        let d = &self.dynamic;
+        let ents: usize = ent_draws
+            .iter()
+            .filter(|e| !e.gun)
+            .map(|e| {
+                let model = &d.models[d.instances[e.inst as usize].0];
+                model.skins[e.surf as usize].stages.len() + 1
+            })
+            .sum();
+        let draws = self.frame_draws.get_mut();
+        draws.begin();
+        draws.reserve(&self.device, (2 * world + ents) as u32);
+    }
+
     /// The view model's uniforms, lights and bones; returns whether it
     /// draws.
     fn upload_view_model(&mut self, frame: &Frame, vm: Option<&VmDraw>) -> bool {
@@ -2318,11 +2280,6 @@ impl Renderer {
         receivers_on_prepass: bool,
         gpu_groups: &mut Option<crate::frame_prof::GpuGroups>,
     ) {
-        let mut pre_bundles = std::mem::take(&mut self.prepass_bundles);
-        pre_bundles.begin(
-            plan.floatz.then_some(crate::soft_particles::LINZ_FORMAT),
-            self.samples,
-        );
         if plan.prepass_on {
             if let Some(g) = gpu_groups {
                 g.enc(encoder, Some(crate::frame_prof::Group::Prepass));
@@ -2341,7 +2298,6 @@ impl Renderer {
                     load: false,
                 },
                 ShaderClock(frame.time),
-                plan.ent_bundling.then_some(&mut pre_bundles),
             );
             if receivers_split {
                 if let Some(g) = gpu_groups {
@@ -2376,7 +2332,6 @@ impl Renderer {
                             load: true,
                         },
                         ShaderClock(frame.time),
-                        plan.ent_bundling.then_some(&mut pre_bundles),
                     );
                 }
             }
@@ -2396,8 +2351,6 @@ impl Renderer {
             self.prepass_drawn.set(n);
             self.floatz_drawn.set(plan.floatz);
         }
-        pre_bundles.end();
-        self.prepass_bundles = pre_bundles;
     }
 
     /// The passes after the scene pass, on the resolved world: CoD4's depth

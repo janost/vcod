@@ -2211,10 +2211,49 @@ fn skin_stage_reads_the_surface_image() {
     assert_eq!(ent_record(2, st.slot, &st, skin).image, own.0);
 }
 
+/// An [`Args`] as (index count, instance count, first index, base vertex,
+/// first instance).
+type ArgsRow = (u32, u32, u32, i32, u32);
+
+/// A surface's stage draws (stage index, args) and its records as
+/// (instance, stage).
+type StageDraws = (Vec<(usize, ArgsRow)>, Vec<(u32, u32)>);
+
+/// `skin`'s stage draws over `join` under `depth` ([`ent_stage_args`]),
+/// from base vertex 40: each stage's index and args, and the records they
+/// pushed as (instance, stage).
+fn join_args(skin: &EntSkin, join: &EntJoin, depth: Depth) -> StageDraws {
+    use crate::renderer::image_buckets::Handle;
+    let mut records = Vec::new();
+    let ranges = (join.indices.clone(), join.instances.clone());
+    let args = ent_stage_args(&mut records, skin, Handle(5 << 16 | 3), 40, ranges, depth)
+        .map(|(si, a)| {
+            let row = (
+                a.index_count,
+                a.instance_count,
+                a.first_index,
+                a.base_vertex,
+                a.first_instance,
+            );
+            (si, row)
+        })
+        .collect();
+    (
+        args,
+        records.iter().map(|r| (r.instance, r.stage)).collect(),
+    )
+}
+
+/// The [`ArgsRow`] of a draw from base vertex 40.
+fn args(index_count: u32, instance_count: u32, first_index: u32, first_instance: u32) -> ArgsRow {
+    (index_count, instance_count, first_index, 40, first_instance)
+}
+
 /// An entity surface joins the next items while each is the same
 /// instance's next surface on the same one-stage skin, bind group and
 /// base vertex with its indices following on, and no stop or gun
-/// comes between; each broken condition ends the run there.
+/// comes between; each broken condition ends the run there. The join
+/// pushes one draw over the joined indices and one record.
 #[test]
 fn an_entity_run_joins_only_contiguous_surfaces_of_one_skin() {
     let ent = |inst, surf, gun| EntDraw {
@@ -2244,38 +2283,64 @@ fn an_entity_run_joins_only_contiguous_surfaces_of_one_skin() {
         )
     };
     let items: Vec<SortedItem> = (0..4).map(SortedItem::Model).collect();
-    let run =
-        |(surfs, skins, draws): &(Vec<VmSurface>, Vec<Rc<EntSkin>>, Vec<EntDraw>),
-         k,
-         stops: &[Option<usize>]| { ent_run(&items, k, draws, (surfs, skins), stops) };
+    let join = |(surfs, skins, draws): &(Vec<VmSurface>, Vec<Rc<EntSkin>>, Vec<EntDraw>),
+                k,
+                stops: &[Option<usize>]| {
+        ent_join(&items, k, draws, (surfs, skins), |_| 0, stops, true)
+    };
+    // the run's one draw: (items, first index, index count)
+    let run = |c: &(Vec<VmSurface>, Vec<Rc<EntSkin>>, Vec<EntDraw>), k, stops: &[Option<usize>]| {
+        let j = join(c, k, stops);
+        let (a, recs) = join_args(&c.1[k], &j, Depth::Plain);
+        assert_eq!(a.len(), 1, "a one-stage skin draws once");
+        assert_eq!(recs, [(0, 0)], "one record, the instance's");
+        let (index_count, instances, first_index, _, first_instance) = a[0].1;
+        assert_eq!((instances, first_instance), (1, 0));
+        (j.items, first_index, index_count)
+    };
     let all = base();
-    assert_eq!(run(&all, 0, &[None]), 4);
-    assert_eq!(run(&all, 1, &[None]), 3);
-    assert_eq!(run(&all, 0, &[Some(2)]), 2, "a stop");
+    assert_eq!(run(&all, 0, &[None]), (4, 0, 24));
+    assert_eq!(run(&all, 1, &[None]), (3, 6, 18));
+    assert_eq!(run(&all, 0, &[Some(2)]), (2, 0, 9), "a stop");
     let mut c = base();
     c.2[2].gun = true;
-    assert_eq!(run(&c, 0, &[None]), 2, "the gun");
+    assert_eq!(run(&c, 0, &[None]), (2, 0, 9), "the gun");
     let mut c = base();
     c.2[2].inst = 1;
-    assert_eq!(run(&c, 0, &[None]), 2, "another instance");
+    assert_eq!(run(&c, 0, &[None]), (2, 0, 9), "another instance");
     let mut c = base();
     c.2[2].surf = 3;
-    assert_eq!(run(&c, 0, &[None]), 2, "not the next surface");
+    assert_eq!(run(&c, 0, &[None]), (2, 0, 9), "not the next surface");
     let mut c = base();
     c.1[2] = ent_skin(1);
-    assert_eq!(run(&c, 0, &[None]), 2, "an equal skin, not the same one");
+    assert_eq!(
+        run(&c, 0, &[None]),
+        (2, 0, 9),
+        "an equal skin, not the same one"
+    );
     let mut c = base();
     c.0[2].bind_group = 1;
-    assert_eq!(run(&c, 0, &[None]), 2, "another bind group");
+    assert_eq!(run(&c, 0, &[None]), (2, 0, 9), "another bind group");
     let mut c = base();
     c.0[2].base_vertex = 100;
-    assert_eq!(run(&c, 0, &[None]), 2, "another base vertex");
+    assert_eq!(run(&c, 0, &[None]), (2, 0, 9), "another base vertex");
     let mut c = base();
     c.0[2].first_index = 10;
-    assert_eq!(run(&c, 0, &[None]), 2, "a gap in the indices");
+    assert_eq!(run(&c, 0, &[None]), (2, 0, 9), "a gap in the indices");
+    // a two-stage skin draws alone, one draw a stage, its records in
+    // stage order
     let mut c = base();
-    c.1 = vec![ent_skin(2); 4];
-    assert_eq!(run(&c, 0, &[None]), 1, "a two-stage skin draws alone");
+    let Ok(mut two) = Rc::try_unwrap(ent_skin(2)) else {
+        unreachable!("a new skin has one owner")
+    };
+    two.stages[1].slot = 9;
+    let two = Rc::new(two);
+    c.1 = vec![two; 4];
+    let j = join(&c, 0, &[None]);
+    assert_eq!(j.items, 1, "a two-stage skin draws alone");
+    let (a, recs) = join_args(&c.1[0], &j, Depth::Plain);
+    assert_eq!(a, [(0, args(6, 1, 0, 0)), (1, args(6, 1, 0, 1))]);
+    assert_eq!(recs, [(0, 0), (0, 9)]);
     let items = [
         SortedItem::Model(0),
         SortedItem::Fx(0),
@@ -2292,7 +2357,8 @@ fn an_entity_run_joins_only_contiguous_surfaces_of_one_skin() {
 /// run of as many items is the next instance of the same model on the
 /// same surfaces with no stop among them; a two-stage skin, the gun, a
 /// gap in the instances, another model or kind of item ends it
-/// (cod4-client-perf.md 41.2).
+/// (cod4-client-perf.md 41.2). The draw's records are its instances in
+/// order, from its `first_instance`.
 #[test]
 fn an_entity_run_repeats_over_the_next_instances_of_its_model() {
     let ent = |inst, surf| EntDraw {
@@ -2305,40 +2371,65 @@ fn an_entity_run_repeats_over_the_next_instances_of_its_model() {
     };
     let draws: Vec<EntDraw> = (0..4).flat_map(|i| [ent(i, 0), ent(i, 1)]).collect();
     let items: Vec<SortedItem> = (0..draws.len()).map(SortedItem::Model).collect();
+    let surfaces = [vm_surface(0, 6, 0, 0), vm_surface(6, 3, 0, 0)];
+    let skins = vec![ent_skin(1); 2];
     let one_model = |_| 0;
-    let reps = |draws: &[EntDraw], k, model_of: &dyn Fn(u32) -> usize, stops: &[Option<usize>]| {
-        ent_instances(&items, (k, 2), draws, model_of, true, stops)
+    let join = |draws: &[EntDraw], k, model_of: &dyn Fn(u32) -> usize, stops: &[Option<usize>]| {
+        let j = ent_join(&items, k, draws, (&surfaces, &skins), model_of, stops, true);
+        let (a, recs) = join_args(&skins[0], &j, Depth::Plain);
+        assert_eq!(a.len(), 1);
+        let insts: Vec<u32> = recs.iter().map(|r| r.0).collect();
+        assert_eq!(insts, j.instances.clone().collect::<Vec<_>>());
+        (j.items, a[0].1)
     };
-    assert_eq!(reps(&draws, 0, &one_model, &[None]), 4);
-    assert_eq!(reps(&draws, 2, &one_model, &[None]), 3);
-    assert_eq!(reps(&draws, 0, &one_model, &[Some(5)]), 2, "a stop");
+    assert_eq!(join(&draws, 0, &one_model, &[None]), (8, args(9, 4, 0, 0)));
+    assert_eq!(join(&draws, 2, &one_model, &[None]), (6, args(9, 3, 0, 0)));
     assert_eq!(
-        reps(&draws, 0, &|i| usize::from(i >= 2), &[None]),
-        2,
+        join(&draws, 0, &one_model, &[Some(5)]),
+        (4, args(9, 2, 0, 0)),
+        "a stop"
+    );
+    assert_eq!(
+        join(&draws, 0, &|i| usize::from(i >= 2), &[None]),
+        (4, args(9, 2, 0, 0)),
         "another model"
+    );
+    let unjoined = ent_join(
+        &items,
+        0,
+        &draws,
+        (&surfaces, &skins),
+        one_model,
+        &[None],
+        false,
+    );
+    assert_eq!(unjoined.instances, 0..1, "joins off draw one instance");
+    let mut gap = draws.clone();
+    gap[4].inst = 5;
+    gap[5].inst = 5;
+    assert_eq!(
+        join(&gap, 0, &one_model, &[None]),
+        (4, args(9, 2, 0, 0)),
+        "a gap in the instances"
+    );
+    let mut gun = draws.clone();
+    gun[6].gun = true;
+    assert_eq!(
+        join(&gun, 0, &one_model, &[None]),
+        (6, args(9, 3, 0, 0)),
+        "the gun"
+    );
+    let mut short = draws.clone();
+    short[3].surf = 0;
+    assert_eq!(
+        join(&short, 0, &one_model, &[None]),
+        (2, args(9, 1, 0, 0)),
+        "not the same surfaces"
     );
     assert_eq!(
         ent_instances(&items, (0, 2), &draws, one_model, false, &[None]),
         1,
         "a two-stage skin"
-    );
-    let mut gap = draws.clone();
-    gap[4].inst = 5;
-    gap[5].inst = 5;
-    assert_eq!(
-        reps(&gap, 0, &one_model, &[None]),
-        2,
-        "a gap in the instances"
-    );
-    let mut gun = draws.clone();
-    gun[6].gun = true;
-    assert_eq!(reps(&gun, 0, &one_model, &[None]), 3, "the gun");
-    let mut short = draws.clone();
-    short[3].surf = 0;
-    assert_eq!(
-        reps(&short, 0, &one_model, &[None]),
-        1,
-        "not the same surfaces"
     );
     let mixed = [
         SortedItem::Model(0),
@@ -2351,8 +2442,58 @@ fn an_entity_run_repeats_over_the_next_instances_of_its_model() {
         1,
         "another kind of item"
     );
-    // the prepass's entries, (instance, surface)
+}
+
+/// The depth prepass joins an instance's touching rigid surfaces and
+/// repeats them over the next instances of the model: one draw of the
+/// first stage alone, one record per instance.
+#[test]
+fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
+    let surfaces = [vm_surface(0, 6, 0, 0), vm_surface(6, 3, 0, 0)];
+    let Ok(mut two) = Rc::try_unwrap(ent_skin(2)) else {
+        unreachable!("a new skin has one owner")
+    };
+    two.stages[0].slot = 7;
+    let two = Rc::new(two);
+    let skins = vec![two; 2];
+    let one_model = |_| 0;
+    // (instance, surface)
     let surfs = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (3, 0)];
+    let draw = |k, model_of: &dyn Fn(u32) -> usize, joins| {
+        let j = prepass_join(&surfs, k, (&surfaces, &skins), model_of, joins);
+        let (a, recs) = join_args(&skins[0], &j, Depth::Prepass);
+        (j.items, a, recs)
+    };
+    assert_eq!(
+        draw(0, &one_model, true),
+        (4, vec![(0, args(9, 2, 0, 0))], vec![(0, 7), (1, 7)])
+    );
+    assert_eq!(
+        draw(4, &one_model, true),
+        (2, vec![(0, args(6, 2, 0, 0))], vec![(2, 7), (3, 7)])
+    );
+    assert_eq!(
+        draw(4, &|i| usize::from(i == 3), true),
+        (1, vec![(0, args(6, 1, 0, 0))], vec![(2, 7)]),
+        "another model"
+    );
+    assert_eq!(
+        draw(0, &one_model, false),
+        (1, vec![(0, args(6, 1, 0, 0))], vec![(0, 7)]),
+        "joins off"
+    );
+    let mut soft = skins.clone();
+    let Ok(mut s) = Rc::try_unwrap(ent_skin(1)) else {
+        unreachable!("a new skin has one owner")
+    };
+    s.stages[0].rigid = false;
+    soft[0] = Rc::new(s);
+    let j = prepass_join(&surfs, 0, (&surfaces, &soft), one_model, true);
+    assert_eq!(
+        (j.items, j.indices),
+        (1, 0..6),
+        "a skinned surface draws alone"
+    );
     assert_eq!(prepass_instances(&surfs, (0, 2), one_model), 2);
     assert_eq!(prepass_instances(&surfs, (4, 1), one_model), 2);
     assert_eq!(
@@ -2376,98 +2517,6 @@ fn a_hidden_surface_is_picked_by_its_source_index() {
     assert_eq!(kept_surfaces(&surfs, &[true, true, false, true]), [0, 2, 3]);
     assert_eq!(kept_surfaces(&surfs, &[false, false, true, false]), [1, 3]);
     assert!(kept_surfaces(&surfs, &[false; 6]).is_empty());
-}
-
-/// A run whose commands held from the last frame draws through a
-/// bundle made once; a changed run replays and drops its bundle; the
-/// runs past this frame's last go; a new target drops them all.
-#[test]
-fn world_runs_bundle_once_their_commands_hold() {
-    let Some((device, queue)) = headless::test_device(headless::Need::Any) else {
-        return;
-    };
-    let tex = |format, usage| {
-        device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size: wgpu::Extent3d {
-                    width: 64,
-                    height: 64,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-            .create_view(&Default::default())
-    };
-    let colour = tex(SCENE_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT);
-    let depth = tex(DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT);
-    let buf = || {
-        device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 64,
-            usage: wgpu::BufferUsages::VERTEX,
-            mapped_at_creation: false,
-        })
-    };
-    let (a, b) = (buf(), buf());
-    let rec = |v: &wgpu::Buffer| {
-        let mut r = Recording::default();
-        r.vertices(0, v.slice(..));
-        r
-    };
-    let mut wb = WorldBundles::default();
-    let frame = |wb: &mut WorldBundles, runs: &[&wgpu::Buffer]| {
-        let mut enc = device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &colour,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations::default(),
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth,
-                    depth_ops: Some(wgpu::Operations::default()),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
-            wb.begin(Some(SCENE_FORMAT), 1);
-            for v in runs {
-                wb.draw(
-                    &mut pass,
-                    &device,
-                    rec(v),
-                    crate::frame_prof::Count::Rebundled,
-                );
-            }
-            wb.end();
-        }
-        queue.submit([enc.finish()]);
-    };
-    let bundled = |wb: &WorldBundles| wb.runs.iter().map(|r| r.1.is_some()).collect::<Vec<_>>();
-    frame(&mut wb, &[&a, &b]);
-    assert_eq!(bundled(&wb), [false, false], "a new run replays");
-    frame(&mut wb, &[&a, &b]);
-    assert_eq!(bundled(&wb), [true, true], "held runs bundle");
-    frame(&mut wb, &[&a, &a]);
-    assert_eq!(
-        bundled(&wb),
-        [true, false],
-        "a changed run drops its bundle"
-    );
-    frame(&mut wb, &[&a]);
-    assert_eq!(bundled(&wb), [true], "runs past the last go");
-    wb.begin(None, 1);
-    assert!(wb.runs.is_empty(), "a new target drops every run");
 }
 
 #[test]

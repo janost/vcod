@@ -147,9 +147,8 @@ impl EntSorted {
     }
 }
 
-/// What a run of entity draws left bound: the pipeline (a stage's index,
-/// or a prepass one's `usize::MAX - n`), so a draw rebinds it only when it
-/// changes (cod4-client-perf.md 38).
+/// What the view model's last part draw left bound: its stage's pipeline,
+/// so a draw rebinds it only when it changes (cod4-client-perf.md 38).
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct EntBound {
     pub(super) pipeline: Option<usize>,
@@ -199,79 +198,195 @@ pub(super) fn stage_records(
         })
 }
 
-/// Draws one entity surface's stages back to back, as retail's stage
-/// iterator does, over `indices` (the surface's own, or a run of its
+/// Where an entity draw's records go: the frame's records table, or a
+/// test's rows.
+pub(super) trait RecordSink {
+    /// Appends `recs` and returns the first one's index, or `None` when
+    /// they do not fit what the frame reserved (the draw is skipped).
+    fn push_records(&mut self, recs: impl ExactSizeIterator<Item = EntRecord>) -> Option<u32>;
+}
+
+impl RecordSink for Table<EntRecord> {
+    fn push_records(&mut self, recs: impl ExactSizeIterator<Item = EntRecord>) -> Option<u32> {
+        let first = self.push_reserved(recs);
+        if first.is_none() {
+            static SKIPPED: std::sync::Once = std::sync::Once::new();
+            SKIPPED
+                .call_once(|| log::warn!("entity records past the frame's reserve; draws skipped"));
+        }
+        first
+    }
+}
+
+#[cfg(test)]
+impl RecordSink for Vec<EntRecord> {
+    fn push_records(&mut self, recs: impl ExactSizeIterator<Item = EntRecord>) -> Option<u32> {
+        let first = self.len() as u32;
+        self.extend(recs);
+        Some(first)
+    }
+}
+
+/// One entity surface's stage draws, back to back as retail's stage
+/// iterator draws them, over `indices` (the surface's own, or a run of its
 /// neighbours' from [`ent_run`]) and `instances` (one, or a run of one
-/// model's from [`ent_instances`]). Each stage pushes its records into
-/// `records` and draws them as its instances; one that does not fit what
-/// the frame reserved is skipped. `image` is the surface's skin image.
-/// `bound` tracks the bound pipeline across calls.
-#[expect(clippy::too_many_arguments)]
+/// model's from [`ent_instances`]) from `base_vertex`: per stage `depth`
+/// takes ([`stage_records`]), its index in the skin and one [`Args`] over
+/// the records it pushed into `records`, one per instance. A stage whose
+/// records do not fit is left out. `image` is the surface's skin image.
+pub(super) fn ent_stage_args(
+    records: &mut impl RecordSink,
+    skin: &EntSkin,
+    image: Handle,
+    base_vertex: i32,
+    (indices, instances): (std::ops::Range<u32>, std::ops::Range<u32>),
+    depth: Depth,
+) -> impl Iterator<Item = (usize, Args)> {
+    stage_records(skin, image, instances, depth).filter_map(move |(si, recs)| {
+        let instance_count = recs.len() as u32;
+        let first_instance = records.push_records(recs)?;
+        Some((
+            si,
+            Args {
+                index_count: indices.end - indices.start,
+                instance_count,
+                first_index: indices.start,
+                base_vertex,
+                first_instance,
+            },
+        ))
+    })
+}
+
+/// One entity draw's reach: the items (or the prepass's entries) it
+/// covers, its index range and its instances.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct EntJoin {
+    pub(super) items: usize,
+    pub(super) indices: std::ops::Range<u32>,
+    pub(super) instances: std::ops::Range<u32>,
+}
+
+/// The draw entity item `items[k]` opens in the scene pass: the surfaces
+/// [`ent_run`] joins and, with `joins`, over the instances
+/// [`ent_instances`] repeats them on. `surfaces` and `skins` are the
+/// item's model's; `model_of` is an instance's model.
+pub(super) fn ent_join(
+    items: &[SortedItem],
+    k: usize,
+    draws: &[EntDraw],
+    (surfaces, skins): (&[VmSurface], &[Rc<EntSkin>]),
+    model_of: impl Fn(u32) -> usize,
+    stops: &[Option<usize>],
+    joins: bool,
+) -> EntJoin {
+    let SortedItem::Model(mi) = items[k] else {
+        unreachable!("an entity run holds entity items")
+    };
+    let d = &draws[mi];
+    let n = ent_run(items, k, draws, (surfaces, skins), stops);
+    let surf = &surfaces[d.surf as usize];
+    let last = &surfaces[d.surf as usize + n - 1];
+    let r = match joins {
+        true => ent_instances(
+            items,
+            (k, n),
+            draws,
+            model_of,
+            skins[d.surf as usize].stages.len() == 1,
+            stops,
+        ),
+        false => 1,
+    };
+    EntJoin {
+        items: n * r,
+        indices: surf.first_index..last.first_index + last.index_count,
+        instances: d.inst..d.inst + r as u32,
+    }
+}
+
+/// The depth prepass's draw at `surfs[k]` (`(instance, surface)` entries,
+/// sorted when `joins`): with `joins`, the instance's next rigid surfaces
+/// whose indices follow on join it, and [`prepass_instances`] repeats them
+/// over the next instances. `surfaces` and `skins` are the instance's
+/// model's; `model_of` is an instance's model.
+pub(super) fn prepass_join(
+    surfs: &[(u32, u32)],
+    k: usize,
+    (surfaces, skins): (&[VmSurface], &[Rc<EntSkin>]),
+    model_of: impl Fn(u32) -> usize,
+    joins: bool,
+) -> EntJoin {
+    let rigid = |skin: &EntSkin| skin.stages.first().is_some_and(|st| st.rigid);
+    let (i, s) = surfs[k];
+    let surf = &surfaces[s as usize];
+    let mut end = surf.first_index + surf.index_count;
+    let mut n = 1;
+    if joins && rigid(&skins[s as usize]) {
+        while let Some(&(i2, s2)) = surfs.get(k + n)
+            && i2 == i
+            && let Some(next) = surfaces.get(s2 as usize)
+            && rigid(&skins[s2 as usize])
+            && next.base_vertex == surf.base_vertex
+            && next.first_index == end
+        {
+            end += next.index_count;
+            n += 1;
+        }
+    }
+    let r = match joins {
+        true => prepass_instances(surfs, (k, n), model_of),
+        false => 1,
+    };
+    EntJoin {
+        items: n * r,
+        indices: surf.first_index..end,
+        instances: i..i + r as u32,
+    }
+}
+
+/// Draws one entity surface's stages ([`ent_stage_args`]) as draws of
+/// `enc`'s runs from the geometry pool `geo`, each on its stage's
+/// pipeline, or under `depth` the prepass's, culled as the stage is.
 pub(super) fn draw_ent_stages(
-    pass: &mut impl DrawSink,
+    pass: &mut wgpu::RenderPass<'_>,
+    (enc, draws): (&mut RunEncoder, &mut FrameDraws),
+    geo: &GeometryBufs,
     mats: &EntityMaterials,
     records: &std::cell::RefCell<Table<EntRecord>>,
-    image: Handle,
-    skin: &EntSkin,
-    surf: &VmSurface,
-    (indices, instances): (std::ops::Range<u32>, std::ops::Range<u32>),
-    bound: &mut EntBound,
+    (image, skin, base_vertex): (Handle, &EntSkin, i32),
+    join: &EntJoin,
     depth: Depth,
-    census: &std::cell::Cell<PassCensus>,
 ) {
-    for (si, recs) in stage_records(skin, image, instances, depth) {
+    let kind = match depth {
+        Depth::Prepass | Depth::FloatZ => DrawKind::PrepassEnts,
+        _ => DrawKind::Ents,
+    };
+    let mut records = records.borrow_mut();
+    let ranges = (join.indices.clone(), join.instances.clone());
+    for (si, a) in ent_stage_args(&mut *records, skin, image, base_vertex, ranges, depth) {
         let st = &skin.stages[si];
-        // the prepass's own pipelines bind as `usize::MAX - n`, culled as
-        // the stage's own pipeline is
-        let cull = mats.pipelines[st.pipeline].0.3;
-        let c = usize::from(cull);
-        let (key, pipeline) = match depth {
-            Depth::Prepass => (usize::MAX - 4 * c, &mats.prepass[c][0]),
-            Depth::FloatZ => (usize::MAX - 2 - 4 * c, &mats.floatz[c]),
-            Depth::Equal if si == 0 => (usize::MAX - 1 - 4 * c, &mats.prepass[c][1]),
-            _ => (
-                st.pipeline,
-                &mats.pipelines[st.pipeline].1[EntPass::World as usize],
-            ),
+        let c = usize::from(mats.pipelines[st.pipeline].0.3);
+        let pipeline = match depth {
+            Depth::Prepass => &mats.prepass[c][0],
+            Depth::FloatZ => &mats.floatz[c],
+            Depth::Equal if si == 0 => &mats.prepass[c][1],
+            _ => &mats.pipelines[st.pipeline].1[EntPass::World as usize],
         };
-        let n = recs.len() as u32;
-        let Some(first) = push_records(records, recs) else {
-            continue;
+        let key = RunKey {
+            pipeline: pipeline.clone(),
+            geometry: Geometry::Pool,
         };
-        if bound.pipeline != Some(key) {
-            pass.pipeline(pipeline);
-            bound.pipeline = Some(key);
-            tally(census, |c| c.pipelines += 1);
-        }
-        pass.draw_inst(indices.clone(), surf.base_vertex, first..first + n);
-        tally(census, |c| match depth {
-            Depth::Prepass | Depth::FloatZ => c.prepass_ents += 1,
-            _ => c.ents += 1,
-        });
+        enc.draw(pass, draws, geo, (&key, kind), a);
     }
 }
 
-/// `recs` pushed into `records` within the frame's reserve: the first
-/// one's index, or `None` (warned once) when they do not fit and the draw
-/// is skipped.
-fn push_records(
-    records: &std::cell::RefCell<Table<EntRecord>>,
-    recs: impl ExactSizeIterator<Item = EntRecord>,
-) -> Option<u32> {
-    let first = records.borrow_mut().push_reserved(recs);
-    if first.is_none() {
-        static SKIPPED: std::sync::Once = std::sync::Once::new();
-        SKIPPED.call_once(|| log::warn!("entity records past the frame's reserve; draws skipped"));
-    }
-    first
-}
-
-/// The view model's [`draw_ent_stages`] over one part's surface: each
+/// The view model's stages over one part's surface, drawn directly: each
 /// stage pushes one record (`image` the surface's skin image; the view
-/// model has no instance) and draws it.
+/// model has no instance) and draws it. `bound` tracks the pipeline.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn draw_vm_stages(
-    pass: &mut impl DrawSink,
+    pass: &mut wgpu::RenderPass<'_>,
     mats: &EntityMaterials,
     records: &std::cell::RefCell<Table<EntRecord>>,
     image: Handle,
@@ -281,17 +396,27 @@ pub(super) fn draw_vm_stages(
     bound: &mut EntBound,
     census: &std::cell::Cell<PassCensus>,
 ) {
-    for (si, recs) in stage_records(skin, image, 0..1, Depth::Plain) {
-        let Some(first) = push_records(records, recs) else {
-            continue;
-        };
+    let mut records = records.borrow_mut();
+    let ranges = (indices, 0..1);
+    for (si, a) in ent_stage_args(
+        &mut *records,
+        skin,
+        image,
+        surf.base_vertex,
+        ranges,
+        Depth::Plain,
+    ) {
         let key = skin.stages[si].pipeline;
         if bound.pipeline != Some(key) {
-            pass.pipeline(&mats.pipelines[key].1[EntPass::View as usize]);
+            pass.set_pipeline(&mats.pipelines[key].1[EntPass::View as usize]);
             bound.pipeline = Some(key);
             tally(census, |c| c.pipelines += 1);
         }
-        pass.draw_inst(indices.clone(), surf.base_vertex, first..first + 1);
+        pass.draw_indexed(
+            a.first_index..a.first_index + a.index_count,
+            a.base_vertex,
+            a.first_instance..a.first_instance + a.instance_count,
+        );
         tally(census, |c| c.gun += 1);
     }
 }

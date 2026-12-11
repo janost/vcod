@@ -453,18 +453,40 @@ pub(super) struct WorldRunState {
     pub(super) groups: WorldGroups,
 }
 
-/// What a run of entity draws left bound past its groups and the
-/// geometry pool: the stage state.
-#[derive(Clone, Copy, Default)]
-pub(super) struct EntRunState {
-    pub(super) bound: EntBound,
+/// The bind groups the world's direct draws left at groups 1 and 2: each
+/// one's address and dynamic offset. A pipeline set clears it, so a
+/// draw rebinds only a group the last draw under its pipeline did not
+/// leave (cod4-client-perf.md 21).
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct WorldGroups([Option<(usize, u32)>; 2]);
+
+impl WorldGroups {
+    /// Binds `bg` at group `slot` (1 or 2) unless it is there already.
+    pub(super) fn bind(
+        &mut self,
+        pass: &mut wgpu::RenderPass<'_>,
+        slot: u32,
+        bg: &wgpu::BindGroup,
+        offset: Option<u32>,
+        census: &std::cell::Cell<PassCensus>,
+    ) {
+        let key = Some((std::ptr::from_ref(bg) as usize, offset.unwrap_or(u32::MAX)));
+        let at = &mut self.0[slot as usize - 1];
+        if *at == key {
+            return;
+        }
+        *at = key;
+        pass.set_bind_group(slot, bg, offset.as_slice());
+        tally(census, |c| c.bind_groups += 1);
+    }
 }
 
 /// What a merged list's last draw left bound.
 pub(super) enum Emit {
     None,
     World(WorldRunState),
-    Ent(EntRunState),
+    /// Entity runs: the camera, tables and bone groups are bound.
+    Ent,
     Gun {
         part: u32,
         bound: EntBound,

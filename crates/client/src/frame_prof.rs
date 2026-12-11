@@ -102,12 +102,11 @@ pub enum Count {
     Pipelines,
     /// Bind groups set in the depth prepass and the main scene pass.
     BindGroups,
-    /// World draws replayed from a render bundle (cod4-client-perf.md 31).
-    Bundled,
-    /// World run bundles made anew because a run's commands changed.
-    Rebundled,
-    /// Draw calls in the depth prepass and the main scene pass, a bundle's
-    /// counted (cod4-client-perf.md 38).
+    /// `multi_draw_indexed_indirect` calls in the depth prepass and the
+    /// main scene pass: the lit world's and the entities' runs.
+    MultiDraws,
+    /// Draw calls in the depth prepass and the main scene pass, each draw
+    /// of a multi-draw counted (cod4-client-perf.md 38).
     Calls,
     /// Draw calls in CoD4's sun and spot shadow passes.
     ShadowDraws,
@@ -116,13 +115,11 @@ pub enum Count {
     /// Entity draw calls in the depth prepass and the main scene pass,
     /// the viewmodel's left out (cod4-client-perf.md 40).
     EntCalls,
-    /// Of `EntCalls`, those replayed from a render bundle.
-    EntBundled,
-    /// Depth prepass world draws replayed from a render bundle.
-    PreBundled,
+    /// Draws skipped because the frame's indirect args were past their reserve.
+    SkippedDraws,
 }
 
-const COUNTS: usize = 19;
+const COUNTS: usize = 17;
 const COUNT_NAMES: [&str; COUNTS] = [
     "draws",
     "models",
@@ -135,14 +132,12 @@ const COUNT_NAMES: [&str; COUNTS] = [
     "feathered",
     "pipelines",
     "bindgroups",
-    "bundled",
-    "rebundled",
+    "multidraws",
     "calls",
     "shadowdraws",
     "huddraws",
     "entcalls",
-    "entbundled",
-    "prebundled",
+    "skippeddraws",
 ];
 
 /// The GPU pass groups the renderer stamps, in file order.
@@ -576,6 +571,12 @@ impl FragStats {
         self.open = None;
     }
 
+    /// Whether [`Self::switch`] to `kind` ends or begins a query, which a
+    /// multi-draw run must not span.
+    pub fn switches(&self, kind: Option<Frag>) -> bool {
+        self.open != kind && self.slot.is_some()
+    }
+
     /// The draws from here on are `kind`'s (`None`: uncounted). Call with
     /// `None` before the pass ends.
     pub fn switch(&mut self, pass: &mut wgpu::RenderPass, kind: Option<Frag>) {
@@ -823,6 +824,11 @@ impl GpuGroups {
         if let Some((i, n)) = self.take(group) {
             encoder.write_timestamp(&self.ring[i].set, n);
         }
+    }
+
+    /// The group the work from here on is charged to.
+    pub fn open(&self) -> Option<Group> {
+        self.open
     }
 
     /// The pass's draws from here on are `group`'s.
