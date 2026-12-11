@@ -303,9 +303,7 @@ fn cod1_chateau_window_draws_through_its_blend() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    let Some(data) = fs.read("maps/mp/mp_chateau.bsp") else {
-        return;
-    };
+    let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
     let bsp = vcod_common::mapworld::load(&data).unwrap();
     let window = "textures/austria/transparents/cloth_blend@austriaintwindow";
     let soup = bsp
@@ -1773,9 +1771,7 @@ fn cod1_door_mid_swing_shot() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    let Some(data) = fs.read("maps/mp/mp_chateau.bsp") else {
-        return;
-    };
+    let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
     let bsp = vcod_common::mapworld::load(&data).unwrap();
     let gate = brush_model(&bsp, "targetname", "gate right");
     let shot = ("VCOD_C1_SHOTS", "mp_chateau_gate_swing.tga");
