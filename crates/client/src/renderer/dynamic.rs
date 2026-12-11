@@ -455,7 +455,7 @@ pub(super) fn ent_run(
             || e.surf != d.surf + n as u32
             || stops.contains(&Some(k + n))
             || !Rc::ptr_eq(&skins[e.surf as usize], skin)
-            || surf.bind_group != end.bind_group
+            || surf.skin != end.skin
             || surf.base_vertex != end.base_vertex
             || surf.first_index != end.first_index + end.index_count
         {
@@ -557,8 +557,8 @@ pub(super) struct VmSurface {
     /// ([`ent_run`]); a bigger one keeps each surface's indices unrebased.
     pub(super) base_vertex: i32,
     /// Its skin's index among the model's distinct skins, into
-    /// `VmModel::bind_groups` and `skin_images` where they are filled.
-    pub(super) bind_group: usize,
+    /// `VmModel::skin_images` where they are filled.
+    pub(super) skin: usize,
     /// Its index in the `model::Surface`s it was uploaded from (an empty
     /// one uploads nothing).
     pub(super) src: u32,
@@ -572,11 +572,9 @@ pub(super) struct VmModel {
     /// after a map unload resets it ([`Self::realloc`]); `None` on a
     /// dynamic model's LOD, which goes with the map.
     pub(super) mesh: Option<Rc<VmMesh>>,
-    /// One image group per distinct skin, for the casters.
-    pub(super) bind_groups: Vec<wgpu::BindGroup>,
-    /// `bind_groups`' images in the tables' buckets, index for index, which
-    /// the scene's entity records name. Both are empty on a view model
-    /// part, whose images are a map's (`VmPass::images`).
+    /// One image per distinct skin in the tables' buckets, which the
+    /// entity records name. Empty on a view model part, whose images are a
+    /// map's (`VmPass::images`).
     pub(super) skin_images: Vec<Handle>,
     pub(super) surfaces: Vec<VmSurface>,
     /// Per surface, its skin's name: the key of its material.
@@ -635,7 +633,6 @@ pub(super) struct VmPass {
     pub(super) uniform_layout: wgpu::BindGroupLayout,
     pub(super) uniform_buf: wgpu::Buffer,
     pub(super) uniform_bg: wgpu::BindGroup,
-    pub(super) skin_layout: wgpu::BindGroupLayout,
     pub(super) bone_layout: wgpu::BindGroupLayout,
     pub(super) models: Vec<Rc<VmModel>>,
     /// Per model, per surface, its material; empty until resolved against
@@ -673,7 +670,6 @@ pub(super) const MAX_DYNAMIC_INSTANCES: usize = 4096;
 pub(super) const MAX_SKINNED_INSTANCES: usize = 512;
 // mp_shipment's dynents must leave room for every entity besides them.
 const _: () = assert!(MAX_DYNAMIC_INSTANCES >= 1901 + MAX_SKINNED_INSTANCES);
-pub(crate) const DYNAMIC_INSTANCE_STRIDE: u64 = 80;
 /// Unskinned instances point at a shared identity block of this many matrices.
 pub const MAX_INSTANCE_BONES: usize = 128;
 
@@ -1150,10 +1146,9 @@ pub(super) struct DynamicPass {
     /// `projectileDLight`), queued before the fx lights.
     pub(super) entity_scene_lights: Vec<SceneLight>,
     pub(super) materials: EntityMaterials,
-    /// Each skin's image bind group, uploaded once a map for every LOD and
-    /// model that binds it; [`Renderer::unload_world`] clears it.
-    pub(super) skin_groups: HashMap<String, wgpu::BindGroup>,
-    /// The same skins' images in the tables' buckets.
+    /// Each skin's image in the tables' buckets, uploaded once a map for
+    /// every LOD and model that binds it; [`Renderer::unload_world`]
+    /// clears it.
     pub(super) skin_images: HashMap<String, Handle>,
     /// Every dynamic model LOD's and view model part's vertices and
     /// indices; [`Renderer::unload_world`] resets it.
@@ -1635,7 +1630,7 @@ impl Renderer {
         // bind white. Built in surface order, as the upload's loop
         // below reads them, so each skin's load order holds.
         for skin in drawn_skins(std::iter::once((surfaces, materials))) {
-            if self.dynamic.skin_groups.contains_key(&skin) {
+            if self.dynamic.skin_images.contains_key(&skin) {
                 continue;
             }
             let ent = self.dynamic.materials.skin(
@@ -1647,7 +1642,7 @@ impl Renderer {
                 gamma.as_ref(),
                 &skin,
             );
-            let (g, h) = match ent.reads_skin_image() {
+            let h = match ent.reads_skin_image() {
                 true => self.upload_skin(fs, &skin),
                 false => {
                     // CoD2's pak read of the colour map is marked; CoD1's
@@ -1655,10 +1650,9 @@ impl Renderer {
                     if cod2 {
                         super::prop_skin::mark_colour_map(fs, self.shader_lib.get(&skin));
                     }
-                    (self.dynamic.materials.images[0].clone(), WHITE)
+                    WHITE
                 }
             };
-            self.dynamic.skin_groups.insert(skin.clone(), g);
             self.dynamic.skin_images.insert(skin, h);
         }
         let sprites: HashMap<String, Sprite> = drawn_skins(std::iter::once((surfaces, materials)))
@@ -1669,7 +1663,7 @@ impl Renderer {
             })
             .collect();
         // the loop above bound every skin the upload draws
-        let (groups, images) = (&self.dynamic.skin_groups, &self.dynamic.skin_images);
+        let images = &self.dynamic.skin_images;
         let uploaded = upload_vm_model(
             (&self.device, &self.queue),
             &mut self.dynamic.pool,
@@ -1678,7 +1672,7 @@ impl Renderer {
             materials,
             false,
             &|skin| sprites.get(skin).copied(),
-            Some(&mut |skin| (groups[skin].clone(), images[skin])),
+            Some(&mut |skin| images[skin]),
         )?;
         let skins: Vec<_> = uploaded
             .skins
@@ -1711,16 +1705,16 @@ impl Renderer {
         Some(self.dynamic.models.len() - 1)
     }
 
-    /// A model skin's image uploaded for an entity: its group for the
-    /// casters, and its layer in the tables' buckets. Each call takes a new
-    /// layer: `DynamicPass::skin_images` dedups by name, and a reopen's
-    /// re-upload must not find the old search path's texels.
-    fn upload_skin(&mut self, fs: &Pk3Fs, skin: &str) -> (wgpu::BindGroup, Handle) {
+    /// A model skin's image uploaded for an entity: its layer in the
+    /// tables' buckets. Each call takes a new layer:
+    /// `DynamicPass::skin_images` dedups by name, and a reopen's re-upload
+    /// must not find the old search path's texels.
+    fn upload_skin(&mut self, fs: &Pk3Fs, skin: &str) -> Handle {
         let (img, levels) = self.skin_image(fs, skin);
-        let view = upload_levels(&self.device, &self.queue, skin, &img, &levels);
+        #[cfg(any(test, feature = "testing"))]
+        super::upload::upload_digest::feed_image(skin, &img, &levels);
         let gpu = (&self.device, &self.queue);
-        let h = bucket_image(&mut self.tables.images, gpu, None, &img, &levels);
-        (vm_skin_group(&self.device, &self.vm_pass, &view), h)
+        bucket_image(&mut self.tables.images, gpu, None, &img, &levels)
     }
 
     /// CoD4: the direction to the sun and each spot light that can take a
@@ -1951,10 +1945,6 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
             s7,
         ],
     });
-    let skin_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("viewmodel skin layout"),
-        entries: &[gpu_util::texture_2d(0)],
-    });
     let bone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("viewmodel bone layout"),
         entries: &[gpu_util::uniform_sized(
@@ -1976,7 +1966,6 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
         uniform_layout,
         uniform_buf,
         uniform_bg,
-        skin_layout,
         bone_layout,
         models: Vec::new(),
         skins: Vec::new(),
@@ -2109,7 +2098,6 @@ pub(super) fn create_dynamic_pass(
     camera_layout: &wgpu::BindGroupLayout,
     tables_layout: &wgpu::BindGroupLayout,
     vm: &VmPass,
-    white_view: &wgpu::TextureView,
     textures: TextureSettings,
 ) -> DynamicPass {
     // Worst case: every skinned instance at the bone cap, plus the identity block.
@@ -2161,9 +2149,7 @@ pub(super) fn create_dynamic_pass(
             view_uniform: &vm.uniform_layout,
             view_bones: &vm.bone_layout,
         },
-        &vm.skin_layout,
         textures,
-        white_view,
     );
 
     DynamicPass {
@@ -2194,7 +2180,6 @@ pub(super) fn create_dynamic_pass(
         scene_lights: Vec::new(),
         entity_scene_lights: Vec::new(),
         materials,
-        skin_groups: HashMap::new(),
         skin_images: HashMap::new(),
         pool: GeometryPool::new(device, START_VERTS, START_INDICES),
     }
@@ -2209,27 +2194,11 @@ pub(super) fn vm_uniform(model: glam::Mat4, fov_x: f32, aspect: f32) -> [f32; 32
     out
 }
 
-/// A skin image's group for `VmPass::skin_layout`.
-pub(super) fn vm_skin_group(
-    device: &wgpu::Device,
-    vm: &VmPass,
-    view: &wgpu::TextureView,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("viewmodel skin bind group"),
-        layout: &vm.skin_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(view),
-        }],
-    })
-}
-
 /// [`upload_vm_model`]'s skin binder.
-pub(super) type BindSkin<'a> = &'a mut dyn FnMut(&str) -> (wgpu::BindGroup, Handle);
+pub(super) type BindSkin<'a> = &'a mut dyn FnMut(&str) -> Handle;
 
 /// Its vertices and indices go into `pool`; `None` when nothing is
-/// drawable. `bind_skin` gives a skin name's image group and bucket handle, called
+/// drawable. `bind_skin` gives a skin name's bucket handle, called
 /// once per skin the upload binds, in surface order; `None` (a view model
 /// part) binds none. `bones` makes the view model's own bone buffer and
 /// keeps the mesh ([`VmModel::realloc`]). A
@@ -2247,7 +2216,6 @@ pub(super) fn upload_vm_model(
 ) -> Option<VmModel> {
     let mut verts: Vec<VmVert> = Vec::new();
     let mut indices: Vec<u16> = Vec::new();
-    let mut bind_groups = Vec::with_capacity(model_surfaces.len());
     let mut skin_images = Vec::with_capacity(model_surfaces.len());
     let mut bound_skins: HashMap<&str, usize> = HashMap::new();
     let mut surfaces = Vec::with_capacity(model_surfaces.len());
@@ -2263,11 +2231,9 @@ pub(super) fn upload_vm_model(
             .map(String::as_str)
             .unwrap_or_default();
         let next = bound_skins.len();
-        let bind_group = *bound_skins.entry(skin).or_insert_with(|| {
+        let skin_index = *bound_skins.entry(skin).or_insert_with(|| {
             if let Some(bind) = bind_skin.as_mut() {
-                let (g, h) = bind(skin);
-                bind_groups.push(g);
-                skin_images.push(h);
+                skin_images.push(bind(skin));
             }
             next
         });
@@ -2282,7 +2248,7 @@ pub(super) fn upload_vm_model(
             first_index: indices.len() as u32,
             index_count: surf_indices.len() as u32,
             base_vertex: if rebase { 0 } else { base as i32 },
-            bind_group,
+            skin: skin_index,
             src: src as u32,
         });
         verts.extend_from_slice(&surf_verts);
@@ -2321,7 +2287,6 @@ pub(super) fn upload_vm_model(
     Some(VmModel {
         at,
         mesh: bones.is_some().then(|| Rc::new(VmMesh { verts, indices })),
-        bind_groups,
         skin_images,
         surfaces,
         skins,

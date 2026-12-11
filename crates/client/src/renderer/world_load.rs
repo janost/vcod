@@ -1714,14 +1714,21 @@ impl Renderer {
                 fx_keys,
             )
         });
-        // a caster binds its material's colour image, under the world draw's rule
+        // a caster reads its material's colour image, under the world
+        // draw's rule: the world's own image when the world draws it
+        let images = &mut self.tables.images;
         let sun_casters = self.sun_shadow.casters(device, bsp, &soup_model, |m, p| {
             let sh = bsp
                 .materials
                 .get(usize::from(m))
                 .and_then(|m| self.shader_lib.get(&m.name));
             let rule = ImageRule::world_or_bare(&self.textures, sh);
-            upload_bundle_view(device, queue, fs, &mut bundle_views, p, rule)
+            let view = upload_bundle_view(device, queue, fs, &mut bundle_views, p, rule);
+            let key = image_buckets::ImageKey {
+                owner: image_buckets::ImageOwner::WorldColour,
+                name: p.to_string(),
+            };
+            bucket_copy(images, (device, queue), key, view.texture()).0
         });
         let cookie_bounds = soup_ranges
             .iter()
@@ -1897,7 +1904,6 @@ impl Renderer {
         self.vm_pass.cache.clear();
         self.vm_pass.skin_images.clear();
         self.model_images.clear();
-        self.dynamic.skin_groups.clear();
         self.dynamic.skin_images.clear();
     }
 
@@ -1928,7 +1934,6 @@ impl Renderer {
         self.dynamic.cod2_light = None;
         self.dynamic.cod4_light = None;
         self.dynamic.materials.clear();
-        self.dynamic.skin_groups.clear();
         self.dynamic.skin_images.clear();
         self.vm_pass.skins.clear();
         self.vm_pass.images.clear();

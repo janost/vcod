@@ -11,7 +11,8 @@
 //! prepass when it runs; each draw carries the cookies its box can reach
 //! ([`Cookies::receiver_masks`]), and its pixels test only those.
 
-use crate::renderer::gpu_util;
+use crate::renderer::tables::EntRecord;
+use crate::renderer::{CastFrame, Geometry, GeometryBufs, RunEncoder, RunKey, gpu_util};
 use glam::{Mat4, Vec3, Vec4};
 use std::ops::Range;
 use wgpu::util::DeviceExt;
@@ -299,8 +300,11 @@ fn box_mask(lookups: &[Mat4], bounds: Option<(Vec3, Vec3)>) -> u32 {
         .fold(0, |m, (i, _)| m | 1 << i)
 }
 
-/// The cookie WGSL (`cod2_cookie.wgsl`).
-pub(super) const COOKIE_WGSL: &str = include_str!("../cod2_cookie.wgsl");
+/// The cookie WGSL (`cod2_cookie.wgsl`) after the tables, which the
+/// casters read their records and instances from.
+pub(super) fn cookie_wgsl() -> String {
+    super::tables::table_shader(&[include_str!("../cod2_cookie.wgsl")])
+}
 const ATLAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// `$dynamic_shadows`' format, as the frame buffer's (0x10023110).
 const DYNAMIC_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -328,7 +332,7 @@ pub(crate) struct CasterDraw {
     pub cookie: usize,
     pub indices: Range<u32>,
     pub base_vertex: i32,
-    /// The instance's slot in `instance_buf`.
+    /// The instance's row in the instances table.
     pub instance: u32,
 }
 
@@ -363,11 +367,16 @@ pub(crate) struct Cookies {
 }
 
 impl Cookies {
-    /// `bones` is the dynamic models' bone group's layout.
-    pub fn new(device: &wgpu::Device, bones: &wgpu::BindGroupLayout) -> Self {
+    /// `tables` is the tables group's layout, `bones` the dynamic models'
+    /// bone group's.
+    pub fn new(
+        device: &wgpu::Device,
+        tables: &wgpu::BindGroupLayout,
+        bones: &wgpu::BindGroupLayout,
+    ) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cod2 cookie shader"),
-            source: wgpu::ShaderSource::Wgsl(COOKIE_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(cookie_wgsl().into()),
         });
         let texture = |label, format, usage| {
             device
@@ -434,10 +443,9 @@ impl Cookies {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cod2 cookie caster pipeline layout"),
-            bind_group_layouts: &[Some(&caster_layout), Some(bones)],
+            bind_group_layouts: &[Some(&caster_layout), Some(tables), Some(bones)],
             immediate_size: 0,
         });
-        let [vertex, instance] = crate::entity_material::vertex_layouts();
         let caster_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("cod2 cookie casters"),
             layout: Some(&layout),
@@ -445,7 +453,7 @@ impl Cookies {
                 module: &module,
                 entry_point: Some("vs_caster"),
                 compilation_options: Default::default(),
-                buffers: &[Some(vertex), Some(instance)],
+                buffers: &[Some(crate::entity_material::vertex_layout())],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
@@ -683,30 +691,33 @@ impl Cookies {
     }
 
     /// Clears the atlas, draws each cookie's casters out of the geometry
-    /// pool's `vertices` and `indices` into its tile's inner 126 texels
-    /// (`R_DrawShadowCookies`' viewport 1, 1, 126, 126) and runs `sc_blur`
-    /// rounds over the tiles.
+    /// pool `geo` into its tile's inner 126 texels (`R_DrawShadowCookies`'
+    /// viewport 1, 1, 126, 126), a multi-draw per cookie through `cf`, and
+    /// runs `sc_blur` rounds over the tiles.
     pub fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         draws: &[CasterDraw],
-        (vertices, indices): (&wgpu::Buffer, &wgpu::Buffer),
-        instance_buf: &wgpu::Buffer,
-        instance_stride: u64,
-        bones: &wgpu::BindGroup,
+        (geo, bones): (&GeometryBufs, &wgpu::BindGroup),
+        cf: &CastFrame<'_>,
     ) {
         if self.live == 0 {
             return;
         }
         {
             let mut pass = self.atlas_pass(encoder, 0, true);
-            pass.set_pipeline(&self.caster_pipeline);
-            pass.set_bind_group(1, bones, &[]);
-            pass.set_vertex_buffer(0, vertices.slice(..));
-            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.set_bind_group(1, cf.tables, &[]);
+            pass.set_bind_group(2, bones, &[]);
+            let key = RunKey {
+                pipeline: self.caster_pipeline.clone(),
+                geometry: Geometry::Pool,
+            };
+            let mut enc = RunEncoder::default();
             let mut cookie = None;
             for d in draws.iter().filter(|d| d.cookie < self.live) {
                 if cookie != Some(d.cookie) {
+                    // each cookie its own viewport and matrix
+                    cf.flush(&mut pass, &mut enc);
                     cookie = Some(d.cookie);
                     let (x, y) = tile_origin(d.cookie);
                     let inner = (COOKIE_SIZE - 2) as f32;
@@ -714,10 +725,16 @@ impl Cookies {
                     pass.set_scissor_rect(x + 1, y + 1, COOKIE_SIZE - 2, COOKIE_SIZE - 2);
                     pass.set_bind_group(0, &self.caster_bg, &[(d.cookie as u64 * SLOT) as u32]);
                 }
-                let off = u64::from(d.instance) * instance_stride;
-                pass.set_vertex_buffer(1, instance_buf.slice(off..off + instance_stride));
-                pass.draw_indexed(d.indices.clone(), d.base_vertex, 0..1);
+                let rec = EntRecord {
+                    instance: d.instance,
+                    stage: 0,
+                    image: 0,
+                    _pad: 0,
+                };
+                let at = (d.indices.clone(), d.base_vertex);
+                cf.draw_records(&mut pass, (&mut enc, geo), &key, at, std::iter::once(rec));
             }
+            cf.flush(&mut pass, &mut enc);
         }
         self.encode_blur(encoder);
     }
@@ -1255,7 +1272,8 @@ mod tests {
             eprintln!("no adapter; skipped");
             return;
         };
-        let mut c = Cookies::new(&device, &bones_layout(&device));
+        let tables = crate::renderer::tables::Tables::new(&device, &queue);
+        let mut c = Cookies::new(&device, &tables.layout, &bones_layout(&device));
         c.live = 2;
         c.settings.blur = 2;
         let clear = [128u8, 128, 128, 0];
@@ -1323,7 +1341,8 @@ mod tests {
             return;
         };
         let bones_layout = bones_layout(&device);
-        let mut c = Cookies::new(&device, &bones_layout);
+        let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
+        let mut c = Cookies::new(&device, &tables.layout, &bones_layout);
         c.settings.blur = 0;
         // corners at (+-24, +-16) rising 1 in 2 along x, at 1000 up
         let corner = |x: f32, y: f32| Vec3::new(x, y, 1000.0 + 0.5 * x);
@@ -1365,7 +1384,9 @@ mod tests {
             time_offset: 0.0,
             _pad: 0,
         };
-        let inst = init(bytemuck::bytes_of(&instance), wgpu::BufferUsages::VERTEX);
+        tables.instances.push(instance);
+        tables.ent_records.get_mut().reserve(&device, 1);
+        tables.prepare(&device);
         let storage = wgpu::BufferUsages::STORAGE;
         let bone_buf = init(
             bytemuck::cast_slice(&Mat4::IDENTITY.to_cols_array()),
@@ -1399,6 +1420,16 @@ mod tests {
         assert_eq!(cookies.len(), 1);
         let m = cookies[0].matrices;
         let mut enc = device.create_command_encoder(&Default::default());
+        let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 1));
+        draws.borrow_mut().begin();
+        let geo = GeometryBufs {
+            world: None,
+            pool: Some(crate::renderer::GeomBuf {
+                vertices: &vb,
+                indices: &ib,
+                format: wgpu::IndexFormat::Uint16,
+            }),
+        };
         c.encode(
             &mut enc,
             &[CasterDraw {
@@ -1407,11 +1438,15 @@ mod tests {
                 base_vertex: 0,
                 instance: 0,
             }],
-            (&vb, &ib),
-            &inst,
-            super::super::DYNAMIC_INSTANCE_STRIDE,
-            &bones,
+            (&geo, &bones),
+            &CastFrame {
+                tables: &tables.group,
+                records: &tables.ent_records,
+                draws: &draws,
+            },
         );
+        tables.flush(&queue);
+        draws.borrow().flush(&queue);
         queue.submit([enc.finish()]);
         let got = read_rgba(&device, &queue, c.atlas[0].texture(), (ATLAS_W, ATLAS_H));
         // the square in the tile's texels, and its depth over them
@@ -1485,7 +1520,8 @@ mod tests {
             eprintln!("no adapter; skipped");
             return;
         };
-        let mut c = Cookies::new(&device, &bones_layout(&device));
+        let tables = crate::renderer::tables::Tables::new(&device, &queue);
+        let mut c = Cookies::new(&device, &tables.layout, &bones_layout(&device));
         // two casters standing over the floor, the sun slanting in
         let sun = Vec3::new(0.3, 0.2, 1.0).normalize();
         let cands = [

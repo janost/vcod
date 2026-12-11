@@ -3,8 +3,10 @@
 // (docs/research/cod4-world.md 3.6). The pixel writes its depth plus
 // `shadowmapPolygonOffset`'s constant and its slope part times the depth's
 // summed screen derivatives; the atest variant first drops a texel under 128.
-// World surfaces and static models through `vs_cast`, entities skinned
-// through `vs_cast_entity` (alpha-tested ones into `fs_cast_entity_cut`).
+// World surfaces and static models through `vs_cast`, a cut run's first
+// instance its colour map's image handle; entities skinned through
+// `vs_cast_entity`, a draw's instances its records (tables.wgsl's
+// `ent_records`). Assembled after the tables (cod4_sunshadow::cast_source).
 
 struct Partition {
     view_proj: mat4x4<f32>,
@@ -15,16 +17,16 @@ struct Partition {
 };
 @group(0) @binding(0) var<uniform> part: Partition;
 @group(0) @binding(1) var s_cut: sampler;
-// an alpha-tested caster's colour map (binding 0 is the entities' bones)
-@group(1) @binding(1) var t_cut: texture_2d<f32>;
 
 struct CastOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) z: f32,
+    // an alpha-tested caster's colour map, an image handle
+    @location(2) @interpolate(flat) image: u32,
 };
 
-fn cast_at(clip_in: vec4<f32>, uv: vec2<f32>) -> CastOut {
+fn cast_at(clip_in: vec4<f32>, uv: vec2<f32>, image: u32) -> CastOut {
     var out: CastOut;
     var clip = clip_in;
     out.z = select(clip.z / clip.w, clip.z * part.offset.z, part.offset.z > 0.0);
@@ -35,34 +37,37 @@ fn cast_at(clip_in: vec4<f32>, uv: vec2<f32>) -> CastOut {
     clip.y -= clip.w * part.offset.w;
     out.clip = clip;
     out.uv = uv;
+    out.image = image;
     return out;
 }
 
 @vertex
-fn vs_cast(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>) -> CastOut {
-    return cast_at(part.view_proj * vec4<f32>(pos, 1.0), uv);
+fn vs_cast(
+    @builtin(instance_index) image: u32,
+    @location(0) pos: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+) -> CastOut {
+    return cast_at(part.view_proj * vec4<f32>(pos, 1.0), uv, image);
 }
 
 // An entity surface, skinned as dynamic_model.wgsl does.
-@group(1) @binding(0) var<storage, read> bones: array<mat4x4<f32>>;
+@group(2) @binding(0) var<storage, read> bones: array<mat4x4<f32>>;
 
 @vertex
 fn vs_cast_entity(
+    @builtin(instance_index) r: u32,
     @location(0) pos: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) bi: vec4<u32>,
     @location(4) bw: vec4<f32>,
-    @location(5) m0: vec4<f32>,
-    @location(6) m1: vec4<f32>,
-    @location(7) m2: vec4<f32>,
-    @location(8) m3: vec4<f32>,
-    @location(9) bone_base: u32,
 ) -> CastOut {
+    let rec = ent_records[r];
+    let inst = instances[rec.instance];
     var p = vec4<f32>(0.0);
     for (var i = 0u; i < 4u; i++) {
-        p += bw[i] * (bones[bone_base + bi[i]] * vec4<f32>(pos, 1.0));
+        p += bw[i] * (bones[inst.bone_base + bi[i]] * vec4<f32>(pos, 1.0));
     }
-    return cast_at(part.view_proj * (mat4x4<f32>(m0, m1, m2, m3) * p), uv);
+    return cast_at(part.view_proj * (inst.transform * p), uv, rec.image);
 }
 
 fn stored(z: f32) -> f32 {
@@ -76,7 +81,7 @@ fn fs_cast(in: CastOut) -> @builtin(frag_depth) f32 {
 
 @fragment
 fn fs_cast_cut(in: CastOut) -> @builtin(frag_depth) f32 {
-    let a = textureSample(t_cut, s_cut, in.uv).a;
+    let a = img(in.image, s_cut, in.uv).a;
     let z = stored(in.z);
     if (a < 128.0 / 255.0) {
         discard;
@@ -95,20 +100,7 @@ fn fs_cast_sun(in: CastOut) -> @builtin(frag_depth) f32 {
 
 @fragment @early_depth_test(greater_equal)
 fn fs_cast_sun_cut(in: CastOut) -> @builtin(frag_depth) f32 {
-    let a = textureSample(t_cut, s_cut, in.uv).a;
-    let z = stored(in.z);
-    if (a < 128.0 / 255.0) {
-        discard;
-    }
-    return z;
-}
-
-// An alpha-tested entity caster's colour map, in the entity skin layout.
-@group(2) @binding(0) var t_ent_cut: texture_2d<f32>;
-
-@fragment
-fn fs_cast_entity_cut(in: CastOut) -> @builtin(frag_depth) f32 {
-    let a = textureSample(t_ent_cut, s_cut, in.uv).a;
+    let a = img(in.image, s_cut, in.uv).a;
     let z = stored(in.z);
     if (a < 128.0 / 255.0) {
         discard;

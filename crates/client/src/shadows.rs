@@ -15,7 +15,8 @@
 //! layer hides the sun and the static layer does not, so indoor and
 //! already-shadowed points keep their baked light.
 
-use crate::renderer::gpu_util;
+use crate::renderer::tables::EntRecord;
+use crate::renderer::{CastFrame, Geometry, GeometryBufs, RunEncoder, RunKey, gpu_util};
 use glam::{Mat4, Vec3, Vec4};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -35,13 +36,16 @@ pub(crate) const SHADOW_CUT_WGSL: &str = concat!(
     include_str!("deform.wgsl")
 );
 
-/// shadow_cast.wgsl with the deforms its entity casters run.
-pub(crate) const SHADOW_CAST_WGSL: &str = concat!(
-    include_str!("shadow_cast.wgsl"),
-    include_str!("noise.wgsl"),
-    include_str!("deform_stage.wgsl"),
-    include_str!("deform.wgsl")
-);
+/// shadow_cast.wgsl after the tables, with the deforms its entity casters
+/// run over their records' stages.
+pub(crate) fn shadow_cast_wgsl() -> String {
+    crate::renderer::tables::table_shader(&[concat!(
+        include_str!("shadow_cast.wgsl"),
+        include_str!("noise.wgsl"),
+        include_str!("deform_record.wgsl"),
+        include_str!("deform.wgsl")
+    )])
+}
 
 /// Shadow map side in texels.
 const MAP_SIZE: u32 = 2048;
@@ -555,36 +559,26 @@ struct Piece {
     size: (u32, u32),
 }
 
-/// A snapshot entity surface that casts: its instance slot, index range
-/// in the geometry pool, and the image and params of its first
-/// depth-writing stage.
-pub(crate) struct EntCaster<'a> {
-    pub(crate) instance: u32,
-    pub(crate) first_index: u32,
-    pub(crate) index_count: u32,
+/// A snapshot entity surface that casts: its index range in the geometry
+/// pool, and its record: the instance, its first depth-writing stage and
+/// that stage's image.
+pub(crate) struct EntCaster {
+    pub(crate) indices: std::ops::Range<u32>,
     pub(crate) base_vertex: i32,
-    pub(crate) image: &'a wgpu::BindGroup,
-    pub(crate) params_offset: u32,
+    pub(crate) record: EntRecord,
 }
 
-/// The entity draws' shared bindings: the geometry pool's vertices and
-/// `u16` indices among them.
+/// The entity draws' shared bindings: the geometry pool and the bones.
 pub(crate) struct EntBindings<'a> {
-    pub(crate) vertices: &'a wgpu::Buffer,
-    pub(crate) indices: &'a wgpu::Buffer,
-    pub(crate) instance_buf: &'a wgpu::Buffer,
-    pub(crate) instance_stride: u64,
+    pub(crate) geo: GeometryBufs<'a>,
     pub(crate) bones: &'a wgpu::BindGroup,
-    pub(crate) params: &'a wgpu::BindGroup,
 }
 
 /// The layouts the entity caster pipeline shares with the entity pass.
 pub(crate) struct EntLayouts<'a> {
-    pub(crate) skin: &'a wgpu::BindGroupLayout,
+    pub(crate) tables: &'a wgpu::BindGroupLayout,
     pub(crate) bones: &'a wgpu::BindGroupLayout,
-    pub(crate) params: &'a wgpu::BindGroupLayout,
     pub(crate) vertex: wgpu::VertexBufferLayout<'a>,
-    pub(crate) instance: wgpu::VertexBufferLayout<'a>,
 }
 
 /// GPU timestamps around the caster passes and the mask: ms each.
@@ -1038,7 +1032,7 @@ impl ShadowPass {
 
         let cast = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shadow_cast.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(SHADOW_CAST_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(shadow_cast_wgsl().into()),
         });
         // Casters draw two-sided; the receiver's offsets handle acne.
         let depth = Some(wgpu::DepthStencilState {
@@ -1144,12 +1138,7 @@ impl ShadowPass {
         ];
         let entity_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow entity layout"),
-            bind_group_layouts: &[
-                Some(&slots_layout),
-                Some(ent.skin),
-                Some(ent.bones),
-                Some(ent.params),
-            ],
+            bind_group_layouts: &[Some(&slots_layout), Some(ent.tables), Some(ent.bones)],
             immediate_size: 0,
         });
         let entity_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1159,7 +1148,7 @@ impl ShadowPass {
                 module: &cast,
                 entry_point: Some("vs_entity"),
                 compilation_options: Default::default(),
-                buffers: &[Some(ent.vertex), Some(ent.instance)],
+                buffers: &[Some(ent.vertex)],
             },
             fragment: Some(wgpu::FragmentState {
                 module: &cast,
@@ -1432,15 +1421,16 @@ impl ShadowPass {
     /// The caster passes, before the frame's main pass: the static layer's
     /// pieces when the window or the world changed, the dynamic layer every
     /// frame.
-    /// `cut` resolves an alpha-tested caster's batch to its bindings.
+    /// `cut` resolves an alpha-tested caster's batch to its bindings; the
+    /// entities draw as multi-draws through `cf`.
     pub(crate) fn encode_maps<'a>(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         world_vertices: &wgpu::Buffer,
         casters: &Casters,
         moved_models: &[usize],
-        ents: &[EntCaster<'_>],
-        eb: &EntBindings<'_>,
+        (ents, eb): (&[EntCaster], &EntBindings<'_>),
+        cf: &CastFrame<'_>,
         cut: &dyn Fn(u32) -> Option<CutBinding<'a>>,
     ) {
         let pass_desc = |view, load, tw| wgpu::RenderPassDescriptor {
@@ -1532,22 +1522,24 @@ impl ShadowPass {
         // every deformed caster is a stage cutout: the stage deforms it
         self.draw_cuts(&mut pass, &casters.deformed.0, 0, cut, &mut None);
         if !ents.is_empty() {
-            pass.set_pipeline(&self.entity_pipeline);
             pass.set_bind_group(0, &self.slots_bg, &[0]);
+            pass.set_bind_group(1, cf.tables, &[]);
             pass.set_bind_group(2, eb.bones, &[]);
-            pass.set_vertex_buffer(0, eb.vertices.slice(..));
-            pass.set_index_buffer(eb.indices.slice(..), wgpu::IndexFormat::Uint16);
+            let key = RunKey {
+                pipeline: self.entity_pipeline.clone(),
+                geometry: Geometry::Pool,
+            };
+            let mut enc = RunEncoder::default();
             for c in ents {
-                let off = u64::from(c.instance) * eb.instance_stride;
-                pass.set_vertex_buffer(1, eb.instance_buf.slice(off..off + eb.instance_stride));
-                pass.set_bind_group(1, c.image, &[]);
-                pass.set_bind_group(3, eb.params, &[c.params_offset]);
-                pass.draw_indexed(
-                    c.first_index..c.first_index + c.index_count,
-                    c.base_vertex,
-                    0..1,
+                cf.draw_records(
+                    &mut pass,
+                    (&mut enc, &eb.geo),
+                    &key,
+                    (c.indices.clone(), c.base_vertex),
+                    std::iter::once(c.record),
                 );
             }
+            cf.flush(&mut pass, &mut enc);
         }
         self.stats.casters = ents.len();
         let ms = self.cpu_start.elapsed().as_secs_f32() * 1000.0;

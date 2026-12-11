@@ -473,8 +473,9 @@ impl Renderer {
         let Some((surface_tex, view)) = self.acquire() else {
             return;
         };
-        self.reserve_ent_records(&ent_draws);
-        self.reserve_frame_draws(&ent_draws);
+        let casters = self.frame_casters(&frame);
+        self.reserve_ent_records(&ent_draws, &casters);
+        self.reserve_frame_draws(&ent_draws, &casters);
         // the tables group binds what the frame's records and images need
         self.tables.prepare(&self.device);
         let mut encoder = self
@@ -498,8 +499,12 @@ impl Renderer {
         if let Some(g) = &self.prof_gpu {
             g.stamp(prof_slot, &mut encoder, 0);
         }
-        let (shadow_on, receivers_on_prepass) =
-            self.encode_shadow_passes(&mut encoder, &frame, (&camera, &moved), prof_slot);
+        let (shadow_on, receivers_on_prepass) = self.encode_shadow_passes(
+            &mut encoder,
+            (&frame, &casters),
+            (&camera, &moved),
+            prof_slot,
+        );
         {
             let plan = self.plan_frame(&frame, ssao_on, shadow_on);
             if let Some(flare) = self
@@ -1879,11 +1884,6 @@ impl Renderer {
             let stages = &mut self.tables.stages;
             for (sh, si, slot) in &m.animated {
                 if let Some(p) = stage_params(sh, *si, frame.time) {
-                    self.queue.write_buffer(
-                        &m.params_buf,
-                        u64::from(*slot) * ENT_STAGE_STRIDE,
-                        bytemuck::bytes_of(&p),
-                    );
                     let row = StageRecord {
                         params: p,
                         ..*stages.get(*slot)
@@ -1909,10 +1909,11 @@ impl Renderer {
     }
 
     /// Empties the entity records and grows the table to what `ent_draws`
-    /// can push this frame: each draw's stages in the scene pass and an
-    /// entity's first in the depth prepass, which the view model skips.
+    /// and `casters` can push this frame: each draw's stages in the scene
+    /// pass and an entity's first in the depth prepass, which the view
+    /// model skips, then the shadow casters' ([`FrameCasters::records`]).
     /// The stage rows a load pushed grow their table too.
-    fn reserve_ent_records(&mut self, ent_draws: &[EntDraw]) {
+    fn reserve_ent_records(&mut self, ent_draws: &[EntDraw], casters: &FrameCasters) {
         let d = &self.dynamic;
         let bound: usize = ent_draws
             .iter()
@@ -1928,15 +1929,16 @@ impl Renderer {
             .sum();
         let records = self.tables.ent_records.get_mut();
         records.truncate(0);
-        records.reserve(&self.device, bound as u32);
+        records.reserve(&self.device, (bound + casters.records()) as u32);
         self.tables.stages.reserve_rows(&self.device);
     }
 
     /// Empties the frame's draw args and grows them to what the runs can
-    /// push: each gathered lit world draw of every set and each entity
+    /// push: each gathered lit world draw of every set, each entity
     /// surface's stages once in the scene pass and once (its first stage)
-    /// in the depth prepass.
-    fn reserve_frame_draws(&mut self, ent_draws: &[EntDraw]) {
+    /// in the depth prepass, and the shadow casters' draws
+    /// ([`FrameCasters::draws`]).
+    fn reserve_frame_draws(&mut self, ent_draws: &[EntDraw], casters: &FrameCasters) {
         let world: usize = self
             .world
             .as_ref()
@@ -1953,7 +1955,7 @@ impl Renderer {
             .sum();
         let draws = self.frame_draws.get_mut();
         draws.begin();
-        draws.reserve(&self.device, (2 * world + ents) as u32);
+        draws.reserve(&self.device, (2 * world + ents + casters.draws()) as u32);
     }
 
     /// The view model's uniforms, lights and bones; returns whether it
@@ -2155,18 +2157,20 @@ impl Renderer {
     fn encode_shadow_passes(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
-        frame: &Frame,
+        (frame, casters): (&Frame, &FrameCasters),
         (camera, moved): (&[f32; CAMERA_FLOATS], &[glam::Mat4]),
         prof_slot: Option<usize>,
     ) -> (bool, bool) {
-        let shadow_on = self.encode_shadow_maps(encoder, frame, camera, moved);
+        let shadow_on = self.encode_shadow_maps(encoder, frame, (camera, moved), &casters.vc);
         if shadow_on {
             frame_write!(self, "vc_shadows maps (not sized)", 0);
         }
         if let Some(g) = &self.prof_gpu {
             g.stamp(prof_slot, encoder, 1);
         }
-        self.encode_cookies(encoder, frame);
+        if let Some(draws) = &casters.cookies {
+            self.encode_cookies(encoder, draws);
+        }
         let receivers_on_prepass = self.cookie_receivers_on_prepass();
         if !receivers_on_prepass {
             Self::encode_cookie_receivers(self.cookie_receivers(), encoder, frame, false);
@@ -2174,7 +2178,7 @@ impl Renderer {
         if let Some(g) = &self.prof_gpu {
             g.stamp(prof_slot, encoder, 2);
         }
-        self.encode_sun_shadow(encoder, frame);
+        self.encode_sun_shadow(encoder, frame, &casters.sun);
         if let Some(g) = &self.prof_gpu {
             g.stamp(prof_slot, encoder, 3);
         }

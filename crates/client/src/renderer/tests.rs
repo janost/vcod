@@ -1474,6 +1474,9 @@ fn wgsl_modules() -> Vec<(&'static str, std::borrow::Cow<'static, str>)> {
         crate::entity_material::dynamic_wgsl().into(),
     ));
     modules.push(("viewmodel", crate::entity_material::viewmodel_wgsl().into()));
+    modules.push(("cod4_sunshadow", crate::cod4_sunshadow::cast_wgsl().into()));
+    modules.push(("cod2_cookie", cod2_cookie::cookie_wgsl().into()));
+    modules.push(("shadow_cast", crate::shadows::shadow_cast_wgsl().into()));
     modules
 }
 
@@ -1504,13 +1507,10 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("sun_shafts", include_str!("../sun_shafts.wgsl")),
     ("soft_particles", include_str!("../soft_particles.wgsl")),
     ("cod4_dof", include_str!("../cod4_dof.wgsl")),
-    ("cod4_sunshadow", crate::cod4_sunshadow::CAST_WGSL),
     ("cod4_spot_blit", crate::cod4_sunshadow::SPOT_BLIT_WGSL),
     ("cod2_glow", include_str!("../cod2_glow.wgsl")),
-    ("cod2_cookie", cod2_cookie::COOKIE_WGSL),
     ("fx_cloud", fx_cloud::FX_CLOUD_WGSL),
     ("scene_copy", include_str!("../scene_copy.wgsl")),
-    ("shadow_cast", crate::shadows::SHADOW_CAST_WGSL),
     ("shadow_cut", crate::shadows::SHADOW_CUT_WGSL),
     ("shadow_mask", include_str!("../shadow_mask.wgsl")),
     (
@@ -2127,17 +2127,12 @@ fn fog_fades_within_a_mode_and_snaps_across_one() {
     assert_eq!(f.live.far, 3000.0, "the fog after a clear snaps");
 }
 
-fn vm_surface(
-    first_index: u32,
-    index_count: u32,
-    base_vertex: i32,
-    bind_group: usize,
-) -> VmSurface {
+fn vm_surface(first_index: u32, index_count: u32, base_vertex: i32, skin: usize) -> VmSurface {
     VmSurface {
         first_index,
         index_count,
         base_vertex,
-        bind_group,
+        skin,
         src: 0,
     }
 }
@@ -2319,8 +2314,8 @@ fn an_entity_run_joins_only_contiguous_surfaces_of_one_skin() {
         "an equal skin, not the same one"
     );
     let mut c = base();
-    c.0[2].bind_group = 1;
-    assert_eq!(run(&c, 0, &[None]), (2, 0, 9), "another bind group");
+    c.0[2].skin = 1;
+    assert_eq!(run(&c, 0, &[None]), (2, 0, 9), "another skin");
     let mut c = base();
     c.0[2].base_vertex = 100;
     assert_eq!(run(&c, 0, &[None]), (2, 0, 9), "another base vertex");

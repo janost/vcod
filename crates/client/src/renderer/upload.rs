@@ -102,6 +102,54 @@ pub(crate) fn bucket_image(
     })
 }
 
+/// `src`, every mip, copied on the GPU into a layer of its bucket keyed
+/// `key` (`key`'s layer when it has one already); its handle and shape.
+pub(super) fn bucket_copy(
+    images: &mut image_buckets::ImageBuckets,
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    key: image_buckets::ImageKey,
+    src: &wgpu::Texture,
+) -> (image_buckets::Handle, image_buckets::Shape) {
+    let shape = image_buckets::Shape {
+        format: src.format(),
+        width: src.width(),
+        height: src.height(),
+        mips: src.mip_level_count(),
+    };
+    let h = images.get_or_upload(device, queue, Some(key), shape, |dst, layer| {
+        let mut enc = device.create_command_encoder(&Default::default());
+        // a compressed mip copies in whole blocks: its physical size
+        let (bw, bh) = shape.format.block_dimensions();
+        for mip in 0..shape.mips {
+            enc.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: src,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: dst,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: (shape.width >> mip).max(1).next_multiple_of(bw),
+                    height: (shape.height >> mip).max(1).next_multiple_of(bh),
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        queue.submit([enc.finish()]);
+    });
+    (h, shape)
+}
+
 /// The bucket shape of `img` with an RGBA image's smaller `levels`, as
 /// [`upload_levels`] makes its texture.
 pub(super) fn image_shape(img: &Image, levels: &[Vec<u8>]) -> image_buckets::Shape {

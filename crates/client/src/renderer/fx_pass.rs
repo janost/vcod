@@ -333,6 +333,8 @@ pub(super) struct FxPass {
     pub(super) distort_pipeline: wgpu::RenderPipeline,
     pub(super) vertex_buf: wgpu::Buffer,
     pub(super) index_buf: wgpu::Buffer, // static quad pattern, MAX_FX_DRAWN * 6, u32
+    /// Group 1's: a quad's or cloud's one texture.
+    pub(super) image_layout: wgpu::BindGroupLayout,
     /// image name -> bind group; None = failed to resolve, warned already.
     pub(super) textures: HashMap<String, Option<wgpu::BindGroup>>,
     /// Draws in order, by sort first.
@@ -384,7 +386,7 @@ impl Renderer {
         resolve_fx_texture(
             &self.device,
             &self.queue,
-            &self.vm_pass.skin_layout,
+            &self.fx.image_layout,
             fs,
             images,
             image,
@@ -559,11 +561,15 @@ pub(super) fn create_fx_pass(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     camera_layout: &wgpu::BindGroupLayout,
-    texture_layout: &wgpu::BindGroupLayout,
     soft_layout: &wgpu::BindGroupLayout,
     copy_layout: &wgpu::BindGroupLayout,
     samples: u32,
 ) -> FxPass {
+    let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("fx image layout"),
+        entries: &[gpu_util::texture_2d(0)],
+    });
+    let texture_layout = &image_layout;
     let vertex_buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("fx vertices"),
         size: (MAX_FX_DRAWN * 4 * std::mem::size_of::<FxVert>()) as u64,
@@ -725,6 +731,7 @@ pub(super) fn create_fx_pass(
         textures: HashMap::new(),
         runs: Vec::new(),
         clouds: fx_cloud::CloudPass::new(device, format, camera_layout, texture_layout, samples),
+        image_layout,
     }
 }
 

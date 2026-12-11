@@ -60,10 +60,6 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
         label: None,
         entries: &entries,
     });
-    let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[gpu_util::texture_2d(0)],
-    });
     let depth = create_depth_view(&device, N, N, 4);
     let msaa = create_msaa_view(&device, SCENE_FORMAT, N, N, 4);
     let soft = crate::soft_particles::SoftParticles::new(&device, &depth, N, N, 4);
@@ -72,7 +68,6 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
         &device,
         SCENE_FORMAT,
         &camera_layout,
-        &texture_layout,
         &soft.fx_layout,
         &copy.layout,
         4,
@@ -125,7 +120,7 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
     );
     let tex_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
-        layout: &texture_layout,
+        layout: &fx.image_layout,
         entries: &[wgpu::BindGroupEntry {
             binding: 0,
             resource: wgpu::BindingResource::TextureView(&white.create_view(&Default::default())),

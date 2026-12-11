@@ -2,7 +2,8 @@
 // (world, shadow cutouts, entities, viewmodel). The module defines the
 // drawn stage's accessors `deform_kind(i)`, `deform_wave(i)` and
 // `deform_ext(i)`: record `i`'s kind, `deform` and `deform_ext`
-// (renderer::StageParams; deform_stage.wgsl over a `stage` uniform), and
+// (renderer::StageParams; deform_stage.wgsl over a `stage` uniform,
+// deform_record.wgsl over the drawn record's row), and
 // noise.wgsl rides along. Retail runs a shader's records in script order
 // on the same vertices (CoDMP.exe 0x5149b0), so each reads the position
 // and normal the one before it left.

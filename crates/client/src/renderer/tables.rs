@@ -287,8 +287,7 @@ pub struct Tables {
     /// The frame's entity records, pushed while the frame encodes, which
     /// borrows the renderer shared.
     pub ent_records: std::cell::RefCell<Table<EntRecord>>,
-    /// The frame's entity instances; the casters read it as an
-    /// instance-step vertex buffer.
+    /// The frame's entity instances.
     pub instances: Table<InstanceRaw>,
     pub ent_probes: wgpu::TextureView,
     pub grid_weights: wgpu::TextureView,
@@ -361,9 +360,7 @@ impl Tables {
             transforms,
             stages: Table::new(device, "stages table", 256, none),
             ent_records: Table::new(device, "ent records table", 1024, none).into(),
-            // a caster path can read it as an instance-step vertex buffer
-            // until it moves onto the tables
-            instances: Table::new(device, "instances table", 256, wgpu::BufferUsages::VERTEX),
+            instances: Table::new(device, "instances table", 256, none),
             ent_probes: black.cube_array.clone(),
             grid_weights: black.cube_array.clone(),
             model_volume: black.volume.clone(),

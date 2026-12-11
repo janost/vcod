@@ -476,7 +476,7 @@ impl Renderer {
                     let bg = resolve_fx_texture(
                         &self.device,
                         &self.queue,
-                        &self.vm_pass.skin_layout,
+                        &self.fx.image_layout,
                         fs,
                         images,
                         draw.image,

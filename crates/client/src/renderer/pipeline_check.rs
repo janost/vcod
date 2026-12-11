@@ -1455,8 +1455,7 @@ fn cod2_water_builds_and_draws_without_validation_errors() {
 }
 
 /// A CoD2 model's skin image uploads only where a stage reads it: a skin
-/// whose stages bind their images by path takes the white group and the
-/// white bucket image.
+/// whose stages bind their images by path takes the white bucket image.
 #[test]
 fn cod2_dynamic_skins_upload_only_what_a_stage_reads() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1470,12 +1469,9 @@ fn cod2_dynamic_skins_upload_only_what_a_stage_reads() {
     let m = model::load(&fs, "health_small").unwrap();
     r.upload_dynamic_model(&fs, &m).expect("the model uploads");
     let d = &r.dynamic;
-    let white = &d.materials.images[0];
     let mut by_path = 0;
     for model in &d.models {
         for (name, ent) in model.vm.skins.iter().zip(&model.skins) {
-            let g = &d.skin_groups[name];
-            assert_eq!(g == white, !ent.reads_skin_image(), "{name}");
             let h = d.skin_images[name];
             assert_eq!(h == WHITE, !ent.reads_skin_image(), "{name}'s handle");
             by_path += usize::from(!ent.reads_skin_image());
@@ -1503,15 +1499,9 @@ fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
     r.upload_dynamic_model(&fs, &bomb2)
         .expect("the model uploads");
     let d = &r.dynamic;
-    let white = &d.materials.images[0];
     let mut by_path = Vec::new();
     for model in &d.models {
         for (name, ent) in model.vm.skins.iter().zip(&model.skins) {
-            assert_eq!(
-                &d.skin_groups[name] == white,
-                !ent.reads_skin_image(),
-                "{name}"
-            );
             assert_eq!(
                 d.skin_images[name] == WHITE,
                 !ent.reads_skin_image(),

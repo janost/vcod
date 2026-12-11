@@ -19,15 +19,108 @@ pub(super) struct CookieReceivers<'a> {
 /// every cookie), `WorldGpu::cookie_runs`.
 pub(super) type CookieRun = (std::ops::Range<u32>, Option<(glam::Vec3, glam::Vec3)>);
 
+/// The sun shadow's depth targets a frame draws entities into: its two
+/// partitions and the spot tiles.
+const SUN_TARGETS: usize = 2 + crate::cod4_spotshadow::MAX_LIGHTS;
+
+/// The frame's entity shadow casters, listed before the frame reserves its
+/// records and draws ([`Renderer::frame_casters`]).
+#[derive(Default)]
+pub(super) struct FrameCasters {
+    /// `vc_shadows`', when it draws.
+    pub(super) vc: Vec<shadows::EntCaster>,
+    /// CoD2's cookies', when a CoD2 world is up.
+    pub(super) cookies: Option<Vec<cod2_cookie::CasterDraw>>,
+    /// CoD4's sun and spot maps'.
+    pub(super) sun: Vec<crate::cod4_sunshadow::EntityCaster>,
+    /// The most draws a CoD4 static redraw takes, 0 with no sun shadow.
+    sun_static: u32,
+}
+
+impl FrameCasters {
+    /// The records the casters can push: one per `vc_shadows` and cookie
+    /// draw, and per sun caster in each sun target.
+    pub(super) fn records(&self) -> usize {
+        self.vc.len() + self.cookies.as_ref().map_or(0, Vec::len) + self.sun.len() * SUN_TARGETS
+    }
+
+    /// The draws: one per record at most, and each sun target's static
+    /// redraw.
+    pub(super) fn draws(&self) -> usize {
+        self.records() + self.sun_static as usize * SUN_TARGETS
+    }
+}
+
 impl Renderer {
+    /// This frame's entity shadow casters, before anything encodes: the
+    /// cookies pick theirs here ([`cod2_cookie::Cookies::prepare`]).
+    pub(super) fn frame_casters(&mut self, frame: &Frame) -> FrameCasters {
+        let cookies = self.cookie_casters(frame);
+        let d = &self.dynamic;
+        let mut out = FrameCasters {
+            cookies,
+            ..Default::default()
+        };
+        let sun = d.lighting.as_ref().and_then(StaticLighting::sun);
+        if self.shadows.is_some() && self.world.is_some() && sun.is_some() {
+            // each entity surface casts through its first depth-writing stage
+            let mats = &d.materials;
+            for (i, (m, _)) in d.instances.iter().enumerate() {
+                let model = &d.models[*m];
+                for (surf, skin) in model.vm.surfaces.iter().zip(&model.skins) {
+                    let Some(st) = skin
+                        .stages
+                        .iter()
+                        .find(|st| mats.pipelines[st.pipeline].0.1)
+                    else {
+                        continue;
+                    };
+                    out.vc.push(shadows::EntCaster {
+                        indices: surf.first_index..surf.first_index + surf.index_count,
+                        base_vertex: surf.base_vertex,
+                        record: ent_record(i as u32, st.slot, st, model.vm.skin_images[surf.skin]),
+                    });
+                }
+            }
+        }
+        // every live entity's casting surfaces at its picked LOD
+        let (on, _) = self.sun_shadow_set;
+        let casters = self
+            .world
+            .as_ref()
+            .and_then(|w| w.sun_casters.as_ref())
+            .filter(|_| on && d.cod4_light.is_some());
+        if let Some(c) = casters {
+            out.sun_static = c.max_draws();
+            for (slot, (m, _)) in d.instances.iter().enumerate() {
+                let model = &d.models[*m];
+                for (surf, skin) in model.vm.surfaces.iter().zip(&model.skins) {
+                    if skin.sun_caster {
+                        out.sun.push(crate::cod4_sunshadow::EntityCaster {
+                            cut: skin.sun_cut.map(|image| match image {
+                                StageImage::Skin => model.vm.skin_images[surf.skin].0,
+                                StageImage::Own(h) => h.0,
+                            }),
+                            indices: surf.first_index..surf.first_index + surf.index_count,
+                            base_vertex: surf.base_vertex,
+                            instance: slot as u32,
+                            bounds: d.light_boxes.get(slot).copied(),
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// `vc_shadows`' uniforms and caster passes for this frame; false
     /// when it is off or the map has no world or no sun.
     pub(super) fn encode_shadow_maps(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame,
-        camera: &[f32],
-        moved: &[glam::Mat4],
+        (camera, moved): (&[f32], &[glam::Mat4]),
+        ents: &[shadows::EntCaster],
     ) -> bool {
         let (Some(sp), Some(world), Some(sun)) = (
             self.shadows.as_mut(),
@@ -88,33 +181,7 @@ impl Renderer {
             moved,
             keep.as_ref(),
         );
-        // each entity surface casts through its first depth-writing stage
         let dynamic = &self.dynamic;
-        let mats = &dynamic.materials;
-        let mut ents = Vec::new();
-        for (i, (m, _)) in dynamic.instances.iter().enumerate() {
-            let model = &dynamic.models[*m];
-            for (surf, skin) in model.vm.surfaces.iter().zip(&model.skins) {
-                let Some(st) = skin
-                    .stages
-                    .iter()
-                    .find(|st| mats.pipelines[st.pipeline].0.1)
-                else {
-                    continue;
-                };
-                ents.push(shadows::EntCaster {
-                    instance: i as u32,
-                    first_index: surf.first_index,
-                    index_count: surf.index_count,
-                    base_vertex: surf.base_vertex,
-                    image: match st.image {
-                        StageImage::Skin => &model.vm.bind_groups[surf.bind_group],
-                        StageImage::Own(h) => mats.own_group(h),
-                    },
-                    params_offset: (u64::from(st.slot) * ENT_STAGE_STRIDE) as u32,
-                });
-            }
-        }
         let moved_models: Vec<usize> = world.moved.iter().map(|&(m, _)| m).collect();
         let time = ShaderClock(frame.time);
         let cut = |b: u32| match *world.shadow_cast.get(b as usize)? {
@@ -131,33 +198,33 @@ impl Renderer {
             }
             ShadowCast::None | ShadowCast::Solid => None,
         };
+        let eb = shadows::EntBindings {
+            geo: dynamic.pool.geometry(),
+            bones: &dynamic.bone_bg,
+        };
+        let cf = CastFrame {
+            tables: &self.tables.group,
+            records: &self.tables.ent_records,
+            draws: &self.frame_draws,
+        };
         sp.encode_maps(
             encoder,
             &world.vertex_buf,
             casters,
             &moved_models,
-            &ents,
-            &shadows::EntBindings {
-                vertices: dynamic.pool.vertex(),
-                indices: dynamic.pool.index(),
-                instance_buf: self.tables.instances.buffer(),
-                instance_stride: DYNAMIC_INSTANCE_STRIDE,
-                bones: &dynamic.bone_bg,
-                params: &mats.params_bg,
-            },
+            (ents, &eb),
+            &cf,
             &cut,
         );
         true
     }
 
     /// CoD2's shadow cookies for this frame (`cod2_cookie`): picks them
-    /// off the scene's entities, draws their casters and blurs them; the
-    /// receivers follow ([`Self::encode_cookie_receivers`]).
-    pub(super) fn encode_cookies(&mut self, encoder: &mut wgpu::CommandEncoder, frame: &Frame) {
+    /// off the scene's entities and lists their casters' draws; `None` off
+    /// a CoD2 world.
+    fn cookie_casters(&mut self, frame: &Frame) -> Option<Vec<cod2_cookie::CasterDraw>> {
         let d = &self.dynamic;
-        let Some(c2) = d.cod2_light.as_ref().filter(|_| self.world.is_some()) else {
-            return;
-        };
+        let c2 = d.cod2_light.as_ref().filter(|_| self.world.is_some())?;
         // each entity's posed box over its placed parts
         let entities = if self.cookies.settings.enable {
             self.cookies.entities.len()
@@ -231,14 +298,25 @@ impl Renderer {
             }
         }
         crate::frame_prof::count(crate::frame_prof::Count::CookieDraws, draws.len());
-        self.cookies.encode(
-            encoder,
-            &draws,
-            (d.pool.vertex(), d.pool.index()),
-            self.tables.instances.buffer(),
-            DYNAMIC_INSTANCE_STRIDE,
-            &d.bone_bg,
-        );
+        Some(draws)
+    }
+
+    /// The cookies' casters `draws` ([`Self::cookie_casters`]) into their
+    /// tiles, blurred; the receivers follow
+    /// ([`Self::encode_cookie_receivers`]).
+    pub(super) fn encode_cookies(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        draws: &[cod2_cookie::CasterDraw],
+    ) {
+        let d = &self.dynamic;
+        let cf = CastFrame {
+            tables: &self.tables.group,
+            records: &self.tables.ent_records,
+            draws: &self.frame_draws,
+        };
+        let geo = d.pool.geometry();
+        self.cookies.encode(encoder, draws, (&geo, &d.bone_bg), &cf);
     }
 
     pub(super) fn cookie_receivers(&mut self) -> CookieReceivers<'_> {
@@ -358,10 +436,15 @@ impl Renderer {
 
     /// CoD4's sun shadow map for this frame's view (cod4_sunshadow), or
     /// its receivers turned off when `sm_enable` is 0 or the map casts none.
-    pub(super) fn encode_sun_shadow(&mut self, encoder: &mut wgpu::CommandEncoder, frame: &Frame) {
+    pub(super) fn encode_sun_shadow(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame,
+        ents: &[crate::cod4_sunshadow::EntityCaster],
+    ) {
         #[cfg(test)]
         let before = self.sun_shadow.redraws();
-        self.encode_sun_shadow_maps(encoder, frame);
+        self.encode_sun_shadow_maps(encoder, frame, ents);
         #[cfg(test)]
         {
             // a depth texel is 4 bytes: the partitions are 1024 square,
@@ -396,10 +479,12 @@ impl Renderer {
         }
     }
 
+    /// `ents` are [`Self::frame_casters`]' sun casters.
     pub(super) fn encode_sun_shadow_maps(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame,
+        ents: &[crate::cod4_sunshadow::EntityCaster],
     ) {
         let (on, settings) = self.sun_shadow_set;
         let world = self.world.as_ref();
@@ -408,37 +493,17 @@ impl Renderer {
             .and_then(|w| w.sun_casters.as_ref())
             .filter(|_| on && sun.is_some());
         let casters = casters.zip(world.map(|w| &w.vertex_buf));
-        // every live entity's casting surfaces at its picked LOD
         let d = &self.dynamic;
-        let mats = &d.materials;
-        let mut draws = Vec::new();
-        if casters.is_some() {
-            for (slot, (m, _)) in d.instances.iter().enumerate() {
-                let model = &d.models[*m];
-                for (surf, skin) in model.vm.surfaces.iter().zip(&model.skins) {
-                    if skin.sun_caster {
-                        draws.push(crate::cod4_sunshadow::EntityCaster {
-                            cut: skin.sun_cut.map(|image| match image {
-                                StageImage::Skin => &model.vm.bind_groups[surf.bind_group],
-                                StageImage::Own(h) => mats.own_group(h),
-                            }),
-                            indices: surf.first_index..surf.first_index + surf.index_count,
-                            base_vertex: surf.base_vertex,
-                            instance: slot as u32,
-                            bounds: d.light_boxes.get(slot).copied(),
-                        });
-                    }
-                }
-            }
-        }
         let entities = crate::cod4_sunshadow::Entities {
-            draws,
-            vertices: d.pool.vertex(),
-            indices: d.pool.index(),
-            instance_buf: self.tables.instances.buffer(),
+            draws: ents,
+            geo: d.pool.geometry(),
             bones: &d.bone_bg,
             bone_layout: &d.bone_layout,
-            image_layout: &mats.skin_layout,
+        };
+        let cf = CastFrame {
+            tables: &self.tables.group,
+            records: &self.tables.ent_records,
+            draws: &self.frame_draws,
         };
         let lod = self.cod4_lod;
         self.sun_shadow
@@ -448,7 +513,7 @@ impl Renderer {
             &self.queue,
             encoder,
             casters,
-            Some(&entities),
+            (Some(&entities), &cf),
             (frame.view_proj, frame.eye, frame.fwd, crate::camera::Z_NEAR),
             sun.unwrap_or(glam::Vec3::Z),
             &settings,
@@ -475,7 +540,7 @@ impl Renderer {
             &self.queue,
             encoder,
             casters,
-            Some(&entities),
+            (Some(&entities), &cf),
             (lights, &used),
             (frame.eye, frame.fwd, frame.time as f32),
             &self.spot_shadow_set,
