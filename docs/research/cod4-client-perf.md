@@ -47,7 +47,7 @@ writes per drawn frame:
   clouds, marks, lights handed over), `hud`, `ui`, `cull` (the vis walk),
   `gather` (visible indices gathered, ordered and uploaded, dlights),
   `build`, `acquire`, `encode`, `finish` (wgpu's `CommandEncoder::finish`,
-  section 31), `submit`.
+  section 31), `submit`. VERIFIED (ours, `frame_prof::Stage`).
 - Counts: draws in the merged list, model instances, particles, world
   triangles, visible soups, and later additions: `entdraws` (7),
   `feathered` (19), `pipelines`, `bindgroups` (21), `bundled`,
@@ -55,7 +55,8 @@ writes per drawn frame:
   `entbundled`, `prebundled` (40), `skippeddraws`, `multidraws` (53).
   Since the entity runs became multi-draws (53) the four bundle counts
   are gone; older profiles keep their columns, which `cod4_perf.py`
-  reads by the header.
+  reads by the header. VERIFIED (ours, `frame_prof::Count` and
+  `cod4_perf.py`).
 - A few frames late, GPU ms per pass group off timestamps between passes
   (needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`): `vcshadow` (vc_shadows),
   `cookies`, `sunshadow`, the main scene as `opaque` (main pass up to the
@@ -63,35 +64,41 @@ writes per drawn frame:
   (main pass after the split), `post` (post passes and HUD), and `gamma`
   (gamma and present blit). `cod4_perf.py` sums the four scene groups as
   `gpu.scene` and prints the counts of the GPU-slowest 5% of frames beside
-  the mean's. The finer in-pass groups are section 25's.
+  the mean's. VERIFIED (ours, `frame_prof.rs`'s `GPU_NAMES` and
+  `cod4_perf.py`). The finer in-pass groups are section 25's.
 - `VCOD_FRAG_STATS` (or the profile) adds a `p <frame> world ents gun
   marks fx fxsoft dlight` line: the main pass's fragment shader
   invocations by draw kind (a pipeline statistics query per run of one
   kind, `frame_prof::FragStats`). A fragment is a pixel's worth whatever
   the MSAA, so a count over the screen's pixels is its overdraw (20).
+  VERIFIED (ours, `frame_prof::FragStats`).
 
 `tools/cod4_perf.sh <outdir> <map> <secs>` runs vcod-server `--game cod4`
 with 12 shooting bots and a windowed client joined as a spectator, both in
 a loopback-only `unshare -rn`, the client in a nested `kwin_wayland
 --virtual`, and prints `tools/cod4_perf.py`'s summary (mean, p50, p95, p99
-per stage; `cod4_perf.py <outdir>` reads its `profile.txt`).
+per stage; `cod4_perf.py <outdir>` reads its `profile.txt`). VERIFIED
+(ours, the scripts).
 
 - On `dm` (the default) the spectator follows a bot, so two runs differ;
   on `war` it stands still at the spectator spot, repeatable run to run
-  (two mp_crossfire runs: GPU scene 1072 and 1019 ms). Use `war` for a GPU
-  A/B, `dm` for play.
+  (two mp_crossfire runs: GPU scene 1072 and 1019 ms). VERIFIED
+  (lavapipe, ours). Use `war` for a GPU A/B, `dm` for play.
 - Extra arguments go to `vcod`; `--exec-in-game "set <cvar> <v>"` toggles
   a setting for an A/B. `SERVER_ARGS` goes to vcod-server (`--set
   sv_cheats=1` for `setviewpos` and the cheat dvars). `BOTS=`,
-  `GAMETYPE=`, `TURN=` (36), `SIZE=` and `SWEEP=1` (25).
+  `GAMETYPE=`, `TURN=` (36), `SIZE=` and `SWEEP=1` (25). VERIFIED
+  (ours, `cod4_perf.sh`'s header).
 - `SESSION=1` runs both in the current desktop session: the client a
   window on the desktop's own display and GPU (no namespace, no nested
   kwin, whose private dbus session tripped over a desktop's portals), the
-  server on 127.0.0.1:`PORT`.
+  server on 127.0.0.1:`PORT`. VERIFIED (ours, `cod4_perf.sh`; the portal
+  trouble from the runs).
 
 The held view used throughout: mp_crossfire war, `SERVER_ARGS="--set
 sv_cheats=1"`, `--exec-in-game "setviewpos 5232 -888 180 225 0"`, the
 main street from the east end, among `cull_census`' heaviest views.
+VERIFIED (`cull_census`, ours).
 
 ## 2. Every stock map (dm, 12 bots, 640x372, 4x MSAA, 25 s, the first 5 s after the join dropped)
 
@@ -820,28 +827,33 @@ groups (`gpu.sunshadow`, `gpu.opaque`, `gpu.split`, `gpu.blend`,
 `gpu.post`) are section 1's. Then the finer groups (`frame_prof::Group`,
 `q` lines): a timestamp wherever the work changes group, in the encoder
 between passes and inside the main pass (`TIMESTAMP_QUERY_INSIDE_PASSES`),
-each span charged to the group it opened. Only groups some pass spent
-time in print:
+each span charged to the group it opened. VERIFIED (ours,
+`frame_prof::GpuGroups`). Only groups some pass spent time in print.
+VERIFIED (ours, `cod4_perf.py`).
 
 - In `gpu.opaque`: `prepass` (the depth prepass), `sky` (the main pass's
   clear and the sky), `world` (world surfaces and the static models'
   unlit and effect stages), `smodel` (the static models' lit sets,
   `fs_cod4_model`), `ents` (entity surfaces), `gun`, `marks`, `fx`,
-  `fxsoft`, `dlight`. Since 31 a CoD4 stretch of world items (the items
-  between two others or pass breaks) stamps once, under its first item's
-  group: `smodel` holds the stretches a static model opens and `world` the
-  rest, so the two split CoD4's world time by stretch, not by shader.
-  CoD2 stamps each change. On mp_crossfire the group changes 18 and 22
-  times inside the stretches of `cod4_draws_live`'s two heavy views (1086
-  and 1079 world items) and 4 times in its median view (185); on
-  mp_toujane 4 to 9 times at its twelve spawn and intermission views (38
-  to 96 world items). VERIFIED (the runs on the Renoir card, ours).
+  `fxsoft`, `dlight`. VERIFIED (ours, `frame_prof::Group`). Since 31 a
+  CoD4 stretch of world items (the items between two others or pass
+  breaks) stamps once, under its first item's group: `smodel` holds the
+  stretches a static model opens and `world` the rest, so the two split
+  CoD4's world time by stretch, not by shader. CoD2 stamps each change.
+  VERIFIED (ours, the code: `frame.rs`'s group stamp and `draw_group`).
+  On mp_crossfire the group changes 18 and 22 times inside the stretches
+  of `cod4_draws_live`'s two heavy views (1086 and 1079 world items) and 4
+  times in its median view (185); on mp_toujane 4 to 9 times at its twelve
+  spawn and intermission views (38 to 96 world items). VERIFIED (the runs
+  on the Renoir card, ours).
 - Between and after: `shadowmask`, `ssao`, `softcopy` (the feather's depth
   copy), `scenecopy` (distortion's colour copy), `dof`, `shafts`, `glow`,
-  `bloom`, `postfx`, `shock`, `hud`, `flare`.
+  `bloom`, `postfx`, `shock`, `hud`, `flare`. VERIFIED (ours,
+  `frame_prof::Group`).
 - `draws` and `prepass` are the merged list's and the prepass's draw
   counts, `frags` the main pass's fragment shader invocations (pipeline
-  statistics, `p` lines), `samples` the MSAA count.
+  statistics, `p` lines), `samples` the MSAA count. VERIFIED (ours,
+  `frame_prof.rs` and `cod4_perf.py`).
 
 Vulkan writes a timestamp at the bottom of the pipe, so a group's time
 runs from the end of the last group's work to the end of its own; draws
@@ -991,8 +1003,10 @@ binding 6; the light set carries the block's centre, not its 64 texels)
 and `cod4_block` is one `textureSampleLevel`; the static models' volume is
 a 3D texture (group 2 binding 8) read by `model_volume` in one fetch. The
 lit world pass then binds 17 images, so `renderer::device_limits` asks for
-the adapter's `max_sampled_textures_per_shader_stage`. Slots: entity t9
-408 -> 185, entity t11 440 -> 217, static model t9 190 -> 176 (current
+the adapter's `max_sampled_textures_per_shader_stage`. Since 54 both
+volumes are plain textures of the tables group (`ent_volume` at binding
+13, `model_volume` at 12). VERIFIED (ours, `tables.wgsl`). Slots: entity
+t9 408 -> 185, entity t11 440 -> 217, static model t9 190 -> 176 (current
 values in 26's table). The hardware filter weights at fixed-point
 precision, so lit models move up to 2 levels (4 on the `sweep_*` frames),
 inside the HLSL gates
@@ -2060,15 +2074,18 @@ What is left:
    run records or encodes from the same code. A bundled run binds its
    camera, bones and instance buffer itself. CoD4 only;
    `VCOD_ENT_BUNDLES=0` turns it off (`VCOD_WORLD_BUNDLES=0` was the
-   world's until the world's runs became multi-draws, 31).
+   world's until the world's runs became multi-draws, 31). VERIFIED
+   (ours, the code at the time).
 2. The profile counts `entcalls` (entity draw calls in the prepass and
    main pass, the gun's left out), `entbundled` (from a bundle) and
-   `prebundled` (prepass world draws from a bundle, 0 since the world
-   draws as multi-draw runs, 31).
+   `prebundled` (prepass world draws from a bundle). VERIFIED (ours, the
+   code at the time). `prebundled` read 0 from 31 on, since the world
+   draws as multi-draw runs. VERIFIED (ours, `frame_prof::Count` at
+   302028244).
 3. Since 2026-12-10 the entity runs draw as multi-draw runs in every
    game (53). `WorldBundles`, `bundles.rs`, `DrawSink`,
-   `VCOD_ENT_BUNDLES` and the bundle counts are gone. This section is
-   their history.
+   `VCOD_ENT_BUNDLES` and the bundle counts are gone. VERIFIED (ours,
+   the code). This section is their history.
 
 How often the lists hold (lavapipe, mp_crossfire, the last two thirds of
 each run). VERIFIED (lavapipe, ours):
@@ -3506,11 +3523,14 @@ on both machines and the spike's compile answers.
   `multi_draw_indexed_indirect` runs. The render bundles of 31 and 40
   are gone. VERIFIED (ours, the code).
 - Casters: the CoD4 sun and spot passes' static and entity casters,
-  CoD2's cookie casters and `vc_shadows` read the tables and the pool and
-  draw as runs, one encoder per depth target. A static cut run's
-  `first_instance` is its cut image's handle. The per-image skin groups
-  and the stage-parameter uniform are gone, and an entity image is held
-  once, in its bucket. VERIFIED (ours, the code).
+  CoD2's cookie casters and `vc_shadows`' entity casters read the tables
+  and the pool and draw as runs, one encoder per depth target. A static
+  cut run's `first_instance` is its cut image's handle. `vc_shadows`'
+  world cut casters still bind their batch's material group (a staged
+  one its stage group too) and draw one by one (`shadows.rs`,
+  `draw_cuts`). The entities' per-image skin groups and their
+  stage-parameter uniform are gone, and an entity image is held once, in
+  its bucket. VERIFIED (ours, the code).
 - After each of the seven tasks that changed a draw, every frame of the
   shot set (testing.md, Performance, "Shot compare") matched the base
   byte for byte, 91 of 91 on RADV and 91 of 91 on lavapipe
@@ -3705,8 +3725,9 @@ summaries):
 - The fight's and the turn's `gpu.total` stay inside the before set's
   spread (+0.48 and -0.12 ms). The fight's `opaque` rises 0.27 ms, inside
   its spread (2.92-3.51 against 3.07-3.66). VERIFIED (the runs).
-- The steps' own A/Bs put the mg60 rise at the caster step. The runs
-  step left mg60's GPU level (53.3). The caster step's A/B (master
+- The steps' own A/Bs are consistent with the mg60 rise coming from the
+  caster step, though they do not settle it. The runs step left mg60's
+  GPU level (53.3). The caster step's A/B (master
   8df0ab4f5 against it, four rounds) read mg60 `gpu.total` 10.11 -> 10.40
   and `sunshadow` 1.41 -> 1.50 ms, both inside master's spread. VERIFIED
   (live runs on the card, `tmp/bindless-1209/alt14`). The caster shaders
@@ -3751,15 +3772,19 @@ card, `tmp/results/x` and `tmp/results/x3`, each run's `verdict.txt` and
 | turn | 276-476 | 481-505 | 0.75-1.33 | 0.64-0.70 |
 | mg60 | 123-260 | 281-293 | 1.10-2.61 | 0.83-0.86 |
 
+The first step 1 run (`tmp/results/x/step1-1`) holds only its fight, so
+step 1's fight range spans five runs and its turn and mg60 ranges two.
+VERIFIED (the run directories).
+
+The second table sets the runs step (aa3fff9c8) against its base
+61823b93b, three alternated pairs (six fights a side): medians of the run
+means, `gpu.total` at its p50, the spread in brackets.
+
 | run | 61823b93b fps | runs fps | 61823b93b `e+f+s` | runs `e+f+s` | 61823b93b `gpu.total` | runs `gpu.total` |
 |---|---|---|---|---|---|---|
 | fight | 538 (495-556) | 542 (509-560) | 0.70 (0.65-0.75) | 0.71 (0.68-0.76) | 0.64 (0.55-0.65) | 0.60 (0.60-0.64) |
 | turn | 532 (507-543) | 506 (454-530) | 0.71 (0.70-0.74) | 0.75 (0.72-0.85) | 0.59 (0.57-0.63) | 0.65 (0.64-0.71) |
 | mg60 | 286 (281-306) | 288 (283-293) | 0.93 (0.84-0.94) | 0.95 (0.95-0.96) | 1.07 (1.03-1.08) | 1.09 (1.08-1.13) |
-
-The second table sets the runs step against its base, three alternated
-pairs (six fights a side): medians of the run means, `gpu.total` at its
-p50, the spread in brackets.
 
 - Step 1 left no regression. Its mg60 records in 0.83-0.86 ms, under the
   best 82275cfb9 run's 1.10, at 281-293 fps against 260 at best. The
