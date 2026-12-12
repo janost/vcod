@@ -3530,7 +3530,8 @@ on both machines and the spike's compile answers.
   one its stage group too) and draw one by one (`shadows.rs`,
   `draw_cuts`). The entities' per-image skin groups and their
   stage-parameter uniform are gone, and an entity image is held once, in
-  its bucket. VERIFIED (ours, the code).
+  its bucket. So is a lit world image no stage-path group binds (54.8).
+  VERIFIED (ours, the code).
 - After each of the seven tasks that changed a draw, every frame of the
   shot set (testing.md, Performance, "Shot compare") matched the base
   byte for byte, 91 of 91 on RADV and 91 of 91 on lavapipe
@@ -3822,3 +3823,111 @@ whole change gained anything on the card it was built for.
   run on that card before it merges.
 - The 4080's before and after pair of the whole change (54.6) is
   pending.
+- The buckets hold a third more layers than they use: a full bucket
+  doubles (54.1), so after a CoD4 world load 1.4-1.6 times the layers in
+  use are allocated (54.8.3). VERIFIED (the load logs).
+
+### 54.8 World images straight into their buckets
+
+Until 2026-12-12 a lit world stage batch built its stage path's bind
+groups, so each lit colour image lived twice: an own texture those groups
+held for the whole map and the bucket layer the tables read, copied over
+on the GPU with one submit an image. A detail map took an own texture only
+to be copied. VERIFIED (ours, the code at d5ff6475c).
+
+#### 54.8.1 What changed
+
+- Only three things bind a world stage batch's groups: the stage path's
+  draw, a `cod4_worldfx` draw and a `vc_shadows` cut through the batch's
+  first depth-writing stage when it alpha tests or its shader deforms
+  (`ShadowCast::Stage` and `Deformed`). A lit stage batch that is none of
+  them builds no groups (`world_load::reads_tables_alone`); it notes its
+  images' rule for a later load of them. VERIFIED (ours, the code).
+- A lit image loads through `upload::bundle_layer`: decoded straight into
+  its bucket layer, or copied from the load's own texture when a bind
+  group made one first. A group that asks for an image after its layer
+  gets an own texture copied from the layer at the load's end
+  (`BundleViews::fill_from_layers`), so each image decodes once. The sun
+  casters' cut images take the same path. The block-extent copy loop of a
+  bucket's growth and of these copies is one function,
+  `image_buckets::copy_layers`. VERIFIED (ours, the code).
+- Own textures stay for the stage path's draws, worldfx stages,
+  `vc_shadows` cuts, the sky, the sun and its flare, the dlight stages
+  and the marks. After a load, 37-86 are left on these four CoD4 maps
+  (3.5-9.7 MiB), from the `world images` log line. VERIFIED (the load
+  logs, `tmp/load1739/vram4`).
+- Every frame of the shot set matched master's (d5ff6475c) byte for byte:
+  91 of 91 on lavapipe, and on RADV 90 of 91 with
+  `cod11/mp_carentan_vc_shadows.tga` the odd one out; two reruns of that
+  group matched (`tmp/load1739/shots/cmp-lvp.txt`, `cmp-radv.txt`,
+  `br-radv-c1-1`, `br-radv-c1-2`). VERIFIED (the shot compares). That
+  frame differs between runs of one build. INFERRED (the reruns).
+
+#### 54.8.2 The CoD4 load
+
+Release builds of master (d5ff6475c) and the change, `tmp/load1739/ab2.sh`:
+a client joins a loopback server as a spectator at 1280x800 on the
+Renoir iGPU (RADV), one fresh process a load, the two builds alternated,
+three loads a build and map, each round of eight loads under one hold of
+the perf lock. Medians in ms; "renderer" runs from the start of the
+`world GPU state` lap to the first frame. VERIFIED (live loads,
+`tmp/load1739/ab4r`):
+
+| map | stage images master | stage images after | world GPU state master | after | renderer master | after | to the first frame master | after |
+|---|---|---|---|---|---|---|---|---|
+| mp_crossfire | 121.7 | 97.4 | 639 | 623 | 1028 | 1021 | 5446 | 5468 |
+| mp_cargoship | 63.9 | 50.4 | 459 | 451 | 808 | 808 | 4785 | 4794 |
+| mp_carentan | 97.4 | 78.6 | 738 | 718 | 1089 | 1076 | 5315 | 5325 |
+| mp_bloc | 110.1 | 87.3 | 680 | 664 | 1062 | 1033 | 4413 | 4355 |
+
+- `stage images` falls 13-24 ms on every map, and every load after sits
+  under every load before (crossfire 97.0-101.7 against 119.3-121.9,
+  cargoship 50.3-51.3 against 63.3-66.9). VERIFIED (the loads).
+- The whole load moves inside its run-to-run spread (cargoship 4738-4795
+  before, 4794-4810 after). VERIFIED (the loads).
+- The bindless work's first step had added 19-42 ms to this lap on these
+  maps (the same method, 2026-12-10, `tmp/load1209/base`); 13-24 came
+  back. VERIFIED (both sets of loads).
+
+#### 54.8.3 What the textures take
+
+The VRAM probe: both builds again with wgpu's `counters` feature, read
+`texture_memory` (the bytes wgpu-hal allocated for live textures) at the
+first frame and 240 frames on; the two reads agree. One load a build and
+map. VERIFIED (live loads, `tmp/load1739/vram4`):
+
+| map | textures master | after | `texture_memory` master MiB | after MiB | change |
+|---|---|---|---|---|---|
+| mp_crossfire | 543 | 337 | 731.5 | 696.5 | -34.9 |
+| mp_cargoship | 425 | 325 | 495.4 | 480.1 | -15.3 |
+| mp_carentan | 532 | 395 | 636.5 | 613.3 | -23.2 |
+| mp_bloc | 497 | 325 | 710.6 | 667.3 | -43.3 |
+
+- The world's buckets after the load, from the `world images` line
+  (each layer's mips in whole blocks): crossfire 666 of 1048 layers,
+  135.1 of 213.4 MiB; cargoship 272 of 392, 52.6 of 71.4; carentan 503 of
+  736, 105.2 of 142.5; bloc 518 of 796, 146.8 of 233.2. VERIFIED (the load
+  logs). The unused layers are a full bucket's doubling (54.1). INFERRED
+  (`ImageBuckets::get_or_upload`).
+
+#### 54.8.4 CoD2
+
+The same builds and method on CoD2 1.3 (`tdm`), three loads a build and
+map. Medians in ms, and the VRAM probe's `texture_memory` after one load
+each. VERIFIED (live loads, `tmp/load1739/ab2r` and `vram2`):
+
+| map | stage images master | after | renderer master | after | `texture_memory` master MiB | after MiB |
+|---|---|---|---|---|---|---|
+| mp_toujane | 43.5 | 39.7 | 511 | 501 | 458.2 | 435.7 |
+| mp_burgundy | 62.4 | 51.6 | 582 | 576 | 430.7 | 413.7 |
+| mp_carentan | 67.1 | 51.4 | 671 | 655 | 482.3 | 462.3 |
+
+- No CoD2 load got slower. The first load of the set (mp_toujane, the
+  change first) read 2316 ms to the first frame against 1196-1216 for
+  every other mp_toujane load: a cold read of the paks. VERIFIED (the
+  loads).
+- `cod2_load_profile` on lavapipe marks the same paks on both builds and,
+  with each image decoded once, prints master's texture digests for all
+  three maps. Before that, mp_toujane decoded three images twice and
+  mp_burgundy one, which moved their digests (`tmp/load1739/cod2prof-ma.log`,
+  `cod2prof-br.log`, `cod2prof-br2.log`). VERIFIED (the tool's output).
