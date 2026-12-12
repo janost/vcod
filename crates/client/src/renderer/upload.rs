@@ -149,8 +149,20 @@ pub(super) fn bundle_layer(
     let (img, levels) = decode_bundle(fs, cache, path, rule);
     #[cfg(any(test, feature = "testing"))]
     upload_digest::feed_image(path, &img, &levels);
-    let h = bucket_image(images, gpu, Some(key), &img, &levels);
-    (h, image_shape(&img, &levels))
+    let h = bucket_image(images, gpu, Some(key.clone()), &img, &levels);
+    let shape = image_shape(&img, &levels);
+    // past the bucket limit `h` is white and the image has no layer
+    if images.find(&key).is_some() {
+        let entry = cache
+            .views
+            .get_mut(path)
+            .expect("decode_bundle keeps its rule");
+        entry.layer = Some(Layer {
+            shape,
+            filled: true,
+        });
+    }
+    (h, shape)
 }
 
 /// The bucket shape of `img` with an RGBA image's smaller `levels`, as
@@ -317,7 +329,32 @@ pub(super) fn upload_bundle_view(
     if let Some(v) = cache.views.get(path).and_then(|b| b.view.clone()) {
         return v;
     }
-    // a layer [`bundle_layer`] decoded before decodes again here
+    // an image [`bundle_layer`] decoded copies from its layer at the load's
+    // end ([`BundleViews::fill_from_layers`])
+    if let Some(b) = cache.views.get_mut(path)
+        && let Some(layer) = &mut b.layer
+    {
+        let shape = layer.shape;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(path),
+            size: wgpu::Extent3d {
+                width: shape.width,
+                height: shape.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: shape.mips,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: shape.format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let v = texture.create_view(&Default::default());
+        layer.filled = false;
+        b.view = Some(v.clone());
+        return v;
+    }
     let (img, levels) = decode_bundle(fs, cache, path, rule);
     let v = upload_levels(device, queue, path, &img, &levels);
     let entry = cache
@@ -335,9 +372,7 @@ pub(super) fn claim_bundle(fs: &Pk3Fs, cache: &mut BundleViews, path: &str, rule
     if cache.views.contains_key(path) {
         return;
     }
-    cache
-        .views
-        .insert(path.to_string(), BundleImage { rule, view: None });
+    cache.views.insert(path.to_string(), BundleImage::new(rule));
     if let Some(full) = assets::resolve_bundle_image(fs, path) {
         fs.mark_read(&full);
     }
@@ -354,7 +389,7 @@ fn decode_bundle(
     let rule = cache
         .views
         .entry(path.to_string())
-        .or_insert(BundleImage { rule, view: None })
+        .or_insert(BundleImage::new(rule))
         .rule;
     let mut picmip = rule.picmip;
     let mut img = if path == "$dlight" {
@@ -450,6 +485,56 @@ impl ImageRule {
 pub(super) struct BundleImage {
     rule: ImageRule,
     pub(super) view: Option<wgpu::TextureView>,
+    /// Set once [`bundle_layer`] decoded it into its bucket layer; `filled`
+    /// false while its own texture waits for that layer's copy.
+    layer: Option<Layer>,
+}
+
+struct Layer {
+    shape: image_buckets::Shape,
+    filled: bool,
+}
+
+impl BundleImage {
+    fn new(rule: ImageRule) -> Self {
+        BundleImage {
+            rule,
+            view: None,
+            layer: None,
+        }
+    }
+}
+
+impl BundleViews<'_> {
+    /// Copies each own texture made after its image went straight into a
+    /// bucket layer from that layer, so no image decodes twice. Call once
+    /// the load has made every own texture, before anything draws.
+    pub(super) fn fill_from_layers(
+        &mut self,
+        images: &image_buckets::ImageBuckets,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+    ) {
+        for (path, b) in &mut self.views {
+            let (Some(layer), Some(view)) = (&mut b.layer, &b.view) else {
+                continue;
+            };
+            if layer.filled {
+                continue;
+            }
+            layer.filled = true;
+            let key = image_buckets::ImageKey {
+                owner: image_buckets::ImageOwner::WorldColour,
+                name: path.clone(),
+            };
+            let Some((h, shape)) = images.find(&key) else {
+                continue;
+            };
+            let mut enc = device.create_command_encoder(&Default::default());
+            let src = (images.texture(h), h.layer());
+            image_buckets::copy_layers(&mut enc, shape, src, (view.texture(), 0), 1);
+            queue.submit([enc.finish()]);
+        }
+    }
 }
 
 /// Shader-stage images used during one world load, and the texture gamma

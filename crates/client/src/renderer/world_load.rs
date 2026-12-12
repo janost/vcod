@@ -280,7 +280,7 @@ fn log_world_images(views: &BundleViews, images: &image_buckets::ImageBuckets) {
     let u = images.usage();
     let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
     log::info!(
-        "world images: {} own textures {:.1} MB; {} buckets, {} of {} layers, {:.1} of {:.1} MB",
+        "world images: {} own textures {:.1} MiB; {} buckets, {} of {} layers, {:.1} of {:.1} MiB",
         own.len(),
         mb(own_bytes),
         u.buckets,
@@ -1808,6 +1808,7 @@ impl Renderer {
             let rule = ImageRule::world_or_bare(&self.textures, sh);
             bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0
         });
+        bundle_views.fill_from_layers(&self.tables.images, (device, queue));
         log_world_images(&bundle_views, &self.tables.images);
         let cookie_bounds = soup_ranges
             .iter()
