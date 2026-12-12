@@ -671,7 +671,7 @@ mod tests {
         let mib = |batch: &FitBatch| -> Vec<u64> {
             batch
                 .iter()
-                .map(|&(_, s, n)| u64::from(n) * s.layer_bytes() >> 20)
+                .map(|&(_, s, n)| (u64::from(n) * s.layer_bytes()) >> 20)
                 .collect()
         };
         let batches: Vec<Vec<u64>> = i.fit().iter().map(mib).collect();
