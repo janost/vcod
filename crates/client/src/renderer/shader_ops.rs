@@ -418,10 +418,10 @@ pub(super) fn count(src: &str, path: &Path) -> Ops {
 /// `textureNumLevels` test of the paths that still ask it).
 fn world_subs(flags: u32, light: &str) -> Vec<(&'static str, String)> {
     vec![
-        ("mat.flags.x", format!("{flags}u")),
-        ("mat.flags.y", "0u".into()),
-        ("mat.flags.z", "0u".into()),
-        ("mat.flags.w", "15u".into()),
+        ("mat_flags.x", format!("{flags}u")),
+        ("mat_flags.y", "0u".into()),
+        ("mat_flags.z", "0u".into()),
+        ("mat_flags.w", "15u".into()),
         ("lights[sun_i].src_col.w", light.into()),
         ("camera.time_pad.w", "0.0".into()),
         ("camera.eye_fog_mode.w", "1.0".into()),
@@ -524,7 +524,7 @@ fn split_path(flags: u32, light: &str) -> Vec<(&'static str, String)> {
     subs.extend(world_subs(flags, light).into_iter().filter(|(k, _)| {
         !matches!(
             *k,
-            "mat.flags.x" | "mat.flags.y" | "lights[sun_i].src_col.w"
+            "mat_flags.x" | "mat_flags.y" | "lights[sun_i].src_col.w"
         )
     }));
     subs
@@ -568,6 +568,8 @@ fn entity_rows() -> Vec<(String, Ops)> {
     ] {
         let subs = [
             ("stage.flags", "805306368u"),
+            // the fragment stage's flags, handed on flat
+            ("in.ent.z", "805306368u"),
             ("light_sets[in.light_set].ambient.w >= -1.5", "false"),
             ("ls.ambient.w < -1.5", "true"),
             ("stage.skip[1].x > 0.5", "true"),
