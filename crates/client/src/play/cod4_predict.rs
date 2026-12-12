@@ -83,6 +83,9 @@ pub struct Cod4World {
     pub dynents: Arc<Vec<vcod_cod4::dynent::DynDef>>,
     /// The mantle clips out of these zones, which prediction mantles along.
     pub mantle: Option<&'static vcod_cod4::pmove::mantle::MantleAnims>,
+    /// The map's comworld lights, what an `ET_PRIMARY_LIGHT` rewrites
+    /// (`vcod_cod4::light_entity`).
+    pub primary_lights: Arc<Vec<vcod_cod4::map::PrimaryLight>>,
 }
 
 impl Cod4World {
@@ -158,6 +161,7 @@ impl Cod4World {
                 .collect(),
             dynents: Arc::new(vcod_cod4::dynent::defs(map, zones)),
             mantle,
+            primary_lights: Arc::new(vcod_cod4::map::primary_lights(map)),
         })
     }
 

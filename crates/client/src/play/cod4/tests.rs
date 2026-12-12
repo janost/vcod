@@ -122,6 +122,89 @@ struct AvCounts {
     quakes: Vec<crate::play::quake::Quake>,
 }
 
+/// A light entity rewrites its comworld light from its older
+/// snapshot's state to its newer one's at the frame's fraction; a light
+/// new to the snapshots, or one whose teleport bit toggled, takes its
+/// newer state alone, and an index past the map's lights writes none.
+#[test]
+fn a_light_entity_lerps_its_light_between_snapshots() {
+    use vcod_cod4::light_entity::{ET_PRIMARY_LIGHT, LightState};
+    use vcod_cod4::map::PrimaryLight;
+    use vcod_cod4::net::parse::Snapshot;
+    let base = PrimaryLight {
+        kind: vcod_cod4::primarylight::SPOT,
+        can_shadow: false,
+        exponent: 2,
+        color: [1.0; 3],
+        dir: [0.0, 0.0, -1.0],
+        origin: [0.0, 0.0, 100.0],
+        radius: 200.0,
+        cos_half_fov_outer: 0.5,
+        cos_half_fov_inner: 0.9,
+        cos_half_fov_expanded: 0.45,
+        rotation_limit: 1.0,
+        translation_limit: 0.0,
+        def: None,
+    };
+    let lights = [base.clone(), base];
+    let set = |e: &mut EntityState, name: &str, v: u32| {
+        let f = EntityState::table(ET_PRIMARY_LIGHT)
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap();
+        e.0[f.word()] = v;
+    };
+    let ent = |number, index, colour: [u8; 3], eflags| {
+        let st = LightState {
+            colour,
+            exponent: 2,
+            intensity: 1.0,
+            radius: 200.0,
+            cos_half_fov_outer: 0.5,
+            cos_half_fov_inner: 0.9,
+        };
+        let mut e = EntityState::default();
+        e.0[0] = number;
+        e.0[1] = ET_PRIMARY_LIGHT;
+        set(&mut e, "index", index);
+        set(&mut e, "lerp.eFlags", eflags);
+        for (k, w) in st.words().into_iter().enumerate() {
+            set(&mut e, &format!("lerp.u.anonymous.data[{k}]"), w);
+        }
+        e
+    };
+    let snap = |entities| Snapshot {
+        message_num: 0,
+        server_time: Msec::from_raw(0),
+        delta_num: 0,
+        base: None,
+        snap_flags: 0,
+        ps: Default::default(),
+        entities,
+        clients: Vec::new(),
+        wire: Default::default(),
+    };
+    let old = snap(vec![ent(5, 1, [255, 0, 0], 0), ent(6, 0, [255, 0, 0], 0)]);
+    let new = snap(vec![
+        ent(5, 1, [0, 0, 255], 0),
+        ent(6, 0, [0, 0, 255], EF_TELEPORT),
+        ent(7, 0, [0, 255, 0], 0),
+        ent(8, 2, [0, 255, 0], 0),
+    ]);
+    let got: Vec<(u8, [f32; 3])> = super::scene::light_slots(&lights, &old, &new, 0.5, 0)
+        .into_iter()
+        .map(|(i, s)| (i, s.colour))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (1, [0.5, 0.0, 0.5]),
+            (0, [0.0, 0.0, 1.0]),
+            (0, [0.0, 1.0, 0.0])
+        ]
+    );
+}
+
 /// `name` through the session's frame path with the zones' sounds and
 /// effects (`COD4_DIR`; `None` without it): each fired event's cues and
 /// effects, counted as `cod4_client` plays them.

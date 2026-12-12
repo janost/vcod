@@ -134,6 +134,9 @@ pub struct Scene {
     /// `cg.renderingThirdPerson`: the camera drawn instead of the eye
     /// (`play::cod4_third_person`); `None` in first person.
     pub third_person: Option<ThirdPerson>,
+    /// Each `ET_PRIMARY_LIGHT`'s light and the slot it writes this frame
+    /// ([`light_slots`]).
+    pub lights: Vec<(u8, vcod_cod4::light_entity::Slot)>,
 }
 
 impl Cod4Session {
@@ -684,6 +687,9 @@ impl Cod4Session {
                     .map(|(i, e)| (i as u32, e.origin, e.rot)),
             );
         }
+        let lights = self.world.as_ref().map_or_else(Vec::new, |w| {
+            light_slots(&w.primary_lights, old, new, frac, render_time)
+        });
         let scene = Scene {
             crosshair_hit,
             eye,
@@ -710,6 +716,7 @@ impl Cod4Session {
                 viewmodel: ["dofViewmodelStart", "dofViewmodelEnd"].map(|n| f(&new.ps, n)),
             },
             third_person,
+            lights,
         };
         if self.packet_due
             && let Err(e) = self.send_packet(origin_row)
@@ -897,6 +904,47 @@ pub(super) fn visual(
         ET_MISSILE => Visual::Model(format!("projectile:{}", weapon(ent_u32(e, "weapon"))?)),
         _ => return None,
     })
+}
+
+/// Each `ET_PRIMARY_LIGHT` in `new` as `CG_PrimaryLight` (`iw3mp.exe`
+/// 0x4346c0, cod4-world.md 3.5.2.2) rewrites its light in `lights`: from
+/// its state in `old` (its new one when it is new to the snapshots or
+/// its teleport bit toggled) to `new`'s at `frac`, its trajectories at
+/// `time`.
+pub(super) fn light_slots(
+    lights: &[vcod_cod4::map::PrimaryLight],
+    old: &Snapshot,
+    new: &Snapshot,
+    frac: f32,
+    time: i32,
+) -> Vec<(u8, vcod_cod4::light_entity::Slot)> {
+    use vcod_cod4::light_entity::{ET_PRIMARY_LIGHT, LightState, client_slot};
+    let state = |e: &EntityState| {
+        LightState::from_words(std::array::from_fn(|k| {
+            ent_u32(e, &format!("lerp.u.anonymous.data[{k}]"))
+        }))
+    };
+    new.entities
+        .iter()
+        .filter(|e| e.etype() == ET_PRIMARY_LIGHT)
+        .filter_map(|e| {
+            let index = ent_u32(e, "index");
+            let base = lights.get(index as usize)?;
+            let to = state(e);
+            let from = old
+                .entities
+                .iter()
+                .find(|p| p.number() == e.number() && p.etype() == e.etype())
+                .filter(|p| {
+                    (ent_u32(p, "lerp.eFlags") ^ ent_u32(e, "lerp.eFlags")) & EF_TELEPORT == 0
+                })
+                .map_or(to, state);
+            let angles = trajectory(e, "apos").evaluate_f32(time).to_array();
+            let origin = trajectory(e, "pos").evaluate_f32(time).to_array();
+            let slot = client_slot(base, &from, &to, frac, angles, origin);
+            Some((u8::try_from(index).ok()?, slot))
+        })
+        .collect()
 }
 
 /// Whether an entity lerps between its two snapshots: its older state is

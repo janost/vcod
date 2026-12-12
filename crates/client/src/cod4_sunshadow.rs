@@ -246,11 +246,13 @@ fn nearest_sun_first(indices: &mut Vec<u32>, w: &vcod_common::mapworld::MapWorld
 }
 
 /// What a spot tile's cached static depth was drawn for: the casters,
-/// the light, `r_spotLightSModelShadows` and the polygon offset's bits.
+/// the light and its view's bits (a light entity moves it),
+/// `r_spotLightSModelShadows` and the polygon offset's bits.
 #[derive(Clone, Copy, PartialEq)]
 struct SpotStatic {
     casters: u64,
     light: usize,
+    view_proj: [u32; 16],
     smodels: bool,
     offset: [u32; 2],
 }
@@ -1314,6 +1316,7 @@ impl SunShadowPass {
             let key = SpotStatic {
                 casters: c.id,
                 light: e.light,
+                view_proj: v.view_proj.to_cols_array().map(f32::to_bits),
                 smodels: settings.smodels,
                 offset: [
                     settings.offset_bias.to_bits(),

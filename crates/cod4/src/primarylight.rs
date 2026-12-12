@@ -174,6 +174,8 @@ mod tests {
             cos_half_fov_outer: 0.0,
             cos_half_fov_inner: 0.0,
             cos_half_fov_expanded: 0.0,
+            rotation_limit: 1.0,
+            translation_limit: 0.0,
             def: None,
         }
     }

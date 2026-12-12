@@ -825,6 +825,9 @@ pub(super) struct Cod4EntityLight {
     pub(super) sets: Vec<GpuLightSet>,
     blocks: Vec<[[u8; 4]; 64]>,
     identity: u32,
+    /// A light entity changed [`Self::lights`] since the last
+    /// [`Self::frame_sets`], which packs every set again.
+    pub(super) repack: bool,
 }
 
 /// A lookup's lighting origin and world box, by their bits: the lighter is
@@ -853,6 +856,7 @@ impl Cod4EntityLight {
             sets: Vec::new(),
             blocks: Vec::new(),
             identity: 0,
+            repack: false,
         }
     }
 
@@ -903,7 +907,7 @@ impl Cod4EntityLight {
         identity_light: f32,
     ) -> std::ops::Range<usize> {
         let last = entity_light::COD4_VOLUME_BLOCKS - 2;
-        let repack = identity_light.to_bits() != self.identity;
+        let repack = std::mem::take(&mut self.repack) || identity_light.to_bits() != self.identity;
         self.identity = identity_light.to_bits();
         // by key, built at the first set whose place in the list moved
         let mut by_key: Option<BitsMap<LightKey, usize>> = None;
