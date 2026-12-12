@@ -13,7 +13,7 @@ use bytemuck::{Pod, Zeroable};
 use super::cod2::{MaterialUniform, SunUniform, lightmap_weights, specularity_map};
 use super::dynamic::{InstanceRaw, Written};
 use super::gpu_caps::{MAX_BUCKETS, MAX_PROBES};
-use super::image_buckets::{FixedImage, ImageBuckets, Shape};
+use super::image_buckets::{FixedImage, ImageBuckets, Shape, Usage};
 use super::stage::StageParams;
 
 /// `prelude.wgsl`: the directives every shader that reads the group opens with.
@@ -475,6 +475,23 @@ impl Tables {
         self.bound_probes = probes.len();
         self.stale = false;
         self.images.clear_dirty();
+    }
+
+    /// Shrinks the image buckets to their use (`ImageBuckets::fit_plan`),
+    /// a batch at a time: after each batch but the last the group lets go
+    /// of the old arrays and the GPU finishes, so they are freed before the
+    /// next batch allocates. What the buckets held before; `None` once a
+    /// load.
+    pub fn fit_images(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Usage> {
+        let (before, batches) = self.images.fit_plan()?;
+        for (i, batch) in batches.iter().enumerate() {
+            self.images.fit_batch(device, queue, batch);
+            if i + 1 < batches.len() {
+                self.rebuild(device);
+                let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            }
+        }
+        Some(before)
     }
 
     /// Grows the world's tables to the rows a map load pushed, before the

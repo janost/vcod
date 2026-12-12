@@ -2024,6 +2024,30 @@ impl Renderer {
         self.dynamic.skin_images.clear();
     }
 
+    /// The load's end, at its first frame in game, once the level's
+    /// prewarm has placed its images: shrinks the image buckets to their
+    /// use (`Tables::fit_images`). Only the first call after a load does
+    /// anything.
+    pub fn finish_load(&mut self) {
+        let t0 = std::time::Instant::now();
+        let Some(before) = self.tables.fit_images(&self.device, &self.queue) else {
+            return;
+        };
+        let after = self.tables.images.usage();
+        let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
+        log::info!(
+            "image buckets fit: {} buckets, {} of {} layers to {}, {:.1} of {:.1} MiB to {:.1}, in {:.1} ms",
+            after.buckets,
+            before.layers,
+            before.capacity,
+            after.capacity,
+            mb(before.bytes),
+            mb(before.capacity_bytes),
+            mb(after.capacity_bytes),
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+
     /// Drops the map and every model uploaded for it; the old map's
     /// `ModelHandle`s go stale and draw nothing.
     pub fn unload_world(&mut self) {
