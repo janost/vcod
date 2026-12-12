@@ -3999,14 +3999,19 @@ prewarm about a third of the buckets' layers were spare (54.8.3).
 VERIFIED (the load logs). Since 0497a4c03 the load's first frame in game
 shrinks them. VERIFIED (ours, the code):
 
-- `ImageBuckets::fit` acts on each bucket whose spare layers hold 1 MiB
-  or more (`FIT_MIN_SPARE`). It makes an array of the bucket's used
-  layers and copies them over, every mip. All these copies go in one
-  encoder and one submit. It runs once a reset.
-- The tables group is the only holder of a bucket's view. The fit marks
-  the buckets dirty, and the next frame's `Tables::prepare` rebuilds the
-  group. Each copy reads an old array and writes a new one. No texture is
-  both a source and a destination in that encoder.
+- `ImageBuckets::fit_plan` picks each bucket whose spare layers hold
+  1 MiB or more (`FIT_MIN_SPARE`). `fit_batch` makes an array of a
+  bucket's used layers and copies them over, every mip. It runs once a
+  reset.
+- The buckets go in batches, largest first, each at most 64 MiB of new
+  arrays (`FIT_BATCH`). A bucket over that is a batch alone. Each batch
+  is one encoder and one submit. Between batches `Tables::fit_images`
+  rebuilds the tables group and waits on `device.poll`, so the batch's
+  old arrays are freed before the next batch makes its arrays.
+- The tables group is the only holder of a bucket's view. After the last
+  batch the buckets are dirty, and the next frame's `Tables::prepare`
+  rebuilds the group. Each copy reads an old array and writes a new one.
+  No texture is both a source and a destination in one encoder.
 - `Renderer::finish_load` calls the fit. The app calls it on each frame
   in game, after the frame's draw, on the test that ends the load
   profile. The first such frame comes after the world load and the level
@@ -4032,23 +4037,36 @@ shrinks them. VERIFIED (ours, the code):
   `cmp-lavapipe.txt`). The fit ran 49 times in the RADV run and 27 in the
   lavapipe one (`shots/fits.log`). VERIFIED (the shot compares).
 
-The peak. Until the GPU has run the copies, the old arrays and the new
-ones are both alive. A probe build with wgpu's `counters` feature read
-`texture_memory` before the fit, right after its submit and 240 frames
-on. VERIFIED (live loads, `tmp/bucket-fit-1212/vram`):
+The peak. Until the GPU has run a copy, its old array and its new one
+are both alive. A probe build with wgpu's `counters` feature read
+`texture_memory` before the fit, after each submit, after each wait and
+240 frames on. "One submit" is 0497a4c03, all buckets in one batch
+(`tmp/bucket-fit-1212/vram`, two crossfire loads and one bloc load).
+"Batched" is the 64 MiB batches (`tmp/bucket-fit-1212/vram2`, three
+loads a map). Every load of a map read the same bytes. MiB, and the fit's
+own time in ms. VERIFIED (live loads, the probes):
 
-| map | before MiB | after the submit | 240 frames on |
-|---|---|---|---|
-| mp_crossfire | 696.5 | 1040.3 | 536.3 |
-| mp_bloc | 667.3 | 1008.2 | 548.2 |
+| map | before | peak, one submit | peak, batched | 240 frames on | fit, one submit | fit, batched |
+|---|---|---|---|---|---|---|
+| mp_crossfire | 696.5 | 1040.3 | 778.3 | 536.3 | 14.7-15.2 | 34.9-37.8 |
+| mp_bloc | 667.3 | 1008.2 | 753.2 | 548.2 | 12.8 | 32.4-35.0 |
 
-- The peak is 341-344 MiB over the load's own figure, the size of the
-  new arrays. Two crossfire loads read the same bytes. VERIFIED (the
-  probe). It lasts until wgpu frees the old arrays after the GPU has run
-  the copies. How long that takes is not measured. INFERRED. The
-  settled figure is 119-160 MiB under the load's. The fit lines count
-  100-133 MiB. INFERRED: the difference is the allocator's padding of
-  each array.
+- One submit raised `texture_memory` 341-344 MiB over the load's own
+  figure, the size of all the new arrays at once. The batches hold it to
+  82-86 MiB over, the first batch: the largest bucket alone (72.7 MiB of
+  new layers on mp_crossfire, 76.3 on mp_bloc). VERIFIED (the probes).
+- After each wait `texture_memory` falls by the batch's old arrays, so
+  wgpu 31 frees a dropped texture on a waited poll once the group that
+  held its view is gone. VERIFIED (the probes). Five batches on both
+  maps.
+- The batches and their waits cost about 20 ms more on the main
+  thread. The lap of the first frame in game read 47-55 ms against 30-40
+  for one submit on the probe builds. VERIFIED (the loads). The probe
+  build counts every allocation, so its times may run a little high.
+  INFERRED.
+- The settled figure is 119-160 MiB under the load's either way. The fit
+  lines count 100-133 MiB. INFERRED: the difference is the allocator's
+  padding of each array.
 - The bytes before the fit match 54.8.3's figures for the change there
   (696.5 and 667.3). VERIFIED (both probes).
 
@@ -4083,7 +4101,9 @@ changed. VERIFIED (live loads, `tmp/bucket-fit-1212/f4`):
   buckets under the floor. VERIFIED (the fit lines). These counts include
   the prewarm's entity images. They exceed 54.8.3's world-only counts.
 - It costs 6-14 ms once, in the lap of the first frame in game. Within a
-  map its spread is under 1 ms. VERIFIED (the loads).
+  map its spread is under 1 ms. VERIFIED (the loads). That was the
+  fit in one submit; the batches add about 20 ms (the peak, above).
+  VERIFIED (the probe loads).
 - mp_cargoship's 49 ms is in `cod4 handshake to the gamestate` and the
   map's zones, before the renderer. Its `world GPU state` and prewarm
   laps match master's. VERIFIED (the load profiles). It is noise.
