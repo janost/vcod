@@ -4011,10 +4011,18 @@ shrinks them. VERIFIED (ours, the code):
   in game, after the frame's draw, on the test that ends the load
   profile. The first such frame comes after the world load and the level
   prewarm: CoD1's `prewarm_level`, CoD2's level models in the first scene
-  step, CoD4's `Cod4Client::prewarm`. In the CoD2 load logs the fit's
-  line follows the `cod2 level models` lap.
+  step, CoD4's `Cod4Client::prewarm`.
+- A renderer rebuilt in game (`App::rebuild_renderer`) loads the world
+  into new buckets, so its first frame in game fits them again. The
+  prewarm runs first there too. On CoD1 the rebuild comes from
+  `vid_restart`, which goes on in the same call to `restart_cgame` and
+  its `prewarm_level`. CoD2's `reset_render` makes the next scene step
+  load the level models again, before that frame's draw. CoD4's rebuild
+  calls `cod4_prewarm` itself.
 - A frame drawn without a session never fits: the map viewer and the
   shot tests keep the doubled buckets.
+- In the CoD2 load logs the fit's line follows the `cod2 level models`
+  lap (`tmp/bucket-fit-1212/f2`). VERIFIED (the load logs).
 - Growth still doubles. An image placed after the fit doubles its bucket
   again.
 - With a scratch edit that fits before each renderer's first frame builds
@@ -4023,6 +4031,26 @@ shrinks them. VERIFIED (ours, the code):
   on RADV and 91 of 91 on lavapipe (`tmp/bucket-fit-1212/shots/cmp-radv.txt`,
   `cmp-lavapipe.txt`). The fit ran 49 times in the RADV run and 27 in the
   lavapipe one (`shots/fits.log`). VERIFIED (the shot compares).
+
+The peak. Until the GPU has run the copies, the old arrays and the new
+ones are both alive. A probe build with wgpu's `counters` feature read
+`texture_memory` before the fit, right after its submit and 240 frames
+on. VERIFIED (live loads, `tmp/bucket-fit-1212/vram`):
+
+| map | before MiB | after the submit | 240 frames on |
+|---|---|---|---|
+| mp_crossfire | 696.5 | 1040.3 | 536.3 |
+| mp_bloc | 667.3 | 1008.2 | 548.2 |
+
+- The peak is 341-344 MiB over the load's own figure, the size of the
+  new arrays. Two crossfire loads read the same bytes. VERIFIED (the
+  probe). It lasts until wgpu frees the old arrays after the GPU has run
+  the copies. How long that takes is not measured. INFERRED. The
+  settled figure is 119-160 MiB under the load's. The fit lines count
+  100-133 MiB. INFERRED: the difference is the allocator's padding of
+  each array.
+- The bytes before the fit match 54.8.3's figures for the change there
+  (696.5 and 667.3). VERIFIED (both probes).
 
 Why the floor. A fit of every bucket with a spare layer copied about 75
 buckets. It took 13-63 ms on the main thread (`tmp/bucket-fit-1212/ab4`),
