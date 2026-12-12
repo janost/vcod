@@ -494,7 +494,7 @@ pub(super) struct StageBatch {
     /// lit draw nothing reads them for ([`StageBatch::groups`]).
     pub(super) groups: Option<(AnimFrames, AnimFrames)>,
     /// A CoD2 lit draw: the main pass draws it through `WorldGpu::cod2`
-    /// in place of the stage; every other pass keeps the stage.
+    /// in place of the stage.
     pub(super) cod2: Option<cod2::LitBind>,
     /// A CoD4 feathered or distortion stage: the main pass draws it
     /// through `Renderer::world_fx` past the frame's split.
@@ -1066,9 +1066,16 @@ impl StageBatch {
         self.bias.then_some(self.form)
     }
 
+    /// Whether the main pass binds this batch's stage groups
+    /// (`Renderer::emit_world_draw`): a `cod4_worldfx` stage, or a stage no
+    /// lit draw takes. `lit_world` is a CoD2 or CoD4 lit world.
+    pub(super) fn draws_by_groups(&self, lit_world: bool) -> bool {
+        self.fx != cod4_worldfx::WorldFx::None || !(lit_world && self.cod2.is_some())
+    }
+
     /// The stage path's groups, which the stage draw, a `cod4_worldfx`
-    /// draw and a `vc_shadows` cut bind; only a lit draw that is none of
-    /// those goes without (`load_world`).
+    /// draw and a `vc_shadows` cut bind; the load checks each batch they
+    /// bind has them (`world_load::groups_wanted`).
     pub(super) fn groups(&self) -> (&AnimFrames, &AnimFrames) {
         let (mat, stage) = self
             .groups

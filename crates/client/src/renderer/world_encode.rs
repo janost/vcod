@@ -50,9 +50,7 @@ pub(super) fn reads_records(world: &WorldGpu, kind: DrawRef) -> bool {
         return false;
     };
     let sb = &world.stage_batches[i as usize];
-    world.cod2.is_some()
-        && sb.fx == cod4_worldfx::WorldFx::None
-        && sb.cod2.is_some_and(|l| !l.water)
+    !sb.draws_by_groups(world.cod2.is_some()) && sb.cod2.is_some_and(|l| !l.water)
 }
 
 /// Whether an entity surface on `skin` takes the depth prepass: its
