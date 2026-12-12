@@ -115,7 +115,8 @@ pub enum Count {
     /// Entity draw calls in the depth prepass and the main scene pass,
     /// the viewmodel's left out (cod4-client-perf.md 40).
     EntCalls,
-    /// Draws skipped because the frame's indirect args were past their reserve.
+    /// Draws skipped because the frame's indirect args or entity records
+    /// were past their reserve.
     SkippedDraws,
 }
 

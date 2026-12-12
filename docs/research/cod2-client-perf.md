@@ -778,13 +778,14 @@ the same on every map.
 
 vcod builds them once the same way (`vcod_cod2::lightgrid::weight_cubes`)
 and uploads them as B8G8R8A8 (the bytes as retail lays them out) into a
-two-layer cube array, group 3 binding 7
-(`entity_material::grid_weight_cubes`). `cod2_model.wgsl`'s
-`probe_grid_cubes` samples it for every `lprobe*` pixel, entities and the
-view weapon. The per-vertex fallbacks (`gl_lighting`'s probe set, the view
-weapon's vertex light) keep the computed eased weights (`probe_grid`).
-VERIFIED (code). The sampler is linear, clamped; which filter retail's
-code sampler 5/6 sets was not read. INFERRED.
+two-layer cube array, the tables group's `grid_weights` at binding 11
+(`entity_material::grid_weight_cubes`, `renderer/tables.rs`).
+`cod2_model.wgsl`'s `probe_grid_cubes` samples it for every `lprobe*`
+pixel, entities and the view weapon. The per-vertex fallbacks
+(`gl_lighting`'s probe set, the view weapon's vertex light) keep the
+computed eased weights (`probe_grid`). VERIFIED (code). The sampler is
+linear, clamped; which filter retail's code sampler 5/6 sets was not read.
+INFERRED.
 
 What moves. A texel holds the eased weights at its centre rounded to
 1/255 (`floor(w * 255 + 0.5)`), and the filter reads them linearly between

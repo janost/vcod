@@ -465,7 +465,7 @@ impl Renderer {
         let mut prof = crate::frame_prof::span(crate::frame_prof::Stage::Cull);
         self.cull_and_gather(&frame, &lod_view, t0, &mut prof);
         let hud_quads = self.upload_hud_text(&frame);
-        self.upload_entities(&frame);
+        self.upload_entities(&frame, vm.as_ref());
         self.relight_props();
         let draw_vm = self.upload_view_model(&frame, vm.as_ref());
         let ent_draws = self.frame_ent_draws(&frame, draw_vm);
@@ -1876,10 +1876,11 @@ impl Renderer {
         }
     }
 
-    /// The entities' animated stage params, lights, instances and bones.
-    fn upload_entities(&mut self, frame: &Frame) {
-        // Instance i is row i of the instances table.
-        if !self.dynamic.instances.is_empty() {
+    /// The animated stage params of the entities and the view model, then
+    /// the entities' lights, instances and bones.
+    pub(super) fn upload_entities(&mut self, frame: &Frame, vm: Option<&VmDraw>) {
+        let vm_draws = vm.is_some() && !self.vm_pass.models.is_empty();
+        if vm_draws || !self.dynamic.instances.is_empty() {
             let m = &self.dynamic.materials;
             let stages = &mut self.tables.stages;
             for (sh, si, slot) in &m.animated {
@@ -1891,6 +1892,9 @@ impl Renderer {
                     stages.set(*slot, row);
                 }
             }
+        }
+        // Instance i is row i of the instances table.
+        if !self.dynamic.instances.is_empty() {
             // the spans that changed since the last write
             let lights = self.write_entity_lights();
             let instances = &mut self.tables.instances;

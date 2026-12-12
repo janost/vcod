@@ -1115,8 +1115,7 @@ impl<'a> Cod2Builder<'a> {
                     pages: [image_buckets::LIGHTMAP_WEIGHTS.0; 4],
                     probe: self.probe_index(probe),
                     light: self.light_row(SUN_KEY),
-                    volume: 0,
-                    _pad: 0,
+                    _pad: [0; 2],
                 };
                 let i = self.push_lighting(rec, SUN_KEY);
                 self.water_records.insert(probe, i);
@@ -1128,7 +1127,7 @@ impl<'a> Cod2Builder<'a> {
 
     /// CoD4 water `name`'s height map in its own image, made and kept
     /// for the frame's update, and its mips; `None` when the map stores no
-    /// spectrum for it.
+    /// spectrum for it or the image buckets are full.
     fn cod4_water_map(&mut self, name: &str) -> Option<(Handle, u32)> {
         let (_, w) = self.waters.iter().find(|(n, _)| n == name)?;
         let setup =
@@ -1145,6 +1144,11 @@ impl<'a> Cod2Builder<'a> {
             self.tables
                 .images
                 .get_or_upload(self.device, self.queue, None, shape, |_, _| {});
+        // past the bucket limit the place is the fixed white image, which
+        // the sim's writes must not touch
+        if image == image_buckets::WHITE {
+            return None;
+        }
         let mut sim = Cod4WaterSim {
             setup,
             image,
@@ -1176,8 +1180,7 @@ impl<'a> Cod2Builder<'a> {
             pages: [image_buckets::LIGHTMAP_WEIGHTS.0; 4],
             probe: self.probe_index(probe),
             light: self.light_row(light),
-            volume: 1,
-            _pad: 0,
+            _pad: [0; 2],
         }
     }
 
@@ -1319,8 +1322,7 @@ impl<'a> Cod2Builder<'a> {
             pages: [l0, l1, l0, image_buckets::LIGHTMAP_WEIGHTS.0],
             probe: 0,
             light: self.light_row(SUN_KEY),
-            volume: 0,
-            _pad: 0,
+            _pad: [0; 2],
         }
     }
 
@@ -1743,8 +1745,7 @@ impl<'a> Cod2Builder<'a> {
             pages: pages.map(|h| h.0),
             probe: self.probe_index(probe),
             light: self.light_row(light),
-            volume: 0,
-            _pad: 0,
+            _pad: [0; 2],
         }
     }
 }
@@ -2438,7 +2439,7 @@ pub(super) mod tests {
     pub(in crate::renderer) fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
         // GL binds a texture to one sampler, which sample_image's
         // per-mode samplers break, here as in every stage pipeline
-        let adapter = super::super::headless::test_adapter(super::super::headless::Need::NotGl)?;
+        let adapter = super::super::headless::test_adapter()?;
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("cod2 test device"),
             required_features: super::super::gpu_caps::required_features(),

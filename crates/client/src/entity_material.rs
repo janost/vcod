@@ -315,17 +315,6 @@ impl EntSkin {
 /// - 0.5 adds nothing).
 const DEFAULT_MAPS: [Handle; 3] = [FLAT_NORMAL, BLACK, FLAT_NORMAL];
 
-/// The entity material stages a map takes, a row of `Tables::stages` each.
-const MAX_ENT_STAGES: u32 = 1024;
-
-/// The slots a skin of `stages` stages takes from `next` under `cap`, all
-/// or none: a skin that does not fit draws as the implicit one and takes
-/// no slot.
-fn stage_slots(next: u32, stages: usize, cap: u32) -> Option<std::ops::Range<u32>> {
-    let end = next.checked_add(u32::try_from(stages).ok()?)?;
-    (end <= cap).then_some(next..end)
-}
-
 /// A stage's blend pair, depth write, depth test and whether a world
 /// entity's draw culls back faces (`Material::entity_cull`).
 pub(crate) type EntPipelineKey = (Option<(BlendFactor, BlendFactor)>, bool, DepthFunc, bool);
@@ -544,10 +533,7 @@ impl EntityMaterials {
     /// reloads them too).
     pub(crate) fn clear(&mut self) {
         if self.next_slot > 1 {
-            log::info!(
-                "entity materials: {} of {MAX_ENT_STAGES} stage slots used",
-                self.next_slot
-            );
+            log::info!("entity materials: {} stage slots used", self.next_slot);
         }
         self.by_skin.clear();
         self.loaded.clear();
@@ -620,9 +606,8 @@ impl EntityMaterials {
     }
 
     /// Whether `skin`'s draw may read the surface's skin image, before
-    /// [`Self::skin`] builds it: a `$texturename` stage, no stage, or more
-    /// stages than the slots left now (the plain fallback). The material
-    /// waits in `loaded` for [`Self::skin`].
+    /// [`Self::skin`] builds it: a `$texturename` stage, or no stage (the
+    /// plain fallback). The material waits in `loaded` for [`Self::skin`].
     pub(crate) fn may_read_skin_image(
         &mut self,
         fs: &dyn AssetSource,
@@ -638,7 +623,6 @@ impl EntityMaterials {
             .entry(skin.to_string())
             .or_insert_with(|| load(fs, lib, skin, warns));
         sh.stages.is_empty()
-            || stage_slots(self.next_slot.max(1), sh.stages.len(), MAX_ENT_STAGES).is_none()
             || sh.stages.iter().any(|st| {
                 matches!(&st.bundles[0].image, ImageRef::Path(p) if p.eq_ignore_ascii_case(TEXTURE_NAME))
             })
@@ -654,17 +638,13 @@ impl EntityMaterials {
         lib: &MaterialLib,
         skins: &[String],
     ) -> Vec<EntPipelineKey> {
-        let mut slot = self.next_slot.max(1);
         let mut keys = Vec::new();
         for skin in skins
             .iter()
             .filter(|s| !self.by_skin.contains_key(s.as_str()))
         {
             let sh = load(fs, lib, skin, &mut self.warns);
-            if let Some(slots) = stage_slots(slot, sh.stages.len(), MAX_ENT_STAGES) {
-                slot = slots.end;
-                keys.extend((0..sh.stages.len()).map(|i| stage_key(&sh, i)));
-            }
+            keys.extend((0..sh.stages.len()).map(|i| stage_key(&sh, i)));
             self.loaded.insert(skin.clone(), sh);
         }
         keys
@@ -865,8 +845,8 @@ impl EntityMaterials {
     }
 
     /// A skin's material, built on first use: its stage images go into
-    /// `tables`' buckets and each stage slot writes its `stages` row. Past
-    /// `MAX_ENT_STAGES` a new skin draws as the implicit one at slot 0.
+    /// `tables`' buckets and each stage slot writes its `stages` row. A
+    /// skin with no stage draws as the implicit one at slot 0.
     pub(crate) fn skin(
         &mut self,
         device: &wgpu::Device,
@@ -892,14 +872,7 @@ impl EntityMaterials {
         let mut lit = is_lit(&sh);
         let mut sort = sh.sort;
         let mut stages = Vec::with_capacity(sh.stages.len());
-        let fits = stage_slots(self.next_slot, sh.stages.len(), MAX_ENT_STAGES).is_some();
-        if !fits {
-            static FULL: std::sync::Once = std::sync::Once::new();
-            FULL.call_once(|| {
-                log::warn!("more than {MAX_ENT_STAGES} entity material stages; the rest draw plain")
-            });
-        }
-        for (i, st) in sh.stages.iter().enumerate().filter(|_| fits) {
+        for (i, st) in sh.stages.iter().enumerate() {
             let b0 = &st.bundles[0];
             // a model's `$lightmap` is the white image, which changes nothing;
             // no stock model names another bundle 1 (shader doc 8.2)
@@ -985,7 +958,7 @@ impl EntityMaterials {
             .zip(&stages)
             .find(|(st, _)| st.alpha_func.is_some())
             .map(|(_, d)| d.image)
-            .filter(|_| fits && sh.cookie.sun_caster);
+            .filter(|_| sh.cookie.sun_caster);
         let out = Rc::new(EntSkin {
             stages,
             lit,
@@ -1092,7 +1065,7 @@ impl EntityMaterials {
         match slot < stages.len() {
             true => stages.set(slot, row),
             false => {
-                debug_assert_eq!(slot, stages.len(), "a stage row per slot");
+                assert_eq!(slot, stages.len(), "a stage row per slot");
                 stages.push(row);
             }
         }
@@ -1382,16 +1355,6 @@ pub(crate) fn wgpu_blend_factor(f: &BlendFactor) -> wgpu::BlendFactor {
 mod tests {
     use super::*;
 
-    /// A skin takes all its stage slots or none: past the cap it draws the
-    /// implicit stage and leaves the slots for a smaller skin (TEST-045).
-    #[test]
-    fn a_skin_takes_all_its_stage_slots_or_none() {
-        assert_eq!(stage_slots(1, 3, 8), Some(1..4));
-        assert_eq!(stage_slots(6, 2, 8), Some(6..8));
-        assert_eq!(stage_slots(6, 3, 8), None);
-        assert_eq!(stage_slots(7, 0, 8), Some(7..7));
-        assert_eq!(stage_slots(u32::MAX, 1, u32::MAX), None);
-    }
     use vcod_common::shader::{AlphaFunc, BlendFactor, WaveForm};
 
     const OBJECTIVE: &str = "{ { map $texturename rgbGen lightingDiffuse } \
@@ -1624,9 +1587,7 @@ mod tests {
     /// (the map sweep's 2012 validation errors).
     #[test]
     fn probes_past_the_layer_limit_leave_a_valid_array() {
-        let Some((device, queue)) =
-            crate::renderer::headless::test_device(crate::renderer::headless::Need::Any)
-        else {
+        let Some((device, queue)) = crate::renderer::headless::test_device() else {
             return;
         };
         let cube = vcod_common::mapworld::ProbeCube {
@@ -1644,9 +1605,7 @@ mod tests {
     /// cube's) uploads its first levels, not an invalid texture.
     #[test]
     fn a_probe_with_too_many_levels_leaves_a_valid_array() {
-        let Some((device, queue)) =
-            crate::renderer::headless::test_device(crate::renderer::headless::Need::Any)
-        else {
+        let Some((device, queue)) = crate::renderer::headless::test_device() else {
             return;
         };
         // A 2x2 cube holds 2 levels; this one carries 4.
