@@ -199,6 +199,11 @@ The weapon byte is the client's own pick
   the light grid as the `lp_*` techniques read it; specular sets add
   their reflection probe. A surface on a spot or omni primary light takes
   it in the sun's place.
+- Light entities (a map's `light` with a `pl#` key, such as
+  mp_cargoship's hallway lights and mp_broadcast's TV light): the server
+  sends each as retail does, and the client lerps its light's colour,
+  radius and cone from the entity and turns and moves it within the
+  light's limits (cod4-world.md 3.5.2.1, 3.5.2.2).
 - Sun shadows (`sm_enable`, default 1): world, static models and
   entities in retail's two-partition sun shadow map (3.6).
 - Spot light shadows: up to four in view (`sm_maxLights`), fading in and

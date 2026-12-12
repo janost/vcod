@@ -2111,6 +2111,8 @@ mod hardpoint_tests;
 #[cfg(test)]
 mod join_tests;
 #[cfg(test)]
+mod light_ab;
+#[cfg(test)]
 mod mod_tests;
 #[cfg(test)]
 mod oob_ab;

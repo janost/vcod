@@ -28,6 +28,7 @@ pub mod corpse;
 pub mod entity_damage;
 pub mod item;
 pub mod level;
+pub mod light;
 pub mod missile;
 pub mod radius;
 mod turret;
@@ -721,6 +722,12 @@ pub struct Cod4HostState {
     /// The same frame's playing bodies posed (`combat::PosedBody4`), what
     /// the locational script traces score instead of their boxes.
     pub posed_bodies: Vec<combat::PosedBody4>,
+    /// The map's comworld lights ([`Cod4Zones::map`]), what a `pl#` key
+    /// names.
+    pub primary_lights: Rc<Vec<vcod_cod4::map::PrimaryLight>>,
+    /// The `light` entities `SP_light` kept, each with its light's index
+    /// and what it sends (`light::spawn`).
+    pub light_ents: HashMap<vcod_gsc::EntId, (u16, vcod_cod4::light_entity::LightState)>,
 }
 
 /// 1.7's `ET_FX` and `ET_LOOP_FX`.
@@ -1030,6 +1037,8 @@ impl Default for Cod4HostState {
             planes: HashMap::new(),
             helis: Vec::new(),
             physics: HashMap::new(),
+            primary_lights: Rc::default(),
+            light_ents: HashMap::new(),
             vehicle_shots: Vec::new(),
             attractors: [None; missile::MAX_ATTRACTORS],
             trace_bodies: Vec::new(),
@@ -1164,6 +1173,7 @@ pub fn load_with(
     let model_coll = zones.model_coll.clone();
     let anim_clips = zones.anim_clips.clone();
     let clip = zones.clip.clone();
+    let primary_lights = Rc::new(zones.map.primary_lights.clone());
     ScriptRuntime::load_game_with(
         &crate::game::profile::COD4,
         Box::new(Cod4Scripts::new(assets.clone(), overrides)),
@@ -1191,6 +1201,7 @@ pub fn load_with(
             c4.model_coll = model_coll;
             c4.anim_clips = anim_clips;
             c4.clip = clip;
+            c4.primary_lights = primary_lights;
             // `G_InitGame`'s `srand`, ahead of the spawn pass's draws.
             c4.rand = vcod_common::rng::GlibcRand::new(seed);
             // `G_SetupWeaponDef` (0x80a2bfe): `defaultweapon_mp` is weapon

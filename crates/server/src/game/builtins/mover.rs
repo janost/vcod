@@ -72,10 +72,18 @@ fn movable(host: &mut GameHost, cx: &mut Cx, recv: Option<Target>) -> Result<Ent
             _ => String::new(),
         }
     };
+    // CoD4's gate takes a `light` too (0x809b658), the one game whose
+    // spawn keeps one (cod4-world.md 3.5.2.1).
+    let lights = host.profile.spawn.primary_light.is_some();
+    if lights && classname == "light" {
+        return Ok(id);
+    }
     if !MOVABLE.contains(&classname.as_str()) {
-        return Err(ErrorKind::BadType(
-            "not a script_brushmodel, script_model, or script_origin",
-        ));
+        return Err(ErrorKind::BadType(if lights {
+            "not a script_brushmodel, script_model, script_origin, or light"
+        } else {
+            "not a script_brushmodel, script_model, or script_origin"
+        }));
     }
     Ok(id)
 }

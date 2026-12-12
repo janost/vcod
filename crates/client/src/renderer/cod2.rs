@@ -438,6 +438,10 @@ pub(super) struct Cod2World {
     paths: Vec<Option<(u32, u32)>>,
     /// By lighting record, its light kind ([`LitPath::light`]).
     light_kinds: Vec<i8>,
+    /// By CoD4 spot or omni light, its row in the tables' `lights`, and
+    /// the sun's uniform each row starts from ([`Self::set_light`]).
+    light_rows: HashMap<u8, u32>,
+    sun: SunUniform,
     /// The material records whose CoD4 set reads its normal map
     /// (`M_NORMAL`), and what each holds, for `r_vc_normalMaps`.
     normal_maps: Vec<(u32, MaterialRecord)>,
@@ -453,6 +457,22 @@ pub(super) struct Cod2World {
 }
 
 impl Cod2World {
+    /// CoD4 light `index`'s row in `lights`, if a batch took it, with `l`
+    /// lighting in the sun's place (a light entity's slot,
+    /// cod4-world.md 3.5.2.2).
+    pub fn set_light(
+        &self,
+        lights: &mut Table<SunUniform>,
+        index: u8,
+        l: &vcod_common::mapworld::ModelLightSource,
+    ) {
+        if index != SUN_KEY
+            && let Some(&row) = self.light_rows.get(&index)
+        {
+            lights.set(row, self.sun.with_source(l));
+        }
+    }
+
     /// `r_vc_normalMaps` (cod4-client-perf.md 25): off, every CoD4 set
     /// lights by its vertex normal and reads no normal map, as one
     /// without a map does. Its split pipelines' variants without the map
@@ -1390,6 +1410,8 @@ impl<'a> Cod2Builder<'a> {
             waves: self.waves,
             paths: self.paths,
             light_kinds: self.light_kinds,
+            light_rows: self.light_rows,
+            sun: self.sun,
             normal_maps: self.normal_maps,
             normal_maps_on: true,
             base: (self.module.clone(), self.layout.clone(), self.target),

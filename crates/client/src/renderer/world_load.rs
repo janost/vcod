@@ -1980,6 +1980,31 @@ impl Renderer {
         Ok(())
     }
 
+    /// This frame's CoD4 light entity slots (`light_entity::client_slot`,
+    /// cod4-world.md 3.5.2.2): each rewrites its spot or omni light's
+    /// constants for the entities, the world and static models and the
+    /// spot shadows. A slot keeps the last one written until the map
+    /// unloads, as retail's scene slot does.
+    pub fn set_cod4_light_slots(&mut self, slots: &[(u8, vcod_cod4::light_entity::Slot)]) {
+        let Some(c4) = &mut self.dynamic.cod4_light else {
+            return;
+        };
+        for (index, slot) in slots {
+            let Some(Some(base)) = c4.lights.get(usize::from(*index)) else {
+                continue;
+            };
+            let l = vcod_cod4::mapworld::slot_source(base, slot);
+            if *base == l {
+                continue;
+            }
+            if let Some(w) = self.world.as_ref().and_then(|w| w.cod2.as_ref()) {
+                w.set_light(&mut self.tables.lights, *index, &l);
+            }
+            c4.lights[usize::from(*index)] = Some(l);
+            c4.repack = true;
+        }
+    }
+
     /// The submodels drawn this frame, each with its entity's pose. One at
     /// the identity stands where the map put it and draws with the world;
     /// any other draws its own soups through a camera carrying its pose

@@ -15,6 +15,7 @@ pub mod gunner_place;
 pub mod hud;
 pub mod image;
 pub mod install;
+pub mod light_entity;
 pub mod lightgrid;
 pub mod look;
 pub mod map;

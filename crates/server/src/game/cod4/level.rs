@@ -2302,6 +2302,7 @@ impl Cod4Level {
         }
         self.vehicle_entities(&mut out);
         self.turret_entities(&mut out);
+        self.light_entities(&mut out);
         out
     }
 
@@ -2371,6 +2372,7 @@ impl Cod4Level {
             .map(|e| (e.number(), self.with_parts(e)))
             .collect();
         self.turret_entities(&mut out);
+        self.light_entities(&mut out);
         out
     }
 

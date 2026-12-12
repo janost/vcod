@@ -746,8 +746,111 @@ vcod: `crate::cod4_spotshadow` keeps retail's history (`History`).
   the zones' values).
 
 vcod: `mapworld::model_lights` takes each spot's and omni's colour from
-`Map::primary_lights`, as 0x602cd0 does. vcod spawns no light entity, so
-mp_broadcast's light 18 keeps the unquantized green.
+`Map::primary_lights`, as 0x602cd0 does. The server spawns each light
+entity as `SP_light` does (3.5.2.1, `game/cod4/light.rs`), and the client
+rewrites the slot each frame as 0x4346c0 does (3.5.2.2,
+`light_entity::client_slot`), so mp_broadcast's light 18 draws the
+quantized green.
+
+##### 3.5.2.1 The server's light entity (`SP_light`)
+
+The dedicated server's spawn and wire, read in `cod4_lnxded` (code
+addresses also hold for `cod4_lnxded-bin`; data addresses do not).
+
+- The spawn table row at 0x821fa80 pairs the classname `light` (0x822a743)
+  with 0x80b88da. VERIFIED (the table's words).
+- 0x80b88da reads `G_SpawnInt` (0x80c84d4) of `pl#` (0x821b07b, default
+  `0` at 0x82155c1). With no key it frees the entity (the call to
+  0x80cc040). The light is `[0x88a5248] + n * 0x44`, with no bound check
+  on `n`. The entity's `s.index` (+ 0x88) takes `n`'s low 16 bits.
+  VERIFIED (the instructions, 0x80b88da-0x80b8930).
+- 0x8193bcc divides the light's colour by its largest channel in x87
+  extended precision and returns that channel. A black colour gives white
+  and 0. The return goes to + 0x58 (`data[1]`, the intensity). VERIFIED
+  (the instructions).
+- Each normalized channel goes to + 0x54..0x56 as `clamp(floor(c * 255 +
+  0.5), 0, 255)`: 255.0f at 0x820a324, 0.5f at 0x8209628, `frndint`
+  under a round-down control word, then `fistp`. The light's exponent byte
+  (+ 2) then overwrites + 0x57. VERIFIED (the instructions). The 1.7
+  client's 0x4c0ad0 adds 2^-30 instead (3.5.2); over the stock lights
+  both give the same bytes. VERIFIED (the capture below).
+- `data[2..5]` (+ 0x5c, + 0x60, + 0x64) take the light's radius and two
+  cosines (+ 0x28, + 0x2c, + 0x30). VERIFIED (the instructions).
+- The angles are `vectoangles` (0x8191a72) of the negated direction, set
+  through 0x80ca276; the origin is the light's (+ 0x1c), set through
+  0x80ca218. Neither snaps. `r.mins` (+ 0x108) is `-radius` on each axis
+  and `r.maxs` (+ 0x114) `radius`. VERIFIED (the instructions).
+- The eType (+ 4) is 10, `ET_PRIMARY_LIGHT`, and the handler byte (+
+  0x16e) 0x14. The entity links (0x817e3f0). VERIFIED (the instructions).
+  Row 20 of the handler table at 0x826cee0 (0x28 bytes a row) sets only +
+  4, 0x809ac0e, the same as rows 5 and 6. VERIFIED (the table's words).
+- 1.7 MP has no light builtins. `setlightcolor`, `setlightintensity` and
+  their siblings are strings in iw3sp.exe only, in neither `cod4_lnxded`
+  nor iw3mp.exe. VERIFIED (the strings). The scriptent verbs (`moveto` at
+  0x809b606 and the rest, `solid`, `notsolid`, `physicslaunch`) accept a
+  light: their class test takes `script_brushmodel` (0x836f10e),
+  `script_model` (0x836f110), `script_origin` (0x836f112) and `light`
+  (0x836f0f2), and else raises 0x8216948, "entity %i is not a
+  script_brushmodel, script_model, script_origin, or light", from 10 call
+  sites. VERIFIED (the instructions and the string).
+- The wire. Retail's handshakes on mp_cargoship and mp_broadcast
+  (`crates/cod4/tests/fixtures/net/handshake-1.7-cargoship.txt`,
+  `handshake-1.7-broadcast.txt`, the probe in
+  `crates/cod4/tests/fixtures/gsc/primary_light/`) carry the lights as
+  baselines: mp_cargoship's 134, 137 and 141 (pl# 3, 4, 5) and
+  mp_broadcast's 173 (pl# 18), each with eType 10, the index, the seed
+  words and the pose above. The origin goes out whole, `floor(x + 0.5)`
+  (`MSG_WriteOriginFloat`, 0x813decc): light 134 at x -2382.5 reads
+  -2382. VERIFIED (the captures and the probe's log).
+
+vcod: `light_entity::LightState::spawn` builds the seed. `SpawnRules`
+names `cod4::light::spawn` for the `light` classname, and
+`Cod4Level::light_entities` writes the eType, index and seed onto the
+host's entity. `crates/server/src/cod4/light_ab.rs` holds the baselines
+against both captures.
+
+##### 3.5.2.2 The client's override (0x4346c0)
+
+- The eType dispatch at 0x435491 reads the next state's eType (`cent +
+  0xd0`) and jumps through the table at 0x435590; case 10 (0x43554a) calls
+  0x4346c0 with the centity. VERIFIED (the instructions and the table).
+- The fields it reads: the current state's colour bytes at `cent + 0xb0`,
+  intensity + 0xb4, radius + 0xb8, cosines + 0xbc and + 0xc0; the next
+  state's at + 0x120, + 0x124, + 0x128, + 0x12c, + 0x130; the index at
+  + 0x154, `pos` at + 0xd8 and `apos` at + 0xfc. VERIFIED (the
+  instructions). That + 0x64 is the current `LerpEntityState` and + 0xcc
+  the next `entityState_t` is INFERRED (the offsets line up with the
+  wire's field table).
+- The colour (3.5.2): each byte times the f32 of 1/255 (the double at
+  0x70aea0, 0.003921568859368563), times its intensity, stored f32, then
+  `cur + f * (next - cur)` with `f` the float at 0x794458, written to the
+  slot's + 4..+ 0xc. VERIFIED (the instructions).
+- The direction. When the comworld light's rotation limit (+ 0x38) is
+  below 1, 0x40bd70 evaluates the next state's `apos` at the time at
+  0x794460, and the direction is `-(cp cy, cp sy, -sp)` (`fsincos` of the
+  angles times the float pi/180 at 0x70b2d0). When the limit is above -1
+  (0x70ad40), 0x4345e0 holds it within the limit of the comworld
+  direction: `dot = (y + x) + z` stored f32; at `limit <= dot` the
+  direction stands; else `perp = base * -dot + dir`, `s = sqrtf((1 -
+  l^2) / (1 - dot^2))` (0x401050) and `dir = base * l + perp * s`.
+  VERIFIED (the instructions, 0x4346c0-0x434a40, 0x4345e0-0x4346bf).
+- The origin. When the translation limit (+ 0x3c) is above 0, the origin
+  is the next state's `pos` evaluated at the same time, and 0x434530
+  holds it within the limit: `d = o - base`, `dist2 = (yy + xx) + zz`
+  stored f32; at `f32(l^2) > dist2` the origin stands; else `s = l /
+  sqrtf(dist2)` stored and `o = s * d + base`. VERIFIED (the
+  instructions, 0x434530-0x4345df).
+- Radius and cosines lerp as `(next - cur) * f + cur`; the exponent is
+  `cur + _ftol2((next - cur) * f)` (0x68b360), truncated. VERIFIED (the
+  instructions). Nothing restores the slot when the entity leaves the
+  snapshot: it keeps the last frame's values until 0x602cd0 refills the
+  array. INFERRED (no other writer to the slot was found).
+
+vcod: `play::cod4::scene::light_slots` picks each light entity's two
+states (its newer one alone when it is new or its teleport bit toggled)
+and calls `light_entity::client_slot`. The renderer rewrites that light's
+row and its entry in the CoD4 light set, so the world, the models and
+the spot shadow read the same values (`Renderer::set_cod4_light_slots`).
 
 ### 3.6 The sun shadow map
 
