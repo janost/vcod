@@ -433,15 +433,14 @@ impl ImageBuckets {
             return Some(before);
         }
         let mut enc = device.create_command_encoder(&Default::default());
-        let mut old = Vec::with_capacity(shrunk.len());
         for (b, shape, layers) in shrunk {
             let new = make_array(device, shape, layers);
             copy_layers(&mut enc, shape, (&self.arrays[b].0, 0), (&new.0, 0), layers);
-            old.push(std::mem::replace(&mut self.arrays[b], new));
+            // wgpu's reference counts keep the old array alive while the
+            // recorded copy and the still-bound tables group hold it
+            self.arrays[b] = new;
         }
         queue.submit([enc.finish()]);
-        // the old arrays go once the copies that read them are submitted
-        drop(old);
         self.dirty = true;
         Some(before)
     }
