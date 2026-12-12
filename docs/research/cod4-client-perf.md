@@ -4275,3 +4275,57 @@ Not tried:
 - Leaving out naga's `NonUniform` decoration would have the driver read
   the index once a wave; naga decorates every index it cannot prove
   uniform, and a flat input is one. INFERRED (54.3, the SPIR-V).
+
+#### 54.9.1 The moved models' record copies
+
+`push_world_records` (`renderer/world_load.rs`) gives each brush model
+with a lit draw its own copy of the records, under its own `transforms`
+row. It copies the whole span from the lowest to the highest lit stage
+batch the model's soups draw, because `mesh::build_batches` groups
+stage batches across models, so a model's batches lie among the world's
+and other models'. A draw reads only the rows of its model's own
+batches (`WorldGpu::record`). VERIFIED (ours, the code).
+
+The method: a temporary log in `push_world_records` counted, per map,
+the rows copied and the distinct lit stage batches each model's soups
+draw, and timed the copy and its pushes. A temporary ignored test loaded
+every stock CoD4 MP map through `cod4_live::live` and every CoD2 MP map
+through `Renderer::headless` and `load_world`, and read the table's
+rows and its buffer's size after the load. Renoir iGPU, RADV, the test
+build, a fresh renderer per map, base master 5d51854c0. The run log is
+`tmp/perf-1934/census.log`, local to the machine that ran it. VERIFIED
+(the run, ours).
+
+The maps where the copies hold rows no draw reads, a row 16 bytes. "Own"
+is the rows the draws read; "buffer" is the `world_records` buffer after
+the load, and at the own rows the size the same growth rule
+(`Table::reserve`: 1024 rows, then the larger of the rows and double)
+would give. VERIFIED (the run):
+
+| map | brush models | lit | static rows | copied | own | unused | of the table | buffer | at own rows |
+|---|---|---|---|---|---|---|---|---|---|
+| CoD4 mp_countdown | 59 | 21 | 1400 | 2243 | 47 | 2196 (34.3 KiB) | 60% | 58288 B | 32768 B |
+| CoD4 mp_bog | 49 | 18 | 1273 | 487 | 27 | 460 (7.2 KiB) | 26% | 32768 B | 32768 B |
+| CoD2 mp_farmhouse | 18 | 6 | 242 | 925 | 35 | 890 (13.9 KiB) | 76% | 32768 B | 16384 B |
+| CoD2 mp_brecourt | 81 | 3 | 82 | 143 | 8 | 135 (2.1 KiB) | 60% | 16384 B | 16384 B |
+| CoD2 mp_railyard | 12 | 2 | 197 | 120 | 4 | 116 (1.8 KiB) | 37% | 16384 B | 16384 B |
+| CoD2 mp_leningrad | 12 | 2 | 212 | 70 | 4 | 66 (1.0 KiB) | 23% | 16384 B | 16384 B |
+| CoD2 mp_decoy | 43 | 2 | 64 | 23 | 3 | 20 (320 B) | 23% | 16384 B | 16384 B |
+
+- The other 19 CoD4 maps and 10 CoD2 maps copy no unused row. On 13
+  CoD4 maps (mp_crossfire, mp_crash, mp_strike among them) and those 10
+  CoD2 maps no brush model has a lit draw at all. On the other six CoD4
+  maps every copied row is drawn: mp_cargoship's 42 lit models copy 44
+  rows, mp_farm's 11 copy 11. VERIFIED (the run).
+- The copy and its pushes took at most 38 µs a load (mp_countdown),
+  every row counted, against 6.9-15.1 s for a CoD4 map's whole test load
+  and 1.1-3.4 s for a CoD2 `load_world`. VERIFIED (the run).
+- The unused rows cost at most 34.3 KiB written once at the load's first
+  flush, and 25520 B of buffer on mp_countdown, 16384 B on mp_farmhouse,
+  none elsewhere. VERIFIED (the run, the growth rule above). A buffer
+  only grows (`Table::truncate` keeps it), so that is the most a session
+  holds after any stock map. INFERRED (the code).
+- The share of the table is high on two maps, the bytes and the time are
+  not, so the copies stay whole spans. A map with many lit moved models
+  over a large world could copy up to one span of every stage batch per
+  model, 16 bytes each. INFERRED (the code).
