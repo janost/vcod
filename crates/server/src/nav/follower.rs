@@ -1744,6 +1744,70 @@ impl Follower {
                     .is_some_and(|&w| here.z >= g.nodes[w as usize].z + self.pass_rise(g)))
     }
 
+    /// Passes the node a drop leaves from when the body flew over it and
+    /// landed past it, under it and over the next node, while another body
+    /// stands on the way back up to it (`others`, every other player off a
+    /// ladder). Walked back up, a bot that ran off mp_arnhem's shelf over
+    /// the stair lip (246, 1824, 152) met the next runner coming down,
+    /// and one of them planned round the long way (bot-navigation.md
+    /// 3.13.112). With the way back clear the body still walks back.
+    pub fn overshot(
+        &mut self,
+        g: &NavGraph,
+        world: Option<&CollisionWorld>,
+        here: Vec3,
+        body: Footing,
+        others: &[(Vec3, Vec3)],
+    ) -> bool {
+        use vcod_common::pmove::STEPSIZE;
+        if !body.on_ground || body.on_ladder || self.next == 0 || !self.dropping(g) {
+            return false;
+        }
+        let (Some(&a), Some(&w), Some(&n)) = (
+            self.path.get(self.next - 1),
+            self.path.get(self.next),
+            self.path.get(self.next + 1),
+        ) else {
+            return false;
+        };
+        if g.has(w, n, |k| k.jump || k.leap) {
+            return false;
+        }
+        let (a, w, n) = (
+            g.nodes[a as usize],
+            g.nodes[w as usize],
+            g.nodes[n as usize],
+        );
+        let flat = |p: Vec3| (p - here).truncate().length();
+        let on = (n - w).truncate();
+        let past = (here - w).truncate().dot(on) > 0.0 && flat(n) < on.length();
+        if !past || here.z >= w.z - DROP_PASS || here.z < n.z - STEPSIZE {
+            return false;
+        }
+        let back = others.iter().any(|&(o, _)| {
+            o.z > here.z + 1.0
+                && o.z < a.z.max(w.z) + STEPSIZE
+                && (seg_dist_flat(here, w, o) < BODY_REACH || seg_dist_flat(w, a, o) < BODY_REACH)
+        });
+        if !back || !world.is_none_or(|world| straight_floor(world, here, n)) {
+            return false;
+        }
+        if self
+            .pen
+            .as_ref()
+            .is_some_and(|p| !p.holds(self.path[self.next]))
+        {
+            self.pen = None;
+        }
+        self.held = None;
+        self.pull_base = None;
+        self.mantled = None;
+        self.next += 1;
+        self.best = f32::INFINITY;
+        self.idle = 0;
+        true
+    }
+
     /// How far over the current waypoint a body on the ground still passes
     /// it: a jump's top within [`JUMP_PASS`], a node a drop leaves from
     /// within [`DROP_PASS`], any other within 48.
@@ -4617,6 +4681,40 @@ mod tests {
             "nearer the top"
         );
         assert!(!cued_after(false, beside), "a plain jump edge");
+    }
+
+    /// mp_arnhem's stair: a body that ran off the shelf over the lip and
+    /// landed on the floor past it passes the lip while another body stands
+    /// on the way back up, and walks back to it otherwise
+    /// (bot-navigation.md 3.13.112).
+    #[test]
+    fn a_lip_flown_over_is_passed_while_a_body_stands_on_the_way_back() {
+        let shelf = Vec3::new(0.0, 0.0, 200.0);
+        let lip = Vec3::new(55.0, 0.0, 152.0);
+        let floor = Vec3::new(103.0, 0.0, 104.0);
+        let on = Vec3::new(151.0, 0.0, 104.0);
+        let g = NavGraph::from_parts(
+            vec![shelf, lip, floor, on],
+            vec![vec![1], vec![2], vec![3], vec![]],
+        );
+        let next_after = |landed: Vec3, others: &[(Vec3, Vec3)]| {
+            let mut f = Follower {
+                path: vec![0, 1, 2, 3],
+                next: 1,
+                dest: Some(3),
+                ..Follower::default()
+            };
+            f.overshot(&g, None, landed, Footing::STANDING, others);
+            f.next
+        };
+        let landed = Vec3::new(100.0, 0.0, 104.125);
+        let runner = (Vec3::new(40.0, 4.0, 180.0), Vec3::ZERO);
+        assert_eq!(next_after(landed, &[runner]), 2, "the next runner behind");
+        assert_eq!(next_after(landed, &[]), 1, "the way back clear");
+        let below = (Vec3::new(140.0, 0.0, 104.125), Vec3::ZERO);
+        assert_eq!(next_after(landed, &[below]), 1, "a body ahead");
+        let short = Vec3::new(50.0, 0.0, 140.125);
+        assert_eq!(next_after(short, &[runner]), 1, "short of the lip");
     }
 
     /// mp_chateau's stair at UO: a jump that falls back lands with the
