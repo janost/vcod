@@ -232,8 +232,41 @@ pub struct PrimaryLight {
     pub cos_half_fov_outer: f32,
     pub cos_half_fov_inner: f32,
     pub cos_half_fov_expanded: f32,
+    /// How far a light entity may turn the light (+0x38), a cosine: below
+    /// 1 its angles turn it, above -1 within this of `dir`
+    /// (cod4-world.md 3.5.2.2).
+    pub rotation_limit: f32,
+    /// How far a light entity may move it (+0x3c): above 0 its origin
+    /// moves it, within this of `origin`.
+    pub translation_limit: f32,
     /// Its light def (`GfxLightDef`), whose image is its attenuation.
     pub def: Option<String>,
+}
+
+/// The zone's comworld lights (`ComPrimaryLight`, 0x44 each), none
+/// without one comworld.
+pub fn primary_lights(a: &Assets) -> Vec<PrimaryLight> {
+    let [cw] = &a.com_worlds[..] else {
+        return Vec::new();
+    };
+    cw.primary_lights
+        .iter()
+        .map(|(b, def)| PrimaryLight {
+            kind: b[0],
+            can_shadow: b[1] != 0,
+            exponent: b[2],
+            color: vec3_at(b, 4),
+            dir: vec3_at(b, 16),
+            origin: vec3_at(b, 28),
+            radius: f32_at(b, 40),
+            cos_half_fov_outer: f32_at(b, 44),
+            cos_half_fov_inner: f32_at(b, 48),
+            cos_half_fov_expanded: f32_at(b, 52),
+            rotation_limit: f32_at(b, 56),
+            translation_limit: f32_at(b, 60),
+            def: def.clone(),
+        })
+        .collect()
 }
 
 /// [`Map::cell_at`] over the dpvs tree's parts.
@@ -444,25 +477,7 @@ impl Map {
         };
         let mut map = render_world(a, g)?;
         map.collision = check_clip(clip)?;
-        if let [cw] = &a.com_worlds[..] {
-            map.primary_lights = cw
-                .primary_lights
-                .iter()
-                .map(|(b, def)| PrimaryLight {
-                    kind: b[0],
-                    can_shadow: b[1] != 0,
-                    exponent: b[2],
-                    color: vec3_at(b, 4),
-                    dir: vec3_at(b, 16),
-                    origin: vec3_at(b, 28),
-                    radius: f32_at(b, 40),
-                    cos_half_fov_outer: f32_at(b, 44),
-                    cos_half_fov_inner: f32_at(b, 48),
-                    cos_half_fov_expanded: f32_at(b, 52),
-                    def: def.clone(),
-                })
-                .collect();
-        }
+        map.primary_lights = primary_lights(a);
         let ents = clip
             .map_ents
             .map(|e| &a.map_ents[e.index()])

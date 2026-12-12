@@ -735,6 +735,23 @@ pub fn model_lights(
         .collect()
 }
 
+/// `base`'s constants with a light entity's slot over it
+/// (`light_entity::client_slot`), as [`model_lights`] builds them.
+pub fn slot_source(
+    base: &mapworld::ModelLightSource,
+    s: &crate::light_entity::Slot,
+) -> mapworld::ModelLightSource {
+    let scale = 1.0 / (s.cos_half_fov_inner - s.cos_half_fov_outer);
+    mapworld::ModelLightSource {
+        origin: s.origin,
+        inv_radius: 1.0 / s.radius,
+        colour: s.colour,
+        dir: s.dir,
+        spot_factors: [scale, -scale * s.cos_half_fov_outer, s.exponent as f32],
+        ..base.clone()
+    }
+}
+
 /// Each brush model's surface range past the world's (`GfxBrushModel`
 /// `startSurfIndex`, `surfaceCount`); model 0 is the world itself.
 fn brush_model_ranges(map: &Map) -> Vec<std::ops::Range<usize>> {
