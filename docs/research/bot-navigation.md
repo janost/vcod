@@ -920,6 +920,70 @@ it), so before 2026-11-25 every rebuild was a full build: about 10 a UO
   gametype and per link and placement state it was built in, up to
   `MAX_FILES`.
 
+### 2.5.2 mp_shipment's pocket runs, 2026-12-12
+
+CoD4's mp_shipment, the smallest stock map, built slowest: `GAME=cod4
+nav_build` in the dev profile took 29.3 s for 4818 nodes against 1.2 to
+15.2 s for mp_killhouse, mp_cargoship, mp_crash and mp_creek. VERIFIED
+(measured, 8 cores, shared machine).
+
+- Where the time went, VERIFIED (measured, release, timer per pass,
+  temporary, load about 7): `link_pockets` 15.6 of 16.7 s (94%); the
+  flood from the spawns 0.25 s, the flood from the ladders' ends 0.27,
+  `drop_shaky_walks` 0.16, `mark_risky` 0.16, every other pass under
+  0.1.
+- Why, VERIFIED (measured, node dumps): the flood from the spawns holds
+  the arena, 1561 nodes inside x -733 to 704, y -610 to 739, mostly at z
+  192. The map's one ladder box, (42.5, 918.6, 240) to (46.3, 934.5,
+  320), lies north of it; the flood from its ends adds 3047 nodes round
+  the arena, to x -1244 to 1187, y -1119 to 1248. That outer region is
+  the largest strongly connected component, and the arena does not
+  reach it, so `link_pockets` counts all 1564 arena nodes cut off and
+  runs its 64 walks (32 headings, 2 reaches) out of every one. Each
+  round the cut grows (1564, 1761, 1770 nodes) and every node of it was
+  walked again: 100 096, 112 704 and 113 280 jobs, 4.7, 5.4 and 5.5 s.
+- The fix: a pocket run's rest depends only on its node's spot and the
+  world, and no round moves either (nodes are never moved once added),
+  so `link_pockets` keeps each node's 64 rests and a later round walks
+  only the nodes new to the cut: 100 096, 12 608 and 576 jobs. The
+  rounds read the rests in the order a full pass would. INFERRED (the
+  code). The graphs are identical: the `nav_build` digest and an FNV-1a
+  hash over `nav::disk`'s whole encoding (nodes, edges, every edge flag,
+  aims, landings, perches, seeds, columns, ladder boxes) matched master
+  0115b9eea on CoD4 mp_shipment, mp_crossfire, mp_backlot, mp_creek and
+  mp_killhouse, 1.1 mp_powcamp and mp_rocket, and UO mp_streets and
+  mp_arnhem. VERIFIED (measured).
+
+Release `GAME=cod4 nav_build`, ms, three runs of each binary alternated,
+load average 7.3 to 12.4 (other builds), 8 cores (`heavy.sh`); each
+VERIFIED (measured):
+
+| map | nodes | master 0115b9eea | cached rests |
+|---|---|---|---|
+| mp_shipment | 4818 | 12864, 12877, 12924 | 5273, 5281, 5275 |
+| mp_crossfire | 12313 | 3997, 3981, 3953 | 3993, 4055, 4015 |
+| mp_backlot | 10748 | 2834, 2829, 2803 | 2775, 2731, 2752 |
+| mp_creek | 8173 | 6737, 6718, 6655 | 6716, 6683, 6673 |
+| mp_killhouse | 3302 | 540, 532, 531 | 527, 538, 526 |
+
+UO's pocket maps gain too (one run each, load 5 to 8): mp_streets 2604
+to 2367 ms, mp_arnhem 3217 to 2747. VERIFIED (measured).
+
+After the fix mp_shipment's `link_pockets` is 4.3 of 5.3 s (83%), nearly
+all of it the first round's 100 096 walks; the floods 0.48 s,
+`drop_shaky_walks` 0.13, `mark_risky` 0.13. VERIFIED (measured, the same
+timers). Tried for the rest and not kept, since each moves the graph
+(VERIFIED, measured, release mp_shipment):
+
+- Pocket runs only out of nodes with fewer than 8 edges, the cut's rim:
+  `link_pockets` 4.3 to 2.3 s, the build 5.3 to 3.2 s; 4805 nodes and
+  34 703 edges against 4818 and 35 271, the map's one crouched jump gone.
+- The main component taken as the one holding the most seeds: the outer
+  region is cut off instead and walked, `link_pockets` 3.6 s, 5308 nodes.
+- No flood from the ladder's ends: 2 arena nodes are cut off, their
+  pocket runs reach the outer region and flood it, and the build is
+  back to the same shape (4820 nodes, `link_pockets` 4.75 s).
+
 ### 2.6 Other rules: 1.5 and United Offensive
 
 Until 2026-10-14 every walk ran a body built by `PlayerState::spawn`,

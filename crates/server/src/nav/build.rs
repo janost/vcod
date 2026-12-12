@@ -108,6 +108,11 @@ const POCKET_ROUNDS: usize = 3;
 const POCKET_YAWS: usize = 32;
 
 const POCKET_REACH: [f32; 2] = [48.0, 80.0];
+/// The runs [`NavGraph::link_pockets`] makes from one node.
+const POCKET_RUNS: usize = POCKET_YAWS * POCKET_REACH.len();
+/// Where one pocket run came to rest, whether it jumped and whether it
+/// jumped crouching; `None` when no gait proved a rest.
+type PocketRest = Option<(Vec3, bool, bool)>;
 
 const CARDINALS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
@@ -614,13 +619,23 @@ impl NavGraph {
         hazards: &[BrushHull],
         inside: &dyn Fn(Vec3) -> bool,
     ) {
+        // A run's rest rides only on its node's spot and the world, and no
+        // round moves either, so each node's runs are made once: a node cut
+        // off in one round reads its rests again in the next
+        // (bot-navigation.md 2.5.2).
+        let mut rests: HashMap<u32, Vec<PocketRest>> = HashMap::new();
         for _ in 0..POCKET_ROUNDS {
             let cut = self.cut_off();
             if cut.is_empty() {
                 return;
             }
             let pocket: HashSet<u32> = cut.iter().copied().collect();
-            let jobs: Vec<(u32, glam::Vec2)> = cut
+            let new: Vec<u32> = cut
+                .iter()
+                .copied()
+                .filter(|n| !rests.contains_key(n))
+                .collect();
+            let jobs: Vec<(u32, glam::Vec2)> = new
                 .iter()
                 .flat_map(|&n| {
                     let p = self.nodes[n as usize].truncate();
@@ -655,9 +670,15 @@ impl NavGraph {
                         _ => None,
                     })
             });
+            for (&n, ends) in new.iter().zip(ends.chunks(POCKET_RUNS)) {
+                rests.insert(n, ends.to_vec());
+            }
             let mut fresh = Vec::new();
             let mut recheck = Vec::new();
-            for (&(n, _), end) in jobs.iter().zip(ends) {
+            // In cut order, each node's runs in job order, as one pass of
+            // every run would take them.
+            let runs = (cut.iter()).flat_map(|&n| rests[&n].iter().map(move |&end| (n, end)));
+            for (n, end) in runs {
                 let Some((q, jumped, crouched)) = end else {
                     continue;
                 };
