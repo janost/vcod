@@ -769,6 +769,11 @@ impl Renderer {
                 k,
                 (&vm.surfaces, &model.skins),
                 |i| dynamic.instances[i as usize].0,
+                |s| {
+                    let image = vm.skin_images[vm.surfaces[s as usize].skin];
+                    let cull_of = |p: usize| dynamic.materials.pipelines[p].0.3;
+                    prepass_reads(&model.skins[s as usize], image, cull_of, depth)
+                },
                 self.draw_joins,
             );
             draw_ent_stages(

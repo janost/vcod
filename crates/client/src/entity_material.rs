@@ -247,6 +247,8 @@ pub(crate) struct EntStageDraw {
     /// No deform and no flag wave: `vs_main`'s position reads nothing of
     /// the stage, so the depth prepass may join its surface to the next.
     pub(crate) rigid: bool,
+    /// An alpha test: `fs_floatz` reads the stage's image only then.
+    pub(crate) cut: bool,
 }
 
 /// The model vertex, which the entity pipelines and the shadow casters'
@@ -931,6 +933,7 @@ impl EntityMaterials {
                 prepass,
                 floatz,
                 rigid,
+                cut: st.alpha_func.is_some(),
             });
         }
         let fallback = stages.is_empty();
@@ -942,6 +945,7 @@ impl EntityMaterials {
                 prepass: true,
                 floatz: true,
                 rigid: true,
+                cut: false,
             });
             lit = true;
             sort = SORT_OPAQUE;

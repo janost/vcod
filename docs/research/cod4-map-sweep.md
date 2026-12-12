@@ -14,8 +14,8 @@ koth (time limits 0.5 min, round limits 1); one client joins through the
 stock menus (auto-assign, `assault_mp,0`) and plays through
 `Cod4Client::pump` into a headless 320 x 240 renderer, firing and walking.
 Each level runs to `postgame` and the server's own `map_rotate`; one that
-does not end in 120 s, or does not rotate 60 s past its end, is forced on
-and marked. A row: the level loaded, its match ended, it rotated on its
+does not end in 180 s (120 s before 2026-12-12, section 6), or does not
+rotate 60 s past its end, is forced on and marked. A row: the level loaded, its match ended, it rotated on its
 own, the client spawned, the script errors (`ScriptRuntime::aborts`), the
 bots' stalled share of playing bot-time (bot_match's rule: 12 s inside
 150 units, not engaged, in cover, retreating or on an objective), the
@@ -296,9 +296,10 @@ last sample. `VCOD_FRAME_PROFILE=<path>` adds the frame profile by stage
 (`tools/cod4_perf.py`'s format).
 
 The server's first tick on a new map blocks on the bots' nav graph
-because the harness asks it to (`wait_for_graph`). A live server builds
-the graph in the background, so the soak counts no server stall before
-the graph lands.
+because the harness asks it to (`wait_for_graph`), and the client gets the
+server's address only once the graph has landed (section 6). A live
+server builds the graph in the background, so the soak counts no server
+stall before the graph lands.
 
 ### 5.1 Run of 2026-10-27
 
@@ -377,3 +378,81 @@ expression error and no problem debug line in any of the 105 pairs.
 The renders themselves (lavapipe's `submit` and `acquire`, 100 to 500 ms
 when the view takes in the whole map) are not counted as stalls; they
 say nothing about a GPU.
+
+## 6. Connect failures and a forced `sab` (2026-12-12)
+
+The December sweeps at the default `VCOD_SWEEP_JOBS=3` failed mp_shipment
+on every run and mp_creek and mp_cargoship `sab` once each. Two causes,
+both in the harness.
+
+1. The join timed out behind the nav build. The server thread loaded the
+   map, handed the client its address, then ran its first frames, and the
+   frame that starts the bots' graph blocks on it (`wait_for_graph`). No
+   packet is read meanwhile. The client's challenge resends `getchallenge`
+   for 30 s (`Conn::challenge_reply`) and ended with `no challengeResponse`.
+   Its thread then ended, `client_gone` stopped the server, and the other
+   five gametypes never loaded: one failure showed as six rows. The graph
+   builds (`nav_build` with `GAME=cod4`, dev profile, eight cores, other
+   jobs on the machine): mp_shipment 29.3 s, mp_creek 15.2 s, mp_crash
+   5.1 s, mp_cargoship 4.5 s, mp_killhouse 1.2 s. Alone under the
+   exclusive lock, mp_shipment's first tick took 21.4 s and the client
+   joined at 23.7 s. Three maps at once push mp_shipment past 30 s every
+   time and mp_creek now and then. Fixed: `serve` runs the level's frames
+   until the graph has landed and only then binds the socket and hands
+   out the address.
+2. The level budget was shorter than a `sab` overtime. `sab.gsc`'s
+   `onTimeLimit` always starts `onOvertime`, which ends the match in a tie
+   after 90 s of unplanted time and stops its count while a bomb is
+   planted (`level.bombTimer`, dvar `bombtimer`, 45 s by default);
+   VERIFIED (the rawfile, `common_mp.ff`). A 30 s level that reaches the
+   full overtime ends past 120 s. mp_cargoship `sab` four times in one
+   process, alone: three levels ended at 88, 97 and 92 s of server
+   frames, one was forced at 120.8 s, still `playing`; server frames and
+   wall time agreed within 0.5 s on each. Fixed: the budget is the time
+   limit plus 150 s, as the soak's already was (180 s for the sweep). The
+   2026-10-27 run (section 2) set `VCOD_SWEEP_LEVEL_SECS=180` by hand.
+
+
+## 7. No client spawn on objective gametypes (2026-12-12)
+
+The December sweeps at `VCOD_SWEEP_JOBS=3` read "client spawn: no" on 75
+to 83 of 126 pairs: sd, sab, dom and koth on most maps, never war or dm.
+The 2026-10-27 run (section 2) ran one map a process. The column read
+true: a client bug, which the harness's server brought out.
+
+1. Alone (`VCOD_SWEEP_MAPS=mp_backlot`, `VCOD_SWEEP_JOBS=1`) every pair
+   of mp_backlot spawned. With mp_backlot, mp_bloc and mp_bog at three
+   jobs, mp_backlot and mp_bog failed sd to koth and mp_bloc passed; a
+   second run (war, dm, sd) failed sd on all three.
+2. On a failing pair the client took the new level's gamestate and its
+   connection went to `CA_ACTIVE`, but vcod-server held its slot at
+   `CS_PRIMED` for the rest of the rotation: its reliable commands came
+   in, no move with a cmd did, so no snapshot went out and nothing
+   spawned. The team and class menus never opened.
+3. Before the change the server thread sent nothing for 7 to 8 s while
+   the client still played the old level; at war to dm no gap passed
+   2 s (the client's acknowledges, read every 2 s). VERIFIED (the
+   diagnostics). That frame loads the next level, and the in-process
+   server sends `loadingnewmap` only after it, where vcod-server's
+   binary sends it before the load (`Cod4Server::set_net_now`).
+   INFERRED (the code). What the frame spent the 7 s on was not traced.
+4. The client's cmd stamp stops 5000 ms past the newest snapshot
+   (cod4-netfields.md 14), and vcod makes a cmd only when the stamp
+   passes the last one's. After the gamestate the session's clock still
+   came from the old level's snapshots, so no cmd was made and no move
+   went. Retail's gamestate clears `cl`, the clock and the snapshot the
+   cap reads included (cod4-netfields.md 14.3.2).
+5. Fixed in the client: the gamestate clears the session's clock (the
+   drawn time and the `ServerClock` delta), and the clock, the cmd
+   stamp's cap and `spawn()` read only a snapshot read since it. `spawn()`
+   had also read the old level's last snapshot after a gamestate, so a
+   level could read as spawned on the body of the level before it.
+6. After the fix the three maps at three jobs spawned on all 18 pairs,
+   and the full sweep (21 maps, 126 pairs, `VCOD_SWEEP_JOBS=3`,
+   `taskset -c 0-7`, 66 min) read yes on load, end, rotate and client
+   spawn for every pair, with no script error, no panic and no stall
+   share over 3 %. New in its warnings: 9 `ignoring illegible message:
+   snapshot N deltas from M, which I don't hold` on mp_bog `sd` and
+   mp_cargoship `koth`, the refusal of cod4-netfields.md 14.4, after
+   which those clients still spawned. Earlier December runs had no
+   client in those levels to compare. Not traced.
