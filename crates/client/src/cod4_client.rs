@@ -2070,6 +2070,7 @@ impl Cod4Client {
         crate::frame_prof::count(crate::frame_prof::Count::Models, instances.len());
         cx.r.set_dynamic_models(&instances);
         cx.r.set_submodels(&submodels);
+        cx.r.set_cod4_light_slots(&scene.lights);
     }
 
     /// Each mounted gun's weapon in the last snapshot, its `weapon` index
