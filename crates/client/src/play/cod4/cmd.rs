@@ -124,8 +124,8 @@ impl Cod4Session {
         if conn.state() == ConnState::Active {
             let floor = self.pending.last().unwrap_or(conn.last_cmd()).server_time;
             // One cmd a frame, never two on one millisecond. Before the
-            // first snapshot there is no clock: each frame's takes the next
-            // ms, so a primed client's move still enters the world.
+            // level's first snapshot there is no clock: each frame's takes
+            // the next ms, so a primed client's move still enters the world.
             let time = match self.cg_time {
                 Some(_) => (time > floor).then_some(time),
                 None => Some(floor + 1),
@@ -182,7 +182,7 @@ impl Cod4Session {
     /// 0x463a73), at most 5 s past the newest snapshot (0x463a85); 0
     /// before the clock starts.
     pub(super) fn cmd_time(&self) -> i32 {
-        let newest = self.client().snapshots.last().map(|s| s.server_time.raw());
+        let newest = self.level_snapshot().map(|s| s.server_time.raw());
         match (self.cg_time, newest) {
             (Some(t), Some(n)) => t.min(n.saturating_add(5000)),
             (t, _) => t.unwrap_or(0),

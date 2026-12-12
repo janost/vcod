@@ -442,8 +442,9 @@ true: a client bug, which the harness's server brought out.
    came from the old level's snapshots, so no cmd was made and no move
    went. Retail's gamestate clears `cl`, the clock and the snapshot the
    cap reads included (cod4-netfields.md 14.3.2).
-5. Fixed in the client: the gamestate clears the session's clock, and
-   the clock and `spawn()` read only a snapshot read since it. `spawn()`
+5. Fixed in the client: the gamestate clears the session's clock (the
+   drawn time and the `ServerClock` delta), and the clock, the cmd
+   stamp's cap and `spawn()` read only a snapshot read since it. `spawn()`
    had also read the old level's last snapshot after a gamestate, so a
    level could read as spawned on the body of the level before it.
 6. After the fix the three maps at three jobs spawned on all 18 pairs,

@@ -1473,7 +1473,9 @@ otherwise.
   clock off the old level's newest snapshot stopped the cmds that take a
   primed client into the world, and a test reading `snapshots.last()`
   for a spawn on the new level passed on the old level's body
-  (`cod4-netfields.md` 14.3.2).
+  (`cod4-netfields.md` 14.3.2). `own_cmd` (the cmd's angles and buttons),
+  the own view, `own_team` and `players` still read `snapshots.last()`,
+  so a level's first cmds are built off the old level's playerstate.
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
   `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1

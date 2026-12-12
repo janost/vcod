@@ -95,7 +95,10 @@ fn answer_menus(s: &mut Cod4Session) {
 /// next level: the client's cmd clock ran into its cap, 5 s past the old
 /// level's last snapshot, before the gamestate came. The gamestate clears
 /// that clock, so the client still makes the move that takes it into the
-/// world, and spawns there (cod4-netfields.md 14.3.2).
+/// world, and spawns there. The level's first snapshot pegs a fresh
+/// delta, as `CL_FirstSnapshot` does: the time runs on from that
+/// snapshot's, not 5 ms behind it as the old delta's reset would put it
+/// (cod4-netfields.md 14.3.2).
 #[test]
 fn cod4_live_map_change_after_a_silence_enters_the_world() {
     use std::sync::Arc;
@@ -120,7 +123,7 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
     let flag = spawned_once.clone();
     // The quiet has started; the map has gone.
     let (mut quiet, mut changed) = (false, false);
-    let spawns = run_held(
+    let (spawns, pegs) = run_held(
         &mut sv,
         move |addr| {
             let join = MenuJoin {
@@ -131,12 +134,27 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
             let t0 = clk_now();
             // The gamestates read past the join's, at each level's spawn.
             let mut spawns = Vec::new();
+            // The new level's first snapshot (time, read at, count), and
+            // each later frame's time less that snapshot's and the ms
+            // since, until the next snapshot.
+            let (mut first, mut pegs) = (None, Vec::new());
             while since(t0) < Duration::from_secs(60) && spawns.len() < 2 {
-                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                let now = since(t0).as_secs_f64() * 1000.0;
+                s.step(now).unwrap();
                 s.take_commands();
                 s.take_map_change();
                 answer_menus(&mut s);
                 let level = s.gamestate_count();
+                let n = s.client().total_snapshots();
+                match (first, s.level_snapshot()) {
+                    (None, Some(snap)) if level == 1 => {
+                        first = Some((snap.server_time.raw(), now, n));
+                    }
+                    (Some((t, at, m)), _) if m == n => {
+                        pegs.push(s.cg_time.unwrap() - t - (now - at) as i32);
+                    }
+                    _ => {}
+                }
                 if s.spawn().is_some() && spawns.last() != Some(&level) {
                     spawns.push(level);
                     flag.store(true, Ordering::Relaxed);
@@ -144,7 +162,7 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 clk_sleep(Duration::from_millis(16));
             }
             s.disconnect();
-            spawns
+            (spawns, pegs)
         },
         |sv, now, next| {
             if !quiet && spawned_once.load(Ordering::Relaxed) {
@@ -164,6 +182,14 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
         spawns,
         [0, 1],
         "the client spawns on the level after the quiet"
+    );
+    assert!(
+        !pegs.is_empty(),
+        "no frame between the level's first snapshots"
+    );
+    assert!(
+        pegs.iter().all(|&p| p == 0),
+        "the time off the level's first snapshot: {pegs:?}"
     );
 }
 

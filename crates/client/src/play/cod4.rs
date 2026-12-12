@@ -889,6 +889,10 @@ impl Cod4Session {
                             Op::Gamestate => {
                                 self.gamestates += 1;
                                 self.gamestate_snaps = conn.client.total_snapshots() - after;
+                                // The clear takes the delta and the old
+                                // time too: the level's first snapshot
+                                // pegs a fresh one (cod4-netfields.md 14.3.2).
+                                self.clock = ServerClock::cod4();
                                 self.cg_time = None;
                                 // `cl` is cleared: nothing goes until the
                                 // level is up.
