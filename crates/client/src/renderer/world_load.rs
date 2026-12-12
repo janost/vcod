@@ -2026,11 +2026,11 @@ impl Renderer {
 
     /// The load's end, at its first frame in game, once the level's
     /// prewarm has placed its images: shrinks the image buckets to their
-    /// use (`ImageBuckets::fit`). Only the first call after a load does
+    /// use (`Tables::fit_images`). Only the first call after a load does
     /// anything.
     pub fn finish_load(&mut self) {
         let t0 = std::time::Instant::now();
-        let Some(before) = self.tables.images.fit(&self.device, &self.queue) else {
+        let Some(before) = self.tables.fit_images(&self.device, &self.queue) else {
             return;
         };
         let after = self.tables.images.usage();

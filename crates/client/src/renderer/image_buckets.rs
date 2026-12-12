@@ -11,14 +11,18 @@ use std::collections::HashMap;
 use super::gpu_caps::MAX_BUCKETS;
 
 /// Layers a new bucket starts with; growth doubles it, and
-/// [`ImageBuckets::fit`] shrinks it to its use once a load is done.
+/// [`ImageBuckets::fit_plan`] shrinks it to its use once a load is done.
 const START_LAYERS: u32 = 4;
 /// The layer index is 16 bits in a [`Handle`].
 const MAX_LAYER_BITS: u32 = 1 << 16;
-/// [`ImageBuckets::fit`] shrinks a bucket only when its spare layers hold
+/// [`ImageBuckets::fit_plan`] shrinks a bucket only when its spare layers hold
 /// this many bytes: each bucket costs a copy a mip, and the small ones
 /// free little (cod4-client-perf.md 54.8.5).
 const FIT_MIN_SPARE: u64 = 1 << 20;
+/// The new arrays one batch of a fit makes at most; a bucket over it is a
+/// batch alone. Each batch's old arrays go before the next one allocates,
+/// so the fit's peak is its largest batch (cod4-client-perf.md 54.8.5).
+const FIT_BATCH: u64 = 64 << 20;
 
 /// What makes two images share a bucket.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -218,8 +222,8 @@ impl BucketIndex {
 
     /// Sets the capacity of each bucket with [`FIT_MIN_SPARE`] bytes spare
     /// to its layers in use; those buckets, with their shape and layer
-    /// count.
-    fn fit(&mut self) -> Vec<(usize, Shape, u32)> {
+    /// count, largest first, in batches of at most [`FIT_BATCH`] bytes.
+    fn fit(&mut self) -> Vec<FitBatch> {
         let mut shrunk = Vec::new();
         for (i, b) in self.buckets.iter_mut().enumerate() {
             if u64::from(b.cap - b.used) * b.shape.layer_bytes() >= FIT_MIN_SPARE {
@@ -227,9 +231,30 @@ impl BucketIndex {
                 shrunk.push((i, b.shape, b.used));
             }
         }
-        shrunk
+        let bytes = |&(_, s, n): &(usize, Shape, u32)| u64::from(n) * s.layer_bytes();
+        shrunk.sort_by_key(|b| std::cmp::Reverse(bytes(b)));
+        let mut batches: Vec<FitBatch> = Vec::new();
+        let mut room = 0;
+        for b in shrunk {
+            let n = bytes(&b);
+            match batches.last_mut() {
+                Some(last) if n <= room => {
+                    last.push(b);
+                    room -= n;
+                }
+                _ => {
+                    room = FIT_BATCH.saturating_sub(n);
+                    batches.push(vec![b]);
+                }
+            }
+        }
+        batches
     }
 }
+
+/// Buckets a fit shrinks in one submit: each one's index, shape and the
+/// layers it keeps.
+pub type FitBatch = Vec<(usize, Shape, u32)>;
 
 /// The arrays behind the handles.
 pub struct ImageBuckets {
@@ -417,23 +442,25 @@ impl ImageBuckets {
         handle
     }
 
-    /// Shrinks each bucket's array with [`FIT_MIN_SPARE`] bytes spare to
-    /// its layers in use, by one GPU copy a bucket, all in one submit;
-    /// once a reset, so call it when the load has placed its images (the
-    /// world's and the level prewarm's). A shape placed after it doubles
-    /// its bucket again. Returns what the buckets held before, `None`
-    /// when it already ran.
-    pub fn fit(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Usage> {
+    /// Plans the fit of each bucket with [`FIT_MIN_SPARE`] bytes spare to
+    /// its layers in use: what the buckets held before and the batches
+    /// for [`Self::fit_batch`], once a reset (`None` after). Call it when
+    /// the load has placed its images (the world's and the level
+    /// prewarm's); `Tables::fit_images` runs the batches. A shape placed
+    /// after it doubles its bucket again.
+    pub fn fit_plan(&mut self) -> Option<(Usage, Vec<FitBatch>)> {
         if std::mem::replace(&mut self.fitted, true) {
             return None;
         }
         let before = self.usage();
-        let shrunk = self.index.fit();
-        if shrunk.is_empty() {
-            return Some(before);
-        }
+        Some((before, self.index.fit()))
+    }
+
+    /// Copies `batch`'s buckets into arrays of their kept layers, one GPU
+    /// copy a bucket, in one submit.
+    pub fn fit_batch(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, batch: &FitBatch) {
         let mut enc = device.create_command_encoder(&Default::default());
-        for (b, shape, layers) in shrunk {
+        for &(b, shape, layers) in batch {
             let new = make_array(device, shape, layers);
             copy_layers(&mut enc, shape, (&self.arrays[b].0, 0), (&new.0, 0), layers);
             // wgpu's reference counts keep the old array alive while the
@@ -442,7 +469,6 @@ impl ImageBuckets {
         }
         queue.submit([enc.finish()]);
         self.dirty = true;
-        Some(before)
     }
 
     /// `key`'s handle and shape, once placed.
@@ -615,6 +641,43 @@ mod tests {
         assert_eq!(i.place(None, shape(MAX_BUCKETS + 1)), Placed::Old(WHITE));
     }
 
+    /// A fit's batches go largest bucket first, each at most 64 MiB of new
+    /// arrays, a bucket over that alone, and a bucket under a MiB spare in
+    /// none.
+    #[test]
+    fn fit_batches_hold_at_most_64_mib() {
+        let mut i = BucketIndex::new(256);
+        let rect = |w, h| Shape {
+            format: F,
+            width: w,
+            height: h,
+            mips: 1,
+        };
+        // new MiB: 5 x 16, 5 x 8, 9 x 4, 5 x 2, 5 x 1; 5 of 8 at 256 x 256
+        // leave 0.75 MiB spare
+        let placed = [
+            (2048, 2048, 5),
+            (2048, 1024, 5),
+            (1024, 1024, 9),
+            (1024, 512, 5),
+            (512, 512, 5),
+            (256, 256, 5),
+        ];
+        for (w, h, n) in placed {
+            for _ in 0..n {
+                i.place(None, rect(w, h));
+            }
+        }
+        let mib = |batch: &FitBatch| -> Vec<u64> {
+            batch
+                .iter()
+                .map(|&(_, s, n)| u64::from(n) * s.layer_bytes() >> 20)
+                .collect()
+        };
+        let batches: Vec<Vec<u64>> = i.fit().iter().map(mib).collect();
+        assert_eq!(batches, [vec![80], vec![40], vec![36, 10, 5]]);
+    }
+
     #[test]
     fn fixed_handles_are_the_constants() {
         let mut i = BucketIndex::new(256);
@@ -639,6 +702,15 @@ mod tests {
             },
             texels: vec![255; (w * w) as usize * bpp],
         }
+    }
+
+    /// Every batch of a fit, as `Tables::fit_images` runs them.
+    fn fit(b: &mut ImageBuckets, (device, queue): (&wgpu::Device, &wgpu::Queue)) -> Option<Usage> {
+        let (before, batches) = b.fit_plan()?;
+        for batch in &batches {
+            b.fit_batch(device, queue, batch);
+        }
+        Some(before)
     }
 
     /// The buckets with the fixed images in their own shapes.
@@ -799,7 +871,7 @@ mod tests {
             place(&mut b, gpu, n, 4);
         }
         b.clear_dirty();
-        let before = b.fit(&device, &queue).expect("the load's first fit");
+        let before = fit(&mut b, (&device, &queue)).expect("the load's first fit");
         assert_eq!((before.layers, before.capacity), (15, 28));
         let after = b.usage();
         assert_eq!((after.layers, after.capacity), (15, 25));
@@ -809,7 +881,7 @@ mod tests {
         assert_layers(gpu, texture, 512, 5);
         let layers = |h: Handle| b.arrays[h.bucket() as usize].0.depth_or_array_layers();
         assert_eq!(layers(small), 8);
-        assert_eq!(b.fit(&device, &queue), None);
+        assert_eq!(fit(&mut b, (&device, &queue)), None);
         place(&mut b, gpu, 5, 512);
         assert_eq!(
             b.arrays[big[0].bucket() as usize].0.depth_or_array_layers(),
@@ -877,7 +949,7 @@ mod tests {
             );
         }
         // 5 of 8 layers of about 683 KiB: 2 MiB spare, over the floor
-        b.fit(&device, &queue).expect("the load's first fit");
+        fit(&mut b, (&device, &queue)).expect("the load's first fit");
         let texture = &b.arrays[h.bucket() as usize].0;
         assert_eq!(texture.depth_or_array_layers(), 5);
         for mip in 0..MIPS {
