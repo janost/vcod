@@ -1351,8 +1351,11 @@ impl Cod2Server {
             c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = now;
         }
         // `SV_UserMove` (0x8090e34): the client enters the world on its
-        // first move, before the pure check.
+        // first move, before the pure check. `SV_ClientEnterWorld(cl,
+        // &cmds[0])`: the first cmd is the last thought, whatever the last
+        // level's was (cod2-protocol.md 4.4).
         if c.state == State::Primed {
+            c.last_cmd_time = cmds[0].server_time;
             c.state = State::Active;
             log::info!("cod2: client {slot} entered the world");
             if let Some(level) = self.game.level.as_mut() {
