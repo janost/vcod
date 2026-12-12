@@ -521,8 +521,8 @@ fill, not calls. Behind `draw_joins` (on by default):
    as one, whatever their skins, while what the draw reads of its first
    surface matches (`renderer::prepass_reads`): the first stage's cull
    bit, and in the `floatZ` prepass an alpha-tested stage's row and
-   image. Over the 1966 xmodels of `common_mp` and the 21 MP zones, 3 of
-   3578 touching pairs the depth-only prepass takes differ in cull, and
+   image. VERIFIED (ours, the code). Over the 1966 xmodels of
+   `common_mp` and the 21 MP zones, 3 of 3578 touching pairs the depth-only prepass takes differ in cull, and
    104 of 901 pairs the `floatZ` prepass takes differ in cull and 47 more
    in an alpha-tested stage (tree trunks against two-sided leaves, the
    UAZ's tires). VERIFIED (a one-off census over the zones, ours).
