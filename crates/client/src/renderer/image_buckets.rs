@@ -817,6 +817,119 @@ mod tests {
         );
     }
 
+    /// A fitted BC1 bucket with a full mip chain keeps every mip of every
+    /// layer: the copy runs in whole blocks down to 1 x 1.
+    #[test]
+    fn fit_keeps_every_mip_of_a_bc1_bucket() {
+        let Some((device, queue)) = test_device() else {
+            return;
+        };
+        const W: u32 = 1024;
+        const MIPS: u32 = 11;
+        let s = Shape {
+            format: wgpu::TextureFormat::Bc1RgbaUnorm,
+            width: W,
+            height: W,
+            mips: MIPS,
+        };
+        // a mip's side in 4 x 4 blocks of 8 bytes
+        let blocks = |mip: u32| (W >> mip).max(1).div_ceil(4);
+        let bytes = |n: u32, mip: u32| -> Vec<u8> {
+            (0..blocks(mip) * blocks(mip) * 8)
+                .map(|i| (n * 31 + mip * 7 + i) as u8)
+                .collect()
+        };
+        let mut b = test_buckets(&device, &queue);
+        let mut h = WHITE;
+        for n in 0..5u32 {
+            h = b.get_or_upload(
+                &device,
+                &queue,
+                key(ImageOwner::EntOwn, &n.to_string()),
+                s,
+                |t, layer| {
+                    for mip in 0..MIPS {
+                        queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: t,
+                                mip_level: mip,
+                                origin: wgpu::Origin3d {
+                                    x: 0,
+                                    y: 0,
+                                    z: layer,
+                                },
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            &bytes(n, mip),
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0,
+                                bytes_per_row: Some(blocks(mip) * 8),
+                                rows_per_image: Some(blocks(mip)),
+                            },
+                            wgpu::Extent3d {
+                                width: blocks(mip) * 4,
+                                height: blocks(mip) * 4,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                    }
+                },
+            );
+        }
+        // 5 of 8 layers of about 683 KiB: 2 MiB spare, over the floor
+        b.fit(&device, &queue).expect("the load's first fit");
+        let texture = &b.arrays[h.bucket() as usize].0;
+        assert_eq!(texture.depth_or_array_layers(), 5);
+        for mip in 0..MIPS {
+            let row = (blocks(mip) * 8).next_multiple_of(256);
+            let layer_bytes = u64::from(row * blocks(mip));
+            let buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: layer_bytes * 5,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut enc = device.create_command_encoder(&Default::default());
+            enc.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buf,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(row),
+                        rows_per_image: Some(blocks(mip)),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: blocks(mip) * 4,
+                    height: blocks(mip) * 4,
+                    depth_or_array_layers: 5,
+                },
+            );
+            queue.submit([enc.finish()]);
+            let slice = buf.slice(..);
+            slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let data = slice.get_mapped_range().unwrap();
+            let line = (blocks(mip) * 8) as usize;
+            for n in 0..5u32 {
+                let want = bytes(n, mip);
+                for y in 0..blocks(mip) as usize {
+                    let at = n as usize * layer_bytes as usize + y * row as usize;
+                    assert!(
+                        data[at..at + line] == want[y * line..(y + 1) * line],
+                        "layer {n} mip {mip} block row {y}"
+                    );
+                }
+            }
+        }
+    }
+
     /// A BC1 bucket with a full mip chain down to 1x1 grows without a
     /// validation error and keeps layer 0's top mip.
     #[test]
