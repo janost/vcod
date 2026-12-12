@@ -325,11 +325,15 @@ impl<T: Send + 'static> Loader<T> {
         // A live test's join runs on its clock (`crate::harness::sim`).
         #[cfg(test)]
         let clock = crate::harness::sim::current();
+        #[cfg(test)]
+        let hold = test_hold::current();
         let job = std::thread::spawn(move || {
             #[cfg(test)]
             if clock.is_some() {
                 crate::harness::sim::install(clock);
             }
+            #[cfg(test)]
+            test_hold::install(hold);
             f(&p, &flag)
         });
         let dir = game_dir.join("main");
@@ -488,12 +492,52 @@ fn load_zones(
         // The connect screen's levelshot first; the load takes the walk.
         let load = crate::cod4_fly::walk_load_zone(game_dir, fs_game, map);
         p.set_levelshot(load.as_ref().and_then(|l| l.levelshot.clone()));
+        #[cfg(test)]
+        test_hold::wait();
         crate::cod4_fly::load_with_hud(game_dir, fs_game, map, ents, stock, load)
     }))
     .unwrap_or_else(|_| Err(anyhow::anyhow!("the load panicked")))
     .with_context(|| format!("cannot load CoD4 map '{map}'"));
     crate::cod4_fly::set_load_report(None);
     loaded
+}
+
+/// A test's hold on the worker: the load waits, levelshot set and bar
+/// still at its start, until the test has drawn them. Taken from the
+/// thread that starts the [`Loader`], like the sim clock.
+#[cfg(test)]
+pub(crate) mod test_hold {
+    use std::cell::RefCell;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    pub(crate) type Hold = Arc<AtomicBool>;
+
+    thread_local! {
+        static HOLD: RefCell<Option<Hold>> = const { RefCell::new(None) };
+    }
+
+    /// Holds the next load this thread starts until the flag is set.
+    pub(crate) fn set(h: Hold) {
+        HOLD.with(|c| *c.borrow_mut() = Some(h));
+    }
+
+    pub(super) fn current() -> Option<Hold> {
+        HOLD.with(|c| c.borrow().clone())
+    }
+
+    pub(super) fn install(h: Option<Hold>) {
+        HOLD.with(|c| *c.borrow_mut() = h);
+    }
+
+    /// Waits on wall time: the sim clock only moves with the client.
+    pub(super) fn wait() {
+        if let Some(h) = current() {
+            while !h.load(Ordering::Acquire) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -527,6 +571,10 @@ mod tests {
         let game_dir = install.root().to_path_buf();
         // The join's worker moves the clock; this thread samples off it.
         let client = move |addr| {
+            // The worker waits after the levelshot is set until this
+            // thread has drawn it and a bar frame, however slow it runs.
+            let hold = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            super::test_hold::set(hold.clone());
             let mut l = Loader::start(JoinArgs {
                 addr,
                 server: addr.to_string(),
@@ -553,6 +601,9 @@ mod tests {
                 // The load bar: white, `loaded` of its texture across.
                 if let Some(b) = q.iter().find(|q| q.texture == "white" && q.uvs[1][0] < 1.0) {
                     fills.push(b.uvs[1][0]);
+                }
+                if shot && !fills.is_empty() {
+                    hold.store(true, std::sync::atomic::Ordering::Release);
                 }
                 if let Some(done) = l.poll() {
                     break done;
