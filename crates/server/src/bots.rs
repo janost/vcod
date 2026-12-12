@@ -81,7 +81,7 @@ pub use view::{
 #[cfg(test)]
 pub(crate) use walk::along_face;
 pub use walk::{BACK_DOWN_HEIGHT, HAZARD_LOOK, octant};
-pub(crate) use walk::{FLEE_HEIGHT, FLEE_REACH, rekey};
+pub(crate) use walk::{FLEE_HEIGHT, FLEE_REACH, FLEE_WAIT, rekey};
 
 /// Hip-shot range; beyond it a tap is noise anyway.
 pub(crate) const SHOOT_RANGE: f32 = 1500.0;
@@ -745,8 +745,27 @@ impl Bot {
             // A burning hull's second blast went off where the bot's noise
             // walk led (bot-objectives.md 10.9): no walk into one.
             Goal::To(p) if wreck_near(&view.wrecks, p).is_some() => Goal::Hold,
+            Goal::To(p) if Self::frag_ahead(view, p) => Goal::Hold,
             g => g,
         }
+    }
+
+    /// A live frag past the flight's reach but within [`FLEE_WAIT`], with
+    /// the point goal `p` nearer it across than the bot: the bot stands
+    /// until it goes off. Walked on, the bot came into the reach, ran out
+    /// of it and turned back, a tick or two each (bot-navigation.md
+    /// 3.13.111).
+    fn frag_ahead(view: &BotView, p: [f32; 3]) -> bool {
+        view.frag_wait.is_some_and(|f| {
+            let across = |a: [f32; 3]| (a[0] - f[0]).hypot(a[1] - f[1]);
+            across(p) < across(view.origin)
+        })
+    }
+
+    /// The bot stands for a frag ahead ([`Self::frag_ahead`]).
+    pub(super) fn waits_on_frag(&self, view: &BotView) -> bool {
+        view.frag_wait.is_some()
+            && matches!(self.goal_any(view), Goal::To(p) if Self::frag_ahead(view, p))
     }
 
     fn goal_any(&self, view: &BotView) -> Goal {
@@ -1512,6 +1531,23 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold);
         bot.force_goal(Some([500.0, 0.0, 64.0]));
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 64.0]));
+    }
+
+    /// A live frag past the flight's reach with the point goal on its side:
+    /// the bot stands until it goes off, past the stall check's ten ticks.
+    /// A goal the other way is walked to.
+    #[test]
+    fn a_bot_waits_for_a_live_frag_on_its_goals_side() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = view();
+        v.frag_wait = Some([450.0, 0.0, 64.0]);
+        bot.force_goal(Some([600.0, 0.0, 64.0]));
+        assert_eq!(bot.goal(&v), Goal::Hold);
+        for _ in 0..20 {
+            assert_eq!(bot.think(&v).forward, 0, "it stands");
+        }
+        bot.force_goal(Some([-600.0, 0.0, 64.0]));
+        assert_eq!(bot.goal(&v), Goal::To([-600.0, 0.0, 64.0]));
     }
 
     /// A hull's blast heard from outside its reach is not remembered, and
