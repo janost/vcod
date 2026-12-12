@@ -3514,7 +3514,8 @@ on both machines and the spike's compile answers.
   of a `texture_2d_array` that holds one (format, width, height, mip
   count). A `u32` handle packs the bucket (high 16 bits) and the layer
   (low 16). A full bucket doubles by a GPU copy, and a map unload resets
-  them all. VERIFIED (ours, the code).
+  them all. The load's first frame in game shrinks each bucket with a MiB
+  or more spare to its use (54.8.5). VERIFIED (ours, the code).
 - The tables group (`renderer/tables.rs`, `tables.wgsl`, group 1): the
   buckets, the world's probe cubes and storage tables of materials,
   lights, lighting, world records, transforms, stage parameters, entity
@@ -3830,10 +3831,13 @@ whole change gained anything on the card it was built for.
   run on that card before it merges.
 - The 4080's before and after pair of the whole change (54.6) is
   pending.
-- About a third of the layers the buckets allocate go unused: after a
-  CoD4 world load they hold 1.4-1.6 times the layers in use (54.8.3).
+- About a third of the layers the buckets allocate went unused: after a
+  CoD4 world load they held 1.4-1.6 times the layers in use (54.8.3).
   VERIFIED (the load logs). A full bucket doubles (54.1), which leaves
-  them. INFERRED (`ImageBuckets::get_or_upload`).
+  them. INFERRED (`ImageBuckets::get_or_upload`). The load's first frame
+  in game now fits them, which frees 76-133 MiB a CoD4 map (54.8.5). Left:
+  6-9 MiB in buckets under a MiB spare, and an image placed in play
+  doubles its bucket again. VERIFIED (the load logs, the code).
 
 ### 54.8 World images straight into their buckets
 
@@ -3953,3 +3957,89 @@ each. VERIFIED (live loads, `tmp/load-world-images/ab2r` and `vram2`):
 - At 33b0b5098, which also drops the stage groups of CoD2's water, the
   digests, the paks and the own texture counts of all three maps are
   the same (`cod2prof-br3.log`). VERIFIED (the tool's output).
+
+#### 54.8.5 The buckets fitted to their use
+
+A full bucket doubles (54.1), so after the world load and the level
+prewarm about a third of the buckets' layers were spare (54.8.3).
+VERIFIED (the load logs). Since 0497a4c03 the load's first frame in game
+shrinks them. VERIFIED (ours, the code):
+
+- `ImageBuckets::fit` acts on each bucket whose spare layers hold 1 MiB
+  or more (`FIT_MIN_SPARE`). It makes an array of the bucket's used
+  layers and copies them over, every mip. All these copies go in one
+  encoder and one submit. It runs once a reset.
+- The tables group is the only holder of a bucket's view. The fit marks
+  the buckets dirty, and the next frame's `Tables::prepare` rebuilds the
+  group. Each copy reads an old array and writes a new one. No texture is
+  both a source and a destination in that encoder.
+- `Renderer::finish_load` calls the fit. The app calls it on each frame
+  in game, after the frame's draw, on the test that ends the load
+  profile. The first such frame comes after the world load and the level
+  prewarm: CoD1's `prewarm_level`, CoD2's level models in the first scene
+  step, CoD4's `Cod4Client::prewarm`. In the CoD2 load logs the fit's
+  line follows the `cod2 level models` lap.
+- A frame drawn without a session never fits: the map viewer and the
+  shot tests keep the doubled buckets.
+- Growth still doubles. An image placed after the fit doubles its bucket
+  again.
+- With a scratch edit that fits before each renderer's first frame builds
+  its tables group, every frame of the shot set (testing.md,
+  Performance, "Shot compare") matched master's byte for byte: 91 of 91
+  on RADV and 91 of 91 on lavapipe (`tmp/bucket-fit-1212/shots/cmp-radv.txt`,
+  `cmp-lavapipe.txt`). The fit ran 49 times in the RADV run and 27 in the
+  lavapipe one (`shots/fits.log`). VERIFIED (the shot compares).
+
+Why the floor. A fit of every bucket with a spare layer copied about 75
+buckets. It took 13-63 ms on the main thread (`tmp/bucket-fit-1212/ab4`),
+most of it in `CommandEncoder::finish` (`tmp/bucket-fit-1212/probe`).
+VERIFIED (live loads, a timing probe). On mp_crossfire 16 of the 75
+buckets held 1 MiB or more spare. Together they held about 98% of the
+spare bytes (`tmp/bucket-fit-1212/probe2`). VERIFIED (the probe's
+per-bucket dump).
+
+The other two options were not built. A smaller growth factor copies more
+during the load, because each growth copies the whole bucket, and it
+still leaves spare layers. A count of each shape's layers before the first
+upload needs every image's header first. INFERRED.
+
+The CoD4 load: release builds of master (94d23738e) and the change, with
+the method of 54.8.2 (`tmp/bucket-fit-1212/ab2.sh`). Three loads a build
+and map, alternated, at load average 0.8-4.0. Medians in ms. "Before" is
+the fit line's count before it ran. Master keeps that for the whole map:
+both builds log the same `world images` line, and no code before the fit
+changed. VERIFIED (live loads, `tmp/bucket-fit-1212/f4`):
+
+| map | layers before | after | MiB before | after | freed | fit | first frame lap master | after | world GPU state master | after | to the first frame master | after |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| mp_crossfire | 1042 of 1500 | 1204 | 305.5 of 445.4 | 312.2 | 133.2 | 13.9 | 17 | 31 | 616 | 608 | 5362 | 5378 |
+| mp_cargoship | 585 of 844 | 726 | 188.9 of 271.3 | 195.0 | 76.3 | 6.0 | 15 | 20 | 441 | 447 | 4732 | 4781 |
+| mp_carentan | 859 of 1308 | 1058 | 266.8 of 371.0 | 275.8 | 95.2 | 10.6 | 15 | 25 | 727 | 721 | 5257 | 5260 |
+| mp_bloc | 842 of 1184 | 974 | 316.6 of 423.4 | 323.4 | 100.0 | 12.7 | 16 | 29 | 656 | 656 | 4306 | 4313 |
+
+- The fit frees 76-133 MiB a map. It leaves 6.1-9.0 MiB spare, in the
+  buckets under the floor. VERIFIED (the fit lines). These counts include
+  the prewarm's entity images. They exceed 54.8.3's world-only counts.
+- It costs 6-14 ms once, in the lap of the first frame in game. Within a
+  map its spread is under 1 ms. VERIFIED (the loads).
+- mp_cargoship's 49 ms is in `cod4 handshake to the gamestate` and the
+  map's zones, before the renderer. Its `world GPU state` and prewarm
+  laps match master's. VERIFIED (the load profiles). It is noise.
+  INFERRED.
+
+CoD2 1.3 (`tdm`): six loads a build and map, at load average 1.0-7.1.
+Medians in ms. VERIFIED (live loads, `tmp/bucket-fit-1212/f2`):
+
+| map | layers before | after | MiB before | after | freed | fit | to the first frame master | after |
+|---|---|---|---|---|---|---|---|---|
+| mp_toujane | 442 of 696 | 525 | 164.5 of 244.4 | 168.1 | 76.3 | 6.9 | 1184 | 1262 |
+| mp_burgundy | 559 of 772 | 680 | 165.1 of 216.6 | 170.6 | 46.0 | 6.5 | 1296 | 1457 |
+
+- The CoD2 loads fall in two groups, near 1.2-1.3 s and near 2.0 s. The
+  slow ones came at load average 2 or more, on both builds. So the
+  medians of six move with how many slow loads each build drew.
+  VERIFIED (the loads).
+- The two quiet rounds (5 and 6) read 1178 and 1199 against master's
+  1179 and 1177 on mp_toujane. On mp_burgundy they read 1271 and 1307
+  against 1277 and 1305. VERIFIED (the loads). The fit's 5.4-20.2 ms is
+  the whole change. INFERRED (the laps before it run the same code).
