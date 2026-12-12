@@ -190,6 +190,10 @@ impl SoakServer for vcod_server::cod2::Cod2Server {
     fn rotate(&mut self) {
         self.push_console("map_rotate");
     }
+
+    fn set_net_now(&mut self, net: vcod_server::cod2::NetNow) {
+        vcod_server::cod2::Cod2Server::set_net_now(self, net);
+    }
 }
 
 /// The soak's client: [`Player`] decides the frame's input, then [`step`]

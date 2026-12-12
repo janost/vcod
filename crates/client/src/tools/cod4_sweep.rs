@@ -434,6 +434,9 @@ pub(crate) trait SoakServer {
     fn sample(&mut self, slots: &[usize]) -> Option<Sample>;
     /// `map_rotate` queued on the console.
     fn rotate(&mut self);
+    /// The socket a map change sends `loadingnewmap` through before its
+    /// load, as vcod-server's binary wires it (`set_net_now`).
+    fn set_net_now(&mut self, net: vcod_server::cod2::NetNow);
 }
 
 /// One look at the level, once a second.
@@ -695,6 +698,16 @@ fn serve(
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_nonblocking(true).unwrap();
     addr_tx.send(sock.local_addr().unwrap()).unwrap();
+    // A map change's `loadingnewmap` goes out ahead of the load, which
+    // holds this thread for seconds; the client reads it and stops playing
+    // the old level, as against the binary.
+    let out = sock.try_clone().unwrap();
+    sv.set_net_now(vcod_server::cod2::NetNow {
+        send: Box::new(move |to, pkt| {
+            let _ = out.send_to(pkt, to);
+        }),
+        sleep: Box::new(std::thread::sleep),
+    });
 
     let mut gametype = first.clone();
     let mut level_id = sv.server_id();
@@ -1074,6 +1087,10 @@ impl SoakServer for vcod_server::cod4::Cod4Server {
 
     fn rotate(&mut self) {
         self.core.console.push_back("map_rotate".into());
+    }
+
+    fn set_net_now(&mut self, net: vcod_server::cod2::NetNow) {
+        vcod_server::cod4::Cod4Server::set_net_now(self, net);
     }
 }
 
