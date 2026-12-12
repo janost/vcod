@@ -38,9 +38,9 @@ uo mp_arnhem tdm seed=65 bots=10 at=1836 bot=3 start=175,1931,128 ticks=240 leav
 
 # mp_ship stalls replayed from master fb8b7b34d's baseline that still run and
 # stall after the fight's give way (bot-navigation.md 3.13.109): a head-on
-# on the companionway stair at (5404, 330), and a loop round the east stair
-# at (6200, -190).
+# on the companionway stair at (5404, 330). The loop round the east stair at
+# (6200, -190), `ship1r` seed 22 t1743, went `Stale` with its fix
+# (3.13.111).
 cod11 mp_ship tdm seed=117 bots=10 at=380 bot=1 start=5357,181,352 ticks=240 leave=150 expect=stall # ship2 seed 117 t618 bot 1 lad 0: stalled at 5416,304,350, 12 s at 5357,181,352, nearest bot 69.0 away (mate)
 cod11 mp_ship tdm seed=117 bots=10 at=402 bot=1 start=5355,310,352 ticks=240 leave=150 expect=stall # ship2 seed 117 t640 bot 1 lad 0: stalled at 5428,304,344, 12 s at 5355,310,352, nearest bot 49.0 away (mate)
 cod11 mp_ship tdm seed=117 bots=10 at=458 bot=1 start=5392,289,439 ticks=240 leave=150 expect=stall # ship2 seed 117 t696 bot 1 lad 0: stalled at 5404,333,336, 12 s at 5392,289,439, nearest bot 206.0 away (mate)
-cod11 mp_ship tdm seed=22 bots=10 at=1505 bot=2 redraw=1 start=6214,-159,108 ticks=240 leave=150 expect=stall # ship1r seed 22 t1743 bot 2 lad 0: stalled at 6206,-83,80, 12 s at 6214,-159,108, nearest bot 580.0 away (foe)
