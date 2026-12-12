@@ -139,8 +139,9 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 let level = s.gamestate_count();
                 let n = s.client().total_snapshots();
                 if level == 1 && s.level_snapshot().is_none() {
-                    early.extend(s.sent_cmds.iter().map(|c| c.server_time));
-                    s.sent_cmds.clear();
+                    // The level's cmds so far: the map change emptied
+                    // the list, and a few frames stay under its 128.
+                    early = s.sent_cmds.iter().map(|c| c.server_time).collect();
                 }
                 match (first, s.level_snapshot()) {
                     (None, Some(snap)) if level == 1 => {
