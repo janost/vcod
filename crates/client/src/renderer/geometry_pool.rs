@@ -178,7 +178,7 @@ impl GeometryPool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::headless::{Need, test_device};
+    use crate::renderer::headless::test_device;
 
     fn vert(n: u32) -> VmVert {
         let f = n as f32;
@@ -243,7 +243,7 @@ mod tests {
 
     #[test]
     fn alloc_keeps_old_rows_across_growth() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn u16_indices_hold_past_65536_vertices() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut p = GeometryPool::new(&device, 8, 8);
@@ -287,7 +287,7 @@ mod tests {
 
     #[test]
     fn reset_starts_from_zero() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut p = GeometryPool::new(&device, 8, 8);

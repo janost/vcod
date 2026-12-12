@@ -599,8 +599,26 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
   records the system, and writes `verdict.txt`. For each scenario, the
   verdict says whether the CPU or the GPU holds the frame, and how much of
   it `encode` + `finish` take.
+- An A/B on one card alternates the two builds one round of scenarios at
+  a time (`BIN=` each side's binaries): run to run, the fight's medians
+  spread wider than most changes move them (`cod4-client-perf.md` 53.3,
+  54.5). Judge on turn and mg60; the fight follows a random bot. Running
+  the kit's container builds on both boxes compares the same binaries.
 - Per-game numbers: `cod4-client-perf.md` (the per-map table),
   `cod2-client-perf.md`, `cod11-client-perf.md`.
+- Shot compare: a draw-path change that should not move a pixel is held
+  to the frames the shot tests write. Run them once per build, each
+  install on its own (`COD_DIR` at 1.1, then at UO, `COD2_DIR`,
+  `COD4_DIR`), with `VCOD_REQUIRE_GPU=1`, `VCOD_C1_SHOTS` and
+  `VCOD_C4_SHOTS` at one directory per build and install: the shot tests
+  of `renderer::pipeline_check` ([Headless render](#headless-render-pipeline_check)),
+  `renderer::cod4_live::`, `renderer::cod4_worldfx_live::` and
+  `cod4_live_crossfire_draw_census`, through `cargo test -p vcod --lib`.
+  Then `cmp` every `.tga`, `.ppm`, `.png` and `.f32` file against the
+  other build's. Two runs of one build write the same bytes
+  (`cod4-client-perf.md` 39), so a differing file is the change. Do it on
+  lavapipe and on a real card: the bindless work held 91 of 91 files on
+  each (`cod4-client-perf.md` 54.1).
 - `client_tools cod2_load_profile` (`renderer/cod2_profile.rs`, run on
   lavapipe as `pipeline_check` is, in release) loads three CoD2 maps twice
   through the renderer, the prediction's collision and the first draw, and

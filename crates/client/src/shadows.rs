@@ -1743,9 +1743,9 @@ mod tests {
             CUT_TRI_Z, assert_halves, cut_entity_geometry, cut_pass, cut_target, half_masks,
             identity_bones, read_cut_depth,
         };
-        use crate::renderer::headless::{Need, test_device};
+        use crate::renderer::headless::test_device;
         use wgpu::util::DeviceExt;
-        let Some((device, queue)) = test_device(Need::NotGl) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut tables = crate::renderer::tables::Tables::new(&device, &queue);

@@ -401,7 +401,7 @@ mod tests {
     /// A device off a headless adapter (Vulkan or Metal), `None` where the
     /// machine has none.
     fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-        crate::renderer::headless::test_device(crate::renderer::headless::Need::NotGl)
+        crate::renderer::headless::test_device()
     }
 
     /// The lines between `src`'s `// @region <name>` and `// @end <name>`
@@ -2199,6 +2199,6 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 
     /// [`headless`] with BC textures, which CoD2's colour maps are.
     fn headless_bc() -> Option<(wgpu::Device, wgpu::Queue)> {
-        crate::renderer::headless::test_device(crate::renderer::headless::Need::Bc)
+        crate::renderer::headless::test_device()
     }
 }

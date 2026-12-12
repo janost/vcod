@@ -40,16 +40,15 @@ pub struct MaterialRecord {
 }
 
 /// What lights a surface: its four lightmap page handles, the probe's
-/// index in `probes`, the light's in `lights`, and whether the model
-/// volume applies (0 or 1).
+/// index in `probes` and the light's in `lights`. The model volume path is
+/// the pipeline's (`fs_cod4_model`), not the record's.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Pod, Zeroable)]
 pub struct LightingRecord {
     pub pages: [u32; 4],
     pub probe: u32,
     pub light: u32,
-    pub volume: u32,
-    pub _pad: u32,
+    pub _pad: [u32; 2],
 }
 
 /// A lit draw's source: indices into `materials`, `lighting` and `transforms`.
@@ -101,6 +100,8 @@ pub struct Table<T: Pod> {
     usage: wgpu::BufferUsages,
     /// A [`Self::reserve`] replaced the buffer since [`Self::take_replaced`].
     replaced: bool,
+    /// [`Self::push_reserved`] calls refused since the last [`Self::truncate`].
+    refused: u32,
 }
 
 impl<T: Pod> Table<T> {
@@ -122,6 +123,7 @@ impl<T: Pod> Table<T> {
             label,
             usage,
             replaced: false,
+            refused: 0,
         }
     }
 
@@ -141,19 +143,28 @@ impl<T: Pod> Table<T> {
     }
 
     /// Appends `rows` when they fit the reserved capacity and returns the
-    /// first one's index; past it appends nothing.
+    /// first one's index; past it appends nothing and counts the refusal.
     pub fn push_reserved(&mut self, rows: impl ExactSizeIterator<Item = T>) -> Option<u32> {
         let first = self.len();
         if u64::from(first) + rows.len() as u64 > u64::from(self.capacity) {
+            self.refused += 1;
             return None;
         }
         self.rows.extend(rows);
         Some(first)
     }
 
-    /// Drops the rows from `len` on. The buffer keeps its bytes.
+    /// Drops the rows from `len` on and the refused count. The buffer
+    /// keeps its bytes.
     pub fn truncate(&mut self, len: u32) {
         self.rows.truncate(len as usize);
+        self.refused = 0;
+    }
+
+    /// [`Self::push_reserved`] calls refused since the last [`Self::truncate`]:
+    /// for the entity records, the draws skipped past their reserve.
+    pub fn refused(&self) -> u32 {
+        self.refused
     }
 
     pub fn len(&self) -> u32 {
@@ -478,7 +489,13 @@ impl Tables {
 
     /// Writes every table's changed rows. Call after encoding, before the
     /// submit: the queue applies the writes ahead of the submit's commands.
+    /// Reports the entity draws skipped past the records' reserve to the
+    /// profiler.
     pub fn flush(&mut self, queue: &wgpu::Queue) {
+        crate::frame_prof::count(
+            crate::frame_prof::Count::SkippedDraws,
+            self.ent_records.get_mut().refused() as usize,
+        );
         self.materials.flush(queue);
         self.lights.flush(queue);
         self.lighting.flush(queue);
@@ -570,7 +587,7 @@ fn make_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::headless::{Need, test_device};
+    use crate::renderer::headless::test_device;
     use wgpu::naga;
 
     /// The span of tables.wgsl's struct `name`.
@@ -683,7 +700,7 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
 
     #[test]
     fn table_reserve_keeps_rows_and_reports_growth() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut t = Table::<WorldRecord>::new(&device, "test", 2, wgpu::BufferUsages::COPY_SRC);
@@ -704,12 +721,31 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
         );
     }
 
+    /// An entity draw whose records do not fit the reserve is counted, and
+    /// the frame's truncate clears the count.
+    #[test]
+    fn records_past_the_reserve_count_as_skipped() {
+        use crate::renderer::dynamic::RecordSink;
+        let Some((device, _queue)) = test_device() else {
+            return;
+        };
+        let mut t = Table::<EntRecord>::new(&device, "test", 3, wgpu::BufferUsages::empty());
+        let recs = |n: usize| std::iter::repeat_n(EntRecord::zeroed(), n);
+        assert_eq!(t.push_records(recs(2)), Some(0));
+        assert_eq!(t.push_records(recs(2)), None, "two rows past the third");
+        assert_eq!(t.push_records(recs(1)), Some(2));
+        assert_eq!(t.push_records(recs(1)), None);
+        assert_eq!((t.len(), t.refused()), (3, 2));
+        t.truncate(0);
+        assert_eq!(t.refused(), 0);
+    }
+
     /// The group builds with partially bound arrays, `prepare` rebuilds it
     /// after a grow, and a shader of `table_shader` matches the layout and
     /// draws without a validation error.
     #[test]
     fn tables_group_binds_and_draws() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -838,7 +874,7 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
 
     #[test]
     fn resets_leave_the_identity_and_the_black_probe() {
-        let Some((device, queue)) = test_device(Need::Any) else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut t = Tables::new(&device, &queue);

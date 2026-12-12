@@ -255,9 +255,7 @@ mod tests {
     /// `lerp(capture, luminance, 0.25)` drawn SrcAlpha, InvSrcAlpha.
     #[test]
     fn cod2_blend_desaturates_the_capture_as_the_hlsl_does() {
-        let Some((device, queue)) =
-            crate::renderer::headless::test_device(crate::renderer::headless::Need::Any)
-        else {
+        let Some((device, queue)) = crate::renderer::headless::test_device() else {
             return;
         };
         const N: u32 = 64;

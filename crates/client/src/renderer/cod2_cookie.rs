@@ -1154,7 +1154,7 @@ mod tests {
     // ---- on a device: lavapipe, or any non-GL adapter ----
 
     fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-        crate::renderer::headless::test_device(crate::renderer::headless::Need::NotGl)
+        crate::renderer::headless::test_device()
     }
 
     /// The dynamic models' bone group layout the caster pipeline takes.

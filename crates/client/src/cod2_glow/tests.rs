@@ -658,7 +658,7 @@ fn blur_matches_the_hlsl() {
 }
 
 fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-    crate::renderer::headless::test_device(crate::renderer::headless::Need::NotGl)
+    crate::renderer::headless::test_device()
 }
 
 /// No glow step writes the texture it reads, a one-pass second chain

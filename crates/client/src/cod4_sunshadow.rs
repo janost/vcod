@@ -1695,8 +1695,8 @@ pub(crate) mod tests {
     /// the second's depth and the right half the first's.
     #[test]
     fn cut_caster_reads_its_image_by_instance() {
-        use crate::renderer::headless::{Need, test_device};
-        let Some((device, queue)) = test_device(Need::NotGl) else {
+        use crate::renderer::headless::test_device;
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
@@ -1852,8 +1852,8 @@ pub(crate) mod tests {
     /// map is opaque there.
     #[test]
     fn entity_cut_caster_reads_its_records_image() {
-        use crate::renderer::headless::{Need, test_device};
-        let Some((device, queue)) = test_device(Need::NotGl) else {
+        use crate::renderer::headless::test_device;
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut tables = crate::renderer::tables::Tables::new(&device, &queue);

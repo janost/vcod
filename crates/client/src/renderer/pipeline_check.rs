@@ -119,7 +119,7 @@ fn headless_device_has_the_window_limits() {
         return;
     };
     assert_clean(&errors, "renderer build");
-    let adapter = super::headless::test_adapter(super::headless::Need::Bc).unwrap();
+    let adapter = super::headless::test_adapter().unwrap();
     let have = r.device.limits();
     let want = device_limits(&adapter);
     assert_eq!(have.max_buffer_size, want.max_buffer_size);
@@ -320,9 +320,7 @@ fn cod1_chateau_window_draws_through_its_blend() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    let Some(data) = fs.read("maps/mp/mp_chateau.bsp") else {
-        return;
-    };
+    let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
     let bsp = vcod_common::mapworld::load(&data).unwrap();
     let window = "textures/austria/transparents/cloth_blend@austriaintwindow";
     let soup = bsp
@@ -1211,6 +1209,11 @@ fn assert_runs_hold(
         0,
         "{what}: the reserve holds every draw"
     );
+    assert_eq!(
+        r.tables.ent_records.borrow().refused(),
+        0,
+        "{what}: the record reserve holds every entity draw"
+    );
 }
 
 /// [`draw_shapes`] over mp_carentan at one sample and at four.
@@ -1789,9 +1792,7 @@ fn cod1_door_mid_swing_shot() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    let Some(data) = fs.read("maps/mp/mp_chateau.bsp") else {
-        return;
-    };
+    let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
     let bsp = vcod_common::mapworld::load(&data).unwrap();
     let gate = brush_model(&bsp, "targetname", "gate right");
     let shot = ("VCOD_C1_SHOTS", "mp_chateau_gate_swing.tga");
