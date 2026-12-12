@@ -3868,7 +3868,10 @@ to be copied. VERIFIED (ours, the code at d5ff6475c).
   `cod11/mp_carentan_vc_shadows.tga` the odd one out; two reruns of that
   group matched (`tmp/load1739/shots/cmp-lvp.txt`, `cmp-radv.txt`,
   `br-radv-c1-1`, `br-radv-c1-2`). VERIFIED (the shot compares). That
-  frame differs between runs of one build. INFERRED (the reruns).
+  frame differs between runs of one build. INFERRED (the reruns). With
+  the copy from the layer (e66a81cac) every frame matched master's, 91 of
+  91 on both (`cmp2-lvp.txt`, `cmp2-radv.txt`). VERIFIED (the shot
+  compares).
 
 #### 54.8.2 The CoD4 load
 
