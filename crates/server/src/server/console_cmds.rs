@@ -16,6 +16,8 @@ impl Server {
                 self.game.fatal = Some(e.context(what.to_string()));
                 false
             }
+            // `Com_Error`'s longjmp leaves the rest of the frame.
+            Err(LoadFailure::Dropped) => false,
         }
     }
 
@@ -56,7 +58,8 @@ impl Server {
     /// not have, a bsp that would not parse) leaves the level that is
     /// serving alone and is logged. One that failed after it (the map or
     /// gametype scripts) has no level left to fall back to, so it ends the
-    /// process through [`Self::take_fatal`].
+    /// process through [`Self::take_fatal`], unless it is a drop whose retail
+    /// path is read, which leaves the process idle ([`LoadFailure::Dropped`]).
     pub(super) fn exec_console_line(&mut self, line: &str, now: Instant) -> bool {
         // Whatever the line reads of the `g_gametype` latch.
         self.adopt_script_gametype();

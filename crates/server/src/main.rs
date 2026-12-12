@@ -429,6 +429,11 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
             None => format!("loading the map from {}", dir.display()),
         }
     })?;
+    // Retail drops the load and idles (xmodel-v14-format.md 5.3.2.1); vcod
+    // ends a start that would have no level, as on a missing map.
+    if let Some(e) = vcod_common::props::zero_clip_scale(&bsp.entities) {
+        bail!("loading {}: {e}", args.map);
+    }
 
     let (gametype, overlay) = gametype_overlay(&args)?;
     let protocol = protocol(&args.set, &fs)?;

@@ -89,7 +89,8 @@ impl Server {
     /// The bsp is parsed before anything is torn down, so a `map` naming a
     /// map the paks do not have leaves the level that is serving alone
     /// ([`LoadFailure::KeptLevel`]); the script load past the teardown has no
-    /// such way back and is [`LoadFailure::Fatal`].
+    /// such way back and is [`LoadFailure::Fatal`]. A static model at scale 0
+    /// drops the level at step 15, as retail does ([`LoadFailure::Dropped`]).
     /// Retail's 250 ms sleep of step 4 has no counterpart here: this runs
     /// inside a tick that owns the whole server, and sleeping would only
     /// delay the same work.
@@ -142,6 +143,12 @@ impl Server {
         self.game.snap_flag_server_bit ^= console::SNAPFLAG_SERVERCOUNT;
         // Step 15's `Cvar_Set("mapname", ...)` and the collision with it.
         self.game.cfg.map = map.to_string();
+        // `CM_LoadMap`'s last pass drops the load on a static model with a
+        // scale axis at 0 (xmodel-v14-format.md 5.3.2.1).
+        if let Some(e) = vcod_common::props::zero_clip_scale(&bsp.entities) {
+            self.drop_level(&e);
+            return Err(LoadFailure::Dropped);
+        }
         let mut world = World::from_bsp(&bsp, Some(&*fs));
         world
             .collision
@@ -606,6 +613,48 @@ mod tests {
             !Rc::ptr_eq(&spawned, &compiled(&sv)),
             "the restart ran the old text after a new overlay"
         );
+    }
+
+    /// A `misc_model` with a scale axis at 0 drops the load past the
+    /// teardown, as `CM_LoadMap`'s static model pass does
+    /// (xmodel-v14-format.md 5.3.2.1): no level, no fatal, the process idle
+    /// until a console `map`.
+    #[test]
+    fn a_zero_scale_static_model_drops_the_map_load() {
+        let Some(mut fs) = vcod_common::testing::game_fs_11() else {
+            eprintln!("COD_DIR unset or has no main/: skipping");
+            return;
+        };
+        let path = fs.resolve_map("mp_brecourt").expect("map in the paks");
+        let mut bytes = fs.read(&path).expect("read the bsp");
+        // the entity lump's (length, offset), lump 29 of the directory at 8
+        let dir = 8 + 29 * 8;
+        let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let (len, off) = (word(&bytes, dir) as usize, word(&bytes, dir + 4) as usize);
+        let mut ents = bytes[off..off + len].to_vec();
+        while ents.last() == Some(&0) {
+            ents.pop();
+        }
+        ents.extend_from_slice(
+            b"{\n\"classname\" \"misc_model\"\n\"model\" \"xmodel/crate_misc1a\"\n\"modelscale_vec\" \"1 1 0\"\n}\n\0",
+        );
+        let at = bytes.len() as u32;
+        bytes[dir..dir + 4].copy_from_slice(&(ents.len() as u32).to_le_bytes());
+        bytes[dir + 4..dir + 8].copy_from_slice(&at.to_le_bytes());
+        bytes.extend(ents);
+        fs.overlay(&path, bytes);
+
+        let now = Instant::now();
+        let mut sv = Server::new(cfg(), now);
+        sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+        sv.tick(now);
+        assert!(matches!(
+            sv.spawn_server("mp_brecourt"),
+            Err(LoadFailure::Dropped)
+        ));
+        assert!(sv.is_killed());
+        assert!(sv.game.module.script.is_none());
+        assert!(sv.take_fatal().is_none());
     }
 
     /// The first map's baselines against the retail gamestate fixture

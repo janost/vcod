@@ -138,8 +138,9 @@ pub fn rotation(angles: Vec3) -> Mat3 {
         * Mat3::from_rotation_x(angles.z.to_radians())
 }
 
-/// A scale key's value as retail keeps it, zero included: CoDMP.exe and
-/// `cod_lnxded` test none for 0 (xmodel-v14-format.md 5.3.2.1). A
+/// A scale key's value as retail keeps it, zero included: CoDMP.exe's and
+/// `cod_lnxded`'s key reads test none for 0, the clip loader does
+/// ([`zero_clip_scale`], xmodel-v14-format.md 5.3.2.1). A
 /// non-finite one, which Rust's parse takes and the C reads do not, is 1.
 fn finite_or_one(v: f32) -> f32 {
     if v.is_finite() { v } else { 1.0 }
@@ -216,6 +217,21 @@ pub fn placements(entities: &str) -> Vec<Placement> {
         });
     }
     out
+}
+
+/// The text the CoD1 clip map load drops with for a `misc_model` whose clip
+/// scale has an axis at 0: the first such placement in entity order, x
+/// before y before z, the model named without `xmodel/`. Every engine's
+/// loader tests it before it loads the model (xmodel-v14-format.md 5.3.2.1).
+pub fn zero_clip_scale(entities: &str) -> Option<String> {
+    placements(entities).iter().find_map(|p| {
+        let axis = p.clip_scale.to_array().iter().position(|&s| s == 0.0)?;
+        Some(format!(
+            "Static model [{}] has {} scale of 0.0",
+            p.model,
+            ["x", "y", "z"][axis]
+        ))
+    })
 }
 
 /// Scale, rotate, translate. Normals use the inverse-transpose (`R * S⁻¹`) so
@@ -757,9 +773,9 @@ impl Placed {
         let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
         for (p, model) in self.each() {
             let axis = rotation(p.angles) * Mat3::from_diagonal(p.clip_scale);
-            // a scale axis at 0: retail's inverse (`cod_lnxded` 0x8063f38)
-            // divides by the zero determinant into NaN, and its link box is
-            // a point or a plane (xmodel-v14-format.md 5.3.2.1)
+            // a scale axis at 0, which the CoD1 server refuses before this
+            // (`zero_clip_scale`) and the client still loads: clip nothing
+            // (xmodel-v14-format.md 5.3.2.1)
             if axis.determinant() == 0.0 {
                 continue;
             }
@@ -1195,6 +1211,33 @@ mod tests {
         assert_eq!(statics.placed.len(), 1);
         assert!(statics.placed[0].axis.is_finite());
         assert_eq!(statics.placed[0].origin, Vec3::new(100.0, 200.0, 300.0));
+    }
+
+    /// The clip load's refusal names the first zero axis of the later scale
+    /// key, in entity order (xmodel-v14-format.md 5.3.2.1).
+    #[test]
+    fn a_zero_clip_scale_axis_names_the_first_placement() {
+        let ent = |model: &str, keys: &str| {
+            format!("{{\n\"classname\" \"misc_model\"\n\"model\" \"xmodel/{model}\"\n{keys}}}\n")
+        };
+        let whole = ent("a", "\"modelscale\" \"1\"\n");
+        assert_eq!(zero_clip_scale(&whole), None);
+        // the later key wins: `modelscale` restores the vec's zero axis
+        let restored = ent("a", "\"modelscale_vec\" \"1 0 1\"\n\"modelscale\" \"2\"\n");
+        assert_eq!(zero_clip_scale(&restored), None);
+        let flat = ent("b", "\"modelscale\" \"2\"\n\"modelscale_vec\" \"1 0 0\"\n");
+        let zero = ent("c", "\"modelscale\" \"0\"\n");
+        assert_eq!(
+            zero_clip_scale(&(whole.clone() + &flat + &zero)).as_deref(),
+            Some("Static model [b] has y scale of 0.0")
+        );
+        assert_eq!(
+            zero_clip_scale(&(zero + &flat)).as_deref(),
+            Some("Static model [c] has x scale of 0.0")
+        );
+        let not_a_model =
+            "{\n\"classname\" \"script_model\"\n\"model\" \"xmodel/d\"\n\"modelscale\" \"0\"\n}\n";
+        assert_eq!(zero_clip_scale(not_a_model), None);
     }
 
     /// The client draws at `modelscale_vec` whatever the key order; the

@@ -368,6 +368,10 @@ pub enum LoadFailure {
     /// table for a client to pull. vcod ends the process; retail's path is
     /// unverified (see `Server::take_fatal`).
     Fatal(anyhow::Error),
+    /// Dropped past the teardown by a `Com_Error(ERR_DROP)` whose retail
+    /// path is read: `Server::drop_level` has run and the process idles
+    /// until a console `map`.
+    Dropped,
 }
 
 /// The CoD1 server (1.1, 1.5 and UO): the engine over [`Cod1Game`].
