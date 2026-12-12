@@ -18,7 +18,7 @@ use vcod_common::net::Msec;
 /// A device off a headless adapter with BC textures, `None` where the
 /// machine has none.
 fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-    crate::renderer::headless::test_device(crate::renderer::headless::Need::Bc)
+    crate::renderer::headless::test_device()
 }
 
 /// See the module doc; needs `VCOD_MENU_SHOT`.

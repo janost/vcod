@@ -13,32 +13,18 @@ pub(crate) type Errors = Arc<Mutex<Vec<String>>>;
 /// of skipping: a run on lavapipe sets it (docs/dev/testing.md).
 pub(crate) const REQUIRE_GPU: &str = "VCOD_REQUIRE_GPU";
 
-/// What a headless test asks of its adapter.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Need {
-    /// Any adapter, GL included.
-    Any,
-    /// Not GL: the app runs on Vulkan, DX12 or Metal, and GL lacks depth
-    /// loads and binds a texture to one sampler.
-    #[cfg(test)]
-    NotGl,
-    /// Not GL, with BC textures (every stock colour map). Every adapter
-    /// must now have them, so this equals `NotGl`.
-    Bc,
-}
-
 /// The adapter a headless test or probe draws on, `None` when the machine
-/// has none that meets `need`, which [`REQUIRE_GPU`] turns into a panic.
-pub(crate) fn test_adapter(need: Need) -> Option<wgpu::Adapter> {
+/// has none that meets the renderer's requirements
+/// (`gpu_caps::check_adapter`, which GL fails), which [`REQUIRE_GPU`]
+/// turns into a panic.
+pub(crate) fn test_adapter() -> Option<wgpu::Adapter> {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let why = match pollster::block_on(instance.request_adapter(&Default::default())) {
         Err(_) => "no adapter".to_string(),
         Ok(a) => {
             let info = a.get_info();
-            if need != Need::Any && info.backend == wgpu::Backend::Gl {
-                format!("{} is GL", info.name)
-            } else if let Err(e) = super::gpu_caps::check_adapter(&a) {
+            if let Err(e) = super::gpu_caps::check_adapter(&a) {
                 e
             } else {
                 eprintln!("adapter: {} {:?}", info.name, info.backend);
@@ -57,8 +43,8 @@ pub(crate) fn test_adapter(need: Need) -> Option<wgpu::Adapter> {
 /// A device off [`test_adapter`] with the renderer's required features and
 /// limits.
 #[cfg(any(test, feature = "testing"))]
-pub(crate) fn test_device(need: Need) -> Option<(wgpu::Device, wgpu::Queue)> {
-    let adapter = test_adapter(need)?;
+pub(crate) fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let adapter = test_adapter()?;
     let desc = wgpu::DeviceDescriptor {
         required_features: super::gpu_caps::required_features(),
         required_limits: super::device_limits(&adapter),
@@ -79,7 +65,7 @@ impl Renderer {
         samples: u32,
         (width, height): (u32, u32),
     ) -> Option<(Renderer, Errors)> {
-        let adapter = test_adapter(Need::Bc)?;
+        let adapter = test_adapter()?;
         let timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("pipeline check device"),

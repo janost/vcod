@@ -24,7 +24,7 @@ fn hlsl_alpha(sprite: f32, scene: f32, feather: f32) -> f32 {
 }
 
 fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-    crate::renderer::headless::test_device(crate::renderer::headless::Need::NotGl)
+    crate::renderer::headless::test_device()
 }
 
 /// A quad with corners `c` (in order round the edge), white, opaque.

@@ -77,9 +77,8 @@ struct LightingRecord {
     probe: u32,
     // index into `lights`
     light: u32,
-    // 1 when the model volume lights the surface
-    volume: u32,
-    _pad: u32,
+    _pad0: u32,
+    _pad1: u32,
 };
 
 // renderer::tables::WorldRecord: a lit draw's source, found by

@@ -267,12 +267,14 @@ vcod: `vcod_cod4::mapworld::model_lighting` fills block `i` for static
 model `i` (retail hands blocks out as models come into view), tracing
 through the level's `ClipMap`; each static model vertex's lightmap coords
 are its block's centre. The renderer uploads a 256 x height x 4 RGBA
-volume (`renderer::cod2`'s `upload_volume`, group 2 binding 8), and
+volume (`renderer::cod2`'s `upload_volume`, the tables group's
+`model_volume` at binding 12, `renderer/tables.rs`), and
 `cod2_world.wgsl`'s `fs_cod4_model` reads it in one linearly filtered
-fetch, as `lp_*`'s `texld` of s4 does. mp_creek's 22311 models stand 1396
-texels, inside the 3D limit of 2048. The lit world pass binds 17 images,
-one past WebGPU's default 16 a stage, so the device asks for the adapter's
-`max_sampled_textures_per_shader_stage` (`renderer::device_limits`).
+fetch, as `lp_*`'s `texld` of s4 does. mp_creek's 22311 models stand
+1396 texels, inside the 3D limit of 2048. The volume is one of the
+tables group's plain textures beside the image buckets' binding array
+(cod4-client-perf.md 54.1); the device asks for the adapter's
+sampled-texture limit (`renderer::device_limits`).
 Entities have their own volume (3.3). Gate:
 `cod4_model_shades_its_volume_block_as_the_hlsl_does` (lavapipe, against
 the HLSL in bytes).
@@ -1594,7 +1596,8 @@ vcod:
 - World: `MapWorld::reflection_probes` holds the cubes with their levels,
   `soup_probes` each soup's probe. World batches split by probe as well as
   material and lightmap (`mesh::build_batches`; every soup probe is 0 off
-  CoD4), and a specular set's group 2 binds its batch's cube.
+  CoD4), and a specular set reads its batch's cube as `probes[i]` (the
+  tables group's binding 9) at the probe index of its lighting record.
   `cod2_world.wgsl`'s `cod4_specular` samples it through `r_textureMode`'s
   clamped sampler; the sampler state retail sets on the probe is not read.
   Gate: `cod4_model_shades_its_volume_block_as_the_hlsl_does` (the probe's
