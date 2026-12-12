@@ -446,3 +446,12 @@ true: a client bug, which the harness's server brought out.
    the clock and `spawn()` read only a snapshot read since it. `spawn()`
    had also read the old level's last snapshot after a gamestate, so a
    level could read as spawned on the body of the level before it.
+6. After the fix the three maps at three jobs spawned on all 18 pairs,
+   and the full sweep (21 maps, 126 pairs, `VCOD_SWEEP_JOBS=3`,
+   `taskset -c 0-7`, 66 min) read yes on load, end, rotate and client
+   spawn for every pair, with no script error, no panic and no stall
+   share over 3 %. New in its warnings: 9 `ignoring illegible message:
+   snapshot N deltas from M, which I don't hold` on mp_bog `sd` and
+   mp_cargoship `koth`, the refusal of cod4-netfields.md 14.4, after
+   which those clients still spawned. Earlier December runs had no
+   client in those levels to compare. Not traced.
