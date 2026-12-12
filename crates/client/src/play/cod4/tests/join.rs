@@ -48,7 +48,6 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             s.take_commands();
             changes.extend(s.take_map_change());
-            answer_menus(&mut s);
             let up = s.spawn().is_some();
             if up && spawns.len() == changes.len() {
                 spawns.push(s.map_name());
@@ -75,20 +74,6 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
         spawns,
         [Some("mp_crash".to_string()), Some("mp_backlot".to_string())]
     );
-}
-
-/// The join's menu answers go once (`MenuJoin`): a later level's team
-/// and class menus are answered here.
-fn answer_menus(s: &mut Cod4Session) {
-    let (Some(open), Some(gs)) = (s.menus.open(), s.gamestate().cloned()) else {
-        return;
-    };
-    let pick = ["allies", "assault_mp,0"]
-        .iter()
-        .find_map(|r| open.responses.iter().position(|x| x == r));
-    if let Some(cmd) = pick.and_then(|i| s.menus.choose(i, &gs)) {
-        s.command(&cmd);
-    }
 }
 
 /// The server goes quiet for 6 s under a spawned client, then loads the
@@ -143,7 +128,6 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 s.step(now).unwrap();
                 s.take_commands();
                 s.take_map_change();
-                answer_menus(&mut s);
                 let level = s.gamestate_count();
                 let n = s.client().total_snapshots();
                 match (first, s.level_snapshot()) {
