@@ -20,8 +20,8 @@ use vcod_common::pk3::Pk3Fs;
 use vcod_common::shader::Shader;
 
 use super::{
-    AnimFrames, BundleViews, ImageRule, Renderer, STAGE_PARAMS_SIZE, depth_bias, scene_pipeline,
-    stage_animated, stage_bind_groups, stage_params,
+    AnimFrames, BundleImage, BundleViews, ImageRule, Renderer, STAGE_PARAMS_SIZE, depth_bias,
+    scene_pipeline, stage_animated, stage_bind_groups, stage_params,
 };
 use crate::dlight::{Dlight, DlightBlend, DlightPass};
 use crate::entity_material::wgpu_blend_factor;
@@ -154,7 +154,7 @@ pub(super) struct MarkPass {
     /// `Renderer::samples`).
     target: (wgpu::TextureFormat, u32),
     pipelines: Vec<(PipeKey, wgpu::RenderPipeline)>,
-    views: HashMap<String, wgpu::TextureView>,
+    views: HashMap<String, BundleImage>,
     /// The marks' own runs and the vertex and index counts they fill.
     mark_runs: Vec<MarkRun>,
     mark_fill: (u32, u32),

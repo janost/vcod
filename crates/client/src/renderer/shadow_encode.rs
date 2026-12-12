@@ -195,9 +195,10 @@ impl Renderer {
             }),
             ShadowCast::Stage(sb) | ShadowCast::Deformed(sb) => {
                 let sb = &world.stage_batches[sb as usize];
+                let (mat, stage) = sb.groups();
                 Some(shadows::CutBinding {
-                    mat: sb.mat.bind_group(time),
-                    stage: Some((sb.stage.bind_group(time), world.stage_offset(sb.slot))),
+                    mat: mat.bind_group(time),
+                    stage: Some((stage.bind_group(time), world.stage_offset(sb.slot))),
                 })
             }
             ShadowCast::None | ShadowCast::Solid => None,

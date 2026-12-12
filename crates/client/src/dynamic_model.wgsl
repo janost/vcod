@@ -157,7 +157,7 @@ struct VsOut {
     @location(12) screen: vec4<f32>,
     // the draw's stage row, image handle and stage flags, read from its
     // record by `vs_main`: a fragment stage that reads the tables at a flat
-    // index chains per-lane loads (cod4-client-perf.md 54.8)
+    // index chains per-lane loads (cod4-client-perf.md 54.9)
     @location(13) @interpolate(flat) ent: vec3<u32>,
 };
 

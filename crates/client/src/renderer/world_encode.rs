@@ -50,9 +50,7 @@ pub(super) fn reads_records(world: &WorldGpu, kind: DrawRef) -> bool {
         return false;
     };
     let sb = &world.stage_batches[i as usize];
-    world.cod2.is_some()
-        && sb.fx == cod4_worldfx::WorldFx::None
-        && sb.cod2.is_some_and(|l| !l.water)
+    !sb.draws_by_groups(world.cod2.is_some()) && sb.cod2.is_some_and(|l| !l.water)
 }
 
 /// Whether an entity surface on `skin` takes the depth prepass: its
@@ -232,11 +230,12 @@ impl Renderer {
                             c.bind_groups += 1;
                         });
                     }
-                    groups.bind(pass, 1, sb.mat.bind_group(time), None, &self.census);
+                    let (mat, stage) = sb.groups();
+                    groups.bind(pass, 1, mat.bind_group(time), None, &self.census);
                     groups.bind(
                         pass,
                         2,
-                        sb.stage.bind_group(time),
+                        stage.bind_group(time),
                         Some(world.stage_offset(sb.slot)),
                         &self.census,
                     );
@@ -362,11 +361,12 @@ impl Renderer {
                     tally(&self.census, |c| c.pipelines += 1);
                 }
                 // animMap stages pick their frame per draw
-                groups.bind(pass, 1, sb.mat.bind_group(time), None, &self.census);
+                let (mat, stage) = sb.groups();
+                groups.bind(pass, 1, mat.bind_group(time), None, &self.census);
                 groups.bind(
                     pass,
                     2,
-                    sb.stage.bind_group(time),
+                    stage.bind_group(time),
                     Some(world.stage_offset(sb.slot)),
                     &self.census,
                 );

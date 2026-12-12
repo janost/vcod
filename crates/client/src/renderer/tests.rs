@@ -3228,18 +3228,13 @@ fn each_polygon_offset_form_biases_as_retail() {
 /// A stage batch with no bind groups, lit through `material` and
 /// `lighting` when given.
 fn lit_batch(lit: Option<(u32, u32)>) -> StageBatch {
-    let none = || stage::AnimFrames {
-        fps: 0.0,
-        groups: Vec::new(),
-    };
     StageBatch {
         slot: 0,
         variant: StageVariant::Opaque,
         two_sided: false,
         bias: false,
         form: PolygonOffset::Single,
-        mat: none(),
-        stage: none(),
+        groups: None,
         cod2: lit.map(|(material, lightmap)| cod2::LitBind {
             material,
             lightmap,
@@ -3248,6 +3243,70 @@ fn lit_batch(lit: Option<(u32, u32)>) -> StageBatch {
             offset: None,
         }),
         fx: cod4_worldfx::WorldFx::None,
+    }
+}
+
+#[test]
+fn only_a_cut_or_fx_lit_stage_keeps_its_groups() {
+    use cod4_worldfx::WorldFx::{Feather, None as NoFx};
+    let lit = Some(LitWay::Lit);
+    // (way, fx, the batch's first depth stage and its cut, stage batch,
+    // deformed): draws through the tables alone
+    let cases = [
+        ((lit, NoFx, Some((0, false)), 0, false), true),
+        // the stage after an alpha-tested first depth stage
+        ((lit, NoFx, Some((0, true)), 1, false), true),
+        // `vc_shadows` cuts through an alpha-tested or deformed first stage
+        ((lit, NoFx, Some((0, true)), 0, false), false),
+        ((lit, NoFx, Some((0, false)), 0, true), false),
+        ((lit, Feather, None, 0, false), false),
+        // CoD2's water binds its own groups
+        ((Some(LitWay::Water), NoFx, None, 0, false), true),
+        ((None, NoFx, None, 0, false), false),
+    ];
+    for ((way, fx, first, sb, deformed), alone) in cases {
+        let got = reads_tables_alone(way, fx, first, sb, deformed);
+        assert_eq!(got, alone, "{way:?} {fx:?} {first:?} {sb} {deformed}");
+    }
+}
+
+/// The load drops a stage batch's groups exactly when no reader binds
+/// them: [`reads_tables_alone`] against [`groups_wanted`] over every lit
+/// way, fx, first depth stage and deform, as `load_world` builds them.
+#[test]
+fn a_batch_goes_without_groups_only_when_nothing_binds_them() {
+    use cod4_worldfx::WorldFx::{Distort, Feather, None as NoFx};
+    let ways = [
+        None,
+        Some(LitWay::Water),
+        Some(LitWay::Cod4Water),
+        Some(LitWay::Cod4Model),
+        Some(LitWay::Lit),
+    ];
+    let firsts = [None, Some((0, false)), Some((0, true)), Some((1, true))];
+    for lit_world in [false, true] {
+        for way in ways.into_iter().filter(|w| lit_world || w.is_none()) {
+            for fx in [NoFx, Feather, Distort] {
+                for first in firsts {
+                    for deformed in [false, true] {
+                        // batch 0 under test; batch 1 a later stage of its batch
+                        let mut sb = lit_batch(way.map(|_| (0, 0)));
+                        sb.fx = fx;
+                        if let Some(bind) = &mut sb.cod2 {
+                            bind.water = way == Some(LitWay::Water);
+                        }
+                        let batches = [sb, lit_batch(None)];
+                        let casts = [stage_cast(first, deformed)];
+                        let want = groups_wanted(&batches, &casts, lit_world)[0];
+                        let alone = reads_tables_alone(way, fx, first, 0, deformed);
+                        assert_eq!(
+                            alone, !want,
+                            "lit world {lit_world}, {way:?} {fx:?} {first:?} deformed {deformed}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -3292,4 +3351,142 @@ fn static_world_records_use_the_identity() {
         }
     }
     assert!(lit > 0);
+}
+
+/// An own texture asked for after its image went straight into its bucket
+/// layer holds that layer once [`BundleViews::fill_from_layers`] ran: two
+/// RGBA images of one shape (two layers of one bucket) and a BC1 image,
+/// read back at mip 0 and the last mip.
+#[test]
+fn an_own_texture_fills_from_its_layer() {
+    let Some((device, queue)) = headless::test_device() else {
+        return;
+    };
+    // 8x8 32-bit TGA, top-left origin, BGRA texels off `seed`
+    let tga = |seed: u8| {
+        let mut d = vec![0u8; 18];
+        d[2] = 2;
+        d[12..14].copy_from_slice(&8u16.to_le_bytes());
+        d[14..16].copy_from_slice(&8u16.to_le_bytes());
+        d[16] = 32;
+        d[17] = 0x28;
+        d.extend((0..8 * 8 * 4).map(|i| seed.wrapping_add((i * 7) as u8)));
+        d
+    };
+    // 16x16 DXT1 with three mips: 16, 4 and 1 blocks
+    let mut dds = vec![0u8; 128];
+    dds[0..4].copy_from_slice(b"DDS ");
+    dds[12..16].copy_from_slice(&16u32.to_le_bytes());
+    dds[16..20].copy_from_slice(&16u32.to_le_bytes());
+    dds[28..32].copy_from_slice(&3u32.to_le_bytes());
+    dds[80..84].copy_from_slice(&0x4u32.to_le_bytes());
+    dds[84..88].copy_from_slice(b"DXT1");
+    dds.extend((0..(16 + 4 + 1) * 8).map(|i| (i * 13 + 5) as u8));
+    let mut fs = Pk3Fs::empty();
+    fs.overlay("textures/fill/a.tga", tga(1));
+    fs.overlay("textures/fill/b.tga", tga(90));
+    fs.overlay("textures/fill/c.dds", dds);
+    let paths = [
+        "textures/fill/a.tga",
+        "textures/fill/b.tga",
+        "textures/fill/c.dds",
+    ];
+    let mut tables = tables::Tables::new(&device, &queue);
+    let mut views = BundleViews {
+        views: HashMap::new(),
+        table: None,
+        store: Default::default(),
+        prefetched: None,
+    };
+    let rule = ImageRule::FULL;
+    let placed: Vec<_> = paths
+        .iter()
+        .map(|p| {
+            bundle_layer(
+                &mut tables.images,
+                (&device, &queue),
+                &fs,
+                &mut views,
+                p,
+                rule,
+            )
+        })
+        .collect();
+    let own: Vec<_> = paths
+        .iter()
+        .map(|p| upload_bundle_view(&device, &queue, &fs, &mut views, p, rule))
+        .collect();
+    views.fill_from_layers(&tables.images, (&device, &queue));
+    assert_eq!(placed[0].0.bucket(), placed[1].0.bucket());
+    assert_ne!(placed[0].0.layer(), placed[1].0.layer());
+    assert!(matches!(
+        placed[2].1.format,
+        wgpu::TextureFormat::Bc1RgbaUnorm
+    ));
+    // mip `mip` of array layer `layer` of `t`, row by row
+    let read = |t: &wgpu::Texture, layer: u32, mip: u32| {
+        let (bw, bh) = t.format().block_dimensions();
+        let block = u64::from(t.format().block_copy_size(None).unwrap());
+        let (w, h) = ((t.width() >> mip).max(bw), (t.height() >> mip).max(bh));
+        let row = u64::from(w / bw) * block;
+        let rows = h / bh;
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 256 * u64::from(rows),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: t,
+                mip_level: mip,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(rows),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([enc.finish()]);
+        let slice = buf.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = slice.get_mapped_range().unwrap();
+        (0..rows as usize)
+            .flat_map(|r| data[r * 256..r * 256 + row as usize].to_vec())
+            .collect::<Vec<u8>>()
+    };
+    let mut tops = Vec::new();
+    for ((path, (h, shape)), view) in paths.iter().zip(&placed).zip(&own) {
+        let t = view.texture();
+        assert_eq!(
+            (t.format(), t.width(), t.height(), t.mip_level_count()),
+            (shape.format, shape.width, shape.height, shape.mips),
+            "{path}"
+        );
+        assert!(shape.mips > 1, "{path} has a mip chain");
+        for mip in [0, shape.mips - 1] {
+            let got = read(t, 0, mip);
+            assert!(got.iter().any(|&b| b != 0), "{path} mip {mip} is filled");
+            let want = read(tables.images.texture(*h), h.layer(), mip);
+            assert_eq!(got, want, "{path} mip {mip}");
+        }
+        tops.push(read(t, 0, 0));
+    }
+    assert_ne!(tops[0], tops[1], "each own texture takes its own layer");
 }

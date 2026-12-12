@@ -36,7 +36,7 @@ struct Camera {
 // light's in `lights`. `vs_main` reads them from the tables
 // (`load_record`) and hands them on flat (`load_flat`): the compiler takes
 // a flat input as per lane, so a fragment stage reading the tables chains
-// per-lane loads before its first sample (cod4-client-perf.md 54.8).
+// per-lane loads before its first sample (cod4-client-perf.md 54.9).
 var<private> mat_flags: vec4<u32>;
 var<private> mat_img: vec4<u32>;
 var<private> pages: vec4<u32>;
