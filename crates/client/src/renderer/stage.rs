@@ -489,10 +489,10 @@ pub(super) struct StageBatch {
     pub(super) bias: bool,
     /// The shader's offset form, which `bias` draws at.
     pub(super) form: PolygonOffset,
-    /// group(1): bundle-0 image + lightmap page + lightmap sampler.
-    pub(super) mat: AnimFrames,
-    /// group(2): params UBO slot + bundle-1 image.
-    pub(super) stage: AnimFrames,
+    /// The stage path's group(1) (bundle-0 image, lightmap page and
+    /// sampler) and group(2) (params slot, bundle-1 image). `None` for a
+    /// lit draw nothing reads them for ([`StageBatch::groups`]).
+    pub(super) groups: Option<(AnimFrames, AnimFrames)>,
     /// A CoD2 lit draw: the main pass draws it through `WorldGpu::cod2`
     /// in place of the stage; every other pass keeps the stage.
     pub(super) cod2: Option<cod2::LitBind>,
@@ -1017,6 +1017,28 @@ pub(super) fn stage_bind_groups(
     (mat, stage)
 }
 
+/// [`stage_bind_groups`]' images claimed under `rule` without loading
+/// them, for a stage whose groups nothing binds: a later load of one keeps
+/// the rule its first use asked for.
+pub(super) fn claim_stage_images(
+    fs: &Pk3Fs,
+    bundle_views: &mut BundleViews,
+    rule: ImageRule,
+    st: &Stage,
+) {
+    for b in st.bundles.iter().take(2) {
+        match (&b.anim, &b.image) {
+            (Some(anim), _) => {
+                for p in &anim.paths {
+                    claim_bundle(fs, bundle_views, p, rule);
+                }
+            }
+            (None, ImageRef::Path(p)) => claim_bundle(fs, bundle_views, p, rule),
+            _ => {}
+        }
+    }
+}
+
 impl Renderer {
     /// A stage's pipeline at its shader's polygon offset, if any.
     pub(super) fn stage_pipeline(
@@ -1042,5 +1064,16 @@ impl StageBatch {
     /// The polygon offset the stage draws at.
     pub(super) fn offset(&self) -> Option<PolygonOffset> {
         self.bias.then_some(self.form)
+    }
+
+    /// The stage path's groups, which the stage draw, a `cod4_worldfx`
+    /// draw and a `vc_shadows` cut bind; only a lit draw that is none of
+    /// those goes without (`load_world`).
+    pub(super) fn groups(&self) -> (&AnimFrames, &AnimFrames) {
+        let (mat, stage) = self
+            .groups
+            .as_ref()
+            .expect("a stage path draw has its groups");
+        (mat, stage)
     }
 }

@@ -3154,18 +3154,13 @@ fn each_polygon_offset_form_biases_as_retail() {
 /// A stage batch with no bind groups, lit through `material` and
 /// `lighting` when given.
 fn lit_batch(lit: Option<(u32, u32)>) -> StageBatch {
-    let none = || stage::AnimFrames {
-        fps: 0.0,
-        groups: Vec::new(),
-    };
     StageBatch {
         slot: 0,
         variant: StageVariant::Opaque,
         two_sided: false,
         bias: false,
         form: PolygonOffset::Single,
-        mat: none(),
-        stage: none(),
+        groups: None,
         cod2: lit.map(|(material, lightmap)| cod2::LitBind {
             material,
             lightmap,
@@ -3174,6 +3169,29 @@ fn lit_batch(lit: Option<(u32, u32)>) -> StageBatch {
             offset: None,
         }),
         fx: cod4_worldfx::WorldFx::None,
+    }
+}
+
+#[test]
+fn only_a_cut_or_fx_lit_stage_keeps_its_groups() {
+    use cod4_worldfx::WorldFx::{Feather, None as NoFx};
+    let lit = Some(LitWay::Lit);
+    // (way, fx, the batch's first depth stage and its cut, stage batch,
+    // deformed): draws through the tables alone
+    let cases = [
+        ((lit, NoFx, Some((0, false)), 0, false), true),
+        // the stage after an alpha-tested first depth stage
+        ((lit, NoFx, Some((0, true)), 1, false), true),
+        // `vc_shadows` cuts through an alpha-tested or deformed first stage
+        ((lit, NoFx, Some((0, true)), 0, false), false),
+        ((lit, NoFx, Some((0, false)), 0, true), false),
+        ((lit, Feather, None, 0, false), false),
+        ((Some(LitWay::Water), NoFx, None, 0, false), false),
+        ((None, NoFx, None, 0, false), false),
+    ];
+    for ((way, fx, first, sb, deformed), alone) in cases {
+        let got = reads_tables_alone(way, fx, first, sb, deformed);
+        assert_eq!(got, alone, "{way:?} {fx:?} {first:?} {sb} {deformed}");
     }
 }
 
