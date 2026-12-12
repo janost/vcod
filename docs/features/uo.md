@@ -162,7 +162,8 @@ Everything from [cod1.md](cod1.md#bots), plus ([bots.md](../bots.md)):
 - They sprint long straight legs while they have the breath, pick from
   UO's weapon menus and deploy an LMG's bipod to fire it.
 - They cook frags to burst near landing, throw only along a flight clear
-  of bodies, and run from live ones.
+  of bodies, and run from live ones or wait out of reach for one on their
+  way.
 - Objectives: `sd`; `ctf` (take, carry, return); `dom` (stand in the flag
   zones); `hq` (take and neutralize the radio); `bas` (fetch a bazooka or
   panzerschreck, or take a tank, and breach a base with rockets or shells

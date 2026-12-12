@@ -1206,7 +1206,9 @@ files):
     160 up or down, the bot's own or one it notices (`bots::notices_frag`,
     since 2026-10-21: in a clear line and within 60 degrees of the view,
     or within 150; bot-combat.md 6.5). The goal is away from it and the
-    keys run that way, the view still on the fight.
+    keys run that way, the view still on the fight. Since 2026-12-12 a
+    point goal nearer such a frag within 528 across (`frag_wait`) than
+    the bot waits, the body standing (bot-navigation.md 3.13.111).
   VERIFIED (measured, ours, 2026-10-15, release `ship_stalls` `UO=1
   SHOOT=1`, `mp_cassino` `tdm`, 6 bots, 120 s, seeds 1 to 39 odd): with
   the turn-away and the release wait alone, 5 of 35 frag kills were the
