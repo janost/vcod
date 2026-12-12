@@ -4071,6 +4071,13 @@ VERIFIED (live runs on the card, `tmp/bindless-1209/alt1719/still`):
   `s_load_dwordx8` and its wait before each sample, where a bound group's
   descriptors loaded once at the top. INFERRED (the ISA).
 
+On the 4080 (54.6's card, NVIDIA's driver), a kit of 4a35abaaa ran the
+`fight` scenario once: 15257 frames at 1920x1080, 508 fps, `gpu.total`
+p50 0.72 ms, with no panic, validation error or lost device in either
+log, so NVIDIA's SPIR-V compiler takes the flat varyings (54.7's rule
+for a shader change). VERIFIED (the kit's run, `tmp/results/x15/s1719`).
+One run on that card measures nothing about speed. INFERRED.
+
 Not tried:
 
 - A subgroup broadcast of the index (`subgroupBroadcastFirst`) would
