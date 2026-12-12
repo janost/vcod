@@ -1380,7 +1380,7 @@ impl Cod4Server {
     }
 
     /// `SV_UserMove` (0x8172560): the delta base and ping, a primed client
-    /// into the world, the pure check (0x81727b8: no `cp` drops with
+    /// into the world with its first cmd as the last thought, the pure check (0x81727b8: no `cp` drops with
     /// `EXE_CANNOTVALIDATEPURECLIENT`, a failed one `EXE_UNPURECLIENTDETECTED`,
     /// cod4-handshake.md 8), then each cmd newer than the last thought.
     fn user_move(
@@ -1406,6 +1406,10 @@ impl Cod4Server {
             c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = now;
         }
         if c.state == State::Primed {
+            // `SV_ClientEnterWorld(cl, &cmds[0])`: the first cmd is the
+            // last thought, whatever the last level's was (0x817288e..
+            // 0x81728a2, cod4-netfields.md 14.3.3).
+            c.last_cmd_time = cmds[0].server_time;
             self.enter_world(slot);
         }
         let c = self.core.clients[slot].as_mut().unwrap();
@@ -1424,8 +1428,9 @@ impl Cod4Server {
             if cmd.server_time > newest || cmd.server_time <= c.last_cmd_time {
                 continue;
             }
-            // `SV_ClientThink` refuses a cmd 20 s or more ahead (0x816deca).
-            if cmd.server_time - now >= 20_000 {
+            // `SV_ClientThink` refuses a cmd more than 20 s ahead (`jg` at
+            // 0x816deea).
+            if cmd.server_time.wrapping_sub(now) > 20_000 {
                 continue;
             }
             c.last_cmd_time = cmd.server_time;

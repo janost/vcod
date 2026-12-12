@@ -6,7 +6,7 @@ use glam::Vec3;
 use vcod_cod4::net::clmsg::UserCmd;
 use vcod_cod4::net::conn::{ConnState, angle2short, cmd_angles};
 use vcod_cod4::net::delta::PlayerState;
-use vcod_cod4::net::parse::Client;
+use vcod_cod4::net::parse::{Client, Snapshot};
 use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_cod4::pmove::{self as pm, Cmd};
 
@@ -52,14 +52,10 @@ pub const BUTTON_CANCEL_LOCATION: u32 = 0x2_0000;
 pub const SELECTOR_SPEED: f32 = 0.6;
 
 impl Cod4Session {
-    /// `ps.locationSelectionInfo` of the newest snapshot: non-zero while
-    /// the server's `beginLocationSelection` holds us on the full map.
+    /// `ps.locationSelectionInfo` of the level's newest snapshot: non-zero
+    /// while the server's `beginLocationSelection` holds us on the full map.
     pub fn selecting_location(&self) -> u32 {
-        self.client()
-            .snapshots
-            .last()
-            .map(|s| s.ps.word(vcod_cod4::ps_word!("locationSelectionInfo")))
-            .unwrap_or(0)
+        location_selection(self.level_snapshot())
     }
 
     /// The mouse's turn, `[pitch, yaw]` degrees, moving the selector's
@@ -119,49 +115,45 @@ impl Cod4Session {
         let Source::Live { conn, .. } = &mut self.source else {
             return Ok(());
         };
+        let level = level_of(&conn.client, self.gamestate_snaps);
         // `CL_CreateNewCommands` makes none before the cgame is up
         // (`iw3mp.exe` 0x463e09).
+        // One cmd a frame, stamped `cl.serverTime` with no test against the
+        // last cmd's (0x463e15..0x463e53): 0 before the level's first
+        // snapshot, and a stamp twice over when the clock stands. The
+        // server thinks the first of equal stamps only (cod4-netfields.md
+        // 14.3.3).
         if conn.state() == ConnState::Active {
-            let floor = self.pending.last().unwrap_or(conn.last_cmd()).server_time;
-            // One cmd a frame, never two on one millisecond. Before the
-            // level's first snapshot there is no clock: each frame's takes
-            // the next ms, so a primed client's move still enters the world.
-            let time = match self.cg_time {
-                Some(_) => (time > floor).then_some(time),
-                None => Some(floor + 1),
+            // `CL_SetUserCmdAimValues`: the recoil rides the cmd's angles.
+            let [kp, ky, kr] = self.kick.view_kick();
+            let c = own_cmd(
+                level.map(|s| &s.ps),
+                time,
+                [self.view[0] + kp, self.view[1] + ky, kr],
+                &self.input,
+                self.talking,
+            );
+            let mut c = UserCmd {
+                buttons: c.buttons | self.input.take_extra(),
+                ..c
             };
-            if let Some(time) = time {
-                // `CL_SetUserCmdAimValues`: the recoil rides the cmd's angles.
-                let [kp, ky, kr] = self.kick.view_kick();
-                let c = own_cmd(
-                    &conn.client,
-                    time,
-                    [self.view[0] + kp, self.view[1] + ky, kr],
-                    &self.input,
-                    self.talking,
-                );
-                let mut c = UserCmd {
-                    buttons: c.buttons | self.input.take_extra(),
-                    ..c
-                };
-                let world = self.world.as_ref().map(|w| &*w.clip);
-                (c.melee_charge_yaw, c.melee_charge_dist) = melee_charge(
-                    &conn.client,
-                    self.last_predicted.as_ref(),
-                    [self.view[0] + kp, self.view[1] + ky],
-                    c.buttons,
-                    world,
-                );
-                selector_cmd(&mut self.selector, &mut c, ps_u_last(&conn.client));
-                self.pending.push(c);
-                // Unpredicted (a linked body), the drawn view is still
-                // this cmd's over the newest `delta_angles`.
-                self.cmd_angles = Some(c.angles);
-                if self.sent_cmds.len() == cod4_predict::CMD_BACKUP {
-                    self.sent_cmds.pop_front();
-                }
-                self.sent_cmds.push_back(Cmd::from(&c));
+            let world = self.world.as_ref().map(|w| &*w.clip);
+            (c.melee_charge_yaw, c.melee_charge_dist) = melee_charge(
+                level,
+                self.last_predicted.as_ref(),
+                [self.view[0] + kp, self.view[1] + ky],
+                c.buttons,
+                world,
+            );
+            selector_cmd(&mut self.selector, &mut c, location_selection(level));
+            self.pending.push(c);
+            // Unpredicted (a linked body), the drawn view is still
+            // this cmd's over the newest `delta_angles`.
+            self.cmd_angles = Some(c.angles);
+            if self.sent_cmds.len() == cod4_predict::CMD_BACKUP {
+                self.sent_cmds.pop_front();
             }
+            self.sent_cmds.push_back(Cmd::from(&c));
         }
         // A packet carries every cmd built since the last and
         // `cl_packetdup`'s again.
@@ -207,15 +199,15 @@ impl Cod4Session {
         sent
     }
 
-    /// The newest snapshot's own playerstate: a spawn or a turn the
-    /// server made moves [`Self::view`] to its view, and the input takes
-    /// its weapons. A followed one is left alone.
+    /// The level's newest snapshot's own playerstate: a spawn or a turn
+    /// the server made moves [`Self::view`] to its view, and the input
+    /// takes its weapons. A followed one is left alone.
     fn take_own_view(&mut self) {
         let Some(gs) = self.gamestate() else {
             return;
         };
         let own = gs.client_num as u32;
-        let Some(ps) = self.client().snapshots.last().map(|s| s.ps.clone()) else {
+        let Some(ps) = self.level_snapshot().map(|s| s.ps.clone()) else {
             return;
         };
         let u = |n: &str| ps.get(n).unwrap_or(0);
@@ -291,11 +283,9 @@ impl Cod4Session {
     /// The held weapons `weapnext` walks: those the level's weapon defs
     /// call primaries (`inventoryType` 0), in index order.
     pub fn held_primaries(&self) -> Vec<u8> {
-        let (Some(gs), Some(w), Some(snap)) = (
-            self.gamestate(),
-            &self.world,
-            self.client().snapshots.last(),
-        ) else {
+        let (Some(gs), Some(w), Some(snap)) =
+            (self.gamestate(), &self.world, self.level_snapshot())
+        else {
             return Vec::new();
         };
         let held: [u32; 4] =
@@ -336,12 +326,12 @@ impl Cod4Session {
         (w, false)
     }
 
-    /// `+actionslot <n>` (1..=4) over the newest playerstate's slot and
+    /// `+actionslot <n>` (1..=4) over the level's newest playerstate's slot and
     /// the level's weapon defs (each def's alt): the weapon it selects
     /// goes in the next cmds (`Cod4Input::action_slot`). True when the
     /// selection moved.
     pub fn action_slot(&mut self, n: usize) -> bool {
-        let Some(snap) = self.client().snapshots.last() else {
+        let Some(snap) = self.level_snapshot() else {
             return false;
         };
         let ps = &snap.ps;
@@ -425,12 +415,19 @@ pub(super) fn out_of_ammo_pick(
         .min_by_key(|&w| (w < selected, w))
 }
 
-/// `locationSelectionInfo` of a client's newest snapshot.
-fn ps_u_last(c: &Client) -> u32 {
-    c.snapshots
-        .last()
-        .map(|s| s.ps.word(vcod_cod4::ps_word!("locationSelectionInfo")))
-        .unwrap_or(0)
+/// `locationSelectionInfo` of the level's newest snapshot, 0 without one.
+fn location_selection(level: Option<&Snapshot>) -> u32 {
+    level.map_or(0, |s| {
+        s.ps.word(vcod_cod4::ps_word!("locationSelectionInfo"))
+    })
+}
+
+/// `c`'s newest snapshot when it came after the newest gamestate, before
+/// which `gamestate_snaps` were read ([`Cod4Session::level_snapshot`]).
+pub(super) fn level_of(c: &Client, gamestate_snaps: usize) -> Option<&Snapshot> {
+    (c.total_snapshots() > gamestate_snaps)
+        .then(|| c.snapshots.last())
+        .flatten()
 }
 
 /// `CL_CreateCmd`'s location selector arm, INFERRED: while
@@ -469,18 +466,19 @@ fn selector_cmd(sel: &mut Selector, c: &mut UserCmd, loc: u32) {
 const AIM_HEIGHTS: [(f32, f32); 3] = [(64.0, 70.0), (44.0, 50.0), (12.0, 18.0)];
 
 /// The cmd's melee charge (`CL_CreateCmd`'s aim assist step, called at
-/// `iw3mp.exe` 0x463821, cod4-pmove.md): `charge::client_pick` over the newest snapshot's
-/// players, the enemies (anyone without teams) seen from the predicted
-/// eye at `cg_fov` 65 on 4:3, as the yaw's short and the distance.
+/// `iw3mp.exe` 0x463821, cod4-pmove.md): `charge::client_pick` over the
+/// level's newest snapshot's players, the enemies (anyone without teams)
+/// seen from the predicted eye at `cg_fov` 65 on 4:3, as the yaw's short
+/// and the distance.
 fn melee_charge(
-    c: &Client,
+    level: Option<&Snapshot>,
     predicted: Option<&pm::PlayerState>,
     view: [f32; 2],
     buttons: u32,
     clip: Option<&vcod_cod4::collision::ClipMap>,
 ) -> (u16, u8) {
     use vcod_cod4::pmove::charge::{AimBody, AimEye, client_pick};
-    let (Some(ps), Some(s)) = (predicted, c.snapshots.last()) else {
+    let (Some(ps), Some(s)) = (predicted, level) else {
         return (0, 0);
     };
     if buttons & pm::button::MELEE == 0 {
@@ -543,23 +541,18 @@ fn melee_charge(
 }
 
 /// This frame's cmd at `server_time` ([`Cod4Session::cmd_time`]), `view`
-/// over the playerstate's `delta_angles`, the keys, the selected weapon
-/// and offhand (`play::cod4_input`).
+/// over the level's newest playerstate's `delta_angles` (a cleared one
+/// before the level's first snapshot), the keys, the selected weapon and
+/// offhand (`play::cod4_input`).
 fn own_cmd(
-    c: &Client,
+    ps: Option<&PlayerState>,
     server_time: i32,
     view: [f32; 3],
     input: &Cod4Input,
     talking: bool,
 ) -> UserCmd {
-    let none;
-    let ps = match c.snapshots.last() {
-        Some(s) => &s.ps,
-        None => {
-            none = PlayerState::default();
-            &none
-        }
-    };
+    let none = PlayerState::default();
+    let ps = ps.unwrap_or(&none);
     let delta: [f32; 3] = std::array::from_fn(|i| ps_f32(ps, &format!("delta_angles[{i}]")));
     let [forwardmove, rightmove] = input.moves(talking);
     let (weapon, offhand) = input.weapons();
@@ -616,7 +609,7 @@ mod turn_tests {
     #[test]
     fn the_cmd_carries_the_kick_roll() {
         let c = super::own_cmd(
-            &vcod_cod4::net::parse::Client::default(),
+            None,
             0,
             [0.0, 0.0, -1.5],
             &crate::play::cod4_input::Cod4Input::default(),

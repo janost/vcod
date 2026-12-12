@@ -344,6 +344,7 @@ pub struct Conn {
     commands_acked: i32,
     /// [`Self::command`] found the ring full: the connection is dropped.
     overflowed: bool,
+    /// The newest cmd sent; a gamestate clears it with `cl`.
     last_cmd: UserCmd,
     /// The cmds the next packets carry; a gamestate clears it, as
     /// `CL_ClearState` clears `cl` (0x473d1a).
@@ -601,7 +602,7 @@ impl Conn {
         Ok(())
     }
 
-    /// The newest usercmd sent (its `server_time` the floor for the next).
+    /// The newest usercmd sent since the newest gamestate.
     pub fn last_cmd(&self) -> &UserCmd {
         &self.last_cmd
     }
@@ -1207,6 +1208,7 @@ impl Conn {
     /// A gamestate came: `cl` is cleared and the level loads.
     fn new_gamestate(&mut self) {
         self.cmd_ring = CmdRing::default();
+        self.last_cmd = UserCmd::default();
         self.cmd_base = UserCmd::default();
         self.state = ConnState::Loading;
         self.loading = None;
@@ -2168,6 +2170,7 @@ mod tests {
         assert_eq!(got, held);
         assert_eq!(wire.branch, clmsg::Branch::Same);
         c.take_ops(&[Op::Gamestate]);
+        assert_eq!(*c.last_cmd(), UserCmd::default(), "and cl.cmds");
         c.state = ConnState::Active;
         let (got, wire) = first(&mut c, held);
         assert_eq!(got, held);

@@ -301,6 +301,27 @@ fn a_cod4_move_of_33_cmds_or_none_is_refused() {
     assert_eq!(last(&sv), t0 + 32);
 }
 
+/// `SV_UserMove` takes a primed client into the world with its first cmd
+/// as the last thought (0x817288e..0x81728a2, cod4-netfields.md 14.3.3):
+/// a new level's cmds run from there, however far the last level's ran.
+#[test]
+fn a_primed_clients_first_cmd_is_its_last_thought() {
+    let (mut sv, _p, _now) = joined();
+    let t0 = sv.core.sv_time_ms;
+    let c = sv.core.clients[0].as_mut().unwrap();
+    c.state = State::Primed;
+    c.last_cmd_time = t0 + 5000;
+    let cmd = |t: i32| UserCmd {
+        server_time: t,
+        ..UserCmd::default()
+    };
+    sv.user_move(0, -1, false, &[cmd(0), cmd(0)], ([0.0; 3], 0));
+    let c = sv.core.clients[0].as_ref().unwrap();
+    assert_eq!((c.state, c.last_cmd_time), (State::Active, 0));
+    sv.user_move(0, -1, false, &[cmd(t0 - 50), cmd(t0)], ([0.0; 3], 0));
+    assert_eq!(sv.core.clients[0].as_ref().unwrap().last_cmd_time, t0);
+}
+
 /// Hostile datagrams on both entry points, connectionless and netchan,
 /// from the client's own address and a stranger's: none panics, none takes
 /// a slot or moves the client's, and the client's next message is taken.
