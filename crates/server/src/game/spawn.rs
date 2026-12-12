@@ -231,7 +231,15 @@ pub fn spawn_entities_from_string(
                 }
             }
         }
-        if SPAWN_FREES.contains(&classname.as_str()) {
+        // CoD4's `SP_light` keeps one with a `pl#` key (cod4-world.md
+        // 3.5.2.1).
+        let kept_light = classname == "light"
+            && host
+                .profile
+                .spawn
+                .primary_light
+                .is_some_and(|spawn| spawn(host, cx, id, &pairs));
+        if SPAWN_FREES.contains(&classname.as_str()) && !kept_light {
             host.free_entity(id);
         } else if let (Some(n), Some(world)) = (submodel_index(&pairs), &host.world) {
             // A trace that ends on the model's brushes names this entity,

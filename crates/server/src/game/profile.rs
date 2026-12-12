@@ -266,6 +266,14 @@ pub struct ItemRules {
 pub type WeaponPickup =
     fn(&mut crate::game::host::GameHost, &str) -> Result<(), vcod_gsc::ErrorKind>;
 
+/// A `light` block's spawn: whether the entity outlives it.
+pub type LightSpawn = fn(
+    &mut crate::game::host::GameHost,
+    &mut vcod_gsc::Cx,
+    vcod_gsc::EntId,
+    &[(String, String)],
+) -> bool;
+
 /// The spawn pass's rules.
 pub struct SpawnRules {
     /// Where `SP_worldspawn`'s `message` and `northyaw` and `ambientPlay`'s
@@ -303,6 +311,9 @@ pub struct SpawnRules {
     pub find_teams: bool,
     /// The spawn table has `trigger_mount` (UO's `SP_trigger_mount`).
     pub trigger_mount: bool,
+    /// `SP_light` keeps a block with a `pl#` key (CoD4's,
+    /// `game::cod4::light::spawn`); `None` frees every `light`.
+    pub primary_light: Option<LightSpawn>,
 }
 
 /// How a weapon name gets its 1-based wire index.
@@ -368,6 +379,7 @@ const fn cod1(
             turret_weapon_and_player_sounds: false,
             find_teams: true,
             trigger_mount: uo,
+            primary_light: None,
         },
         items: ItemRules {
             negative_unit_draw: v1,
@@ -496,6 +508,7 @@ pub static COD2: HostProfile = HostProfile {
         turret_weapon_and_player_sounds: true,
         find_teams: false,
         trigger_mount: false,
+        primary_light: None,
     },
     items: ItemRules {
         negative_unit_draw: false,
@@ -601,6 +614,7 @@ pub static COD4: HostProfile = HostProfile {
         turret_weapon_and_player_sounds: true,
         find_teams: false,
         trigger_mount: false,
+        primary_light: Some(crate::game::cod4::light::spawn),
     },
     items: ItemRules {
         negative_unit_draw: false,

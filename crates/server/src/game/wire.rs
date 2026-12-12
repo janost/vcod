@@ -574,6 +574,9 @@ fn build(
         // no clusters and rides no snapshot until a `playSound` makes it
         // broadcast.
         Kind::ScriptOrigin => seti(&mut e, "eType", n.et_scriptmover),
+        // `SP_light` sets no `eFlags` (0x80b88da); the level writes its
+        // type, light and seed.
+        Kind::PrimaryLight => seti(&mut e, "eFlags", eflags_hidden(host, id)),
         // A trigger's spawn sets `SVF_NOCLIENT` and, but on a
         // `trigger_use`, `eFlags` 2 (`InitTrigger` 0x65784,
         // `SP_trigger_use` 0x5742c, map-cycle doc 3.3).
@@ -696,6 +699,8 @@ enum Kind {
     Turret(i32, i32),
     /// A `script_origin`, linked but sent only once it is broadcast.
     ScriptOrigin,
+    /// A CoD4 `light` with a `pl#` key, an `ET_PRIMARY_LIGHT`.
+    PrimaryLight,
     /// A map trigger, linked `SVF_NOCLIENT`.
     Trigger(crate::game::trigger::Trigger),
     /// A `playLoopedFx` effect.
@@ -757,6 +762,13 @@ fn kind_of(host: &mut GameHost, cx: &mut Cx, id: EntId, classname: &str) -> Opti
     }
     if classname == "script_origin" {
         return Some(Kind::ScriptOrigin);
+    }
+    // CoD4's kept `light` (`game::cod4::light`), which the level types.
+    if host
+        .as_cod4()
+        .is_some_and(|c| c.light_ents.contains_key(&id))
+    {
+        return Some(Kind::PrimaryLight);
     }
     if let Some(t) = host.triggers.get(id).copied() {
         let freeing = host
