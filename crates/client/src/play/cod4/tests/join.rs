@@ -221,8 +221,10 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
     );
     // Each frame's move acknowledges the newest message: a base held
     // still while the snapshots go on leaves the client's parse rings
-    // (cod4-netfields.md 14.4, cod4-map-sweep.md 7).
-    assert!(base_age <= 3, "a delta base {base_age} messages old");
+    // (cod4-netfields.md 14.4, cod4-map-sweep.md 7). Refusals start 14-20
+    // messages back on the sweep's maps and the held base reached 27; a
+    // loaded machine's frames leave it up to 7, so 10 is the bound.
+    assert!(base_age <= 10, "a delta base {base_age} messages old");
 }
 
 /// A server running a mod answers `connectResponse mods/x`: the join

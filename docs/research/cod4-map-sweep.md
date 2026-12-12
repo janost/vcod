@@ -502,5 +502,6 @@ true: a client bug, which the harness's server brought out.
      base stands still only while the client runs no frames. INFERRED.
    - **The gate.** `cod4_live_map_change_after_a_silence_enters_the_world`
      now plays 3 s past the new level's spawn and fails on a base more
-     than 3 messages behind. It measured 27 on the old tree and passes on
-     the current one. VERIFIED (the test on both trees).
+     than 10 messages behind, under the 14-20 where refusals start and
+     over the 7 a loaded sweep reached. It measured 27 on the old tree and
+     passes on the current one. VERIFIED (the test on both trees).
