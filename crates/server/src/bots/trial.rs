@@ -14,7 +14,7 @@
 
 /// Every candidate's name, one bit each in [`Trials`]. A branch adds its
 /// own here and reads it with [`on`].
-pub const TRIALS: &[&str] = &[];
+pub const TRIALS: &[&str] = &["frag_wait"];
 
 const _: () = assert!(TRIALS.len() <= 31, "Trials holds 31 and the control");
 
