@@ -3809,11 +3809,41 @@ means, `gpu.total` at its p50, the spread in brackets.
   ran 1.3-1.7 times slower than the other sets, so its numbers are not
   compared. VERIFIED (the run).
 
-FINAL 4080 PAIR (pending): the before and after kits of 54.5
+The third table is the whole change: the before and after kits of 54.5
 (82275cfb9 and e30dc8a60, the same container builds) alternated on this
-box, three pairs. To fill in: fps, `e+f+s`, `gpu.total` and `sunshadow`
-per scenario, medians with spreads, the counters, and whether the
-whole change gained anything on the card it was built for.
+box, three pairs on 2026-12-12 with the same driver. Medians of the run
+means, `gpu.total` and `gpu.sunshadow` at their p50, the range in
+brackets; the counters are medians. VERIFIED (live runs on the card,
+`tmp/results/x15`, `b-1`..`b-3` and `f-1`..`f-3`):
+
+| run | 82275cfb9 fps | e30dc8a60 fps | 82275cfb9 `e+f+s` | e30dc8a60 `e+f+s` | 82275cfb9 `gpu.total` | e30dc8a60 `gpu.total` | 82275cfb9 `sunshadow` | e30dc8a60 `sunshadow` |
+|---|---|---|---|---|---|---|---|---|
+| fight | 470 (323-501) | 513 (384-577) | 0.92 (0.85-1.34) | 0.76 (0.66-0.99) | 0.67 (0.62-0.78) | 0.68 (0.61-0.81) | 0.15 (0.13-0.20) | 0.22 (0.18-0.25) |
+| turn | 453 (381-486) | 493 (480-508) | 0.94 (0.87-1.15) | 0.76 (0.76-0.81) | 0.67 (0.62-0.73) | 0.73 (0.70-0.76) | 0.15 (0.15-0.15) | 0.21 (0.20-0.21) |
+| mg60 | 249 (126-257) | 287 (266-291) | 1.31 (1.25-2.90) | 0.98 (0.97-1.05) | 1.23 (1.18-2.02) | 1.16 (1.14-1.24) | 0.17 (0.15-0.28) | 0.23 (0.22-0.26) |
+
+| run | 82275cfb9 bind groups | e30dc8a60 bind groups | e30dc8a60 multi-draws | 82275cfb9 calls | e30dc8a60 calls |
+|---|---|---|---|---|---|
+| fight | 1044 | 376 | 74 | 1040 | 1048 |
+| turn | 1177 | 393 | 79 | 1091 | 1141 |
+| mg60 | 1964 | 473 | 109 | 1919 | 1880 |
+
+- The change pays on the card it was built for. The CPU's `e+f+s` falls
+  0.16-0.33 ms a frame (17-25%), and fps rises 9-15% in every scenario.
+  Every after-run beats the before side's median in the turn and mg60.
+  VERIFIED (the runs).
+- `b-1`, the first run of the evening, is a cold start again: its mg60
+  ran at 126 fps and 2.90 ms `e+f+s`. Without it the before side's mg60
+  reads 253 fps and 1.28 ms, and the gain stands. VERIFIED (the runs).
+- The GPU's total is level: within 0.07 ms either way, inside the
+  spreads. `sunshadow` rises 0.06-0.07 ms in every scenario, and the
+  opaque pass is level or 0.07 ms faster. VERIFIED (the runs). The sun
+  casters read their alpha through the tables now (the caster step);
+  that the rise comes from there is INFERRED (the caster step's diff).
+  The frame stays CPU-bound, so the rise does not reach the wall.
+  VERIFIED (each run's `verdict.txt`).
+- Bind groups drop by two thirds to three quarters, and calls stay
+  level. VERIFIED (the counters).
 
 ### 54.7 What is left
 
@@ -3831,8 +3861,9 @@ whole change gained anything on the card it was built for.
 - Which spike construct crashed NVIDIA's SPIR-V compiler (54.3) is not
   known, and RADV and lavapipe cannot catch it: a shader change needs a
   run on that card before it merges.
-- The 4080's before and after pair of the whole change (54.6) is
-  pending.
+- The sun casters cost 0.06-0.07 ms more on the 4080 since the whole
+  change (54.6). The frame there is CPU-bound, so it does not show, but
+  where the time goes is not measured. VERIFIED (54.6's runs).
 - About a third of the layers the buckets allocate go unused: after a
   CoD4 world load they hold 1.4-1.6 times the layers in use (54.8.3).
   VERIFIED (the load logs). A full bucket doubles (54.1), which leaves
