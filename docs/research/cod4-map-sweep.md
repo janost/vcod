@@ -435,7 +435,30 @@ true: a client bug, which the harness's server brought out.
    diagnostics). That frame loads the next level, and the in-process
    server sends `loadingnewmap` only after it, where vcod-server's
    binary sends it before the load (`Cod4Server::set_net_now`).
-   INFERRED (the code). What the frame spent the 7 s on was not traced.
+   INFERRED (the code).
+
+   Traced the same day, with temporary laps (removed) on mp_backlot and
+   mp_bog at three jobs. The level-load frame spent its time on the bots'
+   nav graph, not the load: from `SV_SpawnServer`'s entry to the end of
+   `load_level` took 0.9 to 1.5 s (map and zone load 0.2 to 0.9 s, script
+   start and the spawn frames 0.1 to 0.3 s), then the bots' graph
+   poll blocked the same tick for 3.6 to 6.6 s (`nav_background` is off in
+   the sweep and the soak, `wait_for_graph`), and the tick ended 4.3 to
+   7.0 s after the map change began. A repeated map and gametype reused
+   the cached graph (poll 0 ms, tick 0.7 to 0.8 s); the objective
+   gametypes changed the brush key and rebuilt it. VERIFIED (the laps).
+   That the brushes of the objective gametypes are what change the key is
+   INFERRED.
+
+   The harness's `serve` now calls `set_net_now` once its socket is bound,
+   for the sweep and the soak, as vcod-server's binary does. Before, the
+   client read `loadingnewmap` 5 to 13 s after the map change began (the
+   tick's end), by the laps on two maps at three jobs; after, 0 to 15 ms
+   after `SV_SpawnServer`'s entry, ahead of the 250 ms wait and the load.
+   Both runs spawned on 12 of 12 pairs and logged no illegible snapshot.
+   VERIFIED (the laps and the summaries). The server's send-then-sleep
+   order has its own test (`cod4_a_map_change_sends_loadingnewmap_then_sleeps`);
+   the harness wiring has no cheaper seam than the sweep itself.
 4. The client's cmd stamp stops 5000 ms past the newest snapshot
    (cod4-netfields.md 14), and vcod makes a cmd only when the stamp
    passes the last one's. After the gamestate the session's clock still
