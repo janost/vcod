@@ -593,10 +593,7 @@ impl Cod4Session {
 
     /// The newest snapshot, once one came since the newest gamestate.
     pub fn level_snapshot(&self) -> Option<&Snapshot> {
-        let c = self.client();
-        (c.total_snapshots() > self.gamestate_snaps)
-            .then(|| c.snapshots.last())
-            .flatten()
+        cmd::level_of(self.client(), self.gamestate_snaps)
     }
 
     pub fn gamestate(&self) -> Option<&Gamestate> {
@@ -658,21 +655,19 @@ impl Cod4Session {
         self.voice.talkers(self.own_client(), self.now_ms)
     }
 
-    /// Our client number off the newest snapshot.
+    /// Our client number off the level's newest snapshot.
     pub fn own_client(&self) -> Option<u32> {
         Some(
-            self.client()
-                .snapshots
-                .last()?
+            self.level_snapshot()?
                 .ps
                 .word(vcod_cod4::ps_word!("clientNum")),
         )
     }
 
-    /// The local player's `team_t` in the newest snapshot's client
-    /// list (`clientinfo[clientNum].team`), 0 (free) without one.
+    /// The local player's `team_t` in the level's newest snapshot's
+    /// client list (`clientinfo[clientNum].team`), 0 (free) without one.
     pub fn own_team(&self) -> i32 {
-        let Some(snap) = self.client().snapshots.last() else {
+        let Some(snap) = self.level_snapshot() else {
             return 0;
         };
         let me = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
@@ -683,11 +678,11 @@ impl Cod4Session {
     }
 
     /// `VCOD_PERF_AIM`'s view (pitch, yaw degrees, as [`Self::view`]) onto
-    /// the chest of the enemy player in the newest snapshot nearest the
+    /// the chest of the enemy player in the level's newest snapshot nearest the
     /// view's line that the world leaves in sight within 3000 units, for
     /// `tools/cod4_perf.sh`'s fights (`MG=1`). None without one.
     pub fn perf_aim(&self) -> Option<[f32; 2]> {
-        let snap = self.client().snapshots.last()?;
+        let snap = self.level_snapshot()?;
         let world = self.world.as_ref()?;
         let ps = &snap.ps;
         let me = ps.word(vcod_cod4::ps_word!("clientNum"));
@@ -732,11 +727,11 @@ impl Cod4Session {
             .map(|(_, t)| t)
     }
 
-    /// The players the newest snapshot lists, (client number, name) by
+    /// The players the level's newest snapshot lists, (client number, name) by
     /// number, the named ones only (`UI_BuildPlayerList` over
     /// `CL_GetClientName`).
     pub fn players(&self) -> Vec<(u32, String)> {
-        let Some(snap) = self.client().snapshots.last() else {
+        let Some(snap) = self.level_snapshot() else {
             return Vec::new();
         };
         let mut out: Vec<(u32, String)> = snap
@@ -894,6 +889,11 @@ impl Cod4Session {
                                 // pegs a fresh one (cod4-netfields.md 14.3.2).
                                 self.clock = ServerClock::cod4();
                                 self.cg_time = None;
+                                // So do the view and the cmd's weapons
+                                // (cod4-netfields.md 14.3.3).
+                                self.view = [0.0; 2];
+                                self.own_delta = None;
+                                self.input.new_gamestate();
                                 // `cl` is cleared: nothing goes until the
                                 // level is up.
                                 self.packet_due = false;

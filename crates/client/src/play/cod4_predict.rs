@@ -827,7 +827,12 @@ impl Cod4Predictor {
         // The newest cmd sent: the server runs a packet's cmds at the
         // frame its newest falls in.
         let sent = cmds.last().map_or(ct, |c| c.server_time);
-        for cmd in cmds.iter().filter(|c| c.server_time > ct) {
+        for cmd in cmds {
+            // The server thinks the first of equal stamps only (`SV_UserMove`
+            // `jle` at 0x817281f, cod4-netfields.md 14.3.3).
+            if cmd.server_time <= ps.command_time {
+                continue;
+            }
             let w = weapon(ps.weapon);
             let seq = ps.event_sequence;
             let aim = self.shot_aim(&ps, cmd, defs, true, sent);
