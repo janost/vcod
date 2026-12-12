@@ -23,7 +23,8 @@
 //! `GALLIVM_PERF=nopt`; without an adapter the client steps its session
 //! only. `VCOD_SWEEP_MAPS=mp_a,mp_b`, `VCOD_SWEEP_GAMETYPES=war,dm`,
 //! `VCOD_SWEEP_JOBS` (maps at once, 3; one map a process keeps a run near 3 GB), `VCOD_SWEEP_LEVEL_SECS` (the
-//! wall seconds a level gets before the sweep forces `map_rotate`, 120).
+//! wall seconds a level gets before the sweep forces `map_rotate`, 180:
+//! the 30 s limit and a `sab` overtime).
 //! Each job is a server thread, a client thread and the renderer's; keep
 //! the whole run inside eight cores with `taskset -c 0-7`, which also
 //! caps the nav build's workers (`available_parallelism`).
@@ -333,13 +334,19 @@ pub(crate) fn env_num(key: &str, default: u64) -> u64 {
         .unwrap_or(default)
 }
 
+/// What a level gets past its time limit before the run forces it on: the
+/// prematch and a `sab` overtime, which runs 90 s of unplanted time and
+/// stops its clock for each plant's 45 s bomb timer (`sab.gsc`'s
+/// `onOvertime`; cod4-map-sweep.md 6).
+const PAST_LIMIT_SECS: u64 = 150;
+
 /// See the module doc.
 pub fn cod4_map_sweep() {
     let Some(game) = Cod4::new() else {
         return;
     };
     let opts = Opts {
-        level_secs: env_num("VCOD_SWEEP_LEVEL_SECS", 120),
+        level_secs: env_num("VCOD_SWEEP_LEVEL_SECS", 30 + PAST_LIMIT_SECS),
         soak: None,
     };
     run(&game, opts, &STOCK_GAMETYPES, "cod4-map-sweep");
@@ -374,8 +381,10 @@ pub(crate) fn soak(game: &dyn Game, gametypes: &[&str], out_dir: &str) {
         .and_then(|v| v.parse().ok())
         .unwrap_or(3.0f32);
     let opts = Opts {
-        // The prematch, a `sab` overtime and the intermission on top.
-        level_secs: env_num("VCOD_SWEEP_LEVEL_SECS", (minutes * 60.0) as u64 + 150),
+        level_secs: env_num(
+            "VCOD_SWEEP_LEVEL_SECS",
+            (minutes * 60.0) as u64 + PAST_LIMIT_SECS,
+        ),
         soak: Some(SoakOpts {
             minutes,
             render_hz: std::env::var("VCOD_SOAK_RENDER_HZ")
@@ -672,6 +681,16 @@ fn serve(
         }
         Err(e) => std::panic::resume_unwind(e),
     };
+    // The level's first frames build the bots' graph on this thread
+    // (`wait_for_graph`) and read no packet meanwhile; mp_shipment's build
+    // runs past the 30 s a client's challenge waits. The client gets the
+    // address once the graph has landed.
+    let built_by = Instant::now() + Duration::from_secs(600);
+    while sv.graph().is_none() && Instant::now() < built_by {
+        sv.tick(Instant::now());
+        sv.take_outgoing();
+        std::thread::sleep(Duration::from_millis(sv.frame_ms()));
+    }
     *shared.graph.lock().unwrap() = sv.graph();
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_nonblocking(true).unwrap();
