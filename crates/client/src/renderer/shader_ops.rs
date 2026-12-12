@@ -567,8 +567,9 @@ fn entity_rows() -> Vec<(String, Ops)> {
         ("entity lp_sm_spot (t11)", "2.0"),
     ] {
         let subs = [
+            // the stage's flags: `vs_main` reads them as `stage.flags`,
+            // `fs_main` as the flat `in.ent.z` the vertex hands on
             ("stage.flags", "805306368u"),
-            // the fragment stage's flags, handed on flat
             ("in.ent.z", "805306368u"),
             ("light_sets[in.light_set].ambient.w >= -1.5", "false"),
             ("ls.ambient.w < -1.5", "true"),

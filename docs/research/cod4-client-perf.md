@@ -3847,24 +3847,38 @@ time behind a `LIT_REGS` line, under `RADV_DEBUG=shaders,shaderstats,nocache`
 and `MESA_SHADER_CACHE_DISABLE=true`. The NIR dump before each block
 names its module. VERIFIED (the runs, ours).
 
-What the base compiles. Each item VERIFIED (the ISA and NIR, ours):
+What the base compiles, read from the RADV dumps of the census above
+(`RADV_DEBUG=shaders`, master 622b84789):
 
-- A flat input is per lane to ACO. The world's `wc_l_sm_r0c0n0s0 t9`
-  split pixel shader reads `rec` with `v_interp_mov_f32` into a VGPR,
-  then `buffer_load_dwordx2` (`world_records`, per lane, `offen`),
+- The world's `wc_l_sm_r0c0n0s0 t9` split pixel shader reads `rec` with
+  `v_interp_mov_f32` into a VGPR (NIR `load_input_vertex_amd`), then
+  `buffer_load_dwordx2` (`world_records`, per lane, `offen`),
   `s_waitcnt vmcnt(0)`, then `buffer_load_dwordx2` and `_dwordx3` at the
   material's offset computed from it, and only then its first sample.
+  VERIFIED (the ISA).
+- ACO compiles the flat input as a per-lane value because a pixel wave
+  may hold several primitives, each with its own flat value. INFERRED
+  (the ISA above and the NIR's divergence marks).
 - Every image read is a loop: `v_readfirstlane_b32` of the bucket index,
   `v_cmp_eq_i32`, `s_and_saveexec_b64`, `s_load_dwordx8` of the bucket's
   descriptor, `s_waitcnt lgkmcnt(0)`, `image_sample`,
   `s_andn2_wrexec_b64`, `s_cbranch_scc1` back. NIR marks the branch
-  `divergent always taken`. The t9 split shader holds 28 such loops,
-  as `sample_img`'s sampler arms each carry their own.
+  `divergent always taken`. VERIFIED (the ISA and NIR).
+- The t9 split shader holds 28 such loops. VERIFIED (the ISA). Each of
+  `sample_img`'s sampler arms carries its own. INFERRED (the ISA's block
+  layout and `sample_img.wgsl`).
 - The entities' `fs_main` reads `ent_records` per lane, waits, loops for
   the image's `textureNumLevels`, then loads `stages`' flags per lane.
-- The cut casters already pass their image handle flat from
-  `instance_index`: `fs_cast_cut` runs one loop and reads no table. The
-  solid casters read no image.
+  VERIFIED (the ISA).
+- `fs_cast_cut` runs one loop and reads no table. VERIFIED (the ISA).
+  The cut casters already pass their image handle flat from
+  `instance_index`, and the solid casters read no image. VERIFIED (ours,
+  `cod4_sunshadow.wgsl`).
+
+The run directories under `tmp/` named in this section are local to the
+machine that ran them. The two census tests reproduce the register
+tables and the ISA from the repo; the timed runs need the card and
+`tools/cod4_perf.sh`.
 
 The change: `vs_main` reads the record (it already did) and hands the
 fragment stage the material's switches, its image handles, the page
