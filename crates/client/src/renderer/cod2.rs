@@ -2516,6 +2516,39 @@ pub(super) mod tests {
         }
     }
 
+    /// The other table shaders' pipelines for the same report, each group
+    /// behind a `LIT_REGS` line: the entities' (prepass, floatZ, opaque
+    /// `fs_main` and the view model's) as `create_dynamic_pass` builds them,
+    /// then the CoD4 sun shadow's casters (`SunShadowPass::new`; the cut
+    /// ones are `fs_cast_cut` and `fs_cast_sun_cut`). RADV's
+    /// `RADV_DEBUG=shaders` names each block's entry point.
+    #[test]
+    #[ignore = "a driver's shader statistics; run by hand"]
+    fn table_pipeline_register_census() {
+        let Some((device, queue)) = headless() else {
+            eprintln!("no adapter; skipped");
+            return;
+        };
+        let camera = camera_layout(&device);
+        let tables = Tables::new(&device, &queue);
+        eprintln!("LIT_REGS entities");
+        let textures = crate::texture_settings::TextureSettings::default();
+        let tex = super::super::TexSamplers::new(&device, textures.filter);
+        let vm = super::super::dynamic::create_vm_pass(&device, &tex);
+        let _ = super::super::dynamic::create_dynamic_pass(
+            &device,
+            &queue,
+            TARGET,
+            &camera,
+            &tables.layout,
+            &vm,
+            textures,
+        );
+        eprintln!("LIT_REGS casters");
+        let _ = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
+        eprintln!("LIT_REGS end");
+    }
+
     /// Every lit pipeline, a material and a lighting record, and the sky
     /// pipeline over a cube build without a validation error. Passes
     /// vacuously on a machine with no adapter.
