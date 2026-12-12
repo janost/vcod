@@ -430,6 +430,7 @@ impl ImageBuckets {
                 .push(make_array(device, shape, self.index.capacity(b)));
             self.dirty = true;
         } else if let Some(layers) = grow {
+            let start = std::time::Instant::now();
             let new = make_array(device, shape, layers);
             let mut enc = device.create_command_encoder(&Default::default());
             let old = (&self.arrays[b].0, 0);
@@ -437,6 +438,20 @@ impl ImageBuckets {
             queue.submit([enc.finish()]);
             self.arrays[b] = new;
             self.dirty = true;
+            if self.fitted {
+                // CPU time of the make and submit; the copy runs on the GPU after
+                log::debug!(
+                    "image bucket {b} grew after the fit: {:?} {}x{} x{} mips, {} -> {} layers, {:.1} MiB, {:.2} ms",
+                    shape.format,
+                    shape.width,
+                    shape.height,
+                    shape.mips,
+                    handle.layer(),
+                    layers,
+                    (shape.layer_bytes() * u64::from(layers)) as f64 / (1 << 20) as f64,
+                    start.elapsed().as_secs_f64() * 1e3,
+                );
+            }
         }
         upload(&self.arrays[b].0, handle.layer());
         handle

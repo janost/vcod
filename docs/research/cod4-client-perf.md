@@ -4029,7 +4029,25 @@ shrinks them. VERIFIED (ours, the code):
 - In the CoD2 load logs the fit's line follows the `cod2 level models`
   lap (`tmp/bucket-fit-1212/f2`). VERIFIED (the load logs).
 - Growth still doubles. An image placed after the fit doubles its bucket
-  again.
+  again. `ImageBuckets::get_or_upload` logs each such growth at debug
+  (`image bucket N grew after the fit`: shape, layers before and after,
+  MiB, CPU ms of the array make and the submit; the copy itself runs on
+  the GPU).
+- How often it happens, on lavapipe with the release build, bots
+  shooting. CoD1 1.1, `cod1_soak.sh` on mp_harbor (dm, tdm, sd, re, bel,
+  one minute each, 30 minutes): one growth event, in the sd round at the
+  bomb-planted announcement, two buckets at once. Bc1 512x512 with 10
+  mips, 51 to 102 layers, 17.0 MiB, 0.20 ms. Bc1 256x256 with 9 mips,
+  65 to 130 layers, 5.4 MiB, 0.87 ms. No growth in the other four
+  rounds. UO, `cod4_perf.sh` on mp_carentan, sd, 12 bots, 300 s: none.
+  CoD2, the same on mp_toujane, dm, 180 s: none. The CoD2 and CoD4 soaks
+  do not go through `redraw.rs`, so they never fit and cannot show it.
+  Not measured: a real GPU's copy time, and a run long enough to see
+  every model a map brings in. VERIFIED (the client logs). The growth is
+  one weapon or prop model's textures, well under 2 ms of main-thread
+  time and at most once a map load in what ran, so the doubling stays.
+  INFERRED (from those runs): a fitted shape grows only when a model's
+  textures were not in the prewarm.
 - With a scratch edit that fits before each renderer's first frame builds
   its tables group, every frame of the shot set (testing.md,
   Performance, "Shot compare") matched master's byte for byte: 91 of 91
