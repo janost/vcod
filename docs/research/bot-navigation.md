@@ -14021,40 +14021,43 @@ p < 0.01; target events 1 > 0. The stalls it added are `ship1r` seed 26's
 four on the hull floor at (2261, 527, -48), 3.13.94's climbs, a match
 re-rolled before them. VERIFIED (measured).
 
-Measured against master 54687f255's baseline, the branch merged with it
-(`compare.sh --target 6246,-84 --target 6197,-272`, radius 128; the
-canary without targets, which it does not sample). The final build's
-`ship3` and `ship1r` rows match the trial's from tick 0 in all 144.
-VERIFIED (measured):
+Measured against master 251a5dbae's baseline (3.13.112's fix in), the
+branch merged with it (`compare.sh --target 6246,-84 --target
+6197,-272`, radius 128; the canary without targets, which it does not
+sample), and before that against 54687f255's. VERIFIED (measured):
 
 | run | matches | stalled | falls | sign tests (stalled, falls, deaths - kills) | target events |
 |---|---|---|---|---|---|
-| `ship3`, `ship1r` in full | 144 | 65 > 100 | 17 > 18 | better 5 / worse 4 (p 0.746), 13 / 14 (p 0.500), 13 / 15 (p 0.425): none worse at p < 0.01 | 1 > 0 |
-| `--canary` | 252 | 11 > 112 | 5 > 9 | 0 / 5 (p 0.031), 5 / 9 (p 0.212), 25 / 26 (p 0.500): none worse at p < 0.01 | none named |
+| `ship3`, `ship1r` in full, 251a5dbae | 144 | 81 > 17 | 14 > 20 | better 6 / worse 2 (p 0.965), 12 / 17 (p 0.229), 13 / 18 (p 0.237): none worse at p < 0.01 | 1 > 0 |
+| `--canary`, 251a5dbae | 252 | 63 > 59 | 5 > 13 | 3 / 3 (p 0.656), 4 / 12 (p 0.038), 24 / 27 (p 0.390): none worse at p < 0.01 | none named |
+| `ship3`, `ship1r` in full, 54687f255 | 144 | 65 > 100 | 17 > 18 | 5 / 4 (p 0.746), 13 / 14 (p 0.500), 13 / 15 (p 0.425) | 1 > 0 |
+| `--canary`, 54687f255 | 252 | 11 > 112 | 5 > 9 | 0 / 5 (p 0.031), 5 / 9 (p 0.212), 25 / 26 (p 0.500) | none named |
 
-By size, own sets: stalled up 100 in the worse matches, down 65 in the
-better; falls up 14, down 13 (signed-rank p 0.429); deaths less kills up
-16, down 13 (p 0.299). `ship1r` seed 22 no longer stalls (its baseline
-event at (6206, -83, 80) was the targets' one). The canary: 194 of 252
-rows differ; stalled up 101, down 0; falls up 9, down 5 (p 0.151);
-deaths less kills up 29, down 27 (p 0.402). The added stalls: `ship1r`
-seed 26 (74, in the own sets and the canary) and `ship1` seed 16 (21)
-on the hull floor at (2236..2282, 451..541, -64..-32), the climbs to the
-nodes at -32 that `ship3` seed 211 stalls at on the baseline too; `ship3`
-seed 168 (9) at
-(2320, 630, -48), the same floor; `ship1r` seed 57 (10) at (5330, 379,
-204), seed 68 (7) at (3670, -739, -64), `ship1` seed 66 (4) at (4801,
-129, 324), and one bot-tick each on `rocket11` and `carentanre`. VERIFIED
-(measured). Seed 26's window, replayed on the final build with the
-per-tick print, holds no frag in reach or in the wait band; its goal is
-`To` (2114, -272, -24) for 124 of its 240 ticks. VERIFIED (measured).
-INFERRED: re-rolled matches finding the hull's known climb.
+By size against 251a5dbae, own sets: stalled up 17 in the worse
+matches, down 81 in the better; falls up 18, down 12 (signed-rank p
+0.147); deaths less kills up 20, down 13 (p 0.126). `ship1r` seed 22,
+the target's event at (6206, -83, 80), no longer stalls; `ship3` seeds
+162, 185 and 211 and `ship1r` seeds 39 and 45 lose theirs; `ship1r`
+seeds 57 (10, at (5330, 379, 204)) and 68 (7, at (3670, -739, -64)) gain
+stalls. The canary: 192 of 252 rows differ; stalled up 26, down 30;
+falls up 12, down 4 (signed-rank p 0.024), each a fall at its own
+64-unit cell over mp_ship's ladders and decks, none twice and none by
+the stair; deaths less kills up 29, down 28 (p 0.465). Its added stalls
+are `ship1` seed 16 (21) on the hull floor at (2236, 541, -32), the
+climbs to the nodes at -32, `ship1` seed 66 (4) at (4801, 129, 324) and
+one bot-tick on `carentanre`. VERIFIED (measured).
+
+Against 54687f255 the own sets added 74 bot-ticks on that hull floor
+(`ship1r` seed 26 at (2224..2282, 450..527, -64..-48)). Seed 26's window,
+replayed on the final build with the per-tick print, holds no frag in
+reach or in the wait band; its goal is `To` (2114, -272, -24) for 124 of
+its 240 ticks. VERIFIED (measured). INFERRED: re-rolled matches finding
+the hull's known climb; on 251a5dbae seed 26 does not stall.
 
 On the final build the fixture's `ship1r` seed 22 line goes `Stale` (bot
-2 at (6213, -112, 80) when the prefix ends) and is dropped. At UO,
-`arnhem160` seed 65 t2074 (the stair lip, 3.13.108) goes `Stale` too
-(bot 3 at (-97, 1569, 64)); the canary's `arnhem160` matches do not
-stall, so it has no new line and stays in the fixture, skipped.
+2 at (6213, -112, 80) when the prefix ends) and is dropped. At UO, on
+54687f255 with the fix, `arnhem160` seed 65 t2074 went `Stale` too (bot
+3 at (-97, 1569, 64)); 3.13.112 has since swapped it for a one-bot line.
 VERIFIED (measured).
 
 Left: a frag noticed in the cone still flickers `frag_near` as the view
