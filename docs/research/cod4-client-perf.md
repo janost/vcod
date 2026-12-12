@@ -3830,9 +3830,10 @@ whole change gained anything on the card it was built for.
   run on that card before it merges.
 - The 4080's before and after pair of the whole change (54.6) is
   pending.
-- The buckets hold a third more layers than they use: a full bucket
-  doubles (54.1), so after a CoD4 world load 1.4-1.6 times the layers in
-  use are allocated (54.8.3). VERIFIED (the load logs).
+- About a third of the layers the buckets allocate go unused: after a
+  CoD4 world load they hold 1.4-1.6 times the layers in use (54.8.3).
+  VERIFIED (the load logs). A full bucket doubles (54.1), which leaves
+  them. INFERRED (`ImageBuckets::get_or_upload`).
 
 ### 54.8 World images straight into their buckets
 
@@ -3848,25 +3849,31 @@ to be copied. VERIFIED (ours, the code at d5ff6475c).
   draw, a `cod4_worldfx` draw and a `vc_shadows` cut through the batch's
   first depth-writing stage when it alpha tests or its shader deforms
   (`ShadowCast::Stage` and `Deformed`). A lit stage batch that is none of
-  them builds no groups (`world_load::reads_tables_alone`); it notes its
-  images' rule for a later load of them. VERIFIED (ours, the code).
+  them builds no groups (`world_load::reads_tables_alone`), CoD2's water
+  included, which binds its own. It notes its images' rule for a later
+  load of them. VERIFIED (ours, the code).
+- The cut comes from one function, `world_load::stage_cast`, for both the
+  shadow casts and that choice. After the casts the load checks that each
+  batch a draw or a cut binds has its groups (`groups_wanted`), so a drift
+  fails at load and not in a frame. VERIFIED (ours, the code).
 - A lit image loads through `upload::bundle_layer`: decoded straight into
   its bucket layer, or copied from the load's own texture when a bind
   group made one first. A group that asks for an image after its layer
-  gets an own texture copied from the layer at the load's end
-  (`BundleViews::fill_from_layers`), so each image decodes once. The sun
-  casters' cut images take the same path. The block-extent copy loop of a
-  bucket's growth and of these copies is one function,
+  gets an own texture copied from the layer at the load's end, in one
+  submit (`BundleViews::fill_from_layers`), so each image decodes once.
+  The sun casters' cut images take the same path. The block-extent copy
+  loop of a bucket's growth and of these copies is one function,
   `image_buckets::copy_layers`. VERIFIED (ours, the code).
 - Own textures stay for the stage path's draws, worldfx stages,
-  `vc_shadows` cuts, the sky, the sun and its flare, the dlight stages
-  and the marks. After a load, 37-86 are left on these four CoD4 maps
+  `vc_shadows` cuts, the sky, the sun and its flare and the dlight
+  stages. The marks keep their own cache, which the count leaves out.
+  After a load, 37-86 are left on these four CoD4 maps
   (3.5-9.7 MiB), from the `world images` log line. VERIFIED (the load
-  logs, `tmp/load1739/vram4`).
+  logs, `tmp/load-world-images/vram4`).
 - Every frame of the shot set matched master's (d5ff6475c) byte for byte:
   91 of 91 on lavapipe, and on RADV 90 of 91 with
   `cod11/mp_carentan_vc_shadows.tga` the odd one out; two reruns of that
-  group matched (`tmp/load1739/shots/cmp-lvp.txt`, `cmp-radv.txt`,
+  group matched (`tmp/load-world-images/shots/cmp-lvp.txt`, `cmp-radv.txt`,
   `br-radv-c1-1`, `br-radv-c1-2`). VERIFIED (the shot compares). That
   frame differs between runs of one build. INFERRED (the reruns). With
   the copy from the layer (e66a81cac) every frame matched master's, 91 of
@@ -3875,13 +3882,13 @@ to be copied. VERIFIED (ours, the code at d5ff6475c).
 
 #### 54.8.2 The CoD4 load
 
-Release builds of master (d5ff6475c) and the change, `tmp/load1739/ab2.sh`:
-a client joins a loopback server as a spectator at 1280x800 on the
-Renoir iGPU (RADV), one fresh process a load, the two builds alternated,
-three loads a build and map, each round of eight loads under one hold of
-the perf lock. Medians in ms; "renderer" runs from the start of the
-`world GPU state` lap to the first frame. VERIFIED (live loads,
-`tmp/load1739/ab4r`):
+Release builds of master (d5ff6475c) and the change,
+`tmp/load-world-images/ab2.sh`: a client joins a loopback server as a
+spectator at 1280x800 on the Renoir iGPU (RADV), one fresh process a load,
+the two builds alternated, three loads a build and map, each round of
+eight loads under one hold of the perf lock. Medians in ms; "renderer"
+runs from the start of the `world GPU state` lap to the first frame.
+VERIFIED (live loads, `tmp/load-world-images/ab4r`):
 
 | map | stage images master | stage images after | world GPU state master | after | renderer master | after | to the first frame master | after |
 |---|---|---|---|---|---|---|---|---|
@@ -3904,7 +3911,7 @@ the perf lock. Medians in ms; "renderer" runs from the start of the
 The VRAM probe: both builds again with wgpu's `counters` feature, read
 `texture_memory` (the bytes wgpu-hal allocated for live textures) at the
 first frame and 240 frames on; the two reads agree. One load a build and
-map. VERIFIED (live loads, `tmp/load1739/vram4`):
+map. VERIFIED (live loads, `tmp/load-world-images/vram4`):
 
 | map | textures master | after | `texture_memory` master MiB | after MiB | change |
 |---|---|---|---|---|---|
@@ -3924,7 +3931,7 @@ map. VERIFIED (live loads, `tmp/load1739/vram4`):
 
 The same builds and method on CoD2 1.3 (`tdm`), three loads a build and
 map. Medians in ms, and the VRAM probe's `texture_memory` after one load
-each. VERIFIED (live loads, `tmp/load1739/ab2r` and `vram2`):
+each. VERIFIED (live loads, `tmp/load-world-images/ab2r` and `vram2`):
 
 | map | stage images master | after | renderer master | after | `texture_memory` master MiB | after MiB |
 |---|---|---|---|---|---|---|
@@ -3939,5 +3946,8 @@ each. VERIFIED (live loads, `tmp/load1739/ab2r` and `vram2`):
 - `cod2_load_profile` on lavapipe marks the same paks on both builds and,
   with each image decoded once, prints master's texture digests for all
   three maps. Before that, mp_toujane decoded three images twice and
-  mp_burgundy one, which moved their digests (`tmp/load1739/cod2prof-ma.log`,
-  `cod2prof-br.log`, `cod2prof-br2.log`). VERIFIED (the tool's output).
+  mp_burgundy one, which moved their digests
+  (`tmp/load-world-images/cod2prof-ma.log`, `cod2prof-br.log`, `cod2prof-br2.log`). VERIFIED (the tool's output).
+- At 33b0b5098, which also drops the stage groups of CoD2's water, the
+  digests, the paks and the own texture counts of all three maps are
+  the same (`cod2prof-br3.log`). VERIFIED (the tool's output).
