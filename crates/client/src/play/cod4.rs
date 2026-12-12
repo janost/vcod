@@ -889,9 +889,11 @@ impl Cod4Session {
                                 // pegs a fresh one (cod4-netfields.md 14.3.2).
                                 self.clock = ServerClock::cod4();
                                 self.cg_time = None;
-                                // So do the view and the cmd's weapons
+                                // So do the view, the kick the cmd's
+                                // angles add and the cmd's weapons
                                 // (cod4-netfields.md 14.3.3).
                                 self.view = [0.0; 2];
+                                self.kick = Default::default();
                                 self.own_delta = None;
                                 self.input.new_gamestate();
                                 // `cl` is cleared: nothing goes until the
