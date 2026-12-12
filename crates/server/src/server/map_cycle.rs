@@ -89,8 +89,9 @@ impl Server {
     /// The bsp is parsed before anything is torn down, so a `map` naming a
     /// map the paks do not have leaves the level that is serving alone
     /// ([`LoadFailure::KeptLevel`]); the script load past the teardown has no
-    /// such way back and is [`LoadFailure::Fatal`]. A static model at scale 0
-    /// drops the level at step 15, as retail does ([`LoadFailure::Dropped`]).
+    /// such way back and is [`LoadFailure::Fatal`]. A static model with no name
+    /// or at scale 0 drops the level at step 15, as retail does
+    /// ([`LoadFailure::Dropped`]).
     /// Retail's 250 ms sleep of step 4 has no counterpart here: this runs
     /// inside a tick that owns the whole server, and sleeping would only
     /// delay the same work.
@@ -143,9 +144,11 @@ impl Server {
         self.game.snap_flag_server_bit ^= console::SNAPFLAG_SERVERCOUNT;
         // Step 15's `Cvar_Set("mapname", ...)` and the collision with it.
         self.game.cfg.map = map.to_string();
-        // `CM_LoadMap`'s last pass drops the load on a static model with a
-        // scale axis at 0 (xmodel-v14-format.md 5.3.2.1).
-        if let Some(e) = vcod_common::props::zero_clip_scale(&bsp.entities) {
+        // `CM_LoadMap`'s last pass drops the load on a static model with no
+        // name or a scale axis at 0 (xmodel-v14-format.md 5.3.2.1, 5.3.2.3).
+        if let Some(e) =
+            vcod_common::props::static_model_error(&bsp.entities, self.game.proto.is_uo())
+        {
             self.drop_level(&e);
             return Err(LoadFailure::Dropped);
         }

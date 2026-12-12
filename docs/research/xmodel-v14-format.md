@@ -219,8 +219,8 @@ vcod:
 - `props::placements` keeps a 0 (`finite_or_one` turns only a non-finite parse into 1). CoD2 shares the parse; its retail reads are not checked.
 - `props::build` bakes nothing for a placement whose three axes are 0: no vertex, no range, a zero box and an empty LOD table. Its `PropLod::scale` is 0, as retail's +0x70.
 - `bake` turns normals through the scale's cofactors when an axis is 0, which keeps a flattened prop's face normal; a normal in the plane comes out zero, never NaN. With every axis non-zero it divides as before.
-- The CoD1 server refuses the map as retail does. `props::zero_clip_scale` returns the first zero axis of a placement's `clip_scale`, in entity order, as the engines' text without the 0x15. `Server::spawn_server` tests it at step 15, after `mapname` and before the collision, and on a match runs `drop_level` (the `ERROR:` line, `SV_Shutdown` with no final message, the process idle) and returns `LoadFailure::Dropped`, which ends the console drain as the longjmp ends the frame. At start-up the server ends with the error instead, as it does on a missing map. `a_zero_clip_scale_axis_names_the_first_placement` (`props.rs`) and `a_zero_scale_static_model_drops_the_map_load` (`server/map_cycle.rs`, an mp_brecourt with one more `misc_model`) hold it. `zero_clip_scale` reads `props::placements`, which leaves out a block with no `model` or one not under `xmodel/`; retail's pass tests those too.
-- `Placed::static_models` leaves out a placement whose scaled axis has a zero determinant, which only the client and the tools still load: a locational trace clips nothing there. `area_bounds` keeps the collapsed box. Nothing outside `props.rs` reads `Placement::scale`: the server's world, which the bots and nav trace, takes the props through `static_models` and `area_bounds` alone, and only a locational trace meets a static model (cod11-combat.md 2.7.2). `a_zero_scale_prop_draws_and_clips_nothing` and `a_flattened_prop_bakes_its_face_normal` (`props.rs`) hold it.
+- The CoD1 server and client refuse the map as retail does. `props::static_model_error` runs the pass of 5.3.2.3 and returns the first zero axis of a tested block's clip scale, in entity order, as the engines' text without the 0x15. `Server::spawn_server` tests it at step 15, after `mapname` and before the collision, and on a match runs `drop_level` (the `ERROR:` line, `SV_Shutdown` with no final message, the process idle) and returns `LoadFailure::Dropped`, which ends the console drain as the longjmp ends the frame. At start-up the server ends with the error instead, as it does on a missing map. The client's drop: 5.3.2.3. `a_zero_clip_scale_axis_names_the_first_placement` (`props.rs`) and `a_zero_scale_static_model_drops_the_map_load` (`server/map_cycle.rs`, an mp_brecourt with one more `misc_model`) hold it.
+- `Placed::static_models` leaves out a placement whose scaled axis has a zero determinant, which only the offline viewer and the tools still load: a locational trace clips nothing there. `area_bounds` keeps the collapsed box. Nothing outside `props.rs` reads `Placement::scale`: the server's world, which the bots and nav trace, takes the props through `static_models` and `area_bounds` alone, and only a locational trace meets a static model (cod11-combat.md 2.7.2). `a_zero_scale_prop_draws_and_clips_nothing` and `a_flattened_prop_bakes_its_face_normal` (`props.rs`) hold it.
 - The clip map's later-key rule and the 1.5 and UO engines' reads: 5.3.2.2.
 
 ##### 5.3.2.2 The clip map's scale key order
@@ -247,11 +247,57 @@ The Windows engines' clip map pass, read in CoDMP.exe 1.1, CoDMP.exe 1.5 (md5 in
 vcod:
 
 - `props::placements` keeps both: `Placement::scale` is the draw's, `modelscale_vec` first; `Placement::clip_scale` walks the block's pairs in order, keys matched without case, and keeps the later. `Placed::static_models` and `Placed::area_bounds` take `clip_scale`, so on the 33 placements the bots' traces and the server's locational traces meet the model at the engine's size while the client draws it at its own. `a_prop_clips_at_its_later_scale_key` (`props.rs`) holds it.
-- The server fails the map load on a zero axis (5.3.2.1). The client still loads such a map and clips nothing at the placement, where the Windows engines drop it. No stock map has one.
+- The server and the client fail the map load on a zero axis (5.3.2.1, 5.3.2.3). No stock map has one.
+
+##### 5.3.2.3 The clip pass's blocks and the model name
+
+Which blocks the clip map's `misc_model` pass hands its loader, and the name it gives it. `cod_lnxded` 1.1d unless a line names another engine; the six passes and loaders are in the tables of 5.3.2.1 and 5.3.2.2. Each claim carries its own label.
+
+| | block start (`{` test, buffer clear) | key token empty or `}` | value token empty | name passed |
+|---|---|---|---|---|
+| 1.1d | 0x805196b, 0x805175e | 0x805190f..0x8051918 | 0x805179f..0x80517a2 | `ebp-0x39`, 0x805193f |
+| 1.5b | 0x8053bd5, 0x8053bde | 0x8053c42..0x8053c51 | 0x8053c7d..0x8053c82 | `ebp-0x58+7`, 0x8053e96..0x8053e99 |
+| UO 1.51b | 0x8053a9e, 0x8053aa7 | 0x8053b0b..0x8053b1a | 0x8053b46..0x8053b4b | `ebp-0x58+7`, 0x8053d5f..0x8053d62 |
+| CoDMP.exe 1.1 | 0x41fb42, 0x41fb4a | 0x41fbda..0x41fbe5 | 0x41fc35..0x41fc37 | `esp+0xb4+7`, 0x41fdca |
+| CoDMP.exe 1.5 | 0x421a42, 0x421a4a | 0x421ada..0x421ae5 | 0x421b35..0x421b37 | `esp+0xb8+7`, 0x421cca |
+| CoDUOMP.exe 1.51 | 0x4234e2, 0x4234ea | 0x42357a..0x423585 | 0x4235d5..0x4235d7 | `esp+0xb4+7`, 0x42376a |
+
+**The blocks.**
+
+- VERIFIED (the instructions), all six: the pass reads a token and runs a block only while it is `{`; any other token returns. A block starts with its flag clear, origin and angles at 0 and the scale at 1.0 (0x8051720..0x8051778). It then reads a key and a value per turn. An empty key, `}` or an empty value goes straight to the block's end, where a set flag calls the loader (0x805191e..0x8051950), and the pass reads its next token there.
+- VERIFIED (the instructions): the flag is set by a pair whose key is `classname` (0x80cd1a7) and whose value is `misc_model` (0x80cd1b1), both through `strcasecmp` (0x80517be..0x80517e9; UO 0x8053b76..0x8053b9d). Another `classname` pair leaves it as it was. INFERRED: the Windows passes' 0x53549f (1.1), 0x56efbe (1.5) and 0x57e52f (UO) are `stricmp`.
+- VERIFIED (the instructions): UO's tokenizer (`cod_lnxded` 0x8085836, wrapped by 0x8085e0b) returns an empty token for `""` (0x80859d5..0x8085a39), and so does CoDUOMP.exe's (0x44eab3..0x44eaed, ending at 0x44ed12). INFERRED: the 1.1 and 1.5 tokenizers do too, as Q3's `COM_ParseExt` does.
+- So a pair with an empty key or value ends its block, which is still tested on the keys read so far, and the next token is the following key, not `{`: the pass ends there. No later block reaches the loader.
+- VERIFIED (census, the `.bsp` entity strings of 1.1's `main/`, 1.5's `main/` and UO's `uo/` paks): of the MP maps, only UO's mp_foy holds an empty value, `"model" ""` on two `script_model` blocks (1123 and 1125, counting worldspawn as 0). It has 1404 `misc_model` blocks, 1090 before block 1123 and 314 after it. INFERRED: on UO's engines mp_foy's clip map holds the first 1090 only, so a locational trace passes through the other 314.
+
+**The name.**
+
+- VERIFIED (the instructions): the `model` arm (0x80cd1bc) runs for a block of any classname and copies the value with `strcpy` into the 64-byte buffer at `ebp-0x40` (0x80517f8..0x8051815). The pass writes that buffer nowhere else; the block start clears its first byte only (0x805175e). It sits in the pass's own frame (`sub esp,0x10c`, 0x80515d7), above every callee's, so it keeps its bytes from block to block.
+- So the name is the value past its seventh byte, whatever those bytes are: no test of the `xmodel/` prefix. A value of seven bytes leaves an empty name. A shorter value, or a block with no `model` pair, leaves bytes 7 on as an earlier block's value wrote them: a spawn point's `xmodel/airborne` or a brush entity's `*1` (which leaves the bytes past its terminator) alike.
+- INFERRED: before the first `model` pair the buffer holds what `CM_LoadMap`'s earlier calls left on the stack, so a block that reads it then names something no binary fixes.
+- VERIFIED (census, the same paks): every `misc_model` block has a `model` value of more than seven bytes. 41 of UO's spell it `xmodel\` (kursk, ponyri); the pass cuts them the same way.
+
+**The order.**
+
+- VERIFIED (the instructions), 0x8051420: the name test (`Invalid static model name`, 0x80cd0e0), then the x, y and z axes (5.3.2.1), then the model load 0x80c13f8 (call at 0x80514ce). CoDMP.exe 1.1 0x41f780 has the same order: the name (0x41f78b..0x41f79b, string 0x564ce0), the axes (0x41f7a9..0x41f805), the load 0x48b290 (0x41f816). VERIFIED (the instructions and the strings): UO's name text adds the block's origin, `Invalid static model name @ %f %f %f` (CoDUOMP.exe 0x596074), its three floats pushed as doubles off the loader's second argument (0x423115..0x42312c), which the pass fills from the `origin` arm's `sscanf` (0x42366b..0x423687, call 0x423752..0x423771).
+- INFERRED: `Com_Error` with code 1 does not return (cod11-movers.md 18), so the first failure is the only text.
+
+**A model the search path lacks.**
+
+- VERIFIED (the instructions and the strings), 0x80c13f8: it looks `xmodel/<name>` up through 0x8061558 (`xmodel` 0x80db8b8). When that returns 0 (0x80c1423) and the word at 0x80e6448 is 0, it prints `ERROR: Cannot precache 'xmodel/%s'` (0x80db920) and returns the default model (0x80c1440..0x80c146d); when the word is set, it calls `Com_Error` with code 1 and `Cannot precache 'xmodel/%s'.` (0x80db8c0). A found entry with no model yet is read as `xmodel/%s` (0x80db943); a failed read is `Com_Error` code 1 with `Cannot find 'xmodel/%s'.` (0x80db94d, 0x80c14a3..0x80c14ba).
+- VERIFIED (the instructions and the strings): 0x80e6448 is `cl_xmodelcheck`'s integer, registered with default `0` and flags 0x21 (0x808a232..0x808a247, string 0x80d5462, stored by 0x80c2560). CoDMP.exe 1.1 0x48b290 makes the same two branches (0x48b2c6..0x48b314, `Cannot find` at 0x48b346..0x48b35a) on 0x572d68, which it fills from `cl_xmodelcheck` (string 0x566d10, default 0x56871c `0`, at 0x4115d0..0x4115e4 and 0x458774..0x458793).
+- INFERRED: 0x8061558 finds a file on the search path by its directory and name (it formats `%s/%s%s`, 0x80cddd1, and walks pak hash tables), so with `cl_xmodelcheck` at its default a model outside `xmodel/`, or a misspelt one, loads the default model and the map loads.
+
+vcod:
+
+- `props::static_model_error` is the pass: every block that the pairs reach, the `classname` matched without case, the name past byte 7 of a buffer kept across blocks, then the axes, and an empty key or value ending the pass. It returns the engines' text without the 0x15, with UO's origin when the caller says UO. Its buffer starts empty, so a tested block before any `model` pair is an empty name. `the_clip_pass_tests_every_misc_model_block_it_reaches` (`props.rs`) holds it. No stock map of 1.1's, 1.5's or UO's paks returns a text (an ad hoc run over the installs, 2026-12-12).
+- The server tests it at step 15 and at start-up (5.3.2.1). The client's `load_map` tests it after the bsp read, where `CM_LoadMap` runs, and fails the load with the text behind a 0x15; the frame hands the error to `disconnect`, which localizes it as `Com_Error` does and shows it in the error popup, as a map no pak holds does. `a_bad_static_model_drops_with_the_engines_text` (`lib.rs`) holds it.
+- The offline viewer logs the text as a warning and loads the map: it has no server or session to drop, and it is the tool for looking at a broken map.
+- Not matched: `props::placements` still clips every `misc_model` with an `xmodel/` model, mp_foy's last 314 included. A block that names an earlier block's model, a classname in other case (six on the single-player bonneville), and a model the search path lacks, which retail loads as the default model, are not placed.
 
 ### 5.4 vcod
 
-- `model::LodView` (`distance`) and `model::select_lod` are the two functions above. The renderer picks each entity part's LOD at the start of `Renderer::render` (`pick_dynamic_lods`) from the instance's origin, at scale 0, and draws nothing for one past its last LOD; `vc_shadows`' entity casters are the drawn instances, so they agree. Props bake every LOD into the map buffers (`props::Props::ranges` carries the LOD); the gather keeps the one picked at the prop's origin and scale, with `modelscale` read by `atof` (5.3.2). An effect's debris model divides by its size, as retail's does (5.3.2). A prop at scale 0 bakes and clips nothing on the client, and the server refuses its map (5.3.2.1). The static `vc_shadows` layer casts LOD 0, since it is cached across views.
+- `model::LodView` (`distance`) and `model::select_lod` are the two functions above. The renderer picks each entity part's LOD at the start of `Renderer::render` (`pick_dynamic_lods`) from the instance's origin, at scale 0, and draws nothing for one past its last LOD; `vc_shadows`' entity casters are the drawn instances, so they agree. Props bake every LOD into the map buffers (`props::Props::ranges` carries the LOD); the gather keeps the one picked at the prop's origin and scale, with `modelscale` read by `atof` (5.3.2). An effect's debris model divides by its size, as retail's does (5.3.2). A prop at scale 0 bakes and clips nothing in the offline viewer, and the server and the client refuse its map (5.3.2.1, 5.3.2.3). The static `vc_shadows` layer casts LOD 0, since it is cached across views.
 - The viewmodel is a DObj in retail too. INFERRED: it sits at the eye, so its `lodDist` is about `r_lodbias` and a stock gun or hands model (one LOD at 0, or `viewmodel_ammo` at 5000) never drops; vcod's viewmodel pass draws LOD 0. Model Detail Aggressive's -200 only lowers the distance.
 - Collision is untouched: the collision mesh is the descriptor's own, and hit boxes ride LOD 0's `xmodelparts`, shared by every LOD.
 
