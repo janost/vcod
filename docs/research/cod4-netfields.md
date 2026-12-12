@@ -1298,6 +1298,23 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   test). vcod counts a snapshot's entities and clients once it is read
   whole; retail counts each as it goes, so a message that overflows
   mid-list moves retail's counts and not vcod's. INFERRED (the code).
+- **The server's base.** `SV_WriteSnapshotToClient` (`cod4_lnxded`
+  0x8179c62) deltas off the client's +0x8 (`deltaMessage`, which
+  `SV_UserMove` sets from the move's acknowledge) only when it is above
+  0 and the client is at state 4 (0x8179cc5..0x8179ccf). It also needs
+  the sequence (+0x10) no more than 28 past it (`cmp ecx,0x1c` and `jg`
+  at 0x817a0eb..0x817a0ee, else `%s: Delta request from out of date
+  packet.` 0x823292c). Last, that frame's first entity and first client
+  must still be in the server's own rings (0x817a113..0x817a14a, else
+  `Delta request from out of date entities` 0x8232958 or `clients`
+  0x82329e8). Otherwise the snapshot goes whole. VERIFIED (the
+  instructions and the strings). None of these tests reads the client's
+  0x780 reach, so a base held still for long enough is refused even
+  inside the 28 messages. VERIFIED (the instructions above). vcod:
+  `engine::conn::write_snapshot` makes the state and age tests and
+  `Conn::gamestate_message`'s. vcod's frames keep their own lists, so it
+  has no server ring to test. INFERRED (the code). The sweep's refusals
+  were such a held base: cod4-map-sweep.md 7.
 
 ### 14.5 The first cmd's base: `MSG_SetDefaultUserCmd`
 

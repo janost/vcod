@@ -455,4 +455,52 @@ true: a client bug, which the harness's server brought out.
    snapshot N deltas from M, which I don't hold` on mp_bog `sd` and
    mp_cargoship `koth`, the refusal of cod4-netfields.md 14.4, after
    which those clients still spawned. Earlier December runs had no
-   client in those levels to compare. Not traced.
+   client in those levels to compare.
+
+   Traced the same day. The server held a delta base still while its
+   snapshots went on, and the client's parse rings outgrew it. The
+   cause was a client bug that the cmd-stamps change (cod4-netfields.md
+   14.3.3) had already fixed:
+   - **Not on the current tree.** Four runs got no refusal in 84 pairs.
+     The runs were mp_bog, mp_cargoship and mp_backlot on lavapipe at
+     three jobs; the full run's two batches of three maps on the GPU at
+     three jobs; mp_bog and mp_cargoship at one job; and mp_bog,
+     mp_broadcast and mp_cargoship at three jobs. Temporary logging
+     showed that the server's base was never more than 7 messages behind
+     the message it went in. VERIFIED (the logs).
+   - **On the tree before that change.** mp_bog, mp_broadcast and
+     mp_cargoship at three jobs refused one message, on mp_bog `koth`.
+     The client's last events before the refusal were these: the
+     gamestate; 36 moves with no base (the cmds before the level's first
+     snapshot); that snapshot; one move with a base, acknowledging it;
+     then 20 snapshots and no move. The server sent 7321 to 7341 off base
+     7320, with 91 or 92 entities each, for 1.19 s with no move. 7320 to
+     7340 put 21 × 92 = 1932 entities in the client's ring, past 0x780
+     (1920), so the client refused 7341. Its next move acknowledged 7340
+     and the bases moved on. VERIFIED (the logs on both sides).
+   - **Why no move.** Before the change, vcod made a cmd only when its
+     stamp passed the last cmd's. The cmds before the level's first
+     snapshot ran on from the old level's last stamp, 1 ms a frame
+     (389601 to 389636). The new level's clock then started 1.2 s behind
+     that, and the next cmd (389643) went only when the clock passed it.
+     VERIFIED (the logs). The level change holds the server's frame 3 to
+     11 s at three jobs and about 3 s at one job. Meanwhile the client's
+     old-level stamps run on to their 5 s cap, and the new level's first
+     stamp is only 3.4 to 3.9 s past the old level's last one. VERIFIED
+     (the logs, current tree). A held base therefore needs a slow level
+     change, which is why it showed only at three jobs. INFERRED.
+   - **Why these maps.** A snapshot carries every entity that is not
+     hidden (cod4-pmove.md 15): 86 to 113 on mp_bog, 135 to 157 on
+     mp_cargoship, and 12 to 18 on mp_broadcast. VERIFIED (the logs). A
+     held base leaves the client's rings after about 20 messages on
+     mp_bog and 14 on mp_cargoship, inside the 28 that the server deltas
+     across, and never on a map of 18 entities. INFERRED (the
+     arithmetic).
+   - **The server.** vcod-server picked the base as retail's server picks
+     it (cod4-netfields.md 14.4, "The server's base"), so there is no
+     server fix. Retail's client makes a cmd every frame (14.3.3), so its
+     base stands still only while the client runs no frames. INFERRED.
+   - **The gate.** `cod4_live_map_change_after_a_silence_enters_the_world`
+     now plays 3 s past the new level's spawn and fails on a base more
+     than 3 messages behind. It measured 27 on the old tree and passes on
+     the current one. VERIFIED (the test on both trees).
