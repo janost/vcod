@@ -130,6 +130,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   say so with `@early_depth_test(greater_equal)` (the
   `SHADER_EARLY_DEPTH_TEST` feature; strip the attribute where the
   device lacks it) and draw nearest first. cod4-client-perf.md 47.
+- On RADV (Mesa 26.3.1, measured), a table read at a flat index in a
+  fragment stage compiles to a per-lane load, and each image read by a
+  handle to a loop. The likely cause is that a pixel wave can hold
+  several primitives, so the compiler cannot treat a flat varying as
+  uniform (inferred, not measured). Read the record in the vertex stage
+  and hand its fields on flat (`cod2_world.wgsl`'s `load_flat`).
+  cod4-client-perf.md 54.9.
 
 ### Net
 
@@ -1469,13 +1476,18 @@ otherwise.
   the stock `war`'s.
 - A gamestate keeps the old level's snapshots in `Client::snapshots`
   until the new level's come. Read the level through
-  `Cod4Session::level_snapshot`, as the cmd clock and `spawn()` do: a
-  clock off the old level's newest snapshot stopped the cmds that take a
-  primed client into the world, and a test reading `snapshots.last()`
-  for a spawn on the new level passed on the old level's body
-  (`cod4-netfields.md` 14.3.2). `own_cmd` (the cmd's angles and buttons),
-  the own view, `own_team` and `players` still read `snapshots.last()`,
-  so a level's first cmds are built off the old level's playerstate.
+  `Cod4Session::level_snapshot`, as the cmd clock, the cmd and `spawn()`
+  do: a clock off the old level's newest snapshot stopped the cmds that
+  take a primed client into the world, and a test reading
+  `snapshots.last()` for a spawn on the new level passed on the old
+  level's body (`cod4-netfields.md` 14.3.2).
+- A CoD4 cmd's stamp is not unique: the client makes one each frame,
+  stamped 0 until the level's first snapshot and again at the clock's
+  hold or cap, and the server thinks the first of a stamp only. Its
+  `last_cmd_time` is the old level's until the new level's first move
+  takes the client into the world with that move's first cmd
+  (`cod4-netfields.md` 14.3.3). Prediction skips a cmd at or before the
+  predicted `commandTime`, not the snapshot's.
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
   `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1

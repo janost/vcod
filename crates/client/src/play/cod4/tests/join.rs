@@ -83,7 +83,10 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
 /// world, and spawns there. The level's first snapshot pegs a fresh
 /// delta, as `CL_FirstSnapshot` does: the time runs on from that
 /// snapshot's, not 5 ms behind it as the old delta's reset would put it
-/// (cod4-netfields.md 14.3.2).
+/// (cod4-netfields.md 14.3.2). The gamestate clears the cmds too: those
+/// made before the level's first snapshot are stamped 0, and the server's
+/// enter-world takes the first as the last thought, so no cmd the server
+/// thinks on the new level runs a frame or more ahead of its time (14.3.3).
 #[test]
 fn cod4_live_map_change_after_a_silence_enters_the_world() {
     use std::sync::Arc;
@@ -108,7 +111,10 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
     let flag = spawned_once.clone();
     // The quiet has started; the map has gone.
     let (mut quiet, mut changed) = (false, false);
-    let (spawns, pegs) = run_held(
+    // How far the client's last thought cmd ran past the server's time
+    // once the new level's client entered the world.
+    let mut ahead = Vec::new();
+    let (spawns, pegs, early) = run_held(
         &mut sv,
         move |addr| {
             let join = MenuJoin {
@@ -123,6 +129,8 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
             // each later frame's time less that snapshot's and the ms
             // since, until the next snapshot.
             let (mut first, mut pegs) = (None, Vec::new());
+            // The new level's cmds made before its first snapshot.
+            let mut early = Vec::new();
             while since(t0) < Duration::from_secs(60) && spawns.len() < 2 {
                 let now = since(t0).as_secs_f64() * 1000.0;
                 s.step(now).unwrap();
@@ -130,6 +138,11 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 s.take_map_change();
                 let level = s.gamestate_count();
                 let n = s.client().total_snapshots();
+                if level == 1 && s.level_snapshot().is_none() {
+                    // The level's cmds so far: the map change emptied
+                    // the list, and a few frames stay under its 128.
+                    early = s.sent_cmds.iter().map(|c| c.server_time).collect();
+                }
                 match (first, s.level_snapshot()) {
                     (None, Some(snap)) if level == 1 => {
                         first = Some((snap.server_time.raw(), now, n));
@@ -146,9 +159,15 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 clk_sleep(Duration::from_millis(16));
             }
             s.disconnect();
-            (spawns, pegs)
+            (spawns, pegs, early)
         },
         |sv, now, next| {
+            if let Some(c) = sv.core.clients[0].as_ref()
+                && changed
+                && c.state == vcod_server::engine::slot::State::Active
+            {
+                ahead.push(c.last_cmd_time - sv.core.sv_time_ms);
+            }
             if !quiet && spawned_once.load(Ordering::Relaxed) {
                 // No frame, so no snapshot, for 6 s.
                 quiet = true;
@@ -174,6 +193,17 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
     assert!(
         pegs.iter().all(|&p| p == 0),
         "the time off the level's first snapshot: {pegs:?}"
+    );
+    assert!(
+        !early.is_empty() && early.iter().all(|&t| t == 0),
+        "the cmds before the level's first snapshot: {early:?}"
+    );
+    // The clock may run up to a frame (50 ms at `sv_fps` 20) past the
+    // server's last.
+    let most = ahead.iter().copied().max();
+    assert!(
+        most.is_some_and(|m| m < 50),
+        "the thought cmds past the server's time: {most:?}"
     );
 }
 

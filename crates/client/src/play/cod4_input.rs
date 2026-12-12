@@ -304,6 +304,15 @@ impl Cod4Input {
             .respawn((client, spawns), weapon, offhand, holds_selected);
     }
 
+    /// A gamestate: its clear of `cl` zeroes the cmd's weapon and offhand
+    /// (`iw3mp.exe` 0xc84f84, 0xc84f88; cod4-netfields.md 14.3.3), and the
+    /// level's first own playerstate is a respawn.
+    pub fn new_gamestate(&mut self) {
+        self.keys.selected = 0;
+        self.keys.offhand = 0;
+        self.keys.forget_spawn();
+    }
+
     /// The cmd's `weapon` and `offHandIndex`.
     pub fn weapons(&self) -> (u8, u8) {
         self.keys.weapons()

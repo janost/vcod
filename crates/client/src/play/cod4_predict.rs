@@ -802,11 +802,16 @@ impl Cod4Predictor {
         if let Some(v) = self.old_velocity.at(ct) {
             ps.old_velocity = v;
         }
-        // `ClientThink`'s `oldcmd`: the cmd the server last ran.
-        let mut old = cmds
+        // `ClientThink`'s `oldcmd`: the cmd the server last ran, the first of
+        // the highest stamp at or before the snapshot's (it skips the rest,
+        // and any that ran back behind it at a re-peg).
+        let last_run = cmds
             .iter()
-            .rev()
-            .find(|c| c.server_time <= ct)
+            .map(|c| c.server_time)
+            .filter(|&t| t <= ct)
+            .max();
+        let mut old = last_run
+            .and_then(|t| cmds.iter().find(|c| c.server_time == t))
             .copied()
             .unwrap_or_default();
         let last = self.last;
@@ -827,7 +832,12 @@ impl Cod4Predictor {
         // The newest cmd sent: the server runs a packet's cmds at the
         // frame its newest falls in.
         let sent = cmds.last().map_or(ct, |c| c.server_time);
-        for cmd in cmds.iter().filter(|c| c.server_time > ct) {
+        for cmd in cmds {
+            // The server thinks the first of equal stamps only (`SV_UserMove`
+            // `jle` at 0x817281f, cod4-netfields.md 14.3.3).
+            if cmd.server_time <= ps.command_time {
+                continue;
+            }
             let w = weapon(ps.weapon);
             let seq = ps.event_sequence;
             let aim = self.shot_aim(&ps, cmd, defs, true, sent);
@@ -1205,6 +1215,82 @@ mod tests {
     }
 
     use vcod_cod4::pmove::testing::FLOOR;
+
+    /// `snap` on the wire, over a base whose class script set the move
+    /// scale, as the server's does.
+    fn wire_of(snap: &PlayerState) -> delta::PlayerState {
+        let mut base = delta::PlayerState::default();
+        let k = vcod_cod4::net::fields::PLAYER_STATE
+            .iter()
+            .find(|f| f.name == "moveSpeedScaleMultiplier")
+            .unwrap()
+            .word();
+        base.words[k] = 1f32.to_bits();
+        snap.to_wire(&base)
+    }
+
+    /// [`Cod4Predictor::predict`] of `snap` over `cmds` on a fresh
+    /// predictor, a rifle's scales: the state and the cmds it ran.
+    fn predict_once(snap: &PlayerState, cmds: &[Cmd]) -> (PlayerState, u64) {
+        let mut p = Cod4Predictor::default();
+        let w = |_| WeaponMove {
+            move_speed_scale: 1.0,
+            ads_move_speed_scale: 0.5,
+            sprint_duration_scale: 1.0,
+        };
+        let (wire, rules) = (wire_of(snap), Rules::default());
+        let got = p.predict(&wire, (0, 0, 0), cmds, None, &FLOOR, rules, &w, None, 0.0);
+        (got.ps, p.stats.cmds_run)
+    }
+
+    /// The server thinks the first cmd of a stamp and skips the rest
+    /// (cod4-netfields.md 14.3.3): a stamp sent twice runs once, its
+    /// jump's event raised once.
+    #[test]
+    fn a_repeated_stamp_runs_once() {
+        let mut snap = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
+        snap.ground_entity_num = pmove::ENTITYNUM_WORLD;
+        let jump = Cmd {
+            server_time: 1016,
+            forward_move: 127,
+            buttons: pmove::button::JUMP,
+            ..Cmd::default()
+        };
+        let (once, run_once) = predict_once(&snap, &[jump]);
+        let (twice, run_twice) = predict_once(&snap, &[jump, jump]);
+        assert_eq!((run_once, run_twice), (1, 1));
+        assert_eq!(twice.event_sequence, once.event_sequence);
+        assert_eq!(twice.origin, once.origin);
+    }
+
+    /// `oldcmd` is the first cmd of the snapshot's stamp, the one the server
+    /// ran: a key pushed in a later cmd of that stamp is still news to the
+    /// next cmd (`update_prone_still` reads the push off `oldcmd`).
+    #[test]
+    fn the_old_cmd_is_the_first_of_its_stamp() {
+        let mut snap = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
+        snap.ground_entity_num = pmove::ENTITYNUM_WORLD;
+        snap.pm_flags |= pmove::pmf::PRONE | pmove::pmf::PRONE_STILL | pmove::pmf::SIGHT;
+        let cmd = |t: i32, forward_move: i8| Cmd {
+            server_time: t,
+            forward_move,
+            buttons: pmove::button::PRONE | pmove::button::ADS_MODE,
+            ..Cmd::default()
+        };
+        let (still, pushed) = (cmd(1000, 0), cmd(1000, 127));
+        let next = cmd(1016, 127);
+        let (server, _) = predict_once(&snap, &[still, next]);
+        let (sent, _) = predict_once(&snap, &[still, pushed, next]);
+        let (other, _) = predict_once(&snap, &[pushed, next]);
+        assert_ne!(
+            server.pm_flags, other.pm_flags,
+            "the push decides the flags"
+        );
+        assert_eq!(sent.pm_flags, server.pm_flags);
+        // A stamp that ran back behind the last run one at a re-peg.
+        let (ran_back, _) = predict_once(&snap, &[still, cmd(900, 127), next]);
+        assert_eq!(ran_back.pm_flags, server.pm_flags);
+    }
 
     /// A correction past 0.1 is drawn whole on the frame that finds it
     /// less a frame's decay, and is gone `cg_errordecay` ms later.
