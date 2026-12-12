@@ -186,6 +186,18 @@ fn a_cod2_status_challenge_cannot_add_keys() {
 /// A `clc_move` of one idle cmd under the header's `message_ack` and
 /// `reliable_ack`, keyed as the client keys it.
 fn move_packet(cl: &mut Client, sv: &Cod2Server, message_ack: i32, reliable_ack: i32) -> Vec<u8> {
+    let t = (cl.parser.snapshot().unwrap().server_time + FRAME_MS).raw();
+    moves_packet(cl, sv, message_ack, reliable_ack, &[t])
+}
+
+/// [`move_packet`] with one idle cmd per stamp, in order.
+fn moves_packet(
+    cl: &mut Client,
+    sv: &Cod2Server,
+    message_ack: i32,
+    reliable_ack: i32,
+    stamps: &[i32],
+) -> Vec<u8> {
     use vcod_cod2::net::usercmd::write_delta_usercmd;
     use vcod_common::net::huffman::Huffman;
     let huff = Huffman::new();
@@ -194,13 +206,15 @@ fn move_packet(cl: &mut Client, sv: &Cod2Server, message_ack: i32, reliable_ack:
         .server_command(cl.parser.server_command_sequence)
         .to_vec();
     let key = (sv.core.checksum_feed ^ message_ack ^ com_hash_key_bytes(&server_cmd, 32)) as u32;
-    let snap = cl.parser.snapshot().unwrap();
-    let from = default_usercmd(&snap.ps);
-    let cmd = cl.idle_cmd((snap.server_time + FRAME_MS).raw());
+    let mut from = default_usercmd(&cl.parser.snapshot().unwrap().ps);
     let mut w = MsgWriter::new(&huff);
     w.write_bits(Clc::Move as i32, CLC_BITS);
-    w.write_byte(1);
-    write_delta_usercmd(&mut w, key, &from, &cmd);
+    w.write_byte(stamps.len() as u8);
+    for &t in stamps {
+        let cmd = cl.idle_cmd(t);
+        write_delta_usercmd(&mut w, key, &from, &cmd);
+        from = cmd;
+    }
     w.write_bits(Clc::Eof as i32, CLC_BITS);
     let ops = w.into_ops();
     cl.netchan
@@ -276,6 +290,34 @@ fn a_cod2_move_from_a_client_not_active_is_not_thought() {
     let c = sv.core.clients[0].as_ref().unwrap();
     assert_eq!(c.delta_message, good_ack, "the move was read");
     assert_eq!(thought(&sv), before);
+}
+
+/// `SV_UserMove` takes a primed client into the world through
+/// `SV_ClientEnterWorld(cl, &cmds[0])` (0x809105d, the copy at
+/// 0x808f6a6..0x808f6d4): the move's first cmd is the last thought,
+/// however far the last level's ran (cod2-protocol.md 4.4).
+#[test]
+fn a_primed_cod2_clients_first_cmd_is_its_last_thought() {
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.load(None).unwrap();
+    let mut cl = connect(&mut sv, now);
+    run(&mut sv, &mut cl, None, 2);
+    let good_ack = cl.netchan.incoming_sequence as i32;
+    let rel_ack = cl.parser.server_command_sequence;
+    let t0 = sv.core.sv_time_ms;
+    let last = |sv: &Cod2Server| sv.core.clients[0].as_ref().unwrap().last_cmd_time;
+    let c = sv.core.clients[0].as_mut().unwrap();
+    c.state = State::Primed;
+    c.last_cmd_time = t0 + 5000;
+    let later = Instant::now() + Duration::from_secs(1);
+    let pkt = moves_packet(&mut cl, &sv, good_ack, rel_ack, &[0, 0]);
+    sv.handle_packet(addr(), &pkt, later);
+    let c = sv.core.clients[0].as_ref().unwrap();
+    assert_eq!((c.state, c.last_cmd_time), (State::Active, 0));
+    let pkt = moves_packet(&mut cl, &sv, good_ack, rel_ack, &[t0 - FRAME_MS, t0]);
+    sv.handle_packet(addr(), &pkt, later);
+    assert_eq!(last(&sv), t0);
 }
 
 /// A message that does not read to its end (a move of no cmds), and one
