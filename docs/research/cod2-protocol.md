@@ -1404,13 +1404,13 @@ above), and `0x1000` off `fWeaponPosFrac`. VERIFIED for the stores and the
   message's enter-world keep it. Before this section a map change kept the
   old level's time. `a_primed_cod2_clients_first_cmd_is_its_last_thought`.
   VERIFIED (the test).
-- vcod's client departs: a gamestate drops its view's snapshot, its sent
-  cmds and its clock (`Cod2Session::on_message`), and until the level's
-  first snapshot `cmd_time` stamps the ms since the old level's last one
-  (`snap_at`), where retail stamps 0. Those stamps are small and rise, so
-  the copy above takes the first and the server thinks the rest once the
-  client is active, held to 1000 ms behind `level.time` (cod2-movement.md
-  21); retail's repeat 0 and run nothing. VERIFIED (the code).
+- vcod's client: a gamestate drops its view's snapshot, its sent cmds and
+  its clock (`Cod2Session::on_message`), and `Cod2Session::cmd_time` stamps
+  0 until the level's first snapshot, as retail does, so the pump's first
+  move enters the world with 0 as the last thought and its repeats (the
+  pump sends the sent backlog again while the stamp has not risen) run
+  nothing. `cmds_before_the_first_snapshot_are_stamped_zero`. VERIFIED (the
+  test).
 
 ## 5. Netfield tables and the delta codec
 

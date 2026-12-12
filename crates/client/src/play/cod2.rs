@@ -1041,9 +1041,13 @@ impl Cod2Session {
         Some((snap.server_time - gap + since(self.snap_at).as_millis() as i32).raw())
     }
 
-    /// The server time a cmd made now carries.
+    /// The server time a cmd made now carries. From a gamestate to the
+    /// level's first snapshot it is 0, `cl.serverTime` after `CL_ClearState`
+    /// (cod2-protocol.md 4.4).
     fn cmd_time(&self) -> i32 {
-        let snap = self.view.snap.as_ref().map_or(0, |s| s.server_time.raw());
+        let Some(snap) = self.view.snap.as_ref().map(|s| s.server_time.raw()) else {
+            return 0;
+        };
         if self.clock.started() {
             return self.clock.cmd_time(snap);
         }
@@ -2682,6 +2686,30 @@ mod tests {
             j.response("weapon_american").as_deref(),
             Some("thompson_mp")
         );
+    }
+
+    /// From a gamestate to the level's first snapshot every cmd is stamped
+    /// 0 (`cl.serverTime` after `CL_ClearState`), whatever the old level's
+    /// last snapshot left in `snap_at`; after it they follow the server's
+    /// time (cod2-protocol.md 4.4).
+    #[test]
+    fn cmds_before_the_first_snapshot_are_stamped_zero() {
+        let mut s = session(None);
+        s.snap_at = clock_now()
+            .checked_sub(Duration::from_millis(700))
+            .expect("an instant 700 ms back");
+        assert!(s.view.snap.is_none());
+        assert_eq!(s.cmd_time(), 0);
+        s.view.snap = Some(SnapshotView {
+            message_num: 1,
+            server_time: Msec::from_raw(40_000),
+            snap_flags: 0,
+            ps: PlayerView::new(&vcod_cod2::net::PlayerState2::default(), 0),
+            entities: Vec::new(),
+            clients: Vec::new(),
+        });
+        s.snap_at = clock_now();
+        assert!(s.cmd_time() >= 40_000);
     }
 
     #[test]
