@@ -1371,9 +1371,10 @@ otherwise.
   a signed short: a client on qport 0x8000 or more is never heard. A probe
   or client that talks keeps its qport below that, and two clients of one
   process need two qports (cod2-voice.md 3, 6).
-- Inline: `cod2-protocol.md` 15.6 (empty clip names number the weapon
-  slots), 15.7 (a dropped spectator's slot and the restart's waiters),
-  17.5 (download names), 18.2 (the client keeps sending through an outage),
+- Inline: `cod2-protocol.md` 4.4 (a primed client's first cmd is its
+  last thought), 15.6 (empty clip names number the weapon slots), 15.7 (a
+  dropped spectator's slot and the restart's waiters), 17.5 (download
+  names), 18.2 (the client keeps sending through an outage),
   18.4 (the net line's ease); `cod2-killcam.md` 1.1 (the skip key).
 
 ### CoD2 map cycle

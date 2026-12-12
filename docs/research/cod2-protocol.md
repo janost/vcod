@@ -1334,6 +1334,84 @@ bits off `eFlags` (8 prone, 4 crouch) and `leanf` (`0x40` below 0, `0x80`
 above), and `0x1000` off `fWeaponPosFrac`. VERIFIED for the stores and the
 `pm_flags` test.
 
+### 4.4 The cmds after a gamestate, and the enter-world
+
+- **The server's enter-world.** `SV_UserMove` (0x8090e34, Mac 0x17fed2)
+  for a client at state 3 (`cmp DWORD PTR [eax],0x3` at 0x8091048) passes
+  the packet's first cmd (`lea eax,[ebp-0x3b8]`, 0x809104d) to 0x808f628
+  (the call at 0x809105d), before the `sv_pure` test (0x8091062). 0x808f628
+  prints `Going from CS_PRIMED to CS_ACTIVE for %s` (0x814a300), stores 4
+  (0x808f649), -1 at +0x20e18 and `svs.time` (0x8423084) at +0x20e28,
+  copies the 28-byte cmd over the client's +0x20824 (0x808f6a6..0x808f6d4)
+  and calls 0x80f90ae. VERIFIED (the instructions and the string). That
+  0x808f628 is `SV_ClientEnterWorld` comes from the Mac name map, that
+  +0x20824 is `lastUsercmd` and 0x80f90ae `ClientBegin` from Q3's
+  `SV_ClientEnterWorld(cl, &cmds[0])`. INFERRED. The Mac build inlines the
+  same copy of the first cmd into +0x20824 before `ClientBegin`. VERIFIED,
+  the decompile.
+- **The loop.** With the client at state 4 (0x8091094), each cmd at or
+  before the packet's last (`jle` at 0x80910f3) and past +0x20824 (`cmp`
+  and `jg` at 0x8091113..0x8091119) goes to 0x8090dac (`SV_ClientThink`,
+  the call at 0x809113d), which copies it over +0x20824
+  (0x8090db5..0x8090de3) and, at state 4, calls 0x80f5614 and 0x80f65f8.
+  VERIFIED (the instructions). So a stamp at or behind the last thought,
+  and a stamp repeated, runs once at most. Neither function tests a cmd
+  against `svs.time`, and neither binary holds CoD4's `Invalid command
+  time` string: CoD2 has no 20000 ms refusal (cod4-netfields.md 14.3.3).
+  VERIFIED (the instructions 0x8090dac..0x809114d and the strings).
+- **Who else writes it.** The listing names +0x20824 six times: the two
+  copies above, the loop's compare, `SV_MapRestart`'s enter-world for a
+  client at state 4 that `ClientConnect` kept, which passes the client's
+  own +0x20824 (0x808c067..0x808c083), `SV_ExecuteClientMessage`'s for a
+  message from before a restart (this spawn's serverid bits 0xf0, state 3),
+  which passes it too (0x80911c0..0x809121d), and a read that copies it out
+  (0x8091def). `SV_AddTestClient` enters a bot with a cmd it zeroes
+  (`memset` of 0x1c bytes at 0x8091604, the call at 0x809161c).
+  `SV_SpawnServer` runs `ClientConnect` for each client past state 1 and
+  stores 2 (0x8093914..0x8093985), and writes nothing at +0x20824. VERIFIED
+  (the instructions). So a map change and a restart keep the last cmd
+  time, and the first move after a map change's gamestate replaces it
+  with its own first cmd, whatever the old level's was. VERIFIED (the
+  instructions above).
+- **The client's stamps.** `CL_ParseGamestate` (Mac 0x1d5534) calls
+  `CL_ClearState` (0x1d5553), which zeroes 0x195d94 bytes from 0x164a880
+  (0x147509..0x147520) and writes five saved bytes back at the head
+  (0x147525..0x147540). VERIFIED (the instructions). That 0x164a880 is
+  `cl`, so that `cl.serverTime` (+0x26f0) and `cl.snap.serverTime` (+0x20)
+  read 0 after it, is INFERRED (the bytes go back through `cl`'s pointer at
+  the offsets they came from). `CL_SetCGameTime` (Mac 0x17ba76) returns
+  outside states 7 and 8 (0x17ba88..0x17ba9d); at 7 it moves to 8 only on
+  a new snapshot (+0x2708) whose `snapFlags` lack 2, setting the delta and
+  `oldServerTime` off it (0x17bad0..0x17bb0e); `cl.serverTime` is stored
+  only past that (0x17bc40, 0x17bc8e, 0x17bca2) and by
+  `CL_AdjustTimeDelta`'s reset (0x17b650, 18.1). VERIFIED (the
+  instructions). `CL_SendCmdInternal` (Mac 0x18a032) makes a cmd each call
+  past state 6 (`jg` at 0x18a044), stamped by `CL_CreateCmd` with
+  `cl.serverTime` held to `cl.snap.serverTime + 5000`
+  (0x189fa2..0x189fbd). VERIFIED (the instructions). So from a gamestate to
+  the level's first snapshot the retail client stamps each cmd 0, and its
+  first move enters the world with 0 as the last thought. VERIFIED (the
+  instructions above). That 7 is primed and 8 active is INFERRED (Q3's
+  order and the step at 0x17baf2).
+- **The stall the copy rules out.** A client cut off from snapshots
+  stamps up to 5000 ms past the newest (18.2). Were the old level's last
+  cmd kept over a map change, each new-level cmd at or behind it would be
+  skipped, up to 5 s of moves. INFERRED (the loop above). Retail's copy
+  makes the first move's stamp the last thought, so the new level's cmds
+  run from there against either client. VERIFIED (the instructions above).
+- vcod: `Cod2Server::user_move` takes a primed client's first cmd as its
+  `last_cmd_time` before `Cod2Level::begin`; a restart's and an old-id
+  message's enter-world keep it. Before this section a map change kept the
+  old level's time. `a_primed_cod2_clients_first_cmd_is_its_last_thought`.
+  VERIFIED (the test).
+- vcod's client departs: a gamestate drops its view's snapshot, its sent
+  cmds and its clock (`Cod2Session::on_message`), and until the level's
+  first snapshot `cmd_time` stamps the ms since the old level's last one
+  (`snap_at`), where retail stamps 0. Those stamps are small and rise, so
+  the copy above takes the first and the server thinks the rest once the
+  client is active, held to 1000 ms behind `level.time` (cod2-movement.md
+  21); retail's repeat 0 and run nothing. VERIFIED (the code).
+
 ## 5. Netfield tables and the delta codec
 
 ### 5.1 The tables
@@ -2388,8 +2466,10 @@ otherwise.
 - `SV_DirectConnect` calls `ClientConnect`; vcod's `admit` calls
   `Cod2Level::connect_at` with the userinfo's name. `SV_UserMove` (0x8090e34)
   enters the world (`SV_ClientEnterWorld`, `ClientBegin`) on a primed client's
-  first move, before the pure check, then thinks each cmd whose `serverTime`
-  is past `lastUsercmd`'s and not past the packet's newest (INFERRED);
+  first move, before the pure check and with that move's first cmd as
+  `lastUsercmd`, then thinks each cmd whose `serverTime` is past
+  `lastUsercmd`'s and not past the packet's newest (VERIFIED, the
+  instructions in 4.4);
   `SV_ClientThink` (0x8090dac) stores the cmd and, active, moves the lag time
   (0x80f5614) and runs `ClientThink` (0x80f65f8), which is
   `Cod2Level::client_think` (INFERRED). Cmds run as their packet arrives,
