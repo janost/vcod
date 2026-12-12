@@ -162,8 +162,6 @@ pub struct ScriptMenus {
     defs: HashMap<String, ScriptMenu>,
     tables: HashMap<String, Table>,
     auto: Join,
-    team_done: bool,
-    class_done: bool,
     open: Option<OpenMenu>,
     /// `g_scriptMainMenu`, the menu Esc opens with none up, as the server
     /// last set it (`v`).
@@ -560,20 +558,15 @@ impl ScriptMenus {
         }
     }
 
-    /// `--team` on the first menu that offers it, `--class` likewise.
+    /// `--team` on every menu that offers it, `--class` likewise: a level
+    /// opens its menus again, and a player who asked for a team plays each.
     fn auto_answer(&mut self, gs: &Gamestate) -> Option<String> {
         let open = self.open.as_ref()?;
         let offers = |r: Option<&String>| r.filter(|r| open.responses.contains(r)).cloned();
-        if !self.team_done
-            && let Some(team) = offers(self.auto.team.as_ref())
-        {
-            self.team_done = true;
+        if let Some(team) = offers(self.auto.team.as_ref()) {
             return self.answer(&team, gs);
         }
-        if !self.class_done
-            && let Some(class) = offers(self.auto.class.as_ref())
-        {
-            self.class_done = true;
+        if let Some(class) = offers(self.auto.class.as_ref()) {
             return self.answer(&class, gs);
         }
         None
@@ -1417,6 +1410,25 @@ mod tests {
         // `changeclass_marines` opens in its place.
         assert_eq!(m.command(b"t 10", &gs), ["mr 16 15 assault_mp,0"]);
         assert_eq!(m.opened, ["team_marinesopfor", "changeclass_marines"]);
+    }
+
+    /// A second level opens the team and class menus again under its own
+    /// `sv_serverid`; the join answers them there too.
+    #[test]
+    fn cod4_the_join_answers_each_levels_menus() {
+        let mut m = ScriptMenus::new(Join {
+            team: Some("allies".into()),
+            class: Some("assault_mp,0".into()),
+        });
+        let first = gamestate();
+        assert_eq!(m.command(b"t 8", &first), ["mr 16 8 allies"]);
+        assert_eq!(m.command(b"t 10", &first), ["mr 16 15 assault_mp,0"]);
+        let mut second = gamestate();
+        second
+            .configstrings
+            .insert(1, b"\\sv_serverid\\17".to_vec());
+        assert_eq!(m.command(b"t 8", &second), ["mr 17 8 allies"]);
+        assert_eq!(m.command(b"t 10", &second), ["mr 17 15 assault_mp,0"]);
     }
 
     #[test]

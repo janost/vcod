@@ -50,9 +50,9 @@ load a third-party map and refuses `--set fs_game`.
 
 | Flag | Does |
 |---|---|
-| `--team <allies\|axis\|autoassign\|spectator>` | Answer the team menu without showing it, for `--connect` and every console `connect`. |
+| `--team <allies\|axis\|autoassign\|spectator>` | Answer the team menu without showing it, for `--connect` and every console `connect`. CoD4 answers it each time a level opens its menu. |
 | `--weapon <file>` | CoD1, UO, CoD2: answer the weapon menu, e.g. `kar98k_mp`. If the menu refuses it, you pick by hand. |
-| `--class <response>` | CoD4: answer the class menu, e.g. `assault_mp,0`. |
+| `--class <response>` | CoD4: answer the class menu, e.g. `assault_mp,0`, on every level. |
 | `--fs-game mods/<name>` | CoD4: load a map under a mod. A joined server's `fs_game` wins. |
 | `--debug-overlay` | Start with the F3 overlay up. |
 | `--pos "x y z yaw [pitch]"` | Fly mode: start there instead of at the first spawn, in the F3 camera line's order and degrees. |
