@@ -97,14 +97,16 @@
 //! `<game>` `11`, `uo`, `cod2` or `cod4`.
 //!
 //! `GAME=cod2` runs CoD2 matches instead (`COD2_DIR=<install>`, maps
-//! `mp_toujane` by default, `GAMETYPE=` dm or tdm): the bots of
+//! `mp_toujane` by default, `GAMETYPE=` any stock one, `dm` by default,
+//! `SET=` cvars before the load): the bots of
 //! `vcod-server --game cod2 --bots N --bots-shoot` (`bots::cod2`), with
 //! kills, deaths, suicides, hits, rounds fired and the 12 s stalls split
 //! as above (held: `BotBody::holds`' engaged, cover, retreat or objective,
 //! or frozen by the script, on any tick of the window; `STALLS=1` prints
 //! every 20th stalled bot-tick to stderr as CoD4's does; for CoD1 where
 //! each stalled window begins), plus the cover-hold and lean ticks, the
-//! retreats, the smoke grenades thrown and the hits answered within 1 s.
+//! retreats, the smoke grenades thrown and the hits answered within 1 s,
+//! and the wins as CoD1's (`W;`, and a restart with none a `draw`).
 //! The mounted guns' mounts, seconds manned and kills (`GUNS=0`:
 //! bots leave the guns alone).
 //! `SKILLS=` (one level a bot, in join order) or `AXIS_SKILL=` /
@@ -125,7 +127,9 @@
 //! round's `fast_restart`; `spawns`, a map loaded by the match's end and
 //! rotation; the maps in order), the objectives' actions read off the
 //! scripts each tick (bomb `pickup`, `plant`, `defuse`, `explode`, zone
-//! `capture`), and every distinct script error the levels raised
+//! `capture`), the wins (each level that reached `postgame`, won by the
+//! side whose team score rose more over the level, else a `draw`; no
+//! stock script logs `W;`), and every distinct script error the levels raised
 //! (`ScriptRuntime::aborts`) with its count, per match and summed.
 //! `LEAVE=<tick>,...` drops the lowest scoring bot at each of those ticks
 //! (`removebot 1`), a client leaving mid-match; `OBJ=0` keeps the bots off
@@ -1734,10 +1738,11 @@ struct Match {
     digest: Option<Digest>,
 }
 
-/// Round ends read off the level's restarts. The round-based scripts log
-/// no `W;` for a draw (bot-objectives.md 10.25), so a restart past the
-/// map's first with no `W;` since the last ended a round nobody won. The
-/// first restart starts the match.
+/// Round ends read off the level's restarts. The round-based scripts of
+/// CoD1, United Offensive and CoD2 log no `W;` for a draw
+/// (bot-objectives.md 10.25, 10.26), so a restart past the map's first
+/// with no `W;` since the last ended a round nobody won. The first restart
+/// starts the match.
 #[derive(Default)]
 struct Rounds {
     /// Restarts since the map loaded.
@@ -1750,7 +1755,7 @@ impl Rounds {
     /// A new `sv_serverid`: whether it is a restart ending a drawn round. A
     /// restart moves only the low nibble, a load the high one too
     /// (`console::next_restart_id`, `next_map_id`).
-    fn new_id(&mut self, old: u8, new: u8) -> bool {
+    fn new_id(&mut self, old: i32, new: i32) -> bool {
         let draw = if old >> 4 == new >> 4 {
             self.restarts += 1;
             self.restarts > 1 && !self.over
@@ -2402,7 +2407,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         }
         if sv.server_id() != level {
             // A restart (sd's rounds) keeps the log; every body respawns.
-            if rounds.new_id(level, sv.server_id()) && restart == 0 {
+            if rounds.new_id(level.into(), sv.server_id().into()) && restart == 0 {
                 *m.wins.entry("draw".into()).or_default() += 1;
                 m.win_ticks.push(tick);
                 (round_start, acted) = (tick, false);
@@ -3558,6 +3563,9 @@ mod cod2 {
         travelled: f64,
         /// The script's `A;` actions (`bomb_plant`, `bomb_defuse`).
         actions: BTreeMap<String, u32>,
+        /// `W;` lines by winning team (`dm`: the player's name), and `draw`
+        /// for each `sd` round a restart ended with none ([`super::Rounds`]).
+        wins: BTreeMap<String, u32>,
         /// The team scores at the end, [axis, allies].
         scores: [i32; 2],
         /// Offhand grenades the bots threw.
@@ -3667,6 +3675,11 @@ mod cod2 {
         let ticks: usize = env("TICKS", "6000").parse().expect("TICKS");
         let jobs: usize = env("JOBS", "4").parse().expect("JOBS");
         let verbose = env("VERBOSE", "0") == "1";
+        let sets: Vec<(String, String)> = env("SET", "")
+            .split(',')
+            .filter_map(|p| p.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         let mut seeds: Vec<u64> = crate::seeds();
         if seeds.is_empty() {
             seeds = (1..=4).collect();
@@ -3687,7 +3700,7 @@ mod cod2 {
             for _ in 0..jobs.max(1) {
                 s.spawn(|| {
                     while let Some((map, seed)) = queue.lock().unwrap().pop() {
-                        let m = run(&map, &gametype, bots, ticks, seed, verbose);
+                        let m = run(&map, &gametype, bots, ticks, seed, verbose, &sets);
                         vcod_server::tick_trace::finish().expect("VCOD_TICK_TRACE");
                         let Some(m) = m else {
                             return;
@@ -3710,7 +3723,7 @@ mod cod2 {
         let line = |m: &Cod2Match| {
             let kills: u32 = m.kills.values().sum();
             format!(
-                "kills {kills} {:?} deaths {} suicides {} hits {} rounds {} acc {:.2} stalled {} held {} of {} ({:.1}%) ladder {} walked {:.0} u/bot-s actions {:?} score axis {} allies {} throws {} mantles {} cover {} lean {} retreats {} smokes {} answered {} of {} ({:.0}%) mounts {} gun-s {:.0} gun kills {}",
+                "kills {kills} {:?} deaths {} suicides {} hits {} rounds {} acc {:.2} stalled {} held {} of {} ({:.1}%) ladder {} walked {:.0} u/bot-s actions {:?} score axis {} allies {} throws {} mantles {} cover {} lean {} retreats {} smokes {} answered {} of {} ({:.0}%) mounts {} gun-s {:.0} gun kills {} wins {:?}",
                 m.kills,
                 m.deaths,
                 m.suicides,
@@ -3738,6 +3751,7 @@ mod cod2 {
                 m.mounts,
                 m.gun_ticks as f64 * TICK_MS as f64 / 1000.0,
                 m.gun_kills,
+                m.wins,
             )
         };
         for m in &results {
@@ -3808,6 +3822,9 @@ mod cod2 {
                 for (k, v) in &m.actions {
                     *t.actions.entry(k.clone()).or_default() += v;
                 }
+                for (k, v) in &m.wins {
+                    *t.wins.entry(k.clone()).or_default() += v;
+                }
                 t.scores[0] += m.scores[0];
                 t.scores[1] += m.scores[1];
                 t.throws += m.throws;
@@ -3843,6 +3860,7 @@ mod cod2 {
         ticks: usize,
         seed: u64,
         verbose: bool,
+        sets: &[(String, String)],
     ) -> Option<Cod2Match> {
         let fs = Rc::new(vcod_common::testing::cod2_fs()?);
         let mut now = Instant::now();
@@ -3857,6 +3875,9 @@ mod cod2 {
             seed * 2 + 1,
             now,
         );
+        for (k, v) in sets {
+            sv.set_cvar(k, v);
+        }
         sv.load(Some(fs.clone())).expect("load the level");
         let slots = sv.add_bots(bots, true);
         // `SKILLS=a,b,...` one level a bot in join order, else
@@ -3940,6 +3961,8 @@ mod cod2 {
             .unwrap_or(0);
         let mut ctf =
             (gametype == "ctf").then(|| super::CtfCarries::new(format!("{map} seed {seed}")));
+        let mut level_id = sv.server_id();
+        let mut rounds = super::Rounds::default();
         for tick in 0..ticks {
             now += Duration::from_millis(TICK_MS);
             // `TACTICS=0` (or `none`): every bot guards from the first spot in reach
@@ -4014,6 +4037,17 @@ mod cod2 {
                 );
             }
             m.ticks = tick + 1;
+            if sv.server_id() != level_id {
+                // A restart or a load starts a new level and its own log.
+                if rounds.new_id(level_id, sv.server_id()) && restart == 0 {
+                    *m.wins.entry("draw".into()).or_default() += 1;
+                }
+                level_id = sv.server_id();
+                seen = 0;
+                if verbose {
+                    m.log.push(format!("tick {tick} server id {level_id}"));
+                }
+            }
             if let Some(d) = m.digest.as_mut() {
                 d.cod2(&sv, &slots, tick);
             }
@@ -4278,6 +4312,18 @@ mod cod2 {
                 // then weapon, damage, means of death, location.
                 if f[0] == "A" && f.len() >= 6 {
                     *m.actions.entry(f[5].to_string()).or_default() += 1;
+                    if verbose {
+                        m.log.push(format!("tick {tick} {}", l.trim_end()));
+                    }
+                    continue;
+                }
+                if f[0] == "W" && f.len() >= 2 {
+                    rounds.over = true;
+                    let who = match f[1] {
+                        "" => f.last().unwrap_or(&""),
+                        t => t,
+                    };
+                    *m.wins.entry(who.to_string()).or_default() += 1;
                     if verbose {
                         m.log.push(format!("tick {tick} {}", l.trim_end()));
                     }
@@ -4699,10 +4745,12 @@ mod cod4 {
         restarts: u32,
         spawns: u32,
         maps: Vec<String>,
-        /// The script's `A;` actions and `W;` wins; on CoD4, whose
-        /// `logString` writes nothing, the objectives' changes read off the
-        /// scripts each tick ([`objective_actions`]).
+        /// The script's `A;` actions; on CoD4, whose `logString` writes
+        /// nothing, the objectives' changes read off the scripts each tick
+        /// ([`objective_actions`]).
         actions: BTreeMap<String, u32>,
+        /// Rounds won by team, and `draw`s, read off the team scores
+        /// ([`round_winner`]): the stock scripts log no `W;`.
         wins: BTreeMap<String, u32>,
         /// Every distinct script error (`ScriptRuntime::aborts`) and how
         /// often it came.
@@ -4844,6 +4892,19 @@ mod cod4 {
         }
     }
 
+    /// A round's winner off the team scores, [axis, allies], when it ended
+    /// against those it started on: the side whose score rose more
+    /// (`sd_endGame` adds the round's 1), `draw` when neither rose more
+    /// (bot-objectives.md 10.26).
+    pub(super) fn round_winner(base: [i32; 2], end: [i32; 2]) -> &'static str {
+        let [axis, allies] = [end[0] - base[0], end[1] - base[1]];
+        match axis.cmp(&allies) {
+            std::cmp::Ordering::Greater => "axis",
+            std::cmp::Ordering::Less => "allies",
+            std::cmp::Ordering::Equal => "draw",
+        }
+    }
+
     /// What changed between two ticks' objective states, counted into
     /// `actions`: a bomb taken (`pickup`), planted, defused or blown up
     /// (`explode`, the bomb's timer run out), a zone taken by a team
@@ -4971,6 +5032,18 @@ mod cod4 {
         // The level under way: how it began, its first tick, its playing
         // bot-ticks and kills, whether its match ended.
         let mut lv = ("start", 0usize, 0u64, 0u32, None::<usize>);
+        // The team scores the level under way started on (`game[]` carries
+        // them over a round's `fast_restart`), and those it showed once it
+        // reached `postgame`.
+        let mut round_base = [0i32; 2];
+        let mut round_end: Option<[i32; 2]> = None;
+        let count_round = |m: &mut Cod4Match, base: [i32; 2], end: Option<[i32; 2]>| {
+            if let Some(end) = end
+                && gametype != "dm"
+            {
+                *m.wins.entry(round_winner(base, end).into()).or_default() += 1;
+            }
+        };
         let close = |m: &mut Cod4Match, lv: (&str, usize, u64, u32, Option<usize>), tick: usize| {
             m.ended += u32::from(lv.4.is_some());
             m.levels.push(format!(
@@ -5076,6 +5149,7 @@ mod cod4 {
             let id = sv.server_id();
             if id != level_id {
                 close(&mut m, lv, tick);
+                count_round(&mut m, round_base, round_end.take());
                 // A restart keeps the high nibble (`restart_server_id`).
                 if id & 0xf0 == level_id & 0xf0 {
                     m.restarts += 1;
@@ -5086,6 +5160,7 @@ mod cod4 {
                     lv = ("map loaded", tick, 0, 0, None);
                 }
                 level_id = id;
+                round_base = sv.level_mut()?.rt.with_host(|h, _| h.team_scores);
                 seen = 0;
                 errors_seen = 0;
                 last.clear();
@@ -5140,6 +5215,7 @@ mod cod4 {
                 && sv.level_mut()?.game_value("state") == "postgame"
             {
                 lv.4.get_or_insert(tick);
+                round_end = Some(sv.level_mut()?.rt.with_host(|h, _| h.team_scores));
             }
             let level = sv.level()?;
             if tick % 20 == 19 || tick + 1 == ticks {
@@ -5274,11 +5350,6 @@ mod cod4 {
                     "A" if f.len() >= 6 => {
                         *m.actions.entry(f[5].to_string()).or_default() += 1;
                     }
-                    "W" | "L" if f.len() >= 2 => {
-                        if f[0] == "W" {
-                            *m.wins.entry(f[1].to_string()).or_default() += 1;
-                        }
-                    }
                     "D" if f.len() >= 13 && f[6] != "-1" && f[6] != f[2] => m.hits += 1,
                     "K" if f.len() >= 13 => {
                         m.deaths += 1;
@@ -5304,6 +5375,7 @@ mod cod4 {
             seen = log.len();
         }
         close(&mut m, lv, ticks);
+        count_round(&mut m, round_base, round_end);
         m.throws = sv
             .bots_mut()
             .map_or(0, |b| b.bots().values().map(|b| b.throws()).sum());
@@ -5371,6 +5443,15 @@ mod tests {
         assert!(!r.new_id(0x13, 0x21), "a map load");
         assert!(!r.new_id(0x21, 0x22), "the next map's match start");
         assert!(r.new_id(0x22, 0x23), "its first round drawn");
+    }
+
+    #[test]
+    fn a_cod4_round_goes_to_the_side_whose_score_rose_more() {
+        use super::cod4::round_winner;
+        assert_eq!(round_winner([0, 0], [1, 0]), "axis");
+        assert_eq!(round_winner([2, 1], [2, 2]), "allies");
+        assert_eq!(round_winner([2, 2], [2, 2]), "draw");
+        assert_eq!(round_winner([0, 0], [40, 40]), "draw", "a tied war");
     }
 
     #[test]
