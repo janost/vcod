@@ -4093,6 +4093,61 @@ against retail's own log.
   `wins {"axis": 1} at [14639]`, and 1.1 mp_carentan `sd` seed 1 six wins
   and no draw.
 
+### 10.26 CoD2 and CoD4 round ends in `bot_match`, 2026-12-12
+
+10.25's rule, checked against the other two games' stock round
+gametypes.
+
+- VERIFIED (`sd.gsc` in CoD2 1.3's `iw_15.iwd`): `endRound` (1010)
+  writes `W;` and `L;` only for `"allies"` (1060-1061) and `"axis"`
+  (1077-1078). Its draws write neither: the round clock run out with a
+  side missing (953), the match resuming once both sides exist again
+  (987), and both sides dead with no bomb down (1388). Each round then
+  waits 7 s (1081) and ends in `map_restart(true)` (1164).
+  `checkMatchStart` (961) ends the round that starts the match as
+  `"reset"`, which writes no `W;` either.
+- VERIFIED (`ctf.gsc`, `hq.gsc`, `tdm.gsc`, `dm.gsc`, the same iwd): no
+  `map_restart`. Their one `W;` is the match's, before `exitLevel`.
+- VERIFIED (the 277 rawfiles of CoD4 1.7's `common_mp.ff`, dumped with
+  `rawfile_dump`): no `W;` anywhere. `_globallogic.gsc` `logPrint`s only
+  `J;` (3987), `Q;` (4335), `D;` (4657) and `K;` (5070). A round's end
+  and the match's go to `logString` (248-419, 1471), which 12.1 reads as
+  writing nothing.
+- VERIFIED (the scripts): a CoD4 round's winner lands in
+  `game["teamScores"]`. `sd_endGame` (`sd.gsc` 355-361) adds 1 to it
+  before `endGame` (`_globallogic.gsc` 1173), whose round arm ends in the
+  one `map_restart(true)` (1374). `war.gsc`'s and `sab.gsc`'s
+  `onEndGame` (153-157, 756-760) add 1 for a winning team. `game[]`
+  carries the scores over the restart; `Callback_StartGameType` (3478)
+  zeroes them only for a new match (3732-3735) and shows them through
+  `updateTeamScores` (3866) before any wait.
+- So `bot_match` CoD2 counts `W;` lines (it counted none) and 10.25's
+  restart rule (`Rounds`); a restart or a load now also restarts its read
+  of the level's log, which a new level starts empty. CoD4 has no line to
+  read: a level that reached `postgame` counts a round won by the side
+  whose team score rose more over the level, from the scores the level
+  started on, else a `draw` (`round_winner`); `dm` counts none. The
+  restart rule alone would read every CoD4 round as a draw. VERIFIED (the
+  runs below).
+- One case each rule misses. A CoD2 `sd` round clock running out with
+  only one side present is a draw at every restart, the map's first
+  included, since the match never starts; `Rounds` takes that first one
+  for the match's start. INFERRED (the script above). A match's last
+  CoD2 `sd` round, drawn and ended by `exitLevel`, has no restart to
+  count, as on CoD1. INFERRED (`endRound` 1083-1103: a limit reached
+  threads `endMap`, 1167, and returns before the restart).
+- VERIFIED (the runs, release, this branch, seed 1, `SET=` now applied
+  on CoD2 too): CoD2 mp_toujane `sd`, 1 bot,
+  `SET=scr_sd_roundlength=0.25`, 3000 ticks: six restarts 438 ticks
+  apart, `wins {"draw": 5}`. The same with 4 bots, 4000 ticks: the reset
+  restart at 144, then nine `W;` rounds, `wins {"allies": 1, "axis":
+  8}`, no draw. CoD4 mp_crash `sd`, 4 bots, `SET=scr_sd_timelimit=0.5`,
+  6000 ticks: six restarts, six levels at `postgame`,
+  `wins {"allies": 3, "axis": 3}`. CoD4 mp_crash `war`, 2 bots,
+  `SET=scr_war_timelimit=0.1`, 1500 ticks: no kill, two tied matches,
+  `wins {"draw": 2}`; with 6 bots, `scr_war_timelimit=0.5`, 3000 ticks:
+  `wins {"allies": 2}`.
+
 ## 11. CoD2's `sd`, `ctf` and `hq`
 
 CoD2 bots (`crates/server/src/bots/cod2.rs`) play the three with the
