@@ -3878,7 +3878,9 @@ to be copied. VERIFIED (ours, the code at d5ff6475c).
   frame differs between runs of one build. INFERRED (the reruns). With
   the copy from the layer (e66a81cac) every frame matched master's, 91 of
   91 on both (`cmp2-lvp.txt`, `cmp2-radv.txt`). VERIFIED (the shot
-  compares).
+  compares). At 4abe2eabe, with the load's check and CoD2's water
+  without stage groups, every frame matched master 0f4a1eb6f's on RADV,
+  91 of 91 (`cmp3-radv.txt`). VERIFIED (the shot compare).
 
 #### 54.8.2 The CoD4 load
 
