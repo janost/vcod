@@ -511,7 +511,14 @@ fill, not calls. Behind `draw_joins` (on by default):
    gathered ranges that touch draw as one.
 2. Prepass entity surfaces join: an instance's rigid surfaces
    (`EntStageDraw::rigid`: no deform, no flag) whose indices follow on draw
-   as one, whatever their skins.
+   as one, whatever their skins, while what the draw reads of its first
+   surface matches (`renderer::prepass_reads`): the first stage's cull
+   bit, and in the `floatZ` prepass an alpha-tested stage's row and
+   image. Over the 1966 xmodels of `common_mp` and the 21 MP zones, 3 of
+   3578 touching pairs the depth-only prepass takes differ in cull, and
+   104 of 901 pairs the `floatZ` prepass takes differ in cull and 47 more
+   in an alpha-tested stage (tree trunks against two-sided leaves, the
+   UAZ's tires). VERIFIED (a one-off census over the zones, ours).
 3. World draws rebind groups 1 and 2 only when the draw needs other ones
    (`WorldGroups`, cleared at each pipeline set).
 4. An entity whose posed box misses the frustum is skipped
