@@ -187,6 +187,13 @@ symlink.
 
 ## Disassembly traps
 
+- `cod4_lnxded` and the older `cod4_lnxded-bin` share their code addresses
+  over much of the server but not their data: at `SV_UserMove` and
+  `SV_ClientThink` the strings sit 0xe0 lower in `-bin` and `svs.time`
+  reads 0x90b4004 there, 0x90b4204 in `cod4_lnxded`. Check the md5 above
+  before citing an address; the docs cite `cod4_lnxded`
+  (cod4-netfields.md 14.3.3).
+
 - Ghidra prints a `fistp` under a `| 0xc00` control word as `ROUND`, and that
   store truncates toward zero. Read the `fldcw` before porting one: the bob
   cycle and every `delta_angles` push are such stores.
