@@ -157,10 +157,7 @@ pub(super) fn bundle_layer(
             .views
             .get_mut(path)
             .expect("decode_bundle keeps its rule");
-        entry.layer = Some(Layer {
-            shape,
-            filled: true,
-        });
+        entry.layer = Some(shape);
     }
     (h, shape)
 }
@@ -332,9 +329,8 @@ pub(super) fn upload_bundle_view(
     // an image [`bundle_layer`] decoded copies from its layer at the load's
     // end ([`BundleViews::fill_from_layers`])
     if let Some(b) = cache.views.get_mut(path)
-        && let Some(layer) = &mut b.layer
+        && let Some(shape) = b.layer
     {
-        let shape = layer.shape;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(path),
             size: wgpu::Extent3d {
@@ -346,12 +342,14 @@ pub(super) fn upload_bundle_view(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: shape.format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            // the usage of every own texture (`upload_levels`)
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
         let v = texture.create_view(&Default::default());
-        layer.filled = false;
         b.view = Some(v.clone());
         return v;
     }
@@ -485,14 +483,10 @@ impl ImageRule {
 pub(super) struct BundleImage {
     rule: ImageRule,
     pub(super) view: Option<wgpu::TextureView>,
-    /// Set once [`bundle_layer`] decoded it into its bucket layer; `filled`
-    /// false while its own texture waits for that layer's copy.
-    layer: Option<Layer>,
-}
-
-struct Layer {
-    shape: image_buckets::Shape,
-    filled: bool,
+    /// Its layer's shape once [`bundle_layer`] decoded it into its bucket
+    /// layer. With `view` too, the own texture waits for that layer's copy
+    /// ([`BundleViews::fill_from_layers`]).
+    layer: Option<image_buckets::Shape>,
 }
 
 impl BundleImage {
@@ -514,14 +508,13 @@ impl BundleViews<'_> {
         images: &image_buckets::ImageBuckets,
         (device, queue): (&wgpu::Device, &wgpu::Queue),
     ) {
+        let mut enc = device.create_command_encoder(&Default::default());
         for (path, b) in &mut self.views {
-            let (Some(layer), Some(view)) = (&mut b.layer, &b.view) else {
-                continue;
-            };
-            if layer.filled {
+            let Some(view) = &b.view else { continue };
+            // taken, so a second call copies nothing
+            if b.layer.take().is_none() {
                 continue;
             }
-            layer.filled = true;
             let key = image_buckets::ImageKey {
                 owner: image_buckets::ImageOwner::WorldColour,
                 name: path.clone(),
@@ -529,11 +522,10 @@ impl BundleViews<'_> {
             let Some((h, shape)) = images.find(&key) else {
                 continue;
             };
-            let mut enc = device.create_command_encoder(&Default::default());
             let src = (images.texture(h), h.layer());
             image_buckets::copy_layers(&mut enc, shape, src, (view.texture(), 0), 1);
-            queue.submit([enc.finish()]);
         }
+        queue.submit([enc.finish()]);
     }
 }
 
