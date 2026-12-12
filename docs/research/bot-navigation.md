@@ -14060,6 +14060,103 @@ VERIFIED (measured).
 Left: a frag noticed in the cone still flickers `frag_near` as the view
 turns (window ticks 94 to 98); the wait band reads the same notice.
 
+### 3.13.112 mp_arnhem's stair lip flown over: passed while a body stands on the way back, fixed, 2026-12-12
+
+Retail has no bots; measured on vcod-server only, UO, on master 54687f255.
+The place is 3.13.98's: the one-wide stair east and down from the shelf's
+end, node 6439 at (191, 1824, 200), over the lip node 6667 at (246, 1824,
+152) to node 6832 at (294, 1824, 104), each edge a drop of 48. 3.13.108
+left the overshoot there open, and `arnhem160` seed 65 t2074 (bot 3 at
+(95, 1930, 179)) was the one stall of 54687f255's baseline in `arnhem160`
+and `arnhem32`. Its replay line still stalled on 54687f255. VERIFIED
+(measured, the baseline's stall lines and `bot_scenario_replays`).
+
+I traced the line's window with a temporary per-tick print of every bot
+within the stair's box: origin, velocity, ground flag, waypoint and the
+node after it, the stop flags, the detour and the goal. VERIFIED (the
+print):
+
+- Window tick 81 to 92: bot 1 runs off the shelf at 190 units/s, flies
+  over the lip and lands at (301, 1818, 104) on tick 92, 48.0 under the
+  lip and past 6832. The follower passes a node a drop leaves from only
+  within `DROP_PASS` (8) of its height, and the fall-off check wants more
+  than `FELL_BELOW` (48) under, so the lip stays its waypoint and bot 1
+  walks back up the stair.
+- Bot 3 runs off the shelf 4 ticks behind it, lands at (267, 1833, 128) on
+  tick 95, 24 under the lip, walks back up and passes the lip on tick 98,
+  standing on it. Bot 1, coming up, stands at (281, 1816, 116) in its way.
+  On tick 102 bot 3 drops its plan and plans round bot 1
+  (`Follower::bodies_in_way`): back along the shelf and the long way over
+  the rise, where it stalls (3.13.102's round trip).
+
+A runner with the way back clear overshoots the lip the same way: on the
+trial run below, bot 3 landed at (278, 1833, 128), 24 under it, and walked
+back up two steps before it went down. VERIFIED (the print). INFERRED:
+3.13.108's `drop_passed` passed the lip for every runner that landed past
+it, so it moved every run down the stair by the ticks the walk back takes.
+
+The fix: `Follower::overshot`, run before the body shun on CoD1 and UO
+(`SHUNS_BODIES`). A body on the ground whose waypoint is a node a drop
+leaves from, past the node toward the next one (ahead of it along the next
+edge and nearer the next node flat than the node is), more than
+`DROP_PASS` under it and no more than a step under the next node, with a
+straight floor to the next node, passes the node while another body stands
+on the way back up: over the body's feet, under the node before plus a
+step, and within `BODY_REACH` (48) flat of the run from the body to the
+node or from the node back to the one before. A jump or leap edge on from
+the node is left alone. With the way back clear the body walks back as
+before (`nav::follower::tests::a_lip_flown_over_is_passed_while_a_body_stands_on_the_way_back`).
+VERIFIED (the code).
+
+Tried first as trial `overshoot` (3.13.107). VERIFIED (measured,
+`bot_scenario_replays` and the census):
+
+- Seed 65's line, on at the window: leaves on tick 106 at (285, 1824,
+  128), down the stair. Bot 1 passes the lip on its landing tick, with
+  bot 3 in the air 22 flat from the lip, and goes on down; bot 3 walks
+  back to the lip alone and follows it. With `control=1` and no rule the line leaves
+  too, on tick 182 at (294, 2034, 128): the long way round, not the stair.
+- `TRIAL=overshoot` over `arnhem160` and `arnhem32`: deaths less kills
+  moved in 43 of 160 matches against the baseline (better 28, worse 15),
+  where `drop_passed`'s moved in 87 (45 and 42, against 42fa9a7e4's).
+  Kills, deaths, stalls or falls moved in 108: the pass is rare, but a
+  match it fires in plays on another way. The final build (the rule
+  without the switch) prints the same 160 rows.
+
+Seed 65's replay line goes `Stale` on the fix (bot 3 at (-215, 1406, 60)
+when the prefix ends) and is dropped. The fixture's new one-bot line puts
+the bot at bot 1's landing with its plan at the lip and a teammate held on
+the step at 140 behind it: with the rule the bot reaches the stair's foot
+on tick 16, without it on tick 46, after walking back up into the
+teammate. `arnhem160` seed 126's line (3.13.98) now leaves on tick 160 at
+(282, 1824, 143), down the stair. VERIFIED (measured, `bot_scenarios::`).
+Seed 38's replay line (3.13.108) goes `Stale` on the fix and is left in
+the fixture. VERIFIED (measured).
+
+Measured against master 54687f255's baseline (`compare.sh --target
+246,1824 --target 97,1953`, radius 128). VERIFIED (measured):
+
+| run | matches | stalled | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|
+| `arnhem160`, `arnhem32` in full | 160 | 8 > 0 | 0 > 0 | better 1 / worse 0 (p 1.000), 0 / 0 (p 1.000), 28 / 15 (p 0.984): none worse at p < 0.01 | 1 > 0 |
+| `--canary` | 252 | 11 > 63 | 5 > 5 | better 0 / worse 5 (p 0.031), 2 / 2 (p 0.688), 6 / 6 (p 0.613): none worse at p < 0.01 | 0 > 0 |
+
+By size, own sets: deaths less kills up 17 in the worse matches, down 37
+in the better (signed-rank p 0.986); the target's one event, seed 65, is
+gone. The canary stalled in 5 more matches, none fewer: `ship1` seed 56 t8132,
+`ship2` seed 76 t6572, `ship3` seed 185 t4478 and t4532, `rocket11` seed
+9 t726 and `rocketuo` seed 7 t3708, none at a drop's top. Each replays as
+a stall on the fix (`--match`), and with `control=1` five of the six lines
+leave, on ticks 61 to 227; `ship3` seed 185 t4478 still stalls. A
+temporary print of each pass the rule made over those six replays fired
+7 times, at drop tops on mp_rocket's stair near (9238, 5895, 225) and on
+mp_ship, none within 200 units of a stalled bot's window start. VERIFIED
+(measured, `bot_scenario_replays`; the print). INFERRED: these stalls hang
+on what the other bots do in matches the rule changed before the window,
+a re-roll, not the pass itself. By size, the canary's deaths less kills
+rose 8 in the worse matches and fell 8 in the better (signed-rank p
+0.451). VERIFIED (measured).
+
 ### 3.14 CoD4's fall heights, 2026-11-21
 
 Retail has no bots; this section is measured on vcod-server only.

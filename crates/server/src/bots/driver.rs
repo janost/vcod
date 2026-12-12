@@ -2625,6 +2625,11 @@ fn route_core<W: BotWorld>(
     };
     let (others, aground) = (others(climbers), others(standing));
     let collision = world.map(|w| &w.collision);
+    // A drop's top flown over, passed while a body stands on the way back
+    // (bot-navigation.md 3.13.112).
+    if W::SHUNS_BODIES {
+        follower.overshot(g, collision, at.into(), body, &aground);
+    }
     if W::SHUNS_BODIES && view.enemy.is_none() {
         let rounding: Vec<Vec3> = cx
             .rounding
