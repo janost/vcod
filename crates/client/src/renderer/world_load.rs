@@ -257,6 +257,119 @@ pub(super) enum ShadowCast {
     Deformed(u32),
 }
 
+/// The load's own stage textures, which its bind groups hold, and what
+/// the image buckets hold after it, in layers and bytes.
+fn log_world_images(views: &BundleViews, images: &image_buckets::ImageBuckets) {
+    let own: Vec<&wgpu::Texture> = views
+        .views
+        .values()
+        .filter_map(|b| b.view.as_ref().map(wgpu::TextureView::texture))
+        .collect();
+    let own_bytes: u64 = own
+        .iter()
+        .map(|t| {
+            let shape = image_buckets::Shape {
+                format: t.format(),
+                width: t.width(),
+                height: t.height(),
+                mips: t.mip_level_count(),
+            };
+            shape.layer_bytes()
+        })
+        .sum();
+    let u = images.usage();
+    let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
+    log::info!(
+        "world images: {} own textures {:.1} MiB; {} buckets, {} of {} layers, {:.1} of {:.1} MiB",
+        own.len(),
+        mb(own_bytes),
+        u.buckets,
+        u.layers,
+        u.capacity,
+        mb(u.bytes),
+        mb(u.capacity_bytes)
+    );
+}
+
+/// Which of [`cod2::Cod2Builder`]'s binds a world stage takes, if any.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum LitWay {
+    /// CoD2's water, through its own groups.
+    Water,
+    Cod4Water,
+    Cod4Model,
+    Lit,
+}
+
+fn lit_way(
+    b: &cod2::Cod2Builder,
+    sh: &Material,
+    lightmap: u16,
+    variant: StageVariant,
+) -> Option<LitWay> {
+    if cod2_water::draws_water(sh, variant) {
+        Some(LitWay::Water)
+    } else if cod2::draws_cod4_water(sh, variant) {
+        Some(LitWay::Cod4Water)
+    } else if cod2::draws_cod4_model(sh, variant) {
+        // a CoD4 model set off the model lighting volume
+        b.has_model_volume().then_some(LitWay::Cod4Model)
+    } else {
+        cod2::draws_lit(sh, lightmap, b.page_count(), variant).then_some(LitWay::Lit)
+    }
+}
+
+/// A `Pass::Stage` batch's `vc_shadows` cast from its first depth-writing
+/// stage batch and whether that stage cuts (`note_first_depth`).
+pub(super) fn stage_cast(first_depth: Option<(u32, bool)>, deformed: bool) -> ShadowCast {
+    match first_depth {
+        None => ShadowCast::None,
+        Some((sb, _)) if deformed => ShadowCast::Deformed(sb),
+        Some((sb, true)) => ShadowCast::Stage(sb),
+        Some((_, false)) => ShadowCast::Solid,
+    }
+}
+
+/// Whether stage batch `sb` draws through the tables alone, so nothing
+/// binds its stage groups: a lit draw (`way`) that is no `cod4_worldfx`
+/// stage and not its batch's `vc_shadows` cut ([`stage_cast`]). CoD2's
+/// water binds its own groups. [`groups_wanted`] is the readers' side.
+pub(super) fn reads_tables_alone(
+    way: Option<LitWay>,
+    fx: cod4_worldfx::WorldFx,
+    first_depth: Option<(u32, bool)>,
+    sb: usize,
+    deformed: bool,
+) -> bool {
+    let cut = matches!(
+        stage_cast(first_depth, deformed),
+        ShadowCast::Stage(s) | ShadowCast::Deformed(s) if s as usize == sb
+    );
+    way.is_some() && fx == cod4_worldfx::WorldFx::None && !cut
+}
+
+/// Which stage batches something binds the stage groups of: the main
+/// pass's stage path and `cod4_worldfx` draws
+/// ([`StageBatch::draws_by_groups`]) and each `vc_shadows` cut through a
+/// batch's first depth stage (`casts`). `lit_world` is a CoD2 or CoD4 lit
+/// world (`WorldGpu::cod2`).
+pub(super) fn groups_wanted(
+    stage_batches: &[StageBatch],
+    casts: &[ShadowCast],
+    lit_world: bool,
+) -> Vec<bool> {
+    let mut want: Vec<bool> = stage_batches
+        .iter()
+        .map(|sb| sb.draws_by_groups(lit_world))
+        .collect();
+    for cast in casts {
+        if let ShadowCast::Stage(sb) | ShadowCast::Deformed(sb) = *cast {
+            want[sb as usize] = true;
+        }
+    }
+    want
+}
+
 /// Records stage batch `sb` (stage `si` of `sh`) as the batch's first
 /// depth-writing stage if it is one and none came before. It cuts when it
 /// alpha-tests a texture.
@@ -1061,75 +1174,75 @@ impl Renderer {
                 bsp::NO_LIGHTMAP => white_lightmap,
                 i => lightmap_views.get(i as usize).unwrap_or(white_lightmap),
             };
+            let deformed = sh.deforms.iter().any(Deform::moves);
             for si in 0..sh.stages.len() {
                 let Some((variant, two_sided, bias)) = stage_draw_facts(sh, si) else {
                     continue;
                 };
                 let slot = slot_of[&(batch.material, si)];
-                let (mat, stage) = stage_bind_groups(
-                    device,
-                    queue,
-                    fs,
-                    material_layout,
-                    &self.stage_layout,
-                    &stage_params_buf,
-                    STAGE_PARAMS_SIZE,
-                    white_view,
-                    lm_view,
-                    lightmap_sampler,
-                    &mut bundle_views,
-                    rule,
-                    &sh.stages[si],
-                );
                 if stage_animated(sh, si) {
                     animated.push((sh.clone(), si, slot));
                 }
-                stages_of_batch[bi].push(stage_batches.len() as u32);
-                note_first_depth(&mut first_depth[bi], sh, si, stage_batches.len());
-                let lit_bind = lit.as_mut().and_then(|b| {
-                    if cod2_water::draws_water(sh, variant) {
-                        return Some(b.bind_water(fs, sh, variant, two_sided, bias));
+                let sbi = stage_batches.len();
+                stages_of_batch[bi].push(sbi as u32);
+                note_first_depth(&mut first_depth[bi], sh, si, sbi);
+                let fx = cod4_worldfx::world_fx(sh, variant);
+                let way = lit
+                    .as_ref()
+                    .and_then(|b| lit_way(b, sh, batch.lightmap, variant));
+                let groups = match reads_tables_alone(way, fx, first_depth[bi], sbi, deformed) {
+                    true => {
+                        claim_stage_images(fs, &mut bundle_views, rule, &sh.stages[si]);
+                        None
                     }
-                    if cod2::draws_cod4_water(sh, variant) {
-                        let probe = batch.probe;
-                        return Some(b.bind_cod4_water(
-                            fs,
-                            &mut bundle_views,
-                            rule,
-                            sh,
-                            probe,
-                            variant,
-                            two_sided,
-                            bias,
-                        ));
-                    }
-                    // a CoD4 model set off the model lighting volume
-                    if cod2::draws_cod4_model(sh, variant) {
-                        return b.has_model_volume().then(|| {
-                            b.bind_cod4_model(
-                                fs,
-                                &mut bundle_views,
-                                rule,
-                                sh,
-                                (batch.probe, batch.light),
-                                variant,
-                                two_sided,
-                                bias,
-                            )
-                        });
-                    }
-                    cod2::draws_lit(sh, batch.lightmap, b.page_count(), variant).then(|| {
-                        b.bind_in(
-                            fs,
-                            &mut bundle_views,
-                            rule,
-                            sh,
-                            (batch.lightmap, batch.probe, batch.light),
-                            variant,
-                            two_sided,
-                            bias,
-                        )
-                    })
+                    false => Some(stage_bind_groups(
+                        device,
+                        queue,
+                        fs,
+                        material_layout,
+                        &self.stage_layout,
+                        &stage_params_buf,
+                        STAGE_PARAMS_SIZE,
+                        white_view,
+                        lm_view,
+                        lightmap_sampler,
+                        &mut bundle_views,
+                        rule,
+                        &sh.stages[si],
+                    )),
+                };
+                let lit_bind = lit.as_mut().zip(way).map(|(b, way)| match way {
+                    LitWay::Water => b.bind_water(fs, sh, variant, two_sided, bias),
+                    LitWay::Cod4Water => b.bind_cod4_water(
+                        fs,
+                        &mut bundle_views,
+                        rule,
+                        sh,
+                        batch.probe,
+                        variant,
+                        two_sided,
+                        bias,
+                    ),
+                    LitWay::Cod4Model => b.bind_cod4_model(
+                        fs,
+                        &mut bundle_views,
+                        rule,
+                        sh,
+                        (batch.probe, batch.light),
+                        variant,
+                        two_sided,
+                        bias,
+                    ),
+                    LitWay::Lit => b.bind_in(
+                        fs,
+                        &mut bundle_views,
+                        rule,
+                        sh,
+                        (batch.lightmap, batch.probe, batch.light),
+                        variant,
+                        two_sided,
+                        bias,
+                    ),
                 });
                 stage_batches.push(StageBatch {
                     slot,
@@ -1137,10 +1250,9 @@ impl Renderer {
                     two_sided,
                     bias,
                     form: sh.depth_bias.unwrap_or(PolygonOffset::Single),
-                    mat,
-                    stage,
+                    groups,
                     cod2: lit_bind,
-                    fx: cod4_worldfx::world_fx(sh, variant),
+                    fx,
                 });
             }
         }
@@ -1149,54 +1261,60 @@ impl Renderer {
         for (pi, script) in prop_scripts.iter().enumerate() {
             let Some((sh, first)) = *script else { continue };
             let rule = ImageRule::model(&self.textures, sh);
+            let deformed = sh.deforms.iter().any(Deform::moves);
+            let bi = batches.len() + pi;
             for si in 0..sh.stages.len() {
                 let Some((variant, _, bias)) = stage_draw_facts(sh, si) else {
                     continue;
                 };
                 let slot = first + si as u32;
-                let (mat, stage) = stage_bind_groups(
-                    device,
-                    queue,
-                    fs,
-                    material_layout,
-                    &self.stage_layout,
-                    &stage_params_buf,
-                    STAGE_PARAMS_SIZE,
-                    white_view,
-                    white_lightmap,
-                    lightmap_sampler,
-                    &mut bundle_views,
-                    rule,
-                    &sh.stages[si],
-                );
                 if stage_animated(sh, si) {
                     animated.push((sh.clone(), si, slot));
                 }
-                stages_of_batch[batches.len() + pi].push(stage_batches.len() as u32);
-                note_first_depth(
-                    &mut first_depth[batches.len() + pi],
-                    sh,
-                    si,
-                    stage_batches.len(),
-                );
+                let sbi = stage_batches.len();
+                stages_of_batch[bi].push(sbi as u32);
+                note_first_depth(&mut first_depth[bi], sh, si, sbi);
+                let fx = cod4_worldfx::world_fx(sh, variant);
                 // a per pixel static model (`SkinDraw::smodel`) through its
                 // `lprobe_smc*` technique
-                let smodel = smodel_cache.as_ref().and_then(|_| {
-                    let m = self.shader_lib.get(&props.batches[pi].skin)?;
-                    let b = lit.as_mut()?;
-                    cod2_smodel(m)
-                        .then(|| b.bind_smodel(fs, &mut bundle_views, rule, m, variant, bias))
-                });
+                let smodel = smodel_cache
+                    .as_ref()
+                    .and_then(|_| self.shader_lib.get(&props.batches[pi].skin))
+                    .filter(|m| lit.is_some() && cod2_smodel(m));
+                let way = smodel.map(|_| LitWay::Lit);
+                let groups = match reads_tables_alone(way, fx, first_depth[bi], sbi, deformed) {
+                    true => {
+                        claim_stage_images(fs, &mut bundle_views, rule, &sh.stages[si]);
+                        None
+                    }
+                    false => Some(stage_bind_groups(
+                        device,
+                        queue,
+                        fs,
+                        material_layout,
+                        &self.stage_layout,
+                        &stage_params_buf,
+                        STAGE_PARAMS_SIZE,
+                        white_view,
+                        white_lightmap,
+                        lightmap_sampler,
+                        &mut bundle_views,
+                        rule,
+                        &sh.stages[si],
+                    )),
+                };
+                let smodel = smodel
+                    .zip(lit.as_mut())
+                    .map(|(m, b)| b.bind_smodel(fs, &mut bundle_views, rule, m, variant, bias));
                 stage_batches.push(StageBatch {
                     slot,
                     variant,
                     two_sided: true,
                     bias,
                     form: sh.depth_bias.unwrap_or(PolygonOffset::Single),
-                    mat,
-                    stage,
+                    groups,
                     cod2: smodel,
-                    fx: cod4_worldfx::world_fx(sh, variant),
+                    fx,
                 });
             }
         }
@@ -1662,12 +1780,7 @@ impl Renderer {
                     Pass::Overlay | Pass::Opaque | Pass::Solid | Pass::Prop { .. } => {
                         solid_or_cut(image_cut)
                     }
-                    Pass::Stage => match first_depth[bi] {
-                        None => ShadowCast::None,
-                        Some((sb, _)) if deformed => ShadowCast::Deformed(sb),
-                        Some((sb, true)) => ShadowCast::Stage(sb),
-                        Some((_, false)) => ShadowCast::Solid,
-                    },
+                    Pass::Stage => stage_cast(first_depth[bi], deformed),
                 }
             })
             .collect();
@@ -1688,6 +1801,13 @@ impl Renderer {
             self.cod2_lit = shared;
             world
         });
+        // a draw that binds groups a batch went without fails here, not in a frame
+        let want = groups_wanted(&stage_batches, &shadow_cast, cod2_world.is_some());
+        if let Some(sbi) =
+            (0..stage_batches.len()).find(|&i| want[i] && stage_batches[i].groups.is_none())
+        {
+            panic!("stage batch {sbi} has no stage groups, but a draw binds them");
+        }
         for sb in &stage_batches {
             if let Some(form @ (PolygonOffset::Double | PolygonOffset::Const)) = sb.offset() {
                 self.offset_stages
@@ -1723,13 +1843,10 @@ impl Renderer {
                 .get(usize::from(m))
                 .and_then(|m| self.shader_lib.get(&m.name));
             let rule = ImageRule::world_or_bare(&self.textures, sh);
-            let view = upload_bundle_view(device, queue, fs, &mut bundle_views, p, rule);
-            let key = image_buckets::ImageKey {
-                owner: image_buckets::ImageOwner::WorldColour,
-                name: p.to_string(),
-            };
-            bucket_copy(images, (device, queue), key, view.texture()).0
+            bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0
         });
+        bundle_views.fill_from_layers(&self.tables.images, (device, queue));
+        log_world_images(&bundle_views, &self.tables.images);
         let cookie_bounds = soup_ranges
             .iter()
             .enumerate()

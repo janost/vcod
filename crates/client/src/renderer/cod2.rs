@@ -16,8 +16,8 @@ use wgpu::util::DeviceExt;
 use super::image_buckets::{self, Handle, ImageKey, ImageOwner, Shape};
 use super::tables::{LightingRecord, MaterialRecord, Plain, Table, Tables, table_shader};
 use super::{
-    BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageVariant, bucket_copy, depth_bias,
-    image_shape, upload_bundle_view, write_image,
+    BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageVariant, bundle_layer, depth_bias,
+    image_shape, write_image,
 };
 use crate::camera::{Z_FAR, Z_NEAR};
 use crate::sky;
@@ -1526,9 +1526,8 @@ impl<'a> Cod2Builder<'a> {
         }
     }
 
-    /// A stage image `path` as [`upload_bundle_view`] loads it (once per
-    /// load, the first rule winning), copied into its own image; its handle
-    /// and mips.
+    /// A stage image `path` in its bucket layer, as [`bundle_layer`] loads
+    /// it (once per load, the first rule winning); its handle and mips.
     fn bundle_image(
         &mut self,
         fs: &Pk3Fs,
@@ -1536,13 +1535,8 @@ impl<'a> Cod2Builder<'a> {
         path: &str,
         rule: ImageRule,
     ) -> (Handle, u32) {
-        let view = upload_bundle_view(self.device, self.queue, fs, bundle_views, path, rule);
-        let key = ImageKey {
-            owner: ImageOwner::WorldColour,
-            name: path.to_string(),
-        };
         let gpu = (self.device, self.queue);
-        let (h, shape) = bucket_copy(&mut self.tables.images, gpu, key, view.texture());
+        let (h, shape) = bundle_layer(&mut self.tables.images, gpu, fs, bundle_views, path, rule);
         (h, shape.mips)
     }
 

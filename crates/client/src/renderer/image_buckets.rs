@@ -250,6 +250,62 @@ fn make_array(
     (texture, view)
 }
 
+/// Records the copy of `layers` layers of `shape`, every mip in whole
+/// blocks, from `src` at layer `from` into `dst` at layer `to`.
+pub fn copy_layers(
+    enc: &mut wgpu::CommandEncoder,
+    shape: Shape,
+    (src, from): (&wgpu::Texture, u32),
+    (dst, to): (&wgpu::Texture, u32),
+    layers: u32,
+) {
+    // a compressed mip copies in whole blocks: its physical size
+    let (bw, bh) = shape.format.block_dimensions();
+    let at = |texture, mip, z| wgpu::TexelCopyTextureInfo {
+        texture,
+        mip_level: mip,
+        origin: wgpu::Origin3d { x: 0, y: 0, z },
+        aspect: wgpu::TextureAspect::All,
+    };
+    for mip in 0..shape.mips {
+        enc.copy_texture_to_texture(
+            at(src, mip, from),
+            at(dst, mip, to),
+            wgpu::Extent3d {
+                width: (shape.width >> mip).max(1).next_multiple_of(bw),
+                height: (shape.height >> mip).max(1).next_multiple_of(bh),
+                depth_or_array_layers: layers,
+            },
+        );
+    }
+}
+
+impl Shape {
+    /// Bytes one layer takes over its mips, in whole blocks.
+    pub fn layer_bytes(self) -> u64 {
+        let (bw, bh) = self.format.block_dimensions();
+        let block = u64::from(self.format.block_copy_size(None).unwrap_or(4));
+        (0..self.mips)
+            .map(|mip| {
+                let w = (self.width >> mip).max(1).div_ceil(bw);
+                let h = (self.height >> mip).max(1).div_ceil(bh);
+                u64::from(w) * u64::from(h) * block
+            })
+            .sum()
+    }
+}
+
+/// What the buckets hold ([`ImageBuckets::usage`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Usage {
+    pub buckets: usize,
+    pub layers: u32,
+    /// Layers the arrays hold, used or not.
+    pub capacity: u32,
+    pub bytes: u64,
+    pub capacity_bytes: u64,
+}
+
 impl ImageBuckets {
     /// Uploads the fixed images, white, black, flat normal,
     /// `$lightmapweights` and `$specularity`, so their handles are the
@@ -329,35 +385,37 @@ impl ImageBuckets {
         } else if let Some(layers) = grow {
             let new = make_array(device, shape, layers);
             let mut enc = device.create_command_encoder(&Default::default());
-            // a compressed mip copies in whole blocks: its physical size
-            let (bw, bh) = shape.format.block_dimensions();
-            for mip in 0..shape.mips {
-                enc.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &self.arrays[b].0,
-                        mip_level: mip,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &new.0,
-                        mip_level: mip,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::Extent3d {
-                        width: (shape.width >> mip).max(1).next_multiple_of(bw),
-                        height: (shape.height >> mip).max(1).next_multiple_of(bh),
-                        depth_or_array_layers: handle.layer(),
-                    },
-                );
-            }
+            let old = (&self.arrays[b].0, 0);
+            copy_layers(&mut enc, shape, old, (&new.0, 0), handle.layer());
             queue.submit([enc.finish()]);
             self.arrays[b] = new;
             self.dirty = true;
         }
         upload(&self.arrays[b].0, handle.layer());
         handle
+    }
+
+    /// `key`'s handle and shape, once placed.
+    pub fn find(&self, key: &ImageKey) -> Option<(Handle, Shape)> {
+        let h = *self.index.keys.get(key)?;
+        Some((h, self.index.buckets[h.bucket() as usize].shape))
+    }
+
+    /// The layers in use and the arrays' size, in layers and bytes.
+    pub fn usage(&self) -> Usage {
+        self.index.buckets.iter().fold(
+            Usage {
+                buckets: self.index.buckets.len(),
+                ..Usage::default()
+            },
+            |u, b| Usage {
+                layers: u.layers + b.used,
+                capacity: u.capacity + b.cap,
+                bytes: u.bytes + u64::from(b.used) * b.shape.layer_bytes(),
+                capacity_bytes: u.capacity_bytes + u64::from(b.cap) * b.shape.layer_bytes(),
+                ..u
+            },
+        )
     }
 
     /// The array holding `h`'s layer, for an image rewritten in place.
@@ -587,6 +645,15 @@ mod tests {
         let bucket = handles[0].bucket() as usize;
         let texture = &b.arrays[bucket].0;
         assert_eq!(texture.depth_or_array_layers(), 8);
+        // the fixed images' three buckets and the grown one
+        let usage = Usage {
+            buckets: 4,
+            layers: 3 + 1 + 1 + 5,
+            capacity: 4 + 4 + 4 + 8,
+            bytes: 3 * 4 + 2 * 4096 + 5 * 64,
+            capacity_bytes: 4 * 4 + 2 * 4 * 4096 + 8 * 64,
+        };
+        assert_eq!(b.usage(), usage);
         let buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 256 * 4 * 5,
