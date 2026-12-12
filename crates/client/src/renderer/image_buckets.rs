@@ -4,16 +4,21 @@
 //! shader reads as `textureSample(images[bucket], s, uv, layer)`.
 //!
 //! [`BucketIndex`] is the pure allocator; [`ImageBuckets`] owns the arrays
-//! and the GPU copies a growing bucket needs.
+//! and the GPU copies a growing or fitted bucket needs.
 
 use std::collections::HashMap;
 
 use super::gpu_caps::MAX_BUCKETS;
 
-/// Layers a new bucket starts with; growth doubles it.
+/// Layers a new bucket starts with; growth doubles it, and
+/// [`ImageBuckets::fit`] shrinks it to its use once a load is done.
 const START_LAYERS: u32 = 4;
 /// The layer index is 16 bits in a [`Handle`].
 const MAX_LAYER_BITS: u32 = 1 << 16;
+/// [`ImageBuckets::fit`] shrinks a bucket only when its spare layers hold
+/// this many bytes: each bucket costs a copy a mip, and the small ones
+/// free little (cod4-client-perf.md 54.8.5).
+const FIT_MIN_SPARE: u64 = 1 << 20;
 
 /// What makes two images share a bucket.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -210,6 +215,20 @@ impl BucketIndex {
     fn capacity(&self, bucket: usize) -> u32 {
         self.buckets[bucket].cap
     }
+
+    /// Sets the capacity of each bucket with [`FIT_MIN_SPARE`] bytes spare
+    /// to its layers in use; those buckets, with their shape and layer
+    /// count.
+    fn fit(&mut self) -> Vec<(usize, Shape, u32)> {
+        let mut shrunk = Vec::new();
+        for (i, b) in self.buckets.iter_mut().enumerate() {
+            if u64::from(b.cap - b.used) * b.shape.layer_bytes() >= FIT_MIN_SPARE {
+                b.cap = b.used;
+                shrunk.push((i, b.shape, b.used));
+            }
+        }
+        shrunk
+    }
 }
 
 /// The arrays behind the handles.
@@ -219,6 +238,8 @@ pub struct ImageBuckets {
     /// Set when `views` changed since the last [`Self::clear_dirty`]: the
     /// tables group is stale.
     dirty: bool,
+    /// [`Self::fit`] ran since the last [`Self::reset`].
+    fitted: bool,
 }
 
 fn make_array(
@@ -315,6 +336,7 @@ impl ImageBuckets {
             index: BucketIndex::new(device.limits().max_texture_array_layers),
             arrays: Vec::new(),
             dirty: true,
+            fitted: false,
         };
         let handles = b.index.place_fixed(fixed.each_ref().map(|f| f.shape));
         assert_eq!(
@@ -395,6 +417,35 @@ impl ImageBuckets {
         handle
     }
 
+    /// Shrinks each bucket's array with [`FIT_MIN_SPARE`] bytes spare to
+    /// its layers in use, by one GPU copy a bucket, all in one submit;
+    /// once a reset, so call it when the load has placed its images (the
+    /// world's and the level prewarm's). A shape placed after it doubles
+    /// its bucket again. Returns what the buckets held before, `None`
+    /// when it already ran.
+    pub fn fit(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Usage> {
+        if std::mem::replace(&mut self.fitted, true) {
+            return None;
+        }
+        let before = self.usage();
+        let shrunk = self.index.fit();
+        if shrunk.is_empty() {
+            return Some(before);
+        }
+        let mut enc = device.create_command_encoder(&Default::default());
+        let mut old = Vec::with_capacity(shrunk.len());
+        for (b, shape, layers) in shrunk {
+            let new = make_array(device, shape, layers);
+            copy_layers(&mut enc, shape, (&self.arrays[b].0, 0), (&new.0, 0), layers);
+            old.push(std::mem::replace(&mut self.arrays[b], new));
+        }
+        queue.submit([enc.finish()]);
+        // the old arrays go once the copies that read them are submitted
+        drop(old);
+        self.dirty = true;
+        Some(before)
+    }
+
     /// `key`'s handle and shape, once placed.
     pub fn find(&self, key: &ImageKey) -> Option<(Handle, Shape)> {
         let h = *self.index.keys.get(key)?;
@@ -447,6 +498,7 @@ impl ImageBuckets {
         self.index.reset();
         self.arrays.truncate(self.index.buckets());
         self.dirty = true;
+        self.fitted = false;
     }
 }
 
@@ -571,10 +623,10 @@ mod tests {
         assert_eq!(h, FIXED);
     }
 
-    /// Pixel `n` of a 4x4 image, distinct per `n`.
-    fn texels(n: u8) -> Vec<u8> {
-        (0..64)
-            .map(|b| n.wrapping_mul(37).wrapping_add(b))
+    /// Image `n`'s RGBA texels at `w` x `w`, distinct per `n`.
+    fn texels(n: u8, w: u32) -> Vec<u8> {
+        (0..w * w * 4)
+            .map(|b| n.wrapping_mul(37).wrapping_add(b as u8))
             .collect()
     }
 
@@ -590,14 +642,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn grown_bucket_keeps_its_layers() {
-        let Some((device, queue)) = test_device() else {
-            return;
-        };
-        let mut b = ImageBuckets::new(
-            &device,
-            &queue,
+    /// The buckets with the fixed images in their own shapes.
+    fn test_buckets(device: &wgpu::Device, queue: &wgpu::Queue) -> ImageBuckets {
+        ImageBuckets::new(
+            device,
+            queue,
             [
                 fixed(1, F, 4),
                 fixed(1, F, 4),
@@ -605,63 +654,67 @@ mod tests {
                 fixed(32, F, 4),
                 fixed(64, wgpu::TextureFormat::R8Unorm, 1),
             ],
-        );
-        let s = shape(4);
-        let mut handles = Vec::new();
-        for n in 0..5u8 {
-            handles.push(b.get_or_upload(
-                &device,
-                &queue,
-                key(ImageOwner::EntOwn, &n.to_string()),
-                s,
-                |t, layer| {
-                    queue.write_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: t,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d {
-                                x: 0,
-                                y: 0,
-                                z: layer,
-                            },
-                            aspect: wgpu::TextureAspect::All,
+        )
+    }
+
+    /// Places `w` x `w` image `n`, [`texels`]`(n, w)`, under its own key.
+    fn place(
+        b: &mut ImageBuckets,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        n: u8,
+        w: u32,
+    ) -> Handle {
+        b.get_or_upload(
+            device,
+            queue,
+            key(ImageOwner::EntOwn, &format!("{w}/{n}")),
+            shape(w),
+            |t, layer| {
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: t,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: layer,
                         },
-                        &texels(n),
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(16),
-                            rows_per_image: Some(4),
-                        },
-                        wgpu::Extent3d {
-                            width: 4,
-                            height: 4,
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                },
-            ));
-        }
-        assert_eq!(handles[4].layer(), 4);
-        let bucket = handles[0].bucket() as usize;
-        let texture = &b.arrays[bucket].0;
-        assert_eq!(texture.depth_or_array_layers(), 8);
-        // the fixed images' three buckets and the grown one
-        let usage = Usage {
-            buckets: 4,
-            layers: 3 + 1 + 1 + 5,
-            capacity: 4 + 4 + 4 + 8,
-            bytes: 3 * 4 + 2 * 4096 + 5 * 64,
-            capacity_bytes: 4 * 4 + 2 * 4 * 4096 + 8 * 64,
-        };
-        assert_eq!(b.usage(), usage);
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &texels(n, w),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(w * 4),
+                        rows_per_image: Some(w),
+                    },
+                    wgpu::Extent3d {
+                        width: w,
+                        height: w,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            },
+        )
+    }
+
+    /// Asserts that the first `n` layers of `w` x `w` `texture` hold
+    /// [`texels`]`(0..n, w)`.
+    fn assert_layers(
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        texture: &wgpu::Texture,
+        w: u32,
+        n: u32,
+    ) {
+        let row = (w * 4).next_multiple_of(256);
+        let layer_bytes = u64::from(row * w);
         let buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
-            size: 256 * 4 * 5,
+            size: layer_bytes * u64::from(n),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         let mut enc = device.create_command_encoder(&Default::default());
-        for layer in 0..5u32 {
+        for layer in 0..n {
             enc.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo {
                     texture,
@@ -676,14 +729,14 @@ mod tests {
                 wgpu::TexelCopyBufferInfo {
                     buffer: &buf,
                     layout: wgpu::TexelCopyBufferLayout {
-                        offset: u64::from(layer) * 256 * 4,
-                        bytes_per_row: Some(256),
-                        rows_per_image: Some(4),
+                        offset: u64::from(layer) * layer_bytes,
+                        bytes_per_row: Some(row),
+                        rows_per_image: Some(w),
                     },
                 },
                 wgpu::Extent3d {
-                    width: 4,
-                    height: 4,
+                    width: w,
+                    height: w,
                     depth_or_array_layers: 1,
                 },
             );
@@ -693,17 +746,76 @@ mod tests {
         slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let data = slice.get_mapped_range().unwrap();
-        for n in 0..5usize {
-            let want = texels(n as u8);
-            for row in 0..4 {
-                let at = n * 1024 + row * 256;
-                assert_eq!(
-                    &data[at..at + 16],
-                    &want[row * 16..row * 16 + 16],
-                    "layer {n} row {row}"
+        let (row, w) = (row as usize, w as usize);
+        for i in 0..n as usize {
+            let want = texels(i as u8, w as u32);
+            for y in 0..w {
+                let at = i * row * w + y * row;
+                assert!(
+                    data[at..at + w * 4] == want[y * w * 4..(y + 1) * w * 4],
+                    "layer {i} row {y}"
                 );
             }
         }
+    }
+
+    #[test]
+    fn grown_bucket_keeps_its_layers() {
+        let Some((device, queue)) = test_device() else {
+            return;
+        };
+        let mut b = test_buckets(&device, &queue);
+        let handles: Vec<Handle> = (0..5)
+            .map(|n| place(&mut b, (&device, &queue), n, 4))
+            .collect();
+        assert_eq!(handles[4].layer(), 4);
+        let texture = &b.arrays[handles[0].bucket() as usize].0;
+        assert_eq!(texture.depth_or_array_layers(), 8);
+        // the fixed images' three buckets and the grown one
+        let usage = Usage {
+            buckets: 4,
+            layers: 3 + 1 + 1 + 5,
+            capacity: 4 + 4 + 4 + 8,
+            bytes: 3 * 4 + 2 * 4096 + 5 * 64,
+            capacity_bytes: 4 * 4 + 2 * 4 * 4096 + 8 * 64,
+        };
+        assert_eq!(b.usage(), usage);
+        assert_layers((&device, &queue), texture, 4, 5);
+    }
+
+    /// A load's fit shrinks a bucket with a MiB or more spare to its
+    /// layers in use, their texels kept, once a reset, and leaves the rest;
+    /// the next image of a fitted shape doubles its bucket.
+    #[test]
+    fn fit_shrinks_buckets_with_a_mib_spare_to_their_use() {
+        let Some((device, queue)) = test_device() else {
+            return;
+        };
+        let gpu = (&device, &queue);
+        let mut b = test_buckets(&device, &queue);
+        // 1 MiB a layer: 5 of 8 leaves 3 MiB spare; 4 x 4 leaves 192 bytes
+        let big: Vec<Handle> = (0..5).map(|n| place(&mut b, gpu, n, 512)).collect();
+        let small = place(&mut b, gpu, 0, 4);
+        for n in 1..5 {
+            place(&mut b, gpu, n, 4);
+        }
+        b.clear_dirty();
+        let before = b.fit(&device, &queue).expect("the load's first fit");
+        assert_eq!((before.layers, before.capacity), (15, 28));
+        let after = b.usage();
+        assert_eq!((after.layers, after.capacity), (15, 25));
+        assert!(b.dirty(), "the tables group binds the old arrays");
+        let texture = &b.arrays[big[0].bucket() as usize].0;
+        assert_eq!(texture.depth_or_array_layers(), 5);
+        assert_layers(gpu, texture, 512, 5);
+        let layers = |h: Handle| b.arrays[h.bucket() as usize].0.depth_or_array_layers();
+        assert_eq!(layers(small), 8);
+        assert_eq!(b.fit(&device, &queue), None);
+        place(&mut b, gpu, 5, 512);
+        assert_eq!(
+            b.arrays[big[0].bucket() as usize].0.depth_or_array_layers(),
+            10
+        );
     }
 
     /// A BC1 bucket with a full mip chain down to 1x1 grows without a

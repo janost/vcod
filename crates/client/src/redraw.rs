@@ -219,9 +219,11 @@ impl App {
                 console::log::print(&line);
             }
         }
-        if vcod_common::laps::loading()
-            && (self.digest_time().is_some() || self.session.cod4_in_game())
-        {
+        let in_game = self.digest_time().is_some() || self.session.cod4_in_game();
+        if in_game && let Some(r) = &mut self.renderer {
+            r.finish_load();
+        }
+        if vcod_common::laps::loading() && in_game {
             vcod_common::laps::span(frame_start, || "the first frame in game".into());
             vcod_common::laps::end_load();
             vcod_common::laps::trim_heap();
