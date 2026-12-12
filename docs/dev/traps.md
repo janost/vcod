@@ -130,6 +130,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   say so with `@early_depth_test(greater_equal)` (the
   `SHADER_EARLY_DEPTH_TEST` feature; strip the attribute where the
   device lacks it) and draw nearest first. cod4-client-perf.md 47.
+- A flat varying is per lane to RADV's compiler: a pixel wave holds
+  several primitives. A table read at a flat index in a fragment stage is
+  a per-lane load, and each image read by a handle a loop. Read the
+  record in the vertex stage and hand its fields on flat
+  (`cod2_world.wgsl`'s `load_flat`). cod4-client-perf.md 54.8.
 
 ### Net
 
