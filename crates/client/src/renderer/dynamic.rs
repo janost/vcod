@@ -305,16 +305,44 @@ pub(super) fn ent_join(
     }
 }
 
+/// What a depth prepass draw of one surface reads beside its geometry and
+/// instance ([`prepass_reads`]); a join draws with its first surface's.
+pub(super) type PrepassReads = (bool, Option<(u32, u32)>);
+
+/// [`PrepassReads`] of a surface on `skin` whose skin image is `image`:
+/// its first stage's cull bit (`cull_of` a stage pipeline's) and, under
+/// [`Depth::FloatZ`] where the stage alpha tests (`fs_floatz`), the
+/// record's stage row and image. The depth-only pipeline has no fragment
+/// stage, and `fs_floatz` reads neither without the test, so there the
+/// cull bit is all.
+pub(super) fn prepass_reads(
+    skin: &EntSkin,
+    image: Handle,
+    cull_of: impl Fn(usize) -> bool,
+    depth: Depth,
+) -> PrepassReads {
+    let Some(st) = skin.stages.first() else {
+        return (false, None);
+    };
+    let cut = (st.cut && matches!(depth, Depth::FloatZ)).then(|| {
+        let r = ent_record(0, st.slot, st, image);
+        (r.stage, r.image)
+    });
+    (cull_of(st.pipeline), cut)
+}
+
 /// The depth prepass's draw at `surfs[k]` (`(instance, surface)` entries,
 /// sorted when `joins`): with `joins`, the instance's next rigid surfaces
-/// whose indices follow on join it, and [`prepass_instances`] repeats them
-/// over the next instances. `surfaces` and `skins` are the instance's
-/// model's; `model_of` is an instance's model.
+/// whose indices follow on and whose `reads` (a surface's
+/// [`prepass_reads`]) match join it, and [`prepass_instances`] repeats
+/// them over the next instances. `surfaces` and `skins` are the
+/// instance's model's; `model_of` is an instance's model.
 pub(super) fn prepass_join(
     surfs: &[(u32, u32)],
     k: usize,
     (surfaces, skins): (&[VmSurface], &[Rc<EntSkin>]),
     model_of: impl Fn(u32) -> usize,
+    reads: impl Fn(u32) -> PrepassReads,
     joins: bool,
 ) -> EntJoin {
     let rigid = |skin: &EntSkin| skin.stages.first().is_some_and(|st| st.rigid);
@@ -323,12 +351,14 @@ pub(super) fn prepass_join(
     let mut end = surf.first_index + surf.index_count;
     let mut n = 1;
     if joins && rigid(&skins[s as usize]) {
+        let first = reads(s);
         while let Some(&(i2, s2)) = surfs.get(k + n)
             && i2 == i
             && let Some(next) = surfaces.get(s2 as usize)
             && rigid(&skins[s2 as usize])
             && next.base_vertex == surf.base_vertex
             && next.first_index == end
+            && reads(s2) == first
         {
             end += next.index_count;
             n += 1;
