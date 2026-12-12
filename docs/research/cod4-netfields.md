@@ -1173,16 +1173,30 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   VERIFIED (the instructions). All of these words lie in the 0x1b1bdc
   bytes the gamestate clears from 0xc5f930 (14), and so do `cl.cmds` and
   `cl.cmdNumber`. VERIFIED (the addresses).
-- **The time.** `CL_SetCGameTime` (0x45c440) writes `cl.serverTime` only
-  in state 9: `cls.realtime` (0x956e98) plus the delta (0xc628dc), raised
-  to 0xc628d4 when below it, which then takes it (0x45c54c..0x45c578). In
-  state 8 it only runs `CL_FirstSnapshot` once a snapshot is in
-  (0x45c485..0x45c49a), which moves to 9 (14.3.2). VERIFIED (the
-  instructions). So from a gamestate to the level's first snapshot each
-  frame's cmd is stamped 0 with weapon 0, offhand 0 and a zero view; from
-  then on the stamp never runs back, and repeats on a frame under a
-  millisecond, at the 5 s cap and while the delta's hold keeps it.
-  VERIFIED (the instructions above).
+- **The time.** Five instructions store `cl.serverTime` (0xc628d0):
+  `CL_SetCGameTime` (0x45c440) in state 9 stores `cls.realtime`
+  (0x956e98) plus the delta (0xc628dc), raised to 0xc628d4 when below it,
+  which then takes it (0x45c54c..0x45c578); `CL_FirstSnapshot` (0x45c250)
+  stores the snapshot's time in both (0x45c298, 0x45c29d);
+  `CL_AdjustTimeDelta`'s reset, past 500 ms off, does too (0x45c168..
+  0x45c183); and 0x45c42d. VERIFIED (the instructions). `CL_FirstSnapshot`
+  runs from state 8 once a snapshot is in (0x45c485..0x45c49a, 14.3.2), in
+  state 9 when `cl.snap.serverTime` (0xc5f940) is below the last frame's
+  (0xc628d8) and 0x571a90 returns 0 (0x45c4eb..0x45c515; else it prints
+  `cl->snap.serverTime < cl->oldFrameServerTime`, 0x6cf000), and in state
+  9 from 0x44b565 (in `CG_MapRestart`). VERIFIED (the instructions and
+  the string). So from a gamestate to the level's first snapshot each
+  frame's cmd is stamped 0, with weapon 0, offhand 0 and a zero view.
+  Later the stamp holds still at the 5 s cap and while 0xc628d4 holds it,
+  and runs back when a reset or `CL_FirstSnapshot` pegs it to an older
+  snapshot. VERIFIED (the instructions above). That 0x45c42d is the
+  timedemo's frame clock is INFERRED.
+- **The build.** The server's addresses here are `cod4_lnxded`'s (md5
+  in docs/dev/reverse-engineering.md). Its text matches the older
+  `cod4_lnxded-bin` at these functions, but the strings below sit 0xe0
+  lower there and `svs.time` (0x90b4204 here) at 0x90b4004. VERIFIED
+  (objdump of both: 0x8172840 pushes 0x8230600 in one and 0x8230520 in
+  the other, 0x816dedb reads 0x90b4204 and 0x90b4004).
 - **The server's enter-world.** `SV_UserMove` (0x8172560) for a client at
   state 3 (`cmp DWORD PTR [eax],0x3` at 0x817278a) prints `Going from
   CS_CLIENTLOADING to CS_ACTIVE for %s` (0x8230600), stores 4
@@ -1206,20 +1220,28 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   replaces it with its first cmd, whatever the old level's was. VERIFIED
   (the instructions above).
 - **Ahead of the server.** `SV_ClientThink` refuses a cmd more than
-  20000 ms past `svs.time` (0x90b4204): `cmp eax,0x4e20` and `jg` at
+  20000 ms past `svs.time` (0x90b4204, read at 0x816dedb): `cmp eax,0x4e20` and `jg` at
   0x816dee5..0x816deea to the `Invalid command time %i from client %s,
   current server time is %i` line (0x82305bc). VERIFIED (the
   instructions and the string). A cmd exactly 20000 ms ahead is taken.
 - **Equal stamps.** The server thinks the first cmd of a stamp and skips
-  the rest (the `jle` above). VERIFIED (the instructions). A frame whose
-  stamp repeats sends its keys in a cmd the server never runs; at 60 fps
-  and more that is only the cap and the hold. INFERRED (the rule above).
+  the rest, and a stamp at or behind the last thought (one run back) the
+  same (the `jle` above). VERIFIED (the instructions). A frame whose stamp
+  repeats sends its keys in a cmd the server never runs. `CL_CreateCmd`
+  ORs the one-shot buttons at 0xc84fd0 into each cmd and clears them
+  (0x463ad1..0x463aeb), so a one-shot press on such a frame never runs.
+  VERIFIED (the instructions). vcod's one-shots (`Cod4Input::take_extra`:
+  the night vision and action slot bits) ride each frame's cmd the same
+  way since this section; before, a frame with no new stamp made no cmd
+  and they waited for the next. That `take_extra` stands for 0xc84fd0 is
+  INFERRED.
 - So after a gamestate the client's first move carries stamp-0 cmds,
   takes it into the world with 0 as its last thought, and the server
   thinks no cmd until the level's first snapshot starts the client's
   clock. VERIFIED (the instructions above).
 - vcod: a gamestate clears `Conn::last_cmd` with the ring, and the
-  session's view, `delta_angles` and the cmd's weapon and offhand
+  session's view, its kick (`Cod4Kick`, INFERRED to be the floats 0x40
+  past the view), `delta_angles` and the cmd's weapon and offhand
   (`Cod4Input::new_gamestate`, which also makes the level's first own
   playerstate a respawn). `Cod4Session::live_frame` makes a cmd each
   frame from state 8 at `cmd_time()`, 0 until the level's first
@@ -1227,14 +1249,17 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   level's snapshot (`level_snapshot`), as do `held_primaries`,
   `action_slot`, `own_client`, `own_team`, `perf_aim` and `players`.
   Prediction skips a cmd at or before the predicted `commandTime`, as
-  the server skips it. vcod-server's `user_move` takes a primed client's
+  the server skips it, and takes as `oldcmd` the first cmd of the
+  snapshot's stamp. Nothing in vcod's cmd path assumes the stamp only
+  rises; `ServerClock`'s first snapshot re-pegs as retail's does. vcod-server's `user_move` takes a primed client's
   first cmd as its `last_cmd_time` before `enter_world`, and refuses a
   cmd only past 20000 ms ahead. Tests:
   `cod4_live_map_change_after_a_silence_enters_the_world` (the cmds
   before the level's first snapshot are stamped 0; no cmd the server
   thinks runs a frame past its time) and
-  `a_primed_clients_first_cmd_is_its_last_thought`. VERIFIED (the
-  tests).
+  `a_primed_clients_first_cmd_is_its_last_thought`,
+  `a_repeated_stamp_runs_once` and `the_old_cmd_is_the_first_of_its_stamp`.
+  VERIFIED (the tests).
 - vcod departs: retail's prediction of a repeated stamp was not read;
   that `CG_PredictPlayerState` skips it as Q3's does is INFERRED.
 
