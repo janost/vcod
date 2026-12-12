@@ -1859,6 +1859,10 @@ fn cod1_vc_shadows_entity_casters_shot() {
         shader_time: None,
         lod_scale: 0.0,
     }];
+    // both shots darken with the sun keep, which lands a busy machine's
+    // frames after the first shadowed one
+    draw_view(&mut r, eye, yaw);
+    r.wait_for_sun_keep();
     let mut shot = |casters: &[DynamicModelInstance]| {
         r.set_dynamic_models(casters);
         // the static shadow layer fills a slice a frame
