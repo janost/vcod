@@ -412,3 +412,37 @@ both in the harness.
    limit plus 150 s, as the soak's already was (180 s for the sweep). The
    2026-10-27 run (section 2) set `VCOD_SWEEP_LEVEL_SECS=180` by hand.
 
+
+## 7. No client spawn on objective gametypes (2026-12-12)
+
+The December sweeps at `VCOD_SWEEP_JOBS=3` read "client spawn: no" on 75
+to 83 of 126 pairs: sd, sab, dom and koth on most maps, never war or dm.
+The 2026-10-27 run (section 2) ran one map a process. The column read
+true: a client bug, which the harness's server brought out.
+
+1. Alone (`VCOD_SWEEP_MAPS=mp_backlot`, `VCOD_SWEEP_JOBS=1`) every pair
+   of mp_backlot spawned. With mp_backlot, mp_bloc and mp_bog at three
+   jobs, mp_backlot and mp_bog failed sd to koth and mp_bloc passed; a
+   second run (war, dm, sd) failed sd on all three.
+2. On a failing pair the client took the new level's gamestate and its
+   connection went to `CA_ACTIVE`, but vcod-server held its slot at
+   `CS_PRIMED` for the rest of the rotation: its reliable commands came
+   in, no move with a cmd did, so no snapshot went out and nothing
+   spawned. The team and class menus never opened.
+3. Before the change the server thread sent nothing for 7 to 8 s while
+   the client still played the old level; at war to dm no gap passed
+   2 s (the client's acknowledges, read every 2 s). VERIFIED (the
+   diagnostics). That frame loads the next level, and the in-process
+   server sends `loadingnewmap` only after it, where vcod-server's
+   binary sends it before the load (`Cod4Server::set_net_now`).
+   INFERRED (the code). What the frame spent the 7 s on was not traced.
+4. The client's cmd stamp stops 5000 ms past the newest snapshot
+   (cod4-netfields.md 14), and vcod makes a cmd only when the stamp
+   passes the last one's. After the gamestate the session's clock still
+   came from the old level's snapshots, so no cmd was made and no move
+   went. Retail's gamestate clears `cl`, the clock and the snapshot the
+   cap reads included (cod4-netfields.md 14.3.2).
+5. Fixed in the client: the gamestate clears the session's clock, and
+   the clock and `spawn()` read only a snapshot read since it. `spawn()`
+   had also read the old level's last snapshot after a gamestate, so a
+   level could read as spawned on the body of the level before it.

@@ -48,6 +48,7 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             s.take_commands();
             changes.extend(s.take_map_change());
+            answer_menus(&mut s);
             let up = s.spawn().is_some();
             if up && spawns.len() == changes.len() {
                 spawns.push(s.map_name());
@@ -73,6 +74,96 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
     assert_eq!(
         spawns,
         [Some("mp_crash".to_string()), Some("mp_backlot".to_string())]
+    );
+}
+
+/// The join's menu answers go once (`MenuJoin`): a later level's team
+/// and class menus are answered here.
+fn answer_menus(s: &mut Cod4Session) {
+    let (Some(open), Some(gs)) = (s.menus.open(), s.gamestate().cloned()) else {
+        return;
+    };
+    let pick = ["allies", "assault_mp,0"]
+        .iter()
+        .find_map(|r| open.responses.iter().position(|x| x == r));
+    if let Some(cmd) = pick.and_then(|i| s.menus.choose(i, &gs)) {
+        s.command(&cmd);
+    }
+}
+
+/// The server goes quiet for 6 s under a spawned client, then loads the
+/// next level: the client's cmd clock ran into its cap, 5 s past the old
+/// level's last snapshot, before the gamestate came. The gamestate clears
+/// that clock, so the client still makes the move that takes it into the
+/// world, and spawns there (cod4-netfields.md 14.3.2).
+#[test]
+fn cod4_live_map_change_after_a_silence_enters_the_world() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
+    use vcod_server::engine::GameModule;
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let _live = live_slot();
+    let mut sv = Cod4Server::new(
+        Cod4Config {
+            map: "mp_crash".into(),
+            gametype: "war".into(),
+            hostname: "vcod".into(),
+            max_clients: 4,
+        },
+        7,
+    );
+    sv.load(Some(&install)).unwrap();
+    let spawned_once = Arc::new(AtomicBool::new(false));
+    let flag = spawned_once.clone();
+    // The quiet has started; the map has gone.
+    let (mut quiet, mut changed) = (false, false);
+    let spawns = run_held(
+        &mut sv,
+        move |addr| {
+            let join = MenuJoin {
+                team: Some("allies".into()),
+                class: Some("assault_mp,0".into()),
+            };
+            let mut s = Cod4Session::connect(addr, "joiner", Cp::Bare, join).unwrap();
+            let t0 = clk_now();
+            // The gamestates read past the join's, at each level's spawn.
+            let mut spawns = Vec::new();
+            while since(t0) < Duration::from_secs(60) && spawns.len() < 2 {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                s.take_commands();
+                s.take_map_change();
+                answer_menus(&mut s);
+                let level = s.gamestate_count();
+                if s.spawn().is_some() && spawns.last() != Some(&level) {
+                    spawns.push(level);
+                    flag.store(true, Ordering::Relaxed);
+                }
+                clk_sleep(Duration::from_millis(16));
+            }
+            s.disconnect();
+            spawns
+        },
+        |sv, now, next| {
+            if !quiet && spawned_once.load(Ordering::Relaxed) {
+                // No frame, so no snapshot, for 6 s.
+                quiet = true;
+                *next = now + Duration::from_secs(6);
+            } else if quiet && !changed {
+                changed = true;
+                sv.core.console.push_back("map mp_crash".into());
+                Cod4Game::drain_console(sv, now);
+                *next = now;
+            }
+            true
+        },
+    );
+    assert_eq!(
+        spawns,
+        [0, 1],
+        "the client spawns on the level after the quiet"
     );
 }
 

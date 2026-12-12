@@ -254,11 +254,11 @@ impl Cod4Session {
         );
     }
 
-    /// Our own playing body in the newest snapshot (`pm_type` normal, not
-    /// following): its origin and weapon, as a line.
+    /// Our own playing body in the newest snapshot of the level
+    /// (`pm_type` normal, not following): its origin and weapon, as a line.
     pub fn spawn(&self) -> Option<String> {
         let gs = self.gamestate()?;
-        let ps = &self.client().snapshots.last()?.ps;
+        let ps = &self.level_snapshot()?.ps;
         let u = |n: &str| ps.get(n).unwrap_or(0);
         if u("clientNum") != gs.client_num as u32 || u("otherFlags") & 2 != 0 || u("pm_type") != 0 {
             return None;

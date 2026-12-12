@@ -273,6 +273,10 @@ pub struct Cod4Session {
     cmd_last: i32,
     /// Snapshots the cmd clock has slewed on.
     cmd_snaps: usize,
+    /// Snapshots read before the newest gamestate: the level's own start
+    /// past it. The gamestate clears `cl` (cod4-netfields.md 14.3.2), so
+    /// the last level's snapshots give no clock.
+    gamestate_snaps: usize,
     /// Gamestates read since the join, and the count the level last took
     /// ([`Self::take_map_change`]); the map the world was loaded for.
     gamestates: u32,
@@ -420,6 +424,7 @@ impl Cod4Session {
             cmd_delta: None,
             cmd_last: i32::MIN,
             cmd_snaps: 0,
+            gamestate_snaps: 0,
             gamestates: 0,
             level_gamestates: 0,
             loaded_map: None,
@@ -584,6 +589,14 @@ impl Cod4Session {
 
     pub fn client(&self) -> &Client {
         source_client(&self.source)
+    }
+
+    /// The newest snapshot, once one came since the newest gamestate.
+    pub fn level_snapshot(&self) -> Option<&Snapshot> {
+        let c = self.client();
+        (c.total_snapshots() > self.gamestate_snaps)
+            .then(|| c.snapshots.last())
+            .flatten()
     }
 
     pub fn gamestate(&self) -> Option<&Gamestate> {
@@ -863,17 +876,29 @@ impl Cod4Session {
                     }
                     conn.no_delta = rec.waiting;
                 }
+                // The snapshots read past each op, so a gamestate knows
+                // how many came before it.
+                let mut after = got
+                    .iter()
+                    .flat_map(|r| &r.parsed.ops)
+                    .filter(|o| matches!(o, Op::Snapshot(_)))
+                    .count();
                 for r in &got {
                     for op in &r.parsed.ops {
                         match op {
                             Op::Gamestate => {
                                 self.gamestates += 1;
+                                self.gamestate_snaps = conn.client.total_snapshots() - after;
+                                self.cg_time = None;
                                 // `cl` is cleared: nothing goes until the
                                 // level is up.
                                 self.packet_due = false;
                                 self.pending.clear();
                             }
-                            Op::Snapshot(_) => self.snap_at_ms = now_ms,
+                            Op::Snapshot(_) => {
+                                after -= 1;
+                                self.snap_at_ms = now_ms;
+                            }
                             Op::ServerCommand { text, .. } => {
                                 log::debug!(
                                     "cod4: server command {}",
@@ -903,7 +928,7 @@ impl Cod4Session {
             if let Some(t) = d.frame(now_ms.floor() as i32) {
                 self.cg_time = Some(t);
             }
-        } else if let Some(new) = self.client().snapshots.last() {
+        } else if let Some(new) = self.level_snapshot() {
             let snaps = &self.client().snapshots;
             let prev = snaps
                 .len()

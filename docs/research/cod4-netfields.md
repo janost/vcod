@@ -1106,6 +1106,33 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   cmd's. That it is the clock's slew after the new level's first
   snapshot is INFERRED (not traced).
 
+#### 14.3.2 The cmd clock after a gamestate
+
+- **Retail.** The gamestate's `memset` of 0x1b1bdc bytes from 0xc5f930
+  (0x473d0e..0x473d1a, 14) covers `cl.serverTime` (0xc628d0) and the
+  word the cmd stamp's 5000 ms cap reads, 0xc5f940 (0x463a7b, 14). So
+  after a gamestate the stamp starts from 0, with no old level's
+  snapshot to cap it, and `CL_CreateNewCommands` makes a cmd every frame
+  from state 8 (14, 14.3), so the first move that takes a primed client
+  into the world goes on the cgame's first frame. VERIFIED (the
+  instructions); that 0xc5f940 is `cl.snap.serverTime` is INFERRED.
+- **vcod before the fix.** `Cod4Session` kept the old level's snapshots
+  across the gamestate and took its clock from the newest, and it makes a
+  cmd only when the stamp passes the last cmd's. A client that played on
+  past the old level's last snapshot for 5 s, its stamp stuck at the cap,
+  made no cmd on the new level, so vcod-server held it at `CS_PRIMED`,
+  sent no snapshot and the client never spawned. VERIFIED (the sweep's
+  diagnostics, cod4-map-sweep.md 7).
+- **vcod.** A gamestate clears the session's clock, and the clock and
+  `Cod4Session::spawn` read only a snapshot read since it
+  (`Cod4Session::level_snapshot`); before one the cmd takes the last
+  cmd's time plus 1 ms, as before the first snapshot of a join. Gate:
+  `play::cod4::tests::join::cod4_live_map_change_after_a_silence_enters_the_world`
+  (6 s of server silence, then `map mp_crash`; it fails without the
+  clear). VERIFIED (the test). vcod still makes no cmd on a frame whose
+  stamp does not pass the last cmd's, where retail makes one each frame.
+  INFERRED (the code).
+
 ### 14.4 A snapshot off a base the client no longer holds
 
 - **The refusals.** For a base above 0, `CL_ParseSnapshot` (0x473710)

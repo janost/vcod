@@ -1467,6 +1467,13 @@ otherwise.
   (2.1.1). The engine mirrors 90 dvars; `scr_*` and `ui_*` are there only
   once a script makes them (2.1.2), so a probe level's slots differ from
   the stock `war`'s.
+- A gamestate keeps the old level's snapshots in `Client::snapshots`
+  until the new level's come. Read the level through
+  `Cod4Session::level_snapshot`, as the cmd clock and `spawn()` do: a
+  clock off the old level's newest snapshot stopped the cmds that take a
+  primed client into the world, and a test reading `snapshots.last()`
+  for a spawn on the new level passed on the old level's body
+  (`cod4-netfields.md` 14.3.2).
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
   `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1
