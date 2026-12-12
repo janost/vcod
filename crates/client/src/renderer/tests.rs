@@ -2198,6 +2198,7 @@ fn ent_skin(stages: usize) -> Rc<EntSkin> {
         prepass: true,
         floatz: false,
         rigid: true,
+        cut: false,
     };
     Rc::new(EntSkin {
         stages: vec![st; stages],
@@ -2505,10 +2506,11 @@ fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
     let two = Rc::new(two);
     let skins = vec![two; 2];
     let one_model = |_| 0;
+    let same = |_| (false, None);
     // (instance, surface)
     let surfs = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (3, 0)];
     let draw = |k, model_of: &dyn Fn(u32) -> usize, joins| {
-        let j = prepass_join(&surfs, k, (&surfaces, &skins), model_of, joins);
+        let j = prepass_join(&surfs, k, (&surfaces, &skins), model_of, same, joins);
         let (a, recs) = join_args(&skins[0], &j, Depth::Prepass);
         (j.items, a, recs)
     };
@@ -2536,7 +2538,7 @@ fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
     };
     s.stages[0].rigid = false;
     soft[0] = Rc::new(s);
-    let j = prepass_join(&surfs, 0, (&surfaces, &soft), one_model, true);
+    let j = prepass_join(&surfs, 0, (&surfaces, &soft), one_model, same, true);
     assert_eq!(
         (j.items, j.indices),
         (1, 0..6),
@@ -2547,6 +2549,78 @@ fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
     assert_eq!(
         prepass_instances(&surfs, (4, 1), |i| usize::from(i == 3)),
         1
+    );
+}
+
+/// A prepass join draws with its first surface's cull bit and, under
+/// floatZ where the stage alpha tests, its stage row and image, so
+/// touching surfaces join only where those match: a cull change breaks
+/// both prepasses, a stage or image change floatZ's where either cuts.
+#[test]
+fn a_prepass_join_breaks_where_the_cull_stage_or_cut_image_differs() {
+    use crate::entity_material::StageImage;
+    use crate::renderer::image_buckets::Handle;
+    let surfaces = [vm_surface(0, 6, 0, 0), vm_surface(6, 3, 0, 1)];
+    let images = [Handle(3), Handle(4)];
+    let skin = |pipeline, slot, image, cut| {
+        let Ok(mut s) = Rc::try_unwrap(ent_skin(1)) else {
+            unreachable!("a new skin has one owner")
+        };
+        let st = &mut s.stages[0];
+        (st.pipeline, st.slot, st.image, st.cut) = (pipeline, slot, image, cut);
+        Rc::new(s)
+    };
+    // pipeline 1 culls
+    let cull_of = |p: usize| p == 1;
+    let surfs = [(0, 0), (0, 1)];
+    let items = |skins: &[Rc<EntSkin>], depth| {
+        let reads = |s: u32| {
+            let image = images[surfaces[s as usize].skin];
+            prepass_reads(&skins[s as usize], image, cull_of, depth)
+        };
+        prepass_join(&surfs, 0, (&surfaces, skins), |_| 0, reads, true).items
+    };
+    // (depth-only draws' items, floatZ draws' items)
+    let both = |a: Rc<EntSkin>, b: Rc<EntSkin>| {
+        let skins = [a, b];
+        (items(&skins, Depth::Prepass), items(&skins, Depth::FloatZ))
+    };
+    let own = StageImage::Own(Handle(9));
+    let one = skin(0, 1, own, true);
+    assert_eq!(both(one.clone(), one), (2, 2), "all match");
+    let from_skin = skin(0, 1, StageImage::Skin, true);
+    assert_eq!(
+        both(from_skin.clone(), from_skin),
+        (2, 1),
+        "the skin images differ"
+    );
+    assert_eq!(
+        both(skin(0, 1, own, true), skin(1, 1, own, true)),
+        (1, 1),
+        "culled after two-sided"
+    );
+    assert_eq!(
+        both(skin(1, 1, own, false), skin(0, 1, own, false)),
+        (1, 1),
+        "two-sided after culled"
+    );
+    assert_eq!(
+        both(skin(0, 1, own, true), skin(0, 2, own, true)),
+        (2, 1),
+        "another stage row"
+    );
+    assert_eq!(
+        both(skin(0, 1, own, false), skin(0, 2, own, true)),
+        (2, 1),
+        "the next one cuts"
+    );
+    assert_eq!(
+        both(
+            skin(0, 1, StageImage::Skin, false),
+            skin(0, 2, StageImage::Skin, false)
+        ),
+        (2, 2),
+        "no alpha test reads no stage or image"
     );
 }
 
