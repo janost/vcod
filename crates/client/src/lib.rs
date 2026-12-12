@@ -1225,6 +1225,16 @@ fn run() -> Result<()> {
             mapworld::load(&data)
         }
         .with_context(|| format!("cannot parse {path}"))?;
+        // A viewer is for looking at maps, broken ones included: say what
+        // the game would refuse and load it anyway.
+        if !cod2
+            && let Some(e) = props::static_model_error(
+                &bsp.entities,
+                net::protocol::install_protocol(&fs).is_uo(),
+            )
+        {
+            log::warn!("{map}: the game drops this map's load: {e}");
+        }
         vcod_common::laps::span(t0, || format!("{map}: read and parse"));
         Some((map.to_string(), bsp, MapSource::File { path, cod2 }))
     } else {
@@ -2308,6 +2318,16 @@ fn read_map(fs: &dyn AssetSource, map: &str) -> Result<MapWorld> {
     mapworld::find(fs, map).with_context(|| format!("cannot load map '{map}'"))
 }
 
+/// `CM_LoadMap`'s drop on a bad `misc_model` (CoDMP.exe 0x41f780,
+/// xmodel-v14-format.md 5.3.2.3): the engine's text, `\x15` marking it
+/// literal for `Com_Error`'s localization.
+fn static_model_drop(entities: &str, uo: bool) -> Result<()> {
+    match props::static_model_error(entities, uo) {
+        Some(e) => bail!("\u{15}{e}"),
+        None => Ok(()),
+    }
+}
+
 /// The serverinfo's map, its collision map and its props off `fs`: the
 /// CPU half of [`App::reload_live_map`].
 fn reread_live_map(
@@ -2419,6 +2439,7 @@ fn load_map(
 ) -> Result<Phase> {
     let mut laps = vcod_common::laps::Laps::new(format!("cod1 map {map}"));
     let bsp = read_map(fs, map)?;
+    static_model_drop(&bsp.entities, net.protocol().is_uo())?;
     laps.lap("bsp");
     // The ambient rides configstring 3 (docs/research/cod11-sound-system.md,
     // section 9); a fresh gamestate may have changed it.
@@ -5184,6 +5205,18 @@ mod tests {
             loader.step(&[], None, false, Instant::now()),
             loading::Action::Failed(couldnt_load("mp_nowhere"))
         );
+    }
+
+    /// A bad static model drops the load with the engine's own text, which
+    /// the error popup shows as it is (xmodel-v14-format.md 5.3.2.3).
+    #[test]
+    fn a_bad_static_model_drops_with_the_engines_text() {
+        let ents = "{\n\"classname\" \"misc_model\"\n\"model\" \"xmodel/crate\"\n\"modelscale_vec\" \"1 1 0\"\n}\n";
+        assert!(static_model_drop("", false).is_ok());
+        let e = static_model_drop(ents, false).unwrap_err();
+        // what the frame hands `disconnect` for a failed load
+        let reason = vcod_common::localize::Localized::default().message(&format!("{e:#}"));
+        assert_eq!(reason, "Static model [crate] has z scale of 0.0");
     }
 
     fn make_pk3(dir: &std::path::Path, file: &str, entries: &[(&str, &[u8])]) {

@@ -140,7 +140,7 @@ pub fn rotation(angles: Vec3) -> Mat3 {
 
 /// A scale key's value as retail keeps it, zero included: CoDMP.exe's and
 /// `cod_lnxded`'s key reads test none for 0, the clip loader does
-/// ([`zero_clip_scale`], xmodel-v14-format.md 5.3.2.1). A
+/// ([`static_model_error`], xmodel-v14-format.md 5.3.2.1). A
 /// non-finite one, which Rust's parse takes and the C reads do not, is 1.
 fn finite_or_one(v: f32) -> f32 {
     if v.is_finite() { v } else { 1.0 }
@@ -191,13 +191,7 @@ pub fn placements(entities: &str) -> Vec<Placement> {
             .map_or([uniform; 3], |v| v.map(finite_or_one));
         let mut clip_scale = [1.0; 3];
         for (k, v) in &pairs {
-            if k.eq_ignore_ascii_case("modelscale_vec") {
-                if let Some(v) = bsp::parse_vec3(v) {
-                    clip_scale = v.map(finite_or_one);
-                }
-            } else if k.eq_ignore_ascii_case("modelscale") {
-                clip_scale = [finite_or_one(crate::text::atof(v) as f32); 3];
-            }
+            clip_scale_key(&mut clip_scale, k, v);
         }
         let precalc = e
             .get("lightingprecalc")
@@ -219,19 +213,90 @@ pub fn placements(entities: &str) -> Vec<Placement> {
     out
 }
 
-/// The text the CoD1 clip map load drops with for a `misc_model` whose clip
-/// scale has an axis at 0: the first such placement in entity order, x
-/// before y before z, the model named without `xmodel/`. Every engine's
-/// loader tests it before it loads the model (xmodel-v14-format.md 5.3.2.1).
-pub fn zero_clip_scale(entities: &str) -> Option<String> {
-    placements(entities).iter().find_map(|p| {
-        let axis = p.clip_scale.to_array().iter().position(|&s| s == 0.0)?;
-        Some(format!(
-            "Static model [{}] has {} scale of 0.0",
-            p.model,
-            ["x", "y", "z"][axis]
-        ))
-    })
+/// One pair's turn at the clip map's scale: `modelscale_vec` and
+/// `modelscale` both write all three axes, so the later key wins
+/// (xmodel-v14-format.md 5.3.2.2). False for any other key.
+fn clip_scale_key(scale: &mut [f32; 3], key: &str, value: &str) -> bool {
+    if key.eq_ignore_ascii_case("modelscale_vec") {
+        if let Some(v) = bsp::parse_vec3(value) {
+            *scale = v.map(finite_or_one);
+        }
+    } else if key.eq_ignore_ascii_case("modelscale") {
+        *scale = [finite_or_one(crate::text::atof(value) as f32); 3];
+    } else {
+        return false;
+    }
+    true
+}
+
+/// The text the CoD1 clip map load drops with on a bad `misc_model`, as
+/// every engine's `CM_LoadMap` pass and its loader test it
+/// (xmodel-v14-format.md 5.3.2.3): each block whose `classname` is
+/// `misc_model` without case, in entity order, up to the first empty key or
+/// value, which ends the pass. The name is the `model` buffer past its
+/// seventh byte; then each clip scale axis at 0, x before y before z. `uo`
+/// takes United Offensive's name text, which adds the block's origin.
+pub fn static_model_error(entities: &str, uo: bool) -> Option<String> {
+    // The pass's `model` buffer: `{` clears only its first byte, so a value
+    // under eight bytes, or none, leaves the name an earlier block wrote.
+    // Retail's buffer starts as stack garbage; this one starts empty.
+    let mut buf: Vec<u8> = Vec::new();
+    for pairs in bsp::entity_block_pairs(entities) {
+        if let Some(b) = buf.first_mut() {
+            *b = 0;
+        }
+        let (mut tested, mut ended) = (false, false);
+        let mut origin = [0.0; 3];
+        let mut scale = [1.0; 3];
+        for (k, v) in &pairs {
+            if k.is_empty() || v.is_empty() {
+                ended = true;
+                break;
+            }
+            if clip_scale_key(&mut scale, k, v) {
+                continue;
+            }
+            if k.eq_ignore_ascii_case("classname") {
+                tested |= v.eq_ignore_ascii_case("misc_model");
+            } else if k.eq_ignore_ascii_case("model") {
+                // `strcpy`
+                let n = v.len() + 1;
+                if buf.len() < n {
+                    buf.resize(n, 0);
+                }
+                buf[..v.len()].copy_from_slice(v.as_bytes());
+                buf[v.len()] = 0;
+            } else if k.eq_ignore_ascii_case("origin")
+                && let Some(o) = bsp::parse_vec3(v)
+            {
+                origin = o;
+            }
+        }
+        if tested {
+            let name = buf.get(7..).unwrap_or_default();
+            let name = &name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())];
+            if name.is_empty() {
+                return Some(match uo {
+                    true => format!(
+                        "Invalid static model name @ {:.6} {:.6} {:.6}",
+                        origin[0], origin[1], origin[2]
+                    ),
+                    false => "Invalid static model name".to_string(),
+                });
+            }
+            if let Some(axis) = scale.iter().position(|&s| s == 0.0) {
+                return Some(format!(
+                    "Static model [{}] has {} scale of 0.0",
+                    String::from_utf8_lossy(name),
+                    ["x", "y", "z"][axis]
+                ));
+            }
+        }
+        if ended {
+            return None;
+        }
+    }
+    None
 }
 
 /// Scale, rotate, translate. Normals use the inverse-transpose (`R * S⁻¹`) so
@@ -773,9 +838,9 @@ impl Placed {
         let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
         for (p, model) in self.each() {
             let axis = rotation(p.angles) * Mat3::from_diagonal(p.clip_scale);
-            // a scale axis at 0, which the CoD1 server refuses before this
-            // (`zero_clip_scale`) and the client still loads: clip nothing
-            // (xmodel-v14-format.md 5.3.2.1)
+            // a scale axis at 0, which the CoD1 engines refuse before this
+            // (`static_model_error`) and only the tools still load: clip
+            // nothing (xmodel-v14-format.md 5.3.2.1)
             if axis.determinant() == 0.0 {
                 continue;
             }
@@ -1220,24 +1285,76 @@ mod tests {
         let ent = |model: &str, keys: &str| {
             format!("{{\n\"classname\" \"misc_model\"\n\"model\" \"xmodel/{model}\"\n{keys}}}\n")
         };
+        let err = |ents: &str| static_model_error(ents, false);
         let whole = ent("a", "\"modelscale\" \"1\"\n");
-        assert_eq!(zero_clip_scale(&whole), None);
+        assert_eq!(err(&whole), None);
         // the later key wins: `modelscale` restores the vec's zero axis
         let restored = ent("a", "\"modelscale_vec\" \"1 0 1\"\n\"modelscale\" \"2\"\n");
-        assert_eq!(zero_clip_scale(&restored), None);
+        assert_eq!(err(&restored), None);
         let flat = ent("b", "\"modelscale\" \"2\"\n\"modelscale_vec\" \"1 0 0\"\n");
         let zero = ent("c", "\"modelscale\" \"0\"\n");
         assert_eq!(
-            zero_clip_scale(&(whole.clone() + &flat + &zero)).as_deref(),
+            err(&(whole.clone() + &flat + &zero)).as_deref(),
             Some("Static model [b] has y scale of 0.0")
         );
         assert_eq!(
-            zero_clip_scale(&(zero + &flat)).as_deref(),
+            err(&(zero + &flat)).as_deref(),
             Some("Static model [c] has x scale of 0.0")
         );
         let not_a_model =
             "{\n\"classname\" \"script_model\"\n\"model\" \"xmodel/d\"\n\"modelscale\" \"0\"\n}\n";
-        assert_eq!(zero_clip_scale(not_a_model), None);
+        assert_eq!(err(not_a_model), None);
+    }
+
+    /// The pass reads the name seven bytes into a buffer that `{` clears
+    /// only the first byte of, tests blocks `placements` leaves out, and
+    /// stops at an empty token (xmodel-v14-format.md 5.3.2.3).
+    #[test]
+    fn the_clip_pass_tests_every_misc_model_block_it_reaches() {
+        let block = |keys: &str| format!("{{\n\"classname\" \"MISC_Model\"\n{keys}}}\n");
+        let err = |ents: &str| static_model_error(ents, false);
+        let seven = block("\"model\" \"xmodel/\"\n");
+        assert_eq!(err(&seven).as_deref(), Some("Invalid static model name"));
+        assert_eq!(
+            static_model_error(
+                &format!("{{\n\"origin\" \"1 -2 3.5\"\n{}", &seven[2..]),
+                true
+            )
+            .as_deref(),
+            Some("Invalid static model name @ 1.000000 -2.000000 3.500000")
+        );
+        // no `model`, nothing written before it
+        assert_eq!(
+            err(&block("")).as_deref(),
+            Some("Invalid static model name")
+        );
+        // an earlier block of any classname leaves its name behind
+        let spawn = "{\n\"classname\" \"mp_spawn\"\n\"model\" \"xmodel/airborne\"\n}\n";
+        let zero = "\"modelscale\" \"0\"\n";
+        assert_eq!(
+            err(&(spawn.to_string() + &block(zero))).as_deref(),
+            Some("Static model [airborne] has x scale of 0.0")
+        );
+        assert_eq!(
+            err(&(spawn.to_string() + &block(&format!("\"model\" \"*1\"\n{zero}")))).as_deref(),
+            Some("Static model [airborne] has x scale of 0.0")
+        );
+        // no `xmodel/` test: the first seven bytes go whatever they are
+        let path = block(&format!("\"model\" \"models/props/crate.md3\"\n{zero}"));
+        assert!(placements(&path).is_empty());
+        assert_eq!(
+            err(&path).as_deref(),
+            Some("Static model [props/crate.md3] has x scale of 0.0")
+        );
+        // an empty value ends the block, which is still tested, and the pass
+        let cut = block("\"model\" \"xmodel/a\"\n\"target\" \"\"\n\"modelscale\" \"0\"\n");
+        assert_eq!(err(&cut), None);
+        assert_eq!(
+            err(&(cut.clone() + &block(&format!("\"model\" \"xmodel/b\"\n{zero}")))),
+            None
+        );
+        let cut_name = block("\"model\" \"x\"\n\"target\" \"\"\n");
+        assert_eq!(err(&cut_name).as_deref(), Some("Invalid static model name"));
     }
 
     /// The client draws at `modelscale_vec` whatever the key order; the
