@@ -97,10 +97,11 @@ That arm logs `Going from CS_CLIENTLOADING to CS_ACTIVE for %s` (0x8230600).
 VERIFIED. On a pure server a client with no `cp` is dropped in the same
 function instead (`cod4-handshake.md` 8).
 
-`SV_ClientThink` (0x816deca) refuses a cmd 20000 ms or more past `svs.time`
-with a console line, copies it to `lastUsercmd`, and calls into the game
-only for a client at `CS_ACTIVE`. INFERRED (the `< 0x4e21` test and the
-`state != 4` return). So `THINK` is `OnArrival`, as on CoD2.
+`SV_ClientThink` (0x816deca) refuses a cmd more than 20000 ms past
+`svs.time` with a console line (`jg` past `cmp eax,0x4e20` at 0x816dee5;
+`cod4-netfields.md` 14.3.3), copies it to `lastUsercmd`, and calls into
+the game only for a client at `CS_ACTIVE`. INFERRED (the `state != 4`
+return). So `THINK` is `OnArrival`, as on CoD2.
 
 ## 3. Timeouts and zombies
 
