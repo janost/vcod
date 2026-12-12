@@ -803,10 +803,15 @@ impl Cod4Predictor {
             ps.old_velocity = v;
         }
         // `ClientThink`'s `oldcmd`: the cmd the server last ran, the first of
-        // the newest stamp at or before the snapshot's (it skips the rest).
-        let last_run = cmds.iter().rev().find(|c| c.server_time <= ct);
+        // the highest stamp at or before the snapshot's (it skips the rest,
+        // and any that ran back behind it at a re-peg).
+        let last_run = cmds
+            .iter()
+            .map(|c| c.server_time)
+            .filter(|&t| t <= ct)
+            .max();
         let mut old = last_run
-            .and_then(|l| cmds.iter().find(|c| c.server_time == l.server_time))
+            .and_then(|t| cmds.iter().find(|c| c.server_time == t))
             .copied()
             .unwrap_or_default();
         let last = self.last;
@@ -1282,6 +1287,9 @@ mod tests {
             "the push decides the flags"
         );
         assert_eq!(sent.pm_flags, server.pm_flags);
+        // A stamp that ran back behind the last run one at a re-peg.
+        let (ran_back, _) = predict_once(&snap, &[still, cmd(900, 127), next]);
+        assert_eq!(ran_back.pm_flags, server.pm_flags);
     }
 
     /// A correction past 0.1 is drawn whole on the frame that finds it

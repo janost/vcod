@@ -21,7 +21,7 @@ names it, is INFERRED.
 | CoD2 1.3 | `cod2_lnxded` | stripped, links the game in |
 | CoD2 1.3 | Mac 1.3 MP binary (i386 slice) | keeps its symbols: the names for `cod2_lnxded` |
 | CoD4 1.7 | `cod4_lnxded` (md5 `bf8448740b3f4cb74c2254f01af14cdd`) | the server; stripped, read with `objdump` |
-| CoD4 1.7 | `cod4_lnxded-bin` (md5 `6b9995fa2e800664644da1c067779414`) | an earlier build beside it (`May 20 2008`); only `cod4-fastfile.md`'s `Load_*` addresses are in it |
+| CoD4 1.7 | `cod4_lnxded-bin` (md5 `6b9995fa2e800664644da1c067779414`) | an earlier build beside it (`May 20 2008`); it shares code addresses with `cod4_lnxded` over much of the server but not data addresses (see the trap below); `cod4-fastfile.md`'s `Load_*` addresses are its, every other doc cites `cod4_lnxded` |
 | CoD4 1.7 | `iw3mp.exe` | the client: menu commands, vision fields, default stats |
 | CoD4x 21.3 | `cod4x18_dedrun` (md5 `543d59bdc5109556460d4562a7481681`) | the CoD4x server release, unstripped PIE; the binary only, never its source (`cod4x-protocol.md`) |
 
