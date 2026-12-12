@@ -130,6 +130,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   say so with `@early_depth_test(greater_equal)` (the
   `SHADER_EARLY_DEPTH_TEST` feature; strip the attribute where the
   device lacks it) and draw nearest first. cod4-client-perf.md 47.
+- On RADV (Mesa 26.3.1, measured), a table read at a flat index in a
+  fragment stage compiles to a per-lane load, and each image read by a
+  handle to a loop. The likely cause is that a pixel wave can hold
+  several primitives, so the compiler cannot treat a flat varying as
+  uniform (inferred, not measured). Read the record in the vertex stage
+  and hand its fields on flat (`cod2_world.wgsl`'s `load_flat`).
+  cod4-client-perf.md 54.9.
 
 ### Net
 

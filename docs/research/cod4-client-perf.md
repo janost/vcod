@@ -3820,6 +3820,9 @@ whole change gained anything on the card it was built for.
 - The record index's shader cost (54.3) is still there. It is the first
   place to look for the Renoir iGPU's mg60 rise (54.5). INFERRED (54.3,
   54.5).
+  54.9 hands the fragment stage the record's fields flat: 3% off the held
+  view's `opaque`, under the fights' noise, and `sunshadow` untouched.
+  VERIFIED (54.9's runs).
 - Indirect validation is not that cost. An A/B on the lit world's
   multi-draw build with it on and off, three rounds a side, left every
   median inside the other side's spread: mg60 `gpu.total` 10.46 on and
@@ -3953,3 +3956,135 @@ each. VERIFIED (live loads, `tmp/load-world-images/ab2r` and `vram2`):
 - At 33b0b5098, which also drops the stage groups of CoD2's water, the
   digests, the paks and the own texture counts of all three maps are
   the same (`cod2prof-br3.log`). VERIFIED (the tool's output).
+
+### 54.9 The record index in the fragment stage
+
+What 54.3's record index compiles to on RADV, and what handing the
+record's fields to the fragment stage flat buys. Renoir iGPU, RADV,
+Mesa 26.3.1, base master 622b84789.
+
+The method: `lit_pipeline_register_census` and
+`table_pipeline_register_census` (`renderer/cod2.rs`, ignored, run by
+hand) build the lit world's pipelines, the entities' (prepass, floatZ,
+opaque `fs_main`, the view model's) and the sun casters one group at a
+time behind a `LIT_REGS` line, under `RADV_DEBUG=shaders,shaderstats,nocache`
+and `MESA_SHADER_CACHE_DISABLE=true`. The NIR dump before each block
+names its module. VERIFIED (the runs, ours).
+
+What the base compiles, read from the RADV dumps of the census above
+(`RADV_DEBUG=shaders`, master 622b84789):
+
+- The world's `wc_l_sm_r0c0n0s0 t9` split pixel shader reads `rec` with
+  `v_interp_mov_f32` into a VGPR (NIR `load_input_vertex_amd`), then
+  `buffer_load_dwordx2` (`world_records`, per lane, `offen`),
+  `s_waitcnt vmcnt(0)`, then `buffer_load_dwordx2` and `_dwordx3` at the
+  material's offset computed from it, and only then its first sample.
+  VERIFIED (the ISA).
+- ACO compiles the flat input as a per-lane value because a pixel wave
+  may hold several primitives, each with its own flat value. INFERRED
+  (the ISA above and the NIR's divergence marks).
+- Every image read is a loop: `v_readfirstlane_b32` of the bucket index,
+  `v_cmp_eq_i32`, `s_and_saveexec_b64`, `s_load_dwordx8` of the bucket's
+  descriptor, `s_waitcnt lgkmcnt(0)`, `image_sample`,
+  `s_andn2_wrexec_b64`, `s_cbranch_scc1` back. NIR marks the branch
+  `divergent always taken`. VERIFIED (the ISA and NIR).
+- The t9 split shader holds 28 such loops. VERIFIED (the ISA). Each of
+  `sample_img`'s sampler arms carries its own. INFERRED (the ISA's block
+  layout and `sample_img.wgsl`).
+- The entities' `fs_main` reads `ent_records` per lane, waits, loops for
+  the image's `textureNumLevels`, then loads `stages`' flags per lane.
+  VERIFIED (the ISA).
+- `fs_cast_cut` runs one loop and reads no table. VERIFIED (the ISA).
+  The cut casters already pass their image handle flat from
+  `instance_index`, and the solid casters read no image. VERIFIED (ours,
+  `cod4_sunshadow.wgsl`).
+
+The run directories under `tmp/` named in this section are local to the
+machine that ran them. The two census tests reproduce the register
+tables and the ISA from the repo; the timed runs need the card and
+`tools/cod4_perf.sh`.
+
+The change: `vs_main` reads the record (it already did) and hands the
+fragment stage the material's switches, its image handles, the page
+handles and the material, probe and light indices as flat varyings
+(`cod2_world.wgsl`, `load_flat`); an entity's vertex hands on its stage
+row, image handle and stage flags (`dynamic_model.wgsl`). The fragment
+stage still reads the material's detail scale, `envMapParms` and water
+colour, the light and the stage's other fields at a flat index, one load
+deep. The image loops stay. VERIFIED (ours, the code).
+
+The registers, base against the change, pixel shaders unless named.
+VERIFIED (`RADV_DEBUG=shaderstats`, `tmp/bindless-1209/alt1719/ss`):
+
+| pipeline | VGPRs | waves | instructions | latency |
+|---|---|---|---|---|
+| world `fs_main` unsplit | 64 -> 64 | 4 -> 4 | 1811 -> 1825 | 17543 -> 16047 |
+| world `wc_l_sm` t9 | 40 -> 36 | 6 -> 7 | 1041 -> 1041 | 10527 -> 9035 |
+| world `wc_l_sm` t11 (spot) | 40 -> 40 | 6 -> 6 | 1139 -> 1152 | 18483 -> 17291 |
+| model `mc_l_sm` t9 | 40 -> 36 | 6 -> 7 | 999 -> 1009 | 8650 -> 7678 |
+| model `mc_l_sm` t11 (spot) | 40 -> 36 | 6 -> 7 | 1094 -> 1101 | 16203 -> 15456 |
+| world `vs_main` (split) | 40 -> 48 | 6 -> 5 | 319 -> 331 | 2526 -> 2642 |
+| entity `fs_main` | 84 -> 84 | 3 -> 3 | 2650 -> 2641 | 13682 -> 12989 |
+| entity `fs_floatz` | 16 -> 16 | 10 -> 10 | 290 -> 282 | 3447 -> 2544 |
+| `fs_cast_cut` | 8 -> 8 | 10 -> 10 | 50 -> 50 | 940 -> 940 |
+
+No pipeline uses scratch on either side. VERIFIED (the stats).
+
+The fight, turn and mg60 scenarios (52), release builds, four rounds a
+side alternated, medians of the run p50s in ms, the spread in brackets.
+VERIFIED (live runs on the card, `tmp/bindless-1209/alt1719/master` and
+`alt1719/v1`):
+
+| run | base `opaque` | change `opaque` | base `sunshadow` | change `sunshadow` | base `gpu.total` | change `gpu.total` |
+|---|---|---|---|---|---|---|
+| fight | 3.53 (3.20-3.84) | 3.54 (3.23-3.74) | 1.60 (1.51-1.71) | 1.70 (1.58-1.90) | 7.80 (7.60-8.34) | 7.82 (7.06-8.29) |
+| turn | 3.16 (2.82-3.50) | 3.13 (2.87-3.53) | 1.77 (1.57-1.85) | 1.89 (1.70-2.04) | 7.15 (6.22-8.53) | 7.54 (6.23-7.71) |
+| mg60 | 6.27 (6.10-6.31) | 6.19 (6.01-6.29) | 1.46 (1.39-1.55) | 1.54 (1.33-1.60) | 10.28 (10.00-10.50) | 9.98 (9.74-10.20) |
+
+- The two sides' spreads overlap in every column. VERIFIED (the runs).
+- mg60's `gpu.total` median falls 0.30 ms and the turn's `sunshadow`
+  rises 0.12, each median just outside the other side's spread, while
+  `opaque` moves under 0.1 ms everywhere. VERIFIED (the runs). The
+  casters compile the same on both sides (the table above), so both read
+  as the fights' run-to-run noise. INFERRED (the stats and the
+  runs).
+
+The held view of 1 (mp_crossfire war, no bots,
+`setviewpos 5232 -888 180 225 0`, 1280x800, 30 s after a 10 s skip),
+the same binaries, four runs a side alternated, run p50s in ms.
+VERIFIED (live runs on the card, `tmp/bindless-1209/alt1719/still`):
+
+| side | `opaque` | `sunshadow` | `gpu.total` |
+|---|---|---|---|
+| base | 1.96, 1.96, 1.95, 1.96 | 0.61, 0.61, 0.61, 0.61 | 3.62, 3.62, 3.61, 3.61 |
+| change | 1.92, 1.90, 1.90, 1.90 | 0.63, 0.61, 0.61, 0.61 | 3.62, 3.56, 3.56, 3.57 |
+
+- On the held view the world's `opaque` drops 0.05-0.06 ms (3%), every
+  run under every base run. `sunshadow` holds. VERIFIED (the runs).
+- In the fights the gain is under the run-to-run spread. VERIFIED (the
+  runs).
+- The casters compile the same on both sides, so the change cannot
+  reach `sunshadow`; 54.5's caster-step rise is not the record index in
+  a caster's pixel shader, which reads no table. INFERRED (the stats
+  and the code).
+- What the record index still costs is the image loops: one
+  `s_load_dwordx8` and its wait before each sample, where a bound group's
+  descriptors loaded once at the top. INFERRED (the ISA).
+
+On the 4080 (54.6's card, NVIDIA's driver), a kit of 4a35abaaa ran the
+`fight` scenario once: 15257 frames at 1920x1080, 508 fps, `gpu.total`
+p50 0.72 ms, with no panic, validation error or lost device in either
+log, so NVIDIA's SPIR-V compiler takes the flat varyings (54.7's rule
+for a shader change). VERIFIED (the kit's run, `tmp/results/x15/s1719`).
+One run on that card measures nothing about speed. INFERRED.
+
+Not tried:
+
+- A subgroup broadcast of the index (`subgroupBroadcastFirst`) would
+  make the descriptors scalar, but only if a pixel wave never holds two
+  draws of one multi-draw. A wave holds several primitives (the reason
+  ACO takes a flat input as per lane), and whether the hardware packs two
+  draws into one wave is not known. INFERRED (the ISA and NIR above).
+- Leaving out naga's `NonUniform` decoration would have the driver read
+  the index once a wave; naga decorates every index it cannot prove
+  uniform, and a flat input is one. INFERRED (54.3, the SPIR-V).

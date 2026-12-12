@@ -155,8 +155,10 @@ struct VsOut {
     @location(11) fog: f32,
     // CoD2's dynamic shadow lookup (`screen_coords`)
     @location(12) screen: vec4<f32>,
-    // the draw's record (`ent_records`)
-    @location(13) @interpolate(flat) rec: u32,
+    // the draw's stage row, image handle and stage flags, read from its
+    // record by `vs_main`: a fragment stage that reads the tables at a flat
+    // index chains per-lane loads (cod4-client-perf.md 54.9)
+    @location(13) @interpolate(flat) ent: vec3<u32>,
 };
 
 @vertex
@@ -276,7 +278,7 @@ fn vs_main(
         out.half_angle = world.xyz - camera.eye_fog_mode.xyz;
     }
     out.light_set = light_set;
-    out.rec = rec;
+    out.ent = vec3<u32>(cur_stage, ent_records[rec].image, stage.flags);
     out.game_time = game_time;
     if (camera.fog_range.z > 0.5) {
         out.fog = fog_amount(world.xyz);
@@ -381,15 +383,16 @@ fn light_float(i: u32) -> f32 {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    cur_stage = ent_records[in.rec].stage;
+    cur_stage = in.ent.x;
     let stage = &stages[cur_stage].params;
+    let flags = in.ent.z;
     frag_light_set = in.light_set;
-    let tex = sample_handle(ent_records[in.rec].image, in.uv, stage.flags);
+    let tex = sample_handle(in.ent.y, in.uv, flags);
     var lit: vec4<f32>;
-    if ((stage.flags & F_OBJECTIVE) != 0u) {
+    if ((flags & F_OBJECTIVE) != 0u) {
         let c = objective_colour(tex, in.normal, camera.view_fwd.xyz, in.game_time);
         lit = vec4<f32>(c.rgb * camera.time_pad.y, c.a);
-    } else if ((stage.flags & F_COD2_PROBE) != 0u) {
+    } else if ((flags & F_COD2_PROBE) != 0u) {
         let fr = Cod2Frame(in.n0, in.t2, in.b2);
         let flag = stage.deform_kinds.w == COD2_FLAG;
         // a CoD4 set (ambient.w -2) reads no dynamic shadow
@@ -397,23 +400,23 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         if (light_sets[in.light_set].ambient.w >= -1.5) {
             dyn = dyn_shadow(in.screen);
         }
-        lit = cod2_probe_sided(light_sets[in.light_set], tex, in.vcol, in.uv, fr, in.half_angle, stage.flags, flag, dyn, camera.eye_fog_mode.xyz);
+        lit = cod2_probe_sided(light_sets[in.light_set], tex, in.vcol, in.uv, fr, in.half_angle, flags, flag, dyn, camera.eye_fog_mode.xyz);
     } else {
-        lit = stage_colour(tex, in.light, in.vcol, stage.flags, stage.tint, camera.time_pad.y);
+        lit = stage_colour(tex, in.light, in.vcol, flags, stage.tint, camera.time_pad.y);
     }
     let a = lit.a;
-    if (!alphafunc_pass(a, stage.flags)) { discard; }
+    if (!alphafunc_pass(a, flags)) { discard; }
     var rgb = lit.rgb;
-    if ((stage.flags & F_SUN_SHADOW) != 0u) {
+    if ((flags & F_SUN_SHADOW) != 0u) {
         rgb *= sun_shadow(in.world_pos, in.normal, camera.eye_fog_mode.xyz);
     }
     // CoD2 (fog_range.z 1) keeps a no-fog material clear and fades an
     // additive one to black (RB_SetIteratorFog); CoD1 fogs every model
     if (camera.fog_range.z > 0.5) {
-        if ((stage.flags & F_NOFOG) != 0u) {
+        if ((flags & F_NOFOG) != 0u) {
             return vec4<f32>(rgb, a);
         }
-        if ((stage.flags & F_FOG_BLACK) != 0u) {
+        if ((flags & F_FOG_BLACK) != 0u) {
             return vec4<f32>(rgb * (1.0 - in.fog), a);
         }
         return vec4<f32>(mix(rgb, camera.fog_color_density.rgb, in.fog), a);
@@ -429,17 +432,18 @@ override FLOATZ_FAR: f32 = 60000.0;
 
 @fragment
 fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {
-    cur_stage = ent_records[in.rec].stage;
+    cur_stage = in.ent.x;
     let stage = &stages[cur_stage].params;
-    if ((stage.flags & (F_AF_GT0 | F_AF_LT128)) != 0u) {
-        let tex = sample_handle(ent_records[in.rec].image, in.uv, stage.flags);
+    let flags = in.ent.z;
+    if ((flags & (F_AF_GT0 | F_AF_LT128)) != 0u) {
+        let tex = sample_handle(in.ent.y, in.uv, flags);
         // fs_main's alpha: a probe stage's (cod2_probe_sided, cod4_model)
         // or a plain one's
-        var a = stage_colour(tex, in.light, in.vcol, stage.flags, stage.tint, 1.0).a;
-        if ((stage.flags & F_COD2_PROBE) != 0u) {
-            a = select(1.0, tex.a * in.vcol.a, (stage.flags & F_COD2_ALPHA) != 0u);
+        var a = stage_colour(tex, in.light, in.vcol, flags, stage.tint, 1.0).a;
+        if ((flags & F_COD2_PROBE) != 0u) {
+            a = select(1.0, tex.a * in.vcol.a, (flags & F_COD2_ALPHA) != 0u);
         }
-        if (!alphafunc_pass(a, stage.flags)) {
+        if (!alphafunc_pass(a, flags)) {
             discard;
         }
     }

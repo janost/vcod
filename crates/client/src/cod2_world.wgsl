@@ -28,26 +28,40 @@ struct Camera {
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
-// The draw's record (renderer::tables::WorldRecord, its `instance_index`),
-// read once per invocation by `load_record`: the material's uniform and
-// image handles (colour, normal, specular, detail), the lighting's page
-// handles (the page's three coefficient images and the sun visibility),
-// its probe's index in `probes` and its light's in `lights`.
-var<private> mat: Cod2Material;
+// The draw's record (renderer::tables::WorldRecord, its `instance_index`):
+// the material's switches (`Cod2Material::flags`) and image handles
+// (colour, normal, specular, detail), the lighting's page handles (the
+// page's three coefficient images and the sun visibility), the material's
+// index for the rest of its uniform, its probe's index in `probes` and its
+// light's in `lights`. `vs_main` reads them from the tables
+// (`load_record`) and hands them on flat (`load_flat`): the compiler takes
+// a flat input as per lane, so a fragment stage reading the tables chains
+// per-lane loads before its first sample (cod4-client-perf.md 54.9).
+var<private> mat_flags: vec4<u32>;
 var<private> mat_img: vec4<u32>;
 var<private> pages: vec4<u32>;
+var<private> mat_i: u32;
 var<private> probe_i: u32;
 var<private> sun_i: u32;
 
 fn load_record(rec: u32) {
     let r = world_records[rec];
-    let m = materials[r.material];
-    mat = m.uniform;
-    mat_img = m.images;
+    mat_i = r.material;
+    mat_flags = materials[r.material].uniform.flags;
+    mat_img = materials[r.material].images;
     let l = lighting[r.lighting];
     pages = l.pages;
     probe_i = l.probe;
     sun_i = l.light;
+}
+
+fn load_flat(in: VsOut) {
+    mat_flags = in.mat_flags;
+    mat_img = in.mat_img;
+    pages = in.pages;
+    mat_i = in.idx.x;
+    probe_i = in.idx.y;
+    sun_i = in.idx.z;
 }
 
 const M_SPECULAR: u32 = 1u;
@@ -80,20 +94,20 @@ override LIT_FLAGS: u32 = 0u;
 override LIT_TEST: u32 = 0u;
 override LIT_LIGHT: f32 = 0.0;
 
-// `mat.flags.x`
+// `mat_flags.x`
 fn switches() -> u32 {
     if (LIT_SPLIT) {
         return LIT_FLAGS;
     }
-    return mat.flags.x;
+    return mat_flags.x;
 }
 
-// `mat.flags.y`
+// `mat_flags.y`
 fn alpha_test() -> u32 {
     if (LIT_SPLIT) {
         return LIT_TEST;
     }
-    return mat.flags.y;
+    return mat_flags.y;
 }
 
 // The light's `src_col.w`
@@ -146,8 +160,12 @@ struct VsOut {
     // `Transform_ClipSpacePosToTexCoords` (lib/transform.hlsl): the screen's
     // texture coordinates times w, for the dynamic shadow's projective read
     @location(9) screen: vec4<f32>,
-    // the draw's record, for the fragment stage's `load_record`
-    @location(10) @interpolate(flat) rec: u32,
+    // the draw's record as `load_record` read it, for `load_flat`
+    @location(10) @interpolate(flat) mat_flags: vec4<u32>,
+    @location(11) @interpolate(flat) mat_img: vec4<u32>,
+    @location(12) @interpolate(flat) pages: vec4<u32>,
+    // the material's, the probe's and the light's indices
+    @location(13) @interpolate(flat) idx: vec3<u32>,
 };
 
 @vertex
@@ -156,14 +174,17 @@ fn vs_main(in: VsIn, @builtin(instance_index) rec_id: u32) -> VsOut {
     // a moved brush model's pose; identity for the world's own draw
     let model = transforms[world_records[rec_id].transform];
     var out: VsOut;
-    out.rec = rec_id;
+    out.mat_flags = mat_flags;
+    out.mat_img = mat_img;
+    out.pages = pages;
+    out.idx = vec3<u32>(mat_i, probe_i, sun_i);
     var pos = in.pos;
     var normal = in.normal;
     var binormal = in.binormal;
     out.color = in.color;
     // a CoD4 flag static model waves its baked world-space vertex
     // (cod4_flag.wgsl) and hands on its colour with alpha 1
-    if ((mat.flags.x & M_FLAG) != 0u) {
+    if ((mat_flags.x & M_FLAG) != 0u) {
         let f = cod4_flag_wave(pos, normal, in.tangent, binormal, in.uv, in.color.a, camera.time_pad.x);
         pos = f.pos;
         normal = f.normal;
@@ -179,7 +200,7 @@ fn vs_main(in: VsIn, @builtin(instance_index) rec_id: u32) -> VsOut {
     out.uv = in.uv;
     out.lm_uv = in.lm_uv;
     out.world_pos = world.xyz;
-    if ((mat.flags.x & M_COD4) != 0u) {
+    if ((mat_flags.x & M_COD4) != 0u) {
         // CoD4's sets take N, T and B as they are (`cod4_normal`), and
         // no half angle
         out.n0 = m3 * normal;
@@ -212,7 +233,7 @@ fn alpha_passes(a: f32) -> bool {
 // fixed-function fog blends the interpolated FOG output.
 fn vertex_fog(world_pos: vec3<f32>) -> vec4<f32> {
     let il = camera.time_pad.y;
-    if ((mat.flags.x & M_NOFOG) != 0u) {
+    if ((mat_flags.x & M_NOFOG) != 0u) {
         return vec4<f32>(0.0, 0.0, 0.0, il);
     }
     let keep = fog_keep(world_pos);
@@ -248,17 +269,17 @@ struct Surface {
 // CoD4 set reads its normal map only under M_NORMAL (`cod4_lit`,
 // `cod4_normal`), and none of its paths reads `n` (cod4-client-perf.md 21).
 fn surface(in: VsOut) -> Surface {
-    let cl = mat.flags.z;
-    var diffuse = sample_img(mat_img.x, in.uv, cl, (mat.flags.w & MIP_COLOR) != 0u);
+    let cl = mat_flags.z;
+    var diffuse = sample_img(mat_img.x, in.uv, cl, (mat_flags.w & MIP_COLOR) != 0u);
     if ((switches() & M_DETAIL) != 0u) {
-        let detail = sample_img(mat_img.w, in.uv * mat.detail_scale.xy, 0u, (mat.flags.w & MIP_DETAIL) != 0u);
+        let detail = sample_img(mat_img.w, in.uv * materials[mat_i].uniform.detail_scale.xy, 0u, (mat_flags.w & MIP_DETAIL) != 0u);
         diffuse = vec4<f32>(diffuse.rgb + detail.rgb - 0.5, diffuse.a);
     }
     diffuse = diffuse * in.color;
     // the PC channel pick: x in alpha, y in green
     var ns = vec2<f32>(0.0);
     if ((switches() & (M_COD4 | M_NORMAL)) != M_COD4) {
-        ns = sample_img(mat_img.y, in.uv, cl, (mat.flags.w & MIP_NORMAL) != 0u).wy;
+        ns = sample_img(mat_img.y, in.uv, cl, (mat_flags.w & MIP_NORMAL) != 0u).wy;
     }
     let n = normalize(in.n0 + ns.x * in.t2 + ns.y * in.b2);
     return Surface(diffuse, n, ns);
@@ -269,7 +290,7 @@ fn surface(in: VsOut) -> Surface {
 fn sun_specular(in: VsOut, n: vec3<f32>, vis: f32) -> vec3<f32> {
     var out = vec3<f32>(0.0);
     if ((switches() & M_SPECULAR) != 0u) {
-        let spec = sample_img(mat_img.z, in.uv, mat.flags.z, (mat.flags.w & MIP_SPEC) != 0u);
+        let spec = sample_img(mat_img.z, in.uv, mat_flags.z, (mat_flags.w & MIP_SPEC) != 0u);
         let n_dot_h = dot(normalize(in.half_angle), n);
         let strength = img(IMG_SPECULARITY, s_lin_clamp, vec2<f32>(spec.a, n_dot_h)).r;
         out = mix(0.3, 1.0, vis) * lights[sun_i].specular.rgb * spec.rgb * strength;
@@ -374,15 +395,16 @@ fn cod4_specular_from(in: VsOut, n: vec3<f32>, l_dir: vec3<f32>, vis: f32, l_col
     var spec = vec3<f32>(0.0);
     // camera.time_pad.w 1: `r_specular` 0 (renderer::Cod4Options)
     if ((switches() & M_SPECULAR) != 0u && camera.time_pad.w == 0.0) {
-        let sm = sample_img(mat_img.z, in.uv, mat.flags.z, (mat.flags.w & MIP_SPEC) != 0u);
+        let sm = sample_img(mat_img.z, in.uv, mat_flags.z, (mat_flags.w & MIP_SPEC) != 0u);
         let v = normalize(in.world_pos - camera.eye_fog_mode.xyz);
         let vn = dot(v, n);
         let r = v - 2.0 * vn * n;
         let power = exp2(sm.a * 9.3775177) + 7.0;
         let glint = clamp(exp((dot(r, l_dir) - 0.99925) * power), 0.0, 1.0);
-        let fresnel = mix(mat.env.x, mat.env.y, pow(1.0 - abs(vn), mat.env.z));
+        let env = materials[mat_i].uniform.env;
+        let fresnel = mix(env.x, env.y, pow(1.0 - abs(vn), env.z));
         let probe = textureSampleLevel(probes[probe_i], s_tex_clamp, r, max(6.0 - 8.0 * sm.a, 0.0));
-        spec = (vis * glint * mat.env.w * l_col + probe.rgb * probe.a) * sm.rgb * fresnel;
+        spec = (vis * glint * env.w * l_col + probe.rgb * probe.a) * sm.rgb * fresnel;
     }
     return spec;
 }
@@ -421,7 +443,7 @@ fn volume_light(base: vec2<f32>, q: vec3<f32>) -> vec4<f32> {
 // volume alone.
 @fragment
 fn fs_cod4_model(in: VsOut) -> @location(0) vec4<f32> {
-    load_record(in.rec);
+    load_flat(in);
     let sf = surface(in);
     let n = cod4_normal(in, sf);
     let ambient = (switches() & M_AMBIENT) != 0u;
@@ -465,7 +487,7 @@ fn cod4_attenuation(u: f32) -> vec3<f32> {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    load_record(in.rec);
+    load_flat(in);
     let sf = surface(in);
     if ((switches() & M_COD4) != 0u) {
         return cod4_lit(in, sf);
@@ -493,10 +515,10 @@ override FLOATZ_FAR: f32 = 60000.0;
 @fragment
 fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {
     if (FLOATZ_ATEST) {
-        load_record(in.rec);
+        load_flat(in);
         var a = 1.0;
         if ((switches() & M_ALPHA) != 0u) {
-            a = (sample_img(mat_img.x, in.uv, mat.flags.z, (mat.flags.w & MIP_COLOR) != 0u) * in.color).a;
+            a = (sample_img(mat_img.x, in.uv, mat_flags.z, (mat_flags.w & MIP_COLOR) != 0u) * in.color).a;
         }
         if (!alpha_passes(a)) {
             discard;
@@ -518,7 +540,7 @@ fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {
 // the texel's visibility.
 @fragment
 fn fs_smodel(in: VsOut) -> @location(0) vec4<f32> {
-    load_record(in.rec);
+    load_flat(in);
     let sf = surface(in);
     let r = sf.n.x * vec3<f32>(0.81649658, -0.40824829, -0.40824829)
         + sf.n.y * vec3<f32>(0.0, 0.70710678, -0.70710678)
@@ -561,7 +583,7 @@ fn water_height(uv: vec2<f32>) -> f32 {
 // colour map, no lightmap.
 @fragment
 fn fs_cod4_water(in: VsOut) -> @location(0) vec4<f32> {
-    load_record(in.rec);
+    load_flat(in);
     let v = normalize(in.world_pos - camera.eye_fog_mode.xyz);
     let lift = 0.5 - img(mat_img.y, s_tex, 0.5 * in.uv).r;
     let uv = in.uv + lift * v.xy * 0.0234375;
@@ -573,9 +595,10 @@ fn fs_cod4_water(in: VsOut) -> @location(0) vec4<f32> {
     let r = v - 2.0 * vn * n;
     let probe = textureSample(probes[probe_i], s_tex_clamp, vec3<f32>(r.xy, abs(r.z)));
     let reflected = clamp(probe.rgb * probe.a * 4.0, vec3<f32>(0.0), vec3<f32>(1.0));
-    let fresnel = clamp(mix(mat.env.x, mat.env.y, pow(1.0 - abs(vn), mat.env.z)), 0.0, 1.0);
-    let base = mat.water.rgb * n.z;
+    let env = materials[mat_i].uniform.env;
+    let fresnel = clamp(mix(env.x, env.y, pow(1.0 - abs(vn), env.z)), 0.0, 1.0);
+    let base = materials[mat_i].uniform.water.rgb * n.z;
     let glint = pow(fresnel * max(dot(r, lights[sun_i].dir.xyz) + 0.00075, 0.0), 64.0);
-    let rgb = mix(base, reflected, fresnel) + glint * lights[sun_i].color.rgb * mat.env.w;
+    let rgb = mix(base, reflected, fresnel) + glint * lights[sun_i].color.rgb * env.w;
     return finish(in, vec4<f32>(rgb, in.color.a), vec3<f32>(1.0), vec3<f32>(0.0));
 }
