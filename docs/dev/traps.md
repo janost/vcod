@@ -1488,7 +1488,11 @@ otherwise.
   `last_cmd_time` is the old level's until the new level's first move
   takes the client into the world with that move's first cmd
   (`cod4-netfields.md` 14.3.3). Prediction skips a cmd at or before the
-  predicted `commandTime`, not the snapshot's.
+  predicted `commandTime`, not the snapshot's. Frames that make no cmd
+  send no move, so the server's delta base stands still. On a map of
+  90 or more entities the snapshots then push that base out of the
+  client's parse rings, and the client refuses them
+  (`cod4-map-sweep.md` 7).
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
   `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1

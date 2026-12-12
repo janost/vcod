@@ -87,6 +87,9 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
 /// made before the level's first snapshot are stamped 0, and the server's
 /// enter-world takes the first as the last thought, so no cmd the server
 /// thinks on the new level runs a frame or more ahead of its time (14.3.3).
+/// A cmd each frame, its stamp behind the old level's or not, keeps the
+/// moves and their acknowledges going, so no delta base is held still
+/// (cod4-map-sweep.md 7).
 #[test]
 fn cod4_live_map_change_after_a_silence_enters_the_world() {
     use std::sync::Arc;
@@ -112,8 +115,9 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
     // The quiet has started; the map has gone.
     let (mut quiet, mut changed) = (false, false);
     // How far the client's last thought cmd ran past the server's time
-    // once the new level's client entered the world.
-    let mut ahead = Vec::new();
+    // once the new level's client entered the world, and how many
+    // messages went since its delta base.
+    let (mut ahead, mut base_age) = (Vec::new(), 0);
     let (spawns, pegs, early) = run_held(
         &mut sv,
         move |addr| {
@@ -131,7 +135,10 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
             let (mut first, mut pegs) = (None, Vec::new());
             // The new level's cmds made before its first snapshot.
             let mut early = Vec::new();
-            while since(t0) < Duration::from_secs(60) && spawns.len() < 2 {
+            // Played on 3 s past the spawn there, the time the snapshots
+            // take to carry a held base out of the parse rings.
+            let mut until = Duration::from_secs(60);
+            while since(t0) < until {
                 let now = since(t0).as_secs_f64() * 1000.0;
                 s.step(now).unwrap();
                 s.take_commands();
@@ -155,6 +162,9 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 if s.spawn().is_some() && spawns.last() != Some(&level) {
                     spawns.push(level);
                     flag.store(true, Ordering::Relaxed);
+                    if spawns.len() == 2 {
+                        until = since(t0) + Duration::from_secs(3);
+                    }
                 }
                 clk_sleep(Duration::from_millis(16));
             }
@@ -167,6 +177,10 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 && c.state == vcod_server::engine::slot::State::Active
             {
                 ahead.push(c.last_cmd_time - sv.core.sv_time_ms);
+                if c.delta_message > c.gamestate_message {
+                    let sent = c.link.netchan.outgoing_sequence as i32;
+                    base_age = base_age.max(sent - c.delta_message);
+                }
             }
             if !quiet && spawned_once.load(Ordering::Relaxed) {
                 // No frame, so no snapshot, for 6 s.
@@ -205,6 +219,12 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
         most.is_some_and(|m| m < 50),
         "the thought cmds past the server's time: {most:?}"
     );
+    // Each frame's move acknowledges the newest message: a base held
+    // still while the snapshots go on leaves the client's parse rings
+    // (cod4-netfields.md 14.4, cod4-map-sweep.md 7). Refusals start 14-20
+    // messages back on the sweep's maps and the held base reached 27; a
+    // loaded machine's frames leave it up to 7, so 10 is the bound.
+    assert!(base_age <= 10, "a delta base {base_age} messages old");
 }
 
 /// A server running a mod answers `connectResponse mods/x`: the join
