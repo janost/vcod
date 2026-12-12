@@ -456,6 +456,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`Follower::stops_on`): let go 6 short, a bot stood on the step 12 over
   mp_arnhem's stair lip, where the node is not passed (bot-navigation.md
   3.13.99).
+- A node a drop leaves from that the body flew over and landed past, more
+  than `DROP_PASS` under it and within a step of the next node, is passed
+  only while another body stands on the way back up
+  (`Follower::overshot`). Passed for every runner, mp_arnhem's stair lip
+  moved every run down the stair and twice the matches the narrow pass
+  moves; never passed, a runner walked back up the one-wide stair into
+  the next one coming down, which planned round the long way
+  (bot-navigation.md 3.13.108, 3.13.112).
 - A bot comes to rest on a jump edge's foot node itself (`BotView::stop_on`),
   not 6 short as on a leap's foot: from 5 off, a jump up mp_pavlov's slope
   fell that the node's walk made. It jumps a jump edge once, as the walks
