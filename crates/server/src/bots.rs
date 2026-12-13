@@ -93,6 +93,11 @@ const RESPAWN_RETRY: u32 = 20;
 /// The run speed at which a moving bot's error takes all of
 /// [`Skill::error_moving`]; slower, it takes that share of it.
 const RUN_SPEED: f32 = 190.0;
+/// A near miss's crouch: 10 ticks plus a draw under 15, 0.5 to 1.2 s.
+const DUCK_TICKS: u32 = 10;
+const DUCK_SPREAD: u32 = 15;
+/// Ticks a near miss holds the watch on the shooter.
+const DUCK_LOOK_TICKS: u32 = 40;
 /// A remembered or heard spot is reached within this, horizontally.
 const ARRIVE_RADIUS: f32 = 64.0;
 /// ...and this vertically, so a spot one floor up is not reached from below.
@@ -300,6 +305,16 @@ pub struct Bot {
     /// The guards of a `ctf` flag at home hold outposts from a band
     /// nearer it ([`posts::CTF_NEAR_BAND`]).
     pub ctf_near: bool,
+    /// A near miss ([`BotView::near_miss`]) makes it duck, turn its watch
+    /// to the shooter and leave the outpost it holds
+    /// ([`Bot::hear_near_miss`]); off by default (a `bot_match` arm).
+    pub duck: bool,
+    /// Ticks left on a near miss's crouch, and its look: the shooter's
+    /// bearing and the ticks left.
+    duck_ticks: u32,
+    duck_look: Option<(f32, u32)>,
+    /// The brain stood the body up on purpose this think ([`Bot::stand`]).
+    stood: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
     /// ([`posts::Posts::covers`]): they crouch only hull down, watch the
     /// nearest way in, and step out from a corner and back
@@ -615,6 +630,10 @@ impl Bot {
             ctf_watch: false,
             ctf_close: false,
             ctf_near: false,
+            duck: false,
+            duck_ticks: 0,
+            duck_look: None,
+            stood: false,
             posts: false,
             anchor: None,
             guarded: None,
@@ -914,7 +933,10 @@ impl Bot {
         };
         self.exposure = view.exposure;
         self.heal_at = view.survive.heal;
+        self.stood = false;
+        self.hear_near_miss(view);
         let mut cmd = self.think_body(view);
+        self.duck_crouch(&mut cmd);
         // Overlapping a terrain patch the move lets it walk into, a body
         // that ducked could never stand again: mp_cassino's ledge at
         // (5779, -1990, 82) held one prone for 100 s.
@@ -941,6 +963,79 @@ impl Bot {
         self.alive = living;
         self.fight_keys = self.fight_left.take() == Some((cmd.forward, cmd.right));
         cmd
+    }
+
+    /// Whether the near-miss reaction ([`Bot::duck`]) may act: playing,
+    /// on the ground, not on the rungs, a mantle, a mounted gun or a seat.
+    fn duck_free(view: &BotView) -> bool {
+        view.playing
+            && !view.dead
+            && view.on_ground
+            && !view.on_ladder
+            && !view.mantle
+            && !view.climbing
+            && !view.mounted
+            && view.seat.is_none()
+    }
+
+    /// With [`Bot::duck`] on, ahead of the brain: a near miss starts a
+    /// standing body's crouch, [`DUCK_TICKS`] plus a draw of
+    /// [`DUCK_SPREAD`], and turns the standing watch to the shooter's eye
+    /// for [`DUCK_LOOK_TICKS`] ([`Bot::duck_watch`]); the driver burns the
+    /// outpost it holds. Both run out by the tick, used or not.
+    fn hear_near_miss(&mut self, view: &BotView) {
+        if !self.duck {
+            return;
+        }
+        if !Self::duck_free(view) {
+            self.duck_ticks = 0;
+            self.duck_look = None;
+            return;
+        }
+        self.duck_look = self
+            .duck_look
+            .filter(|l| l.1 > 1)
+            .map(|(yaw, n)| (yaw, n - 1));
+        let Some(eye) = view.near_miss else {
+            return;
+        };
+        if self.duck_ticks == 0 && view.eye_height >= vcod_common::pmove::VIEW_STAND {
+            self.duck_ticks = DUCK_TICKS + self.rand_below(DUCK_SPREAD);
+        }
+        let yaw = (eye[1] - view.origin[1])
+            .atan2(eye[0] - view.origin[0])
+            .to_degrees()
+            .rem_euclid(360.0);
+        self.duck_look = Some((yaw, DUCK_LOOK_TICKS));
+    }
+
+    /// The near miss's crouch over the brain's cmd, unless the brain chose
+    /// the stance itself this tick: stood up on purpose ([`Bot::stand`]),
+    /// a jump or prone.
+    fn duck_crouch(&mut self, cmd: &mut UserCmd) {
+        if self.duck_ticks == 0 {
+            return;
+        }
+        self.duck_ticks -= 1;
+        if self.stood || cmd.up > 0 || cmd.wbuttons & msg::WBUTTON_PRONE != 0 {
+            return;
+        }
+        cmd.wbuttons |= msg::WBUTTON_CROUCH;
+        cmd.up = -127;
+    }
+
+    /// The yaw a standing watch looks along while a near miss's look runs
+    /// ([`Bot::hear_near_miss`]); the walking heading is left alone.
+    fn duck_watch(&self) -> Option<f32> {
+        self.duck_look.map(|l| l.0)
+    }
+
+    /// Stands the body up on purpose this tick (a sidestep, a give way, a
+    /// cover pose, a flight from a frag): the near miss's crouch yields.
+    fn stand(&mut self, cmd: &mut UserCmd) {
+        cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
+        cmd.up = 0;
+        self.stood = true;
     }
 
     /// The hold a one-life round starts with on an objective level
@@ -1292,6 +1387,79 @@ mod tests {
         bot.switch_to = Some(70);
         bot.think(&v);
         assert_eq!(bot.switch_to, None);
+    }
+
+    /// On the rungs a near miss neither crouches the bot nor turns it.
+    #[test]
+    fn a_bot_on_a_ladder_ignores_a_near_miss() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.duck = true;
+        let mut v = view();
+        v.on_ladder = true;
+        v.near_miss = Some([0.0, 800.0, 124.0]);
+        for _ in 0..3 {
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.wbuttons & msg::WBUTTON_CROUCH, 0);
+            assert!(cmd.up >= 0);
+        }
+        assert_eq!(bot.duck_watch(), None);
+    }
+
+    /// On a mounted gun the gun step owns the keys and the view: no
+    /// crouch, no look, no draw off the bot's generator.
+    #[test]
+    fn a_bot_on_a_mounted_gun_ignores_a_near_miss() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.duck = true;
+        let rng = bot.rng;
+        let mut v = view();
+        v.mounted = true;
+        v.near_miss = Some([0.0, 800.0, 124.0]);
+        bot.hear_near_miss(&v);
+        assert_eq!((bot.duck_ticks, bot.duck_look, bot.rng), (0, None, rng));
+    }
+
+    /// A bot stepping aside off a teammate in its line stands for it: a
+    /// near miss that tick neither crouches it nor holds its keys up.
+    #[test]
+    fn a_sidestep_is_not_crouched_by_a_near_miss() {
+        let (mut bot, mut v) = engaged(1);
+        bot.duck = true;
+        v.friend_in_line = true;
+        v.sidestep = Some([0.0, 100.0, 64.0]);
+        v.near_miss = Some([100.0, 0.0, 124.0]);
+        for _ in 0..3 {
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.wbuttons & msg::WBUTTON_CROUCH, 0);
+            assert_eq!(cmd.up, 0);
+        }
+        assert!(bot.duck_ticks > 0, "the crouch was drawn and yields");
+    }
+
+    /// A wandering bot walks on along its heading: the near miss turns
+    /// only the standing watch. Standing (the round's start hold), the
+    /// view comes round to the shooter.
+    #[test]
+    fn a_near_miss_leaves_the_walking_heading_alone() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.duck = true;
+        bot.heading = 200.0;
+        bot.heading_ticks = 30;
+        let mut v = view();
+        v.near_miss = Some([0.0, 800.0, 124.0]);
+        bot.think(&v);
+        assert_eq!(bot.heading, 200.0);
+        assert!(bot.duck_watch().is_some_and(|w| (w - 90.0).abs() < 0.01));
+
+        let mut bot = Bot::new("allies", true, 1);
+        bot.duck = true;
+        bot.start_hold = 100;
+        let mut yaw = 0.0;
+        for _ in 0..10 {
+            let cmd = bot.think(&v);
+            yaw = (cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT;
+        }
+        assert!((yaw.rem_euclid(360.0) - 90.0).abs() < 1.0, "{yaw}");
     }
 
     pub(super) fn view() -> BotView {
