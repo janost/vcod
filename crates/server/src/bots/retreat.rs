@@ -4,7 +4,6 @@
 //! on the threat, reloads there and holds a while facing the way the threat
 //! was, then fights or plays on. A bot with a duty no retreat should break
 //! (a carrier, a defuser, a body holding a zone) stays.
-//! docs/research/bot-combat.md 5.
 
 use super::*;
 use crate::nav::NavGraph;
@@ -48,8 +47,7 @@ pub(crate) enum Why {
     Ahead,
 }
 
-/// Why a retreat ended ([`Bot::retreat_end`]), as `bot_match` splits them
-/// (bot-combat.md 5.2).
+/// Why a retreat ended ([`Bot::retreat_end`]), as `bot_match` splits them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum RetreatEnd {
@@ -126,17 +124,16 @@ const HEAL_PATH: f32 = 2.0 * HEAL_REACH;
 /// any height: kept to [`HEAL_REACH`] alone, an item 1200 off on
 /// mp_cassino at (1129, -936, 137), whose way left away from it, dropped
 /// out and back in each tick, and the bot paced between it and a noise
-/// the other way (bot-navigation.md 3.13.7). With the graph `g` and two or more in reach, nearest by
+/// the other way. With the graph `g` and two or more in reach, nearest by
 /// the graph's way ([`HEAL_PATH`]), those it does not reach after the
-/// rest by straight line (bot-combat.md 5.3). Picked afresh each tick, a bot between two items on
+/// rest by straight line. Picked afresh each tick, a bot between two items on
 /// mp_ship's hold at (4450, 700, -64), one on the floor and one on the
 /// deck over it, turned for whichever stood nearer across and paced
 /// between their ways for 10 s; and one whose way to an item climbed a
 /// stair more than [`HEAL_HEIGHT`] over it dropped the item at the top,
-/// took the drop back down for its other goal and climbed again
-/// (bot-navigation.md, "The ship's leftovers"). With the graph, an item
+/// took the drop back down for its other goal and climbed again. With the graph, an item
 /// whose goal node the body's nearest node does not reach is never
-/// picked nor held (bot-objectives.md 14.16).
+/// picked nor held.
 pub(crate) fn nearest_pack(
     view: &BotView,
     packs: &[[f32; 3]],
@@ -286,7 +283,7 @@ impl Bot {
     /// A United Offensive `ctf` carrier with `ctf_sprint` on and the breath
     /// to sprint, an enemy in sight not within 60 degrees of his way: he
     /// sprints on rather than fire back. Most carriers fell to fire from
-    /// behind or the side (bot-objectives.md 14.12).
+    /// behind or the side.
     pub(super) fn flees(&self, view: &BotView) -> bool {
         let Some(UoView::Ctf(c)) = view.uo.as_ref() else {
             return false;
@@ -335,8 +332,7 @@ impl Bot {
     /// walked out the plan to it ([`Bot::heal_walked`]) and the body came
     /// no [`super::SHORT_GAIN`] nearer in [`super::SHORT_TICKS`]. A pack
     /// dropped where no body fits ends a plan at the node nearest it, and
-    /// from there hurt bots walked at it into the wall for good
-    /// (bot-objectives.md 14.8).
+    /// from there hurt bots walked at it into the wall for good.
     pub(super) fn track_heal(&mut self, view: &BotView) {
         let walked = std::mem::take(&mut self.heal_walked);
         let Some(p) = view.survive.heal.filter(|_| walked) else {
@@ -400,7 +396,7 @@ impl Bot {
             return look;
         };
         // Backing off, the sights stay up on an enemy in sight; dropped, the
-        // retreating side scored fewer kills (bot-combat.md 5.1).
+        // retreating side scored fewer kills.
         if view.enemy.is_none() {
             cmd.buttons &= !msg::BUTTON_ADS;
         }

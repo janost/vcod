@@ -1,6 +1,5 @@
 //! The bot navigation graph on every stock MP map: how many spawn points
-//! share one strongly connected component. The floors are the counts in
-//! docs/research/bot-navigation.md, "Build times"; a change that loses a
+//! share one strongly connected component. The floors are the counts below; a change that loses a
 //! spawn fails here, one that joins more passes and should raise the floor.
 //!
 //! Needs `COD_DIR`; without the paks it returns early. Ignored by default
@@ -63,7 +62,7 @@ fn every_stock_maps_spawns_stay_in_one_component() {
 
 /// United Offensive's maps, `pakuo00`/`pakuo01` and the map pack
 /// (`uomappack00`), proved under UO's movement: `(map, in one component,
-/// reach it, total)`, docs/research/bot-navigation.md, "Other rules". A
+/// reach it, total)`. A
 /// base's spawns stand behind drops out of it, so the floor that matters
 /// to a bot is the second: the spawns whose way leads into the fight.
 ///
@@ -71,8 +70,7 @@ fn every_stock_maps_spawns_stay_in_one_component() {
 /// charge room, reached from a spawn: the tdm graph has every base's walls
 /// and rubble gone, which is how a breached base's room stands. mp_italy's
 /// western axis bunker lay past the spawns' box, its charge room off the
-/// graph, and the round never ended on it (`World::nav_cover`,
-/// bot-objectives.md 7.2).
+/// graph, and the round never ended on it (`World::nav_cover`).
 const UO_FLOORS: [(&str, usize, usize, usize); 19] = [
     ("mp_arnhem", 265, 332, 332),
     ("mp_berlin", 202, 303, 303),

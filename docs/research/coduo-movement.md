@@ -1131,4 +1131,8 @@ the 1.5 way is the trap: VERIFIED (measured, ours, `bot_match` UO `tdm`,
 all solid in a caulk or clip brush for 100 ticks and typed `kill`
 (`Bot::wedged`). Two traced cmd by cmd had boxes growing from 50 to 70 and
 from 30 to 50 on a cmd that moved neither, as the target stepped. With the
-UO box none was held (`bot-combat.md` 12.3).
+UO box none was held.
+
+## 19. A crouch-jump at a low window
+
+The client of `client-probes/probe_crouchjump` (`--probe-crouchjump`) runs at a wall under a window sill, jumps, and holds crouch from the cmd after the jump's for a second, or does not (`-stand`). At 8 ms cmds all six runs get onto the sill and out: the standing body's rise stops under the lintel (mp_cassino: z 143.8 at ct 21991, `velocity[2]` -13), and the step up has it on the sill at 160.125 by the next snapshot. At 50 ms cmds the three standing runs fall back to the floor (mp_cassino: peak 167.1, back at 128.125) and the three crouched ones get out. `the_predictor_replays_uo_jumps_through_low_windows` in `crates/server/tests/moves_ab.rs` replays all twelve under UO's rules with no field off. VERIFIED (retail UO 1.51b, twelve captures in `crates/server/tests/fixtures/playerstate/*-crouchjump-*.txt`, and the test).

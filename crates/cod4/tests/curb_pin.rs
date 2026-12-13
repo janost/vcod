@@ -1,6 +1,5 @@
 //! mp_citystreets' curb pin at (4735.39, 612.63, -3.63) under 1.7 pmove,
-//! against retail's own runs from the same placed origin
-//! (bot-navigation.md 3.13.75): a body at rest off the ground that no move
+//! against retail's own runs from the same placed origin: a body at rest off the ground that no move
 //! key frees, and the mantle a jump takes out. `COD4_DIR` unset passes
 //! vacuously.
 

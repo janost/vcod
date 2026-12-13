@@ -5778,8 +5778,7 @@ copy `0x3000c060` reads the same, and its `PM_Friction` (`0x30007430`) has
 no ladder term. Trap: `friction` with `pm_ladderfriction` 16 on the whole
 velocity before the accelerate climbs at 32, 9/16 of retail. vcod:
 `pmove::ladder_move`, pinned by `ladder_ab.rs` against a capture at five
-pitches (`cod11-mantle.md`, "Ladders"; the bots' numbers in
-`bot-navigation.md`).
+pitches (`cod11-mantle.md`, "Ladders").
 
 ### 9.8 The client's weapon selection
 

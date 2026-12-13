@@ -1,6 +1,5 @@
 //	Whether a body comes to rest in the air at mp_rocket's spot (9499.24,
-//	1955.04, 280.29), where a bot held for 387 ticks (bot navigation doc,
-//	3.13.3). probe_wedge's shape: under probe_teleport 1 it respawns every
+//	1955.04, 280.29), where a bot held for 387 ticks. probe_wedge's shape: under probe_teleport 1 it respawns every
 //	allied player at each trial spot, at rest, 3 s apart, and logs the
 //	origin every frame for 2 s. Run by tools/run_probe.sh with a
 //	--probe-fall --probe-team allies client (standing still, or walking at

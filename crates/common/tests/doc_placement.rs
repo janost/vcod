@@ -86,10 +86,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "reaches its own suspend point to write anything back).",
     ),
     (
-        "crates/server/src/nav/build.rs",
-        "12.14), and paced mp_decoy's pit under its leaps out (11.8).",
-    ),
-    (
         "crates/server/src/nav/probe.rs",
         "standing on a lip it overhangs is held by it.",
     ),

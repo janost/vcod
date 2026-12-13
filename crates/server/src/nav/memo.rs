@@ -5,8 +5,7 @@
 //! box no change meets and walks the rest. The few probes a build runs by
 //! the hundred thousand outside a walk ([`settle`],
 //! [`beside_a_fall_that_hurts`]) are kept the same way. The graph code
-//! runs as it always does, so the graph is the one a full build makes
-//! (bot-navigation.md 2.5.1).
+//! runs as it always does, so the graph is the one a full build makes.
 
 use super::*;
 use std::sync::Mutex;

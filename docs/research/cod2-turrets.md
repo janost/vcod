@@ -590,7 +590,7 @@ box. vcod's use list tests a touch trigger with
 ## 17. Bots on the guns
 
 Retail's server has no bots. vcod's CoD2 bots man a gun in `dm` and
-`tdm` by a rule of vcod's own (`bots::cod2::gun`, bot-combat.md 14):
+`tdm` by a rule of vcod's own (`bots::cod2::gun`):
 the walk to the spot 40 behind a free gun with an enemy in its arc, the
 use tap once the hint names the gun, the barrel turned onto the nearest
 foe in the arc and the trigger held, a use tap after 4 s with none. The

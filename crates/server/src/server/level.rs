@@ -904,7 +904,7 @@ mod tests {
 
     /// `Server::test_seed_rng` reaches the script's `holdrand`, so each seed
     /// of a test draws its own spawns; seeded with `glibc rand()` alone,
-    /// every seed drew alike (bot-objectives.md 14.15).
+    /// every seed drew alike.
     #[test]
     fn a_test_seed_reaches_the_scripts_draws() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {

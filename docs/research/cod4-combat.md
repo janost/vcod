@@ -609,7 +609,7 @@ gates).
   the lower torso, no bonus off the spec ops MP5 or heavy gunner's SAW),
   four of a 30. `_healthoverlay.gsc` regenerates 5 s after the last hit
   (`regenTime`), so hits that do not finish a victim are spent:
-  bot-objectives.md 12.4's 3.7 hits a kill counts every scored round on
+  the bots' 3.7 hits a kill counts every scored round on
   any body, not one life's. VERIFIED (the scripts and `bot_match`'s `K;`
   lines). Retail deals the same: the target's health after each round
   matches retail's every snapshot (section 8). VERIFIED (`cod4_combat_ab`).
@@ -2520,8 +2520,7 @@ the `damage` notify alone, counting their own health per part.
   against 2 266 and hit 7 687 rounds against 8 596, mp_backlot `dm` most
   (612 to 470), no script error, suicides alike (16 against 17): the bots'
   sight ignored the cars and fired into those between them and their
-  enemy. With the cars in the sight test, 2 255 kills
-  (`bot-measurements-cod2-cod4.md` 6). VERIFIED (the counts).
+  enemy. With the cars in the sight test, 2 255 kills. VERIFIED (the counts).
 
 ### 13.1 A round through a script entity
 
@@ -3031,5 +3030,4 @@ What the gates once listed, each closed:
   missing and a CoD4 fall took no health, only the landing stun.
   VERIFIED (the code, `fall_damage_is_1_7s_share_of_max_health`).
 - The bots judge a drop by 1.7's `bg_fallDamageMinHeight` 128 and
-  `MaxHeight` 300 (cod4-pmove.md's dvar table), not CoD1's 256 and 480
-  (bot-navigation.md 3.14). VERIFIED (the code).
+  `MaxHeight` 300 (cod4-pmove.md's dvar table), not CoD1's 256 and 480. VERIFIED (the code).

@@ -108,11 +108,10 @@ impl Server {
                     let spot = spot_of(id, v, info);
                     // The one the bot walks to stays listed past the reach:
                     // a walk that set off away from it dropped it at 900,
-                    // the goal swung back, and it was picked again
-                    // (bot-objectives.md 10.22).
+                    // the goal swung back, and it was picked again.
                     let walked_to = targets.contains(&(*slot, id.0));
                     // Nor one with no node near: no walk gets a waypoint to
-                    // it, and none drives off it (bot-navigation.md 3.13.65).
+                    // it, and none drives off it.
                     let off_graph = nav
                         .as_ref()
                         .is_some_and(|g| g.goal_node(spot.origin).is_none());
@@ -518,7 +517,7 @@ fn hull_met(spot: &VehicleSpot, fraction: f32, end: [f32; 3]) -> bool {
 /// the hull `spot` before anything else, or bursts on the world within
 /// [`ARMOR_REACH`] of its box. A line the driver's eye had over a wall
 /// flew the shell over the hull it aimed at, into a wall 800 units past
-/// it, on mp_cassino (bot-objectives.md 10.11).
+/// it, on mp_cassino.
 fn shell_on_hull(
     world: &vcod_common::collision::CollisionWorld,
     models: &[crate::game::combat::PlacedModel],
@@ -637,12 +636,11 @@ const FIT_HEIGHT: f32 = 48.0;
 /// What entering a node costs, in grid steps, where a box of the hull's
 /// full half width does not fit, or one of its half length
 /// ([`HullSize`]): a route keeps to open ground, where the hull's long
-/// ends turn clear of the walls (bot-objectives.md 10.13).
+/// ends turn clear of the walls.
 const TIGHT_STEPS: f32 = 2.0;
 const NARROW_STEPS: f32 = 1.0;
 /// What entering a node costs, in grid steps, where the hull's side would
-/// meet another vehicle's box where that one stood at the plan
-/// (bot-objectives.md 10.16), and how far up or down that reaches.
+/// meet another vehicle's box where that one stood at the plan, and how far up or down that reaches.
 const OTHER_HULL_STEPS: f32 = 2.0;
 const OTHER_HULL_RISE: f32 = 128.0;
 
@@ -1108,13 +1106,12 @@ fn plan_route(
     let to = match want {
         Some(p) => g.goal_node(p).or_else(|| g.nearest(p))?,
         // Ended where the hull's length did not turn, in a pocket or by the
-        // map's edge, the next roam turned it round against the walls
-        // (bot-navigation.md 3.13.30).
+        // map's edge, the next roam turned it round against the walls.
         None => roam_node(g, at, yaw, rng, |n| test(n, long))?,
     };
     // Where the hull's length has no room, the route leaves ahead of it if
     // any does: one that set off behind turned the hull in place against
-    // the walls (bot-navigation.md 3.13.36).
+    // the walls.
     let facing = glam::Vec2::from_angle(yaw.to_radians());
     let behind = |q: glam::Vec3| {
         let off = (q - at).truncate();
@@ -1238,8 +1235,7 @@ fn search(
 /// Whether a route (`None` none found) leaves the hull at `at` more than
 /// [`PASS`] short of `want`: run out at its last node, or, found none, at
 /// the node it stands by. A failed plan read as never short held a driver
-/// idle where no node a hull fits on comes nearer (bot-navigation.md
-/// 3.13.20).
+/// idle where no node a hull fits on comes nearer.
 fn ends_short(
     g: &crate::nav::NavGraph,
     path: Option<&[u32]>,
@@ -1254,8 +1250,7 @@ fn ends_short(
 /// A roam's goal: a node at least [`ROAM_MIN`] off `at` that `fits`, drawn
 /// at random, on the first [`ROAM_AHEAD_DRAWS`] draws only ahead of a hull
 /// facing `yaw` (degrees). Drawn anywhere, a roam redrawn where the last
-/// one ended turned a tank round in a lane it had no room to turn in
-/// (bot-navigation.md 3.13.28).
+/// one ended turned a tank round in a lane it had no room to turn in.
 fn roam_node(
     g: &crate::nav::NavGraph,
     at: glam::Vec3,
@@ -1277,8 +1272,7 @@ fn roam_node(
 /// between two nodes). A hull off its route nearer a later node than the
 /// next has gone past those between, wider than [`PASS`]: kept, the
 /// look-ahead took one of them behind it as the waypoint once it was
-/// [`LOOK_AHEAD`] off, and a tank turned round in a lane too short for it
-/// (bot-navigation.md 3.13.28).
+/// [`LOOK_AHEAD`] off, and a tank turned round in a lane too short for it.
 fn gone_past(
     path: &[u32],
     next: usize,
@@ -1320,7 +1314,7 @@ const PARK_SLACK: f32 = 1.0;
 /// How far a parked vehicle may move before the nodes it covered are let
 /// go: a tank at mp_cassino's stair foot at (440, -1088, 13) parked again
 /// a few units off three times, and each move let the stair go for a
-/// second (seed 1, bot-navigation.md "Parked vehicles").
+/// second (seed 1).
 const PARK_SHOVE: f32 = 48.0;
 
 /// One live vehicle's pose, the ticks it has held it within
@@ -1343,9 +1337,8 @@ struct Wreck {
 }
 
 /// Each live vehicle's [`Parked`]; the union of their nodes, sorted, is
-/// what the followers plan round (`nav::Follower::blocked`,
-/// bot-navigation.md "Parked vehicles"), with the burning hulls' added
-/// ([`Self::blocked_at`], bot-objectives.md 10.10).
+/// what the followers plan round (`nav::Follower::blocked`), with the burning hulls' added
+/// ([`Self::blocked_at`]).
 #[derive(Default)]
 pub(super) struct ParkedVehicles {
     /// The graph generation the nodes are on (`BotDriver::graph`).
@@ -1679,8 +1672,7 @@ mod tests {
     }
 
     /// A hull in a lane its length does not turn in leaves ahead, round a
-    /// ring, for a goal behind it; with room it turns back for it
-    /// (bot-navigation.md 3.13.36).
+    /// ring, for a goal behind it; with room it turns back for it.
     #[test]
     fn a_hull_with_no_room_to_turn_sets_off_ahead() {
         // A ring of lanes one node wide round a block, the grid's rim.
@@ -1742,7 +1734,7 @@ mod tests {
 
     /// A roam ends on a node with room to turn the hull round, the box of
     /// its half length: ended in a lane or a pocket, the next roam turned
-    /// the hull round against its walls (bot-navigation.md 3.13.30).
+    /// the hull round against its walls.
     #[test]
     fn a_roam_ends_where_the_hull_has_room_to_turn() {
         // A row 2832 long; past x 1500 a lane 120 wide, room for the hull's
@@ -1887,8 +1879,7 @@ mod tests {
 
     /// Round a pillar on a 5 x 3 grid's middle row, 64 apart, the two
     /// ways are as long; the one by a post too near for the hull's full
-    /// width costs more, and the route takes the other (bot-objectives.md
-    /// 10.13).
+    /// width costs more, and the route takes the other.
     #[test]
     fn a_route_keeps_off_a_node_with_no_room_for_the_full_width() {
         let g = grid(5, 3, 64.0);
@@ -1909,7 +1900,7 @@ mod tests {
     }
 
     /// A route goes round the nodes another vehicle's box reaches, and
-    /// through them when that is the only way (bot-objectives.md 10.16).
+    /// through them when that is the only way.
     #[test]
     fn a_route_keeps_off_another_vehicle() {
         // A grid pitch apart, as the graph's spacing: the tank's reach

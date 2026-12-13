@@ -1,5 +1,5 @@
-//	Whether a body at rest in mp_ship's shelf corners at x 5375.1 runs free
-//	(bot navigation doc, section 3, "The corners at x 5375.1"). Under
+//	Whether a body at rest in mp_ship's shelf corners at x 5375.1 runs free.
+//	Under
 //	probe_teleport 1 it respawns every allied player at each corner, at
 //	rest, 3 s apart, and logs the origin every frame for 2 s. Run by
 //	tools/run_probe.sh with a --probe-fall --probe-team allies client

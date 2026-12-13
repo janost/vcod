@@ -456,7 +456,7 @@ fn bots_on_mp_ship_get_off_the_mast_ladder() {
 
 /// mp_hurtgen's crease at (436.8, 2824.3, -97.2): terrain on two sides and
 /// a clip brush hold a body off the ground at rest under any key, on
-/// retail as on ours (bot-navigation.md 3, "mp_hurtgen's crease"). Master c7ca821a's seed
+/// retail as on ours. Master c7ca821a's seed
 /// 43 held a bot there 3 730 bot-ticks; now it types `kill`.
 #[test]
 #[ignore = "builds mp_hurtgen's graph and runs a bot for 25 s of game time; run with --ignored"]
@@ -498,8 +498,7 @@ fn a_bot_held_in_mp_hurtgens_crease_kills_itself() {
 
 /// mp_rocket's crease at (9499.24, 1955.04, 280.29), where a `re`
 /// carrier held 387 ticks: a body at rest there stays in the air, on
-/// retail as on ours, and no key frees it in 50 ms cmds
-/// (bot-navigation.md 3.13.3). A bot held there sends its ticks split and
+/// retail as on ours, and no key frees it in 50 ms cmds. A bot held there sends its ticks split and
 /// runs out before [`Bot::wedged`]'s kill.
 #[test]
 #[ignore = "builds mp_rocket's graph and runs a bot for 10 s of game time; run with --ignored"]
@@ -575,8 +574,7 @@ fn a_bot_in_mp_ships_boat_drops_out_over_its_rim() {
 
 /// mp_ship's ladder at (3354, -380), rungs on its east face from the floor
 /// at 56 to the deck at 352. One bot climbs it while the other stands at
-/// its head to back down: master 7de7be23 pinned them head-on (seed 313,
-/// bot-navigation.md 3, "the head-on ladder"), the climber hung under the lip and the
+/// its head to back down: master 7de7be23 pinned them head-on (seed 313), the climber hung under the lip and the
 /// other stood where it steps off. The one at the head now waits aside.
 #[test]
 #[ignore = "builds mp_ship's graph and runs two bots for 20 s of game time; run with --ignored"]
@@ -722,7 +720,7 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
 /// rungs past the head's height, master ce5fdb33 backed off the face, and
 /// the climb fell short of the lip, dropped back onto the rungs and lost
 /// about 100 ticks to an unstick spell on five of these nine starts (seeds
-/// 189, 309, 503 and 631 of bot-navigation.md's sweep stalled there). Now
+/// 189, 309, 503 and 631 of the stall sweep stalled there). Now
 /// it climbs on over the top.
 #[test]
 #[ignore = "builds mp_ship's graph and runs a bot up a ladder from 5 starts; run with --ignored"]
@@ -808,8 +806,7 @@ fn a_bot_climbs_down_mp_ships_mast_from_the_spar() {
 }
 
 /// mp_depot's roof at 508 by the ladder at x -2750, and the ledges at 326
-/// south and north of the ladder's foot (bot-navigation.md section 3.1, "The
-/// lip walk"). Bots sent from across the roof onto either ledge, seed 183's
+/// south and north of the ladder's foot. Bots sent from across the roof onto either ledge, seed 183's
 /// way among them (west along y -1246 with the south ledge below), get
 /// down without falling past the ledge to the yard at -24 and stand on it.
 /// Off that turn a bot once left the lip of the drop onto the south ledge
@@ -885,9 +882,9 @@ fn a_bot_gets_down_off_mp_depots_roof_onto_the_ledges() {
 /// UO's menus offer, never a light machine gun (UO fires one only off its
 /// bipod) and never their own frag, sprint most of the long straight legs
 /// they run, and no bot spends 12 s of play without an enemy within 150
-/// units of one spot (bot-navigation.md, "Other rules"; a sniper holding a long duel stands
+/// units of one spot (a sniper holding a long duel stands
 /// still on purpose), seated or not: they board, drive and leave the map's
-/// tanks (bot-objectives.md 10.6). Needs `COD_DIR` at a UO install.
+/// tanks. Needs `COD_DIR` at a UO install.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs 6 bots for 90 s of game time, ~6 s; run with --ignored"]
 fn uo_bots_fight_and_sprint_in_tdm() {
@@ -895,7 +892,7 @@ fn uo_bots_fight_and_sprint_in_tdm() {
         eprintln!("COD_DIR has no uo/: skipping");
         return;
     }
-    // `SEED=<odd n>` replays another game (bot-navigation.md, "Other rules").
+    // `SEED=<odd n>` replays another game.
     uo_tdm_game(
         std::env::var("SEED").map_or(1, |v| v.parse().expect("SEED")),
         true,
@@ -906,7 +903,7 @@ fn uo_bots_fight_and_sprint_in_tdm() {
 /// roof nodes at 303 and walled 23 units high on every side: only a jump
 /// gets out. Seed 17 on master 973e0e94 dropped a bot into it off the walk
 /// from (4938, -1393, 303) to (4991, -1440, 303) and held it there 12 s,
-/// pressing at the node at 280 beyond the wall (bot-objectives.md 10.6).
+/// pressing at the node at 280 beyond the wall.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs a bot for 30 s of game time; run with --ignored"]
 fn a_uo_bot_in_mp_cassinos_roof_dent_jumps_out() {
@@ -950,8 +947,7 @@ fn a_uo_bot_in_mp_cassinos_roof_dent_jumps_out() {
 }
 
 /// The games of [`uo_bots_fight_and_sprint_in_tdm`] that failed it before
-/// the fixes they name (bot-navigation.md "Jumps", bot-objectives.md 10.3,
-/// 10.4 and 10.7, bot-navigation.md 3.13.9) and two more, with vehicles
+/// the fixes they name and two more, with vehicles
 /// off for two, one thread each.
 #[test]
 #[ignore = "runs eight 90 s mp_cassino UO games, ~8 s on 8 threads; run with --ignored"]
@@ -964,10 +960,9 @@ fn uo_tdm_games_that_stalled_or_never_sprinted() {
     // lost that pair to the grenade rules' draws and stalls a bot on a
     // ledge instead), 25 a tank's headway, 33 sprint legs, 17 a tank's
     // gunner taking a wheel with its headway spent and 19 a driver idle by
-    // a spot its hull came no nearer (bot-navigation.md 3.13.20); with
-    // vehicles off, 31 a stall, and 1 the standoff of bot-navigation.md
-    // 3.13.2, a bot circling behind teammates on the sights for 12 s, gone
-    // once a cover spot held at a death is let go (3.13.9). Seed 45's
+    // a spot its hull came no nearer; with
+    // vehicles off, 31 a stall, and 1 the standoff of a bot circling behind teammates on the sights for 12 s, gone
+    // once a cover spot held at a death is let go. Seed 45's
     // rider headway is fixed, but its game now dithers a tank elsewhere.
     let games = [
         (43, true),
@@ -1111,8 +1106,7 @@ fn uo_tdm_game(seed: u64, vehicles: bool) {
 /// whose sill a standing body fits on only off every lattice line, and
 /// the three rooms left only by a crouched jump through a window
 /// (mp_cassino's axis room, mp_streets' at z 101 and -24). A bot placed in
-/// each leaves within 30 s of game time (bot-navigation.md, "Other
-/// rules"). Needs `COD_DIR` at a UO install.
+/// each leaves within 30 s of game time. Needs `COD_DIR` at a UO install.
 #[test]
 #[ignore = "builds mp_cassino's and mp_streets' UO graphs and runs a bot in five rooms, ~5 s; run with --ignored"]
 fn uo_bots_leave_their_walled_in_spawns() {
@@ -1190,8 +1184,7 @@ fn uo_bots_leave_their_walled_in_spawns() {
 /// Two bots, one a side, play UO base assault on mp_foy with nobody
 /// shooting: each, a lone attacker, fetches rocket launchers, breaches the
 /// other side's bases from a stand with a shot at them, plants and sees
-/// the charge off, until one side has no base left (bot-objectives.md
-/// 7.2). Bases take three direct rockets here (`scr_bas_basehealth 3000`);
+/// the charge off, until one side has no base left. Bases take three direct rockets here (`scr_bas_basehealth 3000`);
 /// the stock 24500 is 25, and the round runs half an hour. Needs `COD_DIR`
 /// at a UO install.
 #[test]
@@ -1205,7 +1198,7 @@ fn uo_bots_breach_bases_until_a_bas_round_ends() {
 /// Four bots, two a side, shooting: an attacker and a defender each. The
 /// planter holds its charge's room against the defuse and clears the blast
 /// before it goes, and no bot fires a rocket at an enemy close enough to
-/// take it too (bot-objectives.md 7.2). Needs `COD_DIR` at a UO install.
+/// take it too. Needs `COD_DIR` at a UO install.
 #[test]
 #[ignore = "builds mp_foy's UO graph and its rebuilds, runs 4 bots for up to 29 min of game time; run with --ignored"]
 fn four_shooting_uo_bots_end_a_bas_round() {
@@ -1234,7 +1227,7 @@ fn own_rocket_kills(sv: &vcod_server::Server) {
 /// Four bots, two a side, nobody shooting: a defender that cannot shoot
 /// attacks too, on another base than its partner's, and defuses only a
 /// charge it passes near, so a charge goes off while its base's side is
-/// away (bot-objectives.md 7.2). Needs `COD_DIR` at a UO install.
+/// away. Needs `COD_DIR` at a UO install.
 #[test]
 #[ignore = "builds mp_foy's UO graph and its rebuilds, runs 4 bots for up to 29 min of game time; run with --ignored"]
 fn four_uo_bots_end_a_bas_round_without_shooting() {
@@ -1393,7 +1386,7 @@ fn bas_round(map: &str, bots: usize, shoot: bool) -> Option<vcod_server::Server>
     // Stock `BaseAssault_bomb_think` decrements a `count` it never sets
     // when a charge's trigger fires outside a round, and at `developer 0`
     // runs on to compare it: a bot looking at a live charge in the
-    // end-of-round delay (bot-objectives.md 7.1).
+    // end-of-round delay.
     let aborts: Vec<String> = sv
         .script_aborts()
         .into_iter()
@@ -1413,8 +1406,7 @@ fn bas_round(map: &str, bots: usize, shoot: bool) -> Option<vcod_server::Server>
 /// match without shooting on the map and a busy thread, all three on one
 /// nav cache: both play out alike. The cache once keyed a rebuild on the
 /// brush links alone, so a gate got the graph whichever test beside it
-/// reached those links first had built round its own vehicles
-/// (bot-navigation.md, "Build times"). Needs `COD_DIR` at a UO install.
+/// reached those links first had built round its own vehicles. Needs `COD_DIR` at a UO install.
 #[test]
 #[ignore = "builds mp_foy's UO graph and its rebuilds, runs three 4-bot matches of 4 min of game time, ~2 min; run with --ignored"]
 fn a_seeded_bas_match_replays_beside_another() {
@@ -1504,8 +1496,7 @@ const BAS_BREACH_TICKS: usize = 5 * 60 * 20;
 /// floor, and the graph drops into it with no way out, so a roam from in
 /// it picks only its own nodes. Master 447d904f's UO tdm seed 51 held a bot
 /// there 751 bot-ticks, jumping at the lip of a marginal edge out that the
-/// graph no longer proves; now a bot in it types `kill`
-/// (bot-navigation.md 2.6).
+/// graph no longer proves; now a bot in it types `kill`.
 #[test]
 #[ignore = "builds mp_foy's UO graph and runs a bot for 20 s of game time; run with --ignored"]
 fn a_bot_in_mp_foys_hollow_kills_itself() {
@@ -1631,7 +1622,7 @@ fn a_fighting_uo_bot_yells_a_stock_quick_message() {
 /// (`spawnflags 9`) is tapped from either side of its corridor and from
 /// the stairs below, by a lone `bas` bot holding its rifle and an empty
 /// bazooka, so the pickup has to swap. A run on a5c81855 once logged three
-/// taps there that took nothing (bot-objectives.md 7.2). Needs `COD_DIR`
+/// taps there that took nothing. Needs `COD_DIR`
 /// at a UO install.
 #[test]
 #[ignore = "builds mp_rhinevalley's UO graph and runs a bot from three starts, ~41 s; run with --ignored"]

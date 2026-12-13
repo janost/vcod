@@ -3,8 +3,6 @@
 //! vehicle's guns, the boardings, the bot-ticks spent seated, how far
 //! the driven vehicles went, the stuck kills, the drivers stalled 12 s and
 //! the bot-ticks a tank's driver held its fire for want of a shell's line.
-//! The measurement behind
-//! docs/research/bot-objectives.md 10.6.
 //! `bot_match VEHICLES=0|1` now covers the off/on comparison on its own
 //! seeds; this example stays for the columns above and the stored baselines.
 //! Run: COD_DIR=<UO install> cargo run --release -p vcod-server --example bot_vehicles [seed...]

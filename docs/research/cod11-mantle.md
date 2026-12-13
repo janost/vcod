@@ -1372,7 +1372,7 @@ yaw and the origin match at every snapshot, rebased and free-running per
 phase.
 
 Bots: a push-off jumps facing the face, which the jump reflects straight
-out (bot-navigation.md); facing out from the face, 180 off the rungs, the
+out; facing out from the face, 180 off the rungs, the
 cap would turn the view 80 degrees on the jump's frame and `PM_CheckJump`
 jumps along the view. The graph's walks send their angles net of the
 `delta_angles` they start each tick with, as a bot does, so a push holds a

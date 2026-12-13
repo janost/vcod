@@ -17,7 +17,7 @@ pub(crate) mod par;
 pub use par::with_threads;
 
 /// A* nodes a tick may expand across all bots; a plan left unfinished
-/// resumes next tick (bot-navigation.md, 3.11).
+/// resumes next tick.
 const PLAN_BUDGET: u32 = 4000;
 /// How often a bot re-runs its enemy search (range gate + LOS traces).
 /// The cached verdict is at most this stale.
@@ -269,8 +269,7 @@ pub(crate) struct Body {
 }
 
 /// Where a bot's body has stood of late, read off its origin, which a body
-/// pressed into a corner or a teammate holds while its velocity swings
-/// (bot-navigation.md 3.13.25, 3.13.27): within [`REST_REACH`] of one spot
+/// pressed into a corner or a teammate holds while its velocity swings: within [`REST_REACH`] of one spot
 /// it rests, within [`HELD_REACH`] it is held up.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Rest {
@@ -366,8 +365,7 @@ pub(crate) trait BotWorld {
     const YIELDS: bool = true;
     /// With [`Self::YIELDS`] off, the route still pays to share a
     /// teammate's path and plans with the bot's own noise and flank on an
-    /// objective level, for a bot with `Bot::tactics` on
-    /// (bot-objectives.md 13.2). Neither yields to anyone.
+    /// objective level, for a bot with `Bot::tactics` on. Neither yields to anyone.
     const SPREADS: bool = false;
     /// The route plans round any other body standing in a bot's way
     /// once it is held up by it ([`crate::nav::Follower::bodies_in_way`]).
@@ -615,8 +613,7 @@ pub(crate) fn team_objective(v: &BotView) -> bool {
 /// [`BotView::squad`] over each side's S&D and `re` attackers with team
 /// play and `Bot::squad` on, dead ones counted, so a death keeps the rest
 /// in their parts: [`super::team::squad`] by their
-/// [`super::team::round_rank`]. A `re` carrier stays in the main group
-/// (bot-objectives.md 9.1.1).
+/// [`super::team::round_rank`]. A `re` carrier stays in the main group.
 fn deal_squads(
     bots: &BTreeMap<usize, Bot>,
     views: &mut [(usize, BotView)],
@@ -769,7 +766,7 @@ fn deal_posts<W: BotWorld>(
         })
         .collect();
     // A post on a node a guard's follower keeps off (under a parked hull,
-    // in a burning one's reach) is passed over (bot-objectives.md 10.20).
+    // in a burning one's reach) is passed over.
     let blocked: Vec<(usize, Arc<[u32]>)> = (wants.iter())
         .filter(|x| x.posted)
         .map(|x| (x.slot, w.blocked_nodes(x.slot)))
@@ -962,8 +959,7 @@ struct Tick<'a> {
 /// objective ([`deal_far`]).
 const NEAR_SALT: u32 = 0x6e65_6172;
 
-/// The cue a side's bots perceive this tick at its objective `centre`
-/// (bot-objectives.md 14.1), and where: a sighting by any of its bots (the
+/// The cue a side's bots perceive this tick at its objective `centre`, and where: a sighting by any of its bots (the
 /// call-out reaches the side), a shot or blast near it a guard hears
 /// ([`super::loudest`]'s range), a teammate's death near it with a guard
 /// in earshot, an enemy on it with a guard in earshot.
@@ -1023,7 +1019,7 @@ fn cue_at(
         .map(|(_, _, p)| (Cue::Contact, *p))
 }
 
-/// One side's far guards of one objective (bot-objectives.md 14.1): one
+/// One side's far guards of one objective: one
 /// kept near it (from two guards up, by a draw of the round) and those a
 /// cue pulled back take posts round it ([`super::posts::assign`]), the
 /// pulled back walking in with care; the rest outposts apart on the ways
@@ -1158,8 +1154,7 @@ fn deal_far(
     }
 }
 
-/// A `ctf` side's bots sent after the enemy carrying its flag
-/// (bot-objectives.md 14.1): while one of them saw him within
+/// A `ctf` side's bots sent after the enemy carrying its flag: while one of them saw him within
 /// [`CARRIER_MS`], the [`HUNTERS`] nearest that sighting, with
 /// `Bot::cues` on, chase it ([`super::CtfView::hunt`]): those not carrying
 /// the other flag, or a side's lone carrier ([`super::CtfView::alone`]).
@@ -1235,8 +1230,7 @@ const MANTLE_LANDED: f32 = 24.0;
 /// `land`: within [`MANTLE_LANDED`] flat, and up within a step of it. A
 /// foot can lie nearer than that flat: on CoD4 mp_carentan's wall at
 /// (1071, 155, 27..68) the landing is 17 flat from the foot, and
-/// a flat test sent the bot at the node over its head, never into the wall
-/// (bot-navigation.md 3.13.78).
+/// a flat test sent the bot at the node over its head, never into the wall.
 fn mantle_landed(at: [f32; 3], land: Vec3) -> bool {
     land.truncate().distance(glam::Vec2::new(at[0], at[1])) <= MANTLE_LANDED
         && land.z - at[2] <= vcod_common::pmove::STEPSIZE
@@ -1344,8 +1338,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     w.deal(frame, &teams, &solo, round, &mut views);
     deal_squads(&w.driver().bots, &mut views, &teams, round);
     deal_hot(w, &mut views, &teams);
-    // A `ctf` flag's guards on its carrier's way out (bot-objectives.md
-    // 14.13), before the posts read their targets.
+    // A `ctf` flag's guards on its carrier's way out, before the posts read their targets.
     if views
         .iter()
         .any(|(_, v)| matches!(v.uo.as_ref(), Some(super::UoView::Ctf(_))))
@@ -1354,7 +1347,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     }
     deal_posts(w, &mut views, &teams, &noises, &on_side);
     // A `ctf` carrier's escorts, and the edges near the enemies his side
-    // saw of late, which his plan pays more on (bot-objectives.md 14.12).
+    // saw of late, which his plan pays more on.
     let danger = if views
         .iter()
         .any(|(_, v)| matches!(v.uo.as_ref(), Some(super::UoView::Ctf(_))))
@@ -1816,8 +1809,7 @@ impl CoverLook {
 }
 
 /// [`BotView::stand_room`]: a standing box at `feet` starts clear, the
-/// test `update_stance` makes before a crouched or prone body may rise
-/// (bot-objectives.md 13.9). Clear until the world is up.
+/// test `update_stance` makes before a crouched or prone body may rise. Clear until the world is up.
 fn stand_room<W: BotWorld>(w: &W, feet: [f32; 3]) -> bool {
     use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND};
     let Some(world) = w.world() else {
@@ -1946,8 +1938,7 @@ fn drop_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Dropped>) -> [Opt
 /// [`BotView::brink`] for the body in `slot`: per octant, a drop that
 /// hurts ([`crate::nav::drop_ahead`]), felt only standing by a ladder's
 /// head that a walk leaves down onto a ledge ([`NavGraph::by_ladder_ledge`]).
-/// The footwork ran bots off mp_ship's heads at x 3354 into the shaft
-/// (bot-navigation.md 3.13.71).
+/// The footwork ran bots off mp_ship's heads at x 3354 into the shaft.
 fn brink_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
     let standing = w.body(slot).filter(|b| b.on_ground && !b.on_ladder);
     let (Some(body), Some(world), Some(g)) = (standing, w.world(), w.driver().nav.as_ref()) else {
@@ -2049,11 +2040,10 @@ const MATE_HOLD_TICKS: u32 = 200;
 /// a parked vehicle ([`crate::nav::Follower::blocked`]), for the next
 /// [`MATE_HOLD_TICKS`]. A guard who
 /// held a door left a queue of teammates behind him, each walking into
-/// his back (bot-objectives.md 12.7). Empty otherwise. Still and held up
+/// his back. Empty otherwise. Still and held up
 /// are read off the bots' windows `rests`, and a player no bot drives off
 /// his velocity: a body pressed into another reads 51 and 6 units/s by
-/// turns where it stands, and the count to the block started over
-/// (bot-navigation.md 3.13.34).
+/// turns where it stands, and the count to the block started over.
 #[expect(clippy::too_many_arguments)]
 fn mates_in_way(
     follower: &mut crate::nav::Follower,
@@ -2154,9 +2144,9 @@ const GIVE_WAY_TICKS: u32 = 80;
 /// [`GIVE_WAY_TICKS`], or, two rest windows on, until the bot rests and he
 /// is still held up. Ended by the bot's own first step off its rest, it
 /// walked back to its post: on 1.1's mp_rocket a bot gave way 11 times in
-/// 5 s and moved 7 units (bot-navigation.md 3.13.27). Held to its ticks in
+/// 5 s and moved 7 units. Held to its ticks in
 /// a crowd, a bot stood out three in a row on mp_rocket's upper floor
-/// (3.13.34).
+///.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Giving {
     spot: Vec3,
@@ -2170,9 +2160,8 @@ pub(crate) struct Giving {
 /// ([`mates_in_way`]), or held up and planning round the node under it
 /// ([`crate::nav::Follower::bodies_in_way`]): a node off his way on
 /// ([`give_way_spot`]). Two guards in mp_crash's radio room door held a
-/// third outside it until the round ended: there was no way round them
-/// (bot-objectives.md 12.7). A guard posted at mp_dawnville's stair foot
-/// pinned a teammate in the nook beside it (4.2.6). The shun's give way
+/// third outside it until the round ended: there was no way round them. A guard posted at mp_dawnville's stair foot
+/// pinned a teammate in the nook beside it. The shun's give way
 /// keeps off ladders ([`NavGraph::by_ladder`]).
 fn give_way<W: BotWorld>(w: &W, slot: usize, teams: &[i32]) -> Option<Giving> {
     let d = w.driver();
@@ -2191,10 +2180,9 @@ fn give_way<W: BotWorld>(w: &W, slot: usize, teams: &[i32]) -> Option<Giving> {
 /// bodies' windows `rests` (the bot's at rest, the teammate's held up)
 /// and the bots' give ways under way, `giving`. A teammate giving way is
 /// not given way to: two bots each shunning the other's node gave way to
-/// each other on 1.1's mp_rocket and stood out both latches
-/// (bot-navigation.md 3.13.34). Nor does a bot give way while a teammate
+/// each other on 1.1's mp_rocket and stood out both latches. Nor does a bot give way while a teammate
 /// gives way to it: a crowd on UO mp_carentan gave way along a chain, each
-/// stepping aside for the next, none walking on (3.13.52).
+/// stepping aside for the next, none walking on.
 fn give_way_among(
     body: &dyn Fn(usize) -> Option<Body>,
     g: Option<&NavGraph>,
@@ -2268,8 +2256,7 @@ fn give_way_among(
 /// ([`NavGraph::sidestep`]), across the leg of his way nearest the bot and
 /// two half-widths clear of him and of every leg, else [`GIVE_WAY_STEP`]
 /// on from him, away. Stepped straight away, a guard at mp_dawnville's
-/// stair foot walked up the stair, the pinned teammate's way out
-/// (bot-navigation.md 3.13.34).
+/// stair foot walked up the stair, the pinned teammate's way out.
 fn give_way_spot(g: &NavGraph, at: Vec3, mate: Vec3, way: &[Vec3]) -> Vec3 {
     use crate::nav::seg_dist_flat;
     use vcod_common::pmove::HALF_WIDTH;
@@ -2521,7 +2508,7 @@ fn route_core<W: BotWorld>(
     let was = std::mem::take(&mut follower.crowd);
     (follower.crowd, follower.crowd_cost, follower.noise) = match teams.get(slot) {
         // A `ctf` carrier plans round where his side saw enemies of late,
-        // not round his teammates' ways (bot-objectives.md 14.12).
+        // not round his teammates' ways.
         Some(&t) if carrier => (
             cx.danger
                 .iter()
@@ -2599,7 +2586,7 @@ fn route_core<W: BotWorld>(
     follower.move_scale = view.move_scale.min(1.0);
     // What a fall off a ladder takes from this body now: a hurt bot backed
     // off mp_ship's 296-unit hold ladder onto a climber's head and died of
-    // it (bot-navigation.md 3, "2026-10-15h").
+    // it.
     follower.fall_kills = input.fall_kills;
     follower.long_mantles = W::LONG_MANTLES;
     follower.foot_slack = W::FOOT_SLACK;
@@ -2625,8 +2612,7 @@ fn route_core<W: BotWorld>(
     };
     let (others, aground) = (others(climbers), others(standing));
     let collision = world.map(|w| &w.collision);
-    // A drop's top flown over, passed while a body stands on the way back
-    // (bot-navigation.md 3.13.112).
+    // A drop's top flown over, passed while a body stands on the way back.
     if W::SHUNS_BODIES {
         follower.overshot(g, collision, at.into(), body, &aground);
     }
@@ -2721,7 +2707,7 @@ fn route_core<W: BotWorld>(
             }
         }
         // Under a body resting on its head: step back down from the
-        // waypoint (bot-navigation.md 3.13.113).
+        // waypoint.
         if W::YIELDS
             && let Some(w) = view.waypoint
             && let Some(p) = follower.under_body(at.into(), w.into(), body, &aground)
@@ -2743,8 +2729,7 @@ fn route_core<W: BotWorld>(
             view.waypoint = Some([q.x, q.y, w[2]]);
         }
         // A mantle down is climbed facing the wall, never backed down
-        // (only where a game's step proved the graph: bot-objectives.md
-        // 12.11).
+        // (only where a game's step proved the graph).
         view.run_off = !body.on_ladder
             && ((follower.mantle_rests && view.mantle)
                 || follower.running_off(g, collision, at.into(), super::BACK_DOWN_HEIGHT));
@@ -3038,7 +3023,7 @@ mod tests {
 
     /// The foot of CoD4 mp_carentan's wall lies 17 flat from the landing
     /// over it, 43 under: not landed, so the bot runs on into the wall. On
-    /// top it is (bot-navigation.md 3.13.78).
+    /// top it is.
     #[test]
     fn a_foot_under_its_landing_has_not_landed() {
         let land = Vec3::new(1072.0, 162.0, 70.0);
@@ -3048,14 +3033,13 @@ mod tests {
     }
 
     /// A still bot on a corridor's node 2 gives way to a teammate held up
-    /// behind it whose plan keeps off that node (CoD1's shun,
-    /// bot-objectives.md 4.2.6): it steps off his way, to node 5 beside
-    /// it, not on along the corridor (bot-navigation.md 3.13.34). Not while
+    /// behind it whose plan keeps off that node (CoD1's shun): it steps off his way, to node 5 beside
+    /// it, not on along the corridor. Not while
     /// it is not at rest, nor to one walking up, nor to an enemy. Held up
     /// is read off his origin over the window, not his velocity: pressed
     /// into a bot on mp_cassino his read 12 to 90 by turns, and the give
-    /// way came and went with it (3.13.27). Nor to one giving way himself,
-    /// nor while another teammate gives way to the bot (3.13.52).
+    /// way came and went with it. Nor to one giving way himself,
+    /// nor while another teammate gives way to the bot.
     #[test]
     fn a_still_bot_gives_way_to_a_teammate_shunning_its_node() {
         let mut nodes: Vec<Vec3> = (0..5)
@@ -3135,10 +3119,10 @@ mod tests {
         assert_eq!(gives(true, 5.0, 100.0, &team), None);
         assert_eq!(gives(true, 0.0, 0.0, &[TEAM_AXIS, TEAM_ALLIES]), None);
         // Nor to one giving way himself: two on mp_rocket gave way to each
-        // other (bot-navigation.md 3.13.34).
+        // other.
         assert_eq!(gives_with(true, 0.0, 0.0, &team, &[(1, giving_mate)]), None);
         // Nor while a third gives way to the guard: on UO mp_carentan a
-        // crowd gave way along a chain, none walking on (3.13.52).
+        // crowd gave way along a chain, none walking on.
         let to_guard = Giving {
             mate: 0,
             ..giving_mate
@@ -3154,8 +3138,7 @@ mod tests {
     /// A teammate shunning the bot's node plans round it, through nodes 6
     /// and 7; the give way keeps off the way he was held up on, the corridor
     /// on past the bot, and steps to node 5 beside it. Read off his plan
-    /// round, the spot was node 3, on along that corridor
-    /// (bot-navigation.md 3.13.34).
+    /// round, the spot was node 3, on along that corridor.
     #[test]
     fn a_give_way_keeps_off_the_way_the_teammate_was_held_up_on() {
         let mut nodes: Vec<Vec3> = (0..5)
@@ -3220,12 +3203,12 @@ mod tests {
 
     /// A give way holds its spot once the bot has stepped off its rest:
     /// ended by the first step, a bot on 1.1's mp_rocket gave way 11 times
-    /// in 5 s (bot-navigation.md 3.13.34). It ends once the teammate is
+    /// in 5 s. It ends once the teammate is
     /// `GIVE_WAY_REACH` from where the bot stood, or after
     /// `GIVE_WAY_TICKS`, and the bot needs its rest again for the next; or
     /// once the bot has rested aside and he is held up all the same: on
     /// mp_rocket's upper floor a bot stood out three latches in a row for
-    /// teammates jostling in a crowd (3.13.34).
+    /// teammates jostling in a crowd.
     #[test]
     fn a_give_way_holds_its_spot_off_the_bots_rest() {
         let g = NavGraph::from_parts(vec![Vec3::ZERO], vec![Vec::new()]);
@@ -3279,8 +3262,7 @@ mod tests {
 
     /// `mates_in_way` reads a bot's still and held up off its window, not
     /// its velocity: pressed into a teammate a body reads 51 and 6 units/s
-    /// by turns where it stands, and the count to the block started over
-    /// (bot-navigation.md 3.13.34). Here both read past the speeds while
+    /// by turns where it stands, and the count to the block started over. Here both read past the speeds while
     /// standing; a player no bot drives is read off his velocity.
     #[test]
     fn mates_in_way_reads_the_bots_windows() {
@@ -3351,9 +3333,9 @@ mod tests {
     /// A body rests once it has stood within `REST_REACH` of one spot for
     /// `REST_TICKS`, whatever its velocity: pressed into mp_cassino's
     /// corner by the roof dent it read 51 and 6 units/s by turns, and its
-    /// give way swapped each tick (bot-navigation.md 3.13.25). A walk
+    /// give way swapped each tick. A walk
     /// starts the window over. Held up is the same over `HELD_REACH`
-    /// (3.13.27).
+    ///.
     #[test]
     fn a_body_rests_by_where_it_stands_over_the_window() {
         let mut r = Rest::default();
@@ -3383,7 +3365,7 @@ mod tests {
 
     /// Six `re` attackers with `Bot::squad` on get S&D's parts, two
     /// flankers and a rear guard, and the one carrying stays in the main
-    /// group; defenders get none (bot-objectives.md 9.1.1).
+    /// group; defenders get none.
     #[test]
     fn re_attackers_get_the_attack_parts_but_the_carrier() {
         use crate::bots::ObjRole;

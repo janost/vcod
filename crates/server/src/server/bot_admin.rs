@@ -3,8 +3,7 @@
 //! that keeps the bot count, the names and the teams where the
 //! `vc_bot_*` cvars say. The pass and the commands are written once over
 //! [`AdminHost`]; CoD1's `Server` implements it here, `Cod2Server` and
-//! `Cod4Server` once in `engine/bots.rs`. docs/research/bot-objectives.md,
-//! "Bot management".
+//! `Cod4Server` once in `engine/bots.rs`.
 
 use super::*;
 use crate::botmgmt::{self, Action, Member, Settings, Side, cvar};

@@ -24,10 +24,9 @@ fn mid((lo, hi): script::Bounds) -> [f32; 3] {
 /// reaches the middle at its height, a standing box fits on the floor
 /// under it (but under the middle, which is tapped from anywhere near),
 /// and the use pick's trace from the eye over that floor reaches the
-/// middle too (`item::activate_ent`'s mask, items doc 2.1;
-/// bot-objectives.md 4.2.2, 4.2.5). A floor under a sheet of ground
+/// middle too (`item::activate_ent`'s mask, items doc 2.1). A floor under a sheet of ground
 /// (`nav::under_ground`) is none: a middle over one with no side left is
-/// buried too (bot-objectives.md 4.2.9).
+/// buried too.
 fn pickup_reach(w: &vcod_common::collision::CollisionWorld, c: [f32; 3]) -> (bool, u16) {
     use vcod_common::collision::{CONTENTS_GLASS, CONTENTS_SOLID};
     use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND, VIEW_STAND};
@@ -162,7 +161,7 @@ impl Server {
     /// A frag leaves at `projectileSpeed` whatever the pitch, so the pitch
     /// alone sets where it comes down: lobbed 5 to 40 degrees over the
     /// line, frags flew on to a median 1.8 times the range and went off a
-    /// median 490 units from where they went (bot-combat.md 12.1). A throw
+    /// median 490 units from where they went. A throw
     /// whose early arc meets a body is not taken: a UO frag bounces off one
     /// at full speed. With friendly fire on, None while a live teammate,
     /// where he stands or where his pace takes him, is within the frag's
@@ -170,7 +169,7 @@ impl Server {
     /// meets a `bas` base's models as the world (`bot_lob_models`).
     ///
     /// A held room's frag ([`crate::bots::Bot::room_frag`], `room`) goes in
-    /// by its stair (bot-combat.md 6.5.2): it is also tried along the
+    /// by its stair: it is also tried along the
     /// way the bot walks (`toward`), every throw is flown, bounces and all,
     /// it may go off anywhere in the room ([`crate::bots::ROOM_MISS`] off
     /// the charge, [`crate::bots::ROOM_DEPTH`] up or down), and a point of
@@ -230,8 +229,7 @@ impl Server {
         // looked for from that much short of the full fuse on. On
         // mp_cassino a UO stick grenade lobbed at an enemy 550 off met a
         // wall, came back and went off 340 from the wounded thrower, whose
-        // run from it fell short of the 350 radius (seed 19, bot-combat.md
-        // 6.5).
+        // run from it fell short of the 350 radius (seed 19).
         let fuse = vcod_common::weapon::stored_ms(def.fuse_time);
         let (burst_ms, earliest) = if def.cook_off_hold {
             (
@@ -339,8 +337,7 @@ impl Server {
             };
             // The release may be `LOB_SLACK` off the probed pitch: a frag
             // let go half a degree under a lob the probe flew clear struck
-            // something 110 units out and went off 220 behind its thrower
-            // (bot-combat.md 12.2).
+            // something 110 units out and went off 220 behind its thrower.
             let slack = [-LOB_SLACK, LOB_SLACK];
             if !slack
                 .iter()
@@ -356,7 +353,7 @@ impl Server {
     }
 
     /// The rocket launchers lying about, on a `bas` level only: what a bot
-    /// breaches a base with (bot-objectives.md 7.2); and the bullet
+    /// breaches a base with; and the bullet
     /// weapons, what a bot with nothing left to fire takes up. Each with a
     /// round in its clip or its reserve.
     pub(super) fn bot_launchers(
@@ -608,7 +605,7 @@ impl Server {
                     })
                     // A cook dropped by a thrower killed holding it is seen
                     // fall: one went off by a teammate 3.5 s on and killed
-                    // him (bot-combat.md 12.2).
+                    // him.
                     .map(|(o, _, owner, dropped)| (o, owner == Some(slot) || dropped));
                 crate::bots::frag_near(
                     sim.ps.origin,
@@ -1298,7 +1295,7 @@ impl crate::bots::driver::BotWorld for Server {
         // A script's `radiusDamage` (the S&D bomb, an exploder) is nobody's,
         // unless it names a client its attacker: a UO tank's death blast is
         // the rocket's shooter's, who hunted it into the wreck's second
-        // blast otherwise (bot-objectives.md 10.9).
+        // blast otherwise.
         if let Some(rt) = self.game.module.script.as_mut() {
             noises.extend(
                 rt.take_blast_noises()
@@ -1535,7 +1532,7 @@ impl crate::bots::driver::BotWorld for Server {
                 })
                 .collect();
             // Per carried objective, the playing defender nearest its goal
-            // holds it (bot-objectives.md 4.2.1), by a margin (4.2.3).
+            // holds it, by a margin.
             let open: Vec<(usize, [f32; 3])> = views
                 .iter()
                 .filter(|(s, v)| {
@@ -1624,7 +1621,7 @@ impl crate::bots::driver::BotWorld for Server {
         drop(p);
         let p = crate::tick_profile::phase("deal/breach models");
         // A frag's lob probe flies against them too: the charge rooms are
-        // the bases' models (bot-combat.md 6.5.2).
+        // the bases' models.
         let breach_models = if views.iter().any(|(_, v)| {
             v.rocket.is_some() || v.grenade.is_some() || v.seat.is_some_and(|s| s.sight.is_some())
         }) {
@@ -1642,7 +1639,7 @@ impl crate::bots::driver::BotWorld for Server {
                 if mine != script::TEAM_AXIS && mine != script::TEAM_ALLIES {
                     continue;
                 }
-                // Dealt per round as `re`'s (bot-objectives.md 9.3).
+                // Dealt per round as `re`'s.
                 let mates: Vec<usize> =
                     slots.iter().copied().filter(|s| team(*s) == mine).collect();
                 let rank = if solo.contains(slot) {
@@ -1880,10 +1877,9 @@ mod tests {
     use super::*;
     use crate::bots::LOB_MISS;
 
-    /// An objective dropped just south of a thin wall, as on mp_pavlov
-    /// (bot-objectives.md 4.2.2): the sides past the wall (north-east,
+    /// An objective dropped just south of a thin wall, as on mp_pavlov: the sides past the wall (north-east,
     /// north, north-west) see no middle, nor do the east and west ones, where
-    /// a standing box would overlap it (4.2.5); one inside a brush is
+    /// a standing box would overlap it; one inside a brush is
     /// buried.
     #[test]
     fn a_pickup_is_seen_from_the_sides_on_its_side_of_a_wall() {
@@ -1908,8 +1904,7 @@ mod tests {
     /// mp_pavlov's documents dropped into the crack at a slope's foot under
     /// the overhang by (-8593, 10120): the floor under the middle and under
     /// its southern sides is the base under the terrain, and every eye on
-    /// the ground ends on the world short of the middle (bot-objectives.md
-    /// 4.2.9).
+    /// the ground ends on the world short of the middle.
     #[test]
     fn a_pickup_over_the_grounds_underside_is_buried() {
         let Some(fs) = vcod_common::testing::game_fs() else {

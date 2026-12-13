@@ -13,15 +13,13 @@
 //! stock menus are answered as a client would: `serverinfo_<gametype>`
 //! with `close`, the team menu with the bot's team, the weapon menu off
 //! [`WEAPON_MENUS_COD2`]. The `sd`, `ctf` and `hq` objectives are read off
-//! the stock scripts (`game/cod2_objectives.rs`) into CoD1's views
-//! (bot-objectives.md 11.2).
+//! the stock scripts (`game/cod2_objectives.rs`) into CoD1's views.
 //!
 //! The tick is the shared driver's (`bots::driver::step`, through
 //! `Cod2Server`'s `BotWorld`): this file holds what CoD2 reads and sends
 //! there, in CoD1's order; its route goes without what the trait's consts
-//! name (no `YIELDS`, no `PMOVE_PROBES`;
-//! bot-combat.md 15 measured both on), though it parts teammates
-//! (`PARTS_MATES`, bot-objectives.md 11.5).
+//! name (no `YIELDS`, no `PMOVE_PROBES`), though it parts teammates
+//! (`PARTS_MATES`).
 //!
 //! The CoD1 brain's fights are fed as the CoD1 driver feeds them: the hit
 //! felt ([`BotView::hurt`], its direction off the playerstate's
@@ -30,7 +28,7 @@
 //! the driver's own ([`SmokeThrow`]): a bot with a smoke grenade throws it
 //! on the line to the enemy when it heads for a plant or defuse, covers a
 //! planter or starts a retreat, and a cloud blocks every bot's sight for
-//! its life (bot-combat.md 22).
+//! its life.
 //!
 //! In `dm` and `tdm` a bot mans a mounted gun with an enemy in its arc
 //! ([`gun`], cod2-turrets.md 17).
@@ -56,21 +54,19 @@ use crate::nav::{NavGraph, NavJob};
 /// The movement rules the graph's walks run under: CoD2's movement is
 /// 1.5's plus the mantle, the inertia clamp and the jump cap
 /// (cod2-movement.md, opening). Walked under CoD2's own pmove instead
-/// ([`Cod2Walk`]), the graph changed by under 1% and its bots stalled more
-/// (bot-combat.md 16), so the walks stay on these.
+/// ([`Cod2Walk`]), the graph changed by under 1% and its bots stalled more, so the walks stay on these.
 pub const GRAPH_RULES: vcod_common::pmove::MoveRules = vcod_common::pmove::MoveRules::V1_5;
 
 /// Whether the graph is built for bots that read a leap's lip: CoD2's
 /// route has no pmove probes (`BotWorld::PMOVE_PROBES`), so a bot on a
 /// leap never jumped and paced mp_decoy's pit at (8650, -12570, -530);
-/// its leaps are kept only as plain jumps (`NavGraph::build_opts`,
-/// bot-objectives.md 11.8), as CoD4's are.
+/// its leaps are kept only as plain jumps (`NavGraph::build_opts`), as CoD4's are.
 pub const LIP: bool = false;
 
 /// The nav walks' bodies under CoD2's pmove ([`crate::nav::WalkStep`]): each
 /// walk's CoD1 body is the read of a CoD2 body stepped as `ClientThink`
 /// steps a bot's, its cmd through [`to_cmd2`], over the level's `rules`.
-/// Measured and left off (bot-combat.md 16): [`Cod2Bots::nav_tick`] hands
+/// Measured and left off: [`Cod2Bots::nav_tick`] hands
 /// the build none.
 pub struct Cod2Walk {
     rules: vcod_cod2::pmove::Rules,
@@ -692,8 +688,7 @@ impl Cod2Bots {
     /// cod2-movement.md 9); a player then stands up himself, so the bot
     /// does once a standing body fits where it stands, on the ground.
     /// Standing in the mantle's end under mp_breakout's ledge at (5809,
-    /// 4944, 96), a bot hung in the solid for the rest of the round
-    /// (bot-objectives.md 11.4).
+    /// 4944, 96), a bot hung in the solid for the rest of the round.
     fn forced_crouch(&mut self, level: &Cod2Level, slot: usize) -> bool {
         use vcod_cod2::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS};
         let Some(ps) = level
@@ -743,7 +738,7 @@ impl Cod2Bots {
     }
 
     /// The S&D view off `sd.gsc`'s state, as the CoD1 driver deals it
-    /// (`Server`'s `BotWorld::deal`, bot-objectives.md 2 and 9): the role off
+    /// (`Server`'s `BotWorld::deal`): the role off
     /// `game["attackers"]`, the site rank, the defuse lead (the team's
     /// playing bot nearest the bomb) and a planting teammate to cover.
     fn deal_sd(
@@ -901,8 +896,7 @@ impl Cod2Bots {
                         // The radio's own point can lie past the reach
                         // of the floor a capture stands on: mp_trainstation's
                         // first sits 50 over the floor beside it, and its
-                        // nearest node is a platform 115 across
-                        // (bot-objectives.md 11.6).
+                        // nearest node is a platform 115 across.
                         stand: self.driver.radio_stand(
                             r.at,
                             r.radius - 2.0 * RADIO_MARGIN,
@@ -1823,7 +1817,7 @@ mod tests {
     /// ledges round it. Its way out were leaps, which a CoD2 bot never
     /// jumps (no lip probe, `BotWorld::PMOVE_PROBES` off); built without
     /// the lip ([`LIP`]) the graph keeps no leap and the pit a plain jump
-    /// up out of it. Needs `COD2_DIR` (bot-objectives.md 11.8).
+    /// up out of it. Needs `COD2_DIR`.
     #[test]
     fn a_cod2_graph_keeps_no_leap_and_a_jump_out_of_decoys_pit() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1864,7 +1858,7 @@ mod tests {
     /// there paced short of the radio for whole rounds. Its stand is a
     /// node the capture counts (within `level.radioradius` 120, in three
     /// dimensions, and `level.zradioradius` 72 up or down). Needs
-    /// `COD2_DIR` (bot-objectives.md 11.6).
+    /// `COD2_DIR`.
     #[test]
     fn a_cod2_radio_stand_is_inside_the_capture() {
         use crate::bots::{RADIO_HEIGHT_COD2, RADIO_MARGIN};

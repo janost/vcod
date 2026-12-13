@@ -1,6 +1,6 @@
 //! Team play: how a team's bots share out an objective round and the ways
-//! to it (docs/research/bot-objectives.md 9.1), and which of a
-//! side's bots go to a noise (bot-combat.md 7.2). The server calls
+//! to it, and which of a
+//! side's bots go to a noise. The server calls
 //! these once a frame with the whole team in hand and puts the answers in
 //! each bot's view; the brain only reads them.
 
@@ -17,8 +17,7 @@ pub const COVER_INNER: f32 = 96.0;
 pub const ESCORTS: usize = 1;
 /// Teammates who go to a noise: those nearer it than this many others
 /// (its shooter not counted). The rest of the team ignores it and keeps to
-/// its own way, or the whole side converged on every shot
-/// (bot-combat.md 7.2).
+/// its own way, or the whole side converged on every shot.
 pub const ANSWERS: usize = 2;
 
 impl super::Bot {
@@ -70,7 +69,7 @@ pub fn round_shift(team: i32, round: u32) -> usize {
 pub type TeamPath = (usize, i32, Vec<(u32, u32)>);
 
 /// An S&D or `re` attacker's part in its team's push on the round's
-/// objective (bot-objectives.md 9.1, 9.1.1).
+/// objective.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Squad {
     /// Plans with the plain crowd cost and leaves within [`START_HOLD`].
@@ -92,7 +91,7 @@ pub const REAR_HOLD: u32 = 40;
 /// A teammate ahead within this, across, eases a bot out of a fight to a
 /// walk ([`mate_ahead`]): about a frag's blast apart.
 pub const SPACING: f32 = 200.0;
-/// [`SPACING`] for a bot with `Bot::travel` on (bot-objectives.md 14.1).
+/// [`SPACING`] for a bot with `Bot::travel` on.
 pub const TRAVEL_SPACING: f32 = 360.0;
 /// ... and within this up or down.
 pub const SPACING_RISE: f32 = 96.0;
@@ -157,7 +156,7 @@ pub fn mate_within(
 
 /// An S&D bot's site rank (`SdView::rank`) this round. The attackers all
 /// go for one site, picked per round by [`round_shift`]; the defenders
-/// spread over both by [`round_rank`] (bot-objectives.md 9.1).
+/// spread over both by [`round_rank`].
 pub fn site_rank(attack: bool, slot: usize, mates: &[usize], team: i32, round: u32) -> usize {
     let shift = round_shift(team, round);
     if attack {
@@ -227,7 +226,7 @@ pub const HOLD_MARGIN: f32 = 512.0;
 /// `held`, last tick's holder, keeps it while still open and no more than
 /// [`HOLD_MARGIN`] farther. Without the margin two defenders about as far
 /// off traded the hold every 15 to 45 ticks, and the one that lost it
-/// turned back to sweep (mp_rocket `re` seed 46, bot-objectives.md 4.2.3).
+/// turned back to sweep (mp_rocket `re` seed 46).
 pub fn goal_holder(
     goal: [f32; 3],
     open: &[(usize, [f32; 3])],

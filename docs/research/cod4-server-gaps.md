@@ -151,7 +151,7 @@ and `bravo` (a spectator); the console commands went over rcon, then
   percent's share stored once as a float (cod4-combat.md 16). Before it a
   CoD4 fall took no health, only the landing stun. The bots' graph and
   followers judge drops by 1.7's 128 and 300 rather than CoD1's 256 and
-  480 (bot-navigation.md 3.14).
+  480.
 - The helicopter's flight is 1.7's `VEH_UpdateMoveToGoal` (0x809e38a)
   with its float model: what the x87 keeps on its stack and what it
   stores. The flight keeps its own angles apart from `r.currentAngles`,

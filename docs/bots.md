@@ -7,10 +7,7 @@ joins through the stock menus, and shows in the scoreboard and in
 `status` like anyone else. Retail clients see bots as ordinary players.
 
 This page covers running bots, [how a bot thinks](#how-a-bot-thinks) and
-[what each game's bots do](#per-game). Navigation is in
-[research/bot-navigation.md](research/bot-navigation.md), objective play
-in [research/bot-objectives.md](research/bot-objectives.md), combat and
-the measuring harness in [research/bot-combat.md](research/bot-combat.md).
+[what each game's bots do](#per-game).
 
 ## Quick start
 
@@ -121,10 +118,10 @@ long it remembers a lost enemy, how far it hears and how wide it sees:
   bolt rifle's back-off, a lie-down at range) and remembers a lost enemy
   and a heard shot longer.
 - Easy also lets the trigger up for a moment after every burst or shot,
-  so it fires a fifth fewer rounds (bot-combat.md section 3.2).
+  so it fires a fifth fewer rounds.
 - A UO vehicle's guns react and miss by the same numbers, the vehicle's
   speed counting for the bot's run, so a higher level kills more from a
-  machine gun seat (bot-objectives.md section 10.15).
+  machine gun seat.
 - Otherwise the levels change only these numbers. Routes, objective
   play and choices are the same at every level: an expert is faster and
   sharper, not smarter.
@@ -136,8 +133,6 @@ rcon addbot axis 4 skill 0
 rcon addbot allies 4 skill 3
 ```
 
-How the levels play against each other:
-[research/bot-combat.md](research/bot-combat.md) section 3.
 
 ## Minimum player count
 
@@ -190,8 +185,7 @@ generator, so `vc_bot_names` never changes how a seeded server plays.
 
 The brain is hand-written rules, with no learning and no per-map script,
 and all four games share it. Retail has no bots, so vcod's own seeded
-matches judge a change: it lands only when stalls drop and kills hold
-([research/bot-combat.md](research/bot-combat.md) section 1).
+matches judge a change: it lands only when stalls drop and kills hold.
 
 Each server frame (50 ms) the server fills a view for every bot, and the
 brain answers with one usercmd: move keys, view angles, buttons and the
@@ -221,45 +215,40 @@ Each tick a bot does the first of these that applies:
 
 - It spots enemies inside its sight cone and keeps the one it fights
   while he stays in sight. Whoever just hit it comes first, and gunfire
-  it hears draws it from any direction (bot-combat.md section 8).
+  it hears draws it from any direction.
 - A new target costs a reaction delay. It fires before its aim settles,
   and on CoD1 and CoD2 it aims by where the gun points, pulling sway and
-  recoil back late and in part, as a hand does (section 18). With a
+  recoil back late and in part, as a hand does. With a
   teammate in the line of fire it steps aside, from the first tick it
-  sees the target (bot-navigation.md 3.13.18).
+  sees the target.
 - Around the shooting it strafes, takes cover behind low walls, retreats when
-  hurt, and peeks for or hunts an enemy it lost (sections 4, 5 and 10).
+  hurt, and peeks for or hunts an enemy it lost.
 - It throws frags at an enemy behind cover or one just lost, runs from a
   live frag near it, and waits out of its reach for one on its way. With
-  friendly fire on it throws none that would burst by a teammate
-  (section 12).
+  friendly fire on it throws none that would burst by a teammate.
 
 ### Getting around
 
 - At map load the server builds a navigation graph from every spawn
   point. Each link (walk, jump, drop, ladder, mantle) goes in only after
-  a simulated body has travelled it under the game's movement rules
-  ([research/bot-navigation.md](research/bot-navigation.md) section 2).
+  a simulated body has travelled it under the game's movement rules.
 - A bot follows its path with the keys a player would press, and takes a
-  risky drop only when no other route exists (bot-navigation.md section
-  3). It jumps a jump link once, as the simulated body did, and walks on
-  from where it lands (section 3.13.22). Paths and probes are worked out on up to four threads without
+  risky drop only when no other route exists. It jumps a jump link once, as the simulated body did, and walks on
+  from where it lands. Paths and probes are worked out on up to four threads without
   changing how any bot moves ([usage.md](usage.md#environment-variables)).
 - It plans round a teammate standing in its way or a parked UO vehicle,
   and on CoD1, 1.5 and UO round any body. Two bots meeting head-on with
-  no way round take turns, on a ladder too (section 3.8).
+  no way round take turns, on a ladder too.
 
 ### Team play
 
 Each gametype has its own goal: take and carry the bomb or flag, plant
 and defuse, capture and hold a flag or the radio. An enemy in sight
 takes over, and the bot goes back to the objective after the fight. A
-team spreads its bots over different routes
-([research/bot-objectives.md](research/bot-objectives.md) section 9).
+team spreads its bots over different routes.
 Guards take their own posts round an objective, most of them farther out
-on the ways in, and half walk back in when it comes under attack
-(sections 13 and 14). No post stands where a guard's body would close a
-door or a corridor one body wide (section 4.2.1).
+on the ways in, and half walk back in when it comes under attack. No post stands where a guard's body would close a
+door or a corridor one body wide.
 
 ### Yells
 
@@ -267,8 +256,7 @@ On CoD 1.1, 1.5, UO and CoD2 a bot yells through the stock quick
 messages, the rows a player picks from the `V` menu, so every client
 hears the team's voice line, retail ones included: "Follow me!" or "Move
 in!" as an `sd` or `re` round starts, "Enemy spotted!", "Grenade!" and
-"Enemy down!". Not every time, and one voice a team at a time
-(bot-combat.md section 21). CoD4 bots send none.
+"Enemy down!". Not every time, and one voice a team at a time. CoD4 bots send none.
 
 ## Per game
 
@@ -277,13 +265,13 @@ Behaviour differs by game, never by map.
 ### CoD 1.1, 1.5 and United Offensive
 
 - Gametypes: every stock one, `dm`, `tdm`, `sd`, `re` and `bel`, and
-  UO's `ctf`, `dom`, `hq` and `bas` (bot-objectives.md sections 4 to 7).
+  UO's `ctf`, `dom`, `hq` and `bas`.
 - In Retrieval the team escorts the carrier and holds the goal ahead of
   him; of the defenders, the one nearest the goal holds it, until another
   is well nearer, while the rest go after the carrier. A dropped objective the use key cannot reach is
   waited for where it goes back.
 - In `bas` the defenders keep their side's bases, the one under fire
-  first, while the rest attack (bot-objectives.md 10.19). A bot throws a
+  first, while the rest attack. A bot throws a
   frag into a charge room where a teammate just died before it goes in,
   when it finds a lob in.
 - UO grenades are cooked; 1.1 has none to cook. A UO bot sprints only on
@@ -294,13 +282,12 @@ Behaviour differs by game, never by map.
   A tank stops to shell enemies, and in `bas` the other
   side's bases. A jeep's driver runs over an enemy on foot in front of
   it, and backs round toward a route that turns back behind it when the
-  way back is clear (bot-navigation.md 3.13.84). Gunners fire the machine gun and take the driver's seat when it
+  way back is clear. Gunners fire the machine gun and take the driver's seat when it
   empties (in a jeep only with nobody to shoot; in a hull that has made
   no ground for seconds they get out instead), and a bot on foot fires a rocket
-  launcher at an enemy-crewed vehicle (bot-objectives.md sections 10,
-  10.12 to 10.14, 10.17).
+  launcher at an enemy-crewed vehicle.
 - A bot on foot keeps out of a burning hull's reach until its second
-  blast (section 10.10).
+  blast.
 
 Cannot:
 
@@ -309,10 +296,10 @@ Cannot:
   when it planned, but it does not give way to one on the move, so a
   tank can still wedge itself. Its crew gets out before the engine's
   stuck kill, but a tank sliding into a wall with nobody aboard still
-  destroys itself (sections 10.3, 10.4, 10.13 and 10.16).
+  destroys itself.
 - Board a vehicle standing off the infantry graph: three of UO
   mp_kharkov's and one of mp_ponyri's stand there where the level places
-  them (bot-navigation.md 3.13.65).
+  them.
 - Change seats other than to an empty driver's seat, or use the hatch.
 - Fetch a rocket launcher outside `bas`.
 - Throw a satchel or call artillery at a `bas` base.
@@ -320,10 +307,10 @@ Cannot:
 ### CoD2
 
 - Gametypes: every stock one, with objective play in `sd`, `ctf` and
-  `hq` (bot-objectives.md section 11).
+  `hq`.
 - Menus: it answers the gametype, team and weapon menus, taking the
   weapon the fewest other bots carry. A new level keeps the bots, and
-  each answers the menus again (bot-objectives.md section 8.1).
+  each answers the menus again.
 - Votes: bots never vote and are not counted as voters, so one player's
   `callvote` plus his own yes passes on a server full of bots
   ([research/cod2-protocol.md](research/cod2-protocol.md) section 3.4.2).
@@ -332,8 +319,8 @@ Cannot:
 - Weapons: bolt rifles fight as bolt rifles, automatics fire bursts, and
   a scoped bot holds its breath. Frags go through the offhand key. Smoke
   is thrown as cover and blocks every bot's sight, but not a human's
-  crosshair names (bot-combat.md section 22).
-- It mans mounted guns in `dm` and `tdm` (bot-combat.md section 14),
+  crosshair names.
+- It mans mounted guns in `dm` and `tdm`,
   and with every gun dry it takes a loaded one lying near it.
 
 ### CoD4
@@ -341,17 +328,16 @@ Cannot:
 - Gametypes: `war`, `dm`, `sd`, `sab`, `dom` and `koth`.
 - Menus: the team menu, then the class menu with a stock class, the one
   the fewest other bots carry. A new level, round or rotation keeps the
-  bots (bot-objectives.md section 8.1).
+  bots.
 - Objectives: the bomb in `sd` and `sab`, the flags in `dom`, the radio
-  in `koth` (bot-objectives.md section 12).
+  in `koth`.
 - Movement: the graph floods the clip map under 1.5's movement rules,
   adds the mantles 1.7's own pmove climbs and floods into every objective
   the spawns' flood missed. It keeps no leap, and a plan takes a jump
-  only where the way round runs 64 units longer (bot-navigation.md
-  section 3.13.31).
+  only where the way round runs 64 units longer.
 - It throws frags, and throws live ones back.
 - It mans mounted SAWs in `war` and `dm`, and a destructible car blocks
-  its sight where it would stop a round (bot-combat.md section 23).
+  its sight where it would stop a round.
 
 Cannot:
 
@@ -359,22 +345,18 @@ Cannot:
   grenades.
 - Compensate for gun sway.
 - Make a few jump edges the graph proved under CoD1's movement rules; a
-  bot tries them until it gives up (bot-objectives.md section 12.9).
-
-Kills and accuracy measured on CoD2 and CoD4:
-[research/bot-measurements-cod2-cod4.md](research/bot-measurements-cod2-cod4.md).
+  bot tries them until it gives up.
 
 ## Known limits
 
 - A bot picks cover against the one enemy it fights; another may still
   see it there. It takes no cover while planting, carrying or holding a
   capture zone, nor within 300 units of the enemy.
-- Cover is a low wall it ducks behind, never a corner it leans round
-  (bot-combat.md section 4.7). It swaps between standing and a crouched
+- Cover is a low wall it ducks behind, never a corner it leans round. It swaps between standing and a crouched
   lean from one peek to the next where the spot has both, and sometimes
   moves to the next spot while it reloads. Once its enemy is out of
   sight it holds the spot for a time set by its skill. To chase a lost
   enemy it heads for a nearby spot that looks onto where he was, and
   gives up sooner the higher its skill. A teammate held up behind it
   makes it leave the spot and step aside, still fighting, except by a
-  ladder (bot-navigation.md 3.13.109).
+  ladder.

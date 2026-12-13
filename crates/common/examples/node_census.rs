@@ -1,5 +1,5 @@
 //! Census of AI path-node entities (`node_*`) per map in the stock paks,
-//! with the spawn classes beside them (docs/research/bot-navigation.md).
+//! with the spawn classes beside them.
 //! Run: COD_DIR=<install> cargo run --example node_census -p vcod-common
 
 use std::collections::BTreeMap;

@@ -173,50 +173,45 @@ impl BotWorld for Cod4Server {
     type Frame = cod4::Cod4Frame;
     type Cmd = Vec<UserCmd4>;
 
-    /// Off as on CoD2 (bot-combat.md 15).
+    /// Off as on CoD2.
     const YIELDS: bool = false;
     const SPREADS: bool = true;
     /// Off: not measured here; `PARTS_MATES` plans round a still
-    /// teammate (bot-navigation.md section 3.8, "Bodies in the way").
+    /// teammate.
     const SHUNS_BODIES: bool = false;
     /// On: a guard standing in a door held his teammates in a queue
-    /// behind him (bot-objectives.md 12.7). CoD2's is on too (11.5).
+    /// behind him. CoD2's is on too.
     const PARTS_MATES: bool = true;
     /// On: on mp_cargoship's `koth` a guard held the radio zone from the
     /// top of the stair at (2844, -65, 336), 40 over the treads where his
-    /// teammates queued, out of reach of [`Self::PARTS_MATES`] in three dimensions
-    /// (bot-objectives.md 12.16).
+    /// teammates queued, out of reach of [`Self::PARTS_MATES`] in three dimensions.
     const PARTS_MATES_FLAT: bool = true;
     /// On: on mp_bog's `sd` two guards at (4312, 338, -6) and (4239, 345,
     /// -6) held a teammate pressed in the gap between their boxes, the
-    /// way round each one's nearest node running through it
-    /// (bot-objectives.md 12.17).
+    /// way round each one's nearest node running through it.
     const PARTS_MATES_BOX: bool = true;
     const PMOVE_PROBES: bool = false;
-    /// Off: measured on CoD1 and UO only (bot-navigation.md 3.13.71).
+    /// Off: measured on CoD1 and UO only.
     const HOLDS_LADDER_HEADS: bool = false;
-    /// On: 56 of mp_crash's mantle edges land past the off-path reach
-    /// (bot-objectives.md 12.4). CoD2's is on too (11.4).
+    /// On: 56 of mp_crash's mantle edges land past the off-path reach. CoD2's is on too.
     const LONG_MANTLES: bool = true;
     /// On: mp_crash's ledge at (745, 964, 174) is climbed facing the
-    /// landing 16 units off its node, never facing the node
-    /// (bot-objectives.md 12.8).
+    /// landing 16 units off its node, never facing the node.
     const MANTLE_AIMS: bool = true;
     /// On: CoD1's creep backs down none of mp_showdown's mantles over the
     /// roof's parapet at (708, 608, 192), so the follower avoided each in
-    /// turn and the roof held its bots (bot-objectives.md 12.16).
+    /// turn and the roof held its bots.
     const MANTLE_RESTS: bool = true;
     /// On: on mp_crash a bot climbed onto a teammate standing on the ledge
     /// at (1403, 196, 188), was pushed off and climbed again for 140
-    /// ticks (bot-combat.md 20).
+    /// ticks.
     const MANTLE_YIELDS: bool = true;
     /// On: a plan's end short of a point no node reaches left bots walking
     /// at mp_bog's `sab` zone over its wall and round mp_bloc's `koth`
-    /// radio stand outside its room (bot-objectives.md 12.19).
+    /// radio stand outside its room.
     const GIVES_UP_GOALS: bool = true;
     /// 64: a plan goes round the runs of jump edges where `dom` and `koth`
-    /// bots stalled jumping from rest at the foot (bot-objectives.md 12.18,
-    /// 12.19; bot-navigation.md 3.13.31).
+    /// bots stalled jumping from rest at the foot.
     const JUMP_COST: f32 = 64.0;
     /// The bots' world is the clip map and the brush entities standing on
     /// the level's first frame (`Cod4Bots::nav_tick`).
@@ -297,8 +292,7 @@ impl BotWorld for Cod4Server {
     /// 1.7's `kill` wants `sv_cheats` (`Cod4Level::kill_command`). Without
     /// it a player held in a crease still has the team menu: spectator,
     /// whose stock `menuSpectator` suicides a living player, then its team
-    /// again, whose class menu the bot answers (bot-navigation.md
-    /// 3.13.44.4). A dry bot's `kill` goes out as it is and is refused.
+    /// again, whose class menu the bot answers. A dry bot's `kill` goes out as it is and is refused.
     fn respawn(&mut self, slot: usize, sid: i32, team: i32, why: Respawn) -> Vec<String> {
         let cheats = crate::game::builtins::cvar::atoi(self.cvar("sv_cheats")) != 0;
         let menu = <super::Cod4Game as BotGame>::team_menu(self);
@@ -861,8 +855,7 @@ mod tests {
     }
 
     /// A bot at rest in mp_strike's crease at (-1763.1, -905.7, 22.0),
-    /// which holds a body under every key on retail 1.7 too
-    /// (bot-navigation.md 3.13.44.4), leaves it through the team menu
+    /// which holds a body under every key on retail 1.7 too, leaves it through the team menu
     /// without `sv_cheats`, which 1.7's `kill` wants. Needs `COD4_DIR`.
     #[test]
     fn cod4_bot_held_in_a_crease_respawns_without_cheats() {
@@ -922,7 +915,7 @@ mod tests {
     /// mp_citystreets' curb pin at (4735.39, 612.63, -3.63): the body rests
     /// off the ground between the curb's slope and the face north of it,
     /// and no move key frees it, on retail as on ours; only a jump into
-    /// the climb pmove offers there does (bot-navigation.md 3.13.75). A bot
+    /// the climb pmove offers there does. A bot
     /// placed there gets out on its own. Needs `COD4_DIR`.
     #[test]
     fn cod4_bot_held_by_citystreets_curb_climbs_out() {
@@ -1030,7 +1023,7 @@ mod tests {
 
     /// A bot on mp_crash `koth` takes the radio: its stand is on the floor
     /// inside the trigger, not the stair under it whose head only reaches
-    /// in (bot-objectives.md 12.4).
+    /// in.
     #[test]
     fn cod4_bots_capture_the_koth_radio_on_mp_crash() {
         let Some(t) = objective_run("mp_crash", "koth", 1, 4000, |o| {

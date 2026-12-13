@@ -1101,8 +1101,7 @@ bas, six shooting bots, runs of five restarts:
   uncached hull fit tests (about 3.5 us each). Restarts did not empty the
   cache; each spike was a plan into nodes no plan had reached. The fits are
   tested as A* pops a node, kept across graph rebuilds (dropped only where a
-  toggled submodel's bounds reach) and warmed at 600 tests a tick
-  (`bot-objectives.md` 10.3): over two runs of five restarts `bots/goal`
+  toggled submodel's bounds reach) and warmed at 600 tests a tick: over two runs of five restarts `bots/goal`
   peaks at 17 ms and the warm pass (`bots/nav tick`) at 16.
 - `bots/deal` then read 38 to 69 ms on a few ticks, split into
   `deal/vehicles`, `deal/breach models` (with `models/script` and
@@ -2126,3 +2125,13 @@ wrote the same lines in the same order (1.1: `sv_hostname` aside; the
 probe's own lines a second earlier, its join being faster). Its CoD2 first
 level's `InitGame:` lists `scr_friendlyfire` and `scr_killcam`, which
 retail's gametype adds to the serverinfo only after the line.
+
+## 10. Stock maps carry no path nodes
+
+VERIFIED (asset census, `cargo run -p vcod-common --example node_census`): none of the twelve stock 1.1 MP maps (`mp_brecourt`, `mp_carentan`, `mp_chateau` in `pak4.pk3`; `mp_dawnville`, `mp_depot`, `mp_harbor`, `mp_hurtgen`, `mp_pavlov`, `mp_powcamp`, `mp_railyard`, `mp_rocket`, `mp_ship` in `pak5.pk3`) has a `node_*` entity in its ents lump. The SP maps in `pak4.pk3` do: `pavlov` has 793 `node_pathnode` plus cover, concealment and negotiation nodes, `pathfinder` 877, `pegasusday` 1754.
+
+VERIFIED (same census): the spawn classes an MP map carries are `mp_deathmatch_spawn`, `mp_teamdeathmatch_spawn`, `mp_searchanddestroy_spawn_{allied,axis}`, `mp_retrieval_spawn_{allied,axis}` and one `info_player_start`, 112 to 193 points per map. No other `info_player_*` class appears.
+
+### 10.1 Ladders outside the world model on UO's maps
+
+Every UO `bas` map keeps its bunkers' ladders in the base's own `script_brushmodel`, two a base, and no other stock map has a ladder (`SURF_LADDER`) outside model 0: mp_foy `*15`, `*60`, `*63`, `*66`, `*69`, `*72`; mp_italy `*2` to `*7`; mp_kursk `*73` to `*98` by fives; mp_ponyri `*27` to `*42` by threes; mp_rhinevalley `*28` to `*33`. mp_italy's allied base `*4` (targetname `ps5`, 73 `clip_nosight_rock` brushes, one `clip_metal`, two `common/ladder` with contents 0x28010000) closes the bunker round (6682, -2624, -714) on every side, at a prone body's height too. Its ladders at x 6720 to 6764, y -2742 to -2730 and x 6546 to 6588, y -2814 to -2804 (z -716 up to -582 and -546) are the way out. VERIFIED (the BSPs, UO install).

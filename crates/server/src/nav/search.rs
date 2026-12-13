@@ -59,8 +59,7 @@ pub struct Search {
     /// Expanded nodes, never opened again, so a search expands each node
     /// once at most. Under [`ROUTE_NOISE`] an edge costs down to 0.75 of
     /// the straight line the heuristic reads; reopened, mp_brecourt's plans
-    /// across the map spent 40 000 expansions on 1 100 nodes and failed
-    /// (bot-navigation.md 3.13.4).
+    /// across the map spent 40 000 expansions on 1 100 nodes and failed.
     closed: Vec<bool>,
     open: BinaryHeap<Open>,
 }
@@ -199,7 +198,7 @@ impl Search {
                     // ladder off mp_ship's crow's nest avoided after a
                     // meeting at its head, plans took the drop down its
                     // hatch, and a bot fell past the rungs to its death
-                    // (seed 969, bot-navigation.md 3.7). The plan
+                    // (seed 969). The plan
                     // through the stuck edge comes next, and round only the
                     // dead ones it may take the drop: mp_ship's deck pocket
                     // at (3560, -60, 352) has one plain way out, and with
@@ -347,7 +346,7 @@ mod tests {
     /// Under route noise an edge costs less than the straight line the
     /// heuristic reads, so a node can be reached cheaper after its
     /// expansion. Reopened, mp_brecourt's plans across the map spent 40 000
-    /// expansions on 1 100 nodes (bot-navigation.md 3.13.4); closed, a
+    /// expansions on 1 100 nodes; closed, a
     /// search expands each node once at most and still finds its way.
     #[test]
     fn a_noisy_search_expands_each_node_once_at_most() {

@@ -8,7 +8,7 @@ pub const PREFIX: &str = "[BOT] ";
 
 /// The longest name retail's `ClientUserinfoChanged` keeps: it copies the
 /// userinfo `name` into a 32-byte buffer and stops at 31 bytes
-/// (game.mp.i386.so 0x520f4; bot-objectives.md, "Bot management").
+/// (game.mp.i386.so 0x520f4).
 pub const MAX_NAME_BYTES: usize = 31;
 
 /// The pool names are drawn from, without repeats among connected bots.

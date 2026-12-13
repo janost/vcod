@@ -5,7 +5,7 @@
 //! boards and exits, `forwardmove` and `rightmove` drive, the view lays the
 //! seat's gun and `buttons` 0x1 fires it. The server half, what the seat
 //! and the vehicles near the bot look like, is
-//! `server/bot_vehicles.rs`. docs/research/bot-objectives.md 10.2, 10.3 and 10.4.
+//! `server/bot_vehicles.rs`.
 
 use super::{Bot, BotView, Goal, aim_angles, cmd_angles, yaw_diff};
 use vcod_common::net::msg::{self, UserCmd};
@@ -87,7 +87,7 @@ const BLOCKED_TICKS: u32 = 40;
 /// A rider moves to the empty driver's seat with `prevvehslot` at most
 /// once in this many ticks, past the 1750 ms `G_VEH_CycleSlot` holds
 /// between changes, and tries this many times a seat before he gives the
-/// wheel up (bot-objectives.md 10.14).
+/// wheel up.
 const CYCLE_TICKS: u32 = 40;
 const CYCLE_TRIES: u32 = 3;
 /// A four-wheel's driver runs an enemy on foot this near over, within this
@@ -253,7 +253,7 @@ impl ArmorView {
 /// from `from`, for a round at `speed` units/s: ahead by the round's
 /// flight. A bullet (`speed` 0) aims at the body. Neither the view's lag
 /// nor a shell's fall is led: neither scored better on mp_cassino, and
-/// the fall's lift scored worse (bot-objectives.md 10.6).
+/// the fall's lift scored worse.
 pub(crate) fn lead(from: [f32; 3], at: [f32; 3], vel: [f32; 3], speed: f32) -> [f32; 3] {
     if speed <= 0.0 {
         return at;
@@ -269,7 +269,7 @@ pub(crate) fn lead(from: [f32; 3], at: [f32; 3], vel: [f32; 3], speed: f32) -> [
 
 /// A seat's hold on what its gun shoots at, as [`Bot::track`] and
 /// [`Bot::engage`] keep one on foot: the skill's reaction delay, then an
-/// aim error that decays to its floor (bot-objectives.md 10.15).
+/// aim error that decays to its floor.
 #[derive(Clone, Copy, Debug)]
 struct SeatAim {
     /// The enemy's client slot, or [`HULL_KEY`] plus a hull's number.
@@ -478,8 +478,7 @@ impl Bot {
         let aim = self.turn_toward(view, [pitch, yaw]);
         // A wall, a prop or a hull in the cone by the muzzle takes the
         // rocket's splash back on the shooter: on mp_foy a bot fired at an
-        // enemy vehicle 1300 off and died of its own rocket (seed 7,
-        // bot-objectives.md 10.6). No round then, and the feet keep the
+        // enemy vehicle 1300 off and died of its own rocket (seed 7). No round then, and the feet keep the
         // walk, which may carry the line clear.
         if a.muzzle_clear {
             cmd.forward = 0;
@@ -636,8 +635,7 @@ impl Bot {
                 .copied()
         };
         let target = match self.rider.target {
-            // One walked to past the pick's reach is listed still
-            // (bot-objectives.md 10.22), until one comes within it.
+            // One walked to past the pick's reach is listed still, until one comes within it.
             Some(t) => view
                 .vehicles
                 .iter()
@@ -723,7 +721,7 @@ impl Bot {
         };
         // The shell goes only along a line that meets the hull. One with
         // none for `SHELL_WAIT_TICKS` holds the tank no longer: it drives
-        // on with the gun on the hull (bot-objectives.md 10.4).
+        // on with the gun on the hull.
         let line_on = armor.is_none_or(|a| a.shell_on);
         self.rider.armor_wait = if line_on {
             0
@@ -769,7 +767,7 @@ impl Bot {
         // A seat's gun leads a moving target by its round's flight; a
         // passenger's own weapon aims as on foot. A tank's main gun aims
         // from the chase camera, as onto a base: its shell bends toward
-        // where that view meets the world (bot-objectives.md 10.11.1).
+        // where that view meets the world.
         let sight = seat.sight.filter(|_| seat.seat == 1);
         let eye = [
             view.origin[0],
@@ -832,11 +830,10 @@ impl Bot {
         // A rider whose driver's seat stands empty moves to it: a tank's
         // holds the main gun as well as the wheel, and a jeep's gunner
         // with nobody to shoot drives on. `prevvehslot` steps down to the
-        // nearest free seat (bot-objectives.md 10.14). Not with under a
+        // nearest free seat. Not with under a
         // change's wait of the ride's headway window left: the window
         // carries into the seat, and a gunner 8 s in a hull that made none
-        // took the wheel and got out after the change's 1.5 s
-        // (bot-navigation.md 3.13.20).
+        // took the wheel and got out after the change's 1.5 s.
         let r = &mut self.rider;
         let wheel = seat.seat > 1
             && !seat.driven
@@ -871,7 +868,7 @@ impl Bot {
             // two riders out of one tank on one frame lose the second's
             // `deactivated` to stock `_tankdrive_gmi::deactivated`'s loop,
             // whose old HUD thread then reads the destroyed fire icons
-            // (bot-objectives.md 10.6, seed 15).
+            // (seed 15).
             let frame = seat.level_ms / super::FRAME_MS;
             self.rider.pressed =
                 frame.rem_euclid(EXIT_FRAMES) == (seat.seat as i32 - 1) % EXIT_FRAMES;
@@ -902,7 +899,7 @@ impl Bot {
         let Some(to) = to.filter(|_| !hold) else {
             // Short of a goal the hull cannot reach, the driver gets out
             // at once and walks on: idle, it sat 5 s at the route's end
-            // first (bot-objectives.md 14.10).
+            // first.
             if !hold && to.is_none() && seat.short {
                 r.leaving = true;
             }
@@ -920,8 +917,7 @@ impl Bot {
             if there {
                 self.hull_at_recall(view);
                 // The objective's spot is a body's: a ride there ends where
-                // the hull's route does and the hull stops, not 5 s later
-                // (bot-objectives.md 10.17).
+                // the hull's route does and the hull stops, not 5 s later.
                 let goal = self.goal(view);
                 if seat.speed.abs() < STALL_SPEED
                     && matches!(goal, Goal::To(_) | Goal::Hold)
@@ -972,7 +968,7 @@ impl Bot {
         let off = yaw_diff(want, seat.yaw);
         // A four-wheel does not turn in place: with the waypoint far behind
         // it backs round on the opposite lock rather than sweep a wide circle
-        // into what stands beside it (bot-navigation.md 3.13.84).
+        // into what stands beside it.
         r.backing = !seat.tank
             && seat.room_behind
             && off.abs() > if r.backing { BACK_TURN_END } else { BACK_TURN };
@@ -1032,13 +1028,12 @@ impl Bot {
         let keyed = cmd.forward != 0 || cmd.right != 0;
         // A window is judged by the keys it opened under: a tank that
         // pivoted most of it and drove the last tick read as stalled on
-        // ground, and one that drove and then pivoted on its turn
-        // (bot-objectives.md 10.13).
+        // ground, and one that drove and then pivoted on its turn.
         let pivot = cmd.forward == 0;
         // A turn in place out of contact is judged from where the hull
         // stopped rolling: braking from a drive or a back-off and spinning
         // its turn round took most of a window opened at speed, and an open
-        // turn read as blocked (bot-navigation.md 3.13.23).
+        // turn read as blocked.
         let rolling = pivot && seat.speed.abs() >= STALL_SPEED && seat.contact_ms == 0;
         if !keyed || r.stall == 0 || pivot != r.stall_pivot || rolling {
             r.stall_from = seat.origin;
@@ -1057,8 +1052,7 @@ impl Bot {
         };
         // A turn in place in contact is judged on its contact ticks too: the
         // window it opened in counts the free swing before the hull struck,
-        // and a turn wedged against a wall waited out 2.5 s of contact
-        // (bot-navigation.md 3.13.24).
+        // and a turn wedged against a wall waited out 2.5 s of contact.
         let walled = pivot && keyed && seat.contact_ms > 0;
         if r.wall_turn == 0 {
             r.wall_yaw = seat.yaw;
@@ -1070,13 +1064,11 @@ impl Bot {
         };
         // The contact back-off counts the contact since the last back-off
         // ended: one that ends still grinding gets its turn tried and judged
-        // again, where it backed off again at once (bot-navigation.md
-        // 3.13.24).
+        // again, where it backed off again at once.
         let pressed = seat.contact_ms - r.backed_contact >= BACK_OFF_CONTACT_MS;
         // A turn blocked again after a back-off that made no ground, in
         // contact all along: the hull is wedged front and back, and its
-        // riders sat on to the 5 s of contact that gets them out
-        // (bot-navigation.md 3.13.30).
+        // riders sat on to the 5 s of contact that gets them out.
         if (wedged || stalled && pivot) && r.backed_nowhere {
             r.leaving = true;
         }
@@ -1100,7 +1092,7 @@ impl Bot {
 /// A four-wheel's driver with an enemy on foot in sight within
 /// [`RUN_OVER_RANGE`] and [`RUN_OVER_ARC`] of the bonnet steers at him,
 /// ahead by the time the hull takes to reach him, off the route: the
-/// point to drive at (bot-objectives.md 10.12).
+/// point to drive at.
 fn run_over(view: &BotView, seat: SeatView) -> Option<[f32; 3]> {
     let e = view.enemy.filter(|_| !seat.tank)?;
     let d = (e.origin[0] - seat.origin[0]).hypot(e.origin[1] - seat.origin[1]);
@@ -1158,7 +1150,7 @@ mod tests {
     }
 
     /// A vehicle walked to past the pick's reach is kept, until another
-    /// comes within the reach (bot-objectives.md 10.22).
+    /// comes within the reach.
     #[test]
     fn a_vehicle_in_reach_wins_over_one_walked_to_past_it() {
         let spot = |num, x| VehicleSpot {

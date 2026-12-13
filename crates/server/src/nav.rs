@@ -1,6 +1,5 @@
 //! The bots' navigation graph: a grid flood-filled out of the map's spawn
 //! points, each edge proven by running pmove along it, and A* over it.
-//! Design and build times: `docs/research/bot-navigation.md`.
 
 use crate::game::trigger::{BrushHull, box_contacts_hulls};
 use crate::server::FRAME_MS;

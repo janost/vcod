@@ -724,8 +724,7 @@ pub(super) fn moveshot_script(part: MoveShot) -> Vec<InputStep> {
 /// placement facing a window too low for a standing body: a run at the
 /// wall under it, a jump, and crouch held from the cmd after the jump's
 /// for a second (none with `crouch` false, the control), then the run on
-/// through the window and down outside (bot-navigation.md, "Walled-in
-/// spawns"). A stance key holds `up` at -127, as a retail client does.
+/// through the window and down outside. A stance key holds `up` at -127, as a retail client does.
 pub(super) fn crouchjump_script(crouch: bool) -> Vec<InputStep> {
     use net::msg::WBUTTON_CROUCH;
     let c = if crouch { WBUTTON_CROUCH } else { 0 };

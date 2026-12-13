@@ -3,7 +3,7 @@
 //	handle, probe_stale_ent_method), one waits on a level notify sent past
 //	the free, and one, on level, holds the entity in a local. The stock
 //	jeep self-destruct timer (`_jeepdrive_gmi::process_deactivate`) is the
-//	first shape (bot-objectives.md 9.5).
+//	first shape.
 //	Run by tools/run_probe.sh; every logPrint line is one measurement.
 
 main()

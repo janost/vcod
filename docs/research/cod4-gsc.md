@@ -3678,8 +3678,7 @@ load. It does not end the level for an error in the load's frames under
 
 What the stock game objects (`_gameobjects.gsc`) need of the engine to be
 planted, defused, picked up and captured. Port: `game::cod4::use_key`;
-gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`,
-bot-objectives.md 12).
+gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
 
 - `G_RunFrame` opens with `G_TouchTriggers` for every client in use and
   not in noclip, before the frame's threads; the pass returns at once for

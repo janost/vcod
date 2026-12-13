@@ -3,7 +3,7 @@
 //	kw_10), and bas.gsc deletes a breached base's walls only when
 //	isdefined(script_idnumber). Run alone on the retail UO 1.51b server:
 //	COD_VERSION=uo tools/run_probe.sh client-probes/probe_spawnint mp_foy
-//	(no client). Measurements: docs/research/bot-objectives.md 7.
+//	(no client). Measurements: docs/research/coduo-diff.md 27.
 
 main()
 {

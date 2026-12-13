@@ -641,7 +641,7 @@ sent to other clients`. VERIFIED, the decompile's three cases. With
 (cod2-protocol.md, `CL_KeyMove`), so a player a mantle forced to crouch
 stays crouched until he stands up himself. INFERRED. vcod's bots do the
 same and stand once a standing box fits on the ground
-(`Cod2Bots::forced_crouch`, bot-objectives.md 11.4).
+(`Cod2Bots::forced_crouch`).
 
 **`Mantle_CapView`** (0x80de47a): when `AngleDelta(yaw, viewangles[1])`
 is outside the cap, it is wrapped into the cap by whole caps,
@@ -1587,3 +1587,7 @@ moves at most 200 ms past `level.time`; `Pmove`'s own 1000 ms pull-up
 place in `ClientThink`. vcod: `Cod2Level::client_think`, whose
 `cmds_stamped_ahead_run_no_further_than_level_time_allows` sends 32 cmds a
 frame stamped a second apart.
+
+## 22. The jump cap's functions
+
+INFERRED (the names and the traces): CoD2's airborne step is capped by `Jump_GetStepHeight` (0x80dc73a), and a step over the top is reverted by `Jump_IsPlayerAboveMax` (0x80dc7c8) in the Linux server.

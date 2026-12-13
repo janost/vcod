@@ -2425,7 +2425,7 @@ Where a body comes to rest in a terrain crease on mp_hurtgen. Under
 at (436.8, 2824.3, -97.2), 3 s apart, and logs `PROBE f <time> <trial>
 <origin>` every frame for 2 s. The client half is `probe_fall`'s, standing
 still or with `--probe-fall-walk <yaw>`. The 2026-10-12 runs are read in
-`docs/research/bot-navigation.md` section 3 ("mp_hurtgen's crease").
+`docs/research/cod11-player-clip.md` 14.
 
 ```
 COD_LNXDED_HOME=<absolute, no '+'> PORT=30411 PROBE_SECS=55 \
@@ -2442,7 +2442,7 @@ and (5375.1, -193.1, 352.1) runs free. probe_wedge's shape on mp_ship: under
 `probe_teleport 1` it respawns each allied player at the two corners, 3 s
 apart, and logs `PROBE f <time> <trial> <origin>` every frame for 2 s. The
 2026-10-18 runs at yaw 140, 200 and 225 are read in
-`docs/research/bot-navigation.md` section 3 ("The corners at x 5375.1").
+`docs/research/cod11-player-clip.md` 14.
 
 ```
 COD_LNXDED_HOME=<absolute, no '+'> PORT=30411 PROBE_SECS=32 \
@@ -2460,7 +2460,7 @@ respawns each allied player at the crease, 17 above it and on the node at
 (9499.3, 1968.6, 284.1), 3 s apart, and logs `PROBE f <time> <trial>
 <origin>` every frame for 2 s. The 2026-11-29 runs (standing still and at
 eight yaws, against retail and vcod-server) are read in
-`docs/research/bot-navigation.md` 3.13.3.
+`docs/research/cod11-player-clip.md` 14.
 
 ```
 COD_LNXDED_HOME=<absolute, no '+'> PORT=30411 PROBE_SECS=40 PROBE_UNTIL='PROBE done' \
@@ -2744,7 +2744,7 @@ ground behind him clear, so the site asks for 80 level units past his spot.
 ## probe_crouchjump
 
 United Offensive's spawn rooms whose only way out is a window too low for a
-standing body (`docs/research/bot-navigation.md`, "Walled-in spawns"). Under
+standing body. Under
 `probe_teleport 1` it puts every playing client facing the window:
 `probe_spot cassino` (mp_cassino's axis room), `streets` (mp_streets' axis
 room at z 101) or `low` (mp_streets' room at z -24). The client runs

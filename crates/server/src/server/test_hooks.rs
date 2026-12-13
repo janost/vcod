@@ -1155,7 +1155,7 @@ impl Server {
 
     /// Read-only, for `bot_match`: per side (axis, allies), the cues that
     /// pulled guards back, those a guard came back from, and the ms from
-    /// cue to the first back (bot-objectives.md 14.1).
+    /// cue to the first back.
     pub fn bot_cue_tally(&self) -> [(u32, u32, u64); 2] {
         self.game.module.driver.posts.cue_tally()
     }
