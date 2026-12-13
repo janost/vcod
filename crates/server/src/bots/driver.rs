@@ -2706,14 +2706,7 @@ fn route_core<W: BotWorld>(
                 view.stop = true;
             }
         }
-        // Under a body resting on its head: step back down from the
-        // waypoint.
         if W::YIELDS
-            && let Some(w) = view.waypoint
-            && let Some(p) = follower.under_body(at.into(), w.into(), body, &aground)
-        {
-            view.waypoint = Some(p.into());
-        } else if W::YIELDS
             && let Some(w) = view.waypoint
             && let Some(p) = follower.pressed_yield(at.into(), w.into(), body, &aground)
         {
