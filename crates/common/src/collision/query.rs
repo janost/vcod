@@ -444,11 +444,6 @@ impl CollisionWorld {
         skip: Option<Pusher>,
         boxed: bool,
     ) -> Trace {
-        let (skip_model, skip_copy) = match skip {
-            Some(Pusher::Model(m)) => (Some(m), None),
-            Some(Pusher::Copy(e)) => (None, Some(e)),
-            None => (None, None),
-        };
         if boxed {
             // A wide capsule's spheres can reach past the box's top and
             // floor ([`Capsule::wide`]).
@@ -457,6 +452,29 @@ impl CollisionWorld {
         } else {
             sweep(start, end, mins, maxs);
         }
+        self.repeated(start, end, mins, maxs, mask, statics, skip, boxed, || {
+            self.trace_swept(start, end, mins, maxs, mask, statics, skip, boxed)
+        })
+    }
+
+    /// [`Self::trace_shape`] past its [`sweep`] record.
+    #[expect(clippy::too_many_arguments)]
+    fn trace_swept(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mins: Vec3,
+        maxs: Vec3,
+        mask: u32,
+        statics: bool,
+        skip: Option<Pusher>,
+        boxed: bool,
+    ) -> Trace {
+        let (skip_model, skip_copy) = match skip {
+            Some(Pusher::Model(m)) => (Some(m), None),
+            Some(Pusher::Copy(e)) => (None, Some(e)),
+            None => (None, None),
+        };
         let mut trace = Trace::clear(end);
 
         let mut scratch = Vec::new();
