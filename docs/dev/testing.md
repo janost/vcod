@@ -114,11 +114,12 @@ a regression.
 
 The CoD4 censuses in `vcod-cod4`'s `tests/` walk every stock map zone,
 each its own way, through `vcod_cod4::testing::stock_maps` (21 zones;
-`COD4_MAPS=<a,b>` narrows them). They stay unignored: the slowest,
-`clip_census`, took 13.5 s alone in the test profile, and the whole
-`--test cod4` binary 24 s at 4 threads (2026-11-18). Between 4 and 9 s
-each: `part_edges`' cylinder drop, `mapworld_census`, `map_census`,
-`look_census`, `drawsurf_census` and two of `sunshadow_census`'s.
+`COD4_MAPS=<a,b>` narrows them). They stay unignored. `clip_census`
+took 25 s alone in the test profile a map at a time; it walks four at a
+time and takes 7 s. The whole `--test cod4` binary took 36 s at 8
+threads (2026-12-13). Between 4 and 9 s each: `part_edges`' cylinder
+drop, `mapworld_census`, `map_census`, `look_census`, `drawsurf_census`
+and two of `sunshadow_census`'s.
 
 `Server::new` seeds its RNG with a constant; only `main.rs` passes the clock
 through `Server::with_seed`. Tests that depend on spawn picks rely on that.
@@ -287,7 +288,7 @@ ignored_tests_named` fails on one that is not.
 | bots | `cargo test -p vcod-server --test server -- --ignored bots::` | ~10 s at 1.1; ~6.5 min at UO |
 | a bot stall's replay lines ("Bot scenarios") | `cargo test -p vcod-server --test server -- --ignored bot_scenario_replays` at a UO install (the fixture's are `uo`) | ~12 s |
 | UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
-| the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf`) | ~15 s with the 1.1, CoD2 and CoD4 installs |
+| the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf`) | ~30 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
 | UO bot vehicles | `-- --ignored bot_vehicles::` at a UO install | ~16 s |
 | CoD4 bots | `cargo test -p vcod-server --lib -- --ignored cod4::bots::` (`COD4_DIR`) | ~4 s |
 | CoD4 hit boxes per map | `--lib -- --ignored cod4_every_map_poses_both_teams` (`COD4_DIR`) | ~22 s |
