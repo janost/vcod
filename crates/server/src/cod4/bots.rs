@@ -28,6 +28,14 @@ use crate::world::World;
 const ALL_STATS: u8 = (1 << vcod_cod4::net::stats::STAT_PACKETS) - 1;
 
 impl Cod4Server {
+    /// Test-facing: the guard posts' builds for every anchor asked for,
+    /// made again and timed: name, ms, traces, posts, digest
+    /// (`bots::posts::build_times`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_post_build_times(&self) -> Vec<(String, f64, u64, usize, u64)> {
+        crate::bots::driver::post_build_times(self)
+    }
+
     /// Test-facing: one bot on axis (else allies) that holds still: its
     /// cmds carry no move and no button, and the view its first one took,
     /// so a body put somewhere stands there as put. Its slot.

@@ -843,6 +843,57 @@ pub fn census(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> V
         .collect()
 }
 
+/// Test-facing: each of `anchors`' builds made again, timed: the survey,
+/// the cover deal's posts round it, and per band ([`OUT_BAND`],
+/// [`CTF_NEAR_BAND`]) the outposts and the cover deal's outposts. Per
+/// build its name, wall ms, the traces it ran, the posts made and an FNV-1a
+/// 64 over their `Debug` text, which is equal only for equal lists.
+#[cfg(any(test, feature = "testing"))]
+pub fn build_times(
+    g: &NavGraph,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    anchors: &[Anchor],
+) -> Vec<(String, f64, u64, usize, u64)> {
+    let traces = std::cell::Cell::new(0u64);
+    let counted = |a: Vec3, b: Vec3| {
+        traces.set(traces.get() + 1);
+        clear(a, b)
+    };
+    let mut out = Vec::new();
+    let mut time = |name: String, make: &mut dyn FnMut() -> Vec<Post>| {
+        traces.set(0);
+        let t = std::time::Instant::now();
+        let posts = make();
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for b in format!("{posts:?}").bytes() {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        out.push((name, ms, traces.get(), posts.len(), h));
+    };
+    for a in anchors {
+        let c = a.centre().map(|v| v.round() as i32);
+        let at = format!("({} {} {})", c[0], c[1], c[2]);
+        let mut s = Survey::default();
+        time(format!("{at} survey"), &mut || {
+            s = survey(g, &counted, a);
+            s.posts.clone()
+        });
+        time(format!("{at} cover_inner"), &mut || {
+            cover_inner(g, &counted, a, &s)
+        });
+        for (name, band) in [("out", &OUT_BAND), ("ctf_near", &CTF_NEAR_BAND)] {
+            time(format!("{at} outer {name}"), &mut || {
+                outer(g, &counted, a, band).posts
+            });
+            time(format!("{at} cover_outer {name}"), &mut || {
+                cover_outer(g, &counted, a, band)
+            });
+        }
+    }
+    out
+}
+
 /// A lane is dealt to a bot this far or more from its objective, and only
 /// one whose way in it reaches in no more than [`LANE_DETOUR`] times the
 /// straight line (by straight lines); from [`TRAVEL_LANE_FAR`] with

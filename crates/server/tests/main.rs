@@ -19,6 +19,7 @@ mod configstrings_15_ab;
 mod configstrings_ab;
 mod configstrings_uo_ab;
 mod connect;
+mod cover_build;
 mod cull15_ab;
 mod demos;
 mod dmgmove_ab;
