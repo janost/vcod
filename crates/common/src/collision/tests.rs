@@ -966,13 +966,7 @@ fn leaf_order_trace(
     };
     let mut trace = Trace::clear(end);
     world.clip_leaf_walk(world.leaf_walk.as_ref().unwrap(), &sweep, &mut trace);
-    let mut rest = Walk {
-        sweep,
-        leaves: [0; LEAF_LOG],
-        logged: usize::MAX,
-        patch_met: std::cell::Cell::new(false),
-        rest: true,
-    };
+    let mut rest = Walk::new(sweep, false, true);
     world.trace_node(0, &mut rest, true, &mut trace);
     world.trace_node(0, &mut rest, false, &mut trace);
     trace
