@@ -215,6 +215,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   aside and he is still held up, and a teammate giving way is not given
   way to: held to its ticks, bots on mp_rocket's upper floor gave way to
   each other and to a crowd for 4 s at a time.
+- A body on the ground pressed up under another resting on its head
+  steps back down from its waypoint (`Follower::under_body`), read off
+  the origins over half a second, not the speeds: `StuckInClient` throws
+  the two apart at 190 units/s every few ticks, which resets every count
+  `bodies_in_way` and `pressed_yield` keep, and the body over, in the air,
+  has no control. Held there, a bot climbing mp_ship's companionway stair
+  pinned a teammate on the ledge over it for 100 ticks, each push into a
+  wall of the 60-wide well (bot-navigation.md 3.13.113).
 - A shun is let go, and the plan made again, once the bodies it keeps
   off have left their spots (`Follower::bodies_in_way`); `stand_aside`'s
   end clears them with the shun. Kept for `SHUN_TICKS`, the pinned bot in
