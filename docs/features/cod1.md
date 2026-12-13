@@ -382,8 +382,8 @@ Game:
   fire on). They run from live frags and wait out of reach for one on
   their way.
 - Names drawn without repeats, team balance that moves only dead bots, a
-  `vc_bot_minplayers` floor, four skill levels (`vc_bot_skill` or `addbot
-  ... skill N`). The `vc_bot_*` cvars apply live.
+  `vc_bot_minplayers` floor, a skill dial from 0 to 3 with four presets (`vc_bot_skill` or
+  `addbot ... skill N`). The `vc_bot_*` cvars apply live.
 
 They are still bad at it. So am I.
 

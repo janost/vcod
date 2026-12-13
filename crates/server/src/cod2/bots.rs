@@ -470,7 +470,7 @@ mod tests {
         assert!(
             b.bots()
                 .values()
-                .all(|b| b.team() == "axis" && b.skill.level_of() == Some(3))
+                .all(|b| b.team() == "axis" && b.skill.level == 3.0)
         );
         let list = run(&mut sv, "listbots");
         assert!(list.contains("2 bot(s)"), "{list}");

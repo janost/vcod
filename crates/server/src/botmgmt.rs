@@ -147,8 +147,8 @@ pub mod cvar {
     pub const SHOOT: &str = "vc_bot_shoot";
     /// Draws names from [`super::NAMES`]; 0 names them `bot<slot>`.
     pub const NAMES: &str = "vc_bot_names";
-    /// The skill level new and unpinned bots play at
-    /// (`crate::bots::Skill::level`).
+    /// The skill level new and unpinned bots play at, a decimal from 0 to 3
+    /// (`crate::bots::Skill::at`).
     pub const SKILL: &str = "vc_bot_skill";
     /// Whether bots break contact when hurt or dry and detour to health
     /// items (`crate::bots::Bot::allow_retreat`).
@@ -156,14 +156,15 @@ pub mod cvar {
 }
 
 /// What the cvars ask for, read once a pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     pub min_players: usize,
     pub autobalance: bool,
     pub shoot: bool,
     pub names: bool,
-    /// Clamped to `crate::bots::MAX_LEVEL`.
-    pub skill: u8,
+    /// Clamped to 0 to `crate::bots::MAX_LEVEL`; the level last applied
+    /// when the cvar is no number.
+    pub skill: f32,
     pub retreat: bool,
 }
 

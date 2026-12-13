@@ -21,10 +21,10 @@ pub struct Ledger {
     /// Bots `addbot` put on a team by name; balance leaves them there.
     pub pinned: std::collections::BTreeSet<usize>,
     /// Bots `addbot ... skill N` set a level for; the cvar leaves them be.
-    pub skills: BTreeMap<usize, u8>,
+    pub skills: BTreeMap<usize, f32>,
     /// Levels for the bots an `addbot auto ... skill N` asked the next
     /// pass to add.
-    pub pending_skills: std::collections::VecDeque<u8>,
+    pub pending_skills: std::collections::VecDeque<f32>,
     pub last_pass: Option<i32>,
     /// A console command changed something; plan on the next tick.
     pub dirty: bool,
@@ -44,7 +44,7 @@ pub(super) struct BotAdmin {
     /// `vc_bot_shoot` as last applied.
     pub(super) shoot: bool,
     /// `vc_bot_skill` as last applied.
-    skill: u8,
+    skill: f32,
     /// The name draw's own generator, so naming a bot never moves the
     /// server's `rand()` sequence the seeded tests replay.
     name_rng: u64,
@@ -64,7 +64,7 @@ impl BotAdmin {
         BotAdmin {
             ledger: Ledger::new(manual),
             shoot,
-            skill: crate::bots::DEFAULT_LEVEL,
+            skill: f32::from(crate::bots::DEFAULT_LEVEL),
             name_rng: seed ^ 0x9e37_79b9_7f4a_7c15,
             seed_rng: seed_stream(seed),
             orders: Vec::new(),
@@ -123,13 +123,13 @@ pub(crate) trait AdminHost {
             .and_then(|b| b.get(&slot))
             .map_or(String::new(), |b| b.name.clone())
     }
-    /// A bot's skill level, `None` for no bot or a hand-set `Skill`.
-    fn bot_level(&self, slot: usize) -> Option<u8> {
-        self.brains()?.get(&slot)?.skill.level_of()
+    /// A bot's skill level, `None` for no bot.
+    fn bot_level(&self, slot: usize) -> Option<f32> {
+        Some(self.brains()?.get(&slot)?.skill.level)
     }
     /// Connects one bot asking for `side`, at `level` (pinned) or the
     /// cvar's; the slot taken.
-    fn admit_bot(&mut self, side: Side, s: Settings, level: Option<u8>) -> Option<usize>;
+    fn admit_bot(&mut self, side: Side, s: Settings, level: Option<f32>) -> Option<usize>;
     /// Drops a bot through `SV_DropClient`, as a kick would.
     fn remove_bot(&mut self, slot: usize);
     /// Answers the team menu for `side` on a bot's behalf.
@@ -198,7 +198,7 @@ pub(crate) fn manage<H: AdminHost>(h: &mut H) {
 /// `addbot [allies|axis|auto] [count] [skill N]`, the words in any
 /// order. A named side pins the bots there; `auto` (the default) raises
 /// the count the pass deals out by balance. `skill N` sets the bots'
-/// level, which `vc_bot_skill` then leaves alone.
+/// level (a decimal from 0 to 3), which `vc_bot_skill` then leaves alone.
 pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mut H::Out) {
     const USAGE: &str = "usage: addbot [allies|axis|auto] [count] [skill 0-3]\n";
     let mut side = Side::None;
@@ -209,9 +209,18 @@ pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mu
         if let Some(s) = Side::parse(a) {
             side = s;
         } else if a.eq_ignore_ascii_case("skill") {
-            match words.next().and_then(|n| n.parse::<u8>().ok()) {
-                Some(n) => level = Some(n.min(crate::bots::MAX_LEVEL)),
-                None => return h.say(out, USAGE),
+            let Some(n) = words.next() else {
+                return h.say(out, USAGE);
+            };
+            match crate::bots::parse_level(n) {
+                Some(n) => level = Some(n),
+                None => h.say(
+                    out,
+                    &format!(
+                        "addbot: skill {n} is no number from 0 to 3, using {}\n",
+                        cvar::SKILL
+                    ),
+                ),
             }
         } else if let Ok(n) = a.parse::<usize>() {
             count = n;
@@ -320,7 +329,9 @@ pub(crate) fn list_bots<H: AdminHost>(h: &mut H, out: &mut H::Out) {
             Side::None => "-",
         };
         let pinned = if m.pinned { "yes" } else { "no" };
-        let skill = h.bot_level(m.slot).map_or("-".into(), |l| l.to_string());
+        let skill = h
+            .bot_level(m.slot)
+            .map_or("-".into(), crate::bots::format_level);
         text.push_str(&format!(
             "{:3} {team:<7} {:5} {pinned:<6} {skill:<5} {name}\n",
             m.slot, m.score
@@ -342,7 +353,7 @@ pub(crate) fn list_bots<H: AdminHost>(h: &mut H, out: &mut H::Out) {
         cvar::SHOOT,
         u8::from(s.shoot),
         cvar::SKILL,
-        s.skill,
+        crate::bots::format_level(s.skill),
         cvar::RETREAT,
         u8::from(s.retreat),
     ));
@@ -350,10 +361,9 @@ pub(crate) fn list_bots<H: AdminHost>(h: &mut H, out: &mut H::Out) {
 }
 
 impl Server {
-    /// A bot's skill level, or `None` for no bot or values no level has
-    /// (a test's hand-set `Skill`).
-    pub fn bot_skill(&self, slot: usize) -> Option<u8> {
-        self.game.module.driver.bots.get(&slot)?.skill.level_of()
+    /// A bot's skill level, or `None` for no bot.
+    pub fn bot_skill(&self, slot: usize) -> Option<f32> {
+        Some(self.game.module.driver.bots.get(&slot)?.skill.level)
     }
 
     /// Test-facing, for the bot harness: the team scores, [axis, allies].
@@ -369,7 +379,7 @@ impl Server {
     /// (allies on `Side::None`), at skill `level` (pinned) or the cvar's.
     /// Its two draws come off the bots' own seed stream, never the
     /// server's `rand()`.
-    fn add_bot(&mut self, side: Side, s: Settings, level: Option<u8>) -> Option<usize> {
+    fn add_bot(&mut self, side: Side, s: Settings, level: Option<f32>) -> Option<usize> {
         let private = self.private_clients().max(0) as usize;
         let Some(slot) = self.free_slot_from(private) else {
             log::warn!("no free slot for a bot");
@@ -402,7 +412,10 @@ impl Server {
             format!("bot{}", slot + 1)
         };
         bot.name = name.clone();
-        bot.skill = crate::bots::Skill::level(level.unwrap_or(s.skill));
+        bot.skill = crate::bots::Skill::at(
+            level.unwrap_or(s.skill),
+            crate::bots::dither_seed(slot, &name),
+        );
         if let Some(l) = level {
             self.game.module.bot_admin.ledger.skills.insert(slot, l);
         }
@@ -472,9 +485,8 @@ impl AdminHost for Server {
             shoot: on(cvar::SHOOT, "1"),
             names: on(cvar::NAMES, "1"),
             retreat: on(cvar::RETREAT, "1"),
-            skill: self
-                .live_int_cvar(cvar::SKILL)
-                .clamp(0, i32::from(crate::bots::MAX_LEVEL)) as u8,
+            skill: crate::bots::parse_level(&self.live_cvar(cvar::SKILL, "1"))
+                .unwrap_or(self.game.module.bot_admin.skill),
         }
     }
 
@@ -501,7 +513,8 @@ impl AdminHost for Server {
             admin.skill = s.skill;
             for (slot, b) in bots.iter_mut() {
                 if !admin.ledger.skills.contains_key(slot) {
-                    b.skill = crate::bots::Skill::level(s.skill);
+                    b.skill =
+                        crate::bots::Skill::at(s.skill, crate::bots::dither_seed(*slot, &b.name));
                 }
             }
         }
@@ -572,7 +585,7 @@ impl AdminHost for Server {
         out
     }
 
-    fn admit_bot(&mut self, side: Side, s: Settings, level: Option<u8>) -> Option<usize> {
+    fn admit_bot(&mut self, side: Side, s: Settings, level: Option<f32>) -> Option<usize> {
         self.add_bot(side, s, level)
     }
 
