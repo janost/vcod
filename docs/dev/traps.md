@@ -212,14 +212,6 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   aside and he is still held up, and a teammate giving way is not given
   way to: held to its ticks, bots on mp_rocket's upper floor gave way to
   each other and to a crowd for 4 s at a time.
-- A body on the ground pressed up under another resting on its head
-  steps back down from its waypoint (`Follower::under_body`), read off
-  the origins over half a second, not the speeds: `StuckInClient` throws
-  the two apart at 190 units/s every few ticks, which resets every count
-  `bodies_in_way` and `pressed_yield` keep, and the body over, in the air,
-  has no control. Held there, a bot climbing mp_ship's companionway stair
-  pinned a teammate on the ledge over it for 100 ticks, each push into a
-  wall of the 60-wide well.
 - A shun is let go, and the plan made again, once the bodies it keeps
   off have left their spots (`Follower::bodies_in_way`); `stand_aside`'s
   end clears them with the shun. Kept for `SHUN_TICKS`, the pinned bot in
@@ -1332,7 +1324,7 @@ otherwise.
   of contact. Backing to a waypoint behind,
   steered by the back, a look-ahead cut short at a bend, and braking into
   bends at speed were measured and not kept; the braking moved the UO
-  bots gate's seed 17 into 3.13.22's roof dent fall. Measured
+  bots gate's seed 17 into the roof dent fall. Measured
   again later, the braking, a brake on tight nodes ahead and a shut-out
   widened to 50 degrees off the nose cut no contact clocks.
 - A hull whose probe strikes an underside (normal straight down) stands
