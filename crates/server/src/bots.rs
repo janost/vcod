@@ -286,7 +286,7 @@ pub struct Bot {
     /// nearer it ([`posts::CTF_NEAR_BAND`]).
     pub ctf_near: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
-    /// ([`posts::Survey::cover`]): they crouch only hull down, watch the
+    /// ([`posts::Posts::covers`]): they crouch only hull down, watch the
     /// nearest way in, and step out from a corner and back
     /// ([`posts::peek`]); off, today's posts (a `bot_match` arm, off by
     /// default).

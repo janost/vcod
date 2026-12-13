@@ -2083,6 +2083,46 @@ mod tests {
         }));
     }
 
+    /// A corner guard walking between its post's node and a step out 40
+    /// units off (an exact post, `posts::peek`), holding each in turn, is
+    /// never stuck: no spell, and it reaches both spots every time.
+    #[test]
+    fn a_guard_stepping_out_and_back_is_not_stuck() {
+        let mut bot = Bot::new("axis", true, 1);
+        let mut v = sd_view(ObjRole::Defend);
+        let (node, step) = ([-150.0, 60.0, 64.0], [-150.0, 100.0, 64.0]);
+        v.origin = node;
+        v.on_ground = true;
+        v.move_scale = 1.0;
+        let mut reached = [0u32; 2];
+        let mut last = None;
+        for tick in 0..400 {
+            // Out for 30 ticks, then back for 50.
+            let out = tick % 80 < 30;
+            let at = if out { step } else { node };
+            v.guard_post = Some(GuardPost {
+                at,
+                crouch: false,
+                look: [0.0, 0.0, 64.0],
+                careful: None,
+                exact: true,
+            });
+            v.waypoint = Some(at);
+            let cmd = bot.think(&v);
+            assert_eq!(bot.unstick_ticks, 0, "tick {tick}");
+            // The body runs at the graph's pace while a key is down.
+            let d = glam::Vec2::new(at[0] - v.origin[0], at[1] - v.origin[1]);
+            if cmd.forward != 0 || cmd.right != 0 {
+                let m = d.normalize_or_zero() * d.length().min(9.5);
+                v.origin = [v.origin[0] + m.x, v.origin[1] + m.y, 64.0];
+            } else if d.length() < posts::ON_NODE && last != Some(out) {
+                reached[usize::from(out)] += 1;
+                last = Some(out);
+            }
+        }
+        assert_eq!(reached, [5, 5], "back and out each spell");
+    }
+
     /// A body held still by pmove's climb (`BotView::climbing`) gets no
     /// spell: one fired mid-climb dropped the plan, and the plan from there
     /// walked the bot back off mp_crash's ledge.

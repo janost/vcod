@@ -4049,11 +4049,17 @@ mod cod2 {
                     bot.ctf_near = tried[5];
                 }
             }
-            // `POSTS=1`: the cover deal, off by default.
-            if let Some(b) = sv.bots_mut() {
-                let on = matches!(crate::knob("POSTS").as_deref(), Ok("1" | "all"));
-                for bot in b.bots_mut().values_mut() {
-                    bot.posts = on;
+            // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
+            // read per bot off its team (in `dm` its slot).
+            if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("POSTS"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.posts = arm.on(side, seed);
                 }
             }
             if restart > 0 && tick > 0 && tick % restart == 0 {
@@ -5150,11 +5156,17 @@ mod cod4 {
                     bot.ctf_near = tried[5];
                 }
             }
-            // `POSTS=1`: the cover deal, off by default.
-            if let Some(b) = sv.bots_mut() {
-                let on = matches!(crate::knob("POSTS").as_deref(), Ok("1" | "all"));
-                for bot in b.bots_mut().values_mut() {
-                    bot.posts = on;
+            // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
+            // read per bot off its team (in `dm` its slot).
+            if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("POSTS"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.posts = arm.on(side, seed);
                 }
             }
             // The script's `map_restart` and `exitLevel` run off the
