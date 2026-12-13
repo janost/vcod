@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use vcod_common::collision::{ClipState, Reach, reach, recorded};
 
 /// A memoized call's inputs bit for bit, and which call.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct Key([u32; 10]);
 
 /// What a memoized call answered.
@@ -168,10 +168,11 @@ impl WalkMemo {
 }
 
 /// The memo a build runs under: the last build's calls, with the boxes
-/// the collision changed in since, and this build's so far.
+/// the collision changed in since, and this build's so far, which answer
+/// a call the build makes again.
 pub(super) struct BuildMemo {
     old: Option<(Arc<WalkMemo>, Vec<Reach>)>,
-    fresh: Vec<Mutex<Vec<Entry>>>,
+    fresh: Vec<Mutex<HashMap<Key, (Answer, Bounds)>>>,
     reused: AtomicUsize,
     walked: AtomicUsize,
 }
@@ -230,14 +231,23 @@ pub(super) fn flag(p: Vec3, probe: Probe, f: impl FnOnce() -> bool) -> bool {
 }
 
 impl BuildMemo {
-    fn keep(&self, e: Entry) {
-        self.fresh[e.0.shard()]
+    fn shard(&self, key: &Key) -> std::sync::MutexGuard<'_, HashMap<Key, (Answer, Bounds)>> {
+        self.fresh[key.shard()]
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push(e);
+    }
+
+    fn keep(&self, (key, a, b): Entry) {
+        self.shard(&key).insert(key, (a, b));
     }
 
     fn answer(&self, key: Key, call: impl FnOnce() -> Answer) -> Answer {
+        // A call made twice answers alike both times.
+        let made = self.shard(&key).get(&key).copied();
+        if let Some((a, b)) = made {
+            reach(b.reach());
+            return a;
+        }
         if let Some((old, changed)) = &self.old
             && let Some(&(_, a, b)) = old.get(&key)
             && !changed.iter().any(|c| b.reach().meets(c, PAD))
@@ -293,13 +303,12 @@ pub(super) fn build_reusing(
     let leave = Leave;
     let g = build();
     drop(leave);
-    let mut calls = Vec::new();
+    let mut calls: Vec<Entry> = Vec::new();
     for s in &memo.fresh {
-        calls.append(&mut s.lock().unwrap_or_else(|e| e.into_inner()));
+        let s = std::mem::take(&mut *s.lock().unwrap_or_else(|e| e.into_inner()));
+        calls.extend(s.into_iter().map(|(k, (a, b))| (k, a, b)));
     }
-    // A call made twice answers alike both times.
     calls.sort_unstable_by_key(|e| e.0);
-    calls.dedup_by_key(|e| e.0);
     calls.shrink_to_fit();
     let out = WalkMemo {
         rules,
