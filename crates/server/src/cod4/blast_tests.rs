@@ -312,7 +312,10 @@ fn claymore(off: Vec3) -> Option<(Vec<(usize, i32)>, i32)> {
 
 /// A claymore's blast reaches only inside its `damageConeAngle` (60):
 /// the target under it takes the falloff times how many of the five
-/// points fall inside the cone, one beside it none.
+/// points fall inside the cone, one beside it none. One run plants a
+/// claymore at every offset, as [`claymore`] does, and sets each off in
+/// turn on the next frame, both players healed before each burst so
+/// none dies of the one before.
 #[test]
 fn a_claymore_blasts_only_inside_its_cone() {
     let offsets = [
@@ -327,12 +330,29 @@ fn a_claymore_blasts_only_inside_its_cone() {
         Vec3::new(20.0, 20.0, 60.0),
         Vec3::new(-225.0, 0.0, 10.0),
     ];
+    let mut ids = Vec::new();
     let mut got = Vec::new();
-    for off in offsets {
-        let Some((splash, _)) = claymore(off) else {
-            return;
-        };
-        got.push(splash);
+    let ran = run(&mut |level, svs| {
+        if svs == ACT_MS {
+            let ps = level.pm_state(0).unwrap();
+            ids = offsets
+                .iter()
+                .map(|&off| level.rest_grenade_for_test(1, "claymore_mp", ps.origin + off, 0))
+                .collect::<Option<Vec<_>>>()
+                .expect("a claymore");
+        }
+        if svs == ACT_MS + 50 {
+            for &id in &ids {
+                level.heal_for_test(0);
+                level.heal_for_test(1);
+                let queued = level.combat_splashes().len();
+                assert!(level.explode_for_test(id));
+                got.push(level.combat_splashes()[queued..].to_vec());
+            }
+        }
+    });
+    if ran.is_none() {
+        return;
     }
     assert_eq!(format!("{got:?}"), CLAYMORE);
 }
