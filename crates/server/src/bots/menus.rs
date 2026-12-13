@@ -99,13 +99,15 @@ impl Bot {
 
     /// A new gamestate reruns `ClientConnect` and reopens the menus under the
     /// indices the last one used; without the clear the bot never spawns
-    /// again (the same rejoin the probes learned).
+    /// again (the same rejoin the probes learned). No patrol watch carries
+    /// into the new level either.
     pub fn rearm(&mut self) {
         self.stage = Stage::Wander;
         self.end_throw();
         self.main_menu.clear();
         self.answered.clear();
         self.round_start = true;
+        self.watch = None;
     }
 }
 

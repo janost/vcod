@@ -49,10 +49,10 @@
 //! `AXIS_SKILL=` / `ALLIES_SKILL=` add the bots per side at those
 //! `vc_bot_skill` levels, half each (dm: `SKILLS=a,b,...`, one bot per
 //! entry); without them `BOTS` join by balance at `vc_bot_skill`. An arm
-//! (`COVER=` to `POSTS=`) takes `all`, `none`, `axis`, `allies` or `alt`
+//! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `POSTS=` turn on rules that are off by default.
+//! allies'. `ESCORT=` to `PATROL=` turn on rules that are off by default.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.
@@ -341,6 +341,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("CLOSE", "off", Kind::Arm, "off unless set"),
     ("NEAROUT", "off", Kind::Arm, "off unless set"),
     ("POSTS", "off", Kind::Arm, "off unless set: cover posts"),
+    (
+        "PATROL",
+        "off",
+        Kind::Arm,
+        "off unless set: patrol, glances, circuit",
+    ),
 ];
 
 /// The command line: the `KEY=VALUE` knobs and the seeds.
@@ -665,19 +671,19 @@ struct Opts {
     verbose: bool,
     /// cover, retreat, team play, awareness, footwork, wariness, squad,
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
-    /// route, hold, sprint, watch, close, nearout, posts.
-    arms: [Arm; 23],
+    /// route, hold, sprint, watch, close, nearout, posts, patrol.
+    arms: [Arm; 24],
 }
 
-const FEATURES: [&str; 23] = [
+const FEATURES: [&str; 24] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
-    "watch", "close", "nearout", "posts",
+    "watch", "close", "nearout", "posts", "patrol",
 ];
-const ARMS: [&str; 23] = [
+const ARMS: [&str; 24] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
-    "WATCH", "CLOSE", "NEAROUT", "POSTS",
+    "WATCH", "CLOSE", "NEAROUT", "POSTS", "PATROL",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -2310,6 +2316,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 close,
                 nearout,
                 posts,
+                patrol,
             ] = o.arms;
             if cover != Arm::All {
                 sv.test_bot_cover(slot, cover.on(team, seed));
@@ -2384,6 +2391,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // The cover deal: off by default too.
             if given("POSTS") {
                 sv.test_bot_posts(slot, posts.on(team, seed));
+            }
+            // Patrol: off by default too.
+            if given("PATROL") {
+                sv.test_bot_patrol(slot, patrol.on(team, seed));
             }
         }
         if let Some(ob) = observer.as_mut() {
@@ -4062,6 +4073,18 @@ mod cod2 {
                     bot.posts = arm.on(side, seed);
                 }
             }
+            // `PATROL=`: patrol, off by default; an arm as `POSTS=`.
+            if let (Ok(v), Some(b)) = (crate::knob("PATROL"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("PATROL"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.patrol = arm.on(side, seed);
+                }
+            }
             if restart > 0 && tick > 0 && tick % restart == 0 {
                 sv.core.console.push_back("map_restart".into());
             }
@@ -5167,6 +5190,18 @@ mod cod4 {
                 for (slot, bot) in b.bots_mut().iter_mut() {
                     let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
                     bot.posts = arm.on(side, seed);
+                }
+            }
+            // `PATROL=`: patrol, off by default; an arm as `POSTS=`.
+            if let (Ok(v), Some(b)) = (crate::knob("PATROL"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("PATROL"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.patrol = arm.on(side, seed);
                 }
             }
             // The script's `map_restart` and `exitLevel` run off the

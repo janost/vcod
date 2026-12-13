@@ -75,8 +75,8 @@ pub use state::BotState;
 pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, CtfFlagView, CtfView, DomFlagView,
-    DomView, EnemyView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb, Noise, ObjRole, ReObjView,
-    ReView, SdView, SiteView, UoView,
+    DomView, EnemyView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb, Noise, ObjRole, Patrol,
+    ReObjView, ReView, SdView, SiteView, UoView,
 };
 #[cfg(test)]
 pub(crate) use walk::along_face;
@@ -306,6 +306,12 @@ pub struct Bot {
     /// ([`posts::peek`]); off, today's posts (a `bot_match` arm, off by
     /// default).
     pub posts: bool,
+    /// With [`Self::tactics`], a side's guards patrol: drawn holds
+    /// ([`posts::patrol_hold`]), the next post on the same lane walked at
+    /// walk pace, glances off the watch ([`Bot::patrol_watch`]), and the
+    /// spare far guards on a circuit ([`posts::deal_circuit`]); off,
+    /// today's holds and watch (a `bot_match` arm, off by default).
+    pub patrol: bool,
     /// The point its objective centres on, read at the top of the last
     /// think ([`Bot::objective_point`]).
     anchor: Option<[f32; 3]>,
@@ -359,6 +365,8 @@ pub struct Bot {
     heading: f32,
     /// Ticks left on the current heading.
     heading_ticks: u32,
+    /// On patrol, the watch or glance held on the post ([`Bot::patrol_watch`]).
+    watch: Option<walk::Watch>,
     /// Where the bot was when it picked its heading; a heading that barely
     /// moves the origin is swapped for a new one.
     stall_origin: [f32; 3],
@@ -616,6 +624,7 @@ impl Bot {
             ctf_close: false,
             ctf_near: false,
             posts: false,
+            patrol: false,
             anchor: None,
             guarded: None,
             exposure: None,
@@ -631,6 +640,7 @@ impl Bot {
             answered: Vec::new(),
             heading: 0.0,
             heading_ticks: 0,
+            watch: None,
             stall_origin: [0.0; 3],
             stall_reach: 0.0,
             stall_ticks: 0,
@@ -893,6 +903,7 @@ impl Bot {
         self.prior = None;
         self.room_thrown = None;
         self.room_wait = 0;
+        self.watch = None;
         self.cover.end_life();
     }
 

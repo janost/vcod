@@ -764,7 +764,7 @@ impl Bot {
     }
 
     /// What a bot guards, holds or takes, as the driver deals posts round
-    /// it ([`posts::assign`]): a guard round a point that holds still (not
+    /// it ([`posts::assign_by`]): a guard round a point that holds still (not
     /// one clearing a charge's blast), a zone, a radio.
     pub(crate) fn guard_anchor(&self, view: &BotView) -> Option<posts::Anchor> {
         match self.objective_target(view)? {
@@ -1331,6 +1331,7 @@ mod tests {
             look: [0.0, 0.0, 64.0],
             careful: None,
             exact: false,
+            patrol: None,
         };
         v.guard_post = Some(post);
         assert_eq!(bot.goal(&v), Goal::To(post.at), "to the post, not held");
@@ -1368,6 +1369,7 @@ mod tests {
             look: [0.0, 0.0, 64.0],
             careful: None,
             exact: false,
+            patrol: None,
         };
         v.origin = [-150.0, 84.0, 64.0];
         v.guard_post = Some(post);
@@ -2049,6 +2051,7 @@ mod tests {
                 look: [0.0, 0.0, 64.0],
                 careful: Some([0.0, 0.0, 64.0]),
                 exact: false,
+                patrol: None,
             });
             bot.think(&v)
         };
