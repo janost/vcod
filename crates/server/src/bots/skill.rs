@@ -137,6 +137,10 @@ impl Skill {
                 n(a.fire_pause.0, b.fire_pause.0),
                 n(a.fire_pause.1, b.fire_pause.1),
             ),
+            peek_repeat: f(a.peek_repeat, b.peek_repeat),
+            open_reload: f(a.open_reload, b.open_reload),
+            // Last of the integer fields: the draws before it keep their place.
+            noise_turn_ticks: n(a.noise_turn_ticks, b.noise_turn_ticks),
         }
     }
 
@@ -167,6 +171,9 @@ impl Skill {
                 fov_deg: 100.0,
                 walk_turn_deg: 18.0,
                 fire_pause: (4, 8),
+                peek_repeat: 0.6,
+                open_reload: 0.5,
+                noise_turn_ticks: 8,
                 ..Skill::default()
             },
             1 => Skill::default(),
@@ -235,6 +242,32 @@ mod tests {
                 assert_eq!(Skill::at(f32::from(l), who), Skill::level(l));
             }
         }
+    }
+
+    /// The presets by value, so a change to one shows here.
+    #[test]
+    fn the_presets_hold_their_values() {
+        let (l0, l3) = (Skill::level(0), Skill::level(3));
+        assert_eq!(
+            (l0.reaction_min, l0.fov_deg, l0.noise_ticks),
+            (8, 100.0, 140)
+        );
+        assert_eq!(
+            (l0.peek_repeat, l0.open_reload, l0.noise_turn_ticks),
+            (0.6, 0.5, 8)
+        );
+        assert_eq!(
+            (l3.reaction_min, l3.fov_deg, l3.noise_ticks),
+            (2, 160.0, 300)
+        );
+        for l in 1..=MAX_LEVEL {
+            let s = Skill::level(l);
+            assert_eq!(
+                (s.peek_repeat, s.open_reload, s.noise_turn_ticks),
+                (0.0, 0.0, 0)
+            );
+        }
+        assert_eq!(Skill::level(1).reaction_min, 4);
     }
 
     #[test]

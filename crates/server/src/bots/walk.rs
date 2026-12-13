@@ -332,6 +332,8 @@ impl Bot {
             && pitch == 0.0
             && forward == 127
             && let Some(r) = self.recall
+            && (r.seen
+                || self.skill.noise_ticks.saturating_sub(r.ticks) >= self.skill.noise_turn_ticks)
             && dist_sq(view.origin, r.at) < SHOOT_RANGE * SHOOT_RANGE
             && !sprints_on(&r)
         {
@@ -695,17 +697,27 @@ impl Bot {
         if let Some(w) = self.switch_to {
             cmd.weapon = w;
         }
-        // A dry clip reloads, and so does one under half once no enemy has
-        // been in sight for [`QUIET_RELOAD_TICKS`] (not the pistol, which
-        // goes back by then), unless a switch is putting it away or there
-        // is nothing to load; the tap is suppressed while the machine is
-        // busy so a held bit cannot restart the reload it started.
-        let tactical = self.quiet_ticks >= QUIET_RELOAD_TICKS
-            && view.clip > 0
+        // A clip under half: not the pistol, which goes back by then, nor
+        // a grenade.
+        let short = view.clip > 0
             && 2 * view.clip < view.survive.clip_size
             && view.pistol != Some(view.weapon)
             && view.grenade != Some(view.weapon);
-        if (view.clip == 0 || tactical)
+        // A slip: the clip dropping under half is reloaded where the bot
+        // stands, mid-fight, rolled once per clip.
+        if !short {
+            self.open_reload = None;
+        } else if self.quiet_ticks < QUIET_RELOAD_TICKS && self.open_reload.is_none() {
+            self.open_reload = Some(self.slips(self.skill.open_reload));
+        }
+        let tactical = short && self.quiet_ticks >= QUIET_RELOAD_TICKS;
+        let in_the_open = short && self.open_reload == Some(true);
+        // A dry clip reloads, and so does one under half once no enemy has
+        // been in sight for [`QUIET_RELOAD_TICKS`], unless a switch is
+        // putting it away or there is nothing to load; the tap is
+        // suppressed while the machine is busy so a held bit cannot restart
+        // the reload it started.
+        if (view.clip == 0 || tactical || in_the_open)
             && view.busy_ms == 0
             && self.switch_to.is_none()
             && view.loaded >> view.weapon.min(63) & 1 == 1
@@ -1309,6 +1321,36 @@ mod tests {
             !sprints(&think([300.0, 300.0, 64.0])),
             "spot short of the end"
         );
+    }
+
+    /// Whether a bot at `level` turns its view to a noise heard `age` ticks
+    /// ago, off a path that runs the other way.
+    fn turns_to_noise(level: u8, age: u32) -> bool {
+        let mut v = view();
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        let mut bot = Bot::new("allies", true, 1);
+        bot.skill = Skill::level(level);
+        bot.recall = Some(Recall {
+            at: [300.0, -300.0, 64.0],
+            // `remember` ages the spot a tick before the walk reads it.
+            ticks: bot.skill.noise_ticks - age + 1,
+            seen: false,
+        });
+        bot.think(&v).right != 0
+    }
+
+    #[test]
+    fn a_level_one_bot_turns_to_a_noise_at_once() {
+        assert!(turns_to_noise(1, 0));
+    }
+
+    #[test]
+    fn a_level_zero_bot_turns_late_to_a_noise() {
+        let late = Skill::level(0).noise_turn_ticks;
+        assert!(!turns_to_noise(0, 0));
+        assert!(!turns_to_noise(0, late - 1));
+        assert!(turns_to_noise(0, late));
     }
 
     /// A remembered spot to the side turns the view off the path, but not

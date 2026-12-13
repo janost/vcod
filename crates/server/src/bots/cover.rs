@@ -454,6 +454,7 @@ impl Bot {
             if self.wary
                 && repeats(&self.cover, &h)
                 && let Some(alt) = h.spot.alt
+                && !self.slips(self.skill.peek_repeat)
             {
                 h.pose = if h.pose == alt { h.spot.peek } else { alt };
                 self.cover.hold = Some(h);
@@ -684,6 +685,37 @@ mod tests {
         }
         let w = &WARY[1];
         assert!(held <= w.wait.0 + w.wait.1 + 1, "{held}");
+    }
+
+    /// Peeks from the spot and pose of the one before, over many bots at
+    /// `level` on a spot with two ways out.
+    fn repeated_peeks(level: u8) -> u32 {
+        (0..100)
+            .map(|seed| {
+                let (mut bot, mut v) = at_cover(Peek::Stand);
+                bot.rng = Bot::new("allies", true, seed).rng;
+                bot.skill = crate::bots::Skill::level(level);
+                v.cover.as_mut().unwrap().alt = Some(Peek::LowLean(-1));
+                for i in 0..8 {
+                    v.busy_ms = if i % 2 == 0 { 0 } else { 1500 };
+                    for _ in 0..3 {
+                        bot.think(&v);
+                    }
+                }
+                bot.cover.repeeks
+            })
+            .sum()
+    }
+
+    #[test]
+    fn a_level_one_bot_never_peeks_the_same_way_twice() {
+        assert_eq!(repeated_peeks(1), 0);
+    }
+
+    #[test]
+    fn a_level_zero_bot_sometimes_peeks_the_same_way_twice() {
+        let n = repeated_peeks(0);
+        assert!(n > 50, "{n}");
     }
 
     #[test]
