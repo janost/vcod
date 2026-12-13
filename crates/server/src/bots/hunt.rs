@@ -72,18 +72,12 @@ pub fn eye(feet: Vec3) -> Vec3 {
 }
 
 impl Bot {
-    /// The `vc_bot_skill` level these values are the preset of, else the
-    /// default level's.
-    pub(super) fn skill_level(&self) -> usize {
-        usize::from(self.skill.level_of().unwrap_or(super::DEFAULT_LEVEL)).min(3)
-    }
-
     /// Ticks a lost enemy's spot is walked to: [`HUNT_TICKS`] for a wary
     /// bot, else as long as it is remembered.
     fn hunt_ticks(&self) -> u32 {
         let memory = self.skill.memory_ticks;
         if self.wary {
-            HUNT_TICKS[self.skill_level()].min(memory)
+            super::skill::by_level(&HUNT_TICKS, self.skill.level).min(memory)
         } else {
             memory
         }

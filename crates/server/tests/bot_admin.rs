@@ -350,19 +350,54 @@ fn vc_bot_skill_and_addbot_skill_set_the_level() {
     rcon(&mut sv, &mut now, "addbot skill 0 1");
     rcon(&mut sv, &mut now, "addbot 1");
     run(&mut sv, &mut none, &mut now, 2);
-    let levels = |sv: &Server| -> Vec<Option<u8>> {
+    let levels = |sv: &Server| -> Vec<Option<f32>> {
         sv.bot_slots().iter().map(|&s| sv.bot_skill(s)).collect()
     };
-    assert_eq!(levels(&sv), [Some(3), Some(0), Some(1)]);
+    assert_eq!(levels(&sv), [Some(3.0), Some(0.0), Some(1.0)]);
     rcon(&mut sv, &mut now, "set vc_bot_skill 9");
     run(&mut sv, &mut none, &mut now, 1);
-    assert_eq!(levels(&sv), [Some(3), Some(0), Some(3)]);
+    assert_eq!(levels(&sv), [Some(3.0), Some(0.0), Some(3.0)]);
     rcon(&mut sv, &mut now, "set vc_bot_skill 2");
     run(&mut sv, &mut none, &mut now, 1);
-    assert_eq!(levels(&sv), [Some(3), Some(0), Some(2)]);
+    assert_eq!(levels(&sv), [Some(3.0), Some(0.0), Some(2.0)]);
     let list = rcon(&mut sv, &mut now, "listbots");
     assert!(list.contains("vc_bot_skill 2"), "{list}");
     assert!(rcon(&mut sv, &mut now, "addbot skill").contains("usage: addbot"));
+}
+
+/// A decimal level applies as given; text that is no number is refused
+/// (`addbot`) or leaves the last applied level (`vc_bot_skill`).
+#[test]
+fn skill_takes_decimals_and_refuses_text() {
+    let Some((mut sv, mut now)) = server("tdm", 8) else {
+        return;
+    };
+    let mut none: Vec<Human> = Vec::new();
+    let level = |sv: &Server| {
+        sv.bot_slots()
+            .iter()
+            .map(|&s| sv.bot_skill(s))
+            .collect::<Vec<_>>()
+    };
+    rcon(&mut sv, &mut now, "set vc_bot_skill 1.5");
+    rcon(&mut sv, &mut now, "addbot 1");
+    run(&mut sv, &mut none, &mut now, 2);
+    assert_eq!(level(&sv), [Some(1.5)]);
+    let said = rcon(&mut sv, &mut now, "addbot axis skill 2.25");
+    assert_eq!(level(&sv).last(), Some(&Some(2.25)));
+    assert!(
+        rcon(&mut sv, &mut now, "listbots").contains("2.25"),
+        "{said}"
+    );
+    let said = rcon(&mut sv, &mut now, "addbot allies skill abc");
+    assert!(said.contains("no number"), "{said}");
+    assert_eq!(level(&sv).last(), Some(&Some(1.5)));
+    rcon(&mut sv, &mut now, "set vc_bot_skill abc");
+    run(&mut sv, &mut none, &mut now, 1);
+    assert_eq!(level(&sv)[0], Some(1.5));
+    rcon(&mut sv, &mut now, "set vc_bot_skill 0.5");
+    run(&mut sv, &mut none, &mut now, 1);
+    assert_eq!(level(&sv), [Some(0.5), Some(2.25), Some(0.5)]);
 }
 
 /// A passed `callvote map` on a full server of 62 bots while both humans take

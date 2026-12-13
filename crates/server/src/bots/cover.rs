@@ -5,7 +5,9 @@
 //! walks there, fights from the peek and drops back behind the cover while it
 //! reloads or rechambers ([`Bot::cover_keys`]).
 
+use super::skill::{Lerp, by_level};
 use super::{Bot, BotView, EnemyView, ObjTarget, aim_angles, yaw_diff};
+
 use crate::nav::NavGraph;
 use glam::Vec3;
 use vcod_common::net::msg::{self, UserCmd};
@@ -79,9 +81,19 @@ const LEAN_CROUCH: f32 = 0.5;
 /// A wary bot's hold at a spot, per `vc_bot_skill` level: the ticks it
 /// outlives the threat's last sighting as (least, spread), and the chance
 /// in 8 that ducking back to reload moves it to the neighbouring spot.
+#[derive(Clone, Copy)]
 struct Wary {
     wait: (u32, u32),
     shift: u32,
+}
+
+impl Lerp for Wary {
+    fn lerp(a: Self, b: Self, t: f32) -> Self {
+        Wary {
+            wait: <(u32, u32)>::lerp(a.wait, b.wait, t),
+            shift: u32::lerp(a.shift, b.shift, t),
+        }
+    }
 }
 
 const WARY: [Wary; 4] = [
@@ -372,7 +384,7 @@ impl Bot {
         let mut h = self.cover.hold?;
         h.unseen += 1;
         if self.wary && h.unseen == 1 {
-            h.wait = self.draw(WARY[self.skill_level()].wait);
+            h.wait = self.draw(by_level(&WARY, self.skill.level).wait);
         }
         if h.unseen > h.wait || !self.may_cover(view) || view.give_way.is_some() {
             self.cover.hold = None;
@@ -421,7 +433,7 @@ impl Bot {
             && self.cover.showing
             && self.wary
             && let Some((at, peek)) = h.spot.next
-            && self.rand_below(8) < WARY[self.skill_level()].shift
+            && self.rand_below(8) < by_level(&WARY, self.skill.level).shift
         {
             h.spot = Spot {
                 at,

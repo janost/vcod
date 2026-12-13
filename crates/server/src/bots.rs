@@ -34,7 +34,7 @@ mod aim;
 pub(crate) mod retreat;
 mod skill;
 pub(crate) mod yell;
-pub use skill::{DEFAULT_LEVEL, MAX_LEVEL};
+pub use skill::{DEFAULT_LEVEL, MAX_LEVEL, dither_seed, format_level, parse_level};
 
 mod fight;
 mod grenade;
@@ -102,6 +102,9 @@ const ARRIVE_HEIGHT: f32 = 96.0;
 /// at the target, in units, so its angle shrinks with range on its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Skill {
+    /// The dial value these values were made at, 0 to 3
+    /// ([`Skill::at`]); per-level tables read it ([`skill::by_level`]).
+    pub level: f32,
     /// Ticks from first sight of a target to the first turn toward it:
     /// `reaction_min + rand(reaction_spread)`.
     pub reaction_min: u32,
@@ -160,6 +163,7 @@ pub struct Skill {
 impl Default for Skill {
     fn default() -> Self {
         Skill {
+            level: f32::from(DEFAULT_LEVEL),
             reaction_min: 4,
             reaction_spread: 4,
             forget_ticks: 20,

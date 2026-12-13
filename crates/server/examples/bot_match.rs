@@ -3937,7 +3937,7 @@ mod cod2 {
                     axis
                 };
                 if let Some(l) = l {
-                    b.admin.skills.insert(slot, l);
+                    b.admin.skills.insert(slot, f32::from(l));
                     if let Some(bot) = b.bots_mut().get_mut(&slot) {
                         bot.skill = vcod_server::bots::Skill::level(l);
                     }
