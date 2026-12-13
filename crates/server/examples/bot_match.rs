@@ -1500,7 +1500,17 @@ fn install_trace(game: &str, map: &str, gametype: &str, seed: u64) {
 const OBJ_NEAR: f32 = 800.0;
 /// A body within this of where it stood `STILL_TICKS` before stands still.
 const STILL_TICKS: usize = 40;
+/// Feet kept per bot: enough to find where an arrival crossed its ring.
+const TRAIL_TICKS: usize = 120;
 const STILL_RADIUS: f32 = 32.0;
+/// An enemy arrives at a point inside this of it (`posts::APPROACH_AT`).
+const ARRIVE_AT: f32 = 400.0;
+/// An arrival is through a way in when it crossed the ring the ways in lie
+/// on (they sit past [`ARRIVE_AT`], by the objective's reach) within this
+/// of one.
+const WAY_NEAR: f32 = 200.0;
+/// Bot-ticks in a minute (50 ms frames).
+const TICKS_PER_MIN: f64 = 1200.0;
 
 /// A bot's objective point, exposure, cover hold and guarded point, as
 /// [`ObjSample`] takes them.
@@ -1518,6 +1528,8 @@ struct ObjSample {
     cover: bool,
     /// The point it guards, a guard only (`Bot::guard_point`).
     guard: Option<[f32; 3]>,
+    /// The ways in of its objective (`Server::bot_objective_ways`).
+    ways: Vec<[f32; 3]>,
 }
 
 /// The playing bot-ticks near their objective:
@@ -1525,7 +1537,10 @@ struct ObjSample {
 /// those with [`PACK`] or more inside [`PACK_RANGE`]; those standing still
 /// ([`STILL_RADIUS`] over [`STILL_TICKS`]); the share of the objective's
 /// ways in that see the body (`BotView::exposure`), over the ticks with a
-/// sample; those on a cover spot.
+/// sample; those on a cover spot; the distance walked per minute near the
+/// point; the share of enemy arrivals within [`ARRIVE_AT`] of a guarded
+/// point that crossed the ring of its ways in near one ([`WAY_NEAR`]), on
+/// the guards' side.
 #[derive(Default, Clone)]
 struct ObjSpread {
     ticks: u64,
@@ -1536,6 +1551,13 @@ struct ObjSpread {
     exposed_ticks: u64,
     exposure: f64,
     cover: u64,
+    /// Bot-ticks near the objective with a tick before, and the distance
+    /// walked in them.
+    walk_ticks: u64,
+    walked: f64,
+    /// Enemy arrivals at a point this side guards, and those through a way in.
+    arrivals: u64,
+    recalled: u64,
     /// Guards' bot-ticks anywhere and their summed distance from the point
     /// they guard.
     guard_ticks: u64,
@@ -1557,6 +1579,10 @@ impl ObjSpread {
         self.exposed_ticks += o.exposed_ticks;
         self.exposure += o.exposure;
         self.cover += o.cover;
+        self.walk_ticks += o.walk_ticks;
+        self.walked += o.walked;
+        self.arrivals += o.arrivals;
+        self.recalled += o.recalled;
         self.guard_ticks += o.guard_ticks;
         self.guard_dist += o.guard_dist;
         self.cues += o.cues;
@@ -1577,7 +1603,7 @@ impl ObjSpread {
     }
 
     /// One tick of every playing bot into `out` by team; `trail` keeps
-    /// each one's feet over the last [`STILL_TICKS`].
+    /// each one's feet over the last [`TRAIL_TICKS`].
     fn feed(
         out: &mut BTreeMap<String, ObjSpread>,
         samples: &[ObjSample],
@@ -1587,11 +1613,47 @@ impl ObjSpread {
         for x in samples {
             let t = trail.entry(x.slot).or_default();
             t.push_back(x.at);
-            if t.len() > STILL_TICKS + 1 {
+            if t.len() > TRAIL_TICKS {
                 t.pop_front();
             }
         }
         let dist = |a: [f32; 3], b: [f32; 3]| glam::Vec3::from(a).distance(glam::Vec3::from(b));
+        // Last tick's feet, when it was playing then too.
+        let prev = |s: usize| trail[&s].iter().rev().nth(1).copied();
+        // Each enemy arriving inside ARRIVE_AT of a point a side guards: it
+        // counts as recalled when it crossed the ring its ways in lie on
+        // within WAY_NEAR of one.
+        let mut done: Vec<(usize, [u32; 3])> = Vec::new();
+        for (g, p) in samples.iter().filter_map(|g| Some((g, g.guard?))) {
+            let ways: Vec<[f32; 3]> = samples
+                .iter()
+                .filter(|d| d.guard == Some(p) && d.team == g.team)
+                .flat_map(|d| d.ways.iter().copied())
+                .collect();
+            if ways.is_empty() {
+                continue;
+            }
+            let ring = ways.iter().map(|w| dist(*w, p)).sum::<f32>() / ways.len() as f32;
+            for e in samples.iter().filter(|e| e.team != g.team) {
+                let key = (e.slot, p.map(f32::to_bits));
+                if dist(e.at, p) >= ARRIVE_AT || done.contains(&key) {
+                    continue;
+                }
+                let t = &trail[&e.slot];
+                if t.len() < 2 || dist(t[t.len() - 2], p) < ARRIVE_AT {
+                    continue;
+                }
+                // The latest sample out on the ring; none within the trail
+                // (a spawn nearer in) is no arrival from outside.
+                let Some(cross) = t.iter().rev().find(|&&f| dist(f, p) >= ring) else {
+                    continue;
+                };
+                done.push(key);
+                let o = out.entry(g.team.clone()).or_default();
+                o.arrivals += 1;
+                o.recalled += u64::from(ways.iter().any(|w| dist(*w, *cross) < WAY_NEAR));
+            }
+        }
         for x in samples {
             if let Some(g) = x.guard {
                 let o = out.entry(x.team.clone()).or_default();
@@ -1613,8 +1675,14 @@ impl ObjSpread {
                 o.mate += f64::from(near);
                 o.packed += u64::from(d.iter().filter(|&&v| v < PACK_RANGE).count() >= PACK);
             }
+            if let Some(from) = prev(x.slot) {
+                o.walk_ticks += 1;
+                o.walked += f64::from(dist(from, x.at));
+            }
             let t = &trail[&x.slot];
-            o.still += u64::from(t.len() == STILL_TICKS + 1 && dist(t[0], x.at) < STILL_RADIUS);
+            o.still += u64::from(
+                t.len() > STILL_TICKS && dist(t[t.len() - 1 - STILL_TICKS], x.at) < STILL_RADIUS,
+            );
             if let Some(e) = x.exposure {
                 o.exposed_ticks += 1;
                 o.exposure += f64::from(e);
@@ -1623,15 +1691,23 @@ impl ObjSpread {
         }
     }
 
+    /// Units walked per minute near the objective, per bot.
+    fn walked_per_min(&self) -> f64 {
+        self.walked / self.walk_ticks.max(1) as f64 * TICKS_PER_MIN
+    }
+
     fn line(&self) -> String {
         let share = |n: u64, of: u64| 100.0 * n as f64 / of.max(1) as f64;
         format!(
-            "near objective {:8} bot-ticks mate {:4.0} packed {:4.1}% still {:4.1}% exposed {:4.1}% cover hold {:4.1}% guard dist {:4.0} cues {:4} back {:4} in {:4.1} s",
+            "near objective {:8} bot-ticks mate {:4.0} packed {:4.1}% still {:4.1}% exposed {:4.1}% walked {:5.0}/min recall {:4.1}% of {:3} cover hold {:4.1}% guard dist {:4.0} cues {:4} back {:4} in {:4.1} s",
             self.ticks,
             self.mate / self.mate_ticks.max(1) as f64,
             share(self.packed, self.mate_ticks),
             share(self.still, self.ticks),
             100.0 * self.exposure / self.exposed_ticks.max(1) as f64,
+            self.walked_per_min(),
+            share(self.recalled, self.arrivals),
+            self.arrivals,
             share(self.cover, self.ticks),
             self.guard_dist / self.guard_ticks.max(1) as f64,
             self.cues,
@@ -2754,6 +2830,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     exposure: b.exposure,
                     cover: b.holds_cover,
                     guard: b.guard,
+                    ways: sv.bot_objective_ways(s),
                 })
             })
             .collect();
@@ -4102,6 +4179,7 @@ mod cod2 {
                             exposure,
                             cover,
                             guard,
+                            ways: Vec::new(),
                         })
                 })
                 .collect();
@@ -5200,6 +5278,7 @@ mod cod4 {
                             exposure,
                             cover,
                             guard,
+                            ways: Vec::new(),
                         })
                 })
                 .collect();
@@ -5363,7 +5442,8 @@ mod cod4 {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_args;
+    use super::{ObjSample, ObjSpread, parse_args};
+    use std::collections::{BTreeMap, HashMap, VecDeque};
 
     fn parse(args: &[&str]) -> Result<super::Args, String> {
         parse_args(args.iter().map(|s| s.to_string()))
@@ -5416,5 +5496,67 @@ mod tests {
         assert_eq!(a.seeds, [3, 5]);
         assert_eq!(a.given["TICKS"], "600");
         assert!(parse(&["x"]).is_err());
+    }
+
+    fn sample(slot: usize, team: &str, at: [f32; 3]) -> ObjSample {
+        ObjSample {
+            slot,
+            team: team.to_string(),
+            at,
+            point: None,
+            exposure: None,
+            cover: false,
+            guard: None,
+            ways: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn walked_counts_distance_near_the_objective_per_minute() {
+        // One bot near its point moves 10 units a tick for 20 ticks (1 s at 20 Hz).
+        let mut out = BTreeMap::new();
+        let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
+        for i in 0..=20 {
+            let mut x = sample(1, "axis", [10.0 * i as f32, 0.0, 0.0]);
+            x.point = Some([0.0, 0.0, 0.0]);
+            ObjSpread::feed(&mut out, &[x], &mut trail);
+        }
+        assert!((out["axis"].walked_per_min() - 12000.0).abs() < 1.0);
+    }
+
+    /// One tick of a defender on the origin with a way in 700 out on -x, and
+    /// an enemy at `at`.
+    fn tick(
+        out: &mut BTreeMap<String, ObjSpread>,
+        trail: &mut HashMap<usize, VecDeque<[f32; 3]>>,
+        at: [f32; 3],
+    ) {
+        let mut d = sample(1, "axis", [0.0; 3]);
+        d.point = Some([0.0; 3]);
+        d.guard = Some([0.0; 3]);
+        d.ways = vec![[-700.0, 0.0, 0.0]];
+        ObjSpread::feed(out, &[d, sample(2, "allies", at)], trail);
+    }
+
+    /// An enemy walking in along -x..0 at height `y`, 30 units a tick.
+    fn walk_in(y: f32) -> (u64, u64) {
+        let (mut out, mut trail) = (BTreeMap::new(), HashMap::new());
+        for i in 0..30 {
+            tick(&mut out, &mut trail, [-800.0 + 30.0 * i as f32, y, 0.0]);
+        }
+        let o = &out["axis"];
+        (o.arrivals, o.recalled)
+    }
+
+    #[test]
+    fn an_arrival_through_a_way_in_counts_for_recall() {
+        // Crosses the 700 ring at (-710, 150): 150 from the way in.
+        assert_eq!(walk_in(150.0), (1, 1));
+    }
+
+    #[test]
+    fn an_arrival_off_the_ways_in_misses_recall() {
+        // Crosses the ring at (-680, 250): 250 from the way in.
+        assert_eq!(walk_in(250.0), (1, 0));
     }
 }
