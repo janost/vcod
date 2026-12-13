@@ -995,6 +995,9 @@ pub struct Posts {
     pub held: BTreeMap<usize, Held>,
     /// Per bot, the last exposure sample ([`Survey::exposure`]).
     pub exposure: BTreeMap<usize, f32>,
+    /// Per bot with an objective this tick, that objective's survey
+    /// (`bot_match`'s ways in).
+    pub surveyed: BTreeMap<usize, Arc<Survey>>,
     /// Per team (axis 0, allies 1), the S&D site its defenders converge on
     /// and the `level.time` its last sighting there runs out.
     pub hot: [Option<(usize, i32)>; 2],
@@ -1044,6 +1047,7 @@ impl Posts {
     pub fn forget(&mut self, slot: usize) {
         self.held.remove(&slot);
         self.exposure.remove(&slot);
+        self.surveyed.remove(&slot);
         self.lanes.remove(&slot);
         self.collapse.remove(&slot);
     }
