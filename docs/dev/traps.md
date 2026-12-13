@@ -492,6 +492,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `collision::reach::sweep`. A new input to one of them goes in its
   `memo::Key`, a new query entry point calls `sweep`, a new movable kind
   of clip goes in `clip_state`; `nav::memo::tests` (UO) fails on a leak.
+- A graph build answers a sweep it already made from a per-thread table
+  (`collision::memoize_traces`), keyed by `trace_shape`'s arguments and
+  the world's address. A sweep input that is no argument goes in the
+  key, and the build changes no collision: a debug build asserts its
+  `clip_state` holds across the build.
 - `vcod-server` keeps each graph it builds on disk (`nav::disk`), keyed by
   the map file's checksum (`CollisionWorld::source`), the binary's own hash
   and the in-memory key. A world with no source (every test world,

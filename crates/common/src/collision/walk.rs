@@ -29,13 +29,7 @@ impl CollisionWorld {
         // larger), so it replays the list instead of walking again.
         let entry = *trace;
         NEAR_TIE.set(false);
-        let mut walk = Walk {
-            sweep,
-            leaves: [0; LEAF_LOG],
-            logged: 0,
-            patch_met: std::cell::Cell::new(false),
-            rest: false,
-        };
+        let mut walk = Walk::new(sweep, true, false);
         self.trace_node(0, &mut walk, true, trace);
         if walk.logged <= LEAF_LOG && !two_walks() {
             for &leaf in &walk.leaves[..walk.logged] {
@@ -70,13 +64,7 @@ impl CollisionWorld {
         if replay && let Some(leaves) = &self.leaf_walk {
             *trace = entry;
             self.clip_leaf_walk(leaves, &sweep, trace);
-            let mut rest = Walk {
-                sweep,
-                leaves: [0; LEAF_LOG],
-                logged: usize::MAX,
-                patch_met: std::cell::Cell::new(false),
-                rest: true,
-            };
+            let mut rest = Walk::new(sweep, false, true);
             self.trace_node(0, &mut rest, true, trace);
             self.trace_node(0, &mut rest, false, trace);
         }
@@ -214,21 +202,35 @@ impl CollisionWorld {
     /// Clips the brushes or everything else, and logs each leaf it enters
     /// while `walk.logged` is not `usize::MAX`.
     pub(super) fn trace_node(&self, i: u32, walk: &mut Walk, brushes: bool, trace: &mut Trace) {
-        let sw = &walk.sweep;
-        // The static pass clips the static models after the world.
+        if self.enters(i, walk, trace.fraction) {
+            self.trace_entered(i, walk, brushes, trace);
+        }
+    }
+
+    /// Whether the walk goes into node `i` with the trace at `fraction`.
+    /// The static pass clips the static models after the world, and the
+    /// rest walk only the subtrees with a submodel's prim. A node passed by
+    /// at a fraction is passed by at every smaller one: the box shrinks
+    /// with it, and [`TraceInput::misses`] reads the whole segment.
+    fn enters(&self, i: u32, walk: &Walk, fraction: f32) -> bool {
         if i == self.models_root {
-            return;
+            return false;
         }
         let node = &self.nodes[i as usize];
         if walk.rest && !node.rest {
-            return;
+            return false;
         }
-        let (lo, hi) = sw.reach(trace.fraction);
-        if !(lo.cmple(node.hi).all() && hi.cmpge(node.lo).all())
-            || (!node.loose && sw.misses(node.lo, node.hi))
-        {
-            return;
-        }
+        let (lo, hi) = walk.reach(fraction);
+        lo.cmple(node.hi).all()
+            && hi.cmpge(node.lo).all()
+            && (node.loose || !walk.sweep.misses(node.lo, node.hi))
+    }
+
+    /// [`Self::trace_node`] into a node it [`Self::enters`]. A child it
+    /// would pass by is never ordered: only two entered children are, and
+    /// the far one is tested again once the near one is walked.
+    fn trace_entered(&self, i: u32, walk: &mut Walk, brushes: bool, trace: &mut Trace) {
+        let node = &self.nodes[i as usize];
         if node.count > 0 {
             if walk.logged != usize::MAX {
                 if let Some(slot) = walk.leaves.get_mut(walk.logged) {
@@ -239,18 +241,24 @@ impl CollisionWorld {
             self.clip_leaf(i, walk, brushes, trace);
             return;
         }
-        let (start, dir) = (sw.start, sw.end - sw.start);
-        let along = |n: u32| {
-            let node = &self.nodes[n as usize];
-            ((node.lo + node.hi) * 0.5 - start).dot(dir)
-        };
-        let (near, far) = if along(node.first) <= along(node.second) {
-            (node.first, node.second)
-        } else {
-            (node.second, node.first)
-        };
-        for n in [near, far] {
-            self.trace_node(n, walk, brushes, trace);
+        let (a, b) = (node.first, node.second);
+        match (
+            self.enters(a, walk, trace.fraction),
+            self.enters(b, walk, trace.fraction),
+        ) {
+            (false, false) => {}
+            (true, false) => self.trace_entered(a, walk, brushes, trace),
+            (false, true) => self.trace_entered(b, walk, brushes, trace),
+            (true, true) => {
+                let (start, dir) = (walk.sweep.start, walk.sweep.end - walk.sweep.start);
+                let along = |n: u32| {
+                    let node = &self.nodes[n as usize];
+                    ((node.lo + node.hi) * 0.5 - start).dot(dir)
+                };
+                let (near, far) = if along(a) <= along(b) { (a, b) } else { (b, a) };
+                self.trace_entered(near, walk, brushes, trace);
+                self.trace_node(far, walk, brushes, trace);
+            }
         }
     }
 
@@ -259,7 +267,7 @@ impl CollisionWorld {
     fn clip_leaf(&self, i: u32, walk: &Walk, brushes: bool, trace: &mut Trace) {
         let sw = &walk.sweep;
         let node = &self.nodes[i as usize];
-        let (lo, hi) = sw.reach(trace.fraction);
+        let (lo, hi) = walk.reach(trace.fraction);
         if !(lo.cmple(node.hi).all() && hi.cmpge(node.lo).all()) {
             return;
         }
@@ -704,4 +712,35 @@ pub(super) struct Walk {
     /// After that leaf walk: clips only what it does not, the submodels'
     /// brushes.
     pub(super) rest: bool,
+    /// The last [`TraceInput::reach`] asked for, by its fraction's bits: the
+    /// fraction changes at a contact, the box is read at every node.
+    reach: std::cell::Cell<Option<(u32, Vec3, Vec3)>>,
+}
+
+impl Walk {
+    /// A walk of `sweep` that logs the leaves it enters when `log`, the
+    /// submodels' walk after the leaf walk when `rest`.
+    pub(super) fn new(sweep: TraceInput, log: bool, rest: bool) -> Walk {
+        Walk {
+            sweep,
+            leaves: [0; LEAF_LOG],
+            logged: if log { 0 } else { usize::MAX },
+            patch_met: std::cell::Cell::new(false),
+            rest,
+            reach: std::cell::Cell::new(None),
+        }
+    }
+
+    /// [`TraceInput::reach`] at `fraction`.
+    fn reach(&self, fraction: f32) -> (Vec3, Vec3) {
+        let bits = fraction.to_bits();
+        if let Some((at, lo, hi)) = self.reach.get()
+            && at == bits
+        {
+            return (lo, hi);
+        }
+        let (lo, hi) = self.sweep.reach(fraction);
+        self.reach.set(Some((bits, lo, hi)));
+        (lo, hi)
+    }
 }

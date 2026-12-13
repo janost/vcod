@@ -20,6 +20,7 @@ mod entities;
 mod masks;
 mod query;
 mod reach;
+mod repeats;
 mod statics;
 mod walk;
 
@@ -38,6 +39,7 @@ pub use masks::{
     SURF_SLICK,
 };
 pub use reach::{ClipState, Reach, reach, recorded};
+pub use repeats::{memoize_traces, traces_memoized};
 pub use statics::{StaticModel, StaticModels};
 
 /// A brush as clip planes: point p is inside iff n·p <= d for every plane.

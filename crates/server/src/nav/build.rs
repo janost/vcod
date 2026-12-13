@@ -170,11 +170,23 @@ impl NavGraph {
         step: Option<Arc<dyn WalkStep>>,
         lip: bool,
     ) -> NavGraph {
-        with_rules(rules, || {
-            with_step(step, || {
-                Self::build_here(world, seeds, cover, goals, hazards, mantle, lip)
+        // The build changes no collision, so its sweeps' answers hold
+        // throughout and a repeated one is looked up.
+        #[cfg(debug_assertions)]
+        let state = world.clip_state();
+        let g = memoize_traces(|| {
+            with_rules(rules, || {
+                with_step(step, || {
+                    Self::build_here(world, seeds, cover, goals, hazards, mantle, lip)
+                })
             })
-        })
+        });
+        #[cfg(debug_assertions)]
+        assert!(
+            state.changed(&world.clip_state()).is_empty(),
+            "the collision changed under a graph build"
+        );
+        g
     }
 
     fn build_here(

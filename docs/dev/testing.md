@@ -683,7 +683,11 @@ only yardstick.
 - `--example nav_build` makes the build-time table (`UO=1`, `RULES=`,
   `GAME=cod4` for CoD4's graph over its clip map). Its `digest` matches
   across two builds only when they built the same graph: the check for a
-  collision change meant to move no trace.
+  collision change meant to move no trace. Compare two builds' cost by
+  `perf stat -e instructions:u`, not CPU time: a build's CPU time rides
+  its worker count (`VCOD_NAV_THREADS`) and the box's load. mp_carentan's
+  1.1 build ran about 80 G instructions in 6.0 CPU-s on one worker and
+  in 17.5 on sixteen, on 8 cores with 2 threads each (2026-12-13).
 - `bot_match VEHICLES=0|1` (UO) sets `vc_bot_vehicles` for every match.
   `--example bot_vehicles` (UO) plays each seed with bots' vehicles off and
   on; it stays for its columns and the stored
