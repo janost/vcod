@@ -732,7 +732,12 @@ impl Cod4Bots {
             }
             let ps = &self.own.pass.states[&i];
             if super::fired(&mut self.own.heard, i, ps.event_sequence, &ps.events, &fire) {
-                noises.push(super::gunfire(i, ps.origin.into(), ps.view_height_current));
+                noises.push(super::gunfire(
+                    i,
+                    ps.origin.into(),
+                    ps.view_height_current,
+                    ps.view_angles,
+                ));
             }
         }
         let c4 = level.rt.host.cod4();

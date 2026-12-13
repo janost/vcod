@@ -318,6 +318,7 @@ mod tests {
             at: [0.0; 3],
             source: 9,
             radius: 2000.0,
+            line: None,
         };
         let mates = [(9, [10.0, 0.0, 0.0]), (2, [100.0, 0.0, 0.0])];
         // The shooter does not count: one nearer, so the second answers.

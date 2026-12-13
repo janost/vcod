@@ -93,6 +93,11 @@ const RESPAWN_RETRY: u32 = 20;
 /// The run speed at which a moving bot's error takes all of
 /// [`Skill::error_moving`]; slower, it takes that share of it.
 const RUN_SPEED: f32 = 190.0;
+/// A near miss's crouch: 10 ticks plus a draw under 15, 0.5 to 1.2 s.
+const DUCK_TICKS: u32 = 10;
+const DUCK_SPREAD: u32 = 15;
+/// Ticks a near miss holds the watch on the shooter.
+const DUCK_LOOK_TICKS: u32 = 40;
 /// A remembered or heard spot is reached within this, horizontally.
 const ARRIVE_RADIUS: f32 = 64.0;
 /// ...and this vertically, so a spot one floor up is not reached from below.
@@ -285,6 +290,12 @@ pub struct Bot {
     /// The guards of a `ctf` flag at home hold outposts from a band
     /// nearer it ([`posts::CTF_NEAR_BAND`]).
     pub ctf_near: bool,
+    /// A near miss ([`BotView::near_miss`]) makes it duck, turn its watch
+    /// to the shooter and leave the outpost it holds ([`Bot::duck_reaction`]);
+    /// off by default (a `bot_match` arm).
+    pub duck: bool,
+    /// Ticks left on a near miss's crouch.
+    duck_ticks: u32,
     /// The point its objective centres on, read at the top of the last
     /// think ([`Bot::objective_point`]).
     anchor: Option<[f32; 3]>,
@@ -590,6 +601,8 @@ impl Bot {
             ctf_watch: false,
             ctf_close: false,
             ctf_near: false,
+            duck: false,
+            duck_ticks: 0,
             anchor: None,
             guarded: None,
             exposure: None,
@@ -888,6 +901,7 @@ impl Bot {
         self.exposure = view.exposure;
         self.heal_at = view.survive.heal;
         let mut cmd = self.think_body(view);
+        self.duck_reaction(view, &mut cmd);
         // Overlapping a terrain patch the move lets it walk into, a body
         // that ducked could never stand again: mp_cassino's ledge at
         // (5779, -1990, 82) held one prone for 100 s.
@@ -914,6 +928,44 @@ impl Bot {
         self.alive = living;
         self.fight_keys = self.fight_left.take() == Some((cmd.forward, cmd.right));
         cmd
+    }
+
+    /// With [`Bot::duck`] on, a near miss crouches a standing body for
+    /// [`DUCK_TICKS`] plus a draw of [`DUCK_SPREAD`] and turns its watch
+    /// to the shooter's eye for [`DUCK_LOOK_TICKS`]; the driver burns the
+    /// outpost it holds. Not on the rungs, on a mantle, off the ground or
+    /// in a seat. A mounted gun's step replaces the keys and the view
+    /// (`bots::cod2::gun`, `bots::cod4::gun`).
+    fn duck_reaction(&mut self, view: &BotView, cmd: &mut UserCmd) {
+        if !self.duck {
+            return;
+        }
+        let free = view.playing
+            && !view.dead
+            && view.on_ground
+            && !view.on_ladder
+            && !view.mantle
+            && !view.climbing
+            && view.seat.is_none();
+        if !free {
+            self.duck_ticks = 0;
+            return;
+        }
+        if let Some(eye) = view.near_miss {
+            if self.duck_ticks == 0 && view.eye_height >= vcod_common::pmove::VIEW_STAND {
+                self.duck_ticks = DUCK_TICKS + self.rand_below(DUCK_SPREAD);
+            }
+            self.heading = (eye[1] - view.origin[1])
+                .atan2(eye[0] - view.origin[0])
+                .to_degrees()
+                .rem_euclid(360.0);
+            self.heading_ticks = DUCK_LOOK_TICKS;
+        }
+        if self.duck_ticks > 0 {
+            self.duck_ticks -= 1;
+            cmd.wbuttons |= msg::WBUTTON_CROUCH;
+            cmd.up = -127;
+        }
     }
 
     /// The hold a one-life round starts with on an objective level
@@ -1260,6 +1312,22 @@ mod tests {
         bot.switch_to = Some(70);
         bot.think(&v);
         assert_eq!(bot.switch_to, None);
+    }
+
+    /// On the rungs a near miss neither crouches the bot nor turns it.
+    #[test]
+    fn a_bot_on_a_ladder_ignores_a_near_miss() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.duck = true;
+        let mut v = view();
+        v.on_ladder = true;
+        v.near_miss = Some([0.0, 800.0, 124.0]);
+        for _ in 0..3 {
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.wbuttons & msg::WBUTTON_CROUCH, 0);
+            assert!(cmd.up >= 0);
+        }
+        assert!((bot.heading - 90.0).abs() > 1.0, "{}", bot.heading);
     }
 
     pub(super) fn view() -> BotView {

@@ -1003,6 +1003,7 @@ impl Cod2Bots {
                     i,
                     p.ps.origin.into(),
                     p.ps.view_height_current,
+                    p.ps.view_angles,
                 ));
             }
         }

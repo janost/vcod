@@ -756,8 +756,8 @@ pub const OUTER: Rules = Rules {
 /// Outposts of one objective held by teammates stand at least this far
 /// apart where the lanes leave room.
 pub const OUT_SPREAD: f32 = 400.0;
-/// A post a guard was seen or shot on is passed over within this for
-/// [`BURN_MS`].
+/// A post a guard was seen, shot or nearly shot on is passed over within
+/// this for [`BURN_MS`].
 pub const BURN_NEAR: f32 = 256.0;
 pub const BURN_MS: i32 = 30_000;
 
@@ -776,7 +776,8 @@ pub struct Held {
     /// The spread it was dealt at ([`Rules::spread`]): it is kept while
     /// the teammates before it stand that far off.
     pub spread: f32,
-    /// A post an enemy saw or shot the guard on, and when that runs out.
+    /// A post an enemy saw, shot or nearly shot the guard on
+    /// ([`super::BotView::near_miss`]), and when that runs out.
     pub burnt: Option<(Vec3, i32)>,
 }
 

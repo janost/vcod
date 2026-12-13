@@ -1304,6 +1304,7 @@ impl crate::bots::driver::BotWorld for Server {
                         at: [at[0], at[1], at[2] + 40.0],
                         source: by.unwrap_or(usize::MAX),
                         radius: crate::bots::HEAR_BLAST,
+                        line: None,
                     }),
             );
         }

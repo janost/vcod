@@ -1027,9 +1027,10 @@ fn cue_at(
 /// kept near it (from two guards up, by a draw of the round) and those a
 /// cue pulled back take posts round it ([`super::posts::assign`]), the
 /// pulled back walking in with care; the rest outposts apart on the ways
-/// in ([`super::posts::OUTER`]), leaving one an enemy saw or shot them on.
-/// A cue pulls back [`super::posts::COLLAPSE_SHARE`] of the outposted,
-/// nearest it first, their starts staggered; a cue again holds them there.
+/// in ([`super::posts::OUTER`]), leaving one an enemy saw, shot or nearly
+/// shot them on. A cue pulls back [`super::posts::COLLAPSE_SHARE`] of the
+/// outposted, nearest it first, their starts staggered; a cue again holds
+/// them there.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
     kept: &mut super::posts::Posts,
@@ -1126,7 +1127,8 @@ fn deal_far(
     let (inner, outside): (Guards, Guards) = guards
         .iter()
         .partition(|(s, _)| Some(*s) == near_one || back(kept, *s));
-    // Seen or shot on its outpost: off it for another, a hop away.
+    // Seen, shot or missed close on its outpost: off it for another, a
+    // hop away. A near miss is filled only with the duck on (`Bot::duck`).
     let okey = posts::outer_key(key);
     for (s, _) in &outside {
         let Some(v) = views.iter().find(|(x, _)| x == s).map(|(_, v)| v) else {
@@ -1134,7 +1136,7 @@ fn deal_far(
         };
         if let Some(h) = kept.held.get_mut(s).filter(|h| h.key == okey)
             && h.reached.is_some()
-            && (v.hurt.is_some() || v.enemy.is_some())
+            && (v.hurt.is_some() || v.enemy.is_some() || v.near_miss.is_some())
         {
             h.burnt = Some((h.post.at, now.wrapping_add(posts::BURN_MS)));
             h.reached = Some(now.wrapping_sub(h.hold));
@@ -1719,6 +1721,11 @@ fn sense<W: BotWorld>(
         _ => noises.to_vec(),
     };
     view.noise = super::loudest(&heard, slot, view.origin, hearing);
+    // A shot that just missed, for a bot with the duck on (`Bot::duck`).
+    if view.playing && !view.dead && w.driver().bots.get(&slot).is_some_and(|b| b.duck) {
+        let chest = Vec3::from(super::chest(view.origin, view.eye_height));
+        view.near_miss = near_miss(noises, slot, teams, chest);
+    }
     let bot = w.driver().bots.get(&slot);
     let heal_at = bot.and_then(|b| b.heal_at);
     let open: Vec<[f32; 3]> = packs
@@ -1737,6 +1744,31 @@ fn sense<W: BotWorld>(
         }
     }
     Some((view, enemy))
+}
+
+/// A shot's line passing a bot's chest within this is a near miss
+/// ([`near_miss`]).
+const NEAR_MISS: f32 = 64.0;
+
+/// The eye of the enemy shot among `noises` whose line passes nearest
+/// `chest`, within [`NEAR_MISS`], with the chest between the eye and the
+/// line's end: a shot fired away from the bot or stopped short of it is
+/// none. Arithmetic only, no trace.
+fn near_miss(noises: &[Noise], slot: usize, teams: &[i32], chest: Vec3) -> Option<[f32; 3]> {
+    let mine = teams.get(slot).copied();
+    noises
+        .iter()
+        .filter(|n| n.source != slot && !super::same_team(mine, teams.get(n.source).copied()))
+        .filter_map(|n| {
+            let (eye, end) = n.line?;
+            let eye = Vec3::from(eye);
+            let along = Vec3::from(end) - eye;
+            let t = (chest - eye).dot(along) / along.length_squared();
+            let d = (eye + along * t).distance(chest);
+            (t > 0.0 && t < 1.0 && d < NEAR_MISS).then_some((d, eye.to_array()))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, eye)| eye)
 }
 
 /// A bot's [`BotView::cover`] as its sense leaves it ([`cover`]): the
@@ -3432,6 +3464,7 @@ mod tests {
                 at: [0.0; 3],
                 source: 1,
                 radius: 1.0,
+                line: None,
             });
             d
         };
@@ -3716,5 +3749,144 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    /// An enemy's shot from `eye` to `end` (`near_miss`'s line).
+    fn shot(source: usize, eye: [f32; 3], end: [f32; 3]) -> Noise {
+        Noise {
+            at: eye,
+            source,
+            radius: crate::bots::HEAR_GUNFIRE,
+            line: Some((eye, end)),
+        }
+    }
+
+    /// Bot 0 (axis) at 500 down +x, beside the line of shots from the
+    /// origin: one within 64 of the chest is a near miss, the nearest of
+    /// several, and the answer is its shooter's eye. In `dm` everyone's
+    /// shot counts.
+    #[test]
+    fn a_shot_passing_close_is_a_near_miss() {
+        let teams = [TEAM_AXIS, TEAM_ALLIES, TEAM_ALLIES];
+        let chest = Vec3::new(500.0, 40.0, 40.0);
+        let (a, b) = ([0.0, 0.0, 40.0], [0.0, 60.0, 40.0]);
+        let close = [shot(1, a, [1500.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&close, 0, &teams, chest), Some(a));
+        let wide = [shot(1, a, [1500.0, -100.0, 40.0])];
+        assert_eq!(near_miss(&wide, 0, &teams, chest), None, "100 off");
+        let two = [close[0], shot(2, b, [1500.0, 60.0, 40.0])];
+        assert_eq!(near_miss(&two, 0, &teams, chest), Some(b), "the nearer");
+        let dm = [crate::game::script::TEAM_NONE; 2];
+        assert_eq!(near_miss(&close, 0, &dm, chest), Some(a));
+    }
+
+    #[test]
+    fn a_teammates_shot_is_not() {
+        let teams = [TEAM_AXIS, TEAM_AXIS];
+        let n = [shot(1, [0.0, 0.0, 40.0], [1500.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&n, 0, &teams, Vec3::new(500.0, 20.0, 40.0)), None);
+    }
+
+    #[test]
+    fn the_bots_own_shot_is_not() {
+        let teams = [TEAM_AXIS];
+        let n = [shot(0, [0.0, 0.0, 40.0], [1500.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&n, 0, &teams, Vec3::new(500.0, 20.0, 40.0)), None);
+    }
+
+    /// The round stopped in a wall 300 out, short of the bot at 500.
+    #[test]
+    fn a_shot_stopped_short_is_not() {
+        let teams = [TEAM_AXIS, TEAM_ALLIES];
+        let n = [shot(1, [0.0, 0.0, 40.0], [300.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&n, 0, &teams, Vec3::new(500.0, 20.0, 40.0)), None);
+    }
+
+    /// Fired down -x, away from the bot standing 20 behind the shooter.
+    #[test]
+    fn a_shot_fired_away_is_not() {
+        let teams = [TEAM_AXIS, TEAM_ALLIES];
+        let n = [shot(1, [0.0, 0.0, 40.0], [-1500.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&n, 0, &teams, Vec3::new(20.0, 0.0, 40.0)), None);
+    }
+
+    /// A standing bot with the duck on, missed close by a shooter off +y,
+    /// crouches for 0.5 to 1.2 s and turns its watch to him; the outpost
+    /// it holds is burnt as a seen guard's is. Unmissed, the outpost is
+    /// kept.
+    #[test]
+    fn a_near_miss_ducks_turns_and_burns_the_post() {
+        use crate::bots::posts;
+        use vcod_common::net::msg::WBUTTON_CROUCH;
+        let mut bot = Bot::new("axis", true, 1);
+        bot.duck = true;
+        let mut v = crate::bots::tests::view();
+        v.near_miss = Some([0.0, 800.0, 124.0]);
+        let first = bot.think(&v);
+        assert!(first.wbuttons & WBUTTON_CROUCH != 0 && first.up < 0);
+        assert!((bot.heading - 90.0).abs() < 0.01, "{}", bot.heading);
+        v.near_miss = None;
+        let held = 1
+            + (0..30)
+                .take_while(|_| bot.think(&v).wbuttons & WBUTTON_CROUCH != 0)
+                .count();
+        assert!((10..=24).contains(&held), "{held} ticks");
+
+        let at = |x: f32| posts::Post {
+            at: Vec3::new(x, 0.0, 0.0),
+            score: 1.0,
+            crouch: false,
+            look: Vec3::new(x + 400.0, 0.0, 0.0),
+            lane: 0,
+        };
+        let outer = posts::Outer {
+            posts: vec![at(1000.0), at(2000.0), at(3000.0)],
+        };
+        let key = posts::Key::default();
+        let burnt = |near_miss: Option<[f32; 3]>| {
+            let mut kept = posts::Posts::default();
+            kept.held.insert(
+                3,
+                posts::Held {
+                    key: posts::outer_key(key),
+                    post: outer.posts[0],
+                    since: 0,
+                    reached: Some(0),
+                    hold: posts::OUTER.hold_ms,
+                    turn: 0,
+                    spread: 0.0,
+                    burnt: None,
+                },
+            );
+            let mut v = crate::bots::tests::view();
+            v.origin = [1000.0, 0.0, 0.0];
+            v.near_miss = near_miss;
+            let tick = Tick {
+                now: 1000,
+                round: 1,
+                teams: &[TEAM_AXIS; 4],
+                noises: &[],
+                on_side: &[],
+                died: &[],
+            };
+            let mut out = Vec::new();
+            deal_far(
+                &mut kept,
+                &tick,
+                &[(3, v)],
+                &[],
+                TEAM_AXIS,
+                key,
+                [0.0; 3],
+                &[(3, Vec3::new(1000.0, 0.0, 0.0))],
+                &posts::Survey::default(),
+                &outer,
+                &|_, _| false,
+                &mut out,
+            );
+            kept.held[&3].burnt.map(|(p, _)| p)
+        };
+        assert_eq!(burnt(Some([1000.0, 800.0, 124.0])), Some(outer.posts[0].at));
+        assert_eq!(burnt(None), None);
     }
 }
