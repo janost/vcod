@@ -4620,6 +4620,10 @@ the log only, as the `gametype` and `map` ones do.
 `console_cmds::tests::uo_rotation_*` and `rotation_words_are_uo_s_alone`
 replay these steps.
 
+## 27. `script_idnumber` on a brush reads 0
+
+VERIFIED (retail UO 1.51b, `client-probes/probe_spawnint` on mp_foy, gate `spawnint_uo_ab`): a `bas` base's wall brushes carry `"script_idnumber" "foo"`, and the field reads 0, defined, as `strtol` leaves it.
+
 ## Tools
 
 - `tools/re/netfields.py <bin> <va> <count>` prints one table; UO's need it

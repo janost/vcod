@@ -1915,3 +1915,12 @@ four 1.5 trials read the host at the moved z 1.0 or short of retail's fall;
 without the touch pass's read the second 1.1 `self_out` read the faller at
 his landing spot. Frames after that ride the end frame's push, a `rand()`
 draw (6.4), and are not held.
+
+## 14. Creases and wedges, measured on retail 1.1d
+
+Each run below respawns a `probe_fall` client on `cod_lnxded` 1.1d at the named spot and reads its position back. VERIFIED (the captures) for each result.
+
+- **mp_ship's creases** (`client-probes/probe_shipcrease`, `--probe-fall-walk`, 2026-10-18): the corners at x 5375.1, (5375.1, 321.1) and (5375.1, -193.1), brush 2100, normal (0, 1, 0). From rest in the north corner retail runs free at yaw 200 and 225 to (5343.12, 227.13) and at 140 to (5343.12, 332.87). In the south one it stays at x 5375.1 at 140 and runs at 200 and 225 to (5343.12, -204.87). The capsule stops at fraction 0 on brushes 2100 and 2101 at once there; the leaf walk names 2101 (bsp-ibsp59-format.md, "The leaf walk").
+- **mp_hurtgen's crease** (`probe_wedge`, 2026-10-12): at rest at (436.77, 2824.30, -97.26), on a ground normal z of 0.684 (under `MIN_WALK_NORMAL`) touching terrain triangle 25398 0.05 under the feet, partitions 1005 and 1007 4 to either side and brush 1747 (`clip_nosight`) 4 north, retail settles there and stays 2 s standing and 2 s holding forward at yaw 45. Respawned 17 above, or at (430, 2810.4, -87.5) or (416.7, 2799, -60), it slides in and stays. With a running start it leaves at yaw 45.
+- **The drain split** (`probe_wedge`, 2026-10-18): a body at rest at (385.42, 2813.30, -29.90) comes to rest in the air at (412.85, 2797.97, -65.12). One at (385.52, 2813.39, -29.87) slides into the crease at (436.76, 2824.27, -97.24).
+- **mp_rocket's crease** (`probe_rocketwedge`, 2026-11-29): respawned at rest in the crease and left alone, retail holds at (9499.24, 1955.04, 280.29) for 2 s, `groundEntityNum` 1023, velocity 0. Respawned 17 above, it comes to rest in the air at (9499.24, 1955.15, 280.31). On the node 13.5 north, (9499.3, 1968.6, 284.1), it stands at (9499.27, 1965.12, 281.66). Forward held from rest in the crease (`--probe-fall-walk`) holds 2 s at yaws 0, 45, 90, 140, 180, 225, 270 and 315, and at 135 in two runs of three. In the third it lands after 0.8 s and runs out, and at 130 after 1.85 s. The client's cmds come 16 to 82 ms apart (the `FALL` lines' `commandTime`), so each run splits its own way.

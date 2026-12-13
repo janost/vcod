@@ -1550,3 +1550,25 @@ prediction run the same module: `cod4_live_the_melee_key_lunges_at_a_bot_in_reac
 lunges at a bot 100 units off through the client's own pick and lands
 where the server put it. VERIFIED (the gate).
 
+
+## 20. Retail 1.7 facts read for the bots
+
+### 20.1 The wire carries each move key's sign only
+
+1.7's wire carries only each move key's sign (`move_mask`, `cod4_lnxded` 0x8139601). A key mix off the view therefore runs 45 degrees from it whatever the mix, where CoD1's and CoD2's wires carry the ratio. INFERRED (the code and a trace).
+
+### 20.2 A body at rest in the air holds on retail
+
+I ran retail 1.7's `cod4_lnxded` on loopback inside `unshare -rn`, with a probe gametype that adds one test client. Under gdb, a breakpoint at 0x80bd227 reads each `logPrint` line, and a breakpoint at 0x8175460 rewrites the test client's cmd before `ClientThink`. The cmd pointer is at esp+4 and the client number is in ebx. The script's `PROBE keys` lines set the buttons (+4), clear the angles (+8) and set the forward and right moves (+0x16, +0x17). Its `PROBE place` lines write the origin and zero the velocity at the client's playerstate: the pointer at 0x836f6c0, plus 0x3184 a client, origin +0x1c, velocity +0x28. VERIFIED (the run: the script reads back the origin it placed). That the pointer is the level's client array is INFERRED. The `PROBE place` line can carry the origin as f32 bits, and the breakpoint at 0x8175460 can log the playerstate before each `ClientThink`: origin bits, velocity, `pm_flags` (+0xc) and `groundEntityNum` (+0x70).
+
+On mp_citystreets, a body placed exactly at (-1763.08, -905.72, 22.0177), off the ground, stays for 20 frames under forward at yaw 63, 90, 215 and 243, and for 10 frames with no keys. Placed 0.0126 higher at (-1763.07, -905.713, 22.0303), forward at yaw 63 slides it out along the crease to (-1757.22, -894.22, 22.03) in 20 frames. VERIFIED (the run). `vcod_cod4::pmove` from the same starts gives the same results to about four digits. VERIFIED (the run on both).
+
+At another spot on `war`'s curb, with no keys and with forward at the 16 yaws 0 to 337.5 in steps of 22.5, the body keeps the bits it was placed at, with `groundEntityNum` 1023 and velocity 0. The exception is yaw 22.5, which slides it to (4735.9331, 612.7286, -3.6815) and holds it there. Jump with no move key at yaws 90, 112.5, 135 and 157.5 starts a mantle (`pm_flags` 4) that ends at (4730.7568, 636.6302, 20.7971) after 8 frames, on the face's top. At the other 12 yaws it stays. VERIFIED (the run). The vcod pmove over the clip map gives every one of those ends to the bit with the mantle clips installed. VERIFIED (`curb_pin::citystreets_curb_pin_holds_and_mantles_as_retail`).
+
+### 20.3 The ladder's press
+
+The climb's airborne press into the face along `vLadderVec` (`PRESS`, -50, `pmladder::ladder_move`) has its immediate at 0x820aad8. VERIFIED (the instruction).
+
+### 20.4 The mantle's fit test misses a body the ground trace started in
+
+`Mantle_CheckLedge`'s traces read `pm->tracemask` (pm+0x44) afresh each time (0x805181d, 0x805189c, the crouch fit at 0x80519eb before "Mantle Failed: Player can't fit crouched on ledge" 0x820a878). `PM_GroundTrace` (0x805ae58), which runs just before `Mantle_Check` (0x805d226, `jmp` to the call at 0x805bffc), clears `CONTENTS_BODY` there when its trace starts in a body (`and [pm+0x44], 0xfdffffff` at 0x805b0c8, 0x805b5cc, 0x805b686, 0x805b74f, after adding the body to the touch list). VERIFIED (the instructions). A climber whose box reaches into a teammate's on the ledge starts the ground trace in him, so the fit test no longer sees him and 1.7 offers the climb. INFERRED (the boxes' overlap). Where the boxes do not meet, the fit test sees the body and 1.7 refuses. INFERRED (the same code). `Pmove::trace_box` does the same (17.1).

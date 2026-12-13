@@ -1587,3 +1587,7 @@ moves at most 200 ms past `level.time`; `Pmove`'s own 1000 ms pull-up
 place in `ClientThink`. vcod: `Cod2Level::client_think`, whose
 `cmds_stamped_ahead_run_no_further_than_level_time_allows` sends 32 cmds a
 frame stamped a second apart.
+
+## 22. The jump cap's functions
+
+INFERRED (the names and the traces): CoD2's airborne step is capped by `Jump_GetStepHeight` (0x80dc73a), and a step over the top is reverted by `Jump_IsPlayerAboveMax` (0x80dc7c8) in the Linux server.

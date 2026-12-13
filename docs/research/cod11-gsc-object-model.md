@@ -3287,3 +3287,7 @@ vcod: `Cod1Game::udp_slots` marks each slot a UDP connect took, which
   three.
 - Type 6, the `(0, f, 0)` angle form, is unused by all three server tables; it
   may exist for the client's field tables (`cgame_mp_x86.dll` not checked).
+
+## 26. The test client draws no `rand`
+
+VERIFIED (the instructions, `cod_lnxded` 1.1d): there is no call to `rand@plt` (0x804a5d8) in `SV_AddTestClient` (0x808753c..0x8087800) or `SV_DirectConnect` (0x8085498..0x8085eec). A test client sends no usercmd (section 25). Adding one therefore moves no draw of the server's `rand()` sequence.

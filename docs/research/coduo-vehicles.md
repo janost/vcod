@@ -3609,3 +3609,13 @@ out on not equal or unordered (VERIFIED (the instructions)):
   always 0. Neither test tells -0 from 0; a NaN is never at rest in
   either. A vehicle at rest goes on to walk the pool when the second
   argument is 1 (0x87c1b, 17.5).
+
+## 18. The seat change and the deactivated jeep
+
+### 18.1 `nextvehslot` and `prevvehslot`
+
+`nextvehslot` and `prevvehslot` run `G_VEH_CycleSlot` (11.3; `game.mp.uo` 0x8da1e). The Windows module does the same: `uo_game_mp_x86.dll` names the two commands at 0x2007553c and 0x20075530, whose handlers 0x20024e90 and 0x20024eb0 call 0x2004a910. There a free-seat search from seat 0 (0x20047390) that finds none ends the change. A tank (vehicle type 2 at +0x22c) on its first change since the entry (the count at client +0x4730) clears its stamp (+0x468c). A stamp later than `level.time - 250` refuses the change, with `e "GMI_GAME_VEHICLE_DELAY_IGNORE"` at most every 500 ms (+0x4690). Otherwise the change counts, unlinks the rider (0x20048020), searches from his seat (+0x614), links him there (0x20047bb0) and stamps `level.time + 1500`. VERIFIED (the instructions, 0x2004a910 to 0x2004aa4c). The search steps forward, or back for `prevvehslot`, wrapping 6 to 1 (0x88c78), so `prevvehslot` from seat 2 takes an empty seat 1 at once. INFERRED (the wrap's reading of the loop).
+
+### 18.2 A jeep's self-destruct timer
+
+INFERRED (the stock script, `pakuo01.pk3` `maps/mp/_jeepdrive_gmi.gsc` 435-470): `process_deactivate`, run on each rider's exit, starts a 90 s self-destruct once `riding_count` is 0, ended by `stop_self_destruct` (a boarding, `delayed_process_activate`). A jeep destroyed in those 90 s, or with a rider in it (the death's unlink is his exit, 11.2), is deleted while the timer waits. VERIFIED on UO 1.51b (`client-probes/probe_jeepdeact`, `crates/server/tests/fixtures/vehicles/mp_foy-jeep-deactivate-uo.txt`): the free ends the timer's thread, whose `self` the jeep is, so its `dodamage` at 469 never runs and the console shows no error (cod11-gsc-language.md, "Freeing an object ends every thread whose `self` it is").
