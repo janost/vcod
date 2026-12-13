@@ -26,7 +26,8 @@ pub(super) struct Cache {
     /// The keys a thread is building now, outside the lock.
     building: Vec<CacheKey>,
     /// The last build's walks per map ([`memo_base`]), oldest first: a
-    /// rebuild over other links or placements walks only what changed.
+    /// rebuild over other links or placements, or another gametype's
+    /// spawns, walks only what changed.
     memos: Vec<(CacheKey, Arc<WalkMemo>)>,
 }
 
@@ -96,13 +97,19 @@ fn cache_key(
 /// memo is 37 MB, mp_rhinevalley's, the largest stock one, 142 MB.
 const MEMO_BYTES: usize = 256 << 20;
 
-/// `key` without the links and placements, and with the map file's
-/// checksum: the graphs one memo serves.
+/// `key` without the spawn points, cover, goals, links and placements, and
+/// with the map file's checksum: the graphs one memo serves. The first
+/// three only pick which walks a build asks for and the last two are
+/// checked walk by walk ([`memo::build_reusing`]), so every gametype's
+/// graph of a map shares one memo.
 fn memo_base(key: &CacheKey, source: u64) -> CacheKey {
     let mut base = key.clone();
     base.0.push_str(&format!(" #{source:016x}"));
+    base.7.clear();
+    base.8.clear();
     base.9.clear();
     base.10.clear();
+    base.11.clear();
     base
 }
 
@@ -490,6 +497,29 @@ mod tests {
         c.set_world_copy(301, None);
         c.set_arith(vcod_common::patch::Arith::Stored);
         assert_ne!(key(c), bare, "another engine's arithmetic");
+    }
+
+    /// A map's memo serves its graphs over any placement, link, spawn,
+    /// cover spot or goal, so another gametype's graph or a rebuild after a
+    /// vehicle moved reuses the last build's walks; other rules get their
+    /// own.
+    #[test]
+    fn the_memo_key_leaves_out_what_only_picks_the_walks() {
+        let Some(mut world) = map_world("mp_carentan") else {
+            return;
+        };
+        let base = |w: &crate::world::World, rules| {
+            memo_base(&cache_key("mp_carentan", &w.collision, w, rules), 1)
+        };
+        let bare = base(&world, MoveRules::V1_1);
+        let at = Some((Vec3::new(64.0, 0.0, 0.0), Vec3::ZERO, 1));
+        world.collision.set_model_instance(300, 1, at);
+        world.collision.set_model_linked(1, false);
+        world.spawn_points.pop();
+        world.nav_cover.push([0.0; 3]);
+        world.nav_goals.push(([0.0; 3], [8.0; 3]));
+        assert_eq!(base(&world, MoveRules::V1_1), bare);
+        assert_ne!(base(&world, MoveRules::V1_5), bare);
     }
 
     /// A job builds without the vehicles, so where one stands, or whether

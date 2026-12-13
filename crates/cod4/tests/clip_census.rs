@@ -16,6 +16,8 @@
 //! only maps whose name holds one of those words.
 
 use glam::Vec3;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 use vcod_cod4::collision::{ClipMap, MASK_PLAYERSOLID, MASK_SHOT};
 use vcod_cod4::map::Map;
 use vcod_cod4::testing::cod4_install;
@@ -216,11 +218,30 @@ fn cod4_clip_census() {
         return;
     };
     let maps = vcod_cod4::testing::stock_maps(&install);
+    // Four maps at a time: each runs on one thread, and run in turn they
+    // held the test binary's floor.
+    let next = Mutex::new(maps.iter());
+    let done = Mutex::new(BTreeMap::new());
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                loop {
+                    // The queue's lock drops at the end of the statement.
+                    let Some(name) = next.lock().unwrap().next() else {
+                        break;
+                    };
+                    let (map, walked) = Map::load(&install, "english", name).unwrap();
+                    let clip = ClipMap::from_assets(&walked.assets).unwrap();
+                    let c = census(&map, &clip);
+                    done.lock()
+                        .unwrap()
+                        .insert(name.clone(), (c, clip.static_models.len()));
+                }
+            });
+        }
+    });
     let mut bad = Vec::new();
-    for name in &maps {
-        let (map, walked) = Map::load(&install, "english", name).unwrap();
-        let clip = ClipMap::from_assets(&walked.assets).unwrap();
-        let c = census(&map, &clip);
+    for (name, (c, static_models)) in done.into_inner().unwrap() {
         println!(
             "{name}: spawns {} (origin solid {}, placed solid {}, falling {}, drop {:.1}), brushes {} tested {} wrong {} unlisted {}, \
              pair traces {} hit {}, static models {} hit {}, plane rule misses {}, leafs past the tree {}",
@@ -235,7 +256,7 @@ fn cod4_clip_census() {
             c.brushes_unlisted,
             c.pair_traces,
             c.pair_hits,
-            clip.static_models.len(),
+            static_models,
             c.static_hits,
             c.plane_rule_misses,
             c.unreached_leafs,
@@ -253,7 +274,7 @@ fn cod4_clip_census() {
             || c.spawns == 0
             || c.brushes_tested == 0
         {
-            bad.push(name.clone());
+            bad.push(name);
         }
     }
     assert!(bad.is_empty(), "maps failing the census: {bad:?}");
