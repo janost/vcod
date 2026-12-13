@@ -337,6 +337,9 @@ pub struct GuardPost {
     /// walks the last [`CAREFUL_NEAR`] looking at
     /// `toward`, the objective, and crouches the last [`CAREFUL_CROUCH`].
     pub careful: Option<[f32; 3]>,
+    /// Reached only on the node itself, within [`posts::ON_NODE`]
+    /// (`Bot::posts`): the cover a post gives is the node's.
+    pub exact: bool,
 }
 
 /// Behind Enemy Lines as the bot plays it: a few allies score by staying alive, the axis
