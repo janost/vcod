@@ -105,6 +105,7 @@ mod testclient;
 mod threadorder_ab;
 mod timeout_15_ab;
 mod touchorder_ab;
+mod trace_cost;
 mod triggers_ab;
 mod turret_ab;
 mod two_clients;

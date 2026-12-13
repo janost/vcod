@@ -42,6 +42,13 @@ impl Cod4Server {
         Some(slot)
     }
 
+    /// Test-facing: the collision world the bots trace in, once their
+    /// first tick built it.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_collision(&self) -> Option<&vcod_common::collision::CollisionWorld> {
+        self.game.bots.as_ref()?.world().map(|w| &w.collision)
+    }
+
     pub fn bots_mut(&mut self) -> Option<&mut Cod4Bots> {
         self.game.bots.as_mut()
     }
