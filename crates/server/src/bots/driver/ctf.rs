@@ -300,6 +300,7 @@ pub(super) fn deal_take<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], 
                                 crouch: false,
                                 look: look.into(),
                                 careful: None,
+                                exact: false,
                             },
                         ));
                     }

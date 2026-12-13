@@ -746,8 +746,12 @@ impl Bot {
 
     pub(super) fn on_post(view: &BotView, p: &GuardPost) -> bool {
         let o = view.origin;
-        (p.at[0] - o[0]).hypot(p.at[1] - o[1]) < posts::ARRIVE
-            && (p.at[2] - o[2]).abs() < ARRIVE_HEIGHT
+        let arrive = if p.exact {
+            posts::ON_NODE
+        } else {
+            posts::ARRIVE
+        };
+        (p.at[0] - o[0]).hypot(p.at[1] - o[1]) < arrive && (p.at[2] - o[2]).abs() < ARRIVE_HEIGHT
     }
 
     /// Standing where the target wants it: on its post when it has one,
@@ -1326,6 +1330,7 @@ mod tests {
             crouch: true,
             look: [0.0, 0.0, 64.0],
             careful: None,
+            exact: false,
         };
         v.guard_post = Some(post);
         assert_eq!(bot.goal(&v), Goal::To(post.at), "to the post, not held");
@@ -1348,6 +1353,33 @@ mod tests {
         bot.tactics = false;
         v.origin = [100.0, 0.0, 64.0];
         assert_eq!(bot.goal(&v), Goal::Hold, "anywhere in the ring");
+    }
+
+    /// A post dealt exact (the cover deal) is reached on its node: 24
+    /// across is short of it and the guard walks on, where today's post
+    /// holds; on the node it holds and is not stuck.
+    #[test]
+    fn a_guard_on_an_exact_post_stands_on_its_node() {
+        let mut bot = Bot::new("axis", true, 1);
+        let mut v = sd_view(ObjRole::Defend);
+        let mut post = GuardPost {
+            at: [-150.0, 60.0, 64.0],
+            crouch: false,
+            look: [0.0, 0.0, 64.0],
+            careful: None,
+            exact: false,
+        };
+        v.origin = [-150.0, 84.0, 64.0];
+        v.guard_post = Some(post);
+        assert_eq!(bot.goal(&v), Goal::Hold, "within ARRIVE");
+        post.exact = true;
+        v.guard_post = Some(post);
+        assert_eq!(bot.goal(&v), Goal::To(post.at), "short of the node");
+        v.origin = [-150.0, 70.0, 64.0];
+        assert_eq!(bot.goal(&v), Goal::Hold, "on the node");
+        let cmd = bot.think(&v);
+        assert!(bot.on_objective(), "held on purpose");
+        assert_eq!((cmd.forward, cmd.right), (0, 0));
     }
 
     /// An S&D defender with a site under attack goes there instead of its
@@ -2016,6 +2048,7 @@ mod tests {
                 crouch: false,
                 look: [0.0, 0.0, 64.0],
                 careful: Some([0.0, 0.0, 64.0]),
+                exact: false,
             });
             bot.think(&v)
         };

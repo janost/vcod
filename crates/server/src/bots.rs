@@ -300,6 +300,12 @@ pub struct Bot {
     /// The guards of a `ctf` flag at home hold outposts from a band
     /// nearer it ([`posts::CTF_NEAR_BAND`]).
     pub ctf_near: bool,
+    /// With [`Self::tactics`], a side's guards are dealt cover posts
+    /// ([`posts::Posts::covers`]): they crouch only hull down, watch the
+    /// nearest way in, and step out from a corner and back
+    /// ([`posts::peek`]); off, today's posts (a `bot_match` arm, off by
+    /// default).
+    pub posts: bool,
     /// The point its objective centres on, read at the top of the last
     /// think ([`Bot::objective_point`]).
     anchor: Option<[f32; 3]>,
@@ -609,6 +615,7 @@ impl Bot {
             ctf_watch: false,
             ctf_close: false,
             ctf_near: false,
+            posts: false,
             anchor: None,
             guarded: None,
             exposure: None,

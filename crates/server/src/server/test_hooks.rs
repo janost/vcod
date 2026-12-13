@@ -776,6 +776,14 @@ impl Server {
         }
     }
 
+    /// Test-facing: the cover deal for a bot's side of guards (`Bot::posts`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_posts(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.posts = on;
+        }
+    }
+
     /// Test-facing: turns the candidate rules `t` on or off for every bot
     /// from the next tick (`bots::trial`); a new level keeps them.
     #[cfg(any(test, feature = "testing"))]
