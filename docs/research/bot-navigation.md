@@ -13958,6 +13958,111 @@ shows stalled, falls, deaths and kills the same in every set. The
 latest baseline's game sets predate 42fa9a7e4's play change, so it is
 not the reference here. VERIFIED (measured).
 
+### 3.13.111 mp_ship's east stair: a point goal walked into a live frag's reach and out, fixed, 2026-12-12
+
+Retail has no bots; measured on vcod-server only, 1.1, against master
+fd52ffce1's baseline and its rebase onto 54687f255, whose CoD1 sets it
+copied. 3.13.109's group E: the east stair at (6200, -190),
+an `away` goal on and off every 1 to 3 ticks.
+
+The lines. `ship3` seed 213 (t5165, t5210) no longer stalls on
+fd52ffce1's census, whose `ship3` stalls are seeds 173 and 211 only, and
+fb8b7b34d's run dir is gone, so it has no line. `ship1r` seed 22 t1743,
+bot 2, is the fixture's `expect=stall` line and still stalls on master.
+VERIFIED (the baseline's stall lines; measured, `bot_scenario_replays`).
+
+The trace: a temporary per-tick print of the bot's origin, goal,
+`frag_near`, enemy and noise, and of every armed missile (origin, weapon,
+owner, `dropped`) with the bot's view yaw. The goal is `To` a noise or
+memory at (5717..5896, -532, 96), beyond the stair. VERIFIED (the prints):
+
+| window ticks | input | what the bot did |
+|---|---|---|
+| 27 to 31 | a cook dropped by bot 8 (`dropped`, so known to every bot) at rest at (5866, -532, 57) | at the stair's top, 393 across from it at (6177, -291, 134): `away`; 402 across a tick after the turn, `to` again, and the flight's keys carried it off the stair's side to the floor at 56 |
+| 94 to 98 | bot 5's frag in flight at (5998..6023, -375, 125..110) | noticed only while ahead (`notices_frag`'s 60 degrees): `away`, `to` at tick 95, `away` |
+| 134 to 141 | bot 4's dropped cook falling from (6120, -368, 139) | `away` until it rolled out of 400 |
+| 171 to 186 | the same cook at rest at (5896, -523, 57) | back at the stair's top 399 across: `away`, off the stair east, down to 56 at (6213, -273), `to` at 402 |
+
+Between the spells the bot walks round on the floor at 56 to (6166, -66)
+and up the stair again, about 100 ticks a round. The goal does not
+change; the frag is past the bot's goal on the same side, so the walk
+to the goal brings the bot into `FLEE_REACH` (400) and the flight out of
+it. VERIFIED (the prints). INFERRED: the ticket's `ship3` seed 213 window,
+`away` every 1 to 3 ticks by (6246, -84, 56), is the same reach edge or
+the notice cone; its census no longer plays it.
+
+The fix: a point goal nearer a live frag across than the bot, with the
+frag past `FLEE_REACH` and within `FLEE_WAIT` (528) across and
+`FLEE_HEIGHT` up or down, the one the bot would run from nearer, waits:
+`Goal::Hold` (`Bot::frag_ahead`), and the body stands for it, looking
+about (`Bot::waits_on_frag`, `standing` in `Bot::think_wander`). The view
+carries the frag (`BotView::frag_wait`, built in all three games as
+`frag_near` is, with the wider reach). VERIFIED (the code;
+`bots::tests::a_bot_waits_for_a_live_frag_on_its_goals_side`).
+
+A first cut with the `Hold` alone, the body free, paced the wait's edge:
+a held bot with no waypoint takes a wander heading at the full key
+(`think_wander`'s last arm), it stepped out of 528, the goal walked it
+back in, and the goal flipped every 2 to 3 ticks for 30 ticks at
+(6236, -156, 80). VERIFIED (measured, the replay line, trial on).
+
+On at the window as trial `frag_wait` (3.13.107). VERIFIED (measured,
+`bot_scenario_replays`):
+
+| line | off | control (3.13.110, on 42fa9a7e4) | `frag_wait` |
+|---|---|---|---|
+| `ship1r` seed 22 t1743 bot 2 | stall | leaves, tick 131 at (6206, -9, 56) | leaves, tick 75 at (6164, -299, 126): stands at (6212, -174, 108), 497 across from the cook, ticks 1 to 49, goes up and over the stair once it went off |
+
+The census with the trial on from tick 0 (`TRIAL=frag_wait`, `ship3`
+and `ship1r` in full) against fd52ffce1's own sets: 142 of 144 rows
+differ; stalled 65 > 100, falls 17 > 18; sign tests better 5 / worse 4
+(p 0.746), 13 / 14 (p 0.500), 13 / 15 (p 0.425), none worse at
+p < 0.01; target events 1 > 0. The stalls it added are `ship1r` seed 26's
+four on the hull floor at (2261, 527, -48), 3.13.94's climbs, a match
+re-rolled before them. VERIFIED (measured).
+
+Measured against master 251a5dbae's baseline (3.13.112's fix in), the
+branch merged with it (`compare.sh --target 6246,-84 --target
+6197,-272`, radius 128; the canary without targets, which it does not
+sample), and before that against 54687f255's. VERIFIED (measured):
+
+| run | matches | stalled | falls | sign tests (stalled, falls, deaths - kills) | target events |
+|---|---|---|---|---|---|
+| `ship3`, `ship1r` in full, 251a5dbae | 144 | 81 > 17 | 14 > 20 | better 6 / worse 2 (p 0.965), 12 / 17 (p 0.229), 13 / 18 (p 0.237): none worse at p < 0.01 | 1 > 0 |
+| `--canary`, 251a5dbae | 252 | 63 > 59 | 5 > 13 | 3 / 3 (p 0.656), 4 / 12 (p 0.038), 24 / 27 (p 0.390): none worse at p < 0.01 | none named |
+| `ship3`, `ship1r` in full, 54687f255 | 144 | 65 > 100 | 17 > 18 | 5 / 4 (p 0.746), 13 / 14 (p 0.500), 13 / 15 (p 0.425) | 1 > 0 |
+| `--canary`, 54687f255 | 252 | 11 > 112 | 5 > 9 | 0 / 5 (p 0.031), 5 / 9 (p 0.212), 25 / 26 (p 0.500) | none named |
+
+By size against 251a5dbae, own sets: stalled up 17 in the worse
+matches, down 81 in the better; falls up 18, down 12 (signed-rank p
+0.147); deaths less kills up 20, down 13 (p 0.126). `ship1r` seed 22,
+the target's event at (6206, -83, 80), no longer stalls; `ship3` seeds
+162, 185 and 211 and `ship1r` seeds 39 and 45 lose theirs; `ship1r`
+seeds 57 (10, at (5330, 379, 204)) and 68 (7, at (3670, -739, -64)) gain
+stalls. The canary: 192 of 252 rows differ; stalled up 26, down 30;
+falls up 12, down 4 (signed-rank p 0.024), each a fall at its own
+64-unit cell over mp_ship's ladders and decks, none twice and none by
+the stair; deaths less kills up 29, down 28 (p 0.465). Its added stalls
+are `ship1` seed 16 (21) on the hull floor at (2236, 541, -32), the
+climbs to the nodes at -32, `ship1` seed 66 (4) at (4801, 129, 324) and
+one bot-tick on `carentanre`. VERIFIED (measured).
+
+Against 54687f255 the own sets added 74 bot-ticks on that hull floor
+(`ship1r` seed 26 at (2224..2282, 450..527, -64..-48)). Seed 26's window,
+replayed on the final build with the per-tick print, holds no frag in
+reach or in the wait band; its goal is `To` (2114, -272, -24) for 124 of
+its 240 ticks. VERIFIED (measured). INFERRED: re-rolled matches finding
+the hull's known climb; on 251a5dbae seed 26 does not stall.
+
+On the final build the fixture's `ship1r` seed 22 line goes `Stale` (bot
+2 at (6213, -112, 80) when the prefix ends) and is dropped. At UO, on
+54687f255 with the fix, `arnhem160` seed 65 t2074 went `Stale` too (bot
+3 at (-97, 1569, 64)); 3.13.112 has since swapped it for a one-bot line.
+VERIFIED (measured).
+
+Left: a frag noticed in the cone still flickers `frag_near` as the view
+turns (window ticks 94 to 98); the wait band reads the same notice.
+
 ### 3.13.112 mp_arnhem's stair lip flown over: passed while a body stands on the way back, fixed, 2026-12-12
 
 Retail has no bots; measured on vcod-server only, UO, on master 54687f255.

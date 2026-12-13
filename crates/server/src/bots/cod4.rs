@@ -914,7 +914,8 @@ impl Cod4Bots {
         let (w, _) = self.own.world.as_ref()?;
         let nav = self.driver.nav.as_ref();
         let enemy_eye = enemy.and_then(|e| Some(eye(self.ps(e.slot)?).into()));
-        let frag_near = self.frag_near(level, slot);
+        let frag_near = self.frag_near(level, slot, super::FLEE_REACH);
+        let frag_wait = self.frag_near(level, slot, super::FLEE_WAIT);
         let playing = self.playing(level, slot);
         Some(BotView {
             origin,
@@ -956,6 +957,7 @@ impl Cod4Bots {
             // (`GRENADE_THROW`, 0x8064b81).
             grenade_ready: ps.weapon_state == weap::state::GRENADE_HELD,
             frag_near,
+            frag_wait,
             stand_room: true,
             climbing: ps.pm_flags & pmf::MANTLE != 0,
             climb_offered: ps.mantle.flags & vcod_cod4::pmove::mantle::flag::HINT != 0,
@@ -996,7 +998,7 @@ impl Cod4Bots {
 
     /// The nearest live frag within [`super::FLEE_REACH`] across and
     /// [`super::FLEE_HEIGHT`] up or down, the bot's own or one it notices.
-    fn frag_near(&self, level: &Cod4Level, slot: usize) -> Option<[f32; 3]> {
+    fn frag_near(&self, level: &Cod4Level, slot: usize, reach: f32) -> Option<[f32; 3]> {
         let ps = self.ps(slot)?;
         let (world, _) = self.own.world.as_ref()?;
         let eye = eye(ps);
@@ -1008,11 +1010,16 @@ impl Cod4Bots {
                 })
             })
             .map(|m| (m.origin, m.owner == Some(slot)));
-        super::frag_near(ps.origin, frags, |o| {
-            super::notices_frag(eye, ps.view_angles[1], o, |a, b| {
-                world.collision.shot_trace(a, b).fraction >= 1.0
-            })
-        })
+        super::frag_near(
+            ps.origin,
+            frags,
+            |o| {
+                super::notices_frag(eye, ps.view_angles[1], o, |a, b| {
+                    world.collision.shot_trace(a, b).fraction >= 1.0
+                })
+            },
+            reach,
+        )
     }
 
     /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` (the

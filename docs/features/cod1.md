@@ -379,7 +379,8 @@ Game:
 - They fight from low walls and corners, vary their peeks, hunt a lost
   enemy, back off hurt or dry to reload, fetch a nearby health pack, and
   throw frags at enemies behind cover (never at a teammate with friendly
-  fire on). They run from live frags.
+  fire on). They run from live frags and wait out of reach for one on
+  their way.
 - Names drawn without repeats, team balance that moves only dead bots, a
   `vc_bot_minplayers` floor, four skill levels (`vc_bot_skill` or `addbot
   ... skill N`). The `vc_bot_*` cvars apply live.

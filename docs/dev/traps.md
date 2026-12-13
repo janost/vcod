@@ -274,6 +274,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   mp_ship's pocket at (5660, -335, 204) dead (bot-navigation.md
   3.13.100), and a fight holding its ground gave up one edge every 24
   ticks, 80% of all give-ups on `ship4` (3.13.101).
+- A point goal nearer a live frag than the bot, with the frag past the
+  flight's `FLEE_REACH` but within `FLEE_WAIT`, waits for it to go off
+  (`Bot::frag_ahead`), and the body stands for it
+  (`Bot::waits_on_frag`): a bare `Goal::Hold` takes a wander heading.
+  Walked on, a bot on mp_ship's east stair came into the reach, fled,
+  left it a tick later and turned back, and the flight's keys ran it off
+  the stair; a `Hold` with the heading paced the wait's edge
+  (bot-navigation.md 3.13.111).
 - A noise or a remembered spot inside a burning hull's reach is dropped
   (`Bot::remember`), not held as a goal: the hull's reach turns a point
   goal inside it into a hold, and a remembered first blast held a bot

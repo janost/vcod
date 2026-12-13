@@ -7,6 +7,10 @@ use super::*;
 /// frag rolled back to, took its own blast (bot-objectives.md 6, "What still killed the thrower").
 pub(crate) const FLEE_REACH: f32 = 400.0;
 pub(crate) const FLEE_HEIGHT: f32 = 160.0;
+/// A point goal on a live frag's side of the bot waits within this of it,
+/// past [`FLEE_REACH`]: walked on, the bot came into the reach, ran, left
+/// it and turned back, every tick or two (bot-navigation.md 3.13.111).
+pub(crate) const FLEE_WAIT: f32 = FLEE_REACH + 128.0;
 /// The move keys' share a bot spacing out behind a teammate keeps
 /// (`Bot::spaced`): pmove scales the pace by the key, so about half.
 const EASE_KEY: f32 = 0.5;
@@ -172,7 +176,8 @@ impl Bot {
         let standing = self.objective_standing(view)
             || view.deployed
             || self.holding_cover(view)
-            || self.start_held(view);
+            || self.start_held(view)
+            || self.waits_on_frag(view);
         // On its post: it watches the objective and crouches where that
         // hides it from the ways in.
         let posted = self

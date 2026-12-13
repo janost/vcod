@@ -108,6 +108,9 @@ pub struct BotView {
     /// [`FLEE_REACH`] across and [`FLEE_HEIGHT`] up or down, anyone's own
     /// included: the bot runs from it.
     pub frag_near: Option<[f32; 3]>,
+    /// The same within [`FLEE_WAIT`] across: a point goal nearer it than
+    /// the bot waits for it to go off.
+    pub frag_wait: Option<[f32; 3]>,
     /// The burning UO hulls still to go off a second time, for a bot on
     /// foot: inside one's [`WRECK_REACH`] it walks the graph out, fight or
     /// no fight, and a point goal inside one waits (bot-objectives.md

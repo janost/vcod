@@ -48,19 +48,21 @@ pub(crate) const HEAR_GUNFIRE: f32 = 2000.0;
 pub(crate) const HEAR_BLAST: f32 = 1500.0;
 
 /// The nearest of `frags` (where it lies, and whether the bot knows of it
-/// already, its own one) within [`FLEE_REACH`] across and [`FLEE_HEIGHT`]
-/// up or down of `at`: one known, or one `notices` says the bot notices
+/// already, its own one) within `reach` across ([`FLEE_REACH`], or
+/// [`FLEE_WAIT`] for [`BotView::frag_wait`]) and [`FLEE_HEIGHT`] up or
+/// down of `at`: one known, or one `notices` says the bot notices
 /// ([`notices_frag`]).
 pub(crate) fn frag_near(
     at: glam::Vec3,
     frags: impl IntoIterator<Item = (glam::Vec3, bool)>,
     notices: impl Fn(glam::Vec3) -> bool,
+    reach: f32,
 ) -> Option<[f32; 3]> {
     frags
         .into_iter()
         .filter(|&(o, known)| known || notices(o))
         .map(|(o, _)| o)
-        .filter(|o| (o.z - at.z).abs() < FLEE_HEIGHT && (*o - at).truncate().length() < FLEE_REACH)
+        .filter(|o| (o.z - at.z).abs() < FLEE_HEIGHT && (*o - at).truncate().length() < reach)
         .min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)))
         .map(Into::into)
 }

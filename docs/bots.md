@@ -229,9 +229,10 @@ Each tick a bot does the first of these that applies:
   sees the target (bot-navigation.md 3.13.18).
 - Around the shooting it strafes, takes cover behind low walls, retreats when
   hurt, and peeks for or hunts an enemy it lost (sections 4, 5 and 10).
-- It throws frags at an enemy behind cover or one just lost, and runs
-  from a live frag near it. With friendly fire on it throws none that
-  would burst by a teammate (section 12).
+- It throws frags at an enemy behind cover or one just lost, runs from a
+  live frag near it, and waits out of its reach for one on its way. With
+  friendly fire on it throws none that would burst by a teammate
+  (section 12).
 
 ### Getting around
 
