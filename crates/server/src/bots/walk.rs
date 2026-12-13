@@ -697,28 +697,26 @@ impl Bot {
         if let Some(w) = self.switch_to {
             cmd.weapon = w;
         }
-        // A dry clip reloads, and so does one under half once no enemy has
-        // been in sight for [`QUIET_RELOAD_TICKS`] (not the pistol, which
-        // goes back by then), unless a switch is putting it away or there
-        // is nothing to load; the tap is suppressed while the machine is
-        // busy so a held bit cannot restart the reload it started.
-        let tactical = self.quiet_ticks >= QUIET_RELOAD_TICKS
-            && view.clip > 0
+        // A clip under half: not the pistol, which goes back by then, nor
+        // a grenade.
+        let short = view.clip > 0
             && 2 * view.clip < view.survive.clip_size
             && view.pistol != Some(view.weapon)
             && view.grenade != Some(view.weapon);
         // A slip: the clip dropping under half is reloaded where the bot
         // stands, mid-fight, rolled once per clip.
-        let short = view.clip > 0
-            && 2 * view.clip < view.survive.clip_size
-            && view.pistol != Some(view.weapon)
-            && view.grenade != Some(view.weapon);
         if !short {
             self.open_reload = None;
         } else if self.quiet_ticks < QUIET_RELOAD_TICKS && self.open_reload.is_none() {
             self.open_reload = Some(self.slips(self.skill.open_reload));
         }
+        let tactical = short && self.quiet_ticks >= QUIET_RELOAD_TICKS;
         let in_the_open = short && self.open_reload == Some(true);
+        // A dry clip reloads, and so does one under half once no enemy has
+        // been in sight for [`QUIET_RELOAD_TICKS`], unless a switch is
+        // putting it away or there is nothing to load; the tap is
+        // suppressed while the machine is busy so a held bit cannot restart
+        // the reload it started.
         if (view.clip == 0 || tactical || in_the_open)
             && view.busy_ms == 0
             && self.switch_to.is_none()
