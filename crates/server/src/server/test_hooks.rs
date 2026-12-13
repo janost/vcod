@@ -1160,6 +1160,24 @@ impl Server {
         self.game.module.driver.posts.cue_tally()
     }
 
+    /// Test-facing: per objective the bots have asked posts for since the
+    /// graph was built (the driver's anchors), its centre and, per way in,
+    /// how many of today's posts are hull down, corners, open and blind
+    /// against it (`bots::posts::census`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_post_census(&self) -> Vec<([f32; 3], Vec<[u32; 4]>)> {
+        let d = &self.game.module.driver;
+        let (Some(g), Some(world)) = (d.nav.as_ref(), self.game.world.as_ref()) else {
+            return Vec::new();
+        };
+        let clear = |a: glam::Vec3, b: glam::Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        d.posts
+            .anchors
+            .iter()
+            .map(|a| (a.centre(), crate::bots::posts::census(g, &clear, a)))
+            .collect()
+    }
+
     /// Read-only, for `bot_match`: the ways in (`Survey::ways`, feet) of the
     /// objective a bot guards or attacks, from the posts' cache. Empty with
     /// no objective or no survey.

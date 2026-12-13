@@ -627,6 +627,89 @@ pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band:
     Outer { posts }
 }
 
+/// How a post at a node covers a watched point ([`classify`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(any(test, feature = "testing")), allow(dead_code))]
+pub enum PostClass {
+    /// The crouched eye sees the point and the crouched chest is hidden from it.
+    HullDown,
+    /// Hidden standing, with a level neighbour node that sees the point:
+    /// `step_out` is that node's feet.
+    Corner { step_out: Vec3 },
+    /// The standing eye sees the point and is seen from it.
+    Open,
+    /// No stance at the node sees the point.
+    Blind,
+}
+
+/// A neighbour counts as level for a corner's step out within this rise.
+const STEP_OUT_RISE: f32 = 18.0;
+
+/// How the post at node `node` covers `look` (feet), tried in order: hull
+/// down, corner, open, else blind. `clear` is the shot trace's verdict on a
+/// segment.
+#[cfg_attr(not(any(test, feature = "testing")), allow(dead_code))]
+pub fn classify(
+    g: &NavGraph,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    node: u32,
+    look: Vec3,
+) -> PostClass {
+    let at = g.nodes[node as usize];
+    let up = |p: Vec3, h: f32| p + Vec3::Z * h;
+    let (target, watcher) = (up(look, CHEST_STAND), up(look, EYE_STAND));
+    if clear(up(at, EYE_CROUCH), target) && !clear(watcher, up(at, CHEST_CROUCH)) {
+        return PostClass::HullDown;
+    }
+    let hidden = !clear(watcher, up(at, EYE_STAND)) && !clear(watcher, up(at, CHEST_STAND));
+    if hidden {
+        let step = g.edges[node as usize].iter().find_map(|e| {
+            let n = g.nodes[e.to as usize];
+            ((n.z - at.z).abs() <= STEP_OUT_RISE && clear(up(n, EYE_STAND), target)).then_some(n)
+        });
+        return match step {
+            Some(step_out) => PostClass::Corner { step_out },
+            None => PostClass::Blind,
+        };
+    }
+    if clear(up(at, EYE_STAND), target) {
+        PostClass::Open
+    } else {
+        PostClass::Blind
+    }
+}
+
+/// Test-facing: per way in of `a`, how many of today's posts round it
+/// ([`survey`]) and out on its lanes ([`outer`], [`OUT_BAND`]) fall in each
+/// [`PostClass`] watching that way ([`HullDown`, `Corner`, `Open`, `Blind`]
+/// counts).
+#[cfg(any(test, feature = "testing"))]
+pub fn census(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> Vec<[u32; 4]> {
+    let s = survey(g, clear, a);
+    let o = outer(g, clear, a, &OUT_BAND);
+    let nodes: Vec<u32> = s
+        .posts
+        .iter()
+        .chain(&o.posts)
+        .filter_map(|p| g.nearest(p.at.into()))
+        .collect();
+    s.ways
+        .iter()
+        .map(|&way| {
+            let mut n = [0u32; 4];
+            for &node in &nodes {
+                n[match classify(g, clear, node, way) {
+                    PostClass::HullDown => 0,
+                    PostClass::Corner { .. } => 1,
+                    PostClass::Open => 2,
+                    PostClass::Blind => 3,
+                }] += 1;
+            }
+            n
+        })
+        .collect()
+}
+
 /// A lane is dealt to a bot this far or more from its objective, and only
 /// one whose way in it reaches in no more than [`LANE_DETOUR`] times the
 /// straight line (by straight lines); from [`TRAVEL_LANE_FAR`] with
@@ -990,6 +1073,9 @@ pub struct Posts {
     /// (`BotDriver::graph`), `None` before the first.
     graph: Option<u64>,
     pub surveys: Vec<(Key, Arc<Survey>)>,
+    /// The anchors [`Self::surveys`] were made for, for the post census.
+    #[cfg(any(test, feature = "testing"))]
+    pub anchors: Vec<Anchor>,
     /// The outposts, as [`Self::surveys`].
     pub outers: Vec<(Key, Arc<Outer>)>,
     pub held: BTreeMap<usize, Held>,
@@ -1033,6 +1119,10 @@ impl Posts {
     pub fn carry_surveys(&mut self, old: &mut Posts) {
         self.graph = old.graph;
         self.surveys = std::mem::take(&mut old.surveys);
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.anchors = std::mem::take(&mut old.anchors);
+        }
         self.outers = std::mem::take(&mut old.outers);
     }
 
@@ -1060,6 +1150,8 @@ impl Posts {
         if self.graph != Some(graph) {
             self.graph = Some(graph);
             self.surveys.clear();
+            #[cfg(any(test, feature = "testing"))]
+            self.anchors.clear();
             self.outers.clear();
             self.held.clear();
         }
@@ -1080,6 +1172,14 @@ impl Posts {
             return s.clone();
         }
         let s = Arc::new(survey(g, clear, a));
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.anchors.retain(|x| x.key() != key);
+            self.anchors.push(*a);
+            if self.anchors.len() > 64 {
+                self.anchors.remove(0);
+            }
+        }
         // A planted bomb is a new anchor every round: keep the cache small.
         if self.surveys.len() >= 64 {
             self.surveys.remove(0);
@@ -1129,6 +1229,91 @@ pub fn outer_key(key: Key) -> Key {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether the segment `a` to `b` meets the box `lo` to `hi` (slab test).
+    fn meets(a: Vec3, b: Vec3, lo: Vec3, hi: Vec3) -> bool {
+        let (d, mut t0, mut t1) = (b - a, 0.0f32, 1.0f32);
+        for i in 0..3 {
+            if d[i].abs() < 1e-6 {
+                if a[i] < lo[i] || a[i] > hi[i] {
+                    return false;
+                }
+                continue;
+            }
+            let (u, v) = ((lo[i] - a[i]) / d[i], (hi[i] - a[i]) / d[i]);
+            t0 = t0.max(u.min(v));
+            t1 = t1.min(u.max(v));
+        }
+        t0 <= t1
+    }
+
+    /// Nodes joined by edges in both directions; `pairs` index `nodes`.
+    fn graph_of(nodes: &[Vec3], pairs: &[(u32, u32)]) -> NavGraph {
+        let mut edges = vec![Vec::new(); nodes.len()];
+        for &(a, b) in pairs {
+            edges[a as usize].push(b);
+            edges[b as usize].push(a);
+        }
+        NavGraph::from_parts(nodes.to_vec(), edges)
+    }
+
+    /// The watched point is the origin; the post stands 200 east of it.
+    const LOOK: Vec3 = Vec3::ZERO;
+    const POST: Vec3 = Vec3::new(200.0, 0.0, 0.0);
+
+    /// A wall of height `h` right in front of the post blocks a crouched
+    /// chest from a standing eye at the point, but not the crouched eye's
+    /// line to a standing chest.
+    #[test]
+    fn a_post_behind_a_low_wall_is_hull_down() {
+        let (lo, hi) = (
+            Vec3::new(180.0, -1000.0, 0.0),
+            Vec3::new(190.0, 1000.0, 35.0),
+        );
+        let clear = |a, b| !meets(a, b, lo, hi);
+        let g = graph_of(&[POST], &[]);
+        assert_eq!(classify(&g, &clear, 0, LOOK), PostClass::HullDown);
+    }
+
+    /// A tall wall ending short of the post's side hides it standing, and a
+    /// level neighbour past the wall's end sees the point: that node is the
+    /// step out.
+    #[test]
+    fn a_post_behind_a_corner_with_a_level_neighbour_is_a_corner() {
+        let (lo, hi) = (
+            Vec3::new(90.0, -1000.0, 0.0),
+            Vec3::new(110.0, 100.0, 200.0),
+        );
+        let clear = |a, b| !meets(a, b, lo, hi);
+        let side = Vec3::new(200.0, 300.0, 10.0);
+        let g = graph_of(&[POST, side], &[(0, 1)]);
+        assert_eq!(
+            classify(&g, &clear, 0, LOOK),
+            PostClass::Corner { step_out: side }
+        );
+        // The same neighbour 30 up is no step out.
+        let high = Vec3::new(200.0, 300.0, 30.0);
+        let g = graph_of(&[POST, high], &[(0, 1)]);
+        assert_eq!(classify(&g, &clear, 0, LOOK), PostClass::Blind);
+    }
+
+    #[test]
+    fn a_post_in_the_open_is_open() {
+        let g = graph_of(&[POST], &[]);
+        assert_eq!(classify(&g, &|_, _| true, 0, LOOK), PostClass::Open);
+    }
+
+    /// A tall wall across the whole line and no neighbour that gets round it.
+    #[test]
+    fn a_post_behind_a_tall_wall_with_no_neighbour_is_blind() {
+        let (lo, hi) = (
+            Vec3::new(90.0, -1000.0, 0.0),
+            Vec3::new(110.0, 1000.0, 200.0),
+        );
+        let clear = |a, b| !meets(a, b, lo, hi);
+        let g = graph_of(&[POST, Vec3::new(200.0, 40.0, 0.0)], &[(0, 1)]);
+        assert_eq!(classify(&g, &clear, 0, LOOK), PostClass::Blind);
+    }
 
     /// No post covered.
     fn open(_: usize, _: Vec3) -> bool {
