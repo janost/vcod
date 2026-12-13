@@ -795,11 +795,15 @@ fn deal_posts<W: BotWorld>(
         None => groups.push((k, vec![m])),
     };
     let (mut groups, mut laned): (Groups, Groups) = Default::default();
+    #[cfg(any(test, feature = "testing"))]
+    kept.surveyed.clear();
     let mut surveys: Vec<(posts::Key, std::sync::Arc<posts::Survey>, posts::Anchor)> = Vec::new();
     for want in &wants {
         let (slot, team, a) = (want.slot, want.team, want.anchor);
         let key = a.key();
         let survey = kept.survey(graph, &g, &clear, &a);
+        #[cfg(any(test, feature = "testing"))]
+        kept.surveyed.insert(slot, survey.clone());
         let Some(i) = views.iter().position(|(s, _)| *s == slot) else {
             continue;
         };
