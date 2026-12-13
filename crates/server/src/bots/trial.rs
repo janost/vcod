@@ -2,7 +2,7 @@
 //! [`on`] and off unless a test turns it on (`Server::test_bot_trial`, a
 //! scenario line's `trial=`, `bot_match`'s `TRIAL=`). A replay line then
 //! plays the census's match to the stall window without the rule and the
-//! window with it (bot-navigation.md 3.13.107; docs/dev/testing.md, "Bot
+//! window with it (docs/dev/testing.md, "Bot
 //! scenarios"). Master lists none: a rule merges unconditional. Without
 //! the `testing` feature [`on`] is `false` and the bots' pass sets nothing.
 //!
@@ -10,7 +10,7 @@
 //! `control=1`, `bot_match`'s `CONTROL=1`) makes [`control`] true, and
 //! `Bot::rand` then steps its generator once more on each draw. Nothing
 //! else changes, so a line it frees is a line any change to the bots' play
-//! frees (bot-navigation.md 3.13.110).
+//! frees.
 
 /// Every candidate's name, one bit each in [`Trials`]. A branch adds its
 /// own here and reads it with [`on`].

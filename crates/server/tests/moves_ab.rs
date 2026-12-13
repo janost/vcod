@@ -801,7 +801,7 @@ fn the_predictor_replays_uo_sprint_and_bipod() {
 
 /// The windows out of United Offensive's walled-in spawn rooms
 /// (`--probe-crouchjump`, `crouchjump_script` in `crates/client/src/probe/scripts.rs`,
-/// `client-probes/probe_crouchjump`, bot-navigation.md "Walled-in spawns"):
+/// `client-probes/probe_crouchjump`):
 /// a run at the wall under the window, a jump, crouch held in the air for
 /// a second (none in the `-stand` controls), then on through the window and
 /// down outside. At 8 ms cmds every run gets out; at 50 ms, a bot's frame,

@@ -782,7 +782,7 @@ pub struct ProbeArgs {
     /// (`+set probe_teleport 1 +set probe_spot cassino|streets|low`). The
     /// value is the world yaw to face: -128 for cassino, 180 for streets,
     /// -90 for low. Tag the fixture `crouchjump-<spot>`; moves_ab.rs
-    /// replays it under UO's rules (bot-navigation.md, "Walled-in spawns").
+    /// replays it under UO's rules.
     #[arg(long, allow_negative_numbers = true)]
     probe_crouchjump: Option<f32>,
     /// With --probe-crouchjump: the same run and jump with no crouch, the

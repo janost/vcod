@@ -16,7 +16,7 @@ pub(crate) const LOB_MISS: f32 = 150.0;
 pub(crate) const LOB_REACH_SLACK: f32 = 250.0;
 /// A teammate is kept out of the blast for this many seconds of his pace,
 /// and a body out of the throw's early arc by this much all round, as it
-/// may step in before the release (bot-combat.md 12.2).
+/// may step in before the release.
 pub(crate) const MATE_LEAD_S: u32 = 2;
 pub(crate) const LOB_BODY_GROW: f32 = 24.0;
 /// A throw turned away from a close enemy with no clear lob found goes
@@ -125,7 +125,7 @@ impl Bot {
     /// [`COVER_THROW_TICKS`] (behind cover, or never lined up), else the
     /// spot a seen enemy was lost at within [`LOST_THROW_TICKS`], standing
     /// or slow ([`LOST_STILL`]). An enemy the gun can hit takes the gun: a
-    /// frag at one in the open made 5 of 2908 kills (bot-combat.md 6.5).
+    /// frag at one in the open made 5 of 2908 kills.
     pub(super) fn throw_spot(&self, view: &BotView) -> Option<[f32; 3]> {
         let at = match view.enemy {
             Some(e) => (self.futile >= COVER_THROW_TICKS).then_some(e.origin)?,
@@ -146,8 +146,7 @@ impl Bot {
     /// The charge a `bas` bot makes for to plant or defuse, when a
     /// teammate died in its room of late ([`BotView::fallen`]) and this
     /// life has thrown no frag into it yet: a defender set in the room
-    /// killed attackers arriving one at a time (mp_kursk, bot-objectives.md
-    /// 7.2), so the frag goes in before the bot does.
+    /// killed attackers arriving one at a time (mp_kursk), so the frag goes in before the bot does.
     pub(super) fn room_frag(&self, view: &BotView) -> Option<[f32; 3]> {
         if !matches!(view.uo, Some(UoView::Bas(_))) {
             return None;
@@ -276,7 +275,7 @@ impl Bot {
         // in pmove, and the next tick's switch to the rifle cancelled the
         // throw: 1.1's hold of 6 to 13 ticks from the switch is shorter
         // than the 0.25 s raise and 0.6 s hold, and 30 of 31 frags never
-        // left the hand (bot-combat.md 12.1).
+        // left the hand.
         let pinned = left <= 1 && !view.grenade_ready;
         if pinned {
             self.pin_wait += 1;
@@ -623,7 +622,7 @@ mod tests {
 
     /// An enemy that closed inside the blast during the hold: the release
     /// waits while the view comes round, then the frag goes the other way,
-    /// high (the self-kills of bot-objectives.md 6, "What still killed the thrower").
+    /// high (the self-kills of).
     #[test]
     fn a_throw_turns_away_from_an_enemy_inside_the_blast() {
         let mut bot = Bot::new("allies", true, 1);
@@ -783,7 +782,7 @@ mod tests {
     /// On the rungs the hands stay empty: no throw starts there, and one
     /// whose switch never lands (the body grabbed a ladder mid-switch) is
     /// given up, the bot back on its keys. mp_ship's hold ladder held
-    /// such a bot 3000 ticks (bot-combat.md 17.2).
+    /// such a bot 3000 ticks.
     #[test]
     fn a_throw_whose_switch_never_lands_is_given_up() {
         let mut v = view();

@@ -86,7 +86,7 @@ impl Bot {
     /// A held rocket launcher fires at no player (`trigger`): rockets are
     /// for the bases and for vehicles (`Bot::think_armor`). With a 320-unit floor on the range, a rocket at a
     /// moving body still burst on cover by the shooter often enough that a
-    /// bot killed itself in most four-bot rounds (bot-objectives.md 7.2).
+    /// bot killed itself in most four-bot rounds.
     fn launcher_in_hand(view: &BotView) -> bool {
         view.rocket.is_some_and(|r| r == view.weapon)
     }
@@ -437,7 +437,7 @@ impl Bot {
             return false;
         }
         // Laid down where a standing box starts solid, the body never rose
-        // again (bot-navigation.md 3.13.54): the deploy is refused up front.
+        // again: the deploy is refused up front.
         if !view.deployed && Self::no_rise(view) {
             self.lmg_rest = LMG_REST_TICKS;
             return false;
@@ -622,8 +622,7 @@ impl Bot {
 /// Footwork that steps toward a drop that hurts by a ladder's head
 /// ([`BotView::brink`]) stands still instead, the keys turned to `yaw`.
 /// Strafing and closing in on mp_ship's deck by the ladder heads at x
-/// 3354, bots ran off into the shaft and fell to the floor 296 under it
-/// (bot-navigation.md 3.13.71).
+/// 3354, bots ran off into the shaft and fell to the floor 296 under it.
 fn keep_off_brink(view: &BotView, yaw: f32, cmd: &mut UserCmd) {
     if !view.brink.contains(&true) || (cmd.forward == 0 && cmd.right == 0) {
         return;
@@ -783,8 +782,7 @@ mod tests {
     }
 
     /// A standing LMG bot whose standing box starts solid where it stands
-    /// presses no deploy: laid down there, it could not rise again
-    /// (bot-navigation.md 3.13.54). One already deployed keeps the button.
+    /// presses no deploy: laid down there, it could not rise again. One already deployed keeps the button.
     #[test]
     fn an_lmg_bot_does_not_deploy_where_it_could_not_stand_again() {
         let (mut bot, mut v) = engaged(3);
@@ -828,7 +826,7 @@ mod tests {
     /// rather than firing from the pinned view under the line: on mp_foy
     /// (bas, seed 21) a planter in the allied charge room emptied an MG34
     /// at a defender 53 degrees up through the hole over it, every round
-    /// into the lip (bot-objectives.md 7.2).
+    /// into the lip.
     #[test]
     fn an_lmg_target_past_the_pitch_clamp_breaks_the_bipod_down() {
         let (mut bot, mut v) = engaged(3);
@@ -987,7 +985,7 @@ mod tests {
 
     /// A crouched bot's round leaves 40 over its feet, not 60: aimed off
     /// the standing eye, a crouched sniper put every round 20 units low at
-    /// 900 and hit legs and low walls (bot-objectives.md 2).
+    /// 900 and hit legs and low walls.
     #[test]
     fn a_crouched_bot_aims_from_its_own_eye() {
         let mut v = view();
@@ -1249,8 +1247,7 @@ mod tests {
 
     /// The fight's keys are off the path: a body that holds its ground
     /// strafing and firing starts no spell and gives up no edge; once the
-    /// walk has the keys again the stall circle counts (bot-navigation.md
-    /// 3.13.101).
+    /// walk has the keys again the stall circle counts.
     #[test]
     fn a_fight_on_the_spot_is_no_stall() {
         let (mut bot, mut v) = engaged(9);
@@ -1301,7 +1298,7 @@ mod tests {
     /// By a ladder's head the footwork steps no way a drop that hurts
     /// lies (`BotView::brink`): mp_ship's shaft beside the heads at x 3354
     /// lies east of the deck, and bots closing in or strafing ran off into
-    /// it (bot-navigation.md 3.13.71).
+    /// it.
     #[test]
     fn footwork_steps_no_way_a_drop_lies_by_a_ladders_head() {
         let keys = |dist: f32, brink: &[usize]| {

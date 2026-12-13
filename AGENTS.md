@@ -171,8 +171,8 @@ section number.
 
 `docs/research/*.md` hold verified engine facts with binary addresses, and
 `docs/research/README.md` indexes them by game and subsystem. File names
-start with the game (`cod11-`, `cod15-`, `coduo-`, `cod2-`, `cod4-`,
-`bot-`); CoD1's formats have their own (`bsp-ibsp59-format.md`,
+start with the game (`cod11-`, `cod15-`, `coduo-`, `cod2-`, `cod4-`);
+CoD1's formats have their own (`bsp-ibsp59-format.md`,
 `xmodel-v14-format.md`, `xanim-v14-format.md`,
 `player-model-anim-system.md`, `clientstate-wire-format.md`,
 `efx-grammar.md`). The 1.1 wire is `docs/protocol-1.1.md`; check it before

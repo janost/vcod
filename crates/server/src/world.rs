@@ -30,7 +30,7 @@ pub struct World {
     /// Where the navigation graph has to reach besides the spawns' box:
     /// every `script_gameobjectname bas` entity, its bases, charges and
     /// launchers. mp_italy's western axis bunker lay past the box's margin,
-    /// its charge room off the graph (bot-objectives.md 7.2).
+    /// its charge room off the graph.
     pub nav_cover: Vec<[f32; 3]>,
     /// Objective zones (mins, maxs) the graph floods on into where the
     /// spawns' flood left them without a node (`NavGraph::flood_goals`):

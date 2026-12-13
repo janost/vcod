@@ -1,5 +1,4 @@
-//! Seeded bot-vs-bot matches: the one measuring stick for bot changes
-//! (docs/research/bot-combat.md section 1). Each map and seed runs one
+//! Seeded bot-vs-bot matches: the one measuring stick for bot changes. Each map and seed runs one
 //! match with the bots' fire on until the map ends (`exitLevel`) or
 //! `TICKS` run out, and reads the script's `logPrint` lines: kills,
 //! deaths, damage, the time from a bot's first hit on a victim to the
@@ -330,57 +329,17 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "defenders converge on a site under attack",
     ),
     ("LANES", "all", Kind::Arm, "lanes to the objective"),
-    ("FAR", "all", Kind::Arm, "bot-objectives.md 14.1's far rule"),
-    ("CUES", "all", Kind::Arm, "bot-objectives.md 14.1's cues"),
-    (
-        "TRAVEL",
-        "all",
-        Kind::Arm,
-        "bot-objectives.md 14.1's travel rule",
-    ),
-    ("CARRY", "all", Kind::Arm, "bot-objectives.md 14.11's carry"),
-    (
-        "ESCORT",
-        "off",
-        Kind::Arm,
-        "bot-objectives.md 14.12, off unless set",
-    ),
-    (
-        "ROUTE",
-        "off",
-        Kind::Arm,
-        "bot-objectives.md 14.12, off unless set",
-    ),
-    (
-        "HOLD",
-        "off",
-        Kind::Arm,
-        "bot-objectives.md 14.12, off unless set",
-    ),
-    (
-        "SPRINT",
-        "off",
-        Kind::Arm,
-        "bot-objectives.md 14.12, off unless set",
-    ),
-    (
-        "WATCH",
-        "off",
-        Kind::Arm,
-        "bot-objectives.md 14.13, off unless set",
-    ),
-    (
-        "CLOSE",
-        "off",
-        Kind::Arm,
-        "bot-objectives.md 14.13, off unless set",
-    ),
-    (
-        "NEAROUT",
-        "off",
-        Kind::Arm,
-        "bot-objectives.md 14.13, off unless set",
-    ),
+    ("FAR", "all", Kind::Arm, "far rule"),
+    ("CUES", "all", Kind::Arm, "cues"),
+    ("TRAVEL", "all", Kind::Arm, "travel rule"),
+    ("CARRY", "all", Kind::Arm, "carry"),
+    ("ESCORT", "off", Kind::Arm, "off unless set"),
+    ("ROUTE", "off", Kind::Arm, "off unless set"),
+    ("HOLD", "off", Kind::Arm, "off unless set"),
+    ("SPRINT", "off", Kind::Arm, "off unless set"),
+    ("WATCH", "off", Kind::Arm, "off unless set"),
+    ("CLOSE", "off", Kind::Arm, "off unless set"),
+    ("NEAROUT", "off", Kind::Arm, "off unless set"),
 ];
 
 /// The command line: the `KEY=VALUE` knobs and the seeds.
@@ -488,7 +447,7 @@ fn print_knobs() {
     }
 }
 
-/// `ctf` carries, UO's and CoD2's (bot-objectives.md 14.12), off the
+/// `ctf` carries, UO's and CoD2's, off the
 /// flags each tick: per flag its carrier, where he stood and his side's
 /// score. A carry counts `ctf_carries`; it ends in `ctf_carry_captured`
 /// (his side's score rose), else `ctf_carry_down` (he fell or dropped it),
@@ -877,7 +836,7 @@ impl Kit {
     }
 }
 
-/// The aim columns (bot-combat.md section 1): rounds fired, bullet hits,
+/// The aim columns: rounds fired, bullet hits,
 /// targets acquired with none tracked, and the ms from each to its first
 /// round and its first bullet hit at that target.
 #[derive(Default, Clone)]
@@ -970,7 +929,7 @@ impl Tally {
         self.fights.add(&o.fights);
     }
 
-    /// The walking view's line (bot-combat.md section 1).
+    /// The walking view's line.
     fn walk(&self) -> String {
         format!(
             "walking ticks {:7} turn mean {:5.2} deg snaps over {SNAP_DEG:.0} deg {:6} ({:5.2}%)",
@@ -981,7 +940,7 @@ impl Tally {
         )
     }
 
-    /// How the retreats ended (bot-combat.md 5.2).
+    /// How the retreats ended.
     fn retreat_ends(&self) -> String {
         let all: u32 = self.retreat_ends.iter().sum();
         let mut s = format!(
@@ -1148,7 +1107,7 @@ impl TickStats {
 }
 
 /// `DIGEST=`: a running FNV-1a 64 over every bot's last run cmd and body,
-/// folded after each tick in slot order (bot-combat.md section 1). `1`
+/// folded after each tick in slot order. `1`
 /// prints the match's final value; `N` above 1 also prints it every `N`
 /// ticks, so a diff of two runs names the first window that parted.
 #[derive(Default, Clone)]
@@ -1561,7 +1520,7 @@ struct ObjSample {
     guard: Option<[f32; 3]>,
 }
 
-/// The playing bot-ticks near their objective (bot-objectives.md 13.3):
+/// The playing bot-ticks near their objective:
 /// with a teammate playing, the sum of the nearest one's distance and
 /// those with [`PACK`] or more inside [`PACK_RANGE`]; those standing still
 /// ([`STILL_RADIUS`] over [`STILL_TICKS`]); the share of the objective's
@@ -1578,7 +1537,7 @@ struct ObjSpread {
     exposure: f64,
     cover: u64,
     /// Guards' bot-ticks anywhere and their summed distance from the point
-    /// they guard (bot-objectives.md 14.2).
+    /// they guard.
     guard_ticks: u64,
     guard_dist: f64,
     /// Cues that pulled guards back, those a guard came back from, and the
@@ -1739,8 +1698,7 @@ struct Match {
 }
 
 /// Round ends read off the level's restarts. The round-based scripts of
-/// CoD1, United Offensive and CoD2 log no `W;` for a draw
-/// (bot-objectives.md 10.25, 10.26), so a restart past the map's first
+/// CoD1, United Offensive and CoD2 log no `W;` for a draw, so a restart past the map's first
 /// with no `W;` since the last ended a round nobody won. The first restart
 /// starts the match.
 #[derive(Default)]
@@ -2143,7 +2101,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     }
     // `test_seed_rng` sets the low bit: 2 and 3 would replay one match.
     sv.test_seed_rng(seed * 2 + 1);
-    // `REDRAW=1`: the control row of bot-navigation.md 3.13.1.
+    // `REDRAW=1`: the bots' draws come off a differently seeded stream, the control row.
     if crate::knob("REDRAW").as_deref() == Ok("1") {
         sv.test_seed_bots((seed * 2 + 1) ^ 0x2545_f491_4f6c_dd1d);
     }
@@ -2158,8 +2116,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
     sv.load_scripts(fs.clone()).expect("load the scripts");
     // A map without the gametype's spawns: its `main` ran `AbortLevel`,
-    // which sets `g_gametype` to `dm` and exits the level
-    // (bot-objectives.md 10.18).
+    // which sets `g_gametype` to `dm` and exits the level.
     let gametype = sv.script_cvar("g_gametype").unwrap_or_default();
     if gametype != o.gametype {
         eprintln!(
@@ -2321,7 +2278,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if carry != Arm::All {
                 sv.test_bot_ctf_carry(slot, carry.on(team, seed));
             }
-            // bot-objectives.md 14.12's rules are off by default: set, the
+            // The escort, route, hold and sprint rules are off by default: set, the
             // arm turns them on where it says.
             let given = |k: &str| crate::knob(k).is_ok();
             if given("ESCORT") {
@@ -2488,7 +2445,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     let (anum, ateam) = (f[4 + 2 * g], f[5 + 2 * g]);
                     // Stock UO `bas.gsc` logs an enemy kill with the killer's
                     // number in the victim's place, the victim's team and
-                    // name kept (bot-objectives.md 10.18).
+                    // name kept.
                     let named = (vnum == anum && vteam != ateam)
                         .then(|| bot_named(&sv, f[3 + g]))
                         .flatten();
@@ -3155,7 +3112,7 @@ fn skill_of(sv: &vcod_server::Server, slot: usize) -> String {
 const ANSWER_TICKS: usize = (1000 / TICK_MS) as usize;
 
 /// How bots answer hits and whom they had in their sights when killed
-/// (`turned`, `answered`, `blindsided`; bot-combat.md section 1).
+/// (`turned`, `answered`, `blindsided`).
 #[derive(Default)]
 struct React {
     /// (victim, attacker) -> tick of the hit still waiting on an answer,
@@ -3240,7 +3197,7 @@ const EXPOSED_TICKS: u64 = 2000 / TICK_MS;
 /// Peeks from cover and hunt arrivals (`Bot::tactics`) and the deaths
 /// within [`EXPOSED_TICKS`] of each: of any peek, of a re-peek (the spot
 /// and pose of the peek before), of a hunt reaching the lost enemy's spot
-/// or its vantage (bot-combat.md section 1).
+/// or its vantage.
 #[derive(Default, Clone)]
 struct Peeks {
     peeks: u32,
@@ -3318,7 +3275,7 @@ const REENGAGE_TICKS: usize = (10_000 / TICK_MS) as usize;
 /// A fight this long or longer is long: 10 s.
 const LONG_FIGHT: usize = (10_000 / TICK_MS) as usize;
 
-/// Fights (bot-combat.md section 1): a bot's ticks with `BotBody::target`
+/// Fights: a bot's ticks with `BotBody::target`
 /// on one slot, gaps under [`FIGHT_GAP`] (another target in between
 /// included). Each ends with the target down (dead or off the field), the
 /// bot down, or broken off (the gap) with both alive. A re-engagement is a
@@ -3969,10 +3926,10 @@ mod cod2 {
             // (`Bot::tactics`); `CONVERGE=0`: no S&D defender leaves its
             // site for one under attack (`Bot::converge`); `LANES=0`: every
             // bot walks straight to its objective (`Bot::lanes`); `FAR=0`,
-            // `CUES=0`, `TRAVEL=0` turn off bot-objectives.md 14.1's rules,
-            // `CARRY=0` 14.11's; `ESCORT=1`, `ROUTE=1`, `HOLD=1` turn on
-            // 14.12's, `WATCH=1`, `CLOSE=1`, `NEAROUT=1` 14.13's, off by
-            // default.
+            // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
+            // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
+            // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
+            // `NEAROUT=1` the watch rules, off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [
@@ -4894,8 +4851,7 @@ mod cod4 {
 
     /// A round's winner off the team scores, [axis, allies], when it ended
     /// against those it started on: the side whose score rose more
-    /// (`sd_endGame` adds the round's 1), `draw` when neither rose more
-    /// (bot-objectives.md 10.26).
+    /// (`sd_endGame` adds the round's 1), `draw` when neither rose more.
     pub(super) fn round_winner(base: [i32; 2], end: [i32; 2]) -> &'static str {
         let [axis, allies] = [end[0] - base[0], end[1] - base[1]];
         match axis.cmp(&allies) {
@@ -5063,10 +5019,10 @@ mod cod4 {
             // (`Bot::tactics`); `CONVERGE=0`: no S&D defender leaves its
             // site for one under attack (`Bot::converge`); `LANES=0`: every
             // bot walks straight to its objective (`Bot::lanes`); `FAR=0`,
-            // `CUES=0`, `TRAVEL=0` turn off bot-objectives.md 14.1's rules,
-            // `CARRY=0` 14.11's; `ESCORT=1`, `ROUTE=1`, `HOLD=1` turn on
-            // 14.12's, `WATCH=1`, `CLOSE=1`, `NEAROUT=1` 14.13's, off by
-            // default.
+            // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
+            // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
+            // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
+            // `NEAROUT=1` the watch rules, off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [

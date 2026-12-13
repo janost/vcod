@@ -1,4 +1,4 @@
-//! A `ctf` carrier's run home (bot-objectives.md 14.12), experiments off
+//! A `ctf` carrier's run home, experiments off
 //! by default: the escorts the driver deals round him ([`deal_escort`],
 //! `Bot::ctf_escort`) and the edges near enemies his side saw of late and
 //! near the outposts by the flag he took, which his plan pays more on
@@ -21,7 +21,7 @@ const ESCORTS: usize = 3;
 const LEAD_AHEAD: f32 = 700.0;
 /// The others keep this far to his left and right, [`FLANK_BEHIND`] back
 /// from him against his way: most carriers fell to fire from behind or
-/// the side (bot-objectives.md 14.12).
+/// the side.
 const FLANK_SIDE: f32 = 200.0;
 const FLANK_BEHIND: f32 = 200.0;
 /// His way: toward the point this far along his path.
@@ -30,7 +30,7 @@ const HEADING_AHEAD: f32 = 200.0;
 /// falls back on the carrier.
 const FLANK_SNAP: f32 = 128.0;
 /// Within this of his goal the carrier needs no escort: he waits in
-/// cover there, or captures (14.11).
+/// cover there, or captures.
 const ESCORT_HOME: f32 = 800.0;
 
 /// A side's sighting of an enemy marks the graph round it this long, ms.
@@ -128,7 +128,7 @@ pub(super) fn deal_escort<W: BotWorld>(
         near.truncate(ESCORTS);
         // With our flag home and two or more holding it, the one of them
         // nearest the carrier walks out to meet him: half the carries had
-        // no teammate within 500 units (bot-objectives.md 14.12).
+        // no teammate within 500 units.
         let mut holders: Vec<(f32, usize)> = views
             .iter()
             .filter(|(s, v)| *s != k && mine(*s) && v.playing && !v.dead && on(*s))
@@ -168,8 +168,7 @@ pub(super) fn deal_escort<W: BotWorld>(
     }
 }
 
-/// A side's `ctf` flag taken from home and carried (bot-objectives.md
-/// 14.13): when, where it stood, the graph's way from there to the
+/// A side's `ctf` flag taken from home and carried: when, where it stood, the graph's way from there to the
 /// carrier's goal, and the guards [`deal_take`] keeps on it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Take {

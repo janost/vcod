@@ -6,7 +6,7 @@ use super::*;
 mod uo;
 
 /// The S&D objective bookkeeping; one life is one round, so a death
-/// starts it over (docs/research/bot-objectives.md).
+/// starts it over.
 #[derive(Default)]
 pub(super) struct Objective {
     /// Sites given up on this life; the site is `(rank + pick) % sites`.
@@ -49,10 +49,10 @@ pub(super) struct Objective {
     ctf_back: bool,
 }
 
-/// Where a guard's posts stand (bot-objectives.md 14.1).
+/// Where a guard's posts stand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GuardHold {
-    /// Round the objective, as section 13 deals them.
+    /// Round the objective, as the guards' posts deal them.
     Near,
     /// Out on the ways in, with at most one teammate near the objective;
     /// cues pull a share back ([`Bot::far`], [`Bot::cues`]).
@@ -115,7 +115,7 @@ pub(super) enum ObjTarget {
     /// between the two goals.
     Sweep([f32; 3]),
     /// Fire rockets at a `bas` base: walk toward it, and from where a shot
-    /// bursts at it (`aim`) stand and fire (bot-objectives.md 7.2).
+    /// bursts at it (`aim`) stand and fire.
     Breach {
         base: [f32; 3],
         stand: Option<[f32; 3]>,
@@ -140,8 +140,7 @@ const DEFUSE_CLOSE: f32 = 16.0;
 const DEFUSE_CLOSE_TICKS: u32 = 100;
 const GUARD_RADIUS: f32 = 250.0;
 /// An escort this near the carrier it keeps by steps off: standing at his
-/// next node on a stair it held mp_carentan's carrier upstairs for 75 s
-/// (bot-objectives.md 4.2).
+/// next node on a stair it held mp_carentan's carrier upstairs for 75 s.
 const ESCORT_CLEAR: f32 = 80.0;
 /// Ticks a bot that walked out its plan to an objective's point may go
 /// without coming [`SHORT_GAIN`] nearer it before it gives the point up
@@ -313,7 +312,7 @@ impl Bot {
     /// nearer in [`SHORT_TICKS`]. The marker is the mean of where it was
     /// and where its player stands (`bel.gsc` 1588-1603), so it can hang
     /// over a drop or sit in a wall, off the graph; the hunter walked at
-    /// it until it moved again (bot-objectives.md 5.2).
+    /// it until it moved again.
     pub(super) fn marker_short(
         &mut self,
         view: &BotView,
@@ -385,8 +384,7 @@ impl Bot {
     /// in [`SHORT_TICKS`]. The point then reads as a guard round it for
     /// [`SHY_TICKS`]. A plan's end short of a point no node reaches is the
     /// node nearest it, and from there the bot walked at the point into a
-    /// wall or a teammate standing on it for the rest of the round
-    /// (bot-objectives.md 12.19).
+    /// wall or a teammate standing on it for the rest of the round.
     pub(super) fn track_reach(&mut self, view: &BotView) {
         if let Some((at, left)) = self.obj.shy {
             self.obj.shy = (left > 1).then_some((at, left - 1));
@@ -868,7 +866,7 @@ impl Bot {
     /// once there, until the contest ends or it leaves the zone. On
     /// mp_backlot's L-shaped `koth` room an axis and an allies bot each
     /// held a leg of it for the rest of the match, the axis one in the
-    /// door its teammates queued behind (bot-objectives.md 12.6).
+    /// door its teammates queued behind.
     fn sweep_contested(&mut self, view: &BotView) {
         let Some(UoView::Dom(d)) = view.uo.as_ref() else {
             self.obj.sweep = None;
@@ -1740,7 +1738,7 @@ mod tests {
 
     /// A dropped objective whose trigger's middle is buried in a brush:
     /// with time on its clock, both sides wait where it goes back to
-    /// (mp_pavlov seed 11, bot-objectives.md 4.2.2).
+    /// (mp_pavlov seed 11).
     #[test]
     fn a_buried_objective_is_awaited_at_its_start() {
         let home = [-2000.0, 0.0, 72.0];
@@ -1758,7 +1756,7 @@ mod tests {
 
     /// Each tap that took nothing moves to the next side whose eye sees the
     /// pickup's middle, skipping the rest; with none seen, every side in
-    /// turn (bot-objectives.md 4.2.2).
+    /// turn.
     #[test]
     fn the_taps_go_round_the_sides_that_see_the_pickup() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2148,7 +2146,7 @@ mod tests {
 
     /// A `ctf` carrier alone on his side has nobody to bring his flag
     /// back: he goes after it himself, from any distance, and after their
-    /// carrier, seen, else between the two goals (bot-objectives.md 14.15).
+    /// carrier, seen, else between the two goals.
     #[test]
     fn a_lone_ctf_carrier_goes_for_his_own_flag() {
         let mut bot = Bot::new("axis", true, 1);

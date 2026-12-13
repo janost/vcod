@@ -1,5 +1,5 @@
 //! Guard posts: where a team's bots stand round an objective they guard,
-//! hold or wait at (docs/research/bot-objectives.md 13.2). The driver
+//! hold or wait at. The driver
 //! surveys an objective once per graph ([`survey`]): the graph nodes round
 //! it with a line to it, each scored by how many of the ways in
 //! ([`Survey::approaches`]) a crouched body there hides from. Once a tick,
@@ -261,7 +261,7 @@ const DETOUR_HOPS: u32 = 12;
 /// meets, flat and within a standing height, have far ends that do not
 /// all reach the first of them in [`DETOUR_HOPS`] without those edges. A
 /// guard posted in mp_rocket's `re` document room's door held his
-/// teammates in the room behind him (bot-objectives.md 4.2.1).
+/// teammates in the room behind him.
 pub(crate) fn closes_way(g: &NavGraph, p: Vec3) -> bool {
     use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND};
     let half = 2.0 * HALF_WIDTH;
@@ -412,7 +412,7 @@ pub fn survey(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> S
     }
 }
 
-/// Outposts (bot-objectives.md 14.1): posts out on the ways in, from
+/// Outposts: posts out on the ways in, from
 /// [`OUT_NEAR`] along the graph to a far edge that grows with how far the
 /// graph runs from the objective ([`OUT_REACH_SHARE`] of it, between
 /// [`OUT_FAR_MIN`] and [`OUT_FAR_MAX`]).
@@ -431,7 +431,7 @@ pub struct Band {
     pub share: f32,
 }
 
-/// Section 14's band.
+/// The band of a guard's post out on the ways in.
 pub const OUT_BAND: Band = Band {
     near: OUT_NEAR,
     far_min: OUT_FAR_MIN,
@@ -439,7 +439,7 @@ pub const OUT_BAND: Band = Band {
     share: OUT_REACH_SHARE,
 };
 
-/// A `ctf` flag's with `Bot::ctf_near` (bot-objectives.md 14.13).
+/// A `ctf` flag's with `Bot::ctf_near`.
 pub const CTF_NEAR_BAND: Band = Band {
     near: 300.0,
     far_min: 600.0,
@@ -630,7 +630,7 @@ pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band:
 /// A lane is dealt to a bot this far or more from its objective, and only
 /// one whose way in it reaches in no more than [`LANE_DETOUR`] times the
 /// straight line (by straight lines); from [`TRAVEL_LANE_FAR`] with
-/// `Bot::travel` on (bot-objectives.md 14.1).
+/// `Bot::travel` on.
 pub const LANE_FAR: f32 = 1200.0;
 pub const TRAVEL_LANE_FAR: f32 = 700.0;
 pub const LANE_DETOUR: f32 = 1.3;
@@ -731,7 +731,7 @@ pub struct Rules {
     pub lane_taken: f32,
 }
 
-/// The posts round the objective (bot-objectives.md 13.2).
+/// The posts round the objective.
 pub const INNER: Rules = Rules {
     spread: &[SPREAD, 0.0],
     hold_ms: HOLD_MS,
@@ -741,7 +741,7 @@ pub const INNER: Rules = Rules {
     lane_taken: 0.0,
 };
 
-/// The outposts on the ways in (bot-objectives.md 14.1): teammates several
+/// The outposts on the ways in: teammates several
 /// hundred units apart on different lanes, held longer, the next one a
 /// short hop from the last.
 pub const OUTER: Rules = Rules {
@@ -774,7 +774,7 @@ pub struct Held {
     /// Posts dealt this life, the rotation's draw.
     pub turn: u32,
     /// The spread it was dealt at ([`Rules::spread`]): it is kept while
-    /// the teammates before it stand that far off (bot-objectives.md 4.2.7).
+    /// the teammates before it stand that far off.
     pub spread: f32,
     /// A post an enemy saw or shot the guard on, and when that runs out.
     pub burnt: Option<(Vec3, i32)>,
@@ -796,7 +796,7 @@ pub fn draw(slot: usize, round: u32, turn: u32) -> u64 {
 /// at least [`SPREAD`] from the others' and off its last. With more guards
 /// than posts that far apart, the rest share, and keep the shared post.
 /// A post `covered` names for a guard (one his follower keeps off) is
-/// neither dealt to nor kept by him (bot-objectives.md 10.20).
+/// neither dealt to nor kept by him.
 pub fn assign(
     survey: &Survey,
     key: Key,
@@ -930,8 +930,7 @@ pub struct Collapse {
     pub until: i32,
 }
 
-/// What pulls a side's guards of one objective back to it
-/// (bot-objectives.md 14.1).
+/// What pulls a side's guards of one objective back to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cue {
     /// A bot of the side sees an enemy within [`CUE_SEEN`] of it.

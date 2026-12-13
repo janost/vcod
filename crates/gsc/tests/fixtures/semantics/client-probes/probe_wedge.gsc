@@ -1,5 +1,5 @@
-//	Where a body comes to rest in a terrain crease on mp_hurtgen (bot
-//	navigation doc, section 3, "mp_hurtgen seed 43"). Under probe_teleport 1
+//	Where a body comes to rest in a terrain crease on mp_hurtgen.
+//	Under probe_teleport 1
 //	it respawns every allied player at each trial spot, at rest, 3 s apart,
 //	and logs the origin every frame for 2 s. Run by tools/run_probe.sh with a
 //	--probe-fall --probe-team allies client (standing still, or walking at

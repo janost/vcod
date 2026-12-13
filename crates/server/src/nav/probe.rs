@@ -27,7 +27,7 @@ const DROP_SAMPLE: f32 = 16.0;
 /// standing on a lip it overhangs is held by it.
 /// A floor too steep to stand on whose spot drains into a crease
 /// ([`Creases`]) reads as a drop that hurts: a body sent down it never
-/// comes out (mp_hurtgen's crease, bot-navigation.md 3, "mp_hurtgen's crease").
+/// comes out (mp_hurtgen's crease).
 pub(crate) fn drop_ahead(
     world: &CollisionWorld,
     p: Vec3,
@@ -62,7 +62,7 @@ pub(crate) fn drop_ahead(
     // point trace first, the capsule only where it finds no floor), and
     // one where the sweep stops: a body run at a wall ends up there, over
     // whatever lies before it (mp_ship's crow's nest plate, 11 units from
-    // the top's face across the hatch, bot-navigation.md 3, "2026-10-13d").
+    // the top's face across the hatch).
     let half = DROP_SAMPLE / 2.0;
     let last = (reach > WALL_NEAR && reach % half > 1.0).then_some(reach);
     let mut d = half;
@@ -196,7 +196,7 @@ pub(crate) fn wall_ahead(world: &CollisionWorld, p: Vec3, dir: Vec3) -> bool {
 /// reaches `top_z`: a jump from where it stands cannot stand it on a top
 /// that high. mp_rocket's jumps up to 379 at x 9024 set off from the gap
 /// floor under the ceiling at 442 east of x 9047, which stops a standing
-/// box at 372 (bot-navigation.md 3.13.85).
+/// box at 372.
 pub fn capped_under(world: &CollisionWorld, ps: &PlayerState, top_z: f32) -> bool {
     if top_z <= ps.origin.z {
         return false;
@@ -212,7 +212,7 @@ pub fn capped_under(world: &CollisionWorld, ps: &PlayerState, top_z: f32) -> boo
 /// body speeding up from rest covers half again what its velocity says,
 /// and a bot that runs faster than the walk's body (`weapons`' move
 /// scale) walked off mp_depot's step to the documents' crate a tick
-/// before the lip read (bot-navigation.md, "Jumps").
+/// before the lip read.
 pub fn lip_ahead(
     world: &CollisionWorld,
     ps: &PlayerState,
@@ -266,8 +266,7 @@ const UNPIN_GRADE: f32 = 0.75;
 /// step of the floors between the body and `to` and off `hazards`. A body
 /// at rest in a crease where two faces meet does not move at all toward a
 /// point a few degrees past one of them, and the same run with a running
-/// start slides through (mp_ship's corner at x 5375.1, bot-navigation.md
-/// 3, "the push-off, the unpin and the slope"). A waypoint down or up a stair counts as the body's floor
+/// start slides through (mp_ship's corner at x 5375.1). A waypoint down or up a stair counts as the body's floor
 /// when the rise is a walkable one: mp_uo_stanjel's stair turn at
 /// (711, 235, 246) pins a body on the newel's corner, slower every tick.
 pub fn unpin_yaw(
@@ -354,7 +353,7 @@ const PUSH_OFF_TICKS: usize = 40;
 /// it (cod11-mantle.md, "The ladder yaw cap"). A ladder
 /// move climbs and strafes along the face but never steps off it, so a
 /// floor behind the climber is left only by the jump, and the jump alone
-/// carries a body about 60 units out (bot-navigation.md 3, "the push-off, the unpin and the slope", the
+/// carries a body about 60 units out (the
 /// ladder at (2150, -214)).
 pub fn push_off(
     world: &CollisionWorld,
@@ -629,8 +628,7 @@ mod tests {
     /// mp_rocket's gap at 338 under the doorway west of the room: east of
     /// x 9047 the ceiling at 442 stops a standing box at 372, under the
     /// wall tops at 379 either side; at x 9017, where the graph's walk
-    /// jumps against the face, the box rises clear (bot-navigation.md
-    /// 3.13.85).
+    /// jumps against the face, the box rises clear.
     #[test]
     fn rockets_gap_under_the_ceiling_caps_a_jump_up_to_379() {
         let Some(world) = map_world("mp_rocket") else {

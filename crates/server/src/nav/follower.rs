@@ -24,12 +24,11 @@ const GOAL_FLOOR: f32 = vcod_common::pmove::VIEW_STAND;
 /// [`NavGraph::goal_node`] weighs height four times: a gunshot heard chest
 /// high over UO mp_arnhem's floor at (-1874, 488, 54) mapped to a top 113
 /// across and 42 up, level with the chest, a dead end a bot jumped onto,
-/// walked off and planned back to (bot-navigation.md 3.13.57). The guard
+/// walked off and planned back to. The guard
 /// post the bot was dealt (`post`, a node) is its own floor where the floor
 /// reads more than a jump under it: from the post at (-2160, -1101, 78) on
 /// CoD4 mp_strike a point trace reads the street 52 under it, the plan
-/// ended there and the bot walked at the post it could not climb to
-/// (bot-navigation.md 3.13.68).
+/// ended there and the bot walked at the post it could not climb to.
 fn goal_floor(world: Option<&CollisionWorld>, p: [f32; 3], post: Option<[f32; 3]>) -> [f32; 3] {
     let floor = world
         .and_then(|w| floor_under(w, Vec3::from(p), GOAL_FLOOR))
@@ -91,12 +90,12 @@ pub const LEAP_FOOT: f32 = 12.0;
 
 /// A jump edge's top counts as reached only within this of its height:
 /// under a stair step and under mp_ship's hull beam's bevel, which a body
-/// rests on 15.9998 under the top (bot-navigation.md 3.13.94); over the
+/// rests on 15.9998 under the top; over the
 /// slack a slope leaves.
 pub(super) const JUMP_PASS: f32 = 15.0;
 
 /// A node the next edge drops more than a step from counts as reached only
-/// within this of its height (bot-navigation.md, 3, "the hull beam").
+/// within this of its height.
 const DROP_PASS: f32 = 8.0;
 
 /// What a [`super::Edge::risky`] drop adds to a plan's cost: a long way round
@@ -104,16 +103,15 @@ const DROP_PASS: f32 = 8.0;
 pub(super) const RISK_COST: f32 = 4000.0;
 
 /// What a teammate's path costs another plan over its length, on top of
-/// the length: a way round up to this much longer is taken instead
-/// (bot-objectives.md 9.1).
+/// the length: a way round up to this much longer is taken instead.
 pub const CROWD_COST: f32 = 1.0;
 
 /// [`CROWD_COST`] for an S&D or `re` flanker on the main group's paths: a way
-/// round up to this much longer again is taken (bot-objectives.md 9.1).
+/// round up to this much longer again is taken.
 pub const FLANK_COST: f32 = 4.0;
 
 /// [`CROWD_COST`] for a `ctf` carrier on the edges near enemies his side
-/// saw of late (bot-objectives.md 14.12).
+/// saw of late.
 pub const DANGER_COST: f32 = 2.0;
 
 /// How far aside of a drop's node [`NavGraph::mark_risky`] walks it again.
@@ -169,7 +167,7 @@ const HEAD_ON: f32 = 2.0 * ABREAST_HEIGHT;
 /// [`falls`]: 480 on CoD1; a hurt bot's is shorter, [`fall_that_kills`]):
 /// off a shorter one a whole body slides off a climber's head and lives,
 /// and turning back held two bots at mp_ship's hold ladder (3369, -379)
-/// for 12 s (bot-navigation.md 3, "the head-on ladder").
+/// for 12 s.
 pub(super) fn deadly_fall() -> f32 {
     falls().max
 }
@@ -298,8 +296,7 @@ impl Footing {
     /// The pace a walk from this body sets off at: the whole velocity on
     /// the ground, where a slope carries part of the run in z; flat off it.
     /// Flattened, the walk up mp_pavlov's slope at UO turned faster than
-    /// the bot and arrived where it fell (bot-navigation.md 3.13.26,
-    /// 3.13.34).
+    /// the bot and arrived where it fell.
     pub fn pace(&self) -> Vec3 {
         if self.on_ground && !self.on_ladder {
             self.velocity
@@ -372,7 +369,7 @@ pub struct Follower {
     /// with [`Self::crowd`].
     pub noise: u64,
     /// Ticks before a `ctf` carrier's plan may be dropped again for a
-    /// sighting on its way ahead (`bots::driver`, bot-objectives.md 14.12).
+    /// sighting on its way ahead (`bots::driver`).
     pub danger_wait: u32,
     /// The guard post the bot was dealt (`BotView::guard_post`), a node:
     /// a point goal there maps from it ([`goal_floor`]). Set by the server
@@ -498,18 +495,17 @@ pub struct Follower {
     /// a hurt bot dies off a shorter ladder. `None` reads [`deadly_fall`].
     pub fall_kills: Option<f32>,
     /// pmove's climb is under way: no plan starts until it lands, since a
-    /// plan from mid-climb starts at the foot (bot-navigation.md 3.15). Set
+    /// plan from mid-climb starts at the foot. Set
     /// by the driver per tick.
     pub climbing: bool,
     /// The brain's keys are off the path (a held cover spot, the fight's
     /// footwork): no progress is judged, so the edge under way is not given
-    /// up for standing still (bot-navigation.md 3.13.100, 3.13.101). Set by
+    /// up for standing still. Set by
     /// the driver per tick.
     pub keys_off: bool,
     /// A mantle edge whose landing lies past [`OFF_PATH_STEPS`] is still
     /// followed: the probe's climb ends where the body comes down, which
-    /// on CoD4's mp_crash rubble at (291, -1439, 84) is 162 across
-    /// (bot-objectives.md 12.4). Set by the driver per game.
+    /// on CoD4's mp_crash rubble at (291, -1439, 84) is 162 across. Set by the driver per game.
     pub long_mantles: bool,
     /// A waypoint up to [`REACH`] past [`OFF_PATH_STEPS`] is still on the
     /// path: a body passes an edge's foot from up to [`REACH`] short of
@@ -622,7 +618,7 @@ impl Follower {
 /// ([`Follower::penned`]): the nodes its search reached and the
 /// [`Follower::blocked`] it ran under. A found plan that starts inside it
 /// keeps it, so a way out over an expired dead edge does not reset the
-/// stranded bot's wait for its `kill` (bot-navigation.md 3.13.29).
+/// stranded bot's wait for its `kill`.
 #[derive(Clone)]
 struct Pen {
     nodes: Vec<u32>,
@@ -686,13 +682,12 @@ impl Follower {
     /// Where a body on the ground with no waypoint this tick comes to rest
     /// while the next plan is searched for: the last waypoint, when it
     /// stands within [`WAIT_REACH`] on the body's floor, for up to
-    /// [`WAIT_TICKS`] (bot-navigation.md 3, "the mast platform's ledges"). Not while the follower
+    /// [`WAIT_TICKS`]. Not while the follower
     /// rests on purpose: a body stuck before its first node is left to its
     /// own unstick. Round a body in the way, where it stands.
     pub fn rest_point(&self, at: [f32; 3], body: Footing) -> Option<[f32; 3]> {
         // The plan round a body in the way ([`Self::bodies_in_way`]) is
-        // waited for where the body stands (bot-navigation.md, "The ship's
-        // leftovers", seed 1381).
+        // waited for where the body stands (seed 1381).
         if self.rest == 0
             && !self.shun.is_empty()
             && self.path.is_empty()
@@ -781,11 +776,9 @@ impl Follower {
             }
             Goal::To(p) => {
                 // A destination within reach of the point but a floor off the
-                // node a plan to it ends at is no longer the point's
-                // (bot-navigation.md, "The ship's leftovers"). A point
+                // node a plan to it ends at is no longer the point's. A point
                 // farther off the graph than `RETARGET` moves only with the
-                // node it maps to (bot-navigation.md, "A goal far off the
-                // graph, the ladders again, 2026-11-14").
+                // node it maps to.
                 let q = goal_floor(world, p, self.post);
                 let target = g.goal_node(q).map(|t| g.nodes[t as usize]);
                 let off = |d: u32| {
@@ -802,7 +795,7 @@ impl Follower {
                     // two from mp_cassino's stair at (1440, -700, 24)
                     // flipped the goal and back, each replan started at
                     // the node behind the body, and the bot paced the
-                    // step for 12 s (seed 17, bot-navigation.md "Jumps").
+                    // step for 12 s (seed 17).
                     let back = self
                         .parked
                         .take()
@@ -844,7 +837,7 @@ impl Follower {
         // 204 went back up mp_ship's shelf ladder at (5352, -70) to the
         // same slot, and bots looped ladder, shelf, slot and ledge for 12 s
         // and more; the goal had often moved in the air, so the plan under
-        // way on landing was another (bot-objectives.md 14.9).
+        // way on landing was another.
         if let Some((a, b)) = drop_landed {
             self.avoid_edge(a, b);
             self.avoid_edge(a, b);
@@ -869,7 +862,7 @@ impl Follower {
         // destination, unless that node is an end of a climb there. Begun in
         // the air beside mp_ship's ladder at x 3354, a plan started at the
         // crate at (3425, -448, 134), 60 off the rungs, and the bot climbed
-        // and let go of them for it for 90 ticks (bot-navigation.md 3.13.32).
+        // and let go of them for it for 90 ticks.
         if body.on_ladder
             && !body.on_ground
             && !self.on_rungs
@@ -891,7 +884,7 @@ impl Follower {
             // start at the body's own pace too: from rest in mp_ship's
             // crease at (2189, -290, -48) only a jump gets out, and the
             // walk's running start sent the bot at the rib's node 43 off
-            // again (bot-navigation.md 3.13.69).
+            // again.
             let pace = self.stuck_start.then(|| body.pace());
             self.path = self.plan(g, world, goal, here, pace, budget, rand)?;
             self.next = 0;
@@ -899,8 +892,7 @@ impl Follower {
             self.idle = 0;
             // A plan for a moved goal that sets off along the edge the one
             // it replaced was under way on keeps that edge's progress: sent
-            // back to the foot each time, a chase never gave the edge up
-            // (bot-objectives.md 4.2.4).
+            // back to the foot each time, a chase never gave the edge up.
             if let Some(k) = self.parked.as_ref().filter(|k| {
                 clock - k.at <= PARK_TICKS
                     && k.next > 0
@@ -917,12 +909,11 @@ impl Follower {
         // body is already on it: head for the other end. Heading for the
         // start first, a bot halfway up mp_ship's hold ladder at (3370,
         // -380) whose goal flipped between two plans went down for one and
-        // up for the other, over and over (bot-combat.md 17.2). So too when
+        // up for the other, over and over. So too when
         // the plan steps from that end to another of the ladder's and climbs
         // from there: from the foot (3370, 508, 56) of mp_ship's ladder at x
         // 3354 a plan went on to the foot beside it at (3392, 519, 56) and up
-        // to the head, and the bot climbed down, off and up again
-        // (bot-navigation.md 3.13.37).
+        // to the head, and the bot climbed down, off and up again.
         if body.on_ladder && self.next == 0 {
             let ends = g.ladder_ends(here);
             let climb = self
@@ -973,7 +964,7 @@ impl Follower {
                 && body.velocity.truncate().length() > CREEP_TOP_PACE;
             // A jump's top only once the jump is made: slowed onto from
             // across the gap, a body that fell short had no key to jump
-            // out by (bot-navigation.md 3.13.48).
+            // out by.
             let landed_top = !jump || self.jump_made(g, here);
             let foot = leap
                 || held
@@ -988,7 +979,7 @@ impl Follower {
             // A ladder's head only standing on it: the climb proved it facing
             // the rungs to the top, and a body that turns for the next node
             // on the rungs or in the air over the lip lets go of them
-            // (mp_ship's mast, section 3). A jump's top too: in the air
+            // (mp_ship's mast). A jump's top too: in the air
             // beside the ledge, under its floor, the jump is not yet made
             // (mp_ship's ledge at (3347, 250, 616)).
             // On the rungs, a node below only from its floor: the back
@@ -1004,7 +995,7 @@ impl Follower {
             // the next node in the air over a narrow shelf flies off its
             // side (mp_ship's shelf at (5384, -161, 396)), and one sliding
             // down terrain too steep to stand on turns off a patch it never
-            // landed on and slides on into mp_hurtgen's crease (section 3).
+            // landed on and slides on into mp_hurtgen's crease.
             // On the rungs, not a node more than a step below.
             let high = here.z > w.z + vcod_common::pmove::STEPSIZE;
             // A plan begun on the rungs starts at a ladder's end
@@ -1019,7 +1010,7 @@ impl Follower {
                     || (body.on_ladder && !(self.climbing(g) || jump || high || head_first)));
             // A ladder's foot is passed only on it, past cutting nothing:
             // the climb was proved from there, and a body beside the face
-            // heading for the head runs past the rungs (mp_ship, section 3).
+            // heading for the head runs past the rungs (mp_ship).
             let rung = self.rising(g);
             // Nor is a jump's top cut past: a body still in the air beside
             // it is nearer the next node too, and falls back to the foot.
@@ -1029,7 +1020,7 @@ impl Follower {
             // behind the wall at y -333).
             // Nor a jump's foot: the jump was proved from there, and a body
             // that cut to its top from a ledge beside it jumped off that
-            // ledge (mp_ship's at (3468, -210, 798), section 3).
+            // ledge (mp_ship's at (3468, -210, 798)).
             let past = !foot
                 && !jump
                 && !rung
@@ -1044,7 +1035,7 @@ impl Follower {
                         // ladder at x 3696 a body 27 short of the head's exit
                         // at (3705, 85, 992) read as past it and ran straight
                         // for (3648, 71, 994), over the hatch, and fell back
-                        // down it (seed 1031, bot-navigation.md 3.7).
+                        // down it (seed 1031).
                         && world.is_none_or(|world| straight_floor(world, here, n))
                 });
             let reached = if foot {
@@ -1061,8 +1052,7 @@ impl Follower {
             // Short of the node with a pocket beside the run on from here:
             // close in on the node until the body stops closing on it. Turned
             // 18 off mp_cassino's (4944, -1433, 303) for the next node, bots
-            // fell into the roof dent's tail a unit off the line
-            // (bot-navigation.md 3.13.48).
+            // fell into the roof dent's tail a unit off the line.
             let closing = flat(w) + (w.z - here.z).abs() < self.best - 1.0;
             let onto = flat(w) < ARRIVE && !closing;
             let (reached, past) = if (reached || past)
@@ -1140,7 +1130,7 @@ impl Follower {
                 // A drop more than a step down whose walk on from rest on
                 // the node arrives is taken from rest there, as a fling is;
                 // any other edge, a level or rising one included, is avoided
-                // and planned round (bot-navigation.md 3, "2026-10-13d").
+                // and planned round.
                 let edge = (self.path[self.next], self.path[self.next + 1]);
                 if (flat(w) < ON_NODE || held) && here.z < w.z + ARRIVE {
                     let drop = g.nodes[edge.1 as usize].z < w.z - vcod_common::pmove::STEPSIZE;
@@ -1157,7 +1147,7 @@ impl Follower {
             // Taken as it is, but from at rest on the node: passed at the
             // pace that had it avoided, bots ran off the crow's nest's top
             // at (4928, 61, 1254) on a turn, over the spar at 1212 and down
-            // to the deck at 400 (bot-navigation.md 3, "2026-10-13d").
+            // to the deck at 400.
             if level
                 && (reached || past)
                 && planned_round
@@ -1196,8 +1186,7 @@ impl Follower {
                 Goal::To(p) => {
                     // A destination kept for a goal that moved within
                     // `RETARGET` can stand across a wall from the point:
-                    // plan on to the point's own node (bot-navigation.md
-                    // 3.13.13).
+                    // plan on to the point's own node.
                     if let Some(t) = self.walled_off(g, world, here, p) {
                         self.dest = Some(t);
                         return None;
@@ -1219,8 +1208,7 @@ impl Follower {
             // Fallen this far off the edge under way, still in the air: round
             // it, as a landing under it below plans. Planned again with it,
             // a bot ran off mp_ship's ledge at (7256, 237, 166) down the
-            // roof to the hull floor four times in 20 s (seed 125,
-            // bot-navigation.md 3.6).
+            // roof to the hull floor four times in 20 s (seed 125).
             if self.next > 0 && !self.climbing(g) && w.z - here.z > FELL_BELOW {
                 let edge = (self.path[self.next - 1], self.path[self.next]);
                 self.avoid_edge(edge.0, edge.1);
@@ -1250,8 +1238,7 @@ impl Follower {
         // through. mp_cassino's roof dent at (4948, -1413, 280), 23 under
         // the edge from (4938, -1393, 303) to (4991, -1440, 303), took a
         // bot whose next plan started at the nearest node, level with
-        // the dent's floor behind its wall, and held it 4 s (seed 25,
-        // bot-objectives.md 10.6). Plan again round the edge from a node
+        // the dent's floor behind its wall, and held it 4 s (seed 25). Plan again round the edge from a node
         // it walks or jumps to.
         if landed && self.next > 0 {
             let (a, b) = (self.path[self.next - 1], self.path[self.next]);
@@ -1269,7 +1256,7 @@ impl Follower {
         // jump over them: plan again from where it landed, the edge not
         // avoided here (a landing off the fall itself plans round it,
         // above). Within a jump of the top the body may still stand on the
-        // drop's own slope (bot-navigation.md 3, "master 1080e30d", seed 2245).
+        // drop's own slope (seed 2245).
         if body.on_ground
             && !body.on_ladder
             && self.next > 0
@@ -1285,7 +1272,7 @@ impl Follower {
         // Run off a drop and brought to a stop short of the lip on the
         // edge's top, where the run on from rest no longer lands: plan
         // round the edge, once per edge, or a plan with no way round takes
-        // it again from rest (bot-navigation.md 3, "master 7256c89c", the hold floor's
+        // it again from rest (the hold floor's
         // drop).
         if let Some(world) = world
             && body.on_ground
@@ -1337,7 +1324,7 @@ impl Follower {
         // over the one its walk set off from: the way on from here is
         // another. Held there for the jump again, a bot that jumped out of
         // mp_cassino's roof dent onto the roof waited out UO's penalty to
-        // drop back off it (bot-navigation.md 3.13.22).
+        // drop back off it.
         if self.jump_start
             && self.next == 0
             && body.on_ground
@@ -1362,7 +1349,7 @@ impl Follower {
                 // Either way the next plan starts at a node a walk from
                 // the body reaches: the nearest may stand across a wall
                 // (mp_cassino's slot at (945, -775, 64), seed 1 with no
-                // vehicles; its roof dent, seed 25, bot-objectives.md 10.6).
+                // vehicles; its roof dent, seed 25).
                 self.fell = true;
                 self.gave_up += 1;
                 if let Some(from) = self.next.checked_sub(1).map(|i| self.path[i]) {
@@ -1414,8 +1401,7 @@ impl Follower {
                 _ if self.on_rungs => g.nearest_ladder_end(here),
                 // Nor from a node a parked vehicle stands over, nor one the
                 // body's capsule does not sweep straight to: past a wall
-                // every new goal's plan pressed at it (bot-navigation.md
-                // 3.13.1).
+                // every new goal's plan pressed at it.
                 Some(w)
                     if std::mem::take(&mut self.fell)
                         || g.off_floor(here)
@@ -1434,7 +1420,7 @@ impl Follower {
                             self.jump_start = out == Some(true);
                             self.start_z = here.z;
                             boxed = (out.is_none() && !self.airborne).then_some(here);
-                            // Picked in the air, no walk proved it (bot-navigation.md 3.13.51).
+                            // Picked in the air, no walk proved it.
                             self.proved_start = out.is_some() || !self.airborne;
                             n
                         })
@@ -1574,8 +1560,7 @@ impl Follower {
     /// current waypoint and sent it on an unstick spell: plan round the
     /// edge under way. The spell runs the body off the path, and the plan
     /// from where it ends took the same edge back into the same trap
-    /// (mp_ship's hold crates at (2234, 494, -42), bot-navigation.md
-    /// 3, "seven fixes").
+    /// (mp_ship's hold crates at (2234, 494, -42)).
     pub fn stuck(&mut self) {
         if let Some(from) = self.next.checked_sub(1).and_then(|i| self.path.get(i))
             && let Some(&to) = self.path.get(self.next)
@@ -1630,7 +1615,7 @@ impl Follower {
     /// read as arriving by a floor 3 under the ledge that the bot's own
     /// fall missed; held at every creep's top, bots slowed onto mp_ship's
     /// lip node (5402, 321, 344) from 8 over it and bounced off the stair
-    /// below (bot-navigation.md 3.3).
+    /// below.
     fn creep_top(&mut self, world: &CollisionWorld, g: &NavGraph) -> bool {
         if !self.creeps_off(world, g) {
             return false;
@@ -1648,8 +1633,7 @@ impl Follower {
     /// node (3399, -380, 320) at 180 units/s, bound back east down the
     /// drop to (3429, -417, 137), and ran off the lip a unit past the node
     /// into the ladder shaft at x 3354; passed within reach and found not
-    /// to hold from there, the node was closed on too late to stop
-    /// (bot-navigation.md 3.13.37). Only on the node's floor: held from a
+    /// to hold from there, the node was closed on too late to stop. Only on the node's floor: held from a
     /// step under it, bots stood still under mp_dawnville's (-1631,
     /// -18295, 92) and never went up.
     fn rest_top(
@@ -1679,7 +1663,7 @@ impl Follower {
     /// ([`Self::edge_holds`]). Walked once per edge. Not the back down a
     /// ladder whose fall kills, which [`Self::back_face`] takes: held on
     /// mp_ship's crow's nest head, a bot stood on the plate, left it and
-    /// fell off the nest's rim (bot-navigation.md 3.13.37).
+    /// fell off the nest's rim.
     fn lip_rests(&mut self, world: &CollisionWorld, g: &NavGraph) -> bool {
         let (Some(&a), Some(&b)) = (self.path.get(self.next), self.path.get(self.next + 1)) else {
             return false;
@@ -1706,7 +1690,7 @@ impl Follower {
     /// a bot that came onto mp_ship's stair top (5402, 321, 344) off the
     /// deck at 190 units/s, across the jump over the rail to (5404, 354,
     /// 204), slid on down the stair, jumped against the rail at 328 and
-    /// pressed it with its jump spent (bot-navigation.md 3.13.37). Walked
+    /// pressed it with its jump spent. Walked
     /// once per edge.
     fn jumps_down(&mut self, world: &CollisionWorld, g: &NavGraph) -> bool {
         let (Some(&a), Some(&b)) = (self.path.get(self.next), self.path.get(self.next + 1)) else {
@@ -1742,7 +1726,7 @@ impl Follower {
     /// stands too far over it to pass it ([`Self::pass_rise`]). Let go 6
     /// short on the step over mp_arnhem's stair lip (246, 1824, 152), a bot
     /// came to rest 12 over the node and neither walked on nor passed it
-    /// until the plan was dropped (bot-navigation.md 3.13.99).
+    /// until the plan was dropped.
     pub fn stops_on(&self, g: &NavGraph, here: Vec3) -> bool {
         self.holding(g)
             && (self.held.is_some_and(|e| self.jump_down == Some((e, true)))
@@ -1757,8 +1741,7 @@ impl Follower {
     /// stands on the way back up to it (`others`, every other player off a
     /// ladder). Walked back up, a bot that ran off mp_arnhem's shelf over
     /// the stair lip (246, 1824, 152) met the next runner coming down,
-    /// and one of them planned round the long way (bot-navigation.md
-    /// 3.13.112). With the way back clear the body still walks back.
+    /// and one of them planned round the long way. With the way back clear the body still walks back.
     pub fn overshot(
         &mut self,
         g: &NavGraph,
@@ -1836,11 +1819,10 @@ impl Follower {
     /// rest: where a stop helps. Held at every creep that misses off a
     /// turn, mp_ship's bots slowed onto its lip node (5402, 321, 344) and
     /// bounced off the stair below, and stalled about twice as long over
-    /// the sweep (bot-navigation.md 3.3). A body
+    /// the sweep. A body
     /// that comes onto it off a turn carries its pace over the lip and past
     /// the grab: mp_depot's thin ledges at (-2749, -1281, 326) and
-    /// (-2755, -1150, 326), 182 under the roof (bot-navigation.md
-    /// 3, "2026-10-12i"). So is a creep that arrives only from rest: the back down
+    /// (-2755, -1150, 326), 182 under the roof. So is a creep that arrives only from rest: the back down
     /// off mp_ship's mast head (3675, -95.1, 1147.1) on the spar beside the
     /// rungs' top. Walked once per edge.
     fn creeps_off(&mut self, world: &CollisionWorld, g: &NavGraph) -> bool {
@@ -1899,8 +1881,7 @@ impl Follower {
     /// (`bots::Bot::steer`). Backed toward the foot, as the graph's walk
     /// did, it grabs mp_ship's crow's nest rungs only from a diamond about
     /// 4 units across round the head; a bot that came onto the head off
-    /// the line, or along the rim, fell down the hatch past them
-    /// (bot-navigation.md 3, "master 33013a7f").
+    /// the line, or along the rim, fell down the hatch past them.
     pub fn back_face(&self, g: &NavGraph) -> Option<(f32, glam::Vec2)> {
         let i = self.next.checked_sub(1)?;
         let (head, foot) = (
@@ -1960,8 +1941,7 @@ impl Follower {
     /// stands on the ground more than a step under the top, past it. A jump at a
     /// `MANTLE_OVER` wall is a mantle, and whether it ends on the top or
     /// behind the wall turns on a few units along it; held to the top,
-    /// bots climbed mp_bloc's wall at (2212, -6672, 35) back and forth
-    /// (bot-navigation.md 3.13.105).
+    /// bots climbed mp_bloc's wall at (2212, -6672, 35) back and forth.
     fn carried_over(&self, g: &NavGraph, here: Vec3, body: Footing) -> bool {
         let Some((a, b)) = self.mantled.filter(|_| body.on_ground && !self.climbing) else {
             return false;
@@ -1996,8 +1976,7 @@ impl Follower {
     /// How far the plan runs on from `at` along a straight, level line of
     /// plain edges: every node within [`SPRINT_SLACK`] of the line from
     /// `at` to the last, each step under a stair's rise, no jump, leap or
-    /// risky edge. Where a United Offensive bot sprints (bot-navigation.md,
-    /// "Other rules"): the graph's walks ran at 190 units/s, and a sprint's
+    /// risky edge. Where a United Offensive bot sprints: the graph's walks ran at 190 units/s, and a sprint's
     /// 304 off a turn or a drop flies a body past what they proved.
     pub fn straight_run(&self, g: &NavGraph, at: Vec3) -> f32 {
         if self.arrived {
@@ -2046,7 +2025,7 @@ impl Follower {
     /// and it holds its key at the top through the air. Backed once the
     /// jump was made, bots that jumped from mp_ship's stair top at (5402,
     /// 321, 344) over the rail fell short of (5404, 354, 204) into the
-    /// crease at (5451, 354, 240) (bot-navigation.md 3.13.37).
+    /// crease at (5451, 354, 240).
     pub fn running_off(
         &mut self,
         g: &NavGraph,
@@ -2200,8 +2179,7 @@ impl Follower {
     /// rest on until it is ready: the graph's walk proved the edge with a
     /// full jump to hand. A bot that jumped onto
     /// mp_depot's crate at (-2275, 131, 46) ran on for the rim at 66 with
-    /// the jump refused and off the crate's edge into the open crate below
-    /// (bot-navigation.md 2.4).
+    /// the jump refused and off the crate's edge into the open crate below.
     pub fn jump_wait(&self, g: &NavGraph, at: [f32; 3], ps: &PlayerState) -> Option<[f32; 3]> {
         if !self.jumping(g) || !ps.on_ground || ps.on_ladder || jump_ready(ps) || self.jump_spent()
         {
@@ -2216,7 +2194,7 @@ impl Follower {
         // Landed on the top's own floor nearer it than the foot: the jump
         // is made. Sent back to a foot level with its top, across mp_rocket's
         // pit at (9196, 5930, 338) a bot walked off the ledge it had just
-        // jumped onto (bot-navigation.md 3.16).
+        // jumped onto.
         if self.jump_made(g, at.into()) {
             return None;
         }
@@ -2228,7 +2206,7 @@ impl Follower {
         // a jump from, it waits where it stands: the walk jumped from up
         // there too, and one sent back down off mp_cassino's ledge at
         // (3667, -1240, 128) jumped again from the foot 53 under the top,
-        // into the penalty, and back for good (bot-navigation.md "Jumps").
+        // into the penalty, and back for good.
         let ledge = rise > ARRIVE && top.z - at[2] > vcod_common::pmove::STEPSIZE;
         Some(if ledge { at } else { foot.into() })
     }
@@ -2246,7 +2224,7 @@ impl Follower {
     /// [`Self::jump_wait`]). On mp_chateau's stair the walk's jump falls
     /// back as the bot's does and it walks on up the step at 159; the bot
     /// jumped again off the ledge it landed on, or was held on the foot
-    /// for another, and never took the step (bot-navigation.md 3.13.22).
+    /// for another, and never took the step.
     pub fn took_off(&mut self, g: &NavGraph) {
         if self.jumping(g)
             && let Some(e) = self.edge_under_way()
@@ -2259,8 +2237,7 @@ impl Follower {
     /// than the top, is jumped again: from there no walk reaches the sill,
     /// unlike [`Self::took_off`]'s stair. At mp_arnhem's window at (-2305,
     /// -648), two teammates spent their jumps beside the jamb and pressed
-    /// the sill's face until the edge was given up (bot-navigation.md
-    /// 3.13.108).
+    /// the sill's face until the edge was given up.
     fn fell_back(&mut self, g: &NavGraph, here: Vec3) {
         let Some((a, b)) = self.edge_under_way().filter(|e| self.jumped == Some(*e)) else {
             return;
@@ -2314,12 +2291,12 @@ impl Follower {
     /// counts toward the stall ([`STUCK_TICKS`]) only past that many such
     /// ticks on the edge. Counted, a jump that fell back under UO's penalty
     /// gave its edge up on the foot before the jump was ready again, on
-    /// mp_chateau's stair three edges in a row (bot-navigation.md 3.13.22).
+    /// mp_chateau's stair three edges in a row.
     /// Held there, the body sets off from rest on the foot, where the graph
     /// proved the jump, not at the pace [`Self::walked_jump`]'s walk on ran
     /// without it: so it jumps. Still uncued after the hold, a bot on
     /// mp_ship's stair at (2820, 32, 504) walked off the step it stood on
-    /// and stalled under the top (bot-navigation.md 3.13.42).
+    /// and stalled under the top.
     pub fn held_for_jump(&mut self) {
         let Some(edge) = self.edge_under_way() else {
             return;
@@ -2344,7 +2321,7 @@ impl Follower {
     /// -1338, 295) to (4938, -1393, 303) clears the trench at 256 between
     /// them only so: a UO bot that waited out the penalty there walked
     /// into the trench and jumped at the roof's face 47 over it until it
-    /// gave up (bot-objectives.md 10.6). An edge already avoided had no
+    /// gave up. An edge already avoided had no
     /// way round and is waited on. A jump start has no edge and is kept.
     pub fn rest_jump_fails(
         &mut self,
@@ -2403,8 +2380,7 @@ impl Follower {
     /// skipped within [`PULL_SLACK`] steps of the line, on the ground
     /// past the plan's first node. While a pulled waypoint is ahead the
     /// straight line to it is checked again every tick; a failed check
-    /// falls back to the furthest skipped node it still reaches
-    /// (bot-navigation.md, "String-pulling").
+    /// falls back to the furthest skipped node it still reaches.
     fn pull(&mut self, g: &NavGraph, world: Option<&CollisionWorld>, here: Vec3, body: Footing) {
         let Some(world) = world else {
             return;
@@ -2559,12 +2535,11 @@ impl Follower {
     /// round and failed again: no plan takes it until it expires. Taken
     /// again and again, a bot paced the slalom on mp_ship's deck at (3565,
     /// 95, 352) for most of a UO match: its way out north is proved only
-    /// with a running start, and no turn into it gives one
-    /// (bot-combat.md 17.1).
+    /// with a running start, and no turn into it gives one.
     fn avoid_edge(&mut self, a: u32, b: u32) {
         // A plan parked through it is no plan round it: taken up when the
         // goal came back, it led a bot down mp_ship's slot drop again 5 s
-        // after the drop was avoided (bot-objectives.md 14.9).
+        // after the drop was avoided.
         if self
             .parked
             .as_ref()
@@ -2723,7 +2698,7 @@ mod tests {
 
     /// No plan starts while pmove's climb is under way: from mid-climb the
     /// nearest node is the foot, and a plan from there walked the bot back
-    /// off mp_crash's ledge (bot-navigation.md 3.15). Landed on top, it
+    /// off mp_crash's ledge. Landed on top, it
     /// plans from there.
     #[test]
     fn no_plan_starts_mid_climb() {
@@ -2759,8 +2734,7 @@ mod tests {
 
     /// A jump onto a thin wall's top that pmove's climb carries over to the
     /// floor behind: the top is never stood on, so the plan starts again
-    /// from where the body landed (mp_bloc's wall at (2212, -6672, 35),
-    /// bot-navigation.md 3.13.105).
+    /// from where the body landed (mp_bloc's wall at (2212, -6672, 35)).
     #[test]
     fn a_climb_carried_over_the_top_plans_again() {
         use crate::bots::Goal;
@@ -2942,7 +2916,7 @@ mod tests {
     /// Round only the edges that failed twice, the plan may take a risky
     /// drop: with the one plain way out of mp_ship's deck pocket at (3560,
     /// -60, 352) dead, plans with no drop failed and the bots stood there
-    /// 10 s a time (bot-navigation.md, "The ship's leftovers").
+    /// 10 s a time.
     #[test]
     fn a_plan_round_a_dead_edge_takes_a_risky_drop() {
         use crate::bots::Goal;
@@ -3006,7 +2980,7 @@ mod tests {
     /// A point farther off the graph than `RETARGET`, a noise in the air
     /// over a floor, keeps the plan to the node it maps to: read off the
     /// point it moved every tick and the plan was parked and swapped for
-    /// the last one each tick (bot-navigation.md "The ship's leftovers").
+    /// the last one each tick.
     #[test]
     fn a_goal_far_off_the_graph_keeps_its_plan() {
         use crate::bots::Goal;
@@ -3243,7 +3217,7 @@ mod tests {
     /// A row along +x with a jump up from node 2 to node 3. Under way on
     /// that jump and off to the side, nearer node 2, the bot's goal moves
     /// on: the new plan starts at node 2 and heads on for node 3, not back
-    /// to node 2 (mp_brecourt `re` seed 10, bot-objectives.md 4.2.4).
+    /// to node 2 (mp_brecourt `re` seed 10).
     #[test]
     fn a_plan_for_a_moved_goal_goes_on_along_the_edge_under_way() {
         use crate::bots::Goal;
@@ -3664,8 +3638,7 @@ mod tests {
     /// and from there the point can lie past a wall: the follower plans on
     /// to the point's own node round the wall's end, whether the path ends
     /// after the move or had ended before it. Walked at, the point held
-    /// bots against walls on mp_rocket and mp_pavlov (bot-navigation.md
-    /// 3.13.13).
+    /// bots against walls on mp_rocket and mp_pavlov.
     #[test]
     fn a_point_past_a_wall_from_its_destination_is_planned_to() {
         use crate::bots::Goal;
@@ -3713,8 +3686,7 @@ mod tests {
     /// A plan starts at the nearest node only where a body's capsule swept
     /// from the feet reaches it; past a wall it starts at a node a walk
     /// reaches. From the nearest, a bot in mp_cassino's slot at (945, -775,
-    /// 64) pressed at the wall on every plan a new goal asked for
-    /// (bot-navigation.md 3.13).
+    /// 64) pressed at the wall on every plan a new goal asked for.
     #[test]
     fn a_plan_starts_short_of_a_nearest_node_past_a_wall() {
         let world = vcod_common::collision::test_world(&[(
@@ -3740,8 +3712,7 @@ mod tests {
     /// A plan begun in the air whose start no walk reaches starts at the
     /// nearest node, and the body that lands more than a step under it
     /// plans again from the floor. Kept, bots under mp_ship's mast walked
-    /// at a node 496 over them until the plan gave up (bot-navigation.md
-    /// 3.13.51).
+    /// at a node 496 over them until the plan gave up.
     #[test]
     fn a_plan_begun_in_the_air_from_an_unwalked_start_plans_again_on_landing() {
         use crate::bots::Goal;
@@ -3782,7 +3753,7 @@ mod tests {
 
     /// A point goal heard chest high over a floor node maps to that node,
     /// not to a top beside it level with the chest (UO mp_arnhem's dead
-    /// end at (-1968, 425, 96), bot-navigation.md 3.13.57).
+    /// end at (-1968, 425, 96)).
     #[test]
     fn a_chest_high_point_goal_maps_to_the_node_on_the_floor_under_it() {
         use crate::bots::Goal;
@@ -3812,7 +3783,7 @@ mod tests {
     /// A guard post on a node over a gap maps to that node, not to the
     /// floor more than a jump under it a point trace from it falls to:
     /// CoD4 mp_strike's guard post at (-2160, -1101, 78) read the street
-    /// 52 under it (bot-navigation.md 3.13.68). Any other point goal
+    /// 52 under it. Any other point goal
     /// there still maps from that floor.
     #[test]
     fn a_guard_post_on_a_node_over_a_gap_maps_to_that_node() {
@@ -3853,7 +3824,7 @@ mod tests {
     /// Stuck short of a plan's first node, the nearest to the body but over
     /// a pit no walk crosses, the plan after the rest starts at a node a
     /// walk from the body reaches, not at the nearest again (mp_cassino's
-    /// slot at (945, -775, 64), bot-navigation.md 3.13.1).
+    /// slot at (945, -775, 64)).
     #[test]
     fn a_plan_stuck_short_of_its_first_node_starts_at_a_walked_node() {
         // Two ledges 64 up with a pit 78 wide between them: a body's capsule
@@ -3899,7 +3870,7 @@ mod tests {
     /// rib's node at (2214, -325, -48) sets off at the walk's running start
     /// and arrives, and from rest the bot never gets there. Stuck short of
     /// it, the next plan walks the start from the body at rest, where only
-    /// a jump arrives: its first leg is a jump (bot-navigation.md 3.13.69).
+    /// a jump arrives: its first leg is a jump.
     #[test]
     fn a_plan_stuck_short_of_its_first_node_walks_its_start_at_the_bodys_pace() {
         let Some(world) = map_world("mp_ship") else {
@@ -4614,8 +4585,7 @@ mod tests {
     /// The walks that prove a jump edge jump once and walk on from where
     /// the jump left them; on mp_chateau's stair the walk falls back and
     /// takes the step at 159. Jumped once on the edge, the bot neither
-    /// jumps again nor is held on the foot for the jump; a new plan may
-    /// (bot-navigation.md 3.13.22).
+    /// jumps again nor is held on the foot for the jump; a new plan may.
     #[test]
     fn a_jump_edge_is_jumped_once() {
         let (foot, top) = (Vec3::ZERO, Vec3::new(32.0, 0.0, 30.0));
@@ -4644,7 +4614,7 @@ mod tests {
 
     /// A crouched jump through a window that falls back onto its foot's
     /// floor is cued again; one that comes down nearer the top, or a plain
-    /// jump edge's, is not (bot-navigation.md 3.13.108).
+    /// jump edge's, is not.
     #[test]
     fn a_crouched_jump_fallen_back_on_its_foot_is_jumped_again() {
         use crate::bots::Goal;
@@ -4693,8 +4663,7 @@ mod tests {
 
     /// mp_arnhem's stair: a body that ran off the shelf over the lip and
     /// landed on the floor past it passes the lip while another body stands
-    /// on the way back up, and walks back to it otherwise
-    /// (bot-navigation.md 3.13.112).
+    /// on the way back up, and walks back to it otherwise.
     #[test]
     fn a_lip_flown_over_is_passed_while_a_body_stands_on_the_way_back() {
         let shelf = Vec3::new(0.0, 0.0, 200.0);
@@ -4728,7 +4697,7 @@ mod tests {
     /// mp_chateau's stair at UO: a jump that falls back lands with the
     /// stall count run partway and waits out the penalty on the foot. The
     /// ticks held there for the jump do not count until [`STUCK_TICKS`] of
-    /// them have (bot-navigation.md 3.13.22).
+    /// them have.
     #[test]
     fn a_jump_edge_held_for_its_jump_is_kept_through_the_hold() {
         use crate::bots::Goal;
@@ -4771,7 +4740,7 @@ mod tests {
     /// mp_cassino's roof dent at UO: a plan from the dent's floor at 280
     /// starts with a jump out; once the body has jumped out onto the roof
     /// at 303 the way to the start is another, and the plan is made again
-    /// rather than held there for the jump (bot-navigation.md 3.13.22).
+    /// rather than held there for the jump.
     #[test]
     fn a_jump_start_made_plans_again() {
         use crate::bots::Goal;
@@ -4848,7 +4817,7 @@ mod tests {
     /// A jump edge across a pit between two ledges level with each other:
     /// a body down on the top's ledge after the jump, its jump cooling
     /// down, walks on to the top; one on the foot's ledge still waits there
-    /// (mp_rocket seed 78, bot-navigation.md 3.16).
+    /// (mp_rocket seed 78).
     #[test]
     fn a_jump_over_a_pit_is_not_waited_on_from_its_top_ledge() {
         let (foot, top) = (
@@ -5133,8 +5102,7 @@ mod tests {
     /// A jump edge the walk on ran without its jump, where the body stops
     /// closing on the top: on mp_chateau's stair at UO, short of the step
     /// at (1056, 960, 172) that walk stepped up, a bot pressed the riser 29
-    /// under the top at rest with no jump until the plan gave the edge up
-    /// (bot-navigation.md 3.13.15). Cued again after `WALKED_JUMP_IDLE`
+    /// under the top at rest with no jump until the plan gave the edge up. Cued again after `WALKED_JUMP_IDLE`
     /// ticks without closing on it.
     #[test]
     fn a_jump_edge_walked_on_without_its_jump_cues_it_once_the_body_stops() {
@@ -5159,7 +5127,7 @@ mod tests {
     /// without its jump, the body then held on the foot for the jump to
     /// come ready: from rest there it jumps, as the graph proved the edge.
     /// Uncued, a bot on mp_ship's stair at (2820, 32, 504) walked off the
-    /// step north and stalled under the top (bot-navigation.md 3.13.42).
+    /// step north and stalled under the top.
     #[test]
     fn a_jump_edge_walked_on_is_cued_once_the_body_is_held_for_its_jump() {
         let mut g = NavGraph::from_parts(
@@ -5182,8 +5150,7 @@ mod tests {
     /// street at 11 is a stair: seed 23 left a Panzer IV parked at
     /// (450, -1099, 10.5) facing -79.6 with its collmap's rear over the
     /// stair, and a bot on the stair wedged between the stair's side and
-    /// the hull at (425.7, -957.5, 60.1) (bot-navigation.md, "Parked
-    /// vehicles"). The stair's nodes read as blocked, and the terrace is
+    /// the hull at (425.7, -957.5, 60.1). The stair's nodes read as blocked, and the terrace is
     /// hemmed in.
     #[test]
     fn a_tank_parked_over_cassinos_stair_blocks_its_nodes() {
@@ -5265,7 +5232,7 @@ mod tests {
     /// to (4896, -1384, 280). Each run passed a unit off the dent's tail and
     /// the bot fell in. With the dent within 2 units of the run on, the body
     /// closes on the node first; 18 off to the south nothing lies beside
-    /// the run, and the node is passed (bot-navigation.md 3.13.48).
+    /// the run, and the node is passed.
     #[test]
     fn a_node_with_a_pocket_beside_the_run_on_is_come_onto_first() {
         use crate::bots::Goal;
@@ -5319,8 +5286,7 @@ mod tests {
     /// takes from rest there. A bot on its way across, still on the foot's
     /// side, is not held for the top: slowed onto it from there, bots fell
     /// into the dent and jumped straight up out of it with no key, again
-    /// and again. On the top's floor past the dent it is (bot-navigation.md
-    /// 3.13.48).
+    /// and again. On the top's floor past the dent it is.
     #[test]
     fn a_jump_edges_top_is_held_only_once_the_jump_is_made() {
         use crate::bots::Goal;
@@ -5439,7 +5405,7 @@ mod tests {
     /// bot plans round the drop and not through it again for a while, even
     /// when its goal moved in the air and the plan under way on landing
     /// was another: from the ledge the plan went back up the shelf ladder
-    /// to the same slot (bot-objectives.md 14.9).
+    /// to the same slot.
     #[test]
     fn a_drop_landed_partway_down_is_not_taken_again() {
         let g = NavGraph::from_parts(

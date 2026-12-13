@@ -14,7 +14,7 @@ impl Bot {
             inner: 0.0,
             hold: GuardHold::Near,
         };
-        // Held from the ways in (bot-objectives.md 14.1).
+        // Held from the ways in.
         let far = |at: [f32; 3]| ObjTarget::Guard {
             at,
             inner: 0.0,
@@ -50,7 +50,7 @@ impl Bot {
                     }
                     // Alone there is no rest: after their carrier where
                     // he was seen, else between his goal and ours, where
-                    // a lone one hunting us comes (bot-objectives.md 14.15).
+                    // a lone one hunting us comes.
                     if c.alone {
                         return Some(match c.hunt {
                             Some(at) => ObjTarget::Chase(at),
@@ -135,7 +135,7 @@ impl Bot {
                 let (mine, theirs) = (side(true), side(false));
                 // A tank's driver breaches with its gun: the other side's
                 // standing base it has a shot at, else the nearest, driven
-                // to (bot-objectives.md 7.2, "Tanks").
+                // to.
                 if view.seat.is_some_and(|s| s.sight.is_some()) {
                     let standing = || theirs.iter().filter(|x| !x.breached);
                     if let Some(t) = standing().find(|x| x.shot.is_some()).or_else(|| {
@@ -211,8 +211,7 @@ impl Bot {
                 // room of a breached one, the one way a plant comes, else
                 // the one under fire, else one by rank. Sent to attack while
                 // none was breached, both sides shelled each other's empty
-                // bases from opposite ends of the map and seldom met
-                // (bot-objectives.md 10.19). One that does not shoot stops
+                // bases from opposite ends of the map and seldom met. One that does not shoot stops
                 // no plant there, and defused each charge the moment it was
                 // down for good: it attacks too, and defuses what it passes
                 // near.
@@ -277,8 +276,7 @@ impl Bot {
                     },
                     // Without one, a launcher lying about first: the one
                     // the walk to the stand bends least for, not the
-                    // nearest, often by the bot's own bases
-                    // (bot-objectives.md 10.21). Those in a standing base,
+                    // nearest, often by the bot's own bases. Those in a standing base,
                     // ours or theirs, lie behind its walls.
                     _ => {
                         let to = self.breach_stand(&mine, t).unwrap_or(t.at);

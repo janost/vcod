@@ -643,8 +643,16 @@ only yardstick.
   `DIGEST=1` is the check that a refactor moved no bot; `TICKSTATS=insns`
   and `SPIKE_MS` the tick's cost on a loaded machine (cod4-server-frame.md
   9.1); `VCOD_BOT_THREADS=1` runs the bots' pass serial, with the threaded
-  run's digests. `bot-combat.md` section 1 says what each printed number
-  means.
+  run's digests. Each match prints one line, then totals by team, by
+  skill and by arm. Kills, deaths, suicides and team kills, damage, time
+  to kill and accuracy come off the script's `logPrint` lines (`K;`,
+  `D;`, `W;`, `A;`) and the bots' bodies. `stalled` counts bot-ticks
+  whose last 12 s lie within 150 units of the first, as `ship_stalls`
+  does; `held` is the share where the bot held still on purpose. `ended`
+  counts matches that reached their end inside `TICKS`. A feature arm
+  (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is
+  `all`, `none`, `axis`, `allies` or `alt` (axis on odd seeds, allies on
+  even), and a one-sided run adds a row per arm.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
   per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
   position on the ground or a ladder, so where the fall began (`start`);
@@ -661,25 +669,25 @@ only yardstick.
   rider gets out. A clock counts once a contact spell, with a driver in the
   seat at that tick or the one before; the spot is the hull's origin then.
   These exits end a pin before the 12 s stall count sees it, so a vehicle
-  change can leave `stalled` alone (bot-navigation.md 3.13.84). The
+  change can leave `stalled` alone. The
   measurement scripts write them to `clocks.tsv` (`set key kind x y z`; a
   set counted with no clock has one `set - none 0 0 0` line), and
   `compare.sh` prints them per set, in total and per map, kind and 64-unit
   cell, base against new. A base without `clocks.tsv` gets the totals
   alone. The clocks are information; the merge rule does not read them.
-- A bot behaviour change reports its before and after on the same seeds in
-  `docs/research/bot-combat.md`.
+- A bot behaviour change reports its before and after on the same seeds,
+  map and gametype.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall
-  detector behind `bot-navigation.md`'s tables (`UO=1` for a UO server).
+  detector for the stall counts (`UO=1` for a UO server).
 - `--example nav_build` makes the build-time table (`UO=1`, `RULES=`,
   `GAME=cod4` for CoD4's graph over its clip map). Its `digest` matches
   across two builds only when they built the same graph: the check for a
   collision change meant to move no trace.
 - `bot_match VEHICLES=0|1` (UO) sets `vc_bot_vehicles` for every match.
   `--example bot_vehicles` (UO) plays each seed with bots' vehicles off and
-  on (`bot-objectives.md` 10.6); it stays for its columns and the stored
+  on; it stays for its columns and the stored
   baselines.
-- `bot-navigation.md`'s Build times set the census floors.
+- `nav_census`'s floors are the counts in `crates/server/tests/nav_census.rs`.
 
 ## Bot scenarios
 
@@ -687,8 +695,7 @@ A stall ticket's evidence is a scenario that stalls before the fix and gets
 through after, in seconds; `tmp/mg/measure.sh --canary` covers the rest.
 A replay line (`seed=`, below) plays the census match itself to the
 window's start, so it stalls as the census did whatever held the bot,
-moving teammates included, where most one-bot lines leave
-(bot-navigation.md 3.13.106). It costs the match's prefix, 6 to 22 s a
+moving teammates included, where most one-bot lines leave. It costs the match's prefix, 6 to 22 s a
 line on mp_arnhem, and a change that alters the match before the window
 makes it `Stale`: three bot fixes left 12 of 40 lines runnable. A replay
 line that runs and passes on the fix is the fix's evidence; one the fix
@@ -760,7 +767,7 @@ A line, `#` to the end a comment:
   `testing` feature it is `false`. A line that leaves with it has a stall
   that hangs on what the other bots do, so any change to the bots' play
   there frees it; a candidate rule counts for the lines it frees that the
-  control does not (bot-navigation.md 3.13.110). `--match --control` writes
+  control does not. `--match --control` writes
   it.
 - Neither within `ticks` is a stall. A bot that dies or stops playing ends
   `Out`, which is neither.
@@ -795,7 +802,7 @@ the `.out` beside the `.err`. CoD4's `STALL` lines carry no waypoint and
 stay unconverted.
 
 Most census stalls do not stall as one bot alone, with or without the
-state (bot-navigation.md 3.13.93, 3.13.95): run a generated batch, and the
+state: run a generated batch, and the
 `--goal replay` one, through `BOT_SCENARIOS=` and commit the lines that
 stall. The `--match` line of a stall none of them reproduces goes in as
 `expect=stall`. The fixing commit flips it to `expect=pass`, or drops it
@@ -805,7 +812,7 @@ when the fix leaves it `Stale`.
 
 A fix changes the match before most windows, so its census's lines go
 `Stale`. A candidate behind a trial is tried on master's own stall lines
-instead, the prefix playing master's match (bot-navigation.md 3.13.107):
+instead, the prefix playing master's match:
 
 1. Name it in `bots::trial::TRIALS` (`crates/server/src/bots/trial.rs`)
    and guard the new code with `trial::on("<name>")`, the old path in

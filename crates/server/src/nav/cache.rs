@@ -226,8 +226,7 @@ pub type MantleProbe = Arc<dyn Fn(&CollisionWorld, Vec3, f32) -> Option<Vec3> + 
 
 /// The collision a [`NavJob`] builds over: a copy of `world`'s as it
 /// stands now, without the rubble and without the vehicles' collmaps,
-/// whose nodes the followers block where one parks
-/// (bot-navigation.md 3.5, 3.13.89).
+/// whose nodes the followers block where one parks.
 fn job_collision(world: &crate::world::World) -> CollisionWorld {
     let collision = world.collision.clone();
     for &m in &world.rubble {
@@ -239,7 +238,7 @@ fn job_collision(world: &crate::world::World) -> CollisionWorld {
 
 /// A graph on its way: built on a thread of its own over a snapshot of the
 /// collision, so the server keeps ticking through a build of a second or
-/// more (bot-navigation.md, "Build times"). Dropped before it lands (a map
+/// more. Dropped before it lands (a map
 /// change), it cancels the build at the next pass ([`par_map`]).
 pub struct NavJob {
     ready: Option<Arc<NavGraph>>,

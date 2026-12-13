@@ -350,8 +350,7 @@ fn client_spawn(
         c4.clients[slot].spawned();
         // 1.7's `ClientSpawn` writes the playerstate's `pm_type` in the call,
         // so the next spawn's `positionWouldTelefrag` sees this body; the
-        // copy here was the last move's, a dead body's 7 at a round's start
-        // (bot-objectives.md 12.4).
+        // copy here was the last move's, a dead body's 7 at a round's start.
         if mode == SpawnMode::Player {
             host.clients[slot].pm_type = 0;
         }
@@ -1867,7 +1866,7 @@ mod tests {
     /// not the submodel's box: mp_hurtgen's minefield `*2` is an L of
     /// brushes, and `_minefields.gsc`'s re-check half a second after the
     /// click killed bots that had walked out of the brush but not out of its
-    /// box (bot-navigation.md 3, "2026-10-12h").
+    /// box.
     #[test]
     fn is_touching_a_brush_trigger_tests_its_brushes() {
         use crate::game::trigger::BrushHull;

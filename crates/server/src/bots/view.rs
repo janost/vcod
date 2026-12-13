@@ -113,8 +113,7 @@ pub struct BotView {
     pub frag_wait: Option<[f32; 3]>,
     /// The burning UO hulls still to go off a second time, for a bot on
     /// foot: inside one's [`WRECK_REACH`] it walks the graph out, fight or
-    /// no fight, and a point goal inside one waits (bot-objectives.md
-    /// 10.10).
+    /// no fight, and a point goal inside one waits.
     pub wrecks: Vec<[f32; 3]>,
     /// Where a client of the bot's side died within the last
     /// [`posts::FALLEN_MS`]: a `bas` charge room one died in is held, and
@@ -246,11 +245,10 @@ pub struct BotView {
     /// rising (`nav::Follower::under_hold`).
     pub rungs_hold: bool,
     /// The edge under way is a CoD2 mantle (`nav::Follower::mantling`):
-    /// pmove offers the climb only to a view on the wall
-    /// (bot-combat.md 17.1), so no look turns it away.
+    /// pmove offers the climb only to a view on the wall, so no look turns it away.
     pub mantle: bool,
     /// pmove's climb is under way (CoD4's `PMF_MANTLE`): the body moves on
-    /// the climb's own track, so it is no stall (bot-navigation.md 3.15).
+    /// the climb's own track, so it is no stall.
     pub climbing: bool,
     /// pmove offers a climb to the view this tick (CoD4's mantle hint):
     /// the jump key would take it.
@@ -336,13 +334,12 @@ pub struct GuardPost {
     pub crouch: bool,
     pub look: [f32; 3],
     /// Walking in to it with care: a guard pulled back to the objective
-    /// (bot-objectives.md 14.1) walks the last [`CAREFUL_NEAR`] looking at
+    /// walks the last [`CAREFUL_NEAR`] looking at
     /// `toward`, the objective, and crouches the last [`CAREFUL_CROUCH`].
     pub careful: Option<[f32; 3]>,
 }
 
-/// Behind Enemy Lines as the bot plays it (docs/research/bot-objectives.md,
-/// "Behind Enemy Lines"): a few allies score by staying alive, the axis
+/// Behind Enemy Lines as the bot plays it: a few allies score by staying alive, the axis
 /// hunt them, and an axis player who kills one takes his place.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BelView {
@@ -357,8 +354,7 @@ pub struct BelView {
     pub trail: Option<[f32; 3]>,
 }
 
-/// The stock `re.gsc` objectives as the server read them this frame
-/// (docs/research/bot-objectives.md, "Retrieval").
+/// The stock `re.gsc` objectives as the server read them this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReView {
     pub role: ObjRole,
@@ -400,7 +396,7 @@ pub struct ReObjView {
     pub returns: Option<([f32; 3], f32)>,
     /// Dropped with its pickup trigger's middle inside the world's solid:
     /// every use pick's trace to the middle ends on the world, so nobody
-    /// takes it before it goes back (bot-objectives.md 4.2.2).
+    /// takes it before it goes back.
     pub buried: bool,
     /// Bit `k` set: a standing eye at the pickup's `k`th side
     /// (`objective::pickup_side`) sees its trigger's middle.
@@ -414,8 +410,7 @@ pub enum ObjRole {
     Defend,
 }
 
-/// The stock `sd.gsc` objectives as the server read them this frame
-/// (docs/research/bot-objectives.md).
+/// The stock `sd.gsc` objectives as the server read them this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SdView {
     pub role: ObjRole,
@@ -442,8 +437,7 @@ pub struct SdView {
     pub hot: Option<usize>,
 }
 
-/// CoD4's carried bomb (`_gameobjects.gsc` `setKeyObject`,
-/// docs/research/bot-objectives.md 12.2).
+/// CoD4's carried bomb (`_gameobjects.gsc` `setKeyObject`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeyBomb {
     /// Where the bomb lies, for the one bot that walks into it to take it.
@@ -473,8 +467,7 @@ pub struct BombView {
     pub aim: [f32; 3],
 }
 
-/// A United Offensive objective gametype as the bot plays it
-/// (docs/research/bot-objectives.md 7.2). The server fills it on a
+/// A United Offensive objective gametype as the bot plays it. The server fills it on a
 /// `ctf`, `dom`, `hq` or `bas` level from `ScriptRuntime::uo_objectives`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UoView {
@@ -509,18 +502,17 @@ pub struct CtfView {
     pub escort: Option<[f32; 3]>,
     pub rank: usize,
     /// Where a teammate last saw the enemy carrying the bot's flag, for a
-    /// bot the driver sends after him (bot-objectives.md 14.1, with
+    /// bot the driver sends after him (with
     /// [`Bot::cues`] on).
     pub hunt: Option<[f32; 3]>,
     /// The point the driver sends one of a carrier's escorts to, ahead of
     /// him along his path or at his side ([`Bot::ctf_escort`]).
     pub lead: Option<[f32; 3]>,
     /// The outpost the driver keeps the bot on once its flag is taken,
-    /// looking at the carrier's way out ([`Bot::ctf_watch`],
-    /// bot-objectives.md 14.13).
+    /// looking at the carrier's way out ([`Bot::ctf_watch`]).
     pub watch: Option<GuardPost>,
     /// No other player on the bot's side: nobody else brings its flag
-    /// back (bot-objectives.md 14.15).
+    /// back.
     pub alone: bool,
 }
 
@@ -751,8 +743,7 @@ impl BotBody {
     /// Holding still on purpose: tracking an enemy, on a cover spot,
     /// retreating or at the cover, bipod down, in a seat or holding the
     /// hull for crew, or at its objective. `bot_match` counts a 12 s
-    /// stall tick that holds as `held`, the rest as `stalled`
-    /// (bot-combat.md section 1).
+    /// stall tick that holds as `held`, the rest as `stalled`.
     pub fn holds(&self) -> bool {
         self.engaged
             || self.holds_cover

@@ -36,8 +36,7 @@ pub(super) fn as_a_bot<R>(f: impl FnOnce() -> R) -> R {
 
 /// Runs `f` with every walk's body moving by `rules`: a graph built for
 /// a 1.5 or UO server is proved under that server's pmove, and the
-/// follower's walks again from where a bot stands under the same
-/// (bot-navigation.md, "Other rules").
+/// follower's walks again from where a bot stands under the same.
 pub fn with_rules<R>(rules: MoveRules, f: impl FnOnce() -> R) -> R {
     let was = RULES.replace(rules);
     let r = f();
@@ -67,8 +66,7 @@ pub type WalkCarry = Option<Arc<dyn std::any::Any + Send + Sync>>;
 
 /// A game's own move for the walks' bodies, in place of CoD1's pmove
 /// under [`MoveRules`]: CoD2's (`crate::bots::cod2::Cod2Walk`), so its
-/// graph is proved by a body that moves as its bots do
-/// (bot-navigation.md, "Other rules").
+/// graph is proved by a body that moves as its bots do.
 pub trait WalkStep: Send + Sync {
     /// Moves `ps` by one cmd over `world`, its clock from `from_ms` to
     /// `cmd.server_time`. The view is `cmd.angles` plus `delta`, which the
@@ -252,7 +250,7 @@ pub(super) const LADDER_NEAR: f32 = 96.0;
 
 /// How far across from a ladder's head node a body stands by it
 /// ([`NavGraph::by_ladder_ledge`]): mp_ship's x 3354 heads ran bots off
-/// from 28 units across (bot-navigation.md 3.13.71).
+/// from 28 units across.
 pub(super) const HEAD_NEAR: f32 = 32.0;
 
 /// The ticks a walk's budget stretches by while the body is in the air:
@@ -286,7 +284,7 @@ pub fn back_move(flat: f32, on_ladder: bool) -> i8 {
 /// The yaw a climb holds: square into the ladder's face, whatever the
 /// head's bearing. Aimed at a head off to one side, the body slides along
 /// the rungs to the ladder's edge and pins under what overhangs it there
-/// (mp_ship's ladder at x 3354, bot-navigation.md "Ladders").
+/// (mp_ship's ladder at x 3354).
 pub fn climb_yaw(ladder_normal: Vec3) -> Option<f32> {
     let n = ladder_normal.truncate();
     (n.length_squared() > 0.01).then(|| (-n.y).atan2(-n.x).to_degrees())
@@ -392,7 +390,7 @@ pub(super) fn walk_to(
 /// off a turn, at [`TURN_PACE`] across the way to `target` either side,
 /// where the graph's walk ran straight at the drop. mp_depot's thin ledges
 /// at (-2749, -1281, 326) and (-2755, -1150, 326), 182 under the roof, land
-/// only the straight run (bot-navigation.md 3, "2026-10-12i").
+/// only the straight run.
 pub(super) fn creep_takes_a_turn(
     world: &CollisionWorld,
     from: Vec3,
@@ -516,8 +514,7 @@ pub(super) fn walk_as(
 /// on arrives only if no spot it slid over drains into a crease: a body
 /// left there at rest comes to rest held off the ground. A bot comes onto
 /// an edge off a turn and slower than the run, and on such a slope the pace
-/// it carries, not its keys, says where it goes (mp_hurtgen's crease,
-/// bot-navigation.md 3, "mp_hurtgen's crease").
+/// it carries, not its keys, says where it goes (mp_hurtgen's crease).
 pub(super) fn walk_with(
     world: &CollisionWorld,
     from: Vec3,
@@ -557,7 +554,7 @@ fn walk_with_here(
 /// ground too: it never lands in [`SETTLE_TICKS`] and then stays within a
 /// unit of one spot for [`HELD_TICKS`]. A crease, not a bounce on a slope
 /// or a fall. A player left on mp_hurtgen's slope slides into its crease
-/// and stays (bot-navigation.md 3, "mp_hurtgen's crease").
+/// and stays.
 fn held_off_ground(world: &CollisionWorld, mut ps: PlayerState, mut sim: Sim) -> bool {
     let mut idle = || {
         sim.tick(world, &mut ps, &NULL_USERCMD);
@@ -578,8 +575,7 @@ fn held_off_ground(world: &CollisionWorld, mut ps: PlayerState, mut sim: Sim) ->
 /// three 16/17 ms splits. On mp_hurtgen's slope the answer turns on the
 /// cmd split and the last bits of the move: retail holds a body left at
 /// (385.42, 2813.30, -29.90) and one a tenth of a unit off it, where one
-/// split of ours lets each go (bot-navigation.md section 3, "The drain
-/// test's cmd splits").
+/// split of ours lets each go.
 pub(super) fn drains(world: &CollisionWorld, p: Vec3) -> bool {
     std::iter::once(None)
         .chain(CLIENT_SPLITS.iter().map(Some))
@@ -651,7 +647,7 @@ pub(super) fn walk_sliding(
     // The highest the body held on the rungs: a walk to a floor no higher
     // than its start that goes up a ladder and over the top arrives by a
     // way a bot heading for the target never takes (mp_depot's ladder at
-    // (-417, 1112), bot-navigation.md 3, "seven fixes").
+    // (-417, 1112)).
     let mut rung_top = f32::MIN;
     let mut fell = false;
     // The highest the body rose since it last stood or held on: a fall is
@@ -760,15 +756,13 @@ pub(super) fn walk_sliding(
         // overhead, the run only jitters and never stalls. Or pinned under
         // a face too steep to stand on, where the step lifts the body onto
         // it and it slides back down, so it is on the ground one tick in a
-        // few: it jumps on the next one (mp_berlin's roof gutter,
-        // bot-navigation.md "Jumps").
+        // few: it jumps on the next one (mp_berlin's roof gutter).
         let armed = matches!(gait, Gait::Forward | Gait::CrouchJump) && !jumped;
         let roomless = ROOMLESS.get();
         // Only a bot's jump waits out a ramp's climb ([`jump_under`]); the
         // flood's walks keep the jump under the top. Taken out of them too,
         // it turned 26 of mp_ship's jump edges plain and dropped a node,
-        // and bots stalled and fell at its stairwell and crow's nest
-        // (bot-navigation.md, "The jump cue and the re-proof").
+        // and bots stalled and fell at its stairwell and crow's nest.
         let rose = if roomless {
             ps.origin.z - before.z
         } else {
@@ -847,7 +841,7 @@ const JUMP_TICKS: usize = 13;
 /// ([`JUMP_UNDER`]). Not while it still climbs a ramp under the top: off
 /// mp_uo_dawnville's ramp at (-195, -16833, 138) that jump flies past the
 /// floor at 176 and falls back, where the run on stalls at its foot and
-/// jumps onto it (bot-navigation.md, "The jump cue and the re-proof").
+/// jumps onto it.
 pub fn jump_under(flat: f32, rise: f32, climbed: f32) -> bool {
     flat < JUMP_UNDER && rise > vcod_common::pmove::STEPSIZE && climbed < CLIMBING
 }
@@ -998,10 +992,10 @@ pub(super) fn paced_key_for(
 /// glue's 500 units/s: whether it clears depends on the frame's length and
 /// phase. In 50 ms frames, or any one length, a body can bob under a lip
 /// for good where retail's client, whose frames vary, gets over on the
-/// next try (docs/research/bot-navigation.md, "Ladders"). Shared by the
+/// next try. Shared by the
 /// bots (`Server::step_bots`) and the graph's walks, so a bot climbs the
 /// way the graph proved it. A bot held in the air sends the climber's
-/// cmds too (`Bot::held`, bot-navigation.md 3.13.3); the walks never do.
+/// cmds too (`Bot::held`); the walks never do.
 pub fn tick_times(start: i32, climbing: bool) -> impl Iterator<Item = i32> {
     let n = if climbing {
         LADDER_SUBSTEPS[(start / FRAME_MS).rem_euclid(LADDER_SUBSTEPS.len() as i32) as usize]
@@ -1188,7 +1182,7 @@ mod tests {
         assert!(held(392.1, 2797.3, -55.1));
         assert!(!held(428.2, 2783.2, -59.0));
         // Retail's `probe_wedge` holds a body left at the walk's first slid
-        // spot and lands one at its second (bot-navigation.md 3, "four fixes").
+        // spot and lands one at its second.
         assert!(drains(w, Vec3::new(385.4227, 2813.2952, -29.899721)));
         assert!(!drains(w, Vec3::new(383.21103, 2802.2563, -42.117294)));
         let node = |x: f32, y: f32, z: f32| settle(w, Vec3::new(x, y, z + 2.0), 0.0).unwrap();
@@ -1455,7 +1449,7 @@ mod tests {
     /// flag, a grenade's cook or an LMG's deploy). Every stock weapon held
     /// at its own index runs over mp_depot's roof peak and jumps on the
     /// far slope tick for tick as the scaled body does, under 1.1's
-    /// rules and UO's (bot-navigation.md 3.12).
+    /// rules and UO's.
     #[test]
     fn a_walk_at_a_weapons_scale_moves_as_the_weapon_held() {
         let installs = [
@@ -1689,8 +1683,7 @@ mod tests {
 
     /// mp_cassino's allied upper floor at z 208 leaves by a window sill at
     /// 240 over the street at 0: the walk jumps onto the sill and falls 240,
-    /// under `bg_fallDamageMinHeight`'s 256 (bot-navigation.md, "Other
-    /// rules").
+    /// under `bg_fallDamageMinHeight`'s 256.
     #[test]
     fn a_walk_off_cassinos_allied_sill_falls_240_and_lands() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1786,8 +1779,7 @@ mod tests {
 
     /// mp_ship's shelf corners at (5375.1, 321.1, 352.1) and (5375.1,
     /// -193.1, 352.1), a body respawned at rest there and run 2 s at a
-    /// yaw. Retail 1.1d (`client-probes/probe_shipcrease`, 2026-10-18,
-    /// bot-navigation.md section 3, "the push-off, the unpin and the slope"): the north
+    /// yaw. Retail 1.1d (`client-probes/probe_shipcrease`, 2026-10-18): the north
     /// one runs free at 200 and 225 to (5343.12, 227.13) and at 140 to
     /// (5343.12, 332.87); the south one stays at x 5375.1 at 140 and runs
     /// at 200 and 225 to (5343.12, -204.87). So the run at the north
@@ -1892,8 +1884,7 @@ mod tests {
     }
 
     /// mp_rocket's crease at (9499.24, 1955.04, 280.29), where a carrier
-    /// held 387 ticks: a body at rest there stays in the air, as on retail
-    /// (bot-navigation.md 3.13.3). Held, no forward key frees it in 50 ms
+    /// held 387 ticks: a body at rest there stays in the air, as on retail. Held, no forward key frees it in 50 ms
     /// cmds; a climber's split cmds (`tick_times`), which a held bot sends,
     /// free it at a third of the headings.
     #[test]

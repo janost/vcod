@@ -1,4 +1,4 @@
-//! Fighting from cover (docs/research/bot-combat.md). In a fight the server
+//! Fighting from cover. In a fight the server
 //! looks for a graph node near the bot that hides its crouched body from the
 //! threat's eye while standing up from it, or leaning out crouched with
 //! retail's lean keys, still has a line to the threat ([`find`]). The brain
@@ -78,8 +78,7 @@ const LEAN_CROUCH: f32 = 0.5;
 
 /// A wary bot's hold at a spot, per `vc_bot_skill` level: the ticks it
 /// outlives the threat's last sighting as (least, spread), and the chance
-/// in 8 that ducking back to reload moves it to the neighbouring spot
-/// (bot-combat.md 10.1).
+/// in 8 that ducking back to reload moves it to the neighbouring spot.
 struct Wary {
     wait: (u32, u32),
     shift: u32,
@@ -143,7 +142,7 @@ impl Sight<'_> {
 
     /// How a body at `at` fights from it, or `None` when it is no cover. A
     /// body hidden standing, where only a lean would show it, is none: lean
-    /// spots lost their fights (bot-combat.md 4.7).
+    /// spots lost their fights.
     pub fn peek(&self, at: Vec3) -> Option<Peek> {
         let eye = at + Vec3::Z * pmove::VIEW_STAND;
         (!self.hidden(at, pmove::VIEW_STAND)
@@ -271,7 +270,7 @@ impl Cover {
     /// A new life: no peek to repeat.
     pub(super) fn end_life(&mut self) {
         // Kept over a death, the spot was walked to in a straight line
-        // from the next spawn (bot-navigation.md 3.13.9).
+        // from the next spawn.
         self.let_go();
         self.last_peek = None;
     }
@@ -492,8 +491,7 @@ mod tests {
         });
     }
 
-    /// A tall wall's edge a standing lean would see round is no spot
-    /// (bot-combat.md 4.7).
+    /// A tall wall's edge a standing lean would see round is no spot.
     #[test]
     fn a_tall_walls_edge_is_no_cover() {
         // Facing +x, the wall stops 9 units left (+y) of the line.
@@ -716,7 +714,7 @@ mod tests {
     /// A held spot keeps the keys off the path, so standing on it is no
     /// stall: no spell, and the follower is not told the edge under way
     /// held the body. Told so twice, mp_ship's pocket at (5660, -335, 204)
-    /// lost its one way out for 10 s (bot-navigation.md 3.13.100).
+    /// lost its one way out for 10 s.
     #[test]
     fn a_held_spot_is_no_stall() {
         let (mut bot, mut v) = at_cover(Peek::Stand);
@@ -739,7 +737,7 @@ mod tests {
     /// its spot and walks to the give way's, fighting on and standing, and
     /// holds still there; out of sight of the threat it lets the spot go
     /// too. Held on their spots, fighters on mp_ship's hold stairs kept a
-    /// queue behind them for 12 s (bot-navigation.md 3.13.109).
+    /// queue behind them for 12 s.
     #[test]
     fn a_bot_giving_way_leaves_its_spot_for_the_give_ways() {
         let (mut bot, mut v) = at_cover(Peek::Stand);

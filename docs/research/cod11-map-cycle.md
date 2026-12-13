@@ -1101,8 +1101,7 @@ bas, six shooting bots, runs of five restarts:
   uncached hull fit tests (about 3.5 us each). Restarts did not empty the
   cache; each spike was a plan into nodes no plan had reached. The fits are
   tested as A* pops a node, kept across graph rebuilds (dropped only where a
-  toggled submodel's bounds reach) and warmed at 600 tests a tick
-  (`bot-objectives.md` 10.3): over two runs of five restarts `bots/goal`
+  toggled submodel's bounds reach) and warmed at 600 tests a tick: over two runs of five restarts `bots/goal`
   peaks at 17 ms and the warm pass (`bots/nav tick`) at 16.
 - `bots/deal` then read 38 to 69 ms on a few ticks, split into
   `deal/vehicles`, `deal/breach models` (with `models/script` and

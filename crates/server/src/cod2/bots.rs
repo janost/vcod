@@ -75,8 +75,7 @@ impl Cod2Server {
             return;
         }
         // The walks the pass runs (the rest-jump test, the re-proofs) move
-        // as the graph's did, as CoD1's pass runs under its server's rules
-        // (bot-navigation.md, "Other rules").
+        // as the graph's did, as CoD1's pass runs under its server's rules.
         match self.game.bots.as_ref().and_then(|b| b.graph().cloned()) {
             Some(g) => g.moving(|| crate::bots::driver::step(self)),
             None => crate::nav::with_rules(cod2::GRAPH_RULES, || crate::bots::driver::step(self)),
@@ -129,30 +128,28 @@ impl BotWorld for Cod2Server {
     type Frame = Cod2Frame;
     type Cmd = Vec<UserCmd2>;
 
-    /// Both on, CoD2's tdm bots stalled more for no kill (bot-combat.md 15).
+    /// Both on, CoD2's tdm bots stalled more for no kill.
     const YIELDS: bool = false;
     const SPREADS: bool = true;
     /// Off: not measured here; `PARTS_MATES` plans round a still
-    /// teammate (bot-navigation.md section 3.8, "Bodies in the way").
+    /// teammate.
     const SHUNS_BODIES: bool = false;
     /// On: two teammates held each other at mp_decoy's (8650, -12570,
-    /// -531) for whole matches (bot-objectives.md 11.5).
+    /// -531) for whole matches.
     const PARTS_MATES: bool = true;
     /// On: on mp_leningrad's ctf a bot hung on the step lip at (-598,
     /// -617, 14) against a carrier holding the capture zone above it,
-    /// never on the ground, so never held up (bot-objectives.md 11.6).
+    /// never on the ground, so never held up.
     const PARTS_MATES_ALOFT: bool = true;
     const PMOVE_PROBES: bool = false;
-    /// Off: measured on CoD1 and UO only (bot-navigation.md 3.13.71).
+    /// Off: measured on CoD1 and UO only.
     const HOLDS_LADDER_HEADS: bool = false;
     /// On: mp_brecourt's mantle from (-528, -816, 1) lands 192 across, and
-    /// the follower dropped the path at its foot every tick
-    /// (bot-objectives.md 11.4).
+    /// the follower dropped the path at its foot every tick.
     const LONG_MANTLES: bool = true;
     /// On: mp_brecourt's jump edge from (-1440, -570, 28) runs 190
     /// across, and a bot passing its foot 3 short read the top as off
-    /// its path and stood there the rest of an `hq` match
-    /// (bot-objectives.md 11.7).
+    /// its path and stood there the rest of an `hq` match.
     const FOOT_SLACK: bool = true;
 
     fn driver(&self) -> &BotDriver {

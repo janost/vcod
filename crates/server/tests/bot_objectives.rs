@@ -1,8 +1,7 @@
 //! Bots playing stock `sd.gsc`: an attacker walks to a bombzone and plants,
 //! a defender walks to the bomb and defuses it; and stock `re.gsc`: an
 //! attacker picks an objective up and carries it to its goal, on
-//! mp_carentan and on mp_depot, whose objective takes a leap
-//! (docs/research/bot-objectives.md).
+//! mp_carentan and on mp_depot, whose objective takes a leap.
 //!
 //! Needs `COD_DIR`; without the paks it returns early. The United Offensive
 //! rounds are ignored for their cost, a UO graph build each: the bots gate
@@ -116,7 +115,7 @@ fn an_attacker_bot_carries_a_retrieval_objective_home() {
 /// The carrier killed with the objective: it drops where he fell
 /// (`drop_objective_on_disconnect_or_death`, `re.gsc` 2617), the bots'
 /// view counts down its 60 s return, and another attacker picks it up off
-/// the floor before then (bot-objectives.md 4.2).
+/// the floor before then.
 #[test]
 fn a_dropped_retrieval_objective_is_picked_up_again() {
     let Some((mut sv, mut now)) = server_on("mp_carentan", "re", 4) else {
@@ -162,7 +161,7 @@ fn a_dropped_retrieval_objective_is_picked_up_again() {
 
 /// mp_depot's documents lie on a crate top a jump across a gap from the
 /// step below it: the attacker gets there only by the graph's leap, coming
-/// to rest at its foot and jumping at the lip (bot-navigation.md, "Jumps").
+/// to rest at its foot and jumping at the lip.
 #[test]
 fn an_attacker_bot_leaps_onto_depots_crate_for_the_documents() {
     let Some((mut sv, mut now)) = server_on("mp_depot", "re", 2) else {
@@ -248,8 +247,7 @@ fn uo_bots_take_and_capture_a_flag_on_cassino() {
     // after (2026-10-21); from 2026-11-13 every seed played the script's one
     // spawn draw, and 80 took one and 60 captured once a lone carrier no
     // longer waited at home for good. Each seed draws its own spawns again
-    // since the test seed reaches `holdrand`: of seeds 1-16, 10 captured
-    // (bot-objectives.md 14.15). The first of these to capture passes.
+    // since the test seed reaches `holdrand`: of seeds 1-16, 10 captured. The first of these to capture passes.
     let mut runs = Vec::new();
     for seed in [14, 16, 18, 20, 22] {
         let Some((mut sv, mut now)) = uo_server("mp_cassino", "ctf", true, &[], seed) else {
@@ -270,8 +268,7 @@ fn uo_bots_take_and_capture_a_flag_on_cassino() {
 }
 
 /// UO capture the flag: a carrier who falls leaves the flag lying in the
-/// bots' view, though `drop_flag` keeps the flag's `carried_by` naming him
-/// (bot-objectives.md 14.11). Read that way, the flag stayed carried by
+/// bots' view, though `drop_flag` keeps the flag's `carried_by` naming him. Read that way, the flag stayed carried by
 /// the dead bot until it went home.
 #[test]
 #[ignore = "builds mp_cassino's UO ctf graph and plays a bot round on it; run with --ignored and COD_DIR at a UO install"]
@@ -279,8 +276,7 @@ fn a_fallen_uo_ctf_carrier_leaves_the_flag_lying() {
     use vcod_server::game::script::UoObjectives;
     // A seed draw: a bot change reshuffles which seeds see a carrier fall
     // within 4000 ticks of the first pickup. Over seeds 1-120, 41 did on
-    // master f678b03fd and 39 with the closed search (bot-navigation.md
-    // 3.13.4), and with it none of the old seeds 14 to 22 did; these five
+    // master f678b03fd and 39 with the closed search, and with it none of the old seeds 14 to 22 did; these five
     // did on both.
     // The first of them to drop a flag passes.
     for seed in [8, 9, 19, 23, 48] {

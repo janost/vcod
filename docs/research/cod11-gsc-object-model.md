@@ -1974,7 +1974,7 @@ a spawn pass that empties the ammo arrays then wipes it, every weapon at 0
 rounds. VERIFIED (measured, ours, UO `tdm` on mp_cassino, `bot_match` seed 2,
 10 bots, a temporary log in `vehicle_fire`): 12 vehicle rounds were delivered
 with a spawn queued, two at 88 250 and 121 450 ms, the sniper's dry spawns at
-ticks 1758 and 2422 (`bot-combat.md` 12.3).
+ticks 1758 and 2422.
 
 So the `spawn` builtin queues `WeaponOp::TakeAll` in call order as the
 memset's emptying, and the spawn pass keeps `ps.ammo` and `ps.ammoclip`; the
@@ -2252,7 +2252,7 @@ trigger's brushes. Trap: two boxes overlap where the brushes do not. On
 `mp_hurtgen`, whose minefield `*2` is an L of axial brushes, a bot that clipped
 the corner at (5888, -64) and walked on along the brush's edge was still inside
 `*2`'s box and died up to 200 units from the mines: all four `mp_hurtgen`
-deaths over 96 seeds of `bot-navigation.md`'s detector.
+deaths over 96 seeds of `ship_stalls`.
 
 The capsule variant, `game.mp.i386.so` and `cod_lnxded` (1.1d):
 

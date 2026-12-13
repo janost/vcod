@@ -1131,7 +1131,7 @@ the 1.5 way is the trap: VERIFIED (measured, ours, `bot_match` UO `tdm`,
 all solid in a caulk or clip brush for 100 ticks and typed `kill`
 (`Bot::wedged`). Two traced cmd by cmd had boxes growing from 50 to 70 and
 from 30 to 50 on a cmd that moved neither, as the target stepped. With the
-UO box none was held (`bot-combat.md` 12.3).
+UO box none was held.
 
 ## 19. A crouch-jump at a low window
 

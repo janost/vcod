@@ -3,8 +3,7 @@
 //! so a caller can tell which placements its answer rode on. Off, a query
 //! pays one thread-local read. And the movable half of a world's collision
 //! as boxes ([`ClipState`]), whose changes between two snapshots say which
-//! recorded answers still hold (the nav build's walk memo,
-//! docs/research/bot-navigation.md 2.5.1).
+//! recorded answers still hold (the nav build's walk memo).
 
 use super::CollisionWorld;
 use super::Prim;

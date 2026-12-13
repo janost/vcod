@@ -66,8 +66,7 @@ impl ScriptRuntime {
             .collect()
     }
 
-    /// The stock `re.gsc` objectives as they stand this frame
-    /// (docs/research/bot-objectives.md, "Retrieval"): the sides from
+    /// The stock `re.gsc` objectives as they stand this frame: the sides from
     /// `game["re_attackers"]` and `game["re_defenders"]`, and each entity of
     /// `level.retrieval_objective` the script has not deleted, through its
     /// `trigger`, `goal` and `objnum` fields and the compass record `objnum`
@@ -170,8 +169,7 @@ impl ScriptRuntime {
         })
     }
 
-    /// What the bots read off stock `sd.gsc` this frame
-    /// (docs/research/bot-objectives.md): `game["attackers"]` and
+    /// What the bots read off stock `sd.gsc` this frame: `game["attackers"]` and
     /// `game["defenders"]`, the live `bombzone_A` / `bombzone_B` triggers'
     /// bounds in that order, and once `level.bombplanted` the defuse
     /// trigger's origin and bounds. Entity handles do not survive a
@@ -234,7 +232,7 @@ impl ScriptRuntime {
 
 impl ScriptRuntime {
     /// What the bots read off United Offensive's `ctf`, `dom`, `hq` and
-    /// `bas` this frame (docs/research/bot-objectives.md 7.1);
+    /// `bas` this frame;
     /// `None` on any other gametype or before the script has set its
     /// objectives up. Read fresh every frame: a `map_restart` respawns
     /// them, and the scripts move their triggers about.
@@ -300,8 +298,7 @@ impl ScriptRuntime {
                             return None;
                         };
                         // `drop_flag` leaves `carried_by` naming the fallen
-                        // carrier until `reset_flag`; his `hasflag` it clears
-                        // (bot-objectives.md 14.11).
+                        // carrier until `reset_flag`; his `hasflag` it clears.
                         let carrier = ent(host.get_field(cx, flag, carried))
                             .filter(|&c| ent(host.get_field(cx, c, hasflag)) == Some(flag))
                             .and_then(|c| {

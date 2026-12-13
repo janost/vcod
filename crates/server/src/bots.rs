@@ -125,7 +125,7 @@ pub struct Skill {
     /// Seconds the aim trails a target moving across the line: its speed
     /// across times this adds to the miss, in units.
     pub track_lag: f32,
-    /// A flick's landing spread, a share of its angle (bot-combat.md 18.2).
+    /// A flick's landing spread, a share of its angle.
     pub flick_spread: f32,
     /// The share of the gun's sway and recoil the view takes back, and
     /// how many ticks late.
@@ -153,7 +153,7 @@ pub struct Skill {
     pub walk_turn_deg: f32,
     /// Ticks the trigger stays up past each burst or tap, as (least,
     /// spread): easy lets go between bursts, the one choice a level makes
-    /// that cuts its fire (bot-combat.md 3.2).
+    /// that cuts its fire.
     pub fire_pause: (u32, u32),
 }
 
@@ -223,12 +223,12 @@ pub struct Bot {
     /// With [`Self::team_play`], keeps apart from its team on an objective
     /// level: its own route noise, a walk behind a teammate just ahead,
     /// a staggered round start and the S&D and `re` attack's flank and
-    /// rear ([`team::Squad`], bot-objectives.md 9.1); off, it moves as before
+    /// rear ([`team::Squad`]); off, it moves as before
     /// (a `bot_match` measuring arm).
     pub squad: bool,
     /// With [`Self::team_play`], plays its objective by posts: guards of
     /// one objective spread over posts with cover round it and move between
-    /// them ([`posts`], bot-objectives.md 13.2); off, it guards from the
+    /// them ([`posts`]); off, it guards from the
     /// first spot in reach as before (a `bot_match` measuring arm).
     pub tactics: bool,
     /// With [`Self::team_play`], an S&D defender goes to the site an enemy
@@ -241,26 +241,25 @@ pub struct Bot {
     pub lanes: bool,
     /// With [`Self::tactics`], guards an objective from the ways in, with
     /// at most one teammate near it, and leaves a post it was seen or shot
-    /// on ([`GuardHold::Far`], bot-objectives.md 14.1); off, round the
-    /// objective as section 13 (a `bot_match` measuring arm).
+    /// on ([`GuardHold::Far`]); off, round the
+    /// objective as with [`Self::tactics`] alone (a `bot_match` measuring arm).
     pub far: bool,
     /// With [`Self::far`], a share of the guards walks back to the
     /// objective with care on a cue (an enemy seen or heard near it, a
     /// teammate killed there, an enemy on it), S&D defenders make for a
     /// planted bomb with care, and on `ctf` the nearest teammates go for
-    /// the enemy carrying their flag when one of them sees him
-    /// (bot-objectives.md 14.1); off, they hold (a `bot_match` arm).
+    /// the enemy carrying their flag when one of them sees him; off, they hold (a `bot_match` arm).
     pub cues: bool,
     /// With [`Self::squad`], walks farther behind a teammate ahead and
-    /// takes a way in from nearer its objective (bot-objectives.md 14.1);
-    /// off, as section 9.1 (a `bot_match` arm).
+    /// takes a way in from nearer its objective;
+    /// off, as with [`Self::squad`] alone (a `bot_match` arm).
     pub travel: bool,
     /// A `ctf` carrier keeps for its goal through a fight, and while its
     /// own flag is away returns it from near or waits in cover near the
-    /// goal (bot-objectives.md 14.11); off, it closes on what it sees and
+    /// goal; off, it closes on what it sees and
     /// stands in the goal (a `bot_match` arm).
     pub ctf_carry: bool,
-    /// bot-objectives.md 14.12's experiments on a `ctf` carrier's run
+    /// Experiments on a `ctf` carrier's run
     /// home, off by default (none raised captures past the seed spread),
     /// each switched on by its `bot_match` arm. `ctf_escort`: the
     /// teammates nearest the carrier, and one of his flag's holders, walk
@@ -274,7 +273,7 @@ pub struct Bot {
     /// On United Offensive the carrier sprints on from an enemy in sight
     /// behind or beside him instead of turning the gun on him.
     pub ctf_sprint: bool,
-    /// bot-objectives.md 14.13's experiments on a `ctf` flag's guards
+    /// Experiments on a `ctf` flag's guards
     /// once the flag is taken, off by default (none raised captures past
     /// the seed spread). `ctf_watch`: a guard near the flag's home holds
     /// the outpost nearest it that sees the carrier's way out, looking at
@@ -310,7 +309,7 @@ pub struct Bot {
     /// vantage over it ([`cover`], [`hunt`]); off, it peeks the one way
     /// and walks onto the spot, as before (a `bot_match` measuring arm).
     pub wary: bool,
-    /// Aims as a hand does ([`aim`], bot-combat.md 18.1); off, the old aim:
+    /// Aims as a hand does ([`aim`]); off, the old aim:
     /// straight turns, a jittered error, every sway and kick taken back at
     /// once (a `bot_match` measuring arm).
     pub human_aim: bool,
@@ -333,8 +332,7 @@ pub struct Bot {
     /// The bot's own generator: its brain's draws and its path's
     /// (`nav::Follower::waypoint`), never the server's shared `rand()`
     /// the spread, the recoil and the melee roll take, so one bot's
-    /// choices never move another's (bot-objectives.md, "One generator
-    /// per bot").
+    /// choices never move another's.
     pub(crate) rng: u64,
     /// Wander heading, degrees, wire convention.
     heading: f32,
@@ -743,7 +741,7 @@ impl Bot {
     pub fn goal(&self, view: &BotView) -> Goal {
         match self.goal_any(view) {
             // A burning hull's second blast went off where the bot's noise
-            // walk led (bot-objectives.md 10.9): no walk into one.
+            // walk led: no walk into one.
             Goal::To(p) if wreck_near(&view.wrecks, p).is_some() => Goal::Hold,
             Goal::To(p) if Self::frag_ahead(view, p) => Goal::Hold,
             g => g,
@@ -753,8 +751,7 @@ impl Bot {
     /// A live frag past the flight's reach but within [`FLEE_WAIT`], with
     /// the point goal `p` nearer it across than the bot: the bot stands
     /// until it goes off. Walked on, the bot came into the reach, ran out
-    /// of it and turned back, a tick or two each (bot-navigation.md
-    /// 3.13.111).
+    /// of it and turned back, a tick or two each.
     fn frag_ahead(view: &BotView, p: [f32; 3]) -> bool {
         view.frag_wait.is_some_and(|f| {
             let across = |a: [f32; 3]| (a[0] - f[0]).hypot(a[1] - f[1]);
@@ -893,8 +890,7 @@ impl Bot {
         let mut cmd = self.think_body(view);
         // Overlapping a terrain patch the move lets it walk into, a body
         // that ducked could never stand again: mp_cassino's ledge at
-        // (5779, -1990, 82) held one prone for 100 s (bot-objectives.md
-        // 13.9).
+        // (5779, -1990, 82) held one prone for 100 s.
         if Self::no_rise(view) {
             cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
             cmd.up = cmd.up.max(0);
@@ -1010,7 +1006,7 @@ impl Bot {
         }
         // The memory runs in a seat and on the walk to one too: without it a
         // driver's goal was the tick's raw noise, gone on the next, and each
-        // flip planned the hull a new route (bot-objectives.md 10.8).
+        // flip planned the hull a new route.
         self.remember(view);
         if let Some(cmd) = self.think_vehicle(view, cmd) {
             return cmd;
@@ -1050,7 +1046,7 @@ impl Bot {
         // hold the hands empty (`ps.weapon` 0) for as long as the body is on
         // them, and a throw that waited there with its keys off hung on
         // mp_ship's hold ladder for 3000 ticks, out of reach of the stall
-        // circle below (bot-combat.md 17.2). Give the throw up.
+        // circle below. Give the throw up.
         let want = match self.stage {
             Stage::ToGrenade | Stage::Cook { .. } => view.grenade,
             Stage::BackToRifle { weapon } => Some(weapon),
@@ -1073,7 +1069,7 @@ impl Bot {
         }
         // A throw under way runs from a live frag too: one that came back
         // off a wall rolled to a bot standing through the switch back to
-        // its rifle (bot-objectives.md 6, "What still killed the thrower").
+        // its rifle.
         let mut staged = match self.stage {
             Stage::ToGrenade => self.think_grenade(view, cmd),
             Stage::Cook { left, spoon } => self.think_cook(view, cmd, left, spoon),
@@ -1140,8 +1136,7 @@ impl Bot {
     }
 
     /// Peeks from cover started, those that repeated the spot and pose of
-    /// the one before, and hunts that reached their spot or vantage
-    /// (bot-combat.md section 1).
+    /// the one before, and hunts that reached their spot or vantage.
     pub fn tactics(&self) -> [u32; 3] {
         [self.cover.peeks, self.cover.repeeks, self.hunts]
     }
@@ -1161,8 +1156,7 @@ impl Bot {
     /// The last think's keys were off the path on purpose: a held cover
     /// spot, or the fight's own (its footwork, standing still on the
     /// sights included). Neither the stall circle nor the follower
-    /// ([`crate::nav::Follower::keys_off`]) reads them as stuck
-    /// (bot-navigation.md 3.13.100, 3.13.101).
+    /// ([`crate::nav::Follower::keys_off`]) reads them as stuck.
     pub fn keys_off(&self) -> bool {
         self.holds_cover() || self.fight_keys
     }
@@ -1640,7 +1634,7 @@ mod tests {
     }
 
     /// `vc_bot_vehicles 0` gets a seated bot out: the keys go, and use
-    /// lands on the seat's own exit frame (bot-objectives.md 10.4).
+    /// lands on the seat's own exit frame.
     #[test]
     fn vehicles_off_gets_a_seated_bot_out() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1657,7 +1651,7 @@ mod tests {
     /// A tank's driver drives at the other side's standing base, and with a
     /// shot at it holds the hull, lays the view from the chase camera on
     /// the aim and fires once the server finds the shell's line on the
-    /// base, shooting off or on (bot-objectives.md 7.2, "Tanks").
+    /// base, shooting off or on.
     #[test]
     fn a_bas_tank_driver_shells_a_standing_base() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1784,7 +1778,7 @@ mod tests {
     }
 
     /// A jeep's driver steers off its route at an enemy on foot ahead, and
-    /// keeps the route for one behind it (bot-objectives.md 10.12).
+    /// keeps the route for one behind it.
     #[test]
     fn a_jeep_driver_runs_an_enemy_ahead_over() {
         let mut v = driving(Crowd::default());
@@ -1801,8 +1795,7 @@ mod tests {
     }
 
     /// A driver remembers a noise as a bot on foot does: its goal holds on
-    /// the ticks the noise is not heard, and the hull's route with it
-    /// (bot-objectives.md 10.8).
+    /// the ticks the noise is not heard, and the hull's route with it.
     #[test]
     fn a_driver_keeps_a_noise_it_heard_as_its_goal() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1863,7 +1856,7 @@ mod tests {
 
     /// At a route's end short of a goal the hull cannot reach, the driver
     /// gets out at once; at a route's end on its goal it sits out the idle
-    /// wait first (bot-objectives.md 14.10).
+    /// wait first.
     #[test]
     fn a_driver_short_of_a_goal_it_cannot_reach_gets_out() {
         let out = |short: bool| {
@@ -1884,8 +1877,7 @@ mod tests {
 
     /// A driver whose route ran out by a `dom` zone, short of its stand or
     /// in the zone, gets out once the hull stops and walks it; out of the
-    /// objective's goal it sits out the idle wait (bot-objectives.md
-    /// 10.17).
+    /// objective's goal it sits out the idle wait.
     #[test]
     fn a_driver_at_the_end_of_its_route_by_the_objective_gets_out() {
         let out = |at: [f32; 3], dom: bool, speed: f32| {
@@ -1924,8 +1916,7 @@ mod tests {
     }
 
     /// A tank whose route ran out by a lost enemy's spot, out of a body's
-    /// arrival there, gives the spot up at once rather than sit idle by it
-    /// (bot-navigation.md 3.13.20).
+    /// arrival there, gives the spot up at once rather than sit idle by it.
     #[test]
     fn a_driver_at_the_end_of_its_route_by_a_lost_enemys_spot_gives_it_up() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1970,7 +1961,7 @@ mod tests {
 
     /// A four-wheel with its waypoint far behind backs round on the
     /// opposite lock when the way back is clear, and drives round it when
-    /// not (bot-navigation.md 3.13.84).
+    /// not.
     #[test]
     fn a_four_wheel_backs_round_toward_a_waypoint_behind_it() {
         let cmd = Bot::new("allies", false, 1).think(&jeep_backing(true));
@@ -2092,7 +2083,7 @@ mod tests {
     /// A gunner whose driver's seat stands empty asks for it with
     /// `prevvehslot`, every 2 s for three tries, and gets out only once
     /// they are spent; a jeep's gunner with an enemy to shoot stays on the
-    /// gun (bot-objectives.md 10.14).
+    /// gun.
     #[test]
     fn a_gunner_moves_to_an_empty_drivers_seat() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2120,8 +2111,7 @@ mod tests {
 
     /// A gunner 6.5 s in a hull that made no ground gets out when the
     /// driver's seat empties rather than take a wheel its headway window
-    /// would get it out of past the change's hold (bot-navigation.md
-    /// 3.13.20).
+    /// would get it out of past the change's hold.
     #[test]
     fn a_gunner_with_its_rides_headway_spent_leaves_the_empty_wheel() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2142,7 +2132,7 @@ mod tests {
 
     /// A turn in place is judged from where the hull stopped rolling: a
     /// tank braking from a drive while its spin comes round, then turning
-    /// freely, is no stall (bot-navigation.md 3.13.23).
+    /// freely, is no stall.
     #[test]
     fn a_tank_turning_in_place_from_a_drive_is_judged_once_it_stops() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2166,8 +2156,7 @@ mod tests {
 
     /// A turn in place that strikes a wall is judged on its ticks in
     /// contact: the free swing before it does not carry the window, and the
-    /// tank backs off 1.5 s into the contact, not at 2.5 s
-    /// (bot-navigation.md 3.13.24).
+    /// tank backs off 1.5 s into the contact, not at 2.5 s.
     #[test]
     fn a_tank_whose_turn_a_wall_stops_backs_off_before_its_contact_runs_out() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2201,7 +2190,7 @@ mod tests {
 
     /// A back-off that ends with the hull still in contact is followed by
     /// its turn, not by another back-off at once: the contact back-off
-    /// counts from where the last one ended (bot-navigation.md 3.13.24).
+    /// counts from where the last one ended.
     #[test]
     fn a_tank_still_in_contact_after_a_back_off_tries_its_turn_again() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2231,7 +2220,7 @@ mod tests {
     /// A tank whose turn a wall holds, and whose back-off made no ground in
     /// contact all along, is wedged front and back: its driver gets out on
     /// the next blocked turn, short of the 5 s of contact that gets every
-    /// rider out (bot-navigation.md 3.13.30).
+    /// rider out.
     #[test]
     fn a_tank_wedged_front_and_back_gets_out_on_its_next_blocked_turn() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2249,7 +2238,7 @@ mod tests {
 
     /// A stall window is judged by the keys it opened under: a tank that
     /// turns in place and then drives off is no stall when the window
-    /// closes on its first units of ground (bot-objectives.md 10.13).
+    /// closes on its first units of ground.
     #[test]
     fn a_tank_that_pivots_and_then_drives_off_is_no_stall() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2354,7 +2343,7 @@ mod tests {
     }
 
     /// A tank's gun waits out the reaction delay before it lays on a new
-    /// enemy hull and fires (bot-objectives.md 10.15).
+    /// enemy hull and fires.
     #[test]
     fn a_tank_gun_holds_through_the_reaction_delay() {
         let mut bot = steady();
@@ -2404,7 +2393,7 @@ mod tests {
 
     /// A tank's main gun lays the view from the chase camera onto the hull,
     /// as onto a base: the shell bends toward where that view meets the
-    /// world (bot-objectives.md 10.11.1).
+    /// world.
     #[test]
     fn a_tank_gun_aims_at_a_hull_from_the_chase_camera() {
         let mut bot = steady();
@@ -2427,7 +2416,7 @@ mod tests {
     }
 
     /// A gun laid on an enemy hull in yaw whose shell would miss it (over
-    /// it, into a wall past it: mp_cassino, bot-objectives.md 10.11) holds
+    /// it, into a wall past it: mp_cassino) holds
     /// its fire, and after 10 s the tank drives on with the gun still on
     /// the hull, firing once the line meets it.
     #[test]

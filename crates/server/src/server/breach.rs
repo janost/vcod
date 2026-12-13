@@ -284,7 +284,7 @@ mod tests {
     /// A shell falls: one laid level grazes a lip in front of the base
     /// and bursts on it 400 units short, while the aim lifted by the fall
     /// clears the lip and lands on the wall by the base (mp_foy's western
-    /// axis bunker from the south, bot-objectives.md 7.2).
+    /// axis bunker from the south).
     #[test]
     fn a_shell_aim_clears_a_lip_its_fall_would_strike() {
         use glam::Vec3;

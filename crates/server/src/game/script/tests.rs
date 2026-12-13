@@ -56,7 +56,7 @@ fn a_deleted_entity_is_gone_by_the_thread_pass_that_looks_past_the_defer() {
 /// 0x68bda): a thread holding `point endon("death")` on a deleted
 /// spawn point ends there, and one waiting on it wakes with the entity.
 /// UO's `_spawnlogic::Player_WaitForDeath` wrote through the dead point
-/// once its player died, a script error (bot-objectives.md 7.1).
+/// once its player died, a script error.
 #[test]
 fn delete_notifies_death() {
     let mut rt = ScriptRuntime::for_test(
@@ -1226,8 +1226,7 @@ fn touching_a_trigger_notifies_the_parked_thread() {
 }
 
 /// The retrieval carrier is the client the compass record follows. A
-/// death drop leaves the dead carrier's `hasobj` naming the objective
-/// (bot-objectives.md 4.1), so a stale `hasobj` on a lower slot must not
+/// death drop leaves the dead carrier's `hasobj` naming the objective, so a stale `hasobj` on a lower slot must not
 /// win over the record.
 #[test]
 fn the_retrieval_carrier_is_who_the_compass_follows() {

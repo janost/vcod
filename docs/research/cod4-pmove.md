@@ -394,7 +394,7 @@ The climb's wish velocity has only a vertical part (the forward key
 times `clamp((forward.z + 0.25) * 2.5, -1, 1)`) and the strafe laid on
 the ladder's plane, so no key moves the body into the face: a climber
 leaves the rungs only once the probe past its top meets no ladder
-surface, as on CoD2 (bot-objectives.md 12.15). INFERRED.
+surface, as on CoD2. INFERRED.
 
 ## 8. Stance, the eye and the view
 

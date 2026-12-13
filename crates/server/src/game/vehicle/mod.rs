@@ -1263,7 +1263,7 @@ pub fn vehicle_damage(
         notifies.push(("death", vec![Value::Entity(attacker)]));
         host.vehicles.deaths.push(die::Death { id, attacker, dir });
         // A hull struck before its `init_tank` gave it health has no
-        // `death` waiter yet and burns nowhere (bot-objectives.md 10.10.1).
+        // `death` waiter yet and burns nowhere.
         if health >= 1
             && let Some(v) = host.vehicles.live.get_mut(&id)
         {

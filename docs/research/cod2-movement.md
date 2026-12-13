@@ -641,7 +641,7 @@ sent to other clients`. VERIFIED, the decompile's three cases. With
 (cod2-protocol.md, `CL_KeyMove`), so a player a mantle forced to crouch
 stays crouched until he stands up himself. INFERRED. vcod's bots do the
 same and stand once a standing box fits on the ground
-(`Cod2Bots::forced_crouch`, bot-objectives.md 11.4).
+(`Cod2Bots::forced_crouch`).
 
 **`Mantle_CapView`** (0x80de47a): when `AngleDelta(yaw, viewangles[1])`
 is outside the cap, it is wrapped into the cap by whole caps,

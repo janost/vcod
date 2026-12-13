@@ -231,8 +231,7 @@ Fixes 1 to 7 came out of the 2026-10-26 run, 8 to 10 out of the 2026-10-27 one.
    The live client was never affected.
 
 9. The bot stalls of the 2026-10-27 run (mp_shipment `sab` 12.1 %,
-   `koth` 3.4 %; mp_crash `sd` 7.1 %) had two causes
-   (bot-objectives.md 12.8). On mp_shipment every zone's stand lay
+   `koth` 3.4 %; mp_crash `sd` 7.1 %) had two causes. On mp_shipment every zone's stand lay
    outside the yard: the graph's largest component is the
    out-of-bounds grounds a ladder's ends flood, and the stand came from
    it, so bots stood pressed against the yard's south wall at y -617.

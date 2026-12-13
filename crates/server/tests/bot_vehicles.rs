@@ -98,7 +98,7 @@ fn a_bot_beside_a_tank_boards_it() {
 /// A bot that has picked a tank to board keeps it once its walk takes it
 /// past the 900 units the pick reaches: dropped there, its goal swung back
 /// toward another spot, the pick came back in reach, and the goal swapped
-/// every second or two (bot-objectives.md 10.22).
+/// every second or two.
 #[test]
 #[ignore = "builds mp_cassino's UO graph, ~4 s; run with --ignored"]
 fn a_bot_walking_to_a_tank_keeps_it_past_the_pick_s_reach() {
@@ -366,7 +366,7 @@ fn a_bot_fires_rockets_at_an_enemy_tank() {
     // `vehicle::damage_scale` takes the behind scale only within 20 degrees
     // of that axis, and left to walk aside while the launcher came up he
     // struck the rear face 19.99 degrees off it on one build and 20.17 on
-    // the next, the side's half, and the tank lived (bot-combat.md 11.3).
+    // the next, the side's half, and the tank lived.
     let fired = (0..400).find(|_| {
         run(&mut sv, &mut now, 1);
         let shot = sv.bot_body(shooter).is_some_and(|b| b.rockets_at_armor > 0);
@@ -389,7 +389,7 @@ fn a_bot_fires_rockets_at_an_enemy_tank() {
 
 /// A wrecked tank's duplicate, spawned where it stood and struck by it
 /// before `init_tank` gives it health, is no wreck once the first is gone:
-/// no bot keeps clear of a live tank (bot-objectives.md 10.10.1).
+/// no bot keeps clear of a live tank.
 #[test]
 #[ignore = "runs mp_cassino UO through a tank's wreck and respawn, 30 s of game time; run with --ignored"]
 fn a_wrecked_tanks_duplicate_is_no_wreck() {
@@ -413,7 +413,7 @@ fn a_wrecked_tanks_duplicate_is_no_wreck() {
 
 /// A lone bot set down 600 units behind a tank as it is wrecked hears the
 /// hull's first blast and walks to it, and stays out of the second one
-/// `tank_death` sets off ten seconds on (bot-objectives.md 10.10): no
+/// `tank_death` sets off ten seconds on: no
 /// damage, never inside the blast's reach while the hull burns.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs a bot 16 s of game time, ~4 s; run with --ignored"]

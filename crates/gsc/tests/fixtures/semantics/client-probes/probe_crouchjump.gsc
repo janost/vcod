@@ -5,7 +5,7 @@
 //	out is a window too low for a standing body, facing the window:
 //	probe_spot cassino is mp_cassino's axis room, streets the mp_streets
 //	axis room at z 101, low the mp_streets room at z -24.
-//	docs/research/bot-navigation.md, "Walled-in spawns".
+//	docs/research/coduo-movement.md 19.
 
 main()
 {

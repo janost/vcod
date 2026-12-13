@@ -18,7 +18,7 @@
 //! ([`Cod4Level::objectives`]) is dealt out as CoD1's S&D view (`sd`, `sab`,
 //! the bomb a [`KeyBomb`]) and United Offensive's domination view (`dom`,
 //! `koth`), so the shared brain plants, defuses and holds zones through the
-//! use key and its feet (bot-objectives.md 12.2). A script's `switchToWeapon`
+//! use key and its feet. A script's `switchToWeapon`
 //! (`a <weapon>`, the briefcase of a plant or defuse) is asked for in the
 //! cmd's weapon byte until it lands, as a client's cgame selects it.
 //!
@@ -73,8 +73,7 @@ pub fn moving<R>(f: impl FnOnce() -> R) -> R {
 
 /// Whether the graph is built for bots that read a leap's lip: CoD4's
 /// route has no pmove probes (`BotWorld::PMOVE_PROBES`), so its leaps are
-/// kept only as plain jumps (`NavGraph::build_opts`, bot-objectives.md
-/// 12.14).
+/// kept only as plain jumps (`NavGraph::build_opts`).
 pub const LIP: bool = false;
 
 /// The stock classes the class menu offers (`changeclass_marines.menu`'s
@@ -157,7 +156,7 @@ pub struct Cod4Own {
     /// whether the brain has held the trigger on it since.
     throwing: HashMap<usize, bool>,
     /// The mantle edge each bot follows this tick, and the one it has
-    /// already climbed: one climb an edge (bot-objectives.md 12.5).
+    /// already climbed: one climb an edge.
     mantling: HashMap<usize, (u32, u32)>,
     climbed: HashMap<usize, (u32, u32)>,
     /// The bots a mantle onto a ledge too low to stand on forced to
@@ -495,8 +494,7 @@ impl Cod4Bots {
     /// crouches it, as the client game's `CL_SetStance` does for a player; it
     /// stands again once a standing body fits where it is, on
     /// the ground. A bot that stood on mp_crash's sill after the crouched
-    /// climb onto it wedged under the lintel for the rest of the match
-    /// (bot-objectives.md 12.5).
+    /// climb onto it wedged under the lintel for the rest of the match.
     fn read_stance_events(&mut self) {
         use vcod_cod4::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS, PmWorld, ev};
         let clip = self.own.world.as_ref().map(|w| w.1.clone());
@@ -770,7 +768,7 @@ impl Cod4Bots {
     /// A client playing in the world: `pm_type` normal or linked, alive,
     /// and its own body (`POF_PLAYER`): a spectator following another
     /// client is sent that client's playerstate whole, `pm_type` and
-    /// origin with it (bot-objectives.md 12.4).
+    /// origin with it.
     pub(crate) fn playing(&self, level: &Cod4Level, slot: usize) -> bool {
         self.ps(slot).is_some_and(|ps| {
             matches!(ps.pm_type, pm_type::NORMAL | pm_type::NORMAL_LINKED)
@@ -900,7 +898,7 @@ impl Cod4Bots {
         // brain is in the throw. Read in hand after a death ended the throw,
         // it became the brain's armed weapon: the next life held the frag
         // key with the pin out and the trigger never pressed until the fuse
-        // ran out in the hand (bot-objectives.md 12.5).
+        // ran out in the hand.
         let in_throw = self.driver.bots.get(&slot).is_some_and(|b| b.in_throw());
         let weapon = match grenade {
             Some(g) if in_throw && self.own.throwing.contains_key(&slot) => g,
@@ -966,8 +964,7 @@ impl Cod4Bots {
             on_ladder,
             ladder_normal: ps.ladder_vec.into(),
             // 1.7's `PM_LadderMove` is CoD2's: no flat move into the face,
-            // so the rungs let go only past their top (bot-objectives.md
-            // 12.15).
+            // so the rungs let go only past their top.
             tops_out: true,
             ladder_middle: nav
                 .filter(|_| on_ladder)
@@ -1103,8 +1100,7 @@ impl Cod4Bots {
         // landing in the air turns back for the node, and the wall's back
         // offered a second climb. mp_crash's sill at (-524, 1952, 290) is a
         // `MANTLE_OVER` east to west and a crouched climb onto its top back
-        // east, under a lintel a standing body does not fit beneath
-        // (bot-objectives.md 12.5).
+        // east, under a lintel a standing body does not fit beneath.
         match self.own.mantling.get(&slot).copied() {
             Some(edge) => {
                 c4.buttons &= !button::JUMP;
@@ -1202,8 +1198,7 @@ impl Cod4Bots {
         }
     }
 
-    /// `sd` and `sab` as CoD1's S&D view (`Server`'s `BotWorld::deal`,
-    /// bot-objectives.md 2 and 12): a team attacks the zones it plants at
+    /// `sd` and `sab` as CoD1's S&D view (`Server`'s `BotWorld::deal`): a team attacks the zones it plants at
     /// while it carries the bomb or may take it lying, and defends its own
     /// otherwise; once the bomb is down its planters guard it and the other
     /// side's bot nearest it defuses. The bomb is a key object
@@ -1351,8 +1346,7 @@ impl Cod4Bots {
         // feet stand on a floor inside it, not a storey under it with the
         // head poking in. mp_crash's radio trigger at (524, 1288, 332)
         // spans z 271..393 over a stair whose nodes at 201..209 the brain
-        // read as in it, and nobody ever touched it (bot-objectives.md
-        // 12.4).
+        // read as in it, and nobody ever touched it.
         let floor = |(lo, hi): Bounds| -> Bounds { ([lo[0], lo[1], lo[2] + STAND_HEIGHT], hi) };
         let sites: Vec<(SiteView, Zone)> = zones
             .iter()
@@ -1432,7 +1426,7 @@ pub fn spawn_points(entities: &[Vec<(String, String)>]) -> Vec<[f32; 3]> {
 /// The stock gametypes' objective triggers' boxes: `koth`'s radios,
 /// `dom`'s flags, `sd`'s and `sab`'s bomb zones and `sab`'s bomb. The
 /// graph floods on into each its spawns' flood left without a node
-/// (`World::nav_goals`, bot-navigation.md 3.13.31).
+/// (`World::nav_goals`).
 pub fn goal_zones(clip: &ClipMap, entities: &[Vec<(String, String)>]) -> Vec<([f32; 3], [f32; 3])> {
     const GOALS: [&str; 6] = [
         "radiotrigger",
@@ -1470,8 +1464,7 @@ pub fn goal_zones(clip: &ClipMap, entities: &[Vec<(String, String)>]) -> Vec<([f
 
 /// The step the graph's walks move by: CoD1's pmove under
 /// [`GRAPH_RULES`], or a [`Cod4Walk`] with `VC_NAV_COD4=1`. Measured and
-/// left off: over six seeds of the 210-pair census it stalls 3% more
-/// (bot-objectives.md 12.10 to 12.12).
+/// left off: over six seeds of the 210-pair census it stalls 3% more.
 pub fn walk_step(
     clip: Arc<ClipMap>,
     rules: vcod_cod4::pmove::Rules,
@@ -1486,7 +1479,7 @@ pub fn walk_step(
 /// The map's `script_brushmodel`s where they stand at load, as the level
 /// links them: a body's pmove clips them. mp_cargoship's `pipe_shootable`
 /// (`*76` at (1300, 61, 104)) caps the jump up the deck's step at (1313,
-/// 36, 80) that the clip map alone lets through (bot-objectives.md 12.11).
+/// 36, 80) that the clip map alone lets through.
 pub fn map_brushes(entities: &[Vec<(String, String)>]) -> Vec<crate::game::cod4::clip::Brush4> {
     fn get<'a>(e: &'a [(String, String)], k: &str) -> Option<&'a str> {
         e.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
@@ -1529,7 +1522,7 @@ fn brush_key(brushes: &[crate::game::cod4::clip::Brush4]) -> String {
 /// clips them ([`crate::game::cod4::clip::Cod4Clip`]): the bots' world.
 /// Over the clip map alone the graph's CoD1 walks proved mp_cargoship's
 /// jump up the deck's step at (1313, 36, 80) under `pipe_shootable`,
-/// which a live bot hits its head on (bot-objectives.md 12.11, 12.15).
+/// which a live bot hits its head on.
 struct BrushedClip {
     clip: Arc<ClipMap>,
     /// Each brush entity with its world box (its submodel's bounding
@@ -1606,7 +1599,7 @@ impl vcod_common::collision::WorldClip for BrushedClip {
 /// level's clip map and `rules`, its cmd through [`to_cmd4`], as
 /// `ClientThink` steps a bot's. Under CoD1's pmove the graph held jumps
 /// onto mp_killhouse's crates 37 up and mp_cargoship's deck 28 up that a
-/// CoD4 body falls back from (bot-objectives.md 12.9). Off by default
+/// CoD4 body falls back from. Off by default
 /// ([`walk_step`], 12.10).
 pub struct Cod4Walk {
     clip: Arc<ClipMap>,
@@ -1701,7 +1694,7 @@ const MANTLE_AGREE_Z: f32 = 18.0;
 /// climb found facing 315 off (672, 964, 174) slid along a stair into the
 /// few units of wall that offer it; a bot facing the landing (800, 964,
 /// 139) was never offered it and ran at the wall for the rest of the
-/// round (bot-objectives.md 12.6). The probe's
+/// round. The probe's
 /// own world argument is the same clip map behind the shared hook.
 pub fn mantle_probe(clip: Arc<ClipMap>, rules: vcod_cod4::pmove::Rules) -> crate::nav::MantleProbe {
     Arc::new(
@@ -2081,8 +2074,7 @@ mod tests {
     /// mp_crash's ledge at (745, 964, 174): the climb a walk facing 315
     /// finds off (676, 964, 174) is not offered to a body run at its
     /// landing, so the probe drops it; the climb east over the radio room's
-    /// sill off (-536, 1952, 254) is offered both ways and kept
-    /// (bot-objectives.md 12.5, 12.6).
+    /// sill off (-536, 1952, 254) is offered both ways and kept.
     #[test]
     fn a_mantle_edge_is_kept_only_when_facing_its_landing_climbs_it() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2108,8 +2100,7 @@ mod tests {
     /// spawns stand in (1771 nodes) and, larger, the out-of-bounds grounds
     /// round it, flooded from a ladder's ends at (62, 927, 192). The
     /// `koth` radio's stand comes from the spawns' part, inside the
-    /// trigger, not 560 units off behind the yard's south wall
-    /// (bot-objectives.md 12.8).
+    /// trigger, not 560 units off behind the yard's south wall.
     #[test]
     fn a_zone_stand_comes_from_the_floor_the_spawns_flood() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2141,7 +2132,7 @@ mod tests {
     /// lattice line, and its spawns' flood never entered it: the stand
     /// fell 27 units west of the trigger, outside the room's wall. The
     /// graph floods on from the radio's trigger, so the stand is inside
-    /// it and a spawn walks there and back (bot-navigation.md 3.13.31).
+    /// it and a spawn walks there and back.
     #[test]
     fn a_radio_room_off_the_lattice_holds_its_stand() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2177,7 +2168,7 @@ mod tests {
     /// units high, its top 26 under the player capsule's centre, below
     /// the straight part. 1.7 meets it with the lower sphere (0x811626a);
     /// without that arm a bot walked into the terrain, all solid, and
-    /// stood there for the rest of an `sab` match (bot-objectives.md 12.9).
+    /// stood there for the rest of an `sab` match.
     #[test]
     fn a_sideways_capsule_meets_a_low_terrain_border_with_its_sphere() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2201,7 +2192,7 @@ mod tests {
     /// (704, 964, 174) facing 315 and lands at (788, 953, 140), in the
     /// column of the node at (800, 964, 139) the edge ends at. A bot run
     /// at that node is never offered the climb; run at the landing the
-    /// graph keeps, it climbs (bot-objectives.md 12.8).
+    /// graph keeps, it climbs.
     #[test]
     fn a_mantle_edge_keeps_the_landing_its_probe_climbed_to() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2242,7 +2233,7 @@ mod tests {
     /// reads (`BotWorld::PMOVE_PROBES` off), so it walked off the crate
     /// to the floor at 28 and back. Its graph has no leap: the edges a
     /// bot's own jump does not land go, and one it lands aimed beside the
-    /// top stays a plain jump (bot-objectives.md 12.14).
+    /// top stays a plain jump.
     #[test]
     fn a_cod4_graph_keeps_no_leap_its_bots_cannot_jump() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2284,8 +2275,7 @@ mod tests {
     /// across to (160, -518, 304), past the 128 a follower reads as off its
     /// path, so a bot planned one, dropped it at its foot and planned it
     /// again for the rest of a `koth` match. The graph keeps no edge but a
-    /// mantle that long, and the roof keeps its drops (bot-objectives.md
-    /// 12.15).
+    /// mantle that long, and the roof keeps its drops.
     #[test]
     fn a_cod4_graph_keeps_no_edge_its_follower_drops() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2332,7 +2322,7 @@ mod tests {
     /// jump up the deck's step from (1345, 36, 52) to (1313, 36, 80): over
     /// the clip map alone the graph keeps it and live bots rose to 91 and
     /// fell back for a whole match. With the brush entities in the bots'
-    /// world it goes (bot-objectives.md 12.11, 12.15).
+    /// world it goes.
     #[test]
     fn a_cod4_graph_clips_the_brush_entities_its_bots_clip() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2411,7 +2401,7 @@ mod tests {
     /// mp_bloc's pool at (160, -5540, -24) is reached only down off a
     /// mantle's top and left only by a mantle over its rim: probed once,
     /// before the flood off the tops had found the pool's floor, the
-    /// graph held it as a pocket with no way out (bot-objectives.md 12.16).
+    /// graph held it as a pocket with no way out.
     #[test]
     fn a_cod4_graph_mantles_out_of_mp_blocs_pool() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2444,7 +2434,7 @@ mod tests {
     /// mp_overgrown's gully at (400, -4440, -205): its east wall is a band
     /// too steep to stand on, climbed only by a run straight from the node
     /// at the graph's pace. The graph keeps no walk up it, and the gully
-    /// still reaches the top by the gentler way (bot-navigation.md 3.13.86).
+    /// still reaches the top by the gentler way.
     #[test]
     fn a_cod4_graph_keeps_no_walk_up_mp_overgrowns_steep_band() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {

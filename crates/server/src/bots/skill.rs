@@ -1,6 +1,5 @@
 //! `vc_bot_skill`'s levels: presets of [`Skill`]. Level 1 is
 //! `Skill::default()`, the values every seeded bot gate was measured at.
-//! docs/research/bot-combat.md section 3 has what each level measures at.
 
 use super::Skill;
 

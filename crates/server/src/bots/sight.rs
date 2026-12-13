@@ -5,8 +5,7 @@ use super::*;
 
 /// A burning UO hull is kept this far off, across and up or down, until
 /// its second blast: `tank_death`'s `radiusDamage` of 300 from 25 over its
-/// origin meets a body's box 315 off, and 45 more is the walk's slack
-/// (bot-objectives.md 10.10).
+/// origin meets a body's box 315 off, and 45 more is the walk's slack.
 pub(crate) const WRECK_REACH: f32 = 360.0;
 
 /// The nearest of `wrecks` ([`BotView::wrecks`]) with `p` inside its
@@ -28,7 +27,7 @@ const FRAG_HEARD: f32 = 150.0;
 /// notices someone else's live frag at `frag`: in a clear line (`clear`)
 /// and in front, or close enough to hear it land. Run from wherever it lay,
 /// no frag ever went off near a bot (0 kills of 718 throws over the
-/// `tdm` table's 16 matches, bot-combat.md 6.5); CoD 1 draws no grenade
+/// `tdm` table's 16 matches); CoD 1 draws no grenade
 /// indicator.
 pub(crate) fn notices_frag(
     eye: glam::Vec3,
@@ -389,7 +388,7 @@ impl Bot {
     /// again included. A tank's shells struck a wall 272 units over the
     /// floor of mp_cassino's (2950, -2892), the plan to each blast ended on
     /// that floor, and a bot pressed the wall under it for 12 s, every shell
-    /// renewing the spot (bot-objectives.md 14.14).
+    /// renewing the spot.
     pub(super) fn track_recall(&mut self, view: &BotView) {
         let spot = self.recall.map(|r| r.at).or(view.noise);
         let Some(p) = spot.filter(|p| self.walked_to == Some(*p)) else {
@@ -415,7 +414,7 @@ impl Bot {
     /// goal looks at counts as looked at, and is passed over as one the
     /// walk gave up on ([`Bot::track_recall`]). Kept, the hull sat idle
     /// 80 to 180 units off it, out of [`arrived`]'s reach, until a roam's
-    /// swap reset the idle wait (bot-navigation.md 3.13.20).
+    /// swap reset the idle wait.
     pub(super) fn hull_at_recall(&mut self, view: &BotView) {
         if let Goal::To(p) = self.goal(view)
             && self.recall_goal(view) == Some(p)
@@ -433,7 +432,7 @@ impl Bot {
     /// ([`Bot::retunes`]), and one inside a hull's reach is not kept.
     /// Kept, a hull's first blast was a point goal the hull's reach holds
     /// the bot short of ([`Bot::goal`]) for the noise's whole memory, 9 s
-    /// on mp_cassino at (4377, -1450, 144) (bot-navigation.md 3.13.12).
+    /// on mp_cassino at (4377, -1450, 144).
     pub(super) fn remember(&mut self, view: &BotView) {
         if let Some(e) = view.enemy {
             let lead = |i: usize| e.origin[i] + e.velocity[i] * MEMORY_LEAD_S;
@@ -478,7 +477,7 @@ impl Bot {
     /// bot, or any once `r`'s fight has gone quiet for [`QUIET_TICKS`].
     /// Kept to the newest, two fights above and below a ladder shooting in
     /// turns flipped the goal, and each plan made on the rungs turned the
-    /// climb round (bot-navigation.md 3.13.41).
+    /// climb round.
     fn retunes(&self, r: Recall, at: [f32; 3], view: &BotView) -> bool {
         !view.on_ladder
             || self.skill.noise_ticks.saturating_sub(r.ticks) >= QUIET_TICKS
@@ -565,7 +564,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([0.0, 900.0, 104.0]));
     }
 
-    /// bot-navigation.md 3.13.41: on the rungs, two fights' shots taking
+    /// On the rungs, two fights' shots taking
     /// turns do not flip the heard spot. The kept fight's own shots move
     /// it, a nearer fight takes it, and the farther one only once the kept
     /// one is quiet. Off the rungs the newest noise takes it.
@@ -607,7 +606,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To(near), "a nearer fight");
     }
 
-    /// bot-objectives.md 14.14: a heard spot whose plan the follower
+    /// A heard spot whose plan the follower
     /// walked out, the body coming no nearer it, is given up after
     /// `SHORT_TICKS`, and the same noise heard again does not bring it
     /// back. One still walking its plan keeps it.
