@@ -88,7 +88,7 @@ impl Bot {
 
     /// A live grenade near: the keys run from it whatever the fight wants,
     /// the view stays where `yaw` (the cmd's own) has it.
-    pub(super) fn flee(&self, view: &BotView, cmd: &mut UserCmd, yaw: f32) {
+    pub(super) fn flee(&mut self, view: &BotView, cmd: &mut UserCmd, yaw: f32) {
         if let Some(f) = view.frag_near
             && !view.deployed
             && !self.objective_busy(view)
@@ -97,11 +97,8 @@ impl Bot {
                 .atan2(view.origin[0] - f[0])
                 .to_degrees();
             (cmd.forward, cmd.right) = full_keys(yaw_diff(away, yaw).to_radians());
-            cmd.up = 0;
-            cmd.wbuttons &= !(msg::WBUTTON_CROUCH
-                | msg::WBUTTON_PRONE
-                | msg::WBUTTON_LEAN_LEFT
-                | msg::WBUTTON_LEAN_RIGHT);
+            self.stand(cmd);
+            cmd.wbuttons &= !(msg::WBUTTON_LEAN_LEFT | msg::WBUTTON_LEAN_RIGHT);
         }
     }
 
@@ -254,7 +251,7 @@ impl Bot {
                 } else {
                     self.heading_ticks -= 1;
                 }
-                (0.0, self.heading, 0)
+                (0.0, self.duck_watch().unwrap_or(self.heading), 0)
             }
             Some(w) if self.unstick_ticks == 0 => {
                 let (pitch, yaw, forward, right) = self.steer(view, w);
@@ -653,8 +650,7 @@ impl Bot {
                     .atan2(p[0] - view.origin[0])
                     .to_degrees();
                 (cmd.forward, cmd.right) = full_keys(yaw_diff(toward, yaw).to_radians());
-                cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
-                cmd.up = 0;
+                self.stand(&mut cmd);
             } else if view.lmg && view.deployed && self.lmg_linger > 0 && !clearing {
                 // The bipod stays down a while for the target to show again.
                 cmd.buttons |= msg::BUTTON_ADS;

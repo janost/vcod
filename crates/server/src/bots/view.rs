@@ -178,7 +178,7 @@ pub struct BotView {
     /// The eye of an enemy whose shot this tick passed within
     /// `driver::NEAR_MISS` of the chest, the body between the eye and the
     /// shot's end ([`Noise::line`]); filled only for a bot with
-    /// [`Bot::duck`] on.
+    /// [`Bot::duck`] on, on foot and free to react.
     pub near_miss: Option<[f32; 3]>,
     /// `linkTo` holds the body (a plant or defuse in progress); it cannot
     /// move, so it is not stuck.
@@ -193,6 +193,9 @@ pub struct BotView {
     pub stranded: bool,
     /// `ps.on_ladder`: the climb looks up, as the graph's walks did.
     pub on_ladder: bool,
+    /// On a mounted gun (CoD2, CoD4): the gun step owns the keys and the
+    /// view, and a near miss draws no reaction.
+    pub mounted: bool,
     /// `ps.ladder_normal`: a climb faces into it (`nav::climb_yaw`).
     pub ladder_normal: [f32; 3],
     /// The game's ladder takes no flat move into the face (CoD2's

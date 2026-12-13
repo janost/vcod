@@ -4017,7 +4017,8 @@ mod cod2 {
             // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
             // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
             // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
-            // `NEAROUT=1` the watch rules, off by default.
+            // `NEAROUT=1` the watch rules, `DUCK=1` the near-miss reaction,
+            // off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [
@@ -4037,6 +4038,7 @@ mod cod2 {
                     on("WATCH"),
                     on("CLOSE"),
                     on("NEAROUT"),
+                    on("DUCK"),
                 ];
                 for bot in b.bots_mut().values_mut() {
                     bot.tactics &= arms[0];
@@ -4052,11 +4054,7 @@ mod cod2 {
                     bot.ctf_watch = tried[3];
                     bot.ctf_close = tried[4];
                     bot.ctf_near = tried[5];
-                }
-                // `DUCK=1` the near-miss reaction, off by default.
-                let duck = on("DUCK");
-                for bot in b.bots_mut().values_mut() {
-                    bot.duck = duck;
+                    bot.duck = tried[6];
                 }
             }
             if restart > 0 && tick > 0 && tick % restart == 0 {
@@ -5116,7 +5114,8 @@ mod cod4 {
             // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
             // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
             // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
-            // `NEAROUT=1` the watch rules, off by default.
+            // `NEAROUT=1` the watch rules, `DUCK=1` the near-miss reaction,
+            // off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [
@@ -5136,6 +5135,7 @@ mod cod4 {
                     on("WATCH"),
                     on("CLOSE"),
                     on("NEAROUT"),
+                    on("DUCK"),
                 ];
                 for bot in b.bots_mut().values_mut() {
                     bot.tactics &= arms[0];
@@ -5151,11 +5151,7 @@ mod cod4 {
                     bot.ctf_watch = tried[3];
                     bot.ctf_close = tried[4];
                     bot.ctf_near = tried[5];
-                }
-                // `DUCK=1` the near-miss reaction, off by default.
-                let duck = on("DUCK");
-                for bot in b.bots_mut().values_mut() {
-                    bot.duck = duck;
+                    bot.duck = tried[6];
                 }
             }
             // The script's `map_restart` and `exitLevel` run off the

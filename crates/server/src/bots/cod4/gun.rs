@@ -355,6 +355,11 @@ impl Cod4Bots {
         seen || hit
     }
 
+    /// On a gun, not walking to it ([`crate::bots::BotView::mounted`]).
+    pub(crate) fn manning(&self, slot: usize) -> bool {
+        self.own.gun.tasks.get(&slot).is_some_and(|t| t.manning)
+    }
+
     /// The post a bot walking to a gun over the graph makes for
     /// (`BotWorld::pre_route`): the floor behind the gun.
     pub(crate) fn gun_post(&self, slot: usize) -> Option<[f32; 3]> {

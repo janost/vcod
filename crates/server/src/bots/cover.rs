@@ -398,11 +398,8 @@ impl Bot {
         let to = [h.spot.at[0] - view.origin[0], h.spot.at[1] - view.origin[1]];
         let flat = to[0].hypot(to[1]);
         let hide = view.clip == 0 || view.busy_ms > HIDE_BUSY_MS;
-        cmd.up = 0;
-        cmd.wbuttons &= !(msg::WBUTTON_CROUCH
-            | msg::WBUTTON_PRONE
-            | msg::WBUTTON_LEAN_LEFT
-            | msg::WBUTTON_LEAN_RIGHT);
+        self.stand(cmd);
+        cmd.wbuttons &= !(msg::WBUTTON_LEAN_LEFT | msg::WBUTTON_LEAN_RIGHT);
         if flat > ARRIVE {
             self.cover.showing = false;
             let d = yaw_diff(to[1].atan2(to[0]).to_degrees(), yaw).to_radians();

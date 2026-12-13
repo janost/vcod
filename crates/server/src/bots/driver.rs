@@ -1128,7 +1128,8 @@ fn deal_far(
         .iter()
         .partition(|(s, _)| Some(*s) == near_one || back(kept, *s));
     // Seen, shot or missed close on its outpost: off it for another, a
-    // hop away. A near miss is filled only with the duck on (`Bot::duck`).
+    // hop away. A near miss is filled only with the duck on (`Bot::duck`),
+    // on foot and free to react (`Bot::duck_free`).
     let okey = posts::outer_key(key);
     for (s, _) in &outside {
         let Some(v) = views.iter().find(|(x, _)| x == s).map(|(_, v)| v) else {
@@ -1721,8 +1722,9 @@ fn sense<W: BotWorld>(
         _ => noises.to_vec(),
     };
     view.noise = super::loudest(&heard, slot, view.origin, hearing);
-    // A shot that just missed, for a bot with the duck on (`Bot::duck`).
-    if view.playing && !view.dead && w.driver().bots.get(&slot).is_some_and(|b| b.duck) {
+    // A shot that just missed, for a bot with the duck on (`Bot::duck`)
+    // where the reaction may act: the burn reads it too.
+    if Bot::duck_free(&view) && w.driver().bots.get(&slot).is_some_and(|b| b.duck) {
         let chest = Vec3::from(super::chest(view.origin, view.eye_height));
         view.near_miss = near_miss(noises, slot, teams, chest);
     }
@@ -3811,7 +3813,7 @@ mod tests {
     }
 
     /// A standing bot with the duck on, missed close by a shooter off +y,
-    /// crouches for 0.5 to 1.2 s and turns its watch to him; the outpost
+    /// crouches for 0.5 to 1.2 s and its watch takes his bearing; the outpost
     /// it holds is burnt as a seen guard's is. Unmissed, the outpost is
     /// kept.
     #[test]
@@ -3824,7 +3826,8 @@ mod tests {
         v.near_miss = Some([0.0, 800.0, 124.0]);
         let first = bot.think(&v);
         assert!(first.wbuttons & WBUTTON_CROUCH != 0 && first.up < 0);
-        assert!((bot.heading - 90.0).abs() < 0.01, "{}", bot.heading);
+        let watch = bot.duck_watch().unwrap();
+        assert!((watch - 90.0).abs() < 0.01, "{watch}");
         v.near_miss = None;
         let held = 1
             + (0..30)
