@@ -329,6 +329,8 @@ impl Bot {
             && pitch == 0.0
             && forward == 127
             && let Some(r) = self.recall
+            && (r.seen
+                || self.skill.noise_ticks.saturating_sub(r.ticks) >= self.skill.noise_turn_ticks)
             && dist_sq(view.origin, r.at) < SHOOT_RANGE * SHOOT_RANGE
             && !sprints_on(&r)
         {
@@ -691,17 +693,27 @@ impl Bot {
         if let Some(w) = self.switch_to {
             cmd.weapon = w;
         }
-        // A dry clip reloads, and so does one under half once no enemy has
-        // been in sight for [`QUIET_RELOAD_TICKS`] (not the pistol, which
-        // goes back by then), unless a switch is putting it away or there
-        // is nothing to load; the tap is suppressed while the machine is
-        // busy so a held bit cannot restart the reload it started.
-        let tactical = self.quiet_ticks >= QUIET_RELOAD_TICKS
-            && view.clip > 0
+        // A clip under half: not the pistol, which goes back by then, nor
+        // a grenade.
+        let short = view.clip > 0
             && 2 * view.clip < view.survive.clip_size
             && view.pistol != Some(view.weapon)
             && view.grenade != Some(view.weapon);
-        if (view.clip == 0 || tactical)
+        // A slip: the clip dropping under half is reloaded where the bot
+        // stands, mid-fight, rolled once per clip.
+        if !short {
+            self.open_reload = None;
+        } else if self.quiet_ticks < QUIET_RELOAD_TICKS && self.open_reload.is_none() {
+            self.open_reload = Some(self.slips(self.skill.open_reload));
+        }
+        let tactical = short && self.quiet_ticks >= QUIET_RELOAD_TICKS;
+        let in_the_open = short && self.open_reload == Some(true);
+        // A dry clip reloads, and so does one under half once no enemy has
+        // been in sight for [`QUIET_RELOAD_TICKS`], unless a switch is
+        // putting it away or there is nothing to load; the tap is
+        // suppressed while the machine is busy so a held bit cannot restart
+        // the reload it started.
+        if (view.clip == 0 || tactical || in_the_open)
             && view.busy_ms == 0
             && self.switch_to.is_none()
             && view.loaded >> view.weapon.min(63) & 1 == 1
@@ -1305,6 +1317,36 @@ mod tests {
             !sprints(&think([300.0, 300.0, 64.0])),
             "spot short of the end"
         );
+    }
+
+    /// Whether a bot at `level` turns its view to a noise heard `age` ticks
+    /// ago, off a path that runs the other way.
+    fn turns_to_noise(level: u8, age: u32) -> bool {
+        let mut v = view();
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        let mut bot = Bot::new("allies", true, 1);
+        bot.skill = Skill::level(level);
+        bot.recall = Some(Recall {
+            at: [300.0, -300.0, 64.0],
+            // `remember` ages the spot a tick before the walk reads it.
+            ticks: bot.skill.noise_ticks - age + 1,
+            seen: false,
+        });
+        bot.think(&v).right != 0
+    }
+
+    #[test]
+    fn a_level_one_bot_turns_to_a_noise_at_once() {
+        assert!(turns_to_noise(1, 0));
+    }
+
+    #[test]
+    fn a_level_zero_bot_turns_late_to_a_noise() {
+        let late = Skill::level(0).noise_turn_ticks;
+        assert!(!turns_to_noise(0, 0));
+        assert!(!turns_to_noise(0, late - 1));
+        assert!(turns_to_noise(0, late));
     }
 
     /// A remembered spot to the side turns the view off the path, but not
@@ -2077,6 +2119,46 @@ mod tests {
             bot.think(&v);
             bot.unstick_ticks > 0
         }));
+    }
+
+    /// A corner guard walking between its post's node and a step out 40
+    /// units off (an exact post, `posts::peek`), holding each in turn, is
+    /// never stuck: no spell, and it reaches both spots every time.
+    #[test]
+    fn a_guard_stepping_out_and_back_is_not_stuck() {
+        let mut bot = Bot::new("axis", true, 1);
+        let mut v = sd_view(ObjRole::Defend);
+        let (node, step) = ([-150.0, 60.0, 64.0], [-150.0, 100.0, 64.0]);
+        v.origin = node;
+        v.on_ground = true;
+        v.move_scale = 1.0;
+        let mut reached = [0u32; 2];
+        let mut last = None;
+        for tick in 0..400 {
+            // Out for 30 ticks, then back for 50.
+            let out = tick % 80 < 30;
+            let at = if out { step } else { node };
+            v.guard_post = Some(GuardPost {
+                at,
+                crouch: false,
+                look: [0.0, 0.0, 64.0],
+                careful: None,
+                exact: true,
+            });
+            v.waypoint = Some(at);
+            let cmd = bot.think(&v);
+            assert_eq!(bot.unstick_ticks, 0, "tick {tick}");
+            // The body runs at the graph's pace while a key is down.
+            let d = glam::Vec2::new(at[0] - v.origin[0], at[1] - v.origin[1]);
+            if cmd.forward != 0 || cmd.right != 0 {
+                let m = d.normalize_or_zero() * d.length().min(9.5);
+                v.origin = [v.origin[0] + m.x, v.origin[1] + m.y, 64.0];
+            } else if d.length() < posts::ON_NODE && last != Some(out) {
+                reached[usize::from(out)] += 1;
+                last = Some(out);
+            }
+        }
+        assert_eq!(reached, [5, 5], "back and out each spell");
     }
 
     /// A body held still by pmove's climb (`BotView::climbing`) gets no

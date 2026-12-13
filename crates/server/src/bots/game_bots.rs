@@ -33,7 +33,7 @@ pub struct GameBots<G> {
     /// CoD1's.
     pub admin: Ledger,
     /// The `vc_bot_shoot` and `vc_bot_skill` values last applied.
-    pub applied: Option<(bool, u8)>,
+    pub applied: Option<(bool, f32)>,
     /// What the game keeps beside.
     pub own: G,
 }
@@ -139,7 +139,10 @@ impl<G> GameBots<G> {
                 if skill != s.skill {
                     for (slot, bot) in self.driver.bots.iter_mut() {
                         if !self.admin.skills.contains_key(slot) {
-                            bot.skill = crate::bots::Skill::level(s.skill);
+                            bot.skill = crate::bots::Skill::at(
+                                s.skill,
+                                crate::bots::dither_seed(*slot, &bot.name),
+                            );
                         }
                     }
                 }

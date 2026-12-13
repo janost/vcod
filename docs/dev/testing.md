@@ -285,6 +285,8 @@ ignored_tests_named` fails on one that is not.
 |---|---|---|
 | pmove, collision or nav | `cargo test -p vcod-server --test server -- --ignored nav_census::` | ~15 s at 1.1; ~2 min at UO |
 | the nav rebuild's walk memo, or a collision query entry point | `cargo test -p vcod-server --lib -- --ignored nav::memo::` (UO install) | ~30 s |
+| the bot guard posts (`bots::posts`'s `classify`) | `cargo test -p vcod-server --test server post_census -- --ignored --nocapture` (`post_census` at a 1.1 install, `post_census_uo` at a UO one; each returns at once at the other) | ~65 s at 1.1; ~18 min at UO |
+| the cost of a bot's line-of-sight trace (`CollisionWorld::shot_trace`) | `cargo test -p vcod-server --release --test server trace_cost -- --ignored --nocapture` with `COD_DIR` (1.1, else UO), `COD2_DIR` and `COD4_DIR` set; a family without its install prints a skip | a timing, not a gate: it times 2000 traces at about 500, 1500 and 3000 units on one stock map per family (mp_carentan or mp_rhinevalley, mp_toujane, mp_crash), ~1 min with the graph builds |
 | bots | `cargo test -p vcod-server --test server -- --ignored bots::` | ~10 s at 1.1; ~6.5 min at UO |
 | a bot stall's replay lines ("Bot scenarios") | `cargo test -p vcod-server --test server -- --ignored bot_scenario_replays` at a UO install (the fixture's are `uo`) | ~12 s |
 | UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
@@ -311,6 +313,11 @@ five `bas` maps' charge rooms are checked on the same graphs. A UO
 install's `main/` holds the 12 base maps byte for byte, so the base
 census returns at once there (`testing::stock_maps_fs`), as the nav unit
 tests on those maps do.
+`post_census` and `post_census_uo` boot four bots on each stock map and
+objective gametype (`sd`, `re` at 1.1; `sd`, `re`, `ctf`, `dom`, `hq`, `bas`
+at UO), run 600 ticks, and print per objective and way in the posts that are
+hull down, corners, open and blind. They assert only that more than 0
+objectives were counted: 50 at 1.1, 214 at UO.
 `server/tests/bots.rs` and `bot_vehicles.rs` hold one map scenario a test,
 a graph build each; their doc comments name the map and the gametype, and
 the UO ones return at once at a 1.1 install. In the `bas` rounds

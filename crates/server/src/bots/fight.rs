@@ -1517,6 +1517,38 @@ mod tests {
         );
     }
 
+    /// A short clip reloaded with an enemy in sight, over many bots at
+    /// `level`.
+    fn open_reloads(level: u8) -> usize {
+        let mut v = view();
+        v.grenade = None;
+        v.survive.clip_size = 8;
+        v.clip = 3;
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [2000.0, 0.0, 40.0],
+            velocity: [0.0; 3],
+        });
+        (0..200)
+            .filter(|&seed| {
+                let mut bot = Bot::new("allies", true, seed);
+                bot.skill = Skill::level(level);
+                (0..QUIET_RELOAD_TICKS).any(|_| bot.think(&v).wbuttons & WBUTTON_RELOAD != 0)
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_level_one_bot_never_reloads_in_the_open() {
+        assert_eq!(open_reloads(1), 0);
+    }
+
+    #[test]
+    fn a_level_zero_bot_sometimes_reloads_in_the_open() {
+        let n = open_reloads(0);
+        assert!((70..=130).contains(&n), "{n} of 200 at a chance of 0.5");
+    }
+
     /// An enemy no round goes at (an LMG that will not deploy, here) is
     /// given up on after [`FUTILE_TICKS`] for [`IGNORE_TICKS`]; one being
     /// shot at is not.

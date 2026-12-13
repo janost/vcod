@@ -59,7 +59,7 @@ rcon is refused until the server has a password (`rconPassword`;
 
 | Command | Does |
 |---|---|
-| `addbot [allies\|axis\|auto] [count] [skill N]` | Adds `count` bots (default 1). The words can come in any order. `auto`, the default, puts each bot where balance asks. A named team puts the bots there and pins them: balance never moves them. `skill N` (0-3) fixes their [skill](#skill); `vc_bot_skill` then leaves them alone. |
+| `addbot [allies\|axis\|auto] [count] [skill N]` | Adds `count` bots (default 1). The words can come in any order. `auto`, the default, puts each bot where balance asks. A named team puts the bots there and pins them: balance never moves them. `skill N` (a decimal from 0 to 3) fixes their [skill](#skill); text that is no number is refused and the bots take `vc_bot_skill`; `vc_bot_skill` then leaves them alone. |
 | `removebot [name\|all\|count]` | No argument removes one bot. A name removes that bot (the `[BOT] ` prefix optional, case ignored), `all` every bot, a number that many, lowest score first. CoD2 and CoD4 also take `kickbot`. |
 | `listbots` | Every bot's slot, team, score, pin, skill level and name, then the human and bot counts and the `vc_bot_*` values. |
 
@@ -83,13 +83,13 @@ A change applies within half a second.
 | `vc_bot_autobalance` | 1 | [Keeps the teams even](#team-balance) in team gametypes. |
 | `vc_bot_shoot` | 1 | 0 stops bots firing. `--bots-peaceful` sets it to 0. |
 | `vc_bot_names` | 1 | 0 names bots that join from then on `bot<slot>`; bots already in keep their names. |
-| `vc_bot_skill` | 1 | The [skill level](#skill), 0 to 3, of every bot `addbot ... skill N` didn't set. |
+| `vc_bot_skill` | 1 | The [skill level](#skill), a decimal from 0 to 3, of every bot `addbot ... skill N` didn't set. |
 | `vc_bot_retreat` | 1 | 0 stops bots breaking off a fight when hurt or dry and walking to health items; a retreat under way ends. |
 | `vc_bot_vehicles` | 1 | United Offensive: 0 keeps bots out of vehicles: none gets in, and a bot already in one gets out. |
 
 ## Skill
 
-Four levels set how fast a bot reacts and turns, how well it aims, how
+The skill is a dial from 0 to 3. Its four whole numbers are the presets below, and a decimal sits between its two neighbours: 1.5 is halfway between normal and hard. Whole-tick values (reaction, memory) round up or down per bot, once when the level is applied, so bots of one level differ slightly. Text that is no number leaves the last level applied. The dial sets how fast a bot reacts and turns, how well it aims, how
 long it remembers a lost enemy, how far it hears and how wide it sees:
 
 | Level | Name | Reaction | Turn rate | Walking turn | Aim error at first sight, settled | Hearing | Sight cone |

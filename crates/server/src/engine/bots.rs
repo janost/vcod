@@ -60,7 +60,7 @@ impl<G: BotGame> Engine<G> {
     /// One bot in the first free public slot asking for `side` (in a team
     /// game `autoassign` takes allies, as CoD1's), at skill `level` or
     /// `vc_bot_skill`'s.
-    pub(crate) fn add_bot(&mut self, side: Side, shoot: bool, level: Option<u8>) -> Option<usize> {
+    pub(crate) fn add_bot(&mut self, side: Side, shoot: bool, level: Option<f32>) -> Option<usize> {
         let Some(slot) = self
             .public_slots()
             .find(|&i| self.core.clients[i].is_none())
@@ -97,7 +97,10 @@ impl<G: BotGame> Engine<G> {
             .get_or_insert_with(|| GameBots::new(shoot));
         bots.add(slot, &name, team, seed);
         if let Some(b) = bots.bots_mut().get_mut(&slot) {
-            b.skill = crate::bots::Skill::level(level.unwrap_or(skill));
+            b.skill = crate::bots::Skill::at(
+                level.unwrap_or(skill),
+                crate::bots::dither_seed(slot, &name),
+            );
         }
         if let Some(l) = level {
             bots.admin.skills.insert(slot, l);
@@ -119,9 +122,14 @@ impl<G: BotGame> Engine<G> {
         self.game.bots().map_or(0, |b| b.bots().len())
     }
 
-    fn skill_cvar(&self) -> u8 {
-        crate::game::builtins::cvar::atoi(G::cvar(self, cvar::SKILL))
-            .clamp(0, i32::from(crate::bots::MAX_LEVEL)) as u8
+    /// `vc_bot_skill`, or the level last applied when it is no number.
+    fn skill_cvar(&self) -> f32 {
+        crate::bots::parse_level(G::cvar(self, cvar::SKILL)).unwrap_or_else(|| {
+            self.game
+                .bots()
+                .and_then(|b| b.applied)
+                .map_or(f32::from(crate::bots::DEFAULT_LEVEL), |(_, l)| l)
+        })
     }
 
     /// The slots past `sv_privateClients`.
@@ -261,7 +269,7 @@ where
         out
     }
 
-    fn admit_bot(&mut self, side: Side, _: Settings, level: Option<u8>) -> Option<usize> {
+    fn admit_bot(&mut self, side: Side, _: Settings, level: Option<f32>) -> Option<usize> {
         let shoot = self.game.bots().is_none_or(|b| b.shoots());
         self.add_bot(side, shoot, level)
     }

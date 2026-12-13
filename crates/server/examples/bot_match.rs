@@ -340,6 +340,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("WATCH", "off", Kind::Arm, "off unless set"),
     ("CLOSE", "off", Kind::Arm, "off unless set"),
     ("NEAROUT", "off", Kind::Arm, "off unless set"),
+    ("POSTS", "off", Kind::Arm, "off unless set: cover posts"),
     (
         "DUCK",
         "off",
@@ -670,19 +671,19 @@ struct Opts {
     verbose: bool,
     /// cover, retreat, team play, awareness, footwork, wariness, squad,
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
-    /// route, hold, sprint, watch, close, nearout, duck.
-    arms: [Arm; 23],
+    /// route, hold, sprint, watch, close, nearout, posts, duck.
+    arms: [Arm; 24],
 }
 
-const FEATURES: [&str; 23] = [
+const FEATURES: [&str; 24] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
-    "watch", "close", "nearout", "duck",
+    "watch", "close", "nearout", "posts", "duck",
 ];
-const ARMS: [&str; 23] = [
+const ARMS: [&str; 24] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
-    "WATCH", "CLOSE", "NEAROUT", "DUCK",
+    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -2314,6 +2315,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 watch,
                 close,
                 nearout,
+                posts,
                 duck,
             ] = o.arms;
             if cover != Arm::All {
@@ -2385,6 +2387,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             }
             if given("NEAROUT") {
                 sv.test_bot_ctf_near(slot, nearout.on(team, seed));
+            }
+            // The cover deal: off by default too.
+            if given("POSTS") {
+                sv.test_bot_posts(slot, posts.on(team, seed));
             }
             // The near-miss reaction, off by default.
             if given("DUCK") {
@@ -3948,7 +3954,7 @@ mod cod2 {
                     axis
                 };
                 if let Some(l) = l {
-                    b.admin.skills.insert(slot, l);
+                    b.admin.skills.insert(slot, f32::from(l));
                     if let Some(bot) = b.bots_mut().get_mut(&slot) {
                         bot.skill = vcod_server::bots::Skill::level(l);
                     }
@@ -4055,6 +4061,19 @@ mod cod2 {
                     bot.ctf_close = tried[4];
                     bot.ctf_near = tried[5];
                     bot.duck = tried[6];
+                }
+            }
+            // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
+            // read per bot off its team (in `dm` its slot).
+            if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("POSTS"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.posts = arm.on(side, seed);
                 }
             }
             if restart > 0 && tick > 0 && tick % restart == 0 {
@@ -5152,6 +5171,19 @@ mod cod4 {
                     bot.ctf_close = tried[4];
                     bot.ctf_near = tried[5];
                     bot.duck = tried[6];
+                }
+            }
+            // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
+            // read per bot off its team (in `dm` its slot).
+            if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("POSTS"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.posts = arm.on(side, seed);
                 }
             }
             // The script's `map_restart` and `exitLevel` run off the

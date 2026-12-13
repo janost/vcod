@@ -179,7 +179,8 @@ const SIGHT_RISE: f32 = 40.0;
 /// body there hides from, and whether it hides from most of them (the
 /// bot crouches there). An outpost ([`outer`]) watches `look` down its
 /// lane, numbered `lane`; a post round the objective watches the
-/// objective ([`NO_LANE`]).
+/// objective ([`NO_LANE`]). `class` is how a cover post ([`cover_inner`],
+/// [`cover_outer`]) covers its look, `None` on today's posts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Post {
     pub at: Vec3,
@@ -187,6 +188,33 @@ pub struct Post {
     pub crouch: bool,
     pub look: Vec3,
     pub lane: u8,
+    pub class: Option<PostClass>,
+}
+
+/// What a class adds to a cover post's score, and the part of today's
+/// score that orders posts within a class: at most 0.46 (an outpost's
+/// 1.15), under the step between two classes.
+fn class_rank(c: PostClass) -> f32 {
+    match c {
+        PostClass::HullDown => 3.0,
+        PostClass::Corner { .. } => 2.0,
+        PostClass::Open => 1.0,
+        PostClass::Blind => 0.0,
+    }
+}
+const IN_CLASS: f32 = 0.4;
+
+/// `p` as the cover deal has it: watching `look`, which it covers as
+/// `class`, crouched only hull down, scored hull down over corner over
+/// open over blind and by today's score within a class.
+fn covered(p: &Post, look: Vec3, class: PostClass) -> Post {
+    Post {
+        look,
+        crouch: class == PostClass::HullDown,
+        score: class_rank(class) + IN_CLASS * p.score,
+        class: Some(class),
+        ..*p
+    }
 }
 
 /// [`Post::lane`] of a post round the objective itself.
@@ -400,6 +428,7 @@ pub fn survey(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> S
                 crouch: !approaches.is_empty() && 2 * hid >= approaches.len(),
                 look: centre,
                 lane: NO_LANE,
+                class: None,
             }
         })
         .collect();
@@ -410,6 +439,75 @@ pub fn survey(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> S
         ways,
         approaches,
     }
+}
+
+/// The posts round `a` ([`survey`]'s, `s`) as a side with `Bot::posts` on
+/// is dealt them, best first: each watching the nearest way in its
+/// standing eye sees, else the nearest one a level neighbour's eye sees
+/// (a corner), else the centre, classed against it ([`classify`]). Made
+/// only when such a side first asks ([`Posts::cover_inner`]).
+pub fn cover_inner(
+    g: &NavGraph,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    a: &Anchor,
+    s: &Survey,
+) -> Vec<Post> {
+    let centre = Vec3::from(a.centre());
+    let mut out: Vec<Post> = s
+        .posts
+        .iter()
+        .filter_map(|p| {
+            let node = g.nearest(p.at.into())?;
+            let look = way_seen(&s.ways, &s.approaches, clear, p.at)
+                .or_else(|| way_round(g, &s.ways, clear, node))
+                .unwrap_or(centre);
+            Some(covered(p, look, classify(g, clear, node, look)))
+        })
+        .collect();
+    out.sort_by(|x, y| y.score.total_cmp(&x.score));
+    out
+}
+
+/// The nearest of `ways` (feet) to a post at `p` whose standing eye has a
+/// line to that way's eye in `approaches`.
+fn way_seen(
+    ways: &[Vec3],
+    approaches: &[Vec3],
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    p: Vec3,
+) -> Option<Vec3> {
+    let eye = p + Vec3::Z * EYE_STAND;
+    let mut by: Vec<usize> = (0..ways.len()).collect();
+    by.sort_by(|&i, &j| ways[i].distance(p).total_cmp(&ways[j].distance(p)));
+    by.into_iter()
+        .find(|&i| clear(eye, approaches[i]))
+        .map(|i| ways[i])
+}
+
+/// The nearest of `ways` (feet) to node `node` that a level neighbour's
+/// standing eye sees ([`classify`]'s step out).
+fn way_round(
+    g: &NavGraph,
+    ways: &[Vec3],
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    node: u32,
+) -> Option<Vec3> {
+    let at = g.nodes[node as usize];
+    let steps: Vec<Vec3> = g.edges[node as usize]
+        .iter()
+        .map(|e| g.nodes[e.to as usize])
+        .filter(|n| (n.z - at.z).abs() <= STEP_OUT_RISE)
+        .collect();
+    let mut by: Vec<usize> = (0..ways.len()).collect();
+    by.sort_by(|&i, &j| ways[i].distance(at).total_cmp(&ways[j].distance(at)));
+    by.into_iter()
+        .find(|&i| {
+            let target = ways[i] + Vec3::Z * CHEST_STAND;
+            steps
+                .iter()
+                .any(|n| clear(*n + Vec3::Z * EYE_STAND, target))
+        })
+        .map(|i| ways[i])
 }
 
 /// Outposts: posts out on the ways in, from
@@ -509,8 +607,35 @@ fn flood_tree(g: &NavGraph, start: u32, far: f32) -> BTreeMap<u32, (f32, u32)> {
 /// whether a crouched body there hides from that point. Once per anchor
 /// and graph: a few hundred traces.
 pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band: &Band) -> Outer {
+    Outer {
+        posts: outposts(g, clear, a, band, false),
+    }
+}
+
+/// [`outer`]'s outposts as a side with `Bot::posts` on is dealt them, best
+/// first within each lane: classed against their lane point
+/// ([`classify`]), and with the corners whose own standing eye does not
+/// see it too. Made only when such a side first asks
+/// ([`Posts::cover_outer`]).
+pub fn cover_outer(
+    g: &NavGraph,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    a: &Anchor,
+    band: &Band,
+) -> Vec<Post> {
+    outposts(g, clear, a, band, true)
+}
+
+/// [`outer`]'s outposts, as [`cover_outer`]'s with `cover`.
+fn outposts(
+    g: &NavGraph,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    a: &Anchor,
+    band: &Band,
+    cover: bool,
+) -> Vec<Post> {
     let Some(start) = g.nearest(a.start()) else {
-        return Outer::default();
+        return Vec::new();
     };
     let tree = flood_tree(g, start, OUT_FLOOD);
     let run = tree.values().map(|c| c.0).fold(0.0f32, f32::max);
@@ -605,7 +730,12 @@ pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band:
             else {
                 continue;
             };
-            if !clear(p + Vec3::Z * EYE_STAND, w + Vec3::Z * CHEST_STAND) {
+            let sees = clear(p + Vec3::Z * EYE_STAND, w + Vec3::Z * CHEST_STAND);
+            if !sees && !cover {
+                continue;
+            }
+            let class = cover.then(|| classify(g, clear, n, w));
+            if !sees && !matches!(class, Some(PostClass::Corner { .. })) {
                 continue;
             }
             kept.push(p);
@@ -613,18 +743,104 @@ pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band:
             let hid =
                 !clear(eye, p + Vec3::Z * EYE_CROUCH) && !clear(eye, p + Vec3::Z * CHEST_CROUCH);
             let beside = if off > 48.0 { OUT_BESIDE } else { 0.0 };
-            lane_posts.push(Post {
+            let post = Post {
                 at: p,
                 score: if hid { OUT_HIDDEN } else { OUT_OPEN } + beside,
                 crouch: hid,
                 look: w,
                 lane: l as u8,
+                class: None,
+            };
+            lane_posts.push(match class {
+                Some(c) => covered(&post, w, c),
+                None => post,
             });
         }
         lane_posts.sort_by(|x, y| y.score.total_cmp(&x.score));
         posts.extend(lane_posts);
     }
-    Outer { posts }
+    posts
+}
+
+/// How a post at a node covers a watched point ([`classify`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PostClass {
+    /// The crouched eye sees the point and the crouched chest is hidden from it.
+    HullDown,
+    /// Hidden standing, with a level neighbour node that sees the point:
+    /// `step_out` is that node's feet.
+    Corner { step_out: Vec3 },
+    /// The standing eye sees the point and is seen from it.
+    Open,
+    /// No stance at the node sees the point.
+    Blind,
+}
+
+/// A neighbour counts as level for a corner's step out within this rise.
+const STEP_OUT_RISE: f32 = 18.0;
+
+/// How the post at node `node` covers `look` (feet), tried in order: hull
+/// down, corner, open, else blind. `clear` is the shot trace's verdict on a
+/// segment.
+pub fn classify(
+    g: &NavGraph,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    node: u32,
+    look: Vec3,
+) -> PostClass {
+    let at = g.nodes[node as usize];
+    let up = |p: Vec3, h: f32| p + Vec3::Z * h;
+    let (target, watcher) = (up(look, CHEST_STAND), up(look, EYE_STAND));
+    if clear(up(at, EYE_CROUCH), target) && !clear(watcher, up(at, CHEST_CROUCH)) {
+        return PostClass::HullDown;
+    }
+    let hidden = !clear(watcher, up(at, EYE_STAND)) && !clear(watcher, up(at, CHEST_STAND));
+    if hidden {
+        let step = g.edges[node as usize].iter().find_map(|e| {
+            let n = g.nodes[e.to as usize];
+            ((n.z - at.z).abs() <= STEP_OUT_RISE && clear(up(n, EYE_STAND), target)).then_some(n)
+        });
+        return match step {
+            Some(step_out) => PostClass::Corner { step_out },
+            None => PostClass::Blind,
+        };
+    }
+    if clear(up(at, EYE_STAND), target) {
+        PostClass::Open
+    } else {
+        PostClass::Blind
+    }
+}
+
+/// Test-facing: per way in of `a`, how many of today's posts round it
+/// ([`survey`]) and out on its lanes ([`outer`], [`OUT_BAND`]) fall in each
+/// [`PostClass`] watching that way ([`HullDown`, `Corner`, `Open`, `Blind`]
+/// counts).
+#[cfg(any(test, feature = "testing"))]
+pub fn census(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> Vec<[u32; 4]> {
+    let s = survey(g, clear, a);
+    let o = outer(g, clear, a, &OUT_BAND);
+    let nodes: Vec<u32> = s
+        .posts
+        .iter()
+        .chain(&o.posts)
+        .filter_map(|p| g.nearest(p.at.into()))
+        .collect();
+    s.ways
+        .iter()
+        .map(|&way| {
+            let mut n = [0u32; 4];
+            for &node in &nodes {
+                n[match classify(g, clear, node, way) {
+                    PostClass::HullDown => 0,
+                    PostClass::Corner { .. } => 1,
+                    PostClass::Open => 2,
+                    PostClass::Blind => 3,
+                }] += 1;
+            }
+            n
+        })
+        .collect()
 }
 
 /// A lane is dealt to a bot this far or more from its objective, and only
@@ -779,6 +995,68 @@ pub struct Held {
     /// A post an enemy saw, shot or nearly shot the guard on
     /// ([`super::BotView::near_miss`]), and when that runs out.
     pub burnt: Option<(Vec3, i32)>,
+    /// On a corner post in the cover deal, the step out under way ([`peek`]).
+    pub peek: Peek,
+}
+
+/// A corner guard's spell back on its post or out at its step out.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Peek {
+    pub out: bool,
+    /// Spells on this post so far: the draw's turn.
+    pub turn: u32,
+    /// When the spell's walk began, and when its hold ends once on the spot.
+    pub since: i32,
+    pub until: Option<i32>,
+}
+
+/// With `Bot::posts` on, a guard stands within this across of its post's
+/// node ([`super::GuardPost::exact`]): a corner's step out may be one grid
+/// cell off it, inside [`ARRIVE`].
+pub const ON_NODE: f32 = 16.0;
+/// A corner guard holds its step out this long, and its post between,
+/// ms (least, most), each from reaching the spot.
+pub const PEEK_OUT_MS: (i32, i32) = (1000, 3000);
+pub const PEEK_BACK_MS: (i32, i32) = (2000, 6000);
+/// A spot not reached in this long starts its hold where the body is.
+const PEEK_WALK_MS: i32 = 1500;
+/// The salt of the peek's draws.
+const PEEK_SALT: u32 = 0x7065_656b;
+
+/// Where `slot`'s guard, on its post `h` with `Bot::posts` on, stands this
+/// tick: the post until it reaches it; on a corner post, then by turns the
+/// post for a drawn [`PEEK_BACK_MS`] and the step out for [`PEEK_OUT_MS`]
+/// (`posts::draw`), each hold timed from `feet` reaching the spot.
+pub fn peek(h: &mut Held, slot: usize, round: u32, feet: Vec3, now: i32) -> Vec3 {
+    let Some(PostClass::Corner { step_out }) = h.post.class else {
+        return h.post.at;
+    };
+    if h.reached.is_none() {
+        return h.post.at;
+    }
+    let p = &mut h.peek;
+    let spot = if p.out { step_out } else { h.post.at };
+    match p.until {
+        None => {
+            let on = (feet - spot).truncate().length() < ON_NODE
+                && (feet.z - spot.z).abs() < super::ARRIVE_HEIGHT;
+            if on || now.wrapping_sub(p.since) >= PEEK_WALK_MS {
+                let (lo, hi) = if p.out { PEEK_OUT_MS } else { PEEK_BACK_MS };
+                let r = draw(slot, round, PEEK_SALT ^ (h.turn << 16) ^ p.turn);
+                p.until = Some(now.wrapping_add(lo + (r % (hi - lo) as u64) as i32));
+            }
+        }
+        Some(t) if now.wrapping_sub(t) >= 0 => {
+            *p = Peek {
+                out: !p.out,
+                turn: p.turn + 1,
+                since: now,
+                until: None,
+            };
+        }
+        Some(_) => {}
+    }
+    if p.out { step_out } else { h.post.at }
 }
 
 /// splitmix64 over a slot, a round and a turn.
@@ -797,9 +1075,10 @@ pub fn draw(slot: usize, round: u32, turn: u32) -> u64 {
 /// at least [`SPREAD`] from the others' and off its last. With more guards
 /// than posts that far apart, the rest share, and keep the shared post.
 /// A post `covered` names for a guard (one his follower keeps off) is
-/// neither dealt to nor kept by him.
+/// neither dealt to nor kept by him. `posts` are a survey's
+/// ([`Survey::posts`]) or the cover deal's ([`cover_inner`]).
 pub fn assign(
-    survey: &Survey,
+    posts: &[Post],
     key: Key,
     guards: &[(usize, Vec3)],
     held: &mut BTreeMap<usize, Held>,
@@ -807,16 +1086,7 @@ pub fn assign(
     round: u32,
     covered: &dyn Fn(usize, Vec3) -> bool,
 ) -> Vec<(usize, Post)> {
-    assign_by(
-        &survey.posts,
-        &INNER,
-        key,
-        guards,
-        held,
-        now,
-        round,
-        covered,
-    )
+    assign_by(posts, &INNER, key, guards, held, now, round, covered)
 }
 
 /// [`assign`] over `posts` by `rules`.
@@ -911,6 +1181,10 @@ pub fn assign_by(
                     turn,
                     spread,
                     burnt,
+                    peek: Peek {
+                        since: now,
+                        ..Peek::default()
+                    },
                 }
             }
         };
@@ -991,8 +1265,15 @@ pub struct Posts {
     /// (`BotDriver::graph`), `None` before the first.
     graph: Option<u64>,
     pub surveys: Vec<(Key, Arc<Survey>)>,
+    /// The anchors [`Self::surveys`] were made for, for the post census.
+    #[cfg(any(test, feature = "testing"))]
+    pub anchors: Vec<Anchor>,
     /// The outposts, as [`Self::surveys`].
     pub outers: Vec<(Key, Arc<Outer>)>,
+    /// The cover deal's posts ([`cover_inner`], [`cover_outer`]), keyed
+    /// as [`Self::surveys`] and [`Self::outers`] with outposts'
+    /// [`Hold::Outer`]: made only once a side with `Bot::posts` on asks.
+    pub covers: Vec<(Key, Arc<[Post]>)>,
     pub held: BTreeMap<usize, Held>,
     /// Per bot, the last exposure sample ([`Survey::exposure`]).
     pub exposure: BTreeMap<usize, f32>,
@@ -1034,7 +1315,12 @@ impl Posts {
     pub fn carry_surveys(&mut self, old: &mut Posts) {
         self.graph = old.graph;
         self.surveys = std::mem::take(&mut old.surveys);
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.anchors = std::mem::take(&mut old.anchors);
+        }
         self.outers = std::mem::take(&mut old.outers);
+        self.covers = std::mem::take(&mut old.covers);
     }
 
     /// The outposts made round a ring anchor at `at`, in every band.
@@ -1061,7 +1347,10 @@ impl Posts {
         if self.graph != Some(graph) {
             self.graph = Some(graph);
             self.surveys.clear();
+            #[cfg(any(test, feature = "testing"))]
+            self.anchors.clear();
             self.outers.clear();
+            self.covers.clear();
             self.held.clear();
         }
     }
@@ -1081,6 +1370,14 @@ impl Posts {
             return s.clone();
         }
         let s = Arc::new(survey(g, clear, a));
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.anchors.retain(|x| x.key() != key);
+            self.anchors.push(*a);
+            if self.anchors.len() > 64 {
+                self.anchors.remove(0);
+            }
+        }
         // A planted bomb is a new anchor every round: keep the cache small.
         if self.surveys.len() >= 64 {
             self.surveys.remove(0);
@@ -1115,6 +1412,51 @@ impl Posts {
         self.outers.push((key, s.clone()));
         s
     }
+
+    /// The cover deal's posts round `a` ([`cover_inner`]), made now if new
+    /// from its survey `s`.
+    pub fn cover_inner(
+        &mut self,
+        graph: u64,
+        g: &Arc<NavGraph>,
+        clear: &dyn Fn(Vec3, Vec3) -> bool,
+        a: &Anchor,
+        s: &Survey,
+    ) -> Arc<[Post]> {
+        self.on_graph(graph);
+        self.cover(a.key(), || cover_inner(g, clear, a, s))
+    }
+
+    /// The cover deal's outposts of `a` in `band` ([`cover_outer`]), made
+    /// now if new.
+    pub fn cover_outer(
+        &mut self,
+        graph: u64,
+        g: &Arc<NavGraph>,
+        clear: &dyn Fn(Vec3, Vec3) -> bool,
+        a: &Anchor,
+        band: &Band,
+    ) -> Arc<[Post]> {
+        self.on_graph(graph);
+        let mut key = outer_key(a.key());
+        if *band != OUT_BAND {
+            key.band = band.far_max.to_bits();
+        }
+        self.cover(key, || cover_outer(g, clear, a, band))
+    }
+
+    /// [`Self::covers`]' entry under `key`, made by `make` if new.
+    fn cover(&mut self, key: Key, make: impl FnOnce() -> Vec<Post>) -> Arc<[Post]> {
+        if let Some((_, c)) = self.covers.iter().find(|(k, _)| *k == key) {
+            return c.clone();
+        }
+        let c: Arc<[Post]> = make().into();
+        if self.covers.len() >= 64 {
+            self.covers.remove(0);
+        }
+        self.covers.push((key, c.clone()));
+        c
+    }
 }
 
 /// The key outposts are held under: the anchor's marked [`Hold::Outer`],
@@ -1131,6 +1473,91 @@ pub fn outer_key(key: Key) -> Key {
 mod tests {
     use super::*;
 
+    /// Whether the segment `a` to `b` meets the box `lo` to `hi` (slab test).
+    fn meets(a: Vec3, b: Vec3, lo: Vec3, hi: Vec3) -> bool {
+        let (d, mut t0, mut t1) = (b - a, 0.0f32, 1.0f32);
+        for i in 0..3 {
+            if d[i].abs() < 1e-6 {
+                if a[i] < lo[i] || a[i] > hi[i] {
+                    return false;
+                }
+                continue;
+            }
+            let (u, v) = ((lo[i] - a[i]) / d[i], (hi[i] - a[i]) / d[i]);
+            t0 = t0.max(u.min(v));
+            t1 = t1.min(u.max(v));
+        }
+        t0 <= t1
+    }
+
+    /// Nodes joined by edges in both directions; `pairs` index `nodes`.
+    fn graph_of(nodes: &[Vec3], pairs: &[(u32, u32)]) -> NavGraph {
+        let mut edges = vec![Vec::new(); nodes.len()];
+        for &(a, b) in pairs {
+            edges[a as usize].push(b);
+            edges[b as usize].push(a);
+        }
+        NavGraph::from_parts(nodes.to_vec(), edges)
+    }
+
+    /// The watched point is the origin; the post stands 200 east of it.
+    const LOOK: Vec3 = Vec3::ZERO;
+    const POST: Vec3 = Vec3::new(200.0, 0.0, 0.0);
+
+    /// A wall of height `h` right in front of the post blocks a crouched
+    /// chest from a standing eye at the point, but not the crouched eye's
+    /// line to a standing chest.
+    #[test]
+    fn a_post_behind_a_low_wall_is_hull_down() {
+        let (lo, hi) = (
+            Vec3::new(180.0, -1000.0, 0.0),
+            Vec3::new(190.0, 1000.0, 35.0),
+        );
+        let clear = |a, b| !meets(a, b, lo, hi);
+        let g = graph_of(&[POST], &[]);
+        assert_eq!(classify(&g, &clear, 0, LOOK), PostClass::HullDown);
+    }
+
+    /// A tall wall ending short of the post's side hides it standing, and a
+    /// level neighbour past the wall's end sees the point: that node is the
+    /// step out.
+    #[test]
+    fn a_post_behind_a_corner_with_a_level_neighbour_is_a_corner() {
+        let (lo, hi) = (
+            Vec3::new(90.0, -1000.0, 0.0),
+            Vec3::new(110.0, 100.0, 200.0),
+        );
+        let clear = |a, b| !meets(a, b, lo, hi);
+        let side = Vec3::new(200.0, 300.0, 10.0);
+        let g = graph_of(&[POST, side], &[(0, 1)]);
+        assert_eq!(
+            classify(&g, &clear, 0, LOOK),
+            PostClass::Corner { step_out: side }
+        );
+        // The same neighbour 30 up is no step out.
+        let high = Vec3::new(200.0, 300.0, 30.0);
+        let g = graph_of(&[POST, high], &[(0, 1)]);
+        assert_eq!(classify(&g, &clear, 0, LOOK), PostClass::Blind);
+    }
+
+    #[test]
+    fn a_post_in_the_open_is_open() {
+        let g = graph_of(&[POST], &[]);
+        assert_eq!(classify(&g, &|_, _| true, 0, LOOK), PostClass::Open);
+    }
+
+    /// A tall wall across the whole line and no neighbour that gets round it.
+    #[test]
+    fn a_post_behind_a_tall_wall_with_no_neighbour_is_blind() {
+        let (lo, hi) = (
+            Vec3::new(90.0, -1000.0, 0.0),
+            Vec3::new(110.0, 1000.0, 200.0),
+        );
+        let clear = |a, b| !meets(a, b, lo, hi);
+        let g = graph_of(&[POST, Vec3::new(200.0, 40.0, 0.0)], &[(0, 1)]);
+        assert_eq!(classify(&g, &clear, 0, LOOK), PostClass::Blind);
+    }
+
     /// No post covered.
     fn open(_: usize, _: Vec3) -> bool {
         false
@@ -1145,13 +1572,14 @@ mod tests {
                 crouch: i % 4 == 0,
                 look: Vec3::ZERO,
                 lane: NO_LANE,
+                class: None,
             })
             .collect();
         posts.sort_by(|x, y| y.score.total_cmp(&x.score));
         Survey {
             posts,
             ways: vec![Vec3::new(600.0, 500.0, 0.0), Vec3::new(600.0, -500.0, 0.0)],
-            approaches: Vec::new(),
+            ..Survey::default()
         }
     }
 
@@ -1162,14 +1590,14 @@ mod tests {
         let s = row();
         let guards = [(1, Vec3::ZERO), (2, Vec3::ZERO), (3, Vec3::ZERO)];
         let mut held = BTreeMap::new();
-        let a = assign(&s, Key::default(), &guards, &mut held, 0, 1, &open);
+        let a = assign(&s.posts, Key::default(), &guards, &mut held, 0, 1, &open);
         assert_eq!(a.len(), 3);
         for (i, x) in a.iter().enumerate() {
             for y in &a[i + 1..] {
                 assert!(x.1.at.distance(y.1.at) >= SPREAD, "{x:?} {y:?}");
             }
         }
-        let b = assign(&s, Key::default(), &guards, &mut held, 50, 1, &open);
+        let b = assign(&s.posts, Key::default(), &guards, &mut held, 50, 1, &open);
         assert_eq!(a, b, "kept");
     }
 
@@ -1180,9 +1608,9 @@ mod tests {
         let s = row();
         let guards = [1, 2, 3, 4].map(|s| (s, Vec3::ZERO));
         let mut held = BTreeMap::new();
-        let a = assign(&s, Key::default(), &guards, &mut held, 0, 1, &open);
+        let a = assign(&s.posts, Key::default(), &guards, &mut held, 0, 1, &open);
         assert_eq!(held[&4].spread, 0.0, "the fourth shares");
-        let b = assign(&s, Key::default(), &guards, &mut held, 50, 1, &open);
+        let b = assign(&s.posts, Key::default(), &guards, &mut held, 50, 1, &open);
         assert_eq!(a, b, "kept");
         assert_eq!(held[&4].turn, 0);
     }
@@ -1194,15 +1622,33 @@ mod tests {
         let s = row();
         let mut held = BTreeMap::new();
         let far = [(1, Vec3::new(0.0, 3000.0, 0.0))];
-        let first = assign(&s, Key::default(), &far, &mut held, 0, 1, &open)[0].1;
+        let first = assign(&s.posts, Key::default(), &far, &mut held, 0, 1, &open)[0].1;
         let on = [(1, first.at)];
-        assign(&s, Key::default(), &on, &mut held, 50, 1, &open);
+        assign(&s.posts, Key::default(), &on, &mut held, 50, 1, &open);
         assert_eq!(held[&1].reached, Some(50));
         let hold = held[&1].hold;
         assert!((HOLD_MS..HOLD_MS + HOLD_SPREAD_MS).contains(&hold));
-        let before = assign(&s, Key::default(), &on, &mut held, 50 + hold - 50, 1, &open)[0].1;
+        let before = assign(
+            &s.posts,
+            Key::default(),
+            &on,
+            &mut held,
+            50 + hold - 50,
+            1,
+            &open,
+        )[0]
+        .1;
         assert_eq!(before, first);
-        let after = assign(&s, Key::default(), &on, &mut held, 50 + hold, 1, &open)[0].1;
+        let after = assign(
+            &s.posts,
+            Key::default(),
+            &on,
+            &mut held,
+            50 + hold,
+            1,
+            &open,
+        )[0]
+        .1;
         assert!(after.at.distance(first.at) >= SPREAD * 0.5, "moved on");
     }
 
@@ -1214,12 +1660,12 @@ mod tests {
         let s = row();
         let guards = [(1, Vec3::ZERO)];
         let mut held = BTreeMap::new();
-        let first = assign(&s, Key::default(), &guards, &mut held, 0, 1, &open)[0].1;
+        let first = assign(&s.posts, Key::default(), &guards, &mut held, 0, 1, &open)[0].1;
         let under = |_: usize, p: Vec3| p == first.at;
-        let next = assign(&s, Key::default(), &guards, &mut held, 50, 1, &under)[0].1;
+        let next = assign(&s.posts, Key::default(), &guards, &mut held, 50, 1, &under)[0].1;
         assert_ne!(next.at, first.at, "let go at once");
         let fresh = assign(
-            &s,
+            &s.posts,
             Key::default(),
             &guards,
             &mut BTreeMap::new(),
@@ -1229,7 +1675,7 @@ mod tests {
         );
         assert_ne!(fresh[0].1.at, first.at, "never dealt");
         let all = |_: usize, _: Vec3| true;
-        assert!(assign(&s, Key::default(), &guards, &mut held, 100, 1, &all).is_empty());
+        assert!(assign(&s.posts, Key::default(), &guards, &mut held, 100, 1, &all).is_empty());
     }
 
     /// The grid cells `keep` takes, 32 apart, each linked both ways to
@@ -1372,11 +1818,11 @@ mod tests {
         let s = row();
         let mut held = BTreeMap::new();
         let guards = [(1, Vec3::ZERO)];
-        let first = assign(&s, Key::default(), &guards, &mut held, 0, 1, &open)[0].1;
+        let first = assign(&s.posts, Key::default(), &guards, &mut held, 0, 1, &open)[0].1;
         let h = held.get_mut(&1).unwrap();
         h.burnt = Some((first.at, BURN_MS));
         h.reached = Some(-h.hold);
-        let next = assign(&s, Key::default(), &guards, &mut held, 50, 1, &open)[0].1;
+        let next = assign(&s.posts, Key::default(), &guards, &mut held, 50, 1, &open)[0].1;
         assert!(
             next.at.distance(first.at) >= BURN_NEAR,
             "{first:?} {next:?}"
@@ -1446,5 +1892,259 @@ mod tests {
         assert_eq!(p.ring_outposts([10.0, 20.0, 31.0]).count(), 0);
         assert_ne!(outer_key(ring.key()), ring.key());
         assert_ne!(far, ring.key());
+    }
+
+    /// A box from `lo` to `hi` the shot trace stops in.
+    fn walled(lo: Vec3, hi: Vec3) -> impl Fn(Vec3, Vec3) -> bool {
+        move |a, b| !meets(a, b, lo, hi)
+    }
+
+    /// The plus's ring round its middle.
+    fn ring(outer: f32) -> Anchor {
+        Anchor::Ring {
+            at: [0.0, 0.0, 0.0],
+            inner: 48.0,
+            outer,
+        }
+    }
+
+    /// A wall 50 high across the east corridor: outposts short of it watch
+    /// a lane point past it, hidden crouched (today's crouch) though their
+    /// crouched eye sees nothing over it. In the cover deal they stand:
+    /// only a hull-down post crouches.
+    #[test]
+    fn with_posts_a_guard_crouches_only_hull_down() {
+        let clear = walled(Vec3::new(700.0, -100.0, 0.0), Vec3::new(710.0, 100.0, 50.0));
+        let o = outer(&plus(), &clear, &ring(400.0), &OUT_BAND);
+        let cover = cover_outer(&plus(), &clear, &ring(400.0), &OUT_BAND);
+        assert_eq!(cover.len(), o.posts.len());
+        let hid: Vec<&Post> = o.posts.iter().filter(|p| p.crouch).collect();
+        assert!(!hid.is_empty(), "a post crouches today");
+        for p in &hid {
+            let c = cover.iter().find(|c| c.at == p.at).unwrap();
+            assert_eq!(c.class, Some(PostClass::Open), "{c:?}");
+            assert!(!c.crouch, "{c:?}");
+        }
+        for c in &cover {
+            assert_eq!(c.crouch, c.class == Some(PostClass::HullDown), "{c:?}");
+        }
+    }
+
+    /// In the cover deal a post round the objective watches the nearest
+    /// way in, not the centre.
+    #[test]
+    fn with_posts_an_inner_post_looks_at_a_way_in() {
+        let (g, a) = (plus(), ring(400.0));
+        let s = survey(&g, &|_, _| true, &a);
+        let cover = cover_inner(&g, &|_, _| true, &a, &s);
+        assert_eq!(cover.len(), s.posts.len());
+        assert!(!s.ways.is_empty());
+        for p in &cover {
+            let nearest = s
+                .ways
+                .iter()
+                .min_by(|a, b| a.distance(p.at).total_cmp(&b.distance(p.at)))
+                .unwrap();
+            assert_eq!(p.look, *nearest, "{p:?}");
+        }
+        assert!(s.posts.iter().all(|p| p.look == Vec3::ZERO), "today's look");
+    }
+
+    /// A wall 35 high just past the ring on the east corridor makes the
+    /// posts by it hull down against the east way in; every one scores
+    /// over every open post, and leads the cover deal.
+    #[test]
+    fn with_posts_hull_down_outscores_open() {
+        let clear = walled(Vec3::new(270.0, -100.0, 0.0), Vec3::new(280.0, 100.0, 35.0));
+        let (g, a) = (plus(), ring(250.0));
+        let s = survey(&g, &clear, &a);
+        let cover = cover_inner(&g, &clear, &a, &s);
+        let of = |c: PostClass| cover.iter().filter(move |p| p.class == Some(c));
+        let hull = of(PostClass::HullDown)
+            .map(|p| p.score)
+            .fold(f32::INFINITY, f32::min);
+        let open = of(PostClass::Open)
+            .map(|p| p.score)
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(hull.is_finite() && open.is_finite(), "{cover:?}");
+        assert!(hull > open, "{hull} {open}");
+        assert_eq!(cover[0].class, Some(PostClass::HullDown));
+    }
+
+    /// A graph that ends inside the band the ways in are looked for in:
+    /// no way in, posts all the same, each watching the centre.
+    #[test]
+    fn an_objective_with_no_ways_in_still_gets_posts() {
+        let a = Anchor::Ring {
+            at: [0.0, 0.0, 0.0],
+            inner: 0.0,
+            outer: 250.0,
+        };
+        let g = grid(4, |_, _| true);
+        let s = survey(&g, &|_, _| true, &a);
+        assert!(s.ways.is_empty());
+        assert!(!s.posts.is_empty());
+        let cover = cover_inner(&g, &|_, _| true, &a, &s);
+        assert_eq!(cover.len(), s.posts.len());
+        for p in &cover {
+            assert_eq!(p.look, Vec3::ZERO, "{p:?}");
+            assert_eq!(p.crouch, p.class == Some(PostClass::HullDown), "{p:?}");
+        }
+    }
+
+    /// A guard dealt a corner post stands on it, then by turns steps out
+    /// for 1-3 s and back for 2-6 s, each hold from reaching the spot; the
+    /// draws differ spell to spell.
+    #[test]
+    fn a_corner_guard_steps_out_and_back() {
+        let (at, step_out) = (Vec3::new(0.0, 0.0, 0.0), Vec3::new(32.0, 0.0, 0.0));
+        let post = Post {
+            at,
+            score: 1.0,
+            crouch: false,
+            look: Vec3::new(500.0, 0.0, 0.0),
+            lane: NO_LANE,
+            class: Some(PostClass::Corner { step_out }),
+        };
+        let mut held = BTreeMap::new();
+        let far = Vec3::new(0.0, 600.0, 0.0);
+        assign_by(
+            &[post],
+            &INNER,
+            Key::default(),
+            &[(5, far)],
+            &mut held,
+            0,
+            1,
+            &open,
+        );
+        let h = held.get_mut(&5).unwrap();
+        assert_eq!(peek(h, 5, 1, far, 50), at, "walks to the post first");
+        // On it from here: the body reaches each spot the tick after it is
+        // named.
+        h.reached = Some(100);
+        let (mut feet, mut spells) = (at, Vec::new());
+        let (mut was, mut from) = (at, 100);
+        for tick in 2..2400 {
+            let now = tick * 50;
+            let spot = peek(h, 5, 1, feet, now);
+            if spot != was {
+                spells.push((was, now - from));
+                (was, from) = (spot, now);
+            }
+            feet = spot;
+        }
+        assert!(spells.len() >= 20, "{spells:?}");
+        // The first spell on the post began before the test's clock.
+        for (i, &(spot, ms)) in spells.iter().enumerate().skip(1) {
+            let ((lo, hi), want) = if i % 2 == 0 {
+                (PEEK_BACK_MS, at)
+            } else {
+                (PEEK_OUT_MS, step_out)
+            };
+            assert_eq!(spot, want, "spell {i}: {spells:?}");
+            // One tick's walk onto the spot, then the hold.
+            assert!((lo..hi + 100).contains(&ms), "spell {i}: {ms} ms");
+        }
+        let outs: std::collections::BTreeSet<i32> =
+            spells.iter().skip(1).step_by(2).map(|s| s.1).collect();
+        assert!(outs.len() > 3, "drawn, not fixed: {outs:?}");
+    }
+
+    /// Off a corner post the guard stands where it was dealt.
+    #[test]
+    fn only_a_corner_post_is_peeked_from() {
+        let mut held = BTreeMap::new();
+        let s = row();
+        assign(
+            &s.posts,
+            Key::default(),
+            &[(1, Vec3::ZERO)],
+            &mut held,
+            0,
+            1,
+            &open,
+        );
+        let h = held.get_mut(&1).unwrap();
+        h.reached = Some(0);
+        let at = h.post.at;
+        for tick in 1..400 {
+            assert_eq!(peek(h, 1, 1, at, tick * 50), at);
+        }
+    }
+
+    /// A post hidden from its only way in by a wall whose end a level
+    /// neighbour sees past watches that way in the cover deal, as a corner
+    /// stepping out to that neighbour.
+    #[test]
+    fn an_inner_post_hidden_from_every_way_watches_one_round_its_corner() {
+        let clear = walled(
+            Vec3::new(90.0, -1000.0, 0.0),
+            Vec3::new(110.0, 100.0, 200.0),
+        );
+        let side = Vec3::new(200.0, 300.0, 10.0);
+        let g = graph_of(&[POST, side], &[(0, 1)]);
+        let post = Post {
+            at: POST,
+            score: 1.0,
+            crouch: true,
+            look: Vec3::splat(1000.0),
+            lane: NO_LANE,
+            class: None,
+        };
+        let s = Survey {
+            posts: vec![post],
+            ways: vec![LOOK],
+            approaches: vec![LOOK + Vec3::Z * EYE_STAND],
+        };
+        let a = Anchor::Ring {
+            at: [1000.0, 1000.0, 0.0],
+            inner: 0.0,
+            outer: 2000.0,
+        };
+        let cover = cover_inner(&g, &clear, &a, &s);
+        assert_eq!(cover[0].look, LOOK);
+        assert_eq!(cover[0].class, Some(PostClass::Corner { step_out: side }));
+        assert!(!cover[0].crouch);
+    }
+
+    /// A pillar on the east corridor hides the outposts on its middle row
+    /// from their lane point, and their neighbours a row up see past it:
+    /// today's outposts leave them out, the cover deal takes them as
+    /// corners.
+    #[test]
+    fn an_outpost_round_a_corner_joins_only_the_cover_deal() {
+        let clear = walled(Vec3::new(700.0, -40.0, 0.0), Vec3::new(710.0, 8.0, 200.0));
+        let (g, a) = (plus(), ring(400.0));
+        let today = outer(&g, &clear, &a, &OUT_BAND).posts;
+        let cover = cover_outer(&g, &clear, &a, &OUT_BAND);
+        assert!(today.iter().all(|p| p.class.is_none()));
+        let corners: Vec<&Post> = cover
+            .iter()
+            .filter(|p| matches!(p.class, Some(PostClass::Corner { .. })))
+            .collect();
+        assert!(!corners.is_empty(), "{cover:?}");
+        for c in corners {
+            assert!(today.iter().all(|t| t.at != c.at), "{c:?}");
+        }
+    }
+
+    /// The cover deal's posts are made only once a side asks, then kept.
+    #[test]
+    fn cover_posts_wait_for_a_side_that_asks() {
+        let g = Arc::new(plus());
+        let a = ring(400.0);
+        let mut p = Posts::default();
+        let s = p.survey(1, &g, &|_, _| true, &a);
+        p.outer(1, &g, &|_, _| true, &a, &OUT_BAND);
+        assert!(p.covers.is_empty(), "today's deal makes none");
+        let first = p.cover_inner(1, &g, &|_, _| true, &a, &s);
+        let out = p.cover_outer(1, &g, &|_, _| true, &a, &OUT_BAND);
+        assert_eq!(p.covers.len(), 2);
+        assert!(Arc::ptr_eq(
+            &first,
+            &p.cover_inner(1, &g, &|_, _| true, &a, &s)
+        ));
+        assert!(!Arc::ptr_eq(&first, &out));
     }
 }

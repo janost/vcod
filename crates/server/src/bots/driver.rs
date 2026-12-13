@@ -753,6 +753,7 @@ fn deal_posts<W: BotWorld>(
             };
             let posted = guard && b.tactics && b.team_play;
             Some(Want {
+                cover: b.posts,
                 slot: *s,
                 team: *teams.get(*s)?,
                 anchor: a,
@@ -877,15 +878,21 @@ fn deal_posts<W: BotWorld>(
         };
         let centre = a.centre();
         let mut posted: Vec<(usize, posts::Post, Option<[f32; 3]>)> = Vec::new();
-        let far = match want.hold {
-            super::GuardHold::Far => Some(kept.outer(graph, &g, &clear, a, &posts::OUT_BAND)),
-            super::GuardHold::FarNear => {
-                Some(kept.outer(graph, &g, &clear, a, &posts::CTF_NEAR_BAND))
-            }
+        let band = match want.hold {
+            super::GuardHold::Far => Some(&posts::OUT_BAND),
+            super::GuardHold::FarNear => Some(&posts::CTF_NEAR_BAND),
             _ => None,
         };
-        match far.filter(|o| !o.posts.is_empty()) {
-            Some(outer) => {
+        let far = band.map(|b| kept.outer(graph, &g, &clear, a, b));
+        // A side's guards share the deal: the first one's `Bot::posts`
+        // picks today's posts or the cover ones for all of them, made the
+        // first time a side asks.
+        let cover = want.cover;
+        let inner_cover = cover.then(|| kept.cover_inner(graph, &g, &clear, a, survey));
+        let inner: &[posts::Post] = inner_cover.as_deref().unwrap_or(&survey.posts);
+        match far.filter(|o| !o.posts.is_empty()).zip(band) {
+            Some((outer, band)) => {
+                let outer_cover = cover.then(|| kept.cover_outer(graph, &g, &clear, a, band));
                 let tick = Tick {
                     now,
                     round,
@@ -903,8 +910,7 @@ fn deal_posts<W: BotWorld>(
                     *key,
                     centre,
                     guards,
-                    survey,
-                    &outer,
+                    (inner, outer_cover.as_deref().unwrap_or(&outer.posts)),
                     &covered,
                     &mut posted,
                 );
@@ -912,7 +918,7 @@ fn deal_posts<W: BotWorld>(
             None => {
                 let careful = (want.hold == super::GuardHold::Back).then_some(centre);
                 let dealt =
-                    posts::assign(survey, *key, guards, &mut kept.held, now, round, &covered);
+                    posts::assign(inner, *key, guards, &mut kept.held, now, round, &covered);
                 for (slot, p) in dealt {
                     posted.push((slot, p, careful));
                 }
@@ -920,11 +926,17 @@ fn deal_posts<W: BotWorld>(
         }
         for (slot, p, careful) in posted {
             if let Some((_, v)) = views.iter_mut().find(|(s, _)| *s == slot) {
+                let feet = Vec3::from(v.origin);
+                let at = match kept.held.get_mut(&slot).filter(|_| cover) {
+                    Some(h) => posts::peek(h, slot, round, feet, now),
+                    None => p.at,
+                };
                 v.guard_post = Some(super::GuardPost {
-                    at: p.at.into(),
+                    at: at.into(),
                     crouch: p.crouch,
                     look: p.look.into(),
                     careful,
+                    exact: cover,
                 });
             }
         }
@@ -938,6 +950,8 @@ fn deal_posts<W: BotWorld>(
 #[derive(Clone, Copy)]
 struct Want {
     slot: usize,
+    /// `Bot::posts`: the cover deal.
+    cover: bool,
     team: i32,
     anchor: super::posts::Anchor,
     posted: bool,
@@ -1030,7 +1044,9 @@ fn cue_at(
 /// in ([`super::posts::OUTER`]), leaving one an enemy saw, shot or nearly
 /// shot them on. A cue pulls back [`super::posts::COLLAPSE_SHARE`] of the
 /// outposted, nearest it first, their starts staggered; a cue again holds
-/// them there.
+/// them there. The posts round it and the outposts come as the side is
+/// dealt them: today's or the cover deal's (`posts::cover_inner`,
+/// `cover_outer`).
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
     kept: &mut super::posts::Posts,
@@ -1041,8 +1057,7 @@ fn deal_far(
     key: super::posts::Key,
     centre: [f32; 3],
     guards: &[(usize, Vec3)],
-    survey: &super::posts::Survey,
-    outer: &super::posts::Outer,
+    (inner_posts, outer_posts): (&[super::posts::Post], &[super::posts::Post]),
     covered: &dyn Fn(usize, Vec3) -> bool,
     out: &mut Vec<(usize, super::posts::Post, Option<[f32; 3]>)>,
 ) {
@@ -1143,12 +1158,21 @@ fn deal_far(
             h.reached = Some(now.wrapping_sub(h.hold));
         }
     }
-    for (slot, p) in posts::assign(survey, key, &inner, &mut kept.held, now, round, covered) {
+    for (slot, p) in posts::assign_by(
+        inner_posts,
+        &posts::INNER,
+        key,
+        &inner,
+        &mut kept.held,
+        now,
+        round,
+        covered,
+    ) {
         let careful = back(kept, slot).then_some(centre);
         out.push((slot, p, careful));
     }
     for (slot, p) in posts::assign_by(
-        &outer.posts,
+        outer_posts,
         &posts::OUTER,
         okey,
         &outside,
@@ -3841,6 +3865,7 @@ mod tests {
             crouch: false,
             look: Vec3::new(x + 400.0, 0.0, 0.0),
             lane: 0,
+            class: None,
         };
         let outer = posts::Outer {
             posts: vec![at(1000.0), at(2000.0), at(3000.0)],
@@ -3859,6 +3884,7 @@ mod tests {
                     turn: 0,
                     spread: 0.0,
                     burnt: None,
+                    peek: posts::Peek::default(),
                 },
             );
             let mut v = crate::bots::tests::view();
@@ -3882,8 +3908,7 @@ mod tests {
                 key,
                 [0.0; 3],
                 &[(3, Vec3::new(1000.0, 0.0, 0.0))],
-                &posts::Survey::default(),
-                &outer,
+                (&[], &outer.posts),
                 &|_, _| false,
                 &mut out,
             );
