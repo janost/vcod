@@ -997,6 +997,7 @@ pub struct Posts {
     pub exposure: BTreeMap<usize, f32>,
     /// Per bot with an objective this tick, that objective's survey
     /// (`bot_match`'s ways in).
+    #[cfg(any(test, feature = "testing"))]
     pub surveyed: BTreeMap<usize, Arc<Survey>>,
     /// Per team (axis 0, allies 1), the S&D site its defenders converge on
     /// and the `level.time` its last sighting there runs out.
@@ -1047,6 +1048,7 @@ impl Posts {
     pub fn forget(&mut self, slot: usize) {
         self.held.remove(&slot);
         self.exposure.remove(&slot);
+        #[cfg(any(test, feature = "testing"))]
         self.surveyed.remove(&slot);
         self.lanes.remove(&slot);
         self.collapse.remove(&slot);

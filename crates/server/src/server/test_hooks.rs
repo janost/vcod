@@ -1163,6 +1163,7 @@ impl Server {
     /// Read-only, for `bot_match`: the ways in (`Survey::ways`, feet) of the
     /// objective a bot guards or attacks, from the posts' cache. Empty with
     /// no objective or no survey.
+    #[cfg(any(test, feature = "testing"))]
     pub fn bot_objective_ways(&self, slot: usize) -> Vec<[f32; 3]> {
         let posts = &self.game.module.driver.posts;
         posts
