@@ -158,6 +158,14 @@ pub struct Skill {
     /// spread): easy lets go between bursts, the one choice a level makes
     /// that cuts its fire.
     pub fire_pause: (u32, u32),
+    /// Chance a peek from the spot and pose of the last one repeats it
+    /// where a wary bot would take the spot's other way out.
+    pub peek_repeat: f32,
+    /// Chance a clip dropping under half is reloaded in the open, with an
+    /// enemy in sight, instead of waiting for the fight to end.
+    pub open_reload: f32,
+    /// Ticks a heard noise is kept before the walking view turns to it.
+    pub noise_turn_ticks: u32,
 }
 
 impl Default for Skill {
@@ -185,6 +193,9 @@ impl Default for Skill {
             fov_deg: 120.0,
             walk_turn_deg: 24.0,
             fire_pause: (0, 0),
+            peek_repeat: 0.0,
+            open_reload: 0.0,
+            noise_turn_ticks: 0,
         }
     }
 }
@@ -534,6 +545,10 @@ pub struct Bot {
     /// Ticks since an enemy was last in sight: a tactical reload waits on
     /// [`QUIET_RELOAD_TICKS`].
     quiet_ticks: u32,
+    /// Whether the clip under half in the current fight is reloaded in the
+    /// open ([`Skill::open_reload`]); `None` until rolled, and again once
+    /// the clip is half full or more.
+    open_reload: Option<bool>,
     /// How fast the last enemy in sight moved, flat, units/s.
     seen_speed: f32,
     /// The `bel` marker this bot last stood at; it holds still for
@@ -689,6 +704,7 @@ impl Bot {
             throw_for: ThrowFor::Any,
             throws: 0,
             quiet_ticks: 0,
+            open_reload: None,
             seen_speed: 0.0,
             held_over: 0,
             marker_reached: None,
@@ -1085,6 +1101,11 @@ impl Bot {
         let yaw = (staged.angles[1] + view.delta_angles[1]) as f32 / ANGLE2SHORT;
         self.flee(view, &mut staged, yaw);
         staged
+    }
+
+    /// A mistake with chance `p`: no draw from the bot's rng at 0.
+    fn slips(&mut self, p: f32) -> bool {
+        p > 0.0 && (self.rand() & 0xffff) as f32 / 65536.0 < p
     }
 
     /// `0..n`, 0 when `n` is 0.
