@@ -13853,7 +13853,7 @@ rest windows. Bot-ticks are the baseline's rows. VERIFIED (the prints):
 | A, a teammate fighting from a cover spot on or by the narrow way the bot walks: the hold's stairs at x 4512 (north and south) and x 6700 (east, both sides), the passages at (5623, -419, 56) and (3958, -96, 304) | `ship1r` 41 t8557 and t8599, 61 t8890 and t9510, 33 t1380, 36 t8098; `ship3` 187 t4408 | 115 | fixed here |
 | A at a ladder: the fighter at the ladder's head or foot | `ship3` 145 t2026; `ship1r` 72 t8873, 53 t7136; `ship1` 1 t3652 | 83 | open |
 | B, the heard spot flipping between two fights: a climb turned round on the ladders at (4245, 225), (3280, 567) and (3369, 506), the floor paced | `ship2` 102 t7669 and t7715; `ship3` 214 t9732, 160 t5173, 151 t2379 | 43 | open |
-| C, a head-on on the companionway stair at (5404, 330, 204..344), one bot resting on the other's head | `ship2` 117 t618, t640, t696 | 86 | open |
+| C, a head-on on the companionway stair at (5404, 330, 204..344), one bot resting on the other's head | `ship2` 117 t618, t640, t696 | 86 | open; fixed in 3.13.113 |
 | D, the hull beam's bevel on its south side, no body near | `ship3` 156 t3847, t3870, t3907 | 57 | open, with the beam's other stalls (3.13.94) |
 | E, the east stair at (6200, -190): an `away` goal on and off every 1 to 3 ticks, each to another far node; a loop up and round the stair | `ship3` 213 t5165 and t5210; `ship1r` 22 t1743 | 36 | open |
 | other | `ship1r` 39 t5025 | 3 | |
@@ -14159,6 +14159,46 @@ on what the other bots do in matches the rule changed before the window,
 a re-roll, not the pass itself. By size, the canary's deaths less kills
 rose 8 in the worse matches and fell 8 in the better (signed-rank p
 0.451). VERIFIED (measured).
+
+### 3.13.113 mp_ship's companionway stair: a body pressed up under another resting on its head steps back, 2026-12-13
+
+`ship2` seed 117 held 86 stalled bot-ticks on LATEST 251a5dbae, at the
+companionway stair (5404, 330, 204..344): group C of 3.13.109. VERIFIED
+(the census rows, the three replay lines t618, t640, t696 stalling to
+tick 239 on 251a5dbae's build).
+
+- The cause, VERIFIED (a per-tick trace of the t618 line): bot 9 drops
+  off the 396 deck toward (5405, 325, 204) and lands mid-stair at (5419,
+  333, 304). Its plan climbs back to the stair's top node (5402, 321,
+  344), the only edge out of the mid-stair node. Bot 1, pushed off the
+  396 edge by `StuckInClient`, lands on a narrow ledge at (5417..5421,
+  304, 344..350) on the well's south side, over bot 9's head: flat 29..33
+  apart, bot 1's feet 48..78 over bot 9's.
+- Every 3 to 5 ticks `StuckInClient` throws the two apart at 180..190
+  units/s, bot 1 south into the ledge's wall and bot 9 north into the
+  stair's. The well is about 60 wide, so they never part. Bot 1 is in the
+  air most ticks and cannot steer, and bot 9 keeps pressing up into it.
+  `bodies_in_way` never fires, because bot 1 is off the ground, and bot
+  9's held count (4 slow ticks) resets at each push. VERIFIED (the same
+  trace).
+- Alone, bot 1 slides off the ledge's north edge in about 15 ticks, drops
+  onto the stair and walks up to (5374, 326, 352). VERIFIED (the trace
+  with bot 9 removed).
+- The fix, `Follower::under_body` (`nav/follower/yields.rs`): a body on
+  the ground with another over it (feet more than a step and at most a
+  standing height and a step over its own, within `RISING_REACH` flat, on
+  its waypoint's side) for `PRESSED_TICKS` without moving `STACKED_MOVED`
+  flat steps `GIVE_STEP` back from its waypoint for `GIVE_TICKS`, through
+  `pressed_yield`'s give latch. It reads the origins, not the speeds,
+  since the pushes reset every speed count. VERIFIED (ours, the code).
+- On the replay lines, VERIFIED (the run): as trial `under_body`, on at
+  the window, the t618 line (watched to 300 units, 400 ticks) leaves at
+  tick 256 and stalls all 400 with it off; the t640 and t696 lines leave
+  with it on. The fixture keeps the three lines as `expect=pass`. The
+  `ship1r` seed 22 t1743 line (3.13.111) went `Stale` with that fix.
+- Not measured: the rule merged on 2026-12-13 at the owner's call, before
+  its census and compare against the bot merge rule (own sets `ship2` and
+  `ship4`, the canary, `--target 5410,320`) had run.
 
 ### 3.14 CoD4's fall heights, 2026-11-21
 

@@ -213,6 +213,10 @@ const GIVE_TICKS: u32 = 20;
 
 const GIVE_STEP: f32 = 24.0;
 
+/// A body under another that moves this far flat over the ticks walks on
+/// under him and is not pinned ([`Follower::under_body`]).
+const STACKED_MOVED: f32 = 2.0 * vcod_common::pmove::HALF_WIDTH;
+
 /// A body on the ground slower than this across, units/s, with another
 /// within [`BODY_REACH`] across and [`BODY_RISE`] up or down toward its
 /// next node, is held up by it; after [`BODY_TICKS`] its plans keep off
@@ -486,6 +490,10 @@ pub struct Follower {
     /// ([`Self::pressed_yield`]).
     pressed_ticks: u32,
     give: Option<(Vec3, u32)>,
+    /// Ticks under another body, and where the body stood at the first
+    /// ([`Self::under_body`]).
+    stacked_ticks: u32,
+    stacked_from: Vec3,
     /// The lowest fall that kills this body now ([`fall_that_kills`]):
     /// a hurt bot dies off a shorter ladder. `None` reads [`deadly_fall`].
     pub fall_kills: Option<f32>,

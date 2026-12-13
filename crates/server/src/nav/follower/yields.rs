@@ -592,6 +592,61 @@ impl Follower {
         Some(spot)
     }
 
+    /// Where to step instead of heading for `waypoint`: the body stands on
+    /// the ground under another off the rungs (`off_rungs`), whose feet are
+    /// more than a step over its own and no more than a step over its head,
+    /// within [`RISING_REACH`] flat and on the waypoint's side, for
+    /// [`PRESSED_TICKS`] without moving [`STACKED_MOVED`] flat. It steps
+    /// [`GIVE_STEP`] back from the waypoint for [`GIVE_TICKS`]
+    /// ([`Self::pressed_yield`] holds the spot). Read off the origins
+    /// alone: `StuckInClient` throws the two apart at 190 units/s every few
+    /// ticks. On mp_ship's companionway stair a bot climbing to the top
+    /// pressed up under a teammate perched on the ledge at (5418, 304, 344)
+    /// for 100 ticks; each push sent the two into opposite walls of the
+    /// 60-wide well, and the one on the ledge, mostly in the air, never
+    /// slid off it (bot-navigation.md 3.13.113).
+    pub fn under_body(
+        &mut self,
+        at: Vec3,
+        waypoint: Vec3,
+        body: Footing,
+        off_rungs: &[(Vec3, Vec3)],
+    ) -> Option<Vec3> {
+        use vcod_common::pmove::{HEIGHT_STAND, STEPSIZE};
+        if self.give.is_some() {
+            return None;
+        }
+        let toward = (waypoint - at).truncate();
+        let over = body.on_ground
+            && !body.on_ladder
+            && off_rungs.iter().any(|&(o, _)| {
+                let (d, dz) = ((o - at).truncate(), o.z - at.z);
+                d.length() < RISING_REACH
+                    && dz > STEPSIZE
+                    && dz <= HEIGHT_STAND + STEPSIZE
+                    && d.dot(toward) > 0.0
+            });
+        if !over {
+            self.stacked_ticks = 0;
+            return None;
+        }
+        // A body under another that walks on, up a stair behind him, is no
+        // pin: the count starts again where it stands.
+        if self.stacked_ticks == 0 || (at - self.stacked_from).truncate().length() >= STACKED_MOVED
+        {
+            self.stacked_ticks = 0;
+            self.stacked_from = at;
+        }
+        self.stacked_ticks += 1;
+        if self.stacked_ticks < PRESSED_TICKS {
+            return None;
+        }
+        self.stacked_ticks = 0;
+        let spot = at - toward.normalize_or_zero().extend(0.0) * GIVE_STEP;
+        self.give = Some((spot, GIVE_TICKS - 1));
+        Some(spot)
+    }
+
     fn yield_spot(
         &self,
         g: &NavGraph,
@@ -1689,6 +1744,70 @@ mod tests {
         let moving = (south, Vec3::new(0.0, 60.0, 0.0));
         for _ in 0..2 * PRESSED_TICKS {
             assert_eq!(m.pressed_yield(north, wp, body, &[moving]), None);
+        }
+    }
+
+    /// mp_ship's companionway stair (3.13.113): the body climbing to the
+    /// stair's top under another resting on its head steps back down from
+    /// its waypoint, whatever the pushes do to the speeds; the body over it
+    /// in the air, a body level with it, and one over it behind it give no
+    /// such step.
+    #[test]
+    fn a_body_under_another_on_its_way_steps_back_from_its_waypoint() {
+        let wp = Vec3::new(5402.0, 321.0, 344.0);
+        let (under, over) = (
+            Vec3::new(5427.0, 333.0, 288.0),
+            Vec3::new(5417.0, 304.0, 346.0),
+        );
+        let thrown = Vec3::new(-58.0, -181.0, 0.0);
+        let mut u = Follower::default();
+        for _ in 1..PRESSED_TICKS {
+            assert_eq!(
+                u.under_body(under, wp, Footing::STANDING, &[(over, thrown)]),
+                None
+            );
+        }
+        let spot = u
+            .under_body(under, wp, Footing::STANDING, &[(over, thrown)])
+            .expect("the body under steps back");
+        assert!(
+            (spot - Vec3::new(5448.6, 343.4, 288.0)).length() < 0.5,
+            "{spot}"
+        );
+        // The give way's spot is held as a press's is.
+        for _ in 1..GIVE_TICKS {
+            assert_eq!(
+                u.pressed_yield(under, wp, Footing::STANDING, &[]),
+                Some(spot)
+            );
+        }
+        assert_eq!(u.pressed_yield(under, wp, Footing::STANDING, &[]), None);
+        let aloft = Footing {
+            on_ground: false,
+            ..Footing::STANDING
+        };
+        let level = Vec3::new(5410.0, 325.0, 290.0);
+        let behind = Vec3::new(5445.0, 345.0, 340.0);
+        // A body walking on up under him is no pin.
+        let mut w = Follower::default();
+        for i in 0..2 * PRESSED_TICKS {
+            let at = under + Vec3::new(-4.0 * i as f32, 0.0, 0.0);
+            assert_eq!(
+                w.under_body(at, wp, Footing::STANDING, &[(over, Vec3::ZERO)]),
+                None
+            );
+        }
+        let mut o = Follower::default();
+        for _ in 0..2 * PRESSED_TICKS {
+            assert_eq!(o.under_body(over, wp, aloft, &[(under, Vec3::ZERO)]), None);
+            assert_eq!(
+                u.under_body(under, wp, Footing::STANDING, &[(level, Vec3::ZERO)]),
+                None
+            );
+            assert_eq!(
+                u.under_body(under, wp, Footing::STANDING, &[(behind, Vec3::ZERO)]),
+                None
+            );
         }
     }
 }
