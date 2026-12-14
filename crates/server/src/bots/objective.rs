@@ -859,9 +859,9 @@ impl Bot {
         }
     }
 
-    /// The share of its objective's ways in that saw it at the last
-    /// think ([`BotView::exposure`]).
-    pub fn exposure(&self) -> Option<f32> {
+    /// The shares of its objective's ways in that saw it at the last
+    /// think, head or chest and chest alone ([`BotView::exposure`]).
+    pub fn exposure(&self) -> Option<[f32; 2]> {
         self.exposure
     }
 

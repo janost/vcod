@@ -1527,7 +1527,7 @@ const TICKS_PER_MIN: f64 = 1200.0;
 
 /// A bot's objective point, exposure, cover hold and guarded point, as
 /// [`ObjSample`] takes them.
-type ObjInfo = (Option<[f32; 3]>, Option<f32>, bool, Option<[f32; 3]>);
+type ObjInfo = (Option<[f32; 3]>, Option<[f32; 2]>, bool, Option<[f32; 3]>);
 
 /// One playing bot's tick for [`ObjSpread`]: slot, team, feet, its
 /// objective's point, the share of that objective's ways in that see it,
@@ -1537,7 +1537,8 @@ struct ObjSample {
     team: String,
     at: [f32; 3],
     point: Option<[f32; 3]>,
-    exposure: Option<f32>,
+    /// Head or chest, and chest alone.
+    exposure: Option<[f32; 2]>,
     cover: bool,
     /// The point it guards, a guard only (`Bot::guard_point`).
     guard: Option<[f32; 3]>,
@@ -1549,8 +1550,8 @@ struct ObjSample {
 /// with a teammate playing, the sum of the nearest one's distance and
 /// those with [`PACK`] or more inside [`PACK_RANGE`]; those standing still
 /// ([`STILL_RADIUS`] over [`STILL_TICKS`]); the share of the objective's
-/// ways in that see the body (`BotView::exposure`), over the ticks with a
-/// sample; those on a cover spot; the distance walked per minute near the
+/// ways in that see the body (`BotView::exposure`), head or chest and
+/// chest alone, over the ticks with a sample; those on a cover spot; the distance walked per minute near the
 /// point; the share of enemy arrivals within [`ARRIVE_AT`] of a guarded
 /// point that crossed the ring of its ways in near one ([`WAY_NEAR`]), on
 /// the guards' side.
@@ -1563,6 +1564,8 @@ struct ObjSpread {
     still: u64,
     exposed_ticks: u64,
     exposure: f64,
+    /// The chest-only share's sum over the same ticks.
+    body_exposure: f64,
     cover: u64,
     /// Bot-ticks near the objective with a tick before, and the distance
     /// walked in them.
@@ -1591,6 +1594,7 @@ impl ObjSpread {
         self.still += o.still;
         self.exposed_ticks += o.exposed_ticks;
         self.exposure += o.exposure;
+        self.body_exposure += o.body_exposure;
         self.cover += o.cover;
         self.walk_ticks += o.walk_ticks;
         self.walked += o.walked;
@@ -1696,9 +1700,10 @@ impl ObjSpread {
             o.still += u64::from(
                 t.len() > STILL_TICKS && dist(t[t.len() - 1 - STILL_TICKS], x.at) < STILL_RADIUS,
             );
-            if let Some(e) = x.exposure {
+            if let Some([e, body]) = x.exposure {
                 o.exposed_ticks += 1;
                 o.exposure += f64::from(e);
+                o.body_exposure += f64::from(body);
             }
             o.cover += u64::from(x.cover);
         }
@@ -1712,12 +1717,13 @@ impl ObjSpread {
     fn line(&self) -> String {
         let share = |n: u64, of: u64| 100.0 * n as f64 / of.max(1) as f64;
         format!(
-            "near objective {:8} bot-ticks mate {:4.0} packed {:4.1}% still {:4.1}% exposed {:4.1}% walked {:5.0}/min recall {:4.1}% of {:3} cover hold {:4.1}% guard dist {:4.0} cues {:4} back {:4} in {:4.1} s",
+            "near objective {:8} bot-ticks mate {:4.0} packed {:4.1}% still {:4.1}% exposed {:4.1}% body exposed {:4.1}% walked {:5.0}/min recall {:4.1}% of {:3} cover hold {:4.1}% guard dist {:4.0} cues {:4} back {:4} in {:4.1} s",
             self.ticks,
             self.mate / self.mate_ticks.max(1) as f64,
             share(self.packed, self.mate_ticks),
             share(self.still, self.ticks),
             100.0 * self.exposure / self.exposed_ticks.max(1) as f64,
+            100.0 * self.body_exposure / self.exposed_ticks.max(1) as f64,
             self.walked_per_min(),
             share(self.recalled, self.arrivals),
             self.arrivals,
@@ -4034,8 +4040,7 @@ mod cod2 {
             // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
             // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
             // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
-            // `NEAROUT=1` the watch rules, `DUCK=1` the near-miss reaction,
-            // off by default.
+            // `NEAROUT=1` the watch rules, off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [
@@ -4055,7 +4060,6 @@ mod cod2 {
                     on("WATCH"),
                     on("CLOSE"),
                     on("NEAROUT"),
-                    on("DUCK"),
                 ];
                 for bot in b.bots_mut().values_mut() {
                     bot.tactics &= arms[0];
@@ -4071,7 +4075,6 @@ mod cod2 {
                     bot.ctf_watch = tried[3];
                     bot.ctf_close = tried[4];
                     bot.ctf_near = tried[5];
-                    bot.duck = tried[6];
                 }
             }
             // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
@@ -4097,6 +4100,18 @@ mod cod2 {
                 for (slot, bot) in b.bots_mut().iter_mut() {
                     let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
                     bot.patrol = arm.on(side, seed);
+                }
+            }
+            // `DUCK=`: the near-miss reaction, off by default; an arm as `POSTS=`.
+            if let (Ok(v), Some(b)) = (crate::knob("DUCK"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("DUCK"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.duck = arm.on(side, seed);
                 }
             }
             if restart > 0 && tick > 0 && tick % restart == 0 {
@@ -5156,8 +5171,7 @@ mod cod4 {
             // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
             // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
             // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
-            // `NEAROUT=1` the watch rules, `DUCK=1` the near-miss reaction,
-            // off by default.
+            // `NEAROUT=1` the watch rules, off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [
@@ -5177,7 +5191,6 @@ mod cod4 {
                     on("WATCH"),
                     on("CLOSE"),
                     on("NEAROUT"),
-                    on("DUCK"),
                 ];
                 for bot in b.bots_mut().values_mut() {
                     bot.tactics &= arms[0];
@@ -5193,7 +5206,6 @@ mod cod4 {
                     bot.ctf_watch = tried[3];
                     bot.ctf_close = tried[4];
                     bot.ctf_near = tried[5];
-                    bot.duck = tried[6];
                 }
             }
             // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
@@ -5219,6 +5231,18 @@ mod cod4 {
                 for (slot, bot) in b.bots_mut().iter_mut() {
                     let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
                     bot.patrol = arm.on(side, seed);
+                }
+            }
+            // `DUCK=`: the near-miss reaction, off by default; an arm as `POSTS=`.
+            if let (Ok(v), Some(b)) = (crate::knob("DUCK"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("DUCK"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.duck = arm.on(side, seed);
                 }
             }
             // The script's `map_restart` and `exitLevel` run off the

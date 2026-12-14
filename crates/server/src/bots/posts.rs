@@ -233,27 +233,29 @@ pub struct Survey {
 }
 
 impl Survey {
-    /// The share of the ways in with a line to a body with its feet at
-    /// `feet` and its eye `eye` over them (to the eye or the chest);
-    /// `None` with no way in. `bot_match`'s exposure.
+    /// The shares of the ways in with a line to a body with its feet at
+    /// `feet` and its eye `eye` over them: to the eye or the chest, and to
+    /// the chest alone (a hull-down body shows only its head); `None` with
+    /// no way in. `bot_match`'s exposure and body exposure.
     pub fn exposure(
         &self,
         clear: &dyn Fn(Vec3, Vec3) -> bool,
         feet: Vec3,
         eye: f32,
-    ) -> Option<f32> {
+    ) -> Option<[f32; 2]> {
         let n = self.approaches.len();
-        (n > 0).then(|| 1.0 - hidden_from(&self.approaches, clear, feet, eye) as f32 / n as f32)
+        let (head, chest) = (feet + Vec3::Z * eye, feet + Vec3::Z * eye * (2.0 / 3.0));
+        let (mut any, mut body) = (0, 0);
+        for a in &self.approaches {
+            if clear(*a, chest) {
+                body += 1;
+                any += 1;
+            } else if clear(*a, head) {
+                any += 1;
+            }
+        }
+        (n > 0).then(|| [any as f32 / n as f32, body as f32 / n as f32])
     }
-}
-
-/// How many of `from` see neither the eye `eye` over `feet` nor the chest
-/// two thirds of the way up.
-fn hidden_from(from: &[Vec3], clear: &dyn Fn(Vec3, Vec3) -> bool, feet: Vec3, eye: f32) -> usize {
-    let (head, chest) = (feet + Vec3::Z * eye, feet + Vec3::Z * eye * (2.0 / 3.0));
-    from.iter()
-        .filter(|a| !clear(**a, head) && !clear(**a, chest))
-        .count()
 }
 
 /// Path lengths from `start` along the graph's edges (no risky edge), out
@@ -1626,7 +1628,7 @@ pub struct Posts {
     memo: Memo,
     pub held: BTreeMap<usize, Held>,
     /// Per bot, the last exposure sample ([`Survey::exposure`]).
-    pub exposure: BTreeMap<usize, f32>,
+    pub exposure: BTreeMap<usize, [f32; 2]>,
     /// Per bot with an objective this tick, that objective's survey
     /// (`bot_match`'s ways in).
     #[cfg(any(test, feature = "testing"))]
