@@ -2565,7 +2565,7 @@ mod tests {
     }
 
     /// A guard dealt a corner post stands on it, then by turns steps out
-    /// for 1-3 s and back for 2-6 s, each hold from reaching the spot; the
+    /// for 1-3 s and back for 1-3 s, each hold from reaching the spot; the
     /// draws differ spell to spell.
     #[test]
     fn a_corner_guard_steps_out_and_back() {
