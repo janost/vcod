@@ -986,6 +986,13 @@ impl Cod2Bots {
         // The tick's top, ahead of `frame`: the pass holds no time yet.
         let now = level.level_time();
         let mut noises = Vec::new();
+        let chests = |not: usize| {
+            (level.players.iter().enumerate())
+                .filter(move |&(j, _)| j != not && playing(level, j))
+                .filter_map(|(_, p)| p.as_ref())
+                .map(|p| super::chest(p.ps.origin.into(), p.ps.view_height_current).into())
+        };
+        let w = &level.world.collision;
         for (i, p) in level.players.iter().enumerate() {
             let Some(p) = p.as_ref().filter(|_| playing(level, i)) else {
                 self.own.heard.remove(&i);
@@ -1004,6 +1011,8 @@ impl Cod2Bots {
                     p.ps.origin.into(),
                     p.ps.view_height_current,
                     p.ps.view_angles,
+                    chests(i),
+                    |a, b| w.shot_trace(a, b).fraction,
                 ));
             }
         }

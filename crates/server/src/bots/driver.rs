@@ -1891,26 +1891,20 @@ fn sense<W: BotWorld>(
     Some((view, enemy))
 }
 
-/// A shot's line passing a bot's chest within this is a near miss
-/// ([`near_miss`]).
-const NEAR_MISS: f32 = 64.0;
-
 /// The eye of the enemy shot among `noises` whose line passes nearest
-/// `chest`, within [`NEAR_MISS`], with the chest between the eye and the
-/// line's end: a shot fired away from the bot or stopped short of it is
-/// none. Arithmetic only, no trace.
+/// `chest`, within [`super::sight::NEAR_MISS`], with the chest between the
+/// eye and the line's end ([`super::sight::line_pass`]): a shot fired away
+/// from the bot or stopped short of it is none. Arithmetic only, no trace:
+/// a line ends where the world stopped its round.
 fn near_miss(noises: &[Noise], slot: usize, teams: &[i32], chest: Vec3) -> Option<[f32; 3]> {
     let mine = teams.get(slot).copied();
     noises
         .iter()
         .filter(|n| n.source != slot && !super::same_team(mine, teams.get(n.source).copied()))
         .filter_map(|n| {
-            let (eye, end) = n.line?;
-            let eye = Vec3::from(eye);
-            let along = Vec3::from(end) - eye;
-            let t = (chest - eye).dot(along) / along.length_squared();
-            let d = (eye + along * t).distance(chest);
-            (t > 0.0 && t < 1.0 && d < NEAR_MISS).then_some((d, eye.to_array()))
+            let line = n.line?;
+            let d = super::sight::line_pass(line, chest)?;
+            (d < super::sight::NEAR_MISS).then_some((d, line.0))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, eye)| eye)
@@ -4129,6 +4123,52 @@ mod tests {
         let teams = [TEAM_AXIS, TEAM_ALLIES];
         let n = [shot(1, [0.0, 0.0, 40.0], [300.0, 0.0, 40.0])];
         assert_eq!(near_miss(&n, 0, &teams, Vec3::new(500.0, 20.0, 40.0)), None);
+    }
+
+    /// CoD2's and CoD4's shot (`gunfire`), fired down +x past bot 0's
+    /// chest at 500, is cut where the world stops it: behind a wall at 300
+    /// the bot takes no near miss, in the open it does, from 3000 out too.
+    /// A line no chest lies near is never traced.
+    #[test]
+    fn a_shot_a_wall_stops_is_no_near_miss() {
+        let teams = [TEAM_AXIS, TEAM_ALLIES];
+        let chest = Vec3::new(500.0, 20.0, 40.0);
+        let traced = std::cell::Cell::new(0);
+        let fire = |from: f32, wall: Option<f32>, at: Vec3| {
+            let stop = |a: Vec3, b: Vec3| {
+                traced.set(traced.get() + 1);
+                wall.map_or(1.0, |x| (x - a.x) / (b.x - a.x))
+            };
+            [crate::bots::gunfire(
+                1,
+                [from, 0.0, 0.0],
+                40.0,
+                [0.0; 3],
+                [at],
+                stop,
+            )]
+        };
+        let eye = [0.0, 0.0, 40.0];
+        assert_eq!(
+            near_miss(&fire(0.0, None, chest), 0, &teams, chest),
+            Some(eye)
+        );
+        let walled = fire(0.0, Some(300.0), chest);
+        assert_eq!(walled[0].line.unwrap().1[0], 300.0, "cut at the wall");
+        assert_eq!(
+            near_miss(&walled, 0, &teams, chest),
+            None,
+            "the wall took it"
+        );
+        let far = fire(-3000.0, None, chest);
+        assert_eq!(
+            near_miss(&far, 0, &teams, chest),
+            Some([-3000.0, 0.0, 40.0])
+        );
+        assert_eq!(traced.get(), 3);
+        let wide = fire(0.0, Some(300.0), Vec3::new(500.0, 400.0, 40.0));
+        assert_eq!(traced.get(), 3, "nobody near: untraced");
+        assert_eq!(wide[0].line.unwrap().1[0], 8192.0);
     }
 
     /// Fired down -x, away from the bot standing 20 behind the shooter.

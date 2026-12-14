@@ -80,18 +80,53 @@ pub(crate) fn fired<E: PartialEq>(
     (prev.max(seq - 4)..seq).any(|k| fire.contains(&events[(k & 3) as usize]))
 }
 
+/// A shot's line passing a bot's chest within this is a near miss
+/// (`driver`'s `near_miss`).
+pub(crate) const NEAR_MISS: f32 = 64.0;
+/// How far a CoD2 or CoD4 shot's line runs ([`gunfire`]): both games'
+/// `Bullet_Fire` range for a rifle or a gun.
+const SHOT_REACH: f32 = 8192.0;
+
+/// How far `chest` lies off a shot's `line`, the eye to its end, where it
+/// lies between the two: none for a shot fired away from it or stopped
+/// short of it.
+pub(crate) fn line_pass(line: ([f32; 3], [f32; 3]), chest: glam::Vec3) -> Option<f32> {
+    let eye = glam::Vec3::from(line.0);
+    let along = glam::Vec3::from(line.1) - eye;
+    let t = (chest - eye).dot(along) / along.length_squared();
+    let d = (eye + along * t).distance(chest);
+    (t > 0.0 && t < 1.0).then_some(d)
+}
+
 /// The gunfire the client in `source` makes, chest high on its body at
 /// `origin` with its eye `view_height` over it, its line out along `view`
-/// (wire degrees) to [`SHOOT_RANGE`]: CoD2 and CoD4 hand the bots no
-/// round's end.
-pub(crate) fn gunfire(source: usize, origin: [f32; 3], view_height: f32, view: [f32; 3]) -> Noise {
+/// (wire degrees) to [`SHOT_REACH`]. CoD2 and CoD4 hand the bots no
+/// round's end, so a line that passes within twice [`NEAR_MISS`] of one of
+/// `chests` is cut where `stop`, a shot trace's fraction, says the world
+/// stops a round, as CoD1's ends where its round stopped: a shot a wall
+/// takes is no near miss. Any other line goes untraced, as no near miss
+/// reads it.
+pub(crate) fn gunfire(
+    source: usize,
+    origin: [f32; 3],
+    view_height: f32,
+    view: [f32; 3],
+    chests: impl IntoIterator<Item = glam::Vec3>,
+    stop: impl FnOnce(glam::Vec3, glam::Vec3) -> f32,
+) -> Noise {
     let eye = glam::Vec3::from(origin) + glam::Vec3::Z * view_height;
     let forward = vcod_common::x87::angle_vectors(view.into())[0];
+    let mut end = eye + forward * SHOT_REACH;
+    let line = (eye.into(), end.into());
+    let near = |c| line_pass(line, c).is_some_and(|d| d < 2.0 * NEAR_MISS);
+    if chests.into_iter().any(near) {
+        end = eye.lerp(end, stop(eye, end).clamp(0.0, 1.0));
+    }
     Noise {
         at: chest(origin, view_height),
         source,
         radius: HEAR_GUNFIRE,
-        line: Some((eye.into(), (eye + forward * SHOOT_RANGE).into())),
+        line: Some((eye.into(), end.into())),
     }
 }
 
