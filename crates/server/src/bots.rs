@@ -613,6 +613,9 @@ pub struct Bot {
     /// The target last dropped or replaced: its slot, its aim error then,
     /// and the ticks since ([`Bot::track`]).
     prior: Option<(usize, f32, u32)>,
+    /// What the last think's goal came from ([`Bot::why`]).
+    #[cfg(any(test, feature = "testing"))]
+    why: &'static str,
 }
 
 impl Bot {
@@ -751,6 +754,8 @@ impl Bot {
             fired: false,
             line_blocked: false,
             prior: None,
+            #[cfg(any(test, feature = "testing"))]
+            why: "",
             team: team.to_string(),
             rng: seed | 1,
             retreat_on: true,
@@ -883,6 +888,102 @@ impl Bot {
         Goal::Roam
     }
 
+    /// `bot_match`'s still split: what the last think's goal came from, in
+    /// [`Self::goal_any`]'s order, a near miss's crouch and an unstick
+    /// spell over it. A post held reads `post`, which the driver splits by
+    /// kind (`BotDriver::still_why`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn why(&self) -> &'static str {
+        self.why
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    fn why_of(&self, view: &BotView) -> &'static str {
+        if view.dead || !view.playing || !matches!(self.stage, Stage::Wander) {
+            return "stage";
+        }
+        if self.objective_busy(view) {
+            return "plant or defuse";
+        }
+        if self.duck_ticks > 0 {
+            return "duck";
+        }
+        if self.unstick_ticks > 0 {
+            return "unstick";
+        }
+        if view.give_way.is_some() {
+            return "give way";
+        }
+        if self.forced.is_some() {
+            return "forced";
+        }
+        if view.frag_near.is_some()
+            || Self::blast_near(view)
+                .or_else(|| wreck_near(&view.wrecks, view.origin))
+                .is_some()
+        {
+            return "frag";
+        }
+        if self.start_held(view) {
+            return "start hold";
+        }
+        if self.holding_ahead() || self.carrying(view) {
+            return "carry";
+        }
+        if self.retreat_goal(view).is_some() {
+            return "retreat";
+        }
+        if view.enemy.is_some() {
+            return if self.holds_cover() {
+                "enemy, cover"
+            } else {
+                "enemy"
+            };
+        }
+        if self.target.is_some() {
+            return "target";
+        }
+        if self.heal_goal(view).is_some() {
+            return "heal";
+        }
+        if self.vehicle_goal(view).is_some() || view.bel.is_some() {
+            return "other";
+        }
+        if let Some(t) = self.objective_target(view) {
+            if matches!(self.goal(view), Goal::Hold) && view.frag_wait.is_some() {
+                return "frag";
+            }
+            if view.lane.is_some() && self.lane_target(view) {
+                return "lane";
+            }
+            if let Some(p) = self.post(view, &t) {
+                return if Self::on_post(view, &p) {
+                    "post"
+                } else {
+                    "to post"
+                };
+            }
+            if Self::at_objective(view, &t) {
+                return match t {
+                    objective::ObjTarget::Defuse { .. } => "bomb",
+                    _ => "at objective",
+                };
+            }
+            return match t {
+                objective::ObjTarget::Defuse { .. } => "to bomb",
+                objective::ObjTarget::Guard { .. } => "to guard ring",
+                _ => "to objective",
+            };
+        }
+        if self.recall_goal(view).is_some() {
+            return "recall";
+        }
+        if view.post.is_some() {
+            return "roam post";
+        }
+        "roam"
+    }
+
     /// The `kill` [`Bot::think`] asked for, once.
     pub(crate) fn take_kill(&mut self) -> Option<Respawn> {
         self.kill.take()
@@ -945,6 +1046,10 @@ impl Bot {
         self.exposure = view.exposure;
         self.heal_at = view.survive.heal;
         self.stood = false;
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.why = self.why_of(view);
+        }
         self.hear_near_miss(view);
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);

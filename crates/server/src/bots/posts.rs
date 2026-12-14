@@ -68,6 +68,12 @@ const ZONE: f32 = 2.0;
 const RADIO: f32 = 3.0;
 
 impl Key {
+    /// Round the anchor, an outpost or the circuit (`bot_match`'s still split).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn hold(&self) -> Hold {
+        self.hold
+    }
+
     /// The point of a [`Anchor::Ring`]'s key, `None` for another kind.
     fn ring_at(&self) -> Option<[f32; 3]> {
         let f = |i: usize| f32::from_bits(self.anchor[i]);

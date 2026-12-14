@@ -1178,6 +1178,12 @@ impl Server {
         self.game.module.driver.edge_stalls
     }
 
+    /// `bot_match`'s still split for `slot`'s bot (`BotDriver::still_why`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn bot_still_why(&self, slot: usize) -> &'static str {
+        self.game.module.driver.still_why(slot)
+    }
+
     /// Read-only, for `bot_match`: per side (axis, allies), the cues that
     /// pulled guards back, those a guard came back from, and the ms from
     /// cue to the first back.
