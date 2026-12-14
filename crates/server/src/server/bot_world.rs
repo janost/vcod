@@ -1282,6 +1282,11 @@ impl crate::bots::driver::BotWorld for Server {
         i32::from(self.game.server_id)
     }
 
+    fn spawn_gametype(&self) -> (crate::nav::SpawnGame, String) {
+        let gametype = (self.game.level_cvars.as_ref()).map(|(g, _)| g.clone());
+        (crate::nav::SpawnGame::Cod1, gametype.unwrap_or_default())
+    }
+
     fn world(&self) -> Option<&World> {
         self.game.world.as_deref()
     }

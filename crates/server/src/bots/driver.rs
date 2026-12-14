@@ -115,6 +115,12 @@ pub(crate) struct BotDriver {
     /// Per `re` objective, by its place in the frame, the defender that
     /// held its goal last tick ([`super::team::goal_holder`]).
     pub(crate) re_holders: Vec<Option<usize>>,
+    /// The level's gametype and round with each spawn side's mean, which
+    /// [`BotView::enemy_from`] reads ([`deal_enemy_from`]).
+    pub(crate) enemy_spawns: Option<(i32, String, crate::nav::SideMeans)>,
+    /// Per bot, the last [`BotView::enemy_from`] dealt, for the tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) enemy_from_seen: BTreeMap<usize, Option<[f32; 3]>>,
 }
 
 impl BotDriver {
@@ -183,6 +189,9 @@ impl BotDriver {
             ctf_base: _,
             ctf_take: _,
             re_holders,
+            enemy_spawns: _,
+            #[cfg(any(test, feature = "testing"))]
+            enemy_from_seen,
         } = self;
         for h in re_holders.iter_mut().filter(|h| **h == Some(slot)) {
             *h = None;
@@ -197,6 +206,8 @@ impl BotDriver {
         giving.remove(&slot);
         yells.forget(slot);
         posts.forget(slot);
+        #[cfg(any(test, feature = "testing"))]
+        enemy_from_seen.remove(&slot);
     }
 
     /// The graph is gone (a new map, a world built again): the walks, the
@@ -473,6 +484,9 @@ pub(crate) trait BotWorld {
     fn now(&self) -> i32;
     /// What an `mr` names, and the rounds' rotation seed (`team::round_rank`).
     fn server_id(&self) -> i32;
+    /// The engine family and the level's gametype, which pick the spawn
+    /// classes the enemy comes from ([`crate::nav::gametype_prefixes`]).
+    fn spawn_gametype(&self) -> (crate::nav::SpawnGame, String);
     fn world(&self) -> Option<&World>;
     /// Whether a client still holds `slot`.
     fn connected(&self, slot: usize) -> bool;
@@ -1498,6 +1512,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     w.deal(frame, &teams, &solo, round, &mut views);
     deal_squads(&w.driver().bots, &mut views, &teams, round);
     deal_hot(w, &mut views, &teams);
+    deal_enemy_from(w, &mut views, &teams);
     // A `ctf` flag's guards on its carrier's way out, before the posts read their targets.
     if views
         .iter()
@@ -1818,6 +1833,56 @@ fn yell<W: BotWorld>(
         if let Some(row) = w.driver_mut().yells.pass(slot, team, y, now) {
             replies.push((slot, format!("mr {sid} {menu} {row}")));
         }
+    }
+}
+
+/// Sets [`BotView::enemy_from`] once the roles are dealt (an attacker's
+/// enemy spawns as the defenders), from the spawn means kept per round.
+/// Without typed spawns for the gametype, a `dom` bot gets the nearest flag
+/// its side does not hold.
+fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
+    let (game, gametype) = w.spawn_gametype();
+    let round = w.server_id();
+    if w.driver()
+        .enemy_spawns
+        .as_ref()
+        .is_none_or(|(r, g, _)| *r != round || *g != gametype)
+    {
+        // No world yet (CoD4 builds its own on the first tick): try again.
+        let Some(world) = w.world() else { return };
+        let prefixes = crate::nav::gametype_prefixes(game, &gametype);
+        let means = crate::nav::SideMeans::of(&world.spawns, prefixes);
+        w.driver_mut().enemy_spawns = Some((round, gametype, means));
+    }
+    let Some((_, _, means)) = w.driver().enemy_spawns.as_ref() else {
+        return;
+    };
+    for (slot, view) in views.iter_mut() {
+        let team = teams.get(*slot).copied();
+        let axis = match team {
+            Some(t) if t == crate::game::script::TEAM_AXIS => true,
+            Some(t) if t == crate::game::script::TEAM_ALLIES => false,
+            _ => continue,
+        };
+        let attacking = view.sd.as_ref().map(|s| s.role == super::ObjRole::Attack);
+        view.enemy_from = means.enemy(axis, attacking).or_else(|| {
+            let Some(super::UoView::Dom(d)) = view.uo.as_ref() else {
+                return None;
+            };
+            let from = Vec3::from(view.origin);
+            (d.flags.iter().filter(|f| !f.ours))
+                .min_by(|a, b| {
+                    let (a, b) = (Vec3::from(a.site.stand), Vec3::from(b.site.stand));
+                    a.distance_squared(from)
+                        .total_cmp(&b.distance_squared(from))
+                })
+                .map(|f| f.site.stand)
+        });
+    }
+    #[cfg(any(test, feature = "testing"))]
+    {
+        let seen = views.iter().map(|(s, v)| (*s, v.enemy_from)).collect();
+        w.driver_mut().enemy_from_seen = seen;
     }
 }
 

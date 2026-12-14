@@ -181,6 +181,13 @@ impl BotWorld for Cod2Server {
         self.game.server_id
     }
 
+    fn spawn_gametype(&self) -> (crate::nav::SpawnGame, String) {
+        let gametype = self
+            .cod2_level()
+            .map(|l| l.rt.cvars().get("g_gametype").to_string());
+        (crate::nav::SpawnGame::Cod2, gametype.unwrap_or_default())
+    }
+
     fn world(&self) -> Option<&World> {
         self.cod2_level().map(|l| &*l.world)
     }
