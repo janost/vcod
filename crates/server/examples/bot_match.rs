@@ -1624,7 +1624,17 @@ struct ObjSpread {
     /// Per brain state ([`ObjSample::why`]): bot-ticks near the objective
     /// and those of them standing still.
     still_by: BTreeMap<&'static str, [u64; 2]>,
+    /// `STILL_BY` on CoD1 and UO ([`ObjSpread::feed_guards`]): guards'
+    /// bot-ticks on a reached post, those with a teammate's post node
+    /// within [`SHARED`] and within [`CLOSE`], and guards who died off one.
+    guards: [u64; 4],
 }
+
+/// Two posts' nodes this near are one node: a body cannot stand within
+/// `posts::ON_NODE` of both.
+const SHARED: f32 = 16.0;
+/// Two posts' nodes this near hold bodies that touch.
+const CLOSE: f32 = 32.0;
 
 impl ObjSpread {
     fn add(&mut self, o: &ObjSpread) {
@@ -1650,6 +1660,42 @@ impl ObjSpread {
             let e = self.still_by.entry(k).or_default();
             e[0] += v[0];
             e[1] += v[1];
+        }
+        for (a, b) in self.guards.iter_mut().zip(o.guards) {
+            *a += b;
+        }
+    }
+
+    /// One tick of the guards' tally into `out` by team: `posts` holds
+    /// each playing bot's team and the node of the post it stands on
+    /// (`Server::bot_held_post`), `on_post` last tick's guards: one of
+    /// them among the `dead` now died off its post.
+    fn feed_guards(
+        out: &mut BTreeMap<String, ObjSpread>,
+        posts: &[(usize, String, Option<[f32; 3]>)],
+        dead: &[usize],
+        on_post: &mut HashMap<usize, String>,
+    ) {
+        for (slot, team) in on_post.iter() {
+            if dead.contains(slot) {
+                out.entry(team.clone()).or_default().guards[3] += 1;
+            }
+        }
+        on_post.clear();
+        let dist = |a: [f32; 3], b: [f32; 3]| glam::Vec3::from(a).distance(glam::Vec3::from(b));
+        for (slot, team, at) in posts {
+            let Some(at) = *at else {
+                continue;
+            };
+            on_post.insert(*slot, team.clone());
+            let near = (posts.iter())
+                .filter(|(s, t, _)| s != slot && t == team)
+                .filter_map(|(_, _, p)| Some(dist((*p)?, at)))
+                .reduce(f32::min);
+            let g = &mut out.entry(team.clone()).or_default().guards;
+            g[0] += 1;
+            g[1] += u64::from(near.is_some_and(|d| d < SHARED));
+            g[2] += u64::from(near.is_some_and(|d| d < CLOSE));
         }
     }
 
@@ -1790,6 +1836,12 @@ impl ObjSpread {
             .map(|(k, v)| format!("{k} {}/{}", v[0], v[1]))
             .collect();
         format!("still by {}", parts.join("; "))
+    }
+
+    /// `STILL_BY`'s guard line ([`Self::feed_guards`]).
+    fn guards_line(&self) -> String {
+        let [on, shared, close, deaths] = self.guards;
+        format!("guards on post {on} shared {shared} close {close} deaths {deaths}")
     }
 }
 
@@ -2042,6 +2094,7 @@ fn main() {
             println!("{} seed {}: obj {k} {}", m.map, m.seed, o.line());
             if still_by() {
                 println!("{} seed {}: obj {k} {}", m.map, m.seed, o.still_by_line());
+                println!("{} seed {}: obj {k} {}", m.map, m.seed, o.guards_line());
             }
         }
         if m.by_arm.len() > 1 {
@@ -2335,6 +2388,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     // The gates' window: the ticks out of a fight alone.
     let mut gate: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
     let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
+    let mut on_post: HashMap<usize, String> = HashMap::new();
     // `STALLS=1`: where each stalled window begins, to stderr.
     let stall_log = crate::knob("STALLS").as_deref() == Ok("1");
     let mut stalled_now: HashSet<usize> = HashSet::new();
@@ -2929,6 +2983,15 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             })
             .collect();
         ObjSpread::feed(&mut m.obj, &samples, &mut trail);
+        if still_by() {
+            let posts: Vec<(usize, String, Option<[f32; 3]>)> = (samples.iter())
+                .map(|x| (x.slot, x.team.clone(), sv.bot_held_post(x.slot)))
+                .collect();
+            let dead: Vec<usize> = (sv.bot_slots().into_iter())
+                .filter(|&s| sv.bot_body(s).is_some_and(|b| b.dead))
+                .collect();
+            ObjSpread::feed_guards(&mut m.obj, &posts, &dead, &mut on_post);
+        }
         if stall_log {
             let all = sv
                 .bot_slots()
@@ -5688,6 +5751,24 @@ mod tests {
             ways: Vec::new(),
             why: "",
         }
+    }
+
+    /// Two axis guards 8 apart share a node, a third 24 off is close to
+    /// them; one of them dead the tick after died off its post.
+    #[test]
+    fn guards_count_shared_posts_and_deaths() {
+        let (mut out, mut on_post) = (BTreeMap::new(), HashMap::new());
+        let post = |s: usize, at: Option<[f32; 3]>| (s, "axis".to_string(), at);
+        let posts = [
+            post(1, Some([0.0; 3])),
+            post(2, Some([8.0, 0.0, 0.0])),
+            post(3, Some([0.0, 24.0, 0.0])),
+            post(4, None),
+        ];
+        ObjSpread::feed_guards(&mut out, &posts, &[], &mut on_post);
+        assert_eq!(out["axis"].guards, [3, 2, 3, 0]);
+        ObjSpread::feed_guards(&mut out, &posts[1..], &[1, 4], &mut on_post);
+        assert_eq!(out["axis"].guards, [5, 2, 5, 1]);
     }
 
     #[test]

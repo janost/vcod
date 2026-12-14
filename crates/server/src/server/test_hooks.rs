@@ -1184,6 +1184,12 @@ impl Server {
         self.game.module.driver.still_why(slot)
     }
 
+    /// `bot_match`'s guard tally for `slot`'s bot (`BotDriver::held_post`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn bot_held_post(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.module.driver.held_post(slot)
+    }
+
     /// Read-only, for `bot_match`: per side (axis, allies), the cues that
     /// pulled guards back, those a guard came back from, and the ms from
     /// cue to the first back.

@@ -1567,6 +1567,36 @@ mod tests {
         assert_eq!((bot.duck_ticks, bot.duck_look, bot.rng), (0, None, rng));
     }
 
+    /// Dead, spectating, in a seat, on a mounted gun or mantling, a bot
+    /// takes no near miss ([`Bot::duck_free`], which also gates the
+    /// driver's `near_miss` and so the burn): no crouch, no look, no draw
+    /// off its generator, and the crouch it had drawn is dropped.
+    #[test]
+    fn a_body_not_free_takes_no_near_miss() {
+        for case in ["dead", "spectating", "seat", "mounted", "mantle"] {
+            let mut bot = Bot::new("allies", true, 1);
+            let mut v = view();
+            v.near_miss = Some([0.0, 800.0, 124.0]);
+            bot.hear_near_miss(&v);
+            assert!(
+                bot.duck_ticks > 0 && bot.duck_look.is_some(),
+                "{case}: free first"
+            );
+            match case {
+                "dead" => v.dead = true,
+                "spectating" => v.playing = false,
+                "seat" => v.seat = shelling(true).seat,
+                "mounted" => v.mounted = true,
+                _ => v.mantle = true,
+            }
+            assert!(!Bot::duck_free(&v), "{case}");
+            let rng = bot.rng;
+            bot.hear_near_miss(&v);
+            let left = (bot.duck_ticks, bot.duck_look, bot.rng);
+            assert_eq!(left, (0, None, rng), "{case}");
+        }
+    }
+
     /// A bot stepping aside off a teammate in its line stands for it: a
     /// near miss that tick neither crouches it nor holds its keys up.
     #[test]

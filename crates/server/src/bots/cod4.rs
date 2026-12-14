@@ -699,6 +699,18 @@ impl Cod4Bots {
         super::sight_enemy(&looker, foes, |to| self.shot_clear(w, my_eye, to.into()))
     }
 
+    /// How far along `from` to `to` a round gets, as a fraction: the
+    /// world's shot trace, then the nearest destructible car's collision
+    /// triangle before it, as [`Self::shot_clear`] reads them.
+    fn shot_stop(&self, w: &vcod_common::collision::CollisionWorld, from: Vec3, to: Vec3) -> f32 {
+        let world = w.shot_trace(from, to).fraction;
+        (self.own.pass.blockers.iter())
+            .filter(|b| b.trace(from, to, world).is_some())
+            .filter_map(|b| b.trace_surfs(from, to, world, crate::game::cod4::combat::MASK_SHOT))
+            .map(|h| h.fraction)
+            .fold(world, f32::min)
+    }
+
     /// Whether a round from `from` reaches `to`: the world's shot trace
     /// and no destructible car's collision triangle between
     /// (`Pass::blockers`), the parts `hidePart` took away (a broken
@@ -725,6 +737,17 @@ impl Cod4Bots {
         let mut slots: Vec<usize> = self.own.pass.states.keys().copied().collect();
         slots.sort_unstable();
         let fire = [weap::ev::FIRE_WEAPON, weap::ev::FIRE_WEAPON_LASTSHOT];
+        let chests: Vec<(usize, Vec3)> = (slots.iter())
+            .filter(|&&j| self.playing(level, j))
+            .map(|&j| {
+                let p = &self.own.pass.states[&j];
+                (
+                    j,
+                    super::chest(p.origin.into(), p.view_height_current).into(),
+                )
+            })
+            .collect();
+        let world = self.own.world.as_ref().map(|(w, _)| &w.collision);
         for i in slots {
             if !self.playing(level, i) {
                 self.own.heard.remove(&i);
@@ -732,11 +755,14 @@ impl Cod4Bots {
             }
             let ps = &self.own.pass.states[&i];
             if super::fired(&mut self.own.heard, i, ps.event_sequence, &ps.events, &fire) {
+                let others = chests.iter().filter(|c| c.0 != i).map(|c| c.1);
                 noises.push(super::gunfire(
                     i,
                     ps.origin.into(),
                     ps.view_height_current,
                     ps.view_angles,
+                    others,
+                    |a, b| world.map_or(1.0, |w| self.shot_stop(w, a, b)),
                 ));
             }
         }

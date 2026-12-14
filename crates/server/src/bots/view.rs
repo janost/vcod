@@ -355,6 +355,9 @@ pub struct GuardPost {
 /// A patrolling guard's post ([`GuardPost::patrol`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Patrol {
+    /// The dealt post's node, which keys the guard's watch: a corner's
+    /// step out ([`posts::peek`]) is the same post.
+    pub post: [f32; 3],
     /// A hop on from the post before: walked at walk pace while no enemy
     /// is known.
     pub walk: bool,
@@ -687,8 +690,8 @@ pub struct Noise {
     /// How far it carries: [`HEAR_GUNFIRE`] or [`HEAR_BLAST`].
     pub radius: f32,
     /// A shot's line, the eye to its end: on CoD1 and UO where the round
-    /// stopped, on CoD2 and CoD4 the aim at [`SHOOT_RANGE`]. `None` for a
-    /// blast or a rocket.
+    /// stopped, on CoD2 and CoD4 where the world stops one, near a body
+    /// ([`super::gunfire`]). `None` for a blast or a rocket.
     pub line: Option<([f32; 3], [f32; 3])>,
 }
 
