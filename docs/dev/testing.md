@@ -651,7 +651,8 @@ only yardstick.
   `KNOBS` table is the one list of knobs, which an unknown key prints.
   `DIGEST=1` is the check that a refactor moved no bot; `TICKSTATS=insns`
   and `SPIKE_MS` the tick's cost on a loaded machine (cod4-server-frame.md
-  9.1); `VCOD_BOT_THREADS=1` runs the bots' pass serial, with the threaded
+  9.1), and `TICKDUMP=<dir>` each tick's phases to a TSV, to read which
+  ticks make a percentile and what ran in them; `VCOD_BOT_THREADS=1` runs the bots' pass serial, with the threaded
   run's digests. Each match prints one line, then totals by team, by
   skill and by arm. Kills, deaths, suicides and team kills, damage, time
   to kill and accuracy come off the script's `logPrint` lines (`K;`,
