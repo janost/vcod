@@ -143,6 +143,16 @@ impl BotDriver {
         }
     }
 
+    /// `bot_match`'s guard tally: the node of the post `slot`'s guard has
+    /// reached and stands on ([`Self::still_why`] a post).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn held_post(&self, slot: usize) -> Option<[f32; 3]> {
+        let h = self.posts.held.get(&slot).filter(|h| h.reached.is_some())?;
+        self.still_why(slot)
+            .starts_with("post")
+            .then(|| h.post.at.into())
+    }
+
     /// Drops what the driver keeps for `slot`'s bot: its brain and every
     /// entry by its slot. Every field is named, so a new one is placed.
     pub(crate) fn forget(&mut self, slot: usize) {
