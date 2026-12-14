@@ -795,6 +795,7 @@ fn deal_posts<W: BotWorld>(
     };
     let graph = w.driver().graph;
     let mut kept = std::mem::take(&mut w.driver_mut().posts);
+    kept.new_tick();
     let Some(world) = w.world() else {
         w.driver_mut().posts = kept;
         return;

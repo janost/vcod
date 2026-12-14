@@ -1738,6 +1738,15 @@ impl Posts {
         self.tally.map(|t| (t.cues, t.back, t.back_ms))
     }
 
+    /// Forgets the memo's traces, ahead of a tick's builds: the shot trace
+    /// meets movers, world copies and vehicles, which may have moved since
+    /// the last tick's ([`Memo`]).
+    pub fn new_tick(&mut self) {
+        if !self.memo.traces.is_empty() {
+            self.memo.traces = Default::default();
+        }
+    }
+
     /// Takes `old`'s surveys and outposts, for a level on the same map and
     /// graph: they rest only on the graph and the world, which a restart
     /// keeps. Everything else a level resets.
@@ -1954,9 +1963,9 @@ impl Posts {
     }
 
     /// `make` run with `clear` and [`closes_way`] read through
-    /// [`Self::memo`]: the cover deal's outposts, made after today's of
-    /// the same anchor, find most of their traces and ways there, and a
-    /// survey the ways a build before it met on the same ground.
+    /// [`Self::memo`]: the cover deal's outposts, made in the tick today's
+    /// of the same anchor are, find most of their traces and ways there,
+    /// and a survey the ways a build before it met on the same ground.
     fn with_memo<T>(
         &mut self,
         g: &NavGraph,
@@ -1990,10 +1999,12 @@ impl Posts {
     }
 }
 
-/// The shot trace's verdicts by their segment's bits, [`closes_way`]'s by
-/// node, and the outposts' [`Lanes`], on one graph: all rest only on the
-/// graph and the world, so what is read here equals what would be made
-/// again, and a build makes the same lists with or without it.
+/// The shot trace's verdicts by their segment's bits, this tick's only
+/// ([`Posts::new_tick`]: the trace meets movers, world copies and vehicles,
+/// which move between ticks), and on one graph [`closes_way`]'s by node and
+/// the outposts' [`Lanes`], which rest only on the graph. What is read here
+/// equals what would be made again, so a build makes the same lists with or
+/// without it.
 #[derive(Default)]
 struct Memo {
     traces: std::collections::HashMap<[[u32; 3]; 2], bool>,
@@ -2887,6 +2898,20 @@ mod tests {
             &p.cover_inner(1, &g, &|_, _| true, &a, &s)
         ));
         assert!(!Arc::ptr_eq(&first, &out));
+    }
+
+    /// A trace kept on one tick is not read on the next: a wall that moved
+    /// in between (a mover, a world copy, a vehicle) is traced afresh.
+    #[test]
+    fn a_new_tick_traces_again() {
+        let g = Arc::new(plus());
+        let a = ring(400.0);
+        let wall = walled(Vec3::new(700.0, -100.0, 0.0), Vec3::new(710.0, 100.0, 50.0));
+        let fresh = cover_outer(&g, &wall, &a, &OUT_BAND);
+        let mut p = Posts::default();
+        p.outer(1, &g, &|_, _| true, &a, &OUT_BAND);
+        p.new_tick();
+        assert_eq!(*p.cover_outer(1, &g, &wall, &a, &OUT_BAND), *fresh);
     }
 
     /// A post at (`x`, `y`) on `lane`, watching 400 further along x.
