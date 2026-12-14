@@ -52,6 +52,15 @@ impl Cod2Server {
         }
     }
 
+    /// Test-facing: a bot's view angles in degrees, as its playerstate
+    /// holds them.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_view(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.bots.as_ref()?.bots().get(&slot)?;
+        let p = self.game.level.as_ref()?.players.get(slot)?.as_ref()?;
+        Some(p.ps.view_angles)
+    }
+
     /// The bots, for the in-process measuring runs (`examples/bot_match.rs`'s
     /// CoD2 mode); [`Self::level`] and [`Self::level_mut`] lend the level.
     pub fn bots_mut(&mut self) -> Option<&mut Cod2Bots> {

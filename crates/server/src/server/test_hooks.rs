@@ -935,6 +935,19 @@ impl Server {
         self.game.module.driver.bots.keys().copied().collect()
     }
 
+    /// Test-facing: a bot's view angles in degrees, as its body holds them.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_view(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.module.driver.bots.get(&slot)?;
+        Some(
+            self.core.clients[slot]
+                .as_ref()?
+                .sim
+                .as_ref()?
+                .view_angles(),
+        )
+    }
+
     /// Test-facing: where a bot's body is and what it is doing.
     pub fn bot_body(&self, slot: usize) -> Option<crate::bots::BotBody> {
         let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;

@@ -57,6 +57,14 @@ impl Cod4Server {
         self.game.bots.as_ref()?.world().map(|w| &w.collision)
     }
 
+    /// Test-facing: a bot's view angles in degrees, as its playerstate
+    /// holds them.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_view(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.bots.as_ref()?.bots().get(&slot)?;
+        Some(self.game.level.as_ref()?.pm_state(slot)?.view_angles)
+    }
+
     pub fn bots_mut(&mut self) -> Option<&mut Cod4Bots> {
         self.game.bots.as_mut()
     }
