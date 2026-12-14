@@ -16,6 +16,25 @@ pub(crate) const FLEE_WAIT: f32 = FLEE_REACH + 128.0;
 const EASE_KEY: f32 = 0.5;
 /// A guard on its post looks this far either side of its objective, degrees.
 pub(super) const WATCH_DEG: i32 = 60;
+/// On patrol a guard watches its post's look this many ticks (least,
+/// most: 2 to 6 s), and glances instead on [`GLANCE_PER_MILLE`] of the
+/// draws, for [`GLANCE_TICKS`] (1 to 2.5 s): glances fill about 30% of
+/// its time on the post, the watch the other 70%.
+const PATROL_WATCH_TICKS: (u32, u32) = (40, 120);
+const GLANCE_PER_MILLE: i32 = 500;
+const GLANCE_TICKS: (u32, u32) = (20, 50);
+/// A glance behind turns this far either side of straight back, degrees.
+const BEHIND_DEG: i32 = 45;
+
+/// A patrolling guard's look on its post `post`: the yaw it turns to, the
+/// ticks left, and whether it is a glance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Watch {
+    pub post: [f32; 3],
+    pub yaw: f32,
+    pub ticks: u32,
+    pub glance: bool,
+}
 /// Ticks a bot stands for a held room's frag before it goes in without.
 const ROOM_WAIT_TICKS: u32 = 20;
 
@@ -174,10 +193,13 @@ impl Bot {
             || self.waits_on_frag(view);
         // On its post: it watches the objective and crouches where that
         // hides it from the ways in.
-        let posted = self
+        let post = self
             .objective_target(view)
-            .and_then(|t| self.post(view, &t))
-            .filter(|p| standing && !view.linked && Self::on_post(view, p));
+            .and_then(|t| self.post(view, &t));
+        let posted = post.filter(|p| standing && !view.linked && Self::on_post(view, p));
+        // On patrol, on its post with its hands and feet free.
+        let watching = posted
+            .filter(|p| p.patrol.is_some() && !view.deployed && !view.on_ladder && !view.mantle);
         self.stall_ticks += 1;
         self.stall_reach = self
             .stall_reach
@@ -241,7 +263,13 @@ impl Bot {
             steering && view.stop && !view.on_ladder && (w[2] - view.origin[2]).abs() < CLIMB_HEIGHT
         });
         let (mut pitch, mut yaw, mut forward) = match view.waypoint {
-            // On guard: look about, feet still.
+            // On guard: look about, feet still. On patrol the watch holds
+            // its own yaw: the heading stays the walk's. A near miss's look
+            // outranks it, as it does the standing watch.
+            _ if watching.is_some() => {
+                let yaw = watching.map_or(self.heading, |p| self.patrol_watch(view, &p));
+                (0.0, self.duck_watch().unwrap_or(yaw), 0)
+            }
             _ if standing => {
                 if self.heading_ticks == 0 {
                     match posted {
@@ -542,7 +570,12 @@ impl Bot {
         // A plain run behind a teammate just ahead eases to a walk
         // (`Bot::spaced`): a team in single file opens out to a blast's
         // width apart instead of falling to one burst or frag.
+        // A patrol's hop on to its next post is walked while no enemy is known.
+        let patrol_walk = post.is_some_and(|p| p.patrol.is_some_and(|x| x.walk))
+            && view.enemy.is_none()
+            && self.recall.is_none();
         let ease = (self.spaced(view)
+            || patrol_walk
             || careful
                 .is_some_and(|at| dist_sq(view.origin, at) >= CAREFUL_CROUCH * CAREFUL_CROUCH))
             && steering
@@ -921,6 +954,54 @@ impl Bot {
         self.heading = (toward + off).rem_euclid(360.0);
         self.heading_ticks = 40 + (self.rand() % 40) as u32;
         self.restart_stall(view.origin);
+    }
+
+    /// The yaw a patrolling guard on its post `p` turns to this tick, at
+    /// most [`Skill::walk_turn_deg`] from the view: its [`Watch`], drawn
+    /// again once it runs out or the post changes. A watch looks at the
+    /// post's look; a glance at [`super::Patrol::glance`] or behind, half
+    /// each where there is another lane's look. Draws off the bot's own
+    /// generator, never writes [`Self::heading`].
+    pub(super) fn patrol_watch(&mut self, view: &BotView, p: &GuardPost) -> f32 {
+        let w = match self.watch.filter(|w| w.post == p.at && w.ticks > 0) {
+            Some(w) => Watch {
+                ticks: w.ticks - 1,
+                ..w
+            },
+            None => {
+                let bearing = |at: [f32; 3]| {
+                    (at[1] - view.origin[1])
+                        .atan2(at[0] - view.origin[0])
+                        .to_degrees()
+                };
+                let toward = bearing(p.look);
+                let glance = self.rand() % 1000 < GLANCE_PER_MILLE;
+                let (yaw, (lo, hi)) = if glance {
+                    let other = p.patrol.and_then(|x| x.glance);
+                    let yaw = match other {
+                        Some(at) if self.rand() % 2 == 0 => bearing(at),
+                        _ => {
+                            let off = self.rand() % (2 * BEHIND_DEG + 1) - BEHIND_DEG;
+                            toward + 180.0 + off as f32
+                        }
+                    };
+                    (yaw, GLANCE_TICKS)
+                } else {
+                    (toward, PATROL_WATCH_TICKS)
+                };
+                Watch {
+                    post: p.at,
+                    yaw: yaw.rem_euclid(360.0),
+                    // Held this tick and `ticks` more: `lo` to `hi` in all.
+                    ticks: lo - 1 + self.rand() as u32 % (hi - lo + 1),
+                    glance,
+                }
+            }
+        };
+        self.watch = Some(w);
+        let cur = view.view[1];
+        let most = self.skill.walk_turn_deg;
+        (cur + yaw_diff(w.yaw, cur).clamp(-most, most)).rem_euclid(360.0)
     }
 
     /// A fresh wander heading, and a new stall baseline to measure it by.
@@ -2144,6 +2225,7 @@ mod tests {
                 look: [0.0, 0.0, 64.0],
                 careful: None,
                 exact: true,
+                patrol: None,
             });
             v.waypoint = Some(at);
             let cmd = bot.think(&v);
@@ -2159,6 +2241,167 @@ mod tests {
             }
         }
         assert_eq!(reached, [5, 5], "back and out each spell");
+    }
+
+    /// A patrolling guard's post at `at`, watching the site's middle.
+    fn patrol_post(at: [f32; 3], walk: bool, glance: Option<[f32; 3]>) -> GuardPost {
+        GuardPost {
+            at,
+            crouch: false,
+            look: [0.0, 0.0, 64.0],
+            careful: None,
+            exact: false,
+            patrol: Some(Patrol { walk, glance }),
+        }
+    }
+
+    /// On its post a patrolling guard watches the post's look, and spends
+    /// 25 to 35% of its ticks glancing at another lane's look point or
+    /// behind instead: the view only, never the walk's heading, with the
+    /// feet still and no spell.
+    #[test]
+    fn a_patrolling_guard_glances_a_quarter_to_a_third_of_its_ticks() {
+        let mut bot = Bot::new("axis", true, 7);
+        let mut v = sd_view(ObjRole::Defend);
+        let (at, other) = ([-150.0, 60.0, 64.0], [-150.0, 900.0, 64.0]);
+        v.origin = at;
+        v.guard_post = Some(patrol_post(at, false, Some(other)));
+        let bearing = |p: [f32; 3]| (p[1] - at[1]).atan2(p[0] - at[0]).to_degrees();
+        let (toward, side) = (bearing([0.0, 0.0, 64.0]), bearing(other));
+        let heading = bot.heading;
+        let (mut draws, mut glances, mut glance_ticks, mut sides) = (0u32, 0u32, 0u32, 0u32);
+        let ticks = 20_000;
+        for tick in 0..ticks {
+            let fresh = bot.watch.is_none_or(|w| w.ticks == 0);
+            let cmd = bot.think(&v);
+            let w = bot.watch.expect("watching on patrol");
+            assert_eq!((cmd.forward, cmd.right), (0, 0), "tick {tick}");
+            assert_eq!(bot.heading, heading, "tick {tick}: the walk's heading");
+            assert_eq!(bot.unstick_ticks, 0, "tick {tick}");
+            glance_ticks += u32::from(w.glance);
+            if !fresh {
+                continue;
+            }
+            draws += 1;
+            if w.glance {
+                glances += 1;
+                let at_side = yaw_diff(w.yaw, side).abs() < 0.5;
+                sides += u32::from(at_side);
+                assert!(at_side || yaw_diff(w.yaw, toward + 180.0).abs() <= 45.5);
+                assert!((20..=50).contains(&(w.ticks + 1)));
+            } else {
+                assert!(yaw_diff(w.yaw, toward).abs() < 0.5);
+                assert!((40..=120).contains(&(w.ticks + 1)));
+            }
+        }
+        let share = glance_ticks as f32 / ticks as f32;
+        eprintln!(
+            "draws {draws} glances {glances} at another lane {sides} glance ticks {share:.3}"
+        );
+        assert!((0.25..=0.35).contains(&share), "{share}");
+        assert!(sides > 0 && sides < glances, "both kinds of glance");
+    }
+
+    /// A near miss turns a patrolling guard's view to the shooter, over
+    /// its watch or glance (`Bot::duck_watch`).
+    #[test]
+    fn a_near_miss_turns_a_patrolling_guard_to_the_shooter() {
+        let mut bot = Bot::new("axis", true, 7);
+        bot.duck = true;
+        let mut v = sd_view(ObjRole::Defend);
+        let at = [-150.0, 60.0, 64.0];
+        v.origin = at;
+        v.guard_post = Some(patrol_post(at, false, None));
+        v.near_miss = Some([-150.0, 900.0, 124.0]);
+        let cmd = bot.think(&v);
+        assert!(bot.watch.is_some(), "on patrol");
+        let yaw = (cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT;
+        assert!((yaw.rem_euclid(360.0) - 90.0).abs() < 1.0, "{yaw}");
+    }
+
+    /// A guard dead, in a seat or on the rungs keeps no watch, and one that
+    /// dies drops the watch it held.
+    #[test]
+    fn a_dead_or_seated_guard_does_not_glance() {
+        let at = [-150.0, 60.0, 64.0];
+        for case in ["dead", "seated", "ladder"] {
+            let mut bot = Bot::new("axis", true, 7);
+            let mut v = sd_view(ObjRole::Defend);
+            v.origin = at;
+            v.guard_post = Some(patrol_post(at, false, None));
+            for _ in 0..50 {
+                bot.think(&v);
+            }
+            assert!(bot.watch.is_some(), "{case}: watching first");
+            match case {
+                "dead" => v.dead = true,
+                "seated" => {
+                    v.seat = Some(SeatView {
+                        seat: 2,
+                        tank: false,
+                        origin: at,
+                        yaw: 0.0,
+                        speed: 0.0,
+                        gun_yaw: Some(0.0),
+                        driven: false,
+                        boarding: false,
+                        gun_speed: 0.0,
+                        crowd: Crowd::default(),
+                        room_behind: false,
+                        contact_ms: 0,
+                        level_ms: 0,
+                        sight: None,
+                        traverse: true,
+                        capturing: false,
+                        short: false,
+                        off: false,
+                    });
+                    bot.watch = None;
+                }
+                _ => {
+                    (v.on_ladder, v.on_ground) = (true, false);
+                    bot.watch = None;
+                }
+            }
+            for tick in 0..200 {
+                bot.think(&v);
+                assert!(bot.watch.is_none(), "{case}: tick {tick}");
+            }
+        }
+    }
+
+    /// A patrol's hop on to its next post is walked at half keys and never
+    /// read as stuck, nor is the hold on the post; off patrol the same hop
+    /// runs.
+    #[test]
+    fn a_patrolling_guard_walks_its_hop_and_is_not_stuck() {
+        let (from, to) = ([-150.0, -100.0, 64.0], [-150.0, 60.0, 64.0]);
+        for walk in [true, false] {
+            let mut bot = Bot::new("axis", true, 7);
+            let mut v = sd_view(ObjRole::Defend);
+            v.origin = from;
+            v.guard_post = Some(patrol_post(to, walk, None));
+            v.waypoint = Some(to);
+            let mut keys = Vec::new();
+            for tick in 0..300 {
+                let cmd = bot.think(&v);
+                assert_eq!(bot.unstick_ticks, 0, "walk {walk} tick {tick}");
+                if cmd.forward != 0 || cmd.right != 0 {
+                    keys.push(cmd.forward.max(cmd.right));
+                    // Walk pace, or the graph's run.
+                    let step = if walk { 4.75 } else { 9.5 };
+                    let d = glam::Vec2::new(to[0] - v.origin[0], to[1] - v.origin[1]);
+                    let m = d.normalize_or_zero() * d.length().min(step);
+                    v.origin = [v.origin[0] + m.x, v.origin[1] + m.y, 64.0];
+                }
+            }
+            assert!(
+                Bot::on_post(&v, &v.guard_post.unwrap()),
+                "walk {walk}: arrived"
+            );
+            let most = keys.iter().copied().max().unwrap_or(0);
+            assert_eq!(most, if walk { 63 } else { 127 }, "walk {walk}: {keys:?}");
+        }
     }
 
     /// A body held still by pmove's climb (`BotView::climbing`) gets no

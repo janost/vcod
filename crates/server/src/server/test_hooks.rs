@@ -793,6 +793,14 @@ impl Server {
         }
     }
 
+    /// Test-facing: patrol for a bot's side of guards (`Bot::patrol`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_patrol(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.patrol = on;
+        }
+    }
+
     /// Test-facing: turns the candidate rules `t` on or off for every bot
     /// from the next tick (`bots::trial`); a new level keeps them.
     #[cfg(any(test, feature = "testing"))]

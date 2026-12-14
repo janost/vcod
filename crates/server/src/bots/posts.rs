@@ -4,7 +4,7 @@
 //! it with a line to it, each scored by how many of the ways in
 //! ([`Survey::approaches`]) a crouched body there hides from. Once a tick,
 //! before any bot thinks, it deals each side's guards of one objective
-//! posts apart from each other ([`assign`]) and moves each on to another
+//! posts apart from each other ([`assign_by`]) and moves each on to another
 //! after a spell there. The brain walks to its post and holds it
 //! ([`super::BotView::guard_post`]).
 
@@ -59,6 +59,8 @@ pub enum Hold {
     #[default]
     Inner,
     Outer,
+    /// On the circuit of the posts round it ([`deal_circuit`]).
+    Circuit,
 }
 
 const RING: f32 = 1.0;
@@ -932,7 +934,7 @@ const NEAR_WEIGHT: f32 = 1.0 / 1500.0;
 /// objective spread over the good posts, not queue for the best.
 const JITTER: f32 = 0.35;
 
-/// How [`assign`] deals one kind of post.
+/// How [`assign_by`] deals one kind of post.
 #[derive(Clone, Copy, Debug)]
 pub struct Rules {
     /// The least distance from the posts teammates hold, tried in turn;
@@ -945,6 +947,9 @@ pub struct Rules {
     pub near_weight: f32,
     /// Taken off a post on a lane a teammate already holds.
     pub lane_taken: f32,
+    /// `Bot::patrol`: holds drawn by [`patrol_hold`], and the next post
+    /// from the last one's lane within [`PATROL_REACH`].
+    pub patrol: bool,
 }
 
 /// The posts round the objective.
@@ -955,6 +960,7 @@ pub const INNER: Rules = Rules {
     walk_ms: WALK_MS,
     near_weight: NEAR_WEIGHT,
     lane_taken: 0.0,
+    patrol: false,
 };
 
 /// The outposts on the ways in: teammates several
@@ -967,6 +973,7 @@ pub const OUTER: Rules = Rules {
     walk_ms: 30_000,
     near_weight: 1.0 / 600.0,
     lane_taken: 0.5,
+    patrol: false,
 };
 
 /// Outposts of one objective held by teammates stand at least this far
@@ -997,6 +1004,11 @@ pub struct Held {
     pub burnt: Option<(Vec3, i32)>,
     /// On a corner post in the cover deal, the step out under way ([`peek`]).
     pub peek: Peek,
+    /// On patrol: dealt as a hop on from a post it reached, walked at walk
+    /// pace.
+    pub hop: bool,
+    /// On patrol: the look point it glances at ([`glance_of`]).
+    pub glance: Option<Vec3>,
 }
 
 /// A corner guard's spell back on its post or out at its step out.
@@ -1068,15 +1080,53 @@ pub fn draw(slot: usize, round: u32, turn: u32) -> u64 {
     z ^ (z >> 31)
 }
 
-/// Deals one side's guards of one objective (`guards`: slot and feet, in
-/// slot order) their posts this tick, keeping each on the post it holds
-/// until its spell there ends or a teammate earlier in slot order holds
-/// one nearer it than the spread it was dealt at, then the best free post
-/// at least [`SPREAD`] from the others' and off its last. With more guards
-/// than posts that far apart, the rest share, and keep the shared post.
-/// A post `covered` names for a guard (one his follower keeps off) is
-/// neither dealt to nor kept by him. `posts` are a survey's
-/// ([`Survey::posts`]) or the cover deal's ([`cover_inner`]).
+/// With `Bot::patrol` on, a guard holds a post this long, ms, plus an
+/// exponential tail of mean [`PATROL_HOLD_MEAN_MS`], all of it at most
+/// [`PATROL_HOLD_MAX_MS`] ([`patrol_hold`]).
+pub const PATROL_HOLD_MIN_MS: i32 = 3000;
+const PATROL_HOLD_MEAN_MS: f64 = 5000.0;
+pub const PATROL_HOLD_MAX_MS: i32 = 20_000;
+/// On patrol, the next post stands on the last one's lane within this.
+pub const PATROL_REACH: f32 = 600.0;
+/// Outside guards past one a lane walk the circuit, at most this many an
+/// objective ([`deal_circuit`]).
+pub const SURPLUS_CAP: usize = 2;
+/// A circuit guard holds each post this long once on it, ms (least, most).
+pub const CIRCUIT_HOLD_MS: (i32, i32) = (2000, 5000);
+/// The salts of the first patrol hold's phase and of the circuit's holds.
+const PHASE_SALT: u32 = 0x7068_6173;
+const CIRCUIT_SALT: u32 = 0x6369_7263;
+
+/// A patrol hold off the draw `r` ([`draw`]), ms: [`PATROL_HOLD_MIN_MS`]
+/// plus an exponential tail, capped.
+pub fn patrol_hold(r: u64) -> i32 {
+    let u = ((r >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+    let tail = -PATROL_HOLD_MEAN_MS * u.ln();
+    (f64::from(PATROL_HOLD_MIN_MS) + tail).min(f64::from(PATROL_HOLD_MAX_MS)) as i32
+}
+
+/// The look point a guard on `p` glances at on patrol: the nearest one of
+/// another lane's posts. Round the objective every post is on
+/// [`NO_LANE`], and a look [`LANE_SAME`] or more off `p`'s is another
+/// lane's; with every look on the objective there is none.
+fn glance_of(posts: &[Post], p: &Post) -> Option<Vec3> {
+    posts
+        .iter()
+        .filter(|q| match p.lane {
+            NO_LANE => q.lane == NO_LANE && q.look.distance(p.look) >= LANE_SAME,
+            l => q.lane != l && q.lane != NO_LANE,
+        })
+        .map(|q| q.look)
+        .min_by(|a, b| a.distance(p.at).total_cmp(&b.distance(p.at)))
+}
+
+/// Feet at `feet` stand on a post at `p`.
+fn reached(feet: Vec3, p: Vec3) -> bool {
+    (feet - p).truncate().length() < ARRIVE && (feet.z - p.z).abs() < super::ARRIVE_HEIGHT
+}
+
+/// [`assign_by`] by [`INNER`]'s rules.
+#[cfg(test)]
 pub fn assign(
     posts: &[Post],
     key: Key,
@@ -1089,7 +1139,18 @@ pub fn assign(
     assign_by(posts, &INNER, key, guards, held, now, round, covered)
 }
 
-/// [`assign`] over `posts` by `rules`.
+/// Deals one side's guards of one objective (`guards`: slot and feet, in
+/// slot order) their posts by `rules` this tick, keeping each on the post
+/// it holds until its spell there ends or a teammate earlier in slot order
+/// holds one nearer it than the spread it was dealt at, then the best free
+/// post at least [`SPREAD`] from the others' and off its last. With more
+/// guards than posts that far apart, the rest share, and keep the shared
+/// post. A post `covered` names for a guard (one his follower keeps off)
+/// is neither dealt to nor kept by him. `posts` are a survey's
+/// ([`Survey::posts`]) or the cover deal's ([`cover_inner`]). With
+/// [`Rules::patrol`] the hold is [`patrol_hold`]'s, and the next post
+/// keeps the last one's lane within [`PATROL_REACH`], the one it is on
+/// when no other there is free.
 pub fn assign_by(
     posts: &[Post],
     rules: &Rules,
@@ -1105,9 +1166,6 @@ pub fn assign_by(
     if posts.is_empty() {
         return out;
     }
-    let reached = |feet: Vec3, p: Vec3| {
-        (feet - p).truncate().length() < ARRIVE && (feet.z - p.z).abs() < super::ARRIVE_HEIGHT
-    };
     for &(slot, feet) in guards {
         let open = |p: Vec3| !covered(slot, p);
         let prior = held.get(&slot).copied().filter(|h| h.key == key);
@@ -1153,31 +1211,61 @@ pub fn assign_by(
                         && burnt.is_none_or(|(b, _)| b.distance(p.at) >= BURN_NEAR)
                         && open(p.at)
                 };
-                let pick = |spread: f32| {
+                // On patrol a post from the last one's lane within reach.
+                let laned = |p: &Post| {
+                    prior.is_none_or(|h| {
+                        p.lane == h.post.lane && p.at.distance(h.post.at) <= PATROL_REACH
+                    })
+                };
+                let pick = |spread: f32, patrol: bool| {
                     posts
                         .iter()
                         .enumerate()
-                        .filter(|(_, p)| fresh(p))
+                        .filter(|(_, p)| fresh(p) && (!patrol || laned(p)))
                         .filter(|(_, p)| {
                             spread <= 0.0 || taken.iter().all(|t| t.at.distance(p.at) >= spread)
                         })
                         .max_by(|(i, p), (j, q)| value(*i, p).total_cmp(&value(*j, q)))
                         .map(|(_, p)| *p)
                 };
-                let Some((post, spread)) = rules
-                    .spread
-                    .iter()
-                    .find_map(|s| pick(*s).map(|p| (p, *s)))
-                    .or(prior.filter(|h| open(h.post.at)).map(|h| (h.post, 0.0)))
+                let deal = |patrol: bool| {
+                    (rules.spread.iter()).find_map(|s| pick(*s, patrol).map(|p| (p, *s)))
+                };
+                // A lane with no other post in reach: its patrol holds the
+                // one it reached, unless burnt or covered.
+                let stay = prior.filter(|h| {
+                    h.reached.is_some()
+                        && open(h.post.at)
+                        && burnt.is_none_or(|(b, _)| b.distance(h.post.at) >= BURN_NEAR)
+                });
+                let dealt = if rules.patrol {
+                    deal(true)
+                        .or(stay.map(|h| (h.post, 0.0)))
+                        .or_else(|| deal(false))
+                } else {
+                    deal(false)
+                };
+                let Some((post, spread)) =
+                    dealt.or(prior.filter(|h| open(h.post.at)).map(|h| (h.post, 0.0)))
                 else {
                     continue;
+                };
+                // A guard's first patrol hold starts at its own phase.
+                let hold = match (rules.patrol, prior) {
+                    (false, _) => rules.hold_ms + (r % rules.hold_spread_ms as u64) as i32,
+                    (true, Some(_)) => patrol_hold(r),
+                    (true, None) => {
+                        let tail = (patrol_hold(r) - PATROL_HOLD_MIN_MS) as u64;
+                        let phase = draw(slot, round, PHASE_SALT ^ turn) % (tail + 1);
+                        PATROL_HOLD_MIN_MS + phase as i32
+                    }
                 };
                 Held {
                     key,
                     post,
                     since: now,
                     reached: reached(feet, post.at).then_some(now),
-                    hold: rules.hold_ms + (r % rules.hold_spread_ms as u64) as i32,
+                    hold,
                     turn,
                     spread,
                     burnt,
@@ -1185,10 +1273,121 @@ pub fn assign_by(
                         since: now,
                         ..Peek::default()
                     },
+                    hop: rules.patrol
+                        && prior.is_some_and(|h| h.reached.is_some() && h.post.at != post.at),
+                    glance: if rules.patrol {
+                        glance_of(posts, &post)
+                    } else {
+                        None
+                    },
                 }
             }
         };
         taken.push(h.post);
+        held.insert(slot, h);
+        out.push((slot, h.post));
+    }
+    out
+}
+
+/// The circuit round an objective from its cover posts `inner`
+/// ([`cover_inner`]): those hull down or at a corner, in bearing order
+/// round `centre`.
+pub fn circuit_of(inner: &[Post], centre: Vec3) -> Vec<Post> {
+    let bearing = |p: &Post| (p.at.y - centre.y).atan2(p.at.x - centre.x);
+    let mut out: Vec<Post> = (inner.iter())
+        .filter(|p| {
+            matches!(
+                p.class,
+                Some(PostClass::HullDown | PostClass::Corner { .. })
+            )
+        })
+        .copied()
+        .collect();
+    out.sort_by(|a, b| bearing(a).total_cmp(&bearing(b)));
+    out
+}
+
+/// Deals the guards walking a circuit (`guards`: slot and feet, in slot
+/// order) its posts (`circuit`, [`circuit_of`]'s), held under `key`: each
+/// holds one a drawn [`CIRCUIT_HOLD_MS`] once on it, then walks to the
+/// next in bearing order. One new to it starts at the post nearest it
+/// [`SPREAD`] from those dealt before it this tick, else the nearest. A
+/// post `covered` names for a guard is passed over.
+pub fn deal_circuit(
+    circuit: &[Post],
+    key: Key,
+    guards: &[(usize, Vec3)],
+    held: &mut BTreeMap<usize, Held>,
+    now: i32,
+    round: u32,
+    covered: &dyn Fn(usize, Vec3) -> bool,
+) -> Vec<(usize, Post)> {
+    let n = circuit.len();
+    let mut taken: Vec<Vec3> = Vec::new();
+    let mut out = Vec::new();
+    if n == 0 {
+        return out;
+    }
+    for &(slot, feet) in guards {
+        let open = |p: Vec3| !covered(slot, p);
+        let prior = held.get(&slot).copied().filter(|h| h.key == key);
+        let keep = prior.filter(|h| {
+            let done = h.reached.is_some_and(|t| now.wrapping_sub(t) >= h.hold);
+            let late = h.reached.is_none() && now.wrapping_sub(h.since) >= WALK_MS;
+            !done && !late && open(h.post.at)
+        });
+        let h = match keep {
+            Some(mut h) => {
+                if h.reached.is_none() && reached(feet, h.post.at) {
+                    h.reached = Some(now);
+                }
+                h
+            }
+            None => {
+                let nearest = |ok: &dyn Fn(Vec3) -> bool| {
+                    (0..n).filter(|&i| ok(circuit[i].at)).min_by(|&i, &j| {
+                        circuit[i]
+                            .at
+                            .distance(feet)
+                            .total_cmp(&circuit[j].at.distance(feet))
+                    })
+                };
+                let start = match prior.and_then(|h| circuit.iter().position(|p| p.at == h.post.at))
+                {
+                    Some(i) => i + 1,
+                    None => nearest(&|p| taken.iter().all(|t| t.distance(p) >= SPREAD))
+                        .or_else(|| nearest(&|_| true))
+                        .unwrap_or(0),
+                };
+                let Some(post) = (0..n)
+                    .map(|k| circuit[(start + k) % n])
+                    .find(|p| open(p.at))
+                else {
+                    continue;
+                };
+                let turn = prior.map_or(0, |h| h.turn + 1);
+                let (lo, hi) = CIRCUIT_HOLD_MS;
+                let r = draw(slot, round, CIRCUIT_SALT ^ turn);
+                Held {
+                    key,
+                    post,
+                    since: now,
+                    reached: reached(feet, post.at).then_some(now),
+                    hold: lo + (r % (hi - lo) as u64) as i32,
+                    turn,
+                    spread: 0.0,
+                    burnt: None,
+                    peek: Peek {
+                        since: now,
+                        ..Peek::default()
+                    },
+                    hop: prior.is_some_and(|h| h.reached.is_some() && h.post.at != post.at),
+                    glance: glance_of(circuit, &post),
+                }
+            }
+        };
+        taken.push(h.post.at);
         held.insert(slot, h);
         out.push((slot, h.post));
     }
@@ -1272,7 +1471,9 @@ pub struct Posts {
     pub outers: Vec<(Key, Arc<Outer>)>,
     /// The cover deal's posts ([`cover_inner`], [`cover_outer`]), keyed
     /// as [`Self::surveys`] and [`Self::outers`] with outposts'
-    /// [`Hold::Outer`]: made only once a side with `Bot::posts` on asks.
+    /// [`Hold::Outer`]: made only once a side with `Bot::posts` on asks;
+    /// and the circuits ([`Self::circuit`]) under [`Hold::Circuit`], once
+    /// a side with `Bot::patrol` on walks one.
     pub covers: Vec<(Key, Arc<[Post]>)>,
     pub held: BTreeMap<usize, Held>,
     /// Per bot, the last exposure sample ([`Survey::exposure`]).
@@ -1445,6 +1646,23 @@ impl Posts {
         self.cover(key, || cover_outer(g, clear, a, band))
     }
 
+    /// The circuit round `a` ([`circuit_of`] over [`Self::cover_inner`]'s
+    /// posts), made now if new: only once a side with `Bot::patrol` on
+    /// walks one.
+    pub fn circuit(
+        &mut self,
+        graph: u64,
+        g: &Arc<NavGraph>,
+        clear: &dyn Fn(Vec3, Vec3) -> bool,
+        a: &Anchor,
+        s: &Survey,
+    ) -> Arc<[Post]> {
+        let inner = self.cover_inner(graph, g, clear, a, s);
+        self.cover(circuit_key(a.key()), || {
+            circuit_of(&inner, Vec3::from(a.centre()))
+        })
+    }
+
     /// [`Self::covers`]' entry under `key`, made by `make` if new.
     fn cover(&mut self, key: Key, make: impl FnOnce() -> Vec<Post>) -> Arc<[Post]> {
         if let Some((_, c)) = self.covers.iter().find(|(k, _)| *k == key) {
@@ -1465,6 +1683,14 @@ impl Posts {
 pub fn outer_key(key: Key) -> Key {
     Key {
         hold: Hold::Outer,
+        ..key
+    }
+}
+
+/// The key a circuit ([`Posts::circuit`]) is cached and walked under.
+pub fn circuit_key(key: Key) -> Key {
+    Key {
+        hold: Hold::Circuit,
         ..key
     }
 }
@@ -2146,5 +2372,174 @@ mod tests {
             &p.cover_inner(1, &g, &|_, _| true, &a, &s)
         ));
         assert!(!Arc::ptr_eq(&first, &out));
+    }
+
+    /// A post at (`x`, `y`) on `lane`, watching 400 further along x.
+    fn laned(x: f32, y: f32, lane: u8, score: f32) -> Post {
+        Post {
+            at: Vec3::new(x, y, 0.0),
+            score,
+            crouch: false,
+            look: Vec3::new(x + 400.0, y, 0.0),
+            lane,
+            class: None,
+        }
+    }
+
+    /// Walks `slot`'s guard onto its post and past its hold; the post it is
+    /// dealt next.
+    fn next_post(
+        posts: &[Post],
+        rules: &Rules,
+        held: &mut BTreeMap<usize, Held>,
+        now: &mut i32,
+    ) -> Post {
+        let feet = held[&1].post.at;
+        *now += 50;
+        assign_by(
+            posts,
+            rules,
+            Key::default(),
+            &[(1, feet)],
+            held,
+            *now,
+            1,
+            &open,
+        );
+        *now += held[&1].hold;
+        assign_by(
+            posts,
+            rules,
+            Key::default(),
+            &[(1, feet)],
+            held,
+            *now,
+            1,
+            &open,
+        )[0]
+        .1
+    }
+
+    /// Patrol holds: never under 3 s or over 20 s, the median a little
+    /// over 6 s, and a tail past 12 s.
+    #[test]
+    fn patrol_holds_follow_a_long_tail() {
+        let mut h: Vec<i32> = (0..1000).map(|t| patrol_hold(draw(3, 7, t))).collect();
+        assert!(
+            h.iter()
+                .all(|x| (PATROL_HOLD_MIN_MS..=PATROL_HOLD_MAX_MS).contains(x))
+        );
+        h.sort();
+        assert!((5000..=8000).contains(&h[500]), "median {}", h[500]);
+        assert!(h[950] > 12_000, "95th {}", h[950]);
+        // Guards dealt their first posts together leave them apart.
+        let posts = [laned(0.0, 0.0, NO_LANE, 1.0)];
+        let rules = Rules {
+            patrol: true,
+            ..INNER
+        };
+        let mut held = BTreeMap::new();
+        let guards: Vec<(usize, Vec3)> = (1..=8).map(|s| (s, Vec3::ZERO)).collect();
+        assign_by(
+            &posts,
+            &rules,
+            Key::default(),
+            &guards,
+            &mut held,
+            0,
+            1,
+            &open,
+        );
+        let mut first: Vec<i32> = held.values().map(|h| h.hold).collect();
+        first.dedup();
+        assert!(first.len() > 4, "{first:?}");
+    }
+
+    /// On patrol the next post keeps the lane, stands within reach of the
+    /// last and is never the last, whatever scores better on another lane
+    /// or out of reach; off, the guard takes the best post anywhere.
+    #[test]
+    fn patrol_keeps_the_lane() {
+        let lane0 = [
+            laned(0.0, 0.0, 0, 0.5),
+            laned(200.0, 0.0, 0, 0.5),
+            laned(400.0, 0.0, 0, 0.5),
+        ];
+        let mut all = lane0.to_vec();
+        all.extend([
+            laned(1100.0, 0.0, 0, 3.0),
+            laned(0.0, 300.0, 1, 3.0),
+            laned(300.0, 300.0, 1, 3.0),
+        ]);
+        for patrol in [true, false] {
+            let rules = Rules { patrol, ..INNER };
+            let mut held = BTreeMap::new();
+            assign_by(
+                &lane0,
+                &rules,
+                Key::default(),
+                &[(1, Vec3::ZERO)],
+                &mut held,
+                0,
+                1,
+                &open,
+            );
+            let mut now = 0;
+            for turn in 0..40 {
+                let last = held[&1].post;
+                let next = next_post(&all, &rules, &mut held, &mut now);
+                if !patrol {
+                    assert_eq!(next.score, 3.0, "off: the best post anywhere");
+                    break;
+                }
+                assert_eq!(next.lane, 0, "turn {turn}");
+                assert!(next.at.distance(last.at) <= PATROL_REACH, "turn {turn}");
+                assert_ne!(next.at, last.at, "turn {turn}");
+                assert!(held[&1].hop, "walked on from a post reached");
+            }
+        }
+    }
+
+    /// A lane with one post: its patrolling guard holds it hold after
+    /// hold, and a circuit of one post is held the same way.
+    #[test]
+    fn a_lane_with_one_post_holds_it() {
+        let lone = [laned(0.0, 0.0, 0, 1.0)];
+        let posts = [
+            lone[0],
+            laned(0.0, 400.0, 1, 3.0),
+            laned(200.0, 400.0, 1, 3.0),
+        ];
+        let rules = Rules {
+            patrol: true,
+            ..OUTER
+        };
+        let mut held = BTreeMap::new();
+        assign_by(
+            &lone,
+            &rules,
+            Key::default(),
+            &[(1, Vec3::ZERO)],
+            &mut held,
+            0,
+            1,
+            &open,
+        );
+        let mut now = 0;
+        for turn in 0..5 {
+            let next = next_post(&posts, &rules, &mut held, &mut now);
+            assert_eq!(next.at, lone[0].at, "turn {turn}");
+            let h = held[&1];
+            assert_eq!((h.turn, h.reached, h.hop), (turn + 1, Some(now), false));
+            assert!(h.hold >= PATROL_HOLD_MIN_MS);
+        }
+        let key = circuit_key(Key::default());
+        let mut held = BTreeMap::new();
+        for t in [0, 50, 10_000] {
+            let d = deal_circuit(&lone, key, &[(1, Vec3::ZERO)], &mut held, t, 1, &open);
+            assert_eq!(d, [(1, lone[0])]);
+        }
+        assert_eq!(held[&1].turn, 1);
+        assert!(deal_circuit(&[], key, &[(1, Vec3::ZERO)], &mut held, 0, 1, &open).is_empty());
     }
 }

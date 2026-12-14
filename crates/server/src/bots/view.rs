@@ -129,7 +129,7 @@ pub struct BotView {
     /// spot ([`Bot::engage`]).
     pub give_way: Option<[f32; 3]>,
     /// The post round its objective the driver dealt the bot
-    /// ([`posts::assign`]), with team play and [`Bot::tactics`] on: it
+    /// ([`posts::assign_by`]), with team play and [`Bot::tactics`] on: it
     /// walks there and holds it instead of the first spot in reach.
     pub guard_post: Option<GuardPost>,
     /// A standing box at the feet starts clear (`driver::stand_room`): a
@@ -348,6 +348,18 @@ pub struct GuardPost {
     /// Reached only on the node itself, within [`posts::ON_NODE`]
     /// (`Bot::posts`): the cover a post gives is the node's.
     pub exact: bool,
+    /// The guard patrols (`Bot::patrol`); `None` off.
+    pub patrol: Option<Patrol>,
+}
+
+/// A patrolling guard's post ([`GuardPost::patrol`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Patrol {
+    /// A hop on from the post before: walked at walk pace while no enemy
+    /// is known.
+    pub walk: bool,
+    /// Another lane's look point it glances at ([`posts::Held::glance`]).
+    pub glance: Option<[f32; 3]>,
 }
 
 /// Behind Enemy Lines as the bot plays it: a few allies score by staying alive, the axis
