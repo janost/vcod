@@ -1591,6 +1591,11 @@ impl Posts {
         if *band != OUT_BAND {
             key.band = band.far_max.to_bits();
         }
+        // Asked each tick: a list made already needs no lanes, which the
+        // memo may have let go.
+        if let Some((_, c)) = self.covers.iter().find(|(k, _)| *k == key) {
+            return c.clone();
+        }
         let lanes = self.lanes(
             Key {
                 hold: Hold::Inner,
@@ -2531,6 +2536,22 @@ mod tests {
                     .any(|c| matches!(c.class, Some(PostClass::Corner { .. })))
             );
         }
+    }
+
+    /// A cover deal's outposts made already are read back without their
+    /// lanes, though the memo let them go.
+    #[test]
+    fn kept_cover_outposts_need_no_lanes() {
+        let g = Arc::new(plus());
+        let (a, clear) = (ring(400.0), |_, _| true);
+        let mut p = Posts::default();
+        p.outer(1, &g, &clear, &a, &OUT_BAND);
+        let first = p.cover_outer(1, &g, &clear, &a, &OUT_BAND);
+        assert_eq!(p.memo.lanes.len(), 1);
+        p.memo = Memo::default();
+        let again = p.cover_outer(1, &g, &clear, &a, &OUT_BAND);
+        assert!(Arc::ptr_eq(&first, &again));
+        assert!(p.memo.lanes.is_empty(), "lanes made again");
     }
 
     /// The cover deal's posts are made only once a side asks, then kept.
