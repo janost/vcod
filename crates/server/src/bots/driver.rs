@@ -896,7 +896,8 @@ fn deal_posts<W: BotWorld>(
         match far.filter(|o| !o.posts.is_empty()).zip(band) {
             Some((outer, band)) => {
                 let outer_cover = cover.then(|| kept.cover_outer(graph, &g, &clear, a, band));
-                let circuit = patrol.then(|| kept.circuit(graph, &g, &clear, a, survey));
+                // Built only once a guard walks it ([`deal_far`]).
+                let circuit = |kept: &mut posts::Posts| kept.circuit(graph, &g, &clear, a, survey);
                 let tick = Tick {
                     now,
                     round,
@@ -915,7 +916,7 @@ fn deal_posts<W: BotWorld>(
                     centre,
                     guards,
                     (inner, outer_cover.as_deref().unwrap_or(&outer.posts)),
-                    circuit.as_deref(),
+                    patrol.then_some(&circuit as MakeCircuit),
                     &covered,
                     &mut posted,
                 );
@@ -1074,8 +1075,9 @@ fn cue_at(
 /// today's or the cover deal's (`posts::cover_inner`, `cover_outer`).
 /// With `circuit` (`Bot::patrol` on) every deal patrols
 /// ([`super::posts::Rules::patrol`]), and the outposted past one a lane, up
-/// to [`super::posts::SURPLUS_CAP`], walk it ([`super::posts::deal_circuit`]):
-/// those on it already first, then by slot.
+/// to [`super::posts::SURPLUS_CAP`], walk the circuit it makes
+/// ([`super::posts::deal_circuit`]): those on it already first, then by
+/// slot. It is asked for only when there is such a guard.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
     kept: &mut super::posts::Posts,
@@ -1087,7 +1089,7 @@ fn deal_far(
     centre: [f32; 3],
     guards: &[(usize, Vec3)],
     (inner_posts, outer_posts): (&[super::posts::Post], &[super::posts::Post]),
-    circuit: Option<&[super::posts::Post]>,
+    circuit: Option<MakeCircuit>,
     covered: &dyn Fn(usize, Vec3) -> bool,
     out: &mut Vec<(usize, super::posts::Post, Option<[f32; 3]>)>,
 ) {
@@ -1174,11 +1176,12 @@ fn deal_far(
         .partition(|(s, _)| Some(*s) == near_one || back(kept, *s));
     let ckey = posts::circuit_key(key);
     let mut circling = Guards::new();
-    if circuit.is_some_and(|c| !c.is_empty()) {
-        let lanes = (outer_posts.iter())
-            .fold(0u64, |m, p| m | 1 << (p.lane % 64))
-            .count_ones() as usize;
-        let n = outside.len().saturating_sub(lanes).min(posts::SURPLUS_CAP);
+    let lanes = (outer_posts.iter())
+        .fold(0u64, |m, p| m | 1 << (p.lane % 64))
+        .count_ones() as usize;
+    let n = outside.len().saturating_sub(lanes).min(posts::SURPLUS_CAP);
+    let path = circuit.filter(|_| n > 0).map(|make| make(kept));
+    if path.as_ref().is_some_and(|c| !c.is_empty()) {
         let mut by: Vec<(bool, usize)> = (outside.iter())
             .map(|(s, _)| (kept.held.get(s).is_none_or(|h| h.key != ckey), *s))
             .collect();
@@ -1232,11 +1235,15 @@ fn deal_far(
     ) {
         out.push((slot, p, None));
     }
-    let c = circuit.unwrap_or_default();
+    let c = path.as_deref().unwrap_or_default();
     for (slot, p) in posts::deal_circuit(c, ckey, &circling, &mut kept.held, now, round, covered) {
         out.push((slot, p, None));
     }
 }
+
+/// Makes or fetches the circuit of the posts round an objective
+/// ([`super::posts::Posts::circuit`]), for [`deal_far`].
+type MakeCircuit<'a> = &'a dyn Fn(&mut super::posts::Posts) -> Arc<[super::posts::Post]>;
 
 /// A `ctf` side's bots sent after the enemy carrying its flag: while one of them saw him within
 /// [`CARRIER_MS`], the [`HUNTERS`] nearest that sighting, with
@@ -3543,7 +3550,8 @@ mod tests {
     /// Six far guards on patrol with two lanes: one kept near the
     /// objective, one a lane on the outposts, the next two on the circuit
     /// apart, walking it post to post in bearing order, and the last one
-    /// sharing an outpost. Off patrol nobody circles.
+    /// sharing an outpost. With no guard to circle the circuit is never
+    /// made. Off patrol nobody circles.
     #[test]
     fn surplus_guards_circuit_and_the_rest_share() {
         use posts::{NO_LANE, PostClass};
@@ -3601,8 +3609,13 @@ mod tests {
                 hearing: 1.0,
             })
             .collect();
+        let asked = std::cell::Cell::new(0);
         let deal =
             |kept: &mut posts::Posts, now: i32, at: &[(usize, Vec3)], c: Option<&[posts::Post]>| {
+                let make = |_: &mut posts::Posts| {
+                    asked.set(asked.get() + 1);
+                    Arc::<[posts::Post]>::from(c.unwrap_or_default())
+                };
                 let tick = Tick {
                     now,
                     round: 1,
@@ -3623,7 +3636,7 @@ mod tests {
                     centre,
                     at,
                     (&inner, &outer),
-                    c,
+                    c.map(|_| &make as MakeCircuit),
                     &open,
                     &mut out,
                 );
@@ -3635,8 +3648,14 @@ mod tests {
                 .map(|(s, _)| *s)
                 .collect::<Vec<_>>()
         };
+        // Three guards fill the near post and one a lane: none to circle,
+        // and the circuit is never asked for (no build, no traces).
+        let mut kept = posts::Posts::default();
+        assert_eq!(deal(&mut kept, 0, &guards[..3], Some(&circuit)), 3);
+        assert_eq!((on(&kept, ckey).len(), asked.get()), (0, 0));
         let mut kept = posts::Posts::default();
         assert_eq!(deal(&mut kept, 0, &guards, Some(&circuit)), 6);
+        assert_eq!(asked.get(), 1);
         let circling = on(&kept, ckey);
         assert_eq!(
             (on(&kept, key).len(), on(&kept, okey).len(), circling.len()),

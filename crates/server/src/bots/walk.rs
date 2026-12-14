@@ -18,10 +18,11 @@ const EASE_KEY: f32 = 0.5;
 pub(super) const WATCH_DEG: i32 = 60;
 /// On patrol a guard watches its post's look this many ticks (least,
 /// most: 2 to 6 s), and glances instead on [`GLANCE_PER_MILLE`] of the
-/// draws, for [`GLANCE_TICKS`] (0.8 to 2 s).
+/// draws, for [`GLANCE_TICKS`] (1 to 2.5 s): glances fill about 30% of
+/// its time on the post, the watch the other 70%.
 const PATROL_WATCH_TICKS: (u32, u32) = (40, 120);
-const GLANCE_PER_MILLE: i32 = 300;
-const GLANCE_TICKS: (u32, u32) = (16, 40);
+const GLANCE_PER_MILLE: i32 = 500;
+const GLANCE_TICKS: (u32, u32) = (20, 50);
 /// A glance behind turns this far either side of straight back, degrees.
 const BEHIND_DEG: i32 = 45;
 
@@ -2257,12 +2258,12 @@ mod tests {
         }
     }
 
-    /// On its post a patrolling guard watches the post's look, and on
-    /// about a third of the draws glances at another lane's look point or
+    /// On its post a patrolling guard watches the post's look, and spends
+    /// 25 to 35% of its ticks glancing at another lane's look point or
     /// behind instead: the view only, never the walk's heading, with the
     /// feet still and no spell.
     #[test]
-    fn a_patrolling_guard_glances_about_a_third_of_the_time() {
+    fn a_patrolling_guard_glances_a_quarter_to_a_third_of_its_ticks() {
         let mut bot = Bot::new("axis", true, 7);
         let mut v = sd_view(ObjRole::Defend);
         let (at, other) = ([-150.0, 60.0, 64.0], [-150.0, 900.0, 64.0]);
@@ -2290,18 +2291,17 @@ mod tests {
                 let at_side = yaw_diff(w.yaw, side).abs() < 0.5;
                 sides += u32::from(at_side);
                 assert!(at_side || yaw_diff(w.yaw, toward + 180.0).abs() <= 45.5);
-                assert!((16..=40).contains(&(w.ticks + 1)));
+                assert!((20..=50).contains(&(w.ticks + 1)));
             } else {
                 assert!(yaw_diff(w.yaw, toward).abs() < 0.5);
                 assert!((40..=120).contains(&(w.ticks + 1)));
             }
         }
-        let share = glances as f32 / draws as f32;
+        let share = glance_ticks as f32 / ticks as f32;
         eprintln!(
-            "draws {draws} glances {glances} ({share:.3}) at another lane {sides} glance time {:.3}",
-            glance_ticks as f32 / ticks as f32
+            "draws {draws} glances {glances} at another lane {sides} glance ticks {share:.3}"
         );
-        assert!((0.2..=0.4).contains(&share), "{share}");
+        assert!((0.25..=0.35).contains(&share), "{share}");
         assert!(sides > 0 && sides < glances, "both kinds of glance");
     }
 
