@@ -732,7 +732,12 @@ impl Cod4Bots {
             }
             let ps = &self.own.pass.states[&i];
             if super::fired(&mut self.own.heard, i, ps.event_sequence, &ps.events, &fire) {
-                noises.push(super::gunfire(i, ps.origin.into(), ps.view_height_current));
+                noises.push(super::gunfire(
+                    i,
+                    ps.origin.into(),
+                    ps.view_height_current,
+                    ps.view_angles,
+                ));
             }
         }
         let c4 = level.rt.host.cod4();
@@ -962,6 +967,7 @@ impl Cod4Bots {
             linked: ps.pm_type == pm_type::NORMAL_LINKED,
             stranded: nav.is_some_and(|g| g.dead_end(origin) || g.pit(origin, &w.spawn_points)),
             on_ladder,
+            mounted: self.manning(slot),
             ladder_normal: ps.ladder_vec.into(),
             // 1.7's `PM_LadderMove` is CoD2's: no flat move into the face,
             // so the rungs let go only past their top.

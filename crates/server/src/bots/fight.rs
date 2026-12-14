@@ -398,8 +398,7 @@ impl Bot {
             } else {
                 (cmd.forward, cmd.right) = (0, 0);
             }
-            cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
-            cmd.up = 0;
+            self.stand(cmd);
             self.cover.let_go();
         } else if view.friend_in_line
             && let Some(p) = view.sidestep
@@ -412,8 +411,7 @@ impl Bot {
             let d = yaw_diff(toward, aim[1]).to_radians();
             (cmd.forward, cmd.right) = super::walk::full_keys(d);
             cmd.buttons &= !msg::BUTTON_ADS;
-            cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
-            cmd.up = 0;
+            self.stand(cmd);
         } else {
             self.cover_engage(view, e, dist, aim[1], cmd);
         }

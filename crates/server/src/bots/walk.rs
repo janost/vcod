@@ -107,7 +107,7 @@ impl Bot {
 
     /// A live grenade near: the keys run from it whatever the fight wants,
     /// the view stays where `yaw` (the cmd's own) has it.
-    pub(super) fn flee(&self, view: &BotView, cmd: &mut UserCmd, yaw: f32) {
+    pub(super) fn flee(&mut self, view: &BotView, cmd: &mut UserCmd, yaw: f32) {
         if let Some(f) = view.frag_near
             && !view.deployed
             && !self.objective_busy(view)
@@ -116,11 +116,8 @@ impl Bot {
                 .atan2(view.origin[0] - f[0])
                 .to_degrees();
             (cmd.forward, cmd.right) = full_keys(yaw_diff(away, yaw).to_radians());
-            cmd.up = 0;
-            cmd.wbuttons &= !(msg::WBUTTON_CROUCH
-                | msg::WBUTTON_PRONE
-                | msg::WBUTTON_LEAN_LEFT
-                | msg::WBUTTON_LEAN_RIGHT);
+            self.stand(cmd);
+            cmd.wbuttons &= !(msg::WBUTTON_LEAN_LEFT | msg::WBUTTON_LEAN_RIGHT);
         }
     }
 
@@ -267,10 +264,11 @@ impl Bot {
         });
         let (mut pitch, mut yaw, mut forward) = match view.waypoint {
             // On guard: look about, feet still. On patrol the watch holds
-            // its own yaw: the heading stays the walk's.
+            // its own yaw: the heading stays the walk's. A near miss's look
+            // outranks it, as it does the standing watch.
             _ if watching.is_some() => {
                 let yaw = watching.map_or(self.heading, |p| self.patrol_watch(view, &p));
-                (0.0, yaw, 0)
+                (0.0, self.duck_watch().unwrap_or(yaw), 0)
             }
             _ if standing => {
                 if self.heading_ticks == 0 {
@@ -281,7 +279,7 @@ impl Bot {
                 } else {
                     self.heading_ticks -= 1;
                 }
-                (0.0, self.heading, 0)
+                (0.0, self.duck_watch().unwrap_or(self.heading), 0)
             }
             Some(w) if self.unstick_ticks == 0 => {
                 let (pitch, yaw, forward, right) = self.steer(view, w);
@@ -687,8 +685,7 @@ impl Bot {
                     .atan2(p[0] - view.origin[0])
                     .to_degrees();
                 (cmd.forward, cmd.right) = full_keys(yaw_diff(toward, yaw).to_radians());
-                cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
-                cmd.up = 0;
+                self.stand(&mut cmd);
             } else if view.lmg && view.deployed && self.lmg_linger > 0 && !clearing {
                 // The bipod stays down a while for the target to show again.
                 cmd.buttons |= msg::BUTTON_ADS;
@@ -2303,6 +2300,23 @@ mod tests {
         );
         assert!((0.25..=0.35).contains(&share), "{share}");
         assert!(sides > 0 && sides < glances, "both kinds of glance");
+    }
+
+    /// A near miss turns a patrolling guard's view to the shooter, over
+    /// its watch or glance (`Bot::duck_watch`).
+    #[test]
+    fn a_near_miss_turns_a_patrolling_guard_to_the_shooter() {
+        let mut bot = Bot::new("axis", true, 7);
+        bot.duck = true;
+        let mut v = sd_view(ObjRole::Defend);
+        let at = [-150.0, 60.0, 64.0];
+        v.origin = at;
+        v.guard_post = Some(patrol_post(at, false, None));
+        v.near_miss = Some([-150.0, 900.0, 124.0]);
+        let cmd = bot.think(&v);
+        assert!(bot.watch.is_some(), "on patrol");
+        let yaw = (cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT;
+        assert!((yaw.rem_euclid(360.0) - 90.0).abs() < 1.0, "{yaw}");
     }
 
     /// A guard dead, in a seat or on the rungs keeps no watch, and one that

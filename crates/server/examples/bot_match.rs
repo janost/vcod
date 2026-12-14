@@ -342,6 +342,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("NEAROUT", "off", Kind::Arm, "off unless set"),
     ("POSTS", "off", Kind::Arm, "off unless set: cover posts"),
     (
+        "DUCK",
+        "off",
+        Kind::Arm,
+        "off unless set: a near miss ducks the bot",
+    ),
+    (
         "PATROL",
         "off",
         Kind::Arm,
@@ -671,19 +677,19 @@ struct Opts {
     verbose: bool,
     /// cover, retreat, team play, awareness, footwork, wariness, squad,
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
-    /// route, hold, sprint, watch, close, nearout, posts, patrol.
-    arms: [Arm; 24],
+    /// route, hold, sprint, watch, close, nearout, posts, duck, patrol.
+    arms: [Arm; 25],
 }
 
-const FEATURES: [&str; 24] = [
+const FEATURES: [&str; 25] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
-    "watch", "close", "nearout", "posts", "patrol",
+    "watch", "close", "nearout", "posts", "duck", "patrol",
 ];
-const ARMS: [&str; 24] = [
+const ARMS: [&str; 25] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
-    "WATCH", "CLOSE", "NEAROUT", "POSTS", "PATROL",
+    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -2316,6 +2322,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 close,
                 nearout,
                 posts,
+                duck,
                 patrol,
             ] = o.arms;
             if cover != Arm::All {
@@ -2391,6 +2398,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // The cover deal: off by default too.
             if given("POSTS") {
                 sv.test_bot_posts(slot, posts.on(team, seed));
+            }
+            // The near-miss reaction, off by default.
+            if given("DUCK") {
+                sv.test_bot_duck(slot, duck.on(team, seed));
             }
             // Patrol: off by default too.
             if given("PATROL") {
@@ -4023,7 +4034,8 @@ mod cod2 {
             // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
             // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
             // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
-            // `NEAROUT=1` the watch rules, off by default.
+            // `NEAROUT=1` the watch rules, `DUCK=1` the near-miss reaction,
+            // off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [
@@ -4043,6 +4055,7 @@ mod cod2 {
                     on("WATCH"),
                     on("CLOSE"),
                     on("NEAROUT"),
+                    on("DUCK"),
                 ];
                 for bot in b.bots_mut().values_mut() {
                     bot.tactics &= arms[0];
@@ -4058,6 +4071,7 @@ mod cod2 {
                     bot.ctf_watch = tried[3];
                     bot.ctf_close = tried[4];
                     bot.ctf_near = tried[5];
+                    bot.duck = tried[6];
                 }
             }
             // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
@@ -5142,7 +5156,8 @@ mod cod4 {
             // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
             // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
             // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
-            // `NEAROUT=1` the watch rules, off by default.
+            // `NEAROUT=1` the watch rules, `DUCK=1` the near-miss reaction,
+            // off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [
@@ -5162,6 +5177,7 @@ mod cod4 {
                     on("WATCH"),
                     on("CLOSE"),
                     on("NEAROUT"),
+                    on("DUCK"),
                 ];
                 for bot in b.bots_mut().values_mut() {
                     bot.tactics &= arms[0];
@@ -5177,6 +5193,7 @@ mod cod4 {
                     bot.ctf_watch = tried[3];
                     bot.ctf_close = tried[4];
                     bot.ctf_near = tried[5];
+                    bot.duck = tried[6];
                 }
             }
             // `POSTS=`: the cover deal, off by default; an arm as on CoD1,

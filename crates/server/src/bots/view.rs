@@ -175,6 +175,11 @@ pub struct BotView {
     /// The loudest gunfire or blast another player made last tick within
     /// earshot ([`loudest`]), chest high.
     pub noise: Option<[f32; 3]>,
+    /// The eye of an enemy whose shot this tick passed within
+    /// `driver::NEAR_MISS` of the chest, the body between the eye and the
+    /// shot's end ([`Noise::line`]); filled only for a bot with
+    /// [`Bot::duck`] on, on foot and free to react.
+    pub near_miss: Option<[f32; 3]>,
     /// `linkTo` holds the body (a plant or defuse in progress); it cannot
     /// move, so it is not stuck.
     pub linked: bool,
@@ -188,6 +193,9 @@ pub struct BotView {
     pub stranded: bool,
     /// `ps.on_ladder`: the climb looks up, as the graph's walks did.
     pub on_ladder: bool,
+    /// On a mounted gun (CoD2, CoD4): the gun step owns the keys and the
+    /// view, and a near miss draws no reaction.
+    pub mounted: bool,
     /// `ps.ladder_normal`: a climb faces into it (`nav::climb_yaw`).
     pub ladder_normal: [f32; 3],
     /// The game's ladder takes no flat move into the face (CoD2's
@@ -678,6 +686,10 @@ pub struct Noise {
     pub source: usize,
     /// How far it carries: [`HEAR_GUNFIRE`] or [`HEAR_BLAST`].
     pub radius: f32,
+    /// A shot's line, the eye to its end: on CoD1 and UO where the round
+    /// stopped, on CoD2 and CoD4 the aim at [`SHOOT_RANGE`]. `None` for a
+    /// blast or a rocket.
+    pub line: Option<([f32; 3], [f32; 3])>,
 }
 
 /// What a bot's body is doing, as the gates read it.

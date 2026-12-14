@@ -81,12 +81,17 @@ pub(crate) fn fired<E: PartialEq>(
 }
 
 /// The gunfire the client in `source` makes, chest high on its body at
-/// `origin` with its eye `view_height` over it.
-pub(crate) fn gunfire(source: usize, origin: [f32; 3], view_height: f32) -> Noise {
+/// `origin` with its eye `view_height` over it, its line out along `view`
+/// (wire degrees) to [`SHOOT_RANGE`]: CoD2 and CoD4 hand the bots no
+/// round's end.
+pub(crate) fn gunfire(source: usize, origin: [f32; 3], view_height: f32, view: [f32; 3]) -> Noise {
+    let eye = glam::Vec3::from(origin) + glam::Vec3::Z * view_height;
+    let forward = vcod_common::x87::angle_vectors(view.into())[0];
     Noise {
         at: chest(origin, view_height),
         source,
         radius: HEAR_GUNFIRE,
+        line: Some((eye.into(), (eye + forward * SHOOT_RANGE).into())),
     }
 }
 
@@ -96,6 +101,7 @@ pub(crate) fn blast(source: usize, at: [f32; 3]) -> Noise {
         at,
         source,
         radius: HEAR_BLAST,
+        line: None,
     }
 }
 
@@ -652,6 +658,7 @@ mod tests {
             at: [x, 0.0, 0.0],
             source,
             radius,
+            line: None,
         };
         let heard = |n: &[Noise]| loudest(n, 1, at, 1.0);
         assert_eq!(heard(&[noise(10.0, 1, HEAR_GUNFIRE)]), None, "own shot");

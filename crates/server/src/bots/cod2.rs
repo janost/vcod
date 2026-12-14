@@ -1003,6 +1003,7 @@ impl Cod2Bots {
                     i,
                     p.ps.origin.into(),
                     p.ps.view_height_current,
+                    p.ps.view_angles,
                 ));
             }
         }
@@ -1270,6 +1271,7 @@ impl Cod2Bots {
             linked: ps.pm_type == pm_type::NORMAL_LINKED,
             stranded: nav.is_some_and(|g| g.dead_end(origin) || g.pit(origin, &w.spawn_points)),
             on_ladder,
+            mounted: self.own.guns.get(&slot).is_some_and(|t| t.manning()),
             ladder_normal: ps.ladder_vec.into(),
             tops_out: true,
             ladder_middle: nav
