@@ -355,6 +355,9 @@ pub struct GuardPost {
 /// A patrolling guard's post ([`GuardPost::patrol`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Patrol {
+    /// The dealt post's node, which keys the guard's watch: a corner's
+    /// step out ([`posts::peek`]) is the same post.
+    pub post: [f32; 3],
     /// A hop on from the post before: walked at walk pace while no enemy
     /// is known.
     pub walk: bool,

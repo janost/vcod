@@ -983,30 +983,48 @@ fn deal_posts<W: BotWorld>(
         for (slot, p, careful) in posted {
             if let Some((_, v)) = views.iter_mut().find(|(s, _)| *s == slot) {
                 let feet = Vec3::from(v.origin);
-                let patrol = (kept.held.get(&slot))
-                    .filter(|_| patrol)
-                    .map(|h| super::Patrol {
-                        walk: h.hop,
-                        glance: h.glance.map(|g| g.to_array()),
-                    });
-                let at = match kept.held.get_mut(&slot).filter(|_| cover) {
-                    Some(h) => posts::peek(h, slot, round, feet, now),
-                    None => p.at,
-                };
-                v.guard_post = Some(super::GuardPost {
-                    at: at.into(),
-                    crouch: p.crouch,
-                    look: p.look.into(),
-                    careful,
-                    exact: cover,
-                    patrol,
-                });
+                let h = kept.held.get_mut(&slot);
+                let arms = (cover, patrol);
+                v.guard_post = Some(guard_post(&p, h, arms, careful, slot, round, feet, now));
             }
         }
     }
     deal_hunt(&mut kept, views, &wants, teams, now);
     kept.alive = on_side.iter().map(|&(s, t, p)| (s, (t, p))).collect();
     w.driver_mut().posts = kept;
+}
+
+/// `slot`'s view of its dealt post `p`, kept as `h`, with the side's
+/// `(cover, patrol)` arms ([`Want`]): with cover on, the spot
+/// [`super::posts::peek`] names this tick for `feet`; with patrol on, its
+/// patrol, keyed on `p`'s node whichever spot it stands on.
+pub(super) fn guard_post(
+    p: &super::posts::Post,
+    h: Option<&mut super::posts::Held>,
+    (cover, patrol): (bool, bool),
+    careful: Option<[f32; 3]>,
+    slot: usize,
+    round: u32,
+    feet: Vec3,
+    now: i32,
+) -> super::GuardPost {
+    let patrol = (h.as_deref()).filter(|_| patrol).map(|h| super::Patrol {
+        post: p.at.into(),
+        walk: h.hop,
+        glance: h.glance.map(|g| g.to_array()),
+    });
+    let at = match h.filter(|_| cover) {
+        Some(h) => super::posts::peek(h, slot, round, feet, now),
+        None => p.at,
+    };
+    super::GuardPost {
+        at: at.into(),
+        crouch: p.crouch,
+        look: p.look.into(),
+        careful,
+        exact: cover,
+        patrol,
+    }
 }
 
 /// One bot's part in [`deal_posts`].

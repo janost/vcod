@@ -26,8 +26,8 @@ const GLANCE_TICKS: (u32, u32) = (20, 50);
 /// A glance behind turns this far either side of straight back, degrees.
 const BEHIND_DEG: i32 = 45;
 
-/// A patrolling guard's look on its post `post`: the yaw it turns to, the
-/// ticks left, and whether it is a glance.
+/// A patrolling guard's look on its post `post` ([`super::Patrol::post`], the
+/// node): the yaw it turns to, the ticks left, and whether it is a glance.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Watch {
     pub post: [f32; 3],
@@ -961,9 +961,11 @@ impl Bot {
     /// again once it runs out or the post changes. A watch looks at the
     /// post's look; a glance at [`super::Patrol::glance`] or behind, half
     /// each where there is another lane's look. Draws off the bot's own
-    /// generator, never writes [`Self::heading`].
+    /// generator, never writes [`Self::heading`]. A corner's step out is
+    /// the same post: its watch holds across the step.
     pub(super) fn patrol_watch(&mut self, view: &BotView, p: &GuardPost) -> f32 {
-        let w = match self.watch.filter(|w| w.post == p.at && w.ticks > 0) {
+        let post = p.patrol.map_or(p.at, |x| x.post);
+        let w = match self.watch.filter(|w| w.post == post && w.ticks > 0) {
             Some(w) => Watch {
                 ticks: w.ticks - 1,
                 ..w
@@ -990,7 +992,7 @@ impl Bot {
                     (toward, PATROL_WATCH_TICKS)
                 };
                 Watch {
-                    post: p.at,
+                    post,
                     yaw: yaw.rem_euclid(360.0),
                     // Held this tick and `ticks` more: `lo` to `hi` in all.
                     ticks: lo - 1 + self.rand() as u32 % (hi - lo + 1),
@@ -2243,6 +2245,95 @@ mod tests {
         assert_eq!(reached, [5, 5], "back and out each spell");
     }
 
+    /// With the cover deal and patrol both on, a corner guard steps out
+    /// and back (`driver::guard_post`, `posts::peek`) on the same watch:
+    /// the step out is the same post, so the watch is drawn again only once
+    /// it runs out, out or back.
+    #[test]
+    fn a_corner_guards_watch_holds_across_its_step_out() {
+        use glam::Vec3;
+        use posts::{Held, Post, PostClass};
+        let (node, step_out) = (
+            Vec3::new(-150.0, 60.0, 64.0),
+            Vec3::new(-150.0, 100.0, 64.0),
+        );
+        let post = Post {
+            at: node,
+            score: 1.0,
+            crouch: false,
+            look: Vec3::new(0.0, 0.0, 64.0),
+            lane: posts::NO_LANE,
+            class: Some(PostClass::Corner { step_out }),
+        };
+        let mut held = Held {
+            key: Default::default(),
+            post,
+            since: 0,
+            reached: Some(0),
+            hold: i32::MAX,
+            turn: 0,
+            spread: 0.0,
+            burnt: None,
+            peek: Default::default(),
+            hop: false,
+            glance: Some(Vec3::new(-150.0, 900.0, 64.0)),
+        };
+        let mut bot = Bot::new("axis", true, 7);
+        let mut v = sd_view(ObjRole::Defend);
+        v.origin = node.into();
+        v.on_ground = true;
+        v.move_scale = 1.0;
+        let (mut steps, mut was, mut out_watched, mut redrawn) = (0, node, 0, Vec::new());
+        for tick in 0..2000 {
+            let feet = Vec3::from(v.origin);
+            let arms = (true, true);
+            let p = crate::bots::driver::guard_post(
+                &post,
+                Some(&mut held),
+                arms,
+                None,
+                3,
+                1,
+                feet,
+                tick * 50,
+            );
+            assert!(p.exact && p.patrol.is_some());
+            if Vec3::from(p.at) != was {
+                (steps, was) = (steps + 1, p.at.into());
+            }
+            v.guard_post = Some(p);
+            v.waypoint = Some(p.at);
+            let before = bot.watch;
+            let cmd = bot.think(&v);
+            if let (Some(b), Some(a)) = (before, bot.watch)
+                && a != b
+            {
+                let held_on = a
+                    == Watch {
+                        ticks: b.ticks.wrapping_sub(1),
+                        ..b
+                    };
+                if b.ticks > 0 && !held_on {
+                    redrawn.push(tick);
+                }
+                if held_on && feet.distance(step_out) < posts::ON_NODE {
+                    out_watched += 1;
+                }
+            }
+            let d = glam::Vec2::new(p.at[0] - v.origin[0], p.at[1] - v.origin[1]);
+            if cmd.forward != 0 || cmd.right != 0 {
+                let m = d.normalize_or_zero() * d.length().min(9.5);
+                v.origin = [v.origin[0] + m.x, v.origin[1] + m.y, 64.0];
+            }
+        }
+        assert!(steps >= 20, "{steps} steps out and back");
+        assert!(out_watched > 0, "watching while stepped out");
+        assert!(
+            redrawn.is_empty(),
+            "drawn again mid-watch on ticks {redrawn:?}"
+        );
+    }
+
     /// A patrolling guard's post at `at`, watching the site's middle.
     fn patrol_post(at: [f32; 3], walk: bool, glance: Option<[f32; 3]>) -> GuardPost {
         GuardPost {
@@ -2251,7 +2342,11 @@ mod tests {
             look: [0.0, 0.0, 64.0],
             careful: None,
             exact: false,
-            patrol: Some(Patrol { walk, glance }),
+            patrol: Some(Patrol {
+                post: at,
+                walk,
+                glance,
+            }),
         }
     }
 
