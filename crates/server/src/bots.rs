@@ -334,7 +334,7 @@ pub struct Bot {
     /// its ring only ([`Bot::guard_point`]).
     guarded: Option<[f32; 3]>,
     /// [`BotView::exposure`] at the last think.
-    exposure: Option<f32>,
+    exposure: Option<[f32; 2]>,
     /// Ticks left on the hold a one-life round starts with
     /// ([`team::START_HOLD`]).
     start_hold: u32,

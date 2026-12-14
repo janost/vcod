@@ -3542,8 +3542,8 @@ mod tests {
         d.bots.insert(3, Bot::new("axis", true, 1));
         d.covers.insert(3, (0, None));
         d.hunts.insert(3, ([0.0; 3], None));
-        d.posts.exposure.insert(3, 0.5);
-        d.posts.exposure.insert(4, 0.5);
+        d.posts.exposure.insert(3, [0.5; 2]);
+        d.posts.exposure.insert(4, [0.5; 2]);
         d.forget(3);
         assert!(d.bots.is_empty() && d.covers.is_empty() && d.hunts.is_empty());
         assert_eq!(d.posts.exposure.keys().collect::<Vec<_>>(), [&4]);

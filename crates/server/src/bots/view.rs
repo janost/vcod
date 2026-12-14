@@ -139,10 +139,10 @@ pub struct BotView {
     /// A way in to the objective the bot makes for, dealt by the driver
     /// apart from its teammates' ([`posts::lanes`]): it walks there first.
     pub lane: Option<[f32; 3]>,
-    /// The share of the objective's ways in that see the body
-    /// ([`posts::Survey::exposure`]), sampled every few ticks near one:
-    /// `bot_match`'s count only.
-    pub exposure: Option<f32>,
+    /// The shares of the objective's ways in that see the body, head or
+    /// chest and chest alone ([`posts::Survey::exposure`]), sampled every
+    /// few ticks near one: `bot_match`'s count only.
+    pub exposure: Option<[f32; 2]>,
     /// A lob at [`Self::enemy`] whose flight meets no wall or body short of
     /// most of the range, as (pitch, yaw) wire degrees (`Server::lob_probe`):
     /// a UO frag bounces off both at full speed, back at the thrower. Filled
@@ -759,9 +759,9 @@ pub struct BotBody {
     pub on_objective: bool,
     /// The point its objective centred on last think
     /// ([`Bot::objective_point`]), and the share of that objective's ways
-    /// in that saw it ([`Bot::exposure`]).
+    /// in that saw it, head or chest and chest alone ([`Bot::exposure`]).
     pub objective: Option<[f32; 3]>,
-    pub exposure: Option<f32>,
+    pub exposure: Option<[f32; 2]>,
     /// The point it guarded last think ([`Bot::guard_point`]).
     pub guard: Option<[f32; 3]>,
 }
