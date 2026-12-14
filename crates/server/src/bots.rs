@@ -314,7 +314,7 @@ pub struct Bot {
     pub ctf_near: bool,
     /// A near miss ([`BotView::near_miss`]) makes it duck where it stands,
     /// turn its watch to the shooter and leave the outpost it holds
-    /// ([`Bot::hear_near_miss`]); off by default (a `bot_match` arm).
+    /// ([`Bot::hear_near_miss`]); a `bot_match` arm.
     pub duck: bool,
     /// Ticks left on a near miss's crouch, and its look: the shooter's
     /// bearing and the ticks left.
@@ -325,14 +325,13 @@ pub struct Bot {
     /// With [`Self::tactics`], a side's guards are dealt cover posts
     /// ([`posts::Posts::covers`]): they crouch only hull down, watch the
     /// nearest way in, and step out from a corner and back
-    /// ([`posts::peek`]); off, today's posts (a `bot_match` arm, off by
-    /// default).
+    /// ([`posts::peek`]); off, the plain posts (a `bot_match` arm).
     pub posts: bool,
     /// With [`Self::tactics`], a side's guards patrol: drawn holds
     /// ([`posts::patrol_hold`]), the next post on the same lane walked at
     /// walk pace, glances off the watch ([`Bot::patrol_watch`]), and the
     /// spare far guards on a circuit ([`posts::deal_circuit`]); off,
-    /// today's holds and watch (a `bot_match` arm, off by default).
+    /// the plain holds and watch (a `bot_match` arm).
     pub patrol: bool,
     /// The point its objective centres on, read at the top of the last
     /// think ([`Bot::objective_point`]).
@@ -648,12 +647,12 @@ impl Bot {
             ctf_watch: false,
             ctf_close: false,
             ctf_near: false,
-            duck: false,
+            duck: true,
             duck_ticks: 0,
             duck_look: None,
             stood: false,
-            posts: false,
-            patrol: false,
+            posts: true,
+            patrol: true,
             anchor: None,
             guarded: None,
             exposure: None,

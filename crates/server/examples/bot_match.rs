@@ -52,7 +52,8 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `PATROL=` turn on rules that are off by default.
+//! allies'. `ESCORT=` to `NEAROUT=` turn on rules that are off by default;
+//! `POSTS=`, `DUCK=` and `PATROL=` are on unless set to `none`.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.
@@ -352,19 +353,9 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("WATCH", "off", Kind::Arm, "off unless set"),
     ("CLOSE", "off", Kind::Arm, "off unless set"),
     ("NEAROUT", "off", Kind::Arm, "off unless set"),
-    ("POSTS", "off", Kind::Arm, "off unless set: cover posts"),
-    (
-        "DUCK",
-        "off",
-        Kind::Arm,
-        "off unless set: a near miss ducks the bot",
-    ),
-    (
-        "PATROL",
-        "off",
-        Kind::Arm,
-        "off unless set: patrol, glances, circuit",
-    ),
+    ("POSTS", "all", Kind::Arm, "cover posts"),
+    ("DUCK", "all", Kind::Arm, "a near miss ducks the bot"),
+    ("PATROL", "all", Kind::Arm, "patrol, glances, circuit"),
 ];
 
 /// The command line: the `KEY=VALUE` knobs and the seeds.
@@ -2471,16 +2462,14 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("NEAROUT") {
                 sv.test_bot_ctf_near(slot, nearout.on(team, seed));
             }
-            // The cover deal: off by default too.
-            if given("POSTS") {
+            // The cover deal, the near-miss reaction and patrol: on unless set.
+            if posts != Arm::All {
                 sv.test_bot_posts(slot, posts.on(team, seed));
             }
-            // The near-miss reaction, off by default.
-            if given("DUCK") {
+            if duck != Arm::All {
                 sv.test_bot_duck(slot, duck.on(team, seed));
             }
-            // Patrol: off by default too.
-            if given("PATROL") {
+            if patrol != Arm::All {
                 sv.test_bot_patrol(slot, patrol.on(team, seed));
             }
         }
@@ -4151,7 +4140,7 @@ mod cod2 {
                     bot.ctf_near = tried[5];
                 }
             }
-            // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
+            // `POSTS=`: the cover deal, on unless set; an arm as on CoD1,
             // read per bot off its team (in `dm` its slot).
             if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
@@ -4164,7 +4153,7 @@ mod cod2 {
                     bot.posts = arm.on(side, seed);
                 }
             }
-            // `PATROL=`: patrol, off by default; an arm as `POSTS=`.
+            // `PATROL=`: patrol, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("PATROL"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -4176,7 +4165,7 @@ mod cod2 {
                     bot.patrol = arm.on(side, seed);
                 }
             }
-            // `DUCK=`: the near-miss reaction, off by default; an arm as `POSTS=`.
+            // `DUCK=`: the near-miss reaction, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("DUCK"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -5287,7 +5276,7 @@ mod cod4 {
                     bot.ctf_near = tried[5];
                 }
             }
-            // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
+            // `POSTS=`: the cover deal, on unless set; an arm as on CoD1,
             // read per bot off its team (in `dm` its slot).
             if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
@@ -5300,7 +5289,7 @@ mod cod4 {
                     bot.posts = arm.on(side, seed);
                 }
             }
-            // `PATROL=`: patrol, off by default; an arm as `POSTS=`.
+            // `PATROL=`: patrol, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("PATROL"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -5312,7 +5301,7 @@ mod cod4 {
                     bot.patrol = arm.on(side, seed);
                 }
             }
-            // `DUCK=`: the near-miss reaction, off by default; an arm as `POSTS=`.
+            // `DUCK=`: the near-miss reaction, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("DUCK"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
