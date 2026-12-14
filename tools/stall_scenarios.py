@@ -159,7 +159,7 @@ def scenarios(
         if "yaw" in fields:
             yaw = float(fields["yaw"])
         goals = " ".join(f"goal={fmt(p)}" + (f"@{t}" if t else "") for t, p in sched)
-        key = (game, m["map"], fmt(start), goals, mate and fmt(mate), state)
+        key = (game[:2], m["map"], fmt(start), goals, mate and fmt(mate), state)
         if key in seen:
             continue
         seen.add(key)
