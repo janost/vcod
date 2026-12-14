@@ -223,6 +223,8 @@ Each tick a bot does the first of these that applies:
   sees the target.
 - Around the shooting it strafes, takes cover behind low walls, retreats when
   hurt, and peeks for or hunts an enemy it lost.
+- A shot that passes close makes a bot standing still crouch for a moment
+  and turn to the shooter. A guard on an outer post leaves it.
 - It throws frags at an enemy behind cover or one just lost, runs from a
   live frag near it, and waits out of its reach for one on its way. With
   friendly fire on it throws none that would burst by a teammate.
@@ -249,6 +251,11 @@ team spreads its bots over different routes.
 Guards take their own posts round an objective, most of them farther out
 on the ways in, and half walk back in when it comes under attack. No post stands where a guard's body would close a
 door or a corridor one body wide.
+A post has cover. A guard crouches there only where it still sees its
+way in over the cover, and at a corner it steps out to look and back in.
+Guards do not stand still for long: each holds a post for a few seconds,
+walks on to the next post along the same way in, and glances at the
+other ways in and behind it. Spare guards walk a circuit of the posts.
 
 ### Yells
 

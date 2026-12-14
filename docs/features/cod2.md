@@ -313,6 +313,8 @@ play every stock gametype with vcod's shared bot brain
 - Climb the ladders and mantles their graph proved.
 - Fight from cover with CoD2's leans, retreat when hurt, turn on a hit
   from out of sight.
+- Guards patrol covered posts round an objective and glance at the other
+  ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - `addbot`, `removebot` (`kickbot`), `listbots` and the `vc_bot_*` cvars
   work as on CoD1.
 
