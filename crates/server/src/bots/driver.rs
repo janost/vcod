@@ -733,7 +733,7 @@ const SHELTER_EVERY: i32 = 5;
 pub(crate) const OBJ_NEAR: f32 = 800.0;
 
 /// [`super::BotView::guard_post`] over each side's guards of one
-/// objective ([`super::posts::assign`]), with team play and
+/// objective ([`super::posts::assign_by`]), with team play and
 /// `Bot::tactics` on, and [`super::BotView::exposure`] for every bot
 /// near its objective. The surveys are made here, once per objective
 /// and graph, before any bot thinks. With `Bot::far` on, a side's guards
@@ -766,6 +766,7 @@ fn deal_posts<W: BotWorld>(
             let posted = guard && b.tactics && b.team_play;
             Some(Want {
                 cover: b.posts,
+                patrol: b.patrol,
                 slot: *s,
                 team: *teams.get(*s)?,
                 anchor: a,
@@ -902,9 +903,13 @@ fn deal_posts<W: BotWorld>(
         let cover = want.cover;
         let inner_cover = cover.then(|| kept.cover_inner(graph, &g, &clear, a, survey));
         let inner: &[posts::Post] = inner_cover.as_deref().unwrap_or(&survey.posts);
+        // The first one's `Bot::patrol` sets the side's patrol the same way.
+        let patrol = want.patrol;
         match far.filter(|o| !o.posts.is_empty()).zip(band) {
             Some((outer, band)) => {
                 let outer_cover = cover.then(|| kept.cover_outer(graph, &g, &clear, a, band));
+                // Built only once a guard walks it ([`deal_far`]).
+                let circuit = |kept: &mut posts::Posts| kept.circuit(graph, &g, &clear, a, survey);
                 let tick = Tick {
                     now,
                     round,
@@ -923,14 +928,27 @@ fn deal_posts<W: BotWorld>(
                     centre,
                     guards,
                     (inner, outer_cover.as_deref().unwrap_or(&outer.posts)),
+                    patrol.then_some(&circuit as MakeCircuit),
                     &covered,
                     &mut posted,
                 );
             }
             None => {
                 let careful = (want.hold == super::GuardHold::Back).then_some(centre);
-                let dealt =
-                    posts::assign(inner, *key, guards, &mut kept.held, now, round, &covered);
+                let rules = posts::Rules {
+                    patrol,
+                    ..posts::INNER
+                };
+                let dealt = posts::assign_by(
+                    inner,
+                    &rules,
+                    *key,
+                    guards,
+                    &mut kept.held,
+                    now,
+                    round,
+                    &covered,
+                );
                 for (slot, p) in dealt {
                     posted.push((slot, p, careful));
                 }
@@ -939,6 +957,12 @@ fn deal_posts<W: BotWorld>(
         for (slot, p, careful) in posted {
             if let Some((_, v)) = views.iter_mut().find(|(s, _)| *s == slot) {
                 let feet = Vec3::from(v.origin);
+                let patrol = (kept.held.get(&slot))
+                    .filter(|_| patrol)
+                    .map(|h| super::Patrol {
+                        walk: h.hop,
+                        glance: h.glance.map(|g| g.to_array()),
+                    });
                 let at = match kept.held.get_mut(&slot).filter(|_| cover) {
                     Some(h) => posts::peek(h, slot, round, feet, now),
                     None => p.at,
@@ -949,6 +973,7 @@ fn deal_posts<W: BotWorld>(
                     look: p.look.into(),
                     careful,
                     exact: cover,
+                    patrol,
                 });
             }
         }
@@ -964,6 +989,8 @@ struct Want {
     slot: usize,
     /// `Bot::posts`: the cover deal.
     cover: bool,
+    /// `Bot::patrol`: patrol holds, glances and the circuit.
+    patrol: bool,
     team: i32,
     anchor: super::posts::Anchor,
     posted: bool,
@@ -1051,13 +1078,19 @@ fn cue_at(
 
 /// One side's far guards of one objective: one
 /// kept near it (from two guards up, by a draw of the round) and those a
-/// cue pulled back take posts round it ([`super::posts::assign`]), the
+/// cue pulled back take posts round it ([`super::posts::assign_by`]), the
 /// pulled back walking in with care; the rest outposts apart on the ways
-/// in ([`super::posts::OUTER`]), leaving one an enemy saw or shot them on.
-/// A cue pulls back [`super::posts::COLLAPSE_SHARE`] of the outposted,
-/// nearest it first, their starts staggered; a cue again holds them there.
-/// The posts round it and the outposts come as the side is dealt them:
-/// today's or the cover deal's (`posts::cover_inner`, `cover_outer`).
+/// in ([`super::posts::OUTER`]), leaving one an enemy saw, shot or nearly
+/// shot them on. A cue pulls back [`super::posts::COLLAPSE_SHARE`] of the
+/// outposted, nearest it first, their starts staggered; a cue again holds
+/// them there. The posts round it and the outposts come as the side is
+/// dealt them: today's or the cover deal's (`posts::cover_inner`,
+/// `cover_outer`).
+/// With `circuit` (`Bot::patrol` on) every deal patrols
+/// ([`super::posts::Rules::patrol`]), and the outposted past one a lane, up
+/// to [`super::posts::SURPLUS_CAP`], walk the circuit it makes
+/// ([`super::posts::deal_circuit`]): those on it already first, then by
+/// slot. It is asked for only when there is such a guard.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
     kept: &mut super::posts::Posts,
@@ -1069,6 +1102,7 @@ fn deal_far(
     centre: [f32; 3],
     guards: &[(usize, Vec3)],
     (inner_posts, outer_posts): (&[super::posts::Post], &[super::posts::Post]),
+    circuit: Option<MakeCircuit>,
     covered: &dyn Fn(usize, Vec3) -> bool,
     out: &mut Vec<(usize, super::posts::Post, Option<[f32; 3]>)>,
 ) {
@@ -1150,10 +1184,27 @@ fn deal_far(
         }
     }
     type Guards = Vec<(usize, Vec3)>;
-    let (inner, outside): (Guards, Guards) = guards
+    let (inner, mut outside): (Guards, Guards) = guards
         .iter()
         .partition(|(s, _)| Some(*s) == near_one || back(kept, *s));
-    // Seen or shot on its outpost: off it for another, a hop away.
+    let ckey = posts::circuit_key(key);
+    let mut circling = Guards::new();
+    let lanes = (outer_posts.iter())
+        .fold(0u64, |m, p| m | 1 << (p.lane % 64))
+        .count_ones() as usize;
+    let n = outside.len().saturating_sub(lanes).min(posts::SURPLUS_CAP);
+    let path = circuit.filter(|_| n > 0).map(|make| make(kept));
+    if path.as_ref().is_some_and(|c| !c.is_empty()) {
+        let mut by: Vec<(bool, usize)> = (outside.iter())
+            .map(|(s, _)| (kept.held.get(s).is_none_or(|h| h.key != ckey), *s))
+            .collect();
+        by.sort();
+        let surplus: Vec<usize> = by.iter().take(n).map(|x| x.1).collect();
+        (circling, outside) = outside.into_iter().partition(|(s, _)| surplus.contains(s));
+    }
+    // Seen, shot or missed close on its outpost: off it for another, a
+    // hop away. A near miss is filled only with the duck on (`Bot::duck`),
+    // on foot and free to react (`Bot::duck_free`).
     let okey = posts::outer_key(key);
     for (s, _) in &outside {
         let Some(v) = views.iter().find(|(x, _)| x == s).map(|(_, v)| v) else {
@@ -1161,15 +1212,19 @@ fn deal_far(
         };
         if let Some(h) = kept.held.get_mut(s).filter(|h| h.key == okey)
             && h.reached.is_some()
-            && (v.hurt.is_some() || v.enemy.is_some())
+            && (v.hurt.is_some() || v.enemy.is_some() || v.near_miss.is_some())
         {
             h.burnt = Some((h.post.at, now.wrapping_add(posts::BURN_MS)));
             h.reached = Some(now.wrapping_sub(h.hold));
         }
     }
+    let patrol = circuit.is_some();
     for (slot, p) in posts::assign_by(
         inner_posts,
-        &posts::INNER,
+        &posts::Rules {
+            patrol,
+            ..posts::INNER
+        },
         key,
         &inner,
         &mut kept.held,
@@ -1182,7 +1237,10 @@ fn deal_far(
     }
     for (slot, p) in posts::assign_by(
         outer_posts,
-        &posts::OUTER,
+        &posts::Rules {
+            patrol,
+            ..posts::OUTER
+        },
         okey,
         &outside,
         &mut kept.held,
@@ -1192,7 +1250,15 @@ fn deal_far(
     ) {
         out.push((slot, p, None));
     }
+    let c = path.as_deref().unwrap_or_default();
+    for (slot, p) in posts::deal_circuit(c, ckey, &circling, &mut kept.held, now, round, covered) {
+        out.push((slot, p, None));
+    }
 }
+
+/// Makes or fetches the circuit of the posts round an objective
+/// ([`super::posts::Posts::circuit`]), for [`deal_far`].
+type MakeCircuit<'a> = &'a dyn Fn(&mut super::posts::Posts) -> Arc<[super::posts::Post]>;
 
 /// A `ctf` side's bots sent after the enemy carrying its flag: while one of them saw him within
 /// [`CARRIER_MS`], the [`HUNTERS`] nearest that sighting, with
@@ -1755,6 +1821,12 @@ fn sense<W: BotWorld>(
         _ => noises.to_vec(),
     };
     view.noise = super::loudest(&heard, slot, view.origin, hearing);
+    // A shot that just missed, for a bot with the duck on (`Bot::duck`)
+    // where the reaction may act: the burn reads it too.
+    if Bot::duck_free(&view) && w.driver().bots.get(&slot).is_some_and(|b| b.duck) {
+        let chest = Vec3::from(super::chest(view.origin, view.eye_height));
+        view.near_miss = near_miss(noises, slot, teams, chest);
+    }
     let bot = w.driver().bots.get(&slot);
     let heal_at = bot.and_then(|b| b.heal_at);
     let open: Vec<[f32; 3]> = packs
@@ -1773,6 +1845,31 @@ fn sense<W: BotWorld>(
         }
     }
     Some((view, enemy))
+}
+
+/// A shot's line passing a bot's chest within this is a near miss
+/// ([`near_miss`]).
+const NEAR_MISS: f32 = 64.0;
+
+/// The eye of the enemy shot among `noises` whose line passes nearest
+/// `chest`, within [`NEAR_MISS`], with the chest between the eye and the
+/// line's end: a shot fired away from the bot or stopped short of it is
+/// none. Arithmetic only, no trace.
+fn near_miss(noises: &[Noise], slot: usize, teams: &[i32], chest: Vec3) -> Option<[f32; 3]> {
+    let mine = teams.get(slot).copied();
+    noises
+        .iter()
+        .filter(|n| n.source != slot && !super::same_team(mine, teams.get(n.source).copied()))
+        .filter_map(|n| {
+            let (eye, end) = n.line?;
+            let eye = Vec3::from(eye);
+            let along = Vec3::from(end) - eye;
+            let t = (chest - eye).dot(along) / along.length_squared();
+            let d = (eye + along * t).distance(chest);
+            (t > 0.0 && t < 1.0 && d < NEAR_MISS).then_some((d, eye.to_array()))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, eye)| eye)
 }
 
 /// A bot's [`BotView::cover`] as its sense leaves it ([`cover`]): the
@@ -3051,6 +3148,7 @@ fn plan_one<W: BotWorld>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bots::posts;
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use crate::nav::Footing;
 
@@ -3468,6 +3566,7 @@ mod tests {
                 at: [0.0; 3],
                 source: 1,
                 radius: 1.0,
+                line: None,
             });
             d
         };
@@ -3481,6 +3580,189 @@ mod tests {
         assert!(d.bots.contains_key(&3));
         assert_eq!((d.edge_stalls, d.posts.tally[0].cues), ([2, 1], 5));
         assert!(d.posts.alive.is_empty() && d.noises.is_empty());
+    }
+
+    /// A post on `lane` at (`x`, `y`) classed `class`.
+    fn post_at(x: f32, y: f32, lane: u8, class: Option<posts::PostClass>) -> posts::Post {
+        posts::Post {
+            at: Vec3::new(x, y, 0.0),
+            score: 1.0,
+            crouch: false,
+            look: Vec3::ZERO,
+            lane,
+            class,
+        }
+    }
+
+    /// Six far guards on patrol with two lanes: one kept near the
+    /// objective, one a lane on the outposts, the next two on the circuit
+    /// apart, walking it post to post in bearing order, and the last one
+    /// sharing an outpost. With no guard to circle the circuit is never
+    /// made. Off patrol nobody circles.
+    #[test]
+    fn surplus_guards_circuit_and_the_rest_share() {
+        use posts::{NO_LANE, PostClass};
+        let inner = [
+            post_at(100.0, 0.0, NO_LANE, None),
+            post_at(-100.0, 0.0, NO_LANE, None),
+        ];
+        let outer = [
+            post_at(800.0, 0.0, 0, None),
+            post_at(1000.0, 0.0, 0, None),
+            post_at(0.0, 800.0, 1, None),
+            post_at(0.0, 1000.0, 1, None),
+        ];
+        let hd = Some(PostClass::HullDown);
+        let circuit = posts::circuit_of(
+            &[
+                post_at(150.0, 0.0, NO_LANE, hd),
+                post_at(0.0, 150.0, NO_LANE, hd),
+                post_at(-150.0, 0.0, NO_LANE, hd),
+                post_at(0.0, -150.0, NO_LANE, Some(PostClass::Open)),
+            ],
+            Vec3::ZERO,
+        );
+        assert_eq!(circuit.len(), 3, "hull down and corners only");
+        let anchor = posts::Anchor::Ring {
+            at: [0.0; 3],
+            inner: 0.0,
+            outer: 300.0,
+        };
+        let key = anchor.key();
+        let (okey, ckey) = (posts::outer_key(key), posts::circuit_key(key));
+        let guards: Vec<(usize, Vec3)> =
+            (1..=6).map(|s| (s, Vec3::new(0.0, -2000.0, 0.0))).collect();
+        let views: Vec<(usize, BotView)> = (guards.iter())
+            .map(|(s, _)| {
+                let v = BotView {
+                    playing: true,
+                    ..Default::default()
+                };
+                (*s, v)
+            })
+            .collect();
+        let wants: Vec<Want> = (guards.iter())
+            .map(|(s, _)| Want {
+                slot: *s,
+                cover: false,
+                patrol: true,
+                team: TEAM_AXIS,
+                anchor,
+                posted: true,
+                lane: false,
+                hold: crate::bots::GuardHold::Far,
+                cues: false,
+                travel: false,
+                hearing: 1.0,
+            })
+            .collect();
+        let asked = std::cell::Cell::new(0);
+        let deal =
+            |kept: &mut posts::Posts, now: i32, at: &[(usize, Vec3)], c: Option<&[posts::Post]>| {
+                let make = |_: &mut posts::Posts| {
+                    asked.set(asked.get() + 1);
+                    Arc::<[posts::Post]>::from(c.unwrap_or_default())
+                };
+                let tick = Tick {
+                    now,
+                    round: 1,
+                    teams: &[],
+                    noises: &[],
+                    on_side: &[],
+                    died: &[],
+                };
+                let mut out = Vec::new();
+                let (centre, open) = ([0.0; 3], |_: usize, _: Vec3| false);
+                deal_far(
+                    kept,
+                    &tick,
+                    &views,
+                    &wants,
+                    TEAM_AXIS,
+                    key,
+                    centre,
+                    at,
+                    (&inner, &outer),
+                    c.map(|_| &make as MakeCircuit),
+                    &open,
+                    &mut out,
+                );
+                out.len()
+            };
+        let on = |kept: &posts::Posts, k| {
+            (kept.held.iter())
+                .filter(|(_, h)| h.key == k)
+                .map(|(s, _)| *s)
+                .collect::<Vec<_>>()
+        };
+        // Three guards fill the near post and one a lane: none to circle,
+        // and the circuit is never asked for (no build, no traces).
+        let mut kept = posts::Posts::default();
+        assert_eq!(deal(&mut kept, 0, &guards[..3], Some(&circuit)), 3);
+        assert_eq!((on(&kept, ckey).len(), asked.get()), (0, 0));
+        let mut kept = posts::Posts::default();
+        assert_eq!(deal(&mut kept, 0, &guards, Some(&circuit)), 6);
+        assert_eq!(asked.get(), 1);
+        let circling = on(&kept, ckey);
+        assert_eq!(
+            (on(&kept, key).len(), on(&kept, okey).len(), circling.len()),
+            (1, 3, 2)
+        );
+        let at = |kept: &posts::Posts, s: usize| kept.held[&s].post.at;
+        assert!(
+            circling
+                .iter()
+                .all(|s| circuit.iter().any(|p| p.at == at(&kept, *s)))
+        );
+        assert_ne!(at(&kept, circling[0]), at(&kept, circling[1]));
+        // On its post and past its hold, a circling guard walks on to the
+        // next post round, and the same two keep circling.
+        let s = circling[0];
+        let i = circuit.iter().position(|p| p.at == at(&kept, s)).unwrap();
+        let feet: Vec<(usize, Vec3)> = guards.iter().map(|(g, _)| (*g, at(&kept, *g))).collect();
+        deal(&mut kept, 50, &feet, Some(&circuit));
+        let now = 50 + kept.held[&s].hold;
+        deal(&mut kept, now, &feet, Some(&circuit));
+        assert_eq!(at(&kept, s), circuit[(i + 1) % circuit.len()].at);
+        assert!(kept.held[&s].hop, "walked on from a post reached");
+        assert_eq!(on(&kept, ckey), circling);
+        // Off patrol the five outside share the outposts.
+        let mut kept = posts::Posts::default();
+        deal(&mut kept, 0, &guards, None);
+        assert_eq!((on(&kept, ckey).len(), on(&kept, okey).len()), (0, 5));
+    }
+
+    /// A new round (a new level on the same map) drops every guard's post,
+    /// patrol hop and circuit place, and the brain's watch with the
+    /// level's rearm; the circuit itself rests on the graph and stays.
+    #[test]
+    fn a_new_round_drops_patrol_state() {
+        let mut d = BotDriver::default();
+        d.bots.insert(3, Bot::new("axis", true, 1));
+        let ckey = posts::circuit_key(posts::Key::default());
+        let circuit = [
+            post_at(100.0, 0.0, posts::NO_LANE, None),
+            post_at(-100.0, 0.0, posts::NO_LANE, None),
+        ];
+        let open = |_: usize, _: Vec3| false;
+        let feet = [(3, circuit[0].at)];
+        posts::deal_circuit(&circuit, ckey, &feet, &mut d.posts.held, 0, 1, &open);
+        posts::deal_circuit(&circuit, ckey, &feet, &mut d.posts.held, 10_000, 1, &open);
+        assert!(d.posts.held[&3].hop);
+        d.posts.covers.push((ckey, Arc::from(circuit.to_vec())));
+        d.bots.get_mut(&3).unwrap().watch = Some(super::super::walk::Watch {
+            post: circuit[1].at.into(),
+            yaw: 0.0,
+            ticks: 30,
+            glance: true,
+        });
+        d.new_level(true);
+        assert!(d.posts.held.is_empty());
+        assert_eq!(d.posts.covers.len(), 1, "the circuit stays");
+        // `GameBots::new_level` rearms every brain.
+        let bot = d.bots.get_mut(&3).unwrap();
+        bot.rearm();
+        assert!(bot.watch.is_none());
     }
 
     /// With the game's `PARTS_MATES_BOX` the way round a still teammate
@@ -3752,5 +4034,149 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    /// An enemy's shot from `eye` to `end` (`near_miss`'s line).
+    fn shot(source: usize, eye: [f32; 3], end: [f32; 3]) -> Noise {
+        Noise {
+            at: eye,
+            source,
+            radius: crate::bots::HEAR_GUNFIRE,
+            line: Some((eye, end)),
+        }
+    }
+
+    /// Bot 0 (axis) at 500 down +x, beside the line of shots from the
+    /// origin: one within 64 of the chest is a near miss, the nearest of
+    /// several, and the answer is its shooter's eye. In `dm` everyone's
+    /// shot counts.
+    #[test]
+    fn a_shot_passing_close_is_a_near_miss() {
+        let teams = [TEAM_AXIS, TEAM_ALLIES, TEAM_ALLIES];
+        let chest = Vec3::new(500.0, 40.0, 40.0);
+        let (a, b) = ([0.0, 0.0, 40.0], [0.0, 60.0, 40.0]);
+        let close = [shot(1, a, [1500.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&close, 0, &teams, chest), Some(a));
+        let wide = [shot(1, a, [1500.0, -100.0, 40.0])];
+        assert_eq!(near_miss(&wide, 0, &teams, chest), None, "100 off");
+        let two = [close[0], shot(2, b, [1500.0, 60.0, 40.0])];
+        assert_eq!(near_miss(&two, 0, &teams, chest), Some(b), "the nearer");
+        let dm = [crate::game::script::TEAM_NONE; 2];
+        assert_eq!(near_miss(&close, 0, &dm, chest), Some(a));
+    }
+
+    #[test]
+    fn a_teammates_shot_is_not() {
+        let teams = [TEAM_AXIS, TEAM_AXIS];
+        let n = [shot(1, [0.0, 0.0, 40.0], [1500.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&n, 0, &teams, Vec3::new(500.0, 20.0, 40.0)), None);
+    }
+
+    #[test]
+    fn the_bots_own_shot_is_not() {
+        let teams = [TEAM_AXIS];
+        let n = [shot(0, [0.0, 0.0, 40.0], [1500.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&n, 0, &teams, Vec3::new(500.0, 20.0, 40.0)), None);
+    }
+
+    /// The round stopped in a wall 300 out, short of the bot at 500.
+    #[test]
+    fn a_shot_stopped_short_is_not() {
+        let teams = [TEAM_AXIS, TEAM_ALLIES];
+        let n = [shot(1, [0.0, 0.0, 40.0], [300.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&n, 0, &teams, Vec3::new(500.0, 20.0, 40.0)), None);
+    }
+
+    /// Fired down -x, away from the bot standing 20 behind the shooter.
+    #[test]
+    fn a_shot_fired_away_is_not() {
+        let teams = [TEAM_AXIS, TEAM_ALLIES];
+        let n = [shot(1, [0.0, 0.0, 40.0], [-1500.0, 0.0, 40.0])];
+        assert_eq!(near_miss(&n, 0, &teams, Vec3::new(20.0, 0.0, 40.0)), None);
+    }
+
+    /// A standing bot with the duck on, missed close by a shooter off +y,
+    /// crouches for 0.5 to 1.2 s and its watch takes his bearing; the outpost
+    /// it holds is burnt as a seen guard's is. Unmissed, the outpost is
+    /// kept.
+    #[test]
+    fn a_near_miss_ducks_turns_and_burns_the_post() {
+        use crate::bots::posts;
+        use vcod_common::net::msg::WBUTTON_CROUCH;
+        let mut bot = Bot::new("axis", true, 1);
+        bot.duck = true;
+        let mut v = crate::bots::tests::view();
+        v.near_miss = Some([0.0, 800.0, 124.0]);
+        let first = bot.think(&v);
+        assert!(first.wbuttons & WBUTTON_CROUCH != 0 && first.up < 0);
+        let watch = bot.duck_watch().unwrap();
+        assert!((watch - 90.0).abs() < 0.01, "{watch}");
+        v.near_miss = None;
+        let held = 1
+            + (0..30)
+                .take_while(|_| bot.think(&v).wbuttons & WBUTTON_CROUCH != 0)
+                .count();
+        assert!((10..=24).contains(&held), "{held} ticks");
+
+        let at = |x: f32| posts::Post {
+            at: Vec3::new(x, 0.0, 0.0),
+            score: 1.0,
+            crouch: false,
+            look: Vec3::new(x + 400.0, 0.0, 0.0),
+            lane: 0,
+            class: None,
+        };
+        let outer = posts::Outer {
+            posts: vec![at(1000.0), at(2000.0), at(3000.0)],
+        };
+        let key = posts::Key::default();
+        let burnt = |near_miss: Option<[f32; 3]>| {
+            let mut kept = posts::Posts::default();
+            kept.held.insert(
+                3,
+                posts::Held {
+                    key: posts::outer_key(key),
+                    post: outer.posts[0],
+                    since: 0,
+                    reached: Some(0),
+                    hold: posts::OUTER.hold_ms,
+                    turn: 0,
+                    spread: 0.0,
+                    burnt: None,
+                    peek: posts::Peek::default(),
+                    hop: false,
+                    glance: None,
+                },
+            );
+            let mut v = crate::bots::tests::view();
+            v.origin = [1000.0, 0.0, 0.0];
+            v.near_miss = near_miss;
+            let tick = Tick {
+                now: 1000,
+                round: 1,
+                teams: &[TEAM_AXIS; 4],
+                noises: &[],
+                on_side: &[],
+                died: &[],
+            };
+            let mut out = Vec::new();
+            deal_far(
+                &mut kept,
+                &tick,
+                &[(3, v)],
+                &[],
+                TEAM_AXIS,
+                key,
+                [0.0; 3],
+                &[(3, Vec3::new(1000.0, 0.0, 0.0))],
+                (&[], &outer.posts),
+                None,
+                &|_, _| false,
+                &mut out,
+            );
+            kept.held[&3].burnt.map(|(p, _)| p)
+        };
+        assert_eq!(burnt(Some([1000.0, 800.0, 124.0])), Some(outer.posts[0].at));
+        assert_eq!(burnt(None), None);
     }
 }

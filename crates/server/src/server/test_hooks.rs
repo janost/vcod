@@ -776,11 +776,28 @@ impl Server {
         }
     }
 
+    /// Test-facing: turns the near-miss reaction on or off for one bot
+    /// (`Bot::duck`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_duck(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.duck = on;
+        }
+    }
+
     /// Test-facing: the cover deal for a bot's side of guards (`Bot::posts`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_posts(&mut self, slot: usize, on: bool) {
         if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
             bot.posts = on;
+        }
+    }
+
+    /// Test-facing: patrol for a bot's side of guards (`Bot::patrol`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_patrol(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.patrol = on;
         }
     }
 

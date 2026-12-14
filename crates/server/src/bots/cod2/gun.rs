@@ -49,6 +49,13 @@ pub(super) struct GunTask {
     manning: bool,
 }
 
+impl GunTask {
+    /// On the gun, not walking to it ([`crate::bots::BotView::mounted`]).
+    pub(super) fn manning(&self) -> bool {
+        self.manning
+    }
+}
+
 /// What the gun step makes of the brain's cmd.
 pub(super) enum GunCmd {
     /// Walking to the gun: use on this cmd or not.

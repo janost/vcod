@@ -129,7 +129,7 @@ pub struct BotView {
     /// spot ([`Bot::engage`]).
     pub give_way: Option<[f32; 3]>,
     /// The post round its objective the driver dealt the bot
-    /// ([`posts::assign`]), with team play and [`Bot::tactics`] on: it
+    /// ([`posts::assign_by`]), with team play and [`Bot::tactics`] on: it
     /// walks there and holds it instead of the first spot in reach.
     pub guard_post: Option<GuardPost>,
     /// A standing box at the feet starts clear (`driver::stand_room`): a
@@ -175,6 +175,11 @@ pub struct BotView {
     /// The loudest gunfire or blast another player made last tick within
     /// earshot ([`loudest`]), chest high.
     pub noise: Option<[f32; 3]>,
+    /// The eye of an enemy whose shot this tick passed within
+    /// `driver::NEAR_MISS` of the chest, the body between the eye and the
+    /// shot's end ([`Noise::line`]); filled only for a bot with
+    /// [`Bot::duck`] on, on foot and free to react.
+    pub near_miss: Option<[f32; 3]>,
     /// `linkTo` holds the body (a plant or defuse in progress); it cannot
     /// move, so it is not stuck.
     pub linked: bool,
@@ -188,6 +193,9 @@ pub struct BotView {
     pub stranded: bool,
     /// `ps.on_ladder`: the climb looks up, as the graph's walks did.
     pub on_ladder: bool,
+    /// On a mounted gun (CoD2, CoD4): the gun step owns the keys and the
+    /// view, and a near miss draws no reaction.
+    pub mounted: bool,
     /// `ps.ladder_normal`: a climb faces into it (`nav::climb_yaw`).
     pub ladder_normal: [f32; 3],
     /// The game's ladder takes no flat move into the face (CoD2's
@@ -340,6 +348,18 @@ pub struct GuardPost {
     /// Reached only on the node itself, within [`posts::ON_NODE`]
     /// (`Bot::posts`): the cover a post gives is the node's.
     pub exact: bool,
+    /// The guard patrols (`Bot::patrol`); `None` off.
+    pub patrol: Option<Patrol>,
+}
+
+/// A patrolling guard's post ([`GuardPost::patrol`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Patrol {
+    /// A hop on from the post before: walked at walk pace while no enemy
+    /// is known.
+    pub walk: bool,
+    /// Another lane's look point it glances at ([`posts::Held::glance`]).
+    pub glance: Option<[f32; 3]>,
 }
 
 /// Behind Enemy Lines as the bot plays it: a few allies score by staying alive, the axis
@@ -666,6 +686,10 @@ pub struct Noise {
     pub source: usize,
     /// How far it carries: [`HEAR_GUNFIRE`] or [`HEAR_BLAST`].
     pub radius: f32,
+    /// A shot's line, the eye to its end: on CoD1 and UO where the round
+    /// stopped, on CoD2 and CoD4 the aim at [`SHOOT_RANGE`]. `None` for a
+    /// blast or a rocket.
+    pub line: Option<([f32; 3], [f32; 3])>,
 }
 
 /// What a bot's body is doing, as the gates read it.

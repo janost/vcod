@@ -239,6 +239,8 @@ impl Cod1Module {
             let st = cmd.server_time;
             crate::client_log::write(|_| format!("ran slot={slot} st={st} ev={}", ev.join(",")));
         }
+        // This cmd's gunfire noises start here, one a shot or rocket.
+        let heard = self.driver.noises.len();
         let (attacks, take) = self.client_events(eng, tick, slot, &cmd, &raised);
         let t = end_move(
             eng,
@@ -259,14 +261,22 @@ impl Cod1Module {
         player_events(eng, &tick.weapons, slot, &raised);
         self.use_press(eng, tick, slot, &cmd);
         self.mirror_cmd(eng, &t);
+        let mut noise = heard;
         for attack in attacks {
-            self.fire(
+            let loud = matches!(attack, Attack::Shot(_) | Attack::Rocket(_));
+            let line = self.fire(
                 eng,
                 attack,
                 &mut tick.rounds,
                 &mut tick.bodies,
                 &tick.weapons,
             );
+            if loud {
+                if let Some(n) = self.driver.noises.get_mut(noise) {
+                    n.line = line;
+                }
+                noise += 1;
+            }
         }
         self.resnap_origin(eng, &t);
         self.touch_pass(eng, tick.now_ms, &t);
@@ -360,6 +370,7 @@ impl Cod1Module {
                         at: (sim.ps.origin + glam::Vec3::Z * 40.0).into(),
                         source: slot,
                         radius: crate::bots::HEAR_GUNFIRE,
+                        line: None,
                     });
                     attacks.push(Attack::Rocket(Shot {
                         slot,
@@ -388,6 +399,7 @@ impl Cod1Module {
                         at: (sim.ps.origin + glam::Vec3::Z * 40.0).into(),
                         source: slot,
                         radius: crate::bots::HEAR_GUNFIRE,
+                        line: None,
                     });
                     attacks.push(Attack::Shot(Shot {
                         slot,
@@ -1042,7 +1054,8 @@ impl Cod1Module {
     /// world and every client as it stands now, and each impact and damage
     /// callback in the order the round met them, so a player one round kills
     /// is out of the way of the next (combat doc, 16). A throw spawns its
-    /// missile here instead (11.4).
+    /// missile here instead (11.4). Returns a bullet's line, the muzzle to
+    /// where its last leg stopped, for the bots' near miss.
     fn fire(
         &mut self,
         eng: &mut Lend<'_>,
@@ -1050,7 +1063,7 @@ impl Cod1Module {
         rounds: &mut [Round],
         bodies: &mut Vec<vcod_common::movetrace::Body>,
         weapons: &crate::weapons::WeaponTable,
-    ) {
+    ) -> Option<([f32; 3], [f32; 3])> {
         let (attacker, weapon) = match attack {
             Attack::Shot(s) => (s.slot, s.weapon),
             Attack::Swing { slot, weapon, .. } => (slot, weapon),
@@ -1061,30 +1074,28 @@ impl Cod1Module {
                 aim,
             } => {
                 self.throw(eng, slot, weapon, fuse_left_ms, aim, weapons);
-                return;
+                return None;
             }
             Attack::Fall { slot, percent } => {
                 self.fall(eng, slot, percent, rounds, bodies, weapons);
-                return;
+                return None;
             }
             Attack::Suicide { slot } => {
                 self.run_kill(eng, slot, weapons);
                 relink(bodies, eng.clients, slot);
                 self.land_queued_ops(eng, bodies, weapons);
-                return;
+                return None;
             }
             Attack::Strike(shot) => {
                 self.strike(eng, shot, weapons);
-                return;
+                return None;
             }
             Attack::Rocket(shot) => {
                 self.launch(eng, shot, weapons);
-                return;
+                return None;
             }
         };
-        let Some(def) = weapons.get(weapon as usize) else {
-            return;
-        };
+        let def = weapons.get(weapon as usize)?;
         // A UO round rolls its tracer on each leg (coduo-diff.md 21).
         let uo_round = match self.script.as_ref() {
             Some(rt) if eng.proto.is_uo() => {
@@ -1188,6 +1199,16 @@ impl Cod1Module {
                 }
             }
         };
+        let sweep = |e: &Effect| match e {
+            Effect::TriggerSweep(t) => Some((t.start, t.end)),
+            _ => None,
+        };
+        let line = match attack {
+            Attack::Shot(_) => (result.effects.iter().find_map(sweep))
+                .zip(result.effects.iter().rev().find_map(sweep))
+                .map(|(first, last)| (first.0.into(), last.1.into())),
+            _ => None,
+        };
         let now_ms = eng.sv_time_ms;
         if let Some(rt) = self.script.as_mut() {
             // `G_Damage` inside the cmd, on the last frame's `level.time`.
@@ -1233,6 +1254,7 @@ impl Cod1Module {
                 },
             );
         }
+        line
     }
 }
 
