@@ -1,10 +1,10 @@
-//! What the guard posts' builds cost, per objective and band: wall ms
-//! (the least of three), the traces each runs, and a digest of the posts
+//! What the guard posts' builds cost, per objective and band: wall ms and
+//! user-space instructions (the least of three), the traces each runs, and a digest of the posts
 //! it makes (`Server::test_post_build_times`), on 1.1's mp_carentan `sd`,
 //! UO's mp_foy `ctf` and mp_rhinevalley `dom`, CoD2's mp_toujane `sd` and
 //! CoD4's mp_crash `sd`. A measurement, not a gate: it asserts only that
 //! it timed builds. Each test returns early without its install.
-//! `cargo test --release -p vcod-server --test server cover_build -- --ignored --nocapture --test-threads 1`.
+//! `cargo test --release -p vcod-server --test server -- --ignored --nocapture --test-threads 1 cover_build::`.
 
 use crate::common;
 use std::rc::Rc;
@@ -16,18 +16,19 @@ const FRAME: Duration = Duration::from_millis(50);
 /// bomb to go down in `sd`, whose ring is a new anchor.
 const TICKS: usize = 2400;
 
-type Build = (String, f64, u64, usize, u64);
+type Build = (String, f64, u64, u64, usize, u64);
 
 /// Prints `rounds` of `builds`, the least ms of each, and returns the count.
 fn report(game: &str, map: &str, gametype: &str, rounds: Vec<Vec<Build>>) -> usize {
     let Some(first) = rounds.first() else {
         return 0;
     };
-    for (i, (name, _, traces, posts, digest)) in first.iter().enumerate() {
+    for (i, (name, _, _, traces, posts, digest)) in first.iter().enumerate() {
         let ms = rounds.iter().map(|r| r[i].1).fold(f64::INFINITY, f64::min);
+        let insns = rounds.iter().map(|r| r[i].2).min().unwrap_or(0) as f64 / 1e6;
         eprintln!(
-            "cover_build {game} {map} {gametype} {name}: {ms:.2} ms, {traces} traces, \
-             {posts} posts, digest {digest:016x}"
+            "cover_build {game} {map} {gametype} {name}: {ms:.2} ms, {insns:.1} M insns, \
+             {traces} traces, {posts} posts, digest {digest:016x}"
         );
     }
     first.len()

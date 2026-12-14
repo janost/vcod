@@ -180,7 +180,7 @@ const SIGHT_RISE: f32 = 40.0;
 /// bot crouches there). An outpost ([`outer`]) watches `look` down its
 /// lane, numbered `lane`; a post round the objective watches the
 /// objective ([`NO_LANE`]). `class` is how a cover post ([`cover_inner`],
-/// [`cover_outer`]) covers its look, `None` on today's posts.
+/// [`Posts::cover_outer`]) covers its look, `None` on today's posts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Post {
     pub at: Vec3,
@@ -289,7 +289,9 @@ const DETOUR_HOPS: u32 = 12;
 /// meets, flat and within a standing height, have far ends that do not
 /// all reach the first of them in [`DETOUR_HOPS`] without those edges. A
 /// guard posted in mp_rocket's `re` document room's door held his
-/// teammates in the room behind him.
+/// teammates in the room behind him. The walk round stops once it has
+/// met every end: the builds call this per candidate, and it was most of
+/// their time.
 pub(crate) fn closes_way(g: &NavGraph, p: Vec3) -> bool {
     use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND};
     let half = 2.0 * HALF_WIDTH;
@@ -315,23 +317,29 @@ pub(crate) fn closes_way(g: &NavGraph, p: Vec3) -> bool {
     }
     ends.sort_unstable();
     ends.dedup();
+    cut.sort_unstable();
     let Some(&first) = ends.first() else {
         return false;
     };
     let mut seen = std::collections::BTreeSet::from([first]);
+    let mut met = 1;
     let mut ring = vec![first];
     for _ in 0..DETOUR_HOPS {
         let mut next = Vec::new();
         for &a in &ring {
             for b in g.next(a) {
-                if !under(b) && !cut.contains(&(a, b)) && seen.insert(b) {
+                if !under(b) && cut.binary_search(&(a, b)).is_err() && seen.insert(b) {
+                    met += usize::from(ends.binary_search(&b).is_ok());
                     next.push(b);
                 }
             }
         }
+        if met == ends.len() {
+            return false;
+        }
         ring = next;
     }
-    !ends.iter().all(|e| seen.contains(e))
+    met < ends.len()
 }
 
 /// Whether the flat segment `a`-`b` passes inside the square `half` round
@@ -574,14 +582,18 @@ pub struct Outer {
     pub posts: Vec<Post>,
 }
 
-/// [`flood`] keeping each node's parent toward `start`.
-fn flood_tree(g: &NavGraph, start: u32, far: f32) -> BTreeMap<u32, (f32, u32)> {
-    let mut cost: BTreeMap<u32, (f32, u32)> = BTreeMap::new();
+/// [`flood`] keeping each node's parent toward `start`: per node, its
+/// path length and parent, `None` unreached. Indexed by node rather than
+/// keyed in a map: the flood out to [`OUT_FLOOD`] meets most of a map.
+fn flood_tree(g: &NavGraph, start: u32, far: f32) -> Vec<Option<(f32, u32)>> {
+    let mut cost: Vec<Option<(f32, u32)>> = vec![None; g.nodes.len()];
     let mut open = BinaryHeap::new();
-    cost.insert(start, (0.0, start));
+    cost[start as usize] = Some((0.0, start));
     open.push((Reverse(0u32), start));
     while let Some((Reverse(c), n)) = open.pop() {
-        let here = cost[&n].0;
+        let Some((here, _)) = cost[n as usize] else {
+            continue;
+        };
         if c as f32 > here + 1.0 {
             continue;
         }
@@ -591,8 +603,8 @@ fn flood_tree(g: &NavGraph, start: u32, far: f32) -> BTreeMap<u32, (f32, u32)> {
                 continue;
             }
             let next = here + p.distance(g.nodes[m as usize]);
-            if next <= far && cost.get(&m).is_none_or(|c| next < c.0) {
-                cost.insert(m, (next, n));
+            if next <= far && cost[m as usize].is_none_or(|c| next < c.0) {
+                cost[m as usize] = Some((next, n));
                 open.push((Reverse(next as u32), m));
             }
         }
@@ -600,15 +612,23 @@ fn flood_tree(g: &NavGraph, start: u32, far: f32) -> BTreeMap<u32, (f32, u32)> {
     cost
 }
 
+/// The reached nodes of a [`flood_tree`], in node order, with their path
+/// length and parent.
+fn reached(tree: &[Option<(f32, u32)>]) -> impl Iterator<Item = (u32, (f32, u32))> + '_ {
+    (tree.iter().enumerate()).filter_map(|(n, c)| c.map(|c| (n as u32, c)))
+}
+
 /// The outposts round `a`: per bearing from the objective, a lane (the
 /// graph's shortest way in from a node [`OUT_ENTRY`] past the band), and
 /// along it graph nodes on or beside the path inside the band whose
 /// standing eye sees the lane [`WATCH_AHEAD`] further out; scored by
 /// whether a crouched body there hides from that point. Once per anchor
-/// and graph: a few hundred traces.
+/// and graph: a few hundred traces. The driver's are [`Posts::outer`]'s,
+/// which keeps what they learn for the cover deal's.
+#[cfg(any(test, feature = "testing"))]
 pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band: &Band) -> Outer {
     Outer {
-        posts: outposts(g, clear, a, band, false),
+        posts: outposts(g, clear, &plain(g), &lanes_of(g, a, band), false),
     }
 }
 
@@ -616,35 +636,48 @@ pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band:
 /// first within each lane: classed against their lane point
 /// ([`classify`]), and with the corners whose own standing eye does not
 /// see it too. Made only when such a side first asks
-/// ([`Posts::cover_outer`]).
+/// ([`Posts::cover_outer`]), which reads the lanes and verdicts today's
+/// outposts left in its memo; this makes them from scratch.
+#[cfg(test)]
 pub fn cover_outer(
     g: &NavGraph,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
     a: &Anchor,
     band: &Band,
 ) -> Vec<Post> {
-    outposts(g, clear, a, band, true)
+    outposts(g, clear, &plain(g), &lanes_of(g, a, band), true)
 }
 
-/// [`outer`]'s outposts, as [`cover_outer`]'s with `cover`.
-fn outposts(
-    g: &NavGraph,
-    clear: &dyn Fn(Vec3, Vec3) -> bool,
-    a: &Anchor,
-    band: &Band,
-    cover: bool,
-) -> Vec<Post> {
+/// [`closes_way`] at a node.
+#[cfg(any(test, feature = "testing"))]
+fn plain(g: &NavGraph) -> impl Fn(u32) -> bool + '_ {
+    |n| closes_way(g, g.nodes[n as usize])
+}
+
+/// What [`outposts`] reads off the graph before it tests a candidate, the
+/// same for today's outposts of an anchor and band and the cover deal's:
+/// per lane its path, entry first, as (feet, cost), and its candidates
+/// nearest the path first, as (off the path, cost, node).
+#[derive(Debug, Default)]
+struct Lanes {
+    paths: Vec<Vec<(Vec3, f32)>>,
+    candidates: Vec<Vec<(f32, f32, u32)>>,
+}
+
+/// [`Lanes`] round `a` in `band`: the flood out to [`OUT_FLOOD`], a lane per
+/// bearing, and the nodes in the band beside each lane's path.
+fn lanes_of(g: &NavGraph, a: &Anchor, band: &Band) -> Lanes {
     let Some(start) = g.nearest(a.start()) else {
-        return Vec::new();
+        return Lanes::default();
     };
     let tree = flood_tree(g, start, OUT_FLOOD);
-    let run = tree.values().map(|c| c.0).fold(0.0f32, f32::max);
+    let run = reached(&tree).map(|(_, c)| c.0).fold(0.0f32, f32::max);
     let far = (run * band.share).clamp(band.far_min, band.far_max);
     let near = band.near;
     let centre = Vec3::from(a.centre());
     let entry_at = far + OUT_ENTRY;
     let mut entries: [Option<(f32, u32)>; SECTORS] = [None; SECTORS];
-    for (&n, &(c, _)) in &tree {
+    for (n, (c, _)) in reached(&tree) {
         if c < far + OUT_ENTRY * 0.5 {
             continue;
         }
@@ -664,8 +697,7 @@ fn outposts(
     for &(_, e) in entries.iter().flatten() {
         let mut path = Vec::new();
         let mut n = e;
-        loop {
-            let (c, up) = tree[&n];
+        while let Some((c, up)) = tree[n as usize] {
             path.push((g.nodes[n as usize], c));
             if up == n {
                 break;
@@ -686,18 +718,16 @@ fn outposts(
         lanes.push(path);
     }
     // Candidates per lane: nodes in the band beside its path, nearest the
-    // path first, thinned across every lane.
-    let mut kept: Vec<Vec3> = Vec::new();
-    let mut posts = Vec::new();
-    for (l, path) in lanes.iter().enumerate() {
+    // path first.
+    let mut candidates = Vec::new();
+    for path in &lanes {
         let band: Vec<&(Vec3, f32)> = path
             .iter()
             .filter(|(_, c)| *c >= near * 0.5 && *c <= far + BESIDE)
             .collect();
-        let mut near: Vec<(f32, f32, u32)> = tree
-            .iter()
+        let mut near: Vec<(f32, f32, u32)> = reached(&tree)
             .filter(|(_, (c, _))| *c >= near && *c <= far)
-            .filter_map(|(&n, &(c, _))| {
+            .filter_map(|(n, (c, _))| {
                 let p = g.nodes[n as usize];
                 let off = band
                     .iter()
@@ -708,16 +738,36 @@ fn outposts(
             })
             .collect();
         near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.2.cmp(&y.2)));
+        candidates.push(near);
+    }
+    Lanes {
+        paths: lanes,
+        candidates,
+    }
+}
+
+/// [`outer`]'s outposts off `lanes` ([`lanes_of`]), thinned across every
+/// lane, as the cover deal's with `cover`; `closes` is [`closes_way`] at
+/// a node. A candidate meets the cheap tests first: the one trace to its
+/// lane point, then a corner's ([`corner`]), and only then
+/// [`closes_way`].
+fn outposts(
+    g: &NavGraph,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    closes: &dyn Fn(u32) -> bool,
+    lanes: &Lanes,
+    cover: bool,
+) -> Vec<Post> {
+    let mut kept: Vec<Vec3> = Vec::new();
+    let mut posts = Vec::new();
+    for (l, (path, near)) in lanes.paths.iter().zip(&lanes.candidates).enumerate() {
         let mut lane_posts: Vec<Post> = Vec::new();
-        for (off, c, n) in near {
+        for &(off, c, n) in near {
             if lane_posts.len() >= OUT_PER_LANE {
                 break;
             }
             let p = g.nodes[n as usize];
             if kept.iter().any(|k| k.distance(p) < OUT_THIN) {
-                continue;
-            }
-            if closes_way(g, p) {
                 continue;
             }
             // The lane point it watches: further out along the path.
@@ -730,14 +780,20 @@ fn outposts(
             else {
                 continue;
             };
+            // Seen or not, only a corner joins the cover deal unseen.
             let sees = clear(p + Vec3::Z * EYE_STAND, w + Vec3::Z * CHEST_STAND);
-            if !sees && !cover {
+            let class = match (sees, cover) {
+                (true, _) => None,
+                (false, true) => match corner(g, clear, n, w) {
+                    Some(c) => Some(c),
+                    None => continue,
+                },
+                (false, false) => continue,
+            };
+            if closes(n) {
                 continue;
             }
-            let class = cover.then(|| classify(g, clear, n, w));
-            if !sees && !matches!(class, Some(PostClass::Corner { .. })) {
-                continue;
-            }
+            let class = class.or_else(|| cover.then(|| classify(g, clear, n, w)));
             kept.push(p);
             let eye = w + Vec3::Z * EYE_STAND;
             let hid =
@@ -774,6 +830,32 @@ pub enum PostClass {
     Open,
     /// No stance at the node sees the point.
     Blind,
+}
+
+/// [`classify`]'s verdict where it is [`PostClass::Corner`], else `None`,
+/// its rejections tried cheapest first: no level neighbour sees `look`
+/// (traces neighbouring candidates share through [`Posts`]' memo), the
+/// post is seen standing, it is hull down.
+fn corner(
+    g: &NavGraph,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    node: u32,
+    look: Vec3,
+) -> Option<PostClass> {
+    let at = g.nodes[node as usize];
+    let up = |p: Vec3, h: f32| p + Vec3::Z * h;
+    let (target, watcher) = (up(look, CHEST_STAND), up(look, EYE_STAND));
+    let step_out = g.edges[node as usize].iter().find_map(|e| {
+        let n = g.nodes[e.to as usize];
+        ((n.z - at.z).abs() <= STEP_OUT_RISE && clear(up(n, EYE_STAND), target)).then_some(n)
+    })?;
+    if clear(watcher, up(at, EYE_STAND)) || clear(watcher, up(at, CHEST_STAND)) {
+        return None;
+    }
+    if clear(up(at, EYE_CROUCH), target) && !clear(watcher, up(at, CHEST_CROUCH)) {
+        return None;
+    }
+    Some(PostClass::Corner { step_out })
 }
 
 /// A neighbour counts as level for a corner's step out within this rise.
@@ -843,17 +925,19 @@ pub fn census(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> V
         .collect()
 }
 
-/// Test-facing: each of `anchors`' builds made again, timed: the survey,
-/// the cover deal's posts round it, and per band ([`OUT_BAND`],
-/// [`CTF_NEAR_BAND`]) the outposts and the cover deal's outposts. Per
-/// build its name, wall ms, the traces it ran, the posts made and an FNV-1a
-/// 64 over their `Debug` text, which is equal only for equal lists.
+/// Test-facing: each of `anchors`' builds made again in a fresh
+/// [`Posts`] per anchor, timed, in the driver's order: the survey, the cover deal's
+/// posts round it, and per band ([`OUT_BAND`], [`CTF_NEAR_BAND`]) the
+/// outposts and the cover deal's outposts. Per build its name, wall ms,
+/// user-space instructions (`tick_profile::instructions`, 0 without a
+/// counter), the traces it ran, the posts made and an FNV-1a 64 over their `Debug`
+/// text, which is equal only for equal lists.
 #[cfg(any(test, feature = "testing"))]
 pub fn build_times(
-    g: &NavGraph,
+    g: &Arc<NavGraph>,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
     anchors: &[Anchor],
-) -> Vec<(String, f64, u64, usize, u64)> {
+) -> Vec<(String, f64, u64, u64, usize, u64)> {
     let traces = std::cell::Cell::new(0u64);
     let counted = |a: Vec3, b: Vec3| {
         traces.set(traces.get() + 1);
@@ -862,32 +946,36 @@ pub fn build_times(
     let mut out = Vec::new();
     let mut time = |name: String, make: &mut dyn FnMut() -> Vec<Post>| {
         traces.set(0);
-        let t = std::time::Instant::now();
+        let insns = crate::tick_profile::instructions;
+        let (t, i) = (std::time::Instant::now(), insns());
         let posts = make();
         let ms = t.elapsed().as_secs_f64() * 1e3;
+        let i = insns().zip(i).map_or(0, |(b, a)| b - a);
         let mut h = 0xcbf2_9ce4_8422_2325u64;
         for b in format!("{posts:?}").bytes() {
             h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
         }
-        out.push((name, ms, traces.get(), posts.len(), h));
+        out.push((name, ms, i, traces.get(), posts.len(), h));
     };
     for a in anchors {
+        // Fresh per anchor: a cold memo, as the first build on a graph.
+        let mut p = Posts::default();
         let c = a.centre().map(|v| v.round() as i32);
         let at = format!("({} {} {})", c[0], c[1], c[2]);
-        let mut s = Survey::default();
+        let mut s = Arc::new(Survey::default());
         time(format!("{at} survey"), &mut || {
-            s = survey(g, &counted, a);
+            s = p.survey(0, g, &counted, a);
             s.posts.clone()
         });
         time(format!("{at} cover_inner"), &mut || {
-            cover_inner(g, &counted, a, &s)
+            p.cover_inner(0, g, &counted, a, &s).to_vec()
         });
         for (name, band) in [("out", &OUT_BAND), ("ctf_near", &CTF_NEAR_BAND)] {
             time(format!("{at} outer {name}"), &mut || {
-                outer(g, &counted, a, band).posts
+                p.outer(0, g, &counted, a, band).posts.clone()
             });
             time(format!("{at} cover_outer {name}"), &mut || {
-                cover_outer(g, &counted, a, band)
+                p.cover_outer(0, g, &counted, a, band).to_vec()
             });
         }
     }
@@ -1320,10 +1408,13 @@ pub struct Posts {
     pub anchors: Vec<Anchor>,
     /// The outposts, as [`Self::surveys`].
     pub outers: Vec<(Key, Arc<Outer>)>,
-    /// The cover deal's posts ([`cover_inner`], [`cover_outer`]), keyed
+    /// The cover deal's posts ([`cover_inner`], [`Self::cover_outer`]), keyed
     /// as [`Self::surveys`] and [`Self::outers`] with outposts'
     /// [`Hold::Outer`]: made only once a side with `Bot::posts` on asks.
     pub covers: Vec<(Key, Arc<[Post]>)>,
+    /// What the outposts' and cover builds learnt on this graph, which
+    /// the next build reads ([`Memo`]).
+    memo: Memo,
     pub held: BTreeMap<usize, Held>,
     /// Per bot, the last exposure sample ([`Survey::exposure`]).
     pub exposure: BTreeMap<usize, f32>,
@@ -1371,6 +1462,7 @@ impl Posts {
         }
         self.outers = std::mem::take(&mut old.outers);
         self.covers = std::mem::take(&mut old.covers);
+        self.memo = std::mem::take(&mut old.memo);
     }
 
     /// The outposts made round a ring anchor at `at`, in every band.
@@ -1401,6 +1493,7 @@ impl Posts {
             self.anchors.clear();
             self.outers.clear();
             self.covers.clear();
+            self.memo = Memo::default();
             self.held.clear();
         }
     }
@@ -1455,7 +1548,12 @@ impl Posts {
         if let Some((_, s)) = self.outers.iter().find(|(k, _)| *k == key) {
             return s.clone();
         }
-        let s = Arc::new(outer(g, clear, a, band));
+        let lanes = self.lanes(key, g, a, band);
+        let s = self.with_memo(g, clear, |clear, closes| {
+            Arc::new(Outer {
+                posts: outposts(g, clear, closes, &lanes, false),
+            })
+        });
         if self.outers.len() >= 64 {
             self.outers.remove(0);
         }
@@ -1474,10 +1572,11 @@ impl Posts {
         s: &Survey,
     ) -> Arc<[Post]> {
         self.on_graph(graph);
-        self.cover(a.key(), || cover_inner(g, clear, a, s))
+        let key = a.key();
+        self.cover(key, g, clear, |clear, _| cover_inner(g, clear, a, s))
     }
 
-    /// The cover deal's outposts of `a` in `band` ([`cover_outer`]), made
+    /// The cover deal's outposts of `a` in `band` ([`outposts`] with `cover`), made
     /// now if new.
     pub fn cover_outer(
         &mut self,
@@ -1492,22 +1591,106 @@ impl Posts {
         if *band != OUT_BAND {
             key.band = band.far_max.to_bits();
         }
-        self.cover(key, || cover_outer(g, clear, a, band))
+        let lanes = self.lanes(
+            Key {
+                hold: Hold::Inner,
+                ..key
+            },
+            g,
+            a,
+            band,
+        );
+        self.cover(key, g, clear, |clear, closes| {
+            outposts(g, clear, closes, &lanes, true)
+        })
     }
 
-    /// [`Self::covers`]' entry under `key`, made by `make` if new.
-    fn cover(&mut self, key: Key, make: impl FnOnce() -> Vec<Post>) -> Arc<[Post]> {
+    /// The [`Lanes`] of `a` in `band`, kept in [`Self::memo`] under `key`
+    /// (the anchor's and band's, [`Hold::Inner`]) for the other deal's
+    /// outposts.
+    fn lanes(&mut self, key: Key, g: &NavGraph, a: &Anchor, band: &Band) -> Arc<Lanes> {
+        let lanes = &mut self.memo.lanes;
+        if let Some((_, l)) = lanes.iter().find(|(k, _)| *k == key) {
+            return l.clone();
+        }
+        let l = Arc::new(lanes_of(g, a, band));
+        if lanes.len() >= 64 {
+            lanes.remove(0);
+        }
+        lanes.push((key, l.clone()));
+        l
+    }
+
+    /// [`Self::covers`]' entry under `key`, made by `make` through
+    /// [`Self::with_memo`] if new.
+    fn cover(
+        &mut self,
+        key: Key,
+        g: &NavGraph,
+        clear: &dyn Fn(Vec3, Vec3) -> bool,
+        make: impl FnOnce(&dyn Fn(Vec3, Vec3) -> bool, &dyn Fn(u32) -> bool) -> Vec<Post>,
+    ) -> Arc<[Post]> {
         if let Some((_, c)) = self.covers.iter().find(|(k, _)| *k == key) {
             return c.clone();
         }
-        let c: Arc<[Post]> = make().into();
+        let c: Arc<[Post]> = self.with_memo(g, clear, make).into();
         if self.covers.len() >= 64 {
             self.covers.remove(0);
         }
         self.covers.push((key, c.clone()));
         c
     }
+
+    /// `make` run with `clear` and [`closes_way`] read through
+    /// [`Self::memo`]: the cover deal's outposts, made after today's of
+    /// the same anchor, find most of their traces and ways there.
+    fn with_memo<T>(
+        &mut self,
+        g: &NavGraph,
+        clear: &dyn Fn(Vec3, Vec3) -> bool,
+        make: impl FnOnce(&dyn Fn(Vec3, Vec3) -> bool, &dyn Fn(u32) -> bool) -> T,
+    ) -> T {
+        if self.memo.traces.len() > MEMO_TRACES {
+            self.memo = Memo::default();
+        }
+        let memo = std::cell::RefCell::new(std::mem::take(&mut self.memo));
+        let traced = |a: Vec3, b: Vec3| {
+            let k = [a, b].map(|v| v.to_array().map(f32::to_bits));
+            let hit = memo.borrow().traces.get(&k).copied();
+            hit.unwrap_or_else(|| {
+                let v = clear(a, b);
+                memo.borrow_mut().traces.insert(k, v);
+                v
+            })
+        };
+        let closes = |n: u32| {
+            let hit = memo.borrow().closes.get(&n).copied();
+            hit.unwrap_or_else(|| {
+                let v = closes_way(g, g.nodes[n as usize]);
+                memo.borrow_mut().closes.insert(n, v);
+                v
+            })
+        };
+        let out = make(&traced, &closes);
+        self.memo = memo.into_inner();
+        out
+    }
 }
+
+/// The shot trace's verdicts by their segment's bits, [`closes_way`]'s by
+/// node, and the outposts' [`Lanes`], on one graph: all rest only on the
+/// graph and the world, so what is read here equals what would be made
+/// again, and a build makes the same lists with or without it.
+#[derive(Default)]
+struct Memo {
+    traces: std::collections::HashMap<[[u32; 3]; 2], bool>,
+    closes: std::collections::HashMap<u32, bool>,
+    lanes: Vec<(Key, Arc<Lanes>)>,
+}
+
+/// [`Memo`] starts again past this many traces (a planted bomb is a new
+/// anchor each round).
+const MEMO_TRACES: usize = 1 << 17;
 
 /// The key outposts are held under: the anchor's marked [`Hold::Outer`],
 /// so a guard moving between an outpost and a post round the objective
@@ -2176,6 +2359,177 @@ mod tests {
         assert!(!corners.is_empty(), "{cover:?}");
         for c in corners {
             assert!(today.iter().all(|t| t.at != c.at), "{c:?}");
+        }
+    }
+
+    /// `closes_way` as it was before its walk round stopped at the last
+    /// end met.
+    fn closes_way_uncut(g: &NavGraph, p: Vec3) -> bool {
+        use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND};
+        let half = 2.0 * HALF_WIDTH;
+        let under = |n: u32| {
+            let d = g.nodes[n as usize] - p;
+            d.x.abs() < half && d.y.abs() < half && d.z.abs() < HEIGHT_STAND
+        };
+        let meets = |a: u32, b: u32| {
+            let (a, b) = (g.nodes[a as usize], g.nodes[b as usize]);
+            (a.z - p.z).abs().min((b.z - p.z).abs()) < HEIGHT_STAND
+                && seg_meets_square(a.truncate(), b.truncate(), p.truncate(), half)
+        };
+        let near = g.nodes_in_box(p, half + 2.0 * g.spacing, HEIGHT_STAND + g.spacing);
+        let (mut cut, mut ends) = (Vec::new(), Vec::new());
+        for &a in &near {
+            for b in g.next(a) {
+                if under(a) || under(b) || meets(a, b) {
+                    cut.push((a, b));
+                    ends.extend([a, b].into_iter().filter(|&n| !under(n)));
+                }
+            }
+        }
+        ends.sort_unstable();
+        ends.dedup();
+        let Some(&first) = ends.first() else {
+            return false;
+        };
+        let mut seen = std::collections::BTreeSet::from([first]);
+        let mut ring = vec![first];
+        for _ in 0..DETOUR_HOPS {
+            let mut next = Vec::new();
+            for &a in &ring {
+                for b in g.next(a) {
+                    if !under(b) && !cut.contains(&(a, b)) && seen.insert(b) {
+                        next.push(b);
+                    }
+                }
+            }
+            ring = next;
+        }
+        !ends.iter().all(|e| seen.contains(e))
+    }
+
+    /// The outposts' candidate loop as it was before the cheap tests went
+    /// first: `closes_way` on every candidate, then the trace, then
+    /// `classify` on every candidate of the cover deal.
+    fn outposts_uncut(
+        g: &NavGraph,
+        clear: &dyn Fn(Vec3, Vec3) -> bool,
+        lanes: &Lanes,
+        cover: bool,
+    ) -> Vec<Post> {
+        let (mut kept, mut posts) = (Vec::<Vec3>::new(), Vec::new());
+        for (l, (path, near)) in lanes.paths.iter().zip(&lanes.candidates).enumerate() {
+            let mut lane_posts: Vec<Post> = Vec::new();
+            for &(off, c, n) in near {
+                if lane_posts.len() >= OUT_PER_LANE {
+                    break;
+                }
+                let p = g.nodes[n as usize];
+                if kept.iter().any(|k| k.distance(p) < OUT_THIN) || closes_way_uncut(g, p) {
+                    continue;
+                }
+                let want = c + WATCH_AHEAD;
+                let Some(w) = path
+                    .iter()
+                    .filter(|(_, pc)| *pc >= c + WATCH_AHEAD * 0.5)
+                    .min_by(|x, y| (x.1 - want).abs().total_cmp(&(y.1 - want).abs()))
+                    .map(|x| x.0)
+                else {
+                    continue;
+                };
+                let sees = clear(p + Vec3::Z * EYE_STAND, w + Vec3::Z * CHEST_STAND);
+                if !sees && !cover {
+                    continue;
+                }
+                let class = cover.then(|| classify(g, clear, n, w));
+                if !sees && !matches!(class, Some(PostClass::Corner { .. })) {
+                    continue;
+                }
+                kept.push(p);
+                let eye = w + Vec3::Z * EYE_STAND;
+                let hid = !clear(eye, p + Vec3::Z * EYE_CROUCH)
+                    && !clear(eye, p + Vec3::Z * CHEST_CROUCH);
+                let beside = if off > 48.0 { OUT_BESIDE } else { 0.0 };
+                let post = Post {
+                    at: p,
+                    score: if hid { OUT_HIDDEN } else { OUT_OPEN } + beside,
+                    crouch: hid,
+                    look: w,
+                    lane: l as u8,
+                    class: None,
+                };
+                lane_posts.push(match class {
+                    Some(c) => covered(&post, w, c),
+                    None => post,
+                });
+            }
+            lane_posts.sort_by(|x, y| y.score.total_cmp(&x.score));
+            posts.extend(lane_posts);
+        }
+        posts
+    }
+
+    /// The cut builds make the lists the uncut ones did. On a plus whose
+    /// corridors hold a pillar (corners), a low wall (hull down) and a
+    /// wall right across (blind), and a single-file corridor off it (a
+    /// way a body closes): every node's `closes_way` is the uncut walk's,
+    /// every `corner` verdict is `classify`'s, and both deals' outposts in
+    /// both bands, read through one `Posts` (its memo and shared lanes),
+    /// equal the uncut loop's.
+    #[test]
+    fn the_cut_builds_make_the_uncut_lists() {
+        let walls = [
+            (Vec3::new(700.0, -40.0, 0.0), Vec3::new(710.0, 8.0, 200.0)),
+            (Vec3::new(-100.0, 650.0, 0.0), Vec3::new(100.0, 660.0, 35.0)),
+            (
+                Vec3::new(-910.0, -100.0, 0.0),
+                Vec3::new(-900.0, 100.0, 200.0),
+            ),
+        ];
+        let clear = |a, b| walls.iter().all(|&(lo, hi)| !meets(a, b, lo, hi));
+        let g = Arc::new(grid(75, |i, j| {
+            i.abs() <= 1 || j.abs() <= 1 || (j == -30 && (1..=40).contains(&i))
+        }));
+        for (n, &p) in g.nodes.iter().enumerate() {
+            assert_eq!(
+                closes_way(&g, p),
+                closes_way_uncut(&g, p),
+                "node {n} at {p}"
+            );
+        }
+        let looks = [
+            Vec3::new(1200.0, 0.0, 0.0),
+            Vec3::new(0.0, 1100.0, 0.0),
+            Vec3::new(-1300.0, 0.0, 0.0),
+        ];
+        let mut corners = 0;
+        for n in 0..g.nodes.len() as u32 {
+            for &look in &looks {
+                let want = match classify(&g, &clear, n, look) {
+                    c @ PostClass::Corner { .. } => Some(c),
+                    _ => None,
+                };
+                corners += usize::from(want.is_some());
+                assert_eq!(
+                    corner(&g, &clear, n, look),
+                    want,
+                    "node {n} watching {look}"
+                );
+            }
+        }
+        assert!(corners > 0, "no corner to test");
+        let a = ring(400.0);
+        let mut p = Posts::default();
+        for band in [OUT_BAND, CTF_NEAR_BAND] {
+            let lanes = lanes_of(&g, &a, &band);
+            let today = p.outer(1, &g, &clear, &a, &band);
+            let cover = p.cover_outer(1, &g, &clear, &a, &band);
+            assert_eq!(today.posts, outposts_uncut(&g, &clear, &lanes, false));
+            assert_eq!(*cover, *outposts_uncut(&g, &clear, &lanes, true));
+            assert!(
+                cover
+                    .iter()
+                    .any(|c| matches!(c.class, Some(PostClass::Corner { .. })))
+            );
         }
     }
 

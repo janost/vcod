@@ -348,7 +348,7 @@ pub(crate) enum Joining {
 /// Test-facing: every anchor the posts were asked for since the graph
 /// was built, its builds made again and timed (`posts::build_times`).
 #[cfg(any(test, feature = "testing"))]
-pub(crate) fn post_build_times(w: &impl BotWorld) -> Vec<(String, f64, u64, usize, u64)> {
+pub(crate) fn post_build_times(w: &impl BotWorld) -> Vec<(String, f64, u64, u64, usize, u64)> {
     let d = w.driver();
     let (Some(g), Some(world)) = (d.nav.as_ref(), w.world()) else {
         return Vec::new();

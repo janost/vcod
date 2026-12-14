@@ -29,10 +29,10 @@ const ALL_STATS: u8 = (1 << vcod_cod4::net::stats::STAT_PACKETS) - 1;
 
 impl Cod4Server {
     /// Test-facing: the guard posts' builds for every anchor asked for,
-    /// made again and timed: name, ms, traces, posts, digest
+    /// made again and timed: name, ms, instructions, traces, posts, digest
     /// (`bots::posts::build_times`).
     #[cfg(any(test, feature = "testing"))]
-    pub fn test_post_build_times(&self) -> Vec<(String, f64, u64, usize, u64)> {
+    pub fn test_post_build_times(&self) -> Vec<(String, f64, u64, u64, usize, u64)> {
         crate::bots::driver::post_build_times(self)
     }
 
