@@ -1269,9 +1269,11 @@ otherwise.
 
 ### UO bots
 
-- A bot sprints only along `Follower::straight_run`: level, straight, no
-  jump, leap or risky edge. A sprint takes no weapon scale, so the graph's
-  190 is 304 there; a turn or a drop at that pace was never proved.
+- A bot sprints only along `Follower::straight_run`: level straights
+  that turn under 25 degrees into each other, no jump, leap or risky edge.
+  A sprint takes no weapon scale, so the graph's 190 is 304 there; a sharp
+  turn or a drop at that pace was never proved. The one sprint decision is
+  `Bot::is_sprint_leg`.
 - `bas` breaches delete a base's walls, so a bot test on a `bas` map runs a
   second graph build.
 - The move lets a standing body into mp_cassino's ledge patch where no

@@ -289,8 +289,8 @@ Behaviour differs by game, never by map.
   first, while the rest attack. A bot throws a
   frag into a charge room where a teammate just died before it goes in,
   when it finds a lob in.
-- UO grenades are cooked; 1.1 has none to cook. A UO bot sprints only on
-  a level, straight run.
+- UO grenades are cooked; 1.1 has none to cook. A UO bot sprints on long
+  level runs with no enemy in view, and gentle bends do not stop it.
 - UO vehicles: a bot with nothing nearer to do boards a vehicle near it.
   Drivers head for the objective or an enemy, wait for a teammate
   walking up, and get out where the hull's route to the objective ends.

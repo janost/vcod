@@ -339,8 +339,7 @@ impl Bot {
         // keys leave the line and the sprint never starts, and in a game of
         // running fights that left 64 sprinted leg-ticks in 90 s (seed 19).
         let sprints_on = |r: &Recall| {
-            view.fatigue
-                .is_some_and(|f| view.sprinting || f >= SPRINT_FRESH)
+            sprint_breath(view)
                 && view.sprint_room >= SPRINT_ROOM
                 && dist_sq(view.origin, r.at) > view.sprint_room * view.sprint_room
         };
@@ -564,9 +563,9 @@ impl Bot {
         // at 760 it lands on. The air and
         // ladder moves take no weapon scale, and a jump's tick moves in
         // the air.
-        // On UO a long straight leg is sprinted while there is breath for
-        // it; the sprint leaves the weapon's scale out (coduo-movement.md
-        // 2-4).
+        // On UO a long level leg (`Bot::is_sprint_leg`) is sprinted while
+        // there is breath for it; the sprint leaves the weapon's scale out
+        // (coduo-movement.md 2-4).
         // A plain run behind a teammate just ahead eases to a walk
         // (`Bot::spaced`): a team in single file opens out to a blast's
         // width apart instead of falling to one burst or frag.
@@ -591,30 +590,17 @@ impl Bot {
             && self.unpin.is_none()
             && !self.creep.creeping();
         let flees = self.flees(view);
-        self.sprint_leg = !ease
-            && view.fatigue.is_some()
-            && steering
-            && forward == 127
-            && cmd.right == 0
-            && cmd.up == 0
-            && foot.is_none()
-            && !view.stop
-            && !view.jump
-            && !view.run_off
-            && self.pushed_off.is_none()
-            && self.unpin.is_none()
-            && (view.enemy.is_none() || flees)
-            && view.on_ground
-            && !view.on_ladder
-            && view.sprint_room
-                >= if view.sprinting {
-                    SPRINT_TAIL
-                } else {
-                    SPRINT_ROOM
-                };
-        let fresh = view
-            .fatigue
-            .is_some_and(|f| view.sprinting || f >= SPRINT_FRESH);
+        self.sprint_leg = self.is_sprint_leg(
+            view,
+            Stride {
+                forward,
+                right: cmd.right,
+                up: cmd.up,
+                plain: !ease && steering && foot.is_none(),
+                flees,
+            },
+        );
+        let fresh = sprint_breath(view);
         let sprint = self.sprint_leg && fresh;
         self.sprint_run =
             (forward == 127 && view.on_ground && view.enemy.is_none() && fresh).then_some(sprint);
@@ -1058,6 +1044,35 @@ impl Bot {
         view.hazard_ahead[o] || view.drop_ahead[o].is_some_and(shun)
     }
 
+    /// Whether this tick's walk is a leg a United Offensive bot sprints,
+    /// breath aside: the full forward key alone on the ground, eased, crept
+    /// and pushed off by nothing, no jump, drop or stop ahead, no enemy in
+    /// view unless it flees, and the straight's room ahead
+    /// (`nav::Follower::straight_run`): [`SPRINT_ROOM`] to start,
+    /// [`SPRINT_TAIL`] to carry on. The one place the decision lives.
+    fn is_sprint_leg(&self, view: &BotView, s: Stride) -> bool {
+        view.fatigue.is_some()
+            && s.plain
+            && s.forward == 127
+            && s.right == 0
+            && s.up == 0
+            && !self.creep.creeping()
+            && !view.stop
+            && !view.jump
+            && !view.run_off
+            && self.pushed_off.is_none()
+            && self.unpin.is_none()
+            && (view.enemy.is_none() || s.flees)
+            && view.on_ground
+            && !view.on_ladder
+            && view.sprint_room
+                >= if view.sprinting {
+                    SPRINT_TAIL
+                } else {
+                    SPRINT_ROOM
+                }
+    }
+
     /// The body moves toward a drop it shuns, whatever its heading: one
     /// pushed into a wall slides along it.
     fn sliding_off(&self, view: &BotView) -> bool {
@@ -1141,9 +1156,28 @@ pub(super) const QUIET_RELOAD_TICKS: u32 = 20;
 /// A sprint starts with this much straight path ahead and this much of the
 /// fatigue bar left, and stops this far from the straight's end, a tick or
 /// two of friction back to the graph's pace.
-const SPRINT_ROOM: f32 = 400.0;
+const SPRINT_ROOM: f32 = 320.0;
 const SPRINT_FRESH: f32 = 0.5;
-const SPRINT_TAIL: f32 = 160.0;
+const SPRINT_TAIL: f32 = 128.0;
+
+/// The walk's keys and what it decided this tick, as [`Bot::is_sprint_leg`]
+/// reads them. `plain`: not eased, steering along the path, not slowing
+/// onto a leap's foot.
+#[derive(Clone, Copy)]
+struct Stride {
+    forward: i8,
+    right: i8,
+    up: i8,
+    plain: bool,
+    flees: bool,
+}
+
+/// The breath to sprint: a sprint under way, or a bar fresh enough to
+/// start one.
+fn sprint_breath(view: &BotView) -> bool {
+    view.fatigue
+        .is_some_and(|f| view.sprinting || f >= SPRINT_FRESH)
+}
 
 /// How far `m` lies to the right of a body at `from` facing `yaw`.
 fn face_off(yaw: f32, from: [f32; 3], m: [f32; 2]) -> f32 {
@@ -1361,10 +1395,15 @@ mod tests {
         let cmd = bot.think(&v);
         assert!(sprints(&cmd));
         assert_eq!(cmd.forward, 127, "the full key");
+        v.sprint_room = SPRINT_ROOM - 1.0;
+        assert!(
+            !sprints(&bot.think(&v)),
+            "no fresh sprint short of the room"
+        );
         v.sprinting = true;
-        v.sprint_room = 200.0;
+        v.sprint_room = SPRINT_TAIL + 1.0;
         assert!(sprints(&bot.think(&v)), "carries on to the tail");
-        v.sprint_room = 100.0;
+        v.sprint_room = SPRINT_TAIL - 1.0;
         assert!(!sprints(&bot.think(&v)), "stops short of the end");
         v.sprinting = false;
         v.sprint_room = 600.0;
