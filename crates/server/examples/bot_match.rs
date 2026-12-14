@@ -269,6 +269,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "each phase's times, or its instructions",
     ),
     (
+        "TICKDUMP",
+        "",
+        Kind::Text,
+        "with TICKSTATS, a directory for each tick's phases",
+    ),
+    (
         "SPIKE_MS",
         "",
         Kind::Ms,
@@ -1019,10 +1025,14 @@ impl Tally {
 /// beside each other share the CPUs. `TICKSTATS=insns` counts each phase's
 /// user-space instructions instead (`tick_profile::enable_insns`), printed
 /// in the same columns as millions, and a tick as the sum of its top-level
-/// phases: the number to compare on a loaded machine.
+/// phases: the number to compare on a loaded machine. `TICKDUMP=<dir>`
+/// also writes every counted tick to `<map>_<gametype>_s<seed>.tsv`
+/// there: the tick, its total and each phase, a column each.
 #[derive(Default)]
 struct TickStats {
     insns: bool,
+    /// The tick of each entry of [`Self::ms`].
+    ticks: Vec<usize>,
     ms: Vec<f32>,
     /// Each phase's time per counted tick, 0 where it did not run.
     phases: BTreeMap<&'static str, Vec<f32>>,
@@ -1062,6 +1072,7 @@ impl TickStats {
             ms
         };
         let n = self.ms.len();
+        self.ticks.push(tick);
         self.ms.push(ms);
         for (name, d, _) in phases {
             let v = self.phases.entry(name).or_default();
@@ -1081,6 +1092,20 @@ impl TickStats {
             .unwrap_or(0.0)
     }
 
+    /// [`Self::print`]'s `TICKDUMP` file.
+    fn dump(&self, path: &std::path::Path) {
+        use std::io::Write;
+        let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("TICKDUMP"));
+        let names: Vec<&str> = self.phases.keys().copied().collect();
+        writeln!(f, "tick\ttotal\t{}", names.join("\t")).expect("TICKDUMP");
+        for (i, (tick, ms)) in self.ticks.iter().zip(&self.ms).enumerate() {
+            let row: Vec<String> = (self.phases.values())
+                .map(|v| format!("{:.3}", v.get(i).copied().unwrap_or(0.0)))
+                .collect();
+            writeln!(f, "{tick}\t{ms:.3}\t{}", row.join("\t")).expect("TICKDUMP");
+        }
+    }
+
     fn print(&self, map: &str, gametype: &str, seed: u64) {
         let n = self.ms.len();
         if self.insns {
@@ -1095,6 +1120,9 @@ impl TickStats {
             self.worst.1,
             self.worst.2,
         );
+        if let Ok(dir) = crate::knob("TICKDUMP") {
+            self.dump(&std::path::Path::new(&dir).join(format!("{map}_{gametype}_s{seed}.tsv")));
+        }
         let mut rows: Vec<(&str, f32, [f32; 3])> = self
             .phases
             .iter()
