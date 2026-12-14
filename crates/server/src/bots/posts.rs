@@ -68,6 +68,12 @@ const ZONE: f32 = 2.0;
 const RADIO: f32 = 3.0;
 
 impl Key {
+    /// Round the anchor, an outpost or the circuit (`bot_match`'s still split).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn hold(&self) -> Hold {
+        self.hold
+    }
+
     /// The point of a [`Anchor::Ring`]'s key, `None` for another kind.
     fn ring_at(&self) -> Option<[f32; 3]> {
         let f = |i: usize| f32::from_bits(self.anchor[i]);
@@ -1252,9 +1258,10 @@ pub struct Peek {
 /// cell off it, inside [`ARRIVE`].
 pub const ON_NODE: f32 = 16.0;
 /// A corner guard holds its step out this long, and its post between,
-/// ms (least, most), each from reaching the spot.
+/// ms (least, most), each from reaching the spot: about as long out as
+/// back.
 pub const PEEK_OUT_MS: (i32, i32) = (1000, 3000);
-pub const PEEK_BACK_MS: (i32, i32) = (2000, 6000);
+pub const PEEK_BACK_MS: (i32, i32) = (1000, 3000);
 /// A spot not reached in this long starts its hold where the body is.
 const PEEK_WALK_MS: i32 = 1500;
 /// The salt of the peek's draws.
@@ -1307,9 +1314,9 @@ pub fn draw(slot: usize, round: u32, turn: u32) -> u64 {
 
 /// With `Bot::patrol` on, a guard holds a post this long, ms, plus an
 /// exponential tail of mean [`PATROL_HOLD_MEAN_MS`], all of it at most
-/// [`PATROL_HOLD_MAX_MS`] ([`patrol_hold`]).
+/// [`PATROL_HOLD_MAX_MS`] ([`patrol_hold`]): a median of about 4 s.
 pub const PATROL_HOLD_MIN_MS: i32 = 3000;
-const PATROL_HOLD_MEAN_MS: f64 = 5000.0;
+const PATROL_HOLD_MEAN_MS: f64 = 1500.0;
 pub const PATROL_HOLD_MAX_MS: i32 = 20_000;
 /// On patrol, the next post stands on the last one's lane within this.
 pub const PATROL_REACH: f32 = 600.0;
@@ -2558,7 +2565,7 @@ mod tests {
     }
 
     /// A guard dealt a corner post stands on it, then by turns steps out
-    /// for 1-3 s and back for 2-6 s, each hold from reaching the spot; the
+    /// for 1-3 s and back for 1-3 s, each hold from reaching the spot; the
     /// draws differ spell to spell.
     #[test]
     fn a_corner_guard_steps_out_and_back() {
@@ -2960,8 +2967,8 @@ mod tests {
         .1
     }
 
-    /// Patrol holds: never under 3 s or over 20 s, the median a little
-    /// over 6 s, and a tail past 12 s.
+    /// Patrol holds: never under 3 s or over 20 s, the median about 4 s,
+    /// and a tail past 7 s.
     #[test]
     fn patrol_holds_follow_a_long_tail() {
         let mut h: Vec<i32> = (0..1000).map(|t| patrol_hold(draw(3, 7, t))).collect();
@@ -2970,8 +2977,8 @@ mod tests {
                 .all(|x| (PATROL_HOLD_MIN_MS..=PATROL_HOLD_MAX_MS).contains(x))
         );
         h.sort();
-        assert!((5000..=8000).contains(&h[500]), "median {}", h[500]);
-        assert!(h[950] > 12_000, "95th {}", h[950]);
+        assert!((3800..=4400).contains(&h[500]), "median {}", h[500]);
+        assert!(h[950] > 7000, "95th {}", h[950]);
         // Guards dealt their first posts together leave them apart.
         let posts = [laned(0.0, 0.0, NO_LANE, 1.0)];
         let rules = Rules {

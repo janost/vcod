@@ -2046,11 +2046,6 @@ mod tests {
                 })
             })
             .expect("a node with a floor 600 off in sight");
-        level.rt.with_host(|host, _| {
-            let ammo = &mut host.clients[foe].ammo;
-            ammo.clip.iter_mut().for_each(|c| *c = 0);
-            ammo.ammo.iter_mut().for_each(|a| *a = 0);
-        });
         let pin = |sv: &mut crate::cod2::Cod2Server, slot: usize, to: Vec3| {
             let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
             p.ps.origin = to + Vec3::Z;
@@ -2058,6 +2053,12 @@ mod tests {
         };
         for k in 0..400 {
             tick += 1;
+            // Dried every tick: the foe rearmed once and shot the thrower dead mid-throw.
+            sv.level_mut().unwrap().rt.with_host(|host, _| {
+                let ammo = &mut host.clients[foe].ammo;
+                ammo.clip.iter_mut().for_each(|c| *c = 0);
+                ammo.ammo.iter_mut().for_each(|a| *a = 0);
+            });
             pin(&mut sv, foe, to);
             if k < 40 {
                 pin(&mut sv, thrower, from);

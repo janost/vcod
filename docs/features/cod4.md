@@ -490,6 +490,8 @@ menus and play with vcod's shared bot brain
 - Man a SAW covering a lane enemies use; throw a live frag at their feet
   back.
 - See an enemy only past every car that would stop the round.
+- Guards patrol covered posts round an objective and glance at the other
+  ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - `addbot`, `removebot` (`kickbot`), `listbots` and the `vc_bot_*`
   cvars work as on CoD1.
 

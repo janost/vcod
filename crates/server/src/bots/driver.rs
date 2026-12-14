@@ -118,6 +118,31 @@ pub(crate) struct BotDriver {
 }
 
 impl BotDriver {
+    /// `bot_match`'s still split for `slot`'s bot ([`Bot::why`]), a post
+    /// held split by the deal: round the objective, an outpost, the
+    /// circuit, and on a corner post whether it stands stepped out.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn still_why(&self, slot: usize) -> &'static str {
+        use super::posts::{Hold, PostClass};
+        let Some(b) = self.bots.get(&slot) else {
+            return "none";
+        };
+        let why = b.why();
+        let Some(h) = self.posts.held.get(&slot).filter(|_| why == "post") else {
+            return why;
+        };
+        let corner = matches!(h.post.class, Some(PostClass::Corner { .. }));
+        match (h.key.hold(), corner, h.peek.out) {
+            (Hold::Inner, false, _) => "post inner",
+            (Hold::Inner, true, false) => "post inner corner",
+            (Hold::Inner, true, true) => "post inner corner out",
+            (Hold::Outer, false, _) => "post outer",
+            (Hold::Outer, true, false) => "post outer corner",
+            (Hold::Outer, true, true) => "post outer corner out",
+            (Hold::Circuit, _, _) => "post circuit",
+        }
+    }
+
     /// Drops what the driver keeps for `slot`'s bot: its brain and every
     /// entry by its slot. Every field is named, so a new one is placed.
     pub(crate) fn forget(&mut self, slot: usize) {

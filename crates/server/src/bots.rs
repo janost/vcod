@@ -233,6 +233,11 @@ pub enum Goal {
     Away([f32; 3]),
 }
 
+/// `bot_match`'s `STILL_BY`: each think records [`Bot::why`]; off, the
+/// think spends nothing on it.
+#[cfg(any(test, feature = "testing"))]
+pub static STILL_BY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub struct Bot {
     pub name: String,
     shoot: bool,
@@ -309,7 +314,7 @@ pub struct Bot {
     pub ctf_near: bool,
     /// A near miss ([`BotView::near_miss`]) makes it duck where it stands,
     /// turn its watch to the shooter and leave the outpost it holds
-    /// ([`Bot::hear_near_miss`]); off by default (a `bot_match` arm).
+    /// ([`Bot::hear_near_miss`]); a `bot_match` arm.
     pub duck: bool,
     /// Ticks left on a near miss's crouch, and its look: the shooter's
     /// bearing and the ticks left.
@@ -320,14 +325,13 @@ pub struct Bot {
     /// With [`Self::tactics`], a side's guards are dealt cover posts
     /// ([`posts::Posts::covers`]): they crouch only hull down, watch the
     /// nearest way in, and step out from a corner and back
-    /// ([`posts::peek`]); off, today's posts (a `bot_match` arm, off by
-    /// default).
+    /// ([`posts::peek`]); off, the plain posts (a `bot_match` arm).
     pub posts: bool,
     /// With [`Self::tactics`], a side's guards patrol: drawn holds
     /// ([`posts::patrol_hold`]), the next post on the same lane walked at
     /// walk pace, glances off the watch ([`Bot::patrol_watch`]), and the
     /// spare far guards on a circuit ([`posts::deal_circuit`]); off,
-    /// today's holds and watch (a `bot_match` arm, off by default).
+    /// the plain holds and watch (a `bot_match` arm).
     pub patrol: bool,
     /// The point its objective centres on, read at the top of the last
     /// think ([`Bot::objective_point`]).
@@ -615,6 +619,9 @@ pub struct Bot {
     /// The target last dropped or replaced: its slot, its aim error then,
     /// and the ticks since ([`Bot::track`]).
     prior: Option<(usize, f32, u32)>,
+    /// What the last think's goal came from ([`Bot::why`]).
+    #[cfg(any(test, feature = "testing"))]
+    why: &'static str,
 }
 
 impl Bot {
@@ -640,12 +647,12 @@ impl Bot {
             ctf_watch: false,
             ctf_close: false,
             ctf_near: false,
-            duck: false,
+            duck: true,
             duck_ticks: 0,
             duck_look: None,
             stood: false,
-            posts: false,
-            patrol: false,
+            posts: true,
+            patrol: true,
             anchor: None,
             guarded: None,
             exposure: None,
@@ -753,6 +760,8 @@ impl Bot {
             fired: false,
             line_blocked: false,
             prior: None,
+            #[cfg(any(test, feature = "testing"))]
+            why: "",
             team: team.to_string(),
             rng: seed | 1,
             retreat_on: true,
@@ -885,6 +894,102 @@ impl Bot {
         Goal::Roam
     }
 
+    /// `bot_match`'s still split: what the last think's goal came from, in
+    /// [`Self::goal_any`]'s order, a near miss's crouch and an unstick
+    /// spell over it. A post held reads `post`, which the driver splits by
+    /// kind (`BotDriver::still_why`). Recorded only with [`STILL_BY`] on.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn why(&self) -> &'static str {
+        self.why
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    fn why_of(&self, view: &BotView) -> &'static str {
+        if view.dead || !view.playing || !matches!(self.stage, Stage::Wander) {
+            return "stage";
+        }
+        if self.objective_busy(view) {
+            return "plant or defuse";
+        }
+        if self.duck_ticks > 0 {
+            return "duck";
+        }
+        if self.unstick_ticks > 0 {
+            return "unstick";
+        }
+        if view.give_way.is_some() {
+            return "give way";
+        }
+        if self.forced.is_some() {
+            return "forced";
+        }
+        if view.frag_near.is_some()
+            || Self::blast_near(view)
+                .or_else(|| wreck_near(&view.wrecks, view.origin))
+                .is_some()
+        {
+            return "frag";
+        }
+        if self.start_held(view) {
+            return "start hold";
+        }
+        if self.holding_ahead() || self.carrying(view) {
+            return "carry";
+        }
+        if self.retreat_goal(view).is_some() {
+            return "retreat";
+        }
+        if view.enemy.is_some() {
+            return if self.holds_cover() {
+                "enemy, cover"
+            } else {
+                "enemy"
+            };
+        }
+        if self.target.is_some() {
+            return "target";
+        }
+        if self.heal_goal(view).is_some() {
+            return "heal";
+        }
+        if self.vehicle_goal(view).is_some() || view.bel.is_some() {
+            return "other";
+        }
+        if let Some(t) = self.objective_target(view) {
+            if matches!(self.goal(view), Goal::Hold) && view.frag_wait.is_some() {
+                return "frag";
+            }
+            if view.lane.is_some() && self.lane_target(view) {
+                return "lane";
+            }
+            if let Some(p) = self.post(view, &t) {
+                return if Self::on_post(view, &p) {
+                    "post"
+                } else {
+                    "to post"
+                };
+            }
+            if Self::at_objective(view, &t) {
+                return match t {
+                    objective::ObjTarget::Defuse { .. } => "bomb",
+                    _ => "at objective",
+                };
+            }
+            return match t {
+                objective::ObjTarget::Defuse { .. } => "to bomb",
+                objective::ObjTarget::Guard { .. } => "to guard ring",
+                _ => "to objective",
+            };
+        }
+        if self.recall_goal(view).is_some() {
+            return "recall";
+        }
+        if view.post.is_some() {
+            return "roam post";
+        }
+        "roam"
+    }
+
     /// The `kill` [`Bot::think`] asked for, once.
     pub(crate) fn take_kill(&mut self) -> Option<Respawn> {
         self.kill.take()
@@ -947,6 +1052,10 @@ impl Bot {
         self.exposure = view.exposure;
         self.heal_at = view.survive.heal;
         self.stood = false;
+        #[cfg(any(test, feature = "testing"))]
+        if STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
+            self.why = self.why_of(view);
+        }
         self.hear_near_miss(view);
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);

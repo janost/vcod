@@ -107,6 +107,12 @@ impl<G> GameBots<G> {
         &mut self.driver.bots
     }
 
+    /// `bot_match`'s still split for `slot`'s bot (`Server::bot_still_why`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn still_why(&self, slot: usize) -> &'static str {
+        self.driver.still_why(slot)
+    }
+
     /// `bot_match`'s cue counts (`Server::bot_cue_tally`).
     pub fn cue_tally(&self) -> [(u32, u32, u64); 2] {
         self.driver.posts.cue_tally()

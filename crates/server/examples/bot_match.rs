@@ -52,7 +52,8 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `PATROL=` turn on rules that are off by default.
+//! allies'. `ESCORT=` to `NEAROUT=` turn on rules that are off by default;
+//! `POSTS=`, `DUCK=` and `PATROL=` are on unless set to `none`.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.
@@ -288,6 +289,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "print stalled bot samples to stderr",
     ),
     (
+        "STILL_BY",
+        "0",
+        Kind::Flag,
+        "an `obj <side> still by` line a match: near-objective ticks and still ticks per brain state",
+    ),
+    (
         "REDRAW",
         "0",
         Kind::Flag,
@@ -346,19 +353,9 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("WATCH", "off", Kind::Arm, "off unless set"),
     ("CLOSE", "off", Kind::Arm, "off unless set"),
     ("NEAROUT", "off", Kind::Arm, "off unless set"),
-    ("POSTS", "off", Kind::Arm, "off unless set: cover posts"),
-    (
-        "DUCK",
-        "off",
-        Kind::Arm,
-        "off unless set: a near miss ducks the bot",
-    ),
-    (
-        "PATROL",
-        "off",
-        Kind::Arm,
-        "off unless set: patrol, glances, circuit",
-    ),
+    ("POSTS", "all", Kind::Arm, "cover posts"),
+    ("DUCK", "all", Kind::Arm, "a near miss ducks the bot"),
+    ("PATROL", "all", Kind::Arm, "patrol, glances, circuit"),
 ];
 
 /// The command line: the `KEY=VALUE` knobs and the seeds.
@@ -1536,6 +1533,11 @@ fn install_trace(game: &str, map: &str, gametype: &str, seed: u64) {
     }
 }
 
+/// `STILL_BY=1`: print each side's still split by brain state.
+fn still_by() -> bool {
+    knob("STILL_BY").as_deref() == Ok("1")
+}
+
 /// A bot-tick is near its objective within this of the point the
 /// objective centres on (`Bot::objective_point`).
 const OBJ_NEAR: f32 = 800.0;
@@ -1553,9 +1555,15 @@ const WAY_NEAR: f32 = 200.0;
 /// Bot-ticks in a minute (50 ms frames).
 const TICKS_PER_MIN: f64 = 1200.0;
 
-/// A bot's objective point, exposure, cover hold and guarded point, as
-/// [`ObjSample`] takes them.
-type ObjInfo = (Option<[f32; 3]>, Option<[f32; 2]>, bool, Option<[f32; 3]>);
+/// A bot's objective point, exposure, cover hold, guarded point and
+/// brain state, as [`ObjSample`] takes them.
+type ObjInfo = (
+    Option<[f32; 3]>,
+    Option<[f32; 2]>,
+    bool,
+    Option<[f32; 3]>,
+    &'static str,
+);
 
 /// One playing bot's tick for [`ObjSpread`]: slot, team, feet, its
 /// objective's point, the share of that objective's ways in that see it,
@@ -1572,6 +1580,8 @@ struct ObjSample {
     guard: Option<[f32; 3]>,
     /// The ways in of its objective (`Server::bot_objective_ways`).
     ways: Vec<[f32; 3]>,
+    /// The brain's state (`Server::bot_still_why`), for `STILL_BY`.
+    why: &'static str,
 }
 
 /// The playing bot-ticks near their objective:
@@ -1611,6 +1621,9 @@ struct ObjSpread {
     cues: u64,
     backs: u64,
     back_ms: u64,
+    /// Per brain state ([`ObjSample::why`]): bot-ticks near the objective
+    /// and those of them standing still.
+    still_by: BTreeMap<&'static str, [u64; 2]>,
 }
 
 impl ObjSpread {
@@ -1633,6 +1646,11 @@ impl ObjSpread {
         self.cues += o.cues;
         self.backs += o.backs;
         self.back_ms += o.back_ms;
+        for (k, v) in &o.still_by {
+            let e = self.still_by.entry(k).or_default();
+            e[0] += v[0];
+            e[1] += v[1];
+        }
     }
 
     /// A match's cue counts for one side, off the driver at its end.
@@ -1725,9 +1743,12 @@ impl ObjSpread {
                 o.walked += f64::from(dist(from, x.at));
             }
             let t = &trail[&x.slot];
-            o.still += u64::from(
-                t.len() > STILL_TICKS && dist(t[t.len() - 1 - STILL_TICKS], x.at) < STILL_RADIUS,
-            );
+            let still =
+                t.len() > STILL_TICKS && dist(t[t.len() - 1 - STILL_TICKS], x.at) < STILL_RADIUS;
+            o.still += u64::from(still);
+            let by = o.still_by.entry(x.why).or_default();
+            by[0] += 1;
+            by[1] += u64::from(still);
             if let Some([e, body]) = x.exposure {
                 o.exposed_ticks += 1;
                 o.exposure += f64::from(e);
@@ -1761,6 +1782,14 @@ impl ObjSpread {
             self.backs,
             self.back_ms as f64 / 1000.0 / self.backs.max(1) as f64,
         )
+    }
+
+    /// `STILL_BY`'s line: `state ticks/still` per brain state, `;` apart.
+    fn still_by_line(&self) -> String {
+        let parts: Vec<String> = (self.still_by.iter())
+            .map(|(k, v)| format!("{k} {}/{}", v[0], v[1]))
+            .collect();
+        format!("still by {}", parts.join("; "))
     }
 }
 
@@ -1851,6 +1880,7 @@ impl Rounds {
 
 fn main() {
     print_knobs();
+    vcod_server::bots::STILL_BY.store(still_by(), std::sync::atomic::Ordering::Relaxed);
     let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
     if env("GAME", "cod1") == "cod2" {
         return cod2::main();
@@ -2010,6 +2040,9 @@ fn main() {
         );
         for (k, o) in &m.obj {
             println!("{} seed {}: obj {k} {}", m.map, m.seed, o.line());
+            if still_by() {
+                println!("{} seed {}: obj {k} {}", m.map, m.seed, o.still_by_line());
+            }
         }
         if m.by_arm.len() > 1 {
             let k: BTreeMap<&str, u32> = m
@@ -2429,16 +2462,14 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("NEAROUT") {
                 sv.test_bot_ctf_near(slot, nearout.on(team, seed));
             }
-            // The cover deal: off by default too.
-            if given("POSTS") {
+            // The cover deal, the near-miss reaction and patrol: on unless set.
+            if posts != Arm::All {
                 sv.test_bot_posts(slot, posts.on(team, seed));
             }
-            // The near-miss reaction, off by default.
-            if given("DUCK") {
+            if duck != Arm::All {
                 sv.test_bot_duck(slot, duck.on(team, seed));
             }
-            // Patrol: off by default too.
-            if given("PATROL") {
+            if patrol != Arm::All {
                 sv.test_bot_patrol(slot, patrol.on(team, seed));
             }
         }
@@ -2893,6 +2924,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     cover: b.holds_cover,
                     guard: b.guard,
                     ways: sv.bot_objective_ways(s),
+                    why: sv.bot_still_why(s),
                 })
             })
             .collect();
@@ -3857,6 +3889,9 @@ mod cod2 {
             println!("{} seed {}: ticks {} {}", m.map, m.seed, m.ticks, line(m));
             for (k, t) in &m.obj {
                 println!("{} seed {}: obj {k} {}", m.map, m.seed, t.line());
+                if super::still_by() {
+                    println!("{} seed {}: obj {k} {}", m.map, m.seed, t.still_by_line());
+                }
             }
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
@@ -4105,7 +4140,7 @@ mod cod2 {
                     bot.ctf_near = tried[5];
                 }
             }
-            // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
+            // `POSTS=`: the cover deal, on unless set; an arm as on CoD1,
             // read per bot off its team (in `dm` its slot).
             if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
@@ -4118,7 +4153,7 @@ mod cod2 {
                     bot.posts = arm.on(side, seed);
                 }
             }
-            // `PATROL=`: patrol, off by default; an arm as `POSTS=`.
+            // `PATROL=`: patrol, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("PATROL"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -4130,7 +4165,7 @@ mod cod2 {
                     bot.patrol = arm.on(side, seed);
                 }
             }
-            // `DUCK=`: the near-miss reaction, off by default; an arm as `POSTS=`.
+            // `DUCK=`: the near-miss reaction, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("DUCK"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -4247,8 +4282,8 @@ mod cod2 {
             // a cover spot (`ObjSpread`).
             let objinfo: HashMap<usize, super::ObjInfo> = sv
                 .bots_mut()
-                .map(|b| {
-                    b.bots()
+                .map(|g| {
+                    g.bots()
                         .iter()
                         .map(|(s, b)| {
                             let info = (
@@ -4256,6 +4291,7 @@ mod cod2 {
                                 b.exposure(),
                                 b.holds_cover(),
                                 b.guard_point(),
+                                g.still_why(*s),
                             );
                             (*s, info)
                         })
@@ -4267,7 +4303,7 @@ mod cod2 {
                 .iter()
                 .filter_map(|&s| {
                     let p = level.players.get(s)?.as_ref()?;
-                    let (point, exposure, cover, guard) = *objinfo.get(&s)?;
+                    let (point, exposure, cover, guard, why) = *objinfo.get(&s)?;
                     let team = teams.get(&s)?.clone();
                     (level.playing(s) && p.ps.pm_type == 0 && (team == "axis" || team == "allies"))
                         .then(|| super::ObjSample {
@@ -4279,6 +4315,7 @@ mod cod2 {
                             cover,
                             guard,
                             ways: Vec::new(),
+                            why,
                         })
                 })
                 .collect();
@@ -4994,6 +5031,9 @@ mod cod4 {
         for m in &results {
             for (k, o) in &m.obj {
                 println!("{} seed {}: obj {k} {}", m.map, m.seed, o.line());
+                if super::still_by() {
+                    println!("{} seed {}: obj {k} {}", m.map, m.seed, o.still_by_line());
+                }
                 all_obj.entry(k.clone()).or_default().add(o);
             }
             for l in m.log.iter().chain(&m.levels) {
@@ -5236,7 +5276,7 @@ mod cod4 {
                     bot.ctf_near = tried[5];
                 }
             }
-            // `POSTS=`: the cover deal, off by default; an arm as on CoD1,
+            // `POSTS=`: the cover deal, on unless set; an arm as on CoD1,
             // read per bot off its team (in `dm` its slot).
             if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
@@ -5249,7 +5289,7 @@ mod cod4 {
                     bot.posts = arm.on(side, seed);
                 }
             }
-            // `PATROL=`: patrol, off by default; an arm as `POSTS=`.
+            // `PATROL=`: patrol, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("PATROL"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -5261,7 +5301,7 @@ mod cod4 {
                     bot.patrol = arm.on(side, seed);
                 }
             }
-            // `DUCK=`: the near-miss reaction, off by default; an arm as `POSTS=`.
+            // `DUCK=`: the near-miss reaction, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("DUCK"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -5347,8 +5387,8 @@ mod cod4 {
             // a cover spot (`ObjSpread`).
             let objinfo: HashMap<usize, super::ObjInfo> = sv
                 .bots_mut()
-                .map(|b| {
-                    b.bots()
+                .map(|g| {
+                    g.bots()
                         .iter()
                         .map(|(s, b)| {
                             let info = (
@@ -5356,6 +5396,7 @@ mod cod4 {
                                 b.exposure(),
                                 b.holds_cover(),
                                 b.guard_point(),
+                                g.still_why(*s),
                             );
                             (*s, info)
                         })
@@ -5400,7 +5441,7 @@ mod cod4 {
                 .iter()
                 .filter_map(|&s| {
                     let ps = level.pm_state(s)?;
-                    let (point, exposure, cover, guard) = *objinfo.get(&s)?;
+                    let (point, exposure, cover, guard, why) = *objinfo.get(&s)?;
                     let team = state.get(&s)?.1.clone();
                     (ps.pm_type == 0
                         && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
@@ -5415,6 +5456,7 @@ mod cod4 {
                             cover,
                             guard,
                             ways: Vec::new(),
+                            why,
                         })
                 })
                 .collect();
@@ -5644,6 +5686,7 @@ mod tests {
             cover: false,
             guard: None,
             ways: Vec::new(),
+            why: "",
         }
     }
 
