@@ -1848,10 +1848,10 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
         .as_ref()
         .is_none_or(|(r, g, _)| *r != round || *g != gametype)
     {
-        let means = w.world().map_or_else(Default::default, |world| {
-            let prefixes = crate::nav::gametype_prefixes(game, &gametype);
-            crate::nav::SideMeans::of(&world.spawns, prefixes)
-        });
+        // No world yet (CoD4 builds its own on the first tick): try again.
+        let Some(world) = w.world() else { return };
+        let prefixes = crate::nav::gametype_prefixes(game, &gametype);
+        let means = crate::nav::SideMeans::of(&world.spawns, prefixes);
         w.driver_mut().enemy_spawns = Some((round, gametype, means));
     }
     let Some((_, _, means)) = w.driver().enemy_spawns.as_ref() else {
