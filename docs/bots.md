@@ -122,9 +122,16 @@ long it remembers a lost enemy, how far it hears and how wide it sees:
 - A UO vehicle's guns react and miss by the same numbers, the vehicle's
   speed counting for the bot's run, so a higher level kills more from a
   machine gun seat.
-- Otherwise the levels change only these numbers. Routes, objective
-  play and choices are the same at every level: an expert is faster and
-  sharper, not smarter.
+- Easy also makes mistakes that the levels from normal up do not. It
+  repeats a peek from the spot and pose of its last one 60% of the time,
+  where a wary bot takes the spot's other way out. Half the time a clip
+  drops under half in a fight, it reloads in the open with the enemy in
+  sight. It turns its walking view to a heard noise about 0.4 s late.
+  Between easy and normal these scale with the level: at 0.5, half as
+  often and half as late.
+- Otherwise the levels change only these numbers. Routes and objective
+  play are the same at every level: an expert is faster and sharper, not
+  smarter.
 - `vc_bot_skill` changes every bot without its own level at once,
   mid-fight included. To mix levels, give each `addbot` its own:
 
@@ -250,7 +257,8 @@ takes over, and the bot goes back to the objective after the fight. A
 team spreads its bots over different routes.
 Guards take their own posts round an objective, most of them farther out
 on the ways in, and half walk back in when it comes under attack. No post stands where a guard's body would close a
-door or a corridor one body wide.
+door or a corridor one body wide, though a corner guard's step out can,
+for the 1 to 3 s it stands there.
 A post has cover. A guard crouches there only where it still sees its
 way in over the cover, and at a corner it steps out to look and back in.
 Guards do not stand still for long: each holds a post for a few seconds,
