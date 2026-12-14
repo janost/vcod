@@ -24,6 +24,14 @@ use crate::server::bot_admin;
 use crate::world::World;
 
 impl Cod2Server {
+    /// Test-facing: the guard posts' builds for every anchor asked for,
+    /// made again and timed: name, ms, instructions, traces, posts, digest
+    /// (`bots::posts::build_times`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_post_build_times(&self) -> Vec<(String, f64, u64, u64, usize, u64)> {
+        crate::bots::driver::post_build_times(self)
+    }
+
     /// The bots' pass (lnxded 0x8096952) for `addTestClient`'s clients:
     /// each in slot order draws its random cmd and, active, thinks on it
     /// (`SV_ClientThink` 0x8090dac).

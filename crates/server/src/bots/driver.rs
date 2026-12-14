@@ -345,6 +345,18 @@ pub(crate) enum Joining {
     Entering,
 }
 
+/// Test-facing: every anchor the posts were asked for since the graph
+/// was built, its builds made again and timed (`posts::build_times`).
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn post_build_times(w: &impl BotWorld) -> Vec<(String, f64, u64, u64, usize, u64)> {
+    let d = w.driver();
+    let (Some(g), Some(world)) = (d.nav.as_ref(), w.world()) else {
+        return Vec::new();
+    };
+    let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+    super::posts::build_times(g, &clear, &d.posts.anchors)
+}
+
 /// What a game lends the driver for one tick. Each method is a read or a
 /// write the driver makes at one point of the tick, and the driver keeps
 /// that order (docs/dev/traps.md, "Bots"): a call moved across another changes

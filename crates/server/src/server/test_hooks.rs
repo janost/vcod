@@ -1203,6 +1203,14 @@ impl Server {
             .collect()
     }
 
+    /// Test-facing: the guard posts' builds for every anchor asked for,
+    /// made again and timed: name, ms, instructions, traces, posts, digest
+    /// (`bots::posts::build_times`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_post_build_times(&self) -> Vec<(String, f64, u64, u64, usize, u64)> {
+        crate::bots::driver::post_build_times(self)
+    }
+
     /// Read-only, for `bot_match`: the ways in (`Survey::ways`, feet) of the
     /// objective a bot guards or attacks, from the posts' cache. Empty with
     /// no objective or no survey.
