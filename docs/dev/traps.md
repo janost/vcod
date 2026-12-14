@@ -509,6 +509,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   returns it from anywhere and hunts its carrier. Waiting, two lone
   carriers each held the other's flag at home for good, and sent to the
   other's goal they swapped bases.
+- A near miss crouches only a body at rest, under 60 units/s
+  (`Bot::hear_near_miss`); a runner keeps its pace and only its standing
+  watch turns. Crouched on the run, bots under fire slowed in the
+  chokepoints a fight crossed, mp_arnhem's one-wide stair and mp_ship's
+  deck ladders and bow ramp, and the teammates behind them jammed there:
+  over 480 `tdm` matches on 1.1 and UO, stalled bot-ticks went 138 to 645
+  with the duck on, eight matches over 25 against one. None of the stalled
+  bots was ducking in its own window; the jam came from the bots round it.
 - `Server::test_seed_rng` xors its seed into each later load's script seed
   (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
   bot tally draws its own spawns. A call after the load reseeds `rand()`
