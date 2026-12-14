@@ -1889,6 +1889,7 @@ impl Rounds {
 
 fn main() {
     print_knobs();
+    vcod_server::bots::STILL_BY.store(still_by(), std::sync::atomic::Ordering::Relaxed);
     let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
     if env("GAME", "cod1") == "cod2" {
         return cod2::main();

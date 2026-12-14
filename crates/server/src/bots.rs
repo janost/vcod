@@ -231,6 +231,11 @@ pub enum Goal {
     Away([f32; 3]),
 }
 
+/// `bot_match`'s `STILL_BY`: each think records [`Bot::why`]; off, the
+/// think spends nothing on it.
+#[cfg(any(test, feature = "testing"))]
+pub static STILL_BY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub struct Bot {
     pub name: String,
     shoot: bool,
@@ -891,7 +896,7 @@ impl Bot {
     /// `bot_match`'s still split: what the last think's goal came from, in
     /// [`Self::goal_any`]'s order, a near miss's crouch and an unstick
     /// spell over it. A post held reads `post`, which the driver splits by
-    /// kind (`BotDriver::still_why`).
+    /// kind (`BotDriver::still_why`). Recorded only with [`STILL_BY`] on.
     #[cfg(any(test, feature = "testing"))]
     pub fn why(&self) -> &'static str {
         self.why
@@ -1047,7 +1052,7 @@ impl Bot {
         self.heal_at = view.survive.heal;
         self.stood = false;
         #[cfg(any(test, feature = "testing"))]
-        {
+        if STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
             self.why = self.why_of(view);
         }
         self.hear_near_miss(view);
