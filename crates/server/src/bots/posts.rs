@@ -265,30 +265,57 @@ impl Survey {
 }
 
 /// Path lengths from `start` along the graph's edges (no risky edge), out
-/// to `far`; unreached nodes left out.
-fn flood(g: &NavGraph, start: u32, far: f32) -> BTreeMap<u32, f32> {
-    let mut cost: BTreeMap<u32, f32> = BTreeMap::new();
-    let mut open = BinaryHeap::new();
-    cost.insert(start, 0.0);
-    open.push((Reverse(0u32), start));
-    while let Some((Reverse(c), n)) = open.pop() {
-        let here = cost[&n];
-        if c as f32 > here + 1.0 {
-            continue;
+/// to `far`: the reached nodes in node order with their lengths, as
+/// [`flood_tree`]'s. The lengths live in a per-thread array kept across
+/// calls, so a flood that meets a small part of a large graph costs what
+/// it meets.
+fn flood(g: &NavGraph, start: u32, far: f32) -> Vec<(u32, f32)> {
+    FLOODED.with_borrow_mut(|(cost, stamps, walk)| {
+        if stamps.len() < g.nodes.len() {
+            stamps.resize(g.nodes.len(), 0);
+            cost.resize(g.nodes.len(), 0.0);
         }
-        let p = g.nodes[n as usize];
-        for m in g.next(n) {
-            if g.has(n, m, |k| k.risky) {
+        *walk = walk.wrapping_add(1);
+        if *walk == 0 {
+            stamps.fill(0);
+            *walk = 1;
+        }
+        let walk = *walk;
+        let mut reached = vec![start];
+        let mut open = BinaryHeap::new();
+        (cost[start as usize], stamps[start as usize]) = (0.0, walk);
+        open.push((Reverse(0u32), start));
+        while let Some((Reverse(c), n)) = open.pop() {
+            let here = cost[n as usize];
+            if c as f32 > here + 1.0 {
                 continue;
             }
-            let next = here + p.distance(g.nodes[m as usize]);
-            if next <= far && cost.get(&m).is_none_or(|c| next < *c) {
-                cost.insert(m, next);
-                open.push((Reverse(next as u32), m));
+            let p = g.nodes[n as usize];
+            for m in g.next(n) {
+                if g.has(n, m, |k| k.risky) {
+                    continue;
+                }
+                let next = here + p.distance(g.nodes[m as usize]);
+                let m_ = m as usize;
+                if next <= far && (stamps[m_] != walk || next < cost[m_]) {
+                    if stamps[m_] != walk {
+                        reached.push(m);
+                    }
+                    (cost[m_], stamps[m_]) = (next, walk);
+                    open.push((Reverse(next as u32), m));
+                }
             }
         }
-    }
-    cost
+        reached.sort_unstable();
+        reached.into_iter().map(|n| (n, cost[n as usize])).collect()
+    })
+}
+
+thread_local! {
+    /// [`flood`]'s path lengths, the number of the flood that last met
+    /// each node, and the last flood's number.
+    static FLOODED: std::cell::RefCell<(Vec<f32>, Vec<u32>, u32)> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new(), 0)) };
 }
 
 /// Graph hops the way round a body at a post may take before the post
@@ -331,25 +358,50 @@ pub(crate) fn closes_way(g: &NavGraph, p: Vec3) -> bool {
     let Some(&first) = ends.first() else {
         return false;
     };
-    let mut seen = std::collections::BTreeSet::from([first]);
-    let mut met = 1;
-    let mut ring = vec![first];
-    for _ in 0..DETOUR_HOPS {
-        let mut next = Vec::new();
-        for &a in &ring {
-            for b in g.next(a) {
-                if !under(b) && cut.binary_search(&(a, b)).is_err() && seen.insert(b) {
-                    met += usize::from(ends.binary_search(&b).is_ok());
-                    next.push(b);
+    if ends.len() == 1 {
+        return false;
+    }
+    WALKED.with_borrow_mut(|(stamps, walk)| {
+        if stamps.len() < g.nodes.len() {
+            stamps.resize(g.nodes.len(), 0);
+        }
+        *walk = walk.wrapping_add(1);
+        if *walk == 0 {
+            stamps.fill(0);
+            *walk = 1;
+        }
+        let walk = *walk;
+        stamps[first as usize] = walk;
+        let mut met = 1;
+        let mut ring = vec![first];
+        for _ in 0..DETOUR_HOPS {
+            let mut next = Vec::new();
+            for &a in &ring {
+                for b in g.next(a) {
+                    // Met already is the common case: tested first.
+                    if stamps[b as usize] != walk
+                        && !under(b)
+                        && cut.binary_search(&(a, b)).is_err()
+                    {
+                        stamps[b as usize] = walk;
+                        met += usize::from(ends.binary_search(&b).is_ok());
+                        if met == ends.len() {
+                            return false;
+                        }
+                        next.push(b);
+                    }
                 }
             }
+            ring = next;
         }
-        if met == ends.len() {
-            return false;
-        }
-        ring = next;
-    }
-    met < ends.len()
+        met < ends.len()
+    })
+}
+
+thread_local! {
+    /// [`closes_way`]'s walk round: per node, the number of the walk that
+    /// last met it, and the last walk's number.
+    static WALKED: std::cell::RefCell<(Vec<u32>, u32)> = const { std::cell::RefCell::new((Vec::new(), 0)) };
 }
 
 /// Whether the flat segment `a`-`b` passes inside the square `half` round
@@ -378,18 +430,30 @@ fn seg_meets_square(a: glam::Vec2, b: glam::Vec2, c: glam::Vec2, half: f32) -> b
 /// The posts round `a` and its ways in, `clear` the shot trace's verdict
 /// on a segment. Floods the graph once from the anchor and traces each
 /// kept candidate against each way in: a few hundred traces, once per
-/// anchor and graph.
+/// anchor and graph. The driver's are [`Posts::survey`]'s.
+#[cfg(any(test, feature = "testing"))]
 pub fn survey(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> Survey {
+    survey_by(g, clear, &plain(g), a)
+}
+
+/// [`survey`], `closes` [`closes_way`] at a node.
+fn survey_by(
+    g: &NavGraph,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    closes: &dyn Fn(u32) -> bool,
+    a: &Anchor,
+) -> Survey {
     let Some(start) = g.nearest(a.start()) else {
         return Survey::default();
     };
     let reach = a.reach();
-    let cost = flood(g, start, reach + APPROACH_FAR);
+    let reached = flood(g, start, reach + APPROACH_FAR);
+    let cost = || reached.iter().copied();
     let centre = Vec3::from(a.centre());
     // The ways in: per bearing from the centre, the node nearest
     // `APPROACH_AT` past the reach along the graph.
     let mut ways: [Option<(f32, u32)>; SECTORS] = [None; SECTORS];
-    for (&n, &c) in &cost {
+    for (n, c) in cost() {
         if c < reach + APPROACH_NEAR {
             continue;
         }
@@ -408,19 +472,18 @@ pub fn survey(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> S
         .collect();
     let approaches: Vec<Vec3> = ways.iter().map(|w| *w + Vec3::Z * EYE_STAND).collect();
     // Candidates nearest along the graph first, thinned.
-    let mut near: Vec<(f32, u32)> = cost
-        .iter()
-        .filter(|(n, c)| {
-            let p = g.nodes[**n as usize];
-            a.holds(p) && **c <= (p - centre).truncate().length() * WALK_SLACK + g.spacing * 2.0
+    let mut near: Vec<(f32, u32)> = cost()
+        .filter(|&(n, c)| {
+            let p = g.nodes[n as usize];
+            a.holds(p) && c <= (p - centre).truncate().length() * WALK_SLACK + g.spacing * 2.0
         })
-        .map(|(n, c)| (*c, *n))
+        .map(|(n, c)| (c, n))
         .collect();
     near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
     let mut kept: Vec<Vec3> = Vec::new();
     for (_, n) in near {
         let p = g.nodes[n as usize];
-        if kept.iter().all(|k| k.distance(p) >= THIN) && !closes_way(g, p) {
+        if kept.iter().all(|k| k.distance(p) >= THIN) && !closes(n) {
             kept.push(p);
             if kept.len() >= MAX_POSTS {
                 break;
@@ -592,9 +655,9 @@ pub struct Outer {
     pub posts: Vec<Post>,
 }
 
-/// [`flood`] keeping each node's parent toward `start`: per node, its
-/// path length and parent, `None` unreached. Indexed by node rather than
-/// keyed in a map: the flood out to [`OUT_FLOOD`] meets most of a map.
+/// Path lengths from `start` along the graph's edges (no risky edge), out
+/// to `far`, with each node's parent toward `start`: per node, its path
+/// length and parent, `None` unreached.
 fn flood_tree(g: &NavGraph, start: u32, far: f32) -> Vec<Option<(f32, u32)>> {
     let mut cost: Vec<Option<(f32, u32)>> = vec![None; g.nodes.len()];
     let mut open = BinaryHeap::new();
@@ -728,16 +791,30 @@ fn lanes_of(g: &NavGraph, a: &Anchor, band: &Band) -> Lanes {
         lanes.push(path);
     }
     // Candidates per lane: nodes in the band beside its path, nearest the
-    // path first.
+    // path first. A node out of the box round the lane's band by more than
+    // `BESIDE` (and a unit for rounding) is not beside it.
+    let in_band: Vec<(u32, f32)> = flooded(&tree)
+        .filter(|(_, (c, _))| *c >= near && *c <= far)
+        .map(|(n, (c, _))| (n, c))
+        .collect();
     let mut candidates = Vec::new();
     for path in &lanes {
         let band: Vec<&(Vec3, f32)> = path
             .iter()
             .filter(|(_, c)| *c >= near * 0.5 && *c <= far + BESIDE)
             .collect();
-        let mut near: Vec<(f32, f32, u32)> = flooded(&tree)
-            .filter(|(_, (c, _))| *c >= near && *c <= far)
-            .filter_map(|(n, (c, _))| {
+        let pad = Vec3::splat(BESIDE + 1.0);
+        let (lo, hi) = band.iter().fold(
+            (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+            |(lo, hi), (q, _)| (lo.min(*q), hi.max(*q)),
+        );
+        let (lo, hi) = (lo - pad, hi + pad);
+        let mut near: Vec<(f32, f32, u32)> = (in_band.iter())
+            .filter(|&&(n, _)| {
+                let p = g.nodes[n as usize];
+                p.cmpge(lo).all() && p.cmple(hi).all()
+            })
+            .filter_map(|&(n, c)| {
                 let p = g.nodes[n as usize];
                 let off = band
                     .iter()
@@ -1629,8 +1706,8 @@ pub struct Posts {
     /// and the circuits ([`Self::circuit`]) under [`Hold::Circuit`], once
     /// a side with `Bot::patrol` on walks one.
     pub covers: Vec<(Key, Arc<[Post]>)>,
-    /// What the outposts' and cover builds learnt on this graph, which
-    /// the next build reads ([`Memo`]).
+    /// What the surveys', outposts' and cover builds learnt on this graph,
+    /// which the next build reads ([`Memo`]).
     memo: Memo,
     pub held: BTreeMap<usize, Held>,
     /// Per bot, the last exposure sample ([`Survey::exposure`]).
@@ -1665,6 +1742,15 @@ impl Posts {
     /// [`Self::tally`] as plain counts: cues, backs, ms to the first back.
     pub fn cue_tally(&self) -> [(u32, u32, u64); 2] {
         self.tally.map(|t| (t.cues, t.back, t.back_ms))
+    }
+
+    /// Forgets the memo's traces, ahead of a tick's builds: the shot trace
+    /// meets movers, world copies and vehicles, which may have moved since
+    /// the last tick's ([`Memo`]).
+    pub fn new_tick(&mut self) {
+        if !self.memo.traces.is_empty() {
+            self.memo.traces = Default::default();
+        }
     }
 
     /// Takes `old`'s surveys and outposts, for a level on the same map and
@@ -1729,7 +1815,9 @@ impl Posts {
         if let Some((_, s)) = self.surveys.iter().find(|(k, _)| *k == key) {
             return s.clone();
         }
-        let s = Arc::new(survey(g, clear, a));
+        let s = self.with_memo(g, clear, |clear, closes| {
+            Arc::new(survey_by(g, clear, closes, a))
+        });
         #[cfg(any(test, feature = "testing"))]
         {
             self.anchors.retain(|x| x.key() != key);
@@ -1881,8 +1969,9 @@ impl Posts {
     }
 
     /// `make` run with `clear` and [`closes_way`] read through
-    /// [`Self::memo`]: the cover deal's outposts, made after today's of
-    /// the same anchor, find most of their traces and ways there.
+    /// [`Self::memo`]: the cover deal's outposts, made in the tick today's
+    /// of the same anchor are, find most of their traces and ways there,
+    /// and a survey the ways a build before it met on the same ground.
     fn with_memo<T>(
         &mut self,
         g: &NavGraph,
@@ -1916,10 +2005,12 @@ impl Posts {
     }
 }
 
-/// The shot trace's verdicts by their segment's bits, [`closes_way`]'s by
-/// node, and the outposts' [`Lanes`], on one graph: all rest only on the
-/// graph and the world, so what is read here equals what would be made
-/// again, and a build makes the same lists with or without it.
+/// The shot trace's verdicts by their segment's bits, this tick's only
+/// ([`Posts::new_tick`]: the trace meets movers, world copies and vehicles,
+/// which move between ticks), and on one graph [`closes_way`]'s by node and
+/// the outposts' [`Lanes`], which rest only on the graph. What is read here
+/// equals what would be made again, so a build makes the same lists with or
+/// without it.
 #[derive(Default)]
 struct Memo {
     traces: std::collections::HashMap<[[u32; 3]; 2], bool>,
@@ -2813,6 +2904,20 @@ mod tests {
             &p.cover_inner(1, &g, &|_, _| true, &a, &s)
         ));
         assert!(!Arc::ptr_eq(&first, &out));
+    }
+
+    /// A trace kept on one tick is not read on the next: a wall that moved
+    /// in between (a mover, a world copy, a vehicle) is traced afresh.
+    #[test]
+    fn a_new_tick_traces_again() {
+        let g = Arc::new(plus());
+        let a = ring(400.0);
+        let wall = walled(Vec3::new(700.0, -100.0, 0.0), Vec3::new(710.0, 100.0, 50.0));
+        let fresh = cover_outer(&g, &wall, &a, &OUT_BAND);
+        let mut p = Posts::default();
+        p.outer(1, &g, &|_, _| true, &a, &OUT_BAND);
+        p.new_tick();
+        assert_eq!(*p.cover_outer(1, &g, &wall, &a, &OUT_BAND), *fresh);
     }
 
     /// A post at (`x`, `y`) on `lane`, watching 400 further along x.
