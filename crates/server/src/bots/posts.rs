@@ -1759,10 +1759,11 @@ impl Posts {
     }
 
     /// Whether a deal of `a` waits a tick for the lists in `need` not
-    /// made yet: one anchor's builds a tick, the first to make one taking
-    /// the tick, so a round's first deal spreads its builds over a tick an
-    /// anchor (an anchor's outposts and cover outposts share the tick's
-    /// traces).
+    /// made yet: one anchor's post lists a tick, the first to make one
+    /// taking the tick, so a round's first deal spreads its builds over a
+    /// tick an anchor (an anchor's outposts and cover outposts share the
+    /// tick's traces). Surveys take no tick: the ways in and exposure
+    /// need them at once.
     pub fn waits(&self, a: &Anchor, need: &[List]) -> bool {
         fn has<T>(v: &[(Key, T)], k: Key) -> bool {
             v.iter().any(|(x, _)| *x == k)
@@ -1770,7 +1771,6 @@ impl Posts {
         let key = a.key();
         let made = |l: &List| {
             match l {
-                List::Survey => has(&self.surveys, key),
                 List::Outer(b) => has(&self.outers, banded(key, b)),
                 List::CoverInner => has(&self.covers, key),
                 // Made only over outposts ([`Self::outer`]) to deal.
@@ -1846,7 +1846,6 @@ impl Posts {
         if let Some((_, s)) = self.surveys.iter().find(|(k, _)| *k == key) {
             return s.clone();
         }
-        self.made_for = Some(key);
         let s = self.with_memo(g, clear, |clear, closes| {
             Arc::new(survey_by(g, clear, closes, a))
         });
@@ -2075,11 +2074,9 @@ fn banded(mut key: Key, band: &Band) -> Key {
     key
 }
 
-/// A list [`Posts::waits`] checks is made: an anchor's survey, its
-/// outposts in a band, the cover deal's posts round it, its cover
-/// outposts in a band.
+/// A list [`Posts::waits`] checks is made: an anchor's outposts in a
+/// band, the cover deal's posts round it, its cover outposts in a band.
 pub enum List<'a> {
-    Survey,
     Outer(&'a Band),
     CoverInner,
     CoverOuter(&'a Band),
@@ -2924,8 +2921,9 @@ mod tests {
         }
     }
 
-    /// A tick makes one anchor's lists: the first build takes it, another
-    /// anchor's deal waits for the lists it lacks, never for those made.
+    /// A tick makes one anchor's post lists: the first build takes it,
+    /// another anchor's deal waits for the lists it lacks, never for those
+    /// made, and a survey takes no tick.
     #[test]
     fn a_tick_builds_one_anchors_lists() {
         let g = Arc::new(plus());
@@ -2936,24 +2934,25 @@ mod tests {
             inner: 48.0,
             outer: 400.0,
         };
+        let out = [List::Outer(&OUT_BAND)];
         let mut p = Posts::default();
         p.new_tick();
-        assert!(!p.waits(&b, &[List::Survey]), "a free tick");
         let s = p.survey(1, &g, &clear, &a);
-        assert!(p.waits(&b, &[List::Survey]));
-        assert!(!p.waits(&a, &[List::Survey, List::Outer(&OUT_BAND)]));
-        p.outer(1, &g, &clear, &a, &OUT_BAND);
-        p.new_tick();
         p.survey(1, &g, &clear, &b);
-        assert!(!p.waits(&a, &[List::Survey, List::Outer(&OUT_BAND)]));
+        assert!(!p.waits(&b, &out), "a survey takes no tick");
+        p.outer(1, &g, &clear, &a, &OUT_BAND);
+        assert!(p.waits(&b, &out));
+        assert!(!p.waits(&a, &[List::Outer(&OUT_BAND), List::CoverInner]));
+        p.new_tick();
+        p.outer(1, &g, &clear, &b, &OUT_BAND);
+        assert!(!p.waits(&a, &out), "made");
         assert!(p.waits(&a, &[List::CoverInner]));
         assert!(p.waits(&a, &[List::CoverOuter(&OUT_BAND)]));
         p.new_tick();
         p.cover_inner(1, &g, &clear, &a, &s);
         p.cover_outer(1, &g, &clear, &a, &OUT_BAND);
-        p.survey(1, &g, &clear, &ring(200.0));
-        let all = [List::CoverInner, List::CoverOuter(&OUT_BAND)];
-        assert!(!p.waits(&a, &all));
+        p.outer(1, &g, &clear, &ring(200.0), &OUT_BAND);
+        assert!(!p.waits(&a, &[List::CoverInner, List::CoverOuter(&OUT_BAND)]));
     }
 
     /// A cover deal's outposts made already are read back without their

@@ -785,8 +785,8 @@ pub(crate) const OBJ_NEAR: f32 = 800.0;
 /// objective ([`super::posts::assign_by`]), with team play and
 /// `Bot::tactics` on, and [`super::BotView::exposure`] for every bot
 /// near its objective. The surveys are made here, once per objective
-/// and graph, before any bot thinks, with each objective's lists one
-/// objective a tick ([`super::posts::Posts::waits`]). With `Bot::far` on, a side's guards
+/// and graph, before any bot thinks, and the posts' lists one objective a
+/// tick ([`super::posts::Posts::waits`]). With `Bot::far` on, a side's guards
 /// hold outposts on the ways in and its cues pull a share of them back
 /// ([`deal_far`]); `noises` and `on_side` are the tick's, for the cues.
 fn deal_posts<W: BotWorld>(
@@ -866,10 +866,6 @@ fn deal_posts<W: BotWorld>(
     for want in &wants {
         let (slot, team, a) = (want.slot, want.team, want.anchor);
         let key = a.key();
-        // Another anchor's builds took this tick: this want waits.
-        if kept.waits(&a, &[posts::List::Survey]) {
-            continue;
-        }
         let survey = kept.survey(graph, &g, &clear, &a);
         #[cfg(any(test, feature = "testing"))]
         kept.surveyed.insert(slot, survey.clone());
