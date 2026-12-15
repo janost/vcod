@@ -269,6 +269,8 @@ impl Bot {
         let foot = view.waypoint.filter(|w| {
             steering && view.stop && !view.on_ladder && (w[2] - view.origin[2]).abs() < CLIMB_HEIGHT
         });
+        // The walk took the view at once for its own need ([`Bot::path_view`]).
+        let mut path_need = false;
         let (mut pitch, mut yaw, mut forward) = match view.waypoint {
             // On guard: look about, feet still. On patrol the watch holds
             // its own yaw: the heading stays the walk's. A near miss's look
@@ -306,6 +308,7 @@ impl Bot {
             // held bots under a spar on mp_ship's ladders for good.
             _ if view.on_ladder => {
                 self.unstick_ticks = self.unstick_ticks.saturating_sub(1);
+                path_need = true;
                 (crate::nav::LADDER_PITCH, self.heading, 127)
             }
             // Just off the rungs, a spell or a wait for a plan holds still:
@@ -317,6 +320,7 @@ impl Bot {
                 || (self.unstick_ticks == 0 && !view.on_ground && self.rungs_ago <= RUNG_GRACE) =>
             {
                 self.unstick_ticks = self.unstick_ticks.saturating_sub(1);
+                path_need = true;
                 (0.0, self.heading, 0)
             }
             _ => {
@@ -335,6 +339,7 @@ impl Bot {
                 // strafe at retail's 0.7 and 0.8, and mp_arnhem's stair
                 // foot at (4, 2044) held a spell under them.
                 if spell {
+                    path_need = true;
                     (0.0, self.heading, 127)
                 } else {
                     let (forward, right, yaw) = self.walk_turn(view, self.heading);
@@ -602,6 +607,9 @@ impl Bot {
             self.handing_back &= yaw != want;
         } else {
             self.handing_back = false;
+            // A climb, a jump, a leap, a run off, the air, a run aside, a
+            // mantle edge or a sprint leg: the view the walk needs.
+            path_need |= steering;
         }
         let walked = [pitch, yaw];
         // On the ground the keys are cut to the graph's pace: its walks ran
@@ -806,6 +814,7 @@ impl Bot {
         self.retreat_update(view);
         self.walking = steering && view.on_ground && !view.on_ladder && !self.engaged();
         self.view_owned = recall_look || [pitch, yaw] != walked;
+        self.path_view = path_need && !self.view_owned;
         cmd.angles = cmd_angles(view, [pitch, yaw]);
         cmd
     }
@@ -1435,6 +1444,7 @@ mod tests {
                 break;
             }
             assert!(bot.handing_back, "tick {ticks}");
+            assert!(!bot.path_view(), "a turned view is not the path's at once");
             assert!(ticks < 10);
         }
         assert_eq!(ticks, (90.0 / most).ceil() as i32);
@@ -1450,6 +1460,7 @@ mod tests {
         let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
         assert!(yaw_diff(yaw, 90.0).abs() < 0.01, "yaw {yaw}");
         assert!(!bot.handing_back);
+        assert!(bot.path_view(), "the jump's view is the path's");
     }
 
     /// A standing bot turns to a new heading at `walk_turn_deg` a tick.
