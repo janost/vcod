@@ -147,7 +147,11 @@
 //! and UO the looker's arm, on CoD2 and CoD4 its team): the lookers
 //! pre-aimed when a line between two opposing bots opens after 60 quiet
 //! ticks, who spots first against who stands still, the ticks to aim, and
-//! the missed sights (`Onsets`). `SIGHTS=0` turns it off.
+//! the missed sights (`Onsets`). `SIGHTS=0` turns it off. A `{key}: lockstep P%
+//! of N side S` line follows: the share of a bot's goal changes that two or
+//! more teammates make to the same goal within 0.5 s (`Lockstep`). It reads
+//! each brain's state, which costs a second pass of the goal logic in
+//! `head/bots`: `LOCKSTEP=0` turns both off (the CPU runs).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -304,6 +308,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "0",
         Kind::Flag,
         "print stalled bot samples to stderr",
+    ),
+    (
+        "LOCKSTEP",
+        "1",
+        Kind::Flag,
+        "0: no `lockstep` line a match, and no brain state read (the CPU runs)",
     ),
     (
         "SIGHTS",
@@ -1049,6 +1059,13 @@ impl View {
     }
 }
 
+/// `LOCKSTEP=0` turns the [`Lockstep`] tally off, and with it the brain
+/// state it reads (`Bot::why`).
+fn lockstep() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| knob("LOCKSTEP").as_deref() != Ok("0"))
+}
+
 /// `SIGHTS=0` turns the sight onset tally ([`Onsets`]) off.
 fn sights() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -1483,6 +1500,133 @@ fn pre_aimed(me: &SightBot, to: &SightBot) -> bool {
     let want = glam::Vec3::from(to.chest) - glam::Vec3::from(me.eye);
     want.try_normalize()
         .is_some_and(|w| forward.dot(w).clamp(-1.0, 1.0).acos().to_degrees() <= PRE_AIM_DEG)
+}
+
+/// Ticks around a goal change within which a teammate's change to the same
+/// label makes it lockstep (0.5 s).
+const LOCKSTEP_TICKS: u32 = 10;
+/// Ticks after a spawn in which a change is not counted.
+const LOCKSTEP_SPAWN: u32 = 40;
+
+/// A live bot's tick for [`Lockstep`]: its `why()` label as the still split
+/// reads it.
+struct LockBot {
+    slot: usize,
+    team: String,
+    /// The tally key: the bot's arm.
+    key: String,
+    why: &'static str,
+}
+
+/// The label a change is counted under: a post, a corner peek or a step
+/// back is `post`.
+fn fold_label(why: &'static str) -> &'static str {
+    if why.starts_with("post") || why.contains("corner") {
+        "post"
+    } else {
+        why
+    }
+}
+
+/// Whether `label` is a goal, not a reaction to a shared stimulus.
+fn is_goal(label: &str) -> bool {
+    !(label.starts_with("enemy")
+        || matches!(
+            label,
+            "target" | "duck" | "frag" | "give way" | "stage" | "none"
+        ))
+}
+
+/// One goal change, counted by [`Lockstep`].
+#[derive(Clone)]
+struct LockChange {
+    tick: u32,
+    slot: usize,
+    team: String,
+    key: String,
+    label: &'static str,
+}
+
+/// How often teammates change goal together: a bot's change to a goal
+/// label counts as lockstep when two or more teammates also changed to it
+/// within [`LOCKSTEP_TICKS`]. Changes in a bot's first [`LOCKSTEP_SPAWN`]
+/// ticks are not counted, nor are they partners. One line per key, with the
+/// mean team size: it sets the share chance alone would give.
+#[derive(Default, Clone)]
+struct Lockstep {
+    /// Each present bot's last folded label and the tick it appeared.
+    last: HashMap<usize, (&'static str, u32)>,
+    changes: Vec<LockChange>,
+    /// Per key: the sum of live team sizes over its (tick, team) groups, and
+    /// their count.
+    sizes: BTreeMap<String, (u64, u64)>,
+}
+
+impl Lockstep {
+    fn step(&mut self, tick: usize, bots: &[LockBot]) {
+        let now = tick as u32;
+        self.last.retain(|s, _| bots.iter().any(|b| b.slot == *s));
+        let mut groups: BTreeMap<(&str, &str), u64> = BTreeMap::new();
+        for b in bots {
+            *groups.entry((&b.key, &b.team)).or_default() += 1;
+            let label = fold_label(b.why);
+            let Some((was, born)) = self.last.get(&b.slot).copied() else {
+                self.last.insert(b.slot, (label, now));
+                continue;
+            };
+            self.last.insert(b.slot, (label, born));
+            if was != label && now - born >= LOCKSTEP_SPAWN && is_goal(label) {
+                self.changes.push(LockChange {
+                    tick: now,
+                    slot: b.slot,
+                    team: b.team.clone(),
+                    key: b.key.clone(),
+                    label,
+                });
+            }
+        }
+        for ((key, _), n) in groups {
+            let s = self.sizes.entry(key.to_string()).or_default();
+            s.0 += n;
+            s.1 += 1;
+        }
+    }
+
+    /// Per key: the changes counted, those in lockstep.
+    fn counts(&self) -> BTreeMap<&str, [u64; 2]> {
+        let mut out: BTreeMap<&str, [u64; 2]> = BTreeMap::new();
+        for c in &self.changes {
+            let partners = self
+                .changes
+                .iter()
+                .filter(|p| {
+                    p.slot != c.slot
+                        && p.team == c.team
+                        && p.label == c.label
+                        && p.tick.abs_diff(c.tick) <= LOCKSTEP_TICKS
+                })
+                .map(|p| p.slot)
+                .collect::<HashSet<_>>()
+                .len();
+            let n = out.entry(&c.key).or_default();
+            n[0] += 1;
+            n[1] += u64::from(partners >= 2);
+        }
+        out
+    }
+
+    /// The `lockstep` line of each key.
+    fn print(&self, map: &str, seed: u64) {
+        let counts = self.counts();
+        for (k, (sum, groups)) in &self.sizes {
+            let [all, lock] = counts.get(k.as_str()).copied().unwrap_or_default();
+            println!(
+                "{map} seed {seed} {k}: lockstep {:.1}% of {all} side {:.1}",
+                100.0 * lock as f64 / all.max(1) as f64,
+                *sum as f64 / (*groups).max(1) as f64,
+            );
+        }
+    }
 }
 
 /// A means of death a bullet deals: what a hit counts.
@@ -2141,14 +2285,15 @@ const WAY_NEAR: f32 = 200.0;
 /// Bot-ticks in a minute (50 ms frames).
 const TICKS_PER_MIN: f64 = 1200.0;
 
-/// A bot's objective point, exposure, cover hold, guarded point and
-/// brain state, as [`ObjSample`] takes them.
+/// A bot's objective point, exposure, cover hold, guarded point, brain
+/// state and the objective's ways in, as [`ObjSample`] takes them.
 type ObjInfo = (
     Option<[f32; 3]>,
     Option<[f32; 2]>,
     bool,
     Option<[f32; 3]>,
     &'static str,
+    Vec<[f32; 3]>,
 );
 
 /// One playing bot's tick for [`ObjSpread`]: slot, team, feet, its
@@ -2485,6 +2630,7 @@ struct Match {
     clocks: Vec<(bool, [f32; 3])>,
     view: View,
     onsets: Onsets,
+    lockstep: Lockstep,
     sprint: Sprint,
     dm: bool,
     digest: Option<Digest>,
@@ -2548,7 +2694,11 @@ impl Rounds {
 
 fn main() {
     print_knobs();
-    vcod_server::bots::STILL_BY.store(still_by(), std::sync::atomic::Ordering::Relaxed);
+    // `Lockstep` reads the brain's state too.
+    vcod_server::bots::STILL_BY.store(
+        still_by() || lockstep(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
     if env("GAME", "cod1") == "cod2" {
         return cod2::main();
@@ -2716,6 +2866,7 @@ fn main() {
         }
         println!("{} seed {}: {}", m.map, m.seed, m.view.line());
         m.onsets.print(&m.map, m.seed);
+        m.lockstep.print(&m.map, m.seed);
         if m.by_arm.len() > 1 {
             let k: BTreeMap<&str, u32> = m
                 .by_arm
@@ -3649,6 +3800,17 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             })
             .collect();
         ObjSpread::feed(&mut m.obj, &samples, &mut trail);
+        if lockstep() {
+            let locks: Vec<LockBot> = (samples.iter())
+                .map(|x| LockBot {
+                    slot: x.slot,
+                    team: x.team.clone(),
+                    key: o.arm(arm_side(&x.slot.to_string(), &x.team, m.dm), m.seed),
+                    why: x.why,
+                })
+                .collect();
+            m.lockstep.step(tick, &locks);
+        }
         if still_by() {
             let posts: Vec<(usize, String, Option<[f32; 3]>)> = (samples.iter())
                 .map(|x| (x.slot, x.team.clone(), sv.bot_held_post(x.slot)))
@@ -4490,6 +4652,7 @@ mod cod2 {
         obj: BTreeMap<String, super::ObjSpread>,
         view: super::View,
         onsets: super::Onsets,
+        lockstep: super::Lockstep,
         log: Vec<String>,
         digest: Option<Digest>,
     }
@@ -4659,6 +4822,7 @@ mod cod2 {
             }
             println!("{} seed {}: {}", m.map, m.seed, m.view.line());
             m.onsets.print(&m.map, m.seed);
+            m.lockstep.print(&m.map, m.seed);
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
             }
@@ -5078,6 +5242,7 @@ mod cod2 {
                                 b.holds_cover(),
                                 b.guard_point(),
                                 g.still_why(*s),
+                                g.objective_ways(*s),
                             );
                             (*s, info)
                         })
@@ -5089,7 +5254,7 @@ mod cod2 {
                 .iter()
                 .filter_map(|&s| {
                     let p = level.players.get(s)?.as_ref()?;
-                    let (point, exposure, cover, guard, why) = *objinfo.get(&s)?;
+                    let (point, exposure, cover, guard, why, ways) = objinfo.get(&s)?.clone();
                     let team = teams.get(&s)?.clone();
                     (level.playing(s) && p.ps.pm_type == 0 && (team == "axis" || team == "allies"))
                         .then(|| super::ObjSample {
@@ -5100,12 +5265,23 @@ mod cod2 {
                             exposure,
                             cover,
                             guard,
-                            ways: Vec::new(),
+                            ways,
                             why,
                         })
                 })
                 .collect();
             super::ObjSpread::feed(&mut m.obj, &samples, &mut trail);
+            if super::lockstep() {
+                let locks: Vec<super::LockBot> = (samples.iter())
+                    .map(|x| super::LockBot {
+                        slot: x.slot,
+                        team: x.team.clone(),
+                        key: arms.key(x.slot, &x.team, gametype == "dm", seed),
+                        why: x.why,
+                    })
+                    .collect();
+                m.lockstep.step(tick, &locks);
+            }
             if super::sights() {
                 let sight: Vec<super::SightBot> = slots
                     .iter()
@@ -5766,6 +5942,7 @@ mod cod4 {
         obj: BTreeMap<String, super::ObjSpread>,
         view: super::View,
         onsets: super::Onsets,
+        lockstep: super::Lockstep,
         log: Vec<String>,
         digest: Option<Digest>,
         net: Option<Digest>,
@@ -5916,6 +6093,7 @@ mod cod4 {
             );
             println!("{} seed {}: {}", m.map, m.seed, m.view.line());
             m.onsets.print(&m.map, m.seed);
+            m.lockstep.print(&m.map, m.seed);
             println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
@@ -6285,6 +6463,7 @@ mod cod4 {
                                 b.holds_cover(),
                                 b.guard_point(),
                                 g.still_why(*s),
+                                g.objective_ways(*s),
                             );
                             (*s, info)
                         })
@@ -6348,7 +6527,7 @@ mod cod4 {
                 .iter()
                 .filter_map(|&s| {
                     let ps = level.pm_state(s)?;
-                    let (point, exposure, cover, guard, why) = *objinfo.get(&s)?;
+                    let (point, exposure, cover, guard, why, ways) = objinfo.get(&s)?.clone();
                     let team = state.get(&s)?.1.clone();
                     (ps.pm_type == 0
                         && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
@@ -6362,12 +6541,23 @@ mod cod4 {
                             exposure,
                             cover,
                             guard,
-                            ways: Vec::new(),
+                            ways,
                             why,
                         })
                 })
                 .collect();
             super::ObjSpread::feed(&mut m.obj, &samples, &mut trail);
+            if super::lockstep() {
+                let locks: Vec<super::LockBot> = (samples.iter())
+                    .map(|x| super::LockBot {
+                        slot: x.slot,
+                        team: x.team.clone(),
+                        key: arms.key(x.slot, &x.team, gametype == "dm", seed),
+                        why: x.why,
+                    })
+                    .collect();
+                m.lockstep.step(tick, &locks);
+            }
             if super::sights() {
                 let sight: Vec<super::SightBot> = slots
                     .iter()
@@ -7238,5 +7428,67 @@ mod tests {
         to.chest = [300.0, 0.0, -40.0];
         assert!(super::pre_aimed(&me(10.0), &to), "looking down 10");
         assert!(!super::pre_aimed(&me(-10.0), &to), "looking up 10");
+    }
+
+    /// Ticks 0..140 of `axis` bots in `slots`, each labelled `roam` until
+    /// `at(slot)`'s tick and `to` from it; a slot in `late` appears at its tick.
+    fn lock_run(
+        slots: &[usize],
+        late: &[(usize, usize)],
+        switch: impl Fn(usize) -> (usize, &'static str, &'static str),
+    ) -> super::Lockstep {
+        let mut l = super::Lockstep::default();
+        for t in 0..140 {
+            let bots: Vec<super::LockBot> = slots
+                .iter()
+                .filter(|s| late.iter().all(|(l, at)| l != *s || t >= *at))
+                .map(|&slot| {
+                    let (at, from, to) = switch(slot);
+                    super::LockBot {
+                        slot,
+                        team: "axis".into(),
+                        key: "k".into(),
+                        why: if t >= at { to } else { from },
+                    }
+                })
+                .collect();
+            l.step(t, &bots);
+        }
+        l
+    }
+
+    #[test]
+    fn three_teammates_switching_together_is_lockstep() {
+        let at = |s: usize| match s {
+            1 => 100,
+            3 => 104,
+            _ => 109,
+        };
+        let l = lock_run(&[1, 3, 5], &[], |s| (at(s), "roam", "patrol"));
+        assert_eq!(l.counts()["k"], [3, 3]);
+        let at = |s: usize| match s {
+            1 => 100,
+            3 => 104,
+            _ => 115,
+        };
+        let l = lock_run(&[1, 3, 5], &[], |s| (at(s), "roam", "patrol"));
+        assert_eq!(l.counts()["k"], [3, 0]);
+    }
+
+    #[test]
+    fn a_change_after_spawn_is_not_counted() {
+        let l = lock_run(&[1, 3, 5], &[(5, 80)], |_| (100, "roam", "patrol"));
+        assert_eq!(l.counts()["k"], [2, 0]);
+        let born: Vec<usize> = l.changes.iter().map(|c| c.slot).collect();
+        assert!(!born.contains(&5));
+    }
+
+    #[test]
+    fn reactions_and_corner_peeks_are_not_changes() {
+        let l = lock_run(&[1, 3, 5], &[], |s| {
+            let (at, to) = (100 + s, if s == 1 { "post a corner" } else { "enemy" });
+            (at, if s == 1 { "corner out" } else { "roam" }, to)
+        });
+        assert!(l.counts().is_empty());
     }
 }
