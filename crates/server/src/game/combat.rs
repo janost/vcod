@@ -2114,6 +2114,7 @@ const SECOND_CHANCE_MASK: u32 = 0x11;
 /// An entity's xmodel collision as a locational trace meets it: a linked
 /// `script_model`'s surfaces at its origin and angles (combat doc, 2.7), or
 /// a UO vehicle's posed per bone (docs/research/coduo-vehicles.md 13).
+#[derive(Clone)]
 pub struct PlacedModel {
     pub id: EntId,
     pub origin: Vec3,
