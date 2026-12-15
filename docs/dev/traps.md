@@ -522,6 +522,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   bot tally draws its own spawns. A call after the load reseeds `rand()`
   only. From 2026-11-13 to 2026-12-01 the seed missed `holdrand`, and every
   seed of a tally played one spawn layout.
+- CoD1's lob probe keeps each bot's flights (`server/lob_memo.rs`) under a
+  key of everything a flight reads: the thrower's muzzle, origin, box,
+  velocity and grenade, the clip's links and placements, the base models.
+  A new input to `predict_flight`, `throw_velocity` or the probe's own
+  clear test goes in that key, or a kept flight answers for a world that
+  has moved. The bodies, teammates and target are read fresh each ask. A
+  moving UO vehicle changes the placements and drops every bot's flights:
+  on a 60-bot mp_rhinevalley `dom` 383 of 667 asks found the world moved.
 
 ## CoD1 1.1 and 1.5
 
