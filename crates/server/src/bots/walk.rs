@@ -163,6 +163,7 @@ impl Bot {
             cmd.angles = self.lob_angles(view);
             cmd.weapon = g;
             self.view_owned = true;
+            self.handing_back = false;
             return cmd;
         }
         // A held room's frag waits on a body at rest: with a lob found the
@@ -184,6 +185,7 @@ impl Bot {
             }
             cmd.angles = self.lob_angles(view);
             self.view_owned = true;
+            self.handing_back = false;
             return cmd;
         }
 
@@ -278,7 +280,7 @@ impl Bot {
             _ if watching.is_some() => {
                 let yaw = watching.map_or(self.heading, |p| self.patrol_watch(view, &p));
                 let duck = self.duck_watch().map(|d| self.stand_turn(view, d));
-                (0.0, duck.unwrap_or(yaw), 0)
+                (self.pitch_turn(view, 0.0), duck.unwrap_or(yaw), 0)
             }
             _ if standing => {
                 if self.heading_ticks == 0 {
@@ -290,7 +292,7 @@ impl Bot {
                     self.heading_ticks -= 1;
                 }
                 let want = self.duck_watch().unwrap_or(self.heading);
-                (0.0, self.stand_turn(view, want), 0)
+                (self.pitch_turn(view, 0.0), self.stand_turn(view, want), 0)
             }
             Some(w) if self.unstick_ticks == 0 => {
                 let (pitch, yaw, forward, right) = self.steer(view, w);
@@ -344,7 +346,7 @@ impl Bot {
                 } else {
                     let (forward, right, yaw) = self.walk_turn(view, self.heading);
                     cmd.right = right;
-                    (0.0, yaw, forward)
+                    (self.pitch_turn(view, 0.0), yaw, forward)
                 }
             }
         };
@@ -564,62 +566,20 @@ impl Bot {
             _ => self.unpin = None,
         }
         // A plain run on the ground: the view comes round to the path's
-        // heading at `walk_turn_deg` a tick and the keys keep the body on
-        // the heading meanwhile. A climb, a back down, a jump, a run off a
+        // heading at `walk_turn_deg` a tick, and level at its pitch rate
+        // ([`Self::pitch_turn`]), and the keys keep the body on the heading
+        // meanwhile. A climb, a back down, a jump, a run off a
         // drop and a leap's or a creep's foot keep the view the walk that
         // proved them had. A view an owner let go (a fight, a look at a
         // spot, a throw) comes round the same way (`handing_back`); taken
         // in one tick, the crosshair jumped off the enemy onto the path.
         // On a mantle edge or a UO sprint leg it takes the heading at once:
         // pmove offers the climb only to a view on the wall, and turned
-        // keys never start the sprint.
+        // keys never start the sprint. Under `RECALL_PACE` too, as the
+        // recall look: turned keys back and strafe at retail's 0.7 and 0.8,
+        // and a body at rest against a wall slides along it only at the run
+        // the graph proved.
         self.handing_back |= self.view_owned;
-        let sprint_ready = view
-            .fatigue
-            .is_some_and(|f| view.sprinting || f >= SPRINT_FRESH)
-            && view.sprint_room
-                >= if view.sprinting {
-                    SPRINT_TAIL
-                } else {
-                    SPRINT_ROOM
-                }
-            && (view.enemy.is_none() || self.flees(view));
-        let path_now = self.handing_back && (view.mantle || sprint_ready);
-        if steering
-            && view.on_ground
-            && !view.on_ladder
-            && pitch == 0.0
-            && forward == 127
-            && cmd.right == 0
-            && cmd.up == 0
-            && foot.is_none()
-            && !view.stop
-            && !view.jump
-            && !view.run_off
-            && self.pushed_off.is_none()
-            && self.unpin.is_none()
-            && !self.creep.creeping()
-            && !path_now
-        {
-            let want = yaw;
-            (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
-            self.handing_back &= yaw != want;
-        } else {
-            self.handing_back = false;
-            // A climb, a jump, a leap, a run off, the air, a run aside, a
-            // mantle edge or a sprint leg: the view the walk needs.
-            path_need |= steering;
-        }
-        let walked = [pitch, yaw];
-        // On the ground the keys are cut to the graph's pace: its walks ran
-        // at 190 units/s, and a light weapon's 215 to 228 flies a run off
-        // mp_ship's mast platform at (3564, -127, 896) over the narrow ledge
-        // at 760 it lands on. The air and
-        // ladder moves take no weapon scale, and a jump's tick moves in
-        // the air.
-        // On UO a long level leg (`Bot::is_sprint_leg`) is sprinted while
-        // there is breath for it; the sprint leaves the weapon's scale out
-        // (coduo-movement.md 2-4).
         // A plain run behind a teammate just ahead eases to a walk
         // (`Bot::spaced`): a team in single file opens out to a blast's
         // width apart instead of falling to one burst or frag.
@@ -644,13 +604,68 @@ impl Bot {
             && self.unpin.is_none()
             && !self.creep.creeping();
         let flees = self.flees(view);
+        let plain = !ease && steering && foot.is_none();
+        let sprint_ready = sprint_breath(view)
+            && self.is_sprint_leg(
+                view,
+                Stride {
+                    forward,
+                    right: cmd.right,
+                    up: cmd.up,
+                    plain,
+                    flees,
+                },
+            );
+        let path_now =
+            self.handing_back && (view.mantle || sprint_ready || view.speed < RECALL_PACE);
+        let plain_run = steering
+            && view.on_ground
+            && !view.on_ladder
+            && pitch == 0.0
+            && forward == 127
+            && cmd.right == 0
+            && cmd.up == 0
+            && foot.is_none()
+            && !view.stop
+            && !view.jump
+            && !view.run_off
+            && self.pushed_off.is_none()
+            && self.unpin.is_none()
+            && !self.creep.creeping();
+        if plain_run && !path_now {
+            let want = [pitch, yaw];
+            (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
+            pitch = self.pitch_turn(view, pitch);
+            self.handing_back &= [pitch, yaw] != want;
+        } else {
+            // The keys turn nothing up or down: off a mantle edge the
+            // pitch comes level at its rate still.
+            if plain_run && !view.mantle {
+                pitch = self.pitch_turn(view, pitch);
+            }
+            self.handing_back = false;
+            // A climb, a jump, a leap, a run off, the air, a run aside, a
+            // mantle edge, a sprint leg or a start from rest: the view the
+            // walk needs.
+            path_need |= steering;
+        }
+        let walked = [pitch, yaw];
+        // On the ground the keys are cut to the graph's pace: its walks ran
+        // at 190 units/s, and a light weapon's 215 to 228 flies a run off
+        // mp_ship's mast platform at (3564, -127, 896) over the narrow ledge
+        // at 760 it lands on. The air and
+        // ladder moves take no weapon scale, and a jump's tick moves in
+        // the air.
+        // On UO a long level leg (`Bot::is_sprint_leg`) is sprinted while
+        // there is breath for it; the sprint leaves the weapon's scale out
+        // (coduo-movement.md 2-4).
         self.sprint_leg = self.is_sprint_leg(
             view,
             Stride {
                 forward,
                 right: cmd.right,
                 up: cmd.up,
-                plain: !ease && steering && foot.is_none(),
+                plain,
                 flees,
             },
         );
@@ -798,6 +813,8 @@ impl Bot {
         self.retreat_update(view);
         self.walking = steering && view.on_ground && !view.on_ladder && !self.engaged();
         self.view_owned = recall_look || [pitch, yaw] != walked;
+        // Only the walk hands its view back: a fight that holds it is not.
+        self.handing_back &= !self.view_owned;
         self.path_view = path_need && !self.view_owned;
         cmd.angles = cmd_angles(view, [pitch, yaw]);
         cmd
@@ -950,6 +967,16 @@ impl Bot {
         (key(f), key(r), look)
     }
 
+    /// The walking view's pitch one tick on toward `want`, at most
+    /// [`PITCH_TURN_SHARE`] of [`Skill::walk_turn_deg`]: a fight's or a
+    /// ladder's pitch comes level, not in one tick. pmove flattens the
+    /// forward on the ground and in the air, so the keys stand as they are.
+    fn pitch_turn(&self, view: &BotView, want: f32) -> f32 {
+        let d = yaw_diff(want, view.view[0]);
+        let most = self.skill.walk_turn_deg * PITCH_TURN_SHARE;
+        want - (d - d.clamp(-most, most))
+    }
+
     /// A new stall window from `at`.
     pub(super) fn restart_stall(&mut self, at: [f32; 3]) {
         self.stall_origin = at;
@@ -989,10 +1016,10 @@ impl Bot {
 
     /// Whether this tick's [`Self::think`] can draw a guard's look
     /// ([`Self::watch_heading`]), the one reader of
-    /// [`BotView::watch_walls`]: a tick [`Self::reads_walls`] names with
-    /// the held heading run out.
+    /// [`BotView::watch_walls`]: one standing at its objective with the held
+    /// heading run out.
     pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
-        self.heading_ticks == 0 && self.reads_walls(view)
+        self.heading_ticks == 0 && self.objective_standing(view)
     }
 
     /// A guard's look from its post: toward `look`, the objective, up to
@@ -1212,8 +1239,12 @@ const LEAP_SLOW: f32 = 48.0;
 const FOOT_ON: f32 = 1.0;
 const FOOT_KEY: f32 = 24.0;
 /// Under this pace, units/s, the keys keep the path's own run: no
-/// pre-aim turns them.
+/// pre-aim or hand-back turns them.
 const RECALL_PACE: f32 = 66.0;
+/// The walking view turns up and down at this share of its rate across: a
+/// tick's pitch move past 20 degrees reads as a jump where a yaw's past 30
+/// does.
+const PITCH_TURN_SHARE: f32 = 2.0 / 3.0;
 /// A waypoint this far above the feet is up a ladder: look up, where
 /// `ladder_move` climbs at full rate.
 const CLIMB_HEIGHT: f32 = 48.0;
@@ -1441,9 +1472,11 @@ mod tests {
 
     /// A shooting bot that fought an enemy east with its waypoint north,
     /// the enemy then out of sight and mind so nothing else owns the view.
+    /// It runs at the graph's pace, past `RECALL_PACE`.
     fn released() -> (Bot, BotView) {
         let (mut bot, mut v) = engaged(1);
         v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.speed = 190.0;
         bot.think(&v);
         bot.think(&v);
         v.enemy = None;
@@ -1493,6 +1526,96 @@ mod tests {
         assert!(yaw_diff(yaw, 90.0).abs() < 0.01, "yaw {yaw}");
         assert!(!bot.handing_back);
         assert!(bot.path_view(), "the jump's view is the path's");
+    }
+
+    /// A pitch a fight let go comes level at `PITCH_TURN_SHARE` of the
+    /// walking rate, the keys running the path all along.
+    #[test]
+    fn a_released_pitch_comes_level_at_its_rate() {
+        let (mut bot, mut v) = released();
+        v.view[0] = -45.0;
+        let most = bot.skill.walk_turn_deg * PITCH_TURN_SHARE;
+        let angle = |c: &UserCmd, i: usize| yaw_diff(c.angles[i] as f32 / ANGLE2SHORT, 0.0);
+        let mut ticks = 0;
+        loop {
+            let cmd = bot.think(&v);
+            let turn = angle(&cmd, 0) - v.view[0];
+            assert!(turn.abs() <= most + 0.01, "pitched {turn}");
+            let way = angle(&cmd, 1) + (-(cmd.right as f32)).atan2(cmd.forward as f32).to_degrees();
+            assert!(yaw_diff(way, 90.0).abs() < 1.0, "keys run at {way}");
+            v.view = [angle(&cmd, 0), angle(&cmd, 1), 0.0];
+            ticks += 1;
+            if angle(&cmd, 0).abs() < 0.01 {
+                break;
+            }
+            assert!(ticks < 10);
+        }
+        assert_eq!(ticks, (45.0 / most).ceil() as i32);
+    }
+
+    /// From under `RECALL_PACE` a released view takes the path at once:
+    /// turned keys from rest back and strafe at 0.7 and 0.8.
+    #[test]
+    fn a_released_view_at_rest_takes_the_path_at_once() {
+        let (mut bot, mut v) = released();
+        v.speed = 0.0;
+        let cmd = bot.think(&v);
+        let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
+        assert!(yaw_diff(yaw, 90.0).abs() < 0.01, "yaw {yaw}");
+        assert_eq!((cmd.forward, cmd.right), (127, 0));
+        assert!(!bot.handing_back);
+    }
+
+    /// `handing_back` reads false while a fight holds the view and over a
+    /// death: only the walk hands a view back.
+    #[test]
+    fn the_hand_back_is_off_mid_fight_and_over_a_death() {
+        let (mut bot, mut v) = engaged(1);
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.speed = 190.0;
+        for _ in 0..3 {
+            bot.think(&v);
+            assert!(bot.view_owned && !bot.handing_back);
+        }
+        let (mut bot, mut v) = released();
+        bot.think(&v);
+        assert!(bot.handing_back);
+        v.dead = true;
+        bot.think(&v);
+        assert!(!bot.handing_back && !bot.view_owned);
+    }
+
+    /// A standing bot's pitch comes level at its rate, not in one tick.
+    #[test]
+    fn a_standing_pitch_comes_level_at_its_rate() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.deployed = true;
+        v.view[0] = 40.0;
+        let most = bot.skill.walk_turn_deg * PITCH_TURN_SHARE;
+        let mut ticks = 0;
+        while v.view[0].abs() > 0.01 {
+            let cmd = bot.think(&v);
+            let pitch = yaw_diff(cmd.angles[0] as f32 / ANGLE2SHORT, 0.0);
+            assert!(
+                (pitch - v.view[0]).abs() <= most + 0.01,
+                "pitched to {pitch}"
+            );
+            v.view = [pitch, cmd.angles[1] as f32 / ANGLE2SHORT, 0.0];
+            ticks += 1;
+            assert!(ticks < 10);
+        }
+        assert_eq!(ticks, (40.0 / most).ceil() as i32);
+    }
+
+    /// The guard's watch-wall probe runs only for a bot standing at its
+    /// objective: a wander's draw never reads it.
+    #[test]
+    fn a_wander_draw_reads_no_watch_walls() {
+        let bot = Bot::new("allies", false, 1);
+        let v = view();
+        assert!(bot.reads_walls(&v), "a bot with no waypoint reads walls");
+        assert!(!bot.reads_watch_walls(&v));
     }
 
     /// A standing bot turns to a new heading at `walk_turn_deg` a tick.
