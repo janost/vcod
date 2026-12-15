@@ -1760,8 +1760,8 @@ impl Posts {
 
     /// Whether a deal of `a` waits a tick for the lists in `need` not
     /// made yet: one anchor's post lists a tick, the first to make one
-    /// taking the tick, so a round's first deal spreads its builds over a
-    /// tick an anchor (an anchor's outposts and cover outposts share the
+    /// taking the tick, so a round's first deal spreads its builds one
+    /// anchor a tick (an anchor's outposts and cover outposts share the
     /// tick's traces). Surveys take no tick: the ways in and exposure
     /// need them at once.
     pub fn waits(&self, a: &Anchor, need: &[List]) -> bool {
