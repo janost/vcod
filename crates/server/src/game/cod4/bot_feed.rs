@@ -92,6 +92,13 @@ pub struct Zone {
     /// Both teams stand in it (`numTouching`), so `updateUseRate` holds
     /// its capture: a player in it sees his bar stop.
     pub contested: bool,
+    /// `claimTeam`, the team whose use of it runs (0 none):
+    /// `_gameobjects.gsc` `proxTriggerThink` sets it as it calls
+    /// `onBeginUse` (1036-1044), `useObjectProxThink` clears it with
+    /// `onEndUse` (966-990). Claimed by the side not holding it, `dom.gsc`
+    /// (455-476) and `koth.gsc` (422-436) flash both teams' waypoints
+    /// for its whole use, one taker or many.
+    pub claim: i32,
 }
 
 /// A trigger `_gameobjects::updateTrigger` sent 50000 down (no team may
@@ -353,11 +360,16 @@ impl Reader<'_, '_> {
             )
         };
         let contested = self.contested(object);
+        let claim = {
+            let v = self.field(object, "claimTeam");
+            team_of(&self.text(v))
+        };
         Some(Zone {
             team: owner,
             bounds,
             live,
             contested,
+            claim,
         })
     }
 }
@@ -395,5 +407,35 @@ impl Cod4Level {
                 _ => None,
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::script::ScriptRuntime;
+
+    /// A zone's `claimTeam` is the side whose use of it runs: the take
+    /// the bots read as losing it.
+    #[test]
+    fn a_zone_reads_its_claim_team() {
+        let mut rt = ScriptRuntime::for_test(
+            "main() {
+                t = spawn(\"script_origin\", (0, 0, 0));
+                z = spawn(\"script_origin\", (0, 0, 0));
+                z.trigger = t;
+                z.ownerTeam = \"axis\";
+                z.claimTeam = \"allies\";
+                level.zone = z;
+            }",
+        );
+        rt.run_frame(0);
+        let zone = rt.with_host(|host, cx| {
+            let mut r = Reader { host, cx };
+            let z = r.level("zone");
+            r.zone(z)
+        });
+        let zone = zone.expect("a zone");
+        assert_eq!((zone.team, zone.claim), (TEAM_AXIS, TEAM_ALLIES));
     }
 }

@@ -682,6 +682,7 @@ fn play_sound(
 ) -> Result<Value, ErrorKind> {
     let id = entity_receiver(recv)?;
     let parm = alias_parm(host, cx, a)?;
+    super::sound::note_objective(host, cx, id, a);
     let (origin, _) = place(host, cx, id);
     host.add_temp_entity(
         cx,
@@ -1398,6 +1399,26 @@ mod tests {
 
     fn close(a: Vec3, b: Vec3) -> bool {
         (a - b).abs().max_element() < 1e-3
+    }
+
+    /// CoD4's own `playSound` notes a player's plant for the bots, as the
+    /// shared handler does; another alias, or one on no player, it leaves.
+    #[test]
+    fn play_sound_notes_a_players_plant() {
+        let (mut vm, mut host) = crate::game::testing::fixture();
+        vm.with_cx(|cx| {
+            let e = host.ents.spawn_client(cx, 3, None).unwrap();
+            let plain = host.ents.spawn(cx).unwrap();
+            let [plant, tick] =
+                ["mp_bomb_plant", "mp_bomb_tick"].map(|a| Value::String(cx.intern_exact(a)));
+            let mut play =
+                |id, a| play_sound(&mut host, cx, Some(Target::Entity(id)), &[a]).unwrap();
+            play(e, tick);
+            play(plain, plant);
+            play(e, plant);
+            let noted: Vec<usize> = host.objective_noises.iter().map(|n| n.1).collect();
+            assert_eq!(noted, [3]);
+        });
     }
 
     #[test]

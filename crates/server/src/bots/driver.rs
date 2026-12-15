@@ -130,6 +130,18 @@ impl BotDriver {
         self.bots.values().any(|b| b.steps)
     }
 
+    /// The bomb plant and defuse sounds the script played since the last
+    /// tick (`ScriptRuntime::take_objective_noises`: each player's spot
+    /// and slot) as noises, while some bot hears steps; none otherwise.
+    pub(crate) fn objective_noises(&self, plants: Vec<([f32; 3], usize)>) -> Vec<Noise> {
+        if !self.hears_steps() {
+            return Vec::new();
+        }
+        (plants.into_iter())
+            .map(|(at, by)| super::objective_sound(by, at))
+            .collect()
+    }
+
     /// `bot_match`'s still split for `slot`'s bot ([`Bot::why`]), a post
     /// held split by the deal: round the objective, an outpost, the
     /// circuit, and on a corner post whether it stands stepped out.
@@ -794,12 +806,12 @@ pub(crate) const OBJ_NEAR: f32 = 800.0;
 /// and graph, before any bot thinks, and the posts' lists one objective a
 /// tick ([`super::posts::Posts::waits`]). With `Bot::far` on, a side's guards
 /// hold outposts on the ways in and its cues pull a share of them back
-/// ([`deal_far`]); `noises` and `on_side` are the tick's, for the cues.
+/// ([`deal_far`]); `heard` and `on_side` are the tick's, for the cues.
 fn deal_posts<W: BotWorld>(
     w: &mut W,
     views: &mut [(usize, BotView)],
     teams: &[i32],
-    noises: &[Noise],
+    heard: Heard,
     on_side: &[(usize, i32, [f32; 3])],
 ) {
     let Some(g) = w.driver().nav.clone() else {
@@ -831,6 +843,7 @@ fn deal_posts<W: BotWorld>(
                 cues: b.cues,
                 travel: b.travel && b.team_play,
                 hearing: b.skill.hearing,
+                steps: b.steps,
             })
         })
         .collect();
@@ -868,14 +881,14 @@ fn deal_posts<W: BotWorld>(
         (now, round),
         views,
         &wants,
-        (teams, noises, on_side),
+        (teams, heard, on_side),
     );
     w.driver_mut().posts = kept;
 }
 
 /// The teams, noises and playing clients by side that [`deal_posts_in`]
 /// reads of the tick.
-type TickSides<'a> = (&'a [i32], &'a [Noise], &'a [(usize, i32, [f32; 3])]);
+type TickSides<'a> = (&'a [i32], Heard<'a>, &'a [(usize, i32, [f32; 3])]);
 
 /// [`deal_posts`] past its reads of the world: `kept` dealt over `views`
 /// for `wants` on graph `g` (generation `graph`), `clear` the shot
@@ -888,7 +901,7 @@ fn deal_posts_in(
     (now, round): (i32, u32),
     views: &mut [(usize, BotView)],
     wants: &[Want],
-    (teams, noises, on_side): TickSides,
+    (teams, heard, on_side): TickSides,
 ) {
     use super::posts;
     type Groups = Vec<((i32, posts::Key), Vec<(usize, Vec3)>)>;
@@ -1016,7 +1029,7 @@ fn deal_posts_in(
                     now,
                     round,
                     teams,
-                    noises,
+                    heard,
                     on_side,
                     died: &died,
                 };
@@ -1118,6 +1131,8 @@ struct Want {
     cues: bool,
     travel: bool,
     hearing: f32,
+    /// `Bot::steps`: the side's contact cue is what its guards perceive.
+    steps: bool,
 }
 
 /// What [`deal_far`] reads of the tick.
@@ -1125,7 +1140,7 @@ struct Tick<'a> {
     now: i32,
     round: u32,
     teams: &'a [i32],
-    noises: &'a [Noise],
+    heard: Heard<'a>,
     on_side: &'a [(usize, i32, [f32; 3])],
     /// Each side's clients playing last tick and not this one: team, feet.
     died: &'a [(i32, [f32; 3])],
@@ -1138,7 +1153,9 @@ const NEAR_SALT: u32 = 0x6e65_6172;
 /// The cue a side's bots perceive this tick at its objective `centre`, and where: a sighting by any of its bots (the
 /// call-out reaches the side), a shot or blast near it a guard hears
 /// ([`super::loudest`]'s range), a teammate's death near it with a guard
-/// in earshot, an enemy on it with a guard in earshot.
+/// in earshot, an enemy on it with a guard in earshot. With `Bot::steps`
+/// on, that last is what the side perceives ([`contact_heard`]) and never
+/// where the enemies are.
 fn cue_at(
     tick: &Tick,
     views: &[(usize, BotView)],
@@ -1162,7 +1179,7 @@ fn cue_at(
     if let Some(e) = seen {
         return Some((Cue::Sighting, e));
     }
-    let fire = tick.noises.iter().find(|n| {
+    let fire = tick.heard.noises.iter().find(|n| {
         n.kind.fight()
             && near(n.at, posts::CUE_FIRE)
             && guards.iter().any(|(s, f)| {
@@ -1181,6 +1198,13 @@ fn cue_at(
     }) {
         return Some((Cue::Death, *p));
     }
+    let steps = (guards.first())
+        .and_then(|(g, _)| wants.iter().find(|x| x.slot == *g))
+        .is_some_and(|x| x.steps);
+    if steps {
+        let taken = contact_shown(views, guards, centre);
+        return contact_heard(tick, wants, team, centre, guards, taken);
+    }
     let sides = [
         crate::game::script::TEAM_AXIS,
         crate::game::script::TEAM_ALLIES,
@@ -1194,6 +1218,80 @@ fn cue_at(
                 && heard_by(centre, posts::CUE_CONTACT_HEAR)
         })
         .map(|(_, _, p)| (Cue::Contact, *p))
+}
+
+/// Whether the game shows every player of a side an enemy taking its
+/// objective at `centre`, read off its first guard's view: a `dom` flag
+/// (the one nearest `centre`) or `hq` radio it holds being taken
+/// ([`super::DomFlagView::losing`], [`super::HqRadioView::losing`]).
+/// S&D's cue is the plant or defuse sound; a `ctf` flag or `re` objective
+/// is taken at a touch, and the carry the game shows moves the guards off
+/// it. A guard with no objective in view shows nothing: far guards come
+/// only from these gametypes, so that is a bug, and the enemies on the
+/// objective stay unread all the same.
+fn contact_shown(views: &[(usize, BotView)], guards: &[(usize, Vec3)], centre: [f32; 3]) -> bool {
+    use super::UoView;
+    let shown = (guards.first())
+        .and_then(|(g, _)| views.iter().find(|(s, _)| s == g))
+        .and_then(|(_, v)| {
+            if v.sd.is_some() || v.re.is_some() {
+                return Some(false);
+            }
+            match v.uo.as_ref()? {
+                UoView::Ctf(_) => Some(false),
+                UoView::Dom(d) => (d.flags.iter())
+                    .min_by(|a, b| {
+                        super::dist_sq(a.site.stand, centre)
+                            .total_cmp(&super::dist_sq(b.site.stand, centre))
+                    })
+                    .map(|f| f.losing),
+                UoView::Hq(h) => h.radio.map(|r| r.losing),
+                UoView::Bas(_) => None,
+            }
+        });
+    debug_assert!(
+        shown.is_some(),
+        "a far guard at {centre:?} with no objective in view"
+    );
+    shown.unwrap_or(false)
+}
+
+/// The contact cue a side with `Bot::steps` on perceives at its objective
+/// `centre`: an enemy's plant or defuse sound within
+/// [`super::posts::CUE_FIRE`] of it that a guard hears, a take of it its
+/// HUD shows (`taken`, [`contact_shown`]), an enemy's step within
+/// [`super::posts::CUE_CONTACT`] of it that a guard hears. Each guard
+/// hears to a noise's radius scaled by its `skill.hearing`.
+fn contact_heard(
+    tick: &Tick,
+    wants: &[Want],
+    team: i32,
+    centre: [f32; 3],
+    guards: &[(usize, Vec3)],
+    taken: bool,
+) -> Option<(super::posts::Cue, [f32; 3])> {
+    use super::posts::{self, Cue};
+    let near = |p: [f32; 3], r: f32| super::dist_sq(p, centre) < r * r;
+    let heard = |n: &&Noise, r: f32| {
+        tick.teams.get(n.source).is_some_and(|t| *t != team)
+            && near(n.at, r)
+            && guards.iter().any(|(s, f)| {
+                let hearing = wants
+                    .iter()
+                    .find(|x| x.slot == *s)
+                    .map_or(1.0, |x| x.hearing);
+                *s != n.source && super::dist_sq(f.to_array(), n.at) < (n.radius * hearing).powi(2)
+            })
+    };
+    if let Some(n) = tick.heard.sounds.iter().find(|n| heard(n, posts::CUE_FIRE)) {
+        return Some((Cue::Contact, n.at));
+    }
+    if taken {
+        return Some((Cue::Contact, centre));
+    }
+    (tick.heard.steps.iter())
+        .find(|n| heard(n, posts::CUE_CONTACT))
+        .map(|n| (Cue::Contact, n.at))
 }
 
 /// One side's far guards of one objective: one
@@ -1527,11 +1625,15 @@ fn pass<W: BotWorld>(w: &mut W) {
         })
         .collect();
     // The steps of clients still playing, for the bots that hear them
-    // (`BotView::step`): a body that died or left the world since is none.
-    // The rest, the fights' noises, are all the goals, cues, answers and
-    // near misses read (docs/dev/traps.md, "Bots").
+    // (`BotView::step`) and the posts' contact cue: a body that died or
+    // left the world since is none. The plant and defuse sounds go to that
+    // cue alone. The rest, the fights' noises, are all the goals, cues,
+    // answers and near misses read (docs/dev/traps.md, "Bots").
     let (steps, noises): (Vec<Noise>, Vec<Noise>) =
         noises.into_iter().partition(|n| n.kind == NoiseKind::Step);
+    let (sounds, noises): (Vec<Noise>, Vec<Noise>) = noises
+        .into_iter()
+        .partition(|n| n.kind == NoiseKind::Objective);
     let steps: Vec<Noise> = steps
         .into_iter()
         .filter(|n| w.body(n.source).is_some_and(|b| b.playing))
@@ -1540,11 +1642,12 @@ fn pass<W: BotWorld>(w: &mut W) {
     let mut views: Vec<(usize, BotView)> = Vec::new();
     let mut fights: Vec<Option<EnemyView>> = Vec::new();
     let sensing = crate::tick_profile::phase("bots/sense");
+    let heard = Heard {
+        noises: &noises,
+        steps: &steps,
+        sounds: &sounds,
+    };
     for &slot in &slots {
-        let heard = Heard {
-            noises: &noises,
-            steps: &steps,
-        };
         if let Some((view, enemy)) = sense(w, slot, &teams, heard, &on_side, &packs) {
             views.push((slot, view));
             fights.push(enemy);
@@ -1586,7 +1689,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     {
         ctf::deal_take(w, &mut views, &teams);
     }
-    deal_posts(w, &mut views, &teams, &noises, &on_side);
+    deal_posts(w, &mut views, &teams, heard, &on_side);
     // A `ctf` carrier's escorts, and the edges near the enemies his side
     // saw of late, which his plan pays more on.
     let danger = if views
@@ -1959,12 +2062,14 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
     }
 }
 
-/// The tick's noises as [`sense`] reads them: the fights' (gunfire and
-/// blasts), and the steps of clients still playing.
-#[derive(Clone, Copy)]
+/// The tick's noises as [`sense`] and [`deal_posts`] read them: the
+/// fights' (gunfire and blasts), the steps of clients still playing, and
+/// the plant and defuse sounds (the posts' contact cue alone).
+#[derive(Clone, Copy, Default)]
 struct Heard<'a> {
     noises: &'a [Noise],
     steps: &'a [Noise],
+    sounds: &'a [Noise],
 }
 
 /// Pass 2 for one bot: its view, with the enemy (cached), the noise it
@@ -3870,6 +3975,7 @@ mod tests {
                     cues: false,
                     travel: false,
                     hearing: 1.0,
+                    steps: false,
                 })
                 .collect();
             Spread { g, anchors, wants }
@@ -3897,7 +4003,7 @@ mod tests {
                 (now, 1),
                 &mut views,
                 &self.wants,
-                (&teams, &[], &[]),
+                (&teams, Heard::default(), &[]),
             );
             (views.iter())
                 .filter(|(_, v)| v.guard_post.is_some())
@@ -4015,6 +4121,7 @@ mod tests {
                 cues: false,
                 travel: false,
                 hearing: 1.0,
+                steps: false,
             })
             .collect();
         let asked = std::cell::Cell::new(0);
@@ -4028,7 +4135,7 @@ mod tests {
                     now,
                     round: 1,
                     teams: &[],
-                    noises: &[],
+                    heard: Heard::default(),
                     on_side: &[],
                     died: &[],
                 };
@@ -4564,7 +4671,7 @@ mod tests {
                 now: 1000,
                 round: 1,
                 teams: &[TEAM_AXIS; 4],
-                noises: &[],
+                heard: Heard::default(),
                 on_side: &[],
                 died: &[],
             };
@@ -4587,5 +4694,323 @@ mod tests {
         };
         assert_eq!(burnt(Some([1000.0, 800.0, 124.0])), Some(outer.posts[0].at));
         assert_eq!(burnt(None), None);
+    }
+
+    /// A side's far guards of an objective at the origin, for the contact
+    /// cue: axis guard 1 at `guard`, allied slot 2 the enemy. `obj` is the
+    /// guard's objective view, `steps` the side's `Bot::steps`, `centre`
+    /// the guards' anchor.
+    struct Contact {
+        guard: [f32; 3],
+        centre: [f32; 3],
+        hearing: f32,
+        steps: bool,
+        obj: fn(&mut BotView),
+        on_side: Vec<(usize, i32, [f32; 3])>,
+        steps_heard: Vec<Noise>,
+        sounds: Vec<Noise>,
+    }
+
+    /// An S&D defender guarding site A, at the origin.
+    fn sd_site(v: &mut BotView) {
+        let site = crate::bots::SiteView {
+            mins: [-100.0, -100.0, 0.0],
+            maxs: [100.0, 100.0, 100.0],
+            stand: [0.0; 3],
+        };
+        v.sd = Some(crate::bots::SdView {
+            role: crate::bots::ObjRole::Defend,
+            sites: vec![site],
+            bomb: None,
+            rank: 0,
+            lead: false,
+            cover: None,
+            key: None,
+            hot: None,
+        });
+    }
+
+    /// A UO `dom` flag at the origin the axis holds, `losing` as given.
+    fn dom_flag(v: &mut BotView, losing: bool) {
+        v.uo = Some(crate::bots::UoView::Dom(crate::bots::DomView {
+            flags: vec![crate::bots::DomFlagView {
+                site: crate::bots::SiteView {
+                    mins: [-100.0, -100.0, 0.0],
+                    maxs: [100.0, 100.0, 100.0],
+                    stand: [0.0; 3],
+                },
+                ours: true,
+                contested: false,
+                losing,
+            }],
+            rank: 0,
+        }));
+    }
+
+    impl Contact {
+        /// The enemy stands on the objective, silent, with the guard 400
+        /// out.
+        fn new(obj: fn(&mut BotView)) -> Self {
+            Contact {
+                guard: [0.0, -400.0, 0.0],
+                centre: [0.0; 3],
+                hearing: 1.0,
+                steps: true,
+                obj,
+                on_side: vec![
+                    (1, TEAM_AXIS, [0.0, -400.0, 0.0]),
+                    (2, TEAM_ALLIES, [0.0; 3]),
+                ],
+                steps_heard: Vec::new(),
+                sounds: Vec::new(),
+            }
+        }
+
+        fn cue(&self) -> Option<(posts::Cue, [f32; 3])> {
+            let mut v = BotView {
+                playing: true,
+                origin: self.guard,
+                ..Default::default()
+            };
+            (self.obj)(&mut v);
+            let anchor = posts::Anchor::Ring {
+                at: self.centre,
+                inner: 0.0,
+                outer: 300.0,
+            };
+            let want = Want {
+                slot: 1,
+                cover: false,
+                patrol: false,
+                team: TEAM_AXIS,
+                anchor,
+                posted: true,
+                lane: false,
+                hold: crate::bots::GuardHold::Far,
+                cues: true,
+                travel: false,
+                hearing: self.hearing,
+                steps: self.steps,
+            };
+            let tick = Tick {
+                now: 1000,
+                round: 1,
+                teams: &[0, TEAM_AXIS, TEAM_ALLIES],
+                heard: Heard {
+                    noises: &[],
+                    steps: &self.steps_heard,
+                    sounds: &self.sounds,
+                },
+                on_side: &self.on_side,
+                died: &[],
+            };
+            let guards = [(1, Vec3::from(self.guard))];
+            cue_at(&tick, &[(1, v)], &[want], TEAM_AXIS, self.centre, &guards)
+        }
+    }
+
+    /// With steps on, an enemy crouched on the site (no steps) and not
+    /// planting is not perceived: no contact.
+    #[test]
+    fn a_silent_enemy_on_the_objective_raises_no_contact() {
+        assert_eq!(Contact::new(sd_site).cue(), None);
+    }
+
+    /// The plant sound, from the planter on the site, heard by a guard 400
+    /// out (the sound carries 500).
+    #[test]
+    fn a_plant_heard_by_a_guard_raises_contact() {
+        let mut c = Contact::new(sd_site);
+        c.sounds = vec![crate::bots::objective_sound(2, [20.0, 0.0, 0.0])];
+        assert_eq!(c.cue(), Some((posts::Cue::Contact, [20.0, 0.0, 0.0])));
+    }
+
+    /// A guard 450 out hears the plant at full hearing; at level 0's
+    /// hearing (0.75, 375 units) it does not, nor does one past 500.
+    #[test]
+    fn a_plant_beyond_hearing_raises_none() {
+        let mut c = Contact::new(sd_site);
+        c.sounds = vec![crate::bots::objective_sound(2, [0.0; 3])];
+        c.guard = [0.0, -450.0, 0.0];
+        assert!(c.cue().is_some());
+        c.hearing = 0.75;
+        assert_eq!(c.cue(), None);
+        c.hearing = 1.0;
+        c.guard = [0.0, -510.0, 0.0];
+        assert_eq!(c.cue(), None);
+        // A teammate's plant sound is none either.
+        c.guard = [0.0, -400.0, 0.0];
+        c.sounds = vec![crate::bots::objective_sound(3, [0.0; 3])];
+        assert_eq!(c.cue(), None);
+    }
+
+    /// The stock plant's `playsound` once, then a held use over a second:
+    /// one plant noise, taken once, from the planter where he stands; an
+    /// alias that is not a plant or defuse makes none.
+    #[test]
+    fn the_plant_sound_is_emitted_once() {
+        const SCRIPT: &str = r#"
+            main() {
+                wait 1;
+                players = getentarray("noclass", "classname");
+                players[0] playsound("MP_bomb_plant");
+                players[0] playsound("Explo_plant_no_tick");
+                for (i = 0; i < 20; i++)
+                    wait 0.05;
+            }
+            CodeCallback_PlayerConnect() {}
+        "#;
+        let mut rt = crate::game::script::ScriptRuntime::for_test_at(
+            crate::game::script::CALLBACK_SETUP,
+            SCRIPT,
+        );
+        rt.spawn_client_for_test(3, [100.0, 200.0, 30.0]);
+        let mut d = BotDriver::default();
+        let mut bot = Bot::new("allies", true, 1);
+        bot.steps = true;
+        d.bots.insert(5, bot);
+        let mut heard = Vec::new();
+        for t in (1000..=2200).step_by(50) {
+            rt.run_frame(t);
+            heard.extend(d.objective_noises(rt.take_objective_noises()));
+        }
+        assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        let n = heard[0];
+        assert_eq!(
+            (n.at, n.source, n.kind),
+            ([100.0, 200.0, 30.0], 3, NoiseKind::Objective)
+        );
+        assert_eq!(n.radius, crate::bots::sight::HEAR_OBJECTIVE);
+        // With no bot hearing steps the sound is drained and dropped.
+        d.bots.get_mut(&5).unwrap().steps = false;
+        assert!(d.objective_noises(vec![([0.0; 3], 3)]).is_empty());
+    }
+
+    /// A plant sound is no goal: not view noise, no team answer, no near
+    /// miss, no gunfire cue.
+    #[test]
+    fn an_objective_noise_is_no_goal() {
+        let n = crate::bots::objective_sound(2, [100.0, 0.0, 0.0]);
+        assert!(!n.kind.fight() && n.line.is_none());
+        assert_eq!(crate::bots::loudest(&[n], 1, [0.0; 3], 3.0), None);
+        assert!(!crate::bots::team::answers([0.0; 3], &n, &[]));
+        let teams = [0, TEAM_AXIS, TEAM_ALLIES];
+        assert_eq!(
+            near_miss(&[n], 1, &teams, Vec3::new(100.0, 0.0, 40.0)),
+            None
+        );
+        // Even among the fights' noises the gunfire cue passes it over,
+        // with the arm off and the enemy off the site.
+        let mut c = Contact::new(sd_site);
+        c.steps = false;
+        c.on_side.truncate(1);
+        let fights = [n];
+        let tick = Tick {
+            now: 1000,
+            round: 1,
+            teams: &teams,
+            heard: Heard {
+                noises: &fights,
+                ..Heard::default()
+            },
+            on_side: &c.on_side,
+            died: &[],
+        };
+        let want = Want {
+            slot: 1,
+            cover: false,
+            patrol: false,
+            team: TEAM_AXIS,
+            anchor: posts::Anchor::Ring {
+                at: [0.0; 3],
+                inner: 0.0,
+                outer: 300.0,
+            },
+            posted: true,
+            lane: false,
+            hold: crate::bots::GuardHold::Far,
+            cues: true,
+            travel: false,
+            hearing: 1.0,
+            steps: false,
+        };
+        let guards = [(1, Vec3::new(0.0, -400.0, 0.0))];
+        let v = BotView {
+            playing: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            cue_at(&tick, &[(1, v)], &[want], TEAM_AXIS, [0.0; 3], &guards),
+            None
+        );
+    }
+
+    /// UO's `dom`: a flag the side holds that the HUD shows being taken
+    /// (`beingcapped`) is a contact, with nobody heard; one not being
+    /// taken is none.
+    #[test]
+    fn a_lone_capper_on_a_uo_dom_flag_raises_contact() {
+        let mut c = Contact::new(|v| dom_flag(v, true));
+        c.guard = [0.0, -2000.0, 0.0];
+        assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0; 3])));
+        c.obj = |v| dom_flag(v, false);
+        assert_eq!(c.cue(), None);
+    }
+
+    /// An enemy's step on the site a guard hears is a contact; one past
+    /// `CUE_CONTACT` from it, or past the guard's hearing, is none.
+    #[test]
+    fn an_enemy_running_onto_the_objective_raises_contact() {
+        let mut c = Contact::new(sd_site);
+        c.guard = [0.0, -50.0, 0.0];
+        c.steps_heard = vec![crate::bots::step([0.0, 100.0, 0.0], 2, false)];
+        assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0, 100.0, 0.0])));
+        c.steps_heard = vec![crate::bots::step([0.0, 200.0, 0.0], 2, false)];
+        assert_eq!(c.cue(), None, "off the site");
+        c.steps_heard = vec![crate::bots::step([0.0, 100.0, 0.0], 2, false)];
+        c.guard = [0.0, -250.0, 0.0];
+        assert_eq!(c.cue(), None, "out of earshot");
+    }
+
+    /// With steps off the contact reads the enemy on the objective, as
+    /// before.
+    #[test]
+    fn steps_off_keeps_todays_contact() {
+        let mut c = Contact::new(sd_site);
+        c.steps = false;
+        assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0; 3])));
+        let mut c = Contact::new(|v| dom_flag(v, false));
+        c.steps = false;
+        assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0; 3])));
+    }
+
+    /// With steps on, an anchor off its flag's stand still reads that
+    /// flag's take, and a guard with no objective in view reads nothing:
+    /// neither reads the enemy standing at the anchor. The second trips a
+    /// debug assertion.
+    #[test]
+    fn a_moved_anchor_never_reads_the_enemies() {
+        let mut c = Contact::new(|v| dom_flag(v, false));
+        c.centre = [40.0, 30.0, 0.0];
+        c.guard = [0.0, -50.0, 0.0];
+        c.on_side[1].2 = c.centre;
+        c.steps = false;
+        assert_eq!(
+            c.cue(),
+            Some((posts::Cue::Contact, c.centre)),
+            "the arm off reads it"
+        );
+        c.steps = true;
+        assert_eq!(c.cue(), None);
+        c.obj = |v| dom_flag(v, true);
+        assert_eq!(c.cue(), Some((posts::Cue::Contact, c.centre)));
+        c.obj = |_| {};
+        let cue = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.cue()));
+        if cfg!(debug_assertions) {
+            assert!(cue.is_err(), "the debug assertion trips");
+        } else {
+            assert_eq!(cue.ok(), Some(None));
+        }
     }
 }

@@ -235,8 +235,13 @@ impl BotWorld for Cod2Server {
     }
 
     fn take_noises(&mut self) -> Vec<Noise> {
-        match (self.game.bots.as_mut(), self.game.level.as_ref()) {
-            (Some(b), Some(level)) => b.listen(level),
+        match (self.game.bots.as_mut(), self.game.level.as_mut()) {
+            (Some(b), Some(level)) => {
+                let plants = level.rt.take_objective_noises();
+                let mut noises = b.listen(level);
+                noises.extend(b.driver.objective_noises(plants));
+                noises
+            }
             _ => Vec::new(),
         }
     }

@@ -1259,6 +1259,7 @@ mod tests {
                 },
                 ours: false,
                 contested,
+                losing: false,
             }],
             rank: 0,
         }));

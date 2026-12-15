@@ -1265,6 +1265,59 @@ fn the_retrieval_carrier_is_who_the_compass_follows() {
     assert_eq!(o.objectives[0].laid, Some([100.0, 0.0, 0.0]));
 }
 
+/// UO's `dom` reader takes a flag's `beingcapped` as its take.
+#[test]
+fn a_uo_dom_flag_being_capped_reads_as_taken() {
+    let mut rt = ScriptRuntime::for_test(
+        "main() {
+            a = spawn(\"script_origin\", (0, 0, 0));
+            a.targetname = \"flag1\";
+            a.team = \"axis\";
+            a.beingcapped = 1;
+            b = spawn(\"script_origin\", (500, 0, 0));
+            b.targetname = \"flag2\";
+            b.team = \"allies\";
+            b.beingcapped = 0;
+        }",
+    );
+    rt.run_frame(0);
+    let Some(UoObjectives::Dom(flags)) = rt.uo_objectives("dom", 0) else {
+        panic!("no dom flags");
+    };
+    let read: Vec<(i32, bool)> = flags.iter().map(|f| (f.team, f.taken)).collect();
+    assert_eq!(read, [(TEAM_AXIS, true), (TEAM_ALLIES, false)]);
+}
+
+/// The `hq` reader (UO's and CoD2's) counts the enemies in a radio's
+/// reach off the field named after the other side: the holders' own
+/// count is no take.
+#[test]
+fn an_hq_radio_is_entered_by_the_other_sides_count() {
+    let mut rt = ScriptRuntime::for_test(
+        "main() {
+            a = spawn(\"script_model\", (0, 0, 0));
+            a.team = \"axis\";
+            a.radius = 120;
+            a.allies = 1;
+            a.axis = 0;
+            b = spawn(\"script_model\", (500, 0, 0));
+            b.team = \"allies\";
+            b.radius = 120;
+            b.allies = 3;
+            b.axis = 0;
+            level.radio = [];
+            level.radio[0] = a;
+            level.radio[1] = b;
+        }",
+    );
+    rt.run_frame(0);
+    let Some(UoObjectives::Hq { radios, .. }) = rt.uo_objectives("hq", 0) else {
+        panic!("no hq radios");
+    };
+    let read: Vec<(i32, bool)> = radios.iter().map(|r| (r.team, r.entered)).collect();
+    assert_eq!(read, [(TEAM_AXIS, true), (TEAM_ALLIES, false)]);
+}
+
 /// A touch lands between frames, and the thread it wakes runs on the
 /// next frame's clock: retail's plant bar carries the `scaleStartTime` of
 /// the first snapshot it is on (object-model doc 23.1).
