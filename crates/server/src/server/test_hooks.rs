@@ -794,6 +794,15 @@ impl Server {
         }
     }
 
+    /// Test-facing: turns spotting by angle, size and motion on or off for
+    /// one bot (`Bot::eyes`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_eyes(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.eyes = on;
+        }
+    }
+
     /// Test-facing: the cover deal for a bot's side of guards (`Bot::posts`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_posts(&mut self, slot: usize, on: bool) {
