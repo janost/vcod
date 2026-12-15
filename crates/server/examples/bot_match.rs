@@ -31,8 +31,9 @@
 //! is a bot's ticks on one target with gaps under 1 s; it counts
 //! how fights end (target down, the bot down, broken off) and the
 //! re-engagements: the same bot on the same target again within 10 s of
-//! a fight broken off with both alive. On United Offensive it counts the
-//! run ticks and the share of them sprinted (`sprint P% of R run ticks`).
+//! a fight broken off with both alive. On United Offensive and CoD4 it
+//! counts the run ticks and the share of them sprinted (`sprint P% of R
+//! run ticks`).
 //! Run, with `COD_DIR=<install>`:
 //! `cargo run --release -p vcod-server --example bot_match -- [seed...]
 //! [KEY=VALUE...]`. Every knob, its default and what
@@ -122,9 +123,11 @@
 //! `GAME=cod4` runs CoD4 1.7 matches (`COD4_DIR=<install>`, maps
 //! `mp_crash` by default, `GAMETYPE=` any stock one, `war` by default,
 //! `SET=` cvars before the load): the bots of `vcod-server --game cod4
-//! --bots N --bots-shoot` (`bots::cod4`), with kills, deaths, suicides,
-//! hits, rounds fired, the 12 s stalls split as CoD2's, ladder ticks, the
-//! frag throws and mantles, the levels run past the first (`restarts`, a
+//! --bots N --bots-shoot` (`bots::cod4`), with kills, deaths, suicides
+//! (by means of death, `suicide means`), the `MOD_FALLING` ones among them
+//! as falls with each one's `fall` spot as on CoD1, hits, rounds fired,
+//! the 12 s stalls split as CoD2's, ladder ticks, the frag throws and
+//! mantles, the levels run past the first (`restarts`, a
 //! round's `fast_restart`; `spawns`, a map loaded by the match's end and
 //! rotation; the maps in order), the objectives' actions read off the
 //! scripts each tick (bomb `pickup`, `plant`, `defuse`, `explode`, zone
@@ -1914,8 +1917,9 @@ struct Match {
     digest: Option<Digest>,
 }
 
-/// A United Offensive match's sprint share: of the run ticks
-/// (`BotBody::sprint_run`), those that held the sprint button.
+/// A United Offensive or CoD4 match's sprint share: of the run ticks
+/// (`BotBody::sprint_run`), those that held the sprint button on UO, and
+/// those whose playerstate sprinted on CoD4, whose key is up mid-sprint.
 #[derive(Default, Clone)]
 struct Sprint {
     run: u64,
@@ -5019,6 +5023,12 @@ mod cod4 {
         deaths: u32,
         /// Deaths with no other player the killer: suicides and falls.
         suicides: u32,
+        /// Of the suicides, the deaths to `MOD_FALLING`, with each one's
+        /// spot as CoD1's [`super::Match::fall_spots`]; and every suicide's
+        /// means of death.
+        falls: u32,
+        fall_spots: Vec<([f32; 3], bool)>,
+        suicide_means: BTreeMap<String, u32>,
         hits: u32,
         /// Bullet rounds fired: a held bullet gun's clip drops.
         rounds: u32,
@@ -5060,6 +5070,23 @@ mod cod4 {
         log: Vec<String>,
         digest: Option<Digest>,
         net: Option<Digest>,
+        sprint: super::Sprint,
+    }
+
+    impl Cod4Match {
+        /// A death no other player dealt, by `means`: a `MOD_FALLING` one is
+        /// also a fall, spotted at `start` (the victim's last footing), else
+        /// where it `died`.
+        fn suicide(&mut self, means: &str, start: Option<[f32; 3]>, died: Option<[f32; 3]>) {
+            self.suicides += 1;
+            *self.suicide_means.entry(means.to_string()).or_default() += 1;
+            if means == "MOD_FALLING" {
+                self.falls += 1;
+                if let Some(at) = start.or(died) {
+                    self.fall_spots.push((at, start.is_some()));
+                }
+            }
+        }
     }
 
     pub(super) fn main() {
@@ -5125,10 +5152,11 @@ mod cod4 {
             let kills: u32 = m.kills.values().sum();
             let errors: u32 = m.errors.values().sum();
             format!(
-                "kills {kills} {:?} deaths {} suicides {} hits {} rounds {} acc {:.2} stalled {} held {} of {} ({:.1}%) ladder {} walked {:.0} u/bot-s throws {} mantles {} mounts {} throwbacks {} restarts {} spawns {} ended {} actions {:?} wins {:?} script errors {errors} ({} distinct)",
+                "kills {kills} {:?} deaths {} suicides {} falls {} hits {} rounds {} acc {:.2} stalled {} held {} of {} ({:.1}%) ladder {} walked {:.0} u/bot-s throws {} mantles {} mounts {} throwbacks {} restarts {} spawns {} ended {} actions {:?} wins {:?} script errors {errors} ({} distinct)",
                 m.kills,
                 m.deaths,
                 m.suicides,
+                m.falls,
                 m.hits,
                 m.rounds,
                 f64::from(m.hits) / f64::from(m.rounds.max(1)),
@@ -5164,6 +5192,22 @@ mod cod4 {
                 println!("  {} seed {} {l}", m.map, m.seed);
             }
             println!(
+                "{} seed {}: suicide means {:?}",
+                m.map, m.seed, m.suicide_means
+            );
+            // One line a lethal fall, read by `tmp/mg/measure.py` into `falls.tsv`.
+            for (at, start) in &m.fall_spots {
+                println!(
+                    "{} seed {}: fall {} {:.0} {:.0} {:.0}",
+                    m.map,
+                    m.seed,
+                    if *start { "start" } else { "death" },
+                    at[0],
+                    at[1],
+                    at[2]
+                );
+            }
+            println!(
                 "{} seed {}: ticks {} maps {} {}",
                 m.map,
                 m.seed,
@@ -5171,6 +5215,7 @@ mod cod4 {
                 m.maps.join(">"),
                 line(m)
             );
+            println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
             }
@@ -5336,6 +5381,9 @@ mod cod4 {
         let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
         let mut last: HashMap<usize, ([f32; 3], u32, i32)> = HashMap::new();
         let mut mantling: HashMap<usize, bool> = HashMap::new();
+        // Each live bot's last origin on the ground or a ladder: a lethal
+        // fall's start.
+        let mut grounded: HashMap<usize, [f32; 3]> = HashMap::new();
         // The level under way: how it began, its first tick, its playing
         // bot-ticks and kills, whether its match ended.
         let mut lv = ("start", 0usize, 0u64, 0u32, None::<usize>);
@@ -5562,6 +5610,15 @@ mod cod4 {
                 lv.4.get_or_insert(tick);
                 round_end = Some(sv.level_mut()?.rt.with_host(|h, _| h.team_scores));
             }
+            // Each bot's run tick off its last think ([`super::Sprint`]).
+            let runs: HashMap<usize, bool> = sv
+                .bots_mut()
+                .map(|b| {
+                    (b.bots().iter())
+                        .filter_map(|(&s, bot)| Some((s, bot.sprint_run()?)))
+                        .collect()
+                })
+                .unwrap_or_default();
             let level = sv.level()?;
             if tick % 20 == 19 || tick + 1 == ticks {
                 let errs = level.rt.aborts();
@@ -5621,6 +5678,11 @@ mod cod4 {
                 if let Some((w, c, _)) = clip {
                     last.insert(slot, (at, w, c));
                 }
+                let footing = ps.ground_entity_num != vcod_cod4::pmove::ENTITYNUM_NONE
+                    || ps.pm_flags & vcod_cod4::pmove::pmf::LADDER != 0;
+                if playing && footing {
+                    grounded.insert(slot, at);
+                }
                 let h = hist.entry(slot).or_default();
                 if !playing {
                     h.clear();
@@ -5628,6 +5690,10 @@ mod cod4 {
                 }
                 m.playing += 1;
                 lv.2 += 1;
+                // 1.7's key starts a sprint and is up while it runs: the
+                // playerstate says whether the run tick sprinted.
+                let sprinting = ps.pm_flags & vcod_cod4::pmove::pmf::SPRINTING != 0;
+                m.sprint.add(runs.get(&slot).map(|_| sprinting));
                 let mantle = ps.pm_flags & vcod_cod4::pmove::pmf::MANTLE != 0;
                 if mantle && !mantling.get(&slot).copied().unwrap_or(false) {
                     m.mantles += 1;
@@ -5701,7 +5767,12 @@ mod cod4 {
                     "K" if f.len() >= 13 => {
                         m.deaths += 1;
                         if f[6] == "-1" || f[6] == f[2] {
-                            m.suicides += 1;
+                            let slot = f[2].parse::<usize>().ok();
+                            let start = slot.and_then(|n| grounded.remove(&n));
+                            let died = slot
+                                .and_then(|n| level.pm_state(n))
+                                .map(|ps| ps.origin.into());
+                            m.suicide(f[11], start, died);
                         } else {
                             let team = f[6]
                                 .parse::<usize>()
@@ -5749,6 +5820,31 @@ mod cod4 {
             );
         }
         Some(m)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// A `MOD_FALLING` death counts as a suicide and a fall, spotted at
+        /// the last footing or else where the body lies; any other means
+        /// is a suicide alone. Each is tallied by its means.
+        #[test]
+        fn a_cod4_fall_counts_as_a_fall_with_its_spot() {
+            let mut m = super::Cod4Match::default();
+            m.suicide(
+                "MOD_FALLING",
+                Some([1.0, 2.0, 3.0]),
+                Some([1.0, 2.0, -500.0]),
+            );
+            m.suicide("MOD_FALLING", None, Some([4.0, 5.0, 6.0]));
+            m.suicide("MOD_SUICIDE", None, Some([7.0, 8.0, 9.0]));
+            assert_eq!((m.suicides, m.falls), (3, 2));
+            assert_eq!(
+                m.fall_spots,
+                vec![([1.0, 2.0, 3.0], true), ([4.0, 5.0, 6.0], false)]
+            );
+            assert_eq!(m.suicide_means["MOD_FALLING"], 2);
+            assert_eq!(m.suicide_means["MOD_SUICIDE"], 1);
+        }
     }
 }
 

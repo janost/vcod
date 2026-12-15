@@ -288,7 +288,7 @@ impl Bot {
         let Some(UoView::Ctf(c)) = view.uo.as_ref() else {
             return false;
         };
-        if !self.ctf_sprint || !self.team_play || !c.carrying || view.fatigue.is_none() {
+        if !self.ctf_sprint || !self.team_play || !c.carrying || view.breath.is_none() {
             return false;
         }
         let Some(e) = view.enemy else {
@@ -662,7 +662,7 @@ mod tests {
         // On United Offensive (breath to sprint) with `ctf_sprint` on, he
         // sprints on from one behind and not from one ahead.
         let (mut bot, mut v) = carrier(1, false, false);
-        v.fatigue = Some(1.0);
+        v.breath = Some(Breath::Fatigue(1.0));
         assert!(!bot.flees(&v), "off");
         bot.ctf_sprint = true;
         assert!(bot.flees(&v), "behind");

@@ -74,9 +74,9 @@ pub(crate) use sight::{
 pub use state::BotState;
 pub(crate) use view::Breach;
 pub use view::{
-    BasBaseView, BasView, BelView, BombView, BotBody, BotView, CtfFlagView, CtfView, DomFlagView,
-    DomView, EnemyView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb, Noise, ObjRole, Patrol,
-    ReObjView, ReView, SdView, SiteView, UoView,
+    BasBaseView, BasView, BelView, BombView, BotBody, BotView, Breath, CtfFlagView, CtfView,
+    DomFlagView, DomView, EnemyView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb, Noise, ObjRole,
+    Patrol, ReObjView, ReView, SdView, SiteView, UoView,
 };
 #[cfg(test)]
 pub(crate) use walk::along_face;
@@ -1363,7 +1363,7 @@ impl Bot {
         self.sprint_leg
     }
 
-    /// A United Offensive run tick last think, and whether it sprinted: on
+    /// A run tick last think on UO or CoD4, and whether it asked to sprint: on
     /// the ground at the full forward key, no enemy in view and the breath
     /// to sprint. `bot_match`'s sprint share is the held ones of these.
     pub fn sprint_run(&self) -> Option<bool> {

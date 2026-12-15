@@ -1410,27 +1410,27 @@ const SPRINT_ENDERS: u32 = pmf::LADDER | pmf::SIGHT | pmf::SHELLSHOCKED;
 /// `BG_GetMaxSprintTime` (0x80526a4): `player_sprintTime` in ms, stored,
 /// times the weapon's `sprintDurationScale` and under the perk
 /// `perk_sprintMultiplier`, truncated and capped.
-fn max_sprint_time(pm: &Pmove) -> i32 {
-    let base = (f64::from(pm.rules.sprint_time) * 1000.0) as f32;
-    let mut ms = f64::from(base) * f64::from(pm.weapon.sprint_duration_scale);
-    if pm.ps.perks & PERK_LONGER_SPRINT != 0 {
-        ms *= f64::from(pm.rules.perk_sprint_multiplier);
+fn max_sprint_time(ps: &PlayerState, rules: &Rules, weapon: &WeaponMove) -> i32 {
+    let base = (f64::from(rules.sprint_time) * 1000.0) as f32;
+    let mut ms = f64::from(base) * f64::from(weapon.sprint_duration_scale);
+    if ps.perks & PERK_LONGER_SPRINT != 0 {
+        ms *= f64::from(rules.perk_sprint_multiplier);
     }
     (ms as f32 as i32).min(MAX_SPRINT_MS)
 }
 
 /// `player_sprintRechargePause` in ms, as the binary compares it, unrounded.
-fn recharge_pause_ms(pm: &Pmove) -> f64 {
-    f64::from(pm.rules.sprint_recharge_pause) * 1000.0
+fn recharge_pause_ms(rules: &Rules) -> f64 {
+    f64::from(rules.sprint_recharge_pause) * 1000.0
 }
 
 /// `PM_GetSprintLeft`: the ms of sprint the body holds at `now`, between 0
 /// and the longest. A sprint running drains its allowance; once it ends,
 /// what it left recharges a ms per ms, less the recharge pause (stored and
 /// truncated, 0x80573cb) after one that ran out.
-fn sprint_left(pm: &Pmove, now: i32) -> i32 {
-    let longest = max_sprint_time(pm);
-    let s = pm.ps.sprint;
+fn sprint_left(ps: &PlayerState, rules: &Rules, weapon: &WeaponMove, now: i32) -> i32 {
+    let longest = max_sprint_time(ps, rules, weapon);
+    let s = ps.sprint;
     let left = if s.last_start == 0 {
         longest
     } else if s.last_start > s.last_end {
@@ -1438,7 +1438,7 @@ fn sprint_left(pm: &Pmove, now: i32) -> i32 {
     } else {
         let unused = s.start_max_length - (s.last_end - s.last_start);
         let pause = if s.delay {
-            recharge_pause_ms(pm) as f32 as i32
+            recharge_pause_ms(rules) as f32 as i32
         } else {
             0
         };
@@ -1481,7 +1481,8 @@ fn update_sprint(pm: &mut Pmove) {
     if pm.cmd.buttons & button::SPRINT == 0 {
         pm.ps.sprint.button_up_required = false;
     }
-    if pm.ps.pm_type > pm_type::NORMAL_LINKED || max_sprint_time(pm) <= 0 {
+    if pm.ps.pm_type > pm_type::NORMAL_LINKED || max_sprint_time(pm.ps, &pm.rules, &pm.weapon) <= 0
+    {
         end_sprint(pm);
     } else if pm.ps.pm_flags & pmf::SPRINTING == 0 {
         start_sprint(pm);
@@ -1520,25 +1521,50 @@ fn keep_sprint(pm: &mut Pmove) {
 fn start_sprint(pm: &mut Pmove) {
     let ps = &*pm.ps;
     let now = pm.cmd.server_time;
-    let rested = !ps.sprint.delay || recharge_pause_ms(pm) <= f64::from(now - ps.sprint.last_end);
-    let landed = ps.pm_flags & pmf::JUMPING != 0 && ps.pm_time == 0;
-    let allowed = rested
-        && pm.cmd.buttons & button::SPRINT != 0
-        && ps.pm_flags & (pmf::NO_SPRINT | SPRINT_REFUSERS) == 0
-        && !ps.sprint.button_up_required
+    let allowed = pm.cmd.buttons & button::SPRINT != 0
+        && sprint_unrefused(ps, &pm.rules, now)
         && sprint_posture(pm, SPRINT_BLOCKERS)
-        && (landed || !busy_hands(ps.weapon_state))
         && can_stand(pm);
     if !allowed {
         return;
     }
-    let left = sprint_left(pm, now);
-    if f64::from(left) > f64::from(pm.rules.sprint_min_time) * 1000.0 {
+    let left = sprint_left(ps, &pm.rules, &pm.weapon, now);
+    if sprint_enough(left, &pm.rules) {
         let ps = &mut *pm.ps;
         ps.sprint.start_max_length = left;
         ps.sprint.last_start = now;
         ps.pm_flags |= pmf::SPRINTING;
     }
+}
+
+/// What [`start_sprint`] asks of the playerstate alone: any pause run, no
+/// flag that refuses a sprint, the key's latch down, and no busy hands (a
+/// jump's landed hands aside).
+fn sprint_unrefused(ps: &PlayerState, rules: &Rules, now: i32) -> bool {
+    let rested =
+        !ps.sprint.delay || recharge_pause_ms(rules) <= f64::from(now - ps.sprint.last_end);
+    let landed = ps.pm_flags & pmf::JUMPING != 0 && ps.pm_time == 0;
+    rested
+        && ps.pm_flags & (pmf::NO_SPRINT | SPRINT_REFUSERS) == 0
+        && !ps.sprint.button_up_required
+        && (landed || !busy_hands(ps.weapon_state))
+}
+
+/// More than `player_sprintMinTime` left to start on.
+fn sprint_enough(left: i32, rules: &Rules) -> bool {
+    f64::from(left) > f64::from(rules.sprint_min_time) * 1000.0
+}
+
+/// Whether the sprint key on a cmd at `now`, the forward key past
+/// `player_sprintForwardMinimum` and no other key, would start a sprint
+/// off `ps` ([`start_sprint`] and [`update_sprint`]'s rules), the room to
+/// stand aside: no lean, nothing that refuses it, and the meter.
+pub fn sprint_ready(ps: &PlayerState, rules: &Rules, weapon: &WeaponMove, now: i32) -> bool {
+    ps.pm_type <= pm_type::NORMAL_LINKED
+        && max_sprint_time(ps, rules, weapon) > 0
+        && ps.leanf == 0.0
+        && sprint_unrefused(ps, rules, now)
+        && sprint_enough(sprint_left(ps, rules, weapon, now), rules)
 }
 
 /// The `bg_foliagesnd_*` dvars' defaults (`minspeed`, `maxspeed`,
