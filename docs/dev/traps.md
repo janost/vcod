@@ -249,6 +249,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   first spread. Tested against the first, a post dealt at a looser one
   was dropped the next tick, the pick took the other side of a door, and
   the guard's goal swapped sides every tick.
+- The deal makes one anchor's lists a tick (`posts::Posts::waits`): a
+  side whose anchor lacks a list another anchor's build already took the
+  tick for goes unposted that tick. Built all on the first tick, the two
+  1.1 mp_carentan sites' surveys, outposts and cover lists made one 285 M
+  instruction tick a round at 60 bots. A test that deals two new anchors
+  in one tick sees the second side's guards unposted on it.
 - A health item walked to stays picked out to `HEAL_PATH` across
   (`nearest_pack`'s `held`), past the 1200 a fresh pick takes. Dropped at
   the same reach, an item on mp_cassino 1200 off, whose way left away from

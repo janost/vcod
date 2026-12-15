@@ -771,7 +771,8 @@ pub(crate) const OBJ_NEAR: f32 = 800.0;
 /// objective ([`super::posts::assign_by`]), with team play and
 /// `Bot::tactics` on, and [`super::BotView::exposure`] for every bot
 /// near its objective. The surveys are made here, once per objective
-/// and graph, before any bot thinks. With `Bot::far` on, a side's guards
+/// and graph, before any bot thinks, with each objective's lists one
+/// objective a tick ([`super::posts::Posts::waits`]). With `Bot::far` on, a side's guards
 /// hold outposts on the ways in and its cues pull a share of them back
 /// ([`deal_far`]); `noises` and `on_side` are the tick's, for the cues.
 fn deal_posts<W: BotWorld>(
@@ -851,6 +852,10 @@ fn deal_posts<W: BotWorld>(
     for want in &wants {
         let (slot, team, a) = (want.slot, want.team, want.anchor);
         let key = a.key();
+        // Another anchor's builds took this tick: this want waits.
+        if kept.waits(&a, &[posts::List::Survey]) {
+            continue;
+        }
         let survey = kept.survey(graph, &g, &clear, &a);
         #[cfg(any(test, feature = "testing"))]
         kept.surveyed.insert(slot, survey.clone());
@@ -932,11 +937,19 @@ fn deal_posts<W: BotWorld>(
             super::GuardHold::FarNear => Some(&posts::CTF_NEAR_BAND),
             _ => None,
         };
-        let far = band.map(|b| kept.outer(graph, &g, &clear, a, b));
         // A side's guards share the deal: the first one's `Bot::posts`
         // picks today's posts or the cover ones for all of them, made the
-        // first time a side asks.
+        // first time a side asks. The side waits, unposted, for a tick its
+        // anchor's builds may take ([`posts::Posts::waits`]).
         let cover = want.cover;
+        let need: Vec<posts::List> = (band.map(posts::List::Outer).into_iter())
+            .chain(cover.then_some(posts::List::CoverInner))
+            .chain(band.filter(|_| cover).map(posts::List::CoverOuter))
+            .collect();
+        if kept.waits(a, &need) {
+            continue;
+        }
+        let far = band.map(|b| kept.outer(graph, &g, &clear, a, b));
         let inner_cover = cover.then(|| kept.cover_inner(graph, &g, &clear, a, survey));
         let inner: &[posts::Post] = inner_cover.as_deref().unwrap_or(&survey.posts);
         // The first one's `Bot::patrol` sets the side's patrol the same way.
