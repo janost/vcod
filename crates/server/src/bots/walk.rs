@@ -274,11 +274,12 @@ impl Bot {
         let (mut pitch, mut yaw, mut forward) = match view.waypoint {
             // On guard: look about, feet still. On patrol the watch holds
             // its own yaw: the heading stays the walk's. A near miss's look
-            // outranks it, as it does the standing watch.
+            // outranks it, then a heard step's, as they do the standing
+            // watch.
             _ if watching.is_some() => {
                 let yaw = watching.map_or(self.heading, |p| self.patrol_watch(view, &p));
-                let duck = self.duck_watch().map(|d| self.stand_turn(view, d));
-                (0.0, duck.unwrap_or(yaw), 0)
+                let heard = self.duck_watch().or_else(|| self.step_yaw(view));
+                (0.0, heard.map_or(yaw, |d| self.stand_turn(view, d)), 0)
             }
             _ if standing => {
                 if self.heading_ticks == 0 {
@@ -289,7 +290,9 @@ impl Bot {
                 } else {
                     self.heading_ticks -= 1;
                 }
-                let want = self.duck_watch().unwrap_or(self.heading);
+                let want = (self.duck_watch())
+                    .or_else(|| self.step_yaw(view))
+                    .unwrap_or(self.heading);
                 (0.0, self.stand_turn(view, want), 0)
             }
             Some(w) if self.unstick_ticks == 0 => {
@@ -373,6 +376,17 @@ impl Bot {
         // 0.7 and 0.8 scales, and a body against a wall slides along it
         // only at the run the graph proved, as at mp_ship's deck corner
         // at (3564, 8, 352).
+        // A UO sprint leg the walk takes at once ([`Bot::is_sprint_leg`]).
+        let sprint_ready = view
+            .fatigue
+            .is_some_and(|f| view.sprinting || f >= SPRINT_FRESH)
+            && view.sprint_room
+                >= if view.sprinting {
+                    SPRINT_TAIL
+                } else {
+                    SPRINT_ROOM
+                }
+            && (view.enemy.is_none() || self.flees(view));
         let mut recall_look = false;
         if self.shoot
             && view.enemy.is_none()
@@ -401,9 +415,49 @@ impl Bot {
             [pitch, yaw] = look;
             recall_look = true;
         }
+        let careful = self.careful(view).filter(|_| steering);
+        // A heard step ([`Bot::hear_step`]) within the glance cap of the
+        // path: the view turns toward it at the bot's turn rate while the
+        // keys keep the path, as a recall does. Only under `walk_turn`'s
+        // gate as this tick will read it, so never on a jump, a leap's or a
+        // creep's foot, a run off, the rungs, a mantle edge, a seat, a push
+        // off, an unpin, a careful crouch or a sprint leg; and at a run, as
+        // a recall look, the turned keys sliding a slow body along a wall.
+        let turn_free = steering
+            && view.speed >= RECALL_PACE
+            && view.on_ground
+            && !view.on_ladder
+            && pitch == 0.0
+            && forward == 127
+            && cmd.right == 0
+            && cmd.up == 0
+            && foot.is_none()
+            && !view.stop
+            && !view.jump
+            && !view.run_off
+            && !view.mantle
+            && view.seat.is_none()
+            && view.push_off.is_none()
+            && view.unpin.is_none()
+            && self.unpin.is_none_or(|(_, n)| n == 0)
+            && !self.creep.creeping()
+            && !sprint_ready
+            && !view.sprinting
+            && !careful
+                .is_some_and(|at| dist_sq(view.origin, at) < CAREFUL_CROUCH * CAREFUL_CROUCH);
+        if !recall_look
+            && view.enemy.is_none()
+            && turn_free
+            && let Some(ty) = self.step_yaw(view)
+            && yaw_diff(ty, yaw).abs() <= super::eyes::glance_cap(self.skill.fov_deg)
+        {
+            let look = self.turn_toward(view, [0.0, ty]);
+            (forward, cmd.right) = rekey(forward, cmd.right, yaw, look[1]);
+            [pitch, yaw] = look;
+            recall_look = true;
+        }
         // Pulled back to its objective, a guard walks the last stretch in
         // looking at it while the keys keep the path, as a recall does.
-        let careful = self.careful(view).filter(|_| steering);
         if !recall_look
             && view.enemy.is_none()
             && !view.mantle
@@ -574,16 +628,6 @@ impl Bot {
         // pmove offers the climb only to a view on the wall, and turned
         // keys never start the sprint.
         self.handing_back |= self.view_owned;
-        let sprint_ready = view
-            .fatigue
-            .is_some_and(|f| view.sprinting || f >= SPRINT_FRESH)
-            && view.sprint_room
-                >= if view.sprinting {
-                    SPRINT_TAIL
-                } else {
-                    SPRINT_ROOM
-                }
-            && (view.enemy.is_none() || self.flees(view));
         let path_now = self.handing_back && (view.mantle || sprint_ready);
         if steering
             && view.on_ground
@@ -2539,6 +2583,7 @@ mod tests {
             peek: Default::default(),
             hop: false,
             glance: Some(Vec3::new(-150.0, 900.0, 64.0)),
+            waits: false,
         };
         let mut bot = Bot::new("axis", true, 7);
         let mut v = sd_view(ObjRole::Defend);
@@ -2674,6 +2719,124 @@ mod tests {
         assert!(bot.watch.is_some(), "on patrol");
         let yaw = (cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT;
         assert!((yaw.rem_euclid(360.0) - 90.0).abs() < 1.0, "{yaw}");
+    }
+
+    /// A heard step turns a patrolling guard's watch to it, after a near
+    /// miss's look and over its own watch or glance.
+    #[test]
+    fn a_heard_step_turns_a_patrolling_guards_watch() {
+        let at = [-150.0, 60.0, 64.0];
+        let think = |near_miss: bool| {
+            let mut bot = Bot::new("axis", true, 7);
+            (bot.steps, bot.duck) = (true, true);
+            let mut v = sd_view(ObjRole::Defend);
+            v.origin = at;
+            v.guard_post = Some(patrol_post(at, false, None));
+            v.step = Some([-150.0, -900.0, 124.0]);
+            v.near_miss = near_miss.then_some([-150.0, 900.0, 124.0]);
+            // The watch turns at `walk_turn_deg` a tick.
+            for _ in 0..10 {
+                let cmd = bot.think(&v);
+                v.view[1] = (cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT;
+            }
+            assert!(bot.watch.is_some() && bot.listens(), "on patrol, listening");
+            v.view[1].rem_euclid(360.0)
+        };
+        let yaw = think(false);
+        assert!((yaw - 270.0).abs() < 1.0, "the step: {yaw}");
+        let yaw = think(true);
+        assert!((yaw - 90.0).abs() < 1.0, "the near miss first: {yaw}");
+    }
+
+    /// A walker heading north (yaw 90) at a run, its view on the path, that
+    /// hears a step `off` degrees off it to the right at `level`.
+    fn walker_hears(off: f32, level: u8) -> (Bot, BotView) {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.skill = Skill::level(level);
+        bot.steps = true;
+        let mut v = view();
+        v.waypoint = Some([0.0, 500.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        let b = (90.0 - off).to_radians();
+        v.step = Some([300.0 * b.cos(), 300.0 * b.sin(), 124.0]);
+        (bot, v)
+    }
+
+    /// The yaw a cmd's view takes and the way its keys move the body.
+    fn look_and_way(cmd: &UserCmd) -> (f32, f32) {
+        let look = cmd.angles[1] as f32 / ANGLE2SHORT;
+        let off = (-f32::from(cmd.right))
+            .atan2(f32::from(cmd.forward))
+            .to_degrees();
+        (look, look + off)
+    }
+
+    /// Within the glance cap the view turns toward the step at the bot's
+    /// turn rate, and the keys still run the body up the path.
+    #[test]
+    fn a_walker_turns_to_a_step_and_keeps_its_path_keys() {
+        let (mut bot, mut v) = walker_hears(30.0, 1);
+        let mut looks = Vec::new();
+        for _ in 0..8 {
+            let cmd = bot.think(&v);
+            let (look, way) = look_and_way(&cmd);
+            assert!(yaw_diff(way, 90.0).abs() < 1.0, "the path: {way}");
+            looks.push(look);
+            v.view[1] = look;
+        }
+        assert!(looks[0] < 90.0 && looks[0] > 60.0, "{looks:?}");
+        assert!((looks[7] - 60.0).abs() < 1.0, "on the step: {looks:?}");
+        assert!(bot.view_owned, "the hand-back follows");
+    }
+
+    /// A step past the glance cap (45 degrees at level 1, 65 at level 3) is
+    /// not looked at: the view stays on the path.
+    #[test]
+    fn a_walker_ignores_a_step_past_its_glance_cap() {
+        for (off, level, turns) in [(50.0, 1, false), (40.0, 1, true), (60.0, 3, true)] {
+            let (mut bot, v) = walker_hears(off, level);
+            let cmd = bot.think(&v);
+            assert!(bot.listens());
+            assert_eq!(cmd.right != 0, turns, "{off} at level {level}");
+        }
+    }
+
+    /// The walk's own views keep the step look off: a jump edge, a run
+    /// off, a leap's foot, the rungs, a mantle edge, a push off, an unpin
+    /// and a UO sprint leg each think as if no step were heard.
+    #[test]
+    fn no_step_look_on_the_walks_own_views() {
+        type Case = (&'static str, fn(&mut BotView));
+        let cases: [Case; 9] = [
+            ("jump", |v| v.jump = true),
+            ("leap", |v| (v.jump, v.leap) = (true, true)),
+            ("run off", |v| v.run_off = true),
+            ("stop", |v| {
+                (v.stop, v.waypoint) = (true, Some([0.0, 40.0, 64.0]))
+            }),
+            ("ladder", |v| (v.on_ladder, v.on_ground) = (true, false)),
+            ("mantle", |v| v.mantle = true),
+            ("push off", |v| v.push_off = Some(270.0)),
+            ("unpin", |v| v.unpin = Some(45.0)),
+            ("sprint leg", |v| {
+                (v.fatigue, v.sprint_room) = (Some(1.0), 2.0 * SPRINT_ROOM)
+            }),
+        ];
+        for (case, set) in cases {
+            let (mut heard, mut v) = walker_hears(30.0, 1);
+            set(&mut v);
+            let mut deaf = Bot::new("allies", true, 1);
+            (deaf.steps, deaf.skill) = (true, Skill::level(1));
+            let mut quiet = v.clone();
+            quiet.step = None;
+            for tick in 0..5 {
+                assert_eq!(heard.think(&v), deaf.think(&quiet), "{case} tick {tick}");
+            }
+        }
+        let (mut bot, mut v) = walker_hears(30.0, 1);
+        v.sprinting = true;
+        v.fatigue = Some(1.0);
+        assert_eq!(bot.think(&v).right, 0, "sprinting");
     }
 
     /// A guard dead, in a seat or on the rungs keeps no watch, and one that

@@ -1340,6 +1340,7 @@ impl crate::bots::driver::BotWorld for Server {
                         source: by.unwrap_or(usize::MAX),
                         radius: crate::bots::HEAR_BLAST,
                         line: None,
+                        kind: crate::bots::NoiseKind::Blast,
                     }),
             );
         }

@@ -1007,13 +1007,16 @@ impl Cod2Bots {
 
     /// The frame's noises and clouds since the last tick: each playing
     /// client's new fire events (`EV_FIRE_WEAPON`, `_LASTSHOT`) chest high
-    /// as gunfire, and each missile burst since as a blast, a smoke
-    /// grenade's as a cloud, as the CoD1 driver gathers them
-    /// (`BotDriver::noises`).
+    /// as gunfire, its new steps ([`step_event`]) at its feet as one step
+    /// while a bot hears them, and each missile burst since as a blast, a
+    /// smoke grenade's as a cloud, as the CoD1 driver gathers them
+    /// (`BotDriver::noises`). Each ring is read once, both kinds in one
+    /// scan.
     pub(crate) fn listen(&mut self, level: &Cod2Level) -> Vec<super::Noise> {
         use vcod_cod2::pmove::weapon::ev;
         // The tick's top, ahead of `frame`: the pass holds no time yet.
         let now = level.level_time();
+        let hears_steps = self.driver.hears_steps();
         let mut noises = Vec::new();
         let chests = |not: usize| {
             (level.players.iter().enumerate())
@@ -1028,13 +1031,18 @@ impl Cod2Bots {
                 continue;
             };
             let fire = [ev::FIRE_WEAPON, ev::FIRE_WEAPON_LASTSHOT];
-            if super::fired(
+            let (fired, stepped) = super::read_ring(
                 &mut self.own.heard,
                 i,
                 p.ps.event_sequence,
                 &p.ps.events,
                 &fire,
-            ) {
+                |e| step_event(*e).filter(|_| hears_steps),
+            );
+            if let Some(sprint) = stepped {
+                noises.push(super::step(p.ps.origin.into(), i, sprint));
+            }
+            if fired {
                 noises.push(super::gunfire(
                     i,
                     p.ps.origin.into(),
@@ -1488,6 +1496,17 @@ fn spread_pick(
     // bits draw too.
     let r = roll.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 33;
     Some(ties[r as usize % ties.len()])
+}
+
+/// Whether CoD2's pmove event `e` is a sound of the feet: a footstep run,
+/// walked or prone, a ladder rung's (a run's), or a landing, soft or hurt;
+/// `Some(false)`, CoD2 having no sprint.
+pub(crate) fn step_event(e: i32) -> Option<bool> {
+    use vcod_cod2::pmove::ev;
+    let size = ev::FOOTSTEP_WALK - ev::FOOTSTEP_RUN;
+    ((ev::FOOTSTEP_RUN..ev::JUMP).contains(&e)
+        || (ev::LANDING..ev::LANDING_PAIN + size).contains(&e))
+    .then_some(false)
 }
 
 /// A client playing in the world: `pm_type` normal or linked.

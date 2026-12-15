@@ -31,6 +31,7 @@ pub(crate) use vehicle::{
 mod vehicle;
 
 mod aim;
+mod eyes;
 pub(crate) mod retreat;
 mod skill;
 pub(crate) mod yell;
@@ -67,9 +68,9 @@ use objective::{
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use sight::aim_point;
 pub(crate) use sight::{
-    HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit, fired,
-    foe, frag_near, friend_in_line, gunfire, held_sidestep, hurt_of, loudest, notices_frag,
-    same_team, sight_enemy, tracked_and_fov, wreck_near,
+    HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit, foe,
+    frag_near, friend_in_line, gunfire, heard_step, held_sidestep, hurt_of, loudest, notices_frag,
+    read_ring, same_team, sight_enemy, step, tracked_and_fov, wreck_near,
 };
 use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
@@ -77,8 +78,8 @@ pub use state::BotState;
 pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, CtfFlagView, CtfView, DomFlagView,
-    DomView, EnemyView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb, Noise, ObjRole, Patrol,
-    ReObjView, ReView, SdView, SiteView, UoView,
+    DomView, EnemyView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb, Noise, NoiseKind, ObjRole,
+    Patrol, ReObjView, ReView, SdView, SiteView, UoView,
 };
 #[cfg(test)]
 pub(crate) use walk::along_face;
@@ -102,6 +103,23 @@ const DUCK_SPREAD: u32 = 15;
 const DUCK_LOOK_TICKS: u32 = 40;
 /// A body slower than this, units/s, is at rest: a near miss crouches it.
 const DUCK_REST_SPEED: f32 = 60.0;
+/// Ticks a heard step's look holds at skill levels 0 to 3 (3 to 8 s), past
+/// the turn's delay ([`Bot::hear_step`]).
+const STEP_HOLD_TICKS: [u32; 4] = [60, 90, 120, 160];
+/// A heard step's look moves to a newer step at most this often, ticks.
+const STEP_MOVE_TICKS: u32 = 10;
+
+/// A heard enemy step's look ([`Bot::hear_step`]), in the bot's thinks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StepLook {
+    /// The point heard, level at the eye ([`BotView::step`]).
+    pub at: [f32; 3],
+    /// The think the look ends on.
+    pub until: u32,
+    /// The think the look's first step was heard on: the view turns
+    /// [`Skill::noise_turn_ticks`] after it.
+    pub heard: u32,
+}
 /// A remembered or heard spot is reached within this, horizontally.
 const ARRIVE_RADIUS: f32 = 64.0;
 /// ...and this vertically, so a spot one floor up is not reached from below.
@@ -322,6 +340,12 @@ pub struct Bot {
     /// bearing and the ticks left.
     duck_ticks: u32,
     duck_look: Option<(f32, u32)>,
+    /// Hears enemy steps ([`BotView::step`]) and turns its watch, or a
+    /// walker's view within its glance cap, toward them
+    /// ([`Bot::hear_step`]); a `bot_match` arm, off by default.
+    pub steps: bool,
+    /// The heard step's look under way.
+    step_look: Option<StepLook>,
     /// The brain stood the body up on purpose this think ([`Bot::stand`]).
     stood: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
@@ -669,6 +693,8 @@ impl Bot {
             duck: true,
             duck_ticks: 0,
             duck_look: None,
+            steps: false,
+            step_look: None,
             stood: false,
             posts: true,
             patrol: true,
@@ -1069,6 +1095,7 @@ impl Bot {
         self.room_thrown = None;
         self.room_wait = 0;
         self.watch = None;
+        self.step_look = None;
         self.cover.end_life();
     }
 
@@ -1100,6 +1127,7 @@ impl Bot {
             self.why = self.why_of(view);
         }
         self.hear_near_miss(view);
+        self.hear_step(view);
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
         // Overlapping a terrain patch the move lets it walk into, a body
@@ -1177,6 +1205,61 @@ impl Bot {
             .to_degrees()
             .rem_euclid(360.0);
         self.duck_look = Some((yaw, DUCK_LOOK_TICKS));
+    }
+
+    /// With [`Bot::steps`] on, ahead of the brain: a heard step
+    /// ([`BotView::step`]) starts a look at it held [`STEP_HOLD_TICKS`] by
+    /// skill past the turn's delay, and a later one moves it, at most every
+    /// [`STEP_MOVE_TICKS`]. Off the ground's play it ends.
+    fn hear_step(&mut self, view: &BotView) {
+        if !self.steps {
+            return;
+        }
+        if !view.playing || view.dead {
+            self.step_look = None;
+            return;
+        }
+        let now = self.clock;
+        self.step_look = self.step_look.filter(|l| now < l.until);
+        let Some(at) = view.step else {
+            return;
+        };
+        let turn = self.skill.noise_turn_ticks;
+        let hold = skill::by_level(&STEP_HOLD_TICKS, self.skill.level);
+        self.step_look = match self.step_look {
+            None => Some(StepLook {
+                at,
+                until: now + turn + hold,
+                heard: now,
+            }),
+            // The think it was last moved on is `until` less the whole hold.
+            Some(l) if now >= l.until - turn - hold + STEP_MOVE_TICKS => Some(StepLook {
+                at,
+                until: now + turn + hold,
+                ..l
+            }),
+            kept => kept,
+        };
+    }
+
+    /// The yaw toward the heard step once the turn's delay is over
+    /// ([`Bot::hear_step`]).
+    fn step_yaw(&self, view: &BotView) -> Option<f32> {
+        let l = self
+            .step_look
+            .filter(|l| self.clock >= l.heard + self.skill.noise_turn_ticks)?;
+        Some(
+            (l.at[1] - view.origin[1])
+                .atan2(l.at[0] - view.origin[0])
+                .to_degrees()
+                .rem_euclid(360.0),
+        )
+    }
+
+    /// A heard step's look is under way: the driver deals the bot no new
+    /// post meanwhile ([`posts::Held::waits`]).
+    pub(crate) fn listens(&self) -> bool {
+        self.step_look.is_some()
     }
 
     /// The near miss's crouch over the brain's cmd, unless the brain chose
@@ -1672,6 +1755,97 @@ mod tests {
             assert_eq!(cmd.up, 0);
         }
         assert!(bot.duck_ticks > 0, "the crouch was drawn and yields");
+    }
+
+    /// A heard step's look starts on the tick heard, holds 90 ticks at
+    /// level 1 (60 at level 0, 160 at level 3), and a later step moves it
+    /// at most every 10 ticks, each move holding it afresh.
+    #[test]
+    fn a_heard_step_is_looked_at_for_its_hold() {
+        for (level, hold) in [(0, 60), (1, 90), (3, 160)] {
+            let mut bot = Bot::new("allies", true, 1);
+            bot.skill = Skill::level(level);
+            bot.steps = true;
+            let turn = bot.skill.noise_turn_ticks;
+            let mut v = view();
+            v.step = Some([100.0, 0.0, 124.0]);
+            bot.think(&v);
+            let first = bot.step_look.unwrap();
+            assert_eq!(first.until - first.heard, turn + hold, "level {level}");
+            v.step = Some([0.0, 100.0, 124.0]);
+            for _ in 1..STEP_MOVE_TICKS {
+                bot.think(&v);
+                assert_eq!(bot.step_look.unwrap().at, first.at, "level {level}");
+            }
+            bot.think(&v);
+            let moved = bot.step_look.unwrap();
+            assert_eq!(moved.at, [0.0, 100.0, 124.0]);
+            assert_eq!(
+                (moved.heard, moved.until),
+                (first.heard, first.until + STEP_MOVE_TICKS)
+            );
+            v.step = None;
+            while bot.clock + 1 < moved.until {
+                bot.think(&v);
+                assert!(bot.listens(), "level {level}");
+            }
+            bot.think(&v);
+            assert!(!bot.listens(), "level {level}: over");
+        }
+    }
+
+    /// A re-arm (a new level or round) and a death end a heard step's look.
+    #[test]
+    fn rearm_and_death_clear_the_step_look() {
+        let heard = || {
+            let mut bot = Bot::new("allies", true, 1);
+            bot.steps = true;
+            let mut v = view();
+            v.step = Some([100.0, 0.0, 124.0]);
+            bot.think(&v);
+            assert!(bot.listens());
+            (bot, v)
+        };
+        let (mut bot, _) = heard();
+        bot.rearm();
+        assert!(!bot.listens(), "re-armed");
+        let (mut bot, mut v) = heard();
+        v.dead = true;
+        bot.think(&v);
+        assert!(!bot.listens(), "dead");
+        // Off and on again: a corpse's last think left none behind.
+        let (mut bot, mut v) = heard();
+        v.dead = true;
+        bot.steps = false;
+        bot.think(&v);
+        assert!(!bot.listens(), "dead with the arm off");
+    }
+
+    /// With [`Bot::steps`] off a heard step changes nothing: the cmds match
+    /// a bot's with no step, standing and walking.
+    #[test]
+    fn steps_off_is_todays_brain() {
+        for walking in [false, true] {
+            let mut heard = Bot::new("allies", true, 3);
+            let mut quiet = Bot::new("allies", true, 3);
+            let mut v = view();
+            if walking {
+                v.waypoint = Some([0.0, 500.0, 64.0]);
+                v.speed = vcod_common::pmove::SPEED_RUN;
+            } else {
+                heard.start_hold = 100;
+                quiet.start_hold = 100;
+            }
+            let mut q = v.clone();
+            v.step = Some([200.0, 50.0, 124.0]);
+            for tick in 0..120 {
+                let cmd = heard.think(&v);
+                assert_eq!(cmd, quiet.think(&q), "tick {tick}");
+                v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+                q.view[1] = v.view[1];
+            }
+            assert!(!heard.listens());
+        }
     }
 
     /// A wandering bot walks on along its heading: the near miss turns

@@ -1240,6 +1240,10 @@ pub struct Held {
     pub hop: bool,
     /// On patrol: the look point it glances at ([`glance_of`]).
     pub glance: Option<Vec3>,
+    /// The guard listens to a heard step (`Bot::listens`), set by the
+    /// driver each tick: its hold neither ends nor runs late meanwhile, so
+    /// no hop starts.
+    pub waits: bool,
 }
 
 /// A corner guard's spell back on its post or out at its step out.
@@ -1406,8 +1410,9 @@ pub fn assign_by(
             .and_then(|h| h.burnt)
             .filter(|(_, until)| now.wrapping_sub(*until) < 0);
         let keep = prior.filter(|h| {
-            let done = h.reached.is_some_and(|t| now.wrapping_sub(t) >= h.hold);
-            let late = h.reached.is_none() && now.wrapping_sub(h.since) >= rules.walk_ms;
+            let done = !h.waits && h.reached.is_some_and(|t| now.wrapping_sub(t) >= h.hold);
+            let late =
+                !h.waits && h.reached.is_none() && now.wrapping_sub(h.since) >= rules.walk_ms;
             !done
                 && !late
                 && open(h.post.at)
@@ -1512,6 +1517,7 @@ pub fn assign_by(
                     } else {
                         None
                     },
+                    waits: false,
                 }
             }
         };
@@ -1565,8 +1571,8 @@ pub fn deal_circuit(
         let open = |p: Vec3| !covered(slot, p);
         let prior = held.get(&slot).copied().filter(|h| h.key == key);
         let keep = prior.filter(|h| {
-            let done = h.reached.is_some_and(|t| now.wrapping_sub(t) >= h.hold);
-            let late = h.reached.is_none() && now.wrapping_sub(h.since) >= WALK_MS;
+            let done = !h.waits && h.reached.is_some_and(|t| now.wrapping_sub(t) >= h.hold);
+            let late = !h.waits && h.reached.is_none() && now.wrapping_sub(h.since) >= WALK_MS;
             !done && !late && open(h.post.at)
         });
         let h = match keep {
@@ -1616,6 +1622,7 @@ pub fn deal_circuit(
                     },
                     hop: prior.is_some_and(|h| h.reached.is_some() && h.post.at != post.at),
                     glance: glance_of(circuit, &post),
+                    waits: false,
                 }
             }
         };
@@ -3045,6 +3052,52 @@ mod tests {
                 assert!(held[&1].hop, "walked on from a post reached");
             }
         }
+    }
+
+    /// A guard listening to a heard step (`Held::waits`) keeps its post
+    /// past its hold, on a lane and on the circuit, and hops on once it
+    /// stops listening.
+    #[test]
+    fn a_heard_step_holds_a_patrolling_guard() {
+        let lane0 = [laned(0.0, 0.0, 0, 0.5), laned(200.0, 0.0, 0, 0.5)];
+        let rules = Rules {
+            patrol: true,
+            ..INNER
+        };
+        let mut held = BTreeMap::new();
+        let deal = |held: &mut BTreeMap<usize, Held>, now| {
+            assign_by(
+                &lane0,
+                &rules,
+                Key::default(),
+                &[(1, Vec3::ZERO)],
+                held,
+                now,
+                1,
+                &open,
+            )[0]
+            .1
+        };
+        let first = deal(&mut held, 0);
+        let hold = held[&1].hold;
+        held.get_mut(&1).unwrap().waits = true;
+        for now in [hold, 3 * hold, 10 * hold] {
+            assert_eq!(deal(&mut held, now).at, first.at, "listening at {now}");
+            assert_eq!(held[&1].turn, 0);
+        }
+        held.get_mut(&1).unwrap().waits = false;
+        assert_ne!(deal(&mut held, 10 * hold).at, first.at, "the hop");
+        let circuit = [laned(0.0, 0.0, 0, 1.0), laned(300.0, 0.0, 0, 1.0)];
+        let key = circuit_key(Key::default());
+        let mut held = BTreeMap::new();
+        let ring = |held: &mut BTreeMap<usize, Held>, now| {
+            deal_circuit(&circuit, key, &[(1, Vec3::ZERO)], held, now, 1, &open)[0].1
+        };
+        let first = ring(&mut held, 0);
+        held.get_mut(&1).unwrap().waits = true;
+        assert_eq!(ring(&mut held, 60_000).at, first.at, "the circuit waits");
+        held.get_mut(&1).unwrap().waits = false;
+        assert_ne!(ring(&mut held, 60_000).at, first.at);
     }
 
     /// A lane with one post: its patrolling guard holds it hold after

@@ -787,9 +787,12 @@ impl Cod4Bots {
     }
 
     /// The frame's noises since the last tick: each playing client's new
-    /// fire events chest high as gunfire, and each burst since as a blast
-    /// ([`blasts`]), as CoD2's and the CoD1 driver gather them.
+    /// fire events chest high as gunfire, its new steps ([`step_event`]) at
+    /// its feet as one step while a bot hears them, and each burst since as
+    /// a blast ([`blasts`]), as CoD2's and the CoD1 driver gather them.
+    /// Each ring is read once, both kinds in one scan.
     pub(crate) fn listen(&mut self, level: &Cod4Level) -> Vec<super::Noise> {
+        let hears_steps = self.driver.hears_steps();
         let mut noises = Vec::new();
         let mut slots: Vec<usize> = self.own.pass.states.keys().copied().collect();
         slots.sort_unstable();
@@ -811,7 +814,18 @@ impl Cod4Bots {
                 continue;
             }
             let ps = &self.own.pass.states[&i];
-            if super::fired(&mut self.own.heard, i, ps.event_sequence, &ps.events, &fire) {
+            let (fired, stepped) = super::read_ring(
+                &mut self.own.heard,
+                i,
+                ps.event_sequence,
+                &ps.events,
+                &fire,
+                |e| step_event(*e).filter(|_| hears_steps),
+            );
+            if let Some(sprint) = stepped {
+                noises.push(super::step(ps.origin.into(), i, sprint));
+            }
+            if fired {
                 let others = chests.iter().filter(|c| c.0 != i).map(|c| c.1);
                 noises.push(super::gunfire(
                     i,
@@ -1247,6 +1261,19 @@ const SWITCH_TICKS: u8 = 20;
 /// The standing body's height (`playerMaxs`): the brain's sites count a
 /// body in a zone whose box its own meets.
 const STAND_HEIGHT: f32 = 70.0;
+
+/// Whether 1.7's pmove event `e` is a sound of the feet, and sprinted: a
+/// footstep sprinted, run (a ladder rung's among them), walked or prone,
+/// or a landing, soft or hurt. The surface rides in the parm or the id.
+pub(crate) fn step_event(e: u32) -> Option<bool> {
+    use vcod_cod4::pmove::ev;
+    let landings = ev::LANDING_FIRST..2 * ev::LANDING_PAIN_FIRST - ev::LANDING_FIRST;
+    match e {
+        ev::FOOTSTEP_SPRINT => Some(true),
+        ev::FOOTSTEP_RUN | ev::FOOTSTEP_WALK | ev::FOOTSTEP_PRONE => Some(false),
+        _ => landings.contains(&e).then_some(false),
+    }
+}
 
 /// The other side of `team`.
 fn other(team: i32) -> i32 {

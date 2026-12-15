@@ -785,6 +785,15 @@ impl Server {
         }
     }
 
+    /// Test-facing: turns hearing enemy steps on or off for one bot
+    /// (`Bot::steps`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_steps(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.steps = on;
+        }
+    }
+
     /// Test-facing: the cover deal for a bot's side of guards (`Bot::posts`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_posts(&mut self, slot: usize, on: bool) {

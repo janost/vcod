@@ -241,7 +241,7 @@ impl Cod1Module {
         }
         // This cmd's gunfire noises start here, one a shot or rocket.
         let heard = self.driver.noises.len();
-        let (attacks, take) = self.client_events(eng, tick, slot, &cmd, &raised);
+        let (attacks, take, steps) = self.client_events(eng, tick, slot, &cmd, &raised);
         let t = end_move(
             eng,
             tick,
@@ -261,7 +261,7 @@ impl Cod1Module {
         player_events(eng, &tick.weapons, slot, &raised);
         self.use_press(eng, tick, slot, &cmd);
         self.mirror_cmd(eng, &t);
-        let mut noise = heard;
+        let mut lines = Vec::new();
         for attack in attacks {
             let loud = matches!(attack, Attack::Shot(_) | Attack::Rocket(_));
             let line = self.fire(
@@ -272,12 +272,10 @@ impl Cod1Module {
                 &tick.weapons,
             );
             if loud {
-                if let Some(n) = self.driver.noises.get_mut(noise) {
-                    n.line = line;
-                }
-                noise += 1;
+                lines.push(line);
             }
         }
+        land_noises(&mut self.driver.noises, heard, &lines, steps);
         self.resnap_origin(eng, &t);
         self.touch_pass(eng, tick.now_ms, &t);
         self.land_cmd_ops(eng, tick, slot);
@@ -317,7 +315,10 @@ impl Cod1Module {
 
     /// `ClientEvents` (0x3fd24): this cmd's shots, swings, throws and
     /// falls, in the order it raised them, fired by the caller before its
-    /// touch pass. Also the `clipOnly` weapon the last shot emptied.
+    /// touch pass. Also the `clipOnly` weapon the last shot emptied, and,
+    /// while a bot hears steps, the cmd's steps as one noise at the feet
+    /// ([`step_event`]), which the caller lands after the shots' lines
+    /// ([`land_noises`]).
     fn client_events(
         &mut self,
         eng: &mut Lend<'_>,
@@ -325,7 +326,7 @@ impl Cod1Module {
         slot: usize,
         cmd: &UserCmd,
         raised: &[PmEvent],
-    ) -> (Vec<Attack>, Option<u8>) {
+    ) -> (Vec<Attack>, Option<u8>, Option<crate::bots::Noise>) {
         use vcod_common::pmove::weapon::{EV_FIRE_MELEE, EV_FIRE_WEAPON, EV_FIRE_WEAPON_LASTSHOT};
         use vcod_common::pmove::{EV_LANDING_PAIN_BASE, EV_LANDING_PAIN_LAST};
         let weapons = &tick.weapons;
@@ -333,6 +334,11 @@ impl Cod1Module {
         let sim = eng.clients[slot].as_ref().unwrap().sim.as_ref().unwrap();
         let mut take = None;
         let mut attacks: Vec<Attack> = Vec::new();
+        let stepped = (raised.iter())
+            .filter_map(|e| step_event(e.event, sim.ps.sprinting))
+            .reduce(|a, b| a | b)
+            .filter(|_| self.driver.hears_steps());
+        let steps = stepped.map(|sprint| crate::bots::step(sim.ps.origin.into(), slot, sprint));
         for e in raised {
             let weapon = sim.ps.weapon;
             let grenade = weapons
@@ -371,6 +377,7 @@ impl Cod1Module {
                         source: slot,
                         radius: crate::bots::HEAR_GUNFIRE,
                         line: None,
+                        kind: crate::bots::NoiseKind::Gunfire,
                     });
                     attacks.push(Attack::Rocket(Shot {
                         slot,
@@ -400,6 +407,7 @@ impl Cod1Module {
                         source: slot,
                         radius: crate::bots::HEAR_GUNFIRE,
                         line: None,
+                        kind: crate::bots::NoiseKind::Gunfire,
                     });
                     attacks.push(Attack::Shot(Shot {
                         slot,
@@ -443,7 +451,7 @@ impl Cod1Module {
                 take = Some(weapon);
             }
         }
-        (attacks, take)
+        (attacks, take, steps)
     }
 
     /// A use press: the anim a use press's mount would change is picked off
@@ -1463,4 +1471,106 @@ fn end_move(
     m.last_buttons = Some(cmd.buttons);
     m.processed += 1;
     t
+}
+
+/// Whether CoD1's pmove event `event` is a sound of the feet, and
+/// sprinted: a footstep run (a ladder rung's among them), walked or prone,
+/// the water's among them, or a landing, soft or hurt. On UO a sprinted
+/// step is the jump's group with `ps.sprinting` set (`sprinting`); a jump
+/// without it is none.
+fn step_event(event: i32, sprinting: bool) -> Option<bool> {
+    use vcod_common::net::event_ids::{
+        EV_FOOTSTEP_PRONE_BASE, EV_FOOTSTEP_RUN_BASE, EV_FOOTSTEP_WALK_BASE, EV_JUMP_BASE,
+        EV_LANDING_BASE, EV_LANDING_PAIN_BASE, SURFACE_GROUP_SIZE,
+    };
+    let group = |base: i32| (base..base + SURFACE_GROUP_SIZE).contains(&event);
+    if [
+        EV_FOOTSTEP_RUN_BASE,
+        EV_FOOTSTEP_WALK_BASE,
+        EV_FOOTSTEP_PRONE_BASE,
+        EV_LANDING_BASE,
+        EV_LANDING_PAIN_BASE,
+    ]
+    .into_iter()
+    .any(group)
+    {
+        Some(false)
+    } else {
+        (group(EV_JUMP_BASE) && sprinting).then_some(true)
+    }
+}
+
+/// Lands one cmd's noises: `client_events` pushed a noise for each shot
+/// and rocket from `heard` on, in order, and `lines` holds each one's line
+/// as fired. The lines pair with them by index, so the cmd's step goes on
+/// after them, never between (docs/dev/traps.md, "Bots").
+fn land_noises(
+    noises: &mut Vec<crate::bots::Noise>,
+    heard: usize,
+    lines: &[Option<([f32; 3], [f32; 3])>],
+    step: Option<crate::bots::Noise>,
+) {
+    for (n, line) in noises.iter_mut().skip(heard).zip(lines) {
+        n.line = *line;
+    }
+    noises.extend(step);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bots::NoiseKind;
+    use vcod_common::net::event_ids::EV_JUMP_BASE;
+
+    /// A UO cmd that sprints a step and fires: the shot's noise takes the
+    /// shot's line and the step none, however the events fell.
+    #[test]
+    fn a_step_never_takes_a_shots_line() {
+        let mat = 4;
+        let raised = [
+            EV_JUMP_BASE + mat,
+            vcod_common::net::event_ids::EV_FIRE_WEAPON,
+        ];
+        let sprinted = raised
+            .iter()
+            .filter_map(|&e| step_event(e, true))
+            .reduce(|a, b| a | b);
+        assert_eq!(sprinted, Some(true));
+        let line = ([0.0, 0.0, 60.0], [500.0, 0.0, 60.0]);
+        let mut noises = vec![crate::bots::Noise {
+            at: [0.0, 0.0, 40.0],
+            source: 2,
+            radius: crate::bots::HEAR_GUNFIRE,
+            line: None,
+            kind: NoiseKind::Gunfire,
+        }];
+        let step = crate::bots::step([0.0; 3], 2, true);
+        land_noises(&mut noises, 0, &[Some(line)], Some(step));
+        assert_eq!(noises.len(), 2);
+        assert_eq!(
+            (noises[0].kind, noises[0].line),
+            (NoiseKind::Gunfire, Some(line))
+        );
+        assert_eq!((noises[1].kind, noises[1].line), (NoiseKind::Step, None));
+    }
+
+    /// Run, walk, prone, water and landing ids are steps; a jump is one only
+    /// sprinted (UO), and no other event is.
+    #[test]
+    fn the_feets_events_are_steps() {
+        use vcod_common::net::event_ids::*;
+        for e in [
+            EV_FOOTSTEP_RUN_BASE + 1,
+            EV_FOOTSTEP_WALK_BASE + 20,
+            EV_FOOTSTEP_PRONE_BASE + 20,
+            EV_LANDING_BASE,
+            EV_LANDING_PAIN_BASE + 22,
+        ] {
+            assert_eq!(step_event(e, false), Some(false), "{e}");
+        }
+        assert_eq!(step_event(EV_JUMP_BASE + 3, false), None, "a jump");
+        assert_eq!(step_event(EV_JUMP_BASE + 3, true), Some(true));
+        assert_eq!(step_event(EV_FOLIAGE_SOUND, false), None);
+        assert_eq!(step_event(EV_FOOTSTEP_RUN_BASE - 1, false), None);
+    }
 }

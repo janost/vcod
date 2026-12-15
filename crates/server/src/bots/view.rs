@@ -179,6 +179,10 @@ pub struct BotView {
     /// The loudest gunfire or blast another player made last tick within
     /// earshot ([`loudest`]), chest high.
     pub noise: Option<[f32; 3]>,
+    /// The nearest step a playing enemy made last tick within earshot,
+    /// heard off its bearing by skill, level at the eye ([`heard_step`]);
+    /// filled only for a bot with `Bot::steps` on.
+    pub step: Option<[f32; 3]>,
     /// Where the enemy comes from: the mean of its side's spawns for the
     /// gametype, else on `dom` the nearest flag its side holds not; `None`
     /// with neither. Map knowledge every player has. The driver sets it
@@ -694,18 +698,41 @@ pub struct EnemyView {
     pub velocity: [f32; 3],
 }
 
-/// A shot or blast one tick of the sim made, as the server recorded it.
+/// What made a [`Noise`]. Each reader names the kinds it reads
+/// (docs/dev/traps.md, "Bots"): a step is never a goal, a cue or an answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoiseKind {
+    Gunfire,
+    Blast,
+    /// A footstep or a landing ([`super::step`]), heard only by a bot with
+    /// `Bot::steps` on.
+    Step,
+}
+
+impl NoiseKind {
+    /// Gunfire or a blast: the kinds [`loudest`], the posts' gunfire cue
+    /// and `team::answers` read.
+    pub fn fight(self) -> bool {
+        matches!(self, NoiseKind::Gunfire | NoiseKind::Blast)
+    }
+}
+
+/// A shot, blast or step one tick of the sim made, as the server recorded
+/// it.
 #[derive(Clone, Copy, Debug)]
 pub struct Noise {
     pub at: [f32; 3],
-    /// The client whose shot or grenade it was; it does not hear itself.
+    /// The client whose shot, grenade or step it was; it does not hear
+    /// itself.
     pub source: usize,
-    /// How far it carries: [`HEAR_GUNFIRE`] or [`HEAR_BLAST`].
+    /// How far it carries: [`HEAR_GUNFIRE`], [`HEAR_BLAST`],
+    /// [`super::sight::HEAR_STEP`] or [`super::sight::HEAR_SPRINT`].
     pub radius: f32,
     /// A shot's line, the eye to its end: on CoD1 and UO where the round
     /// stopped, on CoD2 and CoD4 where the world stops one, near a body
-    /// ([`super::gunfire`]). `None` for a blast or a rocket.
+    /// ([`super::gunfire`]). `None` for a blast, a rocket or a step.
     pub line: Option<([f32; 3], [f32; 3])>,
+    pub kind: NoiseKind,
 }
 
 /// What a bot's body is doing, as the gates read it.

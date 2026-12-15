@@ -183,10 +183,14 @@ pub fn crowd<'a>(
     out
 }
 
-/// Whether a bot at `at` goes to `noise`: fewer than [`ANSWERS`] of its
-/// teammates (`mates`, each slot and feet, the bot itself left out) stand
-/// nearer it, the one who made it aside.
+/// Whether a bot at `at` goes to `noise`, gunfire or a blast: fewer than
+/// [`ANSWERS`] of its teammates (`mates`, each slot and feet, the bot
+/// itself left out) stand nearer it, the one who made it aside. A step is
+/// never answered.
 pub fn answers(at: [f32; 3], noise: &super::Noise, mates: &[(usize, [f32; 3])]) -> bool {
+    if !noise.kind.fight() {
+        return false;
+    }
     let d = dist_sq(at, noise.at);
     mates
         .iter()
@@ -319,6 +323,7 @@ mod tests {
             source: 9,
             radius: 2000.0,
             line: None,
+            kind: super::super::NoiseKind::Gunfire,
         };
         let mates = [(9, [10.0, 0.0, 0.0]), (2, [100.0, 0.0, 0.0])];
         // The shooter does not count: one nearer, so the second answers.

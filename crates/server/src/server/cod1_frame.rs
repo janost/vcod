@@ -377,6 +377,7 @@ impl Cod1Module {
                     source: x.owner.and_then(Attacker::client).unwrap_or(usize::MAX),
                     radius: crate::bots::HEAR_BLAST,
                     line: None,
+                    kind: crate::bots::NoiseKind::Blast,
                 });
                 let Some(def) = weapons.get(x.weapon as usize) else {
                     if x.concussive {
@@ -928,6 +929,7 @@ impl Cod1Module {
                     source: shot.slot,
                     radius: crate::bots::HEAR_GUNFIRE,
                     line: None,
+                    kind: crate::bots::NoiseKind::Gunfire,
                 });
                 let models = rt.shot_models();
                 let sims: Vec<(usize, &crate::spectate::ClientSim)> = clients
