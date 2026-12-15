@@ -984,6 +984,13 @@ impl Server {
                 .bots
                 .get(&slot)
                 .is_some_and(|b| b.sprint_leg()),
+            sprint_run: self
+                .game
+                .module
+                .driver
+                .bots
+                .get(&slot)
+                .and_then(|b| b.sprint_run()),
             deployed: sim.ps.deployed(),
             engaged: self
                 .game
@@ -1202,6 +1209,18 @@ impl Server {
     #[cfg(any(test, feature = "testing"))]
     pub fn bot_still_why(&self, slot: usize) -> &'static str {
         self.game.module.driver.still_why(slot)
+    }
+
+    /// The `enemy_from` the bot in `slot` was dealt last tick.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn bot_enemy_from(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game
+            .module
+            .driver
+            .enemy_from_seen
+            .get(&slot)
+            .copied()
+            .flatten()
     }
 
     /// `bot_match`'s guard tally for `slot`'s bot (`BotDriver::held_post`).

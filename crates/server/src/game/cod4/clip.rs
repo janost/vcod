@@ -103,6 +103,7 @@ pub fn level_world(clip: Arc<ClipMap>) -> Rc<crate::world::World> {
         vis: map.visibility(),
         spawn: ([0.0; 3], 0.0),
         spawn_points: Vec::new(),
+        spawns: Vec::new(),
         hazards: Vec::new(),
         rubble: Vec::new(),
         nav_cover: Vec::new(),

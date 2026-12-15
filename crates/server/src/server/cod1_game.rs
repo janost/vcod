@@ -237,6 +237,9 @@ pub struct Cod1Module {
     /// The tick's script models and vehicles by a `bas` base, which a
     /// bot's lob probe flies a frag against (`Server::lob_probe`).
     pub(super) bot_lob_models: Vec<crate::game::combat::PlacedModel>,
+    /// The lob probe's flights, kept while what they read holds; per level
+    /// and round.
+    pub(super) bot_lobs: std::cell::RefCell<super::lob_memo::LobMemo>,
     /// Each dropped `re` objective's start and the level time it was first
     /// seen lying away from it (`crate::bots::ReObjView::returns`).
     pub(super) bot_re_drops: Vec<([f32; 3], i32)>,
@@ -274,6 +277,7 @@ impl Cod1Module {
             bot_breach_stands: Vec::new(),
             bot_bas_hits: Vec::new(),
             bot_lob_models: Vec::new(),
+            bot_lobs: Default::default(),
             bot_re_drops: Vec::new(),
             test_sim_ops: Vec::new(),
         }

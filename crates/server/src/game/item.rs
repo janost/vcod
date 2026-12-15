@@ -1654,6 +1654,7 @@ mod tests {
             vis: vcod_common::mapworld::Visibility::none(),
             spawn: ([0.0, 0.0, 64.0], 0.0),
             spawn_points: Vec::new(),
+            spawns: Vec::new(),
             hazards: Vec::new(),
             rubble: Vec::new(),
             nav_cover: Vec::new(),

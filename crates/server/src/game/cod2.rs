@@ -127,6 +127,7 @@ pub fn level_world(
         vis: map.visibility(),
         spawn: spots.spawn,
         spawn_points: spots.spawn_points.clone(),
+        spawns: spots.spawns.clone(),
         hazards: Vec::new(),
         rubble: Vec::new(),
         nav_cover: Vec::new(),
@@ -400,6 +401,7 @@ pub struct MapParts {
 pub struct MapSpots {
     spawn: ([f32; 3], f32),
     spawn_points: Vec<[f32; 3]>,
+    spawns: Vec<crate::nav::Spawn>,
     /// `mp_global_intermission`'s origin and angles (`crate::cod2`'s).
     pub intermission: (glam::Vec3, [f32; 3]),
 }
@@ -409,6 +411,7 @@ impl MapSpots {
         MapSpots {
             spawn: vcod_common::bsp::find_spawn(&map.entities).unwrap_or(([0.0, 0.0, 64.0], 0.0)),
             spawn_points: crate::nav::spawn_points(&map.entities),
+            spawns: crate::nav::spawns(&map.entities),
             intermission: crate::cod2::intermission_spot(map),
         }
     }

@@ -412,6 +412,12 @@ impl Cod4Bots {
         self.own.world.as_ref().map(|(w, _)| &**w)
     }
 
+    /// The level's spawns with their sides, for the tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn spawns(&self) -> Vec<crate::nav::Spawn> {
+        self.world().map(|w| w.spawns.clone()).unwrap_or_default()
+    }
+
     /// The level's world, built once a level from its clip map and the
     /// map's spawn points, and the graph's build under CoD4's mantle,
     /// polled until it lands (`BotWorld::nav_tick`).
@@ -1431,6 +1437,7 @@ pub fn bot_world(
         vis: map.visibility(),
         spawn: ([0.0; 3], 0.0),
         spawn_points: spawn_points(entities),
+        spawns: spawns(entities),
         hazards: Vec::new(),
         rubble: Vec::new(),
         nav_cover: Vec::new(),
@@ -1452,6 +1459,18 @@ pub fn spawn_points(entities: &[Vec<(String, String)>]) -> Vec<[f32; 3]> {
             let (_, o) = e.iter().find(|(k, _)| k == "origin")?;
             vcod_common::bsp::parse_vec3(o)
         })
+        .collect()
+}
+
+/// Every spawn point among the map's entities with its side and class
+/// ([`crate::nav::spawns`]).
+pub fn spawns(entities: &[Vec<(String, String)>]) -> Vec<crate::nav::Spawn> {
+    let get = |e: &'_ [(String, String)], k: &str| {
+        e.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone())
+    };
+    entities
+        .iter()
+        .filter_map(|e| crate::nav::spawn_of(&get(e, "classname")?, &get(e, "origin")?))
         .collect()
 }
 

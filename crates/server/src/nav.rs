@@ -25,6 +25,7 @@ mod graph;
 mod memo;
 mod probe;
 mod search;
+mod spawns;
 mod walk;
 #[cfg(test)]
 use build::ladders;
@@ -54,6 +55,9 @@ pub(crate) use probe::{CreaseCache, CreaseRead, drop_ahead, hazard, wall_ahead, 
 pub use probe::{Creases, UNPIN_SPEED, UNPIN_TICKS, capped_under, lip_ahead, push_off, unpin_yaw};
 use probe::{floor_under, jump_clear, pocket_beside, straight_floor, straight_sweep};
 pub use search::{NOISE_CELL, Plan, ROUTE_NOISE, Search};
+pub use spawns::{
+    SideMeans, Spawn, SpawnGame, SpawnSide, gametype_prefixes, spawn_of, spawn_side, spawns,
+};
 pub(crate) use walk::WalkRules;
 use walk::{
     CANCEL, CREEP_TOP_PACE, FALLS, Gait, HEAD_NEAR, LADDER_NEAR, RULES, SIDESTEP, SPARE_CORE, Sim,
