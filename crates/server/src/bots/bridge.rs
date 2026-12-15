@@ -379,7 +379,9 @@ pub(crate) struct Buttons {
     pub prone: u32,
     pub crouch: u32,
     pub jump: u32,
-    /// UO's sprint key; 0 where the game has none.
+    /// The bit the brain's ask to sprint (UO's `+sprint`) goes to; 0 where
+    /// the game has none. CoD4 works it into a press and release
+    /// (`bots::cod4::sprint_key`).
     pub sprint: u32,
 }
 

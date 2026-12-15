@@ -352,9 +352,10 @@ Cannot:
   adds the mantles 1.7's own pmove climbs and floods into every objective
   the spawns' flood missed. It keeps no leap, and a plan takes a jump
   only where the way round runs 64 units longer.
-- It sprints on long level runs as a UO bot does, standing, off the
-  sights and with the meter to start one, and ends the sprint on sight of
-  an enemy; it fires once the gun is back up.
+- It sprints on long level runs by the UO bots' rule, standing, off the
+  sights and with the meter to start one. It ends the sprint on sight of
+  an enemy (CoD4 has no `ctf`, so no carrier sprints from one) and fires
+  once the gun is back up.
 - It throws frags, and throws live ones back.
 - It mans mounted SAWs in `war` and `dm`, and a destructible car blocks
   its sight where it would stop a round.

@@ -1892,13 +1892,18 @@ const SPRINT_OFF: u32 = button::ATTACK
 /// its key comes up and ends on a fresh press (cod4-pmove.md 11.1), so the
 /// key is held to start one, up while it runs, and pressed to end it, a
 /// tick after the start's at the soonest. The ask holds with the forward
-/// key alone: keys go whole, so any strafe runs at full beside it.
+/// key alone: keys go whole, so any strafe runs at full beside it. A strafe
+/// on the tick after the start, with no press to end the sprint, drops the
+/// forward key instead, which ends it under `player_sprintForwardMinimum`.
 pub(crate) fn sprint_key(c: &mut UserCmd4, ps: &PlayerState, held_last: bool) -> bool {
     let ask = c.buttons & button::SPRINT != 0
         && c.forwardmove == 127
         && c.rightmove == 0
         && c.buttons & SPRINT_OFF == 0;
     let down = if ps.pm_flags & pmf::SPRINTING != 0 {
+        if !ask && held_last && c.rightmove != 0 {
+            c.forwardmove = 0;
+        }
         !ask && !held_last
     } else {
         ask && !ps.sprint.button_up_required
@@ -1957,7 +1962,8 @@ const BUTTONS: super::bridge::Buttons = super::bridge::Buttons {
 };
 
 /// A CoD1 usercmd in 1.7's bits ([`BUTTONS`]). The moves go whole, as the
-/// wire carries only their sign.
+/// wire carries only their sign. The sprint bit is the brain's ask, which
+/// [`sprint_key`] turns into 1.7's press and release.
 pub fn to_cmd4(cmd: &UserCmd) -> UserCmd4 {
     let whole = |m: i8| (i32::from(m).signum() * 127) as i8;
     UserCmd4 {
@@ -2682,6 +2688,20 @@ mod tests {
         assert!(sprint_key(&mut c, &ps, held), "pressed to end");
         run4(&mut ps, &c, &mut old);
         assert_eq!(ps.pm_flags & pmf::SPRINTING, 0, "the press ended it");
+        // A strafe on the tick after the start, the key still down from
+        // it: no press can end it, so the forward key goes.
+        let mut ps = sprinter();
+        let mut old = vcod_cod4::pmove::Cmd::default();
+        let mut held = false;
+        let c = brain_cmd(&mut bot, &run_view(&ps), &ps, &mut held);
+        run4(&mut ps, &c, &mut old);
+        assert_ne!(ps.pm_flags & pmf::SPRINTING, 0);
+        let mut c = to_cmd4(&bot.think(&run_view(&ps)));
+        c.rightmove = 127;
+        assert!(!sprint_key(&mut c, &ps, held), "up after the start");
+        assert_eq!((c.forwardmove, c.rightmove), (0, 127));
+        run4(&mut ps, &c, &mut old);
+        assert_eq!(ps.pm_flags & pmf::SPRINTING, 0, "no sprint with the strafe");
     }
 
     /// No sprint is asked for crouched, on the sights, mid-reload or with
