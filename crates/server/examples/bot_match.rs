@@ -31,8 +31,9 @@
 //! is a bot's ticks on one target with gaps under 1 s; it counts
 //! how fights end (target down, the bot down, broken off) and the
 //! re-engagements: the same bot on the same target again within 10 s of
-//! a fight broken off with both alive. On United Offensive it counts the
-//! run ticks and the share of them sprinted (`sprint P% of R run ticks`).
+//! a fight broken off with both alive. On United Offensive and CoD4 it
+//! counts the run ticks and the share of them sprinted (`sprint P% of R
+//! run ticks`).
 //! Run, with `COD_DIR=<install>`:
 //! `cargo run --release -p vcod-server --example bot_match -- [seed...]
 //! [KEY=VALUE...]`. Every knob, its default and what
@@ -1914,8 +1915,9 @@ struct Match {
     digest: Option<Digest>,
 }
 
-/// A United Offensive match's sprint share: of the run ticks
-/// (`BotBody::sprint_run`), those that held the sprint button.
+/// A United Offensive or CoD4 match's sprint share: of the run ticks
+/// (`BotBody::sprint_run`), those that held the sprint button on UO, and
+/// those whose playerstate sprinted on CoD4, whose key is up mid-sprint.
 #[derive(Default, Clone)]
 struct Sprint {
     run: u64,
@@ -5060,6 +5062,7 @@ mod cod4 {
         log: Vec<String>,
         digest: Option<Digest>,
         net: Option<Digest>,
+        sprint: super::Sprint,
     }
 
     pub(super) fn main() {
@@ -5171,6 +5174,7 @@ mod cod4 {
                 m.maps.join(">"),
                 line(m)
             );
+            println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
             }
@@ -5562,6 +5566,15 @@ mod cod4 {
                 lv.4.get_or_insert(tick);
                 round_end = Some(sv.level_mut()?.rt.with_host(|h, _| h.team_scores));
             }
+            // Each bot's run tick off its last think ([`super::Sprint`]).
+            let runs: HashMap<usize, bool> = sv
+                .bots_mut()
+                .map(|b| {
+                    (b.bots().iter())
+                        .filter_map(|(&s, bot)| Some((s, bot.sprint_run()?)))
+                        .collect()
+                })
+                .unwrap_or_default();
             let level = sv.level()?;
             if tick % 20 == 19 || tick + 1 == ticks {
                 let errs = level.rt.aborts();
@@ -5628,6 +5641,10 @@ mod cod4 {
                 }
                 m.playing += 1;
                 lv.2 += 1;
+                // 1.7's key starts a sprint and is up while it runs: the
+                // playerstate says whether the run tick sprinted.
+                let sprinting = ps.pm_flags & vcod_cod4::pmove::pmf::SPRINTING != 0;
+                m.sprint.add(runs.get(&slot).map(|_| sprinting));
                 let mantle = ps.pm_flags & vcod_cod4::pmove::pmf::MANTLE != 0;
                 if mantle && !mantling.get(&slot).copied().unwrap_or(false) {
                     m.mantles += 1;

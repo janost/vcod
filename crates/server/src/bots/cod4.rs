@@ -164,6 +164,8 @@ pub struct Cod4Own {
     crouched: HashSet<usize>,
     /// Each bot's `eventSequence` last read for the stance events.
     stance_seq: HashMap<usize, i32>,
+    /// The bots whose last cmd held the sprint key ([`sprint_key`]).
+    sprint_held: HashSet<usize>,
     arms: HashMap<usize, Arms>,
     /// Each bot's `damageEvent` last read and the hit it reported.
     hits: HashMap<usize, (u32, Option<super::HitFelt>)>,
@@ -242,6 +244,7 @@ impl OwnBots for Cod4Own {
             climbed: HashMap::new(),
             crouched: HashSet::new(),
             stance_seq: HashMap::new(),
+            sprint_held: HashSet::new(),
             arms: HashMap::new(),
             hits: HashMap::new(),
             hits_read: 0,
@@ -295,6 +298,7 @@ impl OwnBots for Cod4Own {
             climbed,
             crouched,
             stance_seq,
+            sprint_held,
             arms,
             hits,
             hits_read: _,
@@ -321,6 +325,7 @@ impl OwnBots for Cod4Own {
         climbed.remove(&slot);
         crouched.remove(&slot);
         stance_seq.remove(&slot);
+        sprint_held.remove(&slot);
         arms.remove(&slot);
         hits.remove(&slot);
         heard.remove(&slot);
@@ -941,6 +946,14 @@ impl Cod4Bots {
             Some(g) if in_throw && self.own.throwing.contains_key(&slot) => g,
             _ => arms.brain(ps.weapon),
         };
+        let mv = level
+            .rt
+            .host
+            .cod4()
+            .table
+            .defs
+            .get(ps.weapon as usize)
+            .map_or(vcod_cod4::pmove::WeaponMove::NONE, |d| d.mv);
         let vitals = level.rt.client_vitals(slot);
         let dead = vitals.dead || ps.pm_type >= pm_type::DEAD;
         let on_ladder = ps.pm_flags & pmf::LADDER != 0;
@@ -970,7 +983,7 @@ impl Cod4Bots {
                 ps.ammoclip.get(d.clip_index).copied().unwrap_or(0) as i16
             }),
             fire_time_ms: held.map_or(0, fire_cycle),
-            busy_ms: ps.weapon_time,
+            busy_ms: gun_busy(&ps, held),
             automatic: held.is_some_and(|d| d.fire_type == weap::FIRETYPE_FULLAUTO),
             has_ads: held.is_some_and(|d| d.aim_down_sight),
             sniper: held.is_some_and(|d| d.overlay_reticle != 0),
@@ -1012,6 +1025,8 @@ impl Cod4Bots {
             // `ClientThink` steps pmove at the held weapon's scale; the
             // keys are whole (the wire carries only their sign).
             move_scale: 1.0,
+            breath: Some(super::Breath::Ready(sprint_breath(&ps, &level.rules, &mv))),
+            sprinting: ps.pm_flags & pmf::SPRINTING != 0,
             pistol,
             primaries: [0; 2],
             gun,
@@ -1161,6 +1176,12 @@ impl Cod4Bots {
             c4.offhand = ps.off_hand_index as u8;
         }
         self.apply_steps(slot, &mut c4, &ps);
+        let held_last = self.own.sprint_held.contains(&slot);
+        if sprint_key(&mut c4, &ps, held_last) {
+            self.own.sprint_held.insert(slot);
+        } else {
+            self.own.sprint_held.remove(&slot);
+        }
         let climbing = view.on_ladder && !view.on_ground;
         Some(
             crate::nav::tick_times(self.own.pass.now, climbing)
@@ -1851,11 +1872,76 @@ pub fn offhand_cmd(
     (c, Some(armed))
 }
 
+/// The keys that break a sprint or keep one from starting (cod4-pmove.md
+/// 11), and the sight and leans, which refuse one.
+const SPRINT_OFF: u32 = button::ATTACK
+    | button::MELEE
+    | button::RELOAD
+    | button::USE_RELOAD
+    | button::JUMP
+    | button::FRAG
+    | button::SMOKE
+    | button::CROUCH
+    | button::PRONE
+    | button::ADS_MODE
+    | button::LEAN_LEFT
+    | button::LEAN_RIGHT;
+
+/// 1.7's sprint key off the brain's ask in `c` ([`BUTTONS`]), `held_last`
+/// the last cmd's key; returns whether it is down. A sprint runs on once
+/// its key comes up and ends on a fresh press (cod4-pmove.md 11.1), so the
+/// key is held to start one, up while it runs, and pressed to end it, a
+/// tick after the start's at the soonest. The ask holds with the forward
+/// key alone: keys go whole, so any strafe runs at full beside it.
+pub(crate) fn sprint_key(c: &mut UserCmd4, ps: &PlayerState, held_last: bool) -> bool {
+    let ask = c.buttons & button::SPRINT != 0
+        && c.forwardmove == 127
+        && c.rightmove == 0
+        && c.buttons & SPRINT_OFF == 0;
+    let down = if ps.pm_flags & pmf::SPRINTING != 0 {
+        !ask && !held_last
+    } else {
+        ask && !ps.sprint.button_up_required
+    };
+    c.buttons &= !button::SPRINT;
+    if down {
+        c.buttons |= button::SPRINT;
+    }
+    down
+}
+
+/// Whether the sprint key would start a sprint off `ps`
+/// ([`vcod_cod4::pmove::sprint_ready`] at the last cmd's time), standing,
+/// off the sights and outside a reload, which a sprint cuts short.
+fn sprint_breath(
+    ps: &PlayerState,
+    rules: &vcod_cod4::pmove::Rules,
+    mv: &vcod_cod4::pmove::WeaponMove,
+) -> bool {
+    ps.pm_flags & (pmf::PRONE | pmf::DUCKED | pmf::SIGHT) == 0
+        && ps.weapon_pos_frac == 0.0
+        && !(weap::state::RELOAD..=weap::state::RELOAD_CLOSE).contains(&ps.weapon_state)
+        && vcod_cod4::pmove::sprint_ready(ps, rules, mv, ps.command_time)
+}
+
+/// `ps.weaponTime`, but a gun lowered for a sprint reads its way out
+/// (`sprintOutTime`): the sprint's end starts it, and it fires only after
+/// (`PM_Weapon`'s sprint states, cod4-pmove.md 11.1).
+fn gun_busy(ps: &PlayerState, held: Option<&WeaponDef>) -> i32 {
+    match ps.weapon_state {
+        weap::state::SPRINT_IN | weap::state::SPRINT_HOLD => {
+            held.map_or(0, |d| d.sprint_out_time).max(1)
+        }
+        _ => ps.weapon_time,
+    }
+}
+
 /// 1.7's bits for the CoD1 keys (`vcod_cod4::pmove::button`): the attack,
 /// melee, use and sight to 0x1, 0x4, 0x8 and 0x800; the reload, the leans
 /// and the two stances to 0x10, 0x40/0x80 and 0x100/0x200; a jump is
-/// 0x400. The use key is `ClientThink`'s 0x28 read, the reload
-/// `PM_Weapon_CheckForReload`'s.
+/// 0x400, UO's sprint key `PM_UpdateSprint`'s 0x2 (cod4-pmove.md 11; the
+/// press and release are [`sprint_key`]'s). The use key is `ClientThink`'s
+/// 0x28 read, the reload `PM_Weapon_CheckForReload`'s.
 const BUTTONS: super::bridge::Buttons = super::bridge::Buttons {
     attack: button::ATTACK,
     melee: button::MELEE,
@@ -1867,6 +1953,7 @@ const BUTTONS: super::bridge::Buttons = super::bridge::Buttons {
     prone: button::PRONE,
     crouch: button::CROUCH,
     jump: button::JUMP,
+    sprint: button::SPRINT,
 };
 
 /// A CoD1 usercmd in 1.7's bits ([`BUTTONS`]). The moves go whole, as the
@@ -2511,5 +2598,182 @@ mod tests {
         assert!(g.nodes[top as usize].z > g.nodes[foot as usize].z + 40.0);
         assert!(g.edge(foot, top).is_none(), "the walk up the band");
         assert!(g.reaches(foot, top));
+    }
+
+    /// A stock rifle's sprint fields: a full allowance, a 300 ms way out.
+    const RIFLE: vcod_cod4::pmove::WeaponMove = vcod_cod4::pmove::WeaponMove {
+        move_speed_scale: 1.0,
+        ads_move_speed_scale: 1.0,
+        sprint_duration_scale: 1.0,
+    };
+
+    /// A standing body on [`vcod_cod4::pmove::testing::FLOOR`] at 1000 ms.
+    fn sprinter() -> PlayerState {
+        let mut ps = PlayerState::spawn(Vec3::ZERO, 90.0, 1000);
+        ps.speed = 190;
+        ps.weapon = 1;
+        ps
+    }
+
+    /// One cmd of `c` 50 ms on, as the level would run it.
+    fn run4(ps: &mut PlayerState, c: &UserCmd4, old: &mut vcod_cod4::pmove::Cmd) {
+        let c = UserCmd4 {
+            server_time: ps.command_time + 50,
+            ..*c
+        };
+        let rules = vcod_cod4::pmove::Rules::default();
+        let floor = vcod_cod4::pmove::testing::FLOOR;
+        let cmd = vcod_cod4::pmove::Cmd::from(&c);
+        vcod_cod4::pmove::player_step(ps, &cmd, old, &floor, rules, RIFLE);
+    }
+
+    /// The brain's cmd on `v`, in 1.7's bits and with the sprint key
+    /// worked off `ps` ([`sprint_key`]).
+    fn brain_cmd(
+        bot: &mut crate::bots::Bot,
+        v: &BotView,
+        ps: &PlayerState,
+        held: &mut bool,
+    ) -> UserCmd4 {
+        let mut c = to_cmd4(&bot.think(v));
+        *held = sprint_key(&mut c, ps, *held);
+        c
+    }
+
+    /// A view of `ps` 600 units short of a straight run's end, its breath
+    /// read off `ps` as the server's view reads it.
+    fn run_view(ps: &PlayerState) -> BotView {
+        let mut v = crate::bots::tests::view();
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.sprint_room = 600.0;
+        v.breath = Some(crate::bots::Breath::Ready(sprint_breath(
+            ps,
+            &vcod_cod4::pmove::Rules::default(),
+            &RIFLE,
+        )));
+        v.sprinting = ps.pm_flags & pmf::SPRINTING != 0;
+        v
+    }
+
+    /// A long straight run with the meter full holds the sprint key, and
+    /// 1.7's pmove starts the sprint on it; the key comes up while the
+    /// sprint runs on, the forward key alone beside it.
+    #[test]
+    fn a_cod4_bot_sends_the_sprint_button_on_a_long_run() {
+        let mut bot = crate::bots::Bot::new("allies", false, 1);
+        let mut ps = sprinter();
+        let mut old = vcod_cod4::pmove::Cmd::default();
+        let mut held = false;
+        let c = brain_cmd(&mut bot, &run_view(&ps), &ps, &mut held);
+        assert_ne!(c.buttons & button::SPRINT, 0, "held to start");
+        assert_eq!((c.forwardmove, c.rightmove), (127, 0));
+        run4(&mut ps, &c, &mut old);
+        assert_ne!(ps.pm_flags & pmf::SPRINTING, 0, "pmove sprints");
+        for _ in 0..10 {
+            let c = brain_cmd(&mut bot, &run_view(&ps), &ps, &mut held);
+            assert_eq!(c.buttons & button::SPRINT, 0, "up while it runs");
+            assert_eq!((c.forwardmove, c.rightmove), (127, 0));
+            run4(&mut ps, &c, &mut old);
+            assert_ne!(ps.pm_flags & pmf::SPRINTING, 0, "runs on");
+        }
+        // A strafe mixed in ends it: whole, it would run at full.
+        let mut c = to_cmd4(&bot.think(&run_view(&ps)));
+        c.rightmove = 127;
+        assert!(sprint_key(&mut c, &ps, held), "pressed to end");
+        run4(&mut ps, &c, &mut old);
+        assert_eq!(ps.pm_flags & pmf::SPRINTING, 0, "the press ended it");
+    }
+
+    /// No sprint is asked for crouched, on the sights, mid-reload or with
+    /// under `player_sprintMinTime` left on the meter, and a crouch key
+    /// keeps the key up; the meter refills a ms a ms.
+    #[test]
+    fn a_cod4_bot_does_not_sprint_crouched_aiming_or_with_an_empty_meter() {
+        let rules = vcod_cod4::pmove::Rules::default();
+        let ready = |ps: &PlayerState| sprint_breath(ps, &rules, &RIFLE);
+        let fresh = sprinter();
+        assert!(ready(&fresh));
+        let mut ps = fresh.clone();
+        ps.pm_flags |= pmf::DUCKED;
+        assert!(!ready(&ps), "crouched");
+        let mut ps = fresh.clone();
+        ps.pm_flags |= pmf::SIGHT;
+        ps.weapon_pos_frac = 1.0;
+        assert!(!ready(&ps), "on the sights");
+        let mut ps = fresh.clone();
+        ps.weapon_state = weap::state::RELOAD;
+        assert!(!ready(&ps), "mid-reload");
+        assert!(
+            !sprint_breath(&fresh, &rules, &vcod_cod4::pmove::WeaponMove::NONE),
+            "no allowance with no weapon"
+        );
+        // A 4 s sprint ran out at 1000: 900 ms back is not enough, 1100 is.
+        let mut ps = fresh.clone();
+        ps.sprint = vcod_cod4::pmove::SprintState {
+            last_start: -3000,
+            last_end: 1000,
+            start_max_length: 4000,
+            delay: true,
+            ..Default::default()
+        };
+        ps.command_time = 1900;
+        assert!(!ready(&ps), "the meter under its least");
+        ps.command_time = 2100;
+        assert!(ready(&ps), "recharged");
+        // The brain asks nothing on an empty meter.
+        let mut bot = crate::bots::Bot::new("allies", false, 1);
+        let mut v = run_view(&fresh);
+        v.breath = Some(crate::bots::Breath::Ready(false));
+        let cmd = bot.think(&v);
+        assert_eq!(cmd.buttons & msg::BUTTON_SPRINT_V22, 0);
+        // An ask with a stance key goes out with the key up.
+        let mut c = to_cmd4(&UserCmd {
+            forward: 127,
+            buttons: msg::BUTTON_SPRINT_V22,
+            wbuttons: msg::WBUTTON_CROUCH,
+            ..Default::default()
+        });
+        assert!(!sprint_key(&mut c, &fresh, false));
+        assert_eq!(c.buttons & button::SPRINT, 0);
+    }
+
+    /// A sprinting bot that sees an enemy lets the ask go, and the key is
+    /// pressed to end the sprint; the lowered gun reads busy for its way
+    /// out, so the trigger waits for it.
+    #[test]
+    fn a_cod4_bot_releases_the_sprint_on_sight_of_an_enemy() {
+        let (mut bot, mut v) = crate::bots::tests::engaged(1);
+        let mut ps = sprinter();
+        ps.pm_flags |= pmf::SPRINTING;
+        ps.sprint.last_start = 500;
+        ps.sprint.start_max_length = 4000;
+        ps.weapon_state = weap::state::SPRINT_HOLD;
+        let def = WeaponDef {
+            sprint_out_time: 300,
+            ..Default::default()
+        };
+        v.sprint_room = 600.0;
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.breath = Some(crate::bots::Breath::Ready(false));
+        v.sprinting = true;
+        v.busy_ms = gun_busy(&ps, Some(&def));
+        assert_eq!(v.busy_ms, 300, "the way out");
+        for _ in 0..5 {
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.buttons & msg::BUTTON_SPRINT_V22, 0, "no ask");
+            assert_eq!(cmd.buttons & msg::BUTTON_ATTACK, 0, "no shot");
+            let mut c = to_cmd4(&cmd);
+            assert!(sprint_key(&mut c, &ps, false), "pressed to end");
+        }
+        // Down from the start's cmd, the key comes up first.
+        let mut c = to_cmd4(&bot.think(&v));
+        assert!(!sprint_key(&mut c, &ps, true));
+        // Out of the sprint, the way out's clock is the gun's.
+        ps.weapon_state = weap::state::SPRINT_OUT;
+        ps.weapon_time = 120;
+        assert_eq!(gun_busy(&ps, Some(&def)), 120);
+        ps.weapon_state = weap::state::READY;
+        ps.weapon_time = 0;
+        assert_eq!(gun_busy(&ps, Some(&def)), 0);
     }
 }

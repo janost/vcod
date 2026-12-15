@@ -295,6 +295,7 @@ ignored_tests_named` fails on one that is not.
 | the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf`) | ~30 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
 | UO bot vehicles | `-- --ignored bot_vehicles::` at a UO install | ~16 s |
 | CoD4 bots | `cargo test -p vcod-server --lib -- --ignored cod4::bots::` (`COD4_DIR`) | ~4 s |
+| CoD4 bot sprints (`bots::cod4::sprint_key`, `BotView::breath`) | `cargo test -p vcod-server --lib -- cod4::bots::tests::cod4_bots_sprint_on_crash` (`COD4_DIR`; not ignored, so `cod4::bots::` above runs it too) | ~10 s with the graph build |
 | CoD4 hit boxes per map | `--lib -- --ignored cod4_every_map_poses_both_teams` (`COD4_DIR`) | ~22 s |
 | CoD2 gametypes | `--lib -- --ignored cod2_gametype_census` (`COD2_DIR`) | ~18 s |
 | CoD2 play: level effects, model pipelines, view weapons, muzzle flash and brass | `cargo test -p vcod --lib -- --ignored play::cod2_soak::cod2_live_` (`COD2_DIR`, a Vulkan adapter) | each plays 16 ms frames for its seconds after the spawn, client and server on one `sim` clock (`harness::run_held`), with a 120 to 180 s deadline on it |

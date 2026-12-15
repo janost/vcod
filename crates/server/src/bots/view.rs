@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// A game's sprint meter as the bot reads it ([`BotView::breath`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Breath {
+    /// United Offensive's `ps.fatigueScale`, 0 to 1.
+    Fatigue(f32),
+    /// CoD4: the sprint key would start a sprint, the body standing and
+    /// off the sights (`vcod_cod4::pmove::sprint_ready`).
+    Ready(bool),
+}
+
 /// What the brain needs to know about its own body this tick. The server
 /// fills it from the sim, the weapon table and the script's team table.
 /// Compared whole by the pass's plans on worker threads (`driver::par`).
@@ -270,10 +280,10 @@ pub struct BotView {
     /// The held weapon's `moveSpeedScale`: a bot following its path on the
     /// ground runs at the graph's pace, not the weapon's (`Bot::think`).
     pub move_scale: f32,
-    /// `ps.fatigueScale` on a United Offensive server, `None` where there
-    /// is no sprint.
-    pub fatigue: Option<f32>,
-    /// `pm_flags` 0x10000: the last cmd sprinted.
+    /// What the game's sprint has to give, `None` where there is no
+    /// sprint (CoD1, CoD2).
+    pub breath: Option<Breath>,
+    /// The last cmd sprinted: UO's `pm_flags` 0x10000, CoD4's 0x8000.
     pub sprinting: bool,
     /// How far the path runs on straight and level from the body
     /// (`nav::Follower::straight_run`): room for a sprint.

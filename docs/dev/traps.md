@@ -1730,6 +1730,15 @@ otherwise.
   too, and lets it go only up the mantle north of it. Its
   `groundEntityNum` reads 1023, `ENTITYNUM_NONE`: the body is off the
   ground.
+- A CoD4 sprint runs on after its key comes up and ends on a fresh press
+  (`cod4-pmove.md` 11.1), so `bots::cod4::sprint_key` holds the key to
+  start one, lets it up while it runs and presses it to end it. Held
+  through, as UO's key is, it ends no sprint at the run's tail or on
+  sight of an enemy. The ask holds only with the forward key alone: keys
+  go whole, so a strafe beside it runs at full. The decision is UO's
+  (`Bot::is_sprint_leg`, `BotView::breath`); a gun lowered for the
+  sprint reads busy for its `sprintOutTime` (`gun_busy`), so the trigger
+  waits for it.
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 

@@ -334,7 +334,7 @@ impl Bot {
         // toward it while the keys keep the path, so a returning enemy is
         // already near the crosshair. The reaction delay is `track`'s
         // business either way.
-        // A UO bot with the breath to sprint a straight that ends short of
+        // A bot with the breath to sprint a straight that ends short of
         // the spot runs it looking along the path: turned to the spot, the
         // keys leave the line and the sprint never starts, and in a game of
         // running fights that left 64 sprinted leg-ticks in 90 s (seed 19).
@@ -563,9 +563,10 @@ impl Bot {
         // at 760 it lands on. The air and
         // ladder moves take no weapon scale, and a jump's tick moves in
         // the air.
-        // On UO a long level leg (`Bot::is_sprint_leg`) is sprinted while
-        // there is breath for it; the sprint leaves the weapon's scale out
-        // (coduo-movement.md 2-4).
+        // On UO and CoD4 a long level leg (`Bot::is_sprint_leg`) is
+        // sprinted while there is breath for it; the sprint leaves the
+        // weapon's scale out (coduo-movement.md 2-4). CoD4's key is worked
+        // in `bots::cod4::sprint_key`.
         // A plain run behind a teammate just ahead eases to a walk
         // (`Bot::spaced`): a team in single file opens out to a blast's
         // width apart instead of falling to one burst or frag.
@@ -1044,14 +1045,14 @@ impl Bot {
         view.hazard_ahead[o] || view.drop_ahead[o].is_some_and(shun)
     }
 
-    /// Whether this tick's walk is a leg a United Offensive bot sprints,
-    /// breath aside: the full forward key alone on the ground, eased, crept
+    /// Whether this tick's walk is a leg a bot sprints on United Offensive
+    /// or CoD4, breath aside: the full forward key alone on the ground, eased, crept
     /// and pushed off by nothing, no jump, drop or stop ahead, no enemy in
     /// view unless it flees, and the straight's room ahead
     /// (`nav::Follower::straight_run`): [`SPRINT_ROOM`] to start,
     /// [`SPRINT_TAIL`] to carry on. The one place the decision lives.
     fn is_sprint_leg(&self, view: &BotView, s: Stride) -> bool {
-        view.fatigue.is_some()
+        view.breath.is_some()
             && s.plain
             && s.forward == 127
             && s.right == 0
@@ -1172,11 +1173,16 @@ struct Stride {
     flees: bool,
 }
 
-/// The breath to sprint: a sprint under way, or a bar fresh enough to
-/// start one.
+/// The breath to sprint: a sprint under way, or a UO bar fresh enough to
+/// start one, or a CoD4 meter pmove would start one on.
 fn sprint_breath(view: &BotView) -> bool {
-    view.fatigue
-        .is_some_and(|f| view.sprinting || f >= SPRINT_FRESH)
+    view.breath.is_some_and(|b| {
+        view.sprinting
+            || match b {
+                Breath::Fatigue(f) => f >= SPRINT_FRESH,
+                Breath::Ready(r) => r,
+            }
+    })
 }
 
 /// How far `m` lies to the right of a body at `from` facing `yaw`.
@@ -1391,7 +1397,7 @@ mod tests {
         v.sprint_room = 600.0;
         let sprints = |c: &UserCmd| c.buttons & msg::BUTTON_SPRINT_V22 != 0;
         assert!(!sprints(&bot.think(&v)), "no sprint off UO");
-        v.fatigue = Some(1.0);
+        v.breath = Some(Breath::Fatigue(1.0));
         let cmd = bot.think(&v);
         assert!(sprints(&cmd));
         assert_eq!(cmd.forward, 127, "the full key");
@@ -1407,9 +1413,9 @@ mod tests {
         assert!(!sprints(&bot.think(&v)), "stops short of the end");
         v.sprinting = false;
         v.sprint_room = 600.0;
-        v.fatigue = Some(0.3);
+        v.breath = Some(Breath::Fatigue(0.3));
         assert!(!sprints(&bot.think(&v)), "no fresh sprint on a low bar");
-        v.fatigue = Some(1.0);
+        v.breath = Some(Breath::Fatigue(1.0));
         v.jump = true;
         assert!(!sprints(&bot.think(&v)), "not onto a jump edge");
     }
@@ -1423,7 +1429,7 @@ mod tests {
         let mut v = view();
         v.waypoint = Some([0.0, 100.0, 64.0]);
         v.sprint_room = 600.0;
-        v.fatigue = Some(1.0);
+        v.breath = Some(Breath::Fatigue(1.0));
         v.speed = vcod_common::pmove::SPEED_RUN;
         let think = |at: [f32; 3]| {
             let mut bot = Bot::new("allies", true, 1);

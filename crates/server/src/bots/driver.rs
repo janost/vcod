@@ -2905,7 +2905,7 @@ fn route_core<W: BotWorld>(
             view.ladder_middle = Some(p.into());
         }
         view.back_face = follower.back_face(g).map(|(y, m)| (y, m.into()));
-        if view.fatigue.is_some() {
+        if view.breath.is_some() {
             view.sprint_room = follower.straight_run(g, at.into());
         }
         // Off the ground off a jump since the last tick.

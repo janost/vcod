@@ -379,10 +379,12 @@ pub(crate) struct Buttons {
     pub prone: u32,
     pub crouch: u32,
     pub jump: u32,
+    /// UO's sprint key; 0 where the game has none.
+    pub sprint: u32,
 }
 
-/// A CoD1 usercmd's keys in a game's bits `to`: the attack, melee, use and
-/// sight out of `buttons`, the reload, the leans and the two stances out
+/// A CoD1 usercmd's keys in a game's bits `to`: the attack, melee, use,
+/// sight and sprint out of `buttons`, the reload, the leans and the two stances out
 /// of `wbuttons`; `upmove` is gone, so a jump is `to.jump` and a crouch
 /// held through `up` is `to.crouch`, short of prone.
 pub(crate) fn cmd_buttons(cmd: &UserCmd, to: &Buttons) -> u32 {
@@ -391,6 +393,7 @@ pub(crate) fn cmd_buttons(cmd: &UserCmd, to: &Buttons) -> u32 {
         (cmd.buttons & msg::BUTTON_MELEE, to.melee),
         (cmd.buttons & msg::BUTTON_USE, to.use_key),
         (cmd.buttons & msg::BUTTON_ADS, to.ads),
+        (cmd.buttons & msg::BUTTON_SPRINT_V22, to.sprint),
         (cmd.wbuttons & msg::WBUTTON_RELOAD, to.reload),
         (cmd.wbuttons & msg::WBUTTON_LEAN_LEFT, to.lean_left),
         (cmd.wbuttons & msg::WBUTTON_LEAN_RIGHT, to.lean_right),
