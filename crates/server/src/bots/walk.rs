@@ -621,10 +621,9 @@ impl Bot {
         // in one tick, the crosshair jumped off the enemy onto the path.
         // On a mantle edge or a UO sprint leg it takes the heading at once:
         // pmove offers the climb only to a view on the wall, and turned
-        // keys never start the sprint. Under `RECALL_PACE` too, as the
-        // recall look: turned keys back and strafe at retail's 0.7 and 0.8,
-        // and a body at rest against a wall slides along it only at the run
-        // the graph proved.
+        // keys never start the sprint. Under `RECALL_PACE`, where the recall
+        // look gives way, the hand-back still turns: taken at once from rest,
+        // it raised deaths over kills and stalls on the objective sets.
         self.handing_back |= self.view_owned;
         // A plain run behind a teammate just ahead eases to a walk
         // (`Bot::spaced`): a team in single file opens out to a blast's
@@ -662,8 +661,7 @@ impl Bot {
                     flees,
                 },
             );
-        let path_now =
-            self.handing_back && (view.mantle || sprint_ready || view.speed < RECALL_PACE);
+        let path_now = self.handing_back && (view.mantle || sprint_ready);
         let plain_run = steering
             && view.on_ground
             && !view.on_ladder
@@ -691,8 +689,7 @@ impl Bot {
             }
             self.handing_back = false;
             // A climb, a jump, a leap, a run off, the air, a run aside, a
-            // mantle edge, a sprint leg or a start from rest: the view the
-            // walk needs.
+            // mantle edge or a sprint leg: the view the walk needs.
             path_need |= steering;
         }
         let walked = [pitch, yaw];
@@ -1289,7 +1286,7 @@ const LEAP_SLOW: f32 = 48.0;
 const FOOT_ON: f32 = 1.0;
 const FOOT_KEY: f32 = 24.0;
 /// Under this pace, units/s, the keys keep the path's own run: no
-/// pre-aim or hand-back turns them.
+/// pre-aim turns them.
 const RECALL_PACE: f32 = 66.0;
 /// The walking view turns up and down at this share of its rate across: a
 /// tick's pitch move past 20 degrees reads as a jump where a yaw's past 30
@@ -1522,7 +1519,7 @@ mod tests {
 
     /// A shooting bot that fought an enemy east with its waypoint north,
     /// the enemy then out of sight and mind so nothing else owns the view.
-    /// It runs at the graph's pace, past `RECALL_PACE`.
+    /// It runs at the graph's pace.
     fn released() -> (Bot, BotView) {
         let (mut bot, mut v) = engaged(1);
         v.waypoint = Some([0.0, 100.0, 64.0]);
@@ -1601,19 +1598,6 @@ mod tests {
             assert!(ticks < 10);
         }
         assert_eq!(ticks, (45.0 / most).ceil() as i32);
-    }
-
-    /// From under `RECALL_PACE` a released view takes the path at once:
-    /// turned keys from rest back and strafe at 0.7 and 0.8.
-    #[test]
-    fn a_released_view_at_rest_takes_the_path_at_once() {
-        let (mut bot, mut v) = released();
-        v.speed = 0.0;
-        let cmd = bot.think(&v);
-        let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
-        assert!(yaw_diff(yaw, 90.0).abs() < 0.01, "yaw {yaw}");
-        assert_eq!((cmd.forward, cmd.right), (127, 0));
-        assert!(!bot.handing_back);
     }
 
     /// `handing_back` reads false while a fight holds the view and over a
