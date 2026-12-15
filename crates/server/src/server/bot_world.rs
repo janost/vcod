@@ -1174,6 +1174,7 @@ impl Server {
             fov,
             tracked,
             attacker,
+            eyes: crate::bots::Eyes::of(bot, slot, self.core.sv_time_ms),
         };
         let foes = (self.core.clients.iter().enumerate())
             .filter(|&(i, _)| i != slot)

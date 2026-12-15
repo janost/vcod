@@ -54,10 +54,11 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=` and `STEPS=` turn on rules that are
-//! off by default; `POSTS=`, `DUCK=` and `PATROL=` are on unless set to
-//! `none`. On CoD2 and CoD4 a one-sided `STEPS=` keys the `sight` lines by
-//! arm (`steps`, `control`) instead of by team.
+//! allies'. `ESCORT=` to `NEAROUT=`, `STEPS=` and `EYES=` turn on rules
+//! that are off by default; `POSTS=`, `DUCK=` and `PATROL=` are on unless
+//! set to `none`. On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the
+//! `sight` lines by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead
+//! of by team.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.
@@ -384,6 +385,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         Kind::Arm,
         "enemy steps heard; off unless set",
     ),
+    (
+        "EYES",
+        "off",
+        Kind::Arm,
+        "spotting by angle, size and motion; off unless set",
+    ),
 ];
 
 /// The command line: the `KEY=VALUE` knobs and the seeds.
@@ -673,7 +680,12 @@ enum Arm {
 
 impl Arm {
     fn parse(k: &str) -> Arm {
-        match crate::knob(k).as_deref().unwrap_or("all") {
+        Arm::read(k, crate::knob(k).ok().as_deref())
+    }
+
+    /// `k`'s arm off the value `v` given for it, `all` while unset.
+    fn read(k: &str, v: Option<&str>) -> Arm {
+        match v.unwrap_or("all") {
             "all" => Arm::All,
             "none" => Arm::None,
             "axis" => Arm::Axis,
@@ -729,19 +741,19 @@ struct Opts {
     /// cover, retreat, team play, awareness, footwork, wariness, squad,
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
     /// route, hold, sprint, watch, close, nearout, posts, duck, patrol,
-    /// steps.
-    arms: [Arm; 26],
+    /// steps, eyes.
+    arms: [Arm; 27],
 }
 
-const FEATURES: [&str; 26] = [
+const FEATURES: [&str; 27] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
-    "watch", "close", "nearout", "posts", "duck", "patrol", "steps",
+    "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes",
 ];
-const ARMS: [&str; 26] = [
+const ARMS: [&str; 27] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
-    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS",
+    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -762,17 +774,21 @@ fn arm_side(num: &str, team: &str, dm: bool) -> &'static str {
 impl Opts {
     /// The one-sided features on for `team`, the arm its tallies land in.
     fn arm(&self, team: &str, seed: u64) -> String {
-        let on: Vec<&str> = FEATURES
-            .iter()
-            .zip(&self.arms)
-            .filter(|(_, a)| a.one_sided() && a.on(team, seed))
-            .map(|(f, _)| *f)
-            .collect();
-        if on.is_empty() {
-            "control".into()
-        } else {
-            on.join("+")
-        }
+        arm_key(FEATURES.into_iter().zip(self.arms), team, seed)
+    }
+}
+
+/// The arm key of a client on `side` in `seed`'s match: the one-sided
+/// features of `arms` on for it, joined by `+`, else `control`.
+fn arm_key(arms: impl IntoIterator<Item = (&'static str, Arm)>, side: &str, seed: u64) -> String {
+    let on: Vec<&str> = (arms.into_iter())
+        .filter(|(_, a)| a.one_sided() && a.on(side, seed))
+        .map(|(f, _)| f)
+        .collect();
+    if on.is_empty() {
+        "control".into()
+    } else {
+        on.join("+")
     }
 }
 
@@ -1069,37 +1085,69 @@ fn sight_team(team: &str) -> &str {
     }
 }
 
-/// Their tally key, as those engines' `obj` lines are keyed: the team, or
-/// `dm` off one. Under a one-sided `STEPS=` the arm, as CoD1 keys its
-/// lines ([`Opts::arm`]): `steps` where it is on for the client in `slot`
-/// in `seed`'s match, else `control`.
-fn sight_key(slot: usize, team: &str, dm: bool, seed: u64) -> String {
-    match Arm::given(knob("STEPS").ok().as_deref()) {
-        Some(a) if a.one_sided() => {
-            let on = a.on(arm_side(&slot.to_string(), team, dm), seed);
-            (if on { "steps" } else { "control" }).into()
-        }
-        _ => match sight_team(team) {
-            "none" => "dm".into(),
-            t => t.into(),
-        },
-    }
+/// Sets a brain's flag for an arm.
+type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
+
+/// The arms off by default until their flip, and the brain flag each sets
+/// on CoD2 and CoD4. CoD1 sets them through its test hooks.
+const OFF_ARMS: [(&str, SetFlag); 2] = [
+    ("STEPS", |b, on| b.steps = on),
+    ("EYES", |b, on| b.eyes = on),
+];
+
+/// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
+/// arms its `sight` lines key by, and the off-by-default arms given.
+struct MatchArms {
+    one_sided: Vec<(&'static str, Arm)>,
+    off: Vec<(Arm, SetFlag)>,
 }
 
-/// `STEPS=` on a CoD2 or CoD4 server's `bots`, each by its side (its team,
-/// in `dm` its slot): unset, every bot keeps the default, off.
-fn arm_steps<'a>(
-    bots: impl Iterator<Item = (&'a usize, &'a mut vcod_server::bots::Bot)>,
-    given: Option<&str>,
-    dm: bool,
-    seed: u64,
-) {
-    let Some(arm) = Arm::given(given) else {
-        return;
-    };
-    for (slot, bot) in bots {
-        let side = arm_side(&slot.to_string(), bot.team(), dm);
-        bot.steps = arm.on(side, seed);
+impl MatchArms {
+    /// The arms off the knob values `value` gives (`None` for unset).
+    fn read(value: impl Fn(&str) -> Option<String>) -> Self {
+        let given = |k: &str| Arm::given(value(k).as_deref());
+        MatchArms {
+            one_sided: (ARMS.into_iter().zip(FEATURES))
+                .filter_map(|(k, f)| Some((f, given(k)?)))
+                .filter(|(_, a)| a.one_sided())
+                .collect(),
+            off: (OFF_ARMS.into_iter())
+                .filter_map(|(k, set)| Some((given(k)?, set)))
+                .collect(),
+        }
+    }
+
+    /// The tally key of the client in `slot` on `team`: with an arm
+    /// one-sided, its arm as CoD1 keys its lines ([`Opts::arm`]), else its
+    /// team, as those engines' `obj` lines are keyed, or `dm` off one.
+    fn key(&self, slot: usize, team: &str, dm: bool, seed: u64) -> String {
+        if self.one_sided.is_empty() {
+            return match sight_team(team) {
+                "none" => "dm".into(),
+                t => t.into(),
+            };
+        }
+        let side = arm_side(&slot.to_string(), team, dm);
+        arm_key(self.one_sided.iter().copied(), side, seed)
+    }
+
+    /// The off-by-default arms given on `bots`, each bot by its side (its
+    /// team, in `dm` its slot). An unset arm leaves every bot's default.
+    fn apply<'a>(
+        &self,
+        bots: impl Iterator<Item = (&'a usize, &'a mut vcod_server::bots::Bot)>,
+        dm: bool,
+        seed: u64,
+    ) {
+        if self.off.is_empty() {
+            return;
+        }
+        for (slot, bot) in bots {
+            let side = arm_side(&slot.to_string(), bot.team(), dm);
+            for (arm, set) in &self.off {
+                set(bot, arm.on(side, seed));
+            }
+        }
     }
 }
 
@@ -3017,6 +3065,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 duck,
                 patrol,
                 steps,
+                eyes,
             ] = o.arms;
             if cover != Arm::All {
                 sv.test_bot_cover(slot, cover.on(team, seed));
@@ -3091,6 +3140,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // Hearing steps, off until its flip.
             if given("STEPS") {
                 sv.test_bot_steps(slot, steps.on(team, seed));
+            }
+            // Spotting by angle, size and motion, off until its flip.
+            if given("EYES") {
+                sv.test_bot_eyes(slot, eyes.on(team, seed));
             }
             // The cover deal, the near-miss reaction and patrol: on unless set.
             if posts != Arm::All {
@@ -4756,6 +4809,7 @@ mod cod2 {
             ..Default::default()
         };
         install_trace("cod2", map, gametype, seed);
+        let arms = crate::MatchArms::read(|k| crate::knob(k).ok());
         let mut observer = m.net.is_some().then(|| Spectator2::new(0));
         let mut crowd: Vec<Spectator2> = (1..=super::observers_from_env())
             .map(Spectator2::new)
@@ -4875,11 +4929,9 @@ mod cod2 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: hearing steps, off until its flip; an arm as `POSTS=`.
+            // `STEPS=` and `EYES=`, off until their flips; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
-                let given = crate::knob("STEPS").ok();
-                let dm = gametype == "dm";
-                crate::arm_steps(b.bots_mut().iter_mut(), given.as_deref(), dm, seed);
+                arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
             if restart > 0 && tick > 0 && tick % restart == 0 {
                 sv.core.console.push_back("map_restart".into());
@@ -5067,7 +5119,7 @@ mod cod2 {
                         Some(super::SightBot {
                             slot: s,
                             team: super::sight_team(teams.get(&s)?).into(),
-                            key: super::sight_key(s, teams.get(&s)?, gametype == "dm", seed),
+                            key: arms.key(s, teams.get(&s)?, gametype == "dm", seed),
                             origin: p.ps.origin.into(),
                             eye,
                             chest,
@@ -6015,6 +6067,7 @@ mod cod4 {
             ..Default::default()
         };
         install_trace("cod4", map, gametype, seed);
+        let arms = crate::MatchArms::read(|k| crate::knob(k).ok());
         let mut dump = super::net_dump("cod4", map, gametype, seed);
         // `SPIKE_MS=<ms>`: each tick past it to stderr with its phases
         // (`vcod_server::tick_profile`).
@@ -6144,11 +6197,9 @@ mod cod4 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: hearing steps, off until its flip; an arm as `POSTS=`.
+            // `STEPS=` and `EYES=`, off until their flips; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
-                let given = crate::knob("STEPS").ok();
-                let dm = gametype == "dm";
-                crate::arm_steps(b.bots_mut().iter_mut(), given.as_deref(), dm, seed);
+                arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
             // The script's `map_restart` and `exitLevel` run off the
             // console, as `main.rs`'s loop drains it ahead of the frame.
@@ -6334,7 +6385,7 @@ mod cod4 {
                         Some(super::SightBot {
                             slot: s,
                             team: super::sight_team(team).into(),
-                            key: super::sight_key(s, team, gametype == "dm", seed),
+                            key: arms.key(s, team, gametype == "dm", seed),
                             origin: ps.origin.into(),
                             eye,
                             chest,
@@ -6710,18 +6761,20 @@ mod tests {
         assert_eq!(round_winner([0, 0], [40, 40]), "draw", "a tied war");
     }
 
-    /// `STEPS=` is off unless given. Given `all`, CoD1's arm turns it on
-    /// for every side, and so does CoD2's and CoD4's for every bot; `alt`
-    /// takes axis on an odd seed, and an even slot is allies' in `dm`.
+    /// `STEPS=` and `EYES=` are off unless given. Given, CoD2's and CoD4's
+    /// bots take them by side: `alt` takes axis on an odd seed, and an even
+    /// slot is allies' in `dm`.
     #[test]
-    fn steps_all_turns_the_arm_on() {
-        use super::{ARMS, Arm, FEATURES, KNOBS, arm_steps};
+    fn steps_and_eyes_turn_their_arms_on() {
+        use super::{ARMS, Arm, FEATURES, KNOBS, MatchArms};
         use std::collections::BTreeMap;
         use vcod_server::bots::Bot;
-        let i = ARMS.iter().position(|k| *k == "STEPS").unwrap();
-        assert_eq!(FEATURES[i], "steps");
-        assert!(KNOBS.iter().any(|k| k.0 == "STEPS" && k.1 == "off"));
-        assert!(parse(&["STEPS=all"]).is_ok() && parse(&["STEPS=alt"]).is_ok());
+        for (k, f) in [("STEPS", "steps"), ("EYES", "eyes")] {
+            let i = ARMS.iter().position(|a| *a == k).unwrap();
+            assert_eq!(FEATURES[i], f);
+            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == "off"));
+            assert!(parse(&[&format!("{k}=all")]).is_ok() && parse(&[&format!("{k}=alt")]).is_ok());
+        }
         // CoD1: the arm `Opts::arms` holds, applied once given.
         let all = Arm::given(Some("all")).unwrap();
         assert!(["axis", "allies", "none"].iter().all(|t| all.on(t, 1)));
@@ -6733,17 +6786,73 @@ mod tests {
                 (2, Bot::new("allies", true, 2)),
             ])
         };
+        let arms = |kv: &'static [(&str, &str)]| {
+            MatchArms::read(move |k| kv.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string()))
+        };
+        let flags =
+            |b: &BTreeMap<usize, Bot>| b.values().map(|b| (b.steps, b.eyes)).collect::<Vec<_>>();
         let mut b = bots();
-        arm_steps(b.iter_mut(), None, false, 1);
-        assert!(b.values().all(|b| !b.steps), "off by default");
-        arm_steps(b.iter_mut(), Some("all"), false, 1);
-        assert!(b.values().all(|b| b.steps));
+        arms(&[]).apply(b.iter_mut(), false, 1);
+        assert_eq!(flags(&b), [(false, false); 2], "off by default");
+        arms(&[("STEPS", "all"), ("EYES", "1")]).apply(b.iter_mut(), false, 1);
+        assert_eq!(flags(&b), [(true, true); 2]);
         let mut b = bots();
-        arm_steps(b.iter_mut(), Some("alt"), false, 3);
-        assert!(b[&1].steps && !b[&2].steps, "axis on an odd seed");
+        arms(&[("STEPS", "alt"), ("EYES", "alt")]).apply(b.iter_mut(), false, 3);
+        assert_eq!(
+            flags(&b),
+            [(true, true), (false, false)],
+            "axis on an odd seed"
+        );
         let mut b = bots();
-        arm_steps(b.iter_mut(), Some("allies"), true, 3);
-        assert!(!b[&1].steps && b[&2].steps, "dm: an even slot is allies'");
+        arms(&[("EYES", "allies")]).apply(b.iter_mut(), true, 3);
+        assert_eq!(
+            flags(&b),
+            [(false, false), (false, true)],
+            "dm: an even slot is allies'"
+        );
+    }
+
+    /// CoD2's and CoD4's `sight` keys equal CoD1's arm keys (`Opts::arm`
+    /// over its arms read as `Arm::parse` reads them) with `STEPS=`, `EYES=` or
+    /// both one-sided, and with another arm one-sided beside them; with
+    /// none one-sided they are the team.
+    #[test]
+    fn every_engine_keys_sight_lines_alike() {
+        use super::{ARMS, Arm, FEATURES, MatchArms, arm_key, arm_side};
+        let cases: [&[(&str, &str)]; 5] = [
+            &[("STEPS", "alt")],
+            &[("EYES", "axis")],
+            &[("STEPS", "alt"), ("EYES", "alt")],
+            &[("STEPS", "allies"), ("EYES", "axis")],
+            &[("WATCH", "alt"), ("EYES", "alt")],
+        ];
+        for kv in cases {
+            let value = |k: &str| kv.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+            let cod1 = ARMS.map(|k| Arm::read(k, value(k).as_deref()));
+            let keys = MatchArms::read(value);
+            for (slot, team, dm) in [
+                (1, "axis", false),
+                (2, "allies", false),
+                (3, "x", true),
+                (4, "x", true),
+            ] {
+                for seed in [1, 2] {
+                    let side = arm_side(&slot.to_string(), team, dm);
+                    assert_eq!(
+                        keys.key(slot, team, dm, seed),
+                        arm_key(FEATURES.into_iter().zip(cod1), side, seed),
+                        "{kv:?} slot {slot} seed {seed}"
+                    );
+                }
+            }
+        }
+        let keys = MatchArms::read(|k| (k == "STEPS").then(|| "all".into()));
+        assert_eq!(keys.key(1, "axis", false, 1), "axis");
+        assert_eq!(keys.key(1, "x", true, 1), "dm");
+        // The strings the alt runs read.
+        let alt = MatchArms::read(|k| ["STEPS", "EYES"].contains(&k).then(|| "alt".into()));
+        assert_eq!(alt.key(1, "axis", false, 1), "steps+eyes");
+        assert_eq!(alt.key(2, "allies", false, 1), "control");
     }
 
     #[test]

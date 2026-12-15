@@ -714,6 +714,10 @@ pub struct EnemyView {
     pub eye: [f32; 3],
     /// Units/s; where it was heading is where a lost enemy is looked for.
     pub velocity: [f32; 3],
+    /// Ticks a new target adds to the reaction for being small, far or
+    /// seen by its head alone ([`super::eyes::slow`]); 0 with `Bot::eyes`
+    /// off.
+    pub slow: u8,
 }
 
 /// What made a [`Noise`]. Each reader names the kinds it reads

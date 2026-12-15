@@ -289,6 +289,7 @@ mod tests {
             origin,
             eye: origin,
             velocity,
+            slow: 0,
         }
     }
 

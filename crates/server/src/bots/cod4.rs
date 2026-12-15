@@ -705,6 +705,7 @@ impl Cod4Bots {
             fov,
             tracked,
             attacker,
+            eyes: super::Eyes::of(self.driver.bots.get(&slot), slot, self.own.pass.now),
         };
         let dm = self.own.pass.dm;
         let foes = (self.own.pass.states.iter())
