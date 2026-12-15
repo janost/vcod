@@ -119,6 +119,17 @@ impl<G> GameBots<G> {
         self.driver.enemy_from_seen.get(&slot).copied().flatten()
     }
 
+    /// The ways in of `slot`'s objective, as `Server::bot_objective_ways`
+    /// reads them for CoD1.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn objective_ways(&self, slot: usize) -> Vec<[f32; 3]> {
+        let posts = &self.driver.posts;
+        posts
+            .surveyed
+            .get(&slot)
+            .map_or_else(Vec::new, |s| s.ways.iter().map(|w| (*w).into()).collect())
+    }
+
     /// `bot_match`'s cue counts (`Server::bot_cue_tally`).
     pub fn cue_tally(&self) -> [(u32, u32, u64); 2] {
         self.driver.posts.cue_tally()
