@@ -2579,7 +2579,7 @@ mod tests {
                         },
                         ours: false,
                         contested: false,
-                        losing: Some(false),
+                        losing: false,
                     }],
                     rank: 0,
                 })

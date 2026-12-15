@@ -598,9 +598,8 @@ pub struct DomFlagView {
     /// bar tells a player in it (CoD4's `numTouching`; never set on UO).
     pub contested: bool,
     /// The bot's team holds it and the game shows every player an enemy
-    /// taking it: `Some(true)` now, `Some(false)` not now, `None` where
-    /// the gametype shows no take (`driver::contact_shown`).
-    pub losing: Option<bool>,
+    /// taking it (`driver::contact_shown`).
+    pub losing: bool,
 }
 
 /// Headquarters: the radio on show.

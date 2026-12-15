@@ -1154,8 +1154,8 @@ const NEAR_SALT: u32 = 0x6e65_6172;
 /// call-out reaches the side), a shot or blast near it a guard hears
 /// ([`super::loudest`]'s range), a teammate's death near it with a guard
 /// in earshot, an enemy on it with a guard in earshot. With `Bot::steps`
-/// on, that last is what the side perceives ([`contact_heard`]), on a
-/// gametype that shows a take of its objective ([`contact_shown`]).
+/// on, that last is what the side perceives ([`contact_heard`]) and never
+/// where the enemies are.
 fn cue_at(
     tick: &Tick,
     views: &[(usize, BotView)],
@@ -1201,10 +1201,8 @@ fn cue_at(
     let steps = (guards.first())
         .and_then(|(g, _)| wants.iter().find(|x| x.slot == *g))
         .is_some_and(|x| x.steps);
-    if let Some(taken) = steps
-        .then(|| contact_shown(views, guards, centre))
-        .flatten()
-    {
+    if steps {
+        let taken = contact_shown(views, guards, centre);
         return contact_heard(tick, wants, team, centre, guards, taken);
     }
     let sides = [
@@ -1223,30 +1221,39 @@ fn cue_at(
 }
 
 /// Whether the game shows every player of a side an enemy taking its
-/// objective at `centre`, read off its first guard's view: `Some(true)`
-/// while a `dom` flag or `hq` radio it holds is being taken
-/// ([`super::DomFlagView::losing`], [`super::HqRadioView::losing`]),
-/// `Some(false)` otherwise. S&D's cue is the plant or defuse sound; a
-/// `ctf` flag or `re` objective is taken at a touch, and the carry the
-/// game shows moves the guards off it. `None` on a gametype that shows no
-/// take: [`cue_at`] reads the enemies on it there, as with the arm off.
-fn contact_shown(
-    views: &[(usize, BotView)],
-    guards: &[(usize, Vec3)],
-    centre: [f32; 3],
-) -> Option<bool> {
+/// objective at `centre`, read off its first guard's view: a `dom` flag
+/// (the one nearest `centre`) or `hq` radio it holds being taken
+/// ([`super::DomFlagView::losing`], [`super::HqRadioView::losing`]).
+/// S&D's cue is the plant or defuse sound; a `ctf` flag or `re` objective
+/// is taken at a touch, and the carry the game shows moves the guards off
+/// it. A guard with no objective in view shows nothing: far guards come
+/// only from these gametypes, so that is a bug, and the enemies on the
+/// objective stay unread all the same.
+fn contact_shown(views: &[(usize, BotView)], guards: &[(usize, Vec3)], centre: [f32; 3]) -> bool {
     use super::UoView;
-    let (g, _) = guards.first()?;
-    let v = &views.iter().find(|(s, _)| s == g)?.1;
-    if v.sd.is_some() || v.re.is_some() {
-        return Some(false);
-    }
-    match v.uo.as_ref()? {
-        UoView::Ctf(_) => Some(false),
-        UoView::Dom(d) => d.flags.iter().find(|f| f.site.stand == centre)?.losing,
-        UoView::Hq(h) => h.radio.filter(|r| r.at == centre).map(|r| r.losing),
-        UoView::Bas(_) => None,
-    }
+    let shown = (guards.first())
+        .and_then(|(g, _)| views.iter().find(|(s, _)| s == g))
+        .and_then(|(_, v)| {
+            if v.sd.is_some() || v.re.is_some() {
+                return Some(false);
+            }
+            match v.uo.as_ref()? {
+                UoView::Ctf(_) => Some(false),
+                UoView::Dom(d) => (d.flags.iter())
+                    .min_by(|a, b| {
+                        super::dist_sq(a.site.stand, centre)
+                            .total_cmp(&super::dist_sq(b.site.stand, centre))
+                    })
+                    .map(|f| f.losing),
+                UoView::Hq(h) => h.radio.map(|r| r.losing),
+                UoView::Bas(_) => None,
+            }
+        });
+    debug_assert!(
+        shown.is_some(),
+        "a far guard at {centre:?} with no objective in view"
+    );
+    shown.unwrap_or(false)
 }
 
 /// The contact cue a side with `Bot::steps` on perceives at its objective
@@ -4691,9 +4698,11 @@ mod tests {
 
     /// A side's far guards of an objective at the origin, for the contact
     /// cue: axis guard 1 at `guard`, allied slot 2 the enemy. `obj` is the
-    /// guard's objective view, `steps` the side's `Bot::steps`.
+    /// guard's objective view, `steps` the side's `Bot::steps`, `centre`
+    /// the guards' anchor.
     struct Contact {
         guard: [f32; 3],
+        centre: [f32; 3],
         hearing: f32,
         steps: bool,
         obj: fn(&mut BotView),
@@ -4722,7 +4731,7 @@ mod tests {
     }
 
     /// A UO `dom` flag at the origin the axis holds, `losing` as given.
-    fn dom_flag(v: &mut BotView, losing: Option<bool>) {
+    fn dom_flag(v: &mut BotView, losing: bool) {
         v.uo = Some(crate::bots::UoView::Dom(crate::bots::DomView {
             flags: vec![crate::bots::DomFlagView {
                 site: crate::bots::SiteView {
@@ -4744,6 +4753,7 @@ mod tests {
         fn new(obj: fn(&mut BotView)) -> Self {
             Contact {
                 guard: [0.0, -400.0, 0.0],
+                centre: [0.0; 3],
                 hearing: 1.0,
                 steps: true,
                 obj,
@@ -4764,7 +4774,7 @@ mod tests {
             };
             (self.obj)(&mut v);
             let anchor = posts::Anchor::Ring {
-                at: [0.0; 3],
+                at: self.centre,
                 inner: 0.0,
                 outer: 300.0,
             };
@@ -4795,7 +4805,7 @@ mod tests {
                 died: &[],
             };
             let guards = [(1, Vec3::from(self.guard))];
-            cue_at(&tick, &[(1, v)], &[want], TEAM_AXIS, [0.0; 3], &guards)
+            cue_at(&tick, &[(1, v)], &[want], TEAM_AXIS, self.centre, &guards)
         }
     }
 
@@ -4941,10 +4951,10 @@ mod tests {
     /// taken is none.
     #[test]
     fn a_lone_capper_on_a_uo_dom_flag_raises_contact() {
-        let mut c = Contact::new(|v| dom_flag(v, Some(true)));
+        let mut c = Contact::new(|v| dom_flag(v, true));
         c.guard = [0.0, -2000.0, 0.0];
         assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0; 3])));
-        c.obj = |v| dom_flag(v, Some(false));
+        c.obj = |v| dom_flag(v, false);
         assert_eq!(c.cue(), None);
     }
 
@@ -4964,15 +4974,43 @@ mod tests {
     }
 
     /// With steps off the contact reads the enemy on the objective, as
-    /// before; with steps on so does a gametype that shows no take.
+    /// before.
     #[test]
     fn steps_off_keeps_todays_contact() {
         let mut c = Contact::new(sd_site);
         c.steps = false;
         assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0; 3])));
-        let mut c = Contact::new(|v| dom_flag(v, None));
-        assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0; 3])));
+        let mut c = Contact::new(|v| dom_flag(v, false));
         c.steps = false;
         assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0; 3])));
+    }
+
+    /// With steps on, an anchor off its flag's stand still reads that
+    /// flag's take, and a guard with no objective in view reads nothing:
+    /// neither reads the enemy standing at the anchor. The second trips a
+    /// debug assertion.
+    #[test]
+    fn a_moved_anchor_never_reads_the_enemies() {
+        let mut c = Contact::new(|v| dom_flag(v, false));
+        c.centre = [40.0, 30.0, 0.0];
+        c.guard = [0.0, -50.0, 0.0];
+        c.on_side[1].2 = c.centre;
+        c.steps = false;
+        assert_eq!(
+            c.cue(),
+            Some((posts::Cue::Contact, c.centre)),
+            "the arm off reads it"
+        );
+        c.steps = true;
+        assert_eq!(c.cue(), None);
+        c.obj = |v| dom_flag(v, true);
+        assert_eq!(c.cue(), Some((posts::Cue::Contact, c.centre)));
+        c.obj = |_| {};
+        let cue = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.cue()));
+        if cfg!(debug_assertions) {
+            assert!(cue.is_err(), "the debug assertion trips");
+        } else {
+            assert_eq!(cue.ok(), Some(None));
+        }
     }
 }

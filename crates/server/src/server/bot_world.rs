@@ -926,7 +926,7 @@ impl Server {
                         site: site(f.bounds),
                         ours: f.team == team,
                         contested: false,
-                        losing: Some(f.team == team && f.taken),
+                        losing: f.team == team && f.taken,
                     })
                     .collect(),
                 rank,

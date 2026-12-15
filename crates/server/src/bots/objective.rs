@@ -1259,7 +1259,7 @@ mod tests {
                 },
                 ours: false,
                 contested,
-                losing: Some(false),
+                losing: false,
             }],
             rank: 0,
         }));
