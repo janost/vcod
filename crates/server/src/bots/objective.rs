@@ -1459,6 +1459,7 @@ mod tests {
             origin: [300.0, 0.0, 104.0],
             eye: [300.0, 0.0, 104.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         for tick in 0..90 {
             let cmd = bot.think(&v);
@@ -2030,6 +2031,7 @@ mod tests {
             origin: [500.0, 0.0, 40.0],
             eye: [500.0, 0.0, 40.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
     }
@@ -2691,6 +2693,7 @@ mod tests {
             origin: [1950.0, 0.0, -136.0],
             eye: [1950.0, 0.0, -136.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         assert!(!fetches(&bot, &v), "in the fight");
         for _ in 0..FUTILE_TICKS {
@@ -2741,6 +2744,7 @@ mod tests {
             origin: [1800.0, 0.0, -150.0],
             eye: [1800.0, 0.0, -150.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         assert_eq!(bot.goal(&v), Goal::Away(charge), "a fight in the blast");
         v.enemy = None;

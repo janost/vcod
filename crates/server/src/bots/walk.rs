@@ -3406,6 +3406,7 @@ mod tests {
                     origin: [3000.0, 3000.0, 64.0],
                     eye: [3000.0, 3000.0, 64.0],
                     velocity: [0.0; 3],
+                    slow: 0,
                 });
             }
             bot.think(&v).forward
