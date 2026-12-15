@@ -966,6 +966,35 @@ impl Cod2Bots {
         })
     }
 
+    /// Whether the bot in `from` has a line to the chest or eye of the
+    /// client in `to` that [`Self::enemy`] would aim along: the same points
+    /// and trace, smoke included, with no cone and no range.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_line(&self, level: &Cod2Level, from: usize, to: usize) -> bool {
+        let (Some(me), Some(them)) = (
+            level.players.get(from).and_then(Option::as_ref),
+            level.players.get(to).and_then(Option::as_ref),
+        ) else {
+            return false;
+        };
+        let my_eye = eye(&me.ps);
+        let now = self.own.last_tick;
+        let w = &level.world.collision;
+        let chest = super::chest(them.ps.origin.into(), them.ps.view_height_current);
+        super::aim_point(chest, eye(&them.ps).into(), |to| {
+            w.shot_trace(my_eye, to.into()).fraction >= 1.0 && !self.smoked(my_eye, to.into(), now)
+        })
+        .is_some()
+    }
+
+    /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_pose(&self, level: &Cod2Level, slot: usize) -> Option<[[f32; 3]; 2]> {
+        let p = level.players.get(slot)?.as_ref()?;
+        let chest = super::chest(p.ps.origin.into(), p.ps.view_height_current);
+        Some([eye(&p.ps).into(), chest])
+    }
+
     /// Whether the segment `a` to `b` passes through a smoke cloud thick
     /// at `now` ([`SMOKE_FORM_MS`]).
     fn smoked(&self, a: Vec3, b: Vec3, now: i32) -> bool {

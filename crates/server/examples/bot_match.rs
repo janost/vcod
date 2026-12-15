@@ -135,6 +135,12 @@
 //! (`removebot 1`), a client leaving mid-match; `OBJ=0` keeps the bots off
 //! the objectives (`Cod4Bots::objectives`). `SPIKE_MS=<ms>` prints every
 //! tick past it with its phases (`vcod_server::tick_profile`).
+//!
+//! Each match prints a `{map} seed {n} {key}: sight ...` line a key (on CoD1
+//! and UO the looker's arm, on CoD2 and CoD4 its team): the lookers
+//! pre-aimed when a line between two opposing bots opens after 60 quiet
+//! ticks, who spots first against who stands still, the ticks to aim, and
+//! the missed sights (`Onsets`). `SIGHTS=0` turns it off.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -287,6 +293,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "0",
         Kind::Flag,
         "print stalled bot samples to stderr",
+    ),
+    (
+        "SIGHTS",
+        "1",
+        Kind::Flag,
+        "0: no `sight` line a match (the crowd and CPU runs)",
     ),
     (
         "STILL_BY",
@@ -957,6 +969,373 @@ impl View {
             100.0 * self.low as f64 / self.ticks.max(1) as f64,
         )
     }
+}
+
+/// `SIGHTS=0` turns the sight onset tally ([`Onsets`]) off.
+fn sights() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| knob("SIGHTS").as_deref() != Ok("0"))
+}
+
+/// Ticks of closed line, or of a pair beyond [`vcod_server::bots::SHOOT_RANGE`], before an
+/// opening line is an onset, and of life both bots need.
+const ONSET_QUIET: u32 = 60;
+/// The line is sampled every this many ticks; targets and aim every tick.
+const SIGHT_EVERY: usize = 2;
+/// The angle off a bot's view forward within which it is pre-aimed (degrees).
+const PRE_AIM_DEG: f32 = 20.0;
+/// Ticks after an onset in which the first holder of the other as a target
+/// is the one who spotted first.
+const SPOT_TICKS: u32 = 60;
+/// Mean speeds closer than this (units a second) over [`SPEED_TICKS`] tell
+/// no stiller from a mover.
+const SPEED_GAP: f32 = 20.0;
+const SPEED_TICKS: usize = 20;
+/// An onset this near (units) is missed when its line stays open
+/// [`MISSED_TICKS`] with neither bot targeting the other.
+const MISSED_RANGE: f32 = 600.0;
+const MISSED_TICKS: u32 = 40;
+/// An onset's aim delays are read for this many ticks, as long as its line
+/// stays open.
+const AIM_TICKS: u32 = 100;
+
+/// A CoD2 or CoD4 client's side for [`Onsets`]: `axis`, `allies`, else `none`.
+fn sight_team(team: &str) -> &str {
+    match team {
+        "axis" | "allies" => team,
+        _ => "none",
+    }
+}
+
+/// Their tally key, as those engines' `obj` lines are keyed: the team, or
+/// `dm` off one.
+fn sight_key(team: &str) -> String {
+    match sight_team(team) {
+        "none" => "dm".into(),
+        t => t.into(),
+    }
+}
+
+/// Within [`OBJ_NEAR`] of the objective's `point`.
+fn near_objective(at: [f32; 3], point: Option<[f32; 3]>) -> bool {
+    point.is_some_and(|p| glam::Vec3::from(at).distance(glam::Vec3::from(p)) < OBJ_NEAR)
+}
+
+/// One live bot's tick for [`Onsets`].
+struct SightBot {
+    slot: usize,
+    /// `axis`, `allies` or `none`: two bots on the same side but `none` are
+    /// no pair.
+    team: String,
+    /// The tally key: the looker's arm.
+    key: String,
+    origin: [f32; 3],
+    /// Its eye and chest, the points the sight trace runs between.
+    eye: [f32; 3],
+    chest: [f32; 3],
+    /// Its view angles in degrees, pitch down positive.
+    view: [f32; 3],
+    /// Within [`OBJ_NEAR`] of its objective's point.
+    near_obj: bool,
+    /// Its target, and the enemy a seen recall remembers.
+    target: Option<usize>,
+    recall: Option<usize>,
+    /// Its fight code aims at the target this tick.
+    aimed: bool,
+}
+
+/// One tally key's counts, printed as the `sight` line.
+#[derive(Default, Clone)]
+struct SightLine {
+    /// Lookers at an onset, those pre-aimed, and the same near their
+    /// objective.
+    looks: u64,
+    pre: u64,
+    near_looks: u64,
+    near_pre: u64,
+    /// Onsets with a stiller and a spotter, those the stiller side spotted
+    /// first, and ties.
+    spots: u64,
+    stiller_first: u64,
+    ties: u64,
+    /// Ticks from an onset to each side's first aimed tick.
+    delay_stiller: Vec<u32>,
+    delay_mover: Vec<u32>,
+    /// Onsets within [`MISSED_RANGE`], by looker, and those missed.
+    close: u64,
+    missed: u64,
+}
+
+fn median(v: &[u32]) -> u32 {
+    let mut v = v.to_vec();
+    v.sort_unstable();
+    v.get(v.len() / 2).copied().unwrap_or(0)
+}
+
+impl SightLine {
+    fn line(&self) -> String {
+        let pct = |n: u64, of: u64| 100.0 * n as f64 / of.max(1) as f64;
+        format!(
+            "sight pre-aimed {:.1}% of {} near {:.1}% of {} first-sight stiller {:.1}% of {} ties {} aim-delay stiller {} mover {} missed {:.1}% of {}",
+            pct(self.pre, self.looks),
+            self.looks,
+            pct(self.near_pre, self.near_looks),
+            self.near_looks,
+            pct(self.stiller_first, self.spots),
+            self.spots,
+            self.ties,
+            median(&self.delay_stiller),
+            median(&self.delay_mover),
+            pct(self.missed, self.close),
+            self.close,
+        )
+    }
+}
+
+/// How an onset's missed-sight check stands.
+#[derive(Clone, Copy, PartialEq)]
+enum Missing {
+    /// Not within range, or settled.
+    Off,
+    Watching,
+}
+
+/// An onset's pending reads.
+#[derive(Clone)]
+struct Episode {
+    start: u32,
+    /// The side the lower mean speed puts still, as a slot.
+    stiller: Option<usize>,
+    spot_open: bool,
+    /// The tick of each bot's first aimed tick, lower slot first.
+    aimed: [bool; 2],
+    missing: Missing,
+}
+
+/// A pair of opposing bots, the lower slot first.
+#[derive(Clone)]
+struct Pair {
+    born: u32,
+    last_open: Option<u32>,
+    was_open: bool,
+    episode: Option<Episode>,
+}
+
+/// The sight onset tally on one engine: when a line between two opposing
+/// bots opens after a quiet spell, who is already looking, who spots first
+/// (the stiller or the mover), how long each takes to aim, and the onsets
+/// nobody answers. One [`SightLine`] a key (the looker's arm); an onset's
+/// pair reads go to the key of the stiller (a tie or no stiller: the lower
+/// slot), its aim delays to each bot's own, the rest to each looker's.
+#[derive(Default, Clone)]
+struct Onsets {
+    lines: BTreeMap<String, SightLine>,
+    pairs: HashMap<(usize, usize), Pair>,
+    /// Ticks each present bot has lived, and its last origins.
+    life: HashMap<usize, u32>,
+    trail: HashMap<usize, VecDeque<[f32; 3]>>,
+}
+
+impl Onsets {
+    /// The `sight` line of each key.
+    fn print(&self, map: &str, seed: u64) {
+        for (k, l) in &self.lines {
+            println!("{map} seed {seed} {k}: {}", l.line());
+        }
+    }
+
+    /// Mean speed (units a second) over the trail's steps.
+    fn speed(&self, slot: usize) -> f32 {
+        let t = &self.trail[&slot];
+        let path: f32 = t
+            .iter()
+            .zip(t.iter().skip(1))
+            .map(|(a, b)| glam::Vec3::from(*a).distance(glam::Vec3::from(*b)))
+            .sum();
+        path / (t.len().saturating_sub(1).max(1) as f32 * TICK_MS as f32 / 1000.0)
+    }
+
+    /// One tick: every live bot (`bots`), and `line(from, to)`, whether
+    /// `from`'s sight reaches `to`, asked every [`SIGHT_EVERY`] ticks.
+    fn step(&mut self, tick: usize, bots: &[SightBot], mut line: impl FnMut(usize, usize) -> bool) {
+        let now = tick as u32;
+        let slots: HashSet<usize> = bots.iter().map(|b| b.slot).collect();
+        self.life.retain(|s, _| slots.contains(s));
+        self.trail.retain(|s, _| slots.contains(s));
+        for b in bots {
+            let t = self.trail.entry(b.slot).or_default();
+            // A body put elsewhere (a spawn, a round's restart) starts its life afresh.
+            if t.back().is_some_and(|p| {
+                glam::Vec3::from(*p).distance(glam::Vec3::from(b.origin)) > VIEW_TELEPORT
+            }) {
+                t.clear();
+                self.life.remove(&b.slot);
+            }
+            t.push_back(b.origin);
+            if t.len() > SPEED_TICKS + 1 {
+                t.pop_front();
+            }
+            *self.life.entry(b.slot).or_default() += 1;
+            self.lines.entry(b.key.clone()).or_default();
+        }
+        let by_slot: HashMap<usize, &SightBot> = bots.iter().map(|b| (b.slot, b)).collect();
+        self.pairs.retain(|(a, b), _| {
+            by_slot.get(a).is_some_and(|x| {
+                by_slot
+                    .get(b)
+                    .is_some_and(|y| x.team != y.team || x.team == "none")
+            })
+        });
+        let mut slots: Vec<usize> = slots.into_iter().collect();
+        slots.sort_unstable();
+        for (i, &a) in slots.iter().enumerate() {
+            for &b in &slots[i + 1..] {
+                let (x, y) = (by_slot[&a], by_slot[&b]);
+                if x.team == y.team && x.team != "none" {
+                    continue;
+                }
+                self.pair(now, x, y, &mut line);
+            }
+        }
+    }
+
+    fn pair(
+        &mut self,
+        now: u32,
+        a: &SightBot,
+        b: &SightBot,
+        line: &mut impl FnMut(usize, usize) -> bool,
+    ) {
+        let key = (a.slot, b.slot);
+        let sample = (now as usize).is_multiple_of(SIGHT_EVERY);
+        let dist = glam::Vec3::from(a.origin).distance(glam::Vec3::from(b.origin));
+        let open = sample.then(|| {
+            dist <= vcod_server::bots::SHOOT_RANGE && (line(a.slot, b.slot) || line(b.slot, a.slot))
+        });
+        let mut p = self.pairs.remove(&key).unwrap_or(Pair {
+            born: now,
+            last_open: None,
+            was_open: false,
+            episode: None,
+        });
+        let holds = a.target == Some(b.slot)
+            || b.target == Some(a.slot)
+            || a.recall == Some(b.slot)
+            || b.recall == Some(a.slot);
+        // The pending reads of the onset under way.
+        if let Some(mut e) = p.episode.take() {
+            let age = now - e.start;
+            let alive = open != Some(false) && age <= AIM_TICKS;
+            // A line shut before the 40 ticks are up is no missed sight.
+            if alive {
+                self.read(&mut e, now, a, b);
+                p.episode = Some(e);
+            }
+        }
+        if open == Some(true) {
+            let quiet = now - p.last_open.unwrap_or(p.born);
+            let lived = [a.slot, b.slot]
+                .iter()
+                .all(|s| self.life.get(s).copied().unwrap_or(0) > ONSET_QUIET);
+            if !p.was_open && quiet >= ONSET_QUIET && lived && !holds {
+                p.episode = Some(self.onset(now, a, b, dist));
+            }
+            p.last_open = Some(now);
+            p.was_open = true;
+        } else if open == Some(false) {
+            p.was_open = false;
+        }
+        self.pairs.insert(key, p);
+    }
+
+    /// An onset at `now`: the lookers' pre-aim and the stiller.
+    fn onset(&mut self, now: u32, a: &SightBot, b: &SightBot, dist: f32) -> Episode {
+        for (me, to) in [(a, b), (b, a)] {
+            let l = self.lines.entry(me.key.clone()).or_default();
+            let pre = pre_aimed(me, to);
+            l.looks += 1;
+            l.pre += u64::from(pre);
+            if me.near_obj {
+                l.near_looks += 1;
+                l.near_pre += u64::from(pre);
+            }
+            if dist < MISSED_RANGE {
+                l.close += 1;
+            }
+        }
+        let (sa, sb) = (self.speed(a.slot), self.speed(b.slot));
+        let stiller =
+            ((sa - sb).abs() >= SPEED_GAP).then_some(if sa < sb { a.slot } else { b.slot });
+        Episode {
+            start: now,
+            stiller,
+            spot_open: true,
+            aimed: [false; 2],
+            missing: if dist < MISSED_RANGE {
+                Missing::Watching
+            } else {
+                Missing::Off
+            },
+        }
+    }
+
+    /// One tick of an onset's reads: the first holder of the other, the
+    /// first aimed ticks, and the missed check.
+    fn read(&mut self, e: &mut Episode, now: u32, a: &SightBot, b: &SightBot) {
+        let age = now - e.start;
+        let holds = [a.target == Some(b.slot), b.target == Some(a.slot)];
+        if e.spot_open && holds != [false; 2] {
+            e.spot_open = false;
+            if holds == [true; 2] {
+                self.lines.entry(a.key.clone()).or_default().ties += 1;
+            } else if let Some(s) = e.stiller {
+                let spotter = if holds[0] { a.slot } else { b.slot };
+                let key = if s == a.slot { &a.key } else { &b.key };
+                let l = self.lines.entry(key.clone()).or_default();
+                l.spots += 1;
+                l.stiller_first += u64::from(spotter == s);
+            }
+        } else if e.spot_open && age > SPOT_TICKS {
+            e.spot_open = false;
+        }
+        if let Some(s) = e.stiller {
+            for (i, (me, to)) in [(a, b), (b, a)].into_iter().enumerate() {
+                if !e.aimed[i] && me.aimed && me.target == Some(to.slot) {
+                    e.aimed[i] = true;
+                    let l = self.lines.entry(me.key.clone()).or_default();
+                    if me.slot == s {
+                        l.delay_stiller.push(age);
+                    } else {
+                        l.delay_mover.push(age);
+                    }
+                }
+            }
+        }
+        if e.missing == Missing::Watching {
+            if holds != [false; 2] {
+                e.missing = Missing::Off;
+            } else if age >= MISSED_TICKS {
+                e.missing = Missing::Off;
+                for me in [a, b] {
+                    self.lines.entry(me.key.clone()).or_default().missed += 1;
+                }
+            }
+        }
+    }
+}
+
+/// Whether `me`'s view forward is within [`PRE_AIM_DEG`] of the line from
+/// its eye to `to`'s chest.
+fn pre_aimed(me: &SightBot, to: &SightBot) -> bool {
+    let [pitch, yaw, _] = me.view.map(f32::to_radians);
+    let forward = glam::Vec3::new(
+        pitch.cos() * yaw.cos(),
+        pitch.cos() * yaw.sin(),
+        -pitch.sin(),
+    );
+    let want = glam::Vec3::from(to.chest) - glam::Vec3::from(me.eye);
+    want.try_normalize()
+        .is_some_and(|w| forward.dot(w).clamp(-1.0, 1.0).acos().to_degrees() <= PRE_AIM_DEG)
 }
 
 /// A means of death a bullet deals: what a hit counts.
@@ -1958,6 +2337,7 @@ struct Match {
     /// origin then.
     clocks: Vec<(bool, [f32; 3])>,
     view: View,
+    onsets: Onsets,
     dm: bool,
     digest: Option<Digest>,
 }
@@ -2159,6 +2539,7 @@ fn main() {
             }
         }
         println!("{} seed {}: {}", m.map, m.seed, m.view.line());
+        m.onsets.print(&m.map, m.seed);
         if m.by_arm.len() > 1 {
             let k: BTreeMap<&str, u32> = m
                 .by_arm
@@ -2973,6 +3354,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             .into_iter()
             .filter(|&s| sv.bot_body(s).is_none_or(|b| !b.playing || b.dead))
             .collect();
+        let mut sight: Vec<SightBot> = Vec::new();
         for slot in sv.bot_slots() {
             let team = team_name(&mut sv, slot, m.dm);
             // Still picking a team.
@@ -2999,6 +3381,28 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             let view = live
                 .and_then(|b| Some((sv.test_bot_view(slot)?, b.origin, b.engaged, b.on_ladder)));
             m.view.step(slot, view);
+            if sights()
+                && let Some(b) = live.filter(|b| !b.dead)
+                && let Some(view) = sv.test_bot_view(slot)
+                && let Some([eye, chest]) = sv.test_sight_pose(slot)
+            {
+                sight.push(SightBot {
+                    slot,
+                    team: team.to_string(),
+                    key: o.arm(arm_side(&num, team, m.dm), m.seed),
+                    origin: b.origin,
+                    eye,
+                    chest,
+                    view,
+                    near_obj: near_objective(b.origin, b.objective),
+                    target: b.target,
+                    recall: sv.test_bot_recall(slot),
+                    aimed: sv.test_bot_aimed(slot),
+                });
+            }
+        }
+        if sights() {
+            m.onsets.step(tick, &sight, |a, b| sv.test_sight_line(a, b));
         }
         // Each playing bot's distance to its nearest playing teammate, and
         // how many stand inside PACK_RANGE.
@@ -3856,6 +4260,7 @@ mod cod2 {
         /// Near the objective, by team ([`super::ObjSpread`]).
         obj: BTreeMap<String, super::ObjSpread>,
         view: super::View,
+        onsets: super::Onsets,
         log: Vec<String>,
         digest: Option<Digest>,
     }
@@ -4024,6 +4429,7 @@ mod cod2 {
                 }
             }
             println!("{} seed {}: {}", m.map, m.seed, m.view.line());
+            m.onsets.print(&m.map, m.seed);
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
             }
@@ -4412,6 +4818,16 @@ mod cod2 {
                         .collect()
                 })
                 .unwrap_or_default();
+            // Per bot: the enemy it targets and the one a seen recall remembers.
+            let focus: HashMap<usize, (Option<usize>, Option<usize>)> = sv
+                .bots_mut()
+                .map(|g| {
+                    g.bots()
+                        .iter()
+                        .map(|(s, b)| (*s, (b.target_slot(), b.recall_slot())))
+                        .collect()
+                })
+                .unwrap_or_default();
             pending.retain(|(victim, attacker), at| {
                 if state.get(victim).and_then(|s| s.3) == Some(*attacker) {
                     m.answered += 1;
@@ -4461,6 +4877,33 @@ mod cod2 {
                 })
                 .collect();
             super::ObjSpread::feed(&mut m.obj, &samples, &mut trail);
+            if super::sights() {
+                let sight: Vec<super::SightBot> = slots
+                    .iter()
+                    .filter_map(|&s| {
+                        let p = level.players.get(s)?.as_ref()?;
+                        if !level.playing(s) || p.ps.pm_type != 0 {
+                            return None;
+                        }
+                        let [eye, chest] = sv.test_sight_pose(s)?;
+                        let (target, recall) = *focus.get(&s)?;
+                        Some(super::SightBot {
+                            slot: s,
+                            team: super::sight_team(teams.get(&s)?).into(),
+                            key: super::sight_key(teams.get(&s)?),
+                            origin: p.ps.origin.into(),
+                            eye,
+                            chest,
+                            view: sv.test_bot_view(s)?,
+                            near_obj: super::near_objective(p.ps.origin.into(), objinfo.get(&s)?.0),
+                            target,
+                            recall,
+                            aimed: sv.test_bot_aimed(s),
+                        })
+                    })
+                    .collect();
+                m.onsets.step(tick, &sight, |a, b| sv.test_sight_line(a, b));
+            }
             for &slot in &slots {
                 let Some(p) = level.players.get(slot).and_then(Option::as_ref) else {
                     continue;
@@ -5079,6 +5522,7 @@ mod cod4 {
         /// Near the objective, by team ([`super::ObjSpread`]).
         obj: BTreeMap<String, super::ObjSpread>,
         view: super::View,
+        onsets: super::Onsets,
         log: Vec<String>,
         digest: Option<Digest>,
         net: Option<Digest>,
@@ -5194,6 +5638,7 @@ mod cod4 {
                 line(m)
             );
             println!("{} seed {}: {}", m.map, m.seed, m.view.line());
+            m.onsets.print(&m.map, m.seed);
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
             }
@@ -5569,6 +6014,16 @@ mod cod4 {
                         .collect()
                 })
                 .unwrap_or_default();
+            // Per bot: the enemy it targets and the one a seen recall remembers.
+            let focus: HashMap<usize, (Option<usize>, Option<usize>)> = sv
+                .bots_mut()
+                .map(|g| {
+                    g.bots()
+                        .iter()
+                        .map(|(s, b)| (*s, (b.target_slot(), b.recall_slot())))
+                        .collect()
+                })
+                .unwrap_or_default();
             if (tick % 20 == 19 || tick + 1 == ticks)
                 && sv.level_mut()?.game_value("state") == "postgame"
             {
@@ -5608,6 +6063,37 @@ mod cod4 {
                 })
                 .collect();
             super::ObjSpread::feed(&mut m.obj, &samples, &mut trail);
+            if super::sights() {
+                let sight: Vec<super::SightBot> = slots
+                    .iter()
+                    .filter_map(|&s| {
+                        let ps = level.pm_state(s)?;
+                        if ps.pm_type != 0
+                            || ps.other_flags & vcod_cod4::pmove::POF_PLAYER == 0
+                            || level.rt.client_vitals(s).dead
+                        {
+                            return None;
+                        }
+                        let team = &state.get(&s)?.1;
+                        let [eye, chest] = sv.test_sight_pose(s)?;
+                        let (target, recall) = *focus.get(&s)?;
+                        Some(super::SightBot {
+                            slot: s,
+                            team: super::sight_team(team).into(),
+                            key: super::sight_key(team),
+                            origin: ps.origin.into(),
+                            eye,
+                            chest,
+                            view: ps.view_angles,
+                            near_obj: super::near_objective(ps.origin.into(), objinfo.get(&s)?.0),
+                            target,
+                            recall,
+                            aimed: sv.test_bot_aimed(s),
+                        })
+                    })
+                    .collect();
+                m.onsets.step(tick, &sight, |a, b| sv.test_sight_line(a, b));
+            }
             for &slot in &slots {
                 let Some(ps) = level.pm_state(slot) else {
                     continue;
@@ -5943,5 +6429,246 @@ mod tests {
     fn an_arrival_off_the_ways_in_misses_recall() {
         // Crosses the ring at (-680, 250): 250 from the way in.
         assert_eq!(walk_in(250.0), (1, 0));
+    }
+    /// A bot of `team` and tally `key` on the floor at `at`, eye and chest
+    /// 60 up, facing +x, with no target.
+    fn sighted(slot: usize, team: &str, key: &str, at: [f32; 3]) -> super::SightBot {
+        super::SightBot {
+            slot,
+            team: team.into(),
+            key: key.into(),
+            origin: at,
+            eye: [at[0], at[1], at[2] + 60.0],
+            chest: [at[0], at[1], at[2] + 60.0],
+            view: [0.0; 3],
+            near_obj: false,
+            target: None,
+            recall: None,
+            aimed: false,
+        }
+    }
+
+    /// Ticks of a pair, `from` to `to`: `a` stands at the origin, `b` at
+    /// `at(tick)`, the line `open(tick)`; `edit` sets each bot's state.
+    fn pair_run(
+        o: &mut super::Onsets,
+        ticks: std::ops::Range<usize>,
+        at: impl Fn(usize) -> [f32; 3],
+        open: impl Fn(usize) -> bool,
+        edit: impl Fn(usize, &mut super::SightBot, &mut super::SightBot),
+    ) {
+        for t in ticks {
+            let mut a = sighted(0, "axis", "k", [0.0; 3]);
+            let mut b = sighted(1, "allies", "k", at(t));
+            edit(t, &mut a, &mut b);
+            o.step(t, &[a, b], |_, _| open(t));
+        }
+    }
+
+    fn still_at(x: f32) -> impl Fn(usize) -> [f32; 3] {
+        move |_| [x, 0.0, 0.0]
+    }
+
+    /// `b` walking along y, 10 units a tick (200 a second), at 300 out.
+    fn walking(t: usize) -> [f32; 3] {
+        [300.0, 10.0 * t as f32, 0.0]
+    }
+
+    #[test]
+    fn an_onset_needs_60_ticks_of_closed_line() {
+        let mut o = super::Onsets::default();
+        pair_run(&mut o, 0..80, still_at(300.0), |t| t >= 40, |_, _, _| {});
+        assert_eq!(o.lines["k"].looks, 0, "closed 40 ticks");
+        let mut o = super::Onsets::default();
+        pair_run(&mut o, 0..80, still_at(300.0), |t| t >= 60, |_, _, _| {});
+        assert_eq!(o.lines["k"].looks, 2, "closed 60 ticks: both look");
+    }
+
+    #[test]
+    fn a_repeek_on_a_held_target_is_no_onset() {
+        for hold in [0, 1] {
+            let mut o = super::Onsets::default();
+            let edit = |_: usize, a: &mut super::SightBot, _: &mut super::SightBot| match hold {
+                0 => a.target = Some(1),
+                _ => a.recall = Some(1),
+            };
+            pair_run(&mut o, 0..80, still_at(300.0), |t| t >= 60, edit);
+            assert_eq!(
+                o.lines["k"].looks, 0,
+                "held as target (0) or recall (1): {hold}"
+            );
+        }
+    }
+
+    #[test]
+    fn entering_range_with_an_open_line_is_an_onset() {
+        // The line is open throughout; `b` walks in 20 a tick from `from`.
+        let looks = |from: usize| {
+            let mut o = super::Onsets::default();
+            let at = |t: usize| [2000.0 - 20.0 * t.saturating_sub(from) as f32, 0.0, 0.0];
+            pair_run(&mut o, 0..120, at, |_| true, |_, _, _| {});
+            o.lines["k"].looks
+        };
+        assert_eq!(looks(60), 2, "out of range 85 ticks");
+        assert_eq!(looks(20), 0, "out of range 45 ticks");
+    }
+
+    #[test]
+    fn pre_aimed_counts_onsets_within_20_degrees() {
+        let looks = |yaw: f32| {
+            let mut o = super::Onsets::default();
+            let edit = |_: usize, a: &mut super::SightBot, _: &mut super::SightBot| {
+                a.view = [0.0, yaw, 0.0];
+                a.near_obj = true;
+            };
+            pair_run(&mut o, 0..80, still_at(300.0), |t| t >= 60, edit);
+            o.lines["k"].clone()
+        };
+        let near = looks(15.0);
+        // `b` faces +x, away from `a`: only `a` can be pre-aimed.
+        assert_eq!((near.looks, near.pre), (2, 1));
+        assert_eq!((near.near_looks, near.near_pre), (1, 1));
+        assert_eq!(looks(25.0).pre, 0);
+    }
+
+    #[test]
+    fn first_sight_credits_the_stiller_side() {
+        let spot = |after: usize| {
+            let mut o = super::Onsets::default();
+            let edit = move |t: usize, a: &mut super::SightBot, _: &mut super::SightBot| {
+                if t >= 60 + after {
+                    a.target = Some(1);
+                }
+            };
+            pair_run(&mut o, 0..90, walking, |t| t >= 60, edit);
+            let l = &o.lines["k"];
+            (l.spots, l.stiller_first, l.ties)
+        };
+        assert_eq!(spot(4), (1, 1, 0), "the standing bot spots first");
+        // The mover spots first instead.
+        let mut o = super::Onsets::default();
+        let edit = |t: usize, _: &mut super::SightBot, b: &mut super::SightBot| {
+            if t >= 64 {
+                b.target = Some(0);
+            }
+        };
+        pair_run(&mut o, 0..90, walking, |t| t >= 60, edit);
+        let l = &o.lines["k"];
+        assert_eq!((l.spots, l.stiller_first), (1, 0));
+        // Speeds 100 and 110 a second: no stiller, no count.
+        let mut o = super::Onsets::default();
+        let slow = |_: usize| [300.0, 0.0, 0.0];
+        for t in 0..90 {
+            let mut a = sighted(0, "axis", "k", [0.0, 5.5 * t as f32, 0.0]);
+            let b = sighted(1, "allies", "k", [slow(t)[0], 5.0 * t as f32, 0.0]);
+            if t >= 64 {
+                a.target = Some(1);
+            }
+            o.step(t, &[a, b], |_, _| t >= 60);
+        }
+        let l = &o.lines["k"];
+        assert_eq!((l.looks, l.spots, l.ties), (2, 0, 0));
+    }
+
+    #[test]
+    fn a_same_tick_spot_is_a_tie() {
+        let mut o = super::Onsets::default();
+        let edit = |t: usize, a: &mut super::SightBot, b: &mut super::SightBot| {
+            if t >= 64 {
+                a.target = Some(1);
+                b.target = Some(0);
+            }
+        };
+        pair_run(&mut o, 0..90, walking, |t| t >= 60, edit);
+        let l = &o.lines["k"];
+        assert_eq!((l.spots, l.stiller_first, l.ties), (0, 0, 1));
+    }
+
+    #[test]
+    fn the_aim_delay_runs_from_the_onset_to_each_first_aimed_tick() {
+        let mut o = super::Onsets::default();
+        let edit = |t: usize, a: &mut super::SightBot, b: &mut super::SightBot| {
+            // An aim with no target on the other does not count.
+            (a.target, a.aimed) = (Some(1).filter(|_| t >= 66), t >= 62);
+            (b.target, b.aimed) = (Some(0).filter(|_| t >= 62), t >= 70);
+        };
+        pair_run(&mut o, 0..90, walking, |t| t >= 60, edit);
+        let l = &o.lines["k"];
+        assert_eq!((&l.delay_stiller, &l.delay_mover), (&vec![6], &vec![10]));
+    }
+
+    #[test]
+    fn a_missed_sight_counts_after_40_open_ticks() {
+        let run = |edit: fn(usize, &mut super::SightBot, &mut super::SightBot),
+                   open: fn(usize) -> bool,
+                   at: f32| {
+            let mut o = super::Onsets::default();
+            pair_run(&mut o, 0..120, still_at(at), open, edit);
+            let l = &o.lines["k"];
+            (l.close, l.missed)
+        };
+        let open = |t: usize| t >= 60;
+        assert_eq!(run(|_, _, _| {}, open, 300.0), (2, 2), "nobody looks");
+        assert_eq!(run(|_, _, _| {}, open, 700.0), (0, 0), "past 600");
+        let spotted = |t: usize, a: &mut super::SightBot, _: &mut super::SightBot| {
+            a.target = (t >= 80).then_some(1);
+        };
+        assert_eq!(run(spotted, open, 300.0), (2, 0), "a target 20 ticks in");
+        let late = |t: usize, a: &mut super::SightBot, _: &mut super::SightBot| {
+            a.target = (t >= 104).then_some(1);
+        };
+        assert_eq!(run(late, open, 300.0), (2, 2), "a target after the 40");
+        assert_eq!(
+            run(|_, _, _| {}, |t| (60..90).contains(&t), 300.0),
+            (2, 0),
+            "the line shuts at 30"
+        );
+    }
+
+    #[test]
+    fn lines_split_by_arm_key() {
+        let mut o = super::Onsets::default();
+        for t in 0..80 {
+            let mut a = sighted(0, "axis", "STEPS", [0.0; 3]);
+            a.view = [0.0, 0.0, 0.0];
+            let b = sighted(1, "allies", "control", [300.0, 0.0, 0.0]);
+            o.step(t, &[a, b], |_, _| t >= 60);
+        }
+        assert_eq!(o.lines.len(), 2);
+        // Each looker counts to its own arm; `a` looks along +x at `b`.
+        assert_eq!((o.lines["STEPS"].looks, o.lines["STEPS"].pre), (1, 1));
+        assert_eq!((o.lines["control"].looks, o.lines["control"].pre), (1, 0));
+        assert_eq!(
+            o.lines["control"].line(),
+            "sight pre-aimed 0.0% of 1 near 0.0% of 0 first-sight stiller 0.0% of 0 ties 0 aim-delay stiller 0 mover 0 missed 0.0% of 1"
+        );
+    }
+
+    #[test]
+    fn a_pair_on_one_team_or_a_dead_bot_is_no_pair() {
+        let mut o = super::Onsets::default();
+        for t in 0..80 {
+            let a = sighted(0, "axis", "k", [0.0; 3]);
+            let b = sighted(1, "axis", "k", [300.0, 0.0, 0.0]);
+            o.step(t, &[a, b], |_, _| t >= 60);
+        }
+        assert_eq!(o.lines["k"].looks, 0);
+        // Everyone is a foe in a free-for-all.
+        let mut o = super::Onsets::default();
+        for t in 0..80 {
+            let a = sighted(0, "none", "k", [0.0; 3]);
+            let b = sighted(1, "none", "k", [300.0, 0.0, 0.0]);
+            o.step(t, &[a, b], |_, _| t >= 60);
+        }
+        assert_eq!(o.lines["k"].looks, 2);
+        // A bot gone for a tick (dead) is back as a fresh life: no onset for 60 ticks.
+        let mut o = super::Onsets::default();
+        for t in 0..100 {
+            let a = sighted(0, "axis", "k", [0.0; 3]);
+            let b = sighted(1, "allies", "k", [300.0, 0.0, 0.0]);
+            let bots = if t == 50 { vec![a] } else { vec![a, b] };
+            o.step(t, &bots, |_, _| t >= 40 && t != 50);
+        }
+        assert_eq!(o.lines["k"].looks, 0);
     }
 }

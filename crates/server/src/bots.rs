@@ -64,6 +64,8 @@ use objective::{
     CAREFUL_CROUCH, DRY_TICKS, ObjTarget, Objective, PLAYER_HEIGHT, SHORT_GAIN, SHORT_TICKS,
     SHUN_TICKS, SITE_MARGIN,
 };
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use sight::aim_point;
 pub(crate) use sight::{
     HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit, fired,
     foe, frag_near, friend_in_line, gunfire, held_sidestep, hurt_of, loudest, notices_frag,
@@ -84,7 +86,7 @@ pub use walk::{BACK_DOWN_HEIGHT, HAZARD_LOOK, octant};
 pub(crate) use walk::{FLEE_HEIGHT, FLEE_REACH, FLEE_WAIT, rekey};
 
 /// Hip-shot range; beyond it a tap is noise anyway.
-pub(crate) const SHOOT_RANGE: f32 = 1500.0;
+pub const SHOOT_RANGE: f32 = 1500.0;
 /// Ticks a dead bot waits before its first use press.
 const RESPAWN_DELAY: u32 = 30;
 /// Ticks between use-press retries, and the press length: two ticks down,
@@ -625,6 +627,14 @@ pub struct Bot {
     /// What the last think's goal came from ([`Bot::why`]).
     #[cfg(any(test, feature = "testing"))]
     why: &'static str,
+    /// The last think's fight code aimed at its target: `engage` returned
+    /// an aim, the reaction delay over ([`Bot::aimed`]).
+    #[cfg(any(test, feature = "testing"))]
+    aimed: bool,
+    /// The enemy last in sight, whose spot a seen [`Bot::recall`] is
+    /// ([`Bot::recall_slot`]).
+    #[cfg(any(test, feature = "testing"))]
+    seen_slot: Option<usize>,
 }
 
 impl Bot {
@@ -766,6 +776,10 @@ impl Bot {
             prior: None,
             #[cfg(any(test, feature = "testing"))]
             why: "",
+            #[cfg(any(test, feature = "testing"))]
+            aimed: false,
+            #[cfg(any(test, feature = "testing"))]
+            seen_slot: None,
             team: team.to_string(),
             rng: seed | 1,
             retreat_on: true,
@@ -907,6 +921,19 @@ impl Bot {
         self.why
     }
 
+    /// `bot_match`'s sight onsets: the last think's fight code aimed at the
+    /// target.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn aimed(&self) -> bool {
+        self.aimed
+    }
+
+    /// `bot_match`'s sight onsets: the enemy a seen recall remembers.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn recall_slot(&self) -> Option<usize> {
+        self.recall.filter(|r| r.seen).and(self.seen_slot)
+    }
+
     #[cfg(any(test, feature = "testing"))]
     fn why_of(&self, view: &BotView) -> &'static str {
         if view.dead || !view.playing || !matches!(self.stage, Stage::Wander) {
@@ -1041,6 +1068,10 @@ impl Bot {
     /// cmd into the client's queue.
     pub(crate) fn think(&mut self, view: &BotView) -> UserCmd {
         self.clock = self.clock.wrapping_add(1);
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.aimed = false;
+        }
         self.track_reach(view);
         self.track_heal(view);
         self.track_recall(view);

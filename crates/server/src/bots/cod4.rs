@@ -192,6 +192,13 @@ pub struct Cod4Own {
     /// The guns' and throw backs' state ([`gun`]).
     pub(crate) gun: gun::GunState,
     pass: Pass,
+    /// The last tick's playerstates and shot blockers, kept past
+    /// [`Self::tick_done`] for `bot_match`'s sight line.
+    #[cfg(any(test, feature = "testing"))]
+    last_pass: (
+        HashMap<usize, PlayerState>,
+        Vec<crate::game::cod4::entity_damage::DamageBox>,
+    ),
     /// The level time the next think is due ([`Self::think_times`]).
     next_think: Option<i32>,
     /// The think under way's level time, which the pass reads as its now.
@@ -258,6 +265,8 @@ impl OwnBots for Cod4Own {
             throw_back: true,
             gun: Default::default(),
             pass: Pass::default(),
+            #[cfg(any(test, feature = "testing"))]
+            last_pass: Default::default(),
         }
     }
 
@@ -309,6 +318,8 @@ impl OwnBots for Cod4Own {
             throw_back: _,
             gun,
             pass: _,
+            #[cfg(any(test, feature = "testing"))]
+                last_pass: _,
             next_think: _,
             think_at: _,
             held,
@@ -699,6 +710,36 @@ impl Cod4Bots {
         super::sight_enemy(&looker, foes, |to| self.shot_clear(w, my_eye, to.into()))
     }
 
+    /// Whether the bot in `from` has a line to the chest or eye of the
+    /// client in `to` that [`Self::enemy`] would aim along: the same points
+    /// and trace, destructible cars included, with no cone and no range. It
+    /// reads the last tick's playerstates and blockers.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_line(&self, from: usize, to: usize) -> bool {
+        let (states, blockers) = &self.own.last_pass;
+        let (Some(me), Some(them), Some((world, _))) =
+            (states.get(&from), states.get(&to), self.own.world.as_ref())
+        else {
+            return false;
+        };
+        let my_eye = eye(me);
+        let chest = super::chest(them.origin.into(), them.view_height_current);
+        super::aim_point(chest, eye(them).into(), |to| {
+            Self::clear_of(blockers, &world.collision, my_eye, to.into())
+        })
+        .is_some()
+    }
+
+    /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {
+        let p = self.own.last_pass.0.get(&slot)?;
+        Some([
+            eye(p).into(),
+            super::chest(p.origin.into(), p.view_height_current),
+        ])
+    }
+
     /// How far along `from` to `to` a round gets, as a fraction: the
     /// world's shot trace, then the nearest destructible car's collision
     /// triangle before it, as [`Self::shot_clear`] reads them.
@@ -721,8 +762,18 @@ impl Cod4Bots {
         from: Vec3,
         to: Vec3,
     ) -> bool {
+        Self::clear_of(&self.own.pass.blockers, w, from, to)
+    }
+
+    /// [`Self::shot_clear`] among `blockers`.
+    fn clear_of(
+        blockers: &[crate::game::cod4::entity_damage::DamageBox],
+        w: &vcod_common::collision::CollisionWorld,
+        from: Vec3,
+        to: Vec3,
+    ) -> bool {
         w.shot_trace(from, to).fraction >= 1.0
-            && !self.own.pass.blockers.iter().any(|b| {
+            && !blockers.iter().any(|b| {
                 b.trace(from, to, 1.0).is_some()
                     && b.trace_surfs(from, to, 1.0, crate::game::cod4::combat::MASK_SHOT)
                         .is_some()
@@ -1168,6 +1219,13 @@ impl Cod4Bots {
 
     /// The tick's end.
     pub(crate) fn tick_done(&mut self) {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.own.last_pass = (
+                std::mem::take(&mut self.own.pass.states),
+                std::mem::take(&mut self.own.pass.blockers),
+            );
+        }
         self.own.pass = Pass::default();
     }
 }

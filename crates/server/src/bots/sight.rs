@@ -489,6 +489,10 @@ impl Bot {
     /// on mp_cassino at (4377, -1450, 144).
     pub(super) fn remember(&mut self, view: &BotView) {
         if let Some(e) = view.enemy {
+            #[cfg(any(test, feature = "testing"))]
+            {
+                self.seen_slot = Some(e.slot);
+            }
             let lead = |i: usize| e.origin[i] + e.velocity[i] * MEMORY_LEAD_S;
             self.recall = Some(Recall {
                 at: [lead(0), lead(1), e.origin[2]],

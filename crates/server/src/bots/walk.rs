@@ -709,6 +709,10 @@ impl Bot {
                 && !flees
                 && let Some(aim) = self.engage(view, e, &mut cmd)
             {
+                #[cfg(any(test, feature = "testing"))]
+                {
+                    self.aimed = true;
+                }
                 self.fight_left = (!clearing).then_some((cmd.forward, cmd.right));
                 if clearing {
                     (cmd.forward, cmd.right) = rekey(keys.0, keys.1, yaw, aim[1]);
