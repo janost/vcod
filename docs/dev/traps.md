@@ -484,8 +484,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   it, as the recall look is, flags itself. Let go, it comes back at
   `walk_turn_deg` (`Bot::handing_back`), except where the walk needs the view
   on its path: a jump, a leap, a run off, a ladder, a mantle edge, a UO sprint
-  leg, a body under `RECALL_PACE`. Taken back in one tick, the crosshair
-  jumped off the enemy onto the path.
+  leg. Taken back in one tick, the crosshair jumped off the enemy onto the
+  path.
 - A slow hand-back once made bots that left cover see the same enemy again
   and dig back in: on mp_depot `tdm` it shows as `bot_match`'s `held`,
   `cover hold` and `re-engaged in 10 s` rising, which `stalled` does not

@@ -235,8 +235,7 @@ Each tick a bot does the first of these that applies:
 - Its view turns rather than jumps: onto a target, back to its path at
   the walking turn rate once a fight or a look ends, and to each new
   heading where it stands or wanders. Up and down it comes level at two
-  thirds of that rate. A bot that fought at a standstill turns to its
-  path at once. Running after a lost enemy it looks for him
+  thirds of that rate. Running after a lost enemy it looks for him
   at his eye height for 2 to 4 s, and a guard's watch skips a wall
   within 128 units.
 - A shot that passes close makes a bot standing still crouch for a moment
