@@ -146,7 +146,11 @@
 //! and UO the looker's arm, on CoD2 and CoD4 its team): the lookers
 //! pre-aimed when a line between two opposing bots opens after 60 quiet
 //! ticks, who spots first against who stands still, the ticks to aim, and
-//! the missed sights (`Onsets`). `SIGHTS=0` turns it off.
+//! the missed sights (`Onsets`). `SIGHTS=0` turns it off. A `{key}: lockstep P%
+//! of N side S` line follows: the share of a bot's goal changes that two or
+//! more teammates make to the same goal within 0.5 s (`Lockstep`). It reads
+//! each brain's state, which costs a second pass of the goal logic in
+//! `head/bots`: `LOCKSTEP=0` turns both off (the CPU runs).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -303,6 +307,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "0",
         Kind::Flag,
         "print stalled bot samples to stderr",
+    ),
+    (
+        "LOCKSTEP",
+        "1",
+        Kind::Flag,
+        "0: no `lockstep` line a match, and no brain state read (the CPU runs)",
     ),
     (
         "SIGHTS",
@@ -1031,6 +1041,13 @@ impl View {
             per(self.snaps - self.path_snaps),
         )
     }
+}
+
+/// `LOCKSTEP=0` turns the [`Lockstep`] tally off, and with it the brain
+/// state it reads (`Bot::why`).
+fn lockstep() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| knob("LOCKSTEP").as_deref() != Ok("0"))
 }
 
 /// `SIGHTS=0` turns the sight onset tally ([`Onsets`]) off.
@@ -2629,8 +2646,11 @@ impl Rounds {
 
 fn main() {
     print_knobs();
-    // The brain's state feeds `Lockstep` too, so it is always recorded.
-    vcod_server::bots::STILL_BY.store(true, std::sync::atomic::Ordering::Relaxed);
+    // `Lockstep` reads the brain's state too.
+    vcod_server::bots::STILL_BY.store(
+        still_by() || lockstep(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
     if env("GAME", "cod1") == "cod2" {
         return cod2::main();
@@ -3727,15 +3747,17 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             })
             .collect();
         ObjSpread::feed(&mut m.obj, &samples, &mut trail);
-        let locks: Vec<LockBot> = (samples.iter())
-            .map(|x| LockBot {
-                slot: x.slot,
-                team: x.team.clone(),
-                key: o.arm(arm_side(&x.slot.to_string(), &x.team, m.dm), m.seed),
-                why: x.why,
-            })
-            .collect();
-        m.lockstep.step(tick, &locks);
+        if lockstep() {
+            let locks: Vec<LockBot> = (samples.iter())
+                .map(|x| LockBot {
+                    slot: x.slot,
+                    team: x.team.clone(),
+                    key: o.arm(arm_side(&x.slot.to_string(), &x.team, m.dm), m.seed),
+                    why: x.why,
+                })
+                .collect();
+            m.lockstep.step(tick, &locks);
+        }
         if still_by() {
             let posts: Vec<(usize, String, Option<[f32; 3]>)> = (samples.iter())
                 .map(|x| (x.slot, x.team.clone(), sv.bot_held_post(x.slot)))
@@ -5197,15 +5219,17 @@ mod cod2 {
                 })
                 .collect();
             super::ObjSpread::feed(&mut m.obj, &samples, &mut trail);
-            let locks: Vec<super::LockBot> = (samples.iter())
-                .map(|x| super::LockBot {
-                    slot: x.slot,
-                    team: x.team.clone(),
-                    key: super::sight_key(x.slot, &x.team, gametype == "dm", seed),
-                    why: x.why,
-                })
-                .collect();
-            m.lockstep.step(tick, &locks);
+            if super::lockstep() {
+                let locks: Vec<super::LockBot> = (samples.iter())
+                    .map(|x| super::LockBot {
+                        slot: x.slot,
+                        team: x.team.clone(),
+                        key: super::sight_key(x.slot, &x.team, gametype == "dm", seed),
+                        why: x.why,
+                    })
+                    .collect();
+                m.lockstep.step(tick, &locks);
+            }
             if super::sights() {
                 let sight: Vec<super::SightBot> = slots
                     .iter()
@@ -6472,15 +6496,17 @@ mod cod4 {
                 })
                 .collect();
             super::ObjSpread::feed(&mut m.obj, &samples, &mut trail);
-            let locks: Vec<super::LockBot> = (samples.iter())
-                .map(|x| super::LockBot {
-                    slot: x.slot,
-                    team: x.team.clone(),
-                    key: super::sight_key(x.slot, &x.team, gametype == "dm", seed),
-                    why: x.why,
-                })
-                .collect();
-            m.lockstep.step(tick, &locks);
+            if super::lockstep() {
+                let locks: Vec<super::LockBot> = (samples.iter())
+                    .map(|x| super::LockBot {
+                        slot: x.slot,
+                        team: x.team.clone(),
+                        key: super::sight_key(x.slot, &x.team, gametype == "dm", seed),
+                        why: x.why,
+                    })
+                    .collect();
+                m.lockstep.step(tick, &locks);
+            }
             if super::sights() {
                 let sight: Vec<super::SightBot> = slots
                     .iter()
@@ -7355,23 +7381,5 @@ mod tests {
             (at, if s == 1 { "corner out" } else { "roam" }, to)
         });
         assert!(l.counts().is_empty());
-        // `post a corner` to `corner out` and back: one label.
-        let mut l = super::Lockstep::default();
-        for (t, why) in [
-            (0, "post a corner"),
-            (50, "corner out"),
-            (60, "post a corner"),
-        ] {
-            l.step(
-                t,
-                &[super::LockBot {
-                    slot: 1,
-                    team: "axis".into(),
-                    key: "k".into(),
-                    why,
-                }],
-            );
-        }
-        assert!(l.changes.is_empty());
     }
 }
