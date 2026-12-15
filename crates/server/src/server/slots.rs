@@ -182,6 +182,7 @@ impl Server {
         let Some(mut c) = self.core.clients[slot].take() else {
             return;
         };
+        self.game.module.bot_lobs.get_mut().forget(slot);
         let v15 = self.v15();
         let mut own = Vec::new();
         if v15 {
