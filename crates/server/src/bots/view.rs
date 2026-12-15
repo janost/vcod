@@ -196,9 +196,18 @@ pub struct BotView {
     /// Where the enemy comes from: the mean of its side's spawns for the
     /// gametype, else on `dom` the nearest flag its side holds not; `None`
     /// with neither. Map knowledge every player has. The driver sets it
-    /// once the roles are dealt ([`driver::deal_enemy_from`]); no brain
-    /// reads it yet.
+    /// once the roles are dealt ([`driver::deal_enemy_from`]). A walker's
+    /// side watch looks toward it in open ground (`eyes::Openings`).
     pub enemy_from: Option<[f32; 3]>,
+    /// The clear distance, eye high, of the left and the right ray
+    /// [`Self::side_deg`] off the path, out to `eyes::SIDE_RAY`; `Some`
+    /// only on a tick the driver probed ([`Bot::reads_sides`]).
+    pub sides: Option<[f32; 2]>,
+    /// The side rays' angle off the path, degrees, fixed per slot
+    /// (`eyes::side_deg`); set with [`Self::sides`].
+    pub side_deg: f32,
+    /// The game sends a move key as its sign alone (`BotWorld::WHOLE_KEYS`).
+    pub whole_keys: bool,
     /// The eye of an enemy whose shot this tick passed within
     /// `driver::NEAR_MISS` of the chest, the body between the eye and the
     /// shot's end ([`Noise::line`]); filled only for a bot with

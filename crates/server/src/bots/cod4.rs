@@ -2882,4 +2882,42 @@ mod tests {
         ps.weapon_time = 0;
         assert_eq!(gun_busy(&ps, Some(&def)), 0);
     }
+
+    /// A walker on a straight north under a side watch, its keys whole:
+    /// the view stands 45 off the path, and 1.7's pmove keeps the body
+    /// within 8 units of the path's line through the watch and its return.
+    #[test]
+    fn a_cod4_walker_watching_stays_on_its_path() {
+        let mut bot = crate::bots::Bot::new("allies", true, 1);
+        bot.eyes = true;
+        let mut ps = sprinter();
+        let mut old = vcod_cod4::pmove::Cmd::default();
+        let mut offs = Vec::new();
+        for t in 1..=60u32 {
+            let mut v = crate::bots::tests::view();
+            v.origin = ps.origin.into();
+            v.view = ps.view_angles;
+            v.delta_deg = Some(ps.delta_angles);
+            v.velocity = ps.velocity.into();
+            v.speed = ps.velocity.truncate().length();
+            v.waypoint = Some([0.0, 5000.0, ps.origin.z]);
+            v.whole_keys = true;
+            v.side_deg = 60.0;
+            let left = if t < 20 { 100.0 } else { 600.0 };
+            v.sides = t
+                .is_multiple_of(crate::bots::eyes::SIDE_EVERY)
+                .then_some([left, 100.0]);
+            let c = to_cmd4(&bot.think(&v));
+            run4(&mut ps, &c, &mut old);
+            offs.push(crate::bots::yaw_diff(ps.view_angles[1], 90.0));
+            assert!(
+                ps.origin.x.abs() <= 8.0,
+                "tick {t}: x {} {offs:?}",
+                ps.origin.x
+            );
+        }
+        assert!(offs.iter().any(|o| (o - 45.0).abs() < 0.1), "{offs:?}");
+        assert!(offs.last().is_some_and(|o| o.abs() < 0.1), "{offs:?}");
+        assert!(ps.origin.y > 400.0, "it walked: {}", ps.origin.y);
+    }
 }

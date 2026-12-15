@@ -483,6 +483,10 @@ pub(crate) trait BotWorld {
     /// moves a brush), so a drop or wall probe from a spot reads the same
     /// on every tick and [`BotDriver::probes`] keeps it.
     const STILL_WORLD: bool = false;
+    /// A move key goes out as its sign times 127 ([`BotView::whole_keys`]):
+    /// a walker's side watch turns the view exactly
+    /// `eyes::WHOLE_WATCH_DEG` off the path (docs/dev/traps.md, "Bots").
+    const WHOLE_KEYS: bool = false;
 
     fn driver(&self) -> &BotDriver;
     fn driver_mut(&mut self) -> &mut BotDriver;
@@ -1776,6 +1780,16 @@ fn pass<W: BotWorld>(w: &mut W) {
             view.brink = brink_probe(w, slot);
         }
         drop(p);
+        view.whole_keys = W::WHOLE_KEYS;
+        if w.driver()
+            .bots
+            .get(&slot)
+            .is_some_and(|b| b.reads_sides(&view, slot))
+        {
+            let _p = crate::tick_profile::phase("probes/sides");
+            view.side_deg = super::eyes::side_deg(slot);
+            view.sides = side_probe(w, &view);
+        }
         let p = crate::tick_profile::phase("probes/lob");
         lob(w, slot, &mut view, &teams);
         drop(p);
@@ -2277,6 +2291,20 @@ fn drop_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Dropped>) -> [Opt
         Probes::keep(&mut w.driver().probes.borrow_mut().drops, k, d);
     }
     d
+}
+
+/// [`BotView::sides`]: the clear distance of one shot trace each from the
+/// eye, [`BotView::side_deg`] left and right of the path's heading, out to
+/// `eyes::SIDE_RAY`; none with no world or no heading.
+fn side_probe<W: BotWorld>(w: &W, view: &BotView) -> Option<[f32; 2]> {
+    let world = w.world()?;
+    let path = super::path_yaw(view)?;
+    let eye = Vec3::from(view.origin) + Vec3::Z * view.eye_height;
+    let ray = super::eyes::SIDE_RAY;
+    Some([view.side_deg, -view.side_deg].map(|off| {
+        let dir = glam::Vec2::from_angle((path + off).to_radians()).extend(0.0);
+        world.collision.shot_trace(eye, eye + dir * ray).fraction * ray
+    }))
 }
 
 /// [`BotView::brink`] for the body in `slot`: per octant, a drop that

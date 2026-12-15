@@ -127,6 +127,157 @@ pub(crate) fn glance_cap(fov_deg: f32) -> f32 {
     fov_deg / 2.0 - 15.0
 }
 
+/// How far a walker's side rays reach, units ([`Openings`]).
+pub(crate) const SIDE_RAY: f32 = 600.0;
+/// Ticks between a walker's side probes, and between them in open ground.
+pub(crate) const SIDE_EVERY: u32 = 5;
+pub(crate) const OPEN_EVERY: u32 = 20;
+/// The side rays' least and most angle off the path, degrees, fixed per
+/// bot ([`side_deg`]).
+const SIDE_DEG: (u32, u32) = (45, 75);
+/// An opening's clear distance grows by at least this, units, and at
+/// least doubles.
+const OPENING_GROWTH: f32 = 300.0;
+/// Two probes are compared only when the path's yaw moved less than this
+/// between them, degrees.
+const PATH_STEADY_DEG: f32 = 20.0;
+/// A watch's least and most ticks.
+const WATCH_TICKS: (u32, u32) = (6, 14);
+/// The watch ends once its point lies this far off the path, degrees.
+const WATCH_BEHIND_DEG: f32 = 90.0;
+/// On a game whose keys go whole (`BotWorld::WHOLE_KEYS`), the watch's
+/// offset off the path, degrees: (127, 127) runs exactly 45 off the view.
+/// Under [`WHOLE_FORWARD_DEG`] off, the forward key goes alone.
+pub(crate) const WHOLE_WATCH_DEG: f32 = 45.0;
+pub(crate) const WHOLE_FORWARD_DEG: f32 = 22.5;
+/// Salts [`side_deg`]'s draw apart from the other `posts::draw`s.
+const SIDE_SALT: u32 = 0x7369_6400;
+
+/// The angle off the path, degrees, at which the bot in `slot` casts its
+/// side rays: 45 to 75, fixed per slot.
+pub(crate) fn side_deg(slot: usize) -> f32 {
+    let (lo, hi) = SIDE_DEG;
+    (lo + (super::posts::draw(slot, 0, SIDE_SALT) % u64::from(hi - lo + 1)) as u32) as f32
+}
+
+/// A walker's watch on the openings beside its path ([`Openings::update`]).
+/// The driver casts the side rays ([`super::BotView::sides`]); the brain
+/// turns the view under `walk_turn`'s gate, within [`glance_cap`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Openings {
+    last: Option<Probe>,
+    watch: Option<Watch>,
+    /// The watch turned the view this think, or its hand-back runs: on a
+    /// whole-key game the keys keep to [`whole_keys`] meanwhile.
+    pub(crate) turned: bool,
+}
+
+/// One side probe: the left and right clear distances, the path's yaw and
+/// the tick it was cast on, and whether both this one and the one an
+/// interval before it ran clear to [`SIDE_RAY`] (open ground).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Probe {
+    sides: [f32; 2],
+    path_yaw: f32,
+    tick: u32,
+    open: bool,
+}
+
+/// A watch under way: the point looked at and the tick it ends on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Watch {
+    at: [f32; 3],
+    until: u32,
+}
+
+impl Openings {
+    /// Ticks between this walker's probes: [`OPEN_EVERY`] in open ground,
+    /// else [`SIDE_EVERY`].
+    pub(crate) fn every(&self) -> u32 {
+        if self.last.is_some_and(|p| p.open) {
+            OPEN_EVERY
+        } else {
+            SIDE_EVERY
+        }
+    }
+
+    /// The watch's view yaw on `tick` for an eye at `eye` walking a path
+    /// at `path_yaw`, unclamped; none with no watch. `sides`, on a probe
+    /// tick, holds the left and right clear distances and the rays' angle
+    /// off the path. A side whose distance at least doubled and grew by
+    /// [`OPENING_GROWTH`] since the probe one interval before, the path
+    /// turned less than [`PATH_STEADY_DEG`] meanwhile, starts a watch on
+    /// the ray's end; in open ground `contact` does (the last seen enemy,
+    /// else where the enemy comes from). A watch lasts a draw of
+    /// [`WATCH_TICKS`] off `draw`, and ends once its point lies
+    /// [`WATCH_BEHIND_DEG`] off the path.
+    pub(crate) fn update(
+        &mut self,
+        sides: Option<([f32; 2], f32)>,
+        eye: [f32; 3],
+        path_yaw: f32,
+        tick: u32,
+        draw: u32,
+        contact: Option<[f32; 3]>,
+    ) -> Option<f32> {
+        self.watch = self.watch.filter(|w| tick < w.until);
+        if let Some((d, deg)) = sides {
+            let every = self.every();
+            let clear = |d: [f32; 2]| d.iter().all(|&x| x >= SIDE_RAY);
+            let before = self.last.filter(|p| p.tick.wrapping_add(every) == tick);
+            let open = clear(d) && before.is_some_and(|p| clear(p.sides));
+            let steady =
+                before.filter(|p| super::yaw_diff(path_yaw, p.path_yaw).abs() < PATH_STEADY_DEG);
+            let (lo, hi) = WATCH_TICKS;
+            let until = tick + lo + draw % (hi - lo + 1);
+            if self.watch.is_none()
+                && let Some(p) = steady
+            {
+                let grew = |i: usize| d[i] - p.sides[i];
+                let side = (0..2)
+                    .filter(|&i| d[i] >= 2.0 * p.sides[i] && grew(i) >= OPENING_GROWTH)
+                    .max_by(|&a, &b| grew(a).total_cmp(&grew(b)));
+                self.watch = side.map(|i| {
+                    let off = if i == 0 { deg } else { -deg };
+                    let ray = glam::Vec2::from_angle((path_yaw + off).to_radians()) * d[i];
+                    Watch {
+                        at: [eye[0] + ray.x, eye[1] + ray.y, eye[2]],
+                        until,
+                    }
+                });
+            }
+            if self.watch.is_none() && open {
+                self.watch = contact.map(|at| Watch { at, until });
+            }
+            self.last = Some(Probe {
+                sides: d,
+                path_yaw,
+                tick,
+                open,
+            });
+        }
+        let w = self.watch?;
+        let yaw = (w.at[1] - eye[1]).atan2(w.at[0] - eye[0]).to_degrees();
+        if super::yaw_diff(yaw, path_yaw).abs() > WATCH_BEHIND_DEG {
+            self.watch = None;
+            return None;
+        }
+        Some(yaw)
+    }
+}
+
+/// The (forward, right) keys of a whole-key game for a body walking its
+/// path at `path` with the view at `look`: the forward key alone under
+/// [`WHOLE_FORWARD_DEG`] off, else both, which run 45 off the view.
+pub(crate) fn whole_keys(path: f32, look: f32) -> (i8, i8) {
+    let off = super::yaw_diff(path, look);
+    if off.abs() < WHOLE_FORWARD_DEG {
+        (127, 0)
+    } else {
+        (127, if off > 0.0 { -127 } else { 127 })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,6 +495,95 @@ mod tests {
     fn a_head_alone_adds_four_ticks() {
         assert_eq!(slow(&at(0.0, 500.0, 60.0, 0.0), true), 4);
         assert_eq!(slow(&at(50.0, 500.0, 60.0, 0.0), true), 4);
+    }
+
+    /// The yaws [`Openings::update`] returns for an eye at the origin, rays
+    /// 60 off the path, over `probes` of (tick, left and right distances,
+    /// path yaw), each fed on its own tick.
+    fn feed(probes: &[(u32, [f32; 2], f32)]) -> Vec<Option<f32>> {
+        let mut o = Openings::default();
+        probes
+            .iter()
+            .map(|&(tick, d, path)| o.update(Some((d, 60.0)), [0.0; 3], path, tick, 0, None))
+            .collect()
+    }
+
+    fn near(a: Option<f32>, b: f32) -> bool {
+        a.is_some_and(|a| (crate::bots::yaw_diff(a, b)).abs() < 0.01)
+    }
+
+    #[test]
+    fn an_opening_beside_the_path_turns_the_watch() {
+        // Left: 100 -> 500, the ray 60 left of north.
+        let left = feed(&[(5, [100.0, 100.0], 90.0), (10, [500.0, 100.0], 90.0)]);
+        assert_eq!(left[0], None);
+        assert!(near(left[1], 150.0), "{left:?}");
+        // Right: 200 -> 520, at least double and 300 more.
+        let right = feed(&[(5, [100.0, 200.0], 90.0), (10, [100.0, 520.0], 90.0)]);
+        assert!(near(right[1], 30.0), "{right:?}");
+        // Doubled but under 300 more, or neither: none.
+        let small = feed(&[(5, [200.0, 400.0], 90.0), (10, [450.0, 600.0], 90.0)]);
+        assert_eq!(small[1], None);
+        // The watch lasts the draw's 6 ticks on the probe's own.
+        let mut o = Openings::default();
+        o.update(Some(([100.0, 100.0], 60.0)), [0.0; 3], 90.0, 5, 0, None);
+        o.update(Some(([500.0, 100.0], 60.0)), [0.0; 3], 90.0, 10, 0, None);
+        let held: Vec<bool> = (11..20)
+            .map(|t| o.update(None, [0.0; 3], 90.0, t, 0, None).is_some())
+            .collect();
+        assert_eq!(
+            held,
+            [true, true, true, true, true, false, false, false, false]
+        );
+    }
+
+    #[test]
+    fn a_corridor_keeps_the_path_look() {
+        let probes: Vec<_> = (1..=20)
+            .map(|i| (i * SIDE_EVERY, [120.0, 90.0], 90.0))
+            .collect();
+        assert!(feed(&probes).iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn a_path_turn_is_no_opening() {
+        let turned = feed(&[(5, [100.0, 100.0], 90.0), (10, [500.0, 100.0], 115.0)]);
+        assert_eq!(turned[1], None);
+        let steady = feed(&[(5, [100.0, 100.0], 90.0), (10, [500.0, 100.0], 105.0)]);
+        assert!(steady[1].is_some(), "15 degrees is steady");
+    }
+
+    #[test]
+    fn a_stale_probe_is_no_opening() {
+        let probes = [
+            (5, [100.0, 100.0], 90.0),
+            (15, [500.0, 100.0], 90.0),
+            (20, [500.0, 100.0], 90.0),
+            (25, [500.0, 500.0], 90.0),
+        ];
+        let yaws = feed(&probes);
+        assert_eq!(yaws[1], None, "two intervals: only stored");
+        assert_eq!(yaws[2], None, "compared with the stored one");
+        assert!(near(yaws[3], 30.0), "{yaws:?}");
+    }
+
+    /// The yaw is the point's from the eye each tick, and the watch ends
+    /// once the point lies 90 off the path, ahead of its draw.
+    #[test]
+    fn the_watch_tracks_its_point_as_the_body_passes() {
+        let mut o = Openings::default();
+        o.update(Some(([100.0, 100.0], 45.0)), [0.0; 3], 90.0, 5, 8, None);
+        let first = o.update(Some(([400.0, 100.0], 45.0)), [0.0; 3], 90.0, 10, 8, None);
+        assert!(near(first, 135.0), "{first:?}");
+        // The point is (-283, 283); the eye runs north 60 a tick.
+        let yaws: Vec<Option<f32>> = (1..=6)
+            .map(|i| o.update(None, [0.0, 60.0 * i as f32, 0.0], 90.0, 10 + i, 8, None))
+            .collect();
+        let live: Vec<f32> = yaws.iter().map_while(|y| *y).collect();
+        assert_eq!(live.len(), 4, "{yaws:?}");
+        assert!(live.windows(2).all(|w| w[1] > w[0]), "{live:?}");
+        assert!(yaws[4..].iter().all(Option::is_none), "{yaws:?}");
+        assert!(o.watch.is_none(), "ended, not paused");
     }
 
     #[test]

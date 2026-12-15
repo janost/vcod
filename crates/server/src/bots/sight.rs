@@ -369,8 +369,8 @@ pub(crate) struct Eyes {
     pub(crate) slot: usize,
     pub(crate) now: i32,
     /// The path's heading (a flat unit) while a side watch turns the view
-    /// off it: an enemy is as near the view as the nearer of the two.
-    /// None runs yet.
+    /// off it: an enemy is as near the view as the nearer of the two
+    /// ([`Bot::side_ahead`]).
     pub(crate) ahead: Option<glam::Vec3>,
 }
 
@@ -387,7 +387,9 @@ impl Eyes {
             base: b.skill.spot_base,
             slot,
             now,
-            ahead: None,
+            ahead: b
+                .side_ahead
+                .map(|y| glam::Vec2::from_angle(y.to_radians()).extend(0.0)),
         })
     }
 

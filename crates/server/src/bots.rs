@@ -359,6 +359,12 @@ pub struct Bot {
     /// head alone ([`eyes::spot`], [`eyes::slow`]); off, every enemy in the
     /// sight cone is spotted at once. A `bot_match` arm, off by default.
     pub eyes: bool,
+    /// With [`Self::eyes`], a walker's watch on the openings beside its
+    /// path ([`eyes::Openings`]).
+    openings: eyes::Openings,
+    /// The path's yaw while the side watch turned the view off it last
+    /// think: the path ahead counts as in view too ([`Eyes::of`]).
+    side_ahead: Option<f32>,
     /// The brain stood the body up on purpose this think ([`Bot::stand`]).
     stood: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
@@ -710,6 +716,8 @@ impl Bot {
             steps: false,
             step_look: None,
             eyes: false,
+            openings: Default::default(),
+            side_ahead: None,
             stood: false,
             posts: true,
             patrol: true,
@@ -1111,6 +1119,8 @@ impl Bot {
         self.room_wait = 0;
         self.watch = None;
         self.step_look = None;
+        self.openings = Default::default();
+        self.side_ahead = None;
         // A new life's view is the spawn's: nothing to hand back.
         self.view_owned = false;
         self.handing_back = false;
@@ -1146,6 +1156,7 @@ impl Bot {
         }
         self.hear_near_miss(view);
         self.hear_step(view);
+        self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
         // Overlapping a terrain patch the move lets it walk into, a body
@@ -1604,6 +1615,14 @@ fn arrived(origin: [f32; 3], spot: [f32; 3]) -> bool {
 pub(crate) fn dist_sq(a: [f32; 3], b: [f32; 3]) -> f32 {
     let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+}
+
+/// The flat heading from the body to its waypoint, degrees; none with no
+/// waypoint or one straight over or under the body.
+pub(crate) fn path_yaw(view: &BotView) -> Option<f32> {
+    let w = view.waypoint?;
+    let (dx, dy) = (w[0] - view.origin[0], w[1] - view.origin[1]);
+    (dx.hypot(dy) > 1.0).then(|| dy.atan2(dx).to_degrees())
 }
 
 /// Wire pitch is positive down (protocol doc, "View angles"), so a target

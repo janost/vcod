@@ -128,6 +128,8 @@ impl Bot {
 
     pub(super) fn think_wander(&mut self, view: &BotView, mut cmd: UserCmd) -> UserCmd {
         if let Some(cmd) = self.think_objective(view, cmd) {
+            // An objective's look is no side watch's hand-back.
+            self.openings.turned = false;
             return cmd;
         }
         // A frag goes at an enemy the gun cannot reach ([`Bot::throw_spot`])
@@ -408,6 +410,7 @@ impl Bot {
             recall_look = true;
         }
         let careful = self.careful(view).filter(|_| steering);
+        let side = self.side_watch(view);
         // A heard step ([`Bot::hear_step`]) within the glance cap of the
         // path: the view turns toward it at the bot's turn rate while the
         // keys keep the path, as a recall does. Only under `walk_turn`'s
@@ -449,6 +452,26 @@ impl Bot {
             (forward, cmd.right) = rekey(forward, cmd.right, yaw, look[1]);
             [pitch, yaw] = look;
             recall_look = true;
+        }
+        // A side watch ([`eyes::Openings`]) under the same gate, within the
+        // glance cap; on a whole-key game exactly
+        // [`eyes::WHOLE_WATCH_DEG`] off, and none where the cap is less.
+        let mut watched = false;
+        if !recall_look
+            && view.enemy.is_none()
+            && turn_free
+            && let Some(ty) = side.and_then(|ty| self.watch_yaw(view, yaw, ty))
+        {
+            let look = self.turn_toward(view, [0.0, ty]);
+            (forward, cmd.right) = if view.whole_keys {
+                eyes::whole_keys(yaw, look[1])
+            } else {
+                rekey(forward, cmd.right, yaw, look[1])
+            };
+            self.side_ahead = Some(yaw);
+            [pitch, yaw] = look;
+            recall_look = true;
+            watched = true;
         }
         // Pulled back to its objective, a guard walks the last stretch in
         // looking at it while the keys keep the path, as a recall does.
@@ -679,6 +702,10 @@ impl Bot {
         if plain_run && !path_now {
             let want = [pitch, yaw];
             (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
+            // A side watch's hand-back on a whole-key game keeps the path.
+            if view.whole_keys && self.openings.turned {
+                (forward, cmd.right) = eyes::whole_keys(want[1], yaw);
+            }
             pitch = self.pitch_turn(view, pitch);
             self.handing_back &= [pitch, yaw] != want;
         } else {
@@ -692,6 +719,7 @@ impl Bot {
             // mantle edge or a sprint leg: the view the walk needs.
             path_need |= steering;
         }
+        self.openings.turned = watched || (self.openings.turned && self.handing_back);
         let walked = [pitch, yaw];
         // On the ground the keys are cut to the graph's pace: its walks ran
         // at 190 units/s, and a light weapon's 215 to 228 flies a run off
@@ -1068,6 +1096,60 @@ impl Bot {
     /// heading run out.
     pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
         self.heading_ticks == 0 && self.objective_standing(view)
+    }
+
+    /// Whether the driver casts this tick's side rays ([`BotView::sides`]),
+    /// the one reader being [`Self::side_watch`]: with [`Bot::eyes`] on, for
+    /// a walker at [`RECALL_PACE`] or more with no enemy and no recall look,
+    /// every [`eyes::Openings::every`] ticks, staggered by `slot`. Two shot
+    /// traces a probe.
+    pub(crate) fn reads_sides(&self, view: &BotView, slot: usize) -> bool {
+        self.eyes
+            && self.walking
+            && view.waypoint.is_some()
+            && view.seat.is_none()
+            && view.enemy.is_none()
+            && view.speed >= RECALL_PACE
+            && !self.recall.is_some_and(|r| r.look.is_some_and(|n| n > 0))
+            && (self.clock.wrapping_add(1).wrapping_add(slot as u32))
+                .is_multiple_of(self.openings.every())
+    }
+
+    /// The side watch's yaw this tick, unclamped ([`eyes::Openings::update`]):
+    /// the probe, if any, read against the last; in open ground the last
+    /// seen enemy, else where the enemy comes from.
+    fn side_watch(&mut self, view: &BotView) -> Option<f32> {
+        if !self.eyes {
+            self.openings = Default::default();
+            return None;
+        }
+        let path = super::path_yaw(view)?;
+        let eye = [
+            view.origin[0],
+            view.origin[1],
+            view.origin[2] + view.eye_height,
+        ];
+        let draw = if view.sides.is_some() {
+            self.rand() as u32
+        } else {
+            0
+        };
+        let contact = (self.recall.filter(|r| r.seen).map(|r| r.eye)).or(view.enemy_from);
+        let sides = view.sides.map(|d| (d, view.side_deg));
+        self.openings
+            .update(sides, eye, path, self.clock, draw, contact)
+    }
+
+    /// The view yaw a side watch toward `ty` takes from a path at `path`:
+    /// within the glance cap, or on a whole-key game exactly
+    /// [`eyes::WHOLE_WATCH_DEG`] off toward it, none where the cap is less.
+    fn watch_yaw(&self, view: &BotView, path: f32, ty: f32) -> Option<f32> {
+        let cap = eyes::glance_cap(self.skill.fov_deg);
+        let off = yaw_diff(ty, path);
+        if !view.whole_keys {
+            return Some(path + off.clamp(-cap, cap));
+        }
+        (cap >= eyes::WHOLE_WATCH_DEG).then(|| path + eyes::WHOLE_WATCH_DEG.copysign(off))
     }
 
     /// A guard's look from its post: toward `look`, the objective, up to
@@ -3455,5 +3537,280 @@ mod tests {
         bot.stage = Stage::BackToRifle { weapon: 10 };
         let cmd = bot.think(&v);
         assert!(cmd.forward < -100, "{}", cmd.forward);
+    }
+
+    /// A walker heading north (yaw 90) at a run, its view on the path,
+    /// eyes on at `level`, its side rays 60 off the path.
+    fn side_walker(level: u8) -> (Bot, BotView) {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.skill = Skill::level(level);
+        bot.eyes = true;
+        let mut v = view();
+        v.waypoint = Some([0.0, 2000.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        v.side_deg = 60.0;
+        (bot, v)
+    }
+
+    /// `ticks` thinks of a walker running north at 9.5 units a tick (190
+    /// units/s), its view following each cmd; every `eyes::SIDE_EVERY`
+    /// ticks a probe reads `sides` of the tick (the bot's clock).
+    fn watch_walk(
+        bot: &mut Bot,
+        v: &mut BotView,
+        ticks: u32,
+        sides: impl Fn(u32) -> [f32; 2],
+    ) -> Vec<UserCmd> {
+        (1..=ticks)
+            .map(|t| {
+                v.sides = t.is_multiple_of(eyes::SIDE_EVERY).then(|| sides(t));
+                let cmd = bot.think(v);
+                v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+                v.origin[1] += 9.5;
+                cmd
+            })
+            .collect()
+    }
+
+    /// The left side opens at tick 10, from 100 to the ray's end.
+    fn left_opens(t: u32) -> [f32; 2] {
+        if t < 10 {
+            [100.0, 100.0]
+        } else {
+            [600.0, 100.0]
+        }
+    }
+
+    /// The view's offsets off the path (north) over `cmds`, left positive.
+    fn offsets(cmds: &[UserCmd]) -> Vec<f32> {
+        cmds.iter()
+            .map(|c| yaw_diff(look_and_way(c).0, 90.0))
+            .collect()
+    }
+
+    /// A ray 75 off the path opens to 600: the point lies 75 off, past
+    /// both caps, and the view stops at 35 degrees at level 0 and 65 at
+    /// level 3.
+    #[test]
+    fn the_watch_stays_within_the_glance_cap() {
+        for (level, cap) in [(0, 35.0), (3, 65.0)] {
+            let (mut bot, mut v) = side_walker(level);
+            v.side_deg = 75.0;
+            let offs = offsets(&watch_walk(&mut bot, &mut v, 20, left_opens));
+            let most = offs.iter().copied().fold(0.0, f32::max);
+            assert!((most - cap).abs() < 0.01, "level {level}: {offs:?}");
+            assert!(offs[..9].iter().all(|o| *o == 0.0), "{offs:?}");
+        }
+    }
+
+    /// The watch's end hands the view back at `walk_turn_deg` a tick, the
+    /// keys on the path all along.
+    #[test]
+    fn the_return_is_rate_limited() {
+        let (mut bot, mut v) = side_walker(1);
+        let cmds = watch_walk(&mut bot, &mut v, 40, left_opens);
+        let offs = offsets(&cmds);
+        let cap = eyes::glance_cap(bot.skill.fov_deg);
+        let most = bot.skill.walk_turn_deg;
+        let last = offs.iter().rposition(|o| (o - cap).abs() < 0.01).unwrap();
+        let back = offs[last..].iter().position(|o| *o == 0.0).unwrap();
+        assert_eq!(back as f32, (cap / most).ceil(), "{offs:?}");
+        for w in offs[last..].windows(2) {
+            assert!(w[0] - w[1] <= most + 0.01 && w[1] <= w[0], "{offs:?}");
+        }
+        for c in &cmds {
+            assert!(yaw_diff(look_and_way(c).1, 90.0).abs() < 1.0, "{offs:?}");
+        }
+    }
+
+    /// The keys run the path under a watch. On a whole-key game the view
+    /// stands exactly 45 off, and the keys are the forward key alone under
+    /// 22.5 off, else both at full; a level 0 bot there (cap 35) does not
+    /// watch.
+    #[test]
+    fn the_keys_keep_the_path_while_watching() {
+        let (mut bot, mut v) = side_walker(1);
+        let cmds = watch_walk(&mut bot, &mut v, 30, left_opens);
+        assert!(offsets(&cmds).iter().any(|o| *o > 40.0));
+        for c in &cmds {
+            let (_, way) = look_and_way(c);
+            assert!(yaw_diff(way, 90.0).abs() < 1.0, "{way}");
+            assert_eq!(c.forward.unsigned_abs().max(c.right.unsigned_abs()), 127);
+        }
+        let (mut bot, mut v) = side_walker(1);
+        v.whole_keys = true;
+        let cmds = watch_walk(&mut bot, &mut v, 30, left_opens);
+        let offs = offsets(&cmds);
+        assert!(offs.iter().any(|o| (o - 45.0).abs() < 0.01), "{offs:?}");
+        assert!(offs.iter().all(|o| *o <= 45.01), "{offs:?}");
+        for (c, o) in cmds.iter().zip(&offs) {
+            if o.abs() < eyes::WHOLE_FORWARD_DEG {
+                assert_eq!((c.forward, c.right), (127, 0), "{o}");
+            } else {
+                assert_eq!((c.forward, c.right), (127, 127), "{o}");
+            }
+            if (o - 45.0).abs() < 0.01 {
+                assert!(
+                    yaw_diff(look_and_way(c).1, 90.0).abs() < 0.01,
+                    "on the path"
+                );
+            }
+        }
+        let (mut bot, mut v) = side_walker(0);
+        v.whole_keys = true;
+        let cmds = watch_walk(&mut bot, &mut v, 30, left_opens);
+        assert!(offsets(&cmds).iter().all(|o| *o == 0.0));
+    }
+
+    /// Both rays clear to their end on two probes in a row: open ground.
+    /// The watch looks toward where the enemy comes from, or the last seen
+    /// enemy before that, within the cap; with neither, nothing. Probes
+    /// there come every 20 ticks.
+    #[test]
+    fn open_ground_watches_the_enemy_side() {
+        let open = |_| [eyes::SIDE_RAY; 2];
+        let at = |deg: f32| {
+            let (s, c) = deg.to_radians().sin_cos();
+            [3000.0 * c, 3000.0 * s, 124.0]
+        };
+        let (mut bot, mut v) = side_walker(1);
+        v.enemy_from = Some(at(60.0));
+        let offs = offsets(&watch_walk(&mut bot, &mut v, 14, open));
+        assert!(
+            offs[..9].iter().all(|o| *o == 0.0),
+            "one probe is not open ground"
+        );
+        assert!(offs.iter().any(|o| (o + 30.0).abs() < 0.01), "{offs:?}");
+        assert_eq!(bot.openings.every(), eyes::OPEN_EVERY);
+        // A seen enemy's spot, its look over, comes first.
+        let (mut bot, mut v) = side_walker(1);
+        v.enemy_from = Some(at(60.0));
+        bot.recall = Some(Recall {
+            at: at(120.0),
+            eye: at(120.0),
+            ticks: 1000,
+            seen: true,
+            look: Some(0),
+        });
+        let offs = offsets(&watch_walk(&mut bot, &mut v, 14, open));
+        assert!(offs.iter().any(|o| (o - 30.0).abs() < 0.01), "{offs:?}");
+        // Neither: the view keeps the path.
+        let (mut bot, mut v) = side_walker(1);
+        let offs = offsets(&watch_walk(&mut bot, &mut v, 30, open));
+        assert!(offs.iter().all(|o| *o == 0.0), "{offs:?}");
+    }
+
+    /// Each case's walker thinks as one whose sides never open: the same
+    /// draws, no watch.
+    fn no_watch_when(case: &str, set: fn(&mut Bot, &mut BotView)) {
+        let (mut seen, mut v) = side_walker(1);
+        let (mut blind, _) = side_walker(1);
+        set(&mut seen, &mut v);
+        set(&mut blind, &mut v.clone());
+        let mut w = v.clone();
+        for t in 1..=20u32 {
+            v.sides = t.is_multiple_of(eyes::SIDE_EVERY).then(|| left_opens(t));
+            w.sides = t.is_multiple_of(eyes::SIDE_EVERY).then_some([100.0, 100.0]);
+            assert_eq!(seen.think(&v), blind.think(&w), "{case} tick {t}");
+        }
+    }
+
+    #[test]
+    fn no_side_watch_on_a_jump_edge_a_run_off_a_leap_or_a_creep() {
+        no_watch_when("jump", |_, v| v.jump = true);
+        no_watch_when("leap", |_, v| (v.jump, v.leap) = (true, true));
+        no_watch_when("run off", |_, v| v.run_off = true);
+        no_watch_when("leap foot", |_, v| {
+            (v.stop, v.waypoint) = (true, Some([0.0, 40.0, 64.0]))
+        });
+        // Backed toward a foot 300 under, 20 ahead: the creep.
+        no_watch_when("creep", |_, v| v.waypoint = Some([0.0, 20.0, -236.0]));
+        no_watch_when("slow", |_, v| v.speed = RECALL_PACE - 1.0);
+    }
+
+    #[test]
+    fn no_side_watch_on_a_ladder_mantle_seat_or_sprint_leg() {
+        no_watch_when("ladder", |_, v| (v.on_ladder, v.on_ground) = (true, false));
+        no_watch_when("mantle", |_, v| v.mantle = true);
+        no_watch_when("seat", |_, v| {
+            v.seat = Some(SeatView {
+                seat: 3,
+                tank: false,
+                origin: v.origin,
+                yaw: 0.0,
+                speed: 0.0,
+                gun_yaw: None,
+                driven: false,
+                boarding: false,
+                gun_speed: 0.0,
+                crowd: Crowd::default(),
+                room_behind: false,
+                contact_ms: 0,
+                level_ms: 0,
+                sight: None,
+                traverse: true,
+                capturing: false,
+                short: false,
+                off: false,
+            })
+        });
+        no_watch_when("sprint leg", |_, v| {
+            (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), 2.0 * SPRINT_ROOM)
+        });
+        no_watch_when("sprinting", |_, v| {
+            (v.sprinting, v.breath) = (true, Some(Breath::Fatigue(0.2)))
+        });
+        // The probe itself waits out an enemy, a recall look and a seat.
+        let (mut bot, mut v) = side_walker(1);
+        bot.think(&v);
+        let probes = |bot: &Bot, v: &BotView| (0..20).filter(|s| bot.reads_sides(v, *s)).count();
+        assert_eq!(probes(&bot, &v), 4, "one slot in five");
+        v.seat = Some(SeatView {
+            seat: 3,
+            tank: false,
+            origin: v.origin,
+            yaw: 0.0,
+            speed: 0.0,
+            gun_yaw: None,
+            driven: false,
+            boarding: false,
+            gun_speed: 0.0,
+            crowd: Crowd::default(),
+            room_behind: false,
+            contact_ms: 0,
+            level_ms: 0,
+            sight: None,
+            traverse: true,
+            capturing: false,
+            short: false,
+            off: false,
+        });
+        assert_eq!(probes(&bot, &v), 0, "seated");
+        bot.eyes = false;
+        v.seat = None;
+        assert_eq!(probes(&bot, &v), 0, "eyes off");
+    }
+
+    #[test]
+    fn rearm_and_death_clear_the_openings() {
+        let watching = || {
+            let (mut bot, mut v) = side_walker(1);
+            watch_walk(&mut bot, &mut v, 11, left_opens);
+            assert_ne!(bot.openings, eyes::Openings::default());
+            (bot, v)
+        };
+        let (mut bot, _) = watching();
+        bot.rearm();
+        assert_eq!(bot.openings, eyes::Openings::default(), "re-armed");
+        assert_eq!(bot.side_ahead, None);
+        let (mut bot, mut v) = watching();
+        v.dead = true;
+        bot.think(&v);
+        assert_eq!(bot.openings, eyes::Openings::default(), "dead");
+        // The arm off ends it too.
+        let (mut bot, v) = watching();
+        bot.eyes = false;
+        bot.think(&v);
+        assert_eq!(bot.openings, eyes::Openings::default(), "eyes off");
     }
 }
