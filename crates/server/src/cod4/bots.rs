@@ -287,6 +287,11 @@ impl BotWorld for Cod4Server {
         self.game.server_id
     }
 
+    fn spawn_gametype(&self) -> (crate::nav::SpawnGame, String) {
+        let gametype = self.game.cvars().get("g_gametype").to_string();
+        (crate::nav::SpawnGame::Cod4, gametype)
+    }
+
     fn world(&self) -> Option<&World> {
         self.cod4_bots().world()
     }

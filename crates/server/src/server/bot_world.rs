@@ -175,6 +175,9 @@ impl Server {
     /// the charge, [`crate::bots::ROOM_DEPTH`] up or down), and a point of
     /// its flight inside the radius is clear when `CanDamage` finds no line
     /// from it to the thrower.
+    ///
+    /// Each bot's flights are kept while it and the world hold bit for bit
+    /// ([`super::lob_memo`]): a fight asks again every tick.
     pub(super) fn lob_probe(
         &self,
         slot: usize,
@@ -252,29 +255,50 @@ impl Server {
             crate::game::combat::can_damage(p, &me, world, models, &[], None) == 0.0
         };
         let half_g = 0.5 * DEFAULT_GRAVITY;
+        // The flights from where the thrower stands, kept across ticks
+        // while he and the world hold (`lob_memo`).
+        let mut memo = self.game.module.bot_lobs.borrow_mut();
+        let key = super::lob_memo::ThrowerKey::new(
+            eye,
+            sim.ps.origin,
+            (sim.ps.mins(), sim.ps.maxs()),
+            sim.ps.velocity,
+            weapon,
+        );
+        let mut kept = memo.throws(world, models, slot, key);
+        let late = |(i, _): &(usize, &glam::Vec3)| (*i as i32 + 1) * FRAME_MS >= earliest;
         // Where a throw along `aim` goes off, and whether it stays clear of
         // the thrower and the teammates from `earliest` on, wherever a cook
         // that long or short leaves the burst; None when the flight is cut
         // short (out of the world, or onto the sky).
-        let fly = |aim: [f32; 2]| {
-            let (origin, velocity) = crate::game::missile::throw_velocity(&sim.ps, aim, def);
-            let flight = rt.missiles().predict_flight(
-                world,
-                models,
-                weapon,
-                origin,
-                velocity,
-                sim.ps.velocity,
-                fuse,
-            );
+        let fly = |kept: &mut super::lob_memo::Kept, aim: [f32; 2]| {
+            let t = kept.throw(aim);
+            let flight = t.flight.get_or_insert_with(|| {
+                let (origin, velocity) = crate::game::missile::throw_velocity(&sim.ps, aim, def);
+                rt.missiles().predict_flight(
+                    world,
+                    models,
+                    weapon,
+                    origin,
+                    velocity,
+                    sim.ps.velocity,
+                    fuse,
+                )
+            });
             let burst = *flight.get((burst_ms / FRAME_MS).max(1) as usize - 1)?;
-            let clear = flight
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| (*i as i32 + 1) * FRAME_MS >= earliest)
-                .all(|(_, p)| {
-                    (p.clamp(lo, hi).distance(*p) > radius || room && hidden(*p)) && !mate_near(*p)
-                });
+            let mine = *t.clear[usize::from(room)].get_or_insert_with(|| {
+                flight
+                    .iter()
+                    .enumerate()
+                    .filter(late)
+                    .all(|(_, p)| p.clamp(lo, hi).distance(*p) > radius || room && hidden(*p))
+            });
+            let clear = mine
+                && flight
+                    .iter()
+                    .enumerate()
+                    .filter(late)
+                    .all(|(_, p)| !mate_near(*p));
             Some((burst, clear))
         };
         // How far off `target` a burst lands, None outside what it takes.
@@ -311,25 +335,31 @@ impl Server {
                 continue;
             }
             // The arc's first 1.5 s meets a body before the world.
-            let at = |t: f32| origin + velocity * t - glam::Vec3::Z * (half_g * t * t);
-            let mut from = origin;
-            let mut body = false;
-            for i in 1..=30 {
-                let next = at(i as f32 * 0.05);
-                let tr = world.missile_trace(from, next);
-                body = bodies
+            let arc = kept.throw(aim).arc.get_or_insert_with(|| {
+                let at = |t: f32| origin + velocity * t - glam::Vec3::Z * (half_g * t * t);
+                let mut legs = Vec::new();
+                let mut from = origin;
+                for i in 1..=30 {
+                    let next = at(i as f32 * 0.05);
+                    let tr = world.missile_trace(from, next);
+                    legs.push((from, next, tr.fraction));
+                    if tr.fraction < 1.0 {
+                        break;
+                    }
+                    from = next;
+                }
+                legs
+            });
+            let body = arc.iter().any(|&(from, next, fraction)| {
+                bodies
                     .iter()
                     .filter_map(|(lo, hi)| crate::game::combat::ray_box(from, next, *lo, *hi))
-                    .any(|f| f < tr.fraction);
-                if body || tr.fraction < 1.0 {
-                    break;
-                }
-                from = next;
-            }
+                    .any(|f| f < fraction)
+            });
             if body {
                 continue;
             }
-            let Some((burst, true)) = fly(aim) else {
+            let Some((burst, true)) = fly(&mut kept, aim) else {
                 continue;
             };
             let Some(miss) = miss(burst) else {
@@ -341,7 +371,7 @@ impl Server {
             let slack = [-LOB_SLACK, LOB_SLACK];
             if !slack
                 .iter()
-                .all(|d| fly([aim[0] + d, aim[1]]).is_some_and(|(_, c)| c))
+                .all(|d| fly(&mut kept, [aim[0] + d, aim[1]]).is_some_and(|(_, c)| c))
             {
                 continue;
             }
@@ -1282,6 +1312,11 @@ impl crate::bots::driver::BotWorld for Server {
         i32::from(self.game.server_id)
     }
 
+    fn spawn_gametype(&self) -> (crate::nav::SpawnGame, String) {
+        let gametype = (self.game.level_cvars.as_ref()).map(|(g, _)| g.clone());
+        (crate::nav::SpawnGame::Cod1, gametype.unwrap_or_default())
+    }
+
     fn world(&self) -> Option<&World> {
         self.game.world.as_deref()
     }
@@ -2027,5 +2062,113 @@ mod tests {
             sv.lob_probe(slot, frag, target.into(), &teams, false, None)
                 .is_some()
         );
+    }
+
+    /// A probe asked again from where the bot stands answers as a fresh
+    /// one, plain or a room's, and keeps two asks' throws at most; a round
+    /// restart, a new level and the bot's leaving drop what it kept.
+    #[test]
+    fn a_kept_lob_answers_as_a_fresh_one_until_the_round_or_level_ends() {
+        let Some(mut sv) = tdm_pair() else {
+            eprintln!("COD_DIR unset or has no main/: skipping");
+            return;
+        };
+        let slot = *sv.game.module.driver.bots.keys().next().unwrap();
+        let origin = sv.core.clients[slot]
+            .as_ref()
+            .and_then(|c| c.sim.as_ref())
+            .expect("a spawned bot")
+            .ps
+            .origin;
+        let frag = crate::defs::V1.weapon_index("fraggrenade_mp").unwrap() as u8;
+        let target = (0..16)
+            .find_map(|i| {
+                let yaw = i as f32 * 22.5;
+                let dir = glam::Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
+                let at = origin + dir * 500.0;
+                let ground = sv.test_ground_under([at.x, at.y, at.z + 64.0])?;
+                ((ground[2] - origin.z).abs() < 32.0
+                    && sv.test_clear_line(origin.into(), yaw, 500.0))
+                .then_some(glam::Vec3::from(ground))
+            })
+            .expect("open ground 500 units off the spawn");
+        let teams = vec![script::TEAM_ALLIES; 8];
+        let held = |sv: &Server| sv.game.module.bot_lobs.borrow().bots_held();
+        let probe =
+            |sv: &Server, at: glam::Vec3| sv.lob_probe(slot, frag, at.into(), &teams, false, None);
+        let fresh = probe(&sv, target);
+        assert!(fresh.is_some(), "a lob at open ground");
+        assert_eq!(held(&sv), 1);
+        assert_eq!(probe(&sv, target), fresh);
+        // A target a little off flies most of the same throws.
+        for off in [8.0, 40.0, -40.0] {
+            let at = target + glam::Vec3::new(off, off * 0.5, 0.0);
+            let kept = probe(&sv, at);
+            sv.game.module.bot_lobs = Default::default();
+            assert_eq!(probe(&sv, at), kept, "{off} off");
+        }
+
+        // A room's probe keeps its own clear test, `CanDamage` and all.
+        let room =
+            |sv: &Server, at: glam::Vec3| sv.lob_probe(slot, frag, at.into(), &teams, true, None);
+        let first = room(&sv, target);
+        let kept = room(&sv, target);
+        assert_eq!(kept, first);
+        sv.game.module.bot_lobs = Default::default();
+        assert_eq!(room(&sv, target), kept);
+
+        // A target that moves round the still thrower: two asks' throws at
+        // most, 20 pitches and their two slack throws each.
+        for i in 0..20 {
+            let yaw = (i as f32 * 3.0).to_radians();
+            let at = target + glam::Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 40.0;
+            probe(&sv, at);
+            let held = sv.game.module.bot_lobs.borrow().throws_held(slot);
+            assert!(held <= 2 * 60, "{held} throws held after {i} asks");
+        }
+
+        sv.map_restart().expect("the round restarts");
+        assert_eq!(held(&sv), 0);
+
+        // Filled by hand: the restart's bots stand wherever it put them.
+        let fill = |sv: &Server| {
+            sv.game
+                .module
+                .bot_lobs
+                .borrow_mut()
+                .throws(
+                    &sv.game.world.as_ref().unwrap().collision,
+                    &[],
+                    slot,
+                    super::super::lob_memo::ThrowerKey::new(
+                        glam::Vec3::ZERO,
+                        glam::Vec3::ZERO,
+                        (glam::Vec3::ZERO, glam::Vec3::ZERO),
+                        glam::Vec3::ZERO,
+                        frag,
+                    ),
+                )
+                .throw([0.0, 0.0]);
+        };
+        fill(&sv);
+        assert_eq!(held(&sv), 1);
+        sv.drop_client(slot, "EXE_DISCONNECTED");
+        assert_eq!(held(&sv), 0);
+
+        fill(&sv);
+        assert_eq!(held(&sv), 1);
+        sv.load_world(crate::world::World {
+            collision: vcod_common::collision::test_world(&[]),
+            vis: vcod_common::mapworld::Visibility::none(),
+            spawn: ([0.0, 0.0, 64.0], 0.0),
+            spawn_points: Vec::new(),
+            spawns: Vec::new(),
+            hazards: Vec::new(),
+            rubble: Vec::new(),
+            nav_cover: Vec::new(),
+            nav_goals: Vec::new(),
+            prop_areas: None,
+        });
+        assert_eq!(held(&sv), 0);
     }
 }

@@ -113,6 +113,12 @@ impl<G> GameBots<G> {
         self.driver.still_why(slot)
     }
 
+    /// The `enemy_from` the bot in `slot` was dealt last tick.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn enemy_from(&self, slot: usize) -> Option<[f32; 3]> {
+        self.driver.enemy_from_seen.get(&slot).copied().flatten()
+    }
+
     /// `bot_match`'s cue counts (`Server::bot_cue_tally`).
     pub fn cue_tally(&self) -> [(u32, u32, u64); 2] {
         self.driver.posts.cue_tally()

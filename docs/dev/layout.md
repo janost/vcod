@@ -269,7 +269,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   over `AdminHost`; `botmgmt.rs` the name pool, the bot cvars and the
   planner that turns a roster into joins, drops and team moves.
   `server/bot_vehicles.rs` is the server half of UO's bots in vehicles
-  (`bots::vehicle`).
+  (`bots::vehicle`); `server/lob_memo.rs` keeps each bot's lob flights
+  while the thrower and the clip hold bit for bit (`Server::lob_probe`).
   - `nav.rs` + `nav/`: `graph.rs` the graph (nodes, edges, components,
     lookups, paths), `build.rs` its build passes and ladders, `cache.rs`
     the per-map cache and `NavJob`, `memo.rs` the walks a rebuild reuses,

@@ -401,6 +401,9 @@ pub struct Bot {
     unstick_ticks: u32,
     /// The last think was on a leg a bot sprints when it has the breath.
     sprint_leg: bool,
+    /// The last think was a run tick ([`Bot::sprint_run`]): `Some` with
+    /// whether it held the sprint button.
+    sprint_run: Option<bool>,
     /// The last think steered the body along its waypoint, no unstick
     /// spell and no fight ([`BotBody::walking`]).
     walking: bool,
@@ -690,6 +693,7 @@ impl Bot {
             stall_ticks: 0,
             unstick_ticks: 0,
             sprint_leg: false,
+            sprint_run: None,
             walking: false,
             path_view: false,
             on_objective: false,
@@ -1230,6 +1234,7 @@ impl Bot {
     fn think_body(&mut self, view: &BotView) -> UserCmd {
         self.fire_cooldown = self.fire_cooldown.saturating_sub(1);
         self.sprint_leg = false;
+        self.sprint_run = None;
         self.walking = false;
         self.path_view = false;
         for s in &mut self.shunned {
@@ -1397,6 +1402,13 @@ impl Bot {
     /// On a leg it sprints when it has the breath ([`BotBody::sprint_leg`]).
     pub fn sprint_leg(&self) -> bool {
         self.sprint_leg
+    }
+
+    /// A United Offensive run tick last think, and whether it sprinted: on
+    /// the ground at the full forward key, no enemy in view and the breath
+    /// to sprint. `bot_match`'s sprint share is the held ones of these.
+    pub fn sprint_run(&self) -> Option<bool> {
+        self.sprint_run
     }
 
     /// Steered along its waypoint last think ([`BotBody::walking`]).

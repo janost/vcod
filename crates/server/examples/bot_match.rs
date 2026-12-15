@@ -31,7 +31,8 @@
 //! is a bot's ticks on one target with gaps under 1 s; it counts
 //! how fights end (target down, the bot down, broken off) and the
 //! re-engagements: the same bot on the same target again within 10 s of
-//! a fight broken off with both alive.
+//! a fight broken off with both alive. On United Offensive it counts the
+//! run ticks and the share of them sprinted (`sprint P% of R run ticks`).
 //! Run, with `COD_DIR=<install>`:
 //! `cargo run --release -p vcod-server --example bot_match -- [seed...]
 //! [KEY=VALUE...]`. Every knob, its default and what
@@ -161,6 +162,10 @@ enum Kind {
     Counts,
     /// A number, fractions allowed.
     Ms,
+    /// A `vc_bot_skill` level: a decimal in 0 to 3.
+    Level,
+    /// Levels, comma separated.
+    Levels,
     /// `0` or `1`.
     Flag,
     /// An arm: `all`, `none`, `axis`, `allies` or `alt`; `0` and `1` where a
@@ -222,14 +227,14 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     (
         "SKILLS",
         "",
-        Kind::Counts,
+        Kind::Levels,
         "a vc_bot_skill a bot, in join order",
     ),
-    ("AXIS_SKILL", "", Kind::Count, "the axis bots' vc_bot_skill"),
+    ("AXIS_SKILL", "", Kind::Level, "the axis bots' vc_bot_skill"),
     (
         "ALLIES_SKILL",
         "",
-        Kind::Count,
+        Kind::Level,
         "the allied bots' vc_bot_skill",
     ),
     ("VERBOSE", "0", Kind::Flag, "print every kill"),
@@ -381,10 +386,17 @@ static ARGS: std::sync::OnceLock<Args> = std::sync::OnceLock::new();
 /// Whether `v` is a value `kind` takes.
 fn valid(kind: Kind, v: &str) -> bool {
     let count = |s: &str| s.trim().parse::<u64>().is_ok();
+    let level = |s: &str| {
+        s.trim()
+            .parse::<f32>()
+            .is_ok_and(|l| (0.0..=f32::from(vcod_server::bots::MAX_LEVEL)).contains(&l))
+    };
     match kind {
         Kind::Count => count(v),
         Kind::Counts => v.split(',').all(count),
         Kind::Ms => v.parse::<f32>().is_ok_and(f32::is_finite),
+        Kind::Level => level(v),
+        Kind::Levels => v.split(',').all(level),
         Kind::Flag => matches!(v, "0" | "1"),
         Kind::Arm => matches!(v, "all" | "none" | "axis" | "allies" | "alt" | "0" | "1"),
         Kind::Pick(words) => words.contains(&v),
@@ -2363,8 +2375,35 @@ struct Match {
     clocks: Vec<(bool, [f32; 3])>,
     view: View,
     onsets: Onsets,
+    sprint: Sprint,
     dm: bool,
     digest: Option<Digest>,
+}
+
+/// A United Offensive match's sprint share: of the run ticks
+/// (`BotBody::sprint_run`), those that held the sprint button.
+#[derive(Default, Clone)]
+struct Sprint {
+    run: u64,
+    held: u64,
+}
+
+impl Sprint {
+    fn add(&mut self, run: Option<bool>) {
+        if let Some(held) = run {
+            self.run += 1;
+            self.held += u64::from(held);
+        }
+    }
+
+    fn line(&self) -> String {
+        let pct = if self.run == 0 {
+            0.0
+        } else {
+            self.held as f64 * 100.0 / self.run as f64
+        };
+        format!("sprint {pct:.1}% of {} run ticks", self.run)
+    }
 }
 
 /// Round ends read off the level's restarts. The round-based scripts of
@@ -2523,6 +2562,7 @@ fn main() {
         // The same for the contact clocks, into `clocks.tsv`; the count line
         // marks a binary that counts them.
         println!("{} seed {}: clocks {}", m.map, m.seed, m.clocks.len());
+        println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
         for (tank, at) in &m.clocks {
             println!(
                 "{} seed {}: clock {} {:.0} {:.0} {:.0}",
@@ -3388,6 +3428,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             }
             let num = slot.to_string();
             let body = sv.bot_body(slot);
+            if let Some(b) = body.as_ref().filter(|b| b.playing && !b.dead) {
+                m.sprint.add(b.sprint_run);
+            }
             match body.as_ref() {
                 Some(b) if b.playing && !b.dead && (b.on_ground || b.on_ladder) => {
                     grounded.insert(slot, b.origin);
@@ -3839,6 +3882,39 @@ fn sight_to_hit(bots: &mut HashMap<usize, Life>, anum: &str, vnum: &str, hit: u6
     Some(n * TICK_MS)
 }
 
+/// The per-bot `vc_bot_skill` levels the `SKILLS=` / `AXIS_SKILL=` /
+/// `ALLIES_SKILL=` knobs ask for on CoD2 and CoD4, for `n` bots in join
+/// order: `SKILLS` cycles; else by team (`add_bots` alternates allies and
+/// axis; `dm` has none); `None` leaves `vc_bot_skill`'s.
+fn skill_plan(n: usize, gametype: &str) -> Vec<Option<f32>> {
+    let level = |k: &str| {
+        crate::knob(k)
+            .ok()
+            .and_then(|v| vcod_server::bots::parse_level(&v))
+    };
+    let list: Vec<f32> = crate::knob("SKILLS")
+        .map(|l| {
+            l.split(',')
+                .filter_map(vcod_server::bots::parse_level)
+                .collect()
+        })
+        .unwrap_or_default();
+    let (axis, allies) = (level("AXIS_SKILL"), level("ALLIES_SKILL"));
+    (0..n)
+        .map(|i| {
+            if !list.is_empty() {
+                Some(list[i % list.len()])
+            } else if gametype == "dm" {
+                None
+            } else if i % 2 == 0 {
+                allies
+            } else {
+                axis
+            }
+        })
+        .collect()
+}
+
 /// The `vc_bot_skill` level a bot plays at, as text.
 fn skill_of(sv: &vcod_server::Server, slot: usize) -> String {
     sv.bot_skill(slot).map_or("-".into(), |l| l.to_string())
@@ -4282,7 +4358,7 @@ mod cod2 {
         answered: u32,
         /// By weapon class ([`class_of`]) and by skill level.
         classes: BTreeMap<&'static str, Arms>,
-        skills: BTreeMap<u8, Arms>,
+        skills: BTreeMap<String, Arms>,
         /// By weapon name.
         weapons: BTreeMap<String, Arms>,
         /// Each bot's spawn kit chosen, by primary name.
@@ -4470,7 +4546,7 @@ mod cod2 {
             }
         }
         let mut classes: BTreeMap<&str, Arms> = BTreeMap::new();
-        let mut skills: BTreeMap<u8, Arms> = BTreeMap::new();
+        let mut skills: BTreeMap<String, Arms> = BTreeMap::new();
         let mut pickups = 0;
         let mut weapons: BTreeMap<&str, Arms> = BTreeMap::new();
         let mut picks: BTreeMap<&str, u32> = BTreeMap::new();
@@ -4485,7 +4561,7 @@ mod cod2 {
                 classes.entry(k).or_default().add(a);
             }
             for (k, a) in &m.skills {
-                skills.entry(*k).or_default().add(a);
+                skills.entry(k.clone()).or_default().add(a);
             }
             pickups += m.pickups;
         }
@@ -4581,39 +4657,24 @@ mod cod2 {
         sv.load(Some(fs.clone())).expect("load the level");
         let slots = sv.add_bots(bots, true);
         // `SKILLS=a,b,...` one level a bot in join order, else
-        // `AXIS_SKILL=` / `ALLIES_SKILL=` by team (`add_bots` alternates
-        // allies and axis), else `vc_bot_skill`'s.
-        let list: Vec<u8> = crate::knob("SKILLS")
-            .map(|l| l.split(',').filter_map(|s| s.trim().parse().ok()).collect())
-            .unwrap_or_default();
-        let side = |k: &str| crate::knob(k).ok().and_then(|v| v.parse::<u8>().ok());
-        let (axis, allies) = (side("AXIS_SKILL"), side("ALLIES_SKILL"));
-        let mut level_of: HashMap<usize, u8> = HashMap::new();
+        // `AXIS_SKILL=` / `ALLIES_SKILL=` by team, else `vc_bot_skill`'s.
+        let plan = super::skill_plan(slots.len(), gametype);
+        let mut level_of: HashMap<usize, String> = HashMap::new();
         if let Some(b) = sv.bots_mut() {
             b.wait_for_graph();
             b.own.man_guns = crate::knob("GUNS").map_or(true, |v| v != "0");
-            for (i, &slot) in slots.iter().enumerate() {
-                let l = if !list.is_empty() {
-                    Some(list[i % list.len()])
-                } else if gametype == "dm" {
-                    None
-                } else if i % 2 == 0 {
-                    allies
-                } else {
-                    axis
-                };
+            for (&slot, l) in slots.iter().zip(plan) {
                 if let Some(l) = l {
-                    b.admin.skills.insert(slot, f32::from(l));
+                    b.admin.skills.insert(slot, l);
                     if let Some(bot) = b.bots_mut().get_mut(&slot) {
-                        bot.skill = vcod_server::bots::Skill::level(l);
+                        bot.skill = vcod_server::bots::Skill::at(
+                            l,
+                            vcod_server::bots::dither_seed(slot, &bot.name),
+                        );
                     }
                 }
-                let l = b
-                    .bots()
-                    .get(&slot)
-                    .and_then(|bot| bot.skill.level_of())
-                    .unwrap_or(1);
-                level_of.insert(slot, l);
+                let l = b.bots().get(&slot).map_or(1.0, |bot| bot.skill.level);
+                level_of.insert(slot, vcod_server::bots::format_level(l));
             }
         }
         let mut first_hit: HashMap<(usize, usize), usize> = HashMap::new();
@@ -4968,7 +5029,7 @@ mod cod2 {
                         let name = held_w.map_or("?", |d| d.name.as_str()).to_string();
                         for a in [
                             m.classes.entry(class_of(held_w)).or_default(),
-                            m.skills.entry(level_of[&slot]).or_default(),
+                            m.skills.entry(level_of[&slot].clone()).or_default(),
                             m.weapons.entry(name).or_default(),
                         ] {
                             a.rounds += n;
@@ -5160,7 +5221,7 @@ mod cod2 {
                 };
                 let num = |s: &str| s.parse::<usize>().ok();
                 let attacker = num(anum).filter(|a| Some(*a) != num(vnum));
-                let alevel = attacker.and_then(|a| level_of.get(&a).copied());
+                let alevel = attacker.and_then(|a| level_of.get(&a).cloned());
                 match f[0] {
                     "D" if anum != "-1" && anum != vnum => {
                         m.hits += 1;
@@ -5185,7 +5246,7 @@ mod cod2 {
                         m.deaths += 1;
                         let v = num(vnum);
                         if let Some(l) = v.and_then(|v| level_of.get(&v)) {
-                            m.skills.entry(*l).or_default().deaths += 1;
+                            m.skills.entry(l.clone()).or_default().deaths += 1;
                         }
                         if let (Some(v), Some(a)) = (v, attacker) {
                             let ttk = first_hit
@@ -5816,6 +5877,16 @@ mod cod4 {
             b.own.objectives = crate::knob("OBJ").as_deref() != Ok("0");
             b.own.man_guns = crate::knob("GUNS").as_deref() != Ok("0");
             b.own.throw_back = crate::knob("THROWBACK").as_deref() != Ok("0");
+            for (&slot, l) in slots.iter().zip(super::skill_plan(slots.len(), gametype)) {
+                let Some(l) = l else { continue };
+                b.admin.skills.insert(slot, l);
+                if let Some(bot) = b.bots_mut().get_mut(&slot) {
+                    bot.skill = vcod_server::bots::Skill::at(
+                        l,
+                        vcod_server::bots::dither_seed(slot, &bot.name),
+                    );
+                }
+            }
         }
         let mut last_obj = None;
         // `STALLS=1`: every 20th tick of a stalled sample to stderr.
@@ -6395,6 +6466,55 @@ mod tests {
         ] {
             assert!(parse(&[bad]).is_err(), "{bad}");
         }
+    }
+
+    /// The share counts only run ticks: a held sprint off one (a flight
+    /// with an enemy in view) and a tick that is no run add nothing.
+    #[test]
+    fn sprint_counts_held_ticks_of_run_ticks() {
+        let mut s = super::Sprint::default();
+        for x in [Some(true), Some(false), Some(true), None, Some(false)] {
+            s.add(x);
+        }
+        assert_eq!((s.held, s.run), (2, 4));
+        assert_eq!(s.line(), "sprint 50.0% of 4 run ticks");
+        assert_eq!(
+            super::Sprint::default().line(),
+            "sprint 0.0% of 0 run ticks"
+        );
+    }
+
+    #[test]
+    fn skill_knobs_take_decimal_levels() {
+        assert!(parse(&["AXIS_SKILL=1.25", "ALLIES_SKILL=2.75", "SKILLS=0.5,2.75,3"]).is_ok());
+        for bad in [
+            "AXIS_SKILL=3.5",
+            "AXIS_SKILL=-1",
+            "AXIS_SKILL=abc",
+            "SKILLS=1,3.5",
+            "SKILLS=0.5,abc",
+        ] {
+            let e = parse(&[bad])
+                .err()
+                .unwrap_or_else(|| panic!("{bad} parsed"));
+            assert!(
+                e.starts_with(bad.split_once(',').map_or(bad, |_| "SKILLS")),
+                "{e}"
+            );
+            assert!(e.contains(bad.split_once('=').unwrap().1), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_decimal_level_keys_its_own_total() {
+        use vcod_server::bots::{format_level, parse_level};
+        let mut totals: BTreeMap<String, u32> = BTreeMap::new();
+        for l in ["1.5", "1", "1.0", "1.5"] {
+            *totals
+                .entry(format_level(parse_level(l).unwrap()))
+                .or_default() += 1;
+        }
+        assert_eq!(totals, BTreeMap::from([("1".into(), 2), ("1.5".into(), 2)]));
     }
 
     #[test]
