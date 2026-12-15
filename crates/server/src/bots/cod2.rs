@@ -903,6 +903,7 @@ impl Cod2Bots {
                             RADIO_HEIGHT_COD2 - RADIO_MARGIN,
                         ),
                         ours: r.team == mine,
+                        losing: r.team == mine && r.entered,
                     }),
                     next: *next,
                     rank,

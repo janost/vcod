@@ -92,6 +92,13 @@ pub struct Zone {
     /// Both teams stand in it (`numTouching`), so `updateUseRate` holds
     /// its capture: a player in it sees his bar stop.
     pub contested: bool,
+    /// `claimTeam`, the team whose use of it runs (0 none):
+    /// `_gameobjects.gsc` `proxTriggerThink` sets it as it calls
+    /// `onBeginUse` (1036-1044), `useObjectProxThink` clears it with
+    /// `onEndUse` (966-990). Claimed by the side not holding it, `dom.gsc`
+    /// (455-476) and `koth.gsc` (422-436) flash both teams' waypoints
+    /// for its whole use, one taker or many.
+    pub claim: i32,
 }
 
 /// A trigger `_gameobjects::updateTrigger` sent 50000 down (no team may
@@ -353,11 +360,16 @@ impl Reader<'_, '_> {
             )
         };
         let contested = self.contested(object);
+        let claim = {
+            let v = self.field(object, "claimTeam");
+            team_of(&self.text(v))
+        };
         Some(Zone {
             team: owner,
             bounds,
             live,
             contested,
+            claim,
         })
     }
 }

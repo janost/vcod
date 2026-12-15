@@ -597,6 +597,10 @@ pub struct DomFlagView {
     /// Both teams stand in it, so its capture is held: what the stalled
     /// bar tells a player in it (CoD4's `numTouching`; never set on UO).
     pub contested: bool,
+    /// The bot's team holds it and the game shows every player an enemy
+    /// taking it: `Some(true)` now, `Some(false)` not now, `None` where
+    /// the gametype shows no take (`driver::contact_shown`).
+    pub losing: Option<bool>,
 }
 
 /// Headquarters: the radio on show.
@@ -623,6 +627,10 @@ pub struct HqRadioView {
     /// The bot's team holds it; neutral or not, anyone else's is stood at
     /// (the capture, or the neutralize).
     pub ours: bool,
+    /// The bot's team holds it and an enemy stands in its reach: its
+    /// team's "losing" bar shows (`hq.gsc` `hq_radio_think`, United
+    /// Offensive and CoD2).
+    pub losing: bool,
 }
 
 /// Base assault: the bases still alive on either side.
@@ -717,6 +725,10 @@ pub enum NoiseKind {
     /// A footstep or a landing ([`super::step`]), heard only by a bot with
     /// `Bot::steps` on.
     Step,
+    /// The stock script's bomb plant or defuse sound, from the planter or
+    /// defuser ([`super::objective_sound`]): only the posts' contact cue
+    /// reads it, with `Bot::steps` on.
+    Objective,
 }
 
 impl NoiseKind {
@@ -727,7 +739,7 @@ impl NoiseKind {
     }
 }
 
-/// A shot, blast or step one tick of the sim made, as the server recorded
+/// A shot, blast, step or objective sound one tick of the sim made, as the server recorded
 /// it.
 #[derive(Clone, Copy, Debug)]
 pub struct Noise {
@@ -736,7 +748,8 @@ pub struct Noise {
     /// itself.
     pub source: usize,
     /// How far it carries: [`HEAR_GUNFIRE`], [`HEAR_BLAST`],
-    /// [`super::sight::HEAR_STEP`] or [`super::sight::HEAR_SPRINT`].
+    /// [`super::sight::HEAR_STEP`], [`super::sight::HEAR_SPRINT`] or
+    /// [`super::sight::HEAR_OBJECTIVE`].
     pub radius: f32,
     /// A shot's line, the eye to its end: on CoD1 and UO where the round
     /// stopped, on CoD2 and CoD4 where the world stops one, near a body

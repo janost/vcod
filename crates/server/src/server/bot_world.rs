@@ -926,6 +926,7 @@ impl Server {
                         site: site(f.bounds),
                         ours: f.team == team,
                         contested: false,
+                        losing: Some(f.team == team && f.taken),
                     })
                     .collect(),
                 rank,
@@ -937,6 +938,7 @@ impl Server {
                     height: crate::bots::RADIO_HEIGHT,
                     stand: r.at,
                     ours: r.team == team,
+                    losing: r.team == team && r.entered,
                 }),
                 next: *next,
                 rank,
@@ -1344,6 +1346,8 @@ impl crate::bots::driver::BotWorld for Server {
                         kind: crate::bots::NoiseKind::Blast,
                     }),
             );
+            let plants = rt.take_objective_noises();
+            noises.extend(self.game.module.driver.objective_noises(plants));
         }
         noises
     }

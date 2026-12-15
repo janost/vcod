@@ -50,6 +50,9 @@ pub(crate) const HEAR_BLAST: f32 = 1500.0;
 /// the gunfire and blast reaches do.
 pub(crate) const HEAR_STEP: f32 = 300.0;
 pub(crate) const HEAR_SPRINT: f32 = 450.0;
+/// How far a bot hears a bomb plant or defuse, units: about a quarter of
+/// the stock aliases' reach, as [`HEAR_STEP`] is of the steps'.
+pub(crate) const HEAR_OBJECTIVE: f32 = 500.0;
 /// A heard step's bearing error at skill levels 0 to 3, degrees either way
 /// ([`heard_step`]).
 const STEP_ERROR_DEG: [f32; 4] = [30.0, 20.0, 12.0, 6.0];
@@ -171,6 +174,17 @@ pub(crate) fn step(feet: [f32; 3], source: usize, sprint: bool) -> Noise {
         radius: if sprint { HEAR_SPRINT } else { HEAR_STEP },
         line: None,
         kind: NoiseKind::Step,
+    }
+}
+
+/// `source`'s bomb plant or defuse sound, played where he stands at `at`.
+pub(crate) fn objective_sound(source: usize, at: [f32; 3]) -> Noise {
+    Noise {
+        at,
+        source,
+        radius: HEAR_OBJECTIVE,
+        line: None,
+        kind: NoiseKind::Objective,
     }
 }
 

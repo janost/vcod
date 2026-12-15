@@ -682,6 +682,7 @@ fn play_sound(
 ) -> Result<Value, ErrorKind> {
     let id = entity_receiver(recv)?;
     let parm = alias_parm(host, cx, a)?;
+    super::sound::note_objective(host, cx, id, a);
     let (origin, _) = place(host, cx, id);
     host.add_temp_entity(
         cx,

@@ -1654,7 +1654,10 @@ pub enum Cue {
     /// [`CUE_DEATH_HEAR`] of him.
     Death,
     /// An enemy stands on it (a defuse, a radio's capture), within
-    /// [`CUE_CONTACT`] of it, a guard within [`CUE_CONTACT_HEAR`].
+    /// [`CUE_CONTACT`] of it, a guard within [`CUE_CONTACT_HEAR`]. With
+    /// `Bot::steps` on, where the game shows a take: a guard hears an
+    /// enemy's plant or defuse within [`CUE_FIRE`] of it or his step within
+    /// [`CUE_CONTACT`], or the HUD shows the take (`driver::contact_heard`).
     Contact,
 }
 
