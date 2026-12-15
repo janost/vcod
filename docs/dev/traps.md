@@ -474,15 +474,22 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - The follower pulls its waypoint past grid nodes only along plain edges
   (`Follower::pull`, `NavGraph::plain_edge`), and the walking view turns at
   `Skill::walk_turn_deg` only on a plain run and a wander's heading
-  (`Bot::walk_turn`); a stuck spell takes its heading at once. Leave a new
+  (`Bot::walk_turn`), and where it stands (`Bot::stand_turn`); a stuck
+  spell takes its heading at once. Its pitch comes level at two thirds of
+  that rate on all three (`Bot::pitch_turn`): pmove flattens the forward,
+  so the keys stand. Leave a new
   edge kind or gait the bot must take as its walk proved it out of both, or
   the bot meets it off the line and the view the graph proved it on. A view
   set after the walk's is seen as owned (`Bot::view_owned`); one set before
   it, as the recall look is, flags itself. Let go, it comes back at
   `walk_turn_deg` (`Bot::handing_back`), except where the walk needs the view
   on its path: a jump, a leap, a run off, a ladder, a mantle edge, a UO sprint
-  leg. Taken back in one tick, the crosshair jumped off the enemy onto the
-  path.
+  leg, a body under `RECALL_PACE`. Taken back in one tick, the crosshair
+  jumped off the enemy onto the path.
+- A slow hand-back once made bots that left cover see the same enemy again
+  and dig back in: on mp_depot `tdm` it shows as `bot_match`'s `held`,
+  `cover hold` and `re-engaged in 10 s` rising, which `stalled` does not
+  count.
 - The driver fills `BotView::drop_ahead` only on the ticks `Bot::reads_drops`
   names. A new reader in the brain widens it.
 - The graph's cache keys on which submodels clip, and the server rebuilds it

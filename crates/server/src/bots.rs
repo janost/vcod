@@ -460,7 +460,8 @@ pub struct Bot {
     view_owned: bool,
     /// The walking view is on its way back to the path's heading at
     /// `walk_turn_deg` a tick since an owner let it go ([`Bot::view_owned`]),
-    /// until it faces the heading or the walk takes it there at once.
+    /// until it faces the heading or the walk takes it there at once. False
+    /// while an owner holds the view, and over a death.
     handing_back: bool,
     /// Ticks since the body was last on the rungs, and whether the spell
     /// under way began within [`RUNG_GRACE`] of them.
@@ -1096,6 +1097,9 @@ impl Bot {
         self.room_wait = 0;
         self.watch = None;
         self.step_look = None;
+        // A new life's view is the spawn's: nothing to hand back.
+        self.view_owned = false;
+        self.handing_back = false;
         self.cover.end_life();
     }
 
@@ -1458,6 +1462,7 @@ impl Bot {
         let yaw = (staged.angles[1] + view.delta_angles[1]) as f32 / ANGLE2SHORT;
         self.flee(view, &mut staged, yaw);
         self.view_owned = true;
+        self.handing_back = false;
         staged
     }
 
