@@ -409,3 +409,33 @@ impl Cod4Level {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::script::ScriptRuntime;
+
+    /// A zone's `claimTeam` is the side whose use of it runs: the take
+    /// the bots read as losing it.
+    #[test]
+    fn a_zone_reads_its_claim_team() {
+        let mut rt = ScriptRuntime::for_test(
+            "main() {
+                t = spawn(\"script_origin\", (0, 0, 0));
+                z = spawn(\"script_origin\", (0, 0, 0));
+                z.trigger = t;
+                z.ownerTeam = \"axis\";
+                z.claimTeam = \"allies\";
+                level.zone = z;
+            }",
+        );
+        rt.run_frame(0);
+        let zone = rt.with_host(|host, cx| {
+            let mut r = Reader { host, cx };
+            let z = r.level("zone");
+            r.zone(z)
+        });
+        let zone = zone.expect("a zone");
+        assert_eq!((zone.team, zone.claim), (TEAM_AXIS, TEAM_ALLIES));
+    }
+}

@@ -1401,6 +1401,26 @@ mod tests {
         (a - b).abs().max_element() < 1e-3
     }
 
+    /// CoD4's own `playSound` notes a player's plant for the bots, as the
+    /// shared handler does; another alias, or one on no player, it leaves.
+    #[test]
+    fn play_sound_notes_a_players_plant() {
+        let (mut vm, mut host) = crate::game::testing::fixture();
+        vm.with_cx(|cx| {
+            let e = host.ents.spawn_client(cx, 3, None).unwrap();
+            let plain = host.ents.spawn(cx).unwrap();
+            let [plant, tick] =
+                ["mp_bomb_plant", "mp_bomb_tick"].map(|a| Value::String(cx.intern_exact(a)));
+            let mut play =
+                |id, a| play_sound(&mut host, cx, Some(Target::Entity(id)), &[a]).unwrap();
+            play(e, tick);
+            play(plain, plant);
+            play(e, plant);
+            let noted: Vec<usize> = host.objective_noises.iter().map(|n| n.1).collect();
+            assert_eq!(noted, [3]);
+        });
+    }
+
     #[test]
     fn axis_to_angles_undoes_angles_to_axis() {
         for a in [
