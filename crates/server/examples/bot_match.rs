@@ -31,7 +31,8 @@
 //! is a bot's ticks on one target with gaps under 1 s; it counts
 //! how fights end (target down, the bot down, broken off) and the
 //! re-engagements: the same bot on the same target again within 10 s of
-//! a fight broken off with both alive.
+//! a fight broken off with both alive. On United Offensive it counts the
+//! run ticks and the share of them sprinted (`sprint P% of R run ticks`).
 //! Run, with `COD_DIR=<install>`:
 //! `cargo run --release -p vcod-server --example bot_match -- [seed...]
 //! [KEY=VALUE...]`. Every knob, its default and what
@@ -1908,8 +1909,35 @@ struct Match {
     /// its riders get out: a tank's (`true`) or a four-wheel's, and the hull's
     /// origin then.
     clocks: Vec<(bool, [f32; 3])>,
+    sprint: Sprint,
     dm: bool,
     digest: Option<Digest>,
+}
+
+/// A United Offensive match's sprint share: of the run ticks
+/// (`BotBody::sprint_run`), those that held the sprint button.
+#[derive(Default, Clone)]
+struct Sprint {
+    run: u64,
+    held: u64,
+}
+
+impl Sprint {
+    fn add(&mut self, run: Option<bool>) {
+        if let Some(held) = run {
+            self.run += 1;
+            self.held += u64::from(held);
+        }
+    }
+
+    fn line(&self) -> String {
+        let pct = if self.run == 0 {
+            0.0
+        } else {
+            self.held as f64 * 100.0 / self.run as f64
+        };
+        format!("sprint {pct:.1}% of {} run ticks", self.run)
+    }
 }
 
 /// Round ends read off the level's restarts. The round-based scripts of
@@ -2068,6 +2096,7 @@ fn main() {
         // The same for the contact clocks, into `clocks.tsv`; the count line
         // marks a binary that counts them.
         println!("{} seed {}: clocks {}", m.map, m.seed, m.clocks.len());
+        println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
         for (tank, at) in &m.clocks {
             println!(
                 "{} seed {}: clock {} {:.0} {:.0} {:.0}",
@@ -2930,6 +2959,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             }
             let num = slot.to_string();
             let body = sv.bot_body(slot);
+            if let Some(b) = body.as_ref().filter(|b| b.playing && !b.dead) {
+                m.sprint.add(b.sprint_run);
+            }
             match body.as_ref() {
                 Some(b) if b.playing && !b.dead && (b.on_ground || b.on_ladder) => {
                     grounded.insert(slot, b.origin);
@@ -5747,6 +5779,22 @@ mod tests {
         ] {
             assert!(parse(&[bad]).is_err(), "{bad}");
         }
+    }
+
+    /// The share counts only run ticks: a held sprint off one (a flight
+    /// with an enemy in view) and a tick that is no run add nothing.
+    #[test]
+    fn sprint_counts_held_ticks_of_run_ticks() {
+        let mut s = super::Sprint::default();
+        for x in [Some(true), Some(false), Some(true), None, Some(false)] {
+            s.add(x);
+        }
+        assert_eq!((s.held, s.run), (2, 4));
+        assert_eq!(s.line(), "sprint 50.0% of 4 run ticks");
+        assert_eq!(
+            super::Sprint::default().line(),
+            "sprint 0.0% of 0 run ticks"
+        );
     }
 
     #[test]

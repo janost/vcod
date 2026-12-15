@@ -533,6 +533,18 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   bot tally draws its own spawns. A call after the load reseeds `rand()`
   only. From 2026-11-13 to 2026-12-01 the seed missed `holdrand`, and every
   seed of a tally played one spawn layout.
+- CoD1's lob probe keeps each bot's flights (`server/lob_memo.rs`) under a
+  key of everything a flight reads: the thrower's muzzle, origin, box,
+  velocity and grenade, the clip's links and placements, the base models.
+  A new input to anything it keeps (the arc's world legs, `throw_velocity`,
+  `predict_flight`, the clear test) goes in that key, or a kept flight
+  answers for a world that has moved. A submodel's entity number is not in
+  it: only the map spawn sets one, and a level or restart drops the memo.
+  The bodies, teammates and target are read fresh each ask. Only the last
+  two asks' throws are kept: a still thrower's moving target brings new
+  yaws every tick. A moving UO vehicle changes the placements and drops
+  every bot's flights: on a 60-bot mp_rhinevalley `dom` 383 of 667 asks
+  found the world moved.
 
 ## CoD1 1.1 and 1.5
 
@@ -1280,9 +1292,13 @@ otherwise.
 
 ### UO bots
 
-- A bot sprints only along `Follower::straight_run`: level, straight, no
-  jump, leap or risky edge. A sprint takes no weapon scale, so the graph's
-  190 is 304 there; a turn or a drop at that pace was never proved.
+- A bot sprints only along `Follower::straight_run`: level straights
+  that turn under 25 degrees into each other, no jump, leap or risky edge.
+  A straight under two grid steps, a jog to a parallel lane, is not judged:
+  judged, it read as a 45 degree corner once 240 units ran before it.
+  A sprint takes no weapon scale, so the graph's 190 is 304 there; a sharp
+  turn or a drop at that pace was never proved. The one sprint decision is
+  `Bot::is_sprint_leg`.
 - `bas` breaches delete a base's walls, so a bot test on a `bas` map runs a
   second graph build.
 - The move lets a standing body into mp_cassino's ledge patch where no

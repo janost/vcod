@@ -1074,12 +1074,10 @@ fn uo_tdm_game(seed: u64, vehicles: bool) {
             "a bot's own frag killed it ({mod_}): {k:?}"
         );
     }
-    // How many straight legs a game routes over rides the seed: 110 to 773
-    // bot-ticks over seeds 1-63 odd, 2.1% to 13.9% of the bot-ticks on
-    // foot out of a fight (4311 to 7122), seed 39 the low one; of those, a
-    // bot sprints the ones it has the breath for (77 to 100 per cent). The
-    // floor is a share, under the low seed, so a game that routes no leg
-    // at all fails and a short-legged seed does not.
+    // How many sprint legs a game routes over rides the seed, and of
+    // those a bot sprints the ones it has the breath for. The floor is a
+    // share, under the low seeds, so a game that routes no leg at all
+    // fails and a short-legged seed does not.
     assert!(
         legs * 100 >= foot,
         "only {legs} bot-ticks on sprint legs of {foot} on foot"

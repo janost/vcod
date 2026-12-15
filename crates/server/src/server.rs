@@ -37,6 +37,7 @@ mod console_cmds;
 mod follow_frame;
 mod frame;
 mod level;
+mod lob_memo;
 mod map_cycle;
 mod sim_ops;
 mod slots;
