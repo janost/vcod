@@ -271,13 +271,18 @@ pub(crate) const RETARGET_RATIO: f32 = 0.6;
 /// Whether `at` lies inside the sight cone `fov` degrees across about the
 /// view `view` (wire degrees, pitch down) from `eye`.
 pub(crate) fn in_sight_cone(eye: glam::Vec3, view: [f32; 3], at: glam::Vec3, fov: f32) -> bool {
+    fov >= 360.0
+        || (at - eye).normalize_or_zero().dot(view_forward(view)) >= (fov * 0.5).to_radians().cos()
+}
+
+/// The unit forward of the view `view` (wire degrees, pitch down).
+fn view_forward(view: [f32; 3]) -> glam::Vec3 {
     let [pitch, yaw, _] = view.map(f32::to_radians);
-    let forward = glam::Vec3::new(
+    glam::Vec3::new(
         pitch.cos() * yaw.cos(),
         pitch.cos() * yaw.sin(),
         -pitch.sin(),
-    );
-    fov >= 360.0 || (at - eye).normalize_or_zero().dot(forward) >= (fov * 0.5).to_radians().cos()
+    )
 }
 
 /// The enemy a bot fights from `order`, the candidates' (squared range,
@@ -350,6 +355,45 @@ pub(crate) struct Looker {
     pub(crate) fov: f32,
     pub(crate) tracked: Option<usize>,
     pub(crate) attacker: Option<usize>,
+    /// With [`Bot::eyes`] on, how a new enemy is spotted ([`eyes::spot`]).
+    pub(crate) eyes: Option<Eyes>,
+}
+
+/// A looker's eyes on: its spotting chance and what each refresh's draw
+/// is made of.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Eyes {
+    /// [`Skill::spot_base`].
+    pub(crate) base: u16,
+    /// The looker's slot and the refresh's sv_time, ms.
+    pub(crate) slot: usize,
+    pub(crate) now: i32,
+    /// The path's heading (a flat unit) while a side watch turns the view
+    /// off it: an enemy is as near the view as the nearer of the two.
+    /// None runs yet.
+    pub(crate) ahead: Option<glam::Vec3>,
+}
+
+/// Salts [`Eyes::draw`] apart from the other `posts::draw`s.
+const EYES_SALT: u32 = 0x6579_6500;
+
+impl Eyes {
+    /// The eyes of `bot` in `slot` at `now`: with [`Bot::eyes`] and
+    /// awareness on, else none, and every enemy in the cone is spotted.
+    pub(crate) fn of(bot: Option<&Bot>, slot: usize, now: i32) -> Option<Eyes> {
+        bot.filter(|b| b.eyes && b.aware).map(|b| Eyes {
+            base: b.skill.spot_base,
+            slot,
+            now,
+            ahead: None,
+        })
+    }
+
+    /// This refresh's draw for the enemy in `target`: a hash of the
+    /// looker, the time and the target, so threads draw as one.
+    fn draw(&self, target: usize) -> u32 {
+        (super::posts::draw(self.slot, self.now as u32, EYES_SALT ^ target as u32) >> 32) as u32
+    }
 }
 
 /// The target `bot` tracks while aware, and its sight cone; a slot with no
@@ -380,12 +424,17 @@ pub(crate) fn same_team(a: Option<i32>, b: Option<i32>) -> bool {
 /// [`SHOOT_RANGE`], the tracked one and the attacker wherever they stand
 /// and the rest inside the sight cone, nearest first and by slot on a tie,
 /// each aimed at where `clear` says the eye line reaches ([`aim_point`]).
+/// With `me.eyes`, one of the rest is a candidate only when spotted on this
+/// refresh ([`eyes::spot`], before its trace), and the one picked carries
+/// its reaction stretch ([`eyes::slow`]); a 360-degree view skips both.
 pub(crate) fn sight_enemy(
     me: &Looker,
     foes: impl IntoIterator<Item = Seen>,
     clear: impl Fn([f32; 3]) -> bool,
 ) -> Option<EnemyView> {
-    let mut candidates: Vec<(f32, glam::Vec3, EnemyView)> = Vec::new();
+    let looks = me.eyes.filter(|_| me.fov < 360.0);
+    let forward = looks.map(|_| view_forward(me.view));
+    let mut candidates: Vec<(f32, glam::Vec3, EnemyView, Option<eyes::Candidate>)> = Vec::new();
     for s in foes {
         let d = dist_sq(me.origin.into(), s.origin.into());
         if d > SHOOT_RANGE * SHOOT_RANGE {
@@ -396,6 +445,23 @@ pub(crate) fn sight_enemy(
         if !known && !in_sight_cone(me.eye, me.view, chest.into(), me.fov) {
             continue;
         }
+        let spotted = match (looks.filter(|_| !known), forward) {
+            (Some(e), Some(f)) => {
+                let c = eyes::Candidate::of(
+                    me.eye,
+                    f,
+                    e.ahead,
+                    chest.into(),
+                    s.view_height,
+                    s.velocity.into(),
+                );
+                if !eyes::spot(&c, me.fov, e.base, e.draw(s.slot)) {
+                    continue;
+                }
+                Some(c)
+            }
+            _ => None,
+        };
         candidates.push((
             d,
             s.eye,
@@ -404,17 +470,24 @@ pub(crate) fn sight_enemy(
                 origin: chest,
                 eye: (s.origin + glam::Vec3::Z * s.view_height).into(),
                 velocity: s.velocity,
+                slow: 0,
             },
+            spotted,
         ));
     }
     candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.slot.cmp(&b.2.slot)));
     let sighted = |i: usize| {
-        let (_, eye, e) = &candidates[i];
+        let (_, eye, e, _) = &candidates[i];
         let origin = aim_point(e.origin, (*eye).into(), &clear)?;
         Some(EnemyView { origin, ..*e })
     };
     let order: Vec<(f32, usize)> = candidates.iter().map(|c| (c.0, c.2.slot)).collect();
-    pick_enemy(&order, me.attacker, me.tracked, sighted)
+    let picked = pick_enemy(&order, me.attacker, me.tracked, sighted)?;
+    let slow = (candidates.iter())
+        .find(|c| c.2.slot == picked.slot)
+        .and_then(|(_, _, e, c)| Some(eyes::slow(c.as_ref()?, picked.origin != e.origin)))
+        .unwrap_or(0);
+    Some(EnemyView { slow, ..picked })
 }
 
 /// How long a bot keeps walking to one sidestep before it picks again.
@@ -651,6 +724,7 @@ mod tests {
             origin: [500.0, 0.0, 104.0],
             eye: [500.0, 0.0, 124.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -889,6 +963,7 @@ mod tests {
             origin: [0.0; 3],
             eye: [0.0; 3],
             velocity: [0.0; 3],
+            slow: 0,
         };
         // Slots 1, 2, 3 at 100, 200, 300 units; slot 3 out of sight.
         let order = [(1e4, 1), (4e4, 2), (9e4, 3)];
@@ -927,6 +1002,7 @@ mod tests {
             fov: 90.0,
             tracked: None,
             attacker,
+            eyes: None,
         };
         let pick = |me: &Looker, foes: Vec<Seen>| sight_enemy(me, foes, |_| true).map(|e| e.slot);
         let tie = vec![

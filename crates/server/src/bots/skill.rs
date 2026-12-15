@@ -141,6 +141,8 @@ impl Skill {
             open_reload: f(a.open_reload, b.open_reload),
             // Last of the integer fields: the draws before it keep their place.
             noise_turn_ticks: n(a.noise_turn_ticks, b.noise_turn_ticks),
+            // Rounded, not dithered: no draw moves.
+            spot_base: f(f32::from(a.spot_base), f32::from(b.spot_base)).round() as u16,
         }
     }
 
@@ -174,6 +176,7 @@ impl Skill {
                 peek_repeat: 0.6,
                 open_reload: 0.5,
                 noise_turn_ticks: 8,
+                spot_base: 100,
                 ..Skill::default()
             },
             1 => Skill::default(),
@@ -197,6 +200,7 @@ impl Skill {
                 hearing: 1.25,
                 fov_deg: 140.0,
                 walk_turn_deg: 30.0,
+                spot_base: 200,
                 ..Skill::default()
             },
             _ => Skill {
@@ -219,6 +223,7 @@ impl Skill {
                 hearing: 1.5,
                 fov_deg: 160.0,
                 walk_turn_deg: 36.0,
+                spot_base: 250,
                 ..Skill::default()
             },
         }

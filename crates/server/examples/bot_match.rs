@@ -54,10 +54,11 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=` and `STEPS=` turn on rules that are
-//! off by default; `POSTS=`, `DUCK=` and `PATROL=` are on unless set to
-//! `none`. On CoD2 and CoD4 a one-sided `STEPS=` keys the `sight` lines by
-//! arm (`steps`, `control`) instead of by team.
+//! allies'. `ESCORT=` to `NEAROUT=`, `STEPS=` and `EYES=` turn on rules
+//! that are off by default; `POSTS=`, `DUCK=` and `PATROL=` are on unless
+//! set to `none`. On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the
+//! `sight` lines by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead
+//! of by team.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.
@@ -383,6 +384,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "off",
         Kind::Arm,
         "enemy steps heard; off unless set",
+    ),
+    (
+        "EYES",
+        "off",
+        Kind::Arm,
+        "spotting by angle, size and motion; off unless set",
     ),
 ];
 
@@ -729,19 +736,19 @@ struct Opts {
     /// cover, retreat, team play, awareness, footwork, wariness, squad,
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
     /// route, hold, sprint, watch, close, nearout, posts, duck, patrol,
-    /// steps.
-    arms: [Arm; 26],
+    /// steps, eyes.
+    arms: [Arm; 27],
 }
 
-const FEATURES: [&str; 26] = [
+const FEATURES: [&str; 27] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
-    "watch", "close", "nearout", "posts", "duck", "patrol", "steps",
+    "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes",
 ];
-const ARMS: [&str; 26] = [
+const ARMS: [&str; 27] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
-    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS",
+    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -1070,19 +1077,31 @@ fn sight_team(team: &str) -> &str {
 }
 
 /// Their tally key, as those engines' `obj` lines are keyed: the team, or
-/// `dm` off one. Under a one-sided `STEPS=` the arm, as CoD1 keys its
-/// lines ([`Opts::arm`]): `steps` where it is on for the client in `slot`
-/// in `seed`'s match, else `control`.
+/// `dm` off one. Under a one-sided `STEPS=` or `EYES=` the arm, as CoD1
+/// keys its lines ([`Opts::arm`]): the one-sided features on for the
+/// client in `slot` in `seed`'s match (`steps`, `eyes`, `steps+eyes`),
+/// else `control`.
 fn sight_key(slot: usize, team: &str, dm: bool, seed: u64) -> String {
-    match Arm::given(knob("STEPS").ok().as_deref()) {
-        Some(a) if a.one_sided() => {
-            let on = a.on(arm_side(&slot.to_string(), team, dm), seed);
-            (if on { "steps" } else { "control" }).into()
-        }
-        _ => match sight_team(team) {
+    let side = arm_side(&slot.to_string(), team, dm);
+    let arms: Vec<(&str, Arm)> = [("STEPS", "steps"), ("EYES", "eyes")]
+        .into_iter()
+        .filter_map(|(k, f)| Some((f, Arm::given(knob(k).ok().as_deref())?)))
+        .filter(|(_, a)| a.one_sided())
+        .collect();
+    if arms.is_empty() {
+        return match sight_team(team) {
             "none" => "dm".into(),
             t => t.into(),
-        },
+        };
+    }
+    let on: Vec<&str> = (arms.iter())
+        .filter(|(_, a)| a.on(side, seed))
+        .map(|(f, _)| *f)
+        .collect();
+    if on.is_empty() {
+        "control".into()
+    } else {
+        on.join("+")
     }
 }
 
@@ -1100,6 +1119,23 @@ fn arm_steps<'a>(
     for (slot, bot) in bots {
         let side = arm_side(&slot.to_string(), bot.team(), dm);
         bot.steps = arm.on(side, seed);
+    }
+}
+
+/// `EYES=` on a CoD2 or CoD4 server's `bots`, as [`arm_steps`] sets
+/// `STEPS=`: unset, every bot keeps the default, off.
+fn arm_eyes<'a>(
+    bots: impl Iterator<Item = (&'a usize, &'a mut vcod_server::bots::Bot)>,
+    given: Option<&str>,
+    dm: bool,
+    seed: u64,
+) {
+    let Some(arm) = Arm::given(given) else {
+        return;
+    };
+    for (slot, bot) in bots {
+        let side = arm_side(&slot.to_string(), bot.team(), dm);
+        bot.eyes = arm.on(side, seed);
     }
 }
 
@@ -3017,6 +3053,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 duck,
                 patrol,
                 steps,
+                eyes,
             ] = o.arms;
             if cover != Arm::All {
                 sv.test_bot_cover(slot, cover.on(team, seed));
@@ -3091,6 +3128,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // Hearing steps, off until its flip.
             if given("STEPS") {
                 sv.test_bot_steps(slot, steps.on(team, seed));
+            }
+            // Spotting by angle, size and motion, off until its flip.
+            if given("EYES") {
+                sv.test_bot_eyes(slot, eyes.on(team, seed));
             }
             // The cover deal, the near-miss reaction and patrol: on unless set.
             if posts != Arm::All {
@@ -4881,6 +4922,12 @@ mod cod2 {
                 let dm = gametype == "dm";
                 crate::arm_steps(b.bots_mut().iter_mut(), given.as_deref(), dm, seed);
             }
+            // `EYES=`: spotting by angle, size and motion, off until its flip.
+            if let Some(b) = sv.bots_mut() {
+                let given = crate::knob("EYES").ok();
+                let dm = gametype == "dm";
+                crate::arm_eyes(b.bots_mut().iter_mut(), given.as_deref(), dm, seed);
+            }
             if restart > 0 && tick > 0 && tick % restart == 0 {
                 sv.core.console.push_back("map_restart".into());
             }
@@ -6150,6 +6197,12 @@ mod cod4 {
                 let dm = gametype == "dm";
                 crate::arm_steps(b.bots_mut().iter_mut(), given.as_deref(), dm, seed);
             }
+            // `EYES=`: spotting by angle, size and motion, off until its flip.
+            if let Some(b) = sv.bots_mut() {
+                let given = crate::knob("EYES").ok();
+                let dm = gametype == "dm";
+                crate::arm_eyes(b.bots_mut().iter_mut(), given.as_deref(), dm, seed);
+            }
             // The script's `map_restart` and `exitLevel` run off the
             // console, as `main.rs`'s loop drains it ahead of the frame.
             if leave.contains(&tick) {
@@ -6744,6 +6797,31 @@ mod tests {
         let mut b = bots();
         arm_steps(b.iter_mut(), Some("allies"), true, 3);
         assert!(!b[&1].steps && b[&2].steps, "dm: an even slot is allies'");
+    }
+
+    /// `EYES=` is off unless given, and given it sets every engine's bots
+    /// as `STEPS=` does.
+    #[test]
+    fn eyes_all_turns_the_arm_on() {
+        use super::{ARMS, Arm, FEATURES, KNOBS, arm_eyes};
+        use std::collections::BTreeMap;
+        use vcod_server::bots::Bot;
+        let i = ARMS.iter().position(|k| *k == "EYES").unwrap();
+        assert_eq!(FEATURES[i], "eyes");
+        assert!(KNOBS.iter().any(|k| k.0 == "EYES" && k.1 == "off"));
+        assert!(parse(&["EYES=all"]).is_ok() && parse(&["EYES=alt"]).is_ok());
+        let all = Arm::given(Some("all")).unwrap();
+        assert!(["axis", "allies", "none"].iter().all(|t| all.on(t, 1)));
+        let mut b = BTreeMap::from([
+            (1, Bot::new("axis", true, 1)),
+            (2, Bot::new("allies", true, 2)),
+        ]);
+        arm_eyes(b.iter_mut(), None, false, 1);
+        assert!(b.values().all(|b| !b.eyes), "off by default");
+        arm_eyes(b.iter_mut(), Some("alt"), false, 3);
+        assert!(b[&1].eyes && !b[&2].eyes, "axis on an odd seed");
+        arm_eyes(b.iter_mut(), Some("all"), false, 1);
+        assert!(b.values().all(|b| b.eyes));
     }
 
     #[test]

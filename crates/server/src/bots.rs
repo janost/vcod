@@ -68,9 +68,9 @@ use objective::{
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use sight::aim_point;
 pub(crate) use sight::{
-    HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit, foe,
-    frag_near, friend_in_line, gunfire, heard_step, held_sidestep, hurt_of, loudest, notices_frag,
-    read_ring, same_team, sight_enemy, step, tracked_and_fov, wreck_near,
+    Eyes, HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit,
+    foe, frag_near, friend_in_line, gunfire, heard_step, held_sidestep, hurt_of, loudest,
+    notices_frag, read_ring, same_team, sight_enemy, step, tracked_and_fov, wreck_near,
 };
 use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
@@ -193,6 +193,10 @@ pub struct Skill {
     pub open_reload: f32,
     /// Ticks a heard noise is kept before the walking view turns to it.
     pub noise_turn_ticks: u32,
+    /// The chance per mille a still, standing enemy near the edge of the
+    /// view is spotted on a sight refresh, before its size and motion
+    /// ([`eyes::spot`]); read only with [`Bot::eyes`] on.
+    pub spot_base: u16,
 }
 
 impl Default for Skill {
@@ -223,6 +227,7 @@ impl Default for Skill {
             peek_repeat: 0.0,
             open_reload: 0.0,
             noise_turn_ticks: 0,
+            spot_base: 150,
         }
     }
 }
@@ -346,6 +351,11 @@ pub struct Bot {
     pub steps: bool,
     /// The heard step's look under way.
     step_look: Option<StepLook>,
+    /// Spots an enemy at the edge of its view by chance, by its size and
+    /// its motion across the view, and reacts later to a small one or a
+    /// head alone ([`eyes::spot`], [`eyes::slow`]); off, every enemy in the
+    /// sight cone is spotted at once. A `bot_match` arm, off by default.
+    pub eyes: bool,
     /// The brain stood the body up on purpose this think ([`Bot::stand`]).
     stood: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
@@ -696,6 +706,7 @@ impl Bot {
             duck_look: None,
             steps: false,
             step_look: None,
+            eyes: false,
             stood: false,
             posts: true,
             patrol: true,
@@ -1647,6 +1658,7 @@ mod tests {
             origin: [100.0, 0.0, 124.0],
             eye: [100.0, 0.0, 124.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         (bot, v)
     }
@@ -1968,6 +1980,7 @@ mod tests {
             origin: [500.0, 0.0, 40.0],
             eye: [500.0, 0.0, 40.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
         v.dead = true;
@@ -1984,6 +1997,7 @@ mod tests {
             origin: at,
             eye: at,
             velocity,
+            slow: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -2032,6 +2046,7 @@ mod tests {
             origin: [300.0, 0.0, 40.0],
             eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
+            slow: 0,
         };
         bot.think(&v);
         bot.take_yell();
@@ -2127,6 +2142,7 @@ mod tests {
             origin: [1000.0, 1500.0, 64.0],
             eye: [1000.0, 1500.0, 64.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -2549,6 +2565,7 @@ mod tests {
             origin: [150.0, 0.0, 64.0],
             eye: [150.0, 0.0, 64.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -2655,6 +2672,7 @@ mod tests {
             origin: [900.0, 0.0, 64.0],
             eye: [900.0, 0.0, 64.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -2950,6 +2968,7 @@ mod tests {
             origin: [300.0, 0.0, 124.0],
             eye: [300.0, 0.0, 124.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         assert_eq!(bot.think(&v).weapon, 10, "the launcher came out");
         // The same enemy riding in the vehicle is the vehicle.

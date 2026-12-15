@@ -180,9 +180,10 @@ impl Bot {
 
     /// Keeps [`Bot::target`] in step with the server's enemy: a new slot is
     /// a new target, one out of sight for `forget_ticks` is dropped. A new
-    /// target starts with the full reaction delay and aim error, less for
-    /// one the bot let go of within `forget_ticks` (it keeps most of the
-    /// error it had) or one who just hit it.
+    /// target starts with the full reaction delay, stretched by its
+    /// [`EnemyView::slow`], and aim error, less for one the bot let go of
+    /// within `forget_ticks` (it keeps most of the error it had) or one who
+    /// just hit it.
     pub(super) fn track(&mut self, view: &BotView) {
         if let Some(p) = self.prior.as_mut() {
             p.2 += 1;
@@ -206,7 +207,9 @@ impl Bot {
             t.lost = 0;
             return;
         }
-        let full = self.skill.reaction_min + self.rand_below(self.skill.reaction_spread);
+        let full = self.skill.reaction_min
+            + self.rand_below(self.skill.reaction_spread)
+            + u32::from(e.slow);
         let again = self.prior.filter(|p| p.0 == e.slot && self.aware);
         let (react, error) = if let Some((_, error, _)) = again {
             (
@@ -927,6 +930,42 @@ mod tests {
         assert_eq!(t.error, bot.skill.error_start * HIT_BY_ERROR);
     }
 
+    /// A target seen by its eye alone ([`EnemyView::slow`] 4) stretches
+    /// the full delay by 4 ticks, before the third a known target takes
+    /// and the half the attacker does.
+    #[test]
+    fn an_eye_only_target_reacts_four_ticks_later() {
+        let react = |slow: u8, again: bool, hurt: bool| {
+            let (mut bot, mut v) = engaged(7);
+            bot.skill.reaction_min = 9;
+            if again {
+                bot.track(&v);
+                let mut other = v.clone();
+                other.enemy = Some(EnemyView {
+                    slot: 4,
+                    ..v.enemy.unwrap()
+                });
+                bot.track(&other);
+            }
+            if hurt {
+                v.hurt = Some(Hurt {
+                    slot: 3,
+                    ago_ms: 50,
+                    dir: [0.0, 1.0, 0.0],
+                });
+            }
+            v.enemy = Some(EnemyView {
+                slow,
+                ..v.enemy.unwrap()
+            });
+            bot.track(&v);
+            bot.target.as_ref().unwrap().react
+        };
+        assert_eq!((react(0, false, false), react(4, false, false)), (9, 13));
+        assert_eq!((react(0, true, false), react(4, true, false)), (3, 4));
+        assert_eq!((react(0, false, true), react(4, false, true)), (4, 6));
+    }
+
     /// Shot from behind by nobody in sight, the bot comes round toward
     /// where the round came from at its turn rate.
     #[test]
@@ -965,6 +1004,7 @@ mod tests {
             origin: [-500.0, 0.0, 124.0],
             eye: [-500.0, 0.0, 124.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         let step = 1.875 * bot.skill.turn_deg + 1.0;
         let mut yaw = 0.0f32;
@@ -1093,6 +1133,7 @@ mod tests {
                 origin: [900.0, 0.0, 124.0],
                 eye: [900.0, 0.0, 124.0],
                 velocity: [0.0; 3],
+                slow: 0,
             });
             v.friend_in_line = true;
             v.sidestep = Some([0.0, 64.0, 64.0]);
@@ -1120,6 +1161,7 @@ mod tests {
             origin: [900.0, 0.0, 124.0],
             eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         v.friend_in_line = true;
         v.sidestep = Some([40.0, 64.0, 64.0]);
@@ -1184,6 +1226,7 @@ mod tests {
                     origin: at,
                     eye: at,
                     velocity,
+                    slow: 0,
                 });
                 let (tp, ty) = aim_angles(&v, at);
                 let a = bot.think(&v).angles.map(|a| a as f32 / ANGLE2SHORT);
@@ -1234,6 +1277,7 @@ mod tests {
                 origin: at,
                 eye: at,
                 velocity: [0.0; 3],
+                slow: 0,
             });
             let (tp, ty) = aim_angles(&v, at);
             // The gun 2.5 cones off a view held on the chest.
@@ -1286,6 +1330,7 @@ mod tests {
                 origin: [dist, 0.0, 64.0],
                 eye: [dist, 0.0, 64.0],
                 velocity: [0.0; 3],
+                slow: 0,
             });
             (0..200).map(|_| bot.think(&v)).collect::<Vec<_>>()
         };
@@ -1312,6 +1357,7 @@ mod tests {
                 origin: [dist, 0.0, 64.0],
                 eye: [dist, 0.0, 64.0],
                 velocity: [0.0; 3],
+                slow: 0,
             });
             for &o in brink {
                 v.brink[o] = true;
@@ -1350,6 +1396,7 @@ mod tests {
             origin: [900.0, 0.0, 124.0],
             eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         for _ in 0..40 {
             let cmd = bot.think(&v);
@@ -1466,6 +1513,7 @@ mod tests {
             origin: [900.0, 0.0, 124.0],
             eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         let cmd = bot.think(&v);
         assert_eq!(cmd.weapon, 10);
@@ -1484,6 +1532,7 @@ mod tests {
             origin: [900.0, 0.0, 124.0],
             eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         assert!(bot.think(&v).buttons & BUTTON_ADS != 0, "no scope at 900");
     }
@@ -1521,6 +1570,7 @@ mod tests {
             origin: [2000.0, 0.0, 40.0],
             eye: [2000.0, 0.0, 40.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         assert!(
             !reloads(&mut Bot::new("allies", true, 1), &v),
@@ -1540,6 +1590,7 @@ mod tests {
             origin: [2000.0, 0.0, 40.0],
             eye: [2000.0, 0.0, 40.0],
             velocity: [0.0; 3],
+            slow: 0,
         });
         (0..200)
             .filter(|&seed| {
