@@ -4,6 +4,7 @@ mod animtimers_ab;
 mod blast_entity_uo_ab;
 mod bootstrap;
 mod bot_admin;
+mod bot_enemy_from;
 mod bot_objectives;
 mod bot_scenarios;
 mod bot_threads;
