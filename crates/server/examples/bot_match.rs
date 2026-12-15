@@ -5276,7 +5276,7 @@ mod cod2 {
                     .map(|x| super::LockBot {
                         slot: x.slot,
                         team: x.team.clone(),
-                        key: super::sight_key(x.slot, &x.team, gametype == "dm", seed),
+                        key: arms.key(x.slot, &x.team, gametype == "dm", seed),
                         why: x.why,
                     })
                     .collect();
@@ -6552,7 +6552,7 @@ mod cod4 {
                     .map(|x| super::LockBot {
                         slot: x.slot,
                         team: x.team.clone(),
-                        key: super::sight_key(x.slot, &x.team, gametype == "dm", seed),
+                        key: arms.key(x.slot, &x.team, gametype == "dm", seed),
                         why: x.why,
                     })
                     .collect();
