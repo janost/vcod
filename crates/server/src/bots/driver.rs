@@ -1684,6 +1684,13 @@ fn pass<W: BotWorld>(w: &mut W) {
         {
             view.wall_ahead = wall_probe(w, slot, plan.walls);
         }
+        if w.driver()
+            .bots
+            .get(&slot)
+            .is_some_and(|b| b.reads_watch_walls(&view))
+        {
+            view.watch_walls = watch_wall_probe(w, slot);
+        }
         if W::HOLDS_LADDER_HEADS && view.enemy.is_some() {
             view.brink = brink_probe(w, slot);
         }
@@ -2172,6 +2179,21 @@ fn wall_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Walled>) -> [bool
         Probes::keep(&mut w.driver().probes.borrow_mut().walls, k, d);
     }
     d
+}
+
+/// [`BotView::watch_walls`] for the body in `slot`: per octant, whether
+/// [`crate::nav::wall_within`] meets a wall within
+/// [`super::walk::WATCH_WALL`], standing on the ground off a ladder.
+fn watch_wall_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
+    let standing = w.body(slot).filter(|b| b.on_ground && !b.on_ladder);
+    let (Some(body), Some(world)) = (standing, w.world()) else {
+        return [false; 8];
+    };
+    std::array::from_fn(|i| {
+        let (s, c) = (i as f32 * 45.0).to_radians().sin_cos();
+        let dir = Vec3::new(c, s, 0.0);
+        crate::nav::wall_within(&world.collision, body.origin, dir, super::walk::WATCH_WALL)
+    })
 }
 
 /// [`wall_probe`]'s eight headings from `feet`.

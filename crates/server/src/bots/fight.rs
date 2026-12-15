@@ -963,6 +963,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [-500.0, 0.0, 124.0],
+            eye: [-500.0, 0.0, 124.0],
             velocity: [0.0; 3],
         });
         let step = 1.875 * bot.skill.turn_deg + 1.0;
@@ -1090,6 +1091,7 @@ mod tests {
             v.enemy = Some(EnemyView {
                 slot: 3,
                 origin: [900.0, 0.0, 124.0],
+                eye: [900.0, 0.0, 124.0],
                 velocity: [0.0; 3],
             });
             v.friend_in_line = true;
@@ -1116,6 +1118,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [900.0, 0.0, 124.0],
+            eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
         });
         v.friend_in_line = true;
@@ -1179,6 +1182,7 @@ mod tests {
                 v.enemy = Some(EnemyView {
                     slot: 3,
                     origin: at,
+                    eye: at,
                     velocity,
                 });
                 let (tp, ty) = aim_angles(&v, at);
@@ -1228,6 +1232,7 @@ mod tests {
             v.enemy = Some(EnemyView {
                 slot: 3,
                 origin: at,
+                eye: at,
                 velocity: [0.0; 3],
             });
             let (tp, ty) = aim_angles(&v, at);
@@ -1279,6 +1284,7 @@ mod tests {
             v.enemy = Some(EnemyView {
                 slot: 3,
                 origin: [dist, 0.0, 64.0],
+                eye: [dist, 0.0, 64.0],
                 velocity: [0.0; 3],
             });
             (0..200).map(|_| bot.think(&v)).collect::<Vec<_>>()
@@ -1304,6 +1310,7 @@ mod tests {
             v.enemy = Some(EnemyView {
                 slot: 3,
                 origin: [dist, 0.0, 64.0],
+                eye: [dist, 0.0, 64.0],
                 velocity: [0.0; 3],
             });
             for &o in brink {
@@ -1341,6 +1348,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [900.0, 0.0, 124.0],
+            eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
         });
         for _ in 0..40 {
@@ -1456,6 +1464,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [900.0, 0.0, 124.0],
+            eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
         });
         let cmd = bot.think(&v);
@@ -1473,6 +1482,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [900.0, 0.0, 124.0],
+            eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
         });
         assert!(bot.think(&v).buttons & BUTTON_ADS != 0, "no scope at 900");
@@ -1509,6 +1519,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [2000.0, 0.0, 40.0],
+            eye: [2000.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         assert!(
@@ -1527,6 +1538,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [2000.0, 0.0, 40.0],
+            eye: [2000.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         (0..200)

@@ -184,11 +184,16 @@ const WALL_NEAR: f32 = 4.0;
 /// the flat unit vector `dir`, square enough that it pins rather than
 /// slides ([`GRAZE`]). [`drop_ahead`] reads such a heading as no drop.
 pub(crate) fn wall_ahead(world: &CollisionWorld, p: Vec3, dir: Vec3) -> bool {
+    wall_within(world, p, dir, WALL_NEAR)
+}
+
+/// [`wall_ahead`]'s test out to `reach` along `dir`.
+pub(crate) fn wall_within(world: &CollisionWorld, p: Vec3, dir: Vec3, reach: f32) -> bool {
     use vcod_common::pmove::{HALF_WIDTH, STEPSIZE, Stance};
     let mins = Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0);
     let maxs = Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height() - STEPSIZE);
     let up = p + Vec3::Z * STEPSIZE;
-    let t = world.box_trace(up, up + dir * WALL_NEAR, mins, maxs);
+    let t = world.box_trace(up, up + dir * reach, mins, maxs);
     t.startsolid || (t.fraction < 1.0 && dir.dot(t.normal.truncate().extend(0.0)) <= -GRAZE)
 }
 

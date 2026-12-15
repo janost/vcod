@@ -16,6 +16,11 @@ pub(crate) const FLEE_WAIT: f32 = FLEE_REACH + 128.0;
 const EASE_KEY: f32 = 0.5;
 /// A guard on its post looks this far either side of its objective, degrees.
 pub(super) const WATCH_DEG: i32 = 60;
+/// A guard's look that meets a wall within this many units
+/// ([`BotView::watch_walls`]) is drawn again, up to [`WATCH_DRAWS`] draws
+/// in all; then it takes the post's look.
+pub const WATCH_WALL: f32 = 128.0;
+const WATCH_DRAWS: u32 = 3;
 /// On patrol a guard watches its post's look this many ticks (least,
 /// most: 2 to 6 s), and glances instead on [`GLANCE_PER_MILLE`] of the
 /// draws, for [`GLANCE_TICKS`] (1 to 2.5 s): glances fill about 30% of
@@ -157,6 +162,7 @@ impl Bot {
                 .map_or(ThrowFor::Spot, |e| ThrowFor::Enemy(e.slot));
             cmd.angles = self.lob_angles(view);
             cmd.weapon = g;
+            self.view_owned = true;
             return cmd;
         }
         // A held room's frag waits on a body at rest: with a lob found the
@@ -177,6 +183,7 @@ impl Bot {
                 self.room_thrown = Some(at);
             }
             cmd.angles = self.lob_angles(view);
+            self.view_owned = true;
             return cmd;
         }
 
@@ -268,7 +275,8 @@ impl Bot {
             // outranks it, as it does the standing watch.
             _ if watching.is_some() => {
                 let yaw = watching.map_or(self.heading, |p| self.patrol_watch(view, &p));
-                (0.0, self.duck_watch().unwrap_or(yaw), 0)
+                let duck = self.duck_watch().map(|d| self.stand_turn(view, d));
+                (0.0, duck.unwrap_or(yaw), 0)
             }
             _ if standing => {
                 if self.heading_ticks == 0 {
@@ -279,7 +287,8 @@ impl Bot {
                 } else {
                     self.heading_ticks -= 1;
                 }
-                (0.0, self.duck_watch().unwrap_or(self.heading), 0)
+                let want = self.duck_watch().unwrap_or(self.heading);
+                (0.0, self.stand_turn(view, want), 0)
             }
             Some(w) if self.unstick_ticks == 0 => {
                 let (pitch, yaw, forward, right) = self.steer(view, w);
@@ -320,7 +329,18 @@ impl Bot {
                 } else {
                     self.heading_ticks -= 1;
                 }
-                (0.0, self.heading, 127)
+                // A wander's view comes round to a new heading at the
+                // walking rate, the keys on the heading meanwhile. A stuck
+                // spell takes its heading at once: turned keys back and
+                // strafe at retail's 0.7 and 0.8, and mp_arnhem's stair
+                // foot at (4, 2044) held a spell under them.
+                if spell {
+                    (0.0, self.heading, 127)
+                } else {
+                    let (forward, right, yaw) = self.walk_turn(view, self.heading);
+                    cmd.right = right;
+                    (0.0, yaw, forward)
+                }
             }
         };
         // A spell's end starts the stall window afresh: one straddling the
@@ -357,12 +377,20 @@ impl Bot {
             && pitch == 0.0
             && forward == 127
             && let Some(r) = self.recall
+            && r.look != Some(0)
             && (r.seen
                 || self.skill.noise_ticks.saturating_sub(r.ticks) >= self.skill.noise_turn_ticks)
             && dist_sq(view.origin, r.at) < SHOOT_RANGE * SHOOT_RANGE
             && !sprints_on(&r)
         {
-            let (tp, ty) = aim_angles(view, r.at);
+            // The look lasts a draw of [`RECALL_LOOK_TICKS`], not the
+            // memory: `remember` runs it down.
+            if r.look.is_none() {
+                let (lo, hi) = RECALL_LOOK_TICKS;
+                let n = lo + self.rand() as u32 % (hi - lo + 1);
+                self.recall = Some(Recall { look: Some(n), ..r });
+            }
+            let (tp, ty) = aim_angles(view, r.eye);
             let look = self.turn_toward(view, [tp, ty]);
             // The path heading relative to the view, counter-clockwise.
             (forward, cmd.right) = full_keys(yaw_diff(yaw, look[1]).to_radians());
@@ -535,10 +563,24 @@ impl Bot {
         // heading at `walk_turn_deg` a tick and the keys keep the body on
         // the heading meanwhile. A climb, a back down, a jump, a run off a
         // drop and a leap's or a creep's foot keep the view the walk that
-        // proved them had. Handed back from a
-        // view something else owned, the view takes the heading at once:
-        // brought round from the threat, a bot leaving its cover saw the
-        // same enemy again and dug back in.
+        // proved them had. A view an owner let go (a fight, a look at a
+        // spot, a throw) comes round the same way (`handing_back`); taken
+        // in one tick, the crosshair jumped off the enemy onto the path.
+        // On a mantle edge or a UO sprint leg it takes the heading at once:
+        // pmove offers the climb only to a view on the wall, and turned
+        // keys never start the sprint.
+        self.handing_back |= self.view_owned;
+        let sprint_ready = view
+            .fatigue
+            .is_some_and(|f| view.sprinting || f >= SPRINT_FRESH)
+            && view.sprint_room
+                >= if view.sprinting {
+                    SPRINT_TAIL
+                } else {
+                    SPRINT_ROOM
+                }
+            && (view.enemy.is_none() || self.flees(view));
+        let path_now = self.handing_back && (view.mantle || sprint_ready);
         if steering
             && view.on_ground
             && !view.on_ladder
@@ -553,9 +595,13 @@ impl Bot {
             && self.pushed_off.is_none()
             && self.unpin.is_none()
             && !self.creep.creeping()
-            && !self.view_owned
+            && !path_now
         {
+            let want = yaw;
             (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
+            self.handing_back &= yaw != want;
+        } else {
+            self.handing_back = false;
         }
         let walked = [pitch, yaw];
         // On the ground the keys are cut to the graph's pace: its walks ran
@@ -944,14 +990,30 @@ impl Bot {
                 .is_some_and(|c| retreat::at_cover(view.origin, c))
     }
 
+    /// Whether this tick's [`Self::think`] can draw a guard's look
+    /// ([`Self::watch_heading`]), the one reader of
+    /// [`BotView::watch_walls`]: a tick [`Self::reads_walls`] names with
+    /// the held heading run out.
+    pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
+        self.heading_ticks == 0 && self.reads_walls(view)
+    }
+
     /// A guard's look from its post: toward `look`, the objective, up to
-    /// [`WATCH_DEG`] either side, held as a wander heading is.
+    /// [`WATCH_DEG`] either side, held as a wander heading is. One into a
+    /// wall is drawn again; after [`WATCH_DRAWS`] it is `look` itself.
     fn watch_heading(&mut self, view: &BotView, look: [f32; 3]) {
         let toward = (look[1] - view.origin[1])
             .atan2(look[0] - view.origin[0])
             .to_degrees();
-        let off = (self.rand() % (2 * WATCH_DEG + 1)) as f32 - WATCH_DEG as f32;
-        self.heading = (toward + off).rem_euclid(360.0);
+        let mut heading = toward;
+        for _ in 0..WATCH_DRAWS {
+            let off = (self.rand() % (2 * WATCH_DEG + 1)) as f32 - WATCH_DEG as f32;
+            if !view.watch_walls[octant(toward + off)] {
+                heading = toward + off;
+                break;
+            }
+        }
+        self.heading = heading.rem_euclid(360.0);
         self.heading_ticks = 40 + (self.rand() % 40) as u32;
         self.restart_stall(view.origin);
     }
@@ -1001,9 +1063,16 @@ impl Bot {
             }
         };
         self.watch = Some(w);
+        self.stand_turn(view, w.yaw)
+    }
+
+    /// A standing view one tick on toward `want`, at most
+    /// [`Skill::walk_turn_deg`]: a new heading or watch is turned to, not
+    /// taken in one tick.
+    fn stand_turn(&self, view: &BotView, want: f32) -> f32 {
         let cur = view.view[1];
         let most = self.skill.walk_turn_deg;
-        (cur + yaw_diff(w.yaw, cur).clamp(-most, most)).rem_euclid(360.0)
+        (cur + yaw_diff(want, cur).clamp(-most, most)).rem_euclid(360.0)
     }
 
     /// A fresh wander heading, and a new stall baseline to measure it by.
@@ -1197,7 +1266,15 @@ mod tests {
     #[test]
     fn a_wandering_bot_runs_forward_carrying_the_held_weapon() {
         let mut bot = Bot::new("allies", false, 1);
-        let cmd = bot.think(&view());
+        let mut v = view();
+        let mut cmd = bot.think(&v);
+        // Turned round to the heading, the keys run straight ahead. The
+        // body runs on: no stall picks another.
+        for _ in 0..10 {
+            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+            bot.restart_stall(v.origin);
+            cmd = bot.think(&v);
+        }
         assert_eq!(cmd.forward, 127, "the wander holds forward");
         assert_eq!(cmd.weapon, 10, "the cmd carries the held weapon byte");
         assert_eq!(cmd.buttons, 0, "nothing is pressed without an enemy");
@@ -1208,18 +1285,19 @@ mod tests {
     fn a_stalled_heading_is_swapped_for_a_new_one() {
         let mut bot = Bot::new("allies", false, 1);
         let v = view();
-        let first = bot.think(&v).angles[1];
+        bot.think(&v);
+        let first = bot.heading;
         // Grinding into a wall: ten ticks without moving off the stall spot.
-        for _ in 0..20 {
+        for _ in 0..21 {
             bot.think(&v);
         }
-        let after = bot.think(&v).angles[1];
+        let after = bot.heading;
         assert_ne!(first, after, "a bot that cannot move keeps one heading");
         // And the new heading eventually turns again too.
-        for _ in 0..40 {
+        for _ in 0..41 {
             bot.think(&v);
         }
-        assert_ne!(after, bot.think(&v).angles[1], "the stall swap is not once");
+        assert_ne!(after, bot.heading, "the stall swap is not once");
     }
 
     #[test]
@@ -1252,7 +1330,10 @@ mod tests {
                 "seed {seed}: heading {}",
                 bot.heading
             );
-            assert_eq!(cmd.forward, 127);
+            assert_eq!(
+                cmd.forward.unsigned_abs().max(cmd.right.unsigned_abs()),
+                127
+            );
             // A hazard turns up in front: the next tick picks again.
             v.hazard_ahead = [false; 8];
             v.hazard_ahead[6] = true;
@@ -1313,34 +1394,149 @@ mod tests {
         assert_eq!(ticks, (90.0 / most).ceil() as i32);
     }
 
-    /// A view a fight owned is handed back to the walk at once: the first
-    /// walking tick after it faces the path, and the limit runs again
-    /// from the tick after.
-    #[test]
-    fn the_walking_view_takes_the_path_at_once_after_a_fight() {
+    /// A shooting bot that fought an enemy east with its waypoint north,
+    /// the enemy then out of sight and mind so nothing else owns the view.
+    fn released() -> (Bot, BotView) {
         let (mut bot, mut v) = engaged(1);
-        // Enemy east, waypoint north, the view on the enemy.
         v.waypoint = Some([0.0, 100.0, 64.0]);
         bot.think(&v);
         bot.think(&v);
-        // Out of sight, and out of mind, so nothing else owns the view.
         v.enemy = None;
         bot.skill.forget_ticks = 0;
         bot.disengage();
         bot.prior = None;
         bot.recall = None;
+        (bot, v)
+    }
+
+    /// A view a fight let go comes back to the path at `walk_turn_deg` a
+    /// tick, the keys running the path all along, and the hand-back ends
+    /// once the view faces it.
+    #[test]
+    fn a_released_view_turns_back_at_the_walk_rate() {
+        let (mut bot, mut v) = released();
+        let most = bot.skill.walk_turn_deg;
         let yaw = |c: &UserCmd| c.angles[1] as f32 / ANGLE2SHORT;
+        let mut ticks = 0;
+        loop {
+            let cmd = bot.think(&v);
+            let turn = yaw_diff(yaw(&cmd), v.view[1]);
+            assert!(turn.abs() <= most + 0.01, "turned {turn}");
+            let way = yaw(&cmd) + (-(cmd.right as f32)).atan2(cmd.forward as f32).to_degrees();
+            assert!(yaw_diff(way, 90.0).abs() < 1.0, "keys run at {way}");
+            v.view[1] = yaw(&cmd);
+            ticks += 1;
+            if yaw_diff(yaw(&cmd), 90.0).abs() < 0.01 {
+                assert!(!bot.handing_back);
+                break;
+            }
+            assert!(bot.handing_back, "tick {ticks}");
+            assert!(ticks < 10);
+        }
+        assert_eq!(ticks, (90.0 / most).ceil() as i32);
+    }
+
+    /// On a jump edge the walk needs the view on its path: a released view
+    /// takes it at once.
+    #[test]
+    fn a_jump_edge_takes_the_path_view_at_once() {
+        let (mut bot, mut v) = released();
+        v.jump = true;
         let cmd = bot.think(&v);
-        assert!(yaw_diff(yaw(&cmd), 90.0).abs() < 0.01, "yaw {}", yaw(&cmd));
-        v.view[1] = yaw(&cmd);
-        // The path turns south-east: the limit is back.
-        v.waypoint = Some([100.0, -100.0, 64.0]);
-        let cmd = bot.think(&v);
-        let turn = yaw_diff(yaw(&cmd), v.view[1]).abs();
+        let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
+        assert!(yaw_diff(yaw, 90.0).abs() < 0.01, "yaw {yaw}");
+        assert!(!bot.handing_back);
+    }
+
+    /// A standing bot turns to a new heading at `walk_turn_deg` a tick.
+    #[test]
+    fn a_new_standing_heading_is_turned_to() {
+        let mut far = 0;
+        for seed in 1..=20 {
+            let mut bot = Bot::new("allies", false, seed);
+            let mut v = view();
+            v.deployed = true;
+            let most = bot.skill.walk_turn_deg;
+            let mut ticks = 0;
+            loop {
+                let yaw = bot.think(&v).angles[1] as f32 / ANGLE2SHORT;
+                let turn = yaw_diff(yaw, v.view[1]);
+                assert!(turn.abs() <= most + 0.01, "seed {seed}: turned {turn}");
+                v.view[1] = yaw;
+                ticks += 1;
+                if yaw_diff(yaw, bot.heading).abs() < 0.01 {
+                    break;
+                }
+                assert!(ticks < 10, "seed {seed}");
+            }
+            far += u32::from(ticks > 1);
+        }
         assert!(
-            (turn - bot.skill.walk_turn_deg).abs() < 0.01,
-            "turned {turn}"
+            far > 10,
+            "only {far} of 20 headings were past a tick's turn"
         );
+    }
+
+    /// A wander's new heading is turned to at the walking rate while the
+    /// keys run the body along it from the first tick.
+    #[test]
+    fn a_new_wander_heading_is_walked_round_to() {
+        let mut far = 0;
+        for seed in 1..=20 {
+            let mut bot = Bot::new("allies", false, seed);
+            let mut v = view();
+            let most = bot.skill.walk_turn_deg;
+            let mut ticks = 0;
+            loop {
+                let cmd = bot.think(&v);
+                let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
+                let turn = yaw_diff(yaw, v.view[1]);
+                assert!(turn.abs() <= most + 0.01, "seed {seed}: turned {turn}");
+                // The keys' heading, counter-clockwise off the view.
+                let keys = (-f32::from(cmd.right)).atan2(f32::from(cmd.forward));
+                let run = yaw + keys.to_degrees();
+                assert!(
+                    yaw_diff(run, bot.heading).abs() < 1.0,
+                    "seed {seed}: runs {run}, heading {}",
+                    bot.heading
+                );
+                v.view[1] = yaw;
+                ticks += 1;
+                if yaw_diff(yaw, bot.heading).abs() < 0.01 {
+                    break;
+                }
+                assert!(ticks < 10, "seed {seed}");
+            }
+            far += u32::from(ticks > 1);
+        }
+        assert!(
+            far > 10,
+            "only {far} of 20 headings were past a tick's turn"
+        );
+    }
+
+    /// A guard's look drawn into a wall within [`WATCH_WALL`] is drawn
+    /// again, and boxed in by walls it takes the post's look.
+    #[test]
+    fn a_watch_heading_into_a_wall_is_drawn_again() {
+        let look = [500.0, 0.0, 64.0];
+        let mut redrawn = 0;
+        for seed in 1..=40 {
+            let mut v = view();
+            v.watch_walls[1] = true;
+            v.watch_walls[7] = true;
+            let mut bot = Bot::new("allies", false, seed);
+            bot.watch_heading(&v, look);
+            assert_eq!(octant(bot.heading), 0, "seed {seed}: {}", bot.heading);
+            let mut open = Bot::new("allies", false, seed);
+            open.watch_heading(&view(), look);
+            redrawn += u32::from(octant(open.heading) != 0);
+            v.watch_walls = [true; 8];
+            let mut boxed = Bot::new("allies", false, seed);
+            boxed.watch_heading(&v, look);
+            assert_eq!(boxed.heading, 0.0, "seed {seed}");
+        }
+        assert!(redrawn > 10, "only {redrawn} of 40 first draws met a wall");
     }
 
     /// On UO a bot sprints a long straight leg with breath to spare, at
@@ -1388,8 +1584,10 @@ mod tests {
             let mut bot = Bot::new("allies", true, 1);
             bot.recall = Some(Recall {
                 at,
+                eye: at,
                 ticks: 100,
                 seen: true,
+                look: None,
             });
             bot.think(&v)
         };
@@ -1412,9 +1610,11 @@ mod tests {
         bot.skill = Skill::level(level);
         bot.recall = Some(Recall {
             at: [300.0, -300.0, 64.0],
+            eye: [300.0, -300.0, 64.0],
             // `remember` ages the spot a tick before the walk reads it.
             ticks: bot.skill.noise_ticks - age + 1,
             seen: false,
+            look: None,
         });
         bot.think(&v).right != 0
     }
@@ -1444,8 +1644,10 @@ mod tests {
             let mut bot = Bot::new("allies", true, 1);
             bot.recall = Some(Recall {
                 at: [300.0, -300.0, 64.0],
+                eye: [300.0, -300.0, 64.0],
                 ticks: 100,
                 seen: true,
+                look: None,
             });
             bot.think(v)
         };
@@ -1466,8 +1668,10 @@ mod tests {
             let mut bot = Bot::new("allies", true, 1);
             bot.recall = Some(Recall {
                 at: [300.0, -300.0, 64.0],
+                eye: [300.0, -300.0, 64.0],
                 ticks: 100,
                 seen: true,
+                look: None,
             });
             bot.think(v)
         };
@@ -1490,8 +1694,10 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         bot.recall = Some(Recall {
             at: [300.0, -300.0, 64.0],
+            eye: [300.0, -300.0, 64.0],
             ticks: 100,
             seen: true,
+            look: None,
         });
         let cmd = bot.think(&v);
         // The keys in the world: the view's yaw turned by the keys' angle.
@@ -2864,6 +3070,7 @@ mod tests {
                 v.enemy = Some(EnemyView {
                     slot: 3,
                     origin: [3000.0, 3000.0, 64.0],
+                    eye: [3000.0, 3000.0, 64.0],
                     velocity: [0.0; 3],
                 });
             }

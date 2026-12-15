@@ -64,12 +64,12 @@ use objective::{
     CAREFUL_CROUCH, DRY_TICKS, ObjTarget, Objective, PLAYER_HEIGHT, SHORT_GAIN, SHORT_TICKS,
     SHUN_TICKS, SITE_MARGIN,
 };
-use sight::Recall;
 pub(crate) use sight::{
     HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit, fired,
     foe, frag_near, friend_in_line, gunfire, held_sidestep, hurt_of, loudest, notices_frag,
     same_team, sight_enemy, tracked_and_fov, wreck_near,
 };
+use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
 pub use state::BotState;
 pub(crate) use view::Breach;
@@ -424,9 +424,12 @@ pub struct Bot {
     /// The same for a remembered or heard spot ([`Bot::track_recall`]).
     recall_short: Option<([f32; 3], f32, u32)>,
     /// The last think's view was set by a fight, a hurt look, a cover
-    /// peek, a recalled spot or a retreat, not the walk: the walking
-    /// view takes the path's heading at once ([`Bot::walk_turn`]).
+    /// peek, a recalled spot, a throw or a retreat, not the walk.
     view_owned: bool,
+    /// The walking view is on its way back to the path's heading at
+    /// `walk_turn_deg` a tick since an owner let it go ([`Bot::view_owned`]),
+    /// until it faces the heading or the walk takes it there at once.
+    handing_back: bool,
     /// Ticks since the body was last on the rungs, and whether the spell
     /// under way began within [`RUNG_GRACE`] of them.
     rungs_ago: u32,
@@ -683,6 +686,7 @@ impl Bot {
             heal_short: None,
             recall_short: None,
             view_owned: false,
+            handing_back: false,
             rungs_ago: u32::MAX,
             recentring: false,
             rung_spell: false,
@@ -1329,6 +1333,7 @@ impl Bot {
         };
         let yaw = (staged.angles[1] + view.delta_angles[1]) as f32 / ANGLE2SHORT;
         self.flee(view, &mut staged, yaw);
+        self.view_owned = true;
         staged
     }
 
@@ -1498,6 +1503,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [100.0, 0.0, 124.0],
+            eye: [100.0, 0.0, 124.0],
             velocity: [0.0; 3],
         });
         (bot, v)
@@ -1727,6 +1733,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [500.0, 0.0, 40.0],
+            eye: [500.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
@@ -1742,6 +1749,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: at,
+            eye: at,
             velocity,
         });
         bot.think(&v);
@@ -1789,6 +1797,7 @@ mod tests {
         let at = |slot| EnemyView {
             slot,
             origin: [300.0, 0.0, 40.0],
+            eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
         };
         bot.think(&v);
@@ -1883,6 +1892,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [1000.0, 1500.0, 64.0],
+            eye: [1000.0, 1500.0, 64.0],
             velocity: [0.0; 3],
         });
         bot.think(&v);
@@ -2034,6 +2044,8 @@ mod tests {
     fn a_bas_tank_driver_shells_a_standing_base() {
         let mut bot = Bot::new("allies", false, 1);
         let mut v = shelling(true);
+        // Facing the target: a seat's view turns at `turn_deg` a tick.
+        v.view = [0.0; 3];
         assert_eq!(bot.goal(&v), Goal::To([2000.0, 0.0, 0.0]));
         assert_eq!(bot.think(&v).forward, 127, "drives on");
 
@@ -2302,6 +2314,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [150.0, 0.0, 64.0],
+            eye: [150.0, 0.0, 64.0],
             velocity: [0.0; 3],
         });
         bot.think(&v);
@@ -2407,6 +2420,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [900.0, 0.0, 64.0],
+            eye: [900.0, 0.0, 64.0],
             velocity: [0.0; 3],
         });
         bot.think(&v);
@@ -2701,6 +2715,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [300.0, 0.0, 124.0],
+            eye: [300.0, 0.0, 124.0],
             velocity: [0.0; 3],
         });
         assert_eq!(bot.think(&v).weapon, 10, "the launcher came out");
@@ -2727,6 +2742,8 @@ mod tests {
         let mut bot = steady();
         bot.skill.reaction_min = 4;
         let mut v = driving(Crowd::default());
+        // Facing the target: a seat's view turns at `turn_deg` a tick.
+        v.view = [0.0; 3];
         let at = [1500.0, 0.0, 100.0];
         v.armor = Some(ArmorView {
             num: 90,
@@ -2776,6 +2793,8 @@ mod tests {
     fn a_tank_gun_aims_at_a_hull_from_the_chase_camera() {
         let mut bot = steady();
         let mut v = shelling(true);
+        // Facing the target: a seat's view turns at `turn_deg` a tick.
+        v.view = [0.0; 3];
         let at = [1500.0, 300.0, 100.0];
         v.armor = Some(ArmorView {
             num: 90,
@@ -2801,6 +2820,8 @@ mod tests {
     fn a_tank_gun_with_no_line_on_an_enemy_hull_holds_its_fire() {
         let mut bot = steady();
         let mut v = driving(Crowd::default());
+        // Facing the target: a seat's view turns at `turn_deg` a tick.
+        v.view = [0.0; 3];
         v.armor = Some(ArmorView {
             num: 90,
             centre: [1500.0, 300.0, 100.0],

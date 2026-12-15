@@ -325,6 +325,7 @@ pub(crate) fn sight_enemy(
             EnemyView {
                 slot: s.slot,
                 origin: chest,
+                eye: (s.origin + glam::Vec3::Z * s.view_height).into(),
                 velocity: s.velocity,
             },
         ));
@@ -406,11 +407,23 @@ pub(crate) fn loudest(
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Recall {
     pub(super) at: [f32; 3],
+    /// Where the walk's look at it aims: a seen enemy's eye there (its
+    /// feet plus the view height it had), a noise's own point.
+    pub(super) eye: [f32; 3],
     /// Ticks before it is dropped.
     pub(super) ticks: u32,
     /// A seen enemy's spot; a noise does not replace it.
     pub(super) seen: bool,
+    /// Ticks left of the walk's look at it, drawn from
+    /// [`RECALL_LOOK_TICKS`] when the look starts: the memory and its
+    /// chase outlast it.
+    pub(super) look: Option<u32>,
 }
+
+/// The ticks a walk's look at one remembered or heard spot lasts, least
+/// and most (2 to 4 s). Held for the whole memory, the view rested on a
+/// spot through walls for up to 15 s.
+pub(super) const RECALL_LOOK_TICKS: (u32, u32) = (40, 80);
 
 impl Bot {
     /// The remembered spot not yet reached, else this tick's noise. The same
@@ -479,13 +492,16 @@ impl Bot {
             let lead = |i: usize| e.origin[i] + e.velocity[i] * MEMORY_LEAD_S;
             self.recall = Some(Recall {
                 at: [lead(0), lead(1), e.origin[2]],
+                eye: [lead(0), lead(1), e.eye[2]],
                 ticks: self.skill.memory_ticks,
                 seen: true,
+                look: None,
             });
             return;
         }
         if let Some(r) = self.recall.as_mut() {
             r.ticks = r.ticks.saturating_sub(1);
+            r.look = r.look.map(|n| n.saturating_sub(1));
         }
         let hunted = self.hunt_arrived(view);
         self.hunts += u32::from(hunted);
@@ -507,8 +523,10 @@ impl Bot {
         {
             self.recall = Some(Recall {
                 at,
+                eye: at,
                 ticks: self.skill.noise_ticks,
                 seen: false,
+                look: None,
             });
         }
     }
@@ -538,6 +556,67 @@ const SAME_FIGHT: f32 = 400.0;
 mod tests {
     use super::*;
     use crate::bots::tests::*;
+    use vcod_common::pmove::cmd::ANGLE2SHORT;
+
+    /// A bot that saw an enemy 500 east, stood, his chest 40 and his eye
+    /// 60 over his feet, and lost him; then runs north under the memory.
+    fn ran_on() -> (Bot, BotView) {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = view();
+        v.view = [0.0; 3];
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [500.0, 0.0, 104.0],
+            eye: [500.0, 0.0, 124.0],
+            velocity: [0.0; 3],
+        });
+        bot.think(&v);
+        v.enemy = None;
+        v.waypoint = Some([0.0, 500.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        (bot, v)
+    }
+
+    /// The walk's look at a lost enemy's spot aims at his eye there, level
+    /// with the bot's own, not 2 degrees down at the chest.
+    #[test]
+    fn the_recall_look_aims_at_the_eye() {
+        let (mut bot, v) = ran_on();
+        let cmd = bot.think(&v);
+        let pitch = f32::from(cmd.angles[0] as i16) / ANGLE2SHORT;
+        let yaw = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
+        assert!(yaw.abs() < 0.01, "looks east: {yaw}");
+        assert!(pitch.abs() < 0.01, "pitch {pitch}");
+        assert_ne!(cmd.right, 0, "the keys keep the path");
+    }
+
+    /// The look at the spot lasts its draw of 40 to 80 ticks; the memory,
+    /// 100 at level 1, outlives it.
+    #[test]
+    fn the_recall_look_ends_after_its_draw() {
+        for seed in 1..=10u64 {
+            let (mut bot, mut v) = ran_on();
+            bot.rng = seed;
+            let mut looked = 0;
+            for _ in 0..90 {
+                // The body runs on: no stall spell takes the keys.
+                bot.restart_stall(v.origin);
+                let cmd = bot.think(&v);
+                v.view[1] = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
+                // Let go, the view turns back north to the path.
+                if v.view[1] > 1.0 {
+                    break;
+                }
+                looked += 1;
+            }
+            let (lo, hi) = RECALL_LOOK_TICKS;
+            assert!((lo..=hi).contains(&looked), "seed {seed}: looked {looked}");
+            assert!(
+                bot.recall.is_some(),
+                "seed {seed}: the memory ran out first"
+            );
+        }
+    }
 
     #[test]
     fn a_lost_enemy_is_looked_for_where_it_was_headed_until_memory_runs_out() {
@@ -725,6 +804,7 @@ mod tests {
         let e = |slot| EnemyView {
             slot,
             origin: [0.0; 3],
+            eye: [0.0; 3],
             velocity: [0.0; 3],
         };
         // Slots 1, 2, 3 at 100, 200, 300 units; slot 3 out of sight.

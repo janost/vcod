@@ -172,6 +172,10 @@ pub struct BotView {
     /// clear off the ground, and on a tick the brain cannot pick a
     /// heading ([`Bot::reads_walls`]). A wander heading takes one last.
     pub wall_ahead: [bool; 8],
+    /// Per octant, the same wall within [`WATCH_WALL`] of the standing
+    /// body, felt only on a tick a guard's watch may draw
+    /// ([`Bot::reads_watch_walls`]): a watch drawn into one is drawn again.
+    pub watch_walls: [bool; 8],
     /// The loudest gunfire or blast another player made last tick within
     /// earshot ([`loudest`]), chest high.
     pub noise: Option<[f32; 3]>,
@@ -677,6 +681,9 @@ pub struct EnemyView {
     pub slot: usize,
     /// The chest, the point the bot aims at.
     pub origin: [f32; 3],
+    /// The eye: the feet plus the view height. A lost enemy is looked
+    /// for there (`Recall::eye`).
+    pub eye: [f32; 3],
     /// Units/s; where it was heading is where a lost enemy is looked for.
     pub velocity: [f32; 3],
 }

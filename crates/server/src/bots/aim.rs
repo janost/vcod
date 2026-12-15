@@ -21,6 +21,10 @@ const FLICK_MIN_DEG: f32 = 1.5;
 const PURSUIT: f32 = 0.5;
 /// A flick lands this share of its angle short, on the mean.
 const FLICK_SHORT: f32 = 0.04;
+/// A flick wider than these, degrees, takes at least 2 and 3 ticks:
+/// landed in one, it read as the crosshair jumping onto the target.
+const FLICK_TWO_DEG: f32 = 8.0;
+const FLICK_THREE_DEG: f32 = 20.0;
 /// The view read off a flick's course by more than this, degrees (a
 /// respawn, a script's angles, a retreat's look): the flick is dropped.
 const FLICK_RESET_DEG: f32 = 2.0;
@@ -217,8 +221,9 @@ impl Hand {
 
 /// A flick from offset `from` toward none: lands [`FLICK_SHORT`] short on
 /// the mean, spread by `flick_spread` of the angle along it and half that
-/// across, in as many ticks as `turn_deg` a tick needs: one under it,
-/// a bell-shaped run of ticks over it.
+/// across, in as many ticks as `turn_deg` a tick needs, and no fewer than
+/// [`FLICK_TWO_DEG`] and [`FLICK_THREE_DEG`] ask: one for a small flick, a
+/// bell-shaped run of ticks over it.
 fn plan(from: [f32; 2], skill: &Skill, rng: &mut u64) -> Flick {
     let a = len(from);
     let u = [from[0] / a, from[1] / a];
@@ -227,7 +232,14 @@ fn plan(from: [f32; 2], skill: &Skill, rng: &mut u64) -> Flick {
     let side = a * skill.flick_spread * 0.5 * n[1];
     let land = [u[0] * along - u[1] * side, u[1] * along + u[0] * side];
     let travel = len([land[0] - from[0], land[1] - from[1]]);
-    let ticks = ((travel / skill.turn_deg).ceil() as u32).max(1);
+    let least = if a > FLICK_THREE_DEG {
+        3
+    } else if a > FLICK_TWO_DEG {
+        2
+    } else {
+        1
+    };
+    let ticks = ((travel / skill.turn_deg).ceil() as u32).max(least);
     Flick {
         from,
         land,
@@ -275,6 +287,7 @@ mod tests {
         EnemyView {
             slot: 3,
             origin,
+            eye: origin,
             velocity,
         }
     }
@@ -313,6 +326,40 @@ mod tests {
             assert!(len(view) < 0.05, "seed {seed}: never settled: {view:?}");
         }
         assert!(landed_off > 30, "only {landed_off} of 40 flicks landed off");
+    }
+
+    /// A 45-degree flick at level 3, whose 30 a tick would land it on its
+    /// second tick, lands on its third, rising and falling on the way.
+    #[test]
+    fn a_wide_flick_takes_three_ticks() {
+        let skill = Skill::level(3);
+        for seed in 1..=20u64 {
+            let mut rng = seed * 2 + 1;
+            let mut hand = Hand::new(&e([0.0; 3], [0.0; 3]), None);
+            let mut view = [0.0, 45.0];
+            let mut steps = Vec::new();
+            for clock in 0..3 {
+                let next = hand.steer(view, [0.0, 0.0], clock, &skill, &mut rng);
+                steps.push(len([next[0] - view[0], yaw_diff(next[1], view[1])]));
+                view = next;
+                assert_eq!(hand.flick.is_none(), clock == 2, "seed {seed} tick {clock}");
+            }
+            assert!(steps[1] > steps[0] && steps[1] > steps[2], "{steps:?}");
+        }
+    }
+
+    /// A 5-degree flick keeps the plan `turn_deg` alone makes: one tick.
+    #[test]
+    fn a_small_flick_keeps_its_plan() {
+        for level in 0..=3 {
+            let skill = Skill::level(level);
+            for seed in 1..=20u64 {
+                let f = plan([0.0, 5.0], &skill, &mut (seed * 2 + 1));
+                let travel = len([f.land[0] - f.from[0], f.land[1] - f.from[1]]);
+                assert_eq!(f.ticks, ((travel / skill.turn_deg).ceil() as u32).max(1));
+                assert_eq!(f.ticks, 1, "level {level} seed {seed}");
+            }
+        }
     }
 
     /// The offset off the target changes a little a tick: never a jump

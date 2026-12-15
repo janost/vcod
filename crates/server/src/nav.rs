@@ -50,7 +50,7 @@ pub use graph::{Edge, NavGraph};
 use graph::{in_zone, seed_bounds};
 use memo::WalkMemo;
 pub(crate) use probe::under_ground;
-pub(crate) use probe::{CreaseCache, CreaseRead, drop_ahead, hazard, wall_ahead};
+pub(crate) use probe::{CreaseCache, CreaseRead, drop_ahead, hazard, wall_ahead, wall_within};
 pub use probe::{Creases, UNPIN_SPEED, UNPIN_TICKS, capped_under, lip_ahead, push_off, unpin_yaw};
 use probe::{floor_under, jump_clear, pocket_beside, straight_floor, straight_sweep};
 pub use search::{NOISE_CELL, Plan, ROUTE_NOISE, Search};

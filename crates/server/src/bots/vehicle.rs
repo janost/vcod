@@ -670,7 +670,7 @@ impl Bot {
             return None;
         }
         let (pitch, yaw) = aim_angles(view, t.centre());
-        cmd.angles = cmd_angles(view, [pitch, yaw]);
+        cmd.angles = cmd_angles(view, self.turn_toward(view, [pitch, yaw]));
         cmd.forward = if gap > STAND_OFF { 127 } else { 0 };
         self.rider.pressed = !self.rider.pressed;
         if self.rider.pressed {
@@ -823,7 +823,8 @@ impl Bot {
             // A tank's turret looks the way it drives.
             aim = [0.0, seat.yaw];
         }
-        cmd.angles = cmd_angles(view, aim);
+        // The view turns at the bot's rate, a seat's gun as a hand would.
+        cmd.angles = cmd_angles(view, self.turn_toward(view, aim));
         // A hull that has struck something for seconds on end, driven or
         // sliding, is about to destroy itself and everyone in it.
         let wedged = seat.contact_ms >= LEAVE_CONTACT_MS;
