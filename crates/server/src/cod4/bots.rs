@@ -57,6 +57,40 @@ impl Cod4Server {
         self.game.bots.as_ref()?.world().map(|w| &w.collision)
     }
 
+    /// Test-facing: a bot's view angles in degrees, as its playerstate
+    /// holds them.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_view(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.bots.as_ref()?.bots().get(&slot)?;
+        Some(self.game.level.as_ref()?.pm_state(slot)?.view_angles)
+    }
+
+    /// Test-facing: whether the bot in `from` has a line to the client in
+    /// `to` that its sight would aim along (`Cod4Bots::test_sight_line`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_line(&self, from: usize, to: usize) -> bool {
+        self.game
+            .bots
+            .as_ref()
+            .is_some_and(|b| b.test_sight_line(from, to))
+    }
+
+    /// Test-facing: a client's eye and chest ([`Self::test_sight_line`]'s points).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {
+        self.game.bots.as_ref()?.test_sight_pose(slot)
+    }
+
+    /// Test-facing: the bot's fight code aims at its target this tick.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_aimed(&self, slot: usize) -> bool {
+        self.game
+            .bots
+            .as_ref()
+            .and_then(|b| b.bots().get(&slot))
+            .is_some_and(|b| b.aimed())
+    }
+
     pub fn bots_mut(&mut self) -> Option<&mut Cod4Bots> {
         self.game.bots.as_mut()
     }

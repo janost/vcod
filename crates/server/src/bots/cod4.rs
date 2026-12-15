@@ -194,6 +194,13 @@ pub struct Cod4Own {
     /// The guns' and throw backs' state ([`gun`]).
     pub(crate) gun: gun::GunState,
     pass: Pass,
+    /// The last tick's playerstates and shot blockers, kept past
+    /// [`Self::tick_done`] for `bot_match`'s sight line.
+    #[cfg(any(test, feature = "testing"))]
+    last_pass: (
+        HashMap<usize, PlayerState>,
+        Vec<crate::game::cod4::entity_damage::DamageBox>,
+    ),
     /// The level time the next think is due ([`Self::think_times`]).
     next_think: Option<i32>,
     /// The think under way's level time, which the pass reads as its now.
@@ -261,6 +268,8 @@ impl OwnBots for Cod4Own {
             throw_back: true,
             gun: Default::default(),
             pass: Pass::default(),
+            #[cfg(any(test, feature = "testing"))]
+            last_pass: Default::default(),
         }
     }
 
@@ -313,6 +322,8 @@ impl OwnBots for Cod4Own {
             throw_back: _,
             gun,
             pass: _,
+            #[cfg(any(test, feature = "testing"))]
+                last_pass: _,
             next_think: _,
             think_at: _,
             held,
@@ -710,6 +721,36 @@ impl Cod4Bots {
         super::sight_enemy(&looker, foes, |to| self.shot_clear(w, my_eye, to.into()))
     }
 
+    /// Whether the bot in `from` has a line to the chest or eye of the
+    /// client in `to` that [`Self::enemy`] would aim along: the same points
+    /// and trace, destructible cars included, with no cone and no range. It
+    /// reads the last tick's playerstates and blockers.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_line(&self, from: usize, to: usize) -> bool {
+        let (states, blockers) = &self.own.last_pass;
+        let (Some(me), Some(them), Some((world, _))) =
+            (states.get(&from), states.get(&to), self.own.world.as_ref())
+        else {
+            return false;
+        };
+        let my_eye = eye(me);
+        let chest = super::chest(them.origin.into(), them.view_height_current);
+        super::aim_point(chest, eye(them).into(), |to| {
+            Self::clear_of(blockers, &world.collision, my_eye, to.into())
+        })
+        .is_some()
+    }
+
+    /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {
+        let p = self.own.last_pass.0.get(&slot)?;
+        Some([
+            eye(p).into(),
+            super::chest(p.origin.into(), p.view_height_current),
+        ])
+    }
+
     /// How far along `from` to `to` a round gets, as a fraction: the
     /// world's shot trace, then the nearest destructible car's collision
     /// triangle before it, as [`Self::shot_clear`] reads them.
@@ -732,8 +773,18 @@ impl Cod4Bots {
         from: Vec3,
         to: Vec3,
     ) -> bool {
+        Self::clear_of(&self.own.pass.blockers, w, from, to)
+    }
+
+    /// [`Self::shot_clear`] among `blockers`.
+    fn clear_of(
+        blockers: &[crate::game::cod4::entity_damage::DamageBox],
+        w: &vcod_common::collision::CollisionWorld,
+        from: Vec3,
+        to: Vec3,
+    ) -> bool {
         w.shot_trace(from, to).fraction >= 1.0
-            && !self.own.pass.blockers.iter().any(|b| {
+            && !blockers.iter().any(|b| {
                 b.trace(from, to, 1.0).is_some()
                     && b.trace_surfs(from, to, 1.0, crate::game::cod4::combat::MASK_SHOT)
                         .is_some()
@@ -741,9 +792,12 @@ impl Cod4Bots {
     }
 
     /// The frame's noises since the last tick: each playing client's new
-    /// fire events chest high as gunfire, and each burst since as a blast
-    /// ([`blasts`]), as CoD2's and the CoD1 driver gather them.
+    /// fire events chest high as gunfire, its new steps ([`step_event`]) at
+    /// its feet as one step while a bot hears them, and each burst since as
+    /// a blast ([`blasts`]), as CoD2's and the CoD1 driver gather them.
+    /// Each ring is read once, both kinds in one scan.
     pub(crate) fn listen(&mut self, level: &Cod4Level) -> Vec<super::Noise> {
+        let hears_steps = self.driver.hears_steps();
         let mut noises = Vec::new();
         let mut slots: Vec<usize> = self.own.pass.states.keys().copied().collect();
         slots.sort_unstable();
@@ -765,7 +819,18 @@ impl Cod4Bots {
                 continue;
             }
             let ps = &self.own.pass.states[&i];
-            if super::fired(&mut self.own.heard, i, ps.event_sequence, &ps.events, &fire) {
+            let (fired, stepped) = super::read_ring(
+                &mut self.own.heard,
+                i,
+                ps.event_sequence,
+                &ps.events,
+                &fire,
+                |e| step_event(*e).filter(|_| hears_steps),
+            );
+            if let Some(sprint) = stepped {
+                noises.push(super::step(ps.origin.into(), i, sprint));
+            }
+            if fired {
                 let others = chests.iter().filter(|c| c.0 != i).map(|c| c.1);
                 noises.push(super::gunfire(
                     i,
@@ -1195,6 +1260,13 @@ impl Cod4Bots {
 
     /// The tick's end.
     pub(crate) fn tick_done(&mut self) {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.own.last_pass = (
+                std::mem::take(&mut self.own.pass.states),
+                std::mem::take(&mut self.own.pass.blockers),
+            );
+        }
         self.own.pass = Pass::default();
     }
 }
@@ -1210,6 +1282,19 @@ const SWITCH_TICKS: u8 = 20;
 /// The standing body's height (`playerMaxs`): the brain's sites count a
 /// body in a zone whose box its own meets.
 const STAND_HEIGHT: f32 = 70.0;
+
+/// Whether 1.7's pmove event `e` is a sound of the feet, and sprinted: a
+/// footstep sprinted, run (a ladder rung's among them), walked or prone,
+/// or a landing, soft or hurt. The surface rides in the parm or the id.
+pub(crate) fn step_event(e: u32) -> Option<bool> {
+    use vcod_cod4::pmove::ev;
+    let landings = ev::LANDING_FIRST..2 * ev::LANDING_PAIN_FIRST - ev::LANDING_FIRST;
+    match e {
+        ev::FOOTSTEP_SPRINT => Some(true),
+        ev::FOOTSTEP_RUN | ev::FOOTSTEP_WALK | ev::FOOTSTEP_PRONE => Some(false),
+        _ => landings.contains(&e).then_some(false),
+    }
+}
 
 /// The other side of `team`.
 fn other(team: i32) -> i32 {

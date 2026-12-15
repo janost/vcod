@@ -484,11 +484,23 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   CoD4's (`bots::cod4::Cod4Walk`) is off by default, on with `VC_NAV_COD4=1`.
 - The follower pulls its waypoint past grid nodes only along plain edges
   (`Follower::pull`, `NavGraph::plain_edge`), and the walking view turns at
-  `Skill::walk_turn_deg` only on a plain run (`Bot::walk_turn`). Leave a new
+  `Skill::walk_turn_deg` only on a plain run and a wander's heading
+  (`Bot::walk_turn`), and where it stands (`Bot::stand_turn`); a stuck
+  spell takes its heading at once. Its pitch comes level at two thirds of
+  that rate on all three (`Bot::pitch_turn`): pmove flattens the forward,
+  so the keys stand. Leave a new
   edge kind or gait the bot must take as its walk proved it out of both, or
   the bot meets it off the line and the view the graph proved it on. A view
-  set after the walk's is seen as owned (`Bot::view_owned`) and handed back
-  at once; one set before it, as the recall look is, flags itself.
+  set after the walk's is seen as owned (`Bot::view_owned`); one set before
+  it, as the recall look is, flags itself. Let go, it comes back at
+  `walk_turn_deg` (`Bot::handing_back`), except where the walk needs the view
+  on its path: a jump, a leap, a run off, a ladder, a mantle edge, a UO sprint
+  leg. Taken back in one tick, the crosshair jumped off the enemy onto the
+  path.
+- A slow hand-back once made bots that left cover see the same enemy again
+  and dig back in: on mp_depot `tdm` it shows as `bot_match`'s `held`,
+  `cover hold` and `re-engaged in 10 s` rising, which `stalled` does not
+  count.
 - The driver fills `BotView::drop_ahead` only on the ticks `Bot::reads_drops`
   names. A new reader in the brain widens it.
 - The graph's cache keys on which submodels clip, and the server rebuilds it
@@ -528,6 +540,28 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   over 480 `tdm` matches on 1.1 and UO, stalled bot-ticks went 138 to 645
   with the duck on, eight matches over 25 against one. None of the stalled
   bots was ducking in its own window; the jam came from the bots round it.
+- The tick's noises carry a kind (`NoiseKind`), and every reader takes an
+  allow-list of kinds: `loudest` (`BotView::noise`, a goal), the posts'
+  gunfire cue (`cue_at`) and `team::answers` read gunfire and blasts only
+  (`NoiseKind::fight`), `near_miss` reads only a shot's line, and only
+  `heard_step` reads steps. The driver splits the steps off before any of
+  them runs (`driver::pass`). A new kind, or a new reader, names the kinds
+  it takes: a footstep read as gunfire sends a side's bots to every
+  footfall and pulls guards back on every enemy walking past.
+- CoD1's `client_think` writes each shot's and rocket's line into the
+  noises `client_events` pushed for the cmd by index (`land_noises`):
+  the n-th loud attack fired takes the n-th noise from the cmd's first.
+  A noise of any other kind the cmd makes (its step) waits in a local
+  and goes on after the pairing, never between: there it takes a shot's
+  line, and the shot after it takes none.
+- A walker's look off its path at a heard step (`Bot::step_look`) runs only
+  where `walk_turn` would turn the view this tick, read ahead of the jump,
+  push off and unpin code that sets its inputs later: never on a jump or
+  leap edge, a leap's or creep's foot, a run off, the rungs, a mantle edge,
+  a seat, a push off, an unpin, a careful crouch, or a UO or CoD4 sprint
+  leg (`sprint_breath` with `SPRINT_ROOM`, `view.sprinting`), never under
+  `RECALL_PACE`, and never past `eyes::glance_cap`. Turned keys there
+  break the edge the walk proved, and never start the sprint.
 - `Server::test_seed_rng` xors its seed into each later load's script seed
   (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
   bot tally draws its own spawns. A call after the load reseeds `rand()`

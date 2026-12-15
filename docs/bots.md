@@ -109,8 +109,10 @@ long it remembers a lost enemy, how far it hears and how wide it sees:
   skill.
 - The turn onto a target is a fast flick that lands a little short or
   past, then a smaller correction. A higher level turns faster and lands
-  closer. The turn rate in the table is a flick's mean; it peaks near
-  twice that.
+  closer. The turn rate in the table is a wide flick's mean; it peaks
+  near twice that. At every level, a flick wider than 8° takes at least
+  100 ms, and one wider than 20° at least 150 ms. Even an expert's
+  crosshair sweeps onto the target.
 - The bot pulls the gun's sway and recoil back part of the way, a few
   ticks late: half of it 200 ms late at easy, 90% of it 100 ms late at
   expert.
@@ -230,6 +232,12 @@ Each tick a bot does the first of these that applies:
   sees the target.
 - Around the shooting it strafes, takes cover behind low walls, retreats when
   hurt, and peeks for or hunts an enemy it lost.
+- Its view turns rather than jumps: onto a target, back to its path at
+  the walking turn rate once a fight or a look ends, and to each new
+  heading where it stands or wanders. Up and down it comes level at two
+  thirds of that rate. Running after a lost enemy it looks for him
+  at his eye height for 2 to 4 s, and a guard's watch skips a wall
+  within 128 units.
 - A shot that passes close makes a bot standing still crouch for a moment
   and turn to the shooter. A guard on an outer post leaves it.
 - It throws frags at an enemy behind cover or one just lost, runs from a

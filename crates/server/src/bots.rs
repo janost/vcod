@@ -31,6 +31,7 @@ pub(crate) use vehicle::{
 mod vehicle;
 
 mod aim;
+mod eyes;
 pub(crate) mod retreat;
 mod skill;
 pub(crate) mod yell;
@@ -64,19 +65,21 @@ use objective::{
     CAREFUL_CROUCH, DRY_TICKS, ObjTarget, Objective, PLAYER_HEIGHT, SHORT_GAIN, SHORT_TICKS,
     SHUN_TICKS, SITE_MARGIN,
 };
-use sight::Recall;
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use sight::aim_point;
 pub(crate) use sight::{
-    HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit, fired,
-    foe, frag_near, friend_in_line, gunfire, held_sidestep, hurt_of, loudest, notices_frag,
-    same_team, sight_enemy, tracked_and_fov, wreck_near,
+    HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit, foe,
+    frag_near, friend_in_line, gunfire, heard_step, held_sidestep, hurt_of, loudest, notices_frag,
+    read_ring, same_team, sight_enemy, step, tracked_and_fov, wreck_near,
 };
+use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
 pub use state::BotState;
 pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, Breath, CtfFlagView, CtfView,
-    DomFlagView, DomView, EnemyView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb, Noise, ObjRole,
-    Patrol, ReObjView, ReView, SdView, SiteView, UoView,
+    DomFlagView, DomView, EnemyView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb, Noise,
+    NoiseKind, ObjRole, Patrol, ReObjView, ReView, SdView, SiteView, UoView,
 };
 #[cfg(test)]
 pub(crate) use walk::along_face;
@@ -84,7 +87,7 @@ pub use walk::{BACK_DOWN_HEIGHT, HAZARD_LOOK, octant};
 pub(crate) use walk::{FLEE_HEIGHT, FLEE_REACH, FLEE_WAIT, rekey};
 
 /// Hip-shot range; beyond it a tap is noise anyway.
-pub(crate) const SHOOT_RANGE: f32 = 1500.0;
+pub const SHOOT_RANGE: f32 = 1500.0;
 /// Ticks a dead bot waits before its first use press.
 const RESPAWN_DELAY: u32 = 30;
 /// Ticks between use-press retries, and the press length: two ticks down,
@@ -100,6 +103,26 @@ const DUCK_SPREAD: u32 = 15;
 const DUCK_LOOK_TICKS: u32 = 40;
 /// A body slower than this, units/s, is at rest: a near miss crouches it.
 const DUCK_REST_SPEED: f32 = 60.0;
+/// Ticks a heard step's look holds at skill levels 0 to 3 (3 to 8 s), past
+/// the turn's delay ([`Bot::hear_step`]).
+const STEP_HOLD_TICKS: [u32; 4] = [60, 90, 120, 160];
+/// A heard step's look moves to a newer step at most this often, ticks.
+const STEP_MOVE_TICKS: u32 = 10;
+
+/// A heard enemy step's look ([`Bot::hear_step`]), in the bot's thinks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StepLook {
+    /// The point heard, level at the eye ([`BotView::step`]).
+    pub at: [f32; 3],
+    /// The think the look ends on.
+    pub until: u32,
+    /// The think the look's first step was heard on: the view turns
+    /// [`Skill::noise_turn_ticks`] after it.
+    pub heard: u32,
+    /// The think the point last moved on (or was first heard on): the next
+    /// move waits [`STEP_MOVE_TICKS`] after it.
+    pub moved: u32,
+}
 /// A remembered or heard spot is reached within this, horizontally.
 const ARRIVE_RADIUS: f32 = 64.0;
 /// ...and this vertically, so a spot one floor up is not reached from below.
@@ -320,6 +343,12 @@ pub struct Bot {
     /// bearing and the ticks left.
     duck_ticks: u32,
     duck_look: Option<(f32, u32)>,
+    /// Hears enemy steps ([`BotView::step`]) and turns its watch, or a
+    /// walker's view within its glance cap, toward them
+    /// ([`Bot::hear_step`]); a `bot_match` arm, off by default.
+    pub steps: bool,
+    /// The heard step's look under way.
+    step_look: Option<StepLook>,
     /// The brain stood the body up on purpose this think ([`Bot::stand`]).
     stood: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
@@ -405,6 +434,9 @@ pub struct Bot {
     /// The last think steered the body along its waypoint, no unstick
     /// spell and no fight ([`BotBody::walking`]).
     walking: bool,
+    /// The last think's view was the walk's, taken at once because the
+    /// walk needs it on its path ([`BotBody::path_view`]).
+    path_view: bool,
     /// The last think's objective had the bot stand: a plant or defuse
     /// under way, or at its objective's spot ([`BotBody::on_objective`]).
     on_objective: bool,
@@ -427,9 +459,13 @@ pub struct Bot {
     /// The same for a remembered or heard spot ([`Bot::track_recall`]).
     recall_short: Option<([f32; 3], f32, u32)>,
     /// The last think's view was set by a fight, a hurt look, a cover
-    /// peek, a recalled spot or a retreat, not the walk: the walking
-    /// view takes the path's heading at once ([`Bot::walk_turn`]).
+    /// peek, a recalled spot, a throw or a retreat, not the walk.
     view_owned: bool,
+    /// The walking view is on its way back to the path's heading at
+    /// `walk_turn_deg` a tick since an owner let it go ([`Bot::view_owned`]),
+    /// until it faces the heading or the walk takes it there at once. False
+    /// while an owner holds the view, and over a death.
+    handing_back: bool,
     /// Ticks since the body was last on the rungs, and whether the spell
     /// under way began within [`RUNG_GRACE`] of them.
     rungs_ago: u32,
@@ -625,6 +661,14 @@ pub struct Bot {
     /// What the last think's goal came from ([`Bot::why`]).
     #[cfg(any(test, feature = "testing"))]
     why: &'static str,
+    /// The last think's fight code aimed at its target: `engage` returned
+    /// an aim, the reaction delay over ([`Bot::aimed`]).
+    #[cfg(any(test, feature = "testing"))]
+    aimed: bool,
+    /// The enemy last in sight, whose spot a seen [`Bot::recall`] is
+    /// ([`Bot::recall_slot`]).
+    #[cfg(any(test, feature = "testing"))]
+    seen_slot: Option<usize>,
 }
 
 impl Bot {
@@ -653,6 +697,8 @@ impl Bot {
             duck: true,
             duck_ticks: 0,
             duck_look: None,
+            steps: false,
+            step_look: None,
             stood: false,
             posts: true,
             patrol: true,
@@ -679,6 +725,7 @@ impl Bot {
             sprint_leg: false,
             sprint_run: None,
             walking: false,
+            path_view: false,
             on_objective: false,
             arrived_goal: None,
             heal_at: None,
@@ -687,6 +734,7 @@ impl Bot {
             heal_short: None,
             recall_short: None,
             view_owned: false,
+            handing_back: false,
             rungs_ago: u32::MAX,
             recentring: false,
             rung_spell: false,
@@ -766,6 +814,10 @@ impl Bot {
             prior: None,
             #[cfg(any(test, feature = "testing"))]
             why: "",
+            #[cfg(any(test, feature = "testing"))]
+            aimed: false,
+            #[cfg(any(test, feature = "testing"))]
+            seen_slot: None,
             team: team.to_string(),
             rng: seed | 1,
             retreat_on: true,
@@ -907,6 +959,19 @@ impl Bot {
         self.why
     }
 
+    /// `bot_match`'s sight onsets: the last think's fight code aimed at the
+    /// target.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn aimed(&self) -> bool {
+        self.aimed
+    }
+
+    /// `bot_match`'s sight onsets: the enemy a seen recall remembers.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn recall_slot(&self) -> Option<usize> {
+        self.recall.filter(|r| r.seen).and(self.seen_slot)
+    }
+
     #[cfg(any(test, feature = "testing"))]
     fn why_of(&self, view: &BotView) -> &'static str {
         if view.dead || !view.playing || !matches!(self.stage, Stage::Wander) {
@@ -1034,6 +1099,10 @@ impl Bot {
         self.room_thrown = None;
         self.room_wait = 0;
         self.watch = None;
+        self.step_look = None;
+        // A new life's view is the spawn's: nothing to hand back.
+        self.view_owned = false;
+        self.handing_back = false;
         self.cover.end_life();
     }
 
@@ -1041,6 +1110,10 @@ impl Bot {
     /// cmd into the client's queue.
     pub(crate) fn think(&mut self, view: &BotView) -> UserCmd {
         self.clock = self.clock.wrapping_add(1);
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.aimed = false;
+        }
         self.track_reach(view);
         self.track_heal(view);
         self.track_recall(view);
@@ -1061,6 +1134,7 @@ impl Bot {
             self.why = self.why_of(view);
         }
         self.hear_near_miss(view);
+        self.hear_step(view);
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
         // Overlapping a terrain patch the move lets it walk into, a body
@@ -1140,6 +1214,64 @@ impl Bot {
         self.duck_look = Some((yaw, DUCK_LOOK_TICKS));
     }
 
+    /// With [`Bot::steps`] on, ahead of the brain: a heard step
+    /// ([`BotView::step`]) starts a look at it held [`STEP_HOLD_TICKS`] by
+    /// skill past the turn's delay, and a later one moves it, at most every
+    /// [`STEP_MOVE_TICKS`]. Off the ground's play, or with the arm off, it
+    /// ends.
+    fn hear_step(&mut self, view: &BotView) {
+        if !self.steps {
+            self.step_look = None;
+            return;
+        }
+        if !view.playing || view.dead {
+            self.step_look = None;
+            return;
+        }
+        let now = self.clock;
+        self.step_look = self.step_look.filter(|l| now < l.until);
+        let Some(at) = view.step else {
+            return;
+        };
+        let turn = self.skill.noise_turn_ticks;
+        let hold = skill::by_level(&STEP_HOLD_TICKS, self.skill.level);
+        self.step_look = match self.step_look {
+            None => Some(StepLook {
+                at,
+                until: now + turn + hold,
+                heard: now,
+                moved: now,
+            }),
+            Some(l) if now >= l.moved + STEP_MOVE_TICKS => Some(StepLook {
+                at,
+                until: now + turn + hold,
+                moved: now,
+                ..l
+            }),
+            kept => kept,
+        };
+    }
+
+    /// The yaw toward the heard step once the turn's delay is over
+    /// ([`Bot::hear_step`]).
+    fn step_yaw(&self, view: &BotView) -> Option<f32> {
+        let l = self
+            .step_look
+            .filter(|l| self.clock >= l.heard + self.skill.noise_turn_ticks)?;
+        Some(
+            (l.at[1] - view.origin[1])
+                .atan2(l.at[0] - view.origin[0])
+                .to_degrees()
+                .rem_euclid(360.0),
+        )
+    }
+
+    /// A heard step's look is under way: the driver deals the bot no new
+    /// post meanwhile ([`posts::Held::waits`]).
+    pub(crate) fn listens(&self) -> bool {
+        self.step_look.is_some()
+    }
+
     /// The near miss's crouch over the brain's cmd, unless the brain chose
     /// the stance itself this tick: stood up on purpose ([`Bot::stand`]),
     /// a jump or prone.
@@ -1197,6 +1329,7 @@ impl Bot {
         self.sprint_leg = false;
         self.sprint_run = None;
         self.walking = false;
+        self.path_view = false;
         for s in &mut self.shunned {
             s.1 -= 1;
         }
@@ -1334,6 +1467,8 @@ impl Bot {
         };
         let yaw = (staged.angles[1] + view.delta_angles[1]) as f32 / ANGLE2SHORT;
         self.flee(view, &mut staged, yaw);
+        self.view_owned = true;
+        self.handing_back = false;
         staged
     }
 
@@ -1373,6 +1508,12 @@ impl Bot {
     /// Steered along its waypoint last think ([`BotBody::walking`]).
     pub fn walking(&self) -> bool {
         self.walking
+    }
+
+    /// The last think's view was the path's, the walk's need
+    /// ([`BotBody::path_view`]).
+    pub fn path_view(&self) -> bool {
+        self.path_view
     }
 
     /// A teammate stood in its line to the target last think
@@ -1510,6 +1651,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [100.0, 0.0, 124.0],
+            eye: [100.0, 0.0, 124.0],
             velocity: [0.0; 3],
         });
         (bot, v)
@@ -1626,6 +1768,134 @@ mod tests {
         assert!(bot.duck_ticks > 0, "the crouch was drawn and yields");
     }
 
+    /// A heard step's look starts on the tick heard, holds 90 ticks at
+    /// level 1 (60 at level 0, 160 at level 3), and a later step moves it
+    /// at most every 10 ticks, each move holding it afresh.
+    #[test]
+    fn a_heard_step_is_looked_at_for_its_hold() {
+        for (level, hold) in [(0, 60), (1, 90), (3, 160)] {
+            let mut bot = Bot::new("allies", true, 1);
+            bot.skill = Skill::level(level);
+            bot.steps = true;
+            let turn = bot.skill.noise_turn_ticks;
+            let mut v = view();
+            v.step = Some([100.0, 0.0, 124.0]);
+            bot.think(&v);
+            let first = bot.step_look.unwrap();
+            assert_eq!(first.until - first.heard, turn + hold, "level {level}");
+            v.step = Some([0.0, 100.0, 124.0]);
+            for _ in 1..STEP_MOVE_TICKS {
+                bot.think(&v);
+                assert_eq!(bot.step_look.unwrap().at, first.at, "level {level}");
+            }
+            bot.think(&v);
+            let moved = bot.step_look.unwrap();
+            assert_eq!(moved.at, [0.0, 100.0, 124.0]);
+            assert_eq!(
+                (moved.heard, moved.until),
+                (first.heard, first.until + STEP_MOVE_TICKS)
+            );
+            v.step = None;
+            while bot.clock + 1 < moved.until {
+                bot.think(&v);
+                assert!(bot.listens(), "level {level}");
+            }
+            bot.think(&v);
+            assert!(!bot.listens(), "level {level}: over");
+        }
+    }
+
+    /// A re-arm (a new level or round) and a death end a heard step's look.
+    #[test]
+    fn rearm_and_death_clear_the_step_look() {
+        let heard = || {
+            let mut bot = Bot::new("allies", true, 1);
+            bot.steps = true;
+            let mut v = view();
+            v.step = Some([100.0, 0.0, 124.0]);
+            bot.think(&v);
+            assert!(bot.listens());
+            (bot, v)
+        };
+        let (mut bot, _) = heard();
+        bot.rearm();
+        assert!(!bot.listens(), "re-armed");
+        let (mut bot, mut v) = heard();
+        v.dead = true;
+        bot.think(&v);
+        assert!(!bot.listens(), "dead");
+        // Off and on again: a corpse's last think left none behind.
+        let (mut bot, mut v) = heard();
+        v.dead = true;
+        bot.steps = false;
+        bot.think(&v);
+        assert!(!bot.listens(), "dead with the arm off");
+    }
+
+    /// A level changed mid-look (`vc_bot_skill`) keeps the point's move
+    /// pace: the move reads the think the look last moved on, not the
+    /// live skill's hold.
+    #[test]
+    fn a_skill_change_mid_look_keeps_the_moves_pace() {
+        let mut bot = Bot::new("allies", true, 1);
+        (bot.skill, bot.steps) = (Skill::level(0), true);
+        let mut v = view();
+        v.step = Some([100.0, 0.0, 124.0]);
+        bot.think(&v);
+        let first = bot.step_look.unwrap();
+        // `vc_bot_skill` raises the level live: a longer hold than the look's.
+        bot.skill = Skill::level(3);
+        v.step = Some([0.0, 100.0, 124.0]);
+        for _ in 1..STEP_MOVE_TICKS {
+            bot.think(&v);
+            assert_eq!(bot.step_look.unwrap().at, first.at);
+        }
+        bot.think(&v);
+        assert_eq!(bot.step_look.unwrap().at, [0.0, 100.0, 124.0]);
+    }
+
+    /// An arm turned off mid-look ends the look, so a guard holding for it
+    /// takes its next post.
+    #[test]
+    fn an_arm_turned_off_ends_the_step_look() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.steps = true;
+        let mut v = view();
+        v.step = Some([100.0, 0.0, 124.0]);
+        bot.think(&v);
+        assert!(bot.listens());
+        bot.steps = false;
+        bot.think(&v);
+        assert!(!bot.listens());
+    }
+
+    /// With [`Bot::steps`] off a heard step changes nothing: the cmds match
+    /// a bot's with no step, standing and walking.
+    #[test]
+    fn steps_off_is_todays_brain() {
+        for walking in [false, true] {
+            let mut heard = Bot::new("allies", true, 3);
+            let mut quiet = Bot::new("allies", true, 3);
+            let mut v = view();
+            if walking {
+                v.waypoint = Some([0.0, 500.0, 64.0]);
+                v.speed = vcod_common::pmove::SPEED_RUN;
+            } else {
+                heard.start_hold = 100;
+                quiet.start_hold = 100;
+            }
+            let mut q = v.clone();
+            v.step = Some([200.0, 50.0, 124.0]);
+            for tick in 0..120 {
+                let cmd = heard.think(&v);
+                assert_eq!(cmd, quiet.think(&q), "tick {tick}");
+                v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+                q.view[1] = v.view[1];
+            }
+            assert!(!heard.listens());
+        }
+    }
+
     /// A wandering bot walks on along its heading: the near miss turns
     /// only the standing watch. Standing (the round's start hold), the
     /// view comes round to the shooter.
@@ -1739,6 +2009,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [500.0, 0.0, 40.0],
+            eye: [500.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
@@ -1754,6 +2025,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: at,
+            eye: at,
             velocity,
         });
         bot.think(&v);
@@ -1801,6 +2073,7 @@ mod tests {
         let at = |slot| EnemyView {
             slot,
             origin: [300.0, 0.0, 40.0],
+            eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
         };
         bot.think(&v);
@@ -1895,6 +2168,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [1000.0, 1500.0, 64.0],
+            eye: [1000.0, 1500.0, 64.0],
             velocity: [0.0; 3],
         });
         bot.think(&v);
@@ -2046,6 +2320,8 @@ mod tests {
     fn a_bas_tank_driver_shells_a_standing_base() {
         let mut bot = Bot::new("allies", false, 1);
         let mut v = shelling(true);
+        // Facing the target: a seat's view turns at `turn_deg` a tick.
+        v.view = [0.0; 3];
         assert_eq!(bot.goal(&v), Goal::To([2000.0, 0.0, 0.0]));
         assert_eq!(bot.think(&v).forward, 127, "drives on");
 
@@ -2314,6 +2590,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [150.0, 0.0, 64.0],
+            eye: [150.0, 0.0, 64.0],
             velocity: [0.0; 3],
         });
         bot.think(&v);
@@ -2419,6 +2696,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [900.0, 0.0, 64.0],
+            eye: [900.0, 0.0, 64.0],
             velocity: [0.0; 3],
         });
         bot.think(&v);
@@ -2713,6 +2991,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [300.0, 0.0, 124.0],
+            eye: [300.0, 0.0, 124.0],
             velocity: [0.0; 3],
         });
         assert_eq!(bot.think(&v).weapon, 10, "the launcher came out");
@@ -2739,6 +3018,8 @@ mod tests {
         let mut bot = steady();
         bot.skill.reaction_min = 4;
         let mut v = driving(Crowd::default());
+        // Facing the target: a seat's view turns at `turn_deg` a tick.
+        v.view = [0.0; 3];
         let at = [1500.0, 0.0, 100.0];
         v.armor = Some(ArmorView {
             num: 90,
@@ -2788,6 +3069,8 @@ mod tests {
     fn a_tank_gun_aims_at_a_hull_from_the_chase_camera() {
         let mut bot = steady();
         let mut v = shelling(true);
+        // Facing the target: a seat's view turns at `turn_deg` a tick.
+        v.view = [0.0; 3];
         let at = [1500.0, 300.0, 100.0];
         v.armor = Some(ArmorView {
             num: 90,
@@ -2813,6 +3096,8 @@ mod tests {
     fn a_tank_gun_with_no_line_on_an_enemy_hull_holds_its_fire() {
         let mut bot = steady();
         let mut v = driving(Crowd::default());
+        // Facing the target: a seat's view turns at `turn_deg` a tick.
+        v.view = [0.0; 3];
         v.armor = Some(ArmorView {
             num: 90,
             centre: [1500.0, 300.0, 100.0],

@@ -966,6 +966,35 @@ impl Cod2Bots {
         })
     }
 
+    /// Whether the bot in `from` has a line to the chest or eye of the
+    /// client in `to` that [`Self::enemy`] would aim along: the same points
+    /// and trace, smoke included, with no cone and no range.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_line(&self, level: &Cod2Level, from: usize, to: usize) -> bool {
+        let (Some(me), Some(them)) = (
+            level.players.get(from).and_then(Option::as_ref),
+            level.players.get(to).and_then(Option::as_ref),
+        ) else {
+            return false;
+        };
+        let my_eye = eye(&me.ps);
+        let now = self.own.last_tick;
+        let w = &level.world.collision;
+        let chest = super::chest(them.ps.origin.into(), them.ps.view_height_current);
+        super::aim_point(chest, eye(&them.ps).into(), |to| {
+            w.shot_trace(my_eye, to.into()).fraction >= 1.0 && !self.smoked(my_eye, to.into(), now)
+        })
+        .is_some()
+    }
+
+    /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_pose(&self, level: &Cod2Level, slot: usize) -> Option<[[f32; 3]; 2]> {
+        let p = level.players.get(slot)?.as_ref()?;
+        let chest = super::chest(p.ps.origin.into(), p.ps.view_height_current);
+        Some([eye(&p.ps).into(), chest])
+    }
+
     /// Whether the segment `a` to `b` passes through a smoke cloud thick
     /// at `now` ([`SMOKE_FORM_MS`]).
     fn smoked(&self, a: Vec3, b: Vec3, now: i32) -> bool {
@@ -978,13 +1007,16 @@ impl Cod2Bots {
 
     /// The frame's noises and clouds since the last tick: each playing
     /// client's new fire events (`EV_FIRE_WEAPON`, `_LASTSHOT`) chest high
-    /// as gunfire, and each missile burst since as a blast, a smoke
-    /// grenade's as a cloud, as the CoD1 driver gathers them
-    /// (`BotDriver::noises`).
+    /// as gunfire, its new steps ([`step_event`]) at its feet as one step
+    /// while a bot hears them, and each missile burst since as a blast, a
+    /// smoke grenade's as a cloud, as the CoD1 driver gathers them
+    /// (`BotDriver::noises`). Each ring is read once, both kinds in one
+    /// scan.
     pub(crate) fn listen(&mut self, level: &Cod2Level) -> Vec<super::Noise> {
         use vcod_cod2::pmove::weapon::ev;
         // The tick's top, ahead of `frame`: the pass holds no time yet.
         let now = level.level_time();
+        let hears_steps = self.driver.hears_steps();
         let mut noises = Vec::new();
         let chests = |not: usize| {
             (level.players.iter().enumerate())
@@ -999,13 +1031,18 @@ impl Cod2Bots {
                 continue;
             };
             let fire = [ev::FIRE_WEAPON, ev::FIRE_WEAPON_LASTSHOT];
-            if super::fired(
+            let (fired, stepped) = super::read_ring(
                 &mut self.own.heard,
                 i,
                 p.ps.event_sequence,
                 &p.ps.events,
                 &fire,
-            ) {
+                |e| step_event(*e).filter(|_| hears_steps),
+            );
+            if let Some(sprint) = stepped {
+                noises.push(super::step(p.ps.origin.into(), i, sprint));
+            }
+            if fired {
                 noises.push(super::gunfire(
                     i,
                     p.ps.origin.into(),
@@ -1459,6 +1496,17 @@ fn spread_pick(
     // bits draw too.
     let r = roll.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 33;
     Some(ties[r as usize % ties.len()])
+}
+
+/// Whether CoD2's pmove event `e` is a sound of the feet: a footstep run,
+/// walked or prone, a ladder rung's (a run's), or a landing, soft or hurt;
+/// `Some(false)`, CoD2 having no sprint.
+pub(crate) fn step_event(e: i32) -> Option<bool> {
+    use vcod_cod2::pmove::ev;
+    let size = ev::FOOTSTEP_WALK - ev::FOOTSTEP_RUN;
+    ((ev::FOOTSTEP_RUN..ev::JUMP).contains(&e)
+        || (ev::LANDING..ev::LANDING_PAIN + size).contains(&e))
+    .then_some(false)
 }
 
 /// A client playing in the world: `pm_type` normal or linked.

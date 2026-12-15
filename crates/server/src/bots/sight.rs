@@ -45,6 +45,16 @@ pub(crate) fn notices_frag(
 /// map; these keep the same ratio at a range that leaves bots roaming.
 pub(crate) const HEAR_GUNFIRE: f32 = 2000.0;
 pub(crate) const HEAR_BLAST: f32 = 1500.0;
+/// How far a bot hears a step and a sprinted one, units: the stock step
+/// aliases carry `dist_max` 1000, and these keep about a quarter of it, as
+/// the gunfire and blast reaches do.
+pub(crate) const HEAR_STEP: f32 = 300.0;
+pub(crate) const HEAR_SPRINT: f32 = 450.0;
+/// A heard step's bearing error at skill levels 0 to 3, degrees either way
+/// ([`heard_step`]).
+const STEP_ERROR_DEG: [f32; 4] = [30.0, 20.0, 12.0, 6.0];
+/// The salt of a heard step's bearing draw.
+const STEP_SALT: u32 = 0x7374_6570;
 
 /// The nearest of `frags` (where it lies, and whether the bot knows of it
 /// already, its own one) within `reach` across ([`FLEE_REACH`], or
@@ -66,18 +76,29 @@ pub(crate) fn frag_near(
         .map(Into::into)
 }
 
-/// Whether the client in `slot` fired since `heard`'s last read of its
-/// event ring (`events` at `eventSequence` `seq`, a shot one of `fire`);
-/// the read is kept.
-pub(crate) fn fired<E: PartialEq>(
+/// What the client in `slot` raised since `heard`'s last read of its event
+/// ring (`events` at `eventSequence` `seq`), in one scan against one
+/// cursor: whether it fired (a shot one of `fire`), and the step `step`
+/// names among the events, `Some(true)` if any was sprinted. The read is
+/// kept, so each event is heard once.
+pub(crate) fn read_ring<E: PartialEq>(
     heard: &mut std::collections::HashMap<usize, i32>,
     slot: usize,
     seq: i32,
     events: &[E; 4],
     fire: &[E],
-) -> bool {
+    step: impl Fn(&E) -> Option<bool>,
+) -> (bool, Option<bool>) {
     let prev = heard.insert(slot, seq).unwrap_or(seq);
-    (prev.max(seq - 4)..seq).any(|k| fire.contains(&events[(k & 3) as usize]))
+    let (mut fired, mut stepped) = (false, None::<bool>);
+    for k in prev.max(seq - 4)..seq {
+        let e = &events[(k & 3) as usize];
+        fired |= fire.contains(e);
+        if let Some(sprint) = step(e) {
+            stepped = Some(stepped.unwrap_or(false) | sprint);
+        }
+    }
+    (fired, stepped)
 }
 
 /// A shot's line passing a bot's chest within this is a near miss
@@ -127,6 +148,7 @@ pub(crate) fn gunfire(
         source,
         radius: HEAR_GUNFIRE,
         line: Some((eye.into(), end.into())),
+        kind: NoiseKind::Gunfire,
     }
 }
 
@@ -137,7 +159,62 @@ pub(crate) fn blast(source: usize, at: [f32; 3]) -> Noise {
         source,
         radius: HEAR_BLAST,
         line: None,
+        kind: NoiseKind::Blast,
     }
+}
+
+/// A step of `source`'s feet at `feet`, a sprinted one carrying farther.
+pub(crate) fn step(feet: [f32; 3], source: usize, sprint: bool) -> Noise {
+    Noise {
+        at: feet,
+        source,
+        radius: if sprint { HEAR_SPRINT } else { HEAR_STEP },
+        line: None,
+        kind: NoiseKind::Step,
+    }
+}
+
+/// A heard step's bearing error for the bot in `slot` on `tick`, degrees
+/// counter-clockwise: a hash of the two, spread evenly over
+/// [`STEP_ERROR_DEG`] either way at skill `level`.
+pub(crate) fn step_error(slot: usize, tick: i32, level: f32) -> f32 {
+    let r = super::posts::draw(slot, tick as u32, STEP_SALT);
+    let u = (r >> 40) as f32 / (1u64 << 24) as f32;
+    (2.0 * u - 1.0) * super::skill::by_level(&STEP_ERROR_DEG, level)
+}
+
+/// The step `listener`, its feet at `at` and its eye `eye_height` over
+/// them, hears among `steps` on `tick`: the nearest within its range
+/// scaled by `skill`'s hearing, made by a client not on its side
+/// (`teams`) and not itself, turned about the feet by [`step_error`] and
+/// set level at the eye. `steps` hold playing clients' steps only.
+pub(crate) fn heard_step(
+    steps: &[Noise],
+    listener: usize,
+    teams: &[i32],
+    at: [f32; 3],
+    eye_height: f32,
+    skill: &Skill,
+    tick: i32,
+) -> Option<[f32; 3]> {
+    let mine = teams.get(listener).copied();
+    let n = steps
+        .iter()
+        .filter(|n| n.kind == NoiseKind::Step && n.source != listener)
+        .filter(|n| !same_team(mine, teams.get(n.source).copied()))
+        .map(|n| (dist_sq(at, n.at), n))
+        .filter(|(d, n)| *d < (n.radius * skill.hearing).powi(2))
+        .min_by(|a, b| a.0.total_cmp(&b.0))?
+        .1;
+    let (s, c) = step_error(listener, tick, skill.level)
+        .to_radians()
+        .sin_cos();
+    let (x, y) = (n.at[0] - at[0], n.at[1] - at[1]);
+    Some([
+        at[0] + x * c - y * s,
+        at[1] + x * s + y * c,
+        at[2] + eye_height,
+    ])
 }
 
 /// A hit a bot felt: the attacker, the time it was read, the direction it
@@ -325,6 +402,7 @@ pub(crate) fn sight_enemy(
             EnemyView {
                 slot: s.slot,
                 origin: chest,
+                eye: (s.origin + glam::Vec3::Z * s.view_height).into(),
                 velocity: s.velocity,
             },
         ));
@@ -382,11 +460,12 @@ pub(crate) fn friend_in_line(
         .any(|(lo, hi)| crate::game::combat::ray_box(eye, target, *lo - m, *hi + m).is_some())
 }
 
-/// The noise `listener` hears loudest from `at`: the one nearest relative
-/// to its range scaled by `hearing` ([`Skill::hearing`]), first in recorded
-/// order on a tie. Teammates' fights count too: a friend shooting means an
-/// enemy close to him. The server leaves out those its teammates nearer the
-/// noise answer instead (`team::answers`).
+/// The gunfire or blast `listener` hears loudest from `at`: the one nearest
+/// relative to its range scaled by `hearing` ([`Skill::hearing`]), first
+/// in recorded order on a tie. A step is never one. Teammates' fights count
+/// too: a friend shooting means an enemy close to him. The server leaves
+/// out those its teammates nearer the noise answer instead
+/// (`team::answers`).
 pub(crate) fn loudest(
     noises: &[Noise],
     listener: usize,
@@ -395,7 +474,7 @@ pub(crate) fn loudest(
 ) -> Option<[f32; 3]> {
     noises
         .iter()
-        .filter(|n| n.source != listener)
+        .filter(|n| n.kind.fight() && n.source != listener)
         .map(|n| (dist_sq(at, n.at).sqrt() / (n.radius * hearing), n.at))
         .filter(|(f, _)| *f < 1.0)
         .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -406,11 +485,23 @@ pub(crate) fn loudest(
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Recall {
     pub(super) at: [f32; 3],
+    /// Where the walk's look at it aims: a seen enemy's eye there (its
+    /// feet plus the view height it had), a noise's own point.
+    pub(super) eye: [f32; 3],
     /// Ticks before it is dropped.
     pub(super) ticks: u32,
     /// A seen enemy's spot; a noise does not replace it.
     pub(super) seen: bool,
+    /// Ticks left of the walk's look at it, drawn from
+    /// [`RECALL_LOOK_TICKS`] when the look starts: the memory and its
+    /// chase outlast it.
+    pub(super) look: Option<u32>,
 }
+
+/// The ticks a walk's look at one remembered or heard spot lasts, least
+/// and most (2 to 4 s). Held for the whole memory, the view rested on a
+/// spot through walls for up to 15 s.
+pub(super) const RECALL_LOOK_TICKS: (u32, u32) = (40, 80);
 
 impl Bot {
     /// The remembered spot not yet reached, else this tick's noise. The same
@@ -476,16 +567,23 @@ impl Bot {
     /// on mp_cassino at (4377, -1450, 144).
     pub(super) fn remember(&mut self, view: &BotView) {
         if let Some(e) = view.enemy {
+            #[cfg(any(test, feature = "testing"))]
+            {
+                self.seen_slot = Some(e.slot);
+            }
             let lead = |i: usize| e.origin[i] + e.velocity[i] * MEMORY_LEAD_S;
             self.recall = Some(Recall {
                 at: [lead(0), lead(1), e.origin[2]],
+                eye: [lead(0), lead(1), e.eye[2]],
                 ticks: self.skill.memory_ticks,
                 seen: true,
+                look: None,
             });
             return;
         }
         if let Some(r) = self.recall.as_mut() {
             r.ticks = r.ticks.saturating_sub(1);
+            r.look = r.look.map(|n| n.saturating_sub(1));
         }
         let hunted = self.hunt_arrived(view);
         self.hunts += u32::from(hunted);
@@ -507,8 +605,10 @@ impl Bot {
         {
             self.recall = Some(Recall {
                 at,
+                eye: at,
                 ticks: self.skill.noise_ticks,
                 seen: false,
+                look: None,
             });
         }
     }
@@ -538,6 +638,67 @@ const SAME_FIGHT: f32 = 400.0;
 mod tests {
     use super::*;
     use crate::bots::tests::*;
+    use vcod_common::pmove::cmd::ANGLE2SHORT;
+
+    /// A bot that saw an enemy 500 east, stood, his chest 40 and his eye
+    /// 60 over his feet, and lost him; then runs north under the memory.
+    fn ran_on() -> (Bot, BotView) {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = view();
+        v.view = [0.0; 3];
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [500.0, 0.0, 104.0],
+            eye: [500.0, 0.0, 124.0],
+            velocity: [0.0; 3],
+        });
+        bot.think(&v);
+        v.enemy = None;
+        v.waypoint = Some([0.0, 500.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        (bot, v)
+    }
+
+    /// The walk's look at a lost enemy's spot aims at his eye there, level
+    /// with the bot's own, not 2 degrees down at the chest.
+    #[test]
+    fn the_recall_look_aims_at_the_eye() {
+        let (mut bot, v) = ran_on();
+        let cmd = bot.think(&v);
+        let pitch = f32::from(cmd.angles[0] as i16) / ANGLE2SHORT;
+        let yaw = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
+        assert!(yaw.abs() < 0.01, "looks east: {yaw}");
+        assert!(pitch.abs() < 0.01, "pitch {pitch}");
+        assert_ne!(cmd.right, 0, "the keys keep the path");
+    }
+
+    /// The look at the spot lasts its draw of 40 to 80 ticks; the memory,
+    /// 100 at level 1, outlives it.
+    #[test]
+    fn the_recall_look_ends_after_its_draw() {
+        for seed in 1..=10u64 {
+            let (mut bot, mut v) = ran_on();
+            bot.rng = seed;
+            let mut looked = 0;
+            for _ in 0..90 {
+                // The body runs on: no stall spell takes the keys.
+                bot.restart_stall(v.origin);
+                let cmd = bot.think(&v);
+                v.view[1] = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
+                // Let go, the view turns back north to the path.
+                if v.view[1] > 1.0 {
+                    break;
+                }
+                looked += 1;
+            }
+            let (lo, hi) = RECALL_LOOK_TICKS;
+            assert!((lo..=hi).contains(&looked), "seed {seed}: looked {looked}");
+            assert!(
+                bot.recall.is_some(),
+                "seed {seed}: the memory ran out first"
+            );
+        }
+    }
 
     #[test]
     fn a_lost_enemy_is_looked_for_where_it_was_headed_until_memory_runs_out() {
@@ -694,6 +855,7 @@ mod tests {
             source,
             radius,
             line: None,
+            kind: NoiseKind::Gunfire,
         };
         let heard = |n: &[Noise]| loudest(n, 1, at, 1.0);
         assert_eq!(heard(&[noise(10.0, 1, HEAR_GUNFIRE)]), None, "own shot");
@@ -725,6 +887,7 @@ mod tests {
         let e = |slot| EnemyView {
             slot,
             origin: [0.0; 3],
+            eye: [0.0; 3],
             velocity: [0.0; 3],
         };
         // Slots 1, 2, 3 at 100, 200, 300 units; slot 3 out of sight.
@@ -789,19 +952,142 @@ mod tests {
     fn gunfire_is_heard_once_off_the_ring_past_the_last_read() {
         let mut heard = std::collections::HashMap::new();
         let fire = [7, 8];
+        let fired = |heard: &mut _, seq, events: &[i32; 4]| {
+            read_ring(heard, 1, seq, events, &fire, |_| None).0
+        };
+        assert!(!fired(&mut heard, 10, &[7, 7, 7, 7]), "the first read");
         assert!(
-            !fired(&mut heard, 1, 10, &[7, 7, 7, 7], &fire),
-            "the first read"
-        );
-        assert!(
-            fired(&mut heard, 1, 11, &[0, 0, 7, 0], &fire),
+            fired(&mut heard, 11, &[0, 0, 7, 0]),
             "event 10 sits at 10 & 3"
         );
-        assert!(
-            !fired(&mut heard, 1, 11, &[0, 0, 7, 0], &fire),
-            "read twice"
+        assert!(!fired(&mut heard, 11, &[0, 0, 7, 0]), "read twice");
+        assert!(fired(&mut heard, 20, &[8, 0, 0, 0]));
+    }
+
+    /// Three steps and a shot in one tick's ring: one scan hears the shot
+    /// and the steps, the second read neither. A sprinted step among them
+    /// makes the step a sprint.
+    #[test]
+    fn a_tick_with_fire_and_steps_reads_both_once() {
+        use vcod_cod2::pmove::{ev, weapon::ev as wev};
+        let fire = [wev::FIRE_WEAPON, wev::FIRE_WEAPON_LASTSHOT];
+        let step = |e: &i32| super::super::cod2::step_event(*e);
+        let ring = [
+            ev::FOOTSTEP_RUN + 3,
+            wev::FIRE_WEAPON,
+            ev::FOOTSTEP_RUN + 3,
+            ev::LANDING + 5,
+        ];
+        let mut heard = std::collections::HashMap::from([(1, 6)]);
+        assert_eq!(
+            read_ring(&mut heard, 1, 10, &ring, &fire, step),
+            (true, Some(false))
         );
-        assert!(fired(&mut heard, 1, 20, &[8, 0, 0, 0], &fire));
+        assert_eq!(
+            read_ring(&mut heard, 1, 10, &ring, &fire, step),
+            (false, None)
+        );
+        let sprints = |e: &i32| (*e == 1).then_some(true).or((*e == 2).then_some(false));
+        let mut heard = std::collections::HashMap::from([(1, 0)]);
+        assert_eq!(
+            read_ring(&mut heard, 1, 3, &[2, 1, 2, 0], &[9], sprints),
+            (false, Some(true))
+        );
+    }
+
+    /// A listener at the origin, level 1, its slot 1 on axis; 2 and 3
+    /// axis, 4 and 5 allies, 6 a spectator's slot (no side).
+    fn steps_heard(steps: &[Noise], level: u8) -> Option<[f32; 3]> {
+        use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+        let teams = [
+            0,
+            TEAM_AXIS,
+            TEAM_AXIS,
+            TEAM_AXIS,
+            TEAM_ALLIES,
+            TEAM_ALLIES,
+            0,
+        ];
+        heard_step(steps, 1, &teams, [0.0; 3], 60.0, &Skill::level(level), 7)
+    }
+
+    #[test]
+    fn a_teammates_step_is_not_heard() {
+        assert_eq!(steps_heard(&[step([100.0, 0.0, 0.0], 2, false)], 1), None);
+        assert!(steps_heard(&[step([100.0, 0.0, 0.0], 4, false)], 1).is_some());
+    }
+
+    /// Its own step is never heard. A spectator's or a dead body's never
+    /// reaches the list: the driver keeps only playing clients' steps
+    /// (`driver::pass`), so a step from one with no side is an enemy's in
+    /// `dm`.
+    #[test]
+    fn own_and_spectator_steps_are_not_heard() {
+        assert_eq!(steps_heard(&[step([10.0, 0.0, 0.0], 1, true)], 1), None);
+        // Nearer, but its own: the enemy's is the one heard.
+        let p = steps_heard(
+            &[
+                step([5.0, 0.0, 0.0], 1, false),
+                step([200.0, 0.0, 0.0], 5, false),
+            ],
+            1,
+        )
+        .unwrap();
+        assert!((glam::Vec2::new(p[0], p[1]).length() - 200.0).abs() < 0.01);
+    }
+
+    /// Level 0 hears a step to 225 (300 at 0.75), a sprinted one to 337.5;
+    /// gunfire and blasts are no steps.
+    #[test]
+    fn a_step_beyond_hearing_is_not_heard() {
+        assert_eq!(steps_heard(&[step([240.0, 0.0, 0.0], 4, false)], 0), None);
+        assert!(steps_heard(&[step([220.0, 0.0, 0.0], 4, false)], 0).is_some());
+        assert!(steps_heard(&[step([240.0, 0.0, 0.0], 4, true)], 0).is_some());
+        assert!(steps_heard(&[step([0.0, 240.0, 0.0], 4, false)], 1).is_some());
+        assert_eq!(steps_heard(&[blast(4, [100.0, 0.0, 0.0])], 1), None);
+    }
+
+    /// The point heard is level at the eye, the step's distance off along a
+    /// bearing that errs by skill: about 30 degrees either way at level 0,
+    /// 6 at level 3, between them at a decimal level.
+    #[test]
+    fn the_heard_bearing_errs_by_skill() {
+        let spread = |level: f32| {
+            let e: Vec<f32> = (0..1000).map(|t| step_error(3, t * 50, level)).collect();
+            let lo = e.iter().copied().fold(f32::INFINITY, f32::min);
+            let hi = e.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            (lo, hi)
+        };
+        for (level, most) in [(0.0, 30.0), (3.0, 6.0), (1.5, 16.0)] {
+            let (lo, hi) = spread(level);
+            assert!(lo >= -most && hi <= most, "level {level}: {lo}..{hi}");
+            assert!(
+                lo < -0.9 * most && hi > 0.9 * most,
+                "level {level}: {lo}..{hi}"
+            );
+        }
+        let p = steps_heard(&[step([0.0, 200.0, 0.0], 4, false)], 1).unwrap();
+        assert_eq!(p[2], 60.0, "level at the eye");
+        let bearing = p[1].atan2(p[0]).to_degrees();
+        let off = yaw_diff(bearing, 90.0);
+        assert!((off - step_error(1, 7, 1.0)).abs() < 0.01, "{off}");
+        assert!((glam::Vec2::new(p[0], p[1]).length() - 200.0).abs() < 0.01);
+    }
+
+    /// A step is never the noise a bot goes to, a team answer or a shot's
+    /// line, whatever its range.
+    #[test]
+    fn a_step_is_never_view_noise_a_goal_or_an_answer() {
+        let s = step([100.0, 0.0, 0.0], 4, true);
+        assert_eq!(loudest(&[s], 1, [0.0; 3], 3.0), None);
+        assert!(!crate::bots::team::answers([0.0; 3], &s, &[]));
+        assert!(s.line.is_none());
+        let mut bot = Bot::new("axis", true, 1);
+        bot.steps = true;
+        let mut v = view();
+        v.step = Some([100.0, 0.0, 60.0]);
+        bot.think(&v);
+        assert!(bot.recall_goal(&v).is_none() && bot.recall.is_none());
     }
 
     /// A new `damageEvent` is a hit by the attacker named under a second

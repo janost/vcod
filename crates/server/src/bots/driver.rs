@@ -10,7 +10,7 @@ use vcod_common::net::msg::UserCmd;
 use crate::nav::{Creases, Follower, NavGraph, NavJob};
 use crate::world::World;
 
-use super::{Bot, BotView, EnemyView, Goal, Noise, Respawn, SeatView};
+use super::{Bot, BotView, EnemyView, Goal, Noise, NoiseKind, Respawn, SeatView};
 
 mod ctf;
 pub(crate) mod par;
@@ -124,6 +124,12 @@ pub(crate) struct BotDriver {
 }
 
 impl BotDriver {
+    /// Some bot hears steps (`Bot::steps`): only then do the games record
+    /// them as noises.
+    pub(crate) fn hears_steps(&self) -> bool {
+        self.bots.values().any(|b| b.steps)
+    }
+
     /// `bot_match`'s still split for `slot`'s bot ([`Bot::why`]), a post
     /// held split by the deal: round the objective, an outpost, the
     /// circuit, and on a corner post whether it stands stepped out.
@@ -845,6 +851,10 @@ fn deal_posts<W: BotWorld>(
     let graph = w.driver().graph;
     let mut kept = std::mem::take(&mut w.driver_mut().posts);
     kept.new_tick();
+    // A guard listening to a heard step starts no new hop.
+    for (s, h) in kept.held.iter_mut() {
+        h.waits = w.driver().bots.get(s).is_some_and(Bot::listens);
+    }
     let Some(world) = w.world() else {
         w.driver_mut().posts = kept;
         return;
@@ -1153,7 +1163,8 @@ fn cue_at(
         return Some((Cue::Sighting, e));
     }
     let fire = tick.noises.iter().find(|n| {
-        near(n.at, posts::CUE_FIRE)
+        n.kind.fight()
+            && near(n.at, posts::CUE_FIRE)
             && guards.iter().any(|(s, f)| {
                 let hearing = wants
                     .iter()
@@ -1515,12 +1526,26 @@ fn pass<W: BotWorld>(w: &mut W) {
                 .then(|| (slot, team, body.origin.into()))
         })
         .collect();
+    // The steps of clients still playing, for the bots that hear them
+    // (`BotView::step`): a body that died or left the world since is none.
+    // The rest, the fights' noises, are all the goals, cues, answers and
+    // near misses read (docs/dev/traps.md, "Bots").
+    let (steps, noises): (Vec<Noise>, Vec<Noise>) =
+        noises.into_iter().partition(|n| n.kind == NoiseKind::Step);
+    let steps: Vec<Noise> = steps
+        .into_iter()
+        .filter(|n| w.body(n.source).is_some_and(|b| b.playing))
+        .collect();
     drop(head);
     let mut views: Vec<(usize, BotView)> = Vec::new();
     let mut fights: Vec<Option<EnemyView>> = Vec::new();
     let sensing = crate::tick_profile::phase("bots/sense");
     for &slot in &slots {
-        if let Some((view, enemy)) = sense(w, slot, &teams, &noises, &on_side, &packs) {
+        let heard = Heard {
+            noises: &noises,
+            steps: &steps,
+        };
+        if let Some((view, enemy)) = sense(w, slot, &teams, heard, &on_side, &packs) {
             views.push((slot, view));
             fights.push(enemy);
         }
@@ -1740,6 +1765,13 @@ fn pass<W: BotWorld>(w: &mut W) {
         {
             view.wall_ahead = wall_probe(w, slot, plan.walls);
         }
+        if w.driver()
+            .bots
+            .get(&slot)
+            .is_some_and(|b| b.reads_watch_walls(&view))
+        {
+            view.watch_walls = watch_wall_probe(w, slot);
+        }
         if W::HOLDS_LADDER_HEADS && view.enemy.is_some() {
             view.brink = brink_probe(w, slot);
         }
@@ -1927,17 +1959,27 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
     }
 }
 
+/// The tick's noises as [`sense`] reads them: the fights' (gunfire and
+/// blasts), and the steps of clients still playing.
+#[derive(Clone, Copy)]
+struct Heard<'a> {
+    noises: &'a [Noise],
+    steps: &'a [Noise],
+}
+
 /// Pass 2 for one bot: its view, with the enemy (cached), the noise it
-/// answers, the heal and the sidestep round a friend in the line; and the
-/// enemy its cover spot is looked for against ([`look_covers`]).
+/// answers, the step it hears, the heal and the sidestep round a friend in
+/// the line; and the enemy its cover spot is looked for against
+/// ([`look_covers`]).
 fn sense<W: BotWorld>(
     w: &mut W,
     slot: usize,
     teams: &[i32],
-    noises: &[Noise],
+    heard: Heard,
     on_side: &[(usize, i32, [f32; 3])],
     packs: &[[f32; 3]],
 ) -> Option<(BotView, Option<EnemyView>)> {
+    let noises = heard.noises;
     let now = w.now();
     w.feel(slot);
     let fresh = w
@@ -1965,7 +2007,7 @@ fn sense<W: BotWorld>(
     // On a side with team play on, only the teammates nearest a
     // noise go to it.
     let mine = on_side.iter().find(|c| c.0 == slot).map(|c| c.1);
-    let heard: Vec<Noise> = match mine {
+    let answered: Vec<Noise> = match mine {
         Some(mine) if w.driver().bots.get(&slot).is_some_and(|b| b.team_play) => {
             let mates: Vec<(usize, [f32; 3])> = on_side
                 .iter()
@@ -1980,7 +2022,18 @@ fn sense<W: BotWorld>(
         }
         _ => noises.to_vec(),
     };
-    view.noise = super::loudest(&heard, slot, view.origin, hearing);
+    view.noise = super::loudest(&answered, slot, view.origin, hearing);
+    if let Some(b) = w.driver().bots.get(&slot).filter(|b| b.steps) {
+        view.step = super::heard_step(
+            heard.steps,
+            slot,
+            teams,
+            view.origin,
+            view.eye_height,
+            &b.skill,
+            now,
+        );
+    }
     // A shot that just missed, for a bot with the duck on (`Bot::duck`)
     // where the reaction may act: the burn reads it too.
     if Bot::duck_free(&view) && w.driver().bots.get(&slot).is_some_and(|b| b.duck) {
@@ -2278,6 +2331,21 @@ fn wall_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Walled>) -> [bool
         Probes::keep(&mut w.driver().probes.borrow_mut().walls, k, d);
     }
     d
+}
+
+/// [`BotView::watch_walls`] for the body in `slot`: per octant, whether
+/// [`crate::nav::wall_within`] meets a wall within
+/// [`super::walk::WATCH_WALL`], standing on the ground off a ladder.
+fn watch_wall_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
+    let standing = w.body(slot).filter(|b| b.on_ground && !b.on_ladder);
+    let (Some(body), Some(world)) = (standing, w.world()) else {
+        return [false; 8];
+    };
+    std::array::from_fn(|i| {
+        let (s, c) = (i as f32 * 45.0).to_radians().sin_cos();
+        let dir = Vec3::new(c, s, 0.0);
+        crate::nav::wall_within(&world.collision, body.origin, dir, super::walk::WATCH_WALL)
+    })
 }
 
 /// [`wall_probe`]'s eight headings from `feet`.
@@ -3721,6 +3789,7 @@ mod tests {
                 source: 1,
                 radius: 1.0,
                 line: None,
+                kind: crate::bots::NoiseKind::Blast,
             });
             d
         };
@@ -4335,6 +4404,7 @@ mod tests {
             source,
             radius: crate::bots::HEAR_GUNFIRE,
             line: Some((eye, end)),
+            kind: crate::bots::NoiseKind::Gunfire,
         }
     }
 
@@ -4484,6 +4554,7 @@ mod tests {
                     peek: posts::Peek::default(),
                     hop: false,
                     glance: None,
+                    waits: false,
                 },
             );
             let mut v = crate::bots::tests::view();

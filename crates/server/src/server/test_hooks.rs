@@ -785,6 +785,15 @@ impl Server {
         }
     }
 
+    /// Test-facing: turns hearing enemy steps on or off for one bot
+    /// (`Bot::steps`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_steps(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.steps = on;
+        }
+    }
+
     /// Test-facing: the cover deal for a bot's side of guards (`Bot::posts`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_posts(&mut self, slot: usize, on: bool) {
@@ -935,6 +944,64 @@ impl Server {
         self.game.module.driver.bots.keys().copied().collect()
     }
 
+    /// Test-facing: a bot's view angles in degrees, as its body holds them.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_view(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.module.driver.bots.get(&slot)?;
+        Some(
+            self.core.clients[slot]
+                .as_ref()?
+                .sim
+                .as_ref()?
+                .view_angles(),
+        )
+    }
+
+    /// Test-facing: whether the bot in `from` has a line to the client in
+    /// `to` that [`Self::bot_enemy`] would aim along: the chest, then the
+    /// eye, by the same shot trace, with no cone and no range.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_line(&self, from: usize, to: usize) -> bool {
+        let sim = |s: usize| self.core.clients.get(s)?.as_ref()?.sim.as_ref();
+        let (Some(me), Some(them)) = (sim(from), sim(to)) else {
+            return false;
+        };
+        // A tank's driver is out of every client's sight, as in `bot_enemy`.
+        if (self.game.module.script.as_ref()).is_some_and(|rt| rt.host.vehicles.drives_tank(to)) {
+            return false;
+        }
+        let my_eye: glam::Vec3 = me.eye_origin().into();
+        let world = self.game.world.as_ref().map(|w| &w.collision);
+        let chest = crate::bots::chest(them.ps.origin.into(), them.ps.view_height());
+        crate::bots::aim_point(chest, them.ps.view().eye.into(), |to| {
+            world.is_none_or(|w| w.shot_trace(my_eye, to.into()).fraction >= 1.0)
+        })
+        .is_some()
+    }
+
+    /// Test-facing: a client's eye and chest ([`Self::test_sight_line`]'s
+    /// points).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {
+        let sim = self.core.clients.get(slot)?.as_ref()?.sim.as_ref()?;
+        Some([
+            sim.eye_origin(),
+            crate::bots::chest(sim.ps.origin.into(), sim.ps.view_height()),
+        ])
+    }
+
+    /// Test-facing: the bot's fight code aims at its target this tick.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_aimed(&self, slot: usize) -> bool {
+        (self.game.module.driver.bots.get(&slot)).is_some_and(|b| b.aimed())
+    }
+
+    /// Test-facing: the enemy a bot's seen recall remembers.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_recall(&self, slot: usize) -> Option<usize> {
+        self.game.module.driver.bots.get(&slot)?.recall_slot()
+    }
+
     /// Test-facing: where a bot's body is and what it is doing.
     pub fn bot_body(&self, slot: usize) -> Option<crate::bots::BotBody> {
         let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;
@@ -1072,6 +1139,13 @@ impl Server {
                 .bots
                 .get(&slot)
                 .is_some_and(|b| b.walking()),
+            path_view: self
+                .game
+                .module
+                .driver
+                .bots
+                .get(&slot)
+                .is_some_and(|b| b.path_view()),
             holds_cover: self
                 .game
                 .module

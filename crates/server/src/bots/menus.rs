@@ -108,6 +108,7 @@ impl Bot {
         self.answered.clear();
         self.round_start = true;
         self.watch = None;
+        self.step_look = None;
     }
 }
 

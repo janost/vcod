@@ -52,6 +52,44 @@ impl Cod2Server {
         }
     }
 
+    /// Test-facing: a bot's view angles in degrees, as its playerstate
+    /// holds them.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_view(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.bots.as_ref()?.bots().get(&slot)?;
+        let p = self.game.level.as_ref()?.players.get(slot)?.as_ref()?;
+        Some(p.ps.view_angles)
+    }
+
+    /// Test-facing: whether the bot in `from` has a line to the client in
+    /// `to` that its sight would aim along (`Cod2Bots::test_sight_line`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_line(&self, from: usize, to: usize) -> bool {
+        match (self.game.bots.as_ref(), self.game.level.as_ref()) {
+            (Some(b), Some(l)) => b.test_sight_line(l, from, to),
+            _ => false,
+        }
+    }
+
+    /// Test-facing: a client's eye and chest ([`Self::test_sight_line`]'s points).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {
+        self.game
+            .bots
+            .as_ref()?
+            .test_sight_pose(self.game.level.as_ref()?, slot)
+    }
+
+    /// Test-facing: the bot's fight code aims at its target this tick.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_aimed(&self, slot: usize) -> bool {
+        self.game
+            .bots
+            .as_ref()
+            .and_then(|b| b.bots().get(&slot))
+            .is_some_and(|b| b.aimed())
+    }
+
     /// The bots, for the in-process measuring runs (`examples/bot_match.rs`'s
     /// CoD2 mode); [`Self::level`] and [`Self::level_mut`] lend the level.
     pub fn bots_mut(&mut self) -> Option<&mut Cod2Bots> {

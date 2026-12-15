@@ -490,6 +490,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [300.0, 0.0, 40.0],
+            eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         // The server's probe found the flight clear.
@@ -529,6 +530,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [300.0, 0.0, 40.0],
+            eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         v.lob = Some([-12.0, 0.0]);
@@ -561,6 +563,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [-300.0, 40.0, 40.0],
+            eye: [-300.0, 40.0, 40.0],
             velocity: [0.0; 3],
         });
         v.lob = Some([-70.0, 173.0]);
@@ -585,6 +588,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [300.0, 0.0, 40.0],
+            eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         v.lob = Some([-12.0, 0.0]);
@@ -610,6 +614,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [0.0, 400.0, 64.0 + vcod_common::pmove::VIEW_STAND],
+            eye: [0.0, 400.0, 64.0 + vcod_common::pmove::VIEW_STAND],
             velocity: [0.0; 3],
         });
         bot.stage = Stage::Cook { left: 20, spoon: 0 };
@@ -632,6 +637,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [0.0, 100.0, 64.0 + vcod_common::pmove::VIEW_STAND],
+            eye: [0.0, 100.0, 64.0 + vcod_common::pmove::VIEW_STAND],
             velocity: [0.0; 3],
         });
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
@@ -667,6 +673,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [270.0, -6.0, 40.0],
+            eye: [270.0, -6.0, 40.0],
             velocity: [0.0; 3],
         });
         v.lob = Some([-5.75, -1.35]);
@@ -702,6 +709,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [300.0, 0.0, 40.0],
+            eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         v.lob = Some([-10.0, 0.0]);
@@ -736,6 +744,7 @@ mod tests {
             v.enemy = Some(EnemyView {
                 slot: 3,
                 origin: [300.0, 0.0, 40.0],
+                eye: [300.0, 0.0, 40.0],
                 velocity: [0.0; 3],
             });
             bot.stage = Stage::Cook { left: 1, spoon: 0 };
@@ -763,6 +772,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [400.0, 0.0, 40.0],
+            eye: [400.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         let mut bot = Bot::new("allies", true, 1);
@@ -791,6 +801,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [400.0, 0.0, 40.0],
+            eye: [400.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         v.on_ladder = true;
@@ -827,8 +838,10 @@ mod tests {
         bot.grenade_cooldown = 0;
         let lost = |ticks| Recall {
             at: [400.0, 0.0, 40.0],
+            eye: [400.0, 0.0, 40.0],
             ticks,
             seen: true,
+            look: None,
         };
         bot.recall = Some(lost(bot.skill.memory_ticks - LOST_THROW_TICKS - 2));
         bot.think(&v);
@@ -852,6 +865,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [400.0, 0.0, 40.0],
+            eye: [400.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         let mut bot = Bot::new("allies", true, 1);
@@ -873,6 +887,7 @@ mod tests {
         v.enemy = Some(EnemyView {
             slot: 3,
             origin: [300.0, 0.0, 40.0],
+            eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
         });
         let mut bot = Bot::new("allies", true, 0x1234_5678);

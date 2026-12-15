@@ -661,7 +661,11 @@ only yardstick.
   `D;`, `W;`, `A;`) and the bots' bodies. `stalled` counts bot-ticks
   whose last 12 s lie within 150 units of the first, as `ship_stalls`
   does; `held` is the share where the bot held still on purpose. `ended`
-  counts matches that reached their end inside `TICKS`. A feature arm
+  counts matches that reached their end inside `TICKS`. Each match also
+  prints a `sight` line per arm (per team on CoD2 and CoD4): how often a
+  bot is already looking when a line to a foe opens after a quiet spell,
+  who spots first, the ticks to aim, and the sights nobody answers;
+  `SIGHTS=0` turns it off for the crowd and CPU runs. A feature arm
   (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is
   `all`, `none`, `axis`, `allies` or `alt` (axis on odd seeds, allies on
   even), and a one-sided run adds a row per arm.
