@@ -1271,6 +1271,8 @@ otherwise.
 
 - A bot sprints only along `Follower::straight_run`: level straights
   that turn under 25 degrees into each other, no jump, leap or risky edge.
+  A straight under two grid steps, a jog to a parallel lane, is not judged:
+  judged, it read as a 45 degree corner once 240 units ran before it.
   A sprint takes no weapon scale, so the graph's 190 is 304 there; a sharp
   turn or a drop at that pace was never proved. The one sprint decision is
   `Bot::is_sprint_leg`.

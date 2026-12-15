@@ -256,12 +256,15 @@ const YIELD_REST: u32 = 200;
 
 /// How far off its straight's line a node along a
 /// [`Follower::straight_run`] may stand, the turn short of which one
-/// straight runs on into the next, and how many of the path's nodes it
-/// looks along. A grid path's one-node jog to a parallel line stands 48
-/// off the line it leaves.
+/// straight runs on into the next, the shortest straight whose turn is
+/// judged (two grid steps), and how many of the path's nodes it looks
+/// along. A grid path's one-node jog to a parallel line stands 48 off the
+/// line it leaves, and the jog itself is a 68-unit straight at 45 degrees.
 const SPRINT_SLACK: f32 = 40.0;
 
 const SPRINT_BEND: f32 = 25.0;
+
+const SPRINT_STRAIGHT: f32 = 96.0;
 
 const SPRINT_LOOK: usize = 40;
 
@@ -1972,7 +1975,9 @@ impl Follower {
 
     /// How far the plan runs on from `at` along level straights of plain
     /// edges: every node within [`SPRINT_SLACK`] of its straight's line,
-    /// each straight turned under [`SPRINT_BEND`] from the one before, each
+    /// each straight of [`SPRINT_STRAIGHT`] or more turned under
+    /// [`SPRINT_BEND`] from the one before (a shorter one, a jog, is not
+    /// judged), each
     /// step under a stair's rise, no jump, leap or risky edge. Where a
     /// United Offensive bot sprints: the graph's walks ran at 190 units/s,
     /// and a sprint's 304 off a sharp turn or a drop flies a body past what
@@ -1983,10 +1988,12 @@ impl Follower {
         }
         let ahead = &self.path[self.next.min(self.path.len())..];
         let mut pts = vec![at];
-        // Where the straight under way starts in `pts`, and the heading of
-        // the one before it.
+        // Where the straight under way starts in `pts`, the heading of the
+        // last judged straight before it, and where that one ended: the
+        // corner a sharp turn ends the run at.
         let mut start = 0;
         let mut heading: Option<glam::Vec2> = None;
+        let mut corner = 0;
         let length = |pts: &[Vec3]| -> f32 {
             pts.windows(2)
                 .map(|w| (w[1] - w[0]).truncate().length())
@@ -2007,22 +2014,25 @@ impl Follower {
             pts.push(p);
             prev = Some(n);
             // A node past the slack splits the straight at its node
-            // farthest off the line, the corner; a turn there at or past the
-            // bend ends the run at the corner before it.
+            // farthest off the line; a judged straight turned at or past
+            // the bend ends the run at the last corner.
             while let Some((i, off)) = farthest_off(&pts[start..])
                 && off > SPRINT_SLACK
             {
                 let line = (pts[start + i] - pts[start]).truncate();
-                if heading.is_some_and(|h| sharp(h, line)) {
-                    return length(&pts[..=start]);
+                if line.length() >= SPRINT_STRAIGHT {
+                    if heading.is_some_and(|h| sharp(h, line)) {
+                        return length(&pts[..=corner]);
+                    }
+                    heading = Some(line);
+                    corner = start + i;
                 }
-                heading = Some(line);
                 start += i;
             }
         }
         let line = (pts[pts.len() - 1] - pts[start]).truncate();
-        if heading.is_some_and(|h| sharp(h, line)) {
-            return length(&pts[..=start]);
+        if line.length() >= SPRINT_STRAIGHT && heading.is_some_and(|h| sharp(h, line)) {
+            return length(&pts[..=corner]);
         }
         length(&pts)
     }
@@ -4954,14 +4964,22 @@ mod tests {
         let g = sprint_row(&pts);
         let run = sprint_follow(11).straight_run(&g, Vec3::ZERO);
         assert!((run - 480.0).abs() < 1.0, "round the bend: {run}");
-        // East, a step north-east, east again.
-        let mut pts = vec![(0.0, 0.0, 0.0)];
-        pts.extend(sprint_leg((0.0, 0.0), 0.0, 5));
-        pts.push((288.0, 48.0, 0.0));
-        pts.extend(sprint_leg((288.0, 48.0), 0.0, 5));
-        let g = sprint_row(&pts);
-        let run = sprint_follow(12).straight_run(&g, Vec3::ZERO);
-        assert!(run > 500.0, "past the jog: {run}");
+        // East, a step north-east, east again: the whole way, however long
+        // the straight before the jog.
+        for before in [5, 6, 10, 15] {
+            let x = 48.0 * before as f32;
+            let mut pts = vec![(0.0, 0.0, 0.0)];
+            pts.extend(sprint_leg((0.0, 0.0), 0.0, before));
+            pts.push((x + 48.0, 48.0, 0.0));
+            pts.extend(sprint_leg((x + 48.0, 48.0), 0.0, 10));
+            let g = sprint_row(&pts);
+            let run = sprint_follow(pts.len() as u32).straight_run(&g, Vec3::ZERO);
+            let whole = x + 48.0 * 2f32.sqrt() + 480.0;
+            assert!(
+                (run - whole).abs() < 1.0,
+                "{before} steps, past the jog: {run}"
+            );
+        }
     }
 
     /// A turn of 45 degrees ends the room at its corner, after a straight
@@ -4982,6 +5000,16 @@ mod tests {
         let g = sprint_row(&pts);
         let run = sprint_follow(16).straight_run(&g, Vec3::ZERO);
         assert!((run - 480.0).abs() < 1.0, "to the second corner: {run}");
+        // A right angle cut by one diagonal step ends at the cut's start.
+        for after in [5, 6, 10] {
+            let mut pts = vec![(0.0, 0.0, 0.0)];
+            pts.extend(sprint_leg((0.0, 0.0), 0.0, 10));
+            pts.push((528.0, 48.0, 0.0));
+            pts.extend(sprint_leg((528.0, 48.0), 90.0, after));
+            let g = sprint_row(&pts);
+            let run = sprint_follow(pts.len() as u32).straight_run(&g, Vec3::ZERO);
+            assert!((run - 480.0).abs() < 1.0, "{after} steps north: {run}");
+        }
     }
 
     /// A jump edge ends the room, level or not, on a straight and past a
