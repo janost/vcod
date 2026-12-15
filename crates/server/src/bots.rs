@@ -119,6 +119,9 @@ pub struct StepLook {
     /// The think the look's first step was heard on: the view turns
     /// [`Skill::noise_turn_ticks`] after it.
     pub heard: u32,
+    /// The think the point last moved on (or was first heard on): the next
+    /// move waits [`STEP_MOVE_TICKS`] after it.
+    pub moved: u32,
 }
 /// A remembered or heard spot is reached within this, horizontally.
 const ARRIVE_RADIUS: f32 = 64.0;
@@ -1225,9 +1228,11 @@ impl Bot {
     /// With [`Bot::steps`] on, ahead of the brain: a heard step
     /// ([`BotView::step`]) starts a look at it held [`STEP_HOLD_TICKS`] by
     /// skill past the turn's delay, and a later one moves it, at most every
-    /// [`STEP_MOVE_TICKS`]. Off the ground's play it ends.
+    /// [`STEP_MOVE_TICKS`]. Off the ground's play, or with the arm off, it
+    /// ends.
     fn hear_step(&mut self, view: &BotView) {
         if !self.steps {
+            self.step_look = None;
             return;
         }
         if !view.playing || view.dead {
@@ -1246,11 +1251,12 @@ impl Bot {
                 at,
                 until: now + turn + hold,
                 heard: now,
+                moved: now,
             }),
-            // The think it was last moved on is `until` less the whole hold.
-            Some(l) if now >= l.until - turn - hold + STEP_MOVE_TICKS => Some(StepLook {
+            Some(l) if now >= l.moved + STEP_MOVE_TICKS => Some(StepLook {
                 at,
                 until: now + turn + hold,
+                moved: now,
                 ..l
             }),
             kept => kept,
@@ -1836,6 +1842,43 @@ mod tests {
         bot.steps = false;
         bot.think(&v);
         assert!(!bot.listens(), "dead with the arm off");
+    }
+
+    /// A level changed mid-look (`vc_bot_skill`) keeps the point's move
+    /// pace: the move reads the think the look last moved on, not the
+    /// live skill's hold.
+    #[test]
+    fn a_skill_change_mid_look_keeps_the_moves_pace() {
+        let mut bot = Bot::new("allies", true, 1);
+        (bot.skill, bot.steps) = (Skill::level(0), true);
+        let mut v = view();
+        v.step = Some([100.0, 0.0, 124.0]);
+        bot.think(&v);
+        let first = bot.step_look.unwrap();
+        // `vc_bot_skill` raises the level live: a longer hold than the look's.
+        bot.skill = Skill::level(3);
+        v.step = Some([0.0, 100.0, 124.0]);
+        for _ in 1..STEP_MOVE_TICKS {
+            bot.think(&v);
+            assert_eq!(bot.step_look.unwrap().at, first.at);
+        }
+        bot.think(&v);
+        assert_eq!(bot.step_look.unwrap().at, [0.0, 100.0, 124.0]);
+    }
+
+    /// An arm turned off mid-look ends the look, so a guard holding for it
+    /// takes its next post.
+    #[test]
+    fn an_arm_turned_off_ends_the_step_look() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.steps = true;
+        let mut v = view();
+        v.step = Some([100.0, 0.0, 124.0]);
+        bot.think(&v);
+        assert!(bot.listens());
+        bot.steps = false;
+        bot.think(&v);
+        assert!(!bot.listens());
     }
 
     /// With [`Bot::steps`] off a heard step changes nothing: the cmds match
