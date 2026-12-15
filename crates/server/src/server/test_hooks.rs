@@ -957,6 +957,10 @@ impl Server {
         let (Some(me), Some(them)) = (sim(from), sim(to)) else {
             return false;
         };
+        // A tank's driver is out of every client's sight, as in `bot_enemy`.
+        if (self.game.module.script.as_ref()).is_some_and(|rt| rt.host.vehicles.drives_tank(to)) {
+            return false;
+        }
         let my_eye: glam::Vec3 = me.eye_origin().into();
         let world = self.game.world.as_ref().map(|w| &w.collision);
         let chest = crate::bots::chest(them.ps.origin.into(), them.ps.view_height());

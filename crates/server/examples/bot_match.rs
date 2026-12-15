@@ -1095,7 +1095,9 @@ struct SightLine {
     spots: u64,
     stiller_first: u64,
     ties: u64,
-    /// Ticks from an onset to each side's first aimed tick.
+    /// Ticks from an onset to each side's first aimed tick. A median over the
+    /// onsets whose bot aimed before its line shut or [`AIM_TICKS`] passed:
+    /// a slower reaction is not counted, so the median reads low.
     delay_stiller: Vec<u32>,
     delay_mover: Vec<u32>,
     /// Onsets within [`MISSED_RANGE`], by looker, and those missed.
@@ -1144,7 +1146,8 @@ struct Episode {
     /// The side the lower mean speed puts still, as a slot.
     stiller: Option<usize>,
     spot_open: bool,
-    /// The tick of each bot's first aimed tick, lower slot first.
+    /// Whether each bot has aimed at the other since the onset, lower slot
+    /// first; its delay is recorded on the first such tick.
     aimed: [bool; 2],
     missing: Missing,
 }
@@ -1163,7 +1166,9 @@ struct Pair {
 /// (the stiller or the mover), how long each takes to aim, and the onsets
 /// nobody answers. One [`SightLine`] a key (the looker's arm); an onset's
 /// pair reads go to the key of the stiller (a tie or no stiller: the lower
-/// slot), its aim delays to each bot's own, the rest to each looker's.
+/// slot), its aim delays to each bot's own, the rest to each looker's. A
+/// pair's missed sight counts for both lookers, so across an `alt` run's
+/// arms the `missed` shares are equal: compare them between runs.
 #[derive(Default, Clone)]
 struct Onsets {
     lines: BTreeMap<String, SightLine>,
@@ -1321,19 +1326,26 @@ impl Onsets {
     fn read(&mut self, e: &mut Episode, now: u32, a: &SightBot, b: &SightBot) {
         let age = now - e.start;
         let holds = [a.target == Some(b.slot), b.target == Some(a.slot)];
+        // The first sight counts only within SPOT_TICKS of the onset.
+        if e.spot_open && age > SPOT_TICKS {
+            e.spot_open = false;
+        }
         if e.spot_open && holds != [false; 2] {
             e.spot_open = false;
+            // The stiller's arm owns the onset's first-sight reads; with no
+            // stiller, a tie goes to the lower slot's.
+            let key = match e.stiller {
+                Some(s) if s == b.slot => &b.key,
+                _ => &a.key,
+            };
             if holds == [true; 2] {
-                self.lines.entry(a.key.clone()).or_default().ties += 1;
+                self.lines.entry(key.clone()).or_default().ties += 1;
             } else if let Some(s) = e.stiller {
                 let spotter = if holds[0] { a.slot } else { b.slot };
-                let key = if s == a.slot { &a.key } else { &b.key };
                 let l = self.lines.entry(key.clone()).or_default();
                 l.spots += 1;
                 l.stiller_first += u64::from(spotter == s);
             }
-        } else if e.spot_open && age > SPOT_TICKS {
-            e.spot_open = false;
         }
         if let Some(s) = e.stiller {
             for (i, (me, to)) in [(a, b), (b, a)].into_iter().enumerate() {
@@ -6866,5 +6878,60 @@ mod tests {
             o.step(t, &bots, |_, _| t >= 40 && t != 50);
         }
         assert_eq!(o.lines["k"].looks, 0);
+    }
+    #[test]
+    fn a_first_target_after_60_ticks_counts_in_no_first_sight() {
+        let spot = |at: usize| {
+            let mut o = super::Onsets::default();
+            let edit = move |t: usize, a: &mut super::SightBot, _: &mut super::SightBot| {
+                a.target = (t >= at).then_some(1);
+            };
+            pair_run(&mut o, 0..140, walking, |t| t >= 60, edit);
+            let l = &o.lines["k"];
+            (l.spots, l.stiller_first, l.ties)
+        };
+        assert_eq!(spot(120), (1, 1, 0), "60 ticks after the onset");
+        assert_eq!(spot(122), (0, 0, 0), "62 ticks after it");
+        // A same-tick spot that late is no tie either.
+        let mut o = super::Onsets::default();
+        let edit = |t: usize, a: &mut super::SightBot, b: &mut super::SightBot| {
+            if t >= 122 {
+                a.target = Some(1);
+                b.target = Some(0);
+            }
+        };
+        pair_run(&mut o, 0..140, walking, |t| t >= 60, edit);
+        assert_eq!(o.lines["k"].ties, 0);
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_stiller_side_s_key() {
+        let mut o = super::Onsets::default();
+        for t in 0..90 {
+            // Slot 0 walks along y, slot 1 stands: the stiller is the higher slot.
+            let mut a = sighted(0, "axis", "walker", walking(t));
+            let mut b = sighted(1, "allies", "stander", [0.0; 3]);
+            if t >= 64 {
+                a.target = Some(1);
+                b.target = Some(0);
+            }
+            o.step(t, &[a, b], |_, _| t >= 60);
+        }
+        assert_eq!(o.lines["stander"].ties, 1);
+        assert_eq!(o.lines["walker"].ties, 0);
+    }
+
+    #[test]
+    fn pre_aimed_reads_the_pitch_sign_down_positive() {
+        // `to`'s chest is 100 below `me`'s eye at 300 out: 18 degrees down.
+        let me = |pitch: f32| {
+            let mut m = sighted(0, "axis", "k", [0.0; 3]);
+            m.view = [pitch, 0.0, 0.0];
+            m
+        };
+        let mut to = sighted(1, "allies", "k", [300.0, 0.0, 0.0]);
+        to.chest = [300.0, 0.0, -40.0];
+        assert!(super::pre_aimed(&me(10.0), &to), "looking down 10");
+        assert!(!super::pre_aimed(&me(-10.0), &to), "looking up 10");
     }
 }
