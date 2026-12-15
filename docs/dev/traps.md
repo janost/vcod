@@ -249,6 +249,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   first spread. Tested against the first, a post dealt at a looser one
   was dropped the next tick, the pick took the other side of a door, and
   the guard's goal swapped sides every tick.
+- The deal makes one anchor's post lists a tick (`posts::Posts::waits`):
+  a side whose anchor lacks a list another anchor's build already took
+  the tick for goes unposted that tick. Built all on the first tick, the
+  two 1.1 mp_carentan sites' surveys, outposts and cover lists made one
+  285 M instruction tick a round at 60 bots. A test that deals two new
+  anchors in one tick sees the second side's guards unposted on it.
+  Surveys are made at once: with them waiting too, the bots of a CoD4
+  mp_crash dom flag went up to two ticks at the round's start without
+  their ways in, exposure or posts, and the matches ran about 10% more
+  kills and 15% more bot instructions a tick (16 of 20 seeds, and 15 of
+  18 more).
 - A health item walked to stays picked out to `HEAL_PATH` across
   (`nearest_pack`'s `held`), past the 1200 a fresh pick takes. Dropped at
   the same reach, an item on mp_cassino 1200 off, whose way left away from
@@ -547,10 +558,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   where `walk_turn` would turn the view this tick, read ahead of the jump,
   push off and unpin code that sets its inputs later: never on a jump or
   leap edge, a leap's or creep's foot, a run off, the rungs, a mantle edge,
-  a seat, a push off, an unpin, a careful crouch, or a UO sprint leg
-  (`sprint_ready`, `view.sprinting`), never under `RECALL_PACE`, and
-  never past `eyes::glance_cap`. Turned keys there break the edge the walk proved, and
-  never start the sprint.
+  a seat, a push off, an unpin, a careful crouch, or a UO or CoD4 sprint
+  leg (`sprint_breath` with `SPRINT_ROOM`, `view.sprinting`), never under
+  `RECALL_PACE`, and never past `eyes::glance_cap`. Turned keys there
+  break the edge the walk proved, and never start the sprint.
 - `Server::test_seed_rng` xors its seed into each later load's script seed
   (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
   bot tally draws its own spawns. A call after the load reseeds `rand()`
@@ -1776,6 +1787,15 @@ otherwise.
   too, and lets it go only up the mantle north of it. Its
   `groundEntityNum` reads 1023, `ENTITYNUM_NONE`: the body is off the
   ground.
+- A CoD4 sprint runs on after its key comes up and ends on a fresh press
+  (`cod4-pmove.md` 11.1), so `bots::cod4::sprint_key` holds the key to
+  start one, lets it up while it runs and presses it to end it. Held
+  through, as UO's key is, it ends no sprint at the run's tail or on
+  sight of an enemy. The ask holds only with the forward key alone: keys
+  go whole, so a strafe beside it runs at full. The decision is UO's
+  (`Bot::is_sprint_leg`, `BotView::breath`); a gun lowered for the
+  sprint reads busy for its `sprintOutTime` (`gun_busy`), so the trigger
+  waits for it.
 - The walk rules (`Cod4Walk`, `VC_NAV_COD4`) are under [Bots](#bots) in
   All games.
 

@@ -1717,6 +1717,9 @@ pub struct Posts {
     /// What the surveys', outposts' and cover builds learnt on this graph,
     /// which the next build reads ([`Memo`]).
     memo: Memo,
+    /// The anchor this tick made a list for ([`Self::waits`]), the key of
+    /// [`Anchor::key`]; [`Self::new_tick`] clears it.
+    made_for: Option<Key>,
     pub held: BTreeMap<usize, Held>,
     /// Per bot, the last exposure sample ([`Survey::exposure`]).
     pub exposure: BTreeMap<usize, [f32; 2]>,
@@ -1759,6 +1762,33 @@ impl Posts {
         if !self.memo.traces.is_empty() {
             self.memo.traces = Default::default();
         }
+        self.made_for = None;
+    }
+
+    /// Whether a deal of `a` waits a tick for the lists in `need` not
+    /// made yet: one anchor's post lists a tick, the first to make one
+    /// taking the tick, so a round's first deal spreads its builds one
+    /// anchor a tick (an anchor's outposts and cover outposts share the
+    /// tick's traces). Surveys take no tick: the ways in and exposure
+    /// need them at once.
+    pub fn waits(&self, a: &Anchor, need: &[List]) -> bool {
+        fn has<T>(v: &[(Key, T)], k: Key) -> bool {
+            v.iter().any(|(x, _)| *x == k)
+        }
+        let key = a.key();
+        let made = |l: &List| {
+            match l {
+                List::Outer(b) => has(&self.outers, banded(key, b)),
+                List::CoverInner => has(&self.covers, key),
+                // Made only over outposts ([`Self::outer`]) to deal.
+                List::CoverOuter(b) => {
+                    has(&self.covers, banded(outer_key(key), b))
+                        || (self.outers.iter())
+                            .any(|(k, o)| *k == banded(key, b) && o.posts.is_empty())
+                }
+            }
+        };
+        self.made_for.is_some_and(|k| k != key) && !need.iter().all(made)
     }
 
     /// Takes `old`'s surveys and outposts, for a level on the same map and
@@ -1854,13 +1884,11 @@ impl Posts {
         band: &Band,
     ) -> Arc<Outer> {
         self.on_graph(graph);
-        let mut key = a.key();
-        if *band != OUT_BAND {
-            key.band = band.far_max.to_bits();
-        }
+        let key = banded(a.key(), band);
         if let Some((_, s)) = self.outers.iter().find(|(k, _)| *k == key) {
             return s.clone();
         }
+        self.made_for = Some(a.key());
         let lanes = self.lanes(key, g, a, band);
         let s = self.with_memo(g, clear, |clear, closes| {
             Arc::new(Outer {
@@ -1886,7 +1914,9 @@ impl Posts {
     ) -> Arc<[Post]> {
         self.on_graph(graph);
         let key = a.key();
-        self.cover(key, g, clear, |clear, _| cover_inner(g, clear, a, s))
+        self.cover(key, Some(key), g, clear, |clear, _| {
+            cover_inner(g, clear, a, s)
+        })
     }
 
     /// The cover deal's outposts of `a` in `band` ([`outposts`] with `cover`), made
@@ -1900,10 +1930,7 @@ impl Posts {
         band: &Band,
     ) -> Arc<[Post]> {
         self.on_graph(graph);
-        let mut key = outer_key(a.key());
-        if *band != OUT_BAND {
-            key.band = band.far_max.to_bits();
-        }
+        let key = banded(outer_key(a.key()), band);
         // Asked each tick: a list made already needs no lanes, which the
         // memo may have let go.
         if let Some((_, c)) = self.covers.iter().find(|(k, _)| *k == key) {
@@ -1918,7 +1945,7 @@ impl Posts {
             a,
             band,
         );
-        self.cover(key, g, clear, |clear, closes| {
+        self.cover(key, Some(a.key()), g, clear, |clear, closes| {
             outposts(g, clear, closes, &lanes, true)
         })
     }
@@ -1935,7 +1962,7 @@ impl Posts {
         s: &Survey,
     ) -> Arc<[Post]> {
         let inner = self.cover_inner(graph, g, clear, a, s);
-        self.cover(circuit_key(a.key()), g, clear, |_, _| {
+        self.cover(circuit_key(a.key()), None, g, clear, |_, _| {
             circuit_of(&inner, Vec3::from(a.centre()))
         })
     }
@@ -1957,16 +1984,21 @@ impl Posts {
     }
 
     /// [`Self::covers`]' entry under `key`, made by `make` through
-    /// [`Self::with_memo`] if new.
+    /// [`Self::with_memo`] if new, for the anchor `of` ([`Self::waits`];
+    /// `None` for a build too cheap to take the tick).
     fn cover(
         &mut self,
         key: Key,
+        of: Option<Key>,
         g: &NavGraph,
         clear: &dyn Fn(Vec3, Vec3) -> bool,
         make: impl FnOnce(&dyn Fn(Vec3, Vec3) -> bool, &dyn Fn(u32) -> bool) -> Vec<Post>,
     ) -> Arc<[Post]> {
         if let Some((_, c)) = self.covers.iter().find(|(k, _)| *k == key) {
             return c.clone();
+        }
+        if of.is_some() {
+            self.made_for = of;
         }
         let c: Arc<[Post]> = self.with_memo(g, clear, make).into();
         if self.covers.len() >= 64 {
@@ -2038,6 +2070,23 @@ pub fn outer_key(key: Key) -> Key {
         hold: Hold::Outer,
         ..key
     }
+}
+
+/// `key` with `band` in [`Key::band`] unless it is [`OUT_BAND`]: what the
+/// outposts made in it are cached under.
+fn banded(mut key: Key, band: &Band) -> Key {
+    if *band != OUT_BAND {
+        key.band = band.far_max.to_bits();
+    }
+    key
+}
+
+/// A list [`Posts::waits`] checks is made: an anchor's outposts in a
+/// band, the cover deal's posts round it, its cover outposts in a band.
+pub enum List<'a> {
+    Outer(&'a Band),
+    CoverInner,
+    CoverOuter(&'a Band),
 }
 
 /// The key a circuit ([`Posts::circuit`]) is cached and walked under.
@@ -2877,6 +2926,40 @@ mod tests {
                     .any(|c| matches!(c.class, Some(PostClass::Corner { .. })))
             );
         }
+    }
+
+    /// A tick makes one anchor's post lists: the first build takes it,
+    /// another anchor's deal waits for the lists it lacks, never for those
+    /// made, and a survey takes no tick.
+    #[test]
+    fn a_tick_builds_one_anchors_lists() {
+        let g = Arc::new(plus());
+        let clear = |_, _| true;
+        let a = ring(400.0);
+        let b = Anchor::Ring {
+            at: [32.0, 0.0, 0.0],
+            inner: 48.0,
+            outer: 400.0,
+        };
+        let out = [List::Outer(&OUT_BAND)];
+        let mut p = Posts::default();
+        p.new_tick();
+        let s = p.survey(1, &g, &clear, &a);
+        p.survey(1, &g, &clear, &b);
+        assert!(!p.waits(&b, &out), "a survey takes no tick");
+        p.outer(1, &g, &clear, &a, &OUT_BAND);
+        assert!(p.waits(&b, &out));
+        assert!(!p.waits(&a, &[List::Outer(&OUT_BAND), List::CoverInner]));
+        p.new_tick();
+        p.outer(1, &g, &clear, &b, &OUT_BAND);
+        assert!(!p.waits(&a, &out), "made");
+        assert!(p.waits(&a, &[List::CoverInner]));
+        assert!(p.waits(&a, &[List::CoverOuter(&OUT_BAND)]));
+        p.new_tick();
+        p.cover_inner(1, &g, &clear, &a, &s);
+        p.cover_outer(1, &g, &clear, &a, &OUT_BAND);
+        p.outer(1, &g, &clear, &ring(200.0), &OUT_BAND);
+        assert!(!p.waits(&a, &[List::CoverInner, List::CoverOuter(&OUT_BAND)]));
     }
 
     /// A cover deal's outposts made already are read back without their

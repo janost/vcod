@@ -741,7 +741,8 @@ impl Server {
                 .map(|d| d.move_speed_scale)
                 .filter(|&m| m > 0.0)
                 .unwrap_or(1.0),
-            fatigue: (sim.ps.rules == vcod_common::pmove::MoveRules::Uo).then_some(sim.ps.fatigue),
+            breath: (sim.ps.rules == vcod_common::pmove::MoveRules::Uo)
+                .then_some(crate::bots::Breath::Fatigue(sim.ps.fatigue)),
             sprinting: sim.ps.sprinting,
             pistol,
             rocket,

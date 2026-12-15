@@ -484,7 +484,8 @@ stale player in the scripts.
 menus and play with vcod's shared bot brain
 ([bots.md](../bots.md#cod4)):
 
-- Find their way over a graph of the map's clip map, mantles included.
+- Find their way over a graph of the map's clip map, mantles included,
+  and sprint long level runs with no enemy in view, as UO bots do.
 - Play the `sd` and `sab` bomb (take, carry, plant, defuse), `dom`'s
   flags and `koth`'s radio, and rejoin each new level.
 - Man a SAW covering a lane enemies use; throw a live frag at their feet

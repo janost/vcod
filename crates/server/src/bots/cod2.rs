@@ -1691,6 +1691,7 @@ const BUTTONS: super::bridge::Buttons = super::bridge::Buttons {
     prone: button::PRONE as u32,
     crouch: button::CROUCH as u32,
     jump: button::JUMP as u32,
+    sprint: 0,
 };
 
 /// A CoD1 usercmd in CoD2's bits ([`BUTTONS`]); the moves and angles go

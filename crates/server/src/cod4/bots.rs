@@ -1075,6 +1075,45 @@ mod tests {
         assert!(t.is_some());
     }
 
+    /// Four shooting bots on mp_crash `dom` over 2000 ticks: some bot's
+    /// playerstate shows a sprint (`PMF_SPRINTING`), the key worked by
+    /// `bots::cod4::sprint_key`. Needs `COD4_DIR`.
+    #[test]
+    fn cod4_bots_sprint_on_crash() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let mut sv = Cod4Server::new(
+            super::super::Cod4Config {
+                map: "mp_crash".into(),
+                gametype: "dom".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+            },
+            3,
+        );
+        sv.set_cvar("sv_pure", "0");
+        sv.load(Some(&install)).unwrap();
+        let slots = sv.add_bots(4, true);
+        sv.game.bots.as_mut().unwrap().wait_for_graph();
+        let mut now = Instant::now();
+        let mut sprinted = 0;
+        for _ in 0..2000 {
+            now += Duration::from_millis(50);
+            super::super::Cod4Game::drain_console(&mut sv, now);
+            sv.tick_frames(now, 1);
+            sv.take_outgoing();
+            let level = sv.game.level.as_ref().unwrap();
+            sprinted += slots
+                .iter()
+                .filter_map(|&s| level.pm_state(s))
+                .filter(|ps| ps.pm_flags & vcod_cod4::pmove::pmf::SPRINTING != 0)
+                .count();
+        }
+        eprintln!("{sprinted} sprinted bot-ticks");
+        assert!(sprinted > 0, "no bot sprinted");
+    }
+
     /// A bot on mp_crash `koth` takes the radio: its stand is on the floor
     /// inside the trigger, not the stair under it whose head only reaches
     /// in.
