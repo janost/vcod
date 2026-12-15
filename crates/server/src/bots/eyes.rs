@@ -141,14 +141,20 @@ mod tests {
         }
     }
 
-    /// The share of 10000 draws that spot `c` at level `level`'s cone and
-    /// base.
+    /// The share of 10000 refreshes, 100 ms apart, on which a looker in
+    /// slot 1 at level `level` spots `c` in slot 7, through the draw
+    /// `sight_enemy` makes ([`Eyes::draw`]).
     fn rate(c: &Candidate, level: u8) -> f32 {
         let s = Skill::level(level);
-        let hits = (0..10_000u32)
+        let hits = (0..10_000)
             .filter(|&i| {
-                let d = crate::bots::posts::draw(1, i, 7) as u32;
-                spot(c, s.fov_deg, s.spot_base, d)
+                let e = Eyes {
+                    base: s.spot_base,
+                    slot: 1,
+                    now: i * 100,
+                    ahead: None,
+                };
+                spot(c, s.fov_deg, e.base, e.draw(7))
             })
             .count();
         hits as f32 / 10_000.0

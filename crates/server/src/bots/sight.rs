@@ -380,6 +380,8 @@ const EYES_SALT: u32 = 0x6579_6500;
 impl Eyes {
     /// The eyes of `bot` in `slot` at `now`: with [`Bot::eyes`] and
     /// awareness on, else none, and every enemy in the cone is spotted.
+    /// Awareness, because only an aware bot names its target as tracked
+    /// ([`tracked_and_fov`]): an unaware one would roll for its own target.
     pub(crate) fn of(bot: Option<&Bot>, slot: usize, now: i32) -> Option<Eyes> {
         bot.filter(|b| b.eyes && b.aware).map(|b| Eyes {
             base: b.skill.spot_base,
@@ -391,7 +393,7 @@ impl Eyes {
 
     /// This refresh's draw for the enemy in `target`: a hash of the
     /// looker, the time and the target, so threads draw as one.
-    fn draw(&self, target: usize) -> u32 {
+    pub(super) fn draw(&self, target: usize) -> u32 {
         (super::posts::draw(self.slot, self.now as u32, EYES_SALT ^ target as u32) >> 32) as u32
     }
 }
@@ -420,6 +422,16 @@ pub(crate) fn same_team(a: Option<i32>, b: Option<i32>) -> bool {
     a.is_some_and(|a| (a == TEAM_AXIS || a == TEAM_ALLIES) && Some(a) == b)
 }
 
+/// An enemy in range and in the cone (or known) as [`sight_enemy`] lines
+/// them up: its squared range, its eye, its view aimed at the chest, and
+/// how the looker's eyes took it (none when they skip it).
+struct InView {
+    range_sq: f32,
+    eye: glam::Vec3,
+    view: EnemyView,
+    eyes: Option<eyes::Candidate>,
+}
+
 /// The enemy in sight `me` fights of `foes` ([`pick_enemy`]): those within
 /// [`SHOOT_RANGE`], the tracked one and the attacker wherever they stand
 /// and the rest inside the sight cone, nearest first and by slot on a tie,
@@ -434,7 +446,7 @@ pub(crate) fn sight_enemy(
 ) -> Option<EnemyView> {
     let looks = me.eyes.filter(|_| me.fov < 360.0);
     let forward = looks.map(|_| view_forward(me.view));
-    let mut candidates: Vec<(f32, glam::Vec3, EnemyView, Option<eyes::Candidate>)> = Vec::new();
+    let mut candidates: Vec<InView> = Vec::new();
     for s in foes {
         let d = dist_sq(me.origin.into(), s.origin.into());
         if d > SHOOT_RANGE * SHOOT_RANGE {
@@ -462,30 +474,34 @@ pub(crate) fn sight_enemy(
             }
             _ => None,
         };
-        candidates.push((
-            d,
-            s.eye,
-            EnemyView {
+        candidates.push(InView {
+            range_sq: d,
+            eye: s.eye,
+            view: EnemyView {
                 slot: s.slot,
                 origin: chest,
                 eye: (s.origin + glam::Vec3::Z * s.view_height).into(),
                 velocity: s.velocity,
                 slow: 0,
             },
-            spotted,
-        ));
+            eyes: spotted,
+        });
     }
-    candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.slot.cmp(&b.2.slot)));
+    candidates
+        .sort_by(|a, b| (a.range_sq.total_cmp(&b.range_sq)).then(a.view.slot.cmp(&b.view.slot)));
     let sighted = |i: usize| {
-        let (_, eye, e, _) = &candidates[i];
-        let origin = aim_point(e.origin, (*eye).into(), &clear)?;
-        Some(EnemyView { origin, ..*e })
+        let c = &candidates[i];
+        let origin = aim_point(c.view.origin, c.eye.into(), &clear)?;
+        Some(EnemyView { origin, ..c.view })
     };
-    let order: Vec<(f32, usize)> = candidates.iter().map(|c| (c.0, c.2.slot)).collect();
+    let order: Vec<(f32, usize)> = (candidates.iter())
+        .map(|c| (c.range_sq, c.view.slot))
+        .collect();
     let picked = pick_enemy(&order, me.attacker, me.tracked, sighted)?;
+    // Only its head is seen when the aim point is not its chest.
     let slow = (candidates.iter())
-        .find(|c| c.2.slot == picked.slot)
-        .and_then(|(_, _, e, c)| Some(eyes::slow(c.as_ref()?, picked.origin != e.origin)))
+        .find(|c| c.view.slot == picked.slot)
+        .and_then(|c| Some(eyes::slow(c.eyes.as_ref()?, picked.origin != c.view.origin)))
         .unwrap_or(0);
     Some(EnemyView { slow, ..picked })
 }
