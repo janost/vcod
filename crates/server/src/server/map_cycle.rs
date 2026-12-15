@@ -396,9 +396,11 @@ impl Server {
         )
         .map_err(LoadFailure::Fatal)?;
         drop(p);
-        // The bots' read of the old level's vehicles goes with it.
+        // The bots' read of the old level's vehicles and their lob
+        // flights go with it.
         self.game.module.bot_parked = Default::default();
         self.game.module.bot_drives.restart();
+        self.game.module.bot_lobs = Default::default();
         self.print(&game_init_tail(self.team_counts()));
         // Step 8. The incoming level's whole table goes into the diff's copy
         // in one go: what a client learns of it is the burst below, measured
