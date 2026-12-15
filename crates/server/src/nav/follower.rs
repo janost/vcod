@@ -4874,8 +4874,7 @@ mod tests {
         assert_eq!(f.jump_wait(&g, near_foot, &ps), Some(foot.into()));
     }
 
-    /// A graph of `pts` joined in a row, and a follower on its way along
-    /// the first `n` from the first.
+    /// A graph of `pts` joined in a row.
     fn sprint_row(pts: &[(f32, f32, f32)]) -> NavGraph {
         let nodes: Vec<Vec3> = pts.iter().map(|&(x, y, z)| Vec3::new(x, y, z)).collect();
         let n = nodes.len() as u32;
@@ -4885,6 +4884,7 @@ mod tests {
         NavGraph::from_parts(nodes, edges)
     }
 
+    /// A follower on its way along the row's first `n` nodes, past the first.
     fn sprint_follow(n: u32) -> Follower {
         Follower {
             path: (0..n).collect(),
