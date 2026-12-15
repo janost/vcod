@@ -402,6 +402,9 @@ pub struct Bot {
     /// The last think steered the body along its waypoint, no unstick
     /// spell and no fight ([`BotBody::walking`]).
     walking: bool,
+    /// The last think's view was the walk's, taken at once because the
+    /// walk needs it on its path ([`BotBody::path_view`]).
+    path_view: bool,
     /// The last think's objective had the bot stand: a plant or defuse
     /// under way, or at its objective's spot ([`BotBody::on_objective`]).
     on_objective: bool,
@@ -678,6 +681,7 @@ impl Bot {
             unstick_ticks: 0,
             sprint_leg: false,
             walking: false,
+            path_view: false,
             on_objective: false,
             arrived_goal: None,
             heal_at: None,
@@ -1196,6 +1200,7 @@ impl Bot {
         self.fire_cooldown = self.fire_cooldown.saturating_sub(1);
         self.sprint_leg = false;
         self.walking = false;
+        self.path_view = false;
         for s in &mut self.shunned {
             s.1 -= 1;
         }
@@ -1366,6 +1371,12 @@ impl Bot {
     /// Steered along its waypoint last think ([`BotBody::walking`]).
     pub fn walking(&self) -> bool {
         self.walking
+    }
+
+    /// The last think's view was the path's, the walk's need
+    /// ([`BotBody::path_view`]).
+    pub fn path_view(&self) -> bool {
+        self.path_view
     }
 
     /// A teammate stood in its line to the target last think

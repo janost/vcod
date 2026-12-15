@@ -911,17 +911,32 @@ const LOW_LOOK_DEG: f32 = 30.0;
 const VIEW_TELEPORT: f32 = 128.0;
 
 /// The view line on every engine, `{map} seed {n}: view snaps S per
-/// bot-minute low-look P%`: a live bot's ticks, those whose view snapped
-/// since its live tick before ([`VIEW_SNAP_YAW`], [`VIEW_SNAP_PITCH`]), and
-/// those that looked low ([`LOW_LOOK_DEG`]). A death, a spell off the
-/// field or a teleport ([`VIEW_TELEPORT`]) starts the bot's view afresh.
+/// bot-minute low-look P% path S1 other S2`: a live bot's ticks, those
+/// whose view snapped since its live tick before ([`VIEW_SNAP_YAW`],
+/// [`VIEW_SNAP_PITCH`]), and those that looked low ([`LOW_LOOK_DEG`]). The
+/// snaps split into those on a tick whose view the walk needed on its path
+/// (`BotBody::path_view`) and the others. A death, a spell off the field
+/// or a teleport ([`VIEW_TELEPORT`]) starts the bot's view afresh.
 #[derive(Default, Clone)]
 struct View {
     /// Each live bot's view angles and origin on its last tick.
     last: HashMap<usize, ([f32; 3], [f32; 3])>,
     ticks: u64,
     snaps: u64,
+    path_snaps: u64,
     low: u64,
+}
+
+/// One live tick for [`View::step`]: the view angles (degrees, pitch down
+/// positive), the origin, and whether the bot tracks a target, is on a
+/// ladder and has the path's view (`BotBody::path_view`).
+#[derive(Clone, Copy)]
+struct ViewTick {
+    angles: [f32; 3],
+    at: [f32; 3],
+    engaged: bool,
+    ladder: bool,
+    path: bool,
 }
 
 /// An angle in degrees as -180 to 180.
@@ -930,11 +945,16 @@ fn signed_deg(a: f32) -> f32 {
 }
 
 impl View {
-    /// One tick of the bot in `slot`: while it plays, its view angles
-    /// (degrees, pitch down positive), its origin, whether it tracks a
-    /// target and whether it is on a ladder.
-    fn step(&mut self, slot: usize, live: Option<([f32; 3], [f32; 3], bool, bool)>) {
-        let Some((angles, at, engaged, ladder)) = live else {
+    /// One tick of the bot in `slot`, `None` while it does not play.
+    fn step(&mut self, slot: usize, live: Option<ViewTick>) {
+        let Some(ViewTick {
+            angles,
+            at,
+            engaged,
+            ladder,
+            path,
+        }) = live
+        else {
             self.last.remove(&slot);
             return;
         };
@@ -944,17 +964,22 @@ impl View {
         {
             let yaw = signed_deg(angles[1] - was[1]).abs();
             let pitch = (signed_deg(angles[0]) - signed_deg(was[0])).abs();
-            self.snaps += u64::from(yaw > VIEW_SNAP_YAW || pitch > VIEW_SNAP_PITCH);
+            let snap = yaw > VIEW_SNAP_YAW || pitch > VIEW_SNAP_PITCH;
+            self.snaps += u64::from(snap);
+            self.path_snaps += u64::from(snap && path);
         }
         self.low += u64::from(!engaged && !ladder && signed_deg(angles[0]) > LOW_LOOK_DEG);
     }
 
     fn line(&self) -> String {
         let minutes = self.ticks as f64 * TICK_MS as f64 / 60_000.0;
+        let per = |n: u64| n as f64 / minutes.max(f64::MIN_POSITIVE);
         format!(
-            "view snaps {:.2} per bot-minute low-look {:.2}%",
-            self.snaps as f64 / minutes.max(f64::MIN_POSITIVE),
+            "view snaps {:.2} per bot-minute low-look {:.2}% path {:.2} other {:.2}",
+            per(self.snaps),
             100.0 * self.low as f64 / self.ticks.max(1) as f64,
+            per(self.path_snaps),
+            per(self.snaps - self.path_snaps),
         )
     }
 }
@@ -2996,8 +3021,15 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             let t = tally(&mut m, o, &num, team, &skill);
             life.step(body.as_ref(), cover, tactics, tick, &down, t);
             let live = body.as_ref().filter(|b| b.playing);
-            let view = live
-                .and_then(|b| Some((sv.test_bot_view(slot)?, b.origin, b.engaged, b.on_ladder)));
+            let view = live.and_then(|b| {
+                Some(ViewTick {
+                    angles: sv.test_bot_view(slot)?,
+                    at: b.origin,
+                    engaged: b.engaged,
+                    ladder: b.on_ladder,
+                    path: b.path_view,
+                })
+            });
             m.view.step(slot, view);
         }
         // Each playing bot's distance to its nearest playing teammate, and
@@ -4412,6 +4444,16 @@ mod cod2 {
                         .collect()
                 })
                 .unwrap_or_default();
+            let path_view: HashSet<usize> = sv
+                .bots_mut()
+                .map(|b| {
+                    b.bots()
+                        .iter()
+                        .filter(|(_, b)| b.path_view())
+                        .map(|(s, _)| *s)
+                        .collect()
+                })
+                .unwrap_or_default();
             pending.retain(|(victim, attacker), at| {
                 if state.get(victim).and_then(|s| s.3) == Some(*attacker) {
                     m.answered += 1;
@@ -4500,8 +4542,16 @@ mod cod2 {
                 last.insert(slot, (at, p.ws.weapon, clip));
                 let ladder = p.ps.pm_flags & vcod_cod2::pmove::pmf::LADDER != 0;
                 let view = sv.test_bot_view(slot).filter(|_| playing);
-                m.view
-                    .step(slot, view.map(|v| (v, at, engaged.contains(&slot), ladder)));
+                m.view.step(
+                    slot,
+                    view.map(|angles| super::ViewTick {
+                        angles,
+                        at,
+                        engaged: engaged.contains(&slot),
+                        ladder,
+                        path: path_view.contains(&slot),
+                    }),
+                );
                 let h = hist.entry(slot).or_default();
                 if !playing {
                     h.clear();
@@ -5550,7 +5600,7 @@ mod cod4 {
                         .collect()
                 })
                 .unwrap_or_default();
-            let state: HashMap<usize, (bool, String, bool)> = sv
+            let state: HashMap<usize, (bool, String, bool, bool)> = sv
                 .bots_mut()
                 .map(|b| {
                     b.bots()
@@ -5564,7 +5614,7 @@ mod cod4 {
                                 "allies" | "axis" if gametype != "dm" => b.team(),
                                 _ => "none",
                             };
-                            (*s, (holds, team.to_string(), b.engaged()))
+                            (*s, (holds, team.to_string(), b.engaged(), b.path_view()))
                         })
                         .collect()
                 })
@@ -5636,8 +5686,18 @@ mod cod4 {
                 }
                 let ladder = ps.pm_flags & vcod_cod4::pmove::pmf::LADDER != 0;
                 let engaged = state.get(&slot).is_some_and(|s| s.2);
+                let path = state.get(&slot).is_some_and(|s| s.3);
                 let view = sv.test_bot_view(slot).filter(|_| playing);
-                m.view.step(slot, view.map(|v| (v, at, engaged, ladder)));
+                m.view.step(
+                    slot,
+                    view.map(|angles| super::ViewTick {
+                        angles,
+                        at,
+                        engaged,
+                        ladder,
+                        path,
+                    }),
+                );
                 let h = hist.entry(slot).or_default();
                 if !playing {
                     h.clear();
@@ -5784,7 +5844,17 @@ mod tests {
     #[test]
     fn snaps_count_a_30_degree_tick() {
         let mut v = super::View::default();
-        let tick = |v: &mut super::View, a: [f32; 3]| v.step(3, Some((a, [0.0; 3], false, false)));
+        let live = |angles, at, engaged, ladder, path| {
+            Some(super::ViewTick {
+                angles,
+                at,
+                engaged,
+                ladder,
+                path,
+            })
+        };
+        let tick =
+            |v: &mut super::View, a: [f32; 3]| v.step(3, live(a, [0.0; 3], false, false, false));
         tick(&mut v, [0.0, 170.0, 0.0]);
         tick(&mut v, [0.0, 199.0, 0.0]);
         assert_eq!(v.snaps, 0, "29 degrees is a turn");
@@ -5796,22 +5866,28 @@ mod tests {
         v.step(3, None);
         tick(&mut v, [0.0, 90.0, 0.0]);
         assert_eq!(v.snaps, 2, "a respawn's first tick");
-        v.step(3, Some(([45.0, 90.0, 0.0], [0.0; 3], true, false)));
-        v.step(3, Some(([45.0, 90.0, 0.0], [0.0; 3], false, true)));
+        v.step(3, live([45.0, 90.0, 0.0], [0.0; 3], true, false, false));
+        v.step(3, live([45.0, 90.0, 0.0], [0.0; 3], false, true, false));
         assert_eq!(v.low, 0, "a target or a ladder");
         tick(&mut v, [45.0, 90.0, 0.0]);
         assert_eq!((v.snaps, v.low, v.ticks), (3, 1, 9));
-        v.step(3, Some(([45.0, 0.0, 0.0], [200.0, 0.0, 0.0], false, false)));
+        v.step(
+            3,
+            live([45.0, 0.0, 0.0], [200.0, 0.0, 0.0], false, false, false),
+        );
         assert_eq!(
             v.snaps, 3,
             "a round's restart puts the bot back at its spawn"
         );
-        // 3 snaps in 10 ticks of 50 ms.
-        assert!(
-            v.line()
-                .starts_with("view snaps 360.00 per bot-minute low-look 20.00%"),
-            "{}",
-            v.line()
+        v.step(
+            3,
+            live([45.0, 60.0, 0.0], [200.0, 0.0, 0.0], false, false, true),
+        );
+        assert_eq!((v.snaps, v.path_snaps), (4, 1), "a snap on the path's view");
+        // 4 snaps in 11 ticks of 50 ms, 1 of them the path's.
+        assert_eq!(
+            v.line(),
+            "view snaps 436.36 per bot-minute low-look 27.27% path 109.09 other 327.27"
         );
     }
 

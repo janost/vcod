@@ -759,6 +759,11 @@ pub struct BotBody {
     /// walking turn columns.
     pub yaw: f32,
     pub walking: bool,
+    /// The view was the walk's, taken at once because the walk needs it on
+    /// its path: a jump, a leap or creep foot, a run off, the air, a
+    /// ladder or a climb's pitch, a mantle edge, a UO sprint leg, a run
+    /// aside, a stuck spell. `bot_match` counts its snaps apart.
+    pub path_view: bool,
     /// Holding a cover spot ([`cover`]).
     pub holds_cover: bool,
     /// Its target in sight last think, a teammate in the line of fire

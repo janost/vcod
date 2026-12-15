@@ -1078,6 +1078,13 @@ impl Server {
                 .bots
                 .get(&slot)
                 .is_some_and(|b| b.walking()),
+            path_view: self
+                .game
+                .module
+                .driver
+                .bots
+                .get(&slot)
+                .is_some_and(|b| b.path_view()),
             holds_cover: self
                 .game
                 .module
