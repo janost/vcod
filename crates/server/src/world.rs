@@ -18,6 +18,9 @@ pub struct World {
     /// Every gametype's spawn points, what the bots' navigation graph is
     /// flooded from (`crate::nav`).
     pub spawn_points: Vec<[f32; 3]>,
+    /// The same spawns with their side and class, which the bots read for
+    /// where the enemy comes from (`crate::nav::SideMeans`).
+    pub spawns: Vec<crate::nav::Spawn>,
     /// The brushes of the triggers that kill whoever walks in: minefields
     /// and `trigger_hurt`. The navigation graph keeps out of them.
     pub hazards: Vec<crate::game::trigger::BrushHull>,
@@ -307,6 +310,7 @@ impl World {
             vis: b.visibility(),
             spawn,
             spawn_points: crate::nav::spawn_points(&b.entities),
+            spawns: crate::nav::spawns(&b.entities),
             hazards: hazards(b),
             rubble: bsp::entity_blocks(&b.entities)
                 .into_iter()

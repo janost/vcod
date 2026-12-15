@@ -175,6 +175,12 @@ pub struct BotView {
     /// The loudest gunfire or blast another player made last tick within
     /// earshot ([`loudest`]), chest high.
     pub noise: Option<[f32; 3]>,
+    /// Where the enemy comes from: the mean of its side's spawns for the
+    /// gametype, else on `dom` the nearest flag its side holds not; `None`
+    /// with neither. Map knowledge every player has. The driver sets it
+    /// once the roles are dealt ([`driver::deal_enemy_from`]); no brain
+    /// reads it yet.
+    pub enemy_from: Option<[f32; 3]>,
     /// The eye of an enemy whose shot this tick passed within
     /// `driver::NEAR_MISS` of the chest, the body between the eye and the
     /// shot's end ([`Noise::line`]); filled only for a bot with
