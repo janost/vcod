@@ -785,7 +785,8 @@ pub(crate) const OBJ_NEAR: f32 = 800.0;
 /// objective ([`super::posts::assign_by`]), with team play and
 /// `Bot::tactics` on, and [`super::BotView::exposure`] for every bot
 /// near its objective. The surveys are made here, once per objective
-/// and graph, before any bot thinks. With `Bot::far` on, a side's guards
+/// and graph, before any bot thinks, and the posts' lists one objective a
+/// tick ([`super::posts::Posts::waits`]). With `Bot::far` on, a side's guards
 /// hold outposts on the ways in and its cues pull a share of them back
 /// ([`deal_far`]); `noises` and `on_side` are the tick's, for the cues.
 fn deal_posts<W: BotWorld>(
@@ -795,7 +796,6 @@ fn deal_posts<W: BotWorld>(
     noises: &[Noise],
     on_side: &[(usize, i32, [f32; 3])],
 ) {
-    use super::posts;
     let Some(g) = w.driver().nav.clone() else {
         return;
     };
@@ -850,6 +850,37 @@ fn deal_posts<W: BotWorld>(
         return;
     };
     let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+    deal_posts_in(
+        &mut kept,
+        (graph, &g),
+        &clear,
+        &covered,
+        (now, round),
+        views,
+        &wants,
+        (teams, noises, on_side),
+    );
+    w.driver_mut().posts = kept;
+}
+
+/// The teams, noises and playing clients by side that [`deal_posts_in`]
+/// reads of the tick.
+type TickSides<'a> = (&'a [i32], &'a [Noise], &'a [(usize, i32, [f32; 3])]);
+
+/// [`deal_posts`] past its reads of the world: `kept` dealt over `views`
+/// for `wants` on graph `g` (generation `graph`), `clear` the shot
+/// trace's verdict, `covered` a guard's follower keeping off a post.
+fn deal_posts_in(
+    kept: &mut super::posts::Posts,
+    (graph, g): (u64, &Arc<crate::nav::NavGraph>),
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    covered: &dyn Fn(usize, Vec3) -> bool,
+    (now, round): (i32, u32),
+    views: &mut [(usize, BotView)],
+    wants: &[Want],
+    (teams, noises, on_side): TickSides,
+) {
+    use super::posts;
     type Groups = Vec<((i32, posts::Key), Vec<(usize, Vec3)>)>;
     let join = |groups: &mut Groups, k: (i32, posts::Key), m: (usize, Vec3)| match groups
         .iter_mut()
@@ -862,10 +893,10 @@ fn deal_posts<W: BotWorld>(
     #[cfg(any(test, feature = "testing"))]
     kept.surveyed.clear();
     let mut surveys: Vec<(posts::Key, std::sync::Arc<posts::Survey>, posts::Anchor)> = Vec::new();
-    for want in &wants {
+    for want in wants {
         let (slot, team, a) = (want.slot, want.team, want.anchor);
         let key = a.key();
-        let survey = kept.survey(graph, &g, &clear, &a);
+        let survey = kept.survey(graph, g, clear, &a);
         #[cfg(any(test, feature = "testing"))]
         kept.surveyed.insert(slot, survey.clone());
         let Some(i) = views.iter().position(|(s, _)| *s == slot) else {
@@ -874,7 +905,7 @@ fn deal_posts<W: BotWorld>(
         let v = &mut views[i].1;
         if super::dist_sq(v.origin, a.centre()) < OBJ_NEAR * OBJ_NEAR {
             if (now / crate::server::FRAME_MS + slot as i32) % SHELTER_EVERY == 0 {
-                match survey.exposure(&clear, Vec3::from(v.origin), v.eye_height) {
+                match survey.exposure(clear, Vec3::from(v.origin), v.eye_height) {
                     Some(e) => kept.exposure.insert(slot, e),
                     None => kept.exposure.remove(&slot),
                 };
@@ -946,20 +977,31 @@ fn deal_posts<W: BotWorld>(
             super::GuardHold::FarNear => Some(&posts::CTF_NEAR_BAND),
             _ => None,
         };
-        let far = band.map(|b| kept.outer(graph, &g, &clear, a, b));
         // A side's guards share the deal: the first one's `Bot::posts`
         // picks today's posts or the cover ones for all of them, made the
-        // first time a side asks.
+        // first time a side asks. The side waits, unposted, for a tick its
+        // anchor's builds may take ([`posts::Posts::waits`]).
         let cover = want.cover;
-        let inner_cover = cover.then(|| kept.cover_inner(graph, &g, &clear, a, survey));
+        // The circuit (patrol on, outposts dealt) is made over the cover
+        // deal's posts round the objective, cover on or off.
+        let circling = want.patrol && band.is_some();
+        let need: Vec<posts::List> = (band.map(posts::List::Outer).into_iter())
+            .chain((cover || circling).then_some(posts::List::CoverInner))
+            .chain(band.filter(|_| cover).map(posts::List::CoverOuter))
+            .collect();
+        if kept.waits(a, &need) {
+            continue;
+        }
+        let far = band.map(|b| kept.outer(graph, g, clear, a, b));
+        let inner_cover = cover.then(|| kept.cover_inner(graph, g, clear, a, survey));
         let inner: &[posts::Post] = inner_cover.as_deref().unwrap_or(&survey.posts);
         // The first one's `Bot::patrol` sets the side's patrol the same way.
         let patrol = want.patrol;
         match far.filter(|o| !o.posts.is_empty()).zip(band) {
             Some((outer, band)) => {
-                let outer_cover = cover.then(|| kept.cover_outer(graph, &g, &clear, a, band));
+                let outer_cover = cover.then(|| kept.cover_outer(graph, g, clear, a, band));
                 // Built only once a guard walks it ([`deal_far`]).
-                let circuit = |kept: &mut posts::Posts| kept.circuit(graph, &g, &clear, a, survey);
+                let circuit = |kept: &mut posts::Posts| kept.circuit(graph, g, clear, a, survey);
                 let tick = Tick {
                     now,
                     round,
@@ -969,10 +1011,10 @@ fn deal_posts<W: BotWorld>(
                     died: &died,
                 };
                 deal_far(
-                    &mut kept,
+                    kept,
                     &tick,
                     views,
-                    &wants,
+                    wants,
                     *team,
                     *key,
                     centre,
@@ -1013,9 +1055,8 @@ fn deal_posts<W: BotWorld>(
             }
         }
     }
-    deal_hunt(&mut kept, views, &wants, teams, now);
+    deal_hunt(kept, views, wants, teams, now);
     kept.alive = on_side.iter().map(|&(s, t, p)| (s, (t, p))).collect();
-    w.driver_mut().posts = kept;
 }
 
 /// `slot`'s view of its dealt post `p`, kept as `h`, with the side's
@@ -3705,6 +3746,144 @@ mod tests {
             lane,
             class,
         }
+    }
+
+    /// Three objectives' guards on an open grid, two to an objective,
+    /// slots 0-5, with the cover deal on: `objective` is slot / 2, from
+    /// `order`. [`deal_posts_in`] for the tick at `now`; which slots it
+    /// posted.
+    struct Spread {
+        g: Arc<crate::nav::NavGraph>,
+        anchors: Vec<posts::Anchor>,
+        wants: Vec<Want>,
+    }
+
+    impl Spread {
+        fn new(order: [usize; 3]) -> Spread {
+            let span = 40;
+            let cells: Vec<(i32, i32)> = (-span..=span)
+                .flat_map(|j| (-span..=span).map(move |i| (i, j)))
+                .collect();
+            let index = |i: i32, j: i32| ((j + span) * (2 * span + 1) + i + span) as u32;
+            let nodes = (cells.iter())
+                .map(|&(i, j)| Vec3::new(32.0 * i as f32, 32.0 * j as f32, 0.0))
+                .collect();
+            let edges = (cells.iter())
+                .map(|&(i, j)| {
+                    [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .filter(|(di, dj)| (i + di).abs() <= span && (j + dj).abs() <= span)
+                        .map(|(di, dj)| index(i + di, j + dj))
+                        .collect()
+                })
+                .collect();
+            let g = Arc::new(crate::nav::NavGraph::from_parts(nodes, edges));
+            let ring = |x: f32, y: f32| posts::Anchor::Ring {
+                at: [x, y, 0.0],
+                inner: 48.0,
+                outer: 300.0,
+            };
+            let anchors = vec![ring(-640.0, 0.0), ring(640.0, 0.0), ring(0.0, 640.0)];
+            let wants = (0..6)
+                .map(|slot| Want {
+                    slot,
+                    cover: true,
+                    patrol: false,
+                    team: if slot % 2 == 0 {
+                        TEAM_AXIS
+                    } else {
+                        TEAM_ALLIES
+                    },
+                    anchor: anchors[order[slot / 2]],
+                    posted: true,
+                    lane: false,
+                    hold: crate::bots::GuardHold::Near,
+                    cues: false,
+                    travel: false,
+                    hearing: 1.0,
+                })
+                .collect();
+            Spread { g, anchors, wants }
+        }
+
+        fn deal(&self, kept: &mut posts::Posts, now: i32) -> Vec<usize> {
+            let mut views: Vec<(usize, BotView)> = (self.wants.iter())
+                .map(|w| {
+                    let at = w.anchor.centre();
+                    let v = BotView {
+                        playing: true,
+                        origin: [at[0], at[1] - 200.0, 0.0],
+                        ..Default::default()
+                    };
+                    (w.slot, v)
+                })
+                .collect();
+            let teams: Vec<i32> = self.wants.iter().map(|w| w.team).collect();
+            kept.new_tick();
+            deal_posts_in(
+                kept,
+                (1, &self.g),
+                &|_, _| true,
+                &|_, _| false,
+                (now, 1),
+                &mut views,
+                &self.wants,
+                (&teams, &[], &[]),
+            );
+            (views.iter())
+                .filter(|(_, v)| v.guard_post.is_some())
+                .map(|(s, _)| *s)
+                .collect()
+        }
+
+        /// Whether `kept` holds the cover deal's posts round anchor `i`.
+        fn built(&self, kept: &posts::Posts, i: usize) -> bool {
+            let key = self.anchors[i].key();
+            kept.covers.iter().any(|(k, _)| *k == key)
+        }
+    }
+
+    /// The first deal builds one objective's lists a tick, the objective
+    /// of the lowest slot first; the guards of the others go unposted
+    /// until theirs land.
+    #[test]
+    fn a_first_deal_builds_one_objective_a_tick_in_slot_order() {
+        let spread = Spread::new([2, 0, 1]);
+        let mut kept = posts::Posts::default();
+        assert_eq!(
+            spread.deal(&mut kept, 0),
+            [0, 1],
+            "slots 0 and 1's objective"
+        );
+        assert!(spread.built(&kept, 2));
+        assert!(!spread.built(&kept, 0) && !spread.built(&kept, 1));
+        assert_eq!(spread.deal(&mut kept, 50), [0, 1, 2, 3]);
+        assert!(spread.built(&kept, 0) && !spread.built(&kept, 1));
+        assert_eq!(spread.deal(&mut kept, 100), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(spread.deal(&mut kept, 150), [0, 1, 2, 3, 4, 5]);
+    }
+
+    /// A round restart mid-spread keeps the lists made and builds the
+    /// rest one objective a tick from its first deal, none made twice.
+    #[test]
+    fn a_restart_mid_spread_builds_the_rest_one_a_tick() {
+        let spread = Spread::new([0, 1, 2]);
+        let mut kept = posts::Posts::default();
+        assert_eq!(spread.deal(&mut kept, 0), [0, 1]);
+        let first = (kept.covers.iter())
+            .find(|(k, _)| *k == spread.anchors[0].key())
+            .map(|(_, c)| c.clone())
+            .unwrap();
+        let mut fresh = posts::Posts::default();
+        fresh.carry_surveys(&mut kept);
+        assert_eq!(spread.deal(&mut fresh, 0), [0, 1, 2, 3]);
+        assert!(!spread.built(&fresh, 2));
+        let kept_first = (fresh.covers.iter())
+            .find(|(k, _)| *k == spread.anchors[0].key())
+            .map(|(_, c)| c.clone())
+            .unwrap();
+        assert!(Arc::ptr_eq(&first, &kept_first), "made again");
+        assert_eq!(spread.deal(&mut fresh, 50), [0, 1, 2, 3, 4, 5]);
     }
 
     /// Six far guards on patrol with two lanes: one kept near the
