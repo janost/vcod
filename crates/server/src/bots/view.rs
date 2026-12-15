@@ -721,6 +721,8 @@ pub struct BotBody {
     /// The last think's leg was one a bot sprints, breath aside
     /// ([`Bot::sprint_leg`]): what a sprint gate measures against.
     pub sprint_leg: bool,
+    /// A run tick, and whether it sprinted ([`Bot::sprint_run`]).
+    pub sprint_run: Option<bool>,
     /// A UO light machine gun's bipod is down: the body holds still on
     /// purpose.
     pub deployed: bool,

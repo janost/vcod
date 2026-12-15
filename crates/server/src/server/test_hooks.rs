@@ -971,6 +971,13 @@ impl Server {
                 .bots
                 .get(&slot)
                 .is_some_and(|b| b.sprint_leg()),
+            sprint_run: self
+                .game
+                .module
+                .driver
+                .bots
+                .get(&slot)
+                .and_then(|b| b.sprint_run()),
             deployed: sim.ps.deployed(),
             engaged: self
                 .game
