@@ -20,8 +20,9 @@ pub struct Edge {
     /// low for a standing body ([`NavGraph::link_pockets`]).
     pub crouched: bool,
     /// A drop deeper than a jump whose walk from 4 units aside of its node
-    /// falls, or a walk down beside a fall that hurts whose forward walk
-    /// does: a plan takes one only where there is no other way
+    /// falls, a walk down beside a fall that hurts whose forward walk
+    /// does, or a walk up or down across a ladder's shaft that hurts: a
+    /// plan takes one only where there is no other way
     /// ([`RISK_COST`], [`NavGraph::mark_risky`]).
     pub risky: bool,
     /// Only a CoD2 or CoD4 mantle climbs it ([`NavGraph::link_mantles`]): a
