@@ -19,6 +19,11 @@ pub struct SdProbe {
     /// Frags the standing retakes let go this round
     /// (`BotDriver::test_retake_frags`); 0 once the bomb is gone.
     pub retake_frags: u32,
+    /// The same retakes' throwers dealt a frag, those whose throw of it
+    /// started, and those that dropped it away from their gather.
+    pub retake_dealt: u32,
+    pub retake_started: u32,
+    pub retake_dropped: u32,
 }
 
 impl SdProbe {
@@ -40,7 +45,7 @@ impl SdProbe {
             bomb: bomb.map(|b| (b.origin, b.aim)),
             held,
             sites: sites.iter().map(|s| s.stand).collect(),
-            retake_frags: 0,
+            ..Default::default()
         }
     }
 }

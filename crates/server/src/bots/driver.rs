@@ -158,10 +158,16 @@ impl BotDriver {
         self.retakes.iter().flatten().any(|k| k.went(slot))
     }
 
-    /// The frags both sides' retakes let go (`retake::Retake::frags`).
+    /// Fills `p`'s retake frag counts over both sides' retakes
+    /// (`retake::Retake::frags`).
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn test_retake_frags(&self) -> u32 {
-        self.retakes.iter().flatten().map(|k| k.frags()).sum()
+    pub(crate) fn test_retake_frags(&self, p: &mut super::SdProbe) {
+        for [dealt, started, dropped, out] in self.retakes.iter().flatten().map(|k| k.frags()) {
+            p.retake_dealt += dealt;
+            p.retake_started += started;
+            p.retake_dropped += dropped;
+            p.retake_frags += out;
+        }
     }
 
     /// The steps (source, where) of the last tick the bots ran that some

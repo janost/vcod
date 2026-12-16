@@ -949,10 +949,9 @@ mod tests {
         }
     }
 
-    /// A retaker at its gather throws the frag the retake dealt it, once a
-    /// life, by the room's probe; off its gather it does not.
-    #[test]
-    fn a_gathered_retaker_throws_its_frag_once() {
+    /// A defender at its gather with a bomb 600 east and the retake's frag
+    /// dealt at `RETAKE_AT`, a lob found along its view.
+    fn gathered_view() -> BotView {
         let mut v = sd_view(ObjRole::Defend);
         let sd = v.sd.as_mut().unwrap();
         sd.sites.clear();
@@ -960,15 +959,37 @@ mod tests {
             origin: [600.0, 0.0, 64.0],
             aim: [600.0, 0.0, 80.0],
         });
-        let at = [400.0, 0.0, 64.0];
         sd.retake = Some(RetakeView {
             gather: v.origin,
             go: false,
             defuser: false,
-            frag: Some(at),
+            frag: Some(RETAKE_AT),
         });
         // The fake view never turns: a lob along it.
         v.lob = Some([v.view[0], v.view[1]]);
+        v
+    }
+
+    const RETAKE_AT: [f32; 3] = [400.0, 0.0, 64.0];
+
+    /// Thinks `bot` over `v` until its retake frag is out, the byte
+    /// following the switch: the hands it went through.
+    fn throw_retake_frag(bot: &mut Bot, v: &mut BotView) -> Vec<RetakeHand> {
+        let mut hands = vec![bot.retake_hand()];
+        for _ in 0..200 {
+            let cmd = bot.think(v);
+            v.weapon = cmd.weapon;
+            hands.push(bot.retake_hand());
+        }
+        hands.dedup();
+        hands
+    }
+
+    /// A retaker at its gather throws the frag the retake dealt it, once a
+    /// life, by the room's probe; off its gather it does not.
+    #[test]
+    fn a_gathered_retaker_throws_its_frag_once() {
+        let (mut v, at) = (gathered_view(), RETAKE_AT);
         let mut bot = Bot::new("axis", true, 0x1234_5678);
         bot.grenade_cooldown = 0;
         assert_eq!(bot.throw_spot(&v), None, "retake off");
@@ -978,19 +999,26 @@ mod tests {
         assert_eq!(bot.throw_spot(&away), None, "off its gather");
         assert_eq!(bot.throw_spot(&v), Some(at));
         assert!(bot.room_throw(&v, at), "the room's probe");
-        let mut hands = vec![bot.retake_hand()];
-        for _ in 0..200 {
-            let cmd = bot.think(&v);
-            v.weapon = cmd.weapon;
-            hands.push(bot.retake_hand());
-        }
-        hands.dedup();
         assert_eq!(
-            hands,
+            throw_retake_frag(&mut bot, &mut v),
             [RetakeHand::Ready, RetakeHand::Held, RetakeHand::Out]
         );
         assert_eq!(bot.retake_frag(&v), None, "once a life");
         assert_eq!(bot.throws, 1);
+    }
+
+    /// A bot that lived through the round throws its retake frag again in
+    /// the next: the restart's `rearm` clears the last one.
+    #[test]
+    fn a_round_restart_rearms_the_retake_frag() {
+        let mut v = gathered_view();
+        let mut bot = Bot::new("axis", true, 0x1234_5678);
+        (bot.retake, bot.grenade_cooldown) = (true, 0);
+        throw_retake_frag(&mut bot, &mut v);
+        assert_eq!(bot.retake_hand(), RetakeHand::Out);
+        bot.rearm();
+        assert_eq!(bot.retake_hand(), RetakeHand::Ready);
+        assert_eq!(bot.retake_frag(&v), Some(RETAKE_AT));
     }
 
     /// A death mid-grenade-phase must not strand the corpse: the stage
