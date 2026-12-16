@@ -621,8 +621,9 @@ impl Bot {
 
 /// The last keys, whatever set them (footwork, cover, a give way, retreat,
 /// flight, a duck, a frag's dodge), turned to `yaw`, by a ladder's head
-/// with a drop that hurts ([`BotView::brink`]): keys or a drift toward the
-/// drop stand still without a jump, and a body moving at it over
+/// with a drop that hurts ([`BotView::brink`]): keys toward the drop, or any
+/// but keys against a drift toward it, stand still without a jump, and a
+/// body moving at it over
 /// [`BRAKE_PACE`] brakes, the keys against its velocity. On mp_ship's deck
 /// by the ladder heads at x 3354 every one of those ran bots off into the
 /// shaft, 296 to the floor; keys only let go at the lip slid a run off it.
@@ -652,7 +653,8 @@ pub(super) fn keep_off_brink(view: &BotView, yaw: f32, cmd: &mut UserCmd) {
     let (f, r) = (f32::from(cmd.forward), f32::from(cmd.right));
     // `right` moves along (sin, -cos) of the yaw (`AngleVectors`).
     let keyed = (f * s - r * c).atan2(f * c + r * s).to_degrees();
-    if toward(keyed) || (pace > 1.0 && toward(going)) {
+    let against = yaw_diff(keyed, going).abs() > 90.0;
+    if toward(keyed) || (pace > 1.0 && toward(going) && !against) {
         cmd.forward = 0;
         cmd.right = 0;
         cmd.up = cmd.up.min(0);
@@ -1437,13 +1439,46 @@ mod tests {
             keys([150.0, 0.0, 0.0], &[4]).iter().any(|c| c.right != 0),
             "braked off a drop behind"
         );
-        // Drifting north at a drop north: no strafe either way.
+        // Drifting north at a drop north: no key north or across, only a
+        // strafe south against the drift (`right` moves south at yaw 0).
         assert!(
             keys([0.0, 20.0, 0.0], &[2])
                 .iter()
-                .all(|c| c.forward == 0 && c.right == 0),
-            "strafed while drifting at the drop"
+                .all(|c| c.forward == 0 && c.right >= 0),
+            "stepped at the drop while drifting at it"
         );
+        // Held or braked at the brink, the fight is still no stall.
+        let (mut bot, mut v) = engaged(9);
+        v.waypoint = Some([30.0, 30.0, 64.0]);
+        v.velocity = [150.0, 0.0, 0.0];
+        v.brink[0] = true;
+        for _ in 0..200 {
+            bot.think(&v);
+            assert!(!bot.take_stuck(), "a brake at the brink read as stuck");
+        }
+        assert!(bot.keys_off());
+    }
+
+    /// Keys against a drift toward the drop are kept; keys across it are
+    /// not.
+    #[test]
+    fn by_a_ladders_head_keys_against_a_drift_at_the_drop_stand() {
+        let mut v = crate::bots::tests::view();
+        v.brink[2] = true;
+        v.velocity = [0.0, 20.0, 0.0];
+        // Facing north: `forward` -127 backs south, `right` 127 steps east.
+        let keyed = |forward: i8, right: i8| {
+            let mut cmd = UserCmd {
+                forward,
+                right,
+                ..UserCmd::default()
+            };
+            keep_off_brink(&v, 90.0, &mut cmd);
+            (cmd.forward, cmd.right)
+        };
+        assert_eq!(keyed(-127, 0), (-127, 0), "backing off the drop");
+        assert_eq!(keyed(0, 127), (0, 0), "stepping across the drift");
+        assert_eq!(keyed(127, 0), (0, 0), "stepping at the drop");
     }
 
     /// The brink holds whatever set the keys, not the footwork alone: a

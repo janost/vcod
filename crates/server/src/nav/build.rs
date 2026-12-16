@@ -370,12 +370,14 @@ impl NavGraph {
     }
 
     /// Whether the walk from `p` to `q`, more than a step and no more than
-    /// a jump up or down, passes within a body's half width of a ladder
-    /// whose foot lies more than `hurts` under its lower end, across the
-    /// ladder's shaft: mp_ship's walks between the decks
-    /// at 352 by the ladder heads (3359, ±y, 352) and the narrow 320 ledges
-    /// across the shaft. A body that stops, turns or strays on them falls
-    /// into the shaft.
+    /// a jump up or down, passes within a body's half width of a ladder's
+    /// box whose top is level with the walk and whose foot lies more than
+    /// `hurts` under the walk's lower end. The box is the rungs' brush at
+    /// the shaft's wall, and the graph keeps no ladder face, so a walk off
+    /// the head away from the shaft would read the same; on the stock maps
+    /// measured none does. mp_ship's walks between the decks at 352 by the
+    /// ladder heads (3359, ±y, 352) and the narrow 320 ledges cross such
+    /// shafts; stops, turns and strays on them fell into the shaft.
     fn over_a_shaft(&self, p: Vec3, q: Vec3, hurts: f32) -> bool {
         use vcod_common::pmove::{HALF_WIDTH, JUMP_HEIGHT, STEPSIZE};
         let (lo, hi) = if p.z < q.z { (p, q) } else { (q, p) };
@@ -1831,10 +1833,11 @@ pub(super) mod tests {
     #[test]
     fn a_walk_across_a_ladders_shaft_is_over_it() {
         let mut g = NavGraph::from_parts(Vec::new(), Vec::new());
-        // The rungs at x 3369, from the floor at 56 up to the deck at 352.
+        // The rungs' brush at x 3353, from the floor at 56 up to the deck
+        // at 352, as on mp_ship.
         g.ladder_boxes = vec![(
-            Vec3::new(3369.0, 496.0, 56.0),
-            Vec3::new(3370.0, 510.0, 352.0),
+            Vec3::new(3353.0, 496.0, 56.0),
+            Vec3::new(3354.0, 520.0, 352.0),
         )];
         let hurts = FallHeights::COD1.min;
         let head = Vec3::new(3359.0, 512.0, 352.0);
