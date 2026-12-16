@@ -486,8 +486,8 @@ pub(crate) trait BotWorld {
     /// nearer it gives the point up for a while ([`Bot::arrived_goal`]).
     const GIVES_UP_GOALS: bool = false;
     /// By a ladder's head that a walk leaves down onto a ledge, a fighting
-    /// bot's footwork steps no way a drop that hurts lies
-    /// ([`BotView::brink`]).
+    /// bot's keys step no way a drop that hurts lies, and a body moving
+    /// that way brakes ([`BotView::brink`]).
     const HOLDS_LADDER_HEADS: bool = true;
     /// What a jump edge adds to a plan's length
     /// ([`crate::nav::Follower::jump_cost`]).

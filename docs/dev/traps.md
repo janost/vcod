@@ -322,10 +322,19 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   under them and at its foot.
 - A fight's footwork replaces the route's keys. By a ladder's head that a
   walk leaves down onto a ledge across the shaft
-  (`NavGraph::by_ladder_ledge`), it steps no octant where a drop that hurts
-  lies (`BotView::brink`, `keep_off_brink`): bots strafed and closed in off
-  mp_ship's deck at x 3354 and fell past the 320 ledges. Not at every deep
-  ladder head: there the same stop moved 190 of 1120 rows and failed.
+  (`NavGraph::by_ladder_ledge`), the last keys step no octant where a drop
+  that hurts lies (`BotView::brink`, `keep_off_brink` in `Bot::think`,
+  after every key source: footwork, cover, a give way, retreat, flight, a
+  duck, a frag's dodge), and a body moving at one brakes against its
+  velocity: bots strafed, closed in, ducked and dodged off mp_ship's deck
+  at x 3354 and fell past the 320 ledges, and keys only let go at the lip
+  slid a run off it. Not at every deep ladder head: there the same stop
+  moved 190 of 1120 rows and failed.
+- A walk up or down more than a step that passes a body's half width from
+  a ladder whose shaft under it hurts is risky (`NavGraph::over_a_shaft`):
+  mp_ship's walks between the decks at 352 and the narrow 320 ledges
+  across the heads' shafts. Every stop, turn or stray on them fell into
+  the shaft. Plans go round them.
 - A bot backs down a drop the way `Gait::Creep` walks (`Bot::steer`), not
   `Gait::Backward`. Re-prove a backed drop with the creep.
 - A bot on a jump edge jumps by the walk's own rule (`nav::PinJump`: two
