@@ -574,8 +574,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the view exactly `eyes::WHOLE_WATCH_DEG` (45) off, where both keys run
   the path; a bot whose glance cap is under 45 does not watch; and on the
   way out and back, under `eyes::WHOLE_FORWARD_DEG` (22.5) off, the
-  forward key goes alone (`eyes::whole_keys`). A heard step's look
-  (`Bot::step_look`) still rekeys there, and its keys leave the path.
+  forward key goes alone (`eyes::whole_keys`). No watch starts while
+  another look's view comes back: from a view far off the path, whole
+  keys run the body off it. A new look that turns a walker's view off its
+  path on such a game keeps to the same rule. The older ones do not yet:
+  the heard step's look (`Bot::step_look`, `rekey`), the recall look and
+  a guard's walk in looking at its objective (`full_keys`), and
+  `walk_turn`'s keys while the view comes round, all fractional keys that
+  go out whole.
 - `Server::test_seed_rng` xors its seed into each later load's script seed
   (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
   bot tally draws its own spawns. A call after the load reseeds `rand()`

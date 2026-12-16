@@ -456,10 +456,17 @@ impl Bot {
         // A side watch ([`eyes::Openings`]) under the same gate, within the
         // glance cap; on a whole-key game exactly
         // [`eyes::WHOLE_WATCH_DEG`] off, and none where the cap is less.
+        // The plan's "not `view_owned`" is stale since the hand-back: the
+        // walk gate no longer reads it, and the watch owns the view itself,
+        // so the literal test ends it after one tick. Its intent stands: no
+        // watch starts or resumes while another look's view comes back
+        // (last think's owner, or its hand-back), unless it is the watch's
+        // own. From a view far off the path, whole keys run the body off it.
         let mut watched = false;
         if !recall_look
             && view.enemy.is_none()
             && turn_free
+            && (self.openings.turned || !(self.view_owned || self.handing_back))
             && let Some(ty) = side.and_then(|ty| self.watch_yaw(view, yaw, ty))
         {
             let look = self.turn_toward(view, [0.0, ty]);
@@ -1101,8 +1108,9 @@ impl Bot {
     /// Whether the driver casts this tick's side rays ([`BotView::sides`]),
     /// the one reader being [`Self::side_watch`]: with [`Bot::eyes`] on, for
     /// a walker at [`RECALL_PACE`] or more with no enemy and no recall look,
-    /// every [`eyes::Openings::every`] ticks, staggered by `slot`. Two shot
-    /// traces a probe.
+    /// on the slot's grid of [`eyes::SIDE_EVERY`] ticks once
+    /// [`eyes::Openings::every`] have passed since the last probe
+    /// ([`eyes::Openings::due`]). Two shot traces a probe.
     pub(crate) fn reads_sides(&self, view: &BotView, slot: usize) -> bool {
         self.eyes
             && self.walking
@@ -1112,7 +1120,8 @@ impl Bot {
             && view.speed >= RECALL_PACE
             && !self.recall.is_some_and(|r| r.look.is_some_and(|n| n > 0))
             && (self.clock.wrapping_add(1).wrapping_add(slot as u32))
-                .is_multiple_of(self.openings.every())
+                .is_multiple_of(eyes::SIDE_EVERY)
+            && self.openings.due(self.clock.wrapping_add(1))
     }
 
     /// The side watch's yaw this tick, unclamped ([`eyes::Openings::update`]):
@@ -3789,6 +3798,102 @@ mod tests {
         bot.eyes = false;
         v.seat = None;
         assert_eq!(probes(&bot, &v), 0, "eyes off");
+    }
+
+    /// The driver's cadence over open ground, `reads_sides` ahead of each
+    /// think as the probe phase runs it: two probes 5 ticks apart find it,
+    /// then one every 20, each read against the one before, and the watch
+    /// keeps looking toward where the enemy comes from.
+    #[test]
+    fn open_ground_probes_every_twenty_ticks() {
+        let (mut bot, mut v) = side_walker(1);
+        let (s, c) = 60f32.to_radians().sin_cos();
+        v.enemy_from = Some([3000.0 * c, 3000.0 * s, 124.0]);
+        let slot = 2;
+        let mut probed = Vec::new();
+        let mut watched = 0;
+        for _ in 0..120 {
+            let probe = bot.reads_sides(&v, slot);
+            v.sides = probe.then_some([eyes::SIDE_RAY; 2]);
+            let cmd = bot.think(&v);
+            if probe {
+                probed.push(bot.clock);
+                if probed.len() > 1 {
+                    assert_eq!(bot.openings.every(), eyes::OPEN_EVERY, "{probed:?}");
+                }
+            }
+            let (look, _) = look_and_way(&cmd);
+            watched += usize::from(yaw_diff(look, 90.0).abs() > 1.0);
+            v.view[1] = look;
+            v.origin[1] += 9.5;
+        }
+        let gaps: Vec<u32> = probed.windows(2).map(|w| w[1] - w[0]).collect();
+        assert_eq!(gaps[0], eyes::SIDE_EVERY, "{probed:?}");
+        assert!(
+            gaps[1..].iter().all(|g| *g == eyes::OPEN_EVERY),
+            "{probed:?}"
+        );
+        assert!(gaps.len() >= 5, "{probed:?}");
+        assert!(watched > 20, "the watch holds open ground: {watched} ticks");
+    }
+
+    /// No watch starts or resumes while another look's view comes back to
+    /// the path: on CoD4 its whole keys would run the body off the path
+    /// from that view. A fight let go with the view 90 off: the bot that
+    /// sees an opening thinks as one that sees none until the view is back.
+    #[test]
+    fn no_side_watch_over_another_looks_hand_back() {
+        let fought = || {
+            let (mut bot, mut v) = engaged(1);
+            bot.eyes = true;
+            v.waypoint = Some([0.0, 2000.0, 64.0]);
+            v.speed = vcod_common::pmove::SPEED_RUN;
+            v.side_deg = 60.0;
+            v.whole_keys = true;
+            // Fight until the next think is a probe tick past the first.
+            while bot.clock < 5 || !(bot.clock + 2).is_multiple_of(eyes::SIDE_EVERY) {
+                v.sides = (bot.clock + 1)
+                    .is_multiple_of(eyes::SIDE_EVERY)
+                    .then_some([100.0, 100.0]);
+                bot.think(&v);
+            }
+            v.sides = None;
+            bot.think(&v);
+            v.enemy = None;
+            bot.skill.forget_ticks = 0;
+            bot.disengage();
+            bot.prior = None;
+            bot.recall = None;
+            (bot, v)
+        };
+        let (mut seen, mut v) = fought();
+        let (mut blind, _) = fought();
+        let mut w = v.clone();
+        let mut back = None;
+        let mut offs = Vec::new();
+        for t in 0..14 {
+            let probe = (seen.clock + 1).is_multiple_of(eyes::SIDE_EVERY);
+            v.sides = probe.then_some([600.0, 100.0]);
+            w.sides = probe.then_some([100.0, 100.0]);
+            assert!(t > 0 || probe, "the opening lands on the release");
+            let (a, b) = (seen.think(&v), blind.think(&w));
+            let look = look_and_way(&a).0;
+            if back.is_none() {
+                assert_eq!(a, b, "tick {t}: the hand-back runs");
+            }
+            if back.is_none() && yaw_diff(look, 90.0).abs() < 0.01 {
+                back = Some(t);
+            }
+            offs.push(yaw_diff(look, 90.0));
+            (v.view[1], w.view[1]) = (look, look_and_way(&b).0);
+            v.origin[1] += 9.5;
+            w.origin[1] += 9.5;
+        }
+        assert!(back.is_some(), "{offs:?}");
+        assert!(
+            offs.iter().any(|o| *o > 1.0),
+            "the watch resumes once back: {offs:?}"
+        );
     }
 
     #[test]

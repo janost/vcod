@@ -129,7 +129,9 @@ pub(crate) fn glance_cap(fov_deg: f32) -> f32 {
 
 /// How far a walker's side rays reach, units ([`Openings`]).
 pub(crate) const SIDE_RAY: f32 = 600.0;
-/// Ticks between a walker's side probes, and between them in open ground.
+/// Ticks between a walker's side probes: each lands on its slot's grid of
+/// [`SIDE_EVERY`] ticks, one interval after the last, and in open ground
+/// [`OPEN_EVERY`] after it ([`Openings::due`]).
 pub(crate) const SIDE_EVERY: u32 = 5;
 pub(crate) const OPEN_EVERY: u32 = 20;
 /// The side rays' least and most angle off the path, degrees, fixed per
@@ -199,6 +201,14 @@ impl Openings {
         } else {
             SIDE_EVERY
         }
+    }
+
+    /// Whether a probe on `tick` is one interval or more after the last:
+    /// on the slot's [`SIDE_EVERY`] grid, an open-ground probe then lands
+    /// exactly [`OPEN_EVERY`] after the one before and is read against it.
+    pub(crate) fn due(&self, tick: u32) -> bool {
+        self.last
+            .is_none_or(|p| tick.wrapping_sub(p.tick) >= self.every())
     }
 
     /// The watch's view yaw on `tick` for an eye at `eye` walking a path
