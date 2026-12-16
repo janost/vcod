@@ -668,7 +668,10 @@ only yardstick.
   `SIGHTS=0` turns it off for the crowd and CPU runs. A feature arm
   (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is
   `all`, `none`, `axis`, `allies` or `alt` (axis on odd seeds, allies on
-  even), and a one-sided run adds a row per arm.
+  even), and a one-sided run adds a row per arm. CoD4 `sd` swaps the sides
+  every `scr_sd_roundswitch` rounds, so its team wins say nothing of the
+  attackers: each match prints `sd rounds attackers A defenders D`, the
+  side read off `game["attackers"]` as each round ends.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
   per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
   position on the ground or a ladder, so where the fall began (`start`);
