@@ -25,6 +25,8 @@ pub(crate) enum Yell {
     Grenade,
     /// The bot's hit was the last on an enemy who just died: "Enemy down!".
     Down,
+    /// The first escort dealt a player's "Follow me": "Yes sir!".
+    Yes,
 }
 
 impl Yell {
@@ -33,16 +35,18 @@ impl Yell {
         match self {
             Yell::Advance => "quickcommands",
             Yell::Spotted | Yell::Grenade | Yell::Down => "quickstatements",
+            Yell::Yes => "quickresponses",
         }
     }
 
     /// The rows `_teams.gsc` (1.1, 1.5, UO) and CoD2's `_quickmessages.gsc`
     /// number alike: `quickcommands` 1 "Follow me", 2 "Move in";
-    /// `quickstatements` 1 "Enemy spotted", 2 "Enemy down", 5 "Grenade".
+    /// `quickstatements` 1 "Enemy spotted", 2 "Enemy down", 5 "Grenade";
+    /// `quickresponses` 1 "Yes sir".
     fn rows(self) -> &'static [u8] {
         match self {
             Yell::Advance => &[1, 2],
-            Yell::Spotted => &[1],
+            Yell::Spotted | Yell::Yes => &[1],
             Yell::Down => &[2],
             Yell::Grenade => &[5],
         }
@@ -55,6 +59,7 @@ impl Yell {
             Yell::Spotted => 30,
             Yell::Grenade => 70,
             Yell::Down => 40,
+            Yell::Yes => 100,
         }
     }
 }
@@ -160,6 +165,20 @@ mod tests {
             rows_sent(Yell::Grenade).into_iter().collect::<Vec<_>>(),
             [5]
         );
+        assert_eq!(rows_sent(Yell::Yes).into_iter().collect::<Vec<_>>(), [1]);
+        assert_eq!(Yell::Yes.menu(), "quickresponses");
+    }
+
+    /// "Yes sir" always passes the roll: only the quiet holds it.
+    #[test]
+    fn a_yes_passes_every_roll() {
+        let mut g = Gate::default();
+        for t in 0..200 {
+            assert_eq!(
+                g.pass(t, TEAM_AXIS, Yell::Yes, t as i32 * BOT_QUIET_MS),
+                Some(1)
+            );
+        }
     }
 
     #[test]

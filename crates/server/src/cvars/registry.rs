@@ -330,6 +330,7 @@ pub const VCOD_ONLY: &[(&str, &str, &str)] = &[
         crate::engine::link::PER_IP_DEFAULT,
     ),
     ("vc_bot_autobalance", "", "1"),
+    ("vc_bot_follow", "", "0"),
     ("vc_bot_minplayers", "", "0"),
     ("vc_bot_names", "", "1"),
     ("vc_bot_retreat", "", "1"),

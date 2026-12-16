@@ -54,8 +54,8 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=` and `EYES=` turn on rules that are
-//! off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=` and `FOLLOW=` turn on rules
+//! that are off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
 //! set to `none` (`STEPS=` is off on CoD4 unless set). On CoD2 and CoD4 a
 //! one-sided `STEPS=` or `EYES=` keys the `sight` lines by arm (`steps`,
 //! `eyes`, `steps+eyes`, `control`) instead of by team.
@@ -403,6 +403,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "off",
         Kind::Arm,
         "spotting by angle, size and motion; off unless set",
+    ),
+    (
+        "FOLLOW",
+        "off",
+        Kind::Arm,
+        "bots answer a player's \"Follow me\"; off unless set",
     ),
 ];
 
@@ -754,19 +760,19 @@ struct Opts {
     /// cover, retreat, team play, awareness, footwork, wariness, squad,
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
     /// route, hold, sprint, watch, close, nearout, posts, duck, patrol,
-    /// steps, eyes.
-    arms: [Arm; 27],
+    /// steps, eyes, follow.
+    arms: [Arm; 28],
 }
 
-const FEATURES: [&str; 27] = [
+const FEATURES: [&str; 28] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
-    "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes",
+    "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes", "follow",
 ];
-const ARMS: [&str; 27] = [
+const ARMS: [&str; 28] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
-    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES",
+    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES", "FOLLOW",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -1110,7 +1116,10 @@ type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms off by default until their flip, and the brain flag each sets
 /// on CoD2 and CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 1] = [("EYES", |b, on| b.eyes = on)];
+const OFF_ARMS: [(&str, SetFlag); 2] = [
+    ("EYES", |b, on| b.eyes = on),
+    ("FOLLOW", |b, on| b.follow = on),
+];
 
 /// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
 /// arms its `sight` lines key by, and the off-by-default arms given.
@@ -3247,6 +3256,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 patrol,
                 steps,
                 eyes,
+                follow,
             ] = o.arms;
             if cover != Arm::All {
                 sv.test_bot_cover(slot, cover.on(team, seed));
@@ -3321,6 +3331,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // Spotting by angle, size and motion, off until its flip.
             if given("EYES") {
                 sv.test_bot_eyes(slot, eyes.on(team, seed));
+            }
+            // Answering a player's "Follow me", off until its flip.
+            if given("FOLLOW") {
+                sv.test_bot_follow(slot, follow.on(team, seed));
             }
             // The cover deal, the near-miss reaction, patrol and hearing
             // steps: on unless set.
@@ -5137,7 +5151,7 @@ mod cod2 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, off until its flip; an arm as `POSTS=`.
+            // `EYES=` and `FOLLOW=`, off until their flip; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -6450,7 +6464,7 @@ mod cod4 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, off until its flip; an arm as `POSTS=`.
+            // `EYES=` and `FOLLOW=`, off until their flip; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }

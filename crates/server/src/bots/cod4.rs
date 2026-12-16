@@ -896,6 +896,7 @@ impl Cod4Bots {
         Some(super::driver::Body {
             origin: ps.origin,
             velocity: ps.velocity,
+            yaw: ps.view_angles[1],
             playing: self.playing(level, slot),
             on_ground: ps.on_ground(),
             on_ladder: ps.pm_flags & pmf::LADDER != 0,

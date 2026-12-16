@@ -80,8 +80,8 @@ pub use state::BotState;
 pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, Breath, CtfFlagView, CtfView,
-    DomFlagView, DomView, EnemyView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb, Noise,
-    NoiseKind, ObjRole, Patrol, ReObjView, ReView, SdView, SiteView, UoView,
+    DomFlagView, DomView, EnemyView, FollowView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb,
+    Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, SdView, SiteView, UoView,
 };
 #[cfg(test)]
 pub(crate) use walk::along_face;
@@ -90,6 +90,9 @@ pub(crate) use walk::{FLEE_HEIGHT, FLEE_REACH, FLEE_WAIT, rekey};
 
 /// Hip-shot range; beyond it a tap is noise anyway.
 pub const SHOOT_RANGE: f32 = 1500.0;
+/// An escort this near its point behind a still leader holds there, units
+/// ([`Bot::escort_holds`]).
+const FOLLOW_HOLD: f32 = 100.0;
 /// Ticks a dead bot waits before its first use press.
 const RESPAWN_DELAY: u32 = 30;
 /// Ticks between use-press retries, and the press length: two ticks down,
@@ -373,6 +376,15 @@ pub struct Bot {
     /// The way in its post's watch last looked at
     /// ([`GuardPost::approach`]): another draws the watch again.
     watched_way: Option<[f32; 3]>,
+    /// Answers a teammate's "Follow me": walks behind him and watches his
+    /// back ([`BotView::follow`]). Off by default; `vc_bot_follow` and the
+    /// `bot_match` arm set it ([`Bot::follow_cvar`]).
+    pub follow: bool,
+    /// The `vc_bot_follow` value [`Bot::follow_cvar`] last applied.
+    follow_seen: bool,
+    /// The escort's watch turned the view last think, or its hand-back
+    /// runs: on a whole-key game the keys keep to `eyes::whole_keys`.
+    escort_turned: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
     /// ([`posts::Posts::covers`]): they crouch only hull down, watch the
     /// nearest way in, and step out from a corner and back
@@ -726,6 +738,9 @@ impl Bot {
             side_ahead: None,
             stood: false,
             watched_way: None,
+            follow: false,
+            follow_seen: false,
+            escort_turned: false,
             posts: true,
             patrol: true,
             anchor: None,
@@ -883,6 +898,16 @@ impl Bot {
         self.shoot = shoot;
     }
 
+    /// `vc_bot_follow`, every pass: a value it did not last apply sets
+    /// [`Self::follow`], so the `bot_match` arm's own setting stands while
+    /// the cvar holds still.
+    pub fn follow_cvar(&mut self, on: bool) {
+        if on != self.follow_seen {
+            self.follow_seen = on;
+            self.follow = on;
+        }
+    }
+
     /// Where the bot wants to be this tick: the enemy it sees, else the
     /// spot it remembers or heard, else anywhere far. Asked before
     /// [`Bot::think`], which then follows the waypoint the server planned
@@ -905,6 +930,24 @@ impl Bot {
         view.frag_wait.is_some_and(|f| {
             let across = |a: [f32; 3]| (a[0] - f[0]).hypot(a[1] - f[1]);
             across(p) < across(view.origin)
+        })
+    }
+
+    /// An escort's goal ([`BotView::follow`]): its point behind the leader,
+    /// held once there with the leader still ([`Self::escort_holds`]).
+    fn follow_goal(view: &BotView) -> Option<Goal> {
+        let f = view.follow?;
+        Some(match Self::escort_holds(view) {
+            true => Goal::Hold,
+            false => Goal::To(f.behind),
+        })
+    }
+
+    /// An escort within [`FOLLOW_HOLD`] of its point behind a leader who
+    /// stands still: it holds there and watches his back.
+    pub(super) fn escort_holds(view: &BotView) -> bool {
+        view.follow.is_some_and(|f| {
+            !f.moving && dist_sq(view.origin, f.behind) < FOLLOW_HOLD * FOLLOW_HOLD
         })
     }
 
@@ -956,6 +999,9 @@ impl Bot {
             return Goal::To(e.origin);
         }
         if let Some(g) = self.heal_goal(view) {
+            return g;
+        }
+        if let Some(g) = Self::follow_goal(view) {
             return g;
         }
         if let Some(g) = self.vehicle_goal(view) {
@@ -1047,6 +1093,9 @@ impl Bot {
         if self.heal_goal(view).is_some() {
             return "heal";
         }
+        if view.follow.is_some() {
+            return "follow";
+        }
         if self.vehicle_goal(view).is_some() || view.bel.is_some() {
             return "other";
         }
@@ -1128,6 +1177,7 @@ impl Bot {
         self.step_look = None;
         self.openings = Default::default();
         self.side_ahead = None;
+        self.escort_turned = false;
         // A new life's view is the spawn's: nothing to hand back.
         self.view_owned = false;
         self.handing_back = false;
@@ -3178,5 +3228,73 @@ mod tests {
         let cmd = bot.think(&v);
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the line came and no shell");
         assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
+    }
+
+    /// An escort's view behind a leader at the origin: its point `behind`.
+    fn escorting(behind: [f32; 3], moving: bool) -> FollowView {
+        FollowView {
+            leader: 0,
+            behind,
+            watch_yaw: 270.0,
+            moving,
+        }
+    }
+
+    /// An enemy in sight comes before the escort's point; with none the
+    /// escort walks to the point, and holds there once the leader stands.
+    #[test]
+    fn an_enemy_in_sight_outranks_the_escort() {
+        let (bot, mut v) = engaged(1);
+        v.follow = Some(escorting([0.0, -300.0, 64.0], true));
+        assert_eq!(bot.goal(&v), Goal::To([100.0, 0.0, 124.0]));
+        v.enemy = None;
+        assert_eq!(bot.goal(&v), Goal::To([0.0, -300.0, 64.0]));
+        v.follow = Some(escorting([0.0, -99.0, 64.0], true));
+        assert_eq!(
+            bot.goal(&v),
+            Goal::To([0.0, -99.0, 64.0]),
+            "the leader runs"
+        );
+        v.follow = Some(escorting([0.0, -99.0, 64.0], false));
+        assert_eq!(bot.goal(&v), Goal::Hold);
+    }
+
+    /// An escort is no guard: no post, no near role and no lane while the
+    /// driver deals it a leader, whatever its objective.
+    #[test]
+    fn an_escort_gets_no_post_lane_or_near_role() {
+        let bot = Bot::new("allies", true, 1);
+        let mut v = sd_view(ObjRole::Defend);
+        assert!(bot.guard_anchor(&v).is_some());
+        v.follow = Some(escorting([0.0, -300.0, 64.0], false));
+        assert!(bot.guard_anchor(&v).is_none());
+        let mut v = sd_view(ObjRole::Attack);
+        v.origin = [3000.0, 0.0, 64.0];
+        assert!(bot.lane_target(&v));
+        v.follow = Some(escorting([0.0, -300.0, 64.0], false));
+        assert!(!bot.lane_target(&v));
+    }
+
+    /// `vc_bot_follow` sets `Bot::follow` when it moves; while it holds
+    /// still the arm's own setting stands.
+    #[test]
+    fn vc_bot_follow_sets_follow() {
+        let mut bot = Bot::new("allies", true, 1);
+        assert!(!bot.follow, "off by default");
+        bot.follow_cvar(false);
+        assert!(!bot.follow);
+        bot.follow_cvar(true);
+        assert!(bot.follow);
+        bot.follow = false;
+        bot.follow_cvar(true);
+        assert!(!bot.follow, "the arm's setting stands");
+        bot.follow_cvar(false);
+        assert!(!bot.follow);
+        bot.follow = true;
+        bot.follow_cvar(false);
+        assert!(bot.follow, "the arm's setting stands");
+        bot.follow_cvar(true);
+        bot.follow_cvar(false);
+        assert!(!bot.follow);
     }
 }
