@@ -1063,7 +1063,7 @@ impl Cod2Bots {
     /// The frame's noises and clouds since the last tick: each playing
     /// client's new fire events (`EV_FIRE_WEAPON`, `_LASTSHOT`) chest high
     /// as gunfire, its new steps ([`step_event`]) at its feet as one step
-    /// while a bot hears them, and each missile burst since as a blast, a
+    /// while the server has a bot, and each missile burst since as a blast, a
     /// smoke grenade's as a cloud, as the CoD1 driver gathers them
     /// (`BotDriver::noises`). Each ring is read once, both kinds in one
     /// scan.
@@ -1071,7 +1071,7 @@ impl Cod2Bots {
         use vcod_cod2::pmove::weapon::ev;
         // The tick's top, ahead of `frame`: the pass holds no time yet.
         let now = level.level_time();
-        let hears_steps = self.driver.hears_steps();
+        let has_bots = self.driver.has_bots();
         let mut noises = Vec::new();
         let chests = |not: usize| {
             (level.players.iter().enumerate())
@@ -1092,7 +1092,7 @@ impl Cod2Bots {
                 p.ps.event_sequence,
                 &p.ps.events,
                 &fire,
-                |e| step_event(*e).filter(|_| hears_steps),
+                |e| step_event(*e).filter(|_| has_bots),
             );
             if let Some(sprint) = stepped {
                 noises.push(super::step(p.ps.origin.into(), i, sprint));

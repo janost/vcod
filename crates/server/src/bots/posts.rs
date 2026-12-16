@@ -1703,11 +1703,10 @@ pub enum Cue {
     /// A teammate died within [`CUE_DEATH`] of it, a guard within
     /// [`CUE_DEATH_HEAR`] of him.
     Death,
-    /// An enemy stands on it (a defuse, a radio's capture), within
-    /// [`CUE_CONTACT`] of it, a guard within [`CUE_CONTACT_HEAR`]. With
-    /// `Bot::steps` on, only what the side perceives: a guard hears an
-    /// enemy's plant or defuse within [`CUE_FIRE`] of it or his step within
-    /// [`CUE_CONTACT`], or the HUD shows the take (`driver::contact_heard`).
+    /// What the side perceives of an enemy taking it, never where he
+    /// stands: a guard hears an enemy's plant or defuse within [`CUE_FIRE`]
+    /// of it or his step within [`CUE_CONTACT`], or the HUD shows the take
+    /// (`driver::contact_heard`).
     Contact,
 }
 
@@ -1718,7 +1717,6 @@ pub const CUE_FIRE: f32 = 600.0;
 pub const CUE_DEATH: f32 = 700.0;
 pub const CUE_DEATH_HEAR: f32 = 1500.0;
 pub const CUE_CONTACT: f32 = 160.0;
-pub const CUE_CONTACT_HEAR: f32 = 1000.0;
 pub const COLLAPSE_MS: i32 = 20_000;
 /// The share of a side's outposted guards a cue pulls back (at least one),
 /// the nearest the cue first, and the time between their starts, ms, with
