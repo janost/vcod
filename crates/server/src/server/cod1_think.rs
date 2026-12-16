@@ -316,7 +316,7 @@ impl Cod1Module {
     /// `ClientEvents` (0x3fd24): this cmd's shots, swings, throws and
     /// falls, in the order it raised them, fired by the caller before its
     /// touch pass. Also the `clipOnly` weapon the last shot emptied, and,
-    /// while a bot hears steps, the cmd's steps as one noise at the feet
+    /// while the server has a bot, the cmd's steps as one noise at the feet
     /// ([`step_event`]), which the caller lands after the shots' lines
     /// ([`land_noises`]).
     fn client_events(
@@ -337,7 +337,7 @@ impl Cod1Module {
         let stepped = (raised.iter())
             .filter_map(|e| step_event(e.event, sim.ps.sprinting))
             .reduce(|a, b| a | b)
-            .filter(|_| self.driver.hears_steps());
+            .filter(|_| self.driver.has_bots());
         let steps = stepped.map(|sprint| crate::bots::step(sim.ps.origin.into(), slot, sprint));
         for e in raised {
             let weapon = sim.ps.weapon;

@@ -771,13 +771,13 @@ pub struct EnemyView {
 pub enum NoiseKind {
     Gunfire,
     Blast,
-    /// A footstep or a landing ([`super::step`]), heard only by a bot with
-    /// `Bot::steps` on.
+    /// A footstep or a landing ([`super::step`]), heard by a bot with
+    /// `Bot::steps` on (`heard_step`) and by the posts' contact cue
+    /// (`contact_heard`) on every bot.
     Step,
     /// The stock script's bomb plant or defuse sound, from the planter or
     /// defuser ([`super::objective_sound`]): only the posts' contact cue
-    /// reads it, with `Bot::steps` on, and the eyes hand-back
-    /// (`Bot::eyes`).
+    /// reads it, and the eyes hand-back (`Bot::eyes`).
     Objective,
 }
 

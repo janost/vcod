@@ -267,7 +267,9 @@ and defuse, capture and hold a flag or the radio. An enemy in sight
 takes over, and the bot goes back to the objective after the fight. A
 team spreads its bots over different routes.
 Guards take their own posts round an objective, most of them farther out
-on the ways in, and half walk back in when it comes under attack. No post stands where a guard's body would close a
+on the ways in, and half walk back in when it comes under attack: an
+enemy seen, a shot or a death near it, an enemy's plant, defuse or step
+heard on it, or a take the HUD shows. No post stands where a guard's body would close a
 door or a corridor one body wide, though a corner guard's step out can,
 for the 1 to 3 s it stands there.
 A post has cover. A guard crouches there only where it still sees its
@@ -373,7 +375,7 @@ Cannot:
 
 Cannot:
 
-- Hear enemy steps.
+- Turn toward enemy steps.
 - Call in hardpoints (UAV, airstrike, helicopter) or use special
   grenades.
 - Compensate for gun sway.

@@ -563,7 +563,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `heard_step` and the posts' contact cue (`contact_heard`) read steps.
   Only that cue and the eyes hand-back (`deal_posts_in`, `Bot::eyes`: a
   guard watching a way in turns back to the objective) read a plant or
-  defuse sound (`NoiseKind::Objective`). While any bot plays, the games
+  defuse sound (`NoiseKind::Objective`). While the server has a bot, the games
   record steps and `objective_noises` emits those sounds, whatever
   `Bot::steps` (the step look) says: the contact cue never reads where an
   enemy stands. The driver splits the steps and those sounds off before any of them runs

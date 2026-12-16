@@ -164,16 +164,16 @@ impl BotDriver {
             .collect()
     }
 
-    /// Some bot plays: the games record steps as noises, for the posts'
-    /// contact cue (`contact_heard`) whatever `Bot::steps` says.
-    pub(crate) fn hears_steps(&self) -> bool {
+    /// The server has a bot: the games record steps as noises, for the
+    /// posts' contact cue (`contact_heard`) whatever `Bot::steps` says.
+    pub(crate) fn has_bots(&self) -> bool {
         !self.bots.is_empty()
     }
 
     /// The bomb plant and defuse sounds the script played since the last
     /// tick (`ScriptRuntime::take_objective_noises`: each player's spot
     /// and slot) as noises, for the posts' contact cue and the eyes
-    /// hand-back (`Bot::eyes`), while some bot plays; none otherwise.
+    /// hand-back (`Bot::eyes`), while the server has a bot; none otherwise.
     pub(crate) fn objective_noises(&self, plants: Vec<([f32; 3], usize)>) -> Vec<Noise> {
         if self.bots.is_empty() {
             return Vec::new();
@@ -5296,7 +5296,7 @@ mod tests {
         let b = d.bots.get_mut(&5).unwrap();
         (b.steps, b.eyes) = (false, false);
         assert_eq!(d.objective_noises(vec![([0.0; 3], 3)]).len(), 1);
-        assert!(d.hears_steps());
+        assert!(d.has_bots());
         // With no bot the sound is drained and dropped.
         d.bots.clear();
         assert!(d.objective_noises(vec![([0.0; 3], 3)]).is_empty());
