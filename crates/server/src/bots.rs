@@ -392,6 +392,11 @@ pub struct Bot {
     pub follow: bool,
     /// The `vc_bot_follow` value [`Bot::follow_cvar`] last applied.
     follow_seen: bool,
+    /// An S&D attacker's guards round a planter each watch a way a retake
+    /// comes by, and round the planted bomb hold the retake's lanes first,
+    /// one with a line to the bomb (`driver::deal_far`). A `bot_match`
+    /// arm, off by default.
+    pub plant_watch: bool,
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: on a whole-key game the keys keep to `eyes::whole_keys`.
     escort_turned: bool,
@@ -759,6 +764,7 @@ impl Bot {
             watched_way: None,
             follow: false,
             follow_seen: false,
+            plant_watch: false,
             escort_turned: false,
             retake: false,
             #[cfg(test)]
