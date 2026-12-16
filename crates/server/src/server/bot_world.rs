@@ -775,6 +775,11 @@ impl Server {
         })
     }
 
+    /// The level running is `sd`.
+    fn level_is_sd(&self) -> bool {
+        (self.game.level_cvars.as_ref()).is_some_and(|(g, _)| g == "sd")
+    }
+
     /// The S&D objectives for this frame's bot views, on an `sd` level only:
     /// the attacking and defending team values and the view with a
     /// placeholder role. Read fresh every frame, since a `map_restart`
@@ -1333,12 +1338,12 @@ impl crate::bots::driver::BotWorld for Server {
     /// `sd.gsc`'s `bomb_countdown` waits a local `countdowntime = 60`
     /// (1.1 line 1963, 1.5 2126, UO 2305), which no level field holds.
     fn bomb_fuse_ms(&self) -> Option<i32> {
-        Some(60_000)
+        self.level_is_sd().then_some(60_000)
     }
 
     /// `sd.gsc`'s `bombzones`: `level.defusetime = 10` (1.1 line 1801).
     fn defuse_ms(&self) -> Option<i32> {
-        Some(10_000)
+        self.level_is_sd().then_some(10_000)
     }
 
     fn take_noises(&mut self) -> Vec<crate::bots::Noise> {

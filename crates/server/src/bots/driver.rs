@@ -567,9 +567,10 @@ pub(crate) trait BotWorld {
     /// Whether a client still holds `slot`.
     fn connected(&self, slot: usize) -> bool;
     /// A planted S&D bomb's fuse in the stock script, ms; `None` where the
-    /// level runs none.
+    /// level runs no bomb.
     fn bomb_fuse_ms(&self) -> Option<i32>;
-    /// The hold an S&D defuse takes in the stock script, ms.
+    /// The hold an S&D defuse takes in the stock script, ms; `None` where
+    /// the level runs no bomb.
     fn defuse_ms(&self) -> Option<i32>;
 
     /// The shots and blasts since the last tick, in sim order.

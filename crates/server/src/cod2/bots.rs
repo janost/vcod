@@ -729,7 +729,7 @@ mod tests {
     /// The bots' S&D fuse is the running script's `level.bombtimer`, which
     /// stock `sd.gsc` sets from `scr_sd_bombtimer`, 60 unless set.
     #[test]
-    #[ignore = "loads a CoD2 sd level, ~3 s; run with --ignored"]
+    #[ignore = "loads a CoD2 sd level, ~1 s; run with --ignored"]
     fn the_fuse_matches_the_stock_script() {
         let Some((sv, text)) = sd_level() else {
             return;
@@ -741,7 +741,7 @@ mod tests {
     /// The bots' S&D defuse hold is the running script's
     /// `level.defusetime`, as stock `sd.gsc` sets it.
     #[test]
-    #[ignore = "loads a CoD2 sd level, ~3 s; run with --ignored"]
+    #[ignore = "loads a CoD2 sd level, ~1 s; run with --ignored"]
     fn the_defuse_time_matches_the_stock_script() {
         let Some((sv, text)) = sd_level() else {
             return;
