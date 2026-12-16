@@ -273,8 +273,8 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// No heard steps yet: the step look's fractional keys go out whole
-    /// (docs/dev/traps.md, Bots).
+    /// No step look yet: its fractional keys go out whole
+    /// (docs/dev/traps.md, Bots). The posts' contact cue still hears steps.
     fn dress(bot: &mut super::Bot) {
         bot.steps = false;
     }
