@@ -571,6 +571,10 @@ pub(crate) trait BotWorld {
     fn bomb_fuse_ms(&self) -> Option<i32>;
     /// The hold an S&D defuse takes in the stock script, ms; `None` where
     /// the level runs no bomb.
+    #[cfg_attr(
+        not(any(test, feature = "testing")),
+        expect(dead_code, reason = "the S&D retake's deal pass reads it")
+    )]
     fn defuse_ms(&self) -> Option<i32>;
 
     /// The shots and blasts since the last tick, in sim order.
