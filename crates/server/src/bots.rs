@@ -2081,6 +2081,7 @@ mod tests {
                 },
             ],
             bomb: None,
+            bomb_left_ms: None,
             rank: 0,
             lead: true,
             cover: None,

@@ -1520,6 +1520,7 @@ impl Cod4Bots {
                 role,
                 sites,
                 bomb,
+                bomb_left_ms: None,
                 rank,
                 lead: leads[side] == Some(*slot),
                 cover,
