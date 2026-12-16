@@ -65,6 +65,7 @@ use objective::{
     CAREFUL_CROUCH, DRY_TICKS, ObjTarget, Objective, PLAYER_HEIGHT, SHORT_GAIN, SHORT_TICKS,
     SHUN_TICKS, SITE_MARGIN,
 };
+pub use sight::HEAR_SPRINT;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use sight::aim_point;
 pub(crate) use sight::{
