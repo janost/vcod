@@ -2339,11 +2339,11 @@ fn follow_in(
         let near = body(f.leader).is_some_and(|l| {
             super::dist_sq(l.origin.into(), v.origin) <= FOLLOW_LOST * FOLLOW_LOST
         });
+        // The escort's own death ends nothing: it falls in again once it
+        // spawns within `FOLLOW_LOST`.
         f.round == round
             && now.wrapping_sub(f.until) < 0
             && b.follow
-            && v.playing
-            && !v.dead
             && teams.get(s) == Some(&f.team)
             && !busy(v, b)
             && leads(f.leader, f.team)
@@ -2423,6 +2423,9 @@ fn follow_in(
         let (Some(l), Some(i)) = (body(f.leader), view(views, s)) else {
             continue;
         };
+        if views[i].1.dead || !views[i].1.playing {
+            continue;
+        }
         let moving = l.velocity.truncate().length() > FOLLOW_MOVING;
         let went = (l.origin - f.trail).truncate();
         if went.length() >= FOLLOW_STRIDE {
@@ -6096,6 +6099,37 @@ mod tests {
         }
     }
 
+    /// The escort's own death does not end it: it falls in again once it
+    /// spawns within `FOLLOW_LOST` (`an_enemy_in_sight_outranks_the_escort`
+    /// has the fight before).
+    #[test]
+    fn an_escort_falls_in_again_after_its_death() {
+        let mut s = four_mates();
+        s.tick(&follow_me(0), 0);
+        let behind = s.follow(1).unwrap().behind;
+        s.view(1).dead = true;
+        s.view(1).playing = false;
+        for t in 2..100 {
+            s.tick(&[], t * 50);
+            assert!(s.follows.contains_key(&1), "tick {t}");
+            assert_eq!(s.follow(1), None, "a dead escort walks nowhere");
+        }
+        s.view(1).dead = false;
+        s.view(1).playing = true;
+        s.view(1).origin = [1200.0, 0.0, 0.0];
+        s.tick(&[], 5000);
+        let v = s.views.iter().find(|v| v.0 == 1).unwrap().1.clone();
+        assert_eq!(s.follow(1).map(|f| f.behind), Some(behind));
+        assert_eq!(s.bots[&1].goal(&v), crate::bots::Goal::To(behind));
+        // Spawned past `FOLLOW_LOST`, it leaves him.
+        s.view(1).origin = [2100.0, 0.0, 0.0];
+        s.tick(&[], 5050);
+        assert!(!s.follows.contains_key(&1));
+    }
+
+    /// A pair watches 45 degrees either side of straight back from the
+    /// leader's view; a lone escort draws its watch within that, again
+    /// every 2 to 4 s.
     #[test]
     fn the_escort_watches_opposite_the_leaders_view() {
         let mut s = four_mates();
@@ -6124,12 +6158,12 @@ mod tests {
     }
 
     /// The escort ends on the leader's death, team change, leaving or
-    /// spectating, on his going past `FOLLOW_LOST`, on its own death, on a
-    /// round restart and when its time runs out.
+    /// spectating, on his going past `FOLLOW_LOST`, on a round restart and
+    /// when its time runs out.
     #[test]
     fn the_escort_ends_on_death_distance_restart_and_time() {
         use crate::game::script::TEAM_SPECTATOR;
-        let cases: [Case<FollowScene>; 7] = [
+        let cases: [Case<FollowScene>; 6] = [
             ("leader dead", |s| {
                 s.bodies[0].as_mut().unwrap().playing = false
             }),
@@ -6139,7 +6173,6 @@ mod tests {
             ("leader far", |s| {
                 s.bodies[0].as_mut().unwrap().origin = Vec3::new(-2000.0, 0.0, 0.0)
             }),
-            ("escort dead", |s| s.view(1).dead = true),
             ("restart", |s| s.round += 1),
         ];
         for (case, set) in cases {
