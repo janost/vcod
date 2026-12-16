@@ -586,6 +586,30 @@ mod tests {
         assert_eq!(responses(&out, &cs), ["mr 16 2 thompson_mp"]);
     }
 
+    /// `mp_QuickMessage` on the stock iwds: `quickmessage` opens, key 1
+    /// swaps it for `quickcommands`, and key 1 there sends the response
+    /// ("Follow me" on the stock gametypes).
+    #[test]
+    fn the_quick_message_menu_leads_to_a_command_response() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let mut cs = vec![String::new(); 1278];
+        cs[1246] = "quickcommands".to_string();
+        let names = script_menu_names(&cs);
+        let mut ui = Ui::new(&fs, "");
+        assert_eq!(ui.load_script_menus(&fs, &names, ""), Vec::<String>::new());
+        let shell = Shell::new();
+        let mut out = Vec::new();
+        assert!(ui.open_quick_message(&shell, &mut out));
+        let key = winit::keyboard::KeyCode::Digit1;
+        assert!(ui.wants_key(key));
+        ui.key(key, &shell);
+        assert!(ui.wants_key(key));
+        let (_, out) = ui.key(key, &shell);
+        assert_eq!(responses(&out, &cs), ["mr 16 0 1"]);
+    }
+
     /// Esc's `ingame` menu off the stock iwds, each button clicked: the
     /// click sends `mr 16 0 <response>` and leaves `ingame` up; the server
     /// answers `u`, `K`, `t <index>`, the same on retail and vcod-server

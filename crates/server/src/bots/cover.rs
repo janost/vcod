@@ -313,7 +313,10 @@ impl Bot {
                 None => true,
                 Some(t) => matches!(
                     t,
-                    ObjTarget::Guard { .. } | ObjTarget::Escort(_) | ObjTarget::Sweep(_)
+                    ObjTarget::Guard { .. }
+                        | ObjTarget::Escort(_)
+                        | ObjTarget::Sweep(_)
+                        | ObjTarget::Gather { .. }
                 ),
             }
     }
