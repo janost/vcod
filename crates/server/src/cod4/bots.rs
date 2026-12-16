@@ -103,6 +103,13 @@ impl Cod4Server {
         self.game.bots.as_ref()?.bots().get(&slot)?.test_step_look()
     }
 
+    /// Test-facing: `slot` is a retaker whose side's retake go came
+    /// (`BotDriver::test_retake_went`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_retake_went(&self, slot: usize) -> bool {
+        (self.game.bots.as_ref()).is_some_and(|b| b.driver.test_retake_went(slot))
+    }
+
     /// Test-facing: the last tick's steps, source and place, that an enemy
     /// bot hearing steps heard (`BotDriver::test_heard_steps`).
     #[cfg(any(test, feature = "testing"))]

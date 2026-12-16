@@ -47,7 +47,10 @@ const SALT: [u32; 3] = [0x7265_7401, 0x7265_7402, 0x7265_7403];
 /// it down ([`fix`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Retake {
-    /// The round (`sv_serverid`) and the bomb it was fixed for.
+    /// The round (`sv_serverid`) it was fixed in, and where the bomb lay
+    /// then. A bomb that moves after keeps the retake: CoD4's planted
+    /// model goes back to its home 50 ms on when it lands in a minefield
+    /// or a `trigger_hurt`, its defuse trigger staying.
     round: i32,
     bomb: [f32; 3],
     /// The tick it was fixed, ms.
@@ -75,13 +78,15 @@ pub(crate) struct Retake {
 struct Retaker {
     slot: usize,
     way: usize,
-    /// Nearer the bomb than its way's gather node: plays as before.
+    /// Nearer the bomb than its way's gather node: plays as before, but as
+    /// the defuser it holds at [`Self::hold`] until it goes.
     inside: bool,
     /// It turns to its gather from this, ms.
     turn: i32,
     /// Its go past the side's, ms.
     after: i32,
-    /// Its feet at the plant: where it holds with no gather node.
+    /// Its feet at the plant: where it holds with no gather node, or as an
+    /// inside defuser.
     hold: Vec3,
     arrived: bool,
     /// Came within [`RETAKE_NEAR`] of the bomb on its go: its part is over.
@@ -111,6 +116,12 @@ impl Retake {
             go: self.go,
             defusing: self.defusing,
         }
+    }
+
+    /// `slot` is one of its retakers and the side's go came.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn went(&self, slot: usize) -> bool {
+        self.go.is_some() && self.retakers.iter().any(|r| r.slot == slot)
     }
 
     /// `r` waits at its way's gather node for the side's go.
@@ -179,7 +190,7 @@ pub(super) fn retake_in(
             kept[i] = None;
             continue;
         };
-        if (kept[i].as_ref()).is_some_and(|k| k.round != t.round || k.bomb != bomb.origin) {
+        if (kept[i].as_ref()).is_some_and(|k| k.round != t.round) {
             kept[i] = None;
         }
         // A living defender with the arm on, no escort.
@@ -206,11 +217,13 @@ pub(super) fn retake_in(
         };
         step(k, t.now, &feet);
         let parts: Vec<(usize, RetakeView)> = (k.retakers.iter())
-            .filter(|r| !r.inside && !r.near && t.now.wrapping_sub(r.turn) >= 0)
+            .filter(|r| !r.inside || k.defuser == Some(r.slot))
+            .filter(|r| !r.near && t.now.wrapping_sub(r.turn) >= 0)
             .filter(|r| feet(r.slot).is_some())
             .map(|r| {
+                let node = k.gathers[r.way].filter(|_| !r.inside);
                 let part = RetakeView {
-                    gather: k.gathers[r.way].unwrap_or(r.hold).into(),
+                    gather: node.unwrap_or(r.hold).into(),
                     go: k.gone(r, t.now),
                     defuser: k.defuser == Some(r.slot) && k.defusing,
                     frag: None,
@@ -384,8 +397,8 @@ fn step(k: &mut Retake, now: i32, feet: &dyn Fn(usize) -> Option<Vec3>) {
     };
     let others = || k.retakers.iter().filter(|r| r.slot != d);
     let entrant = others().any(|r| (r.inside || k.gone(r, now)) && close(r.slot));
-    // Nobody is left to go in first: the others all died.
-    let alone = others().count() > 0 && others().all(|r| feet(r.slot).is_none());
+    // Nobody is left to go in first: the others all died, or it is alone.
+    let alone = others().all(|r| feet(r.slot).is_none());
     let own = (k.retakers.iter().find(|r| r.slot == d)).and_then(|r| k.go_of(r));
     let drawn = own.is_some_and(|g| {
         let (lo, hi) = DEFUSER_MS;
@@ -546,6 +559,8 @@ mod tests {
         left: Option<i32>,
         defuse: Option<i32>,
         bomb: bool,
+        /// The bomb shows here instead of [`BOMB`].
+        moved: Option<[f32; 3]>,
     }
 
     impl Scene {
@@ -565,6 +580,7 @@ mod tests {
                 left: Some(60_000),
                 defuse: Some(10_000),
                 bomb: true,
+                moved: None,
             };
             for &(slot, at) in mates {
                 s.mate(slot, at, true);
@@ -607,7 +623,7 @@ mod tests {
                 })
                 .map(|v| v.0);
             let bomb = self.bomb.then_some(BombView {
-                origin: BOMB,
+                origin: self.moved.unwrap_or(BOMB),
                 aim: AIM,
             });
             for (s, v) in self.views.iter_mut() {
@@ -734,6 +750,7 @@ mod tests {
         lone.ways = vec![WAY_A, WAY_B];
         lone.tick(PLANT);
         assert_eq!(lone.k().ways, [WAY_A]);
+        assert!(lone.k().defusing, "nobody to go in first");
         let mut one = Scene::new(&[(1, [2000.0, 0.0, 0.0]), (2, [0.0, 2000.0, 0.0])]);
         one.ways = vec![WAY_A, WAY_C];
         one.tick(PLANT);
@@ -772,12 +789,41 @@ mod tests {
 
     #[test]
     fn a_retaker_already_in_does_not_gather() {
-        let mut s = Scene::new(&[(1, [300.0, 0.0, 0.0]), (2, [2000.0, 0.0, 0.0])]);
+        let mut s = Scene::new(&[
+            (1, [200.0, 0.0, 0.0]),
+            (3, [400.0, 0.0, 0.0]),
+            (2, [2000.0, 0.0, 0.0]),
+            (4, [2600.0, 0.0, 0.0]),
+        ]);
         s.run(PLANT, PLANT + 1500);
         assert_eq!(s.k().gathers, [Some(Vec3::new(1050.0, 0.0, 0.0))]);
-        assert_eq!(s.part(1), None, "nearer the bomb than the gather");
-        assert!(s.lead(1), "the defuser, playing as before");
+        assert_eq!(s.part(3), None, "nearer the bomb than the gather");
+        assert!(!s.lead(3), "playing as before, not the defuser");
         assert!(s.part(2).is_some_and(|p| !p.go));
+    }
+
+    #[test]
+    fn an_inside_defuser_holds_at_its_feet_until_an_entrant() {
+        let hold = |enter: bool| {
+            let mut s = Scene::new(&[
+                (1, [200.0, 0.0, 0.0]),
+                (3, [600.0, 0.0, 0.0]),
+                (2, [2000.0, 0.0, 0.0]),
+            ]);
+            s.tick(PLANT);
+            let p = s.part(1).expect("the defuser holds at once");
+            assert_eq!(p.gather, [200.0, 0.0, 0.0], "its feet at the plant");
+            assert!(s.lead(1) && !p.defuser);
+            s.tick(PLANT + 50);
+            assert!(s.part(1).is_some_and(|p| !p.defuser), "no entrant yet");
+            if enter {
+                s.walk(3, [280.0, 0.0, 0.0]);
+            }
+            s.tick(PLANT + 100);
+            s.part(1).is_some_and(|p| p.defuser)
+        };
+        assert!(hold(true), "the inside retaker came within 300");
+        assert!(!hold(false), "under its drawn 500 ms");
     }
 
     #[test]
@@ -945,6 +991,17 @@ mod tests {
         s.walk(2, [1200.0, 0.0, 0.0]);
         s.tick(PLANT + 100);
         assert!(s.lead(3) && !s.lead(2));
+    }
+
+    #[test]
+    fn a_bomb_that_moves_keeps_the_retake() {
+        let mut s = east();
+        s.tick(PLANT);
+        let (at, defuser) = (s.k().at, s.k().defuser);
+        s.moved = Some([-3000.0, 0.0, 0.0]);
+        s.tick(PLANT + 50);
+        assert_eq!((s.k().at, s.k().defuser), (at, defuser));
+        assert_eq!(s.k().bomb, BOMB, "where it lay at the plant");
     }
 
     #[test]

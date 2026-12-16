@@ -1182,8 +1182,9 @@ impl Bot {
     /// Whether this tick's [`Self::think`] can draw a guard's look
     /// ([`Self::watch_heading`]), the one reader of
     /// [`BotView::watch_walls`]: a guard on its post, not patrolling it, or
-    /// a retaker at its gather, with the held heading run out. Taken whether or not it stands
-    /// there (a give-way behind a bipod or at cover still does).
+    /// a retaker at its gather, with the held heading run out. Taken
+    /// whether or not it stands there (a give-way behind a bipod or at
+    /// cover still does).
     pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
         if self.heading_ticks != 0 {
             return false;

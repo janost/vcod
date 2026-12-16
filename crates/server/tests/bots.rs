@@ -1900,10 +1900,13 @@ fn a_follow_me_draws_escorts_on_carentan() {
 /// guard ring 60 degrees or more apart, past the retake's 800-unit gather
 /// search. The starts are the widest pair the retake would split two and
 /// two with a gather node on each (`test_retake_plan`), the walks to the
-/// gathers within 450 units of each other. A defender holds each gather;
-/// the side goes under 3.5 s after the first arrival; the defuser fixed at
-/// the plant reaches the bomb after another defender came within 300 units
-/// of it.
+/// gathers within 450 units of each other. Every plan tried takes way 1
+/// nearest by the four's mean straight distance and way 2 the nearest 60
+/// degrees or more from it. A defender holds each gather; the side goes
+/// once all four stand at
+/// their gathers or 3 s after the first arrival; the defuser fixed at the
+/// plant reaches the bomb after another defender came within 300 units of
+/// it.
 #[test]
 #[ignore = "builds mp_carentan's graph and runs four bots for up to 60 s of game time; run with --ignored"]
 fn a_retake_goes_in_by_two_ways_on_carentan() {
@@ -1984,6 +1987,18 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
             feet.extend(starts(&sv, ways[j], ways[i])?);
             let at: Vec<[f32; 3]> = feet.iter().map(|f| (*f + Vec3::Z).into()).collect();
             let plan = sv.test_retake_plan(&at)?;
+            // Way 1 the nearest by the four's mean straight distance, way 2
+            // the nearest 60 degrees or more from it; nobody has a contact.
+            let cost = |w: Vec3| at.iter().map(|f| Vec3::from(*f).distance(w)).sum::<f32>();
+            let cheapest = |keep: &dyn Fn(Vec3) -> bool| {
+                (ways.iter().copied())
+                    .filter(|w| keep(*w))
+                    .min_by(|x, y| cost(*x).total_cmp(&cost(*y)))
+            };
+            let first = cheapest(&|_| true).expect("a way in");
+            let second = cheapest(&|w| apart(w, first) >= 60.0).expect("a second way");
+            let want: Vec<[f32; 3]> = vec![first.into(), second.into()];
+            assert_eq!(plan.ways, want, "the ways for starts behind {i} and {j}");
             let two = plan.gathers.len() == 2 && plan.gathers.iter().all(Option::is_some);
             let split = (0..2).all(|w| plan.retakers.iter().filter(|r| r.1 == w).count() == 2);
             if !(two && split && plan.inside.is_empty()) {
@@ -2014,6 +2029,8 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
     let mut entered: Option<usize> = None;
     let mut reached: Option<usize> = None;
     let mut probe = None;
+    // At the side's go, every retaker stood at its gather.
+    let mut all_in: Option<bool> = None;
     for tick in 0..1100 {
         run(&mut sv, &mut now, 1);
         let Some(p) = sv.test_retake(TEAM_AXIS) else {
@@ -2035,6 +2052,16 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
                 held[k] |= bots.iter().any(at);
             }
         }
+        if p.go.is_some() && all_in.is_none() {
+            let at_gather = |&(k, w): &(usize, usize)| {
+                let g = Vec3::from(plan.gathers[w].expect("a gather"));
+                sv.bot_body(bots[k]).is_some_and(|b| {
+                    let d = Vec3::from(b.origin) - g;
+                    d.truncate().length() < 72.0 && d.z.abs() < 96.0
+                })
+            };
+            all_in = Some(plan.retakers.iter().all(at_gather));
+        }
         if entered.is_none() && bots.iter().any(|s| *s != d && near(&sv, *s, 300.0)) {
             entered = Some(tick);
         }
@@ -2049,7 +2076,14 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
     assert_eq!(fixed, Some(bots[plan.defuser.expect("a defuser")]));
     assert_eq!(held, [true, true], "a defender held each gather");
     let (first, go) = (p.first_in.expect("an arrival"), p.go.expect("the go"));
-    assert!(go - first < 3500, "gathered {} ms", go - first);
+    // The 3 s cap, on one tick's slack, or every retaker in before it.
+    let capped = (3000..=3000 + common::FRAME_MS as i32).contains(&(go - first));
+    let arrived = all_in == Some(true) && go - first < 3000;
+    assert!(
+        capped || arrived,
+        "gathered {} ms, all in {all_in:?}",
+        go - first
+    );
     let reached = reached.expect("the defuser reached the bomb");
     assert!(
         entered.is_some_and(|e| e < reached),

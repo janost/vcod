@@ -152,6 +152,12 @@ pub(crate) struct BotDriver {
 }
 
 impl BotDriver {
+    /// `slot` is a retaker whose side's go came (`retake::Retake::went`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_retake_went(&self, slot: usize) -> bool {
+        self.retakes.iter().flatten().any(|k| k.went(slot))
+    }
+
     /// The steps (source, where) of the last tick the bots ran that some
     /// bot with [`Bot::steps`] on the other side heard: in its range scaled
     /// by its hearing, as [`super::heard_step`] reads one. Takes them, so a
