@@ -8,6 +8,7 @@
 //! [`BotView`] the server fills. Everything wire- and VM-shaped stays in
 //! `server.rs`.
 
+pub mod board;
 pub(crate) mod bridge;
 pub mod cod2;
 pub mod cod4;
@@ -391,6 +392,10 @@ pub struct Bot {
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: on a whole-key game the keys keep to `eyes::whole_keys`.
     escort_turned: bool,
+    /// Reads its side's board in the tests, with no behaviour that does
+    /// ([`Bot::reads_board`]).
+    #[cfg(test)]
+    pub board_probe: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
     /// ([`posts::Posts::covers`]): they crouch only hull down, watch the
     /// nearest way in, and step out from a corner and back
@@ -747,6 +752,8 @@ impl Bot {
             follow: false,
             follow_seen: false,
             escort_turned: false,
+            #[cfg(test)]
+            board_probe: false,
             posts: true,
             patrol: true,
             anchor: None,
@@ -912,6 +919,16 @@ impl Bot {
             self.follow_seen = on;
             self.follow = on;
         }
+    }
+
+    /// Reads its side's threat board ([`board::Board`]): the driver writes
+    /// a side's board only while one of its bots does
+    /// (`driver::write_boards`).
+    pub(crate) fn reads_board(&self) -> bool {
+        #[cfg(test)]
+        return self.board_probe;
+        #[cfg(not(test))]
+        false
     }
 
     /// Where the bot wants to be this tick: the enemy it sees, else the

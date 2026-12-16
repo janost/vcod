@@ -458,6 +458,10 @@ impl BotWorld for Cod4Server {
             .view(self.game.level.as_ref()?, slot, enemy)
     }
 
+    fn hurt_of(&self, slot: usize) -> Option<crate::bots::Hurt> {
+        self.cod4_bots().hit_on(self.game.level.as_ref()?, slot)
+    }
+
     fn cover_body(&self, slot: usize, threat: usize) -> Option<CoverBody> {
         self.cod4_bots().cover_body(slot, threat)
     }

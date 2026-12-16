@@ -358,6 +358,10 @@ impl BotWorld for Cod2Server {
         self.cod2_bots().felt_view(self.cod2_level()?, slot, enemy)
     }
 
+    fn hurt_of(&self, slot: usize) -> Option<crate::bots::Hurt> {
+        cod2::hit_on(self.cod2_level()?, slot)
+    }
+
     fn cover_body(&self, slot: usize, threat: usize) -> Option<CoverBody> {
         cod2::cover_body(self.cod2_level()?, slot, threat)
     }

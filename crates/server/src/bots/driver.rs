@@ -10,6 +10,7 @@ use vcod_common::net::msg::UserCmd;
 use crate::nav::{Creases, Follower, NavGraph, NavJob};
 use crate::world::World;
 
+use super::board::{Board, Contact, ContactKind};
 use super::{Bot, BotView, EnemyView, FollowView, Goal, Noise, NoiseKind, Respawn, SeatView};
 use crate::game::builtins::sound::QuickCall;
 
@@ -134,6 +135,10 @@ pub(crate) struct BotDriver {
     /// Escorts whose "Yes sir" waits for the yell gate, and until when
     /// (the game's clock) it is still sent ([`yes_due`]).
     pub(crate) yes: Vec<(usize, i32)>,
+    /// Per side (axis 0, allies 1), what it perceived of the enemy of late
+    /// ([`write_boards`]), and the round (`sv_serverid`) they hold.
+    pub(crate) boards: [Board; 2],
+    pub(crate) board_round: i32,
     /// The last tick's steps and the clients then on a side, as
     /// [`sense`] read them, for the tests ([`Self::test_heard_steps`]).
     #[cfg(any(test, feature = "testing"))]
@@ -254,6 +259,8 @@ impl BotDriver {
             calls: _,
             follows,
             yes,
+            boards: _,
+            board_round: _,
             #[cfg(any(test, feature = "testing"))]
                 steps_seen: _,
         } = self;
@@ -604,6 +611,12 @@ pub(crate) trait BotWorld {
     fn enemy(&self, slot: usize, teams: &[i32]) -> Option<EnemyView>;
     /// The body in `slot` as the brain reads it; `None` with no body.
     fn view(&self, slot: usize, enemy: Option<EnemyView>) -> Option<BotView>;
+    /// The last hit on the client in `slot`, bot or not, as
+    /// [`BotView::hurt`] holds it for a bot: the boards read a human
+    /// teammate's ([`write_boards`]). None by default.
+    fn hurt_of(&self, _slot: usize) -> Option<super::Hurt> {
+        None
+    }
     /// [`BotView::friend_in_line`] and [`BotView::sidestep`] against
     /// `target`, `held` the sidestep under way; by default no teammate is
     /// in the line and no sidestep is picked (CoD1's alone).
@@ -1804,6 +1817,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     deal_squads(&w.driver().bots, &mut views, &teams, round);
     deal_hot(w, &mut views, &teams);
     deal_enemy_from(w, &mut views, &teams);
+    write_boards(w, &views, &teams, heard, &on_side);
     deal_follow(w, &mut views, &teams);
     // A `ctf` flag's guards on its carrier's way out, before the posts read their targets.
     if views
@@ -2457,6 +2471,169 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
         let seen = views.iter().map(|(s, v)| (*s, v.enemy_from)).collect();
         w.driver_mut().enemy_from_seen = seen;
     }
+}
+
+/// How far back along a fresh hit its [`ContactKind::Hurt`] lies, units:
+/// the hit gives the bearing, not the range.
+const HURT_BACK: f32 = 500.0;
+/// How far a human teammate's "Enemy spotted" looks along his view, units.
+const CALL_REACH: f32 = 1500.0;
+
+/// The sides' boards for the tick ([`boards_in`]), over the game's reads:
+/// a human's body and last hit ([`BotWorld::hurt_of`]), and the shot trace
+/// his "Enemy spotted" casts. With no bot reading a board, none is written.
+fn write_boards<W: BotWorld>(
+    w: &mut W,
+    views: &[(usize, BotView)],
+    teams: &[i32],
+    heard: Heard,
+    on_side: &[(usize, i32, [f32; 3])],
+) {
+    if !w.driver().bots.values().any(Bot::reads_board) {
+        w.driver_mut().boards.iter_mut().for_each(Board::clear);
+        return;
+    }
+    let mut boards = std::mem::take(&mut w.driver_mut().boards);
+    let mut kept = w.driver().board_round;
+    let world = w.world();
+    let ray = |a: Vec3, b: Vec3| world.map(|wd| wd.collision.shot_trace(a, b).endpos);
+    let body = |s: usize| w.body(s);
+    let hurt = |s: usize| w.hurt_of(s);
+    let d = w.driver();
+    let tick = BoardTick {
+        now: w.now(),
+        round: w.server_id(),
+        teams,
+        views,
+        noises: heard.noises,
+        on_side,
+        alive: &d.posts.alive,
+        calls: &d.calls,
+    };
+    boards_in(&mut boards, &mut kept, &d.bots, &tick, &body, &hurt, &ray);
+    let d = w.driver_mut();
+    d.boards = boards;
+    d.board_round = kept;
+}
+
+/// What [`boards_in`] reads of the tick: the game's clock and round, the
+/// teams, the bots' views, the fights' noises, who plays on a side now and
+/// who did last tick (`Posts::alive`), and the quick messages played.
+struct BoardTick<'a> {
+    now: i32,
+    round: i32,
+    teams: &'a [i32],
+    views: &'a [(usize, BotView)],
+    noises: &'a [Noise],
+    on_side: &'a [(usize, i32, [f32; 3])],
+    alive: &'a BTreeMap<usize, (i32, [f32; 3])>,
+    calls: &'a [(usize, QuickCall, i32)],
+}
+
+/// [`write_boards`] past its reads of the game: `boards` (axis, allies)
+/// written from what each side perceived this tick, in slot order, and
+/// cleared when `kept`, their round, is not the tick's. A side with no bot
+/// that reads its board keeps it empty. `body` and `hurt` are a slot's,
+/// `ray` the shot trace's end. Nothing reads where an enemy stands.
+fn boards_in(
+    boards: &mut [Board; 2],
+    kept: &mut i32,
+    bots: &BTreeMap<usize, Bot>,
+    t: &BoardTick,
+    body: &dyn Fn(usize) -> Option<Body>,
+    hurt: &dyn Fn(usize) -> Option<super::Hurt>,
+    ray: &dyn Fn(Vec3, Vec3) -> Option<Vec3>,
+) {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    use ContactKind::*;
+    if *kept != t.round {
+        *kept = t.round;
+        boards.iter_mut().for_each(Board::clear);
+    }
+    for (board, side) in boards.iter_mut().zip([TEAM_AXIS, TEAM_ALLIES]) {
+        let ours = |s: usize| t.teams.get(s) == Some(&side);
+        if !bots.iter().any(|(s, b)| ours(*s) && b.reads_board()) {
+            board.clear();
+            continue;
+        }
+        board.evict(t.now);
+        let mut put = |at: [f32; 3], kind: ContactKind, enemy: Option<usize>| {
+            board.write(Contact {
+                at,
+                kind,
+                enemy,
+                since: t.now,
+                ms: t.now,
+            })
+        };
+        let playing: Vec<&(usize, BotView)> = (t.views.iter())
+            .filter(|(s, v)| ours(*s) && v.playing && !v.dead)
+            .collect();
+        for (_, v) in &playing {
+            if let Some(e) = v.enemy {
+                put(e.origin, Seen, Some(e.slot));
+            }
+            if let Some(at) = v.step {
+                put(at, Heard, None);
+            }
+            if let Some(at) = back_along(v.origin, v.hurt) {
+                put(at, Hurt, None);
+            }
+        }
+        // `loudest` counts a teammate's fire on purpose; the board does not.
+        for n in (t.noises.iter()).filter(|n| n.kind.fight() && !ours(n.source)) {
+            let hears = playing.iter().any(|(s, v)| {
+                let hearing = bots.get(s).map_or(1.0, |b| b.skill.hearing);
+                super::dist_sq(v.origin, n.at) < (n.radius * hearing).powi(2)
+            });
+            if hears {
+                put(n.at, Heard, None);
+            }
+        }
+        // Who played on the side last tick and does not now, as
+        // `deal_posts_in` reads its fallen: the yell gate keeps its own.
+        for (&s, &(team, feet)) in t.alive {
+            if team == side && ours(s) && !t.on_side.iter().any(|c| c.0 == s) {
+                put(feet, Death, None);
+            }
+        }
+        let humans = (t.on_side.iter()).filter(|c| c.1 == side && !bots.contains_key(&c.0));
+        for &(s, _, feet) in humans {
+            for n in (t.noises.iter()).filter(|n| n.source == s && n.kind == NoiseKind::Gunfire) {
+                if let Some((_, end)) = n.line {
+                    put(end, Heard, None);
+                }
+            }
+            if let Some(at) = back_along(feet, hurt(s)) {
+                put(at, Hurt, None);
+            }
+        }
+        // One level ray along a human's yaw from a standing eye: it reads
+        // the world, never an enemy.
+        for &(s, call, _) in t.calls {
+            if call != QuickCall::EnemySpotted || bots.contains_key(&s) || !ours(s) {
+                continue;
+            }
+            let Some(b) = body(s).filter(|b| b.playing) else {
+                continue;
+            };
+            // All three engines stand at one view height.
+            let eye = b.origin + Vec3::Z * vcod_common::pmove::VIEW_STAND;
+            let (sin, cos) = b.yaw.to_radians().sin_cos();
+            if let Some(end) = ray(eye, eye + Vec3::new(cos, sin, 0.0) * CALL_REACH) {
+                put(end.into(), Called, None);
+            }
+        }
+    }
+}
+
+/// Where a fresh hit on a body at `feet` puts its [`ContactKind::Hurt`]:
+/// [`HURT_BACK`] back along its direction. A hit read up to a tick old is
+/// fresh: one landed as the last pass's cmds went out reads a whole tick.
+fn back_along(feet: [f32; 3], hurt: Option<super::Hurt>) -> Option<[f32; 3]> {
+    let h = hurt.filter(|h| (0..=crate::server::FRAME_MS).contains(&h.ago_ms))?;
+    let dir = Vec3::from(h.dir).try_normalize()?;
+    Some((Vec3::from(feet) - dir * HURT_BACK).into())
 }
 
 /// The tick's noises as [`sense`] and [`deal_posts`] read them: the
@@ -6122,5 +6299,303 @@ mod tests {
             let b = s.bots.get_mut(&1).unwrap();
             assert_eq!(b.think(v), fresh.think(q));
         }
+    }
+
+    /// A board scene: bots `(slot, feet, team)` that read their side's
+    /// board, and the bodies, hits, noises and calls the game shows. The
+    /// world's one wall stands at x = 1000.
+    struct BoardScene {
+        d: BotDriver,
+        teams: Vec<i32>,
+        views: Vec<(usize, BotView)>,
+        bodies: Vec<Option<Body>>,
+        hurts: Vec<Option<crate::bots::Hurt>>,
+        noises: Vec<Noise>,
+        calls: Vec<(usize, QuickCall, i32)>,
+        rays: std::cell::Cell<u32>,
+        now: i32,
+        round: i32,
+    }
+
+    impl BoardScene {
+        fn new(mates: &[(usize, [f32; 3], i32)]) -> Self {
+            let mut s = BoardScene {
+                d: BotDriver::default(),
+                teams: vec![crate::game::script::TEAM_NONE; 8],
+                views: Vec::new(),
+                bodies: vec![None; 8],
+                hurts: vec![None; 8],
+                noises: Vec::new(),
+                calls: Vec::new(),
+                rays: Default::default(),
+                now: 10_000,
+                round: 1,
+            };
+            for &(slot, at, team) in mates {
+                let name = if team == TEAM_AXIS { "axis" } else { "allies" };
+                let mut b = Bot::new(name, true, slot as u64);
+                b.board_probe = true;
+                s.d.bots.insert(slot, b);
+                let mut v = crate::bots::tests::view();
+                v.origin = at;
+                s.views.push((slot, v));
+                s.bodies[slot] = Some(body(at));
+                s.teams[slot] = team;
+            }
+            s
+        }
+
+        /// A playing human in `slot` at `at` on `team`.
+        fn human(&mut self, slot: usize, at: [f32; 3], team: i32) {
+            self.bodies[slot] = Some(body(at));
+            self.teams[slot] = team;
+        }
+
+        fn view(&mut self, slot: usize) -> &mut BotView {
+            &mut self.views.iter_mut().find(|v| v.0 == slot).unwrap().1
+        }
+
+        /// Every playing client on a side, as the pass reads them.
+        fn on_side(&self) -> OnSide {
+            (self.bodies.iter().enumerate())
+                .filter_map(|(s, b)| {
+                    let t = self.teams[s];
+                    (b.is_some_and(|b| b.playing) && (t == TEAM_AXIS || t == TEAM_ALLIES))
+                        .then(|| (s, t, b.unwrap().origin.into()))
+                })
+                .collect()
+        }
+
+        /// One write at `now`, after which who plays is kept as
+        /// `deal_posts_in` keeps it.
+        fn tick(&mut self) {
+            let on_side = self.on_side();
+            let bodies = self.bodies.clone();
+            let hurts = self.hurts.clone();
+            let body = |s: usize| bodies.get(s).copied().flatten();
+            let hurt = |s: usize| hurts.get(s).copied().flatten();
+            let rays = &self.rays;
+            let ray = |a: Vec3, b: Vec3| {
+                rays.set(rays.get() + 1);
+                Some(match a.x < 1000.0 && b.x > 1000.0 {
+                    true => Vec3::new(1000.0, b.y, b.z),
+                    false => b,
+                })
+            };
+            let tick = BoardTick {
+                now: self.now,
+                round: self.round,
+                teams: &self.teams,
+                views: &self.views,
+                noises: &self.noises,
+                on_side: &on_side,
+                alive: &self.d.posts.alive,
+                calls: &self.calls,
+            };
+            boards_in(
+                &mut self.d.boards,
+                &mut self.d.board_round,
+                &self.d.bots,
+                &tick,
+                &body,
+                &hurt,
+                &ray,
+            );
+            self.d.posts.alive = on_side.iter().map(|&(s, t, p)| (s, (t, p))).collect();
+        }
+
+        /// Side `i`'s contacts (axis 0, allies 1): kind, spot and enemy.
+        fn board(&self, i: usize) -> Vec<(ContactKind, [f32; 3], Option<usize>)> {
+            (self.d.boards[i].contacts().iter())
+                .map(|c| (c.kind, c.at, c.enemy))
+                .collect()
+        }
+    }
+
+    /// An enemy in `slot` seen at `chest`.
+    fn seen(slot: usize, chest: [f32; 3]) -> EnemyView {
+        EnemyView {
+            slot,
+            origin: chest,
+            eye: chest,
+            velocity: [0.0; 3],
+            slow: 0,
+        }
+    }
+
+    /// A shot by `source` from `eye` that struck at `end`.
+    fn shot_line(source: usize, eye: [f32; 3], end: [f32; 3]) -> Noise {
+        Noise {
+            at: eye,
+            source,
+            radius: crate::bots::HEAR_GUNFIRE,
+            line: Some((eye, end)),
+            kind: NoiseKind::Gunfire,
+        }
+    }
+
+    /// A fresh hit along `dir`, `ago_ms` old.
+    fn hit(dir: [f32; 3], ago_ms: i32) -> crate::bots::Hurt {
+        crate::bots::Hurt {
+            slot: 5,
+            ago_ms,
+            dir,
+        }
+    }
+
+    /// A bot's fresh hit lies 500 back along its direction from the feet;
+    /// a hit older than a tick or with no direction writes none.
+    #[test]
+    fn a_hurt_contact_lies_back_along_the_hit() {
+        use ContactKind::*;
+        let mut s = BoardScene::new(&[(1, [100.0, 0.0, 0.0], TEAM_ALLIES)]);
+        s.view(1).hurt = Some(hit([0.0, 2.0, 0.0], 0));
+        s.tick();
+        assert_eq!(s.board(1), [(Hurt, [100.0, -500.0, 0.0], None)]);
+        let mut s = BoardScene::new(&[(1, [100.0, 0.0, 0.0], TEAM_ALLIES)]);
+        s.view(1).hurt = Some(hit([0.0, 1.0, 0.0], crate::server::FRAME_MS + 1));
+        s.tick();
+        s.view(1).hurt = Some(hit([0.0; 3], 0));
+        s.tick();
+        assert!(s.board(1).is_empty());
+    }
+
+    /// A teammate's shot within a bot's hearing writes nothing; the
+    /// enemy's does, and one beyond every bot's hearing does not.
+    #[test]
+    fn a_teammates_fire_is_not_an_enemy_contact() {
+        let mut s = BoardScene::new(&[
+            (1, [0.0; 3], TEAM_ALLIES),
+            (2, [100.0, 0.0, 0.0], TEAM_ALLIES),
+        ]);
+        s.noises = vec![shot_line(2, [100.0, 0.0, 60.0], [900.0, 0.0, 60.0])];
+        s.tick();
+        assert!(s.board(1).is_empty());
+        s.human(5, [600.0, 0.0, 0.0], TEAM_AXIS);
+        s.human(6, [9000.0, 0.0, 0.0], TEAM_AXIS);
+        s.noises.push(shot_line(5, [600.0, 0.0, 60.0], [0.0; 3]));
+        s.noises.push(shot_line(6, [9000.0, 0.0, 60.0], [0.0; 3]));
+        s.tick();
+        assert_eq!(s.board(1), [(ContactKind::Heard, [600.0, 0.0, 60.0], None)]);
+    }
+
+    /// A teammate who died is a `Death` at his last feet, and the yell
+    /// gate still credits his killer's "Enemy down" after the write.
+    #[test]
+    fn a_death_is_read_without_touching_the_yell_gate() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
+        s.human(3, [400.0, 0.0, 0.0], TEAM_ALLIES);
+        let mut playing = vec![false; 8];
+        (playing[1], playing[3]) = (true, true);
+        assert!(s.d.yells.deaths(playing.clone()).is_empty());
+        s.tick();
+        assert!(s.board(1).is_empty());
+        s.bodies[3].as_mut().unwrap().playing = false;
+        s.now += crate::server::FRAME_MS;
+        s.tick();
+        assert_eq!(s.board(1), [(ContactKind::Death, [400.0, 0.0, 0.0], None)]);
+        playing[3] = false;
+        assert_eq!(s.d.yells.deaths(playing), [3]);
+    }
+
+    /// A human teammate's shot is heard where it struck, his fresh hit lies
+    /// back along it, his death where he fell, and his "Enemy spotted"
+    /// where one level trace along his yaw stops.
+    #[test]
+    fn a_humans_shot_call_hit_and_death_are_written() {
+        use ContactKind::*;
+        let mut s = BoardScene::new(&[(1, [0.0, 3000.0, 0.0], TEAM_ALLIES)]);
+        s.human(0, [0.0; 3], TEAM_ALLIES);
+        s.human(4, [0.0, -2000.0, 0.0], TEAM_ALLIES);
+        s.tick();
+        s.bodies[4].as_mut().unwrap().playing = false;
+        s.noises = vec![shot_line(0, [0.0, 0.0, 60.0], [800.0, 0.0, 40.0])];
+        s.hurts[0] = Some(hit([-1.0, 0.0, 0.0], 0));
+        s.calls = vec![(0, QuickCall::EnemySpotted, s.now)];
+        s.tick();
+        assert_eq!(
+            s.board(1),
+            [
+                (Death, [0.0, -2000.0, 0.0], None),
+                (Heard, [800.0, 0.0, 40.0], None),
+                (Hurt, [500.0, 0.0, 0.0], None),
+                (Called, [1000.0, 0.0, 60.0], None),
+            ]
+        );
+        assert_eq!(s.rays.get(), 1, "one trace a call");
+    }
+
+    /// "Enemy spotted" from a bot, a dead player, a spectator or the enemy
+    /// writes nothing on the side's board and casts no trace.
+    #[test]
+    fn a_bot_or_dead_players_spotted_call_writes_nothing() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
+        s.human(0, [0.0; 3], TEAM_ALLIES);
+        s.bodies[0].as_mut().unwrap().playing = false;
+        s.human(5, [0.0; 3], TEAM_AXIS);
+        s.human(6, [0.0; 3], crate::game::script::TEAM_SPECTATOR);
+        s.calls = [1, 0, 5, 6]
+            .map(|c| (c, QuickCall::EnemySpotted, s.now))
+            .to_vec();
+        s.tick();
+        assert!(s.board(1).is_empty());
+        assert_eq!(s.rays.get(), 0);
+    }
+
+    /// An enemy playing in `on_side` whom no bot saw, heard or was hit by
+    /// is on no board, and neither is his death.
+    #[test]
+    fn nothing_reads_true_positions() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
+        s.human(5, [300.0, 0.0, 0.0], TEAM_AXIS);
+        s.tick();
+        s.bodies[5].as_mut().unwrap().playing = false;
+        s.tick();
+        assert!(s.board(0).is_empty() && s.board(1).is_empty());
+    }
+
+    /// A new round or a new level empties both boards.
+    #[test]
+    fn a_restart_clears_the_boards() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
+        s.view(1).enemy = Some(seen(2, [300.0, 0.0, 40.0]));
+        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.tick();
+        assert_eq!(
+            s.board(1),
+            [(ContactKind::Seen, [300.0, 0.0, 40.0], Some(2))]
+        );
+        assert_eq!(s.board(0).len(), 1);
+        s.view(1).enemy = None;
+        s.view(2).enemy = None;
+        s.round = 2;
+        s.tick();
+        assert!(s.board(0).is_empty() && s.board(1).is_empty());
+        s.view(1).enemy = Some(seen(2, [300.0, 0.0, 40.0]));
+        s.tick();
+        s.d.new_level(true);
+        assert!(s.board(1).is_empty());
+    }
+
+    /// A side none of whose bots reads the board keeps it empty, whatever
+    /// they perceive.
+    #[test]
+    fn no_reader_on_writes_nothing() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
+        s.d.bots.get_mut(&2).unwrap().board_probe = false;
+        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.view(2).step = Some([0.0, 0.0, 60.0]);
+        s.view(2).hurt = Some(hit([1.0, 0.0, 0.0], 0));
+        s.tick();
+        assert!(s.board(0).is_empty());
+        s.d.bots.get_mut(&2).unwrap().board_probe = true;
+        s.tick();
+        assert_eq!(s.board(0).len(), 3);
+        s.d.bots.get_mut(&2).unwrap().board_probe = false;
+        s.tick();
+        assert!(
+            s.board(0).is_empty(),
+            "a side that stops reading drops its board"
+        );
     }
 }
