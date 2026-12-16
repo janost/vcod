@@ -2073,6 +2073,38 @@ mod tests {
         assert_ne!(close.wbuttons & msg::WBUTTON_CROUCH, 0, "crouched");
     }
 
+    /// On narrow footing a guard walking in with care keeps its view on
+    /// the path, not on the objective.
+    #[test]
+    fn a_careful_guard_on_narrow_footing_looks_along_the_path() {
+        let think = |narrow: bool| {
+            let mut bot = Bot::new("axis", false, 1);
+            let mut v = sd_view(ObjRole::Defend);
+            v.origin = [-500.0, 0.0, 64.0];
+            v.view = [0.0, 90.0, 0.0];
+            v.waypoint = Some([-500.0, 400.0, 64.0]);
+            v.on_ground = true;
+            v.move_scale = 1.0;
+            v.narrow = narrow;
+            v.guard_post = Some(GuardPost {
+                at: [100.0, 60.0, 64.0],
+                crouch: false,
+                look: [0.0, 0.0, 64.0],
+                careful: Some([0.0, 0.0, 64.0]),
+                exact: false,
+                patrol: None,
+                approach: None,
+            });
+            bot.think(&v)
+        };
+        assert_ne!(
+            think(false).right,
+            0,
+            "wide footing: looks at the objective"
+        );
+        assert_eq!(think(true).right, 0, "narrow footing: keys on the path");
+    }
+
     /// A `ctf` bot the driver sends after the enemy carrying its flag
     /// (`CtfView::hunt`) chases him instead of guarding.
     #[test]

@@ -186,6 +186,11 @@ pub struct BotView {
     /// body, felt only on a tick a guard's watch may draw
     /// ([`Bot::reads_watch_walls`]): a watch drawn into one is drawn again.
     pub watch_walls: [bool; 8],
+    /// A fall that hurts lies under the feet or 16 units either side of the
+    /// path, here or a short way along it (`nav::narrow_footing`): no look
+    /// turns the keys off the path. Felt only on a tick a look may start
+    /// ([`Bot::reads_footing`]).
+    pub narrow: bool,
     /// The loudest gunfire or blast another player made last tick within
     /// earshot ([`loudest`]), chest high.
     pub noise: Option<[f32; 3]>,

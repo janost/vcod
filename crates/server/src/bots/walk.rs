@@ -392,7 +392,7 @@ impl Bot {
                 && view.sprint_room >= SPRINT_ROOM
                 && dist_sq(view.origin, r.at) > view.sprint_room * view.sprint_room
         };
-        // Not on a mantle edge. Not from under
+        // Not on a mantle edge or narrow footing. Not from under
         // `RECALL_PACE` either: a turned key backs and strafes at retail's
         // 0.7 and 0.8 scales, and a body against a wall slides along it
         // only at the run the graph proved, as at mp_ship's deck corner
@@ -401,6 +401,7 @@ impl Bot {
         if self.shoot
             && view.enemy.is_none()
             && !view.mantle
+            && !view.narrow
             && view.speed >= RECALL_PACE
             && pitch == 0.0
             && forward == 127
@@ -434,7 +435,10 @@ impl Bot {
         // creep's foot, a run off, the rungs, a mantle edge, a seat, a push
         // off, an unpin, a careful crouch or a sprint leg; and at a run, as
         // a recall look, the turned keys sliding a slow body along a wall.
+        // Never on narrow footing ([`BotView::narrow`]): the turned keys
+        // drift the body a few units off the line the walk holds.
         let turn_free = steering
+            && !view.narrow
             && view.speed >= RECALL_PACE
             && view.on_ground
             && !view.on_ladder
@@ -499,10 +503,12 @@ impl Bot {
             watched = true;
         }
         // Pulled back to its objective, a guard walks the last stretch in
-        // looking at it while the keys keep the path, as a recall does.
+        // looking at it while the keys keep the path, as a recall does; not
+        // on narrow footing.
         if !recall_look
             && view.enemy.is_none()
             && !view.mantle
+            && !view.narrow
             && view.on_ground
             && !view.on_ladder
             && pitch == 0.0
@@ -1147,6 +1153,39 @@ impl Bot {
             && self.openings.due(self.clock.wrapping_add(1))
     }
 
+    /// Whether the driver feels the footing this tick ([`BotView::narrow`]),
+    /// the one reader being the looks that turn a walker's keys off its
+    /// path: the recall look, a heard step's, the side watch and a careful
+    /// walk in. A walker on the ground with no enemy in view and one of
+    /// them to hand; at [`RECALL_PACE`] or more but for the walk in. A
+    /// remembered spot counts once the recall look could turn to it this
+    /// tick, read before [`Self::remember`] runs it down a tick. Up to ten
+    /// point traces.
+    pub(crate) fn reads_footing(&self, view: &BotView) -> bool {
+        let recall = self.recall.is_some_and(|r| {
+            r.look != Some(0)
+                && (r.seen
+                    || self
+                        .skill
+                        .noise_ticks
+                        .saturating_sub(r.ticks.saturating_sub(1))
+                        >= self.skill.noise_turn_ticks)
+                && dist_sq(view.origin, r.at) < SHOOT_RANGE * SHOOT_RANGE
+        });
+        view.on_ground
+            && !view.on_ladder
+            && view.waypoint.is_some()
+            && view.seat.is_none()
+            && view.enemy.is_none()
+            && ((view.speed >= RECALL_PACE
+                && ((self.shoot && (recall || view.noise.is_some()))
+                    || self.step_look.is_some()
+                    || view.step.is_some()
+                    || self.eyes))
+                || (view.guard_post.is_some_and(|p| p.careful.is_some())
+                    && self.careful(view).is_some()))
+    }
+
     /// The side watch's yaw this tick, unclamped ([`eyes::Openings::update`]):
     /// the probe, if any, read against the last; in open ground the last
     /// seen enemy, else where the enemy comes from.
@@ -1280,12 +1319,21 @@ impl Bot {
         };
         let wide = |h: f32| [-45.0, 0.0, 45.0].iter().all(|d| !self.shuns(view, h + d));
         let open = |h: f32| !view.wall_ahead[octant(h)];
-        self.heading = turn(&|h| open(h) && wide(h))
+        let heading = turn(&|h| open(h) && wide(h))
             .or_else(|| turn(&|h| open(h) && !self.shuns(view, h)))
             .or_else(|| turn(&wide))
             .or_else(|| turn(&|h| !self.shuns(view, h)))
             .or_else(|| turn(&|h| !view.hazard_ahead[octant(h)]))
             .unwrap_or(start);
+        // With a drop beside it, the heading keeps to its octant's own
+        // line, the one the drop probe felt: 18 degrees off it, a spell
+        // from the top of mp_ship's crow's nest spar at (4920, 61, 1218)
+        // ran off the spar's side.
+        self.heading = if wide(heading) {
+            heading
+        } else {
+            octant(heading) as f32 * 45.0
+        };
         self.heading_ticks = 40 + (self.rand() % 40) as u32;
         self.restart_stall(view.origin);
     }
@@ -3142,6 +3190,46 @@ mod tests {
         assert_eq!(bot.think(&v).right, 0, "sprinting");
     }
 
+    /// On narrow footing (`BotView::narrow`) a walker takes no step look:
+    /// it thinks as one that heard nothing. Turned keys walked a bot off
+    /// mp_ship's crow's nest rail.
+    #[test]
+    fn no_step_look_on_narrow_footing() {
+        let (mut wide, mut v) = walker_hears(30.0, 1);
+        assert_ne!(wide.think(&v).right, 0, "wide footing: the look");
+        let (mut heard, _) = walker_hears(30.0, 1);
+        v.narrow = true;
+        let mut deaf = Bot::new("allies", true, 1);
+        (deaf.steps, deaf.skill) = (true, Skill::level(1));
+        let mut quiet = v.clone();
+        quiet.step = None;
+        for tick in 0..5 {
+            assert_eq!(heard.think(&v), deaf.think(&quiet), "tick {tick}");
+        }
+    }
+
+    /// On narrow footing a remembered spot to the side turns no view.
+    #[test]
+    fn no_recall_look_on_narrow_footing() {
+        let mut v = view();
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        let think = |v: &BotView| {
+            let mut bot = Bot::new("allies", true, 1);
+            bot.recall = Some(Recall {
+                at: [300.0, -300.0, 64.0],
+                eye: [300.0, -300.0, 64.0],
+                ticks: 100,
+                seen: true,
+                look: None,
+            });
+            bot.think(v)
+        };
+        assert_ne!(think(&v).right, 0, "wide footing: turned to the spot");
+        v.narrow = true;
+        assert_eq!(think(&v).right, 0, "narrow footing keeps the view");
+    }
+
     /// A guard dead, in a seat or on the rungs keeps no watch, and one that
     /// dies drops the watch it held.
     #[test]
@@ -3341,6 +3429,33 @@ mod tests {
             v.wall_ahead[4] = true;
             bot.pick_heading(&v);
             assert!(octant(bot.heading) < 5, "seed {seed}: {}", bot.heading);
+        }
+    }
+
+    /// On a beam along x, deep drops either side, every heading's
+    /// neighbours drop: the heading taken runs along the beam's own line,
+    /// not up to 22 degrees off it (mp_ship's crow's nest spar).
+    #[test]
+    fn a_heading_on_a_beam_keeps_to_its_line() {
+        for seed in 1..40 {
+            let mut bot = Bot::new("allies", false, seed);
+            let mut v = view();
+            v.drop_ahead = [
+                None,
+                Some(500.0),
+                Some(500.0),
+                Some(500.0),
+                None,
+                Some(500.0),
+                Some(500.0),
+                Some(500.0),
+            ];
+            bot.pick_heading(&v);
+            assert!(
+                bot.heading == 0.0 || bot.heading == 180.0,
+                "seed {seed}: {}",
+                bot.heading
+            );
         }
     }
 
@@ -3832,6 +3947,11 @@ mod tests {
         // Backed toward a foot 300 under, 20 ahead: the creep.
         no_watch_when("creep", |_, v| v.waypoint = Some([0.0, 20.0, -236.0]));
         no_watch_when("slow", |_, v| v.speed = RECALL_PACE - 1.0);
+    }
+
+    #[test]
+    fn no_side_watch_on_narrow_footing() {
+        no_watch_when("narrow", |_, v| v.narrow = true);
     }
 
     #[test]
