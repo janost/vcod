@@ -295,10 +295,12 @@ mod tests {
         assert!(t >= 4000 + d && t < 4000 + d + 50, "read at {t}, delay {d}");
     }
 
-    /// Two readers' delays for one contact differ on at least 85 of 100
-    /// slot pairs.
+    /// Two readers first read one contact on different ticks on at least
+    /// 85 of 100 slot pairs: the contact is written on a tick, so a reader
+    /// reads it on the first tick its delay has run.
     #[test]
     fn two_readers_see_one_contact_on_different_ticks() {
+        let tick = |d: i32| (d + crate::server::FRAME_MS - 1) / crate::server::FRAME_MS;
         let differ = (0..100)
             .filter(|&i| {
                 let c = contact(
@@ -307,7 +309,7 @@ mod tests {
                     None,
                     1000 + 50 * i as i32,
                 );
-                delay(2 * i, &c) != delay(2 * i + 1, &c)
+                tick(delay(2 * i, &c)) != tick(delay(2 * i + 1, &c))
             })
             .count();
         assert!(differ >= 85, "{differ} of 100 pairs differ");

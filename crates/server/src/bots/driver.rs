@@ -2459,6 +2459,7 @@ const CALL_REACH: f32 = 1500.0;
 /// The sides' boards for the tick ([`boards_in`]), over the game's reads:
 /// a human's body and last hit ([`BotWorld::hurt_of`]), and the shot trace
 /// his "Enemy spotted" casts. With no bot reading a board, none is written.
+/// The driver is lent out while they run: none of the three reads it.
 fn write_boards<W: BotWorld>(
     w: &mut W,
     views: &[(usize, BotView)],
@@ -2470,13 +2471,11 @@ fn write_boards<W: BotWorld>(
         w.driver_mut().boards.iter_mut().for_each(Board::clear);
         return;
     }
-    let mut boards = std::mem::take(&mut w.driver_mut().boards);
-    let mut kept = w.driver().board_round;
+    let mut d = std::mem::take(w.driver_mut());
     let world = w.world();
     let ray = |a: Vec3, b: Vec3| world.map(|wd| wd.collision.shot_trace(a, b).endpos);
     let body = |s: usize| w.body(s);
     let hurt = |s: usize| w.hurt_of(s);
-    let d = w.driver();
     let tick = BoardTick {
         now: w.now(),
         round: w.server_id(),
@@ -2484,18 +2483,13 @@ fn write_boards<W: BotWorld>(
         views,
         noises: heard.noises,
         on_side,
-        alive: &d.posts.alive,
-        calls: &d.calls,
     };
-    boards_in(&mut boards, &mut kept, &d.bots, &tick, &body, &hurt, &ray);
-    let d = w.driver_mut();
-    d.boards = boards;
-    d.board_round = kept;
+    boards_in(&mut d, &tick, &body, &hurt, &ray);
+    *w.driver_mut() = d;
 }
 
 /// What [`boards_in`] reads of the tick: the game's clock and round, the
-/// teams, the bots' views, the fights' noises, who plays on a side now and
-/// who did last tick (`Posts::alive`), and the quick messages played.
+/// teams, the bots' views, the fights' noises and who plays on a side.
 struct BoardTick<'a> {
     now: i32,
     round: i32,
@@ -2503,19 +2497,17 @@ struct BoardTick<'a> {
     views: &'a [(usize, BotView)],
     noises: &'a [Noise],
     on_side: &'a [(usize, i32, [f32; 3])],
-    alive: &'a BTreeMap<usize, (i32, [f32; 3])>,
-    calls: &'a [(usize, QuickCall, i32)],
 }
 
-/// [`write_boards`] past its reads of the game: `boards` (axis, allies)
-/// written from what each side perceived this tick, in slot order, and
-/// cleared when `kept`, their round, is not the tick's. A side with no bot
-/// that reads its board keeps it empty. `body` and `hurt` are a slot's,
-/// `ray` the shot trace's end. Nothing reads where an enemy stands.
+/// [`write_boards`] past its reads of the game: `d`'s boards (axis,
+/// allies) written from what each side perceived this tick, in slot order,
+/// and cleared when their round is not the tick's. Deaths are read off
+/// `Posts::alive` (last tick's) against `t.on_side`, the quick messages off
+/// `d.calls`. A side with no bot that reads its board keeps it empty.
+/// `body` and `hurt` are a slot's, `ray` the shot trace's end. Nothing
+/// reads where an enemy stands.
 fn boards_in(
-    boards: &mut [Board; 2],
-    kept: &mut i32,
-    bots: &BTreeMap<usize, Bot>,
+    d: &mut BotDriver,
     t: &BoardTick,
     body: &dyn Fn(usize) -> Option<Body>,
     hurt: &dyn Fn(usize) -> Option<super::Hurt>,
@@ -2523,6 +2515,14 @@ fn boards_in(
 ) {
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use ContactKind::*;
+    let BotDriver {
+        boards,
+        board_round: kept,
+        bots,
+        posts,
+        calls,
+        ..
+    } = d;
     if *kept != t.round {
         *kept = t.round;
         boards.iter_mut().for_each(Board::clear);
@@ -2553,7 +2553,8 @@ fn boards_in(
             if let Some(at) = v.step {
                 put(at, Heard, None);
             }
-            if let Some(at) = back_along(v.origin, v.hurt) {
+            // A teammate's hit, with friendly fire on, shows no enemy.
+            if let Some(at) = back_along(v.origin, v.hurt.filter(|h| !ours(h.slot))) {
                 put(at, Hurt, None);
             }
         }
@@ -2569,7 +2570,7 @@ fn boards_in(
         }
         // Who played on the side last tick and does not now, as
         // `deal_posts_in` reads its fallen: the yell gate keeps its own.
-        for (&s, &(team, feet)) in t.alive {
+        for (&s, &(team, feet)) in &posts.alive {
             if team == side && ours(s) && !t.on_side.iter().any(|c| c.0 == s) {
                 put(feet, Death, None);
             }
@@ -2581,13 +2582,13 @@ fn boards_in(
                     put(end, Heard, None);
                 }
             }
-            if let Some(at) = back_along(feet, hurt(s)) {
+            if let Some(at) = back_along(feet, hurt(s).filter(|h| !ours(h.slot))) {
                 put(at, Hurt, None);
             }
         }
         // One level ray along a human's yaw from a standing eye: it reads
         // the world, never an enemy.
-        for &(s, call, _) in t.calls {
+        for &(s, call, _) in calls.iter() {
             if call != QuickCall::EnemySpotted || bots.contains_key(&s) || !ours(s) {
                 continue;
             }
@@ -6333,18 +6334,9 @@ mod tests {
                 views: &self.views,
                 noises: &self.noises,
                 on_side: &on_side,
-                alive: &self.d.posts.alive,
-                calls: &self.calls,
             };
-            boards_in(
-                &mut self.d.boards,
-                &mut self.d.board_round,
-                &self.d.bots,
-                &tick,
-                &body,
-                &hurt,
-                &ray,
-            );
+            self.d.calls = self.calls.clone();
+            boards_in(&mut self.d, &tick, &body, &hurt, &ray);
             self.d.posts.alive = on_side.iter().map(|&(s, t, p)| (s, (t, p))).collect();
         }
 
@@ -6404,6 +6396,27 @@ mod tests {
         assert!(s.board(1).is_empty());
     }
 
+    /// With friendly fire on, a teammate's fresh hit on a bot or a human
+    /// writes no `Hurt`: it would point at a friend. The enemy's does.
+    #[test]
+    fn a_friendly_hit_writes_no_hurt() {
+        let mut s = BoardScene::new(&[(1, [100.0, 0.0, 0.0], TEAM_ALLIES)]);
+        s.human(0, [0.0; 3], TEAM_ALLIES);
+        s.human(2, [0.0, 300.0, 0.0], TEAM_ALLIES);
+        let by_mate = crate::bots::Hurt {
+            slot: 2,
+            ..hit([0.0, -1.0, 0.0], 0)
+        };
+        s.view(1).hurt = Some(by_mate);
+        s.hurts[0] = Some(by_mate);
+        s.tick();
+        assert!(s.board(1).is_empty());
+        s.human(5, [0.0, -900.0, 0.0], TEAM_AXIS);
+        s.hurts[0] = Some(hit([0.0, 1.0, 0.0], 0));
+        s.tick();
+        assert_eq!(s.board(1), [(ContactKind::Hurt, [0.0, -500.0, 0.0], None)]);
+    }
+
     /// A teammate's shot within a bot's hearing writes nothing; the
     /// enemy's does, and one beyond every bot's hearing does not.
     #[test]
@@ -6424,7 +6437,8 @@ mod tests {
     }
 
     /// A teammate who died is a `Death` at his last feet, and the yell
-    /// gate still credits his killer's "Enemy down" after the write.
+    /// gate still credits his killer's "Enemy down" after the write, which
+    /// holds the driver and so the gate.
     #[test]
     fn a_death_is_read_without_touching_the_yell_gate() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
