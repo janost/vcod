@@ -485,7 +485,7 @@ impl AdminHost for Server {
             shoot: on(cvar::SHOOT, "1"),
             names: on(cvar::NAMES, "1"),
             retreat: on(cvar::RETREAT, "1"),
-            follow: on(cvar::FOLLOW, "0"),
+            follow: on(cvar::FOLLOW, "1"),
             skill: crate::bots::parse_level(&self.live_cvar(cvar::SKILL, "1"))
                 .unwrap_or(self.game.module.bot_admin.skill),
         }

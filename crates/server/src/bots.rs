@@ -386,8 +386,9 @@ pub struct Bot {
     /// ([`GuardPost::approach`]): another draws the watch again.
     watched_way: Option<[f32; 3]>,
     /// Answers a teammate's "Follow me": walks behind him and watches his
-    /// back ([`BotView::follow`]). Off by default; `vc_bot_follow` and the
-    /// `bot_match` arm set it ([`Bot::follow_cvar`]).
+    /// back ([`BotView::follow`]). On by default, off on CoD4 (no call
+    /// reader); `vc_bot_follow` and the `bot_match` arm set it
+    /// ([`Bot::follow_cvar`]).
     pub follow: bool,
     /// The `vc_bot_follow` value [`Bot::follow_cvar`] last applied.
     follow_seen: bool,
@@ -748,8 +749,8 @@ impl Bot {
             side_ahead: None,
             stood: false,
             watched_way: None,
-            follow: false,
-            follow_seen: false,
+            follow: true,
+            follow_seen: true,
             escort_turned: false,
             posts: true,
             patrol: true,
@@ -3313,7 +3314,9 @@ mod tests {
     #[test]
     fn vc_bot_follow_sets_follow() {
         let mut bot = Bot::new("allies", true, 1);
-        assert!(!bot.follow, "off by default");
+        assert!(bot.follow, "on by default");
+        bot.follow_cvar(true);
+        assert!(bot.follow, "the default cvar leaves it");
         bot.follow_cvar(false);
         assert!(!bot.follow);
         bot.follow_cvar(true);

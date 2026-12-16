@@ -85,6 +85,7 @@ A change applies within half a second.
 | `vc_bot_names` | 1 | 0 names bots that join from then on `bot<slot>`; bots already in keep their names. |
 | `vc_bot_skill` | 1 | The [skill level](#skill), a decimal from 0 to 3, of every bot `addbot ... skill N` didn't set. |
 | `vc_bot_retreat` | 1 | 0 stops bots breaking off a fight when hurt or dry and walking to health items; a retreat under way ends. |
+| `vc_bot_follow` | 1 | 0 stops bots answering a player's "Follow me" ([Team play](#team-play)). CoD4 bots never answer. |
 | `vc_bot_vehicles` | 1 | United Offensive: 0 keeps bots out of vehicles: none gets in, and a bot already in one gets out. |
 
 ## Skill
@@ -278,6 +279,16 @@ Guards do not stand still for long: each holds a post for a few seconds,
 walks on to the next post along the same way in, and glances at the
 other ways in and behind it. Spare guards walk a circuit of the posts.
 
+A player who picks "Follow me" from the `V` menu gets a "Yes sir" and
+one escort, two when his side has four or more living bots: the nearest
+free bot teammates within 1500 units. A planter, a defuser or a carrier
+keeps its job. An escort keeps 150 to 350 units behind the way the
+player last walked, a little to one side, and faces away from where he
+looks. Looking about moves no escort. It fights an enemy it sees, then
+falls in again, after its respawn too. It leaves him after 45 to 90 s,
+when he dies, or when he gets more than 2000 units away. On CoD 1.1,
+1.5, UO and CoD2 only.
+
 ### Yells
 
 On CoD 1.1, 1.5, UO and CoD2 a bot yells through the stock quick
@@ -376,6 +387,7 @@ Cannot:
 Cannot:
 
 - Turn toward enemy steps.
+- Answer a player's "Follow me".
 - Call in hardpoints (UAV, airstrike, helicopter) or use special
   grenades.
 - Compensate for gun sway.
