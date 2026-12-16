@@ -668,7 +668,7 @@ impl Bot {
         // proved them had. A view an owner let go (a fight, a look at a
         // spot, a throw) comes round the same way (`handing_back`); taken
         // in one tick, the crosshair jumped off the enemy onto the path.
-        // On a mantle edge or a UO sprint leg it takes the heading at once:
+        // On a mantle edge or a UO or CoD4 sprint leg it takes the heading at once:
         // pmove offers the climb only to a view on the wall, and turned
         // keys never start the sprint. Under `RECALL_PACE`, where the recall
         // look gives way, the hand-back still turns: taken at once from rest,
