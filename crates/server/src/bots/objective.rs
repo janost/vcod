@@ -1333,6 +1333,7 @@ mod tests {
             careful: None,
             exact: false,
             patrol: None,
+            approach: None,
         };
         v.guard_post = Some(post);
         assert_eq!(bot.goal(&v), Goal::To(post.at), "to the post, not held");
@@ -1371,6 +1372,7 @@ mod tests {
             careful: None,
             exact: false,
             patrol: None,
+            approach: None,
         };
         v.origin = [-150.0, 84.0, 64.0];
         v.guard_post = Some(post);
@@ -2057,6 +2059,7 @@ mod tests {
                 careful: Some([0.0, 0.0, 64.0]),
                 exact: false,
                 patrol: None,
+                approach: None,
             });
             bot.think(&v)
         };

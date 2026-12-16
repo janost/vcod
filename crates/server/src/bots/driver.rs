@@ -132,9 +132,10 @@ impl BotDriver {
 
     /// The bomb plant and defuse sounds the script played since the last
     /// tick (`ScriptRuntime::take_objective_noises`: each player's spot
-    /// and slot) as noises, while some bot hears steps; none otherwise.
+    /// and slot) as noises, while some bot hears steps or watches a way in
+    /// (`Bot::eyes`, which a heard plant hands back); none otherwise.
     pub(crate) fn objective_noises(&self, plants: Vec<([f32; 3], usize)>) -> Vec<Noise> {
-        if !self.hears_steps() {
+        if !self.bots.values().any(|b| b.steps || b.eyes) {
             return Vec::new();
         }
         (plants.into_iter())
@@ -848,6 +849,7 @@ fn deal_posts<W: BotWorld>(
                 travel: b.travel && b.team_play,
                 hearing: b.skill.hearing,
                 steps: b.steps,
+                eyes: b.eyes,
             })
         })
         .collect();
@@ -956,6 +958,7 @@ fn deal_posts_in(
     kept.collapse
         .retain(|s, c| member(&groups, s) && now.wrapping_sub(c.until) < 0);
     kept.falling.retain(|_, f| now.wrapping_sub(f.until) < 0);
+    kept.heard.retain(|_, until| now.wrapping_sub(*until) < 0);
     let first = |slot: usize| wants.iter().find(|x| x.slot == slot);
     for ((_, key), bots) in &laned {
         let Some((_, survey, a)) = surveys.iter().find(|(k, _, _)| k == key) else {
@@ -1073,12 +1076,39 @@ fn deal_posts_in(
                 }
             }
         }
+        // With `Bot::eyes` on, a guard on a post round the objective
+        // watches a way in while the objective itself needs no watching.
+        let eyed = |slot: usize| first(slot).is_some_and(|x| x.eyes);
+        let heard_here = guards.iter().any(|(s, _)| eyed(*s)) && {
+            let side = (*team, *key);
+            let hear =
+                |n: &Noise| guards_hear(n, teams, wants, *team, centre, posts::CUE_FIRE, guards);
+            if heard.sounds.iter().any(hear) {
+                kept.heard
+                    .insert(side, now.wrapping_add(posts::OBJECTIVE_HEARD_MS));
+            }
+            kept.heard
+                .get(&side)
+                .is_some_and(|u| now.wrapping_sub(*u) < 0)
+        };
         for (slot, p, careful) in posted {
             if let Some((_, v)) = views.iter_mut().find(|(s, _)| *s == slot) {
                 let feet = Vec3::from(v.origin);
+                let watches = eyed(slot)
+                    && p.lane == posts::NO_LANE
+                    && !heard_here
+                    && !objective_shown(v, centre);
+                let approach = (v.enemy_from.filter(|_| watches)).and_then(|from| {
+                    let h = kept.held.get_mut(&slot)?;
+                    let r = posts::draw(slot, round, posts::APPROACH_SALT ^ h.since as u32);
+                    *h.approach
+                        .get_or_insert_with(|| posts::approach(survey, clear, p.at, from.into(), r))
+                });
                 let h = kept.held.get_mut(&slot);
                 let arms = (cover, patrol);
-                v.guard_post = Some(guard_post(&p, h, arms, careful, slot, round, feet, now));
+                let mut post = guard_post(&p, h, arms, careful, slot, round, feet, now);
+                post.approach = approach.map(Into::into);
+                v.guard_post = Some(post);
             }
         }
     }
@@ -1116,6 +1146,7 @@ pub(super) fn guard_post(
         careful,
         exact: cover,
         patrol,
+        approach: None,
     }
 }
 
@@ -1137,6 +1168,8 @@ struct Want {
     hearing: f32,
     /// `Bot::steps`: the side's contact cue is what its guards perceive.
     steps: bool,
+    /// `Bot::eyes`: on a post round the objective it watches a way in.
+    eyes: bool,
 }
 
 /// What [`deal_far`] reads of the tick.
@@ -1225,39 +1258,73 @@ fn cue_at(
 }
 
 /// Whether the game shows every player of a side an enemy taking its
-/// objective at `centre`, read off its first guard's view: a `dom` flag
-/// (the one nearest `centre`) or `hq` radio it holds being taken
-/// ([`super::DomFlagView::losing`], [`super::HqRadioView::losing`]).
-/// S&D's cue is the plant or defuse sound; a `ctf` flag or `re` objective
-/// is taken at a touch, and the carry the game shows moves the guards off
-/// it. A guard with no objective in view shows nothing: far guards come
-/// only from these gametypes, so that is a bug, and the enemies on the
-/// objective stay unread all the same.
+/// objective at `centre`, read off its first guard's view
+/// ([`take_shown`]). A guard with no objective in view shows nothing: far
+/// guards come only from these gametypes, so that is a bug, and the
+/// enemies on the objective stay unread all the same.
 fn contact_shown(views: &[(usize, BotView)], guards: &[(usize, Vec3)], centre: [f32; 3]) -> bool {
-    use super::UoView;
     let shown = (guards.first())
         .and_then(|(g, _)| views.iter().find(|(s, _)| s == g))
-        .and_then(|(_, v)| {
-            if v.sd.is_some() || v.re.is_some() {
-                return Some(false);
-            }
-            match v.uo.as_ref()? {
-                UoView::Ctf(_) => Some(false),
-                UoView::Dom(d) => (d.flags.iter())
-                    .min_by(|a, b| {
-                        super::dist_sq(a.site.stand, centre)
-                            .total_cmp(&super::dist_sq(b.site.stand, centre))
-                    })
-                    .map(|f| f.losing),
-                UoView::Hq(h) => h.radio.map(|r| r.losing),
-                UoView::Bas(_) => None,
-            }
-        });
+        .and_then(|(_, v)| take_shown(v, centre));
     debug_assert!(
         shown.is_some(),
         "a far guard at {centre:?} with no objective in view"
     );
     shown.unwrap_or(false)
+}
+
+/// Whether the game shows the player with view `v` an enemy taking the
+/// objective at `centre`: a `dom` flag (the one nearest `centre`) or `hq`
+/// radio his side holds being taken ([`super::DomFlagView::losing`],
+/// [`super::HqRadioView::losing`]). S&D's cue is the plant or defuse
+/// sound; a `ctf` flag or `re` objective is taken at a touch, and the
+/// carry the game shows moves the guards off it. `None` with no objective
+/// in view.
+fn take_shown(v: &BotView, centre: [f32; 3]) -> Option<bool> {
+    use super::UoView;
+    if v.sd.is_some() || v.re.is_some() {
+        return Some(false);
+    }
+    match v.uo.as_ref()? {
+        UoView::Ctf(_) => Some(false),
+        UoView::Dom(d) => (d.flags.iter())
+            .min_by(|a, b| {
+                super::dist_sq(a.site.stand, centre)
+                    .total_cmp(&super::dist_sq(b.site.stand, centre))
+            })
+            .map(|f| f.losing),
+        UoView::Hq(h) => h.radio.map(|r| r.losing),
+        UoView::Bas(_) => None,
+    }
+}
+
+/// The game shows the guard with view `v` that its objective at `centre`
+/// needs watching: a bomb planted, or a take of it ([`take_shown`]). Its
+/// way in hands the look back ([`super::GuardPost::approach`]).
+fn objective_shown(v: &BotView, centre: [f32; 3]) -> bool {
+    v.sd.as_ref().is_some_and(|s| s.bomb.is_some()) || take_shown(v, centre) == Some(true)
+}
+
+/// `n`, made by an enemy of `team` within `r` of `centre`, is heard by
+/// one of `guards`, each to the noise's radius scaled by its
+/// `skill.hearing`.
+fn guards_hear(
+    n: &Noise,
+    teams: &[i32],
+    wants: &[Want],
+    team: i32,
+    centre: [f32; 3],
+    r: f32,
+    guards: &[(usize, Vec3)],
+) -> bool {
+    teams.get(n.source).is_some_and(|t| *t != team)
+        && super::dist_sq(n.at, centre) < r * r
+        && guards.iter().any(|(s, f)| {
+            let hearing = (wants.iter())
+                .find(|x| x.slot == *s)
+                .map_or(1.0, |x| x.hearing);
+            *s != n.source && super::dist_sq(f.to_array(), n.at) < (n.radius * hearing).powi(2)
+        })
 }
 
 /// The contact cue a side with `Bot::steps` on perceives at its objective
@@ -1275,18 +1342,7 @@ fn contact_heard(
     taken: bool,
 ) -> Option<(super::posts::Cue, [f32; 3])> {
     use super::posts::{self, Cue};
-    let near = |p: [f32; 3], r: f32| super::dist_sq(p, centre) < r * r;
-    let heard = |n: &&Noise, r: f32| {
-        tick.teams.get(n.source).is_some_and(|t| *t != team)
-            && near(n.at, r)
-            && guards.iter().any(|(s, f)| {
-                let hearing = wants
-                    .iter()
-                    .find(|x| x.slot == *s)
-                    .map_or(1.0, |x| x.hearing);
-                *s != n.source && super::dist_sq(f.to_array(), n.at) < (n.radius * hearing).powi(2)
-            })
-    };
+    let heard = |n: &&Noise, r: f32| guards_hear(n, tick.teams, wants, team, centre, r, guards);
     if let Some(n) = tick.heard.sounds.iter().find(|n| heard(n, posts::CUE_FIRE)) {
         return Some((Cue::Contact, n.at));
     }
@@ -4004,6 +4060,7 @@ mod tests {
                     travel: false,
                     hearing: 1.0,
                     steps: false,
+                    eyes: false,
                 })
                 .collect();
             Spread { g, anchors, wants }
@@ -4150,6 +4207,7 @@ mod tests {
                 travel: false,
                 hearing: 1.0,
                 steps: false,
+                eyes: false,
             })
             .collect();
         let asked = std::cell::Cell::new(0);
@@ -4690,6 +4748,7 @@ mod tests {
                     hop: false,
                     glance: None,
                     waits: false,
+                    approach: None,
                 },
             );
             let mut v = crate::bots::tests::view();
@@ -4819,6 +4878,7 @@ mod tests {
                 travel: false,
                 hearing: self.hearing,
                 steps: self.steps,
+                eyes: false,
             };
             let tick = Tick {
                 now: 1000,
@@ -4962,6 +5022,7 @@ mod tests {
             travel: false,
             hearing: 1.0,
             steps: false,
+            eyes: false,
         };
         let guards = [(1, Vec3::new(0.0, -400.0, 0.0))];
         let v = BotView {
@@ -5040,5 +5101,201 @@ mod tests {
         } else {
             assert_eq!(cue.ok(), Some(None));
         }
+    }
+
+    /// The guards of a ring round the origin of a 32-unit grid 2560
+    /// across, on the axis, `eyes` per slot, holding as `hold`.
+    struct Approach {
+        g: Arc<crate::nav::NavGraph>,
+        wants: Vec<Want>,
+        views: Vec<(usize, BotView)>,
+        teams: Vec<i32>,
+    }
+
+    impl Approach {
+        fn new(eyes: &[bool], hold: crate::bots::GuardHold) -> Approach {
+            let span = 40;
+            let cells: Vec<(i32, i32)> = (-span..=span)
+                .flat_map(|j| (-span..=span).map(move |i| (i, j)))
+                .collect();
+            let index = |i: i32, j: i32| ((j + span) * (2 * span + 1) + i + span) as u32;
+            let nodes = (cells.iter())
+                .map(|&(i, j)| Vec3::new(32.0 * i as f32, 32.0 * j as f32, 0.0))
+                .collect();
+            let edges = (cells.iter())
+                .map(|&(i, j)| {
+                    [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter()
+                        .filter(|(di, dj)| (i + di).abs() <= span && (j + dj).abs() <= span)
+                        .map(|(di, dj)| index(i + di, j + dj))
+                        .collect()
+                })
+                .collect();
+            let anchor = posts::Anchor::Ring {
+                at: [0.0; 3],
+                inner: 48.0,
+                outer: 300.0,
+            };
+            let wants = (eyes.iter().enumerate())
+                .map(|(slot, &eyes)| Want {
+                    slot,
+                    cover: false,
+                    patrol: false,
+                    team: TEAM_AXIS,
+                    anchor,
+                    posted: true,
+                    lane: false,
+                    hold,
+                    cues: false,
+                    travel: false,
+                    hearing: 1.0,
+                    steps: false,
+                    eyes,
+                })
+                .collect();
+            let views = (0..eyes.len())
+                .map(|slot| {
+                    let v = BotView {
+                        playing: true,
+                        origin: [0.0, -200.0, 0.0],
+                        enemy_from: Some([3000.0, 0.0, 0.0]),
+                        ..Default::default()
+                    };
+                    (slot, v)
+                })
+                .collect();
+            let mut teams = vec![TEAM_AXIS; eyes.len()];
+            teams.push(TEAM_ALLIES);
+            Approach {
+                g: Arc::new(crate::nav::NavGraph::from_parts(nodes, edges)),
+                wants,
+                views,
+                teams,
+            }
+        }
+
+        /// [`deal_posts_in`] at `now`, the enemy (the last slot) heard
+        /// planting at `plant`.
+        fn deal(&mut self, kept: &mut posts::Posts, now: i32, plant: Option<[f32; 3]>) {
+            let enemy = self.teams.len() - 1;
+            let sounds: Vec<Noise> = (plant.iter())
+                .map(|at| crate::bots::objective_sound(enemy, *at))
+                .collect();
+            kept.new_tick();
+            for (_, v) in self.views.iter_mut() {
+                v.guard_post = None;
+            }
+            deal_posts_in(
+                kept,
+                (1, &self.g),
+                &|_, _| true,
+                &|_, _| false,
+                (now, 1),
+                &mut self.views,
+                &self.wants,
+                (
+                    &self.teams,
+                    Heard {
+                        sounds: &sounds,
+                        ..Heard::default()
+                    },
+                    &[],
+                ),
+            );
+        }
+
+        fn post(&self, slot: usize) -> crate::bots::GuardPost {
+            self.views[slot].1.guard_post.expect("posted")
+        }
+    }
+
+    /// With `Bot::eyes` on, a guard on a post round the objective watches
+    /// the way in nearest the bearing to where the enemy comes from (or
+    /// the draw's second, within `posts::APPROACH_TIE_DEG` of it), chosen
+    /// once per post taken; with it off it watches the objective.
+    #[test]
+    fn with_eyes_a_guard_watches_the_way_in_nearest_the_enemy() {
+        let mut a = Approach::new(&[true, false], crate::bots::GuardHold::Near);
+        let mut kept = posts::Posts::default();
+        a.deal(&mut kept, 0, None);
+        let (on, off) = (a.post(0), a.post(1));
+        assert_eq!((off.approach, off.look), (None, [0.0; 3]), "eyes off");
+        let at = Vec3::from(on.at);
+        let bearing = |p: Vec3, to: Vec3| {
+            let (d, t) = ((p - at).truncate(), (to - at).truncate());
+            d.perp_dot(t).atan2(d.dot(t)).abs().to_degrees()
+        };
+        let from = Vec3::new(3000.0, 0.0, 0.0);
+        let ways = &kept.surveyed[&0].ways;
+        let best = (ways.iter())
+            .map(|w| bearing(*w, from))
+            .fold(f32::MAX, f32::min);
+        let way = Vec3::from(on.approach.expect("a way in"));
+        assert!(ways.contains(&way), "{way}");
+        assert!(bearing(way, from) <= best + posts::APPROACH_TIE_DEG);
+        assert_eq!(on.look, [0.0; 3], "the post's own look stays");
+        // The enemy's side moves: the post keeps the way it chose.
+        a.views[0].1.enemy_from = Some([-3000.0, 0.0, 0.0]);
+        a.deal(&mut kept, 50, None);
+        assert_eq!(a.post(0).approach, on.approach);
+    }
+
+    /// A planted bomb, a take the HUD shows and an enemy's plant a guard
+    /// hears hand the look back to the objective: the heard plant for
+    /// `posts::OBJECTIVE_HEARD_MS`; then the way chosen comes back.
+    #[test]
+    fn the_objective_takes_the_look_back() {
+        let mut a = Approach::new(&[true], crate::bots::GuardHold::Near);
+        let mut kept = posts::Posts::default();
+        a.deal(&mut kept, 0, None);
+        let way = a.post(0).approach;
+        assert!(way.is_some());
+        sd_site(&mut a.views[0].1);
+        a.views[0].1.sd.as_mut().unwrap().bomb = Some(crate::bots::BombView {
+            origin: [0.0; 3],
+            aim: [0.0, 0.0, 10.0],
+        });
+        a.deal(&mut kept, 50, None);
+        assert_eq!(a.post(0).approach, None, "bomb planted");
+        a.views[0].1.sd = None;
+        dom_flag(&mut a.views[0].1, true);
+        a.deal(&mut kept, 100, None);
+        assert_eq!(a.post(0).approach, None, "flag being taken");
+        dom_flag(&mut a.views[0].1, false);
+        a.deal(&mut kept, 150, None);
+        assert_eq!(a.post(0).approach, way);
+        a.deal(&mut kept, 200, Some([50.0, 0.0, 0.0]));
+        assert_eq!(a.post(0).approach, None, "a plant heard");
+        a.deal(&mut kept, 200 + posts::OBJECTIVE_HEARD_MS - 50, None);
+        assert_eq!(a.post(0).approach, None, "still heard");
+        a.deal(&mut kept, 200 + posts::OBJECTIVE_HEARD_MS, None);
+        assert_eq!(a.post(0).approach, way);
+        // Out of earshot the plant is not heard.
+        a.deal(&mut kept, 10_000, Some([0.0, 1200.0, 0.0]));
+        assert_eq!(a.post(0).approach, way);
+    }
+
+    /// An outpost keeps watching its lane under `Bot::eyes`; the guard
+    /// kept near the objective watches a way in.
+    #[test]
+    fn with_eyes_outposts_keep_their_lanes() {
+        let mut a = Approach::new(&[true; 3], crate::bots::GuardHold::Far);
+        let mut kept = posts::Posts::default();
+        for now in (0..500).step_by(50) {
+            a.deal(&mut kept, now, None);
+        }
+        let (mut near, mut out) = (0, 0);
+        for slot in 0..3 {
+            let (p, h) = (a.post(slot), kept.held[&slot]);
+            if h.post.lane == posts::NO_LANE {
+                assert!(p.approach.is_some(), "slot {slot}");
+                near += 1;
+            } else {
+                assert_eq!(p.approach, None, "slot {slot}");
+                assert_eq!(p.look, h.post.look.to_array());
+                out += 1;
+            }
+        }
+        assert!(near > 0 && out > 0, "{near} near, {out} out");
     }
 }

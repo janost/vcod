@@ -383,6 +383,19 @@ pub struct GuardPost {
     pub exact: bool,
     /// The guard patrols (`Bot::patrol`); `None` off.
     pub patrol: Option<Patrol>,
+    /// With `Bot::eyes` on, on a post round the objective, the way in it
+    /// watches instead of `look` ([`posts::approach`]); `None` while the
+    /// objective needs watching (a planted bomb or a take the HUD shows,
+    /// `driver::objective_shown`; an enemy's plant heard, for
+    /// [`posts::OBJECTIVE_HEARD_MS`]), and with it off.
+    pub approach: Option<[f32; 3]>,
+}
+
+impl GuardPost {
+    /// The point the guard watches on its post: its way in, else its look.
+    pub fn watched(&self) -> [f32; 3] {
+        self.approach.unwrap_or(self.look)
+    }
 }
 
 /// A patrolling guard's post ([`GuardPost::patrol`]).
