@@ -550,8 +550,8 @@ pub(crate) trait BotWorld {
     /// on every tick and [`BotDriver::probes`] keeps it.
     const STILL_WORLD: bool = false;
     /// A move key goes out as its sign times 127 ([`BotView::whole_keys`]):
-    /// a walker's side watch turns the view exactly
-    /// `eyes::WHOLE_WATCH_DEG` off the path (docs/dev/traps.md, "Bots").
+    /// a walker's side watch and heard-step look turn the view to the path
+    /// or exactly `eyes::WHOLE_WATCH_DEG` off it (docs/dev/traps.md, "Bots").
     const WHOLE_KEYS: bool = false;
 
     fn driver(&self) -> &BotDriver;

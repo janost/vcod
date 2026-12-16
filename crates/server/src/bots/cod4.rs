@@ -273,8 +273,10 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// No step look yet: its fractional keys go out whole
-    /// (docs/dev/traps.md, Bots). The posts' contact cue still hears steps.
+    /// No step look yet. On whole keys it turns the view only to the path
+    /// or 45 off it, and its pre-aimed onsets in range rose +4.8 points,
+    /// under the +5 the other engines' flip needed. The posts' contact cue
+    /// still hears steps.
     fn dress(bot: &mut super::Bot) {
         bot.steps = false;
     }

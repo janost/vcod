@@ -365,6 +365,9 @@ pub struct Bot {
     pub steps: bool,
     /// The heard step's look under way.
     step_look: Option<StepLook>,
+    /// The step look turned the view this think, or its hand-back runs: on
+    /// a whole-key game the keys keep to [`eyes::whole_keys`] meanwhile.
+    step_turned: bool,
     /// Spots an enemy at the edge of its view, or past 600 units anywhere
     /// in it while it moves, by chance, by its size and its motion across
     /// the view, and reacts later to a small one or a
@@ -739,6 +742,7 @@ impl Bot {
             duck_look: None,
             steps: true,
             step_look: None,
+            step_turned: false,
             eyes: false,
             openings: Default::default(),
             side_ahead: None,
@@ -1195,6 +1199,7 @@ impl Bot {
         self.room_wait = 0;
         self.watch = None;
         self.step_look = None;
+        self.step_turned = false;
         self.openings = Default::default();
         self.side_ahead = None;
         self.escort_turned = false;
