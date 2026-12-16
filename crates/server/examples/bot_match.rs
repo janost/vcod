@@ -325,6 +325,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "0: no `sight` line a match (the crowd and CPU runs)",
     ),
     (
+        "SIGHT_SPLIT",
+        "0",
+        Kind::Flag,
+        "a `split` line per sight onset with a stiller: each side's state, angle off its view, the other's motion across it, the range, and who held the other first",
+    ),
+    (
         "STILL_BY",
         "0",
         Kind::Flag,
@@ -1075,6 +1081,12 @@ fn sights() -> bool {
     *ON.get_or_init(|| knob("SIGHTS").as_deref() != Ok("0"))
 }
 
+/// `SIGHT_SPLIT=1`: print each onset with a stiller ([`SplitRow`]).
+fn sight_split() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| knob("SIGHT_SPLIT").as_deref() == Ok("1"))
+}
+
 /// Ticks of closed line, or of a pair beyond [`vcod_server::bots::SHOOT_RANGE`], before an
 /// opening line is an onset, and of life both bots need.
 const ONSET_QUIET: u32 = 60;
@@ -1202,6 +1214,25 @@ struct SightBot {
     recall: Option<usize>,
     /// Its fight code aims at the target this tick.
     aimed: bool,
+    /// Its brain's state (`Server::bot_still_why`), for [`SplitRow`].
+    why: &'static str,
+}
+
+/// One onset with a stiller, for `SIGHT_SPLIT`: the still and the moving
+/// side's state, speed, angle off its view to the other's chest, eye
+/// height, the other's motion across its line of sight, the range, and who spotted
+/// first (`S`, `M`, `T` a tie, `N` none in [`SPOT_TICKS`]) and when.
+#[derive(Clone)]
+struct SplitRow {
+    key: String,
+    why: [&'static str; 2],
+    speed: [f32; 2],
+    off: [f32; 2],
+    height: [f32; 2],
+    across: [f32; 2],
+    range: f32,
+    outcome: char,
+    age: u32,
 }
 
 /// One tally key's counts, printed as the `sight` line.
@@ -1285,6 +1316,8 @@ struct Episode {
     start: u32,
     /// The side the lower mean speed puts still, as a slot.
     stiller: Option<usize>,
+    /// Its row in `Onsets::split`, with `SIGHT_SPLIT`.
+    row: Option<usize>,
     spot_open: bool,
     /// Whether each bot has aimed at the other since the onset, lower slot
     /// first; its delay is recorded on the first such tick.
@@ -1316,6 +1349,8 @@ struct Onsets {
     /// Ticks each present bot has lived, and its last origins.
     life: HashMap<usize, u32>,
     trail: HashMap<usize, VecDeque<[f32; 3]>>,
+    /// `SIGHT_SPLIT`'s rows.
+    split: Vec<SplitRow>,
 }
 
 impl Onsets {
@@ -1324,6 +1359,36 @@ impl Onsets {
         for (k, l) in &self.lines {
             println!("{map} seed {seed} {k}: {}", l.line());
             println!("{map} seed {seed} {k}: {}", l.range_line());
+        }
+        for r in &self.split {
+            println!(
+                "{map} seed {seed} {}: split still {} mover {} speed {:.0} {:.0} off {:.0} {:.0} height {:.0} {:.0} across {:.0} {:.0} range {:.0} first {} age {}",
+                r.key,
+                r.why[0],
+                r.why[1],
+                r.speed[0],
+                r.speed[1],
+                r.off[0],
+                r.off[1],
+                r.height[0],
+                r.height[1],
+                r.across[0],
+                r.across[1],
+                r.range,
+                r.outcome,
+                r.age,
+            );
+        }
+    }
+
+    /// The last tick's velocity of `slot`, units a second.
+    fn velocity(&self, slot: usize) -> glam::Vec3 {
+        let t = &self.trail[&slot];
+        match (t.iter().nth_back(1), t.back()) {
+            (Some(a), Some(b)) => {
+                (glam::Vec3::from(*b) - glam::Vec3::from(*a)) * (1000.0 / TICK_MS as f32)
+            }
+            _ => glam::Vec3::ZERO,
         }
     }
 
@@ -1453,9 +1518,31 @@ impl Onsets {
         let (sa, sb) = (self.speed(a.slot), self.speed(b.slot));
         let stiller =
             ((sa - sb).abs() >= SPEED_GAP).then_some(if sa < sb { a.slot } else { b.slot });
+        let row = stiller.filter(|_| sight_split()).map(|s| {
+            let (st, mv) = if s == a.slot { (a, b) } else { (b, a) };
+            let across = |me: &SightBot, to: &SightBot| {
+                let line =
+                    (glam::Vec3::from(to.chest) - glam::Vec3::from(me.eye)).normalize_or_zero();
+                let v = self.velocity(to.slot);
+                (v - line * v.dot(line)).length()
+            };
+            self.split.push(SplitRow {
+                key: st.key.clone(),
+                why: [st.why, mv.why],
+                speed: [self.speed(st.slot), self.speed(mv.slot)],
+                off: [off_view(st, mv), off_view(mv, st)].map(|d| d.unwrap_or(0.0)),
+                height: [st.eye[2] - st.origin[2], mv.eye[2] - mv.origin[2]],
+                across: [across(st, mv), across(mv, st)],
+                range: dist,
+                outcome: 'N',
+                age: 0,
+            });
+            self.split.len() - 1
+        });
         Episode {
             start: now,
             stiller,
+            row,
             spot_open: true,
             aimed: [false; 2],
             missing: if dist < MISSED_RANGE {
@@ -1483,6 +1570,16 @@ impl Onsets {
                 Some(s) if s == b.slot => &b.key,
                 _ => &a.key,
             };
+            if let Some(r) = e.row {
+                let spotter = if holds[0] { a.slot } else { b.slot };
+                let r = &mut self.split[r];
+                r.age = age;
+                r.outcome = match holds {
+                    [true, true] => 'T',
+                    _ if Some(spotter) == e.stiller => 'S',
+                    _ => 'M',
+                };
+            }
             if holds == [true; 2] {
                 self.lines.entry(key.clone()).or_default().ties += 1;
             } else if let Some(s) = e.stiller {
@@ -1518,9 +1615,9 @@ impl Onsets {
     }
 }
 
-/// Whether `me`'s view forward is within [`PRE_AIM_DEG`] of the line from
-/// its eye to `to`'s chest.
-fn pre_aimed(me: &SightBot, to: &SightBot) -> bool {
+/// Degrees between `me`'s view forward and the line from its eye to `to`'s
+/// chest; none when the two meet.
+fn off_view(me: &SightBot, to: &SightBot) -> Option<f32> {
     let [pitch, yaw, _] = me.view.map(f32::to_radians);
     let forward = glam::Vec3::new(
         pitch.cos() * yaw.cos(),
@@ -1529,7 +1626,13 @@ fn pre_aimed(me: &SightBot, to: &SightBot) -> bool {
     );
     let want = glam::Vec3::from(to.chest) - glam::Vec3::from(me.eye);
     want.try_normalize()
-        .is_some_and(|w| forward.dot(w).clamp(-1.0, 1.0).acos().to_degrees() <= PRE_AIM_DEG)
+        .map(|w| forward.dot(w).clamp(-1.0, 1.0).acos().to_degrees())
+}
+
+/// Whether `me`'s view forward is within [`PRE_AIM_DEG`] of the line from
+/// its eye to `to`'s chest.
+fn pre_aimed(me: &SightBot, to: &SightBot) -> bool {
+    off_view(me, to).is_some_and(|d| d <= PRE_AIM_DEG)
 }
 
 /// Ticks around a goal change within which a teammate's change to the same
@@ -2724,9 +2827,9 @@ impl Rounds {
 
 fn main() {
     print_knobs();
-    // `Lockstep` reads the brain's state too.
+    // `Lockstep` and `SIGHT_SPLIT` read the brain's state too.
     vcod_server::bots::STILL_BY.store(
-        still_by() || lockstep(),
+        still_by() || lockstep() || sight_split(),
         std::sync::atomic::Ordering::Relaxed,
     );
     let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
@@ -3776,6 +3879,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     target: b.target,
                     recall: sv.test_bot_recall(slot),
                     aimed: sv.test_bot_aimed(slot),
+                    why: sv.bot_still_why(slot),
                 });
             }
         }
@@ -5349,6 +5453,7 @@ mod cod2 {
                             target,
                             recall,
                             aimed: sv.test_bot_aimed(s),
+                            why: objinfo.get(&s)?.4,
                         })
                     })
                     .collect();
@@ -6661,6 +6766,7 @@ mod cod4 {
                             target,
                             recall,
                             aimed: sv.test_bot_aimed(s),
+                            why: objinfo.get(&s)?.4,
                         })
                     })
                     .collect();
@@ -7219,6 +7325,7 @@ mod tests {
             target: None,
             recall: None,
             aimed: false,
+            why: "",
         }
     }
 
