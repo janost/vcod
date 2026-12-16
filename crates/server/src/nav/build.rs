@@ -291,7 +291,7 @@ impl NavGraph {
     /// at (3685.5, -354.3, 400.1), narrow over the hold at 92, lands the
     /// back down from (3647, -352.9, 611.1) and misses from 4 units south;
     /// bots that came onto it fell past the ledge whatever they were held
-    /// to.
+    /// to. And every walk across a ladder's shaft ([`Self::over_a_shaft`]).
     fn mark_risky(&mut self, world: &CollisionWorld) {
         let drops: Vec<(u32, u32)> = self
             .edges_where(|e| !e.jump && !e.mantle)
@@ -355,6 +355,39 @@ impl NavGraph {
                 e.risky = r;
             }
         }
+        let hurts = falls().min;
+        let across: Vec<(u32, u32)> = self
+            .edges_where(|e| !e.jump && !e.mantle)
+            .filter(|&(a, b)| {
+                self.over_a_shaft(self.nodes[a as usize], self.nodes[b as usize], hurts)
+            })
+            .collect();
+        for (a, b) in across {
+            if let Some(e) = self.edge_mut(a, b) {
+                e.risky = true;
+            }
+        }
+    }
+
+    /// Whether the walk from `p` to `q`, more than a step and no more than
+    /// a jump up or down, passes within a body's half width of a ladder
+    /// whose foot lies more than `hurts` under its lower end, across the
+    /// ladder's shaft: mp_ship's walks between the decks
+    /// at 352 by the ladder heads (3359, ±y, 352) and the narrow 320 ledges
+    /// across the shaft. A body that stops, turns or strays on them falls
+    /// into the shaft.
+    fn over_a_shaft(&self, p: Vec3, q: Vec3, hurts: f32) -> bool {
+        use vcod_common::pmove::{HALF_WIDTH, JUMP_HEIGHT, STEPSIZE};
+        let (lo, hi) = if p.z < q.z { (p, q) } else { (q, p) };
+        if !(STEPSIZE..=JUMP_HEIGHT).contains(&(hi.z - lo.z)) {
+            return false;
+        }
+        let steps = ((q - p).truncate().length() / 2.0).ceil().max(1.0) as usize;
+        self.ladder_boxes.iter().any(|b| {
+            (lo.z - STEPSIZE..=hi.z + JUMP_HEIGHT).contains(&b.1.z)
+                && lo.z - b.0.z > hurts
+                && (1..steps).any(|i| box_flat(b, p.lerp(q, i as f32 / steps as f32)) < HALF_WIDTH)
+        })
     }
 
     /// Links every node from `from` on to where a mantle off it lands, by
@@ -1789,5 +1822,33 @@ pub(super) mod tests {
             g.drop_shaky_walks(w);
             assert!(g.linked(0, 1) && g.linked(1, 0), "no way round");
         });
+    }
+
+    /// mp_ship's ladder heads at 352 over the narrow 320 ledges: the walks
+    /// between deck and ledge cross the ladder's shaft, 296 deep, and read
+    /// as over it both ways. A walk down beside the shaft, the back down
+    /// the rungs and a shaft a fall off does not hurt do not.
+    #[test]
+    fn a_walk_across_a_ladders_shaft_is_over_it() {
+        let mut g = NavGraph::from_parts(Vec::new(), Vec::new());
+        // The rungs at x 3369, from the floor at 56 up to the deck at 352.
+        g.ladder_boxes = vec![(
+            Vec3::new(3369.0, 496.0, 56.0),
+            Vec3::new(3370.0, 510.0, 352.0),
+        )];
+        let hurts = FallHeights::COD1.min;
+        let head = Vec3::new(3359.0, 512.0, 352.0);
+        let ledge = Vec3::new(3399.0, 508.0, 320.0);
+        assert!(g.over_a_shaft(head, ledge, hurts), "onto the ledge");
+        assert!(g.over_a_shaft(ledge, head, hurts), "back up");
+        let beside = Vec3::new(3399.0, 560.0, 320.0);
+        assert!(
+            !g.over_a_shaft(Vec3::new(3359.0, 560.0, 352.0), beside, hurts),
+            "beside"
+        );
+        let foot = Vec3::new(3391.0, 547.0, 56.0);
+        assert!(!g.over_a_shaft(head, foot, hurts), "the back down");
+        g.ladder_boxes[0].0.z = 120.0;
+        assert!(!g.over_a_shaft(head, ledge, hurts), "a shallow shaft");
     }
 }
