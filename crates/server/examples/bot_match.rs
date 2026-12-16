@@ -5930,6 +5930,10 @@ mod cod4 {
         /// Rounds won by team, and `draw`s, read off the team scores
         /// ([`round_winner`]): the stock scripts log no `W;`.
         wins: BTreeMap<String, u32>,
+        /// `sd` rounds won by the attackers and by the defenders:
+        /// `game["attackers"]` at the round's end, as `sd.gsc` swaps the
+        /// sides every `scr_sd_roundswitch` rounds.
+        sd_wins: [u32; 2],
         /// Every distinct script error (`ScriptRuntime::aborts`) and how
         /// often it came.
         errors: BTreeMap<String, u32>,
@@ -6071,6 +6075,13 @@ mod cod4 {
                 "{} seed {}: suicide means {:?}",
                 m.map, m.seed, m.suicide_means
             );
+            if gametype == "sd" {
+                let [att, def] = m.sd_wins;
+                println!(
+                    "{} seed {}: sd rounds attackers {att} defenders {def}",
+                    m.map, m.seed
+                );
+            }
             // One line a lethal fall, read by `tmp/mg/measure.py` into `falls.tsv`.
             for (at, start) in &m.fall_spots {
                 println!(
@@ -6272,11 +6283,17 @@ mod cod4 {
         // reached `postgame`.
         let mut round_base = [0i32; 2];
         let mut round_end: Option<[i32; 2]> = None;
-        let count_round = |m: &mut Cod4Match, base: [i32; 2], end: Option<[i32; 2]>| {
+        // `sd`: the round's attackers, read with its end.
+        let mut round_attackers = String::new();
+        let count_round = |m: &mut Cod4Match, base: [i32; 2], end: Option<[i32; 2]>, att: &str| {
             if let Some(end) = end
                 && gametype != "dm"
             {
-                *m.wins.entry(round_winner(base, end).into()).or_default() += 1;
+                let won = round_winner(base, end);
+                *m.wins.entry(won.into()).or_default() += 1;
+                if gametype == "sd" && won != "draw" {
+                    m.sd_wins[usize::from(won != att)] += 1;
+                }
             }
         };
         let close = |m: &mut Cod4Match, lv: (&str, usize, u64, u32, Option<usize>), tick: usize| {
@@ -6425,7 +6442,7 @@ mod cod4 {
             let id = sv.server_id();
             if id != level_id {
                 close(&mut m, lv, tick);
-                count_round(&mut m, round_base, round_end.take());
+                count_round(&mut m, round_base, round_end.take(), &round_attackers);
                 // A restart keeps the high nibble (`restart_server_id`).
                 if id & 0xf0 == level_id & 0xf0 {
                     m.restarts += 1;
@@ -6504,6 +6521,7 @@ mod cod4 {
             {
                 lv.4.get_or_insert(tick);
                 round_end = Some(sv.level_mut()?.rt.with_host(|h, _| h.team_scores));
+                round_attackers = sv.level_mut()?.game_value("attackers");
             }
             // Each bot's run tick off its last think ([`super::Sprint`]).
             let runs: HashMap<usize, bool> = sv
@@ -6744,7 +6762,7 @@ mod cod4 {
             seen = log.len();
         }
         close(&mut m, lv, ticks);
-        count_round(&mut m, round_base, round_end);
+        count_round(&mut m, round_base, round_end, &round_attackers);
         m.throws = sv
             .bots_mut()
             .map_or(0, |b| b.bots().values().map(|b| b.throws()).sum());
