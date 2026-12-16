@@ -5235,7 +5235,6 @@ mod cod2 {
                         .collect()
                 })
                 .unwrap_or_default();
-            // Per bot: the enemy it targets and the one a seen recall remembers.
             // Each bot's target, seen recall and hearing.
             let focus: HashMap<usize, (Option<usize>, Option<usize>, f32)> = sv
                 .bots_mut()
@@ -6542,7 +6541,6 @@ mod cod4 {
                         .collect()
                 })
                 .unwrap_or_default();
-            // Per bot: the enemy it targets and the one a seen recall remembers.
             // Each bot's target, seen recall and hearing.
             let focus: HashMap<usize, (Option<usize>, Option<usize>, f32)> = sv
                 .bots_mut()
