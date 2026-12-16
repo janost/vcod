@@ -153,6 +153,9 @@ pub mod cvar {
     /// Whether bots break contact when hurt or dry and detour to health
     /// items (`crate::bots::Bot::allow_retreat`).
     pub const RETREAT: &str = "vc_bot_retreat";
+    /// Whether bots answer a player's "Follow me": one or two walk behind
+    /// him and watch his back (`crate::bots::Bot::follow_cvar`).
+    pub const FOLLOW: &str = "vc_bot_follow";
 }
 
 /// What the cvars ask for, read once a pass.
@@ -166,6 +169,7 @@ pub struct Settings {
     /// when the cvar is no number.
     pub skill: f32,
     pub retreat: bool,
+    pub follow: bool,
 }
 
 /// One side of a team game, or neither.

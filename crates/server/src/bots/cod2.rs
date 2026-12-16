@@ -1603,6 +1603,7 @@ pub(crate) fn body(level: &Cod2Level, slot: usize) -> Option<super::driver::Body
     Some(super::driver::Body {
         origin: p.ps.origin,
         velocity: p.ps.velocity,
+        yaw: p.ps.view_angles[1],
         playing: playing(level, slot) && !dead,
         on_ground: p.ps.on_ground(),
         on_ladder: p.ps.pm_flags & pmf::LADDER != 0,

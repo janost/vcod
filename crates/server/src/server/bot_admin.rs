@@ -100,7 +100,7 @@ pub(crate) trait AdminHost {
     fn ledger_or_new(&mut self) -> &mut Ledger;
     fn bot_settings(&self) -> Settings;
     /// Applies a changed `vc_bot_shoot` and `vc_bot_skill`, and
-    /// `vc_bot_retreat`, to the bots.
+    /// `vc_bot_retreat` and `vc_bot_follow`, to the bots.
     fn apply_settings(&mut self, s: Settings);
     /// Whether the running gametype has two sides to balance.
     fn bot_teamed(&self) -> bool;
@@ -485,6 +485,7 @@ impl AdminHost for Server {
             shoot: on(cvar::SHOOT, "1"),
             names: on(cvar::NAMES, "1"),
             retreat: on(cvar::RETREAT, "1"),
+            follow: on(cvar::FOLLOW, "0"),
             skill: crate::bots::parse_level(&self.live_cvar(cvar::SKILL, "1"))
                 .unwrap_or(self.game.module.bot_admin.skill),
         }
@@ -504,6 +505,7 @@ impl AdminHost for Server {
         // Every pass, so a bot joined since takes it too.
         for b in bots.values_mut() {
             b.allow_retreat(s.retreat);
+            b.follow_cvar(s.follow);
         }
         admin
             .ledger

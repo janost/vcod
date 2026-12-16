@@ -724,7 +724,11 @@ impl Bot {
     /// The target the driver deals a lane toward: [`Self::laned`]'s, with
     /// [`Self::lanes`] and team play on.
     pub(crate) fn lane_target(&self, view: &BotView) -> bool {
-        self.lanes && self.team_play && self.objective_target(view).is_some_and(|t| Self::laned(&t))
+        // An escort is no guard: no lane while it escorts.
+        view.follow.is_none()
+            && self.lanes
+            && self.team_play
+            && self.objective_target(view).is_some_and(|t| Self::laned(&t))
     }
 
     /// The objective a guard pulled back to it walks in to with care, while
@@ -767,6 +771,10 @@ impl Bot {
     /// it ([`posts::assign_by`]): a guard round a point that holds still (not
     /// one clearing a charge's blast), a zone, a radio.
     pub(crate) fn guard_anchor(&self, view: &BotView) -> Option<posts::Anchor> {
+        // An escort is no guard: no post or near role while it escorts.
+        if view.follow.is_some() {
+            return None;
+        }
         match self.objective_target(view)? {
             ObjTarget::Guard {
                 hold: GuardHold::Watch,

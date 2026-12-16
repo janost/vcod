@@ -148,6 +148,14 @@ impl ScriptRuntime {
             .collect()
     }
 
+    /// The quick messages the bots read since the last ask: the caller's
+    /// slot, the message and the level time.
+    pub(crate) fn take_quick_calls(
+        &mut self,
+    ) -> Vec<(usize, crate::game::builtins::sound::QuickCall, i32)> {
+        std::mem::take(&mut self.host.quick_calls)
+    }
+
     /// Engine code that needs the host and the VM's context together,
     /// outside a builtin: a vehicle's seat change or step. A thread it
     /// spawns is dropped (`Cx::spawn`), so it raises notifies instead.

@@ -370,6 +370,25 @@ pub struct BotView {
     /// The nearest enemy-crewed vehicle in a clear line, for a bot on foot
     /// with a loaded launcher or one driving a tank (`vehicle`).
     pub armor: Option<ArmorView>,
+    /// The player whose "Follow me" this bot answers, dealt by the driver
+    /// (`driver::deal_follow`) to a bot with [`Bot::follow`] on: it walks
+    /// behind him and watches his back, and is no guard while it does.
+    pub follow: Option<FollowView>,
+}
+
+/// An escort's part ([`BotView::follow`]), off the leader's feet, motion
+/// and view as his model shows them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FollowView {
+    /// The leader's slot.
+    pub leader: usize,
+    /// Where the escort keeps: behind the leader's heading, turned off it
+    /// to the escort's shoulder.
+    pub behind: [f32; 3],
+    /// The yaw the escort watches, degrees: away from the leader's view.
+    pub watch_yaw: f32,
+    /// The leader runs: the escort walks on to `behind` rather than hold.
+    pub moving: bool,
 }
 
 /// A guard's post ([`BotView::guard_post`]): the feet, whether a crouch
