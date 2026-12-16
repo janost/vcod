@@ -545,8 +545,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   gunfire cue (`cue_at`) and `team::answers` read gunfire and blasts only
   (`NoiseKind::fight`), `near_miss` reads only a shot's line, and only
   `heard_step` and the posts' contact cue (`contact_heard`) read steps.
-  Only that cue reads a plant or defuse sound (`NoiseKind::Objective`).
-  The driver splits the steps and those sounds off before any of them runs
+  Only that cue and the eyes hand-back (`deal_posts_in`, `Bot::eyes`: a
+  guard watching a way in turns back to the objective) read a plant or
+  defuse sound (`NoiseKind::Objective`), and `objective_noises` emits
+  them while any bot has `steps` or `eyes` on. The driver splits the steps and those sounds off before any of them runs
   (`driver::pass`). A new kind, or a new reader, names the kinds it takes:
   a footstep read as gunfire sends a side's bots to every footfall and
   pulls guards back on every enemy walking past.

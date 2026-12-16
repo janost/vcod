@@ -591,6 +591,50 @@ fn way_round(
         .map(|i| ways[i])
 }
 
+/// A guard watching a way in ([`approach`]) takes the second nearest
+/// the enemy's bearing on one draw in this many, where it lies within
+/// [`APPROACH_TIE_DEG`] of the first.
+pub const APPROACH_SWAP: u64 = 4;
+/// How far off the first way's angle the second may lie, degrees.
+pub const APPROACH_TIE_DEG: f32 = 30.0;
+/// The salt of [`approach`]'s draw.
+pub const APPROACH_SALT: u32 = 0x7761_7973;
+/// An enemy's plant a guard hears turns its side's eyes back to the
+/// objective this long, ms: `level.planttime`, after which the bomb is
+/// down or the plant failed.
+pub const OBJECTIVE_HEARD_MS: i32 = 5000;
+
+/// The way in a guard on a post round the objective at `at` watches with
+/// `Bot::eyes` on: of `s`'s ways in its standing eye sees, the one nearest
+/// the bearing from `at` to `from`, where the enemy comes from
+/// (`BotView::enemy_from`); on one draw `r` in [`APPROACH_SWAP`], the
+/// second nearest where it lies within [`APPROACH_TIE_DEG`] of the first.
+/// `None` where it sees none.
+pub fn approach(
+    s: &Survey,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+    at: Vec3,
+    from: Vec3,
+    r: u64,
+) -> Option<Vec3> {
+    let eye = at + Vec3::Z * EYE_STAND;
+    let to = (from - at).truncate();
+    let off = |w: Vec3| {
+        let d = (w - at).truncate();
+        d.perp_dot(to).atan2(d.dot(to)).abs().to_degrees()
+    };
+    let mut by: Vec<(f32, usize)> = (0..s.ways.len()).map(|i| (off(s.ways[i]), i)).collect();
+    by.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut seen = by.into_iter().filter(|(_, i)| clear(eye, s.approaches[*i]));
+    let (first, i) = seen.next()?;
+    let swap = r.is_multiple_of(APPROACH_SWAP);
+    let second = swap
+        .then(|| seen.next())
+        .flatten()
+        .filter(|(o, _)| *o - first <= APPROACH_TIE_DEG);
+    Some(s.ways[second.map_or(i, |(_, j)| j)])
+}
+
 /// Outposts: posts out on the ways in, from
 /// [`OUT_NEAR`] along the graph to a far edge that grows with how far the
 /// graph runs from the objective ([`OUT_REACH_SHARE`] of it, between
@@ -1244,6 +1288,10 @@ pub struct Held {
     /// driver each tick: its hold neither ends nor runs late meanwhile, so
     /// no hop starts.
     pub waits: bool,
+    /// With `Bot::eyes` on, the way in it watches on a post round the
+    /// objective ([`approach`]): `None` until the driver first chooses
+    /// one, then the choice, kept for the post.
+    pub approach: Option<Option<Vec3>>,
 }
 
 /// A corner guard's spell back on its post or out at its step out.
@@ -1518,6 +1566,7 @@ pub fn assign_by(
                         None
                     },
                     waits: false,
+                    approach: None,
                 }
             }
         };
@@ -1623,6 +1672,7 @@ pub fn deal_circuit(
                     hop: prior.is_some_and(|h| h.reached.is_some() && h.post.at != post.at),
                     glance: glance_of(circuit, &post),
                     waits: false,
+                    approach: None,
                 }
             }
         };
@@ -1750,6 +1800,10 @@ pub struct Posts {
     /// Per side, where a teammate last saw the enemy carrying its `ctf`
     /// flag, and when.
     pub carrier: [Option<([f32; 3], i32)>; 2],
+    /// Per side (its team) and objective, the `level.time` until which an
+    /// enemy's plant a guard heard there holds its guards' eyes on it
+    /// ([`OBJECTIVE_HEARD_MS`]).
+    pub heard: BTreeMap<(i32, Key), i32>,
 }
 
 impl Posts {
@@ -3227,5 +3281,59 @@ mod tests {
         }
         assert_eq!(held[&1].turn, 1);
         assert!(deal_circuit(&[], key, &[(1, Vec3::ZERO)], &mut held, 0, 1, &open).is_empty());
+    }
+
+    /// A survey whose ways in lie 600 off the origin at `degs`.
+    fn ways_at(degs: &[f32]) -> Survey {
+        let ways: Vec<Vec3> = (degs.iter())
+            .map(|d| Vec3::new(d.to_radians().cos(), d.to_radians().sin(), 0.0) * 600.0)
+            .collect();
+        let approaches = ways.iter().map(|w| *w + Vec3::Z * EYE_STAND).collect();
+        Survey {
+            posts: Vec::new(),
+            ways,
+            approaches,
+        }
+    }
+
+    /// A post round the objective watches the way in its standing eye
+    /// sees nearest the bearing to where the enemy comes from, not the
+    /// nearest one; one hidden from it is passed over, and with none seen
+    /// there is none.
+    #[test]
+    fn a_post_watches_the_seen_way_in_nearest_the_enemy() {
+        let s = ways_at(&[0.0, 90.0, 180.0, 270.0]);
+        let (post, from) = (Vec3::new(-100.0, 0.0, 0.0), Vec3::new(2000.0, 300.0, 0.0));
+        let all = |_: Vec3, _: Vec3| true;
+        assert_eq!(approach(&s, &all, post, from, 1), Some(s.ways[0]));
+        // Walled off the east way: the north one is nearer the bearing.
+        let wall = walled(
+            Vec3::new(300.0, -50.0, -10.0),
+            Vec3::new(320.0, 50.0, 200.0),
+        );
+        assert_eq!(approach(&s, &wall, post, from, 1), Some(s.ways[1]));
+        assert_eq!(approach(&s, &|_, _| false, post, from, 1), None);
+    }
+
+    /// One draw in [`APPROACH_SWAP`] takes the second nearest way in, only
+    /// where it lies within [`APPROACH_TIE_DEG`] of the first.
+    #[test]
+    fn the_draw_varies_the_way_in_between_two_close_ones() {
+        let all = |_: Vec3, _: Vec3| true;
+        let from = Vec3::new(2000.0, 175.0, 0.0);
+        let close = ways_at(&[0.0, 20.0, 180.0]);
+        assert_eq!(
+            approach(&close, &all, Vec3::ZERO, from, 1),
+            Some(close.ways[0])
+        );
+        assert_eq!(
+            approach(&close, &all, Vec3::ZERO, from, 0),
+            Some(close.ways[1])
+        );
+        let apart = ways_at(&[0.0, 90.0, 180.0]);
+        assert_eq!(
+            approach(&apart, &all, Vec3::ZERO, from, 0),
+            Some(apart.ways[0])
+        );
     }
 }
