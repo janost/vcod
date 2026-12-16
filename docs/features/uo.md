@@ -162,6 +162,7 @@ Everything from [cod1.md](cod1.md#bots), plus ([bots.md](../bots.md)):
 - They sprint long level legs, gentle bends included, while they have the
   breath and no enemy in view (a `ctf` carrier also runs from one), pick
   from UO's weapon menus and deploy an LMG's bipod to fire it.
+- They hear a sprinting enemy from farther off than a running one.
 - They cook frags to burst near landing, throw only along a flight clear
   of bodies, and run from live ones or wait out of reach for one on their
   way.

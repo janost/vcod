@@ -54,9 +54,10 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `STEPS=` and `EYES=` turn on rules
-//! that are off by default; `POSTS=`, `DUCK=` and `PATROL=` are on unless
-//! set to `none`. On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the
+//! allies'. `ESCORT=` to `NEAROUT=` and `EYES=` turn on rules that are
+//! off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
+//! set to `none` (`STEPS=` is off on CoD4 unless set). On CoD2 and CoD4 a
+//! one-sided `STEPS=` or `EYES=` keys the
 //! `sight` lines by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead
 //! of by team.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
@@ -394,9 +395,9 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("PATROL", "all", Kind::Arm, "patrol, glances, circuit"),
     (
         "STEPS",
-        "off",
+        "all",
         Kind::Arm,
-        "enemy steps heard; off unless set",
+        "enemy steps heard; off on CoD4 unless set",
     ),
     (
         "EYES",
@@ -1110,10 +1111,7 @@ type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms off by default until their flip, and the brain flag each sets
 /// on CoD2 and CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 2] = [
-    ("STEPS", |b, on| b.steps = on),
-    ("EYES", |b, on| b.eyes = on),
-];
+const OFF_ARMS: [(&str, SetFlag); 1] = [("EYES", |b, on| b.eyes = on)];
 
 /// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
 /// arms its `sight` lines key by, and the off-by-default arms given.
@@ -3321,15 +3319,12 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("NEAROUT") {
                 sv.test_bot_ctf_near(slot, nearout.on(team, seed));
             }
-            // Hearing steps, off until its flip.
-            if given("STEPS") {
-                sv.test_bot_steps(slot, steps.on(team, seed));
-            }
             // Spotting by angle, size and motion, off until its flip.
             if given("EYES") {
                 sv.test_bot_eyes(slot, eyes.on(team, seed));
             }
-            // The cover deal, the near-miss reaction and patrol: on unless set.
+            // The cover deal, the near-miss reaction, patrol and hearing
+            // steps: on unless set.
             if posts != Arm::All {
                 sv.test_bot_posts(slot, posts.on(team, seed));
             }
@@ -3338,6 +3333,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             }
             if patrol != Arm::All {
                 sv.test_bot_patrol(slot, patrol.on(team, seed));
+            }
+            if steps != Arm::All {
+                sv.test_bot_steps(slot, steps.on(team, seed));
             }
         }
         if let Some(ob) = observer.as_mut() {
@@ -5127,7 +5125,20 @@ mod cod2 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=` and `EYES=`, off until their flips; arms as `POSTS=`.
+            // `STEPS=`: hearing steps, on unless set (off on CoD4 unless
+            // set); an arm as `POSTS=`.
+            if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("STEPS"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.steps = arm.on(side, seed);
+                }
+            }
+            // `EYES=`, off until its flip; an arm as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -6427,7 +6438,20 @@ mod cod4 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=` and `EYES=`, off until their flips; arms as `POSTS=`.
+            // `STEPS=`: hearing steps, on unless set (off on CoD4 unless
+            // set); an arm as `POSTS=`.
+            if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
+                let arm = match v.as_str() {
+                    "1" => crate::Arm::All,
+                    "0" => crate::Arm::None,
+                    _ => crate::Arm::parse("STEPS"),
+                };
+                for (slot, bot) in b.bots_mut().iter_mut() {
+                    let side = crate::arm_side(&slot.to_string(), bot.team(), gametype == "dm");
+                    bot.steps = arm.on(side, seed);
+                }
+            }
+            // `EYES=`, off until its flip; an arm as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -7005,20 +7029,21 @@ mod tests {
         assert_eq!(round_winner([0, 0], [40, 40]), "draw", "a tied war");
     }
 
-    /// `STEPS=` and `EYES=` are off unless given. Given, CoD2's and CoD4's
-    /// bots take them by side: `alt` takes axis on an odd seed, and an even
-    /// slot is allies' in `dm`.
+    /// `STEPS=` is on unless set (a new brain hears steps) and `EYES=` off
+    /// unless given. Given, CoD2's and CoD4's bots take `EYES=` by side:
+    /// `alt` takes axis on an odd seed, and an even slot is allies' in `dm`.
     #[test]
     fn steps_and_eyes_turn_their_arms_on() {
         use super::{ARMS, Arm, FEATURES, KNOBS, MatchArms};
         use std::collections::BTreeMap;
         use vcod_server::bots::Bot;
-        for (k, f) in [("STEPS", "steps"), ("EYES", "eyes")] {
+        for (k, f, default) in [("STEPS", "steps", "all"), ("EYES", "eyes", "off")] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], f);
-            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == "off"));
+            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == default));
             assert!(parse(&[&format!("{k}=all")]).is_ok() && parse(&[&format!("{k}=alt")]).is_ok());
         }
+        assert!(Bot::new("axis", true, 1).steps, "steps on by default");
         // CoD1: the arm `Opts::arms` holds, applied once given.
         let all = Arm::given(Some("all")).unwrap();
         assert!(["axis", "allies", "none"].iter().all(|t| all.on(t, 1)));
@@ -7033,27 +7058,19 @@ mod tests {
         let arms = |kv: &'static [(&str, &str)]| {
             MatchArms::read(move |k| kv.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string()))
         };
-        let flags =
-            |b: &BTreeMap<usize, Bot>| b.values().map(|b| (b.steps, b.eyes)).collect::<Vec<_>>();
+        let flags = |b: &BTreeMap<usize, Bot>| b.values().map(|b| b.eyes).collect::<Vec<_>>();
         let mut b = bots();
         arms(&[]).apply(b.iter_mut(), false, 1);
-        assert_eq!(flags(&b), [(false, false); 2], "off by default");
-        arms(&[("STEPS", "all"), ("EYES", "1")]).apply(b.iter_mut(), false, 1);
-        assert_eq!(flags(&b), [(true, true); 2]);
+        assert_eq!(flags(&b), [false; 2], "off by default");
+        arms(&[("EYES", "1")]).apply(b.iter_mut(), false, 1);
+        assert_eq!(flags(&b), [true; 2]);
         let mut b = bots();
-        arms(&[("STEPS", "alt"), ("EYES", "alt")]).apply(b.iter_mut(), false, 3);
-        assert_eq!(
-            flags(&b),
-            [(true, true), (false, false)],
-            "axis on an odd seed"
-        );
+        arms(&[("STEPS", "none"), ("EYES", "alt")]).apply(b.iter_mut(), false, 3);
+        assert_eq!(flags(&b), [true, false], "axis on an odd seed");
+        assert!(b.values().all(|b| b.steps), "`STEPS=` is not an off arm");
         let mut b = bots();
         arms(&[("EYES", "allies")]).apply(b.iter_mut(), true, 3);
-        assert_eq!(
-            flags(&b),
-            [(false, false), (false, true)],
-            "dm: an even slot is allies'"
-        );
+        assert_eq!(flags(&b), [false, true], "dm: an even slot is allies'");
     }
 
     /// CoD2's and CoD4's `sight` keys equal CoD1's arm keys (`Opts::arm`

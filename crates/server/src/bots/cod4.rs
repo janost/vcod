@@ -273,6 +273,12 @@ impl OwnBots for Cod4Own {
         }
     }
 
+    /// No heard steps yet: the step look's fractional keys go out whole
+    /// (docs/dev/traps.md, Bots).
+    fn dress(bot: &mut super::Bot) {
+        bot.steps = false;
+    }
+
     /// The hits, events heard and weapon numbers of the old level go; the
     /// classes picked, the gun counts and `bot_match`'s `OBJ`, `GUNS` and
     /// `THROWBACK` stay, and on the same map the world, rechecked against
