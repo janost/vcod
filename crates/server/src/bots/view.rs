@@ -850,8 +850,8 @@ pub struct BotBody {
     pub walking: bool,
     /// The view was the walk's, taken at once because the walk needs it on
     /// its path: a jump, a leap or creep foot, a run off, the air, a
-    /// ladder or a climb's pitch, a mantle edge, a UO sprint leg, a run
-    /// aside, a stuck spell. `bot_match` counts its snaps apart.
+    /// ladder or a climb's pitch, a mantle edge, a UO or CoD4 sprint leg, a
+    /// run aside, a stuck spell. `bot_match` counts its snaps apart.
     pub path_view: bool,
     /// Holding a cover spot ([`cover`]).
     pub holds_cover: bool,

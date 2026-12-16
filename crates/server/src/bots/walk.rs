@@ -214,7 +214,7 @@ impl Bot {
         let post = self
             .objective_target(view)
             .and_then(|t| self.post(view, &t));
-        let posted = post.filter(|p| standing && !view.linked && Self::on_post(view, p));
+        let posted = post.filter(|p| standing && Self::unlinked_on_post(view, p));
         // A way in to watch came or went (`GuardPost::approach`): the
         // watch is drawn again toward what it watches now.
         if let Some(p) = posted
@@ -224,9 +224,7 @@ impl Bot {
             self.heading_ticks = 0;
             self.watch = None;
         }
-        // On patrol, on its post with its hands and feet free.
-        let watching = posted
-            .filter(|p| p.patrol.is_some() && !view.deployed && !view.on_ladder && !view.mantle);
+        let watching = posted.filter(|p| Self::patrols(view, p));
         self.stall_ticks += 1;
         self.stall_reach = self
             .stall_reach
@@ -456,10 +454,7 @@ impl Bot {
             && view.unpin.is_none()
             && self.unpin.is_none_or(|(_, n)| n == 0)
             && !self.creep.creeping()
-            && !view.sprinting
-            // A sprint leg's breath and room ([`Bot::is_sprint_leg`]), eased
-            // or not: the step look's keys would never start the sprint.
-            && !(sprint_breath(view) && view.sprint_room >= SPRINT_ROOM)
+            && !sprint_ahead(view)
             && !careful
                 .is_some_and(|at| dist_sq(view.origin, at) < CAREFUL_CROUCH * CAREFUL_CROUCH);
         if !recall_look
@@ -673,7 +668,7 @@ impl Bot {
         // proved them had. A view an owner let go (a fight, a look at a
         // spot, a throw) comes round the same way (`handing_back`); taken
         // in one tick, the crosshair jumped off the enemy onto the path.
-        // On a mantle edge or a UO sprint leg it takes the heading at once:
+        // On a mantle edge or a UO or CoD4 sprint leg it takes the heading at once:
         // pmove offers the climb only to a view on the wall, and turned
         // keys never start the sprint. Under `RECALL_PACE`, where the recall
         // look gives way, the hand-back still turns: taken at once from rest,
@@ -1128,10 +1123,27 @@ impl Bot {
 
     /// Whether this tick's [`Self::think`] can draw a guard's look
     /// ([`Self::watch_heading`]), the one reader of
-    /// [`BotView::watch_walls`]: one standing at its objective with the held
-    /// heading run out.
+    /// [`BotView::watch_walls`]: a guard on its post, not patrolling it,
+    /// with the held heading run out. Taken whether or not it stands
+    /// there (a give-way behind a bipod or at cover still does).
     pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
-        self.heading_ticks == 0 && self.objective_standing(view)
+        self.heading_ticks == 0
+            && self
+                .objective_target(view)
+                .and_then(|t| self.post(view, &t))
+                .is_some_and(|p| Self::unlinked_on_post(view, &p) && !Self::patrols(view, &p))
+    }
+
+    /// On its post `p` and not planting or defusing: [`Self::think_wander`]'s
+    /// posted guard once it also holds still there.
+    fn unlinked_on_post(view: &BotView, p: &GuardPost) -> bool {
+        !view.linked && Self::on_post(view, p)
+    }
+
+    /// On patrol, on its post `p` with its hands and feet free: the guard
+    /// watches ([`Self::patrol_watch`]) and draws no heading.
+    fn patrols(view: &BotView, p: &GuardPost) -> bool {
+        p.patrol.is_some() && !view.deployed && !view.on_ladder && !view.mantle
     }
 
     /// Whether the driver casts this tick's side rays ([`BotView::sides`]),
@@ -1156,11 +1168,12 @@ impl Bot {
     /// Whether the driver feels the footing this tick ([`BotView::narrow`]),
     /// the one reader being the looks that turn a walker's keys off its
     /// path: the recall look, a heard step's, the side watch and a careful
-    /// walk in. A walker on the ground with no enemy in view and one of
-    /// them to hand; at [`RECALL_PACE`] or more but for the walk in. A
-    /// remembered spot counts once the recall look could turn to it this
-    /// tick, read before [`Self::remember`] runs it down a tick. Up to
-    /// eleven point traces.
+    /// walk in. A walker on the ground, off a mantle edge, with no enemy in
+    /// view and one of them to hand; at [`RECALL_PACE`] or more but for the
+    /// walk in, and the step look and side watch off a sprint leg, as
+    /// their gate is. A remembered spot counts once the recall look could
+    /// turn to it this tick, read before [`Self::remember`] runs it down a
+    /// tick. Up to eleven point traces.
     pub(crate) fn reads_footing(&self, view: &BotView) -> bool {
         let recall = self.recall.is_some_and(|r| {
             r.look != Some(0)
@@ -1174,14 +1187,14 @@ impl Bot {
         });
         view.on_ground
             && !view.on_ladder
+            && !view.mantle
             && view.waypoint.is_some()
             && view.seat.is_none()
             && view.enemy.is_none()
             && ((view.speed >= RECALL_PACE
                 && ((self.shoot && (recall || view.noise.is_some()))
-                    || self.step_look.is_some()
-                    || view.step.is_some()
-                    || self.eyes))
+                    || (!sprint_ahead(view)
+                        && (self.step_look.is_some() || view.step.is_some() || self.eyes))))
                 || (view.guard_post.is_some_and(|p| p.careful.is_some())
                     && self.careful(view).is_some()))
     }
@@ -1491,6 +1504,13 @@ struct Stride {
     up: i8,
     plain: bool,
     flees: bool,
+}
+
+/// Sprinting, or a sprint leg's breath and room ([`Bot::is_sprint_leg`]),
+/// eased or not: the step look and the side watch hold off, their turned
+/// keys would never start the sprint.
+fn sprint_ahead(view: &BotView) -> bool {
+    view.sprinting || (sprint_breath(view) && view.sprint_room >= SPRINT_ROOM)
 }
 
 /// The breath to sprint: a sprint under way, or a UO bar fresh enough to
@@ -1812,14 +1832,50 @@ mod tests {
         assert_eq!(ticks, (40.0 / most).ceil() as i32);
     }
 
-    /// The guard's watch-wall probe runs only for a bot standing at its
-    /// objective: a wander's draw never reads it.
+    /// The guard's watch-wall probe runs only for a guard on its post: a
+    /// wander's draw never reads it.
     #[test]
     fn a_wander_draw_reads_no_watch_walls() {
         let bot = Bot::new("allies", false, 1);
         let v = view();
         assert!(bot.reads_walls(&v), "a bot with no waypoint reads walls");
         assert!(!bot.reads_watch_walls(&v));
+    }
+
+    /// Only a guard still on its post draws a look off the watch walls: a
+    /// patrolling one watches ([`Bot::patrol_watch`]) and a linked one
+    /// plants or defuses, so neither probes them. One giving way behind a
+    /// bipod still stands and draws.
+    #[test]
+    fn only_a_still_guard_on_its_post_reads_watch_walls() {
+        let at = [-150.0, 60.0, 64.0];
+        let mut v = sd_view(ObjRole::Defend);
+        v.origin = at;
+        v.guard_post = Some(patrol_post(at, false, None));
+        let mut bot = Bot::new("axis", true, 7);
+        bot.think(&v);
+        assert!(bot.watch.is_some(), "on patrol");
+        assert_eq!(bot.heading_ticks, 0);
+        assert!(!bot.reads_watch_walls(&v), "a patrolling guard");
+        v.deployed = true;
+        assert!(bot.reads_watch_walls(&v), "a patrol post behind a bipod");
+        v.deployed = false;
+        v.linked = true;
+        assert!(!bot.reads_watch_walls(&v), "a linked bot");
+        v.linked = false;
+        let mut still = patrol_post(at, false, None);
+        still.patrol = None;
+        v.guard_post = Some(still);
+        assert!(
+            Bot::new("axis", true, 7).reads_watch_walls(&v),
+            "a still guard"
+        );
+        v.give_way = Some([0.0, 150.0, 64.0]);
+        v.deployed = true;
+        assert!(
+            Bot::new("axis", true, 7).reads_watch_walls(&v),
+            "a guard giving way behind a bipod"
+        );
     }
 
     /// A standing bot turns to a new heading at `walk_turn_deg` a tick.
@@ -3244,6 +3300,35 @@ mod tests {
             approach: None,
         });
         assert!(bot.reads_footing(&v), "a careful walk in");
+    }
+
+    /// No footing is felt where every look refuses: on a mantle edge, nor
+    /// for a heard step or the side watch on a sprint leg. A seen spot
+    /// still is there: its look refuses only a spot past the leg.
+    #[test]
+    fn no_footing_read_where_every_look_refuses() {
+        let (bot, mut v) = walker_hears(30.0, 1);
+        v.mantle = true;
+        assert!(!bot.reads_footing(&v), "a mantle edge");
+        v.mantle = false;
+        (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), SPRINT_ROOM);
+        assert!(!bot.reads_footing(&v), "a heard step on a sprint leg");
+        v.step = None;
+        let mut eyes = Bot::new("allies", true, 1);
+        eyes.eyes = true;
+        assert!(!eyes.reads_footing(&v), "the side watch on a sprint leg");
+        v.sprint_room = SPRINT_ROOM - 1.0;
+        assert!(eyes.reads_footing(&v), "short of a sprint leg");
+        let mut bot = Bot::new("allies", true, 1);
+        bot.recall = Some(Recall {
+            at: [300.0, -300.0, 64.0],
+            eye: [300.0, -300.0, 64.0],
+            ticks: 100,
+            seen: true,
+            look: None,
+        });
+        v.sprint_room = SPRINT_ROOM;
+        assert!(bot.reads_footing(&v), "a seen spot on a sprint leg");
     }
 
     /// On narrow footing a remembered spot to the side turns no view.

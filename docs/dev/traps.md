@@ -494,8 +494,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   set after the walk's is seen as owned (`Bot::view_owned`); one set before
   it, as the recall look is, flags itself. Let go, it comes back at
   `walk_turn_deg` (`Bot::handing_back`), except where the walk needs the view
-  on its path: a jump, a leap, a run off, a ladder, a mantle edge, a UO sprint
-  leg. Taken back in one tick, the crosshair jumped off the enemy onto the
+  on its path: a jump, a leap, a run off, a ladder, a mantle edge, a UO or
+  CoD4 sprint leg. Taken back in one tick, the crosshair jumped off the enemy onto the
   path.
 - A slow hand-back once made bots that left cover see the same enemy again
   and dig back in: on mp_depot `tdm` it shows as `bot_match`'s `held`,
@@ -573,7 +573,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   of the path, here or 32 along it): not the recall look, a heard step's,
   the side watch or a careful walk in. Rekeyed to keep the path, a step
   look still drifted a bot a few units off mp_ship's 4-unit crow's nest
-  rail, and it fell to the deck.
+  rail, and it fell to the deck. The gate stops a look starting there,
+  not one already under way: its hand-back (`walk_turn`) still rekeys
+  onto narrow footing.
 - A wander or spell heading with a drop or hazard it shuns in an octant
   beside its own runs on its octant's line (`Bot::pick_heading`): the drop probe
   feels eight lines only, and a spell 18 degrees off one ran a bot off
