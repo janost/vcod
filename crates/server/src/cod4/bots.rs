@@ -81,6 +81,35 @@ impl Cod4Server {
         self.game.bots.as_ref()?.test_sight_pose(slot)
     }
 
+    /// Test-facing: whether the eye of the client in `slot`
+    /// ([`Self::test_sight_pose`]) sees `point` (`Cod4Bots::test_line_to`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_line_to(&self, slot: usize, point: [f32; 3]) -> bool {
+        (self.game.bots.as_ref()).is_some_and(|b| b.test_line_to(slot, point))
+    }
+
+    /// Test-facing: the `sd` round as the script holds it, `None` off `sd`
+    /// (`Cod4Bots::test_sd_probe`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sd_state(&mut self) -> Option<crate::bots::SdProbe> {
+        let level = self.game.level.as_mut()?;
+        self.game.bots.as_mut()?.test_sd_probe(level)
+    }
+
+    /// Test-facing: the heard point of the step look the bot in `slot`
+    /// holds (`Bot::test_step_look`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_step_look(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.bots.as_ref()?.bots().get(&slot)?.test_step_look()
+    }
+
+    /// Test-facing: the last tick's steps, source and place, that an enemy
+    /// bot hearing steps heard (`BotDriver::test_heard_steps`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
+        (self.game.bots.as_mut()).map_or_else(Vec::new, |b| b.driver.test_heard_steps())
+    }
+
     /// Test-facing: the bot's fight code aims at its target this tick.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_aimed(&self, slot: usize) -> bool {

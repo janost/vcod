@@ -675,7 +675,14 @@ only yardstick.
   even), and a one-sided run adds a row per arm. CoD4 `sd` swaps the sides
   every `scr_sd_roundswitch` rounds, so its team wins say nothing of the
   attackers: each match prints `sd rounds attackers A defenders D`, the
-  side read off `game["attackers"]` as each round ends.
+  side read off `game["attackers"]` as each round ends. Every `sd` match,
+  on every engine, prints per key an `sd attack` and an `sd defend` line
+  keyed the same way (deaths before the plant, planter and defuser deaths,
+  planted rounds won, the attackers' steps an enemy bot heard near a
+  site before the plant, the defenders' median time in to the bomb), the
+  counter lines `sd retake`, `sd plant-guard`, `sd push` and `sd
+  step-looks`, and under `SIGHTS` an `sd bomb-line` share; `SdRoles` in
+  the example defines each.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
   per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
   position on the ground or a ladder, so where the fall began (`start`);
