@@ -56,9 +56,11 @@
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
 //! allies'. `ESCORT=` to `NEAROUT=` and `EYES=` turn on rules that are
 //! off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
-//! set to `none` (`STEPS=` is off on CoD4 unless set). On CoD2 and CoD4 a
-//! one-sided `STEPS=` or `EYES=` keys the `sight` lines by arm (`steps`,
-//! `eyes`, `steps+eyes`, `control`) instead of by team.
+//! set to `none` (`STEPS=` is off on CoD4 unless set). `FOLLOW=`,
+//! `RETAKE=`, `PLANT=`, `PUSH=` and `QUIET=`, and `PUSH=`'s parts
+//! `PUSH_ENTRY=` and `PUSH_AIM=`, are declared and read by no bot yet.
+//! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
+//! by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead of by team.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.
@@ -155,6 +157,13 @@
 //! more teammates make to the same goal within 0.5 s (`Lockstep`). It reads
 //! each brain's state, which costs a second pass of the goal logic in
 //! `head/bots`: `LOCKSTEP=0` turns both off (the CPU runs).
+//!
+//! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
+//! (the role off `game["attackers"]` at each round's end), the counter
+//! lines `sd plant-guard`, `sd push`, `sd step-looks` (the attacking key)
+//! and `sd retake` (the defending key), and under `SIGHTS` an `sd
+//! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
+//! brain's `why` need `LOCKSTEP` on.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -325,6 +334,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "0: no `sight` line a match (the crowd and CPU runs)",
     ),
     (
+        "SIGHT_SPLIT",
+        "0",
+        Kind::Flag,
+        "a `split` line per sight onset with a stiller: each side's state, angle off its view, the other's motion across it, the range, and who held the other first",
+    ),
+    (
         "STILL_BY",
         "0",
         Kind::Flag,
@@ -403,6 +418,48 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "off",
         Kind::Arm,
         "spotting by angle, size and motion; off unless set",
+    ),
+    (
+        "FOLLOW",
+        "off",
+        Kind::Arm,
+        "off unless set; no bot reads it yet",
+    ),
+    (
+        "RETAKE",
+        "off",
+        Kind::Arm,
+        "off unless set; no bot reads it yet",
+    ),
+    (
+        "PLANT",
+        "off",
+        Kind::Arm,
+        "off unless set; no bot reads it yet",
+    ),
+    (
+        "PUSH",
+        "off",
+        Kind::Arm,
+        "off unless set; no bot reads it yet",
+    ),
+    (
+        "QUIET",
+        "off",
+        Kind::Arm,
+        "off unless set; no bot reads it yet",
+    ),
+    (
+        "PUSH_ENTRY",
+        "1",
+        Kind::Flag,
+        "a part of PUSH, on under it unless 0; no bot reads it yet",
+    ),
+    (
+        "PUSH_AIM",
+        "1",
+        Kind::Flag,
+        "a part of PUSH, on under it unless 0; no bot reads it yet",
     ),
 ];
 
@@ -754,19 +811,21 @@ struct Opts {
     /// cover, retreat, team play, awareness, footwork, wariness, squad,
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
     /// route, hold, sprint, watch, close, nearout, posts, duck, patrol,
-    /// steps, eyes.
-    arms: [Arm; 27],
+    /// steps, eyes, follow, retake, plant, push, quiet.
+    arms: [Arm; 32],
 }
 
-const FEATURES: [&str; 27] = [
+const FEATURES: [&str; 32] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
-    "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes",
+    "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes", "follow", "retake",
+    "plant", "push", "quiet",
 ];
-const ARMS: [&str; 27] = [
+const ARMS: [&str; 32] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
-    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES",
+    "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES", "FOLLOW", "RETAKE",
+    "PLANT", "PUSH", "QUIET",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -1075,6 +1134,12 @@ fn sights() -> bool {
     *ON.get_or_init(|| knob("SIGHTS").as_deref() != Ok("0"))
 }
 
+/// `SIGHT_SPLIT=1`: print each onset with a stiller ([`SplitRow`]).
+fn sight_split() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| knob("SIGHT_SPLIT").as_deref() == Ok("1"))
+}
+
 /// Ticks of closed line, or of a pair beyond [`vcod_server::bots::SHOOT_RANGE`], before an
 /// opening line is an onset, and of life both bots need.
 const ONSET_QUIET: u32 = 60;
@@ -1202,6 +1267,25 @@ struct SightBot {
     recall: Option<usize>,
     /// Its fight code aims at the target this tick.
     aimed: bool,
+    /// Its brain's state (`Server::bot_still_why`), for [`SplitRow`].
+    why: &'static str,
+}
+
+/// One onset with a stiller, for `SIGHT_SPLIT`: the still and the moving
+/// side's state, speed, angle off its view to the other's chest, eye
+/// height, the other's motion across its line of sight, the range, and who spotted
+/// first (`S`, `M`, `T` a tie, `N` none in [`SPOT_TICKS`]) and when.
+#[derive(Clone)]
+struct SplitRow {
+    key: String,
+    why: [&'static str; 2],
+    speed: [f32; 2],
+    off: [f32; 2],
+    height: [f32; 2],
+    across: [f32; 2],
+    range: f32,
+    outcome: char,
+    age: u32,
 }
 
 /// One tally key's counts, printed as the `sight` line.
@@ -1285,6 +1369,8 @@ struct Episode {
     start: u32,
     /// The side the lower mean speed puts still, as a slot.
     stiller: Option<usize>,
+    /// Its row in `Onsets::split`, with `SIGHT_SPLIT`.
+    row: Option<usize>,
     spot_open: bool,
     /// Whether each bot has aimed at the other since the onset, lower slot
     /// first; its delay is recorded on the first such tick.
@@ -1316,6 +1402,8 @@ struct Onsets {
     /// Ticks each present bot has lived, and its last origins.
     life: HashMap<usize, u32>,
     trail: HashMap<usize, VecDeque<[f32; 3]>>,
+    /// `SIGHT_SPLIT`'s rows.
+    split: Vec<SplitRow>,
 }
 
 impl Onsets {
@@ -1324,6 +1412,36 @@ impl Onsets {
         for (k, l) in &self.lines {
             println!("{map} seed {seed} {k}: {}", l.line());
             println!("{map} seed {seed} {k}: {}", l.range_line());
+        }
+        for r in &self.split {
+            println!(
+                "{map} seed {seed} {}: split still {} mover {} speed {:.0} {:.0} off {:.0} {:.0} height {:.0} {:.0} across {:.0} {:.0} range {:.0} first {} age {}",
+                r.key,
+                r.why[0],
+                r.why[1],
+                r.speed[0],
+                r.speed[1],
+                r.off[0],
+                r.off[1],
+                r.height[0],
+                r.height[1],
+                r.across[0],
+                r.across[1],
+                r.range,
+                r.outcome,
+                r.age,
+            );
+        }
+    }
+
+    /// The last tick's velocity of `slot`, units a second.
+    fn velocity(&self, slot: usize) -> glam::Vec3 {
+        let t = &self.trail[&slot];
+        match (t.iter().nth_back(1), t.back()) {
+            (Some(a), Some(b)) => {
+                (glam::Vec3::from(*b) - glam::Vec3::from(*a)) * (1000.0 / TICK_MS as f32)
+            }
+            _ => glam::Vec3::ZERO,
         }
     }
 
@@ -1453,9 +1571,31 @@ impl Onsets {
         let (sa, sb) = (self.speed(a.slot), self.speed(b.slot));
         let stiller =
             ((sa - sb).abs() >= SPEED_GAP).then_some(if sa < sb { a.slot } else { b.slot });
+        let row = stiller.filter(|_| sight_split()).map(|s| {
+            let (st, mv) = if s == a.slot { (a, b) } else { (b, a) };
+            let across = |me: &SightBot, to: &SightBot| {
+                let line =
+                    (glam::Vec3::from(to.chest) - glam::Vec3::from(me.eye)).normalize_or_zero();
+                let v = self.velocity(to.slot);
+                (v - line * v.dot(line)).length()
+            };
+            self.split.push(SplitRow {
+                key: st.key.clone(),
+                why: [st.why, mv.why],
+                speed: [self.speed(st.slot), self.speed(mv.slot)],
+                off: [off_view(st, mv), off_view(mv, st)].map(|d| d.unwrap_or(0.0)),
+                height: [st.eye[2] - st.origin[2], mv.eye[2] - mv.origin[2]],
+                across: [across(st, mv), across(mv, st)],
+                range: dist,
+                outcome: 'N',
+                age: 0,
+            });
+            self.split.len() - 1
+        });
         Episode {
             start: now,
             stiller,
+            row,
             spot_open: true,
             aimed: [false; 2],
             missing: if dist < MISSED_RANGE {
@@ -1483,6 +1623,16 @@ impl Onsets {
                 Some(s) if s == b.slot => &b.key,
                 _ => &a.key,
             };
+            if let Some(r) = e.row {
+                let spotter = if holds[0] { a.slot } else { b.slot };
+                let r = &mut self.split[r];
+                r.age = age;
+                r.outcome = match holds {
+                    [true, true] => 'T',
+                    _ if Some(spotter) == e.stiller => 'S',
+                    _ => 'M',
+                };
+            }
             if holds == [true; 2] {
                 self.lines.entry(key.clone()).or_default().ties += 1;
             } else if let Some(s) = e.stiller {
@@ -1518,9 +1668,9 @@ impl Onsets {
     }
 }
 
-/// Whether `me`'s view forward is within [`PRE_AIM_DEG`] of the line from
-/// its eye to `to`'s chest.
-fn pre_aimed(me: &SightBot, to: &SightBot) -> bool {
+/// Degrees between `me`'s view forward and the line from its eye to `to`'s
+/// chest; none when the two meet.
+fn off_view(me: &SightBot, to: &SightBot) -> Option<f32> {
     let [pitch, yaw, _] = me.view.map(f32::to_radians);
     let forward = glam::Vec3::new(
         pitch.cos() * yaw.cos(),
@@ -1529,7 +1679,13 @@ fn pre_aimed(me: &SightBot, to: &SightBot) -> bool {
     );
     let want = glam::Vec3::from(to.chest) - glam::Vec3::from(me.eye);
     want.try_normalize()
-        .is_some_and(|w| forward.dot(w).clamp(-1.0, 1.0).acos().to_degrees() <= PRE_AIM_DEG)
+        .map(|w| forward.dot(w).clamp(-1.0, 1.0).acos().to_degrees())
+}
+
+/// Whether `me`'s view forward is within [`PRE_AIM_DEG`] of the line from
+/// its eye to `to`'s chest.
+fn pre_aimed(me: &SightBot, to: &SightBot) -> bool {
+    off_view(me, to).is_some_and(|d| d <= PRE_AIM_DEG)
 }
 
 /// Ticks around a goal change within which a teammate's change to the same
@@ -1563,7 +1719,7 @@ fn is_goal(label: &str) -> bool {
     !(label.starts_with("enemy")
         || matches!(
             label,
-            "target" | "duck" | "frag" | "give way" | "stage" | "none"
+            "target" | "duck" | "frag" | "give way" | "stage" | "gather" | "retake" | "none"
         ))
 }
 
@@ -1656,6 +1812,414 @@ impl Lockstep {
                 *sum as f64 / (*groups).max(1) as f64,
             );
         }
+    }
+}
+
+/// An attacker this near a site stand has pushed to it (`sd push`), and a
+/// heard step this near one is a step look near a site (`sd step-looks`).
+const SD_SITE_NEAR: f32 = 600.0;
+/// A defender this near the bomb is in (`first-in`).
+const SD_FIRST_IN: f32 = 300.0;
+/// The `sd bomb-line` samples every this many ticks, an attacker this far
+/// from the bomb or farther.
+const SD_LINE_EVERY: usize = 10;
+const SD_LINE_FAR: f32 = 400.0;
+
+/// A playing client's tick in an `sd` round, for [`SdRoles`].
+#[derive(Clone, Debug)]
+struct SdBody {
+    slot: usize,
+    /// `axis` or `allies`.
+    team: &'static str,
+    /// In the world and alive, held by a plant or a defuse too.
+    alive: bool,
+    at: [f32; 3],
+    /// `Bot::why`, which `LOCKSTEP` (on unless 0) has the brain record.
+    why: &'static str,
+    /// The heard point of its step look (`test_step_look`).
+    step: Option<[f32; 3]>,
+}
+
+/// `axis` or `allies` off a team name, else `None`.
+fn sd_side(team: &str) -> Option<&'static str> {
+    match team {
+        "axis" => Some("axis"),
+        "allies" => Some("allies"),
+        _ => None,
+    }
+}
+
+fn sd_other(team: &'static str) -> &'static str {
+    if team == "axis" { "allies" } else { "axis" }
+}
+
+fn sd_dist(a: [f32; 3], b: [f32; 3]) -> f32 {
+    glam::Vec3::from(a).distance(glam::Vec3::from(b))
+}
+
+/// The counter lines of a key: the retake's as defender, the plant guard's,
+/// the push's and the step looks' as attacker.
+#[derive(Default, Clone, Debug)]
+struct SdCounts {
+    /// Rounds the key attacked.
+    rounds: u32,
+    /// Plants, and those whose deal found no bomb-line post.
+    plants: u32,
+    no_bomb_line: u32,
+    /// Attacker lives within [`SD_SITE_NEAR`] of a site, and those of them
+    /// whose `why` turned `entry wait`.
+    lives: u32,
+    staged: u32,
+    /// The defenders' step looks started on a point within
+    /// [`SD_SITE_NEAR`] of a site, in rounds the key attacked.
+    step_near: u32,
+    /// Defender lives whose `why` turned `gather`, those killed with it
+    /// still `gather`, and the frags thrown in a retake.
+    gathers: u32,
+    gather_deaths: u32,
+    frags: u32,
+}
+
+impl SdCounts {
+    fn retake_line(&self) -> String {
+        format!(
+            "sd retake gathers {} gather-deaths {} frags {}",
+            self.gathers, self.gather_deaths, self.frags
+        )
+    }
+
+    fn plant_guard_line(&self) -> String {
+        format!(
+            "sd plant-guard plants {} no-bomb-line {}",
+            self.plants, self.no_bomb_line
+        )
+    }
+
+    fn push_line(&self) -> String {
+        format!("sd push lives {} staged {}", self.lives, self.staged)
+    }
+
+    fn step_looks_line(&self) -> String {
+        format!(
+            "sd step-looks near {} rounds {}",
+            self.step_near, self.rounds
+        )
+    }
+}
+
+/// A key's `sd attack` line.
+#[derive(Default, Clone, Debug)]
+struct SdAttack {
+    rounds: u32,
+    won: u32,
+    plants: u32,
+    planter_deaths: u32,
+    deaths_before_plant: u32,
+    planted_won: u32,
+    /// `heard-steps`: [`SdRoles::heard`].
+    heard_steps: u32,
+    /// `sd bomb-line`: samples, and those with a line.
+    line: [u32; 2],
+}
+
+/// A key's `sd defend` line.
+#[derive(Default, Clone, Debug)]
+struct SdDefend {
+    rounds: u32,
+    won: u32,
+    defuses: u32,
+    defuser_deaths: u32,
+    planted: u32,
+    planted_won: u32,
+    /// Per planted round a defender reached, the ms from the plant.
+    first_in_ms: Vec<u64>,
+}
+
+/// One slot's state in the round under way.
+#[derive(Default, Clone, Debug)]
+struct SdSlot {
+    team: &'static str,
+    alive: bool,
+    why: &'static str,
+    step: Option<[f32; 3]>,
+    /// This life came within [`SD_SITE_NEAR`] of a site, its `why` turned
+    /// `entry wait`, and `gather`.
+    near: bool,
+    staged: bool,
+    gathered: bool,
+}
+
+/// The round under way.
+#[derive(Default, Clone, Debug)]
+struct SdRound {
+    /// The last frame's `game["attackers"]`: at the round's end, its
+    /// attackers.
+    attackers: Option<&'static str>,
+    winner: Option<&'static str>,
+    plant: Option<usize>,
+    defused: bool,
+    deaths_before_plant: u32,
+    planter_deaths: u32,
+    defuser_deaths: u32,
+    first_in: Option<usize>,
+    heard_steps: u32,
+    bomb: Option<([f32; 3], [f32; 3])>,
+    held: Vec<usize>,
+    /// The last non-empty list of site stands: it empties once a bomb is down.
+    sites: Vec<[f32; 3]>,
+    line: [u32; 2],
+    retake_frags: u32,
+    counts: SdCounts,
+    slots: HashMap<usize, SdSlot>,
+}
+
+/// The `sd` measures by role. A round runs from one restart to the next;
+/// it counts with a win line, or as a draw where the caller says one
+/// ended (CoD1's [`Rounds`], CoD4's postgame), and its lines go to the
+/// key of the team the script names attacker at its end and to the
+/// other's as defender. `deaths-before-plant` counts the attackers' deaths
+/// before the plant's tick (every one with no plant), suicides too;
+/// `planter-deaths` attackers killed held at a site before the plant;
+/// `defuser-deaths` defenders killed held at the bomb; `planted-won A of
+/// B` the planted rounds won; `first-in` the median ms from the plant to
+/// the first living defender within [`SD_FIRST_IN`] of the bomb;
+/// `heard-steps` the attackers' steps an enemy bot heard within
+/// [`SD_SITE_NEAR`] of a site before the plant ([`Self::heard`]). Under
+/// `SIGHTS`, every [`SD_LINE_EVERY`] ticks with a bomb down, whether a
+/// living attacker [`SD_LINE_FAR`] or farther from it has a line to it.
+#[derive(Default, Clone)]
+struct SdRoles {
+    bomb_line: bool,
+    round: SdRound,
+    attack: BTreeMap<String, SdAttack>,
+    defend: BTreeMap<String, SdDefend>,
+    counts: BTreeMap<String, SdCounts>,
+}
+
+impl SdRoles {
+    fn new(bomb_line: bool) -> Self {
+        SdRoles {
+            bomb_line,
+            ..Default::default()
+        }
+    }
+
+    /// One tick, after its log lines: the probe (`None` off `sd`), each
+    /// client on a side, and the eye-to-point line (`test_line_to`).
+    fn step(
+        &mut self,
+        tick: usize,
+        probe: Option<&vcod_server::bots::SdProbe>,
+        bodies: &[SdBody],
+        mut line_to: impl FnMut(usize, [f32; 3]) -> bool,
+    ) {
+        let Some(p) = probe else {
+            return;
+        };
+        let r = &mut self.round;
+        use vcod_server::game::script::{TEAM_ALLIES, TEAM_AXIS};
+        r.attackers = match p.attackers {
+            TEAM_AXIS => Some("axis"),
+            TEAM_ALLIES => Some("allies"),
+            _ => r.attackers,
+        };
+        if p.bomb.is_some() && r.plant.is_none() {
+            r.plant = Some(tick);
+        }
+        r.bomb = p.bomb;
+        r.held.clone_from(&p.held);
+        if !p.sites.is_empty() {
+            r.sites.clone_from(&p.sites);
+        }
+        r.retake_frags = r.retake_frags.max(p.retake_frags);
+        let Some(att) = r.attackers else {
+            return;
+        };
+        let near_site =
+            |at: [f32; 3], sites: &[[f32; 3]]| sites.iter().any(|s| sd_dist(at, *s) < SD_SITE_NEAR);
+        for b in bodies {
+            let was = r.slots.remove(&b.slot).unwrap_or_default();
+            let mut s = if b.alive && !was.alive {
+                SdSlot::default()
+            } else {
+                was.clone()
+            };
+            (s.team, s.alive, s.why, s.step) = (b.team, b.alive, b.why, b.step);
+            if b.alive && b.team == att {
+                if !s.near && near_site(b.at, &r.sites) {
+                    s.near = true;
+                    r.counts.lives += 1;
+                    r.counts.staged += u32::from(s.staged);
+                }
+                if !s.staged && b.why == "entry wait" {
+                    s.staged = true;
+                    r.counts.staged += u32::from(s.near);
+                }
+            } else if b.alive {
+                if !s.gathered && b.why == "gather" {
+                    s.gathered = true;
+                    r.counts.gathers += 1;
+                }
+                if let Some(heard) = b.step.filter(|_| was.step.is_none())
+                    && near_site(heard, &r.sites)
+                {
+                    r.counts.step_near += 1;
+                }
+                if let (Some(planted), Some((origin, _)), None) = (r.plant, r.bomb, r.first_in)
+                    && sd_dist(b.at, origin) < SD_FIRST_IN
+                {
+                    r.first_in = Some(tick - planted);
+                }
+            }
+            r.slots.insert(b.slot, s);
+        }
+        if let Some((origin, aim)) = r.bomb
+            && self.bomb_line
+            && tick.is_multiple_of(SD_LINE_EVERY)
+        {
+            r.line[0] += 1;
+            r.line[1] += u32::from(bodies.iter().any(|b| {
+                b.alive
+                    && b.team == att
+                    && sd_dist(b.at, origin) >= SD_LINE_FAR
+                    && line_to(b.slot, aim)
+            }));
+        }
+    }
+
+    /// The steps (source, where) enemy bots heard this tick
+    /// (`test_heard_steps`), after [`Self::step`]: an attacker's within
+    /// [`SD_SITE_NEAR`] of a site before the plant counts, the last stretch
+    /// `QUIET` keeps silent.
+    fn heard(&mut self, steps: &[(usize, [f32; 3])]) {
+        let r = &mut self.round;
+        let Some(att) = r.attackers.filter(|_| r.plant.is_none()) else {
+            return;
+        };
+        let attacker = |s: usize| r.slots.get(&s).is_some_and(|s| s.alive && s.team == att);
+        let near = |at: [f32; 3]| r.sites.iter().any(|s| sd_dist(at, *s) < SD_SITE_NEAR);
+        let n = steps
+            .iter()
+            .filter(|(s, at)| attacker(*s) && near(*at))
+            .count();
+        r.heard_steps += n as u32;
+    }
+
+    /// A `K;` line's victim, before this tick's [`Self::step`]: read
+    /// against the last tick's holds and labels.
+    fn died(&mut self, slot: usize) {
+        let r = &mut self.round;
+        let (Some(s), Some(att)) = (r.slots.get(&slot), r.attackers) else {
+            return;
+        };
+        let held = r.held.contains(&slot);
+        if s.team == att {
+            if r.plant.is_none() {
+                r.deaths_before_plant += 1;
+                r.planter_deaths += u32::from(held);
+            }
+        } else {
+            r.defuser_deaths += u32::from(held && r.plant.is_some());
+            r.counts.gather_deaths += u32::from(s.why == "gather");
+        }
+    }
+
+    /// The bomb was defused.
+    fn defused(&mut self) {
+        self.round.defused = true;
+    }
+
+    /// The round's win line: `team` won it.
+    fn won(&mut self, team: &str) {
+        self.round.winner = sd_side(team);
+    }
+
+    /// A restart or a load: the round under way counts if it was won, or
+    /// ended in a draw (`draw`), its lines keyed by `key` of a team; the
+    /// next starts.
+    fn restart(&mut self, draw: bool, key: impl Fn(&str) -> String) {
+        let r = std::mem::take(&mut self.round);
+        let Some(att) = r.attackers.filter(|_| draw || r.winner.is_some()) else {
+            return;
+        };
+        let def = sd_other(att);
+        let planted = r.plant.is_some();
+        let (ak, dk) = (key(att), key(def));
+        let a = self.attack.entry(ak.clone()).or_default();
+        a.rounds += 1;
+        a.won += u32::from(r.winner == Some(att));
+        a.plants += u32::from(planted);
+        a.planter_deaths += r.planter_deaths;
+        a.deaths_before_plant += r.deaths_before_plant;
+        a.planted_won += u32::from(planted && r.winner == Some(att));
+        a.heard_steps += r.heard_steps;
+        a.line[0] += r.line[0];
+        a.line[1] += r.line[1];
+        let d = self.defend.entry(dk.clone()).or_default();
+        d.rounds += 1;
+        d.won += u32::from(r.winner == Some(def));
+        d.defuses += u32::from(r.defused);
+        d.defuser_deaths += r.defuser_deaths;
+        d.planted += u32::from(planted);
+        d.planted_won += u32::from(planted && r.winner == Some(def));
+        if let Some(t) = r.first_in.filter(|_| planted) {
+            d.first_in_ms.push(t as u64 * TICK_MS);
+        }
+        let ac = self.counts.entry(ak).or_default();
+        ac.rounds += 1;
+        ac.plants += u32::from(planted);
+        ac.no_bomb_line += r.counts.no_bomb_line;
+        ac.lives += r.counts.lives;
+        ac.staged += r.counts.staged;
+        ac.step_near += r.counts.step_near;
+        let dc = self.counts.entry(dk).or_default();
+        dc.gathers += r.counts.gathers;
+        dc.gather_deaths += r.counts.gather_deaths;
+        dc.frags += r.retake_frags;
+    }
+
+    /// The match's `sd` lines: per key, its attack line and counters, then
+    /// its defend line and the retake's.
+    fn lines(&self, map: &str, seed: u64) -> Vec<String> {
+        let mut out = Vec::new();
+        for (k, a) in &self.attack {
+            let c = self.counts.get(k).cloned().unwrap_or_default();
+            out.push(format!(
+                "{map} seed {seed} {k}: sd attack rounds {} won {} plants {} planter-deaths {} deaths-before-plant {} planted-won {} of {} heard-steps {}",
+                a.rounds,
+                a.won,
+                a.plants,
+                a.planter_deaths,
+                a.deaths_before_plant,
+                a.planted_won,
+                a.plants,
+                a.heard_steps
+            ));
+            if self.bomb_line {
+                out.push(format!(
+                    "{map} seed {seed} {k}: sd bomb-line {:.1}% of {}",
+                    100.0 * f64::from(a.line[1]) / f64::from(a.line[0].max(1)),
+                    a.line[0]
+                ));
+            }
+            for l in [c.plant_guard_line(), c.push_line(), c.step_looks_line()] {
+                out.push(format!("{map} seed {seed} {k}: {l}"));
+            }
+        }
+        for (k, d) in &self.defend {
+            let c = self.counts.get(k).cloned().unwrap_or_default();
+            let mut ms = d.first_in_ms.clone();
+            ms.sort_unstable();
+            let first_in = ms
+                .get(ms.len() / 2)
+                .map_or("-".to_string(), |m| m.to_string());
+            out.push(format!(
+                "{map} seed {seed} {k}: sd defend rounds {} won {} defuses {} defuser-deaths {} planted-won {} of {} first-in {first_in}",
+                d.rounds, d.won, d.defuses, d.defuser_deaths, d.planted_won, d.planted
+            ));
+            out.push(format!("{map} seed {seed} {k}: {}", c.retake_line()));
+        }
+        out
     }
 }
 
@@ -2662,6 +3226,8 @@ struct Match {
     onsets: Onsets,
     lockstep: Lockstep,
     sprint: Sprint,
+    /// `sd`'s round measures by role.
+    sd: Option<SdRoles>,
     dm: bool,
     digest: Option<Digest>,
 }
@@ -2724,9 +3290,9 @@ impl Rounds {
 
 fn main() {
     print_knobs();
-    // `Lockstep` reads the brain's state too.
+    // `Lockstep` and `SIGHT_SPLIT` read the brain's state too.
     vcod_server::bots::STILL_BY.store(
-        still_by() || lockstep(),
+        still_by() || lockstep() || sight_split(),
         std::sync::atomic::Ordering::Relaxed,
     );
     let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
@@ -2897,6 +3463,9 @@ fn main() {
         println!("{} seed {}: {}", m.map, m.seed, m.view.line());
         m.onsets.print(&m.map, m.seed);
         m.lockstep.print(&m.map, m.seed);
+        for l in m.sd.iter().flat_map(|sd| sd.lines(&m.map, m.seed)) {
+            println!("{l}");
+        }
         if m.by_arm.len() > 1 {
             let k: BTreeMap<&str, u32> = m
                 .by_arm
@@ -3144,6 +3713,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         dm: o.gametype == "dm",
         digest: Digest::from_env(),
         net: Digest::net_from_env(),
+        sd: (o.gametype == "sd").then(|| SdRoles::new(sights())),
         ..Default::default()
     };
     let game = if o.uo { "uo" } else { "11" };
@@ -3247,6 +3817,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 patrol,
                 steps,
                 eyes,
+                // Declared, read by no bot yet.
+                ..,
             ] = o.arms;
             if cover != Arm::All {
                 sv.test_bot_cover(slot, cover.on(team, seed));
@@ -3397,10 +3969,14 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         }
         if sv.server_id() != level {
             // A restart (sd's rounds) keeps the log; every body respawns.
-            if rounds.new_id(level.into(), sv.server_id().into()) && restart == 0 {
+            let draw = rounds.new_id(level.into(), sv.server_id().into()) && restart == 0;
+            if draw {
                 *m.wins.entry("draw".into()).or_default() += 1;
                 m.win_ticks.push(tick);
                 (round_start, acted) = (tick, false);
+            }
+            if let Some(sd) = m.sd.as_mut() {
+                sd.restart(draw, |t| o.arm(t, seed));
             }
             level = sv.server_id();
             if o.verbose {
@@ -3485,6 +4061,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     let vnum = named.as_deref().unwrap_or(vnum);
                     if let Some(c) = ctf.as_mut() {
                         c.killed(vnum, anum);
+                    }
+                    if let (Some(sd), Ok(v)) = (m.sd.as_mut(), vnum.parse()) {
+                        sd.died(v);
                     }
                     if o.verbose {
                         m.log.push(format!("t{tick} kill {}", f[1..].join(";")));
@@ -3630,6 +4209,11 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         "re_capture" => {
                             carriers.remove(f[n - 4]);
                         }
+                        "bomb_defuse" => {
+                            if let Some(sd) = m.sd.as_mut() {
+                                sd.defused();
+                            }
+                        }
                         _ => {}
                     }
                     *m.actions
@@ -3668,6 +4252,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         Some(t) if !t.is_empty() => t.to_string(),
                         _ => f.last().unwrap_or(&"").to_string(),
                     };
+                    if let Some(sd) = m.sd.as_mut() {
+                        sd.won(&who);
+                    }
                     *m.arm_wins.entry(o.arm(&who, seed)).or_default() += 1;
                     *m.wins.entry(who).or_default() += 1;
                     m.win_ticks.push(tick);
@@ -3776,11 +4363,32 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     target: b.target,
                     recall: sv.test_bot_recall(slot),
                     aimed: sv.test_bot_aimed(slot),
+                    why: sv.bot_still_why(slot),
                 });
             }
         }
         if sights() {
             m.onsets.step(tick, &sight, |a, b| sv.test_sight_line(a, b));
+        }
+        if m.sd.is_some() {
+            let probe = sv.test_sd_state();
+            let bodies: Vec<SdBody> = (sv.bot_slots().into_iter())
+                .filter_map(|s| {
+                    let b = sv.bot_body(s)?;
+                    Some(SdBody {
+                        slot: s,
+                        team: sd_side(team_name(&mut sv, s, m.dm))?,
+                        alive: b.playing && !b.dead,
+                        at: b.origin,
+                        why: sv.bot_still_why(s),
+                        step: sv.test_step_look(s),
+                    })
+                })
+                .collect();
+            if let Some(sd) = m.sd.as_mut() {
+                sd.step(tick, probe.as_ref(), &bodies, |s, p| sv.test_line_to(s, p));
+                sd.heard(&sv.test_heard_steps());
+            }
         }
         // Each playing bot's distance to its nearest playing teammate, and
         // how many stand inside PACK_RANGE.
@@ -3962,6 +4570,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     }
     if let Some(c) = &ctf {
         c.end(&mut m.actions);
+    }
+    if let Some(sd) = m.sd.as_mut() {
+        sd.restart(false, |t| o.arm(t, seed));
     }
     m.edges = sv.bot_edge_stalls();
     ObjSpread::add_cues(&mut m.obj, sv.bot_cue_tally());
@@ -4684,6 +5295,8 @@ mod cod2 {
         view: super::View,
         onsets: super::Onsets,
         lockstep: super::Lockstep,
+        /// `sd`'s round measures by role.
+        sd: Option<super::SdRoles>,
         log: Vec<String>,
         digest: Option<Digest>,
     }
@@ -4854,6 +5467,9 @@ mod cod2 {
             println!("{} seed {}: {}", m.map, m.seed, m.view.line());
             m.onsets.print(&m.map, m.seed);
             m.lockstep.print(&m.map, m.seed);
+            for l in m.sd.iter().flat_map(|sd| sd.lines(&m.map, m.seed)) {
+                println!("{l}");
+            }
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
             }
@@ -5001,6 +5617,7 @@ mod cod2 {
             seed,
             digest: Digest::from_env(),
             net: Digest::net_from_env(),
+            sd: (gametype == "sd").then(|| super::SdRoles::new(super::sights())),
             ..Default::default()
         };
         install_trace("cod2", map, gametype, seed);
@@ -5171,8 +5788,12 @@ mod cod2 {
             m.ticks = tick + 1;
             if sv.server_id() != level_id {
                 // A restart or a load starts a new level and its own log.
-                if rounds.new_id(level_id, sv.server_id()) && restart == 0 {
+                let draw = rounds.new_id(level_id, sv.server_id()) && restart == 0;
+                if draw {
                     *m.wins.entry("draw".into()).or_default() += 1;
+                }
+                if let Some(sd) = m.sd.as_mut() {
+                    sd.restart(draw, |t| arms.key(0, t, false, seed));
                 }
                 level_id = sv.server_id();
                 seen = 0;
@@ -5293,6 +5914,7 @@ mod cod2 {
                         .collect()
                 })
                 .unwrap_or_default();
+            let sd_probe = m.sd.as_ref().and_then(|_| sv.test_sd_state());
             let level = sv.level()?;
             let samples: Vec<super::ObjSample> = slots
                 .iter()
@@ -5349,6 +5971,7 @@ mod cod2 {
                             target,
                             recall,
                             aimed: sv.test_bot_aimed(s),
+                            why: objinfo.get(&s)?.4,
                         })
                     })
                     .collect();
@@ -5529,6 +6152,9 @@ mod cod2 {
                 // then weapon, damage, means of death, location.
                 if f[0] == "A" && f.len() >= 6 {
                     *m.actions.entry(f[5].to_string()).or_default() += 1;
+                    if let Some(sd) = m.sd.as_mut().filter(|_| f[5] == "bomb_defuse") {
+                        sd.defused();
+                    }
                     if verbose {
                         m.log.push(format!("tick {tick} {}", l.trim_end()));
                     }
@@ -5541,6 +6167,9 @@ mod cod2 {
                         t => t,
                     };
                     *m.wins.entry(who.to_string()).or_default() += 1;
+                    if let Some(sd) = m.sd.as_mut() {
+                        sd.won(who);
+                    }
                     if verbose {
                         m.log.push(format!("tick {tick} {}", l.trim_end()));
                     }
@@ -5554,6 +6183,9 @@ mod cod2 {
                     && f[0] == "K"
                 {
                     c.killed(vnum, anum);
+                }
+                if let (Some(sd), "K", Ok(v)) = (m.sd.as_mut(), f[0], vnum.parse()) {
+                    sd.died(v);
                 }
                 let def = level
                     .combat
@@ -5635,6 +6267,26 @@ mod cod2 {
                 }
             }
             seen = log.len();
+            if let Some(sd) = m.sd.as_mut() {
+                let bodies: Vec<super::SdBody> = (slots.iter())
+                    .filter_map(|&s| {
+                        let p = level.players.get(s)?.as_ref()?;
+                        Some(super::SdBody {
+                            slot: s,
+                            team: super::sd_side(teams.get(&s)?)?,
+                            alive: level.playing(s)
+                                && p.ps.pm_type <= vcod_cod2::pmove::pm_type::NORMAL_LINKED,
+                            at: p.ps.origin.into(),
+                            why: objinfo.get(&s).map_or("none", |i| i.4),
+                            step: sv.test_step_look(s),
+                        })
+                    })
+                    .collect();
+                sd.step(tick, sd_probe.as_ref(), &bodies, |s, p| {
+                    sv.test_line_to(s, p)
+                });
+                sd.heard(&sv.test_heard_steps());
+            }
             if let Some(c) = ctf.as_mut()
                 && let Some(l) = sv.level_mut()
             {
@@ -5992,6 +6644,8 @@ mod cod4 {
         view: super::View,
         onsets: super::Onsets,
         lockstep: super::Lockstep,
+        /// `sd`'s round measures by role.
+        sd: Option<super::SdRoles>,
         log: Vec<String>,
         digest: Option<Digest>,
         net: Option<Digest>,
@@ -6150,6 +6804,9 @@ mod cod4 {
             println!("{} seed {}: {}", m.map, m.seed, m.view.line());
             m.onsets.print(&m.map, m.seed);
             m.lockstep.print(&m.map, m.seed);
+            for l in m.sd.iter().flat_map(|sd| sd.lines(&m.map, m.seed)) {
+                println!("{l}");
+            }
             println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
@@ -6298,6 +6955,7 @@ mod cod4 {
             digest: Digest::from_env(),
             net,
             maps: vec![map.to_string()],
+            sd: (gametype == "sd").then(|| super::SdRoles::new(super::sights())),
             ..Default::default()
         };
         install_trace("cod4", map, gametype, seed);
@@ -6339,6 +6997,15 @@ mod cod4 {
                 if gametype == "sd" && won != "draw" {
                     m.sd_wins[usize::from(won != att)] += 1;
                 }
+            }
+        };
+        // `sd`'s measures count a level that reached postgame, as `count_round`.
+        let sd_round = |m: &mut Cod4Match, base: [i32; 2], end: Option<[i32; 2]>| {
+            if let Some(sd) = m.sd.as_mut() {
+                if let Some(end) = end {
+                    sd.won(round_winner(base, end));
+                }
+                sd.restart(end.is_some(), |t| arms.key(0, t, false, seed));
             }
         };
         let close = |m: &mut Cod4Match, lv: (&str, usize, u64, u32, Option<usize>), tick: usize| {
@@ -6500,7 +7167,9 @@ mod cod4 {
             let id = sv.server_id();
             if id != level_id {
                 close(&mut m, lv, tick);
-                count_round(&mut m, round_base, round_end.take(), &round_attackers);
+                let end = round_end.take();
+                sd_round(&mut m, round_base, end);
+                count_round(&mut m, round_base, end, &round_attackers);
                 // A restart keeps the high nibble (`restart_server_id`).
                 if id & 0xf0 == level_id & 0xf0 {
                     m.restarts += 1;
@@ -6519,7 +7188,13 @@ mod cod4 {
                 last_obj = None;
             }
             let obj = sv.level_mut()?.objectives();
+            let defuses = m.actions.get("defuse").copied();
             objective_actions(last_obj.as_ref(), obj.as_ref(), &mut m.actions);
+            if let Some(sd) = m.sd.as_mut()
+                && m.actions.get("defuse").copied() > defuses
+            {
+                sd.defused();
+            }
             last_obj = obj;
             // Per bot: holding still on purpose (a fight, cover, a retreat,
             // its objective, as CoD2's), and the team it asked for (the
@@ -6590,6 +7265,7 @@ mod cod4 {
                         .collect()
                 })
                 .unwrap_or_default();
+            let sd_probe = m.sd.as_ref().and_then(|_| sv.test_sd_state());
             let level = sv.level()?;
             if tick % 20 == 19 || tick + 1 == ticks {
                 let errs = level.rt.aborts();
@@ -6661,6 +7337,7 @@ mod cod4 {
                             target,
                             recall,
                             aimed: sv.test_bot_aimed(s),
+                            why: objinfo.get(&s)?.4,
                         })
                     })
                     .collect();
@@ -6794,6 +7471,9 @@ mod cod4 {
                     "D" if f.len() >= 13 && f[6] != "-1" && f[6] != f[2] => m.hits += 1,
                     "K" if f.len() >= 13 => {
                         m.deaths += 1;
+                        if let (Some(sd), Ok(v)) = (m.sd.as_mut(), f[2].parse()) {
+                            sd.died(v);
+                        }
                         if f[6] == "-1" || f[6] == f[2] {
                             let slot = f[2].parse::<usize>().ok();
                             let start = slot.and_then(|n| grounded.remove(&n));
@@ -6819,8 +7499,30 @@ mod cod4 {
                 }
             }
             seen = log.len();
+            if let Some(sd) = m.sd.as_mut() {
+                let bodies: Vec<super::SdBody> = (slots.iter())
+                    .filter_map(|&s| {
+                        let ps = level.pm_state(s)?;
+                        Some(super::SdBody {
+                            slot: s,
+                            team: super::sd_side(&state.get(&s)?.1)?,
+                            alive: ps.pm_type <= vcod_cod4::pmove::pm_type::NORMAL_LINKED
+                                && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
+                                && !level.rt.client_vitals(s).dead,
+                            at: ps.origin.into(),
+                            why: objinfo.get(&s).map_or("none", |i| i.4),
+                            step: sv.test_step_look(s),
+                        })
+                    })
+                    .collect();
+                sd.step(tick, sd_probe.as_ref(), &bodies, |s, p| {
+                    sv.test_line_to(s, p)
+                });
+                sd.heard(&sv.test_heard_steps());
+            }
         }
         close(&mut m, lv, ticks);
+        sd_round(&mut m, round_base, round_end);
         count_round(&mut m, round_base, round_end, &round_attackers);
         m.throws = sv
             .bots_mut()
@@ -7219,6 +7921,7 @@ mod tests {
             target: None,
             recall: None,
             aimed: false,
+            why: "",
         }
     }
 
@@ -7584,5 +8287,404 @@ mod tests {
             (at, if s == 1 { "corner out" } else { "roam" }, to)
         });
         assert!(l.counts().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod sd_roles {
+    use super::{SdBody, SdCounts, SdRoles};
+    use vcod_server::bots::SdProbe;
+
+    const AXIS: i32 = 1;
+    const ALLIES: i32 = 2;
+    const SITE: [f32; 3] = [0.0, 0.0, 0.0];
+
+    /// An `sd` frame with axis attacking, the site at the origin and the
+    /// bomb, if down, at `bomb`.
+    fn probe(attackers: i32, bomb: Option<[f32; 3]>, held: &[usize]) -> SdProbe {
+        SdProbe {
+            attackers,
+            bomb: bomb.map(|b| (b, [b[0], b[1], b[2] + 8.0])),
+            held: held.to_vec(),
+            sites: if bomb.is_some() { vec![] } else { vec![SITE] },
+            retake_frags: 0,
+        }
+    }
+
+    fn body(slot: usize, team: &'static str, at: [f32; 3]) -> SdBody {
+        SdBody {
+            slot,
+            team,
+            alive: true,
+            at,
+            why: "none",
+            step: None,
+        }
+    }
+
+    /// Slots 1 and 2 axis, 3 and 4 allies, all far from the site.
+    fn bodies() -> Vec<SdBody> {
+        vec![
+            body(1, "axis", [2000.0, 0.0, 0.0]),
+            body(2, "axis", [2000.0, 100.0, 0.0]),
+            body(3, "allies", [-2000.0, 0.0, 0.0]),
+            body(4, "allies", [-2000.0, 100.0, 0.0]),
+        ]
+    }
+
+    fn team_key(t: &str) -> String {
+        t.to_string()
+    }
+
+    fn no_line(_: usize, _: [f32; 3]) -> bool {
+        false
+    }
+
+    /// The match's lines whose key and role match.
+    fn line(r: &SdRoles, key: &str, what: &str) -> String {
+        let lines = r.lines("mp_x", 1);
+        let head = format!("mp_x seed 1 {key}: sd {what} ");
+        (lines.iter().find(|l| l.starts_with(&head)))
+            .unwrap_or_else(|| panic!("no {head:?} in {lines:#?}"))
+            .clone()
+    }
+
+    #[test]
+    fn deaths_before_the_plant_stop_at_the_plant() {
+        let mut r = SdRoles::new(false);
+        let b = bodies();
+        r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+        r.died(1);
+        r.step(10, Some(&probe(AXIS, None, &[])), &b, no_line);
+        r.died(2);
+        r.step(20, Some(&probe(AXIS, Some([0.0; 3]), &[])), &b, no_line);
+        r.died(1);
+        r.step(30, Some(&probe(AXIS, Some([0.0; 3]), &[])), &b, no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert_eq!(
+            line(&r, "axis", "attack"),
+            "mp_x seed 1 axis: sd attack rounds 1 won 1 plants 1 planter-deaths 0 deaths-before-plant 2 planted-won 1 of 1 heard-steps 0"
+        );
+    }
+
+    #[test]
+    fn a_round_with_no_plant_counts_every_attacker_death() {
+        let mut r = SdRoles::new(false);
+        let b = bodies();
+        for (t, slot) in [(0, 1), (40, 2), (80, 3)] {
+            r.step(t, Some(&probe(AXIS, None, &[])), &b, no_line);
+            r.died(slot);
+        }
+        r.won("allies");
+        r.restart(false, team_key);
+        assert!(
+            line(&r, "axis", "attack").contains(
+                " won 0 plants 0 planter-deaths 0 deaths-before-plant 2 planted-won 0 of 0"
+            )
+        );
+        assert!(
+            line(&r, "allies", "defend")
+                .starts_with("mp_x seed 1 allies: sd defend rounds 1 won 1 ")
+        );
+    }
+
+    #[test]
+    fn a_planter_killed_while_held_is_a_planter_death() {
+        let mut r = SdRoles::new(false);
+        let mut b = bodies();
+        b[0].at = SITE;
+        b[1].at = [100.0, 0.0, 0.0];
+        // Slot 1 is held planting; slot 2 walks in.
+        r.step(0, Some(&probe(AXIS, None, &[1])), &b, no_line);
+        r.died(1);
+        r.died(2);
+        r.won("allies");
+        r.restart(false, team_key);
+        assert!(line(&r, "axis", "attack").contains(" planter-deaths 1 deaths-before-plant 2 "));
+        // A defender held at the bomb is a defuser.
+        let mut r = SdRoles::new(false);
+        r.step(0, Some(&probe(AXIS, Some(SITE), &[3])), &b, no_line);
+        r.died(3);
+        r.died(4);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert!(line(&r, "allies", "defend").contains(" defuses 0 defuser-deaths 1 "));
+    }
+
+    #[test]
+    fn planted_won_counts_only_planted_rounds() {
+        let mut r = SdRoles::new(false);
+        let b = bodies();
+        // Planted, defused; planted, blown; no plant, the defenders win.
+        for (bomb, defused, winner) in [
+            (true, true, "allies"),
+            (true, false, "axis"),
+            (false, false, "allies"),
+        ] {
+            r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+            if bomb {
+                r.step(10, Some(&probe(AXIS, Some(SITE), &[])), &b, no_line);
+            }
+            if defused {
+                r.defused();
+            }
+            r.won(winner);
+            r.restart(false, team_key);
+        }
+        assert_eq!(
+            line(&r, "axis", "attack"),
+            "mp_x seed 1 axis: sd attack rounds 3 won 1 plants 2 planter-deaths 0 deaths-before-plant 0 planted-won 1 of 2 heard-steps 0"
+        );
+        assert_eq!(
+            line(&r, "allies", "defend"),
+            "mp_x seed 1 allies: sd defend rounds 3 won 2 defuses 1 defuser-deaths 0 planted-won 1 of 2 first-in -"
+        );
+    }
+
+    #[test]
+    fn first_in_is_the_median_ms_to_300_units() {
+        let mut r = SdRoles::new(false);
+        // A defender 299 units off the bomb 0, 20 and 60 ticks after the plant.
+        for wait in [0, 20, 60] {
+            let mut b = bodies();
+            r.step(0, Some(&probe(AXIS, Some(SITE), &[])), &b, no_line);
+            b[2].at = [301.0, 0.0, 0.0];
+            r.step(wait, Some(&probe(AXIS, Some(SITE), &[])), &b, no_line);
+            b[2].at = [299.0, 0.0, 0.0];
+            r.step(wait + 1, Some(&probe(AXIS, Some(SITE), &[])), &b, no_line);
+            r.won("axis");
+            r.restart(false, team_key);
+        }
+        assert!(line(&r, "allies", "defend").ends_with(" first-in 1050"));
+    }
+
+    #[test]
+    fn roles_follow_the_attackers_at_round_end() {
+        let mut r = SdRoles::new(false);
+        let b = bodies();
+        r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        // CoD4 switches sides: the round is allies' attack whatever it began as.
+        r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+        r.step(10, Some(&probe(ALLIES, None, &[])), &b, no_line);
+        r.died(3);
+        r.won("allies");
+        r.restart(false, team_key);
+        assert!(line(&r, "axis", "attack").contains("rounds 1 won 1 "));
+        assert!(
+            line(&r, "allies", "attack")
+                .contains("rounds 1 won 1 plants 0 planter-deaths 0 deaths-before-plant 1 ")
+        );
+        assert!(line(&r, "axis", "defend").contains("rounds 1 won 0 "));
+        assert!(line(&r, "allies", "defend").contains("rounds 1 won 0 "));
+        // A restart with no win line and no draw is the pre-match: no round.
+        let mut r = SdRoles::new(false);
+        r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+        r.restart(false, team_key);
+        assert!(r.lines("mp_x", 1).is_empty());
+    }
+
+    #[test]
+    fn bomb_line_needs_400_units_and_a_line() {
+        let run = |at: [f32; 3], line: bool, sights: bool| {
+            let mut r = SdRoles::new(sights);
+            let mut b = bodies();
+            b[0].at = at;
+            b[1].alive = false;
+            for t in [0, 5, 10] {
+                r.step(t, Some(&probe(AXIS, Some(SITE), &[])), &b, |s, aim| {
+                    assert_eq!((s, aim), (1, [0.0, 0.0, 8.0]));
+                    line
+                });
+            }
+            r.won("axis");
+            r.restart(false, team_key);
+            (r.lines("mp_x", 1).into_iter())
+                .find(|l| l.contains(": sd bomb-line "))
+                .map(|l| l.rsplit_once(": ").unwrap().1.to_string())
+        };
+        assert_eq!(
+            run([400.0, 0.0, 0.0], true, true).as_deref(),
+            Some("sd bomb-line 100.0% of 2")
+        );
+        assert_eq!(
+            run([399.0, 0.0, 0.0], true, true).as_deref(),
+            Some("sd bomb-line 0.0% of 2")
+        );
+        assert_eq!(
+            run([400.0, 0.0, 0.0], false, true).as_deref(),
+            Some("sd bomb-line 0.0% of 2")
+        );
+        assert_eq!(run([400.0, 0.0, 0.0], true, false), None, "SIGHTS=0");
+    }
+
+    #[test]
+    fn the_new_arms_parse_and_default_off() {
+        use super::{ARMS, FEATURES, KNOBS, parse_args};
+        let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
+        for k in ["FOLLOW", "RETAKE", "PLANT", "PUSH", "QUIET"] {
+            let i = ARMS.iter().position(|a| *a == k).unwrap();
+            assert_eq!(FEATURES[i], k.to_lowercase());
+            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == "off"), "{k}");
+            for v in ["all", "none", "axis", "allies", "alt", "0", "1"] {
+                assert!(parse(&format!("{k}={v}")).is_ok(), "{k}={v}");
+            }
+            assert!(parse(&format!("{k}=on")).is_err());
+        }
+        for k in ["PUSH_ENTRY", "PUSH_AIM"] {
+            assert!(KNOBS.iter().any(|n| n.0 == k), "{k}");
+            assert!(parse(&format!("{k}=0")).is_ok() && parse(&format!("{k}=1")).is_ok());
+            assert!(!ARMS.contains(&k));
+        }
+        // On both sides, an arm keys no line.
+        let arms = super::MatchArms::read(|k| (k == "RETAKE").then(|| "all".into()));
+        assert_eq!(arms.key(1, "axis", false, 1), "axis");
+    }
+
+    #[test]
+    fn gather_and_retake_are_not_goals() {
+        assert!(!super::is_goal("gather") && !super::is_goal("retake"));
+        assert!(super::is_goal("objective"));
+    }
+
+    #[test]
+    fn the_counter_lines_keep_their_format() {
+        let c = SdCounts {
+            rounds: 7,
+            plants: 3,
+            no_bomb_line: 1,
+            lives: 12,
+            staged: 4,
+            step_near: 9,
+            gathers: 5,
+            gather_deaths: 2,
+            frags: 6,
+        };
+        assert_eq!(
+            c.retake_line(),
+            "sd retake gathers 5 gather-deaths 2 frags 6"
+        );
+        assert_eq!(
+            c.plant_guard_line(),
+            "sd plant-guard plants 3 no-bomb-line 1"
+        );
+        assert_eq!(c.push_line(), "sd push lives 12 staged 4");
+        assert_eq!(c.step_looks_line(), "sd step-looks near 9 rounds 7");
+    }
+
+    /// One round of `b`'s frames, axis attacking, the bomb down from
+    /// `plant` on; axis wins it.
+    fn round(r: &mut SdRoles, frames: &[Vec<SdBody>], plant: Option<usize>) {
+        for (t, b) in frames.iter().enumerate() {
+            let bomb = plant.filter(|p| t >= *p).map(|_| SITE);
+            r.step(t, Some(&probe(AXIS, bomb, &[])), b, no_line);
+        }
+        r.won("axis");
+        r.restart(false, team_key);
+    }
+
+    /// `bodies()` with slot `slot` changed by `f`.
+    fn with(slot: usize, f: impl Fn(&mut SdBody)) -> Vec<SdBody> {
+        let mut b = bodies();
+        b.iter_mut().filter(|b| b.slot == slot).for_each(f);
+        b
+    }
+
+    fn counts(r: &SdRoles, key: &str, what: &str) -> String {
+        line(r, key, what).rsplit_once(": ").unwrap().1.to_string()
+    }
+
+    #[test]
+    fn an_attacker_life_near_a_site_counts_once_and_staged_in_either_order() {
+        let near = |b: &mut SdBody| b.at = [599.0, 0.0, 0.0];
+        let wait = |b: &mut SdBody| b.why = "entry wait";
+        let both = |b: &mut SdBody| {
+            near(b);
+            wait(b);
+        };
+        let dead = |b: &mut SdBody| b.alive = false;
+        let mut r = SdRoles::new(false);
+        // Near, then staged; the same life near again counts no new life.
+        round(
+            &mut r,
+            &[bodies(), with(1, near), with(1, both), with(1, near)],
+            None,
+        );
+        assert_eq!(counts(&r, "axis", "push"), "sd push lives 1 staged 1");
+        // Staged far off, then near: staged once.
+        round(&mut r, &[with(1, wait), with(1, both)], None);
+        assert_eq!(counts(&r, "axis", "push"), "sd push lives 2 staged 2");
+        // 600 units is not near; a defender near is no attacker life.
+        round(
+            &mut r,
+            &[with(1, |b| b.at = [600.0, 0.0, 0.0]), with(3, near)],
+            None,
+        );
+        assert_eq!(counts(&r, "axis", "push"), "sd push lives 2 staged 2");
+        // Dead and alive again is a new life: near counts again, staged
+        // starts over.
+        round(&mut r, &[with(1, both), with(1, dead), with(1, near)], None);
+        assert_eq!(counts(&r, "axis", "push"), "sd push lives 4 staged 3");
+    }
+
+    #[test]
+    fn a_step_look_counts_when_it_starts_near_a_site() {
+        let look = |at: [f32; 3]| move |b: &mut SdBody| b.step = Some(at);
+        let mut r = SdRoles::new(false);
+        // A look held over two frames starts once; one 600 units off is far.
+        let held = with(3, look([500.0, 0.0, 0.0]));
+        round(&mut r, &[bodies(), held.clone(), held], None);
+        round(&mut r, &[with(3, look([600.0, 0.0, 0.0]))], None);
+        // An attacker's look is no defender's.
+        round(&mut r, &[with(1, look(SITE))], None);
+        assert_eq!(
+            counts(&r, "axis", "step-looks"),
+            "sd step-looks near 1 rounds 3"
+        );
+        // After the plant the probe's sites are empty: the round keeps the
+        // last list, so a look at the site still counts.
+        round(&mut r, &[bodies(), bodies(), with(4, look(SITE))], Some(1));
+        assert_eq!(
+            counts(&r, "axis", "step-looks"),
+            "sd step-looks near 2 rounds 4"
+        );
+    }
+
+    #[test]
+    fn a_gather_counts_once_a_life_and_its_death_while_gathering() {
+        let gather = |b: &mut SdBody| b.why = "gather";
+        let mut r = SdRoles::new(false);
+        let frames = [bodies(), with(3, gather), with(3, gather)];
+        for (t, b) in frames.iter().enumerate() {
+            r.step(t, Some(&probe(AXIS, None, &[])), b, no_line);
+        }
+        r.died(3);
+        r.died(4);
+        let back = with(3, |b| b.alive = false);
+        r.step(3, Some(&probe(AXIS, None, &[])), &back, no_line);
+        r.step(4, Some(&probe(AXIS, None, &[])), &with(3, gather), no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert_eq!(
+            counts(&r, "allies", "retake"),
+            "sd retake gathers 2 gather-deaths 1 frags 0"
+        );
+    }
+
+    #[test]
+    fn heard_steps_count_attackers_near_a_site_before_the_plant() {
+        let mut r = SdRoles::new(false);
+        let b = bodies();
+        r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+        // An attacker 599 units off the site, one at 600, a defender at it.
+        r.heard(&[(1, [599.0, 0.0, 0.0]), (2, [600.0, 0.0, 0.0]), (3, SITE)]);
+        r.heard(&[(2, [0.0, 10.0, 0.0])]);
+        r.step(1, Some(&probe(AXIS, Some(SITE), &[])), &b, no_line);
+        r.heard(&[(1, SITE)]);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert!(line(&r, "axis", "attack").ends_with(" heard-steps 2"));
     }
 }

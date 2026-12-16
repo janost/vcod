@@ -386,19 +386,23 @@ pub(crate) struct Eyes {
     /// off it: an enemy is as near the view as the nearer of the two
     /// ([`Bot::side_ahead`]).
     pub(crate) ahead: Option<glam::Vec3>,
+    /// The looker's own flat speed, units/s ([`eyes::spot`]).
+    pub(crate) pace: f32,
 }
 
 /// Salts [`Eyes::draw`] apart from the other `posts::draw`s.
 const EYES_SALT: u32 = 0x6579_6500;
 
 impl Eyes {
-    /// The eyes of `bot` in `slot` at `now`: with [`Bot::eyes`] and
+    /// The eyes of `bot` in `slot` at `now`, its body moving at `velocity`
+    /// (units/s): with [`Bot::eyes`] and
     /// awareness on, else none, and every enemy in the cone is spotted.
     /// Awareness, because only an aware bot names its target as tracked
     /// ([`tracked_and_fov`]): an unaware one would roll for its own target.
-    pub(crate) fn of(bot: Option<&Bot>, slot: usize, now: i32) -> Option<Eyes> {
+    pub(crate) fn of(bot: Option<&Bot>, slot: usize, now: i32, velocity: [f32; 3]) -> Option<Eyes> {
         bot.filter(|b| b.eyes && b.aware).map(|b| Eyes {
             base: b.skill.spot_base,
+            pace: glam::Vec2::new(velocity[0], velocity[1]).length(),
             slot,
             now,
             ahead: b
@@ -483,7 +487,7 @@ pub(crate) fn sight_enemy(
                     s.view_height,
                     s.velocity.into(),
                 );
-                if !eyes::spot(&c, me.fov, e.base, e.draw(s.slot)) {
+                if !eyes::spot(&c, me.fov, e.base, e.draw(s.slot), e.pace) {
                     continue;
                 }
                 Some(c)

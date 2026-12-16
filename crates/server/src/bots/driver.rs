@@ -25,6 +25,9 @@ const ENEMY_REFRESH_MS: i32 = 100;
 /// How often a fighting bot re-checks its cover spot, or looks for one.
 const COVER_REFRESH_MS: i32 = 250;
 
+/// Every playing client on a side: slot, team and feet.
+type OnSide = Vec<(usize, i32, [f32; 3])>;
+
 /// What the driver keeps per bot and per level, inside the game that owns
 /// the bots. The fields are grouped by how long they live; the three
 /// resets ([`Self::forget`], [`Self::new_graph`], [`Self::new_level`])
@@ -121,9 +124,36 @@ pub(crate) struct BotDriver {
     /// Per bot, the last [`BotView::enemy_from`] dealt, for the tests.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) enemy_from_seen: BTreeMap<usize, Option<[f32; 3]>>,
+    /// The last tick's steps and the clients then on a side, as
+    /// [`sense`] read them, for the tests ([`Self::test_heard_steps`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) steps_seen: (Vec<Noise>, OnSide),
 }
 
 impl BotDriver {
+    /// The steps (source, where) of the last tick the bots ran that some
+    /// bot with [`Bot::steps`] on the other side heard: in its range scaled
+    /// by its hearing, as [`super::heard_step`] reads one. Takes them, so a
+    /// tick the bots skip reads none.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
+        let (steps, on_side) = std::mem::take(&mut self.steps_seen);
+        let team = |s: usize| on_side.iter().find(|c| c.0 == s).map(|c| c.1);
+        (steps.into_iter())
+            .filter(|n| {
+                on_side.iter().any(|&(s, t, at)| {
+                    s != n.source
+                        && !super::same_team(Some(t), team(n.source))
+                        && (self.bots.get(&s)).is_some_and(|b| {
+                            b.steps
+                                && super::dist_sq(at, n.at) < (n.radius * b.skill.hearing).powi(2)
+                        })
+                })
+            })
+            .map(|n| (n.source, n.at))
+            .collect()
+    }
+
     /// Some bot plays: the games record steps as noises, for the posts'
     /// contact cue (`contact_heard`) whatever `Bot::steps` says.
     pub(crate) fn hears_steps(&self) -> bool {
@@ -211,6 +241,8 @@ impl BotDriver {
             enemy_spawns: _,
             #[cfg(any(test, feature = "testing"))]
             enemy_from_seen,
+            #[cfg(any(test, feature = "testing"))]
+                steps_seen: _,
         } = self;
         for h in re_holders.iter_mut().filter(|h| **h == Some(slot)) {
             *h = None;
@@ -485,9 +517,9 @@ pub(crate) trait BotWorld {
     /// A bot that walked out its plan to an objective's point and comes no
     /// nearer it gives the point up for a while ([`Bot::arrived_goal`]).
     const GIVES_UP_GOALS: bool = false;
-    /// By a ladder's head that a walk leaves down onto a ledge, a fighting
-    /// bot's footwork steps no way a drop that hurts lies
-    /// ([`BotView::brink`]).
+    /// By a ladder's head that a walk leaves down onto a ledge, with an
+    /// enemy in view, no key steps toward a drop that hurts, and a body
+    /// moving that way brakes ([`BotView::brink`]).
     const HOLDS_LADDER_HEADS: bool = true;
     /// What a jump edge adds to a plan's length
     /// ([`crate::nav::Follower::jump_cost`]).
@@ -1652,7 +1684,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     let packs = w.health_packs();
     // Every playing client on a side, by slot, team and feet: who stands
     // nearer a noise than a bot (`team::answers`).
-    let on_side: Vec<(usize, i32, [f32; 3])> = teams
+    let on_side: OnSide = teams
         .iter()
         .enumerate()
         .filter_map(|(slot, &team)| {
@@ -1677,6 +1709,10 @@ fn pass<W: BotWorld>(w: &mut W) {
         .into_iter()
         .filter(|n| w.body(n.source).is_some_and(|b| b.playing))
         .collect();
+    #[cfg(any(test, feature = "testing"))]
+    {
+        w.driver_mut().steps_seen = (steps.clone(), on_side.clone());
+    }
     drop(head);
     let mut views: Vec<(usize, BotView)> = Vec::new();
     let mut fights: Vec<Option<EnemyView>> = Vec::new();
@@ -4974,6 +5010,37 @@ mod tests {
         // With no bot the sound is drained and dropped.
         d.bots.clear();
         assert!(d.objective_noises(vec![([0.0; 3], 3)]).is_empty());
+    }
+
+    /// `test_heard_steps` keeps the steps an enemy bot hearing steps has
+    /// in range, as `heard_step` reads them, and takes them.
+    #[test]
+    fn heard_steps_are_an_enemy_listeners_in_range() {
+        let mut d = BotDriver::default();
+        let mut bot = Bot::new("allies", true, 1);
+        bot.steps = true;
+        let range = crate::bots::sight::HEAR_STEP * bot.skill.hearing;
+        d.bots.insert(5, bot);
+        let mut deaf = Bot::new("allies", true, 1);
+        deaf.steps = false;
+        d.bots.insert(6, deaf);
+        let on_side = vec![
+            (1, TEAM_AXIS, [0.0; 3]),
+            (2, TEAM_ALLIES, [0.0; 3]),
+            (5, TEAM_ALLIES, [0.0; 3]),
+            (6, TEAM_ALLIES, [5000.0, 0.0, 0.0]),
+        ];
+        let at = |x: f32| [x, 0.0, 0.0];
+        let steps = vec![
+            crate::bots::sight::step(at(range - 1.0), 1, false),
+            crate::bots::sight::step(at(range + 1.0), 1, false),
+            // A teammate's step; one by 6's side 6 cannot hear (steps off).
+            crate::bots::sight::step(at(10.0), 2, false),
+            crate::bots::sight::step(at(4990.0), 1, false),
+        ];
+        d.steps_seen = (steps, on_side);
+        assert_eq!(d.test_heard_steps(), vec![(1, at(range - 1.0))]);
+        assert!(d.test_heard_steps().is_empty(), "taken");
     }
 
     /// A plant sound is no goal: not view noise, no team answer, no near
