@@ -18,6 +18,10 @@ pub struct SdProbe {
     pub sites: Vec<[f32; 3]>,
     /// Frags thrown in a retake this round: 0 until a retake reads them.
     pub retake_frags: u32,
+    /// With a bomb down, whether the attackers' deal round it found a
+    /// bomb-line post (`posts::bomb_line`): `None` until that deal runs
+    /// (`Bot::plant_watch` off, or no guard dealt yet).
+    pub bomb_line: Option<bool>,
 }
 
 impl SdProbe {
@@ -40,6 +44,7 @@ impl SdProbe {
             held,
             sites: sites.iter().map(|s| s.stand).collect(),
             retake_frags: 0,
+            bomb_line: None,
         }
     }
 }

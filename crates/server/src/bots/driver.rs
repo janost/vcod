@@ -125,6 +125,9 @@ pub(crate) struct BotDriver {
     /// The round and the time the bomb was first seen down in it
     /// ([`bomb_left`]).
     pub(crate) bomb_down: Option<(u32, i32)>,
+    /// The round and its bombzones' stands, from its last tick with one
+    /// standing ([`keep_sites`]).
+    pub(crate) sd_sites: Option<(u32, Vec<[f32; 3]>)>,
     /// Per bot, the last [`BotView::enemy_from`] dealt, for the tests.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) enemy_from_seen: BTreeMap<usize, Option<[f32; 3]>>,
@@ -144,6 +147,13 @@ pub(crate) struct BotDriver {
 }
 
 impl BotDriver {
+    /// With a bomb down, whether the attackers' deal round it found a
+    /// bomb-line post ([`super::SdProbe::bomb_line`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_bomb_line(&self) -> Option<bool> {
+        self.posts.bomb_line.map(|(_, p)| p.is_some())
+    }
+
     /// The steps (source, where) of the last tick the bots ran that some
     /// bot with [`Bot::steps`] on the other side heard: in its range scaled
     /// by its hearing, as [`super::heard_step`] reads one. Takes them, so a
@@ -208,6 +218,7 @@ impl BotDriver {
             (Hold::Outer, true, false) => "post outer corner",
             (Hold::Outer, true, true) => "post outer corner out",
             (Hold::Circuit, _, _) => "post circuit",
+            (Hold::Line, _, _) => "post bomb-line",
         }
     }
 
@@ -253,6 +264,7 @@ impl BotDriver {
             re_holders,
             enemy_spawns: _,
             bomb_down: _,
+            sd_sites: _,
             #[cfg(any(test, feature = "testing"))]
             enemy_from_seen,
             calls: _,
@@ -960,6 +972,7 @@ fn deal_posts<W: BotWorld>(
                 travel: b.travel && b.team_play,
                 hearing: b.skill.hearing,
                 eyes: b.eyes,
+                plant: b.plant_watch,
             })
         })
         .collect();
@@ -978,6 +991,7 @@ fn deal_posts<W: BotWorld>(
         })
     };
     let graph = w.driver().graph;
+    let sites = keep_sites(&mut w.driver_mut().sd_sites, views, round);
     let mut kept = std::mem::take(&mut w.driver_mut().posts);
     kept.new_tick();
     // A guard listening to a heard step starts no new hop.
@@ -997,14 +1011,55 @@ fn deal_posts<W: BotWorld>(
         (now, round),
         views,
         &wants,
-        (teams, heard, on_side),
+        (teams, heard, on_side, &sites),
     );
     w.driver_mut().posts = kept;
 }
 
+/// The round's bombzone stands: this tick's while any stands, else those
+/// kept from its last tick with one ([`super::SdView::sites`] empties once
+/// a bomb is down). Another round's are forgotten.
+fn keep_sites(
+    kept: &mut Option<(u32, Vec<[f32; 3]>)>,
+    views: &[(usize, BotView)],
+    round: u32,
+) -> Vec<[f32; 3]> {
+    let standing = (views.iter())
+        .filter_map(|(_, v)| v.sd.as_ref())
+        .find(|s| !s.sites.is_empty());
+    if let Some(sd) = standing {
+        let stands = sd.sites.iter().map(|s| s.stand);
+        match kept {
+            Some((r, v)) if *r == round && v.iter().copied().eq(stands.clone()) => {}
+            _ => *kept = Some((round, stands.collect())),
+        }
+    }
+    match kept {
+        Some((r, v)) if *r == round => v.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// Where a retake of the objective at `centre` comes from, as the
+/// attackers know it: the defenders' spawn mean (`enemy_from`), then each
+/// of the round's `sites` but the one nearest `centre`.
+fn retake_sources(enemy_from: Option<[f32; 3]>, sites: &[[f32; 3]], centre: [f32; 3]) -> Vec<Vec3> {
+    let own = (sites.iter().copied())
+        .min_by(|a, b| super::dist_sq(*a, centre).total_cmp(&super::dist_sq(*b, centre)));
+    (enemy_from.into_iter())
+        .chain(sites.iter().copied().filter(|s| Some(*s) != own))
+        .map(Vec3::from)
+        .collect()
+}
+
 /// The teams, noises and playing clients by side that [`deal_posts_in`]
-/// reads of the tick.
-type TickSides<'a> = (&'a [i32], Heard<'a>, &'a [(usize, i32, [f32; 3])]);
+/// reads of the tick, and the round's bombzone stands ([`keep_sites`]).
+type TickSides<'a> = (
+    &'a [i32],
+    Heard<'a>,
+    &'a [(usize, i32, [f32; 3])],
+    &'a [[f32; 3]],
+);
 
 /// [`deal_posts`] past its reads of the world: `kept` dealt over `views`
 /// for `wants` on graph `g` (generation `graph`), `clear` the shot
@@ -1017,7 +1072,7 @@ fn deal_posts_in(
     (now, round): (i32, u32),
     views: &mut [(usize, BotView)],
     wants: &[Want],
-    (teams, heard, on_side): TickSides,
+    (teams, heard, on_side, sites): TickSides,
 ) {
     use super::posts;
     type Groups = Vec<((i32, posts::Key), Vec<(usize, Vec3)>)>;
@@ -1032,6 +1087,11 @@ fn deal_posts_in(
     #[cfg(any(test, feature = "testing"))]
     kept.surveyed.clear();
     let mut surveys: Vec<(posts::Key, std::sync::Arc<posts::Survey>, posts::Anchor)> = Vec::new();
+    if kept.bomb_line.is_some()
+        && !(views.iter()).any(|(_, v)| v.sd.as_ref().is_some_and(|s| s.bomb.is_some()))
+    {
+        kept.bomb_line = None;
+    }
     for want in wants {
         let (slot, team, a) = (want.slot, want.team, want.anchor);
         let key = a.key();
@@ -1112,6 +1172,20 @@ fn deal_posts_in(
         };
         let centre = a.centre();
         let mut posted: Vec<(usize, posts::Post, Option<[f32; 3]>)> = Vec::new();
+        // With `Bot::plant_watch` on, an attacking side's guards round its
+        // planter or its planted bomb watch the ways a retake comes by.
+        let attack = (views.iter().find(|(s, _)| *s == guards[0].0))
+            .and_then(|(_, v)| Some((v.sd.as_ref()?, v.enemy_from)))
+            .filter(|(sd, _)| want.plant && sd.role == super::ObjRole::Attack);
+        let sources =
+            || attack.map_or_else(Vec::new, |(_, from)| retake_sources(from, sites, centre));
+        let covering = attack.is_some_and(|(sd, _)| sd.bomb.is_none() && sd.cover == Some(centre));
+        let cover_from = if covering { sources() } else { Vec::new() };
+        let planted = attack
+            .and_then(|(sd, _)| sd.bomb)
+            .filter(|b| b.origin == centre)
+            .map(|b| (Vec3::from(b.aim), sources()));
+        let mut lined = None;
         let band = match want.hold {
             super::GuardHold::Far => Some(&posts::OUT_BAND),
             super::GuardHold::FarNear => Some(&posts::CTF_NEAR_BAND),
@@ -1149,7 +1223,12 @@ fn deal_posts_in(
                     heard,
                     died: &died,
                 };
-                deal_far(
+                let plant = planted.as_ref().map(|(aim, sources)| PlantDeal {
+                    aim: *aim,
+                    sources,
+                    clear,
+                });
+                lined = deal_far(
                     kept,
                     &tick,
                     views,
@@ -1161,6 +1240,7 @@ fn deal_posts_in(
                     (inner, outer_cover.as_deref().unwrap_or(&outer.posts)),
                     patrol.then_some(&circuit as MakeCircuit),
                     &covered,
+                    plant.as_ref(),
                     &mut posted,
                 );
             }
@@ -1201,6 +1281,16 @@ fn deal_posts_in(
                 .get(&side)
                 .is_some_and(|u| now.wrapping_sub(*u) < 0)
         };
+        // A planter's guards take the retake's sources in turn, by slot.
+        let mut covers: Vec<usize> = Vec::new();
+        if !cover_from.is_empty() {
+            covers.extend(posted.iter().map(|x| x.0));
+            covers.sort_unstable();
+        }
+        let source = |slot: usize| {
+            let i = covers.iter().position(|s| *s == slot)?;
+            Some(cover_from[i % cover_from.len()])
+        };
         for (slot, p, careful) in posted {
             if let Some((_, v)) = views.iter_mut().find(|(s, _)| *s == slot) {
                 let feet = Vec3::from(v.origin);
@@ -1208,16 +1298,22 @@ fn deal_posts_in(
                     && p.lane == posts::NO_LANE
                     && !heard_here
                     && !objective_shown(v, centre);
-                let approach = (v.enemy_from.filter(|_| watches)).and_then(|from| {
+                let from = source(slot).or(v.enemy_from.filter(|_| watches).map(Vec3::from));
+                let approach = from.and_then(|from| {
                     let h = kept.held.get_mut(&slot)?;
                     let r = posts::draw(slot, round, posts::APPROACH_SALT ^ h.since as u32);
                     *h.approach
-                        .get_or_insert_with(|| posts::approach(survey, clear, p.at, from.into(), r))
+                        .get_or_insert_with(|| posts::approach(survey, clear, p.at, from, r))
                 });
                 let h = kept.held.get_mut(&slot);
                 let arms = (cover, patrol);
                 let mut post = guard_post(&p, h, arms, careful, slot, round, feet, now);
                 post.approach = approach.map(Into::into);
+                // The bomb-line guard holds its post's line: no patrol, no step out.
+                if lined == Some(slot) {
+                    post.at = p.at.into();
+                    post.patrol = None;
+                }
                 v.guard_post = Some(post);
             }
         }
@@ -1278,6 +1374,19 @@ struct Want {
     hearing: f32,
     /// `Bot::eyes`: on a post round the objective it watches a way in.
     eyes: bool,
+    /// `Bot::plant_watch`: an attacker covers its planter and its planted
+    /// bomb from the ways a retake comes by.
+    plant: bool,
+}
+
+/// What [`deal_far`] reads of an attacking side's planted bomb under
+/// `Bot::plant_watch`.
+struct PlantDeal<'a> {
+    /// The bomb's aim point ([`super::BombView::aim`]).
+    aim: Vec3,
+    /// Where a retake comes from ([`retake_sources`]).
+    sources: &'a [Vec3],
+    clear: &'a dyn Fn(Vec3, Vec3) -> bool,
 }
 
 /// What [`deal_far`] reads of the tick.
@@ -1458,6 +1567,11 @@ fn contact_heard(
 /// to [`super::posts::SURPLUS_CAP`], walk the circuit it makes
 /// ([`super::posts::deal_circuit`]): those on it already first, then by
 /// slot. It is asked for only when there is such a guard.
+/// With `plant` (an attacking side's planted bomb, `Bot::plant_watch` on)
+/// the outposts go lane by lane in [`super::posts::retake_order`], and the
+/// guard kept near (by the same draw with one guard) holds the
+/// [`super::posts::bomb_line`] post instead, watching the bomb; with none,
+/// it stays near. Returns that guard's slot.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
     kept: &mut super::posts::Posts,
@@ -1471,19 +1585,42 @@ fn deal_far(
     (inner_posts, outer_posts): (&[super::posts::Post], &[super::posts::Post]),
     circuit: Option<MakeCircuit>,
     covered: &dyn Fn(usize, Vec3) -> bool,
+    plant: Option<&PlantDeal>,
     out: &mut Vec<(usize, super::posts::Post, Option<[f32; 3]>)>,
-) {
+) -> Option<usize> {
     use super::posts;
     let (now, round) = (tick.now, tick.round);
     let side = usize::from(team == crate::game::script::TEAM_ALLIES);
-    let near_one = (guards.len() >= 2)
-        .then(|| {
-            guards
-                .iter()
-                .min_by_key(|(s, _)| (posts::draw(*s, round, NEAR_SALT), *s))
-                .map(|(s, _)| *s)
-        })
-        .flatten();
+    let by_draw = || {
+        guards
+            .iter()
+            .min_by_key(|(s, _)| (posts::draw(*s, round, NEAR_SALT), *s))
+            .map(|(s, _)| *s)
+    };
+    let near_one = (guards.len() >= 2).then(by_draw).flatten();
+    let line = plant.and_then(|pd| {
+        let post = match kept.bomb_line {
+            Some((k, p)) if k == key => p,
+            _ => {
+                let p = posts::bomb_line(outer_posts, pd.aim, pd.clear);
+                kept.bomb_line = Some((key, p));
+                p
+            }
+        }?;
+        let look = pd.aim;
+        Some((by_draw()?, posts::Post { look, ..post }))
+    });
+    let lined = line.map(|(s, _)| s);
+    let ordered: Vec<posts::Post>;
+    let outer_posts = match plant {
+        Some(pd) => {
+            let off_line = |p: &&posts::Post| line.is_none_or(|(_, l)| l.at != p.at);
+            let rest: Vec<posts::Post> = outer_posts.iter().filter(off_line).copied().collect();
+            ordered = posts::retake_order(&rest, Vec3::from(centre), pd.sources);
+            &ordered[..]
+        }
+        None => outer_posts,
+    };
     let back = |kept: &posts::Posts, s: usize| {
         kept.collapse
             .get(&s)
@@ -1551,8 +1688,8 @@ fn deal_far(
         }
     }
     type Guards = Vec<(usize, Vec3)>;
-    let (inner, mut outside): (Guards, Guards) = guards
-        .iter()
+    let (inner, mut outside): (Guards, Guards) = (guards.iter())
+        .filter(|(s, _)| Some(*s) != lined)
         .partition(|(s, _)| Some(*s) == near_one || back(kept, *s));
     let ckey = posts::circuit_key(key);
     let mut circling = Guards::new();
@@ -1606,6 +1743,7 @@ fn deal_far(
         outer_posts,
         &posts::Rules {
             patrol,
+            ranked: plant.is_some(),
             ..posts::OUTER
         },
         okey,
@@ -1621,6 +1759,27 @@ fn deal_far(
     for (slot, p) in posts::deal_circuit(c, ckey, &circling, &mut kept.held, now, round, covered) {
         out.push((slot, p, None));
     }
+    // The bomb-line guard's one post, dealt again each time its hold ends.
+    if let Some((slot, post)) = line {
+        let on = guards
+            .iter()
+            .filter(|(s, _)| *s == slot)
+            .copied()
+            .collect::<Vec<_>>();
+        for (slot, p) in posts::assign_by(
+            &[post],
+            &posts::OUTER,
+            posts::line_key(key),
+            &on,
+            &mut kept.held,
+            now,
+            round,
+            covered,
+        ) {
+            out.push((slot, p, None));
+        }
+    }
+    lined
 }
 
 /// Makes or fetches the circuit of the posts round an objective
@@ -4447,6 +4606,7 @@ mod tests {
                     travel: false,
                     hearing: 1.0,
                     eyes: false,
+                    plant: false,
                 })
                 .collect();
             Spread { g, anchors, wants }
@@ -4474,7 +4634,7 @@ mod tests {
                 (now, 1),
                 &mut views,
                 &self.wants,
-                (&teams, Heard::default(), &[]),
+                (&teams, Heard::default(), &[], &[]),
             );
             (views.iter())
                 .filter(|(_, v)| v.guard_post.is_some())
@@ -4593,6 +4753,7 @@ mod tests {
                 travel: false,
                 hearing: 1.0,
                 eyes: false,
+                plant: false,
             })
             .collect();
         let asked = std::cell::Cell::new(0);
@@ -4623,6 +4784,7 @@ mod tests {
                     (&inner, &outer),
                     c.map(|_| &make as MakeCircuit),
                     &open,
+                    None,
                     &mut out,
                 );
                 out.len()
@@ -5160,6 +5322,7 @@ mod tests {
                 (&[], &outer.posts),
                 None,
                 &|_, _| false,
+                None,
                 &mut out,
             );
             kept.held[&3].burnt.map(|(p, _)| p)
@@ -5256,6 +5419,7 @@ mod tests {
                 travel: false,
                 hearing: self.hearing,
                 eyes: false,
+                plant: false,
             };
             let tick = Tick {
                 now: 1000,
@@ -5432,6 +5596,7 @@ mod tests {
             travel: false,
             hearing: 1.0,
             eyes: false,
+            plant: false,
         };
         let guards = [(1, Vec3::new(0.0, -400.0, 0.0))];
         let mut v = BotView {
@@ -5499,6 +5664,9 @@ mod tests {
         wants: Vec<Want>,
         views: Vec<(usize, BotView)>,
         teams: Vec<i32>,
+        /// The round's bombzone stands ([`keep_sites`]).
+        sites: Vec<[f32; 3]>,
+        clear: fn(Vec3, Vec3) -> bool,
     }
 
     impl Approach {
@@ -5539,6 +5707,7 @@ mod tests {
                     travel: false,
                     hearing: 1.0,
                     eyes,
+                    plant: false,
                 })
                 .collect();
             let views = (0..eyes.len())
@@ -5559,6 +5728,8 @@ mod tests {
                 wants,
                 views,
                 teams,
+                sites: Vec::new(),
+                clear: |_, _| true,
             }
         }
 
@@ -5576,7 +5747,7 @@ mod tests {
             deal_posts_in(
                 kept,
                 (1, &self.g),
-                &|_, _| true,
+                &self.clear,
                 &|_, _| false,
                 (now, 1),
                 &mut self.views,
@@ -5588,6 +5759,7 @@ mod tests {
                         ..Heard::default()
                     },
                     &[],
+                    &self.sites,
                 ),
             );
         }
@@ -5685,6 +5857,180 @@ mod tests {
             }
         }
         assert!(near > 0 && out > 0, "{near} near, {out} out");
+    }
+
+    /// The other site, west of the ring's origin; the defenders spawn east
+    /// ([`Approach`]'s `enemy_from`).
+    const OTHER_SITE: [f32; 3] = [-3000.0, 0.0, 0.0];
+    /// The bomb planted at the ring's origin, and its aim point.
+    const BOMB: crate::bots::BombView = crate::bots::BombView {
+        origin: [0.0; 3],
+        aim: [0.0, 0.0, 10.0],
+    };
+
+    /// `a`'s guards attack with `PLANT` on as `plant` says: covering a
+    /// planter at the origin, or with the bomb down there.
+    fn attacking(a: &mut Approach, plant: bool, bomb: bool) {
+        for w in a.wants.iter_mut() {
+            w.plant = plant;
+        }
+        for (_, v) in a.views.iter_mut() {
+            sd_site(v);
+            let sd = v.sd.as_mut().unwrap();
+            sd.role = crate::bots::ObjRole::Attack;
+            if bomb {
+                (sd.sites, sd.bomb) = (Vec::new(), Some(BOMB));
+            } else {
+                sd.cover = Some([0.0; 3]);
+            }
+        }
+        a.sites = vec![[0.0; 3], OTHER_SITE];
+    }
+
+    /// The degrees between the bearings from `at` to `p` and to `to`.
+    fn off_bearing(at: Vec3, p: Vec3, to: Vec3) -> f32 {
+        let (d, t) = ((p - at).truncate(), (to - at).truncate());
+        d.perp_dot(t).atan2(d.dot(t)).abs().to_degrees()
+    }
+
+    /// Round a planter, the first guard by slot watches the way in nearest
+    /// the defenders' spawn, the second the one nearest the other site,
+    /// eyes off. The planter killed ends the cover: the look is the post's.
+    #[test]
+    fn the_planters_cover_watches_the_retake_sources_in_turn() {
+        let mut a = Approach::new(&[false, false], crate::bots::GuardHold::Near);
+        attacking(&mut a, true, false);
+        let mut kept = posts::Posts::default();
+        a.deal(&mut kept, 0, None);
+        let ways = kept.surveyed[&0].ways.clone();
+        for (slot, from) in [
+            (0, Vec3::new(3000.0, 0.0, 0.0)),
+            (1, Vec3::from(OTHER_SITE)),
+        ] {
+            let p = a.post(slot);
+            let at = Vec3::from(p.at);
+            let way = Vec3::from(p.approach.expect("a way in"));
+            let best = (ways.iter())
+                .map(|w| off_bearing(at, *w, from))
+                .fold(f32::MAX, f32::min);
+            assert!(ways.contains(&way), "slot {slot}: {way}");
+            assert!(
+                off_bearing(at, way, from) <= best + posts::APPROACH_TIE_DEG,
+                "slot {slot}"
+            );
+            assert!(off_bearing(at, way, from) < 90.0, "slot {slot}");
+        }
+        for (_, v) in a.views.iter_mut() {
+            v.sd.as_mut().unwrap().cover = None;
+        }
+        a.deal(&mut kept, 50, None);
+        assert_eq!((a.post(0).approach, a.post(1).approach), (None, None));
+    }
+
+    /// The bombzones kept from the last tick one stood carry past the
+    /// plant, and a new round forgets them.
+    #[test]
+    fn the_sites_are_kept_past_the_plant() {
+        let mut views = vec![(0, BotView::default())];
+        sd_site(&mut views[0].1);
+        let mut kept = None;
+        assert_eq!(keep_sites(&mut kept, &views, 3), [[0.0; 3]]);
+        let sd = views[0].1.sd.as_mut().unwrap();
+        (sd.sites, sd.bomb) = (Vec::new(), Some(BOMB));
+        assert_eq!(keep_sites(&mut kept, &views, 3), [[0.0; 3]], "bomb down");
+        assert!(keep_sites(&mut kept, &views, 4).is_empty(), "next round");
+        assert_eq!(
+            retake_sources(
+                Some([1.0, 0.0, 0.0]),
+                &[[0.0; 3], OTHER_SITE],
+                [5.0, 0.0, 0.0]
+            ),
+            [Vec3::X, Vec3::from(OTHER_SITE)]
+        );
+    }
+
+    /// With the bomb down, the guard kept near by the draw holds the
+    /// outpost with a line to it, watching its aim point and not
+    /// patrolling; the others hold outposts.
+    #[test]
+    fn the_near_guard_holds_the_bomb_line() {
+        let mut a = Approach::new(&[false; 3], crate::bots::GuardHold::Far);
+        attacking(&mut a, true, true);
+        let mut kept = posts::Posts::default();
+        for now in (0..500).step_by(50) {
+            a.deal(&mut kept, now, None);
+        }
+        let near = (0..3)
+            .min_by_key(|s| (posts::draw(*s, 1, NEAR_SALT), *s))
+            .unwrap();
+        let h = kept.held[&near];
+        assert_eq!(h.key.hold(), posts::Hold::Line);
+        let (p, d) = (a.post(near), h.post.at.distance(BOMB.aim.into()));
+        assert!(
+            (posts::BOMB_LINE_NEAR..=posts::BOMB_LINE_FAR).contains(&d),
+            "{d}"
+        );
+        assert_eq!(
+            (p.look, p.at, p.patrol),
+            (BOMB.aim, h.post.at.to_array(), None)
+        );
+        assert!(
+            kept.bomb_line
+                .is_some_and(|(_, p)| p.is_some_and(|p| p.at == h.post.at))
+        );
+        for s in (0..3).filter(|s| *s != near) {
+            assert_eq!(kept.held[&s].key.hold(), posts::Hold::Outer, "slot {s}");
+        }
+    }
+
+    /// No outpost with a line to the bomb: none is dealt, the near guard
+    /// keeps its post round it and the others their lanes.
+    #[test]
+    fn no_bomb_line_post_leaves_the_guards_on_lanes() {
+        let mut a = Approach::new(&[false; 3], crate::bots::GuardHold::Far);
+        attacking(&mut a, true, true);
+        a.clear = |_, b| b != Vec3::from(BOMB.aim);
+        let mut kept = posts::Posts::default();
+        for now in (0..500).step_by(50) {
+            a.deal(&mut kept, now, None);
+        }
+        assert_eq!(kept.bomb_line.map(|(_, p)| p), Some(None));
+        let holds: Vec<posts::Hold> = (0..3).map(|s| kept.held[&s].key.hold()).collect();
+        assert!(!holds.contains(&posts::Hold::Line), "{holds:?}");
+        assert!(holds.contains(&posts::Hold::Inner) && holds.contains(&posts::Hold::Outer));
+        // The bomb gone, the search is forgotten.
+        for (_, v) in a.views.iter_mut() {
+            v.sd.as_mut().unwrap().bomb = None;
+        }
+        a.deal(&mut kept, 550, None);
+        assert_eq!(kept.bomb_line, None);
+    }
+
+    /// With `Bot::plant_watch` off, an attacker's guards round a planter
+    /// and round the bomb are dealt as with no S&D state at all.
+    #[test]
+    fn plant_watch_off_is_todays_deal() {
+        for (hold, bomb) in [
+            (crate::bots::GuardHold::Near, false),
+            (crate::bots::GuardHold::Far, true),
+        ] {
+            let deal = |sd: bool| {
+                let mut a = Approach::new(&[false; 3], hold);
+                if sd {
+                    attacking(&mut a, false, bomb);
+                }
+                let mut kept = posts::Posts::default();
+                for now in (0..500).step_by(50) {
+                    a.deal(&mut kept, now, None);
+                }
+                let posts: Vec<_> = (0..3).map(|s| a.views[s].1.guard_post).collect();
+                let held: Vec<_> = (kept.held.values()).map(|h| (h.key, h.post)).collect();
+                (posts, held, kept.bomb_line)
+            };
+            let (off, bare) = (deal(true), deal(false));
+            assert_eq!(off, bare, "{hold:?}");
+            assert!(off.0.iter().all(Option::is_some));
+        }
     }
 
     /// The bomb's time left counts down from the tick the driver first sees

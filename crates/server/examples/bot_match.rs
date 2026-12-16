@@ -54,10 +54,10 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=` and `FOLLOW=` turn on rules
-//! that are off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `FOLLOW=` and `PLANT=` turn
+//! on rules that are off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
 //! set to `none` (`STEPS=` is off on CoD4 unless set). `RETAKE=`,
-//! `PLANT=`, `PUSH=` and `QUIET=`, and `PUSH=`'s parts `PUSH_ENTRY=` and
+//! `PUSH=` and `QUIET=`, and `PUSH=`'s parts `PUSH_ENTRY=` and
 //! `PUSH_AIM=`, are declared and read by no bot yet.
 //! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
 //! by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead of by team.
@@ -435,7 +435,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "PLANT",
         "off",
         Kind::Arm,
-        "off unless set; no bot reads it yet",
+        "S&D attackers cover the planter and the bomb from the retake's ways; off unless set",
     ),
     (
         "PUSH",
@@ -1175,9 +1175,10 @@ type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms off by default until their flip, and the brain flag each sets
 /// on CoD2 and CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 2] = [
+const OFF_ARMS: [(&str, SetFlag); 3] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
+    ("PLANT", |b, on| b.plant_watch = on),
 ];
 
 /// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
@@ -2035,6 +2036,10 @@ impl SdRoles {
             r.sites.clone_from(&p.sites);
         }
         r.retake_frags = r.retake_frags.max(p.retake_frags);
+        // Once a planted round: the attackers' deal found no bomb-line post.
+        if p.bomb_line == Some(false) {
+            r.counts.no_bomb_line = 1;
+        }
         let Some(att) = r.attackers else {
             return;
         };
@@ -3821,7 +3826,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 steps,
                 eyes,
                 follow,
-                // Declared, read by no bot yet.
+                // RETAKE, PUSH and QUIET: declared, read by no bot yet.
+                _,
+                plant,
                 ..,
             ] = o.arms;
             if cover != Arm::All {
@@ -3901,6 +3908,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // Answering a player's "Follow me", off until its flip.
             if given("FOLLOW") {
                 sv.test_bot_follow(slot, follow.on(team, seed));
+            }
+            // Planter cover and post-plant guards, off until their flip.
+            if given("PLANT") {
+                sv.test_bot_plant_watch(slot, plant.on(team, seed));
             }
             // The cover deal, the near-miss reaction, patrol and hearing
             // steps: on unless set.
@@ -8316,6 +8327,7 @@ mod sd_roles {
             held: held.to_vec(),
             sites: if bomb.is_some() { vec![] } else { vec![SITE] },
             retake_frags: 0,
+            bomb_line: None,
         }
     }
 
@@ -8549,6 +8561,30 @@ mod sd_roles {
         // On both sides, an arm keys no line.
         let arms = super::MatchArms::read(|k| (k == "RETAKE").then(|| "all".into()));
         assert_eq!(arms.key(1, "axis", false, 1), "axis");
+    }
+
+    /// A planted round whose deal found no bomb-line post counts once.
+    #[test]
+    fn no_bomb_line_counts_once_a_planted_round() {
+        let mut r = SdRoles::new(false);
+        let b = bodies();
+        let lined = |bomb_line| SdProbe {
+            bomb_line,
+            ..probe(AXIS, Some(SITE), &[])
+        };
+        r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+        for t in 1..4 {
+            r.step(t, Some(&lined(Some(false))), &b, no_line);
+        }
+        r.won("axis");
+        r.restart(false, team_key);
+        r.step(10, Some(&lined(Some(true))), &b, no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert_eq!(
+            line(&r, "axis", "plant-guard"),
+            "mp_x seed 1 axis: sd plant-guard plants 2 no-bomb-line 1"
+        );
     }
 
     #[test]

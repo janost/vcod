@@ -812,6 +812,15 @@ impl Server {
         }
     }
 
+    /// Test-facing: an attacker's planter cover and post-plant guards on or
+    /// off for one bot (`Bot::plant_watch`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_plant_watch(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.plant_watch = on;
+        }
+    }
+
     /// Test-facing: the cover deal for a bot's side of guards (`Bot::posts`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_posts(&mut self, slot: usize, on: bool) {
@@ -1041,9 +1050,9 @@ impl Server {
             let playing = sim.pm_type == crate::spectate::PmType::Normal && !sim.dead;
             (playing && sim.link_to.is_some()).then(|| (slot, sim.ps.origin.into()))
         });
-        Some(crate::bots::SdProbe::read(
-            attackers, &sd.sites, sd.bomb, linked,
-        ))
+        let mut probe = crate::bots::SdProbe::read(attackers, &sd.sites, sd.bomb, linked);
+        probe.bomb_line = self.game.module.driver.test_bomb_line();
+        Some(probe)
     }
 
     /// Test-facing: the heard point of the step look the bot in `slot`

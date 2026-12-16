@@ -1047,7 +1047,9 @@ impl Cod2Bots {
             "allies" => TEAM_ALLIES,
             _ => 0,
         };
-        Some(super::SdProbe::read(attackers, &sites, bomb, linked))
+        let mut probe = super::SdProbe::read(attackers, &sites, bomb, linked);
+        probe.bomb_line = self.driver.test_bomb_line();
+        Some(probe)
     }
 
     /// Whether the segment `a` to `b` passes through a smoke cloud thick
