@@ -293,7 +293,8 @@ after '<word>' keyword in sv_mapRotation` and restarts the map. 1.1 and
 `--bots <n> [--bots-peaceful]`, rcon's `addbot`, `removebot` and
 `listbots`, and the `vc_bot_*` cvars (`vc_bot_minplayers`,
 `vc_bot_autobalance`, `vc_bot_shoot`, `vc_bot_names`, `vc_bot_skill` (a decimal from 0 to 3),
-`vc_bot_retreat`, `vc_bot_vehicles`, UO only) work alike on all four
+`vc_bot_retreat`, `vc_bot_follow` (bots answer a player's "Follow me";
+not on CoD4 yet), `vc_bot_vehicles`, UO only) work alike on all four
 games. The guide is [bots.md](bots.md).
 
 ### Other cvars

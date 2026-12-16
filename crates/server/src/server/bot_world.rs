@@ -1353,6 +1353,10 @@ impl crate::bots::driver::BotWorld for Server {
         noises
     }
 
+    fn take_calls(&mut self) -> Vec<(usize, crate::game::builtins::sound::QuickCall, i32)> {
+        (self.game.module.script.as_mut()).map_or_else(Vec::new, |rt| rt.take_quick_calls())
+    }
+
     fn manage(&mut self) {
         bot_admin::manage(self);
     }
@@ -1502,6 +1506,7 @@ impl crate::bots::driver::BotWorld for Server {
         Some(crate::bots::driver::Body {
             origin: sim.ps.origin,
             velocity: sim.ps.velocity,
+            yaw: sim.view_angles()[1],
             playing: sim.playing(),
             on_ground: sim.ps.on_ground,
             on_ladder: sim.ps.on_ladder,

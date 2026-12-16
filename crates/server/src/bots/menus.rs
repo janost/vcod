@@ -112,6 +112,7 @@ impl Bot {
         self.step_look = None;
         self.openings = Default::default();
         self.side_ahead = None;
+        self.escort_turned = false;
     }
 }
 

@@ -278,6 +278,10 @@ impl BotWorld for Cod2Server {
         }
     }
 
+    fn take_calls(&mut self) -> Vec<(usize, crate::game::builtins::sound::QuickCall, i32)> {
+        (self.game.level.as_mut()).map_or_else(Vec::new, |l| l.rt.take_quick_calls())
+    }
+
     /// The admin pass ran ahead of the driver (`step_bots`): here the bots
     /// enter and read their commands.
     fn manage(&mut self) {

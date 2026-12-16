@@ -10,7 +10,8 @@ use vcod_common::net::msg::UserCmd;
 use crate::nav::{Creases, Follower, NavGraph, NavJob};
 use crate::world::World;
 
-use super::{Bot, BotView, EnemyView, Goal, Noise, NoiseKind, Respawn, SeatView};
+use super::{Bot, BotView, EnemyView, FollowView, Goal, Noise, NoiseKind, Respawn, SeatView};
+use crate::game::builtins::sound::QuickCall;
 
 mod ctf;
 pub(crate) mod par;
@@ -124,6 +125,15 @@ pub(crate) struct BotDriver {
     /// Per bot, the last [`BotView::enemy_from`] dealt, for the tests.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) enemy_from_seen: BTreeMap<usize, Option<[f32; 3]>>,
+    /// The quick messages players played since the last tick
+    /// ([`BotWorld::take_calls`]): the caller's slot, the message and the
+    /// level time.
+    pub(crate) calls: Vec<(usize, QuickCall, i32)>,
+    /// Per escort, the "Follow me" it answers ([`deal_follow`]).
+    pub(crate) follows: BTreeMap<usize, Follow>,
+    /// Escorts whose "Yes sir" waits for the yell gate, and until when
+    /// (the game's clock) it is still sent ([`yes_due`]).
+    pub(crate) yes: Vec<(usize, i32)>,
     /// The last tick's steps and the clients then on a side, as
     /// [`sense`] read them, for the tests ([`Self::test_heard_steps`]).
     #[cfg(any(test, feature = "testing"))]
@@ -241,6 +251,9 @@ impl BotDriver {
             enemy_spawns: _,
             #[cfg(any(test, feature = "testing"))]
             enemy_from_seen,
+            calls: _,
+            follows,
+            yes,
             #[cfg(any(test, feature = "testing"))]
                 steps_seen: _,
         } = self;
@@ -257,6 +270,8 @@ impl BotDriver {
         giving.remove(&slot);
         yells.forget(slot);
         posts.forget(slot);
+        follows.remove(&slot);
+        yes.retain(|y| y.0 != slot);
         #[cfg(any(test, feature = "testing"))]
         enemy_from_seen.remove(&slot);
     }
@@ -359,6 +374,8 @@ impl BotDriver {
 pub(crate) struct Body {
     pub(crate) origin: Vec3,
     pub(crate) velocity: Vec3,
+    /// The view's yaw, degrees: a teammate's model shows where he faces.
+    pub(crate) yaw: f32,
     /// In the world and alive (`PM_NORMAL`, not dead).
     pub(crate) playing: bool,
     pub(crate) on_ground: bool,
@@ -548,6 +565,12 @@ pub(crate) trait BotWorld {
 
     /// The shots and blasts since the last tick, in sim order.
     fn take_noises(&mut self) -> Vec<Noise>;
+    /// The quick messages the bots read that players played since the last
+    /// tick ([`crate::game::builtins::sound::QUICK_ALIASES`]); none by
+    /// default (CoD4's bots answer none).
+    fn take_calls(&mut self) -> Vec<(usize, QuickCall, i32)> {
+        Vec::new()
+    }
     /// The bot admin's pass (`crate::server::bot_admin::manage`).
     fn manage(&mut self);
     /// The tick found no bot after [`Self::manage`].
@@ -1666,6 +1689,7 @@ pub(crate) fn step<W: BotWorld>(w: &mut W) {
 /// [`step`] under the driver's trials.
 fn pass<W: BotWorld>(w: &mut W) {
     let noises = w.take_noises();
+    w.driver_mut().calls = w.take_calls();
     let p = crate::tick_profile::phase("bots/manage");
     w.manage();
     drop(p);
@@ -1780,6 +1804,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     deal_squads(&w.driver().bots, &mut views, &teams, round);
     deal_hot(w, &mut views, &teams);
     deal_enemy_from(w, &mut views, &teams);
+    deal_follow(w, &mut views, &teams);
     // A `ctf` flag's guards on its carrier's way out, before the posts read their targets.
     if views
         .iter()
@@ -2125,6 +2150,262 @@ fn yell<W: BotWorld>(
         if let Some(row) = w.driver_mut().yells.pass(slot, team, y, now) {
             replies.push((slot, format!("mr {sid} {menu} {row}")));
         }
+    }
+    if w.driver().yes.is_empty() {
+        return;
+    }
+    let Some(menu) = w.menu_index(super::yell::Yell::Yes.menu()) else {
+        w.driver_mut().yes.clear();
+        return;
+    };
+    let d = w.driver_mut();
+    for (slot, row) in yes_due(&mut d.yes, &mut d.yells, &playing, teams, now) {
+        replies.push((slot, format!("mr {sid} {menu} {row}")));
+    }
+}
+
+/// The escorts' "Yes sir" rows the gate passes at `now`, off `yes`: each
+/// waits for a playing body and the gate's quiet, and is dropped once its
+/// time runs out.
+fn yes_due(
+    yes: &mut Vec<(usize, i32)>,
+    gate: &mut super::yell::Gate,
+    playing: &[bool],
+    teams: &[i32],
+    now: i32,
+) -> Vec<(usize, u8)> {
+    let mut out = Vec::new();
+    yes.retain(|&(slot, until)| {
+        if now.wrapping_sub(until) >= 0 {
+            return false;
+        }
+        if !playing.get(slot).copied().unwrap_or(false) {
+            return true;
+        }
+        let team = teams.get(slot).copied().unwrap_or_default();
+        match gate.pass(slot, team, super::yell::Yell::Yes, now) {
+            Some(row) => {
+                out.push((slot, row));
+                false
+            }
+            None => true,
+        }
+    });
+    out
+}
+
+/// A "Follow me" draws escorts from among the caller's bot teammates
+/// within this of him, units, and an escort leaves him past
+/// [`FOLLOW_LOST`] ([`deal_follow`]).
+const FOLLOW_NEAR: f32 = 1500.0;
+const FOLLOW_LOST: f32 = 2000.0;
+/// A side with this many living bots sends two escorts, else one.
+const FOLLOW_PAIR: usize = 4;
+/// How long an escort lasts, ms, drawn off the leader and the call.
+const FOLLOW_MS: (i32, i32) = (45_000, 90_000);
+/// How far behind the leader an escort keeps, units, drawn per escort.
+const FOLLOW_DIST: (u32, u32) = (150, 350);
+/// Escort 0 keeps this many degrees left of straight behind the leader,
+/// escort 1 as many right.
+const FOLLOW_SPREAD_DEG: f32 = 20.0;
+/// A pair watches this many degrees either side of straight behind the
+/// leader's view; a lone escort draws its watch within it.
+const FOLLOW_WATCH_DEG: u32 = 45;
+/// A lone escort draws its watch again this often, ms.
+const FOLLOW_REDRAW_MS: (i32, i32) = (2000, 4000);
+/// A leader faster than this across, units/s, heads where he runs; slower,
+/// where he looks, and still ([`FollowView::moving`]).
+const FOLLOW_MOVING: f32 = 60.0;
+/// How long the first escort's "Yes sir" waits for the yell gate, ms.
+const FOLLOW_YES_MS: i32 = 3000;
+/// Salts the escort's draws apart from the other `posts::draw`s.
+const FOLLOW_SALT: [u32; 4] = [0x666f_6c00, 0x666f_6c01, 0x666f_6c02, 0x666f_6c03];
+
+/// One bot's escort of a player who called "Follow me" ([`deal_follow`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Follow {
+    leader: usize,
+    /// The side both played when it was dealt.
+    team: i32,
+    /// 0 or 1: which shoulder it keeps.
+    k: usize,
+    /// How far behind the leader it keeps.
+    dist: f32,
+    /// When it ends, the game's clock, and the round it was dealt in.
+    until: i32,
+    round: i32,
+    /// A lone escort's watch off straight behind, degrees, and when it is
+    /// drawn again.
+    off: f32,
+    redraw: i32,
+}
+
+/// [`BotView::follow`] for the bots escorting a player who called "Follow
+/// me", dealt once a tick after the roles, while a call or an escort is
+/// live.
+fn deal_follow<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
+    let d = w.driver();
+    if d.follows.is_empty() && !d.calls.iter().any(|c| c.1 == QuickCall::FollowMe) {
+        return;
+    }
+    let (now, round) = (w.now(), w.server_id());
+    let bodies: Vec<Option<Body>> = (0..teams.len()).map(|s| w.body(s)).collect();
+    let body = |s: usize| bodies.get(s).copied().flatten();
+    let BotDriver {
+        bots,
+        calls,
+        follows,
+        yes,
+        ..
+    } = w.driver_mut();
+    follow_in(follows, yes, bots, calls, &body, views, teams, (now, round));
+}
+
+/// [`deal_follow`] past its reads of the game: `follows` kept and dealt
+/// over `views` for `calls`, `body` each slot's, `now` the game's clock
+/// and `round` its `sv_serverid`. A call from a bot, a dead player, a
+/// spectator or a player on neither side draws none.
+fn follow_in(
+    follows: &mut BTreeMap<usize, Follow>,
+    yes: &mut Vec<(usize, i32)>,
+    bots: &BTreeMap<usize, Bot>,
+    calls: &[(usize, QuickCall, i32)],
+    body: &dyn Fn(usize) -> Option<Body>,
+    views: &mut [(usize, BotView)],
+    teams: &[i32],
+    (now, round): (i32, i32),
+) {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    // A player playing on `team`, not a bot.
+    let leads = |s: usize, team: i32| {
+        !bots.contains_key(&s) && teams.get(s) == Some(&team) && body(s).is_some_and(|b| b.playing)
+    };
+    // Held at a plant or defuse, the S&D lead with a bomb down, or carrying.
+    let busy = |v: &BotView, b: &Bot| {
+        v.linked || b.carrying(v) || v.sd.as_ref().is_some_and(|sd| sd.lead && sd.bomb.is_some())
+    };
+    let view = |views: &[(usize, BotView)], s: usize| views.iter().position(|v| v.0 == s);
+    follows.retain(|&s, f| {
+        let (Some(i), Some(b)) = (view(views, s), bots.get(&s)) else {
+            return false;
+        };
+        let v = &views[i].1;
+        let near = body(f.leader).is_some_and(|l| {
+            super::dist_sq(l.origin.into(), v.origin) <= FOLLOW_LOST * FOLLOW_LOST
+        });
+        f.round == round
+            && now.wrapping_sub(f.until) < 0
+            && b.follow
+            && v.playing
+            && !v.dead
+            && teams.get(s) == Some(&f.team)
+            && !busy(v, b)
+            && leads(f.leader, f.team)
+            && near
+    });
+    yes.retain(|y| follows.contains_key(&y.0));
+    for &(caller, kind, t) in calls {
+        let Some(&team) = teams.get(caller) else {
+            continue;
+        };
+        if kind != QuickCall::FollowMe
+            || !(team == TEAM_AXIS || team == TEAM_ALLIES)
+            || !leads(caller, team)
+        {
+            continue;
+        }
+        let span = (FOLLOW_MS.1 - FOLLOW_MS.0 + 1) as u64;
+        let draw = super::posts::draw(caller, t as u32, FOLLOW_SALT[0]);
+        let until = now.wrapping_add(FOLLOW_MS.0 + (draw % span) as i32);
+        let mut renewed = false;
+        for f in follows.values_mut().filter(|f| f.leader == caller) {
+            f.until = until;
+            renewed = true;
+        }
+        if renewed {
+            continue;
+        }
+        let Some(feet) = body(caller).map(|b| b.origin) else {
+            continue;
+        };
+        let living = |v: &BotView| v.playing && !v.dead;
+        let side = (views.iter())
+            .filter(|(s, v)| teams.get(*s) == Some(&team) && living(v))
+            .count();
+        let want = if side >= FOLLOW_PAIR { 2 } else { 1 };
+        let mut free: Vec<(f32, usize)> = (views.iter())
+            .filter(|(s, v)| {
+                teams.get(*s) == Some(&team)
+                    && living(v)
+                    && !follows.contains_key(s)
+                    && bots.get(s).is_some_and(|b| b.follow && !busy(v, b))
+            })
+            .map(|(s, v)| (feet.distance_squared(Vec3::from(v.origin)), *s))
+            .filter(|(d, _)| *d < FOLLOW_NEAR * FOLLOW_NEAR)
+            .collect();
+        free.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let (lo, hi) = FOLLOW_DIST;
+        for (k, &(_, s)) in free.iter().take(want).enumerate() {
+            let d = super::posts::draw(s, t as u32, FOLLOW_SALT[1] ^ caller as u32);
+            follows.insert(
+                s,
+                Follow {
+                    leader: caller,
+                    team,
+                    k,
+                    dist: (lo + (d % u64::from(hi - lo + 1)) as u32) as f32,
+                    until,
+                    round,
+                    off: 0.0,
+                    redraw: now,
+                },
+            );
+            if k == 0 {
+                yes.push((s, now.wrapping_add(FOLLOW_YES_MS)));
+            }
+        }
+    }
+    let tick = (now / crate::server::FRAME_MS) as u32;
+    let leaders: Vec<usize> = follows.values().map(|f| f.leader).collect();
+    for (&s, f) in follows.iter_mut() {
+        let (Some(l), Some(i)) = (body(f.leader), view(views, s)) else {
+            continue;
+        };
+        let moving = l.velocity.truncate().length() > FOLLOW_MOVING;
+        let heading = match moving {
+            true => l.velocity.y.atan2(l.velocity.x).to_degrees(),
+            false => l.yaw,
+        };
+        let turn = if f.k == 0 {
+            FOLLOW_SPREAD_DEG
+        } else {
+            -FOLLOW_SPREAD_DEG
+        };
+        let (sin, cos) = (heading + 180.0 - turn).to_radians().sin_cos();
+        let behind = l.origin + Vec3::new(cos, sin, 0.0) * f.dist;
+        let off = if leaders.iter().filter(|x| **x == f.leader).count() > 1 {
+            if f.k == 0 {
+                FOLLOW_WATCH_DEG as f32
+            } else {
+                -(FOLLOW_WATCH_DEG as f32)
+            }
+        } else {
+            if now.wrapping_sub(f.redraw) >= 0 {
+                let w = FOLLOW_WATCH_DEG;
+                let d = super::posts::draw(s, tick, FOLLOW_SALT[2]);
+                f.off = (d % u64::from(2 * w + 1)) as f32 - w as f32;
+                let (lo, hi) = FOLLOW_REDRAW_MS;
+                let d = super::posts::draw(s, tick, FOLLOW_SALT[3]);
+                f.redraw = now.wrapping_add(lo + (d % (hi - lo + 1) as u64) as i32);
+            }
+            f.off
+        };
+        views[i].1.follow = Some(FollowView {
+            leader: f.leader,
+            behind: behind.into(),
+            watch_yaw: (l.yaw + 180.0 + off).rem_euclid(360.0),
+            moving,
+        });
     }
 }
 
@@ -3629,6 +3910,9 @@ mod tests {
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use crate::nav::Footing;
 
+    /// A named change to a scene, for a table of cases.
+    type Case<T> = (&'static str, fn(&mut T));
+
     /// The foot of CoD4 mp_carentan's wall lies 17 flat from the landing
     /// over it, 43 under: not landed, so the bot runs on into the wall. On
     /// top it is.
@@ -3692,6 +3976,7 @@ mod tests {
             playing: true,
             on_ground: true,
             on_ladder: false,
+            yaw: 0.0,
         };
         // The guard at rest or just stopped; the teammate's last
         // `REST_TICKS` origins `pace` apart, up to where he stands, and
@@ -3802,6 +4087,7 @@ mod tests {
             playing: true,
             on_ground: true,
             on_ladder: false,
+            yaw: 0.0,
         };
         let body = |s: usize| [Some(at(guard)), Some(at(mate))][s];
         let none = BTreeMap::new();
@@ -3830,6 +4116,7 @@ mod tests {
             playing: true,
             on_ground: true,
             on_ladder: false,
+            yaw: 0.0,
         };
         let k = Giving {
             spot,
@@ -3904,6 +4191,7 @@ mod tests {
             playing: true,
             on_ground: true,
             on_ladder: false,
+            yaw: 0.0,
         };
         let mate = [(1, there, Vec3::new(51.0, 0.0, 0.0))];
         let mut rested = BTreeMap::from([(0, Rest::default()), (1, Rest::default())]);
@@ -4414,6 +4702,7 @@ mod tests {
             playing: true,
             on_ground: true,
             on_ladder: false,
+            yaw: 0.0,
         };
         let teams = [TEAM_ALLIES, TEAM_ALLIES];
         let mate = [(1, Vec3::new(48.0, 0.0, 0.0), Vec3::ZERO)];
@@ -4493,6 +4782,7 @@ mod tests {
             playing: true,
             on_ground: true,
             on_ladder: false,
+            yaw: 0.0,
         };
         let teams = [TEAM_ALLIES, TEAM_ALLIES, TEAM_AXIS];
         let ahead = [(1, Vec3::new(40.0, 0.0, 0.0), Vec3::ZERO)];
@@ -5394,5 +5684,443 @@ mod tests {
             }
         }
         assert!(near > 0 && out > 0, "{near} near, {out} out");
+    }
+
+    /// A "Follow me" scene: the human leader in slot 0 on the allies at
+    /// the origin, facing `yaw` 0 and still, the bots `(slot, feet, team)`,
+    /// each with `Bot::follow` on, and what the deal keeps.
+    struct FollowScene {
+        bodies: Vec<Option<Body>>,
+        teams: Vec<i32>,
+        bots: BTreeMap<usize, Bot>,
+        views: Vec<(usize, BotView)>,
+        follows: BTreeMap<usize, Follow>,
+        yes: Vec<(usize, i32)>,
+        round: i32,
+    }
+
+    impl FollowScene {
+        fn new(mates: &[(usize, [f32; 3], i32)]) -> Self {
+            let n = mates.iter().map(|m| m.0 + 1).max().unwrap_or(1).max(8);
+            let mut s = FollowScene {
+                bodies: vec![None; n],
+                teams: vec![crate::game::script::TEAM_NONE; n],
+                bots: BTreeMap::new(),
+                views: Vec::new(),
+                follows: BTreeMap::new(),
+                yes: Vec::new(),
+                round: 1,
+            };
+            s.human(0, [0.0; 3], TEAM_ALLIES);
+            for &(slot, at, team) in mates {
+                let name = if team == TEAM_AXIS { "axis" } else { "allies" };
+                let mut b = Bot::new(name, true, slot as u64);
+                b.follow = true;
+                s.bots.insert(slot, b);
+                let mut v = crate::bots::tests::view();
+                v.origin = at;
+                s.views.push((slot, v));
+                s.bodies[slot] = Some(body(at));
+                s.teams[slot] = team;
+            }
+            s
+        }
+
+        /// A playing human in `slot` at `at` on `team`.
+        fn human(&mut self, slot: usize, at: [f32; 3], team: i32) {
+            self.bodies[slot] = Some(body(at));
+            self.teams[slot] = team;
+        }
+
+        fn view(&mut self, slot: usize) -> &mut BotView {
+            &mut self.views.iter_mut().find(|v| v.0 == slot).unwrap().1
+        }
+
+        /// One deal at `now` (ms) over `calls`; the views start the tick
+        /// with no escort, as the game's builder leaves them.
+        fn tick(&mut self, calls: &[(usize, QuickCall, i32)], now: i32) {
+            for (_, v) in self.views.iter_mut() {
+                v.follow = None;
+            }
+            let bodies = self.bodies.clone();
+            let body = |s: usize| bodies.get(s).copied().flatten();
+            follow_in(
+                &mut self.follows,
+                &mut self.yes,
+                &self.bots,
+                calls,
+                &body,
+                &mut self.views,
+                &self.teams,
+                (now, self.round),
+            );
+        }
+
+        /// The leader of each escort, by escort slot.
+        fn escorts(&self) -> Vec<(usize, usize)> {
+            self.follows.iter().map(|(s, f)| (*s, f.leader)).collect()
+        }
+
+        fn follow(&self, slot: usize) -> Option<FollowView> {
+            self.views
+                .iter()
+                .find(|v| v.0 == slot)
+                .and_then(|v| v.1.follow)
+        }
+    }
+
+    /// A still body standing at `at`, facing yaw 0.
+    fn body(at: [f32; 3]) -> Body {
+        Body {
+            origin: at.into(),
+            velocity: Vec3::ZERO,
+            yaw: 0.0,
+            playing: true,
+            on_ground: true,
+            on_ladder: false,
+        }
+    }
+
+    /// Slot 0's "Follow me" at `t`.
+    fn follow_me(t: i32) -> [(usize, QuickCall, i32); 1] {
+        [(0, QuickCall::FollowMe, t)]
+    }
+
+    /// Four allied bots in a row 200 units apart along +x from 200.
+    fn four_mates() -> FollowScene {
+        let mates: Vec<_> = (1..=4)
+            .map(|s| (s, [200.0 * s as f32, 0.0, 0.0], TEAM_ALLIES))
+            .collect();
+        FollowScene::new(&mates)
+    }
+
+    /// No escort answers a "Follow me" from a bot, a dead player, a
+    /// spectator or a player on neither side.
+    #[test]
+    fn a_bot_dead_or_spectator_call_draws_no_escort() {
+        use crate::game::script::{TEAM_NONE, TEAM_SPECTATOR};
+        let mut s = four_mates();
+        s.tick(&[(1, QuickCall::FollowMe, 0)], 0);
+        assert!(s.follows.is_empty(), "a bot's own call");
+        s.bodies[0].as_mut().unwrap().playing = false;
+        s.tick(&follow_me(0), 0);
+        assert!(s.follows.is_empty(), "a dead caller");
+        s.bodies[0].as_mut().unwrap().playing = true;
+        for team in [TEAM_SPECTATOR, TEAM_NONE] {
+            s.teams[0] = team;
+            s.tick(&follow_me(0), 0);
+            assert!(s.follows.is_empty(), "a caller on team {team}");
+        }
+        s.bodies[0] = None;
+        s.teams[0] = TEAM_ALLIES;
+        s.tick(&follow_me(0), 0);
+        assert!(s.follows.is_empty(), "a caller with no body");
+        // And an "Enemy spotted" is no call to follow.
+        s.bodies[0] = Some(body([0.0; 3]));
+        s.tick(&[(0, QuickCall::EnemySpotted, 0)], 0);
+        assert!(s.follows.is_empty());
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.escorts(), [(1, 0), (2, 0)], "the same call from a player");
+    }
+
+    /// An axis player's call draws none of the allied bots round him.
+    #[test]
+    fn an_enemy_call_draws_no_escort() {
+        let mut s = four_mates();
+        s.teams[0] = TEAM_AXIS;
+        s.tick(&follow_me(0), 0);
+        assert!(s.follows.is_empty());
+        assert!(s.views.iter().all(|v| v.1.follow.is_none()));
+    }
+
+    /// Of five allied bots the nearest two within `FOLLOW_NEAR` are dealt,
+    /// the lower slot first on a tie; the third and one past the reach are
+    /// not. Only the escorts see a `follow`.
+    #[test]
+    fn the_nearest_free_teammates_escort() {
+        let mut s = FollowScene::new(&[
+            (1, [900.0, 0.0, 0.0], TEAM_ALLIES),
+            (2, [0.0, 1600.0, 0.0], TEAM_ALLIES),
+            (3, [0.0, 400.0, 0.0], TEAM_ALLIES),
+            (4, [400.0, 0.0, 0.0], TEAM_ALLIES),
+            (5, [-1400.0, 0.0, 0.0], TEAM_ALLIES),
+        ]);
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.escorts(), [(3, 0), (4, 0)]);
+        assert_eq!(
+            (s.follows[&3].k, s.follows[&4].k),
+            (0, 1),
+            "the tie by slot"
+        );
+        for slot in [1, 2, 5] {
+            assert_eq!(s.follow(slot), None, "{slot}");
+        }
+        assert!(s.follow(3).is_some_and(|f| f.leader == 0));
+        // Past the reach, none at all.
+        let mut s = FollowScene::new(&[(1, [1600.0, 0.0, 0.0], TEAM_ALLIES)]);
+        s.tick(&follow_me(0), 0);
+        assert!(s.follows.is_empty());
+    }
+
+    /// A side of fewer than four living bots sends one escort; a dead bot
+    /// does not count, nor go.
+    #[test]
+    fn a_small_side_sends_one_escort() {
+        let mut s = four_mates();
+        s.view(1).dead = true;
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.escorts(), [(2, 0)]);
+    }
+
+    /// A bot held at a plant or defuse, the S&D lead with a bomb down and
+    /// a carrier are never taken, nor one escorting another player.
+    #[test]
+    fn a_planter_a_defuser_and_a_carrier_are_never_taken() {
+        use crate::bots::{BombView, KeyBomb, ObjRole};
+        let mates: Vec<_> = (1..=6)
+            .map(|s| (s, [100.0 * s as f32, 0.0, 0.0], TEAM_ALLIES))
+            .collect();
+        let mut s = FollowScene::new(&mates);
+        s.view(1).linked = true;
+        let mut lead = crate::bots::tests::sd_view(ObjRole::Defend);
+        (lead.origin, lead.sd.as_mut().unwrap().lead) = ([200.0, 0.0, 0.0], true);
+        lead.sd.as_mut().unwrap().bomb = Some(BombView {
+            origin: [0.0; 3],
+            aim: [0.0; 3],
+        });
+        *s.view(2) = lead;
+        let mut carrier = crate::bots::tests::sd_view(ObjRole::Attack);
+        carrier.origin = [300.0, 0.0, 0.0];
+        carrier.sd.as_mut().unwrap().key = Some(KeyBomb {
+            fetch: None,
+            mine: true,
+            plant_ticks: 100,
+            defuse_ticks: 100,
+        });
+        *s.view(3) = carrier;
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.escorts(), [(4, 0), (5, 0)]);
+        // A second player's call takes the one bot left free.
+        s.human(7, [0.0, 50.0, 0.0], TEAM_ALLIES);
+        s.tick(&[(7, QuickCall::FollowMe, 50)], 50);
+        assert_eq!(s.escorts(), [(4, 0), (5, 0), (6, 7)]);
+    }
+
+    /// An escort that turns S&D lead with the bomb down, is held by a
+    /// plant or defuse, or takes the carried bomb leaves its leader.
+    #[test]
+    fn the_escort_ends_when_it_becomes_lead_with_a_bomb_down() {
+        use crate::bots::{BombView, KeyBomb, ObjRole};
+        let cases: [Case<BotView>; 3] = [
+            ("lead", |v| {
+                let mut sd = crate::bots::tests::sd_view(ObjRole::Defend).sd.unwrap();
+                sd.lead = true;
+                sd.bomb = Some(BombView {
+                    origin: [0.0; 3],
+                    aim: [0.0; 3],
+                });
+                v.sd = Some(sd);
+            }),
+            ("held", |v| v.linked = true),
+            ("carrier", |v| {
+                let mut sd = crate::bots::tests::sd_view(ObjRole::Attack).sd.unwrap();
+                sd.key = Some(KeyBomb {
+                    fetch: None,
+                    mine: true,
+                    plant_ticks: 100,
+                    defuse_ticks: 100,
+                });
+                v.sd = Some(sd);
+            }),
+        ];
+        for (case, set) in cases {
+            let mut s = four_mates();
+            s.tick(&follow_me(0), 0);
+            assert_eq!(s.escorts(), [(1, 0), (2, 0)]);
+            // Defending with no bomb down, the role alone keeps it on.
+            s.view(1).sd = crate::bots::tests::sd_view(ObjRole::Defend).sd;
+            s.tick(&[], 50);
+            assert_eq!(s.escorts(), [(1, 0), (2, 0)], "{case}: before");
+            set(s.view(1));
+            s.tick(&[], 100);
+            assert_eq!(s.escorts(), [(2, 0)], "{case}");
+            assert_eq!(s.follow(1), None, "{case}");
+        }
+    }
+
+    /// The point behind a leader running +x is 150 to 350 units back,
+    /// turned 20 degrees to his left for escort 0 and right for escort 1;
+    /// still, his view's yaw is his heading.
+    #[test]
+    fn the_escort_stands_behind_the_leaders_heading() {
+        let mut s = four_mates();
+        let lead = s.bodies[0].as_mut().unwrap();
+        (lead.velocity, lead.yaw) = (Vec3::new(190.0, 0.0, 0.0), 90.0);
+        s.tick(&follow_me(0), 0);
+        let bearing = |p: [f32; 3]| p[1].atan2(p[0]).to_degrees().rem_euclid(360.0);
+        let reach = |p: [f32; 3]| p[0].hypot(p[1]);
+        let (a, b) = (s.follow(1).unwrap(), s.follow(2).unwrap());
+        assert!(a.moving && b.moving);
+        assert!((bearing(a.behind) - 160.0).abs() < 0.01, "{:?}", a.behind);
+        assert!((bearing(b.behind) - 200.0).abs() < 0.01, "{:?}", b.behind);
+        for f in [a, b] {
+            assert!((150.0..=350.0).contains(&reach(f.behind)), "{:?}", f.behind);
+        }
+        s.bodies[0].as_mut().unwrap().velocity = Vec3::new(40.0, 0.0, 0.0);
+        s.tick(&[], 50);
+        let a = s.follow(1).unwrap();
+        assert!(!a.moving);
+        assert!((bearing(a.behind) - 250.0).abs() < 0.01, "{:?}", a.behind);
+    }
+
+    /// A pair watches 45 degrees either side of straight back from the
+    /// leader's view; a lone escort draws its watch within that, again
+    /// every 2 to 4 s.
+    #[test]
+    fn the_escort_watches_opposite_the_leaders_view() {
+        let mut s = four_mates();
+        s.bodies[0].as_mut().unwrap().yaw = 90.0;
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.follow(1).unwrap().watch_yaw, 315.0);
+        assert_eq!(s.follow(2).unwrap().watch_yaw, 225.0);
+        let mut s = four_mates();
+        s.view(1).dead = true;
+        s.bodies[0].as_mut().unwrap().yaw = 90.0;
+        let mut watches: Vec<(i32, f32)> = Vec::new();
+        let call = follow_me(0);
+        for t in 0..400 {
+            let now = t * crate::server::FRAME_MS;
+            s.tick(if t == 0 { &call[..] } else { &[] }, now);
+            let w = s.follow(2).expect("the lone escort").watch_yaw;
+            assert!((225.0..=315.0).contains(&w), "{w}");
+            if watches.last().is_none_or(|l| l.1 != w) {
+                watches.push((now, w));
+            }
+        }
+        assert!(watches.len() >= 3, "{watches:?}");
+        for p in watches.windows(2) {
+            assert!(p[1].0 - p[0].0 >= 2000, "{watches:?}");
+        }
+    }
+
+    /// The escort ends on the leader's death, team change, leaving or
+    /// spectating, on his going past `FOLLOW_LOST`, on its own death, on a
+    /// round restart and when its time runs out.
+    #[test]
+    fn the_escort_ends_on_death_distance_restart_and_time() {
+        use crate::game::script::TEAM_SPECTATOR;
+        let cases: [Case<FollowScene>; 7] = [
+            ("leader dead", |s| {
+                s.bodies[0].as_mut().unwrap().playing = false
+            }),
+            ("leader on axis", |s| s.teams[0] = TEAM_AXIS),
+            ("leader spectating", |s| s.teams[0] = TEAM_SPECTATOR),
+            ("leader gone", |s| s.bodies[0] = None),
+            ("leader far", |s| {
+                s.bodies[0].as_mut().unwrap().origin = Vec3::new(-2000.0, 0.0, 0.0)
+            }),
+            ("escort dead", |s| s.view(1).dead = true),
+            ("restart", |s| s.round += 1),
+        ];
+        for (case, set) in cases {
+            let mut s = four_mates();
+            s.tick(&follow_me(0), 0);
+            assert!(s.follows.contains_key(&1), "{case}");
+            set(&mut s);
+            s.tick(&[], 50);
+            assert!(!s.follows.contains_key(&1), "{case}");
+            assert_eq!(s.follow(1), None, "{case}");
+        }
+        // The leader 1999 from escort 1 keeps it.
+        let mut s = four_mates();
+        s.tick(&follow_me(0), 0);
+        s.bodies[0].as_mut().unwrap().origin = Vec3::new(-1799.0, 0.0, 0.0);
+        s.tick(&[], 50);
+        assert!(s.follows.contains_key(&1));
+        // Time: 45 to 90 s.
+        let mut s = four_mates();
+        s.tick(&follow_me(0), 0);
+        let until = s.follows[&1].until;
+        assert!((45_000..=90_000).contains(&until), "{until}");
+        s.tick(&[], until - 1);
+        assert!(s.follows.contains_key(&1));
+        s.tick(&[], until);
+        assert!(s.follows.is_empty());
+    }
+
+    /// A new call from the same leader restarts the clock and keeps the
+    /// same escorts, even with a nearer teammate by then.
+    #[test]
+    fn a_second_call_restarts_the_clock_with_the_same_escorts() {
+        let mut s = four_mates();
+        s.tick(&follow_me(0), 0);
+        let first = s.follows[&1].until;
+        s.view(4).origin = [10.0, 0.0, 0.0];
+        s.tick(&follow_me(40_000), 40_000);
+        assert_eq!(s.escorts(), [(1, 0), (2, 0)]);
+        let until = s.follows[&1].until;
+        assert_ne!(until, first);
+        assert!((85_000..=130_000).contains(&until), "{until}");
+        assert_eq!(s.follows[&2].until, until);
+        assert_eq!(s.yes.len(), 1, "no second yes");
+    }
+
+    /// The first escort dealt, and only it, says "Yes sir": at once past
+    /// the gate's quiet, or once its team's quiet ends within 3 s; past 3
+    /// s of its own quiet it gives up.
+    #[test]
+    fn the_first_escort_says_yes_within_3_s() {
+        use crate::bots::yell::{Gate, Yell};
+        let mut s = four_mates();
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.yes, [(1, FOLLOW_YES_MS)]);
+        let playing = [true; 8];
+        let (mut gate, mut yes) = (Gate::default(), s.yes.clone());
+        assert_eq!(
+            yes_due(&mut yes, &mut gate, &playing, &s.teams, 0),
+            [(1, 1)]
+        );
+        assert!(yes.is_empty());
+        // Its team yelled just now: the yes waits for the team's quiet.
+        let (mut gate, mut yes) = (Gate::default(), s.yes.clone());
+        let yelled = (0..1000)
+            .map(|t| t * 10_000)
+            .find(|&t| gate.pass(3, TEAM_ALLIES, Yell::Grenade, t).is_some())
+            .unwrap();
+        yes = yes.iter().map(|&(s, u)| (s, u + yelled)).collect();
+        let said = (yelled..yelled + FOLLOW_YES_MS)
+            .step_by(crate::server::FRAME_MS as usize)
+            .find(|&t| !yes_due(&mut yes, &mut gate, &playing, &s.teams, t).is_empty());
+        assert!(said.is_some_and(|t| t - yelled < FOLLOW_YES_MS), "{said:?}");
+        // Its own yell just now: quiet past 3 s, so none, and given up.
+        let (mut gate, mut yes) = (Gate::default(), s.yes.clone());
+        let yelled = (0..1000)
+            .map(|t| t * 10_000)
+            .find(|&t| gate.pass(1, TEAM_ALLIES, Yell::Grenade, t).is_some())
+            .unwrap();
+        yes = yes.iter().map(|&(s, u)| (s, u + yelled)).collect();
+        for t in (yelled..=yelled + FOLLOW_YES_MS).step_by(crate::server::FRAME_MS as usize) {
+            assert!(yes_due(&mut yes, &mut gate, &playing, &s.teams, t).is_empty());
+        }
+        assert!(yes.is_empty(), "given up");
+    }
+
+    /// With `Bot::follow` off a live call deals nothing: the views and so
+    /// the brains' cmds are those of a tick with no call.
+    #[test]
+    fn follow_off_is_todays_brain() {
+        let mut s = four_mates();
+        for b in s.bots.values_mut() {
+            b.follow = false;
+        }
+        let quiet = s.views.clone();
+        s.tick(&follow_me(0), 0);
+        assert!(s.follows.is_empty() && s.yes.is_empty());
+        assert!(s.views == quiet);
+        let mut fresh = Bot::new("allies", true, 1);
+        for ((_, v), (_, q)) in s.views.iter().zip(&quiet) {
+            let b = s.bots.get_mut(&1).unwrap();
+            assert_eq!(b.think(v), fresh.think(q));
+        }
     }
 }

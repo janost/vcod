@@ -212,6 +212,7 @@ where
             names: on(cvar::NAMES),
             skill: self.skill_cvar(),
             retreat: on(cvar::RETREAT),
+            follow: on(cvar::FOLLOW),
         }
     }
 
