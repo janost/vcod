@@ -411,7 +411,9 @@ pub struct GuardPost {
     /// watches instead of `look` ([`posts::approach`]); `None` while the
     /// objective needs watching (a planted bomb or a take the HUD shows,
     /// `driver::objective_shown`; an enemy's plant heard, for
-    /// [`posts::OBJECTIVE_HEARD_MS`]), and with it off.
+    /// [`posts::OBJECTIVE_HEARD_MS`]), and with it off. With
+    /// `Bot::plant_watch` on, a guard round its planter watches the way
+    /// nearest its share of the retake's sources, eyes on or off.
     pub approach: Option<[f32; 3]>,
 }
 

@@ -54,10 +54,10 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=` and `RETAKE=` turn on rules
-//! that are off by default; `POSTS=`, `DUCK=`, `PATROL=`, `STEPS=` and
-//! `FOLLOW=` are on unless set to `none` (`STEPS=` and `FOLLOW=` are off on
-//! CoD4 unless set). `PLANT=`, `PUSH=` and `QUIET=`, and `PUSH=`'s parts
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=` and `PLANT=` turn
+//! on rules that are off by default; `POSTS=`, `DUCK=`, `PATROL=`, `STEPS=`
+//! and `FOLLOW=` are on unless set to `none` (`STEPS=` and `FOLLOW=` are
+//! off on CoD4 unless set). `PUSH=` and `QUIET=`, and `PUSH=`'s parts
 //! `PUSH_ENTRY=` and `PUSH_AIM=`, are declared and read by no bot yet.
 //! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
 //! by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead of by team.
@@ -435,7 +435,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "PLANT",
         "off",
         Kind::Arm,
-        "off unless set; no bot reads it yet",
+        "S&D attackers cover the planter and the bomb from the retake's ways; off unless set",
     ),
     (
         "PUSH",
@@ -1173,13 +1173,14 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms set only when given (`EYES=` and `RETAKE=` off by default,
-/// `FOLLOW=` on but off on CoD4), and the brain flag each sets on CoD2 and
-/// CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 3] = [
+/// The arms set only when given (`EYES=`, `RETAKE=` and `PLANT=` off by
+/// default, `FOLLOW=` on but off on CoD4), and the brain flag each sets on
+/// CoD2 and CoD4. CoD1 sets them through its test hooks.
+const OFF_ARMS: [(&str, SetFlag); 4] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
     ("RETAKE", |b, on| b.retake = on),
+    ("PLANT", |b, on| b.plant_watch = on),
 ];
 
 /// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
@@ -2043,6 +2044,10 @@ impl SdRoles {
             r.sites.clone_from(&p.sites);
         }
         r.retake_frags = r.retake_frags.max(p.retake_frags);
+        // Once a planted round: the attackers' deal found no bomb-line post.
+        if p.bomb.is_some() && p.bomb_line == Some(false) {
+            r.counts.no_bomb_line = 1;
+        }
         let Some(att) = r.attackers else {
             return;
         };
@@ -3835,6 +3840,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 eyes,
                 follow,
                 retake,
+                plant,
                 // Declared, read by no bot yet.
                 ..,
             ] = o.arms;
@@ -3919,6 +3925,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // Retaking a planted bomb, off until its flip.
             if given("RETAKE") {
                 sv.test_bot_retake(slot, retake.on(team, seed));
+            }
+            // Planter cover and post-plant guards, off until their flip.
+            if given("PLANT") {
+                sv.test_bot_plant_watch(slot, plant.on(team, seed));
             }
             // The cover deal, the near-miss reaction, patrol and hearing
             // steps: on unless set.
@@ -5781,7 +5791,8 @@ mod cod2 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=` and `RETAKE=`, set only when given; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=` and `PLANT=`, set only when given; arms as
+            // `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -7145,7 +7156,8 @@ mod cod4 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=` and `RETAKE=`, set only when given; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=` and `PLANT=`, set only when given; arms as
+            // `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -8348,6 +8360,7 @@ mod sd_roles {
             held: held.to_vec(),
             sites: if bomb.is_some() { vec![] } else { vec![SITE] },
             retake_frags: 0,
+            bomb_line: None,
         }
     }
 
@@ -8582,6 +8595,39 @@ mod sd_roles {
         // On both sides, an arm keys no line.
         let arms = super::MatchArms::read(|k| (k == "RETAKE").then(|| "all".into()));
         assert_eq!(arms.key(1, "axis", false, 1), "axis");
+    }
+
+    /// A planted round whose deal found no bomb-line post counts once.
+    #[test]
+    fn no_bomb_line_counts_once_a_planted_round() {
+        let mut r = SdRoles::new(false);
+        let b = bodies();
+        let lined = |bomb_line| SdProbe {
+            bomb_line,
+            ..probe(AXIS, Some(SITE), &[])
+        };
+        // A planted round whose deal found none counts once.
+        r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+        for t in 1..4 {
+            r.step(t, Some(&lined(Some(false))), &b, no_line);
+        }
+        r.won("axis");
+        r.restart(false, team_key);
+        // A round with no plant counts no stale search from the last one.
+        let stale = SdProbe {
+            bomb_line: Some(false),
+            ..probe(AXIS, None, &[])
+        };
+        r.step(10, Some(&stale), &b, no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        r.step(20, Some(&lined(Some(true))), &b, no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert_eq!(
+            line(&r, "axis", "plant-guard"),
+            "mp_x seed 1 axis: sd plant-guard plants 2 no-bomb-line 1"
+        );
     }
 
     #[test]
