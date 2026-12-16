@@ -667,8 +667,8 @@ only yardstick.
   who spots first, the ticks to aim, and the sights nobody answers;
   `SIGHTS=0` turns it off for the crowd and CPU runs. `SIGHT_SPLIT=1`
   adds a `split` line per onset with a stiller: each side's brain state,
-  speed, angle off its view to the other, eye height and motion across
-  the other's line, the range, and who held the other first (`S`, `M`,
+  speed, angle off its view to the other, eye height, the other's motion
+  across its line of sight, the range, and who held the other first (`S`, `M`,
   `T` a tie, `N` neither within 60 ticks). A feature arm
   (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is
   `all`, `none`, `axis`, `allies` or `alt` (axis on odd seeds, allies on

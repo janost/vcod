@@ -328,7 +328,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "SIGHT_SPLIT",
         "0",
         Kind::Flag,
-        "a `split` line per first-sight onset: each side's state, range, angle off its view, and who spotted",
+        "a `split` line per sight onset with a stiller: each side's state, angle off its view, the other's motion across it, the range, and who held the other first",
     ),
     (
         "STILL_BY",
@@ -1220,7 +1220,7 @@ struct SightBot {
 
 /// One onset with a stiller, for `SIGHT_SPLIT`: the still and the moving
 /// side's state, speed, angle off its view to the other's chest, eye
-/// height and motion across the other's line, the range, and who spotted
+/// height, the other's motion across its line of sight, the range, and who spotted
 /// first (`S`, `M`, `T` a tie, `N` none in [`SPOT_TICKS`]) and when.
 #[derive(Clone)]
 struct SplitRow {
