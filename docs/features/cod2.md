@@ -132,6 +132,9 @@ rects placed by their screen alignment
 - The scoreboard on `+scores`, scrolled by the wheel and page keys;
   chat lines, the say field, kill lines with icons flipped as each weapon
   says, the centre print (13-15). The vote lines off configstrings 15..18.
+- The quick message menu (V, `mp_QuickMessage`): 1 commands (Follow me),
+  2 statements, 3 responses; the gametype script plays the voice line and
+  sends the chat line.
 - `cg_drawMantleHint`, `cg_hudStanceHintPrints`, `cg_chatHeight`,
   `cg_chatTime`, `cg_hudChatPosition`, `cg_hudSayPosition`.
 - No health bar, as retail's default.

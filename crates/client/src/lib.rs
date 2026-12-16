@@ -3573,7 +3573,15 @@ impl App {
                 // The UI closes every menu, then opens `quickmessage` only
                 // if its menus still hold it, which `ui_load` drops.
                 Effect::QuickMessage => {
-                    if let Mode::Online {
+                    let mut out = Vec::new();
+                    if self
+                        .session
+                        .quick_message(&mut self.ui, &self.shell, &mut out)
+                    {
+                        self.ui_pending.extend(out);
+                        self.grab_before_console = false;
+                        self.sync_menu_mouse();
+                    } else if let Mode::Online {
                         net, join, phase, ..
                     } = &mut self.mode
                         && matches!(phase, Phase::Live(_))
