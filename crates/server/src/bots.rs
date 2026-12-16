@@ -399,6 +399,22 @@ pub struct Bot {
     /// in on its go, and as the defuser goes second ([`SdView::retake`]).
     /// A `bot_match` arm, off by default.
     pub retake: bool,
+    /// Attacks a site as a side: holds at its way in while a teammate goes
+    /// through it ([`BotView::entry_hold`]), and looks at the spots a
+    /// defender may hold on its way in ([`BotView::preaim`]). A `bot_match`
+    /// arm, off by default.
+    pub push: bool,
+    /// [`Self::push`]'s parts, each on unless `bot_match`'s `PUSH_ENTRY=0`
+    /// or `PUSH_AIM=0`: the held entry, and the pre-aim look.
+    pub push_entry: bool,
+    pub push_aim: bool,
+    /// The pre-aim look under way ([`Bot::track_preaim`]).
+    preaim: Option<walk::PreaimLook>,
+    /// The pre-aim spots looked at this life.
+    preaim_checked: Vec<[f32; 3]>,
+    /// The pre-aim look turned the view last think, or its hand-back runs:
+    /// on a whole-key game the keys keep to `eyes::whole_keys`.
+    preaim_turned: bool,
     /// Reads its side's board in the tests, with no behaviour that does
     /// ([`Bot::reads_board`]).
     #[cfg(test)]
@@ -761,6 +777,12 @@ impl Bot {
             follow_seen: false,
             escort_turned: false,
             retake: false,
+            push: false,
+            push_entry: true,
+            push_aim: true,
+            preaim: None,
+            preaim_checked: Vec::new(),
+            preaim_turned: false,
             #[cfg(test)]
             board_probe: false,
             posts: true,
@@ -932,13 +954,38 @@ impl Bot {
 
     /// Reads its side's threat board ([`board::Board`]): the driver writes
     /// a side's board only while one of its bots does
-    /// (`driver::write_boards`). The retake prices its ways off it.
+    /// (`driver::write_boards`). The retake prices its ways off it, and
+    /// the push takes the sightings by its site first ([`BotView::preaim`]).
     pub(crate) fn reads_board(&self) -> bool {
         #[cfg(test)]
         if self.board_probe {
             return true;
         }
-        self.retake
+        self.retake || self.push
+    }
+
+    /// The stand of the site the bot attacks, with [`Self::push`] on and a
+    /// site to plant at as its objective.
+    pub(crate) fn push_site(&self, view: &BotView) -> Option<[f32; 3]> {
+        match self.objective_target(view).filter(|_| self.push)? {
+            ObjTarget::Plant(s) => Some(s.stand),
+            _ => None,
+        }
+    }
+
+    /// The bot may hold at its way in for a teammate's entry
+    /// ([`BotView::entry_hold`]): no enemy in view, no hit since
+    /// [`fight::HURT_LOOK_MS`], nothing remembered, and no bomb to carry.
+    pub(crate) fn entry_free(&self, view: &BotView) -> bool {
+        view.enemy.is_none()
+            && !view.hurt.is_some_and(|h| h.ago_ms < fight::HURT_LOOK_MS)
+            && self.recall.is_none()
+            && !self.carrying(view)
+    }
+
+    /// The bot holds for a teammate's entry ([`BotView::entry_hold`]).
+    pub(super) fn entry_holds(&self, view: &BotView) -> bool {
+        self.push && self.push_entry && view.entry_hold.is_some() && self.entry_free(view)
     }
 
     /// Where the bot wants to be this tick: the enemy it sees, else the
@@ -1050,6 +1097,9 @@ impl Bot {
         if let Some(bel) = view.bel.as_ref() {
             return self.bel_goal(view, bel);
         }
+        if self.entry_holds(view) {
+            return Goal::Hold;
+        }
         if let Some(g) = self.objective_goal(view) {
             return g;
         }
@@ -1146,6 +1196,9 @@ impl Bot {
         if self.vehicle_goal(view).is_some() || view.bel.is_some() {
             return "other";
         }
+        if self.entry_holds(view) {
+            return "entry wait";
+        }
         if let Some(t) = self.objective_target(view) {
             if matches!(t, objective::ObjTarget::Gather { .. }) {
                 return "gather";
@@ -1232,6 +1285,9 @@ impl Bot {
         self.openings = Default::default();
         self.side_ahead = None;
         self.escort_turned = false;
+        self.preaim = None;
+        self.preaim_checked.clear();
+        self.preaim_turned = false;
         // A new life's view is the spawn's: nothing to hand back.
         self.view_owned = false;
         self.handing_back = false;
@@ -1267,6 +1323,7 @@ impl Bot {
         }
         self.hear_near_miss(view);
         self.hear_step(view);
+        self.track_preaim(view);
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
@@ -3359,5 +3416,108 @@ mod tests {
         bot.follow_cvar(true);
         bot.follow_cvar(false);
         assert!(!bot.follow);
+    }
+
+    /// An attacker making for site A from 700 west of it, its way in
+    /// dealt and passed: the driver's entry hold at that way.
+    fn entry_view() -> BotView {
+        let mut v = sd_view(ObjRole::Attack);
+        v.origin = [-700.0, 0.0, 64.0];
+        v.entry_hold = Some([-650.0, 0.0, 64.0]);
+        v.preaim = vec![[-200.0, 300.0, 104.0], [100.0, -400.0, 90.0]];
+        v
+    }
+
+    #[test]
+    fn a_push_bot_turns_the_board_on() {
+        let mut bot = Bot::new("axis", true, 1);
+        assert!(!bot.reads_board());
+        bot.push = true;
+        assert!(bot.reads_board());
+    }
+
+    /// A pusher held at its way in stands there (`entry wait`), and turns
+    /// to the nearest pre-aim spot; contact, a fresh hit or a recall end
+    /// the hold.
+    #[test]
+    fn an_entry_hold_reads_entry_wait() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        let v = entry_view();
+        assert_eq!(bot.goal(&v), Goal::Hold);
+        assert_eq!(bot.why_of(&v), "entry wait");
+        let toward = (300.0f32).atan2(500.0).to_degrees();
+        let mut v = v;
+        for _ in 0..60 {
+            let cmd = bot.think(&v);
+            assert_eq!((cmd.forward, cmd.right), (0, 0));
+            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+        }
+        assert!(yaw_diff(v.view[1], toward).abs() < 0.5, "{}", v.view[1]);
+        let mut hit = entry_view();
+        hit.hurt = Some(Hurt {
+            slot: 4,
+            ago_ms: 100,
+            dir: [1.0, 0.0, 0.0],
+        });
+        assert_ne!(bot.why_of(&hit), "entry wait", "a fresh hit");
+        hit.hurt = hit.hurt.map(|h| Hurt { ago_ms: 5000, ..h });
+        assert_eq!(bot.why_of(&hit), "entry wait", "an old hit");
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        bot.recall = Some(Recall {
+            at: [300.0, -300.0, 64.0],
+            eye: [300.0, -300.0, 64.0],
+            ticks: 100,
+            seen: true,
+            look: None,
+        });
+        assert_ne!(bot.goal(&entry_view()), Goal::Hold, "a recall");
+    }
+
+    /// `PUSH_ENTRY=0` leaves the pre-aim, `PUSH_AIM=0` the held entry.
+    #[test]
+    fn push_entry_and_push_aim_turn_off_alone() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        bot.push_entry = false;
+        let mut v = entry_view();
+        assert_ne!(bot.goal(&v), Goal::Hold);
+        assert_ne!(bot.why_of(&v), "entry wait");
+        v.waypoint = Some([-100.0, 100.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        assert!(
+            (0..5).any(|s| bot.reads_preaim(&v, s).is_some()),
+            "the pre-aim"
+        );
+        let mut bot = Bot::new("allies", true, 1);
+        (bot.push, bot.push_aim) = (true, false);
+        assert!((0..5).all(|s| bot.reads_preaim(&v, s).is_none()));
+        v.preaim_clear = Some((v.preaim[0], true));
+        bot.think(&v);
+        assert_eq!(bot.preaim, None, "no look");
+        assert!(!bot.reads_footing(&v));
+        assert_eq!(bot.goal(&entry_view()), Goal::Hold, "the held entry");
+    }
+
+    /// With the arm off, what the push deals changes nothing: the bot
+    /// thinks as one dealt none, probes nothing and reads no board.
+    #[test]
+    fn push_off_is_todays_attack() {
+        let mut off = Bot::new("allies", true, 7);
+        let mut today = Bot::new("allies", true, 7);
+        let mut dealt = entry_view();
+        dealt.waypoint = Some([-100.0, 100.0, 64.0]);
+        dealt.speed = vcod_common::pmove::SPEED_RUN;
+        dealt.preaim_clear = Some((dealt.preaim[0], true));
+        let mut bare = dealt.clone();
+        (bare.entry_hold, bare.preaim, bare.preaim_clear) = (None, Vec::new(), None);
+        assert_eq!(off.goal(&dealt), today.goal(&bare));
+        assert!(!off.reads_board());
+        for tick in 0..40 {
+            assert!((0..5).all(|s| off.reads_preaim(&dealt, s).is_none()));
+            assert_eq!(off.reads_footing(&dealt), today.reads_footing(&bare));
+            assert_eq!(off.think(&dealt), today.think(&bare), "tick {tick}");
+        }
     }
 }
