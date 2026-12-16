@@ -53,7 +53,7 @@ const ES_SOLID: usize = vcod_cod2::field!(vcod_cod2::net::fields::ENTITY_STATE_F
 /// `pm_flags` that make the cgame interpolate instead
 /// (`CG_PredictPlayerState`'s `snap->ps.pm_flags` byte 2 & 0x40): a
 /// spectator following someone.
-const PMF_FOLLOW: u32 = 0x40_0000;
+pub(crate) const PMF_FOLLOW: u32 = 0x40_0000;
 /// How many sent cmds are kept: retail's `CMD_BACKUP` 128
 /// (`CL_GetCurrentCmdNumber() - 0x7f`).
 pub const CMD_BACKUP: usize = 128;
