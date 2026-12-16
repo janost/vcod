@@ -960,6 +960,29 @@ impl Cod2Client {
         true
     }
 
+    /// `mp_QuickMessage` (`UI_SetActiveMenu` case 8): the `quickmessage`
+    /// menu opens over a live game, not a demo and not while following
+    /// another player. False when nothing was asked of the UI.
+    pub(crate) fn quick_message(
+        &mut self,
+        ui: &mut Ui,
+        shell: &Shell,
+        out: &mut Vec<crate::frontend::UiEffect>,
+    ) -> bool {
+        let Some(s) = self.session.as_deref() else {
+            return false;
+        };
+        let following = s
+            .frame()
+            .is_none_or(|f| f.snap.ps.pm_flags as u32 & crate::play::cod2_predict::PMF_FOLLOW != 0);
+        if s.is_demo() || following {
+            return false;
+        }
+        ui.set_server_cvars(self.menus.cvars.all(s.configstrings(), shell));
+        ui.open_quick_message(shell, out);
+        true
+    }
+
     /// The script menus, once a frame: each gamestate loads the
     /// precached ones into the UI (closing what was up), the `v` the
     /// session left to the player set cvars, its `t`, `u` and `K` go

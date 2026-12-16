@@ -625,6 +625,19 @@ impl Session {
         }
     }
 
+    /// `mp_QuickMessage` in a CoD2 session; false when it took nothing.
+    pub(crate) fn quick_message(
+        &mut self,
+        ui: &mut Ui,
+        shell: &Shell,
+        out: &mut Vec<UiEffect>,
+    ) -> bool {
+        match self {
+            Session::Cod2(c) => c.quick_message(ui, shell, out),
+            Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => false,
+        }
+    }
+
     pub(crate) fn escape(&mut self, ui: &mut Ui, shell: &Shell, out: &mut Vec<UiEffect>) -> bool {
         match self {
             Session::Cod2(c) => c.escape(ui, shell, out),
