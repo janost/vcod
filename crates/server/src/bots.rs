@@ -42,6 +42,8 @@ mod grenade;
 pub(crate) mod gun;
 mod menus;
 mod objective;
+#[cfg(any(test, feature = "testing"))]
+mod sd_probe;
 mod sight;
 #[cfg(any(test, feature = "testing"))]
 mod state;
@@ -65,6 +67,8 @@ use objective::{
     CAREFUL_CROUCH, DRY_TICKS, ObjTarget, Objective, PLAYER_HEIGHT, SHORT_GAIN, SHORT_TICKS,
     SHUN_TICKS, SITE_MARGIN,
 };
+#[cfg(any(test, feature = "testing"))]
+pub use sd_probe::SdProbe;
 pub use sight::HEAR_SPRINT;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use sight::aim_point;
@@ -199,8 +203,9 @@ pub struct Skill {
     /// Ticks a heard noise is kept before the walking view turns to it.
     pub noise_turn_ticks: u32,
     /// The chance per mille a still, standing enemy near the edge of the
-    /// view is spotted on a sight refresh, before its size and motion
-    /// ([`eyes::spot`]); read only with [`Bot::eyes`] on.
+    /// view, or far off in a moving looker's central view, is spotted on a
+    /// sight refresh, before its size and motion ([`eyes::spot`]); read
+    /// only with [`Bot::eyes`] on.
     pub spot_base: u16,
 }
 
@@ -360,8 +365,9 @@ pub struct Bot {
     /// The step look turned the view this think, or its hand-back runs: on
     /// a whole-key game the keys keep to [`eyes::whole_keys`] meanwhile.
     step_turned: bool,
-    /// Spots an enemy at the edge of its view by chance, by its size and
-    /// its motion across the view, and reacts later to a small one or a
+    /// Spots an enemy at the edge of its view, or past 600 units anywhere
+    /// in it while it moves, by chance, by its size and its motion across
+    /// the view, and reacts later to a small one or a
     /// head alone ([`eyes::spot`], [`eyes::slow`]); off, every enemy in the
     /// sight cone is spotted at once. A `bot_match` arm, off by default.
     pub eyes: bool,
@@ -989,6 +995,13 @@ impl Bot {
         self.why
     }
 
+    /// `bot_match`'s S&D measures: the heard point of the step look the
+    /// bot holds ([`Bot::hear_step`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_step_look(&self) -> Option<[f32; 3]> {
+        self.step_look.map(|l| l.at)
+    }
+
     /// `bot_match`'s sight onsets: the last think's fight code aimed at the
     /// target.
     #[cfg(any(test, feature = "testing"))]
@@ -1171,6 +1184,13 @@ impl Bot {
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
+        let yaw = (cmd.angles[1] + view.delta_angles[1]) as f32 / ANGLE2SHORT;
+        let keys = (cmd.forward, cmd.right);
+        fight::keep_off_brink(view, yaw, &mut cmd);
+        // The brink's stop or brake is still the fight's keys: no stall.
+        if self.fight_left == Some(keys) {
+            self.fight_left = Some((cmd.forward, cmd.right));
+        }
         // Overlapping a terrain patch the move lets it walk into, a body
         // that ducked could never stand again: mp_cassino's ledge at
         // (5779, -1990, 82) held one prone for 100 s.

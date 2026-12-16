@@ -665,13 +665,24 @@ only yardstick.
   prints a `sight` line per arm (per team on CoD2 and CoD4): how often a
   bot is already looking when a line to a foe opens after a quiet spell,
   who spots first, the ticks to aim, and the sights nobody answers;
-  `SIGHTS=0` turns it off for the crowd and CPU runs. A feature arm
+  `SIGHTS=0` turns it off for the crowd and CPU runs. `SIGHT_SPLIT=1`
+  adds a `split` line per onset with a stiller: each side's brain state,
+  speed, angle off its view to the other, eye height, the other's motion
+  across its line of sight, the range, and who held the other first (`S`, `M`,
+  `T` a tie, `N` neither within 60 ticks). A feature arm
   (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is
   `all`, `none`, `axis`, `allies` or `alt` (axis on odd seeds, allies on
   even), and a one-sided run adds a row per arm. CoD4 `sd` swaps the sides
   every `scr_sd_roundswitch` rounds, so its team wins say nothing of the
   attackers: each match prints `sd rounds attackers A defenders D`, the
-  side read off `game["attackers"]` as each round ends.
+  side read off `game["attackers"]` as each round ends. Every `sd` match,
+  on every engine, prints per key an `sd attack` and an `sd defend` line
+  keyed the same way (deaths before the plant, planter and defuser deaths,
+  planted rounds won, the attackers' steps an enemy bot heard near a
+  site before the plant, the defenders' median time in to the bomb), the
+  counter lines `sd retake`, `sd plant-guard`, `sd push` and `sd
+  step-looks`, and under `SIGHTS` an `sd bomb-line` share; `SdRoles` in
+  the example defines each.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
   per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
   position on the ground or a ladder, so where the fall began (`start`);

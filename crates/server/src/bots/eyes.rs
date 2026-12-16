@@ -1,14 +1,21 @@
-//! What a bot's eyes catch: whether an enemy at the edge of its view is
-//! spotted on a sight refresh, and how much later it reacts to one that is
+//! What a bot's eyes catch: whether an enemy at the edge of its view, or
+//! far off in the central view of a moving looker, is spotted on a sight
+//! refresh, and how much later it reacts to one that is
 //! small, far or seen only by its head. And where a walking bot's eyes may
 //! turn off its path.
 
-/// Off the view this far, degrees, an enemy in the sight cone is spotted
-/// at once: the central view.
+/// Off the view this far, degrees: the central view, where an enemy in the
+/// sight cone is spotted at once, unless the looker moves ([`spot`]).
 pub(crate) const CENTRAL_DEG: f32 = 40.0;
 /// Nearer than this, units, an enemy anywhere in the sight cone is spotted
 /// at once.
 pub(crate) const NEAR_SPOT: f32 = 250.0;
+/// A looker at this flat speed or more, units/s, spots any target in its
+/// central view past [`MOVING_REACH`] by chance, as its edge does.
+pub(crate) const MOVING_PACE: f32 = 100.0;
+/// Past this range, units, a moving looker's central view rolls
+/// ([`MOVING_PACE`]).
+const MOVING_REACH: f32 = 600.0;
 /// Motion across the view, degrees a second, that doubles the chance.
 const OMEGA_REF: f32 = 5.0;
 /// The most motion multiplies the chance by.
@@ -86,19 +93,22 @@ impl Candidate {
 }
 
 /// Whether `c` is spotted on this sight refresh by a looker with the sight
-/// cone `fov_deg` across and the spotting chance `base` per mille
-/// ([`super::Skill::spot_base`]); `draw` is this refresh's draw for it.
-/// Inside [`CENTRAL_DEG`] or [`NEAR_SPOT`] always, past the cone never,
-/// and between them with the chance `base` times its size times its motion
-/// across the view, at most 1. A 360-degree view sees all.
-pub fn spot(c: &Candidate, fov_deg: f32, base: u16, draw: u32) -> bool {
+/// cone `fov_deg` across, moving at `pace` (flat units/s), and the
+/// spotting chance `base` per mille ([`super::Skill::spot_base`]); `draw`
+/// is this refresh's draw for it. Inside [`NEAR_SPOT`] always, past the
+/// cone never. Inside [`CENTRAL_DEG`] always too, unless the looker moves
+/// at [`MOVING_PACE`] and `c` lies past [`MOVING_REACH`]. Otherwise with the
+/// chance `base` times its size times its motion across the view, at most
+/// 1. A 360-degree view sees all.
+pub fn spot(c: &Candidate, fov_deg: f32, base: u16, draw: u32, pace: f32) -> bool {
     if fov_deg >= 360.0 {
         return true;
     }
     if c.off_deg > fov_deg * 0.5 {
         return false;
     }
-    if !c.peripheral() || c.range < NEAR_SPOT {
+    let on_the_move = pace >= MOVING_PACE && c.range > MOVING_REACH;
+    if c.range < NEAR_SPOT || !(c.peripheral() || on_the_move) {
         return true;
     }
     let omega = (c.across / c.range).to_degrees();
@@ -320,10 +330,15 @@ mod tests {
         }
     }
 
-    /// The share of 10000 refreshes, 100 ms apart, on which a looker in
-    /// slot 1 at level `level` spots `c` in slot 7, through the draw
+    /// The share of 10000 refreshes, 100 ms apart, on which a still looker
+    /// in slot 1 at level `level` spots `c` in slot 7, through the draw
     /// `sight_enemy` makes ([`Eyes::draw`]).
     fn rate(c: &Candidate, level: u8) -> f32 {
+        rate_moving(c, level, 0.0)
+    }
+
+    /// [`rate`] for a looker moving at `pace`, units/s.
+    fn rate_moving(c: &Candidate, level: u8, pace: f32) -> f32 {
         let s = Skill::level(level);
         let hits = (0..10_000)
             .filter(|&i| {
@@ -332,8 +347,9 @@ mod tests {
                     slot: 1,
                     now: i * 100,
                     ahead: None,
+                    pace,
                 };
-                spot(c, s.fov_deg, e.base, e.draw(7))
+                spot(c, s.fov_deg, e.base, e.draw(7), e.pace)
             })
             .count();
         hits as f32 / 10_000.0
@@ -355,11 +371,38 @@ mod tests {
     }
 
     #[test]
-    fn a_central_target_is_always_spotted() {
+    fn a_still_looker_always_spots_a_central_target() {
         for off in [0.0, 20.0, CENTRAL_DEG] {
             let c = at(off, 1400.0, 11.0, 0.0);
             assert_eq!(rate(&c, 0), 1.0, "{off} degrees off");
         }
+    }
+
+    /// A moving looker rolls for a far target in its central view: a still
+    /// one spots at the base rate, cut by its range, a near one at once.
+    #[test]
+    fn a_moving_looker_spots_a_far_still_target_ahead_at_the_base_rate() {
+        let far = at(20.0, 1000.0, 60.0, 0.0);
+        let r = rate_moving(&far, 1, MOVING_PACE);
+        assert!((0.10..=0.135).contains(&r), "{r}");
+        assert_eq!(rate_moving(&far, 1, MOVING_PACE - 1.0), 1.0);
+        assert_eq!(
+            rate_moving(&at(20.0, MOVING_REACH, 60.0, 0.0), 1, 190.0),
+            1.0
+        );
+        // 150 per mille, size 0.78, motion 1 + 10.9 / 5: about 0.37.
+        let crossing = rate_moving(&at(20.0, 1000.0, 60.0, 190.0), 1, 190.0);
+        assert!((0.33..=0.41).contains(&crossing), "{crossing}");
+    }
+
+    #[test]
+    fn the_pace_is_the_looker_s_flat_speed() {
+        let bot = Bot {
+            eyes: true,
+            ..Bot::new("axis", true, 1)
+        };
+        let e = Eyes::of(Some(&bot), 0, 0, [60.0, 80.0, -300.0]).unwrap();
+        assert_eq!(e.pace, 100.0);
     }
 
     #[test]
@@ -367,7 +410,7 @@ mod tests {
         // Level 1's cone is 120 across.
         let c = at(61.0, 100.0, 60.0, 190.0);
         assert_eq!(rate(&c, 1), 0.0);
-        assert!(spot(&c, 360.0, 150, 999), "a 360-degree view sees all");
+        assert!(spot(&c, 360.0, 150, 999, 0.0), "a 360-degree view sees all");
     }
 
     #[test]
@@ -451,6 +494,7 @@ mod tests {
                 slot: 0,
                 now: 0,
                 ahead: None,
+                pace: 0.0,
             }),
         }
     }
@@ -500,7 +544,31 @@ mod tests {
             eyes: true,
             ..Bot::new("axis", true, 1)
         };
-        assert!(Eyes::of(Some(&unaware), 0, 0).is_none());
+        assert!(Eyes::of(Some(&unaware), 0, 0, [0.0; 3]).is_none());
+    }
+
+    /// A moving looker rolls for a far prone enemy dead ahead, but never
+    /// for its tracked target, its attacker, or from a seat.
+    #[test]
+    fn a_moving_looker_keeps_the_bypasses() {
+        let moving = |tracked, attacker, fov| {
+            let l = looker(tracked, attacker, fov);
+            Looker {
+                eyes: l.eyes.map(|e| Eyes { pace: 190.0, ..e }),
+                ..l
+            }
+        };
+        let origin = glam::Vec3::new(1400.0, 0.0, 0.0);
+        let ahead = Seen {
+            eye: origin + glam::Vec3::Z * 11.0,
+            origin,
+            ..prone(3)
+        };
+        let (n, _) = picks(&moving(None, None, 120.0), ahead);
+        assert!((1..40).contains(&n), "{n}");
+        assert_eq!(picks(&moving(Some(3), None, 120.0), ahead), (200, 0));
+        assert_eq!(picks(&moving(None, Some(3), 120.0), ahead), (200, 0));
+        assert_eq!(picks(&moving(None, None, 360.0), ahead), (200, 0));
     }
 
     #[test]
@@ -510,7 +578,7 @@ mod tests {
             ..looker(None, None, 120.0)
         };
         assert_eq!(picks(&off, prone(3)), (200, 0));
-        assert!(Eyes::of(Some(&Bot::new("axis", true, 1)), 0, 0).is_none());
+        assert!(Eyes::of(Some(&Bot::new("axis", true, 1)), 0, 0, [0.0; 3]).is_none());
     }
 
     #[test]

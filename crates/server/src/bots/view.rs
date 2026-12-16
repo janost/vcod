@@ -174,8 +174,8 @@ pub struct BotView {
     /// Per octant as [`Self::hazard_ahead`], a drop that hurts within
     /// [`HAZARD_LOOK`] that way, felt only for a body on the ground with an
     /// enemy in view by a ladder's head that a walk leaves down onto a
-    /// ledge (`NavGraph::by_ladder_ledge`): the fight's footwork steps none
-    /// of them.
+    /// ledge (`NavGraph::by_ladder_ledge`): no key steps toward one, and a
+    /// body moving at one brakes (`fight::keep_off_brink`).
     pub brink: [bool; 8],
     /// Per octant, a wall the standing body pins on at once that way
     /// (`nav::wall_ahead`), which the drop probe reads as no drop; all

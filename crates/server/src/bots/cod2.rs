@@ -947,7 +947,12 @@ impl Cod2Bots {
             fov,
             tracked,
             attacker,
-            eyes: super::Eyes::of(self.driver.bots.get(&slot), slot, now),
+            eyes: super::Eyes::of(
+                self.driver.bots.get(&slot),
+                slot,
+                now,
+                me.ps.velocity.into(),
+            ),
         };
         let foes = (level.players.iter().enumerate())
             .filter(|&(i, _)| i != slot && playing(level, i))
@@ -995,6 +1000,53 @@ impl Cod2Bots {
         let p = level.players.get(slot)?.as_ref()?;
         let chest = super::chest(p.ps.origin.into(), p.ps.view_height_current);
         Some([eye(&p.ps).into(), chest])
+    }
+
+    /// Whether the eye of the client in `slot` sees `point`, by
+    /// [`Self::test_sight_line`]'s trace, smoke included.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_line_to(&self, level: &Cod2Level, slot: usize, point: [f32; 3]) -> bool {
+        let Some(me) = level.players.get(slot).and_then(Option::as_ref) else {
+            return false;
+        };
+        let (my_eye, to) = (eye(&me.ps), Vec3::from(point));
+        let w = &level.world.collision;
+        w.shot_trace(my_eye, to).fraction >= 1.0 && !self.smoked(my_eye, to, self.own.last_tick)
+    }
+
+    /// The `sd` round as `sd.gsc` holds it, as [`Self::deal_sd`] reads it;
+    /// `None` off `sd`.
+    /// It fills the stand memo (`BotDriver::sites`) as the bots' own read
+    /// does. That is safe while a stand depends on the graph and the box
+    /// alone: the memo stores none until the graph lands.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sd_probe(&mut self, level: &mut Cod2Level) -> Option<super::SdProbe> {
+        if level.rt.cvars().get("g_gametype") != "sd" {
+            return None;
+        }
+        let o = level.rt.cod2_sd_objectives();
+        let sites: Vec<super::SiteView> = (o.sites.iter())
+            .map(|&(mins, maxs)| super::SiteView {
+                mins,
+                maxs,
+                stand: self.zone_stand(mins, maxs),
+            })
+            .collect();
+        let bomb = o.bomb.map(|(origin, (lo, hi))| super::BombView {
+            origin,
+            aim: std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5),
+        });
+        let linked = (0..level.players.len()).filter_map(|s| {
+            let p = level.players.get(s)?.as_ref()?;
+            let dead = level.rt.host.clients.get(s).is_some_and(|c| c.vitals.dead);
+            (p.ps.pm_type == pm_type::NORMAL_LINKED && !dead).then(|| (s, p.ps.origin.into()))
+        });
+        let attackers = match o.attackers.as_str() {
+            "axis" => TEAM_AXIS,
+            "allies" => TEAM_ALLIES,
+            _ => 0,
+        };
+        Some(super::SdProbe::read(attackers, &sites, bomb, linked))
     }
 
     /// Whether the segment `a` to `b` passes through a smoke cloud thick
