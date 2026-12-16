@@ -49,7 +49,7 @@ pub(crate) const HEAR_BLAST: f32 = 1500.0;
 /// aliases carry `dist_max` 1000, and these keep about a quarter of it, as
 /// the gunfire and blast reaches do.
 pub(crate) const HEAR_STEP: f32 = 300.0;
-pub(crate) const HEAR_SPRINT: f32 = 450.0;
+pub const HEAR_SPRINT: f32 = 450.0;
 /// How far a bot hears a bomb plant or defuse, units: about a quarter of
 /// the stock aliases' reach, as [`HEAR_STEP`] is of the steps'.
 pub(crate) const HEAR_OBJECTIVE: f32 = 500.0;

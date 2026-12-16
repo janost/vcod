@@ -147,7 +147,10 @@
 //! and UO the looker's arm, on CoD2 and CoD4 its team): the lookers
 //! pre-aimed when a line between two opposing bots opens after 60 quiet
 //! ticks, who spots first against who stands still, the ticks to aim, and
-//! the missed sights (`Onsets`). `SIGHTS=0` turns it off. A `{key}: lockstep P%
+//! the missed sights (`Onsets`). A `{key}: sight near in range pre-aimed P%
+//! of N out of range P% of M` line splits its `near` onsets by whether the
+//! enemy stood within the farthest a step carries to the looker
+//! (`step_reach`). `SIGHTS=0` turns both off. A `{key}: lockstep P%
 //! of N side S` line follows: the share of a bot's goal changes that two or
 //! more teammates make to the same goal within 0.5 s (`Lockstep`). It reads
 //! each brain's state, which costs a second pass of the goal logic in
@@ -1168,6 +1171,12 @@ impl MatchArms {
     }
 }
 
+/// The farthest an enemy's step carries to a bot of `hearing`
+/// (`Skill::hearing`), units: a sprinted step's.
+fn step_reach(hearing: f32) -> f32 {
+    vcod_server::bots::HEAR_SPRINT * hearing
+}
+
 /// Within [`OBJ_NEAR`] of the objective's `point`.
 fn near_objective(at: [f32; 3], point: Option<[f32; 3]>) -> bool {
     point.is_some_and(|p| glam::Vec3::from(at).distance(glam::Vec3::from(p)) < OBJ_NEAR)
@@ -1189,6 +1198,8 @@ struct SightBot {
     view: [f32; 3],
     /// Within [`OBJ_NEAR`] of its objective's point.
     near_obj: bool,
+    /// The farthest an enemy's step carries to it ([`step_reach`]).
+    reach: f32,
     /// Its target, and the enemy a seen recall remembers.
     target: Option<usize>,
     recall: Option<usize>,
@@ -1205,6 +1216,10 @@ struct SightLine {
     pre: u64,
     near_looks: u64,
     near_pre: u64,
+    /// Of those near, the onsets within the looker's [`SightBot::reach`]
+    /// of the enemy, and those pre-aimed; the rest are out of range.
+    in_looks: u64,
+    in_pre: u64,
     /// Onsets with a stiller and a spotter, those the stiller side spotted
     /// first, and ties.
     spots: u64,
@@ -1242,6 +1257,19 @@ impl SightLine {
             median(&self.delay_mover),
             pct(self.missed, self.close),
             self.close,
+        )
+    }
+
+    /// The `near` share split by hearing range: in and out of it.
+    fn range_line(&self) -> String {
+        let pct = |n: u64, of: u64| 100.0 * n as f64 / of.max(1) as f64;
+        let (out_looks, out_pre) = (self.near_looks - self.in_looks, self.near_pre - self.in_pre);
+        format!(
+            "sight near in range pre-aimed {:.1}% of {} out of range {:.1}% of {}",
+            pct(self.in_pre, self.in_looks),
+            self.in_looks,
+            pct(out_pre, out_looks),
+            out_looks,
         )
     }
 }
@@ -1298,6 +1326,7 @@ impl Onsets {
     fn print(&self, map: &str, seed: u64) {
         for (k, l) in &self.lines {
             println!("{map} seed {seed} {k}: {}", l.line());
+            println!("{map} seed {seed} {k}: {}", l.range_line());
         }
     }
 
@@ -1415,6 +1444,10 @@ impl Onsets {
             if me.near_obj {
                 l.near_looks += 1;
                 l.near_pre += u64::from(pre);
+                if dist <= me.reach {
+                    l.in_looks += 1;
+                    l.in_pre += u64::from(pre);
+                }
             }
             if dist < MISSED_RANGE {
                 l.close += 1;
@@ -3742,6 +3775,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     chest,
                     view,
                     near_obj: near_objective(b.origin, b.objective),
+                    reach: step_reach(sv.test_bot_hearing(slot).unwrap_or(1.0)),
                     target: b.target,
                     recall: sv.test_bot_recall(slot),
                     aimed: sv.test_bot_aimed(slot),
@@ -5201,13 +5235,13 @@ mod cod2 {
                         .collect()
                 })
                 .unwrap_or_default();
-            // Per bot: the enemy it targets and the one a seen recall remembers.
-            let focus: HashMap<usize, (Option<usize>, Option<usize>)> = sv
+            // Each bot's target, seen recall and hearing.
+            let focus: HashMap<usize, (Option<usize>, Option<usize>, f32)> = sv
                 .bots_mut()
                 .map(|g| {
                     g.bots()
                         .iter()
-                        .map(|(s, b)| (*s, (b.target_slot(), b.recall_slot())))
+                        .map(|(s, b)| (*s, (b.target_slot(), b.recall_slot(), b.skill.hearing)))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -5291,7 +5325,7 @@ mod cod2 {
                             return None;
                         }
                         let [eye, chest] = sv.test_sight_pose(s)?;
-                        let (target, recall) = *focus.get(&s)?;
+                        let (target, recall, hearing) = *focus.get(&s)?;
                         Some(super::SightBot {
                             slot: s,
                             team: super::sight_team(teams.get(&s)?).into(),
@@ -5301,6 +5335,7 @@ mod cod2 {
                             chest,
                             view: sv.test_bot_view(s)?,
                             near_obj: super::near_objective(p.ps.origin.into(), objinfo.get(&s)?.0),
+                            reach: super::step_reach(hearing),
                             target,
                             recall,
                             aimed: sv.test_bot_aimed(s),
@@ -6506,13 +6541,13 @@ mod cod4 {
                         .collect()
                 })
                 .unwrap_or_default();
-            // Per bot: the enemy it targets and the one a seen recall remembers.
-            let focus: HashMap<usize, (Option<usize>, Option<usize>)> = sv
+            // Each bot's target, seen recall and hearing.
+            let focus: HashMap<usize, (Option<usize>, Option<usize>, f32)> = sv
                 .bots_mut()
                 .map(|g| {
                     g.bots()
                         .iter()
-                        .map(|(s, b)| (*s, (b.target_slot(), b.recall_slot())))
+                        .map(|(s, b)| (*s, (b.target_slot(), b.recall_slot(), b.skill.hearing)))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -6589,7 +6624,7 @@ mod cod4 {
                         }
                         let team = &state.get(&s)?.1;
                         let [eye, chest] = sv.test_sight_pose(s)?;
-                        let (target, recall) = *focus.get(&s)?;
+                        let (target, recall, hearing) = *focus.get(&s)?;
                         Some(super::SightBot {
                             slot: s,
                             team: super::sight_team(team).into(),
@@ -6599,6 +6634,7 @@ mod cod4 {
                             chest,
                             view: ps.view_angles,
                             near_obj: super::near_objective(ps.origin.into(), objinfo.get(&s)?.0),
+                            reach: super::step_reach(hearing),
                             target,
                             recall,
                             aimed: sv.test_bot_aimed(s),
@@ -7163,6 +7199,7 @@ mod tests {
             chest: [at[0], at[1], at[2] + 60.0],
             view: [0.0; 3],
             near_obj: false,
+            reach: super::step_reach(1.0),
             target: None,
             recall: None,
             aimed: false,
@@ -7250,6 +7287,29 @@ mod tests {
         assert_eq!((near.looks, near.pre), (2, 1));
         assert_eq!((near.near_looks, near.near_pre), (1, 1));
         assert_eq!(looks(25.0).pre, 0);
+    }
+
+    #[test]
+    fn near_onsets_split_by_hearing_range() {
+        let run = |x: f32| {
+            let mut o = super::Onsets::default();
+            let edit = |_: usize, a: &mut super::SightBot, b: &mut super::SightBot| {
+                a.near_obj = true;
+                b.near_obj = true;
+                b.reach = super::step_reach(1.5);
+            };
+            pair_run(&mut o, 0..80, still_at(x), |t| t >= 60, edit);
+            o.lines["k"].clone()
+        };
+        // `a` hears to 450 and looks at `b`; `b` hears to 675 and looks away.
+        for (x, inside) in [(300.0, 2), (500.0, 1), (700.0, 0)] {
+            let l = run(x);
+            assert_eq!((l.near_looks, l.in_looks), (2, inside), "at {x}");
+        }
+        assert_eq!(
+            run(500.0).range_line(),
+            "sight near in range pre-aimed 0.0% of 1 out of range 100.0% of 1"
+        );
     }
 
     #[test]

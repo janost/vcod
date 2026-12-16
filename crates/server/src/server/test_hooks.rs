@@ -1005,6 +1005,12 @@ impl Server {
         (self.game.module.driver.bots.get(&slot)).is_some_and(|b| b.aimed())
     }
 
+    /// Test-facing: a bot's hearing factor (`Skill::hearing`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_hearing(&self, slot: usize) -> Option<f32> {
+        Some(self.game.module.driver.bots.get(&slot)?.skill.hearing)
+    }
+
     /// Test-facing: the enemy a bot's seen recall remembers.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_recall(&self, slot: usize) -> Option<usize> {
