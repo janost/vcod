@@ -108,6 +108,7 @@ impl Bot {
         self.answered.clear();
         self.round_start = true;
         self.watch = None;
+        self.watched_way = None;
         self.step_look = None;
         self.openings = Default::default();
         self.side_ahead = None;

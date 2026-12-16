@@ -370,6 +370,9 @@ pub struct Bot {
     side_ahead: Option<f32>,
     /// The brain stood the body up on purpose this think ([`Bot::stand`]).
     stood: bool,
+    /// The way in its post's watch last looked at
+    /// ([`GuardPost::approach`]): another draws the watch again.
+    watched_way: Option<[f32; 3]>,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
     /// ([`posts::Posts::covers`]): they crouch only hull down, watch the
     /// nearest way in, and step out from a corner and back
@@ -722,6 +725,7 @@ impl Bot {
             openings: Default::default(),
             side_ahead: None,
             stood: false,
+            watched_way: None,
             posts: true,
             patrol: true,
             anchor: None,
