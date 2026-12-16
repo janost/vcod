@@ -1513,6 +1513,7 @@ impl Cod4Bots {
                     site: *site,
                     ours: z.team == mine || !z.live,
                     contested: z.live && z.contested,
+                    losing: z.live && z.team == mine && z.claim == other(mine),
                 })
                 .collect();
             view.uo = Some(UoView::Dom(DomView { flags, rank }));

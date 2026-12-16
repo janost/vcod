@@ -140,6 +140,14 @@ impl ScriptRuntime {
         std::mem::take(&mut self.host.blast_noises)
     }
 
+    /// The bomb plant and defuse sounds since the last ask: where each
+    /// player stood and his slot.
+    pub fn take_objective_noises(&mut self) -> Vec<([f32; 3], usize)> {
+        (self.host.objective_noises.drain(..))
+            .map(|(at, slot, _)| (at, slot))
+            .collect()
+    }
+
     /// Engine code that needs the host and the VM's context together,
     /// outside a builtin: a vehicle's seat change or step. A thread it
     /// spawns is dropped (`Cx::spawn`), so it raises notifies instead.

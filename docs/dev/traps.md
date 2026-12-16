@@ -544,10 +544,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   allow-list of kinds: `loudest` (`BotView::noise`, a goal), the posts'
   gunfire cue (`cue_at`) and `team::answers` read gunfire and blasts only
   (`NoiseKind::fight`), `near_miss` reads only a shot's line, and only
-  `heard_step` reads steps. The driver splits the steps off before any of
-  them runs (`driver::pass`). A new kind, or a new reader, names the kinds
-  it takes: a footstep read as gunfire sends a side's bots to every
-  footfall and pulls guards back on every enemy walking past.
+  `heard_step` and the posts' contact cue (`contact_heard`) read steps.
+  Only that cue reads a plant or defuse sound (`NoiseKind::Objective`).
+  The driver splits the steps and those sounds off before any of them runs
+  (`driver::pass`). A new kind, or a new reader, names the kinds it takes:
+  a footstep read as gunfire sends a side's bots to every footfall and
+  pulls guards back on every enemy walking past.
 - CoD1's `client_think` writes each shot's and rocket's line into the
   noises `client_events` pushed for the cmd by index (`land_noises`):
   the n-th loud attack fired takes the n-th noise from the cmd's first.

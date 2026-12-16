@@ -70,7 +70,8 @@ pub(crate) use sight::aim_point;
 pub(crate) use sight::{
     Eyes, HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit,
     foe, frag_near, friend_in_line, gunfire, heard_step, held_sidestep, hurt_of, loudest,
-    notices_frag, read_ring, same_team, sight_enemy, step, tracked_and_fov, wreck_near,
+    notices_frag, objective_sound, read_ring, same_team, sight_enemy, step, tracked_and_fov,
+    wreck_near,
 };
 use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
@@ -2597,6 +2598,7 @@ mod tests {
                         },
                         ours: false,
                         contested: false,
+                        losing: false,
                     }],
                     rank: 0,
                 })

@@ -321,7 +321,7 @@ impl ScriptRuntime {
                     Some(UoObjectives::Ctf(flags))
                 }
                 "dom" => {
-                    let team = f(cx, "team");
+                    let [team, capped] = ["team", "beingcapped"].map(|n| f(cx, n));
                     let mut flags = Vec::new();
                     // `Flag_InitTriggers` looks for `flag1` .. `flag14`.
                     for q in 1..15 {
@@ -336,13 +336,14 @@ impl ScriptRuntime {
                         flags.push(DomFlag {
                             team: team_of(cx, t),
                             bounds: entity_abs_bounds(host, cx, id),
+                            taken: truthy(host.get_field(cx, id, capped)),
                         });
                     }
                     (!flags.is_empty()).then_some(UoObjectives::Dom(flags))
                 }
                 "hq" => {
-                    let [list, hidden, team, radius] =
-                        ["radio", "hidden", "team", "radius"].map(|n| f(cx, n));
+                    let [list, hidden, team, radius, allies, axis] =
+                        ["radio", "hidden", "team", "radius", "allies", "axis"].map(|n| f(cx, n));
                     let Value::Array(list) = cx.get_field(level, list) else {
                         return None;
                     };
@@ -360,10 +361,21 @@ impl ScriptRuntime {
                             _ => continue,
                         };
                         let t = host.get_field(cx, r, team);
+                        let t = team_of(cx, t);
+                        // `hq_radio_think` counts the other side's bodies in
+                        // reach, never the holders'.
+                        let enemies = match t {
+                            TEAM_ALLIES => Some(axis),
+                            TEAM_AXIS => Some(allies),
+                            _ => None,
+                        };
+                        let entered =
+                            enemies.is_some_and(|e| number(host.get_field(cx, r, e)) > 0.0);
                         radios.push(HqRadio {
                             at,
-                            team: team_of(cx, t),
+                            team: t,
                             radius: number(host.get_field(cx, r, radius)),
+                            entered,
                         });
                     }
                     // The next radio's prespawn marker (`hq_obj_think`, 1792).
@@ -479,6 +491,12 @@ pub struct DomFlag {
     /// Its owners, `TEAM_NONE` while neutral.
     pub team: i32,
     pub bounds: Bounds,
+    /// `beingcapped`: one side alone stands in it and it is not that
+    /// side's, so its capture runs. While set every player's compass shows
+    /// it capping and its holders hear their flag being taken (UO `dom.gsc`
+    /// `drawFlagsOnCompass`, 3574-3600); the HUD's capping icon fills
+    /// (1675-1722). `Capture_Canceled` (2060) clears it.
+    pub taken: bool,
 }
 
 /// One `hq.gsc` radio on show (`hq_radio_think`).
@@ -488,6 +506,11 @@ pub struct HqRadio {
     pub team: i32,
     /// The capture's reach across; `level.zradioradius` (50) is the height.
     pub radius: f32,
+    /// Held, with a body of the other side in reach (`radio.allies` or
+    /// `radio.axis`, which `hq_radio_think` counts each frame): its
+    /// holders' "losing" bar shows (UO `hq.gsc` 1984-2056, destroyed at
+    /// 2128-2145 once none is left; CoD2 `hq.gsc` 1398-1514 and 1592-1609).
+    pub entered: bool,
 }
 
 /// One `bas.gsc` base (`BaseAssault_base_think`).

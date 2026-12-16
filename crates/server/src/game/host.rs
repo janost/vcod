@@ -1210,6 +1210,12 @@ pub struct GameHost {
     /// the client its attacker argument named (UO, CoD4), for CoD1's bots'
     /// hearing; CoD2's and CoD4's frames drop them unread.
     pub blast_noises: Vec<([f32; 3], Option<usize>)>,
+    /// Each bomb plant or defuse sound a client played
+    /// ([`crate::game::builtins::sound::OBJECTIVE_ALIASES`]): where he stood,
+    /// his slot and the level time, until the bots' driver takes them.
+    /// [`crate::game::builtins::sound::note_objective`] drops any a second
+    /// old, so a server with no bots keeps none.
+    pub objective_noises: Vec<([f32; 3], usize, i32)>,
     /// The value retail's `vmMain` case 16 returns
     /// (docs/research/cod11-map-cycle.md section 1): whether the outgoing
     /// level asked to keep its script `pers` and `game` variable across the
@@ -2510,6 +2516,7 @@ impl GameHost {
             radius_ignore_active: false,
             blasts: Vec::new(),
             blast_noises: Vec::new(),
+            objective_noises: Vec::new(),
             save_persist: false,
             team_scores: [0, 0],
             ranks_dirty: false,

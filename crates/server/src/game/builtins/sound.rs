@@ -67,6 +67,7 @@ pub fn play_sound(
 ) -> Result<Value, ErrorKind> {
     let id = entity_receiver(recv)?;
     let parm = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
+    note_objective(host, cx, id, args);
     let (v1, now) = (is_v1(host), host.level_time_ms);
     let Some(ent) = host.ents.get_mut(id) else {
         return Ok(Value::Undefined);
@@ -90,6 +91,46 @@ pub fn play_sound(
         ent.events.add(EV_SOUND_ALIAS, parm);
     }
     Ok(Value::Undefined)
+}
+
+/// The stock scripts' bomb plant and defuse sounds, played once on the
+/// planter or defuser: as each use starts in `sd.gsc` on 1.1 (1872,
+/// 2041), UO (2199, 2388) and CoD2 (1696, 1910); on CoD4 the defuse as it
+/// starts (`sd.gsc` 579, `onBeginUse`) and the plant as it ends (`sd.gsc`
+/// 648, `sab.gsc` 573). The bots hear them
+/// ([`crate::bots::objective_sound`]). Folded.
+pub(crate) const OBJECTIVE_ALIASES: &[&str] = &["mp_bomb_plant", "mp_bomb_defuse"];
+
+/// How long a noted objective sound waits for the bots' driver, ms.
+const OBJECTIVE_KEEP_MS: i32 = 1000;
+
+/// `playSound` of `args`' alias on entity `id`: a client playing one of
+/// [`OBJECTIVE_ALIASES`] is noted where he stands
+/// ([`GameHost::objective_noises`]).
+pub(crate) fn note_objective(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    id: vcod_gsc::EntId,
+    args: &[Value],
+) {
+    let Some(Value::String(alias)) = args.first() else {
+        return;
+    };
+    let alias = cx.resolve(*alias);
+    if !OBJECTIVE_ALIASES
+        .iter()
+        .any(|a| a.eq_ignore_ascii_case(alias))
+    {
+        return;
+    }
+    let Some(slot) = ClientSlot::of_entity(&host.ents, id) else {
+        return;
+    };
+    let now = host.level_time_ms;
+    let at = host.vec_field(cx, id, "origin").to_array();
+    let kept = &mut host.objective_noises;
+    kept.retain(|n| now.wrapping_sub(n.2) < OBJECTIVE_KEEP_MS);
+    kept.push((at, slot.index(), now));
 }
 
 /// How long 1.5's and UO's `playSound` keeps its entity unculled.
