@@ -281,6 +281,7 @@ impl OwnBots for Cod4Own {
     fn dress(bot: &mut super::Bot) {
         bot.steps = false;
         bot.follow = false;
+        bot.calls_unread = true;
     }
 
     /// The hits, events heard and weapon numbers of the old level go; the

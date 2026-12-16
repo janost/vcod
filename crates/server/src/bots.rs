@@ -393,6 +393,9 @@ pub struct Bot {
     pub follow: bool,
     /// The `vc_bot_follow` value [`Bot::follow_cvar`] last applied.
     follow_seen: bool,
+    /// No "Follow me" reaches this game's bots (CoD4): `vc_bot_follow`
+    /// leaves [`Self::follow`] off.
+    pub(crate) calls_unread: bool,
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: on a whole-key game the keys keep to `eyes::whole_keys`.
     escort_turned: bool,
@@ -760,6 +763,7 @@ impl Bot {
             watched_way: None,
             follow: true,
             follow_seen: true,
+            calls_unread: false,
             escort_turned: false,
             retake: false,
             #[cfg(test)]
@@ -927,7 +931,7 @@ impl Bot {
     pub fn follow_cvar(&mut self, on: bool) {
         if on != self.follow_seen {
             self.follow_seen = on;
-            self.follow = on;
+            self.follow = on && !self.calls_unread;
         }
     }
 
@@ -3361,6 +3365,10 @@ mod tests {
         assert!(bot.follow, "the arm's setting stands");
         bot.follow_cvar(true);
         bot.follow_cvar(false);
+        assert!(!bot.follow);
+        // CoD4's bots read no call: the cvar never turns them on.
+        bot.calls_unread = true;
+        bot.follow_cvar(true);
         assert!(!bot.follow);
     }
 }

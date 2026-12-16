@@ -283,9 +283,11 @@ A player who picks "Follow me" from the `V` menu gets a "Yes sir" and
 one escort, two when his side has four or more living bots: the nearest
 free bot teammates within 1500 units. A planter, a defuser or a carrier
 keeps its job. An escort keeps 150 to 350 units behind the way the
-player last walked, a little to one side, and faces away from where he
-looks. Looking about moves no escort. It fights an enemy it sees, then
-falls in again, after its respawn too. It leaves him after 45 to 90 s,
+player last walked facing forward, a little to one side, and faces away
+from where he looks. Looking about, strafing or backing off moves no
+escort. It fights an enemy it sees, then falls in again, after its
+respawn too. While it is dead, his next call gives its place to a living
+teammate. It leaves him after 45 to 90 s,
 when he dies, or when he gets more than 2000 units away. On CoD 1.1,
 1.5, UO and CoD2 only.
 
