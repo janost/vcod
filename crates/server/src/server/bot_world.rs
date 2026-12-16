@@ -820,6 +820,7 @@ impl Server {
                 cover: None,
                 key: None,
                 hot: None,
+                retake: None,
             },
         ))
     }
@@ -1883,6 +1884,10 @@ impl crate::bots::driver::BotWorld for Server {
 
     fn menu_index(&self, name: &str) -> Option<usize> {
         configstrings::script_menu_index(&self.core.configstrings, &self.game.proto.cs, name)
+    }
+
+    fn hurt_of(&self, slot: usize) -> Option<crate::bots::Hurt> {
+        self.bot_hurt(self.core.clients.get(slot)?.as_ref()?.sim.as_ref()?)
     }
 
     fn killer(&self, slot: usize) -> Option<usize> {

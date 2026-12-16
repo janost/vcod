@@ -121,6 +121,12 @@ pub(super) enum ObjTarget {
         stand: Option<[f32; 3]>,
         aim: Option<[f32; 3]>,
     },
+    /// Walk to `at`, hold within [`GATHER_HOLD`] of it and watch `look`: an
+    /// S&D retaker waiting for its go ([`SdView::retake`]).
+    Gather {
+        at: [f32; 3],
+        look: [f32; 3],
+    },
 }
 
 /// `level.planttime` is 5 s (`sd.gsc` `bombzones`); a hold this long that
@@ -139,6 +145,17 @@ const DEFUSE_CLOSE: f32 = 16.0;
 /// goes ahead whatever it takes.
 const DEFUSE_CLOSE_TICKS: u32 = 100;
 const GUARD_RADIUS: f32 = 250.0;
+/// A retaker holds its gather within this, across.
+const GATHER_HOLD: f32 = 64.0;
+/// A retaker's `why` reads `retake` from its go until it comes this near
+/// the bomb; a teammate this near lets the defuser go (`driver::retake`).
+pub(crate) const RETAKE_NEAR: f32 = 300.0;
+
+/// Feet at `o` hold the gather at `at` ([`ObjTarget::Gather`]).
+pub(crate) fn at_gather(o: [f32; 3], at: [f32; 3]) -> bool {
+    (at[0] - o[0]).hypot(at[1] - o[1]) < GATHER_HOLD && (at[2] - o[2]).abs() < ARRIVE_HEIGHT
+}
+
 /// An escort this near the carrier it keeps by steps off: standing at his
 /// next node on a stair it held mp_carentan's carrier upstairs for 75 s.
 const ESCORT_CLEAR: f32 = 80.0;
@@ -227,7 +244,7 @@ const BAS_CLEAR_S: f32 = 20.0;
 const BAS_DEFUSE_NEAR: f32 = 2000.0;
 /// The graph's run, units a second: a bot this far from a charge in
 /// straight line needs at least that long to reach it.
-const BAS_RUN_SPEED: f32 = 190.0;
+pub(crate) const BAS_RUN_SPEED: f32 = 190.0;
 /// A base whose health fell this recently reads as under attack
 /// ([`BasBaseView::hit`]).
 pub(crate) const BAS_HIT_MS: i32 = 15_000;
@@ -374,7 +391,10 @@ impl Bot {
             ObjTarget::Radio { stand, .. } => Some(stand),
             ObjTarget::Pickup { from, .. } => Some(from),
             ObjTarget::Deliver(at) | ObjTarget::Chase(at) | ObjTarget::Sweep(at) => Some(at),
-            ObjTarget::Guard { .. } | ObjTarget::Escort(_) | ObjTarget::Breach { .. } => None,
+            ObjTarget::Guard { .. }
+            | ObjTarget::Escort(_)
+            | ObjTarget::Breach { .. }
+            | ObjTarget::Gather { .. } => None,
         }
     }
 
@@ -455,6 +475,12 @@ impl Bot {
                 }),
                 _ => site().map(ObjTarget::Plant),
             },
+            // A retaker holds its gather until its go, the defuser until
+            // its own go to the bomb.
+            (ObjRole::Defend, Some(b)) if self.retakes(sd) => Some(ObjTarget::Gather {
+                at: sd.retake.map_or(b.origin, |r| r.gather),
+                look: b.aim,
+            }),
             (ObjRole::Defend, Some(b)) if sd.lead => Some(ObjTarget::Defuse {
                 bomb: b,
                 reach: self.press_reach(DEFUSE_REACH),
@@ -476,6 +502,43 @@ impl Bot {
                     inner: 0.0,
                     hold: GuardHold::Far,
                 }),
+        }
+    }
+
+    /// With [`Self::retake`] on, the retake holds the bot at its gather:
+    /// the defuser until its go to the bomb, any other until its go.
+    fn retakes(&self, sd: &SdView) -> bool {
+        self.retake
+            && sd
+                .retake
+                .is_some_and(|r| if sd.lead { !r.defuser } else { !r.go })
+    }
+
+    /// With [`Self::retake`] on, from its go until it comes within
+    /// [`RETAKE_NEAR`] of the bomb: `bot_match`'s `retake` label.
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn retaking(&self, view: &BotView) -> bool {
+        let Some(sd) = view.sd.as_ref().filter(|_| self.retake) else {
+            return false;
+        };
+        let go = sd.retake.is_some_and(|r| r.go);
+        go && sd
+            .bomb
+            .is_some_and(|b| dist_sq(view.origin, b.origin) >= RETAKE_NEAR * RETAKE_NEAR)
+    }
+
+    /// The ring S&D defenders guard round a planted bomb, whose survey the
+    /// retake reads its ways in off ([`Self::guard_anchor`]).
+    pub(crate) fn bomb_guard(bomb: [f32; 3]) -> posts::Anchor {
+        Self::guard_ring(bomb, BOMB_GUARD_INNER)
+    }
+
+    /// [`Self::guard_anchor`]'s ring round a guard's point.
+    fn guard_ring(at: [f32; 3], inner: f32) -> posts::Anchor {
+        posts::Anchor::Ring {
+            at,
+            inner: inner.max(POST_INNER),
+            outer: GUARD_RADIUS.max(inner + GUARD_BAND) + POST_REACH,
         }
     }
 
@@ -631,6 +694,7 @@ impl Bot {
             ObjTarget::Deliver(_) | ObjTarget::Chase(_) => false,
             ObjTarget::Sweep(at) => arrived(o, *at),
             ObjTarget::Breach { aim, .. } => aim.is_some(),
+            ObjTarget::Gather { at, .. } => at_gather(o, *at),
         }
     }
 
@@ -687,7 +751,8 @@ impl Bot {
             | ObjTarget::Pickup { from: at, .. }
             | ObjTarget::Deliver(at)
             | ObjTarget::Chase(at)
-            | ObjTarget::Sweep(at) => Goal::To(at),
+            | ObjTarget::Sweep(at)
+            | ObjTarget::Gather { at, .. } => Goal::To(at),
         })
     }
 
@@ -780,11 +845,9 @@ impl Bot {
                 hold: GuardHold::Watch,
                 ..
             } => None,
-            ObjTarget::Guard { at, inner, .. } if inner < BAS_BLAST => Some(posts::Anchor::Ring {
-                at,
-                inner: inner.max(POST_INNER),
-                outer: GUARD_RADIUS.max(inner + GUARD_BAND) + POST_REACH,
-            }),
+            ObjTarget::Guard { at, inner, .. } if inner < BAS_BLAST => {
+                Some(Self::guard_ring(at, inner))
+            }
             ObjTarget::Occupy(s) => Some(posts::Anchor::Zone {
                 mins: s.mins,
                 maxs: s.maxs,
@@ -834,7 +897,8 @@ impl Bot {
             | ObjTarget::Chase(at)
             | ObjTarget::Escort(at)
             | ObjTarget::Sweep(at)
-            | ObjTarget::Breach { base: at, .. } => at,
+            | ObjTarget::Breach { base: at, .. }
+            | ObjTarget::Gather { at, .. } => at,
             ObjTarget::Defuse { bomb, .. } => bomb.origin,
         }
     }
@@ -2821,5 +2885,92 @@ mod tests {
             // On the move, or the stall check sends it a random way.
             v.origin[0] -= 10.0;
         }
+    }
+
+    /// A defender by a planted bomb 1000 east, with the retake's part
+    /// `part`, the side's lead or not.
+    fn retake_view(lead: bool, part: Option<RetakeView>) -> BotView {
+        let mut v = sd_view(ObjRole::Defend);
+        let sd = v.sd.as_mut().unwrap();
+        sd.sites.clear();
+        sd.bomb = Some(BombView {
+            origin: [1000.0, 0.0, 64.0],
+            aim: [1000.0, 0.0, 80.0],
+        });
+        sd.lead = lead;
+        sd.retake = part;
+        v
+    }
+
+    fn part(go: bool, defuser: bool) -> Option<RetakeView> {
+        Some(RetakeView {
+            gather: [0.0, 500.0, 64.0],
+            go,
+            defuser,
+            frag: None,
+        })
+    }
+
+    #[test]
+    fn a_retaker_reads_gather_then_retake() {
+        let mut bot = Bot::new("axis", true, 1);
+        bot.retake = true;
+        let target = |bot: &Bot, v: &BotView| bot.objective_target(v);
+        let v = retake_view(false, part(false, false));
+        assert!(matches!(
+            target(&bot, &v),
+            Some(ObjTarget::Gather {
+                at: [0.0, 500.0, 64.0],
+                look: [1000.0, 0.0, 80.0]
+            })
+        ));
+        assert_eq!(bot.why_of(&v), "gather");
+        assert_eq!(bot.goal(&v), Goal::To([0.0, 500.0, 64.0]));
+        let mut at = v.clone();
+        at.origin = [40.0, 480.0, 64.0];
+        assert_eq!(bot.goal(&at), Goal::Hold, "held within 64");
+        let v = retake_view(false, part(true, false));
+        assert!(matches!(
+            target(&bot, &v),
+            Some(ObjTarget::Guard {
+                hold: GuardHold::Back,
+                ..
+            })
+        ));
+        assert_eq!(bot.why_of(&v), "retake");
+        let mut near = v.clone();
+        near.origin = [800.0, 0.0, 64.0];
+        assert_ne!(bot.why_of(&near), "retake", "within 300 of the bomb");
+        // The defuser holds its gather past its go, until its own go.
+        let v = retake_view(true, part(true, false));
+        assert!(matches!(target(&bot, &v), Some(ObjTarget::Gather { .. })));
+        let v = retake_view(true, part(true, true));
+        assert!(matches!(target(&bot, &v), Some(ObjTarget::Defuse { .. })));
+        assert_eq!(bot.why_of(&v), "retake");
+    }
+
+    #[test]
+    fn retake_off_is_todays_defence() {
+        for lead in [false, true] {
+            let mut off = Bot::new("axis", true, 7);
+            let mut today = Bot::new("axis", true, 7);
+            let dealt = retake_view(lead, part(false, false));
+            let bare = retake_view(lead, None);
+            assert!(matches!(
+                off.objective_target(&dealt),
+                Some(ObjTarget::Guard { .. } | ObjTarget::Defuse { .. })
+            ));
+            for _ in 0..40 {
+                assert_eq!(off.think(&dealt), today.think(&bare), "lead {lead}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_retake_bot_turns_the_board_on() {
+        let mut bot = Bot::new("axis", true, 1);
+        assert!(!bot.reads_board());
+        bot.retake = true;
+        assert!(bot.reads_board());
     }
 }

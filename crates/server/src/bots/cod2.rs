@@ -824,6 +824,7 @@ impl Cod2Bots {
                 cover,
                 key: None,
                 hot: None,
+                retake: None,
             });
         }
     }
@@ -1573,6 +1574,18 @@ fn playing(level: &Cod2Level, slot: usize) -> bool {
         .get(slot)
         .and_then(Option::as_ref)
         .is_some_and(|p| matches!(p.ps.pm_type, pm_type::NORMAL | pm_type::NORMAL_LINKED))
+}
+
+/// The last hit on the client in `slot`, bot or not, as [`BotView::hurt`]
+/// holds it: by the client `finishPlayerDamage` last named, at the time it
+/// named him, along `Cod2Player::damage_dir`.
+pub(crate) fn hit_on(level: &Cod2Level, slot: usize) -> Option<super::Hurt> {
+    let p = level.players.get(slot)?.as_ref()?;
+    let (a, at) = p.last_attacker?;
+    let dir = p.damage_dir().unwrap_or(Vec3::ZERO).to_array();
+    super::hurt_of(Some((a, at, dir)), level.level_time(), |a| {
+        playing(level, a)
+    })
 }
 
 /// The stance the last `EV_STANCE_FORCE_*` in `ps`'s ring past

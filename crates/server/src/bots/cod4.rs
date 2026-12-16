@@ -273,8 +273,10 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// No step look yet: its fractional keys go out whole
-    /// (docs/dev/traps.md, Bots). The posts' contact cue still hears steps.
+    /// No step look yet. On whole keys it turns the view only to the path
+    /// or 45 off it, and its pre-aimed onsets in range rose +4.8 points,
+    /// under the +5 the other engines' flip needed. The posts' contact cue
+    /// still hears steps.
     fn dress(bot: &mut super::Bot) {
         bot.steps = false;
     }
@@ -942,6 +944,17 @@ impl Cod4Bots {
         }) && !level.rt.client_vitals(slot).dead
     }
 
+    /// The last hit on the client in `slot`, bot or not, as
+    /// [`BotView::hurt`] holds it: by the attacker the level last scored on
+    /// him ([`Self::read_hits`]), along `Cod4Level::hit_dir`.
+    pub(crate) fn hit_on(&self, level: &Cod4Level, slot: usize) -> Option<super::Hurt> {
+        let (a, at) = self.own.attackers.get(&slot).copied()?;
+        let dir = level.hit_dir(slot).unwrap_or(Vec3::ZERO).to_array();
+        super::hurt_of(Some((a, at, dir)), level.level_time(), |a| {
+            self.playing(level, a)
+        })
+    }
+
     /// The body in `slot` as the driver's team passes read it.
     pub(crate) fn body(&self, level: &Cod4Level, slot: usize) -> Option<super::driver::Body> {
         let ps = self.ps(slot)?;
@@ -1536,6 +1549,7 @@ impl Cod4Bots {
                     defuse_ticks,
                 }),
                 hot: None,
+                retake: None,
             });
         }
     }
