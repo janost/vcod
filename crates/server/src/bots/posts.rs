@@ -1273,7 +1273,7 @@ const JITTER: f32 = 0.35;
 
 /// How [`assign_by`] deals one kind of post.
 #[derive(Clone, Copy, Debug)]
-pub struct Rules {
+pub struct Rules<'a> {
     /// The least distance from the posts teammates hold, tried in turn;
     /// the last 0 lets the rest share.
     pub spread: &'static [f32],
@@ -1287,14 +1287,17 @@ pub struct Rules {
     /// `Bot::patrol`: holds drawn by [`patrol_hold`], and the next post
     /// from the last one's lane within [`PATROL_REACH`].
     pub patrol: bool,
-    /// A new pick takes the earliest lane in the list no teammate holds
-    /// yet, its best post by today's value; with every lane held, today's
-    /// pick (`Bot::plant_watch`, [`retake_order`]).
-    pub ranked: bool,
+    /// `Some`: a new pick takes the earliest lane in the list no teammate
+    /// holds yet, its best post by today's value; with every lane held,
+    /// today's pick (`Bot::plant_watch`, [`retake_order`]). Held is every
+    /// other guard's post under the deal's key, those dealt this tick and
+    /// the later slots' alike, and the posts given here, which teammates
+    /// outside the deal hold; the spread keeps off them all.
+    pub ranked: Option<&'a [Post]>,
 }
 
 /// The posts round the objective.
-pub const INNER: Rules = Rules {
+pub const INNER: Rules<'static> = Rules {
     spread: &[SPREAD, 0.0],
     hold_ms: HOLD_MS,
     hold_spread_ms: HOLD_SPREAD_MS,
@@ -1302,13 +1305,13 @@ pub const INNER: Rules = Rules {
     near_weight: NEAR_WEIGHT,
     lane_taken: 0.0,
     patrol: false,
-    ranked: false,
+    ranked: None,
 };
 
 /// The outposts on the ways in: teammates several
 /// hundred units apart on different lanes, held longer, the next one a
 /// short hop from the last.
-pub const OUTER: Rules = Rules {
+pub const OUTER: Rules<'static> = Rules {
     spread: &[OUT_SPREAD, OUT_SPREAD * 0.5, 0.0],
     hold_ms: 15_000,
     hold_spread_ms: 15_000,
@@ -1316,7 +1319,7 @@ pub const OUTER: Rules = Rules {
     near_weight: 1.0 / 600.0,
     lane_taken: 0.5,
     patrol: false,
-    ranked: false,
+    ranked: None,
 };
 
 /// Outposts of one objective held by teammates stand at least this far
@@ -1570,17 +1573,29 @@ pub fn assign_by(
                         p.lane == h.post.lane && p.at.distance(h.post.at) <= PATROL_REACH
                     })
                 };
+                let others: Vec<Post> = match rules.ranked {
+                    Some(also) => (guards.iter())
+                        .filter(|(s, _)| *s != slot)
+                        .filter_map(|(s, _)| held.get(s).filter(|h| h.key == key))
+                        .map(|h| h.post)
+                        .chain(also.iter().copied())
+                        .collect(),
+                    None => Vec::new(),
+                };
                 let pick = |spread: f32, patrol: bool| {
                     let free = |p: &Post| {
                         fresh(p)
                             && (!patrol || laned(p))
                             && (spread <= 0.0
-                                || taken.iter().all(|t| t.at.distance(p.at) >= spread))
+                                || (taken.iter().chain(&others))
+                                    .all(|t| t.at.distance(p.at) >= spread))
                     };
                     let first = (posts.iter())
-                        .filter(|_| rules.ranked)
+                        .filter(|_| rules.ranked.is_some())
                         .find(|p| {
-                            p.lane != NO_LANE && !taken.iter().any(|t| t.lane == p.lane) && free(p)
+                            p.lane != NO_LANE
+                                && !(taken.iter().chain(&others)).any(|t| t.lane == p.lane)
+                                && free(p)
                         })
                         .map(|p| p.lane);
                     posts
@@ -3488,7 +3503,10 @@ mod tests {
         ];
         let guards = [1, 2, 3, 4].map(|s| (s, Vec3::ZERO));
         let deal = |ranked: bool| {
-            let rules = Rules { ranked, ..OUTER };
+            let rules = Rules {
+                ranked: ranked.then_some(&[]),
+                ..OUTER
+            };
             let mut held = BTreeMap::new();
             let dealt = assign_by(
                 &posts,
@@ -3504,6 +3522,68 @@ mod tests {
         };
         assert_eq!(deal(true), [1, 2, 0, 0]);
         assert_eq!(deal(false)[0], 0, "today's: the best post first");
+    }
+
+    /// Under `Rules::ranked` a later slot's hold counts as held: an earlier
+    /// slot re-picking leaves its lane and its post, and the later one
+    /// keeps it. A post held outside the deal (the bomb line's) counts too.
+    #[test]
+    fn ranked_counts_a_later_slots_hold() {
+        let posts = [
+            out_at(0.0, 600.0, 1, 0.2),
+            out_at(-600.0, 0.0, 2, 0.2),
+            out_at(600.0, 0.0, 0, 1.4),
+        ];
+        let hold = |post: Post, reached: i32| Held {
+            key: Key::default(),
+            post,
+            since: 0,
+            reached: Some(reached),
+            hold: 10_000,
+            turn: 0,
+            spread: OUT_SPREAD,
+            burnt: None,
+            peek: Peek::default(),
+            hop: false,
+            glance: None,
+            waits: false,
+            approach: None,
+        };
+        let guards = [(1, posts[2].at), (2, posts[0].at)];
+        let rules = Rules {
+            ranked: Some(&[]),
+            ..OUTER
+        };
+        let mut held = BTreeMap::from([(1, hold(posts[2], -20_000)), (2, hold(posts[0], 0))]);
+        let dealt = assign_by(
+            &posts,
+            &rules,
+            Key::default(),
+            &guards,
+            &mut held,
+            5000,
+            1,
+            &open,
+        );
+        assert_eq!(dealt, [(1, posts[1]), (2, posts[0])]);
+        // The bomb line's post on lane 1 holds it the same way.
+        let line = [out_at(0.0, 700.0, 1, 0.0)];
+        let rules = Rules {
+            ranked: Some(&line),
+            ..OUTER
+        };
+        let mut held = BTreeMap::from([(1, hold(posts[2], -20_000))]);
+        let dealt = assign_by(
+            &posts,
+            &rules,
+            Key::default(),
+            &guards[..1],
+            &mut held,
+            5000,
+            1,
+            &open,
+        );
+        assert_eq!(dealt, [(1, posts[1])]);
     }
 
     /// A post round the objective never holds the bomb line, however good:

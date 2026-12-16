@@ -1052,6 +1052,30 @@ fn retake_sources(enemy_from: Option<[f32; 3]>, sites: &[[f32; 3]], centre: [f32
         .collect()
 }
 
+/// With `Bot::plant_watch` on for an attacking side whose first guard's
+/// view is `v`, what its guards of the objective at `centre` watch from:
+/// round its planter, the retake's sources ([`retake_sources`]), taken in
+/// turn; round its planted bomb, the bomb and the sources. Empty and
+/// `None` otherwise.
+fn plant_watch(
+    v: Option<&BotView>,
+    sites: &[[f32; 3]],
+    centre: [f32; 3],
+) -> (Vec<Vec3>, Option<(super::BombView, Vec<Vec3>)>) {
+    let Some(sd) = v
+        .and_then(|v| v.sd.as_ref())
+        .filter(|sd| sd.role == super::ObjRole::Attack)
+    else {
+        return (Vec::new(), None);
+    };
+    let sources = || retake_sources(v.and_then(|v| v.enemy_from), sites, centre);
+    match sd.bomb {
+        None if sd.cover == Some(centre) => (sources(), None),
+        Some(b) if b.origin == centre => (Vec::new(), Some((b, sources()))),
+        _ => (Vec::new(), None),
+    }
+}
+
 /// The teams, noises and playing clients by side that [`deal_posts_in`]
 /// reads of the tick, and the round's bombzone stands ([`keep_sites`]).
 type TickSides<'a> = (
@@ -1172,19 +1196,9 @@ fn deal_posts_in(
         };
         let centre = a.centre();
         let mut posted: Vec<(usize, posts::Post, Option<[f32; 3]>)> = Vec::new();
-        // With `Bot::plant_watch` on, an attacking side's guards round its
-        // planter or its planted bomb watch the ways a retake comes by.
-        let attack = (views.iter().find(|(s, _)| *s == guards[0].0))
-            .and_then(|(_, v)| Some((v.sd.as_ref()?, v.enemy_from)))
-            .filter(|(sd, _)| want.plant && sd.role == super::ObjRole::Attack);
-        let sources =
-            || attack.map_or_else(Vec::new, |(_, from)| retake_sources(from, sites, centre));
-        let covering = attack.is_some_and(|(sd, _)| sd.bomb.is_none() && sd.cover == Some(centre));
-        let cover_from = if covering { sources() } else { Vec::new() };
-        let planted = attack
-            .and_then(|(sd, _)| sd.bomb)
-            .filter(|b| b.origin == centre)
-            .map(|b| (Vec3::from(b.aim), sources()));
+        let lead = views.iter().find(|(s, _)| *s == guards[0].0);
+        let (cover_from, planted) =
+            plant_watch(lead.map(|(_, v)| v).filter(|_| want.plant), sites, centre);
         let mut lined = None;
         let band = match want.hold {
             super::GuardHold::Far => Some(&posts::OUT_BAND),
@@ -1223,8 +1237,8 @@ fn deal_posts_in(
                     heard,
                     died: &died,
                 };
-                let plant = planted.as_ref().map(|(aim, sources)| PlantDeal {
-                    aim: *aim,
+                let plant = planted.as_ref().map(|(bomb, sources)| PlantDeal {
+                    aim: bomb.aim.into(),
                     sources,
                     clear,
                 });
@@ -1571,7 +1585,9 @@ fn contact_heard(
 /// the outposts go lane by lane in [`super::posts::retake_order`], and the
 /// guard kept near (by the same draw with one guard) holds the
 /// [`super::posts::bomb_line`] post instead, watching the bomb; with none,
-/// it stays near. Returns that guard's slot.
+/// or that post burnt or covered for it, it stays near. Under
+/// [`super::posts::Rules::ranked`] the outposted count the line post as
+/// held. Returns that guard's slot.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
     kept: &mut super::posts::Posts,
@@ -1610,11 +1626,36 @@ fn deal_far(
         let look = pd.aim;
         Some((by_draw()?, posts::Post { look, ..post }))
     });
-    let lined = line.map(|(s, _)| s);
+    // The bomb-line guard's one post, dealt again each time its hold ends.
+    // Burnt or covered for it, the guard is dealt as today.
+    let mut line_held: Vec<posts::Post> = Vec::new();
+    let mut lined = None;
+    if let Some((slot, post)) = line {
+        let on: Vec<(usize, Vec3)> = (guards.iter())
+            .filter(|(s, _)| *s == slot)
+            .copied()
+            .collect();
+        if let Some((s, p)) = posts::assign_by(
+            &[post],
+            &posts::OUTER,
+            posts::line_key(key),
+            &on,
+            &mut kept.held,
+            now,
+            round,
+            covered,
+        )
+        .pop()
+        {
+            out.push((s, p, None));
+            line_held.push(p);
+            lined = Some(s);
+        }
+    }
     let ordered: Vec<posts::Post>;
     let outer_posts = match plant {
         Some(pd) => {
-            let off_line = |p: &&posts::Post| line.is_none_or(|(_, l)| l.at != p.at);
+            let off_line = |p: &&posts::Post| line_held.iter().all(|l| l.at != p.at);
             let rest: Vec<posts::Post> = outer_posts.iter().filter(off_line).copied().collect();
             ordered = posts::retake_order(&rest, Vec3::from(centre), pd.sources);
             &ordered[..]
@@ -1743,7 +1784,7 @@ fn deal_far(
         outer_posts,
         &posts::Rules {
             patrol,
-            ranked: plant.is_some(),
+            ranked: plant.map(|_| &line_held[..]),
             ..posts::OUTER
         },
         okey,
@@ -1758,26 +1799,6 @@ fn deal_far(
     let c = path.as_deref().unwrap_or_default();
     for (slot, p) in posts::deal_circuit(c, ckey, &circling, &mut kept.held, now, round, covered) {
         out.push((slot, p, None));
-    }
-    // The bomb-line guard's one post, dealt again each time its hold ends.
-    if let Some((slot, post)) = line {
-        let on = guards
-            .iter()
-            .filter(|(s, _)| *s == slot)
-            .copied()
-            .collect::<Vec<_>>();
-        for (slot, p) in posts::assign_by(
-            &[post],
-            &posts::OUTER,
-            posts::line_key(key),
-            &on,
-            &mut kept.held,
-            now,
-            round,
-            covered,
-        ) {
-            out.push((slot, p, None));
-        }
     }
     lined
 }
@@ -5981,6 +6002,19 @@ mod tests {
         for s in (0..3).filter(|s| *s != near) {
             assert_eq!(kept.held[&s].key.hold(), posts::Hold::Outer, "slot {s}");
         }
+        // Its hold over (or its walk, the harness's feet never moving), it
+        // is dealt the line post again.
+        let end = h
+            .reached
+            .map_or(h.since + posts::OUTER.walk_ms, |r| r + h.hold);
+        a.deal(&mut kept, end, None);
+        let again = kept.held[&near];
+        assert_eq!(
+            (again.key.hold(), again.post.at),
+            (posts::Hold::Line, h.post.at)
+        );
+        assert_eq!((again.turn, again.since), (h.turn + 1, end));
+        assert_eq!(a.post(near).look, BOMB.aim);
     }
 
     /// No outpost with a line to the bomb: none is dealt, the near guard

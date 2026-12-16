@@ -2037,7 +2037,7 @@ impl SdRoles {
         }
         r.retake_frags = r.retake_frags.max(p.retake_frags);
         // Once a planted round: the attackers' deal found no bomb-line post.
-        if p.bomb_line == Some(false) {
+        if p.bomb.is_some() && p.bomb_line == Some(false) {
             r.counts.no_bomb_line = 1;
         }
         let Some(att) = r.attackers else {
@@ -8572,13 +8572,22 @@ mod sd_roles {
             bomb_line,
             ..probe(AXIS, Some(SITE), &[])
         };
+        // A planted round whose deal found none counts once.
         r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
         for t in 1..4 {
             r.step(t, Some(&lined(Some(false))), &b, no_line);
         }
         r.won("axis");
         r.restart(false, team_key);
-        r.step(10, Some(&lined(Some(true))), &b, no_line);
+        // A round with no plant counts no stale search from the last one.
+        let stale = SdProbe {
+            bomb_line: Some(false),
+            ..probe(AXIS, None, &[])
+        };
+        r.step(10, Some(&stale), &b, no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        r.step(20, Some(&lined(Some(true))), &b, no_line);
         r.won("axis");
         r.restart(false, team_key);
         assert_eq!(
