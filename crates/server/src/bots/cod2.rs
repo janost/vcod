@@ -947,7 +947,12 @@ impl Cod2Bots {
             fov,
             tracked,
             attacker,
-            eyes: super::Eyes::of(self.driver.bots.get(&slot), slot, now),
+            eyes: super::Eyes::of(
+                self.driver.bots.get(&slot),
+                slot,
+                now,
+                me.ps.velocity.into(),
+            ),
         };
         let foes = (level.players.iter().enumerate())
             .filter(|&(i, _)| i != slot && playing(level, i))
