@@ -785,7 +785,7 @@ impl Server {
         }
     }
 
-    /// Test-facing: turns hearing enemy steps on or off for one bot
+    /// Test-facing: turns the step look on or off for one bot
     /// (`Bot::steps`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_steps(&mut self, slot: usize, on: bool) {

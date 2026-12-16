@@ -273,9 +273,10 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// No heard steps yet. On whole keys the step look turns the view only
-    /// to the path or 45 off it, and its pre-aimed onsets in range rose
-    /// +4.8 points, under the +5 the other engines' flip needed.
+    /// No step look yet. On whole keys it turns the view only to the path
+    /// or 45 off it, and its pre-aimed onsets in range rose +4.8 points,
+    /// under the +5 the other engines' flip needed. The posts' contact cue
+    /// still hears steps.
     fn dress(bot: &mut super::Bot) {
         bot.steps = false;
     }
@@ -851,11 +852,11 @@ impl Cod4Bots {
 
     /// The frame's noises since the last tick: each playing client's new
     /// fire events chest high as gunfire, its new steps ([`step_event`]) at
-    /// its feet as one step while a bot hears them, and each burst since as
+    /// its feet as one step while the server has a bot, and each burst since as
     /// a blast ([`blasts`]), as CoD2's and the CoD1 driver gather them.
     /// Each ring is read once, both kinds in one scan.
     pub(crate) fn listen(&mut self, level: &Cod4Level) -> Vec<super::Noise> {
-        let hears_steps = self.driver.hears_steps();
+        let has_bots = self.driver.has_bots();
         let mut noises = Vec::new();
         let mut slots: Vec<usize> = self.own.pass.states.keys().copied().collect();
         slots.sort_unstable();
@@ -883,7 +884,7 @@ impl Cod4Bots {
                 ps.event_sequence,
                 &ps.events,
                 &fire,
-                |e| step_event(*e).filter(|_| hears_steps),
+                |e| step_event(*e).filter(|_| has_bots),
             );
             if let Some(sprint) = stepped {
                 noises.push(super::step(ps.origin.into(), i, sprint));
