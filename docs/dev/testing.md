@@ -674,7 +674,8 @@ only yardstick.
   side read off `game["attackers"]` as each round ends. Every `sd` match,
   on every engine, prints per key an `sd attack` and an `sd defend` line
   keyed the same way (deaths before the plant, planter and defuser deaths,
-  planted rounds won, the defenders' median time in to the bomb), the
+  planted rounds won, the attackers' steps an enemy bot heard near a
+  site before the plant, the defenders' median time in to the bomb), the
   counter lines `sd retake`, `sd plant-guard`, `sd push` and `sd
   step-looks`, and under `SIGHTS` an `sd bomb-line` share; `SdRoles` in
   the example defines each.

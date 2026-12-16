@@ -1013,6 +1013,9 @@ impl Server {
 
     /// Test-facing: the `sd` round as the script holds it, `None` off
     /// `sd` ([`crate::bots::SdProbe`]).
+    /// It fills the stand memo (`BotDriver::sites`) as the bots' own read
+    /// does. That is safe while a stand depends on the graph and the box
+    /// alone: the memo stores none until the graph lands.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sd_state(&mut self) -> Option<crate::bots::SdProbe> {
         let (attackers, _, sd) = self.bot_sd()?;
@@ -1031,6 +1034,13 @@ impl Server {
     #[cfg(any(test, feature = "testing"))]
     pub fn test_step_look(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.module.driver.bots.get(&slot)?.test_step_look()
+    }
+
+    /// Test-facing: the last tick's steps, source and place, that an enemy
+    /// bot hearing steps heard (`BotDriver::test_heard_steps`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
+        self.game.module.driver.test_heard_steps()
     }
 
     /// Test-facing: the bot's fight code aims at its target this tick.

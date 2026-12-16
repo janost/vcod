@@ -1813,6 +1813,8 @@ struct SdAttack {
     planter_deaths: u32,
     deaths_before_plant: u32,
     planted_won: u32,
+    /// `heard-steps`: [`SdRoles::heard`].
+    heard_steps: u32,
     /// `sd bomb-line`: samples, and those with a line.
     line: [u32; 2],
 }
@@ -1857,6 +1859,7 @@ struct SdRound {
     planter_deaths: u32,
     defuser_deaths: u32,
     first_in: Option<usize>,
+    heard_steps: u32,
     bomb: Option<([f32; 3], [f32; 3])>,
     held: Vec<usize>,
     /// The last non-empty list of site stands: it empties once a bomb is down.
@@ -1876,7 +1879,9 @@ struct SdRound {
 /// `planter-deaths` attackers killed held at a site before the plant;
 /// `defuser-deaths` defenders killed held at the bomb; `planted-won A of
 /// B` the planted rounds won; `first-in` the median ms from the plant to
-/// the first living defender within [`SD_FIRST_IN`] of the bomb. Under
+/// the first living defender within [`SD_FIRST_IN`] of the bomb;
+/// `heard-steps` the attackers' steps an enemy bot heard within
+/// [`SD_SITE_NEAR`] of a site before the plant ([`Self::heard`]). Under
 /// `SIGHTS`, every [`SD_LINE_EVERY`] ticks with a bomb down, whether a
 /// living attacker [`SD_LINE_FAR`] or farther from it has a line to it.
 #[derive(Default, Clone)]
@@ -1979,6 +1984,24 @@ impl SdRoles {
         }
     }
 
+    /// The steps (source, where) enemy bots heard this tick
+    /// (`test_heard_steps`), after [`Self::step`]: an attacker's within
+    /// [`SD_SITE_NEAR`] of a site before the plant counts, the last stretch
+    /// `QUIET` keeps silent.
+    fn heard(&mut self, steps: &[(usize, [f32; 3])]) {
+        let r = &mut self.round;
+        let Some(att) = r.attackers.filter(|_| r.plant.is_none()) else {
+            return;
+        };
+        let attacker = |s: usize| r.slots.get(&s).is_some_and(|s| s.alive && s.team == att);
+        let near = |at: [f32; 3]| r.sites.iter().any(|s| sd_dist(at, *s) < SD_SITE_NEAR);
+        let n = steps
+            .iter()
+            .filter(|(s, at)| attacker(*s) && near(*at))
+            .count();
+        r.heard_steps += n as u32;
+    }
+
     /// A `K;` line's victim, before this tick's [`Self::step`]: read
     /// against the last tick's holds and labels.
     fn died(&mut self, slot: usize) {
@@ -2026,6 +2049,7 @@ impl SdRoles {
         a.planter_deaths += r.planter_deaths;
         a.deaths_before_plant += r.deaths_before_plant;
         a.planted_won += u32::from(planted && r.winner == Some(att));
+        a.heard_steps += r.heard_steps;
         a.line[0] += r.line[0];
         a.line[1] += r.line[1];
         let d = self.defend.entry(dk.clone()).or_default();
@@ -2058,14 +2082,15 @@ impl SdRoles {
         for (k, a) in &self.attack {
             let c = self.counts.get(k).cloned().unwrap_or_default();
             out.push(format!(
-                "{map} seed {seed} {k}: sd attack rounds {} won {} plants {} planter-deaths {} deaths-before-plant {} planted-won {} of {}",
+                "{map} seed {seed} {k}: sd attack rounds {} won {} plants {} planter-deaths {} deaths-before-plant {} planted-won {} of {} heard-steps {}",
                 a.rounds,
                 a.won,
                 a.plants,
                 a.planter_deaths,
                 a.deaths_before_plant,
                 a.planted_won,
-                a.plants
+                a.plants,
+                a.heard_steps
             ));
             if self.bomb_line {
                 out.push(format!(
@@ -4258,6 +4283,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 .collect();
             if let Some(sd) = m.sd.as_mut() {
                 sd.step(tick, probe.as_ref(), &bodies, |s, p| sv.test_line_to(s, p));
+                sd.heard(&sv.test_heard_steps());
             }
         }
         // Each playing bot's distance to its nearest playing teammate, and
@@ -6154,6 +6180,7 @@ mod cod2 {
                 sd.step(tick, sd_probe.as_ref(), &bodies, |s, p| {
                     sv.test_line_to(s, p)
                 });
+                sd.heard(&sv.test_heard_steps());
             }
             if let Some(c) = ctf.as_mut()
                 && let Some(l) = sv.level_mut()
@@ -7385,6 +7412,7 @@ mod cod4 {
                 sd.step(tick, sd_probe.as_ref(), &bodies, |s, p| {
                     sv.test_line_to(s, p)
                 });
+                sd.heard(&sv.test_heard_steps());
             }
         }
         close(&mut m, lv, ticks);
@@ -8229,7 +8257,7 @@ mod sd_roles {
         r.restart(false, team_key);
         assert_eq!(
             line(&r, "axis", "attack"),
-            "mp_x seed 1 axis: sd attack rounds 1 won 1 plants 1 planter-deaths 0 deaths-before-plant 2 planted-won 1 of 1"
+            "mp_x seed 1 axis: sd attack rounds 1 won 1 plants 1 planter-deaths 0 deaths-before-plant 2 planted-won 1 of 1 heard-steps 0"
         );
     }
 
@@ -8299,7 +8327,7 @@ mod sd_roles {
         }
         assert_eq!(
             line(&r, "axis", "attack"),
-            "mp_x seed 1 axis: sd attack rounds 3 won 1 plants 2 planter-deaths 0 deaths-before-plant 0 planted-won 1 of 2"
+            "mp_x seed 1 axis: sd attack rounds 3 won 1 plants 2 planter-deaths 0 deaths-before-plant 0 planted-won 1 of 2 heard-steps 0"
         );
         assert_eq!(
             line(&r, "allies", "defend"),
@@ -8437,5 +8465,119 @@ mod sd_roles {
         );
         assert_eq!(c.push_line(), "sd push lives 12 staged 4");
         assert_eq!(c.step_looks_line(), "sd step-looks near 9 rounds 7");
+    }
+
+    /// One round of `b`'s frames, axis attacking, the bomb down from
+    /// `plant` on; axis wins it.
+    fn round(r: &mut SdRoles, frames: &[Vec<SdBody>], plant: Option<usize>) {
+        for (t, b) in frames.iter().enumerate() {
+            let bomb = plant.filter(|p| t >= *p).map(|_| SITE);
+            r.step(t, Some(&probe(AXIS, bomb, &[])), b, no_line);
+        }
+        r.won("axis");
+        r.restart(false, team_key);
+    }
+
+    /// `bodies()` with slot `slot` changed by `f`.
+    fn with(slot: usize, f: impl Fn(&mut SdBody)) -> Vec<SdBody> {
+        let mut b = bodies();
+        b.iter_mut().filter(|b| b.slot == slot).for_each(f);
+        b
+    }
+
+    fn counts(r: &SdRoles, key: &str, what: &str) -> String {
+        line(r, key, what).rsplit_once(": ").unwrap().1.to_string()
+    }
+
+    #[test]
+    fn an_attacker_life_near_a_site_counts_once_and_staged_in_either_order() {
+        let near = |b: &mut SdBody| b.at = [599.0, 0.0, 0.0];
+        let wait = |b: &mut SdBody| b.why = "entry wait";
+        let both = |b: &mut SdBody| {
+            near(b);
+            wait(b);
+        };
+        let dead = |b: &mut SdBody| b.alive = false;
+        let mut r = SdRoles::new(false);
+        // Near, then staged; the same life near again counts no new life.
+        round(
+            &mut r,
+            &[bodies(), with(1, near), with(1, both), with(1, near)],
+            None,
+        );
+        assert_eq!(counts(&r, "axis", "push"), "sd push lives 1 staged 1");
+        // Staged far off, then near: staged once.
+        round(&mut r, &[with(1, wait), with(1, both)], None);
+        assert_eq!(counts(&r, "axis", "push"), "sd push lives 2 staged 2");
+        // 600 units is not near; a defender near is no attacker life.
+        round(
+            &mut r,
+            &[with(1, |b| b.at = [600.0, 0.0, 0.0]), with(3, near)],
+            None,
+        );
+        assert_eq!(counts(&r, "axis", "push"), "sd push lives 2 staged 2");
+        // Dead and alive again is a new life: near counts again, staged
+        // starts over.
+        round(&mut r, &[with(1, both), with(1, dead), with(1, near)], None);
+        assert_eq!(counts(&r, "axis", "push"), "sd push lives 4 staged 3");
+    }
+
+    #[test]
+    fn a_step_look_counts_when_it_starts_near_a_site() {
+        let look = |at: [f32; 3]| move |b: &mut SdBody| b.step = Some(at);
+        let mut r = SdRoles::new(false);
+        // A look held over two frames starts once; one 600 units off is far.
+        let held = with(3, look([500.0, 0.0, 0.0]));
+        round(&mut r, &[bodies(), held.clone(), held], None);
+        round(&mut r, &[with(3, look([600.0, 0.0, 0.0]))], None);
+        // An attacker's look is no defender's.
+        round(&mut r, &[with(1, look(SITE))], None);
+        assert_eq!(
+            counts(&r, "axis", "step-looks"),
+            "sd step-looks near 1 rounds 3"
+        );
+        // After the plant the probe's sites are empty: the round keeps the
+        // last list, so a look at the site still counts.
+        round(&mut r, &[bodies(), bodies(), with(4, look(SITE))], Some(1));
+        assert_eq!(
+            counts(&r, "axis", "step-looks"),
+            "sd step-looks near 2 rounds 4"
+        );
+    }
+
+    #[test]
+    fn a_gather_counts_once_a_life_and_its_death_while_gathering() {
+        let gather = |b: &mut SdBody| b.why = "gather";
+        let mut r = SdRoles::new(false);
+        let frames = [bodies(), with(3, gather), with(3, gather)];
+        for (t, b) in frames.iter().enumerate() {
+            r.step(t, Some(&probe(AXIS, None, &[])), b, no_line);
+        }
+        r.died(3);
+        r.died(4);
+        let back = with(3, |b| b.alive = false);
+        r.step(3, Some(&probe(AXIS, None, &[])), &back, no_line);
+        r.step(4, Some(&probe(AXIS, None, &[])), &with(3, gather), no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert_eq!(
+            counts(&r, "allies", "retake"),
+            "sd retake gathers 2 gather-deaths 1 frags 0"
+        );
+    }
+
+    #[test]
+    fn heard_steps_count_attackers_near_a_site_before_the_plant() {
+        let mut r = SdRoles::new(false);
+        let b = bodies();
+        r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+        // An attacker 599 units off the site, one at 600, a defender at it.
+        r.heard(&[(1, [599.0, 0.0, 0.0]), (2, [600.0, 0.0, 0.0]), (3, SITE)]);
+        r.heard(&[(2, [0.0, 10.0, 0.0])]);
+        r.step(1, Some(&probe(AXIS, Some(SITE), &[])), &b, no_line);
+        r.heard(&[(1, SITE)]);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert!(line(&r, "axis", "attack").ends_with(" heard-steps 2"));
     }
 }

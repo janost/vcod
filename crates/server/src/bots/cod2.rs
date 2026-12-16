@@ -1011,6 +1011,9 @@ impl Cod2Bots {
 
     /// The `sd` round as `sd.gsc` holds it, as [`Self::deal_sd`] reads it;
     /// `None` off `sd`.
+    /// It fills the stand memo (`BotDriver::sites`) as the bots' own read
+    /// does. That is safe while a stand depends on the graph and the box
+    /// alone: the memo stores none until the graph lands.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sd_probe(&mut self, level: &mut Cod2Level) -> Option<super::SdProbe> {
         if level.rt.cvars().get("g_gametype") != "sd" {

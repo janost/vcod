@@ -103,6 +103,13 @@ impl Cod4Server {
         self.game.bots.as_ref()?.bots().get(&slot)?.test_step_look()
     }
 
+    /// Test-facing: the last tick's steps, source and place, that an enemy
+    /// bot hearing steps heard (`BotDriver::test_heard_steps`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
+        (self.game.bots.as_mut()).map_or_else(Vec::new, |b| b.driver.test_heard_steps())
+    }
+
     /// Test-facing: the bot's fight code aims at its target this tick.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_aimed(&self, slot: usize) -> bool {
