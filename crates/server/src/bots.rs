@@ -203,8 +203,9 @@ pub struct Skill {
     /// Ticks a heard noise is kept before the walking view turns to it.
     pub noise_turn_ticks: u32,
     /// The chance per mille a still, standing enemy near the edge of the
-    /// view is spotted on a sight refresh, before its size and motion
-    /// ([`eyes::spot`]); read only with [`Bot::eyes`] on.
+    /// view, or far off in a moving looker's central view, is spotted on a
+    /// sight refresh, before its size and motion ([`eyes::spot`]); read
+    /// only with [`Bot::eyes`] on.
     pub spot_base: u16,
 }
 
@@ -361,8 +362,9 @@ pub struct Bot {
     pub steps: bool,
     /// The heard step's look under way.
     step_look: Option<StepLook>,
-    /// Spots an enemy at the edge of its view by chance, by its size and
-    /// its motion across the view, and reacts later to a small one or a
+    /// Spots an enemy at the edge of its view, or past 600 units anywhere
+    /// in it while it moves, by chance, by its size and its motion across
+    /// the view, and reacts later to a small one or a
     /// head alone ([`eyes::spot`], [`eyes::slow`]); off, every enemy in the
     /// sight cone is spotted at once. A `bot_match` arm, off by default.
     pub eyes: bool,
