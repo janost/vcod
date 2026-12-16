@@ -203,12 +203,13 @@ impl Bot {
         self.lmg_rest = self.lmg_rest.saturating_sub(1);
         self.lmg_linger = self.lmg_linger.saturating_sub(1);
         // A bipod down holds the body; it means to stay put.
+        let escort_holding = self.escort_holding(view);
         let standing = self.objective_standing(view)
             || view.deployed
             || self.holding_cover(view)
             || self.start_held(view)
             || self.waits_on_frag(view)
-            || Self::escort_holds(view);
+            || escort_holding;
         // On its post: it watches the objective, or its way in
         // ([`GuardPost::watched`]), and crouches where that hides it from
         // the ways in.
@@ -304,7 +305,7 @@ impl Bot {
             _ if standing => {
                 // An escort held behind its leader watches his back.
                 let escort = (view.follow)
-                    .filter(|_| Self::escort_holds(view))
+                    .filter(|_| escort_holding)
                     .map(|f| f.watch_yaw);
                 if escort.is_none() {
                     if self.heading_ticks == 0 {
@@ -4489,5 +4490,36 @@ mod tests {
             (yaw, v.view[1]) = (now, now);
         }
         assert!(yaw_diff(315.0, yaw).abs() < 0.1, "{yaw}");
+    }
+
+    /// A holding escort holds only while the escort is its goal: a
+    /// give-way or a heal outranks it, and it walks there.
+    #[test]
+    fn a_holding_escort_walks_to_a_give_way_or_a_heal() {
+        let holding = || {
+            let (bot, mut v) = escort_walker(1);
+            v.follow = v.follow.map(|f| crate::bots::FollowView {
+                behind: v.origin,
+                moving: false,
+                ..f
+            });
+            (bot, v)
+        };
+        let (mut bot, mut v) = holding();
+        v.waypoint = None;
+        assert!(bot.escort_holding(&v));
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (0, 0), "it holds");
+        let p = [0.0, 600.0, 64.0];
+        let (mut bot, mut v) = holding();
+        (v.give_way, v.waypoint) = (Some(p), Some(p));
+        assert_eq!(bot.goal(&v), Goal::To(p));
+        assert_ne!(bot.think(&v).forward, 0, "it gives way");
+        assert!(!bot.escort_holding(&v));
+        let (mut bot, mut v) = holding();
+        (v.survive.heal, v.survive.health, v.waypoint) = (Some(p), 30, Some(p));
+        assert_eq!(bot.goal(&v), Goal::To(p));
+        assert_ne!(bot.think(&v).forward, 0, "it walks to the heal");
+        assert!(!bot.escort_holding(&v));
     }
 }

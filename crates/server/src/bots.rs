@@ -951,6 +951,13 @@ impl Bot {
         })
     }
 
+    /// [`Self::escort_holds`] where the escort is the goal: a give-way, a
+    /// retreat, a fight or a heal outranks it ([`Self::goal_any`]), and the
+    /// escort walks to that instead.
+    pub(super) fn escort_holding(&self, view: &BotView) -> bool {
+        Self::escort_holds(view) && self.goal_any(view) == Goal::Hold
+    }
+
     /// The bot stands for a frag ahead ([`Self::frag_ahead`]).
     pub(super) fn waits_on_frag(&self, view: &BotView) -> bool {
         view.frag_wait.is_some()
