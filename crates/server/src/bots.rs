@@ -1490,8 +1490,7 @@ impl Bot {
         };
         let yaw = (staged.angles[1] + view.delta_angles[1]) as f32 / ANGLE2SHORT;
         self.flee(view, &mut staged, yaw);
-        self.view_owned = true;
-        self.handing_back = false;
+        self.take_view();
         staged
     }
 

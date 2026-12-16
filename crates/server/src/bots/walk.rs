@@ -126,10 +126,18 @@ impl Bot {
         }
     }
 
+    /// A look that is not the walk's holds the view this think: nothing
+    /// hands back, and a side watch it took the view from is over.
+    pub(super) fn take_view(&mut self) {
+        self.view_owned = true;
+        self.handing_back = false;
+        self.openings.end();
+    }
+
     pub(super) fn think_wander(&mut self, view: &BotView, mut cmd: UserCmd) -> UserCmd {
         if let Some(cmd) = self.think_objective(view, cmd) {
-            // An objective's look is no side watch's hand-back.
-            self.openings.turned = false;
+            // An objective's look ends a side watch.
+            self.openings.end();
             return cmd;
         }
         // A frag goes at an enemy the gun cannot reach ([`Bot::throw_spot`])
@@ -164,8 +172,7 @@ impl Bot {
                 .map_or(ThrowFor::Spot, |e| ThrowFor::Enemy(e.slot));
             cmd.angles = self.lob_angles(view);
             cmd.weapon = g;
-            self.view_owned = true;
-            self.handing_back = false;
+            self.take_view();
             return cmd;
         }
         // A held room's frag waits on a body at rest: with a lob found the
@@ -186,8 +193,7 @@ impl Bot {
                 self.room_thrown = Some(at);
             }
             cmd.angles = self.lob_angles(view);
-            self.view_owned = true;
-            self.handing_back = false;
+            self.take_view();
             return cmd;
         }
 
@@ -459,9 +465,11 @@ impl Bot {
         // The plan's "not `view_owned`" is stale since the hand-back: the
         // walk gate no longer reads it, and the watch owns the view itself,
         // so the literal test ends it after one tick. Its intent stands: no
-        // watch starts or resumes while another look's view comes back
-        // (last think's owner, or its hand-back), unless it is the watch's
-        // own. From a view far off the path, whole keys run the body off it.
+        // watch starts while another look's view comes back (last think's
+        // owner, or its hand-back), and another owner ends a watch it takes
+        // the view from ([`eyes::Openings::end`], below and in
+        // [`Bot::take_view`]). From a view far off the path, whole keys
+        // run the body off it.
         let mut watched = false;
         if !recall_look
             && view.enemy.is_none()
@@ -896,6 +904,11 @@ impl Bot {
         self.retreat_update(view);
         self.walking = steering && view.on_ground && !view.on_ladder && !self.engaged();
         self.view_owned = recall_look || [pitch, yaw] != walked;
+        // Another owner's view ends the watch: neither it nor its whole-key
+        // hand-back runs from that view.
+        if self.view_owned && !(watched && [pitch, yaw] == walked) {
+            self.openings.end();
+        }
         // Only the walk hands its view back: a fight that holds it is not.
         self.handing_back &= !self.view_owned;
         self.path_view = path_need && !self.view_owned;
@@ -3894,6 +3907,64 @@ mod tests {
             offs.iter().any(|o| *o > 1.0),
             "the watch resumes once back: {offs:?}"
         );
+    }
+
+    /// A fight that takes the view from a running watch ends it: let go
+    /// far off the path, the view comes straight back at the walk's rate,
+    /// and on whole keys the body keeps the path meanwhile.
+    #[test]
+    fn a_fight_ends_the_watch_it_interrupts() {
+        let mut far = 0.0f32;
+        for fight in 3..=9 {
+            let (mut bot, mut v) = side_walker(1);
+            bot.skill.reaction_min = 0;
+            bot.skill.reaction_spread = 0;
+            v.whole_keys = true;
+            let offs = offsets(&watch_walk(&mut bot, &mut v, 13, left_opens));
+            assert!((offs[12] - 45.0).abs() < 0.01, "watching: {offs:?}");
+            // An enemy 160 off the path on the watch's side.
+            let (s, c) = 250.0f32.to_radians().sin_cos();
+            let o = v.origin;
+            v.enemy = Some(EnemyView {
+                slot: 3,
+                origin: [o[0] + 300.0 * c, o[1] + 300.0 * s, 124.0],
+                eye: [o[0] + 300.0 * c, o[1] + 300.0 * s, 124.0],
+                velocity: [0.0; 3],
+                slow: 0,
+            });
+            v.sides = None;
+            for _ in 0..fight {
+                let cmd = bot.think(&v);
+                v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+            }
+            v.enemy = None;
+            bot.skill.forget_ticks = 0;
+            bot.disengage();
+            bot.prior = None;
+            bot.recall = None;
+            let mut last = yaw_diff(v.view[1], 90.0).abs();
+            far = far.max(last);
+            for t in 0..20 {
+                v.sides = (bot.clock + 1)
+                    .is_multiple_of(eyes::SIDE_EVERY)
+                    .then_some([600.0, 100.0]);
+                let cmd = bot.think(&v);
+                let (look, way) = look_and_way(&cmd);
+                let off = yaw_diff(look, 90.0).abs();
+                assert!(
+                    off <= last + 0.01,
+                    "fight {fight} tick {t}: {last} to {off}"
+                );
+                assert!(
+                    yaw_diff(way, 90.0).abs() < 1.0,
+                    "fight {fight} tick {t}: runs {way} from {off} off"
+                );
+                (last, v.view[1]) = (off, look);
+                v.origin[1] += 9.5;
+            }
+            assert_eq!(last, 0.0, "fight {fight}: back on the path");
+        }
+        assert!(far > 100.0, "a fight lets go far off the path: {far}");
     }
 
     #[test]

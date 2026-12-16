@@ -575,8 +575,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the path; a bot whose glance cap is under 45 does not watch; and on the
   way out and back, under `eyes::WHOLE_FORWARD_DEG` (22.5) off, the
   forward key goes alone (`eyes::whole_keys`). No watch starts while
-  another look's view comes back: from a view far off the path, whole
-  keys run the body off it. A new look that turns a walker's view off its
+  another look's view comes back, and a fight, a throw or any other look
+  that takes the view from a watch ends it: from a view far off the path,
+  whole keys run the body off it. A new look that turns a walker's view off its
   path on such a game keeps to the same rule. The older ones do not yet:
   the heard step's look (`Bot::step_look`, `rekey`), the recall look and
   a guard's walk in looking at its objective (`full_keys`), and

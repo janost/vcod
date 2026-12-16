@@ -203,6 +203,12 @@ impl Openings {
         }
     }
 
+    /// Another look took the view: the watch is over, its hand-back too.
+    pub(crate) fn end(&mut self) {
+        self.watch = None;
+        self.turned = false;
+    }
+
     /// Whether a probe on `tick` is one interval or more after the last:
     /// on the slot's [`SIDE_EVERY`] grid, an open-ground probe then lands
     /// exactly [`OPEN_EVERY`] after the one before and is read against it.
