@@ -57,9 +57,8 @@
 //! allies'. `ESCORT=` to `NEAROUT=` and `EYES=` turn on rules that are
 //! off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
 //! set to `none` (`STEPS=` is off on CoD4 unless set). On CoD2 and CoD4 a
-//! one-sided `STEPS=` or `EYES=` keys the
-//! `sight` lines by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead
-//! of by team.
+//! one-sided `STEPS=` or `EYES=` keys the `sight` lines by arm (`steps`,
+//! `eyes`, `steps+eyes`, `control`) instead of by team.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.

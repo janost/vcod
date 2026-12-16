@@ -574,8 +574,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the side watch or a careful walk in. Rekeyed to keep the path, a step
   look still drifted a bot a few units off mp_ship's 4-unit crow's nest
   rail, and it fell to the deck.
-- A wander or spell heading with a drop it shuns in an octant beside its
-  own runs on its octant's line (`Bot::pick_heading`): the drop probe
+- A wander or spell heading with a drop or hazard it shuns in an octant
+  beside its own runs on its octant's line (`Bot::pick_heading`): the drop probe
   feels eight lines only, and a spell 18 degrees off one ran a bot off
   mp_ship's crow's nest spar.
 - On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4: 1.7's

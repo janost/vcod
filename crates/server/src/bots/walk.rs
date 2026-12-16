@@ -1159,8 +1159,8 @@ impl Bot {
     /// walk in. A walker on the ground with no enemy in view and one of
     /// them to hand; at [`RECALL_PACE`] or more but for the walk in. A
     /// remembered spot counts once the recall look could turn to it this
-    /// tick, read before [`Self::remember`] runs it down a tick. Up to ten
-    /// point traces.
+    /// tick, read before [`Self::remember`] runs it down a tick. Up to
+    /// eleven point traces.
     pub(crate) fn reads_footing(&self, view: &BotView) -> bool {
         let recall = self.recall.is_some_and(|r| {
             r.look != Some(0)
@@ -1325,10 +1325,10 @@ impl Bot {
             .or_else(|| turn(&|h| !self.shuns(view, h)))
             .or_else(|| turn(&|h| !view.hazard_ahead[octant(h)]))
             .unwrap_or(start);
-        // With a drop beside it, the heading keeps to its octant's own
-        // line, the one the drop probe felt: 18 degrees off it, a spell
-        // from the top of mp_ship's crow's nest spar at (4920, 61, 1218)
-        // ran off the spar's side.
+        // With a drop or hazard beside it, the heading keeps to its
+        // octant's own line, the one the drop probe felt: 18 degrees off
+        // it, a spell from the top of mp_ship's crow's nest spar at (4920,
+        // 61, 1218) ran off the spar's side.
         self.heading = if wide(heading) {
             heading
         } else {
@@ -3206,6 +3206,44 @@ mod tests {
         for tick in 0..5 {
             assert_eq!(heard.think(&v), deaf.think(&quiet), "tick {tick}");
         }
+    }
+
+    /// The driver feels the footing on the views where each look fires: a
+    /// heard step, a seen spot to the side, a guard's careful walk in. The
+    /// look tests set `narrow` themselves.
+    #[test]
+    fn reads_footing_on_each_looks_view() {
+        let (bot, v) = walker_hears(30.0, 1);
+        assert!(bot.reads_footing(&v), "a heard step");
+        let mut bot = Bot::new("allies", true, 1);
+        bot.recall = Some(Recall {
+            at: [300.0, -300.0, 64.0],
+            eye: [300.0, -300.0, 64.0],
+            ticks: 100,
+            seen: true,
+            look: None,
+        });
+        let mut v = view();
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        assert!(bot.reads_footing(&v), "a seen spot");
+        bot.recall = bot.recall.map(|r| Recall { look: Some(0), ..r });
+        assert!(!bot.reads_footing(&v), "the recall's look spent");
+        let bot = Bot::new("axis", false, 1);
+        let mut v = sd_view(ObjRole::Defend);
+        v.origin = [-500.0, 0.0, 64.0];
+        v.waypoint = Some([-500.0, 400.0, 64.0]);
+        v.on_ground = true;
+        v.guard_post = Some(GuardPost {
+            at: [100.0, 60.0, 64.0],
+            crouch: false,
+            look: [0.0, 0.0, 64.0],
+            careful: Some([0.0, 0.0, 64.0]),
+            exact: false,
+            patrol: None,
+            approach: None,
+        });
+        assert!(bot.reads_footing(&v), "a careful walk in");
     }
 
     /// On narrow footing a remembered spot to the side turns no view.

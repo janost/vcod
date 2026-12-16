@@ -352,7 +352,7 @@ pub struct Bot {
     duck_look: Option<(f32, u32)>,
     /// Hears enemy steps ([`BotView::step`]) and turns its watch, or a
     /// walker's view within its glance cap, toward them
-    /// ([`Bot::hear_step`]); a `bot_match` arm, on by default but on CoD4
+    /// ([`Bot::hear_step`]); a `bot_match` arm, on by default except on CoD4
     /// (`Cod4Own::dress`).
     pub steps: bool,
     /// The heard step's look under way.
