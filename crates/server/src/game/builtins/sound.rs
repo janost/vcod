@@ -101,12 +101,45 @@ pub fn play_sound(
 /// ([`crate::bots::objective_sound`]). Folded.
 pub(crate) const OBJECTIVE_ALIASES: &[&str] = &["mp_bomb_plant", "mp_bomb_defuse"];
 
-/// How long a noted objective sound waits for the bots' driver, ms.
+/// A stock quick message the bots answer or read ([`QUICK_ALIASES`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuickCall {
+    /// `quickcommands` row 1, "Follow me".
+    FollowMe,
+    /// `quickstatements` row 1, "Enemy spotted".
+    EnemySpotted,
+}
+
+/// The alias suffixes of the quick messages the bots read, folded: the
+/// nationality's prefix varies. 1.1's, 1.5's and UO's `_teams.gsc`
+/// (`american_follow_me`, `british_`, `russian_`, `german_`) and CoD2's
+/// `_quickmessages.gsc` (`US_mp_cmd_followme`, `UK_`, `RU_`, `GE_`); each
+/// plays its alias through `doQuickMessage`'s `playSound` on the caller.
+pub(crate) const QUICK_ALIASES: &[(&str, QuickCall)] = &[
+    ("_follow_me", QuickCall::FollowMe),
+    ("_mp_cmd_followme", QuickCall::FollowMe),
+    ("_enemy_spotted", QuickCall::EnemySpotted),
+    ("_mp_stm_enemyspotted", QuickCall::EnemySpotted),
+];
+
+/// The quick message `alias` plays ([`QUICK_ALIASES`]), if any.
+fn quick_call(alias: &str) -> Option<QuickCall> {
+    let a = alias.as_bytes();
+    (QUICK_ALIASES.iter())
+        .find(|(s, _)| {
+            a.len() >= s.len() && a[a.len() - s.len()..].eq_ignore_ascii_case(s.as_bytes())
+        })
+        .map(|(_, q)| *q)
+}
+
+/// How long a noted objective sound or quick message waits for the bots'
+/// driver, ms.
 const OBJECTIVE_KEEP_MS: i32 = 1000;
 
 /// `playSound` of `args`' alias on entity `id`: a client playing one of
 /// [`OBJECTIVE_ALIASES`] is noted where he stands
-/// ([`GameHost::objective_noises`]).
+/// ([`GameHost::objective_noises`]), one playing one of [`QUICK_ALIASES`]
+/// by his slot ([`GameHost::quick_calls`]), bot or not.
 pub(crate) fn note_objective(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -117,16 +150,25 @@ pub(crate) fn note_objective(
         return;
     };
     let alias = cx.resolve(*alias);
-    if !OBJECTIVE_ALIASES
+    let quick = quick_call(alias);
+    let objective = OBJECTIVE_ALIASES
         .iter()
-        .any(|a| a.eq_ignore_ascii_case(alias))
-    {
+        .any(|a| a.eq_ignore_ascii_case(alias));
+    if quick.is_none() && !objective {
         return;
     }
     let Some(slot) = ClientSlot::of_entity(&host.ents, id) else {
         return;
     };
     let now = host.level_time_ms;
+    if let Some(q) = quick {
+        let calls = &mut host.quick_calls;
+        calls.retain(|c| now.wrapping_sub(c.2) < OBJECTIVE_KEEP_MS);
+        calls.push((slot.index(), q, now));
+    }
+    if !objective {
+        return;
+    }
     let at = host.vec_field(cx, id, "origin").to_array();
     let kept = &mut host.objective_noises;
     kept.retain(|n| now.wrapping_sub(n.2) < OBJECTIVE_KEEP_MS);
@@ -492,6 +534,41 @@ mod tests {
             assert!(music_stop(&mut host, cx, None, &[Value::Float(-1.0)]).is_err());
             assert!(music_stop(&mut host, cx, None, &[Value::Int(1), Value::Int(2)]).is_err());
         });
+    }
+
+    /// A player's "Follow me" and "Enemy spotted" note his slot, whichever
+    /// family's alias he plays and in whatever case; any other alias and a
+    /// plain entity note nothing.
+    #[test]
+    fn follow_aliases_of_both_families_are_noted() {
+        let (mut vm, mut host) = fixture();
+        host.level_time_ms = 7000;
+        vm.with_cx(|cx| {
+            let e = host.ents.spawn_client(cx, 3, None).unwrap();
+            let plain = host.ents.spawn(cx).unwrap();
+            for (id, a) in [
+                (e, "american_follow_me"),
+                (e, "US_mp_cmd_followme"),
+                (e, "GERMAN_ENEMY_SPOTTED"),
+                (e, "RU_mp_stm_enemyspotted"),
+                (e, "american_move_in"),
+                (plain, "british_follow_me"),
+            ] {
+                let a = Value::String(cx.intern_exact(a));
+                play_sound(&mut host, cx, Some(Target::Entity(id)), &[a]).unwrap();
+            }
+        });
+        use QuickCall::*;
+        assert_eq!(
+            host.quick_calls,
+            [
+                (3, FollowMe, 7000),
+                (3, FollowMe, 7000),
+                (3, EnemySpotted, 7000),
+                (3, EnemySpotted, 7000)
+            ]
+        );
+        assert!(host.objective_noises.is_empty());
     }
 
     /// `playLocalSound` is `s <idx>` to the receiving client alone, and the

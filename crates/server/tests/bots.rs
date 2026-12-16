@@ -1666,3 +1666,142 @@ fn a_bas_bot_taps_mp_rhinevalleys_corridor_launcher() {
         assert!(took.is_some(), "from {start:?}: no panzerschreck in 30 s");
     }
 }
+
+/// `vc_bot_follow 1` on mp_carentan's `tdm`: a player on the allies sends
+/// "Follow me" (`quickcommands` row 1) with four allied bots behind him.
+/// Within 100 ticks a bot answers "Yes sir" (`quickresponses` row 1, whose
+/// alias the script then plays), and once the player has walked 600 units
+/// down a clear street two bots stand 150 to 350 units behind him.
+#[test]
+#[ignore = "builds mp_carentan's graph and runs a player with four bots for about 30 s of game time; run with --ignored"]
+fn a_follow_me_draws_escorts_on_carentan() {
+    use vcod_common::net::protocol::CsRange;
+    let Some(fs) = vcod_common::testing::game_fs_11() else {
+        return;
+    };
+    let fs = Rc::new(fs);
+    let cfg = vcod_server::ServerConfig {
+        max_clients: 8,
+        bots: 0,
+        bots_shoot: true,
+        ..common::cfg(MAP, "tdm")
+    };
+    let (mut sv, mut now) = common::Boot {
+        proto: Some(&vcod_common::net::protocol::PROTOCOL_V1),
+        cvars: &[("sv_pure", "0"), ("vc_bot_follow", "1")],
+        ..common::Boot::on(cfg)
+    }
+    .start(fs.clone());
+    let q = Rc::new(std::cell::RefCell::new(common::Queues::default()));
+    let (mut cl, join) = common::join(&mut sv, &q, &mut now, "allies", "m1carbine_mp");
+    assert!(join.findings().is_empty(), "{}", join.summary());
+    let p = cl.protocol();
+    let me = cl
+        .snapshots()
+        .newest()
+        .unwrap()
+        .ps
+        .field_i32(p, "clientNum") as usize;
+    let origin = |cl: &vcod_common::net::NetClient<common::ClientEnd>| {
+        let ps = &cl.snapshots().newest().unwrap().ps;
+        ["origin[0]", "origin[1]", "origin[2]"].map(|n| ps.field_f32(p, n))
+    };
+    let hold = vcod_common::net::msg::UserCmd {
+        weapon: common::holding(&cl).weapon,
+        ..vcod_common::net::msg::NULL_USERCMD
+    };
+    let frame = |sv: &mut vcod_server::Server, cl: &mut _, now: &mut Instant, cmd| {
+        *now += FRAME;
+        vcod_common::net::NetClient::send_frame(cl, &cmd);
+        common::step(sv, &q, cl, *now);
+    };
+    sv.core.console.push_back("addbot allies 4".into());
+    for _ in 0..200 {
+        frame(&mut sv, &mut cl, &mut now, hold);
+    }
+    let bots = sv.bot_slots();
+    assert_eq!(bots.len(), 4, "four bots joined");
+    // A street 1200 units long from a spawn, sampled every 8 units with no
+    // step over 16, so neither a fence between samples nor a curb can hide.
+    // The player starts 460 units down it, the bots between him and the
+    // spawn, and he walks on along it.
+    let bsp = vcod_common::bsp::parse(&fs.read(&fs.resolve_map(MAP).unwrap()).unwrap()).unwrap();
+    let street = |sv: &vcod_server::Server, at: [f32; 3], yaw: f32| {
+        let (s, c) = yaw.to_radians().sin_cos();
+        let mut z = at[2];
+        let mut ground = Vec::new();
+        (8..=1200)
+            .step_by(8)
+            .all(|d| {
+                let x = [at[0] + c * d as f32, at[1] + s * d as f32, z + 32.0];
+                let Some(g) = sv.test_ground_under(x).filter(|g| (g[2] - z).abs() <= 16.0) else {
+                    return false;
+                };
+                z = g[2];
+                ground.push(g);
+                true
+            })
+            .then_some(ground)
+    };
+    let (ground, yaw) = vcod_server::nav::spawns(&bsp.entities)
+        .iter()
+        .filter_map(|sp| sv.test_ground_under([sp.at[0], sp.at[1], sp.at[2] + 32.0]))
+        .flat_map(|at| (0..24).map(move |k| (at, k as f32 * 15.0)))
+        .find_map(|(at, yaw)| Some((street(&sv, at, yaw)?, yaw)))
+        .expect("a clear street on mp_carentan");
+    // `ground[i]` is 8 (i + 1) units from the spawn.
+    let along = |d: usize| ground[d / 8 - 1];
+    let start = along(464);
+    let (s, c) = yaw.to_radians().sin_cos();
+    // `send_frame` takes world angles and rebases them on `delta_angles`.
+    let hold = vcod_common::net::msg::UserCmd {
+        angles: [0, (yaw * 65536.0 / 360.0) as i32 & 0xffff, 0],
+        ..hold
+    };
+    sv.place_client(me, start, yaw);
+    for (k, slot) in bots.iter().enumerate() {
+        sv.place_client(*slot, along(464 - 152 - 96 * k), yaw);
+    }
+    frame(&mut sv, &mut cl, &mut now, hold);
+    let first = cl.protocol().cs.bounds(CsRange::Menu).0;
+    let menu = (0..32)
+        .find(|i| cl.configstring(first + i) == "quickcommands")
+        .expect("the quickcommands menu");
+    let sid = cl.server_id();
+    cl.send_reliable(&format!("mr {sid} {menu} 1"));
+    let yes = |cl: &vcod_common::net::NetClient<common::ClientEnd>| {
+        cl.configstrings().iter().any(|c| c.ends_with("_yes_sir"))
+    };
+    let answered = (0..100).find(|_| {
+        frame(&mut sv, &mut cl, &mut now, hold);
+        yes(&cl)
+    });
+    assert!(answered.is_some(), "no bot said yes sir");
+    // Walk 600 units down the street, then stand.
+    let walk = vcod_common::net::msg::UserCmd {
+        forward: 127,
+        ..hold
+    };
+    let from = origin(&cl);
+    let walked = (0..200).find(|_| {
+        frame(&mut sv, &mut cl, &mut now, walk);
+        let o = origin(&cl);
+        (o[0] - from[0]).hypot(o[1] - from[1]) >= 600.0
+    });
+    assert!(walked.is_some(), "the player never walked 600 units");
+    let behind = |sv: &vcod_server::Server, o: [f32; 3]| {
+        bots.iter()
+            .filter_map(|s| sv.bot_body(*s))
+            .filter(|b| {
+                let (dx, dy) = (b.origin[0] - o[0], b.origin[1] - o[1]);
+                (150.0..=350.0).contains(&dx.hypot(dy)) && dx * c + dy * s < 0.0
+            })
+            .count()
+    };
+    let mut most = 0;
+    for _ in 0..100 {
+        frame(&mut sv, &mut cl, &mut now, hold);
+        most = most.max(behind(&sv, origin(&cl)));
+    }
+    assert!(most >= 2, "{most} bots stood 150 to 350 behind the player");
+}

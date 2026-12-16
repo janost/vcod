@@ -146,12 +146,14 @@ impl<G> GameBots<G> {
         self.driver.nav.as_ref()
     }
 
-    /// `vc_bot_retreat` every pass; `vc_bot_shoot` and `vc_bot_skill` once
-    /// they move from the values first seen, so `--bots-peaceful` and the
-    /// cvar's default stand until then. A pinned level stays.
+    /// `vc_bot_retreat` and `vc_bot_follow` every pass; `vc_bot_shoot` and
+    /// `vc_bot_skill` once they move from the values first seen, so
+    /// `--bots-peaceful` and the cvar's default stand until then. A pinned
+    /// level stays.
     pub(crate) fn apply_settings(&mut self, s: Settings) {
         for bot in self.driver.bots.values_mut() {
             bot.allow_retreat(s.retreat);
+            bot.follow_cvar(s.follow);
         }
         match self.applied {
             None => self.applied = Some((s.shoot, s.skill)),

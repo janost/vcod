@@ -1216,6 +1216,10 @@ pub struct GameHost {
     /// [`crate::game::builtins::sound::note_objective`] drops any a second
     /// old, so a server with no bots keeps none.
     pub objective_noises: Vec<([f32; 3], usize, i32)>,
+    /// Each quick message a client played that the bots read
+    /// ([`crate::game::builtins::sound::QUICK_ALIASES`]): his slot, the
+    /// message and the level time, kept as [`Self::objective_noises`] are.
+    pub quick_calls: Vec<(usize, crate::game::builtins::sound::QuickCall, i32)>,
     /// The value retail's `vmMain` case 16 returns
     /// (docs/research/cod11-map-cycle.md section 1): whether the outgoing
     /// level asked to keep its script `pers` and `game` variable across the
@@ -2517,6 +2521,7 @@ impl GameHost {
             blasts: Vec::new(),
             blast_noises: Vec::new(),
             objective_noises: Vec::new(),
+            quick_calls: Vec::new(),
             save_persist: false,
             team_scores: [0, 0],
             ranks_dirty: false,

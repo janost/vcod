@@ -203,11 +203,13 @@ impl Bot {
         self.lmg_rest = self.lmg_rest.saturating_sub(1);
         self.lmg_linger = self.lmg_linger.saturating_sub(1);
         // A bipod down holds the body; it means to stay put.
+        let escort_holding = self.escort_holding(view);
         let standing = self.objective_standing(view)
             || view.deployed
             || self.holding_cover(view)
             || self.start_held(view)
-            || self.waits_on_frag(view);
+            || self.waits_on_frag(view)
+            || escort_holding;
         // On its post: it watches the objective, or its way in
         // ([`GuardPost::watched`]), and crouches where that hides it from
         // the ways in.
@@ -301,16 +303,23 @@ impl Bot {
                 (self.pitch_turn(view, 0.0), yaw, 0)
             }
             _ if standing => {
-                if self.heading_ticks == 0 {
-                    match posted {
-                        Some(p) => self.watch_heading(view, p.watched()),
-                        None => self.pick_heading(view),
+                // An escort held behind its leader watches his back.
+                let escort = (view.follow)
+                    .filter(|_| escort_holding)
+                    .map(|f| f.watch_yaw);
+                if escort.is_none() {
+                    if self.heading_ticks == 0 {
+                        match posted {
+                            Some(p) => self.watch_heading(view, p.watched()),
+                            None => self.pick_heading(view),
+                        }
+                    } else {
+                        self.heading_ticks -= 1;
                     }
-                } else {
-                    self.heading_ticks -= 1;
                 }
                 let want = (self.duck_watch())
                     .or_else(|| self.step_yaw(view))
+                    .or(escort)
                     .unwrap_or(self.heading);
                 (self.pitch_turn(view, 0.0), self.stand_turn(view, want), 0)
             }
@@ -467,6 +476,28 @@ impl Bot {
             (forward, cmd.right) = rekey(forward, cmd.right, yaw, look[1]);
             [pitch, yaw] = look;
             recall_look = true;
+        }
+        // An escort's watch away from its leader's view
+        // ([`super::FollowView::watch_yaw`]) under the same gate and rule as
+        // the side watch below, which it outranks.
+        let mut escorted = false;
+        if !recall_look
+            && view.enemy.is_none()
+            && turn_free
+            && (self.escort_turned || !(self.view_owned || self.handing_back))
+            && let Some(ty) = view
+                .follow
+                .and_then(|f| self.watch_yaw(view, yaw, f.watch_yaw))
+        {
+            let look = self.turn_toward(view, [0.0, ty]);
+            (forward, cmd.right) = if view.whole_keys {
+                eyes::whole_keys(yaw, look[1])
+            } else {
+                rekey(forward, cmd.right, yaw, look[1])
+            };
+            [pitch, yaw] = look;
+            recall_look = true;
+            escorted = true;
         }
         // A side watch ([`eyes::Openings`]) under the same gate, within the
         // glance cap; on a whole-key game exactly
@@ -728,8 +759,9 @@ impl Bot {
         if plain_run && !path_now {
             let want = [pitch, yaw];
             (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
-            // A side watch's hand-back on a whole-key game keeps the path.
-            if view.whole_keys && self.openings.turned {
+            // A side watch's or an escort watch's hand-back on a whole-key
+            // game keeps the path.
+            if view.whole_keys && (self.openings.turned || self.escort_turned) {
                 (forward, cmd.right) = eyes::whole_keys(want[1], yaw);
             }
             pitch = self.pitch_turn(view, pitch);
@@ -746,6 +778,7 @@ impl Bot {
             path_need |= steering;
         }
         self.openings.turned = watched || (self.openings.turned && self.handing_back);
+        self.escort_turned = escorted || (self.escort_turned && self.handing_back);
         let walked = [pitch, yaw];
         // On the ground the keys are cut to the graph's pace: its walks ran
         // at 190 units/s, and a light weapon's 215 to 228 flies a run off
@@ -919,6 +952,9 @@ impl Bot {
         // hand-back runs from that view.
         if self.view_owned && !(watched && [pitch, yaw] == walked) {
             self.openings.end();
+        }
+        if self.view_owned && !(escorted && [pitch, yaw] == walked) {
+            self.escort_turned = false;
         }
         // Only the walk hands its view back: a fight that holds it is not.
         self.handing_back &= !self.view_owned;
@@ -1167,11 +1203,11 @@ impl Bot {
 
     /// Whether the driver feels the footing this tick ([`BotView::narrow`]),
     /// the one reader being the looks that turn a walker's keys off its
-    /// path: the recall look, a heard step's, the side watch and a careful
-    /// walk in. A walker on the ground, off a mantle edge, with no enemy in
-    /// view and one of them to hand; at [`RECALL_PACE`] or more but for the
-    /// walk in, and the step look and side watch off a sprint leg, as
-    /// their gate is. A remembered spot counts once the recall look could
+    /// path: the recall look, a heard step's, an escort's watch, the side
+    /// watch and a careful walk in. A walker on the ground, off a mantle
+    /// edge, with no enemy in view and one of them to hand; at
+    /// [`RECALL_PACE`] or more but for the walk in, and the step look, the
+    /// escort's watch and the side watch off a sprint leg, as their gate is. A remembered spot counts once the recall look could
     /// turn to it this tick, read before [`Self::remember`] runs it down a
     /// tick. Up to eleven point traces.
     pub(crate) fn reads_footing(&self, view: &BotView) -> bool {
@@ -1194,7 +1230,10 @@ impl Bot {
             && ((view.speed >= RECALL_PACE
                 && ((self.shoot && (recall || view.noise.is_some()))
                     || (!sprint_ahead(view)
-                        && (self.step_look.is_some() || view.step.is_some() || self.eyes))))
+                        && (self.step_look.is_some()
+                            || view.step.is_some()
+                            || self.eyes
+                            || view.follow.is_some()))))
                 || (view.guard_post.is_some_and(|p| p.careful.is_some())
                     && self.careful(view).is_some()))
     }
@@ -3300,6 +3339,11 @@ mod tests {
             approach: None,
         });
         assert!(bot.reads_footing(&v), "a careful walk in");
+        let (bot, v) = escort_walker(1);
+        assert!(bot.reads_footing(&v), "an escort's watch");
+        let mut v = v;
+        v.follow = None;
+        assert!(!bot.reads_footing(&v), "no leader");
     }
 
     /// No footing is felt where every look refuses: on a mantle edge, nor
@@ -4315,5 +4359,167 @@ mod tests {
         bot.eyes = false;
         bot.think(&v);
         assert_eq!(bot.openings, eyes::Openings::default(), "eyes off");
+    }
+
+    /// A walker running north at `level`, escorting a leader who looks
+    /// north too: escort 0's watch, 45 degrees right of straight back.
+    fn escort_walker(level: u8) -> (Bot, BotView) {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.skill = Skill::level(level);
+        bot.follow = true;
+        let mut v = view();
+        v.waypoint = Some([0.0, 2000.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        v.follow = Some(crate::bots::FollowView {
+            leader: 0,
+            behind: [0.0, 2000.0, 64.0],
+            watch_yaw: 315.0,
+            moving: true,
+        });
+        (bot, v)
+    }
+
+    /// `ticks` thinks of an escort walking north, its view following each
+    /// cmd.
+    fn escort_walk(bot: &mut Bot, v: &mut BotView, ticks: u32) -> Vec<UserCmd> {
+        (0..ticks)
+            .map(|_| {
+                let cmd = bot.think(v);
+                v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+                v.origin[1] += 9.5;
+                cmd
+            })
+            .collect()
+    }
+
+    /// A walking escort turns its view toward its watch within the glance
+    /// cap while the keys keep the path; on a whole-key game exactly 45
+    /// degrees off, the keys whole and on the path there.
+    #[test]
+    fn a_whole_key_escort_watch_keeps_the_path() {
+        let (mut bot, mut v) = escort_walker(1);
+        let cap = eyes::glance_cap(bot.skill.fov_deg);
+        let cmds = escort_walk(&mut bot, &mut v, 30);
+        let offs = offsets(&cmds);
+        assert!(offs.iter().any(|o| (o + cap).abs() < 0.01), "{offs:?}");
+        assert!(
+            offs.iter().all(|o| *o <= 0.01 && *o >= -cap - 0.01),
+            "{offs:?}"
+        );
+        for c in &cmds {
+            assert!(yaw_diff(look_and_way(c).1, 90.0).abs() < 1.0, "the path");
+        }
+        let (mut bot, mut v) = escort_walker(1);
+        v.whole_keys = true;
+        let cmds = escort_walk(&mut bot, &mut v, 30);
+        let offs = offsets(&cmds);
+        assert!(offs.iter().any(|o| (o + 45.0).abs() < 0.01), "{offs:?}");
+        for (c, o) in cmds.iter().zip(&offs) {
+            assert!(*o <= 0.01 && *o >= -45.01, "{offs:?}");
+            if o.abs() < eyes::WHOLE_FORWARD_DEG {
+                assert_eq!((c.forward, c.right), (127, 0), "{o}");
+            } else {
+                assert_eq!((c.forward, c.right), (127, -127), "{o}");
+            }
+            if (o + 45.0).abs() < 0.01 {
+                assert!(
+                    yaw_diff(look_and_way(c).1, 90.0).abs() < 0.01,
+                    "on the path"
+                );
+            }
+        }
+        // Where the cap is under 45, a whole-key escort keeps the path view.
+        let (mut bot, mut v) = escort_walker(0);
+        v.whole_keys = true;
+        assert!(eyes::glance_cap(bot.skill.fov_deg) < 45.0);
+        let offs = offsets(&escort_walk(&mut bot, &mut v, 30));
+        assert!(offs.iter().all(|o| *o == 0.0), "{offs:?}");
+    }
+
+    /// A jump edge, a run off, a leap, a ladder, a mantle edge, a sprint leg
+    /// and narrow footing keep the escort's view on the path: each thinks as
+    /// a walker with no leader would.
+    #[test]
+    fn no_escort_watch_on_a_jump_edge_ladder_mantle_or_narrow_footing() {
+        type Case = (&'static str, fn(&mut BotView));
+        let cases: [Case; 7] = [
+            ("jump", |v| v.jump = true),
+            ("leap", |v| (v.jump, v.leap) = (true, true)),
+            ("run off", |v| v.run_off = true),
+            ("ladder", |v| (v.on_ladder, v.on_ground) = (true, false)),
+            ("mantle", |v| v.mantle = true),
+            ("narrow", |v| v.narrow = true),
+            ("sprint leg", |v| {
+                (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), 2.0 * SPRINT_ROOM)
+            }),
+        ];
+        let (mut bot, v) = escort_walker(1);
+        assert_ne!(bot.think(&v).right, 0, "the watch on open ground");
+        for (case, set) in cases {
+            let (mut escort, mut v) = escort_walker(1);
+            set(&mut v);
+            let mut plain = Bot::new("allies", true, 1);
+            plain.skill = Skill::level(1);
+            let mut quiet = v.clone();
+            quiet.follow = None;
+            for tick in 0..5 {
+                assert_eq!(escort.think(&v), plain.think(&quiet), "{case} tick {tick}");
+            }
+        }
+    }
+
+    /// Held on its point behind a still leader, the escort turns to its
+    /// watch at its walking turn rate, the keys still.
+    #[test]
+    fn a_holding_escort_turns_to_its_watch_at_the_walk_rate() {
+        let (mut bot, mut v) = escort_walker(1);
+        v.waypoint = None;
+        v.speed = 0.0;
+        v.follow = v.follow.map(|f| crate::bots::FollowView {
+            behind: v.origin,
+            moving: false,
+            ..f
+        });
+        let most = bot.skill.walk_turn_deg;
+        let mut yaw = v.view[1];
+        for tick in 0..60 {
+            let cmd = bot.think(&v);
+            assert_eq!((cmd.forward, cmd.right), (0, 0), "tick {tick}");
+            let now = cmd.angles[1] as f32 / ANGLE2SHORT;
+            assert!(yaw_diff(now, yaw).abs() <= most + 0.01, "tick {tick}");
+            (yaw, v.view[1]) = (now, now);
+        }
+        assert!(yaw_diff(315.0, yaw).abs() < 0.1, "{yaw}");
+    }
+
+    /// A holding escort holds only while the escort is its goal: a
+    /// give-way or a heal outranks it, and it walks there.
+    #[test]
+    fn a_holding_escort_walks_to_a_give_way_or_a_heal() {
+        let holding = || {
+            let (bot, mut v) = escort_walker(1);
+            v.follow = v.follow.map(|f| crate::bots::FollowView {
+                behind: v.origin,
+                moving: false,
+                ..f
+            });
+            (bot, v)
+        };
+        let (mut bot, mut v) = holding();
+        v.waypoint = None;
+        assert!(bot.escort_holding(&v));
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (0, 0), "it holds");
+        let p = [0.0, 600.0, 64.0];
+        let (mut bot, mut v) = holding();
+        (v.give_way, v.waypoint) = (Some(p), Some(p));
+        assert_eq!(bot.goal(&v), Goal::To(p));
+        assert_ne!(bot.think(&v).forward, 0, "it gives way");
+        assert!(!bot.escort_holding(&v));
+        let (mut bot, mut v) = holding();
+        (v.survive.heal, v.survive.health, v.waypoint) = (Some(p), 30, Some(p));
+        assert_eq!(bot.goal(&v), Goal::To(p));
+        assert_ne!(bot.think(&v).forward, 0, "it walks to the heal");
+        assert!(!bot.escort_holding(&v));
     }
 }
