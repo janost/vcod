@@ -411,7 +411,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "STEPS",
         "all",
         Kind::Arm,
-        "enemy steps heard; off on CoD4 unless set",
+        "a heard step turns the look; off on CoD4 unless set",
     ),
     (
         "EYES",
@@ -5749,8 +5749,8 @@ mod cod2 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: hearing steps, on unless set (off on CoD4 unless
-            // set); an arm as `POSTS=`.
+            // `STEPS=`: the heard step's look, on unless set (off on CoD4
+            // unless set); an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -7112,8 +7112,8 @@ mod cod4 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: hearing steps, on unless set (off on CoD4 unless
-            // set); an arm as `POSTS=`.
+            // `STEPS=`: the heard step's look, on unless set (off on CoD4
+            // unless set); an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
