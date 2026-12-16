@@ -1,0 +1,69 @@
+//! `bot_match`'s S&D round measures read the round through this: the
+//! script's side of it, as each server type's `test_sd_state` reads it.
+
+use super::{BombView, SiteView, inside_site};
+
+/// One `sd` frame as the script holds it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SdProbe {
+    /// `game["attackers"]`: `TEAM_AXIS`, `TEAM_ALLIES`, else 0.
+    pub attackers: i32,
+    /// The planted bomb's origin and aim point ([`BombView`]).
+    pub bomb: Option<([f32; 3], [f32; 3])>,
+    /// The playing slots `linkTo` holds at a plant (inside a standing
+    /// site) or a defuse (a bomb down), in slot order.
+    pub held: Vec<usize>,
+    /// The standing sites' stands ([`SiteView::stand`]), A before B;
+    /// empty once a bomb is down.
+    pub sites: Vec<[f32; 3]>,
+    /// Frags thrown in a retake this round.
+    pub retake_frags: u32,
+}
+
+impl SdProbe {
+    /// The probe off the S&D objectives and the playing slots `linkTo`
+    /// holds, with their feet.
+    pub(crate) fn read(
+        attackers: i32,
+        sites: &[SiteView],
+        bomb: Option<BombView>,
+        linked: impl IntoIterator<Item = (usize, [f32; 3])>,
+    ) -> SdProbe {
+        let mut held: Vec<usize> = (linked.into_iter())
+            .filter(|(_, at)| bomb.is_some() || sites.iter().any(|s| inside_site(*at, s)))
+            .map(|(s, _)| s)
+            .collect();
+        held.sort_unstable();
+        SdProbe {
+            attackers,
+            bomb: bomb.map(|b| (b.origin, b.aim)),
+            held,
+            sites: sites.iter().map(|s| s.stand).collect(),
+            retake_frags: 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_is_a_planter_inside_a_site_or_anyone_with_a_bomb_down() {
+        let site = SiteView {
+            mins: [0.0, 0.0, 0.0],
+            maxs: [200.0, 200.0, 100.0],
+            stand: [100.0, 100.0, 0.0],
+        };
+        let linked = [(3, [100.0, 100.0, 0.0]), (1, [900.0, 0.0, 0.0])];
+        let p = SdProbe::read(1, &[site], None, linked);
+        assert_eq!((p.held, p.sites), (vec![3], vec![site.stand]));
+        let bomb = BombView {
+            origin: [900.0, 0.0, 0.0],
+            aim: [900.0, 0.0, 8.0],
+        };
+        let p = SdProbe::read(1, &[], Some(bomb), linked);
+        assert_eq!(p.held, vec![1, 3]);
+        assert_eq!(p.bomb, Some((bomb.origin, bomb.aim)));
+    }
+}

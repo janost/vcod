@@ -999,6 +999,40 @@ impl Server {
         ])
     }
 
+    /// Test-facing: whether the eye of the client in `slot`
+    /// ([`Self::test_sight_pose`]) sees `point`, by [`Self::test_sight_line`]'s
+    /// trace.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_line_to(&self, slot: usize, point: [f32; 3]) -> bool {
+        let Some([eye, _]) = self.test_sight_pose(slot) else {
+            return false;
+        };
+        let world = self.game.world.as_ref().map(|w| &w.collision);
+        world.is_none_or(|w| w.shot_trace(eye.into(), point.into()).fraction >= 1.0)
+    }
+
+    /// Test-facing: the `sd` round as the script holds it, `None` off
+    /// `sd` ([`crate::bots::SdProbe`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sd_state(&mut self) -> Option<crate::bots::SdProbe> {
+        let (attackers, _, sd) = self.bot_sd()?;
+        let linked = (self.core.clients.iter().enumerate()).filter_map(|(slot, c)| {
+            let sim = c.as_ref()?.sim.as_ref()?;
+            let playing = sim.pm_type == crate::spectate::PmType::Normal && !sim.dead;
+            (playing && sim.link_to.is_some()).then(|| (slot, sim.ps.origin.into()))
+        });
+        Some(crate::bots::SdProbe::read(
+            attackers, &sd.sites, sd.bomb, linked,
+        ))
+    }
+
+    /// Test-facing: the heard point of the step look the bot in `slot`
+    /// holds (`Bot::test_step_look`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_step_look(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.module.driver.bots.get(&slot)?.test_step_look()
+    }
+
     /// Test-facing: the bot's fight code aims at its target this tick.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_aimed(&self, slot: usize) -> bool {

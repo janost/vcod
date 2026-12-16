@@ -997,6 +997,50 @@ impl Cod2Bots {
         Some([eye(&p.ps).into(), chest])
     }
 
+    /// Whether the eye of the client in `slot` sees `point`, by
+    /// [`Self::test_sight_line`]'s trace, smoke included.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_line_to(&self, level: &Cod2Level, slot: usize, point: [f32; 3]) -> bool {
+        let Some(me) = level.players.get(slot).and_then(Option::as_ref) else {
+            return false;
+        };
+        let (my_eye, to) = (eye(&me.ps), Vec3::from(point));
+        let w = &level.world.collision;
+        w.shot_trace(my_eye, to).fraction >= 1.0 && !self.smoked(my_eye, to, self.own.last_tick)
+    }
+
+    /// The `sd` round as `sd.gsc` holds it, as [`Self::deal_sd`] reads it;
+    /// `None` off `sd`.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sd_probe(&mut self, level: &mut Cod2Level) -> Option<super::SdProbe> {
+        if level.rt.cvars().get("g_gametype") != "sd" {
+            return None;
+        }
+        let o = level.rt.cod2_sd_objectives();
+        let sites: Vec<super::SiteView> = (o.sites.iter())
+            .map(|&(mins, maxs)| super::SiteView {
+                mins,
+                maxs,
+                stand: self.zone_stand(mins, maxs),
+            })
+            .collect();
+        let bomb = o.bomb.map(|(origin, (lo, hi))| super::BombView {
+            origin,
+            aim: std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5),
+        });
+        let linked = (0..level.players.len()).filter_map(|s| {
+            let p = level.players.get(s)?.as_ref()?;
+            let dead = level.rt.host.clients.get(s).is_some_and(|c| c.vitals.dead);
+            (p.ps.pm_type == pm_type::NORMAL_LINKED && !dead).then(|| (s, p.ps.origin.into()))
+        });
+        let attackers = match o.attackers.as_str() {
+            "axis" => TEAM_AXIS,
+            "allies" => TEAM_ALLIES,
+            _ => 0,
+        };
+        Some(super::SdProbe::read(attackers, &sites, bomb, linked))
+    }
+
     /// Whether the segment `a` to `b` passes through a smoke cloud thick
     /// at `now` ([`SMOKE_FORM_MS`]).
     fn smoked(&self, a: Vec3, b: Vec3, now: i32) -> bool {

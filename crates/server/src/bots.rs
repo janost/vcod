@@ -42,6 +42,8 @@ mod grenade;
 pub(crate) mod gun;
 mod menus;
 mod objective;
+#[cfg(any(test, feature = "testing"))]
+mod sd_probe;
 mod sight;
 #[cfg(any(test, feature = "testing"))]
 mod state;
@@ -65,6 +67,8 @@ use objective::{
     CAREFUL_CROUCH, DRY_TICKS, ObjTarget, Objective, PLAYER_HEIGHT, SHORT_GAIN, SHORT_TICKS,
     SHUN_TICKS, SITE_MARGIN,
 };
+#[cfg(any(test, feature = "testing"))]
+pub use sd_probe::SdProbe;
 pub use sight::HEAR_SPRINT;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use sight::aim_point;
@@ -983,6 +987,13 @@ impl Bot {
     #[cfg(any(test, feature = "testing"))]
     pub fn why(&self) -> &'static str {
         self.why
+    }
+
+    /// `bot_match`'s S&D measures: the heard point of the step look the
+    /// bot holds ([`Bot::hear_step`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_step_look(&self) -> Option<[f32; 3]> {
+        self.step_look.map(|l| l.at)
     }
 
     /// `bot_match`'s sight onsets: the last think's fight code aimed at the

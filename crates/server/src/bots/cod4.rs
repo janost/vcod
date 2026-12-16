@@ -748,6 +748,48 @@ impl Cod4Bots {
         .is_some()
     }
 
+    /// Whether the eye of the client in `slot` sees `point`, by
+    /// [`Self::test_sight_line`]'s trace over the last tick's playerstates
+    /// and blockers.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_line_to(&self, slot: usize, point: [f32; 3]) -> bool {
+        let (states, blockers) = &self.own.last_pass;
+        let (Some(me), Some((world, _))) = (states.get(&slot), self.own.world.as_ref()) else {
+            return false;
+        };
+        Self::clear_of(blockers, &world.collision, eye(me), point.into())
+    }
+
+    /// The `sd` round as `sd.gsc` holds it, as [`Self::deal_bomb`] reads
+    /// it; `None` off `sd`.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_sd_probe(&mut self, level: &mut Cod4Level) -> Option<super::SdProbe> {
+        if level.rt.cvars().get("g_gametype") != "sd" {
+            return None;
+        }
+        let Some(Cod4Objectives::Bomb(g)) = level.objectives() else {
+            return None;
+        };
+        let attackers = match level.game_value("attackers").as_str() {
+            "axis" => TEAM_AXIS,
+            "allies" => TEAM_ALLIES,
+            _ => 0,
+        };
+        let sites: Vec<SiteView> = g.zones.iter().map(|&(_, b)| self.site(b)).collect();
+        let bomb = g.planted.map(|p| BombView {
+            origin: p.at,
+            aim: std::array::from_fn(|i| (p.zone.0[i] + p.zone.1[i]) * 0.5),
+        });
+        let linked = (0..level.players.len()).filter_map(|s| {
+            let ps = level.pm_state(s)?;
+            let held = ps.pm_type == pm_type::NORMAL_LINKED
+                && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
+                && !level.rt.client_vitals(s).dead;
+            held.then(|| (s, ps.origin.into()))
+        });
+        Some(super::SdProbe::read(attackers, &sites, bomb, linked))
+    }
+
     /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {
