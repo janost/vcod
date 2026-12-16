@@ -1667,6 +1667,94 @@ fn a_bas_bot_taps_mp_rhinevalleys_corridor_launcher() {
     }
 }
 
+/// The install's stock paks with a stock map on them: `main/`'s (1.1's or
+/// 1.5's), and on a UO install `uo/`'s over it. `None` without `COD_DIR`.
+fn stock_installs() -> Option<Vec<(&'static str, Rc<vcod_common::pk3::Pk3Fs>, &'static str)>> {
+    let mut out = vec![(
+        "main",
+        Rc::new(vcod_common::testing::stock_fs()?),
+        "mp_carentan",
+    )];
+    let root = vcod_common::testing::install_root("COD_DIR", "cod1", "main")?;
+    if root.join("uo").is_dir() {
+        out.push(("uo", Rc::new(vcod_common::testing::uo_fs()?), "mp_arnhem"));
+    }
+    Some(out)
+}
+
+/// The bots' fuse and defuse hold on `map` under `gametype`, its level
+/// loaded off `fs`.
+fn bomb_times(
+    fs: &Rc<vcod_common::pk3::Pk3Fs>,
+    map: &str,
+    gametype: &str,
+) -> (Option<i32>, Option<i32>) {
+    let mut c = cfg(0, false, gametype);
+    c.map = map.into();
+    let (sv, _) = common::Boot::on(c).start(fs.clone());
+    sv.test_bomb_times()
+}
+
+/// The whole seconds of the first `<lhs> = N;` in `fs`'s stock `sd.gsc`,
+/// as ms.
+fn stock_seconds(fs: &vcod_common::pk3::Pk3Fs, lhs: &str) -> i32 {
+    let text = vcod_common::testing::stock_file(fs, "maps/mp/gametypes/sd.gsc");
+    let text = String::from_utf8_lossy(&text);
+    let at = text
+        .find(&format!("{lhs} = "))
+        .unwrap_or_else(|| panic!("no `{lhs} = ` in the stock sd.gsc"))
+        + lhs.len()
+        + 3;
+    let n: String = text[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    n.parse::<i32>().expect("whole seconds") * 1000
+}
+
+/// The bots' S&D fuse is `bomb_countdown`'s `countdowntime` in the
+/// install's stock `sd.gsc`, 1.1's, 1.5's and UO's alike.
+#[test]
+#[ignore = "loads an sd level per install, ~1 s; run with --ignored"]
+fn the_fuse_matches_the_stock_script() {
+    let Some(installs) = stock_installs() else {
+        eprintln!("COD_DIR unset: skipping");
+        return;
+    };
+    for (dir, fs, map) in installs {
+        let stock = stock_seconds(&fs, "countdowntime");
+        assert_eq!(bomb_times(&fs, map, "sd").0, Some(stock), "{dir}'s sd.gsc");
+    }
+}
+
+/// The bots' S&D defuse hold is `level.defusetime` in the install's stock
+/// `sd.gsc`.
+#[test]
+#[ignore = "loads an sd level per install, ~1 s; run with --ignored"]
+fn the_defuse_time_matches_the_stock_script() {
+    let Some(installs) = stock_installs() else {
+        eprintln!("COD_DIR unset: skipping");
+        return;
+    };
+    for (dir, fs, map) in installs {
+        let stock = stock_seconds(&fs, "level.defusetime");
+        assert_eq!(bomb_times(&fs, map, "sd").1, Some(stock), "{dir}'s sd.gsc");
+    }
+}
+
+/// Off S&D no level runs a bomb: neither time is known.
+#[test]
+#[ignore = "loads a tdm level per install, ~1 s; run with --ignored"]
+fn the_bomb_times_are_none_off_sd() {
+    let Some(installs) = stock_installs() else {
+        eprintln!("COD_DIR unset: skipping");
+        return;
+    };
+    for (dir, fs, map) in installs {
+        assert_eq!(bomb_times(&fs, map, "tdm"), (None, None), "{dir}");
+    }
+}
+
 /// `vc_bot_follow 1` on mp_carentan's `tdm`: a player on the allies sends
 /// "Follow me" (`quickcommands` row 1) with four allied bots behind him.
 /// Within 100 ticks a bot answers "Yes sir" (`quickresponses` row 1, whose

@@ -818,6 +818,7 @@ impl Cod2Bots {
                 role,
                 sites: sites.clone(),
                 bomb,
+                bomb_left_ms: None,
                 rank,
                 lead,
                 cover,

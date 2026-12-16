@@ -304,6 +304,18 @@ pub(crate) fn whole_keys(path: f32, look: f32) -> (i8, i8) {
     }
 }
 
+/// The view yaw a heard step's look toward `ty` takes from a path at `path`
+/// on a whole-key game, for a glance cap `cap`: the path itself under
+/// [`WHOLE_FORWARD_DEG`] off, else exactly [`WHOLE_WATCH_DEG`] off toward
+/// it, none where the cap is less. Both keep [`whole_keys`] on the path.
+pub(crate) fn whole_look(path: f32, ty: f32, cap: f32) -> Option<f32> {
+    let off = super::yaw_diff(ty, path);
+    if off.abs() < WHOLE_FORWARD_DEG {
+        return Some(path);
+    }
+    (cap >= WHOLE_WATCH_DEG).then(|| path + WHOLE_WATCH_DEG.copysign(off))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
