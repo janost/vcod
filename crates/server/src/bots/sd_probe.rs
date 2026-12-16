@@ -16,7 +16,8 @@ pub struct SdProbe {
     /// The standing sites' stands ([`SiteView::stand`]), A before B;
     /// empty once a bomb is down.
     pub sites: Vec<[f32; 3]>,
-    /// Frags thrown in a retake this round: 0 until a retake reads them.
+    /// Frags the standing retakes let go this round
+    /// (`BotDriver::test_retake_frags`); 0 once the bomb is gone.
     pub retake_frags: u32,
 }
 

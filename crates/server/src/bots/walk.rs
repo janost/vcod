@@ -166,6 +166,9 @@ impl Bot {
             if self.room_frag(view) == Some(at) {
                 self.room_thrown = Some(at);
             }
+            if self.retake_frag(view) == Some(at) {
+                self.retake_thrown = Some(at);
+            }
             // The start tick aims as the stages do: a cmd left at null
             // angles turned the view onto `delta_angles`, off the enemy,
             // and a target never recorded left the release no lob.

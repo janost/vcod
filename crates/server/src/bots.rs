@@ -582,6 +582,10 @@ pub struct Bot {
     room_wait: u32,
     /// Frags let go into a held room this game.
     room_throws: u32,
+    /// The retake frag ([`RetakeView::frag`]) this life started a throw
+    /// at, and whether it left the hand.
+    retake_thrown: Option<[f32; 3]>,
+    retake_out: bool,
     /// Lives lost: a `bas` attacker goes for the next of the other side's
     /// bases after each, off the defender that killed it.
     deaths: u32,
@@ -821,6 +825,8 @@ impl Bot {
             room_thrown: None,
             room_wait: 0,
             room_throws: 0,
+            retake_thrown: None,
+            retake_out: false,
             stage: Stage::Wander,
             switch_idle: 0,
             rifle: 0,
@@ -1226,6 +1232,8 @@ impl Bot {
         self.prior = None;
         self.room_thrown = None;
         self.room_wait = 0;
+        self.retake_thrown = None;
+        self.retake_out = false;
         self.watch = None;
         self.step_look = None;
         self.step_turned = false;
