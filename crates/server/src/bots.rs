@@ -352,7 +352,8 @@ pub struct Bot {
     duck_look: Option<(f32, u32)>,
     /// Hears enemy steps ([`BotView::step`]) and turns its watch, or a
     /// walker's view within its glance cap, toward them
-    /// ([`Bot::hear_step`]); a `bot_match` arm, off by default.
+    /// ([`Bot::hear_step`]); a `bot_match` arm, on by default except on CoD4
+    /// (`Cod4Own::dress`).
     pub steps: bool,
     /// The heard step's look under way.
     step_look: Option<StepLook>,
@@ -718,7 +719,7 @@ impl Bot {
             duck: true,
             duck_ticks: 0,
             duck_look: None,
-            steps: false,
+            steps: true,
             step_look: None,
             eyes: false,
             openings: Default::default(),
@@ -1912,6 +1913,7 @@ mod tests {
         for walking in [false, true] {
             let mut heard = Bot::new("allies", true, 3);
             let mut quiet = Bot::new("allies", true, 3);
+            (heard.steps, quiet.steps) = (false, false);
             let mut v = view();
             if walking {
                 v.waypoint = Some([0.0, 500.0, 64.0]);

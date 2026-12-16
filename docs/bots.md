@@ -240,6 +240,9 @@ Each tick a bot does the first of these that applies:
   within 128 units.
 - A shot that passes close makes a bot standing still crouch for a moment
   and turn to the shooter. A guard on an outer post leaves it.
+- It hears an enemy running near it and turns toward him for a few
+  seconds: a guard turns its watch, a walker its view. Walking, crouching
+  and prone are silent, and teammates' steps turn no bot. Not yet on CoD4.
 - It throws frags at an enemy behind cover or one just lost, runs from a
   live frag near it, and waits out of its reach for one on its way. With
   friendly fire on it throws none that would burst by a teammate.
@@ -370,6 +373,7 @@ Cannot:
 
 Cannot:
 
+- Hear enemy steps.
 - Call in hardpoints (UAV, airstrike, helicopter) or use special
   grenades.
 - Compensate for gun sway.

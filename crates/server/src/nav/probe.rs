@@ -197,6 +197,60 @@ pub(crate) fn wall_within(world: &CollisionWorld, p: Vec3, dir: Vec3, reach: f32
     t.startsolid || (t.fraction < 1.0 && dir.dot(t.normal.truncate().extend(0.0)) <= -GRAZE)
 }
 
+/// How far either side of a walker's path [`narrow_footing`] feels for a
+/// fall: a body runs on over a floor its box still overlaps, 15 past the
+/// edge.
+pub(crate) const NARROW_SIDE: f32 = 16.0;
+
+/// How far along the path [`narrow_footing`] feels as well, about three
+/// ticks at the graph's pace: a look that starts on the way stops short.
+pub(crate) const NARROW_AHEAD: f32 = 32.0;
+
+/// Whether a fall of more than `hurts` lies under the feet `p`, or
+/// [`NARROW_SIDE`] either side of the flat unit heading `dir`, at `p` and
+/// `ahead` units along `dir`. A side or the point ahead past a wall is not
+/// felt. mp_ship's crow's nest rail is 4 units across, and a bot walking
+/// it holds the ground with its feet 16 off it, over the deck.
+pub(crate) fn narrow_footing(
+    world: &CollisionWorld,
+    p: Vec3,
+    dir: Vec3,
+    ahead: f32,
+    hurts: f32,
+) -> bool {
+    use vcod_common::pmove::STEPSIZE;
+    let step = Vec3::Z * STEPSIZE;
+    let open = |from: Vec3, to: Vec3| {
+        world
+            .point_trace(from + step, to + step, MASK_PLAYERSOLID, false)
+            .fraction
+            >= 1.0
+    };
+    let falls = |q: Vec3| {
+        let top = q + step;
+        world
+            .point_trace(
+                top,
+                top - Vec3::Z * (STEPSIZE + hurts),
+                MASK_PLAYERSOLID,
+                false,
+            )
+            .fraction
+            >= 1.0
+    };
+    let across = Vec3::new(-dir.y, dir.x, 0.0) * NARROW_SIDE;
+    let on = p + dir * ahead;
+    [Some(p), (ahead > 0.0 && open(p, on)).then_some(on)]
+        .into_iter()
+        .flatten()
+        .any(|q| {
+            falls(q)
+                || [across, -across]
+                    .into_iter()
+                    .any(|a| open(q, q + a) && falls(q + a))
+        })
+}
+
 /// Whether the body `ps`, rising straight up, meets something before it
 /// reaches `top_z`: a jump from where it stands cannot stand it on a top
 /// that high. mp_rocket's jumps up to 379 at x 9024 set off from the gap
@@ -628,6 +682,41 @@ mod tests {
             !hazard(&world.hazards, Vec3::new(6304.0, 296.0, 96.125)),
             "the spawn beside it"
         );
+    }
+
+    /// mp_ship's crow's nest rail at 1254 is 4 units across, the deck 582
+    /// under its outer side: a bot walking along it, its feet 16 off it,
+    /// stands on narrow footing, and so does one on the nest's floor, the
+    /// hatch beside it. The deck west of the ladder at x 3354 is wide.
+    #[test]
+    fn ships_crows_nest_rail_is_narrow_footing() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let w = &world.collision;
+        let hurts = vcod_common::pmove::FallHeights::default().min;
+        let narrow = |p: [f32; 3], yaw: f32, ahead: f32| {
+            let dir = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
+            narrow_footing(w, Vec3::from(p), dir, ahead, hurts)
+        };
+        assert!(
+            narrow([4921.7, 44.4, 1254.125], 90.0, NARROW_AHEAD),
+            "on the rail"
+        );
+        assert!(
+            narrow([4921.7, 44.4, 1254.125], 90.0, 0.0),
+            "under the feet alone"
+        );
+        assert!(
+            narrow([4986.6, 35.9, 1219.125], 120.0, NARROW_AHEAD),
+            "the nest's floor"
+        );
+        for yaw in [0.0, 90.0, 180.0, 270.0] {
+            assert!(
+                !narrow([3268.0, -352.0, 352.125], yaw, NARROW_AHEAD),
+                "the deck, {yaw}"
+            );
+        }
     }
 
     /// mp_rocket's gap at 338 under the doorway west of the room: east of

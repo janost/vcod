@@ -1941,6 +1941,14 @@ fn pass<W: BotWorld>(w: &mut W) {
             view.brink = brink_probe(w, slot);
         }
         drop(p);
+        if w.driver()
+            .bots
+            .get(&slot)
+            .is_some_and(|b| b.reads_footing(&view))
+        {
+            let _p = crate::tick_profile::phase("probes/footing");
+            view.narrow = footing_probe(w, &view);
+        }
         view.whole_keys = W::WHOLE_KEYS;
         if w.driver()
             .bots
@@ -2469,6 +2477,25 @@ fn side_probe<W: BotWorld>(w: &W, view: &BotView) -> Option<[f32; 2]> {
         let dir = glam::Vec2::from_angle((path + off).to_radians()).extend(0.0);
         world.collision.shot_trace(eye, eye + dir * ray).fraction * ray
     }))
+}
+
+/// [`BotView::narrow`]: a fall that hurts under the feet or beside the
+/// path ([`crate::nav::narrow_footing`]), felt along the path's heading
+/// and up to [`crate::nav::NARROW_AHEAD`] toward the waypoint; along the
+/// view with the waypoint under the feet.
+fn footing_probe<W: BotWorld>(w: &W, view: &BotView) -> bool {
+    let Some(world) = w.world() else {
+        return false;
+    };
+    let feet = Vec3::from(view.origin);
+    let to = view
+        .waypoint
+        .map_or(Vec3::ZERO, |p| (Vec3::from(p) - feet).with_z(0.0));
+    let yaw = super::path_yaw(view).unwrap_or(view.view[1]).to_radians();
+    let dir = Vec3::new(yaw.cos(), yaw.sin(), 0.0);
+    let ahead = to.length().min(crate::nav::NARROW_AHEAD);
+    let hurts = crate::nav::falls().min;
+    crate::nav::narrow_footing(&world.collision, feet, dir, ahead, hurts)
 }
 
 /// [`BotView::brink`] for the body in `slot`: per octant, a drop that

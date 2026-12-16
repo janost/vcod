@@ -568,6 +568,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   break the edge the walk proved, and never start the sprint. A side
   watch on the openings beside the path (`eyes::Openings`) runs under the
   same gate, after the step look.
+- No look turns a walker's keys on narrow footing (`BotView::narrow`,
+  `nav::narrow_footing`: a fall that hurts under the feet or 16 either side
+  of the path, here or 32 along it): not the recall look, a heard step's,
+  the side watch or a careful walk in. Rekeyed to keep the path, a step
+  look still drifted a bot a few units off mp_ship's 4-unit crow's nest
+  rail, and it fell to the deck.
+- A wander or spell heading with a drop or hazard it shuns in an octant
+  beside its own runs on its octant's line (`Bot::pick_heading`): the drop probe
+  feels eight lines only, and a spell 18 degrees off one ran a bot off
+  mp_ship's crow's nest spar.
 - On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4: 1.7's
   wire carries a key's sign alone, `to_cmd4`), a key goes out as its sign
   times 127, so any strafe beside the forward key runs the body 45 off the
