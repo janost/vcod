@@ -320,12 +320,28 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   climb's keys or view (`Bot::think_wander`): the hands are empty there.
   Fighting, climbers hung 90 up mp_ship's hold ladder and held the bots
   under them and at its foot.
-- A fight's footwork replaces the route's keys. By a ladder's head that a
-  walk leaves down onto a ledge across the shaft
-  (`NavGraph::by_ladder_ledge`), it steps no octant where a drop that hurts
-  lies (`BotView::brink`, `keep_off_brink`): bots strafed and closed in off
-  mp_ship's deck at x 3354 and fell past the 320 ledges. Not at every deep
-  ladder head: there the same stop moved 190 of 1120 rows and failed.
+- By a ladder's head that a walk leaves down onto a ledge across the
+  shaft (`NavGraph::by_ladder_ledge`), with an enemy in view, the last
+  keys, whatever set them (footwork, cover, a give way, retreat, flight, a
+  duck, a frag's dodge, the route), step no octant where a drop that hurts
+  lies (`BotView::brink`, `keep_off_brink` in `Bot::think`). A body moving
+  at one over `BRAKE_PACE` brakes against its velocity; one drifting at it
+  slower keeps only keys against the drift. Bots strafed, closed in,
+  ducked and dodged off mp_ship's deck at x 3354 and fell past the 320
+  ledges, and keys only let go at the lip slid a run off it. The brink's
+  stop is still the fight's keys (`Bot::fight_left`), so a fight held there
+  is no stall. A back down onto the head's own rungs points at the brink
+  too and may wait out the enemy. Not at every deep ladder head: there the
+  same stop moved 190 of 1120 rows and failed.
+- A walk up or down more than a step and no more than a jump that passes
+  within a half width of a ladder's box is risky (`NavGraph::over_a_shaft`)
+  when the box's top is level with the walk and its foot a hurting fall
+  under the walk's lower end. The box is the rungs' brush at the shaft's
+  wall and the graph keeps no ladder face, so the test cannot tell a walk
+  across the shaft from one off the head away from it. mp_ship's
+  walks between the decks at 352 and the narrow 320 ledges cross the
+  heads' shafts; stops, turns and strays on them fell into the shaft.
+  Plans go round them.
 - A bot backs down a drop the way `Gait::Creep` walks (`Bot::steer`), not
   `Gait::Backward`. Re-prove a backed drop with the creep.
 - A bot on a jump edge jumps by the walk's own rule (`nav::PinJump`: two

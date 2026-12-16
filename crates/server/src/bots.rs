@@ -1179,6 +1179,13 @@ impl Bot {
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
+        let yaw = (cmd.angles[1] + view.delta_angles[1]) as f32 / ANGLE2SHORT;
+        let keys = (cmd.forward, cmd.right);
+        fight::keep_off_brink(view, yaw, &mut cmd);
+        // The brink's stop or brake is still the fight's keys: no stall.
+        if self.fight_left == Some(keys) {
+            self.fight_left = Some((cmd.forward, cmd.right));
+        }
         // Overlapping a terrain patch the move lets it walk into, a body
         // that ducked could never stand again: mp_cassino's ledge at
         // (5779, -1990, 82) held one prone for 100 s.
