@@ -246,6 +246,12 @@ impl BotDriver {
             .then(|| h.post.at.into())
     }
 
+    /// The leader `slot`'s bot escorts ([`deal_follow`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn escorting(&self, slot: usize) -> Option<usize> {
+        self.follows.get(&slot).map(|f| f.leader)
+    }
+
     /// Drops what the driver keeps for `slot`'s bot: its brain and every
     /// entry by its slot. Every field is named, so a new one is placed.
     pub(crate) fn forget(&mut self, slot: usize) {
@@ -2447,9 +2453,14 @@ const FOLLOW_SPREAD_DEG: f32 = 20.0;
 const FOLLOW_WATCH_DEG: u32 = 45;
 /// A lone escort draws its watch again this often, ms.
 const FOLLOW_REDRAW_MS: (i32, i32) = (2000, 4000);
-/// A leader faster than this across, units/s, heads where he runs; slower,
-/// where he looks, and still ([`FollowView::moving`]).
+/// A leader faster than this across, units/s, runs ([`FollowView::moving`]).
 const FOLLOW_MOVING: f32 = 60.0;
+/// The leader's heading turns to where he went once he has gone this far
+/// from where it last turned, units ([`Follow::heading`]).
+const FOLLOW_STRIDE: f32 = 64.0;
+/// A stride turns the heading only within this many degrees of the
+/// leader's view: a strafe or a back-off leaves it where it was.
+const FOLLOW_ALONG_DEG: f32 = 75.0;
 /// How long the first escort's "Yes sir" waits for the yell gate, ms.
 const FOLLOW_YES_MS: i32 = 3000;
 /// Salts the escort's draws apart from the other `posts::draw`s.
@@ -2472,6 +2483,12 @@ pub(crate) struct Follow {
     /// drawn again.
     off: f32,
     redraw: i32,
+    /// The leader's heading, degrees, and his feet where the last stride
+    /// ended: where he went, [`FOLLOW_STRIDE`] at a time and roughly the way
+    /// he faced ([`FOLLOW_ALONG_DEG`]). Off his view alone, the point swung
+    /// round a still leader as he looked about.
+    heading: f32,
+    trail: Vec3,
 }
 
 /// [`BotView::follow`] for the bots escorting a player who called "Follow
@@ -2527,11 +2544,11 @@ fn follow_in(
         let near = body(f.leader).is_some_and(|l| {
             super::dist_sq(l.origin.into(), v.origin) <= FOLLOW_LOST * FOLLOW_LOST
         });
+        // The escort's own death ends nothing: it falls in again once it
+        // spawns within `FOLLOW_LOST`.
         f.round == round
             && now.wrapping_sub(f.until) < 0
             && b.follow
-            && v.playing
-            && !v.dead
             && teams.get(s) == Some(&f.team)
             && !busy(v, b)
             && leads(f.leader, f.team)
@@ -2551,22 +2568,39 @@ fn follow_in(
         let span = (FOLLOW_MS.1 - FOLLOW_MS.0 + 1) as u64;
         let draw = super::posts::draw(caller, t as u32, FOLLOW_SALT[0]);
         let until = now.wrapping_add(FOLLOW_MS.0 + (draw % span) as i32);
-        let mut renewed = false;
-        for f in follows.values_mut().filter(|f| f.leader == caller) {
-            f.until = until;
-            renewed = true;
-        }
-        if renewed {
-            continue;
-        }
-        let Some(feet) = body(caller).map(|b| b.origin) else {
+        let Some(lead) = body(caller) else {
             continue;
         };
+        let feet = lead.origin;
         let living = |v: &BotView| v.playing && !v.dead;
+        // A dead escort gives its place up to a living teammate: kept, it
+        // took the renewal, and in S&D nobody followed for the round.
+        follows.retain(|s, f| {
+            f.leader != caller || view(views, *s).is_some_and(|i| living(&views[i].1))
+        });
+        yes.retain(|y| follows.contains_key(&y.0));
+        // The same escorts, their clock restarted; their heading for any
+        // new one.
+        let mut kept: Vec<(usize, f32, Vec3)> = Vec::new();
+        for f in follows.values_mut().filter(|f| f.leader == caller) {
+            f.until = until;
+            kept.push((f.k, f.heading, f.trail));
+        }
         let side = (views.iter())
             .filter(|(s, v)| teams.get(*s) == Some(&team) && living(v))
             .count();
-        let want = if side >= FOLLOW_PAIR { 2 } else { 1 };
+        let want: usize = if side >= FOLLOW_PAIR { 2 } else { 1 };
+        let shoulders: Vec<usize> = (0..2)
+            .filter(|k| !kept.iter().any(|e| e.0 == *k))
+            .take(want.saturating_sub(kept.len()))
+            .collect();
+        let (heading, trail) = kept.first().map_or_else(
+            || match lead.velocity.truncate().length() > FOLLOW_MOVING {
+                true => (lead.velocity.y.atan2(lead.velocity.x).to_degrees(), feet),
+                false => (lead.yaw, feet),
+            },
+            |e| (e.1, e.2),
+        );
         let mut free: Vec<(f32, usize)> = (views.iter())
             .filter(|(s, v)| {
                 teams.get(*s) == Some(&team)
@@ -2579,7 +2613,7 @@ fn follow_in(
             .collect();
         free.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let (lo, hi) = FOLLOW_DIST;
-        for (k, &(_, s)) in free.iter().take(want).enumerate() {
+        for (n, (&k, &(_, s))) in shoulders.iter().zip(&free).enumerate() {
             let d = super::posts::draw(s, t as u32, FOLLOW_SALT[1] ^ caller as u32);
             follows.insert(
                 s,
@@ -2592,30 +2626,47 @@ fn follow_in(
                     round,
                     off: 0.0,
                     redraw: now,
+                    heading,
+                    trail,
                 },
             );
-            if k == 0 {
+            if n == 0 {
                 yes.push((s, now.wrapping_add(FOLLOW_YES_MS)));
             }
         }
     }
     let tick = (now / crate::server::FRAME_MS) as u32;
-    let leaders: Vec<usize> = follows.values().map(|f| f.leader).collect();
+    let alive = |views: &[(usize, BotView)], s: usize| {
+        view(views, s).is_some_and(|i| views[i].1.playing && !views[i].1.dead)
+    };
+    // A dead partner leaves a lone escort, who draws its watch as one.
+    let leaders: Vec<usize> = (follows.iter())
+        .filter(|(s, _)| alive(views, **s))
+        .map(|(_, f)| f.leader)
+        .collect();
     for (&s, f) in follows.iter_mut() {
         let (Some(l), Some(i)) = (body(f.leader), view(views, s)) else {
             continue;
         };
+        // Kept while the escort is dead, so it respawns on his heading.
+        let went = (l.origin - f.trail).truncate();
+        if went.length() >= FOLLOW_STRIDE {
+            let to = went.y.atan2(went.x).to_degrees();
+            if ((to - l.yaw + 180.0).rem_euclid(360.0) - 180.0).abs() <= FOLLOW_ALONG_DEG {
+                f.heading = to;
+            }
+            f.trail = l.origin;
+        }
+        if !alive(views, s) {
+            continue;
+        }
         let moving = l.velocity.truncate().length() > FOLLOW_MOVING;
-        let heading = match moving {
-            true => l.velocity.y.atan2(l.velocity.x).to_degrees(),
-            false => l.yaw,
-        };
         let turn = if f.k == 0 {
             FOLLOW_SPREAD_DEG
         } else {
             -FOLLOW_SPREAD_DEG
         };
-        let (sin, cos) = (heading + 180.0 - turn).to_radians().sin_cos();
+        let (sin, cos) = (f.heading + 180.0 - turn).to_radians().sin_cos();
         let behind = l.origin + Vec3::new(cos, sin, 0.0) * f.dist;
         let off = if leaders.iter().filter(|x| **x == f.leader).count() > 1 {
             if f.k == 0 {
@@ -6701,8 +6752,9 @@ mod tests {
     }
 
     /// The point behind a leader running +x is 150 to 350 units back,
-    /// turned 20 degrees to his left for escort 0 and right for escort 1;
-    /// still, his view's yaw is his heading.
+    /// turned 20 degrees to his left for escort 0 and right for escort 1.
+    /// Slowed, he keeps that heading; walked 64 units the way he faces, he
+    /// heads there.
     #[test]
     fn the_escort_stands_behind_the_leaders_heading() {
         let mut s = four_mates();
@@ -6718,11 +6770,200 @@ mod tests {
         for f in [a, b] {
             assert!((150.0..=350.0).contains(&reach(f.behind)), "{:?}", f.behind);
         }
-        s.bodies[0].as_mut().unwrap().velocity = Vec3::new(40.0, 0.0, 0.0);
+        // Slowed and looking elsewhere, he keeps the heading he ran.
+        let lead = s.bodies[0].as_mut().unwrap();
+        (lead.velocity, lead.yaw) = (Vec3::new(40.0, 0.0, 0.0), 270.0);
         s.tick(&[], 50);
         let a = s.follow(1).unwrap();
         assert!(!a.moving);
-        assert!((bearing(a.behind) - 250.0).abs() < 0.01, "{:?}", a.behind);
+        assert!((bearing(a.behind) - 160.0).abs() < 0.01, "{:?}", a.behind);
+        // Gone 64 units +y since, facing 30 degrees off it, he heads +y.
+        let lead = s.bodies[0].as_mut().unwrap();
+        (lead.origin, lead.yaw) = (Vec3::new(0.0, 64.0, 0.0), 120.0);
+        s.tick(&[], 100);
+        let a = s.follow(1).unwrap();
+        let rel = [a.behind[0], a.behind[1] - 64.0, 0.0];
+        assert!((bearing(rel) - 250.0).abs() < 0.01, "{:?}", a.behind);
+    }
+
+    /// A leader facing +x who strafes 80 units left and back, or backs off
+    /// 200 units, keeps his heading: the point stays behind his view.
+    /// Turned by every stride, it swung across him on each peek, and a
+    /// back-off put his escorts in front of him.
+    #[test]
+    fn a_strafe_or_a_back_off_keeps_the_heading() {
+        let bearing = |p: Vec3| p.y.atan2(p.x).to_degrees().rem_euclid(360.0);
+        let walks: [(&str, Vec<f32>, Vec3); 2] = [
+            (
+                "strafe",
+                (1..=10)
+                    .chain((0..10).rev())
+                    .map(|i| i as f32 * 8.0)
+                    .collect(),
+                Vec3::Y,
+            ),
+            (
+                "back off",
+                (1..=25).map(|i| i as f32 * 8.0).collect(),
+                Vec3::NEG_X,
+            ),
+        ];
+        for (case, steps, dir) in walks {
+            let mut s = four_mates();
+            s.tick(&follow_me(0), 0);
+            for (t, d) in steps.iter().enumerate() {
+                s.bodies[0].as_mut().unwrap().origin = dir * *d;
+                s.tick(&[], 50 * (t as i32 + 1));
+                let l = s.bodies[0].unwrap().origin;
+                let a = s.follow(1).unwrap();
+                let b = bearing(Vec3::from(a.behind) - l);
+                assert!((b - 160.0).abs() < 0.01, "{case} at {d}: {b}");
+            }
+        }
+    }
+
+    /// A leader's second "Follow me" after his escort died deals a living
+    /// teammate, who says yes: kept, the dead escort took the renewal and
+    /// nobody followed.
+    #[test]
+    fn a_call_replaces_a_dead_escort() {
+        let mut s = FollowScene::new(&[
+            (1, [200.0, 0.0, 0.0], TEAM_ALLIES),
+            (2, [400.0, 0.0, 0.0], TEAM_ALLIES),
+        ]);
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.escorts(), [(1, 0)]);
+        s.yes.clear();
+        s.view(1).dead = true;
+        s.view(1).playing = false;
+        s.tick(&[], 50);
+        assert_eq!(s.escorts(), [(1, 0)], "kept while dead");
+        s.tick(&follow_me(100), 100);
+        assert_eq!(s.escorts(), [(2, 0)]);
+        assert_eq!(s.yes.iter().map(|y| y.0).collect::<Vec<_>>(), [2]);
+        assert!(s.follow(2).is_some());
+    }
+
+    /// One of a pair dies (five on the side, four living): a call deals a
+    /// living teammate on the dead one's
+    /// shoulder, on the heading the survivor holds, and the survivor keeps
+    /// its own escort and clock. Until then the survivor watches as a lone
+    /// escort does.
+    #[test]
+    fn a_call_fills_a_pair_after_one_died() {
+        let mates: Vec<_> = (1..=5)
+            .map(|s| (s, [200.0 * s as f32, 0.0, 0.0], TEAM_ALLIES))
+            .collect();
+        let mut s = FollowScene::new(&mates);
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.escorts(), [(1, 0), (2, 0)]);
+        let k1 = s.follows[&1].k;
+        s.view(1).dead = true;
+        s.view(1).playing = false;
+        let mut watches = Vec::new();
+        for t in 1..200 {
+            s.tick(&[], t * 50);
+            watches.push(s.follow(2).unwrap().watch_yaw);
+        }
+        watches.dedup();
+        assert!(watches.len() > 1, "the survivor redraws: {watches:?}");
+        s.tick(&follow_me(10_000), 10_000);
+        assert_eq!(s.escorts(), [(2, 0), (3, 0)]);
+        assert_eq!(s.follows[&3].k, k1);
+        assert_eq!(s.follows[&3].heading, s.follows[&2].heading);
+        assert_eq!(s.yes.iter().map(|y| y.0).collect::<Vec<_>>(), [3]);
+    }
+
+    /// The heading follows the leader while his escort is dead, so it
+    /// respawns behind where he walks now.
+    #[test]
+    fn a_dead_escort_keeps_the_leaders_heading() {
+        let mut s = FollowScene::new(&[(1, [-200.0, 0.0, 0.0], TEAM_ALLIES)]);
+        s.tick(&follow_me(0), 0);
+        s.view(1).dead = true;
+        s.view(1).playing = false;
+        s.bodies[0].as_mut().unwrap().yaw = 90.0;
+        for t in 1..=10 {
+            s.bodies[0].as_mut().unwrap().origin = Vec3::new(0.0, 8.0 * t as f32, 0.0);
+            s.tick(&[], 50 * t);
+        }
+        assert_eq!(s.follows[&1].heading, 90.0);
+    }
+
+    /// A leader walks +x and stops, then looks back and forth over his
+    /// shoulder. His escort behind him, walked toward its point at a run's
+    /// pace and held there as the brain holds it, never turns back on its
+    /// own steps. With the point read off his view while he stood, it walked
+    /// up past him each time he looked back, and back again.
+    #[test]
+    fn an_escort_does_not_pace_while_its_leader_looks_about() {
+        let mut s = four_mates();
+        s.view(1).dead = true;
+        s.view(2).origin = [-400.0, 0.0, 0.0];
+        s.bodies[0].as_mut().unwrap().velocity = Vec3::new(190.0, 0.0, 0.0);
+        let call = follow_me(0);
+        let step = 190.0 * crate::server::FRAME_MS as f32 / 1000.0;
+        let (mut steps, mut held_at) = (Vec::new(), None);
+        for t in 0..200 {
+            let lead = s.bodies[0].as_mut().unwrap();
+            if t < 40 {
+                lead.origin.x += step;
+            } else {
+                lead.velocity = Vec3::ZERO;
+                lead.yaw = if (t / 20) % 2 == 0 { 0.0 } else { 180.0 };
+            }
+            s.tick(
+                if t == 0 { &call[..] } else { &[] },
+                t * crate::server::FRAME_MS,
+            );
+            let f = s.follow(2).expect("the lone escort");
+            let v = s.view(2);
+            v.follow = Some(f);
+            if crate::bots::Bot::escort_holds(v) {
+                held_at.get_or_insert(t);
+                continue;
+            }
+            let (at, to) = (Vec3::from(v.origin), Vec3::from(f.behind));
+            let d = (to - at).truncate();
+            let d = d.clamp_length_max(step).extend(0.0);
+            v.origin = (at + d).into();
+            steps.push((t, d));
+        }
+        let held_at = held_at.expect("the escort reached its point");
+        assert!(held_at >= 40, "held at {held_at} with the leader running");
+        let late: Vec<_> = steps.iter().filter(|(t, _)| *t > held_at).collect();
+        assert!(late.is_empty(), "it walked on after it held: {late:?}");
+        for w in steps.windows(2) {
+            assert!(w[0].1.dot(w[1].1) >= 0.0, "turned back: {w:?}");
+        }
+    }
+
+    /// The escort's own death does not end it: it falls in again once it
+    /// spawns within `FOLLOW_LOST` (`an_enemy_in_sight_outranks_the_escort`
+    /// has the fight before).
+    #[test]
+    fn an_escort_falls_in_again_after_its_death() {
+        let mut s = four_mates();
+        s.tick(&follow_me(0), 0);
+        let behind = s.follow(1).unwrap().behind;
+        s.view(1).dead = true;
+        s.view(1).playing = false;
+        for t in 2..100 {
+            s.tick(&[], t * 50);
+            assert!(s.follows.contains_key(&1), "tick {t}");
+            assert_eq!(s.follow(1), None, "a dead escort walks nowhere");
+        }
+        s.view(1).dead = false;
+        s.view(1).playing = true;
+        s.view(1).origin = [1200.0, 0.0, 0.0];
+        s.tick(&[], 5000);
+        let v = s.views.iter().find(|v| v.0 == 1).unwrap().1.clone();
+        assert_eq!(s.follow(1).map(|f| f.behind), Some(behind));
+        assert_eq!(s.bots[&1].goal(&v), crate::bots::Goal::To(behind));
+        // Spawned past `FOLLOW_LOST`, it leaves him.
+        s.view(1).origin = [2100.0, 0.0, 0.0];
+        s.tick(&[], 5050);
+        assert!(!s.follows.contains_key(&1));
     }
 
     /// A pair watches 45 degrees either side of straight back from the
@@ -6756,12 +6997,12 @@ mod tests {
     }
 
     /// The escort ends on the leader's death, team change, leaving or
-    /// spectating, on his going past `FOLLOW_LOST`, on its own death, on a
-    /// round restart and when its time runs out.
+    /// spectating, on his going past `FOLLOW_LOST`, on a round restart and
+    /// when its time runs out.
     #[test]
     fn the_escort_ends_on_death_distance_restart_and_time() {
         use crate::game::script::TEAM_SPECTATOR;
-        let cases: [Case<FollowScene>; 7] = [
+        let cases: [Case<FollowScene>; 6] = [
             ("leader dead", |s| {
                 s.bodies[0].as_mut().unwrap().playing = false
             }),
@@ -6771,7 +7012,6 @@ mod tests {
             ("leader far", |s| {
                 s.bodies[0].as_mut().unwrap().origin = Vec3::new(-2000.0, 0.0, 0.0)
             }),
-            ("escort dead", |s| s.view(1).dead = true),
             ("restart", |s| s.round += 1),
         ];
         for (case, set) in cases {
