@@ -1079,6 +1079,7 @@ fn deal_posts_in(
         // With `Bot::eyes` on, a guard on a post round the objective
         // watches a way in while the objective itself needs no watching.
         let eyed = |slot: usize| first(slot).is_some_and(|x| x.eyes);
+        // Any guard of the side hears for it, eyed or not; only the eyed act.
         let heard_here = guards.iter().any(|(s, _)| eyed(*s)) && {
             let side = (*team, *key);
             let hear =
@@ -1299,7 +1300,8 @@ fn take_shown(v: &BotView, centre: [f32; 3]) -> Option<bool> {
 }
 
 /// The game shows the guard with view `v` that its objective at `centre`
-/// needs watching: a bomb planted, or a take of it ([`take_shown`]). Its
+/// needs watching: a bomb planted anywhere, or a take of it
+/// ([`take_shown`]). Its
 /// way in hands the look back ([`super::GuardPost::approach`]).
 fn objective_shown(v: &BotView, centre: [f32; 3]) -> bool {
     v.sd.as_ref().is_some_and(|s| s.bomb.is_some()) || take_shown(v, centre) == Some(true)
@@ -1687,7 +1689,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     // The steps of clients still playing, for the bots that hear them
     // (`BotView::step`) and the posts' contact cue: a body that died or
     // left the world since is none. The plant and defuse sounds go to that
-    // cue alone. The rest, the fights' noises, are all the goals, cues,
+    // cue and the eyes hand-back (`Bot::eyes`) alone. The rest, the fights' noises, are all the goals, cues,
     // answers and near misses read (docs/dev/traps.md, "Bots").
     let (steps, noises): (Vec<Noise>, Vec<Noise>) =
         noises.into_iter().partition(|n| n.kind == NoiseKind::Step);
@@ -2134,7 +2136,8 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
 
 /// The tick's noises as [`sense`] and [`deal_posts`] read them: the
 /// fights' (gunfire and blasts), the steps of clients still playing, and
-/// the plant and defuse sounds (the posts' contact cue alone).
+/// the plant and defuse sounds (the posts' contact cue and the eyes
+/// hand-back, `Bot::eyes`, alone).
 #[derive(Clone, Copy, Default)]
 struct Heard<'a> {
     noises: &'a [Noise],

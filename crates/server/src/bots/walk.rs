@@ -1208,10 +1208,11 @@ impl Bot {
     /// The yaw a patrolling guard on its post `p` turns to this tick, at
     /// most [`Skill::walk_turn_deg`] from the view: its [`Watch`], drawn
     /// again once it runs out or the post changes. A watch looks at the
-    /// post's way in, else its look ([`GuardPost::watched`]); a glance at [`super::Patrol::glance`] or behind, half
-    /// each where there is another lane's look. Draws off the bot's own
-    /// generator, never writes [`Self::heading`]. A corner's step out is
-    /// the same post: its watch holds across the step.
+    /// post's way in, else its look ([`GuardPost::watched`]); a glance
+    /// at [`super::Patrol::glance`] or behind, half each where there is
+    /// another lane's look. Draws off the bot's own generator, never
+    /// writes [`Self::heading`]. A corner's step out is the same post: its
+    /// watch holds across the step.
     pub(super) fn patrol_watch(&mut self, view: &BotView, p: &GuardPost) -> f32 {
         let post = p.patrol.map_or(p.at, |x| x.post);
         let w = match self.watch.filter(|w| w.post == post && w.ticks > 0) {

@@ -593,8 +593,9 @@ fn way_round(
 
 /// A guard watching a way in ([`approach`]) takes the second nearest
 /// the enemy's bearing on one draw in this many, where it lies within
-/// this many degrees of the first.
+/// [`APPROACH_TIE_DEG`] of the first.
 pub const APPROACH_SWAP: u64 = 4;
+/// How far off the first way's angle the second may lie, degrees.
 pub const APPROACH_TIE_DEG: f32 = 30.0;
 /// The salt of [`approach`]'s draw.
 pub const APPROACH_SALT: u32 = 0x7761_7973;

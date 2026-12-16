@@ -752,7 +752,8 @@ pub enum NoiseKind {
     Step,
     /// The stock script's bomb plant or defuse sound, from the planter or
     /// defuser ([`super::objective_sound`]): only the posts' contact cue
-    /// reads it, with `Bot::steps` on.
+    /// reads it, with `Bot::steps` on, and the eyes hand-back
+    /// (`Bot::eyes`).
     Objective,
 }
 
