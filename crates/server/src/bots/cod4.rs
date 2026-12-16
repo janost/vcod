@@ -797,7 +797,9 @@ impl Cod4Bots {
                 && !level.rt.client_vitals(s).dead;
             held.then(|| (s, ps.origin.into()))
         });
-        Some(super::SdProbe::read(attackers, &sites, bomb, linked))
+        let mut probe = super::SdProbe::read(attackers, &sites, bomb, linked);
+        probe.bomb_line = self.driver.test_bomb_line();
+        Some(probe)
     }
 
     /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.

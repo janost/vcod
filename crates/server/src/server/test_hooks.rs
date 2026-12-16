@@ -812,6 +812,15 @@ impl Server {
         }
     }
 
+    /// Test-facing: an attacker's planter cover and post-plant guards on or
+    /// off for one bot (`Bot::plant_watch`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_plant_watch(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.plant_watch = on;
+        }
+    }
+
     /// Test-facing: the retake of a planted S&D bomb on or off for one bot
     /// (`Bot::retake`).
     #[cfg(any(test, feature = "testing"))]
@@ -1156,6 +1165,7 @@ plant(zone, origin)
         });
         let mut p = crate::bots::SdProbe::read(attackers, &sd.sites, sd.bomb, linked);
         self.game.module.driver.test_retake_frags(&mut p);
+        p.bomb_line = self.game.module.driver.test_bomb_line();
         Some(p)
     }
 

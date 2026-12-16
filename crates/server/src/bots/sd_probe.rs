@@ -24,6 +24,10 @@ pub struct SdProbe {
     pub retake_dealt: u32,
     pub retake_started: u32,
     pub retake_dropped: u32,
+    /// With a bomb down, whether the attackers' deal round it found a
+    /// bomb-line post (`posts::bomb_line`): `None` until that deal runs
+    /// (`Bot::plant_watch` off, or no guard dealt yet).
+    pub bomb_line: Option<bool>,
 }
 
 impl SdProbe {
