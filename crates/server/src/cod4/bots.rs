@@ -240,6 +240,8 @@ impl BotWorld for Cod4Server {
     /// way round each one's nearest node running through it.
     const PARTS_MATES_BOX: bool = true;
     const PMOVE_PROBES: bool = false;
+    /// On: 1.7's wire carries a move key's sign alone (`to_cmd4`).
+    const WHOLE_KEYS: bool = true;
     /// Off: measured on CoD1 and UO only.
     const HOLDS_LADDER_HEADS: bool = false;
     /// On: 56 of mp_crash's mantle edges land past the off-path reach. CoD2's is on too.

@@ -563,7 +563,26 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   a seat, a push off, an unpin, a careful crouch, or a UO or CoD4 sprint
   leg (`sprint_breath` with `SPRINT_ROOM`, `view.sprinting`), never under
   `RECALL_PACE`, and never past `eyes::glance_cap`. Turned keys there
-  break the edge the walk proved, and never start the sprint.
+  break the edge the walk proved, and never start the sprint. A side
+  watch on the openings beside the path (`eyes::Openings`) runs under the
+  same gate, after the step look.
+- On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4: 1.7's
+  wire carries a key's sign alone, `to_cmd4`), a key goes out as its sign
+  times 127, so any strafe beside the forward key runs the body 45 off the
+  view. A view turned 10 off the path rekeys to (127, 22), goes out as
+  (127, 127) and runs the body 35 off the path. There a side watch turns
+  the view exactly `eyes::WHOLE_WATCH_DEG` (45) off, where both keys run
+  the path; a bot whose glance cap is under 45 does not watch; and on the
+  way out and back, under `eyes::WHOLE_FORWARD_DEG` (22.5) off, the
+  forward key goes alone (`eyes::whole_keys`). No watch starts while
+  another look's view comes back, and a fight, a throw or any other look
+  that takes the view from a watch ends it: from a view far off the path,
+  whole keys run the body off it. A new look that turns a walker's view off its
+  path on such a game keeps to the same rule. The older ones do not yet:
+  the heard step's look (`Bot::step_look`, `rekey`), the recall look and
+  a guard's walk in looking at its objective (`full_keys`), and
+  `walk_turn`'s keys while the view comes round, all fractional keys that
+  go out whole.
 - `Server::test_seed_rng` xors its seed into each later load's script seed
   (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
   bot tally draws its own spawns. A call after the load reseeds `rand()`

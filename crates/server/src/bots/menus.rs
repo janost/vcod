@@ -109,6 +109,8 @@ impl Bot {
         self.round_start = true;
         self.watch = None;
         self.step_look = None;
+        self.openings = Default::default();
+        self.side_ahead = None;
     }
 }
 
