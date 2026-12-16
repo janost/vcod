@@ -54,11 +54,11 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=` and `FOLLOW=` turn on rules
-//! that are off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
-//! set to `none` (`STEPS=` is off on CoD4 unless set). `RETAKE=`,
-//! `PLANT=`, `PUSH=` and `QUIET=`, and `PUSH=`'s parts `PUSH_ENTRY=` and
-//! `PUSH_AIM=`, are declared and read by no bot yet.
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `FOLLOW=` and `RETAKE=` turn
+//! on rules that are off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
+//! set to `none` (`STEPS=` is off on CoD4 unless set). `PLANT=`, `PUSH=`
+//! and `QUIET=`, and `PUSH=`'s parts `PUSH_ENTRY=` and `PUSH_AIM=`, are
+//! declared and read by no bot yet.
 //! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
 //! by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead of by team.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
@@ -429,7 +429,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "RETAKE",
         "off",
         Kind::Arm,
-        "off unless set; no bot reads it yet",
+        "defenders retake a planted bomb from two ways; off unless set",
     ),
     (
         "PLANT",
@@ -1175,9 +1175,10 @@ type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms off by default until their flip, and the brain flag each sets
 /// on CoD2 and CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 2] = [
+const OFF_ARMS: [(&str, SetFlag); 3] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
+    ("RETAKE", |b, on| b.retake = on),
 ];
 
 /// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
@@ -3821,6 +3822,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 steps,
                 eyes,
                 follow,
+                retake,
                 // Declared, read by no bot yet.
                 ..,
             ] = o.arms;
@@ -3901,6 +3903,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // Answering a player's "Follow me", off until its flip.
             if given("FOLLOW") {
                 sv.test_bot_follow(slot, follow.on(team, seed));
+            }
+            // Retaking a planted bomb, off until its flip.
+            if given("RETAKE") {
+                sv.test_bot_retake(slot, retake.on(team, seed));
             }
             // The cover deal, the near-miss reaction, patrol and hearing
             // steps: on unless set.
@@ -5762,7 +5768,7 @@ mod cod2 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=` and `FOLLOW=`, off until their flip; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=` and `RETAKE=`, off until their flip; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -7125,7 +7131,7 @@ mod cod4 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=` and `FOLLOW=`, off until their flip; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=` and `RETAKE=`, off until their flip; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }

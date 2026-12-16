@@ -216,9 +216,8 @@ impl Bot {
         // On its post: it watches the objective, or its way in
         // ([`GuardPost::watched`]), and crouches where that hides it from
         // the ways in.
-        let post = self
-            .objective_target(view)
-            .and_then(|t| self.post(view, &t));
+        let target = self.objective_target(view);
+        let post = target.and_then(|t| self.post(view, &t));
         let posted = post.filter(|p| standing && Self::unlinked_on_post(view, p));
         // A way in to watch came or went (`GuardPost::approach`): the
         // watch is drawn again toward what it watches now.
@@ -312,9 +311,13 @@ impl Bot {
                     .map(|f| f.watch_yaw);
                 if escort.is_none() {
                     if self.heading_ticks == 0 {
-                        match posted {
-                            Some(p) => self.watch_heading(view, p.watched()),
-                            None => self.pick_heading(view),
+                        match (posted, target) {
+                            (Some(p), _) => self.watch_heading(view, p.watched()),
+                            // A retaker at its gather watches the bomb.
+                            (None, Some(ObjTarget::Gather { look, .. })) => {
+                                self.watch_heading(view, look)
+                            }
+                            _ => self.pick_heading(view),
                         }
                     } else {
                         self.heading_ticks -= 1;
@@ -1178,15 +1181,20 @@ impl Bot {
 
     /// Whether this tick's [`Self::think`] can draw a guard's look
     /// ([`Self::watch_heading`]), the one reader of
-    /// [`BotView::watch_walls`]: a guard on its post, not patrolling it,
-    /// with the held heading run out. Taken whether or not it stands
+    /// [`BotView::watch_walls`]: a guard on its post, not patrolling it, or
+    /// a retaker at its gather, with the held heading run out. Taken whether or not it stands
     /// there (a give-way behind a bipod or at cover still does).
     pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
-        self.heading_ticks == 0
-            && self
-                .objective_target(view)
-                .and_then(|t| self.post(view, &t))
-                .is_some_and(|p| Self::unlinked_on_post(view, &p) && !Self::patrols(view, &p))
+        if self.heading_ticks != 0 {
+            return false;
+        }
+        let Some(t) = self.objective_target(view) else {
+            return false;
+        };
+        match self.post(view, &t) {
+            Some(p) => Self::unlinked_on_post(view, &p) && !Self::patrols(view, &p),
+            None => matches!(t, ObjTarget::Gather { .. }) && Self::at_objective(view, &t),
+        }
     }
 
     /// On its post `p` and not planting or defusing: [`Self::think_wander`]'s

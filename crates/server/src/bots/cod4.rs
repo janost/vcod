@@ -1547,6 +1547,7 @@ impl Cod4Bots {
                     defuse_ticks,
                 }),
                 hot: None,
+                retake: None,
             });
         }
     }

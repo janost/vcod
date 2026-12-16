@@ -23,6 +23,27 @@ impl ScriptRuntime {
             host.set_field(cx, ent, field, v).unwrap();
         });
     }
+
+    /// Compiles `src` as the file `path` beside the level's own scripts and
+    /// starts its `name` on `level` with the arguments `args` builds, the
+    /// way a script's `level thread` does.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn run_file_for_test(
+        &mut self,
+        path: &str,
+        src: &str,
+        name: &str,
+        args: impl FnOnce(&mut vcod_gsc::Cx) -> Vec<Value>,
+    ) {
+        let ast = vcod_gsc::parse::parse_file(src).expect("test script parses");
+        let fns = vcod_gsc::compile::compile_file(&ast, path, self.vm.interner_mut())
+            .expect("test script compiles");
+        self.vm.install(fns).expect("test script installs");
+        let f = self.vm.func_ref(path, name);
+        let args = self.vm.with_cx(args);
+        let level = Target::Struct(self.vm.level_id());
+        self.vm.start_thread(&mut self.host, f, Some(level), args);
+    }
 }
 
 #[cfg(test)]

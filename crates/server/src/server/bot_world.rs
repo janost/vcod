@@ -820,6 +820,7 @@ impl Server {
                 cover: None,
                 key: None,
                 hot: None,
+                retake: None,
             },
         ))
     }

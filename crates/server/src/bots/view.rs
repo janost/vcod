@@ -538,6 +538,22 @@ pub struct SdView {
     /// (set by the driver after the game's deal, with
     /// [`Bot::converge`] on).
     pub hot: Option<usize>,
+    /// With a bomb down and [`Bot::retake`] on, the bot's part in its
+    /// side's retake (`driver::retake`); `None` plays as before.
+    pub retake: Option<RetakeView>,
+}
+
+/// A defender's part in the retake of a planted bomb ([`SdView::retake`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RetakeView {
+    /// The node its way's retakers gather at, behind the way in.
+    pub gather: [f32; 3],
+    /// Its go came: it walks in as a guard pulled back to the bomb.
+    pub go: bool,
+    /// The defuser's own go to the bomb came ([`SdView::lead`]).
+    pub defuser: bool,
+    /// A frag to throw on the way in; `None` until a rule fills it.
+    pub frag: Option<[f32; 3]>,
 }
 
 /// CoD4's carried bomb (`_gameobjects.gsc` `setKeyObject`).

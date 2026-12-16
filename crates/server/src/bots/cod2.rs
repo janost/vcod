@@ -824,6 +824,7 @@ impl Cod2Bots {
                 cover,
                 key: None,
                 hot: None,
+                retake: None,
             });
         }
     }

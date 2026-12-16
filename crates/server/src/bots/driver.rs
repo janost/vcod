@@ -16,6 +16,7 @@ use crate::game::builtins::sound::QuickCall;
 
 mod ctf;
 pub(crate) mod par;
+mod retake;
 pub use par::with_threads;
 
 /// A* nodes a tick may expand across all bots; a plan left unfinished
@@ -142,6 +143,8 @@ pub(crate) struct BotDriver {
     /// ([`write_boards`]), and the round (`sv_serverid`) they hold.
     pub(crate) boards: [Board; 2],
     pub(crate) board_round: i32,
+    /// Per side, the retake of the bomb down ([`deal_retake`]).
+    pub(crate) retakes: [Option<retake::Retake>; 2],
     /// The last tick's steps and the clients then on a side, as
     /// [`sense`] read them, for the tests ([`Self::test_heard_steps`]).
     #[cfg(any(test, feature = "testing"))]
@@ -265,6 +268,7 @@ impl BotDriver {
             yes,
             boards: _,
             board_round: _,
+            retakes: _,
             #[cfg(any(test, feature = "testing"))]
                 steps_seen: _,
         } = self;
@@ -578,10 +582,6 @@ pub(crate) trait BotWorld {
     fn bomb_fuse_ms(&self) -> Option<i32>;
     /// The hold an S&D defuse takes in the stock script, ms; `None` where
     /// the level runs no bomb.
-    #[cfg_attr(
-        not(any(test, feature = "testing")),
-        expect(dead_code, reason = "the S&D retake's deal pass reads it")
-    )]
     fn defuse_ms(&self) -> Option<i32>;
 
     /// The shots and blasts since the last tick, in sim order.
@@ -1851,6 +1851,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     deal_hot(w, &mut views, &teams);
     deal_enemy_from(w, &mut views, &teams);
     write_boards(w, &views, &teams, heard, &on_side);
+    deal_retake(w, &mut views, &teams);
     deal_follow(w, &mut views, &teams);
     // A `ctf` flag's guards on its carrier's way out, before the posts read their targets.
     if views
@@ -2504,6 +2505,116 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
         let seen = views.iter().map(|(s, v)| (*s, v.enemy_from)).collect();
         w.driver_mut().enemy_from_seen = seen;
     }
+}
+
+/// Each side's retake of a planted bomb ([`retake::retake_in`]), with a
+/// bot of [`Bot::retake`] on, over the game's graph, the shot trace and
+/// the bomb guards' survey, which [`deal_posts`] reuses. The driver is lent
+/// out while they run, as [`write_boards`] lends it.
+fn deal_retake<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
+    let down = (views.iter()).any(|(_, v)| v.sd.as_ref().is_some_and(|sd| sd.bomb.is_some()));
+    if !down || !w.driver().bots.values().any(|b| b.retake) {
+        w.driver_mut().retakes = [None, None];
+        return;
+    }
+    let mut d = std::mem::take(w.driver_mut());
+    let mut kept = std::mem::take(&mut d.retakes);
+    retake_over(w, &mut d, &mut kept, None, views, teams);
+    d.retakes = kept;
+    *w.driver_mut() = d;
+}
+
+/// [`deal_retake`] past its gate, with the driver `d` lent out of `w`:
+/// `kept` stepped over `views`, by `bots` or else `d`'s brains.
+fn retake_over<W: BotWorld>(
+    w: &W,
+    d: &mut BotDriver,
+    kept: &mut [Option<retake::Retake>; 2],
+    bots: Option<&BTreeMap<usize, Bot>>,
+    views: &mut [(usize, BotView)],
+    teams: &[i32],
+) {
+    let t = retake::RetakeTick {
+        now: w.now(),
+        round: w.server_id(),
+        teams,
+        defuse_ms: w.defuse_ms(),
+    };
+    let world = w.world();
+    let clear =
+        |a: Vec3, b: Vec3| world.is_some_and(|wd| wd.collision.shot_trace(a, b).fraction >= 1.0);
+    let BotDriver {
+        bots: brains,
+        follows,
+        posts,
+        nav,
+        graph,
+        boards,
+        ..
+    } = d;
+    let g = nav.clone().filter(|_| world.is_some());
+    let mut ways = |a: &super::posts::Anchor| match g.as_ref() {
+        Some(g) => posts.survey(*graph, g, &clear, a).ways.clone(),
+        None => Vec::new(),
+    };
+    let mut map = retake::RetakeMap {
+        g: g.as_deref(),
+        ways: &mut ways,
+        clear: &clear,
+    };
+    let escort = |s: usize| follows.contains_key(&s);
+    let bots = bots.unwrap_or(brains);
+    retake::retake_in(kept, &t, bots, &escort, boards, &mut map, views);
+}
+
+/// Test-facing: the retake the axis would fix this tick with retakers
+/// standing at `feet` (slots 0 up, in order) and `bomb` down with `left`
+/// ms on its fuse: its ways, gathers and defuser. The bots' own retakes
+/// stay as they are.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn retake_plan<W: BotWorld>(
+    w: &mut W,
+    bomb: super::BombView,
+    left: Option<i32>,
+    feet: &[[f32; 3]],
+) -> Option<super::RetakeProbe> {
+    use crate::game::script::TEAM_AXIS;
+    let sd = super::SdView {
+        role: super::ObjRole::Defend,
+        sites: Vec::new(),
+        bomb: Some(bomb),
+        bomb_left_ms: left,
+        rank: 0,
+        lead: false,
+        cover: None,
+        key: None,
+        hot: None,
+        retake: None,
+    };
+    let mut views: Vec<(usize, BotView)> = (feet.iter().enumerate())
+        .map(|(s, at)| {
+            let v = BotView {
+                origin: *at,
+                playing: true,
+                sd: Some(sd.clone()),
+                ..Default::default()
+            };
+            (s, v)
+        })
+        .collect();
+    let bots: BTreeMap<usize, Bot> = (0..feet.len())
+        .map(|s| {
+            let mut b = Bot::new("axis", true, s as u64);
+            b.retake = true;
+            (s, b)
+        })
+        .collect();
+    let teams = vec![TEAM_AXIS; feet.len()];
+    let mut d = std::mem::take(w.driver_mut());
+    let mut kept = [None, None];
+    retake_over(w, &mut d, &mut kept, Some(&bots), &mut views, &teams);
+    *w.driver_mut() = d;
+    kept[0].as_ref().map(retake::Retake::probe)
 }
 
 /// How far back along a fresh hit its [`ContactKind::Hurt`] lies, units:
@@ -5375,6 +5486,7 @@ mod tests {
             cover: None,
             key: None,
             hot: None,
+            retake: None,
         });
     }
 

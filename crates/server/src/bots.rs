@@ -69,7 +69,7 @@ use objective::{
     SHUN_TICKS, SITE_MARGIN,
 };
 #[cfg(any(test, feature = "testing"))]
-pub use sd_probe::SdProbe;
+pub use sd_probe::{RetakeProbe, SdProbe};
 pub use sight::HEAR_SPRINT;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use sight::aim_point;
@@ -86,7 +86,7 @@ pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, Breath, CtfFlagView, CtfView,
     DomFlagView, DomView, EnemyView, FollowView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb,
-    Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, SdView, SiteView, UoView,
+    Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, SdView, SiteView, UoView,
 };
 #[cfg(test)]
 pub(crate) use walk::along_face;
@@ -395,6 +395,10 @@ pub struct Bot {
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: on a whole-key game the keys keep to `eyes::whole_keys`.
     escort_turned: bool,
+    /// Retakes a planted bomb with its side: gathers behind a way in, goes
+    /// in on its go, and as the defuser goes second ([`SdView::retake`]).
+    /// A `bot_match` arm, off by default.
+    pub retake: bool,
     /// Reads its side's board in the tests, with no behaviour that does
     /// ([`Bot::reads_board`]).
     #[cfg(test)]
@@ -756,6 +760,7 @@ impl Bot {
             follow: false,
             follow_seen: false,
             escort_turned: false,
+            retake: false,
             #[cfg(test)]
             board_probe: false,
             posts: true,
@@ -927,12 +932,13 @@ impl Bot {
 
     /// Reads its side's threat board ([`board::Board`]): the driver writes
     /// a side's board only while one of its bots does
-    /// (`driver::write_boards`).
+    /// (`driver::write_boards`). The retake prices its ways off it.
     pub(crate) fn reads_board(&self) -> bool {
         #[cfg(test)]
-        return self.board_probe;
-        #[cfg(not(test))]
-        false
+        if self.board_probe {
+            return true;
+        }
+        self.retake
     }
 
     /// Where the bot wants to be this tick: the enemy it sees, else the
@@ -1141,6 +1147,12 @@ impl Bot {
             return "other";
         }
         if let Some(t) = self.objective_target(view) {
+            if matches!(t, objective::ObjTarget::Gather { .. }) {
+                return "gather";
+            }
+            if self.retaking(view) {
+                return "retake";
+            }
             if matches!(self.goal(view), Goal::Hold) && view.frag_wait.is_some() {
                 return "frag";
             }
@@ -2109,6 +2121,7 @@ mod tests {
             cover: None,
             key: None,
             hot: None,
+            retake: None,
         });
         v
     }
