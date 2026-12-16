@@ -3,6 +3,17 @@
 use super::*;
 
 impl ScriptRuntime {
+    /// A number of seconds on `level` (`level.bombtimer`), as ms; `None`
+    /// while unset. A read only: `name` is looked up, never interned.
+    pub fn level_ms(&self, name: &str) -> Option<i32> {
+        let f = self.vm.interner().get_folded(name)?;
+        match self.vm.heap().get_field(self.vm.level_id(), f) {
+            Value::Int(s) => Some(s.saturating_mul(1000)),
+            Value::Float(s) => Some((s * 1000.0).round() as i32),
+            _ => None,
+        }
+    }
+
     /// Every weapon item lying in the world to be picked up, as `(weapon
     /// index, origin, empty)`: placed `mpweapon_*` entities while shown and
     /// drops. Empty is no round in the clip or the reserve: a drop writes

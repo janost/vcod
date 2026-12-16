@@ -1666,3 +1666,65 @@ fn a_bas_bot_taps_mp_rhinevalleys_corridor_launcher() {
         assert!(took.is_some(), "from {start:?}: no panzerschreck in 30 s");
     }
 }
+
+/// The install's stock `sd.gsc` texts: `main/`'s (1.1's or 1.5's), and on a
+/// UO install `uo/`'s over it. `None` without `COD_DIR`.
+fn stock_sd_scripts() -> Option<Vec<(&'static str, String)>> {
+    let path = "maps/mp/gametypes/sd.gsc";
+    let text = |fs: &vcod_common::pk3::Pk3Fs| {
+        String::from_utf8_lossy(&vcod_common::testing::stock_file(fs, path)).into_owned()
+    };
+    let mut out = vec![("main", text(&vcod_common::testing::stock_fs()?))];
+    let root = vcod_common::testing::install_root("COD_DIR", "cod1", "main")?;
+    if root.join("uo").is_dir() {
+        out.push(("uo", text(&vcod_common::testing::uo_fs()?)));
+    }
+    Some(out)
+}
+
+/// The whole seconds of the first `<lhs> = N;` in a stock script, as ms.
+fn stock_seconds(text: &str, lhs: &str) -> i32 {
+    let at = text
+        .find(&format!("{lhs} = "))
+        .unwrap_or_else(|| panic!("no `{lhs} = ` in the stock sd.gsc"))
+        + lhs.len()
+        + 3;
+    let n: String = text[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    n.parse::<i32>().expect("whole seconds") * 1000
+}
+
+/// The bots' S&D fuse is `bomb_countdown`'s `countdowntime` in the
+/// install's stock `sd.gsc`, 1.1's, 1.5's and UO's alike.
+#[test]
+#[ignore = "reads the install's stock sd.gsc, ~1 s; run with --ignored"]
+fn the_fuse_matches_the_stock_script() {
+    let Some(scripts) = stock_sd_scripts() else {
+        eprintln!("COD_DIR unset: skipping");
+        return;
+    };
+    let (fuse, _) = vcod_server::Server::new(cfg(0, false, "sd"), Instant::now()).test_bomb_times();
+    for (dir, text) in scripts {
+        let stock = stock_seconds(&text, "countdowntime");
+        assert_eq!(fuse, Some(stock), "{dir}'s sd.gsc");
+    }
+}
+
+/// The bots' S&D defuse hold is `level.defusetime` in the install's stock
+/// `sd.gsc`.
+#[test]
+#[ignore = "reads the install's stock sd.gsc, ~1 s; run with --ignored"]
+fn the_defuse_time_matches_the_stock_script() {
+    let Some(scripts) = stock_sd_scripts() else {
+        eprintln!("COD_DIR unset: skipping");
+        return;
+    };
+    let (_, defuse) =
+        vcod_server::Server::new(cfg(0, false, "sd"), Instant::now()).test_bomb_times();
+    for (dir, text) in scripts {
+        let stock = stock_seconds(&text, "level.defusetime");
+        assert_eq!(defuse, Some(stock), "{dir}'s sd.gsc");
+    }
+}

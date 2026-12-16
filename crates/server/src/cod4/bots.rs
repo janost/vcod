@@ -331,6 +331,18 @@ impl BotWorld for Cod4Server {
         self.bot_connected(slot)
     }
 
+    /// `sd.gsc`'s and `sab.gsc`'s `level.bombTimer`, dvar `bombtimer`
+    /// (45 s stock).
+    fn bomb_fuse_ms(&self) -> Option<i32> {
+        self.game.level.as_ref()?.rt.level_ms("bombTimer")
+    }
+
+    /// `level.defuseTime`, dvar `defusetime` (5 s stock), which
+    /// [`crate::bots::KeyBomb::defuse_ticks`] is made from.
+    fn defuse_ms(&self) -> Option<i32> {
+        self.game.level.as_ref()?.rt.level_ms("defuseTime")
+    }
+
     /// The tick's top: the playerstates read, the hits scored since, then
     /// the gunfire, steps and plant sounds heard.
     fn take_noises(&mut self) -> Vec<Noise> {
@@ -1315,5 +1327,76 @@ mod tests {
             return;
         };
         assert!(t.is_some());
+    }
+
+    /// A stock `sd` level on mp_crash, its script run 10 frames, and the
+    /// zones' `sd.gsc` text. Needs `COD4_DIR`.
+    fn sd_level() -> Option<(Cod4Server, String)> {
+        let install = vcod_cod4::testing::cod4_install()?;
+        let mut sv = Cod4Server::new(
+            super::super::Cod4Config {
+                map: "mp_crash".into(),
+                gametype: "sd".into(),
+                hostname: "sd".into(),
+                max_clients: 4,
+            },
+            3,
+        );
+        sv.set_cvar("sv_pure", "0");
+        sv.load(Some(&install)).unwrap();
+        let mut now = Instant::now();
+        for _ in 0..10 {
+            now += Duration::from_millis(50);
+            super::super::Cod4Game::drain_console(&mut sv, now);
+            sv.tick_frames(now, 1);
+            sv.take_outgoing();
+        }
+        let text = (sv.game.zones.iter().rev())
+            .find_map(|z| {
+                (z.raw_files.iter())
+                    .find(|r| r.name.eq_ignore_ascii_case("maps/mp/gametypes/sd.gsc"))
+            })
+            .map(|r| String::from_utf8_lossy(&r.data).into_owned())
+            .expect("the zones' sd.gsc");
+        Some((sv, text))
+    }
+
+    /// The default of `dvarFloatValue( "<dvar>", N, ...)` in a stock
+    /// script, whole seconds as ms.
+    fn stock_default_ms(text: &str, dvar: &str) -> i32 {
+        let from = format!("dvarFloatValue( \"{dvar}\", ");
+        let at = text
+            .find(&from)
+            .unwrap_or_else(|| panic!("no `{from}` in sd.gsc"))
+            + from.len();
+        let n: String = text[at..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        n.parse::<i32>().expect("whole seconds") * 1000
+    }
+
+    /// The bots' S&D fuse is the running script's `level.bombTimer`, which
+    /// stock `sd.gsc` sets from dvar `bombtimer`, 45 unless set.
+    #[test]
+    #[ignore = "loads a CoD4 sd level, ~5 s; run with --ignored"]
+    fn the_fuse_matches_the_stock_script() {
+        let Some((sv, text)) = sd_level() else {
+            return;
+        };
+        let stock = stock_default_ms(&text, "bombtimer");
+        assert_eq!(BotWorld::bomb_fuse_ms(&sv), Some(stock));
+    }
+
+    /// The bots' S&D defuse hold is the running script's
+    /// `level.defuseTime`, dvar `defusetime`, 5 unless set.
+    #[test]
+    #[ignore = "loads a CoD4 sd level, ~5 s; run with --ignored"]
+    fn the_defuse_time_matches_the_stock_script() {
+        let Some((sv, text)) = sd_level() else {
+            return;
+        };
+        let stock = stock_default_ms(&text, "defusetime");
+        assert_eq!(BotWorld::defuse_ms(&sv), Some(stock));
     }
 }

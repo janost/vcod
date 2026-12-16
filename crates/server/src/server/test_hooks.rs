@@ -1011,6 +1011,14 @@ impl Server {
         world.is_none_or(|w| w.shot_trace(eye.into(), point.into()).fraction >= 1.0)
     }
 
+    /// Test-facing: the bots' S&D fuse and defuse hold, ms
+    /// (`BotWorld::bomb_fuse_ms`, `BotWorld::defuse_ms`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bomb_times(&self) -> (Option<i32>, Option<i32>) {
+        use crate::bots::driver::BotWorld;
+        (self.bomb_fuse_ms(), self.defuse_ms())
+    }
+
     /// Test-facing: the `sd` round as the script holds it, `None` off
     /// `sd` ([`crate::bots::SdProbe`]).
     /// It fills the stand memo (`BotDriver::sites`) as the bots' own read

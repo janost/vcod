@@ -121,6 +121,9 @@ pub(crate) struct BotDriver {
     /// The level's gametype and round with each spawn side's mean, which
     /// [`BotView::enemy_from`] reads ([`deal_enemy_from`]).
     pub(crate) enemy_spawns: Option<(i32, String, crate::nav::SideMeans)>,
+    /// The round and the time the bomb was first seen down in it
+    /// ([`bomb_left`]).
+    pub(crate) bomb_down: Option<(u32, i32)>,
     /// Per bot, the last [`BotView::enemy_from`] dealt, for the tests.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) enemy_from_seen: BTreeMap<usize, Option<[f32; 3]>>,
@@ -239,6 +242,7 @@ impl BotDriver {
             ctf_take: _,
             re_holders,
             enemy_spawns: _,
+            bomb_down: _,
             #[cfg(any(test, feature = "testing"))]
             enemy_from_seen,
             #[cfg(any(test, feature = "testing"))]
@@ -545,6 +549,11 @@ pub(crate) trait BotWorld {
     fn world(&self) -> Option<&World>;
     /// Whether a client still holds `slot`.
     fn connected(&self, slot: usize) -> bool;
+    /// A planted S&D bomb's fuse in the stock script, ms; `None` where the
+    /// level runs none.
+    fn bomb_fuse_ms(&self) -> Option<i32>;
+    /// The hold an S&D defuse takes in the stock script, ms.
+    fn defuse_ms(&self) -> Option<i32>;
 
     /// The shots and blasts since the last tick, in sim order.
     fn take_noises(&mut self) -> Vec<Noise>;
@@ -826,6 +835,47 @@ fn deal_hot<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32
             {
                 sd.hot = h;
             }
+        }
+    }
+}
+
+/// [`super::SdView::bomb_left_ms`] over the S&D views, the fuse read only
+/// with a bomb down.
+fn deal_bomb_left<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]) {
+    let shown = views
+        .iter()
+        .any(|(_, v)| v.sd.as_ref().is_some_and(|sd| sd.bomb.is_some()));
+    let fuse = if shown { w.bomb_fuse_ms() } else { None };
+    let (now, round) = (w.now(), w.server_id() as u32);
+    bomb_left(&mut w.driver_mut().bomb_down, fuse, now, round, views);
+}
+
+/// [`super::SdView::bomb_left_ms`]: `fuse` less the ms since `down`, the
+/// round and time the bomb was first seen down in it. A tick with no bomb
+/// shown clears `down`, so `sab`'s bomb planted again counts afresh.
+fn bomb_left(
+    down: &mut Option<(u32, i32)>,
+    fuse: Option<i32>,
+    now: i32,
+    round: u32,
+    views: &mut [(usize, BotView)],
+) {
+    let shown = |v: &BotView| v.sd.as_ref().is_some_and(|sd| sd.bomb.is_some());
+    if !views.iter().any(|(_, v)| shown(v)) {
+        *down = None;
+        return;
+    }
+    let at = match *down {
+        Some((r, at)) if r == round => at,
+        _ => {
+            *down = Some((round, now));
+            now
+        }
+    };
+    let left = fuse.map(|f| f.saturating_sub(now.wrapping_sub(at)).max(0));
+    for sd in views.iter_mut().filter_map(|(_, v)| v.sd.as_mut()) {
+        if sd.bomb.is_some() {
+            sd.bomb_left_ms = left;
         }
     }
 }
@@ -1777,6 +1827,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         .collect();
     let p = crate::tick_profile::phase("bots/deal");
     w.deal(frame, &teams, &solo, round, &mut views);
+    deal_bomb_left(w, &mut views);
     deal_squads(&w.driver().bots, &mut views, &teams, round);
     deal_hot(w, &mut views, &teams);
     deal_enemy_from(w, &mut views, &teams);
@@ -4875,6 +4926,7 @@ mod tests {
             role: crate::bots::ObjRole::Defend,
             sites: vec![site],
             bomb: None,
+            bomb_left_ms: None,
             rank: 0,
             lead: false,
             cover: None,
@@ -5394,5 +5446,52 @@ mod tests {
             }
         }
         assert!(near > 0 && out > 0, "{near} near, {out} out");
+    }
+
+    /// The bomb's time left counts down from the tick the driver first sees
+    /// it down, on every S&D view that shows it; a new round or a tick with
+    /// none starts it over, and it never reads below 0.
+    #[test]
+    fn bomb_left_counts_down_from_the_first_tick_seen() {
+        let mut views: Vec<(usize, BotView)> = (0..2).map(|s| (s, BotView::default())).collect();
+        for (_, v) in &mut views {
+            sd_site(v);
+        }
+        let mut down = None;
+        let left = |views: &[(usize, BotView)]| -> Vec<Option<i32>> {
+            views
+                .iter()
+                .map(|(_, v)| v.sd.as_ref().unwrap().bomb_left_ms)
+                .collect()
+        };
+        let plant = |views: &mut Vec<(usize, BotView)>, on: bool| {
+            for (_, v) in views.iter_mut() {
+                let sd = v.sd.as_mut().unwrap();
+                sd.bomb = on.then_some(crate::bots::BombView {
+                    origin: [0.0; 3],
+                    aim: [0.0, 0.0, 10.0],
+                });
+                sd.bomb_left_ms = None;
+            }
+        };
+        bomb_left(&mut down, Some(60_000), 1_000, 7, &mut views);
+        assert_eq!(left(&views), [None, None], "no bomb down");
+        plant(&mut views, true);
+        bomb_left(&mut down, Some(60_000), 2_000, 7, &mut views);
+        assert_eq!(left(&views), [Some(60_000); 2], "first seen");
+        bomb_left(&mut down, Some(60_000), 12_050, 7, &mut views);
+        assert_eq!(left(&views), [Some(49_950); 2]);
+        bomb_left(&mut down, Some(60_000), 70_000, 7, &mut views);
+        assert_eq!(left(&views), [Some(0); 2], "past the fuse");
+        bomb_left(&mut down, None, 71_000, 7, &mut views);
+        assert_eq!(left(&views), [None; 2], "no fuse known");
+        bomb_left(&mut down, Some(45_000), 80_000, 8, &mut views);
+        assert_eq!(left(&views), [Some(45_000); 2], "a new round");
+        plant(&mut views, false);
+        bomb_left(&mut down, Some(45_000), 81_000, 8, &mut views);
+        assert_eq!(down, None, "no bomb shown");
+        plant(&mut views, true);
+        bomb_left(&mut down, Some(45_000), 90_000, 8, &mut views);
+        assert_eq!(left(&views), [Some(45_000); 2], "planted again");
     }
 }

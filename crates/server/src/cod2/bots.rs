@@ -266,6 +266,16 @@ impl BotWorld for Cod2Server {
         self.bot_connected(slot)
     }
 
+    /// `sd.gsc`'s `level.bombtimer`, `scr_sd_bombtimer` (60 s stock).
+    fn bomb_fuse_ms(&self) -> Option<i32> {
+        self.cod2_level()?.rt.level_ms("bombtimer")
+    }
+
+    /// `sd.gsc`'s `level.defusetime` (10 s).
+    fn defuse_ms(&self) -> Option<i32> {
+        self.cod2_level()?.rt.level_ms("defusetime")
+    }
+
     fn take_noises(&mut self) -> Vec<Noise> {
         match (self.game.bots.as_mut(), self.game.level.as_mut()) {
             (Some(b), Some(level)) => {
@@ -673,5 +683,66 @@ mod tests {
                 .roster
                 .is_some_and(|r| r.bot)
         );
+    }
+
+    /// A stock `sd` level on mp_toujane, its script run 10 frames, and the
+    /// stock `sd.gsc` text. Needs `COD2_DIR`.
+    fn sd_level() -> Option<(Cod2Server, String)> {
+        let fs = vcod_common::testing::cod2_fs()?;
+        let text = vcod_common::testing::stock_file(&fs, "maps/mp/gametypes/sd.gsc");
+        let now = std::time::Instant::now();
+        let mut sv = Cod2Server::new(
+            super::super::Cod2Config {
+                map: "mp_toujane".into(),
+                gametype: "sd".into(),
+                hostname: "sd".into(),
+                max_clients: 4,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        for t in 1..=10 {
+            sv.tick_frames(now + std::time::Duration::from_millis(50 * t), 1);
+        }
+        Some((sv, String::from_utf8_lossy(&text).into_owned()))
+    }
+
+    /// The whole seconds after the first `from` in a stock script, as ms.
+    fn stock_seconds(text: &str, from: &str) -> i32 {
+        let at = text
+            .find(from)
+            .unwrap_or_else(|| panic!("no `{from}` in sd.gsc"))
+            + from.len();
+        let n: String = text[at..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        n.parse::<i32>().expect("whole seconds") * 1000
+    }
+
+    /// The bots' S&D fuse is the running script's `level.bombtimer`, which
+    /// stock `sd.gsc` sets from `scr_sd_bombtimer`, 60 unless set.
+    #[test]
+    #[ignore = "loads a CoD2 sd level, ~3 s; run with --ignored"]
+    fn the_fuse_matches_the_stock_script() {
+        let Some((sv, text)) = sd_level() else {
+            return;
+        };
+        let stock = stock_seconds(&text, "setCvar(\"scr_sd_bombtimer\", \"");
+        assert_eq!(BotWorld::bomb_fuse_ms(&sv), Some(stock));
+    }
+
+    /// The bots' S&D defuse hold is the running script's
+    /// `level.defusetime`, as stock `sd.gsc` sets it.
+    #[test]
+    #[ignore = "loads a CoD2 sd level, ~3 s; run with --ignored"]
+    fn the_defuse_time_matches_the_stock_script() {
+        let Some((sv, text)) = sd_level() else {
+            return;
+        };
+        let stock = stock_seconds(&text, "level.defusetime = ");
+        assert_eq!(BotWorld::defuse_ms(&sv), Some(stock));
     }
 }

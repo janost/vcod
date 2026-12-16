@@ -495,6 +495,11 @@ pub struct SdView {
     pub sites: Vec<SiteView>,
     /// The planted bomb, until it is defused or explodes.
     pub bomb: Option<BombView>,
+    /// With [`Self::bomb`] down, the ms its fuse has left, as every player's
+    /// HUD timer shows it: the stock fuse ([`driver::BotWorld::bomb_fuse_ms`])
+    /// less the time since the driver first saw it down this round
+    /// ([`driver::bomb_left`]). `None` with no bomb down or no fuse known.
+    pub bomb_left_ms: Option<i32>,
     /// The site the bot goes to, `rank % sites` ([`team::site_rank`]):
     /// one per round for every attacker, the defenders spread over both.
     pub rank: usize,
