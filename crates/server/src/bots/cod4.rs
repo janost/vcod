@@ -273,8 +273,8 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// No heard steps yet: the step look's fractional keys go out whole
-    /// (docs/dev/traps.md, Bots).
+    /// No heard steps yet: on whole keys the step look turns the view only
+    /// to the path or 45 off it, and measured short of its pre-aim gain.
     fn dress(bot: &mut super::Bot) {
         bot.steps = false;
     }
