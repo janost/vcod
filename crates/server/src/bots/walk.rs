@@ -137,8 +137,10 @@ impl Bot {
 
     pub(super) fn think_wander(&mut self, view: &BotView, mut cmd: UserCmd) -> UserCmd {
         if let Some(cmd) = self.think_objective(view, cmd) {
-            // An objective's look ends a side watch.
+            // An objective's look ends a side watch and a step look's
+            // whole-key hand-back.
             self.openings.end();
+            self.step_turned = false;
             return cmd;
         }
         // A frag goes at an enemy the gun cannot reach ([`Bot::throw_spot`])
@@ -3265,6 +3267,39 @@ mod tests {
             let held = offs.iter().copied().fold(0.0, f32::max);
             assert!((held - most).abs() < 0.01, "{off} level {level}: {offs:?}");
             assert_eq!(offs.last(), Some(&0.0), "back on the path: {offs:?}");
+        }
+    }
+
+    /// A fight that takes the view from a whole-key step look ends its
+    /// whole-key hand-back: the walk hands the fight's view back on its own
+    /// keys.
+    #[test]
+    fn a_fight_ends_the_step_looks_whole_keys() {
+        let (mut bot, mut v) = walker_hears(30.0, 1);
+        bot.skill.reaction_min = 0;
+        bot.skill.reaction_spread = 0;
+        v.whole_keys = true;
+        v.waypoint = Some([0.0, 5000.0, 64.0]);
+        for _ in 0..15 {
+            let cmd = bot.think(&v);
+            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+            v.origin[1] += 9.5;
+            v.step = v.step.map(|s| [s[0], s[1] + 9.5, s[2]]);
+        }
+        assert!(bot.step_turned, "the look holds");
+        let o = v.origin;
+        v.step = None;
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [o[0] - 300.0, o[1], 124.0],
+            eye: [o[0] - 300.0, o[1], 124.0],
+            velocity: [0.0; 3],
+            slow: 0,
+        });
+        for t in 0..3 {
+            let cmd = bot.think(&v);
+            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+            assert!(!bot.step_turned, "fight tick {t}");
         }
     }
 

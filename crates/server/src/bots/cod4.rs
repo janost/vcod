@@ -273,8 +273,9 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// No heard steps yet: on whole keys the step look turns the view only
-    /// to the path or 45 off it, and measured short of its pre-aim gain.
+    /// No heard steps yet. On whole keys the step look turns the view only
+    /// to the path or 45 off it, and its pre-aimed onsets in range rose
+    /// +4.8 points, under the +5 the other engines' flip needed.
     fn dress(bot: &mut super::Bot) {
         bot.steps = false;
     }
