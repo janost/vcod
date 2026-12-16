@@ -812,6 +812,12 @@ impl Server {
         }
     }
 
+    /// Test-facing: the leader a bot escorts after his "Follow me", if any.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_escorting(&self, slot: usize) -> Option<usize> {
+        self.game.module.driver.escorting(slot)
+    }
+
     /// Test-facing: the cover deal for a bot's side of guards (`Bot::posts`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_posts(&mut self, slot: usize, on: bool) {
