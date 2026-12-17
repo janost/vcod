@@ -1102,7 +1102,9 @@ bas, six shooting bots, runs of five restarts:
   cache; each spike was a plan into nodes no plan had reached. The fits are
   tested as A* pops a node, kept across graph rebuilds (dropped only where a
   toggled submodel's bounds reach) and warmed at 600 tests a tick: over two runs of five restarts `bots/goal`
-  peaks at 17 ms and the warm pass (`bots/nav tick`) at 16.
+  peaks at 17 ms and the warm pass (`bots/nav tick`) at 16. The warm now
+  takes every fit at once on the bots' threads (`cod4-server-frame.md`
+  15.4).
 - `bots/deal` then read 38 to 69 ms on a few ticks, split into
   `deal/vehicles`, `deal/breach models` (with `models/script` and
   `models/vehicles` inside), `deal/uo` and `uo/breach stands`. Three costs:
