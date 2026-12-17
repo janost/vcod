@@ -133,9 +133,10 @@
 //! (by means of death, `suicide means`), the `MOD_FALLING` ones among them
 //! as falls with each one's `fall` spot as on CoD1, hits, rounds fired,
 //! the 12 s stalls split as CoD2's, ladder ticks, the frag throws and
-//! mantles, the levels run past the first (`restarts`, a
-//! round's `fast_restart`; `spawns`, a map loaded by the match's end and
-//! rotation; the maps in order), the objectives' actions read off the
+//! mantles, the frags' hits and kills on other players (`frags`), the
+//! levels run past the first (`restarts`, a round's `fast_restart`;
+//! `spawns`, a map loaded by the match's end and rotation; the maps in
+//! order), the objectives' actions read off the
 //! scripts each tick (bomb `pickup`, `plant`, `defuse`, `explode`, zone
 //! `capture`), the wins (each level that reached `postgame`, won by the
 //! side whose team score rose more over the level, else a `draw`; no
@@ -6781,6 +6782,11 @@ mod cod4 {
         /// Frag throws let go, mantles started.
         throws: u32,
         mantles: u32,
+        /// `frag_grenade_mp`'s `D;` and `K;` lines on another player (a
+        /// teammate too under `scr_team_fftype` 1 or 3), and its `K;` lines
+        /// alone. A frag thrown back counts here but not in `throws`.
+        frag_hits: u32,
+        frag_kills: u32,
         /// Guns manned and live frags thrown back (`GUNS=0` and
         /// `THROWBACK=0` keep the bots off both).
         mounts: u32,
@@ -6822,6 +6828,9 @@ mod cod4 {
         net: Option<Digest>,
         sprint: super::Sprint,
     }
+
+    /// The frag the bots throw, by its `D;` and `K;` lines' weapon.
+    const FRAG: &str = "frag_grenade_mp";
 
     impl Cod4Match {
         /// A death no other player dealt, by `means`: a `MOD_FALLING` one is
@@ -6973,6 +6982,10 @@ mod cod4 {
                 line(m)
             );
             println!("{} seed {}: {}", m.map, m.seed, m.view.line());
+            println!(
+                "{} seed {}: frags thrown {} hits {} kills {}",
+                m.map, m.seed, m.throws, m.frag_hits, m.frag_kills
+            );
             m.onsets.print(&m.map, m.seed);
             m.lockstep.print(&m.map, m.seed);
             for l in m.sd.iter().flat_map(|sd| sd.lines(&m.map, m.seed)) {
@@ -6992,6 +7005,13 @@ mod cod4 {
         for (k, o) in &all_obj {
             println!("all runs: obj {k} {}", o.line());
         }
+        let sum = |f: fn(&Cod4Match) -> u32| results.iter().map(f).sum::<u32>();
+        println!(
+            "all runs: frags thrown {} hits {} kills {}",
+            sum(|m| m.throws),
+            sum(|m| m.frag_hits),
+            sum(|m| m.frag_kills)
+        );
         println!("{gametype} script errors: {} distinct", errors.len());
         for (e, n) in &errors {
             println!("  {n:6} {e}");
@@ -7640,7 +7660,10 @@ mod cod4 {
                     "A" if f.len() >= 6 => {
                         *m.actions.entry(f[5].to_string()).or_default() += 1;
                     }
-                    "D" if f.len() >= 13 && f[6] != "-1" && f[6] != f[2] => m.hits += 1,
+                    "D" if f.len() >= 13 && f[6] != "-1" && f[6] != f[2] => {
+                        m.hits += 1;
+                        m.frag_hits += u32::from(f[9] == FRAG);
+                    }
                     "K" if f.len() >= 13 => {
                         m.deaths += 1;
                         if let (Some(sd), Ok(v)) = (m.sd.as_mut(), f[2].parse()) {
@@ -7661,6 +7684,8 @@ mod cod4 {
                                 .map_or("none", |s| s.1.as_str());
                             *m.kills.entry(team.to_string()).or_default() += 1;
                             m.hits += 1;
+                            m.frag_hits += u32::from(f[9] == FRAG);
+                            m.frag_kills += u32::from(f[9] == FRAG);
                             lv.3 += 1;
                         }
                         if verbose {

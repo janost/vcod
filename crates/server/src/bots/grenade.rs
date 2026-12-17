@@ -157,7 +157,8 @@ pub(super) enum Stage {
         left: u32,
         spoon: u32,
     },
-    /// The throw is out; hold the rifle byte until `ps.weapon` follows.
+    /// The throw is let go; hold the rifle byte until `ps.weapon` follows
+    /// and the frag has left the hand ([`BotView::grenade_leaving`]).
     BackToRifle {
         weapon: u8,
     },
@@ -379,8 +380,8 @@ impl Bot {
     /// was last seen, by a lob that grows with the range, else held where
     /// it is. Zero angles here would throw the frag wherever `delta_angles`
     /// points, often into a wall at the thrower's feet. Once the frag is
-    /// out it is held too: a CoD4 frag leaves `fireDelay` (113 ms) after the
-    /// release, along a later cmd's view (cod4-combat.md 10.1).
+    /// let go it is held too: a CoD4 frag leaves `fireDelay` (113 ms) after
+    /// the release, along a later cmd's view (cod4-combat.md 10.1).
     pub(super) fn lob_angles(&self, view: &BotView) -> [i32; 3] {
         let aim = match self.throw_target(view) {
             _ if matches!(self.stage, Stage::BackToRifle { .. }) => {
@@ -555,7 +556,7 @@ impl Bot {
 
     pub(super) fn think_back(&mut self, view: &BotView, mut cmd: UserCmd, weapon: u8) -> UserCmd {
         cmd.weapon = weapon;
-        if view.weapon == weapon {
+        if view.weapon == weapon && !view.grenade_leaving {
             self.stage = Stage::Wander;
         }
         cmd
@@ -1154,6 +1155,28 @@ mod tests {
         assert_eq!(bot.lob_angles(&v), held);
         bot.stage = Stage::Cook { left: 3, spoon: 0 };
         assert_ne!(bot.lob_angles(&v), held, "the hold left the view");
+    }
+
+    /// A CoD4 frag let go leaves `fireDelay` later: the switch back, whose
+    /// view is held ([`the_switch_back_holds_the_view`]), lasts until the
+    /// frag is out of the hand, though the gun is already back.
+    #[test]
+    fn the_switch_back_waits_for_the_frag_to_leave() {
+        let mut v = view();
+        v.weapon = 10;
+        v.grenade_leaving = true;
+        let mut bot = Bot::new("allies", true, 1);
+        bot.stage = Stage::BackToRifle { weapon: 10 };
+        for _ in 0..3 {
+            bot.think(&v);
+            assert!(
+                matches!(bot.stage, Stage::BackToRifle { .. }),
+                "left before the frag"
+            );
+        }
+        v.grenade_leaving = false;
+        bot.think(&v);
+        assert!(matches!(bot.stage, Stage::Wander));
     }
 
     /// Before a throw a failed probe answers again for a few ticks while

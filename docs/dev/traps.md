@@ -651,7 +651,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   cmd throws the frag, so it leaves on a lob flown from where it is let
   go. CoD4's leaves `fireDelay` (113 ms for `frag_grenade_mp`) later,
   along the third cmd's view (cod4-combat.md 10.1): the switch back holds
-  the view for its first cmd, and the brain's later cmds already turn it.
+  the view until `GRENADE_THROW` ends (`BotView::grenade_leaving`).
 
 ## CoD1 1.1 and 1.5
 
