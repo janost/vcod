@@ -626,6 +626,8 @@ const ROAM_AHEAD_DRAWS: usize = 12;
 const PLAN_EXPANSIONS: usize = 30_000;
 /// Fit tests a worker takes at a time in [`Server::warm_hull_fits`].
 const WARM_CHUNK: usize = 512;
+/// Cache lookups a tick of the background pass takes ([`HullFits::warm_off_tick`]).
+const WARM_LOOKUPS: usize = 16_384;
 /// A node a hull fits on: its box, this share of the vehicle's half
 /// width, clear of the world and the vehicle clip from `FIT_LIFT` over the
 /// feet up `FIT_HEIGHT`, and no edge on the way steeper than a step.
@@ -721,6 +723,13 @@ struct HullFits {
     /// fit for, since the last relink that dropped fits.
     warmed: Vec<u32>,
     warm_graph: u64,
+    /// The background pass ([`HullFits::warm_off_tick`]): the keys it
+    /// fills, for which graph generation and link epoch, its next node,
+    /// and the thread testing what it found missing.
+    pass: Vec<(u32, f32)>,
+    pass_at: (u64, u64),
+    warm: usize,
+    worker: Option<FitWorker>,
     /// Counts the relinks that dropped fits.
     links: u64,
 }
@@ -761,6 +770,115 @@ impl HullFits {
             });
         }
         self.linked = linked;
+    }
+}
+
+impl HullFits {
+    /// The warm pass of a server whose graph lands in the background, which
+    /// no tick may wait on: a tick looks up [`WARM_LOOKUPS`] fits of `keys`
+    /// from node `warm` on and sends the missing ones to a thread that
+    /// tests them over a copy of the collision, and files the answers that
+    /// came back. A relink or a new graph drops the thread and its answers
+    /// still out, and the pass starts over. Until it ends a plan runs the
+    /// tests it finds missing itself.
+    fn warm_off_tick(
+        &mut self,
+        g: &std::sync::Arc<crate::nav::NavGraph>,
+        collision: &vcod_common::collision::CollisionWorld,
+        keys: Vec<(u32, f32)>,
+        graph: u64,
+    ) {
+        if (self.worker.as_ref()).is_some_and(|w| w.graph != graph || w.links != self.links) {
+            self.worker = None;
+            self.warm = 0;
+        }
+        let bits = |n: u32| g.nodes[n as usize].to_array().map(f32::to_bits);
+        if let Some(w) = self.worker.as_mut() {
+            while let Ok(done) = w.done.try_recv() {
+                w.out -= 1;
+                for (n, key, fit) in done {
+                    self.fit.entry((bits(n), key)).or_insert(fit);
+                }
+            }
+        }
+        if self.pass != keys || self.pass_at != (graph, self.links) {
+            (self.pass, self.pass_at, self.warm) = (keys, (graph, self.links), 0);
+        }
+        if self.pass.is_empty() {
+            return;
+        }
+        if self.warm < g.nodes.len() {
+            let mut missing = Vec::new();
+            let mut lookups = 0;
+            while self.warm < g.nodes.len() && lookups < WARM_LOOKUPS {
+                let n = self.warm as u32;
+                for &(key, r) in &self.pass {
+                    lookups += 1;
+                    if !self.fit.contains_key(&(bits(n), key)) {
+                        missing.push((n, key, r));
+                    }
+                }
+                self.warm += 1;
+            }
+            if !missing.is_empty() {
+                let links = self.links;
+                let w = (self.worker).get_or_insert_with(|| {
+                    FitWorker::start(g.clone(), collision.clone(), graph, links)
+                });
+                if w.jobs.send(missing).is_ok() {
+                    w.out += 1;
+                } else {
+                    (self.worker, self.warm) = (None, 0);
+                }
+            }
+        } else if self.worker.as_ref().is_none_or(|w| w.out == 0) {
+            self.warmed.extend(self.pass.drain(..).map(|k| k.0));
+            self.worker = None;
+        }
+    }
+}
+
+/// A thread testing fits for [`HullFits::warm_off_tick`] over a copy of the
+/// collision taken at the graph generation `graph` and the fits' link
+/// epoch `links`. Dropped, it ends after the batch in hand.
+struct FitWorker {
+    graph: u64,
+    links: u64,
+    jobs: std::sync::mpsc::Sender<Vec<(u32, u32, f32)>>,
+    done: std::sync::mpsc::Receiver<Vec<(u32, u32, bool)>>,
+    /// Batches sent and not yet back.
+    out: usize,
+}
+
+impl FitWorker {
+    fn start(
+        g: std::sync::Arc<crate::nav::NavGraph>,
+        collision: vcod_common::collision::CollisionWorld,
+        graph: u64,
+        links: u64,
+    ) -> Self {
+        let (jobs, todo) = std::sync::mpsc::channel::<Vec<(u32, u32, f32)>>();
+        let (answer, done) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("hull fits".into())
+            .spawn(move || {
+                for batch in todo {
+                    let fits: Vec<(u32, u32, bool)> = (batch.into_iter())
+                        .map(|(n, key, r)| (n, key, test_fit(&collision, g.nodes[n as usize], r)))
+                        .collect();
+                    if answer.send(fits).is_err() {
+                        break;
+                    }
+                }
+            })
+            .expect("spawn the hull fit thread");
+        FitWorker {
+            graph,
+            links,
+            jobs,
+            done,
+            out: 0,
+        }
     }
 }
 
@@ -942,8 +1060,10 @@ impl Server {
     /// driver's plan then never runs a test itself: a plan into fits never
     /// taken ran up to 21k tests, 96 ms, in one tick (cod11-map-cycle.md
     /// 4.9). Taking a fit early changes no answer a plan reads
-    /// (cod4-server-frame.md 15.4).
+    /// (cod4-server-frame.md 15.4). A server whose graph lands in the
+    /// background fills it off the tick instead ([`HullFits::warm_off_tick`]).
     pub(super) fn warm_hull_fits(&mut self) {
+        let background = self.game.module.driver.nav_background;
         let (Some(g), Some(world), Some(rt)) = (
             self.game.module.driver.nav.as_ref(),
             self.game.world.as_ref(),
@@ -963,6 +1083,7 @@ impl Server {
         if hull.warm_graph != graph {
             hull.warm_graph = graph;
             hull.warmed.clear();
+            hull.worker = None;
         }
         // Each box's fit radii, as `plan_route` keys them, not yet warmed.
         let mut keys: Vec<(u32, f32)> = host
@@ -975,6 +1096,10 @@ impl Server {
             .collect();
         keys.sort_by_key(|k| k.0);
         keys.dedup_by_key(|k| k.0);
+        if background {
+            hull.warm_off_tick(g, &world.collision, keys, graph);
+            return;
+        }
         if keys.is_empty() {
             return;
         }
@@ -1970,6 +2095,46 @@ mod tests {
         world.set_model_linked(1, true);
         fits.relink(&world, &bounds[..1]);
         assert!(fits.fit.is_empty());
+    }
+
+    /// The background pass files the answers a test gives for every node
+    /// and key, over ticks, and a relink partway starts it over: the
+    /// door's fits are the unlinked world's.
+    #[test]
+    fn the_background_pass_fills_every_fit_off_the_tick() {
+        let door = ([88.0, -8.0, 0.0], [104.0, 8.0, 96.0]);
+        let world = submodel_test_world("", &[door]);
+        let bounds = vec![([-1024.0, -1024.0, -16.0], [1024.0, 1024.0, 0.0]), door];
+        let g = std::sync::Arc::new(grid(128, 128, 32.0));
+        let keys = vec![(15, 15.0), (30, 30.0)];
+        let mut fits = HullFits::default();
+        fits.relink(&world, &bounds);
+        let until_done = |fits: &mut HullFits| {
+            let start = std::time::Instant::now();
+            while !fits.warmed.contains(&15) {
+                fits.relink(&world, &bounds);
+                let missing = if fits.warmed.is_empty() {
+                    keys.clone()
+                } else {
+                    vec![]
+                };
+                fits.warm_off_tick(&g, &world, missing, 1);
+                assert!(start.elapsed().as_secs() < 30, "the pass never ended");
+            }
+        };
+        // Half the nodes looked up and sent with the door linked.
+        fits.warm_off_tick(&g, &world, keys.clone(), 1);
+        assert_eq!(fits.warm, g.nodes.len() / 2);
+        world.set_model_linked(1, false);
+        until_done(&mut fits);
+        assert_eq!(fits.fit.len(), g.nodes.len() * keys.len());
+        for (i, &p) in g.nodes.iter().enumerate() {
+            for &(key, r) in &keys {
+                let at = (p.to_array().map(f32::to_bits), key);
+                assert_eq!(fits.fit[&at], test_fit(&world, p, r), "node {i} key {key}");
+            }
+        }
+        assert!(fits.worker.is_none());
     }
 
     fn pose(x: f32, y: f32, yaw: f32) -> crate::game::vehicle::Pose {
