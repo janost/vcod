@@ -429,12 +429,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   to within 2 (`Bot::recentring`). The press follows the grab's normal, so
   on a slanted face like CoD4 mp_creek's it slides the body off the edge.
   A climb resumed at 8 slid straight back out.
-- A climber climbs over to a waypoint a step below only when the waypoint
-  lies just across the face and within a body's width along it
-  (`Bot::steer`, `OVER_TOP_ALONG`). Without the along test, a bot grabbed
-  at the foot of mp_ship's ladder at (3454, 340) climbed for the deck's
-  next node 75 along the face, backed down, and wobbled over the deck at
-  352 for 2 s.
+- On 1.1, 1.5 and UO ladders (no `BotView::tops_out`), a climber climbs
+  over to a waypoint a step below only when the waypoint lies just across
+  the face and within a body's width along it (`Bot::steer`,
+  `OVER_TOP_ALONG`). Without the along test, a bot grabbed at the foot of
+  mp_ship's ladder at (3454, 340) climbed for the deck's next node 75
+  along the face, backed down, and wobbled over the deck at 352 for 2 s.
+  CoD2 and CoD4 ladders top out, so there any waypoint across the face is
+  climbed over.
 - No pickup side, the middle's either, counts from a floor under a sheet of
   ground (`pickup_reach`, `nav::under_ground`): an eye there sees the middle
   from under the terrain. Counted, mp_pavlov's documents in a crack read

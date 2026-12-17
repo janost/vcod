@@ -1669,7 +1669,10 @@ const LADDER_CENTRED: f32 = 2.0;
 /// middle of the rungs pauses and strafes back to it.
 const LADDER_SLIDE: f32 = 8.0;
 /// How far along the face a head climbed over from the rungs lies at most
-/// (`Bot::steer`): within a body's width of the climber.
+/// (`Bot::steer`). The graph drops a ladder's foot at most 16 off the face's
+/// middle (`nav::build::rung`) and a climber strafes to that middle
+/// (`BotView::ladder_middle`), so a head lies about 18 or less along: 30
+/// keeps 12 to spare.
 const OVER_TOP_ALONG: f32 = 2.0 * vcod_common::pmove::HALF_WIDTH;
 /// A climb this near under its waypoint stops strafing: a body still
 /// moving along the face when the step-up over the top comes has the step
@@ -2934,6 +2937,22 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 127);
         v.waypoint = Some([v.origin[0], v.origin[1] - 1.0, v.origin[2] - 2.0]);
         assert_eq!(bot.think(&v).forward, -127);
+    }
+
+    /// A head pinned at the lip just across the face is climbed over off
+    /// the middle of the rungs too, as far along as a foot dropped 16 aside
+    /// and a climber short of the middle put it.
+    #[test]
+    fn a_head_across_the_face_off_along_is_climbed_over() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.on_ladder = true;
+        v.on_ground = false;
+        v.ladder_normal = [0.0, -1.0, 0.0];
+        for along in [-20.0, -16.0, 16.0, 20.0] {
+            v.waypoint = Some([v.origin[0] + along, v.origin[1] + 6.0, v.origin[2] - 2.0]);
+            assert_eq!(bot.think(&v).forward, 127, "{along} along");
+        }
     }
 
     /// Grabbed at a ladder's foot, a floor node off along the face a few
