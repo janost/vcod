@@ -85,6 +85,10 @@ pub(crate) struct Retake {
     first_in: Option<i32>,
     /// The side's go, ms, once it came.
     go: Option<i32>,
+    /// What brought the go: 1 no gather, 2 all arrived, 3 the cap after
+    /// the first arrival, 4 the latest go; 0 before it.
+    #[cfg(any(test, feature = "testing"))]
+    go_by: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -170,6 +174,14 @@ impl Retake {
             go: self.go,
             defusing: self.defusing,
         }
+    }
+
+    /// What brought the side's go ([`Self::go_by`]), and the ms from the
+    /// first arrival at a gather to it.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn go_by(&self) -> (u8, Option<i32>) {
+        let wait = self.go.zip(self.first_in).map(|(g, f)| g.wrapping_sub(f));
+        (self.go_by, wait)
     }
 
     /// `slot` is one of its retakers and the side's go came.
@@ -405,6 +417,8 @@ fn fix(
         gathering: false,
         first_in: None,
         go: None,
+        #[cfg(any(test, feature = "testing"))]
+        go_by: 0,
     };
     let (Some(g), false) = (map.g, living.is_empty()) else {
         return k;
@@ -672,6 +686,15 @@ fn step(k: &mut Retake, now: i32, feet: &dyn Fn(usize) -> Option<Vec3>) {
             k.go = Some(k.at);
         } else if !waiting || capped || late {
             k.go = Some(now);
+        }
+        #[cfg(any(test, feature = "testing"))]
+        if k.go.is_some() {
+            k.go_by = match (k.gathering, waiting, capped) {
+                (false, _, _) => 1,
+                (true, false, _) => 2,
+                (true, true, true) => 3,
+                (true, true, false) => 4,
+            };
         }
     }
     let close =
