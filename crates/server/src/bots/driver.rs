@@ -184,6 +184,7 @@ impl BotDriver {
             for (a, b) in p.retake_why.iter_mut().zip(k.frag_whys()) {
                 *a += b;
             }
+            (p.retake_go, p.retake_wait) = k.go_by();
         }
     }
 
