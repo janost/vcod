@@ -184,6 +184,7 @@ impl BotDriver {
             for (a, b) in p.retake_why.iter_mut().zip(k.frag_whys()) {
                 *a += b;
             }
+            (p.retake_go, p.retake_wait) = k.go_by();
         }
     }
 
@@ -5946,7 +5947,7 @@ mod tests {
 
     /// An enemy crouched on the site (no steps) and not planting, or
     /// standing on a flag the HUD does not show being taken, is not
-    /// perceived: no contact, whatever the side's `Bot::steps` (off on CoD4).
+    /// perceived: no contact, whatever the side's `Bot::steps`.
     #[test]
     fn a_silent_enemy_on_the_objective_raises_no_contact() {
         assert_eq!(Contact::new(sd_site).cue(), None);
