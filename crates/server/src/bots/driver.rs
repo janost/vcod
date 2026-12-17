@@ -16,6 +16,7 @@ use crate::game::builtins::sound::QuickCall;
 
 mod ctf;
 pub(crate) mod par;
+mod push;
 mod retake;
 pub use par::with_threads;
 
@@ -148,6 +149,8 @@ pub(crate) struct BotDriver {
     pub(crate) board_round: i32,
     /// Per side, the retake of the bomb down ([`deal_retake`]).
     pub(crate) retakes: [Option<retake::Retake>; 2],
+    /// The attackers' entries and pre-aim spots ([`deal_push`]).
+    pub(crate) push: push::Push,
     /// The last tick's steps and the clients then on a side, as
     /// [`sense`] read them, for the tests ([`Self::test_heard_steps`]).
     #[cfg(any(test, feature = "testing"))]
@@ -166,6 +169,22 @@ impl BotDriver {
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn test_retake_went(&self, slot: usize) -> bool {
         self.retakes.iter().flatten().any(|k| k.went(slot))
+    }
+
+    /// Fills `p`'s retake frag counts over both sides' retakes
+    /// (`retake::Retake::frags`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_retake_frags(&self, p: &mut super::SdProbe) {
+        for k in self.retakes.iter().flatten() {
+            let [dealt, started, dropped, out] = k.frags();
+            p.retake_dealt += dealt;
+            p.retake_started += started;
+            p.retake_dropped += dropped;
+            p.retake_frags += out;
+            for (a, b) in p.retake_why.iter_mut().zip(k.frag_whys()) {
+                *a += b;
+            }
+        }
     }
 
     /// The steps (source, where) of the last tick the bots ran that some
@@ -293,6 +312,7 @@ impl BotDriver {
             boards: _,
             board_round: _,
             retakes: _,
+            push,
             #[cfg(any(test, feature = "testing"))]
                 steps_seen: _,
         } = self;
@@ -311,6 +331,7 @@ impl BotDriver {
         posts.forget(slot);
         follows.remove(&slot);
         yes.retain(|y| y.0 != slot);
+        push.forget(slot);
         #[cfg(any(test, feature = "testing"))]
         enemy_from_seen.remove(&slot);
     }
@@ -2053,6 +2074,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         ctf::deal_take(w, &mut views, &teams);
     }
     deal_posts(w, &mut views, &teams, heard, &on_side);
+    deal_push(w, &mut views, &teams);
     // A `ctf` carrier's escorts, and the edges near the enemies his side
     // saw of late, which his plan pays more on.
     let danger = if views
@@ -2242,6 +2264,11 @@ fn pass<W: BotWorld>(w: &mut W) {
             view.brink = brink_probe(w, slot);
         }
         drop(p);
+        // Before the footing, which a pre-aim's probe tick reads.
+        if let Some(spot) = (w.driver().bots.get(&slot)).and_then(|b| b.reads_preaim(&view, slot)) {
+            let _p = crate::tick_profile::phase("probes/preaim");
+            view.preaim_clear = preaim_probe(w, &view, spot);
+        }
         if w.driver()
             .bots
             .get(&slot)
@@ -2761,6 +2788,91 @@ fn deal_retake<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[
     *w.driver_mut() = d;
 }
 
+/// The attackers' push ([`push`]), after the posts dealt the lanes: a
+/// living attacker with `Bot::push` on making for a site holds at its way
+/// in for a teammate's entry ([`BotView::entry_hold`]), and within
+/// [`push::PREAIM_NEAR`] of the site with no enemy in view is dealt the
+/// spots it pre-aims ([`BotView::preaim`]). While no bot pushes nothing
+/// runs and nothing is kept.
+fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    if !w.driver().bots.values().any(|b| b.push) {
+        if !w.driver().push.is_empty() {
+            w.driver_mut().push = Default::default();
+        }
+        return;
+    }
+    let (now, round, graph) = (w.now(), w.server_id(), w.driver().graph);
+    let d = w.driver();
+    let pushers: Vec<(push::Pusher, super::posts::Anchor)> = (views.iter())
+        .filter(|(_, v)| v.playing && !v.dead)
+        .filter_map(|(s, v)| {
+            let b = d.bots.get(s).filter(|b| b.push)?;
+            let p = push::Pusher {
+                slot: *s,
+                team: *teams.get(*s)?,
+                feet: v.origin,
+                site: b.push_site(v)?,
+                entry: b.push_entry,
+                free: b.entry_free(v),
+                held: b.entry_held(),
+            };
+            Some((p, b.push_anchor(v)?))
+        })
+        .collect();
+    let mut kept = std::mem::take(&mut w.driver_mut().push);
+    let list: Vec<push::Pusher> = pushers.iter().map(|p| p.0).collect();
+    push::entry_in(&mut kept, now, round, &list, views);
+    let near = |p: &push::Pusher| {
+        super::dist_sq(p.feet, p.site) < push::PREAIM_NEAR * push::PREAIM_NEAR
+            && (views.iter()).any(|(s, v)| *s == p.slot && v.enemy.is_none())
+    };
+    let near: Vec<&(push::Pusher, super::posts::Anchor)> =
+        pushers.iter().filter(|(p, _)| near(p)).collect();
+    let mut posts = std::mem::take(&mut w.driver_mut().posts);
+    if !near.is_empty()
+        && let (Some(g), Some(world)) = (w.driver().nav.clone(), w.world())
+    {
+        let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        let d = w.driver();
+        for (p, a) in near {
+            let spots = kept.spots(a.key(), graph, || {
+                let s = posts.survey(graph, &g, &clear, a);
+                super::posts::preaim_spots(&posts.cover_inner(graph, &g, &clear, a, &s))
+            });
+            let side = [TEAM_AXIS, TEAM_ALLIES].iter().position(|t| *t == p.team);
+            let seen: Vec<(Vec3, i32)> = side.map_or_else(Vec::new, |i| {
+                (d.boards[i].read(p.slot, p.feet, now))
+                    .filter(|c| c.kind == ContactKind::Seen)
+                    // The contact's feet, lifted to the chest as the
+                    // site's spots are.
+                    .map(|c| (Vec3::from(c.at) + Vec3::Z * super::posts::CHEST_STAND, c.ms))
+                    .collect()
+            });
+            let ahead = (d.paths.get(&p.slot).into_iter())
+                .flat_map(|f| f.ahead().map(|(_, n)| g.nodes[n as usize]));
+            let path: Vec<Vec3> = std::iter::once(Vec3::from(p.feet)).chain(ahead).collect();
+            let pre = push::preaim_for(Vec3::from(p.site), &path, &seen, &spots, now);
+            if let Some((_, v)) = views.iter_mut().find(|(s, _)| *s == p.slot) {
+                v.preaim = pre;
+            }
+        }
+    }
+    w.driver_mut().posts = posts;
+    w.driver_mut().push = kept;
+}
+
+/// [`BotView::preaim_clear`] for `spot`: whether the eye has a line to it,
+/// one shot trace; `None` with no world.
+fn preaim_probe<W: BotWorld>(w: &W, view: &BotView, spot: [f32; 3]) -> Option<([f32; 3], bool)> {
+    let world = w.world()?;
+    let eye = Vec3::from(view.origin) + Vec3::Z * view.eye_height;
+    Some((
+        spot,
+        world.collision.shot_trace(eye, spot.into()).fraction >= 1.0,
+    ))
+}
+
 /// [`deal_retake`] past its gate, with the driver `d` lent out of `w`:
 /// `kept` stepped over `views`, by `bots` or else `d`'s brains.
 fn retake_over<W: BotWorld>(
@@ -2771,11 +2883,14 @@ fn retake_over<W: BotWorld>(
     views: &mut [(usize, BotView)],
     teams: &[i32],
 ) {
+    // Last tick's deaths: this tick's land in `deal_posts`, after the retake.
+    let fallen = d.posts.fallen.clone();
     let t = retake::RetakeTick {
         now: w.now(),
         round: w.server_id(),
         teams,
         defuse_ms: w.defuse_ms(),
+        fallen: &fallen,
     };
     let world = w.world();
     let clear =

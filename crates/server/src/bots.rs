@@ -52,6 +52,8 @@ mod view;
 mod walk;
 pub(crate) use fight::HURT_MS;
 use fight::{PITCH_MOST, Target};
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use grenade::FragBlock;
 pub(crate) use grenade::{
     COOK_MEAN_MS, COOK_MOST_MS, LOB_BODY_GROW, LOB_MISS, LOB_REACH_SLACK, LOB_SLACK, Lob,
     MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, lob, mate_in_blast,
@@ -408,6 +410,25 @@ pub struct Bot {
     /// in on its go, and as the defuser goes second ([`SdView::retake`]).
     /// A `bot_match` arm, off by default.
     pub retake: bool,
+    /// Attacks a site as a side: holds at its way in while a teammate goes
+    /// through it ([`BotView::entry_hold`]), and looks at the spots a
+    /// defender may hold on its way in ([`BotView::preaim`]). A `bot_match`
+    /// arm, off by default.
+    pub push: bool,
+    /// [`Self::push`]'s parts, each on unless `bot_match`'s `PUSH_ENTRY=0`
+    /// or `PUSH_AIM=0`: the held entry, and the pre-aim look.
+    pub push_entry: bool,
+    pub push_aim: bool,
+    /// Ticks held for a teammate's entry this life
+    /// ([`Self::entry_holds`]), against `driver::push::ENTRY_MOST_TICKS`.
+    entry_held: u32,
+    /// The pre-aim look under way ([`Bot::track_preaim`]).
+    preaim: Option<walk::PreaimLook>,
+    /// The pre-aim spots looked at this life.
+    preaim_checked: Vec<[f32; 3]>,
+    /// The pre-aim look turned the view last think, or its hand-back runs:
+    /// on a whole-key game the keys keep to `eyes::whole_keys`.
+    preaim_turned: bool,
     /// Reads its side's board in the tests, with no behaviour that does
     /// ([`Bot::reads_board`]).
     #[cfg(test)]
@@ -591,6 +612,13 @@ pub struct Bot {
     room_wait: u32,
     /// Frags let go into a held room this game.
     room_throws: u32,
+    /// The retake frag ([`RetakeView::frag`]) this life started a throw
+    /// at, and whether it left the hand.
+    retake_thrown: Option<[f32; 3]>,
+    retake_out: bool,
+    /// What kept the last think from starting a dealt retake frag.
+    #[cfg(any(test, feature = "testing"))]
+    retake_block: FragBlock,
     /// Lives lost: a `bas` attacker goes for the next of the other side's
     /// bases after each, off the defender that killed it.
     deaths: u32,
@@ -772,6 +800,13 @@ impl Bot {
             plant_watch: false,
             escort_turned: false,
             retake: false,
+            push: false,
+            push_entry: true,
+            push_aim: true,
+            entry_held: 0,
+            preaim: None,
+            preaim_checked: Vec::new(),
+            preaim_turned: false,
             #[cfg(test)]
             board_probe: false,
             posts: true,
@@ -832,6 +867,10 @@ impl Bot {
             room_thrown: None,
             room_wait: 0,
             room_throws: 0,
+            retake_thrown: None,
+            retake_out: false,
+            #[cfg(any(test, feature = "testing"))]
+            retake_block: FragBlock::Other,
             stage: Stage::Wander,
             switch_idle: 0,
             rifle: 0,
@@ -943,13 +982,62 @@ impl Bot {
 
     /// Reads its side's threat board ([`board::Board`]): the driver writes
     /// a side's board only while one of its bots does
-    /// (`driver::write_boards`). The retake prices its ways off it.
+    /// (`driver::write_boards`). The retake prices its ways off it, and
+    /// the push takes the sightings by its site first ([`BotView::preaim`]).
     pub(crate) fn reads_board(&self) -> bool {
         #[cfg(test)]
         if self.board_probe {
             return true;
         }
-        self.retake
+        self.retake || self.push
+    }
+
+    /// The stand of the site the bot attacks, with [`Self::push`] on: a
+    /// site to plant at as its objective, or on a key-bomb game (CoD4) the
+    /// site's stand a teammate of the carrier walks to.
+    pub(crate) fn push_site(&self, view: &BotView) -> Option<[f32; 3]> {
+        match self.objective_target(view).filter(|_| self.push)? {
+            ObjTarget::Plant(s) => Some(s.stand),
+            ObjTarget::Guard {
+                at,
+                hold: GuardHold::Near,
+                ..
+            } if view.sd.as_ref().is_some_and(|sd| {
+                sd.role == ObjRole::Attack
+                    && sd.key.is_some_and(|k| !k.mine)
+                    && sd.sites.iter().any(|s| s.stand == at)
+            }) =>
+            {
+                Some(at)
+            }
+            _ => None,
+        }
+    }
+
+    /// The ring a site's posts are dealt round
+    /// ([`Self::counted_anchor`]'s), at [`Self::push_site`].
+    pub(crate) fn push_anchor(&self, view: &BotView) -> Option<posts::Anchor> {
+        self.push_site(view).map(objective::site_ring)
+    }
+
+    /// The bot may hold at its way in for a teammate's entry
+    /// ([`BotView::entry_hold`]): no enemy in view, no hit since
+    /// [`fight::HURT_LOOK_MS`], nothing remembered, and no bomb to carry.
+    pub(crate) fn entry_free(&self, view: &BotView) -> bool {
+        view.enemy.is_none()
+            && !view.hurt.is_some_and(|h| h.ago_ms < fight::HURT_LOOK_MS)
+            && self.recall.is_none()
+            && !self.carrying(view)
+    }
+
+    /// Ticks held for a teammate's entry this life.
+    pub(crate) fn entry_held(&self) -> u32 {
+        self.entry_held
+    }
+
+    /// The bot holds for a teammate's entry ([`BotView::entry_hold`]).
+    pub(super) fn entry_holds(&self, view: &BotView) -> bool {
+        self.push && self.push_entry && view.entry_hold.is_some() && self.entry_free(view)
     }
 
     /// Where the bot wants to be this tick: the enemy it sees, else the
@@ -1061,6 +1149,9 @@ impl Bot {
         if let Some(bel) = view.bel.as_ref() {
             return self.bel_goal(view, bel);
         }
+        if self.entry_holds(view) {
+            return Goal::Hold;
+        }
         if let Some(g) = self.objective_goal(view) {
             return g;
         }
@@ -1157,6 +1248,9 @@ impl Bot {
         if self.vehicle_goal(view).is_some() || view.bel.is_some() {
             return "other";
         }
+        if self.entry_holds(view) {
+            return "entry wait";
+        }
         if let Some(t) = self.objective_target(view) {
             if matches!(t, objective::ObjTarget::Gather { .. }) {
                 return "gather";
@@ -1237,12 +1331,18 @@ impl Bot {
         self.prior = None;
         self.room_thrown = None;
         self.room_wait = 0;
+        self.retake_thrown = None;
+        self.retake_out = false;
         self.watch = None;
         self.step_look = None;
         self.step_turned = false;
         self.openings = Default::default();
         self.side_ahead = None;
         self.escort_turned = false;
+        self.entry_held = 0;
+        self.preaim = None;
+        self.preaim_checked.clear();
+        self.preaim_turned = false;
         // A new life's view is the spawn's: nothing to hand back.
         self.view_owned = false;
         self.handing_back = false;
@@ -1278,6 +1378,8 @@ impl Bot {
         }
         self.hear_near_miss(view);
         self.hear_step(view);
+        self.track_preaim(view);
+        self.entry_held += u32::from(self.entry_holds(view));
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
@@ -1476,6 +1578,10 @@ impl Bot {
     }
 
     fn think_body(&mut self, view: &BotView) -> UserCmd {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.retake_block = FragBlock::Other;
+        }
         self.fire_cooldown = self.fire_cooldown.saturating_sub(1);
         self.sprint_leg = false;
         self.sprint_run = None;
@@ -3376,5 +3482,187 @@ mod tests {
         bot.calls_unread = true;
         bot.follow_cvar(true);
         assert!(!bot.follow);
+    }
+
+    /// An attacker making for site A from 700 west of it, its way in
+    /// dealt and passed: the driver's entry hold at that way.
+    fn entry_view() -> BotView {
+        let mut v = sd_view(ObjRole::Attack);
+        v.origin = [-700.0, 0.0, 64.0];
+        v.entry_hold = Some([-650.0, 0.0, 64.0]);
+        v.preaim = vec![[-200.0, 300.0, 104.0], [100.0, -400.0, 90.0]];
+        v
+    }
+
+    #[test]
+    fn a_push_bot_turns_the_board_on() {
+        let mut bot = Bot::new("axis", true, 1);
+        assert!(!bot.reads_board());
+        bot.push = true;
+        assert!(bot.reads_board());
+    }
+
+    /// A pusher held at its way in stands there (`entry wait`), and turns
+    /// to the nearest pre-aim spot; contact, a fresh hit or a recall end
+    /// the hold.
+    #[test]
+    fn an_entry_hold_reads_entry_wait() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        let v = entry_view();
+        assert_eq!(bot.goal(&v), Goal::Hold);
+        assert_eq!(bot.why_of(&v), "entry wait");
+        let toward = (300.0f32).atan2(500.0).to_degrees();
+        let mut v = v;
+        for _ in 0..60 {
+            let cmd = bot.think(&v);
+            assert_eq!((cmd.forward, cmd.right), (0, 0));
+            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+        }
+        assert!(yaw_diff(v.view[1], toward).abs() < 0.5, "{}", v.view[1]);
+        let mut hit = entry_view();
+        hit.hurt = Some(Hurt {
+            slot: 4,
+            ago_ms: 100,
+            dir: [1.0, 0.0, 0.0],
+        });
+        assert_ne!(bot.why_of(&hit), "entry wait", "a fresh hit");
+        hit.hurt = hit.hurt.map(|h| Hurt { ago_ms: 5000, ..h });
+        assert_eq!(bot.why_of(&hit), "entry wait", "an old hit");
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        bot.recall = Some(Recall {
+            at: [300.0, -300.0, 64.0],
+            eye: [300.0, -300.0, 64.0],
+            ticks: 100,
+            seen: true,
+            look: None,
+        });
+        assert_ne!(bot.goal(&entry_view()), Goal::Hold, "a recall");
+    }
+
+    /// The ticks held count on the bot for its life, a tick the driver
+    /// deals no hold included; death clears them.
+    #[test]
+    fn an_entry_hold_counts_its_life_on_the_bot() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        let mut v = entry_view();
+        for _ in 0..3 {
+            bot.think(&v);
+        }
+        let mut off = v.clone();
+        off.entry_hold = None;
+        bot.think(&off);
+        bot.think(&v);
+        assert_eq!(bot.entry_held(), 4);
+        v.dead = true;
+        bot.think(&v);
+        assert_eq!(bot.entry_held(), 0, "a new life");
+    }
+
+    /// A CoD4 key bomb: its carrier is never free to hold for an entry, a
+    /// teammate is.
+    #[test]
+    fn a_carrier_is_never_free_to_hold() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        let key = |mine| KeyBomb {
+            fetch: None,
+            mine,
+            plant_ticks: 100,
+            defuse_ticks: 100,
+        };
+        let mut v = entry_view();
+        v.sd.as_mut().unwrap().key = Some(key(true));
+        assert!(!bot.entry_free(&v));
+        assert_ne!(bot.why_of(&v), "entry wait");
+        v.sd.as_mut().unwrap().key = Some(key(false));
+        assert!(bot.entry_free(&v));
+    }
+
+    /// On a key-bomb game the carrier's teammates walk to its site's stand
+    /// as guards: that is their push site, on the carrier's ring of
+    /// posts, and they pre-aim on the way. A guard covering the carrier
+    /// is not.
+    #[test]
+    fn a_key_bomb_teammate_pushes_the_carriers_site() {
+        let key = |mine| KeyBomb {
+            fetch: None,
+            mine,
+            plant_ticks: 100,
+            defuse_ticks: 100,
+        };
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        let mut v = sd_view(ObjRole::Attack);
+        v.origin = [-700.0, 0.0, 64.0];
+        v.sd.as_mut().unwrap().key = Some(key(false));
+        assert_eq!(bot.push_site(&v), Some([0.0, 0.0, 64.0]));
+        let mut carrier = v.clone();
+        carrier.sd.as_mut().unwrap().key = Some(key(true));
+        assert_eq!(bot.push_site(&carrier), Some([0.0, 0.0, 64.0]));
+        assert_eq!(
+            bot.push_anchor(&v).map(|a| a.key()),
+            bot.counted_anchor(&carrier).map(|a| a.key()),
+            "the carrier's ring"
+        );
+        (v.waypoint, v.speed) = (Some([-100.0, 100.0, 64.0]), vcod_common::pmove::SPEED_RUN);
+        v.preaim = vec![[-200.0, 300.0, 104.0]];
+        assert!(
+            (0..5).any(|s| bot.reads_preaim(&v, s).is_some()),
+            "the pre-aim"
+        );
+        let mut cover = v.clone();
+        cover.sd.as_mut().unwrap().cover = Some([-300.0, 0.0, 64.0]);
+        assert_eq!(bot.push_site(&cover), None, "a cover guard");
+        bot.push = false;
+        assert_eq!(bot.push_site(&v), None, "push off");
+    }
+
+    /// `PUSH_ENTRY=0` leaves the pre-aim, `PUSH_AIM=0` the held entry.
+    #[test]
+    fn push_entry_and_push_aim_turn_off_alone() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        bot.push_entry = false;
+        let mut v = entry_view();
+        assert_ne!(bot.goal(&v), Goal::Hold);
+        assert_ne!(bot.why_of(&v), "entry wait");
+        v.waypoint = Some([-100.0, 100.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        assert!(
+            (0..5).any(|s| bot.reads_preaim(&v, s).is_some()),
+            "the pre-aim"
+        );
+        let mut bot = Bot::new("allies", true, 1);
+        (bot.push, bot.push_aim) = (true, false);
+        assert!((0..5).all(|s| bot.reads_preaim(&v, s).is_none()));
+        v.preaim_clear = Some((v.preaim[0], true));
+        bot.think(&v);
+        assert_eq!(bot.preaim, None, "no look");
+        assert!(!bot.reads_footing(&v));
+        assert_eq!(bot.goal(&entry_view()), Goal::Hold, "the held entry");
+    }
+
+    /// With the arm off, what the push deals changes nothing: the bot
+    /// thinks as one dealt none, probes nothing and reads no board.
+    #[test]
+    fn push_off_is_todays_attack() {
+        let mut off = Bot::new("allies", true, 7);
+        let mut today = Bot::new("allies", true, 7);
+        let mut dealt = entry_view();
+        dealt.waypoint = Some([-100.0, 100.0, 64.0]);
+        dealt.speed = vcod_common::pmove::SPEED_RUN;
+        dealt.preaim_clear = Some((dealt.preaim[0], true));
+        let mut bare = dealt.clone();
+        (bare.entry_hold, bare.preaim, bare.preaim_clear) = (None, Vec::new(), None);
+        assert_eq!(off.goal(&dealt), today.goal(&bare));
+        assert!(!off.reads_board());
+        for tick in 0..40 {
+            assert!((0..5).all(|s| off.reads_preaim(&dealt, s).is_none()));
+            assert_eq!(off.reads_footing(&dealt), today.reads_footing(&bare));
+            assert_eq!(off.think(&dealt), today.think(&bare), "tick {tick}");
+        }
     }
 }

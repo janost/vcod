@@ -625,7 +625,8 @@ impl Session {
         }
     }
 
-    /// `mp_QuickMessage` in a CoD2 session; false when it took nothing.
+    /// `mp_QuickMessage` in a CoD2 or CoD4 session; false when it took
+    /// nothing.
     pub(crate) fn quick_message(
         &mut self,
         ui: &mut Ui,
@@ -634,7 +635,8 @@ impl Session {
     ) -> bool {
         match self {
             Session::Cod2(c) => c.quick_message(ui, shell, out),
-            Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => false,
+            Session::Cod4(c) => c.quick_message(),
+            Session::Cod1 | Session::Cod4Menu(_) => false,
         }
     }
 
