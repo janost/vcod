@@ -407,7 +407,7 @@ pub struct Bot {
     /// arm, off by default.
     pub plant_watch: bool,
     /// The escort's watch turned the view last think, or its hand-back
-    /// runs: on a whole-key game the keys keep to `eyes::whole_keys`.
+    /// runs: the watch may go on through its own hand-back.
     escort_turned: bool,
     /// Retakes a planted bomb with its side: gathers behind a way in, goes
     /// in on its go, and as the defuser goes second ([`SdView::retake`]).
@@ -430,7 +430,7 @@ pub struct Bot {
     /// The pre-aim spots looked at this life.
     preaim_checked: Vec<[f32; 3]>,
     /// The pre-aim look turned the view last think, or its hand-back runs:
-    /// on a whole-key game the keys keep to `eyes::whole_keys`.
+    /// the look may go on through its own hand-back.
     preaim_turned: bool,
     /// Crosses the last stretch to the site it attacks crouched, with no
     /// step sound, in the lives [`Skill::quiet_in`] picks

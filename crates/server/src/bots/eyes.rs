@@ -179,8 +179,8 @@ pub(crate) fn side_deg(slot: usize) -> f32 {
 pub(crate) struct Openings {
     last: Option<Probe>,
     watch: Option<Watch>,
-    /// The watch turned the view this think, or its hand-back runs: on a
-    /// whole-key game the keys keep to [`whole_keys`] meanwhile.
+    /// The watch turned the view this think, or its hand-back runs: the
+    /// watch may go on through its own hand-back.
     pub(crate) turned: bool,
 }
 
@@ -295,7 +295,8 @@ impl Openings {
 /// The (forward, right) keys of a whole-key game for a body walking its
 /// path at `path` with the view at `look`: the whole keys that run nearest
 /// the path, a multiple of [`WHOLE_WATCH_DEG`] off the view. The forward
-/// key alone under [`WHOLE_FORWARD_DEG`] off, both up to 67.5 off.
+/// key alone under [`WHOLE_FORWARD_DEG`] off, both under 67.5 off; a tie
+/// rounds away from the path's own key (22.5 gives both, 67.5 the strafe).
 pub(crate) fn whole_keys(path: f32, look: f32) -> (i8, i8) {
     let off = super::yaw_diff(path, look);
     super::walk::full_keys(((off / WHOLE_WATCH_DEG).round() * WHOLE_WATCH_DEG).to_radians())
@@ -324,6 +325,7 @@ pub(crate) fn whole_look(path: f32, ty: f32, cap: f32) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bots::{Bot, Eyes, Looker, Seen, Skill, sight_enemy};
 
     /// Whole keys run the octant nearest the path from any view, and a
     /// look's view stands on the octant nearest its target.
@@ -332,7 +334,9 @@ mod tests {
         for (look, keys) in [
             (90.0, (127, 0)),
             (80.0, (127, 0)),
+            (67.5, (127, -127)),
             (50.0, (127, -127)),
+            (22.5, (0, -127)),
             (0.0, (0, -127)),
             (270.0, (-127, 0)),
             (300.0, (-127, -127)),
@@ -345,7 +349,6 @@ mod tests {
         assert_eq!(octant_look(90.0, 30.0), 45.0);
         assert_eq!(octant_look(90.0, -45.0), -45.0);
     }
-    use crate::bots::{Bot, Eyes, Looker, Seen, Skill, sight_enemy};
 
     fn at(off_deg: f32, range: f32, view_height: f32, across: f32) -> Candidate {
         Candidate {

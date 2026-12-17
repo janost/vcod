@@ -623,8 +623,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   that takes the view from a watch ends it. A new look that turns a
   walker's view off its path on such a game keeps to the same rule. The
   heard step's look and a pushing attacker's pre-aim do
-  (`eyes::whole_look`): exactly 45 off for a target past 22.5 off, along the path for a nearer one, none where the cap is
-  under 45. The recall look's view stands on the multiple of 45 off the
+  (`eyes::whole_look`): exactly 45 off for a target past 22.5 off, along
+  the path for a nearer one, none where the cap is under 45. The recall look's view stands on the multiple of 45 off the
   path nearest the spot (`eyes::octant_look`). Every hand-back
   (`walk_turn` while a let-go view comes round, a fight's included) keys
   whole: rekeyed, (127, -4) went out as a full strafe. A guard's careful
@@ -1842,9 +1842,10 @@ otherwise.
   walk's turned views whole was measured and held, because the census's
   stalls rose. Measured one look at a time over the census (360 matches),
   the recall look and every hand-back keyed whole cut stalled bot-ticks
-  (195 to 35 and to 39) with no measure worse match by match. The careful
-  walk in raised them to 354 and leaned worse on deaths over kills (29
-  better, 49 worse matches against the branch without it), and every
+  (195 to 35 and to 39 alone, to 52 together as kept) with no measure
+  worse match by match. The careful walk in raised them to 354 and leaned
+  worse on deaths over kills (29 better, 49 worse matches against the
+  narrow-footing fix alone), and every
   `walk_turn` keyed whole, corners included, to 440: those two stay
   fractional.
 - 1.7's `kill` wants `sv_cheats`, so a CoD4 bot held in a crease leaves

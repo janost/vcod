@@ -614,8 +614,7 @@ impl Bot {
         // watch starts while another look's view comes back (last think's
         // owner, or its hand-back), and another owner ends a watch it takes
         // the view from ([`eyes::Openings::end`], below and in
-        // [`Bot::take_view`]). From a view far off the path, whole keys
-        // run the body off it.
+        // [`Bot::take_view`]).
         let mut watched = false;
         if !recall_look
             && view.enemy.is_none()
@@ -1081,8 +1080,8 @@ impl Bot {
         self.retreat_update(view);
         self.walking = steering && view.on_ground && !view.on_ladder && !self.engaged();
         self.view_owned = recall_look || [pitch, yaw] != walked;
-        // Another owner's view ends the watch: neither it nor its whole-key
-        // hand-back runs from that view.
+        // Another owner's view ends the watch: it does not go on through
+        // that view's hand-back.
         if self.view_owned && !(watched && [pitch, yaw] == walked) {
             self.openings.end();
         }
