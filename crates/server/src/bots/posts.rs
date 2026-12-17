@@ -569,11 +569,7 @@ pub fn preaim_spots(inner: &[Post]) -> Vec<Vec3> {
         })
         .take(PREAIM_POSTS)
         .map(|p| {
-            let chest = if p.crouch {
-                CHEST_CROUCH
-            } else {
-                EYE_STAND * (2.0 / 3.0)
-            };
+            let chest = if p.crouch { CHEST_CROUCH } else { CHEST_STAND };
             p.at + Vec3::Z * chest
         })
         .collect()
@@ -779,8 +775,9 @@ const WATCH_AHEAD: f32 = 400.0;
 const OUT_HIDDEN: f32 = 1.0;
 const OUT_OPEN: f32 = 0.4;
 const OUT_BESIDE: f32 = 0.15;
-/// A body's chest at the watched lane point, standing.
-const CHEST_STAND: f32 = EYE_STAND * (2.0 / 3.0);
+/// A body's chest over its feet, standing: at the watched lane point,
+/// and a pre-aim spot's.
+pub const CHEST_STAND: f32 = EYE_STAND * (2.0 / 3.0);
 
 /// One objective's outposts: best first within each lane, lanes in
 /// bearing order.

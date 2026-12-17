@@ -113,6 +113,7 @@ impl Bot {
         self.openings = Default::default();
         self.side_ahead = None;
         self.escort_turned = false;
+        self.entry_held = 0;
         self.preaim = None;
         self.preaim_checked.clear();
         self.preaim_turned = false;

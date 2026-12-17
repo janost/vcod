@@ -51,12 +51,13 @@ const PREAIM_HOLD_TICKS: (u32, u32) = (20, 40);
 /// Salts the hold's draw apart from the other `posts::draw`s.
 const PREAIM_SALT: u32 = 0x7072_6561;
 
-/// A pre-aim look under way ([`super::BotView::preaim`]): the spot, and
-/// the bot's clock it ends at.
+/// A pre-aim look under way ([`super::BotView::preaim`]): the spot, the
+/// bot's clock it ends at, and whether the walk turned to it yet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct PreaimLook {
     pub at: [f32; 3],
     pub until: u32,
+    pub turned: bool,
 }
 
 impl Bot {
@@ -574,6 +575,13 @@ impl Bot {
             [pitch, yaw] = look;
             recall_look = true;
             preaimed = true;
+        }
+        // A look the walk could not turn to on its first tick never
+        // started: the spot stays unchecked for a later test.
+        match self.preaim.as_mut() {
+            Some(l) if preaimed => l.turned = true,
+            Some(l) if !l.turned => self.preaim = None,
+            _ => {}
         }
         // A side watch ([`eyes::Openings`]) under the same gate, within the
         // glance cap; on a whole-key game exactly
@@ -1298,13 +1306,18 @@ impl Bot {
     /// driver tests this tick ([`BotView::preaim_clear`]), on the slot's
     /// grid of [`PREAIM_EVERY`] ticks for a walker with spots and no enemy:
     /// the held look's spot, else the first in [`BotView::preaim`] not yet
-    /// looked at this life within the glance cap of the path. One shot
-    /// trace.
+    /// looked at this life within the glance cap of the path. A walker is
+    /// on the ground off the rungs at [`RECALL_PACE`] or more, not held
+    /// for an entry. One shot trace.
     pub(crate) fn reads_preaim(&self, view: &BotView, slot: usize) -> Option<[f32; 3]> {
         if !(self.push && self.push_aim)
             || view.preaim.is_empty()
             || view.enemy.is_some()
             || view.seat.is_some()
+            || !view.on_ground
+            || view.on_ladder
+            || view.speed < RECALL_PACE
+            || self.entry_holds(view)
             || !(self.clock.wrapping_add(1).wrapping_add(slot as u32)).is_multiple_of(PREAIM_EVERY)
         {
             return None;
@@ -1326,7 +1339,8 @@ impl Bot {
 
     /// Ahead of the brain, the pre-aim look ([`PreaimLook`]): a spot tested
     /// clear ([`BotView::preaim_clear`]), not looked at this life and within
-    /// the glance cap starts one, held a hash of [`PREAIM_HOLD_TICKS`]; it
+    /// the glance cap starts one, held a hash of [`PREAIM_HOLD_TICKS`], if
+    /// the walk turns to it this think (else it is dropped, unchecked). It
     /// ends once that runs out, the spot leaves the cap or a test finds the
     /// line closed, and the spot is looked at for this life. The arm off,
     /// death or the spectator ends it.
@@ -1334,6 +1348,10 @@ impl Bot {
         if !(self.push && self.push_aim) || !view.playing || view.dead {
             self.preaim = None;
             return;
+        }
+        // One the walk never ran on (a think that did not walk).
+        if self.preaim.is_some_and(|l| !l.turned) {
+            self.preaim = None;
         }
         let path = super::path_yaw(view);
         if let Some(l) = self.preaim {
@@ -1359,6 +1377,7 @@ impl Bot {
             self.preaim = Some(PreaimLook {
                 at,
                 until: self.clock + n,
+                turned: false,
             });
         }
     }
@@ -4848,8 +4867,8 @@ mod tests {
     }
 
     /// The probe runs on the slot's grid of [`PREAIM_EVERY`] ticks only,
-    /// and never with the arm or its aim off, no spot, an enemy in view or
-    /// a seat.
+    /// and never with the arm or its aim off, no spot, an enemy in view, a
+    /// seat, standing, off the ground, on a ladder or held for an entry.
     #[test]
     fn the_preaim_probe_runs_only_on_its_ticks() {
         let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
@@ -4866,10 +4885,38 @@ mod tests {
         let (bot, v) = preaim_walker(1, PREAIM_SPOT);
         assert!(due(&bot, &v));
         type Refuse = (&'static str, fn(&mut Bot, &mut BotView));
-        let refuse: [Refuse; 4] = [
+        let refuse: [Refuse; 9] = [
             ("push off", |b, _| b.push = false),
             ("aim off", |b, _| b.push_aim = false),
             ("no spot", |_, v| v.preaim.clear()),
+            ("standing", |_, v| v.speed = 0.0),
+            ("in the air", |_, v| v.on_ground = false),
+            ("a ladder", |_, v| v.on_ladder = true),
+            ("an entry hold", |_, v| {
+                v.entry_hold = Some([0.0, 200.0, 64.0]);
+            }),
+            ("a seat", |_, v| {
+                v.seat = Some(SeatView {
+                    seat: 2,
+                    tank: false,
+                    origin: v.origin,
+                    yaw: 0.0,
+                    speed: 0.0,
+                    gun_yaw: Some(0.0),
+                    driven: false,
+                    boarding: false,
+                    gun_speed: 0.0,
+                    crowd: Crowd::default(),
+                    room_behind: false,
+                    contact_ms: 0,
+                    level_ms: 0,
+                    sight: None,
+                    traverse: true,
+                    capturing: false,
+                    short: false,
+                    off: false,
+                })
+            }),
             ("an enemy", |_, v| {
                 v.enemy = Some(EnemyView {
                     slot: 3,
@@ -4923,6 +4970,9 @@ mod tests {
         assert!(eyes::glance_cap(bot.skill.fov_deg) < 45.0);
         let offs = offsets(&preaim_walk(&mut bot, &mut v, 20, |_| true));
         assert!(offs.iter().all(|o| *o == 0.0), "{offs:?}");
+        // No look started, so none is held and the spot stays unchecked.
+        assert_eq!(bot.preaim, None, "never turned to");
+        assert!(bot.preaim_checked.is_empty());
     }
 
     /// A jump edge, a run off, a leap, a ladder, a mantle edge, a sprint
@@ -4956,6 +5006,7 @@ mod tests {
                 (quiet.preaim, quiet.preaim_clear) = (Vec::new(), None);
                 assert_eq!(pusher.think(&v), plain.think(&quiet), "{case} tick {tick}");
             }
+            assert_eq!(pusher.preaim, None, "{case}: never turned to");
         }
     }
 

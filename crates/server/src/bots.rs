@@ -417,6 +417,9 @@ pub struct Bot {
     /// or `PUSH_AIM=0`: the held entry, and the pre-aim look.
     pub push_entry: bool,
     pub push_aim: bool,
+    /// Ticks held for a teammate's entry this life
+    /// ([`Self::entry_holds`]), against `driver::push::ENTRY_MOST_TICKS`.
+    entry_held: u32,
     /// The pre-aim look under way ([`Bot::track_preaim`]).
     preaim: Option<walk::PreaimLook>,
     /// The pre-aim spots looked at this life.
@@ -791,6 +794,7 @@ impl Bot {
             push: false,
             push_entry: true,
             push_aim: true,
+            entry_held: 0,
             preaim: None,
             preaim_checked: Vec::new(),
             preaim_turned: false,
@@ -975,13 +979,32 @@ impl Bot {
         self.retake || self.push
     }
 
-    /// The stand of the site the bot attacks, with [`Self::push`] on and a
-    /// site to plant at as its objective.
+    /// The stand of the site the bot attacks, with [`Self::push`] on: a
+    /// site to plant at as its objective, or on a key-bomb game (CoD4) the
+    /// site's stand a teammate of the carrier walks to.
     pub(crate) fn push_site(&self, view: &BotView) -> Option<[f32; 3]> {
         match self.objective_target(view).filter(|_| self.push)? {
             ObjTarget::Plant(s) => Some(s.stand),
+            ObjTarget::Guard {
+                at,
+                hold: GuardHold::Near,
+                ..
+            } if view.sd.as_ref().is_some_and(|sd| {
+                sd.role == ObjRole::Attack
+                    && sd.key.is_some_and(|k| !k.mine)
+                    && sd.sites.iter().any(|s| s.stand == at)
+            }) =>
+            {
+                Some(at)
+            }
             _ => None,
         }
+    }
+
+    /// The ring a site's posts are dealt round
+    /// ([`Self::counted_anchor`]'s), at [`Self::push_site`].
+    pub(crate) fn push_anchor(&self, view: &BotView) -> Option<posts::Anchor> {
+        self.push_site(view).map(objective::site_ring)
     }
 
     /// The bot may hold at its way in for a teammate's entry
@@ -992,6 +1015,11 @@ impl Bot {
             && !view.hurt.is_some_and(|h| h.ago_ms < fight::HURT_LOOK_MS)
             && self.recall.is_none()
             && !self.carrying(view)
+    }
+
+    /// Ticks held for a teammate's entry this life.
+    pub(crate) fn entry_held(&self) -> u32 {
+        self.entry_held
     }
 
     /// The bot holds for a teammate's entry ([`BotView::entry_hold`]).
@@ -1296,6 +1324,7 @@ impl Bot {
         self.openings = Default::default();
         self.side_ahead = None;
         self.escort_turned = false;
+        self.entry_held = 0;
         self.preaim = None;
         self.preaim_checked.clear();
         self.preaim_turned = false;
@@ -1335,6 +1364,7 @@ impl Bot {
         self.hear_near_miss(view);
         self.hear_step(view);
         self.track_preaim(view);
+        self.entry_held += u32::from(self.entry_holds(view));
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
@@ -3490,6 +3520,85 @@ mod tests {
             look: None,
         });
         assert_ne!(bot.goal(&entry_view()), Goal::Hold, "a recall");
+    }
+
+    /// The ticks held count on the bot for its life, a tick the driver
+    /// deals no hold included; death clears them.
+    #[test]
+    fn an_entry_hold_counts_its_life_on_the_bot() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        let mut v = entry_view();
+        for _ in 0..3 {
+            bot.think(&v);
+        }
+        let mut off = v.clone();
+        off.entry_hold = None;
+        bot.think(&off);
+        bot.think(&v);
+        assert_eq!(bot.entry_held(), 4);
+        v.dead = true;
+        bot.think(&v);
+        assert_eq!(bot.entry_held(), 0, "a new life");
+    }
+
+    /// A CoD4 key bomb: its carrier is never free to hold for an entry, a
+    /// teammate is.
+    #[test]
+    fn a_carrier_is_never_free_to_hold() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        let key = |mine| KeyBomb {
+            fetch: None,
+            mine,
+            plant_ticks: 100,
+            defuse_ticks: 100,
+        };
+        let mut v = entry_view();
+        v.sd.as_mut().unwrap().key = Some(key(true));
+        assert!(!bot.entry_free(&v));
+        assert_ne!(bot.why_of(&v), "entry wait");
+        v.sd.as_mut().unwrap().key = Some(key(false));
+        assert!(bot.entry_free(&v));
+    }
+
+    /// On a key-bomb game the carrier's teammates walk to its site's stand
+    /// as guards: that is their push site, on the carrier's ring of
+    /// posts, and they pre-aim on the way. A guard covering the carrier
+    /// is not.
+    #[test]
+    fn a_key_bomb_teammate_pushes_the_carriers_site() {
+        let key = |mine| KeyBomb {
+            fetch: None,
+            mine,
+            plant_ticks: 100,
+            defuse_ticks: 100,
+        };
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        let mut v = sd_view(ObjRole::Attack);
+        v.origin = [-700.0, 0.0, 64.0];
+        v.sd.as_mut().unwrap().key = Some(key(false));
+        assert_eq!(bot.push_site(&v), Some([0.0, 0.0, 64.0]));
+        let mut carrier = v.clone();
+        carrier.sd.as_mut().unwrap().key = Some(key(true));
+        assert_eq!(bot.push_site(&carrier), Some([0.0, 0.0, 64.0]));
+        assert_eq!(
+            bot.push_anchor(&v).map(|a| a.key()),
+            bot.counted_anchor(&carrier).map(|a| a.key()),
+            "the carrier's ring"
+        );
+        (v.waypoint, v.speed) = (Some([-100.0, 100.0, 64.0]), vcod_common::pmove::SPEED_RUN);
+        v.preaim = vec![[-200.0, 300.0, 104.0]];
+        assert!(
+            (0..5).any(|s| bot.reads_preaim(&v, s).is_some()),
+            "the pre-aim"
+        );
+        let mut cover = v.clone();
+        cover.sd.as_mut().unwrap().cover = Some([-300.0, 0.0, 64.0]);
+        assert_eq!(bot.push_site(&cover), None, "a cover guard");
+        bot.push = false;
+        assert_eq!(bot.push_site(&v), None, "push off");
     }
 
     /// `PUSH_ENTRY=0` leaves the pre-aim, `PUSH_AIM=0` the held entry.

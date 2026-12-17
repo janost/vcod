@@ -2799,8 +2799,9 @@ fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i3
                 site: b.push_site(v)?,
                 entry: b.push_entry,
                 free: b.entry_free(v),
+                held: b.entry_held(),
             };
-            Some((p, b.counted_anchor(v)?))
+            Some((p, b.push_anchor(v)?))
         })
         .collect();
     let mut kept = std::mem::take(&mut w.driver_mut().push);
@@ -2827,7 +2828,9 @@ fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i3
             let seen: Vec<(Vec3, i32)> = side.map_or_else(Vec::new, |i| {
                 (d.boards[i].read(p.slot, p.feet, now))
                     .filter(|c| c.kind == ContactKind::Seen)
-                    .map(|c| (Vec3::from(c.at), c.ms))
+                    // The contact's feet, lifted to the chest as the
+                    // site's spots are.
+                    .map(|c| (Vec3::from(c.at) + Vec3::Z * super::posts::CHEST_STAND, c.ms))
                     .collect()
             });
             let ahead = (d.paths.get(&p.slot).into_iter())
