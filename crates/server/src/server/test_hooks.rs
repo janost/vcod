@@ -1326,6 +1326,13 @@ plant(zone, origin)
                 .bots
                 .get(&slot)
                 .map_or(0, |b| b.shell_held_ticks()),
+            edge_flips: self
+                .game
+                .module
+                .driver
+                .bots
+                .get(&slot)
+                .map_or(0, |b| b.edge_flips()),
             target: self
                 .game
                 .module

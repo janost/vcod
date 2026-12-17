@@ -3176,22 +3176,20 @@ mod tests {
         assert_eq!(backs, Some(50));
     }
 
-    /// A tank whose turn a wall holds at the edge of `TURN_IN_PLACE`,
-    /// flipping between turning and driving into the wall, is judged on its
-    /// contact ticks whatever the keys: it backs off 1.5 s into the contact,
-    /// not at 2.5 s.
+    /// A tank whose keys flip between turning and driving against a wall,
+    /// its waypoint swinging across both edges of `TURN_IN_PLACE`, is judged
+    /// on its contact ticks whatever the keys: it backs off 1.5 s into the
+    /// contact, not at 2.5 s.
     #[test]
     fn a_tank_flipping_between_turn_and_drive_against_a_wall_backs_off() {
         let mut bot = Bot::new("allies", false, 1);
         let mut v = driving(Crowd::default());
-        let want = 50f32.to_radians();
-        v.waypoint = Some([1000.0 * want.cos(), 1000.0 * want.sin(), 64.0]);
         let mut keys = Vec::new();
         let backs = (0..60).find(|&i| {
+            let want = if i / 5 % 2 == 0 { 55f32 } else { 25.0 }.to_radians();
+            v.waypoint = Some([1000.0 * want.cos(), 1000.0 * want.sin(), 64.0]);
             let seat = v.seat.as_mut().unwrap();
             seat.speed = 0.0;
-            // The wall bounces the nose 3 degrees each way of the threshold.
-            seat.yaw = if i / 5 % 2 == 0 { -3.0 } else { 3.0 };
             seat.contact_ms = 50 * (i + 1);
             let cmd = bot.think(&v);
             keys.push(cmd.forward);
@@ -3199,6 +3197,26 @@ mod tests {
         });
         assert!(keys.contains(&0) && keys.contains(&127), "{keys:?}");
         assert_eq!(backs, Some(30));
+    }
+
+    /// A tank turns in place past `TURN_IN_PLACE` and drives on only once
+    /// within `TURN_IN_PLACE_END`: a wall bouncing its nose a few degrees
+    /// each way of the first edge no longer flips its keys.
+    #[test]
+    fn a_tank_turning_in_place_drives_on_only_well_inside_the_edge() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        let want = 50f32.to_radians();
+        v.waypoint = Some([1000.0 * want.cos(), 1000.0 * want.sin(), 64.0]);
+        let keys: Vec<i8> = [-3.0, 3.0, -3.0, 3.0, 21.0, 3.0, -3.0]
+            .into_iter()
+            .map(|yaw| {
+                let seat = v.seat.as_mut().unwrap();
+                (seat.yaw, seat.speed) = (yaw, 0.0);
+                bot.think(&v).forward
+            })
+            .collect();
+        assert_eq!(keys, [0, 0, 0, 0, 127, 127, 0]);
     }
 
     /// A tank driving along a wall in contact, 60 units in a window, is no

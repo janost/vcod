@@ -1450,13 +1450,20 @@ otherwise.
   stops, out of contact.
 - In contact a wedged hull bounces, so its speed never settles: a stall
   window reopened while it rolls there never closed, and the turns sat to
-  the contact back-off. A turn in place in contact is judged over its own
-  ticks of contact instead, and the contact back-off counts from where
+  the contact back-off. A tank in contact is judged over its ticks of
+  contact instead, whatever its keys, and the contact back-off counts from where
   the last back-off ended. The hull's clock runs on through a back-off
   that grinds; read whole, the next back-off came at once, never trying
   the turn. A turn blocked again after a
   back-off that made no ground in contact gets the driver out: backed
   off again, the riders sat to the 5 s of contact.
+- A tank's turn in place starts past 50 degrees off its waypoint
+  (`TURN_IN_PLACE`) and ends inside 30 (`TURN_IN_PLACE_END`). With one
+  edge, a hull that coasted into a wall as its turn began sat on it: the
+  wall bounced the nose back across, and the keys flipped between the
+  turn and a drive into the wall every 10 to 20 ticks. The coast is
+  not a brake to add: a tank with its throttle let go already slows at
+  its full `accel` (the physics' `targets`), so no key stops it sooner.
 - A tank driven into a face backs off steered, and its far end can
   swing into the walls beside it: the contact runs on through the
   back-off, and the next contact back-off, counted from its end, comes
