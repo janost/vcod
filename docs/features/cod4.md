@@ -493,6 +493,8 @@ menus and play with vcod's shared bot brain
 - See an enemy only past every car that would stop the round.
 - Guards patrol covered posts round an objective and glance at the other
   ways in. A near miss makes a bot at rest crouch and turn to the shooter.
+- Hear enemies running near them and turn toward them. Walking,
+  crouching and prone are silent.
 - `addbot`, `removebot` (`kickbot`), `listbots` and the `vc_bot_*`
   cvars work as on CoD1.
 

@@ -56,7 +56,7 @@
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
 //! allies'. `ESCORT=` to `NEAROUT=`, `EYES=` and `FOLLOW=` turn on rules
 //! that are off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
-//! set to `none` (`STEPS=` is off on CoD4 unless set). `RETAKE=`,
+//! set to `none`. `RETAKE=`,
 //! `PLANT=`, `PUSH=` and `QUIET=`, and `PUSH=`'s parts `PUSH_ENTRY=` and
 //! `PUSH_AIM=`, are declared and read by no bot yet.
 //! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
@@ -407,12 +407,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("POSTS", "all", Kind::Arm, "cover posts"),
     ("DUCK", "all", Kind::Arm, "a near miss ducks the bot"),
     ("PATROL", "all", Kind::Arm, "patrol, glances, circuit"),
-    (
-        "STEPS",
-        "all",
-        Kind::Arm,
-        "a heard step turns the look; off on CoD4 unless set",
-    ),
+    ("STEPS", "all", Kind::Arm, "a heard step turns the look"),
     (
         "EYES",
         "off",
@@ -5749,8 +5744,8 @@ mod cod2 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: the heard step's look, on unless set (off on CoD4
-            // unless set); an arm as `POSTS=`.
+            // `STEPS=`: the heard step's look, on unless set; an arm as
+            // `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -7112,8 +7107,8 @@ mod cod4 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: the heard step's look, on unless set (off on CoD4
-            // unless set); an arm as `POSTS=`.
+            // `STEPS=`: the heard step's look, on unless set; an arm as
+            // `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,

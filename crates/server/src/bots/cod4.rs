@@ -273,14 +273,6 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// No step look yet. On whole keys it turns the view only to the path
-    /// or 45 off it, and its pre-aimed onsets in range rose +4.8 points,
-    /// under the +5 the other engines' flip needed. The posts' contact cue
-    /// still hears steps.
-    fn dress(bot: &mut super::Bot) {
-        bot.steps = false;
-    }
-
     /// The hits, events heard and weapon numbers of the old level go; the
     /// classes picked, the gun counts and `bot_match`'s `OBJ`, `GUNS` and
     /// `THROWBACK` stay, and on the same map the world, rechecked against
