@@ -93,7 +93,10 @@ impl Cod4Server {
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sd_state(&mut self) -> Option<crate::bots::SdProbe> {
         let level = self.game.level.as_mut()?;
-        self.game.bots.as_mut()?.test_sd_probe(level)
+        let bots = self.game.bots.as_mut()?;
+        let mut p = bots.test_sd_probe(level)?;
+        bots.driver.test_retake_frags(&mut p);
+        Some(p)
     }
 
     /// Test-facing: the heard point of the step look the bot in `slot`

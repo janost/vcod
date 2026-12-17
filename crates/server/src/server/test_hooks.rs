@@ -1178,9 +1178,10 @@ plant(zone, origin)
             let playing = sim.pm_type == crate::spectate::PmType::Normal && !sim.dead;
             (playing && sim.link_to.is_some()).then(|| (slot, sim.ps.origin.into()))
         });
-        let mut probe = crate::bots::SdProbe::read(attackers, &sd.sites, sd.bomb, linked);
-        probe.bomb_line = self.game.module.driver.test_bomb_line();
-        Some(probe)
+        let mut p = crate::bots::SdProbe::read(attackers, &sd.sites, sd.bomb, linked);
+        self.game.module.driver.test_retake_frags(&mut p);
+        p.bomb_line = self.game.module.driver.test_bomb_line();
+        Some(p)
     }
 
     /// Test-facing: the heard point of the step look the bot in `slot`
