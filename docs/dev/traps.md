@@ -633,6 +633,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   yaws every tick. A moving UO vehicle changes the placements and drops
   every bot's flights: on a 60-bot mp_rhinevalley `dom` 383 of 667 asks
   found the world moved.
+- Every engine's bot asks for a lob (`Bot::wants_lob`) only where the answer
+  is read: before a throw from a body at rest (`at_rest_to_throw`, the
+  check a throw's start makes) or for a held room's wait, and while the frag
+  is in hand. A new reader of `BotView::lob` widens that check. Between
+  probes the last answer stands for 200 ms while the thrower and the
+  target stay near (`Bot::kept_lob`): before a throw only a failed one,
+  and the release is always probed afresh. On CoD1 and CoD2 the release
+  cmd throws the frag, so it leaves on a lob flown from where it is let
+  go. CoD4's leaves `fireDelay` (113 ms for `frag_grenade_mp`) later,
+  along the third cmd's view (cod4-combat.md 10.1): the switch back holds
+  the view for its first cmd, and the brain's later cmds already turn it.
 
 ## CoD1 1.1 and 1.5
 
