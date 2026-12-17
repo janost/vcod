@@ -136,6 +136,10 @@ impl Bot {
     }
 
     pub(super) fn think_wander(&mut self, view: &BotView, mut cmd: UserCmd) -> UserCmd {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.retake_block = FragBlock::Objective;
+        }
         if let Some(cmd) = self.think_objective(view, cmd) {
             // An objective's look ends a side watch and a step look's
             // whole-key hand-back.
@@ -150,6 +154,10 @@ impl Bot {
         // eye stopped every lob, and the hold let go into it. The switch
         // itself is the stage machine below.
         self.grenade_cooldown = self.grenade_cooldown.saturating_sub(1);
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.retake_block = self.retake_block_of(view);
+        }
         if self.shoot
             && self.grenade_cooldown == 0
             && self.switch_to.is_none()
@@ -1554,7 +1562,7 @@ const CLOSING: f32 = 2.0;
 /// Ticks between one throw's start and the next's.
 const GRENADE_COOLDOWN_TICKS: u32 = 200;
 /// A throw starts from a body slower than this, units/s.
-const THROW_SPEED: f32 = 60.0;
+pub(super) const THROW_SPEED: f32 = 60.0;
 /// Ticks with no enemy in sight before a clip under half reloads.
 pub(super) const QUIET_RELOAD_TICKS: u32 = 20;
 /// A sprint starts with this much straight path ahead and this much of the

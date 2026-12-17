@@ -1891,6 +1891,9 @@ struct SdCounts {
     dealt: u32,
     started: u32,
     dropped: u32,
+    /// Of the frags dealt and never started, how the window ended and what
+    /// held each most (`SdProbe::retake_why`).
+    why: [u32; 16],
 }
 
 impl SdCounts {
@@ -1899,6 +1902,32 @@ impl SdCounts {
             "sd retake gathers {} gather-deaths {} frags {}",
             self.gathers, self.gather_deaths, self.frags
         )
+    }
+
+    fn retake_why_line(&self) -> String {
+        const NAMES: [&str; 16] = [
+            "died",
+            "dropped",
+            "go",
+            "far",
+            "lead",
+            "other",
+            "objective",
+            "away",
+            "fight",
+            "range",
+            "busy",
+            "rest",
+            "lob",
+            "starts",
+            "no-point",
+            "left",
+        ];
+        let mut s = "sd retake-why".to_string();
+        for (n, c) in NAMES.iter().zip(self.why) {
+            s += &format!(" {n} {c}");
+        }
+        s
     }
 
     fn retake_frag_line(&self) -> String {
@@ -1993,8 +2022,10 @@ struct SdRound {
     sites: Vec<[f32; 3]>,
     line: [u32; 2],
     retake_frags: u32,
-    /// `SdProbe`'s retake frags dealt, started and dropped.
+    /// `SdProbe`'s retake frags dealt, started and dropped, and why the
+    /// dealt ones never started.
     retake_steps: [u32; 3],
+    retake_why: [u32; 16],
     counts: SdCounts,
     slots: HashMap<usize, SdSlot>,
 }
@@ -2060,6 +2091,9 @@ impl SdRoles {
         r.retake_frags = r.retake_frags.max(p.retake_frags);
         let steps = [p.retake_dealt, p.retake_started, p.retake_dropped];
         for (r, p) in r.retake_steps.iter_mut().zip(steps) {
+            *r = (*r).max(p);
+        }
+        for (r, p) in r.retake_why.iter_mut().zip(p.retake_why) {
             *r = (*r).max(p);
         }
         // Once a planted round: the attackers' deal found no bomb-line post.
@@ -2218,6 +2252,9 @@ impl SdRoles {
         dc.dealt += r.retake_steps[0];
         dc.started += r.retake_steps[1];
         dc.dropped += r.retake_steps[2];
+        for (d, r) in dc.why.iter_mut().zip(r.retake_why) {
+            *d += r;
+        }
     }
 
     /// The match's `sd` lines: per key, its attack line and counters, then
@@ -2261,6 +2298,7 @@ impl SdRoles {
             ));
             out.push(format!("{map} seed {seed} {k}: {}", c.retake_line()));
             out.push(format!("{map} seed {seed} {k}: {}", c.retake_frag_line()));
+            out.push(format!("{map} seed {seed} {k}: {}", c.retake_why_line()));
         }
         out
     }
@@ -8659,6 +8697,7 @@ mod sd_roles {
             dealt: 8,
             started: 7,
             dropped: 1,
+            why: [0; 16],
         };
         assert_eq!(
             c.retake_line(),

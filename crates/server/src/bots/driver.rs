@@ -172,11 +172,15 @@ impl BotDriver {
     /// (`retake::Retake::frags`).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn test_retake_frags(&self, p: &mut super::SdProbe) {
-        for [dealt, started, dropped, out] in self.retakes.iter().flatten().map(|k| k.frags()) {
+        for k in self.retakes.iter().flatten() {
+            let [dealt, started, dropped, out] = k.frags();
             p.retake_dealt += dealt;
             p.retake_started += started;
             p.retake_dropped += dropped;
             p.retake_frags += out;
+            for (a, b) in p.retake_why.iter_mut().zip(k.frag_whys()) {
+                *a += b;
+            }
         }
     }
 
