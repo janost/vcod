@@ -320,6 +320,8 @@ play every stock gametype with vcod's shared bot brain
   ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - Hear enemies running near them and turn toward them. Walking,
   crouching and prone are silent.
+- Answer a player's "Follow me" (V menu): one or two walk behind him and
+  watch his back (`vc_bot_follow`).
 - `addbot`, `removebot` (`kickbot`), `listbots` and the `vc_bot_*` cvars
   work as on CoD1.
 

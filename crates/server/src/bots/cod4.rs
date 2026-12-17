@@ -276,9 +276,12 @@ impl OwnBots for Cod4Own {
     /// No step look yet. On whole keys it turns the view only to the path
     /// or 45 off it, and its pre-aimed onsets in range rose +4.8 points,
     /// under the +5 the other engines' flip needed. The posts' contact cue
-    /// still hears steps.
+    /// still hears steps. No escort either: no "Follow me" reaches the
+    /// bots (`BotWorld::take_calls`).
     fn dress(bot: &mut super::Bot) {
         bot.steps = false;
+        bot.follow = false;
+        bot.calls_unread = true;
     }
 
     /// The hits, events heard and weapon numbers of the old level go; the
@@ -797,7 +800,9 @@ impl Cod4Bots {
                 && !level.rt.client_vitals(s).dead;
             held.then(|| (s, ps.origin.into()))
         });
-        Some(super::SdProbe::read(attackers, &sites, bomb, linked))
+        let mut probe = super::SdProbe::read(attackers, &sites, bomb, linked);
+        probe.bomb_line = self.driver.test_bomb_line();
+        Some(probe)
     }
 
     /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.

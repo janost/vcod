@@ -387,11 +387,20 @@ pub struct Bot {
     /// ([`GuardPost::approach`]): another draws the watch again.
     watched_way: Option<[f32; 3]>,
     /// Answers a teammate's "Follow me": walks behind him and watches his
-    /// back ([`BotView::follow`]). Off by default; `vc_bot_follow` and the
-    /// `bot_match` arm set it ([`Bot::follow_cvar`]).
+    /// back ([`BotView::follow`]). On by default, off on CoD4 (no call
+    /// reader); `vc_bot_follow` and the `bot_match` arm set it
+    /// ([`Bot::follow_cvar`]).
     pub follow: bool,
     /// The `vc_bot_follow` value [`Bot::follow_cvar`] last applied.
     follow_seen: bool,
+    /// No "Follow me" reaches this game's bots (CoD4): `vc_bot_follow`
+    /// leaves [`Self::follow`] off.
+    pub(crate) calls_unread: bool,
+    /// An S&D attacker's guards round a planter each watch a way a retake
+    /// comes by, and round the planted bomb hold the retake's lanes first,
+    /// one with a line to the bomb (`driver::deal_far`). A `bot_match`
+    /// arm, off by default.
+    pub plant_watch: bool,
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: on a whole-key game the keys keep to `eyes::whole_keys`.
     escort_turned: bool,
@@ -773,8 +782,10 @@ impl Bot {
             side_ahead: None,
             stood: false,
             watched_way: None,
-            follow: false,
-            follow_seen: false,
+            follow: true,
+            follow_seen: true,
+            calls_unread: false,
+            plant_watch: false,
             escort_turned: false,
             retake: false,
             push: false,
@@ -948,7 +959,7 @@ impl Bot {
     pub fn follow_cvar(&mut self, on: bool) {
         if on != self.follow_seen {
             self.follow_seen = on;
-            self.follow = on;
+            self.follow = on && !self.calls_unread;
         }
     }
 
@@ -3400,7 +3411,9 @@ mod tests {
     #[test]
     fn vc_bot_follow_sets_follow() {
         let mut bot = Bot::new("allies", true, 1);
-        assert!(!bot.follow, "off by default");
+        assert!(bot.follow, "on by default");
+        bot.follow_cvar(true);
+        assert!(bot.follow, "the default cvar leaves it");
         bot.follow_cvar(false);
         assert!(!bot.follow);
         bot.follow_cvar(true);
@@ -3415,6 +3428,10 @@ mod tests {
         assert!(bot.follow, "the arm's setting stands");
         bot.follow_cvar(true);
         bot.follow_cvar(false);
+        assert!(!bot.follow);
+        // CoD4's bots read no call: the cvar never turns them on.
+        bot.calls_unread = true;
+        bot.follow_cvar(true);
         assert!(!bot.follow);
     }
 
