@@ -591,9 +591,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   of the path, here or 32 along it): not the recall look, a heard step's,
   the side watch or a careful walk in. Rekeyed to keep the path, a step
   look still drifted a bot a few units off mp_ship's 4-unit crow's nest
-  rail, and it fell to the deck. The gate stops a look starting there,
-  not one already under way: its hand-back (`walk_turn`) still rekeys
-  onto narrow footing.
+  rail, and it fell to the deck. A look already under way where the
+  footing turns narrow ends there: the hand-back takes the path at once,
+  as on a mantle edge, and the driver feels the footing on every
+  hand-back tick (`Bot::reads_footing`). Rekeyed by `walk_turn`, a look
+  started on wide ground handed back onto the beam for 1 to 3 ticks.
 - A wander or spell heading with a drop or hazard it shuns in an octant
   beside its own runs on its octant's line (`Bot::pick_heading`): the drop probe
   feels eight lines only, and a spell 18 degrees off one ran a bot off
@@ -606,16 +608,19 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the view exactly `eyes::WHOLE_WATCH_DEG` (45) off, where both keys run
   the path; a bot whose glance cap is under 45 does not watch; and on the
   way out and back, under `eyes::WHOLE_FORWARD_DEG` (22.5) off, the
-  forward key goes alone (`eyes::whole_keys`). No watch starts while
+  forward key goes alone (`eyes::whole_keys`: from any view the whole
+  keys whose 45-degree octant lies nearest the path). No watch starts while
   another look's view comes back, and a fight, a throw or any other look
-  that takes the view from a watch ends it: from a view far off the path,
-  whole keys run the body off it. A new look that turns a walker's view off its
-  path on such a game keeps to the same rule. The heard step's look does
-  (`eyes::whole_look`): exactly 45 off for a step past 22.5 off, along the
-  path for a nearer one, none where the cap is under 45, its hand-back
-  whole too. The older ones do not yet: the recall look and a guard's walk
-  in looking at its objective (`full_keys`), and `walk_turn`'s keys while
-  another view comes round, all fractional keys that go out whole.
+  that takes the view from a watch ends it. A new look that turns a
+  walker's view off its path on such a game keeps to the same rule. The
+  heard step's look does (`eyes::whole_look`): exactly 45 off for a step
+  past 22.5 off, along the path for a nearer one, none where the cap is
+  under 45. The recall look's view stands on the multiple of 45 off the
+  path nearest the spot (`eyes::octant_look`). Every hand-back
+  (`walk_turn` while a let-go view comes round, a fight's included) keys
+  whole: rekeyed, (127, -4) went out as a full strafe. A guard's careful
+  walk in looking at its objective and a corner's `walk_turn` still send
+  fractional keys (the CoD4 section says why).
 - `Server::test_seed_rng` xors its seed into each later load's script seed
   (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
   bot tally draws its own spawns. A call after the load reseeds `rand()`
@@ -1815,7 +1820,13 @@ otherwise.
   Sent as signs, (127, -30) ran bots 32 degrees off their path and off
   mp_overgrown's slope, 105 stalled bot-ticks in one match. Keying the
   walk's turned views whole was measured and held, because the census's
-  stalls rose.
+  stalls rose. Measured one look at a time over the census (360 matches),
+  the recall look and every hand-back keyed whole cut stalled bot-ticks
+  (195 to 35 and to 39) with no measure worse match by match. The careful
+  walk in raised them to 354 and leaned worse on deaths over kills (29
+  better, 49 worse matches against the branch without it), and every
+  `walk_turn` keyed whole, corners included, to 440: those two stay
+  fractional.
 - 1.7's `kill` wants `sv_cheats`, so a CoD4 bot held in a crease leaves
   through the team menu (`BotWorld::respawn`): `spectator`, then its team
   once the level has it spectating. The stock menu thread waits on one
