@@ -113,6 +113,9 @@ impl Bot {
         self.openings = Default::default();
         self.side_ahead = None;
         self.escort_turned = false;
+        // A bot that lived through the round throws its retake frag again.
+        self.retake_thrown = None;
+        self.retake_out = false;
     }
 }
 

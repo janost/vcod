@@ -168,6 +168,22 @@ impl BotDriver {
         self.retakes.iter().flatten().any(|k| k.went(slot))
     }
 
+    /// Fills `p`'s retake frag counts over both sides' retakes
+    /// (`retake::Retake::frags`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_retake_frags(&self, p: &mut super::SdProbe) {
+        for k in self.retakes.iter().flatten() {
+            let [dealt, started, dropped, out] = k.frags();
+            p.retake_dealt += dealt;
+            p.retake_started += started;
+            p.retake_dropped += dropped;
+            p.retake_frags += out;
+            for (a, b) in p.retake_why.iter_mut().zip(k.frag_whys()) {
+                *a += b;
+            }
+        }
+    }
+
     /// The steps (source, where) of the last tick the bots ran that some
     /// bot with [`Bot::steps`] on the other side heard: in its range scaled
     /// by its hearing, as [`super::heard_step`] reads one. Takes them, so a
@@ -2771,11 +2787,14 @@ fn retake_over<W: BotWorld>(
     views: &mut [(usize, BotView)],
     teams: &[i32],
 ) {
+    // Last tick's deaths: this tick's land in `deal_posts`, after the retake.
+    let fallen = d.posts.fallen.clone();
     let t = retake::RetakeTick {
         now: w.now(),
         round: w.server_id(),
         teams,
         defuse_ms: w.defuse_ms(),
+        fallen: &fallen,
     };
     let world = w.world();
     let clear =

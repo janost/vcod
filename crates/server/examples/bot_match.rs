@@ -161,7 +161,8 @@
 //! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
 //! (the role off `game["attackers"]` at each round's end), the counter
 //! lines `sd plant-guard`, `sd push`, `sd step-looks` (the attacking key)
-//! and `sd retake` (the defending key), and under `SIGHTS` an `sd
+//! and `sd retake` and `sd retake-frag` (the defending key), and under
+//! `SIGHTS` an `sd
 //! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
 //! brain's `why` need `LOCKSTEP` on.
 
@@ -1886,6 +1887,14 @@ struct SdCounts {
     gathers: u32,
     gather_deaths: u32,
     frags: u32,
+    /// Retake throwers dealt a frag, those whose throw of it started, and
+    /// those that dropped it away from their gather.
+    dealt: u32,
+    started: u32,
+    dropped: u32,
+    /// Of the frags dealt and never started, how the window ended and what
+    /// held each most (`SdProbe::retake_why`).
+    why: [u32; 16],
 }
 
 impl SdCounts {
@@ -1893,6 +1902,39 @@ impl SdCounts {
         format!(
             "sd retake gathers {} gather-deaths {} frags {}",
             self.gathers, self.gather_deaths, self.frags
+        )
+    }
+
+    fn retake_why_line(&self) -> String {
+        const NAMES: [&str; 16] = [
+            "died",
+            "dropped",
+            "go",
+            "far",
+            "lead",
+            "other",
+            "objective",
+            "away",
+            "fight",
+            "range",
+            "busy",
+            "rest",
+            "lob",
+            "starts",
+            "no-point",
+            "left",
+        ];
+        let mut s = "sd retake-why".to_string();
+        for (n, c) in NAMES.iter().zip(self.why) {
+            s += &format!(" {n} {c}");
+        }
+        s
+    }
+
+    fn retake_frag_line(&self) -> String {
+        format!(
+            "sd retake-frag dealt {} started {} dropped {}",
+            self.dealt, self.started, self.dropped
         )
     }
 
@@ -1981,6 +2023,10 @@ struct SdRound {
     sites: Vec<[f32; 3]>,
     line: [u32; 2],
     retake_frags: u32,
+    /// `SdProbe`'s retake frags dealt, started and dropped, and why the
+    /// dealt ones never started.
+    retake_steps: [u32; 3],
+    retake_why: [u32; 16],
     counts: SdCounts,
     slots: HashMap<usize, SdSlot>,
 }
@@ -2044,6 +2090,13 @@ impl SdRoles {
             r.sites.clone_from(&p.sites);
         }
         r.retake_frags = r.retake_frags.max(p.retake_frags);
+        let steps = [p.retake_dealt, p.retake_started, p.retake_dropped];
+        for (r, p) in r.retake_steps.iter_mut().zip(steps) {
+            *r = (*r).max(p);
+        }
+        for (r, p) in r.retake_why.iter_mut().zip(p.retake_why) {
+            *r = (*r).max(p);
+        }
         // Once a planted round: the attackers' deal found no bomb-line post.
         if p.bomb.is_some() && p.bomb_line == Some(false) {
             r.counts.no_bomb_line = 1;
@@ -2197,6 +2250,12 @@ impl SdRoles {
         dc.gathers += r.counts.gathers;
         dc.gather_deaths += r.counts.gather_deaths;
         dc.frags += r.retake_frags;
+        dc.dealt += r.retake_steps[0];
+        dc.started += r.retake_steps[1];
+        dc.dropped += r.retake_steps[2];
+        for (d, r) in dc.why.iter_mut().zip(r.retake_why) {
+            *d += r;
+        }
     }
 
     /// The match's `sd` lines: per key, its attack line and counters, then
@@ -2239,6 +2298,8 @@ impl SdRoles {
                 d.rounds, d.won, d.defuses, d.defuser_deaths, d.planted_won, d.planted
             ));
             out.push(format!("{map} seed {seed} {k}: {}", c.retake_line()));
+            out.push(format!("{map} seed {seed} {k}: {}", c.retake_frag_line()));
+            out.push(format!("{map} seed {seed} {k}: {}", c.retake_why_line()));
         }
         out
     }
@@ -8359,8 +8420,7 @@ mod sd_roles {
             bomb: bomb.map(|b| (b, [b[0], b[1], b[2] + 8.0])),
             held: held.to_vec(),
             sites: if bomb.is_some() { vec![] } else { vec![SITE] },
-            retake_frags: 0,
-            bomb_line: None,
+            ..Default::default()
         }
     }
 
@@ -8648,10 +8708,18 @@ mod sd_roles {
             gathers: 5,
             gather_deaths: 2,
             frags: 6,
+            dealt: 8,
+            started: 7,
+            dropped: 1,
+            why: [0; 16],
         };
         assert_eq!(
             c.retake_line(),
             "sd retake gathers 5 gather-deaths 2 frags 6"
+        );
+        assert_eq!(
+            c.retake_frag_line(),
+            "sd retake-frag dealt 8 started 7 dropped 1"
         );
         assert_eq!(
             c.plant_guard_line(),
