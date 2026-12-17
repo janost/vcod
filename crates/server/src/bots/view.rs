@@ -893,6 +893,9 @@ pub struct BotBody {
     pub rockets_at_armor: u32,
     /// Ticks it held a tank's gun on an enemy hull with no shell's line on it.
     pub shell_held: u32,
+    /// A tank driver's flips between a turn in place and a drive in contact
+    /// (`Bot::edge_flips`).
+    pub edge_flips: u32,
     /// The client slot the bot tracks ([`Bot::target_slot`]), and whether
     /// its last cmd held the trigger.
     pub target: Option<usize>,

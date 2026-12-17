@@ -40,6 +40,8 @@ struct Tally {
     /// Bot-ticks a tank's driver held its fire on an enemy hull for want
     /// of a shell's line on it.
     shell_held: u32,
+    /// Tank drivers' flips between a turn in place and a drive in contact.
+    edge_flips: u32,
     /// `K;` lines of a crush, a tank's main gun and a vehicle's MG, and of
     /// those three the victims on foot.
     crush_kills: usize,
@@ -197,6 +199,7 @@ fn game(
         t.boardings += sv.bot_body(slot).map_or(0, |b| b.boardings);
         t.rockets += sv.bot_body(slot).map_or(0, |b| b.rockets_at_armor);
         t.shell_held += sv.bot_body(slot).map_or(0, |b| b.shell_held);
+        t.edge_flips += sv.bot_body(slot).map_or(0, |b| b.edge_flips);
     }
     for l in sv.script_log() {
         let d: Vec<&str> = l.trim_end().split(';').collect();
@@ -260,7 +263,7 @@ fn main() {
     println!(
         "seed vehicles kills gun_kills gun_hits crush_team crush_team_dmg crush_enemy rockets wrecks \
          boardings seated_ticks driven stuck_kills stuck_drivers shell_held crush_kills shell_kills \
-         mg_kills foot_kills"
+         mg_kills foot_kills edge_flips"
     );
     for seed in seeds {
         let modes: &[bool] = if std::env::var("ON_ONLY").is_ok() {
@@ -271,7 +274,7 @@ fn main() {
         for &on in modes {
             let t = game(&fs, &bsp, seed, on);
             println!(
-                "{seed} {} {} {} {} {} {} {} {} {} {} {} {:.0} {} {} {} {} {} {} {}",
+                "{seed} {} {} {} {} {} {} {} {} {} {} {} {:.0} {} {} {} {} {} {} {} {}",
                 u8::from(on),
                 t.kills,
                 t.gun_kills,
@@ -290,7 +293,8 @@ fn main() {
                 t.crush_kills,
                 t.shell_kills,
                 t.mg_kills,
-                t.foot_kills
+                t.foot_kills,
+                t.edge_flips
             );
         }
     }
