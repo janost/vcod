@@ -1148,11 +1148,17 @@ impl Bot {
         // top (`BotView::tops_out`) are climbed on for any head across:
         // backed down once level with the floor 77 across mp_matmata's
         // ladder at (5025, 6749), a CoD2 bot went up and down to the end.
+        // Only a head over the rungs, not a floor off along the face: on
+        // mp_ship's ladder at (3454, 340) from the deck at 352 a body
+        // grabbed at the foot with the deck's next node 75 along climbed
+        // and backed about a step over the deck for 2 s.
         let n = view.ladder_normal;
         let across = (to[0] - from[0]) * n[0] + (to[1] - from[1]) * n[1];
+        let along = (to[0] - from[0]) * n[1] - (to[1] - from[1]) * n[0];
         let over_top = dz > -vcod_common::pmove::STEPSIZE
             && (across < -1.0 && view.tops_out
-                || (-vcod_common::pmove::HALF_WIDTH..-1.0).contains(&across));
+                || ((-vcod_common::pmove::HALF_WIDTH..-1.0).contains(&across)
+                    && along.abs() < OVER_TOP_ALONG));
         // A jump edge was proved by a forward run whatever its drop: backed
         // off mp_ship's stair at (5402, 321, 344) for the floor 140 under
         // it, a bot jumped backwards onto the stair and slid down it
@@ -1717,6 +1723,12 @@ const LADDER_CENTRED: f32 = 2.0;
 /// A climb on a pressing ladder (`BotView::tops_out`) this far off the
 /// middle of the rungs pauses and strafes back to it.
 const LADDER_SLIDE: f32 = 8.0;
+/// How far along the face a head climbed over from the rungs lies at most
+/// (`Bot::steer`). The graph drops a ladder's foot at most 16 off the face's
+/// middle (`nav::build::rung`) and a climber strafes to that middle
+/// (`BotView::ladder_middle`), so a head lies about 18 or less along: 30
+/// keeps 12 to spare.
+const OVER_TOP_ALONG: f32 = 2.0 * vcod_common::pmove::HALF_WIDTH;
 /// A climb this near under its waypoint stops strafing: a body still
 /// moving along the face when the step-up over the top comes has the step
 /// reverted (`PM_StepSlideMove` keeps the plain slide when it got as far
@@ -2980,6 +2992,39 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 127);
         v.waypoint = Some([v.origin[0], v.origin[1] - 1.0, v.origin[2] - 2.0]);
         assert_eq!(bot.think(&v).forward, -127);
+    }
+
+    /// A head pinned at the lip just across the face is climbed over off
+    /// the middle of the rungs too, as far along as a foot dropped 16 aside
+    /// and a climber short of the middle put it.
+    #[test]
+    fn a_head_across_the_face_off_along_is_climbed_over() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.on_ladder = true;
+        v.on_ground = false;
+        v.ladder_normal = [0.0, -1.0, 0.0];
+        for along in [-20.0, -16.0, 16.0, 20.0] {
+            v.waypoint = Some([v.origin[0] + along, v.origin[1] + 6.0, v.origin[2] - 2.0]);
+            assert_eq!(bot.think(&v).forward, 127, "{along} along");
+        }
+    }
+
+    /// Grabbed at a ladder's foot, a floor node off along the face a few
+    /// units below and toward the face is backed down to, not climbed for:
+    /// mp_ship's ladder at (3454, 340) held bots on its bottom rungs over
+    /// the deck at 352 for 2 s, climbing and backing a step either way.
+    #[test]
+    fn a_floor_off_along_the_face_at_the_foot_is_backed_down_to() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.on_ladder = true;
+        v.on_ground = false;
+        v.ladder_normal = [1.0, 0.0, 0.0];
+        for dz in [-6.0, -15.0] {
+            v.waypoint = Some([v.origin[0] - 9.0, v.origin[1] + 75.0, v.origin[2] + dz]);
+            assert_eq!(bot.think(&v).forward, -127, "{dz} below");
+        }
     }
 
     /// A path that drops licenses a drop as deep as its own, not a fall
