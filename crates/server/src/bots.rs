@@ -58,7 +58,7 @@ pub(crate) use grenade::{
     COOK_MEAN_MS, COOK_MOST_MS, LOB_BODY_GROW, LOB_MISS, LOB_REACH_SLACK, LOB_SLACK, Lob,
     MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, lob, mate_in_blast,
 };
-use grenade::{GRENADE_MIN, GRENADE_RANGE, Stage, ThrowFor};
+use grenade::{GRENADE_MIN, GRENADE_RANGE, ProbedLob, Stage, ThrowFor};
 use menus::WEAPON_MENUS;
 pub(crate) use menus::{WEAPON_MENUS_UO, WeaponMenu, menu_weapons};
 pub(crate) use objective::{
@@ -369,8 +369,8 @@ pub struct Bot {
     duck_look: Option<(f32, u32)>,
     /// Hears enemy steps ([`BotView::step`]) and turns its watch, or a
     /// walker's view within its glance cap, toward them
-    /// ([`Bot::hear_step`]); a `bot_match` arm, on by default except on CoD4
-    /// (`Cod4Own::dress`). The posts' contact cue hears steps either way.
+    /// ([`Bot::hear_step`]); a `bot_match` arm, on by default. The posts'
+    /// contact cue hears steps either way.
     pub steps: bool,
     /// The heard step's look under way.
     step_look: Option<StepLook>,
@@ -719,6 +719,8 @@ pub struct Bot {
     throw_at: Option<[f32; 3]>,
     /// Whom a throw under way follows ([`ThrowFor`]).
     throw_for: ThrowFor,
+    /// The last lob the server probed for this bot ([`Bot::kept_lob`]).
+    probed_lob: Option<ProbedLob>,
     /// Grenades let go this game, for `bot_match`.
     throws: u32,
     /// Ticks since an enemy was last in sight: a tactical reload waits on
@@ -932,6 +934,7 @@ impl Bot {
             pin_wait: 0,
             throw_at: None,
             throw_for: ThrowFor::Any,
+            probed_lob: None,
             throws: 0,
             quiet_ticks: 0,
             open_reload: None,
@@ -3166,6 +3169,91 @@ mod tests {
             bot.think(&v).forward < 0
         });
         assert_eq!(backs, Some(50));
+    }
+
+    /// A tank whose turn a wall holds at the edge of `TURN_IN_PLACE`,
+    /// flipping between turning and driving into the wall, is judged on its
+    /// contact ticks whatever the keys: it backs off 1.5 s into the contact,
+    /// not at 2.5 s.
+    #[test]
+    fn a_tank_flipping_between_turn_and_drive_against_a_wall_backs_off() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        let want = 50f32.to_radians();
+        v.waypoint = Some([1000.0 * want.cos(), 1000.0 * want.sin(), 64.0]);
+        let mut keys = Vec::new();
+        let backs = (0..60).find(|&i| {
+            let seat = v.seat.as_mut().unwrap();
+            seat.speed = 0.0;
+            // The wall bounces the nose 3 degrees each way of the threshold.
+            seat.yaw = if i / 5 % 2 == 0 { -3.0 } else { 3.0 };
+            seat.contact_ms = 50 * (i + 1);
+            let cmd = bot.think(&v);
+            keys.push(cmd.forward);
+            cmd.forward < 0
+        });
+        assert!(keys.contains(&0) && keys.contains(&127), "{keys:?}");
+        assert_eq!(backs, Some(30));
+    }
+
+    /// A tank driving along a wall in contact, 60 units in a window, is no
+    /// stall: it backs off only at the contact's 2.5 s. One held to 30
+    /// units backs off on its window.
+    #[test]
+    fn a_tank_sliding_along_a_wall_in_contact_is_no_stall() {
+        let backs = |step: f32| {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = driving(Crowd::default());
+            (0..60).find(|&i| {
+                let seat = v.seat.as_mut().unwrap();
+                seat.origin[0] = step * i as f32;
+                seat.contact_ms = 50 * (i + 1);
+                bot.think(&v).forward < 0
+            })
+        };
+        assert_eq!(backs(2.0), Some(50));
+        assert_eq!(backs(1.0), Some(30));
+    }
+
+    /// A four-wheel keeps the drive's own window in contact: one that ran
+    /// free into a wall backs off when that window closes, where a tank's
+    /// contact window closes first.
+    #[test]
+    fn a_four_wheel_in_contact_is_judged_on_its_drive_window() {
+        let backs = |tank: bool| {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = driving(Crowd::default());
+            let seat = v.seat.as_mut().unwrap();
+            (seat.tank, seat.gun_yaw, seat.gun_speed) = (tank, tank.then_some(0.0), 0.0);
+            (0..80).find(|&i| {
+                let seat = v.seat.as_mut().unwrap();
+                // 3 units a tick until the wall on tick 20.
+                seat.origin[0] = 3.0 * i.min(20) as f32;
+                seat.contact_ms = 50 * (i - 19).max(0);
+                bot.think(&v).forward < 0
+            })
+        };
+        assert_eq!(backs(true), Some(50));
+        assert_eq!(backs(false), Some(60));
+    }
+
+    /// A drive into a wall blocked again after a back-off that made no
+    /// ground backs off again: only a blocked turn in place gets the crew
+    /// out early.
+    #[test]
+    fn a_tank_whose_drive_a_wall_blocks_again_backs_off_again() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        v.seat.as_mut().unwrap().speed = 0.0;
+        let cmds: Vec<UserCmd> = (0..96)
+            .map(|i| {
+                let seat = v.seat.as_mut().unwrap();
+                (seat.contact_ms, seat.level_ms) = (50 * (i + 1), 50 * i);
+                bot.think(&v)
+            })
+            .collect();
+        assert!(cmds[30].forward < 0 && cmds[90].forward < 0);
+        assert!(cmds.iter().all(|c| c.buttons & msg::BUTTON_USE == 0));
     }
 
     /// A back-off that ends with the hull still in contact is followed by

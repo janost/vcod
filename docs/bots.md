@@ -243,7 +243,8 @@ Each tick a bot does the first of these that applies:
   and turn to the shooter. A guard on an outer post leaves it.
 - It hears an enemy running near it and turns toward him for a few
   seconds: a guard turns its watch, a walker its view. Walking, crouching
-  and prone are silent, and teammates' steps turn no bot. Not yet on CoD4.
+  and prone are silent, and teammates' steps turn no bot. On CoD4, whose
+  move keys go whole, a walker looks along its path or 45 off it.
 - It throws frags at an enemy behind cover or one just lost, runs from a
   live frag near it, and waits out of its reach for one on its way. With
   friendly fire on it throws none that would burst by a teammate.
@@ -388,7 +389,6 @@ Cannot:
 
 Cannot:
 
-- Turn toward enemy steps.
 - Answer a player's "Follow me".
 - Call in hardpoints (UAV, airstrike, helicopter) or use special
   grenades.

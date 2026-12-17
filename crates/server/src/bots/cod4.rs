@@ -273,13 +273,8 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// No step look yet. On whole keys it turns the view only to the path
-    /// or 45 off it, and its pre-aimed onsets in range rose +4.8 points,
-    /// under the +5 the other engines' flip needed. The posts' contact cue
-    /// still hears steps. No escort either: no "Follow me" reaches the
-    /// bots (`BotWorld::take_calls`).
+    /// No escort: no "Follow me" reaches the bots (`BotWorld::take_calls`).
     fn dress(bot: &mut super::Bot) {
-        bot.steps = false;
         bot.follow = false;
         bot.calls_unread = true;
     }
@@ -1145,6 +1140,7 @@ impl Cod4Bots {
             // timer moves to it (0x8063c2a), and the throw goes through 17
             // (`GRENADE_THROW`, 0x8064b81).
             grenade_ready: ps.weapon_state == weap::state::GRENADE_HELD,
+            grenade_leaving: ps.weapon_state == weap::state::GRENADE_THROW,
             frag_near,
             frag_wait,
             stand_room: true,

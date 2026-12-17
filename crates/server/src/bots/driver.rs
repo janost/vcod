@@ -184,6 +184,7 @@ impl BotDriver {
             for (a, b) in p.retake_why.iter_mut().zip(k.frag_whys()) {
                 *a += b;
             }
+            (p.retake_go, p.retake_wait) = k.go_by();
         }
     }
 
@@ -2369,16 +2370,28 @@ fn pass<W: BotWorld>(w: &mut W) {
     w.tick_done();
 }
 
-/// [`BotView::lob`] for the bot in `slot`, when its brain wants one.
-fn lob<W: BotWorld>(w: &W, slot: usize, view: &mut BotView, teams: &[i32]) {
-    if let Some(b) = w.driver().bots.get(&slot).filter(|b| b.wants_lob(view))
-        && let (Some(g), Some(at)) = (view.grenade, b.throw_target(view))
-    {
-        view.lob = if b.room_throw(view, at) {
-            w.room_lob_probe(slot, g, at, teams, view.waypoint)
-        } else {
-            w.lob_probe(slot, g, at, teams)
-        };
+/// [`BotView::lob`] for the bot in `slot`, when its brain wants one: the
+/// last probe's while it still answers ([`Bot::kept_lob`]), else probed.
+fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32]) {
+    let now = w.now();
+    let Some(b) = w.driver().bots.get(&slot).filter(|b| b.wants_lob(view)) else {
+        return;
+    };
+    let (Some(g), Some(at)) = (view.grenade, b.throw_target(view)) else {
+        return;
+    };
+    let room = b.room_throw(view, at);
+    if let Some(kept) = b.kept_lob(view, g, at, room, now) {
+        view.lob = kept;
+        return;
+    }
+    view.lob = if room {
+        w.room_lob_probe(slot, g, at, teams, view.waypoint)
+    } else {
+        w.lob_probe(slot, g, at, teams)
+    };
+    if let Some(b) = w.driver_mut().bots.get_mut(&slot) {
+        b.keep_lob(view, g, at, room, now, view.lob);
     }
 }
 
@@ -5946,7 +5959,7 @@ mod tests {
 
     /// An enemy crouched on the site (no steps) and not planting, or
     /// standing on a flag the HUD does not show being taken, is not
-    /// perceived: no contact, whatever the side's `Bot::steps` (off on CoD4).
+    /// perceived: no contact, whatever the side's `Bot::steps`.
     #[test]
     fn a_silent_enemy_on_the_objective_raises_no_contact() {
         assert_eq!(Contact::new(sd_site).cue(), None);

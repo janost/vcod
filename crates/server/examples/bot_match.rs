@@ -56,8 +56,8 @@
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
 //! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=`, `PLANT=`, `PUSH=`
 //! and `QUIET=` turn on rules that are off by default; `POSTS=`, `DUCK=`,
-//! `PATROL=`, `STEPS=` and `FOLLOW=` are on unless set to `none` (`STEPS=`
-//! and `FOLLOW=` are off on CoD4 unless set). `PUSH=`'s parts
+//! `PATROL=`, `STEPS=` and `FOLLOW=` are on unless set to `none` (`FOLLOW=`
+//! is off on CoD4 unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
 //! alone.
 //! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
@@ -133,9 +133,10 @@
 //! (by means of death, `suicide means`), the `MOD_FALLING` ones among them
 //! as falls with each one's `fall` spot as on CoD1, hits, rounds fired,
 //! the 12 s stalls split as CoD2's, ladder ticks, the frag throws and
-//! mantles, the levels run past the first (`restarts`, a
-//! round's `fast_restart`; `spawns`, a map loaded by the match's end and
-//! rotation; the maps in order), the objectives' actions read off the
+//! mantles, the frags' hits and kills on other players (`frags`), the
+//! levels run past the first (`restarts`, a round's `fast_restart`;
+//! `spawns`, a map loaded by the match's end and rotation; the maps in
+//! order), the objectives' actions read off the
 //! scripts each tick (bomb `pickup`, `plant`, `defuse`, `explode`, zone
 //! `capture`), the wins (each level that reached `postgame`, won by the
 //! side whose team score rose more over the level, else a `draw`; no
@@ -409,12 +410,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("POSTS", "all", Kind::Arm, "cover posts"),
     ("DUCK", "all", Kind::Arm, "a near miss ducks the bot"),
     ("PATROL", "all", Kind::Arm, "patrol, glances, circuit"),
-    (
-        "STEPS",
-        "all",
-        Kind::Arm,
-        "a heard step turns the look; off on CoD4 unless set",
-    ),
+    ("STEPS", "all", Kind::Arm, "a heard step turns the look"),
     (
         "EYES",
         "off",
@@ -1909,6 +1905,14 @@ struct SdCounts {
     /// Of the frags dealt and never started, how the window ended and what
     /// held each most (`SdProbe::retake_why`).
     why: [u32; 16],
+    /// Planted rounds and those won, by what brought the retake's go
+    /// (`SdProbe::retake_go`, 0 none), and the gathers' waits from the
+    /// first arrival to the go, ms summed and counted.
+    go: [[u32; 2]; 5],
+    wait: [u64; 2],
+    /// Planted rounds and those won, by the defenders alive at the plant
+    /// (5 or more in the last).
+    alive: [[u32; 2]; 6],
 }
 
 impl SdCounts {
@@ -1941,6 +1945,25 @@ impl SdCounts {
         let mut s = "sd retake-why".to_string();
         for (n, c) in NAMES.iter().zip(self.why) {
             s += &format!(" {n} {c}");
+        }
+        s
+    }
+
+    fn retake_go_line(&self) -> String {
+        let mut s = "sd retake-go".to_string();
+        for (n, [p, w]) in ["none", "once", "all", "capped", "late"]
+            .iter()
+            .zip(self.go)
+        {
+            s += &format!(" {n} {p} {w}");
+        }
+        s + &format!(" wait {} of {}", self.wait[0], self.wait[1])
+    }
+
+    fn planted_alive_line(&self) -> String {
+        let mut s = "sd planted-alive".to_string();
+        for (n, [p, w]) in self.alive.iter().enumerate() {
+            s += &format!(" {n} {p} {w}");
         }
         s
     }
@@ -2041,6 +2064,11 @@ struct SdRound {
     /// dealt ones never started.
     retake_steps: [u32; 3],
     retake_why: [u32; 16],
+    /// The latched `SdProbe::retake_go` and `retake_wait`, and the
+    /// defenders alive at the plant.
+    retake_go: u8,
+    retake_wait: Option<i32>,
+    def_alive: Option<usize>,
     counts: SdCounts,
     slots: HashMap<usize, SdSlot>,
 }
@@ -2111,6 +2139,8 @@ impl SdRoles {
         for (r, p) in r.retake_why.iter_mut().zip(p.retake_why) {
             *r = (*r).max(p);
         }
+        r.retake_go = r.retake_go.max(p.retake_go);
+        r.retake_wait = p.retake_wait.or(r.retake_wait);
         // Once a planted round: the attackers' deal found no bomb-line post.
         if p.bomb.is_some() && p.bomb_line == Some(false) {
             r.counts.no_bomb_line = 1;
@@ -2118,6 +2148,9 @@ impl SdRoles {
         let Some(att) = r.attackers else {
             return;
         };
+        if r.plant == Some(tick) && r.def_alive.is_none() {
+            r.def_alive = Some(bodies.iter().filter(|b| b.alive && b.team != att).count());
+        }
         let near_site =
             |at: [f32; 3], sites: &[[f32; 3]]| sites.iter().any(|s| sd_dist(at, *s) < SD_SITE_NEAR);
         for b in bodies {
@@ -2270,6 +2303,19 @@ impl SdRoles {
         for (d, r) in dc.why.iter_mut().zip(r.retake_why) {
             *d += r;
         }
+        if planted {
+            let won = u32::from(r.winner == Some(def));
+            let g = &mut dc.go[usize::from(r.retake_go.min(4))];
+            g[0] += 1;
+            g[1] += won;
+            if let Some(w) = r.retake_wait.filter(|_| r.retake_go > 1) {
+                dc.wait[0] += w.max(0) as u64;
+                dc.wait[1] += 1;
+            }
+            let a = &mut dc.alive[r.def_alive.unwrap_or(0).min(5)];
+            a[0] += 1;
+            a[1] += won;
+        }
     }
 
     /// The match's `sd` lines: per key, its attack line and counters, then
@@ -2314,6 +2360,8 @@ impl SdRoles {
             out.push(format!("{map} seed {seed} {k}: {}", c.retake_line()));
             out.push(format!("{map} seed {seed} {k}: {}", c.retake_frag_line()));
             out.push(format!("{map} seed {seed} {k}: {}", c.retake_why_line()));
+            out.push(format!("{map} seed {seed} {k}: {}", c.retake_go_line()));
+            out.push(format!("{map} seed {seed} {k}: {}", c.planted_alive_line()));
         }
         out
     }
@@ -5863,8 +5911,8 @@ mod cod2 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: the heard step's look, on unless set (off on CoD4
-            // unless set); an arm as `POSTS=`.
+            // `STEPS=`: the heard step's look, on unless set; an arm as
+            // `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -6734,6 +6782,11 @@ mod cod4 {
         /// Frag throws let go, mantles started.
         throws: u32,
         mantles: u32,
+        /// `frag_grenade_mp`'s `D;` and `K;` lines on another player (a
+        /// teammate too under `scr_team_fftype` 1 or 3), and its `K;` lines
+        /// alone. A frag thrown back counts here but not in `throws`.
+        frag_hits: u32,
+        frag_kills: u32,
         /// Guns manned and live frags thrown back (`GUNS=0` and
         /// `THROWBACK=0` keep the bots off both).
         mounts: u32,
@@ -6775,6 +6828,9 @@ mod cod4 {
         net: Option<Digest>,
         sprint: super::Sprint,
     }
+
+    /// The frag the bots throw, by its `D;` and `K;` lines' weapon.
+    const FRAG: &str = "frag_grenade_mp";
 
     impl Cod4Match {
         /// A death no other player dealt, by `means`: a `MOD_FALLING` one is
@@ -6926,6 +6982,10 @@ mod cod4 {
                 line(m)
             );
             println!("{} seed {}: {}", m.map, m.seed, m.view.line());
+            println!(
+                "{} seed {}: frags thrown {} hits {} kills {}",
+                m.map, m.seed, m.throws, m.frag_hits, m.frag_kills
+            );
             m.onsets.print(&m.map, m.seed);
             m.lockstep.print(&m.map, m.seed);
             for l in m.sd.iter().flat_map(|sd| sd.lines(&m.map, m.seed)) {
@@ -6945,6 +7005,13 @@ mod cod4 {
         for (k, o) in &all_obj {
             println!("all runs: obj {k} {}", o.line());
         }
+        let sum = |f: fn(&Cod4Match) -> u32| results.iter().map(f).sum::<u32>();
+        println!(
+            "all runs: frags thrown {} hits {} kills {}",
+            sum(|m| m.throws),
+            sum(|m| m.frag_hits),
+            sum(|m| m.frag_kills)
+        );
         println!("{gametype} script errors: {} distinct", errors.len());
         for (e, n) in &errors {
             println!("  {n:6} {e}");
@@ -7228,8 +7295,8 @@ mod cod4 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: the heard step's look, on unless set (off on CoD4
-            // unless set); an arm as `POSTS=`.
+            // `STEPS=`: the heard step's look, on unless set; an arm as
+            // `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -7593,7 +7660,10 @@ mod cod4 {
                     "A" if f.len() >= 6 => {
                         *m.actions.entry(f[5].to_string()).or_default() += 1;
                     }
-                    "D" if f.len() >= 13 && f[6] != "-1" && f[6] != f[2] => m.hits += 1,
+                    "D" if f.len() >= 13 && f[6] != "-1" && f[6] != f[2] => {
+                        m.hits += 1;
+                        m.frag_hits += u32::from(f[9] == FRAG);
+                    }
                     "K" if f.len() >= 13 => {
                         m.deaths += 1;
                         if let (Some(sd), Ok(v)) = (m.sd.as_mut(), f[2].parse()) {
@@ -7614,6 +7684,8 @@ mod cod4 {
                                 .map_or("none", |s| s.1.as_str());
                             *m.kills.entry(team.to_string()).or_default() += 1;
                             m.hits += 1;
+                            m.frag_hits += u32::from(f[9] == FRAG);
+                            m.frag_kills += u32::from(f[9] == FRAG);
                             lv.3 += 1;
                         }
                         if verbose {
@@ -8736,6 +8808,9 @@ mod sd_roles {
             started: 7,
             dropped: 1,
             why: [0; 16],
+            go: [[1, 0], [2, 1], [3, 2], [4, 3], [0, 0]],
+            wait: [5000, 2],
+            alive: [[0, 0], [1, 0], [2, 1], [3, 2], [0, 0], [0, 0]],
         };
         assert_eq!(
             c.retake_line(),
@@ -8751,6 +8826,14 @@ mod sd_roles {
         );
         assert_eq!(c.push_line(), "sd push lives 12 staged 4");
         assert_eq!(c.step_looks_line(), "sd step-looks near 9 rounds 7");
+        assert_eq!(
+            c.retake_go_line(),
+            "sd retake-go none 1 0 once 2 1 all 3 2 capped 4 3 late 0 0 wait 5000 of 2"
+        );
+        assert_eq!(
+            c.planted_alive_line(),
+            "sd planted-alive 0 0 0 1 1 0 2 2 1 3 3 2 4 0 0 5 0 0"
+        );
     }
 
     /// One round of `b`'s frames, axis attacking, the bomb down from
