@@ -624,10 +624,8 @@ const ROAM_DRAWS: usize = 16;
 const ROAM_AHEAD_DRAWS: usize = 12;
 /// The node expansions one plan may take.
 const PLAN_EXPANSIONS: usize = 30_000;
-/// Fit tests, about 3.5 us each on mp_foy, and cache lookups the warm
-/// pass takes a tick ([`Server::warm_hull_fits`]).
-const WARM_TESTS: usize = 600;
-const WARM_LOOKUPS: usize = 8000;
+/// Fit tests a worker takes at a time in [`Server::warm_hull_fits`].
+const WARM_CHUNK: usize = 512;
 /// A node a hull fits on: its box, this share of the vehicle's half
 /// width, clear of the world and the vehicle clip from `FIT_LIFT` over the
 /// feet up `FIT_HEIGHT`, and no edge on the way steeper than a step.
@@ -719,9 +717,9 @@ struct HullFits {
     fit: FitCache,
     /// Each lump-27 model's link when the fits were taken.
     linked: Vec<bool>,
-    /// The warm pass's next node, for the graph generation `warm_graph`; `usize::MAX`
-    /// once it has passed every node.
-    warm: usize,
+    /// The fit keys every node of the graph generation `warm_graph` has a
+    /// fit for, since the last relink that dropped fits.
+    warmed: Vec<u32>,
     warm_graph: u64,
     /// Counts the relinks that dropped fits.
     links: u64,
@@ -740,10 +738,10 @@ impl HullFits {
             .collect();
         if linked.len() != self.linked.len() {
             self.fit.clear();
-            self.warm = 0;
+            self.warmed.clear();
             self.links += 1;
         } else if linked != self.linked {
-            self.warm = 0;
+            self.warmed.clear();
             self.links += 1;
             let toggled: Vec<(glam::Vec3, glam::Vec3)> = (0..linked.len())
                 .filter(|&m| linked[m] != self.linked[m])
@@ -938,12 +936,13 @@ impl Server {
         Some(ahead.into())
     }
 
-    /// Fills the hull fit cache a slice a tick, every node for every live
-    /// vehicle's box, so a driver's plan finds its tests already run: a
-    /// plan into fits never taken ran up to 21k tests, 96 ms, in one tick
-    /// (cod11-map-cycle.md 4.9). A fit is the same whenever it is taken
-    /// (`HullFits` drops the ones a link change moves), so the plans and
-    /// the routes are those of a cold cache.
+    /// Fills the hull fit cache at once, on the bots' threads, for every
+    /// node and every live vehicle's box: when the graph lands, after a
+    /// relink that dropped fits, and when a vehicle of a new size spawns. A
+    /// driver's plan then never runs a test itself: a plan into fits never
+    /// taken ran up to 21k tests, 96 ms, in one tick (cod11-map-cycle.md
+    /// 4.9). Taking a fit early changes no answer a plan reads
+    /// (cod4-server-frame.md 15.4).
     pub(super) fn warm_hull_fits(&mut self) {
         let (Some(g), Some(world), Some(rt)) = (
             self.game.module.driver.nav.as_ref(),
@@ -962,34 +961,39 @@ impl Server {
         hull.relink(&world.collision, &host.model_bounds);
         let graph = self.game.module.driver.graph;
         if hull.warm_graph != graph {
-            (hull.warm_graph, hull.warm) = (graph, 0);
+            hull.warm_graph = graph;
+            hull.warmed.clear();
         }
-        if hull.warm >= g.nodes.len() {
-            return;
-        }
-        // Each box's fit radii, as `plan_route` keys them.
+        // Each box's fit radii, as `plan_route` keys them, not yet warmed.
         let mut keys: Vec<(u32, f32)> = host
             .vehicles
             .live
             .values()
             .flat_map(|v| HullSize::of(host.vehicles.info_of(v)).radii())
             .map(|r| (r as u32, r))
+            .filter(|k| !hull.warmed.contains(&k.0))
             .collect();
         keys.sort_by_key(|k| k.0);
         keys.dedup_by_key(|k| k.0);
-        let (mut tests, mut lookups) = (0, 0);
-        while hull.warm < g.nodes.len() && tests < WARM_TESTS && lookups < WARM_LOOKUPS {
-            let node = g.nodes[hull.warm];
-            let at = node.to_array().map(f32::to_bits);
-            for &(key, r) in &keys {
-                lookups += 1;
-                hull.fit.entry((at, key)).or_insert_with(|| {
-                    tests += 1;
-                    test_fit(&world.collision, node, r)
-                });
-            }
-            hull.warm += 1;
+        if keys.is_empty() {
+            return;
         }
+        let bits = |n: u32| g.nodes[n as usize].to_array().map(f32::to_bits);
+        let todo: Vec<(u32, u32, f32)> = (0..g.nodes.len() as u32)
+            .flat_map(|n| keys.iter().map(move |&(key, r)| (n, key, r)))
+            .filter(|&(n, key, _)| !hull.fit.contains_key(&(bits(n), key)))
+            .collect();
+        let chunks: Vec<&[(u32, u32, f32)]> = todo.chunks(WARM_CHUNK).collect();
+        let collision = &world.collision;
+        let fits = crate::bots::driver::par::map(&chunks, |c| {
+            c.iter()
+                .map(|&(n, _, r)| test_fit(collision, g.nodes[n as usize], r))
+                .collect::<Vec<bool>>()
+        });
+        for (&(n, key, _), fit) in todo.iter().zip(fits.into_iter().flatten()) {
+            hull.fit.insert((bits(n), key), fit);
+        }
+        hull.warmed.extend(keys.iter().map(|k| k.0));
     }
 
     /// The sizes of the vehicle `slot` sits in.
