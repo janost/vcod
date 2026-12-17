@@ -1705,13 +1705,14 @@ would have to show it.
 
 ### 15.4 The fits at the level's start
 
-The warm pass takes every missing fit at once on the bots' threads
-(`warm_hull_fits`, `bots::driver::par::map`) when the graph lands, after
-a relink that dropped fits, and when a vehicle of a new size spawns, in
-place of 600 tests a tick. In `bot_match` the graph lands on tick 0,
-which `TICKSTATS` leaves out. The runs of 15, seeds 1 to 10, M
-instructions a tick, mean / p99 / max, before and after. VERIFIED (the
-dumps):
+Where the graph is built on the tick, the warm pass takes every missing
+fit at once on the bots' threads (`warm_hull_fits`,
+`bots::driver::par::map`) when the graph lands, after a link change, and
+when a vehicle of a new size spawns, in place of 600 tests a tick. A
+graph that lands in the background is filled over ticks instead (below).
+In `bot_match` the graph is built on the tick and lands on tick 0, which
+`TICKSTATS` leaves out. Section 15's runs, seeds 1 to 10, M instructions
+a tick, mean / p99 / max, before and after. VERIFIED (the dumps):
 
 | phase | ticks | before | after |
 |---|---|---|---|
@@ -1747,7 +1748,11 @@ a tick and sends the missing ones to a thread of their own, which tests
 them over a copy of the collision; each tick files the answers that came
 back. A relink or a new graph drops the thread and the answers still out,
 and the pass starts over. A plan runs the tests it finds missing until the
-pass ends. INFERRED (the code).
+pass ends. The copy does not follow the poses movers take after it is
+made, so under a moving submodel a fit can answer otherwise than the
+per-tick pass, which tested the world of its tick. A thread that dies
+ends the pass for that graph, and its plans take their own tests.
+INFERRED (the code).
 
 `vcod-server mp_rhinevalley --mod-dir uo --gametype dom --bots 60`,
 `VCOD_TICK_PROFILE_MS=25`, 150 s, on a box running other jobs: the

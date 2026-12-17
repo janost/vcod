@@ -720,7 +720,7 @@ struct HullFits {
     /// Each lump-27 model's link when the fits were taken.
     linked: Vec<bool>,
     /// The fit keys every node of the graph generation `warm_graph` has a
-    /// fit for, since the last relink that dropped fits.
+    /// fit for, since the last relink that saw a link change.
     warmed: Vec<u32>,
     warm_graph: u64,
     /// The background pass ([`HullFits::warm_off_tick`]): the keys it
@@ -730,6 +730,9 @@ struct HullFits {
     pass_at: (u64, u64),
     warm: usize,
     worker: Option<FitWorker>,
+    /// The graph generation whose background pass a dead worker ended:
+    /// its plans take their own tests.
+    dead: Option<u64>,
     /// Counts the relinks that dropped fits.
     links: u64,
 }
@@ -788,16 +791,26 @@ impl HullFits {
         keys: Vec<(u32, f32)>,
         graph: u64,
     ) {
+        if self.dead == Some(graph) {
+            return;
+        }
         if (self.worker.as_ref()).is_some_and(|w| w.graph != graph || w.links != self.links) {
-            self.worker = None;
-            self.warm = 0;
+            self.stop_worker();
         }
         let bits = |n: u32| g.nodes[n as usize].to_array().map(f32::to_bits);
         if let Some(w) = self.worker.as_mut() {
-            while let Ok(done) = w.done.try_recv() {
-                w.out -= 1;
-                for (n, key, fit) in done {
-                    self.fit.entry((bits(n), key)).or_insert(fit);
+            loop {
+                match w.done.try_recv() {
+                    Ok(done) => {
+                        w.out -= 1;
+                        for (n, key, fit) in done {
+                            self.fit.entry((bits(n), key)).or_insert(fit);
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        return self.worker_died(graph);
+                    }
                 }
             }
         }
@@ -825,16 +838,30 @@ impl HullFits {
                 let w = (self.worker).get_or_insert_with(|| {
                     FitWorker::start(g.clone(), collision.clone(), graph, links)
                 });
-                if w.jobs.send(missing).is_ok() {
-                    w.out += 1;
-                } else {
-                    (self.worker, self.warm) = (None, 0);
+                if w.jobs.send(missing).is_err() {
+                    return self.worker_died(graph);
                 }
+                w.out += 1;
             }
         } else if self.worker.as_ref().is_none_or(|w| w.out == 0) {
             self.warmed.extend(self.pass.drain(..).map(|k| k.0));
             self.worker = None;
         }
+    }
+
+    /// Drops the background worker and the answers it still owes; the pass
+    /// looks its nodes up again.
+    fn stop_worker(&mut self) {
+        (self.worker, self.warm) = (None, 0);
+    }
+
+    /// A worker that panicked ends the background pass for graph
+    /// generation `graph`: a new one would meet the same fit again.
+    fn worker_died(&mut self, graph: u64) {
+        log::warn!("bots: the hull fit thread died; drivers test their own fits on this graph");
+        self.stop_worker();
+        self.pass.clear();
+        self.dead = Some(graph);
     }
 }
 
@@ -1054,14 +1081,17 @@ impl Server {
         Some(ahead.into())
     }
 
-    /// Fills the hull fit cache at once, on the bots' threads, for every
-    /// node and every live vehicle's box: when the graph lands, after a
-    /// relink that dropped fits, and when a vehicle of a new size spawns. A
-    /// driver's plan then never runs a test itself: a plan into fits never
+    /// Fills the hull fit cache for every node and every live vehicle's
+    /// box: when the graph lands, after a link change, and when a vehicle
+    /// of a new size spawns. Where the graph is built on the tick it is all
+    /// at once, on the bots' threads, and a driver's plan then never runs a
+    /// test itself: a plan into fits never
     /// taken ran up to 21k tests, 96 ms, in one tick (cod11-map-cycle.md
     /// 4.9). Taking a fit early changes no answer a plan reads
     /// (cod4-server-frame.md 15.4). A server whose graph lands in the
-    /// background fills it off the tick instead ([`HullFits::warm_off_tick`]).
+    /// background fills it off the tick over ticks instead
+    /// ([`HullFits::warm_off_tick`]), and its plans run the tests they find
+    /// missing until that pass ends.
     pub(super) fn warm_hull_fits(&mut self) {
         let background = self.game.module.driver.nav_background;
         let (Some(g), Some(world), Some(rt)) = (
@@ -1075,6 +1105,8 @@ impl Server {
         if host.vehicles.live.is_empty()
             || crate::game::builtins::cvar::atoi(&self.live_cvar(VEHICLES_CVAR, "1")) == 0
         {
+            // No thread idles on a copy of the collision with no hull to fill.
+            self.game.module.bot_drives.fits.stop_worker();
             return;
         }
         let hull = &mut self.game.module.bot_drives.fits;
@@ -2135,6 +2167,34 @@ mod tests {
             }
         }
         assert!(fits.worker.is_none());
+    }
+
+    /// A worker that died ends the background pass for its graph: no new
+    /// thread, no copy of the collision, until the graph changes.
+    #[test]
+    fn a_dead_fit_thread_ends_the_background_pass() {
+        let world = submodel_test_world("", &[]);
+        let g = std::sync::Arc::new(grid(4, 4, 32.0));
+        let keys = vec![(15, 15.0)];
+        let mut fits = HullFits::default();
+        fits.relink(&world, &[]);
+        let (jobs, _) = std::sync::mpsc::channel();
+        let (_, done) = std::sync::mpsc::channel();
+        fits.worker = Some(FitWorker {
+            graph: 1,
+            links: fits.links,
+            jobs,
+            done,
+            out: 1,
+        });
+        for _ in 0..3 {
+            fits.warm_off_tick(&g, &world, keys.clone(), 1);
+            assert!(fits.worker.is_none() && fits.fit.is_empty());
+        }
+        assert!(fits.warmed.is_empty());
+        // A new graph runs a pass again.
+        fits.warm_off_tick(&g, &world, keys.clone(), 2);
+        assert!(fits.worker.is_some());
     }
 
     fn pose(x: f32, y: f32, yaw: f32) -> crate::game::vehicle::Pose {
