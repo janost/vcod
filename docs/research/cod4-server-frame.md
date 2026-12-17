@@ -1738,9 +1738,28 @@ timer):
 | mp_uo_harbor | 27 560 | 165 360 | 182 / 292 |
 
 mp_rhinevalley's pass took 210 ms on 4 threads on a quieter box.
-VERIFIED (the same timer). A server that builds the graph in the
-background (`build_nav_in_background`) runs the pass on the tick the
-graph lands. INFERRED (the code).
+VERIFIED (the same timer).
+
+A server that builds the graph in the background
+(`build_nav_in_background`, `vcod-server`'s default) must not hold a
+frame for the pass. There `HullFits::warm_off_tick` looks up 16 384 fits
+a tick and sends the missing ones to a thread of their own, which tests
+them over a copy of the collision; each tick files the answers that came
+back. A relink or a new graph drops the thread and the answers still out,
+and the pass starts over. A plan runs the tests it finds missing until the
+pass ends. INFERRED (the code).
+
+`vcod-server mp_rhinevalley --mod-dir uo --gametype dom --bots 60`,
+`VCOD_TICK_PROFILE_MS=25`, 150 s, on a box running other jobs: the
+slowest frame, run time (wall time), from the graph's landing to 20 s
+after it, with the graph built (cold) or read off the disk cache (warm).
+VERIFIED (the logs):
+
+| build | cold | warm | the slowest frame's cost |
+|---|---|---|---|
+| the per-tick pass (before) | 116 (117) ms | 104 (128) ms | `goal/drive`, a plan's own tests |
+| the whole pass on the tick | 346 (349) ms | 342 (424) ms | `bots/nav tick`, the pass |
+| the pass off the tick | 51 (79) ms | 59 (61) ms | `goal/drive`; `map_restart` |
 
 A fit taken early answers as one taken later unless the world under its
 box changed in between in a way the cache does not drop. An instrumented
