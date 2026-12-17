@@ -3366,6 +3366,9 @@ struct Match {
     /// its riders get out: a tank's (`true`) or a four-wheel's, and the hull's
     /// origin then.
     clocks: Vec<(bool, [f32; 3])>,
+    /// Tank drivers' flips between a turn in place and a drive in contact
+    /// (`BotBody::edge_flips`), summed over the bots at the match's end.
+    edge_flips: u32,
     view: View,
     onsets: Onsets,
     lockstep: Lockstep,
@@ -3563,6 +3566,7 @@ fn main() {
         // The same for the contact clocks, into `clocks.tsv`; the count line
         // marks a binary that counts them.
         println!("{} seed {}: clocks {}", m.map, m.seed, m.clocks.len());
+        println!("{} seed {}: edge flips {}", m.map, m.seed, m.edge_flips);
         println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
         for (tank, at) in &m.clocks {
             println!(
@@ -4745,6 +4749,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         sd.restart(false, |t| o.arm(t, seed));
     }
     m.edges = sv.bot_edge_stalls();
+    m.edge_flips = (sv.bot_slots().into_iter())
+        .filter_map(|s| sv.bot_body(s))
+        .map(|b| b.edge_flips)
+        .sum();
     ObjSpread::add_cues(&mut m.obj, sv.bot_cue_tally());
     if let Some(st) = &stats {
         st.print(map, &o.gametype, seed);

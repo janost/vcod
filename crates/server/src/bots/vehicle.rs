@@ -65,9 +65,11 @@ const PROGRESS_TICKS: u32 = 160;
 /// A route's last point this near the hull is reached.
 const PASSED: f32 = 48.0;
 /// The steer holds off inside this much heading error; a tank turns in
-/// place past `TURN_IN_PLACE` before it drives on.
+/// place past `TURN_IN_PLACE` and drives on only within `TURN_IN_PLACE_END`,
+/// so a wall bouncing its nose across one edge does not flip its keys.
 const STEER_SLACK: f32 = 6.0;
 const TURN_IN_PLACE: f32 = 50.0;
+const TURN_IN_PLACE_END: f32 = 30.0;
 /// A four-wheel backs round toward a waypoint more than `BACK_TURN` degrees
 /// off its heading, until it stands within `BACK_TURN_END` of it.
 const BACK_TURN: f32 = 90.0;
@@ -331,6 +333,8 @@ pub(crate) struct Rider {
     backed_nowhere: bool,
     /// A four-wheel backing round toward a waypoint behind it.
     backing: bool,
+    /// A tank turning in place toward its waypoint.
+    turning: bool,
     /// Ticks a driver has been held by a teammate in its way.
     blocked: u32,
     reverse: u32,
@@ -351,6 +355,11 @@ pub(crate) struct Rider {
     /// Ticks a tank's driver held the gun on an enemy hull with no
     /// shell's line on it, for the measurement.
     pub(crate) shell_held: u32,
+    /// A tank driver's flips between a turn in place and a drive while in
+    /// contact, for the measurement, and the last tick's keys in contact
+    /// (a turn in place) when that tick reached the choice.
+    pub(crate) edge_flips: u32,
+    edge_turn: Option<bool>,
     rocket_tap: bool,
     /// This tick's fight is a vehicle: the launcher stays out.
     pub(crate) at_armor: bool,
@@ -414,6 +423,7 @@ impl Bot {
                 boarded: self.rider.boarded,
                 rockets: self.rider.rockets,
                 shell_held: self.rider.shell_held,
+                edge_flips: self.rider.edge_flips,
                 ..Rider::default()
             };
         }
@@ -426,6 +436,7 @@ impl Bot {
             boarded: self.rider.boarded,
             rockets: self.rider.rockets,
             shell_held: self.rider.shell_held,
+            edge_flips: self.rider.edge_flips,
             ..Rider::default()
         };
     }
@@ -439,6 +450,12 @@ impl Bot {
     /// shell's line on it.
     pub fn shell_held_ticks(&self) -> u32 {
         self.rider.shell_held
+    }
+
+    /// A tank driver's flips between a turn in place and a drive while in
+    /// contact ([`Rider::edge_flips`]).
+    pub fn edge_flips(&self) -> u32 {
+        self.rider.edge_flips
     }
 
     /// On foot with a loaded launcher and an enemy-crewed vehicle in its
@@ -886,6 +903,7 @@ impl Bot {
     /// (coduo-vehicles.md 2, 12).
     fn drive(&mut self, view: &BotView, seat: SeatView, cmd: &mut UserCmd) {
         let r = &mut self.rider;
+        let edge_was = r.edge_turn.take();
         // A new contact's clock starts under the last back-off's.
         if seat.contact_ms < r.backed_contact {
             r.backed_contact = 0;
@@ -907,6 +925,7 @@ impl Bot {
             }
             let there = !hold && to.is_none() && !seat.short;
             r.backing = false;
+            r.turning = false;
             r.stall = 0;
             r.wall_ticks = 0;
             r.idle = if hold { 0 } else { r.idle + 1 };
@@ -988,13 +1007,25 @@ impl Bot {
         } else {
             steer
         };
+        r.turning = seat.tank
+            && off.abs()
+                > if r.turning {
+                    TURN_IN_PLACE_END
+                } else {
+                    TURN_IN_PLACE
+                };
         cmd.forward = if r.backing {
             -127
-        } else if seat.tank && off.abs() > TURN_IN_PLACE {
+        } else if r.turning {
             0
         } else {
             127
         };
+        if seat.tank && seat.contact_ms > 0 {
+            let turn = cmd.forward == 0;
+            r.edge_flips += u32::from(edge_was.is_some_and(|t| t != turn));
+            r.edge_turn = Some(turn);
+        }
         // A teammate in the way: the hull holds rather than run him over,
         // and backs off when he stays (a bot walking the same route).
         if cmd.forward > 0 && seat.crowd.ahead

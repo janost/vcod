@@ -709,6 +709,10 @@ only yardstick.
   `compare.sh` prints them per set, in total and per map, kind and 64-unit
   cell, base against new. A base without `clocks.tsv` gets the totals
   alone. The clocks are information; the merge rule does not read them.
+- `bot_match` (CoD1 and UO) also prints `<map> seed N: edge flips <count>`
+  every match, and `bot_vehicles` an `edge_flips` column: the ticks a tank
+  driver in contact switched between a turn in place and a drive. No
+  script reads them yet.
 - A bot behaviour change reports its before and after on the same seeds,
   map and gametype.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall
