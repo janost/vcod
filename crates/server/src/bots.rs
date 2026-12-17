@@ -58,7 +58,7 @@ pub(crate) use grenade::{
     COOK_MEAN_MS, COOK_MOST_MS, LOB_BODY_GROW, LOB_MISS, LOB_REACH_SLACK, LOB_SLACK, Lob,
     MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, lob, mate_in_blast,
 };
-use grenade::{GRENADE_MIN, GRENADE_RANGE, Stage, ThrowFor};
+use grenade::{GRENADE_MIN, GRENADE_RANGE, ProbedLob, Stage, ThrowFor};
 use menus::WEAPON_MENUS;
 pub(crate) use menus::{WEAPON_MENUS_UO, WeaponMenu, menu_weapons};
 pub(crate) use objective::{
@@ -703,6 +703,8 @@ pub struct Bot {
     throw_at: Option<[f32; 3]>,
     /// Whom a throw under way follows ([`ThrowFor`]).
     throw_for: ThrowFor,
+    /// The last lob the server probed for this bot ([`Bot::kept_lob`]).
+    probed_lob: Option<ProbedLob>,
     /// Grenades let go this game, for `bot_match`.
     throws: u32,
     /// Ticks since an enemy was last in sight: a tactical reload waits on
@@ -912,6 +914,7 @@ impl Bot {
             pin_wait: 0,
             throw_at: None,
             throw_for: ThrowFor::Any,
+            probed_lob: None,
             throws: 0,
             quiet_ticks: 0,
             open_reload: None,

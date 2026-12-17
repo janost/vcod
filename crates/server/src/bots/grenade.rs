@@ -58,10 +58,27 @@ pub(crate) const ROOM_DEPTH: f32 = 64.0;
 /// Whether the body may start a throw: not deployed, on no ladder, under
 /// `THROW_SPEED` and its eye settled.
 pub(super) fn at_rest_to_throw(view: &BotView) -> bool {
-    !view.deployed
-        && !view.on_ladder
-        && view.speed < super::walk::THROW_SPEED
-        && view.eye_settled
+    !view.deployed && !view.on_ladder && view.speed < super::walk::THROW_SPEED && view.eye_settled
+}
+
+/// A probed lob answers again for `LOB_KEEP_MS` while the thrower stays
+/// within `LOB_KEEP_MOVE` of where it was probed from and the target within
+/// `LOB_KEEP_TARGET` ([`Bot::kept_lob`]). A thrower that walks or slows
+/// flew every pitch afresh each tick, the most costly ticks of a fight.
+const LOB_KEEP_MS: i32 = 200;
+const LOB_KEEP_MOVE: f32 = 8.0;
+const LOB_KEEP_TARGET: f32 = 16.0;
+
+/// What a lob was probed for and what it found ([`Bot::keep_lob`]).
+#[derive(Clone, Copy)]
+pub(super) struct ProbedLob {
+    at_ms: i32,
+    from: [f32; 3],
+    target: [f32; 3],
+    weapon: u8,
+    room: bool,
+    under_way: bool,
+    lob: Option<[f32; 2]>,
 }
 
 /// Whom a throw under way goes at ([`Bot::throw_enemy`]).
@@ -146,16 +163,70 @@ pub(super) enum Stage {
 
 impl Bot {
     /// Whether the server should probe [`BotView::lob`] this tick: a throw
-    /// may start, or one is in hand. Before one, only a body at rest
-    /// ([`at_rest_to_throw`]) or a held room's wait reads the answer: a
-    /// fight's strafing thrower flew every pitch each tick for nothing.
+    /// may start, or one is in hand and not yet out. Before one, only a
+    /// body at rest ([`at_rest_to_throw`]) or a held room's wait reads the
+    /// answer: a fight's strafing thrower flew every pitch each tick for
+    /// nothing.
     pub(crate) fn wants_lob(&self, view: &BotView) -> bool {
         self.shoot
             && view.grenade.is_some()
             && self.throw_target(view).is_some()
-            && (!matches!(self.stage, Stage::Wander)
-                || self.grenade_cooldown <= 1
-                    && (at_rest_to_throw(view) || self.room_frag(view).is_some()))
+            && match self.stage {
+                Stage::Wander => {
+                    self.grenade_cooldown <= 1
+                        && (at_rest_to_throw(view) || self.room_frag(view).is_some())
+                }
+                Stage::ToGrenade | Stage::Cook { .. } => true,
+                Stage::BackToRifle { .. } => false,
+            }
+    }
+
+    /// The last probe's answer for a lob of `weapon` at `target` (by a
+    /// room's probe when `room`) at `now`, while it still answers
+    /// ([`LOB_KEEP_MS`]): before a throw only a failed one, so no throw
+    /// starts on a kept lob; with a throw in hand any, but for the release,
+    /// whose lob is always probed afresh.
+    pub(crate) fn kept_lob(
+        &self,
+        view: &BotView,
+        weapon: u8,
+        target: [f32; 3],
+        room: bool,
+        now: i32,
+    ) -> Option<Option<[f32; 2]>> {
+        let k = self.probed_lob?;
+        let under_way = !matches!(self.stage, Stage::Wander);
+        let release = matches!(self.stage, Stage::Cook { left, .. } if left <= 1);
+        (k.under_way == under_way
+            && (under_way || k.lob.is_none())
+            && !release
+            && k.weapon == weapon
+            && k.room == room
+            && (0..LOB_KEEP_MS).contains(&(now - k.at_ms))
+            && dist_sq(view.origin, k.from) <= LOB_KEEP_MOVE * LOB_KEEP_MOVE
+            && dist_sq(target, k.target) <= LOB_KEEP_TARGET * LOB_KEEP_TARGET)
+            .then_some(k.lob)
+    }
+
+    /// Records a probe's answer `lob` for [`Bot::kept_lob`].
+    pub(crate) fn keep_lob(
+        &mut self,
+        view: &BotView,
+        weapon: u8,
+        target: [f32; 3],
+        room: bool,
+        now: i32,
+        lob: Option<[f32; 2]>,
+    ) {
+        self.probed_lob = Some(ProbedLob {
+            at_ms: now,
+            from: view.origin,
+            target,
+            weapon,
+            room,
+            under_way: !matches!(self.stage, Stage::Wander),
+            lob,
+        });
     }
 
     /// What a throw goes at: a turned-away throw's spot `AWAY_REACH` off
@@ -1025,7 +1096,8 @@ mod tests {
     }
 
     /// Before a throw only a body at rest may start one, so a running bot
-    /// asks for no lob; with a frag in hand it asks whatever its pace.
+    /// asks for no lob; with a frag in hand it asks whatever its pace, and
+    /// once the frag is out no more.
     #[test]
     fn only_a_bot_that_may_throw_asks_for_a_lob() {
         let mut v = view();
@@ -1051,6 +1123,46 @@ mod tests {
         assert!(matches!(bot.stage, Stage::ToGrenade));
         v.speed = 190.0;
         assert!(bot.wants_lob(&v), "a throw under way stopped asking");
+        bot.stage = Stage::BackToRifle { weapon: 10 };
+        assert!(!bot.wants_lob(&v), "a bot whose frag is out asked");
+    }
+
+    /// Before a throw a failed probe answers again for a few ticks while
+    /// the thrower and the target stay put, a found one never; with a frag
+    /// in hand either does, but the release is probed afresh.
+    #[test]
+    fn a_probed_lob_answers_again_only_for_a_near_still_ask() {
+        let v = view();
+        let at = [400.0, 0.0, 40.0];
+        let mut bot = Bot::new("allies", true, 1);
+        let kept = |bot: &Bot, v: &BotView, at, now| bot.kept_lob(v, 6, at, false, now);
+        assert_eq!(kept(&bot, &v, at, 0), None);
+        bot.keep_lob(&v, 6, at, false, 0, None);
+        assert_eq!(kept(&bot, &v, at, 150), Some(None));
+        assert_eq!(kept(&bot, &v, at, LOB_KEEP_MS), None, "kept too long");
+        assert_eq!(bot.kept_lob(&v, 7, at, false, 50), None, "another grenade");
+        assert_eq!(bot.kept_lob(&v, 6, at, true, 50), None, "a room's probe");
+        let mut moved = v.clone();
+        moved.origin[0] += LOB_KEEP_MOVE + 1.0;
+        assert_eq!(kept(&bot, &moved, at, 50), None, "the thrower moved");
+        let away = [at[0], at[1] + LOB_KEEP_TARGET + 1.0, at[2]];
+        assert_eq!(kept(&bot, &v, away, 50), None, "the target moved");
+
+        let lob = Some([-10.0, 0.0]);
+        bot.keep_lob(&v, 6, at, false, 0, lob);
+        assert_eq!(
+            kept(&bot, &v, at, 50),
+            None,
+            "a throw started on a kept lob"
+        );
+        bot.stage = Stage::ToGrenade;
+        assert_eq!(kept(&bot, &v, at, 50), None, "the stage's first ask");
+        bot.keep_lob(&v, 6, at, false, 0, lob);
+        assert_eq!(kept(&bot, &v, at, 50), Some(lob));
+        bot.stage = Stage::Cook { left: 2, spoon: 0 };
+        assert_eq!(kept(&bot, &v, at, 50), Some(lob));
+        bot.stage = Stage::Cook { left: 1, spoon: 0 };
+        assert_eq!(kept(&bot, &v, at, 50), None, "the release");
     }
 
     /// No clear lob at the enemy (a wall, a ceiling or a body in the way):
