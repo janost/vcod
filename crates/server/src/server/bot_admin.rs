@@ -412,6 +412,7 @@ impl Server {
             format!("bot{}", slot + 1)
         };
         bot.name = name.clone();
+        bot.slot = slot;
         bot.skill = crate::bots::Skill::at(
             level.unwrap_or(s.skill),
             crate::bots::dither_seed(slot, &name),

@@ -54,12 +54,12 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=`, `PLANT=` and
-//! `PUSH=` turn on rules that are off by default; `POSTS=`, `DUCK=`,
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=`, `PLANT=`, `PUSH=`
+//! and `QUIET=` turn on rules that are off by default; `POSTS=`, `DUCK=`,
 //! `PATROL=`, `STEPS=` and `FOLLOW=` are on unless set to `none` (`STEPS=`
 //! and `FOLLOW=` are off on CoD4 unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
-//! alone. `QUIET=` is declared and read by no bot yet.
+//! alone.
 //! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
 //! by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead of by team.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
@@ -449,7 +449,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "QUIET",
         "off",
         Kind::Arm,
-        "off unless set; no bot reads it yet",
+        "S&D attackers crouch the last stretch to a site, with no step sound; off unless set",
     ),
     (
         "PUSH_ENTRY",
@@ -1175,15 +1175,16 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms set only when given (`EYES=`, `RETAKE=`, `PLANT=` and `PUSH=`
-/// off by default, `FOLLOW=` on but off on CoD4), and the brain flag each
+/// The arms set only when given (`EYES=`, `RETAKE=`, `PLANT=`, `PUSH=` and
+/// `QUIET=` off by default, `FOLLOW=` on but off on CoD4), and the brain flag each
 /// sets on CoD2 and CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 5] = [
+const OFF_ARMS: [(&str, SetFlag); 6] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
     ("RETAKE", |b, on| b.retake = on),
     ("PLANT", |b, on| b.plant_watch = on),
     ("PUSH", |b, on| b.push = on),
+    ("QUIET", |b, on| b.quiet = on),
 ];
 
 /// `PUSH=`'s parts as `value` gives them: the held entry and the pre-aim,
@@ -3916,8 +3917,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 retake,
                 plant,
                 push,
-                // Declared, read by no bot yet.
-                ..,
+                quiet,
             ] = o.arms;
             if cover != Arm::All {
                 sv.test_bot_cover(slot, cover.on(team, seed));
@@ -4010,6 +4010,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("PUSH") {
                 let (entry, aim) = push_parts(|k| knob(k).ok());
                 sv.test_bot_push(slot, push.on(team, seed), entry, aim);
+            }
+            // The quiet last stretch to a site, off until its flip.
+            if given("QUIET") {
+                sv.test_bot_quiet(slot, quiet.on(team, seed));
             }
             // The cover deal, the near-miss reaction, patrol and hearing
             // steps: on unless set.
@@ -5872,8 +5876,8 @@ mod cod2 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=` and `PUSH=`, set only when
-            // given; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=` and `QUIET=`, set
+            // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -7237,8 +7241,8 @@ mod cod4 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=` and `PUSH=`, set only when
-            // given; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=` and `QUIET=`, set
+            // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }

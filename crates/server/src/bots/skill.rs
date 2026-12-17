@@ -143,6 +143,8 @@ impl Skill {
             noise_turn_ticks: n(a.noise_turn_ticks, b.noise_turn_ticks),
             // Rounded, not dithered: no draw moves.
             spot_base: f(f32::from(a.spot_base), f32::from(b.spot_base)).round() as u16,
+            // A float, added last: no integer field's draw moves.
+            quiet_in: f(a.quiet_in, b.quiet_in),
         }
     }
 
@@ -177,6 +179,7 @@ impl Skill {
                 open_reload: 0.5,
                 noise_turn_ticks: 8,
                 spot_base: 100,
+                quiet_in: super::QUIET_IN[0],
                 ..Skill::default()
             },
             1 => Skill::default(),
@@ -201,6 +204,7 @@ impl Skill {
                 fov_deg: 140.0,
                 walk_turn_deg: 30.0,
                 spot_base: 200,
+                quiet_in: super::QUIET_IN[2],
                 ..Skill::default()
             },
             _ => Skill {
@@ -224,6 +228,7 @@ impl Skill {
                 fov_deg: 160.0,
                 walk_turn_deg: 36.0,
                 spot_base: 250,
+                quiet_in: super::QUIET_IN[3],
                 ..Skill::default()
             },
         }
@@ -316,6 +321,20 @@ mod tests {
             .map(|s| Skill::at(1.5, dither_seed(s, "bot")).reaction_min)
             .collect();
         assert!(seen.len() > 1);
+    }
+
+    /// `quiet_in` came last and as a float: the first three dithered
+    /// fields draw as they did before it, pinned at master's values.
+    #[test]
+    fn quiet_in_is_added_last() {
+        let got: Vec<(u32, u32, u32)> = [0, 7, 0xdead_beef]
+            .into_iter()
+            .map(|who| {
+                let s = Skill::at(1.5, who);
+                (s.reaction_min, s.reaction_spread, s.forget_ticks)
+            })
+            .collect();
+        assert_eq!(got, [(3, 4, 25), (3, 4, 25), (4, 4, 25)]);
     }
 
     #[test]
