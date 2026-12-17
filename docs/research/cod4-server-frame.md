@@ -1702,3 +1702,93 @@ moves when a fit is tested or when a route lands. The vehicles' collmaps
 carry no contents the fit's mask reads (`CONTENTS_COLLMAP`), so a fit
 should not depend on its tick except under a posed mover; the digests
 would have to show it.
+
+### 15.4 The fits at the level's start
+
+Where the graph is built on the tick, the warm pass takes every missing
+fit at once on the bots' threads (`warm_hull_fits`,
+`bots::driver::par::map`) when the graph lands, after a link change, and
+when a vehicle of a new size spawns, in place of 600 tests a tick. A
+graph that lands in the background is filled over ticks instead (below).
+In `bot_match` the graph is built on the tick and lands on tick 0, which
+`TICKSTATS` leaves out. Section 15's runs, seeds 1 to 10, M instructions
+a tick, mean / p99 / max, before and after. VERIFIED (the dumps):
+
+| phase | ticks | before | after |
+|---|---|---|---|
+| `head/bots` | 1 to 899 | 94.4 / 208.8 / 1492.6 | 82.6 / 144.8 / 369.7 |
+| `head/bots` | 900 on | 64.8 / 132.2 / 253.5 | 64.8 / 132.8 / 254.8 |
+| `goal/drive` | 1 to 899 | 6.5 / 98.0 / 1219.4 | 1.7 / 41.1 / 125.5 |
+| `bots/nav tick` | 1 to 899 | 7.1 / 11.9 / 29.7 | 0.1 / 2.4 / 7.4 |
+
+The pass's wall time on each UO map with vehicles, `tdm`, 4 threads / 1
+thread, on a box running other jobs. VERIFIED (an instrumented build's
+timer):
+
+| map | nodes | tests | ms |
+|---|---|---|---|
+| mp_berlin | 17 758 | 53 274 | 131 / 169 |
+| mp_cassino | 8 494 | 25 482 | 87 / 70 |
+| mp_foy | 62 259 | 373 554 | 242 / 824 |
+| mp_italy | 83 285 | 499 710 | 452 / 789 |
+| mp_kharkov | 41 019 | 287 133 | 193 / 554 |
+| mp_kursk | 65 985 | 461 895 | 260 / 930 |
+| mp_ponyri | 59 054 | 413 378 | 419 / 585 |
+| mp_rhinevalley | 146 183 | 877 098 | 932 / 944 |
+| mp_uo_stanjel | 8 645 | 25 935 | 75 / 105 |
+| mp_uo_harbor | 27 560 | 165 360 | 182 / 292 |
+
+mp_rhinevalley's pass took 210 ms on 4 threads on a quieter box.
+VERIFIED (the same timer).
+
+A server that builds the graph in the background
+(`build_nav_in_background`, `vcod-server`'s default) must not hold a
+frame for the pass. There `HullFits::warm_off_tick` looks up 16 384 fits
+a tick and sends the missing ones to a thread of their own, which tests
+them over a copy of the collision; each tick files the answers that came
+back. A relink or a new graph drops the thread and the answers still out,
+and the pass starts over. A plan runs the tests it finds missing until the
+pass ends. The copy does not follow the poses movers take after it is
+made, so under a moving submodel a fit can answer otherwise than the
+per-tick pass, which tested the world of its tick. A thread that dies
+ends the pass for that graph, and its plans take their own tests.
+INFERRED (the code).
+
+`vcod-server mp_rhinevalley --mod-dir uo --gametype dom --bots 60`,
+`VCOD_TICK_PROFILE_MS=25`, 150 s, on a box running other jobs: the
+slowest frame, run time (wall time), from the graph's landing to 20 s
+after it, with the graph built (cold) or read off the disk cache (warm).
+VERIFIED (the logs):
+
+| build | cold | warm | the slowest frame's cost |
+|---|---|---|---|
+| the per-tick pass (before) | 116 (117) ms | 104 (128) ms | `goal/drive`, a plan's own tests |
+| the whole pass on the tick | 346 (349) ms | 342 (424) ms | `bots/nav tick`, the pass |
+| the pass off the tick | 51 (79) ms | 59 (61) ms | `goal/drive`; `map_restart` |
+
+A fit taken early answers as one taken later unless the world under its
+box changed in between in a way the cache does not drop. An instrumented
+build re-tested every fit a plan read against the world of that tick.
+VERIFIED (its logs):
+
+- `dom` on mp_rhinevalley (seed 1, 60 bots) and on `obj.domuo`'s maps,
+  `tdm` on mp_kharkov, mp_cassino, mp_foy, mp_kursk, mp_ponyri and
+  mp_italy (seeds 1 to 3): no fit differed, no submodel was posed and no
+  world copy was linked.
+- `bas` on the five stock `bas` maps (seed 1, 4 bots, 38 000 ticks): 598
+  fits read blocked while the test found them clear, each beside a
+  submodel unlinked since the fit was taken (a destroyed base's pieces).
+  `HullFits::relink` drops the fits within a toggled model's lump 27
+  bounds, which are relative to its entity's origin
+  (`bsp-ibsp59-format.md`, lump 27), so it misses a
+  brushmodel placed by an origin. The bases fall minutes into a round,
+  after the old pass had taken every fit, so both passes keep the same
+  fits.
+
+`DIGEST=1` lines before and after are equal on the 10 mp_rhinevalley
+runs above, on seeds 1 to 3 of 1.1 mp_carentan, UO mp_arnhem, CoD2
+mp_toujane and CoD4 mp_crash `sd` at 60 bots, and on seeds 1 to 3 of
+every UO measurement set (`arnhem32`, `arnhem160`, `cassino`,
+`cassinor`, `kharkov`, `rocketuo`, `carentanre`, `bas_rounds`,
+`rf_bas`, `obj.domuo`, `obj.hquo`, `sd.uo`, `crowd.uo`: 75 lines; the
+three `vehicles` rows match too). VERIFIED (the runs' logs).
