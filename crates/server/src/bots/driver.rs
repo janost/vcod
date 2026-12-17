@@ -2075,6 +2075,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     }
     deal_posts(w, &mut views, &teams, heard, &on_side);
     deal_push(w, &mut views, &teams);
+    deal_hearing(&w.driver().bots, &mut views, &teams, &on_side);
     // A `ctf` carrier's escorts, and the edges near the enemies his side
     // saw of late, which his plan pays more on.
     let danger = if views
@@ -2798,6 +2799,29 @@ fn deal_retake<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[
     retake_over(w, &mut d, &mut kept, None, views, teams);
     d.retakes = kept;
     *w.driver_mut() = d;
+}
+
+/// [`BotView::enemy_hears`] for every bot: a client playing on the other
+/// side is a human, who hears every step, or a bot with `Bot::steps` on.
+/// Who plays on a side is the scoreboard's, not where they stand.
+fn deal_hearing(
+    bots: &BTreeMap<usize, Bot>,
+    views: &mut [(usize, BotView)],
+    teams: &[i32],
+    on_side: &OnSide,
+) {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    let hears = |side: i32| {
+        (on_side.iter()).any(|&(s, t, _)| t == side && bots.get(&s).is_none_or(|b| b.steps))
+    };
+    let (axis, allies) = (hears(TEAM_AXIS), hears(TEAM_ALLIES));
+    for (s, v) in views.iter_mut() {
+        v.enemy_hears = match teams.get(*s) {
+            Some(&TEAM_AXIS) => allies,
+            Some(&TEAM_ALLIES) => axis,
+            _ => false,
+        };
+    }
 }
 
 /// The attackers' push ([`push`]), after the posts dealt the lanes: a
@@ -6016,6 +6040,50 @@ mod tests {
         // With no bot the sound is drained and dropped.
         d.bots.clear();
         assert!(d.objective_noises(vec![([0.0; 3], 3)]).is_empty());
+    }
+
+    /// A human on the other side hears every step: with every enemy bot's
+    /// step look off, an attacker's `enemy_hears` comes on with him, and
+    /// its quiet move runs. An enemy bot hearing steps turns it on too.
+    #[test]
+    fn a_human_enemy_turns_the_quiet_move_on() {
+        let mut bots = BTreeMap::new();
+        let mut deaf = Bot::new("axis", true, 1);
+        deaf.steps = false;
+        bots.insert(5, deaf);
+        let mut attacker = Bot::new("allies", true, 1);
+        (
+            attacker.quiet,
+            attacker.skill.quiet_in,
+            attacker.unseen_ticks,
+        ) = (true, 1.0, 1000);
+        bots.insert(6, attacker);
+        let teams = [0, TEAM_AXIS, 0, 0, 0, TEAM_AXIS, TEAM_ALLIES];
+        let mut v = crate::bots::tests::sd_view(crate::bots::ObjRole::Attack);
+        (v.origin, v.view) = ([-550.0, 0.0, 64.0], [0.0; 3]);
+        (v.waypoint, v.speed) = (Some([0.0, 0.0, 64.0]), vcod_common::pmove::SPEED_RUN);
+        let mut views = vec![(6, v)];
+        let mut on_side = vec![(5, TEAM_AXIS, [0.0; 3]), (6, TEAM_ALLIES, [0.0; 3])];
+        let hears = |bots: &BTreeMap<usize, Bot>, on_side: &OnSide, views: &mut Vec<_>| {
+            deal_hearing(bots, views, &teams, on_side);
+            views[0].1.enemy_hears
+        };
+        assert!(!hears(&bots, &on_side, &mut views), "bots that hear none");
+        let crouch = |bots: &mut BTreeMap<usize, Bot>, v: &BotView| {
+            let cmd = bots.get_mut(&6).unwrap().think(v);
+            cmd.wbuttons & vcod_common::net::msg::WBUTTON_CROUCH != 0
+        };
+        assert!(!crouch(&mut bots, &views[0].1));
+        on_side.push((1, TEAM_AXIS, [0.0; 3]));
+        assert!(hears(&bots, &on_side, &mut views), "a human");
+        assert!(crouch(&mut bots, &views[0].1));
+        on_side.pop();
+        bots.get_mut(&5).unwrap().steps = true;
+        assert!(hears(&bots, &on_side, &mut views), "a bot hearing steps");
+        // A human on the attacker's own side hears none of its steps.
+        bots.get_mut(&5).unwrap().steps = false;
+        on_side.push((1, TEAM_ALLIES, [0.0; 3]));
+        assert!(!hears(&bots, &on_side, &mut views), "a teammate");
     }
 
     /// `test_heard_steps` keeps the steps an enemy bot hearing steps has

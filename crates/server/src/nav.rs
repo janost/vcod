@@ -18,6 +18,9 @@ use vcod_common::pmove::{FallHeights, MoveRules, PlayerState};
 mod disk;
 pub use disk::set_dir as set_disk_cache;
 
+/// [`NavGraph`]'s nodes by grid column.
+type Columns = vcod_gsc::fxhash::FxHashMap<(i32, i32), Vec<u32>>;
+
 mod build;
 mod cache;
 mod follower;
