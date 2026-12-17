@@ -318,9 +318,9 @@ pub(crate) struct Rider {
     stall_yaw: f32,
     /// The window opened turning in place (no throttle).
     stall_pivot: bool,
-    /// Keyed ticks the hull has spent in contact, and its spot and yaw as
-    /// the contact began.
-    wall_turn: u32,
+    /// Keyed ticks a tank has spent in contact, and its spot and yaw as the
+    /// contact began.
+    wall_ticks: u32,
     wall_from: [f32; 3],
     wall_yaw: f32,
     /// The hull's contact clock as its last back-off ended, ms.
@@ -908,7 +908,7 @@ impl Bot {
             let there = !hold && to.is_none() && !seat.short;
             r.backing = false;
             r.stall = 0;
-            r.wall_turn = 0;
+            r.wall_ticks = 0;
             r.idle = if hold { 0 } else { r.idle + 1 };
             // Ground made counts from where a hold left the hull: from an
             // older spot, the way back across it after a fight read as
@@ -1004,7 +1004,7 @@ impl Bot {
             cmd.forward = 0;
             cmd.right = 0;
             r.stall = 0;
-            r.wall_turn = 0;
+            r.wall_ticks = 0;
             r.blocked += 1;
             // Backed off straight, or rolled on when somebody stands behind
             // too: a turn in place held by a teammate at its back corner.
@@ -1052,19 +1052,16 @@ impl Bot {
                 yaw_diff(seat.yaw, r.stall_yaw).abs() < STALL_TURN
             }
         };
-        // In contact the hull is judged on its contact ticks too, whatever
-        // the keys: the window it opened in counts the free swing before the
-        // hull struck, and a tank whose turn a wall held flipped between
-        // turning and driving into it at `TURN_IN_PLACE`, restarting each
-        // window, and waited out 2.5 s of contact.
-        let walled = keyed && seat.contact_ms > 0;
-        if r.wall_turn == 0 {
+        // A tank in contact is judged over its contact ticks whatever the
+        // keys: a key flip at `TURN_IN_PLACE` restarted both other windows.
+        let walled = seat.tank && keyed && seat.contact_ms > 0;
+        if r.wall_ticks == 0 {
             r.wall_from = seat.origin;
             r.wall_yaw = seat.yaw;
         }
-        r.wall_turn = if walled { r.wall_turn + 1 } else { 0 };
-        let wedged = r.wall_turn >= STALL_TICKS && {
-            r.wall_turn = 0;
+        r.wall_ticks = if walled { r.wall_ticks + 1 } else { 0 };
+        let wedged = r.wall_ticks >= STALL_TICKS && {
+            r.wall_ticks = 0;
             yaw_diff(seat.yaw, r.wall_yaw).abs() < STALL_TURN
                 && super::dist_sq(seat.origin, r.wall_from) < STALL_DIST * STALL_DIST
         };
@@ -1075,12 +1072,12 @@ impl Bot {
         // A turn blocked again after a back-off that made no ground, in
         // contact all along: the hull is wedged front and back, and its
         // riders sat on to the 5 s of contact that gets them out.
-        if (wedged || stalled && pivot) && r.backed_nowhere {
+        if pivot && (wedged || stalled) && r.backed_nowhere {
             r.leaving = true;
         }
         if stalled || wedged || pressed {
             r.stall = 0;
-            r.wall_turn = 0;
+            r.wall_ticks = 0;
             r.stalls += 1;
             r.reverse = REVERSE_TICKS;
             r.reverse_from = seat.origin;
