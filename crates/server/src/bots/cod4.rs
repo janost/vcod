@@ -1140,6 +1140,7 @@ impl Cod4Bots {
             // timer moves to it (0x8063c2a), and the throw goes through 17
             // (`GRENADE_THROW`, 0x8064b81).
             grenade_ready: ps.weapon_state == weap::state::GRENADE_HELD,
+            grenade_leaving: ps.weapon_state == weap::state::GRENADE_THROW,
             frag_near,
             frag_wait,
             stand_room: true,
