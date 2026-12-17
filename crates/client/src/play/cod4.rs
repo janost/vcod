@@ -993,7 +993,9 @@ impl Cod4Session {
     /// `mp_QuickMessage` (iw3mp.exe 0x42ac90): in a live game, with the
     /// client's own view (`otherFlags` 4, the snapshot's `ps` +0x14), the
     /// `quickmessage` menu opens over the others; its scripts' answers sent.
-    /// False when the command did nothing.
+    /// False when the gates before the menus refused it; true once it
+    /// reached them, a full screen menu's refusal included (retail consumes
+    /// the command there too).
     pub fn open_quick_message(&mut self) -> bool {
         let own_view = self.level_snapshot().is_some_and(|s| {
             s.ps.word(vcod_cod4::ps_word!("otherFlags")) & vcod_cod4::pmove::POF_PLAYER != 0

@@ -420,9 +420,10 @@ impl ScriptMenus {
 
     /// `mp_QuickMessage` (iw3mp.exe 0x54b110): every menu closes and
     /// `quickmessage` opens, its `onOpen` setting `cl_bypassMouseInput`.
-    /// Nothing happens while a full screen menu is up (0x5543b0 reads each
+    /// Nothing opens while a full screen menu is up (0x5543b0 reads each
     /// open menu's `fullScreen`, +160). The console lines and responses the
-    /// scripts ran.
+    /// scripts ran. The 0x934e74 gate (a flag `CL_WritePacket` reads too) is
+    /// not modelled.
     pub fn open_quick_message(&mut self, gs: &Gamestate) -> Vec<String> {
         let fullscreen = self
             .open
@@ -437,15 +438,21 @@ impl ScriptMenus {
         out
     }
 
-    /// Whether the open menu has set `cl_bypassMouseInput` (the quick
-    /// message menus): the mouse stays on the view and only the menu's
-    /// `execKey`s and Esc reach it. Read off the menu's `onOpen` and `onClose`
-    /// (`common_mp`'s `quickmessage`).
+    /// Whether the open menu is one whose `onOpen` sets
+    /// `cl_bypassMouseInput` 1 (the quick message menus): the mouse stays
+    /// on the view and only the menu's `execKey`s and Esc reach it. Read off
+    /// the open menu, not the dvar, so a close that skips `onClose` (the
+    /// server's `t`, `u`) leaves nothing behind.
     pub fn bypass_mouse(&self) -> bool {
-        self.open.is_some()
-            && self
-                .dvar("cl_bypassMouseInput")
-                .is_some_and(|v| menuexp::atoi(&v) == 1)
+        self.open
+            .as_ref()
+            .and_then(|o| o.layout.as_ref())
+            .is_some_and(|l| {
+                l.on_open.iter().any(|c| {
+                    matches!(c, Cmd::SetDvar(d, v)
+                        if d.eq_ignore_ascii_case("cl_bypassMouseInput") && menuexp::atoi(v) == 1)
+                })
+            })
     }
 
     /// The menu at slot `n` opens.

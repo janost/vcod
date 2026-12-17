@@ -1396,6 +1396,14 @@ mod tests {
         assert_eq!(out, ["mr 16 4 1"]);
         assert!(m.open().is_none());
         assert!(!m.bypass_mouse());
+        // a server close or open skips `onClose`; the bypass goes with the menu
+        m.open_quick_message(&gs);
+        assert!(m.bypass_mouse());
+        m.command(b"u", &gs);
+        assert!(!m.bypass_mouse());
+        m.open_quick_message(&gs);
+        m.open_by_name("class", &gs);
+        assert!(!m.bypass_mouse());
         // Esc closes it
         m.open_quick_message(&gs);
         m.key(MenuKey::Escape, &gs, &mut out);
