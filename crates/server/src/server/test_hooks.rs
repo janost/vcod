@@ -812,6 +812,12 @@ impl Server {
         }
     }
 
+    /// Test-facing: the leader a bot escorts after his "Follow me", if any.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_escorting(&self, slot: usize) -> Option<usize> {
+        self.game.module.driver.escorting(slot)
+    }
+
     /// Test-facing: an attacker's planter cover and post-plant guards on or
     /// off for one bot (`Bot::plant_watch`).
     #[cfg(any(test, feature = "testing"))]

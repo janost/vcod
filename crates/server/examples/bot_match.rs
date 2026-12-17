@@ -54,10 +54,10 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `FOLLOW=`, `RETAKE=` and
-//! `PLANT=` turn on rules that are off by default; `POSTS=`, `DUCK=`,
-//! `PATROL=` and `STEPS=` are on unless set to `none` (`STEPS=` is off on
-//! CoD4 unless set). `PUSH=` and `QUIET=`, and `PUSH=`'s parts
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=` and `PLANT=` turn
+//! on rules that are off by default; `POSTS=`, `DUCK=`, `PATROL=`, `STEPS=`
+//! and `FOLLOW=` are on unless set to `none` (`STEPS=` and `FOLLOW=` are
+//! off on CoD4 unless set). `PUSH=` and `QUIET=`, and `PUSH=`'s parts
 //! `PUSH_ENTRY=` and `PUSH_AIM=`, are declared and read by no bot yet.
 //! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
 //! by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead of by team.
@@ -422,9 +422,9 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ),
     (
         "FOLLOW",
-        "off",
+        "all",
         Kind::Arm,
-        "bots answer a player's \"Follow me\"; off unless set",
+        "bots answer a player's \"Follow me\"; off on CoD4 unless set",
     ),
     (
         "RETAKE",
@@ -1174,8 +1174,9 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms off by default until their flip, and the brain flag each sets
-/// on CoD2 and CoD4. CoD1 sets them through its test hooks.
+/// The arms set only when given (`EYES=`, `RETAKE=` and `PLANT=` off by
+/// default, `FOLLOW=` on but off on CoD4), and the brain flag each sets on
+/// CoD2 and CoD4. CoD1 sets them through its test hooks.
 const OFF_ARMS: [(&str, SetFlag); 4] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
@@ -3978,7 +3979,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("EYES") {
                 sv.test_bot_eyes(slot, eyes.on(team, seed));
             }
-            // Answering a player's "Follow me", off until its flip.
+            // Answering a player's "Follow me", on unless set.
             if given("FOLLOW") {
                 sv.test_bot_follow(slot, follow.on(team, seed));
             }
@@ -5851,7 +5852,8 @@ mod cod2 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=` and `RETAKE=`, off until their flip; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=` and `PLANT=`, set only when given; arms as
+            // `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -7215,7 +7217,8 @@ mod cod4 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=` and `RETAKE=`, off until their flip; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=` and `PLANT=`, set only when given; arms as
+            // `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -7833,17 +7836,22 @@ mod tests {
     /// unless given. Given, CoD2's and CoD4's bots take `EYES=` by side:
     /// `alt` takes axis on an odd seed, and an even slot is allies' in `dm`.
     #[test]
-    fn steps_and_eyes_turn_their_arms_on() {
+    fn steps_eyes_and_follow_turn_their_arms_on() {
         use super::{ARMS, Arm, FEATURES, KNOBS, MatchArms};
         use std::collections::BTreeMap;
         use vcod_server::bots::Bot;
-        for (k, f, default) in [("STEPS", "steps", "all"), ("EYES", "eyes", "off")] {
+        for (k, f, default) in [
+            ("STEPS", "steps", "all"),
+            ("EYES", "eyes", "off"),
+            ("FOLLOW", "follow", "all"),
+        ] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], f);
             assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == default));
             assert!(parse(&[&format!("{k}=all")]).is_ok() && parse(&[&format!("{k}=alt")]).is_ok());
         }
         assert!(Bot::new("axis", true, 1).steps, "steps on by default");
+        assert!(Bot::new("axis", true, 1).follow, "follow on by default");
         // CoD1: the arm `Opts::arms` holds, applied once given.
         let all = Arm::given(Some("all")).unwrap();
         assert!(["axis", "allies", "none"].iter().all(|t| all.on(t, 1)));
@@ -7871,6 +7879,12 @@ mod tests {
         let mut b = bots();
         arms(&[("EYES", "allies")]).apply(b.iter_mut(), true, 3);
         assert_eq!(flags(&b), [false, true], "dm: an even slot is allies'");
+        let follows = |b: &BTreeMap<usize, Bot>| b.values().map(|b| b.follow).collect::<Vec<_>>();
+        let mut b = bots();
+        arms(&[]).apply(b.iter_mut(), false, 1);
+        assert_eq!(follows(&b), [true; 2], "`FOLLOW=` on unless set");
+        arms(&[("FOLLOW", "none")]).apply(b.iter_mut(), false, 1);
+        assert_eq!(follows(&b), [false; 2]);
     }
 
     /// CoD2's and CoD4's `sight` keys equal CoD1's arm keys (`Opts::arm`
@@ -8624,7 +8638,7 @@ mod sd_roles {
     fn the_new_arms_parse_and_default_off() {
         use super::{ARMS, FEATURES, KNOBS, parse_args};
         let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
-        for k in ["FOLLOW", "RETAKE", "PLANT", "PUSH", "QUIET"] {
+        for k in ["RETAKE", "PLANT", "PUSH", "QUIET"] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
             assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == "off"), "{k}");
