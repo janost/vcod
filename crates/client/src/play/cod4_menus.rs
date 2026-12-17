@@ -418,6 +418,36 @@ impl ScriptMenus {
         out
     }
 
+    /// `mp_QuickMessage` (iw3mp.exe 0x54b110): every menu closes and
+    /// `quickmessage` opens, its `onOpen` setting `cl_bypassMouseInput`.
+    /// Nothing happens while a full screen menu is up (0x5543b0 reads each
+    /// open menu's `fullScreen`, +160). The console lines and responses the
+    /// scripts ran.
+    pub fn open_quick_message(&mut self, gs: &Gamestate) -> Vec<String> {
+        let fullscreen = self
+            .open
+            .iter()
+            .chain(&self.below)
+            .any(|o| o.layout.as_ref().is_some_and(|l| l.fullscreen));
+        if fullscreen {
+            return Vec::new();
+        }
+        let mut out = self.close_all(gs);
+        out.extend(self.open_by_name("quickmessage", gs));
+        out
+    }
+
+    /// Whether the open menu has set `cl_bypassMouseInput` (the quick
+    /// message menus): the mouse stays on the view and only the menu's
+    /// `execKey`s and Esc reach it. Read off the menu's `onOpen` and `onClose`
+    /// (`common_mp`'s `quickmessage`).
+    pub fn bypass_mouse(&self) -> bool {
+        self.open.is_some()
+            && self
+                .dvar("cl_bypassMouseInput")
+                .is_some_and(|v| menuexp::atoi(&v) == 1)
+    }
+
     /// The menu at slot `n` opens.
     fn show(&mut self, n: u16, gs: &Gamestate, out: &mut Vec<String>) {
         let name = menu_name(gs, n);

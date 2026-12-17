@@ -990,6 +990,26 @@ impl Cod4Session {
         }
     }
 
+    /// `mp_QuickMessage` (iw3mp.exe 0x42ac90): in a live game, with the
+    /// client's own view (`otherFlags` 4, the snapshot's `ps` +0x14), the
+    /// `quickmessage` menu opens over the others; its scripts' answers sent.
+    /// False when the command did nothing.
+    pub fn open_quick_message(&mut self) -> bool {
+        let own_view = self.level_snapshot().is_some_and(|s| {
+            s.ps.word(vcod_cod4::ps_word!("otherFlags")) & vcod_cod4::pmove::POF_PLAYER != 0
+        });
+        if !self.is_live() || !own_view {
+            return false;
+        }
+        let Some(gs) = &source_client(&self.source).gamestate else {
+            return false;
+        };
+        for a in self.menus.open_quick_message(gs) {
+            self.command(&a);
+        }
+        true
+    }
+
     /// A key in the open script menu, its answers sent; false when the
     /// menu does nothing with it (or none is up).
     pub fn menu_key(&mut self, key: crate::play::cod4_menus::MenuKey) -> bool {

@@ -1359,6 +1359,50 @@ mod tests {
         assert_eq!(m.escape(&gs), ["mr 16 14 back"]);
     }
 
+    /// `mp_QuickMessage` on the stock zones: `quickmessage` opens drawn and
+    /// bypasses the mouse, key 1 leads to `quickcommands`, whose key 1
+    /// answers `1` from the slot the server precached it in, and Esc
+    /// closes. Keys without an `execKey` stay with the binds.
+    #[test]
+    fn cod4_quick_message_leads_to_a_command_response() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let mut hud = Cod4Hud::default();
+        hud.load(&install.root().join("main"), "mp_crash");
+        let (defs, tables) = hud.script_menus().unwrap();
+        let a = hud.menu_assets().unwrap();
+        let mut gs = Gamestate::default();
+        gs.configstrings.insert(1, b"\\sv_serverid\\16".to_vec());
+        for (n, name) in [(3, "quickmessage"), (4, "quickcommands")] {
+            gs.configstrings
+                .insert(CS_SCRIPT_MENUS + n, name.as_bytes().to_vec());
+        }
+        let mut m = ScriptMenus::new(Join::default());
+        m.set_defs(defs.clone(), tables.clone());
+        assert!(m.open_quick_message(&gs).is_empty());
+        let open = m.open().unwrap();
+        assert_eq!(open.name, "quickmessage");
+        assert!(open.layout.is_some(), "quickmessage evaluates");
+        assert!(m.bypass_mouse());
+        let (_, texts) = paint(&m, &a, (640.0, 480.0), 0, false);
+        assert!(texts.iter().any(|(s, _)| s.contains("Quick Message")));
+        let mut out = Vec::new();
+        assert!(!m.key(MenuKey::Char(b'q'), &gs, &mut out), "no execKey");
+        assert!(m.key(MenuKey::Char(b'1'), &gs, &mut out));
+        assert_eq!(m.open().unwrap().name, "quickcommands");
+        assert!(m.bypass_mouse());
+        assert!(m.key(MenuKey::Char(b'1'), &gs, &mut out));
+        assert_eq!(out, ["mr 16 4 1"]);
+        assert!(m.open().is_none());
+        assert!(!m.bypass_mouse());
+        // Esc closes it
+        m.open_quick_message(&gs);
+        m.key(MenuKey::Escape, &gs, &mut out);
+        assert!(m.open().is_none());
+        assert!(!m.bypass_mouse());
+    }
+
     /// The in-game menu as the Esc test opens it, with vcod's stock CoD4
     /// console (cvars and binds) as the host and two players listed.
     fn in_game(hud: &Cod4Hud) -> (ScriptMenus, Gamestate) {
