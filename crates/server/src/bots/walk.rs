@@ -132,15 +132,12 @@ impl Bot {
         self.view_owned = true;
         self.handing_back = false;
         self.openings.end();
-        self.step_turned = false;
     }
 
     pub(super) fn think_wander(&mut self, view: &BotView, mut cmd: UserCmd) -> UserCmd {
         if let Some(cmd) = self.think_objective(view, cmd) {
-            // An objective's look ends a side watch and a step look's
-            // whole-key hand-back.
+            // An objective's look ends a side watch.
             self.openings.end();
-            self.step_turned = false;
             return cmd;
         }
         // A frag goes at an enemy the gun cannot reach ([`Bot::throw_spot`])
@@ -432,10 +429,21 @@ impl Bot {
                 let n = lo + self.rand() as u32 % (hi - lo + 1);
                 self.recall = Some(Recall { look: Some(n), ..r });
             }
+            // On a whole-key game the view stands where whole keys run the
+            // path ([`eyes::octant_look`]).
             let (tp, ty) = aim_angles(view, r.eye);
+            let ty = if view.whole_keys {
+                eyes::octant_look(yaw, ty)
+            } else {
+                ty
+            };
             let look = self.turn_toward(view, [tp, ty]);
             // The path heading relative to the view, counter-clockwise.
-            (forward, cmd.right) = full_keys(yaw_diff(yaw, look[1]).to_radians());
+            (forward, cmd.right) = if view.whole_keys {
+                eyes::whole_keys(yaw, look[1])
+            } else {
+                full_keys(yaw_diff(yaw, look[1]).to_radians())
+            };
             [pitch, yaw] = look;
             recall_look = true;
         }
@@ -475,7 +483,6 @@ impl Bot {
             && !careful
                 .is_some_and(|at| dist_sq(view.origin, at) < CAREFUL_CROUCH * CAREFUL_CROUCH);
         let cap = eyes::glance_cap(self.skill.fov_deg);
-        let mut stepped = false;
         if !recall_look
             && view.enemy.is_none()
             && turn_free
@@ -495,7 +502,6 @@ impl Bot {
             };
             [pitch, yaw] = look;
             recall_look = true;
-            stepped = true;
         }
         // An escort's watch away from its leader's view
         // ([`super::FollowView::watch_yaw`]) under the same gate and rule as
@@ -719,9 +725,11 @@ impl Bot {
         // proved them had. A view an owner let go (a fight, a look at a
         // spot, a throw) comes round the same way (`handing_back`); taken
         // in one tick, the crosshair jumped off the enemy onto the path.
-        // On a mantle edge or a UO or CoD4 sprint leg it takes the heading at once:
-        // pmove offers the climb only to a view on the wall, and turned
-        // keys never start the sprint. Under `RECALL_PACE`, where the recall
+        // On a mantle edge, a UO or CoD4 sprint leg or narrow footing
+        // ([`BotView::narrow`]) it takes the heading at once: pmove offers
+        // the climb only to a view on the wall, turned keys never start the
+        // sprint, and a look under way when the footing turns narrow hands
+        // back on keys that drift the body off a beam. Under `RECALL_PACE`, where the recall
         // look gives way, the hand-back still turns: taken at once from rest,
         // it raised deaths over kills and stalls on the objective sets.
         self.handing_back |= self.view_owned;
@@ -761,7 +769,7 @@ impl Bot {
                     flees,
                 },
             );
-        let path_now = self.handing_back && (view.mantle || sprint_ready);
+        let path_now = self.handing_back && (view.mantle || sprint_ready || view.narrow);
         let plain_run = steering
             && view.on_ground
             && !view.on_ladder
@@ -779,9 +787,9 @@ impl Bot {
         if plain_run && !path_now {
             let want = [pitch, yaw];
             (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
-            // A side watch's, an escort watch's or a step look's hand-back
-            // on a whole-key game keeps the path.
-            if view.whole_keys && (self.openings.turned || self.escort_turned || self.step_turned) {
+            // A hand-back on a whole-key game keeps the path: rekeyed,
+            // (127, -4) went out as a full strafe.
+            if view.whole_keys && self.handing_back {
                 (forward, cmd.right) = eyes::whole_keys(want[1], yaw);
             }
             pitch = self.pitch_turn(view, pitch);
@@ -799,7 +807,6 @@ impl Bot {
         }
         self.openings.turned = watched || (self.openings.turned && self.handing_back);
         self.escort_turned = escorted || (self.escort_turned && self.handing_back);
-        self.step_turned = stepped || (self.step_turned && self.handing_back);
         let walked = [pitch, yaw];
         // On the ground the keys are cut to the graph's pace: its walks ran
         // at 190 units/s, and a light weapon's 215 to 228 flies a run off
@@ -977,7 +984,6 @@ impl Bot {
         if self.view_owned && !(escorted && [pitch, yaw] == walked) {
             self.escort_turned = false;
         }
-        self.step_turned &= !self.view_owned || (stepped && [pitch, yaw] == walked);
         // Only the walk hands its view back: a fight that holds it is not.
         self.handing_back &= !self.view_owned;
         self.path_view = path_need && !self.view_owned;
@@ -1232,10 +1238,12 @@ impl Bot {
     /// Whether the driver feels the footing this tick ([`BotView::narrow`]),
     /// the one reader being the looks that turn a walker's keys off its
     /// path: the recall look, a heard step's, an escort's watch, the side
-    /// watch and a careful walk in. A walker on the ground, off a mantle
+    /// watch and a careful walk in, and the hand-back of any view, which
+    /// takes the path at once there. A walker on the ground, off a mantle
     /// edge, with no enemy in view and one of them to hand; at
-    /// [`RECALL_PACE`] or more but for the walk in, and the step look, the
-    /// escort's watch and the side watch off a sprint leg, as their gate is. A remembered spot counts once the recall look could
+    /// [`RECALL_PACE`] or more but for the walk in and a hand-back, and the
+    /// step look, the escort's watch and the side watch off a sprint leg,
+    /// as their gate is. A remembered spot counts once the recall look could
     /// turn to it this tick, read before [`Self::remember`] runs it down a
     /// tick. Up to eleven point traces.
     pub(crate) fn reads_footing(&self, view: &BotView) -> bool {
@@ -1263,7 +1271,9 @@ impl Bot {
                             || self.eyes
                             || view.follow.is_some()))))
                 || (view.guard_post.is_some_and(|p| p.careful.is_some())
-                    && self.careful(view).is_some()))
+                    && self.careful(view).is_some())
+                || self.view_owned
+                || self.handing_back)
     }
 
     /// The side watch's yaw this tick, unclamped ([`eyes::Openings::update`]):
@@ -3317,37 +3327,68 @@ mod tests {
         }
     }
 
-    /// A fight that takes the view from a whole-key step look ends its
-    /// whole-key hand-back: the walk hands the fight's view back on its own
-    /// keys.
+    /// Thinks `ticks` times for a whole-key walker running north at 9.5
+    /// units a tick, its view following each cmd: every key is whole and
+    /// runs the body within 22.5 of the path, on it exactly where the view
+    /// stands a multiple of 45 off. The view's offsets off the path.
+    fn whole_key_walk(case: &str, bot: &mut Bot, v: &mut BotView, ticks: u32) -> Vec<f32> {
+        (0..ticks)
+            .map(|t| {
+                let cmd = bot.think(v);
+                let (look, way) = look_and_way(&cmd);
+                let at = format!("{case} tick {t}: {cmd:?}");
+                assert!(
+                    [cmd.forward, cmd.right]
+                        .iter()
+                        .all(|k| [-127, 0, 127].contains(k)),
+                    "{at}"
+                );
+                assert!(yaw_diff(way, 90.0).abs() <= eyes::WHOLE_FORWARD_DEG, "{at}");
+                let o = yaw_diff(look, 90.0);
+                if (o / 45.0 - (o / 45.0).round()).abs() < 1e-4 {
+                    assert!(yaw_diff(way, 90.0).abs() < 0.01, "on the path: {at}");
+                }
+                v.view[1] = look;
+                v.origin[1] += 9.5;
+                o
+            })
+            .collect()
+    }
+
+    /// On a whole-key game a view an owner lets go 120 off the path comes
+    /// round on whole keys: rekeyed, (127, -4) went out as a full strafe.
     #[test]
-    fn a_fight_ends_the_step_looks_whole_keys() {
-        let (mut bot, mut v) = walker_hears(30.0, 1);
-        bot.skill.reaction_min = 0;
-        bot.skill.reaction_spread = 0;
-        v.whole_keys = true;
+    fn a_whole_key_hand_back_keeps_the_path() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = view();
         v.waypoint = Some([0.0, 5000.0, 64.0]);
-        for _ in 0..15 {
-            let cmd = bot.think(&v);
-            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
-            v.origin[1] += 9.5;
-            v.step = v.step.map(|s| [s[0], s[1] + 9.5, s[2]]);
-        }
-        assert!(bot.step_turned, "the look holds");
-        let o = v.origin;
-        v.step = None;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [o[0] - 300.0, o[1], 124.0],
-            eye: [o[0] - 300.0, o[1], 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        v.whole_keys = true;
+        v.view[1] = 210.0;
+        bot.view_owned = true;
+        let offs = whole_key_walk("hand-back", &mut bot, &mut v, 12);
+        assert_eq!(offs.last(), Some(&0.0), "back on the path: {offs:?}");
+    }
+
+    /// On a whole-key game the recall look's view stands a multiple of 45
+    /// off the path, the nearest to the spot (135 off for one behind on the
+    /// right), and every key on the way out and there is whole.
+    #[test]
+    fn a_whole_key_recall_look_keeps_the_path() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.recall = Some(Recall {
+            at: [300.0, -300.0, 64.0],
+            eye: [300.0, -300.0, 64.0],
+            ticks: 100,
+            seen: true,
+            look: None,
         });
-        for t in 0..3 {
-            let cmd = bot.think(&v);
-            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
-            assert!(!bot.step_turned, "fight tick {t}");
-        }
+        let mut v = view();
+        v.waypoint = Some([0.0, 5000.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        v.whole_keys = true;
+        let offs = whole_key_walk("recall", &mut bot, &mut v, 30);
+        assert!(offs.iter().any(|o| (o + 135.0).abs() < 0.01), "{offs:?}");
     }
 
     /// The walk's own views keep the step look off: a jump edge, a run
@@ -3447,6 +3488,9 @@ mod tests {
         let mut v = v;
         v.follow = None;
         assert!(!bot.reads_footing(&v), "no leader");
+        let mut bot = bot;
+        bot.handing_back = true;
+        assert!(bot.reads_footing(&v), "a hand-back");
     }
 
     /// No footing is felt where every look refuses: on a mantle edge, nor
@@ -3498,6 +3542,77 @@ mod tests {
         assert_ne!(think(&v).right, 0, "wide footing: turned to the spot");
         v.narrow = true;
         assert_eq!(think(&v).right, 0, "narrow footing keeps the view");
+    }
+
+    /// Walks `bot` north at 9.5 units a tick, its view following each cmd
+    /// and `set` run before each think (1-based tick), until a look turns
+    /// the view off the path on wide ground by more than the walk turns in
+    /// a tick. Then the footing turns narrow and the next think's view
+    /// takes the path at once, the forward key alone: a hand-back on
+    /// rekeyed keys drifts the body off a beam.
+    fn narrow_ends_the_look(
+        case: &str,
+        bot: &mut Bot,
+        v: &mut BotView,
+        set: fn(u32, &mut BotView),
+    ) {
+        let most = bot.skill.walk_turn_deg + 1.0;
+        let turned = (1..=40).any(|t| {
+            set(t, v);
+            let cmd = bot.think(v);
+            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+            v.origin[1] += 9.5;
+            yaw_diff(v.view[1], 90.0).abs() > most
+        });
+        assert!(turned, "{case}: the look turns the view on wide ground");
+        v.narrow = true;
+        let cmd = bot.think(v);
+        let (look, _) = look_and_way(&cmd);
+        assert!(cmd.forward > 0 && cmd.right == 0, "{case}: {cmd:?}");
+        assert!(yaw_diff(look, 90.0).abs() < 0.01, "{case}: {look}");
+    }
+
+    /// Every walker look started on wide ground ends at once where the
+    /// footing turns narrow, and its view comes back on the path's keys.
+    #[test]
+    fn narrow_footing_ends_a_look_under_way() {
+        let (mut bot, mut v) = walker_hears(40.0, 1);
+        narrow_ends_the_look("step", &mut bot, &mut v, |_, _| {});
+        let mut bot = Bot::new("allies", true, 1);
+        bot.recall = Some(Recall {
+            at: [300.0, -300.0, 64.0],
+            eye: [300.0, -300.0, 64.0],
+            ticks: 100,
+            seen: true,
+            look: None,
+        });
+        let mut v = view();
+        v.waypoint = Some([0.0, 2000.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        narrow_ends_the_look("recall", &mut bot, &mut v, |_, _| {});
+        let (mut bot, mut v) = side_walker(1);
+        narrow_ends_the_look("side watch", &mut bot, &mut v, |t, v| {
+            v.sides = t.is_multiple_of(eyes::SIDE_EVERY).then(|| left_opens(t));
+        });
+        let (mut bot, mut v) = escort_walker(1);
+        narrow_ends_the_look("escort", &mut bot, &mut v, |_, _| {});
+        let mut bot = Bot::new("axis", false, 1);
+        let mut v = sd_view(ObjRole::Defend);
+        v.origin = [-500.0, 0.0, 64.0];
+        v.view = [0.0, 90.0, 0.0];
+        v.waypoint = Some([-500.0, 2000.0, 64.0]);
+        v.on_ground = true;
+        v.move_scale = 1.0;
+        v.guard_post = Some(GuardPost {
+            at: [100.0, 60.0, 64.0],
+            crouch: false,
+            look: [0.0, 0.0, 64.0],
+            careful: Some([0.0, 0.0, 64.0]),
+            exact: false,
+            patrol: None,
+            approach: None,
+        });
+        narrow_ends_the_look("careful", &mut bot, &mut v, |_, _| {});
     }
 
     /// A guard dead, in a seat or on the rungs keeps no watch, and one that
@@ -4385,7 +4500,7 @@ mod tests {
 
     /// A fight that takes the view from a running watch ends it: let go
     /// far off the path, the view comes straight back at the walk's rate,
-    /// and on whole keys the body keeps the path meanwhile.
+    /// and on whole keys the body keeps within 22.5 of the path meanwhile.
     #[test]
     fn a_fight_ends_the_watch_it_interrupts() {
         let mut far = 0.0f32;
@@ -4430,7 +4545,7 @@ mod tests {
                     "fight {fight} tick {t}: {last} to {off}"
                 );
                 assert!(
-                    yaw_diff(way, 90.0).abs() < 1.0,
+                    yaw_diff(way, 90.0).abs() <= eyes::WHOLE_FORWARD_DEG,
                     "fight {fight} tick {t}: runs {way} from {off} off"
                 );
                 (last, v.view[1]) = (off, look);

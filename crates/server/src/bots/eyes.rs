@@ -293,15 +293,20 @@ impl Openings {
 }
 
 /// The (forward, right) keys of a whole-key game for a body walking its
-/// path at `path` with the view at `look`: the forward key alone under
-/// [`WHOLE_FORWARD_DEG`] off, else both, which run 45 off the view.
+/// path at `path` with the view at `look`: the whole keys that run nearest
+/// the path, a multiple of [`WHOLE_WATCH_DEG`] off the view. The forward
+/// key alone under [`WHOLE_FORWARD_DEG`] off, both up to 67.5 off.
 pub(crate) fn whole_keys(path: f32, look: f32) -> (i8, i8) {
     let off = super::yaw_diff(path, look);
-    if off.abs() < WHOLE_FORWARD_DEG {
-        (127, 0)
-    } else {
-        (127, if off > 0.0 { -127 } else { 127 })
-    }
+    super::walk::full_keys(((off / WHOLE_WATCH_DEG).round() * WHOLE_WATCH_DEG).to_radians())
+}
+
+/// The view yaw a look toward `ty` takes from a path at `path` on a
+/// whole-key game: the nearest multiple of [`WHOLE_WATCH_DEG`] off the
+/// path, where [`whole_keys`] run the path itself.
+pub(crate) fn octant_look(path: f32, ty: f32) -> f32 {
+    let off = super::yaw_diff(ty, path);
+    path + (off / WHOLE_WATCH_DEG).round() * WHOLE_WATCH_DEG
 }
 
 /// The view yaw a heard step's look toward `ty` takes from a path at `path`
@@ -319,6 +324,27 @@ pub(crate) fn whole_look(path: f32, ty: f32, cap: f32) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whole keys run the octant nearest the path from any view, and a
+    /// look's view stands on the octant nearest its target.
+    #[test]
+    fn whole_keys_run_the_nearest_octant() {
+        for (look, keys) in [
+            (90.0, (127, 0)),
+            (80.0, (127, 0)),
+            (50.0, (127, -127)),
+            (0.0, (0, -127)),
+            (270.0, (-127, 0)),
+            (300.0, (-127, -127)),
+            (130.0, (127, 127)),
+            (170.0, (0, 127)),
+        ] {
+            assert_eq!(whole_keys(90.0, look), keys, "view {look}");
+        }
+        assert_eq!(octant_look(90.0, 100.0), 90.0);
+        assert_eq!(octant_look(90.0, 30.0), 45.0);
+        assert_eq!(octant_look(90.0, -45.0), -45.0);
+    }
     use crate::bots::{Bot, Eyes, Looker, Seen, Skill, sight_enemy};
 
     fn at(off_deg: f32, range: f32, view_height: f32, across: f32) -> Candidate {
