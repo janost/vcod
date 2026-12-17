@@ -117,6 +117,8 @@ impl Bot {
         self.preaim = None;
         self.preaim_checked.clear();
         self.preaim_turned = false;
+        self.quiet_life = false;
+        self.unseen_ticks = 0;
         // A bot that lived through the round throws its retake frag again.
         self.retake_thrown = None;
         self.retake_out = false;

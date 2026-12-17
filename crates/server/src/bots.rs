@@ -120,6 +120,8 @@ const DUCK_REST_SPEED: f32 = 60.0;
 const STEP_HOLD_TICKS: [u32; 4] = [60, 90, 120, 160];
 /// A heard step's look moves to a newer step at most this often, ticks.
 const STEP_MOVE_TICKS: u32 = 10;
+/// [`Skill::quiet_in`] at skill levels 0 to 3 (proposed).
+pub const QUIET_IN: [f32; 4] = [0.3, 0.5, 0.7, 0.9];
 
 /// A heard enemy step's look ([`Bot::hear_step`]), in the bot's thinks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -213,6 +215,9 @@ pub struct Skill {
     /// sight refresh, before its size and motion ([`eyes::spot`]); read
     /// only with [`Bot::eyes`] on.
     pub spot_base: u16,
+    /// The share of lives that cross the last stretch to a site quietly
+    /// ([`Bot::quiet_stretch`]); read only with [`Bot::quiet`] on.
+    pub quiet_in: f32,
 }
 
 impl Default for Skill {
@@ -244,6 +249,7 @@ impl Default for Skill {
             open_reload: 0.0,
             noise_turn_ticks: 0,
             spot_base: 150,
+            quiet_in: QUIET_IN[1],
         }
     }
 }
@@ -429,6 +435,19 @@ pub struct Bot {
     /// The pre-aim look turned the view last think, or its hand-back runs:
     /// on a whole-key game the keys keep to `eyes::whole_keys`.
     preaim_turned: bool,
+    /// Crosses the last stretch to the site it attacks crouched, with no
+    /// step sound, in the lives [`Skill::quiet_in`] picks
+    /// ([`Bot::quiet_stretch`]). A `bot_match` arm, off by default.
+    pub quiet: bool,
+    /// This life crosses quietly: a hash of [`Self::slot`] and
+    /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
+    quiet_life: bool,
+    /// Lives begun, a survivor's new round among them.
+    lives: u32,
+    /// Ticks with no enemy in view, no hit and nothing remembered, this life.
+    unseen_ticks: u32,
+    /// The bot's client slot.
+    pub(crate) slot: usize,
     /// Reads its side's board in the tests, with no behaviour that does
     /// ([`Bot::reads_board`]).
     #[cfg(test)]
@@ -804,6 +823,11 @@ impl Bot {
             push_entry: true,
             push_aim: true,
             entry_held: 0,
+            quiet: false,
+            quiet_life: false,
+            lives: 0,
+            unseen_ticks: 0,
+            slot: 0,
             preaim: None,
             preaim_checked: Vec::new(),
             preaim_turned: false,
@@ -992,11 +1016,16 @@ impl Bot {
         self.retake || self.push
     }
 
-    /// The stand of the site the bot attacks, with [`Self::push`] on: a
-    /// site to plant at as its objective, or on a key-bomb game (CoD4) the
-    /// site's stand a teammate of the carrier walks to.
+    /// [`Self::attack_site`], with [`Self::push`] on.
     pub(crate) fn push_site(&self, view: &BotView) -> Option<[f32; 3]> {
-        match self.objective_target(view).filter(|_| self.push)? {
+        self.attack_site(view).filter(|_| self.push)
+    }
+
+    /// The stand of the site the bot attacks: a site to plant at as its
+    /// objective, or on a key-bomb game (CoD4) the site's stand a teammate
+    /// of the carrier walks to.
+    pub(crate) fn attack_site(&self, view: &BotView) -> Option<[f32; 3]> {
+        match self.objective_target(view)? {
             ObjTarget::Plant(s) => Some(s.stand),
             ObjTarget::Guard {
                 at,
@@ -1343,6 +1372,8 @@ impl Bot {
         self.preaim = None;
         self.preaim_checked.clear();
         self.preaim_turned = false;
+        self.quiet_life = false;
+        self.unseen_ticks = 0;
         // A new life's view is the spawn's: nothing to hand back.
         self.view_owned = false;
         self.handing_back = false;
@@ -1360,6 +1391,11 @@ impl Bot {
         self.track_reach(view);
         self.track_heal(view);
         self.track_recall(view);
+        // A life begins (as `alive` reads below): its quiet draw.
+        if view.playing && !view.dead && (self.round_start || !self.alive) {
+            self.lives = self.lives.wrapping_add(1);
+            self.quiet_life = self.draws_quiet_life();
+        }
         // Read before the think moves the objective's state, as the goal was.
         let target = self.objective_target(view);
         self.on_objective =
@@ -1380,6 +1416,12 @@ impl Bot {
         self.hear_step(view);
         self.track_preaim(view);
         self.entry_held += u32::from(self.entry_holds(view));
+        self.unseen_ticks = if view.enemy.is_some() || self.recall.is_some() || view.hurt.is_some()
+        {
+            0
+        } else {
+            self.unseen_ticks.saturating_add(1)
+        };
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);

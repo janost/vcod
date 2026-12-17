@@ -31,6 +31,8 @@ mod client_msg;
 mod cod1_frame;
 mod cod1_game;
 mod cod1_think;
+#[cfg(test)]
+pub(crate) use cod1_think::step_event as cod1_step_event;
 mod configstring_sync;
 mod connectionless;
 mod console_cmds;

@@ -387,6 +387,9 @@ pub struct BotView {
     /// The spot [`Bot::reads_preaim`] named this tick and whether the eye
     /// has a line to it; `None` on a tick with no such probe.
     pub preaim_clear: Option<([f32; 3], bool)>,
+    /// The other side hears steps: a human plays on it, or one of its bots
+    /// has `Bot::steps` on (`driver::deal_hearing`).
+    pub enemy_hears: bool,
 }
 
 /// An escort's part ([`BotView::follow`]), off the leader's feet, motion
