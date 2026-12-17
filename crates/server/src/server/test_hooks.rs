@@ -812,12 +812,45 @@ impl Server {
         }
     }
 
+    /// Test-facing: the leader a bot escorts after his "Follow me", if any.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_escorting(&self, slot: usize) -> Option<usize> {
+        self.game.module.driver.escorting(slot)
+    }
+
+    /// Test-facing: an attacker's planter cover and post-plant guards on or
+    /// off for one bot (`Bot::plant_watch`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_plant_watch(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.plant_watch = on;
+        }
+    }
+
     /// Test-facing: the retake of a planted S&D bomb on or off for one bot
     /// (`Bot::retake`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_retake(&mut self, slot: usize, on: bool) {
         if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
             bot.retake = on;
+        }
+    }
+
+    /// Test-facing: the attackers' push on or off for one bot
+    /// (`Bot::push`), with its parts (`Bot::push_entry`, `Bot::push_aim`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_push(&mut self, slot: usize, on: bool, entry: bool, aim: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            (bot.push, bot.push_entry, bot.push_aim) = (on, entry, aim);
+        }
+    }
+
+    /// Test-facing: the quiet last stretch to a site on or off for one bot
+    /// (`Bot::quiet`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_quiet(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.quiet = on;
         }
     }
 
@@ -1154,9 +1187,10 @@ plant(zone, origin)
             let playing = sim.pm_type == crate::spectate::PmType::Normal && !sim.dead;
             (playing && sim.link_to.is_some()).then(|| (slot, sim.ps.origin.into()))
         });
-        Some(crate::bots::SdProbe::read(
-            attackers, &sd.sites, sd.bomb, linked,
-        ))
+        let mut p = crate::bots::SdProbe::read(attackers, &sd.sites, sd.bomb, linked);
+        self.game.module.driver.test_retake_frags(&mut p);
+        p.bomb_line = self.game.module.driver.test_bomb_line();
+        Some(p)
     }
 
     /// Test-facing: the heard point of the step look the bot in `slot`

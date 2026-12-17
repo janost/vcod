@@ -1630,3 +1630,75 @@ digest. VERIFIED (the runs).
 
 So nothing is changed: `SPIN` stays 4 ms with its clock read every turn,
 and `MAX_THREADS` stays 4.
+
+## 15. 60 bots on UO mp_rhinevalley: the drivers' plans
+
+At 60 bots UO mp_rhinevalley `dom` ran a `head/bots` p99 about twice
+the `sd` maps' of every engine. vcod's own tick; retail has no
+counterpart. Runs: `bot_match TICKSTATS=insns SIGHTS=0 LOCKSTEP=0
+VCOD_BOT_THREADS=1 JOBS=1`, 60 bots, 2400 ticks, seeds 1 to 10, each
+phase pooled over the ten matches' ticks (`TICKDUMP`). Each pair's
+`DIGEST=1` line is the same on all 50 matches below, and on seeds 1 to 3
+of the `obj.domuo`, `obj.hquo`, `obj.sd11`, `obj.sd2`, `obj.dom4`,
+`kharkov` and `cassino` measurement sets (54 matches). VERIFIED (the
+runs' logs).
+
+### 15.1 Before and after
+
+M instructions a tick, mean / p99, before and after:
+
+| map, `GAMETYPE` | phase | before | after |
+|---|---|---|---|
+| UO mp_rhinevalley `dom` | `head/bots` | 93.8 / 245.7 | 77.6 / 154.5 |
+| UO mp_rhinevalley `dom` | `goal/drive` | 7.1 / 115.5 | 4.0 / 60.4 |
+| UO mp_rhinevalley `dom` | `deal/vehicles` | 19.5 / 25.2 | 7.6 / 14.5 |
+| UO mp_rhinevalley `dom` | `bots/route` | 45.2 / 100.2 | 45.0 / 99.9 |
+| 1.1 mp_carentan `sd` | `head/bots` | 65.0 / 127.3 | 64.0 / 126.2 |
+| UO mp_arnhem `sd` | `head/bots` | 66.6 / 109.9 | 65.6 / 108.9 |
+| CoD2 mp_toujane `sd` | `head/bots` | 50.7 / 91.7 | 49.7 / 90.7 |
+| CoD4 mp_crash `sd` | `head/bots` | 43.7 / 104.1 | 42.7 / 103.0 |
+
+### 15.2 What cost what
+
+The fit cache and its warm pass are `cod11-map-cycle.md` 4.9's. The
+counts are an instrumented build's, per search, seed 1.
+
+- The worst ticks were `goal/drive`, a driver's A* over the nodes its
+  hull fits (`bot_vehicles.rs`, `search`), not the walkers' route. 129
+  of the match's 171 drive searches ran into the 30 000 expansion cap
+  (`PLAN_EXPANSIONS`): the goal stood where no hull reaches. VERIFIED
+  (the counts). A hull
+  with no room to turn searches twice, the first round the nodes behind
+  it. A search over warm fits cost about 100 M instructions: SipHash
+  lookups of the fit cache, about three a node; the other-hull test
+  (`crowded`) against every other live vehicle at each node first
+  popped; and two scans of the node's edges per neighbour (`NavGraph::has`
+  for the jump and the leap). VERIFIED (the counts). The cache hashes
+  with FxHash, the loop
+  reads each edge's flags in place (a node has one edge to each node it
+  links, `NavGraph::link_as`), and `crowded` reads only the vehicles
+  whose reach spans the node's x, its rise and axes before its length.
+  The search expands the same nodes in the same order. VERIFIED (the
+  digests, 15).
+- `deal/vehicles` looked up the graph node by every vehicle for every bot
+  on foot (`goal_node`, 25 column lookups) before it read whether the
+  vehicle was in reach. It reads it after. VERIFIED (the counts).
+- `NavGraph::columns` hashes with FxHash; every engine's `nearest` reads
+  it. VERIFIED (the code).
+
+### 15.3 What is left
+
+VERIFIED (the dumps): ticks 900 on, `head/bots` p99 fell
+from 204.8 to 136.7, beside the `sd` maps' 90.7 to 126.2. Before tick
+900 it is 208.7: a plan into fits the warm pass (600 tests a tick,
+done about tick 800 to 950) has not taken runs the box tests itself,
+about 13 000 instructions each, up to 88 000 of them, 1.2 G in one tick.
+The fits of one level, the warm's and the plans', come to about 10 G
+instructions.
+
+INFERRED: each way to remove these spikes (all fits taken at the level's
+start, the warm on a thread of its own, a drive plan resumed over ticks)
+moves when a fit is tested or when a route lands. The vehicles' collmaps
+carry no contents the fit's mask reads (`CONTENTS_COLLMAP`), so a fit
+should not depend on its tick except under a posed mover; the digests
+would have to show it.

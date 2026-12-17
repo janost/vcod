@@ -374,6 +374,22 @@ pub struct BotView {
     /// (`driver::deal_follow`) to a bot with [`Bot::follow`] on: it walks
     /// behind him and watches his back, and is no guard while it does.
     pub follow: Option<FollowView>,
+    /// With [`Bot::push`] on, the way in ([`Self::lane`]) an attacker just
+    /// reached and holds at while a teammate's entry through it is under
+    /// way (`driver::push`): a side goes in a few seconds apart.
+    pub entry_hold: Option<[f32; 3]>,
+    /// With [`Bot::push`] on, within `driver::push::PREAIM_NEAR` of its
+    /// site, at most `driver::push::PREAIM_MOST` spots a defender may hold,
+    /// nearest the path first: its side's board's recent sightings by the
+    /// site, then the site's hull-down and corner posts
+    /// ([`posts::preaim_spots`]).
+    pub preaim: Vec<[f32; 3]>,
+    /// The spot [`Bot::reads_preaim`] named this tick and whether the eye
+    /// has a line to it; `None` on a tick with no such probe.
+    pub preaim_clear: Option<([f32; 3], bool)>,
+    /// The other side hears steps: a human plays on it, or one of its bots
+    /// has `Bot::steps` on (`driver::deal_hearing`).
+    pub enemy_hears: bool,
 }
 
 /// An escort's part ([`BotView::follow`]), off the leader's feet, motion
@@ -411,7 +427,9 @@ pub struct GuardPost {
     /// watches instead of `look` ([`posts::approach`]); `None` while the
     /// objective needs watching (a planted bomb or a take the HUD shows,
     /// `driver::objective_shown`; an enemy's plant heard, for
-    /// [`posts::OBJECTIVE_HEARD_MS`]), and with it off.
+    /// [`posts::OBJECTIVE_HEARD_MS`]), and with it off. With
+    /// `Bot::plant_watch` on, a guard round its planter watches the way
+    /// nearest its share of the retake's sources, eyes on or off.
     pub approach: Option<[f32; 3]>,
 }
 

@@ -464,6 +464,13 @@ impl Cod4Client {
         }
     }
 
+    /// `mp_QuickMessage`: the `quickmessage` menu opens in a live game
+    /// (`play::cod4::Session::open_quick_message`). False when nothing
+    /// happened.
+    pub(crate) fn quick_message(&mut self) -> bool {
+        self.session.open_quick_message()
+    }
+
     /// A key with the chat field open: Enter sends `say <line>` or
     /// `say_team <line>` as `CL_KeyEvent`'s chat arm does,
     /// Escape drops it; with none open the script menus take it
@@ -517,6 +524,9 @@ impl Cod4Client {
             }
             return Some(true);
         }
+        // The quick message menus pass every key but Esc and their
+        // `execKey`s on to the binds.
+        let bypass = self.session.menus.bypass_mouse();
         let key = match code {
             KeyCode::Escape => MenuKey::Escape,
             KeyCode::Tab | KeyCode::ArrowDown => MenuKey::Next,
@@ -532,6 +542,9 @@ impl Cod4Client {
                 }
             }
         };
+        if bypass && !matches!(key, MenuKey::Escape | MenuKey::Char(_)) {
+            return Some(false);
+        }
         Some(self.session.menu_key(key) || key == MenuKey::Escape)
     }
 
@@ -557,9 +570,11 @@ impl Cod4Client {
         true
     }
 
-    /// Whether a drawn script menu holds the mouse.
+    /// Whether a drawn script menu holds the mouse; the quick message
+    /// menus leave it on the view.
     pub(crate) fn menu_has_mouse(&self) -> bool {
         self.session.is_live()
+            && !self.session.menus.bypass_mouse()
             && self
                 .session
                 .menus
@@ -654,7 +669,10 @@ impl Cod4Client {
             if let Some(spot) = perf_mg() {
                 self.perf_gunner(spot, now);
             }
-            self.session.talking = cx.console_open || menu_was || self.hud.chat_field.is_some();
+            // a quick message menu passes the keys on to the binds
+            // (`cl_bypassMouseInput`)
+            let menu_talks = menu_was && !self.session.menus.bypass_mouse();
+            self.session.talking = cx.console_open || menu_talks || self.hud.chat_field.is_some();
         }
         self.session
             .set_freeze_demo(cx.shell.cvar_f32("cl_freezeDemo") != 0.0);
@@ -674,7 +692,7 @@ impl Cod4Client {
             cam.pitch = -self.session.view[0].to_radians();
             cam.yaw = self.session.view[1].to_radians();
         }
-        if !menu_was && self.session.menus.open().is_some() {
+        if !menu_was && self.session.menus.open().is_some() && !self.session.menus.bypass_mouse() {
             self.session.input.release_all();
         }
         if self.session.menus.open().is_some() {

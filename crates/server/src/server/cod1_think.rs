@@ -1478,7 +1478,7 @@ fn end_move(
 /// the water's among them, or a landing, soft or hurt. On UO a sprinted
 /// step is the jump's group with `ps.sprinting` set (`sprinting`); a jump
 /// without it is none.
-fn step_event(event: i32, sprinting: bool) -> Option<bool> {
+pub(crate) fn step_event(event: i32, sprinting: bool) -> Option<bool> {
     use vcod_common::net::event_ids::{
         EV_FOOTSTEP_PRONE_BASE, EV_FOOTSTEP_RUN_BASE, EV_FOOTSTEP_WALK_BASE, EV_JUMP_BASE,
         EV_LANDING_BASE, EV_LANDING_PAIN_BASE, SURFACE_GROUP_SIZE,

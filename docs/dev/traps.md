@@ -589,7 +589,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - No look turns a walker's keys on narrow footing (`BotView::narrow`,
   `nav::narrow_footing`: a fall that hurts under the feet or 16 either side
   of the path, here or 32 along it): not the recall look, a heard step's,
-  the side watch or a careful walk in. Rekeyed to keep the path, a step
+  an escort's watch, a pushing attacker's pre-aim, the side watch or a
+  careful walk in. Rekeyed to keep the path, a step
   look still drifted a bot a few units off mp_ship's 4-unit crow's nest
   rail, and it fell to the deck. A look already under way where the
   footing turns narrow ends there: the hand-back takes the path at once,
@@ -613,8 +614,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   another look's view comes back, and a fight, a throw or any other look
   that takes the view from a watch ends it. A new look that turns a
   walker's view off its path on such a game keeps to the same rule. The
-  heard step's look does (`eyes::whole_look`): exactly 45 off for a step
-  past 22.5 off, along the path for a nearer one, none where the cap is
+  heard step's look and a pushing attacker's pre-aim do
+  (`eyes::whole_look`): exactly 45 off for a target past 22.5 off, along the path for a nearer one, none where the cap is
   under 45. The recall look's view stands on the multiple of 45 off the
   path nearest the spot (`eyes::octant_look`). Every hand-back
   (`walk_turn` while a let-go view comes round, a fight's included) keys
