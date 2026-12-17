@@ -65,8 +65,8 @@ pub struct NavGraph {
     pub(super) seeds: Vec<u32>,
     /// The grid pitch the graph was built on.
     pub spacing: f32,
-    /// Nodes by grid column, for lookups only; nothing iterates it, so
-    /// its hash is the cheap one.
+    /// Nodes by grid column, for lookups; nothing iterates it where its
+    /// order shows (the disk cache sorts it), so its hash is the cheap one.
     pub(super) columns: Columns,
     /// Each node's strongly connected component ([`Self::components`]), and
     /// each component's nodes in index order: a roam picks its destination

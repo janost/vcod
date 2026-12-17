@@ -1643,6 +1643,8 @@ of the `obj.domuo`, `obj.hquo`, `obj.sd11`, `obj.sd2`, `obj.dom4`,
 `kharkov` and `cassino` measurement sets (54 matches). VERIFIED (the
 runs' logs).
 
+### 15.1 Before and after
+
 M instructions a tick, mean / p99, before and after:
 
 | map, `GAMETYPE` | phase | before | after |
@@ -1656,30 +1658,37 @@ M instructions a tick, mean / p99, before and after:
 | CoD2 mp_toujane `sd` | `head/bots` | 50.7 / 91.7 | 49.7 / 90.7 |
 | CoD4 mp_crash `sd` | `head/bots` | 43.7 / 104.1 | 42.7 / 103.0 |
 
-What cost what, VERIFIED (an instrumented build's per-search counts,
-seed 1):
+### 15.2 What cost what
+
+The fit cache and its warm pass are `cod11-map-cycle.md` 4.9's. The
+counts are an instrumented build's, per search, seed 1.
 
 - The worst ticks were `goal/drive`, a driver's A* over the nodes its
   hull fits (`bot_vehicles.rs`, `search`), not the walkers' route. 129
   of the match's 171 drive searches ran into the 30 000 expansion cap
-  (`PLAN_EXPANSIONS`): the goal stood where no hull reaches. A hull
+  (`PLAN_EXPANSIONS`): the goal stood where no hull reaches. VERIFIED
+  (the counts). A hull
   with no room to turn searches twice, the first round the nodes behind
   it. A search over warm fits cost about 100 M instructions: SipHash
   lookups of the fit cache, about three a node; the other-hull test
   (`crowded`) against every other live vehicle at each node first
   popped; and two scans of the node's edges per neighbour (`NavGraph::has`
-  for the jump and the leap). The cache hashes with FxHash, the loop
+  for the jump and the leap). VERIFIED (the counts). The cache hashes
+  with FxHash, the loop
   reads each edge's flags in place (a node has one edge to each node it
   links, `NavGraph::link_as`), and `crowded` reads only the vehicles
   whose reach spans the node's x, its rise and axes before its length.
-  The search expands the same nodes in the same order.
+  The search expands the same nodes in the same order. VERIFIED (the
+  digests, 15).
 - `deal/vehicles` looked up the graph node by every vehicle for every bot
   on foot (`goal_node`, 25 column lookups) before it read whether the
-  vehicle was in reach. It reads it after.
+  vehicle was in reach. It reads it after. VERIFIED (the counts).
 - `NavGraph::columns` hashes with FxHash; every engine's `nearest` reads
-  it.
+  it. VERIFIED (the code).
 
-What is left, VERIFIED (the dumps): ticks 900 on, `head/bots` p99 fell
+### 15.3 What is left
+
+VERIFIED (the dumps): ticks 900 on, `head/bots` p99 fell
 from 204.8 to 136.7, beside the `sd` maps' 90.7 to 126.2. Before tick
 900 it is 208.7: a plan into fits the warm pass (600 tests a tick,
 done about tick 800 to 950) has not taken runs the box tests itself,
