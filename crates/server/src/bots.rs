@@ -3173,6 +3173,31 @@ mod tests {
         assert_eq!(backs, Some(50));
     }
 
+    /// A tank whose turn a wall holds at the edge of `TURN_IN_PLACE`,
+    /// flipping between turning and driving into the wall, is judged on its
+    /// contact ticks whatever the keys: it backs off 1.5 s into the contact,
+    /// not at 2.5 s.
+    #[test]
+    fn a_tank_flipping_between_turn_and_drive_against_a_wall_backs_off() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = driving(Crowd::default());
+        let want = 50f32.to_radians();
+        v.waypoint = Some([1000.0 * want.cos(), 1000.0 * want.sin(), 64.0]);
+        let mut keys = Vec::new();
+        let backs = (0..60).find(|&i| {
+            let seat = v.seat.as_mut().unwrap();
+            seat.speed = 0.0;
+            // The wall bounces the nose 3 degrees each way of the threshold.
+            seat.yaw = if i / 5 % 2 == 0 { -3.0 } else { 3.0 };
+            seat.contact_ms = 50 * (i + 1);
+            let cmd = bot.think(&v);
+            keys.push(cmd.forward);
+            cmd.forward < 0
+        });
+        assert!(keys.contains(&0) && keys.contains(&127), "{keys:?}");
+        assert_eq!(backs, Some(30));
+    }
+
     /// A back-off that ends with the hull still in contact is followed by
     /// its turn, not by another back-off at once: the contact back-off
     /// counts from where the last one ended.

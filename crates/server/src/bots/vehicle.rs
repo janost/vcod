@@ -318,9 +318,10 @@ pub(crate) struct Rider {
     stall_yaw: f32,
     /// The window opened turning in place (no throttle).
     stall_pivot: bool,
-    /// Ticks a turn in place has kept the hull in contact, and its yaw as
+    /// Keyed ticks the hull has spent in contact, and its spot and yaw as
     /// the contact began.
     wall_turn: u32,
+    wall_from: [f32; 3],
     wall_yaw: f32,
     /// The hull's contact clock as its last back-off ended, ms.
     backed_contact: i32,
@@ -1051,17 +1052,21 @@ impl Bot {
                 yaw_diff(seat.yaw, r.stall_yaw).abs() < STALL_TURN
             }
         };
-        // A turn in place in contact is judged on its contact ticks too: the
-        // window it opened in counts the free swing before the hull struck,
-        // and a turn wedged against a wall waited out 2.5 s of contact.
-        let walled = pivot && keyed && seat.contact_ms > 0;
+        // In contact the hull is judged on its contact ticks too, whatever
+        // the keys: the window it opened in counts the free swing before the
+        // hull struck, and a tank whose turn a wall held flipped between
+        // turning and driving into it at `TURN_IN_PLACE`, restarting each
+        // window, and waited out 2.5 s of contact.
+        let walled = keyed && seat.contact_ms > 0;
         if r.wall_turn == 0 {
+            r.wall_from = seat.origin;
             r.wall_yaw = seat.yaw;
         }
         r.wall_turn = if walled { r.wall_turn + 1 } else { 0 };
         let wedged = r.wall_turn >= STALL_TICKS && {
             r.wall_turn = 0;
             yaw_diff(seat.yaw, r.wall_yaw).abs() < STALL_TURN
+                && super::dist_sq(seat.origin, r.wall_from) < STALL_DIST * STALL_DIST
         };
         // The contact back-off counts the contact since the last back-off
         // ended: one that ends still grinding gets its turn tried and judged
