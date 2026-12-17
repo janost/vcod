@@ -1157,9 +1157,9 @@ mod tests {
         assert_ne!(bot.lob_angles(&v), held, "the hold left the view");
     }
 
-    /// A CoD4 frag let go leaves `fireDelay` later: the switch back holds
-    /// its view until the frag is out of the hand, though the gun is
-    /// already back.
+    /// A CoD4 frag let go leaves `fireDelay` later: the switch back, whose
+    /// view is held ([`the_switch_back_holds_the_view`]), lasts until the
+    /// frag is out of the hand, though the gun is already back.
     #[test]
     fn the_switch_back_waits_for_the_frag_to_leave() {
         let mut v = view();
@@ -1167,12 +1167,13 @@ mod tests {
         v.grenade_leaving = true;
         let mut bot = Bot::new("allies", true, 1);
         bot.stage = Stage::BackToRifle { weapon: 10 };
-        let held = cmd_angles(&v, [v.view[0], v.view[1]]);
-        assert_eq!(bot.think(&v).angles, held);
-        assert!(
-            matches!(bot.stage, Stage::BackToRifle { .. }),
-            "left before the frag"
-        );
+        for _ in 0..3 {
+            bot.think(&v);
+            assert!(
+                matches!(bot.stage, Stage::BackToRifle { .. }),
+                "left before the frag"
+            );
+        }
         v.grenade_leaving = false;
         bot.think(&v);
         assert!(matches!(bot.stage, Stage::Wander));

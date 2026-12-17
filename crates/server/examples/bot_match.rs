@@ -133,9 +133,10 @@
 //! (by means of death, `suicide means`), the `MOD_FALLING` ones among them
 //! as falls with each one's `fall` spot as on CoD1, hits, rounds fired,
 //! the 12 s stalls split as CoD2's, ladder ticks, the frag throws and
-//! mantles, the frags' hits and kills on other players (`frags`), the levels run past the first (`restarts`, a
-//! round's `fast_restart`; `spawns`, a map loaded by the match's end and
-//! rotation; the maps in order), the objectives' actions read off the
+//! mantles, the frags' hits and kills on other players (`frags`), the
+//! levels run past the first (`restarts`, a round's `fast_restart`;
+//! `spawns`, a map loaded by the match's end and rotation; the maps in
+//! order), the objectives' actions read off the
 //! scripts each tick (bomb `pickup`, `plant`, `defuse`, `explode`, zone
 //! `capture`), the wins (each level that reached `postgame`, won by the
 //! side whose team score rose more over the level, else a `draw`; no
@@ -6781,8 +6782,9 @@ mod cod4 {
         /// Frag throws let go, mantles started.
         throws: u32,
         mantles: u32,
-        /// `frag_grenade_mp`'s `D;` and `K;` lines on another player, and
-        /// its `K;` lines alone.
+        /// `frag_grenade_mp`'s `D;` and `K;` lines on another player (a
+        /// teammate too under `scr_team_fftype` 1 or 3), and its `K;` lines
+        /// alone. A frag thrown back counts here but not in `throws`.
         frag_hits: u32,
         frag_kills: u32,
         /// Guns manned and live frags thrown back (`GUNS=0` and
