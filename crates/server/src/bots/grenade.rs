@@ -65,6 +65,8 @@ pub(super) fn at_rest_to_throw(view: &BotView) -> bool {
 /// within `LOB_KEEP_MOVE` of where it was probed from and the target within
 /// `LOB_KEEP_TARGET` ([`Bot::kept_lob`]). A thrower that walks or slows
 /// flew every pitch afresh each tick, the most costly ticks of a fight.
+/// The stance and a room probe's waypoint are not in the key: a kept
+/// failure only delays a throw, and a kept lob in hand only steers the view.
 const LOB_KEEP_MS: i32 = 200;
 const LOB_KEEP_MOVE: f32 = 8.0;
 const LOB_KEEP_TARGET: f32 = 16.0;
@@ -208,7 +210,8 @@ impl Bot {
             .then_some(k.lob)
     }
 
-    /// Records a probe's answer `lob` for [`Bot::kept_lob`].
+    /// Records a probe's answer `lob` for [`Bot::kept_lob`]; a found one
+    /// before a throw is never handed back, but ends an older failure.
     pub(crate) fn keep_lob(
         &mut self,
         view: &BotView,
@@ -375,9 +378,14 @@ impl Bot {
     /// The view through a throw: up over the enemy in sight, or where it
     /// was last seen, by a lob that grows with the range, else held where
     /// it is. Zero angles here would throw the frag wherever `delta_angles`
-    /// points, often into a wall at the thrower's feet.
+    /// points, often into a wall at the thrower's feet. Once the frag is
+    /// out it is held too: a CoD4 frag leaves `fireDelay` (113 ms) after the
+    /// release, along a later cmd's view (cod4-combat.md 10.1).
     pub(super) fn lob_angles(&self, view: &BotView) -> [i32; 3] {
         let aim = match self.throw_target(view) {
+            _ if matches!(self.stage, Stage::BackToRifle { .. }) => {
+                [yaw_diff(view.view[0], 0.0), view.view[1]]
+            }
             // The throw leaves along the aim, the view and the gun's
             // offset off it, as a round does ([`BotView::gun_offset`]).
             Some(_) if let Some(aim) = view.lob => {
@@ -1125,6 +1133,27 @@ mod tests {
         assert!(bot.wants_lob(&v), "a throw under way stopped asking");
         bot.stage = Stage::BackToRifle { weapon: 10 };
         assert!(!bot.wants_lob(&v), "a bot whose frag is out asked");
+    }
+
+    /// Once the frag is out the view holds where the release left it, off
+    /// the enemy in sight: a CoD4 frag is still in the hand.
+    #[test]
+    fn the_switch_back_holds_the_view() {
+        let mut v = view();
+        v.view = [-20.0, 30.0, 0.0];
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [400.0, 0.0, 40.0],
+            eye: [400.0, 0.0, 40.0],
+            velocity: [0.0; 3],
+            slow: 0,
+        });
+        let mut bot = Bot::new("allies", true, 1);
+        bot.stage = Stage::BackToRifle { weapon: 10 };
+        let held = cmd_angles(&v, [-20.0, 30.0]);
+        assert_eq!(bot.lob_angles(&v), held);
+        bot.stage = Stage::Cook { left: 3, spoon: 0 };
+        assert_ne!(bot.lob_angles(&v), held, "the hold left the view");
     }
 
     /// Before a throw a failed probe answers again for a few ticks while
