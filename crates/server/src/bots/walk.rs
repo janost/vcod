@@ -42,6 +42,23 @@ pub(super) struct Watch {
 }
 /// Ticks a bot stands for a held room's frag before it goes in without.
 const ROOM_WAIT_TICKS: u32 = 20;
+/// A pre-aim spot is tested on the slot's grid of this many ticks
+/// ([`Bot::reads_preaim`]).
+pub(crate) const PREAIM_EVERY: u32 = 5;
+/// A pre-aim look holds a hash of the spot and the tick of these ticks,
+/// least and most ([`Bot::track_preaim`]).
+const PREAIM_HOLD_TICKS: (u32, u32) = (20, 40);
+/// Salts the hold's draw apart from the other `posts::draw`s.
+const PREAIM_SALT: u32 = 0x7072_6561;
+
+/// A pre-aim look under way ([`super::BotView::preaim`]): the spot, the
+/// bot's clock it ends at, and whether the walk turned to it yet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct PreaimLook {
+    pub at: [f32; 3],
+    pub until: u32,
+    pub turned: bool,
+}
 
 impl Bot {
     /// Held in the air, off the rungs and unlinked, without moving for
@@ -133,6 +150,7 @@ impl Bot {
         self.handing_back = false;
         self.openings.end();
         self.step_turned = false;
+        self.preaim_turned = false;
     }
 
     pub(super) fn think_wander(&mut self, view: &BotView, mut cmd: UserCmd) -> UserCmd {
@@ -145,6 +163,7 @@ impl Bot {
             // whole-key hand-back.
             self.openings.end();
             self.step_turned = false;
+            self.preaim_turned = false;
             return cmd;
         }
         // A frag goes at an enemy the gun cannot reach ([`Bot::throw_spot`])
@@ -218,12 +237,15 @@ impl Bot {
         self.lmg_linger = self.lmg_linger.saturating_sub(1);
         // A bipod down holds the body; it means to stay put.
         let escort_holding = self.escort_holding(view);
+        // Held at its way in for a teammate's entry.
+        let entry_holding = self.entry_holds(view) && self.goal_any(view) == Goal::Hold;
         let standing = self.objective_standing(view)
             || view.deployed
             || self.holding_cover(view)
             || self.start_held(view)
             || self.waits_on_frag(view)
-            || escort_holding;
+            || escort_holding
+            || entry_holding;
         // On its post: it watches the objective, or its way in
         // ([`GuardPost::watched`]), and crouches where that hides it from
         // the ways in.
@@ -320,7 +342,12 @@ impl Bot {
                 let escort = (view.follow)
                     .filter(|_| escort_holding)
                     .map(|f| f.watch_yaw);
-                if escort.is_none() {
+                // One held for an entry watches the nearest pre-aim spot.
+                let entry = (view.preaim.iter())
+                    .filter(|_| entry_holding)
+                    .min_by(|a, b| dist_sq(view.origin, **a).total_cmp(&dist_sq(view.origin, **b)))
+                    .map(|at| aim_angles(view, *at).1);
+                if escort.is_none() && entry.is_none() {
                     if self.heading_ticks == 0 {
                         match (posted, target) {
                             (Some(p), _) => self.watch_heading(view, p.watched()),
@@ -337,6 +364,7 @@ impl Bot {
                 let want = (self.duck_watch())
                     .or_else(|| self.step_yaw(view))
                     .or(escort)
+                    .or(entry)
                     .unwrap_or(self.heading);
                 (self.pitch_turn(view, 0.0), self.stand_turn(view, want), 0)
             }
@@ -529,6 +557,42 @@ impl Bot {
             [pitch, yaw] = look;
             recall_look = true;
             escorted = true;
+        }
+        // A pushing attacker's look at a spot a defender may hold
+        // ([`Bot::track_preaim`]) under the same gate, within the glance cap
+        // and on a whole-key game by [`eyes::whole_look`], as the step
+        // look; it outranks the side watch.
+        let mut preaimed = false;
+        if !recall_look
+            && view.enemy.is_none()
+            && turn_free
+            && (self.preaim_turned || !(self.view_owned || self.handing_back))
+            && let Some([tp, ty]) = self
+                .preaim
+                .map(|l| <[f32; 2]>::from(aim_angles(view, l.at)))
+            && yaw_diff(ty, yaw).abs() <= cap
+            && let Some(ty) = if view.whole_keys {
+                eyes::whole_look(yaw, ty, cap)
+            } else {
+                Some(ty)
+            }
+        {
+            let look = self.turn_toward(view, [tp, ty]);
+            (forward, cmd.right) = if view.whole_keys {
+                eyes::whole_keys(yaw, look[1])
+            } else {
+                rekey(forward, cmd.right, yaw, look[1])
+            };
+            [pitch, yaw] = look;
+            recall_look = true;
+            preaimed = true;
+        }
+        // A look the walk could not turn to on its first tick never
+        // started: the spot stays unchecked for a later test.
+        match self.preaim.as_mut() {
+            Some(l) if preaimed => l.turned = true,
+            Some(l) if !l.turned => self.preaim = None,
+            _ => {}
         }
         // A side watch ([`eyes::Openings`]) under the same gate, within the
         // glance cap; on a whole-key game exactly
@@ -790,9 +854,14 @@ impl Bot {
         if plain_run && !path_now {
             let want = [pitch, yaw];
             (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
-            // A side watch's, an escort watch's or a step look's hand-back
-            // on a whole-key game keeps the path.
-            if view.whole_keys && (self.openings.turned || self.escort_turned || self.step_turned) {
+            // A side watch's, an escort watch's, a pre-aim's or a step
+            // look's hand-back on a whole-key game keeps the path.
+            if view.whole_keys
+                && (self.openings.turned
+                    || self.escort_turned
+                    || self.step_turned
+                    || self.preaim_turned)
+            {
                 (forward, cmd.right) = eyes::whole_keys(want[1], yaw);
             }
             pitch = self.pitch_turn(view, pitch);
@@ -811,6 +880,7 @@ impl Bot {
         self.openings.turned = watched || (self.openings.turned && self.handing_back);
         self.escort_turned = escorted || (self.escort_turned && self.handing_back);
         self.step_turned = stepped || (self.step_turned && self.handing_back);
+        self.preaim_turned = preaimed || (self.preaim_turned && self.handing_back);
         let walked = [pitch, yaw];
         // On the ground the keys are cut to the graph's pace: its walks ran
         // at 190 units/s, and a light weapon's 215 to 228 flies a run off
@@ -987,6 +1057,9 @@ impl Bot {
         }
         if self.view_owned && !(escorted && [pitch, yaw] == walked) {
             self.escort_turned = false;
+        }
+        if self.view_owned && !(preaimed && [pitch, yaw] == walked) {
+            self.preaim_turned = false;
         }
         self.step_turned &= !self.view_owned || (stepped && [pitch, yaw] == walked);
         // Only the walk hands its view back: a fight that holds it is not.
@@ -1240,15 +1313,98 @@ impl Bot {
             && self.openings.due(self.clock.wrapping_add(1))
     }
 
+    /// With [`Bot::push`] and [`Bot::push_aim`] on, the pre-aim spot the
+    /// driver tests this tick ([`BotView::preaim_clear`]), on the slot's
+    /// grid of [`PREAIM_EVERY`] ticks for a walker with spots and no enemy:
+    /// the held look's spot, else the first in [`BotView::preaim`] not yet
+    /// looked at this life within the glance cap of the path. A walker is
+    /// on the ground off the rungs at [`RECALL_PACE`] or more, not held
+    /// for an entry. One shot trace.
+    pub(crate) fn reads_preaim(&self, view: &BotView, slot: usize) -> Option<[f32; 3]> {
+        if !(self.push && self.push_aim)
+            || view.preaim.is_empty()
+            || view.enemy.is_some()
+            || view.seat.is_some()
+            || !view.on_ground
+            || view.on_ladder
+            || view.speed < RECALL_PACE
+            || self.entry_holds(view)
+            || !(self.clock.wrapping_add(1).wrapping_add(slot as u32)).is_multiple_of(PREAIM_EVERY)
+        {
+            return None;
+        }
+        let path = super::path_yaw(view)?;
+        if let Some(l) = self.preaim {
+            return Some(l.at);
+        }
+        (view.preaim.iter())
+            .find(|at| !self.preaim_checked.contains(at) && self.in_glance(view, path, **at))
+            .copied()
+    }
+
+    /// `at` lies within the glance cap of a path at `path`, from the eye.
+    fn in_glance(&self, view: &BotView, path: f32, at: [f32; 3]) -> bool {
+        let (_, ty) = aim_angles(view, at);
+        yaw_diff(ty, path).abs() <= eyes::glance_cap(self.skill.fov_deg)
+    }
+
+    /// Ahead of the brain, the pre-aim look ([`PreaimLook`]): a spot tested
+    /// clear ([`BotView::preaim_clear`]), not looked at this life and within
+    /// the glance cap starts one, held a hash of [`PREAIM_HOLD_TICKS`], if
+    /// the walk turns to it this think (else it is dropped, unchecked). It
+    /// ends once that runs out, the spot leaves the cap or a test finds the
+    /// line closed, and the spot is looked at for this life. The arm off,
+    /// death or the spectator ends it.
+    pub(super) fn track_preaim(&mut self, view: &BotView) {
+        if !(self.push && self.push_aim) || !view.playing || view.dead {
+            self.preaim = None;
+            return;
+        }
+        // One the walk never ran on (a think that did not walk).
+        if self.preaim.is_some_and(|l| !l.turned) {
+            self.preaim = None;
+        }
+        let path = super::path_yaw(view);
+        if let Some(l) = self.preaim {
+            let closed = view.preaim_clear == Some((l.at, false));
+            let left = path.is_some_and(|p| !self.in_glance(view, p, l.at));
+            if self.clock >= l.until || closed || left {
+                self.preaim_checked.push(l.at);
+                self.preaim = None;
+            }
+            return;
+        }
+        if let Some((at, true)) = view.preaim_clear
+            && view.enemy.is_none()
+            && !self.preaim_checked.contains(&at)
+            && path.is_some_and(|p| self.in_glance(view, p, at))
+        {
+            let (lo, hi) = PREAIM_HOLD_TICKS;
+            let key = (at[0].to_bits()
+                ^ at[1].to_bits().rotate_left(11)
+                ^ at[2].to_bits().rotate_left(22)) as usize;
+            let n =
+                lo + (posts::draw(key, self.clock, PREAIM_SALT) % u64::from(hi - lo + 1)) as u32;
+            self.preaim = Some(PreaimLook {
+                at,
+                until: self.clock + n,
+                turned: false,
+            });
+        }
+    }
+
     /// Whether the driver feels the footing this tick ([`BotView::narrow`]),
     /// the one reader being the looks that turn a walker's keys off its
-    /// path: the recall look, a heard step's, an escort's watch, the side
-    /// watch and a careful walk in. A walker on the ground, off a mantle
-    /// edge, with no enemy in view and one of them to hand; at
+    /// path: the recall look, a heard step's, an escort's watch, a pre-aim,
+    /// the side watch and a careful walk in. A walker on the ground, off a
+    /// mantle edge, with no enemy in view and one of them to hand; at
     /// [`RECALL_PACE`] or more but for the walk in, and the step look, the
-    /// escort's watch and the side watch off a sprint leg, as their gate is. A remembered spot counts once the recall look could
-    /// turn to it this tick, read before [`Self::remember`] runs it down a
-    /// tick. Up to eleven point traces.
+    /// escort's watch, the pre-aim and the side watch off a sprint leg, as
+    /// their gate is. A pre-aim counts on the tick its spot is tested
+    /// ([`BotView::preaim_clear`]) and while its look is held. A remembered
+    /// spot counts once the recall look could turn to it this tick, read
+    /// before [`Self::remember`] runs it down a tick. Up to eleven point
+    /// traces.
     pub(crate) fn reads_footing(&self, view: &BotView) -> bool {
         let recall = self.recall.is_some_and(|r| {
             r.look != Some(0)
@@ -1272,7 +1428,10 @@ impl Bot {
                         && (self.step_look.is_some()
                             || view.step.is_some()
                             || self.eyes
-                            || view.follow.is_some()))))
+                            || view.follow.is_some()
+                            || (self.push
+                                && self.push_aim
+                                && (self.preaim.is_some() || view.preaim_clear.is_some()))))))
                 || (view.guard_post.is_some_and(|p| p.careful.is_some())
                     && self.careful(view).is_some()))
     }
@@ -3458,6 +3617,18 @@ mod tests {
         let mut v = v;
         v.follow = None;
         assert!(!bot.reads_footing(&v), "no leader");
+        let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+        assert!(!bot.reads_footing(&v), "a pre-aim spot off its tick");
+        v.preaim_clear = Some((PREAIM_SPOT, true));
+        assert!(bot.reads_footing(&v), "a pre-aim's tick");
+        bot.think(&v);
+        v.preaim_clear = None;
+        assert!(
+            bot.preaim.is_some() && bot.reads_footing(&v),
+            "a pre-aim held"
+        );
+        bot.push_aim = false;
+        assert!(!bot.reads_footing(&v), "the pre-aim off");
     }
 
     /// No footing is felt where every look refuses: on a mantle edge, nor
@@ -4635,5 +4806,257 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To(p));
         assert_ne!(bot.think(&v).forward, 0, "it walks to the heal");
         assert!(!bot.escort_holding(&v));
+    }
+
+    /// The slot the pre-aim walkers test on: its grid tick is each
+    /// bot's second think.
+    const PREAIM_SLOT: usize = 3;
+    /// A spot 30 degrees left of the path north, 1000 out, chest high.
+    const PREAIM_SPOT: [f32; 3] = [-500.0, 866.0, 104.0];
+
+    /// A pushing walker at `level` running north with one pre-aim spot.
+    fn preaim_walker(level: u8, spot: [f32; 3]) -> (Bot, BotView) {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.skill = Skill::level(level);
+        bot.push = true;
+        let mut v = view();
+        v.waypoint = Some([0.0, 2000.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        v.preaim = vec![spot];
+        (bot, v)
+    }
+
+    /// `ticks` thinks of a pushing walker running north, the driver's
+    /// probe run as the tick asks ([`Bot::reads_preaim`]) with `clear` its
+    /// verdict, and the view following each cmd.
+    fn preaim_walk(
+        bot: &mut Bot,
+        v: &mut BotView,
+        ticks: u32,
+        clear: fn([f32; 3]) -> bool,
+    ) -> Vec<UserCmd> {
+        (0..ticks)
+            .map(|_| {
+                v.preaim_clear = bot.reads_preaim(v, PREAIM_SLOT).map(|s| (s, clear(s)));
+                let cmd = bot.think(v);
+                v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+                v.origin[1] += 9.5;
+                cmd
+            })
+            .collect()
+    }
+
+    /// A spot within the glance cap with a clear line turns the view to it
+    /// while the keys keep the path; a closed line or a spot past the cap
+    /// turns nothing.
+    #[test]
+    fn a_preaim_look_needs_a_clear_line_and_the_cap() {
+        let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+        let cap = eyes::glance_cap(bot.skill.fov_deg);
+        let cmds = preaim_walk(&mut bot, &mut v, 20, |_| true);
+        let offs = offsets(&cmds);
+        assert!(offs.iter().any(|o| *o > 30.0), "{offs:?}");
+        assert!(offs.iter().all(|o| *o >= 0.0 && *o <= cap), "{offs:?}");
+        for c in &cmds {
+            assert!(yaw_diff(look_and_way(c).1, 90.0).abs() < 1.0, "the path");
+        }
+        let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+        let offs = offsets(&preaim_walk(&mut bot, &mut v, 20, |_| false));
+        assert!(offs.iter().all(|o| *o == 0.0), "a closed line: {offs:?}");
+        assert_eq!(bot.preaim, None);
+        // 60 degrees off, past level 1's 45.
+        let (mut bot, mut v) = preaim_walker(1, [-866.0, 500.0, 104.0]);
+        let offs = offsets(&preaim_walk(&mut bot, &mut v, 20, |_| true));
+        assert!(offs.iter().all(|o| *o == 0.0), "past the cap: {offs:?}");
+        // A line that closes mid-look ends it, and the view comes back.
+        let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+        preaim_walk(&mut bot, &mut v, 3, |_| true);
+        assert!(bot.preaim.is_some());
+        let offs = offsets(&preaim_walk(&mut bot, &mut v, 30, |_| false));
+        assert!(offs.last().is_some_and(|o| *o == 0.0), "{offs:?}");
+        assert_eq!(bot.preaim_checked, [PREAIM_SPOT]);
+    }
+
+    /// The probe runs on the slot's grid of [`PREAIM_EVERY`] ticks only,
+    /// and never with the arm or its aim off, no spot, an enemy in view, a
+    /// seat, standing, off the ground, on a ladder or held for an entry.
+    #[test]
+    fn the_preaim_probe_runs_only_on_its_ticks() {
+        let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+        let mut probed = Vec::new();
+        for tick in 0..20u32 {
+            if bot.reads_preaim(&v, PREAIM_SLOT).is_some() {
+                probed.push(tick);
+            }
+            v.preaim_clear = None;
+            bot.think(&v);
+        }
+        assert_eq!(probed, [1, 6, 11, 16]);
+        let due = |bot: &Bot, v: &BotView| (0..5).any(|s| bot.reads_preaim(v, s).is_some());
+        let (bot, v) = preaim_walker(1, PREAIM_SPOT);
+        assert!(due(&bot, &v));
+        type Refuse = (&'static str, fn(&mut Bot, &mut BotView));
+        let refuse: [Refuse; 9] = [
+            ("push off", |b, _| b.push = false),
+            ("aim off", |b, _| b.push_aim = false),
+            ("no spot", |_, v| v.preaim.clear()),
+            ("standing", |_, v| v.speed = 0.0),
+            ("in the air", |_, v| v.on_ground = false),
+            ("a ladder", |_, v| v.on_ladder = true),
+            ("an entry hold", |_, v| {
+                v.entry_hold = Some([0.0, 200.0, 64.0]);
+            }),
+            ("a seat", |_, v| {
+                v.seat = Some(SeatView {
+                    seat: 2,
+                    tank: false,
+                    origin: v.origin,
+                    yaw: 0.0,
+                    speed: 0.0,
+                    gun_yaw: Some(0.0),
+                    driven: false,
+                    boarding: false,
+                    gun_speed: 0.0,
+                    crowd: Crowd::default(),
+                    room_behind: false,
+                    contact_ms: 0,
+                    level_ms: 0,
+                    sight: None,
+                    traverse: true,
+                    capturing: false,
+                    short: false,
+                    off: false,
+                })
+            }),
+            ("an enemy", |_, v| {
+                v.enemy = Some(EnemyView {
+                    slot: 3,
+                    origin: [0.0, 600.0, 64.0],
+                    eye: [0.0, 600.0, 124.0],
+                    velocity: [0.0; 3],
+                    slow: 0,
+                })
+            }),
+        ];
+        for (case, set) in refuse {
+            let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+            set(&mut bot, &mut v);
+            assert!(!due(&bot, &v), "{case}");
+        }
+    }
+
+    /// On a whole-key game the view stands exactly 45 off toward the spot,
+    /// the keys whole and on the path; a spot under 22.5 off keeps the path
+    /// view, and so does a cap under 45.
+    #[test]
+    fn a_whole_key_preaim_keeps_the_path() {
+        let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+        v.whole_keys = true;
+        let cmds = preaim_walk(&mut bot, &mut v, 20, |_| true);
+        let offs = offsets(&cmds);
+        assert!(offs.iter().any(|o| (o - 45.0).abs() < 0.01), "{offs:?}");
+        for (c, o) in cmds.iter().zip(&offs) {
+            assert!(*o >= -0.01 && *o <= 45.01, "{offs:?}");
+            if o.abs() < eyes::WHOLE_FORWARD_DEG {
+                assert_eq!((c.forward, c.right), (127, 0), "{o}");
+            } else {
+                assert_eq!((c.forward, c.right), (127, 127), "{o}");
+            }
+            if (o - 45.0).abs() < 0.01 {
+                assert!(
+                    yaw_diff(look_and_way(c).1, 90.0).abs() < 0.01,
+                    "on the path"
+                );
+            }
+        }
+        // 15 degrees off: the path view.
+        let b = 105.0f32.to_radians();
+        let (mut bot, mut v) = preaim_walker(1, [1000.0 * b.cos(), 1000.0 * b.sin(), 104.0]);
+        v.whole_keys = true;
+        let cmds = preaim_walk(&mut bot, &mut v, 20, |_| true);
+        assert!(offsets(&cmds).iter().all(|o| *o == 0.0));
+        assert!(cmds.iter().all(|c| (c.forward, c.right) == (127, 0)));
+        let (mut bot, mut v) = preaim_walker(0, PREAIM_SPOT);
+        v.whole_keys = true;
+        assert!(eyes::glance_cap(bot.skill.fov_deg) < 45.0);
+        let offs = offsets(&preaim_walk(&mut bot, &mut v, 20, |_| true));
+        assert!(offs.iter().all(|o| *o == 0.0), "{offs:?}");
+        // No look started, so none is held and the spot stays unchecked.
+        assert_eq!(bot.preaim, None, "never turned to");
+        assert!(bot.preaim_checked.is_empty());
+    }
+
+    /// A jump edge, a run off, a leap, a ladder, a mantle edge, a sprint
+    /// leg and narrow footing keep the pushing walker's view on the path:
+    /// each thinks as a walker with no spot would.
+    #[test]
+    fn no_preaim_on_a_jump_edge_ladder_mantle_narrow_footing_or_sprint_leg() {
+        type Case = (&'static str, fn(&mut BotView));
+        let cases: [Case; 7] = [
+            ("jump", |v| v.jump = true),
+            ("leap", |v| (v.jump, v.leap) = (true, true)),
+            ("run off", |v| v.run_off = true),
+            ("ladder", |v| (v.on_ladder, v.on_ground) = (true, false)),
+            ("mantle", |v| v.mantle = true),
+            ("narrow", |v| v.narrow = true),
+            ("sprint leg", |v| {
+                (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), 2.0 * SPRINT_ROOM)
+            }),
+        ];
+        let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+        let offs = offsets(&preaim_walk(&mut bot, &mut v, 8, |_| true));
+        assert!(offs.iter().any(|o| *o > 0.0), "the look on open ground");
+        for (case, set) in cases {
+            let (mut pusher, mut v) = preaim_walker(1, PREAIM_SPOT);
+            set(&mut v);
+            let mut plain = Bot::new("allies", true, 1);
+            plain.skill = Skill::level(1);
+            for tick in 0..8 {
+                v.preaim_clear = pusher.reads_preaim(&v, PREAIM_SLOT).map(|s| (s, true));
+                let mut quiet = v.clone();
+                (quiet.preaim, quiet.preaim_clear) = (Vec::new(), None);
+                assert_eq!(pusher.think(&v), plain.think(&quiet), "{case} tick {tick}");
+            }
+            assert_eq!(pusher.preaim, None, "{case}: never turned to");
+        }
+    }
+
+    /// A spot looked at is checked for the life: once its look ends no
+    /// probe names it again, and the next spot is looked at. Death and a
+    /// re-arm forget the checked spots.
+    #[test]
+    fn a_checked_spot_is_not_looked_at_again_this_life() {
+        let b = 70.0f32.to_radians();
+        let second = [1000.0 * b.cos(), 1000.0 * b.sin(), 104.0];
+        let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+        v.preaim.push(second);
+        let mut named = Vec::new();
+        for _ in 0..100 {
+            v.preaim_clear = bot.reads_preaim(&v, PREAIM_SLOT).map(|s| (s, true));
+            named.extend(v.preaim_clear.map(|c| c.0));
+            let cmd = bot.think(&v);
+            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+            v.origin[1] += 2.0;
+        }
+        assert_eq!(bot.preaim_checked, [PREAIM_SPOT, second]);
+        let first_end = named.iter().rposition(|s| *s == PREAIM_SPOT).unwrap();
+        assert!(
+            named[first_end + 1..].iter().all(|s| *s == second),
+            "{named:?}"
+        );
+        assert!(named.len() < 20, "nothing left to probe: {named:?}");
+        let offs = offsets(&preaim_walk(&mut bot, &mut v, 10, |_| true));
+        assert!(offs.iter().all(|o| *o == 0.0), "{offs:?}");
+        let (mut again, mut w) = preaim_walker(1, PREAIM_SPOT);
+        preaim_walk(&mut again, &mut w, 60, |_| true);
+        assert_eq!(again.preaim_checked, [PREAIM_SPOT]);
+        again.rearm();
+        assert!(again.preaim_checked.is_empty(), "re-armed");
+        v.dead = true;
+        bot.think(&v);
+        assert!(
+            bot.preaim_checked.is_empty() && bot.preaim.is_none(),
+            "dead"
+        );
     }
 }
