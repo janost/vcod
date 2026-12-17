@@ -1436,7 +1436,6 @@ impl Bot {
             && view.enemy_hears
             && view.enemy.is_none()
             && self.unseen_ticks >= (QUIET_CALM_MS / crate::server::FRAME_MS) as u32
-            && !view.hurt.is_some_and(|h| h.ago_ms < QUIET_CALM_MS)
             && !self.carrying(view)
             && !self.on_objective
             && (view.sd.as_ref()).is_some_and(|sd| sd.role == ObjRole::Attack && sd.bomb.is_none())
@@ -5232,13 +5231,26 @@ mod tests {
             set(&mut bot, &mut v);
             assert!(!crouched(&bot.think(&v)), "{case}");
         }
+        // A hit held 2 s, then gone: the stretch opens 5 s after it (its
+        // recall cleared each tick, to time the hit alone), and the crouch
+        // follows once the walker has turned back from the hit to steer.
         let (mut bot, mut v) = quiet_walker();
         v.hurt = Some(Hurt {
             slot: 4,
-            ago_ms: QUIET_CALM_MS,
+            ago_ms: 0,
             dir: [1.0, 0.0, 0.0],
         });
-        assert!(crouched(&bot.think(&v)), "an old hit");
+        for _ in 0..2000 / crate::server::FRAME_MS {
+            assert!(!crouched(&bot.think(&v)), "a hit");
+        }
+        v.hurt = None;
+        bot.recall = None;
+        for tick in 0..calm {
+            assert!(!crouched(&bot.think(&v)), "a hit {tick} ticks gone");
+            bot.recall = None;
+            assert_eq!(bot.quiet_stretch(&v), tick + 1 == calm, "{tick} ticks gone");
+        }
+        assert!((0..50).any(|_| crouched(&bot.think(&v))), "steering again");
     }
 
     /// A jump edge, a leap, a jump's foot, a mantle edge, a run off, a
@@ -5278,17 +5290,26 @@ mod tests {
         let (_, v) = quiet_walker();
         let mut deaf = v.clone();
         deaf.enemy_hears = false;
+        // Both past the calm window, so only the arm or the hearing holds
+        // the crouch off; the same bot with both on crouches.
+        let quiet = || {
+            let mut bot = Bot::new("allies", true, 7);
+            (bot.quiet, bot.skill.quiet_in, bot.unseen_ticks) = (true, 1.0, 1000);
+            bot
+        };
+        assert!(crouched(&quiet().think(&v)));
+        let mut off = quiet();
+        off.quiet = false;
         for (case, mut bot, view) in [
-            ("off", Bot::new("allies", true, 7), v.clone()),
-            ("no enemy hears", quiet_walker().0, deaf.clone()),
+            ("off", off, v.clone()),
+            ("no enemy hears", quiet(), deaf.clone()),
         ] {
             let mut today = Bot::new("allies", true, 7);
-            if case == "no enemy hears" {
-                bot = Bot::new("allies", true, 7);
-                (bot.quiet, bot.skill.quiet_in) = (true, 1.0);
-            }
+            today.unseen_ticks = 1000;
             for tick in 0..40 {
-                assert_eq!(bot.think(&view), today.think(&deaf), "{case} tick {tick}");
+                let cmd = bot.think(&view);
+                assert!(!crouched(&cmd), "{case} tick {tick}");
+                assert_eq!(cmd, today.think(&deaf), "{case} tick {tick}");
             }
         }
     }

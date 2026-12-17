@@ -444,7 +444,7 @@ pub struct Bot {
     quiet_life: bool,
     /// Lives begun, a survivor's new round among them.
     lives: u32,
-    /// Ticks with no enemy in view and nothing remembered, this life.
+    /// Ticks with no enemy in view, no hit and nothing remembered, this life.
     unseen_ticks: u32,
     /// The bot's client slot.
     pub(crate) slot: usize,
@@ -1416,7 +1416,8 @@ impl Bot {
         self.hear_step(view);
         self.track_preaim(view);
         self.entry_held += u32::from(self.entry_holds(view));
-        self.unseen_ticks = if view.enemy.is_some() || self.recall.is_some() {
+        self.unseen_ticks = if view.enemy.is_some() || self.recall.is_some() || view.hurt.is_some()
+        {
             0
         } else {
             self.unseen_ticks.saturating_add(1)
