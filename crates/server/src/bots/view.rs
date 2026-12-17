@@ -192,8 +192,9 @@ pub struct BotView {
     pub watch_walls: [bool; 8],
     /// A fall that hurts lies under the feet or 16 units either side of the
     /// path, here or a short way along it (`nav::narrow_footing`): no look
-    /// turns the keys off the path. Felt only on a tick a look may start
-    /// ([`Bot::reads_footing`]).
+    /// turns the keys off the path, and a look under way ends with its view
+    /// taken back at once. Felt only on a tick a look may start or a view
+    /// is handed back ([`Bot::reads_footing`]).
     pub narrow: bool,
     /// The loudest gunfire or blast another player made last tick within
     /// earshot ([`loudest`]), chest high.
@@ -917,8 +918,9 @@ pub struct BotBody {
     pub walking: bool,
     /// The view was the walk's, taken at once because the walk needs it on
     /// its path: a jump, a leap or creep foot, a run off, the air, a
-    /// ladder or a climb's pitch, a mantle edge, a UO or CoD4 sprint leg, a
-    /// run aside, a stuck spell. `bot_match` counts its snaps apart.
+    /// ladder or a climb's pitch, a mantle edge, a UO or CoD4 sprint leg,
+    /// narrow footing under a hand-back, a run aside, a stuck spell.
+    /// `bot_match` counts its snaps apart.
     pub path_view: bool,
     /// Holding a cover spot ([`cover`]).
     pub holds_cover: bool,
