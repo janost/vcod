@@ -381,9 +381,9 @@ pub(super) fn retake_in(
 
 /// The side's retake of `bomb` fixed at `t.now`, over its `living`
 /// retakers (slot, feet), with the bomb's `(time left, defuse)` ms. Each
-/// way's thrower is its first gathering retaker by slot, the defuser
-/// aside, that is `armed` with a frag. Without a graph or a retaker it holds nobody, and the side
-/// plays as before.
+/// way's thrower is its gathering retaker nearest its gather node by path,
+/// the defuser aside, that is `armed` with a frag. Without a graph or a
+/// retaker it holds nobody, and the side plays as before.
 fn fix(
     t: &RetakeTick,
     bomb: BombView,
@@ -489,12 +489,15 @@ fn fix(
         }
     }
     for way in 0..k.ways.len() {
+        // The nearest gets there soonest: the lowest slot died on the way
+        // or came in after the go in two of three dealt frags.
         let thrower = (k.retakers.iter())
             .filter(|r| r.way == way && k.gathers(r) && armed.contains(&r.slot))
             // The defuser can start its walk in before its go.
             .filter(|r| k.defuser != Some(r.slot))
-            .map(|r| r.slot)
-            .min();
+            .filter_map(|r| Some((r.slot, path_len(g, r.hold, k.gathers[way]?))))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+            .map(|x| x.0);
         for r in k.retakers.iter_mut() {
             r.thrower |= Some(r.slot) == thrower;
         }
@@ -1345,9 +1348,32 @@ mod tests {
         assert_eq!(s.k().defuser, Some(1));
         let at = Some([300.0, 300.0, 0.0]);
         assert_eq!(s.frag(1), None, "the defuser");
-        assert_eq!(s.frag(2), at, "way A's first by slot past the defuser");
+        assert_eq!(s.frag(2), at, "way A's one past the defuser");
         assert_eq!(s.frag(3), None, "no frag in the kit");
-        assert_eq!(s.frag(4), at, "way B's first armed by slot");
+        assert_eq!(s.frag(4), at, "way B's one armed");
+    }
+
+    #[test]
+    fn the_armed_retaker_nearest_its_gather_throws() {
+        // The gather 1050 out; slot 1 is the defuser.
+        let frags = |armed3: bool| {
+            let mut s = Scene::new(&[
+                (1, [1300.0, 0.0, 0.0]),
+                (2, [2600.0, 0.0, 0.0]),
+                (3, [1800.0, 0.0, 0.0]),
+            ]);
+            s.view(3).grenade = armed3.then_some(6);
+            s.fallen = vec![(TEAM_AXIS, [300.0, 0.0, 0.0], PLANT)];
+            s.run(PLANT, PLANT + 1000);
+            assert_eq!(s.k().defuser, Some(1));
+            [1, 2, 3].map(|slot| s.frag(slot).is_some())
+        };
+        assert_eq!(
+            frags(true),
+            [false, false, true],
+            "750 to its gather, not 1550"
+        );
+        assert_eq!(frags(false), [false, true, false], "the nearest armed");
     }
 
     // In `east`, slot 1 is the defuser and slot 2 the thrower.
