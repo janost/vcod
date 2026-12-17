@@ -175,6 +175,17 @@ const GUARD_BAND: f32 = 150.0;
 /// without one: a post has a line to the point, so it may stand off it.
 const POST_INNER: f32 = 48.0;
 const POST_REACH: f32 = 150.0;
+
+/// The ring an objective's posts are dealt round at `at`
+/// ([`Bot::counted_anchor`], [`Bot::push_anchor`]).
+pub(super) fn site_ring(at: [f32; 3]) -> posts::Anchor {
+    posts::Anchor::Ring {
+        at,
+        inner: POST_INNER,
+        outer: GUARD_RADIUS + POST_REACH,
+    }
+}
+
 /// A guard pulled back to its objective walks the last this far in and
 /// crouches the last this far ([`GuardPost::careful`]).
 const CAREFUL_NEAR: f32 = 700.0;
@@ -878,11 +889,7 @@ impl Bot {
             t,
             ObjTarget::Plant(_) | ObjTarget::Defuse { .. } | ObjTarget::Deliver(_)
         )
-        .then(|| posts::Anchor::Ring {
-            at: Self::anchor_point(&t),
-            inner: POST_INNER,
-            outer: GUARD_RADIUS + POST_REACH,
-        })
+        .then(|| site_ring(Self::anchor_point(&t)))
     }
 
     /// The point a target centres on: `bot_match` counts the bot-ticks

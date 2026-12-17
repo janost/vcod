@@ -551,6 +551,30 @@ pub fn cover_inner(
     out
 }
 
+/// The most of a site's cover posts an attacker pre-aims ([`preaim_spots`]).
+pub const PREAIM_POSTS: usize = 8;
+
+/// The spots an attacker with `Bot::push` on checks on its way in to a
+/// site: the chests of the best [`PREAIM_POSTS`] of the site's cover posts
+/// (`inner`, [`cover_inner`]'s, best first) classed hull down or corner, a
+/// hull-down post's crouched. Map knowledge, as a player learns a map's
+/// spots.
+pub fn preaim_spots(inner: &[Post]) -> Vec<Vec3> {
+    (inner.iter())
+        .filter(|p| {
+            matches!(
+                p.class,
+                Some(PostClass::HullDown | PostClass::Corner { .. })
+            )
+        })
+        .take(PREAIM_POSTS)
+        .map(|p| {
+            let chest = if p.crouch { CHEST_CROUCH } else { CHEST_STAND };
+            p.at + Vec3::Z * chest
+        })
+        .collect()
+}
+
 /// The nearest of `ways` (feet) to a post at `p` whose standing eye has a
 /// line to that way's eye in `approaches`.
 fn way_seen(
@@ -751,8 +775,9 @@ const WATCH_AHEAD: f32 = 400.0;
 const OUT_HIDDEN: f32 = 1.0;
 const OUT_OPEN: f32 = 0.4;
 const OUT_BESIDE: f32 = 0.15;
-/// A body's chest at the watched lane point, standing.
-const CHEST_STAND: f32 = EYE_STAND * (2.0 / 3.0);
+/// A body's chest over its feet, standing: at the watched lane point,
+/// and a pre-aim spot's.
+pub const CHEST_STAND: f32 = EYE_STAND * (2.0 / 3.0);
 
 /// One objective's outposts: best first within each lane, lanes in
 /// bearing order.
@@ -3168,6 +3193,42 @@ mod tests {
         p.outer(1, &g, &|_, _| true, &a, &OUT_BAND);
         p.new_tick();
         assert_eq!(*p.cover_outer(1, &g, &wall, &a, &OUT_BAND), *fresh);
+    }
+
+    /// The pre-aim spots are the chests of the best hull-down and corner
+    /// posts, crouched on hull down, at most [`PREAIM_POSTS`] in the deal's
+    /// order; open and blind posts and today's unclassed ones give none.
+    #[test]
+    fn preaim_spots_are_hull_down_and_corner_posts() {
+        let post = |x: f32, class: Option<PostClass>| Post {
+            at: Vec3::new(x, 0.0, 0.0),
+            score: 1.0,
+            crouch: class == Some(PostClass::HullDown),
+            look: Vec3::ZERO,
+            lane: NO_LANE,
+            class,
+        };
+        let corner = Some(PostClass::Corner {
+            step_out: Vec3::new(0.0, 40.0, 0.0),
+        });
+        let inner = [
+            post(0.0, Some(PostClass::HullDown)),
+            post(1.0, Some(PostClass::Open)),
+            post(2.0, corner),
+            post(3.0, Some(PostClass::Blind)),
+            post(4.0, None),
+        ];
+        assert_eq!(
+            preaim_spots(&inner),
+            [Vec3::new(0.0, 0.0, CHEST_CROUCH), Vec3::new(2.0, 0.0, 40.0)]
+        );
+        let many: Vec<Post> = (0..12)
+            .map(|i| post(i as f32, Some(PostClass::HullDown)))
+            .collect();
+        let spots = preaim_spots(&many);
+        assert_eq!(spots.len(), PREAIM_POSTS);
+        assert_eq!(spots[7].x, 7.0, "the deal's order");
+        assert!(preaim_spots(&[post(0.0, None)]).is_empty());
     }
 
     /// A post at (`x`, `y`) on `lane`, watching 400 further along x.
