@@ -836,6 +836,24 @@ impl Server {
         }
     }
 
+    /// Test-facing: the attackers' push on or off for one bot
+    /// (`Bot::push`), with its parts (`Bot::push_entry`, `Bot::push_aim`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_push(&mut self, slot: usize, on: bool, entry: bool, aim: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            (bot.push, bot.push_entry, bot.push_aim) = (on, entry, aim);
+        }
+    }
+
+    /// Test-facing: the quiet last stretch to a site on or off for one bot
+    /// (`Bot::quiet`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_quiet(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.quiet = on;
+        }
+    }
+
     /// Test-facing: plants the bomb at bombzone `site` (0 for A, 1 for B)
     /// on its stand as 1.1's `sd.gsc` `bombzone_think` does once a plant
     /// completes (lines 1888-1924), with no planter: both zones go, the

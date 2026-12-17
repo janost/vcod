@@ -32,7 +32,7 @@ const PRONE_RANGE: f32 = 900.0;
 /// preferred as a target and, out of sight, looked for along the hit.
 pub(crate) const HURT_MS: i32 = 2000;
 /// How long a hit from an unseen enemy turns the view toward it, ms.
-const HURT_LOOK_MS: i32 = 1500;
+pub(super) const HURT_LOOK_MS: i32 = 1500;
 /// A target taken again after [`Bot::prior`] keeps its error times this;
 /// one who just hit the bot starts at this share of `error_start`. Both
 /// take a third and a half of the reaction delay.
