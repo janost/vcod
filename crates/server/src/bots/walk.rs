@@ -180,10 +180,7 @@ impl Bot {
         if self.shoot
             && self.grenade_cooldown == 0
             && self.switch_to.is_none()
-            && !view.deployed
-            && view.speed < THROW_SPEED
-            && !view.on_ladder
-            && view.eye_settled
+            && super::grenade::at_rest_to_throw(view)
             && view.lob.is_some()
             && let (Some(g), Some(at)) = (view.grenade, self.throw_spot(view))
         {

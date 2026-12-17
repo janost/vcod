@@ -55,6 +55,15 @@ const BAS_ROOM: f32 = 300.0;
 pub(crate) const ROOM_MISS: f32 = BAS_ROOM;
 pub(crate) const ROOM_DEPTH: f32 = 64.0;
 
+/// Whether the body may start a throw: not deployed, on no ladder, under
+/// `THROW_SPEED` and its eye settled.
+pub(super) fn at_rest_to_throw(view: &BotView) -> bool {
+    !view.deployed
+        && !view.on_ladder
+        && view.speed < super::walk::THROW_SPEED
+        && view.eye_settled
+}
+
 /// Whom a throw under way goes at ([`Bot::throw_enemy`]).
 #[derive(Clone, Copy)]
 pub(super) enum ThrowFor {
@@ -137,12 +146,16 @@ pub(super) enum Stage {
 
 impl Bot {
     /// Whether the server should probe [`BotView::lob`] this tick: a throw
-    /// may start, or one is in hand.
+    /// may start, or one is in hand. Before one, only a body at rest
+    /// ([`at_rest_to_throw`]) or a held room's wait reads the answer: a
+    /// fight's strafing thrower flew every pitch each tick for nothing.
     pub(crate) fn wants_lob(&self, view: &BotView) -> bool {
         self.shoot
             && view.grenade.is_some()
             && self.throw_target(view).is_some()
-            && (self.grenade_cooldown <= 1 || !matches!(self.stage, Stage::Wander))
+            && (!matches!(self.stage, Stage::Wander)
+                || self.grenade_cooldown <= 1
+                    && (at_rest_to_throw(view) || self.room_frag(view).is_some()))
     }
 
     /// What a throw goes at: a turned-away throw's spot `AWAY_REACH` off
@@ -1009,6 +1022,35 @@ mod tests {
         assert_eq!(bot.throw_target(&v), Some([400.0, 0.0, 40.0]));
         bot.think(&v);
         assert!(matches!(bot.stage, Stage::ToGrenade));
+    }
+
+    /// Before a throw only a body at rest may start one, so a running bot
+    /// asks for no lob; with a frag in hand it asks whatever its pace.
+    #[test]
+    fn only_a_bot_that_may_throw_asks_for_a_lob() {
+        let mut v = view();
+        v.lob = Some([-10.0, 0.0]);
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [400.0, 0.0, 40.0],
+            eye: [400.0, 0.0, 40.0],
+            velocity: [0.0; 3],
+            slow: 0,
+        });
+        let mut bot = Bot::new("allies", true, 1);
+        bot.grenade_cooldown = 0;
+        bot.futile = COVER_THROW_TICKS;
+        assert!(bot.wants_lob(&v));
+        v.speed = super::super::walk::THROW_SPEED;
+        assert!(!bot.wants_lob(&v), "a running bot asked");
+        v.speed = 0.0;
+        v.eye_settled = false;
+        assert!(!bot.wants_lob(&v), "a bot whose eye moves asked");
+        v.eye_settled = true;
+        bot.think(&v);
+        assert!(matches!(bot.stage, Stage::ToGrenade));
+        v.speed = 190.0;
+        assert!(bot.wants_lob(&v), "a throw under way stopped asking");
     }
 
     /// No clear lob at the enemy (a wall, a ceiling or a body in the way):
