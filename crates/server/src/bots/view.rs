@@ -114,6 +114,10 @@ pub struct BotView {
     /// `holdFireTime` run (`grenadeTimeLeft` set, `weaponDelay` at 1 or
     /// less): the trigger coming up now throws it.
     pub grenade_ready: bool,
+    /// A frag let go is still in the hand: CoD4's `GRENADE_THROW` runs the
+    /// offhand's `fireDelay` before the throw leaves along that cmd's view
+    /// (cod4-combat.md 10.1). CoD1 and CoD2 throw on the release cmd.
+    pub grenade_leaving: bool,
     /// The nearest thrown frag or satchel still to go off within
     /// [`FLEE_REACH`] across and [`FLEE_HEIGHT`] up or down, anyone's own
     /// included: the bot runs from it.
