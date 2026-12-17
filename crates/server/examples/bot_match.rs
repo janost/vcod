@@ -54,11 +54,12 @@
 //! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=` and `FOLLOW=` turn on rules
-//! that are off by default; `POSTS=`, `DUCK=`, `PATROL=` and `STEPS=` are on unless
-//! set to `none`. `RETAKE=`,
-//! `PLANT=`, `PUSH=` and `QUIET=`, and `PUSH=`'s parts `PUSH_ENTRY=` and
-//! `PUSH_AIM=`, are declared and read by no bot yet.
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=`, `PLANT=`, `PUSH=`
+//! and `QUIET=` turn on rules that are off by default; `POSTS=`, `DUCK=`,
+//! `PATROL=`, `STEPS=` and `FOLLOW=` are on unless set to `none` (`FOLLOW=`
+//! is off on CoD4 unless set). `PUSH=`'s parts
+//! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
+//! alone.
 //! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
 //! by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead of by team.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
@@ -161,7 +162,8 @@
 //! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
 //! (the role off `game["attackers"]` at each round's end), the counter
 //! lines `sd plant-guard`, `sd push`, `sd step-looks` (the attacking key)
-//! and `sd retake` (the defending key), and under `SIGHTS` an `sd
+//! and `sd retake` and `sd retake-frag` (the defending key), and under
+//! `SIGHTS` an `sd
 //! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
 //! brain's `why` need `LOCKSTEP` on.
 
@@ -416,45 +418,45 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ),
     (
         "FOLLOW",
-        "off",
+        "all",
         Kind::Arm,
-        "bots answer a player's \"Follow me\"; off unless set",
+        "bots answer a player's \"Follow me\"; off on CoD4 unless set",
     ),
     (
         "RETAKE",
         "off",
         Kind::Arm,
-        "off unless set; no bot reads it yet",
+        "defenders retake a planted bomb from two ways; off unless set",
     ),
     (
         "PLANT",
         "off",
         Kind::Arm,
-        "off unless set; no bot reads it yet",
+        "S&D attackers cover the planter and the bomb from the retake's ways; off unless set",
     ),
     (
         "PUSH",
         "off",
         Kind::Arm,
-        "off unless set; no bot reads it yet",
+        "attackers enter a site apart and pre-aim its spots; off unless set",
     ),
     (
         "QUIET",
         "off",
         Kind::Arm,
-        "off unless set; no bot reads it yet",
+        "S&D attackers crouch the last stretch to a site, with no step sound; off unless set",
     ),
     (
         "PUSH_ENTRY",
         "1",
         Kind::Flag,
-        "a part of PUSH, on under it unless 0; no bot reads it yet",
+        "PUSH's held entry, on under it unless 0",
     ),
     (
         "PUSH_AIM",
         "1",
         Kind::Flag,
-        "a part of PUSH, on under it unless 0; no bot reads it yet",
+        "PUSH's pre-aim, on under it unless 0",
     ),
 ];
 
@@ -1168,18 +1170,32 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms off by default until their flip, and the brain flag each sets
-/// on CoD2 and CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 2] = [
+/// The arms set only when given (`EYES=`, `RETAKE=`, `PLANT=`, `PUSH=` and
+/// `QUIET=` off by default, `FOLLOW=` on but off on CoD4), and the brain flag each
+/// sets on CoD2 and CoD4. CoD1 sets them through its test hooks.
+const OFF_ARMS: [(&str, SetFlag); 6] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
+    ("RETAKE", |b, on| b.retake = on),
+    ("PLANT", |b, on| b.plant_watch = on),
+    ("PUSH", |b, on| b.push = on),
+    ("QUIET", |b, on| b.quiet = on),
 ];
+
+/// `PUSH=`'s parts as `value` gives them: the held entry and the pre-aim,
+/// each on unless `0`.
+fn push_parts(value: impl Fn(&str) -> Option<String>) -> (bool, bool) {
+    let on = |k: &str| value(k).as_deref() != Some("0");
+    (on("PUSH_ENTRY"), on("PUSH_AIM"))
+}
 
 /// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
 /// arms its `sight` lines key by, and the off-by-default arms given.
 struct MatchArms {
     one_sided: Vec<(&'static str, Arm)>,
     off: Vec<(Arm, SetFlag)>,
+    /// [`push_parts`].
+    push_parts: (bool, bool),
 }
 
 impl MatchArms {
@@ -1194,6 +1210,7 @@ impl MatchArms {
             off: (OFF_ARMS.into_iter())
                 .filter_map(|(k, set)| Some((given(k)?, set)))
                 .collect(),
+            push_parts: push_parts(&value),
         }
     }
 
@@ -1227,6 +1244,7 @@ impl MatchArms {
             for (arm, set) in &self.off {
                 set(bot, arm.on(side, seed));
             }
+            (bot.push_entry, bot.push_aim) = self.push_parts;
         }
     }
 }
@@ -1836,6 +1854,8 @@ struct SdBody {
     why: &'static str,
     /// The heard point of its step look (`test_step_look`).
     step: Option<[f32; 3]>,
+    /// A retaker whose side's retake go came (`test_retake_went`).
+    went: bool,
 }
 
 /// `axis` or `allies` off a team name, else `None`.
@@ -1871,11 +1891,19 @@ struct SdCounts {
     /// The defenders' step looks started on a point within
     /// [`SD_SITE_NEAR`] of a site, in rounds the key attacked.
     step_near: u32,
-    /// Defender lives whose `why` turned `gather`, those killed with it
-    /// still `gather`, and the frags thrown in a retake.
+    /// Defender lives whose `why` turned `gather`, those killed while
+    /// gathering ([`SdSlot::gathering`]), and the frags thrown in a retake.
     gathers: u32,
     gather_deaths: u32,
     frags: u32,
+    /// Retake throwers dealt a frag, those whose throw of it started, and
+    /// those that dropped it away from their gather.
+    dealt: u32,
+    started: u32,
+    dropped: u32,
+    /// Of the frags dealt and never started, how the window ended and what
+    /// held each most (`SdProbe::retake_why`).
+    why: [u32; 16],
 }
 
 impl SdCounts {
@@ -1883,6 +1911,39 @@ impl SdCounts {
         format!(
             "sd retake gathers {} gather-deaths {} frags {}",
             self.gathers, self.gather_deaths, self.frags
+        )
+    }
+
+    fn retake_why_line(&self) -> String {
+        const NAMES: [&str; 16] = [
+            "died",
+            "dropped",
+            "go",
+            "far",
+            "lead",
+            "other",
+            "objective",
+            "away",
+            "fight",
+            "range",
+            "busy",
+            "rest",
+            "lob",
+            "starts",
+            "no-point",
+            "left",
+        ];
+        let mut s = "sd retake-why".to_string();
+        for (n, c) in NAMES.iter().zip(self.why) {
+            s += &format!(" {n} {c}");
+        }
+        s
+    }
+
+    fn retake_frag_line(&self) -> String {
+        format!(
+            "sd retake-frag dealt {} started {} dropped {}",
+            self.dealt, self.started, self.dropped
         )
     }
 
@@ -1945,6 +2006,10 @@ struct SdSlot {
     near: bool,
     staged: bool,
     gathered: bool,
+    /// Its `why` turned `gather` before its side's retake go, and has not
+    /// turned `retake` since nor seen the go: a death counts as a gather
+    /// death whatever the last label.
+    gathering: bool,
 }
 
 /// The round under way.
@@ -1967,6 +2032,10 @@ struct SdRound {
     sites: Vec<[f32; 3]>,
     line: [u32; 2],
     retake_frags: u32,
+    /// `SdProbe`'s retake frags dealt, started and dropped, and why the
+    /// dealt ones never started.
+    retake_steps: [u32; 3],
+    retake_why: [u32; 16],
     counts: SdCounts,
     slots: HashMap<usize, SdSlot>,
 }
@@ -2030,6 +2099,17 @@ impl SdRoles {
             r.sites.clone_from(&p.sites);
         }
         r.retake_frags = r.retake_frags.max(p.retake_frags);
+        let steps = [p.retake_dealt, p.retake_started, p.retake_dropped];
+        for (r, p) in r.retake_steps.iter_mut().zip(steps) {
+            *r = (*r).max(p);
+        }
+        for (r, p) in r.retake_why.iter_mut().zip(p.retake_why) {
+            *r = (*r).max(p);
+        }
+        // Once a planted round: the attackers' deal found no bomb-line post.
+        if p.bomb.is_some() && p.bomb_line == Some(false) {
+            r.counts.no_bomb_line = 1;
+        }
         let Some(att) = r.attackers else {
             return;
         };
@@ -2058,6 +2138,11 @@ impl SdRoles {
                     s.gathered = true;
                     r.counts.gathers += 1;
                 }
+                s.gathering = match (b.why, b.went) {
+                    ("retake", _) | (_, true) => false,
+                    ("gather", false) => true,
+                    _ => s.gathering,
+                };
                 if let Some(heard) = b.step.filter(|_| was.step.is_none())
                     && near_site(heard, &r.sites)
                 {
@@ -2118,7 +2203,7 @@ impl SdRoles {
             }
         } else {
             r.defuser_deaths += u32::from(held && r.plant.is_some());
-            r.counts.gather_deaths += u32::from(s.why == "gather");
+            r.counts.gather_deaths += u32::from(s.gathering);
         }
     }
 
@@ -2174,6 +2259,12 @@ impl SdRoles {
         dc.gathers += r.counts.gathers;
         dc.gather_deaths += r.counts.gather_deaths;
         dc.frags += r.retake_frags;
+        dc.dealt += r.retake_steps[0];
+        dc.started += r.retake_steps[1];
+        dc.dropped += r.retake_steps[2];
+        for (d, r) in dc.why.iter_mut().zip(r.retake_why) {
+            *d += r;
+        }
     }
 
     /// The match's `sd` lines: per key, its attack line and counters, then
@@ -2216,6 +2307,8 @@ impl SdRoles {
                 d.rounds, d.won, d.defuses, d.defuser_deaths, d.planted_won, d.planted
             ));
             out.push(format!("{map} seed {seed} {k}: {}", c.retake_line()));
+            out.push(format!("{map} seed {seed} {k}: {}", c.retake_frag_line()));
+            out.push(format!("{map} seed {seed} {k}: {}", c.retake_why_line()));
         }
         out
     }
@@ -3816,8 +3909,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 steps,
                 eyes,
                 follow,
-                // Declared, read by no bot yet.
-                ..,
+                retake,
+                plant,
+                push,
+                quiet,
             ] = o.arms;
             if cover != Arm::All {
                 sv.test_bot_cover(slot, cover.on(team, seed));
@@ -3893,9 +3988,27 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("EYES") {
                 sv.test_bot_eyes(slot, eyes.on(team, seed));
             }
-            // Answering a player's "Follow me", off until its flip.
+            // Answering a player's "Follow me", on unless set.
             if given("FOLLOW") {
                 sv.test_bot_follow(slot, follow.on(team, seed));
+            }
+            // Retaking a planted bomb, off until its flip.
+            if given("RETAKE") {
+                sv.test_bot_retake(slot, retake.on(team, seed));
+            }
+            // Planter cover and post-plant guards, off until their flip.
+            if given("PLANT") {
+                sv.test_bot_plant_watch(slot, plant.on(team, seed));
+            }
+            // The attackers' push, off until its flip; its parts on under it
+            // unless 0.
+            if given("PUSH") {
+                let (entry, aim) = push_parts(|k| knob(k).ok());
+                sv.test_bot_push(slot, push.on(team, seed), entry, aim);
+            }
+            // The quiet last stretch to a site, off until its flip.
+            if given("QUIET") {
+                sv.test_bot_quiet(slot, quiet.on(team, seed));
             }
             // The cover deal, the near-miss reaction, patrol and hearing
             // steps: on unless set.
@@ -4385,6 +4498,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         at: b.origin,
                         why: sv.bot_still_why(s),
                         step: sv.test_step_look(s),
+                        went: sv.test_retake_went(s),
                     })
                 })
                 .collect();
@@ -5757,7 +5871,8 @@ mod cod2 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=` and `FOLLOW=`, off until their flip; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=` and `QUIET=`, set
+            // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -6282,6 +6397,7 @@ mod cod2 {
                             at: p.ps.origin.into(),
                             why: objinfo.get(&s).map_or("none", |i| i.4),
                             step: sv.test_step_look(s),
+                            went: sv.test_retake_went(s),
                         })
                     })
                     .collect();
@@ -7120,7 +7236,8 @@ mod cod4 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=` and `FOLLOW=`, off until their flip; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=` and `QUIET=`, set
+            // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -7515,6 +7632,7 @@ mod cod4 {
                             at: ps.origin.into(),
                             why: objinfo.get(&s).map_or("none", |i| i.4),
                             step: sv.test_step_look(s),
+                            went: sv.test_retake_went(s),
                         })
                     })
                     .collect();
@@ -7737,17 +7855,22 @@ mod tests {
     /// unless given. Given, CoD2's and CoD4's bots take `EYES=` by side:
     /// `alt` takes axis on an odd seed, and an even slot is allies' in `dm`.
     #[test]
-    fn steps_and_eyes_turn_their_arms_on() {
+    fn steps_eyes_and_follow_turn_their_arms_on() {
         use super::{ARMS, Arm, FEATURES, KNOBS, MatchArms};
         use std::collections::BTreeMap;
         use vcod_server::bots::Bot;
-        for (k, f, default) in [("STEPS", "steps", "all"), ("EYES", "eyes", "off")] {
+        for (k, f, default) in [
+            ("STEPS", "steps", "all"),
+            ("EYES", "eyes", "off"),
+            ("FOLLOW", "follow", "all"),
+        ] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], f);
             assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == default));
             assert!(parse(&[&format!("{k}=all")]).is_ok() && parse(&[&format!("{k}=alt")]).is_ok());
         }
         assert!(Bot::new("axis", true, 1).steps, "steps on by default");
+        assert!(Bot::new("axis", true, 1).follow, "follow on by default");
         // CoD1: the arm `Opts::arms` holds, applied once given.
         let all = Arm::given(Some("all")).unwrap();
         assert!(["axis", "allies", "none"].iter().all(|t| all.on(t, 1)));
@@ -7775,6 +7898,12 @@ mod tests {
         let mut b = bots();
         arms(&[("EYES", "allies")]).apply(b.iter_mut(), true, 3);
         assert_eq!(flags(&b), [false, true], "dm: an even slot is allies'");
+        let follows = |b: &BTreeMap<usize, Bot>| b.values().map(|b| b.follow).collect::<Vec<_>>();
+        let mut b = bots();
+        arms(&[]).apply(b.iter_mut(), false, 1);
+        assert_eq!(follows(&b), [true; 2], "`FOLLOW=` on unless set");
+        arms(&[("FOLLOW", "none")]).apply(b.iter_mut(), false, 1);
+        assert_eq!(follows(&b), [false; 2]);
     }
 
     /// CoD2's and CoD4's `sight` keys equal CoD1's arm keys (`Opts::arm`
@@ -8310,7 +8439,7 @@ mod sd_roles {
             bomb: bomb.map(|b| (b, [b[0], b[1], b[2] + 8.0])),
             held: held.to_vec(),
             sites: if bomb.is_some() { vec![] } else { vec![SITE] },
-            retake_frags: 0,
+            ..Default::default()
         }
     }
 
@@ -8322,6 +8451,7 @@ mod sd_roles {
             at,
             why: "none",
             step: None,
+            went: false,
         }
     }
 
@@ -8527,7 +8657,7 @@ mod sd_roles {
     fn the_new_arms_parse_and_default_off() {
         use super::{ARMS, FEATURES, KNOBS, parse_args};
         let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
-        for k in ["FOLLOW", "RETAKE", "PLANT", "PUSH", "QUIET"] {
+        for k in ["RETAKE", "PLANT", "PUSH", "QUIET"] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
             assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == "off"), "{k}");
@@ -8544,6 +8674,39 @@ mod sd_roles {
         // On both sides, an arm keys no line.
         let arms = super::MatchArms::read(|k| (k == "RETAKE").then(|| "all".into()));
         assert_eq!(arms.key(1, "axis", false, 1), "axis");
+    }
+
+    /// A planted round whose deal found no bomb-line post counts once.
+    #[test]
+    fn no_bomb_line_counts_once_a_planted_round() {
+        let mut r = SdRoles::new(false);
+        let b = bodies();
+        let lined = |bomb_line| SdProbe {
+            bomb_line,
+            ..probe(AXIS, Some(SITE), &[])
+        };
+        // A planted round whose deal found none counts once.
+        r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
+        for t in 1..4 {
+            r.step(t, Some(&lined(Some(false))), &b, no_line);
+        }
+        r.won("axis");
+        r.restart(false, team_key);
+        // A round with no plant counts no stale search from the last one.
+        let stale = SdProbe {
+            bomb_line: Some(false),
+            ..probe(AXIS, None, &[])
+        };
+        r.step(10, Some(&stale), &b, no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        r.step(20, Some(&lined(Some(true))), &b, no_line);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert_eq!(
+            line(&r, "axis", "plant-guard"),
+            "mp_x seed 1 axis: sd plant-guard plants 2 no-bomb-line 1"
+        );
     }
 
     #[test]
@@ -8564,10 +8727,18 @@ mod sd_roles {
             gathers: 5,
             gather_deaths: 2,
             frags: 6,
+            dealt: 8,
+            started: 7,
+            dropped: 1,
+            why: [0; 16],
         };
         assert_eq!(
             c.retake_line(),
             "sd retake gathers 5 gather-deaths 2 frags 6"
+        );
+        assert_eq!(
+            c.retake_frag_line(),
+            "sd retake-frag dealt 8 started 7 dropped 1"
         );
         assert_eq!(
             c.plant_guard_line(),
@@ -8673,6 +8844,33 @@ mod sd_roles {
         assert_eq!(
             counts(&r, "allies", "retake"),
             "sd retake gathers 2 gather-deaths 1 frags 0"
+        );
+    }
+
+    #[test]
+    fn a_gather_death_counts_under_a_fight_label_until_the_go() {
+        let why = |w: &'static str| move |b: &mut SdBody| b.why = w;
+        let went = |b: &mut SdBody| (b.why, b.went) = ("enemy", true);
+        let mut r = SdRoles::new(false);
+        let p = probe(AXIS, None, &[]);
+        // Slot 3 gathers, then fights: its death still counts.
+        r.step(0, Some(&p), &with(3, why("gather")), no_line);
+        r.step(1, Some(&p), &with(3, why("enemy")), no_line);
+        r.died(3);
+        // Slot 4 gathers, then its side goes: its death does not count, nor
+        // one after its `retake` label.
+        r.step(2, Some(&p), &with(4, why("gather")), no_line);
+        r.step(3, Some(&p), &with(4, went), no_line);
+        r.died(4);
+        r.step(4, Some(&p), &with(4, |b| b.alive = false), no_line);
+        r.step(5, Some(&p), &with(4, why("gather")), no_line);
+        r.step(6, Some(&p), &with(4, why("retake")), no_line);
+        r.died(4);
+        r.won("axis");
+        r.restart(false, team_key);
+        assert_eq!(
+            counts(&r, "allies", "retake"),
+            "sd retake gathers 3 gather-deaths 1 frags 0"
         );
     }
 

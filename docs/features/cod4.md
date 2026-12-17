@@ -83,6 +83,9 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
 - With no menu up, Esc opens `g_scriptMainMenu`: the team menu, then the
   in-game `class` menu (Choose Class, Change Team, Controls, Options, Call
   Vote, Mute Players, Leave Game).
+- B opens the quick message menu over a live game, as 1.7 does: 1, 2 and 3
+  pick commands, statements or responses, then a number sends it (12.7).
+  The mouse stays on the view and the movement keys keep working.
 - Controls rebinds a row on a click and the next key, saved to
   `vcod_mp.cfg`. Options sets sensitivity, invert, free look, smoothing,
   `r_gamma`, `sm_enable`, `cg_marks`, volume, downloads, name, video mode,

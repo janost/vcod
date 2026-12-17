@@ -3,9 +3,9 @@
 //! as hostile input: a wrong key, length or hash, an index past the nodes
 //! or a float that is not finite is a miss, and the graph is built.
 
-use super::{CacheKey, Edge, NavGraph, SPACING_MAX, SPACING_MIN};
+use super::{CacheKey, Columns, Edge, NavGraph, SPACING_MAX, SPACING_MIN};
 use glam::{Vec2, Vec3};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use vcod_common::pmove::MoveRules;
@@ -335,7 +335,7 @@ fn decode(
         edge(&mut edges, e)?.land = Some(p);
     }
     let seeds = r.ids()?;
-    let mut columns = HashMap::new();
+    let mut columns = Columns::default();
     for _ in 0..r.len(12)? {
         let c = (r.u32()? as i32, r.u32()? as i32);
         let ids = r.ids()?;

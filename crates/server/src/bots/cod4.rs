@@ -273,6 +273,12 @@ impl OwnBots for Cod4Own {
         }
     }
 
+    /// No escort: no "Follow me" reaches the bots (`BotWorld::take_calls`).
+    fn dress(bot: &mut super::Bot) {
+        bot.follow = false;
+        bot.calls_unread = true;
+    }
+
     /// The hits, events heard and weapon numbers of the old level go; the
     /// classes picked, the gun counts and `bot_match`'s `OBJ`, `GUNS` and
     /// `THROWBACK` stay, and on the same map the world, rechecked against
@@ -789,7 +795,9 @@ impl Cod4Bots {
                 && !level.rt.client_vitals(s).dead;
             held.then(|| (s, ps.origin.into()))
         });
-        Some(super::SdProbe::read(attackers, &sites, bomb, linked))
+        let mut probe = super::SdProbe::read(attackers, &sites, bomb, linked);
+        probe.bomb_line = self.driver.test_bomb_line();
+        Some(probe)
     }
 
     /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.
@@ -932,6 +940,17 @@ impl Cod4Bots {
             matches!(ps.pm_type, pm_type::NORMAL | pm_type::NORMAL_LINKED)
                 && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
         }) && !level.rt.client_vitals(slot).dead
+    }
+
+    /// The last hit on the client in `slot`, bot or not, as
+    /// [`BotView::hurt`] holds it: by the attacker the level last scored on
+    /// him ([`Self::read_hits`]), along `Cod4Level::hit_dir`.
+    pub(crate) fn hit_on(&self, level: &Cod4Level, slot: usize) -> Option<super::Hurt> {
+        let (a, at) = self.own.attackers.get(&slot).copied()?;
+        let dir = level.hit_dir(slot).unwrap_or(Vec3::ZERO).to_array();
+        super::hurt_of(Some((a, at, dir)), level.level_time(), |a| {
+            self.playing(level, a)
+        })
     }
 
     /// The body in `slot` as the driver's team passes read it.
@@ -1528,6 +1547,7 @@ impl Cod4Bots {
                     defuse_ticks,
                 }),
                 hot: None,
+                retake: None,
             });
         }
     }

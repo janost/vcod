@@ -812,6 +812,152 @@ impl Server {
         }
     }
 
+    /// Test-facing: the leader a bot escorts after his "Follow me", if any.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_escorting(&self, slot: usize) -> Option<usize> {
+        self.game.module.driver.escorting(slot)
+    }
+
+    /// Test-facing: an attacker's planter cover and post-plant guards on or
+    /// off for one bot (`Bot::plant_watch`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_plant_watch(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.plant_watch = on;
+        }
+    }
+
+    /// Test-facing: the retake of a planted S&D bomb on or off for one bot
+    /// (`Bot::retake`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_retake(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.retake = on;
+        }
+    }
+
+    /// Test-facing: the attackers' push on or off for one bot
+    /// (`Bot::push`), with its parts (`Bot::push_entry`, `Bot::push_aim`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_push(&mut self, slot: usize, on: bool, entry: bool, aim: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            (bot.push, bot.push_entry, bot.push_aim) = (on, entry, aim);
+        }
+    }
+
+    /// Test-facing: the quiet last stretch to a site on or off for one bot
+    /// (`Bot::quiet`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_quiet(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.quiet = on;
+        }
+    }
+
+    /// Test-facing: plants the bomb at bombzone `site` (0 for A, 1 for B)
+    /// on its stand as 1.1's `sd.gsc` `bombzone_think` does once a plant
+    /// completes (lines 1888-1924), with no planter: both zones go, the
+    /// bomb model and the defuse trigger move to the stand, and
+    /// `bomb_think` and `bomb_countdown` start. False off `sd` or with no
+    /// such site.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_plant_bomb(&mut self, site: usize) -> bool {
+        const PLANT: &str = r#"
+plant(zone, origin)
+{
+	bombzone = getent(zone, "targetname");
+	level.bombcam = getent(bombzone.target, "targetname");
+	level.bombexploder = bombzone.script_noteworthy;
+	bombzone_A = getent("bombzone_A", "targetname");
+	bombzone_B = getent("bombzone_B", "targetname");
+	bombzone_A delete();
+	bombzone_B delete();
+	objective_delete(0);
+	objective_delete(1);
+	level.bombmodel = spawn("script_model", origin);
+	level.bombmodel.angles = (0, 0, 0);
+	level.bombmodel setmodel("xmodel/mp_bomb1_defuse");
+	level.bombmodel playSound("Explo_plant_no_tick");
+	bombtrigger = getent("bombtrigger", "targetname");
+	bombtrigger.origin = level.bombmodel.origin;
+	level.bombcam.angles = vectortoangles(level.bombmodel.origin - level.bombcam.origin);
+	objective_add(0, "current", bombtrigger.origin, "gfx/hud/hud@bombplanted.tga");
+	level.bombplanted = true;
+	bombtrigger thread maps\mp\gametypes\sd::bomb_think();
+	bombtrigger thread maps\mp\gametypes\sd::bomb_countdown();
+}
+"#;
+        let Some(stand) = self
+            .bot_sd()
+            .and_then(|(_, _, sd)| sd.sites.get(site).map(|s| s.stand))
+        else {
+            return false;
+        };
+        let zone = ["bombzone_A", "bombzone_B"][site];
+        let Some(rt) = self.game.module.script.as_mut() else {
+            return false;
+        };
+        rt.run_file_for_test("maps/mp/vcod_test_plant", PLANT, "plant", |cx| {
+            vec![
+                vcod_gsc::Value::String(cx.intern_exact(zone)),
+                vcod_gsc::Value::Vector(stand),
+            ]
+        });
+        true
+    }
+
+    /// Test-facing: the ways in (feet) of the guard ring round a bomb
+    /// planted on bombzone `site`'s stand, the survey the retake reads
+    /// (`Bot::bomb_guard`), made into the posts' cache as the retake makes
+    /// it. Empty off `sd`, before the graph, or with no such site.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bomb_ways(&mut self, site: usize) -> Vec<[f32; 3]> {
+        let Some(stand) = self
+            .bot_sd()
+            .and_then(|(_, _, sd)| sd.sites.get(site).map(|s| s.stand))
+        else {
+            return Vec::new();
+        };
+        let (Some(g), Some(world)) = (
+            self.game.module.driver.nav.clone(),
+            self.game.world.as_ref(),
+        ) else {
+            return Vec::new();
+        };
+        let clear = |a: glam::Vec3, b: glam::Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        let d = &mut self.game.module.driver;
+        let a = crate::bots::Bot::bomb_guard(stand);
+        let survey = d.posts.survey(d.graph, &g, &clear, &a);
+        survey.ways.iter().map(|w| (*w).into()).collect()
+    }
+
+    /// Test-facing: the retake the axis would fix now for retakers standing
+    /// at `feet` round the bomb down (`bots::driver::retake_plan`), its
+    /// fuse at the stock 60 s; `None` with no bomb down.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_retake_plan(&mut self, feet: &[[f32; 3]]) -> Option<crate::bots::RetakeProbe> {
+        let bomb = self.bot_sd()?.2.bomb?;
+        let fuse = crate::bots::driver::BotWorld::bomb_fuse_ms(self);
+        crate::bots::driver::retake_plan(self, bomb, fuse, feet)
+    }
+
+    /// Test-facing: the bots' graph's nodes (feet), in node order; empty
+    /// before it is built.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_nav_nodes(&self) -> Vec<[f32; 3]> {
+        (self.game.module.driver.nav.as_ref())
+            .map_or_else(Vec::new, |g| g.nodes.iter().map(|n| (*n).into()).collect())
+    }
+
+    /// Test-facing: the retake of the bomb down by `team`'s defenders
+    /// (`Bot::retake`), `None` while none runs.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_retake(&self, team: i32) -> Option<crate::bots::RetakeProbe> {
+        use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+        let i = [TEAM_AXIS, TEAM_ALLIES].iter().position(|t| *t == team)?;
+        Some(self.game.module.driver.retakes[i].as_ref()?.probe())
+    }
+
     /// Test-facing: the cover deal for a bot's side of guards (`Bot::posts`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_posts(&mut self, slot: usize, on: bool) {
@@ -1041,9 +1187,10 @@ impl Server {
             let playing = sim.pm_type == crate::spectate::PmType::Normal && !sim.dead;
             (playing && sim.link_to.is_some()).then(|| (slot, sim.ps.origin.into()))
         });
-        Some(crate::bots::SdProbe::read(
-            attackers, &sd.sites, sd.bomb, linked,
-        ))
+        let mut p = crate::bots::SdProbe::read(attackers, &sd.sites, sd.bomb, linked);
+        self.game.module.driver.test_retake_frags(&mut p);
+        p.bomb_line = self.game.module.driver.test_bomb_line();
+        Some(p)
     }
 
     /// Test-facing: the heard point of the step look the bot in `slot`
@@ -1051,6 +1198,13 @@ impl Server {
     #[cfg(any(test, feature = "testing"))]
     pub fn test_step_look(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.module.driver.bots.get(&slot)?.test_step_look()
+    }
+
+    /// Test-facing: `slot` is a retaker whose side's retake go came
+    /// (`BotDriver::test_retake_went`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_retake_went(&self, slot: usize) -> bool {
+        self.game.module.driver.test_retake_went(slot)
     }
 
     /// Test-facing: the last tick's steps, source and place, that an enemy

@@ -57,6 +57,7 @@ impl<G: OwnBots> GameBots<G> {
     pub fn add(&mut self, slot: usize, name: &str, team: &str, seed: u64) {
         let mut bot = Bot::new(team, self.shoot, seed);
         bot.name = name.to_string();
+        bot.slot = slot;
         G::dress(&mut bot);
         self.driver.bots.insert(slot, bot);
     }

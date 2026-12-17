@@ -16,8 +16,24 @@ pub struct SdProbe {
     /// The standing sites' stands ([`SiteView::stand`]), A before B;
     /// empty once a bomb is down.
     pub sites: Vec<[f32; 3]>,
-    /// Frags thrown in a retake this round: 0 until a retake reads them.
+    /// Frags the standing retakes let go this round
+    /// (`BotDriver::test_retake_frags`); 0 once the bomb is gone.
     pub retake_frags: u32,
+    /// The same retakes' throwers dealt a frag, those whose throw of it
+    /// started, and those that dropped it away from their gather.
+    pub retake_dealt: u32,
+    pub retake_started: u32,
+    pub retake_dropped: u32,
+    /// Of those dealt a frag and never started: died, dropped, the go with
+    /// the point in reach, the go with it out of reach, the latest go
+    /// under 4 s; then what held each most (`FragBlock::ALL` order: other,
+    /// objective, away, fight, range, busy, rest, lob, starts; then no
+    /// point, then off its gather after arriving).
+    pub retake_why: [u32; 16],
+    /// With a bomb down, whether the attackers' deal round it found a
+    /// bomb-line post (`posts::bomb_line`): `None` until that deal runs
+    /// (`Bot::plant_watch` off, or no guard dealt yet).
+    pub bomb_line: Option<bool>,
 }
 
 impl SdProbe {
@@ -39,7 +55,7 @@ impl SdProbe {
             bomb: bomb.map(|b| (b.origin, b.aim)),
             held,
             sites: sites.iter().map(|s| s.stand).collect(),
-            retake_frags: 0,
+            ..Default::default()
         }
     }
 }
@@ -66,4 +82,24 @@ mod tests {
         assert_eq!(p.held, vec![1, 3]);
         assert_eq!(p.bomb, Some((bomb.origin, bomb.aim)));
     }
+}
+
+/// A side's retake of the bomb down (`driver::retake`), for the tests.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RetakeProbe {
+    /// The game's clock at the plant the retake was fixed at, ms.
+    pub at: i32,
+    /// The defuser's slot while one lives.
+    pub defuser: Option<usize>,
+    /// Way 1's and way 2's nodes, and each way's gather node.
+    pub ways: Vec<[f32; 3]>,
+    pub gathers: Vec<Option<[f32; 3]>>,
+    /// Each retaker's slot and way, in slot order, and the ones already in.
+    pub retakers: Vec<(usize, usize)>,
+    pub inside: Vec<usize>,
+    /// The first arrival at a gather and the side's go, ms.
+    pub first_in: Option<i32>,
+    pub go: Option<i32>,
+    /// The defuser's own go to the bomb came.
+    pub defusing: bool,
 }

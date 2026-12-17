@@ -219,7 +219,7 @@ impl NavGraph {
             perches: HashSet::new(),
             seeds: Vec::new(),
             spacing: spacing.clamp(SPACING_MIN, SPACING_MAX),
-            columns: HashMap::new(),
+            columns: Columns::default(),
             comp: Vec::new(),
             members: Vec::new(),
             reach: Vec::new(),

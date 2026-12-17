@@ -10,11 +10,14 @@ use vcod_common::net::msg::UserCmd;
 use crate::nav::{Creases, Follower, NavGraph, NavJob};
 use crate::world::World;
 
+use super::board::{Board, Contact, ContactKind};
 use super::{Bot, BotView, EnemyView, FollowView, Goal, Noise, NoiseKind, Respawn, SeatView};
 use crate::game::builtins::sound::QuickCall;
 
 mod ctf;
 pub(crate) mod par;
+mod push;
+mod retake;
 pub use par::with_threads;
 
 /// A* nodes a tick may expand across all bots; a plan left unfinished
@@ -125,6 +128,9 @@ pub(crate) struct BotDriver {
     /// The round and the time the bomb was first seen down in it
     /// ([`bomb_left`]).
     pub(crate) bomb_down: Option<(u32, i32)>,
+    /// The round and its bombzones' stands, from its last tick with one
+    /// standing ([`keep_sites`]).
+    pub(crate) sd_sites: Option<(u32, Vec<[f32; 3]>)>,
     /// Per bot, the last [`BotView::enemy_from`] dealt, for the tests.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) enemy_from_seen: BTreeMap<usize, Option<[f32; 3]>>,
@@ -137,6 +143,14 @@ pub(crate) struct BotDriver {
     /// Escorts whose "Yes sir" waits for the yell gate, and until when
     /// (the game's clock) it is still sent ([`yes_due`]).
     pub(crate) yes: Vec<(usize, i32)>,
+    /// Per side (axis 0, allies 1), what it perceived of the enemy of late
+    /// ([`write_boards`]), and the round (`sv_serverid`) they hold.
+    pub(crate) boards: [Board; 2],
+    pub(crate) board_round: i32,
+    /// Per side, the retake of the bomb down ([`deal_retake`]).
+    pub(crate) retakes: [Option<retake::Retake>; 2],
+    /// The attackers' entries and pre-aim spots ([`deal_push`]).
+    pub(crate) push: push::Push,
     /// The last tick's steps and the clients then on a side, as
     /// [`sense`] read them, for the tests ([`Self::test_heard_steps`]).
     #[cfg(any(test, feature = "testing"))]
@@ -144,6 +158,35 @@ pub(crate) struct BotDriver {
 }
 
 impl BotDriver {
+    /// With a bomb down, whether the attackers' deal round it found a
+    /// bomb-line post ([`super::SdProbe::bomb_line`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_bomb_line(&self) -> Option<bool> {
+        self.posts.bomb_line.map(|(_, p)| p.is_some())
+    }
+
+    /// `slot` is a retaker whose side's go came (`retake::Retake::went`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_retake_went(&self, slot: usize) -> bool {
+        self.retakes.iter().flatten().any(|k| k.went(slot))
+    }
+
+    /// Fills `p`'s retake frag counts over both sides' retakes
+    /// (`retake::Retake::frags`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_retake_frags(&self, p: &mut super::SdProbe) {
+        for k in self.retakes.iter().flatten() {
+            let [dealt, started, dropped, out] = k.frags();
+            p.retake_dealt += dealt;
+            p.retake_started += started;
+            p.retake_dropped += dropped;
+            p.retake_frags += out;
+            for (a, b) in p.retake_why.iter_mut().zip(k.frag_whys()) {
+                *a += b;
+            }
+        }
+    }
+
     /// The steps (source, where) of the last tick the bots ran that some
     /// bot with [`Bot::steps`] on the other side heard: in its range scaled
     /// by its hearing, as [`super::heard_step`] reads one. Takes them, so a
@@ -208,6 +251,7 @@ impl BotDriver {
             (Hold::Outer, true, false) => "post outer corner",
             (Hold::Outer, true, true) => "post outer corner out",
             (Hold::Circuit, _, _) => "post circuit",
+            (Hold::Line, _, _) => "post bomb-line",
         }
     }
 
@@ -219,6 +263,12 @@ impl BotDriver {
         self.still_why(slot)
             .starts_with("post")
             .then(|| h.post.at.into())
+    }
+
+    /// The leader `slot`'s bot escorts ([`deal_follow`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn escorting(&self, slot: usize) -> Option<usize> {
+        self.follows.get(&slot).map(|f| f.leader)
     }
 
     /// Drops what the driver keeps for `slot`'s bot: its brain and every
@@ -253,11 +303,16 @@ impl BotDriver {
             re_holders,
             enemy_spawns: _,
             bomb_down: _,
+            sd_sites: _,
             #[cfg(any(test, feature = "testing"))]
             enemy_from_seen,
             calls: _,
             follows,
             yes,
+            boards: _,
+            board_round: _,
+            retakes: _,
+            push,
             #[cfg(any(test, feature = "testing"))]
                 steps_seen: _,
         } = self;
@@ -276,6 +331,7 @@ impl BotDriver {
         posts.forget(slot);
         follows.remove(&slot);
         yes.retain(|y| y.0 != slot);
+        push.forget(slot);
         #[cfg(any(test, feature = "testing"))]
         enemy_from_seen.remove(&slot);
     }
@@ -571,10 +627,6 @@ pub(crate) trait BotWorld {
     fn bomb_fuse_ms(&self) -> Option<i32>;
     /// The hold an S&D defuse takes in the stock script, ms; `None` where
     /// the level runs no bomb.
-    #[cfg_attr(
-        not(any(test, feature = "testing")),
-        expect(dead_code, reason = "the S&D retake's deal pass reads it")
-    )]
     fn defuse_ms(&self) -> Option<i32>;
 
     /// The shots and blasts since the last tick, in sim order.
@@ -618,6 +670,12 @@ pub(crate) trait BotWorld {
     fn enemy(&self, slot: usize, teams: &[i32]) -> Option<EnemyView>;
     /// The body in `slot` as the brain reads it; `None` with no body.
     fn view(&self, slot: usize, enemy: Option<EnemyView>) -> Option<BotView>;
+    /// The last hit on the client in `slot`, bot or not, as
+    /// [`BotView::hurt`] holds it for a bot: the boards read a human
+    /// teammate's ([`write_boards`]). None by default.
+    fn hurt_of(&self, _slot: usize) -> Option<super::Hurt> {
+        None
+    }
     /// [`BotView::friend_in_line`] and [`BotView::sidestep`] against
     /// `target`, `held` the sidestep under way; by default no teammate is
     /// in the line and no sidestep is picked (CoD1's alone).
@@ -960,6 +1018,7 @@ fn deal_posts<W: BotWorld>(
                 travel: b.travel && b.team_play,
                 hearing: b.skill.hearing,
                 eyes: b.eyes,
+                plant: b.plant_watch,
             })
         })
         .collect();
@@ -978,6 +1037,7 @@ fn deal_posts<W: BotWorld>(
         })
     };
     let graph = w.driver().graph;
+    let sites = keep_sites(&mut w.driver_mut().sd_sites, views, round);
     let mut kept = std::mem::take(&mut w.driver_mut().posts);
     kept.new_tick();
     // A guard listening to a heard step starts no new hop.
@@ -997,14 +1057,79 @@ fn deal_posts<W: BotWorld>(
         (now, round),
         views,
         &wants,
-        (teams, heard, on_side),
+        (teams, heard, on_side, &sites),
     );
     w.driver_mut().posts = kept;
 }
 
+/// The round's bombzone stands: this tick's while any stands, else those
+/// kept from its last tick with one ([`super::SdView::sites`] empties once
+/// a bomb is down). Another round's are forgotten.
+fn keep_sites(
+    kept: &mut Option<(u32, Vec<[f32; 3]>)>,
+    views: &[(usize, BotView)],
+    round: u32,
+) -> Vec<[f32; 3]> {
+    let standing = (views.iter())
+        .filter_map(|(_, v)| v.sd.as_ref())
+        .find(|s| !s.sites.is_empty());
+    if let Some(sd) = standing {
+        let stands = sd.sites.iter().map(|s| s.stand);
+        match kept {
+            Some((r, v)) if *r == round && v.iter().copied().eq(stands.clone()) => {}
+            _ => *kept = Some((round, stands.collect())),
+        }
+    }
+    match kept {
+        Some((r, v)) if *r == round => v.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// Where a retake of the objective at `centre` comes from, as the
+/// attackers know it: the defenders' spawn mean (`enemy_from`), then each
+/// of the round's `sites` but the one nearest `centre`.
+fn retake_sources(enemy_from: Option<[f32; 3]>, sites: &[[f32; 3]], centre: [f32; 3]) -> Vec<Vec3> {
+    let own = (sites.iter().copied())
+        .min_by(|a, b| super::dist_sq(*a, centre).total_cmp(&super::dist_sq(*b, centre)));
+    (enemy_from.into_iter())
+        .chain(sites.iter().copied().filter(|s| Some(*s) != own))
+        .map(Vec3::from)
+        .collect()
+}
+
+/// With `Bot::plant_watch` on for an attacking side whose first guard's
+/// view is `v`, what its guards of the objective at `centre` watch from:
+/// round its planter, the retake's sources ([`retake_sources`]), taken in
+/// turn; round its planted bomb, the bomb and the sources. Empty and
+/// `None` otherwise.
+fn plant_watch(
+    v: Option<&BotView>,
+    sites: &[[f32; 3]],
+    centre: [f32; 3],
+) -> (Vec<Vec3>, Option<(super::BombView, Vec<Vec3>)>) {
+    let Some(sd) = v
+        .and_then(|v| v.sd.as_ref())
+        .filter(|sd| sd.role == super::ObjRole::Attack)
+    else {
+        return (Vec::new(), None);
+    };
+    let sources = || retake_sources(v.and_then(|v| v.enemy_from), sites, centre);
+    match sd.bomb {
+        None if sd.cover == Some(centre) => (sources(), None),
+        Some(b) if b.origin == centre => (Vec::new(), Some((b, sources()))),
+        _ => (Vec::new(), None),
+    }
+}
+
 /// The teams, noises and playing clients by side that [`deal_posts_in`]
-/// reads of the tick.
-type TickSides<'a> = (&'a [i32], Heard<'a>, &'a [(usize, i32, [f32; 3])]);
+/// reads of the tick, and the round's bombzone stands ([`keep_sites`]).
+type TickSides<'a> = (
+    &'a [i32],
+    Heard<'a>,
+    &'a [(usize, i32, [f32; 3])],
+    &'a [[f32; 3]],
+);
 
 /// [`deal_posts`] past its reads of the world: `kept` dealt over `views`
 /// for `wants` on graph `g` (generation `graph`), `clear` the shot
@@ -1017,7 +1142,7 @@ fn deal_posts_in(
     (now, round): (i32, u32),
     views: &mut [(usize, BotView)],
     wants: &[Want],
-    (teams, heard, on_side): TickSides,
+    (teams, heard, on_side, sites): TickSides,
 ) {
     use super::posts;
     type Groups = Vec<((i32, posts::Key), Vec<(usize, Vec3)>)>;
@@ -1032,6 +1157,11 @@ fn deal_posts_in(
     #[cfg(any(test, feature = "testing"))]
     kept.surveyed.clear();
     let mut surveys: Vec<(posts::Key, std::sync::Arc<posts::Survey>, posts::Anchor)> = Vec::new();
+    if kept.bomb_line.is_some()
+        && !(views.iter()).any(|(_, v)| v.sd.as_ref().is_some_and(|s| s.bomb.is_some()))
+    {
+        kept.bomb_line = None;
+    }
     for want in wants {
         let (slot, team, a) = (want.slot, want.team, want.anchor);
         let key = a.key();
@@ -1112,6 +1242,10 @@ fn deal_posts_in(
         };
         let centre = a.centre();
         let mut posted: Vec<(usize, posts::Post, Option<[f32; 3]>)> = Vec::new();
+        let lead = views.iter().find(|(s, _)| *s == guards[0].0);
+        let (cover_from, planted) =
+            plant_watch(lead.map(|(_, v)| v).filter(|_| want.plant), sites, centre);
+        let mut lined = None;
         let band = match want.hold {
             super::GuardHold::Far => Some(&posts::OUT_BAND),
             super::GuardHold::FarNear => Some(&posts::CTF_NEAR_BAND),
@@ -1149,7 +1283,12 @@ fn deal_posts_in(
                     heard,
                     died: &died,
                 };
-                deal_far(
+                let plant = planted.as_ref().map(|(bomb, sources)| PlantDeal {
+                    aim: bomb.aim.into(),
+                    sources,
+                    clear,
+                });
+                lined = deal_far(
                     kept,
                     &tick,
                     views,
@@ -1161,6 +1300,7 @@ fn deal_posts_in(
                     (inner, outer_cover.as_deref().unwrap_or(&outer.posts)),
                     patrol.then_some(&circuit as MakeCircuit),
                     &covered,
+                    plant.as_ref(),
                     &mut posted,
                 );
             }
@@ -1201,6 +1341,16 @@ fn deal_posts_in(
                 .get(&side)
                 .is_some_and(|u| now.wrapping_sub(*u) < 0)
         };
+        // A planter's guards take the retake's sources in turn, by slot.
+        let mut covers: Vec<usize> = Vec::new();
+        if !cover_from.is_empty() {
+            covers.extend(posted.iter().map(|x| x.0));
+            covers.sort_unstable();
+        }
+        let source = |slot: usize| {
+            let i = covers.iter().position(|s| *s == slot)?;
+            Some(cover_from[i % cover_from.len()])
+        };
         for (slot, p, careful) in posted {
             if let Some((_, v)) = views.iter_mut().find(|(s, _)| *s == slot) {
                 let feet = Vec3::from(v.origin);
@@ -1208,16 +1358,22 @@ fn deal_posts_in(
                     && p.lane == posts::NO_LANE
                     && !heard_here
                     && !objective_shown(v, centre);
-                let approach = (v.enemy_from.filter(|_| watches)).and_then(|from| {
+                let from = source(slot).or(v.enemy_from.filter(|_| watches).map(Vec3::from));
+                let approach = from.and_then(|from| {
                     let h = kept.held.get_mut(&slot)?;
                     let r = posts::draw(slot, round, posts::APPROACH_SALT ^ h.since as u32);
                     *h.approach
-                        .get_or_insert_with(|| posts::approach(survey, clear, p.at, from.into(), r))
+                        .get_or_insert_with(|| posts::approach(survey, clear, p.at, from, r))
                 });
                 let h = kept.held.get_mut(&slot);
                 let arms = (cover, patrol);
                 let mut post = guard_post(&p, h, arms, careful, slot, round, feet, now);
                 post.approach = approach.map(Into::into);
+                // The bomb-line guard holds its post's line: no patrol, no step out.
+                if lined == Some(slot) {
+                    post.at = p.at.into();
+                    post.patrol = None;
+                }
                 v.guard_post = Some(post);
             }
         }
@@ -1278,6 +1434,19 @@ struct Want {
     hearing: f32,
     /// `Bot::eyes`: on a post round the objective it watches a way in.
     eyes: bool,
+    /// `Bot::plant_watch`: an attacker covers its planter and its planted
+    /// bomb from the ways a retake comes by.
+    plant: bool,
+}
+
+/// What [`deal_far`] reads of an attacking side's planted bomb under
+/// `Bot::plant_watch`.
+struct PlantDeal<'a> {
+    /// The bomb's aim point ([`super::BombView::aim`]).
+    aim: Vec3,
+    /// Where a retake comes from ([`retake_sources`]).
+    sources: &'a [Vec3],
+    clear: &'a dyn Fn(Vec3, Vec3) -> bool,
 }
 
 /// What [`deal_far`] reads of the tick.
@@ -1458,6 +1627,13 @@ fn contact_heard(
 /// to [`super::posts::SURPLUS_CAP`], walk the circuit it makes
 /// ([`super::posts::deal_circuit`]): those on it already first, then by
 /// slot. It is asked for only when there is such a guard.
+/// With `plant` (an attacking side's planted bomb, `Bot::plant_watch` on)
+/// the outposts go lane by lane in [`super::posts::retake_order`], and the
+/// guard kept near (by the same draw with one guard) holds the
+/// [`super::posts::bomb_line`] post instead, watching the bomb; with none,
+/// or that post burnt or covered for it, it stays near. Under
+/// [`super::posts::Rules::ranked`] the outposted count the line post as
+/// held. Returns that guard's slot.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
     kept: &mut super::posts::Posts,
@@ -1471,19 +1647,67 @@ fn deal_far(
     (inner_posts, outer_posts): (&[super::posts::Post], &[super::posts::Post]),
     circuit: Option<MakeCircuit>,
     covered: &dyn Fn(usize, Vec3) -> bool,
+    plant: Option<&PlantDeal>,
     out: &mut Vec<(usize, super::posts::Post, Option<[f32; 3]>)>,
-) {
+) -> Option<usize> {
     use super::posts;
     let (now, round) = (tick.now, tick.round);
     let side = usize::from(team == crate::game::script::TEAM_ALLIES);
-    let near_one = (guards.len() >= 2)
-        .then(|| {
-            guards
-                .iter()
-                .min_by_key(|(s, _)| (posts::draw(*s, round, NEAR_SALT), *s))
-                .map(|(s, _)| *s)
-        })
-        .flatten();
+    let by_draw = || {
+        guards
+            .iter()
+            .min_by_key(|(s, _)| (posts::draw(*s, round, NEAR_SALT), *s))
+            .map(|(s, _)| *s)
+    };
+    let near_one = (guards.len() >= 2).then(by_draw).flatten();
+    let line = plant.and_then(|pd| {
+        let post = match kept.bomb_line {
+            Some((k, p)) if k == key => p,
+            _ => {
+                let p = posts::bomb_line(outer_posts, pd.aim, pd.clear);
+                kept.bomb_line = Some((key, p));
+                p
+            }
+        }?;
+        let look = pd.aim;
+        Some((by_draw()?, posts::Post { look, ..post }))
+    });
+    // The bomb-line guard's one post, dealt again each time its hold ends.
+    // Burnt or covered for it, the guard is dealt as today.
+    let mut line_held: Vec<posts::Post> = Vec::new();
+    let mut lined = None;
+    if let Some((slot, post)) = line {
+        let on: Vec<(usize, Vec3)> = (guards.iter())
+            .filter(|(s, _)| *s == slot)
+            .copied()
+            .collect();
+        if let Some((s, p)) = posts::assign_by(
+            &[post],
+            &posts::OUTER,
+            posts::line_key(key),
+            &on,
+            &mut kept.held,
+            now,
+            round,
+            covered,
+        )
+        .pop()
+        {
+            out.push((s, p, None));
+            line_held.push(p);
+            lined = Some(s);
+        }
+    }
+    let ordered: Vec<posts::Post>;
+    let outer_posts = match plant {
+        Some(pd) => {
+            let off_line = |p: &&posts::Post| line_held.iter().all(|l| l.at != p.at);
+            let rest: Vec<posts::Post> = outer_posts.iter().filter(off_line).copied().collect();
+            ordered = posts::retake_order(&rest, Vec3::from(centre), pd.sources);
+            &ordered[..]
+        }
+        None => outer_posts,
+    };
     let back = |kept: &posts::Posts, s: usize| {
         kept.collapse
             .get(&s)
@@ -1551,8 +1775,8 @@ fn deal_far(
         }
     }
     type Guards = Vec<(usize, Vec3)>;
-    let (inner, mut outside): (Guards, Guards) = guards
-        .iter()
+    let (inner, mut outside): (Guards, Guards) = (guards.iter())
+        .filter(|(s, _)| Some(*s) != lined)
         .partition(|(s, _)| Some(*s) == near_one || back(kept, *s));
     let ckey = posts::circuit_key(key);
     let mut circling = Guards::new();
@@ -1606,6 +1830,7 @@ fn deal_far(
         outer_posts,
         &posts::Rules {
             patrol,
+            ranked: plant.map(|_| &line_held[..]),
             ..posts::OUTER
         },
         okey,
@@ -1621,6 +1846,7 @@ fn deal_far(
     for (slot, p) in posts::deal_circuit(c, ckey, &circling, &mut kept.held, now, round, covered) {
         out.push((slot, p, None));
     }
+    lined
 }
 
 /// Makes or fetches the circuit of the posts round an objective
@@ -1837,6 +2063,8 @@ fn pass<W: BotWorld>(w: &mut W) {
     deal_squads(&w.driver().bots, &mut views, &teams, round);
     deal_hot(w, &mut views, &teams);
     deal_enemy_from(w, &mut views, &teams);
+    write_boards(w, &views, &teams, heard, &on_side);
+    deal_retake(w, &mut views, &teams);
     deal_follow(w, &mut views, &teams);
     // A `ctf` flag's guards on its carrier's way out, before the posts read their targets.
     if views
@@ -1846,6 +2074,8 @@ fn pass<W: BotWorld>(w: &mut W) {
         ctf::deal_take(w, &mut views, &teams);
     }
     deal_posts(w, &mut views, &teams, heard, &on_side);
+    deal_push(w, &mut views, &teams);
+    deal_hearing(&w.driver().bots, &mut views, &teams, &on_side);
     // A `ctf` carrier's escorts, and the edges near the enemies his side
     // saw of late, which his plan pays more on.
     let danger = if views
@@ -2035,6 +2265,11 @@ fn pass<W: BotWorld>(w: &mut W) {
             view.brink = brink_probe(w, slot);
         }
         drop(p);
+        // Before the footing, which a pre-aim's probe tick reads.
+        if let Some(spot) = (w.driver().bots.get(&slot)).and_then(|b| b.reads_preaim(&view, slot)) {
+            let _p = crate::tick_profile::phase("probes/preaim");
+            view.preaim_clear = preaim_probe(w, &view, spot);
+        }
         if w.driver()
             .bots
             .get(&slot)
@@ -2246,9 +2481,14 @@ const FOLLOW_SPREAD_DEG: f32 = 20.0;
 const FOLLOW_WATCH_DEG: u32 = 45;
 /// A lone escort draws its watch again this often, ms.
 const FOLLOW_REDRAW_MS: (i32, i32) = (2000, 4000);
-/// A leader faster than this across, units/s, heads where he runs; slower,
-/// where he looks, and still ([`FollowView::moving`]).
+/// A leader faster than this across, units/s, runs ([`FollowView::moving`]).
 const FOLLOW_MOVING: f32 = 60.0;
+/// The leader's heading turns to where he went once he has gone this far
+/// from where it last turned, units ([`Follow::heading`]).
+const FOLLOW_STRIDE: f32 = 64.0;
+/// A stride turns the heading only within this many degrees of the
+/// leader's view: a strafe or a back-off leaves it where it was.
+const FOLLOW_ALONG_DEG: f32 = 75.0;
 /// How long the first escort's "Yes sir" waits for the yell gate, ms.
 const FOLLOW_YES_MS: i32 = 3000;
 /// Salts the escort's draws apart from the other `posts::draw`s.
@@ -2271,6 +2511,12 @@ pub(crate) struct Follow {
     /// drawn again.
     off: f32,
     redraw: i32,
+    /// The leader's heading, degrees, and his feet where the last stride
+    /// ended: where he went, [`FOLLOW_STRIDE`] at a time and roughly the way
+    /// he faced ([`FOLLOW_ALONG_DEG`]). Off his view alone, the point swung
+    /// round a still leader as he looked about.
+    heading: f32,
+    trail: Vec3,
 }
 
 /// [`BotView::follow`] for the bots escorting a player who called "Follow
@@ -2326,11 +2572,11 @@ fn follow_in(
         let near = body(f.leader).is_some_and(|l| {
             super::dist_sq(l.origin.into(), v.origin) <= FOLLOW_LOST * FOLLOW_LOST
         });
+        // The escort's own death ends nothing: it falls in again once it
+        // spawns within `FOLLOW_LOST`.
         f.round == round
             && now.wrapping_sub(f.until) < 0
             && b.follow
-            && v.playing
-            && !v.dead
             && teams.get(s) == Some(&f.team)
             && !busy(v, b)
             && leads(f.leader, f.team)
@@ -2350,22 +2596,39 @@ fn follow_in(
         let span = (FOLLOW_MS.1 - FOLLOW_MS.0 + 1) as u64;
         let draw = super::posts::draw(caller, t as u32, FOLLOW_SALT[0]);
         let until = now.wrapping_add(FOLLOW_MS.0 + (draw % span) as i32);
-        let mut renewed = false;
-        for f in follows.values_mut().filter(|f| f.leader == caller) {
-            f.until = until;
-            renewed = true;
-        }
-        if renewed {
-            continue;
-        }
-        let Some(feet) = body(caller).map(|b| b.origin) else {
+        let Some(lead) = body(caller) else {
             continue;
         };
+        let feet = lead.origin;
         let living = |v: &BotView| v.playing && !v.dead;
+        // A dead escort gives its place up to a living teammate: kept, it
+        // took the renewal, and in S&D nobody followed for the round.
+        follows.retain(|s, f| {
+            f.leader != caller || view(views, *s).is_some_and(|i| living(&views[i].1))
+        });
+        yes.retain(|y| follows.contains_key(&y.0));
+        // The same escorts, their clock restarted; their heading for any
+        // new one.
+        let mut kept: Vec<(usize, f32, Vec3)> = Vec::new();
+        for f in follows.values_mut().filter(|f| f.leader == caller) {
+            f.until = until;
+            kept.push((f.k, f.heading, f.trail));
+        }
         let side = (views.iter())
             .filter(|(s, v)| teams.get(*s) == Some(&team) && living(v))
             .count();
-        let want = if side >= FOLLOW_PAIR { 2 } else { 1 };
+        let want: usize = if side >= FOLLOW_PAIR { 2 } else { 1 };
+        let shoulders: Vec<usize> = (0..2)
+            .filter(|k| !kept.iter().any(|e| e.0 == *k))
+            .take(want.saturating_sub(kept.len()))
+            .collect();
+        let (heading, trail) = kept.first().map_or_else(
+            || match lead.velocity.truncate().length() > FOLLOW_MOVING {
+                true => (lead.velocity.y.atan2(lead.velocity.x).to_degrees(), feet),
+                false => (lead.yaw, feet),
+            },
+            |e| (e.1, e.2),
+        );
         let mut free: Vec<(f32, usize)> = (views.iter())
             .filter(|(s, v)| {
                 teams.get(*s) == Some(&team)
@@ -2378,7 +2641,7 @@ fn follow_in(
             .collect();
         free.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let (lo, hi) = FOLLOW_DIST;
-        for (k, &(_, s)) in free.iter().take(want).enumerate() {
+        for (n, (&k, &(_, s))) in shoulders.iter().zip(&free).enumerate() {
             let d = super::posts::draw(s, t as u32, FOLLOW_SALT[1] ^ caller as u32);
             follows.insert(
                 s,
@@ -2391,30 +2654,47 @@ fn follow_in(
                     round,
                     off: 0.0,
                     redraw: now,
+                    heading,
+                    trail,
                 },
             );
-            if k == 0 {
+            if n == 0 {
                 yes.push((s, now.wrapping_add(FOLLOW_YES_MS)));
             }
         }
     }
     let tick = (now / crate::server::FRAME_MS) as u32;
-    let leaders: Vec<usize> = follows.values().map(|f| f.leader).collect();
+    let alive = |views: &[(usize, BotView)], s: usize| {
+        view(views, s).is_some_and(|i| views[i].1.playing && !views[i].1.dead)
+    };
+    // A dead partner leaves a lone escort, who draws its watch as one.
+    let leaders: Vec<usize> = (follows.iter())
+        .filter(|(s, _)| alive(views, **s))
+        .map(|(_, f)| f.leader)
+        .collect();
     for (&s, f) in follows.iter_mut() {
         let (Some(l), Some(i)) = (body(f.leader), view(views, s)) else {
             continue;
         };
+        // Kept while the escort is dead, so it respawns on his heading.
+        let went = (l.origin - f.trail).truncate();
+        if went.length() >= FOLLOW_STRIDE {
+            let to = went.y.atan2(went.x).to_degrees();
+            if ((to - l.yaw + 180.0).rem_euclid(360.0) - 180.0).abs() <= FOLLOW_ALONG_DEG {
+                f.heading = to;
+            }
+            f.trail = l.origin;
+        }
+        if !alive(views, s) {
+            continue;
+        }
         let moving = l.velocity.truncate().length() > FOLLOW_MOVING;
-        let heading = match moving {
-            true => l.velocity.y.atan2(l.velocity.x).to_degrees(),
-            false => l.yaw,
-        };
         let turn = if f.k == 0 {
             FOLLOW_SPREAD_DEG
         } else {
             -FOLLOW_SPREAD_DEG
         };
-        let (sin, cos) = (heading + 180.0 - turn).to_radians().sin_cos();
+        let (sin, cos) = (f.heading + 180.0 - turn).to_radians().sin_cos();
         let behind = l.origin + Vec3::new(cos, sin, 0.0) * f.dist;
         let off = if leaders.iter().filter(|x| **x == f.leader).count() > 1 {
             if f.k == 0 {
@@ -2490,6 +2770,391 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
         let seen = views.iter().map(|(s, v)| (*s, v.enemy_from)).collect();
         w.driver_mut().enemy_from_seen = seen;
     }
+}
+
+/// Each side's retake of a planted bomb ([`retake::retake_in`]), with a
+/// bot of [`Bot::retake`] on, over the game's graph, the shot trace and
+/// the bomb guards' survey, which [`deal_posts`] reuses. The driver is lent
+/// out while they run, as [`write_boards`] lends it.
+fn deal_retake<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
+    let down = (views.iter()).any(|(_, v)| v.sd.as_ref().is_some_and(|sd| sd.bomb.is_some()));
+    if !down || !w.driver().bots.values().any(|b| b.retake) {
+        w.driver_mut().retakes = [None, None];
+        return;
+    }
+    let mut d = std::mem::take(w.driver_mut());
+    let mut kept = std::mem::take(&mut d.retakes);
+    retake_over(w, &mut d, &mut kept, None, views, teams);
+    d.retakes = kept;
+    *w.driver_mut() = d;
+}
+
+/// [`BotView::enemy_hears`] for every bot: a client playing on the other
+/// side is a human, who hears every step, or a bot with `Bot::steps` on.
+/// Who plays on a side is the scoreboard's, not where they stand.
+fn deal_hearing(
+    bots: &BTreeMap<usize, Bot>,
+    views: &mut [(usize, BotView)],
+    teams: &[i32],
+    on_side: &OnSide,
+) {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    let hears = |side: i32| {
+        (on_side.iter()).any(|&(s, t, _)| t == side && bots.get(&s).is_none_or(|b| b.steps))
+    };
+    let (axis, allies) = (hears(TEAM_AXIS), hears(TEAM_ALLIES));
+    for (s, v) in views.iter_mut() {
+        v.enemy_hears = match teams.get(*s) {
+            Some(&TEAM_AXIS) => allies,
+            Some(&TEAM_ALLIES) => axis,
+            _ => false,
+        };
+    }
+}
+
+/// The attackers' push ([`push`]), after the posts dealt the lanes: a
+/// living attacker with `Bot::push` on making for a site holds at its way
+/// in for a teammate's entry ([`BotView::entry_hold`]), and within
+/// [`push::PREAIM_NEAR`] of the site with no enemy in view is dealt the
+/// spots it pre-aims ([`BotView::preaim`]). While no bot pushes nothing
+/// runs and nothing is kept.
+fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    if !w.driver().bots.values().any(|b| b.push) {
+        if !w.driver().push.is_empty() {
+            w.driver_mut().push = Default::default();
+        }
+        return;
+    }
+    let (now, round, graph) = (w.now(), w.server_id(), w.driver().graph);
+    let d = w.driver();
+    let pushers: Vec<(push::Pusher, super::posts::Anchor)> = (views.iter())
+        .filter(|(_, v)| v.playing && !v.dead)
+        .filter_map(|(s, v)| {
+            let b = d.bots.get(s).filter(|b| b.push)?;
+            let p = push::Pusher {
+                slot: *s,
+                team: *teams.get(*s)?,
+                feet: v.origin,
+                site: b.push_site(v)?,
+                entry: b.push_entry,
+                free: b.entry_free(v),
+                held: b.entry_held(),
+            };
+            Some((p, b.push_anchor(v)?))
+        })
+        .collect();
+    let mut kept = std::mem::take(&mut w.driver_mut().push);
+    let list: Vec<push::Pusher> = pushers.iter().map(|p| p.0).collect();
+    push::entry_in(&mut kept, now, round, &list, views);
+    let near = |p: &push::Pusher| {
+        super::dist_sq(p.feet, p.site) < push::PREAIM_NEAR * push::PREAIM_NEAR
+            && (views.iter()).any(|(s, v)| *s == p.slot && v.enemy.is_none())
+    };
+    let near: Vec<&(push::Pusher, super::posts::Anchor)> =
+        pushers.iter().filter(|(p, _)| near(p)).collect();
+    let mut posts = std::mem::take(&mut w.driver_mut().posts);
+    if !near.is_empty()
+        && let (Some(g), Some(world)) = (w.driver().nav.clone(), w.world())
+    {
+        let clear = |a: Vec3, b: Vec3| world.collision.shot_trace(a, b).fraction >= 1.0;
+        let d = w.driver();
+        for (p, a) in near {
+            let spots = kept.spots(a.key(), graph, || {
+                let s = posts.survey(graph, &g, &clear, a);
+                super::posts::preaim_spots(&posts.cover_inner(graph, &g, &clear, a, &s))
+            });
+            let side = [TEAM_AXIS, TEAM_ALLIES].iter().position(|t| *t == p.team);
+            let seen: Vec<(Vec3, i32)> = side.map_or_else(Vec::new, |i| {
+                (d.boards[i].read(p.slot, p.feet, now))
+                    .filter(|c| c.kind == ContactKind::Seen)
+                    // The contact's feet, lifted to the chest as the
+                    // site's spots are.
+                    .map(|c| (Vec3::from(c.at) + Vec3::Z * super::posts::CHEST_STAND, c.ms))
+                    .collect()
+            });
+            let ahead = (d.paths.get(&p.slot).into_iter())
+                .flat_map(|f| f.ahead().map(|(_, n)| g.nodes[n as usize]));
+            let path: Vec<Vec3> = std::iter::once(Vec3::from(p.feet)).chain(ahead).collect();
+            let pre = push::preaim_for(Vec3::from(p.site), &path, &seen, &spots, now);
+            if let Some((_, v)) = views.iter_mut().find(|(s, _)| *s == p.slot) {
+                v.preaim = pre;
+            }
+        }
+    }
+    w.driver_mut().posts = posts;
+    w.driver_mut().push = kept;
+}
+
+/// [`BotView::preaim_clear`] for `spot`: whether the eye has a line to it,
+/// one shot trace; `None` with no world.
+fn preaim_probe<W: BotWorld>(w: &W, view: &BotView, spot: [f32; 3]) -> Option<([f32; 3], bool)> {
+    let world = w.world()?;
+    let eye = Vec3::from(view.origin) + Vec3::Z * view.eye_height;
+    Some((
+        spot,
+        world.collision.shot_trace(eye, spot.into()).fraction >= 1.0,
+    ))
+}
+
+/// [`deal_retake`] past its gate, with the driver `d` lent out of `w`:
+/// `kept` stepped over `views`, by `bots` or else `d`'s brains.
+fn retake_over<W: BotWorld>(
+    w: &W,
+    d: &mut BotDriver,
+    kept: &mut [Option<retake::Retake>; 2],
+    bots: Option<&BTreeMap<usize, Bot>>,
+    views: &mut [(usize, BotView)],
+    teams: &[i32],
+) {
+    // Last tick's deaths: this tick's land in `deal_posts`, after the retake.
+    let fallen = d.posts.fallen.clone();
+    let t = retake::RetakeTick {
+        now: w.now(),
+        round: w.server_id(),
+        teams,
+        defuse_ms: w.defuse_ms(),
+        fallen: &fallen,
+    };
+    let world = w.world();
+    let clear =
+        |a: Vec3, b: Vec3| world.is_some_and(|wd| wd.collision.shot_trace(a, b).fraction >= 1.0);
+    let BotDriver {
+        bots: brains,
+        follows,
+        posts,
+        nav,
+        graph,
+        boards,
+        ..
+    } = d;
+    let g = nav.clone().filter(|_| world.is_some());
+    let mut ways = |a: &super::posts::Anchor| match g.as_ref() {
+        Some(g) => posts.survey(*graph, g, &clear, a).ways.clone(),
+        None => Vec::new(),
+    };
+    let mut map = retake::RetakeMap {
+        g: g.as_deref(),
+        ways: &mut ways,
+        clear: &clear,
+    };
+    let escort = |s: usize| follows.contains_key(&s);
+    let bots = bots.unwrap_or(brains);
+    retake::retake_in(kept, &t, bots, &escort, boards, &mut map, views);
+}
+
+/// Test-facing: the retake the axis would fix this tick with retakers
+/// standing at `feet` (slots 0 up, in order) and `bomb` down with `left`
+/// ms on its fuse: its ways, gathers and defuser. The bots' own retakes
+/// stay as they are.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn retake_plan<W: BotWorld>(
+    w: &mut W,
+    bomb: super::BombView,
+    left: Option<i32>,
+    feet: &[[f32; 3]],
+) -> Option<super::RetakeProbe> {
+    use crate::game::script::TEAM_AXIS;
+    let sd = super::SdView {
+        role: super::ObjRole::Defend,
+        sites: Vec::new(),
+        bomb: Some(bomb),
+        bomb_left_ms: left,
+        rank: 0,
+        lead: false,
+        cover: None,
+        key: None,
+        hot: None,
+        retake: None,
+    };
+    let mut views: Vec<(usize, BotView)> = (feet.iter().enumerate())
+        .map(|(s, at)| {
+            let v = BotView {
+                origin: *at,
+                playing: true,
+                sd: Some(sd.clone()),
+                ..Default::default()
+            };
+            (s, v)
+        })
+        .collect();
+    let bots: BTreeMap<usize, Bot> = (0..feet.len())
+        .map(|s| {
+            let mut b = Bot::new("axis", true, s as u64);
+            b.retake = true;
+            (s, b)
+        })
+        .collect();
+    let teams = vec![TEAM_AXIS; feet.len()];
+    let mut d = std::mem::take(w.driver_mut());
+    let mut kept = [None, None];
+    retake_over(w, &mut d, &mut kept, Some(&bots), &mut views, &teams);
+    *w.driver_mut() = d;
+    kept[0].as_ref().map(retake::Retake::probe)
+}
+
+/// How far back along a fresh hit its [`ContactKind::Hurt`] lies, units:
+/// the hit gives the bearing, not the range.
+const HURT_BACK: f32 = 500.0;
+/// How far a human teammate's "Enemy spotted" looks along his view, units.
+const CALL_REACH: f32 = 1500.0;
+
+/// The sides' boards for the tick ([`boards_in`]), over the game's reads:
+/// a human's body and last hit ([`BotWorld::hurt_of`]), and the shot trace
+/// his "Enemy spotted" casts. With no bot reading a board, none is written.
+/// The driver is lent out while they run: none of the three reads it.
+fn write_boards<W: BotWorld>(
+    w: &mut W,
+    views: &[(usize, BotView)],
+    teams: &[i32],
+    heard: Heard,
+    on_side: &[(usize, i32, [f32; 3])],
+) {
+    if !w.driver().bots.values().any(Bot::reads_board) {
+        w.driver_mut().boards.iter_mut().for_each(Board::clear);
+        return;
+    }
+    let mut d = std::mem::take(w.driver_mut());
+    let world = w.world();
+    let ray = |a: Vec3, b: Vec3| world.map(|wd| wd.collision.shot_trace(a, b).endpos);
+    let body = |s: usize| w.body(s);
+    let hurt = |s: usize| w.hurt_of(s);
+    let tick = BoardTick {
+        now: w.now(),
+        round: w.server_id(),
+        teams,
+        views,
+        noises: heard.noises,
+        on_side,
+    };
+    boards_in(&mut d, &tick, &body, &hurt, &ray);
+    *w.driver_mut() = d;
+}
+
+/// What [`boards_in`] reads of the tick: the game's clock and round, the
+/// teams, the bots' views, the fights' noises and who plays on a side.
+struct BoardTick<'a> {
+    now: i32,
+    round: i32,
+    teams: &'a [i32],
+    views: &'a [(usize, BotView)],
+    noises: &'a [Noise],
+    on_side: &'a [(usize, i32, [f32; 3])],
+}
+
+/// [`write_boards`] past its reads of the game: `d`'s boards (axis,
+/// allies) written from what each side perceived this tick, in slot order,
+/// and cleared when their round is not the tick's. Deaths are read off
+/// `Posts::alive` (last tick's) against `t.on_side`, the quick messages off
+/// `d.calls`. A side with no bot that reads its board keeps it empty.
+/// `body` and `hurt` are a slot's, `ray` the shot trace's end. Nothing
+/// reads where an enemy stands.
+fn boards_in(
+    d: &mut BotDriver,
+    t: &BoardTick,
+    body: &dyn Fn(usize) -> Option<Body>,
+    hurt: &dyn Fn(usize) -> Option<super::Hurt>,
+    ray: &dyn Fn(Vec3, Vec3) -> Option<Vec3>,
+) {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    use ContactKind::*;
+    let BotDriver {
+        boards,
+        board_round: kept,
+        bots,
+        posts,
+        calls,
+        ..
+    } = d;
+    if *kept != t.round {
+        *kept = t.round;
+        boards.iter_mut().for_each(Board::clear);
+    }
+    for (board, side) in boards.iter_mut().zip([TEAM_AXIS, TEAM_ALLIES]) {
+        let ours = |s: usize| t.teams.get(s) == Some(&side);
+        if !bots.iter().any(|(s, b)| ours(*s) && b.reads_board()) {
+            board.clear();
+            continue;
+        }
+        board.evict(t.now);
+        let mut put = |at: [f32; 3], kind: ContactKind, enemy: Option<usize>| {
+            board.write(Contact {
+                at,
+                kind,
+                enemy,
+                since: t.now,
+                ms: t.now,
+            })
+        };
+        let playing: Vec<&(usize, BotView)> = (t.views.iter())
+            .filter(|(s, v)| ours(*s) && v.playing && !v.dead)
+            .collect();
+        for (_, v) in &playing {
+            if let Some(e) = v.enemy {
+                put(e.origin, Seen, Some(e.slot));
+            }
+            if let Some(at) = v.step {
+                put(at, Heard, None);
+            }
+            // A teammate's hit, with friendly fire on, shows no enemy.
+            if let Some(at) = back_along(v.origin, v.hurt.filter(|h| !ours(h.slot))) {
+                put(at, Hurt, None);
+            }
+        }
+        // `loudest` counts a teammate's fire on purpose; the board does not.
+        for n in (t.noises.iter()).filter(|n| n.kind.fight() && !ours(n.source)) {
+            let hears = playing.iter().any(|(s, v)| {
+                let hearing = bots.get(s).map_or(1.0, |b| b.skill.hearing);
+                super::dist_sq(v.origin, n.at) < (n.radius * hearing).powi(2)
+            });
+            if hears {
+                put(n.at, Heard, None);
+            }
+        }
+        // Who played on the side last tick and does not now, as
+        // `deal_posts_in` reads its fallen: the yell gate keeps its own.
+        for (&s, &(team, feet)) in &posts.alive {
+            if team == side && ours(s) && !t.on_side.iter().any(|c| c.0 == s) {
+                put(feet, Death, None);
+            }
+        }
+        let humans = (t.on_side.iter()).filter(|c| c.1 == side && !bots.contains_key(&c.0));
+        for &(s, _, feet) in humans {
+            for n in (t.noises.iter()).filter(|n| n.source == s && n.kind == NoiseKind::Gunfire) {
+                if let Some((_, end)) = n.line {
+                    put(end, Heard, None);
+                }
+            }
+            if let Some(at) = back_along(feet, hurt(s).filter(|h| !ours(h.slot))) {
+                put(at, Hurt, None);
+            }
+        }
+        // One level ray along a human's yaw from a standing eye: it reads
+        // the world, never an enemy.
+        for &(s, call, _) in calls.iter() {
+            if call != QuickCall::EnemySpotted || bots.contains_key(&s) || !ours(s) {
+                continue;
+            }
+            let Some(b) = body(s).filter(|b| b.playing) else {
+                continue;
+            };
+            // All three engines stand at one view height.
+            let eye = b.origin + Vec3::Z * vcod_common::pmove::VIEW_STAND;
+            let (sin, cos) = b.yaw.to_radians().sin_cos();
+            if let Some(end) = ray(eye, eye + Vec3::new(cos, sin, 0.0) * CALL_REACH) {
+                put(end.into(), Called, None);
+            }
+        }
+    }
+}
+
+/// Where a fresh hit on a body at `feet` puts its [`ContactKind::Hurt`]:
+/// [`HURT_BACK`] back along its direction. A hit read up to a tick old is
+/// fresh: one landed as the last pass's cmds went out reads a whole tick.
+fn back_along(feet: [f32; 3], hurt: Option<super::Hurt>) -> Option<[f32; 3]> {
+    let h = hurt.filter(|h| (0..=crate::server::FRAME_MS).contains(&h.ago_ms))?;
+    let dir = Vec3::from(h.dir).try_normalize()?;
+    Some((Vec3::from(feet) - dir * HURT_BACK).into())
 }
 
 /// The tick's noises as [`sense`] and [`deal_posts`] read them: the
@@ -4447,6 +5112,7 @@ mod tests {
                     travel: false,
                     hearing: 1.0,
                     eyes: false,
+                    plant: false,
                 })
                 .collect();
             Spread { g, anchors, wants }
@@ -4474,7 +5140,7 @@ mod tests {
                 (now, 1),
                 &mut views,
                 &self.wants,
-                (&teams, Heard::default(), &[]),
+                (&teams, Heard::default(), &[], &[]),
             );
             (views.iter())
                 .filter(|(_, v)| v.guard_post.is_some())
@@ -4593,6 +5259,7 @@ mod tests {
                 travel: false,
                 hearing: 1.0,
                 eyes: false,
+                plant: false,
             })
             .collect();
         let asked = std::cell::Cell::new(0);
@@ -4623,6 +5290,7 @@ mod tests {
                     (&inner, &outer),
                     c.map(|_| &make as MakeCircuit),
                     &open,
+                    None,
                     &mut out,
                 );
                 out.len()
@@ -5160,6 +5828,7 @@ mod tests {
                 (&[], &outer.posts),
                 None,
                 &|_, _| false,
+                None,
                 &mut out,
             );
             kept.held[&3].burnt.map(|(p, _)| p)
@@ -5197,6 +5866,7 @@ mod tests {
             cover: None,
             key: None,
             hot: None,
+            retake: None,
         });
     }
 
@@ -5256,6 +5926,7 @@ mod tests {
                 travel: false,
                 hearing: self.hearing,
                 eyes: false,
+                plant: false,
             };
             let tick = Tick {
                 now: 1000,
@@ -5359,6 +6030,50 @@ mod tests {
         assert!(d.objective_noises(vec![([0.0; 3], 3)]).is_empty());
     }
 
+    /// A human on the other side hears every step: with every enemy bot's
+    /// step look off, an attacker's `enemy_hears` comes on with him, and
+    /// its quiet move runs. An enemy bot hearing steps turns it on too.
+    #[test]
+    fn a_human_enemy_turns_the_quiet_move_on() {
+        let mut bots = BTreeMap::new();
+        let mut deaf = Bot::new("axis", true, 1);
+        deaf.steps = false;
+        bots.insert(5, deaf);
+        let mut attacker = Bot::new("allies", true, 1);
+        (
+            attacker.quiet,
+            attacker.skill.quiet_in,
+            attacker.unseen_ticks,
+        ) = (true, 1.0, 1000);
+        bots.insert(6, attacker);
+        let teams = [0, TEAM_AXIS, 0, 0, 0, TEAM_AXIS, TEAM_ALLIES];
+        let mut v = crate::bots::tests::sd_view(crate::bots::ObjRole::Attack);
+        (v.origin, v.view) = ([-550.0, 0.0, 64.0], [0.0; 3]);
+        (v.waypoint, v.speed) = (Some([0.0, 0.0, 64.0]), vcod_common::pmove::SPEED_RUN);
+        let mut views = vec![(6, v)];
+        let mut on_side = vec![(5, TEAM_AXIS, [0.0; 3]), (6, TEAM_ALLIES, [0.0; 3])];
+        let hears = |bots: &BTreeMap<usize, Bot>, on_side: &OnSide, views: &mut Vec<_>| {
+            deal_hearing(bots, views, &teams, on_side);
+            views[0].1.enemy_hears
+        };
+        assert!(!hears(&bots, &on_side, &mut views), "bots that hear none");
+        let crouch = |bots: &mut BTreeMap<usize, Bot>, v: &BotView| {
+            let cmd = bots.get_mut(&6).unwrap().think(v);
+            cmd.wbuttons & vcod_common::net::msg::WBUTTON_CROUCH != 0
+        };
+        assert!(!crouch(&mut bots, &views[0].1));
+        on_side.push((1, TEAM_AXIS, [0.0; 3]));
+        assert!(hears(&bots, &on_side, &mut views), "a human");
+        assert!(crouch(&mut bots, &views[0].1));
+        on_side.pop();
+        bots.get_mut(&5).unwrap().steps = true;
+        assert!(hears(&bots, &on_side, &mut views), "a bot hearing steps");
+        // A human on the attacker's own side hears none of its steps.
+        bots.get_mut(&5).unwrap().steps = false;
+        on_side.push((1, TEAM_ALLIES, [0.0; 3]));
+        assert!(!hears(&bots, &on_side, &mut views), "a teammate");
+    }
+
     /// `test_heard_steps` keeps the steps an enemy bot hearing steps has
     /// in range, as `heard_step` reads them, and takes them.
     #[test]
@@ -5432,6 +6147,7 @@ mod tests {
             travel: false,
             hearing: 1.0,
             eyes: false,
+            plant: false,
         };
         let guards = [(1, Vec3::new(0.0, -400.0, 0.0))];
         let mut v = BotView {
@@ -5499,6 +6215,9 @@ mod tests {
         wants: Vec<Want>,
         views: Vec<(usize, BotView)>,
         teams: Vec<i32>,
+        /// The round's bombzone stands ([`keep_sites`]).
+        sites: Vec<[f32; 3]>,
+        clear: fn(Vec3, Vec3) -> bool,
     }
 
     impl Approach {
@@ -5539,6 +6258,7 @@ mod tests {
                     travel: false,
                     hearing: 1.0,
                     eyes,
+                    plant: false,
                 })
                 .collect();
             let views = (0..eyes.len())
@@ -5559,6 +6279,8 @@ mod tests {
                 wants,
                 views,
                 teams,
+                sites: Vec::new(),
+                clear: |_, _| true,
             }
         }
 
@@ -5576,7 +6298,7 @@ mod tests {
             deal_posts_in(
                 kept,
                 (1, &self.g),
-                &|_, _| true,
+                &self.clear,
                 &|_, _| false,
                 (now, 1),
                 &mut self.views,
@@ -5588,6 +6310,7 @@ mod tests {
                         ..Heard::default()
                     },
                     &[],
+                    &self.sites,
                 ),
             );
         }
@@ -5685,6 +6408,221 @@ mod tests {
             }
         }
         assert!(near > 0 && out > 0, "{near} near, {out} out");
+    }
+
+    /// The other site, west of the ring's origin; the defenders spawn east
+    /// ([`Approach`]'s `enemy_from`).
+    const OTHER_SITE: [f32; 3] = [-3000.0, 0.0, 0.0];
+    /// The bomb planted at the ring's origin, and its aim point.
+    const BOMB: crate::bots::BombView = crate::bots::BombView {
+        origin: [0.0; 3],
+        aim: [0.0, 0.0, 10.0],
+    };
+
+    /// `a`'s guards attack with `PLANT` on as `plant` says: covering a
+    /// planter at the origin, or with the bomb down there.
+    fn attacking(a: &mut Approach, plant: bool, bomb: bool) {
+        for w in a.wants.iter_mut() {
+            w.plant = plant;
+        }
+        for (_, v) in a.views.iter_mut() {
+            sd_site(v);
+            let sd = v.sd.as_mut().unwrap();
+            sd.role = crate::bots::ObjRole::Attack;
+            if bomb {
+                (sd.sites, sd.bomb) = (Vec::new(), Some(BOMB));
+            } else {
+                sd.cover = Some([0.0; 3]);
+            }
+        }
+        a.sites = vec![[0.0; 3], OTHER_SITE];
+    }
+
+    /// The degrees between the bearings from `at` to `p` and to `to`.
+    fn off_bearing(at: Vec3, p: Vec3, to: Vec3) -> f32 {
+        let (d, t) = ((p - at).truncate(), (to - at).truncate());
+        d.perp_dot(t).atan2(d.dot(t)).abs().to_degrees()
+    }
+
+    /// Round a planter, the first guard by slot watches the way in nearest
+    /// the defenders' spawn, the second the one nearest the other site,
+    /// eyes off. The planter killed ends the cover: the look is the post's.
+    #[test]
+    fn the_planters_cover_watches_the_retake_sources_in_turn() {
+        let mut a = Approach::new(&[false, false], crate::bots::GuardHold::Near);
+        attacking(&mut a, true, false);
+        let mut kept = posts::Posts::default();
+        a.deal(&mut kept, 0, None);
+        let ways = kept.surveyed[&0].ways.clone();
+        for (slot, from) in [
+            (0, Vec3::new(3000.0, 0.0, 0.0)),
+            (1, Vec3::from(OTHER_SITE)),
+        ] {
+            let p = a.post(slot);
+            let at = Vec3::from(p.at);
+            let way = Vec3::from(p.approach.expect("a way in"));
+            let best = (ways.iter())
+                .map(|w| off_bearing(at, *w, from))
+                .fold(f32::MAX, f32::min);
+            assert!(ways.contains(&way), "slot {slot}: {way}");
+            assert!(
+                off_bearing(at, way, from) <= best + posts::APPROACH_TIE_DEG,
+                "slot {slot}"
+            );
+            assert!(off_bearing(at, way, from) < 90.0, "slot {slot}");
+        }
+        for (_, v) in a.views.iter_mut() {
+            v.sd.as_mut().unwrap().cover = None;
+        }
+        a.deal(&mut kept, 50, None);
+        assert_eq!((a.post(0).approach, a.post(1).approach), (None, None));
+    }
+
+    /// The bombzones kept from the last tick one stood carry past the
+    /// plant, and a new round forgets them.
+    #[test]
+    fn the_sites_are_kept_past_the_plant() {
+        let mut views = vec![(0, BotView::default())];
+        sd_site(&mut views[0].1);
+        let mut kept = None;
+        assert_eq!(keep_sites(&mut kept, &views, 3), [[0.0; 3]]);
+        let sd = views[0].1.sd.as_mut().unwrap();
+        (sd.sites, sd.bomb) = (Vec::new(), Some(BOMB));
+        assert_eq!(keep_sites(&mut kept, &views, 3), [[0.0; 3]], "bomb down");
+        assert!(keep_sites(&mut kept, &views, 4).is_empty(), "next round");
+        assert_eq!(
+            retake_sources(
+                Some([1.0, 0.0, 0.0]),
+                &[[0.0; 3], OTHER_SITE],
+                [5.0, 0.0, 0.0]
+            ),
+            [Vec3::X, Vec3::from(OTHER_SITE)]
+        );
+    }
+
+    /// With the bomb down, the guard kept near by the draw holds the
+    /// outpost with a line to it, watching its aim point and not
+    /// patrolling; the others hold outposts.
+    #[test]
+    fn the_near_guard_holds_the_bomb_line() {
+        let mut a = Approach::new(&[false; 3], crate::bots::GuardHold::Far);
+        attacking(&mut a, true, true);
+        let mut kept = posts::Posts::default();
+        for now in (0..500).step_by(50) {
+            a.deal(&mut kept, now, None);
+        }
+        let near = (0..3)
+            .min_by_key(|s| (posts::draw(*s, 1, NEAR_SALT), *s))
+            .unwrap();
+        let h = kept.held[&near];
+        assert_eq!(h.key.hold(), posts::Hold::Line);
+        let (p, d) = (a.post(near), h.post.at.distance(BOMB.aim.into()));
+        assert!(
+            (posts::BOMB_LINE_NEAR..=posts::BOMB_LINE_FAR).contains(&d),
+            "{d}"
+        );
+        assert_eq!(
+            (p.look, p.at, p.patrol),
+            (BOMB.aim, h.post.at.to_array(), None)
+        );
+        assert!(
+            kept.bomb_line
+                .is_some_and(|(_, p)| p.is_some_and(|p| p.at == h.post.at))
+        );
+        for s in (0..3).filter(|s| *s != near) {
+            assert_eq!(kept.held[&s].key.hold(), posts::Hold::Outer, "slot {s}");
+        }
+        // Its hold over (or its walk, the harness's feet never moving), it
+        // is dealt the line post again.
+        let end = h
+            .reached
+            .map_or(h.since + posts::OUTER.walk_ms, |r| r + h.hold);
+        a.deal(&mut kept, end, None);
+        let again = kept.held[&near];
+        assert_eq!(
+            (again.key.hold(), again.post.at),
+            (posts::Hold::Line, h.post.at)
+        );
+        assert_eq!((again.turn, again.since), (h.turn + 1, end));
+        assert_eq!(a.post(near).look, BOMB.aim);
+    }
+
+    /// No outpost with a line to the bomb: none is dealt, the near guard
+    /// keeps its post round it and the others their lanes.
+    #[test]
+    fn no_bomb_line_post_leaves_the_guards_on_lanes() {
+        let mut a = Approach::new(&[false; 3], crate::bots::GuardHold::Far);
+        attacking(&mut a, true, true);
+        a.clear = |_, b| b != Vec3::from(BOMB.aim);
+        let mut kept = posts::Posts::default();
+        for now in (0..500).step_by(50) {
+            a.deal(&mut kept, now, None);
+        }
+        assert_eq!(kept.bomb_line.map(|(_, p)| p), Some(None));
+        let holds: Vec<posts::Hold> = (0..3).map(|s| kept.held[&s].key.hold()).collect();
+        assert!(!holds.contains(&posts::Hold::Line), "{holds:?}");
+        assert!(holds.contains(&posts::Hold::Inner) && holds.contains(&posts::Hold::Outer));
+        // The bomb gone, the search is forgotten.
+        for (_, v) in a.views.iter_mut() {
+            v.sd.as_mut().unwrap().bomb = None;
+        }
+        a.deal(&mut kept, 550, None);
+        assert_eq!(kept.bomb_line, None);
+    }
+
+    /// The bomb's watch is the attackers': a defender in a retake, whose
+    /// guard ring moves to its gather point, reads none, at the gather or
+    /// at the bomb; an attacker's ring stays on the bomb's origin.
+    #[test]
+    fn plant_watch_reads_the_attackers_bomb_only() {
+        let gather = [-600.0, 0.0, 0.0];
+        let mut v = BotView::default();
+        sd_site(&mut v);
+        let sd = v.sd.as_mut().unwrap();
+        (sd.sites, sd.bomb) = (Vec::new(), Some(BOMB));
+        sd.retake = Some(crate::bots::RetakeView {
+            gather,
+            go: false,
+            defuser: false,
+            frag: None,
+        });
+        let sites = [[0.0; 3], OTHER_SITE];
+        for centre in [gather, BOMB.origin] {
+            let (cover, planted) = plant_watch(Some(&v), &sites, centre);
+            assert!(cover.is_empty() && planted.is_none(), "{centre:?}");
+        }
+        let sd = v.sd.as_mut().unwrap();
+        (sd.role, sd.retake) = (crate::bots::ObjRole::Attack, None);
+        let (_, planted) = plant_watch(Some(&v), &sites, BOMB.origin);
+        assert_eq!(planted.map(|(b, _)| b), Some(BOMB));
+        assert!(plant_watch(Some(&v), &sites, gather).1.is_none());
+    }
+
+    /// With `Bot::plant_watch` off, an attacker's guards round a planter
+    /// and round the bomb are dealt as with no S&D state at all.
+    #[test]
+    fn plant_watch_off_is_todays_deal() {
+        for (hold, bomb) in [
+            (crate::bots::GuardHold::Near, false),
+            (crate::bots::GuardHold::Far, true),
+        ] {
+            let deal = |sd: bool| {
+                let mut a = Approach::new(&[false; 3], hold);
+                if sd {
+                    attacking(&mut a, false, bomb);
+                }
+                let mut kept = posts::Posts::default();
+                for now in (0..500).step_by(50) {
+                    a.deal(&mut kept, now, None);
+                }
+                let posts: Vec<_> = (0..3).map(|s| a.views[s].1.guard_post).collect();
+                let held: Vec<_> = (kept.held.values()).map(|h| (h.key, h.post)).collect();
+                (posts, held, kept.bomb_line)
+            };
+            let (off, bare) = (deal(true), deal(false));
+            assert_eq!(off, bare, "{hold:?}");
+            assert!(off.0.iter().all(Option::is_some));
+        }
     }
 
     /// The bomb's time left counts down from the tick the driver first sees
@@ -5997,8 +6935,9 @@ mod tests {
     }
 
     /// The point behind a leader running +x is 150 to 350 units back,
-    /// turned 20 degrees to his left for escort 0 and right for escort 1;
-    /// still, his view's yaw is his heading.
+    /// turned 20 degrees to his left for escort 0 and right for escort 1.
+    /// Slowed, he keeps that heading; walked 64 units the way he faces, he
+    /// heads there.
     #[test]
     fn the_escort_stands_behind_the_leaders_heading() {
         let mut s = four_mates();
@@ -6014,11 +6953,200 @@ mod tests {
         for f in [a, b] {
             assert!((150.0..=350.0).contains(&reach(f.behind)), "{:?}", f.behind);
         }
-        s.bodies[0].as_mut().unwrap().velocity = Vec3::new(40.0, 0.0, 0.0);
+        // Slowed and looking elsewhere, he keeps the heading he ran.
+        let lead = s.bodies[0].as_mut().unwrap();
+        (lead.velocity, lead.yaw) = (Vec3::new(40.0, 0.0, 0.0), 270.0);
         s.tick(&[], 50);
         let a = s.follow(1).unwrap();
         assert!(!a.moving);
-        assert!((bearing(a.behind) - 250.0).abs() < 0.01, "{:?}", a.behind);
+        assert!((bearing(a.behind) - 160.0).abs() < 0.01, "{:?}", a.behind);
+        // Gone 64 units +y since, facing 30 degrees off it, he heads +y.
+        let lead = s.bodies[0].as_mut().unwrap();
+        (lead.origin, lead.yaw) = (Vec3::new(0.0, 64.0, 0.0), 120.0);
+        s.tick(&[], 100);
+        let a = s.follow(1).unwrap();
+        let rel = [a.behind[0], a.behind[1] - 64.0, 0.0];
+        assert!((bearing(rel) - 250.0).abs() < 0.01, "{:?}", a.behind);
+    }
+
+    /// A leader facing +x who strafes 80 units left and back, or backs off
+    /// 200 units, keeps his heading: the point stays behind his view.
+    /// Turned by every stride, it swung across him on each peek, and a
+    /// back-off put his escorts in front of him.
+    #[test]
+    fn a_strafe_or_a_back_off_keeps_the_heading() {
+        let bearing = |p: Vec3| p.y.atan2(p.x).to_degrees().rem_euclid(360.0);
+        let walks: [(&str, Vec<f32>, Vec3); 2] = [
+            (
+                "strafe",
+                (1..=10)
+                    .chain((0..10).rev())
+                    .map(|i| i as f32 * 8.0)
+                    .collect(),
+                Vec3::Y,
+            ),
+            (
+                "back off",
+                (1..=25).map(|i| i as f32 * 8.0).collect(),
+                Vec3::NEG_X,
+            ),
+        ];
+        for (case, steps, dir) in walks {
+            let mut s = four_mates();
+            s.tick(&follow_me(0), 0);
+            for (t, d) in steps.iter().enumerate() {
+                s.bodies[0].as_mut().unwrap().origin = dir * *d;
+                s.tick(&[], 50 * (t as i32 + 1));
+                let l = s.bodies[0].unwrap().origin;
+                let a = s.follow(1).unwrap();
+                let b = bearing(Vec3::from(a.behind) - l);
+                assert!((b - 160.0).abs() < 0.01, "{case} at {d}: {b}");
+            }
+        }
+    }
+
+    /// A leader's second "Follow me" after his escort died deals a living
+    /// teammate, who says yes: kept, the dead escort took the renewal and
+    /// nobody followed.
+    #[test]
+    fn a_call_replaces_a_dead_escort() {
+        let mut s = FollowScene::new(&[
+            (1, [200.0, 0.0, 0.0], TEAM_ALLIES),
+            (2, [400.0, 0.0, 0.0], TEAM_ALLIES),
+        ]);
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.escorts(), [(1, 0)]);
+        s.yes.clear();
+        s.view(1).dead = true;
+        s.view(1).playing = false;
+        s.tick(&[], 50);
+        assert_eq!(s.escorts(), [(1, 0)], "kept while dead");
+        s.tick(&follow_me(100), 100);
+        assert_eq!(s.escorts(), [(2, 0)]);
+        assert_eq!(s.yes.iter().map(|y| y.0).collect::<Vec<_>>(), [2]);
+        assert!(s.follow(2).is_some());
+    }
+
+    /// One of a pair dies (five on the side, four living): a call deals a
+    /// living teammate on the dead one's
+    /// shoulder, on the heading the survivor holds, and the survivor keeps
+    /// its own escort and clock. Until then the survivor watches as a lone
+    /// escort does.
+    #[test]
+    fn a_call_fills_a_pair_after_one_died() {
+        let mates: Vec<_> = (1..=5)
+            .map(|s| (s, [200.0 * s as f32, 0.0, 0.0], TEAM_ALLIES))
+            .collect();
+        let mut s = FollowScene::new(&mates);
+        s.tick(&follow_me(0), 0);
+        assert_eq!(s.escorts(), [(1, 0), (2, 0)]);
+        let k1 = s.follows[&1].k;
+        s.view(1).dead = true;
+        s.view(1).playing = false;
+        let mut watches = Vec::new();
+        for t in 1..200 {
+            s.tick(&[], t * 50);
+            watches.push(s.follow(2).unwrap().watch_yaw);
+        }
+        watches.dedup();
+        assert!(watches.len() > 1, "the survivor redraws: {watches:?}");
+        s.tick(&follow_me(10_000), 10_000);
+        assert_eq!(s.escorts(), [(2, 0), (3, 0)]);
+        assert_eq!(s.follows[&3].k, k1);
+        assert_eq!(s.follows[&3].heading, s.follows[&2].heading);
+        assert_eq!(s.yes.iter().map(|y| y.0).collect::<Vec<_>>(), [3]);
+    }
+
+    /// The heading follows the leader while his escort is dead, so it
+    /// respawns behind where he walks now.
+    #[test]
+    fn a_dead_escort_keeps_the_leaders_heading() {
+        let mut s = FollowScene::new(&[(1, [-200.0, 0.0, 0.0], TEAM_ALLIES)]);
+        s.tick(&follow_me(0), 0);
+        s.view(1).dead = true;
+        s.view(1).playing = false;
+        s.bodies[0].as_mut().unwrap().yaw = 90.0;
+        for t in 1..=10 {
+            s.bodies[0].as_mut().unwrap().origin = Vec3::new(0.0, 8.0 * t as f32, 0.0);
+            s.tick(&[], 50 * t);
+        }
+        assert_eq!(s.follows[&1].heading, 90.0);
+    }
+
+    /// A leader walks +x and stops, then looks back and forth over his
+    /// shoulder. His escort behind him, walked toward its point at a run's
+    /// pace and held there as the brain holds it, never turns back on its
+    /// own steps. With the point read off his view while he stood, it walked
+    /// up past him each time he looked back, and back again.
+    #[test]
+    fn an_escort_does_not_pace_while_its_leader_looks_about() {
+        let mut s = four_mates();
+        s.view(1).dead = true;
+        s.view(2).origin = [-400.0, 0.0, 0.0];
+        s.bodies[0].as_mut().unwrap().velocity = Vec3::new(190.0, 0.0, 0.0);
+        let call = follow_me(0);
+        let step = 190.0 * crate::server::FRAME_MS as f32 / 1000.0;
+        let (mut steps, mut held_at) = (Vec::new(), None);
+        for t in 0..200 {
+            let lead = s.bodies[0].as_mut().unwrap();
+            if t < 40 {
+                lead.origin.x += step;
+            } else {
+                lead.velocity = Vec3::ZERO;
+                lead.yaw = if (t / 20) % 2 == 0 { 0.0 } else { 180.0 };
+            }
+            s.tick(
+                if t == 0 { &call[..] } else { &[] },
+                t * crate::server::FRAME_MS,
+            );
+            let f = s.follow(2).expect("the lone escort");
+            let v = s.view(2);
+            v.follow = Some(f);
+            if crate::bots::Bot::escort_holds(v) {
+                held_at.get_or_insert(t);
+                continue;
+            }
+            let (at, to) = (Vec3::from(v.origin), Vec3::from(f.behind));
+            let d = (to - at).truncate();
+            let d = d.clamp_length_max(step).extend(0.0);
+            v.origin = (at + d).into();
+            steps.push((t, d));
+        }
+        let held_at = held_at.expect("the escort reached its point");
+        assert!(held_at >= 40, "held at {held_at} with the leader running");
+        let late: Vec<_> = steps.iter().filter(|(t, _)| *t > held_at).collect();
+        assert!(late.is_empty(), "it walked on after it held: {late:?}");
+        for w in steps.windows(2) {
+            assert!(w[0].1.dot(w[1].1) >= 0.0, "turned back: {w:?}");
+        }
+    }
+
+    /// The escort's own death does not end it: it falls in again once it
+    /// spawns within `FOLLOW_LOST` (`an_enemy_in_sight_outranks_the_escort`
+    /// has the fight before).
+    #[test]
+    fn an_escort_falls_in_again_after_its_death() {
+        let mut s = four_mates();
+        s.tick(&follow_me(0), 0);
+        let behind = s.follow(1).unwrap().behind;
+        s.view(1).dead = true;
+        s.view(1).playing = false;
+        for t in 2..100 {
+            s.tick(&[], t * 50);
+            assert!(s.follows.contains_key(&1), "tick {t}");
+            assert_eq!(s.follow(1), None, "a dead escort walks nowhere");
+        }
+        s.view(1).dead = false;
+        s.view(1).playing = true;
+        s.view(1).origin = [1200.0, 0.0, 0.0];
+        s.tick(&[], 5000);
+        let v = s.views.iter().find(|v| v.0 == 1).unwrap().1.clone();
+        assert_eq!(s.follow(1).map(|f| f.behind), Some(behind));
+        assert_eq!(s.bots[&1].goal(&v), crate::bots::Goal::To(behind));
+        // Spawned past `FOLLOW_LOST`, it leaves him.
+        s.view(1).origin = [2100.0, 0.0, 0.0];
+        s.tick(&[], 5050);
+        assert!(!s.follows.contains_key(&1));
     }
 
     /// A pair watches 45 degrees either side of straight back from the
@@ -6052,12 +7180,12 @@ mod tests {
     }
 
     /// The escort ends on the leader's death, team change, leaving or
-    /// spectating, on his going past `FOLLOW_LOST`, on its own death, on a
-    /// round restart and when its time runs out.
+    /// spectating, on his going past `FOLLOW_LOST`, on a round restart and
+    /// when its time runs out.
     #[test]
     fn the_escort_ends_on_death_distance_restart_and_time() {
         use crate::game::script::TEAM_SPECTATOR;
-        let cases: [Case<FollowScene>; 7] = [
+        let cases: [Case<FollowScene>; 6] = [
             ("leader dead", |s| {
                 s.bodies[0].as_mut().unwrap().playing = false
             }),
@@ -6067,7 +7195,6 @@ mod tests {
             ("leader far", |s| {
                 s.bodies[0].as_mut().unwrap().origin = Vec3::new(-2000.0, 0.0, 0.0)
             }),
-            ("escort dead", |s| s.view(1).dead = true),
             ("restart", |s| s.round += 1),
         ];
         for (case, set) in cases {
@@ -6170,5 +7297,316 @@ mod tests {
             let b = s.bots.get_mut(&1).unwrap();
             assert_eq!(b.think(v), fresh.think(q));
         }
+    }
+
+    /// A board scene: bots `(slot, feet, team)` that read their side's
+    /// board, and the bodies, hits, noises and calls the game shows. The
+    /// world's one wall stands at x = 1000.
+    struct BoardScene {
+        d: BotDriver,
+        teams: Vec<i32>,
+        views: Vec<(usize, BotView)>,
+        bodies: Vec<Option<Body>>,
+        hurts: Vec<Option<crate::bots::Hurt>>,
+        noises: Vec<Noise>,
+        calls: Vec<(usize, QuickCall, i32)>,
+        rays: std::cell::Cell<u32>,
+        now: i32,
+        round: i32,
+    }
+
+    impl BoardScene {
+        fn new(mates: &[(usize, [f32; 3], i32)]) -> Self {
+            let mut s = BoardScene {
+                d: BotDriver::default(),
+                teams: vec![crate::game::script::TEAM_NONE; 8],
+                views: Vec::new(),
+                bodies: vec![None; 8],
+                hurts: vec![None; 8],
+                noises: Vec::new(),
+                calls: Vec::new(),
+                rays: Default::default(),
+                now: 10_000,
+                round: 1,
+            };
+            for &(slot, at, team) in mates {
+                let name = if team == TEAM_AXIS { "axis" } else { "allies" };
+                let mut b = Bot::new(name, true, slot as u64);
+                b.board_probe = true;
+                s.d.bots.insert(slot, b);
+                let mut v = crate::bots::tests::view();
+                v.origin = at;
+                s.views.push((slot, v));
+                s.bodies[slot] = Some(body(at));
+                s.teams[slot] = team;
+            }
+            s
+        }
+
+        /// A playing human in `slot` at `at` on `team`.
+        fn human(&mut self, slot: usize, at: [f32; 3], team: i32) {
+            self.bodies[slot] = Some(body(at));
+            self.teams[slot] = team;
+        }
+
+        fn view(&mut self, slot: usize) -> &mut BotView {
+            &mut self.views.iter_mut().find(|v| v.0 == slot).unwrap().1
+        }
+
+        /// Every playing client on a side, as the pass reads them.
+        fn on_side(&self) -> OnSide {
+            (self.bodies.iter().enumerate())
+                .filter_map(|(s, b)| {
+                    let t = self.teams[s];
+                    (b.is_some_and(|b| b.playing) && (t == TEAM_AXIS || t == TEAM_ALLIES))
+                        .then(|| (s, t, b.unwrap().origin.into()))
+                })
+                .collect()
+        }
+
+        /// One write at `now`, after which who plays is kept as
+        /// `deal_posts_in` keeps it.
+        fn tick(&mut self) {
+            let on_side = self.on_side();
+            let bodies = self.bodies.clone();
+            let hurts = self.hurts.clone();
+            let body = |s: usize| bodies.get(s).copied().flatten();
+            let hurt = |s: usize| hurts.get(s).copied().flatten();
+            let rays = &self.rays;
+            let ray = |a: Vec3, b: Vec3| {
+                rays.set(rays.get() + 1);
+                Some(match a.x < 1000.0 && b.x > 1000.0 {
+                    true => Vec3::new(1000.0, b.y, b.z),
+                    false => b,
+                })
+            };
+            let tick = BoardTick {
+                now: self.now,
+                round: self.round,
+                teams: &self.teams,
+                views: &self.views,
+                noises: &self.noises,
+                on_side: &on_side,
+            };
+            self.d.calls = self.calls.clone();
+            boards_in(&mut self.d, &tick, &body, &hurt, &ray);
+            self.d.posts.alive = on_side.iter().map(|&(s, t, p)| (s, (t, p))).collect();
+        }
+
+        /// Side `i`'s contacts (axis 0, allies 1): kind, spot and enemy.
+        fn board(&self, i: usize) -> Vec<(ContactKind, [f32; 3], Option<usize>)> {
+            (self.d.boards[i].contacts().iter())
+                .map(|c| (c.kind, c.at, c.enemy))
+                .collect()
+        }
+    }
+
+    /// An enemy in `slot` seen at `chest`.
+    fn seen(slot: usize, chest: [f32; 3]) -> EnemyView {
+        EnemyView {
+            slot,
+            origin: chest,
+            eye: chest,
+            velocity: [0.0; 3],
+            slow: 0,
+        }
+    }
+
+    /// A shot by `source` from `eye` that struck at `end`.
+    fn shot_line(source: usize, eye: [f32; 3], end: [f32; 3]) -> Noise {
+        Noise {
+            at: eye,
+            source,
+            radius: crate::bots::HEAR_GUNFIRE,
+            line: Some((eye, end)),
+            kind: NoiseKind::Gunfire,
+        }
+    }
+
+    /// A fresh hit along `dir`, `ago_ms` old.
+    fn hit(dir: [f32; 3], ago_ms: i32) -> crate::bots::Hurt {
+        crate::bots::Hurt {
+            slot: 5,
+            ago_ms,
+            dir,
+        }
+    }
+
+    /// A bot's fresh hit lies 500 back along its direction from the feet;
+    /// a hit older than a tick or with no direction writes none.
+    #[test]
+    fn a_hurt_contact_lies_back_along_the_hit() {
+        use ContactKind::*;
+        let mut s = BoardScene::new(&[(1, [100.0, 0.0, 0.0], TEAM_ALLIES)]);
+        s.view(1).hurt = Some(hit([0.0, 2.0, 0.0], 0));
+        s.tick();
+        assert_eq!(s.board(1), [(Hurt, [100.0, -500.0, 0.0], None)]);
+        let mut s = BoardScene::new(&[(1, [100.0, 0.0, 0.0], TEAM_ALLIES)]);
+        s.view(1).hurt = Some(hit([0.0, 1.0, 0.0], crate::server::FRAME_MS + 1));
+        s.tick();
+        s.view(1).hurt = Some(hit([0.0; 3], 0));
+        s.tick();
+        assert!(s.board(1).is_empty());
+    }
+
+    /// With friendly fire on, a teammate's fresh hit on a bot or a human
+    /// writes no `Hurt`: it would point at a friend. The enemy's does.
+    #[test]
+    fn a_friendly_hit_writes_no_hurt() {
+        let mut s = BoardScene::new(&[(1, [100.0, 0.0, 0.0], TEAM_ALLIES)]);
+        s.human(0, [0.0; 3], TEAM_ALLIES);
+        s.human(2, [0.0, 300.0, 0.0], TEAM_ALLIES);
+        let by_mate = crate::bots::Hurt {
+            slot: 2,
+            ..hit([0.0, -1.0, 0.0], 0)
+        };
+        s.view(1).hurt = Some(by_mate);
+        s.hurts[0] = Some(by_mate);
+        s.tick();
+        assert!(s.board(1).is_empty());
+        s.human(5, [0.0, -900.0, 0.0], TEAM_AXIS);
+        s.hurts[0] = Some(hit([0.0, 1.0, 0.0], 0));
+        s.tick();
+        assert_eq!(s.board(1), [(ContactKind::Hurt, [0.0, -500.0, 0.0], None)]);
+    }
+
+    /// A teammate's shot within a bot's hearing writes nothing; the
+    /// enemy's does, and one beyond every bot's hearing does not.
+    #[test]
+    fn a_teammates_fire_is_not_an_enemy_contact() {
+        let mut s = BoardScene::new(&[
+            (1, [0.0; 3], TEAM_ALLIES),
+            (2, [100.0, 0.0, 0.0], TEAM_ALLIES),
+        ]);
+        s.noises = vec![shot_line(2, [100.0, 0.0, 60.0], [900.0, 0.0, 60.0])];
+        s.tick();
+        assert!(s.board(1).is_empty());
+        s.human(5, [600.0, 0.0, 0.0], TEAM_AXIS);
+        s.human(6, [9000.0, 0.0, 0.0], TEAM_AXIS);
+        s.noises.push(shot_line(5, [600.0, 0.0, 60.0], [0.0; 3]));
+        s.noises.push(shot_line(6, [9000.0, 0.0, 60.0], [0.0; 3]));
+        s.tick();
+        assert_eq!(s.board(1), [(ContactKind::Heard, [600.0, 0.0, 60.0], None)]);
+    }
+
+    /// A teammate who died is a `Death` at his last feet, and the yell
+    /// gate still credits his killer's "Enemy down" after the write, which
+    /// holds the driver and so the gate.
+    #[test]
+    fn a_death_is_read_without_touching_the_yell_gate() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
+        s.human(3, [400.0, 0.0, 0.0], TEAM_ALLIES);
+        let mut playing = vec![false; 8];
+        (playing[1], playing[3]) = (true, true);
+        assert!(s.d.yells.deaths(playing.clone()).is_empty());
+        s.tick();
+        assert!(s.board(1).is_empty());
+        s.bodies[3].as_mut().unwrap().playing = false;
+        s.now += crate::server::FRAME_MS;
+        s.tick();
+        assert_eq!(s.board(1), [(ContactKind::Death, [400.0, 0.0, 0.0], None)]);
+        playing[3] = false;
+        assert_eq!(s.d.yells.deaths(playing), [3]);
+    }
+
+    /// A human teammate's shot is heard where it struck, his fresh hit lies
+    /// back along it, his death where he fell, and his "Enemy spotted"
+    /// where one level trace along his yaw stops.
+    #[test]
+    fn a_humans_shot_call_hit_and_death_are_written() {
+        use ContactKind::*;
+        let mut s = BoardScene::new(&[(1, [0.0, 3000.0, 0.0], TEAM_ALLIES)]);
+        s.human(0, [0.0; 3], TEAM_ALLIES);
+        s.human(4, [0.0, -2000.0, 0.0], TEAM_ALLIES);
+        s.tick();
+        s.bodies[4].as_mut().unwrap().playing = false;
+        s.noises = vec![shot_line(0, [0.0, 0.0, 60.0], [800.0, 0.0, 40.0])];
+        s.hurts[0] = Some(hit([-1.0, 0.0, 0.0], 0));
+        s.calls = vec![(0, QuickCall::EnemySpotted, s.now)];
+        s.tick();
+        assert_eq!(
+            s.board(1),
+            [
+                (Death, [0.0, -2000.0, 0.0], None),
+                (Heard, [800.0, 0.0, 40.0], None),
+                (Hurt, [500.0, 0.0, 0.0], None),
+                (Called, [1000.0, 0.0, 60.0], None),
+            ]
+        );
+        assert_eq!(s.rays.get(), 1, "one trace a call");
+    }
+
+    /// "Enemy spotted" from a bot, a dead player, a spectator or the enemy
+    /// writes nothing on the side's board and casts no trace.
+    #[test]
+    fn a_bot_or_dead_players_spotted_call_writes_nothing() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
+        s.human(0, [0.0; 3], TEAM_ALLIES);
+        s.bodies[0].as_mut().unwrap().playing = false;
+        s.human(5, [0.0; 3], TEAM_AXIS);
+        s.human(6, [0.0; 3], crate::game::script::TEAM_SPECTATOR);
+        s.calls = [1, 0, 5, 6]
+            .map(|c| (c, QuickCall::EnemySpotted, s.now))
+            .to_vec();
+        s.tick();
+        assert!(s.board(1).is_empty());
+        assert_eq!(s.rays.get(), 0);
+    }
+
+    /// An enemy playing in `on_side` whom no bot saw, heard or was hit by
+    /// is on no board, and neither is his death.
+    #[test]
+    fn nothing_reads_true_positions() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
+        s.human(5, [300.0, 0.0, 0.0], TEAM_AXIS);
+        s.tick();
+        s.bodies[5].as_mut().unwrap().playing = false;
+        s.tick();
+        assert!(s.board(0).is_empty() && s.board(1).is_empty());
+    }
+
+    /// A new round or a new level empties both boards.
+    #[test]
+    fn a_restart_clears_the_boards() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
+        s.view(1).enemy = Some(seen(2, [300.0, 0.0, 40.0]));
+        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.tick();
+        assert_eq!(
+            s.board(1),
+            [(ContactKind::Seen, [300.0, 0.0, 40.0], Some(2))]
+        );
+        assert_eq!(s.board(0).len(), 1);
+        s.view(1).enemy = None;
+        s.view(2).enemy = None;
+        s.round = 2;
+        s.tick();
+        assert!(s.board(0).is_empty() && s.board(1).is_empty());
+        s.view(1).enemy = Some(seen(2, [300.0, 0.0, 40.0]));
+        s.tick();
+        s.d.new_level(true);
+        assert!(s.board(1).is_empty());
+    }
+
+    /// A side none of whose bots reads the board keeps it empty, whatever
+    /// they perceive.
+    #[test]
+    fn no_reader_on_writes_nothing() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
+        s.d.bots.get_mut(&2).unwrap().board_probe = false;
+        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.view(2).step = Some([0.0, 0.0, 60.0]);
+        s.view(2).hurt = Some(hit([1.0, 0.0, 0.0], 0));
+        s.tick();
+        assert!(s.board(0).is_empty());
+        s.d.bots.get_mut(&2).unwrap().board_probe = true;
+        s.tick();
+        assert_eq!(s.board(0).len(), 3);
+        s.d.bots.get_mut(&2).unwrap().board_probe = false;
+        s.tick();
+        assert!(
+            s.board(0).is_empty(),
+            "a side that stops reading drops its board"
+        );
     }
 }

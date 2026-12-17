@@ -380,6 +380,8 @@ Game:
   ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - They hear enemies running near them and turn toward them. Walking,
   crouching and prone are silent.
+- A player's "Follow me" (V menu) gets a "Yes sir" and one or two bots
+  that walk behind him and watch his back (`vc_bot_follow`).
 - They fight from low walls and corners, vary their peeks, hunt a lost
   enemy, back off hurt or dry to reload, fetch a nearby health pack, and
   throw frags at enemies behind cover (never at a teammate with friendly

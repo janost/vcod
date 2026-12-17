@@ -111,12 +111,13 @@ impl Server {
                     // the goal swung back, and it was picked again.
                     let walked_to = targets.contains(&(*slot, id.0));
                     // Nor one with no node near: no walk gets a waypoint to
-                    // it, and none drives off it.
-                    let off_graph = nav
-                        .as_ref()
-                        .is_some_and(|g| g.goal_node(spot.origin).is_none());
+                    // it, and none drives off it. Read after the reach test.
+                    let off_graph = || {
+                        nav.as_ref()
+                            .is_some_and(|g| g.goal_node(spot.origin).is_none())
+                    };
                     if (walked_to || spot.gap(view.origin) < reach)
-                        && !off_graph
+                        && !off_graph()
                         && crate::game::vehicle::seat::usable(host, cx, id, *slot)
                     {
                         view.vehicles.push(spot);
@@ -1073,7 +1074,9 @@ impl Server {
 }
 
 /// The fit cache: whether a hull fits, by node point bits and fit radius.
-type FitCache = HashMap<([u32; 3], u32), bool>;
+/// A plan looks up about three fits a node it expands, so the hash is the
+/// cheap one; nothing iterates the map where its order shows.
+type FitCache = vcod_gsc::fxhash::FxHashMap<([u32; 3], u32), bool>;
 
 /// A* from the node nearest `at` to the node nearest `want` (for a roam a
 /// random far node with room to turn the hull, [`roam_node`] off the
@@ -1139,10 +1142,22 @@ fn search(
     let [r, wide, long] = hull.radii();
     let tight = TIGHT_STEPS * g.spacing;
     let narrow = NARROW_STEPS * g.spacing;
+    // By x, so a node reads only the hulls whose reach (a unit over, for
+    // rounding) spans its x; then the rise and each axis before the
+    // length, which is never under either axis's run.
+    let mut others = others.to_vec();
+    others.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    let span = others.iter().fold(0.0f32, |s, o| s.max(o.1)) + 1.0;
     let crowded = |n: u32| {
         let p = g.nodes[n as usize];
-        others.iter().any(|&(o, reach)| {
-            (p - o).truncate().length() < reach && (p.z - o.z).abs() < OTHER_HULL_RISE
+        let first = others.partition_point(|o| o.0.x <= p.x - span);
+        let near = others[first..].iter().take_while(|o| o.0.x < p.x + span);
+        near.copied().any(|(o, reach)| {
+            let d = p - o;
+            d.z.abs() < OTHER_HULL_RISE
+                && d.x.abs() < reach
+                && d.y.abs() < reach
+                && d.truncate().length() < reach
         })
     };
     let goal = g.nodes[to as usize];
@@ -1204,10 +1219,11 @@ fn search(
         if h(n) < best_h {
             (best, best_h) = (n, h(n));
         }
-        for m in g.next(n) {
+        // A node has one edge to each node it links (`NavGraph::link_as`).
+        for e in &g.edges[n as usize] {
+            let m = e.to;
             let q = g.nodes[m as usize];
-            let plain = !g.has(n, m, |k| k.jump) && !g.has(n, m, |k| k.leap);
-            if !plain || (q.z - p.z).abs() > vcod_common::pmove::STEPSIZE || shun(q) {
+            if e.jump || e.leap || (q.z - p.z).abs() > vcod_common::pmove::STEPSIZE || shun(q) {
                 continue;
             }
             let c = here + p.distance(q) + extra[m as usize].unwrap_or(0.0);
@@ -1616,7 +1632,7 @@ mod tests {
         let path = plan_route(
             g,
             world,
-            &mut FitCache::new(),
+            &mut FitCache::default(),
             hull,
             at,
             0.0,
@@ -1694,7 +1710,7 @@ mod tests {
             let path = plan_route(
                 &g,
                 world,
-                &mut FitCache::new(),
+                &mut FitCache::default(),
                 hull,
                 Vec3::new(480.0, 0.0, 0.0),
                 0.0,
@@ -1757,7 +1773,7 @@ mod tests {
                 let path = plan_route(
                     &g,
                     &world,
-                    &mut FitCache::new(),
+                    &mut FitCache::default(),
                     hull,
                     Vec3::ZERO,
                     0.0,

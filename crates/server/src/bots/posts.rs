@@ -61,6 +61,8 @@ pub enum Hold {
     Outer,
     /// On the circuit of the posts round it ([`deal_circuit`]).
     Circuit,
+    /// On the outpost with a line to a planted bomb ([`bomb_line`]).
+    Line,
 }
 
 const RING: f32 = 1.0;
@@ -549,6 +551,30 @@ pub fn cover_inner(
     out
 }
 
+/// The most of a site's cover posts an attacker pre-aims ([`preaim_spots`]).
+pub const PREAIM_POSTS: usize = 8;
+
+/// The spots an attacker with `Bot::push` on checks on its way in to a
+/// site: the chests of the best [`PREAIM_POSTS`] of the site's cover posts
+/// (`inner`, [`cover_inner`]'s, best first) classed hull down or corner, a
+/// hull-down post's crouched. Map knowledge, as a player learns a map's
+/// spots.
+pub fn preaim_spots(inner: &[Post]) -> Vec<Vec3> {
+    (inner.iter())
+        .filter(|p| {
+            matches!(
+                p.class,
+                Some(PostClass::HullDown | PostClass::Corner { .. })
+            )
+        })
+        .take(PREAIM_POSTS)
+        .map(|p| {
+            let chest = if p.crouch { CHEST_CROUCH } else { CHEST_STAND };
+            p.at + Vec3::Z * chest
+        })
+        .collect()
+}
+
 /// The nearest of `ways` (feet) to a post at `p` whose standing eye has a
 /// line to that way's eye in `approaches`.
 fn way_seen(
@@ -635,6 +661,66 @@ pub fn approach(
     Some(s.ways[second.map_or(i, |(_, j)| j)])
 }
 
+/// `posts` with their lanes reordered, the lanes whose look bearing from
+/// `centre` lies nearest a source's bearing first, ties in today's order;
+/// within a lane, today's order. The sources are where a retake comes
+/// from (`driver::retake_sources`). Unchanged with none.
+pub fn retake_order(posts: &[Post], centre: Vec3, sources: &[Vec3]) -> Vec<Post> {
+    let bearing = |p: Vec3| {
+        let d = (p - centre).truncate();
+        d.y.atan2(d.x)
+    };
+    let from: Vec<f32> = sources.iter().map(|s| bearing(*s)).collect();
+    let off = |b: f32| {
+        (from.iter())
+            .map(|f| {
+                let d = (b - f).rem_euclid(std::f32::consts::TAU);
+                d.min(std::f32::consts::TAU - d)
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    // Each lane in today's order, by its first post's look.
+    let mut lanes: Vec<(u8, f32)> = Vec::new();
+    for p in posts {
+        if !lanes.iter().any(|(l, _)| *l == p.lane) {
+            lanes.push((p.lane, off(bearing(p.look))));
+        }
+    }
+    lanes.sort_by(|a, b| a.1.total_cmp(&b.1));
+    (lanes.iter())
+        .flat_map(|(l, _)| posts.iter().filter(move |p| p.lane == *l))
+        .copied()
+        .collect()
+}
+
+/// [`bomb_line`] looks this far from the bomb, at least and at most.
+pub const BOMB_LINE_NEAR: f32 = 400.0;
+pub const BOMB_LINE_FAR: f32 = 1200.0;
+/// The most traces one [`bomb_line`] casts.
+pub const BOMB_LINE_TRIES: usize = 16;
+
+/// The outpost an attacker holds with a line to the planted bomb
+/// (`Bot::plant_watch`): of `outposts` (lane posts only: a survey's posts
+/// stop at the ring) [`BOMB_LINE_NEAR`] to [`BOMB_LINE_FAR`] from
+/// `bomb_aim`, best score first, the first whose eye (the crouched one
+/// where it crouches) has a clear line to `bomb_aim`, within
+/// [`BOMB_LINE_TRIES`] traces.
+pub fn bomb_line(
+    outposts: &[Post],
+    bomb_aim: Vec3,
+    clear: &dyn Fn(Vec3, Vec3) -> bool,
+) -> Option<Post> {
+    let mut by: Vec<&Post> = (outposts.iter())
+        .filter(|p| p.lane != NO_LANE)
+        .filter(|p| (BOMB_LINE_NEAR..=BOMB_LINE_FAR).contains(&p.at.distance(bomb_aim)))
+        .collect();
+    by.sort_by(|a, b| b.score.total_cmp(&a.score));
+    let eye = |p: &Post| p.at + Vec3::Z * if p.crouch { EYE_CROUCH } else { EYE_STAND };
+    (by.into_iter().take(BOMB_LINE_TRIES))
+        .find(|p| clear(eye(p), bomb_aim))
+        .copied()
+}
+
 /// Outposts: posts out on the ways in, from
 /// [`OUT_NEAR`] along the graph to a far edge that grows with how far the
 /// graph runs from the objective ([`OUT_REACH_SHARE`] of it, between
@@ -689,8 +775,9 @@ const WATCH_AHEAD: f32 = 400.0;
 const OUT_HIDDEN: f32 = 1.0;
 const OUT_OPEN: f32 = 0.4;
 const OUT_BESIDE: f32 = 0.15;
-/// A body's chest at the watched lane point, standing.
-const CHEST_STAND: f32 = EYE_STAND * (2.0 / 3.0);
+/// A body's chest over its feet, standing: at the watched lane point,
+/// and a pre-aim spot's.
+pub const CHEST_STAND: f32 = EYE_STAND * (2.0 / 3.0);
 
 /// One objective's outposts: best first within each lane, lanes in
 /// bearing order.
@@ -1211,7 +1298,7 @@ const JITTER: f32 = 0.35;
 
 /// How [`assign_by`] deals one kind of post.
 #[derive(Clone, Copy, Debug)]
-pub struct Rules {
+pub struct Rules<'a> {
     /// The least distance from the posts teammates hold, tried in turn;
     /// the last 0 lets the rest share.
     pub spread: &'static [f32],
@@ -1225,10 +1312,17 @@ pub struct Rules {
     /// `Bot::patrol`: holds drawn by [`patrol_hold`], and the next post
     /// from the last one's lane within [`PATROL_REACH`].
     pub patrol: bool,
+    /// `Some`: a new pick takes the earliest lane in the list no teammate
+    /// holds yet, its best post by today's value; with every lane held,
+    /// today's pick (`Bot::plant_watch`, [`retake_order`]). Held is every
+    /// other guard's post under the deal's key, those dealt this tick and
+    /// the later slots' alike, and the posts given here, which teammates
+    /// outside the deal hold; the spread keeps off them all.
+    pub ranked: Option<&'a [Post]>,
 }
 
 /// The posts round the objective.
-pub const INNER: Rules = Rules {
+pub const INNER: Rules<'static> = Rules {
     spread: &[SPREAD, 0.0],
     hold_ms: HOLD_MS,
     hold_spread_ms: HOLD_SPREAD_MS,
@@ -1236,12 +1330,13 @@ pub const INNER: Rules = Rules {
     near_weight: NEAR_WEIGHT,
     lane_taken: 0.0,
     patrol: false,
+    ranked: None,
 };
 
 /// The outposts on the ways in: teammates several
 /// hundred units apart on different lanes, held longer, the next one a
 /// short hop from the last.
-pub const OUTER: Rules = Rules {
+pub const OUTER: Rules<'static> = Rules {
     spread: &[OUT_SPREAD, OUT_SPREAD * 0.5, 0.0],
     hold_ms: 15_000,
     hold_spread_ms: 15_000,
@@ -1249,6 +1344,7 @@ pub const OUTER: Rules = Rules {
     near_weight: 1.0 / 600.0,
     lane_taken: 0.5,
     patrol: false,
+    ranked: None,
 };
 
 /// Outposts of one objective held by teammates stand at least this far
@@ -1502,14 +1598,35 @@ pub fn assign_by(
                         p.lane == h.post.lane && p.at.distance(h.post.at) <= PATROL_REACH
                     })
                 };
+                let others: Vec<Post> = match rules.ranked {
+                    Some(also) => (guards.iter())
+                        .filter(|(s, _)| *s != slot)
+                        .filter_map(|(s, _)| held.get(s).filter(|h| h.key == key))
+                        .map(|h| h.post)
+                        .chain(also.iter().copied())
+                        .collect(),
+                    None => Vec::new(),
+                };
                 let pick = |spread: f32, patrol: bool| {
+                    let free = |p: &Post| {
+                        fresh(p)
+                            && (!patrol || laned(p))
+                            && (spread <= 0.0
+                                || (taken.iter().chain(&others))
+                                    .all(|t| t.at.distance(p.at) >= spread))
+                    };
+                    let first = (posts.iter())
+                        .filter(|_| rules.ranked.is_some())
+                        .find(|p| {
+                            p.lane != NO_LANE
+                                && !(taken.iter().chain(&others)).any(|t| t.lane == p.lane)
+                                && free(p)
+                        })
+                        .map(|p| p.lane);
                     posts
                         .iter()
                         .enumerate()
-                        .filter(|(_, p)| fresh(p) && (!patrol || laned(p)))
-                        .filter(|(_, p)| {
-                            spread <= 0.0 || taken.iter().all(|t| t.at.distance(p.at) >= spread)
-                        })
+                        .filter(|(_, p)| free(p) && first.is_none_or(|l| p.lane == l))
                         .max_by(|(i, p), (j, q)| value(*i, p).total_cmp(&value(*j, q)))
                         .map(|(_, p)| *p)
                 };
@@ -1802,6 +1919,10 @@ pub struct Posts {
     /// enemy's plant a guard heard there holds its guards' eyes on it
     /// ([`OBJECTIVE_HEARD_MS`]).
     pub heard: BTreeMap<(i32, Key), i32>,
+    /// With a bomb down, the attackers' bomb-line post round it, by the
+    /// anchor's key, `None` inside where none was found ([`bomb_line`]):
+    /// looked for once per plant, forgotten with no bomb down.
+    pub bomb_line: Option<(Key, Option<Post>)>,
 }
 
 impl Posts {
@@ -2123,6 +2244,14 @@ const MEMO_TRACES: usize = 1 << 17;
 pub fn outer_key(key: Key) -> Key {
     Key {
         hold: Hold::Outer,
+        ..key
+    }
+}
+
+/// The key the bomb-line post is held under ([`bomb_line`]).
+pub fn line_key(key: Key) -> Key {
+    Key {
+        hold: Hold::Line,
         ..key
     }
 }
@@ -3066,6 +3195,42 @@ mod tests {
         assert_eq!(*p.cover_outer(1, &g, &wall, &a, &OUT_BAND), *fresh);
     }
 
+    /// The pre-aim spots are the chests of the best hull-down and corner
+    /// posts, crouched on hull down, at most [`PREAIM_POSTS`] in the deal's
+    /// order; open and blind posts and today's unclassed ones give none.
+    #[test]
+    fn preaim_spots_are_hull_down_and_corner_posts() {
+        let post = |x: f32, class: Option<PostClass>| Post {
+            at: Vec3::new(x, 0.0, 0.0),
+            score: 1.0,
+            crouch: class == Some(PostClass::HullDown),
+            look: Vec3::ZERO,
+            lane: NO_LANE,
+            class,
+        };
+        let corner = Some(PostClass::Corner {
+            step_out: Vec3::new(0.0, 40.0, 0.0),
+        });
+        let inner = [
+            post(0.0, Some(PostClass::HullDown)),
+            post(1.0, Some(PostClass::Open)),
+            post(2.0, corner),
+            post(3.0, Some(PostClass::Blind)),
+            post(4.0, None),
+        ];
+        assert_eq!(
+            preaim_spots(&inner),
+            [Vec3::new(0.0, 0.0, CHEST_CROUCH), Vec3::new(2.0, 0.0, 40.0)]
+        );
+        let many: Vec<Post> = (0..12)
+            .map(|i| post(i as f32, Some(PostClass::HullDown)))
+            .collect();
+        let spots = preaim_spots(&many);
+        assert_eq!(spots.len(), PREAIM_POSTS);
+        assert_eq!(spots[7].x, 7.0, "the deal's order");
+        assert!(preaim_spots(&[post(0.0, None)]).is_empty());
+    }
+
     /// A post at (`x`, `y`) on `lane`, watching 400 further along x.
     fn laned(x: f32, y: f32, lane: u8, score: f32) -> Post {
         Post {
@@ -3333,5 +3498,217 @@ mod tests {
             approach(&apart, &all, Vec3::ZERO, from, 0),
             Some(apart.ways[0])
         );
+    }
+
+    /// An outpost of `lane` at (`x`, `y`) round the origin, watching its
+    /// lane 400 further out.
+    fn out_at(x: f32, y: f32, lane: u8, score: f32) -> Post {
+        let at = Vec3::new(x, y, 0.0);
+        Post {
+            at,
+            score,
+            crouch: false,
+            look: at + at.normalize() * 400.0,
+            lane,
+            class: None,
+        }
+    }
+
+    /// Lanes east (0), north (1) and west (2) of the origin, two posts
+    /// each, in that order.
+    fn three_lanes() -> Vec<Post> {
+        vec![
+            out_at(600.0, 0.0, 0, 1.0),
+            out_at(900.0, 0.0, 0, 0.5),
+            out_at(0.0, 600.0, 1, 1.0),
+            out_at(0.0, 900.0, 1, 0.5),
+            out_at(-600.0, 0.0, 2, 1.0),
+            out_at(-900.0, 0.0, 2, 0.5),
+        ]
+    }
+
+    fn lanes_of_list(posts: &[Post]) -> Vec<u8> {
+        posts.iter().map(|p| p.lane).collect()
+    }
+
+    /// The lane looking toward the defenders' spawn comes first, then the
+    /// rest by how far off it they look; each lane keeps its own order.
+    #[test]
+    fn retake_order_puts_the_spawn_lane_first() {
+        let posts = three_lanes();
+        let spawn = Vec3::new(200.0, 3000.0, 0.0);
+        let order = retake_order(&posts, Vec3::ZERO, &[spawn]);
+        assert_eq!(lanes_of_list(&order), [1, 1, 0, 0, 2, 2]);
+        assert_eq!((order[0], order[1]), (posts[2], posts[3]));
+        assert_eq!(retake_order(&posts, Vec3::ZERO, &[]), posts, "no source");
+    }
+
+    /// With the other site west, the west lane follows the spawn's.
+    #[test]
+    fn the_other_sites_lane_comes_next() {
+        let sources = [Vec3::new(0.0, 3000.0, 0.0), Vec3::new(-2500.0, 300.0, 0.0)];
+        let order = retake_order(&three_lanes(), Vec3::ZERO, &sources);
+        assert_eq!(lanes_of_list(&order), [1, 1, 2, 2, 0, 0]);
+    }
+
+    /// Under `Rules::ranked` a guard takes the earliest lane in the list
+    /// no teammate holds, over a better post on a later lane; once every
+    /// lane is held, the pick is today's.
+    #[test]
+    fn ranked_takes_the_first_unheld_retake_lane() {
+        let posts = [
+            out_at(0.0, 600.0, 1, 0.2),
+            out_at(-600.0, 0.0, 2, 0.2),
+            out_at(600.0, 0.0, 0, 1.4),
+            out_at(1200.0, 0.0, 0, 1.0),
+        ];
+        let guards = [1, 2, 3, 4].map(|s| (s, Vec3::ZERO));
+        let deal = |ranked: bool| {
+            let rules = Rules {
+                ranked: ranked.then_some(&[]),
+                ..OUTER
+            };
+            let mut held = BTreeMap::new();
+            let dealt = assign_by(
+                &posts,
+                &rules,
+                Key::default(),
+                &guards,
+                &mut held,
+                0,
+                1,
+                &open,
+            );
+            dealt.iter().map(|(_, p)| p.lane).collect::<Vec<_>>()
+        };
+        assert_eq!(deal(true), [1, 2, 0, 0]);
+        assert_eq!(deal(false)[0], 0, "today's: the best post first");
+    }
+
+    /// Under `Rules::ranked` a later slot's hold counts as held: an earlier
+    /// slot re-picking leaves its lane and its post, and the later one
+    /// keeps it. A post held outside the deal (the bomb line's) counts too.
+    #[test]
+    fn ranked_counts_a_later_slots_hold() {
+        let posts = [
+            out_at(0.0, 600.0, 1, 0.2),
+            out_at(-600.0, 0.0, 2, 0.2),
+            out_at(600.0, 0.0, 0, 1.4),
+        ];
+        let hold = |post: Post, reached: i32| Held {
+            key: Key::default(),
+            post,
+            since: 0,
+            reached: Some(reached),
+            hold: 10_000,
+            turn: 0,
+            spread: OUT_SPREAD,
+            burnt: None,
+            peek: Peek::default(),
+            hop: false,
+            glance: None,
+            waits: false,
+            approach: None,
+        };
+        let guards = [(1, posts[2].at), (2, posts[0].at)];
+        let rules = Rules {
+            ranked: Some(&[]),
+            ..OUTER
+        };
+        let mut held = BTreeMap::from([(1, hold(posts[2], -20_000)), (2, hold(posts[0], 0))]);
+        let dealt = assign_by(
+            &posts,
+            &rules,
+            Key::default(),
+            &guards,
+            &mut held,
+            5000,
+            1,
+            &open,
+        );
+        assert_eq!(dealt, [(1, posts[1]), (2, posts[0])]);
+        // The bomb line's post on lane 1 holds it the same way.
+        let line = [out_at(0.0, 700.0, 1, 0.0)];
+        let rules = Rules {
+            ranked: Some(&line),
+            ..OUTER
+        };
+        let mut held = BTreeMap::from([(1, hold(posts[2], -20_000))]);
+        let dealt = assign_by(
+            &posts,
+            &rules,
+            Key::default(),
+            &guards[..1],
+            &mut held,
+            5000,
+            1,
+            &open,
+        );
+        assert_eq!(dealt, [(1, posts[1])]);
+    }
+
+    /// A post round the objective never holds the bomb line, however good:
+    /// only outposts do.
+    #[test]
+    fn bomb_line_reads_outposts_only() {
+        let aim = Vec3::new(0.0, 0.0, 10.0);
+        let inner = laned(500.0, 0.0, NO_LANE, 3.0);
+        let outpost = out_at(0.0, 700.0, 1, 0.5);
+        let found = bomb_line(&[inner, outpost], aim, &|_, _| true);
+        assert_eq!(found, Some(outpost));
+        assert_eq!(bomb_line(&[inner], aim, &|_, _| true), None);
+    }
+
+    /// The first outpost by score 400 to 1200 from the bomb whose eye, the
+    /// crouched one where it crouches, has a clear line to the aim point.
+    #[test]
+    fn bomb_line_needs_400_units_and_a_line() {
+        let aim = Vec3::new(0.0, 0.0, 10.0);
+        let near = out_at(0.0, 390.0, 1, 2.0);
+        let far = out_at(0.0, 1210.0, 1, 2.0);
+        let low = out_at(500.0, 0.0, 0, 0.5);
+        let high = out_at(-500.0, 0.0, 2, 1.0);
+        let all = [near, far, low, high];
+        assert_eq!(
+            bomb_line(&all, aim, &|_, _| true),
+            Some(high),
+            "best score first"
+        );
+        assert_eq!(bomb_line(&all, aim, &|_, _| false), None, "no line");
+        let crouched = Post {
+            crouch: true,
+            ..low
+        };
+        let eyes = std::cell::RefCell::new(Vec::new());
+        let seen = |e: Vec3, b: Vec3| {
+            assert_eq!(b, aim);
+            eyes.borrow_mut().push(e);
+            e.z < EYE_STAND
+        };
+        assert_eq!(bomb_line(&[high, crouched], aim, &seen), Some(crouched));
+        assert_eq!(
+            *eyes.borrow(),
+            [
+                high.at + Vec3::Z * EYE_STAND,
+                crouched.at + Vec3::Z * EYE_CROUCH
+            ]
+        );
+    }
+
+    /// At most `BOMB_LINE_TRIES` traces: the 17th post in score order is
+    /// never tried.
+    #[test]
+    fn bomb_line_stops_at_16_traces() {
+        let aim = Vec3::ZERO;
+        let posts: Vec<Post> = (0..20)
+            .map(|i| out_at(600.0, 10.0 * i as f32, 0, 20.0 - i as f32))
+            .collect();
+        let traces = std::cell::Cell::new(0);
+        let only_17th = |e: Vec3, _: Vec3| {
+            traces.set(traces.get() + 1);
+            e.y == 160.0
+        };
+        assert_eq!(bomb_line(&posts, aim, &only_17th), None);
+        assert_eq!(traces.get(), BOMB_LINE_TRIES);
     }
 }
