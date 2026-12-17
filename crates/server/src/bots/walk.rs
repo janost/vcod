@@ -1431,8 +1431,10 @@ impl Bot {
     /// With [`Bot::quiet`] on in a quiet life ([`Self::draws_quiet_life`]),
     /// an S&D attacker within [`QUIET_NEAR`] of the site it attacks, before
     /// the plant and short of the site, while the other side hears steps
-    /// ([`BotView::enemy_hears`]): no enemy in view, hit or remembered for
-    /// [`QUIET_CALM_MS`], and no bomb to carry. The walk crouches it there.
+    /// ([`BotView::enemy_hears`]): no enemy in view, hit or remembered as
+    /// seen for [`QUIET_CALM_MS`], and no bomb to carry. The walk crouches
+    /// it there. A recall of a sound alone keeps the crouch: the bot sneaks
+    /// on it.
     pub(crate) fn quiet_stretch(&self, view: &BotView) -> bool {
         self.quiet
             && self.quiet_life
@@ -5407,6 +5409,27 @@ mod tests {
             assert_eq!(bot.quiet_stretch(&v), tick + 1 == calm, "{tick} ticks gone");
         }
         assert!((0..50).any(|_| crouched(&bot.think(&v))), "steering again");
+    }
+
+    /// A recall of a sound alone keeps the crouch; one of an enemy seen
+    /// ends it.
+    #[test]
+    fn a_heard_recall_keeps_the_quiet_stretch_and_a_seen_one_ends_it() {
+        for seen in [false, true] {
+            let (mut bot, v) = quiet_walker();
+            bot.recall = Some(Recall {
+                at: [300.0, -300.0, 64.0],
+                eye: [300.0, -300.0, 64.0],
+                ticks: 100,
+                seen,
+                look: Some(0),
+            });
+            // Short of the unstick a body held in place sets off.
+            for tick in 0..10 {
+                assert_eq!(crouched(&bot.think(&v)), !seen, "seen {seen} tick {tick}");
+                assert!(bot.recall.is_some(), "seen {seen} tick {tick}");
+            }
+        }
     }
 
     /// A jump edge, a leap, a jump's foot, a mantle edge, a run off, a
