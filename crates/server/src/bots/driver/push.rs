@@ -117,7 +117,7 @@ fn gap_ms(slot: usize, round: i32) -> i32 {
 /// bot where it stands while another's entry through that way is under its
 /// gap, free to, and for at most [`ENTRY_MOST_TICKS`] a life; the first
 /// through never holds. The hold ends on its gap, the cap, or a tick it is
-/// not free (contact, a hit, a recall, a carrier), and is its entry.
+/// not free (contact, a hit, a seen enemy's recall, a carrier), and is its entry.
 /// `push` drops a bot not in `pushers` (dead, off the attack); its life's
 /// held ticks stay on the bot.
 pub(crate) fn entry_in(
