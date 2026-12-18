@@ -2065,7 +2065,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     deal_hot(w, &mut views, &teams);
     deal_enemy_from(w, &mut views, &teams);
     write_boards(w, &views, &teams, heard, &on_side);
-    deal_retake(w, &mut views, &teams);
+    deal_retake(w, &mut views, &teams, &on_side);
     deal_follow(w, &mut views, &teams);
     // A `ctf` flag's guards on its carrier's way out, before the posts read their targets.
     if views
@@ -2789,7 +2789,12 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
 /// bot of [`Bot::retake`] on, over the game's graph, the shot trace and
 /// the bomb guards' survey, which [`deal_posts`] reuses. The driver is lent
 /// out while they run, as [`write_boards`] lends it.
-fn deal_retake<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
+fn deal_retake<W: BotWorld>(
+    w: &mut W,
+    views: &mut [(usize, BotView)],
+    teams: &[i32],
+    on_side: &OnSide,
+) {
     let down = (views.iter()).any(|(_, v)| v.sd.as_ref().is_some_and(|sd| sd.bomb.is_some()));
     if !down || !w.driver().bots.values().any(|b| b.retake) {
         w.driver_mut().retakes = [None, None];
@@ -2797,7 +2802,7 @@ fn deal_retake<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[
     }
     let mut d = std::mem::take(w.driver_mut());
     let mut kept = std::mem::take(&mut d.retakes);
-    retake_over(w, &mut d, &mut kept, None, views, teams);
+    retake_over(w, &mut d, &mut kept, None, views, (teams, on_side));
     d.retakes = kept;
     *w.driver_mut() = d;
 }
@@ -2911,14 +2916,15 @@ fn preaim_probe<W: BotWorld>(w: &W, view: &BotView, spot: [f32; 3]) -> Option<([
 }
 
 /// [`deal_retake`] past its gate, with the driver `d` lent out of `w`:
-/// `kept` stepped over `views`, by `bots` or else `d`'s brains.
+/// `kept` stepped over `views`, by `bots` or else `d`'s brains, with the
+/// teams and who lives on a side.
 fn retake_over<W: BotWorld>(
     w: &W,
     d: &mut BotDriver,
     kept: &mut [Option<retake::Retake>; 2],
     bots: Option<&BTreeMap<usize, Bot>>,
     views: &mut [(usize, BotView)],
-    teams: &[i32],
+    (teams, on_side): (&[i32], &OnSide),
 ) {
     // Last tick's deaths: this tick's land in `deal_posts`, after the retake.
     let fallen = d.posts.fallen.clone();
@@ -2928,6 +2934,7 @@ fn retake_over<W: BotWorld>(
         teams,
         defuse_ms: w.defuse_ms(),
         fallen: &fallen,
+        on_side,
     };
     let world = w.world();
     let clear =
@@ -2999,9 +3006,21 @@ pub(crate) fn retake_plan<W: BotWorld>(
         })
         .collect();
     let teams = vec![TEAM_AXIS; feet.len()];
+    // The attackers' spawns, which the live deal reads the gathers off.
+    deal_enemy_from(w, &mut views, &teams);
+    let on_side: OnSide = (feet.iter().enumerate())
+        .map(|(s, at)| (s, TEAM_AXIS, *at))
+        .collect();
     let mut d = std::mem::take(w.driver_mut());
     let mut kept = [None, None];
-    retake_over(w, &mut d, &mut kept, Some(&bots), &mut views, &teams);
+    retake_over(
+        w,
+        &mut d,
+        &mut kept,
+        Some(&bots),
+        &mut views,
+        (&teams, &on_side),
+    );
     *w.driver_mut() = d;
     kept[0].as_ref().map(retake::Retake::probe)
 }
