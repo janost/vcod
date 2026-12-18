@@ -51,7 +51,7 @@
 //! `AXIS_SKILL=` / `ALLIES_SKILL=` add the bots per side at those
 //! `vc_bot_skill` levels, half each (dm: `SKILLS=a,b,...`, one bot per
 //! entry); without them `BOTS` join by balance at `vc_bot_skill`. An arm
-//! (`COVER=` to `PATROL=`) takes `all`, `none`, `axis`, `allies` or `alt`
+//! (`COVER=` to `QUIET=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
 //! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=`, `PLANT=`, `PUSH=`
@@ -60,8 +60,9 @@
 //! is off on CoD4 unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
 //! alone.
-//! On CoD2 and CoD4 a one-sided `STEPS=` or `EYES=` keys the `sight` lines
-//! by arm (`steps`, `eyes`, `steps+eyes`, `control`) instead of by team.
+//! On CoD2 and CoD4 any one-sided arm keys the `sight`, `lockstep` and
+//! `sd` lines by arm (its one-sided features joined by `+`, else
+//! `control`) instead of by team.
 //! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.
@@ -163,8 +164,8 @@
 //! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
 //! (the role off `game["attackers"]` at each round's end), the counter
 //! lines `sd plant-guard`, `sd push`, `sd step-looks` (the attacking key)
-//! and `sd retake` and `sd retake-frag` (the defending key), and under
-//! `SIGHTS` an `sd
+//! and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd retake-go` and
+//! `sd planted-alive` (the defending key), and under `SIGHTS` an `sd
 //! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
 //! brain's `why` need `LOCKSTEP` on.
 
@@ -1191,7 +1192,8 @@ fn push_parts(value: impl Fn(&str) -> Option<String>) -> (bool, bool) {
 }
 
 /// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
-/// arms its `sight` lines key by, and the off-by-default arms given.
+/// arms its lines key by, the arms set only when given ([`OFF_ARMS`]) and
+/// `PUSH=`'s parts.
 struct MatchArms {
     one_sided: Vec<(&'static str, Arm)>,
     off: Vec<(Arm, SetFlag)>,
@@ -1229,8 +1231,9 @@ impl MatchArms {
         arm_key(self.one_sided.iter().copied(), side, seed)
     }
 
-    /// The off-by-default arms given on `bots`, each bot by its side (its
-    /// team, in `dm` its slot). An unset arm leaves every bot's default.
+    /// The arms given on `bots`, each bot by its side (its team, in `dm`
+    /// its slot). An unset arm leaves every bot's default. With any of
+    /// them given, every bot takes `PUSH=`'s parts too.
     fn apply<'a>(
         &self,
         bots: impl Iterator<Item = (&'a usize, &'a mut vcod_server::bots::Bot)>,
@@ -1906,8 +1909,9 @@ struct SdCounts {
     /// held each most (`SdProbe::retake_why`).
     why: [u32; 16],
     /// Planted rounds and those won, by what brought the retake's go
-    /// (`SdProbe::retake_go`, 0 none), and the gathers' waits from the
-    /// first arrival to the go, ms summed and counted.
+    /// (`SdProbe::retake_go`: `none` 0, `once` 1 with no gather, `all` 2,
+    /// `capped` 3, `late` 4), and the gathers' waits from the first
+    /// arrival to the go, ms summed and counted.
     go: [[u32; 2]; 5],
     wait: [u64; 2],
     /// Planted rounds and those won, by the defenders alive at the plant
@@ -7936,9 +7940,10 @@ mod tests {
         assert_eq!(round_winner([0, 0], [40, 40]), "draw", "a tied war");
     }
 
-    /// `STEPS=` is on unless set (a new brain hears steps) and `EYES=` off
-    /// unless given. Given, CoD2's and CoD4's bots take `EYES=` by side:
-    /// `alt` takes axis on an odd seed, and an even slot is allies' in `dm`.
+    /// `STEPS=` and `FOLLOW=` are on unless set (a new brain hears steps
+    /// and follows) and `EYES=` off unless given. Given, CoD2's and CoD4's
+    /// bots take `EYES=` and `FOLLOW=` by side: `alt` takes axis on an odd
+    /// seed, and an even slot is allies' in `dm`.
     #[test]
     fn steps_eyes_and_follow_turn_their_arms_on() {
         use super::{ARMS, Arm, FEATURES, KNOBS, MatchArms};
@@ -8815,7 +8820,7 @@ mod sd_roles {
             dealt: 8,
             started: 7,
             dropped: 1,
-            why: [0; 16],
+            why: std::array::from_fn(|i| i as u32 + 1),
             go: [[1, 0], [2, 1], [3, 2], [4, 3], [0, 0]],
             wait: [5000, 2],
             alive: [[0, 0], [1, 0], [2, 1], [3, 2], [0, 0], [0, 0]],
@@ -8834,6 +8839,11 @@ mod sd_roles {
         );
         assert_eq!(c.push_line(), "sd push lives 12 staged 4");
         assert_eq!(c.step_looks_line(), "sd step-looks near 9 rounds 7");
+        assert_eq!(
+            c.retake_why_line(),
+            "sd retake-why died 1 dropped 2 go 3 far 4 lead 5 other 6 objective 7 \
+             away 8 fight 9 range 10 busy 11 rest 12 lob 13 starts 14 no-point 15 left 16"
+        );
         assert_eq!(
             c.retake_go_line(),
             "sd retake-go none 1 0 once 2 1 all 3 2 capped 4 3 late 0 0 wait 5000 of 2"
