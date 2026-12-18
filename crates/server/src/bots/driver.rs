@@ -1632,8 +1632,9 @@ fn contact_heard(
 /// the outposts go lane by lane in [`super::posts::retake_order`], and the
 /// next guard by the same draw after the one kept near (a lone guard
 /// itself) holds the [`super::posts::bomb_line`] post instead, watching the
-/// bomb, and no cue pulls it back; with none, or that post burnt or covered
-/// for it, it is dealt as the rest. Under [`super::posts::Rules::ranked`]
+/// bomb: while it holds the post no cue pulls it back and no sighting or
+/// hit burns it off; with none, or that post burnt or covered for it, it is
+/// dealt as the rest. Under [`super::posts::Rules::ranked`]
 /// the outposted count the line post as held. Returns that guard's slot.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
@@ -1732,11 +1733,10 @@ fn deal_far(
                 }
             }
             None => {
-                // From two guards up the line guard holds through a cue; a lone one can be pulled.
-                let line_kept = lined.filter(|_| near_one.is_some());
+                // The line guard holds its post through a cue, alone or not.
                 let mut out_guards: Vec<(f32, usize)> = guards
                     .iter()
-                    .filter(|(s, _)| Some(*s) != near_one && Some(*s) != line_kept)
+                    .filter(|(s, _)| Some(*s) != near_one && Some(*s) != lined)
                     .filter(|(s, _)| !pulled(kept, *s))
                     .map(|(s, f)| (super::dist_sq(f.to_array(), at), *s))
                     .collect();
@@ -1799,7 +1799,8 @@ fn deal_far(
     }
     // Seen, shot or missed close on its outpost: off it for another, a
     // hop away. A near miss is filled only with the duck on (`Bot::duck`),
-    // on foot and free to react (`Bot::duck_free`).
+    // on foot and free to react (`Bot::duck_free`). The line guard is not
+    // among `outside`: nothing burns it off the line post.
     let okey = posts::outer_key(key);
     for (s, _) in &outside {
         let Some(v) = views.iter().find(|(x, _)| x == s).map(|(_, v)| v) else {
@@ -2889,14 +2890,7 @@ fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i3
                 super::posts::preaim_spots(&posts.cover_inner(graph, &g, &clear, a, &s))
             });
             let side = [TEAM_AXIS, TEAM_ALLIES].iter().position(|t| *t == p.team);
-            let seen: Vec<(Vec3, i32)> = side.map_or_else(Vec::new, |i| {
-                (d.boards[i].read(p.slot, p.feet, now))
-                    .filter(|c| c.kind == ContactKind::Seen)
-                    // The contact's feet, lifted to the chest as the
-                    // site's spots are.
-                    .map(|c| (Vec3::from(c.at) + Vec3::Z * super::posts::CHEST_STAND, c.ms))
-                    .collect()
-            });
+            let seen = side.map_or_else(Vec::new, |i| preaim_seen(&d.boards[i], p, now));
             let ahead = (d.paths.get(&p.slot).into_iter())
                 .flat_map(|f| f.ahead().map(|(_, n)| g.nodes[n as usize]));
             let path: Vec<Vec3> = std::iter::once(Vec3::from(p.feet)).chain(ahead).collect();
@@ -2908,6 +2902,16 @@ fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i3
     }
     w.driver_mut().posts = posts;
     w.driver_mut().push = kept;
+}
+
+/// The `Seen` contacts pusher `p` reads on its side's `board` at `now`,
+/// with their last write ms: at the chest they were written at, as the
+/// site's spots are.
+fn preaim_seen(board: &Board, p: &push::Pusher, now: i32) -> Vec<(Vec3, i32)> {
+    (board.read(p.slot, p.feet, now))
+        .filter(|c| c.kind == ContactKind::Seen)
+        .map(|c| (Vec3::from(c.at), c.ms))
+        .collect()
 }
 
 /// [`BotView::preaim_clear`] for `spot`: whether the eye has a line to it,
@@ -3031,7 +3035,8 @@ const CALL_REACH: f32 = 1500.0;
 
 /// The sides' boards for the tick ([`boards_in`]), over the game's reads:
 /// a human's body and last hit ([`BotWorld::hurt_of`]), and the shot trace
-/// his "Enemy spotted" casts. With no bot reading a board, none is written.
+/// his "Enemy spotted" casts. Outside S&D, or with no bot reading a board,
+/// none is written: only the S&D retake and push read one.
 /// The driver is lent out while they run: none of the three reads it.
 fn write_boards<W: BotWorld>(
     w: &mut W,
@@ -3040,7 +3045,8 @@ fn write_boards<W: BotWorld>(
     heard: Heard,
     on_side: &[(usize, i32, [f32; 3])],
 ) {
-    if !w.driver().bots.values().any(Bot::reads_board) {
+    let sd = views.iter().any(|(_, v)| v.sd.is_some());
+    if !sd || !w.driver().bots.values().any(Bot::reads_board) {
         w.driver_mut().boards.iter_mut().for_each(Board::clear);
         return;
     }
@@ -6587,6 +6593,36 @@ mod tests {
         assert_eq!(kept.held[&0].key.hold(), posts::Hold::Line);
     }
 
+    /// A cue round the bomb pulls the outposted back, never the bomb-line
+    /// guard: alone or beside the near guard it holds the line post and
+    /// the cue counts no pull; with three the outposted one is pulled.
+    #[test]
+    fn no_cue_pulls_the_bomb_line_guard_back() {
+        for (n, cues) in [(1, 0), (2, 0), (3, 1)] {
+            let mut a = Approach::new(&vec![false; n], crate::bots::GuardHold::Far);
+            attacking(&mut a, true, true);
+            for w in a.wants.iter_mut() {
+                w.cues = true;
+            }
+            let mut kept = posts::Posts::default();
+            for now in (0..500).step_by(50) {
+                a.deal(&mut kept, now, None);
+            }
+            let hold = |kept: &posts::Posts, s: usize| kept.held[&s].key.hold();
+            let lined: Vec<usize> = (0..n)
+                .filter(|s| hold(&kept, *s) == posts::Hold::Line)
+                .collect();
+            assert_eq!(lined.len(), 1, "{n} guards");
+            let line = lined[0];
+            a.views[0].1.enemy = Some(seen(n, [0.0, 400.0, 40.0]));
+            a.deal(&mut kept, 500, None);
+            assert_eq!(kept.tally[0].cues, cues, "{n} guards");
+            assert!(!kept.collapse.contains_key(&line), "{n} guards");
+            assert_eq!(hold(&kept, line), posts::Hold::Line, "{n} guards");
+            assert_eq!(kept.collapse.len(), cues as usize, "{n} guards");
+        }
+    }
+
     /// No outpost with a line to the bomb: none is dealt, the near guard
     /// keeps its post round it and the others their lanes.
     #[test]
@@ -6610,9 +6646,10 @@ mod tests {
         assert_eq!(kept.bomb_line, None);
     }
 
-    /// The bomb's watch is the attackers': a defender in a retake, whose
-    /// guard ring moves to its gather point, reads none, at the gather or
-    /// at the bomb; an attacker's ring stays on the bomb's origin.
+    /// The bomb's watch is the attackers': a defender in a retake (its
+    /// target the gather point, which has no guard ring) reads none, at
+    /// the gather or at the bomb; an attacker's ring stays on the bomb's
+    /// origin.
     #[test]
     fn plant_watch_reads_the_attackers_bomb_only() {
         let gather = [-600.0, 0.0, 0.0];
@@ -7647,6 +7684,34 @@ mod tests {
         assert!(
             s.board(0).is_empty(),
             "a side that stops reading drops its board"
+        );
+    }
+
+    /// An enemy a teammate saw by the site is a pusher's first pre-aim
+    /// spot at the chest the board holds, not lifted again.
+    #[test]
+    fn a_seen_contact_is_pre_aimed_at_its_written_height() {
+        let chest = [300.0, 0.0, 40.0];
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (3, [0.0; 3], TEAM_ALLIES)]);
+        s.view(1).enemy = Some(seen(2, chest));
+        s.tick();
+        let p = push::Pusher {
+            slot: 3,
+            team: TEAM_ALLIES,
+            feet: [0.0; 3],
+            site: [400.0, 0.0, 0.0],
+            entry: true,
+            free: true,
+            held: 0,
+        };
+        let now = s.now + crate::bots::board::READ_DELAY_MS.1;
+        let seen = preaim_seen(&s.d.boards[1], &p, now);
+        assert_eq!(seen, [(Vec3::from(chest), s.now)]);
+        let mapped = [Vec3::new(500.0, 0.0, 40.0)];
+        let path = [Vec3::ZERO];
+        assert_eq!(
+            push::preaim_for(Vec3::from(p.site), &path, &seen, &mapped, now),
+            [chest, mapped[0].to_array()]
         );
     }
 }

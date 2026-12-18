@@ -666,7 +666,8 @@ only yardstick.
   whose last 12 s lie within 150 units of the first, as `ship_stalls`
   does; `held` is the share where the bot held still on purpose. `ended`
   counts matches that reached their end inside `TICKS`. Each match also
-  prints a `sight` line per arm (per team on CoD2 and CoD4): how often a
+  prints a `sight` line per arm (on CoD2 and CoD4 per team, per arm once
+  any arm is one-sided): how often a
   bot is already looking when a line to a foe opens after a quiet spell,
   who spots first, the ticks to aim, and the sights nobody answers;
   `SIGHTS=0` turns it off for the crowd and CPU runs. `SIGHT_SPLIT=1`
@@ -684,9 +685,10 @@ only yardstick.
   keyed the same way (deaths before the plant, planter and defuser deaths,
   planted rounds won, the attackers' steps an enemy bot heard near a
   site before the plant, the defenders' median time in to the bomb), the
-  counter lines `sd retake`, `sd plant-guard`, `sd push` and `sd
-  step-looks`, and under `SIGHTS` an `sd bomb-line` share; `SdRoles` in
-  the example defines each.
+  counter lines `sd plant-guard`, `sd push` and `sd step-looks` (the
+  attackers) and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd
+  retake-go` and `sd planted-alive` (the defenders), and under `SIGHTS`
+  an `sd bomb-line` share; `SdRoles` in the example defines each.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
   per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
   position on the ground or a ladder, so where the fall began (`start`);

@@ -83,10 +83,10 @@ still missing against retail, and what vcod adds that retail never had.
 `vcod-server --bots N [--bots-peaceful]` and rcon's `addbot`, `removebot`
 and `listbots` work in all four games. One driver runs them over a nav
 graph built from each game's own pmove; they join through the stock
-menus, play the objectives, patrol covered posts round them and fight.
-On CoD1, UO and CoD2 they also hear
-running enemies and turn toward them, and yell
-the stock quick messages ("Grenade!", "Enemy down!"). Their routes, cover
+menus, play the objectives, patrol covered posts round them, fight, and
+hear running enemies and turn toward them. On CoD1, UO and CoD2 they
+also yell the stock quick messages ("Grenade!", "Enemy down!") and
+answer a player's "Follow me" with one or two escorts. Their routes, cover
 and probes are worked out on up to four threads beside the server's own,
 moving every bot as one thread would. Retail has no
 bots, so they have no retail reference ([bots.md](bots.md)).

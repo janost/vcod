@@ -31,7 +31,9 @@ pub struct SdProbe {
     /// point, then off its gather after arriving).
     pub retake_why: [u32; 16],
     /// What brought the standing retake's go (`Retake::go_by`: 1 no
-    /// gather, 2 all arrived, 3 the cap, 4 the latest go; 0 none yet), and
+    /// gather, the side going at once, 2 all arrived, 3 the cap, 4 the
+    /// latest go; 0 none yet; `bot_match`'s `once`, `all`, `capped`,
+    /// `late` and `none`), and
     /// the ms from its first arrival at a gather to the go.
     pub retake_go: u8,
     pub retake_wait: Option<i32>,

@@ -1,7 +1,8 @@
 //! The S&D attackers' push (`Bot::push`). An attacker that reaches its
 //! lane's way in, the site's entry by the survey's making, holds there
-//! while a teammate's entry through the same way is under way ([`entry_in`], `BotView::entry_hold`), so the
-//! side goes in a few seconds apart. Near its site it is dealt the spots a
+//! while a teammate's entry through the same way is under way
+//! ([`entry_in`], `BotView::entry_hold`), so the side goes in a few
+//! seconds apart. Near its site it is dealt the spots a
 //! defender may hold ([`preaim_for`], `BotView::preaim`), which its walk
 //! looks at on the way in (`Bot::reads_preaim`).
 

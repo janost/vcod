@@ -575,7 +575,8 @@ pub struct RetakeView {
     pub go: bool,
     /// The defuser's own go to the bomb came ([`SdView::lead`]).
     pub defuser: bool,
-    /// A frag to throw on the way in; `None` until a rule fills it.
+    /// A frag the retake deals its way's thrower, thrown from the gather
+    /// before its go (`driver::retake`); `None` with none dealt.
     pub frag: Option<[f32; 3]>,
 }
 
