@@ -1632,8 +1632,9 @@ fn contact_heard(
 /// the outposts go lane by lane in [`super::posts::retake_order`], and the
 /// next guard by the same draw after the one kept near (a lone guard
 /// itself) holds the [`super::posts::bomb_line`] post instead, watching the
-/// bomb, and no cue pulls it back; with none, or that post burnt or covered
-/// for it, it is dealt as the rest. Under [`super::posts::Rules::ranked`]
+/// bomb: while it holds the post no cue pulls it back and no sighting or
+/// hit burns it off; with none, or that post burnt or covered for it, it is
+/// dealt as the rest. Under [`super::posts::Rules::ranked`]
 /// the outposted count the line post as held. Returns that guard's slot.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
@@ -1732,11 +1733,10 @@ fn deal_far(
                 }
             }
             None => {
-                // From two guards up the line guard holds through a cue; a lone one can be pulled.
-                let line_kept = lined.filter(|_| near_one.is_some());
+                // The line guard holds its post through a cue, alone or not.
                 let mut out_guards: Vec<(f32, usize)> = guards
                     .iter()
-                    .filter(|(s, _)| Some(*s) != near_one && Some(*s) != line_kept)
+                    .filter(|(s, _)| Some(*s) != near_one && Some(*s) != lined)
                     .filter(|(s, _)| !pulled(kept, *s))
                     .map(|(s, f)| (super::dist_sq(f.to_array(), at), *s))
                     .collect();
@@ -1799,7 +1799,8 @@ fn deal_far(
     }
     // Seen, shot or missed close on its outpost: off it for another, a
     // hop away. A near miss is filled only with the duck on (`Bot::duck`),
-    // on foot and free to react (`Bot::duck_free`).
+    // on foot and free to react (`Bot::duck_free`). The line guard is not
+    // among `outside`: nothing burns it off the line post.
     let okey = posts::outer_key(key);
     for (s, _) in &outside {
         let Some(v) = views.iter().find(|(x, _)| x == s).map(|(_, v)| v) else {
@@ -6588,6 +6589,36 @@ mod tests {
         let mut kept = posts::Posts::default();
         a.deal(&mut kept, 0, None);
         assert_eq!(kept.held[&0].key.hold(), posts::Hold::Line);
+    }
+
+    /// A cue round the bomb pulls the outposted back, never the bomb-line
+    /// guard: alone or beside the near guard it holds the line post and
+    /// the cue counts no pull; with three the outposted one is pulled.
+    #[test]
+    fn no_cue_pulls_the_bomb_line_guard_back() {
+        for (n, cues) in [(1, 0), (2, 0), (3, 1)] {
+            let mut a = Approach::new(&vec![false; n], crate::bots::GuardHold::Far);
+            attacking(&mut a, true, true);
+            for w in a.wants.iter_mut() {
+                w.cues = true;
+            }
+            let mut kept = posts::Posts::default();
+            for now in (0..500).step_by(50) {
+                a.deal(&mut kept, now, None);
+            }
+            let hold = |kept: &posts::Posts, s: usize| kept.held[&s].key.hold();
+            let lined: Vec<usize> = (0..n)
+                .filter(|s| hold(&kept, *s) == posts::Hold::Line)
+                .collect();
+            assert_eq!(lined.len(), 1, "{n} guards");
+            let line = lined[0];
+            a.views[0].1.enemy = Some(seen(n, [0.0, 400.0, 40.0]));
+            a.deal(&mut kept, 500, None);
+            assert_eq!(kept.tally[0].cues, cues, "{n} guards");
+            assert!(!kept.collapse.contains_key(&line), "{n} guards");
+            assert_eq!(hold(&kept, line), posts::Hold::Line, "{n} guards");
+            assert_eq!(kept.collapse.len(), cues as usize, "{n} guards");
+        }
     }
 
     /// No outpost with a line to the bomb: none is dealt, the near guard
