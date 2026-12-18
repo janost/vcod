@@ -429,6 +429,9 @@ pub struct Bot {
     preaim: Option<walk::PreaimLook>,
     /// The pre-aim spots looked at this life.
     preaim_checked: Vec<[f32; 3]>,
+    /// The pre-aim spots a probe found shut, each with the clock its skip
+    /// runs to ([`Bot::track_preaim`]).
+    preaim_shut: Vec<([f32; 3], u32)>,
     /// The pre-aim look turned the view last think, or its hand-back runs:
     /// the look may go on through its own hand-back.
     preaim_turned: bool,
@@ -829,6 +832,7 @@ impl Bot {
             slot: 0,
             preaim: None,
             preaim_checked: Vec::new(),
+            preaim_shut: Vec::new(),
             preaim_turned: false,
             #[cfg(test)]
             board_probe: false,
@@ -1051,11 +1055,12 @@ impl Bot {
 
     /// The bot may hold at its way in for a teammate's entry
     /// ([`BotView::entry_hold`]): no enemy in view, no hit since
-    /// [`fight::HURT_LOOK_MS`], nothing remembered, and no bomb to carry.
+    /// [`fight::HURT_LOOK_MS`], no seen enemy remembered (a heard noise
+    /// holds), and no bomb to carry.
     pub(crate) fn entry_free(&self, view: &BotView) -> bool {
         view.enemy.is_none()
             && !view.hurt.is_some_and(|h| h.ago_ms < fight::HURT_LOOK_MS)
-            && self.recall.is_none()
+            && !self.recall.is_some_and(|r| r.seen)
             && !self.carrying(view)
     }
 
@@ -1370,6 +1375,7 @@ impl Bot {
         self.entry_held = 0;
         self.preaim = None;
         self.preaim_checked.clear();
+        self.preaim_shut.clear();
         self.preaim_turned = false;
         self.quiet_life = false;
         self.unseen_ticks = 0;
@@ -3647,8 +3653,8 @@ mod tests {
     }
 
     /// A pusher held at its way in stands there (`entry wait`), and turns
-    /// to the nearest pre-aim spot; contact, a fresh hit or a recall end
-    /// the hold.
+    /// to the nearest pre-aim spot; contact, a fresh hit or a seen enemy's
+    /// recall end the hold.
     #[test]
     fn an_entry_hold_reads_entry_wait() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3683,6 +3689,28 @@ mod tests {
             look: None,
         });
         assert_ne!(bot.goal(&entry_view()), Goal::Hold, "a recall");
+    }
+
+    /// A heard noise's recall leaves the bot free to hold for an entry; a
+    /// seen enemy's does not.
+    #[test]
+    fn only_a_seen_recall_ends_an_entry_hold() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.push = true;
+        let v = entry_view();
+        let recall = |seen| Recall {
+            at: [300.0, -300.0, 64.0],
+            eye: [300.0, -300.0, 64.0],
+            ticks: 100,
+            seen,
+            look: None,
+        };
+        bot.recall = Some(recall(false));
+        assert!(bot.entry_free(&v));
+        assert_eq!(bot.goal(&v), Goal::Hold, "a heard noise");
+        bot.recall = Some(recall(true));
+        assert!(!bot.entry_free(&v));
+        assert_ne!(bot.goal(&v), Goal::Hold, "a seen enemy");
     }
 
     /// The ticks held count on the bot for its life, a tick the driver

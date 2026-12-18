@@ -116,6 +116,7 @@ impl Bot {
         self.entry_held = 0;
         self.preaim = None;
         self.preaim_checked.clear();
+        self.preaim_shut.clear();
         self.preaim_turned = false;
         self.quiet_life = false;
         self.unseen_ticks = 0;
