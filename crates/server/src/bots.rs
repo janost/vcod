@@ -374,9 +374,6 @@ pub struct Bot {
     pub steps: bool,
     /// The heard step's look under way.
     step_look: Option<StepLook>,
-    /// The step look turned the view this think, or its hand-back runs: on
-    /// a whole-key game the keys keep to [`eyes::whole_keys`] meanwhile.
-    step_turned: bool,
     /// Spots an enemy at the edge of its view, or past 600 units anywhere
     /// in it while it moves, by chance, by its size and its motion across
     /// the view, and reacts later to a small one or a
@@ -410,7 +407,7 @@ pub struct Bot {
     /// arm, off by default.
     pub plant_watch: bool,
     /// The escort's watch turned the view last think, or its hand-back
-    /// runs: on a whole-key game the keys keep to `eyes::whole_keys`.
+    /// runs: the watch may go on through its own hand-back.
     escort_turned: bool,
     /// Retakes a planted bomb with its side: gathers behind a way in, goes
     /// in on its go, and as the defuser goes second ([`SdView::retake`]).
@@ -433,7 +430,7 @@ pub struct Bot {
     /// The pre-aim spots looked at this life.
     preaim_checked: Vec<[f32; 3]>,
     /// The pre-aim look turned the view last think, or its hand-back runs:
-    /// on a whole-key game the keys keep to `eyes::whole_keys`.
+    /// the look may go on through its own hand-back.
     preaim_turned: bool,
     /// Crosses the last stretch to the site it attacks crouched, with no
     /// step sound, in the lives [`Skill::quiet_in`] picks
@@ -809,7 +806,6 @@ impl Bot {
             duck_look: None,
             steps: true,
             step_look: None,
-            step_turned: false,
             eyes: false,
             openings: Default::default(),
             side_ahead: None,
@@ -1367,7 +1363,6 @@ impl Bot {
         self.retake_out = false;
         self.watch = None;
         self.step_look = None;
-        self.step_turned = false;
         self.openings = Default::default();
         self.side_ahead = None;
         self.escort_turned = false;
