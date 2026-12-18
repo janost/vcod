@@ -1,9 +1,11 @@
 //! The S&D retake (`Bot::retake`). On the first tick a side's defenders
 //! see the bomb down, [`retake_in`] fixes the round's retake: up to two
 //! ways in off the survey of the bomb's guard ring, the retakers split over
-//! them, a gather node behind each and the defuser. The retakers gather
-//! while the fuse allows, go in staggered, and the defuser goes second.
-//! One retaker per way throws a frag from its gather before its go.
+//! them, a gather node behind each off the attackers' path to the bomb,
+//! and the defuser. The retakers gather while the fuse allows, go in
+//! staggered, and the defuser goes second. One retaker per way throws a
+//! frag from its gather before its go. With fewer than [`MIN_ALIVE`]
+//! defenders alive at the fix, the side plays as with the arm off.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +22,12 @@ use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 use crate::nav::NavGraph;
 use crate::server::FRAME_MS;
 
+/// The side retakes with at least this many defenders alive at the fix,
+/// any player: with fewer a gather has too few to go in with.
+const MIN_ALIVE: usize = 3;
+/// A gather node lies at least this far from the attackers' path, the
+/// graph's from their spawns' mean to the bomb, units.
+const PATH_CLEAR: f32 = 300.0;
 /// Way 2 lies at least this far round the bomb from way 1, degrees.
 const TWO_WAYS_DEG: f32 = 60.0;
 /// A way with a `Seen`, `Heard` or `Hurt` contact on the defuser's board
@@ -86,7 +94,7 @@ pub(crate) struct Retake {
     /// The side's go, ms, once it came.
     go: Option<i32>,
     /// What brought the go: 1 no gather, 2 all arrived, 3 the cap after
-    /// the first arrival, 4 the latest go; 0 before it.
+    /// the first arrival, 4 the latest go; 0 before it or with no retaker.
     #[cfg(any(test, feature = "testing"))]
     go_by: u8,
 }
@@ -277,6 +285,8 @@ pub(super) struct RetakeTick<'a> {
     pub defuse_ms: Option<i32>,
     /// The deaths `posts` keeps (`posts::Posts::fallen`): team, where, ms.
     pub fallen: &'a [(i32, [f32; 3], i32)],
+    /// The clients alive on each side (axis, allies), humans too.
+    pub alive: [usize; 2],
 }
 
 /// What a fix reads of the map: the graph, the ways in its guard ring's
@@ -291,7 +301,8 @@ pub(super) struct RetakeMap<'a> {
 /// Each side's retake over `views`: fixed on the first tick its defenders
 /// see a bomb down with a bot of [`Bot::retake`] among them, stepped every
 /// tick after, and cleared once no bomb shows, the round changes or no
-/// such bot is left. While its defuser lives, it overwrites
+/// such bot is left. Fixed with under [`MIN_ALIVE`] of the side alive, it
+/// holds nobody for the round. While its defuser lives, it overwrites
 /// [`super::super::SdView::lead`] on the side's views. `escort` is a slot
 /// answering a "Follow me", no retaker. A thrower's frag ([`frag_point`])
 /// is dealt as [`RetakeView::frag`].
@@ -331,6 +342,10 @@ pub(super) fn retake_in(
                 && bots.get(&s).is_some_and(|b| b.retake)
         };
         let k = kept[i].get_or_insert_with(|| {
+            // Its own side's count only: who of the team lives is perceived.
+            if t.alive[i] < MIN_ALIVE {
+                return Retake::none(t, bomb);
+            }
             let living: Vec<(usize, Vec3)> = (views.iter())
                 .filter(|(s, v)| retaker(*s, v))
                 .map(|(s, v)| (*s, Vec3::from(v.origin)))
@@ -339,8 +354,12 @@ pub(super) fn retake_in(
                 .filter(|(s, v)| v.grenade.is_some() && retaker(*s, v))
                 .map(|(s, _)| *s)
                 .collect();
+            // The attackers' spawns, as the side's defenders read them.
+            let from = (views.iter())
+                .filter(|(s, v)| ours(*s) && defends(v))
+                .find_map(|(_, v)| v.enemy_from);
             let times = (left, t.defuse_ms);
-            fix(t, bomb, times, (&living, &armed), &boards[i], map)
+            fix(t, bomb, from, times, (&living, &armed), &boards[i], map)
         });
         let feet = |s: usize| {
             (views.iter())
@@ -391,35 +410,45 @@ pub(super) fn retake_in(
     }
 }
 
+impl Retake {
+    /// A retake of `bomb` fixed at `t.now` that holds nobody: the side
+    /// plays as before.
+    fn none(t: &RetakeTick, bomb: BombView) -> Retake {
+        Retake {
+            round: t.round,
+            bomb: bomb.origin,
+            at: t.now,
+            ways: Vec::new(),
+            gathers: Vec::new(),
+            retakers: Vec::new(),
+            defuser: None,
+            defusing: false,
+            latest: None,
+            gathering: false,
+            first_in: None,
+            go: None,
+            #[cfg(any(test, feature = "testing"))]
+            go_by: 0,
+        }
+    }
+}
+
 /// The side's retake of `bomb` fixed at `t.now`, over its `living`
-/// retakers (slot, feet), with the bomb's `(time left, defuse)` ms. Each
-/// way's thrower is its gathering retaker nearest its gather node by path,
-/// the defuser aside, that is `armed` with a frag. Without a graph or a
-/// retaker it holds nobody, and the side plays as before.
+/// retakers (slot, feet), with the bomb's `(time left, defuse)` ms and the
+/// attackers' spawns' mean `from`. Each way's thrower is its gathering
+/// retaker nearest its gather node by path, the defuser aside, that is
+/// `armed` with a frag. Without a graph or a retaker it holds nobody, and
+/// the side plays as before.
 fn fix(
     t: &RetakeTick,
     bomb: BombView,
+    from: Option<[f32; 3]>,
     (left, defuse): (Option<i32>, Option<i32>),
     (living, armed): (&[(usize, Vec3)], &[usize]),
     board: &Board,
     map: &mut RetakeMap,
 ) -> Retake {
-    let mut k = Retake {
-        round: t.round,
-        bomb: bomb.origin,
-        at: t.now,
-        ways: Vec::new(),
-        gathers: Vec::new(),
-        retakers: Vec::new(),
-        defuser: None,
-        defusing: false,
-        latest: None,
-        gathering: false,
-        first_in: None,
-        go: None,
-        #[cfg(any(test, feature = "testing"))]
-        go_by: 0,
-    };
+    let mut k = Retake::none(t, bomb);
     let (Some(g), false) = (map.g, living.is_empty()) else {
         return k;
     };
@@ -441,6 +470,8 @@ fn fix(
     let feet_all: Vec<Vec3> = living.iter().map(|x| x.1).collect();
     let ways = pick_ways(&all, at, &feet_all, &fresh);
     let way_of = split(&ways, &feet_all);
+    let attack = from.map_or_else(Vec::new, |f| graph_path(g, f.into(), at));
+    let off = |n: Vec3| off_path(&attack, n);
     k.gathers = (0..ways.len().max(1))
         .map(|w| {
             let node = *ways.get(w)?;
@@ -449,7 +480,7 @@ fn fix(
                 .map(|(f, _)| *f)
                 .collect();
             let mean = mine.iter().sum::<Vec3>() / mine.len().max(1) as f32;
-            gather_node(g, map.clear, mean, node, bomb.aim.into())
+            gather_node(g, map.clear, &off, mean, node, bomb.aim.into())
         })
         .collect();
     k.ways = ways;
@@ -657,6 +688,9 @@ fn step_frags(
 /// nearest the bomb, arrivals at the gathers count, the side's go comes,
 /// and the defuser's own go.
 fn step(k: &mut Retake, now: i32, feet: &dyn Fn(usize) -> Option<Vec3>) {
+    if k.retakers.is_empty() {
+        return;
+    }
     let bomb = Vec3::from(k.bomb);
     if k.defuser.is_some_and(|d| feet(d).is_none()) {
         k.defuser = (k.retakers.iter())
@@ -780,12 +814,14 @@ fn split(ways: &[Vec3], feet: &[Vec3]) -> Vec<usize> {
 
 /// The gather node of a way at `way` for retakers about `from`: along the
 /// graph's path from `from` to the way node, walked back from the way
-/// node, the first node at least [`GATHER_MIN`] path units back with no
-/// clear line from a standing eye over it to one over the way node, nor to
-/// the bomb's `aim`. The search stops [`GATHER_BACK`] back.
+/// node, the first node at least [`GATHER_MIN`] path units back, `off` the
+/// attackers' path ([`off_path`]), with no clear line from a standing eye
+/// over it to one over the way node, nor to the bomb's `aim`. The search
+/// stops [`GATHER_BACK`] back.
 fn gather_node(
     g: &NavGraph,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
+    off: &dyn Fn(Vec3) -> bool,
     from: Vec3,
     way: Vec3,
     aim: Vec3,
@@ -802,25 +838,42 @@ fn gather_node(
             return None;
         }
         let n = node(w[0]);
-        if back >= GATHER_MIN && !clear(n + eye, way_eye) && !clear(n + eye, aim) {
+        if back >= GATHER_MIN && off(n) && !clear(n + eye, way_eye) && !clear(n + eye, aim) {
             return Some(n);
         }
     }
     None
 }
 
+/// The graph's path from `from` to `to`, its nodes; empty with none.
+fn graph_path(g: &NavGraph, from: Vec3, to: Vec3) -> Vec<Vec3> {
+    let path = || g.path(g.nearest(from.into())?, g.nearest(to.into())?);
+    (path().unwrap_or_default().into_iter())
+        .map(|n| g.nodes[n as usize])
+        .collect()
+}
+
+/// `n` lies [`PATH_CLEAR`] or more from every leg of `path`.
+fn off_path(path: &[Vec3], n: Vec3) -> bool {
+    let near = |a: Vec3, b: Vec3| {
+        let ab = b - a;
+        let s = (n - a).dot(ab) / ab.length_squared().max(1e-6);
+        (a + ab * s.clamp(0.0, 1.0)).distance_squared(n) < PATH_CLEAR * PATH_CLEAR
+    };
+    match path {
+        [] => true,
+        [p] => p.distance_squared(n) >= PATH_CLEAR * PATH_CLEAR,
+        _ => !path.windows(2).any(|w| near(w[0], w[1])),
+    }
+}
+
 /// The graph's path length from `from` to `to`, straight with no path.
 fn path_len(g: &NavGraph, from: Vec3, to: Vec3) -> f32 {
-    let walked = || {
-        let path = g.path(g.nearest(from.into())?, g.nearest(to.into())?)?;
-        let node = |n: u32| g.nodes[n as usize];
-        Some(
-            path.windows(2)
-                .map(|w| node(w[0]).distance(node(w[1])))
-                .sum(),
-        )
-    };
-    walked().unwrap_or_else(|| from.distance(to))
+    let path = graph_path(g, from, to);
+    match path.len() {
+        0 => from.distance(to),
+        _ => path.windows(2).map(|w| w[0].distance(w[1])).sum(),
+    }
 }
 
 #[cfg(test)]
@@ -877,6 +930,10 @@ mod tests {
         moved: Option<[f32; 3]>,
         /// The deaths `posts` keeps: team, where, ms.
         fallen: Vec<(i32, [f32; 3], i32)>,
+        /// Living axis players besides the bots: humans, far off.
+        others: usize,
+        /// The attackers' spawns' mean, as the defenders' views read it.
+        enemy_from: Option<[f32; 3]>,
     }
 
     impl Scene {
@@ -898,6 +955,8 @@ mod tests {
                 bomb: true,
                 moved: None,
                 fallen: Vec::new(),
+                others: 2,
+                enemy_from: None,
             };
             for &(slot, at) in mates {
                 s.mate(slot, at, true);
@@ -956,13 +1015,16 @@ mod tests {
                     hot: None,
                     retake: None,
                 });
+                v.enemy_from = self.enemy_from;
             }
+            let living = self.views.iter().filter(|(_, v)| !v.dead).count();
             let t = RetakeTick {
                 now,
                 round: self.round,
                 teams: &self.teams,
                 defuse_ms: self.defuse,
                 fallen: &self.fallen,
+                alive: [living + self.others, 0],
             };
             let (wall, aim_open, ways) = (self.wall, self.aim_open, self.ways.clone());
             let crosses = |a: f32, b: f32| (a - wall) * (b - wall) < 0.0;
@@ -1192,6 +1254,62 @@ mod tests {
         assert_eq!(gather(700.0, false), Some(Vec3::new(800.0, 0.0, 0.0)));
         // A line to the bomb rules a node out.
         assert_eq!(gather(1000.0, true), None);
+    }
+
+    #[test]
+    fn the_side_retakes_only_with_three_alive_at_the_plant() {
+        // Retake bots, other living players on the side, and one bot dead
+        // at the plant: the retakers fixed and whether slot 1 got a part.
+        let fixed = |bots: usize, others: usize| {
+            let mut s = east();
+            s.mate(3, [2200.0, 0.0, 0.0], true);
+            if bots == 2 {
+                s.kill(3);
+            }
+            s.others = others;
+            s.tick(PLANT);
+            // Living players after the fix do not count.
+            s.others += 1;
+            s.run(PLANT + 50, PLANT + 1500);
+            (s.k().retakers.len(), s.part(1).is_some())
+        };
+        assert_eq!(fixed(3, 0), (3, true), "three retake bots");
+        assert_eq!(fixed(2, 1), (2, true), "two bots and a human");
+        assert_eq!(fixed(2, 0), (0, false), "two alive: as with the arm off");
+        let mut s = east();
+        (s.others, s.wall) = (0, 1000.0);
+        s.run(PLANT, PLANT + 1500);
+        assert!(s.k().defuser.is_none() && !s.k().gathering);
+        assert!((s.views.iter()).all(|(_, v)| v.sd.as_ref().unwrap().retake.is_none()));
+    }
+
+    #[test]
+    fn the_gather_node_keeps_off_the_attackers_path() {
+        let gather = |from: Option<[f32; 3]>| {
+            let mut s = east();
+            s.enemy_from = from;
+            s.tick(PLANT);
+            s.k().gathers[0]
+        };
+        let at = Some(Vec3::new(1050.0, 0.0, 0.0));
+        assert_eq!(gather(None), at, "no spawns known");
+        assert_eq!(
+            gather(Some([0.0, 2600.0, 0.0])),
+            at,
+            "they come down the north street"
+        );
+        assert_eq!(
+            gather(Some([2600.0, 0.0, 0.0])),
+            None,
+            "the east street is theirs"
+        );
+        let path = [Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0)];
+        let c = PATH_CLEAR;
+        assert!(!off_path(&path, Vec3::new(500.0, c - 1.0, 0.0)));
+        assert!(off_path(&path, Vec3::new(500.0, c + 1.0, 0.0)));
+        let past = |d: f32| off_path(&path, Vec3::new(1000.0 + c + d, 0.0, 0.0));
+        assert!(!past(-1.0) && past(1.0), "past its end");
+        assert!(off_path(&[], Vec3::ZERO), "no path");
     }
 
     #[test]
