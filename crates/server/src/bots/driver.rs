@@ -2889,14 +2889,7 @@ fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i3
                 super::posts::preaim_spots(&posts.cover_inner(graph, &g, &clear, a, &s))
             });
             let side = [TEAM_AXIS, TEAM_ALLIES].iter().position(|t| *t == p.team);
-            let seen: Vec<(Vec3, i32)> = side.map_or_else(Vec::new, |i| {
-                (d.boards[i].read(p.slot, p.feet, now))
-                    .filter(|c| c.kind == ContactKind::Seen)
-                    // The contact's feet, lifted to the chest as the
-                    // site's spots are.
-                    .map(|c| (Vec3::from(c.at) + Vec3::Z * super::posts::CHEST_STAND, c.ms))
-                    .collect()
-            });
+            let seen = side.map_or_else(Vec::new, |i| preaim_seen(&d.boards[i], p, now));
             let ahead = (d.paths.get(&p.slot).into_iter())
                 .flat_map(|f| f.ahead().map(|(_, n)| g.nodes[n as usize]));
             let path: Vec<Vec3> = std::iter::once(Vec3::from(p.feet)).chain(ahead).collect();
@@ -2908,6 +2901,16 @@ fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i3
     }
     w.driver_mut().posts = posts;
     w.driver_mut().push = kept;
+}
+
+/// The `Seen` contacts pusher `p` reads on its side's `board` at `now`,
+/// with their last write ms: at the chest they were written at, as the
+/// site's spots are.
+fn preaim_seen(board: &Board, p: &push::Pusher, now: i32) -> Vec<(Vec3, i32)> {
+    (board.read(p.slot, p.feet, now))
+        .filter(|c| c.kind == ContactKind::Seen)
+        .map(|c| (Vec3::from(c.at), c.ms))
+        .collect()
 }
 
 /// [`BotView::preaim_clear`] for `spot`: whether the eye has a line to it,
@@ -7647,6 +7650,34 @@ mod tests {
         assert!(
             s.board(0).is_empty(),
             "a side that stops reading drops its board"
+        );
+    }
+
+    /// An enemy a teammate saw by the site is a pusher's first pre-aim
+    /// spot at the chest the board holds, not lifted again.
+    #[test]
+    fn a_seen_contact_is_pre_aimed_at_its_written_height() {
+        let chest = [300.0, 0.0, 40.0];
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (3, [0.0; 3], TEAM_ALLIES)]);
+        s.view(1).enemy = Some(seen(2, chest));
+        s.tick();
+        let p = push::Pusher {
+            slot: 3,
+            team: TEAM_ALLIES,
+            feet: [0.0; 3],
+            site: [400.0, 0.0, 0.0],
+            entry: true,
+            free: true,
+            held: 0,
+        };
+        let now = s.now + crate::bots::board::READ_DELAY_MS.1;
+        let seen = preaim_seen(&s.d.boards[1], &p, now);
+        assert_eq!(seen, [(Vec3::from(chest), s.now)]);
+        let mapped = [Vec3::new(500.0, 0.0, 40.0)];
+        let path = [Vec3::ZERO];
+        assert_eq!(
+            push::preaim_for(Vec3::from(p.site), &path, &seen, &mapped, now),
+            [chest, mapped[0].to_array()]
         );
     }
 }
