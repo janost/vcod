@@ -3035,7 +3035,8 @@ const CALL_REACH: f32 = 1500.0;
 
 /// The sides' boards for the tick ([`boards_in`]), over the game's reads:
 /// a human's body and last hit ([`BotWorld::hurt_of`]), and the shot trace
-/// his "Enemy spotted" casts. With no bot reading a board, none is written.
+/// his "Enemy spotted" casts. Outside S&D, or with no bot reading a board,
+/// none is written: only the S&D retake and push read one.
 /// The driver is lent out while they run: none of the three reads it.
 fn write_boards<W: BotWorld>(
     w: &mut W,
@@ -3044,7 +3045,8 @@ fn write_boards<W: BotWorld>(
     heard: Heard,
     on_side: &[(usize, i32, [f32; 3])],
 ) {
-    if !w.driver().bots.values().any(Bot::reads_board) {
+    let sd = views.iter().any(|(_, v)| v.sd.is_some());
+    if !sd || !w.driver().bots.values().any(Bot::reads_board) {
         w.driver_mut().boards.iter_mut().for_each(Board::clear);
         return;
     }

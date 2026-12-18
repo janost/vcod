@@ -1009,7 +1009,7 @@ impl Bot {
     }
 
     /// Reads its side's threat board ([`board::Board`]): the driver writes
-    /// a side's board only while one of its bots does
+    /// a side's board only in S&D and while one of its bots does
     /// (`driver::write_boards`). The retake prices its ways off it, and
     /// the push takes the sightings by its site first ([`BotView::preaim`]).
     pub(crate) fn reads_board(&self) -> bool {
