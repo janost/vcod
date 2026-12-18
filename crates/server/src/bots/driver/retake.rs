@@ -285,9 +285,8 @@ pub(super) struct RetakeTick<'a> {
     pub defuse_ms: Option<i32>,
     /// The deaths `posts` keeps (`posts::Posts::fallen`): team, where, ms.
     pub fallen: &'a [(i32, [f32; 3], i32)],
-    /// Every living client on a side (slot, team, feet), humans too. The
-    /// retake counts its own side's alone.
-    pub on_side: &'a [(usize, i32, [f32; 3])],
+    /// The clients alive on each side (axis, allies), humans too.
+    pub alive: [usize; 2],
 }
 
 /// What a fix reads of the map: the graph, the ways in its guard ring's
@@ -343,8 +342,8 @@ pub(super) fn retake_in(
                 && bots.get(&s).is_some_and(|b| b.retake)
         };
         let k = kept[i].get_or_insert_with(|| {
-            // Its own side only: who of the team lives is perceived.
-            if t.on_side.iter().filter(|c| c.1 == team).count() < MIN_ALIVE {
+            // Its own side's count only: who of the team lives is perceived.
+            if t.alive[i] < MIN_ALIVE {
                 return Retake::none(t, bomb);
             }
             let living: Vec<(usize, Vec3)> = (views.iter())
@@ -1018,19 +1017,14 @@ mod tests {
                 });
                 v.enemy_from = self.enemy_from;
             }
-            let humans = (0..self.others).map(|i| (100 + i, TEAM_AXIS, [9000.0; 3]));
-            let on_side: Vec<(usize, i32, [f32; 3])> = (self.views.iter())
-                .filter(|(_, v)| !v.dead)
-                .map(|(s, v)| (*s, TEAM_AXIS, v.origin))
-                .chain(humans)
-                .collect();
+            let living = self.views.iter().filter(|(_, v)| !v.dead).count();
             let t = RetakeTick {
                 now,
                 round: self.round,
                 teams: &self.teams,
                 defuse_ms: self.defuse,
                 fallen: &self.fallen,
-                on_side: &on_side,
+                alive: [living + self.others, 0],
             };
             let (wall, aim_open, ways) = (self.wall, self.aim_open, self.ways.clone());
             let crosses = |a: f32, b: f32| (a - wall) * (b - wall) < 0.0;

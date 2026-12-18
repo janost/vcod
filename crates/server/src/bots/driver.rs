@@ -2800,9 +2800,12 @@ fn deal_retake<W: BotWorld>(
         w.driver_mut().retakes = [None, None];
         return;
     }
+    // Each side's living count alone: the retake never sees a position.
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    let alive = [TEAM_AXIS, TEAM_ALLIES].map(|t| on_side.iter().filter(|c| c.1 == t).count());
     let mut d = std::mem::take(w.driver_mut());
     let mut kept = std::mem::take(&mut d.retakes);
-    retake_over(w, &mut d, &mut kept, None, views, (teams, on_side));
+    retake_over(w, &mut d, &mut kept, None, views, teams, alive);
     d.retakes = kept;
     *w.driver_mut() = d;
 }
@@ -2917,14 +2920,15 @@ fn preaim_probe<W: BotWorld>(w: &W, view: &BotView, spot: [f32; 3]) -> Option<([
 
 /// [`deal_retake`] past its gate, with the driver `d` lent out of `w`:
 /// `kept` stepped over `views`, by `bots` or else `d`'s brains, with the
-/// teams and who lives on a side.
+/// teams and the clients alive on each side (axis, allies).
 fn retake_over<W: BotWorld>(
     w: &W,
     d: &mut BotDriver,
     kept: &mut [Option<retake::Retake>; 2],
     bots: Option<&BTreeMap<usize, Bot>>,
     views: &mut [(usize, BotView)],
-    (teams, on_side): (&[i32], &OnSide),
+    teams: &[i32],
+    alive: [usize; 2],
 ) {
     // Last tick's deaths: this tick's land in `deal_posts`, after the retake.
     let fallen = d.posts.fallen.clone();
@@ -2934,7 +2938,7 @@ fn retake_over<W: BotWorld>(
         teams,
         defuse_ms: w.defuse_ms(),
         fallen: &fallen,
-        on_side,
+        alive,
     };
     let world = w.world();
     let clear =
@@ -3008,19 +3012,10 @@ pub(crate) fn retake_plan<W: BotWorld>(
     let teams = vec![TEAM_AXIS; feet.len()];
     // The attackers' spawns, which the live deal reads the gathers off.
     deal_enemy_from(w, &mut views, &teams);
-    let on_side: OnSide = (feet.iter().enumerate())
-        .map(|(s, at)| (s, TEAM_AXIS, *at))
-        .collect();
+    let alive = [feet.len(), 0];
     let mut d = std::mem::take(w.driver_mut());
     let mut kept = [None, None];
-    retake_over(
-        w,
-        &mut d,
-        &mut kept,
-        Some(&bots),
-        &mut views,
-        (&teams, &on_side),
-    );
+    retake_over(w, &mut d, &mut kept, Some(&bots), &mut views, &teams, alive);
     *w.driver_mut() = d;
     kept[0].as_ref().map(retake::Retake::probe)
 }
