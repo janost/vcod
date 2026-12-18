@@ -1630,11 +1630,11 @@ fn contact_heard(
 /// slot. It is asked for only when there is such a guard.
 /// With `plant` (an attacking side's planted bomb, `Bot::plant_watch` on)
 /// the outposts go lane by lane in [`super::posts::retake_order`], and the
-/// guard kept near (by the same draw with one guard) holds the
-/// [`super::posts::bomb_line`] post instead, watching the bomb; with none,
-/// or that post burnt or covered for it, it stays near. Under
-/// [`super::posts::Rules::ranked`] the outposted count the line post as
-/// held. Returns that guard's slot.
+/// next guard by the same draw after the one kept near (a lone guard
+/// itself) holds the [`super::posts::bomb_line`] post instead, watching the
+/// bomb, and no cue pulls it back; with none, or that post burnt or covered
+/// for it, it is dealt as the rest. Under [`super::posts::Rules::ranked`]
+/// the outposted count the line post as held. Returns that guard's slot.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
     kept: &mut super::posts::Posts,
@@ -1654,13 +1654,13 @@ fn deal_far(
     use super::posts;
     let (now, round) = (tick.now, tick.round);
     let side = usize::from(team == crate::game::script::TEAM_ALLIES);
-    let by_draw = || {
-        guards
-            .iter()
+    let by_draw = |skip: Option<usize>| {
+        (guards.iter())
+            .filter(|(s, _)| Some(*s) != skip)
             .min_by_key(|(s, _)| (posts::draw(*s, round, NEAR_SALT), *s))
             .map(|(s, _)| *s)
     };
-    let near_one = (guards.len() >= 2).then(by_draw).flatten();
+    let near_one = (guards.len() >= 2).then(|| by_draw(None)).flatten();
     let line = plant.and_then(|pd| {
         let post = match kept.bomb_line {
             Some((k, p)) if k == key => p,
@@ -1671,7 +1671,7 @@ fn deal_far(
             }
         }?;
         let look = pd.aim;
-        Some((by_draw()?, posts::Post { look, ..post }))
+        Some((by_draw(near_one)?, posts::Post { look, ..post }))
     });
     // The bomb-line guard's one post, dealt again each time its hold ends.
     // Burnt or covered for it, the guard is dealt as today.
@@ -1732,9 +1732,12 @@ fn deal_far(
                 }
             }
             None => {
+                // From two guards up the line guard holds through a cue; a lone one can be pulled.
+                let line_kept = lined.filter(|_| near_one.is_some());
                 let mut out_guards: Vec<(f32, usize)> = guards
                     .iter()
-                    .filter(|(s, _)| Some(*s) != near_one && !pulled(kept, *s))
+                    .filter(|(s, _)| Some(*s) != near_one && Some(*s) != line_kept)
+                    .filter(|(s, _)| !pulled(kept, *s))
                     .map(|(s, f)| (super::dist_sq(f.to_array(), at), *s))
                     .collect();
                 out_guards.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
@@ -6513,23 +6516,26 @@ mod tests {
         );
     }
 
-    /// With the bomb down, the guard kept near by the draw holds the
-    /// outpost with a line to it, watching its aim point and not
-    /// patrolling; the others hold outposts.
+    /// With the bomb down, the guard kept near by the draw stays round it,
+    /// and the next by the draw holds the outpost with a line to it,
+    /// watching its aim point and not patrolling; the other holds an
+    /// outpost.
     #[test]
-    fn the_near_guard_holds_the_bomb_line() {
+    fn a_guard_other_than_the_near_one_holds_the_bomb_line() {
         let mut a = Approach::new(&[false; 3], crate::bots::GuardHold::Far);
         attacking(&mut a, true, true);
         let mut kept = posts::Posts::default();
         for now in (0..500).step_by(50) {
             a.deal(&mut kept, now, None);
         }
-        let near = (0..3)
-            .min_by_key(|s| (posts::draw(*s, 1, NEAR_SALT), *s))
-            .unwrap();
-        let h = kept.held[&near];
+        let mut order: Vec<usize> = (0..3).collect();
+        order.sort_by_key(|s| (posts::draw(*s, 1, NEAR_SALT), *s));
+        let (near, line, out) = (order[0], order[1], order[2]);
+        assert_eq!(kept.held[&near].key.hold(), posts::Hold::Inner);
+        assert_eq!(kept.held[&out].key.hold(), posts::Hold::Outer);
+        let h = kept.held[&line];
         assert_eq!(h.key.hold(), posts::Hold::Line);
-        let (p, d) = (a.post(near), h.post.at.distance(BOMB.aim.into()));
+        let (p, d) = (a.post(line), h.post.at.distance(BOMB.aim.into()));
         assert!(
             (posts::BOMB_LINE_NEAR..=posts::BOMB_LINE_FAR).contains(&d),
             "{d}"
@@ -6542,22 +6548,29 @@ mod tests {
             kept.bomb_line
                 .is_some_and(|(_, p)| p.is_some_and(|p| p.at == h.post.at))
         );
-        for s in (0..3).filter(|s| *s != near) {
-            assert_eq!(kept.held[&s].key.hold(), posts::Hold::Outer, "slot {s}");
-        }
         // Its hold over (or its walk, the harness's feet never moving), it
         // is dealt the line post again.
         let end = h
             .reached
             .map_or(h.since + posts::OUTER.walk_ms, |r| r + h.hold);
         a.deal(&mut kept, end, None);
-        let again = kept.held[&near];
+        let again = kept.held[&line];
         assert_eq!(
             (again.key.hold(), again.post.at),
             (posts::Hold::Line, h.post.at)
         );
         assert_eq!((again.turn, again.since), (h.turn + 1, end));
-        assert_eq!(a.post(near).look, BOMB.aim);
+        assert_eq!(a.post(line).look, BOMB.aim);
+    }
+
+    /// A lone guard round the bomb holds the line post itself.
+    #[test]
+    fn a_lone_guard_holds_the_bomb_line() {
+        let mut a = Approach::new(&[false], crate::bots::GuardHold::Far);
+        attacking(&mut a, true, true);
+        let mut kept = posts::Posts::default();
+        a.deal(&mut kept, 0, None);
+        assert_eq!(kept.held[&0].key.hold(), posts::Hold::Line);
     }
 
     /// No outpost with a line to the bomb: none is dealt, the near guard
