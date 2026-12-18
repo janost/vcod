@@ -44,20 +44,20 @@ pub(super) struct Watch {
 const ROOM_WAIT_TICKS: u32 = 20;
 /// A pre-aim spot is tested on the slot's grid of this many ticks
 /// ([`Bot::reads_preaim`]).
-pub(crate) const PREAIM_EVERY: u32 = 5;
+const PREAIM_EVERY: u32 = 5;
 /// A pre-aim look holds a hash of the spot and the tick of these ticks,
 /// least and most ([`Bot::track_preaim`]).
 const PREAIM_HOLD_TICKS: (u32, u32) = (20, 40);
 /// A pre-aim spot a probe found shut is skipped this many ticks, so the
-/// probe tests the next ([`Bot::reads_preaim`]; proposed).
-pub(crate) const PREAIM_SHUT_TICKS: u32 = 20;
+/// probe tests the next ([`Bot::reads_preaim`]).
+const PREAIM_SHUT_TICKS: u32 = 20;
 /// Salts the hold's draw apart from the other `posts::draw`s.
 const PREAIM_SALT: u32 = 0x7072_6561;
 /// A quiet life crosses this last stretch to its site crouched, units
-/// ([`Bot::quiet_stretch`]; proposed).
-pub(crate) const QUIET_NEAR: f32 = 600.0;
-/// No enemy in view, hit or remembered for this long before the quiet
-/// stretch, ms (proposed).
+/// ([`Bot::quiet_stretch`]).
+const QUIET_NEAR: f32 = 600.0;
+/// No enemy in view, hit or remembered as seen for this long before the
+/// quiet stretch, ms.
 const QUIET_CALM_MS: i32 = 5000;
 /// Salts the quiet life's draw apart from the other `posts::draw`s.
 const QUIET_SALT: u32 = 0x7175_6965;
@@ -941,11 +941,9 @@ impl Bot {
             forward = (f32::from(forward) * EASE_KEY) as i8;
             cmd.right = (f32::from(cmd.right) * EASE_KEY) as i8;
         }
-        // The quiet stretch crouched: no engine's pmove makes a step sound
-        // off a standing stance, and the crouch keeps more of the pace than
-        // the sighted walk (0.65 to 0.4) and holds through a reload. It
-        // stands for a jump's or a leap's foot and edge, a mantle, a run
-        // off, a push off and an unpin, and gives way to a sprint.
+        // Quiet stretch: crouched, so no pmove raises a step (0.65 of the
+        // pace, the ADS walk 0.4); stands for the edges below, gives way to
+        // a sprint.
         if !sprint
             && steering
             && foot.is_none()

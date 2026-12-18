@@ -6646,9 +6646,10 @@ mod tests {
         assert_eq!(kept.bomb_line, None);
     }
 
-    /// The bomb's watch is the attackers': a defender in a retake, whose
-    /// guard ring moves to its gather point, reads none, at the gather or
-    /// at the bomb; an attacker's ring stays on the bomb's origin.
+    /// The bomb's watch is the attackers': a defender in a retake (its
+    /// target the gather point, which has no guard ring) reads none, at
+    /// the gather or at the bomb; an attacker's ring stays on the bomb's
+    /// origin.
     #[test]
     fn plant_watch_reads_the_attackers_bomb_only() {
         let gather = [-600.0, 0.0, 0.0];

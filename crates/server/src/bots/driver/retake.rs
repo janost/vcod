@@ -34,6 +34,8 @@ const TWO_WAYS_DEG: f32 = 60.0;
 /// read within this of it and under [`CONTACT_MS`] old costs
 /// [`CONTACT_COST`] more, units.
 const CONTACT_NEAR: f32 = 400.0;
+/// The longest life of those kinds (`ContactKind::life_ms`): in play the
+/// board evicts first, so the filter only holds a board read unevicted.
 const CONTACT_MS: i32 = 10_000;
 const CONTACT_COST: f32 = 1000.0;
 /// A gather node lies at least this many path units back from its way
@@ -110,8 +112,8 @@ struct Retaker {
     turn: i32,
     /// Its go past the side's, ms.
     after: i32,
-    /// Its feet at the plant: where it holds with no gather node, or as an
-    /// inside defuser.
+    /// Its feet at the plant: where the defuser holds, inside or with no
+    /// gather node. Any other with no gather node goes at once.
     hold: Vec3,
     arrived: bool,
     /// Came within [`RETAKE_NEAR`] of the bomb on its go: its part is over.

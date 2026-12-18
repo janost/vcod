@@ -120,8 +120,8 @@ const DUCK_REST_SPEED: f32 = 60.0;
 const STEP_HOLD_TICKS: [u32; 4] = [60, 90, 120, 160];
 /// A heard step's look moves to a newer step at most this often, ticks.
 const STEP_MOVE_TICKS: u32 = 10;
-/// [`Skill::quiet_in`] at skill levels 0 to 3 (proposed).
-pub const QUIET_IN: [f32; 4] = [0.3, 0.5, 0.7, 0.9];
+/// [`Skill::quiet_in`] at skill levels 0 to 3.
+pub(crate) const QUIET_IN: [f32; 4] = [0.3, 0.5, 0.7, 0.9];
 
 /// A heard enemy step's look ([`Bot::hear_step`]), in the bot's thinks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -402,9 +402,9 @@ pub struct Bot {
     /// leaves [`Self::follow`] off.
     pub(crate) calls_unread: bool,
     /// An S&D attacker's guards round a planter each watch a way a retake
-    /// comes by, and round the planted bomb hold the retake's lanes first,
-    /// one with a line to the bomb (`driver::deal_far`). A `bot_match`
-    /// arm, off by default.
+    /// comes by; round the planted bomb the near guard stays at it, the
+    /// next holds a post with a line to it and the rest the retake's lanes
+    /// first (`driver::deal_far`). A `bot_match` arm, off by default.
     pub plant_watch: bool,
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: the watch may go on through its own hand-back.
@@ -1396,8 +1396,9 @@ impl Bot {
         self.track_reach(view);
         self.track_heal(view);
         self.track_recall(view);
-        // A life begins (as `alive` reads below): its quiet draw.
-        if view.playing && !view.dead && (self.round_start || !self.alive) {
+        // A life begins (read again at the end of the think): its quiet draw.
+        let begins = view.playing && !view.dead && (self.round_start || !self.alive);
+        if begins {
             self.lives = self.lives.wrapping_add(1);
             self.quiet_life = self.draws_quiet_life();
         }
@@ -1453,7 +1454,7 @@ impl Bot {
         } else {
             0
         };
-        if living && (self.round_start || !self.alive) {
+        if begins {
             self.round_start = false;
             if view.one_life {
                 self.want_yell(yell::Yell::Advance);
