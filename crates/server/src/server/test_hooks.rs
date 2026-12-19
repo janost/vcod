@@ -803,6 +803,39 @@ impl Server {
         }
     }
 
+    /// Test-facing: sets the eyes' parts `given` names for one bot, in
+    /// `Part`'s order, and keeps the rest (`Bot::eyes_parts`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_eyes_parts(&mut self, slot: usize, given: [Option<bool>; 6]) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.eyes_parts = bot.eyes_parts.with(given);
+        }
+    }
+
+    /// Test-facing: both sides' boards written in every gametype, read or
+    /// not (`BotDriver::board_always`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_board_always(&mut self, on: bool) {
+        self.game.module.driver.board_always = on;
+    }
+
+    /// Test-facing: the board contacts `slot` reads now, each with its age
+    /// in ms (`BotDriver::test_board_read`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_board_read(
+        &self,
+        slot: usize,
+    ) -> Vec<([f32; 3], crate::bots::board::ContactKind, i32)> {
+        self.game.module.driver.test_board_read(slot)
+    }
+
+    /// Test-facing: the point the post `slot`'s bot was dealt last tick
+    /// watches (`GuardPost::watched`); none off a post.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_post_watched(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.module.driver.post_seen.get(&slot).copied()
+    }
+
     /// Test-facing: answering a player's "Follow me" on or off for one bot
     /// (`Bot::follow`).
     #[cfg(any(test, feature = "testing"))]
@@ -1504,7 +1537,7 @@ plant(zone, origin)
 
     /// The `enemy_from` the bot in `slot` was dealt last tick.
     #[cfg(any(test, feature = "testing"))]
-    pub fn bot_enemy_from(&self, slot: usize) -> Option<[f32; 3]> {
+    pub fn test_enemy_from(&self, slot: usize) -> Option<[f32; 3]> {
         self.game
             .module
             .driver

@@ -674,7 +674,15 @@ only yardstick.
   adds a `split` line per onset with a stiller: each side's brain state,
   speed, angle off its view to the other, eye height, the other's motion
   across its line of sight, the range, and who held the other first (`S`, `M`,
-  `T` a tie, `N` neither within 60 ticks). A feature arm
+  `T` a tie, `N` neither within 60 ticks), and after each a `split-cue`
+  line: whether the stiller fights another enemy, that one's range and
+  whether it lies in the central view, and the flat angles from the
+  mover's bearing to the stiller's freshest and nearest read board
+  contact, its `enemy_from` and its post's watch. `BOARD_WRITE=1` writes
+  both sides' boards in every gametype, read or not, so the board cues
+  print where no `RETAKE=` or `PUSH=` bot reads one. `EYES_SPOT`,
+  `EYES_ROLL`, `EYES_SIDES`, `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH`
+  (`0` or `1`) set one part of `EYES=` where given. A feature arm
   (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is
   `all`, `none`, `axis`, `allies` or `alt` (axis on odd seeds, allies on
   even), and a one-sided run adds a row per arm. CoD4 `sd` swaps the sides
