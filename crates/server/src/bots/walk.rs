@@ -62,6 +62,52 @@ const QUIET_CALM_MS: i32 = 5000;
 /// Salts the quiet life's draw apart from the other `posts::draw`s.
 const QUIET_SALT: u32 = 0x7175_6965;
 
+/// `bot_match`'s `sd step-src`: an S&D attacker's last think against the
+/// quiet stretch's terms ([`Bot::quiet_stretch`]), for the steps the other
+/// side heard of it (`BotDriver::test_heard_steps`).
+#[cfg(any(test, feature = "testing"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepSrc {
+    /// An S&D attacker before the plant; the rest is empty off one.
+    pub attacker: bool,
+    /// A bit per [`StepSrc::TERMS`] entry that held the stretch shut.
+    pub shut: u16,
+    /// The think's cmd crouched (`up` below 0).
+    pub crouched: bool,
+    /// It held a recall of a heard spot only.
+    pub heard: bool,
+}
+
+/// The terms that hold the quiet stretch shut ([`Bot::quiet_shut`]), in
+/// the order a step is classed by its first: no site to attack, its site
+/// past [`QUIET_NEAR`], at its objective, the bomb carried, an enemy in view
+/// or a hit (the gate's whole calm test outside a testing build), within
+/// [`QUIET_CALM_MS`] of one, within it of a seen recall alone, a loud life, a
+/// deaf other side.
+#[cfg_attr(not(any(test, feature = "testing")), allow(dead_code))]
+pub(crate) const QUIET_TERMS: [&str; 9] = [
+    "no-site",
+    "other-site",
+    "objective",
+    "carrier",
+    "fight",
+    "after-fight",
+    "seen",
+    "loud",
+    "deaf",
+];
+
+#[cfg(any(test, feature = "testing"))]
+impl StepSrc {
+    /// [`QUIET_TERMS`], for `bot_match`.
+    pub const TERMS: [&'static str; 9] = QUIET_TERMS;
+
+    /// The first term that held the stretch shut; `None` with it open.
+    pub fn first(&self) -> Option<usize> {
+        (self.shut != 0).then(|| self.shut.trailing_zeros() as usize)
+    }
+}
+
 /// A pre-aim look under way ([`super::BotView::preaim`]): the spot, the
 /// bot's clock it ends at, and whether the walk turned to it yet.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -941,6 +987,10 @@ impl Bot {
             forward = (f32::from(forward) * EASE_KEY) as i8;
             cmd.right = (f32::from(cmd.right) * EASE_KEY) as i8;
         }
+        #[cfg(any(test, feature = "testing"))]
+        if STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
+            self.gate_read = Some(self.gate_terms(view));
+        }
         // Quiet stretch: crouched, so no pmove raises a step (0.65 of the
         // pace, the ADS walk 0.4); stands for the edges below, gives way to
         // a sprint.
@@ -1464,16 +1514,63 @@ impl Bot {
     /// it there. A recall of a sound alone keeps the crouch: the bot sneaks
     /// on it.
     pub(crate) fn quiet_stretch(&self, view: &BotView) -> bool {
-        self.quiet
-            && self.quiet_life
-            && view.enemy_hears
-            && view.enemy.is_none()
-            && self.unseen_ticks >= (QUIET_CALM_MS / crate::server::FRAME_MS) as u32
-            && !self.carrying(view)
-            && !self.on_objective
-            && (view.sd.as_ref()).is_some_and(|sd| sd.role == ObjRole::Attack && sd.bomb.is_none())
-            && (self.attack_site(view))
-                .is_some_and(|at| dist_sq(view.origin, at) < QUIET_NEAR * QUIET_NEAR)
+        self.quiet && self.quiet_shut(view) == Some(0)
+    }
+
+    /// The terms that hold [`Self::quiet_stretch`] shut, a bit per
+    /// [`QUIET_TERMS`] entry; `None` off an S&D attacker before the plant.
+    /// A testing build splits the calm bit three ways (`sd step-src`).
+    pub(crate) fn quiet_shut(&self, view: &BotView) -> Option<u16> {
+        if !(view.sd.as_ref()).is_some_and(|sd| sd.role == ObjRole::Attack && sd.bomb.is_none()) {
+            return None;
+        }
+        let calm = (QUIET_CALM_MS / crate::server::FRAME_MS) as u32;
+        let site = self.attack_site(view);
+        #[cfg_attr(not(any(test, feature = "testing")), allow(unused_mut))]
+        let mut terms = [
+            site.is_none(),
+            site.is_some_and(|at| dist_sq(view.origin, at) >= QUIET_NEAR * QUIET_NEAR),
+            self.on_objective,
+            self.carrying(view),
+            view.enemy.is_some() || self.unseen_ticks < calm,
+            false,
+            false,
+            !self.quiet_life,
+            !view.enemy_hears,
+        ];
+        // The gate reads only whether a calm bit is set; the split names
+        // which, and keeps the fight bit if `since_fight` would set none.
+        #[cfg(any(test, feature = "testing"))]
+        if terms[4] {
+            let fight = view.enemy.is_some() || view.hurt.is_some();
+            let after = !fight && self.since_fight < calm;
+            let seen = self.since_fight >= calm && self.unseen_ticks < calm;
+            terms[4..7].copy_from_slice(&[fight || !(after || seen), after, seen]);
+        }
+        Some((terms.iter().enumerate()).fold(0, |m, (i, &t)| m | (u16::from(t) << i)))
+    }
+
+    /// `bot_match`'s `sd step-src`: what held this think's quiet stretch
+    /// shut, read as if [`Bot::quiet`] were on, for the steps the other side
+    /// heard of it. Default off an S&D attacker before the plant. It takes
+    /// the terms the walk's gate read ([`Bot::gate_read`]): the think moves
+    /// the recall and the objective after the gate. A think whose walk never
+    /// reached the gate reads them at its end.
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn step_src_of(&self, view: &BotView, cmd: &UserCmd) -> StepSrc {
+        let (shut, heard) = self.gate_read.unwrap_or_else(|| self.gate_terms(view));
+        StepSrc {
+            attacker: shut.is_some(),
+            shut: shut.unwrap_or(0),
+            crouched: cmd.up < 0 && shut.is_some(),
+            heard: heard && shut.is_some(),
+        }
+    }
+
+    /// The quiet-stretch terms and a heard-only recall held, now.
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn gate_terms(&self, view: &BotView) -> (Option<u16>, bool) {
+        (self.quiet_shut(view), self.recall.is_some_and(|r| !r.seen))
     }
 
     /// Whether the life just begun crosses quietly: a hash of the slot and
@@ -5372,6 +5469,7 @@ mod tests {
         bot.quiet = true;
         bot.skill.quiet_in = 1.0;
         bot.unseen_ticks = 1000;
+        bot.since_fight = 1000;
         let mut v = sd_view(ObjRole::Attack);
         v.origin = [-550.0, 0.0, 64.0];
         v.view = [0.0, 0.0, 0.0];
@@ -5498,6 +5596,65 @@ mod tests {
             assert_eq!(bot.quiet_stretch(&v), tick + 1 == calm, "{tick} ticks gone");
         }
         assert!((0..50).any(|_| crouched(&bot.think(&v))), "steering again");
+    }
+
+    /// `sd step-src` classes a think by the term that held the stretch
+    /// shut, and none exactly when the stretch ran, with the arm off too.
+    #[test]
+    fn the_step_src_terms_hold_shut_what_the_quiet_stretch_does() {
+        type Case = (Option<&'static str>, fn(&mut Bot, &mut BotView));
+        let cases: [Case; 8] = [
+            (None, |_, _| {}),
+            (Some("other-site"), |_, v| v.origin = [-700.0, 0.0, 64.0]),
+            (Some("carrier"), |_, v| {
+                v.sd.as_mut().unwrap().key = Some(KeyBomb {
+                    fetch: None,
+                    mine: true,
+                    plant_ticks: 100,
+                    defuse_ticks: 100,
+                })
+            }),
+            (Some("fight"), |_, v| {
+                v.hurt = Some(Hurt {
+                    slot: 4,
+                    ago_ms: 0,
+                    dir: [1.0, 0.0, 0.0],
+                })
+            }),
+            (Some("after-fight"), |b, _| {
+                (b.since_fight, b.unseen_ticks) = (10, 10)
+            }),
+            (Some("seen"), |b, _| {
+                b.recall = Some(Recall {
+                    at: [300.0, -300.0, 64.0],
+                    eye: [300.0, -300.0, 124.0],
+                    ticks: 100,
+                    seen: true,
+                    look: Some(0),
+                })
+            }),
+            (Some("loud"), |b, _| b.skill.quiet_in = 0.0),
+            (Some("deaf"), |_, v| v.enemy_hears = false),
+        ];
+        for (term, set) in cases {
+            for quiet in [true, false] {
+                let (mut bot, mut v) = quiet_walker();
+                bot.quiet = quiet;
+                set(&mut bot, &mut v);
+                let cmd = bot.think(&v);
+                // What the think records under `STILL_BY`, read at its end.
+                let src = bot.step_src_of(&v, &cmd);
+                assert!(src.attacker, "{term:?}");
+                assert_eq!(src.first().map(|t| StepSrc::TERMS[t]), term, "{quiet}");
+                assert!(src.shut.is_power_of_two() || term.is_none(), "{term:?}");
+                assert_eq!(src.crouched, crouched(&cmd), "{term:?}");
+                assert_eq!(bot.quiet_stretch(&v), quiet && term.is_none(), "{term:?}");
+            }
+        }
+        let (mut bot, mut v) = quiet_walker();
+        v.sd.as_mut().unwrap().role = ObjRole::Defend;
+        let cmd = bot.think(&v);
+        assert_eq!(bot.step_src_of(&v, &cmd), StepSrc::default(), "a defender");
     }
 
     /// A recall of a sound alone keeps the crouch; one of an enemy seen
