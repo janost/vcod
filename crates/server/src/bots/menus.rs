@@ -119,11 +119,7 @@ impl Bot {
         self.preaim_shut.clear();
         self.preaim_turned = false;
         self.quiet_life = false;
-        self.unseen_ticks = 0;
-        #[cfg(any(test, feature = "testing"))]
-        {
-            self.since_fight = 0;
-        }
+        self.since_fight = 0;
         // A bot that lived through the round throws its retake frag again.
         self.retake_thrown = None;
         self.retake_out = false;
