@@ -620,6 +620,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   beside its own runs on its octant's line (`Bot::pick_heading`): the drop probe
   feels eight lines only, and a spell 18 degrees off one ran a bot off
   mp_ship's crow's nest spar.
+- The driver probes the walls a heading draw reads only on a tick the
+  think draws (`Bot::reads_walls`, `Bot::reads_watch_walls`), so a gate
+  names every tick that resets a held heading. A post's way in that
+  changed (`GuardPost::approach`) redraws the guard's watch that tick;
+  gated on `heading_ticks` alone, that draw read no walls.
 - On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4: 1.7's
   wire carries a key's sign alone, `to_cmd4`), a key goes out as its sign
   times 127, so any strafe beside the forward key runs the body 45 off the
@@ -640,7 +645,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`walk_turn` while a let-go view comes round, a fight's included) keys
   whole: rekeyed, (127, -4) went out as a full strafe. A guard's careful
   walk in looking at its objective and a corner's `walk_turn` still send
-  fractional keys (the CoD4 section says why).
+  fractional keys (the CoD4 section says why). A watch tick skips the plain
+  run's `walk_turn`: under 22.5 off its keys are the plain run's (127, 0),
+  and the walk would turn the view a second time at its own rate. That
+  second turn only matters for a skill whose walk turns slower than a look
+  (`walk_turn_deg` under `turn_deg`); every preset turns the walk faster.
 - `Server::test_seed_rng` xors its seed into each later load's script seed
   (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
   bot tally draws its own spawns. A call after the load reseeds `rand()`

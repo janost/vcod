@@ -928,7 +928,9 @@ impl Bot {
             && self.pushed_off.is_none()
             && self.unpin.is_none()
             && !self.creep.creeping();
-        if plain_run && !path_now {
+        if watched {
+            // The watch turned the view at its own rate and keyed the path.
+        } else if plain_run && !path_now {
             let want = [pitch, yaw];
             (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
             // A hand-back on a whole-key game keeps the path: rekeyed,
@@ -1368,19 +1370,29 @@ impl Bot {
     /// Whether this tick's [`Self::think`] can draw a guard's look
     /// ([`Self::watch_heading`]), the one reader of
     /// [`BotView::watch_walls`]: a guard on its post, not patrolling it, or
-    /// a retaker at its gather, with the held heading run out. Taken
-    /// whether or not it stands there (a give-way behind a bipod or at
-    /// cover still does).
+    /// a retaker at its gather, with the held heading run out, or the
+    /// post's way in changed (the think draws again then). Taken whether
+    /// or not it stands there (a give-way behind a bipod or at cover still
+    /// does).
     pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
-        if self.heading_ticks != 0 {
+        let due = self.heading_ticks == 0;
+        if !due
+            && view
+                .guard_post
+                .is_none_or(|p| p.approach == self.watched_way)
+        {
             return false;
         }
         let Some(t) = self.objective_target(view) else {
             return false;
         };
         match self.post(view, &t) {
-            Some(p) => Self::unlinked_on_post(view, &p) && !Self::patrols(view, &p),
-            None => matches!(t, ObjTarget::Gather { .. }) && Self::at_objective(view, &t),
+            Some(p) => {
+                (due || p.approach != self.watched_way)
+                    && Self::unlinked_on_post(view, &p)
+                    && !Self::patrols(view, &p)
+            }
+            None => due && matches!(t, ObjTarget::Gather { .. }) && Self::at_objective(view, &t),
         }
     }
 
@@ -2310,6 +2322,26 @@ mod tests {
             Bot::new("axis", true, 7).reads_watch_walls(&v),
             "a guard giving way behind a bipod"
         );
+    }
+
+    /// A post's way in changes mid-hold: the think draws the watch again
+    /// that tick ([`Bot::watch_heading`]), so the driver probes the watch
+    /// walls for it though the held heading has not run out.
+    #[test]
+    fn an_approach_change_reads_the_watch_walls() {
+        let at = [-150.0, 60.0, 64.0];
+        let mut v = sd_view(ObjRole::Defend);
+        v.origin = at;
+        let mut post = patrol_post(at, false, None);
+        post.patrol = None;
+        v.guard_post = Some(post);
+        let mut bot = Bot::new("axis", true, 7);
+        bot.think(&v);
+        bot.heading_ticks = 30;
+        assert!(!bot.reads_watch_walls(&v), "the held heading runs");
+        post.approach = Some([-900.0, 60.0, 64.0]);
+        v.guard_post = Some(post);
+        assert!(bot.reads_watch_walls(&v), "a new way in");
     }
 
     /// A standing bot turns to a new heading at `walk_turn_deg` a tick.
@@ -4674,6 +4706,46 @@ mod tests {
         v.whole_keys = true;
         let cmds = watch_walk(&mut bot, &mut v, 30, left_opens);
         assert!(offsets(&cmds).iter().all(|o| *o == 0.0));
+    }
+
+    /// The first watch tick of a walker from [`side_walker`] whose view is
+    /// `off` degrees off the path then: the cmd, and the view one look's
+    /// turn takes toward the watch at `ty`. No preset turns the walk slower
+    /// than a look, so this walker's `walk_turn_deg` is under its
+    /// `turn_deg`: a second turn by the walk would show.
+    fn first_watch_tick(whole_keys: bool, side_deg: f32, off: f32, ty: f32) -> (UserCmd, f32) {
+        let (mut bot, mut v) = side_walker(1);
+        (v.whole_keys, v.side_deg) = (whole_keys, side_deg);
+        bot.skill.walk_turn_deg = bot.skill.turn_deg - 5.0;
+        let opens = (10..)
+            .find(|t: &u32| t.is_multiple_of(eyes::SIDE_EVERY))
+            .unwrap();
+        watch_walk(&mut bot, &mut v, opens - 1, left_opens);
+        v.sides = Some(left_opens(opens));
+        v.view[1] = 90.0 - off;
+        let look = bot.turn_toward(&v, [0.0, ty])[1];
+        (bot.think(&v), look)
+    }
+
+    /// A whole-key watch 45 off reaches 15 off on its first tick: the
+    /// forward key alone, and the walk does not turn the view again.
+    #[test]
+    fn a_cod4_watch_under_22_5_degrees_turns_once() {
+        let (cmd, look) = first_watch_tick(true, 60.0, 0.0, 90.0 + eyes::WHOLE_WATCH_DEG);
+        assert!((yaw_diff(look, 90.0) - 15.0).abs() < 0.01, "{look}");
+        assert!(yaw_diff(look_and_way(&cmd).0, look).abs() < 0.01, "{cmd:?}");
+        assert_eq!((cmd.forward, cmd.right), (127, 0));
+    }
+
+    /// A watch a tenth of a degree off the path, from a view 12 the other
+    /// way: rekeyed, the keys stay (127, 0), and the walk does not turn the
+    /// view again.
+    #[test]
+    fn a_plain_watch_off_whole_keys_turns_once() {
+        let (cmd, look) = first_watch_tick(false, 0.1, 12.0, 90.1);
+        assert!((look - 90.1).abs() < 0.01, "{look}");
+        assert!(yaw_diff(look_and_way(&cmd).0, look).abs() < 0.01, "{cmd:?}");
+        assert_eq!((cmd.forward, cmd.right), (127, 0));
     }
 
     /// Both rays clear to their end on two probes in a row: open ground.
