@@ -423,8 +423,8 @@ pub struct Bot {
     pub retake: bool,
     /// Attacks a site as a side: holds at its way in while a teammate goes
     /// through it ([`BotView::entry_hold`]), and looks at the spots a
-    /// defender may hold on its way in ([`BotView::preaim`]). A `bot_match`
-    /// arm, off by default.
+    /// defender may hold on its way in ([`BotView::preaim`]). On by
+    /// default; a `bot_match` arm.
     pub push: bool,
     /// [`Self::push`]'s parts, each on unless `bot_match`'s `PUSH_ENTRY=0`
     /// or `PUSH_AIM=0`: the held entry, and the pre-aim look.
@@ -850,7 +850,7 @@ impl Bot {
             plant_watch: true,
             escort_turned: false,
             retake: true,
-            push: false,
+            push: true,
             push_entry: true,
             push_aim: true,
             entry_held: 0,

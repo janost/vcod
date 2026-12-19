@@ -372,6 +372,8 @@ Game:
 - Objectives: S&D plants and defuses, Retrieval carries and escorts,
   Behind Enemy Lines hunts. Only the two teammates nearest a shot go to
   it.
+- S&D attackers enter a site a few seconds apart and look at the spots
+  defenders hold.
 - S&D attackers watch the defenders' ways back while one plants and
   after, one keeping a line to the bomb from a distance.
 - S&D defenders retake a planted bomb together over two ways in, the
