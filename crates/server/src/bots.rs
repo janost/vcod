@@ -2748,7 +2748,7 @@ mod tests {
         assert_eq!(b.goal(&v), Goal::To([300.0, 200.0, 8.0]), "the launcher");
     }
 
-    fn driving(crowd: Crowd) -> BotView {
+    pub(super) fn driving(crowd: Crowd) -> BotView {
         let mut v = view();
         v.waypoint = Some([1000.0, 0.0, 64.0]);
         v.seat = Some(SeatView {

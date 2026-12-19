@@ -1446,6 +1446,10 @@ otherwise.
   `HullSize::long`): one with the hard fit only ended routes in pockets
   and by the map's edge, where the next roam turned the hull round
   against the walls.
+- A driver's heard spot holds against a farther fight's noise, as on the
+  rungs (`Bot::retunes`): a goal moved past `RETARGET` plans the route
+  again, and two fights shooting in turns swung a tank's route between
+  them every tick or two, its keys flipping against a wall.
 - A hull passes its route's nodes from 110 (`PASS`), out of a body's
   64-unit `arrived`: a driver is at its goal when the drive route runs
   out, never by `arrived`. A rider's counters (`Rider`) carry across a
