@@ -3662,7 +3662,8 @@ fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
     };
     let _p = crate::tick_profile::phase("probes/footwork");
     let keys = (cmd.forward, cmd.right);
-    let turned = super::fight::turn_off_drop(yaw, keys, side, |[x, y]| {
+    let v = body.velocity.truncate().to_array();
+    let turned = super::fight::turn_off_drop(yaw, keys, side, v, |[x, y]| {
         let creases = &mut w.driver().creases.borrow_mut();
         let (c, p) = (&world.collision, body.origin);
         let look = super::HAZARD_LOOK;

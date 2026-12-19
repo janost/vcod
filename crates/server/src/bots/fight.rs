@@ -645,16 +645,25 @@ impl Bot {
 /// drop: `clear` says whether a flat unit heading is free of one. The keys
 /// stand if their own heading is clear; else the strafe turns the other
 /// way, then the close-in or back-off alone, then a strafe alone either
-/// way (`side` when the keys hold none). With none clear the body stands. The
-/// first heading probes on every such tick, the rest only at a drop.
-/// Closing in or strafing at an enemy below, bots ran off mp_ship's decks
-/// away from its ladder heads.
+/// way (`side` when the keys hold none). With none clear the body stands.
+/// A body moving over [`BRAKE_PACE`] more than an octant off the keys'
+/// heading, at a drop along its `velocity`, brakes instead, the keys
+/// against it. The first heading probes on every such tick, the rest only
+/// at a drop. Closing in or strafing at an enemy below, bots ran off
+/// mp_ship's decks away from its ladder heads.
 pub(crate) fn turn_off_drop(
     yaw: f32,
     (forward, right): (i8, i8),
     side: i8,
+    [vx, vy]: [f32; 2],
     mut clear: impl FnMut([f32; 2]) -> bool,
 ) -> (i8, i8) {
+    let pace = vx.hypot(vy);
+    let going = vy.atan2(vx).to_degrees();
+    let off = yaw_diff(going, key_heading(yaw, forward, right)).abs() > 45.0;
+    if pace > BRAKE_PACE && off && !clear([vx / pace, vy / pace]) {
+        return super::walk::full_keys(yaw_diff(going + 180.0, yaw).to_radians());
+    }
     let side = if right != 0 { right } else { side };
     let tries = [
         (forward, right),
@@ -1565,26 +1574,43 @@ mod tests {
     /// Footwork keys that would step off a drop turn rather than stop: a
     /// strafe at the drop flips and keeps the flip for its spell, a
     /// diagonal gives way to the close-in alone, the close-in to a strafe
-    /// (halved on the sights), and only a drop every way stands the body.
-    /// A clear heading costs one probe; the walk's keys are never felt.
+    /// (halved on the sights), a drift at a drop brakes, and only a drop
+    /// every way stands the body. A clear heading costs one probe; the
+    /// walk's keys are never felt.
     #[test]
     fn footwork_turns_off_a_drop_rather_than_standing() {
         // At yaw 0, `right` 127 steps south and -127 north.
         let east = |[x, _]: [f32; 2]| x < 0.5;
         let north = |[_, y]: [f32; 2]| y < 0.5;
-        assert_eq!(turn_off_drop(0.0, (127, 0), 127, east), (0, 127));
-        assert_eq!(turn_off_drop(0.0, (127, -127), 127, east), (0, -127));
-        assert_eq!(turn_off_drop(0.0, (0, -127), 127, north), (0, 127));
-        assert_eq!(turn_off_drop(0.0, (0, 127), 127, |_| false), (0, 0));
+        assert_eq!(turn_off_drop(0.0, (127, 0), 127, [0.0; 2], east), (0, 127));
+        assert_eq!(
+            turn_off_drop(0.0, (127, -127), 127, [0.0; 2], east),
+            (0, -127)
+        );
+        assert_eq!(
+            turn_off_drop(0.0, (0, -127), 127, [0.0; 2], north),
+            (0, 127)
+        );
+        assert_eq!(
+            turn_off_drop(0.0, (0, 127), 127, [0.0; 2], |_| false),
+            (0, 0)
+        );
         // A plank east-west: both diagonals drop, the close-in alone not.
         let plank = |[_, y]: [f32; 2]| y.abs() < 0.3;
-        assert_eq!(turn_off_drop(0.0, (127, 127), 127, plank), (127, 0));
+        assert_eq!(
+            turn_off_drop(0.0, (127, 127), 127, [0.0; 2], plank),
+            (127, 0)
+        );
+        // Drifting east at the drop while the keys strafe south: a brake.
+        let drift = [100.0, 0.0];
+        assert_eq!(turn_off_drop(0.0, (0, 127), 127, drift, east), (-127, 0));
+        assert_eq!(turn_off_drop(0.0, (0, 127), 127, drift, north), (0, 127));
         let mut felt = 0;
         let clear = |_| {
             felt += 1;
             true
         };
-        assert_eq!(turn_off_drop(0.0, (127, 0), 127, clear), (127, 0));
+        assert_eq!(turn_off_drop(0.0, (127, 0), 127, [0.0; 2], clear), (127, 0));
         assert_eq!(felt, 1);
 
         // Past the gun's range at an enemy east, a drop east: the body
@@ -1600,7 +1626,7 @@ mod tests {
             let side = bot.footwork_strafe();
             let sights = cmd.buttons & BUTTON_ADS != 0;
             assert_eq!(side.abs(), if sights { 63 } else { 127 });
-            let keys = turn_off_drop(yaw, (cmd.forward, cmd.right), side, east);
+            let keys = turn_off_drop(yaw, (cmd.forward, cmd.right), side, [0.0; 2], east);
             bot.footwork_turned(keys.1);
             assert!(keys.0 <= 0, "closed in at the drop");
             assert_ne!(keys, (0, 0), "stood at the drop");
