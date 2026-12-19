@@ -36,7 +36,7 @@ impl ContactKind {
     }
 
     /// How much a still bot's look ([`Board::best`]) makes of the kind:
-    /// an enemy shown beats one heard or called, both a death.
+    /// `Seen` and `Hurt` 3, `Called` and `Heard` 2, `Death` 1.
     pub fn weight(self) -> u8 {
         match self {
             ContactKind::Seen | ContactKind::Hurt => 3,
@@ -72,7 +72,8 @@ const DELAY_SALT: u32 = 0x626f_6100;
 /// A still bot's look ([`Board::best`]) skips the contacts nearer than
 /// this to its feet, units: it stands on them.
 pub const LOOK_NEAR: f32 = 150.0;
-/// ... and those farther than this, units.
+/// A still bot's look ([`Board::best`]) skips the contacts farther than
+/// this from its feet, units.
 pub const LOOK_REACH: f32 = 2000.0;
 
 /// What a write merges on: a `Seen` contact's enemy, any other's kind and
