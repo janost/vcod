@@ -7826,6 +7826,9 @@ mod tests {
     #[test]
     fn no_reader_on_writes_nothing() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
+        for b in s.d.bots.values_mut() {
+            (b.retake, b.push) = (false, false);
+        }
         s.d.bots.get_mut(&2).unwrap().board_probe = false;
         s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
         s.view(2).step = Some([0.0, 0.0, 60.0]);

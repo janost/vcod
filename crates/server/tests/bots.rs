@@ -2046,8 +2046,9 @@ fn escorts_fall_in_again_after_a_fight() {
 }
 
 /// 1.1 mp_carentan `sd` with the bomb planted on bombzone A's stand as the
-/// stock script plants it, and `Bot::retake` on four axis defenders, two of
-/// them 900 to 1400 path units out behind each of two ways into the bomb's
+/// stock script plants it, and `Bot::retake` on four axis defenders from
+/// their starts on, two of them 900 to 1400 path units out behind each of
+/// two ways into the bomb's
 /// guard ring 60 degrees or more apart, past the retake's 800-unit gather
 /// search. The starts are the widest pair the retake would split two and
 /// two with a gather node on each (`test_retake_plan`), the walks to the
@@ -2087,6 +2088,9 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
     assert_eq!(bots.len(), 4, "four bots joined");
     for &s in &bots {
         assert_eq!(sv.bot_team(s), TEAM_AXIS);
+        // Off until the bot stands at its start: on, the side would fix its
+        // retake at the plant from the spawn.
+        sv.test_bot_retake(s, false);
     }
     let bomb = Vec3::from(sv.test_sd_state().expect("an sd round").sites[0]);
     // The guard ring's ways in, as the bomb planted on A's stand reads them.

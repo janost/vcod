@@ -419,7 +419,7 @@ pub struct Bot {
     escort_turned: bool,
     /// Retakes a planted bomb with its side: gathers behind a way in, goes
     /// in on its go, and as the defuser goes second ([`SdView::retake`]).
-    /// A `bot_match` arm, off by default.
+    /// On by default; a `bot_match` arm.
     pub retake: bool,
     /// Attacks a site as a side: holds at its way in while a teammate goes
     /// through it ([`BotView::entry_hold`]), and looks at the spots a
@@ -849,7 +849,7 @@ impl Bot {
             calls_unread: false,
             plant_watch: false,
             escort_turned: false,
-            retake: false,
+            retake: true,
             push: false,
             push_entry: true,
             push_aim: true,
@@ -3713,6 +3713,7 @@ mod tests {
     #[test]
     fn a_push_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
+        (bot.retake, bot.push) = (false, false);
         assert!(!bot.reads_board());
         bot.push = true;
         assert!(bot.reads_board());
@@ -3889,6 +3890,9 @@ mod tests {
     fn push_off_is_todays_attack() {
         let mut off = Bot::new("allies", true, 7);
         let mut today = Bot::new("allies", true, 7);
+        for b in [&mut off, &mut today] {
+            (b.retake, b.push) = (false, false);
+        }
         let mut dealt = entry_view();
         dealt.waypoint = Some([-100.0, 100.0, 64.0]);
         dealt.speed = vcod_common::pmove::SPEED_RUN;

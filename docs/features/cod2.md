@@ -310,6 +310,8 @@ play every stock gametype with vcod's shared bot brain
 
 - Plant and defuse in sd; take, return and capture flags in ctf; take
   and hold the radio in hq.
+- Retake a planted sd bomb together over two ways in, the defuser behind
+  the first man in.
 - Throw offhand frags; throw smoke to cover a plant, a defuse or a
   retreat.
 - Man a mounted gun with an enemy in its arc in dm and tdm.

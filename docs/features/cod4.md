@@ -491,6 +491,8 @@ menus and play with vcod's shared bot brain
   and sprint long level runs with no enemy in view, as UO bots do.
 - Play the `sd` and `sab` bomb (take, carry, plant, defuse), `dom`'s
   flags and `koth`'s radio, and rejoin each new level.
+- Retake a planted `sd` or `sab` bomb together over two ways in, the
+  defuser behind the first man in.
 - Man a SAW covering a lane enemies use; throw a live frag at their feet
   back.
 - See an enemy only past every car that would stop the round.

@@ -54,10 +54,10 @@
 //! (`COVER=` to `QUIET=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=`, `PLANT=`, `PUSH=`
-//! and `QUIET=` turn on rules that are off by default; `POSTS=`, `DUCK=`,
-//! `PATROL=`, `STEPS=` and `FOLLOW=` are on unless set to `none` (`FOLLOW=`
-//! is off on CoD4 unless set). `PUSH=`'s parts
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `PLANT=`, `PUSH=` and
+//! `QUIET=` turn on rules that are off by default; `POSTS=`, `DUCK=`,
+//! `PATROL=`, `STEPS=`, `FOLLOW=` and `RETAKE=` are on unless set to `none`
+//! (`FOLLOW=` is off on CoD4 unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
 //! alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
 //! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
@@ -432,9 +432,9 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ),
     (
         "RETAKE",
-        "off",
+        "all",
         Kind::Arm,
-        "defenders retake a planted bomb from two ways; off unless set",
+        "defenders retake a planted bomb from two ways",
     ),
     (
         "PLANT",
@@ -1220,8 +1220,8 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms set only when given (`EYES=`, `RETAKE=`, `PLANT=`, `PUSH=` and
-/// `QUIET=` off by default, `FOLLOW=` on but off on CoD4), and the brain flag each
+/// The arms set only when given (`EYES=`, `PLANT=`, `PUSH=` and `QUIET=`
+/// off by default, `RETAKE=` on, `FOLLOW=` on but off on CoD4), and the brain flag each
 /// sets on CoD2 and CoD4. CoD1 sets them through its test hooks.
 const OFF_ARMS: [(&str, SetFlag); 6] = [
     ("EYES", |b, on| b.eyes = on),
@@ -4359,7 +4359,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("FOLLOW") {
                 sv.test_bot_follow(slot, follow.on(team, seed));
             }
-            // Retaking a planted bomb, off until its flip.
+            // Retaking a planted bomb, on unless set.
             if given("RETAKE") {
                 sv.test_bot_retake(slot, retake.on(team, seed));
             }
@@ -9091,14 +9091,23 @@ mod sd_roles {
         assert_eq!(run([400.0, 0.0, 0.0], true, false), None, "SIGHTS=0");
     }
 
+    /// The S&D arms parse as arms. `RETAKE=` is on unless set (a new brain
+    /// retakes), `PLANT=`, `PUSH=` and `QUIET=` off unless given; `none`
+    /// turns an on arm off on CoD2 and CoD4.
     #[test]
-    fn the_new_arms_parse_and_default_off() {
-        use super::{ARMS, FEATURES, KNOBS, parse_args};
+    fn the_sd_arms_parse_and_take_their_defaults() {
+        use super::{ARMS, FEATURES, KNOBS, MatchArms, parse_args};
+        use vcod_server::bots::Bot;
         let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
-        for k in ["RETAKE", "PLANT", "PUSH", "QUIET"] {
+        for (k, default) in [
+            ("RETAKE", "all"),
+            ("PLANT", "off"),
+            ("PUSH", "off"),
+            ("QUIET", "off"),
+        ] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
-            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == "off"), "{k}");
+            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == default), "{k}");
             for v in ["all", "none", "axis", "allies", "alt", "0", "1"] {
                 assert!(parse(&format!("{k}={v}")).is_ok(), "{k}={v}");
             }
@@ -9110,8 +9119,14 @@ mod sd_roles {
             assert!(!ARMS.contains(&k));
         }
         // On both sides, an arm keys no line.
-        let arms = super::MatchArms::read(|k| (k == "RETAKE").then(|| "all".into()));
+        let arms = MatchArms::read(|k| (k == "RETAKE").then(|| "all".into()));
         assert_eq!(arms.key(1, "axis", false, 1), "axis");
+        let mut b = std::collections::BTreeMap::from([(1, Bot::new("axis", true, 1))]);
+        assert!(b[&1].retake, "retake on by default");
+        MatchArms::read(|_| None).apply(b.iter_mut(), false, 1);
+        assert!(b[&1].retake, "`RETAKE=` on unless set");
+        MatchArms::read(|k| (k == "RETAKE").then(|| "none".into())).apply(b.iter_mut(), false, 1);
+        assert!(!b[&1].retake);
     }
 
     /// A planted round whose deal found no bomb-line post counts once.

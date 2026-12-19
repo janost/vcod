@@ -372,6 +372,8 @@ Game:
 - Objectives: S&D plants and defuses, Retrieval carries and escorts,
   Behind Enemy Lines hunts. Only the two teammates nearest a shot go to
   it.
+- S&D defenders retake a planted bomb together over two ways in, the
+  defuser behind the first man in.
 - Unless `--bots-peaceful`, they fight: a reaction delay, a turn cap, aim that
   settles and trails a crossing target, strafing on their sights. They
   spot enemies in a sight cone, keep their target and turn on whoever
