@@ -2862,7 +2862,7 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
 
 /// Each side's retake of a planted bomb ([`retake::retake_in`]), with a
 /// bot of [`Bot::retake`] on, over the game's graph, the shot trace and
-/// the bomb guards' survey, which [`deal_posts`] reuses. The driver is lent
+/// the bomb guards' survey and outposts, which [`deal_posts`] reuses. The driver is lent
 /// out while they run, as [`write_boards`] lends it.
 fn deal_retake<W: BotWorld>(
     w: &mut W,
@@ -3031,13 +3031,22 @@ fn retake_over<W: BotWorld>(
         ..
     } = d;
     let g = nav.clone().filter(|_| world.is_some());
-    let mut ways = |a: &super::posts::Anchor| match g.as_ref() {
-        Some(g) => posts.survey(*graph, g, &clear, a).ways.clone(),
-        None => Vec::new(),
+    let mut ring = |a: &super::posts::Anchor| match g.as_ref() {
+        Some(g) => {
+            let s = posts.survey(*graph, g, &clear, a);
+            let out = posts.outer(*graph, g, &clear, a, &super::posts::OUT_BAND);
+            let eye = Vec3::Z * vcod_common::pmove::VIEW_STAND;
+            retake::RetakeRing {
+                ways: s.ways.clone(),
+                posts: s.posts.iter().map(|p| p.at + eye).collect(),
+                lanes: out.posts.iter().map(|p| (p.at + eye, p.look)).collect(),
+            }
+        }
+        None => Default::default(),
     };
     let mut map = retake::RetakeMap {
         g: g.as_deref(),
-        ways: &mut ways,
+        ring: &mut ring,
         clear: &clear,
     };
     let escort = |s: usize| follows.contains_key(&s);
