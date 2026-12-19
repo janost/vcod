@@ -99,6 +99,14 @@ impl Cod4Server {
         Some(p)
     }
 
+    /// Test-facing: `dom`, `koth` or `sab` as the script holds it, `None` on any
+    /// other gametype (`Cod4Bots::test_obj_probe`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_obj_state(&mut self) -> Option<crate::bots::ObjProbe> {
+        let level = self.game.level.as_mut()?;
+        self.game.bots.as_ref()?.test_obj_probe(level)
+    }
+
     /// Test-facing: the heard point of the step look the bot in `slot`
     /// holds (`Bot::test_step_look`).
     #[cfg(any(test, feature = "testing"))]

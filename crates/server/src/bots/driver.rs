@@ -6210,7 +6210,7 @@ mod tests {
         (
             attacker.quiet,
             attacker.skill.quiet_in,
-            attacker.unseen_ticks,
+            attacker.since_fight,
         ) = (true, 1.0, 1000);
         bots.insert(6, attacker);
         let teams = [0, TEAM_AXIS, 0, 0, 0, TEAM_AXIS, TEAM_ALLIES];
