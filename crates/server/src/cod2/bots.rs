@@ -115,10 +115,10 @@ impl Cod2Server {
         (self.game.bots.as_ref()).is_some_and(|b| b.driver.test_retake_went(slot))
     }
 
-    /// Test-facing: the last tick's steps, source and place, that an enemy
-    /// bot hearing steps heard (`BotDriver::test_heard_steps`).
+    /// Test-facing: the last tick's steps an enemy bot hearing steps heard,
+    /// with the source's quiet-stretch terms (`BotDriver::test_heard_steps`).
     #[cfg(any(test, feature = "testing"))]
-    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
+    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3], crate::bots::StepSrc)> {
         (self.game.bots.as_mut()).map_or_else(Vec::new, |b| b.driver.test_heard_steps())
     }
 
