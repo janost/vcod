@@ -498,7 +498,8 @@ menus and play with vcod's shared bot brain
   ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - Hear enemies running near them and turn toward them. A walker's view
   turns only along its path or 45 degrees off it. Walking, crouching and
-  prone are silent.
+  prone are silent. `sd` attackers often crouch the last stretch to a
+  site so the defenders hear no step.
 - `addbot`, `removebot` (`kickbot`), `listbots` and the `vc_bot_*`
   cvars work as on CoD1.
 
