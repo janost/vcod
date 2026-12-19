@@ -733,21 +733,24 @@ impl Bot {
     }
 
     /// Whether a noise at `at` takes the place of the heard spot `r`. Off
-    /// the rungs any does; on them one from the same fight, one nearer the
-    /// bot, or any once `r`'s fight has gone quiet for [`QUIET_TICKS`].
-    /// Kept to the newest, two fights above and below a ladder shooting in
-    /// turns flipped the goal, and each plan made on the rungs turned the
-    /// climb round.
+    /// the rungs and the wheel any does; on them one from the same fight,
+    /// one nearer the bot, or any once `r`'s fight has gone quiet for
+    /// [`QUIET_TICKS`]. Kept to the newest, two fights above and below a
+    /// ladder shooting in turns flipped the goal, and each plan made on the
+    /// rungs turned the climb round; two fights 1400 apart on mp_cassino
+    /// swung a tank driver's route between them every tick or two, and the
+    /// hull, pressed on a wall, flipped between turning and driving.
     fn retunes(&self, r: Recall, at: [f32; 3], view: &BotView) -> bool {
-        !view.on_ladder
+        let wheel = view.seat.is_some_and(|s| s.seat == 1);
+        !(view.on_ladder || wheel)
             || self.skill.noise_ticks.saturating_sub(r.ticks) >= QUIET_TICKS
             || dist_sq(at, r.at) < SAME_FIGHT * SAME_FIGHT
             || dist_sq(view.origin, at) < dist_sq(view.origin, r.at)
     }
 }
 
-/// Ticks a heard spot holds on the rungs against another fight's noise
-/// after it was last heard (2 s).
+/// Ticks a heard spot holds on the rungs or at the wheel against another
+/// fight's noise after it was last heard (2 s).
 const QUIET_TICKS: u32 = 40;
 
 /// Noises this near a heard spot are its fight: they move the spot.
@@ -926,6 +929,25 @@ mod tests {
         v.noise = Some(near);
         bot.think(&v);
         assert_eq!(bot.goal(&v), Goal::To(near), "a nearer fight");
+    }
+
+    /// At a vehicle's wheel, as on the rungs, a farther fight's shots do
+    /// not take the heard spot from a near one's: taking turns, they
+    /// swung a tank's route between the two each tick. A rider's spot
+    /// goes to the newest noise.
+    #[test]
+    fn at_the_wheel_a_heard_fight_holds_against_a_farther_ones_shots() {
+        let (near, far) = ([180.0, 120.0, 97.0], [60.0, 1560.0, 40.0]);
+        let mut v = driving(Default::default());
+        let mut bot = Bot::new("allies", false, 1);
+        for noise in [near, far, near, far] {
+            v.noise = Some(noise);
+            bot.think(&v);
+            assert_eq!(bot.goal(&v), Goal::To(near), "the driver");
+        }
+        v.seat.as_mut().unwrap().seat = 2;
+        bot.think(&v);
+        assert_eq!(bot.goal(&v), Goal::To(far), "a rider");
     }
 
     /// A heard spot whose plan the follower
