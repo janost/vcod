@@ -2366,16 +2366,18 @@ fn pass<W: BotWorld>(w: &mut W) {
         drop(p);
         drop(probing);
         let _p = crate::tick_profile::phase("bots/think");
-        let Some((cmd, kill, yell, cycle, held)) = w.driver_mut().bots.get_mut(&slot).map(|bot| {
-            let cmd = bot.think(&view);
-            (
-                cmd,
-                bot.take_kill(),
-                bot.take_yell(),
-                bot.take_seat_change(),
-                bot.held(),
-            )
-        }) else {
+        let Some((mut cmd, kill, yell, cycle, held)) =
+            w.driver_mut().bots.get_mut(&slot).map(|bot| {
+                let cmd = bot.think(&view);
+                (
+                    cmd,
+                    bot.take_kill(),
+                    bot.take_yell(),
+                    bot.take_seat_change(),
+                    bot.held(),
+                )
+            })
+        else {
             continue;
         };
         if let Some(why) = kill.filter(|_| !w.keeps_alive(slot)) {
@@ -2388,6 +2390,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         }
         replies.extend(cycle.map(|c| (slot, c.to_string())));
         yells.extend(yell.map(|y| (slot, y)));
+        turn_footwork(w, slot, &mut cmd);
         if let Some(cmd) = w.cmd(slot, cmd, &view) {
             moves.push((slot, cmd, (view.on_ladder && !view.on_ground) || held));
         }
@@ -3652,6 +3655,43 @@ fn brink_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
     }
     let creases = &mut w.driver().creases.borrow_mut();
     drops(&world.collision, body.origin, &mut **creases).map(|d| d.is_some_and(|d| d > hurts))
+}
+
+/// The footwork's keys for the body in `slot` turned off a drop
+/// ([`super::fight::turn_off_drop`]), on the ticks they move it on the
+/// ground. Each probe is a [`crate::nav::wall_slide`] trace and a
+/// [`crate::nav::drop_ahead`] along the heading, and another along the
+/// slide off a wall met square. The keys' heading is probed every such
+/// tick, and the velocity's on every tick the body drifts off the keys'
+/// heading ([`super::fight::turn_off_drop`]); the other tries only at a
+/// drop. Any drop it reads, not only one that hurts (docs/dev/traps.md,
+/// "Bots").
+fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
+    let Some((yaw, side)) =
+        (w.driver().bots.get(&slot)).and_then(|b| Some((b.footwork_yaw()?, b.footwork_strafe())))
+    else {
+        return;
+    };
+    let (Some(body), Some(world)) = (w.body(slot), w.world()) else {
+        return;
+    };
+    let _p = crate::tick_profile::phase("probes/footwork");
+    let keys = (cmd.forward, cmd.right);
+    let v = body.velocity.truncate().to_array();
+    let turned = super::fight::turn_off_drop(yaw, keys, side, v, |[x, y]| {
+        let creases = &mut w.driver().creases.borrow_mut();
+        let (c, p) = (&world.collision, body.origin);
+        let look = super::HAZARD_LOOK;
+        let mut drop = |dir| crate::nav::drop_ahead(c, p, dir, look, &mut **creases).is_some();
+        let dir = Vec3::new(x, y, 0.0);
+        !drop(dir) && !crate::nav::wall_slide(c, p, dir).is_some_and(drop)
+    });
+    if turned != keys {
+        (cmd.forward, cmd.right) = turned;
+        if let Some(b) = w.driver_mut().bots.get_mut(&slot) {
+            b.footwork_turned(turned.1);
+        }
+    }
 }
 
 /// [`drop_probe`]'s eight drops from `feet`.

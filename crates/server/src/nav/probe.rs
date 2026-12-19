@@ -197,6 +197,24 @@ pub(crate) fn wall_within(world: &CollisionWorld, p: Vec3, dir: Vec3, reach: f32
     t.startsolid || (t.fraction < 1.0 && dir.dot(t.normal.truncate().extend(0.0)) <= -GRAZE)
 }
 
+/// The flat unit heading a body keyed along `dir` from `p` slides on when
+/// a wall within [`DROP_SAMPLE`] meets it too square to graze
+/// ([`GRAZE`]), where [`drop_ahead`] stops and reads no drop; `None`
+/// with no such wall or one met head on. pmove slides the body along it.
+pub(crate) fn wall_slide(world: &CollisionWorld, p: Vec3, dir: Vec3) -> Option<Vec3> {
+    use vcod_common::pmove::{HALF_WIDTH, STEPSIZE, Stance};
+    let mins = Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0);
+    let maxs = Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height() - STEPSIZE);
+    let up = p + Vec3::Z * STEPSIZE;
+    let t = world.box_trace(up, up + dir * DROP_SAMPLE, mins, maxs);
+    let n = t.normal.truncate().extend(0.0);
+    if t.startsolid || t.fraction >= 1.0 || dir.dot(n) > -GRAZE {
+        return None;
+    }
+    let slide = dir - n * dir.dot(n);
+    (slide.length() > 0.1).then(|| slide.normalize())
+}
+
 /// How far either side of a walker's path [`narrow_footing`] feels for a
 /// fall: a body runs on over a floor its box still overlaps, 15 past the
 /// edge.
@@ -799,6 +817,27 @@ mod tests {
         // Down the slope west of its foot there is no crease.
         let w = drop_ahead(&world.collision, at, -Vec3::X, 64.0, &mut creases);
         assert_eq!(w, None);
+    }
+
+    /// mp_ship's slope crest by (4228, 345, 349): a heading 51 degrees
+    /// meets the wall at y 348 too square to graze, so [`drop_ahead`]
+    /// reads no drop, but the body slides east along it and off the edge.
+    #[test]
+    fn a_wall_met_square_slides_a_body_off_the_crest() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let w = &world.collision;
+        let at = Vec3::new(4228.0, 345.0, 349.0);
+        let dir = Vec3::new(51f32.to_radians().cos(), 51f32.to_radians().sin(), 0.0);
+        let mut creases = Creases::default();
+        assert_eq!(drop_ahead(w, at, dir, 64.0, &mut creases), None);
+        let slide = wall_slide(w, at, dir).expect("no slide off the wall");
+        assert!(slide.x > 0.99, "{slide}");
+        let depth = drop_ahead(w, at, slide, 64.0, &mut creases);
+        assert!(depth.is_some_and(|d| d > 64.0), "{depth:?}");
+        // Along the wall already: nothing met square.
+        assert_eq!(wall_slide(w, at, Vec3::X), None);
     }
 
     /// mp_ship's deck lip at (3285.5, -448.5, 56.125), where seed 5's

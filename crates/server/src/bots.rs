@@ -616,6 +616,14 @@ pub struct Bot {
     prone_ticks: u32,
     /// The keys `engage` left this tick, unless a clearing took them.
     fight_left: Option<(i8, i8)>,
+    /// The keys the footwork left this tick, before `engage` moves on.
+    footwork_left: Option<(i8, i8)>,
+    /// The strafe the footwork's spell takes this tick, halved on the
+    /// sights ([`Self::footwork_strafe`]).
+    footwork_side: i8,
+    /// The view yaw the last think's keys run along when they are the
+    /// footwork's own and move a body on the ground ([`Self::footwork_yaw`]).
+    footwork_yaw: Option<f32>,
     /// The last think sent the fight's keys ([`Self::keys_off`]).
     fight_keys: bool,
     grenade_cooldown: u32,
@@ -953,6 +961,9 @@ impl Bot {
             round_start: true,
             stuck: false,
             fight_left: None,
+            footwork_left: None,
+            footwork_side: 0,
+            footwork_yaw: None,
             fight_keys: false,
             forced: None,
             obj: Objective::default(),
@@ -1507,6 +1518,11 @@ impl Bot {
         }
         self.alive = living;
         self.fight_keys = self.fight_left.take() == Some((cmd.forward, cmd.right));
+        let footwork = self.footwork_left.take() == Some((cmd.forward, cmd.right));
+        let moves = cmd.forward != 0 || cmd.right != 0;
+        self.footwork_yaw =
+            (self.fight_keys && footwork && moves && view.on_ground && !view.on_ladder)
+                .then_some(yaw);
         #[cfg(any(test, feature = "testing"))]
         if STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
             self.step_src = self.step_src_of(view, &cmd);
