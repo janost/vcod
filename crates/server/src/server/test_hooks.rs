@@ -1233,6 +1233,19 @@ plant(zone, origin)
         Some(p)
     }
 
+    /// Test-facing: United Offensive's `dom`, `hq`, `ctf` or `bas` as the
+    /// script holds it, `None` on any other gametype
+    /// ([`crate::bots::ObjProbe`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_obj_state(&mut self) -> Option<crate::bots::ObjProbe> {
+        let uo = self.bot_uo()?;
+        let mut p = crate::bots::ObjProbe::from_uo(&uo);
+        if matches!(uo, crate::game::script::UoObjectives::Bas(_)) {
+            p.bases = self.game.module.script.as_mut()?.test_bas_bases();
+        }
+        Some(p)
+    }
+
     /// Test-facing: the heard point of the step look the bot in `slot`
     /// holds (`Bot::test_step_look`).
     #[cfg(any(test, feature = "testing"))]
