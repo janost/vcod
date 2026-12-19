@@ -685,8 +685,10 @@ only yardstick.
   keyed the same way (deaths before the plant, planter and defuser deaths,
   planted rounds won, the attackers' steps an enemy bot heard near a
   site before the plant, the defenders' median time in to the bomb), the
-  counter lines `sd plant-guard`, `sd push` and `sd step-looks` (the
-  attackers) and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd
+  counter lines `sd plant-guard`, `sd push`, `sd step-looks`, and `sd
+  step-src` and `sd step-only` (the heard steps by what held the
+  attacker's quiet stretch shut, read as if `QUIET` were on) for the
+  attackers, and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd
   retake-go` and `sd planted-alive` (the defenders), and under `SIGHTS`
   an `sd bomb-line` share; `SdRoles` in the example defines each.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
