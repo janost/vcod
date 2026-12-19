@@ -640,13 +640,13 @@ impl Bot {
 }
 
 /// The footwork's keys `(forward, right)` at view `yaw`, turned off a
-/// drop that hurts: `clear` says whether a flat unit heading is free of
-/// one. The keys stand if their own heading is clear; else the strafe
-/// turns the other way, then a strafe alone either way (`side` when the
-/// keys hold none) lets the close-in or back-off go. With none clear the
-/// body stands. The first heading probes on every such tick, the rest
-/// only at a drop. Closing in or strafing at an enemy below, bots ran off
-/// mp_ship's decks away from its ladder heads.
+/// drop: `clear` says whether a flat unit heading is free of one. The keys
+/// stand if their own heading is clear; else the strafe turns the other
+/// way, then a strafe alone either way (`side` when the keys hold none)
+/// lets the close-in or back-off go. With none clear the body stands. The
+/// first heading probes on every such tick, the rest only at a drop.
+/// Closing in or strafing at an enemy below, bots ran off mp_ship's decks
+/// away from its ladder heads.
 pub(crate) fn turn_off_drop(
     yaw: f32,
     (forward, right): (i8, i8),
@@ -1554,8 +1554,7 @@ mod tests {
         );
     }
 
-    /// Footwork keys that would step off a drop that hurts turn rather
-    /// than stop: the close-in gives way to a strafe, a strafe at the drop
+    /// Footwork keys that would step off a drop turn rather than stop: the close-in gives way to a strafe, a strafe at the drop
     /// flips and keeps the flip for its spell, and only a drop every way
     /// stands the body. A clear heading costs one probe; the walk's keys
     /// are never felt.

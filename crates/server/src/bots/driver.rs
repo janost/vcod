@@ -3569,10 +3569,12 @@ fn brink_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
     drops(&world.collision, body.origin, &mut **creases).map(|d| d.is_some_and(|d| d > hurts))
 }
 
-/// The footwork's keys for the body in `slot` turned off a drop that hurts
+/// The footwork's keys for the body in `slot` turned off a drop
 /// ([`super::fight::turn_off_drop`]), on the ticks they move it on the
 /// ground: one [`crate::nav::drop_ahead`] along their heading, more only at
-/// a drop.
+/// a drop. Any drop it reads, not only one that hurts: off mp_ship's
+/// slopes by (4228, 295, 330) a run launched past a 242 drop to a lethal
+/// one.
 fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
     let Some((yaw, side)) =
         (w.driver().bots.get(&slot)).and_then(|b| Some((b.footwork_yaw()?, b.footwork_strafe())))
@@ -3583,14 +3585,12 @@ fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
         return;
     };
     let _p = crate::tick_profile::phase("probes/footwork");
-    let hurts = crate::nav::falls().min;
     let keys = (cmd.forward, cmd.right);
     let turned = super::fight::turn_off_drop(yaw, keys, side, |[x, y]| {
         let creases = &mut w.driver().creases.borrow_mut();
         let dir = Vec3::new(x, y, 0.0);
         let look = super::HAZARD_LOOK;
-        crate::nav::drop_ahead(&world.collision, body.origin, dir, look, &mut **creases)
-            .is_none_or(|d| d <= hurts)
+        crate::nav::drop_ahead(&world.collision, body.origin, dir, look, &mut **creases).is_none()
     });
     if turned != keys {
         (cmd.forward, cmd.right) = turned;
