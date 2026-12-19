@@ -409,9 +409,10 @@ pub struct Bot {
     /// leaves [`Self::follow`] off.
     pub(crate) calls_unread: bool,
     /// An S&D attacker's guards round a planter each watch a way a retake
-    /// comes by; round the planted bomb the near guard stays at it, the
-    /// next holds a post with a line to it and the rest the retake's lanes
-    /// first (`driver::deal_far`). A `bot_match` arm, off by default.
+    /// comes by; round the planted bomb the near guard stays at it, from
+    /// three guards up the next holds a post with a line to it, and the
+    /// rest the retake's lanes first (`driver::deal_far`). A `bot_match`
+    /// arm, off by default.
     pub plant_watch: bool,
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: the watch may go on through its own hand-back.
