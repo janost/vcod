@@ -467,6 +467,66 @@ impl ScriptRuntime {
             }
         })
     }
+
+    /// `bot_match`'s `bas` measures: every `level.bases` entry in order,
+    /// the killed ones too, as (team, breached, killed, a charge on it).
+    /// Empty before the script has set its bases up.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bas_bases(&mut self) -> Vec<(i32, bool, bool, bool)> {
+        use vcod_gsc::Host;
+        let level = self.vm.level_id();
+        let host = &mut self.host;
+        self.vm.with_cx(|cx| {
+            let [list, team, health, alive, status] =
+                ["bases", "script_team", "health", "alive", "status"].map(|n| cx.intern_folded(n));
+            let Value::Array(list) = cx.get_field(level, list) else {
+                return Vec::new();
+            };
+            let number = |v: Value| match v {
+                Value::Int(i) => i as f32,
+                Value::Float(f) => f,
+                _ => 0.0,
+            };
+            let mut out = Vec::new();
+            for i in 0..cx.array_len(list) {
+                let Value::Entity(b) = cx.get_index(list, vcod_gsc::ArrayKey::Int(i as i32)) else {
+                    continue;
+                };
+                if host.ents.get(b).is_none() {
+                    continue;
+                }
+                let t = match host.get_field(cx, b, team) {
+                    Value::String(a) => match cx.resolve(a) {
+                        "axis" => TEAM_AXIS,
+                        "allies" | "allied" => TEAM_ALLIES,
+                        _ => TEAM_NONE,
+                    },
+                    _ => TEAM_NONE,
+                };
+                // A charge holds from the plant to the kill: `bomb_exploded`
+                // stands the half second before `alive` drops, so a charge
+                // that ends with the base still alive was defused.
+                let planted = match host.get_field(cx, b, status) {
+                    Value::String(a) => {
+                        matches!(
+                            cx.resolve(a),
+                            "bomb_planted" | "bomb_defusing" | "bomb_exploded"
+                        )
+                    }
+                    _ => false,
+                };
+                // `alive` is undefined until the base's think sets it.
+                let killed = match host.get_field(cx, b, alive) {
+                    Value::Int(i) => i == 0,
+                    Value::Float(f) => f == 0.0,
+                    _ => false,
+                };
+                let breached = number(host.get_field(cx, b, health)) <= 0.0;
+                out.push((t, breached, killed, planted));
+            }
+            out
+        })
+    }
 }
 
 /// [`ScriptRuntime::uo_objectives`]: one United Offensive gametype's state.

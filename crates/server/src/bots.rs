@@ -43,6 +43,8 @@ mod fight;
 mod grenade;
 pub(crate) mod gun;
 mod menus;
+#[cfg(any(test, feature = "testing"))]
+mod obj_probe;
 mod objective;
 #[cfg(any(test, feature = "testing"))]
 mod sd_probe;
@@ -62,6 +64,8 @@ pub(crate) use grenade::{
 use grenade::{GRENADE_MIN, GRENADE_RANGE, ProbedLob, Stage, ThrowFor};
 use menus::WEAPON_MENUS;
 pub(crate) use menus::{WEAPON_MENUS_UO, WeaponMenu, menu_weapons};
+#[cfg(any(test, feature = "testing"))]
+pub use obj_probe::ObjProbe;
 pub(crate) use objective::{
     BAS_HIT_MS, GuardHold, PICKUP_SIDES, RADIO_HEIGHT, RADIO_HEIGHT_COD2, RADIO_MARGIN,
     inside_site, pickup_side,
@@ -124,7 +128,7 @@ const STEP_HOLD_TICKS: [u32; 4] = [60, 90, 120, 160];
 /// A heard step's look moves to a newer step at most this often, ticks.
 const STEP_MOVE_TICKS: u32 = 10;
 /// [`Skill::quiet_in`] at skill levels 0 to 3.
-pub(crate) const QUIET_IN: [f32; 4] = [0.3, 0.5, 0.7, 0.9];
+pub(crate) const QUIET_IN: [f32; 4] = [0.6, 0.9, 0.95, 1.0];
 
 /// A heard enemy step's look ([`Bot::hear_step`]), in the bot's thinks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -442,21 +446,17 @@ pub struct Bot {
     /// The pre-aim look turned the view last think, or its hand-back runs:
     /// the look may go on through its own hand-back.
     preaim_turned: bool,
-    /// Crosses the last stretch to the site it attacks crouched, with no
-    /// step sound, in the lives [`Skill::quiet_in`] picks
-    /// ([`Bot::quiet_stretch`]). A `bot_match` arm, off by default.
+    /// Crosses the last stretch to a site crouched, with no step sound, in
+    /// the lives [`Skill::quiet_in`] picks ([`Bot::quiet_stretch`]). A
+    /// `bot_match` arm, on by default.
     pub quiet: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
     quiet_life: bool,
     /// Lives begun, a survivor's new round among them.
     lives: u32,
-    /// Ticks with no enemy in view, no hit and no seen enemy remembered (a
-    /// heard spot does not count), this life.
-    unseen_ticks: u32,
-    /// Ticks with no enemy in view and no hit, this life: `sd step-src`'s
-    /// split of [`Self::unseen_ticks`].
-    #[cfg(any(test, feature = "testing"))]
+    /// Ticks with no enemy in view and no hit, this life: the quiet
+    /// stretch's calm count.
     since_fight: u32,
     /// The last think against the quiet stretch's terms ([`StepSrc`]),
     /// recorded only with [`STILL_BY`] on.
@@ -853,11 +853,9 @@ impl Bot {
             push_entry: true,
             push_aim: true,
             entry_held: 0,
-            quiet: false,
+            quiet: true,
             quiet_life: false,
             lives: 0,
-            unseen_ticks: 0,
-            #[cfg(any(test, feature = "testing"))]
             since_fight: 0,
             #[cfg(any(test, feature = "testing"))]
             step_src: StepSrc::default(),
@@ -1422,11 +1420,7 @@ impl Bot {
         self.preaim_shut.clear();
         self.preaim_turned = false;
         self.quiet_life = false;
-        self.unseen_ticks = 0;
-        #[cfg(any(test, feature = "testing"))]
-        {
-            self.since_fight = 0;
-        }
+        self.since_fight = 0;
         // A new life's view is the spawn's: nothing to hand back.
         self.view_owned = false;
         self.handing_back = false;
@@ -1471,20 +1465,11 @@ impl Bot {
         self.hear_step(view);
         self.track_preaim(view);
         self.entry_held += u32::from(self.entry_holds(view));
-        let seen_recall = self.recall.is_some_and(|r| r.seen);
-        self.unseen_ticks = if view.enemy.is_some() || seen_recall || view.hurt.is_some() {
+        self.since_fight = if view.enemy.is_some() || view.hurt.is_some() {
             0
         } else {
-            self.unseen_ticks.saturating_add(1)
+            self.since_fight.saturating_add(1)
         };
-        #[cfg(any(test, feature = "testing"))]
-        {
-            self.since_fight = if view.enemy.is_some() || view.hurt.is_some() {
-                0
-            } else {
-                self.since_fight.saturating_add(1)
-            };
-        }
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);

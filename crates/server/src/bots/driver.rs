@@ -2273,7 +2273,7 @@ fn pass<W: BotWorld>(w: &mut W) {
                 None => super::retreat::cover_spot(g, &world.collision, view.origin, threat, held),
             };
         }
-        view.hunt = vantage(w, slot, view.origin, plan.vantage);
+        view.hunt = vantage(w, slot, &view, plan.vantage);
         drop(looking);
         let p = crate::tick_profile::phase("bots/goal");
         if W::PARTS_MATES || W::SHUNS_BODIES {
@@ -3577,16 +3577,17 @@ fn cover<W: BotWorld>(
     })
 }
 
-/// [`BotView::hunt`] for the bot in `slot` standing at `from`: the vantage
-/// over the spot it hunts ([`super::hunt::vantage`]), looked for once per
-/// spot; `planned`'s when its plan looked from there for that spot.
+/// [`BotView::hunt`] for the bot in `slot` with `view`: the vantage over
+/// the spot it hunts ([`super::hunt::vantage`]), looked for once per spot;
+/// `planned`'s when its plan looked from there for that spot.
 fn vantage<W: BotWorld>(
     w: &mut W,
     slot: usize,
-    from: [f32; 3],
+    view: &BotView,
     planned: Option<Looked>,
 ) -> Option<[f32; 3]> {
-    let Some(spot) = w.driver().bots.get(&slot).and_then(|b| b.hunt_query()) else {
+    let from = view.origin;
+    let Some(spot) = w.driver().bots.get(&slot).and_then(|b| b.hunt_query(view)) else {
         w.driver_mut().hunts.remove(&slot);
         return None;
     };
@@ -4721,14 +4722,16 @@ fn plan_one<W: BotWorld>(
         plan.retreat = Some(((view.origin, threat, held), spot));
         view.survive.cover = spot;
     }
-    view.hunt = bot.hunt_query().and_then(|spot| match cx.hunts.get(&slot) {
-        Some(&(s, v)) if s == spot => v,
-        _ => {
-            let v = hunt_vantage(cx.g, cx.world, view.origin, spot);
-            plan.vantage = Some(((spot, view.origin), v));
-            v
-        }
-    });
+    view.hunt = bot
+        .hunt_query(&view)
+        .and_then(|spot| match cx.hunts.get(&slot) {
+            Some(&(s, v)) if s == spot => v,
+            _ => {
+                let v = hunt_vantage(cx.g, cx.world, view.origin, spot);
+                plan.vantage = Some(((spot, view.origin), v));
+                v
+            }
+        });
     if W::PARTS_MATES || W::SHUNS_BODIES {
         let body = |s: usize| cx.bodies.get(s).copied().flatten();
         view.give_way = give_way_among(
@@ -6241,7 +6244,7 @@ mod tests {
         (
             attacker.quiet,
             attacker.skill.quiet_in,
-            attacker.unseen_ticks,
+            attacker.since_fight,
         ) = (true, 1.0, 1000);
         bots.insert(6, attacker);
         let teams = [0, TEAM_AXIS, 0, 0, 0, TEAM_AXIS, TEAM_ALLIES];
