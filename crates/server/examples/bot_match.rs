@@ -2092,26 +2092,11 @@ struct SdCounts {
 }
 
 /// `sd step-free`: sets of `StepSrc::TERMS` a gate could drop together.
-const STEP_LEVERS: [(&str, &[&str]); 5] = [
-    ("owner", &["carrier", "seen", "loud"]),
-    ("owner-calm", &["carrier", "seen", "loud", "after-fight"]),
-    (
-        "owner-site",
-        &["carrier", "seen", "loud", "no-site", "other-site"],
-    ),
+const STEP_LEVERS: [(&str, &[&str]); 2] = [
     ("fight", &["fight", "after-fight"]),
     (
         "no-fight",
-        &[
-            "no-site",
-            "other-site",
-            "objective",
-            "carrier",
-            "after-fight",
-            "seen",
-            "loud",
-            "deaf",
-        ],
+        &["far", "objective", "after-fight", "loud", "deaf"],
     ),
 ];
 
@@ -9362,10 +9347,10 @@ mod sd_roles {
             crouched,
             heard,
         };
-        let (fight, seen, loud) = (1 << 4, 1 << 6, 1 << 7);
+        let (fight, after, loud) = (1 << 2, 1 << 3, 1 << 4);
         r.heard(&[
             (1, SITE, src(fight | loud, false, false)),
-            (1, SITE, src(seen, false, false)),
+            (1, SITE, src(after, false, false)),
             (2, SITE, src(0, false, true)),
             (2, SITE, src(0, true, false)),
             (2, SITE, StepSrc::default()),
@@ -9374,15 +9359,15 @@ mod sd_roles {
         r.restart(false, team_key);
         assert_eq!(
             counts(&r, "axis", "step-src"),
-            "sd step-src no-site 0 other-site 0 objective 0 carrier 0 fight 1 after-fight 0 seen 1 loud 0 deaf 0 open-stand 1 open-crouch 1 none 1 heard-recall 1 heard-open 1"
+            "sd step-src far 0 objective 0 fight 1 after-fight 1 loud 0 deaf 0 open-stand 1 open-crouch 1 none 1 heard-recall 1 heard-open 1"
         );
         assert_eq!(
             counts(&r, "axis", "step-only"),
-            "sd step-only no-site 0 other-site 0 objective 0 carrier 0 fight 0 after-fight 0 seen 1 loud 0 deaf 0"
+            "sd step-only far 0 objective 0 fight 0 after-fight 1 loud 0 deaf 0"
         );
         assert_eq!(
             counts(&r, "axis", "step-free"),
-            "sd step-free owner 1 owner-calm 1 owner-site 1 fight 0 no-fight 1"
+            "sd step-free fight 1 no-fight 1"
         );
     }
 }

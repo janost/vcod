@@ -53,11 +53,10 @@ const PREAIM_HOLD_TICKS: (u32, u32) = (20, 40);
 const PREAIM_SHUT_TICKS: u32 = 20;
 /// Salts the hold's draw apart from the other `posts::draw`s.
 const PREAIM_SALT: u32 = 0x7072_6561;
-/// A quiet life crosses this last stretch to its site crouched, units
+/// A quiet life crosses this last stretch to any site crouched, units
 /// ([`Bot::quiet_stretch`]).
 const QUIET_NEAR: f32 = 600.0;
-/// No enemy in view, hit or remembered as seen for this long before the
-/// quiet stretch, ms.
+/// No enemy in view and no hit for this long before the quiet stretch, ms.
 const QUIET_CALM_MS: i32 = 5000;
 /// Salts the quiet life's draw apart from the other `posts::draw`s.
 const QUIET_SALT: u32 = 0x7175_6965;
@@ -79,28 +78,18 @@ pub struct StepSrc {
 }
 
 /// The terms that hold the quiet stretch shut ([`Bot::quiet_shut`]), in
-/// the order a step is classed by its first: no site to attack, its site
-/// past [`QUIET_NEAR`], at its objective, the bomb carried, an enemy in view
-/// or a hit (the gate's whole calm test outside a testing build), within
-/// [`QUIET_CALM_MS`] of one, within it of a seen recall alone, a loud life, a
-/// deaf other side.
+/// the order a step is classed by its first: every site past
+/// [`QUIET_NEAR`], at its objective, an enemy in view or a hit (the gate's
+/// whole calm test outside a testing build), within [`QUIET_CALM_MS`] of
+/// one, a loud life, a deaf other side.
 #[cfg_attr(not(any(test, feature = "testing")), allow(dead_code))]
-pub(crate) const QUIET_TERMS: [&str; 9] = [
-    "no-site",
-    "other-site",
-    "objective",
-    "carrier",
-    "fight",
-    "after-fight",
-    "seen",
-    "loud",
-    "deaf",
-];
+pub(crate) const QUIET_TERMS: [&str; 6] =
+    ["far", "objective", "fight", "after-fight", "loud", "deaf"];
 
 #[cfg(any(test, feature = "testing"))]
 impl StepSrc {
     /// [`QUIET_TERMS`], for `bot_match`.
-    pub const TERMS: [&'static str; 9] = QUIET_TERMS;
+    pub const TERMS: [&'static str; 6] = QUIET_TERMS;
 
     /// The first term that held the stretch shut; `None` with it open.
     pub fn first(&self) -> Option<usize> {
@@ -1507,45 +1496,38 @@ impl Bot {
     }
 
     /// With [`Bot::quiet`] on in a quiet life ([`Self::draws_quiet_life`]),
-    /// an S&D attacker within [`QUIET_NEAR`] of the site it attacks, before
-    /// the plant and short of the site, while the other side hears steps
-    /// ([`BotView::enemy_hears`]): no enemy in view, hit or remembered as
-    /// seen for [`QUIET_CALM_MS`], and no bomb to carry. The walk crouches
-    /// it there. A recall of a sound alone keeps the crouch: the bot sneaks
-    /// on it.
+    /// an S&D attacker within [`QUIET_NEAR`] of any site, before the plant
+    /// and off its objective, while the other side hears steps
+    /// ([`BotView::enemy_hears`]): no enemy in view and no hit for
+    /// [`QUIET_CALM_MS`]. The walk crouches it there, the bomb carrier too.
+    /// A recall, seen or heard, keeps the crouch: the bot sneaks on it.
     pub(crate) fn quiet_stretch(&self, view: &BotView) -> bool {
         self.quiet && self.quiet_shut(view) == Some(0)
     }
 
     /// The terms that hold [`Self::quiet_stretch`] shut, a bit per
     /// [`QUIET_TERMS`] entry; `None` off an S&D attacker before the plant.
-    /// A testing build splits the calm bit three ways (`sd step-src`).
+    /// A testing build splits the calm bit two ways (`sd step-src`).
     pub(crate) fn quiet_shut(&self, view: &BotView) -> Option<u16> {
-        if !(view.sd.as_ref()).is_some_and(|sd| sd.role == ObjRole::Attack && sd.bomb.is_none()) {
-            return None;
-        }
+        let sd = (view.sd.as_ref()).filter(|sd| sd.role == ObjRole::Attack && sd.bomb.is_none())?;
         let calm = (QUIET_CALM_MS / crate::server::FRAME_MS) as u32;
-        let site = self.attack_site(view);
+        let near =
+            (sd.sites.iter()).any(|s| dist_sq(view.origin, s.stand) < QUIET_NEAR * QUIET_NEAR);
         #[cfg_attr(not(any(test, feature = "testing")), allow(unused_mut))]
         let mut terms = [
-            site.is_none(),
-            site.is_some_and(|at| dist_sq(view.origin, at) >= QUIET_NEAR * QUIET_NEAR),
+            !near,
             self.on_objective,
-            self.carrying(view),
-            view.enemy.is_some() || self.unseen_ticks < calm,
-            false,
+            view.enemy.is_some() || self.since_fight < calm,
             false,
             !self.quiet_life,
             !view.enemy_hears,
         ];
-        // The gate reads only whether a calm bit is set; the split names
-        // which, and keeps the fight bit if `since_fight` would set none.
+        // The gate reads only whether the calm bit is set; the split names
+        // a fight now or the calm count after one.
         #[cfg(any(test, feature = "testing"))]
-        if terms[4] {
+        if terms[2] {
             let fight = view.enemy.is_some() || view.hurt.is_some();
-            let after = !fight && self.since_fight < calm;
-            let seen = self.since_fight >= calm && self.unseen_ticks < calm;
-            terms[4..7].copy_from_slice(&[fight || !(after || seen), after, seen]);
+            terms[2..4].copy_from_slice(&[fight, !fight]);
         }
         Some((terms.iter().enumerate()).fold(0, |m, (i, &t)| m | (u16::from(t) << i)))
     }
@@ -5468,7 +5450,6 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         bot.quiet = true;
         bot.skill.quiet_in = 1.0;
-        bot.unseen_ticks = 1000;
         bot.since_fight = 1000;
         let mut v = sd_view(ObjRole::Attack);
         v.origin = [-550.0, 0.0, 64.0];
@@ -5485,7 +5466,7 @@ mod tests {
     }
 
     /// The stretch runs only while the other side hears steps, within 600
-    /// of the site, on the attack, in a quiet life.
+    /// of a site, on the attack, in a quiet life.
     #[test]
     fn the_quiet_stretch_needs_an_enemy_that_hears() {
         let (mut bot, v) = quiet_walker();
@@ -5509,11 +5490,12 @@ mod tests {
         }
     }
 
-    /// An enemy in view or remembered holds the crouch off for 5 s after;
-    /// so does a hit, the bomb down, the site reached and the bomb carried.
+    /// An enemy in view holds the crouch off for 5 s after; so does a hit.
+    /// The bomb down and the site reached end it.
     #[test]
     fn the_quiet_move_ends_on_contact_hit_and_plant() {
         let (mut bot, mut v) = quiet_walker();
+        bot.skill.memory_ticks = 1000;
         assert!(crouched(&bot.think(&v)));
         v.enemy = Some(EnemyView {
             slot: 3,
@@ -5523,36 +5505,21 @@ mod tests {
             slow: 0,
         });
         assert!(!crouched(&bot.think(&v)), "an enemy");
-        // Remembered, then forgotten: the crouch comes back 5 s on.
+        // Out of view: the crouch comes back 5 s on, the recall still held.
         v.enemy = None;
         let calm = (QUIET_CALM_MS / crate::server::FRAME_MS) as usize;
-        let mut forgot = None;
-        for tick in 0..1000 {
-            if bot.recall.is_none() {
-                forgot.get_or_insert(tick);
-            }
-            if crouched(&bot.think(&v)) {
-                assert_eq!(forgot.map(|f| tick - f), Some(calm));
-                break;
-            }
-            assert!(tick < 999, "never quiet again");
+        for tick in 0..calm {
+            bot.think(&v);
+            assert_eq!(bot.quiet_stretch(&v), tick + 1 == calm, "{tick} ticks gone");
         }
+        assert!(bot.recall.is_some_and(|r| r.seen), "still remembered");
         type Case = (&'static str, fn(&mut Bot, &mut BotView));
-        let cases: [Case; 5] = [
+        let cases: [Case; 3] = [
             ("a hit", |_, v| {
                 v.hurt = Some(Hurt {
                     slot: 4,
                     ago_ms: 1000,
                     dir: [1.0, 0.0, 0.0],
-                })
-            }),
-            ("a recall", |b, _| {
-                b.recall = Some(Recall {
-                    at: [300.0, -300.0, 64.0],
-                    eye: [300.0, -300.0, 124.0],
-                    ticks: 100,
-                    seen: true,
-                    look: Some(0),
                 })
             }),
             ("the plant", |_, v| {
@@ -5562,23 +5529,15 @@ mod tests {
                 });
             }),
             ("the site", |_, v| v.origin = [-60.0, 0.0, 64.0]),
-            ("the carrier", |_, v| {
-                v.sd.as_mut().unwrap().key = Some(KeyBomb {
-                    fetch: None,
-                    mine: true,
-                    plant_ticks: 100,
-                    defuse_ticks: 100,
-                })
-            }),
         ];
         for (case, set) in cases {
             let (mut bot, mut v) = quiet_walker();
             set(&mut bot, &mut v);
             assert!(!crouched(&bot.think(&v)), "{case}");
         }
-        // A hit held 2 s, then gone: the stretch opens 5 s after it (its
-        // recall cleared each tick, to time the hit alone), and the crouch
-        // follows once the walker has turned back from the hit to steer.
+        // A hit held 2 s, then gone: the stretch opens 5 s after it, and the
+        // crouch follows once the walker has turned back from the hit to
+        // steer.
         let (mut bot, mut v) = quiet_walker();
         v.hurt = Some(Hurt {
             slot: 4,
@@ -5589,10 +5548,8 @@ mod tests {
             assert!(!crouched(&bot.think(&v)), "a hit");
         }
         v.hurt = None;
-        bot.recall = None;
         for tick in 0..calm {
             assert!(!crouched(&bot.think(&v)), "a hit {tick} ticks gone");
-            bot.recall = None;
             assert_eq!(bot.quiet_stretch(&v), tick + 1 == calm, "{tick} ticks gone");
         }
         assert!((0..50).any(|_| crouched(&bot.think(&v))), "steering again");
@@ -5600,13 +5557,15 @@ mod tests {
 
     /// `sd step-src` classes a think by the term that held the stretch
     /// shut, and none exactly when the stretch ran, with the arm off too.
+    /// The bomb carried, a seen recall and the site it does not attack
+    /// leave the stretch open.
     #[test]
     fn the_step_src_terms_hold_shut_what_the_quiet_stretch_does() {
         type Case = (Option<&'static str>, fn(&mut Bot, &mut BotView));
-        let cases: [Case; 8] = [
+        let cases: [Case; 9] = [
             (None, |_, _| {}),
-            (Some("other-site"), |_, v| v.origin = [-700.0, 0.0, 64.0]),
-            (Some("carrier"), |_, v| {
+            (Some("far"), |_, v| v.origin = [-700.0, 0.0, 64.0]),
+            (None, |_, v| {
                 v.sd.as_mut().unwrap().key = Some(KeyBomb {
                     fetch: None,
                     mine: true,
@@ -5621,10 +5580,8 @@ mod tests {
                     dir: [1.0, 0.0, 0.0],
                 })
             }),
-            (Some("after-fight"), |b, _| {
-                (b.since_fight, b.unseen_ticks) = (10, 10)
-            }),
-            (Some("seen"), |b, _| {
+            (Some("after-fight"), |b, _| b.since_fight = 10),
+            (None, |b, _| {
                 b.recall = Some(Recall {
                     at: [300.0, -300.0, 64.0],
                     eye: [300.0, -300.0, 124.0],
@@ -5633,6 +5590,7 @@ mod tests {
                     look: Some(0),
                 })
             }),
+            (None, |_, v| v.origin = [1450.0, 0.0, 64.0]),
             (Some("loud"), |b, _| b.skill.quiet_in = 0.0),
             (Some("deaf"), |_, v| v.enemy_hears = false),
         ];
@@ -5657,10 +5615,9 @@ mod tests {
         assert_eq!(bot.step_src_of(&v, &cmd), StepSrc::default(), "a defender");
     }
 
-    /// A recall of a sound alone keeps the crouch; one of an enemy seen
-    /// ends it.
+    /// A recall keeps the crouch, of a sound or of an enemy seen.
     #[test]
-    fn a_heard_recall_keeps_the_quiet_stretch_and_a_seen_one_ends_it() {
+    fn a_recall_heard_or_seen_keeps_the_quiet_stretch() {
         for seen in [false, true] {
             let (mut bot, v) = quiet_walker();
             bot.recall = Some(Recall {
@@ -5672,7 +5629,7 @@ mod tests {
             });
             // Short of the unstick a body held in place sets off.
             for tick in 0..10 {
-                assert_eq!(crouched(&bot.think(&v)), !seen, "seen {seen} tick {tick}");
+                assert!(crouched(&bot.think(&v)), "seen {seen} tick {tick}");
                 assert!(bot.recall.is_some(), "seen {seen} tick {tick}");
             }
         }
@@ -5700,7 +5657,7 @@ mod tests {
             let (mut quiet, mut v) = quiet_walker();
             set(&mut v);
             let mut plain = Bot::new("allies", true, 1);
-            plain.unseen_ticks = 1000;
+            plain.since_fight = 1000;
             for tick in 0..4 {
                 let cmd = quiet.think(&v);
                 assert!(!crouched(&cmd), "{case} tick {tick}");
@@ -5719,7 +5676,7 @@ mod tests {
         // the crouch off; the same bot with both on crouches.
         let quiet = || {
             let mut bot = Bot::new("allies", true, 7);
-            (bot.quiet, bot.skill.quiet_in, bot.unseen_ticks) = (true, 1.0, 1000);
+            (bot.quiet, bot.skill.quiet_in, bot.since_fight) = (true, 1.0, 1000);
             bot
         };
         assert!(crouched(&quiet().think(&v)));
@@ -5730,7 +5687,7 @@ mod tests {
             ("no enemy hears", quiet(), deaf.clone()),
         ] {
             let mut today = Bot::new("allies", true, 7);
-            today.unseen_ticks = 1000;
+            today.since_fight = 1000;
             for tick in 0..40 {
                 let cmd = bot.think(&view);
                 assert!(!crouched(&cmd), "{case} tick {tick}");
