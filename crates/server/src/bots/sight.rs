@@ -386,8 +386,11 @@ pub(crate) struct Eyes {
     /// off it: an enemy is as near the view as the nearer of the two
     /// ([`Bot::side_ahead`]).
     pub(crate) ahead: Option<glam::Vec3>,
-    /// The looker's own flat speed, units/s ([`eyes::spot`]).
+    /// The looker's own flat speed, units/s ([`eyes::spot`]); 0 with
+    /// [`eyes::Parts::roll`] off.
     pub(crate) pace: f32,
+    /// [`eyes::Parts::spot`]: `sight_enemy` rolls for a new enemy.
+    pub(crate) spot: bool,
 }
 
 /// Salts [`Eyes::draw`] apart from the other `posts::draw`s.
@@ -395,14 +398,21 @@ const EYES_SALT: u32 = 0x6579_6500;
 
 impl Eyes {
     /// The eyes of `bot` in `slot` at `now`, its body moving at `velocity`
-    /// (units/s): with [`Bot::eyes`] and
-    /// awareness on, else none, and every enemy in the cone is spotted.
+    /// (units/s): with awareness on and [`Bot::eyes`]' spotting or switch
+    /// part, else none, and every enemy in the cone is spotted.
     /// Awareness, because only an aware bot names its target as tracked
     /// ([`tracked_and_fov`]): an unaware one would roll for its own target.
     pub(crate) fn of(bot: Option<&Bot>, slot: usize, now: i32, velocity: [f32; 3]) -> Option<Eyes> {
-        bot.filter(|b| b.eyes && b.aware).map(|b| Eyes {
+        use eyes::Part;
+        let on = |b: &&Bot| b.aware && (b.sees(Part::Spot) || b.sees(Part::Switch));
+        bot.filter(on).map(|b| Eyes {
             base: b.skill.spot_base,
-            pace: glam::Vec2::new(velocity[0], velocity[1]).length(),
+            pace: if b.sees(Part::Roll) {
+                glam::Vec2::new(velocity[0], velocity[1]).length()
+            } else {
+                0.0
+            },
+            spot: b.sees(Part::Spot),
             slot,
             now,
             ahead: b
@@ -456,7 +466,7 @@ struct InView {
 /// [`SHOOT_RANGE`], the tracked one and the attacker wherever they stand
 /// and the rest inside the sight cone, nearest first and by slot on a tie,
 /// each aimed at where `clear` says the eye line reaches ([`aim_point`]).
-/// With `me.eyes`, one of the rest is a candidate only when spotted on this
+/// With `me.eyes` spotting, one of the rest is a candidate only when spotted on this
 /// refresh ([`eyes::spot`], before its trace), and the one picked carries
 /// its reaction stretch ([`eyes::slow`]); a 360-degree view skips both.
 pub(crate) fn sight_enemy(
@@ -477,7 +487,7 @@ pub(crate) fn sight_enemy(
         if !known && !in_sight_cone(me.eye, me.view, chest.into(), me.fov) {
             continue;
         }
-        let spotted = match (looks.filter(|_| !known), forward) {
+        let spotted = match (looks.filter(|e| e.spot && !known), forward) {
             (Some(e), Some(f)) => {
                 let c = eyes::Candidate::of(
                     me.eye,
@@ -1263,5 +1273,39 @@ mod tests {
             !notices([300.0, 0.0, 0.0], &|_, _| false),
             "seen through a wall"
         );
+    }
+
+    /// With `roll` off a moving looker's eyes read still: a far target
+    /// ahead is spotted at once, where with it on the chance applies.
+    #[test]
+    fn roll_off_eyes_read_no_pace() {
+        let ahead = eyes::Candidate {
+            off_deg: 10.0,
+            range: 900.0,
+            view_height: 60.0,
+            across: 0.0,
+        };
+        let spotted = |roll: bool| {
+            let bot = Bot {
+                eyes: true,
+                eyes_parts: eyes::Parts {
+                    roll,
+                    ..Default::default()
+                },
+                ..Bot::new("axis", true, 1)
+            };
+            let e = Eyes::of(Some(&bot), 0, 0, [190.0, 0.0, 0.0]).unwrap();
+            let hits = (0..200)
+                .filter(|&t| {
+                    let e = Eyes { now: t * 100, ..e };
+                    eyes::spot(&ahead, bot.skill.fov_deg, e.base, e.draw(7), e.pace)
+                })
+                .count();
+            (e.pace, hits)
+        };
+        assert_eq!(spotted(false), (0.0, 200));
+        let (pace, hits) = spotted(true);
+        assert_eq!(pace, 190.0);
+        assert!(hits < 200, "{hits}");
     }
 }

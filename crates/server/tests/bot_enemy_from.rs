@@ -90,7 +90,7 @@ fn points_at_the_other_side(
     let (axis_mean, allies_mean) = (mean(&all, axis), mean(&all, allies));
     let mut seen = [0u32; 2];
     cod1_run(fs, map, gametype, uo, |sv, slot| {
-        let Some(from) = sv.bot_enemy_from(slot) else {
+        let Some(from) = sv.test_enemy_from(slot) else {
             return;
         };
         let (side, want) = match sv.bot_team(slot) {
@@ -154,7 +154,7 @@ fn enemy_from_is_none_in_tdm() {
     };
     let mut ticked = 0;
     cod1_run(fs, "mp_carentan", "tdm", false, |sv, slot| {
-        assert_eq!(sv.bot_enemy_from(slot), None);
+        assert_eq!(sv.test_enemy_from(slot), None);
         ticked += 1;
     });
     assert!(ticked > 0, "no bot ticked");
