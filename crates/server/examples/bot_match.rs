@@ -163,8 +163,8 @@
 //!
 //! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
 //! (the role off `game["attackers"]` at each round's end), the counter
-//! lines `sd plant-guard`, `sd push`, `sd step-looks`, `sd step-src` and
-//! `sd step-only` (the attacking key) and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd retake-go` and
+//! lines `sd plant-guard`, `sd push`, `sd step-looks`, `sd step-src`,
+//! `sd step-only` and `sd step-free` (the attacking key) and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd retake-go` and
 //! `sd planted-alive` (the defending key), and under `SIGHTS` an `sd
 //! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
 //! brain's `why` need `LOCKSTEP` on.
@@ -1922,9 +1922,40 @@ struct SdCounts {
     src: StepSrcs,
 }
 
-/// `sd step-src` and `sd step-only`: an attack round's `heard-steps` split by
-/// the source's last think against the quiet stretch (`StepSrc`), read as
-/// if `QUIET` were on.
+/// `sd step-free`: sets of `StepSrc::TERMS` a gate could drop together.
+const STEP_LEVERS: [(&str, &[&str]); 5] = [
+    ("owner", &["carrier", "seen", "loud"]),
+    ("owner-calm", &["carrier", "seen", "loud", "after-fight"]),
+    (
+        "owner-site",
+        &["carrier", "seen", "loud", "no-site", "other-site"],
+    ),
+    ("fight", &["fight", "after-fight"]),
+    (
+        "no-fight",
+        &[
+            "no-site",
+            "other-site",
+            "objective",
+            "carrier",
+            "after-fight",
+            "seen",
+            "loud",
+            "deaf",
+        ],
+    ),
+];
+
+/// A [`STEP_LEVERS`] set's bits in `StepSrc::shut`.
+fn lever_mask(terms: &[&str]) -> u16 {
+    (StepSrc::TERMS.iter().enumerate())
+        .filter(|(_, t)| terms.contains(t))
+        .fold(0, |m, (i, _)| m | 1 << i)
+}
+
+/// `sd step-src`, `sd step-only` and `sd step-free`: an attack round's
+/// `heard-steps` split by the source's last think against the quiet stretch
+/// (`StepSrc`), read as if `QUIET` were on.
 #[derive(Default, Clone, Debug)]
 struct StepSrcs {
     /// By the first term that held it shut, in `StepSrc::TERMS` order.
@@ -1937,6 +1968,9 @@ struct StepSrcs {
     none: u32,
     /// Holding a heard-only recall: of all, and of the open.
     heard: [u32; 2],
+    /// Per [`STEP_LEVERS`] set, the steps held shut by its terms alone:
+    /// what dropping them together frees.
+    free: [u32; STEP_LEVERS.len()],
 }
 
 impl StepSrcs {
@@ -1950,6 +1984,9 @@ impl StepSrcs {
                 self.first[t] += 1;
                 if s.shut.is_power_of_two() {
                     self.only[t] += 1;
+                }
+                for (f, (_, terms)) in self.free.iter_mut().zip(STEP_LEVERS) {
+                    *f += u32::from(s.shut & !lever_mask(terms) == 0);
                 }
             }
             None => self.open[usize::from(s.crouched)] += 1,
@@ -1970,9 +2007,12 @@ impl StepSrcs {
         self.none += o.none;
         self.heard[0] += o.heard[0];
         self.heard[1] += o.heard[1];
+        for (a, b) in self.free.iter_mut().zip(o.free) {
+            *a += b;
+        }
     }
 
-    fn lines(&self) -> [String; 2] {
+    fn lines(&self) -> [String; 3] {
         let mut src = "sd step-src".to_string();
         let mut only = "sd step-only".to_string();
         for ((n, f), o) in StepSrc::TERMS.iter().zip(self.first).zip(self.only) {
@@ -1983,7 +2023,11 @@ impl StepSrcs {
             " open-stand {} open-crouch {} none {} heard-recall {} heard-open {}",
             self.open[0], self.open[1], self.none, self.heard[0], self.heard[1]
         );
-        [src, only]
+        let mut free = "sd step-free".to_string();
+        for ((n, _), f) in STEP_LEVERS.iter().zip(self.free) {
+            free += &format!(" {n} {f}");
+        }
+        [src, only, free]
     }
 }
 
@@ -2416,13 +2460,14 @@ impl SdRoles {
                     a.line[0]
                 ));
             }
-            let [src, only] = c.src.lines();
+            let [src, only, free] = c.src.lines();
             for l in [
                 c.plant_guard_line(),
                 c.push_line(),
                 c.step_looks_line(),
                 src,
                 only,
+                free,
             ] {
                 out.push(format!("{map} seed {seed} {k}: {l}"));
             }
@@ -9108,6 +9153,10 @@ mod sd_roles {
         assert_eq!(
             counts(&r, "axis", "step-only"),
             "sd step-only no-site 0 other-site 0 objective 0 carrier 0 fight 0 after-fight 0 seen 1 loud 0 deaf 0"
+        );
+        assert_eq!(
+            counts(&r, "axis", "step-free"),
+            "sd step-free owner 1 owner-calm 1 owner-site 1 fight 0 no-fight 1"
         );
     }
 }
