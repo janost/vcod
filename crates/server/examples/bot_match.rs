@@ -59,7 +59,11 @@
 //! `PATROL=`, `STEPS=` and `FOLLOW=` are on unless set to `none` (`FOLLOW=`
 //! is off on CoD4 unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
-//! alone.
+//! alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
+//! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
+//! alone where given and leave each bot's own where not, with `EYES=` given
+//! or not ([`eyes_parts`]). `BOARD_WRITE=1` writes both sides' threat
+//! boards in every gametype, read or not, for `SIGHT_SPLIT`'s cues.
 //! On CoD2 and CoD4 any one-sided arm keys the `sight`, `lockstep` and
 //! `sd` lines by arm (its one-sided features joined by `+`, else
 //! `control`) instead of by team.
@@ -343,7 +347,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "SIGHT_SPLIT",
         "0",
         Kind::Flag,
-        "a `split` line per sight onset with a stiller: each side's state, angle off its view, the other's motion across it, the range, and who held the other first",
+        "a `split` line per sight onset with a stiller: each side's state, angle off its view, the other's motion across it, the range, and who held the other first; and a `split-cue` line: the stiller's fight and its cues' angles off the mover",
     ),
     (
         "STILL_BY",
@@ -461,6 +465,48 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "1",
         Kind::Flag,
         "PUSH's pre-aim, on under it unless 0",
+    ),
+    (
+        "EYES_SPOT",
+        "1",
+        Kind::Flag,
+        "EYES's spotting by chance; set, only where given",
+    ),
+    (
+        "EYES_ROLL",
+        "1",
+        Kind::Flag,
+        "EYES's roll for a moving looker's far central view; set, only where given",
+    ),
+    (
+        "EYES_SIDES",
+        "1",
+        Kind::Flag,
+        "EYES's walker watch on the openings beside its path; set, only where given",
+    ),
+    (
+        "EYES_GUARD",
+        "1",
+        Kind::Flag,
+        "EYES's guard watch on a way in; set, only where given",
+    ),
+    (
+        "EYES_LOOK",
+        "1",
+        Kind::Flag,
+        "EYES's still look; set, only where given",
+    ),
+    (
+        "EYES_SWITCH",
+        "1",
+        Kind::Flag,
+        "EYES's switch to a newcomer; set, only where given",
+    ),
+    (
+        "BOARD_WRITE",
+        "0",
+        Kind::Flag,
+        "1: both sides' threat boards written in every gametype, read or not",
     ),
 ];
 
@@ -1193,14 +1239,38 @@ fn push_parts(value: impl Fn(&str) -> Option<String>) -> (bool, bool) {
     (on("PUSH_ENTRY"), on("PUSH_AIM"))
 }
 
+/// `EYES=`'s part knobs, in `Part`'s order (`Bot::eyes_parts`).
+const EYES_PARTS: [&str; 6] = [
+    "EYES_SPOT",
+    "EYES_ROLL",
+    "EYES_SIDES",
+    "EYES_GUARD",
+    "EYES_LOOK",
+    "EYES_SWITCH",
+];
+
+/// `EYES=`'s parts as `value` gives them: `Some` only where a knob is
+/// given, on unless `0`, so an unset part keeps the bot's own.
+fn eyes_parts(value: impl Fn(&str) -> Option<String>) -> [Option<bool>; 6] {
+    EYES_PARTS.map(|k| value(k).map(|v| v != "0"))
+}
+
+/// `BOARD_WRITE=1`: both sides' boards written in every gametype.
+fn board_write() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| knob("BOARD_WRITE").as_deref() == Ok("1"))
+}
+
 /// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
-/// arms its lines key by, the arms set only when given ([`OFF_ARMS`]) and
-/// `PUSH=`'s parts.
+/// arms its lines key by, the arms set only when given ([`OFF_ARMS`]),
+/// `PUSH=`'s parts and `EYES=`'s.
 struct MatchArms {
     one_sided: Vec<(&'static str, Arm)>,
     off: Vec<(Arm, SetFlag)>,
     /// [`push_parts`].
     push_parts: (bool, bool),
+    /// [`eyes_parts`].
+    eyes_parts: [Option<bool>; 6],
 }
 
 impl MatchArms {
@@ -1216,6 +1286,7 @@ impl MatchArms {
                 .filter_map(|(k, set)| Some((given(k)?, set)))
                 .collect(),
             push_parts: push_parts(&value),
+            eyes_parts: eyes_parts(&value),
         }
     }
 
@@ -1235,17 +1306,22 @@ impl MatchArms {
 
     /// The arms given on `bots`, each bot by its side (its team, in `dm`
     /// its slot). An unset arm leaves every bot's default. With any of
-    /// them given, every bot takes `PUSH=`'s parts too.
+    /// them given, every bot takes `PUSH=`'s parts too. The `EYES=` parts
+    /// given apply with or without an arm.
     fn apply<'a>(
         &self,
         bots: impl Iterator<Item = (&'a usize, &'a mut vcod_server::bots::Bot)>,
         dm: bool,
         seed: u64,
     ) {
-        if self.off.is_empty() {
+        if self.off.is_empty() && self.eyes_parts == [None; 6] {
             return;
         }
         for (slot, bot) in bots {
+            bot.eyes_parts = bot.eyes_parts.with(self.eyes_parts);
+            if self.off.is_empty() {
+                continue;
+            }
             let side = arm_side(&slot.to_string(), bot.team(), dm);
             for (arm, set) in &self.off {
                 set(bot, arm.on(side, seed));
@@ -1291,6 +1367,89 @@ struct SightBot {
     aimed: bool,
     /// Its brain's state (`Server::bot_still_why`), for [`SplitRow`].
     why: &'static str,
+    /// With `SIGHT_SPLIT`, what its cues point at, for [`SplitCue`].
+    cues: Option<SightCues>,
+}
+
+/// What a bot's cues point at this tick, for `SIGHT_SPLIT`: its target's
+/// chest, the board contacts it reads with each one's age in ms
+/// (`test_board_read`), where the enemy comes from (`test_enemy_from`) and
+/// what its post watches (`test_post_watched`).
+#[derive(Clone, Default)]
+struct SightCues {
+    target: Option<[f32; 3]>,
+    board: Vec<([f32; 3], i32)>,
+    enemy_from: Option<[f32; 3]>,
+    watched: Option<[f32; 3]>,
+}
+
+/// The stiller's side of an onset for the `split-cue` line: whether it
+/// fights another enemy, that one's range and whether it lies in the
+/// central view, and the flat angles between the mover's bearing and its
+/// freshest read board contact, its nearest one, `enemy_from` and its
+/// post's watch (`None` prints `-`).
+#[derive(Clone, Default, PartialEq, Debug)]
+struct SplitCue {
+    fight: bool,
+    target_range: Option<f32>,
+    target_central: Option<bool>,
+    board_fresh: Option<f32>,
+    board_best: Option<f32>,
+    from: Option<f32>,
+    way: Option<f32>,
+}
+
+impl SplitCue {
+    /// The stiller `st`'s cues at its onset with the mover `mv`.
+    fn of(st: &SightBot, mv: &SightBot) -> SplitCue {
+        let Some(c) = st.cues.as_ref() else {
+            return SplitCue::default();
+        };
+        let fight = st.target.is_some_and(|t| t != mv.slot);
+        let target = c.target.filter(|_| fight);
+        let off = |at: [f32; 3]| cue_angle(st.origin, mv.origin, at);
+        let fresh = (c.board.iter()).min_by_key(|(_, age)| *age);
+        SplitCue {
+            fight,
+            target_range: target.map(|t| glam::Vec3::from(t).distance(glam::Vec3::from(st.eye))),
+            target_central: target
+                .and_then(|t| off_view_at(st, t))
+                .map(|d| d <= vcod_server::bots::CENTRAL_DEG),
+            board_fresh: fresh.and_then(|(at, _)| off(*at)),
+            board_best: (c.board.iter())
+                .filter_map(|(at, _)| off(*at))
+                .min_by(f32::total_cmp),
+            from: c.enemy_from.and_then(off),
+            way: c.watched.and_then(off),
+        }
+    }
+
+    /// The line past its `{map} seed {n} {key}: ` head.
+    fn line(&self) -> String {
+        let deg = |d: Option<f32>| d.map_or("-".into(), |d| format!("{d:.0}"));
+        format!(
+            "split-cue fight {} target-range {} target-central {} board-fresh {} board-best {} from {} way {}",
+            u8::from(self.fight),
+            deg(self.target_range),
+            self.target_central
+                .map_or("-".into(), |c| u8::from(c).to_string()),
+            deg(self.board_fresh),
+            deg(self.board_best),
+            deg(self.from),
+            deg(self.way),
+        )
+    }
+}
+
+/// Degrees between the flat bearings from `from` to `mover` and to `cue`,
+/// 0 to 180; none when either lies straight above or below.
+fn cue_angle(from: [f32; 3], mover: [f32; 3], cue: [f32; 3]) -> Option<f32> {
+    let yaw = |p: [f32; 3]| {
+        let d = glam::Vec2::new(p[0] - from[0], p[1] - from[1]);
+        (d != glam::Vec2::ZERO).then(|| d.y.atan2(d.x).to_degrees())
+    };
+    let d = (yaw(cue)? - yaw(mover)?).rem_euclid(360.0);
+    Some(if d > 180.0 { 360.0 - d } else { d })
 }
 
 /// One onset with a stiller, for `SIGHT_SPLIT`: the still and the moving
@@ -1308,6 +1467,8 @@ struct SplitRow {
     range: f32,
     outcome: char,
     age: u32,
+    /// The stiller's cues, printed as the `split-cue` line after it.
+    cue: SplitCue,
 }
 
 /// One tally key's counts, printed as the `sight` line.
@@ -1453,6 +1614,7 @@ impl Onsets {
                 r.outcome,
                 r.age,
             );
+            println!("{map} seed {seed} {}: {}", r.key, r.cue.line());
         }
     }
 
@@ -1611,6 +1773,7 @@ impl Onsets {
                 range: dist,
                 outcome: 'N',
                 age: 0,
+                cue: SplitCue::of(st, mv),
             });
             self.split.len() - 1
         });
@@ -1693,13 +1856,18 @@ impl Onsets {
 /// Degrees between `me`'s view forward and the line from its eye to `to`'s
 /// chest; none when the two meet.
 fn off_view(me: &SightBot, to: &SightBot) -> Option<f32> {
+    off_view_at(me, to.chest)
+}
+
+/// [`off_view`] to the point `at`.
+fn off_view_at(me: &SightBot, at: [f32; 3]) -> Option<f32> {
     let [pitch, yaw, _] = me.view.map(f32::to_radians);
     let forward = glam::Vec3::new(
         pitch.cos() * yaw.cos(),
         pitch.cos() * yaw.sin(),
         -pitch.sin(),
     );
-    let want = glam::Vec3::from(to.chest) - glam::Vec3::from(me.eye);
+    let want = glam::Vec3::from(at) - glam::Vec3::from(me.eye);
     want.try_normalize()
         .map(|w| forward.dot(w).clamp(-1.0, 1.0).acos().to_degrees())
 }
@@ -2698,12 +2866,20 @@ impl TickStats {
         }
     }
 
+    /// The match's lines, under one stderr lock: matches beside each other
+    /// never interleave them, so a reader can take a block by its header.
     fn print(&self, map: &str, gametype: &str, seed: u64) {
+        use std::io::Write;
         let n = self.ms.len();
+        let mut err = std::io::stderr().lock();
         if self.insns {
-            eprintln!("tickstats {map} {gametype} seed {seed}: the ms columns are M insns");
+            let _ = writeln!(
+                err,
+                "tickstats {map} {gametype} seed {seed}: the ms columns are M insns"
+            );
         }
-        eprintln!(
+        let _ = writeln!(
+            err,
             "tickstats {map} {gametype} seed {seed}: ticks {n} p50 {:.2} p90 {:.2} p99 {:.2} max {:.1} ms (tick {}: {})",
             Self::pct(&self.ms, 0.5),
             Self::pct(&self.ms, 0.9),
@@ -2731,7 +2907,8 @@ impl TickStats {
         rows.sort_by(|a, b| b.1.total_cmp(&a.1));
         for (k, mean, [p50, p99, max]) in rows {
             if mean >= 0.01 || p99 >= 0.1 {
-                eprintln!(
+                let _ = writeln!(
+                    err,
                     "tickstats   {k:<28} mean {mean:6.3} p50 {p50:6.2} p99 {p99:6.2} max {max:6.1} ms"
                 );
             }
@@ -3968,6 +4145,12 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     }
     sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
     sv.load_scripts(fs.clone()).expect("load the scripts");
+    if crate::board_write() {
+        sv.test_board_always(true);
+    }
+    if crate::sight_split() {
+        sv.test_record_posts(true);
+    }
     // A map without the gametype's spawns: its `main` ran `AbortLevel`,
     // which sets `g_gametype` to `dm` and exits the level.
     let gametype = sv.script_cvar("g_gametype").unwrap_or_default();
@@ -4193,6 +4376,11 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // The quiet last stretch to a site, off until its flip.
             if given("QUIET") {
                 sv.test_bot_quiet(slot, quiet.on(team, seed));
+            }
+            // `EYES=`'s parts, each only where given.
+            let parts = eyes_parts(|k| knob(k).ok());
+            if parts != [None; 6] {
+                sv.test_bot_eyes_parts(slot, parts);
             }
             // The cover deal, the near-miss reaction, patrol and hearing
             // steps: on unless set.
@@ -4664,6 +4852,14 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     recall: sv.test_bot_recall(slot),
                     aimed: sv.test_bot_aimed(slot),
                     why: sv.bot_still_why(slot),
+                    cues: sight_split().then(|| SightCues {
+                        target: b.target.and_then(|t| Some(sv.test_sight_pose(t)?[1])),
+                        board: (sv.test_board_read(slot).into_iter())
+                            .map(|(at, _, age)| (at, age))
+                            .collect(),
+                        enemy_from: sv.test_enemy_from(slot),
+                        watched: sv.test_post_watched(slot),
+                    }),
                 });
             }
         }
@@ -6064,6 +6260,12 @@ mod cod2 {
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
+            if crate::board_write() {
+                sv.test_board_always(true);
+            }
+            if crate::sight_split() {
+                sv.test_record_posts(true);
+            }
             if restart > 0 && tick > 0 && tick % restart == 0 {
                 sv.core.console.push_back("map_restart".into());
             }
@@ -6278,6 +6480,14 @@ mod cod2 {
                             recall,
                             aimed: sv.test_bot_aimed(s),
                             why: objinfo.get(&s)?.4,
+                            cues: super::sight_split().then(|| super::SightCues {
+                                target: target.and_then(|t| Some(sv.test_sight_pose(t)?[1])),
+                                board: (sv.test_board_read(s).into_iter())
+                                    .map(|(at, _, age)| (at, age))
+                                    .collect(),
+                                enemy_from: sv.test_enemy_from(s),
+                                watched: sv.test_post_watched(s),
+                            }),
                         })
                     })
                     .collect();
@@ -7448,6 +7658,12 @@ mod cod4 {
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
+            if crate::board_write() {
+                sv.test_board_always(true);
+            }
+            if crate::sight_split() {
+                sv.test_record_posts(true);
+            }
             // The script's `map_restart` and `exitLevel` run off the
             // console, as `main.rs`'s loop drains it ahead of the frame.
             if leave.contains(&tick) {
@@ -7665,6 +7881,14 @@ mod cod4 {
                             recall,
                             aimed: sv.test_bot_aimed(s),
                             why: objinfo.get(&s)?.4,
+                            cues: super::sight_split().then(|| super::SightCues {
+                                target: target.and_then(|t| Some(sv.test_sight_pose(t)?[1])),
+                                board: (sv.test_board_read(s).into_iter())
+                                    .map(|(at, _, age)| (at, age))
+                                    .collect(),
+                                enemy_from: sv.test_enemy_from(s),
+                                watched: sv.test_post_watched(s),
+                            }),
                         })
                     })
                     .collect();
@@ -8267,6 +8491,7 @@ mod tests {
             recall: None,
             aimed: false,
             why: "",
+            cues: None,
         }
     }
 
@@ -9159,5 +9384,105 @@ mod sd_roles {
             counts(&r, "axis", "step-free"),
             "sd step-free owner 1 owner-calm 1 owner-site 1 fight 0 no-fight 1"
         );
+    }
+}
+
+#[cfg(test)]
+mod sight_split {
+    use super::{MatchArms, SightBot, SightCues, SplitCue, cue_angle, eyes_parts, parse_args};
+    use std::collections::BTreeMap;
+    use vcod_server::bots::Bot;
+
+    #[test]
+    fn the_eyes_part_knobs_parse_and_default_on() {
+        let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
+        for k in super::EYES_PARTS {
+            assert!(parse(&format!("{k}=0")).is_ok() && parse(&format!("{k}=1")).is_ok());
+            assert!(parse(&format!("{k}=all")).is_err(), "{k}");
+        }
+        assert!(parse("BOARD_WRITE=1").is_ok());
+        let given = eyes_parts(|k| (k == "EYES_LOOK").then(|| "0".into()));
+        assert_eq!(given, [None, None, None, None, Some(false), None]);
+        let p = Bot::new("axis", true, 1).eyes_parts.with(given);
+        assert!(!p.look);
+        assert!(p.spot && p.roll && p.sides && p.guard && p.switch);
+        assert_eq!(eyes_parts(|_| None), [None; 6]);
+    }
+
+    /// With only `EYES_LOOK=0`, no off arm: the look goes off and every
+    /// other part keeps the bot's own, as does the arm.
+    #[test]
+    fn the_eyes_parts_apply_only_where_given() {
+        let mut own = Bot::new("axis", true, 1);
+        (own.eyes_parts.spot, own.eyes_parts.guard) = (false, false);
+        let mut bots = BTreeMap::from([(1, own)]);
+        MatchArms::read(|k| (k == "EYES_LOOK").then(|| "0".into())).apply(
+            bots.iter_mut(),
+            false,
+            1,
+        );
+        let p = bots[&1].eyes_parts;
+        assert!(!p.look && !p.spot && !p.guard);
+        assert!(p.roll && p.sides && p.switch);
+        assert!(!bots[&1].eyes, "no arm given");
+    }
+
+    fn bot(slot: usize, at: [f32; 3], target: Option<usize>, cues: Option<SightCues>) -> SightBot {
+        SightBot {
+            slot,
+            team: "axis".into(),
+            key: "k".into(),
+            origin: at,
+            eye: [at[0], at[1], at[2] + 60.0],
+            chest: [at[0], at[1], at[2] + 40.0],
+            view: [0.0; 3],
+            near_obj: false,
+            reach: 0.0,
+            target,
+            recall: None,
+            aimed: false,
+            why: "",
+            cues,
+        }
+    }
+
+    /// A point `r` out from the origin at the yaw `deg`, `z` up.
+    fn polar(deg: f32, r: f32, z: f32) -> [f32; 3] {
+        let (s, c) = deg.to_radians().sin_cos();
+        [r * c, r * s, z]
+    }
+
+    #[test]
+    fn the_split_cue_line_keeps_its_format() {
+        let cues = SightCues {
+            target: Some([800.0, 0.0, 60.0]),
+            board: vec![
+                (polar(10.0, 900.0, 0.0), 900),
+                (polar(90.0, 500.0, 0.0), 100),
+            ],
+            enemy_from: None,
+            watched: Some(polar(-45.0, 300.0, 30.0)),
+        };
+        let st = bot(1, [0.0; 3], Some(5), Some(cues));
+        let mv = bot(2, [1000.0, 0.0, 0.0], None, None);
+        assert_eq!(
+            SplitCue::of(&st, &mv).line(),
+            "split-cue fight 1 target-range 800 target-central 1 board-fresh 90 board-best 10 from - way 45"
+        );
+        let idle = bot(1, [0.0; 3], None, Some(SightCues::default()));
+        assert_eq!(
+            SplitCue::of(&idle, &mv).line(),
+            "split-cue fight 0 target-range - target-central - board-fresh - board-best - from - way -"
+        );
+    }
+
+    #[test]
+    fn cue_angles_are_flat_and_folded() {
+        let mover = polar(0.0, 1000.0, 0.0);
+        let round = cue_angle([0.0; 3], mover, polar(200.0, 400.0, 900.0)).unwrap();
+        assert!((round - 160.0).abs() < 1e-3, "{round}");
+        let a = cue_angle([0.0; 3], polar(350.0, 10.0, 0.0), polar(20.0, 10.0, -50.0)).unwrap();
+        assert!((a - 30.0).abs() < 1e-3, "{a}");
+        assert_eq!(cue_angle([0.0; 3], mover, [0.0, 0.0, 300.0]), None);
     }
 }
