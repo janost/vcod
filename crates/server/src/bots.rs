@@ -33,6 +33,7 @@ mod vehicle;
 
 mod aim;
 mod eyes;
+pub use eyes::CENTRAL_DEG;
 pub(crate) mod retreat;
 mod skill;
 pub(crate) mod yell;
@@ -379,7 +380,11 @@ pub struct Bot {
     /// the view, and reacts later to a small one or a
     /// head alone ([`eyes::spot`], [`eyes::slow`]); off, every enemy in the
     /// sight cone is spotted at once. A `bot_match` arm, off by default.
+    /// Each of its parts acts only where [`Self::eyes_parts`] has it on
+    /// ([`Self::sees`]).
     pub eyes: bool,
+    /// [`Self::eyes`]'s parts, all on by default.
+    pub eyes_parts: eyes::Parts,
     /// With [`Self::eyes`], a walker's watch on the openings beside its
     /// path ([`eyes::Openings`]).
     openings: eyes::Openings,
@@ -816,6 +821,7 @@ impl Bot {
             steps: true,
             step_look: None,
             eyes: false,
+            eyes_parts: eyes::Parts::default(),
             openings: Default::default(),
             side_ahead: None,
             stood: false,
@@ -1013,6 +1019,11 @@ impl Bot {
             self.follow_seen = on;
             self.follow = on && !self.calls_unread;
         }
+    }
+
+    /// With [`Self::eyes`] on, whether its part `p` is on too.
+    pub(crate) fn sees(&self, p: eyes::Part) -> bool {
+        self.eyes && self.eyes_parts.has(p)
     }
 
     /// Reads its side's threat board ([`board::Board`]): the driver writes

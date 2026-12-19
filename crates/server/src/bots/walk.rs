@@ -1347,13 +1347,13 @@ impl Bot {
     }
 
     /// Whether the driver casts this tick's side rays ([`BotView::sides`]),
-    /// the one reader being [`Self::side_watch`]: with [`Bot::eyes`] on, for
+    /// the one reader being [`Self::side_watch`]: with [`Bot::eyes`]' sides on, for
     /// a walker at [`RECALL_PACE`] or more with no enemy and no recall look,
     /// on the slot's grid of [`eyes::SIDE_EVERY`] ticks once
     /// [`eyes::Openings::every`] have passed since the last probe
     /// ([`eyes::Openings::due`]). Two shot traces a probe.
     pub(crate) fn reads_sides(&self, view: &BotView, slot: usize) -> bool {
-        self.eyes
+        self.sees(eyes::Part::Sides)
             && self.walking
             && view.waypoint.is_some()
             && view.seat.is_none()
@@ -1519,7 +1519,7 @@ impl Bot {
                     || (!sprint_ahead(view)
                         && (self.step_look.is_some()
                             || view.step.is_some()
-                            || self.eyes
+                            || self.sees(eyes::Part::Sides)
                             || view.follow.is_some()
                             || (self.push
                                 && self.push_aim
@@ -1534,7 +1534,7 @@ impl Bot {
     /// the probe, if any, read against the last; in open ground the last
     /// seen enemy, else where the enemy comes from.
     fn side_watch(&mut self, view: &BotView) -> Option<f32> {
-        if !self.eyes {
+        if !self.sees(eyes::Part::Sides) {
             self.openings = Default::default();
             return None;
         }
