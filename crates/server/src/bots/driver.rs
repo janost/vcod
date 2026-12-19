@@ -3647,10 +3647,13 @@ fn brink_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
 
 /// The footwork's keys for the body in `slot` turned off a drop
 /// ([`super::fight::turn_off_drop`]), on the ticks they move it on the
-/// ground: one [`crate::nav::drop_ahead`] along their heading, and along
-/// the slide off a wall it meets square ([`crate::nav::wall_slide`]);
-/// more only at a drop. Any drop it reads, not only one that hurts
-/// (docs/dev/traps.md, "Bots").
+/// ground. Each probe is a [`crate::nav::wall_slide`] trace and a
+/// [`crate::nav::drop_ahead`] along the heading, and another along the
+/// slide off a wall met square. The keys' heading is probed every such
+/// tick, and the velocity's on every tick the body drifts off the keys'
+/// heading ([`super::fight::turn_off_drop`]); the other tries only at a
+/// drop. Any drop it reads, not only one that hurts (docs/dev/traps.md,
+/// "Bots").
 fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
     let Some((yaw, side)) =
         (w.driver().bots.get(&slot)).and_then(|b| Some((b.footwork_yaw()?, b.footwork_strafe())))

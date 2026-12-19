@@ -648,9 +648,11 @@ impl Bot {
 /// way (`side` when the keys hold none). With none clear the body stands.
 /// A body moving over [`BRAKE_PACE`] more than an octant off the keys'
 /// heading, at a drop along its `velocity`, brakes instead, the keys
-/// against it. The first heading probes on every such tick, the rest only
-/// at a drop. Closing in or strafing at an enemy below, bots ran off
-/// mp_ship's decks away from its ladder heads.
+/// against it. The keys' heading probes on every such tick, and so does
+/// the velocity's on every tick the body drifts over [`BRAKE_PACE`] more
+/// than an octant off it; the other tries probe only at a drop. Closing in
+/// or strafing at an enemy below, bots ran off mp_ship's decks away from
+/// its ladder heads.
 pub(crate) fn turn_off_drop(
     yaw: f32,
     (forward, right): (i8, i8),
