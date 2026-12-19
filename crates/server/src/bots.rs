@@ -282,8 +282,8 @@ pub enum Goal {
     Away([f32; 3]),
 }
 
-/// `bot_match`'s `STILL_BY`: each think records [`Bot::why`]; off, the
-/// think spends nothing on it.
+/// `bot_match`'s `STILL_BY`: each think records [`Bot::why`] and
+/// [`Bot::step_src`]; off, the think spends nothing on them.
 #[cfg(any(test, feature = "testing"))]
 pub static STILL_BY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -453,7 +453,8 @@ pub struct Bot {
     /// split of [`Self::unseen_ticks`].
     #[cfg(any(test, feature = "testing"))]
     since_fight: u32,
-    /// The last think against the quiet stretch's terms ([`StepSrc`]).
+    /// The last think against the quiet stretch's terms ([`StepSrc`]),
+    /// recorded only with [`STILL_BY`] on.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) step_src: StepSrc,
     /// The bot's client slot.
@@ -1489,7 +1490,7 @@ impl Bot {
         self.alive = living;
         self.fight_keys = self.fight_left.take() == Some((cmd.forward, cmd.right));
         #[cfg(any(test, feature = "testing"))]
-        {
+        if STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
             self.step_src = self.step_src_of(view, &cmd);
         }
         cmd

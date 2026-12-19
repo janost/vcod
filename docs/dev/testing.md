@@ -687,8 +687,8 @@ only yardstick.
   site before the plant, the defenders' median time in to the bomb), the
   counter lines `sd plant-guard`, `sd push`, `sd step-looks`, and `sd
   step-src`, `sd step-only` and `sd step-free` (the heard steps by what
-  held the attacker's quiet stretch shut, read as if `QUIET` were on) for
-  the attackers, and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd
+  held the attacker's quiet stretch shut, read as if `QUIET` were on;
+  `LOCKSTEP` on) for the attackers, and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd
   retake-go` and `sd planted-alive` (the defenders), and under `SIGHTS`
   an `sd bomb-line` share; `SdRoles` in the example defines each.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line

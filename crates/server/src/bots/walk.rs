@@ -5615,7 +5615,8 @@ mod tests {
                 bot.quiet = quiet;
                 set(&mut bot, &mut v);
                 let cmd = bot.think(&v);
-                let src = bot.step_src;
+                // What the think records under `STILL_BY`, read at its end.
+                let src = bot.step_src_of(&v, &cmd);
                 assert!(src.attacker, "{term:?}");
                 assert_eq!(src.first().map(|t| StepSrc::TERMS[t]), term, "{quiet}");
                 assert!(src.shut.is_power_of_two() || term.is_none(), "{term:?}");
@@ -5625,8 +5626,8 @@ mod tests {
         }
         let (mut bot, mut v) = quiet_walker();
         v.sd.as_mut().unwrap().role = ObjRole::Defend;
-        bot.think(&v);
-        assert_eq!(bot.step_src, StepSrc::default(), "a defender");
+        let cmd = bot.think(&v);
+        assert_eq!(bot.step_src_of(&v, &cmd), StepSrc::default(), "a defender");
     }
 
     /// A recall of a sound alone keeps the crouch; one of an enemy seen

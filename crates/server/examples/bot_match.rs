@@ -164,10 +164,11 @@
 //! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
 //! (the role off `game["attackers"]` at each round's end), the counter
 //! lines `sd plant-guard`, `sd push`, `sd step-looks`, `sd step-src`,
-//! `sd step-only` and `sd step-free` (the attacking key) and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd retake-go` and
-//! `sd planted-alive` (the defending key), and under `SIGHTS` an `sd
+//! `sd step-only` and `sd step-free` (the attacking key) and `sd retake`,
+//! `sd retake-frag`, `sd retake-why`, `sd retake-go` and `sd
+//! planted-alive` (the defending key), and under `SIGHTS` an `sd
 //! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
-//! brain's `why` need `LOCKSTEP` on.
+//! brain's `why` or its quiet stretch (`sd step-*`) need `LOCKSTEP` on.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
