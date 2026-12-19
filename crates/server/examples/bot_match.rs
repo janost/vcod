@@ -54,10 +54,10 @@
 //! (`COVER=` to `QUIET=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=`, `PLANT=`, `PUSH=`
-//! and `QUIET=` turn on rules that are off by default; `POSTS=`, `DUCK=`,
-//! `PATROL=`, `STEPS=` and `FOLLOW=` are on unless set to `none` (`FOLLOW=`
-//! is off on CoD4 unless set). `PUSH=`'s parts
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=`, `PLANT=` and
+//! `PUSH=` turn on rules that are off by default; `POSTS=`, `DUCK=`,
+//! `PATROL=`, `STEPS=`, `FOLLOW=` and `QUIET=` are on unless set to `none`
+//! (`FOLLOW=` is off on CoD4 unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
 //! alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
 //! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
@@ -450,9 +450,9 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ),
     (
         "QUIET",
-        "off",
+        "all",
         Kind::Arm,
-        "S&D attackers crouch the last stretch to a site, with no step sound; off unless set",
+        "S&D attackers crouch the last stretch to a site, with no step sound",
     ),
     (
         "PUSH_ENTRY",
@@ -1220,8 +1220,8 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms set only when given (`EYES=`, `RETAKE=`, `PLANT=`, `PUSH=` and
-/// `QUIET=` off by default, `FOLLOW=` on but off on CoD4), and the brain flag each
+/// The arms set only when given (`EYES=`, `RETAKE=`, `PLANT=` and `PUSH=` off
+/// by default, `QUIET=` on, `FOLLOW=` on but off on CoD4), and the brain flag each
 /// sets on CoD2 and CoD4. CoD1 sets them through its test hooks.
 const OFF_ARMS: [(&str, SetFlag); 6] = [
     ("EYES", |b, on| b.eyes = on),
@@ -4358,7 +4358,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 let (entry, aim) = push_parts(|k| knob(k).ok());
                 sv.test_bot_push(slot, push.on(team, seed), entry, aim);
             }
-            // The quiet last stretch to a site, off until its flip.
+            // The quiet last stretch to a site, on unless set.
             if given("QUIET") {
                 sv.test_bot_quiet(slot, quiet.on(team, seed));
             }
@@ -8272,8 +8272,9 @@ mod tests {
         assert_eq!(round_winner([0, 0], [40, 40]), "draw", "a tied war");
     }
 
-    /// `STEPS=` and `FOLLOW=` are on unless set (a new brain hears steps
-    /// and follows) and `EYES=` off unless given. Given, CoD2's and CoD4's
+    /// `STEPS=`, `FOLLOW=` and `QUIET=` are on unless set (a new brain
+    /// hears steps, follows and walks in quietly) and `EYES=` off unless
+    /// given. Given, CoD2's and CoD4's
     /// bots take `EYES=` and `FOLLOW=` by side: `alt` takes axis on an odd
     /// seed, and an even slot is allies' in `dm`.
     #[test]
@@ -8293,6 +8294,7 @@ mod tests {
         }
         assert!(Bot::new("axis", true, 1).steps, "steps on by default");
         assert!(Bot::new("axis", true, 1).follow, "follow on by default");
+        assert!(Bot::new("axis", true, 1).quiet, "quiet on by default");
         // CoD1: the arm `Opts::arms` holds, applied once given.
         let all = Arm::given(Some("all")).unwrap();
         assert!(["axis", "allies", "none"].iter().all(|t| all.on(t, 1)));
@@ -9077,13 +9079,14 @@ mod sd_roles {
     }
 
     #[test]
-    fn the_new_arms_parse_and_default_off() {
+    fn the_new_arms_parse_and_take_their_defaults() {
         use super::{ARMS, FEATURES, KNOBS, parse_args};
         let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
         for k in ["RETAKE", "PLANT", "PUSH", "QUIET"] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
-            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == "off"), "{k}");
+            let on = if k == "QUIET" { "all" } else { "off" };
+            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == on), "{k}");
             for v in ["all", "none", "axis", "allies", "alt", "0", "1"] {
                 assert!(parse(&format!("{k}={v}")).is_ok(), "{k}={v}");
             }

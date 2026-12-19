@@ -379,7 +379,8 @@ Game:
 - Guards patrol covered posts round an objective and glance at the other
   ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - They hear enemies running near them and turn toward them. Walking,
-  crouching and prone are silent.
+  crouching and prone are silent. S&D attackers often crouch the last
+  stretch to a site so the defenders hear no step.
 - A player's "Follow me" (V menu) gets a "Yes sir" and one or two bots
   that walk behind him and watch his back (`vc_bot_follow`).
 - They fight from low walls and corners, vary their peeks, hunt a lost

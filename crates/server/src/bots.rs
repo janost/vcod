@@ -443,7 +443,7 @@ pub struct Bot {
     /// the look may go on through its own hand-back.
     preaim_turned: bool,
     /// Crosses the last stretch to a site crouched, with no step sound, in the lives [`Skill::quiet_in`] picks
-    /// ([`Bot::quiet_stretch`]). A `bot_match` arm, off by default.
+    /// ([`Bot::quiet_stretch`]). A `bot_match` arm, on by default.
     pub quiet: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
@@ -848,7 +848,7 @@ impl Bot {
             push_entry: true,
             push_aim: true,
             entry_held: 0,
-            quiet: false,
+            quiet: true,
             quiet_life: false,
             lives: 0,
             since_fight: 0,
