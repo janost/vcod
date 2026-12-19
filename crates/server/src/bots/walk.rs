@@ -44,13 +44,13 @@ pub(super) struct Watch {
 const ROOM_WAIT_TICKS: u32 = 20;
 /// A pre-aim spot is tested on the slot's grid of this many ticks
 /// ([`Bot::reads_preaim`]).
-const PREAIM_EVERY: u32 = 5;
+const PREAIM_EVERY: u32 = 2;
 /// A pre-aim look holds a hash of the spot and the tick of these ticks,
 /// least and most ([`Bot::track_preaim`]).
-const PREAIM_HOLD_TICKS: (u32, u32) = (20, 40);
+const PREAIM_HOLD_TICKS: (u32, u32) = (40, 80);
 /// A pre-aim spot a probe found shut is skipped this many ticks, so the
 /// probe tests the next ([`Bot::reads_preaim`]).
-const PREAIM_SHUT_TICKS: u32 = 20;
+const PREAIM_SHUT_TICKS: u32 = 10;
 /// Salts the hold's draw apart from the other `posts::draw`s.
 const PREAIM_SALT: u32 = 0x7072_6561;
 /// A quiet life crosses this last stretch to its site crouched, units
@@ -5304,7 +5304,10 @@ mod tests {
             v.preaim_clear = None;
             bot.think(&v);
         }
-        assert_eq!(probed, [1, 6, 11, 16]);
+        let grid: Vec<u32> = (0..20)
+            .filter(|t| (t + 1 + PREAIM_SLOT as u32).is_multiple_of(PREAIM_EVERY))
+            .collect();
+        assert_eq!(probed, grid);
         let due = |bot: &Bot, v: &BotView| (0..5).any(|s| bot.reads_preaim(v, s).is_some());
         let (bot, v) = preaim_walker(1, PREAIM_SPOT);
         assert!(due(&bot, &v));
@@ -5505,7 +5508,7 @@ mod tests {
         let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
         v.preaim.push(second);
         let mut named = Vec::new();
-        for _ in 0..100 {
+        for _ in 0..2 * PREAIM_HOLD_TICKS.1 + 20 {
             v.preaim_clear = bot.reads_preaim(&v, PREAIM_SLOT).map(|s| (s, true));
             named.extend(v.preaim_clear.map(|c| c.0));
             let cmd = bot.think(&v);
@@ -5518,11 +5521,12 @@ mod tests {
             named[first_end + 1..].iter().all(|s| *s == second),
             "{named:?}"
         );
-        assert!(named.len() < 20, "nothing left to probe: {named:?}");
+        let probes = (2 * PREAIM_HOLD_TICKS.1 + 20).div_ceil(PREAIM_EVERY) as usize;
+        assert!(named.len() < probes, "nothing left to probe: {named:?}");
         let offs = offsets(&preaim_walk(&mut bot, &mut v, 10, |_| true));
         assert!(offs.iter().all(|o| *o == 0.0), "{offs:?}");
         let (mut again, mut w) = preaim_walker(1, PREAIM_SPOT);
-        preaim_walk(&mut again, &mut w, 60, |_| true);
+        preaim_walk(&mut again, &mut w, PREAIM_HOLD_TICKS.1 + 20, |_| true);
         assert_eq!(again.preaim_checked, [PREAIM_SPOT]);
         again.rearm();
         assert!(again.preaim_checked.is_empty(), "re-armed");
