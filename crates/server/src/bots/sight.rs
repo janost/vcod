@@ -842,7 +842,7 @@ mod tests {
     #[test]
     fn a_wary_bot_hunts_from_the_vantage_and_gives_up_sooner() {
         let (mut bot, mut v) = lost([500.0, 0.0, 104.0], [0.0; 3]);
-        assert_eq!(bot.hunt_query(), Some([500.0, 0.0, 104.0]));
+        assert_eq!(bot.hunt_query(&v), Some([500.0, 0.0, 104.0]));
         v.hunt = Some([400.0, 150.0, 64.0]);
         assert_eq!(bot.goal(&v), Goal::To([400.0, 150.0, 64.0]));
         let hunt = 70.min(bot.skill.memory_ticks);
@@ -854,8 +854,32 @@ mod tests {
         bot.think(&v);
         bot.think(&v);
         assert_eq!(bot.goal(&v), Goal::Roam, "hunted past its budget");
-        assert_eq!(bot.hunt_query(), None);
+        assert_eq!(bot.hunt_query(&v), None);
         assert!(bot.recall.is_some(), "the spot is still remembered");
+    }
+
+    /// A driver who lost a seen enemy drives for the enemy's spot, not a
+    /// vantage 160 to 480 off it: the route swung between the two each time
+    /// the enemy came back in sight.
+    #[test]
+    fn a_driver_hunts_the_spot_itself_not_a_vantage() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = driving(Default::default());
+        let spot = [1000.0, 0.0, 104.0];
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: spot,
+            eye: spot,
+            velocity: [0.0; 3],
+            slow: 0,
+        });
+        bot.think(&v);
+        v.enemy = None;
+        v.hunt = Some([700.0, 400.0, 64.0]);
+        assert_eq!(bot.hunt_query(&v), None);
+        assert_eq!(bot.goal(&v), Goal::To(spot));
+        v.seat.as_mut().unwrap().seat = 2;
+        assert_eq!(bot.hunt_query(&v), Some(spot), "a rider is no driver");
     }
 
     #[test]
