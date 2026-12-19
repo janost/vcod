@@ -6,7 +6,7 @@
 
 /// Off the view this far, degrees: the central view, where an enemy in the
 /// sight cone is spotted at once, unless the looker moves ([`spot`]).
-pub(crate) const CENTRAL_DEG: f32 = 40.0;
+pub const CENTRAL_DEG: f32 = 40.0;
 /// Nearer than this, units, an enemy anywhere in the sight cone is spotted
 /// at once.
 pub(crate) const NEAR_SPOT: f32 = 250.0;
@@ -32,6 +32,87 @@ const FAR_SIZE: f32 = 0.5;
 /// The most a small body or a head alone adds to the reaction, ticks.
 const SLOW_TICKS: f32 = 4.0;
 const HEAD_ONLY_TICKS: u8 = 4;
+
+/// The parts of [`super::Bot::eyes`], each acting only with the arm on
+/// ([`super::Bot::sees`]). `bot_match`'s `EYES_*` knobs set them one by one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parts {
+    /// Spotting by chance ([`spot`]) in `sight_enemy`.
+    pub spot: bool,
+    /// A moving looker's central view rolls ([`MOVING_PACE`]); off, the
+    /// looker reads still.
+    pub roll: bool,
+    /// A walker's watch on the openings beside its path ([`Openings`]).
+    pub sides: bool,
+    /// A guard round the objective watches a way in
+    /// ([`super::GuardPost::approach`]).
+    pub guard: bool,
+    /// Where a still bot looks: read by nothing yet.
+    pub look: bool,
+    /// A fight switching to a newcomer: read by nothing yet. With it on,
+    /// `Eyes::of` gives an aware looker its eyes even with `spot` off.
+    pub switch: bool,
+}
+
+impl Default for Parts {
+    fn default() -> Self {
+        Parts {
+            spot: true,
+            roll: true,
+            sides: true,
+            guard: true,
+            look: true,
+            switch: true,
+        }
+    }
+}
+
+/// One of [`Parts`], in its knobs' order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Spot,
+    Roll,
+    Sides,
+    Guard,
+    Look,
+    Switch,
+}
+
+impl Parts {
+    pub const NONE: Parts = Parts {
+        spot: false,
+        roll: false,
+        sides: false,
+        guard: false,
+        look: false,
+        switch: false,
+    };
+
+    pub fn has(&self, p: Part) -> bool {
+        match p {
+            Part::Spot => self.spot,
+            Part::Roll => self.roll,
+            Part::Sides => self.sides,
+            Part::Guard => self.guard,
+            Part::Look => self.look,
+            Part::Switch => self.switch,
+        }
+    }
+
+    /// These parts with each `Some` of `given` (in [`Part`]'s order) set,
+    /// the rest kept.
+    pub fn with(self, given: [Option<bool>; 6]) -> Parts {
+        let [spot, roll, sides, guard, look, switch] = given;
+        Parts {
+            spot: spot.unwrap_or(self.spot),
+            roll: roll.unwrap_or(self.roll),
+            sides: sides.unwrap_or(self.sides),
+            guard: guard.unwrap_or(self.guard),
+            look: look.unwrap_or(self.look),
+            switch: switch.unwrap_or(self.switch),
+        }
+    }
+}
 
 /// An enemy in the sight cone as a looker's eyes take it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -377,11 +458,43 @@ mod tests {
                     now: i * 100,
                     ahead: None,
                     pace,
+                    spot: true,
                 };
                 spot(c, s.fov_deg, e.base, e.draw(7), e.pace)
             })
             .count();
         hits as f32 / 10_000.0
+    }
+
+    #[test]
+    fn parts_default_on_and_none_is_off() {
+        let all = [
+            Part::Spot,
+            Part::Roll,
+            Part::Sides,
+            Part::Guard,
+            Part::Look,
+            Part::Switch,
+        ];
+        assert!(all.iter().all(|p| Parts::default().has(*p)));
+        assert!(all.iter().all(|p| !Parts::NONE.has(*p)));
+    }
+
+    #[test]
+    fn sees_needs_the_arm_and_the_part() {
+        let off = Bot::new("axis", true, 1);
+        assert_eq!(off.eyes_parts, Parts::default());
+        assert!(!off.sees(Part::Spot));
+        let on = Bot {
+            eyes: true,
+            eyes_parts: Parts {
+                look: false,
+                ..Parts::default()
+            },
+            ..Bot::new("axis", true, 1)
+        };
+        assert!(!on.sees(Part::Look));
+        assert!(on.sees(Part::Spot));
     }
 
     #[test]
@@ -524,6 +637,7 @@ mod tests {
                 now: 0,
                 ahead: None,
                 pace: 0.0,
+                spot: true,
             }),
         }
     }
@@ -598,6 +712,29 @@ mod tests {
         assert_eq!(picks(&moving(Some(3), None, 120.0), ahead), (200, 0));
         assert_eq!(picks(&moving(None, Some(3), 120.0), ahead), (200, 0));
         assert_eq!(picks(&moving(None, None, 360.0), ahead), (200, 0));
+    }
+
+    /// Eyes with only the switch part on roll for nothing: a far, still,
+    /// prone enemy at the edge of the view is picked on every refresh,
+    /// with no reaction stretch.
+    #[test]
+    fn a_switch_only_looker_spots_as_today() {
+        let bot = Bot {
+            eyes: true,
+            eyes_parts: Parts {
+                switch: true,
+                ..Parts::NONE
+            },
+            ..Bot::new("axis", true, 1)
+        };
+        let e = Eyes::of(Some(&bot), 0, 0, [190.0, 0.0, 0.0]).unwrap();
+        assert!(!e.spot && e.pace == 0.0);
+        let l = looker(None, None, 120.0);
+        let me = Looker {
+            eyes: l.eyes.map(|x| Eyes { spot: false, ..x }),
+            ..l
+        };
+        assert_eq!(picks(&me, prone(3)), (200, 0));
     }
 
     #[test]
