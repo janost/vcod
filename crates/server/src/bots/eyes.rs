@@ -47,7 +47,9 @@ pub struct Parts {
     /// A guard round the objective watches a way in
     /// ([`super::GuardPost::approach`]).
     pub guard: bool,
-    /// Where a still bot looks: read by nothing yet.
+    /// Where a still bot looks: for now its side's board is written in
+    /// every mode and [`super::BotView::contact`] filled, which nothing
+    /// reads yet.
     pub look: bool,
     /// A fight switching to a newcomer: read by nothing yet. With it on,
     /// `Eyes::of` gives an aware looker its eyes even with `spot` off.

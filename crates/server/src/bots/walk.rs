@@ -198,6 +198,20 @@ impl Bot {
         self.preaim_turned = false;
     }
 
+    /// The bot means to stay put: at its objective, on a bipod, holding
+    /// cover, held at the start, waiting on a frag ahead, held behind its
+    /// leader, or held at its way in for a teammate's entry. The wander's
+    /// `standing`, and the gate of a still bot's look ([`BotView::contact`]).
+    pub(crate) fn stands(&self, view: &BotView) -> bool {
+        self.objective_standing(view)
+            || view.deployed
+            || self.holding_cover(view)
+            || self.start_held(view)
+            || self.waits_on_frag(view)
+            || self.escort_holding(view)
+            || (self.entry_holds(view) && self.goal_any(view) == Goal::Hold)
+    }
+
     pub(super) fn think_wander(&mut self, view: &BotView, mut cmd: UserCmd) -> UserCmd {
         #[cfg(any(test, feature = "testing"))]
         {
@@ -275,17 +289,10 @@ impl Bot {
         // at its objective, or held by a link, means to stay put.
         self.lmg_rest = self.lmg_rest.saturating_sub(1);
         self.lmg_linger = self.lmg_linger.saturating_sub(1);
-        // A bipod down holds the body; it means to stay put.
-        let escort_holding = self.escort_holding(view);
-        // Held at its way in for a teammate's entry.
-        let entry_holding = self.entry_holds(view) && self.goal_any(view) == Goal::Hold;
-        let standing = self.objective_standing(view)
-            || view.deployed
-            || self.holding_cover(view)
-            || self.start_held(view)
-            || self.waits_on_frag(view)
-            || escort_holding
-            || entry_holding;
+        let standing = self.stands(view);
+        // Only the standing arm reads these two.
+        let escort_holding = standing && self.escort_holding(view);
+        let entry_holding = standing && self.entry_holds(view) && self.goal_any(view) == Goal::Hold;
         // On its post: it watches the objective, or its way in
         // ([`GuardPost::watched`]), and crouches where that hides it from
         // the ways in.

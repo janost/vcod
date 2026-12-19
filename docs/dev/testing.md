@@ -680,7 +680,8 @@ only yardstick.
   mover's bearing to the stiller's freshest and nearest read board
   contact, its `enemy_from` and its post's watch. `BOARD_WRITE=1` writes
   both sides' boards in every gametype, read or not, so the board cues
-  print where no `RETAKE=` or `PUSH=` bot reads one. `EYES_SPOT`,
+  print where no bot reads one (`RETAKE=` or `PUSH=` in S&D, a look
+  under `EYES_LOOK` in any mode). `EYES_SPOT`,
   `EYES_ROLL`, `EYES_SIDES`, `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH`
   (`0` or `1`) set one part of `EYES=` where given. A feature arm
   (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is

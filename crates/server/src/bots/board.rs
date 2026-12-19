@@ -34,6 +34,16 @@ impl ContactKind {
             ContactKind::Called => 10_000,
         }
     }
+
+    /// How much a still bot's look ([`Board::best`]) makes of the kind:
+    /// `Seen` and `Hurt` 3, `Called` and `Heard` 2, `Death` 1.
+    pub fn weight(self) -> u8 {
+        match self {
+            ContactKind::Seen | ContactKind::Hurt => 3,
+            ContactKind::Called | ContactKind::Heard => 2,
+            ContactKind::Death => 1,
+        }
+    }
 }
 
 /// One spot on a side's board.
@@ -59,10 +69,16 @@ pub const READ_DELAY_MS: (i32, i32) = (200, 1000);
 const CELL: f32 = 256.0;
 /// Salts the read delay apart from the other `posts::draw`s.
 const DELAY_SALT: u32 = 0x626f_6100;
+/// A still bot's look ([`Board::best`]) skips the contacts nearer than
+/// this to its feet, units: it stands on them.
+pub const LOOK_NEAR: f32 = 150.0;
+/// A still bot's look ([`Board::best`]) skips the contacts farther than
+/// this from its feet, units.
+pub const LOOK_REACH: f32 = 2000.0;
 
 /// What a write merges on: a `Seen` contact's enemy, any other's kind and
 /// cell.
-#[derive(PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Key {
     Enemy(usize),
     Cell(ContactKind, [i32; 3]),
@@ -76,6 +92,18 @@ impl Contact {
         }
     }
 
+    /// [`delay`]'s salt for the contact's key.
+    fn salt(key: Key) -> u32 {
+        let k = match key {
+            Key::Enemy(e) => e as u32,
+            Key::Cell(_, [x, y, z]) => (x as u32)
+                .wrapping_mul(0x9e37_79b1)
+                .wrapping_add((y as u32).wrapping_mul(0x85eb_ca77))
+                .wrapping_add((z as u32).wrapping_mul(0xc2b2_ae3d)),
+        };
+        DELAY_SALT ^ k
+    }
+
     /// Ms of life left at `now`.
     fn left(&self, now: i32) -> i32 {
         self.kind.life_ms() - now.wrapping_sub(self.ms)
@@ -87,15 +115,13 @@ impl Contact {
 /// and the contact's enemy or cell. A merge keeps both, so a contact
 /// written again every tick is still read once its delay is up.
 pub fn delay(reader: usize, c: &Contact) -> i32 {
-    let key = match c.key() {
-        Key::Enemy(e) => e as u32,
-        Key::Cell(_, [x, y, z]) => (x as u32)
-            .wrapping_mul(0x9e37_79b1)
-            .wrapping_add((y as u32).wrapping_mul(0x85eb_ca77))
-            .wrapping_add((z as u32).wrapping_mul(0xc2b2_ae3d)),
-    };
+    salted_delay(reader, c.since, Contact::salt(c.key()))
+}
+
+/// [`delay`] from the contact's first write and its key's salt.
+fn salted_delay(reader: usize, since: i32, salt: u32) -> i32 {
     let (lo, hi) = READ_DELAY_MS;
-    let d = super::posts::draw(reader, c.since as u32, DELAY_SALT ^ key);
+    let d = super::posts::draw(reader, since as u32, salt);
     lo + (d % (hi - lo + 1) as u64) as i32
 }
 
@@ -103,6 +129,9 @@ pub fn delay(reader: usize, c: &Contact) -> i32 {
 #[derive(Clone, Debug, Default)]
 pub struct Board {
     contacts: Vec<Contact>,
+    /// Each contact's key and [`delay`] salt, kept at its write: one entry
+    /// per contact, in its order.
+    keys: Vec<(Key, u32)>,
 }
 
 impl Board {
@@ -112,7 +141,8 @@ impl Board {
     /// board drops the contact with the least life left first.
     pub fn write(&mut self, c: Contact) {
         let key = c.key();
-        if let Some(old) = self.contacts.iter_mut().find(|o| o.key() == key) {
+        if let Some(i) = self.keys.iter().position(|k| k.0 == key) {
+            let old = &mut self.contacts[i];
             if c.ms.wrapping_sub(old.ms) >= 0 {
                 old.ms = c.ms;
                 old.at = c.at;
@@ -123,26 +153,56 @@ impl Board {
             && let Some(i) = (0..self.contacts.len()).min_by_key(|&i| self.contacts[i].left(c.ms))
         {
             self.contacts.remove(i);
+            self.keys.remove(i);
         }
         self.contacts.push(c);
+        self.keys.push((key, Contact::salt(key)));
     }
 
     /// Drops the contacts whose kind's life ran out since their last write.
     pub fn evict(&mut self, now: i32) {
+        let mut live = self.contacts.iter().map(|c| c.left(now) > 0);
+        self.keys.retain(|_| live.next() == Some(true));
         self.contacts.retain(|c| c.left(now) > 0);
     }
 
     /// The contacts `reader`, its feet at `at`, reads at `now`: those whose
     /// [`delay`] for it ran since their first write, within [`READ_RANGE`].
     pub fn read(&self, reader: usize, at: [f32; 3], now: i32) -> impl Iterator<Item = &Contact> {
-        self.contacts.iter().filter(move |c| {
-            now.wrapping_sub(c.since) >= delay(reader, c)
-                && dist_sq(at, c.at) <= READ_RANGE * READ_RANGE
-        })
+        (self.contacts.iter().zip(&self.keys))
+            .filter(move |(c, k)| {
+                dist_sq(at, c.at) <= READ_RANGE * READ_RANGE
+                    && now.wrapping_sub(c.since) >= salted_delay(reader, c.since, k.1)
+            })
+            .map(|(c, _)| c)
+    }
+
+    /// The contact a still bot `reader`, its feet at `at`, looks toward at
+    /// `now`: of those it [`Board::read`]s between [`LOOK_NEAR`] and
+    /// [`LOOK_REACH`] of its feet, the heaviest kind
+    /// ([`ContactKind::weight`]), then the newest write, then the first
+    /// written.
+    pub fn best(&self, reader: usize, at: [f32; 3], now: i32) -> Option<&Contact> {
+        let near = LOOK_NEAR * LOOK_NEAR..=LOOK_REACH * LOOK_REACH;
+        (self.read(reader, at, now))
+            .filter(|c| near.contains(&dist_sq(at, c.at)))
+            .fold(None, |best: Option<&Contact>, c| match best {
+                Some(b) if !Self::outranks(c, b) => Some(b),
+                _ => Some(c),
+            })
+    }
+
+    /// `c` weighs more than `b`, or as much and was written since.
+    fn outranks(c: &Contact, b: &Contact) -> bool {
+        match c.kind.weight().cmp(&b.kind.weight()) {
+            std::cmp::Ordering::Equal => c.ms.wrapping_sub(b.ms) > 0,
+            o => o.is_gt(),
+        }
     }
 
     pub fn clear(&mut self) {
         self.contacts.clear();
+        self.keys.clear();
     }
 
     /// Every contact, read or not, for the tests.
@@ -313,6 +373,67 @@ mod tests {
             })
             .count();
         assert!(differ >= 85, "{differ} of 100 pairs differ");
+    }
+
+    /// `best` takes the heaviest kind, then the newest write, then the
+    /// first written: a `Hurt` weighs as a `Seen`, a `Called` as a `Heard`.
+    #[test]
+    fn board_best_prefers_seen_then_newest() {
+        let now = 20_000;
+        let mut b = Board::default();
+        b.write(contact([0.0, 500.0, 0.0], Death, None, 3000));
+        b.write(contact([0.0, 900.0, 0.0], Heard, None, 2000));
+        b.write(contact([500.0, 0.0, 0.0], Seen, Some(1), 1000));
+        b.write(contact([0.0, -500.0, 0.0], Called, None, 2500));
+        assert_eq!(b.best(1, [0.0; 3], now).map(|c| c.kind), Some(Seen));
+        b.write(contact([-500.0, 0.0, 0.0], Seen, Some(2), 1500));
+        assert_eq!(
+            b.best(1, [0.0; 3], now).unwrap().enemy,
+            Some(2),
+            "the newer"
+        );
+        b.write(contact([-900.0, 0.0, 0.0], Hurt, None, 1500));
+        assert_eq!(
+            b.best(1, [0.0; 3], now).unwrap().enemy,
+            Some(2),
+            "a tie goes to the first written"
+        );
+        b.write(contact([-900.0, 0.0, 0.0], Hurt, None, 1600));
+        assert_eq!(b.best(1, [0.0; 3], now).map(|c| c.kind), Some(Hurt));
+    }
+
+    /// `best` skips a contact nearer than [`LOOK_NEAR`] or farther than
+    /// [`LOOK_REACH`], each edge kept.
+    #[test]
+    fn board_best_skips_contacts_under_150_and_past_reach() {
+        let best = |x: f32| {
+            let mut b = Board::default();
+            b.write(contact([x, 0.0, 0.0], Seen, Some(3), 0));
+            b.best(1, [0.0; 3], 5000).map(|c| c.at[0])
+        };
+        assert_eq!(best(LOOK_NEAR - 1.0), None);
+        assert_eq!(best(LOOK_NEAR), Some(LOOK_NEAR));
+        assert_eq!(best(LOOK_REACH), Some(LOOK_REACH));
+        assert_eq!(best(LOOK_REACH + 1.0), None);
+        let mut b = Board::default();
+        b.write(contact([100.0, 0.0, 0.0], Seen, Some(3), 0));
+        b.write(contact([2100.0, 0.0, 0.0], Seen, Some(4), 0));
+        b.write(contact([0.0, 800.0, 0.0], Death, None, 0));
+        assert_eq!(b.best(1, [0.0; 3], 5000).map(|c| c.kind), Some(Death));
+    }
+
+    /// `best` reads through [`Board::read`]: nothing before the reader's
+    /// delay, the contact from it on.
+    #[test]
+    fn board_best_reads_only_after_the_delay() {
+        for reader in 0..10 {
+            let mut b = Board::default();
+            let c = contact([600.0, 0.0, 0.0], Seen, Some(9), 4000);
+            b.write(c);
+            let d = delay(reader, &c);
+            assert_eq!(b.best(reader, [0.0; 3], 4000 + d - 1), None);
+            assert_eq!(b.best(reader, [0.0; 3], 4000 + d), Some(&c));
+        }
     }
 
     #[test]

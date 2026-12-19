@@ -2976,8 +2976,9 @@ mod tests {
     #[test]
     fn a_retake_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
-        assert!(!bot.reads_board());
+        assert!(!bot.reads_board_in(true));
         bot.retake = true;
-        assert!(bot.reads_board());
+        assert!(bot.reads_board_in(true));
+        assert!(!bot.reads_board_in(false), "in S&D only");
     }
 }
