@@ -469,7 +469,7 @@ pub struct Bot {
     /// The bot's client slot.
     pub(crate) slot: usize,
     /// Reads its side's board in the tests, with no behaviour that does
-    /// ([`Bot::reads_board`]).
+    /// ([`Bot::reads_board_in`]).
     #[cfg(test)]
     pub board_probe: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
@@ -1050,16 +1050,18 @@ impl Bot {
         self.eyes && self.eyes_parts.has(p)
     }
 
-    /// Reads its side's threat board ([`board::Board`]): the driver writes
-    /// a side's board only in S&D and while one of its bots does
-    /// (`driver::write_boards`). The retake prices its ways off it, and
-    /// the push takes the sightings by its site first ([`BotView::preaim`]).
-    pub(crate) fn reads_board(&self) -> bool {
+    /// Reads its side's threat board ([`board::Board`]) on a level that is
+    /// S&D or not (`sd`): the driver writes a side's board only while one
+    /// of its bots does (`driver::write_boards`). In S&D the retake prices
+    /// its ways off it, and the push takes the sightings by its site first
+    /// ([`BotView::preaim`]). In every mode a still bot's look reads it
+    /// ([`BotView::contact`]).
+    pub(crate) fn reads_board_in(&self, sd: bool) -> bool {
         #[cfg(test)]
         if self.board_probe {
             return true;
         }
-        self.retake || self.push
+        (sd && (self.retake || self.push)) || self.sees(eyes::Part::Look)
     }
 
     /// [`Self::attack_site`], with [`Self::push`] on.
@@ -3712,9 +3714,10 @@ mod tests {
     #[test]
     fn a_push_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
-        assert!(!bot.reads_board());
+        assert!(!bot.reads_board_in(true));
         bot.push = true;
-        assert!(bot.reads_board());
+        assert!(bot.reads_board_in(true));
+        assert!(!bot.reads_board_in(false), "in S&D only");
     }
 
     /// A pusher held at its way in stands there (`entry wait`), and turns
@@ -3895,7 +3898,7 @@ mod tests {
         let mut bare = dealt.clone();
         (bare.entry_hold, bare.preaim, bare.preaim_clear) = (None, Vec::new(), None);
         assert_eq!(off.goal(&dealt), today.goal(&bare));
-        assert!(!off.reads_board());
+        assert!(!off.reads_board_in(true));
         for tick in 0..40 {
             assert!((0..5).all(|s| off.reads_preaim(&dealt, s).is_none()));
             assert_eq!(off.reads_footing(&dealt), today.reads_footing(&bare));

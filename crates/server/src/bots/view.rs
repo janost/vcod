@@ -395,6 +395,10 @@ pub struct BotView {
     /// The other side hears steps: a human plays on it, or one of its bots
     /// has `Bot::steps` on (`driver::deal_hearing`).
     pub enemy_hears: bool,
+    /// For a playing bot whose look is on ([`Bot::sees`]), with no enemy
+    /// in sight, not linked and standing ([`Bot::stands`]): the contact on
+    /// its side's board it would look toward ([`super::board::Board::best`]).
+    pub contact: Option<super::board::Contact>,
 }
 
 /// An escort's part ([`BotView::follow`]), off the leader's feet, motion
