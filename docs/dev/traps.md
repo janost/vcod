@@ -636,7 +636,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   walk in looking at its objective and a corner's `walk_turn` still send
   fractional keys (the CoD4 section says why). A watch tick skips the plain
   run's `walk_turn`: under 22.5 off its keys are the plain run's (127, 0),
-  and the walk turned the view a second time at its own rate.
+  and the walk would turn the view a second time at its own rate. That
+  second turn only matters for a skill whose walk turns slower than a look
+  (`walk_turn_deg` under `turn_deg`); every preset turns the walk faster.
 - `Server::test_seed_rng` xors its seed into each later load's script seed
   (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
   bot tally draws its own spawns. A call after the load reseeds `rand()`
