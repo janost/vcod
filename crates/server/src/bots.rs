@@ -442,8 +442,9 @@ pub struct Bot {
     /// The pre-aim look turned the view last think, or its hand-back runs:
     /// the look may go on through its own hand-back.
     preaim_turned: bool,
-    /// Crosses the last stretch to a site crouched, with no step sound, in the lives [`Skill::quiet_in`] picks
-    /// ([`Bot::quiet_stretch`]). A `bot_match` arm, on by default.
+    /// Crosses the last stretch to a site crouched, with no step sound, in
+    /// the lives [`Skill::quiet_in`] picks ([`Bot::quiet_stretch`]). A
+    /// `bot_match` arm, on by default.
     pub quiet: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.

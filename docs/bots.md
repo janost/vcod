@@ -135,9 +135,9 @@ long it remembers a lost enemy, how far it hears and how wide it sees:
 - In S&D a higher level crosses the last stretch to a site quietly in
   more of its lives ([Team play](#team-play)): 60% at easy, 90% at
   normal, 95% at hard, every life at expert.
-- Otherwise the levels change only these numbers. Routes and objective
-  play are the same at every level: an expert is faster and sharper, not
-  smarter.
+- Otherwise the levels change only these numbers. Routes and the rest of
+  objective play are the same at every level: an expert is faster and
+  sharper, not smarter.
 - `vc_bot_skill` changes every bot without its own level at once,
   mid-fight included. To mix levels, give each `addbot` its own:
 

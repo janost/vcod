@@ -84,8 +84,8 @@ still missing against retail, and what vcod adds that retail never had.
 and `listbots` work in all four games. One driver runs them over a nav
 graph built from each game's own pmove; they join through the stock
 menus, play the objectives, patrol covered posts round them, fight, and
-hear running enemies and turn toward them; S&D attackers crouch the last
-stretch to a site so defenders hear no steps. On CoD1, UO and CoD2 they
+hear running enemies and turn toward them; S&D attackers often crouch
+the last stretch to a site so defenders hear no steps. On CoD1, UO and CoD2 they
 also yell the stock quick messages ("Grenade!", "Enemy down!") and
 answer a player's "Follow me" with one or two escorts. Their routes, cover
 and probes are worked out on up to four threads beside the server's own,
