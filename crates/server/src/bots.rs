@@ -604,6 +604,9 @@ pub struct Bot {
     fight_left: Option<(i8, i8)>,
     /// The keys the footwork left this tick, before `engage` moves on.
     footwork_left: Option<(i8, i8)>,
+    /// The strafe the footwork's spell takes this tick, halved on the
+    /// sights ([`Self::footwork_strafe`]).
+    footwork_side: i8,
     /// The view yaw the last think's keys run along when they are the
     /// footwork's own and move a body on the ground ([`Self::footwork_yaw`]).
     footwork_yaw: Option<f32>,
@@ -939,6 +942,7 @@ impl Bot {
             stuck: false,
             fight_left: None,
             footwork_left: None,
+            footwork_side: 0,
             footwork_yaw: None,
             fight_keys: false,
             forced: None,

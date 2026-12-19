@@ -585,6 +585,7 @@ impl Bot {
             700.0
         };
         let bolt = !view.automatic && view.fire_time_ms >= BOLT_MS;
+        self.footwork_side = if ads { self.strafe / 2 } else { self.strafe };
         cmd.forward = if dist > range {
             127
         } else if self.shuffle && bolt && dist < BACK_OFF_RANGE {
@@ -633,17 +634,18 @@ impl Bot {
         }
     }
 
-    /// The strafe of the footwork's spell, 127 or -127.
+    /// The strafe of the footwork's spell, 127 or -127, halved on the
+    /// sights as the footwork's own sighted strafe is.
     pub(crate) fn footwork_strafe(&self) -> i8 {
-        self.strafe
+        self.footwork_side
     }
 }
 
 /// The footwork's keys `(forward, right)` at view `yaw`, turned off a
 /// drop: `clear` says whether a flat unit heading is free of one. The keys
 /// stand if their own heading is clear; else the strafe turns the other
-/// way, then a strafe alone either way (`side` when the keys hold none)
-/// lets the close-in or back-off go. With none clear the body stands. The
+/// way, then the close-in or back-off alone, then a strafe alone either
+/// way (`side` when the keys hold none). With none clear the body stands. The
 /// first heading probes on every such tick, the rest only at a drop.
 /// Closing in or strafing at an enemy below, bots ran off mp_ship's decks
 /// away from its ladder heads.
@@ -654,7 +656,13 @@ pub(crate) fn turn_off_drop(
     mut clear: impl FnMut([f32; 2]) -> bool,
 ) -> (i8, i8) {
     let side = if right != 0 { right } else { side };
-    let tries = [(forward, right), (forward, -right), (0, side), (0, -side)];
+    let tries = [
+        (forward, right),
+        (forward, -right),
+        (forward, 0),
+        (0, side),
+        (0, -side),
+    ];
     for (i, &keys) in tries.iter().enumerate() {
         if keys == (0, 0) || tries[..i].contains(&keys) {
             continue;
@@ -1554,10 +1562,11 @@ mod tests {
         );
     }
 
-    /// Footwork keys that would step off a drop turn rather than stop: the close-in gives way to a strafe, a strafe at the drop
-    /// flips and keeps the flip for its spell, and only a drop every way
-    /// stands the body. A clear heading costs one probe; the walk's keys
-    /// are never felt.
+    /// Footwork keys that would step off a drop turn rather than stop: a
+    /// strafe at the drop flips and keeps the flip for its spell, a
+    /// diagonal gives way to the close-in alone, the close-in to a strafe
+    /// (halved on the sights), and only a drop every way stands the body.
+    /// A clear heading costs one probe; the walk's keys are never felt.
     #[test]
     fn footwork_turns_off_a_drop_rather_than_standing() {
         // At yaw 0, `right` 127 steps south and -127 north.
@@ -1567,6 +1576,9 @@ mod tests {
         assert_eq!(turn_off_drop(0.0, (127, -127), 127, east), (0, -127));
         assert_eq!(turn_off_drop(0.0, (0, -127), 127, north), (0, 127));
         assert_eq!(turn_off_drop(0.0, (0, 127), 127, |_| false), (0, 0));
+        // A plank east-west: both diagonals drop, the close-in alone not.
+        let plank = |[_, y]: [f32; 2]| y.abs() < 0.3;
+        assert_eq!(turn_off_drop(0.0, (127, 127), 127, plank), (127, 0));
         let mut felt = 0;
         let clear = |_| {
             felt += 1;
@@ -1586,6 +1598,8 @@ mod tests {
                 continue;
             };
             let side = bot.footwork_strafe();
+            let sights = cmd.buttons & BUTTON_ADS != 0;
+            assert_eq!(side.abs(), if sights { 63 } else { 127 });
             let keys = turn_off_drop(yaw, (cmd.forward, cmd.right), side, east);
             bot.footwork_turned(keys.1);
             assert!(keys.0 <= 0, "closed in at the drop");
