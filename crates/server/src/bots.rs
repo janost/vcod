@@ -43,6 +43,8 @@ mod fight;
 mod grenade;
 pub(crate) mod gun;
 mod menus;
+#[cfg(any(test, feature = "testing"))]
+mod obj_probe;
 mod objective;
 #[cfg(any(test, feature = "testing"))]
 mod sd_probe;
@@ -62,6 +64,8 @@ pub(crate) use grenade::{
 use grenade::{GRENADE_MIN, GRENADE_RANGE, ProbedLob, Stage, ThrowFor};
 use menus::WEAPON_MENUS;
 pub(crate) use menus::{WEAPON_MENUS_UO, WeaponMenu, menu_weapons};
+#[cfg(any(test, feature = "testing"))]
+pub use obj_probe::ObjProbe;
 pub(crate) use objective::{
     BAS_HIT_MS, GuardHold, PICKUP_SIDES, RADIO_HEIGHT, RADIO_HEIGHT_COD2, RADIO_MARGIN,
     inside_site, pickup_side,
