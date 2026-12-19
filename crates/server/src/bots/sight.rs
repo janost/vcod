@@ -858,9 +858,9 @@ mod tests {
         assert!(bot.recall.is_some(), "the spot is still remembered");
     }
 
-    /// A tank driver who lost a seen enemy drives for the enemy's spot, not
-    /// a vantage over it: one lying 400 off swung the route between the two
-    /// each time the enemy came back in sight.
+    /// A driver who lost a seen enemy drives for the enemy's spot, not a
+    /// vantage 160 to 480 off it: the route swung between the two each time
+    /// the enemy came back in sight.
     #[test]
     fn a_driver_hunts_the_spot_itself_not_a_vantage() {
         let mut bot = Bot::new("allies", true, 1);

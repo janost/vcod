@@ -83,10 +83,7 @@ impl Bot {
         }
     }
 
-    /// A wary bot on foot hunts from a vantage. A driver heads for the spot
-    /// itself: a vantage is a walker's node off to the side, 400 units and
-    /// more from the spot, and a tank whose enemy came in and out of sight
-    /// swung its route between the two every 200-400 ms.
+    /// A wary bot on foot hunts from a vantage; a vehicle driver (seat 1) heads for the spot itself.
     fn hunts_vantage(&self, view: &BotView) -> bool {
         self.wary && !view.seat.is_some_and(|s| s.seat == 1)
     }

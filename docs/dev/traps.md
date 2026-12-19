@@ -1470,10 +1470,10 @@ otherwise.
   rungs (`Bot::retunes`): a goal moved past `RETARGET` plans the route
   again, and two fights shooting in turns swung a tank's route between
   them every tick or two, its keys flipping against a wall.
-- A driver hunts a lost enemy's spot itself, never the vantage over it
-  (`Bot::hunts_vantage`): the vantage is a walker's node 160 to 480
-  across from the spot, and an enemy coming in and out of sight swung a
-  tank's goal between him and it, past `RETARGET` each way.
+- A vehicle driver hunts a lost enemy's spot itself, never the vantage
+  over it (`Bot::hunts_vantage`): the vantage is a walker's node 160 to
+  480 across from the spot, and an enemy coming in and out of sight
+  swung a driver's goal between him and it, past `RETARGET` each way.
 - A hull passes its route's nodes from 110 (`PASS`), out of a body's
   64-unit `arrived`: a driver is at its goal when the drive route runs
   out, never by `arrived`. A rider's counters (`Rider`) carry across a
