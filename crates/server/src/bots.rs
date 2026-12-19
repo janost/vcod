@@ -90,6 +90,8 @@ pub use view::{
     DomFlagView, DomView, EnemyView, FollowView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb,
     Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, SdView, SiteView, UoView,
 };
+#[cfg(any(test, feature = "testing"))]
+pub use walk::StepSrc;
 #[cfg(test)]
 pub(crate) use walk::along_face;
 pub use walk::{BACK_DOWN_HEIGHT, HAZARD_LOOK, octant};
@@ -447,6 +449,13 @@ pub struct Bot {
     /// Ticks with no enemy in view, no hit and no seen enemy remembered (a
     /// heard spot does not count), this life.
     unseen_ticks: u32,
+    /// Ticks with no enemy in view and no hit, this life: `sd step-src`'s
+    /// split of [`Self::unseen_ticks`].
+    #[cfg(any(test, feature = "testing"))]
+    since_fight: u32,
+    /// The last think against the quiet stretch's terms ([`StepSrc`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) step_src: StepSrc,
     /// The bot's client slot.
     pub(crate) slot: usize,
     /// Reads its side's board in the tests, with no behaviour that does
@@ -829,6 +838,10 @@ impl Bot {
             quiet_life: false,
             lives: 0,
             unseen_ticks: 0,
+            #[cfg(any(test, feature = "testing"))]
+            since_fight: 0,
+            #[cfg(any(test, feature = "testing"))]
+            step_src: StepSrc::default(),
             slot: 0,
             preaim: None,
             preaim_checked: Vec::new(),
@@ -1379,6 +1392,10 @@ impl Bot {
         self.preaim_turned = false;
         self.quiet_life = false;
         self.unseen_ticks = 0;
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.since_fight = 0;
+        }
         // A new life's view is the spawn's: nothing to hand back.
         self.view_owned = false;
         self.handing_back = false;
@@ -1428,6 +1445,14 @@ impl Bot {
         } else {
             self.unseen_ticks.saturating_add(1)
         };
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.since_fight = if view.enemy.is_some() || view.hurt.is_some() {
+                0
+            } else {
+                self.since_fight.saturating_add(1)
+            };
+        }
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
@@ -1463,6 +1488,10 @@ impl Bot {
         }
         self.alive = living;
         self.fight_keys = self.fight_left.take() == Some((cmd.forward, cmd.right));
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.step_src = self.step_src_of(view, &cmd);
+        }
         cmd
     }
 
