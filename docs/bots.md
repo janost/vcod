@@ -280,10 +280,15 @@ Guards do not stand still for long: each holds a post for a few seconds,
 walks on to the next post along the same way in, and glances at the
 other ways in and behind it. Spare guards walk a circuit of the posts.
 
-In S&D, with a bomb planted, time on the fuse and three or more
-defenders alive, the defenders retake it together over two ways in.
-Where a spot behind a way lies out of the attackers' sight, its men
-gather there for a few seconds first. Then they go in a moment apart,
+In S&D, while one attacker plants, his teammates watch the ways the
+defenders come back by. After the plant one stays at the bomb and the
+rest watch those ways; with three guards or more, one of them keeps a
+line to the bomb from a distance.
+
+With a bomb planted, time on the fuse and three or more defenders
+alive, the defenders retake it together over two ways in. Where a spot
+behind a way lies out of the attackers' sight, its men gather there for
+a few seconds first. Then they go in a moment apart,
 the defuser behind the first man in. With little time left they rush.
 
 A player who picks "Follow me" from the `V` menu gets a "Yes sir" and
