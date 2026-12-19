@@ -2298,16 +2298,18 @@ fn pass<W: BotWorld>(w: &mut W) {
         drop(p);
         drop(probing);
         let _p = crate::tick_profile::phase("bots/think");
-        let Some((cmd, kill, yell, cycle, held)) = w.driver_mut().bots.get_mut(&slot).map(|bot| {
-            let cmd = bot.think(&view);
-            (
-                cmd,
-                bot.take_kill(),
-                bot.take_yell(),
-                bot.take_seat_change(),
-                bot.held(),
-            )
-        }) else {
+        let Some((mut cmd, kill, yell, cycle, held)) =
+            w.driver_mut().bots.get_mut(&slot).map(|bot| {
+                let cmd = bot.think(&view);
+                (
+                    cmd,
+                    bot.take_kill(),
+                    bot.take_yell(),
+                    bot.take_seat_change(),
+                    bot.held(),
+                )
+            })
+        else {
             continue;
         };
         if let Some(why) = kill.filter(|_| !w.keeps_alive(slot)) {
@@ -2320,6 +2322,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         }
         replies.extend(cycle.map(|c| (slot, c.to_string())));
         yells.extend(yell.map(|y| (slot, y)));
+        turn_footwork(w, slot, &mut cmd);
         if let Some(cmd) = w.cmd(slot, cmd, &view) {
             moves.push((slot, cmd, (view.on_ladder && !view.on_ground) || held));
         }
@@ -3564,6 +3567,37 @@ fn brink_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
     }
     let creases = &mut w.driver().creases.borrow_mut();
     drops(&world.collision, body.origin, &mut **creases).map(|d| d.is_some_and(|d| d > hurts))
+}
+
+/// The footwork's keys for the body in `slot` turned off a drop that hurts
+/// ([`super::fight::turn_off_drop`]), on the ticks they move it on the
+/// ground: one [`crate::nav::drop_ahead`] along their heading, more only at
+/// a drop.
+fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
+    let Some((yaw, side)) =
+        (w.driver().bots.get(&slot)).and_then(|b| Some((b.footwork_yaw()?, b.footwork_strafe())))
+    else {
+        return;
+    };
+    let (Some(body), Some(world)) = (w.body(slot), w.world()) else {
+        return;
+    };
+    let _p = crate::tick_profile::phase("probes/footwork");
+    let hurts = crate::nav::falls().min;
+    let keys = (cmd.forward, cmd.right);
+    let turned = super::fight::turn_off_drop(yaw, keys, side, |[x, y]| {
+        let creases = &mut w.driver().creases.borrow_mut();
+        let dir = Vec3::new(x, y, 0.0);
+        let look = super::HAZARD_LOOK;
+        crate::nav::drop_ahead(&world.collision, body.origin, dir, look, &mut **creases)
+            .is_none_or(|d| d <= hurts)
+    });
+    if turned != keys {
+        (cmd.forward, cmd.right) = turned;
+        if let Some(b) = w.driver_mut().bots.get_mut(&slot) {
+            b.footwork_turned(turned.1);
+        }
+    }
 }
 
 /// [`drop_probe`]'s eight drops from `feet`.

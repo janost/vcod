@@ -390,6 +390,7 @@ impl Bot {
         let ready = (!ads || view.ads_frac >= 1.0 || rising) && view.eye_settled;
         self.trigger(view, dist, off, cone, ready, cmd);
         self.footwork(view, dist, ads, cmd);
+        self.footwork_left = Some((cmd.forward, cmd.right));
         // A teammate held up behind the bot: step to the give way's spot,
         // fighting on, and hold there.
         if let Some(p) = view.give_way {
@@ -617,6 +618,62 @@ impl Bot {
             cmd.up = -127;
         }
     }
+
+    /// The view yaw the last think's keys run along when they are the
+    /// footwork's own and move a body on the ground off a ladder: the
+    /// ticks [`turn_off_drop`] feels.
+    pub(crate) fn footwork_yaw(&self) -> Option<f32> {
+        self.footwork_yaw
+    }
+
+    /// The footwork's spell keeps the strafe [`turn_off_drop`] turned to.
+    pub(crate) fn footwork_turned(&mut self, right: i8) {
+        if right != 0 {
+            self.strafe = if right > 0 { 127 } else { -127 };
+        }
+    }
+
+    /// The strafe of the footwork's spell, 127 or -127.
+    pub(crate) fn footwork_strafe(&self) -> i8 {
+        self.strafe
+    }
+}
+
+/// The footwork's keys `(forward, right)` at view `yaw`, turned off a
+/// drop that hurts: `clear` says whether a flat unit heading is free of
+/// one. The keys stand if their own heading is clear; else the strafe
+/// turns the other way, then a strafe alone either way (`side` when the
+/// keys hold none) lets the close-in or back-off go. With none clear the
+/// body stands. The first heading probes on every such tick, the rest
+/// only at a drop. Closing in or strafing at an enemy below, bots ran off
+/// mp_ship's decks away from its ladder heads.
+pub(crate) fn turn_off_drop(
+    yaw: f32,
+    (forward, right): (i8, i8),
+    side: i8,
+    mut clear: impl FnMut([f32; 2]) -> bool,
+) -> (i8, i8) {
+    let side = if right != 0 { right } else { side };
+    let tries = [(forward, right), (forward, -right), (0, side), (0, -side)];
+    for (i, &keys) in tries.iter().enumerate() {
+        if keys == (0, 0) || tries[..i].contains(&keys) {
+            continue;
+        }
+        let h = key_heading(yaw, keys.0, keys.1).to_radians();
+        if clear([h.cos(), h.sin()]) {
+            return keys;
+        }
+    }
+    (0, 0)
+}
+
+/// The world heading in degrees that `forward` and `right` move a body
+/// whose view is at `yaw`.
+fn key_heading(yaw: f32, forward: i8, right: i8) -> f32 {
+    let (s, c) = yaw.to_radians().sin_cos();
+    let (f, r) = (f32::from(forward), f32::from(right));
+    // `right` moves along (sin, -cos) of the yaw (`AngleVectors`).
+    (f * s - r * c).atan2(f * c + r * s).to_degrees()
 }
 
 /// The last keys, whatever set them (footwork, cover, a give way, retreat,
@@ -649,10 +706,7 @@ pub(super) fn keep_off_brink(view: &BotView, yaw: f32, cmd: &mut UserCmd) {
     if cmd.forward == 0 && cmd.right == 0 {
         return;
     }
-    let (s, c) = yaw.to_radians().sin_cos();
-    let (f, r) = (f32::from(cmd.forward), f32::from(cmd.right));
-    // `right` moves along (sin, -cos) of the yaw (`AngleVectors`).
-    let keyed = (f * s - r * c).atan2(f * c + r * s).to_degrees();
+    let keyed = key_heading(yaw, cmd.forward, cmd.right);
     let against = yaw_diff(keyed, going).abs() > 90.0;
     if toward(keyed) || (pace > 1.0 && toward(going) && !against) {
         cmd.forward = 0;
@@ -1498,6 +1552,59 @@ mod tests {
             keys(true).iter().all(|c| c.forward <= 0),
             "gave way off the head"
         );
+    }
+
+    /// Footwork keys that would step off a drop that hurts turn rather
+    /// than stop: the close-in gives way to a strafe, a strafe at the drop
+    /// flips and keeps the flip for its spell, and only a drop every way
+    /// stands the body. A clear heading costs one probe; the walk's keys
+    /// are never felt.
+    #[test]
+    fn footwork_turns_off_a_drop_rather_than_standing() {
+        // At yaw 0, `right` 127 steps south and -127 north.
+        let east = |[x, _]: [f32; 2]| x < 0.5;
+        let north = |[_, y]: [f32; 2]| y < 0.5;
+        assert_eq!(turn_off_drop(0.0, (127, 0), 127, east), (0, 127));
+        assert_eq!(turn_off_drop(0.0, (127, -127), 127, east), (0, -127));
+        assert_eq!(turn_off_drop(0.0, (0, -127), 127, north), (0, 127));
+        assert_eq!(turn_off_drop(0.0, (0, 127), 127, |_| false), (0, 0));
+        let mut felt = 0;
+        let clear = |_| {
+            felt += 1;
+            true
+        };
+        assert_eq!(turn_off_drop(0.0, (127, 0), 127, clear), (127, 0));
+        assert_eq!(felt, 1);
+
+        // Past the gun's range at an enemy east, a drop east: the body
+        // strafes along the lip, never closing in, never standing.
+        let (mut bot, mut v) = engaged(9);
+        v.enemy.as_mut().unwrap().origin = [1200.0, 0.0, 64.0];
+        let (mut moved, mut flips) = (0, 0);
+        for _ in 0..200 {
+            let cmd = bot.think(&v);
+            let Some(yaw) = bot.footwork_yaw() else {
+                continue;
+            };
+            let side = bot.footwork_strafe();
+            let keys = turn_off_drop(yaw, (cmd.forward, cmd.right), side, east);
+            bot.footwork_turned(keys.1);
+            assert!(keys.0 <= 0, "closed in at the drop");
+            assert_ne!(keys, (0, 0), "stood at the drop");
+            moved += 1;
+            flips += usize::from(keys.1 != cmd.right && cmd.right != 0);
+        }
+        assert!(moved > 100, "moved on {moved} ticks");
+        // A spell turned off the drop stays turned: one flip a spell at most.
+        assert!(flips < moved / 8, "{flips} flips over {moved} ticks");
+
+        // No enemy, a waypoint ahead: the walk's keys are not felt.
+        let (mut bot, mut v) = engaged(9);
+        v.enemy = None;
+        v.waypoint = Some([300.0, 0.0, 64.0]);
+        let cmd = bot.think(&v);
+        assert!(cmd.forward > 0, "never walked");
+        assert_eq!(bot.footwork_yaw(), None);
     }
 
     #[test]
