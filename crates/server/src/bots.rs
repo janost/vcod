@@ -33,6 +33,7 @@ mod vehicle;
 
 mod aim;
 mod eyes;
+pub use eyes::CENTRAL_DEG;
 pub(crate) mod retreat;
 mod skill;
 pub(crate) mod yell;
@@ -90,6 +91,8 @@ pub use view::{
     DomFlagView, DomView, EnemyView, FollowView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb,
     Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, SdView, SiteView, UoView,
 };
+#[cfg(any(test, feature = "testing"))]
+pub use walk::StepSrc;
 #[cfg(test)]
 pub(crate) use walk::along_face;
 pub use walk::{BACK_DOWN_HEIGHT, HAZARD_LOOK, octant};
@@ -280,8 +283,8 @@ pub enum Goal {
     Away([f32; 3]),
 }
 
-/// `bot_match`'s `STILL_BY`: each think records [`Bot::why`]; off, the
-/// think spends nothing on it.
+/// `bot_match`'s `STILL_BY`: each think records [`Bot::why`] and
+/// [`Bot::step_src`]; off, the think spends nothing on them.
 #[cfg(any(test, feature = "testing"))]
 pub static STILL_BY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -379,7 +382,11 @@ pub struct Bot {
     /// the view, and reacts later to a small one or a
     /// head alone ([`eyes::spot`], [`eyes::slow`]); off, every enemy in the
     /// sight cone is spotted at once. A `bot_match` arm, off by default.
+    /// Each of its parts acts only where [`Self::eyes_parts`] has it on
+    /// ([`Self::sees`]).
     pub eyes: bool,
+    /// [`Self::eyes`]'s parts, all on by default.
+    pub eyes_parts: eyes::Parts,
     /// With [`Self::eyes`], a walker's watch on the openings beside its
     /// path ([`eyes::Openings`]).
     openings: eyes::Openings,
@@ -447,6 +454,18 @@ pub struct Bot {
     /// Ticks with no enemy in view, no hit and no seen enemy remembered (a
     /// heard spot does not count), this life.
     unseen_ticks: u32,
+    /// Ticks with no enemy in view and no hit, this life: `sd step-src`'s
+    /// split of [`Self::unseen_ticks`].
+    #[cfg(any(test, feature = "testing"))]
+    since_fight: u32,
+    /// The last think against the quiet stretch's terms ([`StepSrc`]),
+    /// recorded only with [`STILL_BY`] on.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) step_src: StepSrc,
+    /// This think's [`Bot::gate_terms`] where the walk read its gate, with
+    /// [`STILL_BY`] on.
+    #[cfg(any(test, feature = "testing"))]
+    gate_read: Option<(Option<u16>, bool)>,
     /// The bot's client slot.
     pub(crate) slot: usize,
     /// Reads its side's board in the tests, with no behaviour that does
@@ -597,6 +616,14 @@ pub struct Bot {
     prone_ticks: u32,
     /// The keys `engage` left this tick, unless a clearing took them.
     fight_left: Option<(i8, i8)>,
+    /// The keys the footwork left this tick, before `engage` moves on.
+    footwork_left: Option<(i8, i8)>,
+    /// The strafe the footwork's spell takes this tick, halved on the
+    /// sights ([`Self::footwork_strafe`]).
+    footwork_side: i8,
+    /// The view yaw the last think's keys run along when they are the
+    /// footwork's own and move a body on the ground ([`Self::footwork_yaw`]).
+    footwork_yaw: Option<f32>,
     /// The last think sent the fight's keys ([`Self::keys_off`]).
     fight_keys: bool,
     grenade_cooldown: u32,
@@ -811,6 +838,7 @@ impl Bot {
             steps: true,
             step_look: None,
             eyes: false,
+            eyes_parts: eyes::Parts::default(),
             openings: Default::default(),
             side_ahead: None,
             stood: false,
@@ -829,6 +857,12 @@ impl Bot {
             quiet_life: false,
             lives: 0,
             unseen_ticks: 0,
+            #[cfg(any(test, feature = "testing"))]
+            since_fight: 0,
+            #[cfg(any(test, feature = "testing"))]
+            step_src: StepSrc::default(),
+            #[cfg(any(test, feature = "testing"))]
+            gate_read: None,
             slot: 0,
             preaim: None,
             preaim_checked: Vec::new(),
@@ -927,6 +961,9 @@ impl Bot {
             round_start: true,
             stuck: false,
             fight_left: None,
+            footwork_left: None,
+            footwork_side: 0,
+            footwork_yaw: None,
             fight_keys: false,
             forced: None,
             obj: Objective::default(),
@@ -1006,6 +1043,11 @@ impl Bot {
             self.follow_seen = on;
             self.follow = on && !self.calls_unread;
         }
+    }
+
+    /// With [`Self::eyes`] on, whether its part `p` is on too.
+    pub(crate) fn sees(&self, p: eyes::Part) -> bool {
+        self.eyes && self.eyes_parts.has(p)
     }
 
     /// Reads its side's threat board ([`board::Board`]): the driver writes
@@ -1379,6 +1421,10 @@ impl Bot {
         self.preaim_turned = false;
         self.quiet_life = false;
         self.unseen_ticks = 0;
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.since_fight = 0;
+        }
         // A new life's view is the spawn's: nothing to hand back.
         self.view_owned = false;
         self.handing_back = false;
@@ -1392,6 +1438,7 @@ impl Bot {
         #[cfg(any(test, feature = "testing"))]
         {
             self.aimed = false;
+            self.gate_read = None;
         }
         self.track_reach(view);
         self.track_heal(view);
@@ -1428,6 +1475,14 @@ impl Bot {
         } else {
             self.unseen_ticks.saturating_add(1)
         };
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.since_fight = if view.enemy.is_some() || view.hurt.is_some() {
+                0
+            } else {
+                self.since_fight.saturating_add(1)
+            };
+        }
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
@@ -1463,6 +1518,15 @@ impl Bot {
         }
         self.alive = living;
         self.fight_keys = self.fight_left.take() == Some((cmd.forward, cmd.right));
+        let footwork = self.footwork_left.take() == Some((cmd.forward, cmd.right));
+        let moves = cmd.forward != 0 || cmd.right != 0;
+        self.footwork_yaw =
+            (self.fight_keys && footwork && moves && view.on_ground && !view.on_ladder)
+                .then_some(yaw);
+        #[cfg(any(test, feature = "testing"))]
+        if STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
+            self.step_src = self.step_src_of(view, &cmd);
+        }
         cmd
     }
 
@@ -2737,7 +2801,7 @@ mod tests {
         assert_eq!(b.goal(&v), Goal::To([300.0, 200.0, 8.0]), "the launcher");
     }
 
-    fn driving(crowd: Crowd) -> BotView {
+    pub(super) fn driving(crowd: Crowd) -> BotView {
         let mut v = view();
         v.waypoint = Some([1000.0, 0.0, 64.0]);
         v.seat = Some(SeatView {

@@ -151,10 +151,26 @@ pub(crate) struct BotDriver {
     pub(crate) retakes: [Option<retake::Retake>; 2],
     /// The attackers' entries and pre-aim spots ([`deal_push`]).
     pub(crate) push: push::Push,
-    /// The last tick's steps and the clients then on a side, as
-    /// [`sense`] read them, for the tests ([`Self::test_heard_steps`]).
+    /// The last tick's steps, the clients then on a side, as [`sense`]
+    /// read them, and each step's source bot's last think against the quiet
+    /// stretch ([`Bot::step_src`]), for the tests ([`Self::test_heard_steps`]).
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) steps_seen: (Vec<Noise>, OnSide),
+    pub(crate) steps_seen: (Vec<Noise>, OnSide, Vec<super::StepSrc>),
+    /// `bot_match`'s `BOARD_WRITE=1`: both sides' boards are written in
+    /// every gametype, read or not ([`write_boards`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) board_always: bool,
+    /// The last written boards' clock and the clients then on a side, for
+    /// [`Self::test_board_read`].
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) board_seen: (i32, OnSide),
+    /// Per bot, the point its dealt post watched last tick
+    /// ([`super::GuardPost::watched`]), kept only with
+    /// [`Self::record_posts`] (`bot_match`'s `SIGHT_SPLIT`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) post_seen: BTreeMap<usize, [f32; 3]>,
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) record_posts: bool,
 }
 
 impl BotDriver {
@@ -188,16 +204,19 @@ impl BotDriver {
         }
     }
 
-    /// The steps (source, where) of the last tick the bots ran that some
-    /// bot with [`Bot::steps`] on the other side heard: in its range scaled
-    /// by its hearing, as [`super::heard_step`] reads one. Takes them, so a
-    /// tick the bots skip reads none.
+    /// The last tick's steps (source, where, [`super::StepSrc`]) an enemy
+    /// bot with [`Bot::steps`] heard, as [`super::heard_step`] reads one.
+    /// Takes them, so a tick the bots skip reads none.
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
-        let (steps, on_side) = std::mem::take(&mut self.steps_seen);
+    pub(crate) fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3], super::StepSrc)> {
+        let (steps, on_side, srcs) = std::mem::take(&mut self.steps_seen);
         let team = |s: usize| on_side.iter().find(|c| c.0 == s).map(|c| c.1);
-        (steps.into_iter())
-            .filter(|n| {
+        // `srcs` is empty with `STILL_BY` off.
+        let srcs = srcs
+            .into_iter()
+            .chain(std::iter::repeat(Default::default()));
+        (steps.into_iter().zip(srcs))
+            .filter(|(n, _)| {
                 on_side.iter().any(|&(s, t, at)| {
                     s != n.source
                         && !super::same_team(Some(t), team(n.source))
@@ -207,7 +226,27 @@ impl BotDriver {
                         })
                 })
             })
-            .map(|n| (n.source, n.at))
+            .map(|(n, src)| (n.source, n.at, src))
+            .collect()
+    }
+
+    /// The contacts `slot`'s bot reads on its side's board now
+    /// ([`Board::read`]), each with its age in ms since its last write;
+    /// none while the boards go unwritten.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_board_read(&self, slot: usize) -> Vec<([f32; 3], ContactKind, i32)> {
+        use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+        let (now, on_side) = &self.board_seen;
+        let Some(&(_, team, feet)) = on_side.iter().find(|c| c.0 == slot) else {
+            return Vec::new();
+        };
+        let board = match team {
+            TEAM_AXIS => &self.boards[0],
+            TEAM_ALLIES => &self.boards[1],
+            _ => return Vec::new(),
+        };
+        (board.read(slot, feet, *now))
+            .map(|c| (c.at, c.kind, now.wrapping_sub(c.ms)))
             .collect()
     }
 
@@ -316,6 +355,14 @@ impl BotDriver {
             push,
             #[cfg(any(test, feature = "testing"))]
                 steps_seen: _,
+            #[cfg(any(test, feature = "testing"))]
+                board_always: _,
+            #[cfg(any(test, feature = "testing"))]
+                board_seen: _,
+            #[cfg(any(test, feature = "testing"))]
+            post_seen,
+            #[cfg(any(test, feature = "testing"))]
+                record_posts: _,
         } = self;
         for h in re_holders.iter_mut().filter(|h| **h == Some(slot)) {
             *h = None;
@@ -335,6 +382,8 @@ impl BotDriver {
         push.forget(slot);
         #[cfg(any(test, feature = "testing"))]
         enemy_from_seen.remove(&slot);
+        #[cfg(any(test, feature = "testing"))]
+        post_seen.remove(&slot);
     }
 
     /// The graph is gone (a new map, a world built again): the walks, the
@@ -376,6 +425,10 @@ impl BotDriver {
             edge_stalls: old.edge_stalls,
             graph: old.graph,
             trials: old.trials,
+            #[cfg(any(test, feature = "testing"))]
+            board_always: old.board_always,
+            #[cfg(any(test, feature = "testing"))]
+            record_posts: old.record_posts,
             ..Default::default()
         };
         self.posts.tally = old.posts.tally;
@@ -1018,7 +1071,7 @@ fn deal_posts<W: BotWorld>(
                 cues: b.cues,
                 travel: b.travel && b.team_play,
                 hearing: b.skill.hearing,
-                eyes: b.eyes,
+                eyes: b.sees(super::eyes::Part::Guard),
                 plant: b.plant_watch,
             })
         })
@@ -2021,7 +2074,15 @@ fn pass<W: BotWorld>(w: &mut W) {
         .collect();
     #[cfg(any(test, feature = "testing"))]
     {
-        w.driver_mut().steps_seen = (steps.clone(), on_side.clone());
+        let bots = &w.driver().bots;
+        let srcs = if super::STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
+            (steps.iter())
+                .map(|n| bots.get(&n.source).map(|b| b.step_src).unwrap_or_default())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        w.driver_mut().steps_seen = (steps.clone(), on_side.clone(), srcs);
     }
     drop(head);
     let mut views: Vec<(usize, BotView)> = Vec::new();
@@ -2081,6 +2142,13 @@ fn pass<W: BotWorld>(w: &mut W) {
     deal_posts(w, &mut views, &teams, heard, &on_side);
     deal_push(w, &mut views, &teams);
     deal_hearing(&w.driver().bots, &mut views, &teams, &on_side);
+    #[cfg(any(test, feature = "testing"))]
+    if w.driver().record_posts {
+        let seen = (views.iter())
+            .filter_map(|(s, v)| Some((*s, v.guard_post?.watched())))
+            .collect();
+        w.driver_mut().post_seen = seen;
+    }
     // A `ctf` carrier's escorts, and the edges near the enemies his side
     // saw of late, which his plan pays more on.
     let danger = if views
@@ -2298,16 +2366,18 @@ fn pass<W: BotWorld>(w: &mut W) {
         drop(p);
         drop(probing);
         let _p = crate::tick_profile::phase("bots/think");
-        let Some((cmd, kill, yell, cycle, held)) = w.driver_mut().bots.get_mut(&slot).map(|bot| {
-            let cmd = bot.think(&view);
-            (
-                cmd,
-                bot.take_kill(),
-                bot.take_yell(),
-                bot.take_seat_change(),
-                bot.held(),
-            )
-        }) else {
+        let Some((mut cmd, kill, yell, cycle, held)) =
+            w.driver_mut().bots.get_mut(&slot).map(|bot| {
+                let cmd = bot.think(&view);
+                (
+                    cmd,
+                    bot.take_kill(),
+                    bot.take_yell(),
+                    bot.take_seat_change(),
+                    bot.held(),
+                )
+            })
+        else {
             continue;
         };
         if let Some(why) = kill.filter(|_| !w.keeps_alive(slot)) {
@@ -2320,6 +2390,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         }
         replies.extend(cycle.map(|c| (slot, c.to_string())));
         yells.extend(yell.map(|y| (slot, y)));
+        turn_footwork(w, slot, &mut cmd);
         if let Some(cmd) = w.cmd(slot, cmd, &view) {
             moves.push((slot, cmd, (view.on_ladder && !view.on_ground) || held));
         }
@@ -3045,7 +3116,8 @@ const CALL_REACH: f32 = 1500.0;
 /// The sides' boards for the tick ([`boards_in`]), over the game's reads:
 /// a human's body and last hit ([`BotWorld::hurt_of`]), and the shot trace
 /// his "Enemy spotted" casts. Outside S&D, or with no bot reading a board,
-/// none is written: only the S&D retake and push read one.
+/// none is written: only the S&D retake and push read one. `bot_match`'s
+/// `BOARD_WRITE=1` writes both sides' anyway (`BotDriver::board_always`).
 /// The driver is lent out while they run: none of the three reads it.
 fn write_boards<W: BotWorld>(
     w: &mut W,
@@ -3055,9 +3127,14 @@ fn write_boards<W: BotWorld>(
     on_side: &[(usize, i32, [f32; 3])],
 ) {
     let sd = views.iter().any(|(_, v)| v.sd.is_some());
-    if !sd || !w.driver().bots.values().any(Bot::reads_board) {
+    let always = board_always(w.driver());
+    if !always && (!sd || !w.driver().bots.values().any(Bot::reads_board)) {
         w.driver_mut().boards.iter_mut().for_each(Board::clear);
         return;
+    }
+    #[cfg(any(test, feature = "testing"))]
+    {
+        w.driver_mut().board_seen = (w.now(), on_side.to_vec());
     }
     let mut d = std::mem::take(w.driver_mut());
     let world = w.world();
@@ -3076,6 +3153,18 @@ fn write_boards<W: BotWorld>(
     *w.driver_mut() = d;
 }
 
+/// `bot_match`'s `BOARD_WRITE=1` (`BotDriver::board_always`); never in a
+/// release build.
+fn board_always(d: &BotDriver) -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    return d.board_always;
+    #[cfg(not(any(test, feature = "testing")))]
+    {
+        let _ = d;
+        false
+    }
+}
+
 /// What [`boards_in`] reads of the tick: the game's clock and round, the
 /// teams, the bots' views, the fights' noises and who plays on a side.
 struct BoardTick<'a> {
@@ -3091,7 +3180,8 @@ struct BoardTick<'a> {
 /// allies) written from what each side perceived this tick, in slot order,
 /// and cleared when their round is not the tick's. Deaths are read off
 /// `Posts::alive` (last tick's) against `t.on_side`, the quick messages off
-/// `d.calls`. A side with no bot that reads its board keeps it empty.
+/// `d.calls`. A side with no bot that reads its board keeps it empty, unless
+/// `BotDriver::board_always`.
 /// `body` and `hurt` are a slot's, `ray` the shot trace's end. Nothing
 /// reads where an enemy stands.
 fn boards_in(
@@ -3103,6 +3193,7 @@ fn boards_in(
 ) {
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use ContactKind::*;
+    let always = board_always(d);
     let BotDriver {
         boards,
         board_round: kept,
@@ -3117,7 +3208,7 @@ fn boards_in(
     }
     for (board, side) in boards.iter_mut().zip([TEAM_AXIS, TEAM_ALLIES]) {
         let ours = |s: usize| t.teams.get(s) == Some(&side);
-        if !bots.iter().any(|(s, b)| ours(*s) && b.reads_board()) {
+        if !always && !bots.iter().any(|(s, b)| ours(*s) && b.reads_board()) {
             board.clear();
             continue;
         }
@@ -3573,6 +3664,43 @@ fn brink_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
     }
     let creases = &mut w.driver().creases.borrow_mut();
     drops(&world.collision, body.origin, &mut **creases).map(|d| d.is_some_and(|d| d > hurts))
+}
+
+/// The footwork's keys for the body in `slot` turned off a drop
+/// ([`super::fight::turn_off_drop`]), on the ticks they move it on the
+/// ground. Each probe is a [`crate::nav::wall_slide`] trace and a
+/// [`crate::nav::drop_ahead`] along the heading, and another along the
+/// slide off a wall met square. The keys' heading is probed every such
+/// tick, and the velocity's on every tick the body drifts off the keys'
+/// heading ([`super::fight::turn_off_drop`]); the other tries only at a
+/// drop. Any drop it reads, not only one that hurts (docs/dev/traps.md,
+/// "Bots").
+fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
+    let Some((yaw, side)) =
+        (w.driver().bots.get(&slot)).and_then(|b| Some((b.footwork_yaw()?, b.footwork_strafe())))
+    else {
+        return;
+    };
+    let (Some(body), Some(world)) = (w.body(slot), w.world()) else {
+        return;
+    };
+    let _p = crate::tick_profile::phase("probes/footwork");
+    let keys = (cmd.forward, cmd.right);
+    let v = body.velocity.truncate().to_array();
+    let turned = super::fight::turn_off_drop(yaw, keys, side, v, |[x, y]| {
+        let creases = &mut w.driver().creases.borrow_mut();
+        let (c, p) = (&world.collision, body.origin);
+        let look = super::HAZARD_LOOK;
+        let mut drop = |dir| crate::nav::drop_ahead(c, p, dir, look, &mut **creases).is_some();
+        let dir = Vec3::new(x, y, 0.0);
+        !drop(dir) && !crate::nav::wall_slide(c, p, dir).is_some_and(drop)
+    });
+    if turned != keys {
+        (cmd.forward, cmd.right) = turned;
+        if let Some(b) = w.driver_mut().bots.get_mut(&slot) {
+            b.footwork_turned(turned.1);
+        }
+    }
 }
 
 /// [`drop_probe`]'s eight drops from `feet`.
@@ -6145,8 +6273,12 @@ mod tests {
             crate::bots::sight::step(at(10.0), 2, false),
             crate::bots::sight::step(at(4990.0), 1, false),
         ];
-        d.steps_seen = (steps, on_side);
-        assert_eq!(d.test_heard_steps(), vec![(1, at(range - 1.0))]);
+        let srcs = vec![Default::default(); steps.len()];
+        d.steps_seen = (steps, on_side, srcs);
+        assert_eq!(
+            d.test_heard_steps(),
+            vec![(1, at(range - 1.0), Default::default())]
+        );
         assert!(d.test_heard_steps().is_empty(), "taken");
     }
 

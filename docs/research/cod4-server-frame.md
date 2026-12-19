@@ -1746,11 +1746,9 @@ A server that builds the graph in the background
 frame for the pass. There `HullFits::warm_off_tick` looks up 16 384 fits
 a tick and sends the missing ones to a thread of their own, which tests
 them over a copy of the collision; each tick files the answers that came
-back. A relink or a new graph drops the thread and the answers still out,
-and the pass starts over. A plan runs the tests it finds missing until the
-pass ends. The copy does not follow the poses movers take after it is
-made, so under a moving submodel a fit can answer otherwise than the
-per-tick pass, which tested the world of its tick. A thread that dies
+back. A submodel's link or pose change, or a new graph, drops the thread
+and the answers still out, and the pass starts over on a new copy. A plan
+runs the tests it finds missing until the pass ends. A thread that dies
 ends the pass for that graph, and its plans take their own tests.
 INFERRED (the code).
 
@@ -1778,12 +1776,24 @@ VERIFIED (its logs):
 - `bas` on the five stock `bas` maps (seed 1, 4 bots, 38 000 ticks): 598
   fits read blocked while the test found them clear, each beside a
   submodel unlinked since the fit was taken (a destroyed base's pieces).
-  `HullFits::relink` drops the fits within a toggled model's lump 27
+  `HullFits::relink` dropped the fits within a toggled model's lump 27
   bounds, which are relative to its entity's origin
-  (`bsp-ibsp59-format.md`, lump 27), so it misses a
-  brushmodel placed by an origin. The bases fall minutes into a round,
-  after the old pass had taken every fit, so both passes keep the same
-  fits.
+  (`bsp-ibsp59-format.md`, lump 27), so it missed a
+  brushmodel placed by an origin, and it dropped nothing for a pose. The
+  bases fall minutes into a round, after the old pass had taken every
+  fit, so both passes keep the same fits.
+
+`HullFits::relink` now drops the fits that meet where a submodel whose
+link or pose changed clipped before or clips now: its spawn box
+(`CollisionWorld::model_boxes`) or its pose's box
+(`CollisionWorld::model_poses`). A change that drops no fit keeps the
+link epoch, unless the background thread tests on an older copy.
+INFERRED (the code). The same audit on the same five `bas` matches and
+the `dom` and `tdm` runs above, before and after the change at one
+master: `bas` 374 stale fits read 6025 times before (fewer than the 598
+above, at an older master), 0 after; `dom` and `tdm` 0 on both. The
+five `bas` matches' tallies are equal before and after. VERIFIED (its
+logs).
 
 `DIGEST=1` lines before and after are equal on the 10 mp_rhinevalley
 runs above, on seeds 1 to 3 of 1.1 mp_carentan, UO mp_arnhem, CoD2

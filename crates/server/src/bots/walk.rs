@@ -62,6 +62,52 @@ const QUIET_CALM_MS: i32 = 5000;
 /// Salts the quiet life's draw apart from the other `posts::draw`s.
 const QUIET_SALT: u32 = 0x7175_6965;
 
+/// `bot_match`'s `sd step-src`: an S&D attacker's last think against the
+/// quiet stretch's terms ([`Bot::quiet_stretch`]), for the steps the other
+/// side heard of it (`BotDriver::test_heard_steps`).
+#[cfg(any(test, feature = "testing"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepSrc {
+    /// An S&D attacker before the plant; the rest is empty off one.
+    pub attacker: bool,
+    /// A bit per [`StepSrc::TERMS`] entry that held the stretch shut.
+    pub shut: u16,
+    /// The think's cmd crouched (`up` below 0).
+    pub crouched: bool,
+    /// It held a recall of a heard spot only.
+    pub heard: bool,
+}
+
+/// The terms that hold the quiet stretch shut ([`Bot::quiet_shut`]), in
+/// the order a step is classed by its first: no site to attack, its site
+/// past [`QUIET_NEAR`], at its objective, the bomb carried, an enemy in view
+/// or a hit (the gate's whole calm test outside a testing build), within
+/// [`QUIET_CALM_MS`] of one, within it of a seen recall alone, a loud life, a
+/// deaf other side.
+#[cfg_attr(not(any(test, feature = "testing")), allow(dead_code))]
+pub(crate) const QUIET_TERMS: [&str; 9] = [
+    "no-site",
+    "other-site",
+    "objective",
+    "carrier",
+    "fight",
+    "after-fight",
+    "seen",
+    "loud",
+    "deaf",
+];
+
+#[cfg(any(test, feature = "testing"))]
+impl StepSrc {
+    /// [`QUIET_TERMS`], for `bot_match`.
+    pub const TERMS: [&'static str; 9] = QUIET_TERMS;
+
+    /// The first term that held the stretch shut; `None` with it open.
+    pub fn first(&self) -> Option<usize> {
+        (self.shut != 0).then(|| self.shut.trailing_zeros() as usize)
+    }
+}
+
 /// A pre-aim look under way ([`super::BotView::preaim`]): the spot, the
 /// bot's clock it ends at, and whether the walk turned to it yet.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -882,7 +928,9 @@ impl Bot {
             && self.pushed_off.is_none()
             && self.unpin.is_none()
             && !self.creep.creeping();
-        if plain_run && !path_now {
+        if watched {
+            // The watch turned the view at its own rate and keyed the path.
+        } else if plain_run && !path_now {
             let want = [pitch, yaw];
             (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
             // A hand-back on a whole-key game keeps the path: rekeyed,
@@ -940,6 +988,10 @@ impl Bot {
         if ease {
             forward = (f32::from(forward) * EASE_KEY) as i8;
             cmd.right = (f32::from(cmd.right) * EASE_KEY) as i8;
+        }
+        #[cfg(any(test, feature = "testing"))]
+        if STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
+            self.gate_read = Some(self.gate_terms(view));
         }
         // Quiet stretch: crouched, so no pmove raises a step (0.65 of the
         // pace, the ADS walk 0.4); stands for the edges below, gives way to
@@ -1318,19 +1370,29 @@ impl Bot {
     /// Whether this tick's [`Self::think`] can draw a guard's look
     /// ([`Self::watch_heading`]), the one reader of
     /// [`BotView::watch_walls`]: a guard on its post, not patrolling it, or
-    /// a retaker at its gather, with the held heading run out. Taken
-    /// whether or not it stands there (a give-way behind a bipod or at
-    /// cover still does).
+    /// a retaker at its gather, with the held heading run out, or the
+    /// post's way in changed (the think draws again then). Taken whether
+    /// or not it stands there (a give-way behind a bipod or at cover still
+    /// does).
     pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
-        if self.heading_ticks != 0 {
+        let due = self.heading_ticks == 0;
+        if !due
+            && view
+                .guard_post
+                .is_none_or(|p| p.approach == self.watched_way)
+        {
             return false;
         }
         let Some(t) = self.objective_target(view) else {
             return false;
         };
         match self.post(view, &t) {
-            Some(p) => Self::unlinked_on_post(view, &p) && !Self::patrols(view, &p),
-            None => matches!(t, ObjTarget::Gather { .. }) && Self::at_objective(view, &t),
+            Some(p) => {
+                (due || p.approach != self.watched_way)
+                    && Self::unlinked_on_post(view, &p)
+                    && !Self::patrols(view, &p)
+            }
+            None => due && matches!(t, ObjTarget::Gather { .. }) && Self::at_objective(view, &t),
         }
     }
 
@@ -1347,13 +1409,13 @@ impl Bot {
     }
 
     /// Whether the driver casts this tick's side rays ([`BotView::sides`]),
-    /// the one reader being [`Self::side_watch`]: with [`Bot::eyes`] on, for
+    /// the one reader being [`Self::side_watch`]: with [`Bot::eyes`]' sides on, for
     /// a walker at [`RECALL_PACE`] or more with no enemy and no recall look,
     /// on the slot's grid of [`eyes::SIDE_EVERY`] ticks once
     /// [`eyes::Openings::every`] have passed since the last probe
     /// ([`eyes::Openings::due`]). Two shot traces a probe.
     pub(crate) fn reads_sides(&self, view: &BotView, slot: usize) -> bool {
-        self.eyes
+        self.sees(eyes::Part::Sides)
             && self.walking
             && view.waypoint.is_some()
             && view.seat.is_none()
@@ -1464,16 +1526,63 @@ impl Bot {
     /// it there. A recall of a sound alone keeps the crouch: the bot sneaks
     /// on it.
     pub(crate) fn quiet_stretch(&self, view: &BotView) -> bool {
-        self.quiet
-            && self.quiet_life
-            && view.enemy_hears
-            && view.enemy.is_none()
-            && self.unseen_ticks >= (QUIET_CALM_MS / crate::server::FRAME_MS) as u32
-            && !self.carrying(view)
-            && !self.on_objective
-            && (view.sd.as_ref()).is_some_and(|sd| sd.role == ObjRole::Attack && sd.bomb.is_none())
-            && (self.attack_site(view))
-                .is_some_and(|at| dist_sq(view.origin, at) < QUIET_NEAR * QUIET_NEAR)
+        self.quiet && self.quiet_shut(view) == Some(0)
+    }
+
+    /// The terms that hold [`Self::quiet_stretch`] shut, a bit per
+    /// [`QUIET_TERMS`] entry; `None` off an S&D attacker before the plant.
+    /// A testing build splits the calm bit three ways (`sd step-src`).
+    pub(crate) fn quiet_shut(&self, view: &BotView) -> Option<u16> {
+        if !(view.sd.as_ref()).is_some_and(|sd| sd.role == ObjRole::Attack && sd.bomb.is_none()) {
+            return None;
+        }
+        let calm = (QUIET_CALM_MS / crate::server::FRAME_MS) as u32;
+        let site = self.attack_site(view);
+        #[cfg_attr(not(any(test, feature = "testing")), allow(unused_mut))]
+        let mut terms = [
+            site.is_none(),
+            site.is_some_and(|at| dist_sq(view.origin, at) >= QUIET_NEAR * QUIET_NEAR),
+            self.on_objective,
+            self.carrying(view),
+            view.enemy.is_some() || self.unseen_ticks < calm,
+            false,
+            false,
+            !self.quiet_life,
+            !view.enemy_hears,
+        ];
+        // The gate reads only whether a calm bit is set; the split names
+        // which, and keeps the fight bit if `since_fight` would set none.
+        #[cfg(any(test, feature = "testing"))]
+        if terms[4] {
+            let fight = view.enemy.is_some() || view.hurt.is_some();
+            let after = !fight && self.since_fight < calm;
+            let seen = self.since_fight >= calm && self.unseen_ticks < calm;
+            terms[4..7].copy_from_slice(&[fight || !(after || seen), after, seen]);
+        }
+        Some((terms.iter().enumerate()).fold(0, |m, (i, &t)| m | (u16::from(t) << i)))
+    }
+
+    /// `bot_match`'s `sd step-src`: what held this think's quiet stretch
+    /// shut, read as if [`Bot::quiet`] were on, for the steps the other side
+    /// heard of it. Default off an S&D attacker before the plant. It takes
+    /// the terms the walk's gate read ([`Bot::gate_read`]): the think moves
+    /// the recall and the objective after the gate. A think whose walk never
+    /// reached the gate reads them at its end.
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn step_src_of(&self, view: &BotView, cmd: &UserCmd) -> StepSrc {
+        let (shut, heard) = self.gate_read.unwrap_or_else(|| self.gate_terms(view));
+        StepSrc {
+            attacker: shut.is_some(),
+            shut: shut.unwrap_or(0),
+            crouched: cmd.up < 0 && shut.is_some(),
+            heard: heard && shut.is_some(),
+        }
+    }
+
+    /// The quiet-stretch terms and a heard-only recall held, now.
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn gate_terms(&self, view: &BotView) -> (Option<u16>, bool) {
+        (self.quiet_shut(view), self.recall.is_some_and(|r| !r.seen))
     }
 
     /// Whether the life just begun crosses quietly: a hash of the slot and
@@ -1519,7 +1628,7 @@ impl Bot {
                     || (!sprint_ahead(view)
                         && (self.step_look.is_some()
                             || view.step.is_some()
-                            || self.eyes
+                            || self.sees(eyes::Part::Sides)
                             || view.follow.is_some()
                             || (self.push
                                 && self.push_aim
@@ -1534,7 +1643,7 @@ impl Bot {
     /// the probe, if any, read against the last; in open ground the last
     /// seen enemy, else where the enemy comes from.
     fn side_watch(&mut self, view: &BotView) -> Option<f32> {
-        if !self.eyes {
+        if !self.sees(eyes::Part::Sides) {
             self.openings = Default::default();
             return None;
         }
@@ -2213,6 +2322,26 @@ mod tests {
             Bot::new("axis", true, 7).reads_watch_walls(&v),
             "a guard giving way behind a bipod"
         );
+    }
+
+    /// A post's way in changes mid-hold: the think draws the watch again
+    /// that tick ([`Bot::watch_heading`]), so the driver probes the watch
+    /// walls for it though the held heading has not run out.
+    #[test]
+    fn an_approach_change_reads_the_watch_walls() {
+        let at = [-150.0, 60.0, 64.0];
+        let mut v = sd_view(ObjRole::Defend);
+        v.origin = at;
+        let mut post = patrol_post(at, false, None);
+        post.patrol = None;
+        v.guard_post = Some(post);
+        let mut bot = Bot::new("axis", true, 7);
+        bot.think(&v);
+        bot.heading_ticks = 30;
+        assert!(!bot.reads_watch_walls(&v), "the held heading runs");
+        post.approach = Some([-900.0, 60.0, 64.0]);
+        v.guard_post = Some(post);
+        assert!(bot.reads_watch_walls(&v), "a new way in");
     }
 
     /// A standing bot turns to a new heading at `walk_turn_deg` a tick.
@@ -4579,6 +4708,46 @@ mod tests {
         assert!(offsets(&cmds).iter().all(|o| *o == 0.0));
     }
 
+    /// The first watch tick of a walker from [`side_walker`] whose view is
+    /// `off` degrees off the path then: the cmd, and the view one look's
+    /// turn takes toward the watch at `ty`. No preset turns the walk slower
+    /// than a look, so this walker's `walk_turn_deg` is under its
+    /// `turn_deg`: a second turn by the walk would show.
+    fn first_watch_tick(whole_keys: bool, side_deg: f32, off: f32, ty: f32) -> (UserCmd, f32) {
+        let (mut bot, mut v) = side_walker(1);
+        (v.whole_keys, v.side_deg) = (whole_keys, side_deg);
+        bot.skill.walk_turn_deg = bot.skill.turn_deg - 5.0;
+        let opens = (10..)
+            .find(|t: &u32| t.is_multiple_of(eyes::SIDE_EVERY))
+            .unwrap();
+        watch_walk(&mut bot, &mut v, opens - 1, left_opens);
+        v.sides = Some(left_opens(opens));
+        v.view[1] = 90.0 - off;
+        let look = bot.turn_toward(&v, [0.0, ty])[1];
+        (bot.think(&v), look)
+    }
+
+    /// A whole-key watch 45 off reaches 15 off on its first tick: the
+    /// forward key alone, and the walk does not turn the view again.
+    #[test]
+    fn a_cod4_watch_under_22_5_degrees_turns_once() {
+        let (cmd, look) = first_watch_tick(true, 60.0, 0.0, 90.0 + eyes::WHOLE_WATCH_DEG);
+        assert!((yaw_diff(look, 90.0) - 15.0).abs() < 0.01, "{look}");
+        assert!(yaw_diff(look_and_way(&cmd).0, look).abs() < 0.01, "{cmd:?}");
+        assert_eq!((cmd.forward, cmd.right), (127, 0));
+    }
+
+    /// A watch a tenth of a degree off the path, from a view 12 the other
+    /// way: rekeyed, the keys stay (127, 0), and the walk does not turn the
+    /// view again.
+    #[test]
+    fn a_plain_watch_off_whole_keys_turns_once() {
+        let (cmd, look) = first_watch_tick(false, 0.1, 12.0, 90.1);
+        assert!((look - 90.1).abs() < 0.01, "{look}");
+        assert!(yaw_diff(look_and_way(&cmd).0, look).abs() < 0.01, "{cmd:?}");
+        assert_eq!((cmd.forward, cmd.right), (127, 0));
+    }
+
     /// Both rays clear to their end on two probes in a row: open ground.
     /// The watch looks toward where the enemy comes from, or the last seen
     /// enemy before that, within the cap; with neither, nothing. Probes
@@ -5372,6 +5541,7 @@ mod tests {
         bot.quiet = true;
         bot.skill.quiet_in = 1.0;
         bot.unseen_ticks = 1000;
+        bot.since_fight = 1000;
         let mut v = sd_view(ObjRole::Attack);
         v.origin = [-550.0, 0.0, 64.0];
         v.view = [0.0, 0.0, 0.0];
@@ -5498,6 +5668,65 @@ mod tests {
             assert_eq!(bot.quiet_stretch(&v), tick + 1 == calm, "{tick} ticks gone");
         }
         assert!((0..50).any(|_| crouched(&bot.think(&v))), "steering again");
+    }
+
+    /// `sd step-src` classes a think by the term that held the stretch
+    /// shut, and none exactly when the stretch ran, with the arm off too.
+    #[test]
+    fn the_step_src_terms_hold_shut_what_the_quiet_stretch_does() {
+        type Case = (Option<&'static str>, fn(&mut Bot, &mut BotView));
+        let cases: [Case; 8] = [
+            (None, |_, _| {}),
+            (Some("other-site"), |_, v| v.origin = [-700.0, 0.0, 64.0]),
+            (Some("carrier"), |_, v| {
+                v.sd.as_mut().unwrap().key = Some(KeyBomb {
+                    fetch: None,
+                    mine: true,
+                    plant_ticks: 100,
+                    defuse_ticks: 100,
+                })
+            }),
+            (Some("fight"), |_, v| {
+                v.hurt = Some(Hurt {
+                    slot: 4,
+                    ago_ms: 0,
+                    dir: [1.0, 0.0, 0.0],
+                })
+            }),
+            (Some("after-fight"), |b, _| {
+                (b.since_fight, b.unseen_ticks) = (10, 10)
+            }),
+            (Some("seen"), |b, _| {
+                b.recall = Some(Recall {
+                    at: [300.0, -300.0, 64.0],
+                    eye: [300.0, -300.0, 124.0],
+                    ticks: 100,
+                    seen: true,
+                    look: Some(0),
+                })
+            }),
+            (Some("loud"), |b, _| b.skill.quiet_in = 0.0),
+            (Some("deaf"), |_, v| v.enemy_hears = false),
+        ];
+        for (term, set) in cases {
+            for quiet in [true, false] {
+                let (mut bot, mut v) = quiet_walker();
+                bot.quiet = quiet;
+                set(&mut bot, &mut v);
+                let cmd = bot.think(&v);
+                // What the think records under `STILL_BY`, read at its end.
+                let src = bot.step_src_of(&v, &cmd);
+                assert!(src.attacker, "{term:?}");
+                assert_eq!(src.first().map(|t| StepSrc::TERMS[t]), term, "{quiet}");
+                assert!(src.shut.is_power_of_two() || term.is_none(), "{term:?}");
+                assert_eq!(src.crouched, crouched(&cmd), "{term:?}");
+                assert_eq!(bot.quiet_stretch(&v), quiet && term.is_none(), "{term:?}");
+            }
+        }
+        let (mut bot, mut v) = quiet_walker();
+        v.sd.as_mut().unwrap().role = ObjRole::Defend;
+        let cmd = bot.think(&v);
+        assert_eq!(bot.step_src_of(&v, &cmd), StepSrc::default(), "a defender");
     }
 
     /// A recall of a sound alone keeps the crouch; one of an enemy seen

@@ -113,11 +113,58 @@ impl Cod4Server {
         (self.game.bots.as_ref()).is_some_and(|b| b.driver.test_retake_went(slot))
     }
 
-    /// Test-facing: the last tick's steps, source and place, that an enemy
-    /// bot hearing steps heard (`BotDriver::test_heard_steps`).
+    /// Test-facing: the last tick's steps an enemy bot hearing steps heard,
+    /// with the source's quiet-stretch terms (`BotDriver::test_heard_steps`).
     #[cfg(any(test, feature = "testing"))]
-    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
+    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3], crate::bots::StepSrc)> {
         (self.game.bots.as_mut()).map_or_else(Vec::new, |b| b.driver.test_heard_steps())
+    }
+
+    /// Test-facing: both sides' boards written in every gametype, read or
+    /// not (`BotDriver::board_always`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_board_always(&mut self, on: bool) {
+        if let Some(b) = self.game.bots.as_mut() {
+            b.driver.board_always = on;
+        }
+    }
+
+    /// Test-facing: keeps each bot's dealt post's watch for
+    /// `test_post_watched` (`BotDriver::record_posts`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_record_posts(&mut self, on: bool) {
+        if let Some(b) = self.game.bots.as_mut() {
+            b.driver.record_posts = on;
+        }
+    }
+
+    /// Test-facing: the board contacts `slot` reads now, each with its age
+    /// in ms (`BotDriver::test_board_read`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_board_read(
+        &self,
+        slot: usize,
+    ) -> Vec<([f32; 3], crate::bots::board::ContactKind, i32)> {
+        (self.game.bots.as_ref()).map_or_else(Vec::new, |b| b.driver.test_board_read(slot))
+    }
+
+    /// Test-facing: the `enemy_from` the bot in `slot` was dealt last tick.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_enemy_from(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game.bots.as_ref()?.enemy_from(slot)
+    }
+
+    /// Test-facing: the point the post `slot`'s bot was dealt last tick
+    /// watches (`GuardPost::watched`); none off a post.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_post_watched(&self, slot: usize) -> Option<[f32; 3]> {
+        self.game
+            .bots
+            .as_ref()?
+            .driver
+            .post_seen
+            .get(&slot)
+            .copied()
     }
 
     /// Test-facing: the bot's fight code aims at its target this tick.

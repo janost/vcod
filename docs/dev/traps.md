@@ -333,6 +333,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   is no stall. A back down onto the head's own rungs points at the brink
   too and may wait out the enemy. Not at every deep ladder head: there the
   same stop moved 190 of 1120 rows and failed.
+- Anywhere else, the fight's footwork keys on the ground turn off any drop
+  `nav::drop_ahead` reads along their heading, or along the slide off a
+  wall they meet square (`nav::wall_slide`; `turn_footwork` in the driver,
+  `fight::turn_off_drop`): the strafe the other way, else the close-in or
+  back-off alone, else a strafe alone either way. A body drifting over
+  `BRAKE_PACE` more than an octant off the keys at a drop brakes. Only a
+  drop every way stands the body. Zeroing both keys instead left bots
+  standing at lips and more than tripled the ship sets' stalled total. A
+  threshold of a drop that hurts missed runs off mp_ship's slopes launched
+  past a 242 drop to a lethal fall; `drop_ahead` alone missed a run into
+  the wall on the slope's crest at (4228, 348) that slid off its end.
 - A walk up or down more than a step and no more than a jump that passes
   within a half width of a ladder's box is risky (`NavGraph::over_a_shaft`)
   when the box's top is level with the walk and its foot a hurting fall
@@ -609,6 +620,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   beside its own runs on its octant's line (`Bot::pick_heading`): the drop probe
   feels eight lines only, and a spell 18 degrees off one ran a bot off
   mp_ship's crow's nest spar.
+- The driver probes the walls a heading draw reads only on a tick the
+  think draws (`Bot::reads_walls`, `Bot::reads_watch_walls`), so a gate
+  names every tick that resets a held heading. A post's way in that
+  changed (`GuardPost::approach`) redraws the guard's watch that tick;
+  gated on `heading_ticks` alone, that draw read no walls.
 - On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4: 1.7's
   wire carries a key's sign alone, `to_cmd4`), a key goes out as its sign
   times 127, so any strafe beside the forward key runs the body 45 off the
@@ -629,7 +645,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`walk_turn` while a let-go view comes round, a fight's included) keys
   whole: rekeyed, (127, -4) went out as a full strafe. A guard's careful
   walk in looking at its objective and a corner's `walk_turn` still send
-  fractional keys (the CoD4 section says why).
+  fractional keys (the CoD4 section says why). A watch tick skips the plain
+  run's `walk_turn`: under 22.5 off its keys are the plain run's (127, 0),
+  and the walk would turn the view a second time at its own rate. That
+  second turn only matters for a skill whose walk turns slower than a look
+  (`walk_turn_deg` under `turn_deg`); every preset turns the walk faster.
 - `Server::test_seed_rng` xors its seed into each later load's script seed
   (`holdrand`, the spawn picks) as well as its `srand`, so each seed of a
   bot tally draws its own spawns. A call after the load reseeds `rand()`
@@ -1446,6 +1466,10 @@ otherwise.
   `HullSize::long`): one with the hard fit only ended routes in pockets
   and by the map's edge, where the next roam turned the hull round
   against the walls.
+- A driver's heard spot holds against a farther fight's noise, as on the
+  rungs (`Bot::retunes`): a goal moved past `RETARGET` plans the route
+  again, and two fights shooting in turns swung a tank's route between
+  them every tick or two, its keys flipping against a wall.
 - A hull passes its route's nodes from 110 (`PASS`), out of a body's
   64-unit `arrived`: a driver is at its goal when the drive route runs
   out, never by `arrived`. A rider's counters (`Rider`) carry across a
