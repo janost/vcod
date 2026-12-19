@@ -83,10 +83,18 @@ impl Bot {
         }
     }
 
-    /// The spot of a seen enemy a wary bot still goes after, for the
-    /// server to find its vantage ([`BotView::hunt`]).
-    pub fn hunt_query(&self) -> Option<[f32; 3]> {
-        let r = self.recall.filter(|r| r.seen && self.wary)?;
+    /// A wary bot on foot hunts from a vantage. A driver heads for the spot
+    /// itself: a vantage is a walker's node off to the side, 400 units and
+    /// more from the spot, and a tank whose enemy came in and out of sight
+    /// swung its route between the two every 200-400 ms.
+    fn hunts_vantage(&self, view: &BotView) -> bool {
+        self.wary && !view.seat.is_some_and(|s| s.seat == 1)
+    }
+
+    /// The spot of a seen enemy a wary bot on foot still goes after, for
+    /// the server to find its vantage ([`BotView::hunt`]).
+    pub fn hunt_query(&self, view: &BotView) -> Option<[f32; 3]> {
+        let r = self.recall.filter(|r| r.seen && self.hunts_vantage(view))?;
         (self.skill.memory_ticks.saturating_sub(r.ticks) <= self.hunt_ticks()).then_some(r.at)
     }
 
@@ -98,7 +106,9 @@ impl Bot {
         if r.seen && self.skill.memory_ticks.saturating_sub(r.ticks) > self.hunt_ticks() {
             return None;
         }
-        let to = view.hunt.filter(|_| r.seen && self.wary).unwrap_or(r.at);
+        let to = (view.hunt)
+            .filter(|_| r.seen && self.hunts_vantage(view))
+            .unwrap_or(r.at);
         (!arrived(view.origin, to)).then_some(to)
     }
 
@@ -110,7 +120,7 @@ impl Bot {
                 && (arrived(view.origin, r.at)
                     || view
                         .hunt
-                        .is_some_and(|v| self.wary && arrived(view.origin, v)))
+                        .is_some_and(|v| self.hunts_vantage(view) && arrived(view.origin, v)))
         })
     }
 }
