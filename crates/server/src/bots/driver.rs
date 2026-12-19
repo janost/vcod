@@ -204,15 +204,17 @@ impl BotDriver {
         }
     }
 
-    /// The steps (source, where, the source's [`super::StepSrc`]) of the
-    /// last tick the bots ran that some bot with [`Bot::steps`] on the other
-    /// side heard: in its range scaled by its hearing, as
-    /// [`super::heard_step`] reads one. Takes them, so a tick the bots skip
-    /// reads none.
+    /// The last tick's steps (source, where, [`super::StepSrc`]) an enemy
+    /// bot with [`Bot::steps`] heard, as [`super::heard_step`] reads one.
+    /// Takes them, so a tick the bots skip reads none.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3], super::StepSrc)> {
         let (steps, on_side, srcs) = std::mem::take(&mut self.steps_seen);
         let team = |s: usize| on_side.iter().find(|c| c.0 == s).map(|c| c.1);
+        // `srcs` is empty with `STILL_BY` off.
+        let srcs = srcs
+            .into_iter()
+            .chain(std::iter::repeat(Default::default()));
         (steps.into_iter().zip(srcs))
             .filter(|(n, _)| {
                 on_side.iter().any(|&(s, t, at)| {
@@ -2073,9 +2075,13 @@ fn pass<W: BotWorld>(w: &mut W) {
     #[cfg(any(test, feature = "testing"))]
     {
         let bots = &w.driver().bots;
-        let srcs = (steps.iter())
-            .map(|n| bots.get(&n.source).map(|b| b.step_src).unwrap_or_default())
-            .collect();
+        let srcs = if super::STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
+            (steps.iter())
+                .map(|n| bots.get(&n.source).map(|b| b.step_src).unwrap_or_default())
+                .collect()
+        } else {
+            Vec::new()
+        };
         w.driver_mut().steps_seen = (steps.clone(), on_side.clone(), srcs);
     }
     drop(head);

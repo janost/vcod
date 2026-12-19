@@ -78,23 +78,29 @@ pub struct StepSrc {
     pub heard: bool,
 }
 
+/// The terms that hold the quiet stretch shut ([`Bot::quiet_shut`]), in
+/// the order a step is classed by its first: no site to attack, its site
+/// past [`QUIET_NEAR`], at its objective, the bomb carried, an enemy in view
+/// or a hit (the gate's whole calm test outside a testing build), within
+/// [`QUIET_CALM_MS`] of one, within it of a seen recall alone, a loud life, a
+/// deaf other side.
+#[cfg_attr(not(any(test, feature = "testing")), allow(dead_code))]
+pub(crate) const QUIET_TERMS: [&str; 9] = [
+    "no-site",
+    "other-site",
+    "objective",
+    "carrier",
+    "fight",
+    "after-fight",
+    "seen",
+    "loud",
+    "deaf",
+];
+
 #[cfg(any(test, feature = "testing"))]
 impl StepSrc {
-    /// The terms, in the order a step is classed by its first: no site to
-    /// attack, its site past [`QUIET_NEAR`], at its objective, the bomb
-    /// carried, an enemy in view or a hit, within [`QUIET_CALM_MS`] of one,
-    /// within it of a seen recall alone, a loud life, a deaf other side.
-    pub const TERMS: [&'static str; 9] = [
-        "no-site",
-        "other-site",
-        "objective",
-        "carrier",
-        "fight",
-        "after-fight",
-        "seen",
-        "loud",
-        "deaf",
-    ];
+    /// [`QUIET_TERMS`], for `bot_match`.
+    pub const TERMS: [&'static str; 9] = QUIET_TERMS;
 
     /// The first term that held the stretch shut; `None` with it open.
     pub fn first(&self) -> Option<usize> {
@@ -981,6 +987,10 @@ impl Bot {
             forward = (f32::from(forward) * EASE_KEY) as i8;
             cmd.right = (f32::from(cmd.right) * EASE_KEY) as i8;
         }
+        #[cfg(any(test, feature = "testing"))]
+        if STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
+            self.gate_read = Some(self.gate_terms(view));
+        }
         // Quiet stretch: crouched, so no pmove raises a step (0.65 of the
         // pace, the ADS walk 0.4); stands for the edges below, gives way to
         // a sprint.
@@ -1504,46 +1514,63 @@ impl Bot {
     /// it there. A recall of a sound alone keeps the crouch: the bot sneaks
     /// on it.
     pub(crate) fn quiet_stretch(&self, view: &BotView) -> bool {
-        self.quiet
-            && self.quiet_life
-            && view.enemy_hears
-            && view.enemy.is_none()
-            && self.unseen_ticks >= (QUIET_CALM_MS / crate::server::FRAME_MS) as u32
-            && !self.carrying(view)
-            && !self.on_objective
-            && (view.sd.as_ref()).is_some_and(|sd| sd.role == ObjRole::Attack && sd.bomb.is_none())
-            && (self.attack_site(view))
-                .is_some_and(|at| dist_sq(view.origin, at) < QUIET_NEAR * QUIET_NEAR)
+        self.quiet && self.quiet_shut(view) == Some(0)
     }
 
-    /// `bot_match`'s `sd step-src`: what held this think's quiet stretch
-    /// shut, read as if [`Bot::quiet`] were on, for the steps the other side
-    /// heard of it. Default off an S&D attacker before the plant.
-    #[cfg(any(test, feature = "testing"))]
-    pub(super) fn step_src_of(&self, view: &BotView, cmd: &UserCmd) -> StepSrc {
+    /// The terms that hold [`Self::quiet_stretch`] shut, a bit per
+    /// [`QUIET_TERMS`] entry; `None` off an S&D attacker before the plant.
+    /// A testing build splits the calm bit three ways (`sd step-src`).
+    pub(crate) fn quiet_shut(&self, view: &BotView) -> Option<u16> {
         if !(view.sd.as_ref()).is_some_and(|sd| sd.role == ObjRole::Attack && sd.bomb.is_none()) {
-            return StepSrc::default();
+            return None;
         }
         let calm = (QUIET_CALM_MS / crate::server::FRAME_MS) as u32;
         let site = self.attack_site(view);
-        let fight = view.enemy.is_some() || view.hurt.is_some();
-        let terms = [
+        #[cfg_attr(not(any(test, feature = "testing")), allow(unused_mut))]
+        let mut terms = [
             site.is_none(),
             site.is_some_and(|at| dist_sq(view.origin, at) >= QUIET_NEAR * QUIET_NEAR),
             self.on_objective,
             self.carrying(view),
-            fight,
-            !fight && self.since_fight < calm,
-            self.since_fight >= calm && self.unseen_ticks < calm,
+            view.enemy.is_some() || self.unseen_ticks < calm,
+            false,
+            false,
             !self.quiet_life,
             !view.enemy_hears,
         ];
-        StepSrc {
-            attacker: true,
-            shut: (terms.iter().enumerate()).fold(0, |m, (i, &t)| m | (u16::from(t) << i)),
-            crouched: cmd.up < 0,
-            heard: self.recall.is_some_and(|r| !r.seen),
+        // The gate reads only whether a calm bit is set; the split names
+        // which, and keeps the fight bit if `since_fight` would set none.
+        #[cfg(any(test, feature = "testing"))]
+        if terms[4] {
+            let fight = view.enemy.is_some() || view.hurt.is_some();
+            let after = !fight && self.since_fight < calm;
+            let seen = self.since_fight >= calm && self.unseen_ticks < calm;
+            terms[4..7].copy_from_slice(&[fight || !(after || seen), after, seen]);
         }
+        Some((terms.iter().enumerate()).fold(0, |m, (i, &t)| m | (u16::from(t) << i)))
+    }
+
+    /// `bot_match`'s `sd step-src`: what held this think's quiet stretch
+    /// shut, read as if [`Bot::quiet`] were on, for the steps the other side
+    /// heard of it. Default off an S&D attacker before the plant. It takes
+    /// the terms the walk's gate read ([`Bot::gate_read`]): the think moves
+    /// the recall and the objective after the gate. A think whose walk never
+    /// reached the gate reads them at its end.
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn step_src_of(&self, view: &BotView, cmd: &UserCmd) -> StepSrc {
+        let (shut, heard) = self.gate_read.unwrap_or_else(|| self.gate_terms(view));
+        StepSrc {
+            attacker: shut.is_some(),
+            shut: shut.unwrap_or(0),
+            crouched: cmd.up < 0 && shut.is_some(),
+            heard: heard && shut.is_some(),
+        }
+    }
+
+    /// The quiet-stretch terms and a heard-only recall held, now.
+    #[cfg(any(test, feature = "testing"))]
+    pub(super) fn gate_terms(&self, view: &BotView) -> (Option<u16>, bool) {
+        (self.quiet_shut(view), self.recall.is_some_and(|r| !r.seen))
     }
 
     /// Whether the life just begun crosses quietly: a hash of the slot and

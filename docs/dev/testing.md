@@ -696,9 +696,10 @@ only yardstick.
   counter lines `sd plant-guard`, `sd push`, `sd step-looks`, and `sd
   step-src`, `sd step-only` and `sd step-free` (the heard steps by what
   held the attacker's quiet stretch shut, read as if `QUIET` were on;
-  `LOCKSTEP` on) for the attackers, and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd
-  retake-go` and `sd planted-alive` (the defenders), and under `SIGHTS`
-  an `sd bomb-line` share; `SdRoles` in the example defines each.
+  `LOCKSTEP` on) for the attackers, and `sd retake`, `sd retake-frag`,
+  `sd retake-why`, `sd retake-go` and `sd planted-alive` (the
+  defenders), and under `SIGHTS` an `sd bomb-line` share; `SdRoles` in
+  the example defines each.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
   per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
   position on the ground or a ladder, so where the fall began (`start`);

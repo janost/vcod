@@ -462,6 +462,10 @@ pub struct Bot {
     /// recorded only with [`STILL_BY`] on.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) step_src: StepSrc,
+    /// This think's [`Bot::gate_terms`] where the walk read its gate, with
+    /// [`STILL_BY`] on.
+    #[cfg(any(test, feature = "testing"))]
+    gate_read: Option<(Option<u16>, bool)>,
     /// The bot's client slot.
     pub(crate) slot: usize,
     /// Reads its side's board in the tests, with no behaviour that does
@@ -849,6 +853,8 @@ impl Bot {
             since_fight: 0,
             #[cfg(any(test, feature = "testing"))]
             step_src: StepSrc::default(),
+            #[cfg(any(test, feature = "testing"))]
+            gate_read: None,
             slot: 0,
             preaim: None,
             preaim_checked: Vec::new(),
@@ -1421,6 +1427,7 @@ impl Bot {
         #[cfg(any(test, feature = "testing"))]
         {
             self.aimed = false;
+            self.gate_read = None;
         }
         self.track_reach(view);
         self.track_heal(view);
