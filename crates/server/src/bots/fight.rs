@@ -54,6 +54,9 @@ pub(super) struct Target {
     hand: aim::Hand,
     /// Ticks out of sight.
     lost: u32,
+    /// The bot's `clock` when it was taken: a switch waits on its hold
+    /// ([`super::eyes::SWITCH_HOLD_TICKS`]).
+    pub(super) since: u32,
 }
 
 impl Bot {
@@ -238,6 +241,7 @@ impl Bot {
             wobble: 0,
             hand,
             lost: 0,
+            since: self.clock,
         });
     }
 
@@ -1026,6 +1030,31 @@ mod tests {
         let t = bot.target.as_ref().unwrap();
         assert_eq!(t.react, 4);
         assert_eq!(t.error, bot.skill.error_start * HIT_BY_ERROR);
+    }
+
+    /// The eyes' `held` counts the thinks since the target started, only
+    /// with the switch part on: a new target starts it again.
+    #[test]
+    fn the_switch_holds_from_the_target_s_start() {
+        use crate::bots::eyes::{Part, Parts};
+        let (mut bot, v) = engaged(7);
+        bot.eyes = true;
+        let held =
+            |bot: &Bot| crate::bots::Eyes::of(Some(bot), 0, 0, [0.0; 3]).and_then(|e| e.held);
+        assert_eq!(held(&bot), None, "no target");
+        bot.track(&v);
+        bot.clock += 40;
+        assert_eq!(held(&bot), Some(40));
+        let mut other = v.clone();
+        other.enemy = Some(EnemyView {
+            slot: 4,
+            ..v.enemy.unwrap()
+        });
+        bot.track(&other);
+        assert_eq!(held(&bot), Some(0));
+        bot.eyes_parts = Parts::default().with([None, None, None, None, None, Some(false)]);
+        assert!(!bot.sees(Part::Switch));
+        assert_eq!(held(&bot), None, "switch off");
     }
 
     /// A target seen by its eye alone ([`EnemyView::slow`] 4) stretches
