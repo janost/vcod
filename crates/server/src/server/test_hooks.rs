@@ -819,6 +819,13 @@ impl Server {
         self.game.module.driver.board_always = on;
     }
 
+    /// Test-facing: keeps each bot's dealt post's watch for
+    /// `test_post_watched` (`BotDriver::record_posts`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_record_posts(&mut self, on: bool) {
+        self.game.module.driver.record_posts = on;
+    }
+
     /// Test-facing: the board contacts `slot` reads now, each with its age
     /// in ms (`BotDriver::test_board_read`).
     #[cfg(any(test, feature = "testing"))]

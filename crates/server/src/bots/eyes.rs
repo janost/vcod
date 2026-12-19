@@ -47,9 +47,10 @@ pub struct Parts {
     /// A guard round the objective watches a way in
     /// ([`super::GuardPost::approach`]).
     pub guard: bool,
-    /// Where a still bot looks, and a fight switching to a newcomer: read
-    /// by nothing yet.
+    /// Where a still bot looks: read by nothing yet.
     pub look: bool,
+    /// A fight switching to a newcomer: read by nothing yet. With it on,
+    /// `Eyes::of` gives an aware looker its eyes even with `spot` off.
     pub switch: bool,
 }
 
@@ -711,6 +712,29 @@ mod tests {
         assert_eq!(picks(&moving(Some(3), None, 120.0), ahead), (200, 0));
         assert_eq!(picks(&moving(None, Some(3), 120.0), ahead), (200, 0));
         assert_eq!(picks(&moving(None, None, 360.0), ahead), (200, 0));
+    }
+
+    /// Eyes with only the switch part on roll for nothing: a far, still,
+    /// prone enemy at the edge of the view is picked on every refresh,
+    /// with no reaction stretch.
+    #[test]
+    fn a_switch_only_looker_spots_as_today() {
+        let bot = Bot {
+            eyes: true,
+            eyes_parts: Parts {
+                switch: true,
+                ..Parts::NONE
+            },
+            ..Bot::new("axis", true, 1)
+        };
+        let e = Eyes::of(Some(&bot), 0, 0, [190.0, 0.0, 0.0]).unwrap();
+        assert!(!e.spot && e.pace == 0.0);
+        let l = looker(None, None, 120.0);
+        let me = Looker {
+            eyes: l.eyes.map(|x| Eyes { spot: false, ..x }),
+            ..l
+        };
+        assert_eq!(picks(&me, prone(3)), (200, 0));
     }
 
     #[test]

@@ -164,9 +164,12 @@ pub(crate) struct BotDriver {
     #[cfg(any(test, feature = "testing"))]
     pub(crate) board_seen: (i32, OnSide),
     /// Per bot, the point its dealt post watched last tick
-    /// ([`super::GuardPost::watched`]), for the tests.
+    /// ([`super::GuardPost::watched`]), kept only with
+    /// [`Self::record_posts`] (`bot_match`'s `SIGHT_SPLIT`).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) post_seen: BTreeMap<usize, [f32; 3]>,
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) record_posts: bool,
 }
 
 impl BotDriver {
@@ -354,6 +357,8 @@ impl BotDriver {
                 board_seen: _,
             #[cfg(any(test, feature = "testing"))]
             post_seen,
+            #[cfg(any(test, feature = "testing"))]
+                record_posts: _,
         } = self;
         for h in re_holders.iter_mut().filter(|h| **h == Some(slot)) {
             *h = None;
@@ -418,6 +423,8 @@ impl BotDriver {
             trials: old.trials,
             #[cfg(any(test, feature = "testing"))]
             board_always: old.board_always,
+            #[cfg(any(test, feature = "testing"))]
+            record_posts: old.record_posts,
             ..Default::default()
         };
         self.posts.tally = old.posts.tally;
@@ -2124,7 +2131,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     deal_push(w, &mut views, &teams);
     deal_hearing(&w.driver().bots, &mut views, &teams, &on_side);
     #[cfg(any(test, feature = "testing"))]
-    {
+    if w.driver().record_posts {
         let seen = (views.iter())
             .filter_map(|(s, v)| Some((*s, v.guard_post?.watched())))
             .collect();

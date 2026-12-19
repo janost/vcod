@@ -4025,6 +4025,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     if crate::board_write() {
         sv.test_board_always(true);
     }
+    if crate::sight_split() {
+        sv.test_record_posts(true);
+    }
     // A map without the gametype's spawns: its `main` ran `AbortLevel`,
     // which sets `g_gametype` to `dm` and exits the level.
     let gametype = sv.script_cvar("g_gametype").unwrap_or_default();
@@ -6137,6 +6140,9 @@ mod cod2 {
             if crate::board_write() {
                 sv.test_board_always(true);
             }
+            if crate::sight_split() {
+                sv.test_record_posts(true);
+            }
             if restart > 0 && tick > 0 && tick % restart == 0 {
                 sv.core.console.push_back("map_restart".into());
             }
@@ -7531,6 +7537,9 @@ mod cod4 {
             }
             if crate::board_write() {
                 sv.test_board_always(true);
+            }
+            if crate::sight_split() {
+                sv.test_record_posts(true);
             }
             // The script's `map_restart` and `exitLevel` run off the
             // console, as `main.rs`'s loop drains it ahead of the frame.

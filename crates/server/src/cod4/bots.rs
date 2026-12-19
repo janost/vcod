@@ -129,6 +129,15 @@ impl Cod4Server {
         }
     }
 
+    /// Test-facing: keeps each bot's dealt post's watch for
+    /// `test_post_watched` (`BotDriver::record_posts`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_record_posts(&mut self, on: bool) {
+        if let Some(b) = self.game.bots.as_mut() {
+            b.driver.record_posts = on;
+        }
+    }
+
     /// Test-facing: the board contacts `slot` reads now, each with its age
     /// in ms (`BotDriver::test_board_read`).
     #[cfg(any(test, feature = "testing"))]
