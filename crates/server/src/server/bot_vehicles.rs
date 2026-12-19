@@ -6,6 +6,7 @@ use super::bot_world::team_of;
 use super::*;
 use crate::bots::{ArmorView, Crowd, GunSight, SeatView, VehicleSpot};
 use crate::game::vehicle::info::KIND_TANK;
+use vcod_common::collision::{CollisionWorld, Reach};
 
 /// `vc_bot_vehicles`: 0 keeps bots out of vehicles: none boards, and one
 /// seated gets out.
@@ -710,15 +711,20 @@ impl BotDrives {
 
 /// Fit tests by node point and box half width, kept across graph
 /// rebuilds: a rebuild follows a script brush link change, and a fit
-/// reads only what its box meets, so only the fits a toggled submodel's
-/// bounds overlap are dropped. A `bas` restart relinks the walls, the
-/// graph is rebuilt, and every driver plans again at once
-/// (cod11-map-cycle.md 4.9).
+/// reads only what its box meets, so only the fits whose box meets where a
+/// relinked or moved submodel clipped before or clips now are dropped. A
+/// `bas` restart relinks the walls, the graph is rebuilt, and every driver
+/// plans again at once (cod11-map-cycle.md 4.9).
 #[derive(Default)]
 struct HullFits {
     fit: FitCache,
-    /// Each lump-27 model's link when the fits were taken.
+    /// Per lump-27 model, the world box its prims cover where the map
+    /// placed them, taken on the map's first relink.
+    spawn: Vec<Reach>,
+    /// Each lump-27 model's link, and the posed models
+    /// ([`CollisionWorld::model_poses`]), when the fits were taken.
     linked: Vec<bool>,
+    poses: Vec<(usize, [u32; 12], Reach)>,
     /// The fit keys every node of the graph generation `warm_graph` has a
     /// fit for, since the last relink that saw a link change.
     warmed: Vec<u32>,
@@ -738,41 +744,47 @@ struct HullFits {
 }
 
 impl HullFits {
-    /// Drops the fits a submodel linked or unlinked since the last call
-    /// can change; all of them on a new map.
-    fn relink(
-        &mut self,
-        collision: &vcod_common::collision::CollisionWorld,
-        bounds: &[([f32; 3], [f32; 3])],
-    ) {
+    /// Drops the fits a submodel linked, unlinked or moved since the last
+    /// call can change; all of them on a new map. A change that drops no
+    /// fit keeps the link epoch, unless the background pass's worker tests
+    /// on a copy taken before it.
+    fn relink(&mut self, collision: &CollisionWorld) {
         let linked: Vec<bool> = (0..collision.model_count())
             .map(|m| collision.model_linked(m))
             .collect();
+        let poses = collision.model_poses();
         if linked.len() != self.linked.len() {
             self.fit.clear();
             self.warmed.clear();
             self.links += 1;
-        } else if linked != self.linked {
-            self.warmed.clear();
-            self.links += 1;
-            let toggled: Vec<(glam::Vec3, glam::Vec3)> = (0..linked.len())
-                .filter(|&m| linked[m] != self.linked[m])
-                .map(|m| {
-                    // A model no bounds name drops every fit.
-                    bounds.get(m).map_or(
-                        (glam::Vec3::splat(f32::MIN), glam::Vec3::splat(f32::MAX)),
-                        |(lo, hi)| (glam::Vec3::from(*lo) - 2.0, glam::Vec3::from(*hi) + 2.0),
-                    )
+            self.spawn = collision.model_boxes();
+        } else if linked != self.linked || poses != self.poses {
+            // Where model `m` clips: unlinked nowhere, else its pose's box
+            // or its spawn box.
+            let clip = |linked: &[bool], poses: &[(usize, [u32; 12], Reach)], m: usize| {
+                linked[m].then(|| {
+                    (poses.iter().find(|p| p.0 == m))
+                        .map_or((None, self.spawn[m]), |p| (Some(p.1), p.2))
                 })
+            };
+            let moved: Vec<Reach> = (0..linked.len())
+                .map(|m| (clip(&self.linked, &self.poses, m), clip(&linked, &poses, m)))
+                .filter(|(was, now)| was != now)
+                .flat_map(|(was, now)| [was, now])
+                .flatten()
+                .map(|(_, at)| at)
                 .collect();
+            let before = self.fit.len();
             self.fit.retain(|(p, key), _| {
                 let (lo, hi) = fit_box(glam::Vec3::from(p.map(f32::from_bits)), *key as f32);
-                !toggled
-                    .iter()
-                    .any(|(a, b)| lo.cmple(*b).all() && hi.cmpge(*a).all())
+                !moved.iter().any(|at| at.meets(&Reach { lo, hi }, 2.0))
             });
+            if self.fit.len() != before || self.worker.is_some() {
+                self.warmed.clear();
+                self.links += 1;
+            }
         }
-        self.linked = linked;
+        (self.linked, self.poses) = (linked, poses);
     }
 }
 
@@ -1110,7 +1122,7 @@ impl Server {
             return;
         }
         let hull = &mut self.game.module.bot_drives.fits;
-        hull.relink(&world.collision, &host.model_bounds);
+        hull.relink(&world.collision);
         let graph = self.game.module.driver.graph;
         if hull.warm_graph != graph {
             hull.warm_graph = graph;
@@ -1166,13 +1178,7 @@ impl Server {
     fn fit_links(&mut self) -> u64 {
         let hull = &mut self.game.module.bot_drives.fits;
         if let Some(world) = self.game.world.as_ref() {
-            let bounds = self
-                .game
-                .module
-                .script
-                .as_ref()
-                .map_or(&[][..], |rt| &rt.host.model_bounds[..]);
-            hull.relink(&world.collision, bounds);
+            hull.relink(&world.collision);
         }
         hull.links
     }
@@ -1191,13 +1197,7 @@ impl Server {
     ) -> Option<Vec<u32>> {
         let world = self.game.world.as_ref()?;
         let fits = &mut self.game.module.bot_drives.fits;
-        let bounds = self
-            .game
-            .module
-            .script
-            .as_ref()
-            .map_or(&[][..], |rt| &rt.host.model_bounds[..]);
-        fits.relink(&world.collision, bounds);
+        fits.relink(&world.collision);
         let others = self.other_hulls(slot, hull);
         let fits = &mut self.game.module.bot_drives.fits;
         plan_route(
@@ -2093,14 +2093,12 @@ mod tests {
         assert_eq!(plan_among(&g, &world, 10.0, 0, 4, &tank), [0, 1, 2, 3, 4]);
     }
 
-    /// A link change drops only the fits a toggled submodel's bounds (2
-    /// wider) overlap; a model the bounds do not name drops them all, as
-    /// does a different model count.
+    /// A link change drops only the fits whose box (2 wider) meets where a
+    /// toggled submodel clips; a different model count drops them all.
     #[test]
     fn a_relink_drops_the_fits_a_toggled_model_can_change() {
         let door = ([200.0, -8.0, 0.0], [216.0, 8.0, 96.0]);
         let world = submodel_test_world("", &[door]);
-        let bounds = vec![([-1024.0, -1024.0, -16.0], [1024.0, 1024.0, 0.0]), door];
         let mut fits = HullFits::default();
         let key = |x: f32| ([x, 0.0, 0.0].map(f32::to_bits), 15u32);
         let fill = |fits: &mut HullFits| {
@@ -2110,23 +2108,57 @@ mod tests {
         };
         // The first call is a new map: nothing kept.
         fill(&mut fits);
-        fits.relink(&world, &bounds);
+        fits.relink(&world);
         assert!(fits.fit.is_empty());
         fill(&mut fits);
-        fits.relink(&world, &bounds);
+        fits.relink(&world);
         assert_eq!(fits.fit.len(), 4, "nothing toggled");
 
         // The door unlinked: a radius 15 box on x 190 or 230 reaches it.
         world.set_model_linked(1, false);
-        fits.relink(&world, &bounds);
+        fits.relink(&world);
         let mut left: Vec<f32> = fits.fit.keys().map(|k| f32::from_bits(k.0[0])).collect();
         left.sort_by(f32::total_cmp);
         assert_eq!(left, [0.0, 260.0]);
+    }
 
-        // Toggled with no bounds for it: every fit goes.
+    /// A submodel placed by an entity origin clips there, not where its
+    /// lump-27 bounds sit about 0: its unlink drops the fits at the origin.
+    /// A pose drops those where it clipped and where it clips now.
+    #[test]
+    fn an_unlinked_or_posed_model_drops_the_fits_at_its_world_place() {
+        let world = submodel_test_world(
+            "{\n\"classname\" \"script_brushmodel\"\n\"model\" \"*1\"\n\"origin\" \"400 0 0\"\n}\n",
+            &[([-8.0, -8.0, 0.0], [8.0, 8.0, 96.0])],
+        );
+        let xs = [0.0f32, 400.0, 600.0];
+        let key = |x: f32| ([x, 0.0, 0.0].map(f32::to_bits), 15u32);
+        let fill = |fits: &mut HullFits| {
+            for x in xs {
+                let fit = test_fit(&world, Vec3::new(x, 0.0, 0.0), 15.0);
+                fits.fit.insert(key(x), fit);
+            }
+        };
+        let kept = |fits: &HullFits| -> Vec<f32> {
+            xs.into_iter()
+                .filter(|&x| fits.fit.contains_key(&key(x)))
+                .collect()
+        };
+        let mut fits = HullFits::default();
+        fits.relink(&world);
+        fill(&mut fits);
+        assert!(!fits.fit[&key(400.0)] && fits.fit[&key(0.0)]);
+
+        world.set_model_linked(1, false);
+        fits.relink(&world);
+        assert_eq!(kept(&fits), [0.0, 600.0]);
+
         world.set_model_linked(1, true);
-        fits.relink(&world, &bounds[..1]);
-        assert!(fits.fit.is_empty());
+        fits.relink(&world);
+        fill(&mut fits);
+        world.set_model_pose(1, Vec3::new(600.0, 0.0, 0.0), Vec3::ZERO);
+        fits.relink(&world);
+        assert_eq!(kept(&fits), [0.0]);
     }
 
     /// The background pass files the answers a test gives for every node
@@ -2136,15 +2168,14 @@ mod tests {
     fn the_background_pass_fills_every_fit_off_the_tick() {
         let door = ([88.0, -8.0, 0.0], [104.0, 8.0, 96.0]);
         let world = submodel_test_world("", &[door]);
-        let bounds = vec![([-1024.0, -1024.0, -16.0], [1024.0, 1024.0, 0.0]), door];
         let g = std::sync::Arc::new(grid(128, 128, 32.0));
         let keys = vec![(15, 15.0), (30, 30.0)];
         let mut fits = HullFits::default();
-        fits.relink(&world, &bounds);
+        fits.relink(&world);
         let until_done = |fits: &mut HullFits| {
             let start = std::time::Instant::now();
             while !fits.warmed.contains(&15) {
-                fits.relink(&world, &bounds);
+                fits.relink(&world);
                 let missing = if fits.warmed.is_empty() {
                     keys.clone()
                 } else {
@@ -2177,7 +2208,7 @@ mod tests {
         let g = std::sync::Arc::new(grid(4, 4, 32.0));
         let keys = vec![(15, 15.0)];
         let mut fits = HullFits::default();
-        fits.relink(&world, &[]);
+        fits.relink(&world);
         let (jobs, _) = std::sync::mpsc::channel();
         let (_, done) = std::sync::mpsc::channel();
         fits.worker = Some(FitWorker {

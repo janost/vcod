@@ -145,9 +145,9 @@ impl ClipState {
 }
 
 impl CollisionWorld {
-    /// Per submodel, the box its spawn-placed prims (brushes, terrain
+    /// Per submodel, the world box its spawn-placed prims (brushes, terrain
     /// partitions, patches) cover; empty for one with none.
-    fn model_boxes(&self) -> Vec<Reach> {
+    pub fn model_boxes(&self) -> Vec<Reach> {
         let mut boxes = vec![Reach::EMPTY; self.model_count()];
         for &(prim, lo, hi) in &self.prims {
             let m = match prim {
@@ -161,6 +161,26 @@ impl CollisionWorld {
             }
         }
         boxes
+    }
+
+    /// The posed submodels by index: each one's pose, its origin then its
+    /// axis as bits, and the world box the pose puts its brushes in.
+    pub fn model_poses(&self) -> Vec<(usize, [u32; 12], Reach)> {
+        let poses = self.poses.read().unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<_> = (poses.iter())
+            .map(|(m, p)| {
+                let mut bits = [0; 12];
+                for (b, v) in bits
+                    .chunks_mut(3)
+                    .zip(std::iter::once(p.origin).chain(p.axis))
+                {
+                    b.copy_from_slice(&v.to_array().map(f32::to_bits));
+                }
+                (*m, bits, Reach { lo: p.lo, hi: p.hi })
+            })
+            .collect();
+        out.sort_by_key(|p| p.0);
+        out
     }
 
     /// The links, poses, entity numbers, contents, world copies and model
