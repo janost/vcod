@@ -334,12 +334,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   too and may wait out the enemy. Not at every deep ladder head: there the
   same stop moved 190 of 1120 rows and failed.
 - Anywhere else, the fight's footwork keys on the ground turn off any drop
-  `nav::drop_ahead` reads along their heading (`turn_footwork` in the
-  driver, `fight::turn_off_drop`): the strafe the other way, else a strafe
-  alone either way. Only a drop every way stands the body. Zeroing both
-  keys instead left bots standing at lips and more than tripled the ship
-  sets' stalled total. A threshold of a drop that hurts missed runs off
-  mp_ship's slopes launched past a 242 drop to a lethal fall.
+  `nav::drop_ahead` reads along their heading, or along the slide off a
+  wall they meet square (`nav::wall_slide`; `turn_footwork` in the driver,
+  `fight::turn_off_drop`): the strafe the other way, else the close-in or
+  back-off alone, else a strafe alone either way. A body drifting over
+  `BRAKE_PACE` more than an octant off the keys at a drop brakes. Only a
+  drop every way stands the body. Zeroing both keys instead left bots
+  standing at lips and more than tripled the ship sets' stalled total. A
+  threshold of a drop that hurts missed runs off mp_ship's slopes launched
+  past a 242 drop to a lethal fall; `drop_ahead` alone missed a run into
+  the wall on the slope's crest at (4228, 348) that slid off its end.
 - A walk up or down more than a step and no more than a jump that passes
   within a half width of a ladder's box is risky (`NavGraph::over_a_shaft`)
   when the box's top is level with the walk and its foot a hurting fall
