@@ -1101,7 +1101,7 @@ bas, six shooting bots, runs of five restarts:
   uncached hull fit tests (about 3.5 us each). Restarts did not empty the
   cache; each spike was a plan into nodes no plan had reached. The fits are
   tested as A* pops a node, kept across graph rebuilds (dropped only where a
-  toggled submodel's bounds reach) and warmed at 600 tests a tick: over two runs of five restarts `bots/goal`
+  relinked or posed submodel clipped or clips, `cod4-server-frame.md` 15.4) and warmed at 600 tests a tick: over two runs of five restarts `bots/goal`
   peaks at 17 ms and the warm pass (`bots/nav tick`) at 16. The warm now
   takes every fit when the graph lands: at once on the bots' threads
   where the graph is built on the tick, over ticks on a thread of its own
