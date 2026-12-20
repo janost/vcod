@@ -147,6 +147,23 @@ impl Server {
         for (slot, view) in views.iter_mut() {
             view.armor = self.armor_view(*slot, view, &crewed, teams, &models);
         }
+        // A tank's shell bursts on what it meets first, and with friendly
+        // fire on its splash takes the teammates there: the gun holds.
+        for (slot, view) in views.iter_mut() {
+            let Some(gun) = view.seat.and_then(|s| s.sight) else {
+                continue;
+            };
+            if let Some(e) = view.enemy
+                && self.friend_in_shell_splash(*slot, gun, e.origin, teams, &models)
+            {
+                view.friend_in_line = true;
+            }
+            if let Some(a) = view.armor.as_mut()
+                && self.friend_in_shell_splash(*slot, gun, a.centre, teams, &models)
+            {
+                a.friend_in_line = true;
+            }
+        }
     }
 
     /// Each live vehicle with a rider: its box, its velocity, its riders as
@@ -273,6 +290,74 @@ impl Server {
             muzzle_clear,
             shell_on,
         })
+    }
+
+    /// The splash radius of the shell the bot in `slot` fires from a
+    /// vehicle's driver's seat (its `turretWeapon`'s `explosionRadius`), and
+    /// the vehicle, with friendly fire on: UO's `default_mp.cfg` sets
+    /// `scr_friendlyfire 1` (coduo-vehicles.md 13.10).
+    fn shell_splash(&self, slot: usize) -> Option<(f32, vcod_gsc::EntId)> {
+        if crate::game::builtins::cvar::atoi(&self.live_cvar("scr_friendlyfire", "0")) == 0 {
+            return None;
+        }
+        let host = &self.game.module.script.as_ref()?.host;
+        let (id, seat) = host.vehicles.seat_of(slot)?;
+        let gun = host.vehicles.live.get(&id)?.weapons[0];
+        let def = self.game.module.weapon_table.get(gun)?;
+        (seat == 1 && gun != 0 && def.weapon_type == "projectile" && def.explosion_radius > 0.0)
+            .then_some((def.explosion_radius, id))
+    }
+
+    /// Whether a teammate outside the hull stands within the splash of the
+    /// path a shell the tank `slot` drives would fire now along `gun` at
+    /// `target` takes: out to where it strikes the world or a model first,
+    /// else to the target. Along the way, not only at its end: a shell
+    /// grazing a slope a degree lower burst 185 units out, by a teammate
+    /// the traced line passed over (mp_berlin).
+    fn friend_in_shell_splash(
+        &self,
+        slot: usize,
+        gun: GunSight,
+        target: [f32; 3],
+        teams: &[i32],
+        models: &[crate::game::combat::PlacedModel],
+    ) -> bool {
+        let Some((radius, own)) = self.shell_splash(slot) else {
+            return false;
+        };
+        let mine = team_of(teams, slot);
+        if mine != script::TEAM_AXIS && mine != script::TEAM_ALLIES {
+            return false;
+        }
+        let mates: Vec<glam::Vec3> = self
+            .core
+            .clients
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != slot && team_of(teams, *i) == mine)
+            .filter_map(|(_, c)| c.as_ref()?.sim.as_ref())
+            .filter(|o| o.playing() && o.seat.is_none_or(|s| s.vehicle != own.0))
+            .map(|o| o.ps.origin)
+            .collect();
+        if mates.is_empty() {
+            return false;
+        }
+        let (muzzle, target) = (glam::Vec3::from(gun.muzzle), glam::Vec3::from(target));
+        let strike = self.game.world.as_ref().and_then(|w| {
+            super::breach::shell_strike(
+                &w.collision,
+                models,
+                own,
+                muzzle,
+                gun.dir.into(),
+                gun.speed,
+                muzzle.distance(target) + radius,
+            )
+        });
+        let end = strike.map_or(target, |(at, _)| at);
+        let near =
+            |from, to| crate::bots::friend_in_splash(from, to, radius, mates.iter().copied());
+        near(muzzle, end) || near(target, target)
     }
 
     /// Test-facing: the kind of the live vehicle `num` (`info::KIND_*`).

@@ -89,7 +89,9 @@ pub struct BotView {
     /// The last hit another client dealt this body, within [`HURT_MS`].
     pub hurt: Option<Hurt>,
     /// A live teammate stands across the line to [`Self::enemy`]
-    /// ([`friend_in_line`]): the trigger stays up.
+    /// ([`friend_in_line`]), or for a tank's driver within its shell's
+    /// splash of the shell's path (`Server::friend_in_shell_splash`): the
+    /// trigger stays up.
     pub friend_in_line: bool,
     /// With [`Self::friend_in_line`], a spot a short way across the line
     /// on the graph from whose eye the round would pass the teammate
