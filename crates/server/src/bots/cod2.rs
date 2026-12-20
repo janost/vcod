@@ -1063,7 +1063,9 @@ impl Cod2Bots {
             "hq" => level.rt.uo_objectives("hq", clients),
             _ => None,
         }?;
-        Some(super::ObjProbe::from_uo(&o))
+        let mut p = super::ObjProbe::from_uo(&o);
+        p.takers = self.driver.test_takers();
+        Some(p)
     }
 
     /// Whether the segment `a` to `b` passes through a smoke cloud thick

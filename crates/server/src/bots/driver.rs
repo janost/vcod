@@ -18,6 +18,7 @@ mod ctf;
 pub(crate) mod par;
 mod push;
 mod retake;
+mod takers;
 pub use par::with_threads;
 
 /// A* nodes a tick may expand across all bots; a plan left unfinished
@@ -151,6 +152,8 @@ pub(crate) struct BotDriver {
     pub(crate) retakes: [Option<retake::Retake>; 2],
     /// The attackers' entries and pre-aim spots ([`deal_push`]).
     pub(crate) push: push::Push,
+    /// Per side, the takers' deal on its objectives ([`takers::deal_takers`]).
+    pub(crate) takers: [takers::Takers; 2],
     /// The last tick's steps, the clients then on a side, as [`sense`]
     /// read them, and each step's source bot's last think against the quiet
     /// stretch ([`Bot::step_src`]), for the tests ([`Self::test_heard_steps`]).
@@ -171,6 +174,9 @@ pub(crate) struct BotDriver {
     pub(crate) post_seen: BTreeMap<usize, [f32; 3]>,
     #[cfg(any(test, feature = "testing"))]
     pub(crate) record_posts: bool,
+    /// The bots playing a taker's part last tick ([`Self::test_takers`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) takers_seen: Vec<usize>,
 }
 
 impl BotDriver {
@@ -179,6 +185,12 @@ impl BotDriver {
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn test_bomb_line(&self) -> Option<bool> {
         self.posts.bomb_line.map(|(_, p)| p.is_some())
+    }
+
+    /// The bots playing a taker's part last tick (`BotView::take_part`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_takers(&self) -> Vec<usize> {
+        self.takers_seen.clone()
     }
 
     /// `slot` is a retaker whose side's go came (`retake::Retake::went`).
@@ -353,6 +365,7 @@ impl BotDriver {
             board_round: _,
             retakes: _,
             push,
+            takers,
             #[cfg(any(test, feature = "testing"))]
                 steps_seen: _,
             #[cfg(any(test, feature = "testing"))]
@@ -363,6 +376,8 @@ impl BotDriver {
             post_seen,
             #[cfg(any(test, feature = "testing"))]
                 record_posts: _,
+            #[cfg(any(test, feature = "testing"))]
+            takers_seen,
         } = self;
         for h in re_holders.iter_mut().filter(|h| **h == Some(slot)) {
             *h = None;
@@ -380,8 +395,13 @@ impl BotDriver {
         follows.remove(&slot);
         yes.retain(|y| y.0 != slot);
         push.forget(slot);
+        for k in takers.iter_mut() {
+            k.forget(slot);
+        }
         #[cfg(any(test, feature = "testing"))]
         enemy_from_seen.remove(&slot);
+        #[cfg(any(test, feature = "testing"))]
+        takers_seen.retain(|s| *s != slot);
         #[cfg(any(test, feature = "testing"))]
         post_seen.remove(&slot);
     }
@@ -2144,6 +2164,9 @@ fn pass<W: BotWorld>(w: &mut W) {
     {
         ctf::deal_take(w, &mut views, &teams);
     }
+    // Who takes an objective and who holds a post round it, before the
+    // posts read their targets.
+    takers::deal_takers(w, &mut views, &teams);
     deal_posts(w, &mut views, &teams, heard, &on_side);
     deal_push(w, &mut views, &teams);
     deal_hearing(&w.driver().bots, &mut views, &teams, &on_side);
@@ -6141,6 +6164,7 @@ mod tests {
                 losing,
             }],
             rank: 0,
+            koth: false,
         }));
     }
 
