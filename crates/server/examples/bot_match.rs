@@ -1220,9 +1220,10 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms set only when given (`EYES=` and `QUIET=` off by default,
-/// `RETAKE=`, `PLANT=` and `PUSH=` on, `FOLLOW=` on but off on CoD4), and the brain flag each
-/// sets on CoD2 and CoD4. CoD1 sets them through its test hooks.
+/// The arms set only when given, and the brain flag each sets on CoD2
+/// and CoD4. `EYES=` and `QUIET=` are off by default, `RETAKE=`, `PLANT=`
+/// and `PUSH=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them through
+/// its test hooks.
 const OFF_ARMS: [(&str, SetFlag); 6] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
@@ -1305,9 +1306,8 @@ impl MatchArms {
     }
 
     /// The arms given on `bots`, each bot by its side (its team, in `dm`
-    /// its slot). An unset arm leaves every bot's default. With any of
-    /// them given, every bot takes `PUSH=`'s parts too. The `EYES=` parts
-    /// given apply with or without an arm.
+    /// its slot). An unset arm leaves every bot's default. `PUSH=`'s parts
+    /// and the `EYES=` parts given apply with or without an arm.
     fn apply<'a>(
         &self,
         bots: impl Iterator<Item = (&'a usize, &'a mut vcod_server::bots::Bot)>,

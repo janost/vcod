@@ -281,7 +281,8 @@ walks on to the next post along the same way in, and glances at the
 other ways in and behind it. Spare guards walk a circuit of the posts.
 
 In S&D, attackers going into a site enter a few seconds apart: one
-holds at the way in while a teammate goes through. On the way in they
+holds at the way in while a teammate goes through (not on CoD4, see
+its Cannot list). On the way in they
 look at the spots defenders hold. While one attacker plants, his
 teammates watch the ways the defenders come back by. After the plant
 one stays at the bomb and the rest watch those ways; with three guards

@@ -2048,19 +2048,18 @@ fn escorts_fall_in_again_after_a_fight() {
 /// 1.1 mp_carentan `sd` with the bomb planted on bombzone A's stand as the
 /// stock script plants it, and `Bot::retake` on four axis defenders from
 /// their starts on, two of them 900 to 1400 path units out behind each of
-/// two ways into the bomb's
-/// guard ring 60 degrees or more apart, past the retake's 800-unit gather
-/// search. The starts are the widest pair the retake would split two and
-/// two with a gather node on each (`test_retake_plan`), the walks to the
-/// gathers within 450 units of each other, the defuser on way 1 and its
-/// gather no farther from the bomb than way 2's: of up to four pairs of
-/// starts behind each way, nearest the way first, the first such. Every plan tried takes way 1
-/// nearest by the four's mean straight distance and way 2 the nearest 60
-/// degrees or more from it. A defender holds each gather; the side goes
-/// once all four stand at
-/// their gathers or 3 s after the first arrival; the defuser fixed at the
-/// plant reaches the bomb after another defender came within 300 units of
-/// it.
+/// two ways into the bomb's guard ring 60 degrees or more apart, past the
+/// retake's 800-unit gather search. The starts are the widest pair the
+/// retake would split two and two with a gather node on each
+/// (`test_retake_plan`), the walks to the gathers within 450 units of each
+/// other, the defuser on way 1 and its gather no farther from the bomb than
+/// way 2's: of up to four pairs of starts behind each way, nearest the way
+/// first, the first such. Every plan tried takes way 1 nearest by the
+/// four's mean straight distance and way 2 the nearest 60 degrees or more
+/// from it. A defender holds each gather; the side goes once all four stand
+/// at their gathers or 3 s after the first arrival; the defuser fixed at
+/// the plant reaches the bomb after another defender came within 300 units
+/// of it.
 #[test]
 #[ignore = "builds mp_carentan's graph and runs four bots for up to 60 s of game time; run with --ignored"]
 fn a_retake_goes_in_by_two_ways_on_carentan() {
