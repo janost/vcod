@@ -694,10 +694,10 @@ pub fn retake_order(posts: &[Post], centre: Vec3, sources: &[Vec3]) -> Vec<Post>
 }
 
 /// [`bomb_line`] looks this far from the bomb, at least and at most.
-pub const BOMB_LINE_NEAR: f32 = 400.0;
-pub const BOMB_LINE_FAR: f32 = 1200.0;
+pub const BOMB_LINE_NEAR: f32 = 200.0;
+pub const BOMB_LINE_FAR: f32 = 600.0;
 /// The most traces one [`bomb_line`] casts.
-pub const BOMB_LINE_TRIES: usize = 16;
+pub const BOMB_LINE_TRIES: usize = 32;
 
 /// The outpost an attacker holds with a line to the planted bomb
 /// (`Bot::plant_watch`): of `outposts` (lane posts only: a survey's posts
@@ -3653,19 +3653,19 @@ mod tests {
     fn bomb_line_reads_outposts_only() {
         let aim = Vec3::new(0.0, 0.0, 10.0);
         let inner = laned(500.0, 0.0, NO_LANE, 3.0);
-        let outpost = out_at(0.0, 700.0, 1, 0.5);
+        let outpost = out_at(0.0, 500.0, 1, 0.5);
         let found = bomb_line(&[inner, outpost], aim, &|_, _| true);
         assert_eq!(found, Some(outpost));
         assert_eq!(bomb_line(&[inner], aim, &|_, _| true), None);
     }
 
-    /// The first outpost by score 400 to 1200 from the bomb whose eye, the
+    /// The first outpost by score 200 to 600 from the bomb whose eye, the
     /// crouched one where it crouches, has a clear line to the aim point.
     #[test]
-    fn bomb_line_needs_400_units_and_a_line() {
+    fn bomb_line_needs_200_units_and_a_line() {
         let aim = Vec3::new(0.0, 0.0, 10.0);
-        let near = out_at(0.0, 390.0, 1, 2.0);
-        let far = out_at(0.0, 1210.0, 1, 2.0);
+        let near = out_at(0.0, 190.0, 1, 2.0);
+        let far = out_at(0.0, 610.0, 1, 2.0);
         let low = out_at(500.0, 0.0, 0, 0.5);
         let high = out_at(-500.0, 0.0, 2, 1.0);
         let all = [near, far, low, high];
@@ -3695,20 +3695,20 @@ mod tests {
         );
     }
 
-    /// At most `BOMB_LINE_TRIES` traces: the 17th post in score order is
+    /// At most `BOMB_LINE_TRIES` traces: the 33rd post in score order is
     /// never tried.
     #[test]
-    fn bomb_line_stops_at_16_traces() {
+    fn bomb_line_stops_at_32_traces() {
         let aim = Vec3::ZERO;
-        let posts: Vec<Post> = (0..20)
-            .map(|i| out_at(600.0, 10.0 * i as f32, 0, 20.0 - i as f32))
+        let posts: Vec<Post> = (0..34)
+            .map(|i| out_at(500.0, 10.0 * i as f32, 0, 40.0 - i as f32))
             .collect();
         let traces = std::cell::Cell::new(0);
-        let only_17th = |e: Vec3, _: Vec3| {
+        let only_33rd = |e: Vec3, _: Vec3| {
             traces.set(traces.get() + 1);
-            e.y == 160.0
+            e.y == 320.0
         };
-        assert_eq!(bomb_line(&posts, aim, &only_17th), None);
+        assert_eq!(bomb_line(&posts, aim, &only_33rd), None);
         assert_eq!(traces.get(), BOMB_LINE_TRIES);
     }
 }

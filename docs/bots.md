@@ -283,6 +283,20 @@ Guards do not stand still for long: each holds a post for a few seconds,
 walks on to the next post along the same way in, and glances at the
 other ways in and behind it. Spare guards walk a circuit of the posts.
 
+In S&D, attackers going into a site enter a few seconds apart: one
+holds at the way in while a teammate goes through (not on CoD4, see
+its Cannot list). On the way in they
+look at the spots defenders hold. While one attacker plants, his
+teammates watch the ways the defenders come back by. After the plant
+one stays at the bomb and the rest watch those ways; with three guards
+or more, one of them keeps a line to the bomb from a distance.
+
+With a bomb planted, time on the fuse and three or more defenders
+alive, the defenders retake it together over two ways in. Where a spot
+behind a way lies out of the attackers' sight, its men gather there for
+a few seconds first. Then they go in a moment apart, the defuser behind
+the first man in. With little time left they rush.
+
 In S&D, an attacker within 600 units of a site before the plant, with
 no enemy in view and no hit for 5 s, often crouches the rest of the way,
 so the defenders hear no step. The bomb carrier does too. It stands for
@@ -383,7 +397,7 @@ Cannot:
   the fewest other bots carry. A new level, round or rotation keeps the
   bots.
 - Objectives: the bomb in `sd` and `sab`, the flags in `dom`, the radio
-  in `koth`.
+  in `koth`. The S&D team play (Team play) runs in `sab` too.
 - Movement: the graph floods the clip map under 1.5's movement rules,
   adds the mantles 1.7's own pmove climbs and floods into every objective
   the spawns' flood missed. It keeps no leap, and a plan takes a jump
@@ -399,6 +413,8 @@ Cannot:
 Cannot:
 
 - Answer a player's "Follow me".
+- Stagger an `sd` entry: the first at a site's way in is the bomb
+  carrier, who never holds for a teammate.
 - Call in hardpoints (UAV, airstrike, helicopter) or use special
   grenades.
 - Compensate for gun sway.
