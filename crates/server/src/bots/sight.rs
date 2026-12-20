@@ -1299,9 +1299,14 @@ mod tests {
     /// The slot an eyes-on bot at the origin facing +x fights on each of
     /// `thinks` thinks, `foes(t)` in view on think `t`, with a sight
     /// refresh a think as the server runs it: `sight_enemy`, then `track`.
+    /// Spotting is off, so every enemy in the cone is in sight.
     fn fight_picks(thinks: u32, foes: impl Fn(u32) -> Vec<Seen>) -> Vec<Option<usize>> {
         let mut bot = Bot {
             eyes: true,
+            eyes_parts: eyes::Parts {
+                spot: false,
+                ..Default::default()
+            },
             ..Bot::new("axis", true, 1)
         };
         let mut v = view();

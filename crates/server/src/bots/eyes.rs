@@ -33,8 +33,10 @@ const FAR_SIZE: f32 = 0.5;
 const SLOW_TICKS: f32 = 4.0;
 const HEAD_ONLY_TICKS: u8 = 4;
 /// Thinks a fight's target is held before a newcomer in the central view
-/// may take the fight ([`super::sight::pick_enemy`]): two enemies at like
-/// range would trade the target every refresh, each trade a fresh reaction.
+/// may take the fight ([`super::sight::pick_enemy`]): a target just taken
+/// is not dropped for one walking in, and two newcomers at like range
+/// trade the fight at most once a hold. Enemies in sight at the take never
+/// take it ([`super::sight::Switch::known`]).
 pub(crate) const SWITCH_HOLD_TICKS: u32 = 20;
 /// A newcomer in the central view takes the fight from a held target
 /// when nearer than this multiple of the target's range: past 1, one a

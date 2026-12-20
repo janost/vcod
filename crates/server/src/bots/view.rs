@@ -813,7 +813,8 @@ pub struct EnemyView {
     /// On a new target with the switch on ([`super::eyes::Parts::switch`]),
     /// the other enemies in sight as it was picked, a bit a slot: none of
     /// them is a newcomer while it lasts ([`super::sight::Switch`]). 0
-    /// otherwise.
+    /// otherwise. "Not in sight on the take's refresh" stands in for "first
+    /// seen after the take": one seen earlier but hidden then still counts.
     pub beside: u64,
 }
 
