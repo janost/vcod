@@ -7738,6 +7738,7 @@ mod tests {
             eye: chest,
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         }
     }
 
