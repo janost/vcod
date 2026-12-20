@@ -3933,6 +3933,7 @@ mod tests {
         let (bot, v) = walker_hears(30.0, 1);
         assert!(bot.reads_footing(&v), "a heard step");
         let mut bot = Bot::new("allies", true, 1);
+        bot.eyes = false;
         bot.recall = Some(Recall {
             at: [300.0, -300.0, 64.0],
             eye: [300.0, -300.0, 64.0],
@@ -3961,15 +3962,16 @@ mod tests {
             approach: None,
         });
         assert!(bot.reads_footing(&v), "a careful walk in");
-        let (bot, v) = escort_walker(1);
+        let (mut bot, v) = escort_walker(1);
+        bot.eyes = false;
         assert!(bot.reads_footing(&v), "an escort's watch");
         let mut v = v;
         v.follow = None;
         assert!(!bot.reads_footing(&v), "no leader");
-        let mut bot = bot;
         bot.handing_back = true;
         assert!(bot.reads_footing(&v), "a hand-back");
         let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
+        bot.eyes = false;
         assert!(!bot.reads_footing(&v), "a pre-aim spot off its tick");
         v.preaim_clear = Some((PREAIM_SPOT, true));
         assert!(bot.reads_footing(&v), "a pre-aim's tick");

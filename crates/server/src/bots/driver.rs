@@ -7644,7 +7644,8 @@ mod tests {
             for &(slot, at, team) in mates {
                 let name = if team == TEAM_AXIS { "axis" } else { "allies" };
                 let mut b = Bot::new(name, true, slot as u64);
-                b.board_probe = true;
+                // Eyes off: only `look` makes a reader by its look.
+                (b.board_probe, b.eyes) = (true, false);
                 s.d.bots.insert(slot, b);
                 let mut v = crate::bots::tests::view();
                 v.origin = at;

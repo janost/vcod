@@ -499,6 +499,11 @@ menus and play with vcod's shared bot brain
 - Man a SAW covering a lane enemies use; throw a live frag at their feet
   back.
 - See an enemy only past every car that would stop the round.
+- Spot an enemy at the edge of their view by his motion, stance and
+  range, a head over a wall later than a body; in a fight turn on a
+  nearer enemy who walks into view.
+- Walkers glance into side streets. A bot holding still faces where its
+  side last met the enemy, or where the enemy comes from.
 - Guards patrol covered posts round an objective and glance at the other
   ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - Hear enemies running near them and turn toward them. A walker's view

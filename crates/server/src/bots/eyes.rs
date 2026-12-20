@@ -513,7 +513,10 @@ mod tests {
 
     #[test]
     fn sees_needs_the_arm_and_the_part() {
-        let off = Bot::new("axis", true, 1);
+        let off = Bot {
+            eyes: false,
+            ..Bot::new("axis", true, 1)
+        };
         assert_eq!(off.eyes_parts, Parts::default());
         assert!(!off.sees(Part::Spot));
         let on = Bot {
@@ -778,7 +781,11 @@ mod tests {
             ..looker(None, None, 120.0)
         };
         assert_eq!(picks(&off, prone(3)), (200, 0));
-        assert!(Eyes::of(Some(&Bot::new("axis", true, 1)), 0, 0, [0.0; 3]).is_none());
+        let bot = Bot {
+            eyes: false,
+            ..Bot::new("axis", true, 1)
+        };
+        assert!(Eyes::of(Some(&bot), 0, 0, [0.0; 3]).is_none());
     }
 
     /// A still, standing enemy `range` out at `deg` off the view.

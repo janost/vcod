@@ -84,7 +84,10 @@ still missing against retail, and what vcod adds that retail never had.
 and `listbots` work in all four games. One driver runs them over a nav
 graph built from each game's own pmove; they join through the stock
 menus, play the objectives, patrol covered posts round them, fight, and
-hear running enemies and turn toward them; S&D attackers often crouch
+hear running enemies and turn toward them. They spot an enemy at the
+edge of their view by his motion, stance and range, glance into side
+streets, face where their side last met the enemy, and in a fight turn
+on a nearer enemy who walks into view; S&D attackers often crouch
 the last stretch to a site so defenders hear no steps. In S&D the
 attackers enter a site a few seconds apart and check the defenders'
 spots, cover a planter and the planted bomb, and the defenders retake it
