@@ -1,7 +1,8 @@
 //! The takers' deal: per side, only so many bots take each objective its
 //! mode wants, nearest first and kept while they live, and every other
 //! bot holds a far post round it ([`BotView::take_part`]). Each mode's arm
-//! says which bots are dealt (`Bot::hq_take`); the rest play as before.
+//! says which bots are dealt (`Bot::hq_take`, `Bot::dom_take`); the rest
+//! play as before.
 
 use super::super::{BotView, TakePart, UoView, dist_sq, posts};
 use super::BotWorld;
@@ -10,6 +11,9 @@ use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 /// Takers per `hq` or `koth` radio. The script needs one; the second
 /// covers him and keeps the take going when he is shot off it.
 pub(crate) const HQ_TAKERS: u8 = 2;
+/// Takers per `dom` flag the side does not hold: UO takes a flag faster
+/// with more cappers (coduo-diff.md 10).
+pub(crate) const DOM_TAKERS: u8 = 2;
 /// The least and most a bot waits after its part changes before it plays
 /// the new one, ms ([`delay`]).
 pub(crate) const TAKE_DELAY_MS: (i32, i32) = (200, 1000);
@@ -17,10 +21,31 @@ pub(crate) const TAKE_DELAY_MS: (i32, i32) = (200, 1000);
 const TAKE_SALT: u32 = 0x7461_6b65;
 
 /// What a side's mode asks this tick: per objective its index, point and
-/// takers, and the point the others hold far posts round.
+/// takers, in the order they are filled, and the points the others hold far
+/// posts round, spread by rank (none: the others play as before).
 pub(crate) struct Want {
     pub objectives: Vec<(usize, [f32; 3], u8)>,
-    pub post: Option<[f32; 3]>,
+    pub posts: Vec<[f32; 3]>,
+}
+
+/// The mode a side's takers are dealt for: it picks the arm and the want.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TakeMode {
+    /// `hq`, and CoD4 `koth`'s zone played as a radio ([`want_hq`]).
+    Hq,
+    /// `dom`'s flags ([`want_dom`]).
+    Dom,
+}
+
+impl TakeMode {
+    fn of(view: &BotView) -> Option<Self> {
+        match view.uo.as_ref()? {
+            UoView::Hq(_) => Some(Self::Hq),
+            UoView::Dom(d) if d.koth => Some(Self::Hq),
+            UoView::Dom(_) => Some(Self::Dom),
+            _ => None,
+        }
+    }
 }
 
 /// `hq` and CoD4 `koth`, off one bot's view of its side: a radio up that
@@ -35,7 +60,46 @@ pub(crate) fn want_hq(view: &BotView) -> Option<Want> {
     };
     Some(Want {
         objectives: vec![(0, at, HQ_TAKERS)],
-        post: Some(at),
+        posts: vec![at],
+    })
+}
+
+/// `dom` (not `koth`), off one bot's view of its side and the feet of its
+/// dealt bots `side`: each flag the side does not hold wants
+/// [`DOM_TAKERS`], the flag nearest any of `side` first, so a small side
+/// takes the near flags. The posts: the held flags shown `losing`, else
+/// the held flags, else the wanted flag nearest the side. Every flag held
+/// wants nothing.
+pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]]) -> Option<Want> {
+    let d = match view.uo.as_ref()? {
+        UoView::Dom(d) if !d.koth => d,
+        _ => return None,
+    };
+    let near = |at: [f32; 3]| (side.iter()).fold(f32::INFINITY, |m, b| m.min(dist_sq(*b, at)));
+    let mut open: Vec<(f32, usize)> = (d.flags.iter().enumerate())
+        .filter(|(_, f)| !f.ours)
+        .map(|(i, f)| (near(f.site.stand), i))
+        .collect();
+    open.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let first = open.first()?.1;
+    let held = |losing: bool| -> Vec<[f32; 3]> {
+        (d.flags.iter())
+            .filter(|f| f.ours && (f.losing || !losing))
+            .map(|f| f.site.stand)
+            .collect()
+    };
+    let mut posts = held(true);
+    if posts.is_empty() {
+        posts = held(false);
+    }
+    if posts.is_empty() {
+        posts = vec![d.flags[first].site.stand];
+    }
+    Some(Want {
+        objectives: (open.iter())
+            .map(|&(_, i)| (i, d.flags[i].site.stand, DOM_TAKERS))
+            .collect(),
+        posts,
     })
 }
 
@@ -87,7 +151,7 @@ fn delay(slot: usize, at: i32) -> i32 {
 /// The deal over the world: each side's bots with their mode's arm on
 /// ([`takers_in`]). While none has it on nothing runs and nothing is kept.
 pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
-    if !w.driver().bots.values().any(|b| b.hq_take) {
+    if !w.driver().bots.values().any(|b| b.hq_take || b.dom_take) {
         if w.driver().takers.iter().any(|k| !k.parts.is_empty()) {
             w.driver_mut().takers = Default::default();
             #[cfg(any(test, feature = "testing"))]
@@ -98,7 +162,12 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
     let (now, round) = (w.now(), w.server_id());
     let mut kept = std::mem::take(&mut w.driver_mut().takers);
     let bots = &w.driver().bots;
-    let arm = |s: usize| bots.get(&s).is_some_and(|b| b.hq_take);
+    let arm = |s: usize, m: TakeMode| {
+        bots.get(&s).is_some_and(|b| match m {
+            TakeMode::Hq => b.hq_take,
+            TakeMode::Dom => b.dom_take,
+        })
+    };
     takers_in(&mut kept, now, round, &arm, views, teams);
     #[cfg(any(test, feature = "testing"))]
     {
@@ -111,14 +180,15 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
 }
 
 /// [`deal_takers`] past its reads of the world: per side (axis 0, allies
-/// 1), its playing bots with `arm` on are dealt against the want the first
-/// one's view reads ([`want_hq`]), and each one's [`BotView::take_part`]
-/// set to the part it plays. A new round, or no want, clears the side.
+/// 1), its playing bots with `arm` on for their view's [`TakeMode`] are
+/// dealt against the want the first one's view reads ([`want_hq`],
+/// [`want_dom`]), and each one's [`BotView::take_part`] set to the part it
+/// plays. A new round, or no want, clears the side.
 pub(super) fn takers_in(
     kept: &mut [Takers; 2],
     now: i32,
     round: i32,
-    arm: &dyn Fn(usize) -> bool,
+    arm: &dyn Fn(usize, TakeMode) -> bool,
     views: &mut [(usize, BotView)],
     teams: &[i32],
 ) {
@@ -132,17 +202,31 @@ pub(super) fn takers_in(
         let dealt: Vec<usize> = (0..views.len())
             .filter(|&i| {
                 let (s, v) = &views[i];
-                teams.get(*s) == Some(&team) && v.playing && !v.dead && arm(*s)
+                teams.get(*s) == Some(&team)
+                    && v.playing
+                    && !v.dead
+                    && TakeMode::of(v).is_some_and(|m| arm(*s, m))
             })
             .collect();
-        let Some(want) = dealt.first().and_then(|&i| want_hq(&views[i].1)) else {
+        let feet: Vec<[f32; 3]> = dealt.iter().map(|&i| views[i].1.origin).collect();
+        let want = dealt.first().and_then(|&i| {
+            let v = &views[i].1;
+            match TakeMode::of(v)? {
+                TakeMode::Hq => want_hq(v),
+                TakeMode::Dom => want_dom(v, &feet),
+            }
+        });
+        let Some(want) = want else {
             k.wanted.clear();
             k.parts.clear();
             continue;
         };
-        let bots: Vec<(usize, [f32; 3])> = dealt
-            .iter()
-            .map(|&i| (views[i].0, views[i].1.origin))
+        let bots: Vec<Dealable> = (dealt.iter())
+            .map(|&i| {
+                let (slot, v) = &views[i];
+                let rank = v.uo.as_ref().map_or(0, |u| u.rank());
+                (*slot, v.origin, rank)
+            })
             .collect();
         for (slot, part) in deal_side(k, &want, now, &bots) {
             if let Some(i) = dealt.iter().copied().find(|&i| views[i].0 == slot) {
@@ -152,13 +236,16 @@ pub(super) fn takers_in(
     }
 }
 
-/// One side's deal against `want` among its dealt `bots` (slot, feet), in
-/// slot order: each one's part it plays at `now`.
+/// A dealt bot: its slot, feet and rank on its side.
+type Dealable = (usize, [f32; 3], usize);
+
+/// One side's deal against `want` among its dealt `bots`, in slot order:
+/// each one's part it plays at `now`.
 fn deal_side(
     k: &mut Takers,
     want: &Want,
     now: i32,
-    bots: &[(usize, [f32; 3])],
+    bots: &[Dealable],
 ) -> Vec<(usize, Option<TakePart>)> {
     // An objective still wanted where it stood last tick keeps its takers.
     let same: Vec<usize> = (want.objectives.iter())
@@ -187,8 +274,9 @@ fn deal_side(
         }
     }
     let mut out = Vec::with_capacity(parts.len());
-    for (slot, part) in parts {
-        let part = part.or(want.post.map(TakePart::Post));
+    for (j, (slot, part)) in parts.into_iter().enumerate() {
+        let post = (!want.posts.is_empty()).then(|| want.posts[bots[j].2 % want.posts.len()]);
+        let part = part.or(post.map(TakePart::Post));
         let was = old.iter().find(|d| d.slot == slot);
         let d = match (part, was) {
             (None, _) => {
@@ -259,14 +347,14 @@ mod tests {
         views: &mut [(usize, BotView)],
         teams: &[i32],
     ) -> Vec<(usize, Option<TakePart>)> {
-        tick_in(kept, now, 1, &|_| true, views, teams)
+        tick_in(kept, now, 1, &|_, _| true, views, teams)
     }
 
     fn tick_in(
         kept: &mut [Takers; 2],
         now: i32,
         round: i32,
-        arm: &dyn Fn(usize) -> bool,
+        arm: &dyn Fn(usize, TakeMode) -> bool,
         views: &mut [(usize, BotView)],
         teams: &[i32],
     ) -> Vec<(usize, Option<TakePart>)> {
@@ -359,10 +447,10 @@ mod tests {
     fn fewer_bots_than_takers_all_take() {
         let want = Want {
             objectives: vec![(0, RADIO, 3)],
-            post: Some(RADIO),
+            posts: vec![RADIO],
         };
         let mut k = Takers::default();
-        let bots = [(1, [100.0, 0.0, 0.0]), (2, [200.0, 0.0, 0.0])];
+        let bots = [(1, [100.0, 0.0, 0.0], 0), (2, [200.0, 0.0, 0.0], 1)];
         deal_side(&mut k, &want, 0, &bots);
         assert_eq!(
             deal_side(&mut k, &want, LATE, &bots),
@@ -423,10 +511,10 @@ mod tests {
         tick(&mut kept, 0, &mut views, &teams);
         tick(&mut kept, LATE, &mut views, &teams);
         let t = 2000;
-        let fresh = tick_in(&mut kept, t, 2, &|_| true, &mut views, &teams);
+        let fresh = tick_in(&mut kept, t, 2, &|_, _| true, &mut views, &teams);
         assert!(fresh.iter().all(|p| p.1.is_none()), "{fresh:?}");
         assert_eq!(
-            tick_in(&mut kept, t + LATE, 2, &|_| true, &mut views, &teams),
+            tick_in(&mut kept, t + LATE, 2, &|_, _| true, &mut views, &teams),
             vec![(1, TAKE), (2, TAKE), (3, POST)]
         );
     }
@@ -436,7 +524,7 @@ mod tests {
         // Slot 2, nearest, has its arm off (or is a human).
         let (mut views, teams) = side(&[300.0, 100.0, 400.0, 200.0]);
         let mut kept = <[Takers; 2]>::default();
-        let arm = |s: usize| s != 2;
+        let arm = |s: usize, _| s != 2;
         tick_in(&mut kept, 0, 1, &arm, &mut views, &teams);
         assert_eq!(
             tick_in(&mut kept, LATE, 1, &arm, &mut views, &teams),
@@ -467,10 +555,205 @@ mod tests {
         };
         let w = want_hq(&zone(true, false)).expect("koth's radio up, not ours");
         assert_eq!(
-            (w.objectives, w.post),
-            (vec![(0, stand, HQ_TAKERS)], Some(stand))
+            (w.objectives, w.posts),
+            (vec![(0, stand, HQ_TAKERS)], vec![stand])
         );
         assert!(want_hq(&zone(true, true)).is_none(), "held, or not up");
         assert!(want_hq(&zone(false, false)).is_none(), "a dom flag");
+    }
+
+    /// `dom` flag `i`'s stand, along the x axis 1000 apart.
+    fn flag(i: usize) -> [f32; 3] {
+        [1000.0 * i as f32, 0.0, 0.0]
+    }
+
+    /// A playing bot at `x` of this `rank`, `dom` flags (ours, losing) at
+    /// [`flag`]'s points.
+    fn dom(x: f32, rank: usize, flags: &[(bool, bool)], koth: bool) -> BotView {
+        let flags = (flags.iter().enumerate())
+            .map(|(i, &(ours, losing))| {
+                let at = flag(i);
+                DomFlagView {
+                    site: SiteView {
+                        mins: [at[0] - 100.0, -100.0, 0.0],
+                        maxs: [at[0] + 100.0, 100.0, 128.0],
+                        stand: at,
+                    },
+                    ours,
+                    contested: false,
+                    losing,
+                }
+            })
+            .collect();
+        BotView {
+            origin: [x, 0.0, 0.0],
+            playing: true,
+            uo: Some(UoView::Dom(DomView { flags, rank, koth })),
+            ..Default::default()
+        }
+    }
+
+    /// Axis bots in slots 1.. at these x, ranked in slot order, over these
+    /// flags.
+    fn dom_side(xs: &[f32], flags: &[(bool, bool)]) -> (Vec<(usize, BotView)>, Vec<i32>) {
+        let views = (xs.iter().enumerate())
+            .map(|(i, x)| (i + 1, dom(*x, i, flags, false)))
+            .collect();
+        let mut teams = vec![0];
+        teams.extend(xs.iter().map(|_| AXIS));
+        (views, teams)
+    }
+
+    /// Each view's flags set to `flags`.
+    fn set_flags(views: &mut [(usize, BotView)], flags: &[(bool, bool)]) {
+        for (_, v) in views.iter_mut() {
+            let Some(UoView::Dom(d)) = v.uo.as_ref() else {
+                unreachable!()
+            };
+            *v = dom(v.origin[0], d.rank, flags, d.koth);
+        }
+    }
+
+    const OPEN: (bool, bool) = (false, false);
+    const HELD: (bool, bool) = (true, false);
+    const LOSING: (bool, bool) = (true, true);
+
+    fn taker(i: usize) -> Option<TakePart> {
+        Some(TakePart::Taker(i))
+    }
+
+    fn post(i: usize) -> Option<TakePart> {
+        Some(TakePart::Post(flag(i)))
+    }
+
+    #[test]
+    fn two_takers_per_open_flag_nearest_first() {
+        let flags = [OPEN; 3];
+        // The nearest flag to any bot of the side first.
+        let w = want_dom(&dom(0.0, 0, &flags, false), &[[2100.0, 0.0, 0.0]]).unwrap();
+        let order: Vec<(usize, u8)> = w.objectives.iter().map(|o| (o.0, o.2)).collect();
+        assert_eq!(order, [(2, DOM_TAKERS), (1, DOM_TAKERS), (0, DOM_TAKERS)]);
+        let xs = [2100.0, 1900.0, 50.0, -40.0, 1100.0, 950.0, 2500.0];
+        let (mut views, teams) = dom_side(&xs, &flags);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![
+                (1, taker(2)),
+                (2, taker(2)),
+                (3, taker(0)),
+                (4, taker(0)),
+                (5, taker(1)),
+                (6, taker(1)),
+                (7, post(0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_small_side_takes_the_near_flags() {
+        // Flag 1 is 50 off the side, flag 2 100, flag 0 950.
+        let (mut views, teams) = dom_side(&[1900.0, 2200.0, 950.0], &[OPEN; 3]);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![(1, taker(1)), (2, taker(2)), (3, taker(1))]
+        );
+    }
+
+    #[test]
+    fn the_rest_guard_a_losing_flag_first() {
+        let losing = [HELD, LOSING, OPEN];
+        let (mut views, teams) = dom_side(&[1900.0, 2100.0, 0.0, 100.0, 1000.0], &losing);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![
+                (1, taker(2)),
+                (2, taker(2)),
+                (3, post(1)),
+                (4, post(1)),
+                (5, post(1))
+            ]
+        );
+        // Not losing any more: the held flags spread by rank (2, 3, 4).
+        set_flags(&mut views, &[HELD, HELD, OPEN]);
+        let t = 2000;
+        tick(&mut kept, t, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, t + LATE, &mut views, &teams),
+            vec![
+                (1, taker(2)),
+                (2, taker(2)),
+                (3, post(0)),
+                (4, post(1)),
+                (5, post(0))
+            ]
+        );
+    }
+
+    #[test]
+    fn with_nothing_held_the_rest_cover_the_nearest_open_flag() {
+        let xs = [1100.0, 1200.0, 1300.0, 1400.0, 1500.0];
+        let (mut views, teams) = dom_side(&xs, &[OPEN; 2]);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![
+                (1, taker(1)),
+                (2, taker(1)),
+                (3, taker(0)),
+                (4, taker(0)),
+                (5, post(1))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_flag_taken_redeals_its_takers() {
+        let (mut views, teams) = dom_side(&[0.0, 100.0, 1000.0, 1100.0], &[OPEN; 3]);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![(1, taker(0)), (2, taker(0)), (3, taker(1)), (4, taker(1))]
+        );
+        set_flags(&mut views, &[HELD, OPEN, OPEN]);
+        let t = 2000;
+        tick(&mut kept, t, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, t + LATE, &mut views, &teams),
+            vec![(1, taker(2)), (2, taker(2)), (3, taker(1)), (4, taker(1))]
+        );
+        // Every flag held: no deal, today's play.
+        set_flags(&mut views, &[HELD; 3]);
+        let held = tick(&mut kept, 5000, &mut views, &teams);
+        assert!(held.iter().all(|p| p.1.is_none()), "{held:?}");
+    }
+
+    #[test]
+    fn koth_is_not_dealt_by_dom() {
+        assert!(want_dom(&dom(0.0, 0, &[OPEN], true), &[[0.0; 3]]).is_none());
+        let dom_arm = |_: usize, m: TakeMode| m == TakeMode::Dom;
+        let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0], &[OPEN]);
+        for (_, v) in views.iter_mut() {
+            *v = dom(v.origin[0], 0, &[OPEN], true);
+        }
+        let mut kept = <[Takers; 2]>::default();
+        for now in [0, LATE, 2 * LATE] {
+            let parts = tick_in(&mut kept, now, 1, &dom_arm, &mut views, &teams);
+            assert!(parts.iter().all(|p| p.1.is_none()), "{parts:?}");
+        }
+        // Nor is `dom` dealt by `hq`'s arm.
+        let hq_arm = |_: usize, m: TakeMode| m == TakeMode::Hq;
+        let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0], &[OPEN]);
+        for now in [0, LATE, 2 * LATE] {
+            let parts = tick_in(&mut kept, now, 1, &hq_arm, &mut views, &teams);
+            assert!(parts.iter().all(|p| p.1.is_none()), "{parts:?}");
+        }
     }
 }

@@ -712,7 +712,11 @@ only yardstick.
   board (off unless set). `HQTAKE=` turns on the takers' deal in `hq`
   and CoD4 `koth`: two bots take a radio not their side's and the rest
   hold far posts round it (off unless set); the `zone` line's `takers`
-  counts the bot-ticks playing a taker's part. `DOMTAKE=`, `CTFTAKE=`,
+  counts the bot-ticks playing a taker's part. `DOMTAKE=` turns on the
+  takers' deal in `dom` (not `koth`): two bots take each flag not their
+  side's, nearest the side first, and the rest hold far posts round a
+  held flag shown losing, else the held flags by rank, else the open
+  flag nearest the side (off unless set). `CTFTAKE=`,
   `SABTAKE=` and `BASTAKE=` are declared for the respawn modes' rules and
   turn nothing on yet; one-sided, they key the lines as any arm does.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
