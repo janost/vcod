@@ -503,6 +503,9 @@ pub struct Follower {
     /// up for standing still. Set by
     /// the driver per tick.
     pub keys_off: bool,
+    /// What the next roam pick is drawn toward ([`Self::pull_roam`]):
+    /// spent on it.
+    pulls: Vec<Pull>,
     /// A mantle edge whose landing lies past [`OFF_PATH_STEPS`] is still
     /// followed: the probe's climb ends where the body comes down, which
     /// on CoD4's mp_crash rubble at (291, -1439, 84) is 162 across. Set by the driver per game.
@@ -677,6 +680,17 @@ impl Follower {
             self.waited += 1;
         }
         w
+    }
+
+    /// Hands the next roam pick `pulls` ([`NavGraph::roam_from`]): kept
+    /// until a pick spends them, or the next hand-off replaces them.
+    pub fn pull_roam(&mut self, pulls: Vec<Pull>) {
+        self.pulls = pulls;
+    }
+
+    /// No destination is held: a roam goal picks one on its next waypoint.
+    pub fn picks_roam(&self) -> bool {
+        self.dest.is_none()
     }
 
     /// Where a body on the ground with no waypoint this tick comes to rest
@@ -1434,7 +1448,9 @@ impl Follower {
             self.boxed = boxed;
             if self.dest.is_none() {
                 self.dest = match goal {
-                    crate::bots::Goal::Roam => g.roam_from(start, here, rand),
+                    crate::bots::Goal::Roam => {
+                        g.roam_from(start, here, rand, &std::mem::take(&mut self.pulls))
+                    }
                     crate::bots::Goal::Away(t) => g.flee_from(start, here, t.into(), rand),
                     _ => None,
                 };
@@ -3437,6 +3453,33 @@ mod tests {
         assert_eq!(w, Some([32.0, 0.0, 0.0]));
         // Nothing is ROAM_MIN away on a 160-unit row: the farthest pick wins.
         assert_eq!(f.dest, Some(5));
+    }
+
+    /// A roam pick spends the pulls handed to it: drawn toward node 1
+    /// over the farther node 5, and the next pick gets none.
+    #[test]
+    fn a_roam_pick_spends_its_pulls() {
+        let g = row();
+        let mut f = Follower::default();
+        assert!(f.picks_roam());
+        f.pull_roam(vec![Pull {
+            at: Vec3::new(32.0, 0.0, 0.0),
+            weight: 1.0,
+        }]);
+        let mut picks = [5, 1].into_iter().cycle();
+        let mut rand = || picks.next().unwrap();
+        let roam = crate::bots::Goal::Roam;
+        f.waypoint(
+            &g,
+            None,
+            roam,
+            [0.0; 3],
+            Footing::STANDING,
+            &mut 100,
+            &mut rand,
+        );
+        assert_eq!(f.dest, Some(1));
+        assert!(!f.picks_roam() && f.pulls.is_empty());
     }
 
     /// Away from a threat at one end of the row, the farthest pick that is

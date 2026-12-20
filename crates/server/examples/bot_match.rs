@@ -54,8 +54,8 @@
 //! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=` and `EYES=` turn on rules that are
-//! off by default; `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=`,
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=` and `ROAM=` turn on rules
+//! that are off by default; `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=`,
 //! `SABTAKE=` and `BASTAKE=` are declared for the respawn modes' rules
 //! and turn nothing on yet, but key the lines as any arm does; `POSTS=`,
 //! `DUCK=`, `PATROL=`, `STEPS=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`
@@ -1283,16 +1283,17 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `EYES=` is off by default, `QUIET=`, `RETAKE=`, `PLANT=` and
-/// `PUSH=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them through its
-/// test hooks.
-const OFF_ARMS: [(&str, SetFlag); 6] = [
+/// and CoD4. `EYES=` and `ROAM=` are off by default, `QUIET=`, `RETAKE=`,
+/// `PLANT=` and `PUSH=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them
+/// through its test hooks.
+const OFF_ARMS: [(&str, SetFlag); 7] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
     ("RETAKE", |b, on| b.retake = on),
     ("PLANT", |b, on| b.plant_watch = on),
     ("PUSH", |b, on| b.push = on),
     ("QUIET", |b, on| b.quiet = on),
+    ("ROAM", |b, on| b.roam_board = on),
 ];
 
 /// `PUSH=`'s parts as `value` gives them: the held entry and the pre-aim,
@@ -4640,8 +4641,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 plant,
                 push,
                 quiet,
-                // The respawn modes' arms, declared ahead of their rules.
-                _roam,
+                roam,
+                // The respawn modes' takers, declared ahead of their rules.
                 _hqtake,
                 _domtake,
                 _ctftake,
@@ -4743,6 +4744,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // The quiet last stretch to a site, on unless set.
             if given("QUIET") {
                 sv.test_bot_quiet(slot, quiet.on(team, seed));
+            }
+            // The roam drawn by the board, off until its flip.
+            if given("ROAM") {
+                sv.test_bot_roam(slot, roam.on(team, seed));
             }
             // `EYES=`'s parts, each only where given.
             let parts = eyes_parts(|k| knob(k).ok());
@@ -6655,8 +6660,8 @@ mod cod2 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=` and `QUIET=`, set
-            // only when given; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=` and
+            // `ROAM=`, set only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -8086,8 +8091,8 @@ mod cod4 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=` and `QUIET=`, set
-            // only when given; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=` and
+            // `ROAM=`, set only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }

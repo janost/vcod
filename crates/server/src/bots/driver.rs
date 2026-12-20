@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::Vec3;
 use vcod_common::net::msg::UserCmd;
 
-use crate::nav::{Creases, Follower, NavGraph, NavJob};
+use crate::nav::{Creases, Follower, NavGraph, NavJob, Pull};
 use crate::world::World;
 
 use super::board::{Board, Contact, ContactKind};
@@ -2250,6 +2250,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         rounding: &rounding,
         rests: &rested,
         danger: &danger,
+        board_roams: roams_by_board(&w.spawn_gametype().1),
     };
     let plans = if planning {
         plan(w, &views, covers.as_deref(), &cx)
@@ -4129,6 +4130,9 @@ struct Shared<'a> {
     /// Per side, the edges a `ctf` carrier of it plans round
     /// ([`ctf::danger`]).
     danger: &'a [(i32, Vec<(u32, u32)>)],
+    /// The level's gametype lets a roam read its side's board
+    /// ([`roams_by_board`]).
+    board_roams: bool,
 }
 
 /// What a bot's route reads of its game and its brain ([`route_in`]),
@@ -4153,11 +4157,13 @@ struct RouteIn {
     climbing: bool,
     /// `Bot::keys_off`: the keys are off the path ([`Follower::keys_off`]).
     keys_off: bool,
+    /// What the bot's next roam pick is drawn toward ([`roam_pull`]).
+    roam_pull: Vec<Pull>,
 }
 
-/// [`RouteIn`] for the bot in `slot` as its route starts, its stuck flag
-/// taken.
-fn route_in<W: BotWorld>(w: &mut W, slot: usize) -> RouteIn {
+/// [`RouteIn`] for the bot in `slot`, its view `view`, as its route
+/// starts, its stuck flag taken.
+fn route_in<W: BotWorld>(w: &mut W, slot: usize, view: &BotView, cx: &Shared) -> RouteIn {
     let stuck = w
         .driver_mut()
         .bots
@@ -4179,7 +4185,39 @@ fn route_in<W: BotWorld>(w: &mut W, slot: usize) -> RouteIn {
         fall_kills: w.fall_kills(slot),
         climbing: w.climbing(slot),
         keys_off: bot.is_some_and(|b| b.keys_off()),
+        roam_pull: roam_pull(d, slot, view, w.now(), cx),
     }
+}
+
+/// A roam reads its side's board on a level of `gametype` (`Bot::roam_board`):
+/// `tdm` or `war`, never an objective mode, whose views a level can drop
+/// for a while (CoD4 `sd` past its bomb).
+fn roams_by_board(gametype: &str) -> bool {
+    matches!(gametype, "tdm" | "war")
+}
+
+/// [`RouteIn::roam_pull`] for the bot in `slot`, its view `view`, at
+/// `now`: its side's [`Board::roam_pulls`] while `Bot::roam_board` is on,
+/// the level roams by the board ([`Shared::board_roams`]), the bot plays
+/// on a side and its follower holds no destination
+/// ([`Follower::picks_roam`]). Else none, and the roam picks as with the
+/// arm off.
+fn roam_pull(d: &BotDriver, slot: usize, view: &BotView, now: i32, cx: &Shared) -> Vec<Pull> {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    if !cx.board_roams
+        || !d.bots.get(&slot).is_some_and(|b| b.roam_board)
+        || !d.paths.get(&slot).is_none_or(Follower::picks_roam)
+    {
+        return Vec::new();
+    }
+    let team = cx.teams.get(slot).copied();
+    let Some(i) = [TEAM_AXIS, TEAM_ALLIES]
+        .iter()
+        .position(|t| Some(*t) == team)
+    else {
+        return Vec::new();
+    };
+    d.boards[i].roam_pulls(slot, view.origin, now)
 }
 
 /// A route walked on a worker thread ([`plan`]): what it read, and what it
@@ -4215,7 +4253,7 @@ fn route<W: BotWorld>(
     budget: &mut u32,
     planned: Option<RoutePlan>,
 ) {
-    let input = route_in(w, slot);
+    let input = route_in(w, slot, view, cx);
     let follower = w.driver_mut().paths.remove(&slot).unwrap_or_default();
     let gave_up = follower.gave_up;
     let d = w.driver();
@@ -4378,6 +4416,7 @@ fn route_core<W: BotWorld>(
     let ps = input.ps;
     follower.climbing = input.climbing;
     follower.keys_off = input.keys_off;
+    follower.pull_roam(input.roam_pull.clone());
     if W::MANTLE_YIELDS {
         let others: Vec<(Vec3, Vec3)> = standing
             .iter()
@@ -4662,7 +4701,7 @@ fn plan<W: BotWorld>(
         .map_or(0, |s| s + 1)
         .max(shared.teams.len());
     let bodies: Vec<Option<Body>> = (0..slots).map(|s| w.body(s)).collect();
-    let sid = w.server_id();
+    let (sid, now) = (w.server_id(), w.now());
     let ins: Vec<(usize, &BotView, Option<&CoverStep>, RouteIn)> = views
         .iter()
         .enumerate()
@@ -4682,6 +4721,7 @@ fn plan<W: BotWorld>(
                 fall_kills: w.fall_kills(*slot),
                 climbing: w.climbing(*slot),
                 keys_off: bot.is_some_and(|b| b.keys_off()),
+                roam_pull: roam_pull(d, *slot, view, now, shared),
             };
             (*slot, view, covers.and_then(|c| c.get(i)), input)
         })
@@ -7933,6 +7973,85 @@ mod tests {
         s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
         s.tick();
         assert!(s.board(0).is_empty() && s.board(1).is_empty());
+    }
+
+    /// A roam scene: ally 1, its roam drawn by the board, saw enemy 5 at
+    /// (800, 0) a second ago.
+    fn roam_scene() -> BoardScene {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
+        let b = s.d.bots.get_mut(&1).unwrap();
+        (b.board_probe, b.roam_board) = (false, true);
+        s.view(1).enemy = Some(seen(5, [800.0, 0.0, 40.0]));
+        s.tick();
+        s.view(1).enemy = None;
+        s
+    }
+
+    /// `slot`'s [`roam_pull`] in `s`, 1.5 s on, on a level whose gametype
+    /// roams by the board or not.
+    fn roam_pull_of(s: &BoardScene, slot: usize, board_roams: bool) -> Vec<Pull> {
+        let v = &s.views.iter().find(|v| v.0 == slot).unwrap().1;
+        let cx = Shared {
+            teams: &s.teams,
+            solo: &[],
+            paths: &[],
+            main: &[],
+            climbers: &[],
+            standing: &[],
+            rounding: &[],
+            rests: &BTreeMap::new(),
+            danger: &[],
+            board_roams,
+        };
+        roam_pull(&s.d, slot, v, s.now + 1500, &cx)
+    }
+
+    /// With `roam_board` on a `tdm` roam reads its side's board; off, it
+    /// reads nothing, though the board is written.
+    #[test]
+    fn roam_off_fills_no_pulls() {
+        let mut s = roam_scene();
+        let pulls = roam_pull_of(&s, 1, true);
+        assert!(
+            pulls.iter().any(|p| p.at == Vec3::new(800.0, 0.0, 40.0)),
+            "{pulls:?}"
+        );
+        let b = s.d.bots.get_mut(&1).unwrap();
+        (b.board_probe, b.roam_board) = (true, false);
+        assert!(!s.board(1).is_empty());
+        assert!(roam_pull_of(&s, 1, true).is_empty());
+    }
+
+    /// A follower holding a destination picks no roam: no pulls.
+    #[test]
+    fn no_pulls_with_a_dest_held() {
+        let mut s = roam_scene();
+        let held = crate::nav::FollowerState {
+            dest: Some(3),
+            ..Default::default()
+        };
+        s.d.paths.insert(1, Follower::from_state(&held));
+        assert!(roam_pull_of(&s, 1, true).is_empty());
+        s.d.paths.insert(1, Follower::default());
+        assert!(!roam_pull_of(&s, 1, true).is_empty());
+    }
+
+    /// Only `tdm` and `war` roam by the board: an objective level (here
+    /// `sd` and `dom`) fills none with `roam_board` on, though its side's
+    /// board is written, nor does a bot on no side (`dm`).
+    #[test]
+    fn no_pulls_outside_tdm() {
+        for gt in [
+            "sd", "dom", "koth", "sab", "hq", "ctf", "bas", "re", "bel", "dm",
+        ] {
+            assert!(!roams_by_board(gt), "{gt}");
+        }
+        assert!(roams_by_board("tdm") && roams_by_board("war"));
+        let mut s = roam_scene();
+        assert!(!s.board(1).is_empty());
+        assert!(roam_pull_of(&s, 1, false).is_empty());
+        s.teams[1] = crate::game::script::TEAM_NONE;
+        assert!(roam_pull_of(&s, 1, true).is_empty());
     }
 
     /// Of five allies on one `Seen` contact 600 away, only the still

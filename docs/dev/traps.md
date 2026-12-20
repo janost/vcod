@@ -678,6 +678,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   go. CoD4's leaves `fireDelay` (113 ms for `frag_grenade_mp`) later,
   along the third cmd's view (cod4-combat.md 10.1): the switch back holds
   the view until `GRENADE_THROW` ends (`BotView::grenade_leaving`).
+- A rule for one gametype reads the level's gametype
+  (`BotWorld::spawn_gametype`), not the objective views: a level can drop
+  them for a while. CoD4 `sd` leaves `BotView::sd` unset while a side has
+  no bomb zone and no planted bomb to play (`bots/cod4.rs`), and the
+  board-scored roam, gated first on "no objective view", acted there on 7
+  of 12 `sd.c4` matches (`driver::roams_by_board`).
 
 ## CoD1 1.1 and 1.5
 
