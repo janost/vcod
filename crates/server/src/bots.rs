@@ -614,6 +614,9 @@ pub struct Bot {
     /// The point goal whose plan the driver's follower walked out this
     /// tick, in every game (`bel`'s markers, [`Bot::marker_short`]).
     pub(crate) walked_to: Option<[f32; 3]>,
+    /// [`Self::walked_to`] was set at this think: the waypoint is the plan's
+    /// last point (`Bot::at_goal`).
+    walked_out: bool,
     /// The health item headed straight at, the nearest the body came to
     /// it and the ticks since it last came [`SHORT_GAIN`] nearer.
     heal_short: Option<([f32; 3], f32, u32)>,
@@ -949,6 +952,7 @@ impl Bot {
             heal_at: None,
             heal_walked: false,
             walked_to: None,
+            walked_out: false,
             heal_short: None,
             recall_short: None,
             view_owned: false,
@@ -1966,6 +1970,7 @@ impl Bot {
             None => self.quiet_ticks.saturating_add(1),
         };
         let walked = self.walked_to.take();
+        self.walked_out = walked.is_some();
         if let Some(bel) = view.bel.as_ref()
             && let Some(m) = self.next_marker(view, bel)
             && (arrived(view.origin, m) || self.marker_short(view, m, walked))

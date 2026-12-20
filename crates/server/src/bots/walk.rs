@@ -344,7 +344,7 @@ impl Bot {
         };
         // Coming to rest at a leap's foot is not being stuck either, nor
         // keys off the path on purpose.
-        if standing || view.stop || view.climbing || self.keys_off() {
+        if standing || view.stop || view.climbing || self.keys_off() || self.at_goal(view) {
             self.restart_stall(view.origin);
             self.unstick_ticks = 0;
         } else if (view.unpin.is_some() || view.detour) && self.unstick_ticks == 0 {
@@ -1245,6 +1245,21 @@ impl Bot {
         };
         let left = |p: [f32; 3]| (w[0] - p[0]).hypot(w[1] - p[1]) + (w[2] - p[2]).abs();
         left(from) - left(view.origin) >= CLOSING
+    }
+
+    /// On the ground on the last point of a walked-out plan: the body has
+    /// arrived and is not stuck. Its keys jiggle it a few units about the
+    /// point, which the stall circle read as stuck; the spell's heading ran
+    /// a bot at its goal on mp_ship's crow's nest head down the hatch.
+    fn at_goal(&self, view: &BotView) -> bool {
+        let Some(w) = view.waypoint.filter(|_| self.walked_out) else {
+            return false;
+        };
+        let o = view.origin;
+        view.on_ground
+            && !view.on_ladder
+            && (w[0] - o[0]).hypot(w[1] - o[1]) < STALL_RADIUS
+            && (w[2] - o[2]).abs() < vcod_common::pmove::STEPSIZE
     }
 
     /// On or just off the rungs right under a waypoint over them: a climb
@@ -3196,6 +3211,31 @@ mod tests {
             bot.unsticking()
         });
         assert!(stuck, "a back down held on the rim never unsticks");
+    }
+
+    /// mp_ship's crow's nest head (4964, 36, 1219): a bot that walked its
+    /// plan out to its goal there jiggles a few units about the point. That
+    /// is arrival, not a stall; the spell's heading ran it down the hatch.
+    /// The same jiggle short of a plan's end is a stall.
+    #[test]
+    fn a_bot_jiggling_on_its_goal_is_not_stuck() {
+        let goal = [4964.0, 36.0, 1219.125];
+        let jiggle = |walked: bool| {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = view();
+            v.waypoint = Some(goal);
+            (0..60).any(|i| {
+                v.origin = [goal[0] + [3.0, -3.0, 1.0][i % 3], goal[1], goal[2]];
+                bot.walked_to = walked.then_some(goal);
+                bot.think(&v);
+                bot.unsticking()
+            })
+        };
+        assert!(!jiggle(true), "a bot on its goal unsticks");
+        assert!(
+            jiggle(false),
+            "a jiggle short of the plan's end never unsticks"
+        );
     }
 
     /// On the rungs a head across the face just below is climbed over, a

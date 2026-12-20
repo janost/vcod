@@ -275,8 +275,8 @@ impl NavGraph {
         }
         g.link_pockets(world, hazards, &inside, &back);
         g.walk_into(world, goal_nodes);
-        g.mark_risky(world);
         g.mark_perches(world);
+        g.mark_risky(world);
         g.index_components();
         g
     }
@@ -291,7 +291,10 @@ impl NavGraph {
     /// at (3685.5, -354.3, 400.1), narrow over the hold at 92, lands the
     /// back down from (3647, -352.9, 611.1) and misses from 4 units south;
     /// bots that came onto it fell past the ledge whatever they were held
-    /// to. And every walk across a ladder's shaft ([`Self::over_a_shaft`]).
+    /// to. And every drop deeper than a jump off one of [`Self::perches`]
+    /// onto a beam over a fall that kills ([`on_a_beam`]). And every walk
+    /// across a ladder's shaft ([`Self::over_a_shaft`]). Runs after
+    /// [`Self::mark_perches`].
     fn mark_risky(&mut self, world: &CollisionWorld) {
         let drops: Vec<(u32, u32)> = self
             .edges_where(|e| !e.jump && !e.mantle)
@@ -309,6 +312,12 @@ impl NavGraph {
                             Walked::Fell
                         )
                     });
+            }
+            // Off a perch onto a beam's floor over a fall that kills: from
+            // mp_ship's crow's nest rail onto the spar, where bots slid or
+            // jumped off to the deck.
+            if self.perches.contains(&a) && !self.perches.contains(&b) && on_a_beam(world, q) {
+                return true;
             }
             // A drop a fall off kills that lands only by a grab of the rungs
             // on the way down, from a node not over them: mp_ship's crow's
@@ -1454,6 +1463,29 @@ const FOOT_TRIES: usize = 6;
 /// How far a climb walks on past the top of a ladder before it stops.
 const LADDER_STEP_IN: f32 = 24.0;
 
+/// Whether `q` stands on a beam over a fall that kills ([`deadly_fall`]):
+/// a floor point 32 units off it on both sides of one of four axes has
+/// nothing under it within that fall.
+fn on_a_beam(world: &CollisionWorld, q: Vec3) -> bool {
+    let open = |d: Vec3| {
+        let top = q + d * 32.0 + Vec3::Z * 16.0;
+        world
+            .point_trace(
+                top,
+                top - Vec3::Z * (16.0 + deadly_fall()),
+                MASK_PLAYERSOLID,
+                false,
+            )
+            .fraction
+            >= 1.0
+    };
+    (0..4).any(|i| {
+        let a = (i as f32 * 45.0).to_radians();
+        let d = Vec3::new(a.cos(), a.sin(), 0.0);
+        open(d) && open(-d)
+    })
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
@@ -1542,6 +1574,30 @@ pub(super) mod tests {
         );
         assert!(g.linked(head, foot));
         assert!(!g.has(head, foot, |k| k.risky));
+    }
+
+    /// mp_ship's crow's nest rail at 1254 drops 42 west onto the spar, a
+    /// beam over the deck. The drop is risky, so a plan from the top takes
+    /// the rungs and a roam never ends on the spar. The rail's drops back
+    /// onto the head's floor are not risky.
+    #[test]
+    fn a_drop_off_a_perch_onto_a_beam_is_risky() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let g = graph_for("mp_ship", &world);
+        let node = |p: [f32; 3]| g.nearest(p).unwrap();
+        let (rail, spar) = (
+            node([4928.5, 60.8, 1254.125]),
+            node([4888.3, 64.6, 1211.65]),
+        );
+        assert!(g.perches.contains(&rail));
+        assert!(g.linked(rail, spar));
+        assert!(g.has(rail, spar, |k| k.risky));
+        assert!(!g.safe[spar as usize]);
+        let floor = node([4963.9, 35.5, 1219.125]);
+        assert!(g.linked(rail, floor));
+        assert!(!g.has(rail, floor, |k| k.risky));
     }
 
     /// mp_rocket's tops at 371 in the room at 338 stand 0.875 under the
