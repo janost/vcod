@@ -2,10 +2,10 @@
 //! mode wants, nearest first and kept while they live, and the others hold
 //! far posts round it, in `dom` only so many a point
 //! ([`BotView::take_part`]). Each mode's arm says which bots are dealt
-//! (`Bot::hq_take`, `Bot::dom_take`, `Bot::ctf_take`); the rest play as
-//! before.
+//! (`Bot::hq_take`, `Bot::dom_take`, `Bot::ctf_take`, `Bot::sab_take`);
+//! the rest play as before.
 
-use super::super::{BotView, TakePart, UoView, dist_sq, posts};
+use super::super::{BotView, ObjRole, TakePart, UoView, dist_sq, posts};
 use super::BotWorld;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 
@@ -21,6 +21,8 @@ pub(crate) const DOM_POST_CAP: u8 = 2;
 const _: () = assert!(DOM_POST_CAP > 0);
 /// Takers of the other side's `ctf` flag, at home or lying out.
 pub(crate) const CTF_TAKERS: u8 = 2;
+/// Escorts of CoD4 `sab`'s bomb carrier, who plants alone.
+pub(crate) const SAB_ESCORTS: u8 = 1;
 /// The least and most a bot waits after its part changes before it plays
 /// the new one, ms ([`delay`]).
 pub(crate) const TAKE_DELAY_MS: (i32, i32) = (200, 1000);
@@ -34,12 +36,14 @@ const TAKE_SALT: u32 = 0x7461_6b65;
 /// first. Capped, a post is kept while its point is still wanted and under
 /// `post_cap`, and the vacancies are filled by rank, the urgent points to
 /// the cap first, then the rest round-robin; those left over play as
-/// before.
+/// before. `carried`: the objectives are a carrier's feet, which move, so
+/// one still wanted keeps its takers wherever it stands.
 pub(crate) struct Want {
     pub objectives: Vec<(usize, [f32; 3], u8)>,
     pub posts: Vec<[f32; 3]>,
     pub urgent: usize,
     pub post_cap: Option<u8>,
+    pub carried: bool,
 }
 
 /// The mode a side's takers are dealt for: it picks the arm and the want.
@@ -51,10 +55,15 @@ pub(crate) enum TakeMode {
     Dom,
     /// `ctf`'s other flag ([`want_ctf`]).
     Ctf,
+    /// CoD4 `sab`'s bomb carrier ([`want_sab`]).
+    Sab,
 }
 
 impl TakeMode {
     fn of(view: &BotView) -> Option<Self> {
+        if view.sd.as_ref().is_some_and(|sd| sd.sab) {
+            return Some(Self::Sab);
+        }
         match view.uo.as_ref()? {
             UoView::Hq(_) => Some(Self::Hq),
             UoView::Dom(d) if d.koth => Some(Self::Hq),
@@ -80,6 +89,7 @@ pub(crate) fn want_hq(view: &BotView) -> Option<Want> {
         posts: vec![at],
         urgent: 0,
         post_cap: None,
+        carried: false,
     })
 }
 
@@ -117,6 +127,7 @@ pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]], takers: u8) -> Option<
         posts,
         urgent,
         post_cap: Some(DOM_POST_CAP),
+        carried: false,
     })
 }
 
@@ -136,13 +147,35 @@ pub(crate) fn want_ctf(view: &BotView) -> Option<Want> {
         posts: vec![at],
         urgent: 0,
         post_cap: None,
+        carried: false,
+    })
+}
+
+/// CoD4 `sab`, off one bot's view of its side: a teammate carrying the
+/// bomb wants [`SAB_ESCORTS`] at his feet, the post at the site he plants
+/// at (`sab` has one a side). No teammate carrying, or the bomb down,
+/// wants nothing.
+pub(crate) fn want_sab(view: &BotView) -> Option<Want> {
+    let sd = (view.sd.as_ref())
+        .filter(|sd| sd.sab && sd.role == ObjRole::Attack && sd.bomb.is_none())?;
+    let at = sd.key?.carrier?;
+    Some(Want {
+        objectives: vec![(0, at, SAB_ESCORTS)],
+        posts: vec![sd.sites.first()?.stand],
+        urgent: 0,
+        post_cap: None,
+        carried: true,
     })
 }
 
 /// Whether `takers_in` may deal a bot its mode's arm is on for: on `ctf`
 /// only the attack half (even ranks, as `uo_target` deals them), and not
-/// one `ctf::deal_take` gave a watch this tick.
+/// one `ctf::deal_take` gave a watch this tick; on a key bomb neither its
+/// carrier nor the one sent to take it lying.
 fn dealable(v: &BotView) -> bool {
+    if let Some(k) = v.sd.as_ref().and_then(|sd| sd.key) {
+        return !k.mine && k.fetch.is_none();
+    }
     match v.uo.as_ref() {
         Some(UoView::Ctf(c)) => c.rank % 2 == 0 && c.watch.is_none(),
         _ => true,
@@ -205,7 +238,7 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
         .driver()
         .bots
         .values()
-        .any(|b| b.hq_take || b.dom_take || b.ctf_take)
+        .any(|b| b.hq_take || b.dom_take || b.ctf_take || b.sab_take)
     {
         if w.driver().takers.iter().any(|k| !k.parts.is_empty()) {
             w.driver_mut().takers = Default::default();
@@ -222,6 +255,7 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
             TakeMode::Hq => b.hq_take,
             TakeMode::Dom => b.dom_take,
             TakeMode::Ctf => b.ctf_take,
+            TakeMode::Sab => b.sab_take,
         })
     };
     takers_in(&mut kept, now, round, &arm, W::DOM_TAKERS, views, teams);
@@ -262,7 +296,7 @@ fn sent_in(kept: &mut [Takers; 2], views: &[(usize, BotView)], teams: &[i32]) {
 /// 1), its playing bots with `arm` on for their view's [`TakeMode`] that it
 /// may deal ([`dealable`]), less those sent off last tick ([`sent_in`]),
 /// are dealt against the want the first one's view reads ([`want_hq`],
-/// [`want_dom`] with `dom_takers` a flag, [`want_ctf`]), and each one's
+/// [`want_dom`] with `dom_takers` a flag, [`want_ctf`], [`want_sab`]), and each one's
 /// [`BotView::take_part`] set to the part it plays. A new round, or no
 /// want, clears the side.
 pub(super) fn takers_in(
@@ -299,6 +333,7 @@ pub(super) fn takers_in(
                 TakeMode::Hq => want_hq(v),
                 TakeMode::Dom => want_dom(v, &feet, dom_takers),
                 TakeMode::Ctf => want_ctf(v),
+                TakeMode::Sab => want_sab(v),
             }
         });
         let Some(want) = want else {
@@ -332,9 +367,10 @@ fn deal_side(
     now: i32,
     bots: &[Dealable],
 ) -> Vec<(usize, Option<TakePart>)> {
-    // An objective still wanted where it stood last tick keeps its takers.
+    // An objective still wanted where it stood last tick, or carried
+    // anywhere, keeps its takers.
     let same: Vec<usize> = (want.objectives.iter())
-        .filter(|(i, at, _)| k.wanted.iter().any(|w| w == &(*i, *at)))
+        .filter(|(i, at, _)| (k.wanted.iter()).any(|w| w.0 == *i && (want.carried || w.1 == *at)))
         .map(|o| o.0)
         .collect();
     let old = std::mem::take(&mut k.parts);
@@ -427,7 +463,8 @@ fn deal_side(
 mod tests {
     use super::*;
     use crate::bots::{
-        CtfFlagView, CtfView, DomFlagView, DomView, GuardPost, HqRadioView, HqView, SiteView,
+        BombView, CtfFlagView, CtfView, DomFlagView, DomView, GuardPost, HqRadioView, HqView,
+        KeyBomb, SdView, SiteView,
     };
 
     const AXIS: i32 = TEAM_AXIS;
@@ -595,6 +632,7 @@ mod tests {
             posts: vec![RADIO],
             urgent: 0,
             post_cap: None,
+            carried: false,
         };
         let mut k = Takers::default();
         let bots = [(1, [100.0, 0.0, 0.0], 0), (2, [200.0, 0.0, 0.0], 1)];
@@ -1211,5 +1249,156 @@ mod tests {
             tick(&mut kept, LATE, &mut views, &teams),
             vec![(1, post), (2, TAKE), (3, post), (4, TAKE)]
         );
+    }
+
+    /// `sab`'s site the carrier's side plants at.
+    const SAB_SITE: [f32; 3] = [3000.0, 0.0, 0.0];
+
+    /// A CoD4 bomb game's attacker at `x`, `sab` or `sd`: carrying the
+    /// bomb (`mine`), or its teammate carrying it at `carrier`.
+    fn bomb(x: f32, carrier: [f32; 3], mine: bool, sab: bool) -> BotView {
+        BotView {
+            origin: [x, 0.0, 0.0],
+            playing: true,
+            sd: Some(SdView {
+                role: ObjRole::Attack,
+                sites: vec![SiteView {
+                    mins: [2950.0, -50.0, 0.0],
+                    maxs: [3050.0, 50.0, 100.0],
+                    stand: SAB_SITE,
+                }],
+                bomb: None,
+                bomb_left_ms: None,
+                rank: 0,
+                lead: false,
+                cover: None,
+                key: Some(KeyBomb {
+                    fetch: None,
+                    mine,
+                    carrier: (!mine).then_some(carrier),
+                    plant_ticks: 100,
+                    defuse_ticks: 100,
+                }),
+                hot: None,
+                retake: None,
+                sab,
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// Axis bots in slots 1.., the first carrying the bomb, at these x.
+    fn bomb_side(xs: &[f32], sab: bool) -> (Vec<(usize, BotView)>, Vec<i32>) {
+        let carrier = [xs[0], 0.0, 0.0];
+        let views = (xs.iter().enumerate())
+            .map(|(i, x)| (i + 1, bomb(*x, carrier, i == 0, sab)))
+            .collect();
+        let mut teams = vec![0];
+        teams.extend(xs.iter().map(|_| AXIS));
+        (views, teams)
+    }
+
+    /// The carrier walks to `x`: his feet and his teammates' sight of him.
+    fn carry_to(views: &mut [(usize, BotView)], x: f32) {
+        let at = [x, 0.0, 0.0];
+        views[0].1.origin = at;
+        for (_, v) in &mut views[1..] {
+            if let Some(k) = v.sd.as_mut().and_then(|sd| sd.key.as_mut()) {
+                k.carrier = Some(at);
+            }
+        }
+    }
+
+    const SITE_POST: Option<TakePart> = Some(TakePart::Post(SAB_SITE));
+
+    #[test]
+    fn one_bot_escorts_the_carrier_and_the_rest_hold_the_sites_ways_in() {
+        let w = want_sab(&bomb(900.0, [0.0; 3], false, true)).expect("a teammate carries");
+        assert_eq!(
+            (w.objectives, w.posts, w.post_cap, w.carried),
+            (vec![(0, [0.0; 3], SAB_ESCORTS)], vec![SAB_SITE], None, true)
+        );
+        let (mut views, teams) = bomb_side(&[0.0, 900.0, 200.0, 600.0, 450.0], true);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        let dealt = vec![
+            (1, None),
+            (2, SITE_POST),
+            (3, TAKE),
+            (4, SITE_POST),
+            (5, SITE_POST),
+        ];
+        assert_eq!(tick(&mut kept, LATE, &mut views, &teams), dealt);
+        // He walks on past the others: his escort stays his escort.
+        carry_to(&mut views, 500.0);
+        assert_eq!(tick(&mut kept, 2 * LATE, &mut views, &teams), dealt);
+        // His escort falls: the next nearest him takes its place.
+        views[2].1.dead = true;
+        let after = tick(&mut kept, 3 * LATE, &mut views, &teams);
+        assert_eq!(after[3], (4, Some(TakePart::Post(SAB_SITE))), "still waits");
+        assert_eq!(
+            tick(&mut kept, 4 * LATE, &mut views, &teams),
+            vec![
+                (1, None),
+                (2, SITE_POST),
+                (3, None),
+                (4, SITE_POST),
+                (5, TAKE)
+            ]
+        );
+    }
+
+    #[test]
+    fn sd_is_never_dealt_by_sab() {
+        let (mut views, teams) = bomb_side(&[0.0, 900.0, 200.0, 600.0], false);
+        assert!(want_sab(&views[1].1).is_none());
+        let mut kept = <[Takers; 2]>::default();
+        for now in [0, LATE] {
+            let parts = tick(&mut kept, now, &mut views, &teams);
+            assert!(parts.iter().all(|p| p.1.is_none()), "{parts:?}");
+        }
+    }
+
+    #[test]
+    fn the_fetcher_and_the_carrier_keep_their_play() {
+        // The carrier is never dealt, nearest his own feet as he is.
+        let (mut views, teams) = bomb_side(&[0.0, 900.0, 200.0], true);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![(1, None), (2, SITE_POST), (3, TAKE)]
+        );
+        // The bomb lying, its fetcher sent to take it: nobody carries, and
+        // the fetcher is not dealt.
+        for (s, v) in &mut views {
+            let k = v.sd.as_mut().unwrap().key.as_mut().unwrap();
+            (k.mine, k.carrier) = (false, None);
+            k.fetch = (*s == 1).then_some([100.0, 0.0, 0.0]);
+        }
+        assert!(!dealable(&views[0].1), "the fetcher");
+        assert!(want_sab(&views[1].1).is_none());
+        let parts = tick(&mut kept, 2 * LATE, &mut views, &teams);
+        assert!(parts.iter().all(|p| p.1.is_none()), "{parts:?}");
+    }
+
+    #[test]
+    fn a_planted_bomb_deals_nothing() {
+        let (mut views, teams) = bomb_side(&[0.0, 900.0, 200.0, 600.0], true);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        tick(&mut kept, LATE, &mut views, &teams);
+        assert!(!kept[0].parts.is_empty());
+        let bomb_down = BombView {
+            origin: SAB_SITE,
+            aim: SAB_SITE,
+        };
+        for (_, v) in &mut views {
+            v.sd.as_mut().unwrap().bomb = Some(bomb_down);
+        }
+        assert!(want_sab(&views[1].1).is_none());
+        let parts = tick(&mut kept, 2 * LATE, &mut views, &teams);
+        assert!(parts.iter().all(|p| p.1.is_none()), "{parts:?}");
+        assert!(kept[0].parts.is_empty(), "the deal is dropped");
     }
 }

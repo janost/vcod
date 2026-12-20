@@ -479,11 +479,21 @@ impl Bot {
                     inner: team::COVER_INNER,
                     hold: GuardHold::Near,
                 }),
-                (Some(k), None) if !k.mine => site().map(|s| ObjTarget::Guard {
-                    at: s.stand,
-                    inner: 0.0,
-                    hold: GuardHold::Near,
-                }),
+                // `sab`'s takers' deal: the carrier's escort, or a post
+                // round his site held from its ways in.
+                (Some(k), None) if !k.mine => match (view.take_part, k.carrier) {
+                    (Some(TakePart::Taker(_)), Some(at)) => Some(ObjTarget::Escort(at)),
+                    (Some(TakePart::Post(at)), _) => Some(ObjTarget::Guard {
+                        at,
+                        inner: 0.0,
+                        hold: GuardHold::Far,
+                    }),
+                    _ => site().map(|s| ObjTarget::Guard {
+                        at: s.stand,
+                        inner: 0.0,
+                        hold: GuardHold::Near,
+                    }),
+                },
                 _ => site().map(ObjTarget::Plant),
             },
             // A retaker holds its gather until its go, the defuser until
@@ -1572,6 +1582,43 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([-600.0, 900.0, 64.0]));
         bot.lanes = false;
         assert_eq!(bot.goal(&v), Goal::To([0.0, 0.0, 64.0]));
+    }
+
+    /// In `sab` the takers' deal turns a carrier's teammate into his escort
+    /// or a far guard round the site; with no part it guards the site's
+    /// stand as before. The carrier plants and the fetcher takes the bomb
+    /// whatever part it holds.
+    #[test]
+    fn a_sab_escort_keeps_by_the_carrier_and_a_post_holds_far() {
+        let bot = attacker();
+        let mut v = sd_view(ObjRole::Attack);
+        v.origin = [-3000.0, 0.0, 64.0];
+        let carrier = [-1200.0, 300.0, 64.0];
+        let sd = v.sd.as_mut().unwrap();
+        sd.sab = true;
+        sd.lead = false;
+        sd.key = Some(KeyBomb {
+            fetch: None,
+            mine: false,
+            carrier: Some(carrier),
+            plant_ticks: 100,
+            defuse_ticks: 100,
+        });
+        let stand = [0.0, 0.0, 64.0];
+        let guard = |t: Option<ObjTarget>, h: GuardHold| matches!(t, Some(ObjTarget::Guard { at, inner: 0.0, hold }) if at == stand && hold == h);
+        assert!(guard(bot.objective_target(&v), GuardHold::Near));
+        v.take_part = Some(TakePart::Taker(0));
+        assert!(matches!(bot.objective_target(&v), Some(ObjTarget::Escort(at)) if at == carrier));
+        v.take_part = Some(TakePart::Post(stand));
+        assert!(guard(bot.objective_target(&v), GuardHold::Far));
+        fn key(v: &mut BotView) -> &mut KeyBomb {
+            v.sd.as_mut().unwrap().key.as_mut().unwrap()
+        }
+        (key(&mut v).mine, key(&mut v).carrier) = (true, None);
+        assert!(matches!(bot.objective_target(&v), Some(ObjTarget::Plant(s)) if s.stand == stand));
+        let lies = [-2000.0, 0.0, 64.0];
+        (key(&mut v).mine, key(&mut v).fetch) = (false, Some(lies));
+        assert!(matches!(bot.objective_target(&v), Some(ObjTarget::Deliver(at)) if at == lies));
     }
 
     /// An attacker that always goes to the first site.

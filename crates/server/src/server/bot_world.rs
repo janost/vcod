@@ -822,6 +822,7 @@ impl Server {
                 key: None,
                 hot: None,
                 retake: None,
+                sab: false,
             },
         ))
     }

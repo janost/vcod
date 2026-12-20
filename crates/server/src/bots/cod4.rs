@@ -1401,16 +1401,21 @@ fn other(team: i32) -> i32 {
 }
 
 /// The tick's objective state ([`super::driver::BotWorld::Frame`]), and
-/// whether the gametype is `koth`.
+/// whether the gametype is `koth`, and whether it is `sab`.
 #[derive(Default)]
-pub(crate) struct Cod4Frame(Option<Cod4Objectives>, bool);
+pub(crate) struct Cod4Frame(Option<Cod4Objectives>, bool, bool);
 
 impl Cod4Bots {
     /// The stock objective scripts' state, read once a tick
     /// (`BotWorld::frame`); nothing with [`Self::objectives`] off.
     pub(crate) fn frame(&mut self, level: &mut Cod4Level) -> Cod4Frame {
-        let koth = level.rt.cvars().get("g_gametype") == "koth";
-        let frame = Cod4Frame(level.objectives().filter(|_| self.own.objectives), koth);
+        let gametype = level.rt.cvars().get("g_gametype");
+        let (koth, sab) = (gametype == "koth", gametype == "sab");
+        let frame = Cod4Frame(
+            level.objectives().filter(|_| self.own.objectives),
+            koth,
+            sab,
+        );
         self.read_guns(level, frame.0.is_none());
         self.own.pass.blockers = level.shot_blockers();
         frame
@@ -1425,7 +1430,7 @@ impl Cod4Bots {
         views: &mut [(usize, BotView)],
     ) {
         match &frame.0 {
-            Some(Cod4Objectives::Bomb(g)) => self.deal_bomb(g, teams, round, views),
+            Some(Cod4Objectives::Bomb(g)) => self.deal_bomb(g, frame.2, teams, round, views),
             Some(Cod4Objectives::Zones(z)) => self.deal_zones(z, frame.1, teams, views),
             None => {}
         }
@@ -1445,10 +1450,11 @@ impl Cod4Bots {
     /// side's bot nearest it defuses. The bomb is a key object
     /// ([`KeyBomb`]): only its carrier plants, the team's playing bot
     /// nearest it lying walks into it, the rest guard the zone they would
-    /// plant at.
+    /// plant at. `sab` marks the view [`SdView::sab`].
     fn deal_bomb(
         &mut self,
         g: &BombGame,
+        sab: bool,
         teams: &[i32],
         round: u32,
         views: &mut [(usize, BotView)],
@@ -1463,6 +1469,7 @@ impl Cod4Bots {
             (p.by, BombView { origin: p.at, aim }, site)
         });
         let carrier_team = g.carrier.map(team);
+        let carrier_at: Option<[f32; 3]> = g.carrier.and_then(|c| Some(self.ps(c)?.origin.into()));
         let near = |slots: &mut dyn Iterator<Item = (usize, f32)>| {
             slots
                 .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
@@ -1569,11 +1576,14 @@ impl Cod4Bots {
                         .filter(|_| fetchers[side] == Some(*slot) && planted.is_none())
                         .map(|l| l.0),
                     mine: g.carrier == Some(*slot),
+                    carrier: carrier_at
+                        .filter(|_| carrier_team == Some(mine) && g.carrier != Some(*slot)),
                     plant_ticks,
                     defuse_ticks,
                 }),
                 hot: None,
                 retake: None,
+                sab,
             });
         }
     }
