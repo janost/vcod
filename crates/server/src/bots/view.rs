@@ -111,7 +111,8 @@ pub struct BotView {
     /// The frag's fuse runs from a spoon in the hand (UO's `cookOffHold`).
     pub grenade_cooks: bool,
     /// A switch away puts a pulled frag back unthrown (CoD1, cod11-combat.md
-    /// 1.14). CoD2's and CoD4's frag is offhand: its key let go throws it.
+    /// 1.14). CoD2's and CoD4's frag is offhand: its key let go throws it
+    /// (CoD4's cooks, [`Self::grenade_cooks`], and is let go as UO's is).
     pub frag_put_back: bool,
     /// A frag is in the hand with its pin out and the pullback's
     /// `holdFireTime` run (`grenadeTimeLeft` set, `weaponDelay` at 1 or

@@ -502,18 +502,17 @@ impl Bot {
         // frag with no fuse running is put back, the switch cancelling the
         // pullback with the clip unspent (cod11-combat.md 1.14). One let go
         // anyway met the wall the probe saw and came back at the thrower.
-        let unclear = !pinned && left <= 1 && !turning && (blocked || off);
         let mut put_back = if pinned {
             self.pin_wait > PIN_WAIT_TICKS
         } else {
-            unclear
+            left <= 1 && !turning && (blocked || off) && !view.grenade_cooks
         };
-        // CoD2's and CoD4's frag has no putting back, nor a UO frag with its
-        // fuse running: the key let go throws it along the blocked line, and
-        // five CoD2 throwers in 48 matches and two UO ones in 64 took their
+        // CoD2's frag has no putting back: the key let go throws it along
+        // the blocked line, and five CoD2 throwers in 48 matches took their
         // own blast off the wall. It turns away, high, for one more wait,
-        // then goes whatever the lob.
-        if unclear && (!view.frag_put_back || view.grenade_cooks) {
+        // then goes whatever the lob. A cooking frag (CoD4's, UO's) has no
+        // fuse for that wait and goes on the line.
+        if put_back && !pinned && !view.frag_put_back {
             put_back = false;
             if self.throw_away.is_none() {
                 let yaw = target.map_or(view.view[1], |at| aim_angles(view, at).1);
@@ -1008,42 +1007,14 @@ mod tests {
 
     /// A 1.1 frag with no clear lob once the wait is out is put back: the
     /// cmd that lets the trigger go asks for the rifle, which cancels the
-    /// pullback.
+    /// pullback. A UO frag, its fuse running, is let go.
     #[test]
     fn a_throw_with_no_lob_is_put_back() {
-        let mut bot = Bot::new("allies", true, 1);
-        bot.rifle = 10;
-        let mut v = view();
-        v.weapon = 6;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 40.0],
-            eye: [300.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
-        bot.stage = Stage::Cook { left: 1, spoon: 0 };
-        let cmd = (0..=AWAY_TICKS)
-            .map(|_| bot.think(&v))
-            .find(|c| c.buttons & BUTTON_ATTACK == 0)
-            .expect("held for good");
-        assert_eq!(cmd.weapon, 10);
-        assert_eq!(bot.throws(), 0);
-    }
-
-    /// A CoD2 frag, or a UO one with its fuse running, with no clear lob
-    /// once the wait is out cannot be put back: its key let go throws it.
-    /// It turns round, high, away from the blocked line, and goes there
-    /// after one more wait.
-    #[test]
-    fn a_frag_with_no_putting_back_is_turned_away_not_let_go_blind() {
-        for (put_back, cooks) in [(false, false), (true, true)] {
+        for cooks in [false, true] {
             let mut bot = Bot::new("allies", true, 1);
             bot.rifle = 10;
             let mut v = view();
             v.weapon = 6;
-            v.frag_put_back = put_back;
             v.grenade_cooks = cooks;
             v.enemy = Some(EnemyView {
                 slot: 3,
@@ -1054,28 +1025,52 @@ mod tests {
                 beside: 0,
             });
             bot.stage = Stage::Cook { left: 1, spoon: 0 };
-            for tick in 0..AWAY_TICKS {
-                let cmd = bot.think(&v);
-                assert!(cmd.buttons & BUTTON_ATTACK != 0, "let go at {tick}");
-            }
-            let cmd = bot.think(&v);
-            assert!(
-                cmd.buttons & BUTTON_ATTACK != 0,
-                "let go blind, cooks {cooks}"
-            );
-            assert_eq!(cmd.weapon, 6, "no putting back");
-            let away = bot.throw_away.expect("turned away");
-            assert!(
-                yaw_diff(away, 0.0).abs() > 179.0,
-                "away from the enemy: {away}"
-            );
             let cmd = (0..=AWAY_TICKS)
                 .map(|_| bot.think(&v))
                 .find(|c| c.buttons & BUTTON_ATTACK == 0)
                 .expect("held for good");
-            assert_eq!(cmd.weapon, 6);
-            assert_eq!(bot.throws(), 1);
+            assert_eq!(cmd.weapon, if cooks { 6 } else { 10 }, "cooks {cooks}");
+            assert_eq!(bot.throws(), u32::from(cooks), "cooks {cooks}");
         }
+    }
+
+    /// A CoD2 frag with no clear lob once the wait is out cannot be put
+    /// back: its key let go throws it. It turns round, high, away from the
+    /// blocked line, and goes there after one more wait.
+    #[test]
+    fn a_frag_with_no_putting_back_is_turned_away_not_let_go_blind() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.rifle = 10;
+        let mut v = view();
+        v.weapon = 6;
+        v.frag_put_back = false;
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [300.0, 0.0, 40.0],
+            eye: [300.0, 0.0, 40.0],
+            velocity: [0.0; 3],
+            slow: 0,
+            beside: 0,
+        });
+        bot.stage = Stage::Cook { left: 1, spoon: 0 };
+        for tick in 0..AWAY_TICKS {
+            let cmd = bot.think(&v);
+            assert!(cmd.buttons & BUTTON_ATTACK != 0, "let go at {tick}");
+        }
+        let cmd = bot.think(&v);
+        assert!(cmd.buttons & BUTTON_ATTACK != 0, "let go blind");
+        assert_eq!(cmd.weapon, 6, "no putting back");
+        let away = bot.throw_away.expect("turned away");
+        assert!(
+            yaw_diff(away, 0.0).abs() > 179.0,
+            "away from the enemy: {away}"
+        );
+        let cmd = (0..=AWAY_TICKS)
+            .map(|_| bot.think(&v))
+            .find(|c| c.buttons & BUTTON_ATTACK == 0)
+            .expect("held for good");
+        assert_eq!(cmd.weapon, 6);
+        assert_eq!(bot.throws(), 1);
     }
 
     /// mp_toujane, seed 3: a bot lobbed a frag at the spot it lost an enemy

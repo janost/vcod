@@ -265,9 +265,8 @@ Each tick a bot does the first of these that applies:
 - It throws frags at an enemy behind cover or one just lost, runs from a
   live frag near it, and waits out of its reach for one on its way, its own
   included while it is in the air. With friendly fire on it throws none
-  that would burst by a teammate. On CoD2 and CoD4, where a pulled frag
-  cannot be put back, and with a cooking UO frag, one with no clear throw
-  left goes up and away behind the bot.
+  that would burst by a teammate. On CoD2, where a pulled frag cannot be
+  put back, one with no clear throw left goes up and away behind the bot.
 
 ### Getting around
 

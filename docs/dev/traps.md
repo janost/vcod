@@ -703,10 +703,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   gunner on a target asked for a `kill` after 5 s: all 18 brain kills in
   96 `tdm` matches.
 - CoD2's and CoD4's frag is offhand: letting its key go throws it, and
-  nothing puts it back (`BotView::frag_put_back` is CoD1's alone). Nor
-  does anything put back a UO frag whose fuse runs (`grenade_cooks`). A
-  brain rule that ends a throw by the switch back throws the frag wherever
-  the view is.
+  nothing puts it back (`BotView::frag_put_back` is CoD1's alone). A brain
+  rule that ends a throw by the switch back throws the frag wherever the
+  view is. A cooking frag (CoD4's, UO's: `grenade_cooks`) has no fuse left
+  for a turn away: sending it up and behind after the wait took CoD4's own
+  frags in 96 `c4.war` matches from 8 to 13.
 - A steep lob hangs over `FLEE_HEIGHT` for most of its fuse, so a frag the
   bot threw is out of `BotView::frag_near` while the bot walks to where it
   will land. The brain keeps its own (`Bot::own_frag_view`) for 4 s.
