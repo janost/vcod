@@ -6340,6 +6340,7 @@ mod tests {
             eye: [-150.0, 900.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         };
         let (mut bot, mut v) = still_guard(false);
         v.contact = Some(seen_contact(NORTH, 1000));
