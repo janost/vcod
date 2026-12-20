@@ -1366,8 +1366,22 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold, "the contest over");
     }
 
+    /// A `dom` taker, or a bot the deal posted, in a contested zone walks
+    /// its far side as any bot does.
+    #[test]
+    fn a_taker_in_a_contested_zone_keeps_its_sweep() {
+        for part in [TakePart::Taker(0), TakePart::Post([2000.0, 0.0, 0.0])] {
+            let mut bot = Bot::new("allies", true, 1);
+            let mut v = dom_zone_view([350.0, 150.0, 0.0], true);
+            v.take_part = Some(part);
+            bot.think(&v);
+            assert_eq!(bot.goal(&v), Goal::To([50.0, 50.0, 0.0]), "{part:?}");
+        }
+    }
+
     /// A post the takers' deal gave holds far round its point, on an `hq`
-    /// radio and on CoD4 `koth`'s zone; a taker, or no part, takes it.
+    /// radio, CoD4 `koth`'s zone and a `dom` flag; a taker, or no part,
+    /// takes the radio or zone.
     #[test]
     fn a_post_is_a_far_guard_round_the_radio() {
         let bot = Bot::new("allies", true, 1);
@@ -1397,16 +1411,39 @@ mod tests {
         let mut v = dom_zone_view([900.0, 0.0, 0.0], false);
         let stand = [200.0, 100.0, 0.0];
         v.take_part = Some(TakePart::Post(stand));
-        assert!(
-            matches!(bot.objective_target(&v), Some(ObjTarget::Occupy(_))),
-            "a dom flag is no radio"
-        );
+        assert!(far(bot.objective_target(&v), stand), "a dom post");
         if let Some(UoView::Dom(d)) = v.uo.as_mut() {
             d.koth = true;
         }
         assert!(far(bot.objective_target(&v), stand));
         v.take_part = Some(TakePart::Taker(0));
         assert!(matches!(bot.objective_target(&v), Some(ObjTarget::Occupy(s)) if s.stand == stand));
+    }
+
+    /// A `dom` taker occupies the flag it was dealt while its side does
+    /// not hold it, not the one its rank picks; once held it picks as
+    /// before.
+    #[test]
+    fn a_dom_taker_occupies_its_flag() {
+        let bot = Bot::new("allies", true, 1);
+        let mut v = dom_zone_view([900.0, 0.0, 0.0], false);
+        let far_stand = [3000.0, 0.0, 0.0];
+        if let Some(UoView::Dom(d)) = v.uo.as_mut() {
+            let mut f = d.flags[0];
+            f.site.stand = far_stand;
+            d.flags.push(f);
+        }
+        let occupies = |v: &BotView| match bot.objective_target(v) {
+            Some(ObjTarget::Occupy(s)) => s.stand,
+            t => panic!("{t:?}"),
+        };
+        assert_eq!(occupies(&v), [200.0, 100.0, 0.0], "rank 0: the nearest");
+        v.take_part = Some(TakePart::Taker(1));
+        assert_eq!(occupies(&v), far_stand);
+        if let Some(UoView::Dom(d)) = v.uo.as_mut() {
+            d.flags[1].ours = true;
+        }
+        assert_eq!(occupies(&v), [200.0, 100.0, 0.0], "held: as before");
     }
 
     /// A bot whose follower walked out its plan to a zone's stand short of
