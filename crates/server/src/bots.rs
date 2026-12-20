@@ -493,7 +493,9 @@ pub struct Bot {
     /// In CoD4 `sab`, on the side whose teammate carries the bomb, dealt a
     /// part by its side's takers' deal: one escorts the carrier, the rest
     /// hold far posts round the site he plants at
-    /// ([`BotView::take_part`]). A `bot_match` arm, off by default.
+    /// ([`BotView::take_part`]). A dealt bot is no `Near` guard, so it
+    /// skips PUSH's held entry and pre-aim. A `bot_match` arm, off by
+    /// default.
     pub sab_take: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.

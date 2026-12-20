@@ -1335,7 +1335,7 @@ mod tests {
         // His escort falls: the next nearest him takes its place.
         views[2].1.dead = true;
         let after = tick(&mut kept, 3 * LATE, &mut views, &teams);
-        assert_eq!(after[3], (4, Some(TakePart::Post(SAB_SITE))), "still waits");
+        assert_eq!(after[4], (5, SITE_POST), "still waits");
         assert_eq!(
             tick(&mut kept, 4 * LATE, &mut views, &teams),
             vec![
