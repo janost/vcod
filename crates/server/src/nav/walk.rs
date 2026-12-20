@@ -1718,15 +1718,17 @@ mod tests {
                 for (n, &p) in nodes.iter().enumerate() {
                     g.columns.entry(g.column(p)).or_default().push(n as u32);
                 }
-                g.link_leaps(w);
-                g
+                let back = g.link_leaps(w);
+                (g, back)
             };
-            let g = linked(vec![vec![], vec![], vec![]]);
+            let (g, back) = linked(vec![vec![], vec![], vec![]]);
             assert!(g.has(0, 1, |k| k.leap), "{:?}", g.edges);
             assert!(g.has(1, 0, |k| k.leap), "{:?}", g.edges);
-            let g = linked(vec![vec![], vec![2], vec![0]]);
+            assert_eq!(back, HashSet::from([(1, 0)]));
+            let (g, back) = linked(vec![vec![], vec![2], vec![0]]);
             assert!(g.has(0, 1, |k| k.leap), "{:?}", g.edges);
             assert!(!g.linked(1, 0), "{:?}", g.edges);
+            assert!(back.is_empty());
         });
     }
 

@@ -215,7 +215,7 @@ impl NavGraph {
 
     pub(super) fn index_components(&mut self) {
         self.comp = self.components();
-        let safe = self.components_by(|e| !e.risky);
+        let safe = self.components_by(|_, e| !e.risky);
         let mut sizes = HashMap::new();
         for &c in &safe {
             *sizes.entry(c).or_insert(0usize) += 1;
@@ -293,9 +293,11 @@ impl NavGraph {
     }
 
     /// The nodes that reach no node of the largest strongly connected
-    /// component, in index order.
-    pub(super) fn cut_off(&self) -> Vec<u32> {
-        let comp = self.components();
+    /// component, in index order, leaving out the edges `(from, to)` in
+    /// `skip`.
+    pub(super) fn cut_off(&self, skip: &HashSet<(u32, u32)>) -> Vec<u32> {
+        let keep = |a: u32, e: &Edge| !skip.contains(&(a, e.to));
+        let comp = self.components_by(keep);
         let mut sizes: HashMap<u32, usize> = HashMap::new();
         for &c in &comp {
             *sizes.entry(c).or_insert(0) += 1;
@@ -309,8 +311,8 @@ impl NavGraph {
         };
         let mut into: Vec<Vec<u32>> = vec![Vec::new(); self.nodes.len()];
         for (a, out) in self.edges.iter().enumerate() {
-            for &Edge { to: b, .. } in out {
-                into[b as usize].push(a as u32);
+            for e in out.iter().filter(|e| keep(a as u32, e)) {
+                into[e.to as usize].push(a as u32);
             }
         }
         let mut reaches = vec![false; self.nodes.len()];
@@ -1028,7 +1030,7 @@ impl NavGraph {
     /// Each node's strongly connected component, numbered from 0 (Kosaraju,
     /// iterative). Two nodes share a number when each reaches the other.
     pub fn components(&self) -> Vec<u32> {
-        self.components_by(|_| true)
+        self.components_by(|_, _| true)
     }
 
     /// [`Self::components`] as indexed when the graph was finished, which
@@ -1038,13 +1040,20 @@ impl NavGraph {
         &self.comp
     }
 
-    /// [`Self::components`] over only the edges `keep` passes.
-    fn components_by(&self, keep: impl Fn(&Edge) -> bool) -> Vec<u32> {
+    /// [`Self::components`] over only the edges `keep` passes, given each
+    /// edge's node.
+    fn components_by(&self, keep: impl Fn(u32, &Edge) -> bool) -> Vec<u32> {
         let n = self.nodes.len();
         let edges: Vec<Vec<u32>> = self
             .edges
             .iter()
-            .map(|out| out.iter().filter(|e| keep(e)).map(|e| e.to).collect())
+            .enumerate()
+            .map(|(a, out)| {
+                (out.iter())
+                    .filter(|e| keep(a as u32, e))
+                    .map(|e| e.to)
+                    .collect()
+            })
             .collect();
         // Pass 1: finish order of a DFS over the forward edges.
         let mut order = Vec::with_capacity(n);
@@ -1759,7 +1768,20 @@ pub(super) mod tests {
 
     #[test]
     fn a_node_that_reaches_no_node_of_the_largest_component_is_cut_off() {
-        assert_eq!(tiny().cut_off(), vec![4]);
+        assert_eq!(tiny().cut_off(&HashSet::new()), vec![4]);
+    }
+
+    /// Node 4, left only by a leap back to node 2 ([`NavGraph::link_leaps`]),
+    /// is still cut off: `link_pockets` runs from it as it did before the
+    /// leap, and the ground those runs find is still built.
+    #[test]
+    fn a_pocket_left_only_by_a_leap_back_is_cut_off() {
+        let g = tiny();
+        let mut edges = targets(&g);
+        edges[4].push(2);
+        let g = NavGraph::from_parts(g.nodes.clone(), edges);
+        assert!(g.cut_off(&HashSet::new()).is_empty());
+        assert_eq!(g.cut_off(&HashSet::from([(4, 2)])), vec![4]);
     }
 
     /// mp_ship's corners at (5375.1, 321.1, 352.1) and (5375.1, -193.1,
