@@ -164,7 +164,10 @@
 //! enemy stood within the farthest a step carries to the looker
 //! (`step_reach`). `SIGHTS=0` turns both off. A `{key}: lockstep P%
 //! of N side S` line follows: the share of a bot's goal changes that two or
-//! more teammates make to the same goal within 0.5 s (`Lockstep`). It reads
+//! more teammates make to the same goal within 0.5 s (`Lockstep`). A
+//! `{team}: lockstep-team P% of N side S` line per team (`axis`, `allies`)
+//! counts the same changes by team, for a run keyed by arm alone (1.1 and UO,
+//! `control` for both teams). It reads
 //! each brain's state, which costs a second pass of the goal logic in
 //! `head/bots`: `LOCKSTEP=0` turns both off (the CPU runs).
 //!
@@ -1994,7 +1997,10 @@ struct LockChange {
 /// label counts as lockstep when two or more teammates also changed to it
 /// within [`LOCKSTEP_TICKS`]. Changes in a bot's first [`LOCKSTEP_SPAWN`]
 /// ticks are not counted, nor are they partners. One line per key, with the
-/// mean team size: it sets the share chance alone would give.
+/// mean team size: it sets the share chance alone would give. A second set of
+/// lines tallies the same changes per team (`lockstep-team`), so a run keyed
+/// by arm alone (1.1 and UO, `control` for both teams) still compares team
+/// for team.
 #[derive(Default, Clone)]
 struct Lockstep {
     /// Each present bot's last folded label and the tick it appeared.
@@ -2003,6 +2009,8 @@ struct Lockstep {
     /// Per key: the sum of live team sizes over its (tick, team) groups, and
     /// their count.
     sizes: BTreeMap<String, (u64, u64)>,
+    /// [`Self::sizes`] per team.
+    team_sizes: BTreeMap<String, (u64, u64)>,
 }
 
 impl Lockstep {
@@ -2028,15 +2036,26 @@ impl Lockstep {
                 });
             }
         }
-        for ((key, _), n) in groups {
-            let s = self.sizes.entry(key.to_string()).or_default();
-            s.0 += n;
-            s.1 += 1;
+        for ((key, team), n) in groups {
+            for (map, k) in [(&mut self.sizes, key), (&mut self.team_sizes, team)] {
+                let s = map.entry(k.to_string()).or_default();
+                s.0 += n;
+                s.1 += 1;
+            }
         }
     }
 
     /// Per key: the changes counted, those in lockstep.
     fn counts(&self) -> BTreeMap<&str, [u64; 2]> {
+        self.tally(|c| &c.key)
+    }
+
+    /// [`Self::counts`] per team.
+    fn team_counts(&self) -> BTreeMap<&str, [u64; 2]> {
+        self.tally(|c| &c.team)
+    }
+
+    fn tally<'a>(&'a self, key: impl Fn(&'a LockChange) -> &'a str) -> BTreeMap<&'a str, [u64; 2]> {
         let mut out: BTreeMap<&str, [u64; 2]> = BTreeMap::new();
         for c in &self.changes {
             let partners = self
@@ -2051,23 +2070,31 @@ impl Lockstep {
                 .map(|p| p.slot)
                 .collect::<HashSet<_>>()
                 .len();
-            let n = out.entry(&c.key).or_default();
+            let n = out.entry(key(c)).or_default();
             n[0] += 1;
             n[1] += u64::from(partners >= 2);
         }
         out
     }
 
-    /// The `lockstep` line of each key.
+    /// The `lockstep` line of each key, then the `lockstep-team` line of
+    /// each team (same fields, keyed `axis` or `allies`).
     fn print(&self, map: &str, seed: u64) {
-        let counts = self.counts();
-        for (k, (sum, groups)) in &self.sizes {
-            let [all, lock] = counts.get(k.as_str()).copied().unwrap_or_default();
-            println!(
-                "{map} seed {seed} {k}: lockstep {:.1}% of {all} side {:.1}",
-                100.0 * lock as f64 / all.max(1) as f64,
-                *sum as f64 / (*groups).max(1) as f64,
-            );
+        for (word, sizes, counts) in [
+            ("lockstep", &self.sizes, self.counts()),
+            ("lockstep-team", &self.team_sizes, self.team_counts()),
+        ] {
+            for (k, (sum, groups)) in sizes {
+                if word == "lockstep-team" && sd_side(k).is_none() {
+                    continue;
+                }
+                let [all, lock] = counts.get(k.as_str()).copied().unwrap_or_default();
+                println!(
+                    "{map} seed {seed} {k}: {word} {:.1}% of {all} side {:.1}",
+                    100.0 * lock as f64 / all.max(1) as f64,
+                    *sum as f64 / (*groups).max(1) as f64,
+                );
+            }
         }
     }
 }
@@ -9373,6 +9400,38 @@ mod tests {
         };
         let l = lock_run(&[1, 3, 5], &[], |s| (at(s), "roam", "patrol"));
         assert_eq!(l.counts()["k"], [3, 0]);
+    }
+
+    #[test]
+    fn lockstep_is_tallied_per_team_under_one_key() {
+        let mut l = super::Lockstep::default();
+        for t in 0..200 {
+            let bots: Vec<super::LockBot> = [
+                (1, "axis"),
+                (3, "axis"),
+                (5, "axis"),
+                (2, "allies"),
+                (4, "allies"),
+                (6, "allies"),
+            ]
+            .into_iter()
+            .map(|(slot, team)| super::LockBot {
+                slot,
+                team: team.into(),
+                key: "control".into(),
+                // axis switch together, allies 30 ticks apart or more
+                why: if t >= 100 + if team == "axis" { 0 } else { slot * 15 } {
+                    "patrol"
+                } else {
+                    "roam"
+                },
+            })
+            .collect();
+            l.step(t, &bots);
+        }
+        assert_eq!(l.counts()["control"], [6, 3]);
+        assert_eq!(l.team_counts()["axis"], [3, 3]);
+        assert_eq!(l.team_counts()["allies"], [3, 0]);
     }
 
     #[test]
