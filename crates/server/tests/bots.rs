@@ -677,6 +677,11 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
             })
             .expect("both bots play on a built graph");
         let (up, down) = (slots[0], slots[1]);
+        // Eyes off: the side watch's draws move the climber's unstick
+        // heading at the head, which walks it off the platform from y 64.
+        for s in [up, down] {
+            sv.test_bot_eyes(s, false);
+        }
         sv.place_client(down, [5021.0, 35.0, 1254.2], 0.0);
         sv.test_bot_goal(down, Some([5021.0, 35.0, 1254.1]));
         sv.place_client(up, [4959.0, 64.0, 692.2], 0.0);

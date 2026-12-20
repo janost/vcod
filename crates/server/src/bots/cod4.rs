@@ -808,7 +808,9 @@ impl Cod4Bots {
         if !matches!(level.rt.cvars().get("g_gametype"), "dom" | "koth" | "sab") {
             return None;
         }
-        Some(super::ObjProbe::from_cod4(&level.objectives()?))
+        let mut p = super::ObjProbe::from_cod4(&level.objectives()?);
+        p.takers = self.driver.test_takers();
+        Some(p)
     }
 
     /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.
@@ -1388,15 +1390,17 @@ fn other(team: i32) -> i32 {
     }
 }
 
-/// The tick's objective state ([`super::driver::BotWorld::Frame`]).
+/// The tick's objective state ([`super::driver::BotWorld::Frame`]), and
+/// whether the gametype is `koth`.
 #[derive(Default)]
-pub(crate) struct Cod4Frame(Option<Cod4Objectives>);
+pub(crate) struct Cod4Frame(Option<Cod4Objectives>, bool);
 
 impl Cod4Bots {
     /// The stock objective scripts' state, read once a tick
     /// (`BotWorld::frame`); nothing with [`Self::objectives`] off.
     pub(crate) fn frame(&mut self, level: &mut Cod4Level) -> Cod4Frame {
-        let frame = Cod4Frame(level.objectives().filter(|_| self.own.objectives));
+        let koth = level.rt.cvars().get("g_gametype") == "koth";
+        let frame = Cod4Frame(level.objectives().filter(|_| self.own.objectives), koth);
         self.read_guns(level, frame.0.is_none());
         self.own.pass.blockers = level.shot_blockers();
         frame
@@ -1412,7 +1416,7 @@ impl Cod4Bots {
     ) {
         match &frame.0 {
             Some(Cod4Objectives::Bomb(g)) => self.deal_bomb(g, teams, round, views),
-            Some(Cod4Objectives::Zones(z)) => self.deal_zones(z, teams, views),
+            Some(Cod4Objectives::Zones(z)) => self.deal_zones(z, frame.1, teams, views),
             None => {}
         }
     }
@@ -1567,8 +1571,14 @@ impl Cod4Bots {
     /// `dom`'s flags and `koth`'s radio as United Offensive's domination
     /// view (`Server::bot_uo_view`): a zone not up yet reads as held, so
     /// the bots wait round it. The rank is the bot's place among its team's
-    /// bots by slot.
-    fn deal_zones(&mut self, zones: &[Zone], teams: &[i32], views: &mut [(usize, BotView)]) {
+    /// bots by slot. `koth` marks the view [`DomView::koth`].
+    fn deal_zones(
+        &mut self,
+        zones: &[Zone],
+        koth: bool,
+        teams: &[i32],
+        views: &mut [(usize, BotView)],
+    ) {
         let team = |slot: usize| teams.get(slot).copied().unwrap_or(0);
         // A zone counts a body only while its box meets the trigger
         // (`_gameobjects.gsc` `triggerTouchThink`'s `isTouching`): the
@@ -1600,7 +1610,7 @@ impl Cod4Bots {
                     losing: z.live && z.team == mine && z.claim == other(mine),
                 })
                 .collect();
-            view.uo = Some(UoView::Dom(DomView { flags, rank }));
+            view.uo = Some(UoView::Dom(DomView { flags, rank, koth }));
         }
     }
 }

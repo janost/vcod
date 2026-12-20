@@ -135,6 +135,10 @@ long it remembers a lost enemy, how far it hears and how wide it sees:
 - In S&D a higher level crosses the last stretch to a site quietly in
   more of its lives ([Team play](#team-play)): 60% at easy, 90% at
   normal, 95% at hard, every life at expert.
+- A higher level spots an enemy at the edge of its view sooner
+  ([Fighting](#fighting)). A bot holding still faces where its side last
+  met the enemy for 3 s at easy, 4.5 s at normal, 6 s at hard and 8 s at
+  expert.
 - Otherwise the levels change only these numbers. Routes and the rest of
   objective play are the same at every level: an expert is faster and
   sharper, not smarter.
@@ -226,9 +230,15 @@ Each tick a bot does the first of these that applies:
 
 ### Fighting
 
-- It spots enemies inside its sight cone and keeps the one it fights
-  while he stays in sight. Whoever just hit it comes first, and gunfire
-  it hears draws it from any direction.
+- It spots enemies inside its sight cone. One in the middle of its view
+  it sees at once. One at the edge of its view, or far off while it
+  moves, it spots by his motion, stance and range: a man running across
+  its view sooner, one walking crouched later. A head over a wall is
+  slower to spot than a body.
+- It keeps the one it fights while he stays in sight, but turns on a
+  nearer enemy who walks into the middle of its view, and does not swing
+  back and forth between two. Whoever just hit it comes first, and
+  gunfire it hears draws it from any direction.
 - A new target costs a reaction delay. It fires before its aim settles,
   and on CoD1 and CoD2 it aims by where the gun points, pulling sway and
   recoil back late and in part, as a hand does. With a
@@ -244,6 +254,10 @@ Each tick a bot does the first of these that applies:
   within 128 units.
 - A shot that passes close makes a bot standing still crouch for a moment
   and turn to the shooter. A guard on an outer post leaves it.
+- A walker glances into the side streets it passes and keeps walking
+  straight. A bot holding still faces where its side last met the enemy,
+  or else where the enemy comes from, and a walker glances there. Each
+  bot turns when the news reaches it, so teammates do not turn as one.
 - It hears an enemy running near it and turns toward him for a few
   seconds: a guard turns its watch, a walker its view. Walking, crouching
   and prone are silent, and teammates' steps turn no bot. On CoD4, whose
@@ -423,6 +437,7 @@ Cannot:
 
 ## Known limits
 
+- A bot's glances and looks check no window or upper floor.
 - A bot picks cover against the one enemy it fights; another may still
   see it there. It takes no cover while planting, carrying or holding a
   capture zone, nor within 300 units of the enemy.

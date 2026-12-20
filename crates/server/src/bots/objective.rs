@@ -1341,6 +1341,7 @@ mod tests {
                 losing: false,
             }],
             rank: 0,
+            koth: false,
         }));
         v
     }
@@ -1363,6 +1364,49 @@ mod tests {
         let v = dom_zone_view([200.0, 100.0, 0.0], false);
         bot.think(&v);
         assert_eq!(bot.goal(&v), Goal::Hold, "the contest over");
+    }
+
+    /// A post the takers' deal gave holds far round its point, on an `hq`
+    /// radio and on CoD4 `koth`'s zone; a taker, or no part, takes it.
+    #[test]
+    fn a_post_is_a_far_guard_round_the_radio() {
+        let bot = Bot::new("allies", true, 1);
+        let radio = [500.0, 0.0, 0.0];
+        let mut v = view();
+        v.uo = Some(UoView::Hq(HqView {
+            radio: Some(HqRadioView {
+                at: radio,
+                radius: 120.0,
+                height: 60.0,
+                stand: radio,
+                ours: false,
+                losing: false,
+            }),
+            next: None,
+            rank: 0,
+        }));
+        let far = |t: Option<ObjTarget>, p: [f32; 3]| matches!(t, Some(ObjTarget::Guard { at, inner: 0.0, hold: GuardHold::Far }) if at == p);
+        for part in [None, Some(TakePart::Taker(0))] {
+            v.take_part = part;
+            assert!(
+                matches!(bot.objective_target(&v), Some(ObjTarget::Radio { at, .. }) if at == radio)
+            );
+        }
+        v.take_part = Some(TakePart::Post(radio));
+        assert!(far(bot.objective_target(&v), radio));
+        let mut v = dom_zone_view([900.0, 0.0, 0.0], false);
+        let stand = [200.0, 100.0, 0.0];
+        v.take_part = Some(TakePart::Post(stand));
+        assert!(
+            matches!(bot.objective_target(&v), Some(ObjTarget::Occupy(_))),
+            "a dom flag is no radio"
+        );
+        if let Some(UoView::Dom(d)) = v.uo.as_mut() {
+            d.koth = true;
+        }
+        assert!(far(bot.objective_target(&v), stand));
+        v.take_part = Some(TakePart::Taker(0));
+        assert!(matches!(bot.objective_target(&v), Some(ObjTarget::Occupy(s)) if s.stand == stand));
     }
 
     /// A bot whose follower walked out its plan to a zone's stand short of
@@ -2981,7 +3025,7 @@ mod tests {
     #[test]
     fn a_retake_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
-        (bot.retake, bot.push) = (false, false);
+        (bot.retake, bot.push, bot.eyes) = (false, false, false);
         assert!(!bot.reads_board_in(true));
         bot.retake = true;
         assert!(bot.reads_board_in(true));

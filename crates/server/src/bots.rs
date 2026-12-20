@@ -93,7 +93,8 @@ pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, Breath, CtfFlagView, CtfView,
     DomFlagView, DomView, EnemyView, FollowView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb,
-    Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, SdView, SiteView, UoView,
+    Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, SdView, SiteView, TakePart,
+    UoView,
 };
 #[cfg(any(test, feature = "testing"))]
 pub use walk::StepSrc;
@@ -404,7 +405,7 @@ pub struct Bot {
     /// in it while it moves, by chance, by its size and its motion across
     /// the view, and reacts later to a small one or a
     /// head alone ([`eyes::spot`], [`eyes::slow`]); off, every enemy in the
-    /// sight cone is spotted at once. A `bot_match` arm, off by default.
+    /// sight cone is spotted at once. On by default; a `bot_match` arm.
     /// Each of its parts acts only where [`Self::eyes_parts`] has it on
     /// ([`Self::sees`]).
     pub eyes: bool,
@@ -474,6 +475,10 @@ pub struct Bot {
     /// holds: the contacts it reads and where enemies kept turning up
     /// (`board::Board::roam_pulls`). A `bot_match` arm, off by default.
     pub roam_board: bool,
+    /// In `hq` and CoD4 `koth`, dealt a part by its side's takers' deal:
+    /// two take a radio not its side's, the rest hold far posts round it
+    /// ([`BotView::take_part`]). A `bot_match` arm, off by default.
+    pub hq_take: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
     quiet_life: bool,
@@ -864,7 +869,7 @@ impl Bot {
             still_look: None,
             contact_turned: false,
             from_probed: false,
-            eyes: false,
+            eyes: true,
             eyes_parts: eyes::Parts::default(),
             openings: Default::default(),
             side_ahead: None,
@@ -882,6 +887,7 @@ impl Bot {
             entry_held: 0,
             quiet: true,
             roam_board: false,
+            hq_take: false,
             quiet_life: false,
             lives: 0,
             since_fight: 0,
@@ -3125,6 +3131,7 @@ mod tests {
                         losing: false,
                     }],
                     rank: 0,
+                    koth: false,
                 })
             });
             (0..200).find(|i| {
@@ -3891,7 +3898,7 @@ mod tests {
     #[test]
     fn a_push_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
-        (bot.retake, bot.push) = (false, false);
+        (bot.retake, bot.push, bot.eyes) = (false, false, false);
         assert!(!bot.reads_board_in(true));
         bot.push = true;
         assert!(bot.reads_board_in(true));
@@ -3901,6 +3908,7 @@ mod tests {
     #[test]
     fn a_board_roamer_turns_the_board_on_in_any_mode() {
         let mut bot = Bot::new("axis", true, 1);
+        bot.eyes = false;
         assert!(!bot.reads_board_in(false));
         bot.roam_board = true;
         assert!(bot.reads_board_in(false) && bot.reads_board_in(true));
@@ -4050,7 +4058,7 @@ mod tests {
     #[test]
     fn push_entry_and_push_aim_turn_off_alone() {
         let mut bot = Bot::new("allies", true, 1);
-        bot.push = true;
+        (bot.push, bot.eyes) = (true, false);
         bot.push_entry = false;
         let mut v = entry_view();
         assert_ne!(bot.goal(&v), Goal::Hold);
@@ -4062,7 +4070,7 @@ mod tests {
             "the pre-aim"
         );
         let mut bot = Bot::new("allies", true, 1);
-        (bot.push, bot.push_aim) = (true, false);
+        (bot.push, bot.push_aim, bot.eyes) = (true, false, false);
         assert!((0..5).all(|s| bot.reads_preaim(&v, s).is_none()));
         v.preaim_clear = Some((v.preaim[0], true));
         bot.think(&v);
@@ -4078,7 +4086,7 @@ mod tests {
         let mut off = Bot::new("allies", true, 7);
         let mut today = Bot::new("allies", true, 7);
         for b in [&mut off, &mut today] {
-            (b.retake, b.push) = (false, false);
+            (b.retake, b.push, b.eyes) = (false, false, false);
         }
         let mut dealt = entry_view();
         dealt.waypoint = Some([-100.0, 100.0, 64.0]);

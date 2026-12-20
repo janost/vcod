@@ -912,6 +912,7 @@ impl Server {
                     return UoView::Dom(DomView {
                         flags: Vec::new(),
                         rank,
+                        koth: false,
                     });
                 };
                 UoView::Ctf(Box::new(CtfView {
@@ -937,6 +938,7 @@ impl Server {
                     })
                     .collect(),
                 rank,
+                koth: false,
             }),
             script::UoObjectives::Hq { radios, next } => UoView::Hq(HqView {
                 radio: radios.first().map(|r| HqRadioView {
