@@ -235,8 +235,9 @@ Each tick a bot does the first of these that applies:
   moves, it spots by his motion, stance and range: a man running across
   its view sooner, one walking crouched later. A head over a wall is
   slower to spot than a body.
-- It keeps the one it fights while he stays in sight, but turns on a
-  nearer enemy who walks into the middle of its view, and does not swing
+- It keeps the one it fights while he stays in sight, but turns on an
+  enemy who walks into the middle of its view at about its target's range
+  or nearer, and does not swing
   back and forth between two. Whoever just hit it comes first, and
   gunfire it hears draws it from any direction.
 - A new target costs a reaction delay. It fires before its aim settles,

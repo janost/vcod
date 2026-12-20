@@ -111,11 +111,14 @@ impl Bot {
                     let n = d.flags.len();
                     return (n > 0).then(|| far(d.flags[rank % n].site.stand));
                 }
-                // `koth`'s radio, a post the takers' deal gave.
-                if d.koth
-                    && let Some(TakePart::Post(at)) = view.take_part
-                {
-                    return Some(far(at));
+                // The takers' deal: a post round `koth`'s radio or a `dom`
+                // flag, or the open flag this bot takes.
+                match view.take_part {
+                    Some(TakePart::Post(at)) => return Some(far(at)),
+                    Some(TakePart::Taker(i)) if open.contains(&i) => {
+                        return Some(ObjTarget::Occupy(d.flags[i].site));
+                    }
+                    _ => {}
                 }
                 let pick = self
                     .obj

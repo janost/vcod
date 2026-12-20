@@ -82,9 +82,9 @@ pub use sight::HEAR_SPRINT;
 pub(crate) use sight::aim_point;
 pub(crate) use sight::{
     Eyes, HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit,
-    foe, frag_near, friend_in_line, gunfire, heard_step, held_sidestep, hurt_of, loudest,
-    notices_frag, objective_sound, read_ring, same_team, sight_enemy, step, tracked_and_fov,
-    wreck_near,
+    foe, frag_near, friend_in_line, friend_in_splash, gunfire, heard_step, held_sidestep, hurt_of,
+    loudest, notices_frag, objective_sound, read_ring, same_team, sight_enemy, step,
+    tracked_and_fov, wreck_near,
 };
 use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
@@ -479,6 +479,12 @@ pub struct Bot {
     /// two take a radio not its side's, the rest hold far posts round it
     /// ([`BotView::take_part`]). A `bot_match` arm, off by default.
     pub hq_take: bool,
+    /// In `dom` (not CoD4 `koth`), dealt a part by its side's takers' deal:
+    /// two take each flag the side does not hold, two hold far posts round
+    /// each it holds (with none held, round the open flag nearest the
+    /// side), and the rest play as before ([`BotView::take_part`]). A
+    /// `bot_match` arm, off by default.
+    pub dom_take: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
     quiet_life: bool,
@@ -888,6 +894,7 @@ impl Bot {
             quiet: true,
             roam_board: false,
             hq_take: false,
+            dom_take: false,
             quiet_life: false,
             lives: 0,
             since_fight: 0,

@@ -665,6 +665,23 @@ pub(crate) fn friend_in_line(
         .any(|(lo, hi)| crate::game::combat::ray_box(eye, target, *lo - m, *hi + m).is_some())
 }
 
+/// Whether any of `friends` (origins) stands within `radius` of a shell's
+/// path from `from` to `to`: wherever along it the shell bursts, its splash
+/// reaches him. `G_RadiusDamage` measures a client from the blast to his
+/// origin (combat doc 14.1).
+pub(crate) fn friend_in_splash(
+    from: glam::Vec3,
+    to: glam::Vec3,
+    radius: f32,
+    friends: impl IntoIterator<Item = glam::Vec3>,
+) -> bool {
+    let path = to - from;
+    friends.into_iter().any(|f| {
+        let t = ((f - from).dot(path) / path.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        (from + path * t).distance(f) < radius
+    })
+}
+
 /// The gunfire or blast `listener` hears loudest from `at`: the one nearest
 /// relative to its range scaled by `hearing` ([`Skill::hearing`]), first
 /// in recorded order on a tie. A step is never one. Teammates' fights count
@@ -1668,5 +1685,28 @@ mod tests {
         let (pace, hits) = spotted(true);
         assert_eq!(pace, 190.0);
         assert!(hits < 200, "{hits}");
+    }
+
+    /// A shell's path 1000 east with a 200 splash (`t34_turret_mp`)
+    /// reaches a teammate whose origin stands inside it along the way or
+    /// round its end, above as beside, and none at the radius or past it.
+    #[test]
+    fn a_teammate_within_the_splash_of_the_shell_path_is_in_it() {
+        use glam::Vec3;
+        let (from, to) = (Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0));
+        let near = |f: [f32; 3]| friend_in_splash(from, to, 200.0, [Vec3::from(f)]);
+        assert!(near([1150.0, 0.0, 0.0]));
+        assert!(near([500.0, 150.0, 0.0]));
+        assert!(near([1000.0, 0.0, 199.0]));
+        assert!(!near([1200.0, 0.0, 0.0]));
+        assert!(!near([500.0, 0.0, -200.0]));
+        assert!(!near([-250.0, 0.0, 0.0]));
+        assert!(friend_in_splash(
+            to,
+            to,
+            200.0,
+            [Vec3::new(1100.0, 0.0, 0.0)]
+        ));
+        assert!(!friend_in_splash(from, to, 200.0, []));
     }
 }

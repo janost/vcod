@@ -587,7 +587,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   gunfire cue (`cue_at`) and `team::answers` read gunfire and blasts only
   (`NoiseKind::fight`), `near_miss` reads only a shot's line, and only
   `heard_step` and the posts' contact cue (`contact_heard`) read steps.
-  Only that cue and the eyes hand-back (`deal_posts_in`, `Bot::eyes`: a
+  Only that cue and the eyes hand-back (`deal_posts_in`, `Bot::sees(eyes::Part::Guard)`: a
   guard watching a way in turns back to the objective) read a plant or
   defuse sound (`NoiseKind::Objective`). While the server has a bot, the games
   record steps and `objective_noises` emits those sounds, whatever
@@ -615,8 +615,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - No look turns a walker's keys on narrow footing (`BotView::narrow`,
   `nav::narrow_footing`: a fall that hurts under the feet or 16 either side
   of the path, here or 32 along it): not the recall look, a heard step's,
-  an escort's watch, a pushing attacker's pre-aim, the side watch or a
-  careful walk in. Rekeyed to keep the path, a step
+  an escort's watch, a pushing attacker's pre-aim, the side watch, the walking
+  contact look or a careful walk in. Rekeyed to keep the path, a step
   look still drifted a bot a few units off mp_ship's 4-unit crow's nest
   rail, and it fell to the deck. A look already under way where the
   footing turns narrow ends there: the hand-back takes the path at once,
@@ -1575,6 +1575,14 @@ otherwise.
   on the other: hulls sent down it on a roam or toward a spot past it
   struck at its first bend, by (2850, -550), and the next goal behind
   turned them round between the walls to the 5 s of contact.
+- UO's friendly fire is on in every stock gametype: UO's `default_mp.cfg`
+  sets `scr_friendlyfire 1`, and `_teams.gsc`'s `"0"` applies only to an
+  empty cvar (coduo-vehicles.md 13.10). A tank's shell takes the teammates
+  within its splash with the enemy, so a driver holds the gun while one
+  stands within the splash of the shell's path, not only round its end
+  (`Server::friend_in_shell_splash`): a shell grazing a slope a degree
+  lower than the traced line burst 185 units out on mp_berlin, by a
+  teammate the line passed over.
 
 ## CoD2 1.3
 
