@@ -715,7 +715,7 @@ only yardstick.
   side's and the rest hold far posts round it (off unless set); the
   `zone` line's `takers` counts the bot-ticks playing a taker's part.
   `DOMTAKE=` turns on the takers' deal in `dom` (not `koth`): two bots
-  take each flag not their side's, nearest the side first; two more hold
+  (three on CoD4) take each flag not their side's, nearest the side first; two more hold
   far posts round each held flag, those shown losing first (with none
   held, round the open flag nearest the side), and the rest occupy an
   open flag by rank as before (off unless set). `CTFTAKE=` turns on the

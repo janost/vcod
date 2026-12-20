@@ -361,6 +361,9 @@ impl BotWorld for Cod4Server {
     /// The bots' world is the clip map and the brush entities standing on
     /// the level's first frame (`Cod4Bots::nav_tick`).
     const STILL_WORLD: bool = true;
+    /// 3: with two a flag, the takers lost their fights on the census
+    /// maps' `dom` (kill share under 47%).
+    const DOM_TAKERS: u8 = 3;
 
     fn driver(&self) -> &BotDriver {
         &self.cod4_bots().driver

@@ -15,9 +15,6 @@ pub(crate) const HQ_TAKERS: u8 = 2;
 /// Takers per CoD4 `koth` zone, whose capture runs as fast as the side
 /// has bodies in it.
 pub(crate) const KOTH_TAKERS: u8 = 4;
-/// Takers per `dom` flag the side does not hold: UO takes a flag faster
-/// with more cappers (coduo-diff.md 10).
-pub(crate) const DOM_TAKERS: u8 = 2;
 /// The most posts round one `dom` point; the side's bots past the takers
 /// and the posts occupy as before.
 pub(crate) const DOM_POST_CAP: u8 = 2;
@@ -87,12 +84,12 @@ pub(crate) fn want_hq(view: &BotView) -> Option<Want> {
 }
 
 /// `dom` (not `koth`), off one bot's view of its side and the feet of its
-/// dealt bots `side`: each flag the side does not hold wants
-/// [`DOM_TAKERS`], the flag nearest any of `side` first, so a small side
-/// takes the near flags. The posts, [`DOM_POST_CAP`] each: the held flags
+/// dealt bots `side`: each flag the side does not hold wants `takers`
+/// (the engine's [`BotWorld::DOM_TAKERS`]), the flag nearest any of `side`
+/// first, so a small side takes the near flags. The posts, [`DOM_POST_CAP`] each: the held flags
 /// shown `losing` first, then the other held flags; with none held, the
 /// wanted flag nearest the side. Every flag held wants nothing.
-pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]]) -> Option<Want> {
+pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]], takers: u8) -> Option<Want> {
     let d = match view.uo.as_ref()? {
         UoView::Dom(d) if !d.koth => d,
         _ => return None,
@@ -115,7 +112,7 @@ pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]]) -> Option<Want> {
     }
     Some(Want {
         objectives: (open.iter())
-            .map(|&(_, i)| (i, d.flags[i].site.stand, DOM_TAKERS))
+            .map(|&(_, i)| (i, d.flags[i].site.stand, takers))
             .collect(),
         posts,
         urgent,
@@ -227,7 +224,7 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
             TakeMode::Ctf => b.ctf_take,
         })
     };
-    takers_in(&mut kept, now, round, &arm, views, teams);
+    takers_in(&mut kept, now, round, &arm, W::DOM_TAKERS, views, teams);
     #[cfg(any(test, feature = "testing"))]
     {
         w.driver_mut().takers_seen = (views.iter())
@@ -265,13 +262,15 @@ fn sent_in(kept: &mut [Takers; 2], views: &[(usize, BotView)], teams: &[i32]) {
 /// 1), its playing bots with `arm` on for their view's [`TakeMode`] that it
 /// may deal ([`dealable`]), less those sent off last tick ([`sent_in`]),
 /// are dealt against the want the first one's view reads ([`want_hq`],
-/// [`want_dom`], [`want_ctf`]), and each one's [`BotView::take_part`] set
-/// to the part it plays. A new round, or no want, clears the side.
+/// [`want_dom`] with `dom_takers` a flag, [`want_ctf`]), and each one's
+/// [`BotView::take_part`] set to the part it plays. A new round, or no
+/// want, clears the side.
 pub(super) fn takers_in(
     kept: &mut [Takers; 2],
     now: i32,
     round: i32,
     arm: &dyn Fn(usize, TakeMode) -> bool,
+    dom_takers: u8,
     views: &mut [(usize, BotView)],
     teams: &[i32],
 ) {
@@ -298,7 +297,7 @@ pub(super) fn takers_in(
             let v = &views[i].1;
             match TakeMode::of(v)? {
                 TakeMode::Hq => want_hq(v),
-                TakeMode::Dom => want_dom(v, &feet),
+                TakeMode::Dom => want_dom(v, &feet, dom_takers),
                 TakeMode::Ctf => want_ctf(v),
             }
         });
@@ -468,6 +467,9 @@ mod tests {
         (views, teams)
     }
 
+    /// UO's `dom` takers a flag.
+    const DOM_TAKERS: u8 = <crate::server::Server as BotWorld>::DOM_TAKERS;
+
     /// One tick at `now` in round 1, every bot's arm on: each slot's part.
     fn tick(
         kept: &mut [Takers; 2],
@@ -475,7 +477,22 @@ mod tests {
         views: &mut [(usize, BotView)],
         teams: &[i32],
     ) -> Vec<(usize, Option<TakePart>)> {
-        tick_in(kept, now, 1, &|_, _| true, views, teams)
+        tick_n(kept, now, DOM_TAKERS, views, teams)
+    }
+
+    /// [`tick`] with `dom_takers` a `dom` flag.
+    fn tick_n(
+        kept: &mut [Takers; 2],
+        now: i32,
+        dom_takers: u8,
+        views: &mut [(usize, BotView)],
+        teams: &[i32],
+    ) -> Vec<(usize, Option<TakePart>)> {
+        for (_, v) in views.iter_mut() {
+            v.take_part = None;
+        }
+        takers_in(kept, now, 1, &|_, _| true, dom_takers, views, teams);
+        views.iter().map(|(s, v)| (*s, v.take_part)).collect()
     }
 
     fn tick_in(
@@ -489,7 +506,7 @@ mod tests {
         for (_, v) in views.iter_mut() {
             v.take_part = None;
         }
-        takers_in(kept, now, round, arm, views, teams);
+        takers_in(kept, now, round, arm, DOM_TAKERS, views, teams);
         views.iter().map(|(s, v)| (*s, v.take_part)).collect()
     }
 
@@ -760,7 +777,12 @@ mod tests {
     fn two_takers_per_open_flag_nearest_first() {
         let flags = [OPEN; 3];
         // The nearest flag to any bot of the side first.
-        let w = want_dom(&dom(0.0, 0, &flags, false), &[[2100.0, 0.0, 0.0]]).unwrap();
+        let w = want_dom(
+            &dom(0.0, 0, &flags, false),
+            &[[2100.0, 0.0, 0.0]],
+            DOM_TAKERS,
+        )
+        .unwrap();
         let order: Vec<(usize, u8)> = w.objectives.iter().map(|o| (o.0, o.2)).collect();
         assert_eq!(order, [(2, DOM_TAKERS), (1, DOM_TAKERS), (0, DOM_TAKERS)]);
         let xs = [2100.0, 1900.0, 50.0, -40.0, 1100.0, 950.0, 2500.0];
@@ -916,7 +938,7 @@ mod tests {
 
     #[test]
     fn koth_is_not_dealt_by_dom() {
-        assert!(want_dom(&dom(0.0, 0, &[OPEN], true), &[[0.0; 3]]).is_none());
+        assert!(want_dom(&dom(0.0, 0, &[OPEN], true), &[[0.0; 3]], DOM_TAKERS).is_none());
         let dom_arm = |_: usize, m: TakeMode| m == TakeMode::Dom;
         let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0], &[OPEN]);
         for (_, v) in views.iter_mut() {
@@ -934,6 +956,29 @@ mod tests {
             let parts = tick_in(&mut kept, now, 1, &hq_arm, &mut views, &teams);
             assert!(parts.iter().all(|p| p.1.is_none()), "{parts:?}");
         }
+    }
+
+    #[test]
+    fn each_engine_deals_its_own_dom_takers() {
+        assert_eq!(<crate::server::Server as BotWorld>::DOM_TAKERS, 2, "UO");
+        assert_eq!(<crate::cod4::Cod4Server as BotWorld>::DOM_TAKERS, 3, "CoD4");
+        // CoD4's count: three take the one open flag, two cover it.
+        let xs = [100.0, 200.0, 300.0, 400.0, 500.0, 600.0];
+        let (mut views, teams) = dom_side(&xs, &[OPEN]);
+        let mut kept = <[Takers; 2]>::default();
+        let cod4 = <crate::cod4::Cod4Server as BotWorld>::DOM_TAKERS;
+        tick_n(&mut kept, 0, cod4, &mut views, &teams);
+        assert_eq!(
+            tick_n(&mut kept, LATE, cod4, &mut views, &teams),
+            vec![
+                (1, taker(0)),
+                (2, taker(0)),
+                (3, taker(0)),
+                (4, post(0)),
+                (5, post(0)),
+                (6, None),
+            ]
+        );
     }
 
     #[test]
