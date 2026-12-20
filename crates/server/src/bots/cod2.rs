@@ -1721,6 +1721,15 @@ pub(crate) fn lob_probe(
     if friendly_fire && super::mate_in_blast(teams.get(slot).copied(), mates, target, radius) {
         return None;
     }
+    let grow = Vec3::splat(super::LOB_BODY_GROW);
+    let bodies = (level.players.iter().enumerate())
+        .filter(|&(i, _)| i != slot && playing(level, i))
+        .filter_map(|(_, o)| {
+            let ps = &o.as_ref()?.ps;
+            let (lo, hi) = ps.stance_box();
+            Some((ps.origin + lo - grow, ps.origin + hi + grow))
+        })
+        .collect();
     let throw = super::Lob {
         from: eye(&p.ps),
         thrower: p.ps.origin,
@@ -1728,6 +1737,7 @@ pub(crate) fn lob_probe(
         speed_up: def.projectile_speed_up as f32,
         fuse_ms: def.fuse_time,
         radius,
+        bodies,
     };
     super::lob(&level.world.collision, &throw, target)
 }
