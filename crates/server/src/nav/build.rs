@@ -260,7 +260,7 @@ impl NavGraph {
         }
         let goal_nodes = reached as u32..g.nodes.len() as u32;
         g.link_back(world);
-        g.link_leaps(world);
+        let back = g.link_leaps(world);
         if lip {
             g.drop_capped_jumps(world);
         } else {
@@ -273,7 +273,7 @@ impl NavGraph {
             g.drop_slope_climbs(world);
             g.drop_out_of_reach();
         }
-        g.link_pockets(world, hazards, &inside);
+        g.link_pockets(world, hazards, &inside, &back);
         g.walk_into(world, goal_nodes);
         g.mark_risky(world);
         g.mark_perches(world);
@@ -651,19 +651,21 @@ impl NavGraph {
     /// that reaches no node of the largest component, runs in
     /// [`POCKET_YAWS`] headings to [`POCKET_REACH`] away; a rest on a floor
     /// no node holds becomes a node and floods on, and one on another
-    /// node's floor is walked again node to node.
+    /// node's floor is walked again node to node. A pocket whose one way
+    /// out is a leap in `back` ([`Self::link_leaps`]) is still run from.
     fn link_pockets(
         &mut self,
         world: &CollisionWorld,
         hazards: &[BrushHull],
         inside: &dyn Fn(Vec3) -> bool,
+        back: &HashSet<(u32, u32)>,
     ) {
         // A run's rest rides only on its node's spot and the world, and no
         // round moves either, so each node's runs are made once: a node cut
         // off in one round reads its rests again in the next.
         let mut rests: HashMap<u32, Vec<PocketRest>> = HashMap::new();
         for _ in 0..POCKET_ROUNDS {
-            let cut = self.cut_off();
+            let cut = self.cut_off(back);
             if cut.is_empty() {
                 return;
             }
@@ -769,8 +771,11 @@ impl NavGraph {
     /// don't already reach, is run at from a standstill with a jump at the
     /// lip ([`Gait::Leap`]). A ladder's head is no foot: a body comes to
     /// rest there where the climb tips it over, a few units off the spot
-    /// the leap would be proved from (mp_ship's hold ladder).
-    pub(super) fn link_leaps(&mut self, world: &CollisionWorld) {
+    /// the leap would be proved from (mp_ship's hold ladder). Each leap's
+    /// top is run back at its foot the same way where three edges of the
+    /// graph before the leaps don't already join them (traps.md, Bots).
+    /// Returns those leaps back, as `(top, foot)`.
+    pub(super) fn link_leaps(&mut self, world: &CollisionWorld) -> HashSet<(u32, u32)> {
         use vcod_common::pmove::{JUMP_HEIGHT, STEPSIZE};
         let mut heads: HashSet<u32> = HashSet::new();
         for (a, out) in self.edges.iter().enumerate() {
@@ -807,7 +812,30 @@ impl NavGraph {
                 }
             }
         }
-        let walked = par_map(&jobs, |&(a, b)| {
+        let up = self.leaps(world, &jobs);
+        let back: Vec<(u32, u32)> = (up.iter())
+            .filter(|&&(a, b)| !heads.contains(&b) && !self.within(b, 3).contains(&a))
+            .map(|&(a, b)| (b, a))
+            .collect();
+        let down = self.leaps(world, &back);
+        let mut linked = HashSet::new();
+        for (a, b) in up.into_iter().chain(down.iter().copied()) {
+            if !self.linked(a, b) {
+                self.edges[a as usize].push(Edge {
+                    jump: true,
+                    leap: true,
+                    ..Edge::to(b)
+                });
+                linked.insert((a, b));
+            }
+        }
+        down.into_iter().filter(|j| linked.contains(j)).collect()
+    }
+
+    /// The `(a, b)` of `jobs`, up or down, whose standing-start leap from
+    /// `a` arrives at `b` ([`Self::link_leaps`]).
+    fn leaps(&self, world: &CollisionWorld, jobs: &[(u32, u32)]) -> Vec<(u32, u32)> {
+        let walked = par_map(jobs, |&(a, b)| {
             let to = self.nodes[b as usize];
             let from = self.nodes[a as usize];
             matches!(
@@ -815,15 +843,9 @@ impl NavGraph {
                 Walked::Arrived(..)
             )
         });
-        for (&(a, b), ok) in jobs.iter().zip(walked) {
-            if ok && !self.linked(a, b) {
-                self.edges[a as usize].push(Edge {
-                    jump: true,
-                    leap: true,
-                    ..Edge::to(b)
-                });
-            }
-        }
+        (jobs.iter().zip(walked))
+            .filter_map(|(&j, ok)| ok.then_some(j))
+            .collect()
     }
 
     /// Drops every jump edge up more than a step, not a leap or a crouched
