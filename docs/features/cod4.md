@@ -490,7 +490,8 @@ menus and play with vcod's shared bot brain
 - Find their way over a graph of the map's clip map, mantles included,
   and sprint long level runs with no enemy in view, as UO bots do.
 - Play the `sd` and `sab` bomb (take, carry, plant, defuse), `dom`'s
-  flags and `koth`'s radio, and rejoin each new level.
+  flags (three take each open flag, two guard each held one) and
+  `koth`'s radio, and rejoin each new level.
 - Look at the spots defenders hold on the way into an `sd` or `sab` site.
 - Watch the defenders' ways back while one plants and after, one keeping
   a line to the bomb from a distance.

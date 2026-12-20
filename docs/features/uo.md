@@ -166,8 +166,9 @@ Everything from [cod1.md](cod1.md#bots), plus ([bots.md](../bots.md)):
 - They cook frags to burst near landing, throw only along a flight clear
   of bodies, and run from live ones or wait out of reach for one on their
   way.
-- Objectives: `sd`; `ctf` (take, carry, return); `dom` (stand in the flag
-  zones); `hq` (take and neutralize the radio); `bas` (fetch a bazooka or
+- Objectives: `sd`; `ctf` (take, carry, return); `dom` (two take each
+  open flag, two guard each held one, the rest stand in an open flag's
+  zone); `hq` (take and neutralize the radio); `bas` (fetch a bazooka or
   panzerschreck, or take a tank, and breach a base with rockets or shells
   from a spot with a shot at it, plant on a breached base, defuse; the
   defenders keep their own bases, the one under fire first).
