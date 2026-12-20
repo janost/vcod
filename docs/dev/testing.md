@@ -704,14 +704,15 @@ only yardstick.
   by team or, with an arm one-sided, by arm: `tdm` (`tdm`, `war`: the
   playing bot-ticks, those roaming with nothing else to do, the median
   time from a spawn to the first fight), `zone` (`dom`, `hq`, `koth`:
-  zone-ticks held of those up), `ctf` (ticks carrying the other flag,
+  zone-ticks held of those up, then a `zone captures` line a team: its
+  captures and the zone-ticks it waited for them), `ctf` (ticks carrying the other flag,
   captures, ticks the own flag is home), `sab` (plants, detonations,
   defuses, carriers killed) and `bas` (bases breached and killed, plants,
   defuses), each with the team's deaths; `Respawn` in the example defines
   each. `ROAM=` turns on the `tdm` and `war` roam scored by the threat
   board (off unless set). `HQTAKE=` turns on the takers' deal in `hq`
-  and CoD4 `koth`: two bots take a radio not their side's and the rest
-  hold far posts round it (off unless set); the `zone` line's `takers`
+  and CoD4 `koth`: two bots (four on `koth`) take a radio not their
+  side's and the rest hold far posts round it (off unless set); the `zone` line's `takers`
   counts the bot-ticks playing a taker's part. `DOMTAKE=`, `CTFTAKE=`,
   `SABTAKE=` and `BASTAKE=` are declared for the respawn modes' rules and
   turn nothing on yet; one-sided, they key the lines as any arm does.
