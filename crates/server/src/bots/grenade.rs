@@ -1060,7 +1060,10 @@ mod tests {
         assert!(cmd.buttons & BUTTON_ATTACK != 0, "let go blind");
         assert_eq!(cmd.weapon, 6, "no putting back");
         let away = bot.throw_away.expect("turned away");
-        assert!(yaw_diff(away, 0.0).abs() > 179.0, "away from the enemy: {away}");
+        assert!(
+            yaw_diff(away, 0.0).abs() > 179.0,
+            "away from the enemy: {away}"
+        );
         let cmd = (0..=AWAY_TICKS)
             .map(|_| bot.think(&v))
             .find(|c| c.buttons & BUTTON_ATTACK == 0)
@@ -1528,7 +1531,10 @@ mod tests {
         let target = glam::Vec3::new(500.0, 0.0, 0.0);
         let body = |x: f32, h: f32| {
             let g = glam::Vec3::splat(LOB_BODY_GROW);
-            (glam::Vec3::new(x - 15.0, -15.0, 0.0) - g, glam::Vec3::new(x + 15.0, 15.0, h) + g)
+            (
+                glam::Vec3::new(x - 15.0, -15.0, 0.0) - g,
+                glam::Vec3::new(x + 15.0, 15.0, h) + g,
+            )
         };
         let throw = |bodies| Lob {
             from: glam::Vec3::new(0.0, 0.0, 60.0),
