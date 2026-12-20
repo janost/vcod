@@ -400,6 +400,18 @@ pub struct BotView {
     /// ([`Bot::reads_contact`]): the contact on its side's board it would
     /// look toward ([`super::board::Board::best`]).
     pub contact: Option<super::board::Contact>,
+    /// The part the takers' deal gave the bot on its side's objective
+    /// (`driver::takers`), with its mode's arm on; `None` plays as before.
+    pub take_part: Option<TakePart>,
+}
+
+/// A bot's part in its side's take of an objective ([`BotView::take_part`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TakePart {
+    /// Takes the view's objective `i`: a `dom` flag's index, 0 for a radio.
+    Taker(usize),
+    /// Holds a far guard round the point.
+    Post([f32; 3]),
 }
 
 /// An escort's part ([`BotView::follow`]), off the leader's feet, motion
@@ -684,6 +696,8 @@ pub struct CtfFlagView {
 pub struct DomView {
     pub flags: Vec<DomFlagView>,
     pub rank: usize,
+    /// CoD4 `koth`'s one zone, which plays as a radio.
+    pub koth: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

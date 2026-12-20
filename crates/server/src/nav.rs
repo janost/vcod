@@ -86,8 +86,9 @@ pub struct Pull {
     pub weight: f32,
 }
 
-/// How far a [`Pull`] reaches, units.
-pub const PULL_RANGE: f32 = 1200.0;
+/// How far a [`Pull`] reaches, units. At 1200 a side's roamers gathered on
+/// one fight and changed goal together, and the covers' cost grew with them.
+pub const PULL_RANGE: f32 = 400.0;
 
 /// Every spawn point in an ents lump: the gametypes' `mp_*_spawn*` classes
 /// and `info_player_start`.

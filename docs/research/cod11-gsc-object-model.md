@@ -1803,6 +1803,15 @@ same box and mask and filters on the client and its last wire `pm_type`: a
 client counts where his last cmd, spawn or `setOrigin` linked him; a spectator
 (contents 0) and a dead player (`CONTENTS_CORPSE`) never.
 
+A spawn in the same frame counts too. VERIFIED (the instructions):
+`ClientSpawn` zeroes the `gclient_t` (`__bzero` at 0x42804, 0x22c4 bytes,
+the playerstate at its head, `pm_type` at +0x4 with it) and calls
+`ClientThink_real` at 0x42a82 before it returns. INFERRED: that think leaves a
+playing client's `pm_type` at 0, so the next client's `spawnPlayer` in the
+same frame reads this body on its spot. vcod's `spawn` writes the 0 in the
+call; the last move's copy was a dead body's 6, and two players that died
+together spawned into each other.
+
 ### `weaponSlot`: the name table at `.data` 0x7c940
 
 VERIFIED, read through `.rel.data`: six pointers, `none` (0x70f6b),

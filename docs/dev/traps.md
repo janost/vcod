@@ -1117,6 +1117,11 @@ otherwise.
   everything else through `GameHost::link_entity`. An `origin` write on a
   non-client relinks it. A player `setOrigin`, spawn, death or turret release
   (`TeleportPlayer`) is an unlink then a link (combat doc 14.7).
+- `positionWouldTelefrag` skips a client by `HostClient::pm_type`, which the
+  tick's moves copy in. A playing `spawn` sets it to 0 in the call, as
+  `ClientSpawn` does: read stale, two players spawned in one frame took one
+  point and stood wedged in each other, and the bots' wedge `kill` sent them
+  back together. At 60 bots on 1.1 `tdm` that was most of the suicides.
 - Blast victims are measured per turn, after earlier callbacks ran. A client
   killed this frame keeps `takedamage` until its own end frame.
 - `ClientEndFrame`'s dead arm (`pm_type` 6, no contents, off the wire) keys
