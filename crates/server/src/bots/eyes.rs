@@ -32,6 +32,16 @@ const FAR_SIZE: f32 = 0.5;
 /// The most a small body or a head alone adds to the reaction, ticks.
 const SLOW_TICKS: f32 = 4.0;
 const HEAD_ONLY_TICKS: u8 = 4;
+/// Thinks a fight's target is held before a newcomer in the central view
+/// may take the fight ([`super::sight::pick_enemy`]): a target just taken
+/// is not dropped for one walking in, and two newcomers at like range
+/// trade the fight at most once a hold. Enemies in sight at the take never
+/// take it ([`super::sight::Switch::known`]).
+pub(crate) const SWITCH_HOLD_TICKS: u32 = 20;
+/// A newcomer in the central view takes the fight from a held target
+/// when nearer than this multiple of the target's range: past 1, one a
+/// little farther than the target takes it too.
+pub(crate) const SWITCH_RATIO: f32 = 1.5;
 
 /// The parts of [`super::Bot::eyes`], each acting only with the arm on
 /// ([`super::Bot::sees`]). `bot_match`'s `EYES_*` knobs set them one by one.
@@ -52,8 +62,9 @@ pub struct Parts {
     /// where the enemy comes from ([`super::BotView::enemy_from`]). Its
     /// side's board is written in every mode for it.
     pub look: bool,
-    /// A fight switching to a newcomer: read by nothing yet. With it on,
-    /// `Eyes::of` gives an aware looker its eyes even with `spot` off.
+    /// A fight switching to a newcomer in the central view
+    /// ([`SWITCH_RATIO`]). With it on, `Eyes::of` gives an aware looker its
+    /// eyes even with `spot` off.
     pub switch: bool,
 }
 
@@ -423,7 +434,7 @@ pub(crate) struct StillLook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bots::{Bot, Eyes, Looker, Seen, Skill, sight_enemy};
+    use crate::bots::{Bot, Eyes, Looker, Seen, Skill, chest, sight_enemy};
 
     /// Whole keys run the octant nearest the path from any view, and a
     /// look's view stands on the octant nearest its target.
@@ -476,6 +487,9 @@ mod tests {
                     ahead: None,
                     pace,
                     spot: true,
+                    held: None,
+                    switch: false,
+                    known: 0,
                 };
                 spot(c, s.fov_deg, e.base, e.draw(7), e.pace)
             })
@@ -655,6 +669,9 @@ mod tests {
                 ahead: None,
                 pace: 0.0,
                 spot: true,
+                held: None,
+                switch: false,
+                known: 0,
             }),
         }
     }
@@ -762,6 +779,79 @@ mod tests {
         };
         assert_eq!(picks(&off, prone(3)), (200, 0));
         assert!(Eyes::of(Some(&Bot::new("axis", true, 1)), 0, 0, [0.0; 3]).is_none());
+    }
+
+    /// A still, standing enemy `range` out at `deg` off the view.
+    fn standing(slot: usize, range: f32, deg: f32) -> Seen {
+        let (s, c) = deg.to_radians().sin_cos();
+        let origin = glam::Vec3::new(range * c, range * s, 0.0);
+        Seen {
+            slot,
+            origin,
+            eye: origin + glam::Vec3::Z * 60.0,
+            view_height: 60.0,
+            velocity: [0.0; 3],
+        }
+    }
+
+    /// [`looker`] fighting slot 2, held 40 thinks, spotting or not.
+    fn fighting(spot: bool) -> Looker {
+        let l = looker(Some(2), None, 120.0);
+        Looker {
+            eyes: l.eyes.map(|e| Eyes {
+                spot,
+                held: Some(40),
+                ..e
+            }),
+            ..l
+        }
+    }
+
+    #[test]
+    fn a_peripheral_newcomer_keeps_todays_ratio() {
+        let me = fighting(false);
+        let pick = |deg: f32, share: f32| {
+            let foes = [standing(2, 500.0, 0.0), standing(1, 500.0 * share, deg)];
+            sight_enemy(&me, foes, |_| true).map(|e| e.slot)
+        };
+        assert_eq!(pick(50.0, 0.8), Some(2));
+        assert_eq!(pick(30.0, 0.8), Some(1), "central");
+        assert_eq!(pick(50.0, 0.5), Some(1), "under 0.6");
+    }
+
+    /// A moving looker rolls for a far prone newcomer dead ahead: the
+    /// fight switches to it on exactly the refreshes that spot it.
+    #[test]
+    fn an_unspotted_newcomer_is_never_switched_to() {
+        let f = fighting(true);
+        let moving = f.eyes.map(|e| Eyes { pace: 190.0, ..e }).unwrap();
+        let target = standing(2, 1400.0, 0.0);
+        let newcomer = Seen {
+            view_height: 11.0,
+            eye: glam::Vec3::new(1000.0, 0.0, 11.0),
+            ..standing(1, 1000.0, 0.0)
+        };
+        let c = Candidate::of(
+            f.eye,
+            glam::Vec3::X,
+            None,
+            chest(newcomer.origin.into(), 11.0).into(),
+            11.0,
+            glam::Vec3::ZERO,
+        );
+        let mut spotted = 0;
+        for t in 0..200 {
+            let e = Eyes {
+                now: t * 100,
+                ..moving
+            };
+            let me = Looker { eyes: Some(e), ..f };
+            let hit = spot(&c, me.fov, e.base, e.draw(1), e.pace);
+            let pick = sight_enemy(&me, [target, newcomer], |_| true).map(|e| e.slot);
+            assert_eq!(pick, Some(if hit { 1 } else { 2 }), "refresh {t}");
+            spotted += usize::from(hit);
+        }
+        assert!((1..200).contains(&spotted), "{spotted}");
     }
 
     #[test]

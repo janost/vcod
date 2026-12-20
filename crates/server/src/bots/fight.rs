@@ -54,6 +54,12 @@ pub(super) struct Target {
     hand: aim::Hand,
     /// Ticks out of sight.
     lost: u32,
+    /// The bot's `clock` when it was taken: a switch waits on its hold
+    /// ([`super::eyes::SWITCH_HOLD_TICKS`]).
+    pub(super) since: u32,
+    /// The enemies in sight beside it when it was taken
+    /// ([`EnemyView::beside`]).
+    pub(super) known: u64,
 }
 
 impl Bot {
@@ -238,6 +244,8 @@ impl Bot {
             wobble: 0,
             hand,
             lost: 0,
+            since: self.clock,
+            known: e.beside,
         });
     }
 
@@ -1028,6 +1036,31 @@ mod tests {
         assert_eq!(t.error, bot.skill.error_start * HIT_BY_ERROR);
     }
 
+    /// The eyes' `held` counts the thinks since the target started, only
+    /// with the switch part on: a new target starts it again.
+    #[test]
+    fn the_switch_holds_from_the_target_s_start() {
+        use crate::bots::eyes::{Part, Parts};
+        let (mut bot, v) = engaged(7);
+        bot.eyes = true;
+        let held =
+            |bot: &Bot| crate::bots::Eyes::of(Some(bot), 0, 0, [0.0; 3]).and_then(|e| e.held);
+        assert_eq!(held(&bot), None, "no target");
+        bot.track(&v);
+        bot.clock += 40;
+        assert_eq!(held(&bot), Some(40));
+        let mut other = v.clone();
+        other.enemy = Some(EnemyView {
+            slot: 4,
+            ..v.enemy.unwrap()
+        });
+        bot.track(&other);
+        assert_eq!(held(&bot), Some(0));
+        bot.eyes_parts = Parts::default().with([None, None, None, None, None, Some(false)]);
+        assert!(!bot.sees(Part::Switch));
+        assert_eq!(held(&bot), None, "switch off");
+    }
+
     /// A target seen by its eye alone ([`EnemyView::slow`] 4) stretches
     /// the full delay by 4 ticks, before the third a known target takes
     /// and the half the attacker does.
@@ -1103,6 +1136,7 @@ mod tests {
             eye: [-500.0, 0.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         let step = 1.875 * bot.skill.turn_deg + 1.0;
         let mut yaw = 0.0f32;
@@ -1232,6 +1266,7 @@ mod tests {
                 eye: [900.0, 0.0, 124.0],
                 velocity: [0.0; 3],
                 slow: 0,
+                beside: 0,
             });
             v.friend_in_line = true;
             v.sidestep = Some([0.0, 64.0, 64.0]);
@@ -1260,6 +1295,7 @@ mod tests {
             eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         v.friend_in_line = true;
         v.sidestep = Some([40.0, 64.0, 64.0]);
@@ -1325,6 +1361,7 @@ mod tests {
                     eye: at,
                     velocity,
                     slow: 0,
+                    beside: 0,
                 });
                 let (tp, ty) = aim_angles(&v, at);
                 let a = bot.think(&v).angles.map(|a| a as f32 / ANGLE2SHORT);
@@ -1376,6 +1413,7 @@ mod tests {
                 eye: at,
                 velocity: [0.0; 3],
                 slow: 0,
+                beside: 0,
             });
             let (tp, ty) = aim_angles(&v, at);
             // The gun 2.5 cones off a view held on the chest.
@@ -1429,6 +1467,7 @@ mod tests {
                 eye: [dist, 0.0, 64.0],
                 velocity: [0.0; 3],
                 slow: 0,
+                beside: 0,
             });
             (0..200).map(|_| bot.think(&v)).collect::<Vec<_>>()
         };
@@ -1456,6 +1495,7 @@ mod tests {
                 eye: [dist, 0.0, 64.0],
                 velocity: [0.0; 3],
                 slow: 0,
+                beside: 0,
             });
             for &o in brink {
                 v.brink[o] = true;
@@ -1657,6 +1697,7 @@ mod tests {
             eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         for _ in 0..40 {
             let cmd = bot.think(&v);
@@ -1774,6 +1815,7 @@ mod tests {
             eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         let cmd = bot.think(&v);
         assert_eq!(cmd.weapon, 10);
@@ -1793,6 +1835,7 @@ mod tests {
             eye: [900.0, 0.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         assert!(bot.think(&v).buttons & BUTTON_ADS != 0, "no scope at 900");
     }
@@ -1831,6 +1874,7 @@ mod tests {
             eye: [2000.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         assert!(
             !reloads(&mut Bot::new("allies", true, 1), &v),
@@ -1851,6 +1895,7 @@ mod tests {
             eye: [2000.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         (0..200)
             .filter(|&seed| {

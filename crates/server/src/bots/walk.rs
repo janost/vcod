@@ -4591,6 +4591,7 @@ mod tests {
                     eye: [3000.0, 3000.0, 64.0],
                     velocity: [0.0; 3],
                     slow: 0,
+                    beside: 0,
                 });
             }
             bot.think(&v).forward
@@ -5056,6 +5057,7 @@ mod tests {
                 eye: [o[0] + 300.0 * c, o[1] + 300.0 * s, 124.0],
                 velocity: [0.0; 3],
                 slow: 0,
+                beside: 0,
             });
             v.sides = None;
             for _ in 0..fight {
@@ -5407,6 +5409,7 @@ mod tests {
                     eye: [0.0, 600.0, 124.0],
                     velocity: [0.0; 3],
                     slow: 0,
+                    beside: 0,
                 })
             }),
         ];
@@ -5653,6 +5656,7 @@ mod tests {
             eye: [0.0, 600.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         assert!(!crouched(&bot.think(&v)), "an enemy");
         // Out of view: the crouch comes back 5 s on, the recall still held.

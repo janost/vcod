@@ -815,6 +815,12 @@ pub struct EnemyView {
     /// seen by its head alone ([`super::eyes::slow`]); 0 with `Bot::eyes`
     /// off.
     pub slow: u8,
+    /// On a new target with the switch on ([`super::eyes::Parts::switch`]),
+    /// the other enemies in sight as it was picked, a bit a slot: none of
+    /// them is a newcomer while it lasts ([`super::sight::Switch`]). 0
+    /// otherwise. "Not in sight on the take's refresh" stands in for "first
+    /// seen after the take": one seen earlier but hidden then still counts.
+    pub beside: u64,
 }
 
 /// What made a [`Noise`]. Each reader names the kinds it reads
