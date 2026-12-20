@@ -507,11 +507,8 @@ impl Bot {
         } else {
             left <= 1 && !turning && (blocked || off) && !view.grenade_cooks
         };
-        // CoD2's frag has no putting back: the key let go throws it along
-        // the blocked line, and five CoD2 throwers in 48 matches took their
-        // own blast off the wall. It turns away, high, for one more wait,
-        // then goes whatever the lob. A cooking frag (CoD4's, UO's) has no
-        // fuse for that wait and goes on the line.
+        // A CoD2 frag cannot be put back: it turns away, high, for one more
+        // wait, then goes. A cooking one goes on the line (traps.md, Bots).
         if put_back && !pinned && !view.frag_put_back {
             put_back = false;
             if self.throw_away.is_none() {
@@ -1547,11 +1544,65 @@ mod tests {
             bodies,
         };
         let open = lob(&w, &throw(Vec::new()), target).expect("a lob in the open");
-        // The enemy stands on the spot: the open lob comes down through him.
-        let enemy = lob(&w, &throw(vec![body(480.0, 70.0)]), target);
-        assert_ne!(enemy, Some(open), "through the body");
+        // The enemy stands on the spot: the open lob comes down through him,
+        // and the one chosen instead clears him.
+        let enemy = body(480.0, 70.0);
+        assert!(arc_meets(&w, &throw(Vec::new()), -open[0], enemy));
+        let aim = lob(&w, &throw(vec![enemy]), target).expect("a lob over him");
+        assert!(!arc_meets(&w, &throw(Vec::new()), -aim[0], enemy));
         // A wall of bodies the whole way out leaves nothing to throw.
         let crowd = (1..12).map(|i| body(i as f32 * 40.0, 4000.0)).collect();
         assert_eq!(lob(&w, &throw(crowd), target), None);
+    }
+
+    /// A lob whose pitch [`LOB_SLACK`] up meets a body is not thrown, though
+    /// its own flight is clear: the release lands within that slack of it.
+    #[test]
+    fn a_lob_with_a_blocked_neighbour_is_not_thrown() {
+        let w = vcod_common::collision::test_world(&[]);
+        let target = glam::Vec3::new(500.0, 0.0, 0.0);
+        let throw = |bodies| Lob {
+            from: glam::Vec3::new(0.0, 0.0, 60.0),
+            thrower: glam::Vec3::ZERO,
+            speed: 600.0,
+            speed_up: 0.0,
+            fuse_ms: 3500,
+            radius: 256.0,
+            bodies,
+        };
+        let open = lob(&w, &throw(Vec::new()), target).expect("a lob in the open");
+        // A small box on the higher neighbour's arc, half a second out.
+        let up = -open[0] + LOB_SLACK;
+        let (sp, cp) = up.to_radians().sin_cos();
+        let at = glam::Vec3::new(0.0, 0.0, 60.0) + glam::Vec3::new(cp, 0.0, sp) * 300.0
+            - glam::Vec3::Z * 100.0;
+        let bx = (at - glam::Vec3::splat(2.0), at + glam::Vec3::splat(2.0));
+        assert!(!arc_meets(&w, &throw(Vec::new()), -open[0], bx));
+        assert!(arc_meets(&w, &throw(Vec::new()), up, bx));
+        assert_ne!(lob(&w, &throw(vec![bx]), target), Some(open));
+    }
+
+    /// Whether a throw `up` degrees over the flat along +x meets `bx` in
+    /// its first [`BODY_ARC_S`] before the world, as [`lob`] flies it.
+    fn arc_meets(
+        w: &vcod_common::collision::CollisionWorld,
+        throw: &Lob,
+        up: f32,
+        bx: (glam::Vec3, glam::Vec3),
+    ) -> bool {
+        let (sp, cp) = up.to_radians().sin_cos();
+        let v = glam::Vec3::new(cp, 0.0, sp) * throw.speed + glam::Vec3::Z * throw.speed_up;
+        let at = |t: f32| throw.from + v * t - glam::Vec3::Z * 400.0 * t * t;
+        for i in 0..30 {
+            let (a, b) = (at(i as f32 * 0.05), at((i + 1) as f32 * 0.05));
+            let tr = w.shot_trace(a, b);
+            if crate::game::combat::ray_box(a, b, bx.0, bx.1).is_some_and(|f| f < tr.fraction) {
+                return true;
+            }
+            if tr.fraction < 1.0 {
+                return false;
+            }
+        }
+        false
     }
 }

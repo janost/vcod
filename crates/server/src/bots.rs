@@ -1477,13 +1477,9 @@ impl Bot {
         }
     }
 
-    /// `view` with this life's frag in the air ([`Self::own_frag`]) taken
-    /// as lying where it was thrown at, when no nearer frag is in the
-    /// view: the bot runs from it or waits for it as from a frag it sees
-    /// ([`BotView::frag_near`], [`BotView::frag_wait`]). A steep lob
-    /// stays over [`FLEE_HEIGHT`] for 2.5 s of its fuse, and CoD2 bots
-    /// that walked on to the spot they threw at took their own blast.
-    /// `None` when it changes nothing.
+    /// `view` with this life's frag in the air ([`Self::own_frag`]) as a
+    /// known frag at its target, when the view holds none nearer; `None`
+    /// when it changes nothing. Why: `docs/dev/traps.md`, Bots.
     fn own_frag_view(&mut self, view: &BotView) -> Option<BotView> {
         let (at, left) = self.own_frag?;
         if left == 0 || view.dead || !view.playing {
@@ -1492,14 +1488,14 @@ impl Bot {
         }
         self.own_frag = Some((at, left - 1));
         let near = |reach| frag_near(view.origin.into(), [(at.into(), true)], |_| true, reach);
-        let frag_near = view.frag_near.or_else(|| near(FLEE_REACH));
-        let frag_wait = view.frag_wait.or_else(|| near(FLEE_WAIT));
-        if (frag_near, frag_wait) == (view.frag_near, view.frag_wait) {
+        let near_at = view.frag_near.or_else(|| near(FLEE_REACH));
+        let wait_at = view.frag_wait.or_else(|| near(FLEE_WAIT));
+        if (near_at, wait_at) == (view.frag_near, view.frag_wait) {
             return None;
         }
         Some(BotView {
-            frag_near,
-            frag_wait,
+            frag_near: near_at,
+            frag_wait: wait_at,
             ..view.clone()
         })
     }
