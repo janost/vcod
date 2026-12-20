@@ -19,6 +19,10 @@ const OBJECTIVE_FAR: f32 = 1500.0;
 /// The use press goes in this near the hull, and the walk stops this near.
 const PRESS_REACH: f32 = 90.0;
 const STAND_OFF: f32 = 30.0;
+/// How much nearer another vehicle within reach must be to replace one
+/// walked to past the reach. With none, a bot between two at the reach's
+/// edge swapped them each time its walk to one set off away from it.
+const SWITCH_MARGIN: f32 = 128.0;
 /// Ticks a walk to one vehicle may take, and the presses at its side,
 /// before the bot gives it up.
 const SEEK_TICKS: u32 = 400;
@@ -653,13 +657,23 @@ impl Bot {
                 .copied()
         };
         let target = match self.rider.target {
-            // One walked to past the pick's reach is listed still, until one comes within it.
-            Some(t) => view
-                .vehicles
-                .iter()
-                .find(|s| s.num == t.num)
-                .copied()
-                .map(|s| if near(&s) { s } else { nearest().unwrap_or(s) }),
+            // One walked to past the pick's reach is listed still, until one
+            // [`SWITCH_MARGIN`] nearer comes within it.
+            Some(t) => {
+                view.vehicles
+                    .iter()
+                    .find(|s| s.num == t.num)
+                    .copied()
+                    .map(|s| match nearest() {
+                        Some(n)
+                            if !near(&s)
+                                && n.gap(view.origin) + SWITCH_MARGIN < s.gap(view.origin) =>
+                        {
+                            n
+                        }
+                        _ => s,
+                    })
+            }
             None if self.rider.rest == 0 => nearest(),
             None => None,
         };
@@ -1207,6 +1221,33 @@ mod tests {
         assert_eq!(target(vec![spot(7, 1500.0)]), Some(7));
         assert_eq!(target(vec![spot(7, 1500.0), spot(8, 600.0)]), Some(8));
         assert_eq!(target(vec![spot(7, 700.0), spot(8, 600.0)]), Some(8));
+    }
+
+    /// Two vehicles about [`SEEK_RANGE`] off on either side: the one walked
+    /// to is kept as the walk's detour takes it just past the reach. On UO
+    /// mp_berlin a bot between two swapped them every 8 ticks and paced
+    /// one spot for 12 s.
+    #[test]
+    fn a_vehicle_walked_to_is_kept_over_one_barely_nearer() {
+        let spot = |num, x| VehicleSpot {
+            num,
+            origin: [x, 0.0, 0.0],
+            yaw: 0.0,
+            mins: [-100.0, -60.0, 0.0],
+            maxs: [100.0, 60.0, 80.0],
+            tank: true,
+        };
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = crate::bots::tests::view();
+        v.origin = [0.0; 3];
+        let mut target = |vehicles| {
+            v.vehicles = vehicles;
+            let _ = bot.think_vehicle(&v, UserCmd::default());
+            bot.vehicle_target()
+        };
+        assert_eq!(target(vec![spot(7, 990.0), spot(8, -1000.0)]), Some(7));
+        assert_eq!(target(vec![spot(7, 1005.0), spot(8, -985.0)]), Some(7));
+        assert_eq!(target(vec![spot(7, 1005.0), spot(8, -870.0)]), Some(8));
     }
 
     /// A seat gun's new target waits out the reaction delay, then the miss
