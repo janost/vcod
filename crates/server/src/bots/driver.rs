@@ -3118,6 +3118,7 @@ fn write_boards<W: BotWorld>(
     heard: Heard,
     on_side: &[(usize, i32, [f32; 3])],
 ) {
+    let _p = crate::tick_profile::phase("deal/board");
     let sd = sd_tick(views);
     let always = board_always(w.driver());
     if !always && !w.driver().bots.values().any(|b| b.reads_board_in(sd)) {
