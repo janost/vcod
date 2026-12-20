@@ -1212,21 +1212,43 @@ impl NavGraph {
     /// [`Self::roam_pool`] of node `start`, which stands at `from`, the
     /// first at least [`ROAM_MIN`] away, else the farthest; never one of
     /// [`Self::perches`], nor, from a start in [`Self::safe`], one outside
-    /// it.
+    /// it. With `pulls`, all 8 are drawn and the one the pulls score
+    /// highest is taken ([`roam_score`]), the first drawn on a tie; with
+    /// every score 0, the same rule over those draws.
     pub(super) fn roam_from(
         &self,
         start: u32,
         from: Vec3,
         rand: &mut dyn FnMut() -> i32,
+        pulls: &[Pull],
     ) -> Option<u32> {
         let pool = self.roam_pool(start)?;
-        let mut best: Option<(f32, u32)> = None;
+        let mut picks = Vec::new();
         for _ in 0..8 {
             let n = pool[rand() as usize % pool.len()];
             if self.perches.contains(&n) || (self.safe[start as usize] && !self.safe[n as usize]) {
                 continue;
             }
             let d = self.nodes[n as usize].distance(from);
+            if d >= ROAM_MIN && pulls.is_empty() {
+                return Some(n);
+            }
+            picks.push((n, d));
+        }
+        let scored = picks
+            .iter()
+            .map(|&(n, d)| (n, roam_score(self.nodes[n as usize], d, pulls)))
+            .fold(None, |best: Option<(u32, f32)>, p| match best {
+                Some(b) if p.1 <= b.1 => Some(b),
+                _ => Some(p),
+            });
+        if let Some((n, score)) = scored
+            && score > 0.0
+        {
+            return Some(n);
+        }
+        let mut best: Option<(f32, u32)> = None;
+        for (n, d) in picks {
             if d >= ROAM_MIN {
                 return Some(n);
             }
@@ -1236,6 +1258,17 @@ impl NavGraph {
         }
         best.map(|(_, n)| n)
     }
+}
+
+/// What `pulls` make of a roam pick at `at`, `away` from the bot: each
+/// pull's weight times `1 - dist / PULL_RANGE`, none past the range,
+/// summed, and halved under [`ROAM_MIN`].
+fn roam_score(at: Vec3, away: f32, pulls: &[Pull]) -> f32 {
+    let sum: f32 = pulls
+        .iter()
+        .map(|p| p.weight * (1.0 - at.distance(p.at) / PULL_RANGE).max(0.0))
+        .sum();
+    if away < ROAM_MIN { sum * 0.5 } else { sum }
 }
 
 #[cfg(test)]
@@ -1472,7 +1505,7 @@ pub(super) mod tests {
         let g = NavGraph::from_parts(nodes, edges);
         let mut picks = [4, 5].into_iter();
         let mut rand = || picks.next().unwrap_or(0);
-        let d = g.roam_from(0, Vec3::ZERO, &mut rand);
+        let d = g.roam_from(0, Vec3::ZERO, &mut rand, &[]);
         assert!(d.is_some_and(|d| d < 3), "picked {d:?}");
     }
 
@@ -1496,10 +1529,10 @@ pub(super) mod tests {
         ];
         let g = NavGraph::from_parts(nodes, edges);
         let mut picks = (0..8).map(|i| i % 2);
-        let d = g.roam_from(0, Vec3::ZERO, &mut || picks.next().unwrap());
+        let d = g.roam_from(0, Vec3::ZERO, &mut || picks.next().unwrap(), &[]);
         assert!(d.is_some_and(|d| (2..6).contains(&d)), "picked {d:?}");
         for i in 0..4 {
-            let d = g.roam_from(5, Vec3::ZERO, &mut || i);
+            let d = g.roam_from(5, Vec3::ZERO, &mut || i, &[]);
             assert!(d.is_some_and(|d| (2..6).contains(&d)), "picked {d:?}");
         }
     }
@@ -1518,7 +1551,7 @@ pub(super) mod tests {
         g.perches.insert(2);
         let mut picks = [2, 1].into_iter();
         assert_eq!(
-            g.roam_from(0, Vec3::ZERO, &mut || picks.next().unwrap_or(0)),
+            g.roam_from(0, Vec3::ZERO, &mut || picks.next().unwrap_or(0), &[]),
             Some(1)
         );
         let Some(world) = map_world("mp_ship") else {
@@ -1577,12 +1610,12 @@ pub(super) mod tests {
         g.index_components();
         let mut picks = [2, 1].into_iter();
         assert_eq!(
-            g.roam_from(0, Vec3::ZERO, &mut || picks.next().unwrap_or(0)),
+            g.roam_from(0, Vec3::ZERO, &mut || picks.next().unwrap_or(0), &[]),
             Some(1)
         );
         let mut picks = [0].into_iter();
         assert_eq!(
-            g.roam_from(2, Vec3::ZERO, &mut || picks.next().unwrap_or(0)),
+            g.roam_from(2, Vec3::ZERO, &mut || picks.next().unwrap_or(0), &[]),
             Some(0)
         );
         let Some(world) = map_world("mp_ship") else {
@@ -1812,5 +1845,136 @@ pub(super) mod tests {
         assert_eq!(g.nearest([30.0, 2.0, 10.0]), Some(1));
         assert_eq!(g.nearest([30.0, 2.0, 140.0]), Some(5));
         assert_eq!(g.nearest([5000.0, 0.0, 0.0]), None);
+    }
+
+    /// Sixteen nodes in a two-way row along +x, 250 apart, node 5 a perch
+    /// and node 7 outside [`NavGraph::safe`]: from node 0, nodes 4 on are
+    /// at least [`ROAM_MIN`] away.
+    fn roam_row() -> NavGraph {
+        let nodes = (0..16)
+            .map(|i| Vec3::new(i as f32 * 250.0, 0.0, 0.0))
+            .collect();
+        let edges = (0..16u32)
+            .map(|i| {
+                [i.wrapping_sub(1), i + 1]
+                    .into_iter()
+                    .filter(|&n| n < 16)
+                    .collect()
+            })
+            .collect();
+        let mut g = NavGraph::from_parts(nodes, edges);
+        g.perches.insert(5);
+        g.safe = vec![true; 16];
+        g.safe[7] = false;
+        g
+    }
+
+    /// A pull of `weight` at node `n` of [`roam_row`].
+    fn pull_at(n: u32, weight: f32) -> crate::nav::Pull {
+        crate::nav::Pull {
+            at: Vec3::new(n as f32 * 250.0, 0.0, 0.0),
+            weight,
+        }
+    }
+
+    /// `roam_from(0, ..)` on `g` with `draws` cycled, and the draws taken.
+    fn roam_draws(g: &NavGraph, draws: &[i32], pulls: &[crate::nav::Pull]) -> (Option<u32>, usize) {
+        let mut taken = 0;
+        let pick = g.roam_from(
+            0,
+            Vec3::ZERO,
+            &mut || {
+                taken += 1;
+                draws[(taken - 1) % draws.len()]
+            },
+            pulls,
+        );
+        (pick, taken)
+    }
+
+    /// With no pull a roam picks as it always has: of up to 8 draws past
+    /// the perches and the unsafe nodes, the first [`ROAM_MIN`] away, else
+    /// the farthest, and it stops drawing at that first.
+    #[test]
+    fn an_empty_pull_list_picks_as_today() {
+        let g = roam_row();
+        let rule = |draws: &[i32]| {
+            let mut best: Option<(f32, u32)> = None;
+            for (i, &r) in draws.iter().enumerate() {
+                let n = r as u32 % 16;
+                if n == 5 || n == 7 {
+                    continue;
+                }
+                let d = n as f32 * 250.0;
+                if d >= ROAM_MIN {
+                    return (Some(n), i + 1);
+                }
+                if best.is_none_or(|(b, _)| d > b) {
+                    best = Some((d, n));
+                }
+            }
+            (best.map(|b| b.1), 8)
+        };
+        let mut seed = 0x1234_5678_u64;
+        for _ in 0..200 {
+            // Mostly the near nodes, so the farthest-of-8 case runs too.
+            let draws: Vec<i32> = (0..8)
+                .map(|_| {
+                    let r = (vcod_common::rng::xorshift(&mut seed) >> 33) as i32 & 0x7fff_ffff;
+                    if r % 3 == 0 { r } else { r % 5 }
+                })
+                .collect();
+            assert_eq!(roam_draws(&g, &draws, &[]), rule(&draws), "{draws:?}");
+        }
+    }
+
+    /// The pick nearest the heaviest pull wins over the first draw past
+    /// [`ROAM_MIN`], and all 8 draws are taken.
+    #[test]
+    fn pulls_pick_the_candidate_nearest_the_heaviest_contact() {
+        let g = roam_row();
+        let draws = [4, 8, 12, 6, 10, 14, 9, 11];
+        assert_eq!(roam_draws(&g, &draws, &[]), (Some(4), 1));
+        let pulls = [pull_at(12, 1.0), pull_at(8, 0.4)];
+        assert_eq!(roam_draws(&g, &draws, &pulls), (Some(12), 8));
+        let pulls = [pull_at(12, 0.4), pull_at(8, 1.0)];
+        assert_eq!(roam_draws(&g, &draws, &pulls).0, Some(8));
+    }
+
+    /// A pick nearer than [`ROAM_MIN`] scores half: node 2 (500 away)
+    /// loses to node 6 (1500) with the pull at 900, which it would win at
+    /// full score, and wins with the pull at 600.
+    #[test]
+    fn a_candidate_under_roam_min_scores_half() {
+        let g = roam_row();
+        let at = |x: f32| crate::nav::Pull {
+            at: Vec3::new(x, 0.0, 0.0),
+            weight: 1.0,
+        };
+        assert_eq!(roam_draws(&g, &[2, 6], &[at(900.0)]).0, Some(6));
+        assert_eq!(roam_draws(&g, &[2, 6], &[at(600.0)]).0, Some(2));
+    }
+
+    /// A pull on a perch or on a node outside the safe component does not
+    /// make it the pick; the next node scored is taken.
+    #[test]
+    fn perches_and_unsafe_nodes_stay_out_with_pulls() {
+        let g = roam_row();
+        let pulls = [pull_at(5, 5.0), pull_at(7, 5.0)];
+        assert_eq!(roam_draws(&g, &[5, 7, 9, 3], &pulls).0, Some(9));
+        assert_eq!(roam_draws(&g, &[5, 7], &pulls).0, None);
+    }
+
+    /// With every pull out of reach the pick is today's over the 8 draws:
+    /// the first [`ROAM_MIN`] away, else the farthest.
+    #[test]
+    fn zero_scores_fall_back_to_draw_order() {
+        let g = roam_row();
+        let far = [crate::nav::Pull {
+            at: Vec3::new(-5000.0, 0.0, 0.0),
+            weight: 1.0,
+        }];
+        assert_eq!(roam_draws(&g, &[2, 3, 6, 9], &far), (Some(6), 8));
+        assert_eq!(roam_draws(&g, &[1, 3, 2], &far), (Some(3), 8));
     }
 }

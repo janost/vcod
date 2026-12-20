@@ -894,6 +894,15 @@ impl Server {
         }
     }
 
+    /// Test-facing: the roam drawn by the board on or off for one bot
+    /// (`Bot::roam_board`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_roam(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.roam_board = on;
+        }
+    }
+
     /// Test-facing: plants the bomb at bombzone `site` (0 for A, 1 for B)
     /// on its stand as 1.1's `sd.gsc` `bombzone_think` does once a plant
     /// completes (lines 1888-1924), with no planter: both zones go, the

@@ -450,6 +450,10 @@ pub struct Bot {
     /// the lives [`Skill::quiet_in`] picks ([`Bot::quiet_stretch`]). A
     /// `bot_match` arm, on by default.
     pub quiet: bool,
+    /// In `tdm` and `war` a roam is drawn toward what its side's board
+    /// holds: the contacts it reads and where enemies kept turning up
+    /// (`board::Board::roam_pulls`). A `bot_match` arm, off by default.
+    pub roam_board: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
     quiet_life: bool,
@@ -854,6 +858,7 @@ impl Bot {
             push_aim: true,
             entry_held: 0,
             quiet: true,
+            roam_board: false,
             quiet_life: false,
             lives: 0,
             since_fight: 0,
@@ -1053,13 +1058,14 @@ impl Bot {
     /// of its bots does (`driver::write_boards`). In S&D the retake prices
     /// its ways off it, and the push takes the sightings by its site first
     /// ([`BotView::preaim`]). In every mode a still bot's look reads it
-    /// ([`BotView::contact`]).
+    /// ([`BotView::contact`]), and with [`Self::roam_board`] its roam does
+    /// (acting in `tdm` and `war` only).
     pub(crate) fn reads_board_in(&self, sd: bool) -> bool {
         #[cfg(test)]
         if self.board_probe {
             return true;
         }
-        (sd && (self.retake || self.push)) || self.sees(eyes::Part::Look)
+        (sd && (self.retake || self.push)) || self.sees(eyes::Part::Look) || self.roam_board
     }
 
     /// [`Self::attack_site`], with [`Self::push`] on.
@@ -3703,6 +3709,14 @@ mod tests {
         bot.push = true;
         assert!(bot.reads_board_in(true));
         assert!(!bot.reads_board_in(false), "in S&D only");
+    }
+
+    #[test]
+    fn a_board_roamer_turns_the_board_on_in_any_mode() {
+        let mut bot = Bot::new("axis", true, 1);
+        assert!(!bot.reads_board_in(false));
+        bot.roam_board = true;
+        assert!(bot.reads_board_in(false) && bot.reads_board_in(true));
     }
 
     /// A pusher held at its way in stands there (`entry wait`), and turns
