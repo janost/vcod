@@ -1689,6 +1689,49 @@ mod tests {
         assert!(g.has(1, 2, |k| k.leap), "{:?}", g.edges);
     }
 
+    /// UO mp_berlin's ledge at 671 west of a tank's parking spot: a low
+    /// wall stands between it and the floor at 651 to the west. A leap
+    /// from the floor gets on; a walk off it meets the wall, and the leap
+    /// back lands. Both leaps are linked, but no leap back where two walked
+    /// edges (by a node far off and above) already take the ledge to the
+    /// floor.
+    #[test]
+    fn a_leap_onto_berlins_ledge_is_linked_back_down() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let entry = fs.resolve_map("mp_berlin").unwrap();
+        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+        let w = &world.collision;
+        let floor = Vec3::new(-3455.7146, 2837.4875, 651.4283);
+        let ledge = Vec3::new(-3360.554, 2837.94, 670.6336);
+        with_rules(MoveRules::Uo, || {
+            let down = |gait| walk_as(w, ledge, floor.truncate(), Some(floor.z), gait);
+            assert!(!matches!(down(Gait::Forward), Walked::Arrived(..)));
+            // On the map's own pitch, the ledge two columns from the floor.
+            let linked = |edges: Vec<Vec<u32>>| {
+                let nodes = vec![floor, ledge, Vec3::new(0.0, 0.0, 1000.0)];
+                let mut g = NavGraph::from_parts(nodes.clone(), edges);
+                g.spacing = 48.0;
+                g.columns.clear();
+                for (n, &p) in nodes.iter().enumerate() {
+                    g.columns.entry(g.column(p)).or_default().push(n as u32);
+                }
+                let back = g.link_leaps(w);
+                (g, back)
+            };
+            let (g, back) = linked(vec![vec![], vec![], vec![]]);
+            assert!(g.has(0, 1, |k| k.leap), "{:?}", g.edges);
+            assert!(g.has(1, 0, |k| k.leap), "{:?}", g.edges);
+            assert_eq!(back, HashSet::from([(1, 0)]));
+            let (g, back) = linked(vec![vec![], vec![2], vec![0]]);
+            assert!(g.has(0, 1, |k| k.leap), "{:?}", g.edges);
+            assert!(!g.linked(1, 0), "{:?}", g.edges);
+            assert!(back.is_empty());
+        });
+    }
+
     /// mp_cassino's allied upper floor at z 208 leaves by a window sill at
     /// 240 over the street at 0: the walk jumps onto the sill and falls 240,
     /// under `bg_fallDamageMinHeight`'s 256.
