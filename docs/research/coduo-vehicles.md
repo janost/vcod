@@ -873,7 +873,8 @@ world (INFERRED (decompile)). `Scr_Vehicle_Die` (0x8dccb):
   driver is shielded from every attacker but his own tank (13, the
   invulnerability), so the stuck kill and a tank that is its own attacker
   put him out where he sits. A damage callback that never calls
-  `finishPlayerDamage` (stock tdm's friendly fire 0) shields its rider too
+  `finishPlayerDamage` (tdm's callback under `scr_friendlyfire 0`) shields its
+  rider too
   (VERIFIED capture below).
 - A shielded rider's unlink searches a dismount spot as a use exit does
   (the exit delay is skipped: the vehicle's health is under 1); a blocked
@@ -1822,7 +1823,8 @@ gunner's seat", "The driver's idle", "The tank driver's link offset",
 weapon-swap frame", "The angle updater on a rider", "The tank driver's
 idle"; 13.8 "Retail's spawn point", "The shooter's trigger"; 13.9 "The
 inflictor swap", "The barrel test", "A hull stops rounds", "A shell on a
-hull".
+hull"; 13.10 "Friendly fire is on", "The splash", "The radii", "What
+vcod does".
 
 ### 13.1 The readers, the fire calls and heat
 
@@ -2861,6 +2863,36 @@ the same:
   (`svFlags |= 8`) (VERIFIED (the instructions), constants 0xa6b68 0.0, 0xa6b70
   1500.0 and 0xa6b50 1.0). Bit 1 is the prone stance: a prone body's strike
   plays no sound (VERIFIED, the run-over captures of 11.6).
+
+### 13.10 A shell's splash on the driver's teammates
+
+- **Friendly fire is on.** UO's `default_mp.cfg` sets `scr_friendlyfire 1`
+  (`localized_english_pakuo00.pk3` line 138, `localized_english_pakuo01.pk3`
+  line 140), where 1.1's and 1.5's (`localized_english_pak*.pk3`) set 0
+  (VERIFIED, the paks). `tdm.gsc` sets no default of its own, and
+  `_teams::initGlobalCvars` writes `"0"` only over an empty cvar (VERIFIED,
+  the scripts in `pakuo*.pk3`). 1.1's server execs `default_mp.cfg` at
+  start (cod11-gsc-object-model.md 18). That UO's server does the same is
+  INFERRED (not read in its binary). If it does, a stock UO server plays
+  tdm with friendly fire on.
+- **The splash.** A shell's direct hit names the driver as its attacker
+  (13.9), its splash does too, and `G_RadiusDamage` skips only the entity
+  struck (13.3). With friendly fire 1, `tdm.gsc`'s `Callback_PlayerDamage`
+  runs `finishPlayerDamage` on a teammate as on anyone (VERIFIED, the
+  script).
+- **The radii.** `explosionRadius` 200 for `t34_turret_mp`,
+  `PanzerIV_turret_mp` and `sherman_turret_mp`, 400 for `su152_turret_mp`
+  and `elefant_turret_mp`, inner damage 400 and 600, outer 0; the hull and
+  gunner MGs (`mg42_turret_mp`, `sg43_turret_mp`, `*_tank_mp`) are
+  bullets, radius 0 (VERIFIED, the weapon files). A hull's death adds
+  `_tankdrive_gmi`'s `radiusDamage` of 300 at 180 over its origin, 150 to
+  10, charged to its last attacker (VERIFIED, the script).
+- **What vcod does.** The server charges a shell's splash as above. A bot
+  driving a tank holds the gun while a teammate outside the hull stands
+  within the shell's `explosionRadius` of its path to the target, traced
+  out to where it strikes the world first
+  (`Server::friend_in_shell_splash`). The MGs keep the line check alone
+  (`friend_in_line`). The hull's death blast is not gated.
 
 ## 14. What vcod-server does, and what it measured
 

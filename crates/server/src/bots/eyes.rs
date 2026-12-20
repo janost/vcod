@@ -40,7 +40,8 @@ const HEAD_ONLY_TICKS: u8 = 4;
 pub(crate) const SWITCH_HOLD_TICKS: u32 = 20;
 /// A newcomer in the central view takes the fight from a held target
 /// when nearer than this multiple of the target's range: past 1, one a
-/// little farther than the target takes it too.
+/// little farther than the target takes it too. An enemy under
+/// [`super::sight::RETARGET_RATIO`] of that range comes before it.
 pub(crate) const SWITCH_RATIO: f32 = 1.5;
 
 /// The parts of [`super::Bot::eyes`], each acting only with the arm on

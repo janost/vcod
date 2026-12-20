@@ -237,7 +237,8 @@ pub struct ArmorView {
     pub crew: u64,
     /// The speed of the round the bot would fire at it, units/s.
     pub shot_speed: f32,
-    /// A teammate stands across the line to `centre`.
+    /// A teammate stands across the line to `centre`, or for a tank's gun
+    /// within its shell's splash of the shell's path.
     pub friend_in_line: bool,
     /// For a launcher on foot: nothing within its splash and
     /// [`ROCKET_CLEAR_MARGIN`] of the muzzle along the view or the hip

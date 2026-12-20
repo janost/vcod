@@ -646,6 +646,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `Bot::stands` holds for a plant or defuse (`view.linked`, through
   `objective_standing`): the look leaves that out by name
   (`Bot::still_free`).
+- The walk starts a contact look only when it can turn to the cue: within
+  the glance cap and, on a whole-key game, where `eyes::whole_look` gives a
+  yaw (`Bot::walk_look_yaw`'s `glance`). Started first and tested after, a
+  cue out of the cap ran its hold down unseen and then counted as looked
+  at, so the guard never faced it on its post; on CoD4 at level 0, whose
+  cap is under 45, every walking look went that way.
+- `sight::pick_enemy` runs the retarget (an enemy under
+  `RETARGET_RATIO` of the target's range) before the switch to a central
+  newcomer (`eyes::SWITCH_RATIO`, 1.5). The other way round, a newcomer at
+  1.4 times the target's range took the fight from an enemy at 0.3 times
+  it, off the central view.
 - The driver probes the watch walls before the think
   (`Bot::reads_watch_walls`), and `Bot::stands` can turn on inside it (a
   retreat set by the body). The `enemy_from` heading draw reads the
@@ -1581,6 +1592,14 @@ otherwise.
   on the other: hulls sent down it on a roam or toward a spot past it
   struck at its first bend, by (2850, -550), and the next goal behind
   turned them round between the walls to the 5 s of contact.
+- UO's friendly fire is on in every stock gametype: UO's `default_mp.cfg`
+  sets `scr_friendlyfire 1`, and `_teams.gsc`'s `"0"` applies only to an
+  empty cvar (coduo-vehicles.md 13.10). A tank's shell takes the teammates
+  within its splash with the enemy, so a driver holds the gun while one
+  stands within the splash of the shell's path, not only round its end
+  (`Server::friend_in_shell_splash`): a shell grazing a slope a degree
+  lower than the traced line burst 185 units out on mp_berlin, by a
+  teammate the line passed over.
 
 ## CoD2 1.3
 

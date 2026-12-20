@@ -82,9 +82,9 @@ pub use sight::HEAR_SPRINT;
 pub(crate) use sight::aim_point;
 pub(crate) use sight::{
     Eyes, HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit,
-    foe, frag_near, friend_in_line, gunfire, heard_step, held_sidestep, hurt_of, loudest,
-    notices_frag, objective_sound, read_ring, same_team, sight_enemy, step, tracked_and_fov,
-    wreck_near,
+    foe, frag_near, friend_in_line, friend_in_splash, gunfire, heard_step, held_sidestep, hurt_of,
+    loudest, notices_frag, objective_sound, read_ring, same_team, sight_enemy, step,
+    tracked_and_fov, wreck_near,
 };
 use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
@@ -1692,29 +1692,38 @@ impl Bot {
 
     /// The yaw a walker to its post or along its lane ([`Self::walks_in`])
     /// glances toward this think: its side's contact, else where the enemy
-    /// comes from, under [`Self::start_look`]'s rules. `None` keeps the
-    /// walk's own look.
-    fn walk_look_yaw(&mut self, view: &BotView) -> Option<f32> {
+    /// comes from, under [`Self::start_look`]'s rules. `glance` maps a yaw
+    /// to the one the walk turns to, `None` where it cannot turn to it; a
+    /// cue it cannot turn to starts no look, so the bot still looks at it
+    /// once still, and a look already held runs out first. `None` keeps
+    /// the walk's own look.
+    fn walk_look_yaw(
+        &mut self,
+        view: &BotView,
+        glance: impl Fn(f32) -> Option<f32>,
+    ) -> Option<f32> {
         if !self.still_free(view) {
             self.end_still_look();
             return None;
         }
         let cue = (view.contact.map(|c| (c.at, c.since)))
             .or_else(|| view.enemy_from.map(|f| (f, FROM_SINCE)));
-        if let Some((at, since)) = cue {
+        if let Some((at, since)) = cue
+            && self.starts_look(at, since)
+            && glance(flat_yaw(view.origin, at)).is_some()
+        {
             self.start_look(at, since);
         }
-        self.look_yaw(view)
+        self.look_yaw(view).and_then(glance)
     }
 
     /// A cue first written at another time than the held look's, or
     /// [`BOARD_LOOK_MOVE`] from its spot, starts a look held
     /// [`BOARD_LOOK_HOLD_TICKS`] by skill; the one already looked at starts
-    /// none.
+    /// none. A walker starts only a look it can turn to
+    /// ([`Self::walk_look_yaw`]).
     fn start_look(&mut self, at: [f32; 3], since: i32) {
-        if self.still_look.is_none_or(|l| {
-            l.since != since || dist_sq(l.at, at) > BOARD_LOOK_MOVE * BOARD_LOOK_MOVE
-        }) {
+        if self.starts_look(at, since) {
             let hold = skill::by_level(&BOARD_LOOK_HOLD_TICKS, self.skill.level);
             self.still_look = Some(eyes::StillLook {
                 at,
@@ -1722,6 +1731,14 @@ impl Bot {
                 until: self.clock + hold,
             });
         }
+    }
+
+    /// A cue at `at` first written at `since` is not the held look's
+    /// ([`Self::start_look`]).
+    fn starts_look(&self, at: [f32; 3], since: i32) -> bool {
+        self.still_look.is_none_or(|l| {
+            l.since != since || dist_sq(l.at, at) > BOARD_LOOK_MOVE * BOARD_LOOK_MOVE
+        })
     }
 
     /// The flat yaw toward the look under way, if one is.
