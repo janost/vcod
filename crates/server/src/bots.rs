@@ -1691,7 +1691,8 @@ impl Bot {
     /// comes from, under [`Self::start_look`]'s rules. `glance` maps a yaw
     /// to the one the walk turns to, `None` where it cannot turn to it; a
     /// cue it cannot turn to starts no look, so the bot still looks at it
-    /// once still. `None` keeps the walk's own look.
+    /// once still, and a look already held runs out first. `None` keeps
+    /// the walk's own look.
     fn walk_look_yaw(
         &mut self,
         view: &BotView,

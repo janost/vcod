@@ -319,12 +319,12 @@ fn slot_bit(slot: usize) -> u64 {
 /// The enemy a bot fights from `order`, the candidates' (squared range,
 /// slot) nearest first; `sighted(i)` traces the `i`th and gives its view
 /// when the eye line reaches it. The `attacker` of a fresh hit in sight
-/// comes first, then a new one nearer than [`RETARGET_RATIO`] of a
-/// `tracked` target's range in sight. With `switch`, that target, held
-/// [`eyes::SWITCH_HOLD_TICKS`], gives way next to the nearest newcomer (an
-/// enemy not in sight when it was taken) in the central view inside
-/// [`eyes::SWITCH_RATIO`] of its range. Then the tracked one, then the
-/// nearest.
+/// comes first, then, while a `tracked` target is in sight, a new one
+/// nearer than [`RETARGET_RATIO`] of its range. With `switch`, that
+/// target, held [`eyes::SWITCH_HOLD_TICKS`], gives way next to the
+/// nearest newcomer (an enemy not in sight when it was taken) in the
+/// central view inside [`eyes::SWITCH_RATIO`] of its range. Then the
+/// tracked one, then the nearest.
 pub(crate) fn pick_enemy(
     order: &[(f32, usize)],
     attacker: Option<usize>,
