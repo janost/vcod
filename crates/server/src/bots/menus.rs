@@ -110,6 +110,8 @@ impl Bot {
         self.watch = None;
         self.watched_way = None;
         self.step_look = None;
+        self.still_look = None;
+        self.contact_turned = false;
         self.openings = Default::default();
         self.side_ahead = None;
         self.escort_turned = false;

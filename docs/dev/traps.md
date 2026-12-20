@@ -625,6 +625,19 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   names every tick that resets a held heading. A post's way in that
   changed (`GuardPost::approach`) redraws the guard's watch that tick;
   gated on `heading_ticks` alone, that draw read no walls.
+- A bot's look at its side's contact is asked for only in
+  `think_wander`'s standing and patrol branches (`Bot::still_yaw`) and,
+  for a bot walking to its post or along its lane, in the walk's looks
+  (`Bot::walk_look_yaw`). So its end, once the bot neither stands nor
+  walks in (`Bot::reads_contact`), is read in `Bot::think` itself.
+  `Bot::stands` holds for a plant or defuse (`view.linked`, through
+  `objective_standing`): the look leaves that out by name
+  (`Bot::still_free`).
+- The driver probes the watch walls before the think
+  (`Bot::reads_watch_walls`), and `Bot::stands` can turn on inside it (a
+  retreat set by the body). The `enemy_from` heading draw reads the
+  probe's decision, taken at the think's start (`Bot::from_probed`), not a
+  fresh `stands`: drawn on unprobed walls, a watch can face a wall.
 - On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4: 1.7's
   wire carries a key's sign alone, `to_cmd4`), a key goes out as its sign
   times 127, so any strafe beside the forward key runs the body 45 off the
