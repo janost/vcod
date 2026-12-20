@@ -90,7 +90,8 @@ streets, face where their side last met the enemy, and in a fight turn
 on an enemy who walks into view at about its target's range or
 nearer; S&D attackers often crouch
 the last stretch to a site so defenders hear no steps. In `dom` a few
-bots take each open flag and the rest guard the held ones. In S&D the
+bots take each open flag, two guard each held one, and the rest play
+the flags as before. In S&D the
 attackers enter a site a few seconds apart and check the defenders'
 spots, cover a planter and the planted bomb, and the defenders retake it
 together. On CoD1, UO and CoD2 they also yell the stock quick messages
