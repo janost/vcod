@@ -1249,6 +1249,15 @@ impl Cod4Bots {
             return None;
         }
         let (world, _) = self.own.world.as_ref()?;
+        let grow = Vec3::splat(super::LOB_BODY_GROW);
+        let bodies = (0..teams.len())
+            .filter(|&i| i != slot && self.playing(level, i))
+            .filter_map(|i| {
+                let o = self.ps(i)?;
+                let (lo, hi) = o.stance_box();
+                Some((o.origin + lo - grow, o.origin + hi + grow))
+            })
+            .collect();
         let throw = super::Lob {
             from: eye(ps),
             thrower: ps.origin,
@@ -1256,6 +1265,7 @@ impl Cod4Bots {
             speed_up: def.projectile_speed_up as f32,
             fuse_ms: def.fuse_time,
             radius,
+            bodies,
         };
         super::lob(&world.collision, &throw, target)
     }
