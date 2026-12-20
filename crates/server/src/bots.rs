@@ -432,21 +432,22 @@ pub struct Bot {
     /// leaves [`Self::follow`] off.
     pub(crate) calls_unread: bool,
     /// An S&D attacker's guards round a planter each watch a way a retake
-    /// comes by; round the planted bomb the near guard stays at it, the
-    /// next holds a post with a line to it and the rest the retake's lanes
-    /// first (`driver::deal_far`). A `bot_match` arm, off by default.
+    /// comes by; round the planted bomb the near guard stays at it, from
+    /// three guards up the next holds a post with a line to it, and the
+    /// rest the retake's lanes first (`driver::deal_far`). On by default;
+    /// a `bot_match` arm.
     pub plant_watch: bool,
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: the watch may go on through its own hand-back.
     escort_turned: bool,
     /// Retakes a planted bomb with its side: gathers behind a way in, goes
     /// in on its go, and as the defuser goes second ([`SdView::retake`]).
-    /// A `bot_match` arm, off by default.
+    /// On by default; a `bot_match` arm.
     pub retake: bool,
     /// Attacks a site as a side: holds at its way in while a teammate goes
     /// through it ([`BotView::entry_hold`]), and looks at the spots a
-    /// defender may hold on its way in ([`BotView::preaim`]). A `bot_match`
-    /// arm, off by default.
+    /// defender may hold on its way in ([`BotView::preaim`]). On by
+    /// default; a `bot_match` arm.
     pub push: bool,
     /// [`Self::push`]'s parts, each on unless `bot_match`'s `PUSH_ENTRY=0`
     /// or `PUSH_AIM=0`: the held entry, and the pre-aim look.
@@ -469,6 +470,10 @@ pub struct Bot {
     /// the lives [`Skill::quiet_in`] picks ([`Bot::quiet_stretch`]). A
     /// `bot_match` arm, on by default.
     pub quiet: bool,
+    /// In `tdm` and `war` a roam is drawn toward what its side's board
+    /// holds: the contacts it reads and where enemies kept turning up
+    /// (`board::Board::roam_pulls`). A `bot_match` arm, off by default.
+    pub roam_board: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
     quiet_life: bool,
@@ -868,14 +873,15 @@ impl Bot {
             follow: true,
             follow_seen: true,
             calls_unread: false,
-            plant_watch: false,
+            plant_watch: true,
             escort_turned: false,
-            retake: false,
-            push: false,
+            retake: true,
+            push: true,
             push_entry: true,
             push_aim: true,
             entry_held: 0,
             quiet: true,
+            roam_board: false,
             quiet_life: false,
             lives: 0,
             since_fight: 0,
@@ -1075,13 +1081,14 @@ impl Bot {
     /// of its bots does (`driver::write_boards`). In S&D the retake prices
     /// its ways off it, and the push takes the sightings by its site first
     /// ([`BotView::preaim`]). In every mode a still bot's look reads it
-    /// ([`BotView::contact`]).
+    /// ([`BotView::contact`]), and with [`Self::roam_board`] its roam does
+    /// (acting in `tdm` and `war` only).
     pub(crate) fn reads_board_in(&self, sd: bool) -> bool {
         #[cfg(test)]
         if self.board_probe {
             return true;
         }
-        (sd && (self.retake || self.push)) || self.sees(eyes::Part::Look)
+        (sd && (self.retake || self.push)) || self.sees(eyes::Part::Look) || self.roam_board
     }
 
     /// [`Self::attack_site`], with [`Self::push`] on.
@@ -3876,10 +3883,19 @@ mod tests {
     #[test]
     fn a_push_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
+        (bot.retake, bot.push) = (false, false);
         assert!(!bot.reads_board_in(true));
         bot.push = true;
         assert!(bot.reads_board_in(true));
         assert!(!bot.reads_board_in(false), "in S&D only");
+    }
+
+    #[test]
+    fn a_board_roamer_turns_the_board_on_in_any_mode() {
+        let mut bot = Bot::new("axis", true, 1);
+        assert!(!bot.reads_board_in(false));
+        bot.roam_board = true;
+        assert!(bot.reads_board_in(false) && bot.reads_board_in(true));
     }
 
     /// A pusher held at its way in stands there (`entry wait`), and turns
@@ -4053,6 +4069,9 @@ mod tests {
     fn push_off_is_todays_attack() {
         let mut off = Bot::new("allies", true, 7);
         let mut today = Bot::new("allies", true, 7);
+        for b in [&mut off, &mut today] {
+            (b.retake, b.push) = (false, false);
+        }
         let mut dealt = entry_view();
         dealt.waypoint = Some([-100.0, 100.0, 64.0]);
         dealt.speed = vcod_common::pmove::SPEED_RUN;

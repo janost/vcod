@@ -1279,7 +1279,7 @@ mod tests {
     fn a_gathered_retaker_throws_its_frag_once() {
         let (mut v, at) = (gathered_view(), RETAKE_AT);
         let mut bot = Bot::new("axis", true, 0x1234_5678);
-        bot.grenade_cooldown = 0;
+        (bot.grenade_cooldown, bot.retake) = (0, false);
         assert_eq!(bot.throw_spot(&v), None, "retake off");
         bot.retake = true;
         let mut away = v.clone();

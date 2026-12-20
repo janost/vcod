@@ -2961,6 +2961,7 @@ mod tests {
         for lead in [false, true] {
             let mut off = Bot::new("axis", true, 7);
             let mut today = Bot::new("axis", true, 7);
+            (off.retake, today.retake) = (false, false);
             let dealt = retake_view(lead, part(false, false));
             let bare = retake_view(lead, None);
             assert!(matches!(
@@ -2976,6 +2977,7 @@ mod tests {
     #[test]
     fn a_retake_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
+        (bot.retake, bot.push) = (false, false);
         assert!(!bot.reads_board_in(true));
         bot.retake = true;
         assert!(bot.reads_board_in(true));

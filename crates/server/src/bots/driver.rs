@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::Vec3;
 use vcod_common::net::msg::UserCmd;
 
-use crate::nav::{Creases, Follower, NavGraph, NavJob};
+use crate::nav::{Creases, Follower, NavGraph, NavJob, Pull};
 use crate::world::World;
 
 use super::board::{Board, Contact, ContactKind};
@@ -1517,6 +1517,10 @@ struct Tick<'a> {
 /// objective ([`deal_far`]).
 const NEAR_SALT: u32 = 0x6e65_6172;
 
+/// The fewest guards round a planted bomb that deal one of them the
+/// bomb-line post ([`deal_far`]): the near guard and a lane guard stay.
+const LINE_GUARDS: usize = 3;
+
 /// The cue a side's bots perceive this tick at its objective `centre`, and where: a sighting by any of its bots (the
 /// call-out reaches the side), a shot or blast near it a guard hears
 /// ([`super::loudest`]'s range), a teammate's death near it with a guard
@@ -1682,12 +1686,12 @@ fn contact_heard(
 /// ([`super::posts::deal_circuit`]): those on it already first, then by
 /// slot. It is asked for only when there is such a guard.
 /// With `plant` (an attacking side's planted bomb, `Bot::plant_watch` on)
-/// the outposts go lane by lane in [`super::posts::retake_order`], and the
-/// next guard by the same draw after the one kept near (a lone guard
-/// itself) holds the [`super::posts::bomb_line`] post instead, watching the
-/// bomb: while it holds the post no cue pulls it back and no sighting or
-/// hit burns it off; with none, or that post burnt or covered for it, it is
-/// dealt as the rest. Under [`super::posts::Rules::ranked`]
+/// the outposts go lane by lane in [`super::posts::retake_order`]. With
+/// [`LINE_GUARDS`] guards or more, the next guard by the same draw after
+/// the one kept near holds the [`super::posts::bomb_line`] post instead,
+/// watching the bomb: while it holds the post no cue pulls it back and no
+/// sighting or hit burns it off; with none, or that post burnt or covered
+/// for it, it is dealt as the rest. Fewer guards deal no line post. Under [`super::posts::Rules::ranked`]
 /// the outposted count the line post as held. Returns that guard's slot.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
@@ -1725,7 +1729,8 @@ fn deal_far(
             }
         }?;
         let look = pd.aim;
-        Some((by_draw(near_one)?, posts::Post { look, ..post }))
+        let slot = by_draw(near_one).filter(|_| guards.len() >= LINE_GUARDS)?;
+        Some((slot, posts::Post { look, ..post }))
     });
     // The bomb-line guard's one post, dealt again each time its hold ends.
     // Burnt or covered for it, the guard is dealt as today.
@@ -1786,7 +1791,7 @@ fn deal_far(
                 }
             }
             None => {
-                // The line guard holds its post through a cue, alone or not.
+                // The line guard holds its post through a cue.
                 let mut out_guards: Vec<(f32, usize)> = guards
                     .iter()
                     .filter(|(s, _)| Some(*s) != near_one && Some(*s) != lined)
@@ -2245,6 +2250,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         rounding: &rounding,
         rests: &rested,
         danger: &danger,
+        board_roams: roams_by_board(&w.spawn_gametype().1),
     };
     let plans = if planning {
         plan(w, &views, covers.as_deref(), &cx)
@@ -2863,7 +2869,7 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
 
 /// Each side's retake of a planted bomb ([`retake::retake_in`]), with a
 /// bot of [`Bot::retake`] on, over the game's graph, the shot trace and
-/// the bomb guards' survey, which [`deal_posts`] reuses. The driver is lent
+/// the bomb guards' survey and outposts, which [`deal_posts`] reuses. The driver is lent
 /// out while they run, as [`write_boards`] lends it.
 fn deal_retake<W: BotWorld>(
     w: &mut W,
@@ -3032,13 +3038,22 @@ fn retake_over<W: BotWorld>(
         ..
     } = d;
     let g = nav.clone().filter(|_| world.is_some());
-    let mut ways = |a: &super::posts::Anchor| match g.as_ref() {
-        Some(g) => posts.survey(*graph, g, &clear, a).ways.clone(),
-        None => Vec::new(),
+    let mut ring = |a: &super::posts::Anchor| match g.as_ref() {
+        Some(g) => {
+            let s = posts.survey(*graph, g, &clear, a);
+            let out = posts.outer(*graph, g, &clear, a, &super::posts::OUT_BAND);
+            let eye = Vec3::Z * vcod_common::pmove::VIEW_STAND;
+            retake::RetakeRing {
+                ways: s.ways.clone(),
+                posts: s.posts.iter().map(|p| p.at + eye).collect(),
+                lanes: out.posts.iter().map(|p| (p.at + eye, p.look)).collect(),
+            }
+        }
+        None => Default::default(),
     };
     let mut map = retake::RetakeMap {
         g: g.as_deref(),
-        ways: &mut ways,
+        ring: &mut ring,
         clear: &clear,
     };
     let escort = |s: usize| follows.contains_key(&s);
@@ -3118,6 +3133,7 @@ fn write_boards<W: BotWorld>(
     heard: Heard,
     on_side: &[(usize, i32, [f32; 3])],
 ) {
+    let _p = crate::tick_profile::phase("deal/board");
     let sd = sd_tick(views);
     let always = board_always(w.driver());
     if !always && !w.driver().bots.values().any(|b| b.reads_board_in(sd)) {
@@ -4115,6 +4131,9 @@ struct Shared<'a> {
     /// Per side, the edges a `ctf` carrier of it plans round
     /// ([`ctf::danger`]).
     danger: &'a [(i32, Vec<(u32, u32)>)],
+    /// The level's gametype lets a roam read its side's board
+    /// ([`roams_by_board`]).
+    board_roams: bool,
 }
 
 /// What a bot's route reads of its game and its brain ([`route_in`]),
@@ -4139,11 +4158,13 @@ struct RouteIn {
     climbing: bool,
     /// `Bot::keys_off`: the keys are off the path ([`Follower::keys_off`]).
     keys_off: bool,
+    /// What the bot's next roam pick is drawn toward ([`roam_pull`]).
+    roam_pull: Vec<Pull>,
 }
 
-/// [`RouteIn`] for the bot in `slot` as its route starts, its stuck flag
-/// taken.
-fn route_in<W: BotWorld>(w: &mut W, slot: usize) -> RouteIn {
+/// [`RouteIn`] for the bot in `slot`, its view `view`, as its route
+/// starts, its stuck flag taken.
+fn route_in<W: BotWorld>(w: &mut W, slot: usize, view: &BotView, cx: &Shared) -> RouteIn {
     let stuck = w
         .driver_mut()
         .bots
@@ -4165,7 +4186,39 @@ fn route_in<W: BotWorld>(w: &mut W, slot: usize) -> RouteIn {
         fall_kills: w.fall_kills(slot),
         climbing: w.climbing(slot),
         keys_off: bot.is_some_and(|b| b.keys_off()),
+        roam_pull: roam_pull(d, slot, view, w.now(), cx),
     }
+}
+
+/// A roam reads its side's board on a level of `gametype` (`Bot::roam_board`):
+/// `tdm` or `war`, never an objective mode, whose views a level can drop
+/// for a while (CoD4 `sd` past its bomb).
+fn roams_by_board(gametype: &str) -> bool {
+    matches!(gametype, "tdm" | "war")
+}
+
+/// [`RouteIn::roam_pull`] for the bot in `slot`, its view `view`, at
+/// `now`: its side's [`Board::roam_pulls`] while `Bot::roam_board` is on,
+/// the level roams by the board ([`Shared::board_roams`]), the bot plays
+/// on a side and its follower holds no destination
+/// ([`Follower::picks_roam`]). Else none, and the roam picks as with the
+/// arm off.
+fn roam_pull(d: &BotDriver, slot: usize, view: &BotView, now: i32, cx: &Shared) -> Vec<Pull> {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    if !cx.board_roams
+        || !d.bots.get(&slot).is_some_and(|b| b.roam_board)
+        || !d.paths.get(&slot).is_none_or(Follower::picks_roam)
+    {
+        return Vec::new();
+    }
+    let team = cx.teams.get(slot).copied();
+    let Some(i) = [TEAM_AXIS, TEAM_ALLIES]
+        .iter()
+        .position(|t| Some(*t) == team)
+    else {
+        return Vec::new();
+    };
+    d.boards[i].roam_pulls(slot, view.origin, now)
 }
 
 /// A route walked on a worker thread ([`plan`]): what it read, and what it
@@ -4201,7 +4254,7 @@ fn route<W: BotWorld>(
     budget: &mut u32,
     planned: Option<RoutePlan>,
 ) {
-    let input = route_in(w, slot);
+    let input = route_in(w, slot, view, cx);
     let follower = w.driver_mut().paths.remove(&slot).unwrap_or_default();
     let gave_up = follower.gave_up;
     let d = w.driver();
@@ -4364,6 +4417,7 @@ fn route_core<W: BotWorld>(
     let ps = input.ps;
     follower.climbing = input.climbing;
     follower.keys_off = input.keys_off;
+    follower.pull_roam(input.roam_pull.clone());
     if W::MANTLE_YIELDS {
         let others: Vec<(Vec3, Vec3)> = standing
             .iter()
@@ -4648,7 +4702,7 @@ fn plan<W: BotWorld>(
         .map_or(0, |s| s + 1)
         .max(shared.teams.len());
     let bodies: Vec<Option<Body>> = (0..slots).map(|s| w.body(s)).collect();
-    let sid = w.server_id();
+    let (sid, now) = (w.server_id(), w.now());
     let ins: Vec<(usize, &BotView, Option<&CoverStep>, RouteIn)> = views
         .iter()
         .enumerate()
@@ -4668,6 +4722,7 @@ fn plan<W: BotWorld>(
                 fall_kills: w.fall_kills(*slot),
                 climbing: w.climbing(*slot),
                 keys_off: bot.is_some_and(|b| b.keys_off()),
+                roam_pull: roam_pull(d, *slot, view, now, shared),
             };
             (*slot, view, covers.and_then(|c| c.get(i)), input)
         })
@@ -6753,44 +6808,54 @@ mod tests {
         assert_eq!(a.post(line).look, BOMB.aim);
     }
 
-    /// A lone guard round the bomb holds the line post itself.
+    /// One or two guards round the bomb deal no line post, though one was
+    /// found: two keep the near guard round it and the other on a lane, a
+    /// lone one a lane. Three deal it to one.
     #[test]
-    fn a_lone_guard_holds_the_bomb_line() {
-        let mut a = Approach::new(&[false], crate::bots::GuardHold::Far);
-        attacking(&mut a, true, true);
-        let mut kept = posts::Posts::default();
-        a.deal(&mut kept, 0, None);
-        assert_eq!(kept.held[&0].key.hold(), posts::Hold::Line);
-    }
-
-    /// A cue round the bomb pulls the outposted back, never the bomb-line
-    /// guard: alone or beside the near guard it holds the line post and
-    /// the cue counts no pull; with three the outposted one is pulled.
-    #[test]
-    fn no_cue_pulls_the_bomb_line_guard_back() {
-        for (n, cues) in [(1, 0), (2, 0), (3, 1)] {
+    fn the_bomb_line_post_needs_three_guards() {
+        for n in 1..=3 {
             let mut a = Approach::new(&vec![false; n], crate::bots::GuardHold::Far);
             attacking(&mut a, true, true);
-            for w in a.wants.iter_mut() {
-                w.cues = true;
-            }
             let mut kept = posts::Posts::default();
             for now in (0..500).step_by(50) {
                 a.deal(&mut kept, now, None);
             }
-            let hold = |kept: &posts::Posts, s: usize| kept.held[&s].key.hold();
-            let lined: Vec<usize> = (0..n)
-                .filter(|s| hold(&kept, *s) == posts::Hold::Line)
-                .collect();
-            assert_eq!(lined.len(), 1, "{n} guards");
-            let line = lined[0];
-            a.views[0].1.enemy = Some(seen(n, [0.0, 400.0, 40.0]));
-            a.deal(&mut kept, 500, None);
-            assert_eq!(kept.tally[0].cues, cues, "{n} guards");
-            assert!(!kept.collapse.contains_key(&line), "{n} guards");
-            assert_eq!(hold(&kept, line), posts::Hold::Line, "{n} guards");
-            assert_eq!(kept.collapse.len(), cues as usize, "{n} guards");
+            assert!(
+                kept.bomb_line.is_some_and(|(_, p)| p.is_some()),
+                "{n} guards"
+            );
+            let held = |h| (0..n).filter(|s| kept.held[s].key.hold() == h).count();
+            let (inner, line, outer) = (posts::Hold::Inner, posts::Hold::Line, posts::Hold::Outer);
+            let want = [(0, 0, 1), (1, 0, 1), (1, 1, 1)][n - 1];
+            assert_eq!((held(inner), held(line), held(outer)), want, "{n} guards");
         }
+    }
+
+    /// A cue round the bomb pulls the outposted back, never the bomb-line
+    /// guard: it holds the line post, and the outposted one is pulled.
+    #[test]
+    fn no_cue_pulls_the_bomb_line_guard_back() {
+        let mut a = Approach::new(&[false; 3], crate::bots::GuardHold::Far);
+        attacking(&mut a, true, true);
+        for w in a.wants.iter_mut() {
+            w.cues = true;
+        }
+        let mut kept = posts::Posts::default();
+        for now in (0..500).step_by(50) {
+            a.deal(&mut kept, now, None);
+        }
+        let hold = |kept: &posts::Posts, s: usize| kept.held[&s].key.hold();
+        let lined: Vec<usize> = (0..3)
+            .filter(|s| hold(&kept, *s) == posts::Hold::Line)
+            .collect();
+        assert_eq!(lined.len(), 1);
+        let line = lined[0];
+        a.views[0].1.enemy = Some(seen(3, [0.0, 400.0, 40.0]));
+        a.deal(&mut kept, 500, None);
+        assert_eq!(kept.tally[0].cues, 1);
+        assert!(!kept.collapse.contains_key(&line));
+        assert_eq!(hold(&kept, line), posts::Hold::Line);
+        assert_eq!(kept.collapse.len(), 1);
     }
 
     /// No outpost with a line to the bomb: none is dealt, the near guard
@@ -7858,6 +7923,9 @@ mod tests {
     #[test]
     fn no_reader_on_writes_nothing() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
+        for b in s.d.bots.values_mut() {
+            (b.retake, b.push) = (false, false);
+        }
         s.d.bots.get_mut(&2).unwrap().board_probe = false;
         s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
         s.view(2).step = Some([0.0, 0.0, 60.0]);
@@ -7906,6 +7974,85 @@ mod tests {
         s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
         s.tick();
         assert!(s.board(0).is_empty() && s.board(1).is_empty());
+    }
+
+    /// A roam scene: ally 1, its roam drawn by the board, saw enemy 5 at
+    /// (800, 0) a second ago.
+    fn roam_scene() -> BoardScene {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
+        let b = s.d.bots.get_mut(&1).unwrap();
+        (b.board_probe, b.roam_board) = (false, true);
+        s.view(1).enemy = Some(seen(5, [800.0, 0.0, 40.0]));
+        s.tick();
+        s.view(1).enemy = None;
+        s
+    }
+
+    /// `slot`'s [`roam_pull`] in `s`, 1.5 s on, on a level whose gametype
+    /// roams by the board or not.
+    fn roam_pull_of(s: &BoardScene, slot: usize, board_roams: bool) -> Vec<Pull> {
+        let v = &s.views.iter().find(|v| v.0 == slot).unwrap().1;
+        let cx = Shared {
+            teams: &s.teams,
+            solo: &[],
+            paths: &[],
+            main: &[],
+            climbers: &[],
+            standing: &[],
+            rounding: &[],
+            rests: &BTreeMap::new(),
+            danger: &[],
+            board_roams,
+        };
+        roam_pull(&s.d, slot, v, s.now + 1500, &cx)
+    }
+
+    /// With `roam_board` on a `tdm` roam reads its side's board; off, it
+    /// reads nothing, though the board is written.
+    #[test]
+    fn roam_off_fills_no_pulls() {
+        let mut s = roam_scene();
+        let pulls = roam_pull_of(&s, 1, true);
+        assert!(
+            pulls.iter().any(|p| p.at == Vec3::new(800.0, 0.0, 40.0)),
+            "{pulls:?}"
+        );
+        let b = s.d.bots.get_mut(&1).unwrap();
+        (b.board_probe, b.roam_board) = (true, false);
+        assert!(!s.board(1).is_empty());
+        assert!(roam_pull_of(&s, 1, true).is_empty());
+    }
+
+    /// A follower holding a destination picks no roam: no pulls.
+    #[test]
+    fn no_pulls_with_a_dest_held() {
+        let mut s = roam_scene();
+        let held = crate::nav::FollowerState {
+            dest: Some(3),
+            ..Default::default()
+        };
+        s.d.paths.insert(1, Follower::from_state(&held));
+        assert!(roam_pull_of(&s, 1, true).is_empty());
+        s.d.paths.insert(1, Follower::default());
+        assert!(!roam_pull_of(&s, 1, true).is_empty());
+    }
+
+    /// Only `tdm` and `war` roam by the board: an objective level (here
+    /// `sd` and `dom`) fills none with `roam_board` on, though its side's
+    /// board is written, nor does a bot on no side (`dm`).
+    #[test]
+    fn no_pulls_outside_tdm() {
+        for gt in [
+            "sd", "dom", "koth", "sab", "hq", "ctf", "bas", "re", "bel", "dm",
+        ] {
+            assert!(!roams_by_board(gt), "{gt}");
+        }
+        assert!(roams_by_board("tdm") && roams_by_board("war"));
+        let mut s = roam_scene();
+        assert!(!s.board(1).is_empty());
+        assert!(roam_pull_of(&s, 1, false).is_empty());
+        s.teams[1] = crate::game::script::TEAM_NONE;
+        assert!(roam_pull_of(&s, 1, true).is_empty());
     }
 
     /// Of five allies on one `Seen` contact 600 away, only the still

@@ -1,8 +1,9 @@
 //! The S&D retake (`Bot::retake`). On the first tick a side's defenders
 //! see the bomb down, [`retake_in`] fixes the round's retake: up to two
 //! ways in off the survey of the bomb's guard ring, the retakers split over
-//! them, a gather node behind each off the attackers' path to the bomb,
-//! and the defuser. The retakers gather while the fuse allows, go in
+//! them, a gather node behind each off the attackers' path to the bomb and
+//! out of sight of it and of the posts attackers hold round the bomb, and
+//! the defuser. The retakers gather while the fuse allows, go in
 //! staggered, and the defuser goes second. One retaker per way throws a
 //! frag from its gather before its go. With fewer than [`MIN_ALIVE`]
 //! defenders alive at the fix, the side plays as with the arm off.
@@ -28,6 +29,11 @@ const MIN_ALIVE: usize = 3;
 /// A gather node lies at least this far from the attackers' path, the
 /// graph's from their spawns' mean to the bomb, units.
 const PATH_CLEAR: f32 = 300.0;
+/// The eyes a gather node hides from keep at least this far apart
+/// ([`thin`]), units: nearer ones see much the same.
+const SIGHT_THIN: f32 = 128.0;
+/// An outpost sees this far either side of its lane's look, degrees.
+const LANE_CONE_DEG: f32 = 60.0;
 /// Way 2 lies at least this far round the bomb from way 1, degrees.
 const TWO_WAYS_DEG: f32 = 60.0;
 /// A way with a `Seen`, `Heard` or `Hurt` contact on the defuser's board
@@ -291,13 +297,24 @@ pub(super) struct RetakeTick<'a> {
     pub alive: [usize; 2],
 }
 
-/// What a fix reads of the map: the graph, the ways in its guard ring's
-/// survey holds (`posts::Posts::survey`, shared with `deal_posts`) and the
-/// shot trace's verdict.
+/// What a fix reads of the map: the graph, the bomb's guard ring
+/// ([`RetakeRing`]) and the shot trace's verdict.
 pub(super) struct RetakeMap<'a> {
     pub g: Option<&'a NavGraph>,
-    pub ways: &'a mut dyn FnMut(&Anchor) -> Vec<Vec3>,
+    pub ring: &'a mut dyn FnMut(&Anchor) -> RetakeRing,
     pub clear: &'a dyn Fn(Vec3, Vec3) -> bool,
+}
+
+/// A guard ring as a fix reads it, off the lists `deal_posts` shares
+/// (`posts::Posts::survey`, `posts::Posts::outer`), where attackers
+/// guarding a planted bomb stand: its ways in, a standing eye over each
+/// post round it, and over each outpost on its ways in with the point
+/// down its lane it watches.
+#[derive(Default)]
+pub(super) struct RetakeRing {
+    pub ways: Vec<Vec3>,
+    pub posts: Vec<Vec3>,
+    pub lanes: Vec<(Vec3, Vec3)>,
 }
 
 /// Each side's retake over `views`: fixed on the first tick its defenders
@@ -439,8 +456,12 @@ impl Retake {
 /// retakers (slot, feet), with the bomb's `(time left, defuse)` ms and the
 /// attackers' spawns' mean `from`. Each way's thrower is its gathering
 /// retaker nearest its gather node by path, the defuser aside, that is
-/// `armed` with a frag. Without a graph or a retaker it holds nobody, and
-/// the side plays as before.
+/// `armed` with a frag. A gather node is hidden: no clear line to it from
+/// a standing eye over the attackers' path or over the ring's posts, nor
+/// from one over an outpost within [`LANE_CONE_DEG`] of its lane's look
+/// ([`RetakeRing`]). That is a shot trace an eye ([`thin`]) per node the
+/// search tries, once a fix. Without a graph or a retaker it holds nobody,
+/// and the side plays as before.
 fn fix(
     t: &RetakeTick,
     bomb: BombView,
@@ -468,12 +489,29 @@ fn fix(
         })
         .map(|c| Vec3::from(c.at))
         .collect();
-    let all = (map.ways)(&Bot::bomb_guard(bomb.origin));
+    let ring = (map.ring)(&Bot::bomb_guard(bomb.origin));
     let feet_all: Vec<Vec3> = living.iter().map(|x| x.1).collect();
-    let ways = pick_ways(&all, at, &feet_all, &fresh);
+    let ways = pick_ways(&ring.ways, at, &feet_all, &fresh);
     let way_of = split(&ways, &feet_all);
     let attack = from.map_or_else(Vec::new, |f| graph_path(g, f.into(), at));
-    let off = |n: Vec3| off_path(&attack, n);
+    let eye = Vec3::Z * vcod_common::pmove::VIEW_STAND;
+    // Eyes that see all round first: thinning keeps them over a lane's.
+    let all_round = (attack.iter().map(|p| *p + eye)).chain(ring.posts);
+    let eyes = thin(
+        all_round
+            .map(|e| (e, None))
+            .chain(ring.lanes.into_iter().map(|(e, l)| (e, Some(l)))),
+    );
+    let cone = LANE_CONE_DEG.to_radians().cos();
+    let faces = |e: Vec3, look: Vec3, n: Vec3| {
+        let dir = |p: Vec3| (p - e).truncate().normalize_or_zero();
+        dir(look).dot(dir(n)) >= cone
+    };
+    let clear = map.clear;
+    let seen = |n: Vec3| {
+        (eyes.iter()).any(|&(e, look)| look.is_none_or(|l| faces(e, l, n)) && clear(e, n + eye))
+    };
+    let hidden = |n: Vec3| off_path(&attack, n) && !seen(n);
     k.gathers = (0..ways.len().max(1))
         .map(|w| {
             let node = *ways.get(w)?;
@@ -482,7 +520,7 @@ fn fix(
                 .map(|(f, _)| *f)
                 .collect();
             let mean = mine.iter().sum::<Vec3>() / mine.len().max(1) as f32;
-            gather_node(g, map.clear, &off, mean, node, bomb.aim.into())
+            gather_node(g, clear, &hidden, mean, node, bomb.aim.into())
         })
         .collect();
     k.ways = ways;
@@ -816,14 +854,14 @@ fn split(ways: &[Vec3], feet: &[Vec3]) -> Vec<usize> {
 
 /// The gather node of a way at `way` for retakers about `from`: along the
 /// graph's path from `from` to the way node, walked back from the way
-/// node, the first node at least [`GATHER_MIN`] path units back, `off` the
-/// attackers' path ([`off_path`]), with no clear line from a standing eye
-/// over it to one over the way node, nor to the bomb's `aim`. The search
+/// node, the first node at least [`GATHER_MIN`] path units back with no
+/// clear line from a standing eye over it to one over the way node, nor to
+/// the bomb's `aim`, and `hidden` from the attackers ([`fix`]). The search
 /// stops [`GATHER_BACK`] back.
 fn gather_node(
     g: &NavGraph,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
-    off: &dyn Fn(Vec3) -> bool,
+    hidden: &dyn Fn(Vec3) -> bool,
     from: Vec3,
     way: Vec3,
     aim: Vec3,
@@ -840,7 +878,7 @@ fn gather_node(
             return None;
         }
         let n = node(w[0]);
-        if back >= GATHER_MIN && off(n) && !clear(n + eye, way_eye) && !clear(n + eye, aim) {
+        if back >= GATHER_MIN && !clear(n + eye, way_eye) && !clear(n + eye, aim) && hidden(n) {
             return Some(n);
         }
     }
@@ -867,6 +905,21 @@ fn off_path(path: &[Vec3], n: Vec3) -> bool {
         [p] => p.distance_squared(n) >= PATH_CLEAR * PATH_CLEAR,
         _ => !path.windows(2).any(|w| near(w[0], w[1])),
     }
+}
+
+/// An eye a gather node hides from, and the look it sees about
+/// ([`LANE_CONE_DEG`]) when it does not see all round.
+type Eye = (Vec3, Option<Vec3>);
+
+/// `eyes` in order, each kept [`SIGHT_THIN`] or more from those kept.
+fn thin(eyes: impl Iterator<Item = Eye>) -> Vec<Eye> {
+    let mut kept: Vec<Eye> = Vec::new();
+    for e in eyes {
+        if (kept.iter()).all(|k| k.0.distance_squared(e.0) >= SIGHT_THIN * SIGHT_THIN) {
+            kept.push(e);
+        }
+    }
+    kept
 }
 
 /// The graph's path length from `from` to `to`, straight with no path.
@@ -936,6 +989,12 @@ mod tests {
         others: usize,
         /// The attackers' spawns' mean, as the defenders' views read it.
         enemy_from: Option<[f32; 3]>,
+        /// The ring's [`RetakeRing::posts`] and [`RetakeRing::lanes`].
+        posts: Vec<Vec3>,
+        lanes: Vec<(Vec3, Vec3)>,
+        /// A spot whose lines pass the wall to any point out to this x: a
+        /// window.
+        window: Option<(Vec3, f32)>,
     }
 
     impl Scene {
@@ -959,6 +1018,9 @@ mod tests {
                 fallen: Vec::new(),
                 others: 2,
                 enemy_from: None,
+                posts: Vec::new(),
+                lanes: Vec::new(),
+                window: None,
             };
             for &(slot, at) in mates {
                 s.mate(slot, at, true);
@@ -1028,16 +1090,23 @@ mod tests {
                 fallen: &self.fallen,
                 alive: [living + self.others, 0],
             };
-            let (wall, aim_open, ways) = (self.wall, self.aim_open, self.ways.clone());
+            let (wall, aim_open, window) = (self.wall, self.aim_open, self.window);
             let crosses = |a: f32, b: f32| (a - wall) * (b - wall) < 0.0;
+            let through = |a: Vec3, b: Vec3| {
+                window.is_some_and(|(w, x)| a.truncate().distance(w.truncate()) < 60.0 && b.x <= x)
+            };
             let clear = move |a: Vec3, b: Vec3| {
                 let open = aim_open && (a == Vec3::from(AIM) || b == Vec3::from(AIM));
-                open || !(crosses(a.x, b.x) || crosses(a.y, b.y))
+                open || through(a, b) || through(b, a) || !(crosses(a.x, b.x) || crosses(a.y, b.y))
             };
-            let mut survey = |_: &Anchor| ways.clone();
+            let mut survey = |_: &Anchor| RetakeRing {
+                ways: self.ways.clone(),
+                posts: self.posts.clone(),
+                lanes: self.lanes.clone(),
+            };
             let mut map = RetakeMap {
                 g: Some(&self.g),
-                ways: &mut survey,
+                ring: &mut survey,
                 clear: &clear,
             };
             let escorts = self.escorts.clone();
@@ -1312,6 +1381,46 @@ mod tests {
         let past = |d: f32| off_path(&path, Vec3::new(1000.0 + c + d, 0.0, 0.0));
         assert!(!past(-1.0) && past(1.0), "past its end");
         assert!(off_path(&[], Vec3::ZERO), "no path");
+    }
+
+    #[test]
+    fn the_gather_node_hides_from_the_attackers_path_and_posts() {
+        // A window at a spot up the north street sees the east street out
+        // to `reach`; the attackers stand at the spot as `by`.
+        enum By {
+            Nobody,
+            Path,
+            Post,
+            Lane([f32; 3]),
+        }
+        let gather = |by: By, reach: f32| {
+            let mut s = east();
+            let spot = Vec3::new(0.0, 1500.0, 60.0);
+            match by {
+                By::Nobody => {}
+                By::Path => s.enemy_from = Some([0.0, 2600.0, 0.0]),
+                By::Post => s.posts = vec![spot],
+                By::Lane(look) => s.lanes = vec![(spot, look.into())],
+            }
+            s.window = Some((spot, reach));
+            s.tick(PLANT);
+            s.k().gathers[0]
+        };
+        let x = |x: f32| Some(Vec3::new(x, 0.0, 0.0));
+        assert_eq!(gather(By::Nobody, 1200.0), x(1050.0));
+        assert_eq!(gather(By::Path, 1200.0), x(1250.0), "their path passes it");
+        assert_eq!(gather(By::Post, 1200.0), x(1250.0), "a post at it");
+        assert_eq!(gather(By::Post, 2600.0), None, "it sees the whole street");
+        let street = By::Lane([1500.0, 0.0, 60.0]);
+        assert_eq!(gather(street, 1200.0), x(1250.0), "an outpost watching it");
+        let north = By::Lane([0.0, 3000.0, 60.0]);
+        assert_eq!(
+            gather(north, 1200.0),
+            x(1050.0),
+            "one watching up the north street"
+        );
+        let two = [Vec3::new(0.0, 2000.0, 60.0), Vec3::new(0.0, 2050.0, 60.0)];
+        assert_eq!(thin(two.into_iter().map(|e| (e, None))).len(), 1);
     }
 
     #[test]

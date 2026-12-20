@@ -54,13 +54,13 @@
 //! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `RETAKE=`, `PLANT=` and
-//! `PUSH=` turn on rules that are off by default; `ROAM=`, `HQTAKE=`,
-//! `DOMTAKE=`, `CTFTAKE=`, `SABTAKE=` and `BASTAKE=` are declared for
-//! the respawn modes' rules and turn nothing on yet, but key the lines as
-//! any arm does; `POSTS=`, `DUCK=`, `PATROL=`, `STEPS=`, `FOLLOW=` and
-//! `QUIET=` are on unless set to `none` (`FOLLOW=` is off on CoD4 unless
-//! set). `PUSH=`'s parts
+//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=` and `ROAM=` turn on rules
+//! that are off by default; `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=`,
+//! `SABTAKE=` and `BASTAKE=` are declared for the respawn modes' rules
+//! and turn nothing on yet, but key the lines as any arm does; `POSTS=`,
+//! `DUCK=`, `PATROL=`, `STEPS=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`
+//! and `PUSH=` are on unless set to `none` (`FOLLOW=` is off on CoD4
+//! unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
 //! alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
 //! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
@@ -446,21 +446,21 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ),
     (
         "RETAKE",
-        "off",
+        "all",
         Kind::Arm,
-        "defenders retake a planted bomb from two ways; off unless set",
+        "defenders retake a planted bomb from two ways",
     ),
     (
         "PLANT",
-        "off",
+        "all",
         Kind::Arm,
-        "S&D attackers cover the planter and the bomb from the retake's ways; off unless set",
+        "S&D attackers cover the planter and the bomb from the retake's ways",
     ),
     (
         "PUSH",
-        "off",
+        "all",
         Kind::Arm,
-        "attackers enter a site apart and pre-aim its spots; off unless set",
+        "attackers enter a site apart and pre-aim its spots",
     ),
     (
         "QUIET",
@@ -1282,16 +1282,18 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms set only when given (`EYES=`, `RETAKE=`, `PLANT=` and `PUSH=` off
-/// by default, `QUIET=` on, `FOLLOW=` on but off on CoD4), and the brain flag each
-/// sets on CoD2 and CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 6] = [
+/// The arms set only when given, and the brain flag each sets on CoD2
+/// and CoD4. `EYES=` and `ROAM=` are off by default, `QUIET=`, `RETAKE=`,
+/// `PLANT=` and `PUSH=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them
+/// through its test hooks.
+const OFF_ARMS: [(&str, SetFlag); 7] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
     ("RETAKE", |b, on| b.retake = on),
     ("PLANT", |b, on| b.plant_watch = on),
     ("PUSH", |b, on| b.push = on),
     ("QUIET", |b, on| b.quiet = on),
+    ("ROAM", |b, on| b.roam_board = on),
 ];
 
 /// `PUSH=`'s parts as `value` gives them: the held entry and the pre-aim,
@@ -1367,20 +1369,20 @@ impl MatchArms {
     }
 
     /// The arms given on `bots`, each bot by its side (its team, in `dm`
-    /// its slot). An unset arm leaves every bot's default. With any of
-    /// them given, every bot takes `PUSH=`'s parts too. The `EYES=` parts
-    /// given apply with or without an arm.
+    /// its slot). An unset arm leaves every bot's default. `PUSH=`'s parts
+    /// and the `EYES=` parts given apply with or without an arm.
     fn apply<'a>(
         &self,
         bots: impl Iterator<Item = (&'a usize, &'a mut vcod_server::bots::Bot)>,
         dm: bool,
         seed: u64,
     ) {
-        if self.off.is_empty() && self.eyes_parts == [None; 6] {
+        if self.off.is_empty() && self.eyes_parts == [None; 6] && self.push_parts == (true, true) {
             return;
         }
         for (slot, bot) in bots {
             bot.eyes_parts = bot.eyes_parts.with(self.eyes_parts);
+            (bot.push_entry, bot.push_aim) = self.push_parts;
             if self.off.is_empty() {
                 continue;
             }
@@ -1388,7 +1390,6 @@ impl MatchArms {
             for (arm, set) in &self.off {
                 set(bot, arm.on(side, seed));
             }
-            (bot.push_entry, bot.push_aim) = self.push_parts;
         }
     }
 }
@@ -4640,8 +4641,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 plant,
                 push,
                 quiet,
-                // The respawn modes' arms, declared ahead of their rules.
-                _roam,
+                roam,
+                // The respawn modes' takers, declared ahead of their rules.
                 _hqtake,
                 _domtake,
                 _ctftake,
@@ -4726,23 +4727,27 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("FOLLOW") {
                 sv.test_bot_follow(slot, follow.on(team, seed));
             }
-            // Retaking a planted bomb, off until its flip.
+            // Retaking a planted bomb, on unless set.
             if given("RETAKE") {
                 sv.test_bot_retake(slot, retake.on(team, seed));
             }
-            // Planter cover and post-plant guards, off until their flip.
+            // Planter cover and post-plant guards, on unless set.
             if given("PLANT") {
                 sv.test_bot_plant_watch(slot, plant.on(team, seed));
             }
-            // The attackers' push, off until its flip; its parts on under it
-            // unless 0.
-            if given("PUSH") {
-                let (entry, aim) = push_parts(|k| knob(k).ok());
+            // The attackers' push, on unless set; its parts on under it
+            // unless 0, set or not.
+            let (entry, aim) = push_parts(|k| knob(k).ok());
+            if given("PUSH") || (entry, aim) != (true, true) {
                 sv.test_bot_push(slot, push.on(team, seed), entry, aim);
             }
             // The quiet last stretch to a site, on unless set.
             if given("QUIET") {
                 sv.test_bot_quiet(slot, quiet.on(team, seed));
+            }
+            // The roam drawn by the board, off until its flip.
+            if given("ROAM") {
+                sv.test_bot_roam(slot, roam.on(team, seed));
             }
             // `EYES=`'s parts, each only where given.
             let parts = eyes_parts(|k| knob(k).ok());
@@ -6655,8 +6660,8 @@ mod cod2 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=` and `QUIET=`, set
-            // only when given; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=` and
+            // `ROAM=`, set only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -8086,8 +8091,8 @@ mod cod4 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=` and `QUIET=`, set
-            // only when given; arms as `POSTS=`.
+            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=` and
+            // `ROAM=`, set only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -9560,15 +9565,24 @@ mod sd_roles {
         assert_eq!(run([400.0, 0.0, 0.0], true, false), None, "SIGHTS=0");
     }
 
+    /// The S&D arms parse as arms. `RETAKE=`, `PLANT=` and `PUSH=` are on
+    /// unless set (a new brain retakes, covers a plant and pushes), as is
+    /// `QUIET=`; `none` turns an on arm off on CoD2 and CoD4, and a
+    /// `PUSH=` part's `0` its part with `PUSH=` unset.
     #[test]
-    fn the_new_arms_parse_and_take_their_defaults() {
-        use super::{ARMS, FEATURES, KNOBS, parse_args};
+    fn the_sd_arms_parse_and_take_their_defaults() {
+        use super::{ARMS, FEATURES, KNOBS, MatchArms, parse_args};
+        use vcod_server::bots::Bot;
         let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
-        for k in ["RETAKE", "PLANT", "PUSH", "QUIET"] {
+        for (k, default) in [
+            ("RETAKE", "all"),
+            ("PLANT", "all"),
+            ("PUSH", "all"),
+            ("QUIET", "all"),
+        ] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
-            let on = if k == "QUIET" { "all" } else { "off" };
-            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == on), "{k}");
+            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == default), "{k}");
             for v in ["all", "none", "axis", "allies", "alt", "0", "1"] {
                 assert!(parse(&format!("{k}={v}")).is_ok(), "{k}={v}");
             }
@@ -9580,8 +9594,19 @@ mod sd_roles {
             assert!(!ARMS.contains(&k));
         }
         // On both sides, an arm keys no line.
-        let arms = super::MatchArms::read(|k| (k == "RETAKE").then(|| "all".into()));
+        let arms = MatchArms::read(|k| (k == "RETAKE").then(|| "all".into()));
         assert_eq!(arms.key(1, "axis", false, 1), "axis");
+        let flags = |b: &Bot| (b.retake, b.plant_watch, b.push, b.push_aim);
+        let mut b = std::collections::BTreeMap::from([(1, Bot::new("axis", true, 1))]);
+        assert_eq!(flags(&b[&1]), (true, true, true, true), "on by default");
+        MatchArms::read(|_| None).apply(b.iter_mut(), false, 1);
+        assert_eq!(flags(&b[&1]), (true, true, true, true), "on unless set");
+        let aim_off = MatchArms::read(|k| (k == "PUSH_AIM").then(|| "0".into()));
+        aim_off.apply(b.iter_mut(), false, 1);
+        assert_eq!(flags(&b[&1]), (true, true, true, false), "a part alone");
+        let none = |ks: &[&str]| MatchArms::read(|k| ks.contains(&k).then(|| "none".into()));
+        none(&["RETAKE", "PLANT", "PUSH"]).apply(b.iter_mut(), false, 1);
+        assert_eq!(flags(&b[&1]), (false, false, false, true));
     }
 
     /// A planted round whose deal found no bomb-line post counts once.

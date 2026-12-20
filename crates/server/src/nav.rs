@@ -77,6 +77,18 @@ pub use walk::{
     with_falls, with_rules, with_step,
 };
 
+/// A spot a roam is drawn toward ([`NavGraph::roam_from`]), and how hard:
+/// a node within [`PULL_RANGE`] of it scores `weight`, falling to 0 at the
+/// range.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pull {
+    pub at: Vec3,
+    pub weight: f32,
+}
+
+/// How far a [`Pull`] reaches, units.
+pub const PULL_RANGE: f32 = 1200.0;
+
 /// Every spawn point in an ents lump: the gametypes' `mp_*_spawn*` classes
 /// and `info_player_start`.
 pub fn spawn_points(entities: &str) -> Vec<[f32; 3]> {
