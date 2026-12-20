@@ -742,6 +742,9 @@ pub struct Bot {
     dry_ticks: u32,
     /// A `kill` for the driver to send as a client command, and why.
     kill: Option<Respawn>,
+    /// Where this life's last frag was thrown at and the thinks left
+    /// before it has surely gone off ([`Bot::own_frag_view`]).
+    own_frag: Option<([f32; 3], u32)>,
     /// A yell for the driver to send as a quick message (`yell`), and
     /// whether the body played last think and a round restart came since
     /// ([`Bot::rearm`]): the first think alive after either starts a
@@ -988,6 +991,7 @@ impl Bot {
             strand_ticks: 0,
             dry_ticks: 0,
             kill: None,
+            own_frag: None,
             yell: None,
             alive: false,
             round_start: true,
@@ -1467,6 +1471,40 @@ impl Bot {
     /// The tick's usercmd. The driver stamps `server_time` and pushes the
     /// cmd into the client's queue.
     pub(crate) fn think(&mut self, view: &BotView) -> UserCmd {
+        match self.own_frag_view(view) {
+            Some(v) => self.think_view(&v),
+            None => self.think_view(view),
+        }
+    }
+
+    /// `view` with this life's frag in the air ([`Self::own_frag`]) taken
+    /// as lying where it was thrown at, when no nearer frag is in the
+    /// view: the bot runs from it or waits for it as from a frag it sees
+    /// ([`BotView::frag_near`], [`BotView::frag_wait`]). A steep lob
+    /// stays over [`FLEE_HEIGHT`] for 2.5 s of its fuse, and CoD2 bots
+    /// that walked on to the spot they threw at took their own blast.
+    /// `None` when it changes nothing.
+    fn own_frag_view(&mut self, view: &BotView) -> Option<BotView> {
+        let (at, left) = self.own_frag?;
+        if left == 0 || view.dead || !view.playing {
+            self.own_frag = None;
+            return None;
+        }
+        self.own_frag = Some((at, left - 1));
+        let near = |reach| frag_near(view.origin.into(), [(at.into(), true)], |_| true, reach);
+        let frag_near = view.frag_near.or_else(|| near(FLEE_REACH));
+        let frag_wait = view.frag_wait.or_else(|| near(FLEE_WAIT));
+        if (frag_near, frag_wait) == (view.frag_near, view.frag_wait) {
+            return None;
+        }
+        Some(BotView {
+            frag_near,
+            frag_wait,
+            ..view.clone()
+        })
+    }
+
+    fn think_view(&mut self, view: &BotView) -> UserCmd {
         self.clock = self.clock.wrapping_add(1);
         // Read before any tracking moves the bot's state: the driver's
         // watch-wall probe read this state just ahead of the think.
@@ -2457,6 +2495,7 @@ mod tests {
             playing: true,
             grenade: Some(6),
             grenade_ready: true,
+            frag_put_back: true,
             stand_room: true,
             tops_out: false,
             on_ground: true,

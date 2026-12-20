@@ -42,6 +42,9 @@ pub(crate) const COOK_MOST_MS: i32 =
 /// where the probe looks for the burst.
 pub(crate) const COOK_MEAN_MS: i32 =
     ((COOK_TICKS + COOK_SPREAD / 2 - COOK_SPOON_AFTER) * FRAME_MS as u32) as i32;
+/// A frag let go is reckoned live this many thinks, 4 s, past a 3.5 s
+/// fuse: the thrower keeps off where it went.
+const OWN_FRAG_TICKS: u32 = 80;
 /// A turned-away throw is probed at a spot this far off along its yaw.
 const AWAY_REACH: f32 = 400.0;
 /// A release on a probed lob waits until the view is this near it in
@@ -499,11 +502,26 @@ impl Bot {
         // frag with no fuse running is put back, the switch cancelling the
         // pullback with the clip unspent (cod11-combat.md 1.14). One let go
         // anyway met the wall the probe saw and came back at the thrower.
-        let put_back = if pinned {
+        let mut put_back = if pinned {
             self.pin_wait > PIN_WAIT_TICKS
         } else {
             left <= 1 && !turning && (blocked || off) && !view.grenade_cooks
         };
+        // CoD2's and CoD4's frag has no putting back: the key let go throws
+        // it along the blocked line, and five CoD2 throwers in 48 matches
+        // took their own blast off the wall. It turns away, high, for one
+        // more wait, then goes whatever the lob.
+        if put_back && !pinned && !view.frag_put_back {
+            put_back = false;
+            if self.throw_away.is_none() {
+                let yaw = target.map_or(view.view[1], |at| aim_angles(view, at).1);
+                self.throw_away = Some(yaw + 180.0);
+                self.held_over = 0;
+                cmd.buttons = msg::BUTTON_ATTACK;
+                self.stage = Stage::Cook { left: 1, spoon };
+                return cmd;
+            }
+        }
         if put_back {
             self.end_throw();
             cmd.weapon = self.rifle;
@@ -526,6 +544,7 @@ impl Bot {
             if self.throw_at.is_some() && self.throw_at == self.retake_thrown {
                 self.retake_out = true;
             }
+            self.own_frag = self.throw_target(view).map(|at| (at, OWN_FRAG_TICKS));
             self.end_throw();
             // The release; the next stage walks the byte back to the rifle.
             self.throws += 1;
@@ -987,6 +1006,85 @@ mod tests {
             assert_eq!(cmd.weapon, if cooks { 6 } else { 10 }, "cooks {cooks}");
             assert_eq!(bot.throws(), u32::from(cooks), "cooks {cooks}");
         }
+    }
+
+    /// A CoD2 frag with no clear lob once the wait is out cannot be put
+    /// back: its key let go throws it. It turns round, high, away from the
+    /// blocked line, and goes there after one more wait.
+    #[test]
+    fn a_frag_with_no_putting_back_is_turned_away_not_let_go_blind() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.rifle = 10;
+        let mut v = view();
+        v.weapon = 6;
+        v.frag_put_back = false;
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: [300.0, 0.0, 40.0],
+            eye: [300.0, 0.0, 40.0],
+            velocity: [0.0; 3],
+            slow: 0,
+            beside: 0,
+        });
+        bot.stage = Stage::Cook { left: 1, spoon: 0 };
+        for tick in 0..AWAY_TICKS {
+            let cmd = bot.think(&v);
+            assert!(cmd.buttons & BUTTON_ATTACK != 0, "let go at {tick}");
+        }
+        let cmd = bot.think(&v);
+        assert!(cmd.buttons & BUTTON_ATTACK != 0, "let go blind");
+        assert_eq!(cmd.weapon, 6, "no putting back");
+        let away = bot.throw_away.expect("turned away");
+        assert!(yaw_diff(away, 0.0).abs() > 179.0, "away from the enemy: {away}");
+        let cmd = (0..=AWAY_TICKS)
+            .map(|_| bot.think(&v))
+            .find(|c| c.buttons & BUTTON_ATTACK == 0)
+            .expect("held for good");
+        assert_eq!(cmd.weapon, 6);
+        assert_eq!(bot.throws(), 1);
+    }
+
+    /// mp_toujane, seed 3: a bot lobbed a frag at the spot it lost an enemy
+    /// at, 460 off, then walked after the enemy along that line under the
+    /// frag, which hung over [`FLEE_HEIGHT`], and took its blast. Until it
+    /// has gone off the bot runs from where it threw, and a goal past it
+    /// waits.
+    #[test]
+    fn a_thrower_keeps_off_where_its_frag_went() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.rifle = 10;
+        let mut v = view();
+        v.weapon = 6;
+        v.lob = Some([-80.0, 0.0]);
+        v.view = [-80.0, 0.0, 0.0];
+        let at = [460.0, 0.0, 40.0];
+        bot.throw_at = Some(at);
+        bot.throw_for = ThrowFor::Spot;
+        bot.stage = Stage::Cook { left: 1, spoon: 0 };
+        let cmd = bot.think(&v);
+        assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "let go");
+        assert_eq!(bot.throws(), 1);
+        v.weapon = 10;
+        v.lob = None;
+        v.view = [0.0, 0.0, 0.0];
+        bot.think(&v);
+        assert!(matches!(bot.stage, Stage::Wander));
+        // A goal past it, the frag between: the bot stands short of it.
+        bot.forced = Some([900.0, 0.0, 64.0]);
+        v.origin = [460.0 - FLEE_WAIT + 20.0, 0.0, 64.0];
+        let w = bot.own_frag_view(&v).expect("the frag ahead");
+        assert_eq!((w.frag_near, w.frag_wait), (None, Some(at)));
+        assert_eq!(bot.goal(&w), Goal::Hold);
+        // Inside the reach it runs from it, back along the line.
+        bot.forced = None;
+        v.origin = [460.0 - FLEE_REACH + 20.0, 0.0, 64.0];
+        let cmd = bot.think(&v);
+        assert!(cmd.forward < 0, "runs from it: {}", cmd.forward);
+        // Gone off by now: nothing more of it.
+        for _ in 0..OWN_FRAG_TICKS {
+            bot.think(&v);
+        }
+        assert!(bot.own_frag_view(&v).is_none());
     }
 
     /// mp_cassino on UO, seed 1: the tick a throw started sent null angles,

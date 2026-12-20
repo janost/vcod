@@ -692,6 +692,7 @@ impl Server {
                 .and_then(|g| weapons.get(g as usize))
                 .is_some_and(|d| d.cook_off_hold),
             grenade_ready: sim.ps.grenade_time_left_ms > 0 && sim.ps.weapon_delay_ms <= 1,
+            frag_put_back: true,
             frag_near: frag_near(crate::bots::FLEE_REACH),
             frag_wait: frag_near(crate::bots::FLEE_WAIT),
             wrecks: if sim.seat.is_none() {
