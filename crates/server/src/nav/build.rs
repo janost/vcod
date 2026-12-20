@@ -769,7 +769,12 @@ impl NavGraph {
     /// don't already reach, is run at from a standstill with a jump at the
     /// lip ([`Gait::Leap`]). A ladder's head is no foot: a body comes to
     /// rest there where the climb tips it over, a few units off the spot
-    /// the leap would be proved from (mp_ship's hold ladder).
+    /// the leap would be proved from (mp_ship's hold ladder). Each leap's
+    /// top is run back at its foot the same way where three edges don't
+    /// already join them: UO mp_berlin's ledge at (-3361, 2838, 671), a
+    /// leap up over a low wall from (-3456, 2837, 651), had no way down
+    /// but past a tank's parking spot, and bots that leapt on while a tank
+    /// stood there were penned until it moved.
     pub(super) fn link_leaps(&mut self, world: &CollisionWorld) {
         use vcod_common::pmove::{JUMP_HEIGHT, STEPSIZE};
         let mut heads: HashSet<u32> = HashSet::new();
@@ -807,7 +812,18 @@ impl NavGraph {
                 }
             }
         }
-        let walked = par_map(&jobs, |&(a, b)| {
+        let up = self.leap_jobs(world, &jobs);
+        let back: Vec<(u32, u32)> = (up.into_iter())
+            .filter(|&(a, b)| !heads.contains(&b) && !self.within(b, 3).contains(&a))
+            .map(|(a, b)| (b, a))
+            .collect();
+        self.leap_jobs(world, &back);
+    }
+
+    /// Links each `(a, b)` of `jobs` whose standing-start leap from `a`
+    /// arrives at `b`, as [`Self::link_leaps`] does, and returns those.
+    fn leap_jobs(&mut self, world: &CollisionWorld, jobs: &[(u32, u32)]) -> Vec<(u32, u32)> {
+        let walked = par_map(jobs, |&(a, b)| {
             let to = self.nodes[b as usize];
             let from = self.nodes[a as usize];
             matches!(
@@ -815,6 +831,7 @@ impl NavGraph {
                 Walked::Arrived(..)
             )
         });
+        let mut linked = Vec::new();
         for (&(a, b), ok) in jobs.iter().zip(walked) {
             if ok && !self.linked(a, b) {
                 self.edges[a as usize].push(Edge {
@@ -822,8 +839,10 @@ impl NavGraph {
                     leap: true,
                     ..Edge::to(b)
                 });
+                linked.push((a, b));
             }
         }
+        linked
     }
 
     /// Drops every jump edge up more than a step, not a leap or a crouched
