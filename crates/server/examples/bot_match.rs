@@ -190,7 +190,9 @@
 //! deaths D` (`dom`, `hq`, `koth`; then a `zone captures X wait W` line
 //! a team: its captures and the live-zone ticks it waited for them, each
 //! from the zone last not being its own), `ctf carry C of T captures X home H
-//! deaths D`, `sab plants P blown B defuses X carrier-deaths Q deaths D`
+//! deaths D` (then a `ctf drops D picked P wait W` line a team: its carries
+//! ended short of a capture, those picked up again before the flag went
+//! home, and the ticks the flag lay out before each), `sab plants P blown B defuses X carrier-deaths Q deaths D`
 //! and `bas breached B killed K plants P defuses X deaths D`.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -3929,6 +3931,14 @@ struct ObjHeld {
     captures: [u32; 2],
     carried: [bool; 2],
     scores: [i32; 2],
+    /// `ctf`: each team's carries of the other flag that ended short of a
+    /// capture, those it picked up again before the flag went home, and
+    /// the ticks the flag lay out before each pickup; the drop under way
+    /// (`None` without).
+    drops: [u32; 2],
+    repicks: [u32; 2],
+    repick_wait: [u64; 2],
+    dropped: [Option<u64>; 2],
     /// `sab` and `bas`, by the team that did it: plants, those that blew,
     /// defuses, bases breached and killed, and `sab` carriers killed
     /// while carrying (by the carrier's team).
@@ -3966,10 +3976,24 @@ impl ObjHeld {
             }
             // A capture: the score rose on a tick whose last tick carried.
             for t in 0..2 {
-                if scores[t] > self.scores[t] && self.carried[t] {
+                let (was, flag) = (self.carried[t], p.flags[1 - t]);
+                let captured = scores[t] > self.scores[t] && was;
+                if captured {
                     self.captures[t] += 1;
                 }
-                self.carried[t] = p.flags[1 - t].0.is_some();
+                self.carried[t] = flag.0.is_some();
+                if was && !self.carried[t] && !captured {
+                    self.drops[t] += 1;
+                    self.dropped[t] = Some(1);
+                } else if let Some(w) = self.dropped[t] {
+                    self.dropped[t] = if self.carried[t] {
+                        self.repicks[t] += 1;
+                        self.repick_wait[t] += w;
+                        None
+                    } else {
+                        (!flag.1).then_some(w + 1)
+                    };
+                }
                 self.carry[t] += u64::from(self.carried[t]);
                 self.home[t] += u64::from(p.flags[t].1);
             }
@@ -4046,6 +4070,7 @@ impl ObjHeld {
         self.sab = None;
         self.bases.clear();
         self.carried = [false; 2];
+        self.dropped = [None; 2];
         self.zone_since.clear();
     }
 }
@@ -4108,7 +4133,7 @@ impl Respawn {
     }
 
     /// Each team's line, `key` naming its tally key; the zone modes add
-    /// each team's captures after them.
+    /// each team's captures after them, `ctf` each team's drops.
     fn lines(&self, map: &str, seed: u64, key: impl Fn(&str) -> String) -> Vec<String> {
         let (r, o) = (&self.roam, &self.obj);
         let mut out: Vec<String> = ["axis", "allies"]
@@ -4153,6 +4178,17 @@ impl Respawn {
                     key(team),
                     o.zone_caps[t],
                     o.zone_wait[t]
+                ));
+            }
+        }
+        if self.gametype == "ctf" {
+            for (t, team) in ["axis", "allies"].into_iter().enumerate() {
+                out.push(format!(
+                    "{map} seed {seed} {}: ctf drops {} picked {} wait {}",
+                    key(team),
+                    o.drops[t],
+                    o.repicks[t],
+                    o.repick_wait[t]
                 ));
             }
         }
@@ -10259,6 +10295,43 @@ mod respawn {
         h.step(Some(&flags((None, true), (None, true))), None, &[], [1, 1]);
         assert_eq!(h.captures, [1, 0]);
         assert_eq!((h.carry, h.home, h.ticks), ([2, 0], [5, 3], 5));
+        assert_eq!(h.drops, [0, 0]);
+    }
+
+    #[test]
+    fn a_dropped_flag_picked_up_again_counts_its_wait() {
+        let mut h = ObjHeld::default();
+        let allied_flag = |f: (Option<usize>, bool)| ObjProbe {
+            flags: [(None, true), f],
+            ..Default::default()
+        };
+        let mut run = |h: &mut ObjHeld, f, n: usize| {
+            for _ in 0..n {
+                h.step(Some(&allied_flag(f)), None, &[], [0, 0]);
+            }
+        };
+        // Axis slot 1 carries and falls; slot 2 picks it up 3 ticks later.
+        run(&mut h, (Some(1), false), 2);
+        run(&mut h, (None, false), 3);
+        run(&mut h, (Some(2), false), 1);
+        assert_eq!(
+            (h.drops, h.repicks, h.repick_wait),
+            ([1, 0], [1, 0], [3, 0])
+        );
+        // Dropped again and returned home: a drop with no pickup, and the
+        // carry from home after it is no pickup either.
+        run(&mut h, (None, false), 4);
+        run(&mut h, (None, true), 2);
+        run(&mut h, (Some(1), false), 1);
+        assert_eq!(
+            (h.drops, h.repicks, h.repick_wait),
+            ([2, 0], [1, 0], [3, 0])
+        );
+        // A new level drops the wait under way.
+        run(&mut h, (None, false), 1);
+        h.restart();
+        run(&mut h, (Some(1), false), 1);
+        assert_eq!((h.drops, h.repicks), ([3, 0], [1, 0]));
     }
 
     #[test]
@@ -10385,9 +10458,16 @@ mod respawn {
         r.obj.ticks = 600;
         r.obj.captures = [1, 0];
         r.obj.home = [550, 400];
+        r.obj.drops = [3, 0];
+        r.obj.repicks = [2, 0];
+        r.obj.repick_wait = [45, 0];
         assert_eq!(
-            lines(&r)[1],
-            "mp_x seed 3 allies: ctf carry 10 of 600 captures 0 home 400 deaths 0"
+            lines(&r)[1..],
+            [
+                "mp_x seed 3 allies: ctf carry 10 of 600 captures 0 home 400 deaths 0",
+                "mp_x seed 3 axis: ctf drops 3 picked 2 wait 45",
+                "mp_x seed 3 allies: ctf drops 0 picked 0 wait 0",
+            ]
         );
         let mut r = Respawn::new("sab").unwrap();
         r.obj.plants = [2, 1];
