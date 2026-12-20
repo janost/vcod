@@ -481,8 +481,9 @@ pub struct Bot {
     pub hq_take: bool,
     /// In `dom` (not CoD4 `koth`), dealt a part by its side's takers' deal:
     /// two take each flag the side does not hold, two hold far posts round
-    /// each it holds, and the rest play as before ([`BotView::take_part`]).
-    /// A `bot_match` arm, off by default.
+    /// each it holds (with none held, round the open flag nearest the
+    /// side), and the rest play as before ([`BotView::take_part`]). A
+    /// `bot_match` arm, off by default.
     pub dom_take: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.

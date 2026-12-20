@@ -17,6 +17,7 @@ pub(crate) const DOM_TAKERS: u8 = 2;
 /// The most posts round one `dom` point; the side's bots past the takers
 /// and the posts occupy as before.
 pub(crate) const DOM_POST_CAP: u8 = 2;
+const _: () = assert!(DOM_POST_CAP > 0);
 /// The least and most a bot waits after its part changes before it plays
 /// the new one, ms ([`delay`]).
 pub(crate) const TAKE_DELAY_MS: (i32, i32) = (200, 1000);
@@ -25,12 +26,16 @@ const TAKE_SALT: u32 = 0x7461_6b65;
 
 /// What a side's mode asks this tick: per objective its index, point and
 /// takers, in the order they are filled, and the points the others hold far
-/// posts round (none: the others play as before). Uncapped, each other bot
-/// takes `posts[rank % len]`; capped, the others in rank order fill each
-/// point in turn up to `post_cap`, and those left over play as before.
+/// posts round, the first `urgent` of them filled first (none: the others
+/// play as before). Uncapped (`hq`'s one point), every other bot takes the
+/// first. Capped, a post is kept while its point is still wanted and under
+/// `post_cap`, and the vacancies are filled by rank, the urgent points to
+/// the cap first, then the rest round-robin; those left over play as
+/// before.
 pub(crate) struct Want {
     pub objectives: Vec<(usize, [f32; 3], u8)>,
     pub posts: Vec<[f32; 3]>,
+    pub urgent: usize,
     pub post_cap: Option<u8>,
 }
 
@@ -67,6 +72,7 @@ pub(crate) fn want_hq(view: &BotView) -> Option<Want> {
     Some(Want {
         objectives: vec![(0, at, HQ_TAKERS)],
         posts: vec![at],
+        urgent: 0,
         post_cap: None,
     })
 }
@@ -90,6 +96,7 @@ pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]]) -> Option<Want> {
     open.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let first = open.first()?.1;
     let held = |losing: bool| (d.flags.iter()).filter(move |f| f.ours && f.losing == losing);
+    let urgent = held(true).count();
     let mut posts: Vec<[f32; 3]> = held(true)
         .chain(held(false))
         .map(|f| f.site.stand)
@@ -102,6 +109,7 @@ pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]]) -> Option<Want> {
             .map(|&(_, i)| (i, d.flags[i].site.stand, DOM_TAKERS))
             .collect(),
         posts,
+        urgent,
         post_cap: Some(DOM_POST_CAP),
     })
 }
@@ -280,12 +288,44 @@ fn deal_side(
     // The others, in rank order (slot on ties), to the posts.
     let mut others: Vec<usize> = (0..parts.len()).filter(|&j| parts[j].1.is_none()).collect();
     others.sort_by_key(|&j| (bots[j].2, bots[j].0));
-    for (n, &j) in others.iter().enumerate() {
-        let at = match want.post_cap {
-            None => (!want.posts.is_empty()).then(|| want.posts[bots[j].2 % want.posts.len()]),
-            Some(cap) => want.posts.get(n / cap.max(1) as usize).copied(),
-        };
-        parts[j].1 = at.map(TakePart::Post);
+    match want.post_cap {
+        None => {
+            for &j in &others {
+                parts[j].1 = want.posts.first().copied().map(TakePart::Post);
+            }
+        }
+        Some(cap) => {
+            let mut held = vec![0u8; want.posts.len()];
+            // A post still wanted and under the cap is kept.
+            others.retain(|&j| {
+                let kept = (old.iter().find(|d| d.slot == bots[j].0))
+                    .and_then(|d| match d.part {
+                        TakePart::Post(at) => want.posts.iter().position(|p| *p == at),
+                        TakePart::Taker(_) => None,
+                    })
+                    .filter(|&p| held[p] < cap);
+                if let Some(p) = kept {
+                    held[p] += 1;
+                    parts[j].1 = Some(TakePart::Post(want.posts[p]));
+                }
+                kept.is_none()
+            });
+            // The vacancies by rank: the urgent points to the cap first,
+            // then the rest a level at a time.
+            let mut free = others.into_iter();
+            let urgent = want.urgent.min(want.posts.len());
+            'fill: for points in [0..urgent, urgent..want.posts.len()] {
+                for level in 1..=cap {
+                    for p in points.clone() {
+                        if held[p] < level {
+                            let Some(j) = free.next() else { break 'fill };
+                            held[p] += 1;
+                            parts[j].1 = Some(TakePart::Post(want.posts[p]));
+                        }
+                    }
+                }
+            }
+        }
     }
     for (slot, part) in parts {
         let was = old.iter().find(|d| d.slot == slot);
@@ -459,6 +499,7 @@ mod tests {
         let want = Want {
             objectives: vec![(0, RADIO, 3)],
             posts: vec![RADIO],
+            urgent: 0,
             post_cap: None,
         };
         let mut k = Takers::default();
@@ -691,7 +732,8 @@ mod tests {
                 (5, post(0))
             ]
         );
-        // Not losing any more: the held flags in turn, by rank.
+        // Not losing any more: each keeps its post, still wanted and
+        // under the cap.
         set_flags(&mut views, &[HELD, HELD, OPEN]);
         let t = 2000;
         tick(&mut kept, t, &mut views, &teams);
@@ -700,9 +742,57 @@ mod tests {
             vec![
                 (1, taker(2)),
                 (2, taker(2)),
+                (3, post(1)),
+                (4, post(1)),
+                (5, post(0))
+            ]
+        );
+    }
+
+    #[test]
+    fn two_posters_with_two_held_flags_go_one_to_each() {
+        let (mut views, teams) = dom_side(&[2000.0, 2050.0, 100.0, 200.0], &[HELD, HELD, OPEN]);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![(1, taker(2)), (2, taker(2)), (3, post(0)), (4, post(1))]
+        );
+    }
+
+    #[test]
+    fn a_death_below_a_poster_leaves_its_post() {
+        let xs = [2000.0, 2050.0, 100.0, 200.0, 300.0, 400.0, 500.0];
+        let (mut views, teams) = dom_side(&xs, &[HELD, HELD, OPEN]);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![
+                (1, taker(2)),
+                (2, taker(2)),
                 (3, post(0)),
-                (4, post(0)),
-                (5, post(1))
+                (4, post(1)),
+                (5, post(0)),
+                (6, post(1)),
+                (7, None)
+            ]
+        );
+        // Slot 3, the lowest-ranked poster, dies: the others keep their
+        // posts and slot 7 fills its place.
+        views[2].1.dead = true;
+        let t = 2000;
+        tick(&mut kept, t, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, t + LATE, &mut views, &teams),
+            vec![
+                (1, taker(2)),
+                (2, taker(2)),
+                (3, None),
+                (4, post(1)),
+                (5, post(0)),
+                (6, post(1)),
+                (7, post(0))
             ]
         );
     }
@@ -783,10 +873,10 @@ mod tests {
     }
 
     #[test]
-    fn extras_past_the_capped_posts_occupy_as_today() {
+    fn extras_past_the_capped_posts_get_no_part() {
         // Two held, two open, ten bots: four take, two cover each held
-        // flag, and the two highest ranks have no part, so they occupy an
-        // open flag by rank as today.
+        // flag, and the two highest ranks have no part (`uo.rs` then picks
+        // an open flag by rank as before).
         let flags = [HELD, HELD, OPEN, OPEN];
         let xs = [
             0.0, 50.0, 100.0, 150.0, 1000.0, 1050.0, 2000.0, 2050.0, 3000.0, 3050.0,
@@ -798,8 +888,8 @@ mod tests {
             tick(&mut kept, LATE, &mut views, &teams),
             vec![
                 (1, post(0)),
-                (2, post(0)),
-                (3, post(1)),
+                (2, post(1)),
+                (3, post(0)),
                 (4, post(1)),
                 (5, None),
                 (6, None),
