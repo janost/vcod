@@ -280,6 +280,19 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   gave up the edge under way: a cover hold twice made the one jump out of
   mp_ship's pocket at (5660, -335, 204) dead, and a fight holding its ground gave up one edge every 24
   ticks, 80% of all give-ups on `ship4`.
+- A body on the last point of a walked-out plan has arrived
+  (`Bot::at_goal`): the stall circle restarts there. Its keys jiggle it a
+  few units about the point, which read as stuck, and on mp_ship's crow's
+  nest head the spell's random heading walked it down the hatch. The drop
+  probe there missed the hatch: it feels each octant along its centre
+  line only, where the standing capsule rides the plate's edge across the
+  hatch, and the heading drawn 10 degrees off that line fell through.
+- A climber holds under a still body over its rungs
+  (`Follower::under_hold`), but not under one standing on the ladder's
+  head: that is the bot waiting aside for it (`Follower::ladder_yield`).
+  Each waited on the other until the hold (`RISING_TICKS`) and the wait
+  (`YIELD_HUNG`) ran out on the same tick, and the waiter backed down
+  mp_ship's crow's nest hatch onto the climber and fell to the deck.
 - A point goal nearer a live frag than the bot, with the frag past the
   flight's `FLEE_REACH` but within `FLEE_WAIT`, waits for it to go off
   (`Bot::frag_ahead`), and the body stands for it
