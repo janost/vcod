@@ -1692,7 +1692,9 @@ mod tests {
     /// UO mp_berlin's ledge at 671 west of a tank's parking spot: a low
     /// wall stands between it and the floor at 651 to the west. A leap
     /// from the floor gets on; a walk off it meets the wall, and the leap
-    /// back lands. Both leaps are linked.
+    /// back lands. Both leaps are linked, but no leap back where two walked
+    /// edges (by a node far off and above) already take the ledge to the
+    /// floor.
     #[test]
     fn a_leap_onto_berlins_ledge_is_linked_back_down() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1708,15 +1710,23 @@ mod tests {
             let down = |gait| walk_as(w, ledge, floor.truncate(), Some(floor.z), gait);
             assert!(!matches!(down(Gait::Forward), Walked::Arrived(..)));
             // On the map's own pitch, the ledge two columns from the floor.
-            let mut g = NavGraph::from_parts(vec![floor, ledge], vec![vec![], vec![]]);
-            g.spacing = 48.0;
-            g.columns.clear();
-            for (n, &p) in [floor, ledge].iter().enumerate() {
-                g.columns.entry(g.column(p)).or_default().push(n as u32);
-            }
-            g.link_leaps(w);
+            let linked = |edges: Vec<Vec<u32>>| {
+                let nodes = vec![floor, ledge, Vec3::new(0.0, 0.0, 1000.0)];
+                let mut g = NavGraph::from_parts(nodes.clone(), edges);
+                g.spacing = 48.0;
+                g.columns.clear();
+                for (n, &p) in nodes.iter().enumerate() {
+                    g.columns.entry(g.column(p)).or_default().push(n as u32);
+                }
+                g.link_leaps(w);
+                g
+            };
+            let g = linked(vec![vec![], vec![], vec![]]);
             assert!(g.has(0, 1, |k| k.leap), "{:?}", g.edges);
             assert!(g.has(1, 0, |k| k.leap), "{:?}", g.edges);
+            let g = linked(vec![vec![], vec![2], vec![0]]);
+            assert!(g.has(0, 1, |k| k.leap), "{:?}", g.edges);
+            assert!(!g.linked(1, 0), "{:?}", g.edges);
         });
     }
 

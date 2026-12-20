@@ -770,11 +770,8 @@ impl NavGraph {
     /// lip ([`Gait::Leap`]). A ladder's head is no foot: a body comes to
     /// rest there where the climb tips it over, a few units off the spot
     /// the leap would be proved from (mp_ship's hold ladder). Each leap's
-    /// top is run back at its foot the same way where three edges don't
-    /// already join them: UO mp_berlin's ledge at (-3361, 2838, 671), a
-    /// leap up over a low wall from (-3456, 2837, 651), had no way down
-    /// but past a tank's parking spot, and bots that leapt on while a tank
-    /// stood there were penned until it moved.
+    /// top is run back at its foot the same way where three edges of the
+    /// graph before the leaps don't already join them (traps.md, Bots).
     pub(super) fn link_leaps(&mut self, world: &CollisionWorld) {
         use vcod_common::pmove::{JUMP_HEIGHT, STEPSIZE};
         let mut heads: HashSet<u32> = HashSet::new();
@@ -812,17 +809,26 @@ impl NavGraph {
                 }
             }
         }
-        let up = self.leap_jobs(world, &jobs);
-        let back: Vec<(u32, u32)> = (up.into_iter())
-            .filter(|&(a, b)| !heads.contains(&b) && !self.within(b, 3).contains(&a))
-            .map(|(a, b)| (b, a))
+        let up = self.leaps(world, &jobs);
+        let back: Vec<(u32, u32)> = (up.iter())
+            .filter(|&&(a, b)| !heads.contains(&b) && !self.within(b, 3).contains(&a))
+            .map(|&(a, b)| (b, a))
             .collect();
-        self.leap_jobs(world, &back);
+        let down = self.leaps(world, &back);
+        for (a, b) in up.into_iter().chain(down) {
+            if !self.linked(a, b) {
+                self.edges[a as usize].push(Edge {
+                    jump: true,
+                    leap: true,
+                    ..Edge::to(b)
+                });
+            }
+        }
     }
 
-    /// Links each `(a, b)` of `jobs` whose standing-start leap from `a`
-    /// arrives at `b`, as [`Self::link_leaps`] does, and returns those.
-    fn leap_jobs(&mut self, world: &CollisionWorld, jobs: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    /// The `(a, b)` of `jobs`, up or down, whose standing-start leap from
+    /// `a` arrives at `b` ([`Self::link_leaps`]).
+    fn leaps(&self, world: &CollisionWorld, jobs: &[(u32, u32)]) -> Vec<(u32, u32)> {
         let walked = par_map(jobs, |&(a, b)| {
             let to = self.nodes[b as usize];
             let from = self.nodes[a as usize];
@@ -831,18 +837,9 @@ impl NavGraph {
                 Walked::Arrived(..)
             )
         });
-        let mut linked = Vec::new();
-        for (&(a, b), ok) in jobs.iter().zip(walked) {
-            if ok && !self.linked(a, b) {
-                self.edges[a as usize].push(Edge {
-                    jump: true,
-                    leap: true,
-                    ..Edge::to(b)
-                });
-                linked.push((a, b));
-            }
-        }
-        linked
+        (jobs.iter().zip(walked))
+            .filter_map(|(&j, ok)| ok.then_some(j))
+            .collect()
     }
 
     /// Drops every jump edge up more than a step, not a leap or a crouched
