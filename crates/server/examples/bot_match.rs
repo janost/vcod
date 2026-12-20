@@ -51,13 +51,16 @@
 //! `AXIS_SKILL=` / `ALLIES_SKILL=` add the bots per side at those
 //! `vc_bot_skill` levels, half each (dm: `SKILLS=a,b,...`, one bot per
 //! entry); without them `BOTS` join by balance at `vc_bot_skill`. An arm
-//! (`COVER=` to `QUIET=`) takes `all`, `none`, `axis`, `allies` or `alt`
+//! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=` and `QUIET=` turn on rules
-//! that are off by default; `POSTS=`, `DUCK=`, `PATROL=`, `STEPS=`,
-//! `FOLLOW=`, `RETAKE=`, `PLANT=` and `PUSH=` are on unless set to `none`
-//! (`FOLLOW=` is off on CoD4 unless set). `PUSH=`'s parts
+//! allies'. `ESCORT=` to `NEAROUT=` and `EYES=` turn on rules that are
+//! off by default; `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=`,
+//! `SABTAKE=` and `BASTAKE=` are declared for the respawn modes' rules
+//! and turn nothing on yet, but key the lines as any arm does; `POSTS=`,
+//! `DUCK=`, `PATROL=`, `STEPS=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`
+//! and `PUSH=` are on unless set to `none` (`FOLLOW=` is off on CoD4
+//! unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
 //! alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
 //! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
@@ -173,6 +176,17 @@
 //! planted-alive` (the defending key), and under `SIGHTS` an `sd
 //! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
 //! brain's `why` or its quiet stretch (`sd step-*`) need `LOCKSTEP` on.
+//!
+//! The respawn modes print one line a team ([`Respawn`]), keyed as the
+//! `sd` lines on CoD2 and CoD4 and, on CoD1 and UO, by the looker's arm
+//! with one one-sided, else by team:
+//! `tdm ticks T roam R first-contact F deaths D` (`tdm`, `war`: playing
+//! bot-ticks, those whose brain state reads `roam`, the median ms from a
+//! spawn to the first tick fighting; the brain's state is read on these
+//! gametypes whatever `LOCKSTEP` says), `zone held H of Z takers K of T
+//! deaths D` (`dom`, `hq`, `koth`), `ctf carry C of T captures X home H
+//! deaths D`, `sab plants P blown B defuses X carrier-deaths Q deaths D`
+//! and `bas breached B killed K plants P defuses X deaths D`.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -450,9 +464,45 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ),
     (
         "QUIET",
+        "all",
+        Kind::Arm,
+        "S&D attackers crouch the last stretch to a site, with no step sound",
+    ),
+    (
+        "ROAM",
         "off",
         Kind::Arm,
-        "S&D attackers crouch the last stretch to a site, with no step sound; off unless set",
+        "tdm and war: the roam scored by the threat board; off unless set",
+    ),
+    (
+        "HQTAKE",
+        "off",
+        Kind::Arm,
+        "hq and koth: takers dealt to the radio; off unless set",
+    ),
+    (
+        "DOMTAKE",
+        "off",
+        Kind::Arm,
+        "dom: takers dealt to the flags; off unless set",
+    ),
+    (
+        "CTFTAKE",
+        "off",
+        Kind::Arm,
+        "ctf: takers dealt to the other flag; off unless set",
+    ),
+    (
+        "SABTAKE",
+        "off",
+        Kind::Arm,
+        "CoD4 sab: takers dealt to the bomb and the site; off unless set",
+    ),
+    (
+        "BASTAKE",
+        "off",
+        Kind::Arm,
+        "UO bas: takers dealt to the other side's bases; off unless set",
     ),
     (
         "PUSH_ENTRY",
@@ -858,21 +908,22 @@ struct Opts {
     /// cover, retreat, team play, awareness, footwork, wariness, squad,
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
     /// route, hold, sprint, watch, close, nearout, posts, duck, patrol,
-    /// steps, eyes, follow, retake, plant, push, quiet.
-    arms: [Arm; 32],
+    /// steps, eyes, follow, retake, plant, push, quiet, roam, hqtake,
+    /// domtake, ctftake, sabtake, bastake.
+    arms: [Arm; 38],
 }
 
-const FEATURES: [&str; 32] = [
+const FEATURES: [&str; 38] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
     "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes", "follow", "retake",
-    "plant", "push", "quiet",
+    "plant", "push", "quiet", "roam", "hqtake", "domtake", "ctftake", "sabtake", "bastake",
 ];
-const ARMS: [&str; 32] = [
+const ARMS: [&str; 38] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
     "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES", "FOLLOW", "RETAKE",
-    "PLANT", "PUSH", "QUIET",
+    "PLANT", "PUSH", "QUIET", "ROAM", "HQTAKE", "DOMTAKE", "CTFTAKE", "SABTAKE", "BASTAKE",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -894,6 +945,17 @@ impl Opts {
     /// The one-sided features on for `team`, the arm its tallies land in.
     fn arm(&self, team: &str, seed: u64) -> String {
         arm_key(FEATURES.into_iter().zip(self.arms), team, seed)
+    }
+
+    /// A [`Respawn`] line's key: [`Self::arm`] with an arm one-sided, else
+    /// the team, as [`MatchArms::key`], so a run with no arm keeps its
+    /// teams apart.
+    fn team_key(&self, team: &str, seed: u64) -> String {
+        if self.arms.iter().any(|a| a.one_sided()) {
+            self.arm(team, seed)
+        } else {
+            team.into()
+        }
     }
 }
 
@@ -1221,9 +1283,9 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `EYES=` and `QUIET=` are off by default, `RETAKE=`, `PLANT=`
-/// and `PUSH=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them through
-/// its test hooks.
+/// and CoD4. `EYES=` is off by default, `QUIET=`, `RETAKE=`, `PLANT=` and
+/// `PUSH=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them through its
+/// test hooks.
 const OFF_ARMS: [(&str, SetFlag); 6] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
@@ -2092,26 +2154,11 @@ struct SdCounts {
 }
 
 /// `sd step-free`: sets of `StepSrc::TERMS` a gate could drop together.
-const STEP_LEVERS: [(&str, &[&str]); 5] = [
-    ("owner", &["carrier", "seen", "loud"]),
-    ("owner-calm", &["carrier", "seen", "loud", "after-fight"]),
-    (
-        "owner-site",
-        &["carrier", "seen", "loud", "no-site", "other-site"],
-    ),
+const STEP_LEVERS: [(&str, &[&str]); 2] = [
     ("fight", &["fight", "after-fight"]),
     (
         "no-fight",
-        &[
-            "no-site",
-            "other-site",
-            "objective",
-            "carrier",
-            "after-fight",
-            "seen",
-            "loud",
-            "deaf",
-        ],
+        &["far", "objective", "after-fight", "loud", "deaf"],
     ),
 ];
 
@@ -3679,6 +3726,8 @@ struct Match {
     sprint: Sprint,
     /// `sd`'s round measures by role.
     sd: Option<SdRoles>,
+    /// The respawn modes' lines.
+    respawn: Option<Respawn>,
     dm: bool,
     digest: Option<Digest>,
 }
@@ -3739,14 +3788,319 @@ impl Rounds {
     }
 }
 
+/// A per-team pair's index: axis 0, allies 1.
+fn team_index(team: &str) -> Option<usize> {
+    match team {
+        "axis" => Some(0),
+        "allies" => Some(1),
+        _ => None,
+    }
+}
+
+/// [`team_index`] of a script team number.
+fn team_number_index(team: i32) -> Option<usize> {
+    match team {
+        vcod_server::game::script::TEAM_AXIS => Some(0),
+        vcod_server::game::script::TEAM_ALLIES => Some(1),
+        _ => None,
+    }
+}
+
+/// One bot's tick for the respawn tallies: its team ([`team_index`]),
+/// whether it plays, and its brain state (`Bot::why`).
+struct RespawnBot {
+    slot: usize,
+    team: usize,
+    playing: bool,
+    why: &'static str,
+}
+
+/// `tdm` and `war`, per team: the playing bot-ticks, those whose brain
+/// state reads `roam` (the idle-roam share), and per life with contact
+/// the ms from its first playing tick to its first with the state
+/// `enemy`.
+#[derive(Default, Clone)]
+struct RoamTally {
+    ticks: [u64; 2],
+    roam: [u64; 2],
+    contact_ms: [Vec<u32>; 2],
+    /// Each playing bot's life: its first tick, `None` once it had contact.
+    lives: HashMap<usize, Option<usize>>,
+}
+
+impl RoamTally {
+    fn step(&mut self, tick: usize, bots: &[RespawnBot]) {
+        (self.lives).retain(|s, _| bots.iter().any(|b| b.slot == *s && b.playing));
+        for b in bots.iter().filter(|b| b.playing) {
+            self.ticks[b.team] += 1;
+            self.roam[b.team] += u64::from(b.why == "roam");
+            let life = self.lives.entry(b.slot).or_insert(Some(tick));
+            if b.why.starts_with("enemy")
+                && let Some(from) = life.take()
+            {
+                self.contact_ms[b.team].push(((tick - from) as u64 * TICK_MS) as u32);
+            }
+        }
+    }
+
+    /// The team's median first contact, ms; `-` with none.
+    fn first_contact(&self, team: usize) -> String {
+        match self.contact_ms[team].as_slice() {
+            [] => "-".into(),
+            v => median(v).to_string(),
+        }
+    }
+}
+
+/// CoD4 `sab`'s bomb as one tick holds it: its carrier, the team that
+/// planted it ([`team_index`]), and whether its timer ran out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct SabState {
+    carrier: Option<usize>,
+    planted_by: Option<usize>,
+    exploded: bool,
+}
+
+impl SabState {
+    fn of(g: &vcod_server::game::cod4::bot_feed::BombGame) -> SabState {
+        SabState {
+            carrier: g.carrier,
+            planted_by: g.planted.and_then(|p| team_number_index(p.by)),
+            exploded: g.exploded,
+        }
+    }
+}
+
+/// The objective modes' tallies off [`vcod_server::bots::ObjProbe`] (and
+/// [`SabState`]) each tick, per team ([`team_index`]).
+#[derive(Default, Clone)]
+struct ObjHeld {
+    /// Ticks stepped.
+    ticks: u64,
+    /// `dom`, `hq`, `koth`: live-zone ticks, those each team owned; the
+    /// playing bot-ticks and those dealt a taker.
+    up: u64,
+    held: [u64; 2],
+    playing: [u64; 2],
+    taker: [u64; 2],
+    /// `ctf`: ticks a team's player carries the other flag, ticks its own
+    /// flag is home, its captures; and last tick's carries and scores.
+    carry: [u64; 2],
+    home: [u64; 2],
+    captures: [u32; 2],
+    carried: [bool; 2],
+    scores: [i32; 2],
+    /// `sab` and `bas`, by the team that did it: plants, those that blew,
+    /// defuses, bases breached and killed, and `sab` carriers killed
+    /// while carrying (by the carrier's team).
+    plants: [u32; 2],
+    blown: [u32; 2],
+    defuses: [u32; 2],
+    breached: [u32; 2],
+    killed: [u32; 2],
+    carrier_deaths: [u32; 2],
+    /// Last tick's bomb and bases; a restart clears them.
+    sab: Option<SabState>,
+    bases: Vec<(i32, bool, bool, bool)>,
+}
+
+impl ObjHeld {
+    fn step(
+        &mut self,
+        probe: Option<&vcod_server::bots::ObjProbe>,
+        sab: Option<SabState>,
+        bots: &[RespawnBot],
+        scores: [i32; 2],
+    ) {
+        self.ticks += 1;
+        if let Some(p) = probe {
+            self.up += p.zones.len() as u64;
+            for z in &p.zones {
+                if let Some(t) = team_number_index(*z) {
+                    self.held[t] += 1;
+                }
+            }
+            for b in bots.iter().filter(|b| b.playing) {
+                self.playing[b.team] += 1;
+                self.taker[b.team] += u64::from(p.takers.contains(&b.slot));
+            }
+            // A capture: the score rose on a tick whose last tick carried.
+            for t in 0..2 {
+                if scores[t] > self.scores[t] && self.carried[t] {
+                    self.captures[t] += 1;
+                }
+                self.carried[t] = p.flags[1 - t].0.is_some();
+                self.carry[t] += u64::from(self.carried[t]);
+                self.home[t] += u64::from(p.flags[t].1);
+            }
+            self.step_bases(&p.bases);
+        }
+        self.scores = scores;
+        if let Some(now) = sab {
+            self.step_sab(now, bots);
+        }
+    }
+
+    /// A base's step counts for the side against it, a defuse for its own.
+    fn step_bases(&mut self, now: &[(i32, bool, bool, bool)]) {
+        if now.len() == self.bases.len() {
+            for (&(team, breached, killed, charge), &(_, was_breached, was_killed, was_charge)) in
+                now.iter().zip(&self.bases)
+            {
+                let Some(own) = team_number_index(team) else {
+                    continue;
+                };
+                let other = 1 - own;
+                self.breached[other] += u32::from(breached && !was_breached);
+                self.killed[other] += u32::from(killed && !was_killed);
+                self.plants[other] += u32::from(charge && !was_charge);
+                self.defuses[own] += u32::from(was_charge && !charge && !killed);
+            }
+        }
+        self.bases = now.to_vec();
+    }
+
+    fn step_sab(&mut self, now: SabState, bots: &[RespawnBot]) {
+        let Some(was) = self.sab.replace(now) else {
+            return;
+        };
+        match (was.planted_by, now.planted_by) {
+            (None, Some(t)) => self.plants[t] += 1,
+            (Some(t), None) if now.exploded => self.blown[t] += 1,
+            (Some(t), None) => self.defuses[1 - t] += 1,
+            _ => {}
+        }
+        // The carrier fell: no longer playing, the bomb not planted.
+        if let Some(c) = was.carrier.filter(|&c| now.carrier != Some(c))
+            && now.planted_by.is_none()
+            && let Some(b) = bots.iter().find(|b| b.slot == c && !b.playing)
+        {
+            self.carrier_deaths[b.team] += 1;
+        }
+    }
+
+    /// A new level: the bomb and the bases start afresh, and no carry
+    /// spans it.
+    fn restart(&mut self) {
+        self.sab = None;
+        self.bases.clear();
+        self.carried = [false; 2];
+    }
+}
+
+/// The respawn modes' measure lines (`tdm`, `war`, `dom`, `hq`, `koth`,
+/// `ctf`, `sab`, `bas`), one per team a match: [`RoamTally`] or
+/// [`ObjHeld`], and each team's deaths, suicides counted.
+#[derive(Clone)]
+struct Respawn {
+    gametype: &'static str,
+    roam: RoamTally,
+    obj: ObjHeld,
+    deaths: [u32; 2],
+}
+
+impl Respawn {
+    /// `None` off the respawn modes.
+    fn new(gametype: &str) -> Option<Respawn> {
+        let gametype = match gametype {
+            "tdm" | "war" => "tdm",
+            "dom" | "hq" | "koth" => "zone",
+            "ctf" => "ctf",
+            "sab" => "sab",
+            "bas" => "bas",
+            _ => return None,
+        };
+        Some(Respawn {
+            gametype,
+            roam: RoamTally::default(),
+            obj: ObjHeld::default(),
+            deaths: [0; 2],
+        })
+    }
+
+    /// A new level ([`ObjHeld::restart`]).
+    fn restart(&mut self) {
+        self.obj.restart();
+    }
+
+    /// A `K;` line's victim on `team`, a suicide too.
+    fn died(&mut self, team: &str) {
+        if let Some(t) = team_index(team) {
+            self.deaths[t] += 1;
+        }
+    }
+
+    fn step(
+        &mut self,
+        tick: usize,
+        bots: &[RespawnBot],
+        probe: Option<&vcod_server::bots::ObjProbe>,
+        sab: Option<SabState>,
+        scores: [i32; 2],
+    ) {
+        if self.gametype == "tdm" {
+            self.roam.step(tick, bots);
+        } else {
+            self.obj.step(probe, sab, bots, scores);
+        }
+    }
+
+    /// Each team's line, `key` naming its tally key.
+    fn lines(&self, map: &str, seed: u64, key: impl Fn(&str) -> String) -> Vec<String> {
+        let (r, o) = (&self.roam, &self.obj);
+        ["axis", "allies"]
+            .into_iter()
+            .enumerate()
+            .map(|(t, team)| {
+                let body = match self.gametype {
+                    "tdm" => format!(
+                        "tdm ticks {} roam {} first-contact {}",
+                        r.ticks[t],
+                        r.roam[t],
+                        r.first_contact(t)
+                    ),
+                    "zone" => format!(
+                        "zone held {} of {} takers {} of {}",
+                        o.held[t], o.up, o.taker[t], o.playing[t]
+                    ),
+                    "ctf" => format!(
+                        "ctf carry {} of {} captures {} home {}",
+                        o.carry[t], o.ticks, o.captures[t], o.home[t]
+                    ),
+                    "sab" => format!(
+                        "sab plants {} blown {} defuses {} carrier-deaths {}",
+                        o.plants[t], o.blown[t], o.defuses[t], o.carrier_deaths[t]
+                    ),
+                    _ => format!(
+                        "bas breached {} killed {} plants {} defuses {}",
+                        o.breached[t], o.killed[t], o.plants[t], o.defuses[t]
+                    ),
+                };
+                format!(
+                    "{map} seed {seed} {}: {body} deaths {}",
+                    key(team),
+                    self.deaths[t]
+                )
+            })
+            .collect()
+    }
+}
+
 fn main() {
     print_knobs();
-    // `Lockstep` and `SIGHT_SPLIT` read the brain's state too.
+    let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
+    // `Lockstep`, `SIGHT_SPLIT` and the `tdm` line ([`RoamTally`]) read
+    // the brain's state too.
+    let default_gametype = match env("GAME", "cod1").as_str() {
+        "cod2" => "dm",
+        "cod4" => "war",
+        _ => "tdm",
+    };
+    let tdm = matches!(env("GAMETYPE", default_gametype).as_str(), "tdm" | "war");
     vcod_server::bots::STILL_BY.store(
-        still_by() || lockstep() || sight_split(),
+        still_by() || lockstep() || sight_split() || tdm,
         std::sync::atomic::Ordering::Relaxed,
     );
-    let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
     if env("GAME", "cod1") == "cod2" {
         return cod2::main();
     }
@@ -3917,6 +4271,11 @@ fn main() {
         m.lockstep.print(&m.map, m.seed);
         for l in m.sd.iter().flat_map(|sd| sd.lines(&m.map, m.seed)) {
             println!("{l}");
+        }
+        if let Some(r) = &m.respawn {
+            for l in r.lines(&m.map, m.seed, |t| opts.team_key(t, m.seed)) {
+                println!("{l}");
+            }
         }
         if m.by_arm.len() > 1 {
             let k: BTreeMap<&str, u32> = m
@@ -4172,6 +4531,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         digest: Digest::from_env(),
         net: Digest::net_from_env(),
         sd: (o.gametype == "sd").then(|| SdRoles::new(sights())),
+        respawn: Respawn::new(&o.gametype),
         ..Default::default()
     };
     let game = if o.uo { "uo" } else { "11" };
@@ -4280,6 +4640,13 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 plant,
                 push,
                 quiet,
+                // The respawn modes' arms, declared ahead of their rules.
+                _roam,
+                _hqtake,
+                _domtake,
+                _ctftake,
+                _sabtake,
+                _bastake,
             ] = o.arms;
             if cover != Arm::All {
                 sv.test_bot_cover(slot, cover.on(team, seed));
@@ -4373,7 +4740,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("PUSH") || (entry, aim) != (true, true) {
                 sv.test_bot_push(slot, push.on(team, seed), entry, aim);
             }
-            // The quiet last stretch to a site, off until its flip.
+            // The quiet last stretch to a site, on unless set.
             if given("QUIET") {
                 sv.test_bot_quiet(slot, quiet.on(team, seed));
             }
@@ -4465,6 +4832,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             }
             if let Some(sd) = m.sd.as_mut() {
                 sd.restart(draw, |t| o.arm(t, seed));
+            }
+            if let Some(r) = m.respawn.as_mut() {
+                r.restart();
             }
             level = sv.server_id();
             if o.verbose {
@@ -4590,6 +4960,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         *m.actions
                             .entry(format!("{vteam}:re_down_{bucket}"))
                             .or_default() += 1;
+                    }
+                    if let Some(r) = m.respawn.as_mut() {
+                        r.died(vteam);
                     }
                     let v = tally(&mut m, o, vnum, vteam, &skill);
                     v.0.deaths += 1;
@@ -4788,6 +5161,24 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 m.scores,
                 &mut m.actions,
             );
+        }
+        if m.respawn.is_some() {
+            let probe = sv.test_obj_state();
+            let bots: Vec<RespawnBot> = (sv.bot_slots().into_iter())
+                .filter_map(|s| {
+                    let b = sv.bot_body(s)?;
+                    Some(RespawnBot {
+                        slot: s,
+                        team: team_index(team_name(&mut sv, s, m.dm))?,
+                        playing: b.playing && !b.dead,
+                        why: sv.bot_still_why(s),
+                    })
+                })
+                .collect();
+            let scores = m.scores;
+            if let Some(r) = m.respawn.as_mut() {
+                r.step(tick, &bots, probe.as_ref(), None, scores);
+            }
         }
         // Bots dead or off the field this tick: a fight on one ends with
         // its target down.
@@ -5798,6 +6189,8 @@ mod cod2 {
         lockstep: super::Lockstep,
         /// `sd`'s round measures by role.
         sd: Option<super::SdRoles>,
+        /// The respawn modes' lines.
+        respawn: Option<super::Respawn>,
         log: Vec<String>,
         digest: Option<Digest>,
     }
@@ -5920,6 +6313,7 @@ mod cod2 {
             return;
         }
         results.sort_by(|a, b| (&a.map, a.seed).cmp(&(&b.map, b.seed)));
+        let arms = crate::MatchArms::read(|k| crate::knob(k).ok());
         let line = |m: &Cod2Match| {
             let kills: u32 = m.kills.values().sum();
             format!(
@@ -5970,6 +6364,11 @@ mod cod2 {
             m.lockstep.print(&m.map, m.seed);
             for l in m.sd.iter().flat_map(|sd| sd.lines(&m.map, m.seed)) {
                 println!("{l}");
+            }
+            if let Some(r) = &m.respawn {
+                for l in r.lines(&m.map, m.seed, |t| arms.key(0, t, false, m.seed)) {
+                    println!("{l}");
+                }
             }
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
@@ -6119,6 +6518,7 @@ mod cod2 {
             digest: Digest::from_env(),
             net: Digest::net_from_env(),
             sd: (gametype == "sd").then(|| super::SdRoles::new(super::sights())),
+            respawn: super::Respawn::new(gametype),
             ..Default::default()
         };
         install_trace("cod2", map, gametype, seed);
@@ -6303,6 +6703,9 @@ mod cod2 {
                 if let Some(sd) = m.sd.as_mut() {
                     sd.restart(draw, |t| arms.key(0, t, false, seed));
                 }
+                if let Some(r) = m.respawn.as_mut() {
+                    r.restart();
+                }
                 level_id = sv.server_id();
                 seen = 0;
                 if verbose {
@@ -6423,6 +6826,10 @@ mod cod2 {
                 })
                 .unwrap_or_default();
             let sd_probe = m.sd.as_ref().and_then(|_| sv.test_sd_state());
+            // The respawn lines' objectives and team scores [axis, allies].
+            let obj_probe = m.respawn.as_ref().and_then(|_| sv.test_obj_state());
+            let obj_scores =
+                (sv.level_mut()).map_or([0, 0], |l| l.rt.with_host(|h, _| h.team_scores));
             let level = sv.level()?;
             let samples: Vec<super::ObjSample> = slots
                 .iter()
@@ -6739,6 +7146,9 @@ mod cod2 {
                     }
                     "K" => {
                         m.deaths += 1;
+                        if let Some(r) = m.respawn.as_mut() {
+                            r.died(f[3]);
+                        }
                         let v = num(vnum);
                         if let Some(l) = v.and_then(|v| level_of.get(&v)) {
                             m.skills.entry(l.clone()).or_default().deaths += 1;
@@ -6783,6 +7193,20 @@ mod cod2 {
                 }
             }
             seen = log.len();
+            if let Some(r) = m.respawn.as_mut() {
+                let bots: Vec<super::RespawnBot> = (slots.iter())
+                    .filter_map(|&s| {
+                        let p = level.players.get(s)?.as_ref()?;
+                        Some(super::RespawnBot {
+                            slot: s,
+                            team: super::team_index(teams.get(&s)?)?,
+                            playing: level.playing(s) && p.ps.pm_type == 0,
+                            why: objinfo.get(&s).map_or("none", |i| i.4),
+                        })
+                    })
+                    .collect();
+                r.step(tick, &bots, obj_probe.as_ref(), None, obj_scores);
+            }
             if let Some(sd) = m.sd.as_mut() {
                 let bodies: Vec<super::SdBody> = (slots.iter())
                     .filter_map(|&s| {
@@ -7168,6 +7592,8 @@ mod cod4 {
         lockstep: super::Lockstep,
         /// `sd`'s round measures by role.
         sd: Option<super::SdRoles>,
+        /// The respawn modes' lines.
+        respawn: Option<super::Respawn>,
         log: Vec<String>,
         digest: Option<Digest>,
         net: Option<Digest>,
@@ -7252,6 +7678,7 @@ mod cod4 {
             return;
         }
         results.sort_by(|a, b| (&a.map, a.seed).cmp(&(&b.map, b.seed)));
+        let arms = crate::MatchArms::read(|k| crate::knob(k).ok());
         let line = |m: &Cod4Match| {
             let kills: u32 = m.kills.values().sum();
             let errors: u32 = m.errors.values().sum();
@@ -7335,6 +7762,11 @@ mod cod4 {
             m.lockstep.print(&m.map, m.seed);
             for l in m.sd.iter().flat_map(|sd| sd.lines(&m.map, m.seed)) {
                 println!("{l}");
+            }
+            if let Some(r) = &m.respawn {
+                for l in r.lines(&m.map, m.seed, |t| arms.key(0, t, false, m.seed)) {
+                    println!("{l}");
+                }
             }
             println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
             if let Some(d) = &m.digest {
@@ -7492,6 +7924,7 @@ mod cod4 {
             net,
             maps: vec![map.to_string()],
             sd: (gametype == "sd").then(|| super::SdRoles::new(super::sights())),
+            respawn: super::Respawn::new(gametype),
             ..Default::default()
         };
         install_trace("cod4", map, gametype, seed);
@@ -7729,6 +8162,9 @@ mod cod4 {
                 last.clear();
                 hist.clear();
                 last_obj = None;
+                if let Some(r) = m.respawn.as_mut() {
+                    r.restart();
+                }
             }
             let obj = sv.level_mut()?.objectives();
             let defuses = m.actions.get("defuse").copied();
@@ -7809,6 +8245,14 @@ mod cod4 {
                 })
                 .unwrap_or_default();
             let sd_probe = m.sd.as_ref().and_then(|_| sv.test_sd_state());
+            // The respawn lines' objectives and team scores [axis, allies].
+            let obj_probe = m.respawn.as_ref().and_then(|_| sv.test_obj_state());
+            let obj_scores =
+                (sv.level_mut()).map_or([0, 0], |l| l.rt.with_host(|h, _| h.team_scores));
+            let sab = match last_obj.as_ref() {
+                Some(Cod4Objectives::Bomb(g)) if gametype == "sab" => Some(super::SabState::of(g)),
+                _ => None,
+            };
             let level = sv.level()?;
             if tick % 20 == 19 || tick + 1 == ticks {
                 let errs = level.rt.aborts();
@@ -8028,6 +8472,13 @@ mod cod4 {
                         if let (Some(sd), Ok(v)) = (m.sd.as_mut(), f[2].parse()) {
                             sd.died(v);
                         }
+                        // The `K;` lines leave the teams empty: the bot's own.
+                        if let (Some(r), Some(s)) = (
+                            m.respawn.as_mut(),
+                            f[2].parse::<usize>().ok().and_then(|v| state.get(&v)),
+                        ) {
+                            r.died(&s.1);
+                        }
                         if f[6] == "-1" || f[6] == f[2] {
                             let slot = f[2].parse::<usize>().ok();
                             let start = slot.and_then(|n| grounded.remove(&n));
@@ -8055,6 +8506,22 @@ mod cod4 {
                 }
             }
             seen = log.len();
+            if let Some(r) = m.respawn.as_mut() {
+                let bots: Vec<super::RespawnBot> = (slots.iter())
+                    .filter_map(|&s| {
+                        let ps = level.pm_state(s)?;
+                        Some(super::RespawnBot {
+                            slot: s,
+                            team: super::team_index(&state.get(&s)?.1)?,
+                            playing: ps.pm_type == 0
+                                && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
+                                && !level.rt.client_vitals(s).dead,
+                            why: objinfo.get(&s).map_or("none", |i| i.4),
+                        })
+                    })
+                    .collect();
+                r.step(tick, &bots, obj_probe.as_ref(), sab, obj_scores);
+            }
             if let Some(sd) = m.sd.as_mut() {
                 let bodies: Vec<super::SdBody> = (slots.iter())
                     .filter_map(|&s| {
@@ -8287,8 +8754,9 @@ mod tests {
         assert_eq!(round_winner([0, 0], [40, 40]), "draw", "a tied war");
     }
 
-    /// `STEPS=` and `FOLLOW=` are on unless set (a new brain hears steps
-    /// and follows) and `EYES=` off unless given. Given, CoD2's and CoD4's
+    /// `STEPS=`, `FOLLOW=` and `QUIET=` are on unless set (a new brain
+    /// hears steps, follows and walks in quietly) and `EYES=` off unless
+    /// given. Given, CoD2's and CoD4's
     /// bots take `EYES=` and `FOLLOW=` by side: `alt` takes axis on an odd
     /// seed, and an even slot is allies' in `dm`.
     #[test]
@@ -8308,6 +8776,7 @@ mod tests {
         }
         assert!(Bot::new("axis", true, 1).steps, "steps on by default");
         assert!(Bot::new("axis", true, 1).follow, "follow on by default");
+        assert!(Bot::new("axis", true, 1).quiet, "quiet on by default");
         // CoD1: the arm `Opts::arms` holds, applied once given.
         let all = Arm::given(Some("all")).unwrap();
         assert!(["axis", "allies", "none"].iter().all(|t| all.on(t, 1)));
@@ -9092,8 +9561,8 @@ mod sd_roles {
     }
 
     /// The S&D arms parse as arms. `RETAKE=`, `PLANT=` and `PUSH=` are on
-    /// unless set (a new brain retakes, covers a plant and pushes), `QUIET=`
-    /// off unless given; `none` turns an on arm off on CoD2 and CoD4, and a
+    /// unless set (a new brain retakes, covers a plant and pushes), as is
+    /// `QUIET=`; `none` turns an on arm off on CoD2 and CoD4, and a
     /// `PUSH=` part's `0` its part with `PUSH=` unset.
     #[test]
     fn the_sd_arms_parse_and_take_their_defaults() {
@@ -9104,7 +9573,7 @@ mod sd_roles {
             ("RETAKE", "all"),
             ("PLANT", "all"),
             ("PUSH", "all"),
-            ("QUIET", "off"),
+            ("QUIET", "all"),
         ] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
@@ -9383,10 +9852,10 @@ mod sd_roles {
             crouched,
             heard,
         };
-        let (fight, seen, loud) = (1 << 4, 1 << 6, 1 << 7);
+        let (fight, after, loud) = (1 << 2, 1 << 3, 1 << 4);
         r.heard(&[
             (1, SITE, src(fight | loud, false, false)),
-            (1, SITE, src(seen, false, false)),
+            (1, SITE, src(after, false, false)),
             (2, SITE, src(0, false, true)),
             (2, SITE, src(0, true, false)),
             (2, SITE, StepSrc::default()),
@@ -9395,15 +9864,15 @@ mod sd_roles {
         r.restart(false, team_key);
         assert_eq!(
             counts(&r, "axis", "step-src"),
-            "sd step-src no-site 0 other-site 0 objective 0 carrier 0 fight 1 after-fight 0 seen 1 loud 0 deaf 0 open-stand 1 open-crouch 1 none 1 heard-recall 1 heard-open 1"
+            "sd step-src far 0 objective 0 fight 1 after-fight 1 loud 0 deaf 0 open-stand 1 open-crouch 1 none 1 heard-recall 1 heard-open 1"
         );
         assert_eq!(
             counts(&r, "axis", "step-only"),
-            "sd step-only no-site 0 other-site 0 objective 0 carrier 0 fight 0 after-fight 0 seen 1 loud 0 deaf 0"
+            "sd step-only far 0 objective 0 fight 0 after-fight 1 loud 0 deaf 0"
         );
         assert_eq!(
             counts(&r, "axis", "step-free"),
-            "sd step-free owner 1 owner-calm 1 owner-site 1 fight 0 no-fight 1"
+            "sd step-free fight 1 no-fight 1"
         );
     }
 }
@@ -9505,5 +9974,268 @@ mod sight_split {
         let a = cue_angle([0.0; 3], polar(350.0, 10.0, 0.0), polar(20.0, 10.0, -50.0)).unwrap();
         assert!((a - 30.0).abs() < 1e-3, "{a}");
         assert_eq!(cue_angle([0.0; 3], mover, [0.0, 0.0, 300.0]), None);
+    }
+}
+
+#[cfg(test)]
+mod respawn {
+    use super::{ObjHeld, Respawn, RespawnBot, RoamTally, SabState};
+    use vcod_server::bots::ObjProbe;
+
+    const AXIS: i32 = 1;
+    const ALLIES: i32 = 2;
+
+    fn bot(slot: usize, team: usize, playing: bool, why: &'static str) -> RespawnBot {
+        RespawnBot {
+            slot,
+            team,
+            playing,
+            why,
+        }
+    }
+
+    /// Respawn's lines keyed by team.
+    fn lines(r: &Respawn) -> Vec<String> {
+        r.lines("mp_x", 3, |t| t.to_string())
+    }
+
+    #[test]
+    fn roam_share_counts_only_playing_ticks() {
+        let mut r = RoamTally::default();
+        for t in 0..10 {
+            // Axis slot 1 roams while it plays, dead 4 ticks; allies slot 2
+            // roams 3 ticks, then holds a post.
+            r.step(
+                t,
+                &[
+                    bot(
+                        1,
+                        0,
+                        !(3..7).contains(&t),
+                        if (3..7).contains(&t) { "stage" } else { "roam" },
+                    ),
+                    bot(2, 1, true, if t < 3 { "roam" } else { "post inner" }),
+                ],
+            );
+        }
+        assert_eq!((r.ticks, r.roam), ([6, 10], [6, 3]));
+    }
+
+    #[test]
+    fn first_contact_is_the_median_from_spawn_to_enemy() {
+        let mut r = RoamTally::default();
+        // Slot 1's lives: contact 2 ticks in, then 6, then 4; a life with
+        // none counts nothing. A second enemy tick in a life counts nothing.
+        let mut tick = 0;
+        for until in [Some(2), Some(6), None, Some(4)] {
+            for i in 0..8 {
+                let why = match until {
+                    Some(u) if i >= u => "enemy",
+                    _ => "roam",
+                };
+                r.step(tick, &[bot(1, 0, true, why)]);
+                tick += 1;
+            }
+            r.step(tick, &[bot(1, 0, false, "stage")]);
+            tick += 1;
+        }
+        assert_eq!(r.contact_ms[0], vec![100, 300, 200]);
+        assert_eq!(r.first_contact(0), "200");
+        assert_eq!(r.first_contact(1), "-");
+    }
+
+    #[test]
+    fn zone_held_sums_over_live_zones() {
+        // Two flags, one held 100 ticks by axis, one never live.
+        let mut h = ObjHeld::default();
+        let p = ObjProbe {
+            zones: vec![AXIS],
+            ..Default::default()
+        };
+        let bots = [bot(1, 0, true, "roam"), bot(2, 1, true, "roam")];
+        for _ in 0..100 {
+            h.step(Some(&p), None, &bots, [0, 0]);
+        }
+        assert_eq!((h.held, h.up), ([100, 0], 100));
+        // A taker's ticks, of its side's playing ones.
+        let p = ObjProbe {
+            zones: vec![ALLIES, 0],
+            takers: vec![2],
+            ..Default::default()
+        };
+        h.step(Some(&p), None, &bots, [0, 0]);
+        assert_eq!((h.held, h.up), ([100, 1], 102));
+        assert_eq!((h.taker, h.playing), ([0, 1], [101, 101]));
+    }
+
+    #[test]
+    fn a_capture_needs_the_carry_the_tick_before() {
+        let mut h = ObjHeld::default();
+        let flags = |axis_flag: (Option<usize>, bool), allies_flag| ObjProbe {
+            flags: [axis_flag, allies_flag],
+            ..Default::default()
+        };
+        // Axis slot 1 carries the allied flag two ticks, then scores: the
+        // flag is home again on the capture's tick.
+        h.step(Some(&flags((None, true), (None, true))), None, &[], [0, 0]);
+        h.step(
+            Some(&flags((None, true), (Some(1), false))),
+            None,
+            &[],
+            [0, 0],
+        );
+        h.step(
+            Some(&flags((None, true), (Some(1), false))),
+            None,
+            &[],
+            [0, 0],
+        );
+        h.step(Some(&flags((None, true), (None, true))), None, &[], [1, 0]);
+        // Allies' score rises with no carry before it: no capture.
+        h.step(Some(&flags((None, true), (None, true))), None, &[], [1, 1]);
+        assert_eq!(h.captures, [1, 0]);
+        assert_eq!((h.carry, h.home, h.ticks), ([2, 0], [5, 3], 5));
+    }
+
+    #[test]
+    fn sab_and_bas_counts_follow_the_planting_team() {
+        let mut h = ObjHeld::default();
+        let sab = |carrier, planted_by, exploded| SabState {
+            carrier,
+            planted_by,
+            exploded,
+        };
+        let alive = [bot(1, 0, true, "roam"), bot(2, 1, true, "roam")];
+        let one_dead = [bot(1, 0, false, "stage"), bot(2, 1, true, "roam")];
+        // Axis slot 1 carries, plants, the bomb blows; then carries again
+        // and dies with it; allies plant and axis defuses.
+        for (s, bots) in [
+            (sab(None, None, false), &alive),
+            (sab(Some(1), None, false), &alive),
+            (sab(None, Some(0), false), &alive),
+            (sab(None, None, true), &alive),
+            (sab(Some(1), None, false), &alive),
+            (sab(None, None, false), &one_dead),
+            (sab(Some(2), None, false), &alive),
+            (sab(None, Some(1), false), &alive),
+            (sab(None, None, false), &alive),
+        ] {
+            h.step(None, Some(s), bots, [0, 0]);
+        }
+        assert_eq!((h.plants, h.blown, h.defuses), ([1, 1], [1, 0], [1, 0]));
+        assert_eq!(h.carrier_deaths, [1, 0]);
+
+        // `bas`: allies breach and plant on an axis base, which blows;
+        // axis plant on an allied one, which allies defuse.
+        let mut h = ObjHeld::default();
+        let bases = |b: [(i32, bool, bool, bool); 2]| ObjProbe {
+            bases: b.to_vec(),
+            ..Default::default()
+        };
+        for b in [
+            [(AXIS, false, false, false), (ALLIES, false, false, false)],
+            [(AXIS, true, false, false), (ALLIES, true, false, false)],
+            [(AXIS, true, false, true), (ALLIES, true, false, true)],
+            [(AXIS, true, true, false), (ALLIES, true, false, false)],
+        ] {
+            h.step(Some(&bases(b)), None, &alive, [0, 0]);
+        }
+        assert_eq!((h.breached, h.killed), ([1, 1], [0, 1]));
+        assert_eq!((h.plants, h.defuses), ([1, 1], [0, 1]));
+        // A round's restart rebuilds the bases: nothing counts.
+        h.restart();
+        h.step(
+            Some(&bases([(AXIS, false, false, false); 2])),
+            None,
+            &alive,
+            [0, 0],
+        );
+        assert_eq!((h.killed, h.defuses), ([0, 1], [0, 1]));
+    }
+
+    #[test]
+    fn deaths_count_suicides() {
+        let mut r = Respawn::new("dom").unwrap();
+        // A kill, a suicide and a fall of axis, one of allies; a spectator's
+        // death counts nowhere.
+        for t in ["axis", "axis", "axis", "allies", "spectator"] {
+            r.died(t);
+        }
+        assert_eq!(r.deaths, [3, 1]);
+    }
+
+    #[test]
+    fn the_new_arms_parse_and_default_off() {
+        use super::{ARMS, FEATURES, KNOBS, parse_args};
+        let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
+        for k in ["ROAM", "HQTAKE", "DOMTAKE", "CTFTAKE", "SABTAKE", "BASTAKE"] {
+            let i = ARMS.iter().position(|a| *a == k).unwrap();
+            assert_eq!(FEATURES[i], k.to_lowercase());
+            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == "off"), "{k}");
+            for v in ["all", "none", "axis", "allies", "alt", "0", "1"] {
+                assert!(parse(&format!("{k}={v}")).is_ok(), "{k}={v}");
+            }
+            assert!(parse(&format!("{k}=on")).is_err());
+        }
+        // One-sided, an arm keys its side's lines; on both, the team does.
+        let arms = super::MatchArms::read(|k| (k == "ROAM").then(|| "alt".into()));
+        assert_eq!(arms.key(1, "axis", false, 1), "roam");
+        assert_eq!(arms.key(1, "allies", false, 1), "control");
+        let arms = super::MatchArms::read(|k| (k == "DOMTAKE").then(|| "all".into()));
+        assert_eq!(arms.key(1, "axis", false, 1), "axis");
+    }
+
+    #[test]
+    fn the_respawn_lines_keep_their_format() {
+        let mut r = Respawn::new("war").unwrap();
+        r.roam.ticks = [1200, 1100];
+        r.roam.roam = [300, 0];
+        r.roam.contact_ms = [vec![4500], vec![]];
+        r.deaths = [7, 9];
+        assert_eq!(
+            lines(&r),
+            [
+                "mp_x seed 3 axis: tdm ticks 1200 roam 300 first-contact 4500 deaths 7",
+                "mp_x seed 3 allies: tdm ticks 1100 roam 0 first-contact - deaths 9",
+            ]
+        );
+        let mut r = Respawn::new("koth").unwrap();
+        r.obj.held = [40, 20];
+        r.obj.up = 100;
+        r.obj.taker = [5, 0];
+        r.obj.playing = [500, 480];
+        r.deaths = [2, 3];
+        assert_eq!(
+            lines(&r)[0],
+            "mp_x seed 3 axis: zone held 40 of 100 takers 5 of 500 deaths 2"
+        );
+        let mut r = Respawn::new("ctf").unwrap();
+        r.obj.carry = [30, 10];
+        r.obj.ticks = 600;
+        r.obj.captures = [1, 0];
+        r.obj.home = [550, 400];
+        assert_eq!(
+            lines(&r)[1],
+            "mp_x seed 3 allies: ctf carry 10 of 600 captures 0 home 400 deaths 0"
+        );
+        let mut r = Respawn::new("sab").unwrap();
+        r.obj.plants = [2, 1];
+        r.obj.blown = [1, 0];
+        r.obj.defuses = [1, 1];
+        r.obj.carrier_deaths = [3, 4];
+        assert_eq!(
+            lines(&r)[0],
+            "mp_x seed 3 axis: sab plants 2 blown 1 defuses 1 carrier-deaths 3 deaths 0"
+        );
+        let mut r = Respawn::new("bas").unwrap();
+        r.obj.breached = [2, 1];
+        r.obj.killed = [1, 0];
+        r.obj.plants = [2, 0];
+        r.obj.defuses = [0, 1];
+        assert_eq!(
+            lines(&r)[0],
+            "mp_x seed 3 axis: bas breached 2 killed 1 plants 2 defuses 0 deaths 0"
+        );
+        assert!(Respawn::new("sd").is_none() && Respawn::new("dm").is_none());
     }
 }

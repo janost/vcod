@@ -132,9 +132,12 @@ long it remembers a lost enemy, how far it hears and how wide it sees:
   sight. It turns its walking view to a heard noise about 0.4 s late.
   Between easy and normal these scale with the level: at 0.5, half as
   often and half as late.
-- Otherwise the levels change only these numbers. Routes and objective
-  play are the same at every level: an expert is faster and sharper, not
-  smarter.
+- In S&D a higher level crosses the last stretch to a site quietly in
+  more of its lives ([Team play](#team-play)): 60% at easy, 90% at
+  normal, 95% at hard, every life at expert.
+- Otherwise the levels change only these numbers. Routes and the rest of
+  objective play are the same at every level: an expert is faster and
+  sharper, not smarter.
 - `vc_bot_skill` changes every bot without its own level at once,
   mid-fight included. To mix levels, give each `addbot` its own:
 
@@ -293,6 +296,12 @@ alive, the defenders retake it together over two ways in. Where a spot
 behind a way lies out of the attackers' sight, its men gather there for
 a few seconds first. Then they go in a moment apart, the defuser behind
 the first man in. With little time left they rush.
+
+In S&D, an attacker within 600 units of a site before the plant, with
+no enemy in view and no hit for 5 s, often crouches the rest of the way,
+so the defenders hear no step. The bomb carrier does too. It stands for
+a jump, a mantle, a ladder or a sprint, and the fight ends the crouch.
+How many lives walk in this way depends on the [skill](#skill).
 
 A player who picks "Follow me" from the `V` menu gets a "Yes sir" and
 one escort, two when his side has four or more living bots: the nearest

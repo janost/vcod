@@ -399,11 +399,12 @@ under a memory cap, and each number carries its own label.
 - `vcod_server::tick_profile`: a `phase` guard times a part of the tick
   per thread, nested parts named `outer/inner`: `console`, `packets`,
   `head` (`head/pings`, `head/bots` with `bots/manage`, `bots/nav tick`,
-  `bots/commands and inputs`, `bots/sense`, `bots/deal`, `bots/bodies and
-  paths`, `bots/covers` (pass 2's cover looks), `bots/plans` (the
-  per-bot plans on the pass's threads, docs/dev/server-tick.md), `bots/cover
-  and vantage`, `bots/goal`, `bots/route` (the plan budget), `bots/probes`,
-  `bots/think`, `bots/land`, `bots/moves`,
+  `bots/commands and inputs`, `bots/sense`, `bots/deal` (with `deal/board`,
+  the threat boards' writes), `bots/bodies and paths`, `bots/covers`
+  (pass 2's cover looks), `bots/plans` (the per-bot plans on the pass's
+  threads, docs/dev/server-tick.md), `bots/cover and vantage`, `bots/goal`,
+  `bots/route` (the plan budget), `bots/probes`, `bots/think`, `bots/land`,
+  `bots/moves`,
   `head/configstrings`), on CoD1 `console/map_restart` (`/load`,
   `/settle`, `/reenter`; the level load's `load/compile`, `load/spawn`
   with its `spawn/*` parts, `load/bootstrap`, cod11-map-cycle.md 4.9),

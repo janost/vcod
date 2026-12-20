@@ -43,6 +43,8 @@ mod fight;
 mod grenade;
 pub(crate) mod gun;
 mod menus;
+#[cfg(any(test, feature = "testing"))]
+mod obj_probe;
 mod objective;
 #[cfg(any(test, feature = "testing"))]
 mod sd_probe;
@@ -62,6 +64,8 @@ pub(crate) use grenade::{
 use grenade::{GRENADE_MIN, GRENADE_RANGE, ProbedLob, Stage, ThrowFor};
 use menus::WEAPON_MENUS;
 pub(crate) use menus::{WEAPON_MENUS_UO, WeaponMenu, menu_weapons};
+#[cfg(any(test, feature = "testing"))]
+pub use obj_probe::ObjProbe;
 pub(crate) use objective::{
     BAS_HIT_MS, GuardHold, PICKUP_SIDES, RADIO_HEIGHT, RADIO_HEIGHT_COD2, RADIO_MARGIN,
     inside_site, pickup_side,
@@ -124,7 +128,7 @@ const STEP_HOLD_TICKS: [u32; 4] = [60, 90, 120, 160];
 /// A heard step's look moves to a newer step at most this often, ticks.
 const STEP_MOVE_TICKS: u32 = 10;
 /// [`Skill::quiet_in`] at skill levels 0 to 3.
-pub(crate) const QUIET_IN: [f32; 4] = [0.3, 0.5, 0.7, 0.9];
+pub(crate) const QUIET_IN: [f32; 4] = [0.6, 0.9, 0.95, 1.0];
 
 /// A heard enemy step's look ([`Bot::hear_step`]), in the bot's thinks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -443,21 +447,17 @@ pub struct Bot {
     /// The pre-aim look turned the view last think, or its hand-back runs:
     /// the look may go on through its own hand-back.
     preaim_turned: bool,
-    /// Crosses the last stretch to the site it attacks crouched, with no
-    /// step sound, in the lives [`Skill::quiet_in`] picks
-    /// ([`Bot::quiet_stretch`]). A `bot_match` arm, off by default.
+    /// Crosses the last stretch to a site crouched, with no step sound, in
+    /// the lives [`Skill::quiet_in`] picks ([`Bot::quiet_stretch`]). A
+    /// `bot_match` arm, on by default.
     pub quiet: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
     quiet_life: bool,
     /// Lives begun, a survivor's new round among them.
     lives: u32,
-    /// Ticks with no enemy in view, no hit and no seen enemy remembered (a
-    /// heard spot does not count), this life.
-    unseen_ticks: u32,
-    /// Ticks with no enemy in view and no hit, this life: `sd step-src`'s
-    /// split of [`Self::unseen_ticks`].
-    #[cfg(any(test, feature = "testing"))]
+    /// Ticks with no enemy in view and no hit, this life: the quiet
+    /// stretch's calm count.
     since_fight: u32,
     /// The last think against the quiet stretch's terms ([`StepSrc`]),
     /// recorded only with [`STILL_BY`] on.
@@ -470,7 +470,7 @@ pub struct Bot {
     /// The bot's client slot.
     pub(crate) slot: usize,
     /// Reads its side's board in the tests, with no behaviour that does
-    /// ([`Bot::reads_board`]).
+    /// ([`Bot::reads_board_in`]).
     #[cfg(test)]
     pub board_probe: bool,
     /// With [`Self::tactics`], a side's guards are dealt cover posts
@@ -854,11 +854,9 @@ impl Bot {
             push_entry: true,
             push_aim: true,
             entry_held: 0,
-            quiet: false,
+            quiet: true,
             quiet_life: false,
             lives: 0,
-            unseen_ticks: 0,
-            #[cfg(any(test, feature = "testing"))]
             since_fight: 0,
             #[cfg(any(test, feature = "testing"))]
             step_src: StepSrc::default(),
@@ -1051,16 +1049,18 @@ impl Bot {
         self.eyes && self.eyes_parts.has(p)
     }
 
-    /// Reads its side's threat board ([`board::Board`]): the driver writes
-    /// a side's board only in S&D and while one of its bots does
-    /// (`driver::write_boards`). The retake prices its ways off it, and
-    /// the push takes the sightings by its site first ([`BotView::preaim`]).
-    pub(crate) fn reads_board(&self) -> bool {
+    /// Reads its side's threat board ([`board::Board`]) on a level that is
+    /// S&D or not (`sd`): the driver writes a side's board only while one
+    /// of its bots does (`driver::write_boards`). In S&D the retake prices
+    /// its ways off it, and the push takes the sightings by its site first
+    /// ([`BotView::preaim`]). In every mode a still bot's look reads it
+    /// ([`BotView::contact`]).
+    pub(crate) fn reads_board_in(&self, sd: bool) -> bool {
         #[cfg(test)]
         if self.board_probe {
             return true;
         }
-        self.retake || self.push
+        (sd && (self.retake || self.push)) || self.sees(eyes::Part::Look)
     }
 
     /// [`Self::attack_site`], with [`Self::push`] on.
@@ -1421,11 +1421,7 @@ impl Bot {
         self.preaim_shut.clear();
         self.preaim_turned = false;
         self.quiet_life = false;
-        self.unseen_ticks = 0;
-        #[cfg(any(test, feature = "testing"))]
-        {
-            self.since_fight = 0;
-        }
+        self.since_fight = 0;
         // A new life's view is the spawn's: nothing to hand back.
         self.view_owned = false;
         self.handing_back = false;
@@ -1470,20 +1466,11 @@ impl Bot {
         self.hear_step(view);
         self.track_preaim(view);
         self.entry_held += u32::from(self.entry_holds(view));
-        let seen_recall = self.recall.is_some_and(|r| r.seen);
-        self.unseen_ticks = if view.enemy.is_some() || seen_recall || view.hurt.is_some() {
+        self.since_fight = if view.enemy.is_some() || view.hurt.is_some() {
             0
         } else {
-            self.unseen_ticks.saturating_add(1)
+            self.since_fight.saturating_add(1)
         };
-        #[cfg(any(test, feature = "testing"))]
-        {
-            self.since_fight = if view.enemy.is_some() || view.hurt.is_some() {
-                0
-            } else {
-                self.since_fight.saturating_add(1)
-            };
-        }
         self.side_ahead = None;
         let mut cmd = self.think_body(view);
         self.duck_crouch(&mut cmd);
@@ -3714,9 +3701,10 @@ mod tests {
     fn a_push_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
         (bot.retake, bot.push) = (false, false);
-        assert!(!bot.reads_board());
+        assert!(!bot.reads_board_in(true));
         bot.push = true;
-        assert!(bot.reads_board());
+        assert!(bot.reads_board_in(true));
+        assert!(!bot.reads_board_in(false), "in S&D only");
     }
 
     /// A pusher held at its way in stands there (`entry wait`), and turns
@@ -3900,7 +3888,7 @@ mod tests {
         let mut bare = dealt.clone();
         (bare.entry_hold, bare.preaim, bare.preaim_clear) = (None, Vec::new(), None);
         assert_eq!(off.goal(&dealt), today.goal(&bare));
-        assert!(!off.reads_board());
+        assert!(!off.reads_board_in(true));
         for tick in 0..40 {
             assert!((0..5).all(|s| off.reads_preaim(&dealt, s).is_none()));
             assert_eq!(off.reads_footing(&dealt), today.reads_footing(&bare));

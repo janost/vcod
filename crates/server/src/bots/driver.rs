@@ -2278,7 +2278,7 @@ fn pass<W: BotWorld>(w: &mut W) {
                 None => super::retreat::cover_spot(g, &world.collision, view.origin, threat, held),
             };
         }
-        view.hunt = vantage(w, slot, view.origin, plan.vantage);
+        view.hunt = vantage(w, slot, &view, plan.vantage);
         drop(looking);
         let p = crate::tick_profile::phase("bots/goal");
         if W::PARTS_MATES || W::SHUNS_BODIES {
@@ -2366,6 +2366,7 @@ fn pass<W: BotWorld>(w: &mut W) {
             view.side_deg = super::eyes::side_deg(slot);
             view.sides = side_probe(w, &view);
         }
+        view.contact = look_contact(w.driver(), slot, teams.get(slot).copied(), &view, w.now());
         let p = crate::tick_profile::phase("probes/lob");
         lob(w, slot, &mut view, &teams);
         drop(p);
@@ -3120,8 +3121,8 @@ const CALL_REACH: f32 = 1500.0;
 
 /// The sides' boards for the tick ([`boards_in`]), over the game's reads:
 /// a human's body and last hit ([`BotWorld::hurt_of`]), and the shot trace
-/// his "Enemy spotted" casts. Outside S&D, or with no bot reading a board,
-/// none is written: only the S&D retake and push read one. `bot_match`'s
+/// his "Enemy spotted" casts. With no bot reading a board in the tick's
+/// mode ([`Bot::reads_board_in`]) none is written. `bot_match`'s
 /// `BOARD_WRITE=1` writes both sides' anyway (`BotDriver::board_always`).
 /// The driver is lent out while they run: none of the three reads it.
 fn write_boards<W: BotWorld>(
@@ -3131,9 +3132,10 @@ fn write_boards<W: BotWorld>(
     heard: Heard,
     on_side: &[(usize, i32, [f32; 3])],
 ) {
-    let sd = views.iter().any(|(_, v)| v.sd.is_some());
+    let _p = crate::tick_profile::phase("deal/board");
+    let sd = sd_tick(views);
     let always = board_always(w.driver());
-    if !always && (!sd || !w.driver().bots.values().any(Bot::reads_board)) {
+    if !always && !w.driver().bots.values().any(|b| b.reads_board_in(sd)) {
         w.driver_mut().boards.iter_mut().for_each(Board::clear);
         return;
     }
@@ -3156,6 +3158,38 @@ fn write_boards<W: BotWorld>(
     };
     boards_in(&mut d, &tick, &body, &hurt, &ray);
     *w.driver_mut() = d;
+}
+
+/// The tick is on an S&D level: a view shows its objectives.
+fn sd_tick(views: &[(usize, BotView)]) -> bool {
+    views.iter().any(|(_, v)| v.sd.is_some())
+}
+
+/// [`BotView::contact`] for `slot`'s bot on `team`, its view `view`, at
+/// `now`: the best contact on its side's board ([`Board::best`]) while its
+/// look is on and it plays, unlinked, standing with no enemy in sight.
+fn look_contact(
+    d: &BotDriver,
+    slot: usize,
+    team: Option<i32>,
+    view: &BotView,
+    now: i32,
+) -> Option<Contact> {
+    use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+    let b = d.bots.get(&slot)?;
+    if !b.sees(super::eyes::Part::Look)
+        || !view.playing
+        || view.dead
+        || view.linked
+        || view.enemy.is_some()
+        || !b.stands(view)
+    {
+        return None;
+    }
+    let i = [TEAM_AXIS, TEAM_ALLIES]
+        .iter()
+        .position(|t| Some(*t) == team)?;
+    d.boards[i].best(slot, view.origin, now).copied()
 }
 
 /// `bot_match`'s `BOARD_WRITE=1` (`BotDriver::board_always`); never in a
@@ -3185,8 +3219,8 @@ struct BoardTick<'a> {
 /// allies) written from what each side perceived this tick, in slot order,
 /// and cleared when their round is not the tick's. Deaths are read off
 /// `Posts::alive` (last tick's) against `t.on_side`, the quick messages off
-/// `d.calls`. A side with no bot that reads its board keeps it empty, unless
-/// `BotDriver::board_always`.
+/// `d.calls`. A side with no bot that reads its board in the tick's mode
+/// ([`Bot::reads_board_in`]) keeps it empty, unless `BotDriver::board_always`.
 /// `body` and `hurt` are a slot's, `ray` the shot trace's end. Nothing
 /// reads where an enemy stands.
 fn boards_in(
@@ -3199,6 +3233,7 @@ fn boards_in(
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use ContactKind::*;
     let always = board_always(d);
+    let sd = sd_tick(t.views);
     let BotDriver {
         boards,
         board_round: kept,
@@ -3213,7 +3248,7 @@ fn boards_in(
     }
     for (board, side) in boards.iter_mut().zip([TEAM_AXIS, TEAM_ALLIES]) {
         let ours = |s: usize| t.teams.get(s) == Some(&side);
-        if !always && !bots.iter().any(|(s, b)| ours(*s) && b.reads_board()) {
+        if !always && !bots.iter().any(|(s, b)| ours(*s) && b.reads_board_in(sd)) {
             board.clear();
             continue;
         }
@@ -3557,16 +3592,17 @@ fn cover<W: BotWorld>(
     })
 }
 
-/// [`BotView::hunt`] for the bot in `slot` standing at `from`: the vantage
-/// over the spot it hunts ([`super::hunt::vantage`]), looked for once per
-/// spot; `planned`'s when its plan looked from there for that spot.
+/// [`BotView::hunt`] for the bot in `slot` with `view`: the vantage over
+/// the spot it hunts ([`super::hunt::vantage`]), looked for once per spot;
+/// `planned`'s when its plan looked from there for that spot.
 fn vantage<W: BotWorld>(
     w: &mut W,
     slot: usize,
-    from: [f32; 3],
+    view: &BotView,
     planned: Option<Looked>,
 ) -> Option<[f32; 3]> {
-    let Some(spot) = w.driver().bots.get(&slot).and_then(|b| b.hunt_query()) else {
+    let from = view.origin;
+    let Some(spot) = w.driver().bots.get(&slot).and_then(|b| b.hunt_query(view)) else {
         w.driver_mut().hunts.remove(&slot);
         return None;
     };
@@ -4701,14 +4737,16 @@ fn plan_one<W: BotWorld>(
         plan.retreat = Some(((view.origin, threat, held), spot));
         view.survive.cover = spot;
     }
-    view.hunt = bot.hunt_query().and_then(|spot| match cx.hunts.get(&slot) {
-        Some(&(s, v)) if s == spot => v,
-        _ => {
-            let v = hunt_vantage(cx.g, cx.world, view.origin, spot);
-            plan.vantage = Some(((spot, view.origin), v));
-            v
-        }
-    });
+    view.hunt = bot
+        .hunt_query(&view)
+        .and_then(|spot| match cx.hunts.get(&slot) {
+            Some(&(s, v)) if s == spot => v,
+            _ => {
+                let v = hunt_vantage(cx.g, cx.world, view.origin, spot);
+                plan.vantage = Some(((spot, view.origin), v));
+                v
+            }
+        });
     if W::PARTS_MATES || W::SHUNS_BODIES {
         let body = |s: usize| cx.bodies.get(s).copied().flatten();
         view.give_way = give_way_among(
@@ -6221,7 +6259,7 @@ mod tests {
         (
             attacker.quiet,
             attacker.skill.quiet_in,
-            attacker.unseen_ticks,
+            attacker.since_fight,
         ) = (true, 1.0, 1000);
         bots.insert(6, attacker);
         let teams = [0, TEAM_AXIS, 0, 0, 0, TEAM_AXIS, TEAM_ALLIES];
@@ -7626,6 +7664,24 @@ mod tests {
             self.d.posts.alive = on_side.iter().map(|&(s, t, p)| (s, (t, p))).collect();
         }
 
+        /// Turns `slot`'s probe off and its look on: it reads the board
+        /// only as a still bot's look does.
+        fn look(&mut self, slot: usize) {
+            let b = self.d.bots.get_mut(&slot).unwrap();
+            b.board_probe = false;
+            b.eyes = true;
+            b.eyes_parts = crate::bots::eyes::Parts {
+                look: true,
+                ..crate::bots::eyes::Parts::NONE
+            };
+        }
+
+        /// `slot`'s [`BotView::contact`] at `now`.
+        fn contact(&self, slot: usize, now: i32) -> Option<crate::bots::board::Contact> {
+            let v = &self.views.iter().find(|v| v.0 == slot).unwrap().1;
+            look_contact(&self.d, slot, self.teams.get(slot).copied(), v, now)
+        }
+
         /// Side `i`'s contacts (axis 0, allies 1): kind, spot and enemy.
         fn board(&self, i: usize) -> Vec<(ContactKind, [f32; 3], Option<usize>)> {
             (self.d.boards[i].contacts().iter())
@@ -7844,6 +7900,102 @@ mod tests {
             s.board(0).is_empty(),
             "a side that stops reading drops its board"
         );
+    }
+
+    /// Outside S&D a side with one bot whose look is on writes what its
+    /// bots see; the other side, with none, writes nothing.
+    #[test]
+    fn a_look_reader_writes_the_board_outside_sd() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
+        s.d.bots.get_mut(&2).unwrap().board_probe = false;
+        s.look(1);
+        assert!(!sd_tick(&s.views), "a dom tick");
+        s.view(1).enemy = Some(seen(5, [300.0, 0.0, 40.0]));
+        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.tick();
+        assert_eq!(
+            s.board(1),
+            [(ContactKind::Seen, [300.0, 0.0, 40.0], Some(5))]
+        );
+        assert!(s.board(0).is_empty());
+    }
+
+    /// The same tick with the look off, or with only S&D readers (retake,
+    /// push), leaves both boards empty outside S&D.
+    #[test]
+    fn no_reader_writes_nothing_outside_sd() {
+        let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
+        s.look(1);
+        s.d.bots.get_mut(&1).unwrap().eyes_parts.look = false;
+        let b = s.d.bots.get_mut(&2).unwrap();
+        (b.board_probe, b.retake, b.push) = (false, true, true);
+        s.view(1).enemy = Some(seen(5, [300.0, 0.0, 40.0]));
+        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.tick();
+        assert!(s.board(0).is_empty() && s.board(1).is_empty());
+    }
+
+    /// Of five allies on one `Seen` contact 600 away, only the still
+    /// reader gets it: not a walker, a fighter, a linked bot nor one with
+    /// its look off.
+    #[test]
+    fn contact_is_filled_only_for_still_readers() {
+        let at = [0.0; 3];
+        let mates = [1, 2, 3, 4, 6].map(|s| (s, at, TEAM_ALLIES));
+        let mut s = BoardScene::new(&mates);
+        for slot in [1, 2, 3, 4, 6] {
+            s.look(slot);
+            s.view(slot).deployed = slot != 2;
+        }
+        s.d.bots.get_mut(&6).unwrap().eyes_parts.look = false;
+        s.view(3).enemy = Some(seen(5, [600.0, 0.0, 40.0]));
+        s.view(4).linked = true;
+        s.tick();
+        let now = s.now + crate::bots::board::READ_DELAY_MS.1;
+        let c = s.contact(1, now).expect("the still reader");
+        assert_eq!((c.kind, c.at), (ContactKind::Seen, [600.0, 0.0, 40.0]));
+        for slot in [2, 3, 4, 6] {
+            assert_eq!(s.contact(slot, now), None, "slot {slot}");
+        }
+    }
+
+    /// Two still readers on one new `Seen` contact each get it on the
+    /// first tick past their own delay: the same tick only when the two
+    /// delays round to it.
+    #[test]
+    fn two_readers_turn_on_one_contact_at_their_own_delays() {
+        let frame = crate::server::FRAME_MS;
+        let mut differ = 0;
+        for enemy in 8..20 {
+            let mut s = BoardScene::new(&[
+                (1, [0.0; 3], TEAM_ALLIES),
+                (2, [0.0; 3], TEAM_ALLIES),
+                (3, [0.0; 3], TEAM_ALLIES),
+            ]);
+            for slot in [1, 2, 3] {
+                s.look(slot);
+            }
+            s.view(1).deployed = true;
+            s.view(2).deployed = true;
+            s.view(3).enemy = Some(seen(enemy, [800.0, 0.0, 40.0]));
+            let since = s.now;
+            let mut first = [None, None];
+            for tick in 0..30 {
+                s.tick();
+                for (i, slot) in [1, 2].into_iter().enumerate() {
+                    if first[i].is_none() && s.contact(slot, s.now).is_some() {
+                        first[i] = Some(tick);
+                    }
+                }
+                s.now += frame;
+            }
+            let c = s.d.boards[1].contacts()[0];
+            assert_eq!(c.since, since);
+            let due = |slot| (crate::bots::board::delay(slot, &c) + frame - 1) / frame;
+            assert_eq!(first, [Some(due(1)), Some(due(2))], "enemy {enemy}");
+            differ += usize::from(due(1) != due(2));
+        }
+        assert!(differ > 0, "some pair turns on apart");
     }
 
     /// An enemy a teammate saw by the site is a pusher's first pre-aim

@@ -800,6 +800,17 @@ impl Cod4Bots {
         Some(probe)
     }
 
+    /// `dom`, `koth` or `sab` as the script holds it, as the bots' frame
+    /// reads it; `None` on any other gametype. `sab`'s bomb is in
+    /// [`Cod4Level::objectives`] itself.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_obj_probe(&self, level: &mut Cod4Level) -> Option<super::ObjProbe> {
+        if !matches!(level.rt.cvars().get("g_gametype"), "dom" | "koth" | "sab") {
+            return None;
+        }
+        Some(super::ObjProbe::from_cod4(&level.objectives()?))
+    }
+
     /// A client's eye and chest, the points [`Self::test_sight_line`] looks at.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {

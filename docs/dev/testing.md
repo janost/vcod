@@ -680,7 +680,8 @@ only yardstick.
   mover's bearing to the stiller's freshest and nearest read board
   contact, its `enemy_from` and its post's watch. `BOARD_WRITE=1` writes
   both sides' boards in every gametype, read or not, so the board cues
-  print where no `RETAKE=` or `PUSH=` bot reads one. `EYES_SPOT`,
+  print where no bot reads one (`RETAKE=` or `PUSH=` in S&D, a look
+  under `EYES_LOOK` in any mode). `EYES_SPOT`,
   `EYES_ROLL`, `EYES_SIDES`, `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH`
   (`0` or `1`) set one part of `EYES=` where given. A feature arm
   (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is
@@ -699,7 +700,17 @@ only yardstick.
   `LOCKSTEP` on) for the attackers, and `sd retake`, `sd retake-frag`,
   `sd retake-why`, `sd retake-go` and `sd planted-alive` (the
   defenders), and under `SIGHTS` an `sd bomb-line` share; `SdRoles` in
-  the example defines each.
+  the example defines each. A respawn match prints one line a team, keyed
+  by team or, with an arm one-sided, by arm: `tdm` (`tdm`, `war`: the
+  playing bot-ticks, those roaming with nothing else to do, the median
+  time from a spawn to the first fight), `zone` (`dom`, `hq`, `koth`:
+  zone-ticks held of those up), `ctf` (ticks carrying the other flag,
+  captures, ticks the own flag is home), `sab` (plants, detonations,
+  defuses, carriers killed) and `bas` (bases breached and killed, plants,
+  defuses), each with the team's deaths; `Respawn` in the example defines
+  each. `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=`, `SABTAKE=` and
+  `BASTAKE=` are declared for the respawn modes' rules and turn nothing
+  on yet; one-sided, they key the lines as any arm does.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
   per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
   position on the ground or a ladder, so where the fall began (`start`);

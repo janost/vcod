@@ -1053,6 +1053,19 @@ impl Cod2Bots {
         Some(probe)
     }
 
+    /// `hq` or `ctf` as the script holds it, as [`Self::frame`] reads it;
+    /// `None` on any other gametype.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_obj_probe(&self, level: &mut Cod2Level) -> Option<super::ObjProbe> {
+        let clients = level.players.len();
+        let o = match level.rt.cvars().get("g_gametype") {
+            "ctf" => level.rt.cod2_ctf_objectives(clients),
+            "hq" => level.rt.uo_objectives("hq", clients),
+            _ => None,
+        }?;
+        Some(super::ObjProbe::from_uo(&o))
+    }
+
     /// Whether the segment `a` to `b` passes through a smoke cloud thick
     /// at `now` ([`SMOKE_FORM_MS`]).
     fn smoked(&self, a: Vec3, b: Vec3, now: i32) -> bool {
