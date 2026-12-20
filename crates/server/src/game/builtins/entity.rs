@@ -348,12 +348,12 @@ fn client_spawn(
     host.clients[slot].weapons = crate::weapons::PlayerWeapons::default();
     if let Some(c4) = host.as_cod4_mut() {
         c4.clients[slot].spawned();
-        // 1.7's `ClientSpawn` writes the playerstate's `pm_type` in the call,
-        // so the next spawn's `positionWouldTelefrag` sees this body; the
-        // copy here was the last move's, a dead body's 7 at a round's start.
-        if mode == SpawnMode::Player {
-            host.clients[slot].pm_type = 0;
-        }
+    }
+    // `ClientSpawn` leaves `pm_type` 0 in the call, so the next spawn's
+    // `positionWouldTelefrag` in the same frame sees this body; the copy here
+    // was the last move's, a dead body's (object model doc, section 20).
+    if mode == SpawnMode::Player {
+        host.clients[slot].pm_type = 0;
     }
     // The `gclient_t` memset (0x42804) takes the client's objective copy
     // with it; the next frame's filter refills only the live records
@@ -1214,6 +1214,30 @@ mod tests {
             };
             assert_eq!(made, EntId(crate::game::entity::FIRST_MAP_ENTITY, 0));
             assert_eq!(host.client_spawns.len(), 3);
+        });
+    }
+
+    /// Two players spawned in one frame: the second spawn's
+    /// `positionWouldTelefrag` sees the first body on its spot, though the
+    /// first's last move left it dead (`pm_type` 6). Read stale, both took
+    /// one spawn point and stood wedged in each other.
+    #[test]
+    fn a_spawned_player_blocks_its_spot_in_the_same_frame() {
+        let (mut vm, mut host) = fixture();
+        vm.with_cx(|cx| {
+            let e = host.ents.spawn_client(cx, 0, None).unwrap();
+            let state = cx.intern_folded("sessionstate");
+            let playing = Value::String(cx.intern_exact("playing"));
+            host.set_field(cx, e, state, playing).unwrap();
+            host.clients[0].pm_type = 6;
+
+            let at = [10.0, 20.0, 30.0];
+            let args = [Value::Vector(at), Value::Vector([0.0, 90.0, 0.0])];
+            spawn(&mut host, cx, Some(Target::Entity(e)), &args).unwrap();
+
+            let ask = [Value::Vector(at)];
+            let hit = super::super::client::position_would_telefrag(&mut host, cx, None, &ask);
+            assert_eq!(hit.unwrap(), Value::Int(1));
         });
     }
 
