@@ -118,7 +118,7 @@
 //! `vcod-server --game cod2 --bots N --bots-shoot` (`bots::cod2`), with
 //! kills, deaths, suicides, hits, rounds fired and the 12 s stalls split
 //! as above (held: `BotBody::holds`' engaged, cover, retreat or objective,
-//! or frozen by the script, on any tick of the window; `STALLS=1` prints
+//! frozen by the script, or on a mounted gun, on any tick of the window; `STALLS=1` prints
 //! every 20th stalled bot-tick to stderr as CoD4's does; for CoD1 where
 //! each stalled window begins), plus the cover-hold and lean ticks, the
 //! retreats, the smoke grenades thrown and the hits answered within 1 s,
@@ -7026,9 +7026,10 @@ mod cod2 {
                     m.ladder += 1;
                 }
                 // A body the script froze (`freezeControls`, a round's end)
-                // holds still by the rules, not by a stall.
+                // holds still by the rules, not by a stall; so does a gunner
+                // on a mounted gun, as CoD1's deployed body does.
                 let frozen = p.ps.pm_flags & vcod_cod2::pmove::pmf::FROZEN != 0;
-                h.push_back((at, holds || frozen));
+                h.push_back((at, holds || frozen || on_gun));
                 if h.len() > WINDOW {
                     h.pop_front();
                 }
