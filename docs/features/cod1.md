@@ -382,8 +382,8 @@ Game:
   settles and trails a crossing target, strafing on their sights. They
   spot an enemy at the edge of their view by his motion, stance and
   range, a head over a wall later than a body, keep their target but
-  turn on a nearer enemy who walks into view, and turn on whoever shoots
-  them.
+  turn on an enemy who walks into view at about their target's range or
+  nearer, and turn on whoever shoots them.
 - Walkers glance into side streets. A bot holding still faces where its
   side last met the enemy, or where the enemy comes from.
 - Guards patrol covered posts round an objective and glance at the other
