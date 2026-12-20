@@ -729,6 +729,20 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   no bomb zone and no planted bomb to play (`bots/cod4.rs`), and the
   board-scored roam, gated first on "no objective view", acted there on 7
   of 12 `sd.c4` matches (`driver::roams_by_board`).
+- A gunner on a CoD2 or CoD4 mounted gun is off the ground at rest
+  (`EF_TURRET`): any "held in the air" test (`Bot::wedged`, `Bot::held`)
+  reads `BotView::mounted` as it reads `linked`. Without it every CoD2
+  gunner on a target asked for a `kill` after 5 s: all 18 brain kills in
+  96 `tdm` matches.
+- CoD2's and CoD4's frag is offhand: letting its key go throws it, and
+  nothing puts it back (`BotView::frag_put_back` is CoD1's alone). A brain
+  rule that ends a throw by the switch back throws the frag wherever the
+  view is. A cooking frag (CoD4's, UO's: `grenade_cooks`) has no fuse left
+  for a turn away: sending it up and behind after the wait took CoD4's own
+  frags in 96 `c4.war` matches from 8 to 13.
+- A steep lob hangs over `FLEE_HEIGHT` for most of its fuse, so a frag the
+  bot threw is out of `BotView::frag_near` while the bot walks to where it
+  will land. The brain keeps its own (`Bot::own_frag_view`) for 4 s.
 
 ## CoD1 1.1 and 1.5
 

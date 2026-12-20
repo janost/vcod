@@ -718,7 +718,11 @@ only yardstick.
   take each flag not their side's, nearest the side first; two more hold
   far posts round each held flag, those shown losing first (with none
   held, round the open flag nearest the side), and the rest occupy an
-  open flag by rank as before (off unless set). `CTFTAKE=`,
+  open flag by rank as before (off unless set). `CTFTAKE=` turns on the
+  takers' deal in `ctf` for the attack half (even ranks): two bots take
+  the other side's flag, at home or lying out, and the rest hold far
+  posts round it; a carrier, a bot sent after a carrier, an escort, a
+  watcher and the defend half play as before (off unless set).
   `SABTAKE=` and `BASTAKE=` are declared for the respawn modes' rules and
   turn nothing on yet; one-sided, they key the lines as any arm does.
   `lockstep` lines (`{key}: lockstep P% of N side S`) key as the lines

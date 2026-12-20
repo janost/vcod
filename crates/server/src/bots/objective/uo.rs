@@ -98,6 +98,15 @@ impl Bot {
                     });
                 }
                 if let Some(at) = c.theirs.home.or(c.theirs.dropped) {
+                    // The takers' deal: a post holds far round the flag; a
+                    // taker, or no part, takes it.
+                    if let Some(TakePart::Post(p)) = view.take_part {
+                        return Some(ObjTarget::Guard {
+                            at: p,
+                            inner: 0.0,
+                            hold: GuardHold::Far,
+                        });
+                    }
                     return Some(ObjTarget::Deliver(at.stand));
                 }
                 c.escort.map(ObjTarget::Escort)
