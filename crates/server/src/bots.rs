@@ -1455,6 +1455,11 @@ impl Bot {
     /// cmd into the client's queue.
     pub(crate) fn think(&mut self, view: &BotView) -> UserCmd {
         self.clock = self.clock.wrapping_add(1);
+        // Read before any tracking moves the bot's state: the driver's
+        // watch-wall probe read this state just ahead of the think.
+        self.from_probed = self.sees(eyes::Part::Look)
+            && view.enemy_from.is_some()
+            && self.reads_watch_walls(view);
         #[cfg(any(test, feature = "testing"))]
         {
             self.aimed = false;
@@ -1487,10 +1492,6 @@ impl Bot {
         }
         self.hear_near_miss(view);
         self.hear_step(view);
-        // The driver's probe read this state ahead of the think.
-        self.from_probed = self.sees(eyes::Part::Look)
-            && view.enemy_from.is_some()
-            && self.reads_watch_walls(view);
         self.track_preaim(view);
         self.entry_held += u32::from(self.entry_holds(view));
         self.since_fight = if view.enemy.is_some() || view.hurt.is_some() {
@@ -1649,7 +1650,8 @@ impl Bot {
     /// ([`Self::start_look`]). A walker's look toward `enemy_from` ends
     /// here: a still bot draws its heading toward it instead. The walk asks
     /// only while the bot stands; [`Self::still_free`] ends it, and so does
-    /// [`Self::think`] once the bot stops standing.
+    /// [`Self::think`] once the bot neither stands nor walks in
+    /// ([`Self::reads_contact`]).
     fn still_yaw(&mut self, view: &BotView) -> Option<f32> {
         let free = self.still_free(view);
         if !free || self.still_look.is_some_and(|l| l.since == FROM_SINCE) {

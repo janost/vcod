@@ -245,6 +245,7 @@ impl Bot {
             // An objective's look ends a side watch.
             self.openings.end();
             self.preaim_turned = false;
+            self.contact_turned = false;
             return cmd;
         }
         // A frag goes at an enemy the gun cannot reach ([`Bot::throw_spot`])
@@ -755,6 +756,7 @@ impl Bot {
             && view.enemy.is_none()
             && turn_free
             && (self.contact_turned || !(self.view_owned || self.handing_back))
+            && self.sees(eyes::Part::Look)
             && self.walks_in(view)
             && let Some(ty) = self.walk_look_yaw(view)
             && yaw_diff(ty, yaw).abs() <= cap
