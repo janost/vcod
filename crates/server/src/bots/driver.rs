@@ -3152,7 +3152,8 @@ fn sd_tick(views: &[(usize, BotView)]) -> bool {
 
 /// [`BotView::contact`] for `slot`'s bot on `team`, its view `view`, at
 /// `now`: the best contact on its side's board ([`Board::best`]) while its
-/// look is on and it plays, unlinked, standing with no enemy in sight.
+/// look is on and it plays, unlinked, standing or walking in
+/// ([`Bot::reads_contact`]) with no enemy in sight.
 fn look_contact(
     d: &BotDriver,
     slot: usize,
@@ -3167,7 +3168,7 @@ fn look_contact(
         || view.dead
         || view.linked
         || view.enemy.is_some()
-        || !b.stands(view)
+        || !b.reads_contact(view)
     {
         return None;
     }
@@ -7908,8 +7909,8 @@ mod tests {
     }
 
     /// Of five allies on one `Seen` contact 600 away, only the still
-    /// reader gets it: not a walker, a fighter, a linked bot nor one with
-    /// its look off.
+    /// reader gets it: not a roaming walker, a fighter, a linked bot nor
+    /// one with its look off.
     #[test]
     fn contact_is_filled_only_for_still_readers() {
         let at = [0.0; 3];

@@ -196,6 +196,7 @@ impl Bot {
         self.handing_back = false;
         self.openings.end();
         self.preaim_turned = false;
+        self.contact_turned = false;
     }
 
     /// The bot means to stay put: at its objective, on a bipod, holding
@@ -210,6 +211,29 @@ impl Bot {
             || self.waits_on_frag(view)
             || self.escort_holding(view)
             || (self.entry_holds(view) && self.goal_any(view) == Goal::Hold)
+    }
+
+    /// The bot walks to its post or along its lane to its objective, the
+    /// goal it follows this tick: the walking contact look's states
+    /// ([`Bot::walk_look_yaw`]).
+    pub(crate) fn walks_in(&self, view: &BotView) -> bool {
+        let Some(t) = self.objective_target(view) else {
+            return false;
+        };
+        let to = match view.lane.filter(|_| self.lane_target(view)) {
+            Some(l) => l,
+            None => match self.post(view, &t).filter(|p| !Self::on_post(view, p)) {
+                Some(p) => p.at,
+                None => return false,
+            },
+        };
+        self.goal_any(view) == Goal::To(to)
+    }
+
+    /// The bot reads its side's contact for a look ([`BotView::contact`]):
+    /// it stands, or walks in ([`Self::walks_in`]).
+    pub(crate) fn reads_contact(&self, view: &BotView) -> bool {
+        self.stands(view) || self.walks_in(view)
     }
 
     pub(super) fn think_wander(&mut self, view: &BotView, mut cmd: UserCmd) -> UserCmd {
@@ -406,7 +430,7 @@ impl Bot {
                             }
                             // Off a post, with the look on, toward where
                             // the enemy comes from.
-                            _ => match view.enemy_from.filter(|_| self.sees(eyes::Part::Look)) {
+                            _ => match view.enemy_from.filter(|_| self.from_probed) {
                                 Some(from) => self.watch_heading(view, from),
                                 None => self.pick_heading(view),
                             },
@@ -721,6 +745,35 @@ impl Bot {
             [pitch, yaw] = look;
             recall_look = true;
         }
+        // Walking to its post or along its lane, a glance toward its side's
+        // contact, else where the enemy comes from ([`Bot::walk_look_yaw`]),
+        // under the side watch's gate and rule. Last of the walk's looks: a
+        // recall, a heard step, an escort's watch, a pre-aim, a side watch
+        // or a careful walk in already under way keeps the view.
+        let mut contacted = false;
+        if !recall_look
+            && view.enemy.is_none()
+            && turn_free
+            && (self.contact_turned || !(self.view_owned || self.handing_back))
+            && self.walks_in(view)
+            && let Some(ty) = self.walk_look_yaw(view)
+            && yaw_diff(ty, yaw).abs() <= cap
+            && let Some(ty) = if view.whole_keys {
+                eyes::whole_look(yaw, ty, cap)
+            } else {
+                Some(ty)
+            }
+        {
+            let look = self.turn_toward(view, [0.0, ty]);
+            (forward, cmd.right) = if view.whole_keys {
+                eyes::whole_keys(yaw, look[1])
+            } else {
+                rekey(forward, cmd.right, yaw, look[1])
+            };
+            [pitch, yaw] = look;
+            recall_look = true;
+            contacted = true;
+        }
         // Slowing onto a leap's foot, then standing on it. Under a recall
         // look the keys are turned off the view, so both scale: a forward
         // key set along the view walked mp_carentan's bots away from their
@@ -958,6 +1011,7 @@ impl Bot {
         self.openings.turned = watched || (self.openings.turned && self.handing_back);
         self.escort_turned = escorted || (self.escort_turned && self.handing_back);
         self.preaim_turned = preaimed || (self.preaim_turned && self.handing_back);
+        self.contact_turned = contacted || (self.contact_turned && self.handing_back);
         let walked = [pitch, yaw];
         // On the ground the keys are cut to the graph's pace: its walks ran
         // at 190 units/s, and a light weapon's 215 to 228 flies a run off
@@ -1163,6 +1217,9 @@ impl Bot {
         }
         if self.view_owned && !(preaimed && [pitch, yaw] == walked) {
             self.preaim_turned = false;
+        }
+        if self.view_owned && !(contacted && [pitch, yaw] == walked) {
+            self.contact_turned = false;
         }
         // Only the walk hands its view back: a fight that holds it is not.
         self.handing_back &= !self.view_owned;
@@ -6301,8 +6358,8 @@ mod tests {
         assert!(!bot.still_looks());
     }
 
-    /// A guard that leaves its post stops standing, and the look ends with
-    /// it.
+    /// A guard off its post walking back to it keeps the look; one that
+    /// neither stands nor walks in ends it.
     #[test]
     fn a_still_look_ends_when_the_bot_stops_standing() {
         let (mut bot, mut v) = still_guard(false);
@@ -6311,7 +6368,11 @@ mod tests {
         assert!(bot.still_looks());
         v.origin = [-150.0, -600.0, 64.0];
         v.waypoint = Some([-150.0, 0.0, 64.0]);
-        assert!(!bot.stands(&v));
+        assert!(!bot.stands(&v) && bot.walks_in(&v));
+        bot.think(&v);
+        assert!(bot.still_looks(), "walking in");
+        v.guard_post = None;
+        assert!(!bot.reads_contact(&v));
         bot.think(&v);
         assert!(!bot.still_looks());
     }
@@ -6398,7 +6459,200 @@ mod tests {
                 }
                 cmds
             };
-            assert!(run(true) == run(false), "scene {scene}");
+            assert_eq!(run(true), run(false), "scene {scene}");
         }
+    }
+
+    /// A recall look under way ends the still look.
+    #[test]
+    fn a_recall_look_ends_the_still_look() {
+        let (mut bot, mut v) = still_guard(false);
+        v.contact = Some(seen_contact(NORTH, 1000));
+        bot.think(&v);
+        assert!(bot.still_looks());
+        bot.recall = Some(Recall {
+            at: NORTH,
+            eye: NORTH,
+            ticks: 100,
+            seen: false,
+            look: Some(20),
+        });
+        assert!(!bot.still_free(&v));
+        bot.think(&v);
+        assert!(!bot.still_looks());
+    }
+
+    /// The `enemy_from` draw follows the probe's decision taken at the
+    /// think's start ([`Bot::reads_watch_walls`]): a draw the probe did not
+    /// cover takes today's heading, never a watch on unprobed walls.
+    #[test]
+    fn the_enemy_from_draw_reads_the_probes_stand() {
+        for seed in 1..=10 {
+            let draw = |probed: bool, eyes: bool| {
+                let mut bot = Bot::new("allies", true, seed);
+                (bot.eyes, bot.start_hold) = (eyes, 100);
+                let mut v = view();
+                v.enemy_from = Some([1000.0, 1000.0, 64.0]);
+                bot.from_probed = probed;
+                bot.think_wander(&v, NULL_USERCMD);
+                v.enemy_from = None;
+                bot.heading
+            };
+            assert_eq!(draw(false, true), draw(false, false), "seed {seed}");
+            let off = yaw_diff(draw(true, true), 45.0).abs();
+            assert!(off <= WATCH_DEG as f32 + 0.01, "seed {seed}: {off}");
+        }
+    }
+
+    /// A guard walking north (yaw 90) at a run to its post at (-150, 0) from
+    /// 600 south of it, its view on the path, its look on, at level 1.
+    fn walker_to_post() -> (Bot, BotView) {
+        let (mut bot, mut v) = still_guard(false);
+        bot.skill = Skill::level(1);
+        v.origin = [-150.0, -600.0, 64.0];
+        v.view = [0.0, 90.0, 0.0];
+        v.waypoint = Some([-150.0, 0.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        (bot, v)
+    }
+
+    /// A point `off` degrees right of the walker's path, 1000 out, eye high.
+    fn right_of_path(v: &BotView, off: f32) -> [f32; 3] {
+        let b = (90.0 - off).to_radians();
+        [
+            v.origin[0] + 1000.0 * b.cos(),
+            v.origin[1] + 1000.0 * b.sin(),
+            64.0,
+        ]
+    }
+
+    /// The view yaws of `n` thinks, each cmd's keys checked to run the path.
+    fn walk_looks(bot: &mut Bot, v: &mut BotView, n: usize) -> Vec<f32> {
+        let mut looks = Vec::new();
+        for _ in 0..n {
+            let cmd = bot.think(v);
+            let (look, way) = look_and_way(&cmd);
+            assert!(yaw_diff(way, 90.0).abs() < 1.0, "the path: {way}");
+            looks.push(look);
+            v.view[1] = look;
+        }
+        looks
+    }
+
+    /// Walking to its post, a guard turns its view toward its side's
+    /// contact within the glance cap at its turn rate, and the keys keep
+    /// the path.
+    #[test]
+    fn a_walker_to_its_post_glances_at_the_contact() {
+        let (mut bot, mut v) = walker_to_post();
+        assert!(bot.walks_in(&v) && bot.reads_contact(&v));
+        v.contact = Some(seen_contact(right_of_path(&v, 30.0), 1000));
+        let looks = walk_looks(&mut bot, &mut v, 8);
+        assert!(looks[0] < 90.0 && looks[0] > 60.0, "{looks:?}");
+        assert!((looks[7] - 60.0).abs() < 1.0, "on the contact: {looks:?}");
+        assert!(bot.still_looks());
+    }
+
+    /// With no contact a walker to its post looks where the enemy comes
+    /// from.
+    #[test]
+    fn a_walker_looks_where_the_enemy_comes_from() {
+        let (mut bot, mut v) = walker_to_post();
+        v.enemy_from = Some(right_of_path(&v, 30.0));
+        let looks = walk_looks(&mut bot, &mut v, 8);
+        assert!((looks[7] - 60.0).abs() < 1.0, "{looks:?}");
+    }
+
+    /// A contact past the glance cap (45 degrees at level 1) is not looked
+    /// at: the view stays on the path.
+    #[test]
+    fn a_walker_glances_only_within_the_cap() {
+        let (mut bot, mut v) = walker_to_post();
+        v.contact = Some(seen_contact(right_of_path(&v, 60.0), 1000));
+        let looks = walk_looks(&mut bot, &mut v, 8);
+        assert!(looks.iter().all(|l| (l - 90.0).abs() < 0.01), "{looks:?}");
+    }
+
+    /// A heard step's look outranks the walking contact look.
+    #[test]
+    fn a_heard_step_outranks_the_walking_contact_look() {
+        let (mut bot, mut v) = walker_to_post();
+        bot.steps = true;
+        v.contact = Some(seen_contact(right_of_path(&v, 30.0), 1000));
+        let b = 120f32.to_radians();
+        v.step = Some([
+            v.origin[0] + 300.0 * b.cos(),
+            v.origin[1] + 300.0 * b.sin(),
+            124.0,
+        ]);
+        // Under the stall window: the test's body does not move.
+        let looks = walk_looks(&mut bot, &mut v, 12);
+        assert!((looks[11] - 120.0).abs() < 1.0, "{looks:?}");
+    }
+
+    /// On a game of whole keys the walking look stands exactly 45 off the
+    /// path, where both keys run it.
+    #[test]
+    fn a_whole_key_walker_glances_45_off() {
+        let (mut bot, mut v) = walker_to_post();
+        v.whole_keys = true;
+        v.contact = Some(seen_contact(right_of_path(&v, 30.0), 1000));
+        let mut last = NULL_USERCMD;
+        for _ in 0..8 {
+            last = bot.think(&v);
+            v.view[1] = last.angles[1] as f32 / ANGLE2SHORT;
+        }
+        assert!((v.view[1] - 45.0).abs() < 0.01, "{}", v.view[1]);
+        assert_eq!((last.forward, last.right), eyes::whole_keys(90.0, 45.0));
+    }
+
+    /// Walking to a lane's way in an attacker takes the look too.
+    #[test]
+    fn a_lane_walker_takes_the_walking_look() {
+        let mut bot = Bot::new("allies", true, 7);
+        bot.eyes = true;
+        let mut v = sd_view(ObjRole::Attack);
+        v.origin = [-150.0, -600.0, 64.0];
+        v.lane = Some([-150.0, -300.0, 64.0]);
+        assert!(bot.walks_in(&v), "on a lane");
+        v.lane = None;
+        assert!(!bot.walks_in(&v), "no lane");
+    }
+
+    /// A roaming walker takes no walking contact look.
+    #[test]
+    fn a_roaming_walker_takes_no_contact_look() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.eyes = true;
+        let mut v = view();
+        v.waypoint = Some([0.0, 500.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        v.contact = Some(seen_contact([300.0, 520.0, 64.0], 1000));
+        v.enemy_from = Some([300.0, 520.0, 64.0]);
+        assert!(!bot.walks_in(&v));
+        let looks = walk_looks(&mut bot, &mut v, 8);
+        assert!(looks.iter().all(|l| (l - 90.0).abs() < 0.01), "{looks:?}");
+    }
+
+    /// With the look off a walker's cmds match its cmds with no contact and
+    /// no `enemy_from`.
+    #[test]
+    fn walking_look_off_is_todays_walk() {
+        let run = |cues: bool| {
+            let (mut bot, mut v) = walker_to_post();
+            bot.eyes_parts.look = false;
+            if cues {
+                v.contact = Some(seen_contact(right_of_path(&v, 30.0), 1000));
+                v.enemy_from = Some(right_of_path(&v, 20.0));
+            }
+            (0..40)
+                .map(|_| {
+                    let cmd = bot.think(&v);
+                    v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+                    cmd
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(run(true), run(false));
     }
 }
