@@ -810,6 +810,11 @@ pub struct EnemyView {
     /// seen by its head alone ([`super::eyes::slow`]); 0 with `Bot::eyes`
     /// off.
     pub slow: u8,
+    /// On a new target with the switch on ([`super::eyes::Parts::switch`]),
+    /// the other enemies in sight as it was picked, a bit a slot: none of
+    /// them is a newcomer while it lasts ([`super::sight::Switch`]). 0
+    /// otherwise.
+    pub beside: u64,
 }
 
 /// What made a [`Noise`]. Each reader names the kinds it reads

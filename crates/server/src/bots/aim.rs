@@ -290,6 +290,7 @@ mod tests {
             eye: origin,
             velocity,
             slow: 0,
+            beside: 0,
         }
     }
 

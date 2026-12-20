@@ -469,6 +469,8 @@ mod tests {
                     pace,
                     spot: true,
                     held: None,
+                    switch: false,
+                    known: 0,
                 };
                 spot(c, s.fov_deg, e.base, e.draw(7), e.pace)
             })
@@ -649,6 +651,8 @@ mod tests {
                 pace: 0.0,
                 spot: true,
                 held: None,
+                switch: false,
+                known: 0,
             }),
         }
     }

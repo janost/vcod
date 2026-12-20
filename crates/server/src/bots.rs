@@ -2015,6 +2015,7 @@ mod tests {
             eye: [100.0, 0.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         (bot, v)
     }
@@ -2377,6 +2378,7 @@ mod tests {
             eye: [500.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
         v.dead = true;
@@ -2394,6 +2396,7 @@ mod tests {
             eye: at,
             velocity,
             slow: 0,
+            beside: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -2443,6 +2446,7 @@ mod tests {
             eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         };
         bot.think(&v);
         bot.take_yell();
@@ -2539,6 +2543,7 @@ mod tests {
             eye: [1000.0, 1500.0, 64.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -2963,6 +2968,7 @@ mod tests {
             eye: [150.0, 0.0, 64.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -3070,6 +3076,7 @@ mod tests {
             eye: [900.0, 0.0, 64.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -3469,6 +3476,7 @@ mod tests {
             eye: [300.0, 0.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         assert_eq!(bot.think(&v).weapon, 10, "the launcher came out");
         // The same enemy riding in the vehicle is the vehicle.

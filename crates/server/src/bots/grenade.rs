@@ -707,6 +707,7 @@ mod tests {
             eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         // The server's probe found the flight clear.
         v.lob = Some([-12.0, 0.0]);
@@ -748,6 +749,7 @@ mod tests {
             eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         v.lob = Some([-12.0, 0.0]);
         v.grenade_ready = false;
@@ -782,6 +784,7 @@ mod tests {
             eye: [-300.0, 40.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         v.lob = Some([-70.0, 173.0]);
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
@@ -808,6 +811,7 @@ mod tests {
             eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         v.lob = Some([-12.0, 0.0]);
         v.grenade_ready = false;
@@ -835,6 +839,7 @@ mod tests {
             eye: [0.0, 400.0, 64.0 + vcod_common::pmove::VIEW_STAND],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         bot.stage = Stage::Cook { left: 20, spoon: 0 };
         let cmd = bot.think(&v);
@@ -859,6 +864,7 @@ mod tests {
             eye: [0.0, 100.0, 64.0 + vcod_common::pmove::VIEW_STAND],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
         let mut released = None;
@@ -896,6 +902,7 @@ mod tests {
             eye: [270.0, -6.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         v.lob = Some([-5.75, -1.35]);
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
@@ -933,6 +940,7 @@ mod tests {
             eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         v.lob = Some([-10.0, 0.0]);
         bot.stage = Stage::Cook { left: 3, spoon: 0 };
@@ -969,6 +977,7 @@ mod tests {
                 eye: [300.0, 0.0, 40.0],
                 velocity: [0.0; 3],
                 slow: 0,
+                beside: 0,
             });
             bot.stage = Stage::Cook { left: 1, spoon: 0 };
             let cmd = (0..=AWAY_TICKS)
@@ -998,6 +1007,7 @@ mod tests {
             eye: [400.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         let mut bot = Bot::new("allies", true, 1);
         let cmd = (0..400)
@@ -1028,6 +1038,7 @@ mod tests {
             eye: [400.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         v.on_ladder = true;
         let mut bot = Bot::new("allies", true, 1);
@@ -1093,6 +1104,7 @@ mod tests {
             eye: [400.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         let mut bot = Bot::new("allies", true, 1);
         bot.grenade_cooldown = 0;
@@ -1117,6 +1129,7 @@ mod tests {
             eye: [400.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         let mut bot = Bot::new("allies", true, 1);
         bot.grenade_cooldown = 0;
@@ -1148,6 +1161,7 @@ mod tests {
             eye: [400.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         let mut bot = Bot::new("allies", true, 1);
         bot.stage = Stage::BackToRifle { weapon: 10 };
@@ -1229,6 +1243,7 @@ mod tests {
             eye: [300.0, 0.0, 40.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         let mut bot = Bot::new("allies", true, 0x1234_5678);
         for _ in 0..600 {

@@ -300,20 +300,29 @@ fn view_forward(view: [f32; 3]) -> glam::Vec3 {
 }
 
 /// A fight's switch to a newcomer ([`pick_enemy`]): the thinks the
-/// tracked target has been held, and whether each candidate lies in the
-/// central view ([`eyes::CENTRAL_DEG`]), in the candidates' order.
+/// tracked target has been held, whether each candidate lies in the
+/// central view ([`eyes::CENTRAL_DEG`]), in the candidates' order, and the
+/// enemies in sight when the target was taken, a bit a slot
+/// ([`EnemyView::beside`]): those are never newcomers.
 #[derive(Clone, Copy)]
 pub(crate) struct Switch<'a> {
     pub held: u32,
     pub central: &'a [bool],
+    pub known: u64,
+}
+
+/// `slot`'s bit in an [`EnemyView::beside`] mask; none past 63.
+fn slot_bit(slot: usize) -> u64 {
+    1u64.checked_shl(slot as u32).unwrap_or(0)
 }
 
 /// The enemy a bot fights from `order`, the candidates' (squared range,
 /// slot) nearest first; `sighted(i)` traces the `i`th and gives its view
 /// when the eye line reaches it. The `attacker` of a fresh hit in sight
 /// comes first. With `switch`, a `tracked` target in sight and held
-/// [`eyes::SWITCH_HOLD_TICKS`] gives way next to the nearest newcomer in
-/// the central view inside [`eyes::SWITCH_RATIO`] of its range. Then a new
+/// [`eyes::SWITCH_HOLD_TICKS`] gives way next to the nearest newcomer (an
+/// enemy not in sight when it was taken) in the central view inside
+/// [`eyes::SWITCH_RATIO`] of its range. Then a new
 /// one nearer than [`RETARGET_RATIO`] of its range, then the tracked one,
 /// then the nearest.
 pub(crate) fn pick_enemy(
@@ -335,10 +344,13 @@ pub(crate) fn pick_enemy(
     let switch = switch
         .filter(|s| s.held >= eyes::SWITCH_HOLD_TICKS)
         .zip(held)
-        .map(|(s, (d, _))| (s.central, d * eyes::SWITCH_RATIO * eyes::SWITCH_RATIO));
+        .map(|(s, (d, _))| (s, d * eyes::SWITCH_RATIO * eyes::SWITCH_RATIO));
     // The newcomers the switch traces; the retarget skips them after it.
-    let tried =
-        |i: &usize| switch.is_some_and(|(central, reach)| central[*i] && order[*i].0 < reach);
+    let tried = |i: &usize| {
+        switch.is_some_and(|(s, reach)| {
+            s.central[*i] && order[*i].0 < reach && s.known & slot_bit(order[*i].1) == 0
+        })
+    };
     if let Some(e) = (0..order.len())
         .filter(|i| tried(i) && new(i))
         .find_map(&sighted)
@@ -416,9 +428,14 @@ pub(crate) struct Eyes {
     pub(crate) pace: f32,
     /// [`eyes::Parts::spot`]: `sight_enemy` rolls for a new enemy.
     pub(crate) spot: bool,
-    /// With [`eyes::Parts::switch`], the thinks since the tracked target
-    /// was taken ([`Switch`]); none with no target.
+    /// [`eyes::Parts::switch`]: a fight may switch to a newcomer.
+    pub(crate) switch: bool,
+    /// With `switch`, the thinks since the tracked target was taken
+    /// ([`Switch`]); none with no target.
     pub(crate) held: Option<u32>,
+    /// The enemies in sight when the tracked target was taken
+    /// ([`Switch::known`]).
+    pub(crate) known: u64,
 }
 
 /// Salts [`Eyes::draw`] apart from the other `posts::draw`s.
@@ -441,9 +458,11 @@ impl Eyes {
                 0.0
             },
             spot: b.sees(Part::Spot),
+            switch: b.sees(Part::Switch),
             held: (b.target.as_ref())
                 .filter(|_| b.sees(Part::Switch))
                 .map(|t| b.clock.wrapping_sub(t.since)),
+            known: b.target.as_ref().map_or(0, |t| t.known),
             slot,
             now,
             ahead: b
@@ -503,7 +522,9 @@ struct InView {
 /// refresh ([`eyes::spot`], before its trace), and the one picked carries
 /// its reaction stretch ([`eyes::slow`]); a 360-degree view skips both.
 /// With `me.eyes` holding a target ([`Eyes::held`]), the fight may switch
-/// to a newcomer in the central view ([`Switch`]).
+/// to a newcomer in the central view ([`Switch`]). With the switch on, a
+/// new target carries the other enemies in sight as it is picked
+/// ([`EnemyView::beside`]), each traced once more.
 pub(crate) fn sight_enemy(
     me: &Looker,
     foes: impl IntoIterator<Item = Seen>,
@@ -553,6 +574,7 @@ pub(crate) fn sight_enemy(
                 eye: (s.origin + glam::Vec3::Z * s.view_height).into(),
                 velocity: s.velocity,
                 slow: 0,
+                beside: 0,
             },
             eyes: spotted,
         });
@@ -577,14 +599,27 @@ pub(crate) fn sight_enemy(
     let switch = held.map(|held| Switch {
         held,
         central: &central,
+        known: me.eyes.map_or(0, |e| e.known),
     });
     let picked = pick_enemy(&order, me.attacker, me.tracked, switch, sighted)?;
+    let taken = me.eyes.is_some_and(|e| e.switch) && Some(picked.slot) != me.tracked;
+    let beside = if taken {
+        (0..order.len())
+            .filter(|&i| order[i].1 != picked.slot && sighted(i).is_some())
+            .fold(0, |m, i| m | slot_bit(order[i].1))
+    } else {
+        0
+    };
     // Only its head is seen when the aim point is not its chest.
     let slow = (candidates.iter())
         .find(|c| c.view.slot == picked.slot)
         .and_then(|c| Some(eyes::slow(c.eyes.as_ref()?, picked.origin != c.view.origin)))
         .unwrap_or(0);
-    Some(EnemyView { slow, ..picked })
+    Some(EnemyView {
+        slow,
+        beside,
+        ..picked
+    })
 }
 
 /// How long a bot keeps walking to one sidestep before it picks again.
@@ -825,6 +860,7 @@ mod tests {
             eye: [500.0, 0.0, 124.0],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -923,6 +959,7 @@ mod tests {
             eye: spot,
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         });
         bot.think(&v);
         v.enemy = None;
@@ -1107,6 +1144,7 @@ mod tests {
             eye: [0.0; 3],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         };
         // Slots 1, 2, 3 at 100, 200, 300 units; slot 3 out of sight.
         let order = [(1e4, 1), (4e4, 2), (9e4, 3)];
@@ -1134,6 +1172,7 @@ mod tests {
             eye: [0.0; 3],
             velocity: [0.0; 3],
             slow: 0,
+            beside: 0,
         }
     }
 
@@ -1147,6 +1186,7 @@ mod tests {
         let switch = held.map(|held| Switch {
             held,
             central: &central,
+            known: 0,
         });
         pick_enemy(&order, None, Some(2), switch, |i| {
             Some(foe_view(order[i].1))
@@ -1188,6 +1228,7 @@ mod tests {
             Some(Switch {
                 held: 40,
                 central: &central,
+                known: 0,
             })
         };
         let seen = |i: usize| Some(foe_view(order[i].1));
@@ -1211,6 +1252,7 @@ mod tests {
             let switch = Switch {
                 held: t - since,
                 central: &central,
+                known: 0,
             };
             let seen = |i: usize| Some(foe_view(order[i].1));
             let pick = pick_enemy(&order, None, Some(tracked), Some(switch), seen).unwrap();
@@ -1241,6 +1283,84 @@ mod tests {
         }
     }
 
+    /// A still, standing enemy `range` out at `deg` off the +x view.
+    fn standing_at(slot: usize, range: f32, deg: f32) -> Seen {
+        let (s, c) = deg.to_radians().sin_cos();
+        let origin = glam::Vec3::new(range * c, range * s, 0.0);
+        Seen {
+            slot,
+            origin,
+            eye: origin + glam::Vec3::Z * 60.0,
+            view_height: 60.0,
+            velocity: [0.0; 3],
+        }
+    }
+
+    /// The slot an eyes-on bot at the origin facing +x fights on each of
+    /// `thinks` thinks, `foes(t)` in view on think `t`, with a sight
+    /// refresh a think as the server runs it: `sight_enemy`, then `track`.
+    fn fight_picks(thinks: u32, foes: impl Fn(u32) -> Vec<Seen>) -> Vec<Option<usize>> {
+        let mut bot = Bot {
+            eyes: true,
+            ..Bot::new("axis", true, 1)
+        };
+        let mut v = view();
+        (0..thinks)
+            .map(|t| {
+                let (tracked, fov) = tracked_and_fov(Some(&bot));
+                let me = Looker {
+                    origin: glam::Vec3::ZERO,
+                    eye: glam::Vec3::new(0.0, 0.0, 60.0),
+                    view: [0.0; 3],
+                    fov,
+                    tracked,
+                    attacker: None,
+                    eyes: Eyes::of(Some(&bot), 0, t as i32 * 50, [0.0; 3]),
+                };
+                v.enemy = sight_enemy(&me, foes(t), |_| true);
+                bot.track(&v);
+                bot.clock = bot.clock.wrapping_add(1);
+                v.enemy.map(|e| e.slot)
+            })
+            .collect()
+    }
+
+    /// Two enemies in the central view from the start, trading the nearer
+    /// place by 5% each think: neither is a newcomer, the fight stays on
+    /// the first one taken.
+    #[test]
+    fn two_like_enemies_seen_together_never_trade_the_fight() {
+        let picks = fight_picks(200, |t| {
+            let (a, b) = if t % 2 == 0 {
+                (500.0, 525.0)
+            } else {
+                (525.0, 500.0)
+            };
+            vec![standing_at(1, a, 5.0), standing_at(2, b, -5.0)]
+        });
+        assert!(picks[0].is_some());
+        assert!(picks.iter().all(|p| *p == picks[0]), "{picks:?}");
+    }
+
+    /// One walking into the central view after the target is taken takes
+    /// the fight once the hold runs out; the old target, in sight when it
+    /// was taken, never takes it back.
+    #[test]
+    fn a_newcomer_takes_the_fight_once() {
+        let picks = fight_picks(120, |t| {
+            let mut foes = vec![standing_at(1, 500.0, 0.0)];
+            if t >= 10 {
+                foes.push(standing_at(2, 450.0, 10.0));
+            }
+            foes
+        });
+        let first = picks.iter().position(|p| *p == Some(2)).unwrap();
+        let hold = eyes::SWITCH_HOLD_TICKS as usize;
+        assert_eq!(first, hold, "{picks:?}");
+        assert!(picks[..first].iter().all(|p| *p == Some(1)), "{picks:?}");
+        assert!(picks[first..].iter().all(|p| *p == Some(2)), "{picks:?}");
+    }
+
     /// The switch traces each central newcomer in its reach once: the
     /// retarget after it skips the ones it found out of sight.
     #[test]
@@ -1259,6 +1379,7 @@ mod tests {
         let switch = Switch {
             held: 40,
             central: &central,
+            known: 0,
         };
         let pick = pick_enemy(&order, None, Some(2), Some(switch), seen);
         assert_eq!(pick.map(|e| e.slot), Some(2));
