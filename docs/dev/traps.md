@@ -377,6 +377,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`Follower::walk_aim`). Unaimed, the re-proof walked at the node, pinned
   on UO mp_rocket's door jamb at (9264, 5854, 208), and every bot gave the
   edge to the objective up and looped round the upper floor.
+- A leap's top is linked back to its foot by the same standing-start leap
+  where three edges don't already join them (`NavGraph::link_leaps`):
+  `link_back` runs before the leaps and walks, and a walk off a ledge a
+  leap got onto over a low wall meets the wall. UO mp_berlin's ledge at
+  (-3361, 2838, 671) had no way down but beside a tank's parking spot,
+  and bots that leapt on while a tank stood there were penned until it
+  moved.
 - A jump edge whose bot's jump falls from 2 units either side of its foot
   or 4 short of it is dropped where walked edges reach its top in three
   (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
