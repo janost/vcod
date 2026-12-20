@@ -704,7 +704,8 @@ only yardstick.
   by team or, with an arm one-sided, by arm: `tdm` (`tdm`, `war`: the
   playing bot-ticks, those roaming with nothing else to do, the median
   time from a spawn to the first fight), `zone` (`dom`, `hq`, `koth`:
-  zone-ticks held of those up), `ctf` (ticks carrying the other flag,
+  zone-ticks held of those up, then a `zone captures` line a team: its
+  captures and the zone-ticks it waited for them), `ctf` (ticks carrying the other flag,
   captures, ticks the own flag is home), `sab` (plants, detonations,
   defuses, carriers killed) and `bas` (bases breached and killed, plants,
   defuses), each with the team's deaths; `Respawn` in the example defines
