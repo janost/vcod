@@ -894,6 +894,15 @@ impl Server {
         }
     }
 
+    /// Test-facing: the takers' deal in `hq` on or off for one bot
+    /// (`Bot::hq_take`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_bot_hq_take(&mut self, slot: usize, on: bool) {
+        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
+            bot.hq_take = on;
+        }
+    }
+
     /// Test-facing: the roam drawn by the board on or off for one bot
     /// (`Bot::roam_board`).
     #[cfg(any(test, feature = "testing"))]
@@ -1252,6 +1261,7 @@ plant(zone, origin)
         if matches!(uo, crate::game::script::UoObjectives::Bas(_)) {
             p.bases = self.game.module.script.as_mut()?.test_bas_bases();
         }
+        p.takers = self.game.module.driver.test_takers();
         Some(p)
     }
 
