@@ -609,8 +609,8 @@ pub struct Bot {
     /// The point goal whose plan the driver's follower walked out this
     /// tick, in every game (`bel`'s markers, [`Bot::marker_short`]).
     pub(crate) walked_to: Option<[f32; 3]>,
-    /// This tick's think read [`Self::walked_to`] set: the waypoint is the
-    /// plan's last point (`Bot::at_goal`).
+    /// [`Self::walked_to`] was set at this think: the waypoint is the plan's
+    /// last point (`Bot::at_goal`).
     walked_out: bool,
     /// The health item headed straight at, the nearest the body came to
     /// it and the ticks since it last came [`SHORT_GAIN`] nearer.

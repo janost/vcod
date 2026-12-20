@@ -293,6 +293,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   Each waited on the other until the hold (`RISING_TICKS`) and the wait
   (`YIELD_HUNG`) ran out on the same tick, and the waiter backed down
   mp_ship's crow's nest hatch onto the climber and fell to the deck.
+- A drop deeper than a jump off a perch onto a beam's floor over a fall
+  that kills is risky (`NavGraph::mark_risky`, `on_a_beam`). Its walks
+  from 4 units aside all land, so the aside test passed mp_ship's drop
+  from the crow's nest rail onto the spar. Bots that took it slid or
+  jumped off the spar to the deck, and one walking from the head to the
+  rail crossed the hatch and fell down it. Marking every drop off a
+  perch, or every one onto a beam, also caught the rail's drops back
+  onto the head, the ladder's head and slopes elsewhere.
 - A point goal nearer a live frag than the bot, with the frag past the
   flight's `FLEE_REACH` but within `FLEE_WAIT`, waits for it to go off
   (`Bot::frag_ahead`), and the body stands for it

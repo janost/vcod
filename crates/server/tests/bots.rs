@@ -709,11 +709,6 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
         }
         // Without the hold (c65001bfe): from y 71 the climb back bobbed, fell back onto
         // the climber's head and pushed him off the rungs to his death.
-        // Before the climber kept off unsticks on its goal, from y 64 the
-        // spell's heading walked it down the hatch (seven starts from y 60
-        // to 70 failed); before it stopped holding under the waiter, from
-        // y 57 its hold and the wait ran out on one tick and the waiter fell
-        // down the hatch onto it (y 63 and 72 failed too).
         assert!(
             back.is_some_and(|t| t < 60) && topped.is_some_and(|t| t < 200) && !died,
             "from y {y}: back on the head at {back:?}, the climber up at {topped:?}, a death {died}"
