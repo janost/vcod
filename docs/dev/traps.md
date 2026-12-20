@@ -1568,6 +1568,14 @@ otherwise.
   on the other: hulls sent down it on a roam or toward a spot past it
   struck at its first bend, by (2850, -550), and the next goal behind
   turned them round between the walls to the 5 s of contact.
+- UO's friendly fire is on in every stock gametype: UO's `default_mp.cfg`
+  sets `scr_friendlyfire 1`, and `_teams.gsc`'s `"0"` applies only to an
+  empty cvar (coduo-vehicles.md 13.10). A tank's shell takes the teammates
+  within its splash with the enemy, so a driver holds the gun while one
+  stands within the splash of the shell's path, not only round its end
+  (`Server::friend_in_shell_splash`): a shell grazing a slope a degree
+  lower than the traced line burst 185 units out on mp_berlin, by a
+  teammate the line passed over.
 
 ## CoD2 1.3
 
