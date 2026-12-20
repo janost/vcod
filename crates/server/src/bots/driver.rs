@@ -683,6 +683,10 @@ pub(crate) trait BotWorld {
     /// a walker's side watch and heard-step look turn the view to the path
     /// or exactly `eyes::WHOLE_WATCH_DEG` off it (docs/dev/traps.md, "Bots").
     const WHOLE_KEYS: bool = false;
+    /// Takers a `dom` flag the side does not hold, under `Bot::dom_take`
+    /// (`takers::want_dom`). UO takes a flag faster with more cappers
+    /// (coduo-diff.md 10).
+    const DOM_TAKERS: u8 = 2;
 
     fn driver(&self) -> &BotDriver;
     fn driver_mut(&mut self) -> &mut BotDriver;

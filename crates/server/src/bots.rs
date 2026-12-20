@@ -480,10 +480,10 @@ pub struct Bot {
     /// ([`BotView::take_part`]). A `bot_match` arm, off by default.
     pub hq_take: bool,
     /// In `dom` (not CoD4 `koth`), dealt a part by its side's takers' deal:
-    /// two take each flag the side does not hold, two hold far posts round
-    /// each it holds (with none held, round the open flag nearest the
-    /// side), and the rest play as before ([`BotView::take_part`]). A
-    /// `bot_match` arm, off by default.
+    /// two (three on CoD4) take each flag the side does not hold, two hold
+    /// far posts round each it holds (with none held, round the open flag
+    /// nearest the side), and the rest play as before
+    /// ([`BotView::take_part`]). On by default; a `bot_match` arm.
     pub dom_take: bool,
     /// In `ctf`, on the attack half, dealt a part by its side's takers'
     /// deal: two take the other side's flag, at home or lying out, the rest
@@ -905,7 +905,7 @@ impl Bot {
             quiet: true,
             roam_board: false,
             hq_take: false,
-            dom_take: false,
+            dom_take: true,
             ctf_take: false,
             quiet_life: false,
             lives: 0,

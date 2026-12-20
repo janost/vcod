@@ -302,6 +302,11 @@ Guards do not stand still for long: each holds a post for a few seconds,
 walks on to the next post along the same way in, and glances at the
 other ways in and behind it. Spare guards walk a circuit of the posts.
 
+In `dom` (UO and CoD4), two bots go for each flag their side does not
+hold, three on CoD4, the flag nearest the side first. Two more guard
+each flag the side holds, a flag being taken first, and the rest go to
+an open flag as before.
+
 In S&D, attackers going into a site enter a few seconds apart: one
 holds at the way in while a teammate goes through (not on CoD4, see
 its Cannot list). On the way in they

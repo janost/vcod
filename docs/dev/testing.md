@@ -714,12 +714,12 @@ only yardstick.
   and CoD4 `koth`: two bots (four on `koth`) take a radio not their
   side's and the rest hold far posts round it (off unless set); the
   `zone` line's `takers` counts the bot-ticks playing a taker's part.
-  `DOMTAKE=` turns on the takers' deal in `dom` (not `koth`): two bots
-  take each flag not their side's, nearest the side first; two more hold
-  far posts round each held flag, those shown losing first (with none
-  held, round the open flag nearest the side), and the rest occupy an
-  open flag by rank as before (off unless set). `CTFTAKE=` turns on the
-  takers' deal in `ctf` for the attack half (even ranks): two bots take
+  `DOMTAKE=` sets the takers' deal in `dom` (not `koth`): two bots
+  (three on CoD4) take each flag not their side's, nearest the side
+  first; two more hold far posts round each held flag, those shown
+  losing first (with none held, round the open flag nearest the side),
+  and the rest occupy an open flag by rank as before (on unless set to
+  `none`). `CTFTAKE=` turns on the takers' deal in `ctf` for the attack half (even ranks): two bots take
   the other side's flag, at home or lying out, and the rest hold far
   posts round it; a carrier, a bot sent after a carrier, an escort, a
   watcher and the defend half play as before (off unless set).
