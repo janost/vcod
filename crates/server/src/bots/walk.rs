@@ -3166,6 +3166,20 @@ mod tests {
         assert_eq!(bot.think(&v).angles[1], toward, "and goes back to it after");
     }
 
+    /// A spell's heading is taken at once for the walk's own need, so its
+    /// ticks are path views; the ticks before it, on the waypoint, are not.
+    #[test]
+    fn a_stuck_spell_takes_its_heading_as_a_path_view() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.waypoint = Some([0.0, 100.0, 64.0]);
+        let toward = bot.think(&v).angles[1];
+        assert!(!bot.path_view(), "the walk along its path turns nothing");
+        let spell = (0..25).find(|_| bot.think(&v).angles[1] != toward);
+        assert!(spell.is_some(), "a pinned bot kept pushing at its waypoint");
+        assert!(bot.path_view(), "the spell's heading is the path's");
+    }
+
     /// A creep onto a ladder below a lip covers under a unit a tick, short
     /// of the 15-unit stall circle in ten: mp_depot's back down over the
     /// 1-unit ladder at (-2750, -1217, 504) read as stuck, and the spell
