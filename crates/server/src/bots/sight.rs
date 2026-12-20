@@ -319,12 +319,12 @@ fn slot_bit(slot: usize) -> u64 {
 /// The enemy a bot fights from `order`, the candidates' (squared range,
 /// slot) nearest first; `sighted(i)` traces the `i`th and gives its view
 /// when the eye line reaches it. The `attacker` of a fresh hit in sight
-/// comes first. With `switch`, a `tracked` target in sight and held
-/// [`eyes::SWITCH_HOLD_TICKS`] gives way next to the nearest newcomer (an
+/// comes first, then a new one nearer than [`RETARGET_RATIO`] of a
+/// `tracked` target's range in sight. With `switch`, that target, held
+/// [`eyes::SWITCH_HOLD_TICKS`], gives way next to the nearest newcomer (an
 /// enemy not in sight when it was taken) in the central view inside
-/// [`eyes::SWITCH_RATIO`] of its range. Then a new
-/// one nearer than [`RETARGET_RATIO`] of its range, then the tracked one,
-/// then the nearest.
+/// [`eyes::SWITCH_RATIO`] of its range. Then the tracked one, then the
+/// nearest.
 pub(crate) fn pick_enemy(
     order: &[(f32, usize)],
     attacker: Option<usize>,
@@ -341,25 +341,28 @@ pub(crate) fn pick_enemy(
     }
     let held = find(tracked);
     let new = |i: &usize| Some(order[*i].1) != tracked && Some(order[*i].1) != attacker;
-    let switch = switch
-        .filter(|s| s.held >= eyes::SWITCH_HOLD_TICKS)
-        .zip(held)
-        .map(|(s, (d, _))| (s, d * eyes::SWITCH_RATIO * eyes::SWITCH_RATIO));
-    // The newcomers the switch traces; the retarget skips them after it.
-    let tried = |i: &usize| {
-        switch.is_some_and(|(s, reach)| {
-            s.central[*i] && order[*i].0 < reach && s.known & slot_bit(order[*i].1) == 0
-        })
-    };
+    let reach = held.map_or(f32::INFINITY, |(d, _)| d * RETARGET_RATIO * RETARGET_RATIO);
+    // The retarget runs first: a farther central newcomer never beats a
+    // much nearer enemy.
     if let Some(e) = (0..order.len())
-        .filter(|i| tried(i) && new(i))
+        .filter(|i| order[*i].0 < reach && new(i))
         .find_map(&sighted)
     {
         return Some(e);
     }
-    let reach = held.map_or(f32::INFINITY, |(d, _)| d * RETARGET_RATIO * RETARGET_RATIO);
+    let switch = switch
+        .filter(|s| s.held >= eyes::SWITCH_HOLD_TICKS)
+        .zip(held)
+        .map(|(s, (d, _))| (s, d * eyes::SWITCH_RATIO * eyes::SWITCH_RATIO));
+    // The switch skips the ones the retarget found out of sight.
     (0..order.len())
-        .filter(|i| order[*i].0 < reach && new(i) && !tried(i))
+        .filter(|i| {
+            switch.is_some_and(|(s, far)| {
+                s.central[*i]
+                    && (reach..far).contains(&order[*i].0)
+                    && s.known & slot_bit(order[*i].1) == 0
+            }) && new(i)
+        })
         .find_map(&sighted)
         .or(held.map(|(_, e)| e))
 }
@@ -1239,6 +1242,26 @@ mod tests {
         assert_eq!(pick.map(|e| e.slot), Some(1), "unseen, it gives way");
     }
 
+    /// A central newcomer at 1.4 times the held target's range does not take
+    /// the fight from an enemy off the central view at 0.3 times it.
+    #[test]
+    fn a_much_nearer_enemy_beats_a_farther_central_newcomer() {
+        let order = [
+            (150f32.powi(2), 1),
+            (500f32.powi(2), 2),
+            (700f32.powi(2), 3),
+        ];
+        let central = [false, true, true];
+        let switch = Switch {
+            held: 40,
+            central: &central,
+            known: 0,
+        };
+        let seen = |i: usize| Some(foe_view(order[i].1));
+        let pick = pick_enemy(&order, None, Some(2), Some(switch), seen);
+        assert_eq!(pick.map(|e| e.slot), Some(1));
+    }
+
     /// The tracked slot 1 and slot 2 trade the nearer place by 5% each
     /// think: the target changes at most once a hold.
     #[test]
@@ -1366,8 +1389,8 @@ mod tests {
         assert!(picks[first..].iter().all(|p| *p == Some(2)), "{picks:?}");
     }
 
-    /// The switch traces each central newcomer in its reach once: the
-    /// retarget after it skips the ones it found out of sight.
+    /// Each central newcomer in the switch's reach is traced once: the
+    /// switch skips the ones the retarget before it found out of sight.
     #[test]
     fn a_switch_traces_each_newcomer_once() {
         let order = [

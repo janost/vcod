@@ -639,6 +639,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   cue out of the cap ran its hold down unseen and then counted as looked
   at, so the guard never faced it on its post; on CoD4 at level 0, whose
   cap is under 45, every walking look went that way.
+- `sight::pick_enemy` runs today's retarget (an enemy under
+  `RETARGET_RATIO` of the target's range) before the switch to a central
+  newcomer (`eyes::SWITCH_RATIO`, 1.5). The other way round, a newcomer at
+  1.4 times the target's range took the fight from an enemy at 0.3 times
+  it, off the central view.
 - The driver probes the watch walls before the think
   (`Bot::reads_watch_walls`), and `Bot::stands` can turn on inside it (a
   retreat set by the body). The `enemy_from` heading draw reads the
