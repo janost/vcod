@@ -752,19 +752,22 @@ impl Bot {
         // recall, a heard step, an escort's watch, a pre-aim, a side watch
         // or a careful walk in already under way keeps the view.
         let mut contacted = false;
+        let glance = |ty: f32| {
+            if yaw_diff(ty, yaw).abs() > cap {
+                None
+            } else if view.whole_keys {
+                eyes::whole_look(yaw, ty, cap)
+            } else {
+                Some(ty)
+            }
+        };
         if !recall_look
             && view.enemy.is_none()
             && turn_free
             && (self.contact_turned || !(self.view_owned || self.handing_back))
             && self.sees(eyes::Part::Look)
             && self.walks_in(view)
-            && let Some(ty) = self.walk_look_yaw(view)
-            && yaw_diff(ty, yaw).abs() <= cap
-            && let Some(ty) = if view.whole_keys {
-                eyes::whole_look(yaw, ty, cap)
-            } else {
-                Some(ty)
-            }
+            && let Some(ty) = self.walk_look_yaw(view, glance)
         {
             let look = self.turn_toward(view, [0.0, ty]);
             (forward, cmd.right) = if view.whole_keys {
@@ -6585,6 +6588,30 @@ mod tests {
         v.contact = Some(seen_contact(right_of_path(&v, 60.0), 1000));
         let looks = walk_looks(&mut bot, &mut v, 8);
         assert!(looks.iter().all(|l| (l - 90.0).abs() < 0.01), "{looks:?}");
+    }
+
+    /// A contact behind a walker, past its glance cap, starts no look: on
+    /// its post, after the hold a started look would have spent, the guard
+    /// turns to it.
+    #[test]
+    fn a_contact_past_the_cap_is_looked_at_on_the_post() {
+        let (mut bot, mut v) = walker_to_post();
+        let at = right_of_path(&v, -120.0);
+        v.contact = Some(seen_contact(at, 1000));
+        walk_looks(&mut bot, &mut v, 8);
+        assert!(!bot.still_looks(), "no look while walking");
+        bot.clock += skill::by_level(&BOARD_LOOK_HOLD_TICKS, bot.skill.level);
+        let (_, mut post) = still_guard(false);
+        post.contact = v.contact;
+        let want = flat_yaw(post.origin, at);
+        for _ in 0..40 {
+            think_turn(&mut bot, &mut post);
+        }
+        assert!(
+            yaw_diff(post.view[1], want).abs() < 0.01,
+            "{} for {want}",
+            post.view[1]
+        );
     }
 
     /// A heard step's look outranks the walking contact look.
