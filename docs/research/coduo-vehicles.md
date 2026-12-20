@@ -873,7 +873,8 @@ world (INFERRED (decompile)). `Scr_Vehicle_Die` (0x8dccb):
   driver is shielded from every attacker but his own tank (13, the
   invulnerability), so the stuck kill and a tank that is its own attacker
   put him out where he sits. A damage callback that never calls
-  `finishPlayerDamage` (stock tdm's under `scr_friendlyfire 0`) shields its rider too
+  `finishPlayerDamage` (tdm's callback under `scr_friendlyfire 0`) shields its
+  rider too
   (VERIFIED capture below).
 - A shielded rider's unlink searches a dismount spot as a use exit does
   (the exit delay is skipped: the vehicle's health is under 1); a blocked
@@ -1822,7 +1823,8 @@ gunner's seat", "The driver's idle", "The tank driver's link offset",
 weapon-swap frame", "The angle updater on a rider", "The tank driver's
 idle"; 13.8 "Retail's spawn point", "The shooter's trigger"; 13.9 "The
 inflictor swap", "The barrel test", "A hull stops rounds", "A shell on a
-hull".
+hull"; 13.10 "Friendly fire is on", "The splash", "The radii", "What
+vcod does".
 
 ### 13.1 The readers, the fire calls and heat
 
@@ -2870,9 +2872,9 @@ the same:
   (VERIFIED, the paks). `tdm.gsc` sets no default of its own, and
   `_teams::initGlobalCvars` writes `"0"` only over an empty cvar (VERIFIED,
   the scripts in `pakuo*.pk3`). 1.1's server execs `default_mp.cfg` at
-  start (cod11-gsc-object-model.md 18); that UO's does the same, so a
-  stock UO server plays tdm with friendly fire on, is INFERRED (not read
-  in its binary).
+  start (cod11-gsc-object-model.md 18). That UO's server does the same is
+  INFERRED (not read in its binary). If it does, a stock UO server plays
+  tdm with friendly fire on.
 - **The splash.** A shell's direct hit names the driver as its attacker
   (13.9), its splash does too, and `G_RadiusDamage` skips only the entity
   struck (13.3). With friendly fire 1, `tdm.gsc`'s `Callback_PlayerDamage`
