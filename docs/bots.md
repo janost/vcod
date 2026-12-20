@@ -256,8 +256,10 @@ Each tick a bot does the first of these that applies:
   and turn to the shooter. A guard on an outer post leaves it.
 - A walker glances into the side streets it passes and keeps walking
   straight. A bot holding still faces where its side last met the enemy,
-  or else where the enemy comes from, and a walker glances there. Each
-  bot turns when the news reaches it, so teammates do not turn as one.
+  or else where the enemy comes from, and a walker glances there. A
+  walker that cannot glance there, the spot too far off its path, faces
+  it once it holds still. Each bot turns when the news reaches it, so
+  teammates do not turn as one.
 - It hears an enemy running near it and turns toward him for a few
   seconds: a guard turns its watch, a walker its view. Walking, crouching
   and prone are silent, and teammates' steps turn no bot. On CoD4, whose
