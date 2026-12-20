@@ -609,8 +609,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - No look turns a walker's keys on narrow footing (`BotView::narrow`,
   `nav::narrow_footing`: a fall that hurts under the feet or 16 either side
   of the path, here or 32 along it): not the recall look, a heard step's,
-  an escort's watch, a pushing attacker's pre-aim, the side watch or a
-  careful walk in. Rekeyed to keep the path, a step
+  an escort's watch, a pushing attacker's pre-aim, the side watch, the walking
+  contact look or a careful walk in. Rekeyed to keep the path, a step
   look still drifted a bot a few units off mp_ship's 4-unit crow's nest
   rail, and it fell to the deck. A look already under way where the
   footing turns narrow ends there: the hand-back takes the path at once,
