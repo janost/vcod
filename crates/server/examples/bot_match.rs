@@ -184,7 +184,9 @@
 //! bot-ticks, those whose brain state reads `roam`, the median ms from a
 //! spawn to the first tick fighting; the brain's state is read on these
 //! gametypes whatever `LOCKSTEP` says), `zone held H of Z takers K of T
-//! deaths D` (`dom`, `hq`, `koth`), `ctf carry C of T captures X home H
+//! deaths D` (`dom`, `hq`, `koth`; then a `zone captures X wait W` line
+//! a team: its captures and the live-zone ticks it waited for them, each
+//! from the zone last not being its own), `ctf carry C of T captures X home H
 //! deaths D`, `sab plants P blown B defuses X carrier-deaths Q deaths D`
 //! and `bas breached B killed K plants P defuses X deaths D`.
 
@@ -3886,6 +3888,12 @@ struct ObjHeld {
     held: [u64; 2],
     playing: [u64; 2],
     taker: [u64; 2],
+    /// `dom`, `hq`, `koth`: each team's zone captures, and the live-zone
+    /// ticks each waited from the zone last not being its own; per zone,
+    /// each team's wait under way (`None` until seen not its own).
+    zone_caps: [u32; 2],
+    zone_wait: [u64; 2],
+    zone_since: Vec<[Option<u64>; 2]>,
     /// `ctf`: ticks a team's player carries the other flag, ticks its own
     /// flag is home, its captures; and last tick's carries and scores.
     carry: [u64; 2],
@@ -3923,6 +3931,7 @@ impl ObjHeld {
                     self.held[t] += 1;
                 }
             }
+            self.step_zones(&p.zones);
             for b in bots.iter().filter(|b| b.playing) {
                 self.playing[b.team] += 1;
                 self.taker[b.team] += u64::from(p.takers.contains(&b.slot));
@@ -3941,6 +3950,27 @@ impl ObjHeld {
         self.scores = scores;
         if let Some(now) = sab {
             self.step_sab(now, bots);
+        }
+    }
+
+    /// A zone turning a team's after a wait counts a capture; a zone list
+    /// of another length starts every wait afresh.
+    fn step_zones(&mut self, zones: &[i32]) {
+        if zones.len() != self.zone_since.len() {
+            self.zone_since = vec![[None; 2]; zones.len()];
+        }
+        for (&owner, since) in zones.iter().zip(&mut self.zone_since) {
+            let ours = team_number_index(owner);
+            for t in 0..2 {
+                if ours == Some(t) {
+                    if let Some(w) = since[t].take() {
+                        self.zone_caps[t] += 1;
+                        self.zone_wait[t] += w;
+                    }
+                } else {
+                    since[t] = Some(since[t].unwrap_or(0) + 1);
+                }
+            }
         }
     }
 
@@ -3988,6 +4018,7 @@ impl ObjHeld {
         self.sab = None;
         self.bases.clear();
         self.carried = [false; 2];
+        self.zone_since.clear();
     }
 }
 
@@ -4048,10 +4079,11 @@ impl Respawn {
         }
     }
 
-    /// Each team's line, `key` naming its tally key.
+    /// Each team's line, `key` naming its tally key; the zone modes add
+    /// each team's captures after them.
     fn lines(&self, map: &str, seed: u64, key: impl Fn(&str) -> String) -> Vec<String> {
         let (r, o) = (&self.roam, &self.obj);
-        ["axis", "allies"]
+        let mut out: Vec<String> = ["axis", "allies"]
             .into_iter()
             .enumerate()
             .map(|(t, team)| {
@@ -4085,7 +4117,18 @@ impl Respawn {
                     self.deaths[t]
                 )
             })
-            .collect()
+            .collect();
+        if self.gametype == "zone" {
+            for (t, team) in ["axis", "allies"].into_iter().enumerate() {
+                out.push(format!(
+                    "{map} seed {seed} {}: zone captures {} wait {}",
+                    key(team),
+                    o.zone_caps[t],
+                    o.zone_wait[t]
+                ));
+            }
+        }
+        out
     }
 }
 
@@ -10090,6 +10133,42 @@ mod respawn {
     }
 
     #[test]
+    fn a_zone_capture_counts_the_ticks_since_it_was_not_ours() {
+        let mut h = ObjHeld::default();
+        let zone = |owner: i32| ObjProbe {
+            zones: vec![owner],
+            ..Default::default()
+        };
+        let bots = [bot(1, 0, true, "roam"), bot(2, 1, true, "roam")];
+        let mut run = |h: &mut ObjHeld, owner: i32, n: usize| {
+            for _ in 0..n {
+                h.step(Some(&zone(owner)), None, &bots, [0, 0]);
+            }
+        };
+        // Neutral 30 ticks, axis takes it, holds 50, allies take it 20
+        // ticks later.
+        run(&mut h, 0, 30);
+        run(&mut h, AXIS, 50);
+        run(&mut h, 0, 20);
+        run(&mut h, ALLIES, 10);
+        assert_eq!((h.zone_caps, h.zone_wait), ([1, 1], [30, 100]));
+        // A new level drops the waits under way, and a zone first seen
+        // held counts no capture.
+        run(&mut h, 0, 5);
+        h.restart();
+        run(&mut h, AXIS, 1);
+        assert_eq!((h.zone_caps, h.zone_wait), ([1, 1], [30, 100]));
+        run(&mut h, 0, 4);
+        run(&mut h, AXIS, 1);
+        assert_eq!((h.zone_caps, h.zone_wait), ([2, 1], [34, 100]));
+        // So does a zone gone off the probe and back.
+        h.step(Some(&ObjProbe::default()), None, &bots, [0, 0]);
+        run(&mut h, ALLIES, 1);
+        run(&mut h, AXIS, 1);
+        assert_eq!((h.zone_caps, h.zone_wait), ([3, 1], [35, 100]));
+    }
+
+    #[test]
     fn a_capture_needs_the_carry_the_tick_before() {
         let mut h = ObjHeld::default();
         let flags = |axis_flag: (Option<usize>, bool), allies_flag| ObjProbe {
@@ -10226,9 +10305,16 @@ mod respawn {
         r.obj.taker = [5, 0];
         r.obj.playing = [500, 480];
         r.deaths = [2, 3];
+        r.obj.zone_caps = [2, 0];
+        r.obj.zone_wait = [70, 0];
         assert_eq!(
-            lines(&r)[0],
-            "mp_x seed 3 axis: zone held 40 of 100 takers 5 of 500 deaths 2"
+            lines(&r),
+            [
+                "mp_x seed 3 axis: zone held 40 of 100 takers 5 of 500 deaths 2",
+                "mp_x seed 3 allies: zone held 20 of 100 takers 0 of 480 deaths 3",
+                "mp_x seed 3 axis: zone captures 2 wait 70",
+                "mp_x seed 3 allies: zone captures 0 wait 0",
+            ]
         );
         let mut r = Respawn::new("ctf").unwrap();
         r.obj.carry = [30, 10];
