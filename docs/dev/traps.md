@@ -580,7 +580,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   gunfire cue (`cue_at`) and `team::answers` read gunfire and blasts only
   (`NoiseKind::fight`), `near_miss` reads only a shot's line, and only
   `heard_step` and the posts' contact cue (`contact_heard`) read steps.
-  Only that cue and the eyes hand-back (`deal_posts_in`, `Bot::eyes`: a
+  Only that cue and the eyes hand-back (`deal_posts_in`, `Bot::sees(eyes::Part::Guard)`: a
   guard watching a way in turns back to the objective) read a plant or
   defuse sound (`NoiseKind::Objective`). While the server has a bot, the games
   record steps and `objective_noises` emits those sounds, whatever
@@ -608,8 +608,8 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - No look turns a walker's keys on narrow footing (`BotView::narrow`,
   `nav::narrow_footing`: a fall that hurts under the feet or 16 either side
   of the path, here or 32 along it): not the recall look, a heard step's,
-  an escort's watch, a pushing attacker's pre-aim, the side watch or a
-  careful walk in. Rekeyed to keep the path, a step
+  an escort's watch, a pushing attacker's pre-aim, the side watch, the walking
+  contact look or a careful walk in. Rekeyed to keep the path, a step
   look still drifted a bot a few units off mp_ship's 4-unit crow's nest
   rail, and it fell to the deck. A look already under way where the
   footing turns narrow ends there: the hand-back takes the path at once,

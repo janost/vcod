@@ -500,8 +500,8 @@ menus and play with vcod's shared bot brain
   back.
 - See an enemy only past every car that would stop the round.
 - Spot an enemy at the edge of their view by his motion, stance and
-  range, a head over a wall later than a body; in a fight turn on a
-  nearer enemy who walks into view.
+  range, a head over a wall later than a body; in a fight turn on an
+  enemy who walks into view at about their target's range or nearer.
 - Walkers glance into side streets. A bot holding still faces where its
   side last met the enemy, or where the enemy comes from.
 - Guards patrol covered posts round an objective and glance at the other
