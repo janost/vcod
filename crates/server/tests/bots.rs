@@ -2046,18 +2046,20 @@ fn escorts_fall_in_again_after_a_fight() {
 }
 
 /// 1.1 mp_carentan `sd` with the bomb planted on bombzone A's stand as the
-/// stock script plants it, and `Bot::retake` on four axis defenders, two of
-/// them 900 to 1400 path units out behind each of two ways into the bomb's
-/// guard ring 60 degrees or more apart, past the retake's 800-unit gather
-/// search. The starts are the widest pair the retake would split two and
-/// two with a gather node on each (`test_retake_plan`), the walks to the
-/// gathers within 450 units of each other. Every plan tried takes way 1
-/// nearest by the four's mean straight distance and way 2 the nearest 60
-/// degrees or more from it. A defender holds each gather; the side goes
-/// once all four stand at
-/// their gathers or 3 s after the first arrival; the defuser fixed at the
-/// plant reaches the bomb after another defender came within 300 units of
-/// it.
+/// stock script plants it, and `Bot::retake` on four axis defenders from
+/// their starts on, two of them 900 to 1400 path units out behind each of
+/// two ways into the bomb's guard ring 60 degrees or more apart, past the
+/// retake's 800-unit gather search. The starts are the widest pair the
+/// retake would split two and two with a gather node on each
+/// (`test_retake_plan`), the walks to the gathers within 450 units of each
+/// other, the defuser on way 1 and its gather no farther from the bomb than
+/// way 2's: of up to four pairs of starts behind each way, nearest the way
+/// first, the first such. Every plan tried takes way 1 nearest by the
+/// four's mean straight distance and way 2 the nearest 60 degrees or more
+/// from it. A defender holds each gather; the side goes once all four stand
+/// at their gathers or 3 s after the first arrival; the defuser fixed at
+/// the plant reaches the bomb after another defender came within 300 units
+/// of it.
 #[test]
 #[ignore = "builds mp_carentan's graph and runs four bots for up to 60 s of game time; run with --ignored"]
 fn a_retake_goes_in_by_two_ways_on_carentan() {
@@ -2085,6 +2087,9 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
     assert_eq!(bots.len(), 4, "four bots joined");
     for &s in &bots {
         assert_eq!(sv.bot_team(s), TEAM_AXIS);
+        // Off until the bot stands at its start: on, the side would fix its
+        // retake at the plant from the spawn.
+        sv.test_bot_retake(s, false);
     }
     let bomb = Vec3::from(sv.test_sd_state().expect("an sd round").sites[0]);
     // The guard ring's ways in, as the bomb planted on A's stand reads them.
@@ -2103,8 +2108,8 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
         d.min(360.0 - d)
     };
     let route = |sv: &vcod_server::Server, x: Vec3, y: Vec3| sv.test_nav_route(x.into(), y.into());
-    // Two starts 900 to 1400 path units out past `way`, nearer it than
-    // `other`, on its floor.
+    // Up to four pairs of starts 900 to 1400 path units out past `way`,
+    // nearer it than `other`, on its floor, nearest it first.
     let starts = |sv: &vcod_server::Server, way: Vec3, other: Vec3| {
         let mut near: Vec<Vec3> = (nodes.iter().copied())
             .filter(|n| (700.0..1300.0).contains(&n.distance(way)))
@@ -2117,12 +2122,12 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
             let out = route(sv, n, way).filter(|r| (900.0..1400.0).contains(r));
             if out.is_some() && found.iter().all(|f| f.distance(n) > 96.0) {
                 found.push(n);
-                if found.len() == 2 {
-                    return Some(found);
+                if found.len() == 8 {
+                    break;
                 }
             }
         }
-        None
+        found.as_chunks::<2>().0.to_vec()
     };
     // The pair of ways 60 degrees or more apart, widest first, whose
     // starts the retake would split two and two with a gather on each.
@@ -2134,35 +2139,46 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
     let (feet, plan) = pairs
         .iter()
         .find_map(|&(i, j)| {
-            let mut feet = starts(&sv, ways[i], ways[j])?;
-            feet.extend(starts(&sv, ways[j], ways[i])?);
-            let at: Vec<[f32; 3]> = feet.iter().map(|f| (*f + Vec3::Z).into()).collect();
-            let plan = sv.test_retake_plan(&at)?;
-            // Way 1 the nearest by the four's mean straight distance, way 2
-            // the nearest 60 degrees or more from it; nobody has a contact.
-            let cost = |w: Vec3| at.iter().map(|f| Vec3::from(*f).distance(w)).sum::<f32>();
-            let cheapest = |keep: &dyn Fn(Vec3) -> bool| {
-                (ways.iter().copied())
-                    .filter(|w| keep(*w))
-                    .min_by(|x, y| cost(*x).total_cmp(&cost(*y)))
-            };
-            let first = cheapest(&|_| true).expect("a way in");
-            let second = cheapest(&|w| apart(w, first) >= 60.0).expect("a second way");
-            let want: Vec<[f32; 3]> = vec![first.into(), second.into()];
-            assert_eq!(plan.ways, want, "the ways for starts behind {i} and {j}");
-            let two = plan.gathers.len() == 2 && plan.gathers.iter().all(Option::is_some);
-            let split = (0..2).all(|w| plan.retakers.iter().filter(|r| r.1 == w).count() == 2);
-            if !(two && split && plan.inside.is_empty()) {
-                return None;
-            }
-            // Walks to the gathers within 2.4 s of each other, so the
-            // gather's 3 s cap does not end it before both ways arrive.
-            let walks: Vec<f32> = (plan.retakers.iter())
-                .map(|&(s, w)| route(&sv, feet[s], Vec3::from(plan.gathers[w].unwrap())))
-                .collect::<Option<_>>()?;
-            let spread = walks.iter().copied().fold(f32::MIN, f32::max)
-                - walks.iter().copied().fold(f32::MAX, f32::min);
-            (spread < 450.0).then_some((at, plan))
+            let (behind_i, behind_j) =
+                (starts(&sv, ways[i], ways[j]), starts(&sv, ways[j], ways[i]));
+            let tries = behind_i
+                .iter()
+                .flat_map(|x| behind_j.iter().map(move |y| [*x, *y]));
+            tries.into_iter().find_map(|[x, y]| {
+                let feet: Vec<Vec3> = x.into_iter().chain(y).collect();
+                let at: Vec<[f32; 3]> = feet.iter().map(|f| (*f + Vec3::Z).into()).collect();
+                let plan = sv.test_retake_plan(&at)?;
+                // Way 1 the nearest by the four's mean straight distance, way 2
+                // the nearest 60 degrees or more from it; nobody has a contact.
+                let cost = |w: Vec3| at.iter().map(|f| Vec3::from(*f).distance(w)).sum::<f32>();
+                let cheapest = |keep: &dyn Fn(Vec3) -> bool| {
+                    (ways.iter().copied())
+                        .filter(|w| keep(*w))
+                        .min_by(|x, y| cost(*x).total_cmp(&cost(*y)))
+                };
+                let first = cheapest(&|_| true).expect("a way in");
+                let second = cheapest(&|w| apart(w, first) >= 60.0).expect("a second way");
+                let want: Vec<[f32; 3]> = vec![first.into(), second.into()];
+                assert_eq!(plan.ways, want, "the ways for starts behind {i} and {j}");
+                let two = plan.gathers.len() == 2 && plan.gathers.iter().all(Option::is_some);
+                let split = (0..2).all(|w| plan.retakers.iter().filter(|r| r.1 == w).count() == 2);
+                if !(two && split && plan.inside.is_empty()) {
+                    return None;
+                }
+                // Walks to the gathers within 2.4 s of each other, so the
+                // gather's 3 s cap does not end it before both ways arrive.
+                let walks: Vec<f32> = (plan.retakers.iter())
+                    .map(|&(s, w)| route(&sv, feet[s], Vec3::from(plan.gathers[w].unwrap())))
+                    .collect::<Option<_>>()?;
+                let spread = walks.iter().copied().fold(f32::MIN, f32::max)
+                    - walks.iter().copied().fold(f32::MAX, f32::min);
+                // The defuser on way 1, the nearer the bomb from its gather,
+                // where the way's other retaker goes ahead of it.
+                let d = plan.retakers.iter().find(|r| Some(r.0) == plan.defuser)?.1;
+                let in_from = |w: usize| route(&sv, Vec3::from(plan.gathers[w].unwrap()), bomb);
+                let first_way = d == 0 && in_from(0)? <= in_from(1)?;
+                (spread < 450.0 && first_way).then_some((at, plan))
+            })
         })
         .expect("starts the retake takes by two gathered ways");
     for (slot, at) in bots.iter().zip(&feet) {

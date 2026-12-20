@@ -17,9 +17,9 @@ use crate::server::FRAME_MS;
 
 /// A teammate's entry through the same way holds the bot for a hash of its
 /// slot and the round of these ticks, least and most.
-const ENTRY_GAP_TICKS: (u32, u32) = (15, 40);
+const ENTRY_GAP_TICKS: (u32, u32) = (60, 100);
 /// The most ticks a life holds for entries (`Bot::entry_held`).
-pub(crate) const ENTRY_MOST_TICKS: u32 = 60;
+pub(crate) const ENTRY_MOST_TICKS: u32 = 100;
 /// Salts [`gap_ms`]'s draw apart from the other `posts::draw`s.
 const ENTRY_SALT: u32 = 0x656e_7472;
 /// An attacker within this of its site's stand is dealt its pre-aim spots.
@@ -29,7 +29,7 @@ pub const PREAIM_NEAR: f32 = 1200.0;
 const PREAIM_SEEN_NEAR: f32 = 800.0;
 const PREAIM_SEEN_MS: i32 = 10_000;
 /// The most pre-aim spots a view holds.
-pub const PREAIM_MOST: usize = 4;
+pub const PREAIM_MOST: usize = 8;
 
 /// What the driver keeps for the push.
 #[derive(Default)]
@@ -304,7 +304,8 @@ mod tests {
     fn the_second_through_a_way_waits_its_gap() {
         let mut run = Run::default();
         let gap = gap_ms(2, ROUND) / FRAME_MS;
-        assert!((15..=40).contains(&gap), "{gap}");
+        let (lo, hi) = ENTRY_GAP_TICKS;
+        assert!((lo as i32..=hi as i32).contains(&gap), "{gap}");
         tick(&mut run, 0, &[pusher(1, 1000.0), pusher(2, 1300.0)]);
         assert_eq!(
             tick(&mut run, 1, &[pusher(1, 850.0), pusher(2, 1200.0)]),
@@ -314,7 +315,7 @@ mod tests {
             tick(&mut run, t, &[pusher(1, 700.0), pusher(2, 1000.0)]);
         }
         let mut held = Vec::new();
-        for t in 6..60 {
+        for t in 6..hi as i32 + 20 {
             let h = tick(&mut run, t, &[pusher(1, 600.0), pusher(2, 850.0)]);
             assert_eq!(h[0], None, "the first through");
             if h[1].is_some() {
@@ -419,7 +420,7 @@ mod tests {
     /// going through, a tick off the push between included; a new life
     /// holds again.
     #[test]
-    fn an_entry_hold_ends_on_contact_or_after_60_ticks() {
+    fn an_entry_hold_ends_on_contact_or_at_its_cap() {
         let start = |run: &mut Run| {
             tick(run, 0, &[pusher(1, 1000.0), pusher(2, 1300.0)]);
             tick(run, 1, &[pusher(1, 850.0), pusher(2, 1000.0)]);
@@ -500,15 +501,14 @@ mod tests {
             Vec3::new(0.0, 500.0, 40.0),
         ];
         let got = preaim_for(Vec3::ZERO, &path, &seen, &spots, now);
-        assert_eq!(
-            got,
-            [
-                [-400.0, 0.0, 40.0],
-                [300.0, 300.0, 40.0],
-                [-600.0, 100.0, 40.0],
-                [0.0, 500.0, 40.0],
-            ]
-        );
+        let all = [
+            [-400.0, 0.0, 40.0],
+            [300.0, 300.0, 40.0],
+            [-600.0, 100.0, 40.0],
+            [0.0, 500.0, 40.0],
+            [200.0, 0.0, 40.0],
+        ];
+        assert_eq!(got, all[..PREAIM_MOST.min(all.len())]);
         assert!(preaim_for(Vec3::ZERO, &path, &[], &[], now).is_empty());
     }
 }

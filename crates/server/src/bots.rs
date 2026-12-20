@@ -413,21 +413,22 @@ pub struct Bot {
     /// leaves [`Self::follow`] off.
     pub(crate) calls_unread: bool,
     /// An S&D attacker's guards round a planter each watch a way a retake
-    /// comes by; round the planted bomb the near guard stays at it, the
-    /// next holds a post with a line to it and the rest the retake's lanes
-    /// first (`driver::deal_far`). A `bot_match` arm, off by default.
+    /// comes by; round the planted bomb the near guard stays at it, from
+    /// three guards up the next holds a post with a line to it, and the
+    /// rest the retake's lanes first (`driver::deal_far`). On by default;
+    /// a `bot_match` arm.
     pub plant_watch: bool,
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: the watch may go on through its own hand-back.
     escort_turned: bool,
     /// Retakes a planted bomb with its side: gathers behind a way in, goes
     /// in on its go, and as the defuser goes second ([`SdView::retake`]).
-    /// A `bot_match` arm, off by default.
+    /// On by default; a `bot_match` arm.
     pub retake: bool,
     /// Attacks a site as a side: holds at its way in while a teammate goes
     /// through it ([`BotView::entry_hold`]), and looks at the spots a
-    /// defender may hold on its way in ([`BotView::preaim`]). A `bot_match`
-    /// arm, off by default.
+    /// defender may hold on its way in ([`BotView::preaim`]). On by
+    /// default; a `bot_match` arm.
     pub push: bool,
     /// [`Self::push`]'s parts, each on unless `bot_match`'s `PUSH_ENTRY=0`
     /// or `PUSH_AIM=0`: the held entry, and the pre-aim look.
@@ -846,10 +847,10 @@ impl Bot {
             follow: true,
             follow_seen: true,
             calls_unread: false,
-            plant_watch: false,
+            plant_watch: true,
             escort_turned: false,
-            retake: false,
-            push: false,
+            retake: true,
+            push: true,
             push_entry: true,
             push_aim: true,
             entry_held: 0,
@@ -3699,6 +3700,7 @@ mod tests {
     #[test]
     fn a_push_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
+        (bot.retake, bot.push) = (false, false);
         assert!(!bot.reads_board_in(true));
         bot.push = true;
         assert!(bot.reads_board_in(true));
@@ -3876,6 +3878,9 @@ mod tests {
     fn push_off_is_todays_attack() {
         let mut off = Bot::new("allies", true, 7);
         let mut today = Bot::new("allies", true, 7);
+        for b in [&mut off, &mut today] {
+            (b.retake, b.push) = (false, false);
+        }
         let mut dealt = entry_view();
         dealt.waypoint = Some([-100.0, 100.0, 64.0]);
         dealt.speed = vcod_common::pmove::SPEED_RUN;
