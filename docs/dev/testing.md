@@ -711,8 +711,8 @@ only yardstick.
   defuses), each with the team's deaths; `Respawn` in the example defines
   each. `ROAM=` turns on the `tdm` and `war` roam scored by the threat
   board (off unless set). `HQTAKE=` turns on the takers' deal in `hq`
-  and CoD4 `koth`: two bots take a radio not their side's and the rest
-  hold far posts round it (off unless set); the `zone` line's `takers`
+  and CoD4 `koth`: two bots (four on `koth`) take a radio not their
+  side's and the rest hold far posts round it (off unless set); the `zone` line's `takers`
   counts the bot-ticks playing a taker's part. `DOMTAKE=`, `CTFTAKE=`,
   `SABTAKE=` and `BASTAKE=` are declared for the respawn modes' rules and
   turn nothing on yet; one-sided, they key the lines as any arm does.

@@ -10,6 +10,9 @@ use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 /// Takers per `hq` or `koth` radio. The script needs one; the second
 /// covers him and keeps the take going when he is shot off it.
 pub(crate) const HQ_TAKERS: u8 = 2;
+/// Takers per CoD4 `koth` zone, whose capture runs as fast as the side
+/// has bodies in it.
+pub(crate) const KOTH_TAKERS: u8 = 4;
 /// The least and most a bot waits after its part changes before it plays
 /// the new one, ms ([`delay`]).
 pub(crate) const TAKE_DELAY_MS: (i32, i32) = (200, 1000);
@@ -24,17 +27,17 @@ pub(crate) struct Want {
 }
 
 /// `hq` and CoD4 `koth`, off one bot's view of its side: a radio up that
-/// is not the side's wants [`HQ_TAKERS`], the post at the radio. A radio
-/// the side holds, or none up (a `koth` zone not live reads as held), wants
-/// nothing.
+/// is not the side's wants [`HQ_TAKERS`] ([`KOTH_TAKERS`] on `koth`), the
+/// post at the radio. A radio the side holds, or none up (a `koth` zone not
+/// live reads as held), wants nothing.
 pub(crate) fn want_hq(view: &BotView) -> Option<Want> {
-    let at = match view.uo.as_ref()? {
-        UoView::Hq(h) => h.radio.filter(|r| !r.ours)?.at,
-        UoView::Dom(d) if d.koth => d.flags.first().filter(|f| !f.ours)?.site.stand,
+    let (at, takers) = match view.uo.as_ref()? {
+        UoView::Hq(h) => (h.radio.filter(|r| !r.ours)?.at, HQ_TAKERS),
+        UoView::Dom(d) if d.koth => (d.flags.first().filter(|f| !f.ours)?.site.stand, KOTH_TAKERS),
         _ => return None,
     };
     Some(Want {
-        objectives: vec![(0, at, HQ_TAKERS)],
+        objectives: vec![(0, at, takers)],
         post: Some(at),
     })
 }
@@ -468,7 +471,7 @@ mod tests {
         let w = want_hq(&zone(true, false)).expect("koth's radio up, not ours");
         assert_eq!(
             (w.objectives, w.post),
-            (vec![(0, stand, HQ_TAKERS)], Some(stand))
+            (vec![(0, stand, KOTH_TAKERS)], Some(stand))
         );
         assert!(want_hq(&zone(true, true)).is_none(), "held, or not up");
         assert!(want_hq(&zone(false, false)).is_none(), "a dom flag");
