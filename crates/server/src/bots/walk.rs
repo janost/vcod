@@ -1688,6 +1688,7 @@ impl Bot {
                         && (self.step_look.is_some()
                             || view.step.is_some()
                             || self.sees(eyes::Part::Sides)
+                            || (self.sees(eyes::Part::Look) && self.walks_in(view))
                             || view.follow.is_some()
                             || (self.push
                                 && self.push_aim
@@ -6657,6 +6658,22 @@ mod tests {
         assert!(bot.walks_in(&v), "on a lane");
         v.lane = None;
         assert!(!bot.walks_in(&v), "no lane");
+    }
+
+    /// The walking contact look reads `view.narrow` itself, so the driver
+    /// probes the footing for it with the side watch off.
+    #[test]
+    fn the_walking_look_reads_footing_without_the_side_watch() {
+        let (mut bot, v) = walker_to_post();
+        bot.eyes = true;
+        bot.eyes_parts = eyes::Parts {
+            sides: false,
+            ..eyes::Parts::default()
+        };
+        assert!(bot.walks_in(&v) && !bot.sees(eyes::Part::Sides));
+        assert!(bot.reads_footing(&v), "the look on");
+        bot.eyes_parts.look = false;
+        assert!(!bot.reads_footing(&v), "the look off");
     }
 
     /// A roaming walker takes no walking contact look.
