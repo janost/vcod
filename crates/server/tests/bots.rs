@@ -645,11 +645,12 @@ fn bots_meeting_head_on_at_a_ladder_take_turns() {
 /// the hatch). A bot backing down the rungs onto a climber within 140
 /// under climbs back to the head (`nav::Follower::head_on_yield`). That
 /// climb can bob under the plate and fall back; the climber holds still
-/// under it (`nav::Follower::under_hold`). From each start across the
+/// under it (`nav::Follower::under_hold`), but not under the bot waiting
+/// aside on the head's floor. From each start a unit apart across the
 /// rungs the bot gets back onto the head, the climber gets up after it,
 /// and neither dies.
 #[test]
-#[ignore = "builds mp_ship's graph and runs two bots on its crow's nest ladder from 5 starts; run with --ignored"]
+#[ignore = "builds mp_ship's graph and runs two bots on its crow's nest ladder from 18 starts; run with --ignored"]
 fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
         eprintln!("COD_DIR unset or has no main/: skipping");
@@ -659,7 +660,7 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
     let bsp = vcod_common::bsp::parse(&fs.read(&fs.resolve_map("mp_ship").unwrap()).unwrap())
         .expect("parse the bsp");
     let (head, foot) = ([4963.9, 64.0, 1219.2], [4959.0, 64.0, 692.2]);
-    for y in [56.0, 59.0, 64.0, 68.0, 71.0] {
+    for y in (55..=72).map(|y| y as f32) {
         let mut now = Instant::now();
         let mut cfg = cfg(2, false, "dm");
         cfg.map = "mp_ship".into();
@@ -677,11 +678,6 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
             })
             .expect("both bots play on a built graph");
         let (up, down) = (slots[0], slots[1]);
-        // Eyes off: the side watch's draws move the climber's unstick
-        // heading at the head, which walks it off the platform from y 64.
-        for s in [up, down] {
-            sv.test_bot_eyes(s, false);
-        }
         sv.place_client(down, [5021.0, 35.0, 1254.2], 0.0);
         sv.test_bot_goal(down, Some([5021.0, 35.0, 1254.1]));
         sv.place_client(up, [4959.0, 64.0, 692.2], 0.0);
@@ -713,6 +709,11 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
         }
         // Without the hold (c65001bfe): from y 71 the climb back bobbed, fell back onto
         // the climber's head and pushed him off the rungs to his death.
+        // Before the climber kept off unsticks on its goal, from y 64 the
+        // spell's heading walked it down the hatch (seven starts from y 60
+        // to 70 failed); before it stopped holding under the waiter, from
+        // y 57 its hold and the wait ran out on one tick and the waiter fell
+        // down the hatch onto it (y 63 and 72 failed too).
         assert!(
             back.is_some_and(|t| t < 60) && topped.is_some_and(|t| t < 200) && !died,
             "from y {y}: back on the head at {back:?}, the climber up at {topped:?}, a death {died}"

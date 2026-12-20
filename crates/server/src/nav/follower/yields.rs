@@ -156,7 +156,11 @@ impl Follower {
     /// back; the climber rising under it stood it on his head and the two
     /// boxes pushed apart (`game::stuck::stuck_in_client`): up mp_ship's
     /// crow's nest the climber was pushed off the rungs at (4964, 86, 1141)
-    /// and fell to 568. At most
+    /// and fell to 568. Not under one standing still on the head's floor:
+    /// that is a bot waiting for this climb ([`Self::ladder_yield`]), and
+    /// held under it on mp_ship's crow's nest the climber's hold and the
+    /// waiter's wait ran out on the same tick; the waiter backed down the
+    /// hatch onto the climber and fell to the deck. At most
     /// [`RISING_TICKS`]: a body that stands still over the rungs holds no
     /// one for good. `others` are every other player, on the rungs or off.
     pub fn under_hold(
@@ -167,11 +171,14 @@ impl Follower {
         others: &[(Vec3, Vec3)],
     ) -> bool {
         use vcod_common::pmove::HALF_WIDTH;
+        let head = self.path.get(self.next).map(|&n| g.nodes[n as usize]);
         let over = body.on_ladder
             && self.climbing(g)
             && others.iter().any(|&(c, v)| {
                 let dz = c.z - at.z;
+                let on_head = head.is_some_and(|h| c.z > h.z - 1.0 && v.z.abs() < 1.0);
                 v.z < 1.0
+                    && !on_head
                     && dz > 1.0
                     && dz < HEAD_ON
                     && (c - at).truncate().length() < 2.0 * HALF_WIDTH + 2.0
@@ -1306,7 +1313,7 @@ mod tests {
     /// rising, a climber holds still: one that kept climbing under a bot
     /// that bobbed under mp_ship's crow's nest plate was stood on and
     /// pushed off the rungs. Not for one rising, one far above or aside,
-    /// one below, and not past [`RISING_TICKS`].
+    /// one below, one standing on the head, and not past [`RISING_TICKS`].
     #[test]
     fn a_climber_holds_under_a_body_over_it_that_is_not_rising() {
         let foot = Vec3::new(-4.0, 0.0, 692.0);
@@ -1338,6 +1345,13 @@ mod tests {
         assert!(!f.under_hold(&g, at, rungs, &over(aside, 0.0)), "aside");
         let below = Vec3::new(-4.0, 0.0, 1040.0);
         assert!(!f.under_hold(&g, at, rungs, &over(below, 0.0)), "below");
+        // Waiting on the head's floor for this climber, which held under
+        // it until both gave up at once and met in the hatch.
+        let waiting = Vec3::new(4.0, -24.0, 1219.1);
+        assert!(
+            !f.under_hold(&g, at, rungs, &over(waiting, 0.0)),
+            "on the head"
+        );
         let ground = Footing {
             on_ladder: false,
             on_ground: true,
