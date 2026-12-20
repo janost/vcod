@@ -1533,6 +1533,18 @@ otherwise.
   and ground there to the 5 s of contact. A further cost on a node with
   two or more such neighbours, `CORRIDOR_STEPS` (held), cut the road's
   clocks but no stalls and is not merged.
+- A roam's drive route keeps to the nodes with room for the full half
+  width as far as they go, and a route short of its goal ends where that
+  room does (`plan_route`); a route that reaches its goal is unchanged.
+  Searching the roomy nodes first for every goal cut more clocks but
+  doubled the worst drive-plan tick on mp_kharkov, and cutting a roam
+  short instead left it ending within `PASS` and planning again each
+  tick, the hull sitting still. mp_cassino's lane
+  from (3024, -719) to (2736, -429) has room for the hard fit only, a
+  wall on one side and a parapet on the other: hulls sent down it on a
+  roam or toward a spot past it struck at its first bend, by (2850,
+  -550), and the next goal behind turned them round between the walls to
+  the 5 s of contact.
 
 ## CoD2 1.3
 
