@@ -107,16 +107,19 @@ pub(super) struct PreaimLook {
 }
 
 impl Bot {
-    /// Held in the air, off the rungs and unlinked, without moving for
-    /// [`WEDGE_TICKS`]: a crease that holds a body at rest under any key. A player
-    /// there has `kill` left (CoD4's team menu, `BotWorld::respawn`), and
-    /// so does the bot, once per wait.
+    /// Held in the air, off the rungs, unlinked and off a mounted gun,
+    /// without moving for [`WEDGE_TICKS`]: a crease that holds a body at
+    /// rest under any key. A player there has `kill` left (CoD4's team
+    /// menu, `BotWorld::respawn`), and so does the bot, once per wait.
     /// Or [`BotView::stranded`] for [`STRAND_TICKS`]: the wander keeps off
     /// the fall, and the graph has no way on. Counts [`Self::held`]'s ticks
     /// too.
     pub(super) fn wedged(&mut self, view: &BotView) -> bool {
         let still = glam::Vec3::from(view.velocity).length_squared() < HELD_SPEED * HELD_SPEED;
-        self.held_ticks = if still && !(view.on_ground || view.on_ladder || view.linked) {
+        // A gunner rides the gun: pmove holds it off the ground at rest
+        // (`EF_TURRET`), and a CoD2 gunner on a target killed itself there.
+        let riding = view.on_ground || view.on_ladder || view.linked || view.mounted;
+        self.held_ticks = if still && !riding {
             self.held_ticks + 1
         } else {
             0
@@ -134,11 +137,7 @@ impl Bot {
             self.strand_ticks = 0;
             return true;
         }
-        if view.on_ground
-            || view.on_ladder
-            || view.linked
-            || dist_sq(view.origin, self.wedge_at) > WEDGE_SLACK * WEDGE_SLACK
-        {
+        if riding || dist_sq(view.origin, self.wedge_at) > WEDGE_SLACK * WEDGE_SLACK {
             self.wedge_at = view.origin;
             self.wedge_ticks = 0;
             return false;
@@ -4417,6 +4416,21 @@ mod tests {
         // A round's one life is worth more than the crease costs.
         v.one_life = true;
         assert_eq!(ticks(&mut bot, &v), None, "one life a round");
+    }
+
+    /// On a mounted gun pmove holds the body off the ground at rest
+    /// (`EF_TURRET`): a CoD2 gunner on mp_burgundy's window gun at (350,
+    /// 2285, 184) asked for a `kill` there while it fired.
+    #[test]
+    fn a_gunner_at_rest_on_its_gun_asks_for_no_kill() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        (v.on_ground, v.velocity, v.mounted) = (false, [0.0; 3], true);
+        for _ in 0..2 * WEDGE_TICKS {
+            bot.think(&v);
+            assert!(bot.take_kill().is_none(), "on the gun");
+            assert!(!bot.held(), "no split cmds on the gun");
+        }
     }
 
     /// A body at rest in the air sends its tick split from its
