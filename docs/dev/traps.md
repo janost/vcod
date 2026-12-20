@@ -378,12 +378,15 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   on UO mp_rocket's door jamb at (9264, 5854, 208), and every bot gave the
   edge to the objective up and looped round the upper floor.
 - A leap's top is linked back to its foot by the same standing-start leap
-  where three edges don't already join them (`NavGraph::link_leaps`):
-  `link_back` runs before the leaps and walks, and a walk off a ledge a
-  leap got onto over a low wall meets the wall. UO mp_berlin's ledge at
-  (-3361, 2838, 671) had no way down but beside a tank's parking spot,
-  and bots that leapt on while a tank stood there were penned until it
-  moved.
+  where three edges of the graph before the leaps don't already join
+  them (`NavGraph::link_leaps`): `link_back` runs before the leaps and
+  walks, and a walk off a ledge a leap got onto over a low wall meets
+  the wall. UO mp_berlin's ledge at (-3361, 2838, 671) had no way down
+  but beside a tank's parking spot, and bots that leapt on while a tank
+  stood there were penned until it moved. `link_pockets` finds its
+  cut-off nodes without these leaps back: counted, they joined pockets
+  to the main component, and UO mp_foy and mp_kursk lost the 39 and 34
+  nodes that only those pockets' runs found.
 - A jump edge whose bot's jump falls from 2 units either side of its foot
   or 4 short of it is dropped where walked edges reach its top in three
   (`NavGraph::drop_shaky_jumps`); one with no way round stays. Kept, the
