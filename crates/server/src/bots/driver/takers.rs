@@ -174,22 +174,22 @@ impl Dealt {
 }
 
 /// One side's deal: the round (`sv_serverid`) it holds, each wanted
-/// objective's point last tick, each dealt bot's part, and the bots
-/// `ctf::deal_escort` gave a lead last tick, which it does after the deal
-/// ([`leads_in`]).
+/// objective's point last tick, each dealt bot's part, and the bots sent
+/// off last tick with a lead (`ctf::deal_escort`) or a hunt (`deal_hunt`),
+/// both dealt after the takers ([`sent_in`]).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Takers {
     round: i32,
     wanted: Vec<(usize, [f32; 3])>,
     parts: Vec<Dealt>,
-    led: Vec<usize>,
+    sent: Vec<usize>,
 }
 
 impl Takers {
     /// Drops `slot`'s part: a bot that joins in its slot starts afresh.
     pub(super) fn forget(&mut self, slot: usize) {
         self.parts.retain(|d| d.slot != slot);
-        self.led.retain(|s| *s != slot);
+        self.sent.retain(|s| *s != slot);
     }
 }
 
@@ -238,22 +238,23 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
     w.driver_mut().takers = kept;
 }
 
-/// Keeps, per side, the bots `ctf::deal_escort` gave a lead this tick, for
-/// the next tick's deal ([`leads_in`]); while no bot has `Bot::ctf_take`
-/// on, nothing.
-pub(super) fn note_leads<W: BotWorld>(w: &mut W, views: &[(usize, BotView)], teams: &[i32]) {
+/// Keeps, per side, the bots given a `ctf` lead or hunt this tick, for the
+/// next tick's deal ([`sent_in`]); while no bot has `Bot::ctf_take` on,
+/// nothing.
+pub(super) fn note_sent<W: BotWorld>(w: &mut W, views: &[(usize, BotView)], teams: &[i32]) {
     if w.driver().bots.values().any(|b| b.ctf_take) {
-        leads_in(&mut w.driver_mut().takers, views, teams);
+        sent_in(&mut w.driver_mut().takers, views, teams);
     }
 }
 
-/// [`note_leads`] past its reads of the world.
-fn leads_in(kept: &mut [Takers; 2], views: &[(usize, BotView)], teams: &[i32]) {
+/// [`note_sent`] past its reads of the world.
+fn sent_in(kept: &mut [Takers; 2], views: &[(usize, BotView)], teams: &[i32]) {
     for (k, team) in kept.iter_mut().zip([TEAM_AXIS, TEAM_ALLIES]) {
-        k.led = (views.iter())
+        k.sent = (views.iter())
             .filter(|(s, v)| {
                 teams.get(*s) == Some(&team)
-                    && matches!(v.uo.as_ref(), Some(UoView::Ctf(c)) if c.lead.is_some())
+                    && matches!(v.uo.as_ref(), Some(UoView::Ctf(c))
+                        if c.lead.is_some() || c.hunt.is_some())
             })
             .map(|(s, _)| *s)
             .collect();
@@ -262,10 +263,10 @@ fn leads_in(kept: &mut [Takers; 2], views: &[(usize, BotView)], teams: &[i32]) {
 
 /// [`deal_takers`] past its reads of the world: per side (axis 0, allies
 /// 1), its playing bots with `arm` on for their view's [`TakeMode`] that it
-/// may deal ([`dealable`]), less those given a lead last tick, are dealt
-/// against the want the first one's view reads ([`want_hq`], [`want_dom`],
-/// [`want_ctf`]), and each one's [`BotView::take_part`] set to the part it
-/// plays. A new round, or no want, clears the side.
+/// may deal ([`dealable`]), less those sent off last tick ([`sent_in`]),
+/// are dealt against the want the first one's view reads ([`want_hq`],
+/// [`want_dom`], [`want_ctf`]), and each one's [`BotView::take_part`] set
+/// to the part it plays. A new round, or no want, clears the side.
 pub(super) fn takers_in(
     kept: &mut [Takers; 2],
     now: i32,
@@ -289,7 +290,7 @@ pub(super) fn takers_in(
                     && !v.dead
                     && TakeMode::of(v).is_some_and(|m| arm(*s, m))
                     && dealable(v)
-                    && !k.led.contains(s)
+                    && !k.sent.contains(s)
             })
             .collect();
         let feet: Vec<[f32; 3]> = dealt.iter().map(|&i| views[i].1.origin).collect();
@@ -1107,8 +1108,29 @@ mod tests {
         for now in [0, LATE, 2 * LATE] {
             last = tick(&mut kept, now, &mut views, &teams);
             ctf_mut(&mut views[1].1).lead = Some([0.0; 3]);
-            leads_in(&mut kept, &views, &teams);
+            sent_in(&mut kept, &views, &teams);
             ctf_mut(&mut views[1].1).lead = None;
+        }
+        assert_eq!(last, vec![(1, None), (2, None), (3, TAKE), (4, TAKE)]);
+    }
+
+    #[test]
+    fn last_ticks_hunter_is_not_dealt() {
+        // Slots 1 and 2, nearest, were sent after their carrier last tick,
+        // which `deal_hunt` deals after the takers.
+        let bots = [(900.0, 0), (800.0, 2), (600.0, 4), (500.0, 6)];
+        let (mut views, teams) = ctf_side(&bots, Theirs::Home);
+        let mut kept = <[Takers; 2]>::default();
+        let mut last = Vec::new();
+        for now in [0, LATE, 2 * LATE] {
+            last = tick(&mut kept, now, &mut views, &teams);
+            for (_, v) in &mut views[..2] {
+                ctf_mut(v).hunt = Some([0.0; 3]);
+            }
+            sent_in(&mut kept, &views, &teams);
+            for (_, v) in &mut views[..2] {
+                ctf_mut(v).hunt = None;
+            }
         }
         assert_eq!(last, vec![(1, None), (2, None), (3, TAKE), (4, TAKE)]);
     }
