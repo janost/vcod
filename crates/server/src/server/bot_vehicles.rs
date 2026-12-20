@@ -1247,7 +1247,9 @@ type FitCache = vcod_gsc::fxhash::FxHashMap<([u32; 3], u32), bool>;
 /// of `others` (an origin and its reach across), costing more to enter.
 /// A goal out of reach routes to the reached node nearest it. A hull with
 /// no room to turn round where it stands sets off ahead when a route that
-/// does reaches the goal.
+/// does reaches the goal. A roam keeps to the nodes with room for the full
+/// width as far as they go, and a route short of its goal ends where that
+/// room does ([`keep_to_room`]).
 #[allow(clippy::too_many_arguments)]
 fn plan_route(
     g: &crate::nav::NavGraph,
@@ -1281,16 +1283,45 @@ fn plan_route(
         let off = (q - at).truncate();
         off.length() < LOOK_AHEAD && off.dot(facing) < 0.0
     };
-    if !test_fit(collision, at, long)
-        && let Some(path) =
-            search(g, from, to, &mut test, hull, others, behind).filter(|p| p.last() == Some(&to))
-    {
+    let room = test_fit(collision, at, long);
+    let mut plan = |roomy: bool| {
+        let ahead = (!room)
+            .then(|| search(g, from, to, &mut test, hull, others, roomy, behind))
+            .flatten()
+            .filter(|p| p.last() == Some(&to));
+        ahead.or_else(|| search(g, from, to, &mut test, hull, others, roomy, |_| false))
+    };
+    // A tank sent down a lane on a roam, or toward a spot past it, met the
+    // walls at the lane's first bend and turned round between them
+    // (mp_cassino's lane by (2850, -550)).
+    if want.is_none() {
+        return plan(true).or_else(|| plan(false));
+    }
+    let path = plan(false)?;
+    if path.last() == Some(&to) {
         return Some(path);
     }
-    search(g, from, to, &mut test, hull, others, |_| false)
+    let wide = hull.half;
+    keep_to_room(path, |n| test(n, wide))
 }
 
-/// [`plan_route`]'s A* from `from` to `to` through no node `shun` names.
+/// A route cut at its first node with no room for the full width past one
+/// with room, the start included; `None` cut to its start.
+fn keep_to_room(mut path: Vec<u32>, mut roomy: impl FnMut(u32) -> bool) -> Option<Vec<u32>> {
+    let mut had_room = false;
+    if let Some(i) = path.iter().position(|&n| {
+        let room = roomy(n);
+        had_room |= room;
+        had_room && !room
+    }) {
+        path.truncate(i);
+    }
+    (path.len() > 1).then_some(path)
+}
+
+/// [`plan_route`]'s A* from `from` to `to` through no node `shun` names,
+/// and with `roomy` none past `from` without room for the full width.
+#[allow(clippy::too_many_arguments)]
 fn search(
     g: &crate::nav::NavGraph,
     from: u32,
@@ -1298,6 +1329,7 @@ fn search(
     test: &mut impl FnMut(u32, f32) -> bool,
     hull: HullSize,
     others: &[(glam::Vec3, f32)],
+    roomy: bool,
     shun: impl Fn(glam::Vec3) -> bool,
 ) -> Option<Vec<u32>> {
     let [r, wide, long] = hull.radii();
@@ -1341,7 +1373,7 @@ fn search(
         }
         // A node is tested as it comes off the heap, not as it goes
         // on: the frontier left at the goal is never tested.
-        if n != from && !test(n, r) {
+        if n != from && (!test(n, r) || roomy && !test(n, wide)) {
             continue;
         }
         // Its room is read as it first comes off too; a cost found goes
@@ -2074,6 +2106,70 @@ mod tests {
         assert!(p.contains(&12) && !p.contains(&2), "{p:?}");
         let p = plan(&g, &test_world(&[pillar, post_by(128.0)]), 40.0, 5, 9);
         assert!(p.contains(&2) && !p.contains(&12), "{p:?}");
+    }
+
+    /// A goal the hull reaches neither way: the route stops where the room
+    /// for its full width ends, not down the lane toward it.
+    #[test]
+    fn a_route_short_of_its_goal_stops_where_the_room_ends() {
+        let g = grid(9, 5, 48.0);
+        let wall =
+            |x0: f32, y0: f32, x1: f32, y1: f32| (Vec3::new(x0, y0, 0.0), Vec3::new(x1, y1, 200.0));
+        // A lane along y 96 from x 192, 34 to either wall: room for the
+        // fit's 30, none for the half width's 40; its end node blocked.
+        let lane = test_world(&[
+            wall(200.0, -100.0, 500.0, 62.0),
+            wall(200.0, 130.0, 500.0, 300.0),
+            wall(370.0, 80.0, 400.0, 112.0),
+        ]);
+        let p = plan(&g, &lane, 40.0, 18, 26);
+        let last = g.nodes[*p.last().unwrap() as usize];
+        assert_eq!((last.x, last.y), (144.0, 96.0), "{p:?}");
+    }
+
+    /// A hull in a lane drives out of it and stops at the next one; one
+    /// standing at a lane's mouth has nowhere to go.
+    #[test]
+    fn a_cut_route_leaves_the_lane_it_starts_in() {
+        let path: Vec<u32> = (0..8).collect();
+        let roomy = |n: u32| (2..=4).contains(&n);
+        assert_eq!(keep_to_room(path.clone(), roomy), Some(vec![0, 1, 2, 3, 4]));
+        assert_eq!(keep_to_room(path, |n| n == 0), None);
+    }
+
+    /// A roam keeps to the room for the full width, short of a lane that
+    /// would take it through.
+    #[test]
+    fn a_roam_keeps_to_the_room_for_the_full_width() {
+        let g = grid(30, 5, 48.0);
+        let wall =
+            |x0: f32, y0: f32, x1: f32, y1: f32| (Vec3::new(x0, y0, 0.0), Vec3::new(x1, y1, 200.0));
+        // A lane along y 96 from x 192 to 1000, room for the fit only.
+        let lane = test_world(&[
+            wall(200.0, -100.0, 1000.0, 62.0),
+            wall(200.0, 130.0, 1000.0, 300.0),
+        ]);
+        let hull = HullSize {
+            half: 40.0,
+            long: 40.0,
+        };
+        let mut rng = 1;
+        let path = plan_route(
+            &g,
+            &lane,
+            &mut FitCache::default(),
+            hull,
+            Vec3::new(0.0, 96.0, 0.0),
+            0.0,
+            None,
+            &[],
+            &mut rng,
+        )
+        .expect("no route");
+        assert!(
+            path.iter().all(|&n| g.nodes[n as usize].x < 192.0),
+            "{path:?}"
+        );
     }
 
     /// A route goes round the nodes another vehicle's box reaches, and
