@@ -2161,6 +2161,10 @@ mod tests {
         let slots = sv.add_bots(2, true);
         let (thrower, foe) = (slots[0], slots[1]);
         sv.bots_mut().unwrap().wait_for_graph();
+        // Eyes off: the pinned thrower spots its still foe at once, not by chance.
+        for b in sv.bots_mut().unwrap().bots_mut().values_mut() {
+            b.eyes = false;
+        }
         let at = |t: u64| now + std::time::Duration::from_millis(50 * t);
         let mut tick = 0;
         let playing = |sv: &crate::cod2::Cod2Server| {

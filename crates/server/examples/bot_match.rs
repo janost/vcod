@@ -54,13 +54,13 @@
 //! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `EYES=`, `ROAM=` and `HQTAKE=` turn
-//! on rules that are off by default; `DOMTAKE=`, `CTFTAKE=`, `SABTAKE=`
-//! and `BASTAKE=` are declared for the respawn modes' rules and turn
-//! nothing on yet, but key the lines as any arm does; `POSTS=`,
-//! `DUCK=`, `PATROL=`, `STEPS=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`
-//! and `PUSH=` are on unless set to `none` (`FOLLOW=` is off on CoD4
-//! unless set). `PUSH=`'s parts
+//! allies'. `ESCORT=` to `NEAROUT=`, `ROAM=` and `HQTAKE=` turn on rules
+//! that are off by default; `DOMTAKE=`, `CTFTAKE=`, `SABTAKE=` and
+//! `BASTAKE=` are declared for the respawn modes' rules and turn nothing
+//! on yet, but key the lines as any arm does; `POSTS=`,
+//! `DUCK=`, `PATROL=`, `STEPS=`, `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`,
+//! `PLANT=` and `PUSH=` are on unless set to `none` (`FOLLOW=` is off on
+//! CoD4 unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
 //! alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
 //! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
@@ -434,9 +434,9 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ("STEPS", "all", Kind::Arm, "a heard step turns the look"),
     (
         "EYES",
-        "off",
+        "all",
         Kind::Arm,
-        "spotting by angle, size and motion; off unless set",
+        "spotting by angle, size and motion, still looks and target switches",
     ),
     (
         "FOLLOW",
@@ -1283,7 +1283,7 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `EYES=`, `ROAM=` and `HQTAKE=` are off by default, `QUIET=`,
+/// and CoD4. `ROAM=` and `HQTAKE=` are off by default, `EYES=`, `QUIET=`,
 /// `RETAKE=`, `PLANT=` and `PUSH=` on, `FOLLOW=` on but off on CoD4. CoD1
 /// sets them through its test hooks.
 const OFF_ARMS: [(&str, SetFlag); 8] = [
@@ -4720,7 +4720,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("NEAROUT") {
                 sv.test_bot_ctf_near(slot, nearout.on(team, seed));
             }
-            // Spotting by angle, size and motion, off until its flip.
+            // Spotting by angle, size and motion, on unless set.
             if given("EYES") {
                 sv.test_bot_eyes(slot, eyes.on(team, seed));
             }
@@ -8764,9 +8764,9 @@ mod tests {
         assert_eq!(round_winner([0, 0], [40, 40]), "draw", "a tied war");
     }
 
-    /// `STEPS=`, `FOLLOW=` and `QUIET=` are on unless set (a new brain
-    /// hears steps, follows and walks in quietly) and `EYES=` off unless
-    /// given. Given, CoD2's and CoD4's
+    /// `STEPS=`, `EYES=`, `FOLLOW=` and `QUIET=` are on unless set (a new
+    /// brain hears steps, spots by angle, size and motion, follows and walks
+    /// in quietly). Given, CoD2's and CoD4's
     /// bots take `EYES=` and `FOLLOW=` by side: `alt` takes axis on an odd
     /// seed, and an even slot is allies' in `dm`.
     #[test]
@@ -8776,7 +8776,7 @@ mod tests {
         use vcod_server::bots::Bot;
         for (k, f, default) in [
             ("STEPS", "steps", "all"),
-            ("EYES", "eyes", "off"),
+            ("EYES", "eyes", "all"),
             ("FOLLOW", "follow", "all"),
         ] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
@@ -8785,6 +8785,7 @@ mod tests {
             assert!(parse(&[&format!("{k}=all")]).is_ok() && parse(&[&format!("{k}=alt")]).is_ok());
         }
         assert!(Bot::new("axis", true, 1).steps, "steps on by default");
+        assert!(Bot::new("axis", true, 1).eyes, "eyes on by default");
         assert!(Bot::new("axis", true, 1).follow, "follow on by default");
         assert!(Bot::new("axis", true, 1).quiet, "quiet on by default");
         // CoD1: the arm `Opts::arms` holds, applied once given.
@@ -8804,7 +8805,9 @@ mod tests {
         let flags = |b: &BTreeMap<usize, Bot>| b.values().map(|b| b.eyes).collect::<Vec<_>>();
         let mut b = bots();
         arms(&[]).apply(b.iter_mut(), false, 1);
-        assert_eq!(flags(&b), [false; 2], "off by default");
+        assert_eq!(flags(&b), [true; 2], "on unless set");
+        arms(&[("EYES", "none")]).apply(b.iter_mut(), false, 1);
+        assert_eq!(flags(&b), [false; 2]);
         arms(&[("EYES", "1")]).apply(b.iter_mut(), false, 1);
         assert_eq!(flags(&b), [true; 2]);
         let mut b = bots();
@@ -9924,7 +9927,7 @@ mod sight_split {
         let p = bots[&1].eyes_parts;
         assert!(!p.look && !p.spot && !p.guard);
         assert!(p.roll && p.sides && p.switch);
-        assert!(!bots[&1].eyes, "no arm given");
+        assert!(bots[&1].eyes, "no arm given: the bot's own, on");
     }
 
     fn bot(slot: usize, at: [f32; 3], target: Option<usize>, cues: Option<SightCues>) -> SightBot {

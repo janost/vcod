@@ -322,6 +322,11 @@ play every stock gametype with vcod's shared bot brain
 - Climb the ladders and mantles their graph proved.
 - Fight from cover with CoD2's leans, retreat when hurt, turn on a hit
   from out of sight.
+- Spot an enemy at the edge of their view by his motion, stance and
+  range, a head over a wall later than a body; in a fight turn on a
+  nearer enemy who walks into view.
+- Walkers glance into side streets. A bot holding still faces where its
+  side last met the enemy, or where the enemy comes from.
 - Guards patrol covered posts round an objective and glance at the other
   ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - Hear enemies running near them and turn toward them. Walking,

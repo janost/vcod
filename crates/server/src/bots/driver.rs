@@ -6300,7 +6300,7 @@ mod tests {
             ([100.0, 200.0, 30.0], 3, NoiseKind::Objective)
         );
         assert_eq!(n.radius, crate::bots::sight::HEAR_OBJECTIVE);
-        // With the step look and the eyes off (CoD4's dress) the posts'
+        // With the step look and the eyes off, the posts'
         // contact cue still hears it, and the steps are still recorded.
         let b = d.bots.get_mut(&5).unwrap();
         (b.steps, b.eyes) = (false, false);
@@ -7668,7 +7668,8 @@ mod tests {
             for &(slot, at, team) in mates {
                 let name = if team == TEAM_AXIS { "axis" } else { "allies" };
                 let mut b = Bot::new(name, true, slot as u64);
-                b.board_probe = true;
+                // Eyes off: only `look` makes a reader by its look.
+                (b.board_probe, b.eyes) = (true, false);
                 s.d.bots.insert(slot, b);
                 let mut v = crate::bots::tests::view();
                 v.origin = at;

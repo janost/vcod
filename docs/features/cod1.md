@@ -380,8 +380,12 @@ Game:
   defuser behind the first man in.
 - Unless `--bots-peaceful`, they fight: a reaction delay, a turn cap, aim that
   settles and trails a crossing target, strafing on their sights. They
-  spot enemies in a sight cone, keep their target and turn on whoever
-  shoots them.
+  spot an enemy at the edge of their view by his motion, stance and
+  range, a head over a wall later than a body, keep their target but
+  turn on a nearer enemy who walks into view, and turn on whoever shoots
+  them.
+- Walkers glance into side streets. A bot holding still faces where its
+  side last met the enemy, or where the enemy comes from.
 - Guards patrol covered posts round an objective and glance at the other
   ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - They hear enemies running near them and turn toward them. Walking,
