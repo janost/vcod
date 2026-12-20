@@ -127,6 +127,12 @@ const DUCK_REST_SPEED: f32 = 60.0;
 const STEP_HOLD_TICKS: [u32; 4] = [60, 90, 120, 160];
 /// A heard step's look moves to a newer step at most this often, ticks.
 const STEP_MOVE_TICKS: u32 = 10;
+/// Ticks a still bot's look toward its side's contact holds at skill
+/// levels 0 to 3, 3 to 8 s ([`Bot::still_yaw`]).
+const BOARD_LOOK_HOLD_TICKS: [u32; 4] = [60, 90, 120, 160];
+/// A contact this far from the held look's spot starts the look again,
+/// units.
+const BOARD_LOOK_MOVE: f32 = 256.0;
 /// [`Skill::quiet_in`] at skill levels 0 to 3.
 pub(crate) const QUIET_IN: [f32; 4] = [0.6, 0.9, 0.95, 1.0];
 
@@ -381,6 +387,9 @@ pub struct Bot {
     pub steps: bool,
     /// The heard step's look under way.
     step_look: Option<StepLook>,
+    /// The still look at a contact, under way or the last one over
+    /// ([`Bot::still_yaw`]).
+    still_look: Option<eyes::StillLook>,
     /// Spots an enemy at the edge of its view, or past 600 units anywhere
     /// in it while it moves, by chance, by its size and its motion across
     /// the view, and reacts later to a small one or a
@@ -837,6 +846,7 @@ impl Bot {
             duck_look: None,
             steps: true,
             step_look: None,
+            still_look: None,
             eyes: false,
             eyes_parts: eyes::Parts::default(),
             openings: Default::default(),
@@ -1411,6 +1421,7 @@ impl Bot {
         self.retake_out = false;
         self.watch = None;
         self.step_look = None;
+        self.still_look = None;
         self.openings = Default::default();
         self.side_ahead = None;
         self.escort_turned = false;
@@ -1504,6 +1515,11 @@ impl Bot {
             }
         }
         self.alive = living;
+        // The walk asks for the still look only while the bot stands, so
+        // its end is read here, on the state the next tick's contact reads.
+        if self.still_looks() && !(self.still_free(view) && self.stands(view)) {
+            self.end_still_look();
+        }
         self.fight_keys = self.fight_left.take() == Some((cmd.forward, cmd.right));
         let footwork = self.footwork_left.take() == Some((cmd.forward, cmd.right));
         let moves = cmd.forward != 0 || cmd.right != 0;
@@ -1616,6 +1632,64 @@ impl Bot {
                 .to_degrees()
                 .rem_euclid(360.0),
         )
+    }
+
+    /// The yaw a still bot watches this think, `None` to keep the walk's
+    /// own: toward the contact its side met the enemy at
+    /// ([`BotView::contact`]), held [`BOARD_LOOK_HOLD_TICKS`] by skill. A
+    /// contact first written at another time than the held one, or
+    /// [`BOARD_LOOK_MOVE`] from its spot, starts a look; the one already
+    /// looked at starts none. The walk asks only while the bot stands;
+    /// [`Self::still_free`] ends it, and so does [`Self::think`] once the
+    /// bot stops standing.
+    fn still_yaw(&mut self, view: &BotView) -> Option<f32> {
+        if !self.still_free(view) {
+            self.end_still_look();
+            return None;
+        }
+        let now = self.clock;
+        if let Some(c) = view.contact
+            && self.still_look.is_none_or(|l| {
+                l.since != c.since || dist_sq(l.at, c.at) > BOARD_LOOK_MOVE * BOARD_LOOK_MOVE
+            })
+        {
+            let hold = skill::by_level(&BOARD_LOOK_HOLD_TICKS, self.skill.level);
+            self.still_look = Some(eyes::StillLook {
+                at: c.at,
+                since: c.since,
+                until: now + hold,
+            });
+        }
+        let l = self.still_look.filter(|l| now < l.until)?;
+        Some(
+            (l.at[1] - view.origin[1])
+                .atan2(l.at[0] - view.origin[0])
+                .to_degrees()
+                .rem_euclid(360.0),
+        )
+    }
+
+    /// A still look may run: the look is on, no enemy in view, not planting
+    /// or defusing ([`BotView::linked`]) and no recall look under way.
+    fn still_free(&self, view: &BotView) -> bool {
+        self.sees(eyes::Part::Look)
+            && view.playing
+            && !view.dead
+            && view.enemy.is_none()
+            && !view.linked
+            && !self.recall.is_some_and(|r| r.look.is_some_and(|n| n > 0))
+    }
+
+    /// A still look is under way ([`Self::still_yaw`]).
+    fn still_looks(&self) -> bool {
+        self.still_look.is_some_and(|l| self.clock < l.until)
+    }
+
+    /// Ends a still look under way, keeping its contact as looked at.
+    fn end_still_look(&mut self) {
+        if let Some(l) = self.still_look.as_mut() {
+            l.until = l.until.min(self.clock);
+        }
     }
 
     /// A heard step's look is under way: the driver deals the bot no new
@@ -2196,6 +2270,29 @@ mod tests {
         assert!(!bot.listens(), "dead with the arm off");
     }
 
+    /// A re-arm (a new level or round) and a death forget the still look,
+    /// so a new life looks at the same contact again.
+    #[test]
+    fn death_and_restart_clear_the_still_look() {
+        let looking = || {
+            let (mut bot, mut v) = still_guard(false);
+            v.contact = Some(seen_contact([-150.0, 900.0, 64.0], 1000));
+            bot.think(&v);
+            assert!(bot.still_looks());
+            (bot, v)
+        };
+        let (mut bot, _) = looking();
+        bot.rearm();
+        assert_eq!(bot.still_look, None, "re-armed");
+        let (mut bot, mut v) = looking();
+        v.dead = true;
+        bot.think(&v);
+        assert_eq!(bot.still_look, None, "dead");
+        v.dead = false;
+        bot.think(&v);
+        assert!(bot.still_looks(), "a new life");
+    }
+
     /// A level changed mid-look (`vc_bot_skill`) keeps the point's move
     /// pace: the move reads the think the look last moved on, not the
     /// live skill's hold.
@@ -2340,6 +2437,41 @@ mod tests {
             retake: None,
         });
         v
+    }
+
+    /// A still guard on its post at (-150, 0), watching the site east of it
+    /// (yaw 0), its view on it and its look on; on patrol or not.
+    pub(super) fn still_guard(patrol: bool) -> (Bot, BotView) {
+        let at = [-150.0, 0.0, 64.0];
+        let mut bot = Bot::new("axis", true, 7);
+        bot.eyes = true;
+        let mut v = sd_view(ObjRole::Defend);
+        (v.origin, v.view) = (at, [0.0; 3]);
+        v.guard_post = Some(GuardPost {
+            at,
+            crouch: false,
+            look: [0.0, 0.0, 64.0],
+            careful: None,
+            exact: false,
+            patrol: patrol.then_some(Patrol {
+                post: at,
+                walk: false,
+                glance: None,
+            }),
+            approach: None,
+        });
+        (bot, v)
+    }
+
+    /// An enemy seen at `at`, its contact first written at `since`.
+    pub(super) fn seen_contact(at: [f32; 3], since: i32) -> board::Contact {
+        board::Contact {
+            at,
+            kind: board::ContactKind::Seen,
+            enemy: Some(3),
+            since,
+            ms: since,
+        }
     }
 
     /// A view on an `re` level: one objective lying 30 units ahead (its

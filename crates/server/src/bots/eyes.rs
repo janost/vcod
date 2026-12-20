@@ -47,9 +47,10 @@ pub struct Parts {
     /// A guard round the objective watches a way in
     /// ([`super::GuardPost::approach`]).
     pub guard: bool,
-    /// Where a still bot looks: for now its side's board is written in
-    /// every mode and [`super::BotView::contact`] filled, which nothing
-    /// reads yet.
+    /// Where a still bot looks: toward where its side met the enemy
+    /// ([`super::BotView::contact`], [`StillLook`]), and off a post toward
+    /// where the enemy comes from ([`super::BotView::enemy_from`]). Its
+    /// side's board is written in every mode for it.
     pub look: bool,
     /// A fight switching to a newcomer: read by nothing yet. With it on,
     /// `Eyes::of` gives an aware looker its eyes even with `spot` off.
@@ -403,6 +404,20 @@ pub(crate) fn whole_look(path: f32, ty: f32, cap: f32) -> Option<f32> {
         return Some(path);
     }
     (cap >= WHOLE_WATCH_DEG).then(|| path + WHOLE_WATCH_DEG.copysign(off))
+}
+
+/// A still bot's look toward a contact on its side's board
+/// ([`super::Bot::still_yaw`]), in the bot's thinks. Kept once over, so the
+/// same contact starts no second look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct StillLook {
+    /// The contact's spot.
+    pub at: [f32; 3],
+    /// The contact's first write ([`super::board::Contact::since`]): another
+    /// is a new contact.
+    pub since: i32,
+    /// The think the look ends on.
+    pub until: u32,
 }
 
 #[cfg(test)]

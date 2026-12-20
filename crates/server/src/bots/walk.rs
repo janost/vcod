@@ -376,11 +376,13 @@ impl Bot {
         let (mut pitch, mut yaw, mut forward) = match view.waypoint {
             // On guard: look about, feet still. On patrol the watch holds
             // its own yaw: the heading stays the walk's. A near miss's look
-            // outranks it, then a heard step's, as they do the standing
-            // watch.
+            // outranks it, then a heard step's, then the still look at its
+            // side's contact, as they do the standing watch.
             _ if watching.is_some() => {
                 let yaw = watching.map_or(self.heading, |p| self.patrol_watch(view, &p));
-                let heard = self.duck_watch().or_else(|| self.step_yaw(view));
+                let heard = (self.duck_watch())
+                    .or_else(|| self.step_yaw(view))
+                    .or_else(|| self.still_yaw(view));
                 let yaw = heard.map_or(yaw, |d| self.stand_turn(view, d));
                 (self.pitch_turn(view, 0.0), yaw, 0)
             }
@@ -402,7 +404,12 @@ impl Bot {
                             (None, Some(ObjTarget::Gather { look, .. })) => {
                                 self.watch_heading(view, look)
                             }
-                            _ => self.pick_heading(view),
+                            // Off a post, with the look on, toward where
+                            // the enemy comes from.
+                            _ => match view.enemy_from.filter(|_| self.sees(eyes::Part::Look)) {
+                                Some(from) => self.watch_heading(view, from),
+                                None => self.pick_heading(view),
+                            },
                         }
                     } else {
                         self.heading_ticks -= 1;
@@ -412,6 +419,7 @@ impl Bot {
                     .or_else(|| self.step_yaw(view))
                     .or(escort)
                     .or(entry)
+                    .or_else(|| self.still_yaw(view))
                     .unwrap_or(self.heading);
                 (self.pitch_turn(view, 0.0), self.stand_turn(view, want), 0)
             }
@@ -1369,7 +1377,8 @@ impl Bot {
     /// a retaker at its gather, with the held heading run out, or the
     /// post's way in changed (the think draws again then). Taken whether
     /// or not it stands there (a give-way behind a bipod or at cover still
-    /// does).
+    /// does). With the look on, also a bot standing off a post with the
+    /// held heading run out: it watches where the enemy comes from.
     pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
         let due = self.heading_ticks == 0;
         if !due
@@ -1379,16 +1388,15 @@ impl Bot {
         {
             return false;
         }
-        let Some(t) = self.objective_target(view) else {
-            return false;
-        };
-        match self.post(view, &t) {
-            Some(p) => {
-                (due || p.approach != self.watched_way)
-                    && Self::unlinked_on_post(view, &p)
-                    && !Self::patrols(view, &p)
+        let t = self.objective_target(view);
+        match (t.and_then(|t| self.post(view, &t)), t) {
+            (Some(p), _) if Self::unlinked_on_post(view, &p) => {
+                (due || p.approach != self.watched_way) && !Self::patrols(view, &p)
             }
-            None => due && matches!(t, ObjTarget::Gather { .. }) && Self::at_objective(view, &t),
+            (None, Some(t @ ObjTarget::Gather { .. })) => due && Self::at_objective(view, &t),
+            _ => {
+                due && self.sees(eyes::Part::Look) && view.enemy_from.is_some() && self.stands(view)
+            }
         }
     }
 
@@ -6122,6 +6130,275 @@ mod tests {
             assert!(q.turned, "{game}: {q:?}");
             assert_eq!(q.steps, 0, "{game}: {q:?}");
             assert!(q.drift < 4.0, "{game}: {q:?}");
+        }
+    }
+
+    /// Thinks once and turns the view to the cmd's, as the server does.
+    fn think_turn(bot: &mut Bot, v: &mut BotView) -> UserCmd {
+        let cmd = bot.think(v);
+        for i in 0..2 {
+            v.view[i] =
+                ((cmd.angles[i] + v.delta_angles[i]) as f32 / ANGLE2SHORT).rem_euclid(360.0);
+        }
+        v.view[0] = yaw_diff(v.view[0], 0.0);
+        cmd
+    }
+
+    /// North of [`still_guard`]'s post: 90 degrees off its watch.
+    const NORTH: [f32; 3] = [-150.0, 900.0, 64.0];
+
+    /// A still guard turns to a contact 90 degrees off its watch at its
+    /// standing rate, on patrol or not.
+    #[test]
+    fn a_still_guard_turns_to_a_new_contact() {
+        for patrol in [false, true] {
+            let (mut bot, mut v) = still_guard(patrol);
+            let most = bot.skill.walk_turn_deg;
+            v.contact = Some(seen_contact(NORTH, 1000));
+            let mut yaw: f32 = 0.0;
+            for tick in 0..10 {
+                think_turn(&mut bot, &mut v);
+                let want = (yaw + most).min(90.0);
+                assert!(
+                    (v.view[1] - want).abs() < 0.01,
+                    "patrol {patrol} tick {tick}: {} for {want}",
+                    v.view[1]
+                );
+                yaw = v.view[1];
+            }
+        }
+    }
+
+    /// At level 1 the look holds 90 thinks, then the guard turns back to
+    /// its post's watch; the contact it looked at starts no second look.
+    #[test]
+    fn the_contact_look_holds_by_skill_then_returns() {
+        let (mut bot, mut v) = still_guard(false);
+        bot.skill = Skill::level(1);
+        v.contact = Some(seen_contact(NORTH, 1000));
+        for tick in 0..90 {
+            think_turn(&mut bot, &mut v);
+            assert!(bot.still_looks(), "tick {tick}");
+        }
+        assert!((v.view[1] - 90.0).abs() < 0.01, "{}", v.view[1]);
+        think_turn(&mut bot, &mut v);
+        assert!(!bot.still_looks(), "over");
+        for _ in 0..20 {
+            think_turn(&mut bot, &mut v);
+        }
+        assert!(!bot.still_looks());
+        assert!(yaw_diff(v.view[1], bot.heading).abs() < 0.01);
+        assert!(yaw_diff(v.view[1], 0.0).abs() <= WATCH_DEG as f32 + 0.01);
+    }
+
+    /// The contact's spot moved past 256 units starts the look again; one
+    /// moved less keeps it.
+    #[test]
+    fn a_moved_contact_restarts_the_look() {
+        let (mut bot, mut v) = still_guard(false);
+        v.contact = Some(seen_contact(NORTH, 1000));
+        bot.think(&v);
+        let first = bot.still_look.unwrap();
+        for _ in 0..10 {
+            bot.think(&v);
+        }
+        v.contact = Some(seen_contact([50.0, 900.0, 64.0], 1000));
+        bot.think(&v);
+        assert_eq!(bot.still_look, Some(first), "200 units");
+        v.contact = Some(seen_contact([150.0, 900.0, 64.0], 1000));
+        bot.think(&v);
+        let moved = bot.still_look.unwrap();
+        assert_eq!(moved.at, [150.0, 900.0, 64.0]);
+        assert_eq!(moved.until, first.until + 12);
+    }
+
+    /// Once its look is over the same contact starts none; a contact
+    /// written anew at the same spot does.
+    #[test]
+    fn an_old_contact_starts_none() {
+        let (mut bot, mut v) = still_guard(false);
+        v.contact = Some(seen_contact(NORTH, 1000));
+        bot.think(&v);
+        while bot.still_looks() {
+            bot.think(&v);
+        }
+        let over = bot.still_look;
+        for _ in 0..50 {
+            bot.think(&v);
+            assert!(!bot.still_looks());
+        }
+        assert_eq!(bot.still_look, over);
+        v.contact = Some(seen_contact(NORTH, 9000));
+        bot.think(&v);
+        assert!(bot.still_looks(), "a new contact");
+    }
+
+    /// A near miss's look outranks a heard step's, and both the contact
+    /// look, on patrol or not.
+    #[test]
+    fn a_heard_step_and_a_near_miss_outrank_the_contact_look() {
+        for patrol in [false, true] {
+            let run = |step: bool, near_miss: bool| {
+                let (mut bot, mut v) = still_guard(patrol);
+                (bot.steps, bot.duck) = (true, true);
+                v.contact = Some(seen_contact(NORTH, 1000));
+                v.step = step.then_some([-150.0, -900.0, 124.0]);
+                v.near_miss = near_miss.then_some([-1000.0, 0.0, 124.0]);
+                for _ in 0..30 {
+                    think_turn(&mut bot, &mut v);
+                }
+                v.view[1]
+            };
+            for (step, near_miss, yaw) in [
+                (false, false, 90.0),
+                (true, false, 270.0),
+                (true, true, 180.0),
+            ] {
+                let got = run(step, near_miss);
+                assert!(
+                    (got - yaw).abs() < 1.0,
+                    "patrol {patrol} step {step} near miss {near_miss}: {got}"
+                );
+            }
+        }
+    }
+
+    /// An enemy in view starts no still look and ends one held; the
+    /// contact it ended starts none after.
+    #[test]
+    fn a_fighting_bot_takes_no_still_look() {
+        let enemy = EnemyView {
+            slot: 3,
+            origin: [-150.0, 900.0, 124.0],
+            eye: [-150.0, 900.0, 124.0],
+            velocity: [0.0; 3],
+            slow: 0,
+        };
+        let (mut bot, mut v) = still_guard(false);
+        v.contact = Some(seen_contact(NORTH, 1000));
+        let mut fight = v.clone();
+        fight.enemy = Some(enemy);
+        assert_eq!(bot.still_yaw(&fight), None);
+        assert_eq!(bot.still_look, None, "none started");
+        bot.think(&v);
+        assert!(bot.still_looks());
+        bot.think(&fight);
+        assert!(!bot.still_looks(), "ended");
+        bot.think(&v);
+        assert!(!bot.still_looks(), "the same contact");
+    }
+
+    /// A plant or defuse under way ([`BotView::linked`]) stands the bot,
+    /// but takes no still look.
+    #[test]
+    fn a_linked_bot_takes_no_still_look() {
+        let (mut bot, mut v) = still_guard(false);
+        v.contact = Some(seen_contact(NORTH, 1000));
+        v.linked = true;
+        assert!(bot.stands(&v));
+        assert_eq!(bot.still_yaw(&v), None);
+        bot.think(&v);
+        assert!(!bot.still_looks());
+    }
+
+    /// A guard that leaves its post stops standing, and the look ends with
+    /// it.
+    #[test]
+    fn a_still_look_ends_when_the_bot_stops_standing() {
+        let (mut bot, mut v) = still_guard(false);
+        v.contact = Some(seen_contact(NORTH, 1000));
+        bot.think(&v);
+        assert!(bot.still_looks());
+        v.origin = [-150.0, -600.0, 64.0];
+        v.waypoint = Some([-150.0, 0.0, 64.0]);
+        assert!(!bot.stands(&v));
+        bot.think(&v);
+        assert!(!bot.still_looks());
+    }
+
+    /// The look moves the view only: no move key, standing or on patrol,
+    /// on a game of whole keys and of fractional ones.
+    #[test]
+    fn a_still_look_sends_no_keys() {
+        for whole in [false, true] {
+            for patrol in [false, true] {
+                let (mut bot, mut v) = still_guard(patrol);
+                v.whole_keys = whole;
+                v.contact = Some(seen_contact(NORTH, 1000));
+                for tick in 0..30 {
+                    let cmd = think_turn(&mut bot, &mut v);
+                    assert!(bot.still_looks());
+                    assert_eq!(
+                        (cmd.forward, cmd.right, cmd.up),
+                        (0, 0, 0),
+                        "whole {whole} patrol {patrol} tick {tick}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Held at the start off any post, with the look on, a bot's heading
+    /// watches where the enemy comes from, and the driver probes the watch
+    /// walls for its draw.
+    #[test]
+    fn a_standing_bot_off_post_watches_where_the_enemy_comes_from() {
+        for seed in 1..=20 {
+            let mut bot = Bot::new("allies", true, seed);
+            (bot.eyes, bot.start_hold) = (true, 100);
+            let mut v = view();
+            assert!(!bot.reads_watch_walls(&v), "seed {seed}: no enemy_from");
+            v.enemy_from = Some([1000.0, 1000.0, 64.0]);
+            assert!(bot.reads_watch_walls(&v), "seed {seed}");
+            bot.think(&v);
+            let off = yaw_diff(bot.heading, 45.0).abs();
+            assert!(off <= WATCH_DEG as f32 + 0.01, "seed {seed}: {off}");
+            bot.eyes_parts.look = false;
+            assert!(!bot.reads_watch_walls(&v), "seed {seed}: look off");
+        }
+    }
+
+    /// With no `enemy_from` a standing bot off a post draws today's
+    /// heading, look on or off.
+    #[test]
+    fn with_no_enemy_from_a_standing_bot_keeps_todays_heading() {
+        for seed in 1..=20 {
+            let heading = |eyes: bool| {
+                let mut bot = Bot::new("allies", true, seed);
+                (bot.eyes, bot.start_hold) = (eyes, 100);
+                bot.think(&view());
+                bot.heading
+            };
+            assert_eq!(heading(true), heading(false), "seed {seed}");
+        }
+    }
+
+    /// With the look off, a contact and `enemy_from` change nothing: the
+    /// cmds match a bot's with neither, on a post (on patrol or not) and
+    /// held at the start off one.
+    #[test]
+    fn look_off_is_todays_look() {
+        for scene in 0..3 {
+            let run = |cues: bool| {
+                let (mut bot, mut v) = if scene < 2 {
+                    still_guard(scene == 1)
+                } else {
+                    let mut bot = Bot::new("allies", true, 7);
+                    (bot.eyes, bot.start_hold) = (true, 300);
+                    (bot, view())
+                };
+                bot.eyes_parts.look = false;
+                let mut cmds = Vec::new();
+                for tick in 0..200 {
+                    if cues {
+                        v.contact = Some(seen_contact(NORTH, 1000 + tick / 50 * 1000));
+                        v.enemy_from = Some([1000.0, 1000.0, 64.0]);
+                    }
+                    cmds.push(think_turn(&mut bot, &mut v));
+                }
+                cmds
+            };
+            assert!(run(true) == run(false), "scene {scene}");
         }
     }
 }
