@@ -170,7 +170,9 @@ pub struct Skill {
     /// `reaction_min + rand(reaction_spread)`.
     pub reaction_min: u32,
     pub reaction_spread: u32,
-    /// Ticks out of sight after which a returning target counts as new.
+    /// Ticks out of sight after which a returning target counts as new,
+    /// and the most a lost target is held (each loss holds it for a share
+    /// of its own, [`Bot::track`]).
     pub forget_ticks: u32,
     /// The most a look turns the view in one tick (`Bot::turn_toward`),
     /// degrees; on a target, a flick's mean a tick, 1.875 times it at its
@@ -486,11 +488,11 @@ pub struct Bot {
     /// ([`BotView::take_part`]). On by default; a `bot_match` arm.
     pub dom_take: bool,
     /// In CoD4 `sab`, on the side whose teammate carries the bomb, dealt a
-    /// part by its side's takers' deal: one escorts the carrier, the rest
-    /// hold far posts round the site he plants at
-    /// ([`BotView::take_part`]). A dealt bot is no `Near` guard, so it
-    /// skips PUSH's held entry and pre-aim. A `bot_match` arm, off by
-    /// default.
+    /// part by its side's takers' deal: one escorts the carrier, one holds
+    /// a far post round the site he plants at, and the rest guard its
+    /// stand as before ([`BotView::take_part`]). The escort and the post
+    /// are no `Near` guard, so they skip PUSH's held entry and pre-aim. A
+    /// `bot_match` arm, off by default.
     pub sab_take: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.

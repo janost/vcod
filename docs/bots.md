@@ -120,6 +120,11 @@ long it remembers a lost enemy, how far it hears and how wide it sees:
 - A higher level also moves on its sights more often (a slow strafe, a
   bolt rifle's back-off, a lie-down at range) and remembers a lost enemy
   and a heard shot longer.
+- A bot keeps a lost enemy as its target for a moment of its own before
+  it turns to look for him, drawn afresh each time: 0.2 to 1 s at normal,
+  0.15 to 0.8 s at easy, 0.4 to 2 s at expert. Teammates who lose one
+  enemy together, when he dies or steps behind a wall, let go of him
+  apart.
 - Easy also lets the trigger up for a moment after every burst or shot,
   so it fires a fifth fewer rounds.
 - A UO vehicle's guns react and miss by the same numbers, the vehicle's
