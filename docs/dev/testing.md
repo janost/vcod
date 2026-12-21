@@ -725,8 +725,12 @@ only yardstick.
   the other side's flag, at home or lying out, and the rest hold far
   posts round it; a carrier, a bot sent after a carrier, an escort, a
   watcher and the defend half play as before (off unless set).
-  `SABTAKE=` and `BASTAKE=` are declared for the respawn modes' rules and
-  turn nothing on yet; one-sided, they key the lines as any arm does.
+  `SABTAKE=` turns on the takers' deal in CoD4 `sab`: while a teammate
+  carries the bomb, the bot nearest him escorts him and the rest hold far
+  posts round the site he plants at; the carrier, the bot sent to take
+  the bomb lying, every bot once it is down, and CoD4 `sd` play as before
+  (off unless set). `BASTAKE=` is declared for `bas`'s rule and turns
+  nothing on yet; one-sided, it keys the lines as any arm does.
   `lockstep` lines (`{key}: lockstep P% of N side S`) key as the lines
   above. A `{team}: lockstep-team ...` line a team (`axis`, `allies`)
   counts the same goal changes by team: 1.1 and UO key an armless run's

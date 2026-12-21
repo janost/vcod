@@ -54,10 +54,10 @@
 //! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `ROAM=`, `HQTAKE=` and `CTFTAKE=`
-//! turn on rules that are off by default; `SABTAKE=` and
-//! `BASTAKE=` are declared for the respawn modes' rules and turn nothing
-//! on yet, but key the lines as any arm does; `POSTS=`,
+//! allies'. `ESCORT=` to `NEAROUT=`, `ROAM=`, `HQTAKE=`, `CTFTAKE=` and
+//! `SABTAKE=` turn on rules that are off by default; `BASTAKE=` is
+//! declared for a respawn mode's rule and turns nothing on yet, but keys
+//! the lines as any arm does; `POSTS=`,
 //! `DUCK=`, `PATROL=`, `STEPS=`, `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`,
 //! `PLANT=`, `PUSH=` and `DOMTAKE=` are on unless set to `none`
 //! (`FOLLOW=` is off on CoD4 unless set). `PUSH=`'s parts
@@ -503,7 +503,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "SABTAKE",
         "off",
         Kind::Arm,
-        "CoD4 sab: takers dealt to the bomb and the site; off unless set",
+        "CoD4 sab: one escort dealt to the bomb carrier, the rest hold the site; off unless set",
     ),
     (
         "BASTAKE",
@@ -1290,10 +1290,10 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `ROAM=`, `HQTAKE=` and `CTFTAKE=` are off by default,
+/// and CoD4. `ROAM=`, `HQTAKE=`, `CTFTAKE=` and `SABTAKE=` are off by default,
 /// `EYES=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=` and `DOMTAKE=` on,
 /// `FOLLOW=` on but off on CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 10] = [
+const OFF_ARMS: [(&str, SetFlag); 11] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
     ("RETAKE", |b, on| b.retake = on),
@@ -1304,6 +1304,7 @@ const OFF_ARMS: [(&str, SetFlag); 10] = [
     ("HQTAKE", |b, on| b.hq_take = on),
     ("DOMTAKE", |b, on| b.dom_take = on),
     ("CTFTAKE", |b, on| b.ctf_take = on),
+    ("SABTAKE", |b, on| b.sab_take = on),
 ];
 
 /// `PUSH=`'s parts as `value` gives them: the held entry and the pre-aim,
@@ -4754,8 +4755,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 hqtake,
                 domtake,
                 ctftake,
-                // The respawn modes' takers, declared ahead of their rules.
-                _sabtake,
+                sabtake,
+                // `bas`'s takers, declared ahead of their rule.
                 _bastake,
             ] = o.arms;
             if cover != Arm::All {
@@ -4869,6 +4870,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // The takers' deal in `ctf`, off until its flip.
             if given("CTFTAKE") {
                 sv.test_bot_ctf_take(slot, ctftake.on(team, seed));
+            }
+            // The takers' deal in CoD4 `sab`, off until its flip.
+            if given("SABTAKE") {
+                sv.test_bot_sab_take(slot, sabtake.on(team, seed));
             }
             // `EYES=`'s parts, each only where given.
             let parts = eyes_parts(|k| knob(k).ok());
@@ -6782,8 +6787,8 @@ mod cod2 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=` and `CTFTAKE=`, set only when
-            // given; arms as `POSTS=`.
+            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=` and `SABTAKE=`, set
+            // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -8215,8 +8220,8 @@ mod cod4 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=` and `CTFTAKE=`, set only when
-            // given; arms as `POSTS=`.
+            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=` and `SABTAKE=`, set
+            // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }

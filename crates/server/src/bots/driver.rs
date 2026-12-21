@@ -3114,6 +3114,7 @@ pub(crate) fn retake_plan<W: BotWorld>(
         key: None,
         hot: None,
         retake: None,
+        sab: false,
     };
     let mut views: Vec<(usize, BotView)> = (feet.iter().enumerate())
         .map(|(s, at)| {
@@ -6154,6 +6155,7 @@ mod tests {
             key: None,
             hot: None,
             retake: None,
+            sab: false,
         });
     }
 
@@ -7223,6 +7225,7 @@ mod tests {
         carrier.sd.as_mut().unwrap().key = Some(KeyBomb {
             fetch: None,
             mine: true,
+            carrier: None,
             plant_ticks: 100,
             defuse_ticks: 100,
         });
@@ -7256,6 +7259,7 @@ mod tests {
                 sd.key = Some(KeyBomb {
                     fetch: None,
                     mine: true,
+                    carrier: None,
                     plant_ticks: 100,
                     defuse_ticks: 100,
                 });

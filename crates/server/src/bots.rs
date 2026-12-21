@@ -490,6 +490,13 @@ pub struct Bot {
     /// hold far posts round it ([`BotView::take_part`]). A `bot_match` arm,
     /// off by default.
     pub ctf_take: bool,
+    /// In CoD4 `sab`, on the side whose teammate carries the bomb, dealt a
+    /// part by its side's takers' deal: one escorts the carrier, the rest
+    /// hold far posts round the site he plants at
+    /// ([`BotView::take_part`]). A dealt bot is no `Near` guard, so it
+    /// skips PUSH's held entry and pre-aim. A `bot_match` arm, off by
+    /// default.
+    pub sab_take: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
     quiet_life: bool,
@@ -907,6 +914,7 @@ impl Bot {
             hq_take: false,
             dom_take: true,
             ctf_take: false,
+            sab_take: false,
             quiet_life: false,
             lives: 0,
             since_fight: 0,
@@ -2564,6 +2572,7 @@ mod tests {
             key: None,
             hot: None,
             retake: None,
+            sab: false,
         });
         v
     }
@@ -4074,6 +4083,7 @@ mod tests {
         let key = |mine| KeyBomb {
             fetch: None,
             mine,
+            carrier: None,
             plant_ticks: 100,
             defuse_ticks: 100,
         };
@@ -4094,6 +4104,7 @@ mod tests {
         let key = |mine| KeyBomb {
             fetch: None,
             mine,
+            carrier: None,
             plant_ticks: 100,
             defuse_ticks: 100,
         };

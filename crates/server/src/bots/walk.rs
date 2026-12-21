@@ -5797,6 +5797,7 @@ mod tests {
                 v.sd.as_mut().unwrap().key = Some(KeyBomb {
                     fetch: None,
                     mine: true,
+                    carrier: None,
                     plant_ticks: 100,
                     defuse_ticks: 100,
                 })
