@@ -5,7 +5,7 @@
 //! which bots are dealt (`Bot::hq_take`, `Bot::dom_take`, `Bot::sab_take`,
 //! `Bot::bas_take`); the rest play as before.
 
-use super::super::objective::{BAS_DEFUSE_NEAR, BAS_DEFUSE_TICKS};
+use super::super::objective::{BAS_DEFUSE_NEAR, BAS_DEFUSE_TICKS, BAS_RUN_SPEED};
 use super::super::{BotView, ObjRole, TakePart, UoView, dist_sq, posts};
 use super::BotWorld;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
@@ -159,27 +159,30 @@ pub(crate) const BAS_POST_CAP: u8 = 2;
 const _: () = assert!(BAS_POST_CAP > 0);
 
 /// What a `bas` side's deal is for, by base index in the view: a charge
-/// ticking on one of its bases that a defuse can still beat, else each
-/// base of the other side breached with no charge, at their charge spots.
+/// ticking on one of its bases that a defuse can still beat (its spot and
+/// seconds left), else each base of the other side breached with no
+/// charge, at their charge spots.
 enum BasCase {
-    Defuse(usize, [f32; 3]),
+    Defuse(usize, [f32; 3], Option<f32>),
     Plant(Vec<(usize, [f32; 3])>),
 }
 
+/// The defuse's hold and a second to settle, s.
+const BAS_DEFUSE_S: f32 = BAS_DEFUSE_TICKS as f32 / 20.0 + 1.0;
+
 /// [`BasCase`] off one bot's view of its side. A defuse beats the charge
-/// with its hold and a second to settle left, the run aside
-/// (`Bot::uo_target`'s `fits` adds each bot's).
+/// with [`BAS_DEFUSE_S`] left, the run aside ([`dealable`] adds each bot's,
+/// as `Bot::uo_target`'s `fits` does).
 fn bas_case(view: &BotView) -> Option<BasCase> {
     let Some(UoView::Bas(b)) = view.uo.as_ref() else {
         return None;
     };
-    let hold = BAS_DEFUSE_TICKS as f32 / 20.0 + 1.0;
     let ticking = (b.bases.iter().enumerate()).find_map(|(i, x)| {
         let c = x.charge.filter(|_| x.ours && x.planted)?;
-        x.blows_in.is_none_or(|s| s > hold).then_some((i, c.origin))
+        (x.blows_in.is_none_or(|s| s > BAS_DEFUSE_S)).then_some((i, c.origin, x.blows_in))
     });
-    if let Some((i, at)) = ticking {
-        return Some(BasCase::Defuse(i, at));
+    if let Some((i, at, left)) = ticking {
+        return Some(BasCase::Defuse(i, at, left));
     }
     let bare: Vec<(usize, [f32; 3])> = (b.bases.iter().enumerate())
         .filter(|(_, x)| !x.ours && x.breached && !x.planted)
@@ -195,7 +198,7 @@ fn bas_case(view: &BotView) -> Option<BasCase> {
 /// each one's room. Neither wants nothing.
 pub(crate) fn want_bas(view: &BotView) -> Option<Want> {
     let (bases, post_cap) = match bas_case(view)? {
-        BasCase::Defuse(i, at) => (vec![(i, at)], None),
+        BasCase::Defuse(i, at, _) => (vec![(i, at)], None),
         BasCase::Plant(bare) => (bare, Some(BAS_POST_CAP)),
     };
     Some(Want {
@@ -210,18 +213,21 @@ pub(crate) fn want_bas(view: &BotView) -> Option<Want> {
 /// Whether `takers_in` may deal a bot its mode's arm is on for: on a key
 /// bomb neither its carrier nor the one sent to take it lying; on `bas`
 /// those `uo_target` sends at the charge: for a defuse the defend half, any
-/// bot near it, or all with none of the other side's bases left, and for a
-/// plant the attack half.
+/// bot near it, or all with none of the other side's bases left, each only
+/// while its run and the hold fit in the time left (a kept defuser that
+/// falls behind hands the defuse on); for a plant the attack half.
 fn dealable(v: &BotView) -> bool {
     if let Some(k) = v.sd.as_ref().and_then(|sd| sd.key) {
         return !k.mine && k.fetch.is_none();
     }
     match v.uo.as_ref() {
         Some(UoView::Bas(b)) => match bas_case(v) {
-            Some(BasCase::Defuse(_, at)) => {
-                b.rank % 2 == 1
-                    || dist_sq(v.origin, at) < BAS_DEFUSE_NEAR * BAS_DEFUSE_NEAR
-                    || b.bases.iter().all(|x| x.ours)
+            Some(BasCase::Defuse(_, at, left)) => {
+                let d = dist_sq(v.origin, at);
+                let fits = left.is_none_or(|s| s > BAS_DEFUSE_S + d.sqrt() / BAS_RUN_SPEED);
+                fits && (b.rank % 2 == 1
+                    || d < BAS_DEFUSE_NEAR * BAS_DEFUSE_NEAR
+                    || b.bases.iter().all(|x| x.ours))
             }
             Some(BasCase::Plant(_)) => b.rank % 2 == 0,
             None => false,
@@ -1347,6 +1353,30 @@ mod tests {
                 (5, None),
                 (6, room)
             ]
+        );
+    }
+
+    #[test]
+    fn a_taker_that_cannot_make_the_defuse_in_time_hands_it_to_one_that_can() {
+        // Slot 2 (defend half) is nearest and defuses; slot 3, an attacker
+        // near the charge, holds the room; slot 1 is far off.
+        let xs = [2000.0, -2900.0, -2500.0];
+        let (mut views, teams) = bas_side(&xs, false, Some(40.0));
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        let room = Some(TakePart::Post(OUR_CHARGE));
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![(1, None), (2, taker(0)), (3, room)]
+        );
+        // Slot 2 is drawn off to 3000 units, 20 s left: its run and the
+        // hold no longer fit, slot 3's do.
+        let (mut views, teams) = bas_side(&[2000.0, 0.0, -2500.0], false, Some(20.0));
+        let t = 2000;
+        tick(&mut kept, t, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, t + LATE, &mut views, &teams),
+            vec![(1, None), (2, None), (3, taker(0))]
         );
     }
 

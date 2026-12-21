@@ -736,13 +736,14 @@ only yardstick.
   the bomb lying, every bot once it is down, and CoD4 `sd` play as before
   (off unless set). `BASTAKE=` turns on the takers' deal in `bas`: at a
   charge ticking on one of the side's bases that a defuse can still beat,
-  the defend half and the bots near it are dealt, the nearest defuses and
-  the rest hold its room; else at each base of the other side breached
-  with no charge, the attack half is dealt, the nearest plants, two more
-  hold its room and the rest play as before. A tank's driver, a dry bot's
-  fetch, a post whose pick is a charge of its side's or a standing base
-  it holds a rocket for, and the defend half on a standing base play as
-  before (off unless set).
+  the defend half and the bots near it whose run and hold fit in the time
+  left are dealt, the nearest defuses and the rest hold its room; else at
+  each base of the other side breached with no charge, the attack half is
+  dealt, the nearest plants, two more hold its room and the rest play as
+  before. A plant under way goes on when the deal turns to a defuse. A
+  tank's driver, a dry bot's fetch, a post whose pick is a charge of its
+  side's or a standing base it holds a rocket for, and the defend half on
+  a standing base play as before (off unless set).
   `lockstep` lines (`{key}: lockstep P% of N side S`) key as the lines
   above. A `{team}: lockstep-team ...` line a team (`axis`, `allies`)
   counts the same goal changes by team: 1.1 and UO key an armless run's

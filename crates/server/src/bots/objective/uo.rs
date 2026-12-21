@@ -179,6 +179,23 @@ impl Bot {
                     };
                     x.blows_in.is_none_or(|s| s > need)
                 };
+                // Under the takers' deal, a plant under way at a bare base
+                // of theirs goes on when the deal turns to a defuse: the
+                // dealt planter's pick may be another base. Today's
+                // planter picks this one. A launcher's tap holds 1 at most.
+                if self.bas_take
+                    && self.obj.held > 1
+                    && let Some(c) = (theirs.iter())
+                        .filter(|x| x.breached && !x.planted)
+                        .filter_map(|x| x.charge)
+                        .find(|c| dist_sq(view.origin, c.origin) < BAS_HOLD * BAS_HOLD)
+                {
+                    return Some(ObjTarget::Defuse {
+                        bomb: c,
+                        reach: self.press_reach(BAS_REACH),
+                        ticks: BAS_PLANT_TICKS,
+                    });
+                }
                 // The takers' deal ([`Bot::bas_take`]) at a charge of ours:
                 // its taker defuses it as any defuser would, and a post
                 // holds its room once past the dry fetch.
