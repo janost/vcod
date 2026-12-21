@@ -469,16 +469,25 @@ impl ScriptRuntime {
     }
 
     /// `bot_match`'s `bas` measures: every `level.bases` entry in order,
-    /// the killed ones too, as (team, breached, killed, a charge on it).
+    /// the killed ones too, as (team, breached, killed, a charge on it) and
+    /// where its charge goes (the objective model, else the base).
     /// Empty before the script has set its bases up.
     #[cfg(any(test, feature = "testing"))]
-    pub fn test_bas_bases(&mut self) -> Vec<(i32, bool, bool, bool)> {
+    pub fn test_bas_bases(&mut self) -> Vec<(BasState, [f32; 3])> {
         use vcod_gsc::Host;
         let level = self.vm.level_id();
         let host = &mut self.host;
         self.vm.with_cx(|cx| {
-            let [list, team, health, alive, status] =
-                ["bases", "script_team", "health", "alive", "status"].map(|n| cx.intern_folded(n));
+            let [list, team, health, alive, status, model, origin] = [
+                "bases",
+                "script_team",
+                "health",
+                "alive",
+                "status",
+                "objectivemodel",
+                "origin",
+            ]
+            .map(|n| cx.intern_folded(n));
             let Value::Array(list) = cx.get_field(level, list) else {
                 return Vec::new();
             };
@@ -522,12 +531,25 @@ impl ScriptRuntime {
                     _ => false,
                 };
                 let breached = number(host.get_field(cx, b, health)) <= 0.0;
-                out.push((t, breached, killed, planted));
+                let charge = match host.get_field(cx, b, model) {
+                    Value::Entity(m) if host.ents.get(m).is_some() => m,
+                    _ => b,
+                };
+                let room = match host.get_field(cx, charge, origin) {
+                    Value::Vector(v) => v,
+                    _ => [0.0; 3],
+                };
+                out.push(((t, breached, killed, planted), room));
             }
             out
         })
     }
 }
+
+/// A `bas` base as `bot_match` reads it: its team, breached, killed, and
+/// a charge on it ([`ScriptRuntime::test_bas_bases`]).
+#[cfg(any(test, feature = "testing"))]
+pub type BasState = (i32, bool, bool, bool);
 
 /// [`ScriptRuntime::uo_objectives`]: one United Offensive gametype's state.
 pub enum UoObjectives {

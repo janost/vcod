@@ -713,7 +713,11 @@ only yardstick.
   bot-ticks escorting the carrier and those within 500 u of him, its
   ticks carrying the bomb and those with a teammate within 500 u, and
   the ticks from each plant's pickup to it) and `bas` (bases breached and killed, plants,
-  defuses), each with the team's deaths; `Respawn` in the example defines
+  defuses, then a `bas room` line a team: the ticks a base of the other
+  side lay breached with no charge, its playing bot-ticks within 500 u of
+  that base's charge spot and the ticks with two or more there; the same
+  at a charge ticking on its own base; and its bot-ticks dealt a taker's
+  part), each with the team's deaths; `Respawn` in the example defines
   each. `ROAM=` turns on the `tdm` and `war` roam scored by the threat
   board (off unless set). `HQTAKE=` turns on the takers' deal in `hq`
   and CoD4 `koth`: two bots (four on `koth`) take a radio not their
