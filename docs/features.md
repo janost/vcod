@@ -95,9 +95,9 @@ the flags as before. In team deathmatch a bot with nothing to do heads
 toward where its side last saw or heard the enemy. In S&D the
 attackers enter a site a few seconds apart and check the defenders'
 spots, cover a planter and the planted bomb, and the defenders retake it
-together. On CoD1, UO and CoD2 they also yell the stock quick messages
-("Grenade!", "Enemy down!") and
-answer a player's "Follow me" with one or two escorts. Their routes, cover
+together. They answer a player's "Follow me" with one or two escorts,
+and on CoD1, UO and CoD2 they also yell the stock quick messages
+("Grenade!", "Enemy down!"). Their routes, cover
 and probes are worked out on up to four threads beside the server's own,
 moving every bot as one thread would. Retail has no
 bots, so they have no retail reference ([bots.md](bots.md)).

@@ -425,15 +425,11 @@ pub struct Bot {
     /// ([`GuardPost::approach`]): another draws the watch again.
     watched_way: Option<[f32; 3]>,
     /// Answers a teammate's "Follow me": walks behind him and watches his
-    /// back ([`BotView::follow`]). On by default, off on CoD4 (no call
-    /// reader); `vc_bot_follow` and the `bot_match` arm set it
-    /// ([`Bot::follow_cvar`]).
+    /// back ([`BotView::follow`]). On by default; `vc_bot_follow` and the
+    /// `bot_match` arm set it ([`Bot::follow_cvar`]).
     pub follow: bool,
     /// The `vc_bot_follow` value [`Bot::follow_cvar`] last applied.
     follow_seen: bool,
-    /// No "Follow me" reaches this game's bots (CoD4): `vc_bot_follow`
-    /// leaves [`Self::follow`] off.
-    pub(crate) calls_unread: bool,
     /// An S&D attacker's guards round a planter each watch a way a retake
     /// comes by; round the planted bomb the near guard stays at it, from
     /// three guards up the next holds a post with a line to it, and the
@@ -906,7 +902,6 @@ impl Bot {
             watched_way: None,
             follow: true,
             follow_seen: true,
-            calls_unread: false,
             plant_watch: true,
             escort_turned: false,
             retake: true,
@@ -1108,7 +1103,7 @@ impl Bot {
     pub fn follow_cvar(&mut self, on: bool) {
         if on != self.follow_seen {
             self.follow_seen = on;
-            self.follow = on && !self.calls_unread;
+            self.follow = on;
         }
     }
 
@@ -3963,10 +3958,6 @@ mod tests {
         assert!(bot.follow, "the arm's setting stands");
         bot.follow_cvar(true);
         bot.follow_cvar(false);
-        assert!(!bot.follow);
-        // CoD4's bots read no call: the cvar never turns them on.
-        bot.calls_unread = true;
-        bot.follow_cvar(true);
         assert!(!bot.follow);
     }
 
