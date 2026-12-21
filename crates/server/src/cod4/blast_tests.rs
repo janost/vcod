@@ -1532,3 +1532,92 @@ fn a_spectators_end_frame_leaves_his_tree_to_the_respawn() {
         [(4500, alert(0x3d5c_ac46)), (6500, alert(0x3e2b_4fe0))]
     );
 }
+
+/// A frag thrown at a wall a short way off goes off where the bots' lob
+/// probe flies it (`bots::flight`) through the bots' own world: off the
+/// wall and back, not where it first met the wall.
+#[test]
+fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let rt = side(&kill("target"));
+    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    // (from, wall, probe's burst) once thrown, then the frag's burst.
+    let mut thrown: Option<(Vec3, Vec3, Vec3)> = None;
+    let mut burst = None;
+    let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
+        let zones = sv.game.zones4.clone();
+        let level = sv.game.level.as_mut().unwrap();
+        if svs >= 46_900
+            && let Some(ps) = level.pm_state(1)
+        {
+            let c = UserCmd {
+                server_time: svs + 10,
+                weapon: ps.weapon as u8,
+                offhand: ps.off_hand_index as u8,
+                angles: vcod_cod4::net::conn::cmd_angles(ps.view_angles, ps.delta_angles),
+                ..Default::default()
+            };
+            probes[1].replay.clear();
+            probes[1].replay.push_back((svs, vec![c]));
+        }
+        if svs == ACT_MS {
+            let zones = zones.unwrap();
+            let world = crate::bots::cod4::bot_world(
+                zones.clip.clone().unwrap(),
+                &zones.map.entities,
+                level.brushes().to_vec(),
+            );
+            let ps = level.pm_state(1).unwrap();
+            let from = ps.origin + Vec3::Z * 40.0;
+            let w = &world.collision;
+            // A wall 100 to 250 off, square across the throw.
+            let (dir, wall) = (0..72)
+                .find_map(|k| {
+                    let (s, c) = (k as f32 * 5.0).to_radians().sin_cos();
+                    let d = Vec3::new(c, s, 0.0);
+                    let tr = w.shot_trace(from, from + d * 250.0);
+                    let up = Vec3::Z * 60.0;
+                    let high = w.shot_trace(from + up, from + up + d * 250.0);
+                    (tr.fraction < 1.0
+                        && tr.fraction > 0.4
+                        && tr.normal.dot(d) < -0.9
+                        && (high.fraction - tr.fraction).abs() < 0.05)
+                        .then(|| (d, from + d * 250.0 * tr.fraction))
+                })
+                .expect("a wall near the spawn");
+            let def = (level.weapon_defs().iter())
+                .find(|d| d.name == "frag_grenade_mp")
+                .cloned()
+                .unwrap();
+            let velocity = (dir * def.projectile_speed as f32
+                + Vec3::Z * def.projectile_speed_up as f32)
+                .trunc();
+            let mut throw = crate::bots::cod4::frag_lob(&ps, &def, Vec::new());
+            throw.fuse_ms = def.fuse_time;
+            let path = crate::bots::flight(w, &throw, from, velocity).expect("a flight");
+            let id =
+                level.fire_grenade_for_test(1, "frag_grenade_mp", from, velocity, def.fuse_time);
+            assert!(id.is_some());
+            thrown = Some((from, wall, *path.last().unwrap()));
+        }
+        if thrown.is_some() && burst.is_none() {
+            burst = (level.rt.host.cod4().bursts.iter())
+                .find(|b| b.time > ACT_MS)
+                .map(|b| b.origin);
+        }
+    };
+    let (_, aborts, _) = ours_hooked(&install, &cs0, None, &[], &mut hook);
+    assert!(aborts.is_empty(), "{aborts:?}");
+    let (from, wall, probe) = thrown.expect("thrown");
+    let burst = burst.expect("the frag went off");
+    assert!(
+        burst.distance(wall) > 48.0,
+        "the frag came back off the wall at {wall}: {burst}"
+    );
+    assert!(
+        probe.distance(burst) < 8.0,
+        "probe {probe}, frag {burst}, wall {wall}"
+    );
+}

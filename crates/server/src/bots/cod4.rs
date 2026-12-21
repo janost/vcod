@@ -1258,15 +1258,7 @@ impl Cod4Bots {
                 Some((o.origin + lo - grow, o.origin + hi + grow))
             })
             .collect();
-        let throw = super::Lob {
-            from: eye(ps),
-            thrower: ps.origin,
-            speed: def.projectile_speed as f32,
-            speed_up: def.projectile_speed_up as f32,
-            fuse_ms: def.fuse_time,
-            radius,
-            bodies,
-        };
+        let throw = frag_lob(ps, def, bodies);
         super::lob(&world.collision, &throw, target)
     }
 
@@ -1632,6 +1624,40 @@ impl Cod4Bots {
                 .collect();
             view.uo = Some(UoView::Dom(DomView { flags, rank, koth }));
         }
+    }
+}
+
+/// The lob probe's throw ([`super::Lob`]) of frag `def` by the player in
+/// `ps`, past `bodies`.
+pub(crate) fn frag_lob(ps: &PlayerState, def: &WeaponDef, bodies: Vec<(Vec3, Vec3)>) -> super::Lob {
+    // A cooking frag's fuse runs in the hand until it leaves, `fireDelay`
+    // after the release (cod4-combat.md 10.1).
+    let left = match ps.grenade_time_left {
+        t if t > 0 => (t - def.fire_delay).max(1),
+        _ => 0,
+    };
+    let (fuse_ms, fuse_early_ms) = super::fuse_window(def.fuse_time, def.cook_off_hold, left);
+    // `BounceMissile` reads a surface type past the tables as 0
+    // (cod4-combat.md 10.2); a frag is gone on the sky.
+    let factor = |table: &[f32], t: usize| table.get(t).copied().unwrap_or(0.0);
+    super::Lob {
+        from: eye(ps),
+        thrower: ps.origin,
+        carried: ps.velocity,
+        speed: def.projectile_speed as f32,
+        speed_up: def.projectile_speed_up as f32,
+        speed_forward: def.projectile_speed_forward as f32,
+        fuse_ms,
+        fuse_early_ms,
+        radius: def.explosion_radius as f32,
+        bodies,
+        bounce: std::array::from_fn(|t| {
+            (
+                factor(&def.parallel_bounce, t),
+                factor(&def.perpendicular_bounce, t),
+            )
+        }),
+        gone: vcod_common::clipmap::SURF_SKY,
     }
 }
 

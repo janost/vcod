@@ -1731,16 +1731,39 @@ pub(crate) fn lob_probe(
             Some((ps.origin + lo - grow, ps.origin + hi + grow))
         })
         .collect();
-    let throw = super::Lob {
-        from: eye(&p.ps),
-        thrower: p.ps.origin,
+    let throw = frag_lob(&p.ps, &p.ws, def, bodies);
+    super::lob(&level.world.collision, &throw, target)
+}
+
+/// The lob probe's throw ([`super::Lob`]) of frag `def` by the player in
+/// `ps` and `ws`, past `bodies`.
+pub(crate) fn frag_lob(
+    ps: &vcod_cod2::pmove::PlayerState,
+    ws: &vcod_cod2::pmove::weapon::WeaponState,
+    def: &vcod_cod2::pmove::weapon::WeaponParams,
+    bodies: Vec<(Vec3, Vec3)>,
+) -> super::Lob {
+    let (fuse_ms, fuse_early_ms) =
+        super::fuse_window(def.fuse_time, def.cook_off_hold, ws.grenade_time_left);
+    super::Lob {
+        from: eye(ps),
+        thrower: ps.origin,
+        carried: ps.velocity,
         speed: def.projectile_speed as f32,
         speed_up: def.projectile_speed_up as f32,
-        fuse_ms: def.fuse_time,
-        radius,
+        speed_forward: 0.0,
+        fuse_ms,
+        fuse_early_ms,
+        radius: def.explosion_radius as f32,
         bodies,
-    };
-    super::lob(&level.world.collision, &throw, target)
+        // `G_BounceMissile` reads a surface type past the table's last as
+        // its last (cod2-combat.md 9.4); a frag is gone on a no-impact face.
+        bounce: std::array::from_fn(|t| {
+            let t = t.min(22);
+            (def.parallel_bounce[t], def.perpendicular_bounce[t])
+        }),
+        gone: vcod_common::clipmap::SURF_NOIMPACT,
+    }
 }
 
 /// The cmd the brain's asks for, in CoD2's bits, and the frag throw's
