@@ -566,6 +566,9 @@ pub struct Bot {
     gun_kept: [[f32; 2]; aim::RECOIL_KEEP],
     /// Hunts that reached the spot or its vantage (the `bot_match` column).
     hunts: u32,
+    /// The ticks this bot hunts the enemy it last lost, drawn while it saw
+    /// him ([`hunt::SEARCH_SPREAD`]); 0 hunts for [`Bot::hunt_ticks`].
+    search_ticks: u32,
     /// The team the team menu is answered with.
     team: String,
     /// The menu retail last named in `v g_scriptMainMenu`; the `t` that
@@ -944,6 +947,7 @@ impl Bot {
             clock: 0,
             gun_kept: [[0.0; 2]; aim::RECOIL_KEEP],
             hunts: 0,
+            search_ticks: 0,
             main_menu: String::new(),
             answered: Vec::new(),
             heading: 0.0,

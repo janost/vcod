@@ -23,6 +23,13 @@ const TRIES: usize = 12;
 /// the spot, per `vc_bot_skill` level, never past `Skill::memory_ticks`:
 /// a better player reads a stale spot as a trap sooner.
 const HUNT_TICKS: [u32; 4] = [70, 70, 60, 50];
+/// The least and most of [`Bot::hunt_ticks`] a bot whose roam reads the
+/// board hunts a lost enemy for, on a level that roams by it: its own share,
+/// hashed from its slot and its clock as it last saw him, so teammates who
+/// lose one enemy together give up on him at different moments.
+pub(super) const SEARCH_SPREAD: (f32, f32) = (0.6, 1.4);
+/// Salts the search draw apart from the other `posts::draw`s.
+const SEARCH_SALT: u32 = 0x7365_6172;
 
 /// The node within [`VANTAGE_REACH`] of `spot` (a chest-high point) but not
 /// within [`VANTAGE_MIN`], walked to along edges with no jump or risky
@@ -83,6 +90,28 @@ impl Bot {
         }
     }
 
+    /// [`Bot::search_ticks`] for this tick's sight of an enemy: with
+    /// `Bot::roam_board` on a level that roams by the board, its own share
+    /// of [`Bot::hunt_ticks`] in [`SEARCH_SPREAD`]; else 0.
+    pub(super) fn search_draw(&self, view: &BotView) -> u32 {
+        if !(self.roam_board && view.board_roams) {
+            return 0;
+        }
+        let (lo, hi) = SEARCH_SPREAD;
+        let d = super::posts::draw(self.slot, self.clock, SEARCH_SALT);
+        let f = lo + (hi - lo) * (d % 1024) as f32 / 1023.0;
+        ((self.hunt_ticks() as f32 * f).round() as u32).max(1)
+    }
+
+    /// Ticks the enemy last lost is hunted: [`Bot::search_ticks`] where
+    /// drawn, never past `Skill::memory_ticks`, else [`Bot::hunt_ticks`].
+    fn hunt_limit(&self) -> u32 {
+        match self.search_ticks {
+            0 => self.hunt_ticks(),
+            n => n.min(self.skill.memory_ticks),
+        }
+    }
+
     /// A wary bot on foot hunts from a vantage; a vehicle driver (seat 1) heads for the spot itself.
     fn hunts_vantage(&self, view: &BotView) -> bool {
         self.wary && !view.seat.is_some_and(|s| s.seat == 1)
@@ -92,7 +121,7 @@ impl Bot {
     /// the server to find its vantage ([`BotView::hunt`]).
     pub fn hunt_query(&self, view: &BotView) -> Option<[f32; 3]> {
         let r = self.recall.filter(|r| r.seen && self.hunts_vantage(view))?;
-        (self.skill.memory_ticks.saturating_sub(r.ticks) <= self.hunt_ticks()).then_some(r.at)
+        (self.skill.memory_ticks.saturating_sub(r.ticks) <= self.hunt_limit()).then_some(r.at)
     }
 
     /// Where the remembered spot is walked to: a seen enemy's spot past
@@ -100,7 +129,7 @@ impl Bot {
     /// over it when the server found one.
     pub(super) fn hunt_goal(&self, view: &BotView) -> Option<[f32; 3]> {
         let r = self.recall?;
-        if r.seen && self.skill.memory_ticks.saturating_sub(r.ticks) > self.hunt_ticks() {
+        if r.seen && self.skill.memory_ticks.saturating_sub(r.ticks) > self.hunt_limit() {
             return None;
         }
         let to = (view.hunt)
@@ -168,6 +197,55 @@ mod tests {
         assert!((v - spot).truncate().length() >= VANTAGE_MIN, "{v}");
         // Nearest the bot of those that see it.
         assert_eq!(v, Vec3::new(0.0, 120.0, 0.0));
+    }
+
+    /// Bot `slot` with its roam on the board, as it sees an enemy, its
+    /// clock at `clock`, on a level that roams by the board or not.
+    fn searcher(slot: usize, clock: u32, roam: bool, board_roams: bool) -> Bot {
+        let mut b = Bot::new("axis", true, slot as u64);
+        (b.slot, b.clock, b.roam_board) = (slot, clock, roam);
+        let mut v = crate::bots::tests::view();
+        v.board_roams = board_roams;
+        v.enemy = Some(super::super::EnemyView {
+            slot: 9,
+            origin: [500.0, 0.0, 0.0],
+            eye: [500.0, 0.0, 60.0],
+            velocity: [0.0; 3],
+            slow: 0,
+            beside: 0,
+        });
+        b.remember(&v);
+        b
+    }
+
+    /// Teammates who lose one enemy together hunt him for their own
+    /// shares of `hunt_ticks`, within `SEARCH_SPREAD`; with the board's
+    /// roam off, or on a level that does not roam by it, all hunt for
+    /// `hunt_ticks` as before.
+    #[test]
+    fn each_roamer_hunts_a_lost_enemy_for_its_own_time() {
+        let base = searcher(1, 100, false, true).hunt_ticks();
+        let (lo, hi) = SEARCH_SPREAD;
+        let limits: Vec<u32> = (1..=8)
+            .map(|s| searcher(s, 100, true, true).hunt_limit())
+            .collect();
+        for &l in &limits {
+            assert!(
+                l >= (base as f32 * lo).floor() as u32 && l <= (base as f32 * hi).ceil() as u32,
+                "{limits:?}"
+            );
+        }
+        let mut distinct = limits.clone();
+        distinct.dedup();
+        assert!(distinct.len() > 4, "{limits:?}");
+        assert_ne!(
+            searcher(1, 100, true, true).hunt_limit(),
+            searcher(1, 200, true, true).hunt_limit()
+        );
+        for (roam, board_roams) in [(false, true), (true, false)] {
+            let b = searcher(1, 100, roam, board_roams);
+            assert_eq!((b.search_ticks, b.hunt_limit()), (0, base));
+        }
     }
 
     #[test]

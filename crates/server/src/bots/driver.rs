@@ -2398,6 +2398,7 @@ fn pass<W: BotWorld>(w: &mut W) {
             view.sides = side_probe(w, &view);
         }
         view.contact = look_contact(w.driver(), slot, teams.get(slot).copied(), &view, w.now());
+        view.board_roams = cx.board_roams;
         let p = crate::tick_profile::phase("probes/lob");
         lob(w, slot, &mut view, &teams);
         drop(p);
@@ -4249,7 +4250,33 @@ fn roam_pull(d: &BotDriver, slot: usize, view: &BotView, now: i32, cx: &Shared) 
     else {
         return Vec::new();
     };
-    d.boards[i].roam_pulls(slot, view.origin, now)
+    let mut pulls = d.boards[i].roam_pulls(slot, view.origin, now);
+    let mates: Vec<Vec3> = (cx.standing.iter().chain(cx.climbers))
+        .filter(|(s, ..)| *s != slot && cx.teams.get(*s).copied() == team)
+        .map(|&(_, at, _)| at)
+        .collect();
+    spread_pulls(&mut pulls, &mates);
+    pulls
+}
+
+/// A hot spot with a teammate standing this near it already has him,
+/// units.
+const MATE_PULL_NEAR: f32 = crate::nav::PULL_RANGE;
+/// Teammates at a hot spot that take its pull away.
+const MATE_PULL_CAP: usize = 2;
+
+/// Spreads a roam's `pulls` over the hot spots by where its teammates
+/// stand (`mates`): a spot with one within [`MATE_PULL_NEAR`] pulls half
+/// as hard, one with [`MATE_PULL_CAP`] not at all, so a side does not
+/// gather on one fight.
+fn spread_pulls(pulls: &mut Vec<Pull>, mates: &[Vec3]) {
+    pulls.retain_mut(|p| {
+        let n = (mates.iter())
+            .filter(|m| m.distance(p.at) <= MATE_PULL_NEAR)
+            .count();
+        p.weight *= 0.5f32.powi(n as i32);
+        n < MATE_PULL_CAP
+    });
 }
 
 /// A route walked on a worker thread ([`plan`]): what it read, and what it
@@ -8058,6 +8085,35 @@ mod tests {
         (b.board_probe, b.roam_board) = (true, false);
         assert!(!s.board(1).is_empty());
         assert!(roam_pull_of(&s, 1, true).is_empty());
+    }
+
+    /// A hot spot with a teammate standing within `MATE_PULL_NEAR` pulls
+    /// half as hard, one with two not at all; a teammate farther off
+    /// leaves it be.
+    #[test]
+    fn a_hot_spot_teammates_stand_at_pulls_less() {
+        let pull = |x: f32| Pull {
+            at: Vec3::new(x, 0.0, 0.0),
+            weight: 1.0,
+        };
+        let mut pulls = vec![pull(0.0), pull(2000.0), pull(4000.0)];
+        let mates = [
+            Vec3::new(100.0, 0.0, 0.0),
+            Vec3::new(2100.0, 0.0, 0.0),
+            Vec3::new(1900.0, 50.0, 0.0),
+            Vec3::new(4000.0 + MATE_PULL_NEAR + 1.0, 0.0, 0.0),
+        ];
+        spread_pulls(&mut pulls, &mates);
+        assert_eq!(
+            pulls,
+            [
+                Pull {
+                    weight: 0.5,
+                    ..pull(0.0)
+                },
+                pull(4000.0)
+            ]
+        );
     }
 
     /// A follower holding a destination picks no roam: no pulls.
