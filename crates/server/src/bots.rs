@@ -475,7 +475,7 @@ pub struct Bot {
     pub quiet: bool,
     /// In `tdm` and `war` a roam is drawn toward what its side's board
     /// holds: the contacts it reads and where enemies kept turning up
-    /// (`board::Board::roam_pulls`). A `bot_match` arm, off by default.
+    /// (`board::Board::roam_pulls`). On by default; a `bot_match` arm.
     pub roam_board: bool,
     /// In `hq` and CoD4 `koth`, dealt a part by its side's takers' deal:
     /// two take a radio not its side's, the rest hold far posts round it
@@ -915,7 +915,7 @@ impl Bot {
             push_aim: true,
             entry_held: 0,
             quiet: true,
-            roam_board: false,
+            roam_board: true,
             hq_take: false,
             dom_take: true,
             ctf_take: false,
@@ -3983,7 +3983,7 @@ mod tests {
     #[test]
     fn a_push_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
-        (bot.retake, bot.push, bot.eyes) = (false, false, false);
+        (bot.retake, bot.push, bot.eyes, bot.roam_board) = (false, false, false, false);
         assert!(!bot.reads_board_in(true));
         bot.push = true;
         assert!(bot.reads_board_in(true));
@@ -3993,7 +3993,7 @@ mod tests {
     #[test]
     fn a_board_roamer_turns_the_board_on_in_any_mode() {
         let mut bot = Bot::new("axis", true, 1);
-        bot.eyes = false;
+        (bot.eyes, bot.roam_board) = (false, false);
         assert!(!bot.reads_board_in(false));
         bot.roam_board = true;
         assert!(bot.reads_board_in(false) && bot.reads_board_in(true));
@@ -4173,7 +4173,7 @@ mod tests {
         let mut off = Bot::new("allies", true, 7);
         let mut today = Bot::new("allies", true, 7);
         for b in [&mut off, &mut today] {
-            (b.retake, b.push, b.eyes) = (false, false, false);
+            (b.retake, b.push, b.eyes, b.roam_board) = (false, false, false, false);
         }
         let mut dealt = entry_view();
         dealt.waypoint = Some([-100.0, 100.0, 64.0]);

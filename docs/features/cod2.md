@@ -327,6 +327,8 @@ play every stock gametype with vcod's shared bot brain
   enemy who walks into view at about their target's range or nearer.
 - Walkers glance into side streets. A bot holding still faces where its
   side last met the enemy, or where the enemy comes from.
+- In tdm a bot with nothing to do heads toward where its side last saw
+  or heard the enemy.
 - Guards patrol covered posts round an objective and glance at the other
   ways in. A near miss makes a bot at rest crouch and turn to the shooter.
 - Hear enemies running near them and turn toward them. Walking,
