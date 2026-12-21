@@ -286,9 +286,10 @@ const DRY_FETCH: f32 = 1500.0;
 /// and 11 a minute and more.
 const ARMS_FETCH: f32 = 800.0;
 /// Ticks a fetch may go without coming [`FETCH_CLOSING`] nearer its
-/// launcher (the reach included: one stood at counts down too).
-const FETCH_STALL_TICKS: u32 = 400;
-const FETCH_CLOSING: f32 = 32.0;
+/// launcher (the reach included: one stood at counts down too), and a CoD4
+/// bot sent to the bomb nearer it (`cod4::sent_to`).
+pub(super) const FETCH_STALL_TICKS: u32 = 400;
+pub(super) const FETCH_CLOSING: f32 = 32.0;
 /// Taps at one launcher before it is passed over, and for how long.
 const LAUNCHER_TAPS: u32 = 3;
 pub(super) const SHUN_TICKS: u32 = 1200;
