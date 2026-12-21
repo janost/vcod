@@ -427,6 +427,10 @@ impl BotWorld for Cod4Server {
         }
     }
 
+    fn take_calls(&mut self) -> Vec<(usize, crate::game::builtins::sound::QuickCall, i32)> {
+        (self.game.level.as_mut()).map_or_else(Vec::new, |l| l.rt.take_quick_calls())
+    }
+
     /// The admin pass ran ahead of the driver (`step_bots`): here the bots
     /// enter and read their commands.
     fn manage(&mut self) {
@@ -804,6 +808,89 @@ mod tests {
         assert_eq!(spawned.len(), 2, "spawned {spawned:?}");
         let aborts = sv.game.level.as_mut().unwrap().rt.aborts();
         assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
+    }
+
+    /// A player on mp_shipment's `war` allies, with two allied bots, picks
+    /// "Follow me" (`quickcommands` row 1): `_quickmessages.gsc` plays
+    /// `US_mp_cmd_followme` on him, the bots' pass reads the call, and a
+    /// bot escorts him. Needs `COD4_DIR`.
+    #[test]
+    fn a_cod4_follow_me_draws_an_escort() {
+        use super::super::test_harness::Probe;
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let mut sv = Cod4Server::new(
+            super::super::Cod4Config {
+                map: "mp_shipment".into(),
+                gametype: "war".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+            },
+            5,
+        );
+        sv.set_cvar("sv_pure", "0");
+        sv.load(Some(&install)).unwrap();
+        let bots: Vec<usize> = (0..2)
+            .filter_map(|_| sv.add_bot(crate::botmgmt::Side::Allies, false, None))
+            .collect();
+        assert_eq!(bots, [0, 1]);
+        // As `add_bots` keeps them: the admin's floor holds both.
+        sv.game.bots.as_mut().unwrap().admin.manual = 2;
+        let me = 2;
+        let mut p = Probe::new(
+            "leader",
+            me as u32,
+            28993,
+            0,
+            &[
+                (1_000, "mr {sid} 8 allies"),
+                (2_500, "mr {sid} 15 assault_mp,0"),
+            ],
+        );
+        p.replay_from = 0;
+        p.natural_moves = true;
+        let mut now = Instant::now();
+        p.join(&mut sv, now);
+        let mut step = |sv: &mut Cod4Server, p: &mut Probe| {
+            let pkt = p.packet(sv.core.sv_time_ms);
+            sv.handle_packet(p.addr, &pkt, now);
+            now += Duration::from_millis(50);
+            super::super::Cod4Game::drain_console(sv, now);
+            sv.tick_frames(now, 1);
+            let svs = sv.core.sv_time_ms;
+            for (to, pkt) in sv.take_outgoing() {
+                if to == p.addr {
+                    p.receive(svs, &pkt);
+                }
+            }
+        };
+        let playing = |sv: &Cod4Server, s: usize| {
+            let ps = sv.game.level.as_ref().and_then(|l| l.pm_state(s));
+            ps.is_some_and(|ps| ps.pm_type == 0 && ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN == 0)
+        };
+        let all = [bots[0], bots[1], me];
+        while !all.iter().all(|&s| playing(&sv, s)) && sv.core.sv_time_ms < 60_000 {
+            step(&mut sv, &mut p);
+        }
+        assert!(all.iter().all(|&s| playing(&sv, s)), "all three play");
+        let host = &sv.game.level.as_ref().unwrap().rt.host;
+        let menu = crate::configstrings::script_menu_index(
+            &host.configstrings,
+            host.allocators.layout(),
+            "quickcommands",
+        )
+        .expect("the quickcommands menu");
+        assert!(p.command(&format!("mr {{sid}} {menu} 1")));
+        let escort = |sv: &Cod4Server| {
+            let d = &sv.game.bots.as_ref().unwrap().driver;
+            bots.iter().find(|&&b| d.escorting(b) == Some(me)).copied()
+        };
+        let dealt = (0..40).find_map(|_| {
+            step(&mut sv, &mut p);
+            escort(&sv)
+        });
+        assert!(dealt.is_some(), "no bot escorts the player");
     }
 
     /// The roster's bot flag, which keeps a bot out of `numVotingClients`,

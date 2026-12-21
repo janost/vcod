@@ -726,7 +726,7 @@ pub(crate) trait BotWorld {
     fn take_noises(&mut self) -> Vec<Noise>;
     /// The quick messages the bots read that players played since the last
     /// tick ([`crate::game::builtins::sound::QUICK_ALIASES`]); none by
-    /// default (CoD4's bots answer none).
+    /// default.
     fn take_calls(&mut self) -> Vec<(usize, QuickCall, i32)> {
         Vec::new()
     }
