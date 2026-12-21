@@ -236,6 +236,7 @@ mod tests {
             );
         }
         let mut distinct = limits.clone();
+        distinct.sort_unstable();
         distinct.dedup();
         assert!(distinct.len() > 4, "{limits:?}");
         assert_ne!(
